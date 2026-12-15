@@ -4375,25 +4375,28 @@ va au bout : chaque accès est révoqué, même quand le registre ne peut pas in
 page **Personnes**, ou celle du connecteur, le dit alors à part, en alerte : « Le registre n'a pas
 pu inscrire N étapes de ce retrait. Elles ont bien eu lieu, et le journal du serveur garde ce que le
 registre n'a pas pu écrire. » Le journal du serveur porte une ligne par étape manquée
-(`connector-retire-not-recorded` ou `connector-removal-not-recorded`), sans jeton ni adresse.
-Recommencer le retrait n'est pas nécessaire : rien n'est resté en place. Avant #522, le retrait
-s'arrêtait au premier échec du registre, et les accès suivants restaient valables. Une réserve,
-pour le retrait d'un connecteur seulement : les applications sœurs qu'un courtier ferme avec lui,
-quand elles partagent une connexion chez lui (Arcade), sont inscrites par un autre chemin ; un
-registre qui y échoue arrête encore le retrait, qu'un second retrait finit. Chez Composio, il n'y
-en a pas.
+(`connector-retire-not-recorded` ou `connector-removal-not-recorded`), sans jeton ni adresse. Depuis
+#909, le nombre d'un retrait de personne compte aussi la ligne du retrait lui-même et celles de ses
+comptes reliés, écrites après eux au mieux (`admin-audit-write-failed`,
+`identity-audit-write-failed` au journal du serveur). Recommencer le retrait n'est pas nécessaire :
+rien n'est resté en place. Avant #522, le retrait s'arrêtait au premier échec du registre, et les
+accès suivants restaient valables. Une réserve, pour le retrait d'un connecteur seulement : les
+applications sœurs qu'un courtier ferme avec lui, quand elles partagent une connexion chez lui
+(Arcade), sont inscrites par un autre chemin ; un registre qui y échoue arrête encore le retrait,
+qu'un second retrait finit. Chez Composio, il n'y en a pas.
 
 **Un retrait de personne qui échoue en partie (#559).** **Retirer**, dans **Personnes**, retire
 d'abord l'accès de la personne, puis ses connecteurs, ses comptes reliés et ses Recorders. Chaque
-partie va au bout, même quand une autre échoue. Si l'une échoue, la page le dit en alerte : « L'accès
-de cette personne est retiré, mais une partie de ce qu'elle avait connecté n'a pas pu être retirée.
-Réessayez dans un instant, ou consultez le journal du serveur. » Sa ligne propose encore **Retirer**
-jusqu'au rechargement de la page : choisissez-le de nouveau pour finir le retrait. Si le retrait de
-ses connecteurs a manqué des étapes au registre, la page le dit aussi, à part, avec leur nombre,
-comme pour un retrait réussi : ces étapes ont eu lieu. Avant #559, ce nombre se perdait avec
-l'échec, et la page ne montrait que « Impossible de modifier cette personne ». Le journal du serveur
-porte une ligne `person-retire-failed` : l'identifiant de la personne, la raison de l'échec sans
-requête ni valeurs, et `notRecorded` quand le registre a manqué des étapes.
+partie va au bout, même quand une autre échoue. Si l'une échoue, la page le dit en alerte : «
+L'accès de cette personne est retiré, mais une partie de ce qu'elle avait connecté n'a pas pu être
+retirée. Réessayez dans un instant, ou consultez le journal du serveur. » Sa ligne propose encore
+**Retirer** jusqu'au rechargement de la page : choisissez-le de nouveau pour finir le retrait. Si le
+registre a manqué des étapes du retrait (ses connecteurs, et depuis #909 la ligne du retrait
+lui-même et ses comptes reliés), la page le dit aussi, à part, avec leur nombre, comme pour un
+retrait réussi : ces étapes ont eu lieu. Avant #559, ce nombre se perdait avec l'échec, et la page
+ne montrait que « Impossible de modifier cette personne ». Le journal du serveur porte une ligne
+`person-retire-failed` : l'identifiant de la personne, la raison de l'échec sans requête ni valeurs,
+et `notRecorded` quand le registre a manqué des étapes.
 
 **Une reconnexion (#354).** Le nouveau jeton remplace l'ancien dans le coffre, mais Escouade ne
 révoque pas l'ancien chez Notion, par arbitrage du pilote. Que cette révocation ne retire pas aussi

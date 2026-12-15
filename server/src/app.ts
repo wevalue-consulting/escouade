@@ -282,9 +282,9 @@ export type DeploymentToolCaller = (
 /**
  * La ligne du registre d'un changement de rôle ou d'accès.
  *
- * Escouade (#909) : elle ne s'écrit plus ici. Un changement (nommer administrateur, rendre l'accès)
- * la passe à son magasin, qui l'écrit dans sa transaction (`inscription`) ; un geste d'arrêt
- * (retirer le rôle d'administrateur, retirer une personne) l'écrit après lui, au mieux (`auMieux`).
+ * Escouade (#909) : elle ne s'écrit plus ici. Un changement (nommer administrateur, retirer ce rôle,
+ * rendre l'accès) la passe à son magasin, qui l'écrit dans sa transaction (`inscription`) ; le geste
+ * d'arrêt, retirer une personne, l'écrit après lui, au mieux (`auMieux`).
  */
 function personEvent(
   context: { var: AppVariables },
