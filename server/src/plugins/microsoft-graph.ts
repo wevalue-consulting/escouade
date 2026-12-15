@@ -1776,6 +1776,7 @@ async function appeler(
           source: "Microsoft 365",
           start: asked.start,
           startCharacter: askedText.start,
+          claimsSpreadsheet: claimsToBeSpreadsheet(file.file.mimeType, name),
         })),
         identifiers,
       };

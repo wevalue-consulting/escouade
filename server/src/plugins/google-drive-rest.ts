@@ -893,6 +893,10 @@ async function appeler(
         source: "Google Drive",
         start: asked.start,
         startCharacter: askedText.start,
+        claimsSpreadsheet: claimsToBeSpreadsheet(
+          file.mimeType,
+          file.name ?? "",
+        ),
       });
     }
 

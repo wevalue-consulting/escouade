@@ -1547,6 +1547,7 @@ async function appeler(
           source: "Fichiers",
           start: asked.start,
           startCharacter: askedText.start,
+          claimsSpreadsheet: claimsToBeSpreadsheet(mimeType, name),
         })),
         identifiers,
       };

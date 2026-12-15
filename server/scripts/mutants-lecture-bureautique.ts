@@ -738,19 +738,19 @@ const MUTANTS: Mutant[] = [
     suites: [GRAPH_SUITE],
   },
   {
-    name: "un document se relit toujours à la limite d'un appel : rien après le départ (#1547)",
+    name: "un document se lit avec une limite qui suit le départ : un tableau coupé change de largeur d'un appel à l'autre, et des lignes sont relues (revue de la PR 1563)",
     group: "suite",
     file: OFFICE_RESULT,
-    from: "    MAX_EXTRACTED_CHARACTERS,\n    from - 1 + OFFICE_RESULT_CHARACTERS,\n  );",
-    to: "    MAX_EXTRACTED_CHARACTERS,\n    OFFICE_RESULT_CHARACTERS,\n  );",
+    from: "    spreadsheet ? OFFICE_RESULT_CHARACTERS : DOCUMENT_LIMIT;",
+    to: "    spreadsheet\n      ? OFFICE_RESULT_CHARACTERS\n      : Math.min(DOCUMENT_LIMIT, from - 1 + OFFICE_RESULT_CHARACTERS);",
     suites: [SUITE_DOCUMENT_SUITE],
   },
   {
     name: "la part d'un document part un caractère trop loin : un trou entre deux appels (#1547)",
     group: "suite",
     file: OFFICE_RESULT,
-    from: "  let part = text.slice(from - 1);",
-    to: "  let part = text.slice(from);",
+    from: "  const start = Math.min(from - 1, text.length);",
+    to: "  const start = Math.min(from, text.length);",
     suites: [SUITE_DOCUMENT_SUITE],
   },
   {
@@ -758,9 +758,9 @@ const MUTANTS: Mutant[] = [
     group: "suite",
     file: OFFICE_RESULT,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "    sentences.push(`Pour lire la suite : startCharacter ${part.to + 1}.`);",
+    from: "Pour lire la suite : startCharacter ${part.to + 1}.`,",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    to: "    sentences.push(`Pour lire la suite : startCharacter ${part.to}.`);",
+    to: "Pour lire la suite : startCharacter ${part.to}.`,",
     suites: [SUITE_DOCUMENT_SUITE],
   },
   {
@@ -775,8 +775,8 @@ const MUTANTS: Mutant[] = [
     name: "au plafond d'une pièce jointe, la note promet une suite qui ne se lira pas (#1547)",
     group: "suite",
     file: OFFICE_RESULT,
-    from: "    input.maxCharacters >= MAX_EXTRACTED_CHARACTERS,",
-    to: "    false,",
+    from: "      ceiling: !rest && truncated,",
+    to: "      ceiling: false,",
     suites: [SUITE_DOCUMENT_SUITE],
   },
   {
@@ -809,8 +809,16 @@ const MUTANTS: Mutant[] = [
     name: "un classeur qui se disait document est rendu malgré startCharacter (#1547)",
     group: "suite",
     file: OFFICE_RESULT,
-    from: "  if (input.startCharacter !== undefined) return textStartRefusal(name);\n",
+    from: "  if (spreadsheet && input.startCharacter !== undefined)\n    return textStartRefusal(name);\n",
     to: "",
+    suites: [SUITE_DOCUMENT_SUITE],
+  },
+  {
+    name: "un grand classeur qui se dit document n'est pas relu avec la limite d'un appel : son texte déborde du résultat (#1547)",
+    group: "suite",
+    file: OFFICE_RESULT,
+    from: "  if (spreadsheet !== claimed) {",
+    to: "  if (false) {",
     suites: [SUITE_DOCUMENT_SUITE],
   },
   {

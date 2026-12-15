@@ -31,7 +31,7 @@ import {
 import { extractOfficeText } from "../src/documents/office-text";
 import { callTool as callGoogle } from "../src/plugins/google-drive-rest";
 import { callTool as callFichiers } from "../src/plugins/lasuite-drive";
-import type { McpCallResult } from "../src/plugins/mcp";
+import { MAX_RESULT_CHARS, type McpCallResult } from "../src/plugins/mcp";
 import { callTool as callGraph } from "../src/plugins/microsoft-graph";
 import { vendorAnswer } from "../src/plugins/tools";
 import { isMarkedUntrusted, markUntrusted } from "../src/untrusted-content";
@@ -77,6 +77,32 @@ const DECK = pptx(
 );
 
 const BOOK = xlsx([{ name: "Un", rows: xrow(1, '<c r="A1"><v>1</v></c>') }]);
+
+/**
+ * Revue de la PR 1563 : un tableau dont la ligne la plus large vient après la première coupe. Sa
+ * troisième colonne est vide partout, sauf à la ligne 1 100 : le tableau a trois colonnes dès sa
+ * première ligne, quel que soit l'appel qui le lit.
+ */
+const WIDE_LATE = docx(
+  `${wp("Annexe financière.")}<w:tbl>${Array.from(
+    { length: 1_200 },
+    (_, row) =>
+      `<w:tr><w:tc>${wp(`Ligne ${row} du tableau`)}</w:tc><w:tc>${wp(`${row} euros`)}</w:tc>${row === 1_100 ? `<w:tc>${wp("Reliquat")}</w:tc>` : ""}</w:tr>`,
+  ).join("")}</w:tbl>`,
+);
+
+/** Un classeur de 2 000 lignes qui se dit document Word : il se lit avec la limite d'un appel. */
+const LONG_BOOK_AS_DOC = xlsx([
+  {
+    name: "Grand livre",
+    rows: Array.from({ length: 2_000 }, (_, i) =>
+      xrow(
+        i + 1,
+        `<c r="A${i + 1}"><v>${i}</v></c><c r="B${i + 1}" t="inlineStr"><is><t>Écriture ${i}</t></is></c>`,
+      ),
+    ).join(""),
+  },
+]);
 
 /** Le texte d'un document tel qu'une pièce jointe le lit, jusqu'à 120 000 caractères. */
 async function attachmentText(bytes: Uint8Array): Promise<string> {
@@ -145,7 +171,9 @@ async function expectWholeDocument(
   // La première note : la limite, les caractères lus, et d'où reprendre.
   const first = read.results[0];
   expect(first?.note).toMatch(
-    /^\[Document coupé : limite de 19000 caractères atteinte vers \d+ % du document\. Lu dans cet appel : les caractères 1 à \d+ de son texte\. La suite n'a pas été lue, ni les commentaires, modifications suivies et notes qui suivent le texte\. Pour lire la suite : startCharacter \d+\.\]$/,
+    new RegExp(
+      `^\\[Document coupé : limite de 19000 caractères par appel atteinte\\. Lu dans cet appel : les caractères 1 à \\d+ de son texte, qui en compte ${reference.length}\\. La suite n'a pas été lue dans cet appel\\. Pour lire la suite : startCharacter \\d+\\.\\]$`,
+    ),
   );
   // Après l'enveloppe des contenus non fiables, jamais dedans.
   const second = read.results[1];
@@ -180,6 +208,13 @@ const microsoft = startFakeMicrosoft({
         // Un classeur qui se dit document : son contenu le dément, et le départ est refusé.
         graphFile("01FAUXDOC", "budget.docx", BOOK, DOCX_MIME),
         graphFile("01TEXTE", "notes.txt", "Rien à voir.", "text/plain"),
+        graphFile("01LARGE", "annexe.docx", WIDE_LATE, DOCX_MIME),
+        graphFile(
+          "01GRANDFAUX",
+          "grand-livre.docx",
+          LONG_BOOK_AS_DOC,
+          DOCX_MIME,
+        ),
         graphFile("01PDF", "rapport.pdf", "x", "application/pdf"),
       ],
     },
@@ -332,11 +367,38 @@ describe("Escouade (#1547) : la suite d'un long document, par startCharacter", (
     expect(read.parts.join("")).toBe(reference);
     expect(reference).toContain("Note 399 : citer le vote.");
     expect(read.results[0]?.note).toMatch(
-      /^\[Présentation coupée : limite de 19000 caractères atteinte vers \d+ % des diapositives\. Lu dans cet appel : les caractères 1 à \d+ de son texte\. La suite n'a pas été lue, ni les notes de l'orateur et les commentaires des diapositives qui suivent\. Pour lire la suite : startCharacter \d+\.\]$/,
+      /^\[Présentation coupée : limite de 19000 caractères par appel atteinte\. Lu dans cet appel : les caractères 1 à \d+ de son texte, qui en compte \d+\. La suite n'a pas été lue dans cet appel\. Pour lire la suite : startCharacter \d+\.\]$/,
     );
     expect(read.results.at(-1)?.note).toMatch(
       /^\[Présentation lue à partir du caractère \d+ de son texte : .* Tout ce qui suit le caractère \d+ a été lu\.\]$/,
     );
+  });
+
+  test("un tableau dont la ligne la plus large vient après la coupe : le même texte à chaque appel, sans doublon (revue de la PR 1563)", async () => {
+    const reference = await attachmentText(WIDE_LATE);
+    // Trois colonnes dès la première ligne : la largeur vient de la ligne 1 100.
+    expect(reference).toContain(
+      "| Ligne 0 du tableau | 0 euros |  |\n| --- | --- | --- |",
+    );
+    const read = await readToTheEnd(
+      (start) => graphRead("01LARGE", start),
+      "document Word",
+    );
+    expect(read.parts.length).toBeGreaterThanOrEqual(2);
+    expect(read.parts[0]).toContain("| --- | --- | --- |");
+    expect(read.parts.join("")).toBe(reference);
+    // Chaque ligne du tableau, donc chaque montant, est lue une fois et une seule.
+    const all = read.parts.join("");
+    for (const row of [0, 600, 1_100, 1_199])
+      expect(all.split(`| Ligne ${row} du tableau |`).length).toBe(2);
+  });
+
+  test("un grand classeur qui se dit document se lit avec la limite d'un appel, et sa note dit startSheet", async () => {
+    const result = await graphRead("01GRANDFAUX");
+    expect(result.isError).toBe(false);
+    expect(result.text).toContain("(classeur Excel)");
+    expect(result.text.length).toBeLessThanOrEqual(MAX_RESULT_CHARS);
+    expect(result.note).toContain("Pour lire la suite : startSheet 1");
   });
 
   test("au-delà du plafond d'une pièce jointe, rien ne se lit, et la note le dit", async () => {
@@ -465,11 +527,12 @@ describe("Escouade (#1547) : la suite d'un long document, par startCharacter", (
 
 describe("Escouade (#1547) : la part et sa note, sans lecteur", () => {
   test("textStartArgument : un entier de 1 au plafond, ou le même en chiffres", () => {
-    expect(textStartArgument({})).toEqual({ ok: true, start: undefined });
-    expect(textStartArgument({ startCharacter: null })).toEqual({
-      ok: true,
-      start: undefined,
-    });
+    for (const absent of [{}, { startCharacter: null }]) {
+      const asked = textStartArgument(absent);
+      expect(asked.ok).toBe(true);
+      expect(asked.ok && asked.start).toBe(undefined);
+      expect(Object.keys(asked).sort()).toEqual(["ok", "start"]);
+    }
     expect(textStartArgument({ startCharacter: 1 })).toEqual({
       ok: true,
       start: 1,
@@ -485,48 +548,59 @@ describe("Escouade (#1547) : la part et sa note, sans lecteur", () => {
       expect(textStartArgument({ startCharacter: bad }).ok).toBe(false);
   });
 
-  test("textPart : une part à reprendre finit à la dernière fin de ligne de sa seconde moitié, pas avant", () => {
+  test("textPart : une part suivie d'une autre finit à la dernière fin de ligne de sa seconde moitié, pas avant", () => {
     const text = "aaaa\nbbbb\ncccc";
-    expect(textPart(text, 1, true, false)).toEqual({
+    expect(textPart(text, 1, false, 12)).toEqual({
       text: "aaaa\nbbbb\n",
-      part: { from: 1, to: 10, ceiling: false },
+      part: { from: 1, to: 10, length: 14, rest: true, ceiling: false },
     });
-    // Une fin de ligne dans la première moitié seulement : la part reste entière.
-    expect(textPart("ab\ncdefghij", 1, true, false).text).toBe("ab\ncdefghij");
-    // Au plafond, rien n'est retenu : il n'y aura pas de reprise.
-    expect(textPart(text, 6, true, true)).toEqual({
+    // Une fin de ligne dans la première moitié seulement : la part reste à la limite.
+    expect(textPart("ab\ncdefghijkl", 1, false, 10).text).toBe("ab\ncdefghi");
+    // La dernière part : rien n'est retenu.
+    expect(textPart(text, 6, false, 12)).toEqual({
       text: "bbbb\ncccc",
-      part: { from: 6, to: 14, ceiling: true },
+      part: { from: 6, to: 14, length: 14, rest: false, ceiling: false },
     });
-    // Lu jusqu'à la fin : la longueur du texte.
-    expect(textPart(text, 6, false, false)).toEqual({
-      text: "bbbb\ncccc",
-      part: { from: 6, to: 14, length: 14, ceiling: false },
+    // Au plafond : le document continue, mais il n'y aura pas de reprise.
+    expect(textPart(text, 6, true, 12).part).toEqual({
+      from: 6,
+      to: 14,
+      length: 14,
+      rest: false,
+      ceiling: true,
     });
+    // Une paire de substitution n'est jamais coupée.
+    expect(textPart("ab😀cd", 1, false, 3).text).toBe("ab");
   });
 
   test("documentPartNote : un document lu en entier depuis son début n'a pas de note", () => {
     expect(
       documentPartNote(
         { format: "docx", truncated: false },
-        { from: 1, to: 40, length: 40, ceiling: false },
+        { from: 1, to: 40, length: 40, rest: false, ceiling: false },
       ),
     ).toBe("");
   });
 
-  test("documentPartNote : le texte lu en entier, ses annexes coupées", () => {
+  test("documentPartNote : une part suivie d'une autre, et le plafond", () => {
     expect(
       documentPartNote(
-        { format: "odt", truncated: { readPercent: 100 } },
-        { from: 1, to: 18_990, ceiling: false },
+        { format: "odt", truncated: { readPercent: 40 } },
+        { from: 1, to: 18_990, length: 120_000, rest: true, ceiling: false },
       ),
     ).toBe(
-      "[Document coupé : limite de 19000 caractères atteinte. Le texte a été lu en entier, mais la fin de ses commentaires, modifications suivies ou notes manque. Lu dans cet appel : les caractères 1 à 18990 de son texte. Pour lire la suite : startCharacter 18991.]",
+      "[Document coupé : limite de 19000 caractères par appel atteinte. Lu dans cet appel : les caractères 1 à 18990 de son texte, qui dépasse 120000 caractères, la limite d'une pièce jointe : seuls les 120000 premiers se lisent. La suite n'a pas été lue dans cet appel. Pour lire la suite : startCharacter 18991.]",
     );
     expect(
       documentPartNote(
         { format: "pptx", truncated: { readPercent: 100 } },
-        { from: 101_001, to: 120_000, ceiling: true },
+        {
+          from: 101_001,
+          to: 120_000,
+          length: 120_000,
+          rest: false,
+          ceiling: true,
+        },
       ),
     ).toBe(
       "[Présentation lue à partir du caractère 101001 de son texte : les caractères 1 à 101000 n'ont pas été lus dans cet appel. Présentation coupée : la lecture s'arrête à 120000 caractères, la limite d'une pièce jointe, atteinte. Toutes les diapositives ont été lues, avec leurs notes et leurs commentaires ; seule la note de fin sur ce qui est masqué peut manquer. Lu dans cet appel : les caractères 101001 à 120000 de son texte. La suite ne peut pas être lue par cet outil.]",

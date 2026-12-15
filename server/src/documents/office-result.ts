@@ -35,14 +35,19 @@
  *
  * LA SUITE D'UN DOCUMENT OU D'UNE PRÉSENTATION (#1547). Sur le même modèle : la note de coupe dit
  * jusqu'à quel caractère du texte rendu la lecture est allée, et le paramètre `startCharacter`
- * (`TEXT_START_PROPERTIES`) fait relire le même fichier à partir du caractère suivant. Le texte rendu
- * est le même d'un appel à l'autre (les mêmes octets, le même lecteur) : chaque appel le relit depuis
- * son début jusqu'au départ plus la limite d'un appel, et n'en rend que la part qui suit le départ.
- * Deux appels qui se suivent ne laissent donc ni trou ni doublon. La relecture s'arrête au plafond
- * d'une pièce jointe (`MAX_EXTRACTED_CHARACTERS`, 120 000 caractères) : au-delà, rien ne se lit, et
- * la note le dit. Une part coupée finit à la dernière fin de ligne de sa seconde moitié, pour ne
- * couper ni un mot ni une ligne de tableau quand c'est possible ; le caractère de reprise en tient
- * compte. La note ne dit que des nombres calculés ici, jamais un contenu du fichier.
+ * (`TEXT_START_PROPERTIES`) fait relire le même fichier à partir du caractère suivant. Un document
+ * se lit TOUJOURS avec la même limite, celle d'une pièce jointe (`MAX_EXTRACTED_CHARACTERS`, 120 000
+ * caractères), quel que soit le départ ; la part rendue (environ 19 000 caractères) est découpée
+ * ensuite dans ce texte. Le rendu dépend de la limite (un tableau coupé a la largeur de ses seules
+ * lignes gardées, des annexes peuvent manquer) : une limite qui suivrait le départ rendrait un texte
+ * différent d'un appel à l'autre, et la reprise relirait ou sauterait des lignes (revue de la PR
+ * 1563). Avec une seule limite, le texte est le même à chaque appel : deux appels qui se suivent ne
+ * laissent ni trou ni doublon. Au-delà du plafond, rien ne se lit, et la note le dit. Une part coupée
+ * finit à la dernière fin de ligne de sa seconde moitié, pour ne couper ni un mot ni une ligne de
+ * tableau quand c'est possible ; le caractère de reprise en tient compte. Le connecteur dit si le
+ * fichier se dit classeur (`claimsSpreadsheet`), pour choisir la limite avant la lecture ; un fichier
+ * dont le contenu dément ce qu'il dit est relu une fois avec la bonne limite. La note ne dit que des
+ * nombres calculés ici, jamais un contenu du fichier.
  */
 import {
   MAX_EXTRACTED_CHARACTERS,
@@ -237,27 +242,37 @@ export type TextPart = {
   from: number;
   /** Le dernier caractère rendu ; `from - 1` si rien ne l'a été. */
   to: number;
-  /** Le nombre de caractères du texte, quand il a été lu jusqu'à sa fin. */
-  length?: number;
-  /** La lecture s'est arrêtée au plafond d'une pièce jointe : la suite ne se lit pas. */
+  /** Le nombre de caractères du texte lu (au plus le plafond d'une pièce jointe). */
+  length: number;
+  /** Le texte lu continue après cette part : un autre appel la lira. */
+  rest: boolean;
+  /** La part va jusqu'au plafond d'une pièce jointe, et le document continue : rien ne se lira. */
   ceiling: boolean;
 };
 
 /**
- * Escouade (#1547) : la part du texte rendue par cet appel, à partir de `from` (1 pour le début).
- * `text` est le texte lu depuis le début du document, `more` dit qu'il continue au-delà, `ceiling`
- * que la lecture est allée jusqu'au plafond d'une pièce jointe. Une part qu'on pourra reprendre finit,
- * si sa seconde moitié en a une, à sa dernière fin de ligne : la reprise commence au début de la
- * ligne suivante, sans couper un mot ni une ligne de tableau.
+ * Escouade (#1547) : la part du texte rendue par cet appel, à partir de `from` (1 pour le début), au
+ * plus `perCall` caractères. `text` est le texte du document lu avec la limite d'une pièce jointe,
+ * toujours la même ; `truncated` dit que le document continue au-delà. Une part suivie d'une autre
+ * finit, si sa seconde moitié en a une, à sa dernière fin de ligne : la reprise commence au début de
+ * la ligne suivante, sans couper un mot ni une ligne de tableau. Une paire de substitution n'est
+ * jamais coupée.
  */
 export function textPart(
   text: string,
   from: number,
-  more: boolean,
-  ceiling: boolean,
+  truncated: boolean,
+  perCall: number = OFFICE_RESULT_CHARACTERS,
 ): { text: string; part: TextPart } {
-  let part = text.slice(from - 1);
-  if (more && !ceiling) {
+  const start = Math.min(from - 1, text.length);
+  let end = Math.min(text.length, start + perCall);
+  if (end < text.length && end > start) {
+    const last = text.charCodeAt(end - 1);
+    if (last >= 0xd800 && last <= 0xdbff) end--;
+  }
+  let part = text.slice(start, end);
+  const rest = end < text.length;
+  if (rest) {
     const line = part.lastIndexOf("\n");
     if (line >= part.length / 2) part = part.slice(0, line + 1);
   }
@@ -265,9 +280,10 @@ export function textPart(
     text: part,
     part: {
       from,
-      to: from - 1 + part.length,
-      ...(more ? {} : { length: text.length }),
-      ceiling: more && ceiling,
+      to: start + part.length,
+      length: text.length,
+      rest,
+      ceiling: !rest && truncated,
     },
   };
 }
@@ -280,7 +296,7 @@ export function textPart(
 export function documentPartNote(
   read: Pick<OfficeText, "format" | "truncated">,
   part: TextPart,
-  maxCharacters: number = OFFICE_RESULT_CHARACTERS,
+  perCall: number = OFFICE_RESULT_CHARACTERS,
 ): string {
   const slides = isPresentation(read.format);
   const sentences: string[] = [];
@@ -288,20 +304,30 @@ export function documentPartNote(
     sentences.push(
       `${slides ? "Présentation lue" : "Document lu"} à partir du caractère ${part.from} de son texte : les caractères 1 à ${part.from - 1} n'ont pas été lus dans cet appel.`,
     );
+  const cut = slides ? "Présentation coupée" : "Document coupé";
+  if (part.rest) {
+    // Le texte lu continue : la part s'arrête à la limite d'un appel, et la suite se lit.
+    const size =
+      read.truncated === false
+        ? `qui en compte ${part.length}`
+        : `qui dépasse ${MAX_EXTRACTED_CHARACTERS} caractères, la limite d'une pièce jointe : seuls les ${MAX_EXTRACTED_CHARACTERS} premiers se lisent`;
+    sentences.push(
+      `${cut} : limite de ${perCall} caractères par appel atteinte. Lu dans cet appel : les caractères ${part.from} à ${part.to} de son texte, ${size}. La suite n'a pas été lue dans cet appel. Pour lire la suite : startCharacter ${part.to + 1}.`,
+    );
+    return `[${sentences.join(" ")}]`;
+  }
   if (read.truncated === false) {
     if (part.from === 1) return "";
     if (part.to < part.from)
-      return `[${slides ? "Cette présentation" : "Ce document"} n'a que ${part.length ?? part.to} caractères de texte : rien n'a été lu à partir du caractère ${part.from}.]`;
+      return `[${slides ? "Cette présentation" : "Ce document"} n'a que ${part.length} caractères de texte : rien n'a été lu à partir du caractère ${part.from}.]`;
     sentences.push(
       `Lu dans cet appel : les caractères ${part.from} à ${part.to}, le dernier de son texte. Tout ce qui suit le caractère ${part.from - 1} a été lu.`,
     );
     return `[${sentences.join(" ")}]`;
   }
+  // Le plafond d'une pièce jointe : le document continue, mais rien ne se lira au-delà.
   const { readPercent } = read.truncated;
-  const cut = slides ? "Présentation coupée" : "Document coupé";
-  const where = part.ceiling
-    ? `la lecture s'arrête à ${MAX_EXTRACTED_CHARACTERS} caractères, la limite d'une pièce jointe, atteinte`
-    : `limite de ${maxCharacters} caractères atteinte`;
+  const where = `la lecture s'arrête à ${MAX_EXTRACTED_CHARACTERS} caractères, la limite d'une pièce jointe, atteinte`;
   if (readPercent >= 100)
     sentences.push(
       slides
@@ -318,21 +344,16 @@ export function documentPartNote(
   const annexes = slides
     ? "ni les notes de l'orateur et les commentaires des diapositives qui suivent"
     : "ni les commentaires, modifications suivies et notes qui suivent le texte";
-  if (part.ceiling) {
-    sentences.push(
-      `La suite ne peut pas être lue par cet outil${readPercent >= 100 ? "" : `, ${annexes}`}.`,
-    );
-  } else {
-    if (readPercent < 100)
-      sentences.push(`La suite n'a pas été lue, ${annexes}.`);
-    sentences.push(`Pour lire la suite : startCharacter ${part.to + 1}.`);
-  }
+  sentences.push(
+    `La suite ne peut pas être lue par cet outil${readPercent >= 100 ? "" : `, ${annexes}`}.`,
+  );
   return `[${sentences.join(" ")}]`;
 }
 
 /**
- * Escouade (#1547) : le résultat d'un document ou d'une présentation, à partir de `from`. La note
- * suit l'enveloppe, comme celle d'un classeur.
+ * Escouade (#1547) : le résultat d'un document ou d'une présentation, à partir de `from`, découpé
+ * dans le texte lu avec la limite d'une pièce jointe. La note suit l'enveloppe, comme celle d'un
+ * classeur.
  */
 function documentToolResult(
   read: OfficeText,
@@ -340,17 +361,14 @@ function documentToolResult(
     head: string;
     label: string;
     from: number;
-    maxCharacters: number;
     /** Un départ de classeur était demandé : la note dit qu'il a été ignoré. */
     sheetIgnored: boolean;
   },
 ): McpCallResult {
-  const more = read.truncated !== false;
   const { text, part } = textPart(
     read.text,
     input.from,
-    more,
-    input.maxCharacters >= MAX_EXTRACTED_CHARACTERS,
+    read.truncated !== false,
   );
   const cut = documentPartNote(read, part);
   const rights =
@@ -377,7 +395,7 @@ function documentToolResult(
       .filter((piece) => piece !== "")
       .join("\n\n"),
     isError: false,
-    truncated: more,
+    truncated: part.rest || part.ceiling,
     ...(note === "" ? {} : { note }),
   };
 }
@@ -401,6 +419,12 @@ export async function officeToolResult(input: {
    * par `textStartArgument`.
    */
   startCharacter?: number;
+  /**
+   * Escouade (#1547) : le fichier se dit classeur (`claimsToBeSpreadsheet`), par son type ou son
+   * nom. Il choisit la limite de la lecture : celle d'un appel pour un classeur, celle d'une pièce
+   * jointe pour un document, dont la part est découpée ensuite.
+   */
+  claimsSpreadsheet?: boolean;
   extract?: OfficeExtractor;
 }): Promise<McpCallResult> {
   const { response, head, name, reader, source, start } = input;
@@ -414,30 +438,41 @@ export async function officeToolResult(input: {
     );
   }
   if (bytes === null) return refusal(officeFileRefusal("too-large", name));
-  // Escouade (#1547) : un document se relit depuis son début jusqu'au départ plus la limite d'un
-  // appel, jamais au-delà du plafond d'une pièce jointe. Sans départ, c'est la limite d'un appel.
-  const maxCharacters = Math.min(
-    MAX_EXTRACTED_CHARACTERS,
-    from - 1 + OFFICE_RESULT_CHARACTERS,
-  );
-  const read = await (input.extract ?? extractOfficeText)(bytes, {
-    maxCharacters,
-    reader,
-    ...(start === undefined ? {} : { start }),
-  });
+  const extract = input.extract ?? extractOfficeText;
+  const readAt = (maxCharacters: number) =>
+    extract(bytes, {
+      maxCharacters,
+      reader,
+      ...(start === undefined ? {} : { start }),
+    });
+  // Escouade (#1547) : un document se lit toujours avec la limite d'une pièce jointe, quel que soit
+  // le départ, pour que son texte soit le même à chaque appel ; un classeur, avec celle d'un appel.
+  const DOCUMENT_LIMIT = MAX_EXTRACTED_CHARACTERS;
+  const limitFor = (spreadsheet: boolean) =>
+    spreadsheet ? OFFICE_RESULT_CHARACTERS : DOCUMENT_LIMIT;
+  const claimed = input.claimsSpreadsheet === true;
+  let read = await readAt(limitFor(claimed));
   if (!read.ok) return refusal(officeFileRefusal(read.reason, name));
+  const spreadsheet = isSpreadsheet(read.value.format);
+  // Un fichier qui se disait classeur et qui est un document, ou l'inverse (son contenu le dit) :
+  // un caractère de départ ne vaut rien pour un classeur, et le refus dit comment le relire ;
+  // sinon, il est relu une fois, avec la limite de ce qu'il est.
+  if (spreadsheet && input.startCharacter !== undefined)
+    return textStartRefusal(name);
+  if (spreadsheet !== claimed) {
+    read = await readAt(limitFor(spreadsheet));
+    if (!read.ok) return refusal(officeFileRefusal(read.reason, name));
+    if (isSpreadsheet(read.value.format) !== spreadsheet)
+      return refusal(officeFileRefusal("failed", name));
+  }
   const label = OFFICE_FORMAT_LABEL[read.value.format];
-  if (!isSpreadsheet(read.value.format))
+  if (!spreadsheet)
     return documentToolResult(read.value, {
       head,
       label,
       from,
-      maxCharacters,
       sheetIgnored: start !== undefined,
     });
-  // Un fichier qui se disait document et qui est un classeur (son contenu le dit) : un caractère de
-  // départ ne vaut rien pour lui, et le refus dit comment le relire.
-  if (input.startCharacter !== undefined) return textStartRefusal(name);
   const note = officeCutNote(read.value, {
     maxCharacters: OFFICE_RESULT_CHARACTERS,
     resumable: true,
