@@ -494,6 +494,7 @@ describe("agent lifecycle routes", () => {
           endpoint: null,
           runsOnOpenBotModel: true,
           keyFromOpenBot: false,
+          outilsDansLeServeur: true,
           hasAuth: false,
           hasCallbackToken: false,
           isolated: false,
@@ -518,6 +519,7 @@ describe("agent lifecycle routes", () => {
           endpoint: null,
           runsOnOpenBotModel: true,
           keyFromOpenBot: false,
+          outilsDansLeServeur: true,
           hasAuth: false,
           hasCallbackToken: false,
           isolated: false,
@@ -542,6 +544,7 @@ describe("agent lifecycle routes", () => {
           endpoint: null,
           runsOnOpenBotModel: true,
           keyFromOpenBot: false,
+          outilsDansLeServeur: true,
           hasAuth: false,
           hasCallbackToken: false,
           isolated: false,
@@ -550,6 +553,81 @@ describe("agent lifecycle routes", () => {
         },
       ],
     });
+  });
+
+  /*
+   * Escouade (#1487) : le profil dit si les outils du collègue IA s'appellent dans le serveur même,
+   * par le moteur natif, sans rappel ni jeton. Vrai sans adresse seulement : le collègue IA que ce
+   * déploiement fait tourner à une adresse rappelle le serveur, comme un agent externe, même s'il
+   * reçoit la clé du déploiement à chaque tour (`keyFromOpenBot`).
+   */
+  test("le profil dit si les outils s'appellent dans le serveur même", async () => {
+    const MANAGED = "http://agent-langgraph:4201/ag-ui";
+    const store = fakeStore({
+      async list() {
+        return [
+          profile({ id: "ici", endpoint: null }),
+          profile({ id: "gere", endpoint: MANAGED }),
+          profile({
+            id: "externe",
+            endpoint: "https://agent.example.test/ag-ui",
+          }),
+        ];
+      },
+    });
+    const app = new Hono<{ Variables: AppVariables }>();
+    app.route(
+      "/",
+      createAgentRoutes(
+        store,
+        requireUser,
+        false,
+        undefined,
+        new Set(),
+        undefined,
+        true,
+        MANAGED,
+        undefined,
+        { token: "jeton-du-deploiement", endpoints: [new URL(MANAGED)] },
+      ),
+    );
+    const body = (await json(await app.request("http://openbot.test/"))) as {
+      agents: {
+        id: string;
+        outilsDansLeServeur: boolean;
+        keyFromOpenBot: boolean;
+        builtIn: boolean;
+      }[];
+    };
+    expect(
+      body.agents.map(
+        ({ id, outilsDansLeServeur, keyFromOpenBot, builtIn }) => ({
+          id,
+          outilsDansLeServeur,
+          keyFromOpenBot,
+          builtIn,
+        }),
+      ),
+    ).toEqual([
+      {
+        id: "ici",
+        outilsDansLeServeur: true,
+        keyFromOpenBot: false,
+        builtIn: false,
+      },
+      {
+        id: "gere",
+        outilsDansLeServeur: false,
+        keyFromOpenBot: true,
+        builtIn: true,
+      },
+      {
+        id: "externe",
+        outilsDansLeServeur: false,
+        keyFromOpenBot: false,
+        builtIn: false,
+      },
+    ]);
   });
 
   test("separates ownership from permission for an administrator", async () => {
