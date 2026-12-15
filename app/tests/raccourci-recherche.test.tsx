@@ -204,7 +204,11 @@ function renderApp(start = "/", accueil = { enCours: false }) {
   const settings = createRoute({
     getParentRoute: () => root,
     path: "/settings",
-    // Un champ des réglages, qu'on n'a pas encore enregistré, et les contrôles de son formulaire.
+    /*
+     * Un champ des réglages, qu'on n'a pas encore enregistré, et les contrôles de son formulaire.
+     * Puis des contrôles hors de tout `<form>`, comme l'éditeur de limite de l'administration des
+     * points de suivi : un bouton, et un interrupteur ou une case qui ne sont pas des `<button>`.
+     */
     component: () => (
       <>
         <p>Settings</p>
@@ -215,6 +219,16 @@ function renderApp(start = "/", accueil = { enCours: false }) {
           </button>
           <button type="submit">Save</button>
         </form>
+        <div>
+          <span aria-checked="false" role="switch" tabIndex={0}>
+            Weekly digest
+          </span>
+          {/* biome-ignore lint/a11y/useSemanticElements: la case de base-ui porte le rôle, sans être un <input>. */}
+          <span aria-checked="false" role="checkbox" tabIndex={0}>
+            Daily limit
+          </span>
+          <button type="button">Apply</button>
+        </div>
       </>
     ),
   });
@@ -344,11 +358,14 @@ describe("le raccourci de la recherche, sur un grand écran (#1449)", () => {
     expect(document.activeElement).not.toBe(field);
   });
 
-  test("depuis un bouton ou un interrupteur d'un formulaire des réglages, il ne quitte pas la page", async () => {
+  test("depuis un bouton, un interrupteur ou une case des réglages, dans un formulaire ou hors de tout formulaire, il ne quitte pas la page", async () => {
     const app = renderApp("/settings");
     for (const control of [
       await app.view.findByRole("button", { name: "Save" }),
       app.view.getByRole("switch", { name: "Notifications" }),
+      app.view.getByRole("button", { name: "Apply" }),
+      app.view.getByRole("switch", { name: "Weekly digest" }),
+      app.view.getByRole("checkbox", { name: "Daily limit" }),
     ]) {
       act(() => control.focus());
       expect(document.activeElement).toBe(control);
@@ -442,7 +459,7 @@ describe("le registre des raccourcis (#1449)", () => {
   });
 
   test("aucun nouveau raccourci à une seule touche, une majuscule comprise (RGAA 12.10)", () => {
-    // « Nouveau message » (Maj+N) l'est encore : #1467.
+    // « Nouveau message » (Maj+N) l'est, et la personne peut le couper (#1467).
     const single = HOTKEYS.filter(
       (hotkey) => !("mod" in hotkey.combo) && !("alt" in hotkey.combo),
     ).map((hotkey) => hotkey.id);

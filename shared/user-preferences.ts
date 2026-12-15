@@ -3,6 +3,8 @@ export type MessageListEmphasis = "agent" | "thread";
 export type NarrationPreference = "on" | "off";
 /** Whether this person's Bots check in on their behalf at all. */
 export type ProactivePreference = "on" | "off";
+/** Escouade (#1467) : les raccourcis clavier d'une seule touche, comme Maj+N. */
+export type CharacterKeyShortcutsPreference = "on" | "off";
 /**
  * Every skin OpenBot ships. `openbot` is the default and is OpenBot exactly as it is without a
  * skin: no frame of its own, no tokens of its own.
@@ -51,6 +53,12 @@ export type UserPreferences = {
    * on, off and interval stay as they were, so turning this back on restores them.
    */
   proactive: ProactivePreference;
+  /**
+   * Escouade (#1467) : les raccourcis d'une seule touche (Maj+N), que le critère 12.10 du RGAA
+   * demande de pouvoir couper : un logiciel de dictée, ou une frappe faite hors d'un champ, les
+   * déclenche sans qu'on le veuille. Absent tant que la personne n'a rien choisi : ils marchent.
+   */
+  characterKeyShortcuts?: CharacterKeyShortcutsPreference;
 };
 
 export const DEFAULT_USER_PREFERENCES: UserPreferences = {

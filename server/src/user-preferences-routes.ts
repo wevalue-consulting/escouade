@@ -17,6 +17,8 @@ const preferencesPatch = z
     narration: z.enum(["on", "off"]).optional(),
     skin: z.enum(SKIN_IDS).optional(),
     proactive: z.enum(["on", "off"]).optional(),
+    // Escouade (#1467) : les raccourcis d'une seule touche (Maj+N), coupés ou remis.
+    characterKeyShortcuts: z.enum(["on", "off"]).optional(),
   })
   .refine((patch) => Object.keys(patch).length > 0);
 
