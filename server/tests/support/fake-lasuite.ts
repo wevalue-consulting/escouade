@@ -135,6 +135,11 @@ export function startFakeLaSuite(input: {
   const revocationRequests: URLSearchParams[] = [];
   /** #75 : quand un statut est posé, le point de révocation répond par lui, sans rien révoquer. */
   let failRevocationWith: number | null = null;
+  /**
+   * #1046 : quand un statut est posé, le point de jetons répond par lui à chaque renouvellement,
+   * sans rien renouveler ni rien retirer, comme un fournisseur d'identité en panne ou surchargé.
+   */
+  let failTokenWith: number | null = null;
   let conversionUploadEnabled = input.conversionUploadEnabled ?? true;
   /** Quand une adresse est posée, chaque requête à Docs y est renvoyée (302). */
   let redirectEverythingTo: string | null = null;
@@ -662,6 +667,8 @@ export function startFakeLaSuite(input: {
         return new Response(null, { status: 200 });
       }
       tokenRequests.push(form);
+      if (failTokenWith !== null)
+        return json(failTokenWith, { error: "temporarily_unavailable" });
       if (form.get("grant_type") !== "refresh_token") {
         return json(400, { error: "unsupported_grant_type" });
       }
@@ -722,6 +729,10 @@ export function startFakeLaSuite(input: {
     },
     failRevocationWith(status: number | null) {
       failRevocationWith = status;
+    },
+    /** #1046 : le point de jetons répond par ce statut, ou de nouveau normalement avec null. */
+    failTokenWith(status: number | null) {
+      failTokenWith = status;
     },
     issueAccessToken,
     issueRefreshToken,

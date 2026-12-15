@@ -3800,6 +3800,19 @@ Si Escouade ne peut pas vérifier l'accès du collègue IA à l'application, cho
 vérification. Si l'accès est prêt, vous pouvez alors choisir **Continuer**. Si le collègue IA
 n'a pas reçu l'application, **Demander l'accès** permet de solliciter un administrateur.
 
+**Quatre raisons, quatre gestes** (#1046). Quand un collègue IA ne peut pas utiliser une
+application, la carte ou sa réponse dit laquelle, et un seul geste suffit :
+
+| Ce qui se passe | Ce que vous voyez | Ce qu'il faut faire |
+|---|---|---|
+| Votre compte n'est pas encore connecté | La carte, avec **Connecter** | Connecter votre compte, puis revenir au sujet |
+| Votre session a expiré chez l'application ou votre accès a été retiré | La carte, avec **Reconnecter** | Repasser par l'écran de connexion |
+| Le collègue IA n'a pas reçu l'application | La carte, avec **Demander l'accès** (ou, pour votre propre collègue IA, la question de la lui donner) | Demander l'accès : un administrateur décide, rien n'est accordé tout seul |
+| Le service de connexion de l'application ne répond pas | Aucune carte : l'étape échoue, et le collègue IA dit que le service est indisponible | Redemander dans quelques minutes, sans reconnecter : votre connexion n'a pas changé |
+
+Dans le dernier cas, Escouade ne retire rien et ne vous propose pas de reconnecter : une
+reconnexion échouerait tant que le service est en panne.
+
 Les identifiants de sites que vous enregistrez pour un collègue IA
 sont ailleurs, dans **Paramètres → Mots de passe** (voir
 [L'écran Mots de passe](#lécran-mots-de-passe)).

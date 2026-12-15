@@ -4467,7 +4467,11 @@ describe("a vendor reply that is not a token", () => {
     }
   });
 
-  /** The error branch, which already read defensively: the status survives an unparseable body. */
+  /**
+   * The error branch, which already read defensively: the status survives an unparseable body.
+   * Escouade (#1046) : un 502 est un service de connexion en panne, pas un refus : la phrase le dit,
+   * et que la connexion n'a pas changé.
+   */
   test("a refusal that is not JSON keeps the status, which is the one fact there is", async () => {
     const realFetch = globalThis.fetch;
     globalThis.fetch = (async () =>
@@ -4482,7 +4486,9 @@ describe("a vendor reply that is not a token", () => {
           client: replyClient,
           refreshToken: "rt-1",
         }),
-      ).rejects.toThrow("The vendor would not renew this access (502).");
+      ).rejects.toThrow(
+        "The vendor's sign-in service is unavailable right now (502), so this access was not renewed. The connection itself is unchanged: ask again in a few minutes. Reconnecting would not help.",
+      );
     } finally {
       globalThis.fetch = realFetch;
     }
