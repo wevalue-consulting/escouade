@@ -10,10 +10,14 @@ import {
 import { brouillonOutlookEnregistre } from "@openbot/shared/microsoft-brouillon";
 import { REPLI_AGENDA } from "@openbot/shared/microsoft-calendar";
 import { eventReceipt, outlookEventUrl } from "@openbot/shared/microsoft-event";
+import { runTimeZone } from "@openbot/shared/person-time-zone";
 import { productName } from "@openbot/shared/product-name";
 import { z } from "zod";
 import { withEvent } from "../approvals/event";
-import { APPROVAL_PREVIEW_CHARS } from "../approvals/types";
+import {
+  APPROVAL_PREVIEW_CHARS,
+  currentApprovalContext,
+} from "../approvals/types";
 import {
   officeToolResult,
   officeWithoutReader,
@@ -38,6 +42,7 @@ import {
 } from "../documents/pdf-text";
 import { appsPage } from "../edition";
 import { avecArret, delaiOuArret } from "./arret-des-appels";
+import { decalage, murDe } from "./caldav-ics";
 import {
   MAX_COMPUTER_FILE_BYTES,
   type SaveFileToComputer,
@@ -512,6 +517,62 @@ export function timeWindow(
   return { ok: true, start, end };
 }
 
+/** `+02:00` : le décalage d'un fuseau IANA à un instant. */
+function decalageTexte(ms: number, zone: string): string {
+  const minutes = Math.round(decalage(ms, zone) / 60_000);
+  const abs = Math.abs(minutes);
+  return `${minutes < 0 ? "-" : "+"}${String(Math.floor(abs / 60)).padStart(2, "0")}:${String(abs % 60).padStart(2, "0")}`;
+}
+
+/** `2027-04-03T15:00+02:00` : l'heure murale d'un instant dans un fuseau IANA, et son décalage. */
+function heureDans(ms: number, zone: string): string {
+  const m = murDe(ms, zone);
+  const deux = (n: number) => String(n).padStart(2, "0");
+  return `${m.year}-${deux(m.month)}-${deux(m.day)}T${deux(m.hour)}:${deux(m.minute)}${m.second ? `:${deux(m.second)}` : ""}${decalageTexte(ms, zone)}`;
+}
+
+/** Le décalage écrit au bout d'une date (`Z`, `+01:00`, `+0100`), en millisecondes, ou null. */
+function decalageEcrit(valeur: unknown): number | null {
+  const lu = String(valeur)
+    .trim()
+    .match(/(?:([zZ])|([+-])(\d{2}):?(\d{2}))$/);
+  if (!lu) return null;
+  if (lu[1]) return 0;
+  const minutes = Number(lu[3]) * 60 + Number(lu[4]);
+  return (lu[2] === "-" ? -1 : 1) * minutes * 60_000;
+}
+
+/**
+ * Escouade (#1583) : le début ou la fin d'une invitation écrits avec un décalage qui n'est pas celui
+ * du fuseau de la personne à cette date, dit au modèle ; ou null.
+ *
+ * La carte montre l'heure et le décalage tels que le modèle les écrit (`eventTime`,
+ * `shared/microsoft-event.ts`) ; Graph reçoit l'instant, qu'Outlook montre dans le fuseau de la
+ * personne. « Le 3 avril à 14 h » écrit `+01:00` (l'heure d'hiver pour une date d'été), ou une heure
+ * de Paris écrite `Z`, faisait valider 14 h et inscrire 15 h, chez la personne et chez ses invités.
+ * Le fuseau est celui que le navigateur de la personne dit pour le tour (`person-time-zone.ts`), le
+ * même que le modèle reçoit pour « 9 h » (`todayGuidance`) ; un tour qui n'en dit pas garde l'heure
+ * écrite telle quelle. L'agenda CalDAV fait le même contrôle, dans le fuseau de l'agenda
+ * (`ecritureDe`, `caldav.ts`).
+ */
+function horsDuFuseau(
+  args: Record<string, unknown>,
+  span: { start: Date; end: Date },
+): string | null {
+  const zone = runTimeZone(currentApprovalContext()?.forwardedProps);
+  if (!zone) return null;
+  for (const [nom, instant] of [
+    ["start", span.start.getTime()],
+    ["end", span.end.getTime()],
+  ] as const) {
+    if (decalageEcrit(args[nom]) === decalage(instant, zone)) continue;
+    const attendu = decalageTexte(instant, zone);
+    const local = heureDans(instant, zone);
+    return `${nom} is written with a UTC offset that is not the person's (${zone}) on that date (${attendu}): as written, it is ${local} there, which is what Outlook would show them. Write the time with ${attendu}, keeping the time of day the person gave; if the time came from a tool in UTC, write ${local}. If the person named another time zone, convert the time into theirs.`;
+  }
+  return null;
+}
+
 // Une invitation doit partir aux heures validées, à la seconde exacte.
 // Même contrôle avant la carte et à la reprise de l’écriture.
 function eventWindow(
@@ -525,6 +586,8 @@ function eventWindow(
       message:
         "create_event requires whole seconds for start and end. Fractional seconds cannot be sent.",
     };
+  const fuseau = horsDuFuseau(args, span);
+  if (fuseau) return { ok: false, message: fuseau };
   return span;
 }
 
