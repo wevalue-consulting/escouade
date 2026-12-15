@@ -251,9 +251,15 @@ test("a directory remover is recorded in the payload only, never as the acting u
   });
 });
 
-test("an audit row that fails to write rolls the retirement back, so a retry retires and audits every link", async () => {
+/*
+ * Escouade (#909) : retirer les comptes reliés d'une personne retirée est un geste d'arrêt (#549). Il
+ * se fait même quand le registre refuse une ligne : chaque lien est retiré, les autres lignes
+ * s'écrivent, et la ligne refusée part au journal du serveur, sans la requête. Avant, une ligne
+ * refusée défaisait tout le retrait, et les jetons de la personne retirée restaient vivants.
+ */
+test("an audit row that fails to write does not stop the retirement: every link is retired, the other row is written, and the missed one is logged", async () => {
   const userId = user();
-  const linkIds = [randomUUID(), randomUUID()];
+  const linkIds = [randomUUID(), randomUUID()].sort();
   for (const id of linkIds)
     await database.insert(identityLinks).values({
       id,
@@ -264,37 +270,61 @@ test("an audit row that fails to write rolls the retirement back, so a retry ret
       verifiedBy: "challenge",
       status: "active",
     });
-  let written = 0;
+  const written: AuditEventInput[] = [];
+  let attempts = 0;
   const failing: AuditStore = {
-    insert: async () => {
-      written += 1;
-      if (written === 2) throw new Error("audit store down");
+    insert: async (event) => {
+      attempts += 1;
+      // Shaped as drizzle shapes a failed query: the statement and its values in the message.
+      if (attempts === 1)
+        throw Object.assign(
+          new Error('Failed query: insert into "audit_events" values ($1)', {
+            cause: new Error("the audit trail is unavailable"),
+          }),
+          { query: 'insert into "audit_events" values ($1)', params: [userId] },
+        );
+      // Written after the commit: the link it names is already retired.
+      expect((await statusOf(event.targetId ?? ""))?.status).toBe(
+        "needs_reconnect",
+      );
+      written.push(event);
     },
   };
+  const logged: string[] = [];
+  const before = console.error;
+  console.error = (...args: unknown[]) => {
+    logged.push(args.map(String).join(" "));
+  };
+  try {
+    expect(
+      await retireIdentityLinks(database, vault, () => failing, userId, ADMIN),
+    ).toBe(2);
+  } finally {
+    console.error = before;
+  }
 
-  await expect(
-    retireIdentityLinks(database, vault, () => failing, userId, ADMIN),
-  ).rejects.toThrow("audit store down");
-  for (const id of linkIds) expect((await statusOf(id))?.status).toBe("active");
-
-  const audit = recorder();
-  expect(
-    await retireIdentityLinks(
-      database,
-      vault,
-      () => audit.store,
-      userId,
-      ADMIN,
-    ),
-  ).toBe(2);
-  expect(audit.rows.map((row) => row.targetId).sort()).toEqual(
-    [...linkIds].sort(),
-  );
   for (const id of linkIds)
     expect((await statusOf(id))?.status).toBe("needs_reconnect");
+  expect(attempts).toBe(2);
+  expect(written.map((row) => row.targetId)).toEqual([linkIds[1]]);
+  expect(logged).toHaveLength(1);
+  expect(JSON.parse(logged[0] ?? "{}")).toMatchObject({
+    type: "identity-audit-write-failed",
+    eventType: "identity.link_retired",
+    targetId: linkIds[0],
+  });
+  expect(logged[0]).toContain("the audit trail is unavailable");
+  expect(logged[0]).not.toContain("insert into");
+  expect(logged[0]).not.toContain(userId);
+
+  // Nothing left to retire, and nothing written twice.
+  expect(
+    await retireIdentityLinks(database, vault, () => failing, userId, ADMIN),
+  ).toBe(0);
+  expect(attempts).toBe(2);
 });
 
-test("the audit trail's own store writes the rows inside the retirement's transaction", async () => {
+test("the audit trail's own store writes one row for each link retired", async () => {
   const userId = user();
   const linkId = randomUUID();
   await database.insert(identityLinks).values({

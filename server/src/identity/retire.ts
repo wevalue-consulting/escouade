@@ -1,5 +1,5 @@
 import { asc, eq } from "drizzle-orm";
-import { type AuditStore, recordAuditEvent } from "../audit";
+import type { AuditEventInput, AuditStore } from "../audit";
 import {
   type CredentialExecutor,
   CredentialRefusedError,
@@ -8,6 +8,7 @@ import {
 import type { Database } from "../db/client";
 import { reasonWithoutStatement } from "../db/query-failure";
 import { identityLinkChallenges, identityLinks } from "../db/schema";
+import { auMieux } from "../trace-obligatoire";
 import { identityRealmLock, identityUserLock } from "./store";
 
 /** Revokes a live credential; false when there is none or it was already revoked. */
@@ -37,12 +38,14 @@ async function revokeIfLive(
  * into an unlinked guest. The person's pending link challenges are deleted, so a code issued before
  * the removal cannot be redeemed into a fresh active link afterwards.
  *
- * One transaction, the audit rows included: `auditFor` is handed the transaction and returns the
- * store that writes into it (`createAuditStore(transaction)`, as approvals do), so a link is retired
- * exactly when its `identity.link_retired` row is written. A failure anywhere, an audit row
- * included, rolls the whole retirement back and a retry starts over and audits every link; writing
- * the rows after the commit instead lost the rest for good when one failed, because the retry found
- * every link already retired.
+ * One transaction for the retirement; a failure anywhere in it rolls it back, and a retry starts over.
+ *
+ * Escouade (#909) : retirer les comptes reliés d'une personne retirée est un geste d'arrêt (#549) :
+ * il se fait même registre en panne. Ses lignes `identity.link_retired` s'écrivent après la
+ * validation, au mieux (`trace-obligatoire.ts`), sur le registre que rend `auditFor(database)` : une
+ * ligne refusée part au journal du serveur (`identity-audit-write-failed`, sans la requête), et les
+ * suivantes s'écrivent quand même. Avant, elles s'écrivaient dans la transaction : un registre en
+ * panne défaisait le retrait, et les jetons de la personne retirée restaient vivants.
  *
  * One row per link that changed, shaped like `retireConnectionsFor`'s `mcp.account_disconnected`
  * rows: target the link id; payload `actor` (the remover, `by`), `owner` (the removed person),
@@ -72,8 +75,8 @@ export async function retireIdentityLinks(
   userId: string,
   by: string,
 ): Promise<number> {
-  return database.transaction(async (transaction) => {
-    const auditStore = auditFor(transaction as unknown as Database);
+  const rows: AuditEventInput[] = [];
+  await database.transaction(async (transaction) => {
     await identityUserLock(transaction, userId);
     await transaction
       .delete(identityLinkChallenges)
@@ -102,7 +105,6 @@ export async function retireIdentityLinks(
       .orderBy(asc(identityLinks.id))
       .for("update");
 
-    let changed = 0;
     for (const link of links) {
       if (!link.credentialId && link.status === "needs_reconnect") continue;
       const credentialRevoked = await revokeIfLive(
@@ -118,7 +120,7 @@ export async function retireIdentityLinks(
           updatedAt: new Date(),
         })
         .where(eq(identityLinks.id, link.id));
-      await recordAuditEvent(auditStore, {
+      rows.push({
         eventType: "identity.link_retired",
         targetType: "identity_link",
         targetId: link.id,
@@ -130,10 +132,13 @@ export async function retireIdentityLinks(
           credentialRevoked,
         },
       });
-      changed += 1;
     }
-    return changed;
   });
+  // Escouade (#909) : après la validation, au mieux, chacune la sienne.
+  const auditStore = auditFor(database);
+  for (const row of rows)
+    await auMieux(auditStore, "identity-audit-write-failed", row);
+  return rows.length;
 }
 
 /**
