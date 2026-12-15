@@ -69,13 +69,41 @@ export type FixturePage =
   | {
       kind: "placed";
       lines: readonly (readonly (readonly [x: number, text: string])[])[];
+      scale?: FixtureScale;
     }
   /**
    * Escouade (#1592) : un paragraphe justifié comme l'écrit un compositeur (TeX, par exemple) : les
    * mots d'une ligne dans un seul `TJ`, sans espace, chacun écarté du suivant de `gap` millièmes de
    * la taille de la police.
    */
-  | { kind: "justified"; lines: readonly (readonly string[])[]; gap: number };
+  | {
+      kind: "justified";
+      lines: readonly (readonly string[])[];
+      gap: number;
+      scale?: FixtureScale;
+    };
+
+/**
+ * Escouade (#1592) : la même page, écrite sous une échelle `k` : dans la matrice de texte (`Tm`,
+ * comme cairo, police de taille 11 / k), ou dans la matrice de la page (`cm`, comme Chrome à 0,75,
+ * coordonnées et police divisées par k). Le rendu ne change pas : 11 points, aux mêmes endroits.
+ */
+export type FixtureScale = { in: "Tm" | "cm"; k: number };
+
+/** Un bloc de texte en Helvetica 11 rendue, posé à (`x`, `y`) points de la page, sous `scale`. */
+function scaledText(
+  scale: FixtureScale | undefined,
+  x: number,
+  y: number,
+  show: string,
+): string {
+  if (scale === undefined) return `BT /F1 11 Tf ${x} ${y} Td ${show} ET`;
+  const { k } = scale;
+  if (scale.in === "Tm") {
+    return `BT /F1 ${11 / k} Tf ${k} 0 0 ${k} ${x} ${y} Tm ${show} ET`;
+  }
+  return `q ${k} 0 0 ${k} 0 0 cm BT /F1 ${11 / k} Tf ${x / k} ${y / k} Td ${show} ET Q`;
+}
 
 export type FixtureEncryption = {
   userPassword: string;
@@ -270,9 +298,8 @@ export function buildPdf(options: {
     } else if (page.kind === "placed") {
       const body = page.lines
         .flatMap((line, index) =>
-          line.map(
-            ([x, text]) =>
-              `BT /F1 11 Tf ${x} ${780 - index * 14} Td ${literal(text)} Tj ET`,
+          line.map(([x, text]) =>
+            scaledText(page.scale, x, 780 - index * 14, `${literal(text)} Tj`),
           ),
         )
         .join("\n");
@@ -280,9 +307,13 @@ export function buildPdf(options: {
     } else if (page.kind === "justified") {
       const gap = page.gap;
       const body = page.lines
-        .map(
-          (words, index) =>
-            `BT /F1 11 Tf 56 ${780 - index * 14} Td [${words.map(literal).join(` -${gap} `)}] TJ ET`,
+        .map((words, index) =>
+          scaledText(
+            page.scale,
+            56,
+            780 - index * 14,
+            `[${words.map(literal).join(` -${gap} `)}] TJ`,
+          ),
         )
         .join("\n");
       content = { dictionary: "", stream: latin1(body) };
@@ -696,13 +727,15 @@ export const pdfFixtures = {
   /**
    * Escouade (#1592) : un ordre du jour en tableau, trois cases par rangée, posées à 56, 200 et 400
    * points du bord, comme les écrit un traitement de texte. La dernière rangée a ses cases au plus
-   * près : « Clôture » et « Mme Roux » séparés d'un blanc de 1,8 fois la taille de la police.
+   * près : « Clôture » et « Mme Roux » séparés d'un blanc de 1,2 fois la taille de la police. Sous
+   * `scale`, la même page écrite sous une autre échelle.
    */
-  table: () =>
+  table: (scale?: FixtureScale) =>
     buildPdf({
       pages: [
         {
           kind: "placed",
+          scale,
           lines: [
             [[56, "Ordre du jour"]],
             [
@@ -720,10 +753,10 @@ export const pdfFixtures = {
               [200, "M. Petit"],
               [400, "15 min"],
             ],
-            // « Clôture » fait 38,52 points en Helvetica 11 : le blanc qui suit fait 19,8 points.
+            // « Clôture » fait 35,453 points en Helvetica 11 : le blanc qui suit fait 13,2 points.
             [
               [56, "Clôture"],
-              [114.32, "Mme Roux"],
+              [104.653, "Mme Roux"],
             ],
           ],
         },
@@ -750,14 +783,16 @@ export const pdfFixtures = {
     }),
   /**
    * Escouade (#1592) : un paragraphe justifié dont les mots sont écartés de `gap` millièmes de la
-   * taille de la police, sans espace entre eux.
+   * taille de la police, sans espace entre eux. Sous `scale`, le même paragraphe écrit sous une
+   * autre échelle.
    */
-  justified: (gap: number) =>
+  justified: (gap: number, scale?: FixtureScale) =>
     buildPdf({
       pages: [
         {
           kind: "justified",
           gap,
+          scale,
           lines: [
             ["Le", "prestataire", "livre", "un", "rapport"],
             ["d'étape", "chaque", "trimestre."],

@@ -674,16 +674,19 @@ le collègue IA lit le tableau rangée par rangée, une ligne par rangée, chaqu
 suivante par une tabulation, et non plus par une espace comme deux mots (#1592). Il reçoit ainsi
 « Budget 2027 », « Mme Durand » et « 30 min » en trois cases, et sait que « 2027 » appartient au
 point et non au responsable.
-Deux colonnes écrites côte à côte sur les mêmes lignes se séparent de même. Le texte courant, un
-paragraphe justifié compris, se lit comme avant. Ce n'est pas un vrai repérage des tableaux, qui
-reste hors de portée : le serveur ne regarde que le blanc entre deux morceaux d'une même ligne, et
-le change en tabulation quand il dépasse une fois et demie la taille du texte. D'où ses limites :
+Deux colonnes se séparent de même, mais seulement quand le logiciel qui a fait le PDF écrit la page
+ligne à ligne, d'une colonne à l'autre. Beaucoup l'écrivent colonne après colonne (un navigateur
+qui imprime une page en colonnes, par exemple) : la page se lit alors une colonne puis l'autre,
+comme avant, sans tabulation. Le texte courant, un paragraphe justifié compris, se lit comme avant.
+Ce n'est pas un vrai repérage des tableaux, qui reste hors de portée : le serveur ne regarde que le
+blanc entre deux morceaux d'une même ligne, mesuré sur la page, et le change en tabulation quand il
+dépasse la taille du texte. D'où ses limites :
 
 - une case vide ne se voit pas : la rangée a une case de moins, et les suivantes semblent décalées ;
 - une case écrite sur plusieurs lignes se lit ligne par ligne, mêlée aux cases voisines ;
-- deux cases que moins d'une fois et demie la taille du texte sépare restent séparées d'une espace,
-  et une ligne justifiée très étirée (deux longs mots sur une ligne) peut, à l'inverse, recevoir
-  une tabulation ;
+- deux cases que moins que la taille du texte sépare (une case pleine jusqu'à son bord) restent
+  séparées d'une espace, et une ligne justifiée très étirée (deux longs mots sur une ligne) peut, à
+  l'inverse, recevoir une tabulation ;
 - les traits et les couleurs du tableau ne sont pas lus, ni le texte qu'en tire l'OCR d'un PDF
   scanné.
 
