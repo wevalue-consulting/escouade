@@ -164,6 +164,14 @@ export const ACCEPTED_PDF_MIME = "application/pdf";
  */
 export const MAX_PDF_BYTES = 8 * 1024 * 1024;
 
+/**
+ * Escouade (#108) : les pages d'un PDF scanné que l'OCR lit au plus, les premières. Au-delà, elles ne
+ * sont ni lues ni facturées (`OCR_LIMITS.maxPages`, `server/src/documents/pdf-ocr.ts`). Ici parce
+ * que la phrase d'un PDF que l'OCR ne reçoit pas (`attachment.pdf_ocr_not_sent`) conseille des
+ * fichiers de cette longueur, et que `pdf-text.ts` ne peut pas importer `pdf-ocr.ts`, qui l'importe.
+ */
+export const MAX_OCR_PAGES = 30;
+
 /*
  * Ajout du fork Escouade (EUPL-1.2, Copyright (c) 2026 WeValue Consulting, #571) : les documents de
  * traitement de texte, Word (`.docx`) et OpenDocument (`.odt`), les classeurs, Excel (`.xlsx`)

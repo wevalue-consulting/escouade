@@ -77,7 +77,8 @@ import { readAttachedPdf, rememberPdfText } from "./pdf-attachments";
  * PDF. 413 et 415 comme pour les autres fichiers ; 422 pour un vrai PDF qu'on ne peut pas lire ; 503
  * quand c'est la file d'attente qui est pleine, parce que là, réessayer suffit ; 502 quand c'est le
  * service d'OCR qui n'a pas répondu comme il faut (#108). 503 aussi quand le lecteur n'a pas pu
- * s'isoler par le noyau (#609) : c'est le service qui manque, pas le fichier.
+ * s'isoler par le noyau (#609), ou que l'OCR est arrêté par un refus définitif du service (#108) :
+ * c'est le service qui manque, pas le fichier.
  */
 const PDF_REFUSAL_STATUS: Record<PdfRefusal, 413 | 415 | 422 | 502 | 503> = {
   "too-large": 413,
@@ -93,6 +94,8 @@ const PDF_REFUSAL_STATUS: Record<PdfRefusal, 413 | 415 | 422 | 502 | 503> = {
   unconfined: 503,
   "ocr-failed": 502,
   "ocr-empty": 422,
+  "ocr-not-sent": 422,
+  "ocr-stopped": 503,
 };
 
 /*

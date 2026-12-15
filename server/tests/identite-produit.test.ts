@@ -252,6 +252,8 @@ describe("l'identité d'un collègue IA", () => {
           "failed",
           "ocr-failed",
           "ocr-empty",
+          "ocr-not-sent",
+          "ocr-stopped",
         ] satisfies PdfRefusal[]
       ).map((reason) => pdfFileRefusal(reason, "rapport.pdf")),
     ];

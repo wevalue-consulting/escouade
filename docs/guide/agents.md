@@ -640,7 +640,11 @@ minute. Seules les 30 premières pages sont lues, et 120 000 caractères au plus
 n'aboutit pas, ou ne trouve aucun texte, le PDF est refusé avec une phrase qui le dit. Un PDF qui a
 du texte, même sur une seule page, est toujours lu sur le serveur, sans OCR. Un PDF de plus de
 300 pages n'est pas confié à l'OCR : s'il ne contient que des images sur ses 300 premières pages, il
-est refusé comme un PDF scanné.
+est refusé, avec une phrase qui le dit ; découpez-le en fichiers de 30 pages au plus, puisque seules
+les 30 premières pages d'un fichier sont lues. De même pour
+un PDF scanné dont une page ne se lit pas : enregistrez-le à nouveau en PDF. Si la phrase dit que la
+lecture du texte dans les images est arrêtée sur le serveur, prévenez votre administrateur : en
+attendant, joignez la version d'origine.
 
 Un fichier est reconnu à son contenu, pas à son nom. Une image renommée en `.pdf` est lue comme une
 image ; tout autre fichier renommé en `.pdf`, un fichier texte compris, est refusé (« n'est pas un
@@ -1077,7 +1081,9 @@ d'origine.
   qui encadrent le trou, ou une numérotation qui revient en arrière ;
 - un passage qui commence avant celui qui le précède : des passages remis dans le désordre ;
 - un horaire sans paroles ;
-- un fichier qui s'arrête au milieu d'un passage, après un numéro ou un horaire seul.
+- un fichier qui s'arrête au milieu d'un passage, après un numéro ou un horaire seul, ou un
+  horaire coupé. Une ligne de texte après le dernier passage, comme « Fin de la transcription »,
+  ne compte pas comme une fin coupée.
 
 Le collègue IA doit alors dire dans sa réponse où la transcription est incomplète, sans deviner
 ce qui manque. Escouade ne voit pas les silences, ni un passage qui chevauche le suivant,

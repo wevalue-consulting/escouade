@@ -181,6 +181,58 @@ describe("la note des passages manquants d'une transcription jointe (#1488)", ()
     }
   });
 
+  test("une ligne de texte après le dernier passage n'est pas une fin coupée (#1502)", async () => {
+    // L'exemple de l'issue : un pied de page après une ligne vide.
+    const exemple =
+      "1\n00:00:00,000 --> 00:00:01,000\na\n\nFin de la transcription\n";
+    expect(trousDeTranscription(SRT_MIME, exemple)).toEqual([]);
+    expect(await piece(SRT_MIME, exemple)).toEndWith(FIN_ENVELOPPE);
+    for (const [mime, texte] of [
+      // Un pied de page après le dernier passage, en SRT et en WebVTT.
+      [SRT_MIME, `${comite("srt", 20)}\nFin de la transcription\n`],
+      [VTT_MIME, `${comite("vtt", 20)}\nFin de la transcription\n`],
+      // Le dernier passage dont la parole a une ligne vide.
+      [SRT_MIME, `${comite("srt", 20)}\nla séance est levée à midi.\n`],
+    ] as const) {
+      expect(trousDeTranscription(mime, texte), texte.slice(-60)).toEqual([]);
+      for (const relit of [false, true])
+        expect(await piece(mime, texte, relit)).toEndWith(FIN_ENVELOPPE);
+    }
+    // Un repère sans texte suivi d'un pied de page : un repère sans texte, pas une fin coupée.
+    expect(
+      deballer(
+        await piece(
+          SRT_MIME,
+          `${comite("srt", 20)}\n21\n00:02:00,000 --> 00:02:05,500\n\nFin de la transcription\n`,
+        ),
+      ).notes,
+    ).toBe(note("Passage 21 (00:02:00,000) has a timestamp but no text."));
+  });
+
+  test("après un pied de page, un numéro seul ou un repère coupé reste une fin coupée (#1502)", async () => {
+    const debut = `${comite("srt", 20)}\nFin de la transcription\n`;
+    for (const fin of [
+      "\n21\n",
+      "\n21\n00:02:00,000 --> 00:02:0",
+      "\n21\n00:02:0",
+    ])
+      expect(deballer(await piece(SRT_MIME, debut + fin)).notes, fin).toBe(
+        note(
+          "The file ends in the middle of passage 21, after passage 20 (00:01:54,000): the rest of the meeting is missing from it.",
+        ),
+      );
+    // En WebVTT, sans numéro : une ligne de temps coupée, par sa flèche ou par ses chiffres.
+    for (const fin of ["\n00:02:00.000 --> 00:02:0", "\n00:02:0"])
+      expect(
+        deballer(await piece(VTT_MIME, `${comite("vtt", 20)}${fin}`)).notes,
+        fin,
+      ).toBe(
+        note(
+          "The file ends in the middle of a passage, after the passage at 00:01:54.000: the rest of the meeting is missing from it.",
+        ),
+      );
+  });
+
   test("un repère sans texte, au milieu du fichier : en SRT, et en WebVTT par son début", async () => {
     const srt = comite("srt", 10).replace(
       "\nIntervenant 5 : au point 4, le comité examine la mesure 4.\n",
