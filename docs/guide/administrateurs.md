@@ -2809,18 +2809,26 @@ l'application, par les scripts de `server/sql/registre/` : voir
 
 **Disponible.** **Quand le registre est en panne** (#549). Un changement ne se fait pas sans sa
 trace : créer ou modifier un collègue IA, le reprendre, le réinitialiser, supprimer une
-conversation, créer ou réactiver une routine, relier un compte ou une messagerie. La personne lit
-« Ce changement n'a pas été fait : le registre d'audit n'a pas pu l'inscrire. Réessayez dans un
-instant, ou prévenez un administrateur si cela se reproduit. », et le journal du serveur porte
-`changement-refuse-sans-trace`. Un collègue IA qui passe du travail à un autre ne le passe pas : il
-lit que rien n'est parti, et dans un groupe une ligne de la conversation le dit. Les gestes d'arrêt
-se font quand même : mettre en pause ou supprimer un collègue IA, le rendre privé, désactiver ou
-supprimer une routine (aussi quand un collègue IA la désactive en la modifiant), retirer un lien de
-messagerie, révoquer un accès. Leur ligne manquée part au journal du serveur, sans la requête ni ses
+conversation, créer ou réactiver une routine, relier un compte ou une messagerie, et, sur
+**Administration → Contrôles**, ouvrir une permission, changer un réglage, poser ou retirer une
+politique réseau (#909). La personne lit « Ce changement n'a pas été fait : le registre d'audit n'a
+pas pu l'inscrire. Réessayez dans un instant, ou prévenez un administrateur si cela se reproduit. »,
+et le journal du serveur porte `changement-refuse-sans-trace`. Un collègue IA qui passe du travail à
+un autre ne le passe pas : il lit que rien n'est parti, et dans un groupe une ligne de la
+conversation le dit. Les gestes d'arrêt se font quand même : mettre en pause ou supprimer un
+collègue IA, le rendre privé, désactiver ou supprimer une routine (aussi quand un collègue IA la
+désactive en la modifiant), retirer un lien de messagerie, révoquer un accès, fermer une permission
+(« non », ou retirer l'accord d'un groupe), rendre l'authentification unique obligatoire. Une limite
+pour ce dernier : dès qu'une personne qui n'a pas l'authentification unique tient un Recorder, la
+route répond une erreur et aucune session ne finit, pour personne ; le réglage, lui, est enregistré,
+et l'enregistrer de nouveau à « oui », une fois le registre revenu, finit le geste (le guide du RSSI
+le détaille). La ligne manquée d'un geste d'arrêt part au journal du serveur, sans la requête ni ses
 valeurs. Quand un tel geste arrive avec d'autres changements, il est fait, et seul le reste est
 refusé : la personne lit « Le collègue IA est maintenant privé. Le reste du changement n'a pas été
-fait », et l'écran le montre privé. La connexion se fait aussi, accès de secours
-compris : un registre en panne n'enferme personne dehors. La liste complète est dans le
+fait », et l'écran le montre privé. Un lot de permissions décrit en une phrase fait exception : s'il
+ferme et ouvre à la fois, il est enregistré entier ou pas du tout, fermetures comprises, car à
+moitié enregistré il retirerait la permission à tout le monde. La connexion se fait aussi, accès de
+secours compris : un registre en panne n'enferme personne dehors. La liste complète est dans le
 [guide du RSSI](rssi.md#le-registre-daudit).
 
 **Disponible.** Sur une instance à services (#631), le registre ne rend le texte d'aucun relais,

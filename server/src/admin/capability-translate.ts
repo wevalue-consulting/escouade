@@ -32,17 +32,20 @@ import {
   TEXT_LIMIT,
 } from "../computer/policy-translate";
 import { revokedAccess, users } from "../db/schema";
+import { grantSuspensionEvents } from "../passwords/grants";
 import {
   type ModelAnswerSchema,
   type ModelCompleter,
   ModelNotConfiguredError,
 } from "../routing/model";
+import { auMieux, inscriptions, refusSansTrace } from "../trace-obligatoire";
 import {
   CAPABILITIES,
   CAPABILITY_LABELS,
   type CapabilityRow,
   DEFAULT_CAPABILITIES,
   isCapability,
+  neFaitQueFermer,
 } from "./capabilities";
 import {
   applyCapabilityChanges,
@@ -55,8 +58,8 @@ import {
   type PreviewMember,
   previewCapabilityChanges,
 } from "./capability-changes";
-import { recordGrantSuspensions } from "../passwords/grants";
 import { type EnterpriseControls, enterpriseControls } from "./controls";
+import type { SuspendedGrants } from "./settings-store";
 
 /** What a change can name: the switches set now, and every group with how many people are in it. */
 export type CapabilityVocabulary = {
@@ -673,18 +676,13 @@ export function createCapabilityChangeRoutes(options: {
 
     const actor = context.var.actor;
     const before = await controls.store.capabilityRows();
-    const suspended = await controls.store.setCapabilities(
-      parsed.changes,
-      actor.email,
-    );
-    await controls.refresh();
-    // Escouade (#225) : les accords de connexion suspendus par ces fermetures, chacun au registre.
-    await recordGrantSuspensions(controls.deps.auditStore, suspended, actor.id);
     // One id for the switches saved together, so the trail can put them back together.
     const batch = crypto.randomUUID();
-    for (const change of parsed.changes)
-      await recordAuditEvent(controls.deps.auditStore, {
-        eventType: "capability.changed",
+    // Escouade (#225) : les accords de connexion suspendus par ces fermetures, chacun au registre.
+    const lignes = (suspended: SuspendedGrants) => [
+      ...grantSuspensionEvents(suspended, actor.id),
+      ...parsed.changes.map((change) => ({
+        eventType: "capability.changed" as const,
         targetType: "capability",
         targetId: change.capability,
         actorUserId: actor.id,
@@ -704,7 +702,42 @@ export function createCapabilityChangeRoutes(options: {
           batch,
           ...(authoring.data ? { authoring: authoring.data } : {}),
         },
-      });
+      })),
+    ];
+    /*
+     * Escouade (#909) : des interrupteurs qui ne font tous que fermer (`neFaitQueFermer`) sont un
+     * geste d'arrêt, fait même quand le registre est en panne, leurs lignes écrites après lui au
+     * mieux. Dès que l'un peut ouvrir (« oui », ou l'interrupteur d'un rôle ou de l'organisation
+     * retiré), le lot entier est un changement, écrit avec ses traces ou pas du tout : le lot reste
+     * d'un seul tenant (« non pour tous, oui pour ces groupes » à moitié enregistré retirerait la
+     * permission à tout le monde).
+     */
+    if (parsed.changes.every(neFaitQueFermer)) {
+      const suspended = await controls.store.setCapabilities(
+        parsed.changes,
+        actor.email,
+      );
+      await controls.refresh();
+      for (const event of lignes(suspended))
+        await auMieux(
+          controls.deps.auditStore,
+          "admin-audit-write-failed",
+          event,
+        );
+      return context.json({ saved: parsed.changes });
+    }
+    try {
+      await controls.store.setCapabilities(
+        parsed.changes,
+        actor.email,
+        inscriptions(controls.deps.auditStore, lignes),
+      );
+    } catch (error) {
+      const refus = refusSansTrace(context, error);
+      if (refus) return refus;
+      throw error;
+    }
+    await controls.refresh();
     return context.json({ saved: parsed.changes });
   });
 
