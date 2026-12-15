@@ -41,9 +41,19 @@ export type GroupPerson = {
   creator: boolean;
 };
 export type GroupBot = { id: string; name: string };
+/**
+ * Escouade (#944) : pourquoi le groupe est en lecture seule, tel que le serveur le dit
+ * (`GroupReadOnlyReason`, `server/src/channels/group-service.ts`).
+ */
+export type GroupReadOnlyReason =
+  | "service_retired"
+  | "no_common_service"
+  | "left_service";
 export type GroupConversation = {
   service?: string | null;
   readOnly?: boolean;
+  /** Seulement en lecture seule. */
+  readOnlyReason?: GroupReadOnlyReason;
   bots: GroupBot[];
   people: GroupPerson[];
   messages: GroupMessage[];

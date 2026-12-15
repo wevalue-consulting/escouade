@@ -541,7 +541,7 @@ for (const status of [503, 403, 200])
     lecture = status;
     readOnly = status === 200;
     await reload();
-    if (readOnly) await view.findByText(/Read-only group/);
+    if (readOnly) await view.findByText(/You can still read the conversation/);
     else {
       await view.findByRole("alert");
       expect(view.queryByText("Message antérieur")).toBeNull();

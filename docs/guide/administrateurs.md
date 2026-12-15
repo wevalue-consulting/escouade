@@ -2224,6 +2224,12 @@ ne se confondent pas avec une source jamais classée. Choisissez un service actu
 tous les services**, puis cliquez sur **Enregistrer le service**. L'ancien service ne peut plus
 être choisi.
 
+Les conversations de groupe de ce service passent en lecture seule pour tous leurs membres, y
+compris la personne qui les a créées. Chacun peut encore les relire, et l'écran dit que le service
+n'est plus déclaré. Si vous déclarez de nouveau ce service, elles repassent en écriture pour leurs
+membres qui en font partie. Voir
+[Groupe en lecture seule](agents.md#groupe-en-lecture-seule).
+
 ## Autorisations
 
 **Disponible.** **Administration → Autorisations** (la page s'intitule encore « Permissions ») dit ce

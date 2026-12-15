@@ -2889,8 +2889,8 @@ lui-même.
 Si vous quittez le service, le groupe reste consultable en lecture seule. Vous pouvez relire son
 historique. Lors du passage à plusieurs services, un groupe existant prend le premier service dans
 l'ordre déclaré auquel appartiennent tous ses membres. Si aucun service ne leur est commun, le
-groupe reste en lecture seule. Ces deux cas sont détaillés plus bas (voir
-[Groupe en lecture seule](#groupe-en-lecture-seule)).
+groupe reste en lecture seule. Il l'est aussi pour tous quand son service n'est plus déclaré. Ces
+trois cas sont détaillés plus bas (voir [Groupe en lecture seule](#groupe-en-lecture-seule)).
 
 Ce qui vient de votre conversation privée ou de votre mémoire ne part pas au groupe sans votre
 accord : dès qu'une autre personne est dans le groupe, une réponse d'un collègue IA à votre message
@@ -2906,12 +2906,13 @@ Toute personne qui peut écrire dans le groupe peut supprimer la conversation. E
 
 ### Groupe en lecture seule
 
-**Disponible.** Sur une instance à services, un groupe passe en lecture seule dans les deux cas
+**Disponible.** Sur une instance à services, un groupe passe en lecture seule dans les trois cas
 ci-dessous. Il reste dans votre liste, sous **Groupes**, et vous pouvez relire son historique. En
-haut de la conversation, une ligne dit pourquoi il est en lecture seule et pourquoi il reste dans
-votre liste. La zone de saisie disparaît. **Personnes dans ce groupe** montre ses membres et redit
-pourquoi, sans **Ajouter**, **Retirer** ni **Quitter**. Le clic droit sur sa ligne ne propose plus
-que d'épingler ou de désépingler la conversation.
+haut de la conversation, une ligne dit pourquoi il est en lecture seule, s'il l'est pour vous seul
+ou pour tous ses membres, et pourquoi il reste dans votre liste. La zone de saisie disparaît.
+**Personnes dans ce groupe** montre ses membres et redit ces trois choses, sans **Ajouter**,
+**Retirer** ni **Quitter**. Le clic droit sur sa ligne ne propose plus que d'épingler ou de
+désépingler la conversation.
 
 - **Vous avez quitté le service du groupe.** Le groupe n'est en lecture seule que pour les membres
   sortis du service. Vous ne pouvez plus y écrire, y ajouter ou en retirer une personne, le quitter
@@ -2925,6 +2926,13 @@ que d'épingler ou de désépingler la conversation.
   même si ses membres partagent un service plus tard. Personne ne peut plus y écrire, y ajouter ou
   en retirer une personne, le quitter ni le supprimer : il reste dans la liste de chacun de ses
   membres.
+- **Son service n'est plus déclaré.** Si l'administration retire le service du groupe de la liste
+  des services de l'instance (`OPENBOT_SERVICES`), le groupe passe en lecture seule pour tous ses
+  membres, même pour ceux que l'annuaire range encore dans ce service. En haut de la conversation,
+  le service s'affiche suivi de « (service retiré) », comme sur l'écran des droits d'un collègue IA.
+  Personne ne peut y écrire, y ajouter ou en retirer une personne, le quitter ni le supprimer,
+  pas même la personne qui l'a créé : il reste dans la liste de chacun de ses membres. Si le service
+  est de nouveau déclaré, le groupe repasse en écriture pour les membres qui en font partie.
 
 ### Écrire pendant qu'un collègue IA travaille
 
