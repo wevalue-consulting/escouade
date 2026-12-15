@@ -3,6 +3,8 @@
 import { createHash } from "node:crypto";
 import { de } from "@openbot/shared/elision";
 import {
+  CREATION_SANS_CONTENU,
+  CREATION_SANS_IDENTIFIANT,
   NOTE_RENOMMAGE,
   PARENT_ILLISIBLE,
   PARENT_INVALIDE,
@@ -1399,15 +1401,13 @@ async function appeler(
     });
     if (!result.ok) {
       if (result.message.includes("file upload is not allowed")) {
-        return failure(
-          "This Docs instance does not accept content when a document is created (CONVERSION_UPLOAD_ENABLED is off). Do not create an empty document. Ask the person how to proceed.",
-        );
+        return failure(CREATION_SANS_CONTENU);
       }
       return failure(result.message);
     }
     const created = result.body as { id?: unknown; title?: unknown };
     const id = documentIdSegment(created.id);
-    if (!id) return failure("Docs answered without the new document's id.");
+    if (!id) return failure(CREATION_SANS_IDENTIFIANT);
     const origin = laSuiteFor(environment)?.docsOrigin ?? "";
     let createdTitle =
       typeof created.title === "string" && created.title.trim() !== ""

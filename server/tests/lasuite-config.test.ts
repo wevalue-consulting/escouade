@@ -571,6 +571,18 @@ describe("sous un parent, la création tient en entier sur la carte, ou elle est
     ).toBeNull();
   });
 
+  test("#1439 : refusée, la phrase reste mot pour mot celle que le collègue IA lisait", () => {
+    expect(
+      refusal({
+        title: "Long",
+        content: "token: sk-0123456789abcdef0123456789abcdef",
+        parentId: PARENT,
+      }),
+    ).toBe(
+      "Refused before asking the person: under a parent document the approval card must show everything, including the entire content (at most 65536 UTF-16 code units), without cutting or masking any field. Long documents also require every field to be readable unchanged, with no hidden characters or direction overrides that would be filtered on readback. Nothing was created. Ask the person before changing the destination, editing or splitting the text.",
+    );
+  });
+
   test("sous un parent, ce que la carte montre en entier passe", () => {
     expect(
       refusal({

@@ -1874,6 +1874,17 @@ describe("#1416 · le partage du parent change entre la carte et l'accord", () =
   test("qui peut lire le parent a changé : refusé, avec la raison et quoi faire, en français", async () => {
     const parent = fake.documents.get(SHARED_PARENT);
     if (!parent) throw new Error("Parent attendu.");
+    // #1439 : le registre dit que ce refus tombe après l'accord, pas avant la carte.
+    const refusLus = async (refusal: string) =>
+      (await trail()).filter(
+        (row) =>
+          row.eventType === "mcp.call_rejected" &&
+          (row.payload as { refusal?: string }).refusal === refusal,
+      ).length;
+    const avantRegistre = {
+      apres: await refusLus("after_approval_read"),
+      avant: await refusLus("before_approval_read"),
+    };
     try {
       const { refus, continuation } = await apresChangement(
         "Relevé du comité, partage changé",
@@ -1883,6 +1894,10 @@ describe("#1416 · le partage du parent change entre la carte et l'accord", () =
       );
       // Le collègue IA reçoit la raison, et non « la cible a changé ».
       expect(refus).toBe(notDoneOnRecheck(PARTAGE_PARENT_CHANGE));
+      expect(await refusLus("after_approval_read")).toBe(
+        avantRegistre.apres + 1,
+      );
+      expect(await refusLus("before_approval_read")).toBe(avantRegistre.avant);
       // La personne la lit en français, avec ce qu'elle peut faire.
       const lu = outcomeForPerson(refus, "fr");
       expect(lu).toContain("qui peut lire le document parent a changé");

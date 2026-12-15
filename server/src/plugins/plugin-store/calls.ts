@@ -1300,7 +1300,11 @@ export function callMethods(context: StoreContext) {
           payload: {
             ...decided,
             decision: { ...decided.decision, carriedOut: false },
-            refusal: "before_approval_read",
+            // #1439 (revue de la PR 1440) : une création Docs validée, relue à sa reprise, est
+            // refusée après l'accord, pas avant la carte.
+            refusal: approvedCreation
+              ? "after_approval_read"
+              : "before_approval_read",
           },
         });
         throw new PluginRefusedError(shownRead.refusal, null);

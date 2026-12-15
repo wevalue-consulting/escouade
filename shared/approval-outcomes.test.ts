@@ -370,3 +370,55 @@ test("#1416, le partage du parent changé à la reprise se dit à la personne, a
   // Une phrase fixe, sans rien de l'action : lisible au registre.
   expect(outcomes.isFixedOutcome(refus)).toBe(true);
 });
+
+// Escouade (#1439) : deux refus d'avant la carte et deux échecs de la création Docs, dits à la
+// personne dans sa langue, sans changer la phrase écrite pour le collègue IA.
+test("#1439, les refus de contenu non montré et les échecs de la création Docs se disent à la personne", async () => {
+  const docs = await import("./lasuite-docs");
+  const drive = await import("./lasuite-drive");
+  const sousParent = `${docs.CONTENU_NON_MONTRE.debut}65536${docs.CONTENU_NON_MONTRE.fin}`;
+  const dossier = `${drive.DOSSIER_NON_MONTRE.debut}2000${drive.DOSSIER_NON_MONTRE.fin}`;
+  for (const [phrase, fr, en] of [
+    [
+      sousParent,
+      "Sous un document parent, la carte doit montrer tout le contenu",
+      "Under a parent document, the card must show all of the content",
+    ],
+    [
+      dossier,
+      "Dans un dossier, le fichier est aussitôt lisible par d'autres personnes",
+      "In a folder, the file is readable by other people at once",
+    ],
+    [
+      docs.CREATION_SANS_CONTENU,
+      "Cette instance de Docs n'accepte pas de contenu à la création d'un document",
+      "This Docs instance does not accept content when a document is created. No document was created.",
+    ],
+    [
+      docs.CREATION_SANS_IDENTIFIANT,
+      "Docs n'a pas rendu l'identifiant du nouveau document : il a peut-être été créé",
+      "Docs did not return the new document's id: it may have been created",
+    ],
+  ] as const) {
+    const pourElle = outcomes.outcomeForPerson(phrase, "fr");
+    expect(pourElle.startsWith(fr)).toBe(true);
+    expect(pourElle).not.toMatch(
+      /Refused before|Ask the person|UTF-16|folderId|CONVERSION_UPLOAD_ENABLED/,
+    );
+    const inEnglish = outcomes.outcomeForPerson(phrase, "en");
+    expect(inEnglish.startsWith(en)).toBe(true);
+    expect(inEnglish).not.toMatch(
+      /Refused before|Ask the person|UTF-16|folderId|CONVERSION_UPLOAD_ENABLED/,
+    );
+  }
+  // Entre le début et la fin, un nombre seul : un autre texte n'est pas cette phrase.
+  for (const milieu of ["", "65536 code units) or a note (", "six"]) {
+    const autre = `${docs.CONTENU_NON_MONTRE.debut}${milieu}${docs.CONTENU_NON_MONTRE.fin}`;
+    expect(outcomes.outcomeForPerson(autre, "fr")).toBe(autre);
+  }
+  const autreDossier = `${drive.DOSSIER_NON_MONTRE.debut}beaucoup de${drive.DOSSIER_NON_MONTRE.fin}`;
+  expect(outcomes.outcomeForPerson(autreDossier, "fr")).toBe(autreDossier);
+  // Les deux échecs sont des phrases fixes, lisibles au registre.
+  expect(outcomes.isFixedOutcome(docs.CREATION_SANS_CONTENU)).toBe(true);
+  expect(outcomes.isFixedOutcome(docs.CREATION_SANS_IDENTIFIANT)).toBe(true);
+});
