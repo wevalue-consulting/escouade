@@ -24,11 +24,14 @@ import {
   oublierLesAppelsAuxApi,
   remplacerLaResolution,
 } from "../src/plugins/donnees-ouvertes-api";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   APIS_A_CLE,
   apiACleDeLaFiche,
   cleDe,
   enteteDeCle,
+  VARIABLES_DES_CLES,
 } from "../src/plugins/donnees-ouvertes-cles";
 
 const CLE = "cle-factice-7f3a9b2e-ne-doit-jamais-sortir";
@@ -650,6 +653,27 @@ describe("search_apis, la table des clés, les limites publiées", () => {
       expect(new URL(api.origine).origin).toBe(api.origine);
       expect(api.prefixe.startsWith("/")).toBe(true);
       expect(api.prefixe.endsWith("/")).toBe(true);
+    }
+  });
+
+  test("chaque variable de clé est documentée, et laissée vide dans le profil souverain", () => {
+    const racine = join(import.meta.dir, "..", "..");
+    const configuration = readFileSync(
+      join(racine, "docs", "configuration.md"),
+      "utf8",
+    );
+    const profil = readFileSync(join(racine, ".env.souverain.example"), "utf8");
+    const telemetrie = readFileSync(
+      join(racine, "docs", "TELEMETRY.md"),
+      "utf8",
+    );
+    expect(VARIABLES_DES_CLES).toEqual([SIRENE, METEO]);
+    for (const variable of VARIABLES_DES_CLES) {
+      expect(configuration).toContain(`| \`${variable}\` |`);
+      expect(telemetrie).toContain(variable);
+      // Commentée et vide : une clé ne s'écrit jamais dans un fichier du dépôt.
+      expect(profil).toContain(`# ${variable}=\n`);
+      expect(profil).not.toMatch(new RegExp(`^${variable}=`, "m"));
     }
   });
 
