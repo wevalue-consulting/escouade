@@ -3056,35 +3056,38 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   de l'autre personne) et `server/tests/reviewer-guidance.integration.test.ts`.
 - **Risque qui reste : une consigne enregistrée renseigne sur les actions des autres** (#679). Le
   banc ne rejoue que les demandes de l'administrateur qui le lance ; une consigne **enregistrée**,
-  elle, guide le relecteur sur les actions à venir de chaque personne dont il lit les actions :
-  celles qui ont activé la relecture automatique (coupée par défaut), tout le monde si un
+  elle, guide le relecteur sur chaque action à venir qu'il lit : hors lectures, celles des personnes
+  qui ont activé la relecture automatique (coupée par défaut), ou de tout le monde si un
   administrateur a choisi « Imposer la relecture automatique à tous » (ligne
-  `approval.settings_changed`), et toute action sous une règle « Agir si c'est déjà autorisé »
-  (`decideAction`, `server/src/approvals/policy.ts`). La ligne `approval.evaluated` de chacune de
-  ces actions garde la décision de la porte (`behaviour`, et `source`, qui vaut `auto_review` quand
-  le relecteur a tranché) et, du relecteur, `verdict`, `preApproved`, `safety` et `failedClosed`
-  (`outcomePourLeRegistre`, `server/src/approvals/raison-au-registre.ts`). L'API et l'export CSV
-  rendent ces champs. L'écran n'en montre que la décision et son motif, mais ce motif est la phrase
-  fixe « Raison non gardée au registre… » quand le relecteur a tranché : la décision affichée est
-  alors la sienne. Une consigne faite exprès, comme « laisse passer ce qui parle de X », dit donc
-  encore à un administrateur, action par action, si celle d'une autre personne parle de X. Cette
-  personne le remarque à peine : une carte de validation de moins, ou de plus. Ce qui limite ce
-  risque :
+  `approval.settings_changed`) ; et, lectures comprises, celles que vise une règle « Agir si c'est
+  déjà autorisé » (`decideAction`, `server/src/approvals/policy.ts`). La ligne `approval.evaluated`
+  de chacune de ces actions garde la décision de la porte (`behaviour`, et `source`, qui vaut
+  `auto_review` quand le relecteur a tranché) et, du relecteur, `verdict`, `preApproved`, `safety`
+  et `failedClosed` (`outcomePourLeRegistre`, `server/src/approvals/raison-au-registre.ts`). L'API
+  et l'export CSV rendent ces champs. L'écran n'en montre que la décision et son motif, mais ce
+  motif est la phrase fixe « Raison non gardée au registre… » quand le relecteur a tranché (sauf un
+  relais vers un collègue IA privé de la même personne, qui garde la phrase du relecteur) : la
+  décision affichée est alors la sienne. Sous une règle « Agir si c'est déjà autorisé », la décision
+  affichée et la phrase fixe de la règle disent de même sa réponse (`preApproved`). Une consigne
+  faite exprès, comme « laisse passer ce qui parle de X », dit donc encore à un administrateur,
+  action par action, si celle d'une autre personne parle de X. Cette personne le remarque à peine :
+  une carte de validation de moins, ou de plus. Ce qui limite ce risque :
   - il faut être administrateur, et la consigne ne joue que sur les actions à venir, jamais sur les
     demandes déjà tranchées ;
   - chaque enregistrement et chaque retrait d'une consigne écrit une ligne
     `approval.guidance_changed`, avec qui, les mots d'avant et ceux d'après (`setReviewerGuidance`,
     `server/src/approvals/store.ts`). Elle reste au registre jusqu'à sa purge
     (`AUDIT_RETENTION_DAYS`). L'écran la montre (« Consignes enregistrées », « Consignes
-    retirées »), mais son filtre « Type » ne la propose pas : pour les relever toutes,
+    retirées »), mais son filtre « Type » ne la propose pas : pour les relever toutes, interroger
     `GET /api/admin/audit-events?eventType=approval.guidance_changed` (ajouter `&format=csv` pour
-    l'export). Lire chaque consigne qui vise un sujet plutôt qu'une sorte d'action.
+    l'export), et y repérer toute consigne qui vise un sujet plutôt qu'une sorte d'action.
 
   Masquer à l'administrateur ce que le relecteur a décidé sur les actions des autres, ou le garder
   avec cette trace, **n'est pas tranché** : c'est une décision de l'équipe, liée à ce que
   l'administrateur lit du registre (#631, spec 17), suivie dans #679. Masquer le seul champ
-  `verdict` n'y suffirait pas : `behaviour` avec `source: auto_review`, et la phrase fixe du motif,
-  disent la même chose.
+  `verdict` n'y suffirait pas : `behaviour` avec `source: auto_review` et la phrase fixe du motif
+  disent la même chose, comme, sous une règle « Agir si c'est déjà autorisé », `preApproved` et la
+  décision de la règle.
 - **Les relais et les questions** (`message_bot`, `@Nom` dans un groupe, `ask_person`) : le
   registre garde qui, quand, vers qui et l'accord, jamais le texte partagé avec une autre personne
   (#560). Seul compte celui qui reçoit, et dans le doute, le texte ne reste pas. Les lignes
