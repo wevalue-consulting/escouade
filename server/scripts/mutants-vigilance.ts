@@ -145,8 +145,13 @@
  * propre site et saute celle dont l'identifiant porte le masque (#827, `MUTANTS_827`, joués après
  * `MUTANTS_835`) ; enfin, une touche de modification lue sous tous les noms que Playwright tient,
  * avec son côté, en majuscules ou en minuscules, et sous ses alias, et une combinaison que la porte
- * ne sait pas lire jugée au plus strict et soumise à chaque fois (#978, `MUTANTS_978`, joués en
- * dernier, après `MUTANTS_811`).
+ * ne sait pas lire jugée au plus strict et soumise à chaque fois (#978, `MUTANTS_978`, joués
+ * après `MUTANTS_811`) ; enfin, un bouton français à l'impératif lu comme à l'infinitif, au libellé
+ * et aux mots de l'action mais pas dans ses arguments, sauf « Envoyez-nous » ; l'heure d'un envoi
+ * programmé dite par un délai, « plus tard aujourd'hui », midi, minuit, « 9 a.m. » ou « 08.00 »,
+ * mais pas une date à points ni un jour sans heure ; une publication programmée par un clic ; et la
+ * carte qui nomme le dialogue ou le menu de l'élément cliqué (#816, `MUTANTS_816`, joués en
+ * dernier).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -311,6 +316,7 @@ const TOOL_ACTIVITY = "app/src/components/channels/tool-activity.tsx";
 const DROPDOWN_LIST = "agent-computer/src/dropdown-list.ts";
 const TOUCHES = "shared/touches.ts";
 const TOUCHES_SUITE = "server/tests/touches-de-cote.test.ts";
+const IMPERATIF_SUITE = "server/tests/imperatif-heure-publication.test.ts";
 
 type MutantDeVigilance = Mutant & {
   group: "variable" | "lecture" | "carte" | "refus" | "défaut";
@@ -1534,8 +1540,9 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "« Publier » et ses variantes redeviennent des clics ordinaires",
     group: "défaut",
     file: POLICY,
-    from: "go live|publier|republier|poster|reposter|tweeter|retweeter|mettre en ligne|passer en direct)",
-    to: "go live)",
+    // Texte remis sur le code de #816, où la publication programmée suit ces verbes.
+    from: "go live|publier|republier|poster|reposter|tweeter|retweeter|mettre en ligne|passer en direct|",
+    to: "go live|",
     suites: [LABELS_SUITE, CONSEQUENTIAL_SUITE],
   },
   {
@@ -2508,7 +2515,8 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "le nom du menu n'est plus lu : l'heure choisie dans « Snooze until… » devient un envoi",
     group: "défaut",
     file: POLICY,
-    from: "    SCHEDULING_MENU.test(asLabel(element.within)) &&\n",
+    // Texte remis sur le code de #816, qui lit le nom du menu à l'infinitif.
+    from: "    SCHEDULING_MENU.test(asInfinitive(asLabel(element.within))) &&\n",
     to: "    true &&\n",
     suites: [SCHEDULED_SUITE, CONSEQUENTIAL_SUITE],
   },
@@ -2516,23 +2524,26 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "le nom du menu n'est plus lu par asLabel : « PROGRAMMER L’ENVOI » ne nomme plus le menu",
     group: "défaut",
     file: POLICY,
-    from: ".test(asLabel(element.within)) &&\n",
-    to: ".test(element.within.toLowerCase()) &&\n",
+    // Texte remis sur le code de #816.
+    from: ".test(asInfinitive(asLabel(element.within))) &&\n",
+    to: ".test(asInfinitive(element.within.toLowerCase())) &&\n",
     suites: [SCHEDULED_SUITE],
   },
   {
     name: "le libellé du choix n'est plus lu par asLabel : « Tonight » n'est plus un moment, « Modifier l'heure (demain 08:00) » devient un choix",
     group: "défaut",
     file: POLICY,
-    from: "  const label = asLabel(element.name);\n",
-    to: "  const label = element.name;\n",
+    // Texte remis sur le code de #816, qui lit le libellé du choix à l'infinitif.
+    from: "  const label = asInfinitive(asLabel(element.name));\n",
+    to: "  const label = asInfinitive(element.name);\n",
     suites: [SCHEDULED_SUITE],
   },
   {
     name: "une heure ne suffit plus : « Demain à 9 h » et « 9am » ne sont plus des choix",
     group: "défaut",
     file: POLICY,
-    from: "  /\\b\\d{1,2}(:\\d{2}|\\s?h(\\s?\\d{2})?\\b|\\s?(am|pm)\\b)|\\b(morning|",
+    // Texte remis sur le code de #816 (heure à point, « a.m. »).
+    from: "  /\\b\\d{1,2}(:\\d{2}|\\.\\d{2}(?![.\\d])|\\s?h(\\s?\\d{2})?\\b|\\s?[ap]\\.?m(?![a-z]))|\\b(morning|",
     to: "  /\\b(morning|",
     suites: [SCHEDULED_SUITE],
   },
@@ -2540,16 +2551,18 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "« 9 h » n'est plus une heure : « Demain à 9 h » n'est plus un choix",
     group: "défaut",
     file: POLICY,
-    from: "(:\\d{2}|\\s?h(\\s?\\d{2})?\\b|\\s?(am|pm)\\b)",
-    to: "(:\\d{2}|\\s?(am|pm)\\b)",
+    // Texte remis sur le code de #816.
+    from: "|\\s?h(\\s?\\d{2})?\\b|",
+    to: "|",
     suites: [SCHEDULED_SUITE],
   },
   {
     name: "un moment de la journée ne suffit plus : « Tonight » et « Ce soir » ne sont plus des choix",
     group: "défaut",
     file: POLICY,
-    from: "|\\b(morning|afternoon|evening|tonight|matin|apres-midi|soir)\\b/;\n",
-    to: "/;\n",
+    // Texte remis sur le code de #816, où midi, minuit et « plus tard » suivent ces moments.
+    from: "|\\b(morning|afternoon|evening|tonight|matin|apres-midi|soir|",
+    to: "|\\b(",
     suites: [SCHEDULED_SUITE],
   },
   {
@@ -6923,8 +6936,310 @@ const MUTANTS_978: MutantDeVigilance[] = [
   },
 ];
 
+/**
+ * Escouade (#816, revue de la PR 814) : un bouton français à l'impératif lu comme à l'infinitif, au
+ * libellé et aux mots de l'action, pas dans ses arguments, sauf « Envoyez-nous » ; l'heure d'un envoi
+ * programmé dite autrement ; une publication programmée par un clic ; et la carte qui nomme le
+ * dialogue ou le menu de l'élément cliqué. À part, joués en dernier : deux PR qui ajoutent des
+ * mutants au banc en même temps ne se touchent pas.
+ */
+const MUTANTS_816: MutantDeVigilance[] = [
+  {
+    name: "« Envoyez » redevient un clic ordinaire : le libellé d'un clic ne se lit plus à l'infinitif (#816)",
+    group: "défaut",
+    file: POLICY,
+    from: '    return label ? { kind: "click", name: asInfinitive(label) } : undefined;\n',
+    to: '    return label ? { kind: "click", name: label } : undefined;\n',
+    suites: [IMPERATIF_SUITE],
+  },
+  {
+    name: "le nom de l'élément ne se lit plus à l'infinitif dans les mots de l'action : « Fermez votre compte » passe sans carte (#816)",
+    group: "défaut",
+    file: POLICY,
+    from: "  const target = withNameAsInfinitive(candidate.target);\n",
+    to: "  const target = candidate.target;\n",
+    suites: [IMPERATIF_SUITE],
+  },
+  {
+    name: "les arguments se lisent aussi à l'infinitif : « Passez à la caisse avant vendredi » dans un courriel devient un paiement (#816)",
+    group: "défaut",
+    file: POLICY,
+    from: "        flatten(args),\n",
+    to: "        asInfinitive(asLabel(flatten(args))),\n",
+    suites: [IMPERATIF_SUITE],
+  },
+  {
+    name: "« Envoyez-nous vos remarques », le lien de contact du site, devient un envoi (#816)",
+    group: "défaut",
+    file: POLICY,
+    from: "\\\\b(?!-(nous|vous)\\\\b)`,\n",
+    to: "\\\\b`,\n",
+    suites: [IMPERATIF_SUITE, LABELS_SUITE],
+  },
+  {
+    name: "« envoyez » oublié : « Envoyez » redevient un clic ordinaire (#816)",
+    group: "défaut",
+    file: POLICY,
+    from: '  ["envoyez", "envoyer"],\n',
+    to: "",
+    suites: [IMPERATIF_SUITE],
+  },
+  {
+    name: "« Répondez » lu sous un faux infinitif : il redevient un clic ordinaire (#816)",
+    group: "défaut",
+    file: POLICY,
+    from: '  ["repondez", "repondre"],\n',
+    to: '  ["repondez", "reponder"],\n',
+    suites: [IMPERATIF_SUITE],
+  },
+  {
+    name: "« supprimez » oublié : « Supprimez » redevient un clic ordinaire (#816)",
+    group: "défaut",
+    file: POLICY,
+    from: '  ["supprimez", "supprimer"],\n',
+    to: "",
+    suites: [IMPERATIF_SUITE],
+  },
+  {
+    name: "« partagez » oublié : « Partagez » redevient un clic ordinaire (#816)",
+    group: "défaut",
+    file: POLICY,
+    from: '  ["partagez", "partager"],\n',
+    to: "",
+    suites: [IMPERATIF_SUITE],
+  },
+  {
+    name: "« invitez » oublié : « Invitez des personnes » redevient un clic ordinaire (#816)",
+    group: "défaut",
+    file: POLICY,
+    from: '  ["invitez", "inviter"],\n',
+    to: "",
+    suites: [IMPERATIF_SUITE],
+  },
+  {
+    name: "« publiez » oublié : « Publiez » redevient un clic ordinaire (#816)",
+    group: "défaut",
+    file: POLICY,
+    from: '  ["publiez", "publier"],\n',
+    to: "",
+    suites: [IMPERATIF_SUITE],
+  },
+  {
+    name: "« achetez » oublié : « Achetez » n'est plus un paiement (#816)",
+    group: "défaut",
+    file: POLICY,
+    from: '  ["achetez", "acheter"],\n',
+    to: "",
+    suites: [IMPERATIF_SUITE],
+  },
+  {
+    name: "« fermez » oublié : « Fermez votre compte » n'est plus un réglage de sécurité (#816)",
+    group: "défaut",
+    file: POLICY,
+    from: '  ["fermez", "fermer"],\n',
+    to: "",
+    suites: [IMPERATIF_SUITE],
+  },
+  {
+    name: "« programmez » oublié : « Programmez l'envoi » redevient un clic ordinaire, et ne nomme plus le menu (#816)",
+    group: "défaut",
+    file: POLICY,
+    from: '  ["programmez", "programmer"],\n',
+    to: "",
+    suites: [IMPERATIF_SUITE],
+  },
+  {
+    name: "« modifiez » oublié : « Modifiez l'heure (demain 08:00) » devient le choix d'une heure (#816)",
+    group: "défaut",
+    file: POLICY,
+    from: '  ["modifiez", "modifier"],\n',
+    to: "",
+    suites: [IMPERATIF_SUITE],
+  },
+  {
+    name: "« payez » changé en « payer » : un champ « Payez ici » n'est plus un paiement (#816)",
+    group: "défaut",
+    file: POLICY,
+    from: '  ["passez", "passer"],\n',
+    to: '  ["passez", "passer"],\n  ["payez", "payer"],\n',
+    suites: [IMPERATIF_SUITE],
+  },
+  {
+    name: "le nom du menu ne se lit plus à l'infinitif : l'heure choisie dans « Programmez l'envoi » redevient un clic ordinaire (#816)",
+    group: "défaut",
+    file: POLICY,
+    from: "    SCHEDULING_MENU.test(asInfinitive(asLabel(element.within))) &&\n",
+    to: "    SCHEDULING_MENU.test(asLabel(element.within)) &&\n",
+    suites: [IMPERATIF_SUITE],
+  },
+  {
+    name: "le libellé du choix ne se lit plus à l'infinitif : « Modifiez l'heure (demain 08:00) » devient un choix (#816)",
+    group: "défaut",
+    file: POLICY,
+    from: "  const label = asInfinitive(asLabel(element.name));\n",
+    to: "  const label = asLabel(element.name);\n",
+    suites: [IMPERATIF_SUITE],
+  },
+  {
+    name: "une heure à point n'est plus une heure : « Lundi 08.00 » n'est plus un choix (#816)",
+    group: "défaut",
+    file: POLICY,
+    from: "|\\.\\d{2}(?![.\\d])|",
+    to: "|",
+    suites: [IMPERATIF_SUITE],
+  },
+  {
+    name: "une date à points devient une heure : « 10.12.2026 » dans « Programmer le message » devient un envoi (#816)",
+    group: "défaut",
+    file: POLICY,
+    from: "\\.\\d{2}(?![.\\d])",
+    to: "\\.\\d{2}",
+    suites: [IMPERATIF_SUITE],
+  },
+  {
+    name: "une date à point final devient une heure : « Jeudi 10.12. » devient un envoi (#816)",
+    group: "défaut",
+    file: POLICY,
+    from: "(?![.\\d])",
+    to: "(?!\\d)",
+    suites: [IMPERATIF_SUITE],
+  },
+  {
+    name: "« 9 a.m. » n'est plus une heure (#816)",
+    group: "défaut",
+    file: POLICY,
+    from: "\\s?[ap]\\.?m(?![a-z])",
+    to: "\\s?[ap]m(?![a-z])",
+    suites: [IMPERATIF_SUITE],
+  },
+  {
+    name: "midi et minuit ne sont plus des heures : « Demain à midi » n'est plus un choix (#816)",
+    group: "défaut",
+    file: POLICY,
+    from: "|noon|midnight|midi|minuit|",
+    to: "|",
+    suites: [IMPERATIF_SUITE],
+  },
+  {
+    name: "« Later today » et « Plus tard aujourd'hui » ne sont plus des choix (#816)",
+    group: "défaut",
+    file: POLICY,
+    from: "|later today|plus tard (aujourd'hui|dans la journee))",
+    to: ")",
+    suites: [IMPERATIF_SUITE],
+  },
+  {
+    name: "un délai ne dit plus l'heure : « In 1 hour » et « Dans 1 heure » ne sont plus des choix (#816)",
+    group: "défaut",
+    file: POLICY,
+    from: "|\\b(in|dans) (\\d{1,3}|an?|one|une?|a few|quelques) (min(ute)?s?|hours?|hrs?|heures?)\\b/;\n",
+    to: "/;\n",
+    suites: [IMPERATIF_SUITE],
+  },
+  {
+    name: "un délai en jours devient une heure : « In 3 days » devient un choix (#816)",
+    group: "défaut",
+    file: POLICY,
+    from: "(min(ute)?s?|hours?|hrs?|heures?)",
+    to: "(min(ute)?s?|hours?|hrs?|heures?|days?|jours?)",
+    suites: [IMPERATIF_SUITE],
+  },
+  {
+    name: "une publication programmée par un clic redevient un clic ordinaire (#816)",
+    group: "défaut",
+    file: POLICY,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "|${SCHEDULES_POST})",
+    to: ")",
+    suites: [IMPERATIF_SUITE],
+  },
+  {
+    name: "« Schedule post » n'est plus lu en anglais (#816)",
+    group: "défaut",
+    file: POLICY,
+    from: '  "schedule (an? |the |this |your )?(post|tweet|publication)\\\\b",\n',
+    to: "",
+    suites: [IMPERATIF_SUITE],
+  },
+  {
+    name: "« Programmer la publication » n'est plus lu en français (#816)",
+    group: "défaut",
+    file: POLICY,
+    from: '  "(programmer|planifier) (la |une |le |un |cette |ce |votre )?(publication|post|tweet)\\\\b",\n',
+    to: "",
+    suites: [IMPERATIF_SUITE],
+  },
+  {
+    name: "« Schedule » seul devient une publication : « Schedule a meeting » demande (#816)",
+    group: "défaut",
+    file: POLICY,
+    from: '  "schedule (an? |the |this |your )?(post|tweet|publication)\\\\b",\n',
+    to: '  "schedule\\\\b",\n',
+    suites: [IMPERATIF_SUITE],
+  },
+  {
+    name: "« Programmer » seul devient une publication : « Programmer une réunion » demande (#816)",
+    group: "défaut",
+    file: POLICY,
+    from: '  "(programmer|planifier) (la |une |le |un |cette |ce |votre )?(publication|post|tweet)\\\\b",\n',
+    to: '  "(programmer|planifier)\\\\b",\n',
+    suites: [IMPERATIF_SUITE],
+  },
+  {
+    name: "« Scheduled post », une publication déjà programmée, devient une publication (#816)",
+    group: "défaut",
+    file: POLICY,
+    from: '  "schedule (an? |the |this |your )?(post|',
+    to: '  "scheduled? (an? |the |this |your )?(post|',
+    suites: [IMPERATIF_SUITE],
+  },
+  {
+    name: "la carte anglaise ne nomme plus le menu de l'élément cliqué (#816)",
+    group: "défaut",
+    file: TOOL_NAME,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: '    const where = within ? ` in “${clipName(within)}”` : "";\n',
+    to: '    const where = "";\n',
+    suites: [IMPERATIF_SUITE],
+  },
+  {
+    name: "la carte française ne nomme plus le menu de l'élément cliqué (#816)",
+    group: "défaut",
+    file: TOOL_NAME,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: '    const where = within ? ` dans « ${clipName(within)} »` : "";\n',
+    to: '    const where = "";\n',
+    suites: [IMPERATIF_SUITE],
+  },
+  {
+    name: "le nom du menu n'est plus coupé sur la carte : un nom de 200 caractères s'y montre en entier (#816)",
+    group: "défaut",
+    file: TOOL_NAME,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: " dans « ${clipName(within)} »",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: " dans « ${within} »",
+    suites: [IMPERATIF_SUITE],
+  },
+  {
+    name: "un nom de menu fait d'espaces se montre sur la carte : « dans «   » » (#816)",
+    group: "défaut",
+    file: TOOL_NAME,
+    from: '      ? element.within.replace(/\\s+/g, " ").trim()\n',
+    to: "      ? element.within\n",
+    suites: [IMPERATIF_SUITE],
+  },
+];
+
 await jouerLesMutants(
-  [...MUTANTS, ...MUTANTS_835, ...MUTANTS_827, ...MUTANTS_811, ...MUTANTS_978],
+  [
+    ...MUTANTS,
+    ...MUTANTS_835,
+    ...MUTANTS_827,
+    ...MUTANTS_811,
+    ...MUTANTS_978,
+    ...MUTANTS_816,
+  ],
   {
     needsDatabase: NEEDS_DATABASE,
   },

@@ -835,8 +835,14 @@ function browserAction(
   const role =
     typeof element?.role === "string" ? CONTROL_WORDS[element.role] : undefined;
   if (toolRef === "computer_click") {
-    if (name) return `click ${role ? `the ${role} ` : ""}“${clipName(name)}”`;
-    return role ? `click ${/^[aeiou]/.test(role) ? "an" : "a"} ${role}` : base;
+    // Escouade (#816) : le dialogue ou le menu où est l'élément, « in “Schedule send” ».
+    const within = withinOf(target);
+    const where = within ? ` in “${clipName(within)}”` : "";
+    if (name)
+      return `click ${role ? `the ${role} ` : ""}“${clipName(name)}”${where}`;
+    return role
+      ? `click ${/^[aeiou]/.test(role) ? "an" : "a"} ${role}${where}`
+      : base;
   }
   if (toolRef === "computer_type" && name) return `fill in “${clipName(name)}”`;
   return base;
@@ -857,6 +863,9 @@ function browserActionFr(toolRef: string, target: unknown): string | undefined {
       ? CONTROL_WORDS_FR[role]
       : undefined;
   if (toolRef === "computer_click") {
+    // Escouade (#816) : le dialogue ou le menu où est l'élément, « dans « Programmer l'envoi » ».
+    const within = withinOf(target);
+    const where = within ? ` dans « ${clipName(within)} »` : "";
     if (name) {
       const article = !control
         ? ""
@@ -865,10 +874,10 @@ function browserActionFr(toolRef: string, target: unknown): string | undefined {
           : control.feminine
             ? "la "
             : "le ";
-      return `cliquer sur ${control ? `${article}${control.word} ` : ""}« ${clipName(name)} »`;
+      return `cliquer sur ${control ? `${article}${control.word} ` : ""}« ${clipName(name)} »${where}`;
     }
     return control
-      ? `cliquer sur ${control.feminine ? "une" : "un"} ${control.word}`
+      ? `cliquer sur ${control.feminine ? "une" : "un"} ${control.word}${where}`
       : base;
   }
   if (toolRef === "computer_type" && name)
@@ -889,6 +898,26 @@ function controlOf(target: unknown): { name: string; role?: string } {
         : "",
     ...(typeof element?.role === "string" ? { role: element.role } : {}),
   };
+}
+
+/**
+ * Escouade (#816, revue de la PR 814) : le nom du dialogue ou du menu nommé le plus proche qui
+ * contient l'élément cliqué (`target.element.within`, relevé par l'ordinateur dans l'instantané de la
+ * page), en espaces simples, ou undefined. La carte du choix de l'heure d'un envoi programmé disait
+ * « cliquer sur l'élément de menu « Demain matin 08:00 » » sans dire qu'il était dans « Programmer
+ * l'envoi » : la personne ne savait pas qu'elle autorisait un envoi. Il arrive à la carte masqué
+ * comme le reste de la cible (`approvalPreview`). Le collègue IA, lui, ne le lit pas.
+ */
+function withinOf(target: unknown): string | undefined {
+  const element =
+    target && typeof target === "object"
+      ? (target as { element?: { within?: unknown } }).element
+      : undefined;
+  const within =
+    typeof element?.within === "string"
+      ? element.within.replace(/\s+/g, " ").trim()
+      : "";
+  return within || undefined;
 }
 
 /** A control's label, short enough for a title. */

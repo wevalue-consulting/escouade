@@ -1940,19 +1940,26 @@ en français comme en anglais : **Envoyer**, **Répondre**, **Répondre à tous*
 **Commenter** ou **Valider l'envoi** pour un envoi, **Publier** ou **Poster** pour une publication,
 **Partager** ou **Inviter** pour un partage. Majuscules, accents et espaces n'y changent rien, et une
 icône seule compte par le nom que la page lui donne pour les lecteurs d'écran (« Envoyer
-(Ctrl+Entrée) »). Entrée dans une zone de message, de réponse ou de commentaire compte aussi, sauf
+(Ctrl+Entrée) »). Un bouton à l'impératif compte comme à l'infinitif : **Envoyez**, **Répondez**,
+**Partagez**, **Publiez** ou **Supprimez** demandent comme **Envoyer**, **Répondre**, **Partager**,
+**Publier** ou **Supprimer**. **Envoyez-nous**, le lien de contact d'un site, reste un clic
+ordinaire. Entrée dans une zone de message, de réponse ou de commentaire compte aussi, sauf
 dans un champ de recherche dont le nom commence par **Rechercher** ou **Search**. Un mot
 qui contient seulement « envoyer », comme **Renvoyer le code** ou **Messages envoyés**, reste un
 clic ordinaire.
 
 Un envoi programmé est un envoi (#801) : **Programmer l'envoi**, **Planifier l'envoi** ou
 **Schedule send** demande comme **Envoyer**, et, dans le menu qui ne fait que programmer l'envoi,
-le choix d'une heure aussi (« Demain matin 10 déc., 08:00 » dans Gmail), car le message part à
-cette heure sans autre clic. Dans Gmail ou Outlook, vous voyez donc deux cartes : l'une pour
-ouvrir ce menu, l'autre pour l'heure choisie. **Annuler l'envoi programmé**, **Modifier l'heure**
-ou la même heure dans le menu **Mettre en attente jusqu'à…** restent des clics ordinaires. Une
-confirmation devant le verbe compte aussi : **Valider et envoyer** ou **Enregistrer et publier**
-demandent comme **Envoyer** ou **Publier**.
+le choix d'une heure aussi (« Demain matin 10 déc., 08:00 » dans Gmail, « Dans 1 heure »,
+« Plus tard aujourd'hui », « midi »), car le message part à cette heure sans autre clic. Dans Gmail
+ou Outlook, vous voyez donc deux cartes : l'une pour ouvrir ce menu, l'autre pour l'heure choisie,
+qui nomme le menu (« cliquer sur l'élément de menu « Dans 1 heure » dans « Programmer l'envoi » »).
+Un jour sans heure (« Demain », « La semaine prochaine ») ne demande pas : il se lit comme une
+date du calendrier. **Annuler l'envoi programmé**, **Modifier l'heure** ou la même heure dans le
+menu **Mettre en attente jusqu'à…** restent des clics ordinaires. Une confirmation devant le verbe
+compte aussi : **Valider et envoyer** ou **Enregistrer et publier** demandent comme **Envoyer** ou
+**Publier**. Une publication programmée est une publication (#816) : **Programmer la publication**
+ou **Schedule post** demande comme **Publier**.
 
 De même, en français comme en anglais : **Supprimer**, **Mettre à la corbeille**, **Vider la
 corbeille** ou **Effacer définitivement** pour une suppression ; **Payer**, **Régler la facture**,

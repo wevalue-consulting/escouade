@@ -223,6 +223,19 @@ const SCHEDULES_SEND = [
 const SCHEDULING_MENU = new RegExp(`^(${SCHEDULES_SEND})`);
 
 /**
+ * Escouade (#816, revue de la PR 814) : une publication programmée, sur le libellé tel que
+ * {@link asLabel} le rend, en tête comme « Publier » ({@link CONSEQUENTIAL}) : « Schedule post » de
+ * LinkedIn ou de Facebook, « Programmer la publication », « Planifier la publication », « Programmer
+ * le tweet ». Par un outil, une publication programmée l'était déjà (`schedule … post`). Pas
+ * « Schedule » ou « Programmer » seuls, qui programment aussi une réunion, ni « Scheduled posts »,
+ * « Publications programmées » ou « Reschedule post ».
+ */
+const SCHEDULES_POST = [
+  "schedule (an? |the |this |your )?(post|tweet|publication)\\b",
+  "(programmer|planifier) (la |une |le |un |cette |ce |votre )?(publication|post|tweet)\\b",
+].join("|");
+
+/**
  * Escouade (#798) : un montant sur un bouton, le symbole devant (« Send $20 ») ou derrière
  * (« Envoyer 20 € », « Payer 20,00 EUR »), dans les deux langues.
  */
@@ -585,8 +598,10 @@ const CONSEQUENTIAL: readonly {
     // Escouade (#793) : en français, « Publier », « Republier », « Poster », « Reposter »,
     // « Tweeter », « Retweeter », « Mettre en ligne » et « Passer en direct » en tête ; pas
     // « Publié », « Publications », « Postuler » ni « Posté par ».
+    // Escouade (#816) : une publication programmée, « Schedule post », « Programmer la
+    // publication » ({@link SCHEDULES_POST}).
     click: new RegExp(
-      `^${CONFIRMING}(post|publish|tweet|repost|retweet|go live|publier|republier|poster|reposter|tweeter|retweeter|mettre en ligne|passer en direct)\\b`,
+      `^${CONFIRMING}(post|publish|tweet|repost|retweet|go live|publier|republier|poster|reposter|tweeter|retweeter|mettre en ligne|passer en direct|${SCHEDULES_POST})\\b`,
     ),
   },
 ];
@@ -854,8 +869,11 @@ export function safetyRequirement(candidate: ApprovalCandidate):
         flatten(withoutContainer(target)),
       ].join(" "),
     );
-  const words = wordsWith(pageAsRead(candidate.target, "whole"));
-  const pathWords = wordsWith(pageAsRead(candidate.target, "path"));
+  // Escouade (#816) : le nom de l'élément à l'infinitif, « Fermez votre compte » comme « Fermer
+  // votre compte » ; pas les arguments, où l'impératif est la prose d'un message.
+  const target = withNameAsInfinitive(candidate.target);
+  const words = wordsWith(pageAsRead(target, "whole"));
+  const pathWords = wordsWith(pageAsRead(target, "path"));
   const named = actionName(candidate);
   const handOff =
     SAFETY_REQUIREMENTS.find(
@@ -1162,9 +1180,11 @@ function choosesSendTime(candidate: ApprovalCandidate): boolean {
   if (typeof element?.within !== "string" || typeof element.name !== "string")
     return false;
   if (!TIME_CHOICE_ROLES.has(String(element.role))) return false;
-  const label = asLabel(element.name);
+  // Escouade (#816) : le menu et le choix à l'impératif se lisent à l'infinitif ({@link asInfinitive}) :
+  // « Programmez l'envoi », « Modifiez l'heure (demain 08:00) ».
+  const label = asInfinitive(asLabel(element.name));
   return (
-    SCHEDULING_MENU.test(asLabel(element.within)) &&
+    SCHEDULING_MENU.test(asInfinitive(asLabel(element.within))) &&
     SAYS_WHEN.test(label) &&
     !CHANGES_THE_TIME.test(label)
   );
@@ -1177,9 +1197,16 @@ const TIME_CHOICE_ROLES = new Set(["button", "menuitem", "menuitemradio"]);
  * Escouade (#801) : une heure (« 8:00 AM », « 08:00 », « 8 h », « 9 h 30 », « 9am ») ou un moment
  * de la journée (« Tomorrow morning », « Demain après-midi », « ce soir »), sur un libellé tel que
  * {@link asLabel} le rend. Une date seule (« Thursday, December 10 ») ne l'est pas.
+ *
+ * Escouade (#816, revue de la PR 814) : aussi une heure à point (« 08.00 », « 8.30 »), mais pas une
+ * date à points (« 10.12.2026 », « 10.12. ») ; « 9 a.m. » ; midi et minuit (« noon », « midnight »,
+ * « midi », « minuit ») ; plus tard dans la journée (« Later today », « Plus tard aujourd'hui »,
+ * « Plus tard dans la journée ») ; et un délai en minutes ou en heures (« In 1 hour », « In an
+ * hour », « Dans 1 heure », « Dans 30 min »). Un jour sans heure (« Tomorrow », « Demain », « Next
+ * week », « Dans 3 jours ») ne l'est pas : il se lit comme une date du calendrier.
  */
 const SAYS_WHEN =
-  /\b\d{1,2}(:\d{2}|\s?h(\s?\d{2})?\b|\s?(am|pm)\b)|\b(morning|afternoon|evening|tonight|matin|apres-midi|soir)\b/;
+  /\b\d{1,2}(:\d{2}|\.\d{2}(?![.\d])|\s?h(\s?\d{2})?\b|\s?[ap]\.?m(?![a-z]))|\b(morning|afternoon|evening|tonight|matin|apres-midi|soir|noon|midnight|midi|minuit|later today|plus tard (aujourd'hui|dans la journee))\b|\b(in|dans) (\d{1,3}|an?|one|une?|a few|quelques) (min(ute)?s?|hours?|hrs?|heures?)\b/;
 
 /** Escouade (#801) : un libellé qui change, annule ou ouvre le choix de l'heure, au lieu de la choisir. */
 const CHANGES_THE_TIME =
@@ -1231,6 +1258,123 @@ function asLabel(text: string): string {
     .replace(/[\u2018\u2019\u02bc]/g, "'")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+/**
+ * Escouade (#816, revue de la PR 814) : l'impératif de politesse des verbes que la porte lit sur un
+ * libellé, et leur infinitif, tels que {@link asLabel} les rend. En anglais, « Send » est à la fois
+ * l'infinitif et l'impératif ; en français, un bouton dit souvent « Envoyez », « Partagez »,
+ * « Supprimez » ou « Répondez », qui passaient sans carte. Les verbes d'un envoi, d'un partage, d'une
+ * publication et d'une suppression ({@link CONSEQUENTIAL}), d'une confirmation devant eux
+ * ({@link CONFIRMING}), d'un envoi programmé, d'un paiement et d'un réglage de sécurité
+ * ({@link SAFETY_REQUIREMENTS}), et ceux qui changent l'heure d'un envoi programmé au lieu de la
+ * choisir ({@link CHANGES_THE_TIME}). « Payez » n'y est pas : les mots d'un paiement le lisent déjà
+ * tel quel, et « payer » seul ne s'y lit pas.
+ */
+const IMPERATIVES: ReadonlyMap<string, string> = new Map([
+  // Un envoi, une confirmation devant le verbe, un envoi programmé.
+  ["envoyez", "envoyer"],
+  ["repondez", "repondre"],
+  ["commentez", "commenter"],
+  ["transferez", "transferer"],
+  ["validez", "valider"],
+  ["confirmez", "confirmer"],
+  ["continuez", "continuer"],
+  ["enregistrez", "enregistrer"],
+  ["programmez", "programmer"],
+  ["planifiez", "planifier"],
+  // Une suppression.
+  ["supprimez", "supprimer"],
+  ["mettez", "mettre"],
+  ["placez", "placer"],
+  ["deplacez", "deplacer"],
+  ["videz", "vider"],
+  ["effacez", "effacer"],
+  ["detruisez", "detruire"],
+  ["abandonnez", "abandonner"],
+  ["ignorez", "ignorer"],
+  ["retirez", "retirer"],
+  // Un partage.
+  ["partagez", "partager"],
+  ["invitez", "inviter"],
+  ["ajoutez", "ajouter"],
+  // Une publication.
+  ["publiez", "publier"],
+  ["republiez", "republier"],
+  ["postez", "poster"],
+  ["repostez", "reposter"],
+  ["tweetez", "tweeter"],
+  ["retweetez", "retweeter"],
+  ["passez", "passer"],
+  // Un paiement.
+  ["virez", "virer"],
+  ["achetez", "acheter"],
+  ["commandez", "commander"],
+  ["reglez", "regler"],
+  ["donnez", "donner"],
+  ["faites", "faire"],
+  ["finalisez", "finaliser"],
+  ["terminez", "terminer"],
+  ["retrogradez", "retrograder"],
+  ["changez", "changer"],
+  ["commencez", "commencer"],
+  ["demarrez", "demarrer"],
+  ["souscrivez", "souscrire"],
+  // Un réglage de sécurité.
+  ["fermez", "fermer"],
+  ["cloturez", "cloturer"],
+  ["rendez", "rendre"],
+  ["accordez", "accorder"],
+  ["attribuez", "attribuer"],
+  ["nommez", "nommer"],
+  ["promouvez", "promouvoir"],
+  // Ce qui change l'heure d'un envoi programmé au lieu de la choisir.
+  ["annulez", "annuler"],
+  ["modifiez", "modifier"],
+  ["reprogrammez", "reprogrammer"],
+  ["replanifiez", "replanifier"],
+  ["choisissez", "choisir"],
+  ["selectionnez", "selectionner"],
+]);
+
+/**
+ * Escouade (#816) : un verbe de {@link IMPERATIVES}, en mot entier : pas « Renvoyez ». Ni suivi de
+ * « -nous » ou « -vous » : « Envoyez-nous vos remarques », le lien de contact d'un site vers lui-même,
+ * reste un clic ordinaire (#793), comme « Rendez-vous ».
+ */
+const IMPERATIVE = new RegExp(
+  `\\b(${[...IMPERATIVES.keys()].join("|")})\\b(?!-(nous|vous)\\b)`,
+  "g",
+);
+
+/**
+ * Escouade (#816) : un libellé lu tel que {@link asLabel} le rend, l'impératif de politesse à
+ * l'infinitif ({@link IMPERATIVES}) : « envoyez le message » se lit « envoyer le message »,
+ * « oui, supprimez » se lit « oui, supprimer ».
+ */
+function asInfinitive(label: string): string {
+  return label.replace(IMPERATIVE, (verb) => IMPERATIVES.get(verb) ?? verb);
+}
+
+/**
+ * Escouade (#816) : la cible, le nom de son élément lu à l'infinitif ({@link asInfinitive}), pour
+ * les mots de l'action ({@link safetyRequirement}) : « Supprimez votre compte », « Rendez public » ou
+ * « Passez à la caisse » s'y lisent comme « Supprimer votre compte », « Rendre public » et « Passer
+ * à la caisse ». Les arguments de l'action ne changent pas : dans le texte d'un message, l'impératif
+ * est de la prose (« Passez à la caisse avant vendredi »).
+ */
+function withNameAsInfinitive(target: unknown): unknown {
+  if (target === null || typeof target !== "object" || Array.isArray(target))
+    return target;
+  const element = (target as { element?: unknown }).element;
+  if (element === null || typeof element !== "object" || Array.isArray(element))
+    return target;
+  const name = (element as { name?: unknown }).name;
+  if (typeof name !== "string") return target;
+  return {
+    ...target,
+    element: { ...element, name: asInfinitive(asLabel(name)) },
+  };
 }
 
 /** OpenBot's own memory and Bot-settings tools, which change only the Bot itself. */
@@ -1488,7 +1632,8 @@ function actionName(
     const name =
       typeof target?.element?.name === "string" ? target.element.name : "";
     const label = asLabel(name);
-    return label ? { kind: "click", name: label } : undefined;
+    // Escouade (#816) : « Envoyez » se lit « Envoyer », comme « Send » est les deux en anglais.
+    return label ? { kind: "click", name: asInfinitive(label) } : undefined;
   }
   if (candidate.toolRef.startsWith("computer_")) return undefined;
   const tool = candidate.toolRef.split("/").pop() ?? "";
