@@ -3655,7 +3655,12 @@ vous lui parlez : une tâche programmée lancée sans vous ne l'ouvre pas.
   les résumer. Un message lu par lui n'est pas marqué comme lu. Un courriel écrit seulement en
   HTML, même accompagné d'une pièce jointe ou d'un logo dans la signature, est lu par son texte,
   sans la mise en forme (#1588). Si ce HTML ne peut pas être converti en texte, le collègue IA le
-  sait et ne prend pas le message pour un courriel vide. Il nomme et numérote les pièces
+  sait et ne prend pas le message pour un courriel vide. Le texte qu'un courriel HTML vous cache
+  (un passage masqué ou rendu invisible par sa mise en forme, ou marqué comme caché) n'est pas lu
+  non plus : votre messagerie ne vous le montre pas, et un expéditeur pourrait s'en servir pour
+  donner des consignes au collègue IA sans que vous les voyiez. Le collègue IA sait seulement qu'un
+  texte caché a été retiré, sans le lire (#1597). Ce qui ne se voit qu'à l'affichage, comme un texte
+  de la couleur du fond, reste lu. Il nomme et numérote les pièces
   jointes, et peut lire le texte de l'une d'elles si c'est un PDF ou un fichier texte : quand vous le
   lui demandez, mais aussi de lui-même, sans vous demander de valider, puisque c'est une lecture.
   La lecture se fait sur le serveur d'Escouade, et la pièce jointe n'est envoyée nulle part. Un PDF
