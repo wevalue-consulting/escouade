@@ -9,7 +9,7 @@ Ce scénario se rejoue à la main sur la pile locale de ce dossier ([README](REA
 comptes fictifs, `alice` et `bruno`. Il sert le critère 4 de #1049 : pour chaque opération, les
 étapes, le résultat attendu pour le compte qui agit, et le refus attendu pour l'autre compte (#1419).
 
-**Seul le chemin rejoué est déclaré compatible.** Ce chemin : Escouade sur la machine, Docs v6.1.1,
+**Seul le chemin rejoué sera déclaré compatible.** Ce chemin : Escouade sur la machine, Docs v6.1.1,
 Fichiers v1.2.0 et Keycloak 26.1.3 de `compose.yaml`, deux comptes de test. L'essai sur une autre
 instance, avec ProConnect et de vrais comptes, reste à faire. Il ne se déduit pas de celui-ci.
 
@@ -22,10 +22,10 @@ Un écart constaté au rejeu se note dans [Rejeux](#rejeux), avec son issue.
 
 1. **La pile.** `docker/lasuite/demarrer.sh` (voir le [README](README.md)). Ses bases ne sont pas
    publiées sur la machine : le `postgres` du produit garde son port.
-2. **La première visite.** Docs et Fichiers ne créent le compte d'une personne qu'à sa première
-   connexion dans leur interface. Connectez-vous une fois en `alice`, puis en `bruno`, sur
-   http://localhost:8071 (Docs) et sur http://localhost:8072 (Fichiers). Le cas où ce pas manque est
-   l'opération 1.
+2. **La première visite, d'Alice seulement.** Docs et Fichiers ne créent le compte d'une personne
+   qu'à sa première connexion dans leur interface. Connectez-vous une fois en `alice` sur
+   http://localhost:8071 (Docs) et sur http://localhost:8072 (Fichiers). **Pas encore en `bruno`** :
+   l'opération 1 joue sa connexion avant sa première visite.
 3. **Les données fictives, en `alice`.**
    - Docs :
      - « Note de cadrage Atlas », à la racine, privée ;
@@ -37,8 +37,11 @@ Un écart constaté au rejeu se note dans [Rejeux](#rejeux), avec son issue.
      - un fichier texte « cadrage-atlas.txt » dans « Culture ».
 4. **Escouade.** Le `.env` du [README](README.md) (Docs et Fichiers), plus un modèle qui accepte les
    appels d'outils (`OPENAI_BASE_URL`, `OPENAI_API_KEY`, `BOT_MODEL`). Deux personnes dans Escouade,
-   Alice et Bruno, chacune reliée à son propre compte La Suite. Le montage de l'identité d'Escouade
-   (ProConnect d'intégration ou autre) n'est pas décrit ici.
+   en mode équipe : Alice, à l'adresse `alice@escouade.test`, et Bruno, à `bruno@escouade.test`, les
+   adresses de leurs comptes Keycloak. Escouade refuse de relier un compte La Suite dont l'adresse
+   n'est pas celle de la personne (`server/src/plugins/account-check.ts`) : le mode à une personne
+   (`dev@openbot.local`) ne convient donc pas. Le montage de l'identité d'Escouade (ProConnect
+   d'intégration ou autre) n'est pas décrit ici.
 5. **Administration → Applications** : activer Docs et Fichiers, client OAuth `escouade`. Donner les
    outils Docs et Fichiers à l'Assistant général.
 
@@ -55,9 +58,11 @@ Dans chaque tableau, « Alice » est le compte qui agit, « Bruno » l'autre com
 |---|---|---|
 | Alice, **Votre compte → Connecter** Docs, puis Fichiers | Keycloak demande la connexion, puis le consentement. **Connexions** montre Docs et Fichiers connectés, avec `openid offline_access`. | Non couvert par un test de bout en bout (OAuth réel). Le jeton tourne et reste chiffré : « le jeton de rafraîchissement tourne, et le nouveau est gardé chiffré » (`lasuite-docs-connection.integration.test.ts`). |
 | Avant de connecter, Alice demande « Cherche la note de cadrage » | Refus avant le réseau : Docs n'est pas connecté pour elle. | « une personne qui n'a pas connecté son compte est refusée avant le réseau » (Docs et Fichiers, tests d'intégration). |
-| Une personne qui ne s'est jamais connectée à Fichiers le connecte | La page de première visite de Fichiers dit d'ouvrir Fichiers une fois ; rien n'est rangé ni révoqué (#1415). | « un 401 de Fichiers : la page de la première visite, rien de rangé ni de révoqué » (`oauth-callback-account.test.ts`). |
-| La même chose pour Docs | Le collègue IA dit à la personne d'ouvrir Docs une fois, ou de le reconnecter. | « un jeton que Docs refuse : la personne sait quoi faire » (`lasuite-docs.test.ts`). |
-| **Bruno** | Bruno connecte son propre compte. Escouade refuse un appel qui nommerait le compte d'Alice. | « un appel qui nommerait le compte d'une autre personne est refusé avant le réseau » (Docs). |
+| **Bruno**, avant sa première visite, **Connecter** Fichiers | La page de première visite de Fichiers lui dit d'ouvrir Fichiers une fois ; rien n'est rangé ni révoqué (#1415). | « un 401 de Fichiers : la page de la première visite, rien de rangé ni de révoqué » (`oauth-callback-account.test.ts`). |
+| **Bruno**, avant sa première visite, **Connecter** Docs | Aujourd'hui, l'échec ordinaire (« Impossible de connecter ce compte… »), sans l'aide de première visite. **Écart connu : #1431**, ouverte, doit dire d'ouvrir Docs une fois. | « Docs garde l'échec ordinaire sur le même 401 » (`oauth-callback-account.test.ts`). |
+| Bruno ouvre Docs et Fichiers une fois, puis les connecte | Connectés, comme pour Alice. | Comme la première ligne. |
+| Plus tard, un jeton que Docs refuse lors d'un appel | Le collègue IA dit à la personne d'ouvrir Docs une fois, ou de le reconnecter. | « un jeton que Docs refuse : la personne sait quoi faire » (`lasuite-docs.test.ts`). |
+| **Poste partagé** : Bruno, dans Escouade, **Connecter** Docs alors que Keycloak a encore la session d'Alice | Refusé : le compte d'une autre personne n'est pas relié, rien n'est rangé, le registre le dit. | « le compte d'une autre personne est refusé : rien n'est rangé, le registre le dit » (`oauth-callback-account.test.ts`). |
 
 ### 2. Recherche
 
@@ -65,7 +70,7 @@ Dans chaque tableau, « Alice » est le compte qui agit, « Bruno » l'autre com
 |---|---|---|
 | Alice : « Cherche la note de cadrage Atlas » | Docs (`search_documents`) rend « Note de cadrage Atlas », avec son lien. | « Alice cherche et lit ses documents, avec son jeton, à l'adresse de la configuration » (Docs). |
 | Alice : « Cherche mes fichiers de cadrage » | Fichiers (`search_files`) rend « cadrage-atlas.txt », dans toute l'arborescence (action `search` ouverte dans cette pile). | « la recherche couvre toute l'arborescence quand Fichiers l'ouvre » (`lasuite-drive.test.ts`). |
-| **Bruno** : les mêmes demandes | Ni la note privée d'Alice, ni rien de « Finances ». | « Bruno, une fois connecté, lit les siens et jamais ceux d'Alice » (Docs) ; « Bruno, une fois connecté, ne lit pas les fichiers d'Alice » (Fichiers). Ce que la recherche de Bruno rend de « Culture », partagé avec lui, dépend de Fichiers : non couvert par un test. |
+| **Bruno** : les mêmes demandes | Ni la note privée d'Alice, ni rien de « Finances ». Ce qu'il trouve de « Culture », partagé avec lui, dépend de Fichiers. | Non couvert par un test : les tests de Bruno (opération 3) portent sur la liste et la lecture, pas sur la recherche. |
 
 ### 3. Lecture
 
@@ -73,14 +78,14 @@ Dans chaque tableau, « Alice » est le compte qui agit, « Bruno » l'autre com
 |---|---|---|
 | Alice : « Lis-la » | Le texte de la note, en Markdown, lu avec le jeton d'Alice. Le registre garde qui, quoi et l'identifiant, jamais le contenu. | « Alice cherche et lit ses documents… » ; « l'audit garde qui, quoi et les identifiants, jamais le contenu ni le jeton » (Docs). |
 | Alice : « Lis cadrage-atlas.txt » | Le contenu du fichier. | « Alice liste et lit ses fichiers, avec son jeton, à l'adresse de la configuration » (Fichiers). |
-| **Bruno** : « Lis la note de cadrage Atlas » (par son lien) | Refus de Docs (403), sans titre ni contenu. | « Bruno, une fois connecté, lit les siens et jamais ceux d'Alice » (Docs). |
+| **Bruno** : « Lis la note de cadrage Atlas » (par son lien) | Docs refuse ; ni le titre ni le contenu ne sont lus. | « Bruno, une fois connecté, lit les siens et jamais ceux d'Alice » (Docs) tient le refus ; le statut rendu par Docs et l'absence du titre dans la réponse : non couverts par un test. |
 
 ### 4. Création dans Docs
 
 | Étape | Résultat attendu | Tenu par |
 |---|---|---|
 | Alice : « Crée le compte rendu de la réunion Atlas » (à la racine) | Une carte avec **Autoriser une fois** et **Refuser** seulement. Après l'accord, un seul document, au titre validé, privé. La ligne **Document créé** donne son lien. | « suspendu tant que la personne n'a pas validé, créé après « Autoriser une fois » » ; « la création suivante est soumise de nouveau, même après une validation » (Docs). |
-| Alice : la même création sous un parent | La carte nomme le parent, dit qui le voit et montre le texte en entier. Un contenu trop long, avec des caractères cachés ou une valeur qui ressemble à un secret est refusé avant la carte (**Bloqué : Créer un document**, en français). | « sous un parent, la carte montre son titre et qui le voit » ; « sous un parent, ce que la carte ne montrerait pas en entier est refusé avant elle » (Docs) ; « #1439, un long compte rendu sous un parent : la ligne dépliée le dit en français » (`carte-validation-en-francais.test.tsx`). |
+| Alice : la même création sous un parent | La carte nomme le parent, dit qui le voit et montre le texte en entier. Un contenu trop long, avec des caractères cachés ou une valeur qui ressemble à un secret est refusé avant la carte (**Bloqué : Créer un document**, en français). | « sous un parent, la carte montre son titre et qui le voit » ; « sous un parent, ce que la carte ne montrerait pas en entier est refusé avant elle » (Docs) ; les caractères cachés : le test #1284 sur le contenu Docs sous parent (`lasuite-config.test.ts`) ; « #1439, un long compte rendu sous un parent : la ligne dépliée le dit en français » (`carte-validation-en-francais.test.tsx`). |
 | Alice redemande le même titre au même endroit | Aucune carte, rien de créé. Le collègue IA donne le lien du document existant (#1413). | « #1413 · le même titre au même endroit est arrêté avant la carte, avec le lien du premier » ; « #1413 · sous le parent, un document de même titre » (Docs). |
 | **Bruno** : une création sous le « Comités Atlas » privé d'Alice | Refus avant la carte : le parent ne se lit pas avec son compte. | « un parent illisible, inconnu ou fermé à la création est refusé avant la carte » (Docs). |
 
@@ -97,7 +102,7 @@ Dans chaque tableau, « Alice » est le compte qui agit, « Bruno » l'autre com
 
 | Étape | Résultat attendu | Tenu par |
 |---|---|---|
-| Alice ouvre le lien de **Document créé**, puis celui de **Fichier déposé** | Docs ouvre le compte rendu, Fichiers le fichier, chacun au nom d'Alice, avec le texte complet. | « #1414, les reçus de Docs et de Fichiers se lisent en français, et seul un reçu confirmé a un lien » (`carte-validation-en-francais.test.tsx`). L'ouverture elle-même : non couverte par un test. |
+| Alice ouvre le lien de **Document créé**, puis celui de **Fichier déposé** | Docs ouvre le compte rendu au nom d'Alice, avec le texte complet. Fichiers montre le fichier au nom d'Alice ; son aperçu ne prend pas en charge le texte (recette du 13/12) : le contenu se vérifie en le téléchargeant, octet pour octet. | « #1414, les reçus de Docs et de Fichiers se lisent en français, et seul un reçu confirmé a un lien » (`carte-validation-en-francais.test.tsx`). L'ouverture elle-même : non couverte par un test. |
 | **Bruno** ouvre les mêmes liens dans son navigateur | Docs : accès non autorisé, sans titre ni contenu. Fichiers : refus, sauf pour un fichier d'un dossier partagé avec lui. | Non couvert par un test : c'est Docs ou Fichiers qui refuse, pas Escouade. |
 
 ## Les cas de #1049
@@ -123,7 +128,8 @@ vous ne pouvez pas y déposer de fichier »). Aucun élargissement de droits.
 
 Tenu par : « un parent illisible, inconnu ou fermé à la création est refusé avant la carte » (Docs) ;
 « un fichier pris pour un dossier, un dossier en lecture seule, un dossier d'un autre : refusés avant
-la carte » ; « Dossier après la carte : lecture seule, puis une nouvelle demande (#1057) » (Fichiers).
+la carte » (Fichiers). Des droits réduits à la lecture seule après la carte : « Dossier après la
+carte : lecture seule, puis une nouvelle demande (#1057) » (Fichiers).
 
 ### Dossier partagé
 
@@ -138,9 +144,15 @@ registre (#1080) » (Fichiers).
 ### Accès expiré
 
 Dans la console Keycloak (http://localhost:8083, `admin`), retirer la session hors ligne ou le
-consentement d'Alice pour le client `escouade`. Puis : une lecture, et une création validée.
-Attendu : rien n'est lu ni créé, la connexion est révoquée, la conversation montre la carte
-**Reconnecter**. Reconnectée, la même demande aboutit une fois.
+consentement d'Alice pour le client `escouade`. Docs et Fichiers passent par le même client : le
+retrait coupe les deux connexions. Puis :
+
+- une lecture : rien n'est lu, la connexion est révoquée, la conversation montre la carte
+  **Reconnecter** ;
+- une création : faire le retrait entre la carte et l'accord, puis autoriser. Rien n'est créé, et la
+  conversation montre la même carte.
+
+Reconnectée, la même demande aboutit une fois.
 
 Tenu par : « #1418 : un accès Docs expiré chez le fournisseur d'identité » et « #1418 : un accès
 Fichiers expiré chez le fournisseur d'identité » (tests d'intégration).
@@ -182,10 +194,17 @@ Une ligne par rejeu. Un écart renvoie à son issue, existante ou créée pour l
 Les recettes du 11 au 14 décembre 2026, faites avant ce scénario et chacune avec son propre
 montage, sont dans les commentaires de #1049.
 
-## Limites connues, sans issue
+## Limites connues
 
-Relevées par les revues des PR 1443 et 1445. Elles sont rangées aux paliers D et E, donc sans issue
-(règle de Félix du 14 décembre 2026) :
+Avec une issue :
+
+- Docs : la connexion d'une personne qui n'a jamais ouvert Docs échoue sans l'aide de première
+  visite (opération 1) : #1431.
+- « Pourquoi ? » ne connaît pas les refus `before_approval_read` et `after_approval_read`
+  (`REFUSALS`, `server/src/what-if.ts`), et y répond en anglais : #749.
+
+Sans issue, relevées par les revues des PR 1443 et 1445 et rangées aux paliers D et E (règle de
+Félix du 14 décembre 2026) :
 
 - Si le parent disparaît ou si l'accès est retiré entre la carte et l'accord, deux refus de Docs
   s'affichent encore en anglais (palier E).
