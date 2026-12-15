@@ -274,8 +274,8 @@ function SectionTitle({ id, children }: { id: string; children: string }) {
 
 /**
  * Escouade (#506, spec 15 §3) : ce que trouve la recherche, sur le serveur : les collègues IA par leur
- * nom, qui mènent à leur sujet en cours, puis les sujets et les groupes par leur titre ou leurs
- * premiers mots, qui mènent à la conversation trouvée.
+ * nom, puis par leur rôle (#1448), qui mènent à leur sujet en cours, puis les sujets et les groupes
+ * par leur titre ou leurs premiers mots, qui mènent à la conversation trouvée.
  */
 function SearchResults({
   text,
@@ -325,8 +325,8 @@ function SearchResults({
               </EmptyTitle>
               <EmptyDescription className="text-pretty">
                 {t(
-                  `Aucun collègue IA, aucun sujet ni aucun groupe ne contient « ${typed} » dans son nom, son titre ou ses premiers mots.`,
-                  `No Bot, topic or group has “${typed}” in its name, title or first words.`,
+                  `Aucun collègue IA ne contient « ${typed} » dans son nom ou son rôle, ni aucun sujet ni aucun groupe dans son titre ou ses premiers mots.`,
+                  `No Bot has “${typed}” in its name or role, and no topic or group in its title or first words.`,
                 )}
               </EmptyDescription>
             </EmptyHeader>

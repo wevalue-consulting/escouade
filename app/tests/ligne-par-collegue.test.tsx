@@ -905,7 +905,7 @@ describe("la recherche, sur le serveur", () => {
     ).toBeTruthy();
     expect(
       view.getByText(
-        "No Bot, topic or group has “zzz” in its name, title or first words.",
+        "No Bot has “zzz” in its name or role, and no topic or group in its title or first words.",
       ),
     ).toBeTruthy();
   });

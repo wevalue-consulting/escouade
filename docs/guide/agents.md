@@ -2538,13 +2538,26 @@ sujet ni épingle (#1421) : leur ligne dit « Aucun sujet pour l'instant », et 
 d'un nouveau sujet, sans rien créer avant votre premier message. Un collègue IA dont le partage vous
 est retiré n'est plus trouvé, tout de suite ; s'il a des sujets avec vous, sa ligne reste, et ses
 sujets s'ouvrent en lecture.
+Un collègue IA se trouve aussi par son rôle (#1448) : son sous-titre, que montre **Collègues IA**, et
+**Ce qu'il fait**, que montre sa page. Sur le paquet par défaut, « textes publiés » trouve Veille et
+« réglementaire » aussi. Les collègues IA trouvés par leur nom viennent d'abord, puis ceux trouvés par
+leur rôle. Un collègue IA que vous ne pouvez plus utiliser se trouve encore par son nom, s'il a des
+sujets avec vous, jamais par son rôle.
+Pour un collègue IA créé ici par **Nouveau collègue IA**, **Ce qu'il fait** est aussi sa consigne :
+la recherche la lit, comme sa page la montre à qui peut l'utiliser. Ne sont pas cherchés :
+
+- ce qu'écrit **Nouveau collègue IA** quand on ne lui donne ni sous-titre ni consignes : le
+  sous-titre « Fonctionne avec … » (« Powered by … »), et les phrases « Vous êtes … Aidez les
+  personnes… » ou « Connecté depuis … ». Elles disent ce qui le fait tourner, pas ce qu'il fait ;
+- les consignes d'un collègue IA du paquet ou du catalogue, et celles que l'administration ajoute.
+
 Les majuscules et les accents ne comptent pas : « reunion » trouve « Réunion du lundi », « œuvre »
 trouve « ŒUVRE COMMUNE » et « hay » trouve « L'Haÿ-les-Roses ». Les autres écritures se cherchent
 comme elles s'écrivent : « 한글 » trouve « 한글 회의 », et « が » trouve « がんばる », que « か » ne
 trouve pas. Un titre collé depuis un autre logiciel se trouve comme les autres, quelle que soit la
 façon dont ses accents y sont codés. Le reste des messages n'est pas cherché. La recherche montre
 les 50 conversations les plus récentes qui correspondent, et vous invite à la préciser s'il y en a
-d'autres. Un collègue IA masqué se trouve aussi par son nom.
+d'autres. Un collègue IA masqué se trouve aussi par son nom ou son rôle.
 
 **Le bouton +**, en haut de la barre, s'appelle **Nouveau message** : choisissez un collègue IA
 pour commencer un nouveau sujet, plusieurs pour un groupe.
