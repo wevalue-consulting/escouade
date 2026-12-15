@@ -18,6 +18,8 @@
  *  - un début de passage antérieur au début du précédent : des passages remis en désordre ;
  *  - un repère sans texte ;
  *  - un fichier qui finit au milieu d'un passage : un numéro ou un repère seul, un repère coupé.
+ *    Une ligne de texte après le dernier passage (un pied de page, la suite d'une parole qui avait
+ *    une ligne vide) n'en est pas un : le fichier ne s'arrête pas sur un passage entamé (#1502).
  *
  * CE QUI NE L'EST PAS : un silence entre deux passages, et un chevauchement (un passage qui commence
  * avant la fin du précédent), qu'un WebVTT peut avoir légitimement. Ni la numérotation d'un WebVTT,
@@ -88,6 +90,13 @@ function millisecondes(repere: string): number {
 /** Un numéro de passage SRT : une ligne de chiffres seuls, assez courte pour rester un entier exact. */
 const NUMERO = /^\d{1,9}$/;
 
+/**
+ * Le début d'un passage, hors d'un passage : un numéro seul, une ligne de temps coupée (elle a sa
+ * flèche, ou n'est faite que de chiffres, de deux-points, d'une virgule ou d'un point, comme
+ * `00:02:0`). Un fichier qui finit après l'une d'elles finit au milieu d'un passage (#1502).
+ */
+const DEBUT_DE_PASSAGE = /-->|^\d[\d:.,]*$/;
+
 /** Les blocs d'un WebVTT qui ne sont pas des passages. */
 const BLOC_VTT_IGNORE = /^(?:NOTE(?:[ \t]|$)|STYLE$|REGION$)/;
 
@@ -126,6 +135,8 @@ export function trousDeTranscription(
    * l'en-tête et les identifiants d'un WebVTT, que la ligne de temps suivante efface.
    */
   let horsPassage = false;
+  /** Parmi elles, un numéro seul ou une ligne de temps coupée : un passage entamé (#1502). */
+  let passageEntame = false;
   /** Un bloc NOTE, STYLE ou REGION d'un WebVTT, jusqu'à la prochaine ligne vide. */
   let ignorer = false;
 
@@ -169,6 +180,7 @@ export function trousDeTranscription(
       };
       numero = undefined;
       horsPassage = false;
+      passageEntame = false;
       continue;
     }
     if (courant) {
@@ -177,19 +189,21 @@ export function trousDeTranscription(
     }
     if (srt && NUMERO.test(valeur)) numero = Number(valeur);
     horsPassage = true;
+    if (DEBUT_DE_PASSAGE.test(valeur)) passageEntame = true;
   }
 
   // La fin du fichier : un repère sans aucune ligne après lui, un numéro seul ou un repère coupé,
-  // c'est un passage coupé, pas un passage sans texte.
+  // c'est un passage coupé, pas un passage sans texte. Une ligne de texte après le dernier passage
+  // n'entame pas de passage : ni fin coupée, ni repère coupé pour celui d'avant (#1502).
   finir();
   let coupe: Extract<TrouDeTranscription, { kind: "unfinished" }> | undefined;
   const dernier = passages.at(-1);
-  if (horsPassage) {
+  if (passageEntame) {
     coupe = {
       kind: "unfinished",
       ...(numero !== undefined ? { number: numero } : {}),
     };
-  } else if (dernier && !dernier.lines) {
+  } else if (!horsPassage && dernier && !dernier.lines) {
     passages.pop();
     coupe = {
       kind: "unfinished",
