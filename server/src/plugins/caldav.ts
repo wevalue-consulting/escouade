@@ -1,13 +1,23 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { createHash } from "node:crypto";
+import {
+  AGENDA_ENVOI_INCONNU,
+  agendaAImporter,
+  agendaDejaInscrite,
+  agendaEcritureRefusee,
+  agendaInscrite,
+  agendaLectureSeule,
+  agendaLigneEntree,
+  agendaReference,
+} from "@openbot/shared/agenda-event";
 import { APPROVAL_PREVIEW_CHARS } from "../approvals/types";
 import { cleanText, surUneLigne } from "../documents/pdf-text";
-import {
-  type ConfigurationAgenda,
-  agendaFermePourLeModele,
-} from "./agenda-config";
 import { type AccesAgenda, accesAgendaDe } from "./agenda-coffre";
+import {
+  agendaFermePourLeModele,
+  type ConfigurationAgenda,
+} from "./agenda-config";
 import { appelArrete } from "./arret-des-appels";
 import {
   type Agenda,
@@ -974,7 +984,7 @@ function aImporter(
 ): McpCallResult {
   const ics = icsDe(session, e, uid, Date.now());
   return {
-    text: `${pourquoi} Nothing was written in calendar ${markdownText(agenda.id)}. Tell the person plainly, and offer them this entry to import into their own calendar themselves (save it as a .ics file), exactly as below:\n\n\`\`\`ics\n${ics.trim()}\n\`\`\``,
+    text: `${agendaAImporter(pourquoi, markdownText(agenda.id))}\n\n\`\`\`ics\n${ics.trim()}\n\`\`\``,
     isError: true,
     truncated: false,
     definitive: true,
@@ -1121,20 +1131,20 @@ async function relue(
       identifiers,
     };
   const zone = session.configuration.fuseau;
-  const quoi = e.genre === "invitation" ? "Invitation" : "Reminder";
   const tete = reprise
-    ? `${quoi} already in calendar ${markdownText(agenda.id)}: an earlier attempt created it. No new entry was written${e.genre === "invitation" ? " and no invitation was sent again" : ""}.`
-    : `${quoi} created in calendar ${markdownText(agenda.id)} and read back.`;
+    ? agendaDejaInscrite(e.genre, markdownText(agenda.id))
+    : agendaInscrite(e.genre, markdownText(agenda.id));
   return {
     text: [
       tete,
-      `- ${markdownText(e.title)} · ${heureLocale(e.start, zone)} → ${heureLocale(e.end, zone)}${e.attendees.length ? ` · attendees: ${e.attendees.map(markdownText).join(", ")}` : " · no attendees"}`,
-      `- Reference: uid ${uid} · ${markdownText(decodeURIComponent(adresse.pathname))}`,
-      ...(e.genre === "invitation" && !reprise
-        ? [
-            "The calendar server may send the invitation to the attendees itself; this connector cannot tell whether it did.",
-          ]
-        : []),
+      agendaLigneEntree(
+        markdownText(e.title),
+        heureLocale(e.start, zone),
+        heureLocale(e.end, zone),
+        e.attendees.map(markdownText),
+      ),
+      agendaReference(uid, markdownText(decodeURIComponent(adresse.pathname))),
+      ...(e.genre === "invitation" && !reprise ? [AGENDA_ENVOI_INCONNU] : []),
     ].join("\n"),
     isError: false,
     truncated: false,
@@ -1159,7 +1169,7 @@ async function creer(
       agenda,
       e,
       uid,
-      `Calendar ${markdownText(agenda.id)} is read only for the person.`,
+      agendaLectureSeule(markdownText(agenda.id)),
     );
   const url = new URL(`${encodeURIComponent(uid)}.ics`, agenda.url);
   const verifies = agendasVerifies(session, e);
@@ -1196,7 +1206,7 @@ async function creer(
       agenda,
       e,
       uid,
-      `The calendar server refused to write in calendar ${markdownText(agenda.id)} (${depot.statut}): the person may only read it.`,
+      agendaEcritureRefusee(markdownText(agenda.id), depot.statut),
     );
   return erreur(
     `L'agenda a répondu ${depot.statut} au dépôt. L'entrée n'a sans doute pas été inscrite : un nouvel essai avec les mêmes informations porte la même référence et ne crée pas de doublon.`,
@@ -1248,7 +1258,7 @@ export async function readBeforeApproval(
           agenda,
           e,
           uid,
-          `Calendar ${markdownText(agenda.id)} is read only for the person.`,
+          agendaLectureSeule(markdownText(agenda.id)),
         ).text,
       };
     const verifies = agendasVerifies(session, e);

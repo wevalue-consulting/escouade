@@ -47,6 +47,73 @@ function fieldText(key: string, value: unknown): string {
   return JSON.stringify(value, null, 2);
 }
 
+/**
+ * #1524 : les phrases du résultat d'une écriture d'agenda. Le connecteur les écrit pour le modèle, en
+ * anglais (`server/src/plugins/caldav.ts`) ; le fil les relit pour les dire à la personne
+ * (`app/src/lib/plugins/agenda-ecriture.ts`). Écrites une seule fois, ici, pour que les deux bouts
+ * ne divergent pas. `agenda` est l'identifiant tel que le connecteur l'écrit (échappé pour le
+ * Markdown).
+ */
+export type GenreEcritureAgenda = "reminder" | "invitation";
+
+const QUOI: Record<GenreEcritureAgenda, string> = {
+  reminder: "Reminder",
+  invitation: "Invitation",
+};
+
+/** L'entrée créée, puis relue conforme. */
+export function agendaInscrite(
+  genre: GenreEcritureAgenda,
+  agenda: string,
+): string {
+  return `${QUOI[genre]} created in calendar ${agenda} and read back.`;
+}
+
+/** L'entrée déjà présente : un essai précédent l'a créée, rien n'est écrit de nouveau. */
+export function agendaDejaInscrite(
+  genre: GenreEcritureAgenda,
+  agenda: string,
+): string {
+  return `${QUOI[genre]} already in calendar ${agenda}: an earlier attempt created it. No new entry was written${genre === "invitation" ? " and no invitation was sent again" : ""}.`;
+}
+
+/** La ligne de l'entrée relue : objet, début, fin, invités. */
+export function agendaLigneEntree(
+  titre: string,
+  debut: string,
+  fin: string,
+  invites: readonly string[],
+): string {
+  return `- ${titre} · ${debut} → ${fin}${invites.length ? ` · attendees: ${invites.join(", ")}` : " · no attendees"}`;
+}
+
+/** La référence de l'entrée : son UID et son adresse dans l'agenda. */
+export function agendaReference(uid: string, chemin: string): string {
+  return `- Reference: uid ${uid} · ${chemin}`;
+}
+
+/** Après une invitation créée : le serveur de l'agenda peut l'envoyer lui-même. */
+export const AGENDA_ENVOI_INCONNU =
+  "The calendar server may send the invitation to the attendees itself; this connector cannot tell whether it did.";
+
+/** Un agenda que la personne ne peut que lire, d'après ses droits. */
+export function agendaLectureSeule(agenda: string): string {
+  return `Calendar ${agenda} is read only for the person.`;
+}
+
+/** Un agenda dont le serveur a refusé l'écriture. */
+export function agendaEcritureRefusee(
+  agenda: string,
+  statut: number | string,
+): string {
+  return `The calendar server refused to write in calendar ${agenda} (${statut}): the person may only read it.`;
+}
+
+/** Rien n'est écrit : l'entrée à importer soi-même suit, dans un bloc `ics`. */
+export function agendaAImporter(pourquoi: string, agenda: string): string {
+  return `${pourquoi} Nothing was written in calendar ${agenda}. Tell the person plainly, and offer them this entry to import into their own calendar themselves (save it as a .ics file), exactly as below:`;
+}
+
 /** Les lignes de la carte. Une valeur inconnue reste montrée, sous son nom. */
 export function agendaEventDetailsFr(
   args: unknown,

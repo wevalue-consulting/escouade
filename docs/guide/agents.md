@@ -1266,6 +1266,14 @@ d'agenda refuse l'écriture après votre accord, le collègue IA peut aussi vous
 proposer ce fichier : le bilan indique alors **autorisé · À vérifier dans l'agenda**,
 jamais une création.
 
+Dans la conversation, ouvrez l'étape **Inscrire un rappel dans votre agenda** ou
+**Créer une invitation** pour lire ce que l'agenda a répondu : « Rappel inscrit dans
+votre agenda « travail », puis relu. », avec l'objet, le début, la fin, les invités et
+la référence de l'entrée. Si l'échéance y était déjà, à la suite d'un essai précédent,
+l'étape le dit : aucune nouvelle entrée n'a été créée, et une invitation n'est pas
+renvoyée. Pour un agenda en lecture seule, l'étape est bloquée et montre l'entrée à
+importer vous-même.
+
 Si vous voyez seulement les disponibilités de l'agenda d'un collègue ou d'une salle,
 le collègue IA n'en lit que les heures occupées, jamais l'objet ni les participants.
 Pour qu'il évite aussi ces heures avant d'inscrire une échéance, nommez cet agenda :
