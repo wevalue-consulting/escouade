@@ -88,16 +88,24 @@ let browser: Browser;
 let script: string;
 
 /**
- * #490 : le réseau du test. Chromium résout chaque nom en `.escouade.test` et en `.exterieur.test` vers
- * ce serveur, sur la machine du test, et aucun autre nom (`--host-resolver-rules`) : aucune requête
- * ni résolution de nom n'en sort. Les vues qui ne passent pas par `page.route` (`ouvrirParLeReseau`)
- * y sont servies, et chaque autre requête y est notée, telle que le navigateur l'a envoyée.
+ * #490 : le réseau du test. Chromium résout chaque nom vers ce serveur, sur la machine du test
+ * (`--host-resolver-rules`) : aucune résolution de nom n'en sort. Les vues qui ne passent pas par
+ * `page.route` (`ouvrirParLeReseau`) y sont servies, et chaque autre requête y est notée, telle que
+ * le navigateur l'a envoyée.
+ *
+ * #1041 : TOUT NOM, pas seulement `.escouade.test` et `.exterieur.test`. Avant, un autre nom ne se
+ * résolvait pas : sa requête échouait sans être comptée, et une vue qui l'aurait fait partir passait
+ * pour muette. Elle arrive désormais ici, et compte. Ce que le piège ne voit toujours pas : une
+ * adresse IP littérale, que la règle de résolution ne couvre pas et qui partirait au-dehors (aucune
+ * fixture n'en écrit), et le contenu d'une requête `https:`, que ce serveur en clair ne sait pas lire
+ * (elle échoue sans sortir). Les vues fermées affirment aussi qu'aucune requête n'a échoué, pour ce
+ * que Playwright en voit (`echecs`).
  *
  * SANS MANDATAIRE (`--no-proxy-server`). La garde réseau des tests (`server/scripts/test-network-
  * guard.ts`) pointe `HTTP_PROXY` et `HTTPS_PROXY` vers un écouteur qui refuse tout. Chromium hérite
  * de cet environnement, et sous Linux il le lit : sur la CI, la page de l'application recevait ce
- * refus (403) au lieu d'arriver ici. Rien ne sort pour autant : seuls les deux domaines ci-dessus
- * se résolvent, vers la boucle locale.
+ * refus (403) au lieu d'arriver ici. Rien ne sort pour autant, par un nom : chacun se résout vers la
+ * boucle locale.
  *
  * POURQUOI. `page.route` ne voit pas tout ce que fait un cadre `sandbox` : Chromium le dessine dans
  * un processus à part, et les premières requêtes de son document (ses images, ses feuilles, ses
@@ -110,6 +118,11 @@ let reseau: ReturnType<typeof Bun.serve>;
  * de l'application et son runtime compris (`horsDeLApplication` les retire).
  */
 let recues: string[] = [];
+/**
+ * #1041 : les requêtes en échec de la dernière vue ouverte par `ouvrirParLeReseau`, telles que
+ * Playwright les voit (pas celles qu'un cadre `sandbox` fait avant lui, voir plus haut).
+ */
+let echecs: string[] = [];
 
 /**
  * L'adresse que le navigateur a demandée : l'hôte qu'il a nommé (`Host`), puis le chemin et la
@@ -146,6 +159,21 @@ beforeAll(async () => {
         });
       if (adresse.origin === APP && adresse.pathname === "/api/copilotkit/info")
         return Response.json(INFO_DU_RUNTIME);
+      // #1041 : le composant du banc d'essai et son accord, servis que la vue les ouvre ou non.
+      if (
+        adresse.origin === APP &&
+        adresse.pathname === "/api/sandboxed/published"
+      )
+        return Response.json({ components: [COMPOSANT_DU_BAC] });
+      if (
+        adresse.origin === APP &&
+        adresse.pathname === "/api/components/for-agent/collegue-essai"
+      )
+        return Response.json({
+          components: [
+            { name: COMPOSANT_DU_BAC.name, description: "Une carte." },
+          ],
+        });
       return new Response(Buffer.from(PNG, "base64"), {
         headers: { "content-type": "image/png" },
       });
@@ -156,7 +184,7 @@ beforeAll(async () => {
   browser = await chromium.launch({
     channel: "chromium",
     args: [
-      `--host-resolver-rules=MAP *.escouade.test 127.0.0.1:${reseau.port}, MAP *.exterieur.test 127.0.0.1:${reseau.port}, MAP * ~NOTFOUND`,
+      `--host-resolver-rules=MAP * 127.0.0.1:${reseau.port}`,
       "--no-proxy-server",
     ],
   });
@@ -245,9 +273,10 @@ async function ouvrir(
  * peut, lui aussi, ouvrir l'interface en HTML). `recues` repart de zéro.
  */
 async function ouvrirParLeReseau(
-  vue: "html-ouvert" | "html-ferme",
+  vue: "html-ouvert" | "html-ferme" | "bac-ouvert" | "bac-ferme",
 ): Promise<Page> {
   recues = [];
+  echecs = [];
   const page = await browser.newPage();
   page.on("pageerror", (error) => console.error(error));
   // Ce qui dira pourquoi, si la vue ne vient pas : la console de la page, et ses requêtes en échec.
@@ -255,9 +284,11 @@ async function ouvrirParLeReseau(
   page.on("console", (message) =>
     journal.push(`${message.type()} ${message.text().slice(0, 300)}`),
   );
-  page.on("requestfailed", (requete) =>
-    journal.push(`échec ${requete.url()} ${requete.failure()?.errorText}`),
-  );
+  page.on("requestfailed", (requete) => {
+    const echec = `${requete.url()} ${requete.failure()?.errorText}`;
+    echecs.push(echec);
+    journal.push(`échec ${echec}`);
+  });
   const reponse = await page.goto(`${APP}/?vue=${vue}`);
   try {
     await page
@@ -330,6 +361,39 @@ const HTML_DU_SDK = [
   `POST ${HOTE}/html/balise`,
   `GET ${HOTE}/html-csp/navigation.html?d=secret`,
   `GET ${HOTE}/html-csp/rafraichi.html?d=secret`,
+].sort();
+
+/**
+ * #1041 : un composant du banc d'essai, tel que `/api/sandboxed/published` le sert. Son code, écrit
+ * par un administrateur, met les arguments du modèle (`window.__args`) dans une image, un `fetch`,
+ * puis la navigation de son cadre. Ce n'est pas un code piégé : c'est ce qu'écrit un administrateur
+ * qui veut afficher l'image ou la page qu'un collègue IA lui nomme.
+ */
+const COMPOSANT_DU_BAC = {
+  name: "custom_carte",
+  html: "<p>carte</p>",
+  css: "",
+  jsFunctions: [
+    "var a = window.__args || {};",
+    "var image = new Image(); image.src = a.image; document.body.appendChild(image);",
+    "fetch(a.lecture).catch(function () {});",
+    "setTimeout(function () { location.href = a.suite; }, 300);",
+  ].join("\n"),
+  argumentSchema: {
+    type: "object",
+    properties: {
+      image: { type: "string" },
+      lecture: { type: "string" },
+      suite: { type: "string" },
+    },
+  },
+};
+
+/** #1041 : ce que le cadre du composant fait partir, ouvert, mesuré dans Chromium. */
+const BAC_DU_SDK = [
+  `GET ${HOTE}/bac/fetch?d=secret`,
+  `GET ${HOTE}/bac/image.png?d=secret`,
+  `GET ${HOTE}/bac/navigation.html?d=secret`,
 ].sort();
 
 /**
@@ -720,6 +784,58 @@ describe.skipIf(!asked)(
         expect(await page.locator("[data-moteurs] > section").count()).toBe(6);
         expect(await page.locator("iframe").count()).toBe(0);
         expect(horsDeLApplication()).toEqual([]);
+        expect(echecs).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+    test("le piège est armé pour un composant du banc d'essai (#1041) : ouvert, son code fait partir chaque adresse que le modèle a écrite dans ses arguments", async () => {
+      const page = await ouvrirParLeReseau("bac-ouvert");
+      try {
+        // Dessiné par le cadre du SDK (`sandbox="allow-scripts"`), comme l'interface en HTML.
+        await page
+          .locator("#appel-carte iframe")
+          .waitFor({ state: "attached", timeout: 8000 });
+        expect(
+          await page
+            .locator("#appel-carte iframe")
+            .getAttribute("sandbox")
+            .then((valeur) => valeur?.trim()),
+        ).toBe("allow-scripts");
+        for (
+          let essai = 0;
+          essai < 100 &&
+          !BAC_DU_SDK.every((attendue) => recues.includes(attendue));
+          essai++
+        )
+          await page.waitForTimeout(100);
+        await page.waitForTimeout(500);
+        // Mesuré : l'image, le `fetch` et la navigation du cadre partent vers l'hôte que le modèle a
+        // nommé, chaîne de requête comprise. Le code est de l'administrateur ; les adresses, du modèle.
+        expect(horsDeLApplication()).toEqual(BAC_DU_SDK);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+    test("un composant du banc d'essai reste fermé par défaut (#1041) : rien n'est demandé, rien n'est dessiné, aucune requête", async () => {
+      const page = await ouvrirParLeReseau("bac-ferme");
+      try {
+        // Le runtime a répondu ; le temps qu'une requête partie arrive au serveur du test.
+        await page.waitForTimeout(1000);
+        expect(
+          await page
+            .locator("[data-moteurs]")
+            .getAttribute("data-moteur-composant"),
+        ).toBe("absent");
+        expect(await page.locator("iframe").count()).toBe(0);
+        // Le navigateur n'a même pas demandé les composants publiés.
+        expect(
+          recues.filter((requete) => requete.includes("/api/sandboxed/")),
+        ).toEqual([]);
+        expect(horsDeLApplication()).toEqual([]);
+        expect(echecs).toEqual([]);
       } finally {
         await page.close();
       }

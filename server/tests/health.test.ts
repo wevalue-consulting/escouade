@@ -62,6 +62,8 @@ describe("runtime capabilities", () => {
       generativeUi: true,
       // Escouade (#490) : l'interface en HTML a son propre interrupteur, que le précédent n'ouvre pas.
       generativeHtml: false,
+      // Escouade (#1041) : les composants du banc d'essai, fermés dans les conversations.
+      sandboxedComponents: false,
       // Off: this deployment has an identity provider, so it is not somebody's local trial.
       localEvaluation: false,
       // Which product this is. The app trims its screens for the personal edition.
@@ -100,6 +102,7 @@ describe("runtime capabilities", () => {
       "durableHistory",
       "generativeUi",
       "generativeHtml",
+      "sandboxedComponents",
       "localEvaluation",
       "edition",
       "transcription",
@@ -155,6 +158,27 @@ describe("runtime capabilities", () => {
         OPENBOT_GENERATIVE_UI_HTML: "true",
       }),
     ).toBe(true);
+  });
+
+  // Escouade (#1041) : les composants du banc d'essai, annoncés au navigateur seulement quand
+  // l'exploitant les a ouverts, et sans les interfaces générées.
+  test("annonce les composants du banc d'essai seulement avec leur interrupteur", async () => {
+    const annonce = async (environment: Record<string, string>) =>
+      (
+        await (
+          await createApp(loadConfig(testEnvironment(environment))).request(
+            "http://openbot.local/api/capabilities",
+          )
+        ).json()
+      ).sandboxedComponents;
+    expect(await annonce({})).toBe(false);
+    expect(
+      await annonce({
+        OPENBOT_GENERATIVE_UI: "true",
+        OPENBOT_GENERATIVE_UI_HTML: "true",
+      }),
+    ).toBe(false);
+    expect(await annonce({ OPENBOT_SANDBOXED_COMPONENTS: "true" })).toBe(true);
   });
 
   // Escouade (#108) : un booléen, jamais l'adresse, le modèle ni la clé de l'OCR.

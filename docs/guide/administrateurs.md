@@ -5713,6 +5713,14 @@ conversation au lieu d'un texte.
   **Aperçu** sur des arguments d'exemple. **Enregistrer le brouillon** ne le montre à personne ;
   **Publier** le propose aux collègues IA. Les composants écrits ici sont listés sous **Enregistrés
   ici**, d'où on les rouvre ou les supprime.
+- **Fermés par défaut dans les conversations** (#1041). Un composant du Banc d'essai tourne dans un
+  cadre qui charge tout ce que son code demande, et ce code reçoit les arguments que le collègue IA
+  écrit : un argument mis dans une adresse (une image, un `fetch`, un lien) fait partir le navigateur
+  de la personne vers l'hôte que le modèle a choisi. Tant que l'exploitant n'a pas écrit
+  `OPENBOT_SANDBOXED_COMPONENTS=true`, aucun composant publié n'est proposé aux collègues IA ni
+  dessiné, et le Banc d'essai le dit en tête de page. On écrit, on enregistre, on publie et on
+  regarde l'**Aperçu** comme avant. Avant d'ouvrir, relisez le code de chaque composant publié
+  (voir le [guide du RSSI](rssi.md#ce-qui-sort-du-déploiement)).
 - Les données qu'un composant lit sur le registre (`botActivity`, `recentRefusals`) ne comptent,
   sur une instance à services, que les collègues IA que la personne qui l'affiche peut joindre
   (#631).
