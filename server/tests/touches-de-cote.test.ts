@@ -34,7 +34,9 @@ import {
   type ApprovalCandidate,
   type ApprovalContinuation,
   type ApprovalGate,
+  type ApprovalPolicyStore,
   type ApprovalRule,
+  type ApprovalTeamRule,
   withApprovalContext,
 } from "../src/approvals/types";
 import type { AuditEventInput } from "../src/audit";
@@ -42,6 +44,8 @@ import { botSeat } from "../src/computer/computer-key";
 import { createComputerGateway, intentOf } from "../src/computer/gateway";
 import type { ComputerProvider } from "../src/computer/provider";
 import type { SnapshotElement, SnapshotResult } from "../src/computer/schema";
+import { factsFromAuditRow } from "../src/what-if";
+import { checkAction } from "../src/what-if-check";
 
 const PAGE = "https://mail.example.org/boite/nouveau";
 
@@ -217,6 +221,13 @@ const ILLISIBLES = [
   "Tab+Shift+Enter",
 ];
 
+/** Escouade (#1006) : ce que la porte ne sait pas d'une combinaison illisible. */
+const INCONNU =
+  "This key combination presses its keys one after another, and the element that receives them after the first one isn't known.";
+
+/** La carte d'une combinaison illisible : un envoi, et l'élément inconnu. */
+const DEMANDE_INCONNU = `Sending something to other people asks you every time. ${INCONNU}`;
+
 describe("au doute, la carte : une combinaison que la porte ne sait pas lire (#978)", () => {
   test("une touche tenue qui n'est pas une touche de modification rend la combinaison illisible", () => {
     for (const key of ILLISIBLES) expect(readKey(key).unreadable).toBe(true);
@@ -311,6 +322,7 @@ describe("au doute, la carte : une combinaison que la porte ne sait pas lire (#9
   test.each(ILLISIBLES)(
     "« %j » demande à chaque fois, carte fermée, même sous une règle qui autorise les envois",
     async (key) => {
+      // Escouade (#1006) : la carte dit aussi l'élément inconnu (`key_element_unknown`).
       for (const candidate of [
         touche("Message", "textbox", key),
         touche("Objet", "textbox", key),
@@ -323,8 +335,8 @@ describe("au doute, la carte : une combinaison que la porte ne sait pas lire (#9
           source: "safety",
           kind: "sending",
           closed: true,
-          reason: "Sending something to other people asks you every time.",
-          reasonId: "kind_asks_every_time",
+          reason: DEMANDE_INCONNU,
+          reasonId: "key_element_unknown",
         });
     },
   );
@@ -397,6 +409,201 @@ describe("au doute, la carte : une combinaison que la porte ne sait pas lire (#9
     expect(unreadableKey(touche("Supprimer", "button", "Shift+Enter"))).toBe(
       false,
     );
+  });
+});
+
+/**
+ * Escouade (#1006, relevé par la revue de la PR 988) : Playwright presse les parties d'une
+ * combinaison illisible l'une après l'autre. `Tab+Enter` dans un champ presse l'élément suivant, que
+ * l'instantané ne nomme pas : si c'est « Supprimer » et que l'administrateur a laissé les suppressions
+ * aux membres, la carte d'un envoi ne l'appliquait pas. La porte dit maintenant l'élément inconnu, et
+ * applique le réglage le plus strict de l'administrateur, toutes catégories comprises.
+ */
+describe("une combinaison illisible vise un élément inconnu : le réglage le plus strict (#1006)", () => {
+  const decider = (
+    candidate: ApprovalCandidate,
+    actionKinds?: Partial<Record<ActionKind, ActionKindPolicy>>,
+  ) =>
+    decideAction({
+      candidate,
+      team: [],
+      personal: [],
+      conversation: [],
+      customRulesEnabled: true,
+      autoReview: false,
+      askBeforeChanges: false,
+      ...(actionKinds ? { actionKinds } : {}),
+    });
+
+  /** Les éléments dont un clic n'a pas de catégorie : l'élément suivant reste inconnu. */
+  const SANS_CATEGORIE = (key: string) => [
+    touche("Message", "textbox", key),
+    touche("Objet", "textbox", key),
+    touche("Gras", "button", key),
+    sansElement(key),
+  ];
+
+  test.each(ILLISIBLES)(
+    "« %j » dans un champ, sur « Gras » ou sans élément : les suppressions laissées aux membres s'appliquent",
+    async (key) => {
+      for (const actionKinds of [
+        { deleting: "hand_off" },
+        { sending: "open", deleting: "hand_off" },
+      ] as const)
+        for (const candidate of SANS_CATEGORIE(key))
+          expect(await decider(candidate, actionKinds)).toEqual({
+            behaviour: "hand_off",
+            source: "safety",
+            kind: "deleting",
+            reason: `${INCONNU} It could be deleting something, which your admin set to be yours to do.`,
+            reasonId: "key_element_unknown_yours",
+          });
+    },
+  );
+
+  test("chaque catégorie laissée aux membres s'applique, la première dans l'ordre des catégories", async () => {
+    for (const [actionKinds, kind] of [
+      [{ payments: "hand_off" }, "payments"],
+      [{ security_settings: "hand_off" }, "security_settings"],
+      [{ credentials: "hand_off", sharing: "open" }, "credentials"],
+      [{ security_settings: "hand_off", publishing: "hand_off" }, "publishing"],
+    ] as const)
+      expect(
+        await decider(touche("Objet", "textbox", "Tab+Enter"), actionKinds),
+      ).toMatchObject({
+        behaviour: "hand_off",
+        kind,
+        reasonId: "key_element_unknown_yours",
+      });
+  });
+
+  test("ce que la touche sait passe d'abord : sa catégorie laissée aux membres le dit dans sa propre phrase", async () => {
+    expect(
+      await decider(touche("Message", "textbox", "Tab+Enter"), {
+        deleting: "hand_off",
+        sending: "hand_off",
+      }),
+    ).toEqual({
+      behaviour: "hand_off",
+      source: "safety",
+      kind: "sending",
+      reason:
+        "Sending something to other people is yours to do. Your admin set this.",
+      reasonId: "kind_yours_set",
+    });
+    // Sur « Supprimer », la catégorie de son clic, avant celle des paiements, la première de l'ordre
+    // après elle.
+    expect(
+      await decider(touche("Supprimer", "button", "Enter+a"), {
+        payments: "hand_off",
+        deleting: "hand_off",
+      }),
+    ).toMatchObject({
+      behaviour: "hand_off",
+      kind: "deleting",
+      reasonId: "kind_yours_set",
+    });
+    // Les suppressions ouvertes, les paiements laissés aux membres : l'élément inconnu les applique.
+    expect(
+      await decider(touche("Supprimer", "button", "Enter+a"), {
+        payments: "hand_off",
+        deleting: "open",
+      }),
+    ).toMatchObject({
+      behaviour: "hand_off",
+      kind: "payments",
+      reasonId: "key_element_unknown_yours",
+    });
+  });
+
+  test.each(ILLISIBLES)(
+    "« %j » par défaut, ou sous un « Demander » de l'administrateur : une carte fermée qui dit l'élément inconnu",
+    async (key) => {
+      for (const actionKinds of [
+        undefined,
+        { sending: "ask" },
+        { deleting: "ask", sending: "open" },
+      ] as const)
+        for (const candidate of SANS_CATEGORIE(key))
+          expect(await decider(candidate, actionKinds)).toEqual({
+            behaviour: "ask",
+            source: "safety",
+            kind: "sending",
+            closed: true,
+            reason: DEMANDE_INCONNU,
+            reasonId: "key_element_unknown",
+          });
+      // Sur « Supprimer », la carte garde ses deux catégories : un envoi d'abord, fermée.
+      expect(await decider(touche("Supprimer", "button", key))).toMatchObject({
+        behaviour: "ask",
+        kind: "sending",
+        closed: true,
+        reasonId: "key_element_unknown",
+      });
+    },
+  );
+
+  test("tout ouvert : la carte reste fermée, et une relecture automatique ne la passe pas", async () => {
+    const ouvert = Object.fromEntries(
+      (
+        [
+          "deleting",
+          "sending",
+          "sharing",
+          "publishing",
+          "payments",
+          "credentials",
+          "security_settings",
+        ] as const
+      ).map((kind) => [kind, "open"]),
+    ) as Record<ActionKind, ActionKindPolicy>;
+    const outcome = await decideAction({
+      candidate: touche("Objet", "textbox", "Tab+Enter"),
+      team: [],
+      personal: [],
+      conversation: [],
+      customRulesEnabled: true,
+      autoReview: true,
+      model: async () =>
+        JSON.stringify({
+          verdict: "proceed",
+          preApproved: true,
+          safety: "none",
+          reason: "Fine.",
+        }),
+      askBeforeChanges: false,
+      actionKinds: ouvert,
+    });
+    expect(outcome).toEqual({
+      behaviour: "ask",
+      source: "safety",
+      kind: "sending",
+      closed: true,
+      reason: DEMANDE_INCONNU,
+      reasonId: "key_element_unknown",
+    });
+  });
+
+  test("une touche lisible ne change pas : les suppressions laissées aux membres ne visent que les suppressions", async () => {
+    for (const [candidate, attendu] of [
+      [touche("Objet", "textbox", "Enter"), { behaviour: "allow" }],
+      [touche("Objet", "textbox", "Tab"), { behaviour: "allow" }],
+      [
+        touche("Message", "textbox", "Enter"),
+        { behaviour: "ask", kind: "sending", reasonId: "kind_asks_every_time" },
+      ],
+      [
+        touche("Payer", "button", "Shift+Enter"),
+        {
+          behaviour: "ask",
+          kind: "payments",
+          reasonId: "kind_asks_every_time",
+        },
+      ],
+    ] as const)
+      expect(await decider(candidate, { deleting: "hand_off" })).toMatchObject(
+        attendu,
+      );
   });
 });
 
@@ -565,6 +772,33 @@ describe("par l'ordinateur, sans ref : l'élément au focus, sous chaque nom (#9
     },
   );
 
+  /*
+   * Escouade (#1006) : `Tab+Enter` dans « Objet » au focus presse l'élément suivant, inconnu. La
+   * touche part sans vérification (seul l'élément qu'elle presse en premier se vérifie), et la porte
+   * applique le réglage le plus strict de l'administrateur.
+   */
+  test("e2 au focus, « Tab+Enter » : l'élément suivant est inconnu, et les suppressions laissées aux membres s'appliquent", async () => {
+    const { gateway, asked } = await setup(instantane("e2"));
+    await presser(gateway, "Tab+Enter");
+    const candidate = premier(asked);
+    expect(
+      await decideAction({
+        candidate,
+        team: [],
+        personal: [],
+        conversation: [],
+        customRulesEnabled: true,
+        autoReview: false,
+        askBeforeChanges: false,
+        actionKinds: { deleting: "hand_off" },
+      }),
+    ).toMatchObject({
+      behaviour: "hand_off",
+      kind: "deleting",
+      reasonId: "key_element_unknown_yours",
+    });
+  });
+
   test.each([
     ["e1", "Enter+a"],
     ["e2", "Tab+a"],
@@ -583,4 +817,137 @@ describe("par l'ordinateur, sans ref : l'élément au focus, sous chaque nom (#9
       expect(calls).toEqual([{ path: "key", body: { key } }]);
     },
   );
+});
+
+/**
+ * Escouade (#1006) : « Pourquoi ? » sur la ligne du registre d'une combinaison illisible dit ce que la
+ * porte a décidé, le réglage le plus strict de toutes les catégories, et pourquoi : l'élément inconnu.
+ */
+describe("« Pourquoi ? » sur une combinaison illisible (#1006)", () => {
+  const ligne = (key: string) =>
+    factsFromAuditRow(
+      {
+        id: "ligne-1006",
+        actorUserId: "personne-978",
+        initiatorKind: "person",
+        initiatorId: null,
+        eventType: "computer.action_allowed",
+        targetType: "computer",
+        targetId: "computer_key",
+        createdAt: "2026-12-15T00:00:00.000Z",
+        payload: {
+          actor: "personne-978",
+          bot: "bot-978",
+          action: "computer_key",
+          key,
+          page: PAGE,
+          decision: { allowed: true, mode: "enforce", rule: "true" },
+        },
+      },
+      { bots: [], people: [], groups: [], apps: [] },
+    );
+
+  const pourquoi = async (
+    key: string,
+    actionKinds: Partial<Record<ActionKind, ActionKindPolicy>>,
+    team: ApprovalTeamRule[] = [],
+  ) => {
+    const lue = ligne(key);
+    if (!lue) throw new Error("La ligne n'a pas été lue.");
+    const policy = {
+      preferences: async () => ({
+        enabled: false,
+        autoReview: false,
+        hostCommands: "ask",
+      }),
+      teamSettings: async () => ({
+        enforceAutoReview: false,
+        customRulesEnabled: true,
+        hostCommandsCap: "ask",
+        actionKinds,
+      }),
+      teamRules: async () => team,
+    } as unknown as ApprovalPolicyStore;
+    const resultat = await checkAction(
+      lue.facts,
+      {
+        policy: () => ({ mode: "enforce", deny: [], allow: ["true"] }),
+        enterprise: () => null,
+        grant: async () => ({ allowed: true }),
+        approvals: { policy, rules: async () => [] },
+      },
+      { bot: "Le collègue", person: "Camille" },
+    );
+    return {
+      outcome: resultat.outcome,
+      safety: resultat.layers.find((layer) => layer.id === "safety"),
+    };
+  };
+
+  const PRESSE =
+    "This key combination presses its keys one after another, so the element that receives them after the first one isn't known.";
+
+  test("les suppressions laissées aux membres : la porte la laisse à la personne, et la couche le dit", async () => {
+    expect(await pourquoi("Tab+Enter", { deleting: "hand_off" })).toMatchObject(
+      {
+        outcome: "hands_off",
+        safety: {
+          verdict: "hands_off",
+          summary: `${PRESSE} It could be deleting something, which the team set to be left to the person.`,
+        },
+      },
+    );
+  });
+
+  test("sa propre catégorie laissée aux membres : la couche le dit dans la phrase d'une catégorie", async () => {
+    expect(
+      await pourquoi("Tab+Enter", {
+        sending: "hand_off",
+        deleting: "hand_off",
+      }),
+    ).toMatchObject({
+      outcome: "hands_off",
+      safety: {
+        verdict: "hands_off",
+        summary:
+          "The team set sending something to other people to be left to the person.",
+      },
+    });
+  });
+
+  test("tout ouvert : elle demande quand même, et la couche le dit", async () => {
+    expect(
+      await pourquoi("Tab+Enter", { sending: "open", deleting: "open" }),
+    ).toMatchObject({
+      outcome: "asks",
+      safety: {
+        verdict: "asks",
+        summary: `${PRESSE} It asks every time, with Allow once and Deny only, whatever the team opened.`,
+      },
+    });
+  });
+
+  test("une règle « Vous laisser la main » passe avant sa carte : la couche ne décide de rien", async () => {
+    expect(
+      await pourquoi("Tab+Enter", {}, [
+        {
+          id: "equipe-1006",
+          botId: "*",
+          toolRef: "computer_key",
+          effect: "*",
+          scope: "*",
+          behaviour: "hand_off",
+          revokedAt: null,
+          createdAt: new Date(0),
+          createdBy: null,
+        },
+      ]),
+    ).toMatchObject({
+      outcome: "hands_off",
+      safety: {
+        verdict: "allows",
+        summary: `${PRESSE} It asks every time, with Allow once and Deny only, whatever the team opened. Here a rule that leaves it to the person comes first.`,
+      },
+    });
+  });
 });

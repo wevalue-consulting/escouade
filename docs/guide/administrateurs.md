@@ -1780,7 +1780,11 @@ Une touche tenue se lit sous tous ses noms : le côté gauche ou droit (`Control
 `ControlOrMeta`, les alias `Ctrl`, `Cmd`, `Command` et `Option`, en majuscules ou en minuscules
 (#978). Une combinaison qu'Escouade ne sait pas lire, comme `Enter+a` ou `Tab+Enter`, se juge au
 plus strict et demande à chaque fois, même sous une règle ou un réglage qui l'autoriserait ;
-**Confier à l'agent** l'emporte encore.
+**Confier à l'agent** l'emporte encore. Ses touches se pressent l'une après l'autre : après la
+première, Escouade ne sait pas quel élément reçoit les suivantes (`Tab+Enter` dans un champ active
+l'élément suivant, peut-être un bouton **Supprimer**). La carte le dit, et votre réglage le plus
+strict s'applique, toutes catégories comprises : si vous avez laissé une catégorie aux membres
+(**Les membres le font eux-mêmes**), la touche leur revient aussi (#1006).
 Une touche qui ne dit pas
 sur quel élément elle appuie presse celui qui a le focus : Escouade le lit dans le dernier
 instantané de la page, ou, juste après une frappe qui nomme son champ, le tient pour ce champ

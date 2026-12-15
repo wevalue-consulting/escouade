@@ -1898,6 +1898,24 @@ un réglage qui autorise ses catégories ; « Confier à l'agent », réglage ou
 encore. Une touche que Playwright refuse (`Foo+Enter`, ou `control+Enter` en minuscules) ne presse
 rien : la carte ne coûte alors qu'une réponse.
 
+**L'élément inconnu** (#1006, relevé par la revue de la PR 988). Playwright presse les parties
+d'une combinaison illisible l'une après l'autre. Après la première, l'élément qui reçoit les
+suivantes n'est pas connu : `Tab+Enter` dans un champ presse l'élément suivant dans l'ordre de
+tabulation, que l'instantané ne nomme pas (vérifié dans Chromium : dans la zone « Message », il
+active le lien « Supprimer » qui la suit) ; une Entrée ou une flèche peut ouvrir un dialogue ou un
+menu, ou s'y déplacer. La porte jugeait la touche par ses seules catégories : la carte d'un envoi,
+même quand l'administrateur avait laissé les suppressions aux membres. Choix : la porte ne lit pas
+l'élément suivant, car aucune liste de touches qui déplacent le focus n'est sûre ; elle dit ce
+qu'elle sait et applique le réglage le plus strict (`unreadableKeySetting`, `policy.ts`), avant
+toute règle, réponse durable ou relecture. D'abord celui de ses catégories (`kind_yours_set` si
+l'une est laissée aux membres) ; puis, si l'administrateur a laissé une autre catégorie aux
+membres, la touche aussi, sous cette catégorie, la première dans l'ordre des catégories, avec une
+phrase qui dit l'élément inconnu (`key_element_unknown_yours`) ; sinon la carte fermée, même quand
+tout est ouvert, avec la phrase de sa catégorie et l'élément inconnu (`key_element_unknown`). Une
+règle « Vous laisser la main » passe toujours avant cette carte. Cela ne coûte rien au collègue IA :
+il presse ses touches une à une, chacune jugée sur l'élément qu'elle presse. « Pourquoi ? » sur la
+ligne du registre l'explique comme la porte la décide (`what-if-check.ts`).
+
 Une case à cocher, un interrupteur ou un bouton radio aussi (#826, relevé par la revue de la PR
 824) : Espace sur « Rendre public » ou « Double authentification » demande comme un clic sur eux
 (un réglage de sécurité, un identifiant confié à la personne), et Espace sur une case « Partager
