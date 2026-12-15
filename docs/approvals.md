@@ -1484,8 +1484,11 @@ Trois règles valent pour la carte d'un envoi reconnu :
     décimales, des clés d'AWS, des empreintes, des blocs de base64, un SIRET, un IBAN, un UUID,
     une décimale, des guillemets et des séparateurs. Pour chaque graine : aucun refus perdu, aucun
     texte non idempotent, aucun désaccord avec `hidesSecret`, aucun secret que `main` masquait
-    devenu lisible ; un texte n'est masqué en entier que lorsqu'il n'est qu'un numéro de carte, une
-    clé, ou un jeton suivi de trois groupes de quatre chiffres. Avec la graine 11, 126 581 textes
+    devenu lisible ; un texte du banc n'est masqué en entier que lorsqu'il n'est qu'un numéro de
+    carte, une clé, ou un jeton suivi de trois groupes de quatre chiffres. Un long texte peut l'être
+    aussi : ces trois masques coûtent un passage de plus, et au-delà de 100 000 caractères, où le
+    masque se permet moins de passages (#898), un texte qui porte une de leurs formes peut être
+    masqué en entier ; il est refusé de toute façon. Avec la graine 11, 126 581 textes
     changent, dont 19 955 refusés en plus ; sur 498 770
     secrets plantés, 93 312 étaient lisibles sur `main`, 37 355 le restent (des morceaux collés à
     d'autres, et ce que `main` ne lit pas non plus). Temps, masque puis refus, à 25 000, 50 000,
@@ -1512,9 +1515,15 @@ Trois règles valent pour la carte d'un envoi reconnu :
       forme simple (« MDP P@ss'word1 », ou sur la ligne d'après) ; `IDENTIFIED BY 'hunter2'`, qui
       n'a pas de nom de mot de passe. Sont masqués et refusés à tort : un numéro de dossier de seize
       chiffres qui a le début et la clé d'une carte, le base64 d'une phrase ou un nom en camelCase
-      de quarante signes à la variété d'une clé, et un nom de produit de six signes ou plus, avec
+      de quarante signes à la variété d'une clé, un nom de produit de six signes ou plus, avec
       lettres et chiffres, après « mot de passe » sans être dans la liste des noms courants (« le
-      mot de passe Windows2022 »). Restent
+      mot de passe Windows2022 », `password PBKDF2`, `SHA-256`, `Argon2id`), une adresse
+      électronique juste après le nom (`Reset password john.smith@example.com` : le `@` compte comme
+      un signe de mot de passe), un libellé entre guillemets qui n'est pas fait de mots courants
+      (`password "Show"`, « mot de passe « par défaut » »), et du code qui colle deux chaînes sur une
+      ligne (`"Mot de passe " + etat + " !"` : le guillemet qui ferme la première se lit comme celui
+      qui ouvre une valeur). Le texte du dépôt lui-même n'en porte aucun, hors des exemples de #928
+      (revue de la PR 1545). Restent
       aussi lisibles, après #869, un nom suivi de sa valeur sans séparateur ni option
       (`gh secret set TOKEN --body …`, `aws configure set aws_secret_access_key …`), sauf, depuis
       #928, un nom de mot de passe suivi d'une valeur qui en a la forme, et une phrase
