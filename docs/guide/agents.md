@@ -3537,6 +3537,11 @@ demander votre accord, y compris dans une tâche programmée. Voir le
 Exemple : « Résume les messages de la direction reçus cette semaine et propose-moi un créneau mardi
 avec Claire. »
 
+Dans la conversation, les lectures de Microsoft 365 se lisent en français, avec **Microsoft 365** à
+côté : **Consulter les derniers courriels**, **Rechercher des courriels**, **Lire un courriel**,
+**Lecture de votre agenda**, **Chercher des créneaux libres**, **Rechercher des fichiers** et **Lire
+un fichier** (#1566).
+
 ## Notion
 
 **Disponible en test.** Comme pour Microsoft 365, vous connectez votre propre espace Notion et
