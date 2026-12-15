@@ -17,7 +17,10 @@ import {
 import {
   createOfficeExtractor,
   extractOfficeText,
+  OFFICE_SEARCH_PARTS,
   type OfficeExtractor,
+  type OfficeSearchPart,
+  type OfficeText,
 } from "../src/documents/office-text";
 import { MENTION_FICTIVE } from "./fixtures/lot-fictif";
 import { type DocxParts, docx, ficheSettings, wp } from "./fixtures/office";
@@ -102,7 +105,21 @@ async function decision(
     extract === undefined ? {} : { extract },
   );
   const d: DecisionInventaire | undefined = decisions[0];
-  return d?.statut === "ecarte" ? d.motif : (d?.statut ?? "aucune");
+  if (d?.statut !== "ecarte") return d?.statut ?? "aucune";
+  return d.lieu === undefined ? d.motif : `${d.motif} (${d.lieu})`;
+}
+
+/** Une vue du texte de recherche, d'une partie, ou de toutes les parties à la suite. */
+function vue(
+  lu: OfficeText,
+  laquelle: "accepted" | "original",
+  partie?: OfficeSearchPart,
+): string {
+  const parts = lu.searchText?.parts;
+  if (parts === undefined) throw new Error("pas de texte de recherche");
+  return (partie === undefined ? OFFICE_SEARCH_PARTS : [partie])
+    .map((p) => parts[p][laquelle])
+    .join("\n");
 }
 
 describe("le texte de recherche d'un document Word (#1434)", () => {
@@ -114,9 +131,10 @@ describe("le texte de recherche d'un document Word (#1434)", () => {
     expect(sans.value.searchText).toBeUndefined();
     expect(avec.value.text).toBe(sans.value.text);
     expect(sans.value.text).not.toContain("FEDER-ESSAI");
-    expect(avec.value.searchText?.accepted).toContain(M);
+    expect(vue(avec.value, "accepted", "footer")).toContain(M);
+    expect(vue(avec.value, "accepted", "body")).not.toContain("FEDER-ESSAI");
     expect(avec.value.searchText?.complete).toBe(true);
-    expect(await decision(bytes)).toBe("mention-deja-presente");
+    expect(await decision(bytes)).toBe("mention-deja-presente (pied-de-page)");
   });
 
   test("une fiche sans la mention, nulle part : complète, et à traiter", async () => {
@@ -126,7 +144,7 @@ describe("le texte de recherche d'un document Word (#1434)", () => {
     ]);
     const lu = await lire(bytes);
     expect(lu.searchText?.complete).toBe(true);
-    expect(lu.searchText?.accepted).toContain("Direction fictive");
+    expect(vue(lu, "accepted", "header")).toContain("Direction fictive");
     expect(await decision(bytes)).toBe("a-traiter");
   });
 
@@ -135,8 +153,8 @@ describe("le texte de recherche d'un document Word (#1434)", () => {
       { kind: "header", n: 1, inner: wp("En-tête ordinaire") },
       { kind: "header", n: 2, inner: wp(M) },
     ]);
-    expect((await lire(bytes)).searchText?.accepted).toContain(M);
-    expect(await decision(bytes)).toBe("mention-deja-presente");
+    expect(vue(await lire(bytes), "accepted", "header")).toContain(M);
+    expect(await decision(bytes)).toBe("mention-deja-presente (en-tete)");
   });
 
   test("tous les pieds de page sont lus : la mention dans celui d'une deuxième section", async () => {
@@ -144,8 +162,8 @@ describe("le texte de recherche d'un document Word (#1434)", () => {
       { kind: "footer", n: 1, inner: wp("Page") },
       { kind: "footer", n: 2, inner: wp(M) },
     ]);
-    expect((await lire(bytes)).searchText?.original).toContain(M);
-    expect(await decision(bytes)).toBe("mention-deja-presente");
+    expect(vue(await lire(bytes), "original", "footer")).toContain(M);
+    expect(await decision(bytes)).toBe("mention-deja-presente (pied-de-page)");
   });
 
   test("le texte masqué est lu", async () => {
@@ -154,8 +172,8 @@ describe("le texte de recherche d'un document Word (#1434)", () => {
     );
     const lu = await lire(bytes);
     expect(lu.text).not.toContain("FEDER-ESSAI");
-    expect(lu.searchText?.accepted).toContain(M);
-    expect(await decision(bytes)).toBe("mention-deja-presente");
+    expect(vue(lu, "accepted", "body")).toContain(M);
+    expect(await decision(bytes)).toBe("mention-deja-presente (corps)");
   });
 
   test("une mention ajoutée en modification suivie, en deux morceaux : lue d'un tenant, dans la vue acceptée seulement", async () => {
@@ -164,9 +182,9 @@ describe("le texte de recherche d'un document Word (#1434)", () => {
     );
     const lu = await lire(bytes);
     expect(lu.text).not.toContain(M);
-    expect(lu.searchText?.accepted).toContain(M);
-    expect(lu.searchText?.original).not.toContain("FEDER-ESSAI");
-    expect(await decision(bytes)).toBe("mention-deja-presente");
+    expect(vue(lu, "accepted", "body")).toContain(M);
+    expect(vue(lu, "original")).not.toContain("FEDER-ESSAI");
+    expect(await decision(bytes)).toBe("mention-deja-presente (corps)");
   });
 
   test("une mention qu'une modification suivie retire : dans la vue d'origine seulement, et elle compte", async () => {
@@ -174,9 +192,9 @@ describe("le texte de recherche d'un document Word (#1434)", () => {
       `${CORPS}<w:p><w:del w:id="1" w:author="A" w:date="2026-12-01T10:00:00Z"><w:r><w:delText xml:space="preserve">${M}</w:delText></w:r></w:del></w:p>`,
     );
     const lu = await lire(bytes);
-    expect(lu.searchText?.original).toContain(M);
-    expect(lu.searchText?.accepted).not.toContain("FEDER-ESSAI");
-    expect(await decision(bytes)).toBe("mention-deja-presente");
+    expect(vue(lu, "original", "body")).toContain(M);
+    expect(vue(lu, "accepted")).not.toContain("FEDER-ESSAI");
+    expect(await decision(bytes)).toBe("mention-deja-presente (corps)");
   });
 
   test("une mention coupée par la marque d'un commentaire, ou par l'appel d'une note : lue d'un tenant", async () => {
@@ -195,8 +213,8 @@ describe("le texte de recherche d'un document Word (#1434)", () => {
     for (const bytes of [commentaire, note]) {
       const lu = await lire(bytes);
       expect(lu.text).not.toContain(M);
-      expect(lu.searchText?.accepted).toContain(M);
-      expect(await decision(bytes)).toBe("mention-deja-presente");
+      expect(vue(lu, "accepted", "body")).toContain(M);
+      expect(await decision(bytes)).toBe("mention-deja-presente (corps)");
     }
   });
 
@@ -216,9 +234,48 @@ describe("le texte de recherche d'un document Word (#1434)", () => {
     const lu = await lire(bytes, extract);
     expect(lu.truncated).toBe(false);
     expect(lu.searchText?.complete).toBe(false);
-    expect(lu.searchText?.accepted.length).toBeLessThanOrEqual(400);
-    expect(lu.searchText?.original.length).toBeLessThanOrEqual(400);
+    expect(vue(lu, "accepted").length).toBeLessThanOrEqual(400 + 4);
+    expect(vue(lu, "original").length).toBeLessThanOrEqual(400 + 4);
     expect(await decision(bytes, extract)).toBe("mention-non-verifiable");
+  });
+
+  test("une partie qui dépasse la borne de décompression : le texte de recherche est incomplet, la lecture du document reste valable", async () => {
+    // Un corps lourd en XML et sans texte : lu une fois pour le modèle, il tient dans la borne ;
+    // relu pour la recherche, il la dépasse.
+    const vide =
+      '<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/></w:pPr></w:p>';
+    const bytes = document(`${CORPS}${vide.repeat(3_000)}`);
+    const extract = createOfficeExtractor({ maxTotalBytes: 400_000 });
+    const sans = await extract(bytes);
+    expect(sans.ok).toBe(true);
+    const lu = await lire(bytes, extract);
+    expect(lu.truncated).toBe(false);
+    expect(lu.restriction).toEqual({ state: "none" });
+    expect(lu.searchText?.complete).toBe(false);
+    expect(await decision(bytes, extract)).toBe("mention-non-verifiable");
+  });
+
+  test("le contenu de repli d'une zone de texte (mc:Fallback) n'est pas lu deux fois", async () => {
+    const zone = (texte: string) =>
+      `<w:txbxContent>${wp(texte)}</w:txbxContent>`;
+    const bytes = document(
+      `${CORPS}<w:p><w:r><mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice Requires="wps">${zone("Zone unique")}</mc:Choice><mc:Fallback>${zone("Zone unique")}</mc:Fallback></mc:AlternateContent></w:r></w:p>`,
+    );
+    const corps = vue(await lire(bytes), "accepted", "body");
+    expect(corps.split("Zone unique").length - 1).toBe(1);
+  });
+
+  test("le lieu dit est la première partie qui porte la mention : un commentaire, une note", async () => {
+    const commentaire = document(CORPS, [], {
+      comments: `<w:comment w:id="0" w:author="A">${wp(M)}</w:comment>`,
+    });
+    const note = document(CORPS, [], {
+      endnotes: `<w:endnote w:id="1">${wp(M)}</w:endnote>`,
+    });
+    expect(await decision(commentaire)).toBe(
+      "mention-deja-presente (commentaire)",
+    );
+    expect(await decision(note)).toBe("mention-deja-presente (note)");
   });
 });
 
@@ -231,7 +288,13 @@ describe("ce que le serveur croit de l'enfant, pour le texte de recherche (#1434
     new TextEncoder().encode(`PK\u0003\u0004lie:${lie}`);
 
   test("demandé, puis absent, trop long ou mal typé : la lecture échoue", async () => {
-    for (const lie of ["searchTextMissing", "searchTextLong", "searchTextType"])
+    for (const lie of [
+      "searchTextMissing",
+      "searchTextLong",
+      "searchTextLongOriginal",
+      "searchTextType",
+      "searchTextPartMissing",
+    ])
       expect({
         lie,
         lu: await menteur(mensonge(lie), { searchText: true }),
@@ -243,9 +306,14 @@ describe("ce que le serveur croit de l'enfant, pour le texte de recherche (#1434
       searchText: true,
     });
     expect(demande.ok && demande.value.searchText).toEqual({
-      accepted: "a",
-      original: "o",
       complete: true,
+      parts: {
+        body: { accepted: "a", original: "o" },
+        header: { accepted: "", original: "" },
+        footer: { accepted: "", original: "" },
+        comments: { accepted: "", original: "" },
+        notes: { accepted: "", original: "" },
+      },
     });
     const sans = await menteur(mensonge("searchTextGood"));
     expect(sans.ok).toBe(true);

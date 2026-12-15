@@ -46,7 +46,11 @@ import {
   type VerificationCopieModifiee,
   verifierAvantCopieModifiee,
 } from "./copie-modifiee";
-import type { OfficeExtractor } from "./office-text";
+import {
+  OFFICE_SEARCH_PARTS,
+  type OfficeExtractor,
+  type OfficeSearchPart,
+} from "./office-text";
 
 /** Un document du lot : le nom que la table et le bilan lui donnent, et sa source lue. */
 export type DocumentDuLot = { nom: string; source: SourceLue };
@@ -85,7 +89,38 @@ export type DecisionInventaire =
       cause?: CopieModifieeCause;
       /** Pour un doublon : le nom du document dont il répète le contenu. */
       doublonDe?: string;
+      /** Pour une mention déjà présente : où elle a été trouvée (#1434). */
+      lieu?: LieuMention;
     };
+
+/**
+ * Où une mention déjà présente a été trouvée (#1434) : la première partie, dans l'ordre du corps,
+ * des en-têtes, des pieds de page, des commentaires et des notes.
+ */
+export const LIEUX_MENTION = [
+  "corps",
+  "en-tete",
+  "pied-de-page",
+  "commentaire",
+  "note",
+] as const;
+export type LieuMention = (typeof LIEUX_MENTION)[number];
+
+const LIEU_DE_PARTIE: Readonly<Record<OfficeSearchPart, LieuMention>> = {
+  body: "corps",
+  header: "en-tete",
+  footer: "pied-de-page",
+  comments: "commentaire",
+  notes: "note",
+};
+
+const DANS: Readonly<Record<LieuMention, string>> = {
+  corps: "dans son texte",
+  "en-tete": "dans un en-tête",
+  "pied-de-page": "dans un pied de page",
+  commentaire: "dans un commentaire",
+  note: "dans une note",
+};
 
 export type Inventaire = {
   /** Une décision par document reçu, dans l'ordre reçu. */
@@ -126,18 +161,19 @@ export function nomAffiche(nom: string): string {
 /** La clé d'un nom, pour la table : même forme Unicode, sans les espaces autour. */
 const cleDeNom = (nom: string) => nom.normalize("NFC").trim();
 
-/** La phrase d'un écart qui ne vient pas de la porte des copies, ni d'un doublon. */
+/** La phrase d'un écart qui ne vient pas de la porte des copies, ni d'un doublon, ni de la mention. */
 function texteEcart(
   motif: Exclude<
     MotifEcart,
-    "copie-suspendue" | "format-non-pris-en-charge" | "doublon"
+    | "copie-suspendue"
+    | "format-non-pris-en-charge"
+    | "doublon"
+    | "mention-deja-presente"
   >,
 ): string {
   switch (motif) {
-    case "mention-deja-presente":
-      return "Écarté : la mention figure déjà dans ce document. Rien n'y est ajouté.";
     case "mention-non-verifiable":
-      return "Écarté : le texte de ce document n'a été lu qu'en partie (il est trop long, ou une de ses parties, en-tête, pied de page ou notes, manque), donc l'absence de la mention n'a pas pu être vérifiée.";
+      return "Écarté : le texte de ce document n'a été lu qu'en partie (il est trop long, ou une de ses parties, en-tête, pied de page ou notes, manque ou ne se lit pas), donc l'absence de la mention n'a pas pu être vérifiée.";
     case "numero-manquant":
       return "Écarté : la table ne donne pas de numéro de dossier pour ce document. Aucune référence n'est inventée.";
     case "numero-ambigu":
@@ -206,7 +242,11 @@ export async function inventaireAvantTraitement(
     const ecarte = (
       motif: MotifEcart,
       texte: string,
-      precision: { cause?: CopieModifieeCause; doublonDe?: string } = {},
+      precision: {
+        cause?: CopieModifieeCause;
+        doublonDe?: string;
+        lieu?: LieuMention;
+      } = {},
     ): DecisionInventaire => ({
       nom,
       fichier,
@@ -280,18 +320,31 @@ export async function inventaireAvantTraitement(
       continue;
     }
 
-    // 3. La mention, dans le texte lu et dans les deux vues du texte de recherche. Un texte lu en
-    // partie, ou un texte de recherche absent ou incomplet, ne prouve pas son absence.
+    // 3. La mention, dans les deux vues de chaque partie du texte de recherche, puis dans le texte
+    // lu. Un texte lu en partie, ou un texte de recherche absent ou incomplet, ne prouve pas son
+    // absence.
     const recherche = lecture.value.searchText;
-    const textes = [
-      lecture.value.text,
-      ...(recherche === undefined
-        ? []
-        : [recherche.accepted, recherche.original]),
-    ];
-    if (textes.some((texte) => texteComparable(texte).includes(mention))) {
+    const contient = (texte: string) =>
+      texteComparable(texte).includes(mention);
+    const trouveeDans = (partie: OfficeSearchPart) =>
+      recherche !== undefined &&
+      (contient(recherche.parts[partie].accepted) ||
+        contient(recherche.parts[partie].original));
+    const partie = OFFICE_SEARCH_PARTS.find(trouveeDans);
+    // Trouvée dans le texte lu seulement (un texte de recherche absent ou coupé) : dans son texte.
+    const lieu: LieuMention | null =
+      partie !== undefined
+        ? LIEU_DE_PARTIE[partie]
+        : contient(lecture.value.text)
+          ? "corps"
+          : null;
+    if (lieu !== null) {
       decisions.push(
-        ecarte("mention-deja-presente", texteEcart("mention-deja-presente")),
+        ecarte(
+          "mention-deja-presente",
+          `Écarté : la mention figure déjà dans ce document (${DANS[lieu]}). Rien n'y est ajouté.`,
+          { lieu },
+        ),
       );
       continue;
     }

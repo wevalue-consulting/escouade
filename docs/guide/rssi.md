@@ -1982,7 +1982,8 @@ PDF, point par point. Ce qui est propre aux classeurs et aux présentations est 
 - **Ce qui est lu, et comment.** Les titres, paragraphes, listes et tableaux, en Markdown ; les
   commentaires, les modifications suivies et les notes, marqués dans le texte et listés après lui,
   jamais mêlés au texte ; le texte d'une zone de texte.
-- **Le texte masqué n'est pas lu**, et le modèle est prévenu qu'il y en a : un passage masqué est une
+- **Le texte masqué n'est pas lu** pour le modèle (seul le texte de recherche de #1434, plus bas, qui
+  ne va jamais au modèle, le lit), et le modèle est prévenu qu'il y en a : un passage masqué est une
   façon d'écrire au modèle ce que la personne ne voit pas. Masqué sur le passage lui-même
   (`w:vanish`, `text:hidden-text`, `text:hidden-paragraph`, `text:is-hidden`), ou par un style. Côté
   Word : le style de caractère du passage, le style de son paragraphe, celui d'un tableau qui le
@@ -2068,12 +2069,16 @@ PDF, point par point. Ce qui est propre aux classeurs et aux présentations est 
   cherche la mention avant de dire « à traiter ». Le même processus isolé le lit, dans la même
   lecture des mêmes octets, sous les mêmes limites, et seulement quand l'appel le demande : rien ne
   change pour une pièce jointe ni pour le texte rendu au modèle, et ce texte ne va jamais au modèle.
-  Il réunit le corps, chacun des en-têtes et pieds de page, les commentaires et les notes, texte
-  masqué compris, sans marque, en deux vues (modifications suivies acceptées, ou refusées), chacune
-  bornée par la limite de caractères. Le serveur ne le reprend que demandé, d'un document Word, et
-  revérifié (deux chaînes bornées, un booléen) : demandé et absent ou mal formé, la lecture échoue.
-  Une vue coupée à la limite, ou une partie annoncée par une relation qui manque, le rendent
-  incomplet, et l'absence de la mention n'est alors pas prouvée : le document est écarté.
+  Il réunit, partie par partie (pour dire où la mention a été trouvée), le corps, chacun des
+  en-têtes et pieds de page, les commentaires et les notes, texte masqué compris, sans marque, en
+  deux vues (modifications suivies acceptées, ou refusées), chacune bornée par la limite de
+  caractères, toutes parties confondues ; le contenu de repli d'une zone de texte (`mc:Fallback`)
+  n'y est pas lu deux fois. Le serveur ne le reprend que demandé, d'un document Word, et revérifié
+  (chaque partie attendue, des chaînes, un booléen, les totaux bornés) : demandé et absent ou mal
+  formé, la lecture échoue. Une vue coupée à la limite, une partie annoncée par une relation qui
+  manque, ou une partie qui ne se lit pas (la borne de décompression atteinte en la relisant) le
+  rendent incomplet, sans faire échouer la lecture du document : l'absence de la mention n'est
+  alors pas prouvée, et le document est écarté.
 
 ### Les classeurs
 

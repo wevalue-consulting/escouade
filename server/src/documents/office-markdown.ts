@@ -20,11 +20,14 @@
  * retirent : la marque `[modification n]` en tient la place.
  *
  * CE QUI N'EST JAMAIS LU : les images, les objets incorporés ou liés (OLE), les macros
- * (`vbaProject.bin`, `Basic/`), les modèles, les en-têtes et pieds de page, les tables des matières
- * et index (qui répètent le texte), et toute relation vers l'extérieur (`TargetMode="External"`,
- * `xlink:href`) : seules les parties nommées ici sont décompressées, et aucune adresse n'est suivie.
- * Le texte masqué n'est pas lu, et la fin du texte dit combien de passages l'étaient : ce qu'une
- * personne ne voit pas à l'écran n'arrive pas au modèle. Masqué sur le passage lui-même
+ * (`vbaProject.bin`, `Basic/`), les modèles, les tables des matières et index (qui répètent le
+ * texte), et toute relation vers l'extérieur (`TargetMode="External"`, `xlink:href`) : seules les
+ * parties nommées ici sont décompressées, et aucune adresse n'est suivie. Les en-têtes et pieds de
+ * page ne sont pas lus pour le modèle : seul le texte de recherche d'un document Word, demandé par
+ * l'inventaire d'un lot et qui ne va jamais au modèle, les lit ({@link WordSearchText}, #1434).
+ * Le texte masqué n'est pas lu pour le modèle (le texte de recherche, lui, le lit), et la fin du
+ * texte dit combien de passages l'étaient : ce qu'une personne ne voit pas à l'écran n'arrive pas
+ * au modèle. Masqué sur le passage lui-même
  * (`w:vanish`, `text:hidden-text`, `text:hidden-paragraph`, `text:is-hidden`), ou par un style :
  * côté Word, le style de caractère, de paragraphe ou de tableau, leurs styles de base, les styles
  * par défaut et `w:docDefaults` ; côté OpenDocument, `text:display="none"` dans le style d'un
@@ -1348,28 +1351,40 @@ function readWord(
 /**
  * Escouade (#1434) : le texte d'un document Word où chercher une mention avant un traitement par
  * lot (`inventaire-lot.ts`). Il est lu à part, et seulement sur demande : le texte rendu au modèle
- * ne change pas. Il réunit le corps, TOUS les en-têtes et pieds de page (par défaut, de première
- * page, des pages paires, de chaque section), les commentaires et les notes, texte masqué compris,
- * sans aucune marque de commentaire, de note ou de modification : une mention coupée par l'une
- * d'elles, ou ajoutée en plusieurs morceaux, s'y lit d'un tenant.
+ * ne change pas, et celui-ci n'y va jamais. Il réunit, partie par partie pour dire où une mention a
+ * été trouvée, le corps, TOUS les en-têtes et pieds de page (par défaut, de première page, des pages
+ * paires, de chaque section), les commentaires et les notes, texte masqué compris, sans aucune
+ * marque de commentaire, de note ou de modification : une mention coupée par l'une d'elles, ou
+ * ajoutée en plusieurs morceaux, s'y lit d'un tenant. Le contenu de repli (`mc:Fallback`), qui
+ * répète celui d'une zone de texte, n'est pas lu deux fois.
  *  - `accepted` : les modifications suivies acceptées (ajouts lus, retraits ôtés) ;
  *  - `original` : les mêmes refusées (ajouts ôtés, retraits lus) ;
- *  - `complete` : faux si une vue dépasse la limite de caractères, ou si une partie annoncée par
- *    une relation manque ou ne se lit pas. Une absence ne se prouve alors pas.
+ *  - `complete` : faux si une vue dépasse la limite de caractères (toutes parties confondues), si
+ *    une partie annoncée par une relation manque, ou si une partie ne se lit pas (la borne de
+ *    décompression atteinte, par exemple). Une absence ne se prouve alors pas. La lecture du
+ *    document, elle, reste valable : son texte et sa restriction ne dépendent pas de celle-ci.
  */
-export type WordSearchText = {
-  accepted: string;
-  original: string;
-  complete: boolean;
-};
-
-/** Les parties qu'une relation du corps peut annoncer, et que le texte de recherche lit. */
-const SEARCH_PART_TYPES: ReadonlySet<string> = new Set([
+export const WORD_SEARCH_PARTS = [
+  "body",
   "header",
   "footer",
   "comments",
-  "footnotes",
-  "endnotes",
+  "notes",
+] as const;
+export type WordSearchPart = (typeof WORD_SEARCH_PARTS)[number];
+export type WordSearchViews = { accepted: string; original: string };
+export type WordSearchText = {
+  complete: boolean;
+  parts: Record<WordSearchPart, WordSearchViews>;
+};
+
+/** La partie de recherche de chaque type de relation du corps que le texte de recherche lit. */
+const SEARCH_PART_OF: ReadonlyMap<string, WordSearchPart> = new Map([
+  ["header", "header"],
+  ["footer", "footer"],
+  ["comments", "comments"],
+  ["footnotes", "notes"],
+  ["endnotes", "notes"],
 ]);
 
 /** Où va un morceau de texte : dans les deux vues, ou dans l'une seulement. */
@@ -1377,27 +1392,35 @@ type SearchView = "both" | "accepted" | "original";
 
 /** Le texte brut des parties Word, en deux vues, sans mise en forme ni marque. */
 class WordSearchReader implements XmlHandler {
-  accepted = "";
-  original = "";
+  readonly parts = Object.fromEntries(
+    WORD_SEARCH_PARTS.map((part) => [part, { accepted: "", original: "" }]),
+  ) as Record<WordSearchPart, WordSearchViews>;
+  part: WordSearchPart = "body";
   full = false;
+  private acceptedLength = 0;
+  private originalLength = 0;
   private inText: "text" | "deleted" | null = null;
   private added = 0;
   private removed = 0;
+  private fallback = 0;
 
   constructor(private readonly maxCharacters: number) {}
 
+  /** Ajoute à la partie en cours ; au-delà de la limite, la vue est coupée et la lecture s'arrête. */
   add(text: string, view: SearchView): void {
-    if (this.full) return;
-    if (view !== "original") this.accepted += text;
-    if (view !== "accepted") this.original += text;
-    // Au-delà de la limite, les deux vues sont coupées à la limite, et la lecture s'arrête.
-    if (
-      this.accepted.length > this.maxCharacters ||
-      this.original.length > this.maxCharacters
-    ) {
-      this.accepted = this.accepted.slice(0, this.maxCharacters);
-      this.original = this.original.slice(0, this.maxCharacters);
-      this.full = true;
+    if (this.full || this.fallback > 0) return;
+    const views = this.parts[this.part];
+    if (view !== "original") {
+      const room = this.maxCharacters - this.acceptedLength;
+      views.accepted += text.slice(0, room);
+      this.acceptedLength += Math.min(text.length, room);
+      if (text.length > room) this.full = true;
+    }
+    if (view !== "accepted") {
+      const room = this.maxCharacters - this.originalLength;
+      views.original += text.slice(0, room);
+      this.originalLength += Math.min(text.length, room);
+      if (text.length > room) this.full = true;
     }
   }
 
@@ -1422,6 +1445,9 @@ class WordSearchReader implements XmlHandler {
       case "w:del":
       case "w:moveFrom":
         this.removed++;
+        return;
+      case "mc:Fallback":
+        this.fallback++;
         return;
       case "w:tab":
         this.add(" ", this.view());
@@ -1452,6 +1478,9 @@ class WordSearchReader implements XmlHandler {
       case "w:moveFrom":
         this.removed = Math.max(0, this.removed - 1);
         return;
+      case "mc:Fallback":
+        this.fallback = Math.max(0, this.fallback - 1);
+        return;
       case "w:p":
         this.add("\n", "both");
         return;
@@ -1477,24 +1506,28 @@ function readWordSearchText(
 ): WordSearchText {
   const reader = new WordSearchReader(maxCharacters);
   let complete = true;
-  const read = (name: string | null) => {
+  const read = (part: WordSearchPart, name: string | null) => {
     const bytes = name === null ? null : readXml(zip, name);
     if (bytes === null) {
       complete = false;
       return;
     }
+    reader.part = part;
     parseXml(bytes, reader);
     reader.add("\n", "both");
   };
-  read(mainName);
-  for (const relation of readRelations(zip, mainName))
-    if (SEARCH_PART_TYPES.has(relation.type))
-      read(entryName(zip, relation.target));
-  return {
-    accepted: reader.accepted,
-    original: reader.original,
-    complete: complete && !reader.full,
-  };
+  try {
+    read("body", mainName);
+    for (const relation of readRelations(zip, mainName)) {
+      const part = SEARCH_PART_OF.get(relation.type);
+      if (part !== undefined) read(part, entryName(zip, relation.target));
+    }
+  } catch {
+    // Une partie au-delà de la borne de décompression, ou illisible : le texte de recherche est
+    // incomplet, et la lecture du document reste valable, comme pour la restriction.
+    complete = false;
+  }
+  return { complete: complete && !reader.full, parts: reader.parts };
 }
 
 // ---------------------------------------------------------------------------------------------

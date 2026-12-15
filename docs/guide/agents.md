@@ -772,7 +772,8 @@ un document cumule plusieurs raisons, la première de cette liste est celle qui 
    place de ceux qu'on tape : apostrophe typographique, guillemets « » ou “ ”, tiret moyen ou long,
    points de suspension, espaces insécables. Un document lu en partie est écarté aussi : l'absence
    de la mention n'y est pas vérifiable (un document trop long, ou dont un en-tête, un pied de page
-   ou les notes annoncés manquent).
+   ou les notes annoncés manquent ou ne se lisent pas). Le bilan dit où la mention a été trouvée :
+   dans le texte, un en-tête, un pied de page, un commentaire ou une note.
 4. **La table** ne donne pas de numéro pour ce document, ou en donne deux, ou deux documents
    différents portent le même nom. Aucune référence n'est inventée. Le même document reçu deux fois
    n'est traité qu'une fois.

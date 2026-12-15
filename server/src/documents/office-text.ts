@@ -242,19 +242,29 @@ export type OfficeText = {
   restriction?: WordEditRestriction;
   /**
    * Escouade (#1434) : le texte de recherche d'un document Word, seulement quand l'appel le demande
-   * (`searchText: true`) : le corps, tous les en-têtes et pieds de page, les commentaires et les
-   * notes, texte masqué compris, sans marque, en deux vues (modifications suivies acceptées, ou
-   * refusées). `complete` est faux si une vue a dépassé la limite de caractères ou si une partie
-   * manque. Il ne sert qu'à chercher une mention (`inventaire-lot.ts`) : il ne va jamais au modèle.
+   * (`searchText: true`) : partie par partie, le corps, tous les en-têtes et pieds de page, les
+   * commentaires et les notes, texte masqué compris, sans marque, en deux vues (modifications
+   * suivies acceptées, ou refusées). `complete` est faux si une vue a dépassé la limite de
+   * caractères, ou si une partie manque ou ne se lit pas. Il ne sert qu'à chercher une mention
+   * (`inventaire-lot.ts`) : il ne va jamais au modèle.
    */
   searchText?: OfficeSearchText;
 };
 
+/** Escouade (#1434) : les parties du texte de recherche, dans l'ordre où la mention y est cherchée. */
+export const OFFICE_SEARCH_PARTS = [
+  "body",
+  "header",
+  "footer",
+  "comments",
+  "notes",
+] as const;
+export type OfficeSearchPart = (typeof OFFICE_SEARCH_PARTS)[number];
+
 /** Escouade (#1434) : le texte de recherche d'un document Word (voir `OfficeText`). */
 export type OfficeSearchText = {
-  accepted: string;
-  original: string;
   complete: boolean;
+  parts: Record<OfficeSearchPart, { accepted: string; original: string }>;
 };
 
 export type OfficeRefusal =
@@ -296,22 +306,36 @@ function outputCeiling(limits: OfficeReaderLimits, search: boolean): number {
   return limits.maxCharacters * 6 * (search ? 3 : 1) + 4096;
 }
 
-/** Escouade (#1434) : le texte de recherche revérifié, ou `null` s'il ne tient pas. */
+/**
+ * Escouade (#1434) : le texte de recherche revérifié, ou `null` s'il ne tient pas : chaque partie
+ * attendue, deux chaînes, et chaque vue, toutes parties confondues, sous la limite de caractères.
+ */
 function searchTextOf(
   value: unknown,
   limits: OfficeReaderLimits,
 ): OfficeSearchText | null {
   if (typeof value !== "object" || value === null) return null;
-  const { accepted, original, complete } = value as Record<string, unknown>;
-  if (
-    typeof accepted !== "string" ||
-    typeof original !== "string" ||
-    typeof complete !== "boolean" ||
-    accepted.length > limits.maxCharacters ||
-    original.length > limits.maxCharacters
-  )
+  const { complete, parts } = value as Record<string, unknown>;
+  if (typeof complete !== "boolean") return null;
+  if (typeof parts !== "object" || parts === null) return null;
+  const checked = {} as OfficeSearchText["parts"];
+  let accepted = 0;
+  let original = 0;
+  for (const part of OFFICE_SEARCH_PARTS) {
+    const views = (parts as Record<string, unknown>)[part];
+    if (typeof views !== "object" || views === null) return null;
+    const { accepted: kept, original: before } = views as Record<
+      string,
+      unknown
+    >;
+    if (typeof kept !== "string" || typeof before !== "string") return null;
+    accepted += kept.length;
+    original += before.length;
+    checked[part] = { accepted: kept, original: before };
+  }
+  if (accepted > limits.maxCharacters || original > limits.maxCharacters)
     return null;
-  return { accepted, original, complete };
+  return { complete, parts: checked };
 }
 
 const MEMORY_POLL_MS = 50;
