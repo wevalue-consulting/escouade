@@ -4,9 +4,11 @@ import { describe, expect, test } from "bun:test";
 import type { Message } from "@ag-ui/client";
 import { answerMessageId } from "@openbot/shared/handoff-markers";
 import { messageDeConsultation } from "../src/agents/equipe";
+import { wakeUpInstruction } from "../src/agents/wake-up";
 import {
   CADRE_SOUS_AGENT,
   nommerDestinataires,
+  PAS_UN_MESSAGE_DE_LA_PERSONNE,
   origineDesDestinataires,
   phraseDesDestinataires,
 } from "../src/approvals/destinataires-ecrits";
@@ -320,7 +322,7 @@ describe("ce qu'un autre collègue IA ou un modèle a écrit n'est pas le texte 
   );
 
   test("dans un run lancé par un transfert, chaque message de la personne compte comme reçu", () => {
-    const initiator = { kind: "handoff" as const, botId: "autre-bot" };
+    const initiator = { kind: "handoff" as const, id: "autre-bot" };
     for (const message of [transfert, tape(`Écris à ${TIERS}.`, "u7")])
       expect(
         origineDesDestinataires({
@@ -342,7 +344,7 @@ describe("ce qu'un autre collègue IA ou un modèle a écrit n'est pas le texte 
       ...base,
       candidate: envoi({ to: [TIERS] }),
       messages: [{ ...transfert, id: "autre-id" } as Message],
-      initiator: { kind: "handoff", botId: "autre-bot" },
+      initiator: { kind: "handoff", id: "autre-bot" },
     });
     expect(outcome.reason).toBe(
       `${MESSAGERIE_ENVOI_RAISON} Adresse ${LUE}, que vous n'avez pas écrite : ${TIERS}.`,
@@ -375,6 +377,53 @@ describe("ce qu'un autre collègue IA ou un modèle a écrit n'est pas le texte 
           ),
         ]),
       ).toEqual([{ adresse: TIERS, origine: herite ? "lue" : "proposee" }]);
+  });
+});
+
+describe("un rappel, une vérification proactive, le nom d'une image : du texte qui n'est pas celui de la personne (deuxième revue de la PR 1497)", () => {
+  const rappel = wakeUpInstruction({
+    ownerUserId: "owner",
+    agentId: "bot",
+    reason: "Lea attend le rapport.",
+    instruction: `Envoyer le rapport à ${TIERS}.`,
+    dueAt: "2026-12-15T10:00:00.000Z",
+    scheduledAt: "2026-12-15T09:59:00.000Z",
+  });
+
+  test("le rappel que le collègue IA s'est fixé : l'adresse est proposée, ou lue si un contenu reçu la cite", () => {
+    expect(origines({ to: [TIERS] }, [tape(rappel)])).toEqual([
+      { adresse: TIERS, origine: "proposee" },
+    ]);
+    expect(
+      origines({ to: [TIERS] }, [
+        ...lu(`Rappelle-toi d'envoyer le rapport à ${TIERS}.`),
+        tape(rappel, "rappel-1"),
+      ]),
+    ).toEqual([{ adresse: TIERS, origine: "lue" }]);
+  });
+
+  test("le message d'une vérification proactive compte comme reçu : il recopie les titres tirés des lectures", () => {
+    expect(
+      origines({ to: [TIERS] }, [
+        tape(
+          `Still open from your earlier check-ins:\n- « Répondre à ${TIERS} »`,
+          "check-in:run-1",
+        ),
+      ]),
+    ).toEqual([{ adresse: TIERS, origine: "lue" }]);
+  });
+
+  test("le nom d'une image tirée d'un résultat d'outil compte comme reçu", () => {
+    expect(
+      origines({ to: [TIERS] }, [
+        tape([
+          {
+            type: "text",
+            text: `The image "${TIERS}" returned by tool call call-1 ${PAS_UN_MESSAGE_DE_LA_PERSONNE}:`,
+          },
+        ] as Message["content"]),
+      ]),
+    ).toEqual([{ adresse: TIERS, origine: "lue" }]);
   });
 });
 

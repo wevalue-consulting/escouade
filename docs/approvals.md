@@ -2175,12 +2175,17 @@ d'un courriel demande, sa raison nomme aussi les adresses que la personne n'a pa
   (`handoff-<run>`) partout : le serveur y met la demande de l'autre collègue IA et, pour un transfert
   vers l'avant, toute la conversation d'où elle vient, tours du modèle compris
   (`agents/handoff-delivery.ts`). Comme pour la lecture du web (`hasReadOutsideContent`), un travail
-  transmis par un autre collègue IA est un contenu tiers (revue de la PR 1497) ;
+  transmis par un autre collègue IA est un contenu tiers (revue de la PR 1497). De même, le message
+  d'une vérification proactive (`check-in:<run>`, `proactive/engine.ts`), qui recopie les titres que
+  le collègue IA a tirés de ses lectures, et le nom d'une image tirée du résultat d'un outil
+  (`PAS_UN_MESSAGE_DE_LA_PERSONNE`, `tool-images.ts`) ;
 - « Adresse proposée par le collègue IA, que vous n'avez pas écrite : … » : elle n'est ni dans le
   texte tapé par la personne, ni dans un contenu reçu. Une adresse que le collègue IA a écrite
   lui-même dans sa réponse compte ici, comme celle de la tâche qu'un modèle confie à un sous-agent ou
-  à un collègue consulté : le serveur l'écrit dans un cadre qu'il reconnaît (`CADRE_SOUS_AGENT`,
-  `CADRE_CONSULTATION`), et elle n'est pas le texte de la personne. Quand la conversation qui l'a
+  à un collègue consulté, et celle d'un rappel que le collègue IA s'est fixé (`schedule_follow_up`,
+  `wakeUpInstruction`) : le serveur les écrit dans un cadre qu'il reconnaît (`CADRE_SOUS_AGENT`,
+  `CADRE_CONSULTATION`, `CADRE_RAPPEL`), et ce ne sont pas les mots de la personne. Une adresse du
+  rappel qu'un contenu reçu cite aussi est dite lue. Quand la conversation qui l'a
   lancé avait lu un contenu tiers, le cadre porte l'héritage (`OUTSIDE_CONTENT_INHERITED`) et
   l'adresse est dite lue.
 
@@ -2206,15 +2211,18 @@ d'une action que personne n'a relue (`approval.evaluated`) ; les destinataires d
 déjà, dans la ligne de l'envoi (`identifiers.recipients`).
 
 **Ce qui est nommé de trop.** Une adresse tapée dans un message qui porte aussi une enveloppe, ou
-dans un tour de groupe (la transcription partagée), est nommée « lue dans un contenu reçu ». Une
-adresse tapée avec une autre casse avant `@` est nommée.
+dans un tour de groupe (la transcription partagée), est nommée « lue dans un contenu reçu », comme
+celle que la personne a écrite dans le sujet ou la consigne d'une vérification proactive, que le
+message `check-in:` recopie. Une adresse tapée avec une autre casse avant `@` est nommée.
 
 **Ce qui n'est pas nommé.** Sans conversation connue (un appel qui arrive sans elle), rien n'est
 nommé : rien ne dit alors d'où vient l'adresse. Deux messages de la personne reprennent un texte
 écrit par un modèle, et leurs adresses comptent comme écrites par elle : sa réponse à une question
 du collègue IA, qui cite la question (`questionResponseMessage`, `questions.ts`), et une tâche issue
 d'une proposition qu'elle a acceptée. Dans les deux cas, elle a eu ce texte sous les yeux avant de
-répondre ou d'accepter. Vérifié par `server/tests/destinataires-ecrits.test.ts`
+répondre ou d'accepter. Un message que le serveur écrirait demain dans un message de la personne,
+sans cadre ni identifiant reconnus ici, compterait aussi comme écrit : chaque nouveau texte de ce
+genre doit être ajouté à `destinataires-ecrits.ts`. Vérifié par `server/tests/destinataires-ecrits.test.ts`
 et, avec la messagerie de test, par `server/tests/messagerie.integration.test.ts` (après un
 `read_mail` qui cite `tiers@…`, la carte d'un envoi vers Bob et `tiers@…` ne nomme que `tiers@…`, et
 « Autoriser une fois » envoie comme avant).

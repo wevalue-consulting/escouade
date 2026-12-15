@@ -5,6 +5,7 @@ import {
   MAX_IMAGE_BYTES,
   mediaTypeOf,
 } from "@openbot/shared/attachments";
+import { PAS_UN_MESSAGE_DE_LA_PERSONNE } from "./approvals/destinataires-ecrits";
 import { sniffMimeType } from "./channels/attachment-mime";
 import type { CleDeFonctionNonRetenue } from "./fonctions-non-retenues";
 import type { BrokerProvider } from "./plugins/access";
@@ -314,7 +315,8 @@ export async function inlineToolImages(
           ? [
               {
                 type: "text",
-                text: `The image ${label} returned by tool call ${call} (not a message from the person):`,
+                // La carte d'un courriel reconnaît la mention (approvals/destinataires-ecrits.ts).
+                text: `The image ${label} returned by tool call ${call} ${PAS_UN_MESSAGE_DE_LA_PERSONNE}:`,
               },
               {
                 type: "image",

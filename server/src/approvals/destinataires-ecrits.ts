@@ -64,6 +64,19 @@ export const CADRE_SOUS_AGENT =
 export const CADRE_CONSULTATION =
   "un collègue IA, te consulte. Tu ne vois pas sa conversation : seulement la tâche ci-dessous.";
 
+/**
+ * Le début du message d'un rappel que le collègue IA s'est fixé (`schedule_follow_up`,
+ * `wakeUpInstruction` dans `agents/wake-up.ts`) : la raison et ce qu'il voulait faire sont ses
+ * propres mots, pas ceux de la personne. Même rôle que {@link CADRE_SOUS_AGENT}.
+ */
+export const CADRE_RAPPEL = "You scheduled this follow-up for yourself on";
+
+/**
+ * Ce que dit le serveur devant une image qu'il tire du résultat d'un outil et met dans un message
+ * `user` (`tool-images.ts`) : son nom vient de ce résultat, pas de la personne.
+ */
+export const PAS_UN_MESSAGE_DE_LA_PERSONNE = "(not a message from the person)";
+
 /** D'où vient l'adresse d'un destinataire. */
 export type OrigineDestinataire = "ecrite" | "lue" | "proposee";
 
@@ -135,6 +148,7 @@ function misParLeServeur(texte: string): boolean {
     texte.startsWith(`${ATTACHED_FILE}"`) ||
     carriesUntrustedNotice(texte) ||
     texte.includes(`<${UNTRUSTED_TAG}`) ||
+    texte.includes(PAS_UN_MESSAGE_DE_LA_PERSONNE) ||
     texte.includes(GROUP_TRANSCRIPT) ||
     texte.includes(OUTSIDE_CONTENT_INHERITED)
   );
@@ -142,20 +156,30 @@ function misParLeServeur(texte: string): boolean {
 
 /**
  * Un message `user` que le serveur a écrit en entier : la réponse d'un autre collègue IA, rapportée
- * par un relais (`answerMessageId`), ou le message d'un transfert (`handoff-<run>`,
- * `agents/handoff-delivery.ts`).
+ * par un relais (`answerMessageId`), le message d'un transfert (`handoff-<run>`,
+ * `agents/handoff-delivery.ts`), ou celui d'une vérification proactive (`check-in:<run>`,
+ * `proactive/engine.ts`), qui recopie les titres que le collègue IA a tirés de ses lectures.
  */
 function ecritParLeServeur(message: Message): boolean {
   const { id } = message as { id?: unknown };
   return (
     typeof id === "string" &&
-    (id.startsWith(ANSWER_ID_PREFIX) || id.startsWith("handoff-"))
+    (id.startsWith(ANSWER_ID_PREFIX) ||
+      id.startsWith("handoff-") ||
+      id.startsWith("check-in:"))
   );
 }
 
-/** La tâche qu'un modèle confie à un sous-agent ou à un collègue consulté, dans le cadre du serveur. */
+/**
+ * Ce qu'un modèle a écrit et que le serveur remet dans un cadre : la tâche confiée à un sous-agent ou
+ * à un collègue consulté, le rappel que le collègue IA s'est fixé.
+ */
 function tacheDUnModele(texte: string): boolean {
-  return texte.includes(CADRE_SOUS_AGENT) || texte.includes(CADRE_CONSULTATION);
+  return (
+    texte.includes(CADRE_SOUS_AGENT) ||
+    texte.includes(CADRE_CONSULTATION) ||
+    texte.includes(CADRE_RAPPEL)
+  );
 }
 
 /**
