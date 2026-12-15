@@ -2677,6 +2677,8 @@ Un collègue IA se trouve aussi par son rôle (#1448) : son sous-titre, que mont
 « réglementaire » aussi. Les collègues IA trouvés par leur nom viennent d'abord, puis ceux trouvés par
 leur rôle. Un collègue IA que vous ne pouvez plus utiliser se trouve encore par son nom, s'il a des
 sujets avec vous, jamais par son rôle.
+Quand rien ne correspond, la barre titre « Aucun résultat pour « … » », avec le texte cherché, et
+dit qu'aucun collègue IA, aucun sujet ni aucun groupe ne le contient (#1557).
 Pour un collègue IA créé ici par **Nouveau collègue IA**, **Ce qu'il fait** est aussi sa consigne :
 la recherche la lit, comme sa page la montre à qui peut l'utiliser. Ne sont pas cherchés :
 
