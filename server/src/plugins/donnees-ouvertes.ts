@@ -1619,19 +1619,24 @@ function cleDuGroupe(valeur: unknown): string {
 type ArretDuCalcul =
   | { cause: "bornes" }
   | { cause: "forme"; page: number; quoi: string }
+  | { cause: "taille"; page: number }
   | { cause: "erreur"; page: number; lu: Extract<Lecture, { ok: false }> };
 
 /**
- * Un échec d'une page suivante. Sans réponse de data.gouv.fr (requête coupée, place pas trouvée),
- * une fois la durée du calcul passée, c'est la borne de durée qui l'a arrêté, pas data.gouv.fr.
+ * Un échec d'une page suivante. Une place que le limiteur refuse parce que l'attente dépasserait la
+ * fin du calcul (`sansPlace`, jusqu'à une seconde avant elle), ou une requête sans réponse une fois
+ * la durée passée : c'est la borne de durée qui l'a arrêté, pas data.gouv.fr. Une page de plus de
+ * 2 Mo est la borne de lecture, dite à part : un filtre ne la réduit pas.
  */
 function arretSurEchec(
   lu: Extract<Lecture, { ok: false }>,
   page: number,
   limite: number,
 ): ArretDuCalcul {
+  if (lu.sansPlace) return { cause: "bornes" };
   if (lu.statut === undefined && Date.now() >= limite)
     return { cause: "bornes" };
+  if (lu.tropGrosse) return { cause: "taille", page };
   return { cause: "erreur", page, lu };
 }
 
@@ -1642,6 +1647,8 @@ function arretSurEchec(
 function phraseDuPartiel(arret: ArretDuCalcul, lu: string): string {
   if (arret.cause === "bornes")
     return `Résultat PARTIEL : le calcul s'est arrêté avant la fin (${lu}, bornes de ${nombre(CALCUL_LIGNES_MAX)} lignes et de ${CALCUL_DUREE_MS / 1_000} s, ${CALCULS_PAR_SECONDE} requêtes par seconde). Ajouter un filtre pour un résultat complet.`;
+  if (arret.cause === "taille")
+    return `Résultat PARTIEL : le calcul s'est arrêté avant la fin (${lu}), parce que la page ${arret.page} de data.gouv.fr dépasse 2 Mo, la borne de lecture d'Escouade : elle a été laissée de côté. Le dire tel quel.`;
   const pourquoi =
     arret.cause === "forme"
       ? `la réponse de data.gouv.fr à la page ${arret.page} n'a pas la forme attendue (${arret.quoi}).`

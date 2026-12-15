@@ -19,7 +19,9 @@
  * calculé qu'un outil lit, elle est dite telle, jamais lue comme « aucun jeu », « aucune ligne » ou
  * un chiffre « ? » cité avec sa source ; une liste vide ou un champ calculé nul restent un résultat.
  * Un calcul partiel de count_table dit sa vraie cause (#1602) : les bornes, une page suivante d'une
- * autre forme, ou une page suivante que data.gouv.fr n'a pas rendue, avec son code.
+ * autre forme, ou une page suivante que data.gouv.fr n'a pas rendue, avec son code ; une place que le
+ * limiteur refuse avant la fin des 50 s est la borne de durée, une page de plus de 2 Mo la borne de
+ * lecture, dite à part.
  *
  * Puis les fichiers hors tableau (#877) : read_file ne lit que sur l'hôte des fichiers, sous
  * `/resources/`, sans la requête de la fiche, un fichier hébergé et annoncé à 2 Mo au plus.
@@ -612,6 +614,30 @@ const MUTANTS: Mutant[] = [
     group: "forme",
     file: OUTILS,
     from: '  if (lu.statut === undefined && Date.now() >= limite)\n    return { cause: "bornes" };\n',
+    to: "",
+    suites: [APPLICATION],
+  },
+  {
+    name: "une place refusée dans la dernière seconde des 50 s est mise sur le compte de data.gouv.fr (#1602)",
+    group: "forme",
+    file: OUTILS,
+    from: '  if (lu.sansPlace) return { cause: "bornes" };\n',
+    to: "",
+    suites: [APPLICATION],
+  },
+  {
+    name: "le limiteur ne marque pas la place refusée (#1602)",
+    group: "forme",
+    file: ACCES,
+    from: "          sansPlace: true,\n",
+    to: "",
+    suites: [APPLICATION],
+  },
+  {
+    name: "une page suivante de plus de 2 Mo dit « un filtre » et « un filtre n'y change rien » (#1602)",
+    group: "forme",
+    file: OUTILS,
+    from: '  if (lu.tropGrosse) return { cause: "taille", page };\n',
     to: "",
     suites: [APPLICATION],
   },

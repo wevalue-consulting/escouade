@@ -1127,6 +1127,50 @@ describe("un calcul partiel dit pourquoi il s'est arrêté (#1602)", () => {
     expect(r.text).toContain(BORNES);
     expect(r.text).not.toContain(PAS_LES_BORNES);
   });
+
+  test("pas de place pour la page suivante dans la dernière seconde des 50 s : ce sont les bornes", async () => {
+    // Le limiteur refuse une place dès que l'attente dépasserait la fin du calcul, donc avant elle :
+    // la page 1 lue à 49,7 s, la fenêtre des calculs (2 par seconde) remplie par un autre calcul.
+    const debut = Date.parse("2026-12-14T20:00:00Z");
+    setSystemTime(new Date(debut));
+    donnees = (adresse) => {
+      if (adresse.searchParams.get("page") !== "1")
+        throw new Error("la page 2 ne devait pas partir");
+      oublierLesAppels();
+      setSystemTime(new Date(debut + 49_700));
+      void prendreUnePlace(true, undefined);
+      void prendreUnePlace(true, undefined);
+      return json({
+        data: [{ Region: "Bretagne", __id__count: 1207 }],
+        links: { next: "suivante" },
+      });
+    };
+    const r = await compter();
+    expect(r.isError).toBe(false);
+    expect(r.text).toContain(
+      "Résultat PARTIEL : le calcul s'est arrêté avant la fin (1 page de résultats lue, bornes de",
+    );
+    expect(r.text).toContain(BORNES);
+    expect(r.text).not.toContain(PAS_LES_BORNES);
+    expect(r.text).not.toContain("Trop d'appels");
+  });
+
+  test("une page suivante de plus de 2 Mo : la borne de lecture, sans conseil contradictoire", async () => {
+    parDataGouv(
+      () =>
+        new Response(`"${"x".repeat(MAX_OCTETS + 10)}"`, {
+          headers: { "content-type": "application/json" },
+        }),
+    );
+    const r = await compter();
+    expect(r.isError).toBe(false);
+    expect(r.text).toContain(
+      "Résultat PARTIEL : le calcul s'est arrêté avant la fin (1 page de résultats lue), parce que la page 2 de data.gouv.fr dépasse 2 Mo, la borne de lecture d'Escouade : elle a été laissée de côté.",
+    );
+    expect(r.text).not.toContain(PAS_LES_BORNES);
+    expect(r.text).not.toContain(BORNES);
+    expect(r.text).not.toContain("Demander moins");
+  });
 });
 
 // --- Les bornes ---------------------------------------------------------------------------------
