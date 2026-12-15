@@ -452,6 +452,12 @@ désigner un tour précis dans un sujet réutilisé. Ne pas ajouter ces appels a
 `appels_modele` du tour, pas plus que les autres appels annexes (plus bas, « Les appels
 au modèle hors du tour »). Seul le fournisseur peut confirmer la facturation.
 
+Dans `tarifs`, la première case vaut pour le réglage 1, et ainsi de suite. Saisir un objet
+avec les trois prix `entree`, `sortie`, `cache` en dollars par million de jetons, ou garder
+`null` si le tarif est inconnu ou si plusieurs tarifs interviennent. Un cache inconnu
+fait compter toute l'entrée au tarif plein. `couts_sans_remise` signale le nombre de ces
+estimations.
+
 ### Compter les appels d'une demande et de ses reprises
 
 Sur une petite instance de test réservée au passage, on peut contrôler la somme précédente.
@@ -460,7 +466,8 @@ avec une connexion PostgreSQL de lecture seule dans `TEST_DATABASE_URL`, hors pr
 Recueillir au premier envoi les identifiants de personne, de fil et d'exécution. Prendre
 les bornes sur l'horloge de la base en UTC, avant l'envoi puis après la fin des écritures.
 Transmettre ces cinq valeurs par l'entrée standard, sans les joindre au bilan. Exemple fictif
-avec début inclus et fin exclue.
+avec début inclus et fin exclue. Sur le banc d'`instance.sh`, à administrateur unique, la
+personne est `dev-local-user`.
 
 ```sh
 bun --no-env-file scripts/evaluation/compteurs-chaine.ts <<'JSON'
@@ -515,11 +522,11 @@ dehors de ses exécutions. Le tableau dit quand, et ce qu'il en reste sur le ban
 | Appel | Quand, pendant une demande | Trace locale | Dans le relevé |
 | --- | --- | --- | --- |
 | Titre du sujet (`channels/titler.ts`) | Après la première réponse d'un sujet, relances comprises | Ligne de consommation `channel.summary`, avec ses jetons | `lignes_titre_a_part`, `entree_titre_a_part`, `sortie_titre_a_part` |
-| Routage d'un message (`routing/classify.ts`) | À l'ouverture d'un sujet depuis l'accueil, si la personne ne nomme aucun collègue et que plusieurs lui sont ouverts. Ni avant une reprise, ni pour une consultation | Registre `channel.routed`, sans jetons | `routage` |
-| Choix des outils, passe un (`plugins/selection.ts`) | Au départ d'une exécution d'un collègue qui tient plus de 12 outils, dont certains déclarés par ses compétences | Registre `mcp.tools_discovered`, sans jetons | `choix_des_outils` |
-| Relecture automatique (`approvals/policy.ts`) | Avant une action, si la relecture automatique est active ou qu'une règle « Agir si c'est déjà autorisé » s'applique | Registre `approval.evaluated` avec `outcome.review`, sans jetons | `relecture_automatique` |
+| Routage d'un message (`routing/classify.ts`) | À l'ouverture d'un sujet depuis l'accueil, si la personne ne nomme aucun collègue et que plusieurs lui sont ouverts. Ni avant une reprise, ni pour une consultation | Registre `channel.routed`, sans jetons | `routage`. Jetons : classe `routage` du journal des requêtes (plus bas) |
+| Choix des outils, passe un (`plugins/selection.ts`) | Au départ d'une exécution d'un collègue qui tient plus de 12 outils, dont certains déclarés par ses compétences | Registre `mcp.tools_discovered`, sans jetons | `choix_des_outils`. Jetons : classe `choix_des_outils` du journal des requêtes |
+| Relecture automatique (`approvals/policy.ts`) | Avant une action, si la relecture automatique est active ou qu'une règle « Agir si c'est déjà autorisé » s'applique | Registre `approval.evaluated` avec `outcome.review`, sans jetons | `relecture_automatique`. Jetons : classe `relecture_automatique` du journal des requêtes |
 | OCR d'un PDF scanné joint (`documents/pdf-ocr.ts`) | À l'envoi de la pièce, si l'OCR est réglé | Aucune. Le fournisseur reçoit `/ocr`, facturé à la page | Non |
-| Vecteurs de la mémoire (`memory/rappel-par-sens.ts`) | Recherche dans la mémoire par un terme, même sans souvenir, et écriture d'un souvenir, si le rappel par sens n'est pas coupé (`MEMOIRE_RAPPEL_PAR_SENS=coupe`) | Aucune. Le fournisseur reçoit `/embeddings` | Non. Possible sur le banc, où l'outil de mémoire reste offert |
+| Vecteurs de la mémoire (`memory/rappel-par-sens.ts`) | Recherche dans la mémoire par un terme, même sans souvenir, et écriture d'un souvenir, si le rappel par sens n'est pas coupé (`MEMOIRE_RAPPEL_PAR_SENS=coupe`) | Aucune. Le fournisseur reçoit `/embeddings` | Non. Possible sur le banc, où l'outil de mémoire reste offert. Jetons : classe `vecteurs` du journal des requêtes |
 | Dictée (`dictation/provider.ts`) | Saisie à la voix | Aucune. Le fournisseur reçoit `/audio/transcriptions` | Non. Le banc tape la demande |
 
 La recherche d'outils (`search_tools`) n'est pas un appel à part : c'est un pas de plus du
@@ -534,23 +541,22 @@ registre, « que se passerait-il si », traduire un accès).
 par appel. `surs` : la ligne prouve qu'au moins une requête est partie, parce que le modèle
 a répondu. Pour le routage seulement, il peut y en avoir eu deux : le modèle du déploiement
 après une erreur HTTP du modèle de routage (`ROUTER_MODEL`). Le choix des outils et la
-relecture n'en font qu'une. `incertains` : la ligne
-ne dit pas si une requête est partie, par exemple sans clé, après un délai dépassé ou une
-réponse illisible. Les lignes qui excluent tout appel ne sont pas comptées : collègue nommé
-par la personne ou par son nom, un seul collègue possible, trop peu d'outils ou aucune
-compétence qui en déclare, action sans relecture. Le routage et le choix des outils ne
-portent ni fil ni chaîne. Seules la personne et la période les rattachent à la demande,
-d'où l'instance réservée au passage. Sur une instance à administrateur unique
-(`OPENBOT_SINGLE_USER=true`), la personne est `dev-local-user` et le routage s'inscrit au
-registre sans personne : pour elle seule, le relevé compte aussi les lignes de routage sans
-personne de la période. Ces nombres ne changent ni les sommes ni l'état.
+relecture n'en font qu'une. `incertains` : la ligne ne dit pas si une requête est partie,
+par exemple sans clé, après un délai dépassé ou une réponse illisible. Les lignes qui
+excluent tout appel ne sont pas comptées : collègue nommé par la personne ou par son nom,
+un seul collègue possible, trop peu d'outils ou aucune compétence qui en déclare, action
+sans relecture. Le routage et le choix des outils ne portent ni fil ni chaîne. Seules la
+personne et la période les rattachent à la demande, d'où l'instance réservée au passage.
+Sur une instance à administrateur unique (`OPENBOT_SINGLE_USER=true`), la personne est
+`dev-local-user` et le routage s'inscrit au registre sans personne : pour elle seule, le
+relevé compte aussi les lignes de routage sans personne de la période. Ces nombres ne
+changent ni les sommes ni l'état.
 
 Le produit ne compte pas les jetons de ces appels. Ils ne figurent pas dans
-`consommation_jetons` et ne comptent pas dans le plafond journalier. Les lire au compteur
-de requêtes du fournisseur sur le banc isolé, où chacun se reconnaît à la consigne de son
-fichier. Une valeur inconnue reste
-`null`, jamais zéro. Zéro ligne au registre ne prouve pas l'absence d'appel quand le
-registre n'est pas écrit.
+`consommation_jetons` et ne comptent pas dans le plafond journalier. Seul le fournisseur
+les voit : les lire à son journal des requêtes (plus bas, « Les jetons de chaque appel »).
+Une valeur inconnue reste `null`, jamais zéro.
+Zéro ligne au registre ne prouve pas l'absence d'appel quand le registre n'est pas écrit.
 
 - Avec `incomplet`, examiner les écarts. Les exécutions sur une chaîne non retenue sont
   signalées dans `executions_hors_chaine` et leurs jetons sont exclus. Une fin sans
@@ -558,17 +564,67 @@ registre n'est pas écrit.
   restent partiels. Un arrêt pendant une consultation peut laisser une ligne
   du demandeur avec les deux compteurs et `mesure_partielle = true`, ainsi qu'une
   ligne sans mesure pour le spécialiste. Le bilan conserve les quantités observées
-  et compte les deux lignes dans `lignes_incompletes`. En cas de doublon possible sur une même exécution et un même modèle,
-  les deux sommes sont masquées.
+  et compte les deux lignes dans `lignes_incompletes`. En cas de doublon possible sur
+  une même exécution et un même modèle, les deux sommes sont masquées.
 - Même avec `a_rapprocher_du_fournisseur`, comparer aux compteurs du fournisseur avant
   de chiffrer. Un appel sans aucune trace locale reste indétectable. Une exécution peut
   regrouper plusieurs appels. Le script ne modifie ni le plafond ni les données du banc.
 
-Dans `tarifs`, la première case vaut pour le réglage 1, et ainsi de suite. Saisir un objet
-avec les trois prix `entree`, `sortie`, `cache` en dollars par million de jetons, ou garder
-`null` si le tarif est inconnu ou si plusieurs tarifs interviennent. Un cache inconnu
-fait compter toute l'entrée au tarif plein. `couts_sans_remise` signale le nombre de ces
-estimations.
+**Les jetons de chaque appel, au journal des requêtes du fournisseur.**
+`scripts/evaluation/requetes-fournisseur.ts` classe chaque requête reçue par le fournisseur
+du banc d'après sa consigne, puis additionne ses jetons par classe. Il lit un journal, une
+ligne JSON par requête : son chemin, le corps JSON envoyé tel quel, et les jetons que le
+fournisseur a rendus, ou `null` s'il n'en a rendu aucun. Compter les jetons comme
+`consommation_jetons` : l'entrée avec sa part en cache, la sortie avec son raisonnement.
+
+```sh
+bun --no-env-file scripts/evaluation/requetes-fournisseur.ts < "$dossier/requetes.jsonl"
+```
+
+```json
+{"chemin": "/v1/chat/completions", "corps": {"model": "…", "messages": […]}, "usage": {"entree": 1200, "sortie": 40}}
+```
+
+Le dépôt ne fournit pas l'enregistreur du journal. Il se place entre l'instance et le
+fournisseur, à l'adresse `OPENAI_BASE_URL` du banc, et vient avec la campagne sur le modèle
+réel. Le journal contient les demandes et les pièces du passage : le garder dans le dossier
+privé des résultats, comme le plan, et ne jamais le joindre au bilan. Le relevé, lui, ne
+restitue ni texte ni identifiant. Une ligne mal formée fait refuser tout le journal, avec
+son seul numéro dans le fichier.
+
+| Classe | Comment la requête se reconnaît |
+| --- | --- |
+| `routage`, `choix_des_outils`, `relecture_automatique` | Un seul message, de la personne, sans consigne système ni outils, qui commence par la première ligne de la consigne de son fichier (`routingPrompt`, `selectionPrompt`, `reviewPrompt`) |
+| `titre` | La consigne du titreur (`channels/titler.ts`), puis un seul message, sans outils |
+| `hors_demande` | La consigne de l'analyse d'apprentissage ou du résumé vocal, sous la même forme que le titre |
+| `vecteurs` | La route `/embeddings` |
+| `tour` | Toute autre requête qui porte une consigne système : celle du collègue, consultations comprises |
+| `inconnu` | Le reste : un appel de l'administration, une autre route comme la lecture du catalogue des modèles (`GET /models`), un corps illisible |
+
+La forme décide avant le texte. Une personne peut citer la première ligne d'une consigne,
+mais son tour porte toujours la consigne de son collègue : il reste un `tour`. Le test
+(`scripts/evaluation/tests/requetes-fournisseur.test.ts`) fait envoyer les vraies consignes
+par le vrai code du serveur, sur l'API de Chat Completions et sur celle d'Anthropic, à un
+fournisseur fictif. Si une consigne change de première ligne ou de forme, il échoue.
+
+Chaque classe donne `requetes`, `sans_mesure` (requêtes sans jetons rendus), `entree` et
+`sortie`. Une seule requête sans jetons rend les deux sommes de sa classe inconnues. Lire
+le bilan ainsi :
+
+- `routage` compte des requêtes, pas des décisions. Un routage sûr qui en a fait deux, petit
+  modèle refusé puis modèle du déploiement, en montre deux. La requête refusée n'a souvent
+  pas de jetons : sa classe reste alors à `null`.
+- `tour` se compare à `entree_observee` et `sortie_observee` du relevé de la chaîne. Un écart
+  dit qu'un appel du tour a échappé au produit, ou qu'une requête d'une autre demande est
+  passée par le journal.
+- `titre` se compare à `entree_titre_a_part` et `sortie_titre_a_part`.
+- `hors_demande` ne devrait rien compter sur un banc réservé au passage, ni `inconnu` en
+  dehors de la lecture du catalogue des modèles. Celle-ci part au démarrage, puis de temps
+  en temps, sans jetons : elle laisse les sommes d'`inconnu` à `null`. Sinon, une analyse
+  d'apprentissage ou un geste d'administration a tourné pendant la mesure, ou une requête a
+  une forme que le relevé ne connaît pas : ne pas la ranger dans le tour.
+- L'OCR et la dictée partent à d'autres adresses (`OCR_BASE_URL`, `TRANSCRIPTION_BASE_URL`).
+  Un enregistreur placé à `OPENAI_BASE_URL` ne les voit pas.
 
 ### Lire le bilan
 

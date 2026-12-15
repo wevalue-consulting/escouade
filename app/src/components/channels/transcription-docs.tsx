@@ -13,6 +13,7 @@ import { z } from "zod";
 import { Input } from "@/components/ui/input";
 import { tryClient } from "@/lib/client";
 import { t } from "@/lib/i18n";
+import { RegionPolie, useAnnonce } from "./annonce-polie";
 import { outboxSession, subscribeSession } from "./composer/offline-outbox";
 import {
   type CitationDuBrouillon,
@@ -150,14 +151,19 @@ function mots(texte: string) {
     .trim();
 }
 
+/** #1569. Le temps sans frappe après lequel le nombre de passages est annoncé. */
+const PAUSE_ANNONCE_MS = 500;
+
 function PassagesDocs({
   lecture,
   initial,
   champ,
+  annoncer,
 }: {
   lecture: Lecture;
   initial: string;
   champ: Ref<HTMLInputElement>;
+  annoncer: (texte: string) => void;
 }) {
   const id = useId();
   const [saisie, modifier] = useState(initial);
@@ -177,6 +183,26 @@ function PassagesDocs({
     return correspond ? [index] : [];
   });
   const choix = indices.length === 1 ? indices[0] : undefined;
+  // #1569. La recherche suit la frappe : le résultat ne s'annonce qu'après une pause, et seulement
+  // pour une recherche saisie. Le texte visible, lui, change à chaque frappe, sans région vivante.
+  const annonce = !recherche
+    ? undefined
+    : !indices.length
+      ? t(
+          "Aucun passage ne correspond dans la partie lue.",
+          "No passage matches in the part that was read.",
+        )
+      : choix !== undefined
+        ? t("Un passage retrouvé.", "One matching passage.")
+        : t(
+            `${indices.length} passages correspondent.`,
+            `${indices.length} passages match.`,
+          );
+  useEffect(() => {
+    if (!annonce) return;
+    const pause = window.setTimeout(() => annoncer(annonce), PAUSE_ANNONCE_MS);
+    return () => window.clearTimeout(pause);
+  }, [annonce, annoncer]);
   return (
     <>
       <p dir="auto" className="font-medium [overflow-wrap:anywhere]">
@@ -211,7 +237,7 @@ function PassagesDocs({
         />
       </label>
       {!indices.length ? (
-        <p role="status">
+        <p>
           {t(
             "Aucun passage correspondant dans la partie lue. Recherchez quelques mots du brouillon.",
             "No matching passage in the part that was read. Try a few words from the draft.",
@@ -219,7 +245,7 @@ function PassagesDocs({
         </p>
       ) : choix === undefined ? (
         <>
-          <p role="status">
+          <p>
             {t(
               `${indices.length} passages. Choisissez un passage pour voir son contexte.`,
               `${indices.length} passages. Choose one to see its context.`,
@@ -279,6 +305,8 @@ export function LecteurDocs({
   champ: Ref<HTMLInputElement>;
 }) {
   const [lecture, afficher] = useState<Lecture | "modifie" | "indisponible">();
+  // #1569. Montée avec le lecteur, avant toute lecture et toute recherche.
+  const [annonce, annoncer] = useAnnonce();
   const chemin = source.id;
   useEffect(() => {
     const controller = new AbortController();
@@ -301,39 +329,49 @@ export function LecteurDocs({
     });
     return () => controller.abort();
   }, [chemin]);
-  if (!lecture)
-    return (
-      <p role="status">
-        {t(
-          "Ouverture de la transcription dans Docs…",
-          "Opening the transcript in Docs…",
-        )}
-      </p>
-    );
-  if (lecture === "modifie")
-    return (
-      <p role="alert">
-        {t(
-          "La transcription a changé. Demandez au collègue de la relire avant de valider.",
-          "The transcript changed. Ask your colleague to read it again before approving.",
-        )}
-      </p>
-    );
-  if (lecture === "indisponible")
-    return (
-      <p role="alert">
-        {t(
-          "Transcription indisponible. Vérifiez votre accès à Docs.",
-          "Transcript unavailable. Check your Docs access.",
-        )}
-      </p>
-    );
   return (
-    <PassagesDocs
-      key={initial}
-      lecture={lecture}
-      initial={initial}
-      champ={champ}
-    />
+    <>
+      <RegionPolie annonce={annonce} />
+      {contenu()}
+    </>
   );
+  function contenu() {
+    // L'attente reste visible, sans être annoncée.
+    if (!lecture)
+      return (
+        <p>
+          {t(
+            "Ouverture de la transcription dans Docs…",
+            "Opening the transcript in Docs…",
+          )}
+        </p>
+      );
+    if (lecture === "modifie")
+      return (
+        <p role="alert">
+          {t(
+            "La transcription a changé. Demandez au collègue de la relire avant de valider.",
+            "The transcript changed. Ask your colleague to read it again before approving.",
+          )}
+        </p>
+      );
+    if (lecture === "indisponible")
+      return (
+        <p role="alert">
+          {t(
+            "Transcription indisponible. Vérifiez votre accès à Docs.",
+            "Transcript unavailable. Check your Docs access.",
+          )}
+        </p>
+      );
+    return (
+      <PassagesDocs
+        key={initial}
+        lecture={lecture}
+        initial={initial}
+        champ={champ}
+        annoncer={annoncer}
+      />
+    );
+  }
 }

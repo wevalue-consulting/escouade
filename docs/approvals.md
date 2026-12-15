@@ -1398,14 +1398,135 @@ Trois règles valent pour la carte d'un envoi reconnu :
     Vérifié par `server/tests/repere-secret-907.test.ts` ; banc
     `server/scripts/mutants-vigilance.ts`, mutants 696 à 717 (710 à 712 pour la revue de la
     PR 919 et #924).
+  - **Un mot de passe sans séparateur, une clé secrète d'AWS nue et un numéro de carte** (#928,
+    relevé par la revue de la PR 925). Trois formes restaient lisibles au registre, sur la carte,
+    et dans tout texte que le masque protège (le texte envoyé au modèle, un résumé), sans refus
+    avant la carte. Le masque les prend désormais (`repere-secret.ts`) :
+    - **un nom de mot de passe suivi de sa valeur après un blanc**, sans verbe, `:` ni `=`
+      (`masquerApresUnBlanc`) : « MDP hunter2-Secret », « Wifi MDP Xyz123 », `password 1234`,
+      `PASSWORD 'hunter2'` en SQL. « MDP : … » et « le MDP est … » l'étaient déjà : le motif `mdp`
+      était connu, il lui manquait cette forme. Les noms sont ceux d'une phrase française (« mot de
+      passe », « mdp », « phrase de passe », « code secret ») et `password`, `passphrase`,
+      `passcode`, au singulier ; ni `pwd` ni `passwd`, qui sont aussi des commandes. Une valeur
+      entre guillemets, sur sa ligne et à 200 signes au plus, est masquée sauf si elle n'est faite
+      que de mots courants (« un mot de passe « fort » », `mot de passe "robuste" exigé`, revue de
+      la PR 1545). Sans guillemet, seulement si elle a la forme d'un mot de passe
+      (`formeDUnMotDePasse`) : quatre chiffres ou plus sans être une année (« MDP 1234 », mais pas
+      « mot de passe 2026 de la DSI ») ; ou, sur six signes au moins, une lettre et un chiffre, ou un
+      signe (`@#$%&*!?+=~^|`) après son premier signe, hors de quelques noms courants
+      (`Office365`, `Microsoft365`, `SHA256`, `base64`, `Windows10`…). Restent lisibles « MDP
+      oublié », « mot de passe incorrect », `password reset`, `password manager`, « mot de passe
+      8 caractères », `password && ls`, « mot de passe M365 », « 2FA », « WPA2 », `password v2
+      policy` et une variable (`password $DB_PASSWORD`). La valeur a une forme simple : un mot sans
+      blanc ni guillemet, suivi d'un blanc, d'un fermant ou de la fin du texte ; une autre
+      (« MDP P@ss'word1 ») n'est pas lue, car le masque n'en prendrait qu'un morceau ;
+    - **une clé secrète d'AWS nue** (`masquerLesClesNues`) : quarante signes de base64
+      (`[A-Za-z0-9+/]`), ni plus ni moins, sans un de ces signes, `_` ou `-` collé, ni `=` après,
+      avec une capitale, une minuscule et un chiffre, et la variété d'une clé tirée au hasard
+      (entropie de Shannon d'au moins 4,4 bits par signe ; une vraie clé en a 4,78 en médiane, et
+      moins de 4,4 une fois sur deux cents environ). `wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY`
+      (4,66) est masquée seule, dans une phrase, une adresse ou un JSON. L'empreinte d'un commit
+      (hexadécimale, sans capitale ou sans minuscule), un chemin ou un nom de code de quarante
+      signes fait de mots (`Users/felix/Documents/Projet2026/NotesAB`,
+      `AbstractSingletonProxyFactoryBean2Helper`, de 4,1 à 4,3 bits), quarante minuscules et
+      chiffres sans capitale, et une fenêtre de quarante signes dans un plus long bloc restent
+      lisibles. Le base64 d'une phrase ou un nom en camelCase de quarante signes à la variété
+      d'une clé peuvent être pris ;
+    - **un numéro de carte de paiement** (`masquerLesCartes`) : seize chiffres, d'un bloc ou en
+      quatre groupes de quatre séparés d'une espace, insécable ou non, ou d'un tiret, qui commencent
+      par 4, 5, 6, 35 ou 2221 à 2720 (Visa, CB, Mastercard, Maestro, Discover, UnionPay, JCB), ou
+      quinze chiffres, d'un bloc ou en groupes de quatre, six et cinq, qui commencent par 34 ou 37
+      (American Express), et dont la clé de Luhn est juste. Ni une lettre, ni un chiffre, ni `_`
+      collés ; avant lui, aucun chiffre suivi d'un séparateur, d'un point ou d'une virgule ; après
+      lui, ni des décimales, ni, pour un numéro groupé, un cinquième groupe de quatre chiffres. Sa
+      date d'expiration et son cryptogramme peuvent le suivre (`4970 1012 3456 7893 12/27 123`,
+      `4970101234567893 0927 123`, revue de la PR 1545) : le numéro est masqué, la date et le
+      cryptogramme restent lisibles. Restent donc lisibles : un SIRET (quatorze chiffres, clé de
+      Luhn juste) et un SIREN, un IBAN (`FR76 3000 6000 0112 3456 7890 189`, `FR76 4255 9100 0008
+      …`), un UUID, une décimale (`0.4970101234567893`), une somme (`4970101234567893,50 €`), un
+      horodatage en microsecondes, un numéro de dossier qui commence par une année (« 2026 0012
+      3456 7893 ») ou par 0, 1, 7, 8 ou 9, un nombre de cinq groupes et un nombre dont la clé de
+      Luhn est fausse. **Ce qui est retenu** : la clé de Luhn seule ne suffit pas (un nombre de
+      seize chiffres tiré au hasard en a une juste une fois sur dix, et un SIRET aussi), d'où la
+      longueur, le groupement et le début. L'exemple de la sonde, « le code de la carte est 4970
+      1012 3456 7890 », a une clé fausse : ce n'est pas un numéro de carte, et il reste lisible,
+      même après le mot « carte ». Le même numéro avec sa clé juste (… 7893) est masqué. Un numéro
+      de dossier de seize chiffres qui commence par 4, 5 ou 6 et dont la clé tombe juste est masqué
+      et refusé : dans le doute, on masque.
+
+    Un masque suivi des trois derniers groupes d'un numéro de carte (trois de quatre chiffres, ou
+    six puis cinq) les emporte (`RESTE_D_UNE_CARTE`) : « password: 4970 1012 3456 7893 » et « mon
+    mot de passe est 4970 1012 3456 7893 », dont le masque d'un nom ou d'une phrase ne prenait que
+    le premier groupe sur `main`, sont masqués en entier, comme « password 4970 1012 3456 7893 ».
+    Le texte porte déjà un masque, il est déjà refusé : rien n'est refusé en plus ; trois groupes
+    de quatre chiffres collés à un autre masque (un jeton, `…5121 2025 7817 1402`) partent avec lui.
+    Masqué veut dire refusé avant la carte, comme tout
+    secret : le collègue IA ne peut plus taper un numéro de carte dans une page de paiement
+    (`computer_type`), ni l'envoyer dans un message ; la personne le fait elle-même. Le fichier
+    qu'il écrit (`computer_write_file`) n'est pas concerné, comme avant.
+
+    **Après tous les autres** (revue de la PR 1545). Ces trois masques ne lisent qu'un texte que
+    les masques d'avant, celui de #907 compris, laissent tel quel (`masquerLesFormesNues`, appelé
+    par `stable`), comme le dernier masque de #907 : le masque de `main` atteint d'abord son texte,
+    passage pour passage, et ils n'y ajoutent que des `[private value]`, puis les masques d'avant
+    relisent ce qu'ils ont changé. Lus dans chaque passage, ils masquaient le début d'une valeur, le
+    nom collé à elle (`"Password 5secret =" …`) ou un guillemet, et le masque d'un nom ou d'une
+    phrase, qui se prolongeait sur `main` au passage suivant jusqu'à la fin de la ligne, s'arrêtait :
+    un secret de la suite redevenait lisible. Les bancs de hasard de la PR et de sa revue en ont
+    trouvé neuf, devenus des tests.
+
+    Banc de hasard contre `main` (cb008f8), cinq graines (11, 907, 2026, 1 et 928), 281 000
+    textes distincts chacune, faits de morceaux tirés au hasard et collés : les formes de #844 à
+    #907 (noms, en-têtes, options, adresses, phrases, JSON échappé, XML, jetons), les trois formes
+    de #928 et celles de la revue de la PR 1545 (un nom de secret à la fin d'une valeur puis ` =`,
+    un nom échappé ou un guillemet entre « », des noms courants), des numéros de carte à la clé
+    juste ou fausse, groupés ou non, suivis d'une date, d'un cryptogramme, d'un groupe ou de
+    décimales, des clés d'AWS, des empreintes, des blocs de base64, un SIRET, un IBAN, un UUID,
+    une décimale, des guillemets et des séparateurs. Pour chaque graine : aucun refus perdu, aucun
+    texte non idempotent, aucun désaccord avec `hidesSecret`, aucun secret que `main` masquait
+    devenu lisible ; un texte du banc n'est masqué en entier que lorsqu'il n'est qu'un numéro de
+    carte, une clé, ou un jeton suivi de trois groupes de quatre chiffres. Un long texte peut l'être
+    aussi : ces trois masques coûtent un passage de plus, et au-delà de 100 000 caractères, où le
+    masque se permet moins de passages (#898), un texte qui porte une de leurs formes peut être
+    masqué en entier ; il est refusé de toute façon. Avec la graine 11, 126 581 textes
+    changent, dont 19 955 refusés en plus ; sur 498 770
+    secrets plantés, 93 312 étaient lisibles sur `main`, 37 355 le restent (des morceaux collés à
+    d'autres, et ce que `main` ne lit pas non plus). Temps, masque puis refus, à 25 000, 50 000,
+    100 000, 150 000 et 200 000 caractères, sur dix-neuf pièges construits pour ces règles (« MDP »
+    répété, guillemets jamais fermés, un seul long mot, des groupes de chiffres, des numéros de
+    carte, seuls ou après un masque, un bloc de base64, des clés répétées ou collées à des
+    apostrophes) : 63 ms au plus (10 ms sur `main`).
+
+    Vérifié par `server/tests/repere-secret-928.test.ts` ; banc
+    `server/scripts/mutants-vigilance.ts`, mutants 847 à 868.
   - **Reste ouvert.**
     - Le masque ne prend que ce qui a la forme d'un secret : un nom de secret, `Bearer`, un
       en-tête, une option, une adresse, une phrase ou un jeton d'une forme connue (#844). Une
       suite de lettres et de chiffres sans rien de tout cela, un jeton nu dans une adresse
       (`/partage/3f9c…`) ou dans un message d'erreur, reste lisible, au registre comme sur la
-      carte : la repérer ferait refuser chaque empreinte de commit et chaque identifiant. Restent
+      carte : la repérer ferait refuser chaque empreinte de commit et chaque identifiant. Depuis
+      #928, deux formes nues font exception, lues à leur forme exacte : une clé secrète d'AWS de
+      quarante signes et un numéro de carte de paiement. Restent lisibles, après #928 : un numéro
+      de carte dont les groupes ne sont pas ceux de la carte (dix-neuf chiffres, des points entre
+      les groupes), deux numéros de carte séparés d'une espace (lus comme un plus long nombre), un
+      numéro précédé d'un autre nombre et d'une espace (« n° 1 4970 1012 3456 7893 »), et une clé
+      d'AWS sur deux cents environ, dont la variété tombe sous le seuil ; un mot de passe fait de
+      mots seuls (« MDP Soleil »), plus court que six signes (« MDP ab12 »), ou qui n'a pas une
+      forme simple (« MDP P@ss'word1 », ou sur la ligne d'après) ; `IDENTIFIED BY 'hunter2'`, qui
+      n'a pas de nom de mot de passe. Sont masqués et refusés à tort : un numéro de dossier de seize
+      chiffres qui a le début et la clé d'une carte, le base64 d'une phrase ou un nom en camelCase
+      de quarante signes à la variété d'une clé, un nom de produit de six signes ou plus, avec
+      lettres et chiffres, après « mot de passe » sans être dans la liste des noms courants (« le
+      mot de passe Windows2022 », `password PBKDF2`, `SHA-256`, `Argon2id`), une adresse
+      électronique juste après le nom (`Reset password john.smith@example.com` : le `@` compte comme
+      un signe de mot de passe), un libellé entre guillemets qui n'est pas fait de mots courants
+      (`password "Show"`, « mot de passe « par défaut » »), et du code qui colle deux chaînes sur une
+      ligne (`"Mot de passe " + etat + " !"` : le guillemet qui ferme la première se lit comme celui
+      qui ouvre une valeur). Le texte du dépôt lui-même n'en porte aucun, hors des exemples de #928
+      (revue de la PR 1545). Restent
       aussi lisibles, après #869, un nom suivi de sa valeur sans séparateur ni option
-      (`gh secret set TOKEN --body …`, `aws configure set aws_secret_access_key …`) et une phrase
+      (`gh secret set TOKEN --body …`, `aws configure set aws_secret_access_key …`), sauf, depuis
+      #928, un nom de mot de passe suivi d'une valeur qui en a la forme, et une phrase
       sans nom de secret (« voici … »), comme sur `main`, et un en-tête `Digest` replié sur deux
       lignes. Après #891, la valeur d'un seul mot d'un nom qui est le mot-clé d'une autre règle
       (`SEARCH_QUERY_KEY := Authorization: …`, `API_KEY=curl -u admin:…`) laisse lisible le secret

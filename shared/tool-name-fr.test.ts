@@ -162,6 +162,33 @@ describe("les lectures du compte rendu et des échanges préparatoires (#1220)",
       "Fichiers",
     ],
     ["lasuite-drive", "read_file", "Lire un fichier", "Fichiers"],
+    // #1566 : les lectures de Microsoft 365.
+    [
+      "microsoft-365",
+      "list_recent_mail",
+      "Consulter les derniers courriels",
+      "Microsoft 365",
+    ],
+    [
+      "microsoft-365",
+      "search_mail",
+      "Rechercher des courriels",
+      "Microsoft 365",
+    ],
+    ["microsoft-365", "read_mail", "Lire un courriel", "Microsoft 365"],
+    [
+      "microsoft-365",
+      "find_free_slots",
+      "Chercher des créneaux libres",
+      "Microsoft 365",
+    ],
+    [
+      "microsoft-365",
+      "search_files",
+      "Rechercher des fichiers",
+      "Microsoft 365",
+    ],
+    ["microsoft-365", "read_file", "Lire un fichier", "Microsoft 365"],
     ["messagerie", "list_folders", "Voir les dossiers", "Messagerie"],
     ["messagerie", "search_mail", "Rechercher des courriels", "Messagerie"],
     ["messagerie", "read_mail", "Lire un courriel", "Messagerie"],
@@ -246,6 +273,11 @@ describe("les lectures du compte rendu et des échanges préparatoires (#1220)",
       label: "Read file",
       detail: "Fichiers",
     });
+    // #1566 : en anglais, Microsoft 365 garde aussi son libellé.
+    expect(readToolName("mcp__microsoft-365__read_file")).toEqual({
+      label: "Read file",
+      detail: "Microsoft 365",
+    });
     // #1537 : en anglais, Données ouvertes garde aussi son libellé.
     expect(readToolName("mcp__donnees-ouvertes__search_datasets")).toEqual({
       label: "Search datasets",
@@ -262,7 +294,6 @@ describe("les lectures du compte rendu et des échanges préparatoires (#1220)",
       // #1461 : les outils homonymes de Fichiers, chez d'autres applications.
       "mcp__google-drive__search_files",
       "mcp__google-drive__read_file",
-      "mcp__microsoft-365__read_file",
       "mcp__autre__list_folder",
       "mcp__autre__list_files",
     ]) {

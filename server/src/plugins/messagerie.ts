@@ -1291,6 +1291,8 @@ type Lu = {
   entetes: string[];
   texte: string;
   messageId: string | null;
+  /** Vrai quand le message n'a de corps qu'en HTML, et que ce HTML ne s'est pas converti (#1588). */
+  htmlIlisible: boolean;
   /** Dans l'ordre du message : le numéro que `read_mail` donne est le rang ici, plus un. */
   pieces: PieceListee[];
   /** La pièce demandée, avec son contenu ; `null` si aucune ne l'est, ou si ce numéro manque. */
@@ -1342,6 +1344,10 @@ function charsetDe(piece: Pick<AttachmentCommon, "headers">): string | null {
 type Analyse = {
   entetes: Headers;
   texte: string | undefined;
+  /** Le corps HTML du message, tel que mailparser le rend, s'il en a un (#1588). */
+  html: string | undefined;
+  /** Vrai quand mailparser a tenté de convertir un HTML en texte et n'a pas pu (#1588). */
+  htmlIlisible: boolean;
   pieces: PieceListee[];
   gardee: Piece | null;
 };
@@ -1440,6 +1446,8 @@ function analyser(
     });
     let entetes: Headers = new Map();
     let texte: string | undefined;
+    let html: string | undefined;
+    let htmlIlisible = false;
     const pieces: PieceListee[] = [];
     let gardee: Piece | null = null;
     analyseur.on("error", echoue);
@@ -1457,6 +1465,8 @@ function analyser(
       }
       if (donnee.type === "text") {
         texte = donnee.text;
+        html = typeof donnee.html === "string" ? donnee.html : undefined;
+        htmlIlisible = donnee.textConversionError !== undefined;
         lire();
         return;
       }
@@ -1493,7 +1503,7 @@ function analyser(
     analyseur.on("end", () => {
       if (reglee) return;
       reglee = true;
-      resolve({ entetes, texte, pieces, gardee });
+      resolve({ entetes, texte, html, htmlIlisible, pieces, gardee });
     });
     if (Buffer.isBuffer(source)) {
       analyseur.end(source);
@@ -1507,6 +1517,66 @@ function analyser(
       if (erreur) echoue(erreur);
     });
   });
+}
+
+/**
+ * Le texte du corps d'un message (#1588). mailparser ne tire le texte d'un HTML que si le HTML est
+ * tout le message, ou s'il voisine avec un texte (`getTextContent`, mailparser 3.15.2). Un message en
+ * plusieurs parties dont le corps n'existe qu'en HTML ne rend aucun texte, seulement son HTML : un
+ * corps HTML à côté d'une pièce jointe (`multipart/mixed`), d'une image en ligne, comme le logo
+ * d'une signature (`multipart/related`), ou une `multipart/alternative` sans partie texte. Le modèle
+ * lisait « (no text) », et `summarize_mail` présentait le courriel comme vide.
+ *
+ * Ce HTML repasse alors par {@link analyser}, comme le corps d'un message d'une seule partie
+ * `text/html` : la conversion que mailparser fait de lui-même, avec ses gardes (profondeur
+ * d'imbrication bornée, erreur de conversion rendue au lieu d'être levée). Ni seconde bibliothèque,
+ * ni seconde règle. Le HTML est déjà décodé de son jeu de caractères : il repart en UTF-8, en 8 bits,
+ * sous un en-tête écrit ici, sans rien de l'expéditeur hors du corps.
+ *
+ * Un HTML que mailparser n'a pas pu convertir (`textConversionError`) est dit tel
+ * (`htmlIlisible`), jamais lu comme un message sans texte.
+ */
+async function corpsDe(
+  analyse: Analyse,
+): Promise<{ texte: string; htmlIlisible: boolean }> {
+  const texte = analyse.texte ?? "";
+  // Un message d'une seule partie HTML a déjà été converti par mailparser : vide, il le resterait.
+  const type = analyse.entetes.get("content-type");
+  const enParties =
+    typeof type === "object" &&
+    type !== null &&
+    "value" in type &&
+    typeof type.value === "string" &&
+    type.value.toLowerCase().startsWith("multipart/");
+  if (
+    texte.trim() ||
+    analyse.htmlIlisible ||
+    !enParties ||
+    !analyse.html?.trim()
+  )
+    return { texte, htmlIlisible: !texte.trim() && analyse.htmlIlisible };
+  const seul = await analyser(
+    Buffer.concat([
+      Buffer.from(
+        "Content-Type: text/html; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n",
+      ),
+      Buffer.from(analyse.html, "utf8"),
+    ]),
+    null,
+  );
+  const converti = seul.texte ?? "";
+  return {
+    texte: converti,
+    htmlIlisible: !converti.trim() && seul.htmlIlisible,
+  };
+}
+
+/** Ce que le modèle lit d'un corps vide (#1588) : un HTML qui ne se convertit pas n'est pas « sans texte ». */
+function texteOuAbsence(message: Lu): string {
+  if (message.texte) return message.texte;
+  return message.htmlIlisible
+    ? "(the message has only an HTML body, which could not be converted to text)"
+    : "(no text)";
 }
 
 /**
@@ -1551,10 +1621,12 @@ export async function lireSource(
         ]
       : []),
   ];
+  const corps = await corpsDe(analyse);
   return {
     entetes,
     // Nettoyé ici, une fois : `read_mail` le rend entier, `summarize_mail` en garde le début.
-    texte: cleanText(analyse.texte ?? "").trim(),
+    texte: cleanText(corps.texte).trim(),
+    htmlIlisible: corps.htmlIlisible,
     // Nettoyé et borné ici, une fois : la ligne `Message-ID:` et le registre portent le même, la
     // ligne avec son Markdown échappé (#346).
     messageId,
@@ -1642,7 +1714,7 @@ async function readMail(
   if (message.messageId) identifiers.messageId = message.messageId;
   return {
     ...asResult(
-      `Folder: ${dossier} — uid ${uid}\n${message.entetes.join("\n")}\n\n${message.texte || "(no text)"}`,
+      `Folder: ${dossier} — uid ${uid}\n${message.entetes.join("\n")}\n\n${texteOuAbsence(message)}`,
     ),
     identifiers,
   };
@@ -1843,10 +1915,16 @@ async function summarizeMail(
     acces,
     async (client) => {
       await ouvrir(client, dossier, true);
-      const trouves =
-        (await client.search(nonLus ? { seen: false } : { all: true }, {
-          uid: true,
-        })) || [];
+      // Comme `search_mail` (#1589) : un refus du serveur (`false`) n'est jamais une boîte vide, et
+      // `strict` fait échouer une réponse illisible ou incomplète au lieu d'une liste courte.
+      const trouves = await client.search(
+        nonLus ? { seen: false } : { all: true },
+        { uid: true, strict: true },
+      );
+      if (!trouves)
+        return echouer(
+          "Le serveur de messagerie a refusé la recherche : aucun message n'a été lu.",
+        );
       const choisis = [...trouves].sort((a, b) => b - a).slice(0, limite);
       const lus: string[] = [];
       for (const uid of choisis) {
@@ -1862,10 +1940,8 @@ async function summarizeMail(
         const extrait =
           message.texte.length > EXTRAIT
             ? `${message.texte.slice(0, EXTRAIT).toWellFormed()}…`
-            : message.texte;
-        lus.push(
-          `### uid ${uid}\n${message.entetes.join("\n")}\n\n${extrait || "(no text)"}`,
-        );
+            : texteOuAbsence(message);
+        lus.push(`### uid ${uid}\n${message.entetes.join("\n")}\n\n${extrait}`);
       }
       return { total: trouves.length, blocs: lus, uids: choisis };
     },

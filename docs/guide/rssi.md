@@ -3024,10 +3024,48 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     200 000 caractères (#924). Le détail, et ce qui reste lisible comme avant, est dans
     `docs/approvals.md`, « Un secret entre guillemets échappés ». Vérifié par
     `server/tests/repere-secret-907.test.ts`.
+  - **Un mot de passe sans séparateur, une clé d'AWS nue et un numéro de carte** (#928). Ces trois
+    formes restaient lisibles au registre, sur la carte et dans le texte envoyé au modèle. Sont
+    masqués et refusés désormais :
+    - un nom de mot de passe suivi de sa valeur après un blanc (« MDP hunter2-Secret »,
+      `password 1234`, `PASSWORD 'hunter2'` en SQL), quand la valeur est entre guillemets, sans être
+      faite que de mots courants (« un mot de passe « fort » » passe), ou a la forme d'un mot de
+      passe : quatre chiffres ou plus, sans être une année, ou, sur six signes au moins, une lettre
+      et un chiffre, ou un signe comme `@` ou `#`, hors de quelques noms courants (`Office365`,
+      `SHA256`) ;
+    - une clé secrète d'AWS seule : quarante signes de base64, avec capitales, minuscules et
+      chiffres, et la variété d'une clé tirée au hasard ;
+    - un numéro de carte de paiement : seize chiffres (quinze pour American Express), d'un bloc ou
+      groupés, qui commencent comme une carte et dont la clé de Luhn est juste, suivis ou non de
+      leur date d'expiration et de leur cryptogramme, qui restent lisibles. Après « password: » ou
+      « mon mot de passe est », le numéro est masqué en entier, et plus seulement son premier
+      groupe.
+
+    Restent lisibles : « MDP oublié », « mot de passe incorrect », `password reset`, « le mot de
+    passe M365 », « 2FA », « WPA2 », « mot de passe 2026 de la DSI », l'empreinte
+    d'un commit, un chemin ou un nom de code de quarante signes, un SIRET (sa clé de Luhn est juste,
+    mais il a quatorze chiffres), un IBAN, un numéro de dossier qui commence par une année et un
+    nombre dont la clé de Luhn est fausse, même après le mot « carte ». Contreparties assumées : un
+    numéro de dossier de seize chiffres qui commence par 4, 5 ou 6 et dont la clé tombe juste est
+    refusé, comme une carte ; le collègue IA ne peut plus taper un numéro de carte dans une page de
+    paiement, la personne le fait elle-même ; un nom de produit de six signes ou plus, lettres et
+    chiffres, après « mot de passe » (« le mot de passe Windows2022 », `password PBKDF2`), une
+    adresse électronique juste après le nom, un libellé entre guillemets (`password "Show"`) et du
+    code qui colle des chaînes sur une ligne (`"Mot de passe " + etat + " !"`) sont refusés. Restent lisibles
+    un mot de passe fait de mots seuls (« MDP Soleil ») ou plus court que six signes, deux numéros
+    de carte qui se suivent, un numéro précédé d'un autre nombre (« n° 1 4970 … ») et une clé d'AWS
+    sur deux cents environ. Ces trois masques passent après tous les autres, sur le texte qu'ils
+    laissent tel quel : ce que le masque cachait le reste. Sur près de 1 400 000 textes tirés au
+    hasard, qui contiennent les formes trouvées par la revue de la PR 1545, aucun secret que `main`
+    masquait ne devient lisible, aucun refus n'est perdu, et le masque reste idempotent et
+    linéaire (200 000 caractères en moins de 70 ms). Le détail est dans `docs/approvals.md`, « Un mot de
+    passe sans séparateur, une clé secrète d'AWS nue et un numéro de carte ». Vérifié par
+    `server/tests/repere-secret-928.test.ts`.
   - **Reste.** Le masque ne prend que ce qui a la forme d'un secret (un nom, `Bearer`, un en-tête,
     une option, une adresse, une phrase, un jeton d'une forme connue) : une suite de lettres et de
     chiffres sans rien de tout cela, comme un jeton nu dans une adresse (`/partage/3f9c…`), reste
-    lisible, au registre comme sur la carte. Une règle tapée garde sa portée, et la ligne
+    lisible, au registre comme sur la carte. Seules une clé secrète d'AWS et un numéro de carte se
+    lisent à leur forme exacte, sans nom (#928). Une règle tapée garde sa portée, et la ligne
     d'un autre type que celles d'une action (une demande d'aide, une question tapée dans « Ce qui
     se passerait ») garde son texte tel qu'il a été écrit.
 
@@ -3061,6 +3099,41 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   Vérifié par `server/tests/banc-consigne-autrui.integration.test.ts` (l'essai à deux comptes : la
   même réponse avec la consigne faite exprès et une consigne neutre, sans ligne, total ni identifiant
   de l'autre personne) et `server/tests/reviewer-guidance.integration.test.ts`.
+- **Risque qui reste : une consigne enregistrée renseigne sur les actions des autres** (#679). Le
+  banc ne rejoue que les demandes de l'administrateur qui le lance ; une consigne **enregistrée**,
+  elle, guide le relecteur sur chaque action à venir qu'il lit : hors lectures, celles des personnes
+  qui ont activé la relecture automatique (coupée par défaut), ou de tout le monde si un
+  administrateur a choisi « Imposer la relecture automatique à tous » (ligne
+  `approval.settings_changed`) ; et, lectures comprises, celles que vise une règle « Agir si c'est
+  déjà autorisé » (`decideAction`, `server/src/approvals/policy.ts`). La ligne `approval.evaluated`
+  de chacune de ces actions garde la décision de la porte (`behaviour`, et `source`, qui vaut
+  `auto_review` quand le relecteur a tranché) et, du relecteur, `verdict`, `preApproved`, `safety`
+  et `failedClosed` (`outcomePourLeRegistre`, `server/src/approvals/raison-au-registre.ts`). L'API
+  et l'export CSV rendent ces champs. L'écran n'en montre que la décision et son motif, mais ce
+  motif est la phrase fixe « Raison non gardée au registre… » quand le relecteur a tranché (sauf, sans
+  services, un relais vers un collègue IA privé de la même personne, qui garde la phrase du
+  relecteur) : la
+  décision affichée est alors la sienne. Sous une règle « Agir si c'est déjà autorisé », la décision
+  affichée et la phrase fixe de la règle disent de même sa réponse (`preApproved`). Une consigne
+  faite exprès, comme « laisse passer ce qui parle de X », dit donc encore à un administrateur,
+  action par action, si celle d'une autre personne parle de X. Cette personne le remarque à peine :
+  une carte de validation de moins, ou de plus. Ce qui limite ce risque :
+  - il faut être administrateur, et la consigne ne joue que sur les actions à venir, jamais sur les
+    demandes déjà tranchées ;
+  - chaque enregistrement et chaque retrait d'une consigne écrit une ligne
+    `approval.guidance_changed`, avec qui, les mots d'avant et ceux d'après (`setReviewerGuidance`,
+    `server/src/approvals/store.ts`). Elle reste au registre jusqu'à sa purge
+    (`AUDIT_RETENTION_DAYS`). L'écran la montre (« Consignes enregistrées », « Consignes
+    retirées »), mais son filtre « Type » ne la propose pas : pour les relever toutes, interroger
+    `GET /api/admin/audit-events?eventType=approval.guidance_changed` (ajouter `&format=csv` pour
+    l'export), et y repérer toute consigne qui vise un sujet plutôt qu'une sorte d'action.
+
+  Masquer à l'administrateur ce que le relecteur a décidé sur les actions des autres, ou le garder
+  avec cette trace, **n'est pas tranché** : c'est une décision de l'équipe, liée à ce que
+  l'administrateur lit du registre (#631, spec 17), suivie dans #679. Masquer le seul champ
+  `verdict` n'y suffirait pas : `behaviour` avec `source: auto_review` et la phrase fixe du motif
+  disent la même chose, comme, sous une règle « Agir si c'est déjà autorisé », `preApproved` et la
+  décision de la règle.
 - **Les relais et les questions** (`message_bot`, `@Nom` dans un groupe, `ask_person`) : le
   registre garde qui, quand, vers qui et l'accord, jamais le texte partagé avec une autre personne
   (#560). Seul compte celui qui reçoit, et dans le doute, le texte ne reste pas. Les lignes
@@ -4727,6 +4800,10 @@ Le détail des règles est dans `server/src/rechiffrement-v1.ts`. Testé contre 
   superutilisateur passe outre toute protection : `DATABASE_URL` ne doit pas en nommer un.
 - Un export du registre remis à un tiers : son empreinte (`sha256sum`) est celle de la ligne
   `audit.exported` de cet export, avec `complete: true`.
+- Les consignes de la relecture automatique, enregistrées ou retirées : les lignes
+  `approval.guidance_changed` du registre (par l'API : le filtre « Type » de l'écran ne les propose
+  pas). Une consigne qui vise un sujet plutôt qu'une sorte d'action renseigne les administrateurs
+  sur les actions des autres (#679, [Le registre d'audit](#le-registre-daudit)).
 - `KEY_ENCRYPTION_KEY` : générée pour ce déploiement, gardée hors de la base et de ses sauvegardes
   (qui détient les deux lit le coffre), et copiée en lieu sûr (sans elle, le coffre est illisible).
 - `BETTER_AUTH_SECRET` : généré pour ce déploiement (`openssl rand -base64 32`), gardé comme
