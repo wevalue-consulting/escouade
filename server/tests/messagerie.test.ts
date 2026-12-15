@@ -12,6 +12,7 @@ import {
 import {
   adresseNue,
   callTool,
+  corpsTropLong,
   destinationRefusee,
   dossierBrouillons,
   horsOrganisation,
@@ -284,14 +285,41 @@ describe("les destinataires", () => {
           POSEE,
         ),
       ).toBeNull();
-    // Un corps que la carte ne montrerait pas en entier.
+    // Un corps que la carte ne montrerait pas en entier : refusé, et le refus dit que rien n'est
+    // parti, de ne pas couper le texte, et les deux chemins qui tiennent (#1621).
+    const long = await refusalBeforeApproval(
+      "send_mail",
+      { ...envoi, to: ["collegue@agence.example"], body: "x".repeat(2001) },
+      POSEE,
+    );
+    expect(long).toBe(corpsTropLong(2001));
+    expect(long).toBe(
+      "Envoi refusé : le texte fait 2001 caractères, et un envoi en porte 2000 au plus, pour que la carte de validation le montre en entier. Rien n'a été envoyé ni soumis à la personne. Ne raccourcir, ne résumer ni ne découper le texte sans son accord. Pour un texte plus long, comme un compte rendu : un court message avec le lien du document déposé dans Docs (la carte dira qui peut l'ouvrir), ou un brouillon avec create_draft (20000 caractères au plus), que la personne relit et envoie depuis sa messagerie. Lui demander lequel elle préfère.",
+    );
+    // 2 000 tout juste : la carte le montre en entier.
     expect(
       await refusalBeforeApproval(
         "send_mail",
+        { ...envoi, to: ["collegue@agence.example"], body: "x".repeat(2000) },
+        POSEE,
+      ),
+    ).toBeNull();
+    // Le même texte en brouillon : le chemin que le refus propose est ouvert.
+    expect(
+      await refusalBeforeApproval(
+        "create_draft",
         { ...envoi, to: ["collegue@agence.example"], body: "x".repeat(2001) },
         POSEE,
       ),
-    ).toBe("body dépasse 2000 caractères.");
+    ).toBeNull();
+    // Un brouillon trop long garde son refus d'avant.
+    expect(
+      await refusalBeforeApproval(
+        "create_draft",
+        { ...envoi, to: ["collegue@agence.example"], body: "x".repeat(20_001) },
+        POSEE,
+      ),
+    ).toBe("body dépasse 20000 caractères.");
     // Une lecture n'a pas de carte à éviter.
     expect(
       await refusalBeforeApproval("read_mail", { uid: 1 }, POSEE),
@@ -493,6 +521,13 @@ describe("le dossier où create_draft écrit (#310, #335)", () => {
 });
 
 describe("les outils", () => {
+  test("la description de send_mail nomme les chemins d'un texte plus long, sans le couper (#1621)", async () => {
+    const envoi = (await listTools()).find((tool) => tool.name === "send_mail");
+    expect(envoi?.description).toContain(
+      "At most 20 recipients and 2000 characters of text. A longer text, such as meeting minutes, is never shortened or split without the person's consent: send a short message with the link to the document filed in Docs, or save it with create_draft (up to 20000 characters) for the person to send.",
+    );
+  });
+
   test("envoyer est un outil à part, déclaré écriture et toujours soumis ; il n'y a ni transfert ni suppression", async () => {
     if (!entree) throw new Error("la messagerie n'est pas dans le catalogue");
     const noms = (await listTools()).map((tool) => tool.name);

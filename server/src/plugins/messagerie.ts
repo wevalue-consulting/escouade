@@ -158,7 +158,21 @@ export const MAX_DESTINATAIRES = APPROVAL_CARD_ENTRIES;
 const MAX_SUJET = 300;
 /** Le corps d'un envoi : ce que la carte de validation montre en entier. */
 export const MAX_CORPS_ENVOI = APPROVAL_PREVIEW_CHARS;
-const MAX_CORPS_BROUILLON = 20_000;
+export const MAX_CORPS_BROUILLON = 20_000;
+
+/**
+ * Escouade (#1621) : le refus d'un envoi dont le texte dépasse {@link MAX_CORPS_ENVOI}, écrit pour le
+ * collègue IA. Un compte rendu de réunion dépasse souvent cette borne. Le refus ne disait que
+ * « body dépasse 2000 caractères. » : le collègue IA devinait la suite, et pouvait raccourcir le
+ * compte rendu de lui-même, ce que la personne aurait validé sans savoir qu'il n'était plus celui
+ * qu'elle avait relu. Il dit maintenant que rien n'est parti, de ne rien couper sans elle, et les deux
+ * chemins qui tiennent : le lien du compte rendu déposé dans Docs, dont la carte dit qui peut l'ouvrir
+ * (#1151), et le brouillon que la personne relit et envoie elle-même. La borne ne change pas : la
+ * carte montre l'envoi en entier.
+ */
+export function corpsTropLong(longueur: number): string {
+  return `Envoi refusé : le texte fait ${longueur} caractères, et un envoi en porte ${MAX_CORPS_ENVOI} au plus, pour que la carte de validation le montre en entier. Rien n'a été envoyé ni soumis à la personne. Ne raccourcir, ne résumer ni ne découper le texte sans son accord. Pour un texte plus long, comme un compte rendu : un court message avec le lien du document déposé dans Docs (la carte dira qui peut l'ouvrir), ou un brouillon avec create_draft (${MAX_CORPS_BROUILLON} caractères au plus), que la personne relit et envoie depuis sa messagerie. Lui demander lequel elle préfère.`;
+}
 const MAX_REQUETE = 200;
 const MAX_DOSSIER = 200;
 /** Combien d'identifiants une ligne d'audit garde par liste. */
@@ -339,7 +353,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   },
   {
     name: "send_mail",
-    description: `Send a message from the person's own address, only to addresses of the organisation's own domains. The person approves each send on a card before it leaves. At most ${MAX_DESTINATAIRES} recipients and ${MAX_CORPS_ENVOI} characters of text. No attachment, no blind copy, no forwarding: anybody outside the organisation is written to by the person themselves, from their own mail client.`,
+    description: `Send a message from the person's own address, only to addresses of the organisation's own domains. The person approves each send on a card before it leaves. At most ${MAX_DESTINATAIRES} recipients and ${MAX_CORPS_ENVOI} characters of text. A longer text, such as meeting minutes, is never shortened or split without the person's consent: send a short message with the link to the document filed in Docs, or save it with create_draft (up to ${MAX_CORPS_BROUILLON} characters) for the person to send. No attachment, no blind copy, no forwarding: anybody outside the organisation is written to by the person themselves, from their own mail client.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -573,6 +587,26 @@ function seulement(
   }
 }
 
+/** Le corps d'un envoi ou d'un brouillon ; un envoi trop long dit quoi faire (#1621). */
+function corpsEcrit(
+  args: Record<string, unknown>,
+  outil: "create_draft" | "send_mail",
+): string {
+  const valeur = args.body;
+  if (
+    outil === "send_mail" &&
+    typeof valeur === "string" &&
+    valeur.length > MAX_CORPS_ENVOI
+  )
+    return refuser(corpsTropLong(valeur.length));
+  return texteDe(
+    args,
+    "body",
+    outil === "send_mail" ? MAX_CORPS_ENVOI : MAX_CORPS_BROUILLON,
+    false,
+  );
+}
+
 type Redaction = {
   to: string[];
   cc: string[];
@@ -596,12 +630,7 @@ function redactionDe(
     to: to.map((lue) => lue.adresse),
     cc: cc.map((lue) => lue.adresse),
     subject: texteDe(args, "subject", MAX_SUJET, true),
-    body: texteDe(
-      args,
-      "body",
-      outil === "send_mail" ? MAX_CORPS_ENVOI : MAX_CORPS_BROUILLON,
-      false,
-    ),
+    body: corpsEcrit(args, outil),
     domaines: tous.map((lue) => lue.domaine),
     destinataires: tous.map((lue) => lue.adresse),
   };

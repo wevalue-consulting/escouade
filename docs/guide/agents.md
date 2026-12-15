@@ -3765,6 +3765,12 @@ vous lui parlez : une tâche programmée lancée sans vous ne l'ouvre pas.
   ouvrez Escouade pour vérifier l'adresse et décider. Si le résultat est incertain,
   contrôlez l'envoi auprès de votre messagerie avant de recommencer. Vers une adresse extérieure, vous
   écrivez vous-même depuis votre messagerie. Ni transfert, ni copie cachée, ni pièce jointe.
+  Un envoi porte 2 000 caractères de texte au plus, ce que la carte montre en entier. Un compte
+  rendu plus long n'est pas envoyé, et rien ne vous est soumis. Escouade dit alors au collègue IA de
+  ne pas le raccourcir sans votre accord, et de vous proposer un court message avec le lien du
+  compte rendu déposé dans Docs, ou un brouillon que vous relisez et envoyez depuis votre
+  messagerie (#1621). C'est une consigne qu'il lit : si la carte montre un compte rendu plus court
+  que celui que vous avez relu, refusez.
   Un envoi perd les mêmes barres
   obliques qu'un brouillon, avant la carte : la carte montre le message tel que vos destinataires le
   recevront (#412 ; jusque-là, un envoi les gardait).
