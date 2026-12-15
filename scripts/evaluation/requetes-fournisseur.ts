@@ -192,7 +192,11 @@ function lireLigne(x: unknown) {
  * ses jetons. Une seule requête sans compteur rend les deux sommes de sa classe inconnues (`null`),
  * jamais zéro.
  */
-export function bilan(lignes: readonly unknown[]) {
+export function bilan(
+  lignes: readonly unknown[],
+  // Le numéro de chaque ligne dans le fichier, lignes vides comprises, pour le message d'erreur.
+  numeros: readonly number[] = lignes.map((_, i) => i + 1),
+) {
   const comptes = new Map(
     CLASSES.map((c) => [
       c,
@@ -201,9 +205,8 @@ export function bilan(lignes: readonly unknown[]) {
   );
   lignes.forEach((brute, i) => {
     const ligne = lireLigne(brute);
-    if (!ligne) throw new Error(`Requête ${i + 1} invalide.`);
-    const compte = comptes.get(classer(ligne.chemin, ligne.corps));
-    if (!compte) throw new Error(`Requête ${i + 1} invalide.`);
+    const compte = ligne && comptes.get(classer(ligne.chemin, ligne.corps));
+    if (!ligne || !compte) throw new Error(`Ligne ${numeros[i]} invalide.`);
     compte.requetes += 1;
     if (!ligne.usage) compte.sans_mesure += 1;
     else {
@@ -237,23 +240,24 @@ export function bilan(lignes: readonly unknown[]) {
 
 if (import.meta.main) {
   try {
-    const lignes = (await Bun.stdin.text())
+    const nonVides = (await Bun.stdin.text())
       .split("\n")
       .map((ligne, i) => ({ ligne: ligne.trim(), numero: i + 1 }))
-      .filter(({ ligne }) => ligne !== "")
-      .map(({ ligne, numero }) => {
-        try {
-          return JSON.parse(ligne) as unknown;
-        } catch {
-          throw new Error(`Ligne ${numero} illisible.`);
-        }
-      });
-    console.log(JSON.stringify(bilan(lignes), null, 2));
+      .filter(({ ligne }) => ligne !== "");
+    const lignes = nonVides.map(({ ligne, numero }) => {
+      try {
+        return JSON.parse(ligne) as unknown;
+      } catch {
+        throw new Error(`Ligne ${numero} illisible.`);
+      }
+    });
+    const numeros = nonVides.map(({ numero }) => numero);
+    console.log(JSON.stringify(bilan(lignes, numeros), null, 2));
   } catch (erreur) {
-    // Seul un numéro sort, jamais le contenu. « Requête » compte les lignes non vides.
+    // Seul le numéro de la ligne sort, jamais son contenu.
     const message = erreur instanceof Error ? erreur.message : "";
     console.error(
-      /^(Ligne \d+ illisible|Requête \d+ invalide)\.$/.test(message)
+      /^Ligne \d+ (illisible|invalide)\.$/.test(message)
         ? `Journal refusé. ${message}`
         : "Journal refusé.",
     );

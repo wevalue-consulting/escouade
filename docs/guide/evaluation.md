@@ -452,6 +452,12 @@ désigner un tour précis dans un sujet réutilisé. Ne pas ajouter ces appels a
 `appels_modele` du tour, pas plus que les autres appels annexes (plus bas, « Les appels
 au modèle hors du tour »). Seul le fournisseur peut confirmer la facturation.
 
+Dans `tarifs`, la première case vaut pour le réglage 1, et ainsi de suite. Saisir un objet
+avec les trois prix `entree`, `sortie`, `cache` en dollars par million de jetons, ou garder
+`null` si le tarif est inconnu ou si plusieurs tarifs interviennent. Un cache inconnu
+fait compter toute l'entrée au tarif plein. `couts_sans_remise` signale le nombre de ces
+estimations.
+
 ### Compter les appels d'une demande et de ses reprises
 
 Sur une petite instance de test réservée au passage, on peut contrôler la somme précédente.
@@ -584,7 +590,7 @@ fournisseur, à l'adresse `OPENAI_BASE_URL` du banc, et vient avec la campagne s
 réel. Le journal contient les demandes et les pièces du passage : le garder dans le dossier
 privé des résultats, comme le plan, et ne jamais le joindre au bilan. Le relevé, lui, ne
 restitue ni texte ni identifiant. Une ligne mal formée fait refuser tout le journal, avec
-son seul numéro.
+son seul numéro dans le fichier.
 
 | Classe | Comment la requête se reconnaît |
 | --- | --- |
@@ -593,7 +599,7 @@ son seul numéro.
 | `hors_demande` | La consigne de l'analyse d'apprentissage ou du résumé vocal, sous la même forme que le titre |
 | `vecteurs` | La route `/embeddings` |
 | `tour` | Toute autre requête qui porte une consigne système : celle du collègue, consultations comprises |
-| `inconnu` | Le reste : un appel de l'administration, une autre route, un corps illisible |
+| `inconnu` | Le reste : un appel de l'administration, une autre route comme la lecture du catalogue des modèles (`GET /models`), un corps illisible |
 
 La forme décide avant le texte. Une personne peut citer la première ligne d'une consigne,
 mais son tour porte toujours la consigne de son collègue : il reste un `tour`. Le test
@@ -612,17 +618,13 @@ le bilan ainsi :
   dit qu'un appel du tour a échappé au produit, ou qu'une requête d'une autre demande est
   passée par le journal.
 - `titre` se compare à `entree_titre_a_part` et `sortie_titre_a_part`.
-- `hors_demande` et `inconnu` ne devraient rien compter sur un banc réservé au passage.
-  Sinon, une analyse d'apprentissage ou un geste d'administration a tourné pendant la mesure,
-  ou une requête a une forme que le relevé ne connaît pas : ne pas la ranger dans le tour.
+- `hors_demande` ne devrait rien compter sur un banc réservé au passage, ni `inconnu` en
+  dehors de la lecture du catalogue des modèles. Celle-ci part au démarrage, puis de temps
+  en temps, sans jetons : elle laisse les sommes d'`inconnu` à `null`. Sinon, une analyse
+  d'apprentissage ou un geste d'administration a tourné pendant la mesure, ou une requête a
+  une forme que le relevé ne connaît pas : ne pas la ranger dans le tour.
 - L'OCR et la dictée partent à d'autres adresses (`OCR_BASE_URL`, `TRANSCRIPTION_BASE_URL`).
   Un enregistreur placé à `OPENAI_BASE_URL` ne les voit pas.
-
-Dans `tarifs`, la première case vaut pour le réglage 1, et ainsi de suite. Saisir un objet
-avec les trois prix `entree`, `sortie`, `cache` en dollars par million de jetons, ou garder
-`null` si le tarif est inconnu ou si plusieurs tarifs interviennent. Un cache inconnu
-fait compter toute l'entrée au tarif plein. `couts_sans_remise` signale le nombre de ces
-estimations.
 
 ### Lire le bilan
 

@@ -315,6 +315,38 @@ test("sans consigne connue ni consigne système, la requête reste inconnue", ()
   expect(classer("/v1/chat/completions", { messages: "privé" })).toBe(
     "inconnu",
   );
+  // Un seul message qui n'est pas de la personne n'est pas un appel du serveur.
+  expect(
+    classer("/v1/chat/completions", {
+      messages: [{ role: "assistant", content: premieresLignes[0] }],
+    }),
+  ).toBe("inconnu");
+  // Une consigne système vide n'est pas celle d'un collègue.
+  expect(
+    classer("/v1/chat/completions", {
+      messages: [
+        { role: "system", content: "" },
+        { role: "user", content: "privé" },
+      ],
+    }),
+  ).toBe("inconnu");
+  // Deux consignes, dont la première est celle du titre : ce n'est pas le titreur.
+  expect(
+    classer("/v1/chat/completions", {
+      messages: [
+        { role: "system", content: `${premieresLignes[3]}privé` },
+        { role: "developer", content: "privé-consigne du collègue" },
+        { role: "user", content: "privé" },
+      ],
+    }),
+  ).toBe("tour");
+  // Responses accepte aussi une entrée en chaîne.
+  expect(
+    classer("/v1/responses", {
+      instructions: "privé-consigne",
+      input: `${premieresLignes[0]}privé`,
+    }),
+  ).toBe("tour");
   // Les vecteurs de la mémoire se reconnaissent à leur route.
   expect(
     classer("https://modele.invalid/v1/embeddings/", { input: "privé" }),
@@ -416,6 +448,7 @@ test("une ligne mal formée est refusée, sans recopier son contenu", () => {
     { ...bonne, prive: "privé" },
     { ...bonne, chemin: "" },
     { ...bonne, chemin: 3 },
+    { ...bonne, chemin: `/${"v".repeat(2048)}` },
     { ...bonne, usage: { entree: -1, sortie: 0 } },
     { ...bonne, usage: { entree: 1.5, sortie: 0 } },
     { ...bonne, usage: { entree: "1", sortie: 0 } },
@@ -423,7 +456,7 @@ test("une ligne mal formée est refusée, sans recopier son contenu", () => {
     { ...bonne, usage: { entree: 1, sortie: 1, cache: 1 } },
     { ...bonne, usage: 3 },
   ])
-    expect(() => bilan([bonne, mauvaise])).toThrow(/^Requête 2 invalide\.$/);
+    expect(() => bilan([bonne, mauvaise])).toThrow(/^Ligne 2 invalide\.$/);
 });
 
 test("la commande rend le bilan, et refuse un journal illisible sans le recopier", () => {
@@ -458,7 +491,8 @@ test("la commande rend le bilan, et refuse un journal illisible sans le recopier
     `${journal}\n${JSON.stringify({ chemin: "privé", usage: 1 })}`,
   );
   expect(invalide.exitCode).toBe(1);
+  // Le numéro est celui de la ligne du fichier, lignes vides comprises.
   expect(invalide.stderr.toString().trim()).toBe(
-    "Journal refusé. Requête 3 invalide.",
+    "Journal refusé. Ligne 4 invalide.",
   );
 });
