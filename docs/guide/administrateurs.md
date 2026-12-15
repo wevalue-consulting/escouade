@@ -2281,6 +2281,17 @@ Le formulaire demande directement l'adresse de l'agent et sa clé éventuelle. L
 d'OpenBot (CrewAI, LangChain, Google ADK…) n'est plus proposée : Escouade ne livre aucun de leurs
 conteneurs.
 
+Un collègue IA à une adresse appelle les outils que vous lui accordez en rappelant Escouade. Un
+agent externe rappelle avec son propre jeton de rappel, émis sur sa page, ou avec le jeton du
+déploiement (`AGENT_TOOL_TOKEN`). Le collègue distant que le déploiement fait tourner lui-même
+(`MANAGED_AGENT_AG_UI_URL`) n'a pas de jeton propre : il rappelle avec `AGENT_TOOL_TOKEN` seulement,
+à définir dans `.env`. Sans jeton, chaque appel est refusé, et la page de l'outil
+(**Administration → Applications**, l'application, puis l'outil) le dit sur la ligne du collègue
+IA. Un collègue IA sans adresse tourne dans le serveur d'Escouade même et y appelle ses
+outils sans rappel : il n'a besoin d'aucun jeton, et la même ligne dit « Peut appeler cet outil »
+dès que vous lui accordez l'outil. Sur un déploiement sans `MANAGED_AGENT_AG_UI_URL`, c'est le cas
+de tout collègue IA créé sans adresse.
+
 ## Une équipe de collègues IA
 
 **Disponible** ([#82](https://github.com/wevalue-consulting/escouade/issues/82)). Un collègue IA
