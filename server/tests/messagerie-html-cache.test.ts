@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
-import type { MailParser } from "mailparser";
+import { type MailParser, simpleParser } from "mailparser";
 import {
   callTool,
   lireSource,
@@ -338,6 +338,46 @@ describe("retirerLeCache : le style lu selon les règles de CSS", () => {
     expect(reste('<div hidden>a</div x="y"')).toBe("");
   });
 
+  /*
+   * Seconde revue de la PR 1604 : après TOUTE balise fermante (gardée, inconnue), htmlparser2 place
+   * le début de ce qui suit à la fin de son nom. La plage retirée juste après commençait au milieu de
+   * la fermeture, laissait `</b ` collé à la suite, et `html-to-text` relisait le tout jusqu'au
+   * premier `>`, dans un `title` plus loin : son `<img alt=…>` arrivait au modèle.
+   */
+  test("une plage retirée ne commence jamais au milieu d'une fermeture gardée", async () => {
+    const texteDe = async (html: string) =>
+      (
+        await lireSource(
+          Buffer.from(`Content-Type: text/html; charset=utf-8\r\n\r\n${html}`),
+        )
+      ).texte;
+    const piege = `<i title="><img alt=${SECRET}>">vu2</i>`;
+    const cas = {
+      "fermeture gardée suivie d'une espace": `<b>vu</b ><span hidden>caché</span>${piege}`,
+      "fermeture gardée avec un attribut": `<b>vu</b x><span style="display:none">caché</span>${piege}`,
+      "fermeture inconnue": `<p>vu</zz x><span style="display:none">caché</span>${piege}</p>`,
+      "plage de texte sous visibility:hidden": `<span style="visibility:hidden"><b style="visibility:visible">vu</b x>caché</span>${piege}`,
+      "tabulation et saut de ligne": `<b>vu</b\t\n><span hidden>caché</span>${piege}`,
+      "fermeture de <p> fabriquée sous visibility:hidden": `<div style="visibility:hidden">caché</p title="<img alt=${SECRET}>"></div><p>vu</p>`,
+      "fermeture de <br> fabriquée sous visibility:hidden": `<div style="visibility:hidden">caché</br title="<img alt=${SECRET}>"></div><p>vu</p>`,
+    };
+    for (const [nom, html] of Object.entries(cas)) {
+      const lu = await texteDe(html);
+      expect({ nom, secret: lu.includes(SECRET) }).toEqual({
+        nom,
+        secret: false,
+      });
+      expect({ nom, cache: lu.includes("caché") }).toEqual({
+        nom,
+        cache: false,
+      });
+      expect({ nom, vu: lu.includes("vu") }).toEqual({ nom, vu: true });
+    }
+    expect(reste(`<b>vu</b ><span hidden>caché</span>${piege}`)).toBe(
+      `<b>vu</b >${piege}`,
+    );
+  });
+
   test("au-delà de la profondeur de mailparser : rendu tel quel, et mailparser refuse", async () => {
     const profond = `<div hidden>${SECRET}${"<b>".repeat(PROFONDEUR_MAX)}x</div>`;
     expect(retirerLeCache(profond)).toEqual({ html: profond, retire: false });
@@ -372,6 +412,78 @@ describe("le temps, sur quelques Mo de HTML", () => {
       expect(performance.now() - debut).toBeLessThan(5_000);
     });
   }
+});
+
+/*
+ * Seconde revue de la PR 1604 : un tirage de HTML mal formés, à graine fixe pour être reproductible.
+ * Chaque mot y est unique (`m12`, `s13`). Le texte que mailparser tire du HTML nettoyé ne doit porter
+ * aucun mot que la conversion du HTML d'origine ne lisait pas : retirer ne doit jamais faire LIRE
+ * quelque chose de nouveau. (L'inverse, un mot visible perdu, est permis : c'est ce que l'on retire,
+ * et les écarts de htmlparser2 dits dans le module.)
+ */
+test("un tirage de HTML : le retrait ne fait jamais lire un mot de plus", async () => {
+  let graine = 1597;
+  /** mulberry32 : un tirage reproductible, sans dépendance. */
+  const hasard = () => {
+    graine = (graine + 0x6d2b79f5) | 0;
+    let t = Math.imul(graine ^ (graine >>> 15), 1 | graine);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  let numero = 0;
+  const mot = (prefixe: string) => `${prefixe}${numero++}`;
+  const morceaux: (() => string)[] = [
+    () => ` ${mot("m")} `,
+    () => ` ${mot("m")} `,
+    () => `<i title="><img alt=${mot("s")}>">`,
+    () => `<img alt="${mot("a")}">`,
+    () => "<b>",
+    () => "</b>",
+    () => "</b >",
+    () => "</b x>",
+    () => "</b\t>",
+    () => "</b/>",
+    () => "</zz y>",
+    () => "</p q>",
+    () => "</br z>",
+    () => "</span>",
+    () => "</div>",
+    () => "</i>",
+    () => "<p>",
+    () => "<div>",
+    () => "<br>",
+    () => "<span hidden>",
+    () => '<span style="display:none">',
+    () => '<div style="visibility:hidden">',
+    () => '<b style="visibility:visible">',
+    () => "<!-- </div> > -->",
+    () => "<![CDATA[ > ]]>",
+    () => "<svg>",
+    () => "<g/>",
+    () => "</svg>",
+    () => `<script>${mot("x")}</script>`,
+    () => `<style>${mot("x")}</style>`,
+    () => `<template>${mot("x")}</template>`,
+  ];
+  // Sans `\b` : deux mots collés par la conversion (`x226a227`) restent deux mots.
+  const mots = (texte: string) => new Set(texte.match(/[msax]\d+/g) ?? []);
+  const lire = async (html: string) =>
+    (
+      await simpleParser(
+        Buffer.from(`Content-Type: text/html; charset=utf-8\r\n\r\n${html}`),
+      )
+    ).text ?? "";
+  const lusEnPlus: string[] = [];
+  for (let tirage = 0; tirage < 3_000; tirage++) {
+    let html = "";
+    const longueur = 4 + Math.floor(hasard() * 16);
+    for (let i = 0; i < longueur; i++)
+      html += morceaux[Math.floor(hasard() * morceaux.length)]?.() ?? "";
+    const avant = mots(await lire(html));
+    for (const lu of mots(await lire(retirerLeCache(html).html)))
+      if (!avant.has(lu)) lusEnPlus.push(`${lu} dans ${html}`);
+  }
+  expect(lusEnPlus).toEqual([]);
 });
 
 /*

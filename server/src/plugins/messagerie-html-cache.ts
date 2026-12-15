@@ -35,7 +35,9 @@ import { Parser } from "htmlparser2";
  * l'écran peut encore être lu : `<p><font style="display:none">x</p><p>texte</p>` (le navigateur
  * rouvre le `<font>` caché dans le second `<p>`), `<div style="display:none">a</ div>texte` (`</ div>`
  * est un commentaire pour le navigateur, le `<div>` reste ouvert). Et l'inverse, plus rare, retire
- * un texte visible : `</div/>` laisse le `<div>` ouvert pour htmlparser2 jusqu'à la fin. Une règle
+ * un texte visible, que htmlparser2 croit encore dans l'élément caché : `</div/>` ou
+ * `</span/x="…">` ne le ferment pas pour lui, et dans `<math><mi style="display:none"/>vu</math>`,
+ * il ignore le `/>` d'un `<mi>` (un point d'intégration HTML), que le navigateur ferme. Une règle
  * d'un `<style>` contourne de toute façon le filtre plus simplement : il retire le cas courant, il
  * n'est pas un rendu.
  *
@@ -194,6 +196,31 @@ function finDeFermeture(html: string, finDuNom: number): number {
   return chevron < 0 ? html.length : chevron + 1;
 }
 
+/**
+ * htmlparser2, dont les positions ne coupent jamais une balise fermante (revue de la PR 1604).
+ *
+ * Après TOUTE balise fermante, connue ou non, gardée ou non (`</b x>`, `</zz x>`), htmlparser2
+ * 10.1.0 place `startIndex` juste après le NOM (`Parser.onclosetag` : `endIndex + 1`), alors que le
+ * tokenizer saute jusqu'au premier `>`. Le texte ou la balise qui suit commençait donc, pour nous,
+ * au milieu de la fermeture : la plage retirée laissait `</b ` collé au reste, et `html-to-text`
+ * le relisait jusqu'au premier `>`, parfois dans la valeur d'un attribut plus loin, d'où il tirait
+ * un `alt` que personne ne voyait. Ici, `startIndex` est remis sur le vrai bout de la fermeture,
+ * après que htmlparser2 a fini de la traiter (et rappelé nos fonctions).
+ */
+class AnalyseurBorne extends Parser {
+  readonly #html: string;
+
+  constructor(html: string, rappels: ConstructorParameters<typeof Parser>[0]) {
+    super(rappels);
+    this.#html = html;
+  }
+
+  override onclosetag(debut: number, finDuNom: number): void {
+    super.onclosetag(debut, finDuNom);
+    this.startIndex = finDeFermeture(this.#html, finDuNom);
+  }
+}
+
 type Cadre = {
   /** Fin (exclue) de la balise ouvrante. */
   finOuverture: number;
@@ -232,7 +259,7 @@ export function retirerLeCache(html: string): SansCache {
   const signaler = (texte: string | undefined) => {
     if (!racineMuette && texte !== undefined && /\S/.test(texte)) retire = true;
   };
-  const analyseur: Parser = new Parser({
+  const analyseur: AnalyseurBorne = new AnalyseurBorne(html, {
     onopentag(nom, attributs) {
       if (pile.length + 1 > PROFONDEUR_MAX) {
         tropProfond = true;
@@ -241,6 +268,8 @@ export function retirerLeCache(html: string): SansCache {
         return;
       }
       const debut = analyseur.startIndex;
+      // Un `<p>` ou un `<br>` que htmlparser2 fabrique d'une fermeture (`</p x>`) finit au nom ;
+      // sa fermeture, explicite, est retirée jusqu'au `>` avec lui (`onclosetag`).
       const finOuverture = analyseur.endIndex + 1;
       const parent = pile.at(-1);
       const visibleParent = parent?.visible ?? true;
