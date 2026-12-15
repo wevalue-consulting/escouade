@@ -536,8 +536,10 @@ export function appAccessMethods(context: StoreContext) {
   /**
    * Escouade (#597) : ce qu'un collègue IA tient d'une application, rangé en lectures et en
    * écritures, pour la ligne du registre d'une demande satisfaite. `rowIds` sont toutes les lignes
-   * de l'application. Une action se range comme la validation la range (`appTools`) ; une action
-   * dont l'outil n'est plus listé compte comme une écriture, comme pour {@link classifyTool}.
+   * de l'application. Une action se range comme l'accord en un geste la range (`appTools`) ; une
+   * action dont l'outil n'est plus listé compte comme une écriture, comme pour {@link classifyTool}.
+   * Escouade (#887) : comme `appTools`, une lecture qu'un administrateur a confirmée y reste une
+   * écriture, plus strict que l'appel.
    */
   async function heldActions(
     agentId: string,

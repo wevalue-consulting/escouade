@@ -38,6 +38,8 @@ import {
 import { createPluginRoutes } from "../src/plugins/routes";
 import { createPluginStore } from "../src/plugins/store";
 import { readWhatIfVocabulary } from "../src/what-if";
+import { checkRuleRows } from "../src/approvals/rule-check";
+import { loadRuleVocabulary } from "../src/approvals/rule-vocabulary";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 
 /**
@@ -326,6 +328,19 @@ describe("un outil confirmé en lecture par un administrateur", () => {
     const tools = apps.find((app) => app.id === SERVER)?.tools ?? [];
     expect(tools.find((tool) => tool.name === RECHERCHER)?.effect).toBe("read");
     expect(tools.find((tool) => tool.name === ECRIRE)?.effect).toBe("write");
+    // Et l'assistant qui écrit les règles le voit en lecture : une règle sur ses lectures se pose.
+    const vocabulary = await loadRuleVocabulary(database);
+    const rule = {
+      botId: "*",
+      toolRef: `${SERVER}/${RECHERCHER}`,
+      effect: "read",
+      scope: "*",
+      behaviour: "ask" as const,
+    };
+    expect(checkRuleRows([rule], vocabulary)).toEqual({ ok: true });
+    expect(checkRuleRows([{ ...rule, effect: "write" }], vocabulary).ok).toBe(
+      false,
+    );
   });
 
   test("est inscrit au registre, avec qui l'a confirmé", async () => {
@@ -337,6 +352,8 @@ describe("un outil confirmé en lecture par un administrateur", () => {
       actor: ADMIN_EMAIL,
       server: SERVER,
       tool: RECHERCHER,
+      // Quelle version de l'outil a été confirmée.
+      fingerprint: (await toolOf(RECHERCHER)).confirmationDeLecture?.empreinte,
     });
   });
 

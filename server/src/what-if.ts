@@ -53,12 +53,8 @@ import {
   users,
 } from "./db/schema";
 import { catalogueEntry, classifyTool } from "./plugins/catalogue";
-import { lectureConfirmeeTient } from "./plugins/lecture-confirmee";
 import { initiatorFromColumns } from "./plugins/plugin-store/call-policy";
-import {
-  lecturesEnregistrees,
-  outilRelu,
-} from "./plugins/plugin-store/lectures-confirmees";
+import { lecturesQuiTiennent } from "./plugins/plugin-store/lectures-confirmees";
 import { UNATTRIBUTED_ACTOR } from "./plugins/plugin-store/model";
 import {
   type ModelAnswerSchema,
@@ -105,35 +101,21 @@ export async function readWhatIfVocabulary(
       // The groups the Permissions page lists: written onto people by SCIM, or provisioned.
       createEnterpriseStore(database).groups(),
       database
-        .select({
-          id: mcpServers.id,
-          title: mcpServers.title,
-          url: mcpServers.url,
-          provenance: mcpServers.provenance,
-        })
+        .select({ id: mcpServers.id, title: mcpServers.title })
         .from(mcpServers)
         .orderBy(asc(mcpServers.title), asc(mcpServers.id)),
       database
-        .select({ server: mcpTools.serverId, ...outilRelu })
+        .select({
+          server: mcpTools.serverId,
+          name: mcpTools.name,
+          effect: mcpTools.effect,
+          destructive: mcpTools.destructive,
+        })
         .from(mcpTools)
         .orderBy(asc(mcpTools.serverId), asc(mcpTools.name)),
-      // Escouade (#887) : les confirmations de lecture, pour juger un outil comme `callTool` le juge.
-      lecturesEnregistrees(database),
+      // Escouade (#887) : les lectures confirmées, pour juger un outil comme `callTool` le juge.
+      lecturesQuiTiennent(database),
     ]);
-  const serveurs = new Map(serverRows.map((row) => [row.id, row]));
-  // Escouade (#887) : un outil d'un serveur ajouté par adresse qu'un administrateur a confirmé en lecture.
-  const lectureConfirmeeDe = (row: (typeof toolRows)[number]) => {
-    const serveur = serveurs.get(row.server);
-    return (
-      serveur !== undefined &&
-      lectureConfirmeeTient(
-        confirmees.get(`${row.server}/${row.name}`),
-        catalogueEntry(row.server),
-        serveur,
-        row,
-      )
-    );
-  };
   const toolsByServer = new Map<
     string,
     WhatIfVocabulary["apps"][number]["tools"]
@@ -149,7 +131,7 @@ export async function readWhatIfVocabulary(
           row.name,
           true,
           row.effect,
-          lectureConfirmeeDe(row),
+          confirmees.has(`${row.server}/${row.name}`),
         ),
         destructive: row.destructive,
       },

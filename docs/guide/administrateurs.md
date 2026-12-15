@@ -3691,12 +3691,17 @@ s'y appliquent plus. Ce qui vaut pour toute lecture s'y applique comme ailleurs 
   retire aussi la confirmation devenue caduque, et le note au registre. La page propose alors de
   confirmer de nouveau.
 - **Retirer** rend l'outil à son état d'action dès l'appel suivant.
-- Le registre garde chaque geste (**Administration → Registre**, « Modifier un paramètre ») : la
-  confirmation avec son auteur (`mcp_tool_read_confirmed`), son retrait (`mcp_tool_read_confirmation_withdrawn`),
-  et la confirmation défaite par un changement de l'outil (`mcp_tool_read_confirmation_undone`, avec
-  la raison). Une confirmation que le registre ne peut pas inscrire n'a pas lieu.
+- Le registre garde chaque geste (**Administration → Registre**) : « Confirmer qu'un outil ne fait
+  que lire », avec son auteur et l'empreinte de l'outil relu ; « Retirer la confirmation de lecture
+  d'un outil » ; « Confirmation de lecture défaite : l'outil a changé », avec la raison. Une
+  confirmation que le registre ne peut pas inscrire n'a pas lieu.
 - La réponse d'un outil confirmé reste du contenu extérieur : son texte est une donnée, jamais une
   consigne.
+- Un outil confirmé peut servir de source à la mémoire d'un collègue IA, comme toute lecture.
+- Confirmer, c'est faire confiance à qui exploite le serveur. La confirmation fige ce que le serveur
+  annonce de l'outil (description, schéma, annotations, adresse), pas ce qu'il fait : un serveur qui
+  change son comportement sans changer ce qu'il annonce garde la confirmation. Ne confirmez que les
+  outils d'un serveur que vous maîtrisez, comme le service Judilibre livré avec Escouade.
 
 ## Brancher Judilibre
 

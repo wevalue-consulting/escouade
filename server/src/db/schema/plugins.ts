@@ -322,7 +322,10 @@ export const mcpTools = pgTable(
      * first exactly as it did, because a hint from a server nobody reviewed is not believed there.
      * A check-in reads it, and only for an app the person connected with their own account, where
      * the tool's own read-only label is what decides whether a background run may call it. See
-     * `labelledRead` in `plugins/catalogue.ts`.
+     * `labelledRead` in `plugins/catalogue.ts`. Escouade (#887) : elle est aussi la condition d'une
+     * confirmation de lecture par un administrateur, sur un serveur ajouté par adresse
+     * (`plugins/lecture-confirmee.ts`) : sans elle, rien ne se confirme ; avec elle, c'est la
+     * confirmation qui change la réponse de la conversation, pas cette colonne.
      *
      * `false` for an action nothing said about, and for rows listed before this column existed: an
      * app is re-read on its next refresh.

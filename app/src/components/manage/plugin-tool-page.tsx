@@ -469,8 +469,8 @@ function ReadConfirmationRow({
           </ItemTitle>
           <ItemDescription>
             {t(
-              `Le serveur le déclare en lecture seule, mais ${PRODUCT} ne croit pas sur parole une application ajoutée par adresse : ses appels demandent une validation. Relisez sa description et le schéma de ses arguments. Une fois confirmé, il s'appelle sans carte, et la confirmation est inscrite au registre.`,
-              `The server says it's read-only, but ${PRODUCT} doesn't take an app added by address at its word: its calls ask for approval. Review its description and argument schema. Once confirmed, it's called without a card, and the confirmation is written to the audit log.`,
+              `Le serveur le déclare en lecture seule, mais ${PRODUCT} ne croit pas sur parole une application ajoutée par adresse : l'outil compte comme une action, qui ouvre une carte de validation. Relisez sa description et le schéma de ses arguments. Une fois confirmé, il s'appelle sans carte, et la confirmation est inscrite au registre.`,
+              `The server says it's read-only, but ${PRODUCT} doesn't take an app added by address at its word: the tool counts as an action, which opens an approval card. Review its description and argument schema. Once confirmed, it's called without a card, and the confirmation is written to the audit log.`,
             )}
           </ItemDescription>
         </ItemContent>
@@ -500,12 +500,12 @@ function ReadConfirmationRow({
         <ItemDescription>
           {confirmation.etat === "destructive"
             ? t(
-                "Le serveur déclare que cet outil détruit ou modifie quelque chose : il reste une écriture, et ses appels demandent une validation.",
-                "The server says this tool destroys or changes something: it stays a write, and its calls ask for approval.",
+                "Le serveur déclare que cet outil détruit ou modifie quelque chose : il reste une action, qui ouvre une carte de validation.",
+                "The server says this tool destroys or changes something: it stays an action, which opens an approval card.",
               )
             : t(
-                "Le serveur ne déclare pas cet outil en lecture seule : il reste une écriture, et ses appels demandent une validation.",
-                "The server doesn't say this tool is read-only: it stays a write, and its calls ask for approval.",
+                "Le serveur ne déclare pas cet outil en lecture seule : il reste une action, qui ouvre une carte de validation.",
+                "The server doesn't say this tool is read-only: it stays an action, which opens an approval card.",
               )}
         </ItemDescription>
       </ItemContent>

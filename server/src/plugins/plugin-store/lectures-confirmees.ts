@@ -10,7 +10,7 @@
  * - **Retirer** une confirmation, à la main ou parce que l'outil a changé, est un geste d'arrêt : il
  *   se fait même quand le registre est en panne, et sa ligne s'écrit après, au mieux.
  */
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { AuditStore } from "../../audit";
 import type { Database } from "../../db/client";
 import { reasonWithoutStatement } from "../../db/query-failure";
@@ -66,6 +66,52 @@ export async function lecturesEnregistrees(
     if (lue) lues.set(row.key.slice(PREFIXE_LECTURE_CONFIRMEE.length), lue);
   }
   return lues;
+}
+
+/**
+ * Les refs `<serveur>/<outil>` dont la confirmation tient, pour un lecteur qui classe tous les outils
+ * de l'instance d'un coup (« Que se passerait-il si… », le vocabulaire des règles). Ne relit que les
+ * outils des serveurs qui ont une confirmation : rien de plus qu'une lecture quand il n'y en a pas.
+ */
+export async function lecturesQuiTiennent(
+  database: Database,
+): Promise<Set<string>> {
+  const enregistrees = await lecturesEnregistrees(database);
+  if (enregistrees.size === 0) return new Set();
+  const serverIds = [
+    ...new Set([...enregistrees.keys()].map((ref) => ref.split("/")[0] ?? "")),
+  ];
+  const [serveurs, outils] = await Promise.all([
+    database
+      .select({
+        id: mcpServers.id,
+        url: mcpServers.url,
+        provenance: mcpServers.provenance,
+      })
+      .from(mcpServers)
+      .where(inArray(mcpServers.id, serverIds)),
+    database
+      .select({ serverId: mcpTools.serverId, ...outilRelu })
+      .from(mcpTools)
+      .where(inArray(mcpTools.serverId, serverIds)),
+  ]);
+  const parId = new Map(serveurs.map((serveur) => [serveur.id, serveur]));
+  const tiennent = new Set<string>();
+  for (const outil of outils) {
+    const ref = `${outil.serverId}/${outil.name}`;
+    const serveur = parId.get(outil.serverId);
+    if (
+      serveur &&
+      lectureConfirmeeTient(
+        enregistrees.get(ref),
+        catalogueEntry(outil.serverId),
+        serveur,
+        outil,
+      )
+    )
+      tiennent.add(ref);
+  }
+  return tiennent;
 }
 
 /**
@@ -218,6 +264,8 @@ async function balayer(
           server: serverId,
           tool: toolName,
           reason: raison,
+          // L'empreinte de la confirmation défaite : celle de la ligne `mcp_tool_read_confirmed`.
+          ...(lue ? { fingerprint: lue.empreinte } : {}),
         },
       },
       {

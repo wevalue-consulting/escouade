@@ -33,7 +33,7 @@ const REFUS_DE_LECTURE: Record<RefusDeLecture, [400 | 404 | 409, string]> = {
   no_server: [404, "Cette application est introuvable."],
   no_tool: [
     404,
-    "Cette application n'a pas d'outil de ce nom. Mettez à jour la liste de ses outils.",
+    "Cette application n'a pas d'outil de ce nom. Actualisez ses outils.",
   ],
   catalogue: [
     400,
