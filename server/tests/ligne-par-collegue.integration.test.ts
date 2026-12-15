@@ -126,11 +126,15 @@ async function createUser(
   return { id, role };
 }
 
-async function createAgent(owner: AgentActor, name = "Albertine") {
+async function createAgent(
+  owner: AgentActor,
+  name = "Albertine",
+  { title = "Courrier", roleDescription = "Répond au courrier." } = {},
+) {
   const profile = await profileStore.create(owner, {
     name,
-    title: "Courrier",
-    roleDescription: "Répond au courrier.",
+    title,
+    roleDescription,
     visibility: "private",
   });
   createdAgentIds.push(profile.id);
@@ -920,6 +924,91 @@ describe("la recherche, sur le serveur", () => {
     expect(
       (await search(admin, word)).colleagues.map((row) => row.agentId),
     ).toEqual([shared]);
+  });
+
+  test("un collègue IA se trouve par un mot de son rôle, après ceux trouvés par leur nom, sans qu'aucune conversation se crée (#1448)", async () => {
+    const owner = await createUser();
+    // Un mot propre au test : un collègue IA public laissé par un autre fichier ne s'y mêle pas.
+    const word = `publies${randomUUID().slice(0, 8)}`;
+    const veille = await createAgent(owner, "Veille", {
+      title: "Veille réglementaire",
+      roleDescription: `Repère les textes ${word} qui concernent le service.`,
+    });
+    const named = await createAgent(owner, `Textes ${word}`);
+    const masque = await createAgent(owner, "Archives", {
+      roleDescription: `Range les textes ${word}\net leurs annexes.`,
+    });
+    await profileStore.setHidden(owner, masque, true);
+
+    const found = await search(owner, `TEXTES ${word.toUpperCase()}`);
+    const ids = found.colleagues.map((row) => row.agentId);
+    // Le nom d'abord, puis les rôles, le masqué compris : chercher, c'est le demander.
+    expect(ids[0]).toBe(named);
+    expect(ids.slice(1).sort()).toEqual([veille, masque].sort());
+    expect(
+      found.colleagues.find((row) => row.agentId === veille),
+    ).toMatchObject({
+      name: "Veille",
+      active: true,
+      currentChannelId: null,
+      title: null,
+    });
+    // Son sous-titre aussi, et un saut de ligne ne sépare pas deux mots du rôle.
+    expect(
+      (await search(owner, "veille reglementaire")).colleagues.map(
+        (row) => row.agentId,
+      ),
+    ).toContain(veille);
+    expect(
+      (await search(owner, `${word} et leurs`)).colleagues.map(
+        (row) => row.agentId,
+      ),
+    ).toEqual([masque]);
+    // Le rôle ne part pas au navigateur, ni dans la recherche ni dans la barre.
+    expect(found.colleagues.some((row) => "role" in row)).toBe(false);
+    // Chercher ne crée rien : le premier envoi crée le sujet, comme depuis la ligne de la barre.
+    const memberships = await database
+      .select({ channelId: channelMemberships.channelId })
+      .from(channelMemberships)
+      .where(eq(channelMemberships.userId, owner.id));
+    expect(memberships).toEqual([]);
+    const subject = await conversation(owner, [veille]);
+    await said(owner, subject.id, null);
+    const row = await rowOf(owner, veille);
+    expect(row).toBeDefined();
+    expect(row && "role" in row).toBe(false);
+  });
+
+  test("la recherche par le rôle garde les droits : ni le privé d'une autre personne, ni un collègue IA dont le partage est retiré, même avec un sujet (#1448)", async () => {
+    const owner = await createUser();
+    const member = await createUser("user", ["relecture"]);
+    const stranger = await createUser();
+    const name = `relu${randomUUID().slice(0, 8)}`;
+    const word = `livrable${randomUUID().slice(0, 8)}`;
+    const shared = await createAgent(owner, `Relecture ${name}`, {
+      roleDescription: `Relit chaque ${word} avant son envoi.`,
+    });
+    await teamBots.publish(owner, shared, {
+      audience: "people",
+      emails: [],
+      groups: ["relecture"],
+    });
+
+    // Partagé avec son groupe : trouvé par son rôle. Le privé d'une autre personne : jamais.
+    expect(
+      (await search(member, word)).colleagues.map((row) => row.agentId),
+    ).toEqual([shared]);
+    expect((await search(stranger, word)).colleagues).toEqual([]);
+
+    // Un sujet, puis le partage retiré : sa ligne reste, en lecture, et se trouve par son nom
+    // (#1421), plus par son rôle.
+    const subject = await conversation(member, [shared]);
+    await said(member, subject.id, null);
+    await teamBots.unpublish(owner, shared);
+    expect((await search(member, word)).colleagues).toEqual([]);
+    expect((await search(member, name)).colleagues).toMatchObject([
+      { agentId: shared, active: false },
+    ]);
   });
 
   test("un signe de la recherche se lit tel quel, et une recherche vide est refusée", async () => {

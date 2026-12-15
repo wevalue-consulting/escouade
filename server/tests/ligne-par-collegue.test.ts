@@ -6,8 +6,9 @@ import {
   type ColleagueFacts,
   type ColleagueProfile,
   colleagueRows,
-  colleaguesNamed,
+  colleaguesFound,
   folded,
+  roleText,
   searchPattern,
 } from "../src/channels/collegues";
 
@@ -331,13 +332,13 @@ describe("la recherche", () => {
   );
 
   test("trouve un collègue IA par son nom, sans casse ni accents", () => {
-    expect(colleaguesNamed(rows, "REDAC").map((row) => row.agentId)).toEqual([
+    expect(colleaguesFound(rows, "REDAC").map((row) => row.agentId)).toEqual([
       "redaction",
     ]);
-    expect(colleaguesNamed(rows, "rédac").map((row) => row.agentId)).toEqual([
+    expect(colleaguesFound(rows, "rédac").map((row) => row.agentId)).toEqual([
       "redaction",
     ]);
-    expect(colleaguesNamed(rows, "  ")).toEqual([]);
+    expect(colleaguesFound(rows, "  ")).toEqual([]);
   });
 
   test("le motif de la base : sans accents, ses signes lus tels quels", () => {
@@ -378,12 +379,137 @@ describe("la recherche", () => {
         ]),
       }),
     );
-    expect(colleaguesNamed(named, "한글").map((row) => row.agentId)).toEqual([
+    expect(colleaguesFound(named, "한글").map((row) => row.agentId)).toEqual([
       "coreen",
     ]);
-    expect(colleaguesNamed(named, "が").map((row) => row.agentId)).toEqual([
+    expect(colleaguesFound(named, "が").map((row) => row.agentId)).toEqual([
       "japonais",
     ]);
-    expect(colleaguesNamed(named, "か")).toEqual([]);
+    expect(colleaguesFound(named, "か")).toEqual([]);
+  });
+});
+
+describe("la recherche par le rôle (#1448)", () => {
+  const VEILLE = roleText(
+    "Veille réglementaire",
+    "Repère les textes publiés qui concernent le service et en fait une synthèse.",
+  );
+
+  test("trouve un collègue IA par un mot de son rôle, sans casse ni accents", () => {
+    const rows = colleagueRows(
+      facts({
+        profiles: new Map([
+          ["veille", profile({ name: "Veille", role: VEILLE })],
+          ["courrier", profile({ name: "Courrier", role: "Réponses" })],
+        ]),
+      }),
+      { withoutSubject: true },
+    );
+    for (const typed of ["textes publiés", "TEXTES PUBLIES", "réglementaire"])
+      expect(colleaguesFound(rows, typed).map((row) => row.agentId)).toEqual([
+        "veille",
+      ]);
+    expect(colleaguesFound(rows, "réunion")).toEqual([]);
+  });
+
+  test("un collègue IA trouvé par son nom passe devant un trouvé par son rôle, même épinglé ou plus récent", () => {
+    const rows = colleagueRows(
+      facts({
+        conversations: [
+          conversation({ id: "r1", agentId: "prepa", recency: at(1) }),
+          conversation({ id: "c1", agentId: "compte-rendu", recency: at(5) }),
+          conversation({ id: "a1", agentId: "agenda", recency: at(90) }),
+        ],
+        profiles: new Map([
+          [
+            "prepa",
+            profile({
+              name: "Préparation",
+              pinned: true,
+              role: "Prépare l'ordre du jour d'une réunion.",
+            }),
+          ],
+          [
+            "compte-rendu",
+            profile({
+              name: "Compte rendu",
+              role: "Rédige le compte rendu d'une réunion.",
+            }),
+          ],
+          [
+            "agenda",
+            profile({ name: "Réunions", role: "Tient l'agenda des réunions." }),
+          ],
+        ]),
+      }),
+    );
+    // Dans la barre : l'épinglé, puis le plus récent.
+    expect(rows.map((row) => row.agentId)).toEqual([
+      "prepa",
+      "compte-rendu",
+      "agenda",
+    ]);
+    // À la recherche : le nom d'abord, une seule fois, puis les rôles dans l'ordre de la barre.
+    expect(colleaguesFound(rows, "reunion").map((row) => row.agentId)).toEqual([
+      "agenda",
+      "prepa",
+      "compte-rendu",
+    ]);
+  });
+
+  test("un collègue IA qu'elle ne peut plus utiliser se trouve par son nom, jamais par son rôle", () => {
+    const rows = colleagueRows(
+      facts({
+        conversations: [conversation({ id: "p1", agentId: "parti" })],
+        profiles: new Map([
+          [
+            "parti",
+            profile({
+              name: "Relecture",
+              active: false,
+              role: "Relit les livrables avant leur envoi.",
+            }),
+          ],
+        ]),
+      }),
+      { includeHidden: true, withoutSubject: true },
+    );
+    expect(
+      colleaguesFound(rows, "relecture").map((row) => row.agentId),
+    ).toEqual(["parti"]);
+    expect(colleaguesFound(rows, "livrables")).toEqual([]);
+  });
+
+  test("le rôle : son sous-titre et ce qu'il fait, sans ce qui le fait tourner, les blancs ramenés à une espace", () => {
+    expect(VEILLE).toBe(
+      "Veille réglementaire Repère les textes publiés qui concernent le service et en fait une synthèse.",
+    );
+    expect(roleText("Suivi", "Tient le suivi\n des   dossiers.")).toBe(
+      "Suivi Tient le suivi des dossiers.",
+    );
+    // La forme que la fiche écrit sans sous-titre, et celle d'un cadre, ne disent pas ce qu'il fait.
+    expect(roleText("Fonctionne avec Escouade", "Répond.")).toBe("Répond.");
+    expect(roleText("Powered by LangChain", "Répond.")).toBe("Répond.");
+    expect(roleText("Everyday life. Powered by Escouade.", "Répond.")).toBe(
+      "Everyday life. Répond.",
+    );
+    const rows = colleagueRows(
+      facts({
+        profiles: new Map([
+          [
+            "ici",
+            profile({
+              name: "Courrier",
+              role: roleText("Fonctionne avec Escouade", "Répond au courrier."),
+            }),
+          ],
+        ]),
+      }),
+      { withoutSubject: true },
+    );
+    expect(colleaguesFound(rows, "fonctionne")).toEqual([]);
+    expect(colleaguesFound(rows, "répond").map((row) => row.agentId)).toEqual([
+      "ici",
+    ]);
   });
 });

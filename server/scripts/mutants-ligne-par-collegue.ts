@@ -4,7 +4,10 @@
  * Mutants de la barre de gauche, une ligne par collègue IA (#506, spec 15 §3) : un collègue IA a sa
  * ligne s'il a au moins une conversation seul avec la personne, ou s'il est épinglé ou assigné et
  * encore là ; masqué, il ne l'a qu'avec un non-lu, mais la recherche le trouve par son nom, comme
- * tout collègue IA qu'elle peut utiliser, même sans sujet, et jamais un autre (#1421) ; la ligne
+ * tout collègue IA qu'elle peut utiliser, même sans sujet, et jamais un autre (#1421) ; par son rôle
+ * aussi, son sous-titre sans ce qui le fait tourner et ce qu'il fait, sans casse ni accents, les
+ * blancs ramenés à une espace, seulement s'il peut encore l'utiliser, après les trouvés par le nom
+ * et une seule fois, sans que le rôle parte au navigateur (#1448) ; la ligne
  * est épinglée si le collègue IA l'est, lui est assigné ou si l'un de ses sujets l'est ; elle dit
  * qu'il travaille si l'un de ses sujets travaille (un tour, un relais), qu'il attend si une
  * validation attend dans l'un d'eux, ses non-lus (un message d'un collègue IA pas encore vu) et
@@ -1116,6 +1119,90 @@ const MUTANTS: Mutant[] = [
     from: "    rows.length === 0 &&\n    groupRows.length === 0;",
     to: "    rows.length === 0;",
     suites: [APP_BARRE],
+  },
+  {
+    name: "le rôle n'est pas cherché (#1448)",
+    group: "recherche",
+    file: REGLES,
+    from: '      folded(row.role ?? "").includes(needle),',
+    to: "      false,",
+    suites: [PUR, BASE],
+  },
+  {
+    name: "le rôle se compare avec sa casse et ses accents (#1448)",
+    group: "recherche",
+    file: REGLES,
+    from: '      folded(row.role ?? "").includes(needle),',
+    to: '      (row.role ?? "").includes(needle),',
+    suites: [PUR, BASE],
+  },
+  {
+    name: "un collègue IA qu'elle ne peut plus utiliser se trouve par son rôle (#1448)",
+    group: "recherche",
+    file: REGLES,
+    from: "      row.active &&\n      !byName.includes(row) &&",
+    to: "      !byName.includes(row) &&",
+    suites: [PUR, BASE],
+  },
+  {
+    name: "un collègue IA trouvé par son nom et son rôle revient deux fois (#1448)",
+    group: "recherche",
+    file: REGLES,
+    from: "      row.active &&\n      !byName.includes(row) &&",
+    to: "      row.active &&",
+    suites: [PUR, BASE],
+  },
+  {
+    name: "le nom ne passe plus devant le rôle (#1448)",
+    group: "recherche",
+    file: REGLES,
+    from: "  return [...byName, ...byRole];",
+    to: "  return rows.filter((row) => byName.includes(row) || byRole.includes(row));",
+    suites: [PUR, BASE],
+  },
+  {
+    name: "le sous-titre n'est pas lu (#1448)",
+    group: "recherche",
+    file: REGLES,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le passage du source, tel qu'il est écrit.
+    from: '  return `${title.replace(RUNS_ON, " ")} ${roleDescription}`',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le passage du source, tel qu'il est écrit.
+    to: "  return `${roleDescription}`",
+    suites: [PUR, BASE],
+  },
+  {
+    name: "ce qui le fait tourner compte dans le rôle (#1448)",
+    group: "recherche",
+    file: REGLES,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le passage du source, tel qu'il est écrit.
+    from: '  return `${title.replace(RUNS_ON, " ")} ${roleDescription}`',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le passage du source, tel qu'il est écrit.
+    to: "  return `${title} ${roleDescription}`",
+    suites: [PUR],
+  },
+  {
+    name: "les blancs du rôle ne sont pas ramenés à une espace (#1448)",
+    group: "recherche",
+    file: REGLES,
+    from: '    .replace(/\\s+/gu, " ")\n',
+    to: "",
+    suites: [PUR, BASE],
+  },
+  {
+    name: "la route ne lit pas le rôle (#1448)",
+    group: "recherche",
+    file: ROUTES,
+    from: "          role: roleText(profile.title, profile.roleDescription),\n",
+    to: "",
+    suites: [BASE],
+  },
+  {
+    name: "le rôle part au navigateur (#1448)",
+    group: "recherche",
+    file: ROUTES,
+    from: "  role: _role,\n",
+    to: "",
+    suites: [BASE],
   },
 ];
 

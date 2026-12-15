@@ -13,7 +13,9 @@
  *   lui est assigné, même sans sujet, s'il est encore là et qu'elle peut l'utiliser. Un collègue IA
  *   masqué dans `/bots` n'en a pas, sauf si l'une de ces conversations a un message non lu.
  * - **Ce que trouve la recherche** (#1421) : en plus, tout collègue IA qu'elle peut utiliser, même
- *   sans sujet ni épingle, et les masqués : ceux que montre Collègues IA (`/bots`).
+ *   sans sujet ni épingle, et les masqués : ceux que montre Collègues IA (`/bots`). Par son nom, ou
+ *   par son rôle (#1448), ce qu'il fait selon sa fiche, s'il peut encore l'utiliser : les trouvés
+ *   par le nom d'abord.
  * - **Épinglée** : le collègue IA est épinglé, lui est assigné, ou l'une de ses conversations l'est.
  * - **Ce qu'elle dit**, tous sujets confondus : il travaille si l'une travaille (un tour en cours,
  *   un relais, une tâche programmée) ; il attend si une validation attend dans l'une d'elles ; les
@@ -47,6 +49,11 @@ export type ColleagueProfile = {
   pinned: boolean;
   hidden: boolean;
   assigned: boolean;
+  /**
+   * Escouade (#1448) : son rôle, pour la recherche (`roleText`). Absent pour un collègue IA qu'elle
+   * ne peut plus utiliser, que la recherche ne trouve que par son nom.
+   */
+  role?: string;
 };
 
 export type ColleagueFacts = {
@@ -84,12 +91,14 @@ export type ColleagueRow = {
   waiting: boolean;
   /** Pour l'ordre seulement. */
   recency: Date | null;
+  /** Escouade (#1448) : pour la recherche seulement, il ne part pas au navigateur. */
+  role?: string;
 };
 
 /**
  * Les lignes, dans l'ordre de la barre. `includeHidden` garde les collègues IA masqués sans non-lu, et
  * `withoutSubject` ceux qu'elle peut utiliser sans sujet ni épingle : la recherche les trouve par
- * leur nom (#1421).
+ * leur nom (#1421) ou leur rôle (#1448).
  */
 export function colleagueRows(
   facts: ColleagueFacts,
@@ -142,6 +151,7 @@ export function colleagueRows(
         (card) => card.botId === agentId && threads.has(card.threadId),
       ),
       recency: latest(conversations.map((c) => c.recency)),
+      role: profile.role,
     });
   }
   return rows.sort(barOrder);
@@ -158,14 +168,43 @@ export function barOrder(left: ColleagueRow, right: ColleagueRow): number {
 
 /**
  * Les lignes dont le nom contient ce texte, sans tenir compte de la casse ni des accents : « redac »
- * trouve « Rédaction ».
+ * trouve « Rédaction ». Escouade (#1448) : puis celles dont le rôle le contient, « textes publiés »
+ * trouve Veille, seulement pour un collègue IA qu'elle peut encore utiliser. Chaque groupe garde
+ * l'ordre de la barre, et un collègue IA trouvé par son nom passe devant un trouvé par son rôle,
+ * même épinglé ou plus récent : on cherche d'abord un nom.
  */
-export function colleaguesNamed(
+export function colleaguesFound(
   rows: readonly ColleagueRow[],
   text: string,
 ): ColleagueRow[] {
   const needle = folded(text);
-  return needle ? rows.filter((row) => folded(row.name).includes(needle)) : [];
+  if (!needle) return [];
+  const byName = rows.filter((row) => folded(row.name).includes(needle));
+  const byRole = rows.filter(
+    (row) =>
+      row.active &&
+      !byName.includes(row) &&
+      folded(row.role ?? "").includes(needle),
+  );
+  return [...byName, ...byRole];
+}
+
+/**
+ * Escouade (#1448) : ce qui part de son sous-titre quand il ne dit que ce qui le fait tourner, la
+ * forme que la fiche « Nouveau collègue IA » écrit (`productSubtitle`) ou celle d'un cadre
+ * (`withCurrentFrameworkNames`) : « fonctionne » ne trouve pas tous les collègues IA créés ici.
+ */
+const RUNS_ON = /(?:Powered by|Fonctionne avec)\s[^.]*\.?/giu;
+
+/**
+ * Escouade (#1448) : le rôle d'un collègue IA, ce que la recherche lit en plus de son nom : son
+ * sous-titre, que montre Collègues IA, et ce qu'il fait, que montre sa fiche. Les blancs ramenés à
+ * une espace : un saut de ligne entre deux mots ne les sépare pas pour la recherche.
+ */
+export function roleText(title: string, roleDescription: string): string {
+  return `${title.replace(RUNS_ON, " ")} ${roleDescription}`
+    .replace(/\s+/gu, " ")
+    .trim();
 }
 
 /**

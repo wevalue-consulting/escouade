@@ -53,9 +53,10 @@ import {
   type ColleagueProfile,
   type ColleagueRow,
   colleagueRows,
-  colleaguesNamed,
+  colleaguesFound,
   folded,
   PLAIN,
+  roleText,
   searchPattern,
 } from "./collegues";
 import {
@@ -926,6 +927,8 @@ export function createChannelStore(
           pinned: profile.pinned,
           hidden: profile.hidden,
           assigned: profile.assignedToMe === true,
+          // Escouade (#1448) : la recherche le trouve aussi par son rôle.
+          role: roleText(profile.title, profile.roleDescription),
         });
       /*
        * Un collègue IA supprimé, ou que la personne ne peut plus utiliser : ses sujets restent, en
@@ -2230,7 +2233,7 @@ export function createChannelRoutes(
 
   /*
    * Escouade (#506, spec 15 §3) : la recherche de la barre de gauche, sur le serveur, au-delà des
-   * lignes chargées : les collègues IA par leur nom, les conversations (sujets et groupes) par leur
+   * lignes chargées : les collègues IA par leur nom, puis par leur rôle (#1448), les conversations (sujets et groupes) par leur
    * titre ou leurs premiers mots, les plus récentes d'abord. Pas le texte des messages (question 13).
    * Avant `/:channelId`, qui lirait « search » comme un identifiant.
    */
@@ -2273,7 +2276,7 @@ export function createChannelRoutes(
         store.list(context.var.actor, { search: text, limit: SEARCH_PAGE }),
       ]);
       return context.json({
-        colleagues: colleaguesNamed(rows, text).map(colleagueRowDto),
+        colleagues: colleaguesFound(rows, text).map(colleagueRowDto),
         channels: page.channels.map((channel) =>
           channelSummaryDto(channel, []),
         ),
@@ -2629,10 +2632,13 @@ function channelSummaryDto(
 
 /**
  * Escouade (#506) : une ligne de la barre telle qu'elle part au navigateur, l'heure en ISO-8601. Ni
- * l'ordre (les lignes arrivent triées) ni le masquage, que la barre n'a pas à savoir.
+ * l'ordre (les lignes arrivent triées) ni le masquage, que la barre n'a pas à savoir. Escouade
+ * (#1448) : ni le rôle, qui ne sert qu'à la recherche, sur le serveur, et que la barre relirait à
+ * chaque passage.
  */
 function colleagueRowDto({
   recency: _recency,
+  role: _role,
   hidden: _hidden,
   ...row
 }: ColleagueRow) {
