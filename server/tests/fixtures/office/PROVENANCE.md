@@ -16,6 +16,8 @@ ceux-ci montrent que la lecture tient sur la forme qu'un logiciel donne à ces f
 | `budget-excel.xlsx` | Microsoft Excel 16 pour Mac (16.115.2) | `office-vrais-fichiers.test.ts` |
 | `presentation-powerpoint.pptx` | Microsoft PowerPoint 16 pour Mac (16.115.3), auteur anonymisé à la main | `office-vrais-fichiers.test.ts` |
 | `presentation-libreoffice.odp` | LibreOffice 26.8.3.1, Impress (macOS, arm64), par une macro | `office-vrais-fichiers.test.ts` |
+| `note-service-word-chiffree.docx`, `budget-excel-chiffre.xlsx`, `presentation-powerpoint-chiffree.pptx` | les trois fichiers Microsoft ci-dessus, chiffrés par msoffcrypto-tool 5.4.2 | `fichier-composite.test.ts`, `office-text.test.ts`, `office-attachments-routes.test.ts`, `microsoft-graph-office.test.ts` |
+| `ancien-textutil.doc` | `textutil` de macOS, format Word 97 binaire | les mêmes |
 
 ## textutil
 
@@ -201,3 +203,23 @@ attributs, dans les présentations comme dans les documents. Pour que LibreOffic
 titre et de corps des cadres (`presentation:class`), chacun porte un style de présentation, et
 chaque page une disposition (`presentation:presentation-page-layout-name`). Sans eux, LibreOffice
 en fait des cadres ordinaires.
+
+## Documents protégés par un mot de passe et ancien format (#1546)
+
+Le 15 décembre 2026. Un document Office protégé par un mot de passe n'est plus une archive ZIP : il
+est rangé dans un fichier composite d'OLE (MS-CFB), sous les flux `EncryptionInfo` et
+`EncryptedPackage` (MS-OFFCRYPTO, chiffrement « Agile », celui de Word, Excel et PowerPoint depuis
+2010). Les trois fichiers chiffrés sont les fichiers Microsoft de ce dossier, chiffrés avec le mot de
+passe fictif `fictif` par msoffcrypto-tool 5.4.2 (MIT), dans un environnement Python à part :
+
+```bash
+msoffcrypto-tool -e -p fictif note-service-word.docx note-service-word-chiffree.docx
+msoffcrypto-tool -e -p fictif budget-excel.xlsx budget-excel-chiffre.xlsx
+msoffcrypto-tool -e -p fictif presentation-powerpoint.pptx presentation-powerpoint-chiffree.pptx
+```
+
+Ils n'ont pas été chiffrés par Word lui-même : la lecture n'en regarde que le répertoire, que les
+deux outils écrivent selon MS-CFB, et les tests construisent aussi des répertoires champ par champ
+(secteurs de 4 096 octets, FAT prolongée par un secteur DIFAT). `ancien-textutil.doc` vient d'une
+page HTML inventée (un titre, un paragraphe), convertie par `textutil -convert doc` : un fichier
+composite sans paquet chiffré, qui doit rester refusé comme ancien format.

@@ -234,8 +234,8 @@ const MUTANTS: Mutant[] = [
     name: "un .csv typé classeur Excel ancien qui n'est pas du texte est refusé comme un .xls",
     group: "pièce jointe",
     file: ROUTE,
-    from: "        (!textFileUnderExcelType(file.type, name) &&\n          claimsToBeLegacyOffice(file.type, name));",
-    to: "        claimsToBeLegacyOffice(file.type, name);",
+    from: "        : !textFileUnderExcelType(file.type, name) &&\n            claimsToBeLegacyOffice(file.type, name)",
+    to: "        : claimsToBeLegacyOffice(file.type, name)",
     suites: [PIECE_ROUTE_SUITE],
   },
   {

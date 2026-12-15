@@ -2040,6 +2040,13 @@ PDF, point par point. Ce qui est propre aux classeurs et aux présentations est 
   sans être décompressée au-delà de la borne. Une entrée chiffrée, une taille ou une somme de contrôle qui ment, deux entrées
   du même nom, plus de 10 000 entrées : refusés. fflate et yauzl ont été écartés (voir l'en-tête du
   fichier).
+- **Un fichier composite d'OLE n'est jamais lu.** L'ancien `.doc`, `.xls` ou `.ppt` binaire, et le
+  `.docx`, `.xlsx` ou `.pptx` protégé par un mot de passe, qu'Office range dans la même enveloppe,
+  sont refusés avant tout processus, sur leur signature. Depuis #1546, le serveur regarde aussi le
+  répertoire de ce fichier (`fichier-composite.ts`) pour dire lequel des deux il refuse : il n'y lit
+  que des entiers à des positions fixes et le nom des entrées, chaque lecture vérifiée contre la
+  taille du fichier, chaque secteur parcouru une fois au plus ; il ne décompresse, ne déchiffre et
+  n'ouvre aucun flux. Un répertoire abîmé ou qui boucle laisse le refus de l'ancien format.
 - **Le XML est lu par htmlparser2** (10.1.0, MIT, déjà dans l'arbre des dépendances, aucun avis de
   sécurité connu au 7 décembre 2026), en flux, sans arbre en mémoire. Aucune déclaration de type de
   document n'est traitée : une entité, interne ou externe, n'est jamais développée (pas de XXE ni

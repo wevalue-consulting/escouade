@@ -691,7 +691,9 @@ Un document est refusé dès que vous le joignez, avec une phrase qui dit pourqu
 - il est dans l'ancien format de Word ou d'Excel (`.doc`, `.xls`), même renommé en `.csv` ou en
   `.txt` : ouvrez-le et enregistrez-le en `.docx` ou en `.odt` (un classeur en `.xlsx` ou en
   `.ods`) ;
-- il est protégé par un mot de passe ;
+- il est protégé par un mot de passe (Word, Excel, PowerPoint ou OpenDocument) : la phrase le dit,
+  sans le confondre avec l'ancien format ; enregistrez-en une copie sans mot de passe. Il en va de
+  même pour un document lu depuis Fichiers, Microsoft 365 ou Google Drive ;
 - il est endommagé, ou ce n'est pas un document Word ni OpenDocument texte ;
 - il dépasse 8 Mo, il est trop volumineux une fois décompressé (plus de 64 Mo), ou sa lecture prend
   plus de 20 secondes.
