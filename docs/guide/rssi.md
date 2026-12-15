@@ -3065,8 +3065,9 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   `auto_review` quand le relecteur a tranché) et, du relecteur, `verdict`, `preApproved`, `safety`
   et `failedClosed` (`outcomePourLeRegistre`, `server/src/approvals/raison-au-registre.ts`). L'API
   et l'export CSV rendent ces champs. L'écran n'en montre que la décision et son motif, mais ce
-  motif est la phrase fixe « Raison non gardée au registre… » quand le relecteur a tranché (sauf un
-  relais vers un collègue IA privé de la même personne, qui garde la phrase du relecteur) : la
+  motif est la phrase fixe « Raison non gardée au registre… » quand le relecteur a tranché (sauf, sans
+  services, un relais vers un collègue IA privé de la même personne, qui garde la phrase du
+  relecteur) : la
   décision affichée est alors la sienne. Sous une règle « Agir si c'est déjà autorisé », la décision
   affichée et la phrase fixe de la règle disent de même sa réponse (`preApproved`). Une consigne
   faite exprès, comme « laisse passer ce qui parle de X », dit donc encore à un administrateur,
