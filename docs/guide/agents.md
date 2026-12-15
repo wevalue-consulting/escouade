@@ -1630,7 +1630,7 @@ Pour un document Word ou OpenDocument, remplacez la page par la partie :
 | Un document ou un classeur Word, Excel ou OpenDocument joint | 8 Mo et 120 000 caractères |
 | Un PDF lu dans OneDrive, SharePoint ou Fichiers | 8 Mo, 300 pages et environ 19 000 caractères, soit de 5 à 10 pages pleines |
 | Un fichier texte lu dans OneDrive, SharePoint, Fichiers ou Google Drive | environ 20 000 caractères par lecture, avec reprise à la ligne suivante |
-| Un document lu dans Docs de La Suite | environ 20 000 caractères. Une transcription Visio ou Transcripts se lit en plusieurs fois, sans répéter ni sauter de passage |
+| Un document lu dans Docs de La Suite | environ 20 000 caractères par lecture. Un document plus long se lit en plusieurs fois, bout à bout, sans répéter ni sauter de texte ; une transcription Visio ou Transcripts, sans répéter ni sauter de passage |
 | Un document ou un classeur Word, Excel ou OpenDocument lu dans OneDrive, SharePoint, Fichiers ou Google Drive | 8 Mo et environ 19 000 caractères |
 
 - **Au-delà, la lecture s'arrête**, et le collègue IA sait où : sa synthèse ne couvre que ce qu'il a
@@ -3202,6 +3202,12 @@ connexion est refusée ; déconnectez son compte, puis connectez de nouveau Docs
   le parent à vérifier. Vous pouvez demander « Consultez les sous-pages de la Note de cadrage
   et ouvrez Annexe budgétaire. » Si Docs refuse l'accès au parent, vérifiez vos droits.
   Dans les deux cas, évitez de recréer le document.
+- **Longs documents** (#1616) : un document de Docs se lit par parts d'environ 20 000 caractères
+  (six à huit pages). Un compte rendu ou un ordre du jour plus long se lit en plusieurs fois, chaque
+  part reprenant là où la précédente s'est arrêtée, en fin de ligne quand c'est possible : une ligne
+  de tableau ou un titre n'est pas coupé. Le collègue IA sait combien de caractères il a lus et s'il
+  reste une suite. Pour un long document, demandez « Lisez la Note de cadrage en entier, jusqu'au
+  relevé des décisions. »
 - **Longues listes** (#1539) : une liste de Docs se lit par pages de 25 documents. Quand elle en
   compte davantage, le collègue IA sait qu'il n'en a lu qu'une partie et lit la page suivante, sans
   conclure qu'un document manque. Docs range les sous-pages de la plus ancienne à la plus récente :
