@@ -1723,6 +1723,24 @@ describe("#1430 · la liste lue avant la carte", () => {
       ),
       // Créé le plus récemment, mais modifié il y a longtemps : la septième page par modification.
       racine(7, "Bilan annuel", "2026-12-09T09:00:00Z", "2026-10-01T09:00:00Z"),
+      // Un parent et trois enfants, pour le délai d'ensemble sous un parent (revue de la PR 1443).
+      {
+        ...racine(
+          8,
+          "Comités 2026",
+          "2026-01-05T09:00:00Z",
+          "2026-01-05T09:00:00Z",
+        ),
+      },
+      ...[1, 2, 3].map((n) => ({
+        ...racine(
+          10 + n,
+          `Comité ${n}`,
+          "2026-02-01T09:00:00Z",
+          "2026-02-01T09:00:00Z",
+        ),
+        parentId: "ffffffff-1111-4111-8111-000000000008",
+      })),
     ],
   });
   const env = liste.environment();
@@ -1793,5 +1811,52 @@ describe("#1430 · la liste lue avant la carte", () => {
       globalThis.fetch = real;
     }
     expect(performance.now() - debut).toBeLessThan(5_000);
+  });
+
+  test("sous un parent, le même délai couvre le parent et ses enfants : dépassé pendant la liste, la vérification est dite partielle", async () => {
+    const PARENT = "ffffffff-1111-4111-8111-000000000008";
+    const real = globalThis.fetch;
+    // La deuxième page des enfants ne répond jamais : seul l'arrêt de la requête la termine.
+    globalThis.fetch = (async (
+      input: RequestInfo | URL,
+      init?: RequestInit,
+    ) => {
+      const adresse = String(input);
+      if (adresse.includes("/children/") && adresse.includes("page=2"))
+        return new Promise<Response>((_, reject) => {
+          const signal = init?.signal;
+          if (!signal) return;
+          signal.addEventListener("abort", () => reject(signal.reason), {
+            once: true,
+          });
+        });
+      return real(input, init);
+    }) as typeof fetch;
+    const debut = performance.now();
+    let lu: Awaited<ReturnType<typeof readBeforeApproval>>;
+    try {
+      lu = await readBeforeApproval(
+        "create_document",
+        { title: "Comité 4", content: "- a", parentId: PARENT },
+        async () => elle(),
+        env,
+        300,
+      );
+    } finally {
+      globalThis.fetch = real;
+    }
+    expect(performance.now() - debut).toBeLessThan(5_000);
+    expect(lu).toMatchObject({
+      args: {
+        title: "Comité 4",
+        content: "- a",
+        parentId: PARENT,
+        parentTitle: "Comités 2026",
+        titleCheck: VERIFICATION_TITRE_PARTIELLE,
+      },
+    });
+    expect(lu && "args" in lu ? typeof lu.args.parentAccess : "").toBe(
+      "string",
+    );
   });
 });
