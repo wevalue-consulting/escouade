@@ -179,6 +179,7 @@ export function GristReview({ request }: { request?: Request }) {
           </p>
           <ApprovalDetails
             args={request.action.args}
+            subject={label}
             toolRef={request.action.toolRef}
             className="mt-1"
           />

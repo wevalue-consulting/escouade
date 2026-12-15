@@ -11,7 +11,14 @@ import {
 } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Fragment, type ReactNode, useId, useRef, useState } from "react";
+import {
+  Fragment,
+  type ReactNode,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { PageRows } from "@/components/layout/page-shell";
 import { BoardRow } from "@/components/needs-you/board-row";
@@ -64,6 +71,7 @@ import { t } from "@/lib/i18n";
 import { approvalReasonForPerson } from "@/lib/i18n/approval-reasons";
 import {
   approvalDetails,
+  approvalPhrase,
   approvalWords,
   withMailSender,
 } from "@/lib/i18n/tool-words";
@@ -296,6 +304,61 @@ export function AccesDocsDestinataires({
 }
 
 /**
+ * Escouade (#823) : les lignes que montre le cadre de ce qui partira, l'expéditeur vérifié compris.
+ * Vide quand l'action n'envoie rien que le titre n'ait déjà dit (un clic) : le cadre ne se dessine
+ * pas, et la carte de la conversation ne lui garde pas de place (`InlineApproval`).
+ */
+export function approvalDetailLines({
+  args,
+  toolRef,
+  destination,
+  target,
+  mailSender,
+}: {
+  args: unknown;
+  toolRef: string;
+  destination?: unknown;
+  target?: unknown;
+  mailSender?: string;
+}) {
+  return withMailSender(
+    approvalDetails(args, toolRef, destination, target),
+    toolRef,
+    mailSender,
+  );
+}
+
+/**
+ * Escouade (#823) : vrai quand le cadre défile, mesuré à son dessin puis à chaque changement de sa
+ * taille ou de celle de son contenu (une fenêtre plus étroite fait passer des lignes à la ligne).
+ *
+ * Sans mise en page à mesurer (un cadre de hauteur nulle : pas encore dessiné, ou caché), il compte
+ * comme un cadre qui défile : un arrêt de trop gêne moins qu'un texte que le clavier ne peut pas
+ * faire défiler. Un pixel de marge pour l'arrondi des hauteurs.
+ */
+function useScrolls() {
+  const frame = useRef<HTMLElement>(null);
+  const [scrolls, setScrolls] = useState(true);
+  useLayoutEffect(() => {
+    const element = frame.current;
+    if (!element) return;
+    const measure = () =>
+      setScrolls(
+        element.clientHeight === 0 ||
+          element.scrollHeight > element.clientHeight + 1 ||
+          element.scrollWidth > element.clientWidth + 1,
+      );
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    for (const child of element.children) observer.observe(child);
+    return () => observer.disconnect();
+  }, []);
+  return { frame, scrolls };
+}
+
+/**
  * What an approval would send, a labelled line each: "Text: hello". Nothing when it sends nothing
  * the title has not said already, as a click does: its ref and snapshot are handles for the model.
  *
@@ -307,10 +370,21 @@ export function AccesDocsDestinataires({
  * Escouade (#819) : un lien suivi y montre l'adresse qu'il ouvrira, « URL », tirée de sa cible, en
  * entier et secret masqué comme le serveur l'envoie. Une adresse sans espace se coupe où il faut
  * (`break-words`, `overflow-wrap: break-word`, Modern Web Guidance, `typography`).
+ *
+ * Escouade (#823, suite de la PR 821) : la zone porte le nom de sa carte (« Ce qui serait envoyé :
+ * exécuter une commande dans Rapports ») : une conversation qui en montre plusieurs n'offre plus au
+ * lecteur d'écran dix zones du même nom. Elle n'entre dans l'ordre de tabulation que si elle défile
+ * (`useScrolls`) : un clic ou une commande courte n'ajoute plus d'arrêt où il n'y a rien à faire
+ * défiler (Modern Web Guidance, `accessibility`, « Use `tabindex` only when necessary »). Son anneau
+ * de focus se dessine à l'intérieur du cadre (`outline-offset` négatif) : dans la carte de la
+ * conversation, le haut de l'anneau, dessiné au-dehors, était coupé par le conteneur qui se replie
+ * (`overflow: hidden`, `DecisionCard`). Le guide conseille un décalage qui écarte l'anneau de
+ * l'élément ; vers l'intérieur, il l'écarte aussi du texte (`p-3`), sans dépendre du conteneur.
  */
 export function ApprovalDetails({
   approvalId,
   args,
+  subject,
   toolRef,
   destination,
   linksToDocs,
@@ -322,6 +396,8 @@ export function ApprovalDetails({
   /** #1151 : la demande, pour lire dans Docs l'accès des destinataires d'un lien. */
   approvalId?: string;
   args: unknown;
+  /** Escouade (#823) : ce que la carte demande, son titre, qui donne à la zone un nom à elle. */
+  subject: string;
   /** Escouade (#470) : l'outil dont viennent les arguments, pour les nommer dans sa langue. */
   toolRef: string;
   destination?: unknown;
@@ -333,11 +409,14 @@ export function ApprovalDetails({
   className?: string;
 }) {
   const notice = useId();
-  const details = withMailSender(
-    approvalDetails(args, toolRef, destination, target),
+  const { frame, scrolls } = useScrolls();
+  const details = approvalDetailLines({
+    args,
     toolRef,
+    destination,
+    target,
     mailSender,
-  );
+  });
   if (details.length === 0) return null;
   // #1080. Le nombre d'accès ne permet pas de connaître les membres des équipes.
   const folderId =
@@ -412,19 +491,29 @@ export function ApprovalDetails({
         aria-describedby={warning ? notice : undefined}
         aria-label={
           isMailDraft(toolRef)
-            ? t("Détails du brouillon", "Draft details")
+            ? t(
+                `Détails du brouillon : ${subject}`,
+                `Draft details: ${subject}`,
+              )
             : toolRef === MICROSOFT_EVENT || isAgendaEvent(toolRef)
-              ? t("Détails de l'événement", "What it would send")
-              : t("Ce qui serait envoyé", "What it would send")
+              ? t(
+                  `Détails de l'événement : ${subject}`,
+                  `What it would send: ${subject}`,
+                )
+              : t(
+                  `Ce qui serait envoyé : ${subject}`,
+                  `What it would send: ${subject}`,
+                )
         }
         // Escouade (#822) : `cadre-suite` (styles.css) pose une ombre sur le bord derrière lequel le
         // texte continue, pour qu'aucune fin ne se cache hors de la vue sans que rien ne le dise.
         className={cn(
-          "cadre-suite max-h-52 overflow-auto rounded bg-muted p-3 text-xs focus-visible:outline-2 focus-visible:outline-ring",
+          "cadre-suite max-h-52 overflow-auto rounded bg-muted p-3 text-xs focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2",
           className,
         )}
-        // biome-ignore lint/a11y/noNoninteractiveTabindex: Overflow regions need keyboard focus to scroll in Safari; the region has an accessible name.
-        tabIndex={0}
+        ref={frame}
+        // Overflow regions need keyboard focus to scroll in Safari; the region has an accessible name.
+        tabIndex={scrolls ? 0 : undefined}
       >
         <dl className="space-y-1">
           {details.map((detail) => (
@@ -499,6 +588,7 @@ function RequestRow({
           linksToDocs={request.action.linksToDocs}
           destination={request.action.notionDestination}
           args={request.action.args}
+          subject={approvalPhrase(request.action)}
           className="mt-1"
           target={request.action.target}
           toolRef={request.action.toolRef}
@@ -887,6 +977,7 @@ function RequestBoardRow({ request }: { request: WaitingRequest }) {
           approvalId={request.id}
           linksToDocs={request.action.linksToDocs}
           destination={request.action.notionDestination}
+          subject={approvalPhrase(request.action)}
           args={request.action.args}
           target={request.action.target}
           toolRef={request.action.toolRef}

@@ -2863,7 +2863,7 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "le cadre de ce qui partira ne se fait plus défiler au clavier dans Safari",
     group: "carte",
     file: WAITING,
-    from: "        tabIndex={0}\n",
+    from: "        tabIndex={scrolls ? 0 : undefined}\n",
     to: "",
     suites: [WHOLE_CARD_APP_SUITE],
   },

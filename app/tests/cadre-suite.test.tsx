@@ -35,6 +35,7 @@ const COMMANDE = `echo debut-822\n${"echo ligne\n".repeat(60)}echo fin-822`;
 test("le cadre d'une action d'un ordinateur porte la classe qui signale sa suite, avec la classe de l'appelant", () => {
   const view = render(
     <ApprovalDetails
+      subject="carte"
       args={{ command: COMMANDE }}
       className="mt-1"
       toolRef="host/run_command"
@@ -53,6 +54,7 @@ test("le cadre d'une action d'un ordinateur porte la classe qui signale sa suite
 test("tout cadre de validation porte la classe, pas seulement celui d'un ordinateur", () => {
   const view = render(
     <ApprovalDetails
+      subject="carte"
       args={{ title: "Relevé", content: "Ligne\n".repeat(80) }}
       toolRef="lasuite-docs/create_document"
     />,
