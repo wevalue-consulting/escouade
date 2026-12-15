@@ -1465,12 +1465,8 @@ describe("#1413 · un document de même titre au même endroit", () => {
       { path: `/external_api/v1.0/documents/${PARENT}/`, query: {} },
       ...[1, 2, 3].map((page) => ({
         path: `/external_api/v1.0/documents/${PARENT}/children/`,
-        // #1430 : par date de création, le plus récent d'abord.
-        query: {
-          ordering: "-created_at",
-          page_size: "200",
-          page: String(page),
-        },
+        // #1430 : sans `ordering`, que Docs ignore sous un parent.
+        query: { page_size: "200", page: String(page) },
       })),
     ]);
     expect(pages.created).toEqual([]);

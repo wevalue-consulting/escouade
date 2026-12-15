@@ -916,11 +916,15 @@ async function homonyme(
     const lu = await docs(connection, environment, "GET", path, {
       query: {
         ...query,
-        // #1430 : par date de création, et non de modification (le tri par défaut de Docs) : un
-        // document modifié pendant la lecture ne glisse pas d'une page à l'autre. Le plus récent
-        // d'abord : une liste trop longue pour être lue en entier couvre encore les dernières
-        // créations, où un doublon d'une création redemandée se trouve.
-        ordering: "-created_at",
+        /*
+         * #1430 : à la racine, par date de création et non de modification (le tri par défaut de
+         * Docs) : un document modifié pendant la lecture ne glisse pas d'une page à l'autre. Le plus
+         * récent d'abord : une liste trop longue pour être lue en entier couvre encore les dernières
+         * créations, où un doublon d'une création redemandée se trouve. Sous un parent, Docs 6.1.1
+         * ignore `ordering` (l'action `children` trie par `path`, du plus ancien au plus récent, un
+         * ordre qu'une modification ne change pas) : rien n'est envoyé.
+         */
+        ...(racine ? { ordering: "-created_at" } : {}),
         page_size: String(HOMONYME_PAGE),
         page: String(page),
       },

@@ -2212,10 +2212,13 @@ describe("#1430 · la vérification du titre à la reprise suit la carte accept�
     const crees = fake.created.slice(avant);
     expect(crees.map((doc) => doc.title)).toEqual([`${title}.md`]);
     expect(fake.documents.get(String(crees[0]?.id))?.title).toBe(title);
-    expect(reprise.close.result?.error).toBeUndefined();
-    expect(reprise.answers[0]?.error).toBeUndefined();
-    expect(reprise.answers[0]?.content).toContain(String(crees[0]?.id));
-    expect(reprise.answers[0]?.content).not.toContain("has changed");
+    const enregistre = reprise.close.result;
+    const rendu = reprise.answers[0];
+    if (!enregistre || !rendu) throw new Error("Reçu attendu.");
+    expect(enregistre.error).toBeUndefined();
+    expect(rendu.error).toBeUndefined();
+    expect(rendu.content).toContain(String(crees[0]?.id));
+    expect(rendu.content).not.toContain("has changed");
   }
 
   test("liste en 503 à la carte, liste rétablie à la reprise : le document est créé une fois, sans refus", async () => {
