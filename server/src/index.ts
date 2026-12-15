@@ -274,7 +274,10 @@ import { useArcadeClient } from "./plugins/arcade";
 import { createArcadeClient } from "./plugins/arcade-adapter";
 import { assertActivatable, providerDecision } from "./plugins/broker";
 import { useRoutineTools } from "./plugins/builtin-routines";
-import { catalogueAppsWarning } from "./plugins/catalogue";
+import {
+  catalogueAppsWarning,
+  publicSourcesWarning,
+} from "./plugins/catalogue";
 import { useComposioClient } from "./plugins/composio";
 import { createComposioClient } from "./plugins/composio-adapter";
 import { preparerDepotSurOrdinateur } from "./plugins/fichier-ordinateur";
@@ -421,6 +424,12 @@ const servicesEnabled = Boolean(config.services?.length);
 {
   const catalogueApps = catalogueAppsWarning(process.env);
   if (catalogueApps) console.warn(JSON.stringify(catalogueApps));
+}
+// Escouade (#1577) : de même, un nom inconnu dans OPENBOT_PUBLIC_SOURCES (« données-ouvertes »
+// accentué) laisse « Données ouvertes » fermée. Le dire au démarrage, par le nom seul.
+{
+  const publicSources = publicSourcesWarning(process.env);
+  if (publicSources) console.warn(JSON.stringify(publicSources));
 }
 /*
  * Escouade (#198) : un seul serveur par base. Le verrou d'instance est pris avant toute autre

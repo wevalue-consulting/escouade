@@ -22,6 +22,7 @@ import {
   DEPOT_CONTREDIT,
   DOSSIER_NON_MONTRE,
   REFUS_DEPOT,
+  REFUS_DEPOT_AVANT_CARTE,
   REFUS_STOCKAGE,
 } from "@openbot/shared/lasuite-drive";
 import {
@@ -54,6 +55,7 @@ import { ServerToolLine } from "@/components/channels/chat-transcript";
 import { ToolActivity } from "@/components/channels/tool-activity";
 import { BotNeedsYou } from "@/components/needs-you/board";
 import { setLocale } from "@/lib/i18n";
+import { outcomeForPerson } from "@/lib/i18n/server-words";
 import {
   confirmationSuite,
   depotDansFil,
@@ -2447,6 +2449,70 @@ for (const [cas, name, result, etiquette, mots] of [
     expect(volet.textContent).toContain(mots);
     expect(volet.textContent).not.toMatch(ANGLAIS_1439);
   });
+
+/*
+ * Escouade (#1606) : un dépôt dans Fichiers arrêté avant sa carte par le connecteur (nom, contenu
+ * vide ou trop long, dépôt fermé) se lit en français une fois la ligne dépliée.
+ */
+const ANGLAIS_1606 =
+  /upload_file|Nothing was uploaded|LASUITE_DRIVE_STORAGE_URL|Drive does not|too long|bytes/;
+const TROP_LONG_1606 = `${REFUS_DEPOT_AVANT_CARTE.tropLong.debut}1200000${REFUS_DEPOT_AVANT_CARTE.tropLong.fin}`;
+for (const [cas, motif, mots] of [
+  [
+    "un nom qui n'est pas en .md, .txt ou .csv",
+    REFUS_DEPOT_AVANT_CARTE.nom,
+    "Fichiers ne reçoit ici qu'un fichier texte : un nom en .md, .txt ou .csv",
+  ],
+  [
+    "un contenu vide",
+    REFUS_DEPOT_AVANT_CARTE.vide,
+    "Fichiers ne garde pas de fichier vide",
+  ],
+  [
+    "un contenu trop long",
+    TROP_LONG_1606,
+    "Le contenu dépasse la taille d'un fichier déposé (1 Mo au plus)",
+  ],
+  [
+    "un dépôt fermé sur le déploiement",
+    REFUS_DEPOT_AVANT_CARTE.ferme,
+    "Le dépôt dans Fichiers n'est pas ouvert sur ce déploiement",
+  ],
+] as const)
+  test(`#1606, ${cas} : la ligne dépliée le dit en français`, async () => {
+    const view = draw(
+      <ServerToolLine
+        name="mcp__lasuite-drive__upload_file"
+        result={`Refused. ${motif}`}
+      />,
+    );
+    const ligne = view.getByText("Bloqué : Déposer un fichier");
+    const user = userEvent.setup({ document });
+    await user.click(ligne);
+    const volet = ligne.closest("details")!;
+    expect(volet.textContent).toContain(mots);
+    expect(volet.textContent).toContain("Aucun fichier déposé.");
+    expect(volet.textContent).not.toMatch(ANGLAIS_1606);
+  });
+
+test("#1606, un refus qui n'est pas exactement la phrase du serveur reste tel quel", () => {
+  const { debut, fin } = REFUS_DEPOT_AVANT_CARTE.tropLong;
+  for (const autre of [
+    `${REFUS_DEPOT_AVANT_CARTE.nom} autre contenu`,
+    `${debut}beaucoup${fin}`,
+    `${debut}${fin}`,
+  ])
+    expect(outcomeForPerson(autre)).toBe(autre);
+  setLocale("en");
+  try {
+    expect(outcomeForPerson(TROP_LONG_1606)).toContain("at most 1 MB");
+    expect(outcomeForPerson(REFUS_DEPOT_AVANT_CARTE.nom)).toContain(
+      "No file was uploaded.",
+    );
+  } finally {
+    setLocale("fr");
+  }
+});
 
 test("#1439, un échec de connecteur qui n'est pas exactement la phrase du serveur ne se traduit pas", () => {
   const name = "mcp__lasuite-docs__create_document";

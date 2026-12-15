@@ -1362,6 +1362,22 @@ export function createComputerGateway(
        * déplacer le focus, quelle que soit l'erreur. Le focus du siège est perdu (`focusLost`)
        * avant qu'elle rende son tour : la touche sans ref lancée avec elle ne se juge pas sur la
        * marque d'avant.
+       *
+       * Escouade (#846, point 4 de la revue de la PR 843) : un refus de l'ordinateur aussi, alors
+       * que rien n'a atteint la page (409 : une ref périmée pour lui, une personne aux commandes,
+       * l'instantané qu'il exige après la main rendue). Gardé, parce que l'affiner ne gagnerait
+       * presque rien et coûterait une garantie. Presque rien : ces refus font reprendre un
+       * instantané avant la touche utile (le refus le dit, ou l'ordinateur en exige un après la
+       * main rendue, `resumeSnapshotRequired`), et cet instantané rend le focus connu. Seule
+       * exception, une demande d'aide qui expire, ou qu'on annule avant que la personne la prenne :
+       * l'ordinateur n'exige rien, et Entrée sans ref est refusée une fois de plus, par un refus
+       * qui demande l'instantané. Coûter une garantie : la passerelle croirait sur parole un autre
+       * processus, d'une image qui peut ne pas être la sienne, que son 409 vient d'avant le `fill`.
+       * C'est vrai aujourd'hui (le tour, la main et la ref sont vérifiés avant,
+       * agent-computer/src/index.ts), mais un 409 `unfinished` vient d'après, et une erreur venue
+       * d'après l'action sous un de ces noms rouvrirait Entrée sans carte dans « Message » remplie,
+       * sans qu'aucun test d'ici le voie. Un refus de la passerelle elle-même (ref périmée pour
+       * elle, porte, personne qui refuse) vient avant `run` : il ne perd rien.
        */
       if (focusOn) focusLost.set(seatText(seat), ++focusClock);
       if (error instanceof HeadlessToolSuspension) throw error;
@@ -1445,7 +1461,7 @@ export function createComputerGateway(
       console.error(
         JSON.stringify({
           type: "computer-focus-note-failed",
-          note: "A typing or key press was done, but where it left the focus could not be saved. Until the next snapshot, Enter or Space without a ref on this computer is refused.",
+          note: "A typing or key press was done, but where it left the focus could not be saved. For this seat (the Bot, and on the shared computer the person), Enter or Space without a ref is refused until the next snapshot, or until a typing, or a key press by ref that keeps the focus, is done and its focus saved.",
           error: String(error),
         }),
       );
@@ -2268,9 +2284,16 @@ type FocusCitation = { ref: string; snapshotId: number };
 /**
  * Escouade (#841) : ce que lit le collègue IA quand une touche sans ref qui presserait l'élément au
  * focus est refusée, parce qu'une frappe ou une touche par ref en échec a pu le déplacer.
+ *
+ * Escouade (#846, revue de la PR 843) : ou parce qu'une frappe ou une touche par ref faite n'a pas
+ * pu noter où elle laissait le focus (`noteFocus`, la base ne répondant pas). Le collègue IA a lu
+ * alors une frappe réussie : le refus ne lui dit pas qu'elle a échoué, ce qui lui ferait recommencer
+ * une frappe faite, et envoyer deux fois avec Entrée. Il nomme les deux causes, sans dire laquelle :
+ * le collègue IA a lu le résultat de son action. Le texte est celui du modèle, en anglais, que le
+ * registre montre tel quel, comme les autres échecs de l'ordinateur.
  */
 export const FOCUS_UNKNOWN =
-  "An earlier typing or key press on this computer failed after it may have reached the page, so which element has the focus is not known, and this key was not pressed. Take a fresh snapshot, or press the key with the ref of the element it is meant for.";
+  "An earlier typing or key press by ref on this computer either failed after it may have reached the page, or was done but where it left the focus could not be recorded. So which element has the focus is not known, and this key was not pressed. Take a fresh snapshot, or press the key with the ref of the element it is meant for.";
 
 /**
  * Escouade (#837) : la réponse de l'ordinateur sans `focusKept`, et ce qu'il disait. Seule une touche

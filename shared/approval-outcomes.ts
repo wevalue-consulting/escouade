@@ -13,7 +13,11 @@ import {
   PARTAGE_PARENT_CHANGE,
   SOUS_PARENT_INTERDIT,
 } from "./lasuite-docs";
-import { DOSSIER_NON_MONTRE } from "./lasuite-drive";
+import {
+  DOSSIER_NON_MONTRE,
+  MAX_DEPOT_OCTETS,
+  REFUS_DEPOT_AVANT_CARTE,
+} from "./lasuite-drive";
 import { policyRefusalForPerson } from "./policy-refusal";
 
 /**
@@ -487,6 +491,28 @@ const FOR_PERSON = new Map<string, Readonly<Record<OutcomeLanguage, string>>>([
       fr: "Docs n'a pas rendu l'identifiant du nouveau document : il a peut-être été créé. Vérifiez dans Docs avant de redemander la création.",
     },
   ],
+  // Escouade (#1606) : un dépôt dans Fichiers arrêté avant sa carte, dit à la personne.
+  [
+    REFUS_DEPOT_AVANT_CARTE.ferme,
+    {
+      en: "Uploading files to Drive is not open on this deployment. No file was uploaded. Ask an administrator to open it.",
+      fr: "Le dépôt dans Fichiers n'est pas ouvert sur ce déploiement. Aucun fichier déposé. Demandez à un administrateur de l'ouvrir.",
+    },
+  ],
+  [
+    REFUS_DEPOT_AVANT_CARTE.nom,
+    {
+      en: "Drive only takes a text file here: a name ending in .md, .txt or .csv, of at most 255 characters. No file was uploaded. Ask the Bot for a .md, .txt or .csv file.",
+      fr: "Fichiers ne reçoit ici qu'un fichier texte : un nom en .md, .txt ou .csv, de 255 caractères au plus. Aucun fichier déposé. Demandez au collègue IA un fichier .md, .txt ou .csv.",
+    },
+  ],
+  [
+    REFUS_DEPOT_AVANT_CARTE.vide,
+    {
+      en: "The content was empty, and Drive does not keep an empty file. No file was uploaded. Tell the Bot what the file should contain.",
+      fr: "Le contenu était vide, et Fichiers ne garde pas de fichier vide. Aucun fichier déposé. Dites au collègue IA ce que le fichier doit contenir.",
+    },
+  ],
   // Escouade (#1416) : à la reprise, le partage du parent n'est plus celui que la carte a montré.
   [
     notDoneOnRecheck(PARTAGE_PARENT_CHANGE),
@@ -533,6 +559,14 @@ const NON_MONTRE_POUR_PERSONNE: ReadonlyArray<
     {
       en: "In a folder, the file is readable by other people at once: the card must show all of it, and this upload did not allow it (text too long, too many items, or a value that looks like a secret). No file was uploaded. Tell the Bot how to proceed before changing the folder or the content.",
       fr: "Dans un dossier, le fichier est aussitôt lisible par d'autres personnes : la carte doit le montrer en entier, et ce dépôt ne le permettait pas (texte trop long, trop d'éléments, ou une valeur qui ressemble à un secret). Aucun fichier déposé. Dites au collègue IA comment procéder avant de changer de dossier ou de contenu.",
+    },
+  ],
+  // Escouade (#1606) : un contenu plus gros que ce qu'un dépôt accepte ; entre les deux, sa taille.
+  [
+    REFUS_DEPOT_AVANT_CARTE.tropLong,
+    {
+      en: `The content is larger than one uploaded file can be (at most ${MAX_DEPOT_OCTETS / 1_000_000} MB). No file was uploaded. Ask the Bot to shorten it or split it into several files.`,
+      fr: `Le contenu dépasse la taille d'un fichier déposé (${MAX_DEPOT_OCTETS / 1_000_000} Mo au plus). Aucun fichier déposé. Demandez au collègue IA de le raccourcir ou de le découper en plusieurs fichiers.`,
     },
   ],
 ];
