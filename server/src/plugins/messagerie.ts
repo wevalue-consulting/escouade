@@ -353,7 +353,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   },
   {
     name: "send_mail",
-    description: `Send a message from the person's own address, only to addresses of the organisation's own domains. The person approves each send on a card before it leaves. At most ${MAX_DESTINATAIRES} recipients and ${MAX_CORPS_ENVOI} characters of text. A longer text, such as meeting minutes, is never shortened or split without the person's consent: send a short message with the link to the document filed in Docs, or save it with create_draft (up to ${MAX_CORPS_BROUILLON} characters) for the person to send. No attachment, no blind copy, no forwarding: anybody outside the organisation is written to by the person themselves, from their own mail client.`,
+    description: `Send a message from the person's own address, only to addresses of the organisation's own domains. The person approves each send on a card before it leaves. At most ${MAX_DESTINATAIRES} recipients and ${MAX_CORPS_ENVOI} characters of text. A longer text, such as meeting minutes, is never shortened or split without the person's consent. Ask the person which she prefers before either: a short message with the link to the document filed in Docs, or a draft saved with create_draft (up to ${MAX_CORPS_BROUILLON} characters) for her to send. No attachment, no blind copy, no forwarding: anybody outside the organisation is written to by the person themselves, from their own mail client.`,
     inputSchema: {
       type: "object",
       properties: {

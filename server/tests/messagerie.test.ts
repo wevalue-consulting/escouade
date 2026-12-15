@@ -524,7 +524,7 @@ describe("les outils", () => {
   test("la description de send_mail nomme les chemins d'un texte plus long, sans le couper (#1621)", async () => {
     const envoi = (await listTools()).find((tool) => tool.name === "send_mail");
     expect(envoi?.description).toContain(
-      "At most 20 recipients and 2000 characters of text. A longer text, such as meeting minutes, is never shortened or split without the person's consent: send a short message with the link to the document filed in Docs, or save it with create_draft (up to 20000 characters) for the person to send.",
+      "At most 20 recipients and 2000 characters of text. A longer text, such as meeting minutes, is never shortened or split without the person's consent. Ask the person which she prefers before either: a short message with the link to the document filed in Docs, or a draft saved with create_draft (up to 20000 characters) for her to send.",
     );
   });
 
