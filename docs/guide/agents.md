@@ -3429,6 +3429,10 @@ demander votre accord, y compris dans une tâche programmée. Voir le
   Pour un nouveau message, si une règle vous soumet le brouillon, la carte nomme aussi chaque
   adresse que vous n'avez pas écrite dans la conversation (#1491), comme pour la
   [messagerie IMAP](#messagerie-imap).
+  Si le brouillon s'enregistre sans carte (vous avez choisi **Toujours autoriser**, ou vous ne
+  validez plus les modifications), ouvrez l'étape **Enregistrer un brouillon** dans la
+  conversation : elle dit, en français, que le brouillon ou le brouillon de réponse est dans vos
+  brouillons Outlook, donne le lien pour l'ouvrir, et rappelle que rien n'est envoyé (#1543).
 - **Agenda**. Le collègue IA lit votre agenda et propose des créneaux libres pour vous et vos
   collègues. Si Microsoft 365 refuse l’accès à la liste de vos rendez-vous ou si sa lecture
   dépasse 30 secondes, les créneaux restent à vérifier. Pour organiser votre semaine, le

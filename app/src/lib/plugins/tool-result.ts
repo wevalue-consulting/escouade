@@ -12,6 +12,7 @@ import { REPLI_AGENDA } from "@openbot/shared/microsoft-calendar";
 import { t } from "../i18n";
 import { agendaEcriturePourPersonne } from "./agenda-ecriture";
 import { messagerieEcriturePourPersonne } from "./messagerie-ecriture";
+import { brouillonOutlookPourPersonne } from "./microsoft-brouillon";
 
 // #1270. Les anciens résultats peuvent contenir une adresse non vérifiée.
 // Seul le reçu privé de la validation propose un lien vers l'événement.
@@ -107,6 +108,9 @@ export function agendaForPerson(name: string, answer: string | undefined) {
   // #1542 : de même, le brouillon enregistré et le courriel déplacé par la messagerie.
   const courriel = messagerieEcriturePourPersonne(name, answer);
   if (courriel !== undefined) return courriel;
+  // #1543 : de même, le brouillon enregistré par Microsoft 365.
+  const outlook = brouillonOutlookPourPersonne(name, answer);
+  if (outlook !== undefined) return outlook;
   if (
     name !== "mcp__microsoft-365__list_events" ||
     !answer?.endsWith(REPLI_AGENDA)
