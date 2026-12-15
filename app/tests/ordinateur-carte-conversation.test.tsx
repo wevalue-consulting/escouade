@@ -148,7 +148,7 @@ test.each([
         .getAllByRole("radio")
         .map((radio) => radio.getAttribute("aria-label")),
     ).toEqual(["Allow once", "Deny"]);
-    const details = view.getByRole("region", { name: "What it would send" });
+    const details = view.getByRole("region", { name: /^What it would send/ });
     const values = [...details.querySelectorAll("dd")].map(
       (value) => value.textContent,
     );
@@ -166,6 +166,6 @@ test("hors vigilance, la carte ordinaire offre encore quatre choix et la command
   await view.findByRole("region", { name: "Waiting for your approval" });
   expect(view.getAllByRole("radio")).toHaveLength(4);
   expect(
-    view.getByRole("region", { name: "What it would send" }).textContent,
+    view.getByRole("region", { name: /^What it would send/ }).textContent,
   ).toContain(COMMANDE);
 });

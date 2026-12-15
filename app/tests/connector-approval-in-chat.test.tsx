@@ -1110,7 +1110,7 @@ for (const language of ["fr", "en"] as const) {
       ),
     ).toBeTruthy();
     const details = view.getByRole("region", {
-      name: fr ? "Ce qui serait envoyé" : "What it would send",
+      name: fr ? /^Ce qui serait envoyé/ : /^What it would send/,
     });
     expect(details.tabIndex).toBe(0);
     expect(
@@ -1169,7 +1169,7 @@ for (const language of ["fr", "en"] as const) {
     expect(view.queryByText("Autre")).toBeNull();
     expect(view.getAllByRole("radio")).toHaveLength(2);
     const details = view.getByRole("region", {
-      name: fr ? "Ce qui serait envoyé" : "What it would send",
+      name: fr ? /^Ce qui serait envoyé/ : /^What it would send/,
     });
     details.focus();
     await userEvent.setup({ document }).keyboard("2{Enter}");
@@ -1751,7 +1751,7 @@ for (const initial of ["1", "2", "3"]) {
         </QueryClientProvider>,
       );
       const user = userEvent.setup({ document });
-      view.getByRole("region", { name: "Ce qui serait envoyé" }).focus();
+      view.getByRole("region", { name: /^Ce qui serait envoyé/ }).focus();
       await user.keyboard(initial);
       await user.tab();
       const button = view.getByRole("button");
@@ -1837,7 +1837,7 @@ for (const surface of ["canal", "groupe", "panneau"]) {
       } else {
         const response = Promise.withResolvers<Response>();
         firstDecision = response.promise;
-        view.getByRole("region", { name: "Ce qui serait envoyé" }).focus();
+        view.getByRole("region", { name: /^Ce qui serait envoyé/ }).focus();
         await user.keyboard("4{Enter}");
         await view.findByRole("button", {
           name: "Enregistrement de la décision…",
@@ -2437,7 +2437,7 @@ test("Outlook, la personne choisit une transcription antérieure sans lecture au
 
 test("la carte sans pièce du fil ne propose aucune comparaison", async () => {
   const view = await courriel([]);
-  await view.findByLabelText("Détails du brouillon");
+  await view.findByLabelText(/^Détails du brouillon/);
   expect(view.queryByRole("button", { name: /^Comparer avec/ })).toBeNull();
   expect(lectures).toEqual([]);
 });
@@ -2816,7 +2816,7 @@ test("#1052, la comparaison Outlook conserve les horaires, le fuseau et tous les
   const button = await view.findByRole("button", {
     name: "Comparer avec comité.vtt",
   });
-  const details = view.getByRole("region", { name: "Détails de l'événement" });
+  const details = view.getByRole("region", { name: /^Détails de l'événement/ });
   expect(lectures).toEqual([]);
   const user = userEvent.setup({ document });
   button.focus();
@@ -3628,7 +3628,7 @@ for (const [outil, region] of [
     });
     expect(lectures).toEqual([]);
     expect(
-      view.getByRole("region", { name: "Détails de l'événement" }).textContent,
+      view.getByRole("region", { name: /^Détails de l'événement/ }).textContent,
     ).toContain(echeance.title);
     fireEvent.click(button);
     const reader = within(await view.findByRole("dialog"));

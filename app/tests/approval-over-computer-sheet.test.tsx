@@ -337,7 +337,7 @@ for (const recent of [invitation, terminal]) {
       const { view, sheet } = await panel(response.promise);
       const user = userEvent.setup({ document });
       within(sheet)
-        .getByRole("region", { name: "Ce qui serait envoyé" })
+        .getByRole("region", { name: /^Ce qui serait envoyé/ })
         .focus();
       await user.keyboard("4{Enter}");
       await within(sheet).findByRole("button", {
@@ -382,7 +382,7 @@ for (const recent of [invitation, terminal]) {
     test("panneau : un chiffre hors des choix de l'invitation ne choisit pas une règle pour la commande", async () => {
       const { view, sheet } = await panel();
       const details = within(sheet).getByRole("region", {
-        name: "Détails de l'événement",
+        name: /^Détails de l'événement/,
       });
       details.focus();
       const user = userEvent.setup({ document });
@@ -402,8 +402,8 @@ for (const recent of [invitation, terminal]) {
           const details = within(sheet).getByRole("region", {
             name:
               target === invitation
-                ? "Détails de l'événement"
-                : "Ce qui serait envoyé",
+                ? /^Détails de l'événement/
+                : /^Ce qui serait envoyé/,
           });
           const card = details.closest("figure");
           if (!card) throw new Error("Carte absente");
@@ -481,7 +481,7 @@ for (const mode of ["click", "key", "shift"])
         await resize(view.container, 560);
         const sheet = await view.findByRole("dialog", { name: "Computer" });
         const details = await within(sheet).findByRole("region", {
-          name: "What it would send",
+          name: /^What it would send/,
         });
         details.focus();
         if (mode === "click")
@@ -534,7 +534,7 @@ for (const number of ["1", "2", "3"])
     const first = within(
       view.getAllByRole("region", { name: "Waiting for your approval" })[0]!,
     );
-    first.getByRole("region", { name: "What it would send" }).focus();
+    first.getByRole("region", { name: /^What it would send/ }).focus();
     await user.keyboard(number);
     const radio = first.getByRole("radio", { checked: true });
     expect(document.activeElement).toBe(radio);
