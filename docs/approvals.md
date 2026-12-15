@@ -1600,20 +1600,24 @@ Trois règles valent pour la carte d'un envoi reconnu :
 
     **Limite connue : une valeur qui fermait une chaîne ou un bloc ouverts avant le nom** (troisième
     revue de la PR 1640). La valeur emportée n'a aucun guillemet des deux paires, mais elle peut
-    porter un signe que le masque d'un nom de `main` lisait comme une fermeture : un guillemet droit,
-    échappé ou non, une accolade, un crochet. Quand une chaîne ou un bloc s'ouvre avant le nom
-    (`echo "password: « a\" »`), c'est ce signe qui les refermait. Retiré avec la valeur, il les
+    porter un signe que le masque d'un nom de `main` lisait comme une fermeture : un guillemet
+    droit, échappé ou non, une accolade, un crochet. Quand une chaîne ou un bloc s'ouvre avant le
+    nom (`echo "password: « a\" »`), c'est ce signe qui les refermait. Retiré avec la valeur, il les
     laisse ouverts : le masque d'un nom joint alors la ligne suivante si elle commence par un
     opérateur, et ce masque en prend le fermant, de ligne en ligne. `echo "password: « a\" »`, suivi
-    de six lignes `| grep xN »` et d'une ligne sans secret (107 caractères), devient `[private
-    value]` en entier, là où `main` gardait les huit lignes ; avec deux lignes, seules ces deux
-    lignes sont prises. En une fois, sans chaîne, `` `apikey=|} ”[ `` suivi de deux lignes perd ces
-    deux lignes. Il faut les trois ensemble : la chaîne ou le bloc ouverts avant le nom, le signe
-    dans la valeur, et des lignes qui commencent par un opérateur. Rien n'y devient lisible, et le
-    refus ne change pas : le texte portait déjà un masque. Écarter ces valeurs dans le code
-    laisserait lisible, comme sur `main`, tout mot de passe qui porte un guillemet droit, une
-    apostrophe ou une parenthèse, pour une forme que les bancs ci-dessous ne produisent pas :
-    aucun de leurs textes n'est masqué en entier. Des tests fixent ces trois sorties.
+    de six lignes `| grep xN »` et d'une ligne sans secret (107 caractères), devient
+    `[private value]` en entier, là où `main` gardait les huit lignes ; avec deux lignes, seules ces
+    deux lignes sont prises. Ce passage de ligne en ligne demande les trois ensemble : la chaîne ou
+    le bloc ouverts avant le nom, le signe dans la valeur, et des lignes qui commencent par un
+    opérateur. En une fois, il suffit des deux premiers, sans opérateur : la chaîne ou le crochet
+    que le signe emporté refermait restent ouverts, et le masque d'un nom de `main` lit alors une
+    valeur ouverte jusqu'à la fin du texte, comme il le fait seul pour `` `apikey=abc ”[ ``.
+    `` `apikey=|} ”[ `` suivi de lignes, avec ou sans opérateur, perd ainsi toutes ses lignes, que
+    `main` gardait. Rien n'y devient lisible, et le refus ne change pas : le texte portait déjà un
+    masque. Écarter ces valeurs dans le code laisserait lisible, comme sur `main`, tout mot de passe
+    qui porte un guillemet droit, une apostrophe ou une parenthèse, pour une forme que les bancs
+    ci-dessous ne produisent pas : aucun de leurs textes n'est masqué en entier. Des tests fixent
+    ces trois sorties.
 
     Banc de hasard contre `main` (219faf3, dont `repere-secret.ts` n'a pas changé depuis), cinq
     graines (11 à 15), 268 000 textes distincts chacune de un à cinq morceaux, et trois graines (21
@@ -1707,13 +1711,13 @@ Trois règles valent pour la carte d'un envoi reconnu :
       jamais fermée, fermée à la ligne d'après ou de plus de 200 signes ; collée à son fermant quand
       d'autres fermants ou un masque le suivent sur la ligne (« Mot de passe : « a1» b» »), ou un
       signe collé, un opérateur, une affectation, un commentaire ou une ligne qui continue la valeur
-      (« Mot de passe : « Soleil2024» || », « … « Soleil2024». ») ; après une option (`--password «
-      abc def »`) ou `Bearer`, qui ne suivent pas un séparateur ; entre `‹ ›` ou `‘ ’` (`’` est
-      aussi l'apostrophe) ; dans une citation ouverte avant le masque sur sa ligne et jamais fermée
-      ; et la partie d'une valeur qui précède un nom échappé dont le masque a pris le fermant (`Mot
-      de passe : « voir \"password\": » …`). Et une valeur qui fermait une chaîne ou un bloc ouverts
-      avant le nom fait masquer en plus les lignes qui suivent, quand elles commencent par un
-      opérateur (« Limite connue », ci-dessus).
+      (« Mot de passe : « Soleil2024» || », « … « Soleil2024». ») ; après une option
+      (`--password « abc def »`) ou `Bearer`, qui ne suivent pas un séparateur ; entre `‹ ›` ou
+      `‘ ’` (`’` est aussi l'apostrophe) ; dans une citation ouverte avant le masque sur sa ligne et
+      jamais fermée ; et la partie d'une valeur qui précède un nom échappé dont le masque a pris le
+      fermant (`Mot de passe : « voir \"password\": » …`). Et une valeur qui fermait une chaîne ou
+      un bloc ouverts avant le nom fait masquer en plus les lignes qui suivent, quand elles
+      commencent par un opérateur (« Limite connue », ci-dessus).
     - La carte d'une touche ou d'un clic qui envoie, après une frappe à part, ne montre toujours pas
       le texte déjà dans le champ. Seule la carte de la frappe l'a montré, quand elle s'est ouverte,
       en entier depuis #804 (voir « La carte d'une action d'un ordinateur »).
