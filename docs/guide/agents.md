@@ -3657,6 +3657,10 @@ vous lui parlez : une tâche programmée lancée sans vous ne l'ouvre pas.
   lui demandez, mais aussi de lui-même, sans vous demander de valider, puisque c'est une lecture.
   La lecture se fait sur le serveur d'Escouade, et la pièce jointe n'est envoyée nulle part. Un PDF
   scanné (des images sans texte) reste illisible : demandez-en une version texte à l'expéditeur.
+- **Une recherche refusée** : si votre messagerie refuse de chercher dans un dossier, le collègue
+  IA vous dit que rien n'a été lu, aussi quand il rassemble les derniers messages pour un résumé. Il
+  ne vous dit jamais que le dossier est vide (#1589). Réessayez plus tard, ou ouvrez le dossier
+  dans votre messagerie.
 - **Classer** : il déplace un message vers un autre de vos dossiers, jamais vers la corbeille ni
   vers une boîte d'envoi, et ne déplace pas vos brouillons. Dans la conversation, l'étape
   **Déplacer un courriel** dit le dossier de départ et celui d'arrivée, ou qu'aucun courriel ne
