@@ -53,7 +53,10 @@ import {
 import { approvalFields, shownWholeInChat } from "../src/delivery/opentag";
 import { createServiceDirectory } from "../src/identity/services";
 import { catalogueEntry } from "../src/plugins/catalogue";
-import { refusDocumentHomonyme } from "../src/plugins/lasuite-docs";
+import {
+  refusDocumentHomonyme,
+  VERIFICATION_TITRE_PARTIELLE,
+} from "../src/plugins/lasuite-docs";
 import { exchangeRefreshTokenOverHttp } from "../src/plugins/plugin-store/model";
 import {
   createServerPluginStore,
@@ -206,6 +209,30 @@ const store = createServerPluginStore({
     return exchangeRefreshTokenOverHttp(input);
   },
 });
+
+/**
+ * L'exécuteur de production d'une action validée, sur ce service et ce magasin : la reprise d'une
+ * création le prend, comme le serveur.
+ */
+function executeurValide(
+  gate: Parameters<typeof createApprovedActionExecutor>[0]["gate"],
+  magasin: { callTool: typeof store.callTool },
+) {
+  return createApprovedActionExecutor({
+    sourceFor: async () => true,
+    gate,
+    computerTools: async () => [],
+    hostTools: () => [],
+    callTool: (input) => magasin.callTool(input),
+    credentialActorFor: async (id) => id,
+    spendOneTimeConsent: async () => undefined,
+    coordinationCall: async () => null,
+    answer: vendorAnswer,
+    privateShareToolRef: "bot/private_share",
+    refusalMarker: REFUSAL_MARKER,
+    personInitiator: { kind: "person" },
+  });
+}
 
 const environmentBefore: Record<string, string | undefined> = {};
 let serverExisted = false;
@@ -919,7 +946,12 @@ describe("créer un document passe par la personne, à chaque fois", () => {
       {
         method: "GET",
         path: "/external_api/v1.0/documents/",
-        query: { is_creator_me: "true", page_size: "200", page: "1" },
+        query: {
+          is_creator_me: "true",
+          ordering: "-created_at",
+          page_size: "200",
+          page: "1",
+        },
         owner: "alice",
       },
     ]);
@@ -1584,20 +1616,7 @@ describe("#1418 : un accès Docs expiré chez le fournisseur d'identité", () =>
     content: "# Ordre du jour\n\n1. Arbitrage budgétaire.",
   };
 
-  const executeApproved = createApprovedActionExecutor({
-    sourceFor: async () => true,
-    gate: service.gate,
-    computerTools: async () => [],
-    hostTools: () => [],
-    callTool: (input) => store.callTool(input),
-    credentialActorFor: async (id) => id,
-    spendOneTimeConsent: async () => undefined,
-    coordinationCall: async () => null,
-    answer: vendorAnswer,
-    privateShareToolRef: "bot/private_share",
-    refusalMarker: REFUSAL_MARKER,
-    personInitiator: { kind: "person" },
-  });
+  const executeApproved = executeurValide(service.gate, store);
 
   const connecterEmile = () =>
     store.recordConnection({
@@ -1805,20 +1824,7 @@ describe("#1418 : un accès Docs expiré chez le fournisseur d'identité", () =>
  * production, qui change le refus du magasin en refus de la validation.
  */
 describe("#1416 · le partage du parent change entre la carte et l'accord", () => {
-  const executeApproved = createApprovedActionExecutor({
-    sourceFor: async () => true,
-    gate: service.gate,
-    computerTools: async () => [],
-    hostTools: () => [],
-    callTool: (input) => store.callTool(input),
-    credentialActorFor: async (id) => id,
-    spendOneTimeConsent: async () => undefined,
-    coordinationCall: async () => null,
-    answer: vendorAnswer,
-    privateShareToolRef: "bot/private_share",
-    refusalMarker: REFUSAL_MARKER,
-    personInitiator: { kind: "person" },
-  });
+  const executeApproved = executeurValide(service.gate, store);
 
   /** La carte, l'accord, puis la reprise, avec `changer` entre la carte et l'accord. */
   async function apresChangement(title: string, changer: () => void) {
@@ -1973,37 +1979,11 @@ describe("#1417 · une création coupée entre le POST et le PATCH, reprise par 
           actorId,
         }),
       );
-    const executeNeuf = createApprovedActionExecutor({
-      sourceFor: async () => true,
-      gate: serviceNeuf.gate,
-      computerTools: async () => [],
-      hostTools: () => [],
-      callTool: (input) => storeNeuf.callTool(input),
-      credentialActorFor: async (id) => id,
-      spendOneTimeConsent: async () => undefined,
-      coordinationCall: async () => null,
-      answer: vendorAnswer,
-      privateShareToolRef: "bot/private_share",
-      refusalMarker: REFUSAL_MARKER,
-      personInitiator: { kind: "person" },
-    });
+    const executeNeuf = executeurValide(serviceNeuf.gate, storeNeuf);
     return { service: serviceNeuf, callIn: callInNeuf, execute: executeNeuf };
   };
 
-  const executeApproved = createApprovedActionExecutor({
-    sourceFor: async () => true,
-    gate: service.gate,
-    computerTools: async () => [],
-    hostTools: () => [],
-    callTool: (input) => store.callTool(input),
-    credentialActorFor: async (id) => id,
-    spendOneTimeConsent: async () => undefined,
-    coordinationCall: async () => null,
-    answer: vendorAnswer,
-    privateShareToolRef: "bot/private_share",
-    refusalMarker: REFUSAL_MARKER,
-    personInitiator: { kind: "person" },
-  });
+  const executeApproved = executeurValide(service.gate, store);
 
   const fileDeReprise = createWorkQueue(database);
 
@@ -2132,7 +2112,7 @@ describe("#1417 · une création coupée entre le POST et le PATCH, reprise par 
       // Le document existe déjà, sous le nom de son fichier : son titre provisoire.
       const cree = fake.created[crees];
       expect(cree).toMatchObject({ parentId: SHARED_PARENT });
-      expect(fake.documents.get(cree?.id ?? "")?.title).not.toBe(title);
+      expect(fake.documents.get(cree?.id ?? "")?.title).toBe(`${title}.md`);
       const ecritures = fake.requests.filter((r) => r.method !== "GET").length;
 
       const passe = await passeDeLaBoucle();
@@ -2170,5 +2150,132 @@ describe("#1417 · une création coupée entre le POST et le PATCH, reprise par 
     );
     expect(posts()).toBe(postsAvant + 1);
     expect(fake.created).toHaveLength(crees + 1);
+  });
+});
+
+/*
+ * Escouade (#1430) : À LA REPRISE, LA VÉRIFICATION DU TITRE SUIT LA CARTE ACCEPTÉE. La liste lue avant
+ * la carte peut l'être en entier à un moment et en partie à un autre (une panne passagère de Docs, un
+ * 429). La ligne « Vérification du titre » entre dans l'empreinte de l'action : relue telle que la
+ * liste répond à la reprise, elle faisait refuser un accord pourtant donné. Elle suit désormais la
+ * carte. Un homonyme trouvé à la reprise, lui, refuse toujours.
+ */
+describe("#1430 · la vérification du titre à la reprise suit la carte acceptée", () => {
+  const executeApproved = executeurValide(service.gate, store);
+
+  /** La carte, avec la liste en panne (`panne`) ou non. */
+  async function carte(args: Record<string, unknown>, panne: number | null) {
+    const continuation = inConversation("create_document", args);
+    fake.setListFailure(panne);
+    try {
+      expect(
+        (await settled(callIn(aliceId, continuation))).error,
+      ).toBeInstanceOf(HeadlessToolSuspension);
+    } finally {
+      fake.setListFailure(null);
+    }
+    const request = (await approvals.list(aliceId)).find(
+      (row) => row.action.toolCallId === continuation.toolCallId,
+    );
+    if (!request) throw new Error("Carte attendue.");
+    return request;
+  }
+
+  /** L'accord, puis la reprise, avec la liste en panne (`panne`) ou non. */
+  async function accordPuisReprise(id: string, panne: number | null) {
+    expect((await autoriserUneFois(aliceId, id)).status).toBe("approved");
+    const answers: { content: string; error?: string }[] = [];
+    fake.setListFailure(panne);
+    try {
+      await service.resume(aliceId, id, {
+        validate: (action) =>
+          service.validateReentry(action, () => executeApproved(action)),
+        execute: executeApproved,
+        continue: async ({ result }) => {
+          answers.push(result);
+        },
+      });
+    } finally {
+      fake.setListFailure(null);
+    }
+    expect(answers).toHaveLength(1);
+    return { answers, close: await approvals.get(aliceId, id) };
+  }
+
+  /** Créé une fois, sous ce titre, et la conversation reçoit le reçu, sans refus. */
+  function creeUneFois(
+    title: string,
+    avant: number,
+    reprise: Awaited<ReturnType<typeof accordPuisReprise>>,
+  ) {
+    // Créé sous le nom de son fichier, puis renommé (#637).
+    const crees = fake.created.slice(avant);
+    expect(crees.map((doc) => doc.title)).toEqual([`${title}.md`]);
+    expect(fake.documents.get(String(crees[0]?.id))?.title).toBe(title);
+    const enregistre = reprise.close.result;
+    const rendu = reprise.answers[0];
+    if (!enregistre || !rendu) throw new Error("Reçu attendu.");
+    expect(enregistre.error).toBeUndefined();
+    expect(rendu.error).toBeUndefined();
+    expect(rendu.content).toContain(String(crees[0]?.id));
+    expect(rendu.content).not.toContain("has changed");
+  }
+
+  test("liste en 503 à la carte, liste rétablie à la reprise : le document est créé une fois, sans refus", async () => {
+    const title = "Relevé du comité, liste revenue";
+    const request = await carte(
+      { title, content: "Décisions du comité.", parentId: SHARED_PARENT },
+      503,
+    );
+    expect(request.action.args).toMatchObject({
+      titleCheck: VERIFICATION_TITRE_PARTIELLE,
+    });
+    const avant = fake.created.length;
+    const reprise = await accordPuisReprise(request.id, null);
+    creeUneFois(title, avant, reprise);
+  });
+
+  test("liste complète à la carte, 429 à la reprise : le document est créé une fois, sans refus", async () => {
+    const title = "Note de cadrage, liste limitée";
+    const request = await carte({ title, content: "Cadrage." }, null);
+    expect(request.action.args).not.toHaveProperty("titleCheck");
+    const avant = fake.created.length;
+    const reprise = await accordPuisReprise(request.id, 429);
+    creeUneFois(title, avant, reprise);
+  });
+
+  test("un homonyme créé entre la carte et la reprise refuse toujours, avec son lien, et rien n'est créé", async () => {
+    const title = "Relevé du comité, doublon tardif";
+    const request = await carte(
+      { title, content: "Décisions du comité.", parentId: SHARED_PARENT },
+      503,
+    );
+    const DOUBLON = "cccccccc-4444-4444-8444-cccccccccccc";
+    fake.documents.set(DOUBLON, {
+      id: DOUBLON,
+      title: `${title}.md`,
+      content: "Créé ailleurs entre-temps.",
+      readers: ["alice", "bruno", "carole"],
+      editors: ["alice"],
+      parentId: SHARED_PARENT,
+    });
+    try {
+      const avant = {
+        created: fake.created.length,
+        requests: fake.requests.length,
+      };
+      const reprise = await accordPuisReprise(request.id, null);
+      const refus = notDoneOnRecheck(
+        refusDocumentHomonyme(`${fake.docsOrigin}/docs/${DOUBLON}/`),
+      );
+      expect(reprise.close.result?.error).toBe(refus);
+      expect(reprise.answers[0]?.content).toBe(refus);
+      expect(fake.created).toHaveLength(avant.created);
+      expect(
+        fake.requests.slice(avant.requests).filter((r) => r.method !== "GET"),
+      ).toEqual([]);
+    } finally {
+      fake.documents.delete(DOUBLON);
+    }
   });
 });

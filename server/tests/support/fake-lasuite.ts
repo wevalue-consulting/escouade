@@ -189,6 +189,28 @@ export function startFakeLaSuite(input: {
     created_at: document.createdAt ?? "2026-12-01T09:00:00Z",
     updated_at: document.updatedAt ?? "2026-12-01T09:00:00Z",
   });
+  /**
+   * #1430 : l'ordre de la liste de la racine, comme l'`OrderingFilter` de Docs v6.1.1 : `ordering`
+   * parmi `created_at`, `updated_at` et `title`, `-` devant pour l'ordre inverse. Absent ou inconnu,
+   * le plus récemment modifié d'abord. La liste des enfants l'ignore, comme Docs : elle reste dans
+   * l'ordre où les enfants ont été ajoutés, celui de leur `path`.
+   */
+  const ordered = (items: FakeDocument[], url?: URL) => {
+    const asked = url?.searchParams.get("ordering") ?? "";
+    const field = asked.replace(/^-/, "");
+    const known = ["created_at", "updated_at", "title"].includes(field);
+    const key = (document: FakeDocument) =>
+      field === "created_at"
+        ? (document.createdAt ?? "2026-12-01T09:00:00Z")
+        : field === "title"
+          ? document.title
+          : (document.updatedAt ?? "2026-12-01T09:00:00Z");
+    if (!known) return items;
+    const descending = asked.startsWith("-");
+    return [...items].sort(
+      (a, b) => (descending ? -1 : 1) * key(a).localeCompare(key(b)),
+    );
+  };
   const page = (items: FakeDocument[], url?: URL) => {
     if (listFailure !== null)
       return json(listFailure, { detail: "Service unavailable." });
@@ -294,7 +316,7 @@ export function startFakeLaSuite(input: {
           .filter((document) => !mine || document.readers[0] === owner)
           .filter((document) => document.title.toLowerCase().includes(title))
           .sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""));
-        return page(visible, url);
+        return page(ordered(visible, url), url);
       }
 
       // POST /documents/ et POST /documents/{id}/children/

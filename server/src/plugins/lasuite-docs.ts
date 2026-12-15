@@ -167,7 +167,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   },
   {
     name: "create_document",
-    description: `Create a new Docs document in the person's name, with a title and Markdown content, at the top level of their Docs or under a parent document. The person must approve each creation on a card. At the top level, long content is previewed and only the person can open the document until they share it in Docs. Under a parent, everybody who can open the parent can open it at once, so the card must show the entire content (up to ${MAX_STRING_LENGTH} UTF-16 code units). Anything that looks like a password, key or token blocks this creation. If blocked, stop and ask the person before changing the destination, editing or splitting the text. It cannot change, move, share or delete any document, except to give the document it has just created its title.`,
+    description: `Create a new Docs document in the person's name, with a title and Markdown content, at the top level of their Docs or under a parent document. The person must approve each creation on a card. At the top level, long content is previewed and only the person can open the document until they share it in Docs. Under a parent, everybody who can open the parent can open it at once, so the card must show the entire content (up to ${MAX_STRING_LENGTH} UTF-16 code units). Anything that looks like a password, key or token blocks this creation. If blocked, stop and ask the person before changing the destination, editing or splitting the text. It cannot change, move, share or delete any document, except to give the document it has just created its title. If a creation was cut off or got no answer, the document may already exist under a provisional title ending in .md: look under the parent with list_child_documents, or among the recent documents at the top level, before creating it again.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -209,9 +209,10 @@ type Connection = {
   answeredCreation?: { partial: boolean };
   /**
    * Escouade (#1416) : cet appel de création est validé et pas encore répondu (sa reprise le vérifie
-   * ou l'exécute). `parentAccess` est la ligne « qui le voit » que la carte acceptée a montrée.
+   * ou l'exécute). `parentAccess` est la ligne « qui le voit » que la carte acceptée a montrée, null
+   * à la racine. #1430 : `partial` dit si cette carte annonçait une vérification partielle du titre.
    */
-  approvedCreation?: { parentAccess: string };
+  approvedCreation?: { parentAccess: string | null; partial: boolean };
 };
 type Environment = Record<string, string | undefined>;
 
@@ -419,21 +420,6 @@ async function errorDetail(response: Response): Promise<string> {
 }
 
 /**
- * Une requête à l'API externe de Docs, avec le jeton de la personne, sur un chemin écrit ici.
- *
- * L'adresse de la connexion doit être celle de la configuration La Suite : une autre, venue d'une
- * ligne de la base ou d'un appelant, est refusée avant le réseau. Les redirections ne sont pas
- * suivies, et une réponse 3xx est une erreur : le jeton ne part jamais ailleurs que chez Docs.
- *
- * Escouade (#379) : une lecture s'arrête avec le tour (`connection.signal`), corps compris. `write`,
- * la création d'un document et son renommage (#637) : elle ne reçoit que son délai, et va à son
- * terme une fois partie.
- *
- * Escouade (#637) : un échec rendu par Docs (un statut HTTP) porte ce statut et le détail de Docs
- * (`laSuiteErrorDetail`, déjà nettoyé), pour que l'appelant distingue un refus d'une réponse qui
- * n'est pas arrivée, et dise le refus sans le conseil de `refusalFor`.
- */
-/**
  * Escouade (#1417) : où chercher un document dont la création a peut-être abouti, sa réponse perdue.
  * À la racine, la liste des documents récents le montre. Sous un parent, elle ne voit que le premier
  * niveau : seule la liste des enfants du parent (`list_child_documents`) le montre.
@@ -449,6 +435,21 @@ function siCreation(method: "GET" | "POST" | "PATCH", path: string): string {
   return `If this was a creation, ${ou} before trying again: it may have been created.`;
 }
 
+/**
+ * Une requête à l'API externe de Docs, avec le jeton de la personne, sur un chemin écrit ici.
+ *
+ * L'adresse de la connexion doit être celle de la configuration La Suite : une autre, venue d'une
+ * ligne de la base ou d'un appelant, est refusée avant le réseau. Les redirections ne sont pas
+ * suivies, et une réponse 3xx est une erreur : le jeton ne part jamais ailleurs que chez Docs.
+ *
+ * Escouade (#379) : une lecture s'arrête avec le tour (`connection.signal`), corps compris. `write`,
+ * la création d'un document et son renommage (#637) : elle ne reçoit que son délai, et va à son
+ * terme une fois partie.
+ *
+ * Escouade (#637) : un échec rendu par Docs (un statut HTTP) porte ce statut et le détail de Docs
+ * (`laSuiteErrorDetail`, déjà nettoyé), pour que l'appelant distingue un refus d'une réponse qui
+ * n'est pas arrivée, et dise le refus sans le conseil de `refusalFor`.
+ */
 async function docs(
   connection: Connection,
   environment: Environment,
@@ -545,8 +546,13 @@ async function docs(
       ok: false,
       message: {
         too_long: `Docs answered with more than ${MAX_DOCS_RESPONSE_CHARS} characters, which this deployment does not read.`,
-        timeout: `Docs did not finish its answer in time. ${siCreation(method, path)}`,
-        cut: `The connection to Docs was lost while reading its answer. ${siCreation(method, path)}`,
+        // #1417, #1430 : seule une écriture a pu créer quelque chose ; une lecture le dit sans plus.
+        timeout: options.write
+          ? `Docs did not finish its answer in time. ${siCreation(method, path)}`
+          : "Docs did not finish its answer in time.",
+        cut: options.write
+          ? `The connection to Docs was lost while reading its answer. ${siCreation(method, path)}`
+          : "The connection to Docs was lost while reading its answer.",
         not_json: "Docs answered with something other than JSON.",
       }[parsed.reason],
     };
@@ -910,6 +916,15 @@ async function homonyme(
     const lu = await docs(connection, environment, "GET", path, {
       query: {
         ...query,
+        /*
+         * #1430 : à la racine, par date de création et non de modification (le tri par défaut de
+         * Docs) : un document modifié pendant la lecture ne glisse pas d'une page à l'autre. Le plus
+         * récent d'abord : une liste trop longue pour être lue en entier couvre encore les dernières
+         * créations, où un doublon d'une création redemandée se trouve. Sous un parent, Docs 6.1.1
+         * ignore `ordering` (l'action `children` trie par `path`, du plus ancien au plus récent, un
+         * ordre qu'une modification ne change pas) : rien n'est envoyé.
+         */
+        ...(racine ? { ordering: "-created_at" } : {}),
         page_size: String(HOMONYME_PAGE),
         page: String(page),
       },
@@ -998,6 +1013,8 @@ export async function readBeforeApproval(
   args: Record<string, unknown>,
   connection: () => Promise<Connection>,
   environment: Environment = process.env,
+  /** #1430 : le délai de toute la lecture d'avant la carte ; un test le raccourcit. */
+  delaiLectureMs: number = REQUEST_TIMEOUT_MS,
 ): Promise<{ args: Record<string, unknown> } | { refusal: string } | null> {
   if (toolName !== "create_document") return null;
   const shown: Record<string, unknown> = {};
@@ -1030,6 +1047,7 @@ export async function readBeforeApproval(
     const ouverte = await connection();
     return await sansHomonyme(
       ouverte,
+      bornee(ouverte, delaiLectureMs),
       environment,
       shown,
       "/documents/",
@@ -1042,8 +1060,10 @@ export async function readBeforeApproval(
   // Escouade (#379) : la connexion porte l'arrêt du tour (`plugin-store/calls.ts`), qui coupe la
   // lecture du parent ; arrêté, l'appel n'est soumis à personne, et rien n'est créé.
   const ouverte = await connection();
+  // #1430 : un seul délai pour toute la lecture d'avant la carte (le parent, puis ses enfants).
+  const lecture = bornee(ouverte, delaiLectureMs);
   const read = await docs(
-    ouverte,
+    lecture,
     environment,
     "GET",
     `/documents/${parentId}/`,
@@ -1079,13 +1099,14 @@ export async function readBeforeApproval(
    * lit pourquoi, et quoi faire. Rien n'est créé. Les autres changements gardent le refus générique.
    */
   if (
-    ouverte.approvedCreation &&
+    typeof ouverte.approvedCreation?.parentAccess === "string" &&
     ouverte.approvedCreation.parentAccess !== shown.parentAccess
   )
     return { refusal: PARTAGE_PARENT_CHANGE };
   if (titre === null) return { args: shown };
   return await sansHomonyme(
     ouverte,
+    lecture,
     environment,
     shown,
     `/documents/${parentId}/children/`,
@@ -1095,12 +1116,27 @@ export async function readBeforeApproval(
 }
 
 /**
+ * Escouade (#1430) : la connexion de la lecture d'avant la carte, bornée par un seul délai pour toutes
+ * ses requêtes (le parent, puis jusqu'à cinq pages de liste), comme celle d'un dépôt dans Fichiers.
+ * L'arrêt du tour la coupe aussi. Le délai dépassé pendant la liste rend la vérification partielle.
+ */
+function bornee(ouverte: Connection, delaiMs: number): Connection {
+  return { ...ouverte, signal: delaiOuArret(delaiMs, ouverte.signal) };
+}
+
+/**
  * Escouade (#1413) : la carte, sauf si un document de même titre est déjà là où celui-ci serait créé.
  * Une liste qui n'a pas pu être lue en entier n'arrête rien : la carte le dit (`titleCheck`). Une
  * réponse déjà enregistrée pour cet appel ne cherche pas d'homonyme (`answeredCreation`).
+ *
+ * #1430 : à la reprise d'un accord (`approvedCreation`), la ligne `titleCheck` suit celle de la carte
+ * acceptée, quelle que soit la lecture d'alors : une liste lue en partie à la carte puis en entier à
+ * la reprise, ou l'inverse, ne change pas l'empreinte, et l'accord donné n'est pas refusé. Un homonyme
+ * trouvé, créé entre-temps, refuse toujours.
  */
 async function sansHomonyme(
   ouverte: Connection,
+  lecture: Connection,
   environment: Environment,
   shown: Record<string, unknown>,
   path: string,
@@ -1113,7 +1149,7 @@ async function sansHomonyme(
     return { args: shown };
   }
   const trouve = await homonyme(
-    ouverte,
+    lecture,
     environment,
     path,
     query,
@@ -1130,7 +1166,10 @@ async function sansHomonyme(
       ),
     };
   }
-  if (trouve.partial) shown.titleCheck = VERIFICATION_TITRE_PARTIELLE;
+  const partielle = ouverte.approvedCreation
+    ? ouverte.approvedCreation.partial
+    : trouve.partial;
+  if (partielle) shown.titleCheck = VERIFICATION_TITRE_PARTIELLE;
   return { args: shown };
 }
 

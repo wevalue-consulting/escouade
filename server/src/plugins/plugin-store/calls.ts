@@ -1166,8 +1166,11 @@ export function callMethods(context: StoreContext) {
       const creationDocs =
         access.transport === "lasuite-docs" && toolName === "create_document";
       let answeredCreation: { partial: boolean } | undefined;
-      // #1416 : une création validée, que sa reprise vérifie ou exécute, avec le partage du parent montré.
-      let approvedCreation: { parentAccess: string } | undefined;
+      // #1416, #1430 : une création validée, que sa reprise vérifie ou exécute, avec ce que sa carte
+      // a montré : le partage du parent, et si la vérification du titre était partielle.
+      let approvedCreation:
+        | { parentAccess: string | null; partial: boolean }
+        | undefined;
       try {
         const openConnection = async () => {
           if (access.credential === "brokered")
@@ -1235,6 +1238,7 @@ export function callMethods(context: StoreContext) {
                 parentAccess: sql<
                   string | null
                 >`${approvalRequests.action}->'args'->>'parentAccess'`,
+                partial: sql<boolean>`(${approvalRequests.action}->'args'->>'titleCheck') IS NOT NULL`,
               })
               .from(approvalRequests)
               .where(
@@ -1247,8 +1251,14 @@ export function callMethods(context: StoreContext) {
                 ),
               )
               .limit(1);
-            if (typeof validee?.parentAccess === "string")
-              approvedCreation = { parentAccess: validee.parentAccess };
+            if (validee)
+              approvedCreation = {
+                parentAccess:
+                  typeof validee.parentAccess === "string"
+                    ? validee.parentAccess
+                    : null,
+                partial: validee.partial === true,
+              };
           }
           return {
             ...(answeredUpload ? { answeredUpload } : {}),

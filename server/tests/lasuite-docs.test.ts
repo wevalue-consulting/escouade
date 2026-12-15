@@ -1465,6 +1465,7 @@ describe("#1413 · un document de même titre au même endroit", () => {
       { path: `/external_api/v1.0/documents/${PARENT}/`, query: {} },
       ...[1, 2, 3].map((page) => ({
         path: `/external_api/v1.0/documents/${PARENT}/children/`,
+        // #1430 : sans `ordering`, que Docs ignore sous un parent.
         query: { page_size: "200", page: String(page) },
       })),
     ]);
@@ -1571,7 +1572,8 @@ describe("#1413 · un document de même titre au même endroit", () => {
 /*
  * Escouade (#1417) : une création dont la réponse est perdue a peut-être abouti. Le texte dit où la
  * chercher : sous un parent, la liste de ses enfants, que la liste des documents récents ne voit pas ;
- * à la racine, les documents récents. Une lecture coupée ne le dit pas.
+ * à la racine, les documents récents. Une lecture, restée sans réponse ou coupée pendant sa réponse,
+ * ne le dit pas (#1430, revue de la PR 1442).
  */
 describe("#1417 · où chercher une création dont la réponse est perdue", () => {
   const PARENT = "cccccccc-7777-4777-8777-cccccccccccc";
@@ -1649,5 +1651,212 @@ describe("#1417 · où chercher une création dont la réponse est perdue", () =
     } finally {
       globalThis.fetch = real;
     }
+  });
+
+  test("une lecture coupée pendant sa réponse ne parle pas de création (#1430)", async () => {
+    const real = globalThis.fetch;
+    const lire = async (error: Error) => {
+      globalThis.fetch = (async () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode('{"results": ['));
+            },
+            pull(controller) {
+              controller.error(error);
+            },
+          }),
+          { status: 200 },
+        )) as unknown as typeof fetch;
+      try {
+        return await callTool(
+          alice(),
+          "list_recent_documents",
+          {},
+          ENVIRONMENT,
+        );
+      } finally {
+        globalThis.fetch = real;
+      }
+    };
+    expect((await lire(new Error("socket hang up"))).text).toBe(
+      "The connection to Docs was lost while reading its answer.",
+    );
+    expect(
+      (await lire(new DOMException("The operation timed out.", "TimeoutError")))
+        .text,
+    ).toBe("Docs did not finish its answer in time.");
+  });
+});
+
+/*
+ * Escouade (#1430) : la lecture d'avant la carte, à la racine, triée par date de création, le plus
+ * récent d'abord, et bornée par un seul délai. Une doublure qui pagine par un document : la
+ * vérification lit cinq pages au plus.
+ */
+describe("#1430 · la liste lue avant la carte", () => {
+  const racine = (
+    n: number,
+    title: string,
+    createdAt: string,
+    updatedAt: string,
+  ) => ({
+    id: `ffffffff-1111-4111-8111-${String(n).padStart(12, "0")}`,
+    title,
+    content: "x",
+    readers: ["alice"],
+    editors: ["alice"],
+    createdAt,
+    updatedAt,
+  });
+  const liste = startFakeLaSuite({
+    maxPageSize: 1,
+    documents: [
+      // Six notes anciennes, modifiées hier : le tri par défaut de Docs les lit d'abord.
+      ...[1, 2, 3, 4, 5, 6].map((n) =>
+        racine(
+          n,
+          `Note ${n}`,
+          `2026-11-0${n}T09:00:00Z`,
+          `2026-12-1${n % 4}T09:00:00Z`,
+        ),
+      ),
+      // Créé le plus récemment, mais modifié il y a longtemps : la septième page par modification.
+      racine(7, "Bilan annuel", "2026-12-09T09:00:00Z", "2026-10-01T09:00:00Z"),
+      // Un parent et trois enfants, pour le délai d'ensemble sous un parent (revue de la PR 1443).
+      {
+        ...racine(
+          8,
+          "Comités 2026",
+          "2026-01-05T09:00:00Z",
+          "2026-01-05T09:00:00Z",
+        ),
+      },
+      ...[1, 2, 3].map((n) => ({
+        ...racine(
+          10 + n,
+          `Comité ${n}`,
+          "2026-02-01T09:00:00Z",
+          "2026-02-01T09:00:00Z",
+        ),
+        parentId: "ffffffff-1111-4111-8111-000000000008",
+      })),
+    ],
+  });
+  const env = liste.environment();
+  const elle = () => ({
+    url: liste.docsApiUrl,
+    token: liste.issueAccessToken("alice"),
+  });
+  afterAll(() => liste.stop());
+
+  test("à la racine, la liste est lue par date de création, le plus récent d'abord : la création la plus récente est trouvée", async () => {
+    const avant = liste.requests.length;
+    expect(
+      await readBeforeApproval(
+        "create_document",
+        { title: "Bilan annuel", content: "- a" },
+        async () => elle(),
+        env,
+      ),
+    ).toEqual({
+      refusal: refusDocumentHomonyme(
+        `${liste.docsOrigin}/docs/ffffffff-1111-4111-8111-000000000007/`,
+      ),
+    });
+    const lues = liste.requests.slice(avant);
+    expect(lues).toHaveLength(1);
+    expect(lues[0]?.query).toMatchObject({
+      is_creator_me: "true",
+      ordering: "-created_at",
+      page: "1",
+    });
+  });
+
+  test("le délai d'ensemble dépassé pendant la liste : la vérification est dite partielle, sans attendre le délai d'une requête", async () => {
+    const real = globalThis.fetch;
+    // La deuxième page ne répond jamais : seul l'arrêt de la requête la termine.
+    globalThis.fetch = (async (
+      input: RequestInfo | URL,
+      init?: RequestInit,
+    ) => {
+      if (String(input).includes("page=2"))
+        return new Promise<Response>((_, reject) => {
+          const signal = init?.signal;
+          if (!signal) return;
+          signal.addEventListener("abort", () => reject(signal.reason), {
+            once: true,
+          });
+        });
+      return real(input, init);
+    }) as typeof fetch;
+    const debut = performance.now();
+    try {
+      expect(
+        await readBeforeApproval(
+          "create_document",
+          { title: "Inventaire", content: "- a" },
+          async () => elle(),
+          env,
+          1_000,
+        ),
+      ).toEqual({
+        args: {
+          title: "Inventaire",
+          content: "- a",
+          titleCheck: VERIFICATION_TITRE_PARTIELLE,
+        },
+      });
+    } finally {
+      globalThis.fetch = real;
+    }
+    expect(performance.now() - debut).toBeLessThan(5_000);
+  });
+
+  test("sous un parent, le même délai couvre le parent et ses enfants : dépassé pendant la liste, la vérification est dite partielle", async () => {
+    const PARENT = "ffffffff-1111-4111-8111-000000000008";
+    const real = globalThis.fetch;
+    // La deuxième page des enfants ne répond jamais : seul l'arrêt de la requête la termine.
+    globalThis.fetch = (async (
+      input: RequestInfo | URL,
+      init?: RequestInit,
+    ) => {
+      const adresse = String(input);
+      if (adresse.includes("/children/") && adresse.includes("page=2"))
+        return new Promise<Response>((_, reject) => {
+          const signal = init?.signal;
+          if (!signal) return;
+          signal.addEventListener("abort", () => reject(signal.reason), {
+            once: true,
+          });
+        });
+      return real(input, init);
+    }) as typeof fetch;
+    const debut = performance.now();
+    let lu: Awaited<ReturnType<typeof readBeforeApproval>>;
+    try {
+      lu = await readBeforeApproval(
+        "create_document",
+        { title: "Comité 4", content: "- a", parentId: PARENT },
+        async () => elle(),
+        env,
+        1_000,
+      );
+    } finally {
+      globalThis.fetch = real;
+    }
+    expect(performance.now() - debut).toBeLessThan(5_000);
+    expect(lu).toMatchObject({
+      args: {
+        title: "Comité 4",
+        content: "- a",
+        parentId: PARENT,
+        parentTitle: "Comités 2026",
+        titleCheck: VERIFICATION_TITRE_PARTIELLE,
+      },
+    });
+    expect(lu && "args" in lu ? typeof lu.args.parentAccess : "").toBe(
+      "string",
+    );
   });
 });
