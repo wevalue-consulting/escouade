@@ -56,6 +56,9 @@ const NAMESPACES: Readonly<Record<string, string>> = {
   // Escouade (#1407) : les présentations OpenDocument, et les commentaires qu'y écrit LibreOffice.
   "urn:oasis:names:tc:opendocument:xmlns:presentation:1.0": "presentation",
   "http://openoffice.org/2009/office": "officeooo",
+  // Escouade (#1454) : l'extension où LibreOffice écrit qu'une forme est masquée
+  // (`drawooo:display`), dans Impress comme dans Writer.
+  "http://openoffice.org/2010/draw": "drawooo",
   // Escouade (#571, tableur) : les formats de nombre d'un classeur (`;;;`, qui ne montre rien).
   "urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0": "number",
   "http://purl.org/dc/elements/1.1/": "dc",

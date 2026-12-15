@@ -15,6 +15,7 @@ ceux-ci montrent que la lecture tient sur la forme qu'un logiciel donne à ces f
 | `note-service-word.docx` | Microsoft Word 16 pour Mac (16.115.3) | `office-vrais-fichiers.test.ts` |
 | `budget-excel.xlsx` | Microsoft Excel 16 pour Mac (16.115.2) | `office-vrais-fichiers.test.ts` |
 | `presentation-powerpoint.pptx` | Microsoft PowerPoint 16 pour Mac (16.115.3), auteur anonymisé à la main | `office-vrais-fichiers.test.ts` |
+| `presentation-libreoffice.odp` | LibreOffice 26.8.3.1, Impress (macOS, arm64), par une macro | `office-vrais-fichiers.test.ts` |
 
 ## textutil
 
@@ -154,3 +155,44 @@ vignette.
 Ce que le fichier montre, et que nos fixtures écrites par programme ne montraient pas :
 PowerPoint place la liste des réponses (`p188:replyLst`) avant le texte du commentaire
 (`p188:txBody`). C'est l'ordre du schéma [MS-PPTX] que la revue de #1407 avait imposé.
+
+## LibreOffice Impress (#1454)
+
+Le 15 décembre 2026. Le contenu est écrit à la main en OpenDocument plat :
+`sources/presentation-libreoffice.fodp`. Il compte quatre diapositives, chacune avec un titre :
+- la première et la deuxième ont un corps à puces ;
+- la troisième a un tableau ;
+- la quatrième est masquée.
+
+Des notes de l'orateur accompagnent les deux premières. La deuxième porte un commentaire
+(`officeooo:annotation`) et une forme « Forme masquée… ». Le pied de page, la date et le numéro
+sont dans la page maîtresse.
+
+Deux choses ne passent pas par l'OpenDocument plat : LibreOffice les retire au chargement. La
+forme masquée en est une : un `draw:display="none"` écrit dans la source est perdu. L'en-tête des
+pages de notes en est une autre, et Impress n'a d'en-tête que là, ni sur les diapositives ni dans
+leurs cadres. Une macro Python, `sources/presentation-libreoffice.py`, les fait donc écrire par
+LibreOffice lui-même. LibreOffice la lance sans interface, avec un profil neuf où elle seule est
+rangée (`<profil>/user/Scripts/python/`). Elle :
+- charge la source ;
+- rend la forme invisible par l'API (`Visible`) ;
+- affiche un en-tête sur chaque page de notes (`IsHeaderVisible`, `HeaderText`) ;
+- enregistre en `.odp` (`impress8`).
+
+```bash
+mkdir -p <profil neuf>/user/Scripts/python
+cp sources/presentation-libreoffice.py <profil neuf>/user/Scripts/python/
+ESCOUADE_SOURCE=<chemin>/sources/presentation-libreoffice.fodp \
+ESCOUADE_CIBLE=<chemin>/presentation-libreoffice.odp ESCOUADE_JOURNAL=<chemin>/journal.txt \
+soffice -env:UserInstallation=file:///<profil neuf> --headless --invisible --norestore \
+  'vnd.sun.star.script:presentation-libreoffice.py$main?language=Python&location=user'
+```
+
+LibreOffice écrit la forme masquée `drawooo:display="none"`, dans son extension
+(`http://openoffice.org/2010/draw`), et non `draw:display`. Avant #1454, le lecteur ne regardait
+que `draw:display` : la forme masquée était lue et allait au modèle. Writer fait de même : une forme
+qu'on y rend invisible s'écrit `drawooo:display="printer"`. La lecture regarde désormais les deux
+attributs, dans les présentations comme dans les documents. Pour que LibreOffice garde le rôle de
+titre et de corps des cadres (`presentation:class`), chacun porte un style de présentation, et
+chaque page une disposition (`presentation:presentation-page-layout-name`). Sans eux, LibreOffice
+en fait des cadres ordinaires.

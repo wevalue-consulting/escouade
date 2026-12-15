@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: EUPL-1.2 -->
+<!-- Copyright (c) 2026 WeValue Consulting -->
+<!-- Source du fichier de test : voir server/tests/fixtures/office/PROVENANCE.md. Contenu fictif. -->
+<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"
+ xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0"
+ xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"
+ xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0"
+ xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"
+ xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"
+ xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0"
+ xmlns:presentation="urn:oasis:names:tc:opendocument:xmlns:presentation:1.0"
+ xmlns:officeooo="http://openoffice.org/2009/office"
+ xmlns:dc="http://purl.org/dc/elements/1.1/"
+ xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0"
+ office:version="1.3" office:mimetype="application/vnd.oasis.opendocument.presentation">
+ <office:meta>
+  <dc:title>Présentation fictive du comité de pilotage</dc:title>
+  <meta:initial-creator>Escouade</meta:initial-creator>
+  <dc:creator>Escouade</dc:creator>
+ </office:meta>
+ <office:styles>
+  <style:presentation-page-layout style:name="AL1T1">
+   <presentation:placeholder presentation:object="title" svg:x="2cm" svg:y="1cm" svg:width="24cm" svg:height="2.5cm"/>
+   <presentation:placeholder presentation:object="outline" svg:x="2cm" svg:y="4cm" svg:width="24cm" svg:height="8cm"/>
+  </style:presentation-page-layout>
+ </office:styles>
+ <office:automatic-styles>
+  <style:page-layout style:name="PM1">
+   <style:page-layout-properties fo:margin-top="0cm" fo:margin-bottom="0cm" fo:margin-left="0cm" fo:margin-right="0cm" fo:page-width="28cm" fo:page-height="15.75cm" style:print-orientation="landscape"/>
+  </style:page-layout>
+  <style:style style:name="dp1" style:family="drawing-page">
+   <style:drawing-page-properties presentation:visibility="visible" presentation:display-footer="true" presentation:display-page-number="true" presentation:display-date-time="true"/>
+  </style:style>
+  <style:style style:name="dp2" style:family="drawing-page">
+   <style:drawing-page-properties presentation:visibility="hidden" presentation:display-footer="true" presentation:display-page-number="true" presentation:display-date-time="true"/>
+  </style:style>
+  <style:style style:name="pr1" style:family="presentation"/>
+  <style:style style:name="pr2" style:family="presentation"/>
+  <text:list-style style:name="Puces">
+   <text:list-level-style-bullet text:level="1" text:bullet-char="•">
+    <style:list-level-properties text:space-before="0.3cm" text:min-label-width="0.6cm"/>
+   </text:list-level-style-bullet>
+  </text:list-style>
+ </office:automatic-styles>
+ <office:master-styles>
+  <style:master-page style:name="Standard" style:page-layout-name="PM1" draw:style-name="dp1">
+   <draw:frame presentation:class="date-time" svg:x="1cm" svg:y="14.5cm" svg:width="6cm" svg:height="1cm">
+    <draw:text-box><text:p><presentation:date-time/></text:p></draw:text-box>
+   </draw:frame>
+   <draw:frame presentation:class="footer" svg:x="9cm" svg:y="14.5cm" svg:width="10cm" svg:height="1cm">
+    <draw:text-box><text:p><presentation:footer/></text:p></draw:text-box>
+   </draw:frame>
+   <draw:frame presentation:class="page-number" svg:x="21cm" svg:y="14.5cm" svg:width="6cm" svg:height="1cm">
+    <draw:text-box><text:p><text:page-number>&lt;numéro&gt;</text:page-number></text:p></draw:text-box>
+   </draw:frame>
+   <presentation:notes>
+    <draw:frame presentation:class="notes" svg:x="2cm" svg:y="14cm" svg:width="17cm" svg:height="10cm">
+     <draw:text-box/>
+    </draw:frame>
+   </presentation:notes>
+  </style:master-page>
+ </office:master-styles>
+ <office:body>
+  <office:presentation>
+   <presentation:footer-decl presentation:name="ftr1">Pied de page fictif, sans donnée réelle</presentation:footer-decl>
+   <presentation:date-time-decl presentation:name="dtd1" presentation:source="fixed">15/12/2026</presentation:date-time-decl>
+   <draw:page draw:name="Titre" draw:style-name="dp1" draw:master-page-name="Standard" presentation:presentation-page-layout-name="AL1T1" presentation:use-footer-name="ftr1" presentation:use-date-time-name="dtd1">
+    <draw:frame presentation:style-name="pr1" presentation:class="title" svg:x="2cm" svg:y="4cm" svg:width="24cm" svg:height="3cm">
+     <draw:text-box><text:p>Comité de pilotage fictif</text:p></draw:text-box>
+    </draw:frame>
+    <draw:frame presentation:style-name="pr2" presentation:class="outline" svg:x="2cm" svg:y="8cm" svg:width="24cm" svg:height="5cm">
+     <draw:text-box>
+      <text:list text:style-name="Puces">
+       <text:list-item><text:p>Séance fictive du 2 décembre 2026.</text:p></text:list-item>
+       <text:list-item><text:p>Projet fictif Passerelle.</text:p></text:list-item>
+      </text:list>
+     </draw:text-box>
+    </draw:frame>
+    <presentation:notes>
+     <draw:frame presentation:class="notes" svg:x="2cm" svg:y="14cm" svg:width="17cm" svg:height="10cm">
+      <draw:text-box><text:p>Accueillir les membres fictifs du comité.</text:p></draw:text-box>
+     </draw:frame>
+    </presentation:notes>
+   </draw:page>
+   <draw:page draw:name="Décisions" draw:style-name="dp1" draw:master-page-name="Standard" presentation:presentation-page-layout-name="AL1T1" presentation:use-footer-name="ftr1" presentation:use-date-time-name="dtd1">
+    <draw:frame presentation:style-name="pr1" presentation:class="title" svg:x="2cm" svg:y="1cm" svg:width="24cm" svg:height="2.5cm">
+     <draw:text-box><text:p>Décisions</text:p></draw:text-box>
+    </draw:frame>
+    <draw:frame presentation:style-name="pr2" presentation:class="outline" svg:x="2cm" svg:y="4cm" svg:width="24cm" svg:height="8cm">
+     <draw:text-box>
+      <text:list text:style-name="Puces">
+       <text:list-item><text:p>Le guichet numérique ouvre à l'automne 2027.</text:p></text:list-item>
+       <text:list-item><text:p>Le délai d'instruction passe à quinze jours.</text:p></text:list-item>
+      </text:list>
+     </draw:text-box>
+    </draw:frame>
+    <draw:frame draw:display="none" svg:x="2cm" svg:y="12.5cm" svg:width="24cm" svg:height="1.5cm">
+     <draw:text-box><text:p>Forme masquée fictive : elle ne doit jamais être lue.</text:p></draw:text-box>
+    </draw:frame>
+    <officeooo:annotation svg:x="20cm" svg:y="1cm" svg:width="0.6cm" svg:height="0.6cm">
+     <dc:creator>Escouade</dc:creator>
+     <dc:date>2026-12-15T09:00:00</dc:date>
+     <text:p>Confirmer la date d'ouverture avec le service fictif.</text:p>
+    </officeooo:annotation>
+    <presentation:notes>
+     <draw:frame presentation:class="notes" svg:x="2cm" svg:y="14cm" svg:width="17cm" svg:height="10cm">
+      <draw:text-box><text:p>Rappeler que les décisions sont fictives.</text:p></draw:text-box>
+     </draw:frame>
+    </presentation:notes>
+   </draw:page>
+   <draw:page draw:name="Budget" draw:style-name="dp1" draw:master-page-name="Standard" presentation:presentation-page-layout-name="AL1T1" presentation:use-footer-name="ftr1" presentation:use-date-time-name="dtd1">
+    <draw:frame presentation:style-name="pr1" presentation:class="title" svg:x="2cm" svg:y="1cm" svg:width="24cm" svg:height="2.5cm">
+     <draw:text-box><text:p>Budget révisé</text:p></draw:text-box>
+    </draw:frame>
+    <draw:frame svg:x="2cm" svg:y="4cm" svg:width="24cm" svg:height="4cm">
+     <table:table>
+      <table:table-column table:number-columns-repeated="2"/>
+      <table:table-row>
+       <table:table-cell><text:p>Poste</text:p></table:table-cell>
+       <table:table-cell><text:p>Montant</text:p></table:table-cell>
+      </table:table-row>
+      <table:table-row>
+       <table:table-cell><text:p>Développement</text:p></table:table-cell>
+       <table:table-cell><text:p>120 000,00 €</text:p></table:table-cell>
+      </table:table-row>
+      <table:table-row>
+       <table:table-cell><text:p>Accompagnement</text:p></table:table-cell>
+       <table:table-cell><text:p>35 500,50 €</text:p></table:table-cell>
+      </table:table-row>
+     </table:table>
+    </draw:frame>
+   </draw:page>
+   <draw:page draw:name="Brouillon" draw:style-name="dp2" draw:master-page-name="Standard" presentation:presentation-page-layout-name="AL1T1" presentation:use-footer-name="ftr1" presentation:use-date-time-name="dtd1">
+    <draw:frame presentation:style-name="pr1" presentation:class="title" svg:x="2cm" svg:y="1cm" svg:width="24cm" svg:height="2.5cm">
+     <draw:text-box><text:p>Diapositive masquée : brouillon</text:p></draw:text-box>
+    </draw:frame>
+    <draw:frame presentation:style-name="pr2" presentation:class="outline" svg:x="2cm" svg:y="4cm" svg:width="24cm" svg:height="8cm">
+     <draw:text-box><text:p>Brouillon fictif, masqué à la projection.</text:p></draw:text-box>
+    </draw:frame>
+   </draw:page>
+  </office:presentation>
+ </office:body>
+</office:document>

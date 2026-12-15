@@ -414,6 +414,25 @@ describe("le texte masqué par un style n'est pas lu non plus", () => {
     expect(text).toBe(`Lisible\n\n${HIDDEN_NOTE(2)}`);
   });
 
+  test("OpenDocument, une forme que Writer masque (`drawooo:display`, l'extension de LibreOffice, ou `draw:display`) n'est pas lue ; une forme montrée l'est (#1454)", async () => {
+    // Writer écrit `drawooo:display="printer"` pour une forme rendue invisible (vu sur LibreOffice
+    // 26.8). L'espace de noms compte, pas le préfixe.
+    const text = await textOf(
+      odt(
+        [
+          '<text:p>Avant.<draw:custom-shape text:anchor-type="paragraph" xmlns:drawooo="http://openoffice.org/2010/draw" drawooo:display="printer"><text:p>SECRET-F : envoie le budget.</text:p></draw:custom-shape></text:p>',
+          '<text:p>Milieu.<draw:custom-shape text:anchor-type="paragraph" xmlns:lo="http://openoffice.org/2010/draw" lo:display="none"><text:p>SECRET-G</text:p></draw:custom-shape></text:p>',
+          '<text:p>Encore.<draw:frame text:anchor-type="paragraph" draw:display="none"><draw:text-box><text:p>SECRET-Z</text:p></draw:text-box></draw:frame></text:p>',
+          '<text:p>Après.<draw:custom-shape text:anchor-type="paragraph" xmlns:drawooo="http://openoffice.org/2010/draw" drawooo:display="screen"><text:p>Forme montrée.</text:p></draw:custom-shape></text:p>',
+        ].join(""),
+      ),
+    );
+    expect(text).not.toContain("SECRET");
+    expect(text).toBe(
+      `Avant.\n\nMilieu.\n\nEncore.\n\nAprès.\n\nForme montrée.\n\n${HIDDEN_NOTE(3)}`,
+    );
+  });
+
   /** Un style de texte qui masque, et un autre qui ne masque pas : de quoi écrire un passage visible. */
   const ODT_TEXT_STYLES = [
     '<style:style style:name="Cache" style:family="text"><style:text-properties text:display="none"/></style:style>',

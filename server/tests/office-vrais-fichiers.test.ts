@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 /**
- * Escouade (#571, #1408, #1406, #1455) : des fichiers fictifs enregistrés par un vrai logiciel de bureautique,
+ * Escouade (#571, #1408, #1406, #1455, #1454) : des fichiers fictifs enregistrés par un vrai logiciel de bureautique,
  * lus par le vrai processus enfant. Les fixtures écrites par programme (`fixtures/office.ts`)
  * suivent les normes ; ceux-ci ont la forme qu'un logiciel leur donne (styles automatiques,
  * répétitions, extensions `loext:` et `calcext:`, vignette, réglages), celle des fichiers que les
@@ -663,6 +663,113 @@ describe("PowerPoint : un .pptx enregistré par PowerPoint 16 pour Mac, avec un 
     expect(report.checked).toContain("ppt/authors.xml @providerId");
     expect(report.checked).toContain("docProps/core.xml cp:lastModifiedBy");
     expect(report.checked).toContain("docProps/core.xml dc:creator");
+  });
+});
+
+/*
+ * LibreOffice Impress 26.8.3.1 (#1454) : le contenu est écrit à la main en OpenDocument plat
+ * (`fixtures/office/sources/presentation-libreoffice.fodp`). LibreOffice le charge ensuite sans
+ * interface, avec un profil neuf. Une macro Python (`sources/presentation-libreoffice.py`), lancée par
+ * LibreOffice lui-même, rend invisible la forme « Forme masquée… » par son API (`Visible`), affiche
+ * un en-tête sur chaque page de notes, puis enregistre en `.odp`. C'est donc LibreOffice qui écrit
+ * le masquage : `drawooo:display="none"`, son extension, et non `draw:display`. Le lecteur ne le
+ * lisait pas avant #1454. Voir `fixtures/office/PROVENANCE.md`.
+ */
+describe("LibreOffice Impress : un .odp enregistré par Impress, avec une forme qu'il masque lui-même (#1454)", () => {
+  const ODP = "presentation-libreoffice.odp";
+
+  test("son meta:generator nomme LibreOffice, et la forme masquée l'est par l'extension de LibreOffice", () => {
+    const bytes = real(ODP);
+    expect(entryText(bytes, "meta.xml")).toMatch(
+      /<meta:generator>LibreOffice\/26\.8\.3\.1\$MacOSX_AARCH64 LibreOffice_project\/[0-9a-f]{40}<\/meta:generator>/,
+    );
+    const content = entryText(bytes, "content.xml");
+    expect(content).toContain(
+      'xmlns:drawooo="http://openoffice.org/2010/draw"',
+    );
+    expect(content.match(/drawooo:display="none"/g)).toHaveLength(1);
+    expect(content).not.toMatch(/\sdraw:display=/);
+    expect(content).toContain("Forme masquée fictive");
+    // Ce que le lecteur ne lit pas, et qui est bien dans le fichier : l'en-tête des pages de notes
+    // (Impress n'en met que là), le pied de page et la date, déclarés dans `content.xml` ; leurs
+    // cadres et celui du numéro sont dans les pages maîtresses.
+    expect(content).toContain(
+      '<presentation:header-decl presentation:name="hdr1">En-tête fictif des notes du comité</presentation:header-decl>',
+    );
+    expect(content.match(/presentation:use-header-name="hdr1"/g)).toHaveLength(
+      4,
+    );
+    expect(content).toContain("Pied de page fictif, sans donnée réelle");
+    expect(content).toContain("<presentation:date-time-decl");
+    const styles = entryText(bytes, "styles.xml");
+    for (const role of ["header", "footer", "date-time", "page-number"])
+      expect(styles).toContain(`presentation:class="${role}"`);
+    expect([...entries(bytes).keys()].sort()).toEqual(
+      [
+        "Configurations2/",
+        "META-INF/manifest.xml",
+        "Pictures/TablePreview1.svm",
+        "Thumbnails/thumbnail.png",
+        "content.xml",
+        "meta.xml",
+        "mimetype",
+        "settings.xml",
+        "styles.xml",
+      ].sort(),
+    );
+  });
+
+  test("le .odp : chaque diapositive avec son titre, ses notes et son commentaire ; la diapositive masquée lue et dite ; la forme masquée, l'en-tête, le pied de page, la date et le numéro jamais lus", async () => {
+    const text = await textOf(real(ODP));
+    expect(text).toBe(
+      [
+        "## Diapositive 1 sur 4",
+        "### Comité de pilotage fictif",
+        "- Séance fictive du 2 décembre 2026.\n- Projet fictif Passerelle.",
+        "Notes de l'orateur : Accueillir les membres fictifs du comité.",
+        "## Diapositive 2 sur 4",
+        "### Décisions",
+        "- Le guichet numérique ouvre à l'automne 2027.\n- Le délai d'instruction passe à quinze jours.",
+        "Notes de l'orateur : Rappeler que les décisions sont fictives.",
+        "Commentaires sur la diapositive 2 :",
+        "[commentaire 1] (Escouade, 2026-12-15) : Confirmer la date d'ouverture avec le service fictif.",
+        "## Diapositive 3 sur 4",
+        "### Budget révisé",
+        [
+          "| Poste | Montant |",
+          "| --- | --- |",
+          "| Développement | 120 000,00 € |",
+          "| Accompagnement | 35 500,50 € |",
+        ].join("\n"),
+        "## Diapositive 4 sur 4 (diapositive masquée)",
+        "### Diapositive masquée : brouillon",
+        "Brouillon fictif, masqué à la projection.",
+        "[Cette présentation contient 1 forme masquée, qui n'a pas été lue.]",
+      ].join("\n\n"),
+    );
+    expect(text).not.toContain("Forme masquée fictive");
+    expect(text).not.toContain("En-tête fictif");
+    expect(text).not.toContain("Pied de page fictif");
+    expect(text).not.toContain("15/12/2026");
+  });
+
+  test("aucune propriété ne porte de nom de personne, de compte, d'imprimante ni de chemin local", () => {
+    const bytes = real(ODP);
+    const report = identityOf(bytes);
+    expect(report.refused).toEqual([]);
+    expect(report.checked).toContain("meta.xml meta:initial-creator");
+    expect(report.checked).toContain("content.xml dc:creator");
+    expect(printerSettings(entryText(bytes, "settings.xml"))).toEqual({
+      PrinterName: "",
+      PrinterSetup: "",
+    });
+    const thumbnail = entries(bytes).get("Thumbnails/thumbnail.png");
+    if (!thumbnail) throw new Error("vignette absente");
+    expect(
+      pngChunks(thumbnail).filter(
+        (type) => !["IHDR", "PLTE", "pHYs", "IDAT", "IEND"].includes(type),
+      ),
+    ).toEqual([]);
   });
 });
 

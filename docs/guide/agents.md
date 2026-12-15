@@ -669,10 +669,11 @@ aucun service extérieur. Le collègue IA le reçoit en Markdown :
 - les notes de bas de page et de fin, de la même façon (`[note 1]`, puis leur texte) ;
 - le texte d'une zone de texte, après son paragraphe.
 
-Ce qui n'est **pas** lu : le texte masqué, qu'il le soit directement ou par un style (le collègue
-IA est prévenu qu'il y en a), les images, les macros, les tables des matières et les index (qui
-répètent le texte), et tout ce qu'un document désigne hors de lui-même (un modèle distant, une image
-ou un objet liés, un document inclus). Un texte écrit en blanc ou en très petit n'est pas masqué pour
+Ce qui n'est **pas** lu : le texte masqué, qu'il le soit directement ou par un style, et une forme ou
+une zone de texte que LibreOffice ne montre pas à l'écran (le collègue IA est prévenu qu'il y en a),
+les images, les macros, les tables des matières et les index (qui répètent le texte), et tout ce
+qu'un document désigne hors de lui-même (un modèle distant, une image ou un objet liés, un document
+inclus). Un texte écrit en blanc ou en très petit n'est pas masqué pour
 Word ni pour LibreOffice : il est lu, comme le reste.
 
 Limites : **8 Mo** par document, comme un PDF, et **120 000 caractères** lus. Au-delà, la lecture
@@ -918,9 +919,10 @@ Commentaires sur la diapositive 2 :
 - **une diapositive masquée est lue**, et dite « (diapositive masquée) » : vous la voyez dans votre
   éditeur, et elle compte souvent pour le fond.
 
-Ce qui n'est **pas** lu : une forme masquée (dans le volet de sélection de PowerPoint) et le texte
-masqué, dont le collègue IA apprend seulement combien il y en avait ; l'en-tête, le pied de page, la
-date et le numéro des diapositives ; les images, les vidéos et les sons ; les graphiques et les
+Ce qui n'est **pas** lu : une forme masquée (dans le volet de sélection de PowerPoint, ou rendue
+invisible dans LibreOffice Impress) et le texte masqué, dont le collègue IA apprend seulement
+combien il y en avait ; l'en-tête, le pied de page, la date et le numéro des diapositives ; les
+images, les vidéos et les sons ; les graphiques et les
 SmartArt, dont le texte est rangé à part ; les objets incorporés (un classeur collé dans une
 diapositive, par exemple) ; le masque et les dispositions ; les macros ; et tout ce qu'une
 présentation désigne hors d'elle-même. Un graphique ou un tableau collé comme image se lit donc mal :
