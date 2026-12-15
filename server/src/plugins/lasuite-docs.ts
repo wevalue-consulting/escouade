@@ -25,10 +25,13 @@ import {
 } from "./lasuite-docs-acces";
 import { documentIdSegment, longDocsPreview } from "./lasuite-docs-card";
 import {
+  docsTimestampOf,
   fromPassageOf,
+  type ListedTitle,
   type MeetingTitle,
   meetingTitleOf,
   sameRoomNote,
+  sameTitleNote,
   splitLongPassages,
   transcriptOf,
   transcriptPart,
@@ -657,6 +660,8 @@ type ListedDocument = {
   title?: unknown;
   /** Escouade (#1413) : 1 au premier niveau de Docs. */
   depth?: unknown;
+  /** Escouade (#1489) : départage deux documents de même titre ({@link sameTitleNote}). */
+  created_at?: unknown;
   updated_at?: unknown;
   numchild?: unknown;
 };
@@ -680,20 +685,34 @@ const linkText = markdownLinkTitle;
  *
  * Escouade (#1314) : un titre de Visio dit ce qu'est le document (la transcription d'une réunion, ou
  * son résumé), sa salle, sa date et son heure, pour départager deux réunions de même nom
- * ({@link sameRoomNote}).
+ * ({@link sameRoomNote}). Escouade (#1489) : les titres listés, avec leurs dates de création et de
+ * modification, départagent deux documents de même titre qui n'est pas celui d'une réunion Visio
+ * ({@link sameTitleNote}) ; la ligne de liste, elle, ne change pas.
  */
 function documentLines(
   origin: string,
   documents: readonly ListedDocument[],
-): { lines: string[]; ids: string[]; meetings: MeetingTitle[] } {
+): {
+  lines: string[];
+  ids: string[];
+  meetings: MeetingTitle[];
+  titles: ListedTitle[];
+} {
   const lines: string[] = [];
   const ids: string[] = [];
   const meetings: MeetingTitle[] = [];
+  const titles: ListedTitle[] = [];
   for (const document of documents.slice(0, PAGE_SIZE)) {
     const id = documentIdSegment(document.id);
     if (!id) continue;
     ids.push(id);
     const title = typeof document.title === "string" ? document.title : "";
+    titles.push({
+      id,
+      title,
+      createdAt: docsTimestampOf(document.created_at),
+      updatedAt: docsTimestampOf(document.updated_at),
+    });
     const parts = [
       `[${linkText(title)}](${documentLink(origin, id)})`,
       `documentId: ${id}`,
@@ -713,7 +732,7 @@ function documentLines(
     }
     lines.push(`- ${parts.join(" — ")}`);
   }
-  return { lines, ids, meetings };
+  return { lines, ids, meetings, titles };
 }
 
 /** Les documents d'une réponse de liste de Docs (paginée ou non). */
@@ -736,13 +755,15 @@ async function listResult(
   const result = await docs(connection, environment, "GET", path, { query });
   if (!result.ok) return failure(result.message);
   const origin = laSuiteFor(environment)?.docsOrigin ?? "";
-  const { lines, ids, meetings } = documentLines(
+  const { lines, ids, meetings, titles } = documentLines(
     origin,
     listedDocuments(result.body),
   );
   if (lines.length === 0) return asResult(empty);
   const note = sameRoomNote(meetings);
   if (note) lines.push("", note);
+  const titleNote = sameTitleNote(titles);
+  if (titleNote) lines.push("", titleNote);
   return { ...asResult(lines.join("\n")), identifiers: { documentIds: ids } };
 }
 

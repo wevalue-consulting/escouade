@@ -470,3 +470,93 @@ export function sameRoomNote(meetings: readonly MeetingTitle[]): string | null {
       : []),
   ].join(" ");
 }
+
+/** Un document d'une liste de Docs, tel que {@link sameTitleNote} le lit. */
+export type ListedTitle = {
+  id: string;
+  title: string;
+  /** `created_at` de Docs, ou null quand la réponse ne le donne pas, ou pas sous forme de date. */
+  createdAt: string | null;
+  /** `updated_at` de Docs, ou null. */
+  updatedAt: string | null;
+};
+
+/** Un horodatage ISO 8601 tel que Docs l'écrit : rien d'autre n'entre dans la phrase. */
+const DOCS_TIMESTAMP =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:\d{2})?$/;
+
+/** `created_at` ou `updated_at` d'une réponse de Docs, ou null s'il manque ou n'est pas une date. */
+export function docsTimestampOf(value: unknown): string | null {
+  return typeof value === "string" && DOCS_TIMESTAMP.test(value) ? value : null;
+}
+
+/**
+ * Escouade (#1489) : les documents d'une liste qui portent le même titre, quand ce titre n'est pas un
+ * titre de Visio. Une transcription de Transcripts porte le nom libre de l'enregistrement, et une
+ * transcription Visio sans heure s'appelle `Transcription` : leur titre ne les départage pas. La
+ * phrase demande de faire choisir la personne, par la date de création de chacun (la plus proche de
+ * celle de la réunion), sa dernière modification et son identifiant. La dernière modification ne date
+ * pas la réunion : une note ajoutée la change. Null quand aucun titre ne revient.
+ *
+ * Les titres se comparent comme les salles de {@link sameRoomNote} : sur une ligne, sans caractère
+ * invisible, sans tenir compte de la casse. Un titre de Visio (transcription ou résumé) est laissé à
+ * {@link sameRoomNote}, qui départage par la date et l'heure du titre. Un document sans titre n'est
+ * pas compté : son titre ne le désigne pas, et il ne sert pas à le retrouver. Deux documents créés
+ * dans la même minute, ou dont Docs ne donne pas la date de création, ne se départagent pas : la
+ * phrase renvoie à leurs liens.
+ */
+export function sameTitleNote(
+  documents: readonly ListedTitle[],
+): string | null {
+  const byTitle = new Map<string, { title: string; items: ListedTitle[] }>();
+  for (const document of documents) {
+    const plain = plainTitle(document.title);
+    if (plain === "" || meetingTitleOf(plain) !== null) continue;
+    const key = plain.normalize("NFC").toLocaleLowerCase("fr");
+    const entry = byTitle.get(key) ?? { title: roomName(plain), items: [] };
+    entry.items.push(document);
+    byTitle.set(key, entry);
+  }
+  const shared = [...byTitle.values()].filter(
+    (entry) => entry.items.length > 1,
+  );
+  if (shared.length === 0) return null;
+  const describe = (document: ListedTitle) =>
+    [
+      document.createdAt
+        ? `created ${document.createdAt}`
+        : "creation date not given by Docs",
+      ...(document.updatedAt ? [`last modified ${document.updatedAt}`] : []),
+      `documentId ${document.id}`,
+    ].join(", ");
+  const titles = shared
+    .map(
+      (entry) =>
+        `${entry.title}: ${entry.items.map((item) => `(${describe(item)})`).join(", ")}`,
+    )
+    .join("; ");
+  const undated = shared.some((entry) =>
+    entry.items.some((item) => item.createdAt === null),
+  );
+  const twins = shared.some((entry) => {
+    const minutes = entry.items
+      .filter((item) => item.createdAt !== null)
+      .map((item) => item.createdAt?.slice(0, 16));
+    return new Set(minutes).size < minutes.length;
+  });
+  return [
+    `Several documents have the same title (${titles}).`,
+    "Unless the person has already said which one they mean, ask them which one before reading any, giving the creation date, last modification and documentId of each, and read none of them before they answer. Then read only the one they chose.",
+    "The creation date is the closest to the date of a meeting; the last modification does not date it, since a note added later changes it.",
+    ...(undated
+      ? [
+          "Docs gave no creation date for some of them: give their last modification only, tell the person that it does not date the meeting, and give their links so that they can say which one.",
+        ]
+      : []),
+    ...(twins
+      ? [
+          "Some were created in the same minute: give the person their links and let them say which one.",
+        ]
+      : []),
+  ].join(" ");
+}

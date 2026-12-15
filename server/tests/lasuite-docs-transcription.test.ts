@@ -3,12 +3,15 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { callTool, documentIdFrom } from "../src/plugins/lasuite-docs";
 import {
+  docsTimestampOf,
   fromPassageOf,
+  type ListedTitle,
   MAX_PASSAGE_CHARS,
   meetingTitleOf,
   PART_CHARS,
   type Passage,
   sameRoomNote,
+  sameTitleNote,
   splitLongPassages,
   transcriptOf,
   transcriptPart,
@@ -462,6 +465,126 @@ describe("deux réunions de même salle", () => {
   });
 });
 
+describe("deux documents de même titre (#1489)", () => {
+  const listé = (
+    id: string,
+    title: string,
+    createdAt: string | null,
+    updatedAt: string | null = "2026-12-14T08:00:00Z",
+  ): ListedTitle => ({ id, title, createdAt, updatedAt });
+
+  test("la phrase demande laquelle, avec la création, la dernière modification et l'identifiant de chacun", () => {
+    const note = sameTitleNote([
+      listé("d1", "Permanence logement", "2026-12-09T14:02:11Z"),
+      listé("d2", "Note de cadrage", "2026-12-01T09:00:00Z"),
+      listé("d3", "permanence  logement ", "2026-12-02T10:30:00Z"),
+    ]);
+    expect(note).toContain(
+      'Several documents have the same title ("Permanence logement": (created 2026-12-09T14:02:11Z, last modified 2026-12-14T08:00:00Z, documentId d1), (created 2026-12-02T10:30:00Z, last modified 2026-12-14T08:00:00Z, documentId d3)).',
+    );
+    expect(note).toContain("ask them which one before reading any");
+    expect(note).toContain("read none of them before they answer");
+    expect(note).toContain("Then read only the one they chose.");
+    expect(note).toContain(
+      "the last modification does not date it, since a note added later changes it.",
+    );
+    expect(note).not.toContain("Note de cadrage");
+    expect(note).not.toContain("give the person their links");
+  });
+
+  test("un titre seul, des titres différents ou des documents sans titre ne demandent rien", () => {
+    expect(
+      sameTitleNote([listé("d1", "Permanence logement", "2026-12-09T14:02Z")]),
+    ).toBeNull();
+    expect(
+      sameTitleNote([
+        listé("d1", "Permanence logement", "2026-12-09T14:02:11Z"),
+        listé("d2", "Permanence logement 2", "2026-12-02T10:30:00Z"),
+      ]),
+    ).toBeNull();
+    expect(
+      sameTitleNote([
+        listé("d1", "", "2026-12-09T14:02:11Z"),
+        listé("d2", " ", "2026-12-02T10:30:00Z"),
+      ]),
+    ).toBeNull();
+  });
+
+  test("deux réunions Visio de même titre restent à sameRoomNote : pas de seconde phrase", () => {
+    const titre = 'Réunion "Atlas" du 2026-12-08 à 10:00';
+    expect(
+      sameTitleNote([
+        listé("d1", titre, "2026-12-08T11:02:00Z"),
+        listé("d2", titre, "2026-12-08T11:05:00Z"),
+        listé("d3", `Résumé de ${titre}`, "2026-12-08T11:06:00Z"),
+        listé("d4", `Résumé de ${titre}`, "2026-12-08T11:07:00Z"),
+      ]),
+    ).toBeNull();
+  });
+
+  test("Visio sans heure : deux documents `Transcription` se départagent par leur création", () => {
+    const note = sameTitleNote([
+      listé("d1", "Transcription", "2026-12-10T16:40:00Z"),
+      listé("d2", "Transcription", "2026-12-03T09:12:00Z"),
+    ]);
+    expect(note).toContain(
+      '("Transcription": (created 2026-12-10T16:40:00Z, last modified 2026-12-14T08:00:00Z, documentId d1), (created 2026-12-03T09:12:00Z, last modified 2026-12-14T08:00:00Z, documentId d2))',
+    );
+  });
+
+  test("même titre et création dans la même minute : la phrase renvoie aux liens", () => {
+    const note = sameTitleNote([
+      listé("d1", "Permanence logement", "2026-12-09T14:02:11Z"),
+      listé("d2", "Permanence logement", "2026-12-09T14:02:48.123456Z"),
+    ]);
+    expect(note).toContain(
+      "Some were created in the same minute: give the person their links and let them say which one.",
+    );
+  });
+
+  test("sans date de création : la seule dernière modification, dite sans valeur pour dater la réunion", () => {
+    const note = sameTitleNote([
+      listé("d1", "Permanence logement", null, "2026-12-11T10:00:00Z"),
+      listé("d2", "Permanence logement", "2026-12-02T10:30:00Z"),
+    ]);
+    expect(note).toContain(
+      "(creation date not given by Docs, last modified 2026-12-11T10:00:00Z, documentId d1)",
+    );
+    expect(note).toContain(
+      "Docs gave no creation date for some of them: give their last modification only, tell the person that it does not date the meeting, and give their links",
+    );
+    expect(note).not.toContain("the same minute");
+  });
+
+  test("une date que Docs n'écrit pas comme une date n'entre pas dans la phrase", () => {
+    expect(docsTimestampOf("2026-12-09T14:02:11.123456+01:00")).toBe(
+      "2026-12-09T14:02:11.123456+01:00",
+    );
+    for (const faux of [
+      undefined,
+      12,
+      "",
+      "hier",
+      "2026-12-09",
+      "2026-12-09T14:02Z [lien](https://exemple.org)",
+    ])
+      expect(docsTimestampOf(faux)).toBeNull();
+  });
+
+  test("le titre, écrit par un tiers, ne fait pas de Markdown", () => {
+    const piege = "Entretien](https://exemple.org) `x` <img>";
+    const note = sameTitleNote([
+      listé("d1", piege, "2026-12-09T14:02:11Z"),
+      listé("d2", piege, "2026-12-02T10:30:00Z"),
+    ]);
+    expect(note).toContain(
+      '"Entretien\\](https://exemple.org) \\`x\\` \\<img>"',
+    );
+    expect(note).not.toMatch(/[^\\]\]\(/);
+    expect(note).not.toMatch(/[^\\]</);
+  });
+});
+
 // --- Par le connecteur, contre un faux Docs ------------------------------------------------------
 
 const A = "a0000000-1314-4000-8000-000000000001";
@@ -472,6 +595,11 @@ const LONGUE = "a0000000-1314-4000-8000-000000000005";
 const EN_PREPARATION = "a0000000-1314-4000-8000-000000000006";
 const NOTE = "a0000000-1314-4000-8000-000000000007";
 const SANS_PAROLE = "a0000000-1314-4000-8000-000000000008";
+/** #1489 : deux enregistrements de Transcripts au même nom, et deux transcriptions Visio sans heure. */
+const PERMANENCE_NOV = "a0000000-1489-4000-8000-000000000001";
+const PERMANENCE_DEC = "a0000000-1489-4000-8000-000000000002";
+const SANS_HEURE_1 = "a0000000-1489-4000-8000-000000000003";
+const SANS_HEURE_2 = "a0000000-1489-4000-8000-000000000004";
 
 const LONGUE_TOURS = Array.from({ length: 160 }, (_, i) =>
   `**SPEAKER_0${i % 4}**: Intervention ${i + 1}. ${"Les familles ont rendu les autorisations. ".repeat(6)}`.trim(),
@@ -505,6 +633,27 @@ const fake = startFakeLaSuite({
     ),
     alice(NOTE, "Note de cadrage", "# Cadrage\n\nLe projet Pivot."),
     alice(SANS_PAROLE, VISIO_SANS_PAROLE_TITRE, VISIO_SANS_PAROLE),
+    // La plus ancienne a reçu une note le 14 : sa dernière modification est la plus récente.
+    {
+      ...alice(PERMANENCE_NOV, "Permanence logement", TRANSCRIPTS),
+      createdAt: "2026-11-25T14:02:11Z",
+      updatedAt: "2026-12-14T08:30:00Z",
+    },
+    {
+      ...alice(PERMANENCE_DEC, "Permanence logement", TRANSCRIPTS),
+      createdAt: "2026-12-09T15:47:03Z",
+      updatedAt: "2026-12-09T15:47:03Z",
+    },
+    {
+      ...alice(SANS_HEURE_1, "Transcription", VISIO_NOMMEE),
+      createdAt: "2026-12-03T11:20:00Z",
+      updatedAt: "2026-12-03T11:20:00Z",
+    },
+    {
+      ...alice(SANS_HEURE_2, "Transcription", VISIO_ETIQUETTES),
+      createdAt: "2026-12-10T17:05:00Z",
+      updatedAt: "2026-12-10T17:05:00Z",
+    },
   ],
 });
 const ENVIRONMENT = fake.environment();
@@ -585,6 +734,82 @@ describe("retrouver la transcription dans Docs", () => {
     });
     expect(refuse.isError).toBe(true);
     expect(fake.requests.length).toBe(avant);
+  });
+});
+
+describe("deux transcriptions de même titre, hors Visio (#1489)", () => {
+  const cherche = async (query: string, qui = "alice") =>
+    await callTool(connexion(qui), "search_documents", { query }, ENVIRONMENT);
+
+  test("Transcripts : la recherche demande laquelle, avec les deux dates de création", async () => {
+    const trouve = await cherche("Permanence logement");
+    expect(trouve.isError).toBe(false);
+    expect(trouve.text).toContain(
+      `Several documents have the same title ("Permanence logement": (created 2026-11-25T14:02:11Z, last modified 2026-12-14T08:30:00Z, documentId ${PERMANENCE_NOV}), (created 2026-12-09T15:47:03Z, last modified 2026-12-09T15:47:03Z, documentId ${PERMANENCE_DEC})).`,
+    );
+    expect(trouve.text).toContain("ask them which one before reading any");
+    expect(trouve.text).toContain("read none of them before they answer");
+    expect(trouve.text).not.toContain("give the person their links");
+    // Les lignes de liste ne changent pas : la date de création n'y entre pas.
+    const ligne = trouve.text
+      .split("\n")
+      .find((l) => l.startsWith("- ") && l.includes(PERMANENCE_NOV));
+    expect(ligne).toBe(
+      `- [Permanence logement](${ORIGINE}/docs/${PERMANENCE_NOV}/) — documentId: ${PERMANENCE_NOV} — updated: 2026-12-14T08:30:00Z`,
+    );
+    expect(trouve.identifiers).toEqual({
+      documentIds: [PERMANENCE_NOV, PERMANENCE_DEC],
+    });
+  });
+
+  test("Visio sans heure : deux documents `Transcription` aussi", async () => {
+    const trouve = await cherche("Transcription");
+    expect(trouve.text).toContain(
+      `Several documents have the same title ("Transcription": (created 2026-12-10T17:05:00Z, last modified 2026-12-10T17:05:00Z, documentId ${SANS_HEURE_2}), (created 2026-12-03T11:20:00Z, last modified 2026-12-03T11:20:00Z, documentId ${SANS_HEURE_1})).`,
+    );
+  });
+
+  test("une seule occurrence, ou deux réunions Visio départagées par leur titre : pas de seconde phrase", async () => {
+    const seule = await cherche("Entretien logement");
+    expect(seule.text).toContain(ENTRETIEN);
+    expect(seule.text).not.toContain("Several");
+    const visio = await cherche("Comité des mobilités");
+    expect(visio.text).toContain(
+      "Several Visio transcriptions have the same room name",
+    );
+    expect(visio.text).not.toContain("Several documents have the same title");
+  });
+
+  test("la liste des documents récents porte une seule phrase pour les deux titres", async () => {
+    const liste = await callTool(
+      connexion("alice"),
+      "list_recent_documents",
+      {},
+      ENVIRONMENT,
+    );
+    const phrases = liste.text
+      .split("\n")
+      .filter((l) => l.startsWith("Several documents have the same title"));
+    expect(phrases).toHaveLength(1);
+    expect(phrases[0]).toContain('"Permanence logement": (created ');
+    expect(phrases[0]).toContain('"Transcription": (created ');
+  });
+
+  test("un autre compte ne voit ni les titres ni les dates", async () => {
+    for (const query of ["Permanence logement", "Transcription"]) {
+      const trouve = await cherche(query, "bruno");
+      for (const fuite of [
+        "Several",
+        "Permanence",
+        "2026-11-25",
+        "2026-12-09",
+        "2026-12-03",
+        "2026-12-10",
+        PERMANENCE_NOV,
+        SANS_HEURE_1,
+      ])
+        expect(trouve.text).not.toContain(fuite);
+    }
   });
 });
 
