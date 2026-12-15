@@ -3132,16 +3132,19 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     `approval.guidance_changed`, avec qui, les mots d'avant et ceux d'après (`setReviewerGuidance`,
     `server/src/approvals/store.ts`). Elle reste au registre jusqu'à sa purge
     (`AUDIT_RETENTION_DAYS`). L'écran la montre (« Consignes enregistrées », « Consignes
-    retirées »), mais son filtre « Type » ne la propose pas : pour les relever toutes, interroger
-    `GET /api/admin/audit-events?eventType=approval.guidance_changed` (ajouter `&format=csv` pour
-    l'export), et y repérer toute consigne qui vise un sujet plutôt qu'une sorte d'action.
+    retirées »). Pour les relever toutes : **Administration → Registre → Ajouter un filtre → Type →
+    Paramètres des validations** (#1643), qui réunit les règles, les paramètres et les consignes des
+    validations (`approval.rule_changed`, `approval.settings_changed`, `approval.guidance_changed`) ;
+    dans la puce, ne garder que « Modifier les consignes de la relecture automatique ».
+    **Exporter en CSV** prend le même filtre. Y repérer toute consigne qui vise un sujet plutôt
+    qu'une sorte d'action.
 
   Masquer à l'administrateur ce que le relecteur a décidé sur les actions des autres, ou le garder
-  avec cette trace, **n'est pas tranché** : c'est une décision de l'équipe, liée à ce que
-  l'administrateur lit du registre (#631, spec 17), suivie dans #679. Masquer le seul champ
-  `verdict` n'y suffirait pas : `behaviour` avec `source: auto_review` et la phrase fixe du motif
-  disent la même chose, comme, sous une règle « Agir si c'est déjà autorisé », `preApproved` et la
-  décision de la règle.
+  avec cette trace : **on le garde** (#679, arbitrage du pilote du 15/12/2026, par délégation de
+  Félix). Le RSSI doit pouvoir auditer les validations des autres, et la trace se relève depuis
+  l'écran (plus haut). Masquer le seul champ `verdict` n'aurait pas suffi : `behaviour` avec
+  `source: auto_review` et la phrase fixe du motif disent la même chose, comme, sous une règle
+  « Agir si c'est déjà autorisé », `preApproved` et la décision de la règle.
 - **Les relais et les questions** (`message_bot`, `@Nom` dans un groupe, `ask_person`) : le
   registre garde qui, quand, vers qui et l'accord, jamais le texte partagé avec une autre personne
   (#560). Seul compte celui qui reçoit, et dans le doute, le texte ne reste pas. Les lignes
@@ -4855,8 +4858,8 @@ base, puis aussi longtemps que la dernière sauvegarde qui la contient. Un effac
 - Un export du registre remis à un tiers : son empreinte (`sha256sum`) est celle de la ligne
   `audit.exported` de cet export, avec `complete: true`.
 - Les consignes de la relecture automatique, enregistrées ou retirées : les lignes
-  `approval.guidance_changed` du registre (par l'API : le filtre « Type » de l'écran ne les propose
-  pas). Une consigne qui vise un sujet plutôt qu'une sorte d'action renseigne les administrateurs
+  `approval.guidance_changed` du registre (filtre « Type » → « Paramètres des validations », #1643).
+  Une consigne qui vise un sujet plutôt qu'une sorte d'action renseigne les administrateurs
   sur les actions des autres (#679, [Le registre d'audit](#le-registre-daudit)).
 - La conservation des conversations supprimées : masquées, pas effacées, gardées en base sans durée,
   et dans chaque sauvegarde selon sa propre conservation (#770). À inscrire au registre des
