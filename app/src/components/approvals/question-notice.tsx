@@ -121,6 +121,20 @@ export function stillReadingAnswer(input: {
 }
 
 /**
+ * What the person wrote, out of an answer's words: without the English lead and the question, which
+ * are for the Bot. The question, when known, is taken off whole, even with a blank line inside it;
+ * otherwise the answer starts after the first blank line. Null when the words do not read as an
+ * answer.
+ */
+function writtenPart(content: string, question?: string): string | null {
+  if (!content.startsWith(ANSWER_LEAD)) return null;
+  const quoted = question ? `${ANSWER_LEAD}${question}\n\n` : undefined;
+  if (quoted && content.startsWith(quoted)) return content.slice(quoted.length);
+  const split = content.indexOf("\n\n");
+  return split === -1 ? null : content.slice(split + 2);
+}
+
+/**
  * An answer as the person reads it: only what they wrote. The question it quotes is for the Bot,
  * and is already on screen right above it as the step where the Bot asked.
  */
@@ -128,14 +142,63 @@ export function shownAnswer(message: Message): Message {
   if (
     message.role !== "user" ||
     !message.id.startsWith(ANSWER_PREFIX) ||
-    typeof message.content !== "string" ||
-    !message.content.startsWith(ANSWER_LEAD)
+    typeof message.content !== "string"
   )
     return message;
-  const split = message.content.indexOf("\n\n");
-  return split === -1
-    ? message
-    : { ...message, content: message.content.slice(split + 2) };
+  const written = writtenPart(message.content);
+  return written === null ? message : { ...message, content: written };
+}
+
+/**
+ * The question an `ask_person` call asked: "" when its words cannot be read, undefined for none. Of
+ * several in one step, the last: the server answers the most recent question.
+ */
+function askedIn(message: Message): string | undefined {
+  if (message.role !== "assistant") return undefined;
+  const call = (message.toolCalls ?? []).findLast(
+    (candidate) => candidate.function.name === "ask_person",
+  );
+  if (!call) return undefined;
+  try {
+    const args: unknown = JSON.parse(call.function.arguments || "{}");
+    const question =
+      args && typeof args === "object"
+        ? (args as { question?: unknown }).question
+        : undefined;
+    return typeof question === "string" ? question : "";
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Escouade (#1464) : the answers of a transcript as the person reads them, what they wrote and
+ * nothing of the English lead and the question that the Bot reads.
+ *
+ * An answer is drawn here or stored by the server under `person-response:` (`shownAnswer`), or
+ * carried by the server's queue (#1113, #1131): typed in the composer while the question waited, it
+ * is then stored under the queued message's own id. That one is known by where it is: the person's
+ * first message after the Bot asked (`ask_person`). A message that merely reads like an answer,
+ * anywhere else, is left alone.
+ */
+export function shownAnswers(messages: readonly Message[]): Message[] {
+  /** The question waiting for its answer: undefined when none, "" when its words are unknown. */
+  let asked: string | undefined;
+  return messages.map((message) => {
+    const question = askedIn(message);
+    if (question !== undefined) {
+      asked = question;
+      return message;
+    }
+    if (message.role !== "user") return message;
+    const waiting = asked;
+    asked = undefined;
+    const answer =
+      waiting !== undefined || message.id.startsWith(ANSWER_PREFIX);
+    if (!answer || typeof message.content !== "string") return message;
+    const written = writtenPart(message.content, waiting);
+    return written === null ? message : { ...message, content: written };
+  });
 }
 
 type QuestionPart = NonNullable<WaitingQuestion["parts"]>[number];
@@ -154,7 +217,8 @@ export function partsAnswer(parts: readonly QuestionPart[], form: FormData) {
         .getAll(fieldOf(index))
         .map((value) => String(value).trim())
         .filter(Boolean);
-      return `${part.header}: ${given.join(", ")}`;
+      // Escouade (#1464) : le deux-points français prend son espace avant.
+      return `${part.header}${t(" : ", ": ")}${given.join(", ")}`;
     })
     .join("\n");
 }

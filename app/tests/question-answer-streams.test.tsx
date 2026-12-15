@@ -612,6 +612,29 @@ test("an answer the server carries on is read until the Bot says where it stands
   expect(turns.at(-1)?.working).toBe(false);
 });
 
+/*
+ * Escouade (#1464) : une réponse que la file d'attente du serveur a portée (#1113, #1131) est gardée
+ * sous l'identifiant du message mis en file, pas sous `person-response:`. Relue au chargement, elle
+ * ne montrait pas que ce que la personne avait écrit : « In response to your question: », la
+ * question, puis sa réponse.
+ */
+test("une réponse portée par la file du serveur, relue au chargement, ne montre que ce que la personne a écrit", async () => {
+  open = false;
+  history = [
+    ...ASKED,
+    {
+      id: "file-9",
+      role: "user",
+      content: `In response to your question: ${QUESTION}\n\nChicago`,
+    },
+    { id: "reply", role: "assistant", content: "Chicago it is." },
+  ];
+  const view = conversation();
+  await view.findByText("Chicago it is.");
+  expect(view.getByText("Chicago")).toBeTruthy();
+  expect(view.queryByText(/In response to your question/)).toBeNull();
+});
+
 test("une réponse libre non envoyée dans le fil devient inaccessible à la déconnexion", async () => {
   const view = conversation();
   const user = userEvent.setup({ document });
