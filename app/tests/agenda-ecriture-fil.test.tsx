@@ -29,9 +29,11 @@ import { settleReactWork } from "./settle-react-work";
 beforeAll(() => GlobalRegistrator.register());
 afterEach(() => {
   cleanup();
-  setLocale("fr");
+  // `preload.ts` : un test du français remet l'anglais après lui.
+  setLocale("en");
 });
 afterAll(async () => {
+  setLocale("en");
   await settleReactWork();
   GlobalRegistrator.unregister();
 });
