@@ -188,14 +188,15 @@ describe("qui consulte, dans le paquet par défaut", () => {
       "accueil",
       "knowledge",
     ]);
-    // Les méthodes du travail courant (#1347), et ni `bot-creator` ni `skill-creator` : c'est le
-    // travail de Dr Éclosion (#851).
+    // Les méthodes du travail courant (#1347), la citation d'une donnée publique (#1505), et ni
+    // `bot-creator` ni `skill-creator` : c'est le travail de Dr Éclosion (#851).
     expect(assistant?.skills).toEqual([
       "compte-rendu-reunion",
       "preparer-reunion",
       "trier-messagerie",
       "proposer-creneau",
       "relancer",
+      "cite-open-data",
     ]);
   });
 

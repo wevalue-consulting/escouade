@@ -61,7 +61,9 @@ describe("les méthodes du travail courant, dans le paquet par défaut", () => {
     const assistant = paquet.agents.find(
       ({ id }) => id === "general-assistant",
     );
-    expect(assistant?.skills).toEqual(METHODES);
+    // Et la citation d'une donnée publique, qu'il partage avec Veille et Documentation (#1505,
+    // `citation-assistant-general.test.ts`).
+    expect(assistant?.skills).toEqual([...METHODES, "cite-open-data"]);
     expect(assistant?.configuration.loadSkills).toBe(true);
     // Lui seul : un autre collègue du paquet ne lit rien de lui-même.
     expect(
@@ -80,11 +82,13 @@ describe("les méthodes du travail courant, dans le paquet par défaut", () => {
     }
   });
 
-  test("aucune méthode ne déclare d'outil : l'Assistant général reste hors de la sélection des outils", async () => {
+  test("aucune méthode du travail courant ne déclare d'outil : en choisir une ne retire du tour ni la messagerie, ni l'agenda, ni Docs", async () => {
     // Revue de la PR 1378 : un outil déclaré par une compétence tenue fait entrer le collègue dans
     // la sélection (`narrowing` de `buildAgent`, au-delà de 12 outils accordés). Choisir la seule
     // méthode du compte rendu y retirait du tour la lecture de la messagerie, de l'agenda et de Docs.
     // La méthode nomme l'application dans son texte ; ses droits disent ce qu'il peut appeler.
+    // `cite-open-data` (#1505) déclare les seuls outils des données ouvertes : voir
+    // `citation-assistant-general.test.ts`.
     const paquet = await loadTenantPackage(SERVICE_PUBLIC);
     for (const slug of METHODES)
       expect({
