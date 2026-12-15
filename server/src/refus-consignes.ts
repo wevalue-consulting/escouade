@@ -124,7 +124,7 @@ export const REFUSALS = {
   // Le cloisonnement par service.
   other_service: {
     layer: null,
-    summary: "It reached outside the service it was working for.",
+    summary: "It tried to reach outside the service it was working for.",
   },
   // #82 : un collègue consulté ne fait que lire.
   consultation_not_a_read: {
@@ -136,7 +136,7 @@ export const REFUSALS = {
   outside_session: {
     layer: null,
     summary:
-      "It used an app that only works while the person is in the conversation, from a run they weren't in.",
+      "It tried to use an app that only works while the person is in the conversation, from a run they weren't in.",
   },
   // Spec 05 : ce que seule l'application sait (Grist), vérifié avant la carte.
   before_approval: {
@@ -167,10 +167,11 @@ export const REFUSALS = {
     summary:
       "It would have used a shared account from a run where nobody could tell who was steering it.",
   },
+  // Un accord déjà exécuté, repris après le retrait de la connexion : le reçu n'est pas remis.
   connection_removed: {
     layer: null,
     summary:
-      "The person's connection to the app had been removed before it was carried out.",
+      "It had already been carried out, and the person's connection to the app had since been removed, so its result wasn't handed back and it wasn't done again.",
   },
   connection_unchanged: {
     layer: null,
