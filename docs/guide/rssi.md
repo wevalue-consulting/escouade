@@ -2282,7 +2282,10 @@ propre :
 
 - **Diapositive par diapositive**, dans l'ordre de la présentation (`p:sldIdLst` de PowerPoint,
   l'ordre des `draw:page` d'OpenDocument) : un titre « Diapositive 3 sur 12 », le titre de la
-  diapositive, le texte de ses zones, ses listes et ses tableaux. Une diapositive que la liste ne
+  diapositive, le texte de ses zones, ses listes et ses tableaux. Une cellule couverte par une
+  fusion porte la marque de sa fusion dans un tableau d'OpenDocument (`table:covered-table-cell`,
+  #1475), pas encore dans un tableau de PowerPoint (`hMerge`, `vMerge`, #1485).
+  Une diapositive que la liste ne
   nomme pas n'est pas lue ; nommée deux fois, elle l'est une fois. Les puces et la numérotation que
   la diapositive n'écrit pas elle-même (celles du masque) ne sont pas lues dans le masque : seules
   les zones de corps et de contenu sont tenues pour des listes, sauf `a:buNone`.

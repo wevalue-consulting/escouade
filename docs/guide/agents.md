@@ -914,7 +914,8 @@ Commentaires sur la diapositive 2 :
 ```
 
 - le titre de chaque diapositive (`###`), le texte de ses zones, ses listes à puces et numérotées et
-  ses tableaux ;
+  ses tableaux. Dans un tableau d'Impress, une cellule couverte par une fusion le dit, comme dans un
+  document (#1475) ; dans un tableau de PowerPoint, elle arrive encore vide (#1485) ;
 - **ses notes de l'orateur et ses commentaires, dits comme tels et jamais mêlés au texte** de la
   diapositive : ils la suivent, chacun sous son titre, avec l'auteur et la date d'un commentaire (et
   « réponse » pour la réponse à un commentaire) ;

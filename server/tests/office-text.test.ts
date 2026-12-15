@@ -313,6 +313,46 @@ describe("un document OpenDocument texte", () => {
     );
   });
 
+  test("#1475 : une fusion se ferme : deux lignes qui fusionnent les mêmes colonnes, une fusion qui a fini ses lignes", async () => {
+    const tc = (text: string, attributes = "") =>
+      `<table:table-cell${attributes}><text:p>${text}</text:p></table:table-cell>`;
+    const row = (...cells: string[]) =>
+      `<table:table-row>${cells.join("")}</table:table-row>`;
+    const covered = "<table:covered-table-cell/>";
+    const deux = ' table:number-columns-spanned="2"';
+    const body = `<table:table>${[
+      row(
+        tc("Titre 1", deux),
+        covered,
+        tc("Haut", ' table:number-rows-spanned="2"'),
+        tc("Long", ' table:number-rows-spanned="4"'),
+      ),
+      // « Titre 2 » fusionne les mêmes colonnes que « Titre 1 » : sa cellule couverte est à sa droite.
+      row(tc("Titre 2", deux), covered, covered, covered),
+      // « Haut » a fini ses deux lignes ; « e », une cellule ordinaire, remplace « Long » sur sa colonne.
+      row(tc("a"), tc("b"), covered, tc("e")),
+      row(tc("c"), covered, tc("d"), covered),
+    ].join("")}</table:table>`;
+    expect(await textOf(odt(body))).toBe(
+      [
+        `| Titre 1 | ${FUSION_GAUCHE} | Haut | Long |`,
+        "| --- | --- | --- | --- |",
+        `| Titre 2 | ${FUSION_GAUCHE} | ${FUSION_DESSUS} | ${FUSION_DESSUS} |`,
+        `| a | b | ${FUSION} | e |`,
+        `| c | ${FUSION} | d | ${FUSION} |`,
+      ].join("\n"),
+    );
+  });
+
+  test("#1475 : 160 000 fusions sur une ligne, puis autant de cellules couvertes : la lecture ne va pas au délai", async () => {
+    const n = 160_000;
+    const body = `<table:table><table:table-row>${'<table:table-cell table:number-rows-spanned="2"/>'.repeat(n)}${"<table:covered-table-cell/>".repeat(n)}</table:table-row><table:table-row>${"<table:covered-table-cell/>".repeat(n)}</table:table-row></table:table>`;
+    const started = performance.now();
+    const read = await extractOfficeText(odt(body));
+    expect(performance.now() - started).toBeLessThan(10_000);
+    expect(read.ok).toBe(true);
+  }, 30_000);
+
   test("#1475 : une cellule couverte sans fusion trouvée est dite fusionnée ; une cellule couverte qui garde un texte le garde", async () => {
     const body =
       "<table:table><table:table-row><table:table-cell><text:p>a</text:p></table:table-cell><table:covered-table-cell/><table:covered-table-cell><text:p>gardé</text:p></table:covered-table-cell></table:table-row></table:table>";

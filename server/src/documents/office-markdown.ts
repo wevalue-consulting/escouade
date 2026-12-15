@@ -204,14 +204,18 @@ export const FUSION_GAUCHE = "(fusionnée avec la cellule de gauche)";
 /** Une cellule couverte dont la fusion n'a pas été trouvée (un fichier mal formé). */
 export const FUSION = "(cellule fusionnée)";
 
-/** Une fusion d'OpenDocument : sa première cellule, et combien de lignes et de colonnes elle couvre. */
-type Fusion = { row: number; column: number; rows: number; columns: number };
+/** Une fusion d'OpenDocument : la ligne de sa première cellule, et combien de lignes elle couvre. */
+type Fusion = { row: number; rows: number };
 
 class Table {
   readonly rows: string[][] = [];
   row: string[] | null = null;
-  /** #1475 : les fusions d'OpenDocument qui couvrent encore la ligne en cours ou les suivantes. */
-  private fusions: Fusion[] = [];
+  /**
+   * #1475 (OpenDocument) : pour chaque colonne, la fusion posée par la dernière cellule placée sur
+   * elle. Une case par colonne, 256 au plus : jamais une liste qui grandit avec le fichier, que chaque
+   * cellule couverte parcourrait (revue de la PR 1486 : 80 000 fusions lisaient en 17 s).
+   */
+  private readonly covers: (Fusion | undefined)[] = [];
   /** Caractères retenus : un tableau qui ne tiendra plus dans le texte cesse de grossir. */
   private size = 0;
   private overflow = false;
@@ -225,38 +229,44 @@ class Table {
   }
 
   /**
-   * #1475 (OpenDocument) : la cellule qui vient s'étend sur `columns` colonnes et `rows` lignes. À
-   * appeler avant son `addCell`, qui la place.
+   * #1475 (OpenDocument) : une cellule qui n'est pas couverte, et ses copies. Sur ses colonnes, elle
+   * remplace la fusion d'une ligne plus haute ; si elle s'étend sur `columns` colonnes ou `rows`
+   * lignes, sa fusion couvre ses colonnes, jusqu'à la dernière colonne lue.
    */
-  addFusion(columns: number, rows: number): void {
-    if (!this.row || (columns <= 1 && rows <= 1)) return;
-    this.fusions.push({
-      row: this.rows.length,
-      column: this.row.length,
-      rows: Math.max(1, Math.min(rows, MAX_ROWS)),
-      columns: Math.max(1, Math.min(columns, MAX_COLUMNS)),
-    });
+  addOdfCell(
+    text: string,
+    repeat: number,
+    columns: number,
+    rows: number,
+  ): void {
+    if (!this.row) return;
+    const column = this.row.length;
+    for (let i = 0; i < repeat && column + i < MAX_COLUMNS; i++)
+      this.covers[column + i] = undefined;
+    if (column < MAX_COLUMNS && (columns > 1 || rows > 1)) {
+      const fusion: Fusion = { row: this.rows.length, rows: Math.max(1, rows) };
+      const end = Math.min(column + Math.max(1, columns), MAX_COLUMNS);
+      for (let c = column; c < end; c++) this.covers[c] = fusion;
+    }
+    this.addCell(text, repeat);
   }
 
   /**
    * #1475 (OpenDocument) : des cellules couvertes, chacune avec la marque de sa fusion. Une cellule
-   * couverte sur la ligne de la fusion est à droite de sa première cellule ; plus bas, sous elle.
+   * couverte sur la ligne de la fusion est à droite de sa première cellule ; plus bas, sous elle. Une
+   * fusion qui a fini ses lignes ne couvre plus rien.
    */
   addCovered(repeat = 1): void {
     if (!this.row) return;
     const row = this.rows.length;
-    this.fusions = this.fusions.filter(
-      (fusion) => fusion.row + fusion.rows > row,
-    );
     for (let i = 0; i < repeat && this.row.length < MAX_COLUMNS; i++) {
-      const column = this.row.length;
-      const fusion = this.fusions.find(
-        (candidate) =>
-          column >= candidate.column &&
-          column < candidate.column + candidate.columns,
-      );
+      const fusion = this.covers[this.row.length];
       this.row.push(
-        !fusion ? FUSION : fusion.row === row ? FUSION_GAUCHE : FUSION_DESSUS,
+        !fusion || fusion.row + fusion.rows <= row
+          ? FUSION
+          : fusion.row === row
+            ? FUSION_GAUCHE
+            : FUSION_DESSUS,
       );
     }
   }
@@ -2426,8 +2436,8 @@ class OdtReader implements XmlHandler {
           table.addCovered(cell.repeat);
           return;
         }
-        if (!cell.covered) table.addFusion(cell.columns, cell.rows);
-        table.addCell(text, cell.repeat);
+        if (cell.covered) table.addCell(text, cell.repeat);
+        else table.addOdfCell(text, cell.repeat, cell.columns, cell.rows);
         return;
       }
       case "table:table-row":
