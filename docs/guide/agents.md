@@ -3212,6 +3212,10 @@ les plus peuplées de Bretagne, avec la source. »
   demandez-lui d'ajouter un filtre, une région ou une année par exemple. Arrêté par data.gouv.fr, une
   page suivante d'une autre forme ou une erreur avec son code (« data.gouv.fr n'a pas rendu la page 2
   (code 503) ») : un filtre n'y change rien, réessayez plus tard.
+  Pour une colonne de texte (un type d'établissement, une région), la description donne quelques
+  valeurs lues dans les premières lignes, telles que le tableau les écrit (#1633) : un filtre exact
+  se lit à la lettre, et « École » ne retient aucune ligne d'un tableau qui écrit « Ecole ». Un
+  chiffre « 0 » qui vous surprend se vérifie en demandant la liste des valeurs de la colonne.
 - **Lire un fichier** (#877). Un fichier du jeu qui n'est pas un tableau, s'il est hébergé par
   data.gouv.fr et fait 2 Mo au plus : un PDF (son texte, page par page), un document ou un classeur
   Word, Excel ou OpenDocument, un fichier JSON, CSV ou XML. D'une archive ZIP, il ne donne que les

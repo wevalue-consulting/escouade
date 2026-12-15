@@ -604,6 +604,129 @@ describe("décrire un tableau", () => {
   });
 });
 
+/**
+ * #1633 : le profil de l'API tabulaire ne donne aucune valeur d'une colonne de texte (`tops: []`),
+ * même rangée dans `categorical` (relevé le 15 décembre 2026 sur l'Annuaire de l'éducation). Le
+ * collègue IA écrivait alors « École » quand le tableau écrit « Ecole », et citait « 0 » avec sa
+ * source. describe_table lit des exemples dans la première page, pour ces colonnes seulement.
+ */
+describe("décrire un tableau : des exemples pour une colonne de texte (#1633)", () => {
+  const PROFIL_ANNUAIRE = {
+    profile: {
+      header: ["Type_etablissement", "Libelle_region", "Nom_etablissement"],
+      columns: {
+        Type_etablissement: { format: "string", python_type: "string" },
+        Libelle_region: { format: "string", python_type: "string" },
+        Nom_etablissement: { format: "string", python_type: "string" },
+      },
+      categorical: ["Type_etablissement", "Libelle_region"],
+      profile: {
+        Type_etablissement: { tops: [], nb_distinct: 0 },
+        Libelle_region: {
+          tops: [{ count: 3280, value: "Bretagne" }],
+          nb_distinct: 18,
+        },
+        Nom_etablissement: { tops: [], nb_distinct: 0 },
+      },
+      total_lines: 68549,
+    },
+    dataset_id: ID_JEU,
+  };
+
+  /** Le faux data.gouv.fr, avec ce profil et ces premières lignes. */
+  function annuaire(premieres: () => Response): void {
+    globalThis.fetch = (async (entree: string | URL | Request) => {
+      const adresse = new URL(
+        entree instanceof Request ? entree.url : String(entree),
+      );
+      envoyes.push(adresse);
+      if (adresse.pathname === `/api/resources/${RID_CSV}/profile/`)
+        return json(PROFIL_ANNUAIRE);
+      if (adresse.pathname === `/api/resources/${RID_CSV}/data/`)
+        return premieres();
+      return repondre(adresse);
+    }) as unknown as typeof fetch;
+  }
+
+  const versLesLignes = () =>
+    envoyes.filter((a) => a.pathname === `/api/resources/${RID_CSV}/data/`);
+
+  test("les valeurs telles qu'écrites dans le tableau, et la phrase qui dit que ce sont des exemples", async () => {
+    annuaire(() =>
+      json({
+        data: [
+          { __id: 1, Type_etablissement: "Ecole" },
+          { __id: 2, Type_etablissement: "Ecole" },
+          { __id: 3, Type_etablissement: null },
+          { __id: 4, Type_etablissement: "Collège" },
+        ],
+        meta: { page: 1, page_size: 50, total: 68549 },
+      }),
+    );
+    const r = await appel("describe_table", { resource: RID_CSV });
+    expect(r.isError).toBe(false);
+    expect(r.text).toContain(
+      "- Type_etablissement (string) ; exemples lus dans les premières lignes : « Ecole », « Collège »\n",
+    );
+    // Une colonne qui a ses valeurs fréquentes les garde, et une colonne hors des catégories n'a rien.
+    expect(r.text).toContain(
+      "- Libelle_region (string) ; valeurs fréquentes : « Bretagne »\n",
+    );
+    expect(r.text).toContain("- Nom_etablissement (string)\n");
+    expect(r.text).toContain(
+      "Les exemples ne sont pas toutes les valeurs d'une colonne. Un filtre exact s'écrit comme dans le tableau, casse et accents compris (« Ecole » n'est pas « École ») ; count_table avec group_by sur la colonne donne la liste de ses valeurs.",
+    );
+    // Un seul appel, une page, seulement la colonne sans valeur.
+    expect(versLesLignes().map((a) => a.search)).toEqual([
+      "?columns=Type_etablissement&page_size=50",
+    ]);
+    expect(
+      r.text.endsWith(`\n\n${REFERENCE_FICHIER}\n${STRUCTUREE_FICHIER}`),
+    ).toBe(true);
+  });
+
+  test("au plus cinq exemples par colonne", async () => {
+    annuaire(() =>
+      json({
+        data: ["A", "B", "C", "D", "E", "F", "G"].map((v, i) => ({
+          __id: i + 1,
+          Type_etablissement: v,
+        })),
+        meta: { page: 1, page_size: 50, total: 68549 },
+      }),
+    );
+    const r = await appel("describe_table", { resource: RID_CSV });
+    expect(r.text).toContain(
+      "exemples lus dans les premières lignes : « A », « B », « C », « D », « E »\n",
+    );
+  });
+
+  test("une lecture des exemples qui échoue, ou d'une autre forme : la description sans eux", async () => {
+    for (const premieres of [
+      () => new Response("erreur", { status: 500 }),
+      () => json({ rows: [{ Type_etablissement: "Ecole" }] }),
+      () => json({ data: [] }),
+    ]) {
+      oublierLesFiches();
+      oublierLesAppels();
+      annuaire(premieres);
+      const r = await appel("describe_table", { resource: RID_CSV });
+      expect(r.isError).toBe(false);
+      expect(r.text).toContain("- Type_etablissement (string)\n");
+      expect(r.text).not.toContain("exemples lus");
+      expect(r.text).not.toContain("Les exemples ne sont pas");
+      expect(
+        r.text.endsWith(`\n\n${REFERENCE_FICHIER}\n${STRUCTUREE_FICHIER}`),
+      ).toBe(true);
+    }
+  });
+
+  test("sans colonne de texte sans valeur : aucun appel de plus", async () => {
+    await appel("describe_table", { resource: RID_CSV });
+    expect(versLesLignes()).toEqual([]);
+  });
+});
+
 describe("compter un tableau", () => {
   test("compter sans groupe : le total d'une seule ligne lue", async () => {
     donnees = () =>
