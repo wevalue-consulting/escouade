@@ -259,7 +259,9 @@ export type ComposerProps = {
    * qui les contient encore tels quels, pièces jointes comprises, est vidé : sinon Envoyer ferait
    * partir la même demande une seconde fois. Des mots modifiés ou ajoutés depuis restent.
    */
-  clearRetriedDraft?: Ref<() => void>;
+  clearRetriedDraft?: Ref<
+    (isRequest: (draft: ComposerDraft) => boolean) => void
+  >;
   /**
    * A turn is in flight. It gates sending, not writing: a channel is `pending` while it is still
    * connecting and restoring its history, and the composer is on screen throughout.
@@ -1630,13 +1632,19 @@ export function Composer({
    * Ces pièces sont celles de la demande restée dans le fil : rendues avant d'ôter leurs puces, comme
    * après un envoi réussi, pour que le rapprochement ne les supprime pas sous la demande relancée.
    * Des mots modifiés, ajoutés, ou une pièce de plus : rien n'est retiré, la personne décide.
+   * `isRequest` dit si la demande relancée est bien celle-là : un envoi refusé avant d'entrer dans
+   * le fil remet aussi ses mots, et « Réessayer » relance alors une autre demande.
    */
   useImperativeHandle(
     clearRetriedDraft,
-    () => () => {
+    () => (isRequest) => {
       const restored = retriedDraft.current;
       retriedDraft.current = null;
-      if (!restored) return;
+      if (
+        !restored ||
+        !isRequest(toDraft(restored.segments, [...restored.attachments]))
+      )
+        return;
       const ids = restored.attachments.map((attachment) => attachment.id);
       if (
         JSON.stringify(value) !== JSON.stringify(restored.segments) ||

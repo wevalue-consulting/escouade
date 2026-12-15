@@ -14,15 +14,18 @@ import {
   type RenderResult,
   render,
   waitFor,
+  within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ChannelChat } from "@/components/channels/channel-chat";
+import type { AgentProfile } from "@/lib/agents/queries";
 import { attachmentUrl } from "@/lib/channels/attachments";
 import {
   type AgentChannel,
   type ChannelPage,
   channelKeys,
 } from "@/lib/channels/queries";
+import type { ModelCatalogue } from "@/lib/models/queries";
 import { queryClient } from "@/query-client";
 import { settleReactWork } from "./settle-react-work";
 
@@ -61,6 +64,42 @@ let runs: RunAgentInput[] = [];
 let stored: unknown[] | null = [];
 /** Every `DELETE` the screen sent, by path. */
 let deletes: string[] = [];
+/** Held until the test lets the model's save answer, so a send waits on it. */
+let modelSaved: Promise<void> = Promise.resolve();
+
+/** A Bot on the deployment's models, so the conversation offers a model picker. */
+const bot: AgentProfile = {
+  avatarSeed: "seed",
+  builtIn: true,
+  canManage: true,
+  endpoint: null,
+  hasAuth: false,
+  hasCallbackToken: false,
+  isolated: false,
+  isolationActive: false,
+  isolationOffReason: null,
+  hidden: false,
+  pinned: false,
+  mine: true,
+  name: "Retry Bot",
+  roleDescription: "Answers on the deployment's model.",
+  systemOwned: false,
+  title: "Analyst",
+  visibility: "private",
+  id: "retry-box-bot",
+  runsOnOpenBotModel: true,
+};
+const catalogue: ModelCatalogue = {
+  provider: "openai",
+  source: "openai",
+  exposure: "all",
+  default: "gpt-5.5",
+  choosable: true,
+  models: [
+    { id: "gpt-5.5", label: "GPT-5.5", vendor: "openai" },
+    { id: "gpt-4o", label: "GPT-4o", vendor: "openai" },
+  ],
+};
 
 function sse(events: unknown[]) {
   return new NativeResponse(
@@ -122,7 +161,19 @@ beforeAll(() => {
         return new NativeResponse(null, { status: 204 });
       }
       if (url.pathname === "/api/agents")
-        return NativeResponse.json({ agents: [] });
+        return NativeResponse.json({ agents: [bot] });
+      if (url.pathname === "/api/models") return NativeResponse.json(catalogue);
+      if (/\/api\/channels\/[^/]+\/model$/.test(url.pathname)) {
+        // Saving another model fails, once the test lets the answer go.
+        if (method === "PUT") {
+          await modelSaved;
+          return NativeResponse.json(
+            { error: "Couldn't save the model" },
+            { status: 500 },
+          );
+        }
+        return NativeResponse.json({ model: null, effort: null });
+      }
       if (url.pathname === "/api/plugins/for/retry-box-bot")
         return NativeResponse.json({ skills: [], tools: [] });
       if (url.pathname === "/api/agents/retry-box-bot")
@@ -182,6 +233,7 @@ afterEach(() => {
   runs = [];
   stored = [];
   deletes = [];
+  modelSaved = Promise.resolve();
 });
 afterAll(async () => {
   await settleReactWork();
@@ -376,3 +428,67 @@ test("after Retry, the files that came back with the words leave the strip too, 
   await settleReactWork();
   expect(deletes).toEqual([]);
 });
+
+/** Drop one text file on the composer, and wait for it to land. */
+async function attach(view: RenderResult, name: string) {
+  const form = view.container.querySelector("form") as HTMLFormElement;
+  fireEvent.drop(form, {
+    dataTransfer: {
+      files: [new File([name], name, { type: "text/plain" })],
+      items: [],
+      types: ["Files"],
+    },
+  });
+  await waitFor(() => {
+    expect(chips(view)).toEqual([name]);
+    expect(
+      (view.getByRole("button", { name: "Send message" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(false);
+  });
+}
+
+for (const file of [undefined, "budget.txt"])
+  test(`a send refused before it reached the thread keeps its words when Retry runs the request before it${file ? ", with its file" : ""}`, async () => {
+    plans = ["answers", "answers"];
+    const view = open();
+    const user = await send(view, "Rédige la note");
+    await view.findByText(ANSWER);
+    await waitFor(() =>
+      expect(view.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
+    );
+
+    // Another model is picked, and its save fails after the next send has started waiting on it.
+    let save = () => {};
+    modelSaved = new Promise<void>((resolve) => {
+      save = resolve;
+    });
+    await user.click(await view.findByRole("combobox", { name: /^Model: / }));
+    await user.click(
+      within(await view.findByRole("dialog")).getByRole("option", {
+        name: /^GPT-4o/,
+      }),
+    );
+    if (file) await attach(view, file);
+    await user.type(box(view), "Ajoute le budget");
+    await user.click(view.getByRole("button", { name: "Send message" }));
+    save();
+
+    // The send never left: its words came back, with its file, and no run carried them.
+    await waitFor(() => expect(words(view)).toBe("Ajoute le budget"));
+    if (file) await waitFor(() => expect(chips(view)).toEqual([file]));
+    expect(runs).toHaveLength(1);
+
+    // Retry under the answer runs the request before it, which is not what the box holds.
+    const actions = await view.findByRole("group", { name: "Answer actions" });
+    act(() => within(actions).getByRole("button", { name: "Retry" }).click());
+    await waitFor(() => expect(runs).toHaveLength(2));
+    await waitFor(() =>
+      expect(view.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
+    );
+    expect(requests(runs[1])).toEqual(["Rédige la note"]);
+    await settleReactWork();
+    expect(words(view)).toBe("Ajoute le budget");
+    expect(chips(view)).toEqual(file ? [file] : []);
+    expect(deletes).toEqual([]);
+  });
