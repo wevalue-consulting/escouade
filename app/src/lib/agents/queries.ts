@@ -71,6 +71,11 @@ export type AgentProfile = {
   /** Le serveur décide pour la personne connectée. Absent sur les anciennes versions. */
   canUseComputer?: boolean;
   /**
+   * Escouade (#1469) : ce déploiement n'a pas d'ordinateur. Aucun outil d'ordinateur n'est alors
+   * proposé au collègue IA (`computerToolsOffered`). Absent : il en a un, ou le serveur ne le dit pas.
+   */
+  sansOrdinateur?: boolean;
+  /**
    * Whether the signed-in person created this coworker.
    *
    * Separate from `canManage`, which is also true for administrators on everybody's coworkers. Split

@@ -33,6 +33,12 @@ import { locale } from "./index";
  */
 const SERVER_WORDS_FR = new Map<string, string>([
   ["That request failed.", "La requête a échoué."],
+  // Escouade (#1469) : deux issues d'un appel à l'ordinateur, lues dans le fil.
+  ["That did not work.", "Cela n'a pas fonctionné."],
+  [
+    "That computer tool is not available.",
+    "Cet outil de l'ordinateur du collègue IA n'est pas disponible.",
+  ],
   [
     "Couldn't reach the backend just now. Try again.",
     "Le serveur ne répond pas pour le moment. Réessayez.",

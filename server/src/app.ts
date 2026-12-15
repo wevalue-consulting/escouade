@@ -2056,6 +2056,8 @@ export function createApp(
         {
           available: deploymentCanIsolate(config.computer),
           servicesEnabled: Boolean(config.services?.length),
+          // Escouade (#1469) : sans ordinateur ici, aucun outil d'ordinateur n'est proposé.
+          computer: config.computer !== undefined,
         },
         // An agent on the person's own loopback, dialled from this server's container.
         config.thisMachineHost

@@ -5226,6 +5226,12 @@ L'image tout-en-un contient déjà une adresse de poste partagé. Pour démarrer
 cette image, passez `-e AGENT_COMPUTER_URL=` à `docker run`. Avec la composition du dépôt, le
 superviseur est configuré par défaut.
 
+**Sans ordinateur** (ni `AGENT_COMPUTER_URL` ni `COMPUTER_SUPERVISOR_URL`), aucun outil d'ordinateur
+n'est proposé aux collègues IA : ni navigateur, ni fichiers, ni terminal. Un collègue IA ne peut donc
+pas rappeler en boucle un outil qui serait refusé à chaque fois. Si un ancien onglet en appelle un
+quand même, la personne lit « Cet outil de l'ordinateur du collègue IA n'est pas disponible. »
+(#1469).
+
 **Mode historique à plusieurs personnes** (`OPENBOT_SERVICES=instance`, #180). Quand plusieurs
 personnes peuvent se connecter (un fournisseur d'identité ou `OPENBOT_ORGANIZATION_AUTH_URL`
 configurés) et que les ordinateurs viennent de `AGENT_COMPUTER_URL` sans superviseur, Escouade refuse

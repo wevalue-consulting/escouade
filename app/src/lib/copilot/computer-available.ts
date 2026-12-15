@@ -38,7 +38,11 @@ export function computerToolsOffered({
   profile: BotFacts["profile"];
   capabilities: Partial<Record<CapabilityKey, boolean>> | undefined;
 }): ComputerToolsOffered {
-  const mine = computerDrivable(profile);
+  /*
+   * Escouade (#1469) : sur un déploiement sans ordinateur, rien. Chaque appel y était refusé, et le
+   * collègue IA rappelait l'outil en boucle jusqu'à l'arrêt à la main.
+   */
+  const mine = computerDrivable(profile) && profile?.sansOrdinateur !== true;
   // An unresolved switch reads as allowed: the switches are the deployment's, and the computer
   // boundary refuses on every call anyway.
   const allows = (capability: CapabilityKey) =>
