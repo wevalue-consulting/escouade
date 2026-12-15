@@ -234,6 +234,49 @@ export function setOwnerGrantsMutationOptions(queryClient: QueryClient) {
 }
 
 /**
+ * Escouade (#887) : confirmer qu'un outil d'une application ajoutée par adresse ne fait que lire,
+ * sur l'empreinte de l'outil tel que la page l'a montré, ou retirer cette confirmation. Le serveur
+ * refuse un outil qui a changé depuis (409), et l'inscrit au registre.
+ */
+export function setReadConfirmationMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: async (variables: {
+      serverId: string;
+      toolName: string;
+      /** L'empreinte à confirmer, ou null pour retirer la confirmation. */
+      empreinte: string | null;
+    }) => {
+      const path = `/api/plugins/servers/${encodeURIComponent(variables.serverId)}/tools/${encodeURIComponent(variables.toolName)}/read-confirmation`;
+      const response = await client(
+        path,
+        variables.empreinte === null
+          ? {
+              method: "DELETE",
+              fallback: t(
+                "Impossible de retirer la confirmation.",
+                "Couldn't withdraw the confirmation.",
+              ),
+            }
+          : {
+              method: "PUT",
+              body: { empreinte: variables.empreinte },
+              fallback: t(
+                "Impossible de confirmer cet outil en lecture.",
+                "Couldn't confirm this tool as a read.",
+              ),
+            },
+      );
+      // `nonInscrite` : retirée, mais le registre n'a pas pu l'inscrire (un geste d'arrêt se fait
+      // quand même, et le dit).
+      return (await response.json().catch(() => ({}))) as {
+        nonInscrite?: true;
+      };
+    },
+    onSettled: () => invalidatePlugins(queryClient),
+  });
+}
+
+/**
  * Whether one Bot carries one plugin.
  *
  * Granting posts to the collection; withholding deletes from it, and the delete identifies the row

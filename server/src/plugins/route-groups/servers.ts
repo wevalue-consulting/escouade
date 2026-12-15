@@ -1,5 +1,6 @@
 import { requireAdmin } from "../../auth/guards";
 import { reasonWithoutStatement } from "../../db/query-failure";
+import { refusSansTrace } from "../../trace-obligatoire";
 import { BROKERED_PROFILE } from "../access";
 import { disconnectRevocation } from "../account-check";
 import { brokerSentence, schemeKind } from "../broker";
@@ -12,6 +13,7 @@ import {
 import { vendorSentence } from "../composio";
 import { redirectUriFor } from "../oauth";
 import { ALWAYS_ON_REFUSAL, isAlwaysOn } from "../personal-defaults";
+import type { RefusDeLecture } from "../plugin-store/lectures-confirmees";
 import { SourceServiceScopeError } from "../plugin-store/source-scopes";
 import { asAccountMode } from "../shared-accounts";
 import { asSharedUseApproval, type SharedUseApproval } from "../shared-use";
@@ -22,6 +24,42 @@ import {
   isDeploymentFault,
 } from "../store";
 import { brokerRefusal, type PluginRouteContext } from "./context";
+
+/**
+ * Escouade (#887) : pourquoi une confirmation de lecture est refusée, en statut et en phrase pour
+ * l'administrateur.
+ */
+const REFUS_DE_LECTURE: Record<RefusDeLecture, [400 | 404 | 409, string]> = {
+  no_server: [404, "Cette application est introuvable."],
+  no_tool: [
+    404,
+    "Cette application n'a pas d'outil de ce nom. Actualisez ses outils.",
+  ],
+  catalogue: [
+    400,
+    "Cette application est relue dans le catalogue : ce qu'elle lit et ce qu'elle modifie y est déjà dit.",
+  ],
+  not_custom: [
+    400,
+    "Seul un outil d'une application ajoutée par adresse se confirme en lecture.",
+  ],
+  not_declared_read: [
+    400,
+    "Le serveur ne déclare pas cet outil en lecture seule (readOnlyHint). Il reste une écriture.",
+  ],
+  destructive: [
+    400,
+    "Le serveur déclare que cet outil détruit quelque chose. Il ne se confirme pas en lecture.",
+  ],
+  recorded_write: [
+    400,
+    "Le serveur déclare que cet outil modifie quelque chose. Il ne se confirme pas en lecture.",
+  ],
+  changed: [
+    409,
+    "Cet outil a changé depuis l'affichage de la page. Relisez-le, puis confirmez de nouveau.",
+  ],
+};
 
 /** Adding, removing and refreshing MCP servers, and an app's account mode. */
 export function mountServerRoutes({
@@ -72,6 +110,60 @@ export function mountServerRoutes({
           return context.json({ error: error.message }, 400);
         throw error;
       }
+    },
+  );
+
+  /**
+   * Escouade (#887) : confirmer qu'un outil d'un serveur ajouté par adresse ne fait que lire (`PUT`,
+   * avec l'empreinte de l'outil tel que la page l'a montré), ou retirer cette confirmation
+   * (`DELETE`). Administrateurs seulement. Confirmer s'inscrit au registre dans la même transaction :
+   * un registre en panne refuse la confirmation (503, `audit.write_failed`). Retirer se fait même
+   * quand le registre est en panne.
+   */
+  routes.put(
+    "/servers/:id/tools/:tool/read-confirmation",
+    requireUser,
+    async (context) => {
+      const forbidden = requireAdmin(context);
+      if (forbidden) return forbidden;
+      const body = (await context.req.json().catch(() => null)) as {
+        empreinte?: unknown;
+      } | null;
+      if (typeof body?.empreinte !== "string" || body.empreinte.length === 0)
+        return context.json(
+          { error: "Indiquez l'empreinte de l'outil relu." },
+          400,
+        );
+      try {
+        const resultat = await store.confirmerLecture({
+          serverId: context.req.param("id"),
+          toolName: context.req.param("tool"),
+          empreinte: body.empreinte,
+          par: actorEmail(context),
+        });
+        if ("confirmee" in resultat) return context.json(resultat);
+        const [statut, phrase] = REFUS_DE_LECTURE[resultat.refus];
+        return context.json({ error: phrase, refus: resultat.refus }, statut);
+      } catch (error) {
+        const sansTrace = refusSansTrace(context, error);
+        if (sansTrace) return sansTrace;
+        throw error;
+      }
+    },
+  );
+
+  routes.delete(
+    "/servers/:id/tools/:tool/read-confirmation",
+    requireUser,
+    async (context) => {
+      const forbidden = requireAdmin(context);
+      if (forbidden) return forbidden;
+      const resultat = await store.retirerLectureConfirmee({
+        serverId: context.req.param("id"),
+        toolName: context.req.param("tool"),
+        par: actorEmail(context),
+      });
+      return context.json({ ok: true, ...resultat });
     },
   );
 

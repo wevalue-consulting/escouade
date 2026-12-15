@@ -297,6 +297,11 @@ export const AUDIT_CHANGE_WORDS_FR: Readonly<Record<string, string>> = {
   host_folder_granted: "Donner un dossier à un collègue IA",
   host_folder_revoked: "Retirer un dossier à un collègue IA",
   host_access_stopped: "Arrêter l'accès aux dossiers",
+  mcp_tool_read_confirmed: "Confirmer qu'un outil ne fait que lire",
+  mcp_tool_read_confirmation_withdrawn:
+    "Retirer la confirmation de lecture d'un outil",
+  mcp_tool_read_confirmation_undone:
+    "Confirmation de lecture défaite : l'outil a changé",
 };
 
 /** Ce que lit chaque fonction de données d'un composant. Voir `DATA_FUNCTION_WORDS`. */

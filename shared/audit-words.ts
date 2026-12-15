@@ -384,6 +384,11 @@ export const AUDIT_CHANGE_WORDS: Readonly<Record<string, string>> = {
   host_folder_granted: "Give a Bot a folder",
   host_folder_revoked: "Take a folder from a Bot",
   host_access_stopped: "Stop folder access",
+  // Escouade (#887) : a tool of an app added by address, confirmed by an admin as only reading.
+  mcp_tool_read_confirmed: "Confirm a tool only reads",
+  mcp_tool_read_confirmation_withdrawn: "Withdraw a tool's read confirmation",
+  mcp_tool_read_confirmation_undone:
+    "Read confirmation undone: the tool changed",
 };
 
 /**

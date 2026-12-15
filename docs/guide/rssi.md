@@ -3470,7 +3470,12 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     (`delivery.linked`) ;
   - un évènement extérieur (webhook, courriel, Slack) qui lance le travail d'un collègue IA
     (`responsibility.triggered`) ;
-  - l'accès rendu par l'annuaire (SCIM, `person.reprovisioned`).
+  - l'accès rendu par l'annuaire (SCIM, `person.reprovisioned`) ;
+  - confirmer qu'un outil d'une application ajoutée par adresse ne fait que lire
+    (`configuration.changed`, `mcp_tool_read_confirmed`, #887) : l'outil s'appelle ensuite sans
+    carte de validation, et la confirmation n'existe pas sans sa ligne. La ligne porte l'empreinte
+    de l'outil relu. La confirmation fige ce que le serveur annonce, pas ce qu'il fait : confirmer,
+    c'est faire confiance à qui exploite le serveur ;
 
   Une route refusée répond `503` avec le code `audit.write_failed` ; la personne lit « Ce
   changement n'a pas été fait : le registre d'audit n'a pas pu l'inscrire. » Un outil répond au
@@ -3485,19 +3490,21 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   de rappel, supprimer ou désactiver une routine, rendre privé un collègue IA public (les autres
   personnes perdent le droit de l'utiliser), retirer un lien de messagerie, déconnecter ou
   révoquer un accès, retirer une application ou une personne (y compris par l'annuaire), arrêter
-  un ordinateur : le geste est fait et dit fait. Il l'est aussi quand il arrive au milieu d'une
-  modification : un collègue IA qui désactive une routine en la modifiant (`update_routine`), ou
-  une personne qui rend privé un collègue IA en changeant son titre. Le geste d'arrêt se fait
-  d'abord, au mieux ; le reste de la modification suit en strict, et un refus du registre ne
-  défait que ce reste. La réponse dit les deux : la personne lit « Le collègue IA est maintenant
-  privé. Le reste du changement n'a pas été fait » (code `audit.private_rest_refused`), et l'écran
-  le montre privé ; le collègue IA lit que la routine est désactivée et que le reste ne l'est pas.
-  Sa ligne s'écrit après lui, au mieux ; une ligne
-  manquée part au journal du serveur (`bot-audit-write-failed`, `follow-up-audit-write-failed`,
-  `routine-audit-write-failed`, `delivery-audit-write-failed`, `credential-revoke-not-recorded`,
-  `enterprise-audit-failed`, entre autres), sans la requête ni aucune de ses valeurs : toutes les
-  lignes d'échec d'écriture au registre, et au journal des actions, ne gardent que la plainte de
-  la base, et aucune ne reçoit l'erreur brute. Un test le vérifie. Un registre en panne n'empêche
+  un ordinateur, retirer la confirmation qu'un outil ne fait que lire, ou la voir défaite parce que
+  le serveur a changé l'outil (#887) : le geste est fait et dit fait. Il l'est aussi quand il
+  arrive au milieu d'une modification : un collègue IA qui désactive une routine en la modifiant
+  (`update_routine`), ou une personne qui rend privé un collègue IA en changeant son titre. Le geste
+  d'arrêt se fait d'abord, au mieux ; le reste de la modification suit en strict, et un refus du
+  registre ne défait que ce reste. La réponse dit les deux : la personne lit « Le collègue IA est
+  maintenant privé. Le reste du changement n'a pas été fait » (code `audit.private_rest_refused`),
+  et l'écran le montre privé ; le collègue IA lit que la routine est désactivée et que le reste ne
+  l'est pas. Sa ligne s'écrit après lui, au mieux ; une ligne manquée part au journal du serveur
+  (`bot-audit-write-failed`, `follow-up-audit-write-failed`, `routine-audit-write-failed`,
+  `delivery-audit-write-failed`, `credential-revoke-not-recorded`, `enterprise-audit-failed`,
+  `read-confirmation-withdrawal-not-recorded`, `read-confirmation-undone-not-recorded`, entre
+  autres), sans la requête ni aucune de ses valeurs : toutes les lignes d'échec d'écriture au
+  registre, et au journal des actions, ne gardent que la plainte de la base, et aucune ne reçoit
+  l'erreur brute. Un test le vérifie. Un registre en panne n'empêche
   jamais d'arrêter un collègue IA. Les refus, qui ne changent rien, gardent aussi leur ligne au
   mieux, comme les évènements que le serveur constate seul (un flux bloqué, une politique chargée,
   le travail d'une remise en cours) : un refus reste un refus quand le registre est en panne.
