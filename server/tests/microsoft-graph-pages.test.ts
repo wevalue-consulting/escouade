@@ -187,9 +187,11 @@ describe("search_mail et list_recent_mail au-delà de 25 courriels (#1567)", () 
         `Partial Outlook list. Do not assume a message is absent. This is page 1. To read on, call ${tool} with the same arguments and page 2.`,
       );
       const last = fake.requests.at(-1);
-      expect(last?.path).toBe(path);
-      expect(last?.query.$top).toBe("25");
-      expect(last?.query.$skip).toBeUndefined();
+      if (!last) throw new Error("le faux Graph n'a reçu aucune requête");
+      expect(last.path).toBe(path);
+      expect(last.query.$top).toBe("25");
+      // La première page part sans `$skip`.
+      expect(Object.hasOwn(last.query, "$skip")).toBe(false);
     });
 
     test(`${tool} : la page suivante rend le 26ᵉ, sans note, sur le même chemin`, async () => {
@@ -231,6 +233,28 @@ describe("search_mail et list_recent_mail au-delà de 25 courriels (#1567)", () 
     expect(result.text).toContain("Réunion n° 7");
     expect(result.truncated).toBe(false);
     expect(result.note).toBeUndefined();
+  });
+
+  test("une page vide qui annonce une suite ne dit pas « rien trouvé »", async () => {
+    const original = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          value: [],
+          "@odata.nextLink": "https://graph.example.test/suite",
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      )) as unknown as typeof fetch;
+    try {
+      const result = await callTool(alice, "search_mail", {
+        query: "réunion",
+        page: 2,
+      });
+      expect(result.text).toBe("No message could be shown on this page.");
+      expect(result.note).toContain("Do not assume a message is absent.");
+    } finally {
+      globalThis.fetch = original;
+    }
   });
 
   test("le numéro de page écrit en chiffres est lu", async () => {

@@ -915,7 +915,12 @@ async function listMessages(
       `Page ${page} of this list has no message: it ends before. Call ${tool} again without page to read it from the start.`,
     );
   const answer = {
-    ...asResult(messages.map(messageLine).join("\n")),
+    // Une page vide qui annonce une suite ne dit pas « rien trouvé » : la note dit de lire la suite.
+    ...asResult(
+      messages.length === 0 && more
+        ? "No message could be shown on this page."
+        : messages.map(messageLine).join("\n"),
+    ),
     identifiers: { messageIds: capped(messages.map((message) => message.id)) },
   };
   if (!more) return answer;
@@ -1620,7 +1625,12 @@ async function appeler(
       return `- ${parts.join(" · ")}`;
     });
     const answer = {
-      ...asResult(lines.join("\n")),
+      // Une page vide qui annonce une suite ne dit pas « rien trouvé » : la note dit de lire la suite.
+      ...asResult(
+        lines.length === 0 && more
+          ? "No file could be shown on this page."
+          : lines.join("\n"),
+      ),
       identifiers: {
         files: capped(
           hits.map(({ resource }) =>
