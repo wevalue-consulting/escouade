@@ -1,4 +1,5 @@
 import { invalidRequest, personError } from "@openbot/shared/person-messages";
+import { ownApprovalTool } from "@openbot/shared/tool-name";
 import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
 import { RUN_HEADER, enTeteDecode as runNommeDe } from "../agents/chaine";
@@ -12,6 +13,8 @@ import {
   ApprovalNotFoundError,
   ApprovalRefusedError,
   approvalErrorBody,
+  approvalPreview,
+  CARD_LIMITS,
   RULE_BEHAVIOURS,
 } from "./types";
 
@@ -41,6 +44,51 @@ const ruleChange = z
   );
 
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
+
+/**
+ * Escouade (#823, suite de la PR 821) : la boîte des validations ne porte en entier que le texte
+ * d'une action d'un ordinateur qui attend encore sa décision.
+ *
+ * Depuis #804, la carte d'une action de l'ordinateur d'un collègue IA ou d'un dossier partagé de
+ * l'ordinateur de l'agent (`ownApprovalTool`) reçoit ses textes en entier, arguments et cible
+ * (`cardLimitsOf`, types.ts, lu par `publicApproval`, service.ts) : une commande, une frappe ou un
+ * fichier de plusieurs centaines de kilo-octets. Cette route rend les cent dernières demandes, et
+ * l'écran la relit toutes les dix secondes (`approvalInboxOptions`, `app/src/lib/approvals.ts`) :
+ * chaque demande déjà décidée renvoyait son texte entier à chaque lecture, alors que plus aucune
+ * carte ne le montre (une carte décidée se replie sur sa réponse, `DecisionCard`).
+ *
+ * Une demande décidée, ou qui n'attend plus, reprend donc l'aperçu ordinaire (`CARD_LIMITS` :
+ * 2 000 caractères par texte), comme sa carte avant #804. Le même prédicat que #1284 dit ce qui
+ * attend : `pending`, sans décision. Rien ne change pour une demande en attente, ni pour une autre
+ * action (le reçu d'un envoi reconnu relit ses arguments après la décision). L'aperçu est
+ * idempotent sur ce qu'il a déjà masqué (#818) : le recouper ne démasque rien.
+ */
+export function seulesLesAttentesEntieres<
+  Boite extends {
+    requests: {
+      status: string;
+      decision: unknown;
+      action: { toolRef: string; args: unknown; target: unknown };
+    }[];
+  },
+>(boite: Boite): Boite {
+  return {
+    ...boite,
+    requests: boite.requests.map((request) =>
+      !ownApprovalTool(request.action.toolRef) ||
+      (request.status === "pending" && request.decision === null)
+        ? request
+        : {
+            ...request,
+            action: {
+              ...request.action,
+              args: approvalPreview(request.action.args, 0, CARD_LIMITS),
+              target: approvalPreview(request.action.target, 0, CARD_LIMITS),
+            },
+          },
+    ),
+  };
+}
 
 /** #1151 : l'accès de chaque destinataire, lu dans Docs avec le compte de la personne. */
 export type AccesDocsDesDestinataires = (input: {
@@ -75,7 +123,9 @@ export function createApprovalRoutes(
         ),
   );
   routes.get("/", async (context) =>
-    context.json(await service.inbox(context.var.actor.id)),
+    context.json(
+      seulesLesAttentesEntieres(await service.inbox(context.var.actor.id)),
+    ),
   );
   /*
    * #1151 : sur la carte d'un brouillon ou d'un envoi qui cite un document Docs de l'instance,

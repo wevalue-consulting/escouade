@@ -498,9 +498,9 @@ for (const [surface, afficher] of [
       { ...demandes[0], id: "ancien", status: "completed" },
     ]);
     const view = draw(afficher());
-    await view.findByLabelText("Détails du brouillon");
+    await view.findByLabelText(/^Détails du brouillon/);
     expect(view.getAllByText("service@atlas.test")).toHaveLength(2);
-    for (const name of ["Détails du brouillon", "Ce qui serait envoyé"]) {
+    for (const name of [/^Détails du brouillon/, /^Ce qui serait envoyé/]) {
       const card = view.getByRole("region", { name });
       const label = card.querySelector("dt");
       expect(label?.textContent).toBe("Expéditeur");
@@ -530,7 +530,7 @@ for (const [surface, afficher] of [
       ),
     ]);
     const view = draw(afficher());
-    const details = await view.findByLabelText("Ce qui serait envoyé");
+    const details = await view.findByLabelText(/^Ce qui serait envoyé/);
     const destination = within(details).getByText("Destination", {
       selector: "dt",
     });
@@ -588,7 +588,7 @@ for (const [surface, afficher] of [
         ),
       ]);
       const view = draw(afficher());
-      const details = await view.findByLabelText("Ce qui serait envoyé");
+      const details = await view.findByLabelText(/^Ce qui serait envoyé/);
       const destinations = within(details).getAllByText("Destination", {
         selector: "dt",
       });
@@ -632,7 +632,7 @@ test("ce qu'une action enverrait se lit en français, Oui et Non compris", async
     }),
   ]);
   const view = draw(<WaitingForYou />);
-  await view.findByLabelText("Détails de l'événement");
+  await view.findByLabelText(/^Détails de l'événement/);
   const lists = view.getAllByRole("region", {
     name: /Ce qui serait envoyé|Détails de l'événement/,
   });
@@ -770,7 +770,7 @@ for (const [key, decision, result] of [
       </ApprovalScopeContext.Provider>,
     );
     const details = await view.findByRole("region", {
-      name: "Détails de l'événement",
+      name: /^Détails de l'événement/,
     });
     expect(view.getByText(agenda.action.policy.reason)).toBeTruthy();
     expect(
@@ -824,7 +824,7 @@ for (const [key, decision, result] of [
     expect(summary.parentElement?.hasAttribute("open")).toBe(false);
     await user.click(summary);
     const reviewed = reopened.getByRole("region", {
-      name: "Détails de l'événement",
+      name: /^Détails de l'événement/,
     });
     expect(
       [...reviewed.querySelectorAll("dt")].map((dt) => [
@@ -1834,7 +1834,7 @@ for (const [cas, creer, texte, titre] of [
       await user.keyboard("1{Enter}");
       expect(client.isMutating()).toBe(0);
       // L'autre carte conserve son propre clavier et son fonctionnement hors ligne.
-      act(() => view.getByLabelText("Ce qui serait envoyé").focus());
+      act(() => view.getByLabelText(/^Ce qui serait envoyé/).focus());
       await user.keyboard("2{Enter}");
       expect(client.isMutating()).toBe(1);
       expect(posts).toEqual([]);

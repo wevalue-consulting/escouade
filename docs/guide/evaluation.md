@@ -449,8 +449,8 @@ et filtrer sur le `thread_id` du sujet de test. Attendre la fin du titrage et de
 ses éventuelles relances. Chaque tentative a son propre `run_id`, même si le
 fournisseur refuse ou ne rend aucune mesure. Le fil identifie le sujet, sans
 désigner un tour précis dans un sujet réutilisé. Ne pas ajouter ces appels aux
-`appels_modele` du tour. D'autres appels annexes, dont le routage, restent hors
-du relevé. Seul le fournisseur peut confirmer la facturation.
+`appels_modele` du tour, pas plus que les autres appels annexes (plus bas, « Les appels
+au modèle hors du tour »). Seul le fournisseur peut confirmer la facturation.
 
 ### Compter les appels d'une demande et de ses reprises
 
@@ -508,6 +508,49 @@ Si une mesure est incomplète, si son caractère complet est inconnu ou si l'ide
 d'une tentative manque ou se répète, les deux sommes valent `null`.
 Ces valeurs sont comptées une seule fois pour le fil, quel que soit le nombre de
 reprises. Elles restent séparées du total de la demande et ne changent pas son état.
+
+**Les appels au modèle hors du tour.** Une demande peut faire appeler le modèle en
+dehors de ses exécutions. Le tableau dit quand, et ce qu'il en reste sur le banc.
+
+| Appel | Quand, pendant une demande | Trace locale | Dans le relevé |
+| --- | --- | --- | --- |
+| Titre du sujet (`channels/titler.ts`) | Après la première réponse d'un sujet, relances comprises | Ligne de consommation `channel.summary`, avec ses jetons | `lignes_titre_a_part`, `entree_titre_a_part`, `sortie_titre_a_part` |
+| Routage d'un message (`routing/classify.ts`) | À l'ouverture d'un sujet depuis l'accueil, si la personne ne nomme aucun collègue et que plusieurs lui sont ouverts. Ni avant une reprise, ni pour une consultation | Registre `channel.routed`, sans jetons | `routage` |
+| Choix des outils, passe un (`plugins/selection.ts`) | Au départ d'une exécution d'un collègue qui tient plus de 12 outils, dont certains déclarés par ses compétences | Registre `mcp.tools_discovered`, sans jetons | `choix_des_outils` |
+| Relecture automatique (`approvals/policy.ts`) | Avant une action, si la relecture automatique est active ou qu'une règle « Agir si c'est déjà autorisé » s'applique | Registre `approval.evaluated` avec `outcome.review`, sans jetons | `relecture_automatique` |
+| OCR d'un PDF scanné joint (`documents/pdf-ocr.ts`) | À l'envoi de la pièce, si l'OCR est réglé | Aucune. Le fournisseur reçoit `/ocr`, facturé à la page | Non |
+| Vecteurs de la mémoire (`memory/rappel-par-sens.ts`) | Recherche dans la mémoire par un terme, même sans souvenir, et écriture d'un souvenir, si le rappel par sens n'est pas coupé (`MEMOIRE_RAPPEL_PAR_SENS=coupe`) | Aucune. Le fournisseur reçoit `/embeddings` | Non. Possible sur le banc, où l'outil de mémoire reste offert |
+| Dictée (`dictation/provider.ts`) | Saisie à la voix | Aucune. Le fournisseur reçoit `/audio/transcriptions` | Non. Le banc tape la demande |
+
+La recherche d'outils (`search_tools`) n'est pas un appel à part : c'est un pas de plus du
+tour, compté dans la chaîne et dans `appels_outils`. Une consultation est une exécution de
+la chaîne. Restent hors de toute demande : l'analyse d'apprentissage d'une conversation
+inactive, qui garde ses jetons par fil dans `apprentissage_analyses`, le résumé d'une
+session vocale et les appels de l'administration (rédiger une limite ou une règle,
+éprouver la consigne de la relecture automatique sur des demandes passées, interroger le
+registre, « que se passerait-il si », traduire un accès).
+
+`appels_annexes_sans_jetons` compte les lignes du registre de la personne dans la période,
+par appel. `surs` : la ligne prouve qu'au moins une requête est partie, parce que le modèle
+a répondu. Pour le routage seulement, il peut y en avoir eu deux : le modèle du déploiement
+après une erreur HTTP du modèle de routage (`ROUTER_MODEL`). Le choix des outils et la
+relecture n'en font qu'une. `incertains` : la ligne
+ne dit pas si une requête est partie, par exemple sans clé, après un délai dépassé ou une
+réponse illisible. Les lignes qui excluent tout appel ne sont pas comptées : collègue nommé
+par la personne ou par son nom, un seul collègue possible, trop peu d'outils ou aucune
+compétence qui en déclare, action sans relecture. Le routage et le choix des outils ne
+portent ni fil ni chaîne. Seules la personne et la période les rattachent à la demande,
+d'où l'instance réservée au passage. Sur une instance à administrateur unique
+(`OPENBOT_SINGLE_USER=true`), la personne est `dev-local-user` et le routage s'inscrit au
+registre sans personne : pour elle seule, le relevé compte aussi les lignes de routage sans
+personne de la période. Ces nombres ne changent ni les sommes ni l'état.
+
+Le produit ne compte pas les jetons de ces appels. Ils ne figurent pas dans
+`consommation_jetons` et ne comptent pas dans le plafond journalier. Les lire au compteur
+de requêtes du fournisseur sur le banc isolé, où chacun se reconnaît à la consigne de son
+fichier. Une valeur inconnue reste
+`null`, jamais zéro. Zéro ligne au registre ne prouve pas l'absence d'appel quand le
+registre n'est pas écrit.
 
 - Avec `incomplet`, examiner les écarts. Les exécutions sur une chaîne non retenue sont
   signalées dans `executions_hors_chaine` et leurs jetons sont exclus. Une fin sans

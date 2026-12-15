@@ -11,6 +11,8 @@
  * fait pour une personne, dans sa voie ; et le téléchargement garde ses portes (SharePoint seulement).
  */
 import { afterAll, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   DOCX_MIME,
   MAX_OFFICE_BYTES,
@@ -194,6 +196,22 @@ const fake = startFakeMicrosoft({
           },
         ),
         file("01DOC", "ancien.doc", LEGACY, { mimeType: "application/msword" }),
+        // Escouade (#1546) : un vrai classeur Excel protégé par un mot de passe (`PROVENANCE.md`).
+        file(
+          "01CHIFFRE",
+          "budget-protege.xlsx",
+          new Uint8Array(
+            readFileSync(
+              join(
+                import.meta.dir,
+                "fixtures",
+                "office",
+                "budget-excel-chiffre.xlsx",
+              ),
+            ),
+          ),
+          { mimeType: XLSX_MIME },
+        ),
         // Escouade (#1407) : les présentations, et l'ancien PowerPoint.
         file(
           "01PPTX",
@@ -442,6 +460,15 @@ describe("read_file et les documents Word ou OpenDocument", () => {
       "Escouade n'a pas lu « ancien.doc » : il est dans un ancien format",
     );
     expect(fake.downloads.length).toBe(before);
+  });
+
+  test("un classeur protégé par un mot de passe (#1546) : dit protégé, pas d'un ancien format", async () => {
+    const result = await read("01CHIFFRE");
+    expect(result.isError).toBe(true);
+    expect(result.definitive).toBe(true);
+    expect(result.text).toBe(
+      "Escouade n'a pas lu « budget-protege.xlsx » : ce document est protégé par un mot de passe.",
+    );
   });
 
   test("pas un document : un constat en français, pas une erreur brute", async () => {
