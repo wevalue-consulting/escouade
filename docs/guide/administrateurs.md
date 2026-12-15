@@ -746,6 +746,11 @@ Escouade » : rien n'empêche de l'autoriser. Le détail des essais, capacité p
 d'en ajouter un sont dans [Modèles : ce qui est vérifié](modeles.md). Ces lignes ne changent ni le
 modèle par défaut (`BOT_MODEL`) ni celui de l'aiguillage (`ROUTER_MODEL`).
 
+Le dialogue, comme le sélecteur de modèle des personnes, ne propose que des modèles qui conversent.
+Derrière Albert, la liste du fournisseur dit la nature de chaque modèle : un modèle d'embeddings
+(`bge-m3`), de reclassement (`bge-reranker`, `openweight-rerank`) ou de transcription n'y figure
+pas, même quand son nom ne le dit pas (#1657).
+
 Sur une liste fixée par `MODEL_ALLOWLIST`, le dialogue ne s'ouvre pas : la liste en lecture seule
 nomme chaque modèle de la même façon, son nom propre, son nom complet dessous, puis sa ligne d'usage
 (#1422). Un modèle que personne n'a essayé n'y a que son nom complet. Le dialogue et cette liste
