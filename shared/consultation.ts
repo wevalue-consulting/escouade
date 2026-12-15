@@ -51,7 +51,7 @@ export function texteDeLaPersonne(
  * Escouade (#1452, #1459) : la forme sous laquelle un collègue nommé se compare à un identifiant ou à
  * un nom affiché : sans espaces autour, sans casse, les accents composés (NFC).
  */
-export function cleDeCollegue(texte: string): string {
+function cleDeCollegue(texte: string): string {
   return texte.normalize("NFC").trim().toLocaleLowerCase("fr");
 }
 

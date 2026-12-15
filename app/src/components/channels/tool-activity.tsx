@@ -375,9 +375,10 @@ export type StepDetails = {
     result: SubagentResult | null;
     /**
      * Escouade (#127) : le collègue qu'un chef d'équipe consulte (`colleague`), quand c'est une
-     * consultation et non une copie de lui-même. L'identifiant vient de l'appel, pour être connu
-     * pendant que le collègue travaille et après un refus ; le nom, du résultat (`colleague`), ou de
-     * la liste des collègues de la personne (`avecLesNoms`).
+     * consultation et non une copie de lui-même. `id` est le texte de l'appel, pour être connu
+     * pendant que le collègue travaille et après un refus : son identifiant, ou son nom affiché
+     * (#1459). Le nom vient du résultat (`colleague`), ou de la liste des collègues de la personne
+     * (`avecLesNoms`, par `collegueDesigne`).
      */
     consultation?: { id: string; nom?: string };
   };

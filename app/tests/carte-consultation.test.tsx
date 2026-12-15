@@ -699,12 +699,11 @@ describe("le message d'attente", () => {
         attendue,
       ),
     );
-    // Sur la ligne repliée, une seule tête, la sienne, pour les deux appels.
+    // Sur la ligne repliée, hors des lignes de chaque appel : une seule tête, la sienne, pour les deux.
     const tetes = [...view.container.querySelectorAll("[data-look]")]
-      .filter((tete) => !li.contains(tete))
+      .filter((tete) => !tete.closest("li"))
       .map((tete) => tete.getAttribute("data-look"));
-    expect(tetes.filter((look) => look === attendue).length).toBeGreaterThan(0);
-    expect(tetes.every((look) => look === attendue)).toBe(true);
+    expect(tetes).toEqual([attendue]);
   });
 
   test("un même spécialiste consulté deux fois n'est nommé qu'une fois", async () => {

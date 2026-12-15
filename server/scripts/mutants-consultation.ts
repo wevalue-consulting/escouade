@@ -878,6 +878,14 @@ const MUTANTS: Mutant[] = [
     suites: [CARTE_CONSULTATION],
   },
   {
+    name: "la ligne repliée montre deux têtes pour « Rédaction » et redaction",
+    group: "carte",
+    file: ACTIVITE,
+    from: "    const cle = (collegue?.id ?? consultation.id).toLowerCase();",
+    to: "    const cle = consultation.id.toLowerCase();",
+    suites: [CARTE_CONSULTATION],
+  },
+  {
     name: "la carte ne reconnaît le collègue consulté que par son identifiant",
     group: "carte",
     file: ETAPE,
