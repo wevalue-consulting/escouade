@@ -185,7 +185,7 @@ const MUTANTS: Mutant[] = [
     name: "readLines ne s'arrête pas sur la signature : la suite d'un .xls renommé est lue comme un texte",
     group: "contenu",
     file: TEXT_LINES,
-    from: '      if (decoder.legacyOffice) return { kind: "legacy-office" };\n',
+    from: '      if (decoder.legacyOffice)\n        return {\n          kind: "legacy-office",\n          reason: await compoundReason(decoder.compoundStart, reader, done),\n        };\n',
     to: "",
     suites: [BUDGET_SUITE, CODAGE_SUITE],
   },

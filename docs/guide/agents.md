@@ -1675,7 +1675,9 @@ Pour un document Word ou OpenDocument, remplacez la page par la partie :
 - **Un `.csv` ou un `.txt` qu'un poste Windows dit classeur Excel ancien**
   (`application/vnd.ms-excel`, quand Excel y est installé) est lu comme un texte, dans OneDrive,
   SharePoint, Fichiers ou Google Drive (#654), et joint à la conversation (#742). Un vrai classeur
-  `.xls` reste refusé, même renommé en `.csv`, avec la phrase de l'ancien format.
+  `.xls` reste refusé, même renommé en `.csv`, avec la phrase de l'ancien format. Un document
+  protégé par un mot de passe, renommé de même et lu depuis l'un de ces services, est dit protégé
+  par un mot de passe, et non d'un ancien format (#1582).
   - Joint, ce type vient de Firefox sous Windows, jusqu'à sa version 152 (la 140 « ESR » comprise).
     Chrome et Edge, et Firefox depuis sa version 153, annoncent un `.csv` comme un CSV.
   - Le champ de message laisse partir ce fichier comme un texte, avec la limite d'un fichier texte
