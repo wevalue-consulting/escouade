@@ -1118,15 +1118,16 @@ describe("recording in a Bot's browser", () => {
 
   test("a connection whose row cannot be written is not made, and the computer is never asked to record", async () => {
     // The connection and its recorder.connected row are one transaction (recorder/connections.ts), for a Bot's browser
-    // as for every other: a trail that cannot be written makes no connection, and Record says it could not connect.
+    // as for every other: a trail that cannot be written makes no connection, and Record says nothing changed (#909 :
+    // connecting opens an access, a change, refused with 503 `audit.write_failed`).
     await takeWheel("ada");
     const before = asked.length;
     auditFails = "recorder.connected";
     try {
       const refused = await record("ada", "Unaudited");
-      expect(refused.status).toBe(500);
-      expect(await refused.json()).toEqual({
-        error: "The Recorder could not be connected. Try again.",
+      expect(refused.status).toBe(503);
+      expect(await refused.json()).toMatchObject({
+        code: "audit.write_failed",
       });
     } finally {
       auditFails = null;
@@ -1145,27 +1146,35 @@ describe("recording in a Bot's browser", () => {
     );
   });
 
-  test("a Stop the computer has done is answered as done when the trail cannot take the revoke, and the hand backends the connection", async () => {
+  /*
+   * Escouade (#909) : finir la connexion est un geste d'arrêt (#549). Avant, sans sa ligne, elle
+   * restait jusqu'à ce qu'OpenBot la retrouve laissée de côté.
+   */
+  test("a Stop the computer has done ends the connection even when the trail cannot take its row, which goes to the server's log", async () => {
     const requestId = await takeWheel("ada");
     expect((await record("ada", "Pay the March invoice")).status).toBe(200);
     const [connection] = await held();
+    const rowsBefore = auditsOf("recorder.revoked").length;
+    const logged: string[] = [];
+    const error = console.error;
     auditFails = "recorder.revoked";
+    console.error = (...args: unknown[]) => {
+      logged.push(args.map(String).join(" "));
+    };
     try {
       const stopped = await post("ada", "/recording", { action: "stop" });
       expect(stopped.status).toBe(200);
       expect(await stopped.json()).toMatchObject({ recordingIsMine: false });
     } finally {
       auditFails = null;
+      console.error = error;
     }
-    // Not ended without its row: it stands until OpenBot next finds it left behind.
-    expect((await held()).map((each) => each.id)).toEqual([connection?.id]);
-    await handBack("ada", requestId);
+    // Ended at once, without its row.
     expect(await held()).toEqual([]);
-    expect(auditsOf("recorder.revoked").at(-1)?.payload).toEqual({
-      connectionId: connection?.id,
-      via: BOT_BROWSER_VIA,
-      reason: "ended",
-    });
+    expect(auditsOf("recorder.revoked")).toHaveLength(rowsBefore);
+    expect(logged.join("\n")).toContain("recorder-audit-write-failed");
+    expect(logged.join("\n")).toContain(connection?.id ?? "?");
+    await handBack("ada", requestId);
   });
 
   test("someone else's recording shows only that one is running: never its count of steps or its microphone", async () => {

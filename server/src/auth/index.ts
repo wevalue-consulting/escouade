@@ -273,9 +273,10 @@ export function createAuth(
     /**
      * Ends what else a person is signed in with here (their Recorder connections, index.ts) whenever their sign-in ends:
      * before a sign-out, and before any live session of theirs is deleted. Throws when it could not, and then the
-     * session is not ended either: see `endRecordersOrRefuse`.
+     * session is not ended either: see `endRecordersOrRefuse`. What it resolves to (the rows the trail missed, #909) is
+     * not read here: each is in the server's log.
      */
-    signOutRecorders?: (userId: string, ending: string) => Promise<void>;
+    signOutRecorders?: (userId: string, ending: string) => Promise<unknown>;
     /**
      * Whether `auth/entra.ts` has just verified this Entra token, for the one sign-in it starts with
      * one: somebody arriving from their app's token whom OpenBot has not seen before.

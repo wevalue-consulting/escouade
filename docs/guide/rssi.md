@@ -3588,7 +3588,13 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     lui rendre l'accès (`person.access_restored`). La ligne s'écrit après le rôle posé ou le retrait
     levé, dans la même transaction. Retirer le rôle d'administrateur n'est pas un geste d'arrêt :
     les permissions se règlent par rôle, et une permission fermée au seul rôle administrateur
-    s'ouvre à la personne qui redevient membre.
+    s'ouvre à la personne qui redevient membre ;
+  - connecter un Recorder (#909, `recorder.connected`), par l'extension, le navigateur d'une
+    personne ou celui d'un collègue IA, avec la connexion qu'il remplace quand la même copie se
+    connecte de nouveau (`recorder.revoked`, raison `replaced`) : la connexion et ses lignes
+    s'écrivent dans la même transaction. Refusée, la connexion n'est pas faite, l'ancienne tient,
+    et le code de connexion reste valable : l'extension dit qu'OpenBot n'a pas pu connecter ce
+    navigateur.
 
   Une route refusée répond `503` avec le code `audit.write_failed` ; la personne lit « Ce
   changement n'a pas été fait : le registre d'audit n'a pas pu l'inscrire. » Un outil répond au
@@ -3611,22 +3617,17 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   #909), avec ses comptes reliés (`identity.link_retired`), retirer un fournisseur d'identité,
   depuis l'écran comme par Better Auth (`identity_provider.removed` : l'obligation
   d'authentification unique ne dépend pas du nombre de fournisseurs, le retrait ne fait que fermer
-  une voie d'entrée), délier son propre compte relié (`identity.unlinked`) : le geste est fait et
-  dit fait. Une limite, les Recorders : leur fin écrit encore sa ligne (`recorder.revoked`) dans sa
-  transaction, et registre en panne ils ne finissent pas. Dès qu'une personne qui n'a pas
-  l'authentification unique (hors des adresses de l'accès de secours et de l'administrateur qui
-  enregistre) tient un Recorder, rendre l'authentification unique obligatoire finit d'abord les
-  Recorders : la route répond 503 et aucune session ne finit, pour personne. Le réglage, lui, est
-  enregistré, et toute nouvelle connexion passe déjà par l'authentification unique ; l'enregistrer
-  de nouveau à « oui », une fois le registre revenu, finit le geste. Retirer une personne qui tient
-  un Recorder retire son accès, ses sessions, ses connecteurs et ses comptes reliés, pas ses
-  Recorders : la route répond 500 (`people.retire_failed`), avec les lignes manquées dans
-  `notRecorded`. Quand l'instance connecte elle-même ses personnes (Better Auth), le serveur refuse
-  déjà chaque requête de ces Recorders (`401`, raison `removed`), puisque la personne est retirée.
-  Retirer de nouveau, une fois le registre revenu, finit le geste : l'écran le propose jusqu'au
-  rechargement de la page, puis propose **Rétablir**, et rétablir puis retirer la personne refait
-  tout le retrait. Un lot suivant de #909 traite les Recorders. Un geste d'arrêt est fait aussi
-  quand il arrive au milieu d'une modification : un collègue IA qui désactive une routine en la
+  une voie d'entrée), délier son propre compte relié (`identity.unlinked`), finir la connexion d'un
+  Recorder (`recorder.revoked`, #909) : le déconnecter depuis les réglages ou depuis le Recorder, la
+  fin de la connexion de la personne à OpenBot (elle se déconnecte, ses sessions finissent, elle est
+  retirée, l'authentification unique devient obligatoire pour elle), une connexion arrivée au bout
+  de sa durée, l'arrêt d'un enregistrement dans le navigateur d'un collègue IA : le geste est fait
+  et dit fait. Avant le troisième lot de #909, un registre en panne laissait les Recorders
+  enregistrer, et faisait échouer la fin des sessions, le retrait d'une personne et
+  l'authentification unique rendue obligatoire ; seule la base qui refuse de finir les connexions
+  les arrête encore, avec `recorder.sign_out_failed`. Les lignes manquées d'un retrait de personne,
+  ses Recorders compris, sont comptées dans `notRecorded`. Un geste d'arrêt est fait aussi quand il
+  arrive au milieu d'une modification : un collègue IA qui désactive une routine en la
   modifiant (`update_routine`), ou une personne qui rend privé un collègue IA en changeant son
   titre. Le geste d'arrêt se fait d'abord, au mieux ; le reste de la modification suit en strict, et
   un refus du registre ne défait que ce reste. La réponse dit les deux : la personne lit « Le
@@ -3636,6 +3637,7 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   part au journal du serveur (`bot-audit-write-failed`, `follow-up-audit-write-failed`,
   `routine-audit-write-failed`, `delivery-audit-write-failed`, `credential-revoke-not-recorded`,
   `enterprise-audit-failed`, `admin-audit-write-failed`, `identity-audit-write-failed`,
+  `recorder-audit-write-failed`,
   `read-confirmation-withdrawal-not-recorded`, `read-confirmation-undone-not-recorded`, entre
   autres), sans la requête ni aucune de ses valeurs : toutes les lignes d'échec d'écriture au
   registre, et au journal des actions, ne gardent que la plainte de la base, et aucune ne reçoit

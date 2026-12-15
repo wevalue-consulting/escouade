@@ -154,7 +154,7 @@ export async function retireIdentityLinks(
  * names every cause, since callers log `String(error)`, which shows the message and not `.errors`), so
  * the caller's error handling sees it. On success, the count is the accounts retired; the person's
  * Recorder connections, which end with their sign-in (recorder/sign-out.ts), are not accounts and are
- * not counted.
+ * not counted. Escouade (#909) : leurs lignes manquées, elles, comptent dans `notRecorded`.
  *
  * Escouade (#559) : quand une partie échoue alors que le retrait des connecteurs a manqué des
  * inscriptions au registre, l'échec part dans une {@link RetirementNotRecordedError}, qui porte les
@@ -165,15 +165,18 @@ export async function retireOwnedAccounts(retirers: {
   plugins: () => Promise<{ retired: number; notRecorded?: number }>;
   /** Escouade (#909) : `notRecorded`, les lignes `identity.link_retired` que le registre a refusées. */
   identities: () => Promise<{ retired: number; notRecorded?: number }>;
-  /** The person's browsers' Recorders, signed out with them. Absent where there is no Recorder. */
-  recorders?: () => Promise<void>;
+  /**
+   * The person's browsers' Recorders, signed out with them. Absent where there is no Recorder.
+   * Escouade (#909) : `notRecorded`, les lignes `recorder.revoked` que le registre a refusées.
+   */
+  recorders?: () => Promise<{ notRecorded?: number }>;
 }): Promise<{ retired: number; notRecorded?: number }> {
   const failures: Array<{ part: string; error: unknown }> = [];
   let retired = 0;
   /*
    * Escouade (#522) : ce que le registre n'a pas pu inscrire pendant le retrait des connecteurs, et
-   * depuis #909 des comptes reliés, qui est allé au bout quand même. Rendu à l'administrateur avec
-   * le reste.
+   * depuis #909 des comptes reliés et des Recorders, qui est allé au bout quand même. Rendu à
+   * l'administrateur avec le reste.
    */
   let notRecorded = 0;
   try {
@@ -192,7 +195,8 @@ export async function retireOwnedAccounts(retirers: {
   }
   if (retirers.recorders) {
     try {
-      await retirers.recorders();
+      const recorders = await retirers.recorders();
+      notRecorded += recorders.notRecorded ?? 0;
     } catch (error) {
       failures.push({ part: "Recorder connections", error });
     }
@@ -217,7 +221,7 @@ export async function retireOwnedAccounts(retirers: {
 /**
  * Escouade (#559) : le retrait des comptes d'une personne a échoué, et le registre n'a pas pu
  * inscrire `notRecorded` étapes du retrait de ses connecteurs ou, depuis #909, de ses comptes
- * reliés, qui ont bien eu lieu.
+ * reliés et de ses Recorders, qui ont bien eu lieu.
  *
  * L'échec reste un échec : la route des personnes le dit comme tel (500), avec le nombre à côté, et
  * rien n'est dit fait qui ne l'est pas. Le premier échec, ou l'AggregateError de tous, est en
