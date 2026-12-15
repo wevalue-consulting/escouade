@@ -15,6 +15,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { FUSION_DESSUS, FUSION_GAUCHE } from "../src/documents/office-markdown";
 import { extractOfficeText } from "../src/documents/office-text";
 import { openZip } from "../src/documents/zip-archive";
 
@@ -254,11 +255,11 @@ describe("LibreOffice : un .odt et un .ods enregistrés par Writer et Calc (#140
         "## Prochaines étapes",
         "1. Rédiger le cahier des charges.\n1. Consulter les services instructeurs.",
         [
-          "| Budget révisé (montants fictifs) |  |  |",
+          `| Budget révisé (montants fictifs) | ${FUSION_GAUCHE} | ${FUSION_GAUCHE} |`,
           "| --- | --- | --- |",
           "| Poste | Montant | Financeur |",
           "| Développement | 120 000,00 € | Union européenne et agence |",
-          "| Accompagnement | 35 500,50 € |  |",
+          `| Accompagnement | 35 500,50 € | ${FUSION_DESSUS} |`,
         ].join("\n"),
         "Prochaine réunion du comité : le 6 janvier 2027.",
         "Commentaires du document :",
@@ -478,11 +479,11 @@ describe("Word et Excel : un .docx et un .xlsx enregistrés par Word et Excel 16
         ].join("\n"),
         "## Budget prévisionnel",
         [
-          "| Budget prévisionnel du projet Passerelle (montants fictifs) |  |  |",
+          `| Budget prévisionnel du projet Passerelle (montants fictifs) | ${FUSION_GAUCHE} | ${FUSION_GAUCHE} |`,
           "| --- | --- | --- |",
           "| Poste | Montant | Financeur |",
           "| Développement | 120 000,00 € | Union européenne (60 %) et agence (40 %) |",
-          "| Accompagnement | 35 500,50 € |  |",
+          `| Accompagnement | 35 500,50 € | ${FUSION_DESSUS} |`,
         ].join("\n"),
         "La direction des projets fictive suit l'avancement et rend compte au comité.",
         "À retenir : le comité de pilotage fictif se réunit chaque premier mardi du mois.",

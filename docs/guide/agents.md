@@ -660,7 +660,10 @@ Pour le service des assemblées, voir [Préparer un projet de délibération](pr
 même façon : sur le serveur de votre administration, dans un processus à part, sans être confié à
 aucun service extérieur. Le collègue IA le reçoit en Markdown :
 
-- les titres (`#`, `##`…), les paragraphes, les listes à puces et numérotées, et les tableaux ;
+- les titres (`#`, `##`…), les paragraphes, les listes à puces et numérotées, et les tableaux. Une
+  cellule couverte par une fusion porte « (fusionnée avec la cellule au-dessus) » ou « (fusionnée
+  avec la cellule de gauche) » : le collègue IA ne la prend pas pour une cellule vide, et trouve la
+  valeur dans la première cellule de la fusion (#1475) ;
 - **les commentaires et les modifications suivies, dits comme tels et jamais mêlés au texte** : le
   texte porte une marque (`[commentaire 1]`, `[modification 2]`) à l'endroit concerné, et la liste
   suit le texte, avec l'auteur et la date de chacun (« suppression », « ajout »). Le texte lu ne
@@ -912,7 +915,8 @@ Commentaires sur la diapositive 2 :
 ```
 
 - le titre de chaque diapositive (`###`), le texte de ses zones, ses listes à puces et numérotées et
-  ses tableaux ;
+  ses tableaux. Dans un tableau d'Impress, une cellule couverte par une fusion le dit, comme dans un
+  document (#1475) ; dans un tableau de PowerPoint, elle arrive encore vide (#1485) ;
 - **ses notes de l'orateur et ses commentaires, dits comme tels et jamais mêlés au texte** de la
   diapositive : ils la suivent, chacun sous son titre, avec l'auteur et la date d'un commentaire (et
   « réponse » pour la réponse à un commentaire) ;

@@ -28,8 +28,14 @@ import {
   officeRefusalMessage,
 } from "../src/documents/office-text";
 import {
+  FUSION,
+  FUSION_DESSUS,
+  FUSION_GAUCHE,
+} from "../src/documents/office-markdown";
+import {
   docx,
   ODT_LIST_STYLES,
+  odp,
   odt,
   WORD_NUMBERING,
   WORD_STYLES,
@@ -168,7 +174,8 @@ describe("un document Word", () => {
     expect(text).toBe("Voir le site\n\nDans la zone");
   });
 
-  test("les cellules fusionnées laissent leur place vide ; un tableau dans une cellule tient sur une ligne", async () => {
+  // Escouade (#1475) : une cellule couverte par une fusion n'est plus laissée vide.
+  test("les cellules fusionnées disent leur fusion ; un tableau dans une cellule tient sur une ligne", async () => {
     const cell = (text: string, properties = "") =>
       `<w:tc>${properties ? `<w:tcPr>${properties}</w:tcPr>` : ""}<w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:tc>`;
     const nested = `<w:tc><w:tbl><w:tr>${cell("a")}${cell("b")}</w:tr><w:tr>${cell("c")}${cell("d")}</w:tr></w:tbl><w:p/></w:tc>`;
@@ -178,7 +185,51 @@ describe("un document Word", () => {
       ),
     );
     expect(text).toBe(
-      "| Large |  | C |\n| --- | --- | --- |\n| Haut | x | a \\| b ; c \\| d |\n|  | y | z |",
+      `| Large | ${FUSION_GAUCHE} | C |\n| --- | --- | --- |\n| Haut | x | a \\| b ; c \\| d |\n| ${FUSION_DESSUS} | y | z |`,
+    );
+  });
+
+  test("#1475 : une fusion sur deux lignes et deux colonnes, puis une cellule vraiment vide", async () => {
+    const cell = (text: string, properties = "") =>
+      `<w:tc>${properties ? `<w:tcPr>${properties}</w:tcPr>` : ""}<w:p>${text ? `<w:r><w:t>${text}</w:t></w:r>` : ""}</w:p></w:tc>`;
+    const text = await textOf(
+      docx(
+        `<w:tbl><w:tr>${cell("Bloc", '<w:gridSpan w:val="2"/><w:vMerge w:val="restart"/>')}${cell("C")}</w:tr><w:tr>${cell("", '<w:gridSpan w:val="2"/><w:vMerge/>')}${cell("")}</w:tr><w:tr>${cell("a")}${cell("")}${cell("c")}</w:tr></w:tbl>`,
+      ),
+    );
+    expect(text).toBe(
+      [
+        `| Bloc | ${FUSION_GAUCHE} | C |`,
+        "| --- | --- | --- |",
+        `| ${FUSION_DESSUS} | ${FUSION_DESSUS} |  |`,
+        "| a |  | c |",
+      ].join("\n"),
+    );
+  });
+
+  test("#1475 : les anciennes propriétés d'une cellule, gardées par une modification suivie, ne font pas de fusion", async () => {
+    const before = (properties: string) =>
+      `<w:tcPr><w:tcW w:w="1000" w:type="dxa"/><w:tcPrChange w:id="9" w:author="Relecteur" w:date="2026-12-01T00:00:00Z"><w:tcPr>${properties}</w:tcPr></w:tcPrChange></w:tcPr>`;
+    const cell = (text: string, properties = "") =>
+      `<w:tc>${properties}<w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:tc>`;
+    const text = await textOf(
+      docx(
+        `<w:tbl><w:tr>${cell("a")}${cell("b")}${cell("c")}</w:tr><w:tr>${cell("d", before("<w:vMerge/>"))}${cell("e", before("<w:hMerge/>"))}${cell("f", before('<w:gridSpan w:val="2"/>'))}</w:tr></w:tbl>`,
+      ),
+    );
+    expect(text).toBe("| a | b | c |\n| --- | --- | --- |\n| d | e | f |");
+  });
+
+  test("#1475 : une fusion horizontale à l'ancienne (w:hMerge) est dite, comme une fusion par w:gridSpan", async () => {
+    const cell = (text: string, properties = "") =>
+      `<w:tc>${properties ? `<w:tcPr>${properties}</w:tcPr>` : ""}<w:p>${text ? `<w:r><w:t>${text}</w:t></w:r>` : ""}</w:p></w:tc>`;
+    const text = await textOf(
+      docx(
+        `<w:tbl><w:tr>${cell("Titre", '<w:hMerge w:val="restart"/>')}${cell("", "<w:hMerge/>")}${cell("C")}</w:tr><w:tr>${cell("a")}${cell("")}${cell("c")}</w:tr></w:tbl>`,
+      ),
+    );
+    expect(text).toBe(
+      `| Titre | ${FUSION_GAUCHE} | C |\n| --- | --- | --- |\n| a |  | c |`,
     );
   });
 
@@ -224,8 +275,102 @@ describe("un document OpenDocument texte", () => {
         "## Contexte",
         "Un  paragraphe\tordinaire.",
         "1. Un\n  - Un point un\n1. Deux\n- Puce",
-        "| Fusion |  | C |\n| --- | --- | --- |\n| a | b |  |",
+        `| Fusion | ${FUSION_GAUCHE} | C |\n| --- | --- | --- |\n| a | b |  |`,
       ].join("\n\n"),
+    );
+  });
+
+  test("#1475 : une fusion verticale, une fusion sur deux lignes et deux colonnes, et une cellule vraiment vide", async () => {
+    const tc = (text: string, attributes = "") =>
+      `<table:table-cell${attributes}>${text ? `<text:p>${text}</text:p>` : ""}</table:table-cell>`;
+    const row = (...cells: string[]) =>
+      `<table:table-row>${cells.join("")}</table:table-row>`;
+    const covered = (repeat = 1) =>
+      repeat > 1
+        ? `<table:covered-table-cell table:number-columns-repeated="${repeat}"/>`
+        : "<table:covered-table-cell/>";
+    const body = `<table:table>${[
+      row(
+        tc("Poste"),
+        tc("Montant"),
+        tc("Financeur"),
+        tc(
+          "Bloc",
+          ' table:number-columns-spanned="2" table:number-rows-spanned="2"',
+        ),
+        covered(),
+      ),
+      row(
+        tc("Développement"),
+        tc("120"),
+        tc("Union européenne", ' table:number-rows-spanned="2"'),
+        covered(2),
+      ),
+      row(tc("Accompagnement"), tc("35"), covered(), tc(""), tc("e")),
+    ].join("")}</table:table>`;
+    expect(await textOf(odt(body))).toBe(
+      [
+        `| Poste | Montant | Financeur | Bloc | ${FUSION_GAUCHE} |`,
+        "| --- | --- | --- | --- | --- |",
+        `| Développement | 120 | Union européenne | ${FUSION_DESSUS} | ${FUSION_DESSUS} |`,
+        `| Accompagnement | 35 | ${FUSION_DESSUS} |  | e |`,
+      ].join("\n"),
+    );
+  });
+
+  test("#1475 : un tableau d'Impress, lu par le même lecteur, dit aussi ses fusions", async () => {
+    const body =
+      '<draw:page draw:name="page1"><draw:frame><table:table><table:table-row><table:table-cell table:number-columns-spanned="2"><text:p>Budget</text:p></table:table-cell><table:covered-table-cell/></table:table-row><table:table-row><table:table-cell><text:p>Voirie</text:p></table:table-cell><table:table-cell><text:p>12000</text:p></table:table-cell></table:table-row></table:table></draw:frame></draw:page>';
+    expect(await textOf(odp(body))).toContain(
+      `| Budget | ${FUSION_GAUCHE} |\n| --- | --- |\n| Voirie | 12000 |`,
+    );
+  });
+
+  test("#1475 : une fusion se ferme : deux lignes qui fusionnent les mêmes colonnes, une fusion qui a fini ses lignes", async () => {
+    const tc = (text: string, attributes = "") =>
+      `<table:table-cell${attributes}><text:p>${text}</text:p></table:table-cell>`;
+    const row = (...cells: string[]) =>
+      `<table:table-row>${cells.join("")}</table:table-row>`;
+    const covered = "<table:covered-table-cell/>";
+    const deux = ' table:number-columns-spanned="2"';
+    const body = `<table:table>${[
+      row(
+        tc("Titre 1", deux),
+        covered,
+        tc("Haut", ' table:number-rows-spanned="2"'),
+        tc("Long", ' table:number-rows-spanned="4"'),
+      ),
+      // « Titre 2 » fusionne les mêmes colonnes que « Titre 1 » : sa cellule couverte est à sa droite.
+      row(tc("Titre 2", deux), covered, covered, covered),
+      // « Haut » a fini ses deux lignes ; « e », une cellule ordinaire, remplace « Long » sur sa colonne.
+      row(tc("a"), tc("b"), covered, tc("e")),
+      row(tc("c"), covered, tc("d"), covered),
+    ].join("")}</table:table>`;
+    expect(await textOf(odt(body))).toBe(
+      [
+        `| Titre 1 | ${FUSION_GAUCHE} | Haut | Long |`,
+        "| --- | --- | --- | --- |",
+        `| Titre 2 | ${FUSION_GAUCHE} | ${FUSION_DESSUS} | ${FUSION_DESSUS} |`,
+        `| a | b | ${FUSION} | e |`,
+        `| c | ${FUSION} | d | ${FUSION} |`,
+      ].join("\n"),
+    );
+  });
+
+  test("#1475 : 160 000 fusions sur une ligne, puis autant de cellules couvertes : la lecture ne va pas au délai", async () => {
+    const n = 160_000;
+    const body = `<table:table><table:table-row>${'<table:table-cell table:number-rows-spanned="2"/>'.repeat(n)}${"<table:covered-table-cell/>".repeat(n)}</table:table-row><table:table-row>${"<table:covered-table-cell/>".repeat(n)}</table:table-row></table:table>`;
+    const started = performance.now();
+    const read = await extractOfficeText(odt(body));
+    expect(performance.now() - started).toBeLessThan(10_000);
+    expect(read.ok).toBe(true);
+  }, 30_000);
+
+  test("#1475 : une cellule couverte sans fusion trouvée est dite fusionnée ; une cellule couverte qui garde un texte le garde", async () => {
+    const body =
+      "<table:table><table:table-row><table:table-cell><text:p>a</text:p></table:table-cell><table:covered-table-cell/><table:covered-table-cell><text:p>gardé</text:p></table:covered-table-cell></table:table-row></table:table>";
+    expect(await textOf(odt(body))).toBe(
+      `| a | ${FUSION} | gardé |\n| --- | --- | --- |`,
     );
   });
 

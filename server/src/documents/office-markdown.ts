@@ -193,9 +193,29 @@ const MAX_COLUMNS = 256;
 /** Lignes d'un tableau au plus, répétitions comprises. */
 const MAX_ROWS = 100_000;
 
+/*
+ * Escouade (#1475) : une cellule couverte par une fusion se dit, au lieu de rester vide. Le modèle
+ * lisait « | Accompagnement | 35 500,50 € |  | » comme un financeur manquant, alors que la cellule
+ * était fusionnée avec celle du dessus. Sa valeur n'est pas répétée : un montant répété se compterait
+ * deux fois. La marque dit où est la valeur, comme la ligne des fusions d'un classeur.
+ */
+export const FUSION_DESSUS = "(fusionnée avec la cellule au-dessus)";
+export const FUSION_GAUCHE = "(fusionnée avec la cellule de gauche)";
+/** Une cellule couverte dont la fusion n'a pas été trouvée (un fichier mal formé). */
+export const FUSION = "(cellule fusionnée)";
+
+/** Une fusion d'OpenDocument : la ligne de sa première cellule, et combien de lignes elle couvre. */
+type Fusion = { row: number; rows: number };
+
 class Table {
   readonly rows: string[][] = [];
   row: string[] | null = null;
+  /**
+   * #1475 (OpenDocument) : pour chaque colonne, la fusion posée par la dernière cellule placée sur
+   * elle. Une case par colonne, 256 au plus : jamais une liste qui grandit avec le fichier, que chaque
+   * cellule couverte parcourrait (revue de la PR 1486 : 80 000 fusions lisaient en 17 s).
+   */
+  private readonly covers: (Fusion | undefined)[] = [];
   /** Caractères retenus : un tableau qui ne tiendra plus dans le texte cesse de grossir. */
   private size = 0;
   private overflow = false;
@@ -206,6 +226,49 @@ class Table {
     if (!this.row) return;
     for (let i = 0; i < repeat && this.row.length < MAX_COLUMNS; i++)
       this.row.push(text);
+  }
+
+  /**
+   * #1475 (OpenDocument) : une cellule qui n'est pas couverte, et ses copies. Sur ses colonnes, elle
+   * remplace la fusion d'une ligne plus haute ; si elle s'étend sur `columns` colonnes ou `rows`
+   * lignes, sa fusion couvre ses colonnes, jusqu'à la dernière colonne lue.
+   */
+  addOdfCell(
+    text: string,
+    repeat: number,
+    columns: number,
+    rows: number,
+  ): void {
+    if (!this.row) return;
+    const column = this.row.length;
+    for (let i = 0; i < repeat && column + i < MAX_COLUMNS; i++)
+      this.covers[column + i] = undefined;
+    if (column < MAX_COLUMNS && (columns > 1 || rows > 1)) {
+      const fusion: Fusion = { row: this.rows.length, rows: Math.max(1, rows) };
+      const end = Math.min(column + Math.max(1, columns), MAX_COLUMNS);
+      for (let c = column; c < end; c++) this.covers[c] = fusion;
+    }
+    this.addCell(text, repeat);
+  }
+
+  /**
+   * #1475 (OpenDocument) : des cellules couvertes, chacune avec la marque de sa fusion. Une cellule
+   * couverte sur la ligne de la fusion est à droite de sa première cellule ; plus bas, sous elle. Une
+   * fusion qui a fini ses lignes ne couvre plus rien.
+   */
+  addCovered(repeat = 1): void {
+    if (!this.row) return;
+    const row = this.rows.length;
+    for (let i = 0; i < repeat && this.row.length < MAX_COLUMNS; i++) {
+      const fusion = this.covers[this.row.length];
+      this.row.push(
+        !fusion || fusion.row + fusion.rows <= row
+          ? FUSION
+          : fusion.row === row
+            ? FUSION_GAUCHE
+            : FUSION_DESSUS,
+      );
+    }
   }
 
   endRow(repeat = 1): void {
@@ -451,6 +514,10 @@ const WORD_SKIPPED: ReadonlySet<string> = new Set([
   "w:delInstrText",
   "w:sectPr",
   "w:tblPrChange",
+  // Escouade (#1475, revue de la PR 1486) : les anciennes propriétés d'une cellule, gardées par une
+  // modification suivie. Lues comme les actuelles, un ancien `w:hMerge` ou `w:vMerge` vidait la
+  // cellule et y affirmait une fusion qui n'existe plus.
+  "w:tcPrChange",
   "w:tblGrid",
   "w:trPr",
   "w:tblPrEx",
@@ -728,6 +795,8 @@ class WordReader implements XmlHandler {
     collector: Collector;
     span: number;
     continued: boolean;
+    /** #1475 : la suite d'une fusion horizontale à l'ancienne (`w:hMerge`), sans `w:gridSpan`. */
+    joined: boolean;
   }[] = [];
   /** Les modifications suivies ouvertes : leur texte va à la modification, pas au corps. */
   private readonly changes: Change[] = [];
@@ -868,6 +937,8 @@ class WordReader implements XmlHandler {
         );
       else if (name === "w:vMerge")
         cell.continued = (attributes["w:val"] ?? "continue") === "continue";
+      else if (name === "w:hMerge")
+        cell.joined = (attributes["w:val"] ?? "continue") === "continue";
       return;
     }
     if (this.inTblPr > 0) {
@@ -992,7 +1063,12 @@ class WordReader implements XmlHandler {
       }
       case "w:tc": {
         const collector = new Collector();
-        this.cells.push({ collector, span: 1, continued: false });
+        this.cells.push({
+          collector,
+          span: 1,
+          continued: false,
+          joined: false,
+        });
         this.sinks.push(collector);
         return;
       }
@@ -1075,9 +1151,23 @@ class WordReader implements XmlHandler {
         this.sinks.pop();
         const table = this.tables.at(-1);
         if (!cell || !table) return;
-        // Une cellule fusionnée verticalement avec celle du dessus est laissée vide.
-        table.addCell(cell.continued ? "" : cell.collector.inline("<br>"));
-        table.addCell("", cell.span - 1);
+        /*
+         * Escouade (#1475) : une cellule fusionnée verticalement avec celle du dessus, et les colonnes
+         * qu'une cellule couvre à sa droite (`w:gridSpan`, ou `w:hMerge`, que Word lit encore), portent
+         * la marque de leur fusion. Sur une ligne qui continue une fusion verticale, toutes ses colonnes
+         * sont sous la fusion.
+         */
+        table.addCell(
+          cell.continued
+            ? FUSION_DESSUS
+            : cell.joined
+              ? FUSION_GAUCHE
+              : cell.collector.inline("<br>"),
+        );
+        table.addCell(
+          cell.continued ? FUSION_DESSUS : FUSION_GAUCHE,
+          cell.span - 1,
+        );
         return;
       }
       case "w:tr":
@@ -1912,7 +2002,15 @@ class OdtReader implements XmlHandler {
   private readonly paragraphs: Paragraph[] = [];
   private readonly sinks: Sink[];
   private readonly tables: Table[] = [];
-  private readonly cells: { collector: Collector; repeat: number }[] = [];
+  private readonly cells: {
+    collector: Collector;
+    repeat: number;
+    /** #1475 : couverte par une fusion (`table:covered-table-cell`). */
+    covered: boolean;
+    /** #1475 : ce qu'elle couvre, pour une cellule qui commence une fusion. */
+    columns: number;
+    rows: number;
+  }[] = [];
   private readonly rowRepeats: number[] = [];
   private readonly lists: { style: string; level: number; started: boolean }[] =
     [];
@@ -2203,6 +2301,10 @@ class OdtReader implements XmlHandler {
         this.cells.push({
           collector,
           repeat: repeatOf(attributes["table:number-columns-repeated"]),
+          covered: name === "table:covered-table-cell",
+          columns:
+            intAttribute(attributes["table:number-columns-spanned"]) ?? 1,
+          rows: intAttribute(attributes["table:number-rows-spanned"]) ?? 1,
         });
         this.sinks.push(collector);
         return;
@@ -2334,8 +2436,19 @@ class OdtReader implements XmlHandler {
         const cell = this.cells.pop();
         this.sinks.pop();
         const table = this.tables.at(-1);
-        if (cell && table)
-          table.addCell(cell.collector.inline("<br>"), cell.repeat);
+        if (!cell || !table) return;
+        const text = cell.collector.inline("<br>");
+        /*
+         * Escouade (#1475) : une cellule couverte par une fusion porte la marque de sa fusion. Une
+         * cellule couverte qui garde un texte (LibreOffice peut le garder, sans le montrer) le garde,
+         * comme avant.
+         */
+        if (cell.covered && text === "") {
+          table.addCovered(cell.repeat);
+          return;
+        }
+        if (cell.covered) table.addCell(text, cell.repeat);
+        else table.addOdfCell(text, cell.repeat, cell.columns, cell.rows);
         return;
       }
       case "table:table-row":
