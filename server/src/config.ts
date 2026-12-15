@@ -441,13 +441,13 @@ export type DeploymentConfig = {
   /** Names OpenBot on the analytics the runtime already sends. Off with OPENBOT_ACCESSIBILITY_DISABLED. */
   accessibility: boolean;
   /**
-   * Whether a Bot may answer with an interface it wrote itself.
+   * Whether a Bot may answer with an interface it composes itself, for this one answer.
    *
    * This is not the component catalogue. A component is something this deployment holds: it was
    * either compiled into the build or authored in the playground, an administrator granted it to a
    * Bot, and all a Bot decides is which of them to draw. Here there is nothing to grant, because
-   * there is nothing yet — the Bot writes the markup, the styles and the script for this one answer,
-   * and they are gone when the conversation moves on.
+   * there is nothing yet — the Bot composes the interface for this one answer, and it is gone when
+   * the conversation moves on.
    *
    * A deployment switch rather than a per-Bot grant because the SDK offers no seam for one. The
    * interface is painted from activity events that only the runtime middleware emits, and the tool
@@ -455,15 +455,14 @@ export type DeploymentConfig = {
    * Narrowing the middleware to some Bots would leave the rest able to call the tool and draw
    * nothing at all, which is a worse answer than never offering it.
    *
-   * On by default. A deployment that cannot allow generated interfaces can explicitly opt out with
-   * OPENBOT_GENERATIVE_UI=false or OPENBOT_GENERATIVE_UI=0.
+   * Escouade : fermé par défaut, ouvert par OPENBOT_GENERATIVE_UI=true seul ; toute autre valeur
+   * le laisse fermé (voir `generativeUiEnabled`). OpenBot l'ouvrait par défaut.
    *
-   * Escouade : fermé par défaut, ouvert par OPENBOT_GENERATIVE_UI=true seul (voir
-   * `generativeUiEnabled`).
-   *
-   * Escouade (#490) : cet interrupteur n'ouvre plus que les interfaces A2UI (`render_ui`), dessinées
-   * par le catalogue d'Escouade : aucune ne charge une adresse écrite par le modèle (médias en texte,
-   * #433 ; fonds `url(…)` retirés, #463). L'interface écrite en HTML a le sien, `generativeHtml`.
+   * Escouade (#490) : cet interrupteur n'ouvre que les interfaces A2UI (`render_ui`), dessinées par
+   * le catalogue d'Escouade : aucune ne charge d'elle-même une adresse écrite par le modèle (médias
+   * en texte, #433 ; fonds `url(…)` retirés, #463). `Link` ouvre la sienne au clic de la personne,
+   * dans un nouvel onglet, comme un lien d'une réponse. L'interface écrite en HTML a son propre
+   * interrupteur, `generativeHtml`.
    */
   generativeUi: boolean;
   /**
@@ -486,6 +485,23 @@ export type DeploymentConfig = {
    * tient la moitié de cette capacité.
    */
   generativeHtml: boolean;
+  /**
+   * Escouade (#1041) : si les composants écrits dans le banc d'essai (`custom_*`) sont proposés aux
+   * collègues IA et dessinés dans les conversations.
+   *
+   * Leur HTML, leur CSS et leur code sont écrits par un administrateur, mais tournent dans le même
+   * cadre du SDK que l'interface en HTML (`sandbox="allow-scripts"`), qui charge ce qu'ils demandent,
+   * et reçoivent par `window.__args` des arguments écrits par le modèle. Un code qui met un argument
+   * dans une adresse (image, `fetch`, lien, `location`) laisse le modèle choisir où le navigateur de
+   * la personne envoie sa requête, et ce qu'elle porte.
+   *
+   * FERMÉ PAR DÉFAUT, ouvert seulement par OPENBOT_SANDBOXED_COMPONENTS=true (voir
+   * `sandboxedComponentsEnabled`). Fermé, `/api/sandboxed/published` ne rend aucun composant, et le
+   * navigateur n'en propose ni n'en dessine aucun, même d'une conversation d'avant. Le banc d'essai
+   * reste ouvert à l'administration : l'aperçu y tourne sur le code et les arguments d'exemple de
+   * l'administrateur, sans rien d'écrit par le modèle. Projeté sur /api/capabilities.
+   */
+  sandboxedComponents: boolean;
   /**
    * Escouade (#110) : si le composeur peut dicter sans fournisseur de transcription, avec la
    * reconnaissance vocale du navigateur (Web Speech API) ou celle de la fenêtre OpenBot Desktop.
@@ -1768,14 +1784,12 @@ function accessibilityEnabled(environment: Environment): boolean {
 }
 
 /**
- * Whether a Bot may draw an interface it wrote itself.
+ * Whether a Bot may draw an interface it composes itself (A2UI, DeploymentConfig.generativeUi).
  *
- * Default-on, matching the product capability the browser can already render. Operators who cannot
- * allow generated interfaces can explicitly opt out. `false` is the documented spelling and `0` is
- * accepted alongside it as the conventional off value used by environment-driven switches.
- *
- * Anything else leaves the capability on. A typo should not silently become an opt-out, and the
- * capability must stay consistent between runtime and browser projection.
+ * Escouade : fermé par défaut. Seule la valeur `true`, écrite par l'exploitant, ouvre ; toute autre
+ * valeur (`off`, `FALSE`, une faute de frappe) laisse fermé, comme OPENBOT_EXPO_PUSH, et
+ * `sovereign-defaults.ts` écrit `false` quand rien n'est écrit. OpenBot faisait l'inverse : ouvert
+ * par défaut, fermé seulement par `false` ou `0`.
  *
  * The answer has to reach the browser as well as the runtime, which is why it ends up on
  * /api/capabilities rather than staying server-side. Enabling only the runtime half would leave the
@@ -1784,10 +1798,9 @@ function accessibilityEnabled(environment: Environment): boolean {
  */
 function generativeUiEnabled(environment: Environment): boolean {
   /*
-   * Escouade : la règle s'inverse. Le HTML généré peut charger des bibliothèques depuis un CDN
-   * public, donc une faute de frappe (`off`, `FALSE`) doit laisser fermé, pas ouvrir : seule la
-   * valeur `true`, écrite par l'exploitant, allume les interfaces, comme OPENBOT_EXPO_PUSH.
-   * `sovereign-defaults.ts` écrit aussi `false` quand rien n'est écrit.
+   * Escouade (#490) : cet interrupteur n'ouvre plus que les interfaces A2UI, qui ne chargent
+   * d'elles-mêmes aucune adresse écrite par le modèle. Le HTML généré, qui charge ce qu'il demande
+   * (CDN public compris), a le sien : `generativeHtmlEnabled`.
    */
   return optional(environment, "OPENBOT_GENERATIVE_UI") === "true";
 }
@@ -1805,6 +1818,17 @@ function generativeHtmlEnabled(environment: Environment): boolean {
     generativeUiEnabled(environment) &&
     optional(environment, "OPENBOT_GENERATIVE_UI_HTML") === "true"
   );
+}
+
+/**
+ * Escouade (#1041) : les composants du banc d'essai dans les conversations
+ * (DeploymentConfig.sandboxedComponents). Un `true` écrit par l'exploitant, et rien d'autre : toute
+ * autre valeur les laisse fermés ; `sovereign-defaults.ts` écrit `false` quand rien n'est écrit.
+ * Indépendant des interfaces générées : ce sont des composants que l'instance détient, pas une
+ * interface que le modèle compose.
+ */
+function sandboxedComponentsEnabled(environment: Environment): boolean {
+  return optional(environment, "OPENBOT_SANDBOXED_COMPONENTS") === "true";
 }
 
 /**
@@ -2125,6 +2149,7 @@ export function loadConfig(
     accessibility: accessibilityEnabled(environment),
     generativeUi: generativeUiEnabled(environment),
     generativeHtml: generativeHtmlEnabled(environment),
+    sandboxedComponents: sandboxedComponentsEnabled(environment),
     browserDictation: browserDictationEnabled(environment),
     upstreamFeatures: clesRouvertes(environment),
     askBeforeChangesDefault: askBeforeChangesDefault(environment),

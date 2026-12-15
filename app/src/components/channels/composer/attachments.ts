@@ -9,6 +9,7 @@ import {
 } from "@/lib/channels/attachments";
 import { t } from "@/lib/i18n";
 import { personMessage } from "@/lib/i18n/person-messages";
+import { isOnline } from "@/lib/online";
 
 /**
  * Uploads a picked file to this deployment and hands the composer a link to it, never the bytes.
@@ -69,6 +70,8 @@ export function uploadToChannel(
       method: "POST",
       credentials: "include",
       body: formData,
+    }).catch(() => {
+      throw uploadCutOff();
     });
 
     /*
@@ -109,6 +112,28 @@ export function uploadToChannel(
       metadata: { attachmentId: body.id, filename: body.name },
     };
   };
+}
+
+/**
+ * Escouade (#1608) : un envoi que le réseau a coupé avant toute réponse du serveur.
+ *
+ * `fetch` lève alors une `TypeError` dont le texte vient du navigateur, en anglais (« Failed to
+ * fetch », « Load failed », « NetworkError when attempting to fetch resource. »), et le SDK le
+ * passait tel quel au bandeau des refus. La pièce a déjà quitté le champ : la phrase dit de la
+ * joindre à nouveau. Le nom du fichier n'y est pas répété : `RejectedFiles` l'écrit devant.
+ */
+function uploadCutOff(): Error {
+  return new Error(
+    isOnline()
+      ? t(
+          "L'envoi a été coupé avant la fin. Vérifiez votre connexion, puis joignez ce fichier à nouveau.",
+          "The upload was cut off before it finished. Check your connection, then attach this file again.",
+        )
+      : t(
+          "Vous êtes hors ligne : ce fichier n'a pas été envoyé. Joignez-le à nouveau au retour du réseau.",
+          "You're offline, so this file wasn't uploaded. Attach it again once you're back online.",
+        ),
+  );
 }
 
 /**

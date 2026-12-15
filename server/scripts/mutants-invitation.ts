@@ -127,6 +127,9 @@ const MUTANTS: Mutant[] = [
     to: "  if (false) {",
   },
   {
+    // Escouade (#1006, revue de la PR 988) : il survivait, car par défaut la catégorie fermée des
+    // envois décide avant la règle. Tué par « malgré un administrateur qui a ouvert les envois et une
+    // autorisation enregistrée ».
     name: "une règle qui autorise passe avant la règle",
     file: POLICY,
     from: "  if (always) {",
@@ -135,9 +138,10 @@ const MUTANTS: Mutant[] = [
   {
     name: "un outil déclaré en lecture échappe à la règle",
     file: POLICY,
-    // Texte remis sur le code de #978, qui soumet aussi une touche illisible (`unreadableKeyAsks`).
-    from: "const always = alwaysAsks(candidate) ??",
-    to: 'const always = (candidate.effect === "read" ? undefined : alwaysAsks(candidate)) ??',
+    // Texte remis sur le code de #978, qui soumettait aussi une touche illisible, puis sur celui de
+    // #1006, qui la décide plus haut (`unreadableKeySetting`).
+    from: "const always = alwaysAsks(candidate);",
+    to: 'const always = candidate.effect === "read" ? undefined : alwaysAsks(candidate);',
   },
   {
     name: "la règle ne vaut qu'avec des invités",

@@ -124,7 +124,7 @@ test("Activity leaves out choosing tools for a run, in every view", async () => 
    */
   const view = await renderPage("personal", {
     [`?${LEAVE_OUT}`]: [READ],
-    [`?initiatorKind=routine%2Chandoff%2Cresponsibility%2Cmemory&${LEAVE_OUT}`]:
+    [`?initiatorKind=routine%2Chandoff%2Cconsultation%2Cresponsibility%2Cmemory&${LEAVE_OUT}`]:
       [],
   });
   expect(drawn(view.container)).toEqual([

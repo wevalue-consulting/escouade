@@ -28,8 +28,10 @@
  * ({@link KeyPress.unreadable}). Playwright presse une telle partie comme une touche ordinaire, sans
  * la tenir : `Tab+Enter` déplace le focus puis presse l'élément suivant, `Enter+a` presse l'élément
  * au focus avant de taper « a », `AltGraph+Enter` presse Entrée sans touche tenue. La porte juge
- * une combinaison illisible au plus strict, et la soumet toujours à la personne
- * (`unreadableKeyAsks`, `policy.ts`).
+ * une combinaison illisible au plus strict : l'élément qui en reçoit les touches après la première
+ * n'est pas connu, et le réglage le plus strict de l'administrateur s'applique, toutes catégories
+ * comprises, une carte fermée à chaque fois ou la touche laissée à la personne
+ * (`unreadableKeySetting`, `policy.ts`, #1006).
  */
 
 /** Les quatre touches que Playwright tient (`kModifiers`), sous leur nom simple, en minuscules. */

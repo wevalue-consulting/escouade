@@ -128,7 +128,8 @@ describe("auMieux (#909)", () => {
   test("un refus du registre ne lève rien, et part au journal sous son type, sans la requête", async () => {
     const journal = spyOn(console, "error").mockImplementation(() => {});
     try {
-      await auMieux(
+      // Escouade (#909, revue de la PR 1645) : `false`, pour l'appelant qui compte ce qui a manqué.
+      const ecrite = await auMieux(
         {
           insert: async () => {
             throw Object.assign(
@@ -146,6 +147,7 @@ describe("auMieux (#909)", () => {
         "admin-audit-write-failed",
         ligne("bot-5"),
       );
+      expect(ecrite).toBe(false);
       const lignes = journal.mock.calls.map((args: unknown[]) =>
         String(args[0]),
       );
@@ -166,11 +168,12 @@ describe("auMieux (#909)", () => {
     const lignes: AuditEventInput[] = [];
     const journal = spyOn(console, "error").mockImplementation(() => {});
     try {
-      await auMieux(
+      const ecrite = await auMieux(
         { insert: async (event) => void lignes.push(event) },
         "admin-audit-write-failed",
         ligne("bot-6"),
       );
+      expect(ecrite).toBe(true);
       expect(lignes.map((event) => event.targetId)).toEqual(["bot-6"]);
       expect(journal).not.toHaveBeenCalled();
     } finally {

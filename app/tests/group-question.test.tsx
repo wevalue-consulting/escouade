@@ -61,6 +61,8 @@ function line(
 
 let groupService: string | null = null;
 let readOnly = false;
+// Escouade (#944) : la raison que donne le serveur ; absente, l'écran retombe sur la règle d'avant.
+let readOnlyReason: string | undefined;
 // Escouade (#701) : qui a créé le groupe, « me » ou un autre membre.
 let creator = "me";
 let budgetName: string;
@@ -105,6 +107,7 @@ beforeAll(() => {
       return Response.json({
         service: groupService,
         readOnly,
+        ...(readOnlyReason ? { readOnlyReason } : {}),
         bots: [
           { id: ERRANDS, name: "Errand Helper" },
           { id: BUDGET, name: budgetName },
@@ -197,6 +200,7 @@ beforeEach(() => {
   open = true;
   groupService = null;
   readOnly = false;
+  readOnlyReason = undefined;
   creator = "me";
   answers = [];
   groupSends = [];
@@ -276,27 +280,52 @@ test("a Bot's question waits in the group, and answering it there clears the bad
 test.each([
   [
     null,
+    "no_common_service",
     "me",
-    "This group has no service shared by all its members.",
+    "This group has no service shared by all its members: it is read-only for everyone.",
+    "Nobody can write in it, leave it, take anyone out or delete it any more",
+  ],
+  [
+    null,
+    undefined,
+    "me",
+    "This group has no service shared by all its members: it is read-only for everyone.",
     "Nobody can write in it, leave it, take anyone out or delete it any more",
   ],
   [
     "Finances",
+    "left_service",
     "me",
-    "You no longer belong to this group's service.",
+    "You no longer belong to this group's service: it is read-only for you.",
     "You can't take anyone out or delete it, so it stays in your groups.",
   ],
   [
     "Finances",
+    undefined,
     "autre",
-    "You no longer belong to this group's service.",
+    "You no longer belong to this group's service: it is read-only for you.",
     "You can't leave or delete it, so it stays in your groups.",
   ],
+  [
+    "Finances",
+    "service_retired",
+    "me",
+    'The service "Finances" is no longer declared: the group is read-only for all its members.',
+    "Until this service is declared again, nobody can write in this group, leave it, take anyone out or delete it",
+  ],
+  [
+    "Finances",
+    "service_retired",
+    "autre",
+    'The service "Finances" is no longer declared: the group is read-only for all its members.',
+    "Until this service is declared again, nobody can write in this group, leave it, take anyone out or delete it",
+  ],
 ] as const)(
-  "#628, #701 : le groupe en lecture seule %s (créé par %s) garde son historique sans commandes, et dit pourquoi il reste",
-  async (service, createdBy, message, stays) => {
+  "#628, #701, #944 : le groupe en lecture seule %s (raison %s, créé par %s) garde son historique sans commandes, et dit pourquoi, pour qui et pourquoi il reste",
+  async (service, reason, createdBy, message, stays) => {
     groupService = service;
     readOnly = true;
+    readOnlyReason = reason;
     creator = createdBy;
     const consent = { botId: ERRANDS, serverId: "courriel" };
     messages.push(
@@ -308,11 +337,20 @@ test.each([
       },
     );
     const view = conversation();
-    await view.findByText(/Read-only group/);
-    expect(view.getByText(/Read-only group/).textContent).toContain(message);
+    const status = (
+      await view.findByText(/You can still read the conversation/)
+    ).textContent;
+    // Escouade (#944) : pourquoi, et pour qui, d'abord.
+    expect(status?.startsWith(message)).toBe(true);
     // Escouade (#701) : pourquoi il reste dans la liste, et qui ne peut plus le quitter.
-    expect(view.getByText(/Read-only group/).textContent).toContain(stays);
-    if (service) await view.findByText("Group service: Finances");
+    expect(status).toContain(stays);
+    if (reason === "service_retired") {
+      // Ni sortie du service, ni retrait ou écriture que plus personne ne peut faire.
+      expect(status).not.toContain("no longer belong");
+      expect(status).not.toContain("can take you out");
+      expect(status).not.toContain("Members who still belong");
+      await view.findByText("Group service: Finances (removed service)");
+    } else if (service) await view.findByText("Group service: Finances");
     await view.findByText(messages[0]!.text);
     expect(view.queryByRole("textbox", { name: "Message" })).toBeNull();
     expect(
@@ -327,6 +365,27 @@ test.each([
     expect(groupSends).toEqual([]);
   },
 );
+
+// Escouade (#944) : en français, les mots de l'écran des droits pour un service retiré (#687).
+test("#944 : en français, le service retiré se nomme « (service retiré) » et la ligne dit pourquoi", async () => {
+  const avant = locale();
+  setLocale("fr");
+  try {
+    groupService = "Finances";
+    readOnly = true;
+    readOnlyReason = "service_retired";
+    creator = "autre";
+    const view = conversation();
+    await view.findByText("Service du groupe : Finances (service retiré)");
+    const ligne = (await view.findByText(/Vous pouvez relire la conversation/))
+      .textContent;
+    expect(ligne).toBe(
+      "Le service « Finances » n'est plus déclaré : le groupe est en lecture seule pour tous ses membres. Vous pouvez relire la conversation. Tant que ce service n'est pas déclaré de nouveau, personne ne peut écrire dans ce groupe, le quitter, en retirer quelqu'un ni le supprimer : il reste dans les groupes de chaque membre.",
+    );
+  } finally {
+    setLocale(avant);
+  }
+});
 
 test("#557 : le groupe attribue la réponse à Anne", async () => {
   const avant = locale();

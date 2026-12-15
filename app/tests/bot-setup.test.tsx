@@ -33,6 +33,7 @@ import {
 } from "@/lib/agents/isolation";
 import { agentQueryOptions } from "@/lib/agents/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
+import { setLocale } from "@/lib/i18n";
 import { PRODUCT } from "@/lib/product-name";
 import type { AgentProfileStore } from "../../server/src/agents/profile-store";
 import type { AgentProfile } from "../../server/src/agents/profile-types";
@@ -74,10 +75,10 @@ const MANAGED = "http://localhost:4201/ag-ui";
 /** The harness OpenBot Desktop runs for the personal starter, as `PICKED_HARNESS_URL` names it. */
 const PICKED = "http://agent-harness:4212";
 
-const actor = {
+const actor: { id: string; email: string; role: "user" | "admin" } = {
   id: "owner",
   email: "owner@example.test",
-  role: "user" as const,
+  role: "user",
 };
 
 /** Every update the store was asked to make, as the route parsed it. */
@@ -88,6 +89,8 @@ let mayIsolate = true;
 beforeEach(() => {
   updates = [];
   mayIsolate = true;
+  // Escouade (#704) : un essai peut ouvrir la fiche en administrateur ; les autres la lisent en propriétaire.
+  actor.role = "user";
 });
 
 /** The switches as they apply to the person, in the shape the enterprise route answers. */
@@ -475,7 +478,7 @@ test("#690 : avant chaque changement de la case, le propriétaire lit qui garder
       "Members of the publication can chat with this Bot.",
     );
     expect(description()).toContain(
-      "Currently, only you and admins can use your own computer tools.",
+      "Only its owner and admins can use their own computer tools.",
     );
     expect(description()).toContain(
       "Turn this on so each member can use their own computer tools.",
@@ -533,6 +536,98 @@ test("#690 : une publication en chargement ou en erreur garde une explication co
     document.getElementById(toggle.getAttribute("aria-describedby") ?? "")
       ?.textContent,
   ).toMatch(condition);
+  expect(updates).toEqual([]);
+});
+
+/*
+ * Escouade (#704) : sur une instance à services, un administrateur ouvre la fiche du collègue IA
+ * privé et publié d'une autre personne. Il a la même case que le propriétaire, et lit avant chaque
+ * changement ce que font ses deux positions. La fiche nomme le propriétaire et les administrateurs,
+ * jamais « vous » ni « vos autres collègues IA » pour un collègue IA qui n'est pas le sien. Les
+ * descriptions sont épinglées en entier, dans les deux langues.
+ */
+const POSITIONS_POUR_L_ADMINISTRATEUR = {
+  en: {
+    switch: "Isolated",
+    checked:
+      "Isolated stays selected. On this deployment with services, a public or published Bot works on each person's computer. If you turn this off, people this Bot is published to will still be able to chat with it. Only its owner and admins will keep their own computer tools.",
+    unchecked:
+      "Runs on the computer of whoever is using it. Members of the publication can chat with this Bot. Only its owner and admins can use their own computer tools. Turn this on so each member can use their own computer tools.",
+  },
+  fr: {
+    switch: "Isolé",
+    checked:
+      "Le réglage « Isolé » reste coché. Sur cette instance à services, un collègue IA public ou publié travaille sur l'ordinateur de chaque personne. Si vous décochez cette case, les personnes admises à la publication pourront toujours discuter avec ce collègue IA. Seuls son propriétaire et les administrateurs garderont les outils de leur propre ordinateur.",
+    unchecked:
+      "S'exécute sur l'ordinateur de la personne qui l'utilise. Les personnes admises à la publication peuvent discuter avec ce collègue IA. Seuls son propriétaire et les administrateurs ont accès aux outils de leur ordinateur. Cochez cette case pour que chaque membre puisse utiliser les outils de son propre ordinateur.",
+  },
+};
+
+test.each(["en", "fr"] as const)(
+  "#704 : l'administrateur qui modifie le collègue IA privé et publié d'une autre personne lit les deux positions de la case (%s)",
+  async (langue) => {
+    const attendu = POSITIONS_POUR_L_ADMINISTRATEUR[langue];
+    actor.role = "admin";
+    setLocale(langue);
+    try {
+      serve(MANAGED, "someone-else", {
+        visibility: "private",
+        published: true,
+        servicesEnabled: true,
+        isolated: true,
+      });
+      const view = draw();
+      const toggle = await view.findByRole("switch", { name: attendu.switch });
+      const description = () =>
+        document.getElementById(toggle.getAttribute("aria-describedby") ?? "")
+          ?.textContent ?? "";
+      expect(toggle.hasAttribute("data-disabled")).toBe(false);
+      expect(toggle.getAttribute("aria-checked")).toBe("true");
+      await waitFor(() => expect(description()).toBe(attendu.checked));
+      expect(updates).toEqual([]);
+
+      const user = userEvent.setup({ document });
+      await user.click(toggle);
+      await waitFor(() =>
+        expect(toggle.getAttribute("aria-checked")).toBe("false"),
+      );
+      expect(updates).toHaveLength(1);
+      expect(updates[0]).toMatchObject({ isolated: false });
+      await waitFor(() => expect(description()).toBe(attendu.unchecked));
+
+      // Recochée par l'administrateur : le réglage garde ses droits, et l'explication suit.
+      await user.click(toggle);
+      await waitFor(() =>
+        expect(toggle.getAttribute("aria-checked")).toBe("true"),
+      );
+      expect(updates).toHaveLength(2);
+      expect(updates[1]).toMatchObject({ isolated: true });
+      await waitFor(() => expect(description()).toBe(attendu.checked));
+    } finally {
+      setLocale("en");
+    }
+  },
+);
+
+test("#704 : une publication que l'administrateur ne peut pas lire garde une explication conditionnelle, sans « votre ordinateur »", async () => {
+  actor.role = "admin";
+  serve(MANAGED, "someone-else", {
+    visibility: "private",
+    servicesEnabled: true,
+    publicationList: async () => new Response(null, { status: 503 }),
+  });
+  const view = draw();
+  const toggle = await isolatedSwitch(view);
+  expect(toggle.getAttribute("aria-checked")).toBe("false");
+  expect(toggle.hasAttribute("data-disabled")).toBe(false);
+  await waitFor(() =>
+    expect(
+      document.getElementById(toggle.getAttribute("aria-describedby") ?? "")
+        ?.textContent,
+    ).toBe(
+      "Runs on the computer of whoever is using it. If this Bot is published, people it is published to can use their own computer tools when Isolated is on. When it is off, only the owner and admins keep those tools. Other members can still chat with the Bot.",
+    ),
+  );
   expect(updates).toEqual([]);
 });
 

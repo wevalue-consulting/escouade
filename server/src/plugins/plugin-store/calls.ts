@@ -46,7 +46,13 @@ import {
   hidesSecret,
   shownWholeOnSendCard,
 } from "../../approvals/types";
-import { type AuditInitiator, recordAuditEvent } from "../../audit";
+import {
+  type AuditEventInput,
+  type AuditEventType,
+  type AuditInitiator,
+  type AuditStore,
+  recordAuditEvent as recordAnyAuditEvent,
+} from "../../audit";
 import { evaluateActionPolicy } from "../../computer/policy";
 import {
   approvalRequests,
@@ -59,6 +65,7 @@ import {
 } from "../../db/schema";
 import { isProactiveInitiator } from "../../proactive/initiator";
 import type { PrivateShareDenial } from "../../proactive/private-share";
+import type { RecordedRefusal } from "../../refus-consignes";
 import { inCheckInTask } from "../../tasks/check-in-thread";
 import { isMarkedUntrusted } from "../../untrusted-content";
 import { accountArgumentFor } from "../account-argument";
@@ -137,11 +144,33 @@ const REFUS_AVANT_RESERVATION = Object.values(REFUS_DEPOT).filter(
 class OtherServiceError extends PluginRefusedError {}
 
 /**
+ * Escouade (#749) : une ligne que ce fichier écrit au registre. Une ligne `mcp.call_rejected` n'y
+ * porte qu'un code de refus que « Pourquoi ? » sait lire ({@link RecordedRefusal}, les clés de
+ * `REFUSALS` dans `server/src/refus-consignes.ts`) : un code nouveau ne compile pas tant qu'il n'y a
+ * pas sa phrase. Seul ce fichier écrit ce type de ligne (`server/tests/pourquoi-refus.test.ts`).
+ */
+export type CallAuditRow =
+  | (AuditEventInput & {
+      eventType: Exclude<AuditEventType, "mcp.call_rejected">;
+    })
+  | (Omit<AuditEventInput, "eventType" | "payload"> & {
+      eventType: "mcp.call_rejected";
+      payload: Record<string, unknown> & { refusal?: RecordedRefusal };
+    });
+
+/** `recordAuditEvent`, au type de {@link CallAuditRow} : toutes les lignes de ce fichier y passent. */
+function recordAuditEvent(store: AuditStore, event: CallAuditRow) {
+  return recordAnyAuditEvent(store, event);
+}
+
+/**
  * Escouade (#441) : le motif de `mcp.call_rejected` pour un partage privé que le propriétaire n'a
  * pas refusé. `private_share_denied` reste à son seul refus : la colonne « Décision » le lit « L'agent
  * a refusé… » (`app/src/lib/audit/partage-prive.ts`), et ne le dit plus quand personne n'a refusé.
  */
-const PRIVATE_SHARE_DENIALS: Readonly<Record<PrivateShareDenial, string>> = {
+const PRIVATE_SHARE_DENIALS: Readonly<
+  Record<PrivateShareDenial, RecordedRefusal>
+> = {
   not_shown_whole: "private_share_not_shown_whole",
   no_run: "private_share_no_run",
   withdrawn: "private_share_withdrawn",
@@ -1585,7 +1614,7 @@ export function callMethods(context: StoreContext) {
       }
 
       /** Un refus avant envoi, avec le motif que le registre garde. */
-      const refusedRow = (refusal: string, reason: string) => ({
+      const refusedRow = (refusal: RecordedRefusal, reason: string) => ({
         eventType: "mcp.call_rejected" as const,
         targetType: "mcp_tool",
         targetId: input.ref,

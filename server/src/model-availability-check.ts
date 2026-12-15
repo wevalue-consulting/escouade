@@ -18,8 +18,14 @@
  * en-têtes, aucune redirection suivie) : 2xx qui liste le modèle, il est disponible ; 401 ou 403, la
  * clé est refusée ; 2xx sans le modèle, le modèle est refusé ; le reste ne dit rien. Aucune autre
  * adresse n'est demandée.
+ *
+ * Escouade (#1578) : chaque ligne dit en français quoi changer. Le modèle refusé nomme ce qui l'a
+ * choisi : `BOT_MODEL` quand il est posé (`pinned`, voir `runtimeModelForEnvironment`), qui passe
+ * devant `default_model` du paquet, de sorte que changer `model.yaml` n'y ferait rien ; sinon
+ * `BOT_MODEL` ou `default_model`. Derrière Albert, la ligne renvoie à `scripts/albert-models.sh`.
  */
 import { DEFAULT_PRODUCT_NAME } from "@openbot/shared/product-name";
+import { HOTES_CONNUS } from "./lieu-des-modeles";
 
 export type ModelCheckOutcome =
   | { kind: "available" }
@@ -43,6 +49,30 @@ export type ModelCheckOutcome =
 
 type Provider = "openai" | "anthropic";
 
+/** Escouade (#1578) : le nom du fournisseur dans une ligne du journal. */
+const PROVIDER_NAMES: Record<Provider, string> = {
+  openai: "OpenAI",
+  anthropic: "Anthropic",
+};
+
+/**
+ * Escouade (#1578) : où choisir un autre modèle. `BOT_MODEL` posé (`pinned`) choisit le modèle et
+ * passe devant `default_model` du paquet : la ligne ne renvoie alors qu'à lui. Sans lui, c'est
+ * `default_model` de `model.yaml`, ou `BOT_MODEL` à poser.
+ */
+function modelToChange(pinned: boolean | undefined, offered: string): string {
+  return pinned
+    ? `écrivez dans BOT_MODEL un modèle que la clé ${offered} (BOT_MODEL passe devant default_model du paquet)`
+    : `choisissez un modèle que la clé ${offered}, dans BOT_MODEL ou dans default_model du fichier model.yaml du paquet`;
+}
+
+/** Escouade (#1578) : la liste des modèles d'une clé d'Albert, pour la ligne d'un modèle refusé. */
+function albertModelsHint(endpoint: string): string {
+  return HOTES_CONNUS[endpoint]?.fournisseur === "Albert"
+    ? " Les modèles que la clé propose : scripts/albert-models.sh."
+    : "";
+}
+
 /**
  * Each provider's own host, to recognise a written base URL that names it. Escouade (#175) : never
  * an address called by default. The lookup is asked under the base URL the operator wrote, and
@@ -65,10 +95,13 @@ export function modelCheckOutcome(input: {
   provider: Provider;
   model: string;
   status: number;
+  /** Escouade (#1578) : `BOT_MODEL` a choisi le modèle (`RuntimeModel.pinned`). */
+  pinned?: boolean;
 }): ModelCheckOutcome {
   const { provider, model, status } = input;
   const keyName =
     provider === "anthropic" ? "ANTHROPIC_API_KEY" : "OPENAI_API_KEY";
+  const name = PROVIDER_NAMES[provider];
   if (status >= 200 && status < 300) return { kind: "available" };
   if (status === 404) {
     return {
@@ -79,9 +112,9 @@ export function modelCheckOutcome(input: {
         model,
         status,
         fix:
-          `The ${provider} key this deployment uses cannot call ${model}, so every Bot turn on it will fail. ` +
-          `Give the key access to ${model} (a project key may have a model allowlist), use a key that has it, ` +
-          `or change default_model in the tenant package's model.yaml.`,
+          `La clé ${name} de ce déploiement ne peut pas appeler ${model} : chaque tour d'un collègue IA sur ce modèle échouera. ` +
+          `Donnez à la clé l'accès à ${model} (une clé de projet peut limiter ses modèles), prenez une clé qui l'a, ` +
+          `ou ${modelToChange(input.pinned, "peut appeler")}.`,
       },
     };
   }
@@ -93,7 +126,7 @@ export function modelCheckOutcome(input: {
         provider,
         model,
         status,
-        fix: `${provider} refused the model key (${keyName} or the credential stored in ${DEFAULT_PRODUCT_NAME}), so every Bot turn will fail until it is replaced.`,
+        fix: `${name} a refusé la clé du modèle (${keyName}, ou l'identifiant enregistré dans ${DEFAULT_PRODUCT_NAME}) : chaque tour d'un collègue IA échouera tant qu'elle n'est pas remplacée.`,
       },
     };
   }
@@ -104,7 +137,7 @@ export function modelCheckOutcome(input: {
       provider,
       model,
       status,
-      fix: `${provider} did not say whether ${model} is available (HTTP ${status}). This is often temporary.`,
+      fix: `${name} n'a pas dit si ${model} est disponible (HTTP ${status}). C'est souvent passager.`,
     },
   };
 }
@@ -132,6 +165,8 @@ export function listingOutcome(input: {
   endpoint: string;
   model: string;
   answer: ListingAnswer | undefined;
+  /** Escouade (#1578) : `BOT_MODEL` a choisi le modèle (`RuntimeModel.pinned`). */
+  pinned?: boolean;
 }): ModelCheckOutcome {
   const { endpoint, model, answer } = input;
   const status = answer?.status ?? null;
@@ -145,8 +180,9 @@ export function listingOutcome(input: {
         ...base,
         status,
         fix:
-          `${endpoint} does not list ${model} for the key this deployment uses, so every Bot turn on it will fail. ` +
-          `Use a key that has it, or change default_model in the tenant package's model.yaml.`,
+          `${endpoint} ne propose pas ${model} à la clé de ce déploiement : chaque tour d'un collègue IA sur ce modèle échouera. ` +
+          `Prenez une clé qui l'a, ou ${modelToChange(input.pinned, "propose")}.` +
+          albertModelsHint(endpoint),
       },
     };
   }
@@ -157,7 +193,7 @@ export function listingOutcome(input: {
         type: "model-credential-rejected",
         ...base,
         status,
-        fix: `${endpoint} refused the model key (OPENAI_API_KEY or the model credential in Administration > Credentials), so every Bot turn will fail until it is replaced.`,
+        fix: `${endpoint} a refusé la clé du modèle (OPENAI_API_KEY, ou la clé de genre « Modèle » d'Administration > Identifiants) : chaque tour d'un collègue IA échouera tant qu'elle n'est pas remplacée.`,
       },
     };
   }
@@ -169,8 +205,8 @@ export function listingOutcome(input: {
       ...(status !== null ? { status } : {}),
       fix:
         status === null
-          ? `${endpoint} did not answer the model list. This is often temporary.`
-          : `${endpoint} did not say whether ${model} is available (HTTP ${status}). This is often temporary.`,
+          ? `${endpoint} n'a pas répondu à la lecture de la liste des modèles. C'est souvent passager.`
+          : `${endpoint} n'a pas dit si ${model} est disponible (HTTP ${status}). C'est souvent passager.`,
     },
   };
 }
@@ -207,6 +243,11 @@ export async function reportModelAvailability(options: {
   provider: Provider;
   model: string;
   apiKey: () => Promise<string | null>;
+  /**
+   * Escouade (#1578) : `BOT_MODEL` a choisi le modèle (`RuntimeModel.pinned`). La ligne d'un modèle
+   * refusé renvoie alors à `BOT_MODEL`, et non à `default_model` du paquet, qu'il remplace.
+   */
+  pinned?: boolean;
   environment?: Record<string, string | undefined>;
   fetch?: typeof fetch;
   log?: (message: string) => void;
@@ -220,7 +261,7 @@ export async function reportModelAvailability(options: {
   const environment = options.environment ?? process.env;
   const log = options.log ?? ((message: string) => console.warn(message));
   const request = options.fetch ?? fetch;
-  const { provider, model } = options;
+  const { provider, model, pinned } = options;
 
   const customBase = (
     provider === "anthropic"
@@ -241,12 +282,14 @@ export async function reportModelAvailability(options: {
         endpoint: compatible,
         model,
         answer: await options.listing(),
+        pinned,
       });
     } catch {
       outcome = listingOutcome({
         endpoint: compatible,
         model,
         answer: undefined,
+        pinned,
       });
     }
     if (outcome.kind === "warning") log(JSON.stringify(outcome.line));
@@ -270,7 +313,12 @@ export async function reportModelAvailability(options: {
       headers,
       signal: AbortSignal.timeout(options.timeoutMs ?? 5_000),
     });
-    outcome = modelCheckOutcome({ provider, model, status: response.status });
+    outcome = modelCheckOutcome({
+      provider,
+      model,
+      status: response.status,
+      pinned,
+    });
   } catch (error) {
     outcome = {
       kind: "warning",
@@ -279,7 +327,7 @@ export async function reportModelAvailability(options: {
         provider,
         model,
         reason: error instanceof Error ? error.message : String(error),
-        fix: `Could not ask ${provider} whether ${model} is available. This is often temporary.`,
+        fix: `Impossible de demander à ${PROVIDER_NAMES[provider]} si ${model} est disponible. C'est souvent passager.`,
       },
     };
   }

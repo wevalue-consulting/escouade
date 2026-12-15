@@ -59,8 +59,11 @@ import {
   judgedKinds,
   reviewable,
   safetyRequirement,
-  strictestRule,
   stricterSetting,
+  strictestRule,
+  UNKNOWN_ELEMENT,
+  unreadableKey,
+  unreadableKeySetting,
 } from "./approvals/policy";
 import type {
   ActionKind,
@@ -435,6 +438,38 @@ async function approvalLayers(
     actionKinds: Parameters<typeof closedKind>[1],
   ): Layer => {
     if (fixedSafety) return fixedSafety;
+    /*
+     * Escouade (#1006) : une combinaison de touches que la porte ne sait pas lire suit le réglage le
+     * plus strict de toutes les catégories, comme la porte le choisit (`unreadableKeySetting`) :
+     * l'élément qui en reçoit les touches après la première n'est pas connu. Lue comme les autres,
+     * par ses seules catégories, elle se disait « demander » quand la porte la laisse à la personne.
+     */
+    if (safety && unreadableKey(candidate)) {
+      const setting = unreadableKeySetting(safety.id, also, actionKinds);
+      const settingWords = SAFETY_WORDS[setting.kind ?? safety.id] ?? "this";
+      const extra = {
+        page: "/admin/approvals" as const,
+        basis: "Actions that ask first",
+      };
+      if (setting.behaviour === "hand_off")
+        return layer(
+          "safety",
+          "hands_off",
+          setting.reasonId === "key_element_unknown_yours"
+            ? `${UNKNOWN_ELEMENT} It could be ${settingWords}, which the team set to be left to the person.`
+            : `The team set ${settingWords} to be left to the person.`,
+          extra,
+        );
+      const asks = `${UNKNOWN_ELEMENT} It asks every time, with Allow once and Deny only, whatever the team opened.`;
+      if (outcome.behaviour === "hand_off" && outcome.ruleId)
+        return layer(
+          "safety",
+          "allows",
+          `${asks} Here a rule that leaves it to the person comes first.`,
+          extra,
+        );
+      return layer("safety", "asks", asks, extra);
+    }
     /*
      * Escouade (#808) : une action de deux catégories (un courriel qui parle de remboursement) suit
      * le réglage le plus strict des deux ; la porte dit lequel par la catégorie de sa carte.

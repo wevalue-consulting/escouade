@@ -764,6 +764,31 @@ describe("par l'ordinateur : la politique voit la zone ou le lien jugé au focus
     }
   });
 
+  /*
+   * Escouade (#1006, revue de la PR 988) : seul l'élément que la touche presse se juge au focus.
+   * Maj+Entrée passe à la ligne dans la zone « Message », Entrée dans « Objet » n'y envoie rien :
+   * la règle qui nomme l'élément ne les arrête pas, et l'ordinateur ne vérifie pas le focus. Depuis
+   * #835, Alt+Entrée presse un bouton (qui peut être un lien) : ce cas ne le montrait plus.
+   */
+  test.each([
+    ["e1", "Message", "Shift+Enter"],
+    ["e1", "Message", "Shift+\n"],
+    ["e2", "Objet", "Enter"],
+  ] as const)(
+    "une règle qui refuse « %s » (%s) n'arrête pas « %j » sans ref, qui ne le presse pas : la touche part comme avant",
+    async (ref, name, key) => {
+      const { gateway, calls, rows } = await setup(instantane(ref), {
+        policy: refuse(name),
+      });
+      await presser(gateway, { key });
+      expect(calls[0]?.body).toEqual({ key });
+      expect(payload(rows.at(-1))).not.toHaveProperty("focused");
+      expect(payload(rows.at(-1))).toMatchObject({
+        decision: { allowed: true },
+      });
+    },
+  );
+
   test("une règle qui refuse la zone « Message » arrête « \\n » sans ref dans cette zone au focus", async () => {
     const { gateway, calls } = await setup(instantane("e1"), {
       policy: refuse("Message"),

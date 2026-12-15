@@ -31,15 +31,14 @@ import {
 import { DEPLOYMENT_ROUTES } from "./deployment-routes";
 import {
   type ActionActor,
-  ActionRefusedError,
   ActionUnfinishedError,
   type ComputerGateway,
   ComputerStillStartingError,
   ComputerUnavailableError,
+  computerRefusal,
   ElementNotFoundError,
   HandoffRequestError,
   HumanHasControlError,
-  NavigationRefusedError,
   StaleSnapshotError,
   WorkspaceNotFoundError,
   WorkspaceRefusedError,
@@ -410,15 +409,12 @@ export function createComputerRoutes(
       await keepFrameOf(seat, toolCallId, result.url, result.title);
       return context.json(result);
     } catch (error) {
-      if (error instanceof ActionRefusedError) {
-        return context.json({ error: error.message, rule: error.rule }, 403);
-      }
       // A refusal is the rules working, not a fault, so it is a 403 with the reason a person reads.
       // Collapsing it into the same 5xx as an unreachable computer would send somebody looking for
-      // an outage that is not happening.
-      if (error instanceof NavigationRefusedError) {
-        return context.json({ error: error.message }, 403);
-      }
+      // an outage that is not happening. Escouade (#946) : la même réponse que la route des
+      // validations (`computerRefusal`).
+      const refusal = computerRefusal(error);
+      if (refusal) return context.json(refusal, 403);
       return context.json(errorBody(error), statusFor(error));
     }
   });
@@ -1220,11 +1216,12 @@ export function actorOf(record: AppVariables["actor"]): ActionActor {
  *
  * A policy refusal names the rule; a workspace refusal does not, because there is no rule to edit.
  * Keeping both here means the download route cannot accidentally turn a boundary into a 500.
+ * Escouade (#946) : la forme d'un refus (`computerRefusal`, gateway.ts) est aussi celle de la route
+ * des validations, que prend un changement dans une conversation : les deux ne divergent plus.
  */
 function actionFailure(context: ComputerContext, error: unknown) {
-  if (error instanceof ActionRefusedError) {
-    return context.json({ error: error.message, rule: error.rule }, 403);
-  }
+  const refusal = computerRefusal(error);
+  if (refusal) return context.json(refusal, 403);
   return context.json(errorBody(error), statusFor(error));
 }
 

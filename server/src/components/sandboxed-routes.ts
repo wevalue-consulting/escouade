@@ -23,6 +23,12 @@ import {
 export function createSandboxedRoutes(
   store: SandboxedStore,
   requireUser: MiddlewareHandler<{ Variables: AppVariables }>,
+  /**
+   * Escouade (#1041) : si les composants publiés vont aux conversations
+   * (`OPENBOT_SANDBOXED_COMPONENTS`, DeploymentConfig.sandboxedComponents). Exigé, pour que chaque
+   * appelant le décide. Le banc d'essai lui-même (liste, brouillon, publication) n'en dépend pas.
+   */
+  options: { inConversations: boolean },
 ) {
   const routes = new Hono<{ Variables: AppVariables }>();
 
@@ -43,9 +49,16 @@ export function createSandboxedRoutes(
    * Open to any signed-in person, unlike the list above. This is what a Bot draws with in a
    * conversation the person is already in; the draft is an administrator's working copy and is not
    * theirs to read.
+   *
+   * Escouade (#1041) : vide tant que l'exploitant n'a pas ouvert OPENBOT_SANDBOXED_COMPONENTS. Le
+   * code d'un composant tourne dans un cadre qui charge ce qu'il demande, avec des arguments écrits
+   * par le modèle : sans composant publié ici, le navigateur n'en propose aucun au modèle et n'en
+   * dessine aucun, même d'une conversation d'avant (la liste se relit toutes les 30 secondes).
    */
   routes.get("/published", requireUser, async (context) =>
-    context.json({ components: await store.published() }),
+    context.json({
+      components: options.inConversations ? await store.published() : [],
+    }),
   );
 
   routes.post("/", requireUser, async (context) => {

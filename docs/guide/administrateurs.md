@@ -1010,8 +1010,8 @@ Le profil souverain (`.env.souverain.example`) la pose. Avec elle :
 - au démarrage, chaque adresse de modèle écrite doit être dans l'Union européenne :
   `OPENAI_BASE_URL`, `ANTHROPIC_BASE_URL`, `GOOGLE_GENERATIVE_AI_BASE_URL`,
   `OPENAI_CONTAINER_BASE_URL`, `TRANSCRIPTION_BASE_URL`, `OCR_BASE_URL`, `VOICE_BASE_URL`. La voix
-  de xAI (`VOICE_PROVIDER=xai-realtime`) et le relais `OPENBOT_MODEL_OAUTH_FILE`, qui appellent
-  Google ou xAI, sont refusés. **Une adresse locale ou privée n'est admise que si vous la déclarez
+  de xAI (`VOICE_PROVIDER=xai-realtime`), qui appelle xAI, est refusée. Le relais
+  `OPENBOT_MODEL_OAUTH_FILE` ne l'est pas : le démarrage le retire et l'ignore. **Une adresse locale ou privée n'est admise que si vous la déclarez
   dans `MODELES_HOTES_UE`** : vous attestez ainsi que rien n'en sort hors de l'Union européenne.
   Par exemple, pour Ollama dans la composition et une passerelle sur l'hôte :
 
@@ -1780,7 +1780,11 @@ Une touche tenue se lit sous tous ses noms : le côté gauche ou droit (`Control
 `ControlOrMeta`, les alias `Ctrl`, `Cmd`, `Command` et `Option`, en majuscules ou en minuscules
 (#978). Une combinaison qu'Escouade ne sait pas lire, comme `Enter+a` ou `Tab+Enter`, se juge au
 plus strict et demande à chaque fois, même sous une règle ou un réglage qui l'autoriserait ;
-**Confier à l'agent** l'emporte encore.
+**Confier à l'agent** l'emporte encore. Ses touches se pressent l'une après l'autre : après la
+première, Escouade ne sait pas quel élément reçoit les suivantes (`Tab+Enter` dans un champ active
+l'élément suivant, peut-être un bouton **Supprimer**). La carte le dit, et votre réglage le plus
+strict s'applique, toutes catégories comprises : si vous avez laissé une catégorie aux membres
+(**Les membres le font eux-mêmes**), la touche leur revient aussi (#1006).
 Une touche qui ne dit pas
 sur quel élément elle appuie presse celui qui a le focus : Escouade le lit dans le dernier
 instantané de la page, ou, juste après une frappe qui nomme son champ, le tient pour ce champ
@@ -1790,14 +1794,18 @@ touche est jugée sur cet élément, l'ordinateur la refuse s'il n'a plus le foc
 Dans la zone de message qui a le focus, ou juste après une frappe dans cette zone, **Entrée**
 demande donc comme un envoi, et la carte nomme la zone (#828, #834), même quand le collègue IA
 envoie la frappe et la touche ensemble : Escouade juge les frappes et les touches d'un collègue IA
-sur son ordinateur une à une, dans l'ordre où elles arrivent (#837). Une lecture de la page lancée
-avec elles prend aussi son tour : elle ne remplace plus, pendant la frappe, l'instantané où Escouade
-note le champ tapé (#845). Si une frappe échoue (délai
-dépassé, connexion coupée, **Arrêter**), elle a pu remplir le champ quand même : Escouade ne sait
-plus quel élément a le focus, et refuse **Entrée** ou **Espace** sans élément nommé, jusqu'à ce
-que le collègue IA relise la page ou tape de nouveau (#841). Escouade ne voit pas le
-focus bouger autrement (Tab, un clic, la page elle-même) : si l'élément qu'il croit au focus ne
-demande rien, la touche part comme avant, sans vérification.
+sur son ordinateur une à une, dans l'ordre où elles arrivent (#837). Un instantané de la page lancé
+avec elles prend aussi son tour : il ne remplace plus, pendant la frappe, l'instantané où Escouade
+note le champ tapé (#845). Si une frappe échoue (délai dépassé, connexion coupée, **Arrêter**), elle
+a pu remplir le champ quand même ; si elle est faite mais que la base ne répond pas quand Escouade
+note son champ, la note manque. Dans les deux cas, Escouade ne sait plus quel élément a le focus, et
+refuse **Entrée** ou **Espace** sans élément nommé, pour ce collègue IA seulement (sur l'ordinateur
+partagé, pour la personne pour qui il agit), jusqu'à ce qu'il reprenne un instantané de la page ou
+tape de nouveau (#841, #846). Une frappe que l'ordinateur refuse (ref périmée, une personne aux
+commandes) compte de même, par prudence : le collègue IA reprend alors presque toujours un
+instantané, qui lève le refus. Escouade ne voit pas le focus bouger autrement (Tab, un clic, la page
+elle-même) : si l'élément qu'il croit au focus ne demande rien, la touche part comme avant, sans
+vérification.
 Une touche que l'ordinateur ne sait pas presser, comme `Control+NomInconnu`, est refusée sans rien
 enfoncer, et une touche dont l'appui échoue en route (page fermée, délai dépassé, **Arrêter**)
 relâche ses touches de modification (**Ctrl**, **Maj**, **Alt**, **Cmd**) : la touche suivante part
@@ -2202,6 +2210,13 @@ Dans **Administration → Personnes**, choisissez les services de la personne et
 
 Le serveur relit l'appartenance avant chaque décision qui en dépend. Pour une personne sans service, le périmètre prévu comprend ses comptes personnels et les sources communes. La déclaration des services est la première étape du cloisonnement. Avant l'ouverture à plusieurs services, suivez [l'essai à deux comptes](rssi.md#lessai-à-deux-comptes-avant-louverture) du guide du RSSI : il vérifie, chemin par chemin, ce que la configuration de l'instance tient.
 
+Si vous retirez un service de `OPENBOT_SERVICES`, ses conversations de groupe passent en lecture
+seule pour tous leurs membres, y compris la personne qui les a créées. Chacun peut encore les
+relire, et l'écran dit que le service n'est plus déclaré. Si vous déclarez de nouveau ce service,
+elles repassent en écriture pour leurs membres qui en font partie. Voir
+[Groupe en lecture seule](agents.md#groupe-en-lecture-seule). Ses sources, elles, restent fermées
+(voir [Affecter une source à un service](#affecter-une-source-à-un-service)).
+
 ### Affecter une source à un service
 
 Dans **Administration → Applications**, ouvrez l'application qui utilise une clé du déploiement.
@@ -2265,6 +2280,17 @@ service, recréez-le à votre nom avec la même adresse et partagez-le. Voir le
 Le formulaire demande directement l'adresse de l'agent et sa clé éventuelle. La liste des frameworks
 d'OpenBot (CrewAI, LangChain, Google ADK…) n'est plus proposée : Escouade ne livre aucun de leurs
 conteneurs.
+
+Un collègue IA à une adresse appelle les outils que vous lui accordez en rappelant Escouade. Un
+agent externe rappelle avec son propre jeton de rappel, émis sur sa page, ou avec le jeton du
+déploiement (`AGENT_TOOL_TOKEN`). Le collègue distant que le déploiement fait tourner lui-même
+(`MANAGED_AGENT_AG_UI_URL`) n'a pas de jeton propre : il rappelle avec `AGENT_TOOL_TOKEN` seulement,
+à définir dans `.env`. Sans jeton, chaque appel est refusé, et la page de l'outil
+(**Administration → Applications**, l'application, puis l'outil) le dit sur la ligne du collègue
+IA. Un collègue IA sans adresse tourne dans le serveur d'Escouade même et y appelle ses
+outils sans rappel : il n'a besoin d'aucun jeton, et la même ligne dit « Peut appeler cet outil »
+dès que vous lui accordez l'outil. Sur un déploiement sans `MANAGED_AGENT_AG_UI_URL`, c'est le cas
+de tout collègue IA créé sans adresse.
 
 ## Une équipe de collègues IA
 
@@ -2795,6 +2821,15 @@ au serveur. Une question au registre qui vise cette origine pose la même puce. 
 rien lire de plus que la liste sans filtre : sur une instance à services, le texte d'un relais ou
 d'une question reste retiré (#631, #771).
 
+**Disponible.** La vue **Sans témoin** réunit ce qui a tourné sans personne pour le suivre : une
+tâche programmée, un relais entre collègues IA, une consultation entre collègues IA, un objectif et
+une source de mémoire. La colonne **Lancé par** les écrit en couleur d'avertissement, et la consigne
+d'une question au registre donne la même liste au modèle quand on lui demande ce qui a tourné sans
+personne pour regarder. La consultation en fait partie depuis #945 : elle tourne comme ce qui a
+lancé la demande, une personne dans sa conversation, qui voit sa carte, ou une tâche programmée sans
+elle, et sa ligne du registre ne garde pas cette origine. La vue la compte donc toujours, comme le
+relais.
+
 **Disponible.** **Exporter en CSV** prend toute la période du filtre, sans plafond (#549) : le
 navigateur télécharge le fichier au fil de l'eau, quelle que soit sa taille. Le registre inscrit
 qui a lancé l'export et avec quels filtres (`audit.export_started`), puis, à la fin, le nombre de
@@ -2818,24 +2853,36 @@ l'application, par les scripts de `server/sql/registre/` : voir
 trace : créer ou modifier un collègue IA, le reprendre, le réinitialiser, supprimer une
 conversation, créer ou réactiver une routine, relier un compte ou une messagerie, et, sur
 **Administration → Contrôles**, ouvrir une permission, changer un réglage, poser ou retirer une
-politique réseau (#909). La personne lit « Ce changement n'a pas été fait : le registre d'audit n'a
-pas pu l'inscrire. Réessayez dans un instant, ou prévenez un administrateur si cela se reproduit. »,
-et le journal du serveur porte `changement-refuse-sans-trace`. Un collègue IA qui passe du travail à
-un autre ne le passe pas : il lit que rien n'est parti, et dans un groupe une ligne de la
-conversation le dit. Les gestes d'arrêt se font quand même : mettre en pause ou supprimer un
-collègue IA, le rendre privé, désactiver ou supprimer une routine (aussi quand un collègue IA la
-désactive en la modifiant), retirer un lien de messagerie, révoquer un accès, fermer une permission
-(« non », ou retirer l'accord d'un groupe), rendre l'authentification unique obligatoire. Une limite
-pour ce dernier : dès qu'une personne qui n'a pas l'authentification unique tient un Recorder, la
-route répond une erreur et aucune session ne finit, pour personne ; le réglage, lui, est enregistré,
-et l'enregistrer de nouveau à « oui », une fois le registre revenu, finit le geste (le guide du RSSI
-le détaille). La ligne manquée d'un geste d'arrêt part au journal du serveur, sans la requête ni ses
-valeurs. Quand un tel geste arrive avec d'autres changements, il est fait, et seul le reste est
-refusé : la personne lit « Le collègue IA est maintenant privé. Le reste du changement n'a pas été
-fait », et l'écran le montre privé. Un lot de permissions décrit en une phrase fait exception : s'il
-ferme et ouvre à la fois, il est enregistré entier ou pas du tout, fermetures comprises, car à
-moitié enregistré il retirerait la permission à tout le monde. La connexion se fait aussi, accès de
-secours compris : un registre en panne n'enferme personne dehors. La liste complète est dans le
+politique réseau (#909), et, sur **Administration → Personnes**, nommer une personne administratrice
+ou lui retirer ce rôle (les permissions se règlent par rôle : redevenue membre, elle peut avoir ce
+qui était fermé aux seuls administrateurs), ou lui rendre l'accès (#909). La personne lit « Ce
+changement n'a pas été fait : le registre d'audit n'a pas pu l'inscrire. Réessayez dans un instant,
+ou prévenez un administrateur si cela se reproduit. », et le journal du serveur porte
+`changement-refuse-sans-trace`. Un collègue IA qui passe du travail à un autre ne le passe pas : il
+lit que rien n'est parti, et dans un groupe une ligne de la conversation le dit. Les gestes d'arrêt
+se font quand même : mettre en pause ou supprimer un collègue IA, le rendre privé, désactiver ou
+supprimer une routine (aussi quand un collègue IA la désactive en la modifiant), retirer un lien de
+messagerie, révoquer un accès, fermer une permission (« non », ou retirer l'accord d'un groupe),
+rendre l'authentification unique obligatoire, retirer une personne avec ses comptes reliés (les
+lignes que le registre n'a pas pu inscrire sont comptées dans l'alerte de la page, comme pour ses
+connecteurs), retirer un fournisseur d'identité, délier son propre compte relié (#909). Une limite,
+les Recorders : registre en panne, ils ne finissent pas encore. Dès qu'une personne qui n'a pas
+l'authentification unique tient un Recorder, rendre l'authentification unique obligatoire répond une
+erreur et aucune session ne finit, pour personne ; le réglage, lui, est enregistré, et l'enregistrer
+de nouveau à « oui », une fois le registre revenu, finit le geste. Retirer une personne qui tient un
+Recorder répond l'alerte d'un retrait qui échoue en partie : son accès, ses sessions, ses
+connecteurs et ses comptes reliés sont retirés, pas ses Recorders. Quand l'instance connecte
+elle-même ses personnes, le serveur refuse déjà chacune de leurs requêtes, puisqu'elle est retirée.
+**Retirer**, que sa ligne propose encore jusqu'au rechargement de la page, finit le geste une fois
+le registre revenu ; après un rechargement, la ligne propose **Rétablir**, et rétablir puis retirer
+la personne refait tout le retrait (le guide du RSSI le détaille). La ligne manquée d'un geste
+d'arrêt part au journal du serveur, sans la requête ni ses valeurs. Quand un tel geste arrive avec
+d'autres changements, il est fait, et seul le reste est refusé : la personne lit « Le collègue IA
+est maintenant privé. Le reste du changement n'a pas été fait », et l'écran le montre privé. Un lot
+de permissions décrit en une phrase fait exception : s'il ferme et ouvre à la fois, il est
+enregistré entier ou pas du tout, fermetures comprises, car à moitié enregistré il retirerait la
+permission à tout le monde. La connexion se fait aussi, accès de secours compris : un registre en
+panne n'enferme personne dehors. La liste complète est dans le
 [guide du RSSI](rssi.md#le-registre-daudit).
 
 **Disponible.** Sur une instance à services (#631), le registre ne rend le texte d'aucun relais,
@@ -4328,25 +4375,28 @@ va au bout : chaque accès est révoqué, même quand le registre ne peut pas in
 page **Personnes**, ou celle du connecteur, le dit alors à part, en alerte : « Le registre n'a pas
 pu inscrire N étapes de ce retrait. Elles ont bien eu lieu, et le journal du serveur garde ce que le
 registre n'a pas pu écrire. » Le journal du serveur porte une ligne par étape manquée
-(`connector-retire-not-recorded` ou `connector-removal-not-recorded`), sans jeton ni adresse.
-Recommencer le retrait n'est pas nécessaire : rien n'est resté en place. Avant #522, le retrait
-s'arrêtait au premier échec du registre, et les accès suivants restaient valables. Une réserve,
-pour le retrait d'un connecteur seulement : les applications sœurs qu'un courtier ferme avec lui,
-quand elles partagent une connexion chez lui (Arcade), sont inscrites par un autre chemin ; un
-registre qui y échoue arrête encore le retrait, qu'un second retrait finit. Chez Composio, il n'y
-en a pas.
+(`connector-retire-not-recorded` ou `connector-removal-not-recorded`), sans jeton ni adresse. Depuis
+#909, le nombre d'un retrait de personne compte aussi la ligne du retrait lui-même et celles de ses
+comptes reliés, écrites après eux au mieux (`admin-audit-write-failed`,
+`identity-audit-write-failed` au journal du serveur). Recommencer le retrait n'est pas nécessaire :
+rien n'est resté en place. Avant #522, le retrait s'arrêtait au premier échec du registre, et les
+accès suivants restaient valables. Une réserve, pour le retrait d'un connecteur seulement : les
+applications sœurs qu'un courtier ferme avec lui, quand elles partagent une connexion chez lui
+(Arcade), sont inscrites par un autre chemin ; un registre qui y échoue arrête encore le retrait,
+qu'un second retrait finit. Chez Composio, il n'y en a pas.
 
 **Un retrait de personne qui échoue en partie (#559).** **Retirer**, dans **Personnes**, retire
 d'abord l'accès de la personne, puis ses connecteurs, ses comptes reliés et ses Recorders. Chaque
-partie va au bout, même quand une autre échoue. Si l'une échoue, la page le dit en alerte : « L'accès
-de cette personne est retiré, mais une partie de ce qu'elle avait connecté n'a pas pu être retirée.
-Réessayez dans un instant, ou consultez le journal du serveur. » Sa ligne propose encore **Retirer**
-jusqu'au rechargement de la page : choisissez-le de nouveau pour finir le retrait. Si le retrait de
-ses connecteurs a manqué des étapes au registre, la page le dit aussi, à part, avec leur nombre,
-comme pour un retrait réussi : ces étapes ont eu lieu. Avant #559, ce nombre se perdait avec
-l'échec, et la page ne montrait que « Impossible de modifier cette personne ». Le journal du serveur
-porte une ligne `person-retire-failed` : l'identifiant de la personne, la raison de l'échec sans
-requête ni valeurs, et `notRecorded` quand le registre a manqué des étapes.
+partie va au bout, même quand une autre échoue. Si l'une échoue, la page le dit en alerte : «
+L'accès de cette personne est retiré, mais une partie de ce qu'elle avait connecté n'a pas pu être
+retirée. Réessayez dans un instant, ou consultez le journal du serveur. » Sa ligne propose encore
+**Retirer** jusqu'au rechargement de la page : choisissez-le de nouveau pour finir le retrait. Si le
+registre a manqué des étapes du retrait (ses connecteurs, et depuis #909 la ligne du retrait
+lui-même et ses comptes reliés), la page le dit aussi, à part, avec leur nombre, comme pour un
+retrait réussi : ces étapes ont eu lieu. Avant #559, ce nombre se perdait avec l'échec, et la page
+ne montrait que « Impossible de modifier cette personne ». Le journal du serveur porte une ligne
+`person-retire-failed` : l'identifiant de la personne, la raison de l'échec sans requête ni valeurs,
+et `notRecorded` quand le registre a manqué des étapes.
 
 **Une reconnexion (#354).** Le nouveau jeton remplace l'ancien dans le coffre, mais Escouade ne
 révoque pas l'ancien chez Notion, par arbitrage du pilote. Que cette révocation ne retire pas aussi
@@ -5062,6 +5112,15 @@ Sans `donnees-ouvertes` dans `OPENBOT_PUBLIC_SOURCES`, elle n'est pas proposée,
 connecteur déjà ajouté est refusé à l'appel : « Données ouvertes est fermé sur ce déploiement :
 l'exploitant n'a pas nommé « donnees-ouvertes » dans OPENBOT_PUBLIC_SOURCES. Rien n'a été envoyé. »
 
+Le nom s'écrit sans accent et avec un tiret, en minuscules ou en majuscules ; plusieurs noms se
+séparent par des virgules ou des espaces. Un nom que le serveur ne connaît pas (`données-ouvertes`
+accentué, `donnees_ouvertes`) n'ouvre rien : au démarrage, le journal du serveur le dit, sans refuser
+de démarrer (#1577) :
+
+```json
+{"type":"public-sources-unknown","variable":"OPENBOT_PUBLIC_SOURCES","names":["données-ouvertes"],"message":"OPENBOT_PUBLIC_SOURCES nomme des sources inconnues, ignorées : données-ouvertes. Noms admis : donnees-ouvertes."}
+```
+
 Elle sert en conversation et dans une routine, pas dans un check-in, qui ne lit que les
 applications branchées par la personne elle-même. Ce que voit l'agent : le guide des agents,
 « Données ouvertes de l'État ».
@@ -5431,6 +5490,21 @@ redémarrez Escouade. » Deux issues :
 Une personne seule (`OPENBOT_SINGLE_USER=true` sans fournisseur ni service nommé) peut garder son
 ordinateur partagé.
 
+**La case « Isolé » d'un collègue IA qui n'est pas le vôtre** (#704). Un administrateur peut
+modifier la case « Isolé » d'un collègue IA privé qui appartient à une autre personne, dans
+**Configuration**, sur la page de ce collègue IA. Sur une instance à services, si ce collègue IA est
+publié, la fiche explique sous la case ce que font ses deux positions, comme au propriétaire :
+
+- **cochée**, chaque membre admis à la publication travaille avec les outils de son propre
+  ordinateur ;
+- **décochée**, les membres peuvent toujours discuter avec le collègue IA. Seuls son propriétaire et
+  les administrateurs gardent les outils de leur propre ordinateur.
+
+Quand la fiche ne parvient pas à savoir si le collègue IA est publié, elle le dit au conditionnel.
+Elle parle du propriétaire et des administrateurs, et ne présente pas ce collègue IA comme le vôtre.
+Le réglage garde ses droits : cocher la case reste refusé si le propriétaire n'a pas droit aux
+collègues IA isolés.
+
 ### L'écran Ordinateurs
 
 **Administration → Ordinateurs** a trois parties :
@@ -5487,27 +5561,26 @@ boamp.fr
 ```
 
 Le site Service Public est passé de `service-public.fr` à `service-public.gouv.fr` (relevé le
-10 décembre 2026). La liste garde l'ancien domaine, pour deux raisons : les liens qui le nomment
-encore (un document, un résultat de recherche, une autre page) passent par lui avant d'être redirigés,
-et `https://service-public.gouv.fr/`, sans `www`, redirige vers `www.service-public.fr`, qui redirige
-à son tour vers `www.service-public.gouv.fr`. Sans l'ancien domaine, ces adresses sont refusées en
-chemin. Les autres domaines redirigent au plus vers un nom en dessous (`www.`), sans quitter la liste.
+10 décembre 2026). La liste garde l'ancien domaine, pour deux raisons. D'abord, les liens qui le
+nomment encore (un document, un résultat de recherche, une autre page) passent par lui avant d'être
+redirigés. Ensuite, `https://service-public.gouv.fr/`, sans `www`, redirige vers
+`www.service-public.fr`, qui redirige à son tour vers `www.service-public.gouv.fr`. Sans l'ancien
+domaine, ces adresses sont refusées. Les autres domaines redirigent au plus vers un nom en dessous
+(`www.`), sans quitter la liste.
 
 **Une redirection est jugée comme une adresse tapée.** Le serveur ne juge que l'adresse demandée
 (`enterpriseChecks`, `server/src/admin/controls.ts`). Le navigateur de l'ordinateur suit ensuite la
 redirection en passant par le filtre de l'ordinateur, qui juge le site d'arrivée par la même politique
 (`decide` puis `egressDecision`, `agent-computer/src/egress.ts`). Un site d'arrivée absent de la liste
 est refusé, et la page ne s'ouvre pas. Ce refus vient de l'ordinateur, pas du serveur : il ne renvoie
-pas à cet écran, et pour un site en `https`, le collègue IA voit seulement que la page n'a pas chargé.
-Si une page admise ne s'ouvre pas, regardez où elle mène (`curl -sI -L https://<site>/`) et ajoutez le
-site d'arrivée. Les tests de `agent-computer/tests/egress-private-browser.test.ts` le vérifient dans
-un vrai Chromium : une redirection vers un domaine absent de la liste est refusée, et elle arrive quand
-la liste porte les deux domaines.
+pas à l'écran Réseau, et pour un site en `https`, le collègue IA voit seulement que la page n'a pas
+chargé. Si une page admise ne s'ouvre pas, regardez où elle mène (`curl -sI -L https://<site>/`) et
+ajoutez le site d'arrivée.
 
 Une page charge aussi ses images ou ses scripts depuis d'autres sites, jugés de même. L'aperçu « Sur
-les pages récemment visitées », sous la liste, ne rejoue que l'adresse demandée de chaque page ouverte :
-il ne voit ni les redirections ni les requêtes des pages. Ajoutez `qwant.com` si la barre d'adresse du
-navigateur d'un collègue IA doit pouvoir chercher.
+les pages récemment visitées », sous la liste, ne rejoue que l'adresse demandée de chaque visite de
+page enregistrée : il ne voit ni les redirections ni les requêtes des pages. Ajoutez `qwant.com` si la
+barre d'adresse du navigateur d'un collègue IA doit pouvoir chercher.
 
 L'aperçu lit les adresses telles que le registre les garde, un secret masqué (#827). Une page dont
 l'adresse portait un identifiant avant le nom du site (`https://x-access-token:…@git.example.org/`)
@@ -5536,8 +5609,9 @@ d'action `deny: intent == "run_command"`).
 sortent que vers les hôtes que l'exploitant nomme dans `SORTIE_HOTES` (`.env`). Ce plafond ne se règle
 pas ici : un site admis sur cet écran mais absent de `SORTIE_HOTES` ne charge pas, et le journal du
 service `sortie` le dit (`docker compose logs sortie`). Si une page admise ne charge pas, demandez à
-l'exploitant d'ajouter son hôte. Voir [la configuration](../configuration.md), « Sortie réseau des
-ordinateurs, fermée par le réseau ».
+l'exploitant d'ajouter son hôte. Le profil souverain (`.env.souverain.example`) propose, en
+commentaire, la liste d'exemple plus haut. Voir [la configuration](../configuration.md), « Sortie
+réseau des ordinateurs, fermée par le réseau ».
 
 **Noms du réseau interne.** La navigation d'un collègue IA (adresse tapée ou lien suivi) refuse,
 avant de rien envoyer à son ordinateur, les adresses privées écrites en chiffres et les noms du réseau
@@ -5639,7 +5713,9 @@ plus.
 **Limites connues.**
 - Une conversation trop courte pour une analyse compte dans les plafonds du jour, sans appel au
   modèle.
-- Supprimer une conversation efface ses analyses : elles ne comptent plus dans les plafonds du jour.
+- Supprimer une conversation n'efface pas ses analyses : elles restent en base, sans le texte de la
+  conversation, et comptent encore dans les plafonds du jour. Une conversation supprimée n'est plus
+  analysée (#770 ; [Une conversation supprimée](rssi.md#une-conversation-supprimée)).
 - Un appel refusé par le fournisseur est retenté deux fois, dix minutes plus tard, et seul le dernier
   échec est noté : une analyse peut coûter jusqu'à trois appels. Un appel coupé par son délai, que le
   fournisseur a pu facturer, est noté et n'est jamais retenté. Un serveur arrêté pendant un appel
@@ -5696,6 +5772,14 @@ conversation au lieu d'un texte.
   **Aperçu** sur des arguments d'exemple. **Enregistrer le brouillon** ne le montre à personne ;
   **Publier** le propose aux collègues IA. Les composants écrits ici sont listés sous **Enregistrés
   ici**, d'où on les rouvre ou les supprime.
+- **Fermés par défaut dans les conversations** (#1041). Un composant du Banc d'essai tourne dans un
+  cadre qui charge tout ce que son code demande, et ce code reçoit les arguments que le collègue IA
+  écrit : un argument mis dans une adresse (une image, un `fetch`, un lien) fait partir le navigateur
+  de la personne vers l'hôte que le modèle a choisi. Tant que l'exploitant n'a pas écrit
+  `OPENBOT_SANDBOXED_COMPONENTS=true`, aucun composant publié n'est proposé aux collègues IA ni
+  dessiné, et le Banc d'essai le dit en tête de page. On écrit, on enregistre, on publie et on
+  regarde l'**Aperçu** comme avant. Avant d'ouvrir, relisez le code de chaque composant publié
+  (voir le [guide du RSSI](rssi.md#ce-qui-sort-du-déploiement)).
 - Les données qu'un composant lit sur le registre (`botActivity`, `recentRefusals`) ne comptent,
   sur une instance à services, que les collègues IA que la personne qui l'affiche peut joindre
   (#631).
@@ -5721,3 +5805,14 @@ qu'une règle ou une autorisation qui couvre les deux, comme Escouade le fait po
 autorisation qui n'en couvre qu'une est nommée, avec la catégorie qui lui manque (#811). Le
 réglage nommé est le plus strict des deux, celui qu'Escouade applique, y compris quand une règle
 **Vous laisser la main** passe avant lui.
+
+Sur une ligne de **Administration → Registre** qu'un contrôle a jugée (un appel d'application ou
+une action sur l'ordinateur d'un collègue IA), **Pourquoi ?** pose la même question sur les faits de
+la ligne. Le dialogue dit d'abord ce que la ligne a consigné (**À l'époque**), puis ce que chaque
+contrôle en dit avec les réglages d'aujourd'hui. Une ligne refusée se lit **Refusé** : chaque code
+de refus du registre a sa phrase (`server/src/refus-consignes.ts`), et un code que la page ne
+connaît pas se lit refusé, sans contrôle nommé (#749). Seule exception, une règle d'action à l'essai
+qui aurait refusé et a laissé passer : la ligne se lit **Autorisé**, et la phrase le dit. Un refus
+qui ne vient d'aucun des contrôles listés, comme une carte qui n'aurait pas tout montré, un appel
+hors de la conversation ou le compte d'une autre personne, n'est pas rejoué : si les contrôles
+d'aujourd'hui le laissent passer, le dialogue le dit, sans prétendre qu'un réglage a changé.

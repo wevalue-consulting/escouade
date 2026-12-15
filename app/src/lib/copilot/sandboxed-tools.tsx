@@ -23,6 +23,7 @@ import {
 } from "@/lib/copilot/active-bot";
 import { heldComponent, useOfferedTo } from "@/lib/copilot/bot-offer";
 import { drawnTooEarlyIn } from "@/lib/copilot/tool-steps";
+import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { t } from "@/lib/i18n";
 import {
   type PublishedSandboxed,
@@ -32,8 +33,25 @@ import {
 /**
  * Browser-authored components use the same component grants as compiled gallery components, but
  * render published runtime markup in the SDK sandbox.
+ *
+ * Escouade (#1041) : seulement quand l'exploitant les a ouverts (`OPENBOT_SANDBOXED_COMPONENTS`, lu
+ * par `capabilities.sandboxedComponents`). Le cadre du SDK (`sandbox="allow-scripts"`) charge ce que
+ * le code du composant demande, et ce code reçoit par `window.__args` des arguments écrits par le
+ * modèle : un argument mis dans une adresse (image, `fetch`, `location`) fait partir le navigateur
+ * de la personne vers l'hôte que le modèle a choisi, chaîne de requête comprise. Mesuré dans Chromium
+ * par `app/tests/images-exterieures-navigateur.test.tsx`. Fermé, ou capacités pas encore lues : rien
+ * n'est demandé au serveur, aucun outil n'est proposé au modèle, et aucun composant n'est dessiné,
+ * ceux qu'une conversation garde d'avant compris. Le serveur tient la même porte : fermé,
+ * `/api/sandboxed/published` ne rend rien.
  */
 export function SandboxedTools() {
+  const { data: capabilities } = useQuery(deploymentCapabilitiesQueryOptions());
+  if (capabilities?.sandboxedComponents !== true) return null;
+  return <OpenSandboxedTools />;
+}
+
+/** Les composants publiés, offerts et dessinés : l'exploitant les a ouverts (`SandboxedTools`). */
+function OpenSandboxedTools() {
   // The grants of the Bot on screen, for the cards drawn in its conversation. Fetched only once a
   // surface has declared its Bot; the placeholder is not one the server knows, and asking would 404
   // on every poll.

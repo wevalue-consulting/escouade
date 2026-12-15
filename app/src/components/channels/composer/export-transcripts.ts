@@ -10,6 +10,7 @@
  * rangé et sert, sous le type qu'il a reconnu : la lecture passe par la route de la pièce, avec les
  * droits du moment.
  */
+import { decoderTexte } from "@openbot/shared/codage-texte";
 import { estExportTranscripts } from "@openbot/shared/export-transcripts";
 import { useEffect, useState } from "react";
 import {
@@ -26,7 +27,16 @@ async function fichierEstUnExport(fichier: File) {
   const type = mediaTypeOf(fichier.type);
   if (!typeExport(type) && !namesNoFormat(type)) return false;
   if (fichier.size === 0 || fichier.size > MAX_FILE_BYTES) return false;
-  return estExportTranscripts(await fichier.text());
+  // #1618. Décodé comme le serveur le lira (`decoderTexte`), pas par `File.text()`, qui remplace
+  // chaque octet hors UTF-8 : le « · » d'un export en Windows-1252 se perdait, et le bouton avec.
+  // Un fichier qui commence en UTF-8 et ne l'est plus plus loin, que le serveur refuse, n'en a pas.
+  let texte: string;
+  try {
+    texte = decoderTexte(new Uint8Array(await fichier.arrayBuffer()));
+  } catch {
+    return false;
+  }
+  return estExportTranscripts(texte);
 }
 
 export function useExportTranscripts(

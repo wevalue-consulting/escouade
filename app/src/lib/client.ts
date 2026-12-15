@@ -1,6 +1,7 @@
 import { t } from "@/lib/i18n";
 import { personMessage } from "@/lib/i18n/person-messages";
 import { serverWords } from "@/lib/i18n/server-words";
+import { isOnline } from "@/lib/online";
 /**
  * The one place the browser talks to the API server.
  *
@@ -66,6 +67,48 @@ export async function isSessionRefusal(response: Response) {
     : body.code === "auth.no_access";
 }
 
+/**
+ * Escouade (#1612) : `fetch` lève quand le réseau coupe, avec le texte du navigateur, en anglais
+ * (« Failed to fetch », « Load failed », « NetworkError when attempting to fetch resource. »), que
+ * les écrans montraient tel quel. Il est remplacé ici par une phrase pour la personne, l'erreur
+ * d'origine en `cause`. Un arrêt demandé (signal, délai) reste ce qu'il est : son appelant le lit.
+ *
+ * Une lecture coupée n'a rien changé : elle dit ce qui n'a pas été chargé (le `fallback`) et de
+ * réessayer. Un envoi coupé a pu arriver au serveur avant la coupure : il ne dit pas qu'il a échoué,
+ * pour que la personne vérifie avant de refaire la même action.
+ */
+function unreachable(error: unknown, options: ClientOptions): unknown {
+  // Les trois navigateurs lèvent une `TypeError` pour une coupure ; tout le reste passe tel quel.
+  if (options.signal?.aborted || !(error instanceof TypeError)) return error;
+  const offline = !isOnline();
+  const read = (options.method ?? "GET").toUpperCase() === "GET";
+  const said = read
+    ? [
+        options.fallback,
+        offline
+          ? t(
+              "Vous êtes hors ligne. Réessayez au retour du réseau.",
+              "You're offline. Try again once you're back online.",
+            )
+          : t(
+              "Le serveur n'a pas pu être joint. Vérifiez votre connexion, puis réessayez.",
+              "The server couldn't be reached. Check your connection, then try again.",
+            ),
+      ]
+        .filter(Boolean)
+        .join(" ")
+    : offline
+      ? t(
+          "Vous êtes hors ligne : la réponse du serveur n'est pas arrivée. Au retour du réseau, vérifiez si le changement a été pris en compte avant de recommencer.",
+          "You're offline, so the server's answer didn't arrive. Once you're back online, check whether the change was made before trying again.",
+        )
+      : t(
+          "La réponse du serveur n'est pas arrivée. Vérifiez votre connexion, puis si le changement a été pris en compte avant de recommencer.",
+          "The server's answer didn't arrive. Check your connection, then whether the change was made before trying again.",
+        );
+  return new Error(said, { cause: error });
+}
+
 /** Every request in this app is authenticated, and every one of them is JSON or nothing. */
 async function send(path: string, options: ClientOptions): Promise<Response> {
   const headers = {
@@ -75,13 +118,19 @@ async function send(path: string, options: ClientOptions): Promise<Response> {
     ...options.headers,
   };
   const check = sessionCheckOnRefusal();
-  const response = await fetch(path, {
-    method: options.method,
-    credentials: "include",
-    headers: Object.keys(headers).length > 0 ? headers : undefined,
-    body: options.body === undefined ? undefined : JSON.stringify(options.body),
-    ...(options.signal ? { signal: options.signal } : {}),
-  });
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      method: options.method,
+      credentials: "include",
+      headers: Object.keys(headers).length > 0 ? headers : undefined,
+      body:
+        options.body === undefined ? undefined : JSON.stringify(options.body),
+      ...(options.signal ? { signal: options.signal } : {}),
+    });
+  } catch (error) {
+    throw unreachable(error, options);
+  }
   if (
     check &&
     !response.ok &&

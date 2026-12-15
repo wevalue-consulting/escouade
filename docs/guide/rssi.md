@@ -25,8 +25,9 @@ ligne.
 |---|---|
 | Télémétrie vers l'éditeur d'origine (CopilotKit, via Segment et PostHog) | **Coupée dans le code.** `server/src/sovereign-defaults.ts` est chargé avant tout le reste du serveur et force la désactivation ; aucune variable d'environnement ne la rallume. Les rapports de plantage de Bun, que ce réglage ne coupe pas, ont leur ligne, juste en dessous. |
 | Rapports de plantage de Bun (`bun.report`) | **Coupés au lancement de chaque processus Bun.** Quand un processus Bun plante, Bun peut envoyer à `bun.report`, par un `curl` qu'il lance, sa version, le système, les fonctions de Bun utilisées et les adresses de sa pile native (d'après Bun, ni code ni donnée de l'application). Il le fait de lui-même sous macOS et Windows ; sous Linux, dans les images, seulement dans une version de prévisualisation de Bun ou si `BUN_ENABLE_CRASH_REPORTING` ou `BUN_CRASH_REPORT_URL` est posée. Il ne le fait pas si `DO_NOT_TRACK=1` est dans l'environnement que le processus a reçu à son lancement, qu'il lit par `getenv(3)` : le `DO_NOT_TRACK=1` que `server/src/sovereign-defaults.ts` écrit dans `process.env` ne lui arrive pas (code de Bun 1.4.3 et essai : #994). `DO_NOT_TRACK=1` est donc posé partout où Escouade lance Bun : `ENV` dans chaque image (serveur, `migrate` et worker ; ordinateur, `sortie` et ordinateurs du superviseur ; superviseur ; collègues IA intégrés ; Judilibre ; image tout-en-un), écrit en dur dans chaque service Bun de la composition, où il l'emporte sur `.env` ; reposé par l'image tout-en-un avant le serveur, `migrate` et l'ordinateur (`docker/s6/`) ; exporté par `scripts/start.sh` ; et seule variable des lecteurs de PDF et de documents (`server/src/documents/pdf-text.ts`, `server/src/documents/office-text.ts`). Bun lit `BUN_CRASH_REPORT_URL` et `BUN_ENABLE_CRASH_REPORTING` avant `DO_NOT_TRACK` : écrites par l'exploitant, elles seules le rouvrent. Vérifié par `tests/do-not-track.test.ts` et les mutants de `server/scripts/mutants-rapports-plantage.ts`. |
-| Interfaces générées (A2UI), composées par le collègue IA à partir du catalogue d'Escouade | **Fermées par défaut.** `server/src/sovereign-defaults.ts` écrit `OPENBOT_GENERATIVE_UI=false` quand la variable est absente ou vide. Ouvertes seulement par `OPENBOT_GENERATIVE_UI=true` ; toute autre valeur (`off`, `FALSE`, une faute de frappe) les laisse fermées. **Ouvertes, elles ne chargent aucune adresse écrite par le modèle** (ci-dessous), et **n'ouvrent plus l'interface écrite en HTML** (#490), que cet interrupteur ouvrait aussi : elle a le sien, fermé (ligne suivante). **Aucun composant média d'une interface générée ne charge l'adresse que le modèle lui donne** (#433) : `Image`, `ImageGrid`, `CarouselMediaItem`, `Video` (YouTube compris : ni vignette de `i.ytimg.com`, ni cadre de `youtube-nocookie.com`) et `AudioPlayer` s'affichent en texte, comme une image du Markdown (« Image non affichée », « Vidéo non affichée », « Son non affiché », avec l'adresse en clair et sans lien) ; `HtmlView` n'affiche que son titre (« Contenu HTML non affiché ») : son HTML, dessiné par le SDK dans un cadre `sandbox=""` qui n'arrête que les scripts, chargeait ses images et ses feuilles de style ; une carte (`EntityCard`) s'affiche sans son image (`app/src/lib/copilot/a2ui-medias.tsx`). Le SDK de CopilotKit posait ces adresses dans la page, et le navigateur les demandait dès l'affichage, chaîne de requête comprise. Vérifié par `app/tests/a2ui-medias.test.tsx`, qui contrôle aussi que chaque propriété du catalogue qui porte une adresse (`url`, `posterUrl`, `image`, `html`, et toute propriété nouvelle en `…Image`, `avatar`, `thumbnail`, `logo`, `cover`…, sur un composant nouveau ou déjà là) est traitée, et dans un vrai Chromium par `app/tests/images-exterieures-navigateur.test.tsx` : aucune requête par le catalogue d'Escouade, et les requêtes de chaque composant par celui du SDK. **Aucun fond d'une interface générée ne charge d'adresse** (#463). Plusieurs propriétés des composants sont des chaînes libres que le SDK pose telles quelles dans le style : le fond (`background` de `Box`, `Card` et des autres conteneurs), le fond au survol (`hoverBackground` de `Pressable`), les couleurs d'un `PulseIndicator` (posées en fond), la peinture d'un `Svg` (`fill`, `stroke`, celles de ses formes comprises)… Écrite `url(…)` par le modèle, une de ces valeurs faisait charger son adresse dès l'affichage, une image ou le document SVG que la peinture nomme, chaîne de requête comprise. Chaque composant du catalogue d'Escouade passe désormais par une enveloppe (`app/src/lib/copilot/a2ui-css.ts`) qui, avant l'affichage, retire de toutes ses propriétés, à toute profondeur et valeurs liées au modèle de données comprises, toute valeur qui chargerait une adresse en CSS : `url(`, `image-set(` et `-webkit-image-set(`, `image(`, `cross-fade(`, `src(`, `element(`, `@import`, quelle que soit la casse, échappements CSS (`u\72l(`) et commentaires (`u/**/rl(`) compris, un `/*` entre guillemets n'ouvrant pas de commentaire (la valeur est toujours lue aussi sans rien en retirer). Seul le texte affiché (`text`, `label`, `title`, `description`…) garde sa valeur : un exemple de CSS dans un `Code` reste lisible. Vérifié par `app/tests/a2ui-css.test.tsx`, qui dessine chaque composant du catalogue avec une adresse dans chacune de ses propriétés, texte compris, et contrôle qu'aucune n'arrive dans un style, et dans un vrai Chromium par `app/tests/images-exterieures-navigateur.test.tsx` : avec le catalogue du SDK, un fond `url(…)` (en majuscules, échappé, échappé après un `"/*"` entre guillemets, en `image-set`, lié au modèle de données, d'un `PulseIndicator`, d'un `Pressable` survolé, la peinture d'un `Svg`) fait partir sa requête ; avec celui d'Escouade, aucune requête, et la politique de sécurité du contenu n'a rien à relever. Les propriétés que lit chaque composant qu'Escouade dessine à la place de celui du SDK sont confrontées à celles que le SDK déclare (#490) : `tsc` refuse qu'un composant lise ce que son contrat ne déclare pas (`app/src/lib/copilot/a2ui-contrats.ts`), et `app/tests/a2ui-surcharges.test.ts` qu'un contrat s'écarte du manifeste du SDK (une propriété renommée, retirée, d'un autre type ou d'autres valeurs). Une montée du SDK qui renommerait l'image d'une carte ne la laisserait donc pas passer sans bruit. |
+| Interfaces générées (A2UI), composées par le collègue IA à partir du catalogue d'Escouade | **Fermées par défaut.** `server/src/sovereign-defaults.ts` écrit `OPENBOT_GENERATIVE_UI=false` quand la variable est absente ou vide. Ouvertes seulement par `OPENBOT_GENERATIVE_UI=true` ; toute autre valeur (`off`, `FALSE`, une faute de frappe) les laisse fermées. **Ouvertes, elles ne chargent aucune adresse écrite par le modèle** (ci-dessous), et **n'ouvrent plus l'interface écrite en HTML** (#490), que cet interrupteur ouvrait aussi : elle a le sien, fermé (ligne suivante). **Un lien (`Link`) ouvre l'adresse que le modèle lui a donnée quand la personne clique dessus**, dans un nouvel onglet, comme un lien d'une réponse : `http`, `https` et `mailto` seuls, sans `Referer` ni accès à la page de l'application (`noopener`, `noreferrer`) ; rien ne part sans ce clic (#1041). **Aucun composant média d'une interface générée ne charge l'adresse que le modèle lui donne** (#433) : `Image`, `ImageGrid`, `CarouselMediaItem`, `Video` (YouTube compris : ni vignette de `i.ytimg.com`, ni cadre de `youtube-nocookie.com`) et `AudioPlayer` s'affichent en texte, comme une image du Markdown (« Image non affichée », « Vidéo non affichée », « Son non affiché », avec l'adresse en clair et sans lien) ; `HtmlView` n'affiche que son titre (« Contenu HTML non affiché ») : son HTML, dessiné par le SDK dans un cadre `sandbox=""` qui n'arrête que les scripts, chargeait ses images et ses feuilles de style ; une carte (`EntityCard`) s'affiche sans son image (`app/src/lib/copilot/a2ui-medias.tsx`). Le SDK de CopilotKit posait ces adresses dans la page, et le navigateur les demandait dès l'affichage, chaîne de requête comprise. Vérifié par `app/tests/a2ui-medias.test.tsx`, qui contrôle aussi que chaque propriété du catalogue qui porte une adresse (`url`, `posterUrl`, `image`, `html`, et toute propriété nouvelle en `…Image`, `avatar`, `thumbnail`, `logo`, `cover`…, sur un composant nouveau ou déjà là) est traitée, et dans un vrai Chromium par `app/tests/images-exterieures-navigateur.test.tsx` : aucune requête par le catalogue d'Escouade, et les requêtes de chaque composant par celui du SDK. **Aucun fond d'une interface générée ne charge d'adresse** (#463). Plusieurs propriétés des composants sont des chaînes libres que le SDK pose telles quelles dans le style : le fond (`background` de `Box`, `Card` et des autres conteneurs), le fond au survol (`hoverBackground` de `Pressable`), les couleurs d'un `PulseIndicator` (posées en fond), la peinture d'un `Svg` (`fill`, `stroke`, celles de ses formes comprises)… Écrite `url(…)` par le modèle, une de ces valeurs faisait charger son adresse dès l'affichage, une image ou le document SVG que la peinture nomme, chaîne de requête comprise. Chaque composant du catalogue d'Escouade passe désormais par une enveloppe (`app/src/lib/copilot/a2ui-css.ts`) qui, avant l'affichage, retire de toutes ses propriétés, à toute profondeur et valeurs liées au modèle de données comprises, toute valeur qui chargerait une adresse en CSS : `url(`, `image-set(` et `-webkit-image-set(`, `image(`, `cross-fade(`, `src(`, `element(`, `@import`, quelle que soit la casse, échappements CSS (`u\72l(`) et commentaires (`u/**/rl(`) compris, un `/*` entre guillemets n'ouvrant pas de commentaire (la valeur est toujours lue aussi sans rien en retirer). Seul le texte affiché (`text`, `label`, `title`, `description`…) garde sa valeur : un exemple de CSS dans un `Code` reste lisible. Vérifié par `app/tests/a2ui-css.test.tsx`, qui dessine chaque composant du catalogue avec une adresse dans chacune de ses propriétés, texte compris, et contrôle qu'aucune n'arrive dans un style, et dans un vrai Chromium par `app/tests/images-exterieures-navigateur.test.tsx` : avec le catalogue du SDK, un fond `url(…)` (en majuscules, échappé, échappé après un `"/*"` entre guillemets, en `image-set`, lié au modèle de données, d'un `PulseIndicator`, d'un `Pressable` survolé, la peinture d'un `Svg`) fait partir sa requête ; avec celui d'Escouade, aucune requête, et la politique de sécurité du contenu n'a rien à relever. Les propriétés que lit chaque composant qu'Escouade dessine à la place de celui du SDK sont confrontées à celles que le SDK déclare (#490) : `tsc` refuse qu'un composant lise ce que son contrat ne déclare pas (`app/src/lib/copilot/a2ui-contrats.ts`), et `app/tests/a2ui-surcharges.test.ts` qu'un contrat s'écarte du manifeste du SDK (une propriété renommée, retirée, d'un autre type ou d'autres valeurs). Une montée du SDK qui renommerait l'image d'une carte ne la laisserait donc pas passer sans bruit. |
 | Interface générée en HTML, qui charge ce que le modèle écrit (CDN public compris) | **Fermée par défaut, sous son propre interrupteur** (#490). `server/src/sovereign-defaults.ts` écrit `OPENBOT_GENERATIVE_UI_HTML=false` quand la variable est absente ou vide. Ouverte seulement par `OPENBOT_GENERATIVE_UI_HTML=true` **et** `OPENBOT_GENERATIVE_UI=true` ; toute autre valeur la laisse fermée. Fermée, le navigateur ne la propose pas au modèle (`generateSandboxedUi`), le runtime ne l'annonce pas (`openGenerativeUIEnabled` absent de `/api/copilotkit/info`), et aucune n'est dessinée, celles qu'une conversation garde d'avant comprises. **Ouverte, le navigateur de chaque personne demande ce que le modèle a écrit**, à l'adresse qu'il a choisie, chaîne de requête comprise : la page (HTML, CSS et JavaScript du modèle) tourne dans un cadre du SDK de CopilotKit (`sandbox="allow-scripts"`, sans la session ni l'origine de l'application), qui charge une bibliothèque d'un CDN public (la consigne de dessin du modèle le lui propose), une image (`src`, `srcset`, `<picture>`, image SVG), une feuille de style et ses `@import`, une police, un fond, un cadre, un objet, un préchargement et une prélecture, un `fetch`, un `XMLHttpRequest`, un `sendBeacon`, et navigue où le modèle l'envoie (`location`, `<meta http-equiv="refresh">`). Le modèle peut écrire ces adresses sous l'influence d'un texte tiers (courriel, document, page lue), et y mettre un morceau de la conversation. **Pourquoi un interrupteur plutôt qu'un filtre** : une politique de sécurité du contenu posée dans le cadre arrête ses ressources, mais pas la navigation du cadre lui-même, que seule la politique de la page de l'application règle (`frame-src`), et l'application n'en impose aucune ; le SDK n'offre pas non plus de point d'accroche pour la poser à chaque rendu (l'aperçu pendant l'écriture a son propre cadre). Mesuré dans un vrai Chromium par `app/tests/images-exterieures-navigateur.test.tsx` : ouverte, chacune de ces requêtes part, et sous une politique stricte posée dans le cadre, les deux navigations partent encore ; avec les seules interfaces A2UI ouvertes, aucune interface en HTML n'est dessinée et aucune requête ne part. |
+| Composants du Banc d'essai (`custom_*`) dans les conversations, dont le code charge ce que les arguments du modèle nomment | **Fermés par défaut** (#1041). `server/src/sovereign-defaults.ts` écrit `OPENBOT_SANDBOXED_COMPONENTS=false` quand la variable est absente ou vide. Ouverts seulement par `OPENBOT_SANDBOXED_COMPONENTS=true` ; toute autre valeur les laisse fermés, et les interrupteurs des interfaces générées ne les ouvrent pas. Fermés, `/api/sandboxed/published` ne rend aucun composant (`server/src/components/sandboxed-routes.ts`), et le navigateur, qui lit la capacité sur `/api/capabilities`, ne demande pas la liste, ne propose aucun composant au modèle et n'en dessine aucun, ceux qu'une conversation garde d'avant compris (`app/src/lib/copilot/sandboxed-tools.tsx`). **Ouverts, le modèle choisit où le navigateur de chaque personne envoie une requête, si le code d'un composant le lui permet.** Ce code (HTML, CSS et JavaScript) est écrit par un administrateur dans **Administration → Banc d'essai**, puis publié ; il tourne dans le même cadre du SDK de CopilotKit que l'interface en HTML (`sandbox="allow-scripts"`, sans la session ni l'origine de l'application), qui charge tout ce qu'il demande. Il reçoit, par `window.__args`, les arguments que le modèle écrit à chaque appel. Un code qui met un de ces arguments dans une adresse (une image, un `fetch`, un lien, `location`) fait partir la requête vers l'hôte que le modèle a nommé, chaîne de requête comprise ; un code qui l'insère comme HTML (`innerHTML`) lui laisse écrire tout le contenu du cadre, et donc tout ce qu'il charge. Le modèle peut écrire ces arguments sous l'influence d'un texte tiers (courriel, document, page lue) et y mettre un morceau de la conversation. L'exploitant qui les ouvre accepte ce flux pour les composants publiés : avant d'ouvrir, relire leur code, et le relire à chaque publication. Le **Banc d'essai** reste ouvert à l'administration dans les deux cas : son **Aperçu**, comme celui de **Composants d'interface**, tourne dans le même cadre sur le code et les arguments d'exemple de l'administrateur, sans rien d'écrit par le modèle. Vérifié par `server/tests/sandboxed-routes.test.ts`, `server/tests/config.test.ts`, `server/tests/sovereign-defaults.test.ts`, `server/tests/health.test.ts`, `app/tests/sandboxed-tools-fermes.test.tsx`, et dans un vrai Chromium par `app/tests/images-exterieures-navigateur.test.tsx` : ouverts, un composant qui met ses arguments dans une image, un `fetch` et la navigation de son cadre fait partir les trois requêtes vers l'hôte du modèle ; fermés, rien n'est demandé, rien n'est dessiné, aucune requête ne part. |
 | Catalogue des capacités de modèles (models.dev) | **Fermé par défaut.** `server/src/sovereign-defaults.ts` écrit `OPENBOT_MODEL_CAPABILITIES_URL=off` quand la variable est absente ou vide. Ouvert seulement si l'exploitant y nomme une adresse (miroir interne, ou models.dev). |
 | Recherche web par SearXNG | **Fermée par défaut.** Ouverte par `SEARXNG_URL`, l'adresse interne du SearXNG que le déploiement héberge. Le serveur n'appelle que cette adresse, suivie de `/search` : ni l'adresse enregistrée en base, ni une redirection. Ce qui part : la requête, et au choix une langue et une période, dans le corps d'un `POST` ; aucune donnée sur la personne ni sur le collègue IA. La syntaxe de SearXNG dans la requête (`!moteur`, `!!bang`, `:langue`) est désarmée : les moteurs restent ceux que l'exploitant garde dans son `settings.yml` (`keep_only`), et SearXNG leur transmet la requête. Elle part sans aucun caractère qu'un écran n'affiche pas : caractères de format, liants, sélecteurs de variante et autres ignorables par défaut d'Unicode compris (#381) ; une suite d'entre eux y porterait sinon, chez SearXNG et ses moteurs, un message que la personne ne voit pas dans la conversation. Au plus 60 recherches par minute et par processus serveur (à plusieurs réplicas, une limite commune devant SearXNG). Une adresse mal écrite, ou celle des métadonnées du cloud, refuse le démarrage. Les résultats arrivent au collègue IA comme contenu non fiable, nettoyés par la règle de tout ce que le modèle lit (voir [Les PDF joints](#les-pdf-joints), « Caractères invisibles »), et leurs adresses sans boucle locale, adresse privée, nom à un seul mot ni métadonnées du cloud (un nom interne à plusieurs mots ne se reconnaît pas) ; il lit les pages retenues avec son navigateur. Voir [Recherche sur le web public](../web-research.md). |
 | Barre d'adresse de l'écran Navigateur | Des mots qui ne sont pas une adresse deviennent une recherche dans le navigateur de la personne : sur le SearXNG du déploiement quand `SEARXNG_URL` est posée, sinon sur **Qwant** (France), jamais sur Google. Ce navigateur, sur un poste du cloud, ne sort que vers l'internet public et les adresses d'Escouade ; le nom de SearXNG, et les noms en dessous, sur son port seulement, s'y ajoutent quand elle est posée. La requête est alors dans l'adresse de la page de résultats : le journal d'accès de SearXNG doit être coupé. La barre du navigateur d'un collègue IA cherche toujours sur Qwant : SearXNG n'est servi qu'à la barre de la personne. Cette recherche passe par la politique réseau de son poste : sous la politique par défaut, une liste vide (#176), elle est refusée tant que `qwant.com` n'est pas admis ; elle ne part chez Qwant que sous « tout autoriser », si un administrateur la choisit, ou si un administrateur a ajouté `qwant.com` à la liste. SearXNG est refusé à un collègue IA sous toute politique réseau, par deux contrôles : sa navigation (adresse tapée ou lien suivi) refuse le nom de `SEARXNG_URL`, les noms en dessous et les noms internes qui commencent par le même mot (`searxng.<espace>.svc.cluster.local`), sans DNS ; le filtre réseau de son ordinateur refuse les mêmes noms et toute connexion dont une adresse résolue est celle de SearXNG, résolue par le poste à chaque connexion (`searxng.<espace>`, `*.nip.io`, *DNS rebinding* compris), même sous une règle de plage qui la contient ou sous `AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS` (#112). Ce filtre voit tout ce qui sort du navigateur (redirection, image, script, formulaire, bouton, saisie compris) et les commandes du terminal qui passent par son proxy. Sa navigation refuse aussi un nom du réseau interne écrit tel quel (un seul mot comme `searxng`, `.local`, `.svc`, `.internal`, `.lan`, `.home.arpa`, `.localdomain`) sauf si une règle de domaine de sa politique le couvre. Derrière un proxy amont, qui se connecte après sa propre résolution, la configuration de ce proxy doit refuser aux postes les adresses privées et celle de SearXNG, sous `EGRESS_PROXY_DEFAULT` comme sous `EGRESS_PROXY_<ID_DU_COLLÈGUE_IA>` : une commande du terminal, sans identité, et un collègue IA sans variable propre sortent par `EGRESS_PROXY_DEFAULT`, comme le navigateur de la personne, dont la barre n'ouvre alors plus SearXNG par ce proxy ; le Recorder n'y joint plus une Escouade à une adresse privée. Laisser ces adresses ouvertes au proxy les laisse joignables par lui à un collègue IA (voir [Recherche sur le web public](../web-research.md)). Reste ouverte une connexion directe du terminal (`curl --noproxy '*'`, socket brute), que le filtre ne voit pas : elle demande d'isoler l'ordinateur des collègues IA du réseau de SearXNG ou de leur retirer le terminal (`deny: intent == "run_command"`). Dans l'image tout-en-un, où l'ordinateur tourne dans le conteneur du serveur, sur le réseau de SearXNG, la voie retenue est le retrait du terminal, à poser avant `SEARXNG_URL` ; la configuration de déploiement de l'exploitant, hors de ce dépôt, le pose déjà. Voir [Recherche sur le web public](../web-research.md). |
@@ -70,7 +71,7 @@ ligne.
 | Export du registre vers un SIEM | **Fermé par défaut.** Vers le collecteur nommé dans `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` ou `OTEL_EXPORTER_OTLP_ENDPOINT`. |
 | Collègues IA à une adresse externe | **Sur décision d'un administrateur.** Seul un administrateur crée, duplique, repointe ou essaie un collègue IA dont l'agent est à une adresse externe : toute adresse que le déploiement ne fait pas tourner lui-même, y compris un hôte privé nommé dans `AGENT_ENDPOINT_ALLOWED_HOSTS`. Ses conversations y partent, pour chaque personne à qui il le partage. Le serveur refuse toute autre personne, en français, et inscrit le refus au registre (`bot.external_endpoint_refused`). Au lancement, un collègue IA externe ne part que si son propriétaire est administrateur **à ce moment**, ou s'il vient du paquet de l'exploitant ; sinon il est refusé à chaque lancement, et chaque tentative est inscrite (`attempted: "run"`). Le registre garde l'adresse sans identifiants ni chaîne de requête, pour un refus comme pour une création ou une modification (`bot.created`, `bot.updated`). En mode mono-utilisateur (`OPENBOT_SINGLE_USER`), la seule personne est administrateur. Aucune variable ne rouvre ce flux aux autres personnes. Règle : `server/src/agents/external-endpoint.ts` ; tests : `server/tests/external-bots.integration.test.ts`. |
 | Fournisseurs d'identité SAML ou OIDC enregistrés | **Sur décision d'un administrateur** (routes `/api/auth/sso/*`, réservées aux administrateurs) : le serveur échange alors avec le fournisseur enregistré à chaque connexion par lui. Rien n'est enregistré par défaut. Leur configuration, secret client compris, est chiffrée en base par `KEY_ENCRYPTION_KEY` et, depuis #363, liée à sa ligne et sa colonne ; une configuration plus ancienne l'est à la prochaine écriture de sa ligne (voir [Les jetons de connexion et la déconnexion](#les-jetons-de-connexion-et-la-déconnexion) et [Les valeurs chiffrées et leur place](#les-valeurs-chiffrées-et-leur-place)). |
-| Navigation et terminal des collègues IA | **Fermé par défaut, ouvert par un administrateur à l'écran.** Sans politique d'organisation ni de groupe en base, la politique réseau de l'ordinateur des collègues IA est une liste d'autorisation vide (`allowlist_only` sans règle, #176) : il ne joint aucun site, la recherche de la barre d'adresse chez Qwant comprise, tant qu'un administrateur n'en ajoute pas dans **Administration → Ordinateurs → Réseau**. Aucune variable ni le paquet de déploiement ne posent cette liste. Le serveur refuse une navigation hors liste avant le poste, avec une phrase qui dit où ajouter le site, et « Ce qui se passerait » dit le même refus. La recherche par SearXNG, faite par le serveur, ne change pas ; la lecture des pages trouvées passe par la liste. La capacité « Cloud network access » désactivée donne `deny_all`. Vérifié par `server/tests/enterprise-controls.test.ts` et `server/tests/enterprise-controls.integration.test.ts`. Les navigateurs des postes sortent selon la politique réseau du déploiement (voir `docs/configuration.md`, « Flux sortants des postes »), sous les règles d'action et l'audit. Sous « tout autoriser », si un administrateur la choisit, un collègue IA ne joint que l'internet public, la ligne du navigateur de la personne dans le nuage : le filtre de son poste résout chaque nom, refuse un nom dont une seule adresse est privée ou réservée (`172.18.0.4.nip.io`, *DNS rebinding*), et, en direct, se connecte à l'adresse vérifiée ; une redirection ou une ressource de la page passe par le même filtre. Derrière un proxy amont (`EGRESS_PROXY_*`), c'est lui qui se connecte, au nom, après sa propre résolution : un nom qui répond une adresse publique au poste et une adresse interne au proxy passe le filtre, et la configuration de ce proxy doit refuser aux postes les adresses privées et celle de SearXNG, `EGRESS_PROXY_DEFAULT` compris (le terminal et un collègue IA sans variable propre y sortent). Au filtre, seuls `AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS` (développement local, refusé en production) et, pendant un enregistrement, les adresses d'Escouade sur leur port rouvrent une adresse privée ; une liste d'autorisation admet les plages privées que l'administrateur y écrit (#112). Le filtre ne voit pas une connexion directe du terminal (`curl --noproxy '*'`, socket brute, boucle locale du poste) : la liste d'autorisation, même vide, ne ferme pas le terminal, qu'une connexion directe fait passer à côté du proxy. **Dans la composition avec le serveur dedans (`docker compose --profile openbot`), le réseau la ferme (#550).** Les ordinateurs (le poste partagé et ceux du superviseur, navigateurs des personnes compris) sont sur un réseau Docker interne, sans passerelle IPv4 ni IPv6 (l'IPv6 y est coupée, quel que soit le défaut du démon), sans route, sans résolution des noms extérieurs ni accès à l'hôte. Ils ne sortent que par le mandataire `sortie`, qui n'admet que les hôtes de `SORTIE_HOTES` (vide : rien ; `*` : l'internet public, sans adresse privée ni réservée), et refuse SearXNG par son nom et ses adresses. Un site doit donc être dans la liste de l'écran et dans `SORTIE_HOTES`. `sortie` juge un nom avant de le résoudre, sur chacune de ses voies (#982) : un nom qu'aucune entrée ne nomme est refusé sans requête DNS, sauf sur un port qu'une adresse ou une plage de la liste ouvre (tous, pour une entrée sans port), où il est résolu pour être jugé, comme tout nom sous `*` ; la fuite d'une donnée par le DNS reste ouverte sur ces ports-là (#999). Aucune requête ne fait tomber `sortie` (#1000) : une requête qu'il ne lit pas reçoit un 400, une réponse de site qu'il ne sait pas réécrire (un statut `000`) un 502, une réponse qu'un site rompt au milieu (un trailer mal formé) est coupée, pas finie, et le processus reste debout, alors qu'une seule URL invalide (`http://a%00b.exemple.fr/`), envoyée du terminal de n'importe quel ordinateur, coupait la sortie de tous. Un nom qui ne s'écrit pas comme un nom d'hôte (octet nul, caractère de contrôle, espace, étiquette vide ou de plus de 63 octets, nom de plus de 253 octets) n'est ni résolu, ni joint, ni écrit au journal, sur aucune voie, `/resoudre` compris. Le filtre de chaque poste, le même code, fait de même : un statut `000` arrêtait aussi l'ordinateur. Derrière le filtre du poste, `sortie` résout de nouveau et refuse à son tour, quel que soit le nom admis, une adresse privée, de bouclage, de lien local ou réservée (les services de la composition compris), sauf adresse ou plage écrite en toutes lettres dans `SORTIE_HOTES`, avant de se connecter à l'adresse vérifiée : un nom admis ne mène qu'à l'internet public, et le *DNS rebinding* est refusé là. Derrière le proxy de l'administration (`EGRESS_PROXY_DEFAULT`), c'est ce proxy qui résout un nom admis : sa configuration doit refuser les adresses privées. Chaque refus est écrit à son journal (`docker compose logs sortie`). Vérifié par le banc Docker `tests/sortie-reseau.docker.test.ts` (job « sortie réseau des ordinateurs (banc Docker) »), qui éprouve aussi que l'ordinateur ne joint pas l'hôte Docker, et, par un faux DNS à la place des résolveurs de l'hôte, qu'aucun nom refusé ne part au-delà de la composition. Détail : `docs/configuration.md`, « Sortie réseau des ordinateurs, fermée par le réseau ». L'installation d'essai (`scripts/start.sh`) et l'image tout-en-un ne sont pas fermées ainsi : y fermer le terminal demande une règle de sortie de l'hôte ou de la plateforme, ou le retrait du terminal (`deny: intent == "run_command"`). |
+| Navigation et terminal des collègues IA | **Fermé par défaut, ouvert par un administrateur à l'écran.** Sans politique d'organisation ni de groupe en base, la politique réseau de l'ordinateur des collègues IA est une liste d'autorisation vide (`allowlist_only` sans règle, #176) : il ne joint aucun site, la recherche de la barre d'adresse chez Qwant comprise, tant qu'un administrateur n'en ajoute pas dans **Administration → Ordinateurs → Réseau**. Aucune variable ni le paquet de déploiement ne posent cette liste. Le serveur refuse une navigation hors liste avant le poste, avec une phrase qui dit où ajouter le site, et « Ce qui se passerait » dit le même refus. La recherche par SearXNG, faite par le serveur, ne change pas ; la lecture des pages trouvées passe par la liste. La capacité « Cloud network access » désactivée donne `deny_all`. Vérifié par `server/tests/enterprise-controls.test.ts` et `server/tests/enterprise-controls.integration.test.ts`. Le serveur ne juge que l'adresse demandée : une redirection, une image ou un script de la page passent par le filtre du poste, qui les juge par la même liste. Une redirection vers un domaine absent de la liste est refusée, en `http` comme en `https` (le `CONNECT` vers le site d'arrivée), et le filtre la laisse passer quand la liste porte les deux domaines : vérifié dans un vrai Chromium par `agent-computer/tests/egress-private-browser.test.ts` (#768, #959). Les navigateurs des postes sortent selon la politique réseau du déploiement (voir `docs/configuration.md`, « Flux sortants des postes »), sous les règles d'action et l'audit. Sous « tout autoriser », si un administrateur la choisit, un collègue IA ne joint que l'internet public, la ligne du navigateur de la personne dans le nuage : le filtre de son poste résout chaque nom, refuse un nom dont une seule adresse est privée ou réservée (`172.18.0.4.nip.io`, *DNS rebinding*), et, en direct, se connecte à l'adresse vérifiée ; une redirection ou une ressource de la page passe par le même filtre. Derrière un proxy amont (`EGRESS_PROXY_*`), c'est lui qui se connecte, au nom, après sa propre résolution : un nom qui répond une adresse publique au poste et une adresse interne au proxy passe le filtre, et la configuration de ce proxy doit refuser aux postes les adresses privées et celle de SearXNG, `EGRESS_PROXY_DEFAULT` compris (le terminal et un collègue IA sans variable propre y sortent). Au filtre, seuls `AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS` (développement local, refusé en production) et, pendant un enregistrement, les adresses d'Escouade sur leur port rouvrent une adresse privée ; une liste d'autorisation admet les plages privées que l'administrateur y écrit (#112). Le filtre ne voit pas une connexion directe du terminal (`curl --noproxy '*'`, socket brute, boucle locale du poste) : la liste d'autorisation, même vide, ne ferme pas le terminal, qu'une connexion directe fait passer à côté du proxy. **Dans la composition avec le serveur dedans (`docker compose --profile openbot`), le réseau la ferme (#550).** Les ordinateurs (le poste partagé et ceux du superviseur, navigateurs des personnes compris) sont sur un réseau Docker interne, sans passerelle IPv4 ni IPv6 (l'IPv6 y est coupée, quel que soit le défaut du démon), sans route, sans résolution des noms extérieurs ni accès à l'hôte. Ils ne sortent que par le mandataire `sortie`, qui n'admet que les hôtes de `SORTIE_HOTES` (vide : rien ; `*` : l'internet public, sans adresse privée ni réservée), et refuse SearXNG par son nom et ses adresses. Un site doit donc être dans la liste de l'écran et dans `SORTIE_HOTES`. `sortie` juge un nom avant de le résoudre, sur chacune de ses voies (#982) : un nom qu'aucune entrée ne nomme est refusé sans requête DNS, sauf sur un port qu'une adresse ou une plage de la liste ouvre (tous, pour une entrée sans port), où il est résolu pour être jugé, comme tout nom sous `*` ; la fuite d'une donnée par le DNS reste ouverte sur ces ports-là (#999). Aucune requête ne fait tomber `sortie` (#1000) : une requête qu'il ne lit pas reçoit un 400, une réponse de site qu'il ne sait pas réécrire (un statut `000`) un 502, une réponse qu'un site rompt au milieu (un trailer mal formé) est coupée, pas finie, et le processus reste debout, alors qu'une seule URL invalide (`http://a%00b.exemple.fr/`), envoyée du terminal de n'importe quel ordinateur, coupait la sortie de tous. Un nom qui ne s'écrit pas comme un nom d'hôte (octet nul, caractère de contrôle, espace, étiquette vide ou de plus de 63 octets, nom de plus de 253 octets) n'est ni résolu, ni joint, ni écrit au journal, sur aucune voie, `/resoudre` compris. Le filtre de chaque poste, le même code, fait de même : un statut `000` arrêtait aussi l'ordinateur. Derrière le filtre du poste, `sortie` résout de nouveau et refuse à son tour, quel que soit le nom admis, une adresse privée, de bouclage, de lien local ou réservée (les services de la composition compris), sauf adresse ou plage écrite en toutes lettres dans `SORTIE_HOTES`, avant de se connecter à l'adresse vérifiée : un nom admis ne mène qu'à l'internet public, et le *DNS rebinding* est refusé là. Derrière le proxy de l'administration (`EGRESS_PROXY_DEFAULT`), c'est ce proxy qui résout un nom admis : sa configuration doit refuser les adresses privées. Chaque refus est écrit à son journal (`docker compose logs sortie`). Vérifié par le banc Docker `tests/sortie-reseau.docker.test.ts` (job « sortie réseau des ordinateurs (banc Docker) »), qui éprouve aussi que l'ordinateur ne joint pas l'hôte Docker, et, par un faux DNS à la place des résolveurs de l'hôte, qu'aucun nom refusé ne part au-delà de la composition. Détail : `docs/configuration.md`, « Sortie réseau des ordinateurs, fermée par le réseau ». L'installation d'essai (`scripts/start.sh`) et l'image tout-en-un ne sont pas fermées ainsi : y fermer le terminal demande une règle de sortie de l'hôte ou de la plateforme, ou le retrait du terminal (`deny: intent == "run_command"`). |
 
 ### Le lieu de service des modèles
 
@@ -107,10 +108,13 @@ refusée. Avec l'exigence :
   routage, apprentissage, rappel par sens des mémoires, collections Albert), `ANTHROPIC_BASE_URL`,
   `GOOGLE_GENERATIVE_AI_BASE_URL` (harnais), `OPENAI_CONTAINER_BASE_URL`, `TRANSCRIPTION_BASE_URL`
   (dictée), `OCR_BASE_URL` (PDF scannés), `VOICE_BASE_URL` et `VOICE_PROVIDER=xai-realtime` (voix
-  en direct), `OPENBOT_MODEL_OAUTH_FILE` (relais vers Google ou xAI, toujours refusé). Toutes sont
-  lues, quel que soit le fournisseur du paquet. Le message nomme chaque variable refusée et dit quoi
-  écrire. Une instance qui tourne déjà et pose la variable ne redémarre donc pas en silence : elle
-  s'arrête sur ce message. Une valeur autre que `exige` refuse aussi le démarrage ;
+  en direct). Toutes sont lues, quel que soit le fournisseur du paquet. Le message nomme chaque
+  variable refusée et dit quoi écrire. Une instance qui tourne déjà et pose la variable ne redémarre
+  donc pas en silence : elle s'arrête sur ce message. Une valeur autre que `exige` refuse aussi le
+  démarrage. Le relais `OPENBOT_MODEL_OAUTH_FILE` (vers Google ou xAI) n'est pas de cette liste : il
+  n'est jamais lu, puisque le démarrage retire la variable avant toute vérification (flux F15 du
+  dossier de sécurité). L'instance démarre, la variable est ignorée avec un avertissement
+  (`variables-bureau-mobile-ignorees`), et le relais n'est pas monté ;
 - **pour la liste des modèles autorisés** : `MODEL_ALLOWLIST` (en équipe) refuse le démarrage si
   elle nomme un modèle refusé ; **Administration → Fournisseurs** refuse de l'enregistrer (409,
   code `models.outside_eu`). Une entrée `openai/…` prend le lieu de `OPENAI_BASE_URL`, une entrée
@@ -481,8 +485,12 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
       dire : seul le journal du serveur l'écrit. Depuis #559, quand une autre partie du retrait
       d'une personne échoue (ses comptes reliés, ses Recorders), ce nombre n'est plus perdu : la
       réponse de Personnes › Retirer dit l'échec (500) avec `notRecorded` à côté, et la ligne
-      d'échec du journal du serveur le nomme (`person-retire-failed` pour l'écran, sans requête
-      ni valeurs ; `offboard-retire-failed` pour l'annuaire). **Une réserve, pour le retrait
+      d'échec du journal du serveur le nomme (`person-retire-failed` pour l'écran,
+      `offboard-retire-failed` pour l'annuaire, l'une et l'autre sans requête ni valeurs ; celle
+      de l'annuaire la recopiait jusqu'à #984). Depuis #909, ce nombre compte aussi, que le retrait
+      réussisse ou non, la ligne du retrait lui-même (`person.access_revoked`,
+      `admin-audit-write-failed`) et celles de ses comptes reliés (`identity.link_retired`,
+      `identity-audit-write-failed`), écrites après eux au mieux. **Une réserve, pour le retrait
       d'un connecteur seulement** : les applications sœurs qu'un courtier ferme avec lui, quand
       elles partagent une connexion chez lui (le cas d'Arcade), sont inscrites par un autre chemin,
       que #522 n'a pas changé. Un registre qui y échoue arrête encore le retrait, avant que le
@@ -1456,9 +1464,11 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
   - **À venir** : délégation ProConnect limitée à la session de l'agent pour l'accès aux services de
     l'État.
 - **Les messages écrits pendant un tour** (#427) : ils attendent en base (`queued_messages`), dans
-  le fil de la personne, et suivent la conversation : supprimés avec elle, effacés dès que leur
-  texte est dans l'historique ou que la personne les retire. Limites : 10 messages par fil, 16 000
-  caractères par message (aussi contrainte de la base), 8 pièces jointes pour toute la file. Une
+  le fil de la personne, et suivent la conversation. Ils sont effacés dès que leur texte est dans
+  l'historique ou que la personne les retire. Une conversation supprimée garde ceux qui attendaient
+  encore : voir [Une conversation supprimée](#une-conversation-supprimée). Limites : 10 messages
+  par fil, 16 000 caractères par message (aussi contrainte de la base), 8 pièces jointes pour toute
+  la file. Une
   prise n'emporte jamais davantage, même quand un envoi raté rendu à la file en laisse plus : le
   reste part au tour suivant. Les pièces jointes d'un message en attente ne sont pas effacées par le
   ménage des pièces jointes jamais envoyées (`cull-staged-attachments.ts`).
@@ -1513,8 +1523,9 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
     message de la personne, par son outil `react_to_message`, dans une liste fixe (👍 `ok`, ✅ `done`,
     🙏 `thanks`, ⏳ `on_it`). 👀 n'en fait pas partie : Escouade seule le pose, d'après la file. Elles
     sont gardées en base (`message_reactions`), une par collègue IA et par message, rangées par fil
-    et effacées avec lui, donc avec la conversation ou la personne. La base refuse une réaction hors
-    de la liste.
+    et effacées avec lui, donc avec la personne. Une conversation supprimée garde son fil, et ses
+    réactions avec lui : voir [Une conversation supprimée](#une-conversation-supprimée). La base
+    refuse une réaction hors de la liste.
     - **Le modèle ne choisit pas le message** : il n'en voit pas les identifiants. L'outil vise le
       dernier message remis dans l'exécution, ou, dans un tour de la personne seulement
       (`initiator.kind == "person"` ou un tour du navigateur), celui qui a lancé le tour.
@@ -3061,6 +3072,40 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     linéaire (200 000 caractères en moins de 70 ms). Le détail est dans `docs/approvals.md`, « Un mot de
     passe sans séparateur, une clé secrète d'AWS nue et un numéro de carte ». Vérifié par
     `server/tests/repere-secret-928.test.ts`.
+  - **Une valeur entre guillemets espacés** (#1568). Après un nom de secret et son `:` ou son `=`,
+    une valeur entre guillemets français espacés, comme les écrit un traitement de texte, restait
+    lisible au registre, dans le texte envoyé au modèle et sur les cartes qui montrent la cible
+    masquée : « Mot de passe : « Soleil2024 » » devenait « Mot de passe : [private value] Soleil2024
+    » ». De même `token: « abc123def »`, avec des espaces insécables ou fines, et
+    `password: “ hunter2 ”`. La valeur est désormais masquée jusqu'au guillemet qui la ferme, sur sa
+    ligne : « Mot de passe : [private value] ». Quand un autre guillemet fermant ou un autre masque
+    suit sur la ligne, celui de la valeur reste (« Mot de passe : [private value] » ; token:
+    [private value] ») : le masque ne se prolonge pas d'un guillemet à l'autre. Il reste aussi
+    devant un signe collé à lui, un opérateur, une affectation ou un commentaire
+    (`password: [private value] » ||`, « Mot de passe : [private value] »(voir la note »), ou quand
+    la ligne suivante commence par un opérateur : le masque ne passe pas de ligne en ligne par le
+    guillemet (un texte de 91 caractères ainsi relié était masqué en entier avant la deuxième revue
+    de la PR 1640). Une limite reste : une valeur qui porte un guillemet droit, une accolade ou un
+    crochet, fermant une chaîne ou un bloc ouverts avant le nom (`echo "password: « a\" »`), laisse
+    ceux-ci ouverts une fois masquée. Le masque peut alors prendre aussi les lignes qui suivent : de
+    ligne en ligne quand elles commencent par un opérateur (`| grep …`), et d'un coup, sans
+    opérateur, quand c'est une chaîne ou un crochet que le masque d'avant lisait jusqu'à la fin du
+    texte. Un texte court peut ainsi être masqué en entier. Rien n'y devient lisible. Le texte était
+    déjà refusé avant la carte, et le reste : rien n'est refusé en plus, sauf un texte qui porte
+    déjà `[private value]` suivi d'une valeur et d'un guillemet fermant, comme une ligne du registre
+    écrite avant ce changement, qui se remasque ainsi à la lecture. Restent comme avant : le fermant
+    d'une citation ouverte avant la valeur (« « Le mot de passe : abc pour le wifi » dit-il » garde
+    « pour le wifi » lisible), une valeur jamais fermée, fermée à la ligne d'après, de plus de 200
+    signes, ou collée à son guillemet quand d'autres, un opérateur ou un signe le suivent sur la
+    ligne, et une valeur après une option (`--password « … »`). Contrepartie, dans un texte déjà
+    refusé : un guillemet fermant seul après la valeur d'un nom, sans guillemet ouvrant
+    (`password: abc et puis il a dit » fin`), se lit comme la fin de la valeur, et ce qui les sépare
+    est masqué aussi. Ce masque passe après tous les autres : sur plus de 2 000 000 de textes tirés
+    au hasard, aucun secret que `main` masquait ne devient lisible, aucun refus n'est perdu, aucun
+    texte n'est masqué en entier, lignes reliées par des opérateurs comprises (la limite ci-dessus
+    mise à part, que ces textes n'ont pas), et le masque reste idempotent et linéaire. Le détail est
+    dans `docs/approvals.md`, « Une valeur entre guillemets espacés ». Vérifié par
+    `server/tests/repere-secret-1568.test.ts`.
   - **Reste.** Le masque ne prend que ce qui a la forme d'un secret (un nom, `Bearer`, un en-tête,
     une option, une adresse, une phrase, un jeton d'une forme connue) : une suite de lettres et de
     chiffres sans rien de tout cela, comme un jeton nu dans une adresse (`/partage/3f9c…`), reste
@@ -3124,16 +3169,19 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     `approval.guidance_changed`, avec qui, les mots d'avant et ceux d'après (`setReviewerGuidance`,
     `server/src/approvals/store.ts`). Elle reste au registre jusqu'à sa purge
     (`AUDIT_RETENTION_DAYS`). L'écran la montre (« Consignes enregistrées », « Consignes
-    retirées »), mais son filtre « Type » ne la propose pas : pour les relever toutes, interroger
-    `GET /api/admin/audit-events?eventType=approval.guidance_changed` (ajouter `&format=csv` pour
-    l'export), et y repérer toute consigne qui vise un sujet plutôt qu'une sorte d'action.
+    retirées »). Pour les relever toutes : **Administration → Registre → Ajouter un filtre → Type →
+    Paramètres des validations** (#1643), qui réunit les règles, les paramètres et les consignes des
+    validations (`approval.rule_changed`, `approval.settings_changed`, `approval.guidance_changed`) ;
+    dans la puce, ne garder que « Modifier les consignes de la relecture automatique ».
+    **Exporter en CSV** prend le même filtre. Y repérer toute consigne qui vise un sujet plutôt
+    qu'une sorte d'action.
 
   Masquer à l'administrateur ce que le relecteur a décidé sur les actions des autres, ou le garder
-  avec cette trace, **n'est pas tranché** : c'est une décision de l'équipe, liée à ce que
-  l'administrateur lit du registre (#631, spec 17), suivie dans #679. Masquer le seul champ
-  `verdict` n'y suffirait pas : `behaviour` avec `source: auto_review` et la phrase fixe du motif
-  disent la même chose, comme, sous une règle « Agir si c'est déjà autorisé », `preApproved` et la
-  décision de la règle.
+  avec cette trace : **on le garde** (#679, arbitrage du pilote du 15/12/2026, par délégation de
+  Félix). Le RSSI doit pouvoir auditer les validations des autres, et la trace se relève depuis
+  l'écran (plus haut). Masquer le seul champ `verdict` n'aurait pas suffi : `behaviour` avec
+  `source: auto_review` et la phrase fixe du motif disent la même chose, comme, sous une règle
+  « Agir si c'est déjà autorisé », `preApproved` et la décision de la règle.
 - **Les relais et les questions** (`message_bot`, `@Nom` dans un groupe, `ask_person`) : le
   registre garde qui, quand, vers qui et l'accord, jamais le texte partagé avec une autre personne
   (#560). Seul compte celui qui reçoit, et dans le doute, le texte ne reste pas. Les lignes
@@ -3569,7 +3617,12 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     (plus bas) ; une politique réseau posée ou retirée (`network_policy.changed`,
     `network_policy.removed`), qu'elle resserre ou desserre la sortie : les distinguer demanderait
     de comparer les règles, et une comparaison qui se tromperait laisserait passer un élargissement
-    sans trace.
+    sans trace ;
+  - une personne (#909) : la nommer administratrice ou lui retirer ce rôle (`person.role_changed`),
+    lui rendre l'accès (`person.access_restored`). La ligne s'écrit après le rôle posé ou le retrait
+    levé, dans la même transaction. Retirer le rôle d'administrateur n'est pas un geste d'arrêt :
+    les permissions se règlent par rôle, et une permission fermée au seul rôle administrateur
+    s'ouvre à la personne qui redevient membre.
 
   Une route refusée répond `503` avec le code `audit.write_failed` ; la personne lit « Ce
   changement n'a pas été fait : le registre d'audit n'a pas pu l'inscrire. » Un outil répond au
@@ -3588,31 +3641,47 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   serveur a changé l'outil (#887), fermer une permission (« non », ou retirer l'accord d'un groupe,
   qui ne fait qu'élargir, #909 ; seule ou dans un lot qui ne fait que fermer), rendre
   l'authentification unique obligatoire (`enterprise.setting_changed`), avec la fin des sessions
-  ouvertes autrement (`auth.sessions_revoked`) : le geste est fait et dit fait. Une limite pour ce
-  dernier : dès qu'une personne qui n'a pas l'authentification unique (hors des adresses de l'accès
-  de secours et de l'administrateur qui enregistre) tient un Recorder, les Recorders finissent
-  d'abord, et leur ligne (`recorder.revoked`) s'écrit encore dans leur transaction. Registre en
-  panne, ils ne finissent pas : la route répond 503 et aucune session ne finit, pour personne. Le
-  réglage, lui, est enregistré, et toute nouvelle connexion passe déjà par l'authentification
-  unique ; l'enregistrer de nouveau à « oui », une fois le registre revenu, finit le geste. Un lot
-  suivant de #909 traite les Recorders. Un geste d'arrêt est fait aussi quand il arrive au milieu
-  d'une modification : un collègue IA qui désactive une routine en la modifiant (`update_routine`),
-  ou une personne qui rend privé un collègue IA en changeant son titre. Le geste d'arrêt se fait
-  d'abord, au mieux ; le reste de la modification suit en strict, et un refus du registre ne défait
-  que ce reste. La réponse dit les deux : la personne lit « Le collègue IA est maintenant privé. Le
-  reste du changement n'a pas été fait » (code `audit.private_rest_refused`), et l'écran le montre
-  privé ; le collègue IA lit que la routine est désactivée et que le reste ne l'est pas. Sa ligne
-  s'écrit après lui, au mieux ; une ligne manquée part au journal du serveur
-  (`bot-audit-write-failed`, `follow-up-audit-write-failed`, `routine-audit-write-failed`,
-  `delivery-audit-write-failed`, `credential-revoke-not-recorded`, `enterprise-audit-failed`,
-  `admin-audit-write-failed`, `read-confirmation-withdrawal-not-recorded`,
-  `read-confirmation-undone-not-recorded`, entre autres), sans la requête ni aucune de ses valeurs :
-  toutes les lignes d'échec d'écriture au registre, et au journal des actions, ne gardent que la
-  plainte de la base, et aucune ne reçoit l'erreur brute. Un test le vérifie. Un registre en panne
-  n'empêche jamais d'arrêter un collègue IA. Les refus, qui ne changent rien, gardent aussi leur
-  ligne au mieux, comme les évènements que le serveur constate seul (un flux bloqué, une politique
-  chargée, le travail d'une remise en cours) : un refus reste un refus quand le registre est en
-  panne.
+  ouvertes autrement (`auth.sessions_revoked`), retirer une personne (`person.access_revoked`,
+  #909), avec ses comptes reliés (`identity.link_retired`), retirer un fournisseur d'identité,
+  depuis l'écran comme par Better Auth (`identity_provider.removed` : l'obligation
+  d'authentification unique ne dépend pas du nombre de fournisseurs, le retrait ne fait que fermer
+  une voie d'entrée), délier son propre compte relié (`identity.unlinked`) : le geste est fait et
+  dit fait. Une limite, les Recorders : leur fin écrit encore sa ligne (`recorder.revoked`) dans sa
+  transaction, et registre en panne ils ne finissent pas. Dès qu'une personne qui n'a pas
+  l'authentification unique (hors des adresses de l'accès de secours et de l'administrateur qui
+  enregistre) tient un Recorder, rendre l'authentification unique obligatoire finit d'abord les
+  Recorders : la route répond 503 et aucune session ne finit, pour personne. Le réglage, lui, est
+  enregistré, et toute nouvelle connexion passe déjà par l'authentification unique ; l'enregistrer
+  de nouveau à « oui », une fois le registre revenu, finit le geste. Retirer une personne qui tient
+  un Recorder retire son accès, ses sessions, ses connecteurs et ses comptes reliés, pas ses
+  Recorders : la route répond 500 (`people.retire_failed`), avec les lignes manquées dans
+  `notRecorded`. Quand l'instance connecte elle-même ses personnes (Better Auth), le serveur refuse
+  déjà chaque requête de ces Recorders (`401`, raison `removed`), puisque la personne est retirée.
+  Retirer de nouveau, une fois le registre revenu, finit le geste : l'écran le propose jusqu'au
+  rechargement de la page, puis propose **Rétablir**, et rétablir puis retirer la personne refait
+  tout le retrait. Un lot suivant de #909 traite les Recorders. Un geste d'arrêt est fait aussi
+  quand il arrive au milieu d'une modification : un collègue IA qui désactive une routine en la
+  modifiant (`update_routine`), ou une personne qui rend privé un collègue IA en changeant son
+  titre. Le geste d'arrêt se fait d'abord, au mieux ; le reste de la modification suit en strict, et
+  un refus du registre ne défait que ce reste. La réponse dit les deux : la personne lit « Le
+  collègue IA est maintenant privé. Le reste du changement n'a pas été fait » (code
+  `audit.private_rest_refused`), et l'écran le montre privé ; le collègue IA lit que la routine est
+  désactivée et que le reste ne l'est pas. Sa ligne s'écrit après lui, au mieux ; une ligne manquée
+  part au journal du serveur (`bot-audit-write-failed`, `follow-up-audit-write-failed`,
+  `routine-audit-write-failed`, `delivery-audit-write-failed`, `credential-revoke-not-recorded`,
+  `enterprise-audit-failed`, `admin-audit-write-failed`, `identity-audit-write-failed`,
+  `read-confirmation-withdrawal-not-recorded`, `read-confirmation-undone-not-recorded`, entre
+  autres), sans la requête ni aucune de ses valeurs : toutes les lignes d'échec d'écriture au
+  registre, et au journal des actions, ne gardent que la plainte de la base, et aucune ne reçoit
+  l'erreur brute. Un test le vérifie. Depuis #984, il lit aussi toutes les lignes de
+  l'administration, de l'authentification, de l'identité et des personnes, qu'elles suivent une
+  écriture au registre ou non : le retrait par l'annuaire et l'arrêt des ordinateurs de la personne
+  retirée (`offboard-retire-failed`, `offboard-computers-failed`), la lecture des réglages, la porte
+  des permissions, la date d'une connexion recopiaient la requête d'un échec de la base et ses
+  valeurs. Un registre en panne n'empêche jamais d'arrêter un collègue IA. Les refus, qui ne
+  changent rien, gardent aussi leur ligne au mieux, comme les évènements que le serveur constate
+  seul (un flux bloqué, une politique chargée, le travail d'une remise en cours) : un refus reste un
+  refus quand le registre est en panne.
 - **Les exceptions : la connexion reste au mieux** (#549, décision de Yacine du 10 décembre
   2026). La connexion (`session.signed_in`) et l'accès de secours (`session.break_glass`) se font
   même quand le registre est en panne : un registre en panne ne doit enfermer personne dehors, ni
@@ -3623,9 +3692,10 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   d'une personne par l'annuaire (`person.provisioned`, écrite par Better Auth hors de toute
   transaction d'Escouade) reste au mieux, avec une ligne au journal
   (`scim-provision-audit-write-failed`). D'autres changements écrivent encore leur ligne juste après
-  avoir été validés (#909, en cours), dont le rôle et l'accès d'une personne, les fournisseurs
-  d'identité et l'accès d'un collègue IA à une application : un registre en panne y répond par une
-  erreur, mais le changement est fait. Ce qui reste à classer est tenu à jour sur #909.
+  avoir été validés (#909, en cours), dont l'enregistrement et la mise à jour d'un fournisseur
+  d'identité (que Better Auth valide lui-même) et l'accès d'un collègue IA à une application : un
+  registre en panne y répond par une erreur, mais le changement est fait. Ce qui reste à classer est
+  tenu à jour sur #909.
 - **Export CSV d'une période entière**, depuis **Administration → Registre**, avec les filtres de la
   liste (#549). Le fichier n'a plus de plafond : il part en flux, page après page, et le serveur n'en
   tient jamais plus d'une page ou deux en mémoire ; le navigateur l'écrit sur le disque au fil de
@@ -4754,6 +4824,47 @@ Le détail des règles est dans `server/src/rechiffrement-v1.ts`. Testé contre 
 (`server/tests/rechiffrement-v1.integration.test.ts`), banc de mutants
 `server/scripts/mutants-rechiffrement-v1.ts`.
 
+## Une conversation supprimée
+
+Supprimer une conversation la masque, sans l'effacer (#770). La route
+(`DELETE /api/channels/:channelId`) ne pose que la date de suppression (`channels.deleted_at`,
+`softDelete` de `server/src/channels/routes.ts`). Les écrans et les routes des conversations (la
+liste, la lecture, les pièces jointes, la file des messages) l'écartent ensuite, pour tous ses
+membres. Aucun balayage ne l'efface plus tard, et aucune durée ne s'applique : ce qui suit reste en
+base tant que l'exploitant ne l'efface pas lui-même, et dans chaque sauvegarde selon sa propre
+conservation.
+
+- **Reste en base, sans durée** (les tables principales ; toutes celles qui suivent la conversation
+  ou ses fils par une clé en cascade restent, puisque rien n'est effacé) :
+  - la conversation : son titre, l'aperçu de son dernier message, ses membres et ses collègues IA
+    (`channels`, `channel_memberships`, `channel_agents`) ;
+  - le fil de chaque membre, et dans un groupe celui de chaque collègue IA pour chaque membre : les
+    messages et les événements des tours (`local_threads`, `local_thread_runs`, reliés par
+    `channel_threads` et `group_bot_threads`), et les messages du groupe (`group_messages`) ;
+  - les pièces jointes, octets compris (`attachments`) ;
+  - les messages écrits pendant un tour et pas encore partis (`queued_messages`). Leurs clés
+    étrangères en cascade ne jouent qu'à un effacement réel de la conversation
+    (`server/drizzle/0102_file_des_messages.sql`), qui n'arrive pas ;
+  - la transcription et le résumé d'un appel vocal (`voice_sessions`) ;
+  - les réactions des collègues IA (`message_reactions`), les documents de Docs lus dans un sujet
+    (`thread_docs_reads`, sans leur texte), la tâche dont c'est la conversation (`bot_tasks`), et
+    les messages reçus ou envoyés par une messagerie reliée (`delivery_inbox`, `delivery_outbox`) ;
+  - les analyses de l'apprentissage (`apprentissage_analyses`, sans texte de la conversation).
+    Elles comptent encore dans les plafonds du jour, mais une conversation supprimée n'est plus
+    analysée (`server/src/apprentissage/store.ts`). Une compétence proposée d'après elle garde sa
+    propre règle : son texte s'efface 30 jours après la décision de la personne ;
+  - les lignes du registre qui la concernent, jusqu'à leur purge (`AUDIT_RETENTION_DAYS`, voir
+    [Le registre d'audit](#le-registre-daudit)).
+- **Effacé :** les fils des sous-agents et des consultations lancés dans la conversation, avec les
+  événements de leurs tours (`purgeConversationSubthreads` de `server/src/channels/subthreads.ts` ;
+  `local_thread_runs` suit en cascade). Un sous-agent qui finit après la suppression voit son fil
+  effacé à sa fin (`subagentGuard`). Si l'effacement échoue, la conversation reste supprimée, et le
+  journal du serveur porte `subthread-purge-failed`.
+
+Pour le registre des traitements, une conversation supprimée est donc conservée sans limite en
+base, puis aussi longtemps que la dernière sauvegarde qui la contient. Un effacement réel après un délai est proposé dans la spec
+26, pas encore adoptée (#765) ; la durée à retenir est une décision qui n'est pas prise.
+
 ## Sauvegardes de la base d'Escouade
 
 - Validez la destination, les personnes habilitées, la durée de conservation et l'expiration
@@ -4801,9 +4912,12 @@ Le détail des règles est dans `server/src/rechiffrement-v1.ts`. Testé contre 
 - Un export du registre remis à un tiers : son empreinte (`sha256sum`) est celle de la ligne
   `audit.exported` de cet export, avec `complete: true`.
 - Les consignes de la relecture automatique, enregistrées ou retirées : les lignes
-  `approval.guidance_changed` du registre (par l'API : le filtre « Type » de l'écran ne les propose
-  pas). Une consigne qui vise un sujet plutôt qu'une sorte d'action renseigne les administrateurs
+  `approval.guidance_changed` du registre (filtre « Type » → « Paramètres des validations », #1643).
+  Une consigne qui vise un sujet plutôt qu'une sorte d'action renseigne les administrateurs
   sur les actions des autres (#679, [Le registre d'audit](#le-registre-daudit)).
+- La conservation des conversations supprimées : masquées, pas effacées, gardées en base sans durée,
+  et dans chaque sauvegarde selon sa propre conservation (#770). À inscrire au registre des
+  traitements : voir [Une conversation supprimée](#une-conversation-supprimée).
 - `KEY_ENCRYPTION_KEY` : générée pour ce déploiement, gardée hors de la base et de ses sauvegardes
   (qui détient les deux lit le coffre), et copiée en lieu sûr (sans elle, le coffre est illisible).
 - `BETTER_AUTH_SECRET` : généré pour ce déploiement (`openssl rand -base64 32`), gardé comme
@@ -4835,8 +4949,8 @@ Le détail des règles est dans `server/src/rechiffrement-v1.ts`. Testé contre 
 - La liste `MCP_ALLOWED_HOSTS` : chaque hôte nommé est un serveur MCP interne que vous acceptez.
 - L'absence de variables `COMPOSIO_*`, `ARCADE_*` et `OPENBOT_INBOUND_EMAIL_*` dans l'environnement.
 - Chaque variable qui ouvre un flux du tableau ci-dessus : `OPENBOT_MODEL_CAPABILITIES_URL`,
-  `OPENBOT_GENERATIVE_UI`, `OPENBOT_GENERATIVE_UI_HTML`, `OPENBOT_BROWSER_DICTATION`,
-  `OPENBOT_WEB_RESEARCH_VENDORS`, `SEARXNG_URL`, `OPENBOT_PUBLIC_SOURCES`,
+  `OPENBOT_GENERATIVE_UI`, `OPENBOT_GENERATIVE_UI_HTML`, `OPENBOT_SANDBOXED_COMPONENTS`,
+  `OPENBOT_BROWSER_DICTATION`, `OPENBOT_WEB_RESEARCH_VENDORS`, `SEARXNG_URL`, `OPENBOT_PUBLIC_SOURCES`,
   `OPENBOT_EXPO_PUSH`, `VOICE_*`, `MICROSOFT_365_TENANT_ID` (à défaut `MICROSOFT_OAUTH_TENANT_ID`),
   `LASUITE_DOCS_URL`, `LASUITE_DRIVE_URL`, `LASUITE_DRIVE_STORAGE_URL`, `LASUITE_OIDC_*` et
   `LASUITE_GRIST_*`. Pour `SEARXNG_URL`, la liste des
