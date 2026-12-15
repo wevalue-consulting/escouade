@@ -14,6 +14,9 @@ validation.
 Tout reste sur la machine (ports liés à `127.0.0.1`), sauf le téléchargement des images au premier
 démarrage. Tous les secrets de ce dossier sont des valeurs de test, à ne jamais réutiliser.
 
+Pour une recette complète avec deux comptes, chaque opération et son résultat attendu, rejouable à la
+main : [le scénario de recette](scenario-recette.md) (#1419).
+
 ## Ce qui tourne
 
 | Service | Adresse | Rôle |
