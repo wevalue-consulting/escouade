@@ -562,6 +562,13 @@ Si vous gardez un groupe ouvert pendant une coupure, Escouade actualise le fil a
 de la connexion. Vous pouvez lire les réponses arrivées entre-temps sans recharger la page.
 Le texte encore dans la zone de saisie reste un brouillon.
 
+Quand le serveur ne répond plus, réseau coupé ou non, l'écran le dit en français, jamais par le
+texte du navigateur (« Failed to fetch », « Load failed ») (#1612). Une page ou une liste qui n'a pas
+pu se charger nomme ce qui manque, puis dit que le serveur n'a pas pu être joint, ou que vous êtes
+hors ligne : réessayez au retour du réseau. Une décision ou une modification coupée en route a pu
+arriver au serveur avant la coupure : l'écran ne dit pas qu'elle a échoué, il dit que la réponse
+n'est pas arrivée. Vérifiez si le changement a été pris en compte avant de recommencer.
+
 Pour la carte **Envoyer un courriel**, Escouade ne garde pas votre décision en attente
 quand il vous sait hors ligne. [Vérifiez où en est l'envoi](#courriel-et-coupure-de-réseau)
 avant de confirmer à nouveau.
