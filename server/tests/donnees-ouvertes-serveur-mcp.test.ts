@@ -14,6 +14,7 @@
  * `applySovereignDefaults`, comme dans `applications-ouvertes-par-l-exploitant.test.ts`.
  */
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import {
   type CatalogueEntry,
   catalogueEntry,
@@ -23,6 +24,7 @@ import {
   PUBLIC_SOURCES,
   PUBLIC_SOURCES_VARIABLE,
   publicSourceRefusal,
+  publicSourcesWarning,
   resolveServerUrl,
 } from "../src/plugins/catalogue";
 import { applySovereignDefaults } from "../src/sovereign-defaults";
@@ -129,6 +131,9 @@ describe("la porte des sources publiques, ouverte par l'exploitant", () => {
       "donnees-ouvertes",
       " Donnees-Ouvertes ",
       "legifrance, donnees-ouvertes",
+      // #1577 : séparés par des espaces, comme les clés de OPENBOT_CATALOGUE_APPS (#996).
+      "legifrance donnees-ouvertes",
+      "\tdonnees-ouvertes\n",
     ])
       expect({
         value,
@@ -159,5 +164,87 @@ describe("la porte des sources publiques, ouverte par l'exploitant", () => {
       deployment({ OPENBOT_PUBLIC_SOURCES: "donnees-ouvertes" }),
     ).map((entry) => entry.key);
     expect(avec.filter((key) => !sans.includes(key))).toEqual([KEY]);
+  });
+});
+
+/**
+ * Escouade (#1577) : un nom mal écrit dans `OPENBOT_PUBLIC_SOURCES` n'ouvre rien. Sans un mot,
+ * « Données ouvertes » manquait aux applications et le deuxième temps de la démonstration tombait
+ * (`docs/guide/demonstration.md`). Le démarrage le dit, comme pour `OPENBOT_CATALOGUE_APPS` (#996).
+ */
+describe("l'avertissement du démarrage (#1577)", () => {
+  test("un nom inconnu est nommé, tel qu'écrit, une fois, avec les noms admis", () => {
+    expect(
+      publicSourcesWarning(
+        deployment({
+          OPENBOT_PUBLIC_SOURCES:
+            "données-ouvertes, donnees_ouvertes legifrance,Données-Ouvertes",
+        }),
+      ),
+    ).toEqual({
+      type: "public-sources-unknown",
+      variable: "OPENBOT_PUBLIC_SOURCES",
+      names: ["données-ouvertes", "donnees_ouvertes", "legifrance"],
+      message:
+        "OPENBOT_PUBLIC_SOURCES nomme des sources inconnues, ignorées : données-ouvertes, donnees_ouvertes, legifrance. Noms admis : donnees-ouvertes.",
+    });
+  });
+
+  test("un nom connu à côté d'un inconnu : la source s'ouvre, et l'inconnu seul est dit", () => {
+    const environment = deployment({
+      OPENBOT_PUBLIC_SOURCES: "donnees-ouvertes datagouv",
+    });
+    expect(catalogueOffered(entree(), environment)).toBe(true);
+    expect(publicSourcesWarning(environment)?.names).toEqual(["datagouv"]);
+  });
+
+  test("aucun nom inconnu, aucune variable, ou une variable vide : aucun avertissement", () => {
+    for (const value of [
+      undefined,
+      "",
+      " , ",
+      "donnees-ouvertes",
+      " Donnees-Ouvertes ,\tdonnees-ouvertes ",
+    ]) {
+      const written: Record<string, string> =
+        value === undefined ? {} : { OPENBOT_PUBLIC_SOURCES: value };
+      expect({
+        value,
+        warning: publicSourcesWarning(deployment(written)),
+      }).toEqual({ value, warning: null });
+    }
+  });
+
+  test("l'avertissement ne dit rien d'autre de l'environnement", () => {
+    const warning = publicSourcesWarning(
+      deployment({
+        OPENBOT_PUBLIC_SOURCES: "donees-ouvertes",
+        ALBERT_API_KEY: "sk-ne-doit-pas-sortir",
+      }),
+    );
+    expect(JSON.stringify(warning)).not.toContain("sk-ne-doit-pas-sortir");
+    expect(warning?.names).toEqual(["donees-ouvertes"]);
+  });
+
+  test("le profil souverain ouvre la source, sans avertissement", () => {
+    const profile = readFileSync(
+      new URL("../../.env.souverain.example", import.meta.url),
+      "utf8",
+    );
+    const line = profile.match(/^OPENBOT_PUBLIC_SOURCES=(.*)$/m);
+    expect(line).not.toBeNull();
+    const environment = deployment({ OPENBOT_PUBLIC_SOURCES: line?.[1] ?? "" });
+    expect(catalogueOffered(entree(), environment)).toBe(true);
+    expect(publicSourcesWarning(environment)).toBeNull();
+  });
+
+  test("index.ts le dit au démarrage, dans le journal", () => {
+    const index = readFileSync(
+      new URL("../src/index.ts", import.meta.url),
+      "utf8",
+    );
+    expect(index).toMatch(
+      /const publicSources = publicSourcesWarning\(process\.env\);\s*if \(publicSources\) console\.warn\(JSON\.stringify\(publicSources\)\);/,
+    );
   });
 });
