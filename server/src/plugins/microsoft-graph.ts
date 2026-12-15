@@ -59,6 +59,7 @@ import {
   surUneLigne,
 } from "../documents/pdf-text";
 import { appsPage } from "../edition";
+import { entreeFinie, refusDatePassee } from "./agenda-date-passee";
 import { avecArret, delaiOuArret } from "./arret-des-appels";
 import { decalage, murDe } from "./caldav-ics";
 import {
@@ -589,6 +590,22 @@ function horsDuFuseau(
     return `${nom} is written with a UTC offset that is not the person's (${zone}) on that date (${attendu}): as written, it is ${local} there, which is what Outlook would show them. Write the time with ${attendu}, keeping the time of day the person gave; if the time came from a tool in UTC, write ${local}. If the person named another time zone, convert the time into theirs.`;
   }
   return null;
+}
+
+/**
+ * #1658 : le refus d'un événement dont la fin est passée, à l'heure de la personne (en UTC quand le
+ * tour ne dit pas son fuseau) ; ou null. Avant la carte seulement (`agenda-date-passee.ts`).
+ */
+function datePassee(fin: number): string | null {
+  const maintenant = Date.now();
+  if (!entreeFinie(fin, maintenant)) return null;
+  const zone = runTimeZone(currentApprovalContext()?.forwardedProps);
+  const ecrit = (ms: number) =>
+    zone ? heureDans(ms, zone) : `${new Date(ms).toISOString().slice(0, 16)}Z`;
+  return refusDatePassee(
+    ecrit(fin),
+    ecrit(Math.floor(maintenant / 60_000) * 60_000),
+  );
 }
 
 // Une invitation doit partir aux heures validées, à la seconde exacte.
@@ -1217,6 +1234,8 @@ export async function readBeforeApproval(
   if (toolName === "create_event") {
     const span = eventWindow(args);
     if (!span.ok) return { refusal: span.message };
+    const passee = datePassee(span.end.getTime());
+    if (passee) return { refusal: passee };
   }
   const ecrits =
     toolName === "create_draft"

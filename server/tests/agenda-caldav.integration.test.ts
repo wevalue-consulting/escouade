@@ -151,11 +151,12 @@ const resumeOnce = async (requestId: string) =>
 const puts = () => caldav.requetes.filter((q) => q.methode === "PUT").length;
 const travail = () => caldav.agendas.get("travail")?.objets.size ?? 0;
 
+/** #1658 : une entrée dont la fin est passée est refusée avant la carte ; celle-ci est à venir. */
 const RAPPEL = {
   calendar: "travail",
   title: "Rendre le rapport d'activité",
-  start: "2026-12-21T09:00:00+01:00",
-  end: "2026-12-21T09:30:00+01:00",
+  start: "2030-12-16T09:00:00+01:00",
+  end: "2030-12-16T09:30:00+01:00",
 };
 
 async function trail() {

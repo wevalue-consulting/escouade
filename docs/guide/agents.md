@@ -1356,6 +1356,12 @@ d'agenda refuse l'écriture après votre accord, le collègue IA peut aussi vous
 proposer ce fichier : le bilan indique alors **autorisé · À vérifier dans l'agenda**,
 jamais une création.
 
+Une échéance dont la date est déjà passée n'arrive pas à la carte, dans l'agenda du
+service comme dans Outlook : le collègue IA s'est trompé d'année ou de semaine, ou la
+réunion fixait une date que vous avez déjà dépassée. Il vous le dit et vous demande la
+date à inscrire, sans en choisir une lui-même. Une entrée déjà commencée mais pas
+encore finie reste proposée (#1658).
+
 Dans la conversation, ouvrez l'étape **Inscrire un rappel dans votre agenda** ou
 **Créer une invitation** pour lire ce que l'agenda a répondu : « Rappel inscrit dans
 votre agenda « travail », puis relu. », avec l'objet, le début, la fin, les invités et

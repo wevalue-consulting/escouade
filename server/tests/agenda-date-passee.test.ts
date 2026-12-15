@@ -1,0 +1,194 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
+import { withApprovalContext } from "@openbot/toolkit/continuation";
+import { installerLecteurAgenda } from "../src/plugins/agenda-coffre";
+import {
+  callTool as appelCalDav,
+  readBeforeApproval as avantCalDav,
+} from "../src/plugins/caldav";
+import {
+  callTool as appelOutlook,
+  readBeforeApproval as avantOutlook,
+} from "../src/plugins/microsoft-graph";
+import {
+  agendasFictifs,
+  demarrerCalDavDeTest,
+  type ServeurCalDavDeTest,
+} from "./support/caldav-de-test";
+import { startFakeMicrosoft } from "./support/fake-microsoft";
+
+/**
+ * Après la réunion (#1052), les échéances : une entrée d'agenda dont la fin est déjà passée n'arrive
+ * pas à la carte. Le modèle se trompe d'année (« le 21 décembre » écrit 2025), ou reprend telle
+ * quelle une échéance de la transcription que la réunion a déjà dépassée : la personne validait un
+ * rappel qui ne sonnerait jamais, ou une invitation partie pour une réunion finie. Le refus dit la
+ * fin écrite et l'heure qu'il est, pour que le modèle demande la date à la personne.
+ *
+ * L'horloge est fixée : rien ne dépend du jour où la suite tourne.
+ */
+
+const ALICE = "personne-alice";
+const MAINTENANT = new Date("2026-12-22T10:00:00+01:00");
+
+const RAPPEL = {
+  calendar: "travail",
+  title: "Rendre l'avis sur le marché de nettoyage",
+  start: "2026-12-21T09:00:00+01:00",
+  end: "2026-12-21T09:30:00+01:00",
+};
+
+afterEach(() => setSystemTime());
+
+describe("l'agenda CalDAV", () => {
+  let serveur: ServeurCalDavDeTest;
+  const environnement = () => ({
+    AGENDA_CALDAV_URL: serveur.url,
+    MCP_ALLOWED_HOSTS: "127.0.0.1",
+  });
+  const avant = (outil: string, args: Record<string, unknown>) =>
+    avantCalDav(
+      outil,
+      args,
+      async () => ({ url: "builtin://agenda", actorId: ALICE }),
+      environnement(),
+    );
+  const puts = () => serveur.requetes.filter((q) => q.methode === "PUT").length;
+
+  beforeAll(() => {
+    serveur = demarrerCalDavDeTest({
+      style: "radicale",
+      agendas: agendasFictifs(),
+      adresses: [],
+    });
+    installerLecteurAgenda(async (personne) =>
+      personne === ALICE
+        ? {
+            identifiant: "alice",
+            motDePasse: "essai-alice",
+            adresse: "alice@essai.example",
+          }
+        : null,
+    );
+  });
+  afterAll(() => {
+    serveur.arreter();
+    installerLecteurAgenda(null);
+  });
+
+  test("un rappel dont la fin est passée est refusé avant la carte, rien n'est écrit", async () => {
+    setSystemTime(MAINTENANT);
+    const avantPuts = puts();
+    const refus = await avant("create_reminder", RAPPEL);
+    expect(refus?.refusal).toBe(
+      "Cette entrée finirait le 2026-12-21T09:30+01:00, avant l'heure qu'il est (2026-12-22T10:00+01:00) : elle serait inscrite dans le passé. Rien n'a été inscrit ni soumis. Vérifiez la date avec la personne, le jour et l'année : si l'échéance est déjà passée, dites-le-lui et demandez-lui la date à inscrire, sans en choisir une vous-même.",
+    );
+    expect(puts()).toBe(avantPuts);
+  });
+
+  test("une invitation à une réunion finie est refusée aussi", async () => {
+    setSystemTime(MAINTENANT);
+    const refus = await avant("create_invitation", {
+      ...RAPPEL,
+      attendees: ["bruno@essai.example"],
+    });
+    expect(refus?.refusal).toContain("elle serait inscrite dans le passé");
+  });
+
+  test("une fin à venir passe, même si le début est déjà passé", async () => {
+    setSystemTime(new Date("2026-12-21T09:10:00+01:00"));
+    expect(await avant("create_reminder", RAPPEL)).toBeNull();
+  });
+
+  test("une entrée déjà inscrite se relit sans refus, même une fois passée", async () => {
+    setSystemTime(new Date("2026-12-20T10:00:00+01:00"));
+    const appel = () =>
+      appelCalDav(
+        { url: "builtin://agenda", actorId: ALICE },
+        "create_reminder",
+        { ...RAPPEL, title: "Relire la grille d'analyse" },
+        environnement(),
+      );
+    expect((await appel()).isError).toBe(false);
+    setSystemTime(MAINTENANT);
+    // Rejouée après coup : même référence, pas de doublon, et pas de refus pour la date.
+    expect(
+      await avant("create_reminder", {
+        ...RAPPEL,
+        title: "Relire la grille d'analyse",
+      }),
+    ).toBeNull();
+  });
+});
+
+describe("l'agenda Outlook", () => {
+  const fake = startFakeMicrosoft({
+    mailboxes: { zoe: { messages: [], events: [], files: [] } },
+  });
+  const zoe = { url: fake.graphUrl, token: fake.issueAccessToken("zoe") };
+  afterAll(() => fake.stop());
+
+  const dansLeTour = <T>(zone: string | undefined, appel: () => Promise<T>) =>
+    withApprovalContext(
+      {
+        runId: "run_1",
+        threadId: "thread_1",
+        toolCallId: "call_1",
+        toolName: "create_event",
+        args: {},
+        messages: [],
+        state: {},
+        context: [],
+        forwardedProps: zone ? { openbotTimeZone: zone } : {},
+      },
+      appel,
+    );
+  const invitation = {
+    subject: "Rendu du rapport",
+    start: "2025-12-21T09:00:00+01:00",
+    end: "2025-12-21T09:30:00+01:00",
+    attendees: ["directrice@example.test"],
+  };
+
+  test("une invitation datée de l'an passé est refusée avant la carte, à l'heure de la personne", async () => {
+    setSystemTime(MAINTENANT);
+    const refus = await dansLeTour("Europe/Paris", () =>
+      avantOutlook("create_event", invitation),
+    );
+    expect(refus && "refusal" in refus ? refus.refusal : "").toStartWith(
+      "Cette entrée finirait le 2025-12-21T09:30+01:00, avant l'heure qu'il est (2026-12-22T10:00+01:00) : elle serait inscrite dans le passé.",
+    );
+    // Sans fuseau dit par le tour : les heures en UTC.
+    const sansFuseau = await avantOutlook("create_event", invitation);
+    expect(
+      sansFuseau && "refusal" in sansFuseau ? sansFuseau.refusal : "",
+    ).toStartWith(
+      "Cette entrée finirait le 2025-12-21T08:30Z, avant l'heure qu'il est (2026-12-22T09:00Z)",
+    );
+  });
+
+  test("une invitation à venir arrive à la carte, et s'inscrit", async () => {
+    setSystemTime(MAINTENANT);
+    const args = {
+      ...invitation,
+      start: "2027-01-12T09:00:00+01:00",
+      end: "2027-01-12T09:30:00+01:00",
+    };
+    const carte = await dansLeTour("Europe/Paris", () =>
+      avantOutlook("create_event", args),
+    );
+    expect(carte !== null && "refusal" in carte).toBe(false);
+    const cree = await dansLeTour("Europe/Paris", () =>
+      appelOutlook(zoe, "create_event", args),
+    );
+    expect(cree.isError).toBe(false);
+  });
+});

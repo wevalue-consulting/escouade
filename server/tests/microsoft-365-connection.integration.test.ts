@@ -280,10 +280,11 @@ const settled = <T>(promise: Promise<T>) =>
     (error: unknown) => ({ value: undefined, error }),
   );
 
+/** #1658 : une invitation dont la fin est passée est refusée avant la carte ; celle-ci est à venir. */
 const INVITATION = {
   subject: "Point budget",
-  start: "2026-12-08T09:00:00Z",
-  end: "2026-12-08T09:30:00Z",
+  start: "2030-12-09T09:00:00Z",
+  end: "2030-12-09T09:30:00Z",
   attendees: ["directrice@example.test"],
 };
 
@@ -1208,8 +1209,8 @@ describe("l'invitation passe par la personne, à chaque fois", () => {
       end: INVITATION.end,
     });
     expect(fake.createdEvents[0]?.body).toMatchObject({
-      start: { dateTime: "2026-12-08T09:00:00", timeZone: "UTC" },
-      end: { dateTime: "2026-12-08T09:30:00", timeZone: "UTC" },
+      start: { dateTime: "2030-12-09T09:00:00", timeZone: "UTC" },
+      end: { dateTime: "2030-12-09T09:30:00", timeZone: "UTC" },
       subject: "Point budget",
     });
   });
