@@ -202,9 +202,35 @@ const MUTANTS: Mutant[] = [
     name: "un outil d'un autre serveur, du même nom, donne la mention",
     group: "mention",
     file: SOURCES_LUES,
-    from: "    if (!nom.startsWith(OUTILS_DONNEES_OUVERTES_PREFIXE)) continue;\n",
-    to: "",
+    // Escouade (#1521) : le nom choisit désormais où lire les sources (outil ou consultation).
+    from: "    const sources = nom.startsWith(OUTILS_DONNEES_OUVERTES_PREFIXE)\n",
+    to: '    const sources = nom.startsWith("mcp__")\n',
     suites: [PARTIE_STRUCTUREE, APPLICATION, ECRAN],
+  },
+  {
+    name: "les sources d'une consultation ne sont pas lues (#1521)",
+    group: "mention",
+    file: SOURCES_LUES,
+    from: "      : nom === SUBAGENT_TOOL\n",
+    to: "      : false\n",
+    suites: [PARTIE_STRUCTUREE, ECRAN],
+  },
+  {
+    name: "le résultat d'un sous-agent, qui ne nomme aucun collègue, donne la mention (#1521)",
+    group: "mention",
+    file: SOURCES_LUES,
+    from: '  if (!lu?.colleague || !("answer" in lu)) return [];\n',
+    to: '  if (!lu || !("answer" in lu)) return [];\n',
+    suites: [PARTIE_STRUCTUREE, ECRAN],
+  },
+  {
+    name: "une ligne de la marque écrite par le collègue consulté, sans source lue, est relue (#1521)",
+    group: "mention",
+    file: SOURCES_LUES,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "    ? `${corps}\\n`\n",
+    to: "    ? corps\n",
+    suites: [PARTIE_STRUCTUREE],
   },
   {
     name: "un lien hors des sites de l'application peut porter la mention",

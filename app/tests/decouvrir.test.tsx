@@ -291,6 +291,11 @@ test("Découvrir replays Welcome, Your Bots and the first card's bubble, and wri
   expect(
     view.queryByRole("group", { name: "Keep in your sidebar" }),
   ).toBeNull();
+  // Ni le groupe « à qui écrire » (#1556) : ici, les lignes ne se choisissent pas.
+  expect(
+    view.queryByRole("group", { name: "Choose who to message" }),
+  ).toBeNull();
+  expect(within(list).queryAllByRole("radio")).toHaveLength(0);
   raconte(
     "Étape 2 : « Your Bots », Team Lead (chef d'équipe) puis Mail, chacun avec son rôle ; le bouton dit « Continue », pas « Écrire à Team Lead ».",
   );

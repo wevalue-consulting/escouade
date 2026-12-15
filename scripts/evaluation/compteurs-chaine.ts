@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { SQL } from "bun";
+import { ADMINISTRATEUR_UNIQUE } from "./mesures";
 
 // Sur un banc réservé à une demande. Les bornes sont prises avant l'envoi
 // et après le dernier compteur enregistré, titre compris. Ne pas prendre
@@ -147,6 +148,37 @@ export async function compteurs(sql: SQL, entree: unknown) {
       WHERE fins.nb = 1 AND fins.reussite AND chaine IN (SELECT chaine FROM departs)
         AND parent <> fil AND fil <> ${p.fil}
       GROUP BY chaine, parent, agent_id
+    ), annexes AS (
+      -- Les appels au modèle hors du tour que le produit ne compte pas en jetons. Seul le registre
+      -- en garde une ligne, sans fil ni chaîne pour le routage et le choix des outils : la personne
+      -- et la période suffisent sur un banc réservé. Une ligne prouve un appel (« sur »), aucun, ou
+      -- ne permet pas de le dire (« incertain ») : une erreur avant l'envoi ressemble à un refus.
+      SELECT event_type, CASE
+        WHEN event_type = 'channel.routed' THEN CASE
+          WHEN payload->'viaMention' = 'true' OR payload->'viaNameMatch' = 'true'
+            OR payload->>'undecided' = 'one-candidate' THEN 'aucun'
+          WHEN payload->'viaMention' = 'false' AND payload->'viaNameMatch' = 'false'
+            AND (jsonb_typeof(payload->'undecided') = 'null'
+              OR payload->>'undecided' IN ('unparsed', 'off-roster', 'unconfident')) THEN 'sur'
+          ELSE 'incertain' END
+        WHEN event_type = 'mcp.tools_discovered' THEN CASE
+          WHEN payload->>'reason' IN ('selected', 'nothing-chosen') THEN 'sur'
+          WHEN payload->>'reason' IN ('under-floor', 'nothing-declared') THEN 'aucun'
+          ELSE 'incertain' END
+        ELSE CASE
+          WHEN jsonb_typeof(payload->'outcome') IS DISTINCT FROM 'object' THEN 'incertain'
+          WHEN payload #> '{outcome,review}' IS NULL THEN 'aucun'
+          WHEN jsonb_typeof(payload #> '{outcome,review}') <> 'object'
+            OR payload #> '{outcome,review,failedClosed}' = 'true' THEN 'incertain'
+          ELSE 'sur' END
+      END AS appel
+      FROM audit_events WHERE (actor_user_id = ${p.personne}
+          -- Le routage n'inscrit pas l'administrateur unique (DEV_ACTOR_EMAIL, routing/service.ts) :
+          -- sa ligne n'a pas de personne. Elle n'est à lui que sur une instance à administrateur unique.
+          OR (${p.personne === ADMINISTRATEUR_UNIQUE}::boolean AND actor_user_id IS NULL
+            AND event_type = 'channel.routed'))
+        AND created_at >= ${p.debut}::timestamptz AND created_at < ${p.fin}::timestamptz
+        AND event_type IN ('channel.routed', 'mcp.tools_discovered', 'approval.evaluated')
     )
     SELECT
       (SELECT count(*) FROM departs) AS racines,
@@ -171,6 +203,12 @@ export async function compteurs(sql: SQL, entree: unknown) {
       (SELECT coalesce(sum(jetons_entree), 0) FROM titres) AS entree_titre,
       (SELECT coalesce(sum(jetons_sortie), 0) FROM titres) AS sortie_titre,
       (SELECT count(*) FROM consultations WHERE dans_periode) AS consultations,
+      (SELECT count(*) FROM annexes WHERE event_type = 'channel.routed' AND appel = 'sur') AS routage_surs,
+      (SELECT count(*) FROM annexes WHERE event_type = 'channel.routed' AND appel = 'incertain') AS routage_incertains,
+      (SELECT count(*) FROM annexes WHERE event_type = 'mcp.tools_discovered' AND appel = 'sur') AS choix_surs,
+      (SELECT count(*) FROM annexes WHERE event_type = 'mcp.tools_discovered' AND appel = 'incertain') AS choix_incertains,
+      (SELECT count(*) FROM annexes WHERE event_type = 'approval.evaluated' AND appel = 'sur') AS relecture_surs,
+      (SELECT count(*) FROM annexes WHERE event_type = 'approval.evaluated' AND appel = 'incertain') AS relecture_incertains,
       (SELECT coalesce(sum(greatest(a.nb - coalesce(t.nb, 0), 0)), 0)
          FROM attendues a LEFT JOIN trouvees t ON t.chaine = a.chaine AND t.parent = a.fil
             AND t.agent_id = a.specialiste) AS manquantes,
@@ -207,6 +245,23 @@ export async function compteurs(sql: SQL, entree: unknown) {
     lignes_titre_a_part: nombre(r.lignes_titre),
     entree_titre_a_part: r.titres_complets ? nombre(r.entree_titre) : null,
     sortie_titre_a_part: r.titres_complets ? nombre(r.sortie_titre) : null,
+    // Hors des sommes et de l'état, comme le titre. Leurs jetons ne sont relevés nulle part ici.
+    // Un routage sûr peut cacher une seconde requête : le modèle du déploiement après une erreur
+    // HTTP de ROUTER_MODEL. Le choix des outils et la relecture n'en font qu'une.
+    appels_annexes_sans_jetons: {
+      routage: {
+        surs: nombre(r.routage_surs),
+        incertains: nombre(r.routage_incertains),
+      },
+      choix_des_outils: {
+        surs: nombre(r.choix_surs),
+        incertains: nombre(r.choix_incertains),
+      },
+      relecture_automatique: {
+        surs: nombre(r.relecture_surs),
+        incertains: nombre(r.relecture_incertains),
+      },
+    },
     entree_observee:
       ecarts.lignes_ambigues || r.entree === null ? null : nombre(r.entree),
     sortie_observee:

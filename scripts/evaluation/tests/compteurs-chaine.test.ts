@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { SQL } from "bun";
 import { CHAINE_PROP } from "../../../shared/chaine";
 import { compteurs } from "../compteurs-chaine";
+import { ADMINISTRATEUR_UNIQUE } from "../mesures";
 
 const passage = {
   personne: "privé-personne",
@@ -533,3 +534,159 @@ for (const [cause, fin] of [
     expect(complet.entree_observee).toBe(50);
     expect(complet.sortie_observee).toBe(5);
   });
+
+async function registre(
+  evenement: string,
+  charge: unknown,
+  date = debut,
+  qui: string | null = personne,
+) {
+  await sql`INSERT INTO pg_temp.audit_events (actor_user_id, event_type, payload, created_at)
+    VALUES (${qui}, ${evenement}, ${JSON.stringify(charge)}::text::jsonb, ${date}::timestamptz)`;
+}
+
+function routage(
+  undecided: string | null,
+  via: { mention?: boolean; nom?: boolean } = {},
+) {
+  return {
+    chosen: "privé-collègue",
+    reason: "privé-raison",
+    fallback: undecided !== null,
+    viaMention: via.mention === true,
+    viaNameMatch: via.nom === true,
+    candidates: ["privé-collègue", "privé-autre"],
+    undecided,
+  };
+}
+
+function decision(review?: Record<string, unknown>) {
+  return {
+    decidedBy: "policy",
+    bot: "privé-chef",
+    tool: "privé-outil",
+    outcome: {
+      behaviour: "ask",
+      source: review ? "auto_review" : "default",
+      reason: "privé-motif",
+      ...(review
+        ? {
+            review: {
+              verdict: "needs_approval",
+              preApproved: false,
+              reason: "privé-motif",
+              ...review,
+            },
+          }
+        : {}),
+    },
+    call: { runId: racine.id, toolCallId: "privé-appel" },
+  };
+}
+
+test("les appels annexes sans jetons se comptent à part, sûrs ou incertains, sans changer la demande", async () => {
+  await execution(racine, [depart(racine), finMesuree(110)]);
+  await mesure(racine, 100, 10);
+  // Routage : le modèle a répondu (sûr), aucune requête (mention, nom, un seul collègue),
+  // ou l'appel a levé sans dire s'il était parti (incertain).
+  for (const undecided of [null, "unparsed", "off-roster", "unconfident"])
+    await registre("channel.routed", routage(undecided));
+  await registre("channel.routed", routage(null, { mention: true }));
+  await registre("channel.routed", routage(null, { nom: true }));
+  await registre("channel.routed", routage("one-candidate"));
+  await registre("channel.routed", routage("unreachable"));
+  await registre("channel.routed", { chosen: "privé-collègue" });
+  // Choix des outils, passe un.
+  for (const reason of [
+    "selected",
+    "nothing-chosen",
+    "under-floor",
+    "nothing-declared",
+    "unavailable",
+  ])
+    await registre("mcp.tools_discovered", {
+      bot: "privé-chef",
+      reason,
+      granted: 20,
+      offered: 20,
+      skills: [],
+    });
+  // Relecture automatique : lue, lue mais fermée sur un échec, ou aucune relecture.
+  await registre("approval.evaluated", decision({}));
+  await registre("approval.evaluated", decision({ failedClosed: true }));
+  await registre("approval.evaluated", decision());
+  await registre("approval.evaluated", { decidedBy: "policy" });
+  // Ni un tiers, ni avant ou après la période, ni un autre événement.
+  await registre("channel.routed", routage(null), debut, "tiers");
+  await registre(
+    "mcp.tools_discovered",
+    { reason: "selected" },
+    "2026-12-01T10:00:00Z",
+  );
+  await registre("approval.evaluated", decision({}), fin);
+  await registre("agent.handoff_offered", { reason: "selected" });
+
+  const r = await compteurs(sql, passage);
+  expect(r.appels_annexes_sans_jetons).toEqual({
+    routage: { surs: 4, incertains: 2 },
+    choix_des_outils: { surs: 2, incertains: 1 },
+    relecture_automatique: { surs: 1, incertains: 2 },
+  });
+  expect(r.executions).toBe(1);
+  expect(r.lignes).toBe(1);
+  expect(r.entree_observee).toBe(100);
+  expect(r.sortie_observee).toBe(10);
+  expect(r.ecarts.traces_hors_periode).toBe(0);
+  expect(r.etat).toBe("a_rapprocher_du_fournisseur");
+  expect(JSON.stringify(r)).not.toContain("privé-");
+});
+
+test("sans trace au registre, aucun appel annexe n'est compté, et le titre reste à part", async () => {
+  await execution(racine, [depart(racine), finMesuree(110)]);
+  await mesure(racine, 100, 10);
+  await mesure({ ...racine, id: "titre", agent: "channel.summary" }, 100, 5);
+  const r = await compteurs(sql, passage);
+  expect(r.appels_annexes_sans_jetons).toEqual({
+    routage: { surs: 0, incertains: 0 },
+    choix_des_outils: { surs: 0, incertains: 0 },
+    relecture_automatique: { surs: 0, incertains: 0 },
+  });
+  expect(r.lignes_titre_a_part).toBe(1);
+  expect(r.entree_observee).toBe(100);
+});
+
+test("sur une instance à administrateur unique, le routage inscrit sans personne lui revient, à lui seul", async () => {
+  const admin = {
+    ...passage,
+    personne: ADMINISTRATEUR_UNIQUE,
+    fil: "privé-fil-admin",
+  };
+  const premier = { fil: admin.fil, id: admin.execution, agent: "privé-chef" };
+  await sql`INSERT INTO pg_temp.local_threads (id, owner_id, messages)
+    VALUES (${admin.fil}, ${ADMINISTRATEUR_UNIQUE}, '[]')`;
+  await execution(premier, [depart(premier, autre), finMesuree(110)]);
+  await mesure(premier, 100, 10, "privé-modele", debut, ADMINISTRATEUR_UNIQUE);
+  await execution(racine, [depart(racine), finMesuree(110)]);
+  await mesure(racine, 100, 10);
+  // Ce que routing/service.ts écrit pour l'administrateur unique : aucune personne.
+  await registre("channel.routed", routage(null), debut, null);
+  await registre("channel.routed", routage("unreachable"), debut, null);
+  await registre("channel.routed", routage(null), fin, null);
+  // Les autres appels annexes portent toujours la personne : une ligne sans elle n'est à personne.
+  await registre("mcp.tools_discovered", { reason: "selected" }, debut, null);
+  await registre("approval.evaluated", decision({}), debut, null);
+
+  const r = await compteurs(sql, admin);
+  expect(r.appels_annexes_sans_jetons).toEqual({
+    routage: { surs: 1, incertains: 1 },
+    choix_des_outils: { surs: 0, incertains: 0 },
+    relecture_automatique: { surs: 0, incertains: 0 },
+  });
+  expect(r.entree_observee).toBe(100);
+  expect(r.etat).toBe("a_rapprocher_du_fournisseur");
+  const autrePersonne = await compteurs(sql, passage);
+  expect(autrePersonne.appels_annexes_sans_jetons.routage).toEqual({
+    surs: 0,
+    incertains: 0,
+  });
+});

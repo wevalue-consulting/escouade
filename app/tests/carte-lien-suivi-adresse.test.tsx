@@ -151,7 +151,7 @@ test("dans la conversation, la carte d'un lien suivi montre l'adresse qu'il ouvr
   serving([LIEN_SUIVI]);
   const view = draw(<InlineApproval approvalId="lien" fallback={null} />);
   await view.findByRole("region", { name: "Waiting for your approval" });
-  const details = view.getByRole("region", { name: "What it would send" });
+  const details = view.getByRole("region", { name: /^What it would send/ });
   expect(lines(details)).toEqual([{ label: "URL", value: ADRESSE }]);
   // Les poignées du clic ne sont pas des détails.
   expect(within(details).queryByText("e7")).toBeNull();
@@ -162,7 +162,7 @@ test("sur la page du collègue IA, la ligne d'un lien suivi montre l'adresse en 
   serving([LIEN_SUIVI]);
   const view = draw(<WaitingForYou agentId="researcher" />);
   await view.findByText("Researcher wants to open a page");
-  const details = view.getByRole("region", { name: "What it would send" });
+  const details = view.getByRole("region", { name: /^What it would send/ });
   expect(lines(details)).toEqual([{ label: "URL", value: ADRESSE }]);
 });
 
@@ -170,7 +170,7 @@ test("dans « Vous attendent », la ligne d'un lien suivi montre l'adresse en en
   serving([LIEN_SUIVI]);
   const view = draw(<BotNeedsYou agentId="researcher" />);
   await view.findByText("Open a page");
-  const details = view.getByRole("region", { name: "What it would send" });
+  const details = view.getByRole("region", { name: /^What it would send/ });
   expect(lines(details)).toEqual([{ label: "URL", value: ADRESSE }]);
 });
 
@@ -179,7 +179,7 @@ test("en français, sous le même intitulé qu'une navigation demandée par le m
   serving([LIEN_SUIVI]);
   const view = draw(<InlineApproval approvalId="lien" fallback={null} />);
   await view.findByRole("region", { name: "En attente de votre validation" });
-  const details = view.getByRole("region", { name: "Ce qui serait envoyé" });
+  const details = view.getByRole("region", { name: /^Ce qui serait envoyé/ });
   expect(lines(details)).toEqual([{ label: "URL", value: ADRESSE }]);
 });
 
@@ -187,7 +187,7 @@ test("une navigation demandée par le modèle montre son adresse une seule fois"
   serving([NAVIGATION_DEMANDEE]);
   const view = draw(<InlineApproval approvalId="navigation" fallback={null} />);
   await view.findByRole("region", { name: "Waiting for your approval" });
-  const details = view.getByRole("region", { name: "What it would send" });
+  const details = view.getByRole("region", { name: /^What it would send/ });
   expect(lines(details)).toEqual([{ label: "URL", value: NAVIGATION }]);
 });
 
@@ -195,6 +195,8 @@ test("un clic qui reste un clic ne montre pas l'adresse de la page déjà ouvert
   serving([CLIC]);
   const view = draw(<InlineApproval approvalId="clic" fallback={null} />);
   await view.findByRole("region", { name: "Waiting for your approval" });
-  expect(view.queryByRole("region", { name: "What it would send" })).toBeNull();
+  expect(
+    view.queryByRole("region", { name: /^What it would send/ }),
+  ).toBeNull();
   expect(view.container.textContent).not.toContain(PAGE_OUVERTE);
 });
