@@ -63,6 +63,7 @@ import {
   InlineApproval,
   type WorkbookWarning,
 } from "@/components/approvals/inline-approval";
+import { shownAnswers } from "@/components/approvals/question-notice";
 import {
   actionDuBilan,
   BilanActions,
@@ -2990,8 +2991,9 @@ const COLLEGUE_DU_SUJET = "\u0000collegue-du-sujet";
 function earlierItemsOf(messages: readonly Message[]) {
   let cached = earlierItems.get(messages);
   if (cached === undefined) {
+    // Escouade (#1464) : une réponse à une question n'y montre, comme ailleurs, que ce qui a été écrit.
     const items = groupToolSteps(
-      dropRepeatedAppCards(toVisibleChatItems(messages)),
+      dropRepeatedAppCards(toVisibleChatItems(shownAnswers(messages))),
       () => false,
     );
     const runs = prisesDeParole(items);

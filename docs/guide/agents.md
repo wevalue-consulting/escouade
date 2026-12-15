@@ -179,6 +179,11 @@ Dans un groupe, si le serveur refuse entre-temps votre message, son texte revien
 la suite que vous aviez commencée. Vérifiez le fil et relisez le texte avant de le renvoyer.
 En lecture seule, vous ne pouvez pas l'envoyer.
 
+**Votre réponse à une question** s'affiche dans le fil telle que vous l'avez écrite, juste après
+l'envoi comme après un rechargement, et dans un sujet précédent : la question est déjà au-dessus, à
+l'étape où le collègue IA l'a posée. Un questionnaire envoie une ligne par décision, sous son
+intitulé : « Texte à recopier : Ne crée rien. » (#1464).
+
 **Si la question change pendant la saisie** (#1125). Dans un fil ou un groupe,
 une actualisation de la même question conserve vos choix, votre texte et l'étape
 en cours. Un nouveau questionnaire commence à la première étape, sans reprendre
