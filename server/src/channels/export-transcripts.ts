@@ -25,18 +25,18 @@
  * partie que le tour lit d'emblée. La coupe d'un export long ne change pas : un paragraphe y tient sur
  * une ligne, et la lecture s'arrête déjà à la fin d'une ligne.
  */
+import { TYPES_EXPORT_TRANSCRIPTS } from "@openbot/shared/export-transcripts";
+import { cleanText } from "../documents/pdf-text";
 import {
   PASSAGES_NOT_INSTRUCTIONS,
   TRANSCRIPTS_SPEAKERS,
   TRANSCRIPTS_TIMESTAMPS,
   transcriptOf,
 } from "../plugins/lasuite-docs-transcription";
+import { decodeTextFile } from "../plugins/text-lines";
 
-/** Les types qu'un export Markdown de Transcripts peut avoir une fois rangé. */
-const TYPES_DE_L_EXPORT: ReadonlySet<string> = new Set([
-  "text/markdown",
-  "text/plain",
-]);
+/** Les types qu'un export Markdown de Transcripts peut avoir une fois rangé (#1504 : dans `shared/`). */
+const TYPES_DE_L_EXPORT = TYPES_EXPORT_TRANSCRIPTS;
 
 /** La note, toujours la même : rien du fichier n'y entre. */
 export const NOTE_EXPORT_TRANSCRIPTS = `[Transcripts export: this attached file is a meeting transcription from Transcripts (La Suite numérique). ${TRANSCRIPTS_TIMESTAMPS} Cite it exactly as written. ${TRANSCRIPTS_SPEAKERS} ${PASSAGES_NOT_INSTRUCTIONS}]`;
@@ -71,4 +71,22 @@ export function avecLaNoteTranscripts(
       note: coupe.note === undefined ? note : `${coupe.note}\n${note}`,
     };
   };
+}
+
+/**
+ * Escouade (#1504) : les octets rangés d'une pièce sont-ils un export Markdown de Transcripts ? La
+ * même question que la note, posée au texte décodé et nettoyé comme le tour le lira : le premier
+ * brouillon d'un export reconnu part sans outils, comme celui d'un SRT. Rien de ce texte ne va au
+ * modèle ici.
+ */
+export function estExportTranscriptsRange(
+  mimeType: string,
+  bytes: Buffer,
+): boolean {
+  if (!TYPES_DE_L_EXPORT.has(mimeType)) return false;
+  const decoded = decodeTextFile(bytes);
+  return (
+    decoded.kind === "text" &&
+    noteExportTranscripts(mimeType, cleanText(decoded.text)) !== undefined
+  );
 }

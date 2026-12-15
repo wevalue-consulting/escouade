@@ -2,7 +2,8 @@
 // Copyright (c) 2026 WeValue Consulting
 /**
  * Escouade (#1490) : les mutants de la note d'un export Markdown de Transcripts joint
- * (`server/src/channels/export-transcripts.ts`, et son appel dans `attachment-parts.ts`).
+ * (`server/src/channels/export-transcripts.ts`, et son appel dans `attachment-parts.ts`). Ses types
+ * vivent dans `shared/export-transcripts.ts` depuis #1504.
  *  - où va la note : après la pièce, hors de l'enveloppe, après la note de coupe, avec et sans
  *    l'outil qui relit la suite ;
  *  - ce qui ne la reçoit pas : un fichier qui n'est ni du Markdown ni du texte, une transcription
@@ -20,6 +21,8 @@ import { jouerLesMutants, type Mutant } from "./support/mutants";
 
 const EXPORT = "server/src/channels/export-transcripts.ts";
 const PARTS = "server/src/channels/attachment-parts.ts";
+/** #1504 : la règle de Transcripts et ses types, partagés avec le navigateur. */
+const PARTAGE = "shared/export-transcripts.ts";
 
 /** La pièce telle que le tour la reçoit, sans base. */
 const UNITE = "server/tests/export-transcripts.test.ts";
@@ -65,7 +68,7 @@ const MUTANTS: Mutant[] = [
   {
     name: "un export rangé en texte simple (un .txt, ou un .md que le poste n'a pas su typer) ne reçoit plus la note",
     group: "type",
-    file: EXPORT,
+    file: PARTAGE,
     from: '  "text/plain",\n',
     to: "",
     suites: [UNITE, TOUR],

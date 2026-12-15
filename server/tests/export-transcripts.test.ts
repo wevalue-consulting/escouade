@@ -15,11 +15,13 @@ import {
   MAX_EXTRACTED_CHARACTERS,
   SRT_MIME,
 } from "@openbot/shared/attachments";
+import { estExportTranscripts } from "@openbot/shared/export-transcripts";
 import {
   newInlineBudget,
   resolveAttachmentParts,
 } from "../src/channels/attachment-parts";
 import {
+  estExportTranscriptsRange,
   NOTE_EXPORT_TRANSCRIPTS,
   noteExportTranscripts,
 } from "../src/channels/export-transcripts";
@@ -389,5 +391,45 @@ describe("un export de Transcripts plus long que la partie lue d'emblée (#1490)
     expect(derniere).toMatch(
       /^\[Lines \d+ to \d+ were read, each one whole: the file ends there\.\]$/,
     );
+  });
+});
+
+describe("le premier brouillon reconnaît l'export rangé par ses octets (#1504)", () => {
+  const octets = (texte: string) => Buffer.from(texte, "utf8");
+  const exportComite = exportMarkdown("Comité", COMITE);
+
+  test("un export rangé en Markdown ou en texte simple est reconnu, un autre type non", () => {
+    expect(
+      estExportTranscriptsRange("text/markdown", octets(exportComite)),
+    ).toBe(true);
+    expect(estExportTranscriptsRange("text/plain", octets(exportComite))).toBe(
+      true,
+    );
+    expect(estExportTranscriptsRange("text/csv", octets(exportComite))).toBe(
+      false,
+    );
+    expect(estExportTranscriptsRange(SRT_MIME, octets(exportComite))).toBe(
+      false,
+    );
+  });
+
+  test("un Markdown ordinaire, un programme de journée ou un fichier vide ne le sont pas", () => {
+    for (const texte of [
+      "# Notes\n\nLe vote est reporté.",
+      "# Programme\n\n**09:00 · Accueil** Café.\n\n**10:00 · Séance** Vote.",
+      "",
+    ])
+      expect(estExportTranscriptsRange("text/markdown", octets(texte))).toBe(
+        false,
+      );
+  });
+
+  test("la règle est celle du navigateur, dans shared/", () => {
+    expect(estExportTranscripts(exportComite)).toBe(true);
+    expect(
+      estExportTranscripts(
+        "**09:00 · Accueil** Café.\n\n**10:00 · Séance** Vote.",
+      ),
+    ).toBe(false);
   });
 });

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 
+import { estExportTranscripts } from "@openbot/shared/export-transcripts";
 import { IconFile } from "@tabler/icons-react";
 import {
   createContext,
@@ -34,6 +35,7 @@ import {
   rechercherPassages,
   repere,
   type Source,
+  typeExport,
   verifierTranscription,
 } from "./transcription";
 
@@ -61,6 +63,9 @@ async function relire(
   if (!source || signal.aborted) return { erreur: "indisponible" } as const;
   const contenu = await lireTranscription(source, signal);
   if (contenu.erreur) return contenu;
+  // #1504. Un texte servi n'est relu que s'il est un export de Transcripts.
+  if (typeExport(source.type) && !estExportTranscripts(contenu.texte))
+    return { erreur: "indisponible" } as const;
   const { passages, incomplet, limiteModele } = passagesDuFichier(
     contenu.texte,
     source.type,
@@ -172,7 +177,10 @@ function Intervention({ passage }: { passage: Passage }) {
   return (
     <>
       <p className="text-xs font-medium tabular-nums [overflow-wrap:anywhere]">
-        {passage.debut} – {passage.fin}
+        {passage.fin === undefined
+          ? // #1504. Un export de Transcripts numérote ses interventions et ne donne que leur début.
+            `[${passage.numero}]${passage.debut ? ` ${passage.debut}` : ""}`
+          : `${passage.debut} – ${passage.fin}`}
       </p>
       <Paroles passage={passage} />
     </>
@@ -219,7 +227,9 @@ function Resultats({
       .map(({ voix, texte }) => (voix ? `${voix} : ${texte}` : texte))
       .join("\n\n");
     try {
-      await navigator.clipboard.writeText(`[${debut}] ${texte}`);
+      await navigator.clipboard.writeText(
+        debut ? `[${debut}] ${texte}` : texte,
+      );
       if (demande === tentative.current) signaler({ numero, succes: true });
     } catch {
       if (demande === tentative.current) signaler({ numero, succes: false });
@@ -476,6 +486,8 @@ export function RechercheTranscription({
   }, []);
 
   const incorrect = !!debut.trim() && !repere(debut);
+  // #1504. Le repère d'un export de Transcripts est un temps écoulé.
+  const exportMd = Boolean(source.type && typeExport(source.type));
   return (
     <>
       <form
@@ -507,7 +519,14 @@ export function RechercheTranscription({
               placeholder={t("Ex. 00:07", "E.g. 00:07")}
               spellCheck={false}
               aria-invalid={incorrect}
-              aria-describedby={incorrect ? `${id}-format` : undefined}
+              aria-describedby={
+                [
+                  exportMd ? `${id}-ecoule` : "",
+                  incorrect ? `${id}-format` : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ") || undefined
+              }
               value={debut}
               onChange={(e) => placer(e.target.value)}
             />
@@ -516,6 +535,14 @@ export function RechercheTranscription({
             {t("Rechercher", "Search")}
           </Button>
         </div>
+        {exportMd && (
+          <p id={`${id}-ecoule`} className="text-sm text-muted-foreground">
+            {t(
+              "Chaque repère indique le temps écoulé depuis le début de l'enregistrement, pas l'heure de la réunion.",
+              "Each timestamp is the time elapsed since the recording started, not the time of day.",
+            )}
+          </p>
+        )}
         {incorrect && (
           <p id={`${id}-format`}>
             {t(

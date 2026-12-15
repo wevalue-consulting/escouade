@@ -229,8 +229,27 @@ const longue = `${srt}${Array.from(
   (_, index) =>
     `\n\n${index + 2}\n00:${String(Math.floor(index / 10) % 60).padStart(2, "0")}:00,000 --> 00:${String(Math.floor(index / 10) % 60).padStart(2, "0")}:05,000\nLe comité examine la mesure ${index + 2} et note la suite à donner, sans rien décider.`,
 ).join("")}\n`;
+/**
+ * #1504. Un export Markdown de Transcripts, au format exact de `buildTranscriptMarkdown` : son premier
+ * brouillon part sans outils, joint en `.md` comme en `.txt`. Un programme de journée, aux heures en
+ * gras, n'en est pas un : son tour garde ses outils.
+ */
+const exportTranscripts = [
+  "# Conseil du 12 mars",
+  "**00:05 · Participant 1** Bonjour à tous.",
+  "**01:27 · Participant 2** Le vote est reporté.",
+  "**01:02:03 · Participant 1** Merci, la séance est levée.",
+].join("\n\n");
+const programme = [
+  "# Programme",
+  "**09:00 · Accueil** Café.",
+  "**10:00 · Séance** Le vote est reporté.",
+].join("\n\n");
 for (const [nom, contenu, texte, brouillon, voie] of [
   ["conseil.vtt", vtt, MINUTES_REQUEST_FR, true],
+  ["conseil.md", exportTranscripts, MINUTES_REQUEST_FR, true],
+  ["conseil.txt", exportTranscripts, MINUTES_REQUEST_EN, true],
+  ["programme.md", programme, MINUTES_REQUEST_FR, false],
   ["conseil.srt", srt, MINUTES_REQUEST_EN, true],
   // #1292. Un onglet ouvert avant la mise à jour insère encore l'ancienne demande.
   ["ancien.vtt", vtt, PREVIOUS_MINUTES_REQUESTS[0] ?? "", true],
@@ -250,7 +269,12 @@ for (const [nom, contenu, texte, brouillon, voie] of [
     const { owner, other, bot, send } = await setup();
     const response = await send(owner, (form) => {
       form.set("text", texte);
-      form.set("file", new File([contenu], nom, { type: "text/plain" }));
+      form.set(
+        "file",
+        new File([contenu], nom, {
+          type: nom.endsWith(".md") ? "text/markdown" : "text/plain",
+        }),
+      );
     });
     expect(response.status).toBe(201);
     const { channelId } = (await response.json()) as { channelId: string };
