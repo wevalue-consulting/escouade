@@ -1729,6 +1729,14 @@ refus ou un échec, une phrase, par exemple « Subventions est en pause : il n'a
 Elle montre aussi chaque étape du spécialiste, en lecture seule, telle qu'il l'a faite dans son
 propre fil.
 
+**Un collègue IA qu'il ne peut pas consulter.** Si votre demande nomme un collègue IA qui n'est pas
+parmi ceux qu'il peut solliciter, la carte dit **Refusée** : « Ce collègue IA ne fait pas partie de
+ceux qu'Assistant général peut consulter. » Il répond alors sans lui et vous le dit. Ce refus ne dit
+pas que ce collègue n'existe pas : ne le recréez pas, un second collègue du même nom ne ferait que
+s'ajouter au premier. S'il est dans votre liste de collègues IA, écrivez-lui directement ; sinon, un
+administrateur peut l'ajouter à ceux que ce collègue IA peut solliciter. Il reconnaît un collègue par
+son nom affiché comme par son identifiant : « Rédaction » vaut `redaction` (#1452).
+
 **Ce qu'un spécialiste consulté peut faire.** Lire, pour vous, avec ses propres applications : les
 lectures de ses applications, votre mémoire, la recherche parmi ses outils. Il n'écrit rien,
 n'envoie rien, n'utilise pas son ordinateur, ne cherche pas sur le web et ne consulte personne.

@@ -328,11 +328,24 @@ export function avecLaDescriptionPourConsulter<T extends GrantedTool>(
 /** Ce que lisent le modèle (après `Refused.` pour un refus) et la personne, sur la carte. */
 export type DeuxTextes = { modele: string; personne: string };
 
-/** Ceux qu'il peut consulter, en noms et identifiants, pour un refus ; la phrase vide sinon. */
+/**
+ * Escouade (#1452) : ce que le refus hors de l'équipe dit de faire sans ce collègue. Le refus ne dit
+ * pas s'il existe : un collègue que la personne ne voit pas, ou que ses droits `bot` ne lui ouvrent
+ * pas, reçoit le même. Sans cette phrase, le modèle concluait qu'il n'existait pas et conseillait de
+ * le créer, donc un homonyme.
+ */
+const SANS_LUI =
+  "réponds sans lui et dis-le, sans conclure qu'il n'existe pas ni proposer de le créer.";
+const SANS_LUI_EN_TETE = SANS_LUI.charAt(0).toUpperCase() + SANS_LUI.slice(1);
+
+/**
+ * Ceux qu'il peut consulter, en noms et identifiants, puis quoi faire sans lui ; la phrase vide
+ * sinon. Escouade (#1452) : relancer avec l'identifiant, pour celui qui visait l'un d'eux.
+ */
 function nommee(equipe: readonly Coequipier[]): string {
   return equipe.length > 0
-    ? `Tu peux consulter : ${equipe.map((membre) => `${membre.name} (${membre.id})`).join(", ")}.`
-    : PERSONNE_N_EST_CONSULTABLE;
+    ? `Tu peux consulter : ${equipe.map((membre) => `${membre.name} (${membre.id})`).join(", ")}. Si tu visais l'un d'eux, relance avec son identifiant. Sinon, ${SANS_LUI}`
+    : [PERSONNE_N_EST_CONSULTABLE, SANS_LUI_EN_TETE].join(" ");
 }
 
 /**
@@ -453,6 +466,28 @@ export type Verdict =
   | { ok: true; collegue: Coequipier }
   | { ok: false; refus: DeuxTextes };
 
+/** Un identifiant ou un nom, pour les comparer : sans espaces autour, sans casse, accents composés. */
+function cle(texte: string): string {
+  return texte.normalize("NFC").trim().toLocaleLowerCase("fr");
+}
+
+/**
+ * Le collègue que désigne `colleague` : par son identifiant d'abord, sinon par son nom affiché,
+ * quand un seul le porte. Escouade (#1452) : le modèle passe parfois « Rédaction » pour `redaction`.
+ * `membres` ne contient que des collègues que la personne voit et que ses droits ouvrent : les
+ * reconnaître aussi par leur nom ne révèle personne.
+ */
+function designe(
+  membres: readonly Coequipier[],
+  colleague: string,
+): Coequipier | undefined {
+  const voulu = cle(colleague);
+  const parId = membres.find((candidat) => cle(candidat.id) === voulu);
+  if (parId) return parId;
+  const parNom = membres.filter((candidat) => cle(candidat.name) === voulu);
+  return parNom.length === 1 ? parNom[0] : undefined;
+}
+
 /**
  * Peut-il consulter ce collègue, maintenant. Dans l'ordre : ceux qu'il peut consulter (demandeur
  * intégré, droit `bot`, collègue qui existe et que la personne voit, lus par `equipe`), un collègue
@@ -464,10 +499,7 @@ export function verdictDeConsultation(
   equipe: Equipe,
   colleague: string,
 ): Verdict {
-  const voulu = colleague.trim().toLowerCase();
-  const membre = equipe.membres.find(
-    (candidat) => candidat.id.toLowerCase() === voulu,
-  );
+  const membre = designe(equipe.membres, colleague);
   if (!membre)
     return {
       ok: false,

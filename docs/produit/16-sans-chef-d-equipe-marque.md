@@ -195,11 +195,22 @@ Non-objectifs :
 
   ```text
   Modèle : Consultation refusée : « <identifiant> » ne fait pas partie des collègues IA que tu peux
-  consulter. Tu peux consulter : <Nom> (<identifiant>), … .
+  consulter. Tu peux consulter : <Nom> (<identifiant>), … . Si tu visais l'un d'eux, relance avec son
+  identifiant. Sinon, réponds sans lui et dis-le, sans conclure qu'il n'existe pas ni proposer de le
+  créer.
   Personne : Ce collègue IA ne fait pas partie de ceux que <Nom> peut consulter.
   ```
 
-  Sans aucun collègue consultable, la liste est remplacée par la phrase vide ci-dessous.
+  Sans aucun collègue consultable, la liste et la relance sont remplacées par la phrase vide
+  ci-dessous, et la suite commence par « Réponds sans lui ».
+
+  Escouade (#1452) : les deux dernières phrases du modèle viennent d'un essai sur l'instance pilote.
+  Sans elles, le modèle concluait d'un refus que le collègue n'existait pas, et conseillait de le
+  créer avec Dr Éclosion : un homonyme. Le refus ne dit toujours pas si le collègue existe, ni ne
+  conseille de lui écrire, pour un collègue que la personne ne voit pas comme pour les autres. Le
+  verdict reconnaît aussi un collègue par son nom affiché, quand un seul de ceux qu'il peut consulter
+  le porte : le modèle passait « Rédaction » pour `redaction`, et la carte montrait un refus puis la
+  réponse.
 - **La section du prompt** (question 7) est donnée à tout collègue intégré qui a au moins un droit
   `bot`, compté avant le filtre de visibilité et de pause. Elle s'appelle `consultation` au
   lieu de `team_lead`, à la même place. Ses trois premières lignes changent ; la méthode
