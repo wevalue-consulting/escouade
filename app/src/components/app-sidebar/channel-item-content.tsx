@@ -54,8 +54,12 @@ export function ChannelItemContent({
       </div>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5">
+          {/*
+           * Escouade (#1456) : `relative`, pour que le texte masqué qui suit le nom (`ColleagueKind`,
+           * en position absolue) soit coupé avec le nom tronqué, sans faire défiler en largeur.
+           */}
           <span
-            className={`min-w-0 flex-1 truncate ${emphasis === "agent" ? primaryText : secondaryText}`}
+            className={`relative min-w-0 flex-1 truncate ${emphasis === "agent" ? primaryText : secondaryText}`}
             title={libelle}
           >
             {libelle}

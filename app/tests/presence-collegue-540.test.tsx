@@ -748,6 +748,34 @@ describe("en groupe, chaque réponse dit qui répond", () => {
     ).toHaveLength(3);
   });
 
+  /*
+   * Escouade (#1456) : un collègue IA qui n'est plus dans le groupe répond sous « Un collègue IA qui
+   * n'est plus là », qui le dit déjà : pas de « , collègue IA » après, même quand l'auteur change.
+   */
+  test("#1456 : « Un collègue IA qui n'est plus là » ne redit pas « collègue IA »", async () => {
+    groupe = [
+      ligne("m-1", null, "Préparez le conseil de jeudi."),
+      ligne("m-1:parti", "parti", "J'avais commencé l'ordre du jour."),
+      ligne("m-1:redaction", REDACTION.id, "L'ordre du jour est prêt."),
+    ];
+    const view = dessiner(client(), () => <GroupChat channelId={GROUPE} />);
+    await view.findByText("L'ordre du jour est prêt.");
+
+    const enTete = (texte: string) =>
+      view
+        .getByText(texte)
+        .closest("[data-speaker]")
+        ?.querySelector('[data-slot="speaker"]') as HTMLElement;
+    await waitFor(() =>
+      expect(enTete("L'ordre du jour est prêt.")?.textContent).toBe(
+        `${REDACTION.name}, collègue IA`,
+      ),
+    );
+    const parti = enTete("J'avais commencé l'ordre du jour.");
+    expect(parti.textContent).toBe("Un collègue IA qui n'est plus là");
+    expect(parti.querySelector('[data-slot="colleague-kind"]')).toBeNull();
+  });
+
   test("une question après avoir travaillé : ni « a fini », ni « attend votre validation »", async () => {
     groupe = [
       ligne("m-1", null, "Préparez le conseil de jeudi."),

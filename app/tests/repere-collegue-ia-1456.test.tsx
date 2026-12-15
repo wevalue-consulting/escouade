@@ -74,10 +74,9 @@ test("la règle : la première ligne de qui répond, puis chaque changement d'au
     reperesCollegueIA([{ id: "a9", auteur: "jordan" }], "jordan").ids.size,
   ).toBe(0);
   // Un fil sans ligne de qui répond : rien à dire, et pas d'auteur.
-  expect(reperesCollegueIA([{ id: "u1", auteur: null }])).toEqual({
-    ids: new Set(),
-    dernier: undefined,
-  });
+  const vide = reperesCollegueIA([{ id: "u1", auteur: null }]);
+  expect(vide.ids.size).toBe(0);
+  expect(vide.dernier).toBeUndefined();
 });
 
 test("en tête-à-tête, l'auteur d'une ligne : le collègue IA où il prend la parole, l'autre sur sa réponse", () => {

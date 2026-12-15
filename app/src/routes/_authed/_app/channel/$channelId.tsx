@@ -210,7 +210,8 @@ function RouteComponent() {
               </motion.div>
               <motion.span
                 animate={{ opacity: 1, transform: "translateY(0px)" }}
-                className="min-w-0 text-sm tracking-tight truncate"
+                // `relative` : le texte masqué (`ColleagueKind`) est coupé avec le nom tronqué (#1456).
+                className="relative min-w-0 text-sm tracking-tight truncate"
                 initial={
                   prefersReducedMotion
                     ? false

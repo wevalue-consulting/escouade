@@ -97,7 +97,8 @@ function RouteComponent() {
           ) : null}
           <span
             className={cn(
-              "min-w-0 text-sm tracking-tight truncate",
+              // `relative` : le texte masqué (`ColleagueKind`) est coupé avec le nom tronqué (#1456).
+              "relative min-w-0 text-sm tracking-tight truncate",
               agentId ? null : "text-muted-foreground",
             )}
           >

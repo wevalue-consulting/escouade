@@ -84,7 +84,8 @@ export function SpeakerHeader({
           state={state}
         />
       </span>
-      <span className="min-w-0 truncate font-medium text-foreground">
+      {/* `relative` : le texte masqué (`ColleagueKind`) est coupé avec le nom tronqué (#1456). */}
+      <span className="relative min-w-0 truncate font-medium text-foreground">
         {name}
         {ditCollegueIA ? <ColleagueKind /> : null}
         {detail}
