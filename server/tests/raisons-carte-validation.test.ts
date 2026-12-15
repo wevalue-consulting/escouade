@@ -271,6 +271,46 @@ describe("la raison d'une carte porte son identifiant", () => {
     expect(outcome.reasonId).toBeUndefined();
   });
 
+  /*
+   * Escouade (#1006) : une combinaison de touches que la porte ne sait pas lire (`Tab+Enter`), dont
+   * l'élément qui reçoit les touches après la première n'est pas connu.
+   */
+  const tabEntree = candidate({
+    toolRef: "computer_key",
+    scope: "mail.example.org",
+    args: { key: "Tab+Enter" },
+    target: { pageUrl: "https://mail.example.org/" },
+  });
+
+  test("une combinaison de touches dont l'élément est inconnu", async () => {
+    expect(await decideAction({ ...base, candidate: tabEntree })).toMatchObject(
+      {
+        behaviour: "ask",
+        kind: "sending",
+        closed: true,
+        reason:
+          "Sending something to other people asks you every time. This key combination presses its keys one after another, and the element that receives them after the first one isn't known.",
+        reasonId: "key_element_unknown",
+      },
+    );
+  });
+
+  test("la même combinaison, quand l'élément inconnu pourrait être une catégorie laissée à la personne", async () => {
+    expect(
+      await decideAction({
+        ...base,
+        candidate: tabEntree,
+        actionKinds: { payments: "hand_off" },
+      }),
+    ).toMatchObject({
+      behaviour: "hand_off",
+      kind: "payments",
+      reason:
+        "This key combination presses its keys one after another, and the element that receives them after the first one isn't known. It could be paying, buying or moving money, which your admin set to be yours to do.",
+      reasonId: "key_element_unknown_yours",
+    });
+  });
+
   test("chaque identifiant posé est dans la liste partagée avec l'interface", () => {
     // Le type l'exige déjà ; la liste ne garde pas de doublon, qu'une table indexée écraserait.
     expect(new Set(APPROVAL_REASON_IDS).size).toBe(APPROVAL_REASON_IDS.length);

@@ -86,6 +86,14 @@
  * les autres, qui le lisent comme avant, laissent tel quel ({@link stable}) : il ne fait qu'ajouter
  * des masques au texte qu'ils rendaient.
  *
+ * Escouade (#928) : trois formes qui n'ont pas de nom de secret devant elles, ou pas de
+ * séparateur. Un nom de mot de passe suivi de sa valeur après un blanc (« MDP hunter2-Secret »,
+ * `PASSWORD 'hunter2'`, {@link masquerApresUnBlanc}), une clé secrète d'AWS nue
+ * ({@link masquerLesClesNues}) et un numéro de carte de paiement à la clé de Luhn juste
+ * ({@link masquerLesCartes}). Ils ne lisent qu'un texte que les masques d'avant laissent tel quel
+ * ({@link masquerLesFormesNues}, {@link stable}) : le texte de `main` est atteint d'abord, et ils
+ * n'y ajoutent que des `[private value]` (revue de la PR 1545).
+ *
  * Le masque est idempotent par construction (#818) : il se repasse jusqu'à ce que le texte ne
  * change plus ({@link masquerLesSecrets}). Il reste linéaire. Le masque du registre et le refus
  * avant la carte lisent ce même repérage.
@@ -2605,6 +2613,181 @@ export function masquerLesPhrases(
 }
 
 /**
+ * Escouade (#928) : un nom de mot de passe, au singulier, suivi de sa valeur après un blanc, sans
+ * verbe, `:` ni `=` : « MDP hunter2-Secret », « mot de passe Xyz123 », `PASSWORD 'hunter2'` (SQL).
+ * Les noms sont ceux d'une phrase française ({@link NOMS_FRANCAIS_DANS_UNE_PHRASE}), et `password`,
+ * `passphrase` et `passcode`. Ni `pwd` ni `passwd`, qui sont aussi des commandes. Un tiret ou une
+ * lettre collés au nom en font un autre mot (« password-protected », « passwords »). Le groupe 1
+ * est le guillemet qui ouvre la valeur, s'il y en a un.
+ */
+const NOM_PUIS_UN_BLANC = new RegExp(
+  `(?<![\\p{L}\\p{N}_-])(?:${NOMS_FRANCAIS_DANS_UNE_PHRASE}|password|passphrase|passcode)(?![\\p{L}\\p{N}_-])${BLANCS}+([«“"'‘]${BLANCS}*)?`,
+  "giu",
+);
+/** Escouade (#928) : un signe de mot de passe, après le premier signe du mot (« P@ss », « a#1 »). */
+const SIGNE_DANS_LE_MOT = /.[!@#$%^&*+=?~|]/u;
+/** Escouade (#928) : une lettre ou un chiffre, de n'importe quelle écriture. */
+const LETTRE_OU_CHIFFRE = /[\p{L}\p{N}]/u;
+/** Escouade (#928) : un chiffre, de n'importe quelle écriture. */
+const CHIFFRE = /\p{N}/u;
+/**
+ * Escouade (#928) : quatre chiffres ou plus, et rien d'autre (un code, « MDP 1234 »), sauf une
+ * année (« mot de passe 2026 de la DSI »).
+ */
+const CHIFFRES_SEULS = /^(?!(?:19|20)\d\d$)\p{N}{4,}$/u;
+/**
+ * Escouade (#928, revue de la PR 1545) : la longueur, au moins, d'un mot de passe fait de lettres et
+ * de chiffres ou de signes. Plus court, c'est le plus souvent un nom : « M365 », « WPA2 », « 2FA »,
+ * « v2 ».
+ */
+const LONGUEUR_D_UN_MOT_DE_PASSE = 6;
+/**
+ * Escouade (#928, revue de la PR 1545) : des noms courants qui ont la forme d'un mot de passe, en
+ * minuscules : « le mot de passe Office365 expire », `password SHA256 hash`.
+ */
+const NOMS_QUI_EN_ONT_LA_FORME = new Set([
+  "office365",
+  "microsoft365",
+  "sha256",
+  "sha384",
+  "sha512",
+  "base64",
+  "windows10",
+  "windows11",
+  "wpa2-psk",
+  "wpa3-sae",
+]);
+
+/**
+ * Escouade (#928) : vrai quand le mot qui suit un nom de mot de passe, sans verbe ni séparateur, a
+ * la forme d'un mot de passe. Il mêle une lettre et un chiffre (« hunter2-Secret », « Xyz123 »), ou
+ * porte un signe de mot de passe après son premier signe (« P@ssword »), sur six signes au moins
+ * ({@link LONGUEUR_D_UN_MOT_DE_PASSE}) et hors d'un nom courant ({@link NOMS_QUI_EN_ONT_LA_FORME}) ;
+ * ou il n'a que des chiffres, quatre au moins, sans être une année (« 1234 »,
+ * {@link CHIFFRES_SEULS}). Les mots qui ne l'ont pas restent lisibles : « MDP oublié », « mot de
+ * passe incorrect », `password reset`, `password manager`, « mot de passe 8 caractères »,
+ * `password && ls`, « mot de passe M365 », « Office365 », « 2FA », « WPA2 », `v2`, « mot de passe
+ * 2026 ». Un mot de passe fait de mots seuls (« MDP Soleil ») aussi : le masque ne peut pas le
+ * distinguer d'un mot de la phrase.
+ */
+function formeDUnMotDePasse(mot: string): boolean {
+  if (CHIFFRES_SEULS.test(mot)) return true;
+  if (
+    Array.from(mot).length < LONGUEUR_D_UN_MOT_DE_PASSE ||
+    NOMS_QUI_EN_ONT_LA_FORME.has(mot.toLowerCase())
+  )
+    return false;
+  if (LETTRE.test(mot) && CHIFFRE.test(mot)) return true;
+  return LETTRE_OU_CHIFFRE.test(mot) && SIGNE_DANS_LE_MOT.test(mot);
+}
+
+/**
+ * Escouade (#928, revue de la PR 1545) : vrai quand une valeur entre guillemets n'est faite que de
+ * mots courants ({@link MOTS_COURANTS}) : « Choisissez un mot de passe « fort » », `mot de passe
+ * "robuste" exigé`. Une autre est masquée, quelle qu'elle soit (`PASSWORD 'hunter2'`, « Soleil »).
+ */
+function motsCourantsSeuls(valeur: string): boolean {
+  const mots = valeur
+    .toLowerCase()
+    .split(/[\s,.;:!?]+/u)
+    .filter((mot) => mot !== "");
+  return mots.length > 0 && mots.every((mot) => MOTS_COURANTS.has(mot));
+}
+
+/** Escouade (#928) : un mot sans blanc ni guillemet, lu d'un coup. */
+const MOT_SANS_GUILLEMET = /[^\s"'`«»“”‘’]+/y;
+/** Escouade (#928) : ce qui peut suivre une valeur, ou le guillemet qui la ferme : un blanc ou un fermant. */
+const APRES_UNE_VALEUR = /[\s;,.!?)\]}»”’]/;
+/** Escouade (#928) : la longueur d'une valeur entre guillemets, au plus, sur sa ligne. */
+const LONGUEUR_D_UNE_VALEUR = 200;
+
+/**
+ * Escouade (#928) : la fin de la valeur qui commence à `debut`, ou -1 quand elle n'a pas une forme
+ * simple. Après un guillemet ouvrant, jusqu'au guillemet qui le ferme, sur la même ligne, à
+ * {@link LONGUEUR_D_UNE_VALEUR} signes au plus, suivi d'un blanc, d'un fermant ou de la fin du
+ * texte. Sans guillemet, un mot sans blanc ni guillemet ({@link MOT_SANS_GUILLEMET}), suivi de
+ * même. Une autre valeur (« MDP P@ss'word1 », `password 'abc'def`) n'est pas lue : le masque n'en
+ * prendrait qu'un morceau.
+ */
+function finDUneValeurSimple(
+  texte: string,
+  debut: number,
+  fermant: string,
+): number {
+  let fin = -1;
+  if (fermant) {
+    const limite = Math.min(texte.length, debut + LONGUEUR_D_UNE_VALEUR);
+    for (let i = debut; i < limite; i++) {
+      const car = texte.charAt(i);
+      if (car === "\n") return -1;
+      if (car === fermant) {
+        fin = i;
+        break;
+      }
+    }
+    if (fin <= debut) return -1;
+  } else {
+    MOT_SANS_GUILLEMET.lastIndex = debut;
+    if (!MOT_SANS_GUILLEMET.test(texte)) return -1;
+    fin = MOT_SANS_GUILLEMET.lastIndex;
+  }
+  const suivant = texte.charAt(fermant ? fin + 1 : fin);
+  return suivant === "" || APRES_UNE_VALEUR.test(suivant) ? fin : -1;
+}
+
+/**
+ * Escouade (#928) : la valeur qui suit un nom de mot de passe après un blanc, sans verbe, `:` ni `=`
+ * ({@link NOM_PUIS_UN_BLANC}), que {@link masquerLesPhrases} et {@link masquerApresUnNom} ne lisent
+ * pas : « MDP hunter2-Secret » restait lisible, quand « MDP : hunter2 » et « le MDP est hunter2 »
+ * étaient masqués. Une valeur entre guillemets est masquée sauf si elle n'est faite que de mots
+ * courants (`WITH PASSWORD 'hunter2'`, mais pas « un mot de passe « fort » »,
+ * {@link motsCourantsSeuls}) ; sans guillemet, seulement si elle a la forme d'un mot de passe
+ * ({@link formeDUnMotDePasse}). La valeur a une forme simple ({@link finDUneValeurSimple}), et ne
+ * porte pas déjà un masque. Une forme permise passe (`password $DB_PASSWORD`), comme dans une
+ * phrase ; sans `formesPermises`, elle ne passe pas. La ponctuation qui finit un mot reste lisible
+ * (« MDP hunter2. »).
+ */
+export function masquerApresUnBlanc(
+  texte: string,
+  formesPermises = true,
+): string {
+  let rendu = "";
+  let copie = 0;
+  const finDuReste = restesSansSecret(texte);
+  for (const trouve of texte.matchAll(NOM_PUIS_UN_BLANC)) {
+    if (trouve.index < copie) continue;
+    const guillemet = trouve[1];
+    const debut = trouve.index + trouve[0].length;
+    const fermant = guillemet
+      ? (GUILLEMETS_FERMANTS[guillemet.trim()] ?? "")
+      : "";
+    if (texte.startsWith(MASQUE, debut)) continue;
+    const fin = finDUneValeurSimple(texte, debut, fermant);
+    // Une valeur qui porte un masque, ou dans laquelle il commence (« x1[private value] »).
+    if (fin === -1 || texte.slice(debut, fin + MASQUE.length).includes(MASQUE))
+      continue;
+    // Entre guillemets, les blancs avant le fermant restent (« « hunter2 » ») ; sans guillemet, la
+    // ponctuation qui finit le mot (« MDP hunter2. »).
+    let finDuMot = fin;
+    while (
+      finDuMot > debut &&
+      (guillemet
+        ? /\s/.test(texte.charAt(finDuMot - 1))
+        : PONCTUATION_DE_FIN.includes(texte.charAt(finDuMot - 1)))
+    )
+      finDuMot--;
+    if (finDuMot === debut) continue;
+    const valeur = texte.slice(debut, finDuMot);
+    if (guillemet ? motsCourantsSeuls(valeur) : !formeDUnMotDePasse(valeur))
+      continue;
+    if (formesPermises && finDuReste(debut, false) !== -1) continue;
+    rendu += `${texte.slice(copie, debut)}${MASQUE}`;
+    copie = finDuMot;
+  }
+  return rendu + texte.slice(copie);
+}
+
+/**
  * Une balise ouvrante : son nom (groupe 1), ses attributs, puis `>`. Les attributs sont bornés :
  * chaque balise se lit en un temps borné, et le masque reste linéaire. Escouade (#891, revue de la
  * PR 896) : les attributs peuvent aller à la ligne, comme dans une transformation de `Web.config`
@@ -2928,6 +3111,158 @@ export function masquerLesJetons(texte: string): string {
   return rendu + texte.slice(copie);
 }
 
+/** Escouade (#928) : ce qui sépare les groupes d'un numéro de carte : une espace, insécable ou non, ou un tiret. */
+const SEPARATEUR_DE_CARTE = "[ \\u00a0\\u202f-]";
+/**
+ * Escouade (#928) : ce qui, avant un nombre, en fait la suite d'un plus long : un chiffre puis un
+ * séparateur de groupes, un point ou une virgule (un IBAN, un numéro de téléphone, une décimale).
+ */
+const SUITE_D_UN_NOMBRE = "[ \\u00a0\\u202f.,-]";
+/**
+ * Escouade (#928) : un numéro qui a la forme d'une carte de paiement. Seize chiffres, d'un bloc ou en
+ * quatre groupes de quatre (Visa, Mastercard, CB, Discover, JCB, UnionPay), ou quinze, d'un bloc ou
+ * en groupes de quatre, six et cinq (American Express). Ni une lettre, ni un chiffre, ni `_` collés.
+ * Avant lui, aucun chiffre suivi d'un séparateur, d'un point ou d'une virgule : la suite d'un IBAN
+ * (`FR76 3000 6000 0112 3456 7890 189`), d'un UUID ou d'une décimale (`0.4970101234567896`) n'est pas
+ * une carte. Après lui, ni une décimale, ni, pour un numéro groupé, un autre groupe de quatre
+ * chiffres (`4970 1012 3456 7893 1234` est un plus long nombre). Une date d'expiration ou un
+ * cryptogramme peuvent le suivre (revue de la PR 1545) : `4970 1012 3456 7893 12/27 123`,
+ * `4970101234567893 0927 123`. Le SIRET (quatorze chiffres) n'est pas une carte : il a lui aussi
+ * une clé de Luhn. Le reste se vérifie au numéro ({@link numeroDeCarte}).
+ */
+const NUMERO_DE_CARTE = new RegExp(
+  `(?<![\\p{L}\\p{N}_])(?<!\\p{N}${SUITE_D_UN_NOMBRE})(?:\\d{16}|\\d{15}|\\d{4}(?:${SEPARATEUR_DE_CARTE}\\d{4}){3}(?!${SEPARATEUR_DE_CARTE}\\p{N}{4})|\\d{4}${SEPARATEUR_DE_CARTE}\\d{6}${SEPARATEUR_DE_CARTE}\\d{5}(?!${SEPARATEUR_DE_CARTE}\\p{N}{4}))(?![\\p{L}\\p{N}_])(?![.,]\\p{N})`,
+  "gu",
+);
+/**
+ * Escouade (#928) : le début d'un numéro de carte de seize chiffres : 4 (Visa, CB), 5 (Mastercard,
+ * Maestro), 6 (Discover, UnionPay, Maestro), 2221 à 2720 (Mastercard) ou 35 (JCB). Un numéro de
+ * dossier qui commence par une année (« 2026 0012 … ») n'en est pas un.
+ */
+const DEBUT_D_UNE_CARTE =
+  /^(?:[456]|35|2(?:22[1-9]|2[3-9]\d|[3-6]\d\d|7[01]\d|720))/;
+/** Escouade (#928) : le début d'un numéro d'American Express, de quinze chiffres : 34 ou 37. */
+const DEBUT_D_UNE_CARTE_AMEX = /^3[47]/;
+
+/** Escouade (#928) : vrai quand la clé de Luhn de ces chiffres est juste. */
+function cleDeLuhn(chiffres: string): boolean {
+  let somme = 0;
+  for (let rang = 0; rang < chiffres.length; rang++) {
+    let chiffre = chiffres.charCodeAt(chiffres.length - 1 - rang) - 48;
+    if (rang % 2 === 1) {
+      chiffre *= 2;
+      if (chiffre > 9) chiffre -= 9;
+    }
+    somme += chiffre;
+  }
+  return somme % 10 === 0;
+}
+
+/**
+ * Escouade (#928) : vrai quand ce numéro, à la forme d'une carte ({@link NUMERO_DE_CARTE}), en est
+ * une : il commence comme une carte de sa longueur ({@link DEBUT_D_UNE_CARTE},
+ * {@link DEBUT_D_UNE_CARTE_AMEX}), et sa clé de Luhn est juste ({@link cleDeLuhn}). Un numéro de
+ * seize chiffres pris au hasard a une chance sur dix d'avoir une clé juste : le début de la carte
+ * écarte ceux qui commencent par 0, 1, 7, 8, 9, une année, et la plupart de ceux qui commencent par
+ * 2 ou 3.
+ */
+function numeroDeCarte(numero: string): boolean {
+  const chiffres = numero.replace(/\D/g, "");
+  const debut =
+    chiffres.length === 15 ? DEBUT_D_UNE_CARTE_AMEX : DEBUT_D_UNE_CARTE;
+  return debut.test(chiffres) && cleDeLuhn(chiffres);
+}
+
+/**
+ * Escouade (#928, revue de la PR 1545) : un masque suivi des trois derniers groupes d'un numéro de
+ * carte (trois de quatre chiffres, ou six puis cinq). Le masque d'un nom suivi de `:` ou d'une
+ * phrase (« password: 4970 1012 3456 7893 », « mon mot de passe est 4970 … ») ne prend que le
+ * premier groupe, comme sur `main` : la suite se masque avec lui. Le texte porte déjà un masque, il
+ * est déjà refusé : rien n'est refusé en plus.
+ */
+const RESTE_D_UNE_CARTE = new RegExp(
+  `\\[private value\\](?:(?:${SEPARATEUR_DE_CARTE}\\d{4}){3}|${SEPARATEUR_DE_CARTE}\\d{6}${SEPARATEUR_DE_CARTE}\\d{5})(?![\\p{L}\\p{N}_])(?!${SEPARATEUR_DE_CARTE}\\p{N}{4})(?![.,]\\p{N})`,
+  "gu",
+);
+
+/**
+ * Escouade (#928) : un numéro de carte de paiement, où qu'il soit : « le code de la carte est 4970
+ * 1012 3456 7893 », `4970-1012-3456-7893`, `4970101234567893 12/27`. Il n'a aucun nom de secret devant
+ * lui, et restait lisible. Seul un numéro qui a la forme d'une carte, son début et sa clé de Luhn
+ * est masqué ({@link numeroDeCarte}) : un SIRET, un numéro de dossier, un IBAN ou un nombre de seize
+ * chiffres qui n'est pas une carte restent lisibles. Un numéro dont la clé est fausse aussi, même
+ * après le mot « carte » : il n'est pas celui d'une carte.
+ */
+export function masquerLesCartes(texte: string): string {
+  return texte
+    .replace(NUMERO_DE_CARTE, (numero) =>
+      numeroDeCarte(numero) ? MASQUE : numero,
+    )
+    .replace(RESTE_D_UNE_CARTE, MASQUE);
+}
+
+/**
+ * Escouade (#928) : une clé secrète d'AWS nue, sans nom devant elle : quarante signes de base64
+ * (`[A-Za-z0-9+/]`), ni plus ni moins, comme `wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY`. Ni un de ces
+ * signes, ni `_` ou `-` ne la touchent, ni `=` ne la suit : une fenêtre de quarante signes dans un
+ * plus long bloc de base64, ou dans un nom, n'en est pas une. Un `=` peut la précéder
+ * (`?k=…`), un point la suivre, à la fin d'une phrase. Le reste se vérifie à la clé
+ * ({@link cleSecreteDAws}).
+ */
+const CLE_SECRETE_NUE =
+  /(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/]{40}(?![A-Za-z0-9+/=_-])/g;
+/** Escouade (#928) : une capitale, une minuscule, un chiffre (ASCII). */
+const CAPITALE = /[A-Z]/;
+const MINUSCULE = /[a-z]/;
+const CHIFFRE_ASCII = /[0-9]/;
+/**
+ * Escouade (#928) : la variété des signes d'une clé tirée au hasard, en bits par signe (entropie de
+ * Shannon de ses quarante signes). Une clé secrète d'AWS en a 4,78 en médiane, et moins de 4,4
+ * une fois sur deux cents environ ; l'exemple de la documentation d'AWS, 4,66. Un chemin ou un nom
+ * de code de quarante signes, fait de mots (`Users/felix/Documents/Projet2026/NotesAB`,
+ * `AbstractSingletonProxyFactoryBean2Helper`), en a de 4,1 à 4,3.
+ */
+const VARIETE_D_UNE_CLE = 4.4;
+
+/** Escouade (#928) : l'entropie de Shannon d'un texte, en bits par signe. */
+function variete(texte: string): number {
+  const comptes = new Map<string, number>();
+  for (const signe of texte) comptes.set(signe, (comptes.get(signe) ?? 0) + 1);
+  let bits = 0;
+  for (const compte of comptes.values()) {
+    const part = compte / texte.length;
+    bits -= part * Math.log2(part);
+  }
+  return bits;
+}
+
+/**
+ * Escouade (#928) : vrai quand ces quarante signes ({@link CLE_SECRETE_NUE}) sont une clé secrète
+ * d'AWS : une capitale, une minuscule et un chiffre au moins, et la variété d'une clé tirée au
+ * hasard ({@link VARIETE_D_UNE_CLE}). L'empreinte d'un commit (quarante signes hexadécimaux, sans
+ * capitale ni minuscule selon l'écriture) n'en est pas une, ni un chemin ou un nom fait de mots.
+ */
+function cleSecreteDAws(cle: string): boolean {
+  return (
+    CAPITALE.test(cle) &&
+    MINUSCULE.test(cle) &&
+    CHIFFRE_ASCII.test(cle) &&
+    variete(cle) >= VARIETE_D_UNE_CLE
+  );
+}
+
+/**
+ * Escouade (#928) : une clé secrète d'AWS nue, où qu'elle soit ({@link cleSecreteDAws}). Son nom
+ * (`aws_secret_access_key = …`) la faisait déjà masquer ; seule, elle restait lisible. Elle passe
+ * après les jetons d'une forme connue ({@link masquerLesJetons}) : un morceau d'un JWT, déjà masqué,
+ * ne se relit pas.
+ */
+export function masquerLesClesNues(texte: string): string {
+  return texte.replace(CLE_SECRETE_NUE, (cle) =>
+    cleSecreteDAws(cle) ? MASQUE : cle,
+  );
+}
+
 /**
  * Les passages du masque, puis ceux du repli. Sur le corpus et 300 000 textes tirés au hasard, aucun
  * texte n'a changé plus de deux fois : un troisième passage le confirme, et le quatrième est une
@@ -2971,7 +3306,8 @@ function masquerLesGuillemetsEchappes(
  * {@link masquerLesPhrases}, {@link masquerLesBalises} (#869) et {@link masquerLesJetons}. `Bearer`
  * passe avant les masques de #844 : l'un d'eux qui prendrait le mot `Bearer` laisserait lisible le
  * jeton qui le suit. Sans `formesPermises`, aucun reste n'est permis. Le dernier masque de #907
- * ({@link masquerLesGuillemetsEchappes}) n'en fait pas partie : il passe après ({@link stable}).
+ * ({@link masquerLesGuillemetsEchappes}) n'en fait pas partie : il passe après ({@link stable}),
+ * comme ceux de #928 ({@link masquerLesFormesNues}).
  */
 function unPassage(texte: string, formesPermises: boolean): string {
   let rendu = masquerApresBearer(
@@ -2987,6 +3323,242 @@ function unPassage(texte: string, formesPermises: boolean): string {
   ])
     rendu = masquer(rendu, formesPermises);
   return masquerLesJetons(rendu);
+}
+
+/**
+ * Escouade (#928) : les masques des formes sans nom ou sans séparateur, dans cet ordre : un numéro
+ * de carte ({@link masquerLesCartes}), une clé secrète d'AWS nue ({@link masquerLesClesNues}), puis
+ * un nom de mot de passe suivi de sa valeur après un blanc ({@link masquerApresUnBlanc}). Ils ne
+ * lisent qu'un texte que les masques d'avant laissent tel quel ({@link stable}).
+ */
+function masquerLesFormesNues(texte: string, formesPermises: boolean): string {
+  return masquerApresUnBlanc(
+    masquerLesClesNues(masquerLesCartes(texte)),
+    formesPermises,
+  );
+}
+
+/**
+ * Escouade (#1568, relevé par la revue de la PR 1545) : les guillemets qu'un traitement de texte
+ * espace de leur valeur, chacun avec celui qui le ferme : le guillemet français, et l'anglais.
+ */
+const GUILLEMETS_ESPACES: readonly (readonly [string, string])[] = [
+  ["«", "»"],
+  ["“", "”"],
+];
+/** Escouade (#1568) : les guillemets fermants de {@link GUILLEMETS_ESPACES}, puis tous. */
+const FERMANTS_ESPACES = "»”";
+const GUILLEMETS_DES_PAIRES = "«»“”";
+
+/**
+ * Escouade (#1568) : un blanc sur une ligne, entre un séparateur et sa valeur, ou entre la valeur et
+ * son guillemet : toute espace, insécable, fine ou non, sauf une fin de ligne.
+ */
+const BLANC_SUR_LA_LIGNE = /[^\S\n\r\u2028\u2029]/;
+
+/** Escouade (#1568) : une fin de ligne ; une valeur entre guillemets ne la passe pas. */
+function finDeLigne(car: string): boolean {
+  return car === "\n" || car === "\r" || car === "\u2028" || car === "\u2029";
+}
+
+/**
+ * Escouade (#1568, deuxième revue de la PR 1640) : vrai quand le signe à `position` est un blanc, une
+ * fin de ligne, ou la fin du texte. Un autre signe, collé à un fermant qui partirait, se relirait
+ * avec le masque comme la suite de la valeur : un mot jusqu'au blanc, une parenthèse, un crochet ou
+ * un guillemet ouverts jusqu'à leur fermeture, lignes suivantes comprises.
+ */
+function separeDeLaSuite(texte: string, position: number): boolean {
+  const car = texte.charAt(position);
+  return car === "" || finDeLigne(car) || BLANC_SUR_LA_LIGNE.test(car);
+}
+
+/**
+ * Escouade (#1568, deuxième revue de la PR 1640) : pour un texte, vrai quand ce qui suit `position`
+ * prolonge la valeur d'un masque qui finirait là, comme le lit {@link finDuMasque} : une affectation
+ * ({@link AFFECTATION_QUI_SUIT}), un opérateur sur la ligne ({@link OPERATEUR_QUI_CONTINUE}), une
+ * ligne suivante qui la continue ({@link lignesQuiSuivent}), ou un commentaire, que le masque prend
+ * jusqu'au `\n` ({@link COMMENTAIRE_EN_FIN}).
+ */
+function valeursQuiContinuent(texte: string): (position: number) => boolean {
+  const ligneSuivante = lignesQuiSuivent(texte);
+  return (position) => {
+    AFFECTATION_QUI_SUIT.lastIndex = position;
+    OPERATEUR_QUI_CONTINUE.lastIndex = position;
+    COMMENTAIRE_EN_FIN.lastIndex = position;
+    return (
+      AFFECTATION_QUI_SUIT.test(texte) ||
+      OPERATEUR_QUI_CONTINUE.test(texte) ||
+      COMMENTAIRE_EN_FIN.test(texte) ||
+      ligneSuivante(position) !== -1
+    );
+  };
+}
+
+/**
+ * Escouade (#1568) : {@link masquerLaSuiteDesGuillemets} pour une paire de guillemets. Chaque ligne
+ * qui porte un masque se lit une fois, la recherche du premier guillemet après chaque masque
+ * comprise, et une valeur a {@link LONGUEUR_D_UNE_VALEUR} signes au plus : le masque reste linéaire.
+ */
+function masquerJusquAuFermant(
+  texte: string,
+  ouvrant: string,
+  fermant: string,
+): string {
+  let rendu = "";
+  let copie = 0;
+  const valeurContinuee = valeursQuiContinuent(texte);
+  // La ligne du masque lu : sa fin (l'indice de sa fin de ligne, ou la longueur du texte), le
+  // nombre de ses fermants de la paire, son dernier guillemet fermant, de l'une ou l'autre paire, et
+  // le début de son dernier masque.
+  let finDeLaLigne = -1;
+  let fermantsDeLaLigne = 0;
+  let dernierFermant = -1;
+  let dernierMasque = -1;
+  // De son début jusqu'à `lu` : les guillemets ouverts qu'aucun fermant n'a encore fermés, et les
+  // fermants.
+  let lu = 0;
+  let ouverts = 0;
+  let fermantsLus = 0;
+  // Le premier guillemet de la ligne, de l'une ou l'autre paire, depuis la valeur du dernier masque
+  // lu, ou la fin de la ligne.
+  let prochainGuillemet = -1;
+  for (
+    let debut = texte.indexOf(MASQUE);
+    debut !== -1;
+    debut = texte.indexOf(MASQUE, Math.max(debut + 1, copie))
+  ) {
+    if (debut > finDeLaLigne) {
+      let debutDeLaLigne = Math.max(finDeLaLigne + 1, lu);
+      for (let i = debutDeLaLigne; i < debut; i++)
+        if (finDeLigne(texte.charAt(i))) debutDeLaLigne = i + 1;
+      finDeLaLigne = debut;
+      while (
+        finDeLaLigne < texte.length &&
+        !finDeLigne(texte.charAt(finDeLaLigne))
+      )
+        finDeLaLigne++;
+      fermantsDeLaLigne = 0;
+      dernierFermant = -1;
+      for (let i = debutDeLaLigne; i < finDeLaLigne; i++) {
+        const car = texte.charAt(i);
+        if (car === fermant) fermantsDeLaLigne++;
+        if (FERMANTS_ESPACES.includes(car)) dernierFermant = i;
+      }
+      dernierMasque = texte.lastIndexOf(MASQUE, finDeLaLigne - MASQUE.length);
+      lu = debutDeLaLigne;
+      ouverts = 0;
+      fermantsLus = 0;
+    }
+    for (; lu < debut; lu++) {
+      const car = texte.charAt(lu);
+      if (car === ouvrant) ouverts++;
+      else if (car === fermant) {
+        fermantsLus++;
+        if (ouverts > 0) ouverts--;
+      }
+    }
+    // Le masque suit un séparateur (`:`, `=`, `=>`) et ses blancs : il a pris la valeur d'un nom,
+    // ici son guillemet ouvrant. Un masque qui suit un mot (un jeton, une clé, une carte dans une
+    // phrase) n'ouvre pas de valeur.
+    let avant = debut;
+    while (avant > 0 && BLANC_SUR_LA_LIGNE.test(texte.charAt(avant - 1)))
+      avant--;
+    const separateur = texte.charAt(avant - 1);
+    if (separateur !== ":" && separateur !== "=" && separateur !== ">")
+      continue;
+    if (separateur === ">" && texte.charAt(avant - 2) !== "=") continue;
+    // La valeur va jusqu'au premier guillemet de la ligne, de l'une ou l'autre paire, qui doit être
+    // le fermant de la paire. Elle n'en porte aucun : la masquer ne change pas ce que lit la garde
+    // d'une autre paire, ni celle d'une autre valeur. Ce guillemet est gardé d'un masque à l'autre :
+    // la ligne se lit une fois, même quand ses masques se suivent de près.
+    const debutDeLaValeur = debut + MASQUE.length;
+    if (prochainGuillemet < debutDeLaValeur) {
+      prochainGuillemet = debutDeLaValeur;
+      while (
+        prochainGuillemet < finDeLaLigne &&
+        !GUILLEMETS_DES_PAIRES.includes(texte.charAt(prochainGuillemet))
+      )
+        prochainGuillemet++;
+    }
+    const fin = Math.min(
+      prochainGuillemet,
+      debutDeLaValeur + LONGUEUR_D_UNE_VALEUR,
+    );
+    if (texte.charAt(fin) !== fermant) continue;
+    // Ce fermant ferme une citation ouverte avant le masque sur sa ligne, quand les fermants qui le
+    // suivent ne suffisent pas à la fermer : « « Le mot de passe : abc pour le wifi » dit-il ».
+    if (ouverts > fermantsDeLaLigne - fermantsLus - 1) continue;
+    // La valeur, sans les blancs qui la séparent du fermant : il en faut une.
+    let finDeLaValeur = fin;
+    while (
+      finDeLaValeur > debutDeLaValeur &&
+      BLANC_SUR_LA_LIGNE.test(texte.charAt(finDeLaValeur - 1))
+    )
+      finDeLaValeur--;
+    if (finDeLaValeur === debutDeLaValeur) continue;
+    // Un fermant que ne suivent sur sa ligne ni un autre fermant ni un masque part avec la valeur :
+    // « Mot de passe : [private value] ». Un autre reste, après un blanc (« Mot de passe : [private
+    // value] » pour demain » ») : le texte rendu ne se relit pas comme une valeur à masquer, et un
+    // fermant plus loin sur la ligne ne prolonge pas le masque. Collé à la valeur, il serait relu
+    // avec le masque par celui d'un nom, jusqu'au fermant suivant : la valeur reste comme avant.
+    // Le masque qu'il laisse suit les fermants d'avant : aucun ne devient le dernier.
+    // Sauf quand ce qui le suit continue la valeur d'un nom (deuxième revue de la PR 1640) : un
+    // signe collé au fermant (`« abc »(voir`), un opérateur qui finit la ligne (`password: « abc »
+    // ||`) ou commence la suivante (`|| …`). Le masque d'un nom relirait le masque et la suite comme
+    // une seule valeur, lignes suivantes comprises, jusqu'à un dernier fermant, que ce masque
+    // prendrait à son tour : de ligne en ligne, tout le texte. Le fermant reste alors, comme un
+    // autre ; collé à la valeur, rien ne change.
+    const dernier =
+      fin === dernierFermant &&
+      dernierMasque < fin &&
+      separeDeLaSuite(texte, fin + 1) &&
+      !valeurContinuee(fin + 1);
+    if (!dernier && finDeLaValeur === fin) continue;
+    rendu += `${texte.slice(copie, debut)}${MASQUE}`;
+    copie = dernier ? fin + 1 : finDeLaValeur;
+  }
+  return rendu + texte.slice(copie);
+}
+
+/**
+ * Escouade (#1568, relevé par la revue de la PR 1545) : la suite d'une valeur entre guillemets
+ * espacés ({@link GUILLEMETS_ESPACES}), dont le masque d'avant ne prenait que le guillemet ouvrant.
+ * Dans « Mot de passe : « Soleil2024 » », `token: « abc123def »` ou `password: “ hunter2 ”`, le
+ * masque d'un nom lit la valeur jusqu'à l'espace : il rendait « Mot de passe : [private value]
+ * Soleil2024 » », et le mot de passe restait lisible au registre et dans le texte envoyé au modèle.
+ * Le texte, qui portait un masque, était refusé avant la carte.
+ *
+ * Ce masque ne lit qu'un texte que tous les autres laissent tel quel ({@link stable}), où le
+ * guillemet ouvrant n'est donc plus : il lit un masque qui suit un séparateur (`:`, `=`, `=>`) et
+ * ses blancs, suivi, sur sa ligne, de la valeur et du premier guillemet, qui doit être le fermant
+ * de la paire, à {@link LONGUEUR_D_UNE_VALEUR} signes au plus. La valeur devient un masque. Le fermant part avec elle s'il est le dernier de la
+ * ligne (« Mot de passe : [private value] »), et reste sinon, séparé d'elle par un blanc
+ * (« Mot de passe : [private value] » pour demain » ») ; collé à elle, rien ne change. Il reste
+ * aussi devant ce que le masque d'un nom lirait comme la suite de la valeur : un signe collé à lui,
+ * un opérateur, une ligne qui continue ({@link valeursQuiContinuent}). Ainsi le texte rendu ne se
+ * relit pas comme une valeur à masquer : le masque ne se prolonge ni d'un fermant à l'autre, ni de
+ * ligne en ligne par son fermant. Limite connue (troisième revue de la PR 1640) : une valeur qui
+ * porte un guillemet droit, une accolade ou un crochet refermait peut-être, pour le masque d'un nom,
+ * une chaîne ou un bloc ouverts avant le nom (`echo "password: « a\" »`). Masquée, elle les laisse
+ * ouverts, et des lignes qui suivent en commençant par un opérateur sont masquées aussi, de ligne
+ * en ligne. Rien n'y devient lisible ; `docs/approvals.md` le décrit. Pas quand ce fermant ferme une citation ouverte avant le masque, sur sa ligne, que les
+ * fermants qui le suivent ne ferment pas : dans « « Le mot de passe : abc pour le wifi » dit-il »,
+ * il ne suit pas une valeur. Ni après un masque qui suit un mot : un jeton, une clé ou une carte dans
+ * une phrase n'ouvre pas de valeur.
+ *
+ * Il ne voit pas le guillemet ouvrant, que le masque d'avant a pris : un fermant qui suit sur sa
+ * ligne la valeur d'un nom, sans guillemet (`password: abc et puis il a dit » fin`), se lit de même,
+ * car le masque d'avant rend le même texte. Il n'ajoute un masque qu'à un texte qui en porte déjà
+ * un, donc déjà refusé : rien n'est refusé en plus, sauf un texte qui porte lui-même `[private
+ * value]` suivi d'une valeur et d'un fermant, comme une ligne du registre écrite avant lui. Remasquée
+ * à la lecture, elle se lit comme le texte entier masqué aujourd'hui.
+ */
+function masquerLaSuiteDesGuillemets(texte: string): string {
+  let rendu = texte;
+  for (const [ouvrant, fermant] of GUILLEMETS_ESPACES)
+    if (rendu.includes(fermant) && rendu.includes(MASQUE))
+      rendu = masquerJusquAuFermant(rendu, ouvrant, fermant);
+  return rendu;
 }
 
 /**
@@ -3006,6 +3578,18 @@ function unPassage(texte: string, formesPermises: boolean): string {
  * aurait rendu ce texte : le repli, qui ne suit pas son chemin, ne le remplacera pas, et ses
  * passages (`passagesDuRepli`) s'ajoutent à ceux du dernier masque et de ce qu'il fait relire. Si
  * le texte change encore au dernier, il devient `[private value]` en entier.
+ *
+ * Escouade (#928, revue de la PR 1545) : les masques des formes sans nom ou sans séparateur
+ * ({@link masquerLesFormesNues}) passent de même, en dernier, quand le dernier masque de #907
+ * laisse lui aussi le texte tel quel. Lus dans chaque passage, ils masquaient le début d'une
+ * valeur, ou le nom collé à elle (`"Password 5secret =" …`), et le masque d'un nom ou d'une phrase,
+ * qui se prolongeait sur `main` au passage suivant jusqu'à la fin de la ligne, s'arrêtait : la
+ * suite restait lisible. Ici, le texte de `main` est atteint d'abord, et ils n'y ajoutent que des
+ * `[private value]`.
+ *
+ * Escouade (#1568) : la suite d'une valeur entre guillemets espacés
+ * ({@link masquerLaSuiteDesGuillemets}) passe après eux, quand ils laissent à leur tour le texte tel
+ * quel : elle lit le masque que les autres ont posé sur le guillemet ouvrant.
  */
 function stable(
   texte: string,
@@ -3024,6 +3608,13 @@ function stable(
     if (suivant === rendu) {
       stableAvant907 = true;
       suivant = masquerLesGuillemetsEchappes(rendu, formesPermises);
+      // Escouade (#928) : de même, les formes sans nom ou sans séparateur, sur le texte que les
+      // masques d'avant, celui de #907 compris, laissent tel quel.
+      if (suivant === rendu)
+        suivant = masquerLesFormesNues(rendu, formesPermises);
+      // Escouade (#1568) : puis la suite d'une valeur entre guillemets espacés, sur le texte que tous
+      // les autres masques laissent tel quel.
+      if (suivant === rendu) suivant = masquerLaSuiteDesGuillemets(rendu);
       if (suivant === rendu) return rendu;
     }
     rendu = suivant;

@@ -133,6 +133,23 @@ describe("ce que le modèle reçoit d'un PDF joint", () => {
     );
   });
 
+  test("une page scannée au milieu : la note, hors de l'enveloppe, dit qu'elle n'a pas été lue (#1591)", async () => {
+    const text = await resolveOne(randomUUID(), {
+      mimeType: "application/pdf",
+      name: "conseil.pdf",
+      bytes: Buffer.from(pdfFixtures.mixed()),
+    });
+
+    const close = text.lastIndexOf(`</${UNTRUSTED_TAG}>`);
+    expect(close).toBeGreaterThan(0);
+    const envelope = text.slice(0, close);
+    expect(envelope).toContain("[Page 2 sur 3]\n");
+    expect(envelope).not.toContain("sans texte lisible");
+    expect(text.slice(close)).toEndWith(
+      "\n\n[Page 2 sans texte lisible : son contenu n'a pas été lu. C'est une page blanche, ou une image (souvent un scan) dont le texte n'est pas lu.]",
+    );
+  });
+
   test("un PDF qui essaie de fermer l'enveloppe et de donner des ordres reste dedans", async () => {
     const text = await resolveOne(randomUUID(), {
       mimeType: "application/pdf",

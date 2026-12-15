@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+/**
+ * Escouade (#1618) : le codage d'un fichier texte joint, décidé comme au serveur.
+ *
+ * Le serveur accepte un texte joint en UTF-8, ou en Windows-1252 (« ANSI ») s'il n'en est pas
+ * (#742), et le tour le décode par la règle des connecteurs de fichiers (`decodeTextFile` de
+ * `server/src/plugins/text-lines.ts`, #654) : de l'UTF-8 si le premier caractère hors ASCII en est,
+ * du Windows-1252 sinon. Un export de Transcripts passé par Word ou un ancien Bloc-notes arrive ainsi
+ * en Windows-1252. Le navigateur, qui relit la pièce (**Relire**), et la route, qui dit au navigateur
+ * si une pièce est un export de Transcripts (`debutEstExportTranscripts`), décodaient en UTF-8
+ * strict : l'export était lu par le collègue IA, mais ni proposé ni relu. Ils suivent maintenant
+ * cette règle-ci, la même que celle du serveur.
+ *
+ * Le décodage UTF-8 reste strict : un octet invalide plus loin lève une erreur, que chaque appelant
+ * traite comme « pas lisible ». Le serveur ne range pas un tel fichier (`sniffMimeType`). La marque
+ * d'ordre des octets UTF-8 est retirée, comme au serveur.
+ */
+
+/** Le premier octet hors ASCII, ou -1. */
+function premierHorsAscii(octets: Uint8Array): number {
+  for (let i = 0; i < octets.length; i++)
+    if ((octets[i] ?? 0) >= 0x80) return i;
+  return -1;
+}
+
+/** La longueur d'un caractère UTF-8 d'après son premier octet ; 1 s'il n'en commence aucun. */
+function longueurUtf8(premier: number): number {
+  if (premier >= 0xc2 && premier <= 0xdf) return 2;
+  if (premier >= 0xe0 && premier <= 0xef) return 3;
+  if (premier >= 0xf0 && premier <= 0xf4) return 4;
+  return 1;
+}
+
+function estUtf8(octets: Uint8Array): boolean {
+  try {
+    new TextDecoder("utf-8", { fatal: true }).decode(octets);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Le codage d'un texte : `windows-1252` si son premier caractère hors ASCII n'est pas de l'UTF-8,
+ * `utf-8` sinon. `entier` dit si `octets` est le fichier entier : un caractère coupé à la fin d'un
+ * début de fichier ne décide de rien, et le texte se lit alors en UTF-8.
+ */
+export function codageDuTexte(
+  octets: Uint8Array,
+  entier = true,
+): "utf-8" | "windows-1252" {
+  const debut = premierHorsAscii(octets);
+  if (debut === -1) return "utf-8";
+  const fin = debut + longueurUtf8(octets[debut] ?? 0);
+  if (fin > octets.length && !entier) return "utf-8";
+  return estUtf8(octets.subarray(debut, fin)) ? "utf-8" : "windows-1252";
+}
+
+/**
+ * Le texte d'un fichier joint, décodé par {@link codageDuTexte}. Lève une erreur pour un fichier qui
+ * commence en UTF-8 et ne l'est plus plus loin. `entier` à `false` pour un début de fichier : un
+ * caractère UTF-8 coupé à la fin est mis de côté.
+ */
+export function decoderTexte(octets: Uint8Array, entier = true): string {
+  const codage = codageDuTexte(octets, entier);
+  return new TextDecoder(codage, { fatal: codage === "utf-8" }).decode(octets, {
+    stream: !entier,
+  });
+}

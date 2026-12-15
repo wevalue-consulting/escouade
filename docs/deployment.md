@@ -393,8 +393,10 @@ Un autre serveur Escouade tourne déjà sur cette base. Escouade ne prend en cha
   connexion directe ou d'un répartiteur en mode session. Si elle tombe, le serveur écrit
   `computer-seat-turn-connection-closed` dans son journal, et en rouvre une au tour suivant. Si la
   base ne répond pas quand il note où une frappe a laissé le focus, il écrit
-  `computer-focus-note-failed`, et refuse Entrée ou Espace sans ref sur cet ordinateur jusqu'au
-  prochain instantané (#841).
+  `computer-focus-note-failed`, et refuse Entrée ou Espace sans ref pour ce siège seulement (le
+  collègue IA, et sur l'ordinateur partagé la personne pour qui il agit), jusqu'à un instantané
+  demandé ensuite, ou jusqu'à une frappe faite, ou une touche par ref qui garde le focus, dont la
+  note passe (#841, #846). Les autres sièges du même ordinateur ne sont pas touchés.
 
 L'instantané de page sur lequel un collègue IA résout ses cibles est en base. Sans superviseur, le
 serveur utilise le navigateur de son propre conteneur.

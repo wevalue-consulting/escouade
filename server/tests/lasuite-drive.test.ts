@@ -10,6 +10,7 @@ import {
 import {
   DEPOT_CONTREDIT,
   REFUS_DEPOT,
+  REFUS_DEPOT_AVANT_CARTE,
   REFUS_STOCKAGE,
 } from "@openbot/shared/lasuite-drive";
 import { APPROVAL_PREVIEW_CHARS } from "../src/approvals/types";
@@ -18,9 +19,11 @@ import {
   callTool,
   contentUrlAdmitted,
   listTools,
+  MAX_FILENAME_LENGTH,
   MAX_UPLOAD_BYTES,
   readBeforeApproval,
   refusalBeforeApproval,
+  UPLOAD_TYPES,
   uploadFileName,
 } from "../src/plugins/lasuite-drive";
 import { MAX_RESULT_CHARS } from "../src/plugins/mcp";
@@ -1243,6 +1246,46 @@ describe("déposer un fichier", () => {
       ).toBe(result.text);
     }
     expect(fake.requests.length).toBe(before);
+  });
+
+  test("#1606, les refus d'avant la carte sont les phrases partagées que l'app dit à la personne", async () => {
+    const { debut, fin } = REFUS_DEPOT_AVANT_CARTE.tropLong;
+    const trop = "é".repeat(MAX_UPLOAD_BYTES / 2 + 1);
+    const cases: [Record<string, unknown>, string][] = [
+      [
+        { filename: "compte-rendu.docx", content: "x" },
+        REFUS_DEPOT_AVANT_CARTE.nom,
+      ],
+      [{ filename: "vide.md", content: " \n " }, REFUS_DEPOT_AVANT_CARTE.vide],
+      [
+        { filename: "long.md", content: trop },
+        `${debut}${Buffer.byteLength(trop, "utf8")}${fin}`,
+      ],
+    ];
+    for (const [args, phrase] of cases) {
+      expect(
+        await refusalBeforeApproval("upload_file", args, ENVIRONMENT),
+      ).toBe(phrase);
+      expect(
+        (await callTool(alice(), "upload_file", args, ENVIRONMENT)).text,
+      ).toBe(phrase);
+    }
+    const { LASUITE_DRIVE_STORAGE_URL: _closed, ...withoutStorage } =
+      ENVIRONMENT;
+    expect(
+      await refusalBeforeApproval(
+        "upload_file",
+        { filename: "note.md", content: "x" },
+        withoutStorage,
+      ),
+    ).toBe(REFUS_DEPOT_AVANT_CARTE.ferme);
+    // Les limites dites au collègue IA sont celles que le connecteur applique.
+    expect<string>(REFUS_DEPOT_AVANT_CARTE.nom).toBe(
+      `upload_file needs a file name of 1 to ${MAX_FILENAME_LENGTH} characters ending in ${Object.keys(UPLOAD_TYPES).join(", ")}. Nothing was uploaded.`,
+    );
+    expect<string>(fin).toBe(
+      ` bytes, at most ${MAX_UPLOAD_BYTES}). Nothing was uploaded.`,
+    );
   });
 
   test("un dépôt réservé à des personnes précises, dans un dossier : refusé avant la carte, sans réseau (#1080)", async () => {

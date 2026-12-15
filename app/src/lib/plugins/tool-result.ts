@@ -10,6 +10,7 @@ import {
 } from "@openbot/shared/approval-outcomes";
 import { REPLI_AGENDA } from "@openbot/shared/microsoft-calendar";
 import { t } from "../i18n";
+import { creneauxPourPersonne } from "./agenda-creneaux";
 import { agendaEcriturePourPersonne } from "./agenda-ecriture";
 import { messagerieEcriturePourPersonne } from "./messagerie-ecriture";
 import { brouillonOutlookPourPersonne } from "./microsoft-brouillon";
@@ -111,6 +112,9 @@ export function agendaForPerson(name: string, answer: string | undefined) {
   // #1543 : de même, le brouillon enregistré par Microsoft 365.
   const outlook = brouillonOutlookPourPersonne(name, answer);
   if (outlook !== undefined) return outlook;
+  // #1613 : de même, les créneaux libres de l'agenda CalDAV et d'Outlook, aux heures de la personne.
+  const creneaux = creneauxPourPersonne(name, answer);
+  if (creneaux !== undefined) return creneaux;
   if (
     name !== "mcp__microsoft-365__list_events" ||
     !answer?.endsWith(REPLI_AGENDA)

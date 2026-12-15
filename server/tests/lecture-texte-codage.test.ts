@@ -11,13 +11,19 @@
  *   lu, même sa signature coupée entre deux morceaux ;
  * - Google Drive et Fichiers lisent un `.csv` typé `application/vnd.ms-excel`, et refusent un `.xls`
  *   renommé en `.csv`, comme Microsoft 365 ; un `.csv` d'un autre type qui n'est pas du texte reste
- *   refusé, sans téléchargement.
+ *   refusé, sans téléchargement ;
+ * - Escouade (#1582) : un document Office protégé par un mot de passe, renommé en `.csv`, est dit
+ *   protégé par Fichiers, Microsoft 365 et Google Drive, et non « ancien format » ; un vrai ancien
+ *   format le reste.
  *
  * Contre le faux Graph, sur les fichiers d'exemple du guide : `execution-budget.test.ts`.
  */
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { callTool as callGoogleDrive } from "../src/plugins/google-drive-rest";
 import { callTool as callFichiers } from "../src/plugins/lasuite-drive";
+import { callTool as callMicrosoft } from "../src/plugins/microsoft-graph";
 import {
   readLines,
   textFileUnderExcelType,
@@ -25,6 +31,7 @@ import {
   WINDOWS_1252_NOTE,
 } from "../src/plugins/text-lines";
 import { startFakeLaSuiteDrive } from "./support/fake-lasuite-drive";
+import { startFakeMicrosoft } from "./support/fake-microsoft";
 
 /** Une réponse dont le corps arrive en ces morceaux d'octets, et qui compte ce qui en a été tiré. */
 function enMorceaux(morceaux: (string | number[] | Uint8Array)[]) {
@@ -62,6 +69,15 @@ function enWindows1252(texte: string): Uint8Array {
     return AU_DELA[c] ?? 0x3f;
   });
 }
+
+/** Un fichier d'exemple de `fixtures/office/` (`PROVENANCE.md`). */
+const fixtureOffice = (nom: string) =>
+  new Uint8Array(
+    readFileSync(join(import.meta.dir, "fixtures", "office", nom)),
+  );
+/** Le refus d'un ancien format, que le document chiffré ne doit jamais recevoir. */
+const ANCIEN_FORMAT = "il est dans un ancien format";
+const PROTEGE = "ce document est protégé par un mot de passe.";
 
 const SIGNATURE = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
 /** Un classeur `.xls` : la signature d'un fichier composite, puis un texte qu'aucun refus ne montre. */
@@ -161,9 +177,46 @@ describe("readLines : le codage d'un fichier texte (#654)", () => {
       ]);
       expect(
         await readLines(corps.response, { startLine, maxCharacters: 1_000 }),
-      ).toEqual({ kind: "legacy-office" });
-      expect(corps.tires()).toBe(2);
+      ).toEqual({ kind: "legacy-office", reason: "legacy" });
+      // Escouade (#1582) : le reste est tiré, pour lire le répertoire du fichier composite, mais
+      // rien n'en est décodé ni montré.
+      expect(corps.tires()).toBe(3);
     }
+  });
+
+  test("un document chiffré renommé (#1582) : protégé, même coupé en morceaux ; un vrai .doc reste ancien", async () => {
+    const chiffre = fixtureOffice("budget-excel-chiffre.xlsx");
+    for (const startLine of [1, 5])
+      expect(
+        await lire(
+          [
+            chiffre.subarray(0, 3),
+            chiffre.subarray(3, 700),
+            chiffre.subarray(700),
+          ],
+          startLine,
+        ),
+      ).toEqual({ kind: "legacy-office", reason: "encrypted" });
+    const doc = fixtureOffice("ancien-textutil.doc");
+    expect(await lire([doc.subarray(0, 5), doc.subarray(5)])).toEqual({
+      kind: "legacy-office",
+      reason: "legacy",
+    });
+  });
+
+  test("un fichier composite au-delà de 8 Mo (#1582) : la lecture s'arrête au plafond, ancien format", async () => {
+    const chiffre = fixtureOffice("budget-excel-chiffre.xlsx");
+    const mega = new Uint8Array(1024 * 1024);
+    // Le plafond d'un document (8 Mo) passé au huitième méga : la lecture s'arrête là. Le flux en
+    // tire un d'avance (dix morceaux sur treize) ; le reste ne l'est pas.
+    const corps = enMorceaux([
+      chiffre,
+      ...Array.from({ length: 12 }, () => mega),
+    ]);
+    expect(
+      await readLines(corps.response, { startLine: 1, maxCharacters: 1_000 }),
+    ).toEqual({ kind: "legacy-office", reason: "legacy" });
+    expect(corps.tires()).toBe(10);
   });
 
   test("un fichier de moins de huit octets se lit", async () => {
@@ -374,5 +427,170 @@ describe("Fichiers : un .csv typé classeur Excel ancien (#654)", () => {
         .slice(before)
         .filter((sent) => sent.path.startsWith("/media/")),
     ).toEqual([]);
+  });
+});
+
+describe("un document protégé par un mot de passe, renommé en .csv (#1582)", () => {
+  const CHIFFRE = fixtureOffice("budget-excel-chiffre.xlsx");
+  const DOC = fixtureOffice("ancien-textutil.doc");
+
+  describe("Google Drive", () => {
+    const realFetch = globalThis.fetch;
+    afterEach(() => {
+      globalThis.fetch = realFetch;
+    });
+    const connection = {
+      url: "https://www.googleapis.com/drive/v3",
+      token: "test-token",
+      actorId: "alice",
+    };
+    /** Les métadonnées d'un `.csv` typé classeur Excel ancien, puis les octets du fichier. */
+    function stubDrive(name: string, bytes: Uint8Array) {
+      let calls = 0;
+      globalThis.fetch = (async (_input: string | URL) => {
+        calls += 1;
+        if (calls === 1)
+          return new Response(
+            JSON.stringify({
+              id: "z1",
+              name,
+              mimeType: "application/vnd.ms-excel",
+            }),
+            { headers: { "content-type": "application/json" } },
+          );
+        return new Response(new Uint8Array(bytes));
+      }) as typeof fetch;
+    }
+
+    test("dit protégé, pas ancien format", async () => {
+      stubDrive("budget.csv", CHIFFRE);
+      const result = await callGoogleDrive(connection, "read_file_content", {
+        fileId: "z1",
+      });
+      expect(result.isError).toBe(true);
+      expect(result.definitive).toBe(true);
+      expect(result.text).toContain(`« budget.csv » : ${PROTEGE}`);
+      expect(result.text).not.toContain(ANCIEN_FORMAT);
+    });
+
+    test("un vrai .doc renommé reste un ancien format", async () => {
+      stubDrive("note.csv", DOC);
+      const result = await callGoogleDrive(connection, "read_file_content", {
+        fileId: "z1",
+      });
+      expect(result.isError).toBe(true);
+      expect(result.text).toContain(`« note.csv » : ${ANCIEN_FORMAT}`);
+      expect(result.text).not.toContain(PROTEGE);
+    });
+  });
+
+  describe("Fichiers", () => {
+    const CHIFFRE_ID = "aaaaaaaa-1582-4582-8582-aaaaaaaaaaaa";
+    const DOC_ID = "aaaaaaaa-1583-4582-8582-aaaaaaaaaaaa";
+    const fake = startFakeLaSuiteDrive({
+      items: [
+        {
+          id: CHIFFRE_ID,
+          title: "budget.csv",
+          type: "file",
+          content: CHIFFRE,
+          mimetype: "application/vnd.ms-excel",
+          readers: ["alice"],
+          editors: ["alice"],
+        },
+        {
+          id: DOC_ID,
+          title: "note.csv",
+          type: "file",
+          content: DOC,
+          mimetype: "application/vnd.ms-excel",
+          readers: ["alice"],
+          editors: ["alice"],
+        },
+      ],
+    });
+    const ENVIRONMENT = fake.environment();
+    const alice = () => ({
+      url: fake.driveApiUrl,
+      token: fake.issueAccessToken("alice"),
+      actorId: "alice",
+    });
+    afterAll(() => fake.stop());
+
+    test("dit protégé, pas ancien format", async () => {
+      const result = await callFichiers(
+        alice(),
+        "read_file",
+        { fileId: CHIFFRE_ID },
+        ENVIRONMENT,
+      );
+      expect(result.isError).toBe(true);
+      expect(result.definitive).toBe(true);
+      expect(result.text).toContain(`« budget.csv » : ${PROTEGE}`);
+      expect(result.text).not.toContain(ANCIEN_FORMAT);
+    });
+
+    test("un vrai .doc renommé reste un ancien format", async () => {
+      const result = await callFichiers(
+        alice(),
+        "read_file",
+        { fileId: DOC_ID },
+        ENVIRONMENT,
+      );
+      expect(result.isError).toBe(true);
+      expect(result.text).toContain(`« note.csv » : ${ANCIEN_FORMAT}`);
+      expect(result.text).not.toContain(PROTEGE);
+    });
+  });
+
+  describe("Microsoft 365", () => {
+    const DRIVE = "b!driveChiffre";
+    const fake = startFakeMicrosoft({
+      mailboxes: {
+        alice: {
+          messages: [],
+          events: [],
+          files: [
+            {
+              driveId: DRIVE,
+              itemId: "01CHIFFRECSV",
+              name: "budget.csv",
+              mimeType: "text/csv",
+              content: CHIFFRE,
+            },
+            {
+              driveId: DRIVE,
+              itemId: "01DOCCSV",
+              name: "note.csv",
+              mimeType: "text/csv",
+              content: DOC,
+            },
+          ],
+        },
+      },
+    });
+    const alice = {
+      url: fake.graphUrl,
+      token: fake.issueAccessToken("alice"),
+      actorId: "alice-personne",
+    };
+    afterAll(() => fake.stop());
+    const read = (itemId: string) =>
+      callMicrosoft(alice, "read_file", { driveId: DRIVE, itemId });
+
+    test("dit protégé, pas ancien format", async () => {
+      const result = await read("01CHIFFRECSV");
+      expect(result.isError).toBe(true);
+      expect(result.definitive).toBe(true);
+      expect(result.text).toContain(`« budget.csv » : ${PROTEGE}`);
+      expect(result.text).not.toContain(ANCIEN_FORMAT);
+    });
+
+    test("un vrai .doc renommé reste un ancien format", async () => {
+      const result = await read("01DOCCSV");
+      expect(result.isError).toBe(true);
+      expect(result.text).toContain(`« note.csv » : ${ANCIEN_FORMAT}`);
+      expect(result.text).not.toContain(PROTEGE);
+    });
   });
 });

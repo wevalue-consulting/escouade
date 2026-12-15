@@ -79,7 +79,7 @@ const MUTANTS: Mutant[] = [
     name: "fermé : la source publique est offerte sans OPENBOT_PUBLIC_SOURCES (défaut ouvert)",
     group: "catalogue",
     file: CATALOGUE,
-    from: "  if (publicSource !== undefined)\n    return namedIn(environment[PUBLIC_SOURCES_VARIABLE], publicSource);\n",
+    from: "  if (publicSource !== undefined)\n    return publicSourceNamed(environment, publicSource);\n",
     to: "",
     suites: [UNIT, RECHERCHE, LIGNES],
   },
@@ -87,8 +87,8 @@ const MUTANTS: Mutant[] = [
     name: "la variable d'une autre porte ouvre la source publique",
     group: "catalogue",
     file: CATALOGUE,
-    from: "    return namedIn(environment[PUBLIC_SOURCES_VARIABLE], publicSource);\n",
-    to: "    return namedIn(environment[CATALOGUE_APPS_VARIABLE], publicSource);\n",
+    from: '  return (environment[PUBLIC_SOURCES_VARIABLE] ?? "")\n',
+    to: '  return (environment[CATALOGUE_APPS_VARIABLE] ?? "")\n',
     suites: [UNIT],
   },
   {
@@ -577,6 +577,32 @@ const MUTANTS: Mutant[] = [
     from: "      raison: officeFileRefusal(compoundFileRefusal(octets), nom),\n",
     to: '      raison: officeFileRefusal("legacy", nom),\n',
     suites: [APPLICATION],
+  },
+  // #1577 : les noms de OPENBOT_PUBLIC_SOURCES, séparés aussi par des espaces, et l'avertissement du
+  // démarrage pour un nom inconnu.
+  {
+    name: "des noms séparés par une espace n'ouvrent plus la source",
+    group: "catalogue",
+    file: CATALOGUE,
+    from: '  return (environment[PUBLIC_SOURCES_VARIABLE] ?? "")\n    .split(/[\\s,]+/)\n',
+    to: '  return (environment[PUBLIC_SOURCES_VARIABLE] ?? "")\n    .split(",")\n',
+    suites: [UNIT],
+  },
+  {
+    name: "un nom inconnu dans OPENBOT_PUBLIC_SOURCES n'est pas dit au démarrage",
+    group: "catalogue",
+    file: CATALOGUE,
+    from: "    if (admitted.includes(folded) || seen.has(folded)) continue;\n",
+    to: "    continue;\n",
+    suites: [UNIT],
+  },
+  {
+    name: "le nom admis est dit inconnu",
+    group: "catalogue",
+    file: CATALOGUE,
+    from: "    if (admitted.includes(folded) || seen.has(folded)) continue;\n",
+    to: "    if (seen.has(folded)) continue;\n",
+    suites: [UNIT],
   },
   // #1602 : rangés en fin de liste, pour que leurs numéros ne croisent pas ceux qu'une autre PR insère.
   {

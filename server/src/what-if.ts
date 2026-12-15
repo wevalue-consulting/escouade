@@ -57,6 +57,11 @@ import { initiatorFromColumns } from "./plugins/plugin-store/call-policy";
 import { lecturesQuiTiennent } from "./plugins/plugin-store/lectures-confirmees";
 import { UNATTRIBUTED_ACTOR } from "./plugins/plugin-store/model";
 import {
+  REFUSALS,
+  type RecordedRefusal,
+  UNNAMED_REFUSAL,
+} from "./refus-consignes";
+import {
   type ModelAnswerSchema,
   type ModelCompleter,
   ModelNotConfiguredError,
@@ -581,98 +586,11 @@ function layerOfRule(rule: unknown): WhatIfLayerId {
   return "boundaries";
 }
 
-/** A refusal recorded before or after the policy, by what the row calls it. */
-const REFUSALS: Record<
-  string,
-  { layer: WhatIfLayerId | null; summary: string }
-> = {
-  not_granted: {
-    layer: "grant",
-    summary: "The Bot hadn't been given this tool.",
-  },
-  check_in_not_a_read: {
-    layer: null,
-    summary:
-      "A check-in tried something other than reading, which a check-in can't do.",
-  },
-  unknown_account: {
-    layer: null,
-    summary: "It named an account that wasn't the person's.",
-  },
-  sensitive_tool_arguments: {
-    layer: null,
-    summary: "What it would have sent held a password or a key.",
-  },
-  // Escouade : un connecteur dont le fournisseur n'est pas ouvert (OPENBOT_WEB_RESEARCH_VENDORS,
-  // OPENBOT_CATALOGUE_APPS pour Google Drive et Notion, #205, OPENBOT_PUBLIC_SOURCES pour les
-  // sources publiques de l'État, #873).
-  vendor_closed: {
-    layer: null,
-    summary: "This deployment hasn't opened the app's vendor.",
-  },
-  private_share_pending: {
-    layer: null,
-    summary:
-      "It would have shared private information, and was waiting for the owner.",
-  },
-  // Escouade (#511, point 5) : le propriétaire a répondu ; l'envoi part à la reprise de son accord.
-  private_share_awaiting_resume: {
-    layer: null,
-    summary:
-      "It would have shared private information that the owner had already allowed, and that goes out when the permission is carried out, not from this call.",
-  },
-  private_share_denied: {
-    layer: null,
-    summary: "The owner didn't let it share private information.",
-  },
-  // Escouade (#441) : personne n'a refusé ce partage privé.
-  private_share_no_run: {
-    layer: null,
-    summary:
-      "It would have shared private information, and nothing in that send could ask the owner.",
-  },
-  private_share_withdrawn: {
-    layer: null,
-    summary:
-      "It would have shared private information, and its request was withdrawn before the owner answered.",
-  },
-  private_share_not_carried_out: {
-    layer: null,
-    summary:
-      "It would have shared private information that the owner allowed, and the permission could not be used.",
-  },
-  // Escouade (#217) : refusé avant la carte, qui ne l'aurait pas montré en entier.
-  private_share_not_shown_whole: {
-    layer: null,
-    summary:
-      "It would have shared private information too long for its approval card, or holding a password, a key or a token.",
-  },
-  // Escouade (#232) : un envoi reconnu dont la carte aurait masqué un secret, refusé avant elle.
-  secret_hidden_on_card: {
-    layer: null,
-    summary:
-      "What it would have sent held a password, a key or a token that its approval card would have hidden.",
-  },
-  // Escouade (#485) : un envoi reconnu dont la carte n'aurait pas tout montré, refusé avant elle.
-  cut_on_card: {
-    layer: null,
-    summary:
-      "What it would have sent had more entries or more nesting than its approval card shows.",
-  },
-  shared_audience: {
-    layer: null,
-    summary: "More people can reach this Bot than the shared account allows.",
-  },
-  person_declined: {
-    layer: "approvals",
-    summary: "The person declined it when asked.",
-  },
-  approval: {
-    layer: "approvals",
-    summary:
-      "The person had already declined the same thing in that conversation, or it was already waiting.",
-  },
-};
+/** The rows that say an action was refused, whatever the policy had decided. */
+const REFUSED_ROWS: ReadonlySet<string> = new Set([
+  "mcp.call_rejected",
+  "computer.action_refused",
+]);
 
 /** What a row recorded, in the terms the check answers in. */
 export function recordedOf(event: AuditEvent): WhatIfRecorded {
@@ -699,14 +617,20 @@ export function recordedOf(event: AuditEvent): WhatIfRecorded {
       layer: null,
       summary: "It was allowed, and a person stopped it.",
     };
-  if (refusal && REFUSALS[refusal])
-    return {
-      outcome: "refused",
-      ...(REFUSALS[refusal] as {
-        layer: WhatIfLayerId | null;
-        summary: string;
-      }),
-    };
+  const refusedRow = REFUSED_ROWS.has(event.eventType);
+  // Une clé propre au catalogue : `toString` ou `constructor` n'y sont pas des refus.
+  if (refusal && Object.hasOwn(REFUSALS, refusal)) {
+    const { layer, summary } = REFUSALS[refusal as RecordedRefusal];
+    return { outcome: "refused", layer, summary };
+  }
+  /*
+   * Escouade (#749) : un code que ce catalogue ne connaît pas, sur une ligne refusée, se lit refusé,
+   * sans contrôle nommé. Avant la décision de la politique : une ligne écrite avec elle porte
+   * `allowed: true` quand la politique avait laissé passer, ou le refus d'une règle à l'essai qui a
+   * laissé passer, et ce n'est pas ce qui a arrêté l'appel.
+   */
+  if (refusal && refusedRow)
+    return { outcome: "refused", layer: null, summary: UNNAMED_REFUSAL };
   if (decision.allowed === false) {
     const layer = layerOfRule(decision.rule);
     const name =
@@ -732,6 +656,9 @@ export function recordedOf(event: AuditEvent): WhatIfRecorded {
               : "Refused, because a permission was off.",
     };
   }
+  // Une ligne refusée sans code ni décision qui refuse ne dit pas pour autant qu'on l'a laissée passer.
+  if (refusedRow)
+    return { outcome: "refused", layer: null, summary: UNNAMED_REFUSAL };
   return {
     outcome: "allowed",
     layer: null,

@@ -6,6 +6,7 @@ import { isMailDraft } from "@openbot/shared/tool-name";
 import { useQuery } from "@tanstack/react-query";
 import {
   agendaDecision,
+  demandeRetiree,
   draftReceipt,
   draftRef,
   eventDecision,
@@ -47,6 +48,15 @@ function etat(
   // Le brouillon garde les siens (`draftReceipt`).
   if (decision === "handled" && !isMailDraft(action.toolRef))
     return { label: t("Fait par vous", "Done by you") };
+  // #1599. Retirée avant toute décision, avant comme après la reprise : ni
+  // « Envoi incertain » ni « À vérifier », et jamais absente du bilan. Le
+  // brouillon a ses mots (`draftReceipt`).
+  if (demandeRetiree(request) && !isMailDraft(action.toolRef))
+    return action.toolRef === SEND_MAIL
+      ? { label: t("Envoi retiré, non envoyé", "Send withdrawn, not sent") }
+      : {
+          label: t("Demande retirée, non faite", "Request withdrawn, not done"),
+        };
   if (isAgendaEvent(action.toolRef)) {
     const label = agendaDecision(request);
     return label ? { label } : undefined;

@@ -48,6 +48,7 @@ import { setLocale } from "@/lib/i18n";
 import { lireLeTexte } from "@/lib/subagents/demander-a";
 import { queryClient } from "@/query-client";
 import { settleReactWork } from "./settle-react-work";
+import { appAccess } from "./app-access-fixture";
 import { answered } from "./subagent.fixture";
 
 /**
@@ -88,6 +89,19 @@ beforeAll(() => {
       const path = new URL(String(input), "http://localhost/").pathname;
       lus.push(path);
       if (path === "/api/agents") return Response.json({ agents: liste });
+      // Escouade (#1584) : ce qu'une application est pour la personne, sur un collègue IA.
+      const application = /^\/api\/plugins\/for\/([^/]+)\/apps\/([^/]+)$/.exec(
+        path,
+      );
+      if (application)
+        return Response.json({
+          app: appAccess({
+            key: decodeURIComponent(application[2] ?? ""),
+            displayName: "Docs",
+            state: "not_connected",
+            needsConnect: true,
+          }),
+        });
       const agent = /^\/api\/agents\/([^/]+)$/.exec(path)?.[1];
       if (agent) {
         const trouve = aPart.get(decodeURIComponent(agent));
@@ -366,6 +380,45 @@ describe("la carte d'une consultation", () => {
     });
     // Il mène à une nouvelle conversation avec ce collègue, sans rien de la tâche dans l'adresse.
     expect(bouton.getAttribute("href")).toBe("/channel/new?agent=subventions");
+  });
+
+  test("une application que le collègue consulté n'a pas pu lire faute de connexion : sa carte, visible sans rien déplier, pour ce collègue (#1584)", async () => {
+    const { view } = dessiner(
+      tour([
+        {
+          id: "appel-veille",
+          colleague: "veille",
+          result: resultat(VEILLE, {
+            answer: enveloppe(
+              "Veille",
+              "Je n'ai pas pu lire Docs : le compte n'est pas connecté.",
+            ),
+            aConnecter: [
+              {
+                serverId: "lasuite-docs",
+                title: "Docs",
+                message:
+                  "You have not connected your Docs account. Connect it and ask again.",
+                agentId: "veille",
+              },
+            ],
+          }),
+        },
+      ]),
+    );
+    expect(await view.findByText("Consulté Veille")).toBeTruthy();
+    // Sans ouvrir la ligne : la carte est à côté, pas dedans.
+    const bouton = await view.findByRole("button", { name: "Connecter Docs" });
+    const carteDeConnexion = bouton.closest("[data-app-access]");
+    expect(carteDeConnexion?.getAttribute("data-app-access")).toBe(
+      "lasuite-docs",
+    );
+    expect(carteDeConnexion?.closest("details")).toBeNull();
+    // Ce que l'application est pour la personne, demandé sur le collègue consulté.
+    expect(lus).toContain("/api/plugins/for/veille/apps/lasuite-docs");
+    expect(lus.some((lu) => lu.startsWith(`/api/plugins/for/${CHEF}/`))).toBe(
+      false,
+    );
   });
 
   test("arrêtée avant une lecture à valider : le texte de la personne, l'outil, et le bouton qui écrit le texte de cet état", async () => {

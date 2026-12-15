@@ -99,6 +99,14 @@ const MUTANTS: Mutant[] = [
     to: "  return passagesTranscripts(blocsMarkdown(texte)) !== null;\n",
     suites: [UNITE],
   },
+  {
+    name: "#1618 : l'en-tête de l'export décode le début en UTF-8 strict, et un export en Windows-1252 n'est plus signalé",
+    group: "codage",
+    file: PARTAGE,
+    from: "    texte = decoderTexte(debut, entier);\n",
+    to: '    texte = new TextDecoder("utf-8", { fatal: true }).decode(debut, {\n      stream: !entier,\n    });\n',
+    suites: [UNITE],
+  },
 ];
 
 await jouerLesMutants(MUTANTS, { needsDatabase: new Set([TOUR]) });

@@ -12,7 +12,9 @@ import { de } from "@openbot/shared/elision";
 import {
   DEPOT_A_VERIFIER,
   DEPOT_CONTREDIT,
+  MAX_DEPOT_OCTETS,
   REFUS_DEPOT,
+  REFUS_DEPOT_AVANT_CARTE,
   REFUS_STOCKAGE,
 } from "@openbot/shared/lasuite-drive";
 import { productName } from "@openbot/shared/product-name";
@@ -28,11 +30,15 @@ import {
   droitsIllisibles,
 } from "../documents/droits-source";
 import {
+  claimsToBeOfficeText,
   officeToolResult,
   officeWithoutReader,
   SHEET_START_PROPERTIES,
   sheetStartArgument,
   sheetStartRefusal,
+  TEXT_START_PROPERTIES,
+  textStartArgument,
+  textStartRefusal,
 } from "../documents/office-result";
 import {
   claimsToBeLegacyOffice,
@@ -70,7 +76,6 @@ import {
   sansEchappementMarkdown,
 } from "./markdown-link";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
-import type { AccountOfAnswer } from "./transport";
 import {
   MAX_START_LINE,
   readLines,
@@ -80,6 +85,7 @@ import {
   textFileUnderExcelType,
   textLinesNote,
 } from "./text-lines";
+import type { AccountOfAnswer } from "./transport";
 
 /**
  * Escouade (#76) : Fichiers (Drive, La Suite numérique) par son API externe, le serveur d'outils du
@@ -141,21 +147,18 @@ const CURSOR_SCHEMA = {
 /** Le plus long JSON lu de Fichiers, et le plus long corps d'erreur : comme pour Docs. */
 const MAX_DRIVE_RESPONSE_CHARS = 2_000_000;
 
-/**
- * Le plus gros fichier déposé, en octets UTF-8 : un texte que le modèle écrit, pas une archive. Bien
- * au-dessous de ce que Fichiers accepte (`DATA_UPLOAD_MAX_MEMORY_SIZE`, 2 Go par défaut).
- */
-export const MAX_UPLOAD_BYTES = 1_000_000;
+/** Le plus gros fichier déposé, en octets UTF-8 (`MAX_DEPOT_OCTETS`, partagé avec l'app, #1606). */
+export const MAX_UPLOAD_BYTES = MAX_DEPOT_OCTETS;
 
 /** Le plus long nom de fichier : Fichiers garde 255 caractères de titre. */
-const MAX_FILENAME_LENGTH = 255;
+export const MAX_FILENAME_LENGTH = 255;
 
 /**
  * Les extensions qu'un dépôt peut porter, et le type annoncé au stockage objet. Des textes, que
  * Fichiers admet par défaut (`FILE_EXTENSIONS_ALLOWED`) et dont il reconnaît le type à l'analyse ; la
  * carte de validation les montre tels quels.
  */
-const UPLOAD_TYPES: Readonly<Record<string, string>> = Object.freeze({
+export const UPLOAD_TYPES: Readonly<Record<string, string>> = Object.freeze({
   ".md": "text/markdown",
   ".txt": "text/plain",
   ".csv": "text/csv",
@@ -210,7 +213,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "read_file",
     description:
-      "Lit un fichier de Fichiers à partir de son fileId. Rend le nom, le type, la taille et les dates. Lit le texte brut, le Markdown, les CSV, le JSON, les PDF, les documents Word ou OpenDocument, les classeurs Excel ou OpenDocument et les présentations PowerPoint ou OpenDocument. Chaque valeur de classeur porte sa feuille et sa cellule ; une présentation se lit diapositive par diapositive, avec ses notes de l'orateur. Décrit les autres formats, dont les images. Pour un long fichier texte, la note indique la dernière ligne lue et l'appel qui lit la suite. Pour un grand classeur, la note de coupe donne la feuille et la cellule où reprendre, avec startSheet et startCell.",
+      "Lit un fichier de Fichiers à partir de son fileId. Rend le nom, le type, la taille et les dates. Lit le texte brut, le Markdown, les CSV, le JSON, les PDF, les documents Word ou OpenDocument, les classeurs Excel ou OpenDocument et les présentations PowerPoint ou OpenDocument. Chaque valeur de classeur porte sa feuille et sa cellule ; une présentation se lit diapositive par diapositive, avec ses notes de l'orateur. Décrit les autres formats, dont les images. Pour un long fichier texte, la note indique la dernière ligne lue et l'appel qui lit la suite. Pour un grand classeur, la note de coupe donne la feuille et la cellule où reprendre, avec startSheet et startCell. Pour un long document ou une longue présentation, elle donne le caractère où reprendre, avec startCharacter.",
     inputSchema: {
       type: "object",
       properties: {
@@ -221,6 +224,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
         },
         startLine: START_LINE_SCHEMA,
         ...SHEET_START_PROPERTIES,
+        ...TEXT_START_PROPERTIES,
       },
       required: ["fileId"],
     },
@@ -911,18 +915,20 @@ function uploadRefusal(
   environment: Environment,
 ): string | null {
   const configuration = laSuiteDriveFor(environment);
+  // #1606 : des phrases partagées, que l'app dit à la personne dans sa langue.
   if (configuration && !configuration.storage) {
-    return "Putting files in Drive is closed on this deployment: its administrator has not named Drive's object storage (LASUITE_DRIVE_STORAGE_URL). Nothing was uploaded.";
+    return REFUS_DEPOT_AVANT_CARTE.ferme;
   }
   if (!uploadFileName(args.filename)) {
-    return `upload_file needs a file name of 1 to ${MAX_FILENAME_LENGTH} characters ending in ${Object.keys(UPLOAD_TYPES).join(", ")}. Nothing was uploaded.`;
+    return REFUS_DEPOT_AVANT_CARTE.nom;
   }
   if (typeof args.content !== "string" || args.content.trim() === "") {
-    return "upload_file needs some content: Drive does not keep an empty file. Nothing was uploaded.";
+    return REFUS_DEPOT_AVANT_CARTE.vide;
   }
   const bytes = Buffer.byteLength(args.content, "utf8");
   if (bytes > MAX_UPLOAD_BYTES) {
-    return `The content is too long for one file (${bytes} bytes, at most ${MAX_UPLOAD_BYTES}). Nothing was uploaded.`;
+    const { debut, fin } = REFUS_DEPOT_AVANT_CARTE.tropLong;
+    return `${debut}${bytes}${fin}`;
   }
   const folder = folderOf(args);
   if (folder === false) {
@@ -1294,6 +1300,11 @@ async function appeler(
       ? ({ ok: true, start: undefined } as const)
       : sheetStartArgument(args);
     if (!asked.ok) return { ...failure(asked.message), identifiers };
+    // Escouade (#1547) : le caractère de départ d'un document, revérifié avant toute requête.
+    const askedText = copier
+      ? ({ ok: true, start: undefined } as const)
+      : textStartArgument(args);
+    if (!askedText.ok) return { ...failure(askedText.message), identifiers };
     const read = await drive(connection, environment, "GET", `/items/${id}/`);
     if (!read.ok) return { ...failure(read.message), identifiers };
     const item = (read.body ?? {}) as {
@@ -1384,6 +1395,13 @@ async function appeler(
         !(office && claimsToBeSpreadsheet(mimeType, name))
       )
         return { ...sheetStartRefusal(inline), identifiers };
+      // Escouade (#1547) : de même, un caractère de départ sur un fichier qui ne se dit pas document
+      // ni présentation (texte, PDF, classeur).
+      if (
+        askedText.start !== undefined &&
+        !(office && claimsToBeOfficeText(mimeType, name))
+      )
+        return { ...textStartRefusal(inline), identifiers };
       if (
         !pdf &&
         !office &&
@@ -1529,6 +1547,8 @@ async function appeler(
           reader: connection.actorId ?? "",
           source: "Fichiers",
           start: asked.start,
+          startCharacter: askedText.start,
+          claimsSpreadsheet: claimsToBeSpreadsheet(mimeType, name),
         })),
         identifiers,
       };
@@ -1556,10 +1576,11 @@ async function appeler(
         identifiers,
       };
     }
-    // Escouade (#654) : un `.xls`, même nommé `.csv`, n'est pas lu comme un texte.
+    // Escouade (#654) : un `.xls`, même nommé `.csv`, n'est pas lu comme un texte. Escouade (#1582) :
+    // un document chiffré ainsi renommé est dit protégé par un mot de passe (`reason`).
     if (lines.kind === "legacy-office") {
       return {
-        ...refusal(`${header}\n\n${officeFileRefusal("legacy", inline)}`),
+        ...refusal(`${header}\n\n${officeFileRefusal(lines.reason, inline)}`),
         identifiers,
       };
     }

@@ -39,6 +39,12 @@ export type AgentProfile = {
    * picked in setup, or the Bot in the box. It needs no key of its own. Absent reads as no.
    */
   keyFromOpenBot?: boolean;
+  /**
+   * Escouade (#1487) : ses outils s'appellent dans le serveur même, par le moteur natif, sans rappel.
+   * Un appel d'outil accordé aboutit alors sans jeton de rappel ni `AGENT_TOOL_TOKEN`. Décidé par le
+   * serveur : vrai pour un collègue IA sans adresse. Absent : non (un serveur plus ancien).
+   */
+  outilsDansLeServeur?: boolean;
   /** Whether a key is set for it. Never the key itself. */
   hasAuth: boolean;
   /**

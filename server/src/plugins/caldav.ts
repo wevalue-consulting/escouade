@@ -11,6 +11,24 @@ import {
   agendaLigneEntree,
   agendaReference,
 } from "@openbot/shared/agenda-event";
+import {
+  CALDAV_AUCUN_AGENDA,
+  CALDAV_AUCUN_CRENEAU,
+  CALDAV_DUREE_INVALIDE,
+  CALDAV_HEURE_ILLISIBLE,
+  CALDAV_NON_LISIBLE,
+  caldavAucunLisible,
+  caldavCreneauxTete,
+  caldavIllisible,
+  caldavIncertain,
+  caldavMuet,
+  caldavNommeIllisible,
+  caldavNoteEcartes,
+  caldavNoteMuet,
+  caldavObjetIllisible,
+  caldavSerieTronquee,
+  creneauLigne,
+} from "@openbot/shared/agenda-creneaux";
 import { APPROVAL_PREVIEW_CHARS } from "../approvals/types";
 import { cleanText, surUneLigne } from "../documents/pdf-text";
 import { type AccesAgenda, accesAgendaDe } from "./agenda-coffre";
@@ -479,8 +497,7 @@ type Lues = {
 };
 
 /** Ce qu'un agenda muet laisse inconnu, pour le modèle. */
-const texteMuet = (agenda: Agenda) =>
-  `the server did not give the busy times of calendar ${markdownText(agenda.id)} (free/busy only): its availability is unknown`;
+const texteMuet = (agenda: Agenda) => caldavMuet(markdownText(agenda.id));
 
 async function lire(
   session: Session,
@@ -499,9 +516,7 @@ async function lire(
   for (const agenda of choisis) {
     if (!agenda.lecture) {
       if (!agenda.disponibilitesSeules) {
-        lues.incertitudes.push(
-          `calendar ${markdownText(agenda.id)} cannot be read by this connector: its availability is unknown`,
-        );
+        lues.incertitudes.push(caldavIllisible(markdownText(agenda.id)));
         continue;
       }
       const reponse = await disponibilites(session.cx, agenda.url, debut, fin);
@@ -523,15 +538,11 @@ async function lire(
         budget,
       );
       if (!lu) {
-        lues.incertitudes.push(
-          `an event of calendar ${markdownText(agenda.id)} could not be read`,
-        );
+        lues.incertitudes.push(caldavObjetIllisible(markdownText(agenda.id)));
         continue;
       }
       if (lu.tronquee)
-        lues.incertitudes.push(
-          `a recurring series of calendar ${markdownText(agenda.id)} has too many occurrences to be unfolded`,
-        );
+        lues.incertitudes.push(caldavSerieTronquee(markdownText(agenda.id)));
       for (const o of lu.occurrences) lues.occurrences.push({ ...o, agenda });
     }
   }
@@ -563,7 +574,7 @@ function droitsTexte(agenda: Agenda): string {
   if (!agenda.lecture)
     return agenda.disponibilitesSeules
       ? "free/busy only: only its busy times are read, without any detail"
-      : "not readable";
+      : CALDAV_NON_LISIBLE;
   if (agenda.ecriture === false)
     return "read only: no entry can be created here; offer an .ics file to import instead";
   if (agenda.ecriture === null)
@@ -595,9 +606,7 @@ function noteEcartes(session: Session, ids: unknown): string[] {
   if (ids !== undefined) return [];
   const non = ecartes(session);
   return non.length
-    ? [
-        `Note: calendar${non.length > 1 ? "s" : ""} ${non.map((a) => `${markdownText(a.id)} (${droitsTexte(a)})`).join(", ")} ${non.length > 1 ? "were" : "was"} not read: availability there is unknown.`,
-      ]
+    ? [caldavNoteEcartes(non.map((a) => markdownText(a.id)))]
     : [];
 }
 
@@ -607,12 +616,12 @@ function lisibles(session: Session, ids: unknown): Agenda[] | string {
     if (tous.length) return tous;
     // #1051 (revue de la PR 1325) : aucun agenda lu n'est pas « aucun événement ».
     return session.agendas.length
-      ? `None of the person's calendars can be read by this connector (${ecartes(
-          session,
+      ? caldavAucunLisible(
+          ecartes(session)
+            .map((a) => `${markdownText(a.id)}: ${droitsTexte(a)}`)
+            .join("; "),
         )
-          .map((a) => `${markdownText(a.id)}: ${droitsTexte(a)}`)
-          .join("; ")}). Availability is unknown: do not propose a time.`
-      : "The person has no event calendar on this server.";
+      : CALDAV_AUCUN_AGENDA;
   }
   const liste = typeof ids === "string" ? [ids] : ids;
   if (!Array.isArray(liste) || liste.length === 0 || liste.length > 20)
@@ -622,7 +631,7 @@ function lisibles(session: Session, ids: unknown): Agenda[] | string {
     const agenda = agendaNomme(session, id);
     if (typeof agenda === "string") return agenda;
     if (!consultable(agenda))
-      return `Calendar ${markdownText(agenda.id)} cannot be read by this connector (${droitsTexte(agenda)}). Availability there is unknown: do not propose a time from it.`;
+      return caldavNommeIllisible(markdownText(agenda.id), droitsTexte(agenda));
     if (!choisis.includes(agenda)) choisis.push(agenda);
   }
   return choisis;
@@ -696,13 +705,11 @@ function occupes(lues: Lues, nommes: boolean): [number, number][] | string {
     ...lues.incertitudes,
     ...(nommes ? lues.muets.map(texteMuet) : []),
   ];
-  if (incertitudes.length)
-    return `Availability is not certain (${incertitudes.join("; ")}). Do not propose a time.`;
+  if (incertitudes.length) return caldavIncertain(incertitudes.join("; "));
   const occupe: [number, number][] = [];
   for (const o of lues.occurrences) {
     if (o.cancelled || o.transparent) continue;
-    if (o.start === null || o.end === null)
-      return "An event's time could not be read (its time zone is not recognised). Do not propose a time.";
+    if (o.start === null || o.end === null) return CALDAV_HEURE_ILLISIBLE;
     occupe.push([o.start, Math.max(o.end, o.start + 1)]);
   }
   for (const p of lues.periodes) occupe.push([p.start, p.end]);
@@ -722,7 +729,7 @@ async function findFreeSlots(
     duree < 5 ||
     duree > 480
   )
-    return erreur("durationMinutes must be a whole number from 5 to 480.");
+    return erreur(CALDAV_DUREE_INVALIDE);
   const choisis = lisibles(session, args.calendars);
   if (typeof choisis === "string") return erreur(choisis);
   const lues = await lire(
@@ -741,22 +748,23 @@ async function findFreeSlots(
   const slots = freeSlots(span.start, span.end, duree * 60_000, busy);
   const notes = [
     // Pris par défaut, un agenda muet n'empêche pas de proposer : il est nommé, non compté.
-    ...lues.muets.map(
-      (a) => `Note: ${texteMuet(a)}; it was not counted in these slots.`,
-    ),
+    ...lues.muets.map((a) => caldavNoteMuet(markdownText(a.id))),
     ...noteEcartes(session, args.calendars),
   ];
   return {
     text: [
       ...(slots.length
         ? [
-            `Free slots of ${duree} minutes in calendars ${comptes.map((a) => markdownText(a.id)).join(", ")}, times in ${zone}:`,
-            ...slots.map(
-              ([from, to]) =>
-                `- ${heureLocale(from, zone)} → ${heureLocale(to, zone)}`,
+            caldavCreneauxTete(
+              duree,
+              comptes.map((a) => markdownText(a.id)).join(", "),
+              zone,
+            ),
+            ...slots.map(([from, to]) =>
+              creneauLigne(heureLocale(from, zone), heureLocale(to, zone)),
             ),
           ]
-        : ["No free slot of this length in this window."]),
+        : [CALDAV_AUCUN_CRENEAU]),
       ...notes,
     ].join("\n"),
     isError: false,

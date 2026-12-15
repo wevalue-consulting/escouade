@@ -194,7 +194,8 @@ export async function poserLaChaine(
       console.error(
         JSON.stringify({
           type: "chaine-reprise-illisible",
-          error: String(error),
+          // Escouade (#984) : la raison, sans la requête ni ses valeurs.
+          error: reasonWithoutStatement(error),
         }),
       );
     }
@@ -456,7 +457,8 @@ export function createEnterpriseGate(
           JSON.stringify({
             type: "capability-check-failed",
             path,
-            error: String(error),
+            // Escouade (#984) : la raison, sans la requête ni ses valeurs.
+            error: reasonWithoutStatement(error),
           }),
         );
         refused = context.json(

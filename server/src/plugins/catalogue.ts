@@ -1547,7 +1547,8 @@ export const OPERATOR_OPENED_APPS: readonly string[] = Object.freeze([
 
 /**
  * Escouade (#873, spec 29 §6) : la variable où l'exploitant nomme les sources publiques de l'État
- * qu'il ouvre, par leur nom (`donnees-ouvertes`, séparés par des virgules). Absente ou vide : aucune.
+ * qu'il ouvre, par leur nom (`donnees-ouvertes`, séparés par des virgules ou des espaces depuis #1577).
+ * Absente ou vide : aucune.
  */
 export const PUBLIC_SOURCES_VARIABLE = "OPENBOT_PUBLIC_SOURCES";
 
@@ -1561,6 +1562,62 @@ export const PUBLIC_SOURCES_VARIABLE = "OPENBOT_PUBLIC_SOURCES";
 export const PUBLIC_SOURCES: ReadonlyMap<string, string> = new Map([
   ["donnees-ouvertes", "donnees-ouvertes"],
 ]);
+
+/**
+ * Escouade (#1577) : les noms écrits dans `OPENBOT_PUBLIC_SOURCES`, tels qu'écrits, séparés par des
+ * virgules ou des espaces comme les clés de `OPENBOT_CATALOGUE_APPS` (#996). Absente ou vide : aucun.
+ */
+function publicSourcesWritten(
+  environment: Record<string, string | undefined>,
+): string[] {
+  return (environment[PUBLIC_SOURCES_VARIABLE] ?? "")
+    .split(/[\s,]+/)
+    .filter((name) => name !== "");
+}
+
+/** Si l'exploitant a nommé cette source dans `OPENBOT_PUBLIC_SOURCES` (casse libre). */
+function publicSourceNamed(
+  environment: Record<string, string | undefined>,
+  source: string,
+): boolean {
+  return publicSourcesWritten(environment).some(
+    (written) => written.toLowerCase() === source,
+  );
+}
+
+/**
+ * Escouade (#1577) : l'avertissement du démarrage quand `OPENBOT_PUBLIC_SOURCES` nomme une source que
+ * le code ne connaît pas, ou null. Un tel nom n'ouvre rien : `données-ouvertes` accentué ou
+ * `donnees_ouvertes` laissaient « Données ouvertes » absente des applications, sans un mot. Les noms
+ * inconnus seuls, tels qu'écrits, et les noms admis : rien d'autre de l'environnement. Un
+ * avertissement, comme celui de `OPENBOT_CATALOGUE_APPS` (#996), pas un refus du démarrage.
+ */
+export function publicSourcesWarning(
+  environment: Record<string, string | undefined> = process.env,
+): {
+  type: "public-sources-unknown";
+  variable: typeof PUBLIC_SOURCES_VARIABLE;
+  names: string[];
+  message: string;
+} | null {
+  const admitted = [...new Set(PUBLIC_SOURCES.values())];
+  // Une fois chacun, sans égard à la casse comme la lecture, sous sa première orthographe.
+  const seen = new Set<string>();
+  const unknown: string[] = [];
+  for (const name of publicSourcesWritten(environment)) {
+    const folded = name.toLowerCase();
+    if (admitted.includes(folded) || seen.has(folded)) continue;
+    seen.add(folded);
+    unknown.push(name);
+  }
+  if (unknown.length < 1) return null;
+  return {
+    type: "public-sources-unknown",
+    variable: PUBLIC_SOURCES_VARIABLE,
+    names: unknown,
+    message: `${PUBLIC_SOURCES_VARIABLE} nomme des sources inconnues, ignorées : ${unknown.join(", ")}. Noms admis : ${admitted.join(", ")}.`,
+  };
+}
 
 /** Si `name` est nommé dans cette liste écrite par l'exploitant (virgules, casse et espaces libres). */
 function namedIn(list: string | undefined, name: string): boolean {
@@ -1644,7 +1701,7 @@ export function catalogueOffered(
   // source dans OPENBOT_PUBLIC_SOURCES. Avant le défaut ouvert de la fin.
   const publicSource = PUBLIC_SOURCES.get(entry.key);
   if (publicSource !== undefined)
-    return namedIn(environment[PUBLIC_SOURCES_VARIABLE], publicSource);
+    return publicSourceNamed(environment, publicSource);
   // Escouade (#5) : la messagerie, fermée tant que sa configuration manque ou ne vaut rien.
   if (entry.transport === "messagerie")
     return messagerieFor(environment) !== null;

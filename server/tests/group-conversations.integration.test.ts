@@ -243,10 +243,13 @@ describe("group conversations in PostgreSQL", () => {
     expect(await actuel.list(b.id, groupe.id)).toMatchObject({
       service: "Finances",
       readOnly: true,
+      readOnlyReason: "left_service",
     });
+    // Escouade (#944) : classé à cette lecture même, le groupe sans service commun le dit déjà.
     expect(await actuel.list(a.id, autre.id)).toMatchObject({
       service: null,
       readOnly: true,
+      readOnlyReason: "no_common_service",
     });
     await database
       .update(users)
@@ -1803,6 +1806,7 @@ describe("group conversations in PostgreSQL", () => {
         expect(await conversations.list(qui.id, groupe.id)).toMatchObject({
           service: null,
           readOnly: true,
+          readOnlyReason: "no_common_service",
         });
       await expect(
         conversations.removeMember(a.id, groupe.id, b.id),
@@ -1815,6 +1819,87 @@ describe("group conversations in PostgreSQL", () => {
           canaux.softDelete({ id: qui.id, role: "user" }, groupe.id),
         ).rejects.toMatchObject(lectureSeule);
     }
+    expect(
+      (await conversations.list(b.id, groupe.id)).people.map((p) => p.userId),
+    ).toEqual([a.id, b.id]);
+  });
+
+  /*
+   * Escouade (#944) : un service retiré de `OPENBOT_SERVICES` met ses groupes en lecture seule pour
+   * tous, même pour qui en fait encore partie dans l'annuaire. Le serveur dit pourquoi, pour que
+   * l'écran ne parle ni d'une sortie du service, ni d'un retrait que personne ne peut plus faire.
+   */
+  test("#944 : un groupe dont le service a été retiré est en lecture seule pour tous, et le serveur le dit", async () => {
+    const a = await person();
+    const b = await person();
+    const agentIds = [await bot(a, "Ada"), await bot(a, "Grace")];
+    // L'annuaire range toujours les deux personnes dans Finances : seule la déclaration change.
+    await database
+      .update(users)
+      .set({ groups: ["Finances"] })
+      .where(inArray(users.id, [a.id, b.id]));
+    const avant = service({
+      replies: {},
+      declaredServices: ["Finances", "Archives"],
+    }).conversations;
+    const groupe = await avant.create(a.id, { agentIds, service: "Finances" });
+    await avant.addMember(a.id, groupe.id, { email: `${b.id}@example.test` });
+    const ouvert = await avant.list(b.id, groupe.id);
+    expect(ouvert).toMatchObject({ service: "Finances", readOnly: false });
+    expect(ouvert.readOnlyReason).toBeUndefined();
+
+    const declared = ["Archives"];
+    const { conversations } = service({
+      replies: {},
+      declaredServices: declared,
+    });
+    const canaux = createChannelStore(
+      database,
+      profileStore,
+      threadIdentity,
+      declared,
+    );
+    const lectureSeule = { body: { code: "group.read_only" } };
+    for (const qui of [a, b])
+      expect(await conversations.list(qui.id, groupe.id)).toMatchObject({
+        service: "Finances",
+        readOnly: true,
+        readOnlyReason: "service_retired",
+      });
+    // La personne qui l'a créé fait encore partie de Finances, et ne retire pourtant personne.
+    await expect(
+      conversations.removeMember(a.id, groupe.id, b.id),
+    ).rejects.toMatchObject(lectureSeule);
+    await expect(
+      conversations.removeMember(b.id, groupe.id, b.id),
+    ).rejects.toMatchObject(lectureSeule);
+    await expect(
+      conversations.send(a.id, groupe.id, {
+        id: `${prefix}-service-retire`,
+        text: "Bonjour.",
+      }),
+    ).rejects.toMatchObject(lectureSeule);
+    for (const qui of [a, b])
+      await expect(
+        canaux.softDelete({ id: qui.id, role: "user" }, groupe.id),
+      ).rejects.toMatchObject(lectureSeule);
+
+    // Sortie du service par-dessus : le service retiré l'emporte, car il vaut pour tous.
+    await database.update(users).set({ groups: [] }).where(eq(users.id, b.id));
+    expect(await conversations.list(b.id, groupe.id)).toMatchObject({
+      readOnly: true,
+      readOnlyReason: "service_retired",
+    });
+
+    // Déclaré de nouveau, le service rouvre le groupe à ses membres qui en font partie.
+    const rouvert = await avant.list(a.id, groupe.id);
+    expect(rouvert).toMatchObject({ service: "Finances", readOnly: false });
+    expect(rouvert.readOnlyReason).toBeUndefined();
+    expect(await avant.list(b.id, groupe.id)).toMatchObject({
+      service: "Finances",
+      readOnly: true,
+      readOnlyReason: "left_service",
+    });
     expect(
       (await conversations.list(b.id, groupe.id)).people.map((p) => p.userId),
     ).toEqual([a.id, b.id]);

@@ -50,7 +50,11 @@ import {
 } from "@/lib/markdown";
 import { newId } from "@/lib/new-id";
 import { Composer, toAgentOptions } from "./composer";
-import { readOnlyGroupNotice } from "./group-read-only";
+import {
+  groupServiceLabel,
+  readOnlyGroupNotice,
+  readOnlyGroupReason,
+} from "./group-read-only";
 import { OfflineNotice, waitingForNetwork } from "./offline-notice";
 import { reperesCollegueIA, SpeakerHeader } from "./speaker";
 import { TeamBotConsentCard } from "./team-bot-consent";
@@ -211,6 +215,8 @@ export function GroupChat({
   const denied = data === null || channelReadDenied(channel?.error);
   const loading = hidden && !denied && !group.error && !channel?.error;
   const unavailable = hidden || readOnly;
+  // Escouade (#944) : un service retiré de la déclaration se nomme comme sur l'écran des droits.
+  const serviceLabel = data ? groupServiceLabel(data) : null;
   /*
    * Escouade (#1456) : les lignes de qui répond qui disent « collègue IA » après le nom : la première,
    * puis chaque fois que le collègue IA qui répond change. Jamais la ligne d'une personne.
@@ -249,26 +255,22 @@ export function GroupChat({
         className="mx-auto flex w-full max-w-3xl flex-col gap-5 py-6"
         data-transcript-column
       >
-        {data.service ? (
+        {serviceLabel ? (
           <p className="text-sm text-muted-foreground">
             {t(
-              `Service du groupe : ${data.service}`,
-              `Group service: ${data.service}`,
+              `Service du groupe : ${serviceLabel}`,
+              `Group service: ${serviceLabel}`,
             )}
           </p>
         ) : null}
         {readOnly ? (
           <p className="text-sm" role="status">
-            {data.service
-              ? t(
-                  "Vous ne faites plus partie du service de ce groupe. Vous pouvez relire la conversation.",
-                  "You no longer belong to this group's service. You can still read the conversation.",
-                )
-              : t(
-                  "Ce groupe n'a pas de service commun à tous ses membres. Vous pouvez relire la conversation.",
-                  "This group has no service shared by all its members. You can still read the conversation.",
-                )}{" "}
-            {t("Groupe en lecture seule.", "Read-only group.")}{" "}
+            {/* Escouade (#944) : pourquoi, et pour qui, selon la raison que donne le serveur. */}
+            {readOnlyGroupReason(data)}{" "}
+            {t(
+              "Vous pouvez relire la conversation.",
+              "You can still read the conversation.",
+            )}{" "}
             {/* Escouade (#701) : pourquoi il reste dans la liste, et qui ne peut plus le quitter. */}
             {readOnlyGroupNotice(data, me?.id)}
           </p>

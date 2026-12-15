@@ -57,8 +57,20 @@ export function WhyButton({ event }: { event: AuditEvent }) {
     }
   };
 
+  /*
+   * Escouade (#749) : un refus que la ligne n'attribue à aucun contrôle (`layer` nul) vient d'une
+   * vérification que les contrôles ne rejouent pas : une carte qui n'aurait pas tout montré, un appel
+   * hors de la conversation, le compte d'une autre personne… Qu'ils le laissent passer aujourd'hui ne
+   * dit pas qu'un réglage a changé.
+   */
+  const notReplayed =
+    answer !== null &&
+    answer.recorded.outcome === "refused" &&
+    answer.recorded.layer === null &&
+    answer.result.outcome !== "refused";
   const differs =
     answer &&
+    !notReplayed &&
     answer.recorded.outcome !== "failed" &&
     (answer.recorded.outcome !== answer.result.outcome ||
       (answer.recorded.layer !== null &&
@@ -124,6 +136,17 @@ export function WhyButton({ event }: { event: AuditEvent }) {
                     {t(
                       "Les réglages d'aujourd'hui en décident autrement. Quelque chose a changé depuis.",
                       "Today's settings decide this differently. Something has changed since it happened.",
+                    )}
+                  </p>
+                ) : null}
+                {notReplayed ? (
+                  <p
+                    className="text-muted-foreground text-sm"
+                    data-why-not-replayed
+                  >
+                    {t(
+                      "Ce refus vient d'une vérification que les contrôles ci-dessous ne rejouent pas. Leur réponse d'aujourd'hui ne dit pas qu'un réglage a changé.",
+                      "This refusal came from a check the controls below don't replay. Their answer today doesn't mean a setting has changed.",
                     )}
                   </p>
                 ) : null}

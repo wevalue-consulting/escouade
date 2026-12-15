@@ -170,6 +170,46 @@ describe("uploadToChannel", () => {
       uploadToChannel("chan_1", "group_1")(file("receipt.png", "image/png")),
     ).rejects.toThrow('Couldn\'t upload "receipt.png". Try again.');
   });
+
+  // Escouade (#1608) : chaque navigateur dit la coupure du réseau à sa façon, en anglais.
+  for (const said of [
+    "Failed to fetch",
+    "Load failed",
+    "NetworkError when attempting to fetch resource.",
+  ]) {
+    test(`an upload the network cut off says so, not "${said}"`, async () => {
+      global.fetch = (async () => {
+        throw new TypeError(said);
+      }) as unknown as typeof fetch;
+
+      const upload = uploadToChannel(
+        "chan_1",
+        "group_1",
+      )(file("conseil.vtt", "text/vtt"));
+      await expect(upload).rejects.toThrow(
+        "The upload was cut off before it finished. Check your connection, then attach this file again.",
+      );
+    });
+  }
+
+  test("an upload cut off while offline says the person is offline", async () => {
+    global.fetch = (async () => {
+      throw new TypeError("Failed to fetch");
+    }) as unknown as typeof fetch;
+    Object.defineProperty(navigator, "onLine", {
+      configurable: true,
+      value: false,
+    });
+    try {
+      await expect(
+        uploadToChannel("chan_1", "group_1")(file("conseil.vtt", "text/vtt")),
+      ).rejects.toThrow(
+        "You're offline, so this file wasn't uploaded. Attach it again once you're back online.",
+      );
+    } finally {
+      Reflect.deleteProperty(navigator, "onLine");
+    }
+  });
 });
 
 describe("attachmentsConfigFor", () => {

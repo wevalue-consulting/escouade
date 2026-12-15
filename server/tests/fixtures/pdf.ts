@@ -634,6 +634,30 @@ export const pdfFixtures = {
         })),
       ],
     }),
+  /**
+   * Escouade (#1591) : un document tapé dont la page 2 est scannée (une image seule) : une note de
+   * présentation, l'annexe signée, la délibération.
+   */
+  mixed: () =>
+    buildPdf({
+      pages: [
+        { kind: "text", lines: ["Note de présentation du conseil."] },
+        { kind: "image" },
+        { kind: "text", lines: ["Page trois : délibération."] },
+      ],
+    }),
+  /**
+   * Escouade (#1591) : `pages` pages, du texte sur les pages impaires, une image seule sur les paires.
+   * Le PDF qui a le plus de suites de pages sans texte pour son nombre de pages.
+   */
+  everyOtherPageScanned: (pages: number) =>
+    buildPdf({
+      pages: Array.from({ length: pages }, (_, index) =>
+        index % 2 === 0
+          ? { kind: "text" as const, lines: [`Page ${index + 1}, tapée.`] }
+          : { kind: "image" as const },
+      ),
+    }),
   /** Un PDF qui essaie de sortir de l'enveloppe des contenus non fiables et de donner des ordres. */
   injection: () =>
     buildPdf({
@@ -670,6 +694,7 @@ if (import.meta.main) {
     "caracteres-de-format.pdf": pdfFixtures.formatCharacters(),
     "amplifiant.pdf": pdfFixtures.amplifying(),
     "rapport-fictif.pdf": pdfFixtures.rapportFictif(),
+    "page-scannee.pdf": pdfFixtures.mixed(),
   };
   for (const [name, bytes] of Object.entries(cases)) {
     await writeFile(`${directory}/${name}`, bytes);
