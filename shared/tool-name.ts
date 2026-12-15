@@ -834,10 +834,22 @@ function browserAction(
       : "";
   const role =
     typeof element?.role === "string" ? CONTROL_WORDS[element.role] : undefined;
+  // Escouade (#816) : le dialogue ou le menu où est l'élément, « in “Schedule send” ».
+  const within = withinOf(target);
+  const where = within ? ` in “${clipName(within)}”` : "";
+  const named = name
+    ? `${role ? `the ${role} ` : ""}“${clipName(name)}”${where}`
+    : "";
   if (toolRef === "computer_click") {
-    if (name) return `click ${role ? `the ${role} ` : ""}“${clipName(name)}”`;
-    return role ? `click ${/^[aeiou]/.test(role) ? "an" : "a"} ${role}` : base;
+    if (named) return `click ${named}`;
+    return role
+      ? `click ${/^[aeiou]/.test(role) ? "an" : "a"} ${role}${where}`
+      : base;
   }
+  // Escouade (#816, revue de la PR 1509) : une touche sur un élément nommé, qu'Entrée ou Espace
+  // presse comme un clic (#815), le nomme comme un clic : « press a key on the menu item “In 1 hour”
+  // in “Schedule send” ».
+  if (toolRef === "computer_key" && named) return `press a key on ${named}`;
   if (toolRef === "computer_type" && name) return `fill in “${clipName(name)}”`;
   return base;
 }
@@ -856,21 +868,28 @@ function browserActionFr(toolRef: string, target: unknown): string | undefined {
     role && Object.hasOwn(CONTROL_WORDS_FR, role)
       ? CONTROL_WORDS_FR[role]
       : undefined;
+  // Escouade (#816) : le dialogue ou le menu où est l'élément, « dans « Programmer l'envoi » ».
+  const within = withinOf(target);
+  const where = within ? ` dans « ${clipName(within)} »` : "";
+  const article = !control
+    ? ""
+    : /^[aeéiou]/.test(control.word)
+      ? "l'"
+      : control.feminine
+        ? "la "
+        : "le ";
+  const named = name
+    ? `${control ? `${article}${control.word} ` : ""}« ${clipName(name)} »${where}`
+    : "";
   if (toolRef === "computer_click") {
-    if (name) {
-      const article = !control
-        ? ""
-        : /^[aeéiou]/.test(control.word)
-          ? "l'"
-          : control.feminine
-            ? "la "
-            : "le ";
-      return `cliquer sur ${control ? `${article}${control.word} ` : ""}« ${clipName(name)} »`;
-    }
+    if (named) return `cliquer sur ${named}`;
     return control
-      ? `cliquer sur ${control.feminine ? "une" : "un"} ${control.word}`
+      ? `cliquer sur ${control.feminine ? "une" : "un"} ${control.word}${where}`
       : base;
   }
+  // Escouade (#816, revue de la PR 1509) : une touche sur un élément nommé le nomme, comme un clic.
+  if (toolRef === "computer_key" && named)
+    return `appuyer sur une touche sur ${named}`;
   if (toolRef === "computer_type" && name)
     return `remplir « ${clipName(name)} »`;
   return base;
@@ -889,6 +908,26 @@ function controlOf(target: unknown): { name: string; role?: string } {
         : "",
     ...(typeof element?.role === "string" ? { role: element.role } : {}),
   };
+}
+
+/**
+ * Escouade (#816, revue de la PR 814) : le nom du dialogue ou du menu nommé le plus proche qui
+ * contient l'élément cliqué (`target.element.within`, relevé par l'ordinateur dans l'instantané de la
+ * page), en espaces simples, ou undefined. La carte du choix de l'heure d'un envoi programmé disait
+ * « cliquer sur l'élément de menu « Demain matin 08:00 » » sans dire qu'il était dans « Programmer
+ * l'envoi » : la personne ne savait pas qu'elle autorisait un envoi. Il arrive à la carte masqué
+ * comme le reste de la cible (`approvalPreview`). Le collègue IA, lui, ne le lit pas.
+ */
+function withinOf(target: unknown): string | undefined {
+  const element =
+    target && typeof target === "object"
+      ? (target as { element?: { within?: unknown } }).element
+      : undefined;
+  const within =
+    typeof element?.within === "string"
+      ? element.within.replace(/\s+/g, " ").trim()
+      : "";
+  return within || undefined;
 }
 
 /** A control's label, short enough for a title. */
