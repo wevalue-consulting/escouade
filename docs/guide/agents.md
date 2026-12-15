@@ -3086,6 +3086,12 @@ les plus peuplées de Bretagne, avec la source. »
   en servir. La mention ne compare que l'adresse du lien : si la phrase cite le jeu A avec le lien du
   jeu B, le lien porte la mention, et le détail nomme B. Elle n'apparaît que sur la page de la
   conversation, pas dans une conversation de groupe ni dans Slack ou Teams.
+- **Après une consultation** (#1521). Quand l'Assistant général consulte Veille ou Documentation,
+  c'est le collègue consulté qui lit les données ouvertes, dans son propre fil. Escouade joint à sa
+  réponse ce qu'il a lu avec l'application : un lien de la réponse de l'Assistant général vers l'un
+  de ces jeux porte aussi la mention **Lu à la source**. La carte de la consultation montre la
+  réponse du collègue consulté, et s'ouvre sur ses étapes, dont ses lectures dans les données
+  ouvertes.
 - **Veille et Documentation** (#875). Dans le paquet par défaut, ils ne donnent pas de mémoire un
   chiffre public : ils le cherchent dans les données ouvertes, quand l'administrateur leur a accordé
   l'application, et le résultat porte sa référence. Pour des règles plus strictes, tapez

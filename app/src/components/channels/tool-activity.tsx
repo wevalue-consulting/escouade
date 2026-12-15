@@ -13,6 +13,7 @@ import {
   GRIST_UPDATE_TOOL,
 } from "@openbot/shared/grist-update";
 import { researchRoleOfTool } from "@openbot/shared/research";
+import { sansLigneDesSources } from "@openbot/shared/sources-lues";
 import {
   readSubagentResult,
   SUBAGENT_TOOL,
@@ -657,8 +658,9 @@ function subtaskDetails(
       : undefined;
   const answer = step.result === undefined ? undefined : asText(step.result);
   const refused = answer?.startsWith(REFUSAL_MARKER) ?? false;
-  const result =
-    answer === undefined || refused ? null : readSubagentResult(answer);
+  const result = sansSourcesDeLaConsultation(
+    answer === undefined || refused ? null : readSubagentResult(answer),
+  );
   /*
    * Escouade (#82) : une consultation donne à la personne son propre texte (`personne`, ou la
    * dernière ligne d'un refus). Sa réponse arrive dans l'enveloppe de contenu non fiable, que
@@ -720,6 +722,18 @@ function subtaskDetails(
       ...(consultation ? { consultation } : {}),
     },
   };
+}
+
+/**
+ * Escouade (#1521) : la réponse d'une consultation, sans la partie structurée que le serveur écrit en
+ * dernière ligne pour la mention « Lu à la source » (`@openbot/shared/sources-lues`). La carte et
+ * « Demander à » montrent la réponse ; la ligne est pour l'écran, qui la lit dans le résultat brut.
+ */
+function sansSourcesDeLaConsultation(
+  result: SubagentResult | null,
+): SubagentResult | null {
+  if (!result?.colleague || !("answer" in result)) return result;
+  return { ...result, answer: sansLigneDesSources(result.answer) };
 }
 
 /** Escouade (#127) : ce pas est-il la consultation d'un collègue par un chef d'équipe. */

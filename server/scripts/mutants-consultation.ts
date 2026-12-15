@@ -652,9 +652,18 @@ const MUTANTS: Mutant[] = [
     name: "la réponse du spécialiste arrive sans l'enveloppe",
     group: "retour",
     file: SUBAGENT,
-    from: "answer: enveloppe(replyText),",
-    to: "answer: replyText,",
+    // Escouade (#1521) : l'appel s'étend sur plusieurs lignes depuis la ligne des sources lues.
+    from: "              answer: enveloppe(\n                collegue\n",
+    to: "              answer: (\n                collegue\n",
     suites: [CONSULTATION_TESTS, INTEGRATION],
+  },
+  {
+    name: "la réponse consultée ne porte pas ce que le collègue a lu dans les données ouvertes (#1521)",
+    group: "retour",
+    file: SUBAGENT,
+    from: "                      sourcesDuConsulte(messages()),\n",
+    to: "                      [],\n",
+    suites: [CONSULTATION_TESTS],
   },
   {
     name: "ce que le spécialiste a dit avant de s'arrêter arrive sans l'enveloppe",

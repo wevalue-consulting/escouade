@@ -38,6 +38,11 @@ import { sourceThreadId, withSourceThread } from "./source-thread";
 
 import type { AbstractAgent, Message } from "@ag-ui/client";
 import {
+  avecLigneDesSources,
+  type SourceLue,
+  sourcesLuesDuFil,
+} from "@openbot/shared/sources-lues";
+import {
   SUBAGENT_TOOL,
   SUBAGENTS_PER_ANSWER,
   type SubagentResult,
@@ -181,6 +186,41 @@ function stepsIn(messages: readonly Message[]): number {
       (message.role === "assistant" ? (message.toolCalls?.length ?? 0) : 0),
     0,
   );
+}
+
+/**
+ * Escouade (#1521) : ce que le collègue consulté a lu avec l'application « Données ouvertes », d'après
+ * la partie structurée des résultats de ses propres appels (`@openbot/shared/sources-lues`). Un
+ * résultat peut arriver encodé une fois de plus en chaîne JSON, comme le fil le garde.
+ */
+export function sourcesDuConsulte(messages: readonly Message[]): SourceLue[] {
+  const resultats = new Map<string, string>();
+  for (const message of messages)
+    if (message.role === "tool" && typeof message.content === "string")
+      resultats.set(message.toolCallId, decodeUneFois(message.content));
+  const appels: { nom: string; resultat?: string }[] = [];
+  for (const message of messages)
+    if (message.role === "assistant")
+      for (const appel of message.toolCalls ?? []) {
+        const resultat = resultats.get(appel.id);
+        appels.push({
+          nom: appel.function.name,
+          ...(resultat === undefined ? {} : { resultat }),
+        });
+      }
+  return [...sourcesLuesDuFil(appels).values()];
+}
+
+/** Le texte d'un résultat, décodé s'il arrive en chaîne JSON (`asText` de l'écran). */
+function decodeUneFois(texte: string): string {
+  const net = texte.trim();
+  if (!net.startsWith('"')) return texte;
+  try {
+    const lu: unknown = JSON.parse(net);
+    return typeof lu === "string" ? lu : texte;
+  } catch {
+    return texte;
+  }
 }
 
 /** What it had said before it stopped, which is its own account of why. */
@@ -622,7 +662,19 @@ export function createSubagents(options: {
             if (periode) signal?.throwIfAborted();
             await inscrire();
             return answer({
-              answer: enveloppe(replyText),
+              /*
+               * Escouade (#1521) : ce que le collègue consulté a lu dans les données ouvertes, en
+               * dernière ligne de sa réponse, dans l'enveloppe : la mention « Lu à la source » suit
+               * ainsi la réponse jusqu'au fil de la personne. Écrite ici, jamais par le modèle.
+               */
+              answer: enveloppe(
+                collegue
+                  ? avecLigneDesSources(
+                      replyText,
+                      sourcesDuConsulte(messages()),
+                    )
+                  : replyText,
+              ),
               threadId,
               steps: stepsIn(messages()),
               ...consulte,
