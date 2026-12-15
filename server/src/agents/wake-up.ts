@@ -19,6 +19,7 @@ import type { GrantedTool } from "@openbot/toolkit/granted-tool";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
+import { CADRE_RAPPEL } from "../approvals/destinataires-ecrits";
 import type { AuditEventInput, AuditInitiator, AuditStore } from "../audit";
 import { recordAuditEvent } from "../audit";
 import type { AgentChannel } from "../channels/routes";
@@ -414,7 +415,8 @@ export function wakeUpTools(options: {
 /** The message the Bot wakes up to. The reason is its own words, quoted back to it. */
 export function wakeUpInstruction(payload: WakeUpPayload): string {
   const lines = [
-    `You scheduled this follow-up for yourself on ${payload.scheduledAt}. Your reason: ${payload.reason}`,
+    // Écrite par le serveur : la carte d'un courriel la reconnaît (approvals/destinataires-ecrits.ts).
+    `${CADRE_RAPPEL} ${payload.scheduledAt}. Your reason: ${payload.reason}`,
   ];
   if (payload.instruction)
     lines.push(`What you meant to do: ${payload.instruction}`);

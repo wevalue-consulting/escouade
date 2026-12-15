@@ -29,6 +29,7 @@ import { SUBAGENT_TOOL, SUBAGENTS_PER_ANSWER } from "@openbot/shared/subagent";
 import type { GrantedTool } from "@openbot/toolkit/granted-tool";
 import { TURN_LIMITS } from "@openbot/toolkit/limits";
 import { inArray } from "drizzle-orm";
+import { CADRE_CONSULTATION } from "../approvals/destinataires-ecrits";
 import { OUTSIDE_CONTENT_INHERITED } from "../approvals/outside-content";
 import type { Database } from "../db/client";
 import { agents } from "../db/schema";
@@ -288,7 +289,8 @@ export function messageDeConsultation(message: {
 }): string {
   return [
     [
-      `${message.chef}, un collègue IA, te consulte. Tu ne vois pas sa conversation : seulement la tâche ci-dessous.`,
+      // Écrite par le serveur : la carte d'un courriel la reconnaît (approvals/destinataires-ecrits.ts).
+      `${message.chef}, ${CADRE_CONSULTATION}`,
       "1. Tu ne fais que lire. Une action utile, propose-la dans ta réponse : laquelle, sur quoi, pourquoi. Ne cherche pas d'autre moyen de la faire.",
       "2. Cite chaque source que tu as lue : son titre et son lien, ou le document et la table.",
       "3. Dis ce que tu n'as pas trouvé ou pas pu lire, et pourquoi.",

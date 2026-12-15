@@ -37,7 +37,9 @@ export function mailRefusedBeforeUse(request: ApprovalRecord) {
 
 // Le domaine est insensible à la casse. Ne jamais confondre deux parties
 // locales ni déduire d'autres équivalences que celles connues ici.
-function key(address: string) {
+// Escouade (#1491) : la carte compare de même les destinataires aux adresses
+// de la conversation (`destinataires-ecrits.ts`).
+export function key(address: string) {
   const at = address.lastIndexOf("@");
   return address.slice(0, at) + address.slice(at).toLowerCase();
 }
