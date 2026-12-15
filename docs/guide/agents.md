@@ -3198,6 +3198,10 @@ connexion est refusée ; déconnectez son compte, puis connectez de nouveau Docs
   mêmes qu'un brouillon (voir Microsoft 365, plus bas ; #381). Une barre `/` ou `\` y devient un
   tiret (`Compte rendu 2026/12` s'écrit `Compte rendu 2026-12`). La carte montre le titre tel
   qu'il s'écrira. Le contenu, écrit en Markdown, garde ses barres obliques.
+  Docs affiche le titre au-dessus du contenu. Si le contenu commence par ce même titre, en titre
+  principal (`# Compte rendu du comité`), Escouade ne l'envoie pas une seconde fois : le document
+  ne montre le titre qu'une fois. La comparaison ignore les majuscules. Un autre titre en tête, un
+  sous-titre (`##`) ou un titre plus bas restent dans le contenu (#1576).
 - **Partage du parent changé après la carte** (#1416) : si qui peut lire le document parent change
   entre la carte et votre accord, rien n'est créé. La ligne **Document non créé** le dit. Relisez
   le partage du parent dans Docs, puis redemandez la création : une nouvelle carte montre le

@@ -200,7 +200,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
         content: {
           type: "string",
           description:
-            "The document's content, in Markdown (headings, lists, tables, links).",
+            "The document's content, in Markdown (headings, lists, tables, links). Docs shows the title above it: do not repeat the title as a first heading.",
         },
         parentId: {
           type: "string",
@@ -1043,6 +1043,27 @@ function titreCompare(value: string): string {
 }
 
 /**
+ * Un titre de niveau 1 en tête du contenu (`# …`, jusqu'à trois espaces devant, sa suite de `#`
+ * fermante facultative), précédé seulement de lignes vides.
+ */
+const TITRE_EN_TETE =
+  /^(?:[ \t]*\r?\n)*[ ]{0,3}#(?:[ \t]+([^\r\n]*?))?(?:[ \t]+#+)?[ \t]*(?:\r?\n|$)/;
+
+/**
+ * Escouade (#1576) : le contenu à envoyer à Docs, sans son premier titre quand celui-ci redit le
+ * titre du document. Docs montre le titre au-dessus du contenu et convertit `# …` en titre de
+ * niveau 1 : un compte rendu rédigé dans la conversation, qui commence par son titre, le montrait
+ * deux fois. Les titres sont comparés comme pour un homonyme (`titreCompare`). Un titre de niveau 1
+ * différent, un titre de niveau 2 ou un titre plus bas dans le texte restent.
+ */
+export function sansTitreRepete(content: string, title: string): string {
+  const tete = TITRE_EN_TETE.exec(content);
+  if (!tete || titreCompare(tete[1] ?? "") !== titreCompare(title))
+    return content;
+  return content.slice(tete[0].length).replace(/^(?:[ \t]*\r?\n)+/, "");
+}
+
+/**
  * Escouade (#1413) : le document de même titre parmi ceux que liste `path`, ou `partial` quand la
  * liste n'a pas pu être lue en entier. Le titre proposé n'est jamais envoyé à Docs en filtre avant
  * l'accord, comme pour Fichiers : la liste est lue, et comparée ici. À la racine (`racine`), la liste
@@ -1532,15 +1553,17 @@ async function appeler(
     /*
      * Avec un contenu : un fichier Markdown, que Docs convertit (son service de conversion) et dont
      * il prend le nom pour titre, `.md` compris, avant que le document soit renommé (#637). Sans
-     * contenu : un document vide, avec son titre.
+     * contenu : un document vide, avec son titre. #1576 : sans le premier titre qui redit celui du
+     * document, que Docs montre déjà au-dessus du contenu.
      */
-    const withFile = content.trim() !== "";
+    const envoye = sansTitreRepete(content, title);
+    const withFile = envoye.trim() !== "";
     let body: FormData | object;
     if (withFile) {
       const form = new FormData();
       form.append(
         "file",
-        new File([content], markdownFileName(title), { type: "text/markdown" }),
+        new File([envoye], markdownFileName(title), { type: "text/markdown" }),
       );
       body = form;
     } else {
