@@ -1,5 +1,8 @@
 import { IconPinFilled } from "@tabler/icons-react";
-import type { ColleagueState } from "@/components/agents/colleague-face";
+import {
+  ColleagueKind,
+  type ColleagueState,
+} from "@/components/agents/colleague-face";
 import { ChannelAvatar } from "@/components/channels/avatar";
 import { useNomCollegue } from "@/lib/agents/nom-collegue";
 import { t } from "@/lib/i18n";
@@ -51,11 +54,20 @@ export function ChannelItemContent({
       </div>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5">
+          {/*
+           * Escouade (#1456) : `relative`, pour que le texte masqué qui suit le nom (`ColleagueKind`,
+           * en position absolue) soit coupé avec le nom tronqué, sans faire défiler en largeur.
+           */}
           <span
-            className={`min-w-0 flex-1 truncate ${emphasis === "agent" ? primaryText : secondaryText}`}
+            className={`relative min-w-0 flex-1 truncate ${emphasis === "agent" ? primaryText : secondaryText}`}
             title={libelle}
           >
             {libelle}
+            {/*
+             * Escouade (#1456) : la ligne d'un collègue IA seul le dit à un lecteur d'écran, après son
+             * nom. Celle d'un groupe porte le nom du groupe : rien.
+             */}
+            {participantIds.length === 1 ? <ColleagueKind /> : null}
           </span>
           {/*
            * While a Bot works on it, the row says so where its time goes, in the one colour that means a Bot is acting

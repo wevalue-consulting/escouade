@@ -63,6 +63,7 @@ import {
   InlineApproval,
   type WorkbookWarning,
 } from "@/components/approvals/inline-approval";
+import { shownAnswers } from "@/components/approvals/question-notice";
 import {
   actionDuBilan,
   BilanActions,
@@ -188,8 +189,10 @@ import {
 import { ResearchResults } from "./research-results";
 import {
   LiveSpeaker,
+  lignesDuTeteATete,
   outilOuvert,
   prisesDeParole,
+  reperesCollegueIA,
   SpeakerHeader,
   type TranscriptSpeaker,
 } from "./speaker";
@@ -1070,6 +1073,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
   readBy,
   reaction,
   reactionBy,
+  answererSaysColleague = false,
 }: {
   commandLabels?: string;
   /**
@@ -1098,6 +1102,11 @@ const TranscriptMessage = memo(function TranscriptMessage({
   reaction?: ReactionDuCollegue | undefined;
   /** Escouade (#429) : le nom du collègue IA qui l'a posée, pour un lecteur d'écran. */
   reactionBy?: string | undefined;
+  /**
+   * Escouade (#1456) : la réponse d'un autre collègue IA dit « collègue IA » après son nom
+   * (`reperesCollegueIA`).
+   */
+  answererSaysColleague?: boolean;
 }) {
   const isUser = role === "user";
   const marked = isUser && (readBy !== undefined || reaction !== undefined);
@@ -1168,7 +1177,12 @@ const TranscriptMessage = memo(function TranscriptMessage({
       <MessageContent className={finished ? "group/answer" : undefined}>
         {/* Escouade (#536) : le message envoyé monte au ressort. */}
         <Arriving spring={isUser}>
-          {answerer ? <AnswererName botId={answerer} /> : null}
+          {answerer ? (
+            <AnswererName
+              botId={answerer}
+              ditCollegueIA={answererSaysColleague}
+            />
+          ) : null}
           {/*
             Le texte du collègue IA dispose de sa largeur de lecture. La bulle de la personne
             s'ajuste à la longueur de son message.
@@ -1285,7 +1299,13 @@ const TranscriptMessage = memo(function TranscriptMessage({
  * Escouade (#540) : avec sa tête, comme le collègue IA de la conversation devant chacune de ses
  * réponses (`SpeakerHeader`).
  */
-function AnswererName({ botId }: { botId: string }) {
+function AnswererName({
+  botId,
+  ditCollegueIA,
+}: {
+  botId: string;
+  ditCollegueIA: boolean;
+}) {
   const { data: bots } = useQuery(agentListQueryOptions());
   // Nothing until the roster arrives, rather than a placeholder that is replaced a moment later.
   if (!bots) return null;
@@ -1293,6 +1313,8 @@ function AnswererName({ botId }: { botId: string }) {
   return (
     <MessageHeader className="mb-2">
       <SpeakerHeader
+        // « Un collègue IA qui n'est plus là » le dit déjà.
+        ditCollegueIA={ditCollegueIA && bot !== undefined}
         name={
           bot?.name ??
           t("Un collègue IA qui n'est plus là", "A Bot no longer here")
@@ -2954,16 +2976,34 @@ function TranscriptRenderersWatch({
  */
 const earlierItems = new WeakMap<
   readonly Message[],
-  { items: TranscriptItem[]; runs: ReadonlySet<string> }
+  {
+    items: TranscriptItem[];
+    runs: ReadonlySet<string>;
+    /** Escouade (#1456) : les lignes qui disent « collègue IA », chaque sujet compté à part. */
+    reperes: ReadonlySet<string>;
+  }
 >();
+/**
+ * Le collègue IA de la conversation, auteur de ses prises de parole dans un sujet précédent : le même
+ * dans tout le sujet, sous un nom qu'aucun identifiant de collègue IA ne prend.
+ */
+const COLLEGUE_DU_SUJET = "\u0000collegue-du-sujet";
 function earlierItemsOf(messages: readonly Message[]) {
   let cached = earlierItems.get(messages);
   if (cached === undefined) {
+    // Escouade (#1464) : une réponse à une question n'y montre, comme ailleurs, que ce qui a été écrit.
     const items = groupToolSteps(
-      dropRepeatedAppCards(toVisibleChatItems(messages)),
+      dropRepeatedAppCards(toVisibleChatItems(shownAnswers(messages))),
       () => false,
     );
-    cached = { items, runs: prisesDeParole(items) };
+    const runs = prisesDeParole(items);
+    cached = {
+      items,
+      runs,
+      reperes: reperesCollegueIA(
+        lignesDuTeteATete(items, runs, COLLEGUE_DU_SUJET),
+      ).ids,
+    };
     earlierItems.set(messages, cached);
   }
   return cached;
@@ -3002,6 +3042,7 @@ function earlierRowsOf(subjects: readonly SujetPrecedent[]): EarlierRow[] {
 const EarlierItem = memo(function EarlierItem({
   item,
   speaks,
+  saysColleague,
   speakerName,
   speakerSeed,
   commandLabels,
@@ -3009,6 +3050,11 @@ const EarlierItem = memo(function EarlierItem({
   item: TranscriptItem;
   /** Le collègue IA prend la parole sur cette ligne : sa tête et son nom au-dessus. */
   speaks: boolean;
+  /**
+   * Escouade (#1456) : la tête et le nom de cette ligne, la sienne ou celle d'un autre collègue IA,
+   * disent « collègue IA » (`reperesCollegueIA`).
+   */
+  saysColleague: boolean;
   speakerName?: string | undefined;
   speakerSeed?: string | undefined;
   commandLabels: string;
@@ -3016,7 +3062,11 @@ const EarlierItem = memo(function EarlierItem({
   const header =
     speaks && speakerName !== undefined ? (
       <div className="pb-2">
-        <SpeakerHeader name={speakerName} seed={speakerSeed ?? speakerName} />
+        <SpeakerHeader
+          ditCollegueIA={saysColleague}
+          name={speakerName}
+          seed={speakerSeed ?? speakerName}
+        />
       </div>
     ) : null;
   switch (item.kind) {
@@ -3025,6 +3075,7 @@ const EarlierItem = memo(function EarlierItem({
         <>
           {header}
           <TranscriptMessage
+            answererSaysColleague={saysColleague}
             commandLabels={commandLabels}
             messageId={item.id}
             role={item.role}
@@ -3289,28 +3340,6 @@ export function ChatTranscript({
     }
   }
   const toolOpen = busy && outilOuvert(items.slice(turnStart));
-  const liveSpeaker = speaker ? (
-    <LiveSpeaker
-      busy={busy}
-      speaker={speaker}
-      stopped={stopped !== undefined}
-      threadId={threadId}
-      toolOpen={toolOpen}
-    />
-  ) : null;
-  /** La tête et le nom au-dessus de la première ligne de chaque réponse du collègue IA. */
-  const speakerAt = (id: string, index: number) =>
-    speaker && runs.has(id) ? (
-      <Arriving>
-        <div className="pb-2">
-          {index === liveRun ? (
-            liveSpeaker
-          ) : (
-            <SpeakerHeader name={speaker.name} seed={speaker.avatarSeed} />
-          )}
-        </div>
-      </Arriving>
-    ) : null;
 
   /*
    * Decided once, from the rows present when the scroller mounts, and forgotten while restoring so
@@ -3340,6 +3369,46 @@ export function ChatTranscript({
     restoring,
   );
   const { drawEarlier, drawTo, from: pagesFrom } = pages;
+
+  /*
+   * Escouade (#1456) : les lignes de qui répond qui disent « collègue IA » (`reperesCollegueIA`),
+   * comptées sur les lignes dessinées : la première dessinée le dit, même quand des pages plus
+   * anciennes attendent au-dessus. La tête au-dessus de « Réflexion… » vient après la dernière.
+   */
+  const reperes = reperesCollegueIA(
+    lignesDuTeteATete(items.slice(pagesFrom), runs, speaker?.id),
+  );
+  const liveSaysColleague =
+    liveRun === -1
+      ? reperes.dernier !== speaker?.id
+      : reperes.ids.has(items[liveRun]?.id ?? "");
+  const liveSpeaker = speaker ? (
+    <LiveSpeaker
+      busy={busy}
+      ditCollegueIA={liveSaysColleague}
+      speaker={speaker}
+      stopped={stopped !== undefined}
+      threadId={threadId}
+      toolOpen={toolOpen}
+    />
+  ) : null;
+  /** La tête et le nom au-dessus de la première ligne de chaque réponse du collègue IA. */
+  const speakerAt = (id: string, index: number) =>
+    speaker && runs.has(id) ? (
+      <Arriving>
+        <div className="pb-2">
+          {index === liveRun ? (
+            liveSpeaker
+          ) : (
+            <SpeakerHeader
+              ditCollegueIA={reperes.ids.has(id)}
+              name={speaker.name}
+              seed={speaker.avatarSeed}
+            />
+          )}
+        </div>
+      </Arriving>
+    ) : null;
   // #1327. Un tour en cours n'est pas encore enregistré dans le fil.
   const appelsDocs: string[] = [];
   for (const [index, item] of items.entries()) {
@@ -3720,6 +3789,7 @@ export function ChatTranscript({
       >
         {speakerAt(item.id, index)}
         <TranscriptMessage
+          answererSaysColleague={reperes.ids.has(item.id)}
           threadId={threadId}
           messageId={item.id}
           settled={!busy || index < turnStart}
@@ -3814,6 +3884,9 @@ export function ChatTranscript({
         <EarlierItem
           commandLabels={commandLabels}
           item={row.item}
+          saysColleague={earlierItemsOf(row.subject.messages).reperes.has(
+            row.item.id,
+          )}
           speakerName={speaker?.name}
           speakerSeed={speaker?.avatarSeed}
           speaks={earlierItemsOf(row.subject.messages).runs.has(row.item.id)}

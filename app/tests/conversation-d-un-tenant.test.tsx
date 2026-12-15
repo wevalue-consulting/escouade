@@ -644,6 +644,83 @@ describe("accessibilité", () => {
     expect(content(view.container).getAttribute("role")).toBe("log");
   });
 
+  /*
+   * Escouade (#1456) : un lecteur d'écran entend « , Bot » après le nom de qui répond sur la première
+   * réponse de chaque sujet, le précédent compté à part, et pas sur la réponse suivante du même
+   * collègue IA.
+   */
+  test("a screen reader hears that the Bot is a Bot on the first answer of each topic, not on the next one", async () => {
+    const calls = { load: 0, retry: 0 };
+    const view = transcript({
+      messages: turns("now", 4),
+      earlier: stack(calls, {
+        more: false,
+        loaded: [previous("s1", "Receipts", turns("s1", 4))],
+      }),
+    });
+    await drawAll(view.container);
+
+    const heard = (rows: HTMLElement[], text: string) =>
+      rows
+        .find((row) => row.textContent?.includes(text))
+        ?.querySelector('[data-slot="speaker"]')?.textContent;
+    const previousRows = earlierRows(view.container, "s1");
+    expect(heard(previousRows, "s1 a1")).toBe("Expenses, Bot");
+    expect(heard(previousRows, "s1 a3")).toBe("Expenses");
+    const currentRows = rows(view.container).filter(
+      (row) => !row.hasAttribute("data-earlier-subject"),
+    );
+    expect(heard(currentRows, "now a1")).toBe("Expenses, Bot");
+    expect(heard(currentRows, "now a3")).toBe("Expenses");
+  });
+
+  /*
+   * Escouade (#1464) : dans un sujet précédent aussi, une réponse à une question ne montre que ce que
+   * la personne a écrit, même portée par la file d'attente du serveur, sous un autre identifiant que
+   * `person-response:`.
+   */
+  test("an answer to a question in a previous topic shows only what the person wrote", async () => {
+    const calls = { load: 0, retry: 0 };
+    const asked: Message[] = [
+      { id: "s2-0", role: "user", content: "s2 q0" },
+      {
+        id: "s2-1",
+        role: "assistant",
+        content: "",
+        toolCalls: [
+          {
+            id: "ask-1",
+            type: "function",
+            function: {
+              name: "ask_person",
+              arguments: JSON.stringify({ question: "Which text?" }),
+            },
+          },
+        ],
+      },
+      { id: "s2-2", role: "tool", toolCallId: "ask-1", content: "{}" },
+      {
+        id: "queued-7",
+        role: "user",
+        content: "In response to your question: Which text?\n\nCopy nothing.",
+      },
+      { id: "s2-4", role: "assistant", content: "s2 a4" },
+    ];
+    const view = transcript({
+      messages: turns("now", 2),
+      earlier: stack(calls, {
+        more: false,
+        loaded: [previous("s2", "Receipts", asked)],
+      }),
+    });
+    await drawAll(view.container);
+    const shown = earlierRows(view.container, "s2")
+      .map((row) => row.textContent ?? "")
+      .join("\n");
+    expect(shown).toContain("Copy nothing.");
+    expect(shown).not.toContain("In response to your question");
+  });
+
   test("a failed read says so at the top, as an alert, with Try again", async () => {
     const calls = { load: 0, retry: 0 };
     const view = transcript({

@@ -12,6 +12,7 @@ import {
 } from "@/components/approvals/question-notice";
 import { EscalationTool } from "@/lib/copilot/escalation-tool";
 import { PUT_TO } from "@/lib/copilot/markers";
+import { setLocale } from "@/lib/i18n";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -54,6 +55,21 @@ test("the whole answer is a line per decision: the option, the words, or both", 
   expect(partsAnswer(parts, form)).toBe(
     "Tier name: Pro, but only for teams\nThursday: OpenBot 1.0 only",
   );
+});
+
+// Escouade (#1464) : en français, le deux-points prend son espace avant, comme partout ailleurs.
+test("en français, chaque ligne suit la ponctuation française", () => {
+  setLocale("fr");
+  try {
+    const form = new FormData();
+    form.append("part-0", "Pro");
+    form.append("part-1", "OpenBot 1.0 seulement");
+    expect(partsAnswer(parts, form)).toBe(
+      "Tier name : Pro\nThursday : OpenBot 1.0 seulement",
+    );
+  } finally {
+    setLocale("en");
+  }
 });
 
 test("each decision is shown in turn, and the last sends them all as one answer", async () => {

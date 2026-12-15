@@ -308,8 +308,8 @@ réponse :
 
 ### 6. Ouvrir, accorder, voir
 
-- **L'exploitant** ouvre la source : `OPENBOT_PUBLIC_SOURCES=donnees-ouvertes`, qui ouvre l'entrée du
-  §7 puis l'application. Fermée dans le code (règle du fork, spec 08) ; ouverte dans
+- **L'exploitant** ouvre la source : `OPENBOT_PUBLIC_SOURCES=donnees-ouvertes`, qui ouvre l'application
+  (et ouvrait l'entrée du §7, retirée par #879). Fermée dans le code (règle du fork, spec 08) ; ouverte dans
   `.env.souverain.example`, avec une ligne qui dit ce qui sort
   et vers qui ; ouverte sur la première instance (dépôt privé de l'instance). Un seul interrupteur
   ouvre tout le catalogue : décision de Yacine.
@@ -329,6 +329,9 @@ réponse :
   même ligne ira dans la matrice des flux (#551).
 
 ### 7. Dès maintenant : une entrée revue pour le serveur MCP officiel
+
+**Retirée par #879** : la question 8 a choisi l'application entière (`docs/decisions.md`, D14).
+Ce paragraphe dit ce que l'entrée a été, de #873 à #879.
 
 Ajouter le serveur hébergé `https://mcp.data.gouv.fr/mcp` à la main, par son adresse, ne suffit pas.
 Un serveur ajouté ainsi n'a pas d'entrée revue au catalogue : chacun de ses outils compte comme une
@@ -358,7 +361,7 @@ structurée et la mention du §4, l'appel des API (§5), nos bornes (§1).
 À vérifier sur l'instance : que le serveur d'Escouade y joint l'extérieur en https.
 
 L'issue 1 dira, mesures à l'appui sur l'instance, si l'application du §1 remplace cette entrée ou
-s'ajoute à elle pour ce qui lui manque (question 8).
+s'ajoute à elle pour ce qui lui manque (question 8). Tranché : elle la remplace (question 8, #879).
 
 ## Autres voies écartées
 
@@ -434,6 +437,14 @@ s'ajoute à elle pour ce qui lui manque (question 8).
    mesure ce qui manque (la mention, les bornes, la qualité des réponses) et choisit : l'application
    entière du §1, ou une application réduite à la partie structurée et aux appels d'API, à côté du
    serveur MCP officiel. Proposé : l'application entière, pour ne pas dépendre d'un intermédiaire.
+   **Tranchée le 15 décembre 2026 : l'application entière** (`docs/decisions.md`, D14). Proposée
+   par la session de pilotage le 14 décembre
+   ([commentaire sur #879](https://github.com/wevalue-consulting/escouade/issues/879#issuecomment-7713723992)),
+   confirmée par Félix le 15 décembre 2026 vers 8 h 35 UTC. Essayées le 14 décembre au soir sur la
+   première instance, par deux collègues IA et sur deux questions différentes : l'application a
+   répondu sur la qualité de l'air en 5 appels et environ 35 s, en citant jeu, producteur, licence,
+   date et lien ; le serveur MCP officiel, sur les budgets des communes, en 24 appels et environ 60 s.
+   L'entrée du §7 est retirée par #879.
 
 ## Terminé quand
 
@@ -473,7 +484,7 @@ Dans l'ordre de valeur, la première d'abord :
    l'exploitant. Palier C. Question 7 tranchée : une variable par API. Faite : #878, sur réponses
    simulées ; l'essai réel attend la clé (geste de l'exploitant).
 6. **Retirer l'entrée du serveur MCP officiel**, si la question 8 choisit l'application entière,
-   quand l'issue 1 est déployée. Palier C.
+   quand l'issue 1 est déployée. Palier C. Faite : #879.
 
 ## Sources consultées
 

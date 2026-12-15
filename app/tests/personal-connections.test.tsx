@@ -106,6 +106,8 @@ function server(key: string): PluginServer {
 
 let servers: PluginServer[] = [];
 let connected: string[] = [];
+/** #1462 : celles dont le jeton est révoqué. */
+let revoked: string[] = [];
 let composio = false;
 const writes: string[] = [];
 
@@ -125,6 +127,7 @@ const originalFetch = global.fetch;
 beforeEach(() => {
   servers = [server("notion")];
   connected = [];
+  revoked = [];
   composio = false;
   writes.length = 0;
   global.fetch = Object.assign(
@@ -146,6 +149,7 @@ beforeEach(() => {
           connections: connected.map((serverId) => ({
             serverId,
             status: "connected",
+            revoked: revoked.includes(serverId),
           })),
         });
       return new Response(null, { status: 404 });
@@ -398,6 +402,29 @@ test("the team edition's Connections still lists only what an admin turned on, a
   expect(view.queryByText("Sign-ins and keys")).toBeNull();
   expect(view.queryByTestId("account-google-drive")).toBeNull();
   expect(view.queryByTestId("account-exa")).toBeNull();
+});
+
+test("#1462 : une connexion au jeton révoqué se lit « Reconnecter » dans la liste, et ouvre sa page", async () => {
+  servers = [server("notion"), server("lasuite-drive")];
+  connected = ["notion", "lasuite-drive"];
+  revoked = ["lasuite-drive"];
+  const { view } = draw("team");
+  /*
+   * Les connexions arrivent après la liste des applications, et la tuile de Fichiers non connectée
+   * est redessinée avec son lien vers l'instance : la relire à chaque essai.
+   */
+  await waitFor(() =>
+    expect(
+      within(view.getByTestId("account-lasuite-drive")).getByText("Reconnect"),
+    ).toBeTruthy(),
+  );
+  const tile = view.getByTestId("account-lasuite-drive");
+  expect(within(tile).queryByText("Connected")).toBeNull();
+  expect(within(tile).queryByText("Not connected")).toBeNull();
+  expect(tile.getAttribute("href")).toBe("/connections/lasuite-drive");
+  const other = view.getByTestId("account-notion");
+  expect(within(other).getByText("Connected")).toBeTruthy();
+  expect(writes).toEqual([]);
 });
 
 test("the team edition's app under Connections is still only your account", async () => {

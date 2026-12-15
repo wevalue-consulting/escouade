@@ -12,6 +12,8 @@ import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { LiveScreen } from "@/components/computer/live-screen";
 import { SidebarProvider, useSidebar } from "@/components/ui/sidebar";
 import { AppHotkeys } from "@/lib/hotkeys/app-hotkeys";
+import { ariaKeyshortcuts, getHotkey } from "@/lib/hotkeys/hotkeys";
+import { recevoirLaRecherche } from "@/lib/hotkeys/recherche-barre";
 
 /**
  * The app's own shortcuts while a person drives a Bot's browser.
@@ -177,4 +179,49 @@ test("the same shortcuts still work while nobody is driving", async () => {
   await waitFor(() =>
     expect(screen.router.state.location.pathname).toBe("/channel/new"),
   );
+});
+
+/** Ctrl, ou ⌘ là où l'application lit la plateforme comme un Mac : la touche de la recherche ici. */
+const searchMod =
+  ariaKeyshortcuts(getHotkey("search").combo).split("+")[0] === "Meta"
+    ? { metaKey: true }
+    : { ctrlKey: true };
+
+test("Ctrl/⌘+K typed into the Bot's browser goes to it, and leaves the sidebar search alone (#1449)", async () => {
+  let asked = 0;
+  const leave = recevoirLaRecherche(() => {
+    asked += 1;
+  });
+  try {
+    const screen = await renderDriving(true);
+
+    screen.press({ key: "k", code: "KeyK", keyCode: 75, ...searchMod });
+
+    expect(asked).toBe(0);
+    expect(SocketDouble.latest?.sent).toHaveLength(1);
+    expect(SocketDouble.latest?.sent[0]).toMatchObject({
+      type: "key",
+      event: "down",
+      key: "k",
+      code: "KeyK",
+    });
+  } finally {
+    leave();
+  }
+});
+
+test("Ctrl/⌘+K still goes to the sidebar search while nobody is driving (#1449)", async () => {
+  let asked = 0;
+  const leave = recevoirLaRecherche(() => {
+    asked += 1;
+  });
+  try {
+    const screen = await renderDriving(false);
+
+    screen.press({ key: "k", code: "KeyK", keyCode: 75, ...searchMod });
+
+    expect(asked).toBe(1);
+  } finally {
+    leave();
+  }
 });

@@ -37,9 +37,9 @@ describe("le catalogue offert", () => {
     // La messagerie aussi : elle a les siennes, MESSAGERIE_* (#5). Les collections Albert aussi :
     // elles attendent l'adresse et la clé des modèles, OPENAI_BASE_URL et OPENAI_API_KEY (#11).
     // Google Drive et Notion aussi : l'exploitant les nomme dans OPENBOT_CATALOGUE_APPS (#205).
-    // L'agenda aussi : il attend AGENDA_CALDAV_URL (#1051). Le serveur MCP de data.gouv.fr aussi :
-    // l'exploitant nomme sa source dans OPENBOT_PUBLIC_SOURCES (#873), comme l'application « Données
-    // ouvertes » (#874).
+    // L'agenda aussi : il attend AGENDA_CALDAV_URL (#1051). L'application « Données ouvertes » aussi :
+    // l'exploitant nomme sa source dans OPENBOT_PUBLIC_SOURCES (#874). L'entrée du serveur MCP de
+    // data.gouv.fr est retirée (#879).
     expect(offered).not.toContain("searxng");
     expect(offered).not.toContain("messagerie");
     expect(offered).not.toContain("agenda");
@@ -48,7 +48,7 @@ describe("le catalogue offert", () => {
     expect(offered).not.toContain("notion");
     expect(offered).not.toContain("datagouv-mcp");
     expect(offered).not.toContain("donnees-ouvertes");
-    expect(offered.length).toBe(CATALOGUE.length - RESEARCH_KEYS.length - 8);
+    expect(offered.length).toBe(CATALOGUE.length - RESEARCH_KEYS.length - 7);
   });
 
   test("une variable vide n'ouvre rien", () => {

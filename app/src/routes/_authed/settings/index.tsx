@@ -92,8 +92,10 @@ function RouteComponent() {
             <React.Fragment key={hotkey.id}>
               <Item size="sm">
                 <ItemContent>
-                  <ItemTitle>{hotkey.label}</ItemTitle>
-                  <ItemDescription>{hotkey.description}</ItemDescription>
+                  <ItemTitle>{t(hotkey.label.fr, hotkey.label.en)}</ItemTitle>
+                  <ItemDescription>
+                    {t(hotkey.description.fr, hotkey.description.en)}
+                  </ItemDescription>
                 </ItemContent>
                 <ItemActions>
                   <span className="flex gap-1">

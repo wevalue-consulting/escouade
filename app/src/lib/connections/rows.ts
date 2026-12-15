@@ -99,6 +99,20 @@ const IDENTITY_TILE_SUMMARIES = {
 
 const IDENTITY_TITLES = { github: "GitHub", slack: "Slack" } as const;
 
+/**
+ * Escouade (#1462) : où en est le compte de la personne pour une application.
+ *
+ * UNE LIGNE N'EST PAS UN ACCÈS. Un jeton révoqué (le fournisseur l'a refusé, ou il a été retiré)
+ * laisse la ligne en place : elle se lit « Reconnecter », jamais « Connectée ».
+ */
+function ownState(
+  key: string,
+  input: { connected: ReadonlySet<string>; revoked?: ReadonlySet<string> },
+): ConnectionState {
+  if (input.revoked?.has(key)) return "needs_reconnect";
+  return input.connected.has(key) ? "connected" : "available";
+}
+
 export function connectionRows(input: {
   /** Catalogue apps a person connects for themselves, already narrowed to the enabled ones. */
   catalogue: CatalogueItem[];
@@ -108,6 +122,11 @@ export function connectionRows(input: {
   shared: PluginServer[];
   /** Server ids the person holds a connection for. */
   connected: ReadonlySet<string>;
+  /**
+   * #1462 : parmi elles, celles dont aucun jeton n'est encore valable (`revoked` de
+   * `/api/plugins/connections`). Absent : aucune.
+   */
+  revoked?: ReadonlySet<string>;
   links: LinkedAccount[];
   providers: IdentityProviders | undefined;
 }): ConnectionRow[] {
@@ -159,7 +178,7 @@ export function connectionRows(input: {
         summary: entry.summary,
         docsOrigin: entry.docsOrigin,
         driveOrigin: entry.driveOrigin,
-        state: input.connected.has(entry.key) ? "connected" : "available",
+        state: ownState(entry.key, input),
         notConnected: !input.connected.has(entry.key),
         mark: { kind: "catalogue", key: entry.key },
       }),
@@ -180,7 +199,7 @@ export function connectionRows(input: {
                   `Needs a key from ${server.title}`,
                 )
               : server.summary,
-          state: input.connected.has(server.id) ? "connected" : "available",
+          state: ownState(server.id, input),
           notConnected: !input.connected.has(server.id),
           mark: { kind: "logo", logo: server.logo },
         }),
@@ -233,6 +252,8 @@ export function personalConnectionRows(input: {
   added: ReadonlySet<string>;
   brokered: PluginServer[];
   connected: ReadonlySet<string>;
+  /** #1462 : comme pour {@link connectionRows}. */
+  revoked?: ReadonlySet<string>;
   links: LinkedAccount[];
   providers: IdentityProviders | undefined;
 }): ConnectionRow[] {
@@ -247,6 +268,7 @@ export function personalConnectionRows(input: {
     brokered: input.brokered,
     shared: [],
     connected: input.connected,
+    revoked: input.revoked,
     links: input.links,
     providers: input.providers,
   }).filter((row) => row.key !== "slack");
@@ -269,7 +291,11 @@ export function personalAppsNeedingSetup(input: {
 
 function personalAppRow(
   entry: CatalogueItem,
-  input: { added: ReadonlySet<string>; connected: ReadonlySet<string> },
+  input: {
+    added: ReadonlySet<string>;
+    connected: ReadonlySet<string>;
+    revoked?: ReadonlySet<string>;
+  },
 ): ConnectionRow {
   const base = {
     key: entry.key,
@@ -280,7 +306,7 @@ function personalAppRow(
   if (entry.auth === "user-oauth")
     return {
       ...base,
-      state: input.connected.has(entry.key) ? "connected" : "available",
+      state: ownState(entry.key, input),
       action: "connect",
       docsOrigin: entry.docsOrigin,
       driveOrigin: entry.driveOrigin,

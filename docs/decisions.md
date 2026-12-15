@@ -138,6 +138,13 @@ Une question posée sans être tranchée prend le numéro A<n> et l'état « à 
 - **Remplace** : la fusion directe en squash par `equipe.ts fusionner`, et « tout tourne à chaque passage » de l'en-tête de `ci.yml` (#218).
 - **État** : en vigueur
 
+### 2026-12-15 · D14 · Données ouvertes : l'application seule, l'entrée du serveur MCP officiel retirée
+- **Qui** : Félix, sur proposition du pilote (la session de pilotage du Mac) · **Source** : [arbitrage du pilote sur #879](https://github.com/wevalue-consulting/escouade/issues/879#issuecomment-7713723992), 14 décembre 2026 vers 21 h 20 UTC ; confirmation de Félix dans sa session de pilotage (réponse à un QCM), le 15 décembre 2026 vers 8 h 35 UTC
+- **Décision** : question 8 de la spec 29 : l'application « Données ouvertes » entière (#874) est le seul chemin vers les données ouvertes de l'État. L'entrée `datagouv-mcp` du catalogue, le serveur MCP officiel de data.gouv.fr (#873), est retirée (#879).
+- **Pourquoi** : essayées le 14 décembre au soir sur la première instance, par deux collègues IA et sur deux questions différentes : l'application a répondu sur la qualité de l'air en 5 appels et environ 35 s, en citant le jeu, le producteur, la licence, la date et le lien ; le serveur MCP officiel, sur les budgets des communes, en 24 appels et environ 60 s. Un seul chemin vers les mêmes données, sans intermédiaire.
+- **Remplace** : les deux voies derrière le même interrupteur (spec 29 §7), en attendant la question 8.
+- **État** : en vigueur
+
 ### 2026-12-15 · D15 · Données ouvertes : n'appeler que les API ouvertes des services publics et des collectivités
 - **Qui** : Félix, sur proposition du pilote · **Source** : [arbitrage de la session de pilotage du Mac sur #876](https://github.com/wevalue-consulting/escouade/issues/876#issuecomment-7713722815), 14 décembre 2026 ; confirmation de Félix au QCM de la session de pilotage du Mac, le 15 décembre 2026 vers 8 h 35 UTC, relayée à la session qui l'inscrit
 - **Décision** : question 4 de la spec 29 : l'application « Données ouvertes » n'appelle que les API du catalogue de data.gouv.fr dont l'accès est `open` et dont le producteur porte le badge « service public » ou « collectivité territoriale », en GET seulement, avec les bornes de la spec. Une adresse privée reste refusée (#876).

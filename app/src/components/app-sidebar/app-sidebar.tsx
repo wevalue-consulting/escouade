@@ -36,7 +36,9 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarRail,
+  useSidebar,
 } from "@/components/ui/sidebar";
+import { isNarrowNow } from "@/hooks/use-mobile";
 import {
   waitingIn,
   waitingKeys,
@@ -56,6 +58,8 @@ import {
   rereadColleagues,
 } from "@/lib/channels/queries";
 import { useChannelEvents } from "@/lib/channels/use-channel-events";
+import { ariaKeyshortcuts, getHotkey } from "@/lib/hotkeys/hotkeys";
+import { recevoirLaRecherche } from "@/lib/hotkeys/recherche-barre";
 import { t } from "@/lib/i18n";
 import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
 import { useNavigationItems } from "@/lib/navigation";
@@ -453,6 +457,39 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
     waitingSeen.current = waitingRead;
   }, [waitingRead, queryClient]);
   const openColleague = useOpenColleague();
+  /*
+   * Escouade (#1449) : la recherche, que Ctrl/⌘+K atteint depuis toute page (`recherche-barre.ts`).
+   * Sur un petit écran, la barre est un volet : le raccourci l'ouvre, et le volet met lui-même le
+   * focus dans la recherche (`mobileInitialFocus`) ; sinon il le mettrait sur son premier élément.
+   * Sur un grand écran, une barre repliée se déplie d'abord. Le focus suit à l'image d'après : une
+   * page qui monte en même temps, l'accueil où mène le raccourci depuis les réglages, ne le reprend
+   * pas.
+   */
+  const sidebar = useSidebar();
+  const searchField = useRef<HTMLInputElement>(null);
+  const searchOnOpen = useRef(false);
+  const [searchAsked, setSearchAsked] = useState(0);
+  const { isMobile, openMobile, setOpenMobile, open, setOpen } = sidebar;
+  useEffect(
+    () =>
+      recevoirLaRecherche(() => {
+        // La largeur de maintenant : une barre qui vient de monter se croit d'abord large.
+        const narrow = isMobile || isNarrowNow();
+        if (narrow && !openMobile) {
+          searchOnOpen.current = true;
+          setOpenMobile(true);
+          return;
+        }
+        if (!narrow && !open) setOpen(true);
+        setSearchAsked((count) => count + 1);
+      }),
+    [isMobile, openMobile, setOpenMobile, open, setOpen],
+  );
+  useEffect(() => {
+    if (searchAsked === 0) return;
+    const frame = requestAnimationFrame(() => searchField.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [searchAsked]);
   const [search, setSearch] = useState("");
   const typed = search.trim();
   const searchText = useSettled(typed, SEARCH_SETTLE_MS);
@@ -469,7 +506,15 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const navigation = useNavigationItems();
 
   return (
-    <Sidebar variant="inset" {...props}>
+    <Sidebar
+      variant="inset"
+      mobileInitialFocus={() => {
+        if (!searchOnOpen.current) return true;
+        searchOnOpen.current = false;
+        return searchField.current ?? true;
+      }}
+      {...props}
+    >
       <SidebarHeader className="h-12 p-2">
         <SidebarMenu>
           <SidebarMenuItem className="flex flex-row gap-1.5">
@@ -511,23 +556,33 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         <SidebarGroup className="gap-px">
           <SidebarMenu>
             <SidebarMenuItem>
-              <InputGroup className="bg-background text-sm rounded-lg h-9">
-                <InputGroupInput
-                  aria-label={t(
-                    "Rechercher dans les conversations",
-                    "Search conversations",
-                  )}
-                  // La borne du serveur (`MAX_SEARCH_CODE_POINTS`) : un texte collé plus long est coupé.
-                  maxLength={200}
-                  onChange={(event) => setSearch(event.target.value)}
-                  placeholder={t("Rechercher…", "Search…")}
-                  type="search"
-                  value={search}
-                />
-                <InputGroupAddon>
-                  <IconSearch />
-                </InputGroupAddon>
-              </InputGroup>
+              {/*
+               * Escouade (#1449) : une zone de recherche, que les lecteurs d'écran listent parmi les
+               * repères de la page (RGAA 12.6). Son champ dit ce qu'il trouve, et son raccourci.
+               */}
+              <search>
+                <InputGroup className="bg-background text-sm rounded-lg h-9">
+                  <InputGroupInput
+                    aria-keyshortcuts={ariaKeyshortcuts(
+                      getHotkey("search").combo,
+                    )}
+                    aria-label={t(
+                      "Rechercher un collègue IA, par son nom ou son rôle, un sujet ou un groupe",
+                      "Search Bots, by name or role, topics and groups",
+                    )}
+                    // La borne du serveur (`MAX_SEARCH_CODE_POINTS`) : un texte collé plus long est coupé.
+                    maxLength={200}
+                    onChange={(event) => setSearch(event.target.value)}
+                    placeholder={t("Rechercher…", "Search…")}
+                    ref={searchField}
+                    type="search"
+                    value={search}
+                  />
+                  <InputGroupAddon>
+                    <IconSearch />
+                  </InputGroupAddon>
+                </InputGroup>
+              </search>
             </SidebarMenuItem>
           </SidebarMenu>
           <div className="w-full h-2" />

@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: EUPL-1.2 -->
+<!-- Copyright (c) 2026 WeValue Consulting -->
+<!-- Source du fichier de test : voir server/tests/fixtures/office/PROVENANCE.md. Contenu fictif. -->
+<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"
+ xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0"
+ xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"
+ xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0"
+ xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"
+ xmlns:dc="http://purl.org/dc/elements/1.1/"
+ xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0"
+ xmlns:number="urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0"
+ xmlns:of="urn:oasis:names:tc:opendocument:xmlns:of:1.2"
+ office:version="1.3" office:mimetype="application/vnd.oasis.opendocument.spreadsheet">
+ <office:meta>
+  <dc:title>Budget fictif du projet Passerelle</dc:title>
+  <meta:initial-creator>Escouade</meta:initial-creator>
+  <dc:creator>Escouade</dc:creator>
+ </office:meta>
+ <office:automatic-styles>
+  <number:number-style style:name="N2">
+   <number:number number:decimal-places="2" number:min-decimal-places="2" number:min-integer-digits="1" number:grouping="true"/>
+  </number:number-style>
+  <number:percentage-style style:name="N3">
+   <number:number number:decimal-places="0" number:min-decimal-places="0" number:min-integer-digits="1"/>
+   <number:text>%</number:text>
+  </number:percentage-style>
+  <number:date-style style:name="N4">
+   <number:day number:style="long"/>
+   <number:text>/</number:text>
+   <number:month number:style="long"/>
+   <number:text>/</number:text>
+   <number:year number:style="long"/>
+  </number:date-style>
+  <style:style style:name="co1" style:family="table-column">
+   <style:table-column-properties style:column-width="4.5cm"/>
+  </style:style>
+  <style:style style:name="ro1" style:family="table-row">
+   <style:table-row-properties style:row-height="0.45cm" style:use-optimal-row-height="true"/>
+  </style:style>
+  <style:style style:name="ce1" style:family="table-cell" style:parent-style-name="Default" style:data-style-name="N2"/>
+  <style:style style:name="ce2" style:family="table-cell" style:parent-style-name="Default" style:data-style-name="N4"/>
+  <style:style style:name="ce3" style:family="table-cell" style:parent-style-name="Default" style:data-style-name="N3"/>
+  <style:style style:name="ta1" style:family="table" style:master-page-name="Default">
+   <style:table-properties table:display="true"/>
+  </style:style>
+  <style:style style:name="ta2" style:family="table" style:master-page-name="Default">
+   <style:table-properties table:display="false"/>
+  </style:style>
+ </office:automatic-styles>
+ <office:body>
+  <office:spreadsheet>
+   <table:table table:name="Budget" table:style-name="ta1">
+    <table:table-column table:style-name="co1" table:number-columns-repeated="4"/>
+    <table:table-row table:style-name="ro1">
+     <table:table-cell table:number-columns-spanned="4" office:value-type="string"><text:p>Projet fictif Passerelle : budget 2027</text:p></table:table-cell>
+     <table:covered-table-cell table:number-columns-repeated="3"/>
+    </table:table-row>
+    <table:table-row table:style-name="ro1">
+     <table:table-cell office:value-type="string"><text:p>Poste</text:p></table:table-cell>
+     <table:table-cell office:value-type="string"><text:p>Date d'engagement</text:p></table:table-cell>
+     <table:table-cell office:value-type="string"><text:p>Montant (€)</text:p></table:table-cell>
+     <table:table-cell office:value-type="string"><text:p>Part UE (€)</text:p></table:table-cell>
+    </table:table-row>
+    <table:table-row table:style-name="ro1">
+     <table:table-cell office:value-type="string"><text:p>Développement</text:p></table:table-cell>
+     <table:table-cell table:style-name="ce2" office:value-type="date" office:date-value="2027-01-15"><text:p>15/01/2027</text:p></table:table-cell>
+     <table:table-cell table:style-name="ce1" office:value-type="float" office:value="120000"><office:annotation><dc:creator>Escouade</dc:creator><dc:date>2026-12-15T09:00:00</dc:date><text:p>Montant fictif, arrondi au millier.</text:p></office:annotation><text:p>120 000,00</text:p></table:table-cell>
+     <table:table-cell table:style-name="ce1" table:formula="of:=[.C3]*[$'Paramètres'.$B$2]" office:value-type="float" office:value="72000"><text:p>72 000,00</text:p></table:table-cell>
+    </table:table-row>
+    <table:table-row table:style-name="ro1">
+     <table:table-cell office:value-type="string"><text:p>Accompagnement</text:p></table:table-cell>
+     <table:table-cell table:style-name="ce2" office:value-type="date" office:date-value="2027-03-01"><text:p>01/03/2027</text:p></table:table-cell>
+     <table:table-cell table:style-name="ce1" office:value-type="float" office:value="35500.5"><text:p>35 500,50</text:p></table:table-cell>
+     <table:table-cell table:style-name="ce1" table:formula="of:=[.C4]*[$'Paramètres'.$B$2]" office:value-type="float" office:value="21300.3"><text:p>21 300,30</text:p></table:table-cell>
+    </table:table-row>
+    <table:table-row table:style-name="ro1">
+     <table:table-cell office:value-type="string"><text:p>Communication</text:p></table:table-cell>
+     <table:table-cell table:style-name="ce2" office:value-type="date" office:date-value="2027-06-30"><text:p>30/06/2027</text:p></table:table-cell>
+     <table:table-cell table:style-name="ce1" office:value-type="float" office:value="4250.75"><text:p>4 250,75</text:p></table:table-cell>
+     <table:table-cell table:style-name="ce1" table:formula="of:=[.C5]*[$'Paramètres'.$B$2]" office:value-type="float" office:value="2550.45"><text:p>2 550,45</text:p></table:table-cell>
+    </table:table-row>
+    <table:table-row table:style-name="ro1" table:visibility="collapse">
+     <table:table-cell office:value-type="string"><text:p>Provision (ligne masquée)</text:p></table:table-cell>
+     <table:table-cell table:style-name="ce2" office:value-type="date" office:date-value="2027-09-01"><text:p>01/09/2027</text:p></table:table-cell>
+     <table:table-cell table:style-name="ce1" office:value-type="float" office:value="1000"><text:p>1 000,00</text:p></table:table-cell>
+     <table:table-cell table:style-name="ce1" table:formula="of:=[.C6]*[$'Paramètres'.$B$2]" office:value-type="float" office:value="600"><text:p>600,00</text:p></table:table-cell>
+    </table:table-row>
+    <table:table-row table:style-name="ro1">
+     <table:table-cell table:number-columns-spanned="2" office:value-type="string"><text:p>Total</text:p></table:table-cell>
+     <table:covered-table-cell/>
+     <table:table-cell table:style-name="ce1" table:formula="of:=SUM([.C3:.C6])" office:value-type="float" office:value="160751.25"><text:p>160 751,25</text:p></table:table-cell>
+     <table:table-cell table:style-name="ce1" table:formula="of:=SUM([.D3:.D6])" office:value-type="float" office:value="96450.75"><text:p>96 450,75</text:p></table:table-cell>
+    </table:table-row>
+   </table:table>
+   <table:table table:name="Paramètres" table:style-name="ta2">
+    <table:table-column table:style-name="co1" table:number-columns-repeated="2"/>
+    <table:table-row table:style-name="ro1">
+     <table:table-cell office:value-type="string"><text:p>Paramètre</text:p></table:table-cell>
+     <table:table-cell office:value-type="string"><text:p>Valeur</text:p></table:table-cell>
+    </table:table-row>
+    <table:table-row table:style-name="ro1">
+     <table:table-cell office:value-type="string"><text:p>Taux de cofinancement UE</text:p></table:table-cell>
+     <table:table-cell table:style-name="ce3" office:value-type="percentage" office:value="0.6"><text:p>60 %</text:p></table:table-cell>
+    </table:table-row>
+    <table:table-row table:style-name="ro1">
+     <table:table-cell office:value-type="string"><text:p>Plafond fictif par poste</text:p></table:table-cell>
+     <table:table-cell table:style-name="ce1" office:value-type="float" office:value="100000"><text:p>100 000,00</text:p></table:table-cell>
+    </table:table-row>
+   </table:table>
+  </office:spreadsheet>
+ </office:body>
+</office:document>

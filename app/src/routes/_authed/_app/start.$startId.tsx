@@ -2,6 +2,7 @@ import type { Message } from "@ag-ui/core";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Navigate } from "@tanstack/react-router";
 import { useLayoutEffect, useState } from "react";
+import { ColleagueKind } from "@/components/agents/colleague-face";
 import { ChannelAvatar } from "@/components/channels/avatar";
 import {
   ConversationIntro,
@@ -96,13 +97,16 @@ function RouteComponent() {
           ) : null}
           <span
             className={cn(
-              "min-w-0 text-sm tracking-tight truncate",
+              // `relative` : le texte masqué (`ColleagueKind`) est coupé avec le nom tronqué (#1456).
+              "relative min-w-0 text-sm tracking-tight truncate",
               agentId ? null : "text-muted-foreground",
             )}
           >
             {agentId
               ? (bot?.name ?? "")
               : t("Choix d'un collègue IA", "Picking a Bot")}
+            {/* Escouade (#1456) : comme l'en-tête de la conversation qui va le remplacer. */}
+            {agentId && bot ? <ColleagueKind /> : null}
           </span>
         </div>
       </div>

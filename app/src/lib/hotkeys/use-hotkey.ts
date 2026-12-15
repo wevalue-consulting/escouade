@@ -10,7 +10,7 @@ import { getHotkey, matchesHotkey } from "./hotkeys";
  * writing in, so anything editable — inputs, textareas, contenteditable transcripts — swallows
  * the event as far as un-modified hotkeys are concerned.
  */
-function isEditable(target: EventTarget | null): boolean {
+export function isEditable(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) {
     return false;
   }
@@ -29,7 +29,14 @@ function isEditable(target: EventTarget | null): boolean {
  * listener can never disagree about what the key is. The handler rides in a ref: it closes over
  * render-time state, and re-binding a window listener on every render is churn the ref avoids.
  */
-export function useHotkey(id: HotkeyId, handler: () => void) {
+export function useHotkey(
+  id: HotkeyId,
+  /**
+   * Escouade (#1449) : il reçoit la touche, et peut la décliner en rendant `false` : elle reste
+   * alors au champ ou au navigateur, sans `preventDefault`.
+   */
+  handler: (event: KeyboardEvent) => unknown,
+) {
   const handlerRef = useRef(handler);
   handlerRef.current = handler;
 
@@ -39,11 +46,18 @@ export function useHotkey(id: HotkeyId, handler: () => void) {
       if (!matchesHotkey(event, combo)) {
         return;
       }
+      // Escouade (#1449) : pendant une composition (un IME, pour le japonais ou le coréen), la
+      // touche appartient au texte qu'on compose.
+      if (event.isComposing) {
+        return;
+      }
       if (!combo.mod && !combo.alt && isEditable(event.target)) {
         return;
       }
+      if (handlerRef.current(event) === false) {
+        return;
+      }
       event.preventDefault();
-      handlerRef.current();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);

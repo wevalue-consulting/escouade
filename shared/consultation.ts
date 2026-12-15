@@ -46,3 +46,30 @@ export function texteDeLaPersonne(
     return null;
   }
 }
+
+/**
+ * Escouade (#1452, #1459) : la forme sous laquelle un collègue nommé se compare à un identifiant ou à
+ * un nom affiché : sans espaces autour, sans casse, les accents composés (NFC).
+ */
+function cleDeCollegue(texte: string): string {
+  return texte.normalize("NFC").trim().toLocaleLowerCase("fr");
+}
+
+/**
+ * Escouade (#1452, #1459) : le collègue que désigne `nomme` dans `liste`, par son identifiant
+ * d'abord, sinon par son nom affiché quand un seul le porte. Le modèle passe parfois « Rédaction »
+ * pour `redaction`. Le serveur s'en sert pour décider une consultation (`verdictDeConsultation`),
+ * l'écran pour dessiner la tête et le nom du collègue consulté avant que le résultat les donne.
+ */
+export function collegueDesigne<T extends { id: string; name: string }>(
+  liste: readonly T[],
+  nomme: string,
+): T | undefined {
+  const voulu = cleDeCollegue(nomme);
+  const parId = liste.find((candidat) => cleDeCollegue(candidat.id) === voulu);
+  if (parId) return parId;
+  const parNom = liste.filter(
+    (candidat) => cleDeCollegue(candidat.name) === voulu,
+  );
+  return parNom.length === 1 ? parNom[0] : undefined;
+}

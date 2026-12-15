@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 /**
- * Mutants des données ouvertes de l'État (#873, spec 29 §7) : le serveur MCP officiel de
- * data.gouv.fr, fermé tant que l'exploitant ne nomme pas `donnees-ouvertes` dans
- * `OPENBOT_PUBLIC_SOURCES`. Ni offert ni ajoutable (`catalogueOffered`) ; une ligne déjà en base
- * n'appelle pas data.gouv.fr, et l'administrateur comme le modèle lisent la phrase qui nomme la
- * source (`closedEntryRefusal`, `publicSourceRefusal`) ; ses dix outils relus sont des lectures, et
- * tout autre outil qu'il annoncerait reste une écriture.
+ * Mutants des données ouvertes de l'État (#873, spec 29 §7) : la porte des sources publiques, fermée
+ * tant que l'exploitant ne nomme pas `donnees-ouvertes` dans `OPENBOT_PUBLIC_SOURCES`. Ni offerte ni
+ * ajoutable (`catalogueOffered`) ; une ligne déjà en base n'appelle pas data.gouv.fr, et
+ * l'administrateur comme le modèle lisent la phrase qui nomme la source (`closedEntryRefusal`,
+ * `publicSourceRefusal`). Depuis #879, l'entrée du serveur MCP officiel est retirée : une ligne de ce
+ * serveur restée en base est refusée sans rien envoyer (`requireServer`).
  *
  * Puis l'application « Données ouvertes » (#874, spec 29 §1 à §3), derrière le même interrupteur :
  * elle n'appelle que les origines écrites dans le code, ne suit pas une redirection, ne lit pas plus
@@ -57,6 +57,7 @@ const ECRAN = "app/tests/lu-a-la-source.test.tsx";
 
 // Les fichiers mutés.
 const CATALOGUE = "server/src/plugins/catalogue.ts";
+const STORE_CONTEXT = "server/src/plugins/plugin-store/context.ts";
 const ACCES = "server/src/plugins/donnees-ouvertes-acces.ts";
 const OUTILS = "server/src/plugins/donnees-ouvertes.ts";
 const SORTIE_API = "server/src/plugins/donnees-ouvertes-api.ts";
@@ -66,7 +67,7 @@ const TRANSCRIPT = "app/src/components/channels/chat-transcript.tsx";
 
 const MUTANTS: Mutant[] = [
   {
-    name: "fermé : le serveur de data.gouv.fr est offert sans OPENBOT_PUBLIC_SOURCES (défaut ouvert)",
+    name: "fermé : la source publique est offerte sans OPENBOT_PUBLIC_SOURCES (défaut ouvert)",
     group: "catalogue",
     file: CATALOGUE,
     from: "  if (publicSource !== undefined)\n    return namedIn(environment[PUBLIC_SOURCES_VARIABLE], publicSource);\n",
@@ -90,12 +91,13 @@ const MUTANTS: Mutant[] = [
     suites: [UNIT, LIGNES],
   },
   {
-    name: "sans la liste relue, un outil que l'instance ajouterait passe pour une lecture",
+    // #879 : à la place du mutant de la liste relue du serveur MCP officiel, dont l'entrée est retirée.
+    name: "une ligne du serveur MCP retiré, restée en base, appelle encore son adresse",
     group: "outils",
-    file: CATALOGUE,
-    from: '    readTools: Object.freeze([\n      "search_datasets",\n      "search_organizations",\n',
-    to: '    readTools: undefined && Object.freeze([\n      "search_datasets",\n      "search_organizations",\n',
-    suites: [UNIT],
+    file: STORE_CONTEXT,
+    from: '    if (row.provenance === "first-party" && !entry) {\n',
+    to: '    if (false && row.provenance === "first-party" && !entry) {\n',
+    suites: [LIGNES],
   },
   {
     name: "l'application est offerte sans OPENBOT_PUBLIC_SOURCES (défaut ouvert)",

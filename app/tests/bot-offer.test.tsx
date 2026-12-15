@@ -261,6 +261,62 @@ test("a copy of an agent that already carries the offer is narrowed once a step"
 });
 
 /*
+ * Escouade (#1469) : sur une pile sans ordinateur, le collègue IA a rappelé l'outil d'ordinateur 12
+ * fois de suite, refusé à chaque fois (« That computer tool is not available. »), jusqu'à l'arrêt à
+ * la main. Chaque pas d'un tour lui proposait de nouveau l'outil. Le serveur dit maintenant qu'il n'y
+ * a pas d'ordinateur : aucun pas ne le propose plus. Avec un ordinateur, chaque pas le propose
+ * encore.
+ */
+test.each([
+  { sansOrdinateur: true, propose: false },
+  { sansOrdinateur: undefined, propose: true },
+])(
+  "chaque pas d'un tour propose l'outil d'ordinateur seulement s'il y a un ordinateur (%o)",
+  async ({ sansOrdinateur, propose }) => {
+    answering((path) =>
+      path === `/api/agents/${BOT}`
+        ? Response.json({
+            agent: {
+              ...PROFILE,
+              canUseComputer: true,
+              ...(sansOrdinateur === undefined ? {} : { sansOrdinateur }),
+            },
+          })
+        : ordinaryAnswer(path),
+    );
+    const queries = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const registered = renderHook(() =>
+      useOfferedTo({ computer_run_command: offeredComputer }),
+    );
+    const agent = new HttpAgent({ url: "http://127.0.0.1/none" });
+    offerItsOwnTools(agent, BOT, queries);
+    const offered: string[][] = [];
+    agent.run = (input) => {
+      offered.push(input.tools.map((entry) => entry.name));
+      return of(
+        { type: "RUN_STARTED", threadId: input.threadId, runId: input.runId },
+        { type: "RUN_FINISHED", threadId: input.threadId, runId: input.runId },
+      ) as ReturnType<HttpAgent["run"]>;
+    };
+
+    // Trois pas, comme un modèle qui rappelle l'outil après chaque refus.
+    for (let step = 0; step < 3; step++)
+      await agent.runAgent({
+        tools: [tool("computer_run_command"), tool("probe_tool")],
+      });
+
+    expect(offered).toEqual(
+      Array.from({ length: 3 }, () =>
+        propose ? ["computer_run_command", "probe_tool"] : ["probe_tool"],
+      ),
+    );
+    registered.unmount();
+  },
+);
+
+/*
  * Escouade (#23) : un outil que la politique d'action refuse sans condition n'est pas proposé, même
  * à un collègue IA qui peut se servir de l'ordinateur ; le serveur le dit dans `/me`.
  */

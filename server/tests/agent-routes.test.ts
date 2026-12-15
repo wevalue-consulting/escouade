@@ -409,6 +409,53 @@ describe("agent lifecycle routes", () => {
     ]);
   });
 
+  /*
+   * Escouade (#1469) : sans ordinateur sur le déploiement, le profil le dit, et l'écran ne propose
+   * plus d'outil d'ordinateur. Avec un ordinateur, ou sans rien dire, le profil reste celui d'avant.
+   */
+  test.each([
+    { computer: false, attendu: true },
+    { computer: true, attendu: undefined },
+    { computer: undefined, attendu: undefined },
+  ])(
+    "le profil dit s'il n'y a pas d'ordinateur ici (%o)",
+    async ({ computer, attendu }) => {
+      const store = fakeStore({
+        async list() {
+          return [profile()];
+        },
+        async get() {
+          return profile();
+        },
+      });
+      const app = new Hono<{ Variables: AppVariables }>();
+      app.route(
+        "/",
+        createAgentRoutes(
+          store,
+          requireUser,
+          false,
+          undefined,
+          new Set(),
+          undefined,
+          true,
+          undefined,
+          undefined,
+          undefined,
+          { available: false, ...(computer === undefined ? {} : { computer }) },
+        ),
+      );
+      const liste = await json(await app.request("http://openbot.test/"));
+      const un = await json(await app.request("http://openbot.test/agent-1"));
+      for (const agent of [liste.agents[0], un.agent]) {
+        expect(agent.sansOrdinateur).toBe(attendu);
+        expect("sansOrdinateur" in agent).toBe(attendu !== undefined);
+        // Le droit de la personne sur le poste ne change pas.
+        expect(agent.canUseComputer).toBe(true);
+      }
+    },
+  );
+
   test("projects exact DTO fields and computes permissions for the authenticated actor", async () => {
     const store = fakeStore({
       async list() {
@@ -773,6 +820,58 @@ describe("agent route composition", () => {
       ],
     ]);
   });
+
+  /*
+   * Escouade (#1469) : `createApp` dit au profil si le déploiement a un ordinateur, d'après sa
+   * configuration (`AGENT_COMPUTER_URL` ou `COMPUTER_SUPERVISOR_URL`).
+   */
+  test.each([
+    { ordinateur: undefined, sansOrdinateur: true },
+    { ordinateur: "http://127.0.0.1:7000", sansOrdinateur: undefined },
+  ])(
+    "le profil suit l'ordinateur de la configuration (%o)",
+    async ({ ordinateur, sansOrdinateur }) => {
+      const store = fakeStore({
+        async list() {
+          return [profile()];
+        },
+      });
+      const app = createApp(
+        loadConfig(
+          testEnvironment({
+            AGENT_COMPUTER_URL: ordinateur,
+            // Un seul ordinateur partagé, accepté ici comme sur un poste de développement.
+            OPENBOT_SHARED_COMPUTER: ordinateur ? "true" : undefined,
+          }),
+        ),
+        {
+          handler: () => new Response(null, { status: 204 }),
+          api: {
+            getSession: async () => ({
+              user: {
+                id: actor.id,
+                email: actor.email,
+                name: "OpenBot Member",
+                image: "https://example.test/member.png",
+              },
+            }),
+          },
+        },
+        { rolesForUser: async () => ["user"] },
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        store,
+      );
+      const response = await app.request("http://openbot.test/api/agents");
+      expect(response.status).toBe(200);
+      const [agent] = (await json(response)).agents;
+      expect(agent.sansOrdinateur).toBe(sansOrdinateur);
+    },
+  );
 
   test("leaves agent routes unmounted when createApp has no store", async () => {
     const app = createApp(loadConfig(testEnvironment()));

@@ -44,7 +44,13 @@ export type BotFacts = {
   components: ReadonlyMap<string, string> | undefined;
   /** Who the Bot belongs to, as far as driving its computer goes. Undefined: could not be read. */
   profile:
-    | { visibility: string; canManage: boolean; canUseComputer?: boolean }
+    | {
+        visibility: string;
+        canManage: boolean;
+        canUseComputer?: boolean;
+        /** Escouade (#1469) : ce déploiement n'a pas d'ordinateur. */
+        sansOrdinateur?: boolean;
+      }
     | undefined;
   /** What this deployment lets the person do at all. Undefined: could not be read. */
   capabilities: Partial<Record<CapabilityKey, boolean>> | undefined;

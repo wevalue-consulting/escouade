@@ -179,6 +179,11 @@ Dans un groupe, si le serveur refuse entre-temps votre message, son texte revien
 la suite que vous aviez commencée. Vérifiez le fil et relisez le texte avant de le renvoyer.
 En lecture seule, vous ne pouvez pas l'envoyer.
 
+**Votre réponse à une question** s'affiche dans le fil telle que vous l'avez écrite, juste après
+l'envoi comme après un rechargement, et dans un sujet précédent : la question est déjà au-dessus, à
+l'étape où le collègue IA l'a posée. Un questionnaire envoie une ligne par décision, sous son
+intitulé : « Texte à recopier : Ne crée rien. » (#1464).
+
 **Si la question change pendant la saisie** (#1125). Dans un fil ou un groupe,
 une actualisation de la même question conserve vos choix, votre texte et l'étape
 en cours. Un nouveau questionnaire commence à la première étape, sans reprendre
@@ -230,6 +235,15 @@ répètent pas : la tête revient au-dessus de sa réponse suivante, après votr
 collègue IA lui répond, sa réponse porte sa tête et son nom à lui. Avant que le collègue IA écrive
 quoi que ce soit, sa tête et son nom sont au-dessus de « Réflexion… », à l'endroit où sa réponse va
 s'écrire (#540).
+
+**Un lecteur d'écran entend qu'un collègue IA en est un** (#1456). Sa tête le montre. Là où elle
+est dessinée à côté de son nom, un lecteur d'écran entend « collègue IA » juste après ce nom, par
+exemple « Jordan, collègue IA » : sur sa ligne de la barre de gauche et dans les résultats de la
+recherche, dans l'en-tête de la conversation, et au-dessus de ses réponses. Au-dessus des réponses,
+il l'entend sur la première affichée, puis chaque fois que celui qui répond change : pas
+à chaque réponse du même collègue IA, même après votre message ou celui d'un membre de l'équipe.
+Le nom d'un groupe et la ligne d'une personne d'un groupe ne le disent jamais. Rien ne change à
+l'écran.
 
 **Votre message monte en haut de la conversation** dès son envoi, et la réponse s'écrit dessous, dans
 la place libre : vous lisez la question et la réponse ensemble, sans faire défiler. Ce qui précède,
@@ -1735,7 +1749,9 @@ ceux qu'Assistant général peut consulter. » Il répond alors sans lui et vous
 pas si ce collègue existe : regardez votre liste de collègues IA avant d'en créer un, un second
 collègue du même nom s'ajouterait au premier. S'il y est, écrivez-lui directement, ou demandez à un
 administrateur de l'ajouter à ceux que ce collègue IA peut solliciter. Il reconnaît un collègue par
-son nom affiché comme par son identifiant : « Rédaction » vaut `redaction` (#1452).
+son identifiant, ou par son nom affiché quand un seul de ceux qu'il peut solliciter le porte :
+« Rédaction » vaut `redaction` (#1452). La carte montre alors la tête et le nom de ce collègue dès le
+départ de la consultation (#1459).
 
 **Ce qu'un spécialiste consulté peut faire.** Lire, pour vous, avec ses propres applications : les
 lectures de ses applications, votre mémoire, la recherche parmi ses outils. Il n'écrit rien,
@@ -2498,7 +2514,8 @@ sujets avec lui : ils restent à lire.
 
 **Ce que dit la ligne**, tous ses sujets confondus :
 
-- son visage et son nom ;
+- son visage et son nom ; un lecteur d'écran entend « collègue IA » après le nom (#1456). La ligne
+  d'un groupe porte le nom du groupe, sans ces mots ;
 - « En cours », et son visage au travail, si l'un de ses sujets travaille : une réponse, un relais,
   une tâche programmée ; son visage qui attend si une validation vous attend dans l'un d'eux ;
 - un point si l'un de ses sujets a un message que vous n'avez pas lu, sauf celui qui est à l'écran ;
@@ -2530,6 +2547,17 @@ supprimé ou que vous ne pouvez plus utiliser, seul **Désépingler** reste, s'i
 **Groupes** montre vos conversations de groupe, les épinglées d'abord, avec leur clic droit :
 épingler, renommer, supprimer.
 
+**Ctrl+K** (**⌘+K** sur un Mac) mène à **Rechercher** depuis toute page (#1449). Sur un petit écran,
+où la barre est un volet, il ouvre d'abord le volet. Une barre repliée se déplie. Il marche aussi
+depuis la zone de message, où le focus est quand un sujet s'ouvre : ce que vous y avez écrit reste.
+Les réglages et l'administration n'ont pas cette barre : il mène d'abord à l'accueil, sauf si le
+focus est dans un formulaire, sur un champ, un bouton, une liste ou un interrupteur. Il ne fait
+alors rien. Une valeur tapée sans être enregistrée, le focus parti ailleurs, n'est pas gardée :
+enregistrez avant de partir, comme avant de suivre un lien de la barre des réglages. **Paramètres →
+Raccourcis clavier** le liste. Les lecteurs d'écran trouvent la recherche parmi les repères de la
+page, comme zone de recherche, et lisent son nom : « Rechercher un collègue IA, par son nom ou son
+rôle, un sujet ou un groupe ».
+
 **Rechercher** cherche sur le serveur, dans toutes vos conversations, pas seulement celles que la
 barre a chargées : un collègue IA par son nom, et son clic ouvre son sujet en cours ; un sujet ou un
 groupe par son titre, son résumé ou ses premiers mots, et leur clic ouvre la conversation trouvée.
@@ -2548,7 +2576,8 @@ la recherche la lit, comme sa page la montre à qui peut l'utiliser. Ne sont pas
 
 - ce qu'écrit **Nouveau collègue IA** quand on ne lui donne ni sous-titre ni consignes : le
   sous-titre « Fonctionne avec … » (« Powered by … »), et les phrases « Vous êtes … Aidez les
-  personnes… » ou « Connecté depuis … ». Elles disent ce qui le fait tourner, pas ce qu'il fait ;
+  personnes… » ou « Connecté depuis … ». Écrites par le produit, elles ne disent pas ce que fait ce
+  collègue IA ;
 - les consignes d'un collègue IA du paquet ou du catalogue, et celles que l'administration ajoute.
 
 Les majuscules et les accents ne comptent pas : « reunion » trouve « Réunion du lundi », « œuvre »
@@ -2966,8 +2995,9 @@ Ce qu'il faut savoir :
   a posé leur clé (#878) ; sinon le collègue IA vous dit laquelle manque. Pour un fichier qu'il ne peut pas lire
   (plus de 2 Mo, un lien vers un autre site, un PDF scanné), il vous donne le lien de la page du
   jeu, où le fichier se consulte.
-- **Dans la conversation**, ses appels se résument en une ligne, **Utilisé Données ouvertes**, ou
-  **Utilisé data.gouv.fr (serveur MCP)** pour le serveur de l'équipe de data.gouv.fr. Dépliée, chaque
+- **Dans la conversation**, ses appels se résument en une ligne, **Utilisé Données ouvertes**. Une
+  conversation d'avant le retrait du serveur de l'équipe de data.gouv.fr (#879) garde ses appels, sous
+  **Utilisé data.gouv.fr (serveur MCP)**. Dépliée, chaque
   ligne nomme l'application de la même façon. C'est le nom que l'administration lui donne, comme pour
   toute application du catalogue (**Fichiers**, **Collections Albert**…), dans la conversation, le
   registre et les cartes de validation (#1390). En français, la conversation et les cartes de
@@ -3122,7 +3152,9 @@ compte connecté est bien le vôtre.
   et vous donne le lien. Quand votre Fichiers ne lui ouvre pas sa recherche, parce que Fichiers
   cherche par un index réservé au navigateur par exemple, le collègue IA ne cherche que dans les noms
   du premier niveau et vous le dit. Vous reconnecter n'y change rien : demandez-lui plutôt de
-  regarder dans un dossier.
+  regarder dans un dossier. Dans la conversation, ces étapes se lisent en français :
+  **Rechercher des fichiers**, **Voir vos fichiers**, **Voir le contenu d'un dossier** et **Lire un
+  fichier** (#1461).
 - **Déposer** : il écrit un fichier texte (`.md`, `.txt` ou `.csv`) et le dépose dans votre Fichiers,
   à votre nom, au premier niveau ou dans un dossier. Il s'arrête **à chaque fois** sur la carte
   **Déposer un fichier dans Fichiers**. Vérifiez la destination, le nom du fichier et le contenu
@@ -3187,6 +3219,10 @@ Dépliées, les lignes de Docs et de Fichiers se lisent en français (#1414) :
   (#1439) : prévenez la personne qui administre Docs. **Création à vérifier** dit que Docs a
   répondu sans l'identifiant du document : il a peut-être été créé, vérifiez dans Docs avant de
   le redemander.
+- **Bloqué : Créer un document**, quand vous avez demandé le document et sa copie dans Fichiers
+  dans un même message : la carte de Fichiers est arrivée la première, et la création s'est
+  arrêtée avant d'avoir sa propre carte. Le détail dit que rien n'a été écrit dans Docs. Répondez
+  à la carte de Fichiers, puis redemandez la création : elle aura sa carte (#1463).
 
 **Dépôt impossible** peut apparaître même après votre accord. Si vous pouvez encore
 ouvrir le dossier sans pouvoir y ajouter de fichier, demandez au responsable du dossier
@@ -3369,7 +3405,11 @@ la recherche sur le web, n'y figure pas. Chaque ligne dit où vous en êtes :
 - **Connectée** : votre compte est connecté, et vos collègues IA utilisent l'application en votre
   nom ;
 - **Non connectée**, avec **Connecter** : appuyez pour connecter votre compte. Vous passez par
-  l'écran de connexion de l'application, ou celui de votre administration pour Docs et Fichiers.
+  l'écran de connexion de l'application, ou celui de votre administration pour Docs et Fichiers ;
+- **Reconnecter** : l'application a refusé votre accès, ou il a été retiré (#1462). Aucun collègue
+  IA ne peut plus l'utiliser en votre nom. Ouvrez la ligne : sa fiche indique **Accès perdu** et
+  propose **Reconnecter**, qui vous fait repasser par l'écran de connexion. Le menu à côté garde
+  **Déconnecter votre compte**, si vous ne voulez plus de l'application.
 
 Un collègue IA qui a besoin d'une application non connectée vous propose aussi de la connecter, sur
 une carte dans la conversation. Par exemple, si vous demandez de préparer votre semaine sans

@@ -22,7 +22,7 @@ import {
   conversationQuestion,
   partsAnswer,
   QuestionNotice,
-  shownAnswer,
+  shownAnswers,
   stillReadingAnswer,
   useConversationQuestion,
 } from "@/components/approvals/question-notice";
@@ -2247,7 +2247,7 @@ export function ChannelChat({
               preparingMessage={preparingMessage}
               preparingAnswer={preparingAnswers > 0}
               messages={withVoiceChats(
-                transcriptMessages(agent.messages, seed).map(shownAnswer),
+                shownAnswers(transcriptMessages(agent.messages, seed)),
                 voiceArchive.entries,
               )}
               questionId={draftQuestion}
