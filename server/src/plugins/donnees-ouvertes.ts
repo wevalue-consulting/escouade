@@ -1611,6 +1611,44 @@ function cleDuGroupe(valeur: unknown): string {
   return cellule(valeur) || "(texte vide)";
 }
 
+/**
+ * Escouade (#1602) : pourquoi un calcul de `count_table` s'est arrêté avant la fin. Les bornes
+ * d'Escouade (pages, lignes, durée), ou une page suivante de data.gouv.fr d'une autre forme, ou
+ * qui n'a pas été rendue. Le modèle lit la vraie cause : un filtre ne sert que contre les bornes.
+ */
+type ArretDuCalcul =
+  | { cause: "bornes" }
+  | { cause: "forme"; page: number; quoi: string }
+  | { cause: "erreur"; page: number; lu: Extract<Lecture, { ok: false }> };
+
+/**
+ * Un échec d'une page suivante. Sans réponse de data.gouv.fr (requête coupée, place pas trouvée),
+ * une fois la durée du calcul passée, c'est la borne de durée qui l'a arrêté, pas data.gouv.fr.
+ */
+function arretSurEchec(
+  lu: Extract<Lecture, { ok: false }>,
+  page: number,
+  limite: number,
+): ArretDuCalcul {
+  if (lu.statut === undefined && Date.now() >= limite)
+    return { cause: "bornes" };
+  return { cause: "erreur", page, lu };
+}
+
+/**
+ * La phrase du résultat partiel, écrite ici. Celle d'une erreur reprend la raison de la lecture,
+ * qu'Escouade a écrite (`lireJson`), et son code : rien du corps de la réponse de data.gouv.fr.
+ */
+function phraseDuPartiel(arret: ArretDuCalcul, lu: string): string {
+  if (arret.cause === "bornes")
+    return `Résultat PARTIEL : le calcul s'est arrêté avant la fin (${lu}, bornes de ${nombre(CALCUL_LIGNES_MAX)} lignes et de ${CALCUL_DUREE_MS / 1_000} s, ${CALCULS_PAR_SECONDE} requêtes par seconde). Ajouter un filtre pour un résultat complet.`;
+  const pourquoi =
+    arret.cause === "forme"
+      ? `la réponse de data.gouv.fr à la page ${arret.page} n'a pas la forme attendue (${arret.quoi}).`
+      : `data.gouv.fr n'a pas rendu la page ${arret.page}${arret.lu.statut === undefined ? "" : ` (code ${arret.lu.statut})`} : ${arret.lu.raison}`;
+  return `Résultat PARTIEL : le calcul s'est arrêté avant la fin (${lu}), parce que ${pourquoi} Ce ne sont pas les bornes d'Escouade : un filtre n'y change rien. Le dire tel quel ; réessayer plus tard peut suffire.`;
+}
+
 async function compterTableau(
   hotes: HotesDonneesOuvertes,
   args: Record<string, unknown>,
@@ -1683,10 +1721,10 @@ async function compterTableau(
   const nomCalcule = calcul === "count" ? "__id__count" : `${cible}__${calcul}`;
   let pages = 0;
   let parDataGouv = true;
-  let complet = true;
+  let arretDuCalcul: ArretDuCalcul | undefined;
   for (let numero = 1; ; numero++) {
     if (Date.now() >= limite || pages >= CALCUL_LIGNES_MAX / LIGNES_PAR_PAGE) {
-      complet = false;
+      arretDuCalcul = { cause: "bornes" };
       break;
     }
     const adresse = adresseDesDonnees(hotes, rid, [
@@ -1704,7 +1742,8 @@ async function compterTableau(
         break;
       }
       if (lu.arretee || numero === 1) return refusTabulaire(lu, f);
-      complet = false;
+      pages--;
+      arretDuCalcul = arretSurEchec(lu, numero, limite);
       break;
     }
     const corps = objet(lu.corps);
@@ -1721,7 +1760,12 @@ async function compterTableau(
           dataset: f.jeu.id,
           resource: rid,
         });
-      complet = false;
+      pages--;
+      arretDuCalcul = {
+        cause: "forme",
+        page: numero,
+        quoi: `pas de champ « ${nomCalcule} » calculé`,
+      };
       break;
     }
     for (const brut of calculees) {
@@ -1740,11 +1784,11 @@ async function compterTableau(
   let ignorees = 0;
   if (!parDataGouv) {
     groupes.clear();
-    complet = true;
+    arretDuCalcul = undefined;
     const colonnesLues = [groupe, cible].filter((c): c is string => Boolean(c));
     for (let numero = 1; ; numero++) {
       if (Date.now() >= limite || lignesLues >= CALCUL_LIGNES_MAX) {
-        complet = false;
+        arretDuCalcul = { cause: "bornes" };
         break;
       }
       const adresse = adresseDesDonnees(hotes, rid, [
@@ -1758,7 +1802,7 @@ async function compterTableau(
       const lu = await lireJson(adresse, { arret, calcul: true, limite });
       if (!lu.ok) {
         if (lu.arretee || numero === 1) return refusTabulaire(lu, f);
-        complet = false;
+        arretDuCalcul = arretSurEchec(lu, numero, limite);
         break;
       }
       const corps = objet(lu.corps);
@@ -1770,7 +1814,11 @@ async function compterTableau(
             dataset: f.jeu.id,
             resource: rid,
           });
-        complet = false;
+        arretDuCalcul = {
+          cause: "forme",
+          page: numero,
+          quoi: "pas de liste « data » des lignes",
+        };
         break;
       }
       for (const brut of lignes) {
@@ -1803,11 +1851,16 @@ async function compterTableau(
   const comment = parDataGouv
     ? "Calculé par data.gouv.fr."
     : `Calculé par Escouade sur ${nombre(lignesLues)} ligne${lignesLues > 1 ? "s" : ""} lue${lignesLues > 1 ? "s" : ""}${typeof totalDesLignes === "number" ? ` sur ${nombre(totalDesLignes)}` : ""}${ignorees ? ` ; ${nombre(ignorees)} valeur${ignorees > 1 ? "s" : ""} non numérique${ignorees > 1 ? "s" : ""} laissée${ignorees > 1 ? "s" : ""} de côté` : ""}.`;
-  const partiel = complet
-    ? []
-    : [
-        `Résultat PARTIEL : le calcul s'est arrêté avant la fin (${parDataGouv ? `${pages} pages de résultats lues` : `${nombre(lignesLues)} lignes lues`}, bornes de ${nombre(CALCUL_LIGNES_MAX)} lignes et de ${CALCUL_DUREE_MS / 1_000} s, ${CALCULS_PAR_SECONDE} requêtes par seconde). Ajouter un filtre pour un résultat complet.`,
-      ];
+  const partiel = arretDuCalcul
+    ? [
+        phraseDuPartiel(
+          arretDuCalcul,
+          parDataGouv
+            ? `${pages} page${pages > 1 ? "s" : ""} de résultats lue${pages > 1 ? "s" : ""}`
+            : `${nombre(lignesLues)} ligne${lignesLues > 1 ? "s" : ""} lue${lignesLues > 1 ? "s" : ""}`,
+        ),
+      ]
+    : [];
   const identifiers = {
     dataset: f.jeu.id,
     resource: rid,

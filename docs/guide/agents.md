@@ -3087,7 +3087,10 @@ les plus peuplées de Bretagne, avec la source. »
   utiles, 50 lignes par page. Il compte, somme ou fait une moyenne par groupe (« le total par
   région ») : data.gouv.fr fait le calcul quand il le peut. Sinon, Escouade lit jusqu'à 5 000 lignes
   et l'écrit (« Calculé par Escouade sur 4 200 lignes lues sur 4 200 »). Un « Résultat PARTIEL » dit
-  que tout n'a pas été lu : demandez-lui d'ajouter un filtre, une région ou une année par exemple.
+  que tout n'a pas été lu, et pourquoi (#1602). Arrêté par les bornes (5 000 lignes, 50 secondes) :
+  demandez-lui d'ajouter un filtre, une région ou une année par exemple. Arrêté par data.gouv.fr, une
+  page suivante d'une autre forme ou une erreur avec son code (« data.gouv.fr n'a pas rendu la page 2
+  (code 503) ») : un filtre n'y change rien, réessayez plus tard.
 - **Lire un fichier** (#877). Un fichier du jeu qui n'est pas un tableau, s'il est hébergé par
   data.gouv.fr et fait 2 Mo au plus : un PDF (son texte, page par page), un document ou un classeur
   Word, Excel ou OpenDocument, un fichier JSON, CSV ou XML. D'une archive ZIP, il ne donne que les

@@ -18,6 +18,8 @@
  * Puis une réponse de data.gouv.fr d'une autre forme (#1560) : sans la liste, le total ou le champ
  * calculé qu'un outil lit, elle est dite telle, jamais lue comme « aucun jeu », « aucune ligne » ou
  * un chiffre « ? » cité avec sa source ; une liste vide ou un champ calculé nul restent un résultat.
+ * Un calcul partiel de count_table dit sa vraie cause (#1602) : les bornes, une page suivante d'une
+ * autre forme, ou une page suivante que data.gouv.fr n'a pas rendue, avec son code.
  *
  * Puis les fichiers hors tableau (#877) : read_file ne lit que sur l'hôte des fichiers, sous
  * `/resources/`, sans la requête de la fiche, un fichier hébergé et annoncé à 2 Mo au plus.
@@ -563,6 +565,55 @@ const MUTANTS: Mutant[] = [
     from: "  const texte = cle ? sansLesCles(brut, cle.entetes) : brut;\n",
     to: "  const texte = brut;\n",
     suites: [CLES],
+  },
+  // #1602 : rangés en fin de liste, pour que leurs numéros ne croisent pas ceux qu'une autre PR insère.
+  {
+    name: "par data.gouv.fr, une page suivante d'une autre forme est dite « bornes atteintes » (#1602)",
+    group: "forme",
+    file: OUTILS,
+    from: '      arretDuCalcul = {\n        cause: "forme",\n        page: numero,\n',
+    to: '      arretDuCalcul = {\n        cause: "bornes",\n        page: numero,\n',
+    suites: [APPLICATION],
+  },
+  {
+    name: "par data.gouv.fr, une page suivante en erreur est dite « bornes atteintes » (#1602)",
+    group: "forme",
+    file: OUTILS,
+    from: "      pages--;\n      arretDuCalcul = arretSurEchec(lu, numero, limite);\n",
+    to: '      pages--;\n      arretDuCalcul = { cause: "bornes" };\n',
+    suites: [APPLICATION],
+  },
+  {
+    name: "par Escouade, une page suivante d'une autre forme est dite « bornes atteintes » (#1602)",
+    group: "forme",
+    file: OUTILS,
+    from: '        arretDuCalcul = {\n          cause: "forme",\n          page: numero,\n          quoi: "pas de liste « data » des lignes",\n        };\n',
+    to: '        arretDuCalcul = { cause: "bornes" };\n',
+    suites: [APPLICATION],
+  },
+  {
+    name: "par Escouade, une page suivante en erreur est dite « bornes atteintes » (#1602)",
+    group: "forme",
+    file: OUTILS,
+    from: "        arretDuCalcul = arretSurEchec(lu, numero, limite);\n",
+    to: '        arretDuCalcul = { cause: "bornes" };\n',
+    suites: [APPLICATION],
+  },
+  {
+    name: "l'erreur d'une page suivante est dite sans son code (#1602)",
+    group: "forme",
+    file: OUTILS,
+    from: 'arret.lu.statut === undefined ? "" :',
+    to: 'true ? "" :',
+    suites: [APPLICATION],
+  },
+  {
+    name: "une page suivante coupée par la fin des 50 s est mise sur le compte de data.gouv.fr (#1602)",
+    group: "forme",
+    file: OUTILS,
+    from: '  if (lu.statut === undefined && Date.now() >= limite)\n    return { cause: "bornes" };\n',
+    to: "",
+    suites: [APPLICATION],
   },
 ];
 
