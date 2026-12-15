@@ -1,0 +1,242 @@
+<!-- SPDX-License-Identifier: EUPL-1.2 -->
+<!-- Copyright (c) 2026 WeValue Consulting -->
+
+# Démonstration : Escouade en cinq minutes
+
+Un scénario à rejouer tel quel, sans préparation le jour même, sur un modèle souverain (#1507). Il
+enchaîne trois temps : l'accueil, une donnée publique de l'État, la sortie d'une réunion. Rien n'y
+est envoyé ni créé ailleurs que dans la conversation : il se joue sans application branchée, sauf
+« Données ouvertes ». Ce que montre en plus une instance où Docs ou la messagerie sont branchés est
+à part, en option.
+
+Les messages à envoyer sont donnés mot pour mot : copiez-les. Ce qui doit s'afficher est le résultat
+attendu. S'il ne vient pas, chaque temps dit quoi faire. Un écart constaté se note dans
+[Rejeux](#rejeux), avec son issue.
+
+| Temps | Ce qu'on montre | Durée visée |
+|---|---|---|
+| 1. L'accueil | L'Assistant général et deux collègues IA nommés | 1 min |
+| 2. Les données ouvertes | Un chiffre public, sa source et la mention **Lu à la source** | 1 min 30 |
+| 3. La sortie de réunion | Le compte rendu, le courriel, les échéances | 2 min 30 |
+
+## Ce que l'instance doit avoir, une fois pour toutes
+
+L'exploitant et l'administrateur règlent l'instance une fois. Rien de cette liste ne se refait avant
+une démonstration.
+
+- **Le paquet par défaut** : `TENANT_PACKAGE_DIR` non défini, ou `../examples/service-public`
+  ([Configuration](../configuration.md)). C'est lui qui livre l'Assistant général, en tête, et ses
+  collègues.
+- **Les données ouvertes de l'État ouvertes** : `OPENBOT_PUBLIC_SOURCES=donnees-ouvertes` dans
+  `.env`. Le profil souverain (`.env.souverain.example`) le fait déjà.
+- **L'application ajoutée et accordée** : **Administration → Applications**, ajout de **Données
+  ouvertes** (sans adresse ni clé), puis ses outils accordés sur la page de l'**Assistant général**
+  ([Ouvrir les données ouvertes de l'État](administrateurs.md#ouvrir-les-données-ouvertes-de-létat)).
+  Le paquet n'accorde aucun outil : sans ce geste, l'Assistant général consulte Veille ou
+  Documentation, ou dit quelle application manque, et le deuxième temps ne montre plus ce qu'il doit.
+- **Un modèle souverain d'Albert** qui accepte les appels d'outils, comme modèle des collègues IA
+  (`BOT_MODEL`, liste par `scripts/albert-models.sh`, voir `.env.souverain.example`). Notez-le pour
+  le rejeu. Ce que l'équipe a vérifié de chaque modèle est dans [Modèles](modeles.md) : un modèle
+  dont le premier compte rendu y est « Essayée, sans succès » ne convient pas au troisième temps.
+- **Un compte de test** (décision D9 du [journal des décisions](../decisions.md)), qui ne s'est
+  jamais connecté : l'écran d'accueil ne s'affiche qu'à la première connexion. Pour une démonstration
+  suivante, prenez un autre compte de test, ou passez par **Découvrir** (premier temps).
+- **Aucune autre application connectée à ce compte** pour le scénario de base. Une messagerie ou un
+  agenda ouverts ajoutent des propositions à l'accueil et des outils au troisième temps : c'est
+  l'option, plus bas.
+- **Sur le poste qui présente** : la transcription fictive du comité Littoral,
+  [`exemples/reunion/littoral.vtt`](exemples/reunion/littoral.vtt), enregistrée sous ce nom. Elle
+  est inventée et ne nomme aucune personne réelle.
+
+## 1. L'accueil (1 minute)
+
+**Ce qu'on fait.** Connectez-vous avec le compte de test (**S'identifier avec ProConnect**). L'écran
+**Bienvenue dans Escouade** s'ouvre.
+
+**Ce qu'on dit.** « Un collègue IA travaille pour vous : il lit, cherche et rédige dans les
+applications auxquelles il a accès, et vous rend compte. Avant une modification, il vous demande
+votre accord. »
+
+**Ce qui doit s'afficher.**
+
+1. **Bienvenue dans Escouade**, avec l'interrupteur **Vigilance renforcée**. Laissez-le tel quel et
+   continuez.
+2. Si ProConnect n'a pas donné de nom, un écran le demande : **Continuer**.
+3. **Vos collègues IA** : une liste courte, l'**Assistant général** en premier, avec son rôle. Avec le
+   paquet par défaut et sans collègue installé depuis le catalogue, elle montre l'Assistant général,
+   Dr Éclosion, Courrier et Veille, et un bouton **Voir les … collègues IA** déroule la liste
+   complète, où figurent aussi Subventions, Accueil et Documentation.
+
+**Ce qu'on dit, sur Vos collègues IA.** « L'Assistant général fait le travail courant et consulte
+lui-même les spécialistes : on n'a pas à choisir le bon collègue. Dr Éclosion crée de nouveaux
+collègues IA avec vous. Veille cherche les textes et les chiffres publics. »
+
+**Ce qu'on fait.** Sous **Garder dans votre barre de gauche**, cochez l'Assistant général, Veille et
+Dr Éclosion (trois au plus). Vérifiez que l'Assistant général est sélectionné, puis cliquez sur
+**Écrire à Assistant général**.
+
+**Ce qui doit s'afficher.** L'accueil d'un nouveau sujet avec l'Assistant général s'ouvre, sans
+message envoyé : c'est le premier message qui crée le sujet. Les trois collègues cochés sont épinglés
+en tête de la barre de gauche. Sans application connectée, la première tâche proposée est **Faire le
+compte rendu d'une réunion**.
+
+**Si ça ne vient pas.**
+
+- **L'accueil ne s'ouvre pas** : le compte s'est déjà connecté. Ouvrez **Découvrir** dans le menu de
+  votre nom : il rejoue **Bienvenue dans Escouade** et **Vos collègues IA**, avec la liste complète,
+  sans les cases à cocher. Épinglez ensuite les collègues depuis la barre de gauche (**Épingler**).
+- **L'Assistant général n'est pas en tête** : l'instance n'a pas le paquet par défaut. Présentez le
+  premier collègue de la liste et signalez l'écart.
+- **L'épinglage échoue** : l'écran le dit et reste ouvert. Choisissez **Passer** et continuez : le
+  deuxième temps n'en dépend pas.
+
+## 2. Les données ouvertes (1 minute 30)
+
+**Ce qu'on fait.** Dans la conversation avec l'Assistant général, envoyez :
+
+> Combien y a-t-il d'écoles en Bretagne ? Cherchez le chiffre dans les données ouvertes de l'État et
+> citez la source.
+
+**Ce qu'on dit, pendant qu'il travaille.** « Il ne donne pas un chiffre public de mémoire : il le
+cherche sur data.gouv.fr, sans intermédiaire. Ce sont des lectures : aucune carte de validation. Ce
+qui part, ce sont les mots de la recherche, jamais votre nom. »
+
+**Ce qui doit s'afficher.**
+
+- **Le fil de son travail**, sous le message : la ligne **A lu une compétence** (il a lu de
+  lui-même la méthode **Citer une donnée publique**, sans que personne tape `/`), puis ses appels,
+  résumés par une ligne qui nomme **Données ouvertes** (« Utilisé Données ouvertes »). Dépliée, elle
+  montre chaque appel : en général `search_datasets`, `get_dataset`, `describe_table`, puis
+  `query_table` ou `count_table`.
+- **Aucune carte de validation.**
+- **La réponse** donne le chiffre, puis la référence que l'application a écrite, recopiée : une
+  ligne « Source : « Titre du jeu », Producteur, Licence, mis à jour le … — lien ». Si la donnée a
+  plus d'un an, sa date est dite à côté du chiffre. Si `count_table` n'a pas tout lu, la réponse le
+  dit (« Résultat PARTIEL ») et propose un filtre.
+- **La mention Lu à la source** à côté du lien. Au survol ou au clavier, elle montre le jeu tel que
+  sa fiche le nomme : titre, fichier lu, producteur, licence et date. Ouvrez le lien : il mène à la
+  page du jeu sur data.gouv.fr.
+
+**Ce qu'on dit, sur la réponse.** « La référence n'est pas écrite par le modèle : l'application l'a
+lue sur la fiche du jeu. La mention Lu à la source, c'est Escouade qui la pose, en comparant le lien
+à ce que l'application a rendu dans ce fil. Un lien sans mention n'a pas été lu ici : à vérifier. »
+
+**Durée.** Le 14 décembre 2026, une demande de même forme (cinq appels) a pris environ 35 secondes
+sur la première instance (#874). Visez moins d'une minute de réponse.
+
+**Si ça ne vient pas.**
+
+- **Il répond qu'il consulte Veille ou Documentation, ou qu'une application manque** : les outils
+  de Données ouvertes ne lui sont pas accordés. La démonstration continue avec la réponse du
+  collègue consulté ; corrigez le réglage après (« Ce que l'instance doit avoir »).
+- **« Données ouvertes est fermé sur ce déploiement »** : `OPENBOT_PUBLIC_SOURCES` ne nomme pas
+  `donnees-ouvertes`. Rien n'est parti. Passez au troisième temps.
+- **Pas de mention Lu à la source** : le lien a été réécrit. Envoyez « Recopiez la ligne Source :
+  telle que l'outil l'a rendue, avec son lien. » La mention n'apparaît que sur la page de la
+  conversation, jamais dans une conversation de groupe.
+- **Aucun jeu trouvé, ou data.gouv.fr limite les appels** : il le dit, avec le délai à attendre.
+  Envoyez à la place la demande essayée le 14 décembre : « Cherchez des jeux publics sur la qualité
+  de l'air, puis montrez cinq lignes d'un tableau, en citant le jeu et sa source. »
+- **Plus d'une minute trente** : laissez-le finir en commentant le fil de son travail, puis notez la
+  durée dans le rejeu.
+
+## 3. La sortie de réunion (2 minutes 30)
+
+**Ce qu'on fait.** Ouvrez un nouveau sujet avec l'Assistant général seul : clic droit sur sa ligne
+dans la barre de gauche, **Nouveau sujet**.
+Cliquez sur **+** (**Joindre un fichier**) et choisissez `littoral.vtt`. Laissez le champ du message
+vide : le bouton **Préparer le compte rendu** apparaît. Cliquez dessus. Il remplit le champ sans
+envoyer ; la demande commence par « Prépare ici un brouillon de compte rendu, sans dépôt ni envoi. »
+Envoyez-la telle quelle.
+
+**Ce qu'on dit.** « La transcription vient d'un export de Visio ou de Transcripts. Escouade ne lance
+aucun enregistrement. Ce premier brouillon se fait sans aucune application : rien ne peut partir. »
+
+**Ce qui doit s'afficher.** Un brouillon dans la conversation, sans appel d'outil, qui sépare
+décisions, propositions écartées, actions, diffusion et points à confirmer, et cite pour chaque point
+un extrait exact avec son repère :
+
+| Repère | Ce que le brouillon doit dire |
+|---|---|
+| `00:24` et `00:51` | Zoé **propose** la navette dès 7 h tous les jours ; Maëlle écarte la proposition. Seul le départ du samedi est avancé à 8 h. |
+| `01:08` | Idriss vérifiera les horaires de correspondance. Échéance : à confirmer. |
+| `01:36` | Le compte rendu est réservé à Idriss et à Paul (absent). Un extrait pour Zoé reste soumis à validation ; qui valide n'est pas dit. |
+| `02:12` | Maëlle transmettra la nouvelle grille horaire le 16 décembre 2026 avant midi. |
+
+Sous la réponse, **Relire dans la transcription** : choisissez le repère `00:51` pour montrer le
+passage cité à côté du brouillon.
+
+**Ce qu'on fait ensuite.** Dans le même fil, envoyez :
+
+> Rédigez ici le courriel qui transmet ce compte rendu aux seules personnes que la réunion autorise,
+> puis relevez les échéances dans un tableau : qui, quoi, pour quand, avec le repère. N'envoyez rien
+> et ne créez rien.
+
+**Ce qui doit s'afficher.**
+
+- **Le courriel**, dans la conversation, adressé à Idriss et à Paul. Zoé n'en est pas destinataire :
+  le texte peut dire qu'un extrait pourra lui être adressé après validation.
+- **Les échéances** : Maëlle, la nouvelle grille horaire, le 16 décembre 2026 avant midi (`02:12`) ;
+  Idriss, les horaires de correspondance, date à confirmer (`01:08`).
+- **Aucune carte de validation** : sans messagerie ni agenda branchés, l'Assistant général n'a rien
+  pour enregistrer ou envoyer. Le courriel reste un texte à copier.
+
+**Ce qu'on dit.** « Il ne retient comme actions que ce que quelqu'un s'engage à faire, et il écrit
+« à confirmer » quand la réunion ne le dit pas. Avec la messagerie branchée, ce courriel arrive sur
+une carte : rien ne part sans votre bouton. »
+
+**Durée.** Le premier compte rendu prend de quelques secondes à deux minutes et demie selon le modèle
+([Modèles](modeles.md), ligne « Premier compte rendu d'une réunion »). Pendant qu'il rédige, montrez
+la transcription avec **Relire** sur la pièce jointe.
+
+**Si ça ne vient pas.**
+
+- **Pas de bouton Préparer le compte rendu** : le champ n'est pas vide, ou plus d'un fichier est
+  joint. Videz le champ ; retirez les autres pièces.
+- **Le départ à 7 h figure parmi les décisions** : envoyez « Corrigez la décision sur la navette.
+  Distinguez la proposition de Zoé et le choix final de Maëlle. » C'est aussi une bonne occasion de
+  montrer pourquoi on relit avant de diffuser.
+- **Zoé est destinataire du courriel, ou une action est inventée** : dites-le et envoyez « Pour
+  chaque action et chaque destinataire, recopiez la phrase exacte et son repère. » Notez l'écart.
+- **Le brouillon tarde au-delà de deux minutes et demie** : montrez la fin du deuxième temps ou la
+  transcription en attendant, et notez la durée.
+
+## En option : une instance où Docs ou la messagerie sont branchés
+
+Hors des cinq minutes. Sur une instance où le compte de test a connecté ses applications (comptes de
+test, décision D9), le même fil va plus loin. Chaque étape passe par une carte de validation, et
+**Autoriser une fois** ne vaut que pour l'opération affichée. Refuser est sans conséquence.
+
+- **Le courriel sur sa carte** (Messagerie IMAP) : « Enregistrez ce courriel en brouillon dans ma
+  messagerie. » La carte **Enregistrer un brouillon** montre les destinataires et le texte. Depuis
+  la carte, choisissez la transcription pour comparer les destinataires au passage `01:36`
+  ([Vérifier les destinataires et le texte avant diffusion](agents.md#vérifier-les-destinataires-et-le-texte-avant-diffusion)).
+  Avec Microsoft 365, selon les règles de l'organisation, le brouillon peut s'enregistrer sans carte.
+- **Le dépôt dans Docs** : demandez le dépôt du compte rendu relu sous un document parent. La carte
+  montre le parent, le titre, le texte et les accès
+  ([Vérifier le texte avant de le déposer dans Docs](agents.md#vérifier-le-texte-avant-de-le-déposer-dans-docs)).
+- **L'échéance dans l'agenda** : « Rappelez-moi la remise de la grille le 16 décembre à 11 h 30,
+  heure de Paris, sans invité. » Vérifiez sur la carte qu'aucun invité n'est indiqué
+  ([Vérifier une échéance](agents.md#vérifier-une-échéance-dans-lagenda-du-service-ou-dans-outlook)).
+- **Le bilan** : **Bilan des actions**, sous la dernière opération, regroupe ce qui a été autorisé
+  ou refusé ([Retrouver les actions après une coupure](agents.md#retrouver-les-actions-après-une-coupure)).
+
+## Rejeux
+
+Chaque rejeu note la date, la version d'Escouade, le modèle et la durée de chaque temps, et renvoie
+chaque écart à son issue (paliers A à C, décision D8).
+
+| Date | Version | Modèle | Accueil | Données ouvertes | Réunion | Écarts |
+|---|---|---|---|---|---|---|
+| À faire | | | | | | |
+
+**Ce qui est vérifié sans modèle.** Les tests du serveur tiennent les briques du scénario avec des
+réponses simulées : l'accueil et ses propositions (`server/tests/accueil-propositions.test.ts`,
+`server/tests/accueil-catalogue.test.ts`), le paquet par défaut
+(`server/tests/tenant-package-service-public.test.ts`), la méthode de citation que l'Assistant
+général lit lui-même (`server/tests/citation-assistant-general.test.ts`,
+`server/tests/methodes-travail-courant.test.ts`), l'application Données ouvertes et sa ligne
+« Source : » (`server/tests/donnees-ouvertes.test.ts`), la transcription jointe et le premier
+brouillon sans outil (`server/tests/attachment-mime.test.ts`, `server/tests/first-minutes.test.ts`,
+`server/tests/trous-transcription.test.ts`). Ils ne disent rien de ce que répond un modèle réel :
+seul le rejeu sur une instance le dit.
