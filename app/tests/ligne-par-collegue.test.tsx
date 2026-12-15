@@ -834,7 +834,9 @@ describe("la recherche, sur le serveur", () => {
     ).toBe("/bots/installee/conversation");
     expect((await row("veille")).textContent).not.toContain("catalogue");
     await user.type(
-      await view.findByRole("searchbox", { name: "Search conversations" }),
+      await view.findByRole("searchbox", {
+        name: "Search Bots, by name or role, topics and groups",
+      }),
       "veille",
     );
     const lienSujet = await view.findByRole("link", {
@@ -894,7 +896,9 @@ describe("la recherche, sur le serveur", () => {
         : undefined;
     const { view, user, router } = renderSidebar([colleague("courrier")]);
     await user.type(
-      await view.findByRole("searchbox", { name: "Search conversations" }),
+      await view.findByRole("searchbox", {
+        name: "Search Bots, by name or role, topics and groups",
+      }),
       "budget",
     );
     const found = await view.findByRole("link", { name: /Budget de l'été/ });
@@ -932,7 +936,7 @@ describe("la recherche, sur le serveur", () => {
         : undefined;
     const { view, user } = renderSidebar([colleague("courrier")]);
     const field = await view.findByRole("searchbox", {
-      name: "Search conversations",
+      name: "Search Bots, by name or role, topics and groups",
     });
     await user.type(field, "budget");
     expect(await view.findByText("1 result.")).toBeTruthy();
@@ -944,7 +948,7 @@ describe("la recherche, sur le serveur", () => {
   test("le champ ne prend pas plus de 200 caractères, la borne du serveur", async () => {
     const { view } = renderSidebar([colleague("courrier")]);
     const field = await view.findByRole("searchbox", {
-      name: "Search conversations",
+      name: "Search Bots, by name or role, topics and groups",
     });
     expect(field.getAttribute("maxlength")).toBe("200");
   });
@@ -956,7 +960,9 @@ describe("la recherche, sur le serveur", () => {
         : undefined;
     const { view, user } = renderSidebar([colleague("courrier")]);
     await user.type(
-      await view.findByRole("searchbox", { name: "Search conversations" }),
+      await view.findByRole("searchbox", {
+        name: "Search Bots, by name or role, topics and groups",
+      }),
       "zzz",
     );
     expect(
@@ -979,7 +985,9 @@ describe("la recherche, sur le serveur", () => {
         : undefined;
     const { view, user } = renderSidebar([colleague("courrier")]);
     await user.type(
-      await view.findByRole("searchbox", { name: "Search conversations" }),
+      await view.findByRole("searchbox", {
+        name: "Search Bots, by name or role, topics and groups",
+      }),
       "zzz",
     );
     // La frappe n'est pas encore arrêtée : rien n'est parti.
@@ -1007,7 +1015,9 @@ describe("la recherche, sur le serveur", () => {
         : undefined;
     const { view, user } = renderSidebar([colleague("courrier")]);
     await user.type(
-      await view.findByRole("searchbox", { name: "Search conversations" }),
+      await view.findByRole("searchbox", {
+        name: "Search Bots, by name or role, topics and groups",
+      }),
       "budget",
     );
     expect((await view.findByRole("alert")).textContent).toBe(
@@ -1480,7 +1490,9 @@ describe("en direct", () => {
       pageParams: [""],
     });
     await user.type(
-      await view.findByRole("searchbox", { name: "Search conversations" }),
+      await view.findByRole("searchbox", {
+        name: "Search Bots, by name or role, topics and groups",
+      }),
       "budget",
     );
     await view.findByRole("link", { name: /Budget commun/ });

@@ -1,5 +1,9 @@
 import { expect, test } from "bun:test";
-import { getHotkey, matchesHotkey } from "@/lib/hotkeys/hotkeys";
+import {
+  ariaKeyshortcuts,
+  getHotkey,
+  matchesHotkey,
+} from "@/lib/hotkeys/hotkeys";
 
 /**
  * The New chat shortcut on a keyboard layout that does not write Latin letters.
@@ -74,5 +78,35 @@ test("the modifiers are still exact on the physical key", () => {
   ).toBe(false);
   expect(
     matchesHotkey(keydown("Shift", "ShiftLeft", { shiftKey: true }), combo),
+  ).toBe(false);
+});
+
+/*
+ * Escouade (#1449) : la recherche, Ctrl/⌘+K, sur les mêmes claviers. La touche K écrit « л » en
+ * russe et « κ » en grec, et un AZERTY la garde à sa place. ⌘ sur un Mac, Ctrl ailleurs, et l'autre
+ * doit rester levée.
+ */
+const search = getHotkey("search").combo;
+const mod =
+  ariaKeyshortcuts(search).split("+")[0] === "Meta"
+    ? { metaKey: true }
+    : { ctrlKey: true };
+const otherMod = "metaKey" in mod ? { ctrlKey: true } : { metaKey: true };
+
+test("Ctrl/⌘ and the K key go to the search on any layout (#1449)", () => {
+  expect(
+    [
+      keydown("k", "KeyK", mod),
+      keydown("л", "KeyK", mod),
+      keydown("κ", "KeyK", mod),
+    ].map((event) => matchesHotkey(event, search)),
+  ).toEqual([true, true, true]);
+  // K seul, avec Maj en plus, ou avec l'autre modificateur aussi : rien.
+  expect(matchesHotkey(keydown("k", "KeyK"), search)).toBe(false);
+  expect(
+    matchesHotkey(keydown("K", "KeyK", { ...mod, shiftKey: true }), search),
+  ).toBe(false);
+  expect(
+    matchesHotkey(keydown("k", "KeyK", { ...mod, ...otherMod }), search),
   ).toBe(false);
 });

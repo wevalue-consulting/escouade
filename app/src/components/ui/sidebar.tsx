@@ -195,11 +195,20 @@ function Sidebar({
   className,
   children,
   dir,
+  mobileInitialFocus,
   ...props
 }: React.ComponentProps<"div"> & {
   side?: "left" | "right";
   variant?: "sidebar" | "floating" | "inset";
   collapsible?: "offcanvas" | "icon" | "none";
+  /**
+   * Escouade (#1449) : où va le focus quand le volet d'un petit écran s'ouvre. Le volet le place
+   * lui-même à l'ouverture, par-dessus un `focus()` fait avant : la recherche ouverte par son
+   * raccourci le demande ici. Par défaut, le premier élément du volet.
+   */
+  mobileInitialFocus?: React.ComponentProps<
+    typeof SheetContent
+  >["initialFocus"];
 }) {
   const { isMobile, state, openMobile, setOpenMobile } = useSidebar();
 
@@ -241,6 +250,9 @@ function Sidebar({
             } as React.CSSProperties
           }
           side={side}
+          {...(mobileInitialFocus === undefined
+            ? {}
+            : { initialFocus: mobileInitialFocus })}
         >
           <SheetHeader className="sr-only">
             <SheetTitle>{t("Barre latérale", "Sidebar")}</SheetTitle>

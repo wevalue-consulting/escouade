@@ -11,7 +11,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
+  createRoute,
   createRouter,
+  Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
 import { cleanup, render, waitFor, within } from "@testing-library/react";
@@ -30,6 +32,9 @@ import {
 } from "@/lib/channels/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { appConfig } from "@/lib/generated/application-config";
+import { AppHotkeys } from "@/lib/hotkeys/app-hotkeys";
+import { ariaKeyshortcuts, getHotkey } from "@/lib/hotkeys/hotkeys";
+import { oublierLaRecherche } from "@/lib/hotkeys/recherche-barre";
 import { userPreferencesQueryOptions } from "@/lib/settings/message-list";
 import { settleReactWork } from "./settle-react-work";
 
@@ -75,6 +80,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  oublierLaRecherche();
   for (const client of clients) client.clear();
   clients.length = 0;
   globalThis.fetch = originalFetch;
@@ -174,16 +180,46 @@ function renderNarrowApp(start = "/group/models") {
     ],
     pageParams: [""],
   });
+  const shell = () => (
+    <SidebarProvider>
+      <AppSidebar />
+      {/* The page's own Show sidebar button, which is how a narrow window opens the sheet. */}
+      <SidebarToggle />
+    </SidebarProvider>
+  );
+  /*
+   * Escouade (#1449) : comme dans l'application, chaque mise en page monte sa propre barre, et les
+   * réglages n'ont pas celle de l'application. Les raccourcis, eux, valent pour toutes.
+   */
+  const root = createRootRoute({
+    component: () => (
+      <>
+        <AppHotkeys />
+        <Outlet />
+      </>
+    ),
+  });
+  const app = createRoute({
+    getParentRoute: () => root,
+    id: "app",
+    component: shell,
+  });
+  const pages = [
+    "/",
+    "/group/$channelId",
+    "/bots",
+    "/connections",
+    "/channel/new",
+  ].map((path) =>
+    createRoute({ getParentRoute: () => app, path, component: () => null }),
+  );
+  const settings = createRoute({
+    getParentRoute: () => root,
+    path: "/settings",
+    component: () => <p>Settings</p>,
+  });
   const router = createRouter({
-    routeTree: createRootRoute({
-      component: () => (
-        <SidebarProvider>
-          <AppSidebar />
-          {/* The page's own Show sidebar button, which is how a narrow window opens the sheet. */}
-          <SidebarToggle />
-        </SidebarProvider>
-      ),
-    }),
+    routeTree: root.addChildren([app.addChildren(pages), settings]),
     history: createMemoryHistory({ initialEntries: [start] }),
   });
   const view = render(
@@ -291,12 +327,61 @@ test("searching the sheet keeps it open", async () => {
   const app = renderNarrowApp();
   const sheet = await app.openSheet();
   await app.user.type(
-    within(sheet).getByRole("searchbox", { name: "Search conversations" }),
+    within(sheet).getByRole("searchbox", {
+      name: "Search Bots, by name or role, topics and groups",
+    }),
     "hacker",
   );
   expect(app.view.getByRole("dialog", { name: "Sidebar" })).toBeTruthy();
   expect(
-    within(sheet).getByRole("searchbox", { name: "Search conversations" }),
+    within(sheet).getByRole("searchbox", {
+      name: "Search Bots, by name or role, topics and groups",
+    }),
   ).toHaveProperty("value", "hacker");
   expect(app.router.state.location.pathname).toBe("/group/models");
+});
+
+/** Ctrl, or ⌘ where the app reads the platform as a Mac: the key the search shortcut takes here. */
+const MOD = ariaKeyshortcuts(getHotkey("search").combo).split("+")[0];
+
+test("Ctrl/⌘+K opens the narrow sheet with the focus in its search, not on its first link (#1449)", async () => {
+  const app = renderNarrowApp();
+  await app.view.findByRole("button", { name: "Show sidebar" });
+  expect(app.view.queryByRole("dialog", { name: "Sidebar" })).toBeNull();
+
+  await app.user.keyboard(`{${MOD}>}k{/${MOD}}`);
+
+  const sheet = await app.view.findByRole("dialog", { name: "Sidebar" });
+  const field = within(sheet).getByRole("searchbox", {
+    name: "Search Bots, by name or role, topics and groups",
+  });
+  await waitFor(() => expect(document.activeElement).toBe(field));
+  // The sheet stays open, on the page it was opened over.
+  expect(app.router.state.location.pathname).toBe("/group/models");
+
+  // Opened by its button, it puts the focus where it always did, not in the search.
+  await app.user.keyboard("{Escape}");
+  await app.sheetCloses();
+  const again = await app.openSheet();
+  await settleReactWork();
+  expect(document.activeElement).not.toBe(
+    within(again).getByRole("searchbox", {
+      name: "Search Bots, by name or role, topics and groups",
+    }),
+  );
+});
+
+test("Ctrl/⌘+K from Settings, which has no app sidebar, opens the home page's sheet with the focus in its search (#1449)", async () => {
+  const app = renderNarrowApp("/settings");
+  await app.view.findByText("Settings");
+
+  await app.user.keyboard(`{${MOD}>}k{/${MOD}}`);
+
+  await waitFor(() => expect(app.router.state.location.pathname).toBe("/"));
+  // The new sidebar starts out believing the window is wide: the request still opens the sheet.
+  const sheet = await app.view.findByRole("dialog", { name: "Sidebar" });
+  const field = within(sheet).getByRole("searchbox", {
+    name: "Search Bots, by name or role, topics and groups",
+  });
+  await waitFor(() => expect(document.activeElement).toBe(field));
 });
