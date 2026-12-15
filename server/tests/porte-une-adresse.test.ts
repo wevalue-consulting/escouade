@@ -1565,10 +1565,16 @@ describe("un sosie du point ou un point encodé : lu comme le point (#1037)", ()
       `fetch failed: 接続できません。stockage。ministere。test/x?${SIGNATURE}`,
       `fetch failed: 接続できません。${HOTE}/x?${SIGNATURE}`,
       "fetch failed: 接続できません。10。0。0。5/x#jeton-nu",
-      // Un nom à points simples commence encore après un `%` ou un sosie, comme avant #1037.
       `fetch failed: 100%${HOTE}/x?${SIGNATURE}`,
+      // Un nom à points simples commence encore derrière le `%` du dernier octet d'un point encodé
+      // ou après un sosie qui suit une lettre, comme avant #1037 : là seulement, une barre devant
+      // l'étiquette d'avant ne le fait pas recopier.
       `fetch failed: /depot。${HOTE}/x?${SIGNATURE}`,
       `fetch failed: /depot%2E${HOTE}/x?${SIGNATURE}`,
+      `fetch failed: /depot。${HOTE}#jeton-nu`,
+      `fetch failed: /depot%2E${HOTE}#jeton-nu`,
+      `fetch failed: x/a%E3%80%82${HOTE}#jeton-nu`,
+      `fetch failed: x/a｡${HOTE}/x?${SIGNATURE}`,
     ])
       tuCommeAvant(message, `fetch failed: ${ADRESSE_RETIREE}`);
   });

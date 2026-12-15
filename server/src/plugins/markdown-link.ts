@@ -177,14 +177,15 @@ const POURCENT_DU_DERNIER_OCTET = `(?:%(?=(?:25)*2e)|%(?:25)*e3%(?:25)*80%(?=(?:
  * `stockage%E3%80%82`). Un nom à point ({@link NOM_D_HOTE}) ne commence pas là : sans quoi
  * `a。a。a。…` ou `a%2Ea%2E…` le relirait depuis chaque étiquette, et 20 000 unités prendraient
  * des secondes. Un nom à points simples y commence encore ({@link NOM_A_POINTS_SIMPLES}), comme
- * avant #1037. Le `%` d'un autre caractère encodé laisse un nom commencer derrière lui, comme
- * devant `.` : une adresse à sosies que `encodeURIComponent` a écrite dans une requête imbriquée
- * (`next%3Dstockage%E3%80%82ministere%E3%80%82test%2Fx%3Fsig%3D…`), ou qui suit `%22`, `%40`, `%20`
- * ou un `%` seul (`100%stockage%2Eministere%2Etest/x?sig=…`), est tue (revue de la PR 1042). Il
- * ne fait rien relire : derrière le `%` du premier ou du deuxième octet d'un sosie encodé,
- * l'étiquette (`E3`, `80`) est suivie d'un `%` qui n'ouvre pas un point, et le nom s'arrête
- * aussitôt. Un sosie qui suit un autre caractère finit une phrase, japonaise ou chinoise, et un nom
- * peut commencer après lui (`接続できません。stockage。ministere。test/x?sig=…`).
+ * avant #1037 : `/depot。stockage.ministere.test#jeton` reste tu, même si la barre empêche le
+ * nom de commencer à `depot`. Le `%` d'un autre caractère encodé laisse un nom commencer derrière
+ * lui, comme devant `.` : une adresse à sosies que `encodeURIComponent` a écrite dans une requête
+ * imbriquée (`next%3Dstockage%E3%80%82ministere%E3%80%82test%2Fx%3Fsig%3D…`), ou qui suit `%22`,
+ * `%40`, `%20` ou un `%` seul (`100%stockage%2Eministere%2Etest/x?sig=…`), est tue (revue de la
+ * PR 1042). Il ne fait rien relire : derrière le `%` du premier ou du deuxième octet d'un sosie
+ * encodé, l'étiquette (`E3`, `80`) est suivie d'un `%` qui n'ouvre pas un point, et le nom
+ * s'arrête aussitôt. Un sosie qui suit un autre caractère finit une phrase, japonaise ou chinoise,
+ * et un nom peut commencer après lui (`接続できません。stockage。ministere。test/x?sig=…`).
  */
 const DANS_UN_NOM = `(?:${POURCENT_DU_DERNIER_OCTET}|[a-z0-9_-][${SOSIES_DU_POINT}])`;
 

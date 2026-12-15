@@ -1316,7 +1316,7 @@ const MUTANTS: Mutant[] = [
     suites: [PORTE_TESTS],
   },
   {
-    name: "un nom à points simples ne commence plus après un `%` ou un sosie, et `100%stockage.ministere.test/x?sig=…` est recopié",
+    name: "un nom à points simples ne commence plus derrière le `%` du dernier octet d'un point encodé ou après un sosie, et `/depot。stockage.ministere.test#jeton-nu` est recopié",
     group: "sosies du point (#1037)",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
