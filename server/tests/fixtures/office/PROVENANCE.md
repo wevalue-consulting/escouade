@@ -14,7 +14,7 @@ ceux-ci montrent que la lecture tient sur la forme qu'un logiciel donne à ces f
 | `budget-libreoffice.ods` | LibreOffice 26.8.3.1, Calc (macOS, arm64) | `office-vrais-fichiers.test.ts` |
 | `note-service-word.docx` | Microsoft Word 16 pour Mac (16.115.3) | `office-vrais-fichiers.test.ts` |
 | `budget-excel.xlsx` | Microsoft Excel 16 pour Mac (16.115.2) | `office-vrais-fichiers.test.ts` |
-| `presentation-powerpoint.pptx` | Microsoft PowerPoint 16 pour Mac, auteur anonymisé à la main | `office-vrais-fichiers.test.ts` |
+| `presentation-powerpoint.pptx` | Microsoft PowerPoint 16 pour Mac (16.115.3), auteur anonymisé à la main | `office-vrais-fichiers.test.ts` |
 
 ## textutil
 
@@ -137,9 +137,16 @@ Le 15 décembre 2026, avec l'accord de Félix (#1455).
      sans fournisseur de compte. Les deux attributs sont gardés, avec une valeur neutre, plutôt que
      retirés, pour que la partie garde la forme qu'écrit PowerPoint.
 
-   Les autres entrées sont recopiées octet pour octet, dans le même ordre (`[Content_Types].xml`
-   en premier) et avec la même méthode de compression. Le commentaire et sa réponse renvoient
-   toujours à leur auteur par son identifiant (`authorId`), qui n'a pas changé.
+   Le contenu des autres entrées est recopié octet pour octet. L'archive, elle, a été réécrite
+   entière par le module `zipfile` de Python, avec :
+   - les mêmes noms ;
+   - le même ordre (`[Content_Types].xml` en premier) ;
+   - la même méthode de compression (deflate) ;
+   - les mêmes dates.
+
+   Ses en-têtes et ses flux compressés ne sont donc plus ceux qu'écrit PowerPoint : la revue de la
+   PR 1479 l'a relevé. Le commentaire et sa réponse renvoient toujours à leur auteur par son
+   identifiant (`authorId`), qui n'a pas changé.
 
 Avant l'anonymisation, aucune autre partie ne portait le nom ni le compte. Le fichier n'a pas de
 vignette.

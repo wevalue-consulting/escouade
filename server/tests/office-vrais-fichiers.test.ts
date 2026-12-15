@@ -771,6 +771,14 @@ describe("la vérification d'identité se vérifie elle-même", () => {
         '<p188:author id="{1}" name="Prénom Nom" initials="PN" userId="a@b" providerId="AD"/>',
       ),
     ).toHaveLength(4);
+    // Un compte local : un vrai nom dans userId, sans fournisseur. « None » est admis pour
+    // providerId, jamais pour faire passer le nom.
+    expect(
+      refused(
+        "ppt/authors.xml",
+        '<p188:author id="{1}" name="Auteur" initials="A" userId="Prénom Nom" providerId="None"/>',
+      ),
+    ).toEqual(["ppt/authors.xml @userId = Prénom Nom"]);
   });
 
   test("les valeurs neutres (Word et Excel case cochée, l'auteur anonymisé de PowerPoint, « Escouade ») : rien n'est refusé", () => {
