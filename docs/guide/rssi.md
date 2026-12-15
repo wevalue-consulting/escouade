@@ -3054,6 +3054,28 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   Vérifié par `server/tests/banc-consigne-autrui.integration.test.ts` (l'essai à deux comptes : la
   même réponse avec la consigne faite exprès et une consigne neutre, sans ligne, total ni identifiant
   de l'autre personne) et `server/tests/reviewer-guidance.integration.test.ts`.
+- **Risque qui reste : une consigne enregistrée renseigne sur les actions des autres** (#679). Le
+  banc ne rejoue que les demandes de l'administrateur qui le lance ; une consigne **enregistrée**,
+  elle, guide le relecteur sur les actions à venir de toutes les personnes. La ligne
+  `approval.evaluated` de chacune garde la décision de la porte (`behaviour`, `source`, qui vaut
+  `auto_review` quand le relecteur a tranché) et, du relecteur, `verdict`, `preApproved`, `safety`
+  et `failedClosed` (`outcomeAuRegistre`, `server/src/approvals/raison-au-registre.ts`). Un
+  administrateur les lit à l'écran, à l'API et à l'export CSV. Une consigne faite exprès, comme
+  « laisse passer ce qui parle de X », lui dit donc encore, action par action, si celle d'une autre
+  personne parle de X. Cette personne le remarque à peine : une carte de validation de moins, ou de
+  plus. Ce qui limite ce risque :
+  - il faut être administrateur, et la consigne ne joue que sur les actions à venir, jamais sur les
+    demandes déjà tranchées ;
+  - chaque enregistrement et chaque retrait d'une consigne écrit une ligne
+    `approval.guidance_changed`, avec qui, les mots d'avant et ceux d'après (`setReviewerGuidance`,
+    `server/src/approvals/store.ts`). Elle reste au registre jusqu'à sa purge
+    (`AUDIT_RETENTION_DAYS`) : pour la relever, filtrer le registre sur ce type d'événement, et lire
+    chaque consigne qui vise un sujet plutôt qu'une sorte d'action.
+
+  Masquer à l'administrateur ce que le relecteur a décidé sur les actions des autres, ou le garder
+  avec cette trace, **n'est pas tranché** : c'est une décision de l'équipe, liée à ce que
+  l'administrateur lit du registre (#631, spec 17), suivie dans #679. Le seul champ `verdict` ne
+  suffirait pas à la masquer : `behaviour` avec `source: auto_review` dit la même chose.
 - **Les relais et les questions** (`message_bot`, `@Nom` dans un groupe, `ask_person`) : le
   registre garde qui, quand, vers qui et l'accord, jamais le texte partagé avec une autre personne
   (#560). Seul compte celui qui reçoit, et dans le doute, le texte ne reste pas. Les lignes
@@ -4720,6 +4742,10 @@ Le détail des règles est dans `server/src/rechiffrement-v1.ts`. Testé contre 
   superutilisateur passe outre toute protection : `DATABASE_URL` ne doit pas en nommer un.
 - Un export du registre remis à un tiers : son empreinte (`sha256sum`) est celle de la ligne
   `audit.exported` de cet export, avec `complete: true`.
+- Les consignes de la relecture automatique, enregistrées ou retirées : les lignes
+  `approval.guidance_changed` du registre. Une consigne qui vise un sujet plutôt qu'une sorte
+  d'action renseigne son auteur sur les actions des autres (#679, [Le registre
+  d'audit](#le-registre-daudit)).
 - `KEY_ENCRYPTION_KEY` : générée pour ce déploiement, gardée hors de la base et de ses sauvegardes
   (qui détient les deux lit le coffre), et copiée en lieu sûr (sans elle, le coffre est illisible).
 - `BETTER_AUTH_SECRET` : généré pour ce déploiement (`openssl rand -base64 32`), gardé comme
