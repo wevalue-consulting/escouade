@@ -38,6 +38,11 @@ import { sourceThreadId, withSourceThread } from "./source-thread";
 
 import type { AbstractAgent, Message } from "@ag-ui/client";
 import {
+  type ConnectPrompt,
+  readConnectPrompt,
+  SHOW_APP_ACCESS_TOOL,
+} from "@openbot/shared/connect-prompt";
+import {
   avecLigneDesSources,
   type SourceLue,
   sourcesLuesDuFil,
@@ -209,6 +214,41 @@ export function sourcesDuConsulte(messages: readonly Message[]): SourceLue[] {
         });
       }
   return [...sourcesLuesDuFil(appels).values()];
+}
+
+/**
+ * Escouade (#1584) : les applications que le collègue consulté n'a pas pu utiliser faute d'un geste de
+ * la personne, d'après les résultats de ses propres appels, lus comme la conversation les lit
+ * (`asksThePerson` et `cardApp`, `app/src/components/channels/tool-activity.tsx`) : un refus qui porte
+ * une carte de connexion, ou la réponse de `show_app_access`, seulement quand elle dit l'application
+ * hors de portée. Une par application, la dernière lue, au nom du collègue consulté : sans cela, la
+ * carte resterait dans son fil, que personne ne regarde.
+ */
+export function connexionsDuConsulte(
+  messages: readonly Message[],
+  collegue: string,
+): ConnectPrompt[] {
+  const outils = new Map<string, string>();
+  for (const message of messages)
+    if (message.role === "assistant")
+      for (const appel of message.toolCalls ?? [])
+        outils.set(appel.id, appel.function.name);
+  const parApplication = new Map<string, ConnectPrompt>();
+  for (const message of messages) {
+    if (message.role !== "tool" || typeof message.content !== "string")
+      continue;
+    const texte = decodeUneFois(message.content).trim();
+    const carte = texte.startsWith(REFUSAL_MARKER)
+      ? readConnectPrompt(texte.slice(REFUSAL_MARKER.length).trim())
+      : outils.get(message.toolCallId) === SHOW_APP_ACCESS_TOOL
+        ? readConnectPrompt(texte)
+        : null;
+    if (!carte || (carte.reason === "access" && carte.blocked !== true))
+      continue;
+    parApplication.delete(carte.serverId);
+    parApplication.set(carte.serverId, { ...carte, agentId: collegue });
+  }
+  return [...parApplication.values()];
 }
 
 /** Le texte d'un résultat, décodé s'il arrive en chaîne JSON (`asText` de l'écran). */
@@ -519,9 +559,18 @@ export function createSubagents(options: {
           const messages = () => agent?.messages ?? [];
           const answer = (result: SubagentResult) => JSON.stringify(result);
           // Escouade (#82) : ce que porte de plus tout résultat d'une consultation, et son enveloppe.
-          const consulte = collegue
-            ? { colleague: { id: collegue.id, name: collegue.name } }
-            : {};
+          /*
+           * Escouade (#1584) : et les applications que le collègue consulté n'a pas pu utiliser faute
+           * d'un geste de la personne, relevées dans son fil quand la consultation finit.
+           */
+          const consulte = () => {
+            if (!collegue) return {};
+            const aConnecter = connexionsDuConsulte(messages(), collegue.id);
+            return {
+              colleague: { id: collegue.id, name: collegue.name },
+              ...(aConnecter.length ? { aConnecter } : {}),
+            };
+          };
           const enveloppe = (text: string) =>
             collegue ? markUntrusted(text, `${collegue.name}'s answer`) : text;
           /*
@@ -677,7 +726,7 @@ export function createSubagents(options: {
               ),
               threadId,
               steps: stepsIn(messages()),
-              ...consulte,
+              ...consulte(),
             });
           } catch (error) {
             periode?.verifier();
@@ -717,7 +766,7 @@ export function createSubagents(options: {
                 error: textes.modele,
                 threadId,
                 steps: stepsIn(messages()),
-                ...consulte,
+                ...consulte(),
                 personne: textes.personne,
               });
             }
@@ -759,7 +808,7 @@ export function createSubagents(options: {
                 next: textes.modele,
                 threadId,
                 steps: stepsIn(messages()),
-                ...consulte,
+                ...consulte(),
                 personne: textes.personne,
               });
             }
