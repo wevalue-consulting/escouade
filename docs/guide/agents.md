@@ -282,6 +282,13 @@ concernée si une action a déjà eu lieu. L'arrêt ne l'annule pas et Escouade 
 pas automatiquement. Cette limite concerne les demandes envoyées depuis le navigateur à un
 collègue IA intégré.
 
+**Si la réponse s'arrête au milieu**, parce que le modèle a atteint la longueur maximale qu'il peut
+écrire en une fois, la conversation le dit sous la réponse : « La réponse s'arrête ici : elle a
+atteint la longueur maximale que le modèle peut écrire en une fois. Ce qui précède est incomplet.
+Demandez la suite, ou une réponse plus courte. » Le texte déjà écrit reste affiché (#1575). Un long
+compte rendu, sur une longue transcription, peut s'arrêter ainsi : demandez « Continuez là où vous
+vous êtes arrêté », ou un compte rendu par parties, avant de le relire ou de le diffuser.
+
 **Son raisonnement**, quand le modèle l'envoie, reste replié en une seule ligne, même pendant qu'il
 arrive : « Réflexion… » tant qu'il arrive, puis « Raisonnement » (#838). Le modèle raisonne souvent
 en anglais, et ce texte prenait beaucoup de place. Pour le lire, cliquez sur la ligne ou sur sa
