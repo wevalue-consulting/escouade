@@ -1575,10 +1575,11 @@ async function appeler(
         identifiers,
       };
     }
-    // Escouade (#654) : un `.xls`, même nommé `.csv`, n'est pas lu comme un texte.
+    // Escouade (#654) : un `.xls`, même nommé `.csv`, n'est pas lu comme un texte. Escouade (#1582) :
+    // un document chiffré ainsi renommé est dit protégé par un mot de passe (`reason`).
     if (lines.kind === "legacy-office") {
       return {
-        ...refusal(`${header}\n\n${officeFileRefusal("legacy", inline)}`),
+        ...refusal(`${header}\n\n${officeFileRefusal(lines.reason, inline)}`),
         identifiers,
       };
     }

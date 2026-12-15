@@ -2033,9 +2033,10 @@ async function appeler(
         identifiers,
       };
     }
-    // Escouade (#654) : un `.xls`, même nommé `.csv`, n'est pas lu comme un texte.
+    // Escouade (#654) : un `.xls`, même nommé `.csv`, n'est pas lu comme un texte. Escouade (#1582) :
+    // un document chiffré ainsi renommé est dit protégé par un mot de passe (`reason`).
     if (lu.kind === "legacy-office")
-      return { ...refusal(officeFileRefusal("legacy", inline)), identifiers };
+      return { ...refusal(officeFileRefusal(lu.reason, inline)), identifiers };
     const shown = `${atLineStart}\n\n${cleanText(lu.text)}`;
     /*
      * L'appel qui lit la suite, avec les identifiants que `graphIdSegment` a déjà vérifiés : rien
