@@ -1443,8 +1443,12 @@ test("#1504, l'export Markdown donne des passages numérotés, avec repère et i
     expect(rechercherPassages(passages, "", "01:02:03").trouves).toEqual([
       passages[3],
     ]);
+    // #1627. La casse ne compte pas ; des mots absents restent introuvables.
     expect(
       rechercherPassages(passages, "« le vote est reporté »", "").trouves,
+    ).toEqual([passages[1]]);
+    expect(
+      rechercherPassages(passages, "« Le vote est adopté »", "").trouves,
     ).toEqual([]);
     expect(
       rechercherPassages(passages, "« Le vote est reporté »", "").trouves,

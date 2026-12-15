@@ -1105,8 +1105,10 @@ s'il en a un. Après chaque recherche, il annonce le résultat (« Un passage re
 aussi la page atteinte. Dans une transcription lue dans Docs, la recherche suit la frappe :
 le nombre de passages est annoncé après une courte pause.
 
-1. Dans **Citation ou extrait**, collez quelques mots du brouillon, en gardant les majuscules
-   et les accents. Essayez « La proposition de report à septembre est écartée. »
+1. Dans **Citation ou extrait**, collez quelques mots du brouillon, en gardant les accents.
+   Les majuscules ne comptent pas : une citation qui commence par une majuscule au milieu
+   d'une phrase de la transcription est retrouvée. Essayez « La proposition de report à
+   septembre est écartée. »
 2. Dans **Début du passage**, indiquez le repère du brouillon, par exemple `00:04`, puis
    choisissez **Rechercher**. Le texte est retrouvé à `00:00:07,100`. Escouade vous signale
    le décalage. Un repère sans millisecondes désigne toute la seconde de début.
