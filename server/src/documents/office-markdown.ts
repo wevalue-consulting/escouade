@@ -547,8 +547,241 @@ const GENERATED_FIELD = /^\s*(?:TOC|INDEX|TOA)(?![A-Z0-9_])/i;
 /** Ce qu'on garde de l'instruction d'un champ : de quoi reconnaître son nom. */
 const FIELD_INSTRUCTION_KEPT = 32;
 
-/** Un champ Word ouvert (`w:fldChar`) : le début de son instruction, et s'il en est au résultat. */
-type WordField = { instruction: string; result: boolean; generated: boolean };
+/** Un champ Word ouvert : complexe (`w:fldChar`) ou simple (`w:fldSimple`). */
+type WordField = {
+  /** Son rang parmi les champs du corps, le même aux deux lectures (voir {@link WordFields}). */
+  ordinal: number;
+  /** Le conteneur où il s'est ouvert : il ne se ferme que dans celui-ci. */
+  container: number;
+  simple: boolean;
+  /** Le début de son instruction. */
+  instruction: string;
+  /** Il en est à son résultat. */
+  result: boolean;
+  /** Son résultat est une table générée (`GENERATED_FIELD`). */
+  generated: boolean;
+  /** Lui et tous les champs qu'il contient se sont fermés là où ils s'étaient ouverts. */
+  sound: boolean;
+  /** Son résultat est tu : il compte dans `counts` de son conteneur. */
+  counted: boolean;
+};
+
+/**
+ * Les conteneurs du corps d'un document Word : un champ ne s'étend jamais au-delà de celui où il
+ * s'est ouvert. Un champ encore ouvert à la fin de son conteneur est mal fermé.
+ */
+const WORD_FIELD_CONTAINERS: ReadonlySet<string> = new Set([
+  "w:body",
+  "w:sdtContent",
+  "w:tc",
+  "w:txbxContent",
+]);
+
+/*
+ * Escouade (#1651, revue de la PR 1655) : les champs du corps d'un document Word. Taire une table
+ * générée n'est sûr que si elle est bien fermée : un champ `TOC` sans fin, ou dont un `PAGEREF` n'a
+ * pas la sienne (sa fin fermerait alors le `PAGEREF`), tairait toute la suite du document. Le corps
+ * est donc vérifié d'abord, par une première lecture qui ne suit que les champs (`WordFieldCheck`) :
+ * elle retient le rang des tables générées fermées dans leur conteneur, elles et tous les champs
+ * qu'elles contiennent. La lecture du texte ne tait que celles-là. Une table mal fermée se lit,
+ * comme avant : mieux vaut un sommaire lu qu'un document perdu. Les deux lectures suivent les champs
+ * par cette même classe, et voient les mêmes éléments : les rangs concordent.
+ */
+class WordFields {
+  private readonly open: WordField[] = [];
+  /** Par conteneur ouvert, du plus extérieur au plus intérieur : ses tables tues encore ouvertes. */
+  private readonly counts: number[] = [0];
+  private ordinals = 0;
+  /** À la première lecture : les rangs des tables générées bien fermées. */
+  readonly sound = new Set<number>();
+
+  /** `approved` : les tables que la lecture du texte peut taire ; `null` à la première lecture. */
+  constructor(private readonly approved: ReadonlySet<number> | null) {}
+
+  /** Le texte du conteneur en cours est-il dans une table tue ? */
+  get suppressed(): boolean {
+    return (this.counts.at(-1) ?? 0) > 0;
+  }
+
+  /**
+   * Un élément s'ouvre. Rend `"instruction"` quand son texte est l'instruction du champ en cours,
+   * `"skip"` quand rien de lui ne se lit, `null` sinon.
+   */
+  enter(name: string, attributes: Attributes): "instruction" | "skip" | null {
+    if (WORD_FIELD_CONTAINERS.has(name)) {
+      this.counts.push(0);
+      return null;
+    }
+    switch (name) {
+      case "w:instrText": {
+        const field = this.open.at(-1);
+        return field && !field.simple && !field.result ? "instruction" : "skip";
+      }
+      case "w:fldChar": {
+        const type = attributes["w:fldCharType"];
+        if (type === "begin") this.push(false, "");
+        else if (type === "separate") {
+          const field = this.open.at(-1);
+          if (field && !field.simple && !field.result)
+            this.startResult(field, field.instruction);
+        } else if (type === "end") {
+          // Une fin ne ferme qu'un champ complexe ouvert dans ce conteneur-ci.
+          const field = this.open.at(-1);
+          if (field && !field.simple && field.container === this.depth)
+            this.close(field);
+        }
+        return null;
+      }
+      case "w:fldSimple": {
+        const field = this.push(true, "");
+        this.startResult(field, attributes["w:instr"] ?? "");
+        return null;
+      }
+    }
+    return null;
+  }
+
+  /** Un élément se ferme. */
+  leave(name: string): void {
+    if (WORD_FIELD_CONTAINERS.has(name)) {
+      this.closeFrom(this.depth);
+      if (this.counts.length > 1) this.counts.pop();
+      return;
+    }
+    if (name !== "w:fldSimple") return;
+    let index = this.open.length - 1;
+    while (index >= 0 && !this.open[index].simple) index--;
+    const field = this.open[index];
+    if (!field || field.container !== this.depth) return;
+    // Les champs ouverts dans le champ simple, et pas fermés, sont mal fermés.
+    while (this.open.length > index + 1) this.dropTop();
+    this.close(field);
+  }
+
+  /** Le texte de l'instruction du champ en cours, dont seul le début est gardé. */
+  instruction(text: string): void {
+    const field = this.open.at(-1);
+    if (field && field.instruction.length < FIELD_INSTRUCTION_KEPT)
+      field.instruction += text.slice(0, FIELD_INSTRUCTION_KEPT);
+  }
+
+  /** La fin du corps : ce qui reste ouvert est mal fermé. */
+  finish(): void {
+    while (this.open.length > 0) this.dropTop();
+  }
+
+  private get depth(): number {
+    return this.counts.length - 1;
+  }
+
+  private push(simple: boolean, instruction: string): WordField {
+    const field: WordField = {
+      ordinal: this.ordinals++,
+      container: this.depth,
+      simple,
+      instruction,
+      result: false,
+      generated: false,
+      sound: true,
+      counted: false,
+    };
+    this.open.push(field);
+    return field;
+  }
+
+  private startResult(field: WordField, instruction: string): void {
+    field.result = true;
+    field.generated = GENERATED_FIELD.test(instruction);
+    if (field.generated && this.approved?.has(field.ordinal)) {
+      field.counted = true;
+      this.counts[field.container]++;
+    }
+  }
+
+  /** Ferme les champs ouverts dans ce conteneur ou plus bas : ils sont mal fermés. */
+  private closeFrom(container: number): void {
+    while ((this.open.at(-1)?.container ?? -1) >= container) this.dropTop();
+  }
+
+  private dropTop(): void {
+    const field = this.open.at(-1);
+    if (!field) return;
+    field.sound = false;
+    this.close(field);
+  }
+
+  private close(field: WordField): void {
+    this.open.pop();
+    if (field.counted) this.counts[field.container]--;
+    if (!field.sound) {
+      const parent = this.open.at(-1);
+      if (parent) parent.sound = false;
+    } else if (field.generated && this.approved === null)
+      this.sound.add(field.ordinal);
+  }
+}
+
+/** Les éléments de propriétés que `WordReader` lit à part, sans jamais y voir de champ. */
+const WORD_PROPERTIES: ReadonlySet<string> = new Set([
+  "w:pPr",
+  "w:rPr",
+  "w:tcPr",
+  "w:tblPr",
+]);
+
+/**
+ * #1651 : la première lecture du corps, qui ne suit que les champs ({@link WordFields}). Elle saute
+ * ce que `WordReader` saute : les éléments de `WORD_SKIPPED`, les propriétés, et une instruction
+ * hors d'un champ.
+ */
+class WordFieldCheck implements XmlHandler {
+  private skip = 0;
+  private inInstruction = false;
+
+  constructor(readonly fields: WordFields) {}
+
+  open(name: string, attributes: Attributes): void {
+    if (this.skip > 0) {
+      this.skip++;
+      return;
+    }
+    if (WORD_SKIPPED.has(name) || WORD_PROPERTIES.has(name)) {
+      this.skip = 1;
+      return;
+    }
+    const role = this.fields.enter(name, attributes);
+    if (role === "skip") this.skip = 1;
+    else if (role === "instruction") this.inInstruction = true;
+  }
+
+  close(name: string): void {
+    if (this.skip > 0) {
+      this.skip--;
+      return;
+    }
+    if (name === "w:instrText") this.inInstruction = false;
+    this.fields.leave(name);
+  }
+
+  text(text: string): void {
+    if (this.skip === 0 && this.inInstruction) this.fields.instruction(text);
+  }
+}
+
+/** Le corps a-t-il un champ ? Le nom d'un élément s'écrit toujours en clair, quel que soit son préfixe. */
+function hasWordFields(bytes: Uint8Array): boolean {
+  const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  return buffer.includes("fldChar") || buffer.includes("fldSimple");
+}
+
+/** Les tables générées du corps qu'il est sûr de taire (voir {@link WordFields}). */
+function soundGeneratedFields(body: Uint8Array): ReadonlySet<number> {
+  if (!hasWordFields(body)) return new Set();
+  const fields = new WordFields(null);
+  parseXml(body, new WordFieldCheck(fields));
+  fields.finish();
+  return fields.sound;
+}
 
 type WordStyle = {
   basedOn?: string;
@@ -837,13 +1070,7 @@ class WordReader implements XmlHandler {
   /** Le style de chaque tableau ouvert, du plus extérieur au plus intérieur. */
   private readonly tableStyles: (string | undefined)[] = [];
   private inText = false;
-  /**
-   * #1651 : les champs ouverts, du plus extérieur au plus intérieur. Un champ peut couvrir plusieurs
-   * paragraphes, et en contenir d'autres (les `PAGEREF` d'une table des matières).
-   */
-  private readonly fields: WordField[] = [];
-  /** Les champs ouverts dont le résultat est une table générée (`GENERATED_FIELD`), qui ne se lit pas. */
-  private generated = 0;
+  /** #1651 : l'instruction d'un champ, gardée par `fields`, jamais lue. */
   private inInstruction = false;
   /** Les marques nées hors d'un paragraphe (un commentaire ouvert entre deux), pour le suivant. */
   private pending = "";
@@ -860,6 +1087,8 @@ class WordReader implements XmlHandler {
     private readonly annexes: Annexes,
     private readonly room: () => number,
     private readonly part: WordContainer | null,
+    /** #1651 : les champs de la partie ; seules les tables générées vérifiées y sont tues. */
+    private readonly fields = new WordFields(new Set()),
   ) {
     this.sinks = [top];
   }
@@ -869,7 +1098,7 @@ class WordReader implements XmlHandler {
   }
 
   private append(text: string): void {
-    if (this.generated > 0) return;
+    if (this.fields.suppressed) return;
     const change = this.changes.at(-1);
     if (change) {
       change.text += text;
@@ -882,7 +1111,9 @@ class WordReader implements XmlHandler {
   /** Une marque dans le corps ; dans le texte de la modification qui l'entoure s'il y en a une. */
   private mark(marker: string): void {
     if (marker === "") return;
-    const change = this.changes.at(-1);
+    // #1651 : dans une table tue, la marque d'un commentaire ou d'une note va au paragraphe : le
+    // texte d'une modification n'y est pas lu, et sa marque s'y perdrait.
+    const change = this.fields.suppressed ? undefined : this.changes.at(-1);
     const paragraph = this.paragraphs.at(-1);
     if (change) change.text += marker;
     else if (paragraph) paragraph.text += marker;
@@ -976,6 +1207,16 @@ class WordReader implements XmlHandler {
         this.tableStyles[this.tableStyles.length - 1] = attributes["w:val"];
       return;
     }
+    // #1651 : les champs et leurs conteneurs. Une instruction n'est jamais lue comme du texte.
+    const role = this.fields.enter(name, attributes);
+    if (role === "skip") {
+      this.skip = 1;
+      return;
+    }
+    if (role === "instruction") {
+      this.inInstruction = true;
+      return;
+    }
     switch (name) {
       case "w:comment":
       case "w:footnote":
@@ -1060,42 +1301,25 @@ class WordReader implements XmlHandler {
           date: dayOf(attributes["w:date"]),
           text: "",
         };
-        // #1651 : une modification dans une table générée (Word suit la mise à jour d'une table des
+        // #1651 : une modification dans une table tue (Word suit la mise à jour d'une table des
         // matières) n'est pas listée : son texte, comme celui de la table, n'est pas lu.
-        if (this.generated === 0) this.mark(this.annexes.addChange(change));
+        if (!this.fields.suppressed) this.mark(this.annexes.addChange(change));
         this.changes.push(change);
         return;
       }
       case "w:commentRangeStart":
       case "w:commentReference":
-        if (!this.part && this.generated === 0)
+        if (!this.part)
           this.mark(this.annexes.commentMarker(attributes["w:id"] ?? ""));
         return;
       case "w:footnoteReference":
-        if (!this.part && this.generated === 0)
+        if (!this.part)
           this.mark(this.annexes.footnoteMarker(attributes["w:id"] ?? ""));
         return;
       case "w:endnoteReference":
-        if (!this.part && this.generated === 0)
+        if (!this.part)
           this.mark(this.annexes.endnoteMarker(attributes["w:id"] ?? ""));
         return;
-      case "w:instrText": {
-        // Le début de l'instruction du champ en cours, pour savoir quel champ c'est ; jamais son texte.
-        const field = this.fields.at(-1);
-        if (field && !field.result) this.inInstruction = true;
-        else this.skip = 1;
-        return;
-      }
-      case "w:fldChar":
-        this.fieldChar(attributes["w:fldCharType"]);
-        return;
-      case "w:fldSimple": {
-        // Un champ simple : son instruction en attribut, son résultat dans ses passages.
-        const generated = GENERATED_FIELD.test(attributes["w:instr"] ?? "");
-        this.fields.push({ instruction: "", result: true, generated });
-        if (generated) this.generated++;
-        return;
-      }
       case "w:tbl":
         this.tables.push(new Table(this.room));
         this.tableStyles.push(undefined);
@@ -1131,12 +1355,10 @@ class WordReader implements XmlHandler {
   text(text: string): void {
     if (this.skip > 0) return;
     if (this.inInstruction) {
-      const field = this.fields.at(-1);
-      if (field && field.instruction.length < FIELD_INSTRUCTION_KEPT)
-        field.instruction += text.slice(0, FIELD_INSTRUCTION_KEPT);
+      this.fields.instruction(text);
       return;
     }
-    if (!this.inText || !this.run || this.generated > 0) return;
+    if (!this.inText || !this.run || this.fields.suppressed) return;
     if (this.runHidden()) {
       if (!this.run.counted && text.trim() !== "") {
         this.run.counted = true;
@@ -1168,6 +1390,7 @@ class WordReader implements XmlHandler {
       this.inTblPr--;
       return;
     }
+    this.fields.leave(name);
     switch (name) {
       case "w:comment":
       case "w:footnote":
@@ -1197,9 +1420,6 @@ class WordReader implements XmlHandler {
         return;
       case "w:instrText":
         this.inInstruction = false;
-        return;
-      case "w:fldSimple":
-        this.closeField();
         return;
       case "w:ins":
       case "w:moveTo":
@@ -1245,32 +1465,6 @@ class WordReader implements XmlHandler {
       default:
         return;
     }
-  }
-
-  /**
-   * #1651 : un `w:fldChar`. `begin` ouvre un champ, `separate` passe de son instruction à son
-   * résultat, `end` le ferme. Le résultat d'un champ qui génère une table (`GENERATED_FIELD`) n'est
-   * pas lu, jusqu'à la fin du champ, même quelques paragraphes plus loin.
-   */
-  private fieldChar(type: string | undefined): void {
-    if (type === "begin") {
-      this.fields.push({ instruction: "", result: false, generated: false });
-      return;
-    }
-    if (type === "end") {
-      this.closeField();
-      return;
-    }
-    const field = this.fields.at(-1);
-    if (type !== "separate" || !field || field.result) return;
-    field.result = true;
-    field.generated = GENERATED_FIELD.test(field.instruction);
-    if (field.generated) this.generated++;
-  }
-
-  private closeField(): void {
-    const field = this.fields.pop();
-    if (field?.generated) this.generated--;
   }
 
   /** Le titre ou la liste d'un paragraphe Word, d'après ses propriétés et son style. */
@@ -1486,7 +1680,15 @@ function readWord(
   if (!body) throw new ZipRefusal("malformed");
   const cut = readPart(
     body,
-    new WordReader(writer, styles, ordered, annexes, room, null),
+    new WordReader(
+      writer,
+      styles,
+      ordered,
+      annexes,
+      room,
+      null,
+      new WordFields(soundGeneratedFields(body)),
+    ),
     writer,
   );
   if (cut !== null) return cut;

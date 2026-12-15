@@ -252,20 +252,94 @@ describe("un document Word", () => {
       expect(text).toBe("Avant.\n\nAprès.");
     });
 
-    test("une modification suivie, un commentaire ou une note dans la table ne sont pas listés", async () => {
+    // Revue de la PR 1655 : un commentaire ou une note posés sur la table sont écrits par une
+    // personne (« le chapitre 3 manque au sommaire ») : ils restent lus, même dans une modification.
+    test("une modification suivie dans la table n'est pas listée ; un commentaire et une note posés sur elle le sont", async () => {
       const text = await textOf(
         docx(
           [
             `<w:p>${field(
               " TOC \\o ",
-              `<w:del w:id="1" w:author="Agent A" w:date="2026-12-01T10:00:00Z"><w:r><w:delText>Ancien titre</w:delText></w:r></w:del><w:ins w:id="2" w:author="Agent A" w:date="2026-12-01T10:00:00Z">${run("Nouveau titre")}</w:ins><w:commentRangeStart w:id="7"/>${run("\t2")}<w:r><w:commentReference w:id="7"/></w:r>`,
+              `<w:del w:id="1" w:author="Agent A" w:date="2026-12-01T10:00:00Z"><w:r><w:delText>Ancien titre</w:delText></w:r></w:del><w:ins w:id="2" w:author="Agent A" w:date="2026-12-01T10:00:00Z">${run("Nouveau titre")}<w:commentRangeStart w:id="7"/>${run("\t2")}<w:r><w:commentReference w:id="7"/></w:r></w:ins><w:r><w:footnoteReference w:id="2"/></w:r>`,
             )}</w:p>`,
             wp("Le texte."),
           ].join(""),
-          { comments: COMMENTS },
+          { comments: COMMENTS, footnotes: FOOTNOTES },
         ),
       );
-      expect(text).toBe("Le texte.");
+      expect(text).toBe(
+        [
+          "[commentaire 1][note 1]",
+          "Le texte.",
+          "Commentaires du document :",
+          "[commentaire 1] (Relecteur, 2026-12-03) : À vérifier avec le service.",
+          "Notes de bas de page :",
+          "[note 1] Voté le 3 mars.",
+        ].join("\n\n"),
+      );
+    });
+
+    // Revue de la PR 1655 : une table mal fermée tairait toute la suite du document. Elle se lit
+    // alors, comme avant #1651 : mieux vaut un sommaire lu qu'un document perdu.
+    test("une table des matières sans fin se lit, et la suite du document aussi", async () => {
+      const text = await textOf(
+        docx(
+          [
+            `<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \\o </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>${run("Entrée\t3")}</w:p>`,
+            wp("Le texte de la personne, après."),
+          ].join(""),
+        ),
+      );
+      expect(text).toBe("Entrée\t3\n\nLe texte de la personne, après.");
+    });
+
+    test("un numéro de page sans fin dans la table : la table se lit, et la suite du document aussi", async () => {
+      const text = await textOf(
+        docx(
+          [
+            `<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \\o </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>${run("Le contexte\t")}<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> PAGEREF _Toc1 \\h </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>${run("4")}</w:p>`,
+            '<w:p><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>',
+            wp("Après."),
+          ].join(""),
+        ),
+      );
+      expect(text).toBe("Le contexte\t4\n\nAprès.");
+    });
+
+    test("un champ sans fin dans une cellule se ferme avec elle : la table des matières qui suit est tue", async () => {
+      const text = await textOf(
+        docx(
+          [
+            `<w:tbl><w:tr><w:tc><w:p>${run("Voir ")}<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> REF _Ref1 </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>${run("l'annexe")}</w:p></w:tc></w:tr></w:tbl>`,
+            `<w:p>${field(" TOC \\o ", run("Entrée\t3"))}</w:p>`,
+            wp("Le texte."),
+          ].join(""),
+        ),
+      );
+      expect(text).toBe("| Voir l'annexe |\n| --- |\n\nLe texte.");
+    });
+
+    test("une table sans fin dans son bloc ou sa cellule n'en sort pas : le reste se lit", async () => {
+      const unclosed = `<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \\o </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>${run("Entrée\t3")}</w:p>`;
+      const text = await textOf(
+        docx(
+          [
+            `<w:sdt><w:sdtContent>${unclosed}</w:sdtContent></w:sdt>`,
+            wp("Après le bloc."),
+            // La fin écrite dans la cellule voisine ne ferme pas la table de la première.
+            `<w:tbl><w:tr><w:tc>${unclosed}</w:tc><w:tc><w:p>${run("Cellule voisine")}<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p></w:tc></w:tr></w:tbl>`,
+            `<w:p>${run("Fin.")}<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>`,
+          ].join(""),
+        ),
+      );
+      expect(text).toBe(
+        [
+          "Entrée\t3",
+          "Après le bloc.",
+          "| Entrée\t3 | Cellule voisine |\n| --- | --- |",
+          "Fin.",
+        ].join("\n\n"),
+      );
     });
 
     test("ni une tabulation, ni un saut de ligne, ni un passage masqué de la table ne s'ajoutent au paragraphe qui la porte", async () => {

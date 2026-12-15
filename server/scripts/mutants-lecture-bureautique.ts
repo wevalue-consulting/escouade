@@ -77,8 +77,9 @@
  *    lecteur par les trois connecteurs, et refusé sans téléchargement pour un classeur, un texte ou
  *    un PDF ;
  *  - les tables générées d'un document Word (#1651) : ni le texte, ni un passage masqué, ni une
- *    modification suivie d'une table des matières ne sont lus ; un champ qui commence seulement par
- *    `TOC` se lit.
+ *    modification suivie d'une table des matières ne sont lus ; un commentaire posé sur elle l'est ;
+ *    une table mal fermée se lit, et un champ sans fin ne sort pas de sa cellule ; un champ qui
+ *    commence seulement par `TOC` se lit.
  *
  *   cd server && bun scripts/mutants-lecture-bureautique.ts        # tous
  *   cd server && bun scripts/mutants-lecture-bureautique.ts 2 5    # les numéros donnés
@@ -2072,7 +2073,7 @@ const MUTANTS: Mutant[] = [
     name: "le texte d'une table des matières d'un document Word arrive au modèle (#1651)",
     group: "lecture",
     file: OFFICE_MARKDOWN,
-    from: "  private append(text: string): void {\n    if (this.generated > 0) return;\n",
+    from: "  private append(text: string): void {\n    if (this.fields.suppressed) return;\n",
     to: "  private append(text: string): void {\n",
     suites: [OFFICE_TEXT_SUITE],
   },
@@ -2080,7 +2081,7 @@ const MUTANTS: Mutant[] = [
     name: "un passage masqué d'une table des matières est compté parmi les passages masqués (#1651)",
     group: "lecture",
     file: OFFICE_MARKDOWN,
-    from: "    if (!this.inText || !this.run || this.generated > 0) return;\n",
+    from: "    if (!this.inText || !this.run || this.fields.suppressed) return;\n",
     to: "    if (!this.inText || !this.run) return;\n",
     suites: [OFFICE_TEXT_SUITE],
   },
@@ -2088,7 +2089,7 @@ const MUTANTS: Mutant[] = [
     name: "une modification suivie dans la table des matières est listée au modèle (#1651)",
     group: "lecture",
     file: OFFICE_MARKDOWN,
-    from: "        if (this.generated === 0) this.mark(this.annexes.addChange(change));\n",
+    from: "        if (!this.fields.suppressed) this.mark(this.annexes.addChange(change));\n",
     to: "        this.mark(this.annexes.addChange(change));\n",
     suites: [OFFICE_TEXT_SUITE],
   },
@@ -2098,6 +2099,30 @@ const MUTANTS: Mutant[] = [
     file: OFFICE_MARKDOWN,
     from: "const GENERATED_FIELD = /^\\s*(?:TOC|INDEX|TOA)(?![A-Z0-9_])/i;\n",
     to: "const GENERATED_FIELD = /^\\s*(?:TOC|INDEX|TOA)/i;\n",
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "une table des matières mal fermée est tue, et la suite du document avec elle (#1651, revue de la PR 1655)",
+    group: "lecture",
+    file: OFFICE_MARKDOWN,
+    from: "    if (field.generated && this.approved?.has(field.ordinal)) {\n",
+    to: "    if (field.generated && this.approved !== null) {\n",
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "une table sans fin dans une cellule reste ouverte après elle : la fin d'une cellule voisine la ferme, et elle est tue (#1651, revue de la PR 1655)",
+    group: "lecture",
+    file: OFFICE_MARKDOWN,
+    from: "      this.closeFrom(this.depth);\n",
+    to: "",
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "un commentaire posé dans une modification de la table des matières n'est plus lu (#1651, revue de la PR 1655)",
+    group: "lecture",
+    file: OFFICE_MARKDOWN,
+    from: "    const change = this.fields.suppressed ? undefined : this.changes.at(-1);\n",
+    to: "    const change = this.changes.at(-1);\n",
     suites: [OFFICE_TEXT_SUITE],
   },
 ];
