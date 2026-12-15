@@ -444,3 +444,40 @@ describe("transcriptions de réunion (#1048)", () => {
     expect(result.rejected).toHaveLength(files.length);
   });
 });
+
+describe("un .md typé sous l'ancien nom du Markdown (#1518)", () => {
+  test("il est accepté, et joint sous text/markdown avec son nom et son contenu", async () => {
+    const md = new File(["# Comité\n\n**Léa** _00:00_ Bonjour."], "comité.md", {
+      type: "text/x-markdown",
+      lastModified: 1_700_000_000_000,
+    });
+    const result = screenPickedFiles([md], { alreadyStaged: 0 });
+    expect(result.rejected).toEqual([]);
+    expect(result.accepted).toHaveLength(1);
+    const [joint] = result.accepted;
+    expect(joint.type).toBe("text/markdown");
+    expect(joint.name).toBe("comité.md");
+    expect(joint.lastModified).toBe(1_700_000_000_000);
+    expect(await joint.text()).toBe(await md.text());
+  });
+
+  test("il garde la limite d'un fichier texte", () => {
+    const ok = file("comité.md", "text/x-markdown", MAX_FILE_BYTES);
+    const big = file(
+      "comité.md",
+      "Text/X-Markdown; charset=utf-8",
+      MAX_FILE_BYTES + 1,
+    );
+    const result = screenPickedFiles([big, ok], { alreadyStaged: 0 });
+    expect(result.accepted.map((f) => f.type)).toEqual(["text/markdown"]);
+    expect(result.rejected).toHaveLength(1);
+    expect(result.rejected[0].reason).toContain("1MB");
+  });
+
+  test("un fichier sous un autre type est joint tel quel, sans copie", () => {
+    const txt = file("notes.txt", "text/plain");
+    expect(screenPickedFiles([txt], { alreadyStaged: 0 }).accepted[0]).toBe(
+      txt,
+    );
+  });
+});

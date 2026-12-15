@@ -1624,6 +1624,11 @@ Pour un document Word ou OpenDocument, remplacez la page par la partie :
   - Le champ de message laisse partir ce fichier comme un texte, avec la limite d'un fichier texte
     (1 Mo). Il ne lit pas le fichier : le serveur le lit, et refuse un `.xls` renommé.
   - Ce cas n'a pas encore été essayé dans un vrai navigateur sous Windows.
+- **Un `.md` que le poste annonce sous l'ancien nom du Markdown** (`text/x-markdown`, que des
+  éditeurs inscrivent encore) se joint comme un Markdown (#1518), par exemple l'export Markdown de
+  Transcripts. Le champ de message le joint sous le nom actuel, `text/markdown`, avec la limite
+  d'un fichier texte (1 Mo), et le serveur lit ses octets comme ceux de tout texte joint. Ce cas
+  n'a pas encore été essayé sur un poste qui donne ce type.
 
 ### Relire
 

@@ -411,3 +411,48 @@ describe("une transcription dont le poste ne connaît pas le type (#1048)", () =
     expect(await rangees(channelId)).toEqual([]);
   });
 });
+
+describe("un .md annoncé sous l'ancien nom du Markdown, par la vraie route (#1518)", () => {
+  test("il est rangé text/markdown et lu par le tour, sur ses octets", async () => {
+    const { userId, channelId } = await memberChannel();
+    const texte = "# Comité\n\n**Léa** _00:00_ Le comité retient le site Nord.";
+    // Bun 1.4.5 retype un `.md` en `text/markdown` d'après son nom, et un nom sans extension en
+    // `text/plain` : sans extension, seul l'envoi tel que le navigateur l'a typé dit quelque chose.
+    for (const [nom, envois] of [
+      ["comité.md", [envoyer, envoyerTelQueType]],
+      ["comité", [envoyerTelQueType]],
+    ] as const) {
+      const fichier = new File([texte], nom, { type: "text/x-markdown" });
+      for (const envoi of envois) {
+        const result = await envoi(userId, channelId, fichier);
+        expect(result.status).toBe(201);
+        const { id, mimeType } = (await result.json()) as {
+          id: string;
+          mimeType: string;
+        };
+        expect(mimeType).toBe("text/markdown");
+        expect(await luParLeTour(userId, channelId, id, nom)).toContain(
+          "Le comité retient le site Nord.",
+        );
+      }
+    }
+  });
+
+  test("des octets qui ne sont pas du texte restent refusés", async () => {
+    const { userId, channelId } = await memberChannel();
+    const result = await envoyerTelQueType(
+      userId,
+      channelId,
+      new File(
+        [Uint8Array.from([0xc3, 0x28, 0x00, 0xff, 0x81, 0x00])],
+        "comité.md",
+        {
+          type: "text/x-markdown",
+        },
+      ),
+    );
+    expect(result.status).toBe(415);
+    expect((await refus(result)).code).toBe("attachment.type_refused");
+    expect(await rangees(channelId)).toEqual([]);
+  });
+});

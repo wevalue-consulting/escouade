@@ -269,6 +269,26 @@ export function transcriptMimeType(claimed: string, name: string) {
   return undefined;
 }
 
+/** Escouade (#1518) : le type d'un fichier Markdown, sous le nom que le dépôt range et compare. */
+export const MARKDOWN_MIME = "text/markdown";
+
+/**
+ * Escouade (#1518) : l'ancien nom du type Markdown, d'avant son enregistrement (RFC 7763). Des
+ * éditeurs et des bases de types l'inscrivent encore pour `.md`, et un navigateur qui demande au
+ * système le reprend : l'export Markdown de Transcripts était alors refusé à la sélection.
+ *
+ * Ce nom se TRADUIT en `text/markdown` à deux portes, la zone de saisie (`picked-files.ts`) et
+ * l'annonce de la route d'envoi (`uploadClaim`, `server/src/channels/attachment-mime.ts`), et
+ * nulle part ailleurs. `classifyAttachment` ne l'accepte pas : `sniffMimeType` rend sous son propre
+ * nom, sans contrôle des octets, un type qu'il ne connaît pas, et l'accepter là rangerait comme texte
+ * des octets que personne n'a lus. Traduit à l'annonce, il passe le contrôle de tout texte annoncé.
+ */
+const MARKDOWN_OLD_NAMES: ReadonlySet<string> = new Set(["text/x-markdown"]);
+
+export function markdownUnderOldName(claimed: string | undefined): boolean {
+  return MARKDOWN_OLD_NAMES.has(mediaTypeOf(claimed ?? ""));
+}
+
 /** Escouade (#571) : les types d'une archive ZIP, qu'un poste donne aussi à un document ou un classeur. */
 const ZIP_MIME: ReadonlySet<string> = new Set([
   "application/zip",
