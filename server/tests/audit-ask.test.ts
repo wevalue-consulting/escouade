@@ -7,6 +7,7 @@ import {
   test,
 } from "bun:test";
 import { LLMock } from "@copilotkit/aimock";
+import { UNATTENDED_INITIATOR_KINDS } from "@openbot/shared/audit-filters";
 import { createApp } from "../src/app";
 import type { AuditEventInput } from "../src/audit";
 import {
@@ -636,4 +637,25 @@ test("the model is given each event type in its English words, never the French 
     "collègue IA",
   ])
     expect(prompt).not.toContain(french);
+});
+
+/*
+ * Escouade (#945) : la consigne dit « Nobody watching » des mêmes initiateurs que la vue « Sans
+ * témoin » de la page du registre et que la couleur de sa colonne « Lancé par »
+ * (`app/tests/audit-sans-temoin.test.tsx`), consultation entre collègues IA comprise. Écrite à la
+ * main, la phrase l'oubliait : une question « qu'a-t-on fait sans personne pour regarder ? » ne
+ * posait pas la consultation, que la page colore pourtant comme telle.
+ */
+test("the prompt's nobody watching is the Sans témoin view's list, consultation included", () => {
+  const prompt = askPrompt("What ran with nobody watching?", vocabulary, asked);
+  const sentence = prompt.match(/"Nobody watching" is ([^.]+)\./)?.[1] ?? "";
+  const kinds = sentence.split(/, | and /);
+  expect(kinds).toEqual([
+    "routine",
+    "handoff",
+    "consultation",
+    "responsibility",
+    "memory",
+  ]);
+  expect(kinds).toEqual([...UNATTENDED_INITIATOR_KINDS]);
 });
