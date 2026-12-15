@@ -129,6 +129,23 @@ export function documentationDuPortail(
   return api.portail.documentation.test(brute) ? new URL(brute) : null;
 }
 
+/** Ce qui remplace une clé dans la réponse d'une API. */
+export const CLE_MASQUEE = "[clé de l'exploitant, masquée]";
+
+/**
+ * `texte` sans la valeur d'aucune des clés jointes : une API qui répéterait sa clé dans sa réponse
+ * (un message d'erreur qui cite l'en-tête reçu) ne la fait lire ni au modèle, ni à la conversation.
+ */
+export function sansLesCles(
+  texte: string,
+  entetes: Readonly<Record<string, string>>,
+): string {
+  let sortie = texte;
+  for (const valeur of Object.values(entetes))
+    if (valeur) sortie = sortie.split(valeur).join(CLE_MASQUEE);
+  return sortie;
+}
+
 /**
  * L'en-tête de clé à joindre à un appel vers `adresse`, déjà composée et vérifiée : seulement si elle
  * est sous l'origine et le chemin de `api`, et que sa variable est posée.

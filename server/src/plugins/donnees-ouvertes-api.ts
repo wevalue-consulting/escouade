@@ -8,9 +8,10 @@
  * le catalogue des API de data.gouv.fr : une sortie vers un hôte que le code ne nomme pas. Ce module en
  * est la seule voie, et un appel n'en part que sous toutes ces conditions :
  *
- * - QUELLE API. Ouverte sans clé (`access_type: open`), d'un producteur badgé « service public » ou
- *   « collectivité territoriale » (question 4 de la spec, arbitrée le 14/12) : vérifié par
- *   `./donnees-ouvertes.ts` sur la fiche relue à chaque appel, avant ce module.
+ * - QUELLE API. D'un producteur badgé « service public » ou « collectivité territoriale » (question 4
+ *   de la spec 29, décision D15 de `docs/decisions.md`), ouverte sans clé (`access_type: open`), ou à
+ *   clé gratuite quand l'exploitant a posé sa clé (#878) : vérifié par `./donnees-ouvertes.ts` sur la
+ *   fiche relue à chaque appel, avant ce module.
  * - QUELLE ADRESSE. Celle de la fiche (`adresseLueDansLaFiche`) : https, sans port, sans identifiants,
  *   sans requête ni fragment, un nom de domaine (jamais une adresse IP écrite), et les règles de
  *   `customUrlRefusal` en plus (`localhost`, `.internal`, services de métadonnées du cloud…).

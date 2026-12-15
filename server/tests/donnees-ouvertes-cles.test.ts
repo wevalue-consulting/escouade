@@ -488,6 +488,30 @@ describe("call_open_api : la clé part dans l'en-tête, vers l'hôte écrit dans
     }
   });
 
+  test("une réponse qui reprend la clé, réussie ou refusée, la rend masquée", async () => {
+    process.env[SIRENE] = CLE;
+    for (const statut of [200, 400, 404]) {
+      oublierLesAppelsAuxApi();
+      reponses[INSEE] = () =>
+        json(
+          {
+            message: `en-tête reçu : X-INSEE-Api-Key-Integration=${CLE}`,
+            echo: CLE,
+          },
+          { status: statut },
+        );
+      const r = await appel("call_open_api", {
+        api: ID_SIRENE,
+        path: "/siren/130025265",
+      });
+      expect(r.text).toContain("[clé de l'exploitant, masquée]");
+      expect(r.text).toContain(
+        "telle quelle, la clé de l'exploitant qu'elle reprenait masquée :",
+      );
+      sansLaCle(r);
+    }
+  });
+
   test("une redirection n'est pas suivie : la clé ne part pas vers une seconde adresse", async () => {
     process.env[SIRENE] = CLE;
     reponses[INSEE] = () =>

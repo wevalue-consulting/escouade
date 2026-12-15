@@ -26,7 +26,8 @@
  * Puis les API à clé gratuite (#878, spec 29 question 7) : une variable par API, fermée quand elle
  * manque ou n'a que des espaces ; la clé jointe dans l'en-tête de l'API, seulement vers l'origine
  * écrite pour elle ; l'adresse d'une API de Météo-France lue seulement dans la description de son
- * portail, à l'adresse exacte du portail, et retenue seulement sous l'origine de la clé.
+ * portail, à l'adresse exacte du portail, et retenue seulement sous l'origine de la clé ; une réponse
+ * qui reprendrait la clé la rend masquée.
  *
  * Puis la mention « Lu à la source » (#874, spec 29 §4) : l'écran ne lit la partie structurée qu'en
  * dernière ligne d'un résultat, collée à la fermeture de son enveloppe, seulement pour les outils de
@@ -400,6 +401,14 @@ const MUTANTS: Mutant[] = [
     file: OUTILS,
     from: "    if (spec && lue.ok && sousLaCle(cle, lue.adresse))\n",
     to: "    if (spec && lue.ok)\n",
+    suites: [CLES],
+  },
+  {
+    name: "une réponse qui reprend la clé la rend au modèle",
+    group: "cles",
+    file: OUTILS,
+    from: "  const texte = cle ? sansLesCles(brut, cle.entetes) : brut;\n",
+    to: "  const texte = brut;\n",
     suites: [CLES],
   },
 ];

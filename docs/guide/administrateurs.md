@@ -4929,7 +4929,8 @@ Ce qu'il faut savoir :
   API ouverte sans clé, dont le producteur est badgé « service public » ou « collectivité
   territoriale » sur data.gouv.fr (question 4 de la spec 29, décision D15 du
   [journal des décisions](../decisions.md)) : une API
-  sur habilitation, une API à clé, même gratuite, ou celle d'un autre producteur n'est pas appelée.
+  sur habilitation, une API à clé autre que celles de la puce suivante, ou celle d'un autre
+  producteur n'est pas appelée.
   L'adresse doit être en https, un nom de domaine sans port ni identifiants ; le nom est résolu au
   moment de l'appel, toute adresse privée, de bouclage ou du cloud fait tout refuser, et la connexion
   se fait à l'adresse vérifiée. Le chemin que donne le collègue IA reste sous celui de l'API, aucune

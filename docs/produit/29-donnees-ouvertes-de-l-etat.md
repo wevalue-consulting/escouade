@@ -284,7 +284,8 @@ réponse :
 
 - `call_open_api` : `api` (l'identifiant de l'API dans le catalogue), `path`, `query` (paramètres
   de requête). GET seulement, sans corps ni en-tête fournis par le modèle.
-- L'API doit être `open` dans le catalogue, et son producteur badgé « service public » ou
+- L'API doit être `open` dans le catalogue (ou à clé gratuite, avec la clé de l'exploitant : dernier
+  point), et son producteur badgé « service public » ou
   « collectivité territoriale » (question 4). L'adresse appelée est sa `base_api_url`, relue dans le
   catalogue au moment de l'appel ; le `path` ne peut pas en sortir (pas de `..`, pas d'hôte, pas de
   schéma). L'hôte doit être public : les règles de `customUrlRefusal` valent, et plus qu'elles, qui ne

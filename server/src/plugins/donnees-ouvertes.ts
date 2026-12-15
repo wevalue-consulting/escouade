@@ -23,12 +23,12 @@
  * vers un autre site n'est jamais appelé.
  *
  * LES API OUVERTES (#876). `call_open_api` et `get_api_doc` appellent en plus l'hôte d'une API lu
- * dans sa fiche du catalogue, relue à chaque appel : seulement une API ouverte sans clé, d'un
- * producteur « service public » ou « collectivité territoriale », par la seule voie de
- * `./donnees-ouvertes-api.ts` (nom résolu, adresse publique vérifiée, connexion à cette adresse,
- * chemin borné, aucune redirection suivie). Et une API à clé gratuite (#878) dont l'exploitant a posé
- * la clé, Sirene de l'INSEE ou Météo-France : la clé ne part que dans un en-tête, vers l'origine et
- * sous le chemin que `./donnees-ouvertes-cles.ts` écrit pour elle.
+ * dans sa fiche du catalogue, relue à chaque appel, d'un producteur « service public » ou
+ * « collectivité territoriale », par la seule voie de `./donnees-ouvertes-api.ts` (nom résolu,
+ * adresse publique vérifiée, connexion à cette adresse, chemin borné, aucune redirection suivie) :
+ * une API ouverte sans clé, ou une API à clé gratuite (#878) dont l'exploitant a posé la clé, Sirene
+ * de l'INSEE ou Météo-France. La clé ne part que dans un en-tête, vers l'origine et sous le chemin
+ * que `./donnees-ouvertes-cles.ts` écrit pour elle. Aucune autre API n'est appelée.
  *
  * CE QUE LIT LE MODÈLE. Un texte court, pensé pour la citation, pas le JSON de data.gouv.fr. Il se
  * termine par sa référence : « Source : « Titre du jeu », Producteur, licence, mis à jour le … —
@@ -99,6 +99,7 @@ import {
   cleDe,
   documentationDuPortail,
   enteteDeCle,
+  sansLesCles,
   sousLaCle,
   surLePortail,
 } from "./donnees-ouvertes-cles";
@@ -1997,7 +1998,7 @@ async function lireFichier(
 
 /**
  * Les producteurs dont une API s'appelle : badgés « service public » ou « collectivité territoriale »
- * sur data.gouv.fr (question 4 de la spec 29, arbitrée par le pilote le 14/12). Toutes les API
+ * sur data.gouv.fr (question 4 de la spec 29, décision D15 de `docs/decisions.md`). Toutes les API
  * ouvertes ouvriraient des hôtes privés lus dans un catalogue que personne ne relit.
  */
 const BADGES_APPELABLES: ReadonlySet<string> = new Set([
@@ -2124,9 +2125,10 @@ async function baseDuPortail(
 /**
  * La fiche d'une API, relue dans le catalogue à chaque appel, et ce qui permet de l'appeler. Refusée,
  * sans appel vers l'API : un identifiant qui ne se lit pas, une API retirée, archivée ou privée, une
- * API qui n'est pas ouverte sans clé, un producteur qui n'est badgé ni « service public » ni
- * « collectivité territoriale » (ou un compte personnel), une adresse de base que
- * `adresseLueDansLaFiche` refuse.
+ * API qui n'est ni ouverte sans clé, ni l'une des API à clé gratuite dont l'exploitant a posé la clé
+ * (#878), un producteur qui n'est badgé ni « service public » ni « collectivité territoriale » (ou un
+ * compte personnel), une adresse de base que `adresseLueDansLaFiche` refuse, et, pour une API à clé,
+ * une adresse hors de l'origine et du chemin de sa clé.
  */
 async function ficheDeLApi(
   hotes: HotesDonneesOuvertes,
@@ -2292,11 +2294,14 @@ async function appelerApi(
       "La réponse de l'API ne se lit pas comme un texte : elle n'a pas été lue.",
       ids,
     );
-  const texte = cleanText(decode.text);
+  const brut = cleanText(decode.text);
+  const texte = cle ? sansLesCles(brut, cle.entetes) : brut;
+  const masquee =
+    texte === brut ? "" : ", la clé de l'exploitant qu'elle reprenait masquée";
   const tete =
     reponse.statut >= 400
-      ? `L'API « ${f.titre} » refuse la demande (${reponse.statut}). Sa réponse, telle quelle :`
-      : `Réponse de l'API « ${f.titre} » (${reponse.statut}), telle quelle :`;
+      ? `L'API « ${f.titre} » refuse la demande (${reponse.statut}). Sa réponse, telle quelle${masquee} :`
+      : `Réponse de l'API « ${f.titre} » (${reponse.statut}), telle quelle${masquee} :`;
   const longue =
     texte.length > TEXTE_DU_FICHIER_MAX
       ? [
