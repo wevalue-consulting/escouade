@@ -2279,9 +2279,12 @@ bouton « Autoriser » d'une carte avertie renvoie à son avertissement.
 **Au-delà des 100 dernières demandes.** D'abord parmi les demandes que la lecture a déjà (`list`, les
 100 dernières de la personne), puis, sauf « déjà parti » trouvé, parmi les « Autoriser une fois » du
 même courriel dans la même conversation que le magasin retrouve par son index (`servedLike`, les
-`SERVED_LIKE_LIMIT` plus récentes). L'index ne garde que les demandes qui ont une réponse : un accord
-pris dont le résultat n'est pas encore enregistré n'est vu que parmi les 100 dernières. La reprise
-lui enregistre ensuite une réponse (`OUTCOME_UNKNOWN` si l'envoi s'est interrompu), que l'index voit.
+`SERVED_LIKE_LIMIT` plus récentes). `servedLike` ne rend que les demandes qui ont une réponse
+(`result` non nul dans sa requête ; l'index partiel, lui, ne filtre que `decision = 'allow_once'`) :
+un accord pris dont le résultat n'est pas encore enregistré n'est vu que parmi les 100 dernières. La
+reprise lui enregistre ensuite une réponse (`OUTCOME_UNKNOWN` si l'envoi s'est interrompu), que
+`servedLike` rend. Lever cette limite demanderait d'élargir la requête, partagée avec le partage
+privé : hors de #1492.
 
 Vérifié par `server/tests/envoi-identique.test.ts` (chaque issue, demandes fabriquées),
 `server/tests/messagerie.integration.test.ts` (messagerie de test : accepté, coupé après DATA,

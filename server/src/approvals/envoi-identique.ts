@@ -100,9 +100,9 @@ export function envoiIdentique(
  * {@link envoiIdentique}, quel que soit le nombre de demandes ouvertes depuis l'envoi : parmi
  * `records`, les demandes que l'appelant a déjà lues (`list`, les 100 dernières de la personne), puis
  * parmi les « Autoriser une fois » du même courriel, dans la même conversation, que le magasin
- * retrouve par son index (`servedLike`, comme pour le partage privé, #524). L'index ne garde que les
- * demandes qui ont une réponse : un envoi pris dont le résultat n'est pas encore enregistré n'est vu
- * que parmi `records`.
+ * retrouve par son index (`servedLike`, comme pour le partage privé, #524). `servedLike` ne rend que
+ * les demandes qui ont une réponse (`result` non nul, store.ts) : un envoi pris dont le résultat
+ * n'est pas encore enregistré n'est vu que parmi `records`.
  */
 export async function envoiIdentiqueOuQueCeSoit(
   store: Pick<ApprovalStore, "servedLike">,
