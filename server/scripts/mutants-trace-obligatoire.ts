@@ -758,6 +758,14 @@ const MUTANTS: Mutant[] = [
     to: "",
     suites: [PERSONNES, RETRAIT_DES_LIENS],
   },
+  {
+    name: "un retrait de personne qui échoue en partie tait sa propre ligne manquée",
+    group: "personnes et identité",
+    file: APP,
+    from: "            : 0) + ligneManquee;\n",
+    to: "            : 0);\n",
+    suites: [PERSONNES],
+  },
 ];
 
 await jouerLesMutants(MUTANTS, { needsDatabase: NEEDS_DATABASE });

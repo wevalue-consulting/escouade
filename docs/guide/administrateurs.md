@@ -2862,8 +2862,11 @@ l'authentification unique tient un Recorder, rendre l'authentification unique ob
 erreur et aucune session ne finit, pour personne ; le réglage, lui, est enregistré, et l'enregistrer
 de nouveau à « oui », une fois le registre revenu, finit le geste. Retirer une personne qui tient un
 Recorder répond l'alerte d'un retrait qui échoue en partie : son accès, ses sessions, ses
-connecteurs et ses comptes reliés sont retirés, pas ses Recorders, et **Retirer** de nouveau, une
-fois le registre revenu, finit le geste (le guide du RSSI le détaille). La ligne manquée d'un geste
+connecteurs et ses comptes reliés sont retirés, pas ses Recorders. Quand l'instance connecte
+elle-même ses personnes, le serveur refuse déjà chacune de leurs requêtes, puisqu'elle est retirée.
+**Retirer**, que sa ligne propose encore jusqu'au rechargement de la page, finit le geste une fois
+le registre revenu ; après un rechargement, la ligne propose **Rétablir**, et rétablir puis retirer
+la personne refait tout le retrait (le guide du RSSI le détaille). La ligne manquée d'un geste
 d'arrêt part au journal du serveur, sans la requête ni ses valeurs. Quand un tel geste arrive avec
 d'autres changements, il est fait, et seul le reste est refusé : la personne lit « Le collègue IA
 est maintenant privé. Le reste du changement n'a pas été fait », et l'écran le montre privé. Un lot

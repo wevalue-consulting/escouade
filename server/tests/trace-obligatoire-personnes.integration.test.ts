@@ -60,12 +60,15 @@ const TEMOIN = `test909b-temoin-${suffixe}`;
 const MEMBRE = `test909b-membre-${suffixe}`;
 const ADJOINTE = `test909b-adjointe-${suffixe}`;
 const PARTANTE = `test909b-partante-${suffixe}`;
+/** Une personne dont un Recorder ne finit pas : son retrait échoue en partie. */
+const ENREGISTREUSE = `test909b-enregistreuse-${suffixe}`;
 const FONCTION = `test909b_registre_${suffixe}`;
 const FOURNISSEUR = `test909b-fournisseur-${suffixe}`;
 const LIEN_DE_LA_PARTANTE = `test909b-lien-partante-${suffixe}`;
+const LIEN_DE_L_ENREGISTREUSE = `test909b-lien-enregistreuse-${suffixe}`;
 const LIEN_DE_PANNE = `test909b-lien-panne-${suffixe}`;
 const CODE = "audit.write_failed";
-const PERSONNES = [PANNE, TEMOIN, MEMBRE, ADJOINTE, PARTANTE];
+const PERSONNES = [PANNE, TEMOIN, MEMBRE, ADJOINTE, PARTANTE, ENREGISTREUSE];
 
 const courriel = (id: string) => `${id}@example.invalid`;
 
@@ -73,7 +76,8 @@ beforeAll(async () => {
   await seedPeople(database, PERSONNES);
   for (const id of [PANNE, TEMOIN, ADJOINTE])
     await setRole(database, id, "admin");
-  for (const id of [MEMBRE, PARTANTE]) await setRole(database, id, "user");
+  for (const id of [MEMBRE, PARTANTE, ENREGISTREUSE])
+    await setRole(database, id, "user");
   await database.execute(
     sql.raw(`
       create function public.${FONCTION}() returns trigger language plpgsql as $f$
@@ -127,22 +131,25 @@ afterAll(async () => {
  * Le magasin des personnes tel que index.ts le construit, avec ce qu'un retrait retire : aucun
  * connecteur ici, et les comptes reliés de la personne, par le même `retireIdentityLinks`.
  */
-const peopleStore = createPeopleStore(database, [], (userId, by) =>
-  retireOwnedAccounts({
-    plugins: async () => ({ retired: 0 }),
-    identities: () =>
-      retireIdentityLinks(
-        database,
-        { revoke: async () => new Date() },
-        (executor) => createAuditStore(executor),
-        userId,
-        by,
-      ),
-  }),
-);
+const magasinDesPersonnes = (recorders?: () => Promise<void>) =>
+  createPeopleStore(database, [], (userId, by) =>
+    retireOwnedAccounts({
+      plugins: async () => ({ retired: 0 }),
+      identities: () =>
+        retireIdentityLinks(
+          database,
+          { revoke: async () => new Date() },
+          (executor) => createAuditStore(executor),
+          userId,
+          by,
+        ),
+      ...(recorders ? { recorders } : {}),
+    }),
+  );
+const peopleStore = magasinDesPersonnes();
 
 /** L'app d'OpenBot, connectée sous `qui` par un faux témoin de session. */
-function appFor(qui: string) {
+function appFor(qui: string, personnes = peopleStore) {
   const args = new Array(createApp.length) as unknown as Parameters<
     typeof createApp
   >;
@@ -157,7 +164,7 @@ function appFor(qui: string) {
   } as never;
   args[2] = { rolesForUser: async () => ["admin" as const] };
   args[12] = auditStore;
-  args[17] = peopleStore;
+  args[17] = personnes;
   args[18] = createIdentityProviderStore(database);
   const app = createApp(...args);
   return async (
@@ -344,6 +351,38 @@ describe("l'accès d'une personne, registre en panne", () => {
     expect(journalise).toContain("identity-audit-write-failed");
     expect(journalise).toContain("identity.link_retired");
     expect(journalise).not.toContain("insert into");
+  });
+
+  /*
+   * Revue de la PR 1645 : quand une autre partie du retrait échoue (ici ses Recorders, que le
+   * registre en panne empêche de finir), la réponse dit l'échec et compte quand même les lignes
+   * manquées, la sienne et celle de son compte relié (#522, #559).
+   */
+  test("la retirer quand ses Recorders ne finissent pas : 500, et les lignes manquées comptées quand même", async () => {
+    await database
+      .insert(identityLinks)
+      .values(lienSlack(LIEN_DE_L_ENREGISTREUSE, ENREGISTREUSE));
+    const personnes = magasinDesPersonnes(async () => {
+      throw new Error("the Recorder connections could not be ended");
+    });
+    const { resultat } = await journal(() =>
+      appFor(PANNE, personnes)(
+        `/api/admin/people/${ENREGISTREUSE}/access`,
+        "POST",
+        { revoked: true },
+      ),
+    );
+    expect(resultat.status).toBe(500);
+    expect(await resultat.json()).toMatchObject({
+      code: "people.retire_failed",
+      notRecorded: 2,
+    });
+    expect(await estRetiree(ENREGISTREUSE)).toBe(true);
+    const [lien] = await database
+      .select({ status: identityLinks.status })
+      .from(identityLinks)
+      .where(eq(identityLinks.id, LIEN_DE_L_ENREGISTREUSE));
+    expect(lien?.status).toBe("needs_reconnect");
   });
 
   test("lui rendre l'accès est un changement : 503, et elle reste retirée", async () => {

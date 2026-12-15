@@ -3617,10 +3617,14 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   enregistré, et toute nouvelle connexion passe déjà par l'authentification unique ; l'enregistrer
   de nouveau à « oui », une fois le registre revenu, finit le geste. Retirer une personne qui tient
   un Recorder retire son accès, ses sessions, ses connecteurs et ses comptes reliés, pas ses
-  Recorders : la route répond 500 (`people.retire_failed`), et retirer de nouveau, une fois le
-  registre revenu, finit le geste. Un lot suivant de #909 traite les Recorders. Un geste d'arrêt est
-  fait aussi quand il arrive au milieu d'une modification : un collègue IA qui désactive une routine
-  en la modifiant (`update_routine`), ou une personne qui rend privé un collègue IA en changeant son
+  Recorders : la route répond 500 (`people.retire_failed`), avec les lignes manquées dans
+  `notRecorded`. Quand l'instance connecte elle-même ses personnes (Better Auth), le serveur refuse
+  déjà chaque requête de ces Recorders (`401`, raison `removed`), puisque la personne est retirée.
+  Retirer de nouveau, une fois le registre revenu, finit le geste : l'écran le propose jusqu'au
+  rechargement de la page, puis propose **Rétablir**, et rétablir puis retirer la personne refait
+  tout le retrait. Un lot suivant de #909 traite les Recorders. Un geste d'arrêt est fait aussi
+  quand il arrive au milieu d'une modification : un collègue IA qui désactive une routine en la
+  modifiant (`update_routine`), ou une personne qui rend privé un collègue IA en changeant son
   titre. Le geste d'arrêt se fait d'abord, au mieux ; le reste de la modification suit en strict, et
   un refus du registre ne défait que ce reste. La réponse dit les deux : la personne lit « Le
   collègue IA est maintenant privé. Le reste du changement n'a pas été fait » (code

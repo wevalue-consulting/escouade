@@ -18,7 +18,10 @@
  * `docs/guide/rssi.md` (« Le registre d'audit »). Depuis #909, les réglages d'administration
  * (permissions, réglages, politique réseau) suivent la même règle : fermer une permission (« non »,
  * ou retirer l'accord d'un groupe) et rendre l'authentification unique obligatoire sont des gestes
- * d'arrêt, tout le reste des changements.
+ * d'arrêt, tout le reste des changements. Les personnes et l'identité aussi (deuxième lot) : nommer
+ * administrateur, retirer ce rôle et rendre l'accès sont des changements ; retirer une personne,
+ * avec ses comptes reliés, retirer un fournisseur d'identité et délier un compte relié sont des
+ * gestes d'arrêt.
  *
  * POURQUOI LA MÊME TRANSACTION, ET PAS « LA TRACE D'ABORD ». Une trace écrite avant le changement
  * dirait un changement qui peut encore échouer ; écrite après, elle peut manquer. Dans la même
