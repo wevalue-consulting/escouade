@@ -7,6 +7,7 @@ import {
   MAX_PDF_BYTES,
   mediaTypeOf,
 } from "@openbot/shared/attachments";
+import { brouillonOutlookEnregistre } from "@openbot/shared/microsoft-brouillon";
 import { REPLI_AGENDA } from "@openbot/shared/microsoft-calendar";
 import { eventReceipt, outlookEventUrl } from "@openbot/shared/microsoft-event";
 import { productName } from "@openbot/shared/product-name";
@@ -1312,7 +1313,8 @@ async function appeler(
       const draft = await jsonApresEcriture<Message>(result.response);
       const link = markdownAutolink(draft?.webLink);
       return {
-        text: `Reply draft saved in Drafts${link ? `: ${link}` : ""}${draft?.id ? ` (id: ${draft.id})` : ""}. It has not been sent: the person reviews and sends it from Outlook.`,
+        // #1543 : la phrase est écrite dans `shared/`, et le fil la relit pour la personne.
+        text: brouillonOutlookEnregistre(true, link, draft?.id || undefined),
         isError: false,
         truncated: false,
         identifiers: {
@@ -1356,7 +1358,7 @@ async function appeler(
     const draft = await jsonApresEcriture<Message>(result.response);
     const link = markdownAutolink(draft?.webLink);
     return {
-      text: `Draft saved in Drafts${link ? `: ${link}` : ""}${draft?.id ? ` (id: ${draft.id})` : ""}. It has not been sent: the person reviews and sends it from Outlook.`,
+      text: brouillonOutlookEnregistre(false, link, draft?.id || undefined),
       isError: false,
       truncated: false,
       identifiers: {
