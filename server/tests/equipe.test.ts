@@ -261,23 +261,23 @@ describe("les refus et les échecs", () => {
   };
   /*
    * Spec 16 : le refus hors de l'équipe prend le texte de la spec 16 ; sans collègue consultable, la
-   * liste est remplacée par la phrase vide.
+   * liste est remplacée par la phrase vide. Ce qui la suit reste (#1452).
    */
   const LISTE = "<Nom> (<identifiant>), … .";
   const horsEquipe = () => {
     const { modele, personne } = horsEquipeDeLaSpec();
-    if (!modele.endsWith(LISTE))
+    const [tete, suite, ...reste] = modele.split(LISTE);
+    if (tete === undefined || suite === undefined || reste.length > 0)
       throw new Error("Le refus hors de l'équipe a perdu sa liste.");
-    const tete = modele.slice(0, -LISTE.length);
     const debut = remplir(tete, { identifiant: "inconnu" });
     const pour = remplir(personne, { Nom: CHEF.name });
     return {
       avecEquipe: {
-        modele: `${debut}Subventions (subventions), Veille (veille).`,
+        modele: `${debut}Subventions (subventions), Veille (veille).${suite}`,
         personne: pour,
       },
       sansEquipe: {
-        modele: `${debut.replace(/Tu peux consulter : $/, "")}${phraseVideDeLaSpec()}`,
+        modele: `${debut.replace(/Tu peux consulter : $/, "")}${phraseVideDeLaSpec()}${suite}`,
         personne: pour,
       },
     };
@@ -429,6 +429,40 @@ describe("le nom du produit dans le refus d'un collègue distant", () => {
   });
 });
 
+/*
+ * Escouade (#1452) : le refus hors de l'équipe dit au modèle de répondre sans ce collègue, sans
+ * conclure qu'il n'existe pas ni proposer de le créer, avec ou sans liste. Il ne dit rien qui
+ * dépende du collègue nommé : un collègue que la personne ne voit pas reçoit le même texte qu'un nom
+ * inventé.
+ */
+describe("ce que le refus hors de l'équipe dit de faire sans ce collègue", () => {
+  test("répondre sans lui, sans conclure qu'il n'existe pas ni proposer de le créer", () => {
+    for (const equipeLue of [[SUBVENTIONS, VEILLE], []]) {
+      const { modele } = refus.horsEquipe("veille", equipeLue, CHEF.name);
+      expect(modele).toContain("Réponds sans lui et dis-le");
+      expect(modele).toContain("sans conclure qu'il n'existe pas");
+      expect(modele).toContain("ni proposer de le créer");
+      expect(modele).not.toContain("écris-lui");
+    }
+  });
+
+  // L'affichage du nom le reconnaît déjà : le refus n'invite pas à consulter un autre collègue.
+  test("n'invite pas à relancer la consultation vers un autre collègue", () => {
+    for (const equipeLue of [[SUBVENTIONS, VEILLE], []])
+      expect(
+        refus.horsEquipe("veille", equipeLue, CHEF.name).modele,
+      ).not.toMatch(/relance|consulte plutôt|à la place/);
+  });
+
+  test("le texte ne change qu'avec le nom écrit par le modèle, pas avec le collègue", () => {
+    const pour = (nom: string) =>
+      refus.horsEquipe(nom, [SUBVENTIONS], CHEF.name).modele;
+    expect(pour("cache").replace("« cache »", "« X »")).toBe(
+      pour("invente").replace("« invente »", "« X »"),
+    );
+  });
+});
+
 // #760 : « que » devant le nom du collègue qui consulte suit la règle commune (#557).
 describe("le nom du collègue qui consulte dans le refus hors de l'équipe", () => {
   test("« que » s'élide devant une voyelle, pas devant un h ni une consonne", () => {
@@ -510,6 +544,52 @@ describe("le verdict d'une consultation", () => {
     expect(verdictDeConsultation(complete, "courrier")).toEqual({
       ok: false,
       refus: refus.enPause("Courrier"),
+    });
+  });
+
+  /*
+   * Escouade (#1452) : le modèle passe parfois le nom affiché (« Rédaction ») au lieu de
+   * l'identifiant (`redaction`). Ceux que lit le verdict sont déjà des collègues que la personne voit
+   * et que ses droits ouvrent : les reconnaître par leur nom ne révèle personne.
+   */
+  test("un collègue de l'équipe est admis par son nom affiché, du premier coup", () => {
+    const redaction = membre({ id: "redaction", name: "Rédaction" });
+    const avec = equipe([SUBVENTIONS, redaction]);
+    for (const nomme of [
+      "Rédaction",
+      " rédaction ",
+      "RÉDACTION",
+      "Re\u0301daction",
+      // L'identifiant, sans tenir compte de la casse : le nom affiché ne le rattraperait pas.
+      " REDACTION ",
+    ])
+      expect(verdictDeConsultation(avec, nomme)).toEqual({
+        ok: true,
+        collegue: redaction,
+      });
+    // Par son nom, un collègue en pause reçoit son refus à lui, pas le refus hors de l'équipe.
+    const enPause = membre({
+      id: "redaction",
+      name: "Rédaction",
+      enPause: true,
+    });
+    expect(verdictDeConsultation(equipe([enPause]), "Rédaction")).toEqual({
+      ok: false,
+      refus: refus.enPause("Rédaction"),
+    });
+  });
+
+  test("un nom que portent deux collègues n'en choisit aucun", () => {
+    const une = membre({ id: "redaction", name: "Rédaction" });
+    const autre = membre({ id: "redaction-2", name: "Rédaction" });
+    expect(verdictDeConsultation(equipe([une, autre]), "Rédaction")).toEqual({
+      ok: false,
+      refus: refus.horsEquipe("Rédaction", [une, autre], CHEF.name),
+    });
+    // L'identifiant, lui, les distingue.
+    expect(verdictDeConsultation(equipe([une, autre]), "redaction-2")).toEqual({
+      ok: true,
+      collegue: autre,
     });
   });
 

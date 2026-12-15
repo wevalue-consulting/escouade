@@ -2269,8 +2269,12 @@ collègue intégré peut consulter l'ensemble des collègues de la personne. Un 
 jamais consulté. Sans droit `bot`, `run_subagent` reste le sous-agent habituel, une copie de
 lui-même ; s'il nomme quand même un collègue, la consultation est refusée : « Consultation refusée :
 « <identifiant> » ne fait pas partie des collègues IA que tu peux consulter. », suivi de la liste
-(« Tu peux consulter : … ») ou de la phrase vide. La carte dit à la personne : « Ce collègue IA ne
-fait pas partie de ceux que <Nom> peut consulter. »
+(« Tu peux consulter : … ») ou de la phrase vide, puis de « Réponds sans lui et dis-le, sans
+conclure qu'il n'existe pas ni proposer de le créer. ». Le refus est le même pour un collègue que la personne ne
+voit pas et pour un nom inventé : il ne dit pas si le collègue existe. La carte dit à la personne :
+« Ce collègue IA ne fait pas partie de ceux que <Nom> peut consulter. » Le collègue nommé est reconnu
+par son identifiant, ou par son nom affiché quand un seul de ceux qu'il peut consulter le porte
+([#1452](https://github.com/wevalue-consulting/escouade/issues/1452)).
 
 **Un spécialiste consulté ne fait que lire.** Il agit pour la même personne, avec ses propres
 consignes et ses propres applications, jamais avec celles du collègue qui le consulte. Il ne reçoit
