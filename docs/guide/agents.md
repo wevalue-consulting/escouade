@@ -1942,8 +1942,8 @@ en français comme en anglais : **Envoyer**, **Répondre**, **Répondre à tous*
 icône seule compte par le nom que la page lui donne pour les lecteurs d'écran (« Envoyer
 (Ctrl+Entrée) »). Un bouton à l'impératif compte comme à l'infinitif : **Envoyez**, **Répondez**,
 **Partagez**, **Publiez** ou **Supprimez** demandent comme **Envoyer**, **Répondre**, **Partager**,
-**Publier** ou **Supprimer**. **Envoyez-nous**, le lien de contact d'un site, reste un clic
-ordinaire. Entrée dans une zone de message, de réponse ou de commentaire compte aussi, sauf
+**Publier** ou **Supprimer**. Un verbe suivi de « -nous » ou de « -vous », comme **Envoyez-nous**
+(le lien de contact d'un site) ou **Rendez-vous**, reste un clic ordinaire. Entrée dans une zone de message, de réponse ou de commentaire compte aussi, sauf
 dans un champ de recherche dont le nom commence par **Rechercher** ou **Search**. Un mot
 qui contient seulement « envoyer », comme **Renvoyer le code** ou **Messages envoyés**, reste un
 clic ordinaire.
@@ -1953,7 +1953,8 @@ Un envoi programmé est un envoi (#801) : **Programmer l'envoi**, **Planifier l'
 le choix d'une heure aussi (« Demain matin 10 déc., 08:00 » dans Gmail, « Dans 1 heure »,
 « Plus tard aujourd'hui », « midi »), car le message part à cette heure sans autre clic. Dans Gmail
 ou Outlook, vous voyez donc deux cartes : l'une pour ouvrir ce menu, l'autre pour l'heure choisie,
-qui nomme le menu (« cliquer sur l'élément de menu « Dans 1 heure » dans « Programmer l'envoi » »).
+qui nomme le menu (« cliquer sur l'élément de menu « Dans 1 heure » dans « Programmer l'envoi » »,
+ou « appuyer sur une touche sur l'élément de menu… » si le collègue IA la choisit avec Entrée).
 Un jour sans heure (« Demain », « La semaine prochaine ») ne demande pas : il se lit comme une
 date du calendrier. **Annuler l'envoi programmé**, **Modifier l'heure** ou la même heure dans le
 menu **Mettre en attente jusqu'à…** restent des clics ordinaires. Une confirmation devant le verbe

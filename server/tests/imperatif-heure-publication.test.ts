@@ -236,6 +236,31 @@ describe("un bouton français à l'impératif se lit comme à l'infinitif (#816)
     expect(categorie(frappe)).toBe("payments");
   });
 
+  /** Une touche dans un champ, comme la passe la passerelle. */
+  const toucheDans = (field: string): ApprovalCandidate => ({
+    ...clic(field, { role: "textbox" }),
+    toolRef: "computer_key",
+    args: { key: "Enter", ref: "e9", snapshotId: 4 },
+  });
+
+  test.each([
+    ["Répondez à Camille", "Reply to Camille"],
+    ["Écrivez à ~équipe", "Write a message to ~team"],
+    ["Rédigez", "Compose"],
+    ["Commentez ici", "Comment here"],
+  ])(
+    "Entrée dans « %s » envoie, comme dans « %s » (revue de la PR 1509)",
+    (francais, anglais) => {
+      expect(categorie(toucheDans(anglais))).toBe("sending");
+      expect(categorie(toucheDans(francais))).toBe("sending");
+    },
+  );
+
+  test("Entrée dans « Cherchez une discussion » n'envoie pas, comme dans « Search for a chat » (revue de la PR 1509)", () => {
+    expect(categorie(toucheDans("Search for a chat"))).toBeUndefined();
+    expect(categorie(toucheDans("Cherchez une discussion"))).toBeUndefined();
+  });
+
   test("l'impératif dans le texte d'un message reste de la prose : ni paiement, ni réglage de sécurité", () => {
     const outil = (texte: string): ApprovalCandidate => ({
       actorId: "personne-816",
@@ -265,6 +290,10 @@ describe("le choix de l'heure dans le menu d'un envoi programmé (#816)", () => 
     ["Programmer le message", "Dans 30 minutes", "menuitem"],
     ["Schedule message", "In 30 min", "menuitem"],
     ["Programmer le message", "Dans 30 min", "menuitem"],
+    ["Programmer le message", "Dans 30 mn", "menuitem"],
+    ["Send later", "In half an hour", "menuitem"],
+    ["Envoyer plus tard", "Dans une demi-heure", "menuitem"],
+    ["Envoyer plus tard", "Dans une demi heure", "menuitem"],
     ["Send later", "Later today", "menuitem"],
     ["Envoyer plus tard", "Plus tard aujourd'hui", "menuitem"],
     ["Envoyer plus tard", "Plus tard dans la journée", "menuitem"],
@@ -321,6 +350,8 @@ describe("le choix de l'heure dans le menu d'un envoi programmé (#816)", () => 
   const PAS_UN_CHOIX: [string, string][] = [
     ["Programmer le message", "10.12.2026"],
     ["Programmer le message", "Jeudi 10.12."],
+    ["Programmer le message", "Jeudi 10.12.26"],
+    ["Schedule message", "v1.20"],
     ["Schedule message", "Thursday 12.10.2026"],
     ["Schedule send", "Tomorrow"],
     ["Programmer l'envoi", "Demain"],
@@ -463,6 +494,42 @@ describe("la carte nomme le dialogue ou le menu de l'élément cliqué (#816)", 
     expect(long).toContain(
       `dans « ${"Programmer l'envoi ".repeat(10).replace(/\s+/g, " ").trim().slice(0, 59)}… »`,
     );
+    const longue = approvalPhrase(
+      carte(cible("OK", "Schedule send ".repeat(10), "button")),
+      "en",
+    );
+    expect(longue).toContain(
+      `in “${"Schedule send ".repeat(10).trim().slice(0, 59)}…”`,
+    );
+  });
+
+  test("une touche sur un élément nommé le nomme, avec son menu, comme un clic (revue de la PR 1509)", () => {
+    const touche = (target: unknown) => ({
+      ...carte(target),
+      toolRef: "computer_key",
+    });
+    expect(
+      approvalPhrase(touche(cible("Dans 1 heure", "Programmer l'envoi")), "fr"),
+    ).toBe(
+      "appuyer sur une touche sur l'élément de menu « Dans 1 heure » dans « Programmer l'envoi » sur mail.google.com",
+    );
+    expect(
+      approvalPhrase(touche(cible("In 1 hour", "Schedule send")), "en"),
+    ).toBe(
+      "press a key on the menu item “In 1 hour” in “Schedule send” on mail.google.com",
+    );
+    expect(
+      approvalPhrase(touche(cible("Envoyer", undefined, "button")), "fr"),
+    ).toBe(
+      "appuyer sur une touche sur le bouton « Envoyer » sur mail.google.com",
+    );
+    // Sans élément nommé, la touche reste une touche.
+    expect(approvalPhrase(touche({ pageUrl: PAGE }), "fr")).toBe(
+      "appuyer sur une touche sur mail.google.com",
+    );
+    expect(approvalPhrase(touche({ pageUrl: PAGE }), "en")).toBe(
+      "press a key on mail.google.com",
+    );
   });
 
   test("par l'ordinateur du collègue IA : le nom du menu va de l'instantané gardé jusqu'à la carte", async () => {
@@ -516,10 +583,26 @@ describe("la carte nomme le dialogue ou le menu de l'élément cliqué (#816)", 
         snapshotId: SNAPSHOT.snapshotId,
       },
     );
-    const [candidate] = asked;
+    await gateway.key(
+      SEAT,
+      { id: "personne-816" },
+      { key: "Enter", ref: "e3", snapshotId: SNAPSHOT.snapshotId },
+    );
+    const [candidate, touche] = asked;
     expect(candidate && recognizedSend(candidate)).toBe("sending");
     expect(candidate && approvalPhrase(carte(candidate.target), "fr")).toBe(
       "cliquer sur l'élément de menu « Dans 1 heure » dans « Programmer l'envoi » sur mail.google.com",
+    );
+    // Entrée sur l'heure la choisit comme un clic (#815) : sa carte la nomme aussi, avec son menu.
+    expect(touche && recognizedSend(touche)).toBe("sending");
+    expect(
+      touche &&
+        approvalPhrase(
+          { ...carte(touche.target), toolRef: touche.toolRef },
+          "fr",
+        ),
+    ).toBe(
+      "appuyer sur une touche sur l'élément de menu « Dans 1 heure » dans « Programmer l'envoi » sur mail.google.com",
     );
   });
 });

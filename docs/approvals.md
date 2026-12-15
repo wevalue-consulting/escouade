@@ -331,19 +331,25 @@ Trois règles valent pour la carte d'un envoi reconnu :
       « -vous » : « Envoyez-nous vos remarques », le lien de contact d'un site vers lui-même, reste un
       clic ordinaire, comme depuis #793, et « Rendez-vous » aussi. Cet écart penche du côté de la
       carte : « Send us your feedback » demande toujours en anglais, et l'anglais n'est pas rétréci
-      pour suivre le français. « Envoyez-moi le code » demande, comme « Send me the code » ;
+      pour suivre le français. « Envoyez-moi le code » demande, comme « Send me the code ». Le nom
+      d'une zone de message se lit de même (revue de la PR 1509) : Entrée dans « Répondez à
+      Camille », « Écrivez à ~équipe », « Rédigez » ou « Commentez ici » envoie, comme dans « Reply
+      to Camille », et « Cherchez une discussion » est un champ de recherche, comme « Search for a
+      chat » ;
     - **le choix de l'heure** dans le menu d'un envoi programmé (#801) ne se lisait qu'à une heure à
       deux-points ou en « h » et à un moment de la journée : « In 1 hour », « Later today », « Dans 1
       heure », « noon », « 9 a.m. » ou « 08.00 » programmaient l'envoi sans seconde carte. Ils se
       lisent maintenant (`SAYS_WHEN`), avec leurs équivalents : un délai en minutes ou en heures (« In
-      an hour », « In 30 min », « Dans une heure », « Dans 30 minutes »), plus tard dans la journée
+      an hour », « In 30 min », « In half an hour », « Dans une heure », « Dans 30 minutes », « Dans
+      30 mn », « Dans une demi-heure »), plus tard dans la journée
       (« Plus tard aujourd'hui », « Plus tard dans la journée »), midi et minuit (« midnight »,
       « midi », « minuit »), « a.m. » et « p.m. » à points, et une heure à point (« 08.00 »,
-      « 8.30 »), mais pas une date à points (« 10.12.2026 », « Jeudi 10.12. »). Le menu nommé à
-      l'impératif (« Programmez l'envoi ») se lit comme « Programmer l'envoi », et un libellé qui
-      change l'heure à l'impératif (« Modifiez l'heure (demain 08:00) », « Annulez l'envoi programmé
-      (demain 08:00) ») reste un clic ordinaire, comme à l'infinitif. Un jour sans heure n'est pas
-      un choix (voir « Ce qui n'est pas reconnu ») ;
+      « 8.30 »), mais pas une date à points (« 10.12.2026 », « Jeudi 10.12.26 », « Jeudi 10.12. »)
+      ni un nombre collé à un mot (« v1.20 »). Le menu nommé à l'impératif (« Programmez l'envoi »)
+      se lit comme « Programmer l'envoi ». Un libellé qui change l'heure à l'impératif (« Modifiez
+      l'heure (demain 08:00) », « Annulez l'envoi programmé (demain 08:00) ») devient un clic
+      ordinaire, comme à l'infinitif : l'heure qui le suivait le faisait passer pour un choix, une
+      carte de trop. Un jour sans heure n'est pas un choix (voir « Ce qui n'est pas reconnu ») ;
     - **une publication programmée par un clic** (« Schedule post », « Programmer la publication »,
       « Planifier la publication », « Programmer le post » ou « le tweet », `SCHEDULES_POST`) est une
       publication, comme par un outil. « Scheduled posts », « Publications programmées », « Annuler
@@ -355,7 +361,13 @@ Trois règles valent pour la carte d'un envoi reconnu :
       `shared/tool-name.ts`). Elle disait l'heure sans dire qu'elle programmait un envoi. Le nom y est
       masqué comme le reste de la cible et coupé à 60 caractères comme le nom de l'élément ; un
       élément hors de tout dialogue ou menu nommé garde la carte d'avant. Le collègue IA, lui, ne le
-      lit toujours pas.
+      lit toujours pas. La carte d'une touche sur un élément nommé le nomme de même, avec son
+      dialogue ou son menu (revue de la PR 1509) : Entrée ou Espace sur l'heure la choisit comme un
+      clic (#815), et la carte disait seulement « appuyer sur une touche sur mail.google.com ». Elle
+      dit maintenant « appuyer sur une touche sur l'élément de menu « Dans 1 heure » dans
+      « Programmer l'envoi » », et « appuyer sur une touche sur le bouton « Envoyer » » pour Entrée
+      sur « Envoyer ». Une touche sans élément (sans ref, et pas jugée au focus) reste « appuyer sur
+      une touche ».
   - **Entrée ou Espace sur un bouton d'envoi, de même** (#815, relevé par la revue de la PR 814). La
     porte ne lisait le libellé d'un bouton que pour un clic. Quand le collègue IA appuyait sur Entrée
     ou sur Espace alors que « Envoyer », « Programmer l'envoi » ou l'heure de son menu avait le

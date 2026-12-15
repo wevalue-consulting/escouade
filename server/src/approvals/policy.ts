@@ -1128,9 +1128,11 @@ function writesAMessage(candidate: ApprovalCandidate): boolean {
   const target = candidate.target as
     | { element?: { name?: unknown } }
     | undefined;
+  // Escouade (#816, revue de la PR 1509) : à l'infinitif ({@link asInfinitive}), « Répondez à
+  // Camille » comme « Répondre à Camille », « Cherchez une discussion » comme « Chercher… ».
   const field =
     typeof target?.element?.name === "string"
-      ? asLabel(target.element.name)
+      ? asInfinitive(asLabel(target.element.name))
       : "";
   const writes =
     /\b(message|reply|comment|chat|compose|tweet|post)\b|what'?s happening/.test(
@@ -1199,14 +1201,15 @@ const TIME_CHOICE_ROLES = new Set(["button", "menuitem", "menuitemradio"]);
  * {@link asLabel} le rend. Une date seule (« Thursday, December 10 ») ne l'est pas.
  *
  * Escouade (#816, revue de la PR 814) : aussi une heure à point (« 08.00 », « 8.30 »), mais pas une
- * date à points (« 10.12.2026 », « 10.12. ») ; « 9 a.m. » ; midi et minuit (« noon », « midnight »,
- * « midi », « minuit ») ; plus tard dans la journée (« Later today », « Plus tard aujourd'hui »,
- * « Plus tard dans la journée ») ; et un délai en minutes ou en heures (« In 1 hour », « In an
- * hour », « Dans 1 heure », « Dans 30 min »). Un jour sans heure (« Tomorrow », « Demain », « Next
- * week », « Dans 3 jours ») ne l'est pas : il se lit comme une date du calendrier.
+ * date à points (« 10.12.2026 », « 10.12.26 », « 10.12. ») ; « 9 a.m. » ; midi et minuit (« noon »,
+ * « midnight », « midi », « minuit ») ; plus tard dans la journée (« Later today », « Plus tard
+ * aujourd'hui », « Plus tard dans la journée ») ; et un délai en minutes ou en heures (« In 1
+ * hour », « In an hour », « In half an hour », « Dans 1 heure », « Dans 30 min », « Dans 30 mn »,
+ * « Dans une demi-heure »). Un jour sans heure (« Tomorrow », « Demain », « Next week », « Dans 3
+ * jours ») ne l'est pas : il se lit comme une date du calendrier.
  */
 const SAYS_WHEN =
-  /\b\d{1,2}(:\d{2}|\.\d{2}(?![.\d])|\s?h(\s?\d{2})?\b|\s?[ap]\.?m(?![a-z]))|\b(morning|afternoon|evening|tonight|matin|apres-midi|soir|noon|midnight|midi|minuit|later today|plus tard (aujourd'hui|dans la journee))\b|\b(in|dans) (\d{1,3}|an?|one|une?|a few|quelques) (min(ute)?s?|hours?|hrs?|heures?)\b/;
+  /\b\d{1,2}(:\d{2}|\s?h(\s?\d{2})?\b|\s?[ap]\.?m(?![a-z]))|(?<![\w.])\d{1,2}\.\d{2}(?![.\d])|\b(morning|afternoon|evening|tonight|matin|apres-midi|soir|noon|midnight|midi|minuit|later today|plus tard (aujourd'hui|dans la journee))\b|\b(in|dans) ((\d{1,3}|an?|one|une?|a few|quelques) (min(ute)?s?|mn|hours?|hrs?|heures?)|half an hour|une demi[- ]?heure)\b/;
 
 /** Escouade (#801) : un libellé qui change, annule ou ouvre le choix de l'heure, au lieu de la choisir. */
 const CHANGES_THE_TIME =
@@ -1268,8 +1271,9 @@ function asLabel(text: string): string {
  * publication et d'une suppression ({@link CONSEQUENTIAL}), d'une confirmation devant eux
  * ({@link CONFIRMING}), d'un envoi programmé, d'un paiement et d'un réglage de sécurité
  * ({@link SAFETY_REQUIREMENTS}), et ceux qui changent l'heure d'un envoi programmé au lieu de la
- * choisir ({@link CHANGES_THE_TIME}). « Payez » n'y est pas : les mots d'un paiement le lisent déjà
- * tel quel, et « payer » seul ne s'y lit pas.
+ * choisir ({@link CHANGES_THE_TIME}). Depuis la revue de la PR 1509, ceux du nom d'une zone de
+ * message ou d'un champ de recherche ({@link writesAMessage}). « Payez » n'y est pas : les mots d'un
+ * paiement le lisent déjà tel quel, et « payer » seul ne s'y lit pas.
  */
 const IMPERATIVES: ReadonlyMap<string, string> = new Map([
   // Un envoi, une confirmation devant le verbe, un envoi programmé.
@@ -1283,6 +1287,10 @@ const IMPERATIVES: ReadonlyMap<string, string> = new Map([
   ["enregistrez", "enregistrer"],
   ["programmez", "programmer"],
   ["planifiez", "planifier"],
+  // Le nom d'une zone de message, et celui d'un champ de recherche ({@link writesAMessage}).
+  ["redigez", "rediger"],
+  ["ecrivez", "ecrire"],
+  ["cherchez", "chercher"],
   // Une suppression.
   ["supprimez", "supprimer"],
   ["mettez", "mettre"],
