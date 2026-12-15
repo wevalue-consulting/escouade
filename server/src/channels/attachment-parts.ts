@@ -27,6 +27,7 @@ import {
 import { restrictionNote } from "../documents/restriction-modification";
 import { decodeTextFile, WINDOWS_1252_NOTE } from "../plugins/text-lines";
 import { markUntrusted } from "../untrusted-content";
+import { avecLaNoteTranscripts } from "./export-transcripts";
 import { cachedOfficeText, officeTextFor } from "./office-attachments";
 import { cachedPdfText, pdfTextFor } from "./pdf-attachments";
 import { oneLine } from "./text";
@@ -716,11 +717,18 @@ async function resolvePart(
     const relire = budget?.texteRelisible;
     // Escouade (#1488) : une transcription SRT ou WebVTT dont des passages manquent le dit après la
     // note de coupe, à chaque tour, que ce tour puisse relire la suite ou non.
+    // Escouade (#1490) : un export Markdown de Transcripts, joint en `.md` ou en `.txt`, dit de même
+    // que ses repères sont des temps écoulés et ses intervenants ceux qu'écrit Transcripts.
     const { text, note } = extractDocumentText(
       attachment.bytes,
-      avecLesTrous(
+      avecLaNoteTranscripts(
         attachment.mimeType,
-        relire ? (full) => relire(id, attachment.mimeType, full) : cutForModel,
+        avecLesTrous(
+          attachment.mimeType,
+          relire
+            ? (full) => relire(id, attachment.mimeType, full)
+            : cutForModel,
+        ),
       ),
     );
     return {

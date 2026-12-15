@@ -32,8 +32,8 @@ const MUTANTS: Mutant[] = [
     name: "aucune pièce jointe ne reçoit la note : l'appel de la coupe n'y passe plus",
     group: "appel",
     file: PARTS,
-    from: "      avecLesTrous(\n        attachment.mimeType,\n        relire ? (full) => relire(id, attachment.mimeType, full) : cutForModel,\n      ),\n",
-    to: "      relire ? (full) => relire(id, attachment.mimeType, full) : cutForModel,\n",
+    from: "        avecLesTrous(\n          attachment.mimeType,\n          relire\n            ? (full) => relire(id, attachment.mimeType, full)\n            : cutForModel,\n        ),\n",
+    to: "        relire ? (full) => relire(id, attachment.mimeType, full) : cutForModel,\n",
     suites: [UNITE, TOUR],
   },
   {

@@ -966,9 +966,20 @@ différer de ceux de la réunion.
   [Aide de Visio sur la transcription](https://lasuite.crisp.help/fr/article/visio-transcription-automatique-1sjq43x/).
 - **Si le texte est dans Transcripts**, attendez que la transcription soit prête. **Ouvrir dans
   Docs** crée un document. Si vous l'avez déjà ouvert dans Docs, donnez son lien au collègue IA.
-  Pour travailler à partir d'un fichier, si votre version propose **Exporter**, choisissez
-  **Sous-titres (srt)** pour garder les repères. Escouade lit aussi le Markdown (`.md`) et le
-  JSON (`.json`) comme du texte.
+  Pour travailler à partir d'un fichier, si votre version propose **Exporter**, chaque format
+  garde autre chose :
+  - **Sous-titres (srt)** garde le début et la fin de chaque passage, et son numéro. Les paroles
+    y sont coupées en lignes courtes, et l'étiquette « Participant 1 » n'apparaît qu'au changement
+    de voix. Choisissez ce format pour **Préparer le compte rendu**, **Relire** et le signalement
+    des [passages manquants](#vérifier-trois-citations).
+  - **Markdown (`.md`)** garde un paragraphe par intervention : le temps écoulé depuis le début de
+    l'enregistrement (`01:27`, puis `01:02:03` après la première heure), l'étiquette du participant
+    à chaque intervention (« Participant 1 », « Speaker 1 » en anglais), puis ses paroles. Joint en
+    `.md` ou en `.txt`, il est reconnu : Escouade précise au collègue IA que `01:27` est un temps
+    écoulé et non une heure, à citer tel quel, et que l'étiquette n'identifie pas la personne. Ce
+    format n'a ni **Préparer le compte rendu**, ni **Relire**, ni le signalement des passages
+    manquants.
+  - **JSON (`.json`)** est lu comme un texte, sans rien de plus.
 
 Si le texte manque, si le traitement a échoué ou si l'accès est refusé, demandez à l'organisateur
 un lien ou un export que vous pouvez utiliser.
@@ -983,7 +994,8 @@ Avec un seul fichier SRT ou VTT, laissez le champ du message vide pour voir le b
 
 Escouade lit les sous-titres **SubRip** (`.srt`) ou **WebVTT** (`.vtt`) en UTF-8. Il faut au moins
 un passage horodaté suivi de son texte. Un fichier VTT commence par `WEBVTT`. Vous pouvez aussi
-joindre une transcription en texte libre (`.txt`).
+joindre une transcription en texte libre (`.txt`), ou [l'export Markdown de Transcripts](#retrouver-la-bonne-réunion)
+(`.md`).
 
 ### Vérifier trois citations
 
