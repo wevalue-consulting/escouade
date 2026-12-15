@@ -12,7 +12,9 @@ import { de } from "@openbot/shared/elision";
 import {
   DEPOT_A_VERIFIER,
   DEPOT_CONTREDIT,
+  MAX_DEPOT_OCTETS,
   REFUS_DEPOT,
+  REFUS_DEPOT_AVANT_CARTE,
   REFUS_STOCKAGE,
 } from "@openbot/shared/lasuite-drive";
 import { productName } from "@openbot/shared/product-name";
@@ -141,21 +143,18 @@ const CURSOR_SCHEMA = {
 /** Le plus long JSON lu de Fichiers, et le plus long corps d'erreur : comme pour Docs. */
 const MAX_DRIVE_RESPONSE_CHARS = 2_000_000;
 
-/**
- * Le plus gros fichier déposé, en octets UTF-8 : un texte que le modèle écrit, pas une archive. Bien
- * au-dessous de ce que Fichiers accepte (`DATA_UPLOAD_MAX_MEMORY_SIZE`, 2 Go par défaut).
- */
-export const MAX_UPLOAD_BYTES = 1_000_000;
+/** Le plus gros fichier déposé, en octets UTF-8 (`MAX_DEPOT_OCTETS`, partagé avec l'app, #1606). */
+export const MAX_UPLOAD_BYTES = MAX_DEPOT_OCTETS;
 
 /** Le plus long nom de fichier : Fichiers garde 255 caractères de titre. */
-const MAX_FILENAME_LENGTH = 255;
+export const MAX_FILENAME_LENGTH = 255;
 
 /**
  * Les extensions qu'un dépôt peut porter, et le type annoncé au stockage objet. Des textes, que
  * Fichiers admet par défaut (`FILE_EXTENSIONS_ALLOWED`) et dont il reconnaît le type à l'analyse ; la
  * carte de validation les montre tels quels.
  */
-const UPLOAD_TYPES: Readonly<Record<string, string>> = Object.freeze({
+export const UPLOAD_TYPES: Readonly<Record<string, string>> = Object.freeze({
   ".md": "text/markdown",
   ".txt": "text/plain",
   ".csv": "text/csv",
@@ -911,18 +910,20 @@ function uploadRefusal(
   environment: Environment,
 ): string | null {
   const configuration = laSuiteDriveFor(environment);
+  // #1606 : des phrases partagées, que l'app dit à la personne dans sa langue.
   if (configuration && !configuration.storage) {
-    return "Putting files in Drive is closed on this deployment: its administrator has not named Drive's object storage (LASUITE_DRIVE_STORAGE_URL). Nothing was uploaded.";
+    return REFUS_DEPOT_AVANT_CARTE.ferme;
   }
   if (!uploadFileName(args.filename)) {
-    return `upload_file needs a file name of 1 to ${MAX_FILENAME_LENGTH} characters ending in ${Object.keys(UPLOAD_TYPES).join(", ")}. Nothing was uploaded.`;
+    return REFUS_DEPOT_AVANT_CARTE.nom;
   }
   if (typeof args.content !== "string" || args.content.trim() === "") {
-    return "upload_file needs some content: Drive does not keep an empty file. Nothing was uploaded.";
+    return REFUS_DEPOT_AVANT_CARTE.vide;
   }
   const bytes = Buffer.byteLength(args.content, "utf8");
   if (bytes > MAX_UPLOAD_BYTES) {
-    return `The content is too long for one file (${bytes} bytes, at most ${MAX_UPLOAD_BYTES}). Nothing was uploaded.`;
+    const { debut, fin } = REFUS_DEPOT_AVANT_CARTE.tropLong;
+    return `${debut}${bytes}${fin}`;
   }
   const folder = folderOf(args);
   if (folder === false) {
