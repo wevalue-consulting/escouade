@@ -1609,15 +1609,16 @@ Trois règles valent pour la carte d'un envoi reconnu :
     `[private value]` en entier, là où `main` gardait les huit lignes ; avec deux lignes, seules ces
     deux lignes sont prises. Ce passage de ligne en ligne demande les trois ensemble : la chaîne ou
     le bloc ouverts avant le nom, le signe dans la valeur, et des lignes qui commencent par un
-    opérateur. En une fois, il suffit des deux premiers, sans opérateur : la chaîne ou le crochet
-    que le signe emporté refermait restent ouverts, et le masque d'un nom de `main` lit alors une
-    valeur ouverte jusqu'à la fin du texte, comme il le fait seul pour `` `apikey=abc ”[ ``.
-    `` `apikey=|} ”[ `` suivi de lignes, avec ou sans opérateur, perd ainsi toutes ses lignes, que
-    `main` gardait. Rien n'y devient lisible, et le refus ne change pas : le texte portait déjà un
-    masque. Écarter ces valeurs dans le code laisserait lisible, comme sur `main`, tout mot de passe
-    qui porte un guillemet droit, une apostrophe ou une parenthèse, pour une forme que les bancs
-    ci-dessous ne produisent pas : aucun de leurs textes n'est masqué en entier. Des tests fixent
-    ces trois sorties.
+    opérateur. En une fois, sans opérateur, les deux premiers peuvent suffire : quand le masque d'un
+    nom de `main` lit alors la chaîne ou le crochet restés ouverts jusqu'à la fin du texte, comme il
+    le fait seul pour `` `apikey=abc ”[ `` : `` `apikey=|} ”[ `` suivi de lignes, avec ou sans
+    opérateur, perd ainsi toutes ses lignes, que `main` gardait. Sinon, les lignes restent comme sur
+    `main` : `echo "password: « a\" »` suivi de lignes sans opérateur les garde toutes. Rien n'y
+    devient lisible, et le refus ne change pas : le texte portait déjà un masque. Écarter ces
+    valeurs dans le code laisserait lisible, comme sur `main`, tout mot de passe qui porte un
+    guillemet droit, une apostrophe ou une parenthèse, pour une forme que les bancs ci-dessous ne
+    produisent pas : aucun de leurs textes n'est masqué en entier. Des tests fixent ces trois
+    sorties.
 
     Banc de hasard contre `main` (219faf3, dont `repere-secret.ts` n'a pas changé depuis), cinq
     graines (11 à 15), 268 000 textes distincts chacune de un à cinq morceaux, et trois graines (21
