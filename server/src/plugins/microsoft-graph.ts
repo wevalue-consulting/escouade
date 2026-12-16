@@ -1246,9 +1246,12 @@ export function freeSlots(
  * Fork Escouade (#40) : un PDF de OneDrive ou SharePoint se lit comme un PDF joint, par le même
  * lecteur isolé (`server/src/documents/pdf-text.ts`) et sous les mêmes plafonds : 8 Mo, 300 pages,
  * 20 secondes, 512 Mo de mémoire. La lecture se fait APRÈS le téléchargement, qui garde toutes ses
- * portes (Graph, puis SharePoint seulement, sans jeton) : aucun hôte nouveau. Le texte doit tenir
- * dans un résultat d'outil ({@link MAX_RESULT_CHARS}) : la lecture s'arrête avant, de quoi laisser
- * la place au nom et à la note de coupe, et le dit.
+ * portes (Graph, puis SharePoint seulement, sans jeton) : aucun hôte nouveau.
+ *
+ * Escouade (#1746) : c'est la part d'un appel, pas la fin de la lecture. Le PDF se lit jusqu'à la
+ * limite d'une pièce jointe (`MAX_EXTRACTED_CHARACTERS`), et chaque appel en rend au plus ce nombre
+ * de caractères, pour tenir dans un résultat d'outil ({@link MAX_RESULT_CHARS}) avec le nom et la
+ * note des pages sans texte ; la note de coupe dit d'où reprendre (`pdfPartResult`).
  */
 const PDF_RESULT_CHARACTERS = MAX_RESULT_CHARS - 1_000;
 
