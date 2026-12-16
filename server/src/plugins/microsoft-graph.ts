@@ -27,6 +27,7 @@ import {
   avecPartieAgenda,
   type EvenementAgenda,
   OUTLOOK_ANNULE,
+  type PersonneAgenda,
   OUTLOOK_PLUS_D_EVENEMENTS,
   outlookAffiche,
   outlookId,
@@ -950,19 +951,34 @@ function eventData(event: CalendarEvent): EvenementAgenda {
     e.debut = `${debut}Z`;
     e.fin = `${fin}Z`;
   }
-  if (subject)
-    e.objet = event.webLink
-      ? `[${markdownLinkText(subject)}](${event.webLink})`
-      : markdownLine(subject);
+  // L'objet et le lien à part : l'écran fait le lien lui-même, d'une adresse https vérifiée.
+  if (subject) e.objet = markdownText(subject);
+  if (event.webLink) e.lien = event.webLink;
   const location = cleanField(event.location?.displayName);
   if (location) e.lieu = markdownText(location);
-  if (event.organizer) e.organisateur = who(event.organizer);
+  if (event.organizer) e.organisateur = personneDe(event.organizer);
   if (event.showAs && AFFICHAGES_GRAPH.has(event.showAs))
     e.affichage = event.showAs as EvenementAgenda["affichage"];
   if (event.isCancelled) e.annule = true;
-  const attendees = (event.attendees ?? []).map(who);
+  const attendees = (event.attendees ?? []).map(personneDe);
   if (attendees.length > 0) e.invites = attendees;
   return e;
+}
+
+/**
+ * #1614 : une personne, comme {@link who} la lit, pour la partie structurée : le nom (échappé comme
+ * le texte), l'adresse seulement si elle est valide et inchangée (`adresseLue`), sinon illisible.
+ */
+function personneDe(recipient: Recipient | undefined): PersonneAgenda {
+  const rawName = recipient?.emailAddress?.name;
+  const rawAddress = recipient?.emailAddress?.address;
+  const name = rawName === rawAddress ? "" : cleanField(rawName);
+  const address = adresseLue(rawAddress);
+  const p: PersonneAgenda = {};
+  if (name && name !== address) p.nom = markdownText(name);
+  if (address) p.adresse = address;
+  else if (cleanField(rawAddress) || !p.nom) p.illisible = true;
+  return p;
 }
 
 /** Les identifiants gardés par l'audit : bornés, jamais vides. */

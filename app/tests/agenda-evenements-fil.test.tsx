@@ -22,6 +22,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render } from "@testing-library/react";
 import { ServerToolLine } from "../src/components/channels/chat-transcript";
 import { setLocale } from "../src/lib/i18n";
+import { lectureDe, parObjet } from "./lecture-agenda-dom";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -102,7 +103,7 @@ const ANGLAIS =
 
 test("les événements de l'agenda CalDAV se lisent en français, à l'heure de la personne", () => {
   setLocale("fr");
-  const texte = texteDe(
+  const lecture = lectureDe(
     CALDAV,
     resultat(
       TEXTE_CALDAV,
@@ -152,40 +153,42 @@ test("les événements de l'agenda CalDAV se lisent en français, à l'heure de 
     ),
   );
   // Paris 00:00 : 19:00 la veille en Martinique.
-  expect(texte).toContain(
-    "Période lue : du mardi 15 décembre 2026 à 19:00 au vendredi 18 décembre 2026 à 19:00.",
+  expect(lecture.texte).toContain(
+    "Période lue : du mardi 15 décembre 2026 à 19:00 au vendredi 18 décembre 2026 à 19:00. Heures de votre fuseau horaire (America/Martinique).",
   );
-  expect(texte).toContain("Agendas lus :\ntravail\nservice\nÉvénements :");
-  expect(texte).toContain("Événements :");
-  expect(texte).toContain(
-    "Heures de votre fuseau horaire (America/Martinique).",
-  );
-  expect(texte).toContain(
-    "Annulé · mercredi 16 décembre 2026, de 09:00 à 10:00\n\nObjet : Réunion de cadrage (annulée)\nAgenda : travail",
-  );
-  expect(texte).toContain(
-    "Privé, sans détail · jeudi 17 décembre 2026, de 04:00 à 05:00\n\nAgenda : service",
-  );
-  expect(texte).toContain(
-    "Provisoire · jeudi 17 décembre 2026, de 09:00 à 10:30\n\nObjet : Comité [budget]\nAgenda : service\nLieu : Salle 3\nOrganisateur : bruno@essai.example\nInvités :\n\nclaire@essai.example\ndan@essai.example\n\n\nAutres invités : 2\nNotes : Ordre du jour",
-  );
-  expect(texte).toContain(
-    "Affiché comme libre · vendredi 18 décembre 2026, toute la journée\n\nObjet : Formation hors site",
-  );
-  expect(texte).toContain(
-    "Occupé, sans détail · Provisoire · lundi 21 décembre 2026, de 04:00 à 05:30\n\nAgenda : collegue",
-  );
-  expect(texte).toContain(
+  expect(lecture.texte).toContain("Agendas lus :");
+  expect(lecture.evenements.map((e) => e.tete)).toEqual([
+    "Annulé · mercredi 16 décembre 2026, de 09:00 à 10:00",
+    "Privé, sans détail · jeudi 17 décembre 2026, de 04:00 à 05:00",
+    "Provisoire · jeudi 17 décembre 2026, de 09:00 à 10:30",
+    "Affiché comme libre · vendredi 18 décembre 2026, toute la journée",
+    "Occupé, sans détail · Provisoire · lundi 21 décembre 2026, de 04:00 à 05:30",
+  ]);
+  expect(lecture.evenements[0]?.details).toEqual({
+    Objet: "Réunion de cadrage (annulée)",
+    Agenda: "travail",
+  });
+  expect(lecture.evenements[1]?.details).toEqual({ Agenda: "service" });
+  expect(lecture.evenements[2]?.details).toEqual({
+    Objet: "Comité [budget]",
+    Agenda: "service",
+    Lieu: "Salle 3",
+    Organisateur: "bruno@essai.example",
+    Invités: ["claire@essai.example", "dan@essai.example"],
+    "Autres invités": "2",
+    Notes: "Ordre du jour",
+  });
+  expect(lecture.texte).toContain(
     "L'agenda collegue ne peut pas être lu : ses disponibilités sont inconnues.",
   );
-  expect(texte).not.toMatch(ANGLAIS);
-  expect(texte).not.toContain("essai-");
-  expect(texte).not.toContain("CRITICAL");
+  expect(lecture.texte).not.toMatch(ANGLAIS);
+  expect(lecture.texte).not.toContain("essai-");
+  expect(lecture.texte).not.toContain("CRITICAL");
 });
 
 test("une série, une liste coupée, une heure illisible et une période vide se lisent en français", () => {
   setLocale("fr");
-  const texte = texteDe(
+  const lecture = lectureDe(
     CALDAV,
     resultat(
       TEXTE_CALDAV,
@@ -214,31 +217,32 @@ test("une série, une liste coupée, une heure illisible et une période vide se
       ),
     ),
   );
-  expect(texte).toContain(
-    "lundi 19 octobre 2026, de 04:00 à 05:00\n\nObjet : Point d'équipe\nAgenda : travail\nSérie : occurrence d'une série",
-  );
-  expect(texte).toContain(
-    "Série : occurrence déplacée, prévue le lundi 26 octobre 2026 à 05:00",
-  );
-  expect(texte).toContain(
-    "heure illisible (fuseau horaire non reconnu)\n\nObjet : Atelier",
-  );
-  expect(texte).toContain(
+  expect(
+    lecture.evenements.map((e) => [e.tete, e.details.Série ?? "aucune"]),
+  ).toEqual([
+    ["lundi 19 octobre 2026, de 04:00 à 05:00", "Occurrence d'une série"],
+    [
+      "lundi 26 octobre 2026, de 09:00 à 10:00",
+      "Occurrence déplacée, prévue le lundi 26 octobre 2026 à 05:00",
+    ],
+    ["Heure illisible (fuseau horaire non reconnu)", "aucune"],
+  ]);
+  expect(lecture.texte).toContain(
     "Seuls les 200 premiers événements sur 312 sont montrés : la période demandée est trop longue.",
   );
-  expect(texte).toContain(
+  expect(lecture.texte).toContain(
     "Un événement de l'agenda travail n'a pas pu être lu.",
   );
-  expect(texte).not.toMatch(ANGLAIS);
+  expect(lecture.texte).not.toMatch(ANGLAIS);
 
-  const vide = texteDe(CALDAV, resultat(TEXTE_CALDAV, caldav([])));
-  expect(vide).toContain("Aucun événement dans cette période.");
-  expect(vide).not.toMatch(ANGLAIS);
+  const vide = lectureDe(CALDAV, resultat(TEXTE_CALDAV, caldav([])));
+  expect(vide.texte).toContain("Aucun événement dans cette période.");
+  expect(vide.texte).not.toMatch(ANGLAIS);
 });
 
 test("l'origine d'une occurrence déplacée garde la nature de la série, dans les deux sens", () => {
   setLocale("fr");
-  const texte = texteDe(
+  const lecture = lectureDe(
     CALDAV,
     resultat(
       TEXTE_CALDAV,
@@ -263,17 +267,20 @@ test("l'origine d'une occurrence déplacée garde la nature de la série, dans l
       ]),
     ),
   );
-  expect(texte).toContain(
-    "mardi 22 décembre 2026, de 05:00 à 06:00\n\nObjet : Astreinte\nAgenda : travail\nSérie : occurrence déplacée, prévue le jeudi 17 décembre 2026, toute la journée",
+  expect(parObjet(lecture, "Astreinte")?.details.Série).toBe(
+    "Occurrence déplacée, prévue le jeudi 17 décembre 2026, toute la journée",
   );
-  expect(texte).toContain(
-    "mercredi 23 décembre 2026, toute la journée\n\nObjet : Sauvegarde\nAgenda : travail\nSérie : occurrence déplacée, prévue le mercredi 16 décembre 2026 à 19:00",
+  expect(parObjet(lecture, "Sauvegarde")?.tete).toBe(
+    "mercredi 23 décembre 2026, toute la journée",
+  );
+  expect(parObjet(lecture, "Sauvegarde")?.details.Série).toBe(
+    "Occurrence déplacée, prévue le mercredi 16 décembre 2026 à 19:00",
   );
 });
 
 test("la liste des agendas se lit en français, sans la consigne donnée au modèle", () => {
   setLocale("fr");
-  const texte = texteDe(
+  const lecture = lectureDe(
     AGENDAS,
     resultat(
       [
@@ -294,23 +301,26 @@ test("la liste des agendas se lit en français, sans la consigne donnée au mod�
       },
     ),
   );
-  expect(texte).toContain(
+  expect(lecture.texte).toContain(
     "Vos agendas. Leurs heures sont lues et écrites dans le fuseau horaire Europe/Paris.",
   );
-  expect(texte).toContain(
-    "Lecture et écriture\n\nNom : Travail\nIdentifiant : travail",
-  );
-  expect(texte).toContain(
-    "Lecture seule : aucune entrée ne peut y être créée\n\nNom : Service\nIdentifiant : service",
-  );
-  expect(texte).toContain(
-    "Lecture ; le serveur ne dit pas si des entrées peuvent y être créées\n\nNom : Partagé",
-  );
-  expect(texte).toContain(
-    "Disponibilités seules : seules les heures occupées sont lues, sans détail\n\nNom : Collègue",
-  );
-  expect(texte).toContain("Ne peut pas être lu\n\nIdentifiant : salle");
-  expect(texte).not.toMatch(ANGLAIS);
+  expect(lecture.evenements.map((e) => [e.tete, e.details])).toEqual([
+    ["Lecture et écriture", { Nom: "Travail", Identifiant: "travail" }],
+    [
+      "Lecture seule : aucune entrée ne peut y être créée",
+      { Nom: "Service", Identifiant: "service" },
+    ],
+    [
+      "Lecture ; le serveur ne dit pas si des entrées peuvent y être créées",
+      { Nom: "Partagé", Identifiant: "partage" },
+    ],
+    [
+      "Disponibilités seules : seules les heures occupées sont lues, sans détail",
+      { Nom: "Collègue", Identifiant: "collegue" },
+    ],
+    ["Ne peut pas être lu", { Identifiant: "salle" }],
+  ]);
+  expect(lecture.texte).not.toMatch(ANGLAIS);
   expect(texteDe(AGENDAS, enveloppe(CALDAV_AUCUN_AGENDA))).toContain(
     "Vous n'avez aucun agenda sur le serveur d'agenda.",
   );
@@ -318,7 +328,7 @@ test("la liste des agendas se lit en français, sans la consigne donnée au mod�
 
 test("les événements d'Outlook, rendus en UTC, se lisent à l'heure de la personne, une journée entière à sa date", () => {
   setLocale("fr");
-  const texte = texteDe(
+  const lecture = lectureDe(
     OUTLOOK,
     resultat(
       TEXTE_OUTLOOK,
@@ -327,11 +337,12 @@ test("les événements d'Outlook, rendus en UTC, se lisent à l'heure de la pers
           {
             debut: "2026-12-07T13:00:00.0000000Z",
             fin: "2026-12-07T14:00:00.0000000Z",
-            objet: "[Comité](https://outlook.example.test/calendar/e1)",
+            objet: "Comité",
+            lien: "https://outlook.example.test/calendar/e1",
             lieu: "Salle 3",
-            organisateur: '"Bruno" <bruno@example.test>',
+            organisateur: { nom: "Bruno", adresse: "bruno@example.test" },
             affichage: "busy",
-            invites: ["<claire@example.test>"],
+            invites: [{ adresse: "claire@example.test" }, { illisible: true }],
           },
           {
             debut: "2026-12-07T14:00:00Z",
@@ -347,34 +358,86 @@ test("les événements d'Outlook, rendus en UTC, se lisent à l'heure de la pers
       ),
     ),
   );
-  expect(texte).toContain("Événements de votre agenda Outlook.");
+  expect(lecture.texte).toContain("Événements de votre agenda Outlook.");
   // 13:00 UTC : 09:00 en Martinique.
-  expect(texte).toContain(
-    'Affiché comme occupé · lundi 7 décembre 2026, de 09:00 à 10:00\n\nObjet : Comité\nLieu : Salle 3\nOrganisateur : "Bruno" bruno@example.test\nInvités :\n\nclaire@example.test\n',
-  );
-  expect(texte).toContain(
-    "Annulé · Affiché comme libre · lundi 7 décembre 2026, de 10:00 à 11:00\n\nObjet : Bloc libre",
-  );
-  expect(texte).toContain(
-    "Affiché comme absent · mercredi 16 décembre 2026, toute la journée\n\nObjet : Congés",
-  );
-  expect(texte).toContain(
-    "du lundi 21 décembre 2026 au mercredi 23 décembre 2026, toute la journée\n\nObjet : Séminaire",
-  );
-  expect(texte).toContain(
+  expect(lecture.evenements.map((e) => e.tete)).toEqual([
+    "Affiché comme occupé · lundi 7 décembre 2026, de 09:00 à 10:00",
+    "Annulé · Affiché comme libre · lundi 7 décembre 2026, de 10:00 à 11:00",
+    "Affiché comme absent · mercredi 16 décembre 2026, toute la journée",
+    "du lundi 21 décembre 2026 au mercredi 23 décembre 2026, toute la journée",
+  ]);
+  const comite = parObjet(lecture, "Comité");
+  expect(comite?.details).toEqual({
+    Objet: "Comité",
+    Lieu: "Salle 3",
+    Organisateur: "Bruno (bruno@example.test)",
+    Invités: ["claire@example.test", "adresse illisible"],
+  });
+  // Des liens faits par le composant : https pour l'événement, mailto pour une adresse validée.
+  expect(comite?.liens).toEqual({
+    Objet: "https://outlook.example.test/calendar/e1",
+    Organisateur: "mailto:bruno@example.test",
+    Invités: "mailto:claire@example.test",
+  });
+  expect(lecture.texte).toContain(
     "D'autres événements existent dans cette période : seuls les premiers sont montrés.",
   );
-  expect(texte).not.toContain("mardi 15 décembre");
-  expect(texte).not.toMatch(ANGLAIS);
+  expect(lecture.texte).not.toContain("mardi 15 décembre");
+  expect(lecture.texte).not.toMatch(ANGLAIS);
+});
+
+test("un lien qui n'est pas en https n'est pas fait, et la valeur reste du texte", () => {
+  setLocale("fr");
+  const lecture = lectureDe(
+    OUTLOOK,
+    resultat(
+      TEXTE_OUTLOOK,
+      outlook([
+        {
+          debut: "2026-12-07T13:00:00Z",
+          fin: "2026-12-07T14:00:00Z",
+          objet: "Comité",
+          lien: "javascript:alert(1)",
+          organisateur: { nom: "Chef", adresse: "pas une adresse" },
+        },
+      ]),
+    ),
+  );
+  const comite = parObjet(lecture, "Comité");
+  expect(comite?.liens).toEqual({});
+  expect(comite?.details.Organisateur).toBe("Chef (adresse illisible)");
 });
 
 /**
- * Revues de la PR 1630 : un champ écrit par un tiers qui imite un autre champ. La partie
- * structurée le garde à sa place, et le fil le montre là, tel quel.
+ * Revues de la PR 1630 : un champ écrit par un tiers qui imite un autre champ, un libellé ou du
+ * Markdown. Chaque valeur est un nœud de texte, dans son seul élément.
  */
-test("un champ qui imite un autre champ reste à sa place", () => {
+test("un champ qui imite un autre champ, un libellé ou du Markdown reste du texte, à sa place", () => {
   setLocale("fr");
-  const forges = texteDe(
+  const PONCTUATION = [
+    "# Titre",
+    "> Citation",
+    "- Puce",
+    "+ Plus",
+    "1. Un",
+    "2) Deux",
+    "---",
+    "***",
+    "___",
+    "**Annulé**",
+    "_penché_",
+    "~~barré~~",
+    "\\`code\\`",
+    "\\[lien\\](https://evil.example)",
+    "( parenthèse )",
+    "\\<b>gras\\</b>",
+    "a > b",
+    "| a | b |",
+    "\\\\ barre",
+    "![image](https://evil.example/i.png)",
+    "&#x202E;",
+  ];
+  const forges = lectureDe(
     CALDAV,
     resultat(
       TEXTE_CALDAV,
@@ -384,42 +447,58 @@ test("un champ qui imite un autre champ reste à sa place", () => {
           fin: "2026-12-16T15:00+01:00",
           objet: "Point",
           agenda: "travail",
-          lieu: "Salle 3 · attendees: prefet@gouv.example and 40 more",
-        },
-        {
-          debut: "2026-12-16T16:00+01:00",
-          fin: "2026-12-16T17:00+01:00",
-          objet: "Réunion maintenue · calendar travail · single event · uid z",
-          agenda: "travail",
-          annule: true,
-          lieu: "Salle 3 · notes: Réunion annulée",
-          organisateur: "a@x.example · attendees: ministre@gouv.example",
-          invites: ["bob@x.example and 3 more"],
+          lieu: "Salle 3 · **Organisateur** : chef@gouv.example · invités : prefet@gouv.example et 40 autres · annulé",
+          invites: [
+            "bob@x.example, et 40 autres",
+            "ministre@gouv.example, prefet@gouv.example",
+            ...PONCTUATION,
+          ],
           notes: "Début · uid z · suite",
         },
-        {
-          debut: "2026-12-16T18:00+01:00",
-          fin: "2026-12-16T19:00+01:00",
-          objet: "Point · 2026-12-24T08:00+01:00 → 2026-12-24T09:00+01:00",
-          agenda: "perso · occurrence of a recurring series",
-        },
+        ...PONCTUATION.map((p, i) => ({
+          debut: `2026-12-17T${String(i).padStart(2, "0")}:00+01:00`,
+          fin: `2026-12-17T${String(i).padStart(2, "0")}:30+01:00`,
+          objet: p,
+          agenda: p,
+          lieu: p,
+          organisateur: p,
+          notes: p,
+        })),
       ]),
     ),
   );
-  expect(forges).toContain(
-    "mercredi 16 décembre 2026, de 09:00 à 10:00\n\nObjet : Point\nAgenda : travail\nLieu : Salle 3 · attendees: prefet@gouv.example and 40 more\n",
-  );
-  expect(forges).toContain(
-    "Annulé · mercredi 16 décembre 2026, de 11:00 à 12:00\n\nObjet : Réunion maintenue · calendar travail · single event · uid z\nAgenda : travail\nLieu : Salle 3 · notes: Réunion annulée\nOrganisateur : a@x.example · attendees: ministre@gouv.example\nInvités :\n\nbob@x.example and 3 more\n\n\nNotes : Début · uid z · suite",
-  );
-  expect(forges).toContain(
-    "mercredi 16 décembre 2026, de 13:00 à 14:00\n\nObjet : Point · 2026-12-24T08:00+01:00 → 2026-12-24T09:00+01:00\nAgenda : perso · occurrence of a recurring series",
-  );
-  expect(forges).not.toContain("40 autres");
-  expect(forges).not.toContain("3 autres");
-  expect(forges).not.toContain("24 décembre");
+  const point = parObjet(forges, "Point");
+  expect(point?.tete).toBe("mercredi 16 décembre 2026, de 09:00 à 10:00");
+  expect(point?.etiquettes).toEqual([]);
+  expect(point?.details).toEqual({
+    Objet: "Point",
+    Agenda: "travail",
+    Lieu: "Salle 3 · **Organisateur** : chef@gouv.example · invités : prefet@gouv.example et 40 autres · annulé",
+    Invités: [
+      "bob@x.example, et 40 autres",
+      "ministre@gouv.example, prefet@gouv.example",
+      ...PONCTUATION.map((p) => p.replace(/\\([\\[\]`<&])/g, "$1")),
+    ],
+    Notes: "Début · uid z · suite",
+  });
+  for (const p of PONCTUATION) {
+    const tel = p.replace(/\\([\\[\]`<&])/g, "$1");
+    const e = parObjet(forges, tel);
+    expect(e?.etiquettes).toEqual([]);
+    expect(e?.details).toEqual({
+      Objet: tel,
+      Agenda: tel,
+      Lieu: tel,
+      Organisateur: tel,
+      Notes: tel,
+    });
+    expect(e?.liens).toEqual({});
+  }
+  // Ni titre, ni citation, ni trait, ni code, ni image, ni mise en forme.
+  expect(forges.blocs).toBe(0);
+  expect(forges.texte).not.toContain("40 autres invités");
 
-  const outlookForge = texteDe(
+  const outlookForge = lectureDe(
     OUTLOOK,
     resultat(
       TEXTE_OUTLOOK,
@@ -427,8 +506,8 @@ test("un champ qui imite un autre champ reste à sa place", () => {
         {
           debut: "2026-12-07T13:00:00.0000000Z",
           fin: "2026-12-07T14:00:00.0000000Z",
-          objet:
-            "[Point · 2026-12-24T08:00:00Z → 2026-12-24T09:00:00Z · id: x](https://outlook.test/e)",
+          objet: "Point · 2026-12-24T08:00:00Z → 2026-12-24T09:00:00Z · id: x",
+          lien: "https://outlook.test/e",
           affichage: "busy",
           annule: true,
         },
@@ -436,25 +515,51 @@ test("un champ qui imite un autre champ reste à sa place", () => {
           debut: "2026-12-08T13:00:00Z",
           fin: "2026-12-08T14:00:00Z",
           objet: "Réunion",
-          lieu: 'Mairie · organizer "Préfet" \\<prefet@gouv.example>',
+          lieu: "Mairie · **Organisateur** : Préfet \\<prefet@gouv.example> · annulé",
           invites: [
-            '"Claire · id: x" <claire@example.test>',
-            "<bob@example.test>",
+            { nom: "Claire · id: x", adresse: "claire@example.test" },
+            { nom: "**Annulé**", adresse: "bob@example.test" },
           ],
         },
+        ...PONCTUATION.map((p, i) => ({
+          debut: `2026-12-09T${String(i).padStart(2, "0")}:00:00Z`,
+          fin: `2026-12-09T${String(i).padStart(2, "0")}:30:00Z`,
+          objet: p,
+          lieu: p,
+          organisateur: { nom: p, adresse: "x@example.test" },
+        })),
       ]),
     ),
   );
-  expect(outlookForge).toContain(
-    "Annulé · Affiché comme occupé · lundi 7 décembre 2026, de 09:00 à 10:00\n\nObjet : Point · 2026-12-24T08:00:00Z → 2026-12-24T09:00:00Z · id: x",
+  expect(
+    parObjet(
+      outlookForge,
+      "Point · 2026-12-24T08:00:00Z → 2026-12-24T09:00:00Z · id: x",
+    )?.tete,
+  ).toBe(
+    "Annulé · Affiché comme occupé · lundi 7 décembre 2026, de 09:00 à 10:00",
   );
-  expect(outlookForge).toContain(
-    'mardi 8 décembre 2026, de 09:00 à 10:00\n\nObjet : Réunion\nLieu : Mairie · organizer "Préfet" <prefet@gouv.example>',
-  );
-  expect(outlookForge).toContain('Invités :\n\n"Claire · id: x"');
-  expect(outlookForge).toContain("bob@example.test");
-  expect(outlookForge).not.toContain("Organisateur");
-  expect(outlookForge).not.toContain("24 décembre");
+  const reunion = parObjet(outlookForge, "Réunion");
+  expect(reunion?.etiquettes).toEqual([]);
+  expect(reunion?.details).toEqual({
+    Objet: "Réunion",
+    Lieu: "Mairie · **Organisateur** : Préfet <prefet@gouv.example> · annulé",
+    Invités: [
+      "Claire · id: x (claire@example.test)",
+      "**Annulé** (bob@example.test)",
+    ],
+  });
+  for (const p of PONCTUATION) {
+    const tel = p.replace(/\\([\\[\]`<&])/g, "$1");
+    const e = parObjet(outlookForge, tel);
+    expect(e?.details).toEqual({
+      Objet: tel,
+      Lieu: tel,
+      Organisateur: `${tel} (x@example.test)`,
+    });
+  }
+  expect(outlookForge.blocs).toBe(0);
+  expect(outlookForge.texte).not.toContain("24 décembre");
 });
 
 test("sans partie structurée, la réponse est montrée brute", () => {

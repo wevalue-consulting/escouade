@@ -15,8 +15,8 @@ import {
   type EvenementsLus,
   type ManqueAgenda,
   type MomentAgenda,
+  type PersonneAgenda,
   partieAgendaDuResultat,
-  SEPARATEUR,
 } from "@openbot/shared/agenda-evenements";
 import { intlLocale, locale } from "../i18n";
 import {
@@ -32,16 +32,16 @@ import { forme, TROU, texteDuConnecteur } from "./agenda-ecriture";
  * #1614 : le résultat de `list_events` (agenda CalDAV et Outlook) et de `list_calendars` (agenda
  * CalDAV), dit à la personne.
  *
- * Le connecteur écrit ce résultat pour le collègue IA, en anglais : des heures ISO, celles d'Outlook
- * en UTC, et, pour un agenda en lecture seule, une consigne au modèle. Le fil ne relit pas ce texte :
- * relire par motifs une ligne dont un tiers écrit des champs (objet, lieu, notes, invités) laisse ce
- * tiers imiter un autre champ (revues de la PR 1630). Il lit la partie structurée que le connecteur
- * écrit en dernière ligne (`shared/agenda-evenements.ts`), où chaque champ est à sa place, et la dit
- * en français, aux heures du fuseau de la personne. Sans elle (une conversation d'avant, une ligne
- * absente ou d'une autre forme), il montre la réponse brute.
+ * Le connecteur écrit ce résultat pour le collègue IA, en anglais. Le fil ne relit pas ce texte : il
+ * lit la partie structurée que le connecteur écrit en dernière ligne (`shared/agenda-evenements.ts`),
+ * où chaque champ écrit par un tiers est à sa place. Il n'en fait pas de Markdown (revues de la PR
+ * 1630) : il en fait une vue, que le composant `LectureAgenda`
+ * (`components/channels/lecture-agenda.tsx`) rend en éléments, chaque valeur d'un tiers en texte,
+ * jamais interprété. Sans partie structurée (une conversation d'avant, une ligne absente ou d'une
+ * autre forme), le fil montre la réponse brute.
  *
- * Seuls les refus avant toute lecture, écrits par le connecteur sans champ d'un tiers, sont encore
- * reconnus à leur texte (`shared/agenda-creneaux.ts`, `shared/agenda-evenements.ts`).
+ * Seuls les refus avant toute lecture, écrits par le connecteur, sont encore reconnus à leur texte,
+ * et montrés en texte brut (`evenementsPourPersonne`).
  */
 
 const CALDAV_EVENEMENTS = "mcp__agenda__list_events";
@@ -55,6 +55,75 @@ export function estUneLectureAgenda(name: string): boolean {
     name === CALDAV_AGENDAS ||
     name === OUTLOOK_EVENEMENTS
   );
+}
+
+/** Ce que `markdownText` du serveur échappe, une fois : la valeur telle que le tiers l'a écrite. */
+export const sansEchappement = (texte: string) =>
+  texte.replace(/\\([\\[\]`<&])/g, "$1");
+
+// ---------------------------------------------------------------------------------------------
+// La vue : rien que du texte, et des liens dont l'adresse est vérifiée ici.
+// ---------------------------------------------------------------------------------------------
+
+/** Une valeur : du texte, et un lien si l'adresse est vérifiée (https, ou `mailto:` d'une adresse). */
+export type ValeurVue = { texte: string; lien?: string };
+
+/** Un détail sous son libellé : une valeur, ou une liste de valeurs (des invités). */
+export type DetailVue = readonly [
+  libelle: string,
+  valeur: ValeurVue | readonly ValeurVue[] | undefined,
+];
+
+/**
+ * Un élément d'une liste du fil : en tête, des étiquettes et un titre écrits par le fil ; dessous,
+ * des détails. #1665 : la même vue sert aux créneaux libres (`ElementDetaille`).
+ */
+export type ElementVue = {
+  etiquettes: readonly string[];
+  tete: string;
+  details: readonly DetailVue[];
+};
+
+export type LectureVue =
+  | {
+      genre: "evenements";
+      entete: string;
+      agendasLus?: readonly string[];
+      elements: readonly ElementVue[];
+      vide?: string;
+      notes: readonly string[];
+    }
+  | { genre: "agendas"; entete: string; elements: readonly ElementVue[] };
+
+const texte = (v: string | undefined): ValeurVue | undefined =>
+  v ? { texte: sansEchappement(v) } : undefined;
+
+/** Un lien https, ou rien : jamais une autre adresse. */
+function https(adresse: string | undefined): string | undefined {
+  if (!adresse) return;
+  try {
+    const url = new URL(adresse);
+    return url.protocol === "https:" && !url.username && !url.password
+      ? url.href
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Une adresse de courriel simple, que le connecteur a déjà validée : un lien `mailto:`. */
+const ADRESSE =
+  /^[^\s@<>"'()[\]\\,;:]+@[^\s@<>"'()[\]\\,;:]+\.[^\s@<>"'()[\]\\,;:]+$/;
+
+function personne(p: string | PersonneAgenda): ValeurVue {
+  if (typeof p === "string") return { texte: sansEchappement(p) };
+  const nom = p.nom ? sansEchappement(p.nom) : undefined;
+  if (p.adresse && ADRESSE.test(p.adresse))
+    return {
+      texte: nom ? `${nom} (${p.adresse})` : p.adresse,
+      lien: `mailto:${p.adresse}`,
+    };
+  return { texte: nom ? `${nom} (adresse illisible)` : "adresse illisible" };
 }
 
 /** `2026-12-07T09:00:00.0000000Z` : Graph donne jusqu'à sept décimales, `Date` en lit trois. */
@@ -106,55 +175,9 @@ const AFFICHAGES: Record<AffichageAgenda, string> = {
   unavailable: "Indisponible",
 };
 
-/** Une valeur sur une seule ligne : un saut de ligne n'ouvre pas d'élément à elle. */
-const surUneLigne = (valeur: string) => valeur.replace(/\s*[\r\n]+\s*/g, " ");
-
-/**
- * Un élément d'une liste du fil, en Markdown : sa tête, écrite par le fil, puis ses détails, un par
- * ligne, chacun sous son libellé en gras (revues de la PR 1630). Une valeur écrite par un tiers
- * reste dans son seul élément : elle n'y est jamais mise bout à bout avec un autre champ, ni avec
- * un texte du fil. Une liste de valeurs (des invités) donne un sous-élément par valeur, jamais une
- * jonction par virgules qu'une valeur pourrait imiter. Un lieu « Salle 3 · organisé par … · annulé »
- * se lit donc sous « Lieu », et un invité « bob@x.example, et 40 autres » reste un seul invité.
- *
- * #1665 : à réutiliser pour les créneaux libres. Une valeur absente ou une liste vide est sautée.
- */
-export function elementDetaille(
-  tete: string,
-  details: readonly (readonly [
-    libelle: string,
-    valeur: string | readonly string[] | undefined,
-  ])[],
-): string {
-  return [
-    `- ${tete}`,
-    ...details.flatMap(([libelle, valeur]) => {
-      if (valeur === undefined || valeur.length === 0) return [];
-      if (typeof valeur === "string")
-        return [`  - **${libelle}** : ${surUneLigne(valeur)}`];
-      return [
-        `  - **${libelle}** :`,
-        ...valeur.map((v) => `    - ${surUneLigne(v)}`),
-      ];
-    }),
-  ].join("\n");
-}
-
-/**
- * Ce que le Markdown d'une valeur CalDAV mettrait en forme et que le connecteur n'échappe pas
- * (`markdown-link.ts` laisse `*`, `_` et `~`) : un objet `**Annulé**` ne prend pas le style des
- * étiquettes de tête. Les valeurs d'Outlook ne passent pas ici : un objet y est un lien du
- * connecteur, et une adresse un lien automatique, que l'échappement casserait.
- */
-const sansMiseEnForme = (valeur: string) => valeur.replace(/[*_~]/g, "\\$&");
-
-/** Un événement : son moment et ses étiquettes en tête, puis ses détails. */
-function evenementDit(
-  e: EvenementAgenda,
-  echapper: (valeur: string) => string,
-): string | undefined {
+function evenementVu(e: EvenementAgenda): ElementVue | undefined {
   const quand = e.heureIllisible
-    ? "heure illisible (fuseau horaire non reconnu)"
+    ? "Heure illisible (fuseau horaire non reconnu)"
     : momentDit(e);
   if (!quand) return;
   let serie: string | undefined;
@@ -162,30 +185,37 @@ function evenementDit(
     if (e.deplaceDe) {
       const origine = momentDit(e.deplaceDe);
       if (!origine) return;
-      serie = `occurrence déplacée, prévue le ${origine}`;
-    } else serie = "occurrence d'une série";
+      serie = `Occurrence déplacée, prévue le ${origine}`;
+    } else serie = "Occurrence d'une série";
   }
-  const etiquettes = [
-    e.annule ? "Annulé" : undefined,
-    e.prive ? "Privé, sans détail" : undefined,
-    e.occupeSansDetail ? "Occupé, sans détail" : undefined,
-    e.affichage ? AFFICHAGES[e.affichage] : undefined,
-  ].filter((x): x is string => !!x);
-  const valeur = (v: string | undefined) => (v ? echapper(v) : undefined);
-  return elementDetaille(
-    [...etiquettes.map((x) => `**${x}**`), quand].join(SEPARATEUR),
-    [
-      ["Objet", valeur(e.objet)],
-      ["Agenda", valeur(e.agenda)],
-      ["Série", serie],
-      ["Lieu", valeur(e.lieu)],
-      ["Organisateur", valeur(e.organisateur)],
-      ["Invités", e.invites?.map(echapper)],
+  const objet = texte(e.objet);
+  const lien = https(e.lien);
+  return {
+    etiquettes: [
+      e.annule ? "Annulé" : undefined,
+      e.prive ? "Privé, sans détail" : undefined,
+      e.occupeSansDetail ? "Occupé, sans détail" : undefined,
+      e.affichage ? AFFICHAGES[e.affichage] : undefined,
+    ].filter((x): x is string => !!x),
+    tete: quand,
+    details: [
+      ["Objet", objet && lien ? { ...objet, lien } : objet],
+      ["Agenda", texte(e.agenda)],
+      ["Série", serie ? { texte: serie } : undefined],
+      ["Lieu", texte(e.lieu)],
+      [
+        "Organisateur",
+        e.organisateur === undefined ? undefined : personne(e.organisateur),
+      ],
+      ["Invités", e.invites?.map(personne)],
       // Écrit par le fil, dans son propre détail : jamais à la suite d'une valeur.
-      ["Autres invités", e.invitesEnPlus ? String(e.invitesEnPlus) : undefined],
-      ["Notes", valeur(e.notes)],
+      [
+        "Autres invités",
+        e.invitesEnPlus ? { texte: String(e.invitesEnPlus) } : undefined,
+      ],
+      ["Notes", texte(e.notes)],
     ],
-  );
+  };
 }
 
 const MANQUES: Record<ManqueAgenda["cause"], (agenda: string) => string> = {
@@ -198,58 +228,50 @@ const MANQUES: Record<ManqueAgenda["cause"], (agenda: string) => string> = {
     `L'agenda ${a} ne peut pas être lu : ses disponibilités sont inconnues.`,
 };
 
-function evenementsDits(
+function evenementsVus(
   lus: EvenementsLus,
   outlook: boolean,
-): string | undefined {
-  let tete: string;
-  const echapper = outlook ? (v: string) => v : sansMiseEnForme;
+): LectureVue | undefined {
+  let entete: string;
   if (outlook)
-    tete = `Événements de votre agenda Outlook. ${heuresDeLaPersonne()}`;
+    entete = `Événements de votre agenda Outlook. ${heuresDeLaPersonne()}`;
   else {
     const periode = lus.periode && momentDit(lus.periode);
     if (!periode || !lus.agendas) return;
-    // Les agendas lus, un par élément.
-    tete = [
-      `Période lue : ${periode}. ${heuresDeLaPersonne()}`,
-      "",
-      "Agendas lus :",
-      "",
-      ...lus.agendas.map((a) => `- ${surUneLigne(sansMiseEnForme(a))}`),
-      // Un paragraphe entre les deux listes, pour qu'elles ne se fondent pas en une seule.
-      "",
-      "Événements :",
-    ].join("\n");
+    entete = `Période lue : ${periode}. ${heuresDeLaPersonne()}`;
   }
-  const dits = lus.liste.map((e) => evenementDit(e, echapper));
-  if (!dits.every((d): d is string => d !== undefined)) return;
-  const notes = [
-    ...(lus.coupe
-      ? [
-          `Seuls les ${lus.coupe.montres} premiers événements sur ${lus.coupe.total} sont montrés : la période demandée est trop longue.`,
-        ]
-      : []),
-    ...(lus.plus
-      ? [
-          "D'autres événements existent dans cette période : seuls les premiers sont montrés.",
-        ]
-      : []),
-    ...(lus.manques ?? []).map((m) =>
-      MANQUES[m.cause](sansMiseEnForme(m.agenda)),
-    ),
-  ];
-  return [
-    tete,
-    "",
-    ...(dits.length
-      ? dits
-      : [
-          lus.manques?.length
+  const elements = lus.liste.map(evenementVu);
+  if (!elements.every((e): e is ElementVue => e !== undefined)) return;
+  return {
+    genre: "evenements",
+    entete,
+    ...(outlook
+      ? {}
+      : { agendasLus: (lus.agendas ?? []).map(sansEchappement) }),
+    elements,
+    ...(elements.length
+      ? {}
+      : {
+          vide: lus.manques?.length
             ? "Aucun événement dans ce qui a pu être lu : voir les notes ci-dessous."
             : "Aucun événement dans cette période.",
-        ]),
-    ...(notes.length ? ["", ...notes] : []),
-  ].join("\n");
+        }),
+    notes: [
+      ...(lus.coupe
+        ? [
+            `Seuls les ${lus.coupe.montres} premiers événements sur ${lus.coupe.total} sont montrés : la période demandée est trop longue.`,
+          ]
+        : []),
+      ...(lus.plus
+        ? [
+            "D'autres événements existent dans cette période : seuls les premiers sont montrés.",
+          ]
+        : []),
+      ...(lus.manques ?? []).map((m) =>
+        MANQUES[m.cause](sansEchappement(m.agenda)),
+      ),
+    ],
+  };
 }
 
 const DROITS: Record<DroitsAgenda, string> = {
@@ -262,21 +284,41 @@ const DROITS: Record<DroitsAgenda, string> = {
   aucun: "Ne peut pas être lu",
 };
 
-function agendasDits(lus: AgendasLus): string {
-  return [
-    `Vos agendas. Leurs heures sont lues et écrites dans le fuseau horaire ${lus.zone}.`,
-    "",
-    ...lus.liste.map((a) =>
-      elementDetaille(`**${DROITS[a.droits]}**`, [
-        ["Nom", a.nom && sansMiseEnForme(a.nom)],
-        ["Identifiant", sansMiseEnForme(a.id)],
-      ]),
-    ),
-  ].join("\n");
+function agendasVus(lus: AgendasLus): LectureVue {
+  return {
+    genre: "agendas",
+    entete: `Vos agendas. Leurs heures sont lues et écrites dans le fuseau horaire ${lus.zone}.`,
+    elements: lus.liste.map((a) => ({
+      etiquettes: [],
+      tete: DROITS[a.droits],
+      details: [
+        ["Nom", texte(a.nom)],
+        ["Identifiant", texte(a.id)],
+      ],
+    })),
+  };
+}
+
+/**
+ * La vue d'une lecture d'agenda réussie, depuis sa partie structurée ; undefined pour tout autre
+ * résultat, que le fil montre comme avant.
+ */
+export function lectureAgendaPourPersonne(
+  name: string,
+  answer: string | undefined,
+): LectureVue | undefined {
+  if (!answer || locale() !== "fr" || !estUneLectureAgenda(name)) return;
+  const partie = partieAgendaDuResultat(answer.trim());
+  if (!partie) return;
+  if (name === CALDAV_AGENDAS)
+    return "agendas" in partie ? agendasVus(partie.agendas) : undefined;
+  return "evenements" in partie
+    ? evenementsVus(partie.evenements, name === OUTLOOK_EVENEMENTS)
+    : undefined;
 }
 
 // ---------------------------------------------------------------------------------------------
-// Les refus avant toute lecture : écrits par le connecteur, sans champ d'un tiers.
+// Les refus avant toute lecture : écrits par le connecteur, montrés en texte brut.
 // ---------------------------------------------------------------------------------------------
 
 const NOMME_ILLISIBLE = forme(caldavNommeIllisible(TROU, TROU));
@@ -306,24 +348,24 @@ function refusOutlook(texte: string): string | undefined {
     return "Microsoft 365 a rendu un agenda illisible : aucun événement n'a pu être lu.";
 }
 
-/** En français, une lecture de l'agenda ou de la liste des agendas ; undefined pour tout autre texte. */
+/**
+ * En français, le refus d'une lecture d'agenda avant toute lecture ; undefined pour tout autre
+ * texte. Le fil le montre en texte brut : l'identifiant d'agenda qu'il cite n'est pas du Markdown.
+ */
 export function evenementsPourPersonne(
   name: string,
   answer: string | undefined,
 ): string | undefined {
   if (!answer || locale() !== "fr" || !estUneLectureAgenda(name)) return;
-  const partie = partieAgendaDuResultat(answer.trim());
-  if (partie) {
-    if (name === CALDAV_AGENDAS)
-      return "agendas" in partie ? agendasDits(partie.agendas) : undefined;
-    return "evenements" in partie
-      ? evenementsDits(partie.evenements, name === OUTLOOK_EVENEMENTS)
-      : undefined;
-  }
+  if (partieAgendaDuResultat(answer.trim())) return;
   const texte = texteDuConnecteur(answer);
-  if (name === CALDAV_AGENDAS)
-    return texte === CALDAV_AUCUN_AGENDA
-      ? "Vous n'avez aucun agenda sur le serveur d'agenda."
-      : undefined;
-  return name === OUTLOOK_EVENEMENTS ? refusOutlook(texte) : refusCaldav(texte);
+  const refus =
+    name === CALDAV_AGENDAS
+      ? texte === CALDAV_AUCUN_AGENDA
+        ? "Vous n'avez aucun agenda sur le serveur d'agenda."
+        : undefined
+      : name === OUTLOOK_EVENEMENTS
+        ? refusOutlook(texte)
+        : refusCaldav(texte);
+  return refus === undefined ? undefined : sansEchappement(refus);
 }

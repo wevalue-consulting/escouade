@@ -211,6 +211,8 @@ export type EvenementAgenda = MomentAgenda & {
   /** Une période d'un agenda en disponibilités seules : rien d'autre que ses heures. */
   occupeSansDetail?: true;
   objet?: string;
+  /** Outlook : le lien de l'événement (`webLink` de Graph), à part de l'objet. */
+  lien?: string;
   agenda?: string;
   serie?: true;
   /** Une occurrence déplacée : son moment d'origine dans la série, jour seul si la série l'est. */
@@ -218,11 +220,22 @@ export type EvenementAgenda = MomentAgenda & {
   annule?: true;
   affichage?: AffichageAgenda;
   lieu?: string;
-  organisateur?: string;
-  invites?: string[];
+  /** CalDAV : le texte du connecteur ; Outlook : le nom et l'adresse validée, à part. */
+  organisateur?: string | PersonneAgenda;
+  invites?: (string | PersonneAgenda)[];
   /** Les invités que le connecteur ne nomme pas. */
   invitesEnPlus?: number;
   notes?: string;
+};
+
+/**
+ * Une personne d'Outlook : son nom (échappé comme le texte), son adresse validée par le connecteur,
+ * ou l'adresse dite illisible.
+ */
+export type PersonneAgenda = {
+  nom?: string;
+  adresse?: string;
+  illisible?: true;
 };
 
 /** Ce qui n'a pas pu être lu dans un agenda CalDAV. */
@@ -300,6 +313,17 @@ const objet = (v: unknown): v is Record<string, unknown> =>
 const chaines = (v: unknown): v is string[] =>
   Array.isArray(v) && v.length > 0 && v.every(chaine);
 
+function personne(v: unknown): boolean {
+  if (chaine(v)) return true;
+  return (
+    objet(v) &&
+    facultatif(v.nom, chaine) &&
+    facultatif(v.adresse, chaine) &&
+    vrai(v.illisible) &&
+    (v.nom !== undefined || v.adresse !== undefined || v.illisible === true)
+  );
+}
+
 function moment(v: Record<string, unknown>): boolean {
   return (
     facultatif(v.debut, chaine) &&
@@ -325,8 +349,12 @@ function evenement(v: unknown): v is EvenementAgenda {
       (a) => typeof a === "string" && AFFICHAGES.includes(a),
     ) &&
     facultatif(v.lieu, chaine) &&
-    facultatif(v.organisateur, chaine) &&
-    facultatif(v.invites, chaines) &&
+    facultatif(v.lien, chaine) &&
+    facultatif(v.organisateur, personne) &&
+    facultatif(
+      v.invites,
+      (l) => Array.isArray(l) && l.length > 0 && l.every(personne),
+    ) &&
     facultatif(v.invitesEnPlus, entier) &&
     facultatif(v.notes, chaine)
   );

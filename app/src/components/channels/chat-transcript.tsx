@@ -130,6 +130,11 @@ import {
   toolResultRemarkPlugins,
 } from "@/lib/markdown";
 import { useOnline } from "@/lib/online";
+import {
+  estUneLectureAgenda,
+  evenementsPourPersonne,
+  lectureAgendaPourPersonne,
+} from "@/lib/plugins/agenda-evenements";
 import { mailWords, SEND_MAIL_TOOL } from "@/lib/plugins/recu-courriel";
 import {
   type confirmationSuite,
@@ -138,8 +143,6 @@ import {
   ecritureSuite,
   recuSansAccord,
 } from "@/lib/plugins/recu-suite";
-import { estUneRechercheDeCreneaux } from "@/lib/plugins/agenda-creneaux";
-import { estUneLectureAgenda } from "@/lib/plugins/agenda-evenements";
 import {
   RESEARCH_RESULTS_LABELS,
   readResearchSources,
@@ -179,6 +182,7 @@ import { splitChatOrigin } from "./chat-origin";
 import type { QueuedMessage } from "./composer";
 import { FollowScroll, RESUME_PX, useFollowIntent } from "./follow-intent";
 import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
+import { LectureAgenda } from "./lecture-agenda";
 import { MessageMarks } from "./message-reactions";
 import { waitingForNetwork } from "./offline-notice";
 import { usePacedReveal } from "./paced-reveal";
@@ -2609,6 +2613,20 @@ export function ServerToolLine({
    * server's copy is what the model is told and "Refused." in front of a reason is right for it.
    */
   const body = agendaForPerson(name, answer) ?? (refused ? reason : answer);
+  /*
+   * #1614 : une lecture d'agenda réussie, dite par un composant depuis sa partie structurée : chaque
+   * valeur d'un tiers y est un nœud de texte, jamais du Markdown (revues de la PR 1630).
+   */
+  const lectureAgenda =
+    running || refused || failed
+      ? undefined
+      : lectureAgendaPourPersonne(name, answer);
+  if (lectureAgenda)
+    return (
+      <ToolLine label={label} {...(detail ? { detail } : {})}>
+        <LectureAgenda vue={lectureAgenda} />
+      </ToolLine>
+    );
   // A Team Bot asking to use this person's own account draws its consent card, not the sentence.
   const consent = refused ? readTeamBotConsent(body) : null;
   if (consent) return <TeamBotConsentCard {...consent} />;
@@ -2736,7 +2754,11 @@ export function ServerToolLine({
     >
       {invalid ? (
         <InvalidCallBody {...invalid} />
-      ) : shown && (isEventTool(name) || creationDocs) ? (
+      ) : shown &&
+        (isEventTool(name) ||
+          creationDocs ||
+          // #1614 : un refus d'une lecture d'agenda, en français, est du texte brut.
+          evenementsPourPersonne(name, answer) !== undefined) ? (
         <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
           {forDisplay(shown)}
         </p>

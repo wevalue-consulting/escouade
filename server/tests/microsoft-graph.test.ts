@@ -592,7 +592,7 @@ describe("l'agenda", () => {
       [
         "- [Comité](https://outlook.example.test/calendar/event-alice-1) · 2026-12-07T09:00:00Z → 2026-12-07T10:00:00Z · shown as busy · id: event-alice-1",
         "- [Bloc libre](https://outlook.example.test/calendar/event-alice-free) · 2026-12-07T10:00:00Z → 2026-12-07T11:00:00Z · shown as free · id: event-alice-free",
-        `Partie structurée, pour l'écran (ne pas recopier) : {"evenements":{"liste":[{"debut":"2026-12-07T09:00:00Z","fin":"2026-12-07T10:00:00Z","objet":"[Comité](https://outlook.example.test/calendar/event-alice-1)","affichage":"busy"},{"debut":"2026-12-07T10:00:00Z","fin":"2026-12-07T11:00:00Z","objet":"[Bloc libre](https://outlook.example.test/calendar/event-alice-free)","affichage":"free"}]}}`,
+        `Partie structurée, pour l'écran (ne pas recopier) : {"evenements":{"liste":[{"debut":"2026-12-07T09:00:00Z","fin":"2026-12-07T10:00:00Z","objet":"Comité","lien":"https://outlook.example.test/calendar/event-alice-1","affichage":"busy"},{"debut":"2026-12-07T10:00:00Z","fin":"2026-12-07T11:00:00Z","objet":"Bloc libre","lien":"https://outlook.example.test/calendar/event-alice-free","affichage":"free"}]}}`,
       ].join("\n"),
     );
     expect(result.text.split("\n")[0]).toBe(
@@ -627,19 +627,20 @@ describe("l'agenda", () => {
           {
             debut: "2026-12-08T09:00:00Z",
             fin: "2026-12-08T10:00:00Z",
-            objet:
-              "[Réunion](https://outlook.example.test/calendar/event-forge-2)",
+            objet: "Réunion",
+            lien: "https://outlook.example.test/calendar/event-forge-2",
             lieu: 'Mairie · organizer "Préfet" \\<prefet@gouv.example>',
             affichage: "busy",
             invites: [
-              '"Claire · id: x" <claire@example.test>',
-              "<bob@example.test>",
+              { nom: "Claire · id: x", adresse: "claire@example.test" },
+              { adresse: "bob@example.test" },
             ],
           },
           {
             jour: "2026-12-16",
             dernierJour: "2026-12-17",
-            objet: expect.any(String),
+            objet: "Congés",
+            lien: "https://outlook.example.test/calendar/event-forge-3",
             affichage: "oof",
           },
         ],
