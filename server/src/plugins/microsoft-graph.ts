@@ -594,17 +594,20 @@ function horsDuFuseau(
 
 /**
  * #1658 : le refus d'un événement dont la fin est passée, à l'heure de la personne (en UTC quand le
- * tour ne dit pas son fuseau) ; ou null. Avant la carte seulement (`agenda-date-passee.ts`).
+ * tour ne dit pas son fuseau). Voir `agenda-date-passee.ts`.
  */
-function datePassee(fin: number): string | null {
+function datePassee(fin: number, apresAccord: boolean): string {
   const maintenant = Date.now();
-  if (!entreeFinie(fin, maintenant)) return null;
   const zone = runTimeZone(currentApprovalContext()?.forwardedProps);
-  const ecrit = (ms: number) =>
-    zone ? heureDans(ms, zone) : `${new Date(ms).toISOString().slice(0, 16)}Z`;
+  const ecrit = (ms: number) => {
+    if (zone) return heureDans(ms, zone);
+    const iso = new Date(ms).toISOString();
+    return `${iso.slice(0, iso.slice(17, 19) === "00" ? 16 : 19)}Z`;
+  };
   return refusDatePassee(
     ecrit(fin),
-    ecrit(Math.floor(maintenant / 60_000) * 60_000),
+    ecrit(Math.floor(maintenant / 1000) * 1000),
+    apresAccord,
   );
 }
 
@@ -1230,12 +1233,19 @@ type DriveHit = {
 export async function readBeforeApproval(
   toolName: string,
   args: Record<string, unknown>,
+  connection?: () => Promise<{ answeredCall?: true; approvedCall?: true }>,
 ): Promise<{ args: Record<string, unknown> } | { refusal: string } | null> {
   if (toolName === "create_event") {
     const span = eventWindow(args);
     if (!span.ok) return { refusal: span.message };
-    const passee = datePassee(span.end.getTime());
-    if (passee) return { refusal: passee };
+    // #1658 : la connexion ne s'ouvre que pour une fin passée, pour savoir si l'appel est déjà fait.
+    if (entreeFinie(span.end.getTime(), Date.now())) {
+      const etat = connection ? await connection() : {};
+      if (!etat.answeredCall)
+        return {
+          refusal: datePassee(span.end.getTime(), etat.approvedCall === true),
+        };
+    }
   }
   const ecrits =
     toolName === "create_draft"

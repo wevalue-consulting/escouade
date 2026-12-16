@@ -1217,6 +1217,16 @@ export function callMethods(context: StoreContext) {
       let approvedCreation:
         | { parentAccess: string | null; partial: boolean }
         | undefined;
+      // #1658 : une écriture d'agenda dont la date est passée n'est refusée qu'avant d'avoir été
+      // faite : déjà répondue ou commencée, la porte rend ce qui a été fait ; validée et pas encore
+      // faite, son refus vient après l'accord.
+      const ecritureAgenda =
+        (access.transport === "caldav" &&
+          (toolName === "create_reminder" ||
+            toolName === "create_invitation")) ||
+        (access.transport === "microsoft-graph" && toolName === "create_event");
+      let answeredCall = false;
+      let approvedCall = false;
       try {
         const openConnection = async () => {
           if (access.credential === "brokered")
@@ -1306,7 +1316,27 @@ export function callMethods(context: StoreContext) {
                 partial: validee.partial === true,
               };
           }
+          if (options.approvalGate && ecritureAgenda && call) {
+            const [demande] = await database
+              .select({
+                faite: sql<boolean>`${approvalRequests.result} IS NOT NULL OR ${approvalRequests.status} IN ('consumed', 'completed')`,
+                validee: sql<boolean>`${approvalRequests.status} = 'approved'`,
+              })
+              .from(approvalRequests)
+              .where(
+                and(
+                  eq(approvalRequests.ownerUserId, input.actorId),
+                  eq(approvalRequests.runId, call.runId),
+                  eq(approvalRequests.toolCallId, call.toolCallId),
+                ),
+              )
+              .limit(1);
+            answeredCall = demande?.faite === true;
+            approvedCall = !answeredCall && demande?.validee === true;
+          }
           return {
+            ...(answeredCall ? { answeredCall: true as const } : {}),
+            ...(approvedCall ? { approvedCall: true as const } : {}),
             ...(answeredUpload ? { answeredUpload } : {}),
             ...(answeredCreation ? { answeredCreation } : {}),
             ...(approvedCreation ? { approvedCreation } : {}),
@@ -1348,9 +1378,10 @@ export function callMethods(context: StoreContext) {
             decision: { ...decided.decision, carriedOut: false },
             // #1439 (revue de la PR 1440) : une création Docs validée, relue à sa reprise, est
             // refusée après l'accord, pas avant la carte.
-            refusal: approvedCreation
-              ? "after_approval_read"
-              : "before_approval_read",
+            refusal:
+              approvedCreation || approvedCall
+                ? "after_approval_read"
+                : "before_approval_read",
           },
         });
         throw new PluginRefusedError(shownRead.refusal, null);

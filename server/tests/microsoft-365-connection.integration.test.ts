@@ -1,6 +1,15 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  setSystemTime,
+  spyOn,
+  test,
+} from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
@@ -1378,6 +1387,79 @@ describe("l'invitation passe par la personne, à chaque fois", () => {
       ]);
     });
   }
+
+  /*
+   * #1658 (revue de la PR 1664) : `readBeforeApproval` repasse à chaque appel, avant la porte. Une
+   * invitation déjà faite, rejouée après sa fin, n'est pas refusée pour sa date : la porte rend ce
+   * qui a été fait. Validée avant la fin et reprise après, elle est refusée après l'accord.
+   */
+  describe("une fin passée depuis (#1658)", () => {
+    const APRES_LA_FIN = new Date("2030-12-09T10:00:00Z");
+    afterEach(() => setSystemTime());
+
+    test("#1270 rejoué après la fin : le reçu, pas un refus, et une seule écriture", async () => {
+      const before = fake.createdEvents.length;
+      const turn = inConversation("create_event", {
+        ...INVITATION,
+        attendees: [],
+      });
+      expect((await settled(callIn(aliceId, turn))).error).toBeInstanceOf(
+        HeadlessToolSuspension,
+      );
+      const card = (await approvals.list(aliceId)).find(
+        (row) => row.action.toolCallId === turn.toolCallId,
+      );
+      if (!card) throw new Error("Créneau non soumis.");
+      await service.decide(aliceId, card.id, "allow_once");
+      const first = await callIn(aliceId, turn);
+      expect(first.isError).toBe(false);
+      const refusAvant = (await trail()).filter(
+        (row) => row.eventType === "mcp.call_rejected",
+      ).length;
+      setSystemTime(APRES_LA_FIN);
+      const replay = await callIn(aliceId, turn);
+      expect(replay.text).toBe(first.text);
+      expect(fake.createdEvents.length).toBe(before + 1);
+      expect(
+        (await trail()).filter((row) => row.eventType === "mcp.call_rejected")
+          .length,
+      ).toBe(refusAvant);
+    });
+
+    test("validée avant la fin, reprise après : refusée après l'accord, rien n'est écrit", async () => {
+      const before = fake.createdEvents.length;
+      const turn = inConversation("create_event", {
+        ...INVITATION,
+        attendees: [],
+      });
+      expect((await settled(callIn(aliceId, turn))).error).toBeInstanceOf(
+        HeadlessToolSuspension,
+      );
+      const card = (await approvals.list(aliceId)).find(
+        (row) => row.action.toolCallId === turn.toolCallId,
+      );
+      if (!card) throw new Error("Créneau non soumis.");
+      await service.decide(aliceId, card.id, "allow_once");
+      setSystemTime(APRES_LA_FIN);
+      const { error } = await settled(callIn(aliceId, turn));
+      expect(error).toBeInstanceOf(PluginRefusedError);
+      expect((error as Error).message).toContain(
+        "Cette entrée finit le 2030-12-09T09:30Z et il est 2030-12-09T10:00Z",
+      );
+      expect((error as Error).message).toContain(
+        "L'accord donné sur la carte ne suffit plus",
+      );
+      expect((error as Error).message).not.toContain("ni soumis");
+      expect(fake.createdEvents.length).toBe(before);
+      const refus = (await trail()).filter(
+        (row) =>
+          row.eventType === "mcp.call_rejected" &&
+          (row.payload as { refusal?: string }).refusal ===
+            "after_approval_read",
+      );
+      expect(refus.length).toBeGreaterThan(0);
+    });
+  });
 });
 
 /*

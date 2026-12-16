@@ -1068,12 +1068,17 @@ function ligneOccupee(
 }
 
 /** #1658 : le refus d'une entrée dont la fin est passée, à l'heure de l'agenda ; ou null. */
-function datePassee(e: Ecriture, zone: string): string | null {
+function datePassee(
+  e: Ecriture,
+  zone: string,
+  apresAccord: boolean,
+): string | null {
   const maintenant = Date.now();
   if (!entreeFinie(e.end, maintenant)) return null;
   return refusDatePassee(
     heureLocale(e.end, zone),
-    heureLocale(Math.floor(maintenant / 60_000) * 60_000, zone),
+    heureLocale(Math.floor(maintenant / 1000) * 1000, zone),
+    apresAccord,
   );
 }
 
@@ -1255,6 +1260,8 @@ export async function readBeforeApproval(
     url: string;
     actorId?: string;
     signal?: AbortSignal;
+    answeredCall?: true;
+    approvedCall?: true;
   }>,
   environment: Environment = process.env,
 ): Promise<{ refusal: string } | null> {
@@ -1263,14 +1270,17 @@ export async function readBeforeApproval(
   const configuration = configurationOuRefus(environment);
   const e = ecritureDe(genre, args, configuration.fuseau);
   if (typeof e === "string") return { refusal: e };
-  const { actorId, signal } = await connection();
+  const { actorId, signal, answeredCall, approvedCall } = await connection();
   if (!actorId) return null;
   try {
     const session = await ouvrir(environment, actorId, signal);
     const agenda = agendaNomme(session, e.calendar);
     if (typeof agenda === "string") return { refusal: agenda };
     const uid = uidStable(actorId, agenda, e);
-    const passee = datePassee(e, configuration.fuseau);
+    // #1658 : déjà répondu ou commencé, l'appel n'est pas refusé pour sa date.
+    const passee = answeredCall
+      ? null
+      : datePassee(e, configuration.fuseau, approvedCall === true);
     if (agenda.ecriture === false)
       return {
         refusal:

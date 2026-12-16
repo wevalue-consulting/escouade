@@ -54,11 +54,15 @@ describe("l'agenda CalDAV", () => {
     AGENDA_CALDAV_URL: serveur.url,
     MCP_ALLOWED_HOSTS: "127.0.0.1",
   });
-  const avant = (outil: string, args: Record<string, unknown>) =>
+  const avant = (
+    outil: string,
+    args: Record<string, unknown>,
+    etat: { answeredCall?: true; approvedCall?: true } = {},
+  ) =>
     avantCalDav(
       outil,
       args,
-      async () => ({ url: "builtin://agenda", actorId: ALICE }),
+      async () => ({ url: "builtin://agenda", actorId: ALICE, ...etat }),
       environnement(),
     );
   const puts = () => serveur.requetes.filter((q) => q.methode === "PUT").length;
@@ -89,9 +93,30 @@ describe("l'agenda CalDAV", () => {
     const avantPuts = puts();
     const refus = await avant("create_reminder", RAPPEL);
     expect(refus?.refusal).toBe(
-      "Cette entrée finirait le 2026-12-21T09:30+01:00, avant l'heure qu'il est (2026-12-22T10:00+01:00) : elle serait inscrite dans le passé. Rien n'a été inscrit ni soumis. Vérifiez la date avec la personne, le jour et l'année : si l'échéance est déjà passée, dites-le-lui et demandez-lui la date à inscrire, sans en choisir une vous-même.",
+      "Cette entrée finit le 2026-12-21T09:30+01:00 et il est 2026-12-22T10:00+01:00 : elle serait inscrite dans le passé. Rien n'a été inscrit. Cet outil n'inscrit pas d'entrée passée. Vérifiez la date avec la personne, le jour et l'année : si l'échéance est déjà passée, dites-le-lui et demandez-lui la date à inscrire, sans en choisir une vous-même ; pour garder trace d'une réunion déjà tenue, elle l'inscrit elle-même dans son agenda.",
     );
     expect(puts()).toBe(avantPuts);
+  });
+
+  test("validé avant la fin et repris après : refusé après l'accord ; déjà répondu : jamais refusé pour sa date", async () => {
+    setSystemTime(MAINTENANT);
+    const apres = await avant("create_reminder", RAPPEL, {
+      approvedCall: true,
+    });
+    expect(apres?.refusal).toContain(
+      "Rien n'a été inscrit. L'accord donné sur la carte ne suffit plus : la fin de l'entrée est passée depuis.",
+    );
+    expect(apres?.refusal).not.toContain("ni soumis");
+    expect(
+      await avant("create_reminder", RAPPEL, { answeredCall: true }),
+    ).toBeNull();
+  });
+
+  test("à la seconde près, l'heure qu'il est porte ses secondes", async () => {
+    setSystemTime(new Date("2026-12-21T09:30:07+01:00"));
+    expect((await avant("create_reminder", RAPPEL))?.refusal).toStartWith(
+      "Cette entrée finit le 2026-12-21T09:30+01:00 et il est 2026-12-21T09:30:07+01:00 :",
+    );
   });
 
   test("une invitation à une réunion finie est refusée aussi", async () => {
@@ -164,15 +189,54 @@ describe("l'agenda Outlook", () => {
       avantOutlook("create_event", invitation),
     );
     expect(refus && "refusal" in refus ? refus.refusal : "").toStartWith(
-      "Cette entrée finirait le 2025-12-21T09:30+01:00, avant l'heure qu'il est (2026-12-22T10:00+01:00) : elle serait inscrite dans le passé.",
+      "Cette entrée finit le 2025-12-21T09:30+01:00 et il est 2026-12-22T10:00+01:00 : elle serait inscrite dans le passé.",
     );
     // Sans fuseau dit par le tour : les heures en UTC.
     const sansFuseau = await avantOutlook("create_event", invitation);
     expect(
       sansFuseau && "refusal" in sansFuseau ? sansFuseau.refusal : "",
     ).toStartWith(
-      "Cette entrée finirait le 2025-12-21T08:30Z, avant l'heure qu'il est (2026-12-22T09:00Z)",
+      "Cette entrée finit le 2025-12-21T08:30Z et il est 2026-12-22T09:00Z :",
     );
+  });
+
+  test("passée : la connexion dit si l'appel est déjà répondu ou validé", async () => {
+    setSystemTime(MAINTENANT);
+    const etat =
+      (e: { answeredCall?: true; approvedCall?: true }) => async () =>
+        e;
+    const repondu = await avantOutlook(
+      "create_event",
+      invitation,
+      etat({ answeredCall: true }),
+    );
+    expect(repondu !== null && "refusal" in repondu).toBe(false);
+    const valide = await avantOutlook(
+      "create_event",
+      invitation,
+      etat({ approvedCall: true }),
+    );
+    expect(valide && "refusal" in valide ? valide.refusal : "").toContain(
+      "L'accord donné sur la carte ne suffit plus",
+    );
+  });
+
+  test("à venir : la connexion n'est pas ouverte", async () => {
+    setSystemTime(MAINTENANT);
+    let ouvertures = 0;
+    await avantOutlook(
+      "create_event",
+      {
+        ...invitation,
+        start: "2027-01-12T09:00:00+01:00",
+        end: "2027-01-12T09:30:00+01:00",
+      },
+      async () => {
+        ouvertures += 1;
+        return {};
+      },
+    );
+    expect(ouvertures).toBe(0);
   });
 
   test("une invitation à venir arrive à la carte, et s'inscrit", async () => {

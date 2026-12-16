@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
 import { randomUUID } from "node:crypto";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
@@ -349,6 +357,73 @@ describe("l'agenda dans le magasin (#1051)", () => {
       identifiers: { calendar: "travail" },
     });
     expect(JSON.stringify(reussis)).not.toContain("rapport d'activité");
+  });
+
+  /*
+   * #1658 (revue de la PR 1664) : `readBeforeApproval` repasse à chaque appel, avant la porte. Un
+   * rappel déjà inscrit, rejoué après sa fin, rend son reçu ; validé avant la fin et repris après, il
+   * est refusé après l'accord, et le registre le dit.
+   */
+  describe("une fin passée depuis (#1658)", () => {
+    afterEach(() => setSystemTime());
+
+    test("inscrit puis rejoué après la fin : le reçu, sans refus ni second dépôt", async () => {
+      const rappel = {
+        ...RAPPEL,
+        title: "Relire la grille d'analyse",
+        start: "2030-12-17T09:00:00+01:00",
+        end: "2030-12-17T09:30:00+01:00",
+      };
+      const continuation = inConversation("create_reminder", rappel);
+      expect((await settled(callIn(continuation))).error).toBeInstanceOf(
+        HeadlessToolSuspension,
+      );
+      const [request] = await cardsFor(continuation);
+      if (!request) throw new Error("le rappel n'a pas été soumis");
+      await service.decide(aliceId, request.id, "allow_once");
+      const first = await callIn(continuation);
+      expect(first.isError).toBe(false);
+      const deposes = puts();
+      setSystemTime(new Date("2030-12-17T10:00:00+01:00"));
+      const replay = await callIn(continuation);
+      expect(replay.text).toBe(first.text);
+      expect(puts()).toBe(deposes);
+    });
+
+    test("validé avant la fin, repris après : refusé après l'accord, rien n'est écrit", async () => {
+      const rappel = {
+        ...RAPPEL,
+        title: "Transmettre la grille",
+        start: "2030-12-18T09:00:00+01:00",
+        end: "2030-12-18T09:30:00+01:00",
+      };
+      const avantPuts = puts();
+      const continuation = inConversation("create_reminder", rappel);
+      expect((await settled(callIn(continuation))).error).toBeInstanceOf(
+        HeadlessToolSuspension,
+      );
+      const [request] = await cardsFor(continuation);
+      if (!request) throw new Error("le rappel n'a pas été soumis");
+      await service.decide(aliceId, request.id, "allow_once");
+      setSystemTime(new Date("2030-12-18T10:00:00+01:00"));
+      const { error } = await settled(callIn(continuation));
+      expect(error).toBeInstanceOf(PluginRefusedError);
+      expect((error as Error).message).toContain(
+        "Cette entrée finit le 2030-12-18T09:30+01:00 et il est 2030-12-18T10:00+01:00",
+      );
+      expect((error as Error).message).toContain(
+        "L'accord donné sur la carte ne suffit plus",
+      );
+      expect((error as Error).message).not.toContain("ni soumis");
+      expect(puts()).toBe(avantPuts);
+      const refus = (await trail()).filter(
+        (row) =>
+          row.eventType === "mcp.call_rejected" &&
+          (row.payload as { refusal?: string }).refusal ===
+            "after_approval_read",
+      );
+      expect(refus.length).toBeGreaterThan(0);
+    });
   });
 
   test("un agenda en lecture seule : refusé avant la carte, aucune carte, rien d'écrit", async () => {

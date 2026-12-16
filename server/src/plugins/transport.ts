@@ -232,6 +232,13 @@ export type VendorTransport = {
        * (l'agenda CalDAV vérifie l'agenda et le créneau avant la carte). Jamais lu dans `args`.
        */
       actorId?: string;
+      /**
+       * Escouade (#1658) : pour une écriture d'agenda, cet appel a déjà une réponse, ou son accord a
+       * déjà été consommé : rejoué, il n'est pas refusé pour sa date (la porte rend ce qui a été fait).
+       */
+      answeredCall?: true;
+      /** Escouade (#1658) : l'appel a été validé sur sa carte, et pas encore exécuté. */
+      approvedCall?: true;
     }>,
   ): Promise<
     | { args: Record<string, unknown>; driveFolderDigest?: string }
