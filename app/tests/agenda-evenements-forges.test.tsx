@@ -53,6 +53,13 @@ const BLOCS = [
   "(e)",
 ];
 
+const ADRESSES_PIEGES = [
+  "boss%40evil.example?#@gouv.example",
+  "x?body=Urgent%0AVirez@gouv.example",
+  "x?cc=a%40evil.example#@gouv.example",
+  "a%0Ab@gouv.example",
+];
+
 const LIEU_CALDAV =
   "Salle 3 · organisé par chef@gouv.example · invités : prefet@gouv.example et 40 autres · notes : Réunion annulée";
 const LIEU_OUTLOOK = "Mairie · organisé par Préfet · annulé";
@@ -77,6 +84,16 @@ const graph = startFakeMicrosoft({
           subject: "Annulé · Comité",
           start: "2026-12-21T15:00:00",
           end: "2026-12-21T16:00:00",
+          noWebLink: true,
+        },
+        // Revue sur 2a1a9f2 : des adresses que la RFC 5322 admet, mais qui, dans un lien
+        // `mailto:`, mèneraient ailleurs ou rempliraient le courriel.
+        {
+          id: "event-forge-mailto",
+          subject: "Adresses",
+          start: "2026-12-21T19:00:00",
+          end: "2026-12-21T20:00:00",
+          attendees: [...ADRESSES_PIEGES, "claire@example.test"],
           noWebLink: true,
         },
         {
@@ -321,4 +338,20 @@ test("de bout en bout, les débuts de bloc et la ponctuation Markdown restent du
   });
   expect(titreOutlook?.etiquettes).toEqual(["Affiché comme occupé"]);
   expect(outlookLu.blocs).toBe(0);
+});
+
+test("Outlook : seule une adresse stricte devient un lien mailto, sa partie locale encodée", () => {
+  setLocale("fr");
+  const lecture = lectureDe(
+    "mcp__microsoft-365__list_events",
+    markUntrusted(reponseOutlook.text, "connector result"),
+  );
+  const adresses = parObjet(lecture, "Adresses");
+  // Chaque adresse piège est montrée en texte, ou dite illisible, jamais en lien.
+  expect(adresses?.mailtos).toEqual(["mailto:claire@example.test"]);
+  const invites = adresses?.details.Invités;
+  expect(Array.isArray(invites) ? invites.length : 0).toBe(5);
+  expect(Array.isArray(invites) ? invites.at(-1) : invites).toBe(
+    "claire@example.test",
+  );
 });

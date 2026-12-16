@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { Fragment } from "react";
+import { t } from "@/lib/i18n";
 import type {
   ElementVue,
   LectureVue,
@@ -85,17 +86,23 @@ export function LectureAgenda({ vue }: { vue: LectureVue }) {
       <p>{vue.entete}</p>
       {vue.genre === "evenements" && vue.agendasLus ? (
         <>
-          <p>Agendas lus :</p>
+          <p>{t("Agendas lus :", "Calendars read:")}</p>
           <ul className="list-disc pl-4">
-            {vue.agendasLus.map((a) => (
-              <li key={a}>{a}</li>
+            {vue.agendasLus.map((a, i) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: liste figée, rendue une fois
+              <li key={i}>{a}</li>
             ))}
           </ul>
         </>
       ) : null}
       {vue.genre === "evenements" && vue.vide ? <p>{vue.vide}</p> : null}
       {vue.elements.length ? (
-        <ul className="space-y-2">
+        /*
+         * Sans puces (préflight de Tailwind), Safari retire à une liste sa sémantique : `role="list"`
+         * la lui rend (Modern Web Guidance, `accessibility`).
+         */
+        // biome-ignore lint/a11y/noRedundantRoles: rôle rendu à Safari, voir ci-dessus
+        <ul className="space-y-2" role="list">
           {vue.elements.map((element, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: liste figée, rendue une fois
             <ElementDetaille element={element} key={i} />
@@ -103,7 +110,10 @@ export function LectureAgenda({ vue }: { vue: LectureVue }) {
         </ul>
       ) : null}
       {vue.genre === "evenements"
-        ? vue.notes.map((note) => <p key={note}>{note}</p>)
+        ? vue.notes.map((note, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: deux notes peuvent être identiques
+            <p key={i}>{note}</p>
+          ))
         : null}
     </div>
   );

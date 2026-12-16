@@ -110,18 +110,34 @@ function https(adresse: string | undefined): string | undefined {
   }
 }
 
-/** Une adresse de courriel simple, que le connecteur a déjà validée : un lien `mailto:`. */
-const ADRESSE =
-  /^[^\s@<>"'()[\]\\,;:]+@[^\s@<>"'()[\]\\,;:]+\.[^\s@<>"'()[\]\\,;:]+$/;
+/**
+ * Une adresse stricte, la seule dont le fil fait un lien `mailto:` (revue de la PR 1630). La RFC
+ * 5322, que suit `adresseLue` côté serveur, admet `?`, `#`, `%` et `/` dans la partie locale : dans
+ * un lien, ils ouvriraient une requête (`?body=`, `?cc=`), couperaient le domaine affiché ou
+ * décoderaient un autre destinataire (`boss%40evil.example?#@gouv.example`). Ici, rien de tout
+ * cela, ni espace ni caractère de contrôle. Une autre adresse est montrée en texte, sans lien.
+ */
+const ADRESSE_STRICTE =
+  /^(?<locale>[A-Za-z0-9!$&'*+=^_`{|}~.-]+)@(?<domaine>[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+)$/;
+
+/** Le lien `mailto:` d'une adresse stricte, sa partie locale encodée ; sinon rien. */
+function mailto(adresse: string): string | undefined {
+  const lu = ADRESSE_STRICTE.exec(adresse)?.groups;
+  return lu?.locale && lu.domaine
+    ? `mailto:${encodeURIComponent(lu.locale)}@${lu.domaine}`
+    : undefined;
+}
 
 function personne(p: string | PersonneAgenda): ValeurVue {
   if (typeof p === "string") return { texte: sansEchappement(p) };
   const nom = p.nom ? sansEchappement(p.nom) : undefined;
-  if (p.adresse && ADRESSE.test(p.adresse))
+  if (p.adresse) {
+    const lien = mailto(p.adresse);
     return {
       texte: nom ? `${nom} (${p.adresse})` : p.adresse,
-      lien: `mailto:${p.adresse}`,
+      ...(lien ? { lien } : {}),
     };
+  }
   return { texte: nom ? `${nom} (adresse illisible)` : "adresse illisible" };
 }
 

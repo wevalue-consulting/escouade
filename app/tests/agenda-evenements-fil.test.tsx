@@ -405,7 +405,8 @@ test("un lien qui n'est pas en https n'est pas fait, et la valeur reste du texte
   );
   const comite = parObjet(lecture, "Comité");
   expect(comite?.liens).toEqual({});
-  expect(comite?.details.Organisateur).toBe("Chef (adresse illisible)");
+  // Une adresse qui n'est pas stricte est montrée en texte, sans lien.
+  expect(comite?.details.Organisateur).toBe("Chef (pas une adresse)");
 });
 
 /**
