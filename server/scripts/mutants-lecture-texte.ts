@@ -56,6 +56,8 @@ const PARTS = "server/src/channels/attachment-parts.ts";
 /** Escouade (#1748) : la note des repères d'une transcription lue dans un service de fichiers. */
 const REPERES = "server/src/channels/reperes-transcription.ts";
 /** Escouade (#1748) : un SRT ou un WebVTT lu dans Fichiers, contre le faux Fichiers. */
+const TRANSCRIPTION_GRAPH_GOOGLE_SUITE =
+  "server/tests/transcription-microsoft-google.test.ts";
 const FICHIERS_TRANSCRIPTION_SUITE =
   "server/tests/lasuite-drive-transcription.test.ts";
 
@@ -86,8 +88,8 @@ const MUTANTS: Mutant[] = [
     name: "Microsoft 365 refuse un .csv typé classeur Excel ancien comme un type qui n'est pas du texte",
     group: "type",
     file: GRAPH,
-    from: "      !textUnderExcelType &&\n      !isTextual(file.file.mimeType)",
-    to: "      !isTextual(file.file.mimeType)",
+    from: "      !textUnderExcelType &&\n      !srt &&\n      !isTextual(file.file.mimeType)",
+    to: "      !srt &&\n      !isTextual(file.file.mimeType)",
     suites: [BUDGET_SUITE],
   },
   {
@@ -102,8 +104,8 @@ const MUTANTS: Mutant[] = [
     name: "Google Drive refuse un .csv typé classeur Excel ancien comme un type qui n'est pas du texte",
     group: "type",
     file: GOOGLE_DRIVE,
-    from: "      !textUnderExcelType &&\n      !isTextual(file.mimeType)",
-    to: "      !isTextual(file.mimeType)",
+    from: "      !textUnderExcelType &&\n      !srt &&\n      !isTextual(file.mimeType)",
+    to: "      !srt &&\n      !isTextual(file.mimeType)",
     suites: [CODAGE_SUITE],
   },
   {
@@ -456,6 +458,55 @@ const MUTANTS: Mutant[] = [
     from: "    if (mediaTypeOf(mimeType) === SRT_MIME && NOT_IN_TEXT.test(lines.text)) {",
     to: "    if (false) {",
     suites: [FICHIERS_TRANSCRIPTION_SUITE],
+  },
+  // Escouade (#1761) : la même lecture d'un SRT ou d'un WebVTT, dans Microsoft 365 et Google Drive.
+  {
+    name: "#1761, Microsoft 365 refuse comme binaire un vrai SRT typé application/x-subrip",
+    group: "transcription-graph-google",
+    file: GRAPH,
+    from: "      !textUnderExcelType &&\n      !srt &&\n",
+    to: "      !textUnderExcelType &&\n",
+    suites: [TRANSCRIPTION_GRAPH_GOOGLE_SUITE],
+  },
+  {
+    name: "#1761, Microsoft 365 lit en charabia un PNG typé application/x-subrip",
+    group: "transcription-graph-google",
+    file: GRAPH,
+    from: "    if (srt && NOT_IN_TEXT.test(lu.text)) {",
+    to: "    if (false) {",
+    suites: [TRANSCRIPTION_GRAPH_GOOGLE_SUITE],
+  },
+  {
+    name: "#1761, la note des repères n'atteint pas le collègue IA dans Microsoft 365",
+    group: "transcription-graph-google",
+    file: GRAPH,
+    from: '    const note = [coupe, reperes].filter(Boolean).join("\\n");\n    // Lu en entier',
+    to: "    const note = coupe;\n    // Lu en entier",
+    suites: [TRANSCRIPTION_GRAPH_GOOGLE_SUITE],
+  },
+  {
+    name: "#1761, Google Drive refuse comme binaire un vrai SRT typé application/x-subrip",
+    group: "transcription-graph-google",
+    file: GOOGLE_DRIVE,
+    from: "      !textUnderExcelType &&\n      !srt &&\n",
+    to: "      !textUnderExcelType &&\n",
+    suites: [TRANSCRIPTION_GRAPH_GOOGLE_SUITE],
+  },
+  {
+    name: "#1761, Google Drive lit en charabia un PNG typé application/x-subrip",
+    group: "transcription-graph-google",
+    file: GOOGLE_DRIVE,
+    from: "    if (srt && !exportAs && NOT_IN_TEXT.test(read.text))",
+    to: "    if (false)",
+    suites: [TRANSCRIPTION_GRAPH_GOOGLE_SUITE],
+  },
+  {
+    name: "#1761, la note des repères n'atteint pas le collègue IA dans Google Drive",
+    group: "transcription-graph-google",
+    file: GOOGLE_DRIVE,
+    from: '    const note = [coupe, reperes].filter(Boolean).join("\\n");\n    if (!note) return asResult(shown);',
+    to: "    const note = coupe;\n    if (!note) return asResult(shown);",
+    suites: [TRANSCRIPTION_GRAPH_GOOGLE_SUITE],
   },
 ];
 
