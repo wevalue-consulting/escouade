@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+import { corpsDeLaPartie, MARQUE_PARTIE_AGENDA } from "./agenda-evenements";
 
 /**
  * #1613 : les phrases du résultat de `find_free_slots`, dans l'agenda CalDAV
  * (`server/src/plugins/caldav.ts`) et dans Outlook (`server/src/plugins/microsoft-graph.ts`).
  *
- * Les connecteurs les écrivent pour le modèle, en anglais, et ce texte ne change pas. Le fil les
- * relit pour les dire à la personne, en français et aux heures de son fuseau
- * (`app/src/lib/plugins/agenda-creneaux.ts`). Écrites une seule fois, ici, pour que les deux bouts
- * ne divergent pas, comme celles des écritures de l'agenda (`agenda-event.ts`, #1524). Un
- * identifiant d'agenda arrive tel que le connecteur l'écrit (échappé pour le Markdown).
+ * Les connecteurs les écrivent pour le modèle, en anglais, et ce texte ne change pas. Écrites une
+ * seule fois, ici, comme celles des écritures de l'agenda (`agenda-event.ts`, #1524). Le fil
+ * (`app/src/lib/plugins/agenda-creneaux.ts`) ne relit plus que les refus de texte fixe : le reste,
+ * il le lit dans la partie structurée, en fin de fichier (#1665). Un identifiant d'agenda arrive
+ * tel que le connecteur l'écrit (échappé pour le Markdown).
  */
 
 /** Une ligne de créneau : début et fin, tels que le connecteur les écrit. */
@@ -116,3 +117,169 @@ export const CALDAV_DUREE_INVALIDE =
 
 export const OUTLOOK_DUREE_INVALIDE =
   "durationMinutes must be a whole number of minutes between 5 and 480.";
+
+// ---------------------------------------------------------------------------------------------
+// #1665 : la partie structurée, pour l'écran.
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Relire par motifs le texte du modèle ne peut pas être sûr : un identifiant d'agenda ou une
+ * adresse y peut imiter une autre phrase (revues de la PR 1630, #1614). Le connecteur écrit donc, en
+ * dernière ligne du résultat de `find_free_slots`, ce que le fil affiche, en JSON, avec la mention et
+ * le mécanisme des lectures d'agenda (`agenda-evenements.ts`) : la ligne est collée à la fermeture
+ * de l'enveloppe des contenus extérieurs, entière ou absente (`avecPartieCreneaux`). Sans elle, le
+ * fil montre la réponse brute.
+ *
+ * Elle ne porte rien de plus que le texte : les mêmes valeurs, avec les mêmes bornes et le même
+ * échappement pour le Markdown. Les heures sont des instants ISO 8601 avec leur décalage.
+ */
+
+/** Ce qui manque dans un agenda CalDAV (`ManqueAgenda` de `agenda-evenements.ts`). */
+export type ManqueCreneaux = {
+  cause: "muet" | "illisible" | "objet" | "serie" | "ecarte";
+  agenda: string;
+};
+
+export type PartieCreneaux =
+  /**
+   * Les créneaux trouvés, ou aucun. CalDAV : la durée et les agendas comptés quand il y a des
+   * créneaux, et les agendas non comptés (muets pris par défaut, écartés).
+   */
+  | {
+      creneaux: {
+        duree?: number;
+        agendas?: string[];
+        liste: { debut: string; fin: string }[];
+        manques?: ManqueCreneaux[];
+      };
+    }
+  /** CalDAV : des disponibilités incertaines ; aucun créneau n'est proposé. */
+  | { incertain: { manques: ManqueCreneaux[] } }
+  /**
+   * Outlook : les invités dont les disponibilités sont inconnues ; aucun créneau n'est proposé.
+   * `sansAdresse` : ceux qu'Outlook n'a pas nommés.
+   */
+  | { inconnus: { invites: string[]; sansAdresse?: number } }
+  /**
+   * CalDAV : une demande refusée avant toute lecture : un agenda nommé inconnu, un agenda nommé que
+   * ce connecteur ne lit pas, ou aucun agenda lisible.
+   */
+  | {
+      refus: {
+        cause: "inconnu" | "illisible" | "aucun-lisible";
+        agendas: string[];
+      };
+    };
+
+/** La ligne à écrire en fin de résultat, avec la mention des lectures d'agenda. */
+export function lignePartieCreneaux(partie: PartieCreneaux): string {
+  return `${MARQUE_PARTIE_AGENDA} ${JSON.stringify(partie)}`;
+}
+
+/**
+ * Le texte du modèle suivi de la ligne, si l'ensemble tient sous `max` caractères ; sinon le texte
+ * seul : la ligne n'est jamais coupée.
+ */
+export function avecPartieCreneaux(
+  texte: string,
+  partie: PartieCreneaux,
+  max: number,
+): string {
+  const tout = `${texte}\n${lignePartieCreneaux(partie)}`;
+  return tout.length <= max ? tout : texte;
+}
+
+// La lecture, côté écran : la forme est vérifiée champ par champ, et toute autre forme ne donne rien.
+
+const objet = (v: unknown): v is Record<string, unknown> =>
+  !!v && typeof v === "object" && !Array.isArray(v);
+const chaine = (v: unknown): v is string =>
+  typeof v === "string" && v.trim() !== "";
+const chaines = (v: unknown): v is string[] =>
+  Array.isArray(v) && v.length > 0 && v.every(chaine);
+const entier = (v: unknown): v is number =>
+  typeof v === "number" && Number.isInteger(v) && v > 0;
+const facultatif = (v: unknown, test: (v: unknown) => boolean) =>
+  v === undefined || test(v);
+/** Seules les clés attendues : une clé de plus est une autre forme. */
+const cles = (v: Record<string, unknown>, permises: readonly string[]) =>
+  Object.keys(v).every((c) => permises.includes(c));
+
+const CAUSES: readonly string[] = [
+  "muet",
+  "illisible",
+  "objet",
+  "serie",
+  "ecarte",
+];
+
+const manques = (v: unknown): v is ManqueCreneaux[] =>
+  Array.isArray(v) &&
+  v.length > 0 &&
+  v.every(
+    (m) =>
+      objet(m) &&
+      cles(m, ["cause", "agenda"]) &&
+      typeof m.cause === "string" &&
+      CAUSES.includes(m.cause) &&
+      chaine(m.agenda),
+  );
+
+function creneaux(v: unknown): boolean {
+  return (
+    objet(v) &&
+    cles(v, ["duree", "agendas", "liste", "manques"]) &&
+    Array.isArray(v.liste) &&
+    v.liste.every(
+      (c) =>
+        objet(c) &&
+        cles(c, ["debut", "fin"]) &&
+        chaine(c.debut) &&
+        chaine(c.fin),
+    ) &&
+    facultatif(v.duree, entier) &&
+    facultatif(v.agendas, chaines) &&
+    facultatif(v.manques, manques)
+  );
+}
+
+function bonneForme(cle: string, v: unknown): boolean {
+  if (cle === "creneaux") return creneaux(v);
+  if (cle === "incertain")
+    return objet(v) && cles(v, ["manques"]) && manques(v.manques);
+  if (cle === "inconnus")
+    return (
+      objet(v) &&
+      cles(v, ["invites", "sansAdresse"]) &&
+      Array.isArray(v.invites) &&
+      v.invites.every(chaine) &&
+      facultatif(v.sansAdresse, entier) &&
+      (v.invites.length > 0 || v.sansAdresse !== undefined)
+    );
+  if (cle === "refus")
+    return (
+      objet(v) &&
+      cles(v, ["cause", "agendas"]) &&
+      (v.cause === "inconnu" ||
+        v.cause === "illisible" ||
+        v.cause === "aucun-lisible") &&
+      chaines(v.agendas)
+    );
+  return false;
+}
+
+/**
+ * La partie structurée d'un résultat de `find_free_slots`, lue dans sa dernière ligne seulement, et
+ * seulement si cette ligne est collée à la fermeture de l'enveloppe qui termine le texte. Toute
+ * autre forme : undefined, et le fil montre la réponse brute.
+ */
+export function partieCreneauxDuResultat(
+  resultat: unknown,
+): PartieCreneaux | undefined {
+  const corps = corpsDeLaPartie(resultat);
+  if (!corps) return;
+  const [cle, ...autres] = Object.keys(corps);
+  if (cle === undefined || autres.length || !bonneForme(cle, corps[cle]))
+    return;
+  return corps as PartieCreneaux;
+}

@@ -8,6 +8,7 @@ import {
   mediaTypeOf,
 } from "@openbot/shared/attachments";
 import {
+  avecPartieCreneaux,
   creneauLigne,
   FENETRE_A_L_ENVERS,
   FENETRE_ILLISIBLE,
@@ -20,6 +21,7 @@ import {
   OUTLOOK_TROP_D_EVENEMENTS,
   outlookInconnus,
   outlookSansDisponibilites,
+  type PartieCreneaux,
 } from "@openbot/shared/agenda-creneaux";
 import {
   avecPartieAgenda,
@@ -1642,6 +1644,9 @@ async function appeler(
     }
 
     const unknown: string[] = [];
+    /** #1665 : pour le fil, les adresses à part, et le nombre de ceux qu'Outlook n'a pas nommés. */
+    const nommes: string[] = [];
+    let sansAdresse = 0;
     if (people.list.length > 0) {
       const schedule = await graph(
         connection,
@@ -1668,25 +1673,38 @@ async function appeler(
         return failure(outlookSansDisponibilites(detail));
       }
       for (const range of calendars.busy) busy.push(range);
-      for (const address of calendars.unknown)
+      for (const address of calendars.unknown) {
         unknown.push(address ? markdownText(address) : "(someone)");
+        if (address) nommes.push(markdownText(address));
+        else sansAdresse += 1;
+      }
     }
 
-    const lines: string[] = [];
+    // #1665 : ce que le fil affiche, en partie structurée (`shared/agenda-creneaux.ts`).
+    let lines: string[];
+    let partie: PartieCreneaux;
     if (unknown.length > 0) {
-      lines.push(OUTLOOK_INCERTAIN, outlookInconnus(unknown.join(", ")));
+      lines = [OUTLOOK_INCERTAIN, outlookInconnus(unknown.join(", "))];
+      partie = {
+        inconnus: {
+          invites: nommes,
+          ...(sansAdresse ? { sansAdresse } : {}),
+        },
+      };
     } else {
-      for (const [from, to] of freeSlots(start, end, durationMs, busy))
-        lines.push(
-          creneauLigne(
-            new Date(from).toISOString(),
-            new Date(to).toISOString(),
-          ),
-        );
-      if (!lines.length) lines.push(OUTLOOK_AUCUN_CRENEAU);
+      const liste = freeSlots(start, end, durationMs, busy).map(
+        ([from, to]) => ({
+          debut: new Date(from).toISOString(),
+          fin: new Date(to).toISOString(),
+        }),
+      );
+      lines = liste.length
+        ? liste.map((c) => creneauLigne(c.debut, c.fin))
+        : [OUTLOOK_AUCUN_CRENEAU];
+      partie = { creneaux: { liste } };
     }
     return {
-      text: lines.join("\n"),
+      text: avecPartieCreneaux(lines.join("\n"), partie, MAX_RESULT_CHARS),
       isError: false,
       truncated: false,
       identifiers: { attendees: capped(people.list) },

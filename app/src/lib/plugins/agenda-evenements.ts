@@ -9,6 +9,7 @@ import {
 import {
   type AffichageAgenda,
   type AgendasLus,
+  caldavAgendaInconnu,
   type DroitsAgenda,
   type EvenementAgenda,
   type EvenementsLus,
@@ -349,10 +350,15 @@ export function lectureAgendaPourPersonne(
 
 const NOMME_ILLISIBLE = forme(caldavNommeIllisible(TROU, TROU));
 const AUCUN_LISIBLE = forme(caldavAucunLisible(TROU));
+const INCONNU = forme(caldavAgendaInconnu(TROU));
 
 function refusCaldav(texte: string): string | undefined {
   const demande = arguments_(texte);
   if (demande) return demande;
+  // #1665 : sorti de `arguments_`, que `find_free_slots` ne lit plus qu'en textes fixes.
+  const inconnu = INCONNU.exec(texte);
+  if (inconnu?.[1])
+    return `Vous n'avez aucun agenda dont l'identifiant est ${inconnu[1]}. Aucun agenda n'a été lu.`;
   if (texte === CALDAV_AUCUN_AGENDA)
     return "Vous n'avez aucun agenda sur le serveur d'agenda.";
   if (AUCUN_LISIBLE.test(texte))
