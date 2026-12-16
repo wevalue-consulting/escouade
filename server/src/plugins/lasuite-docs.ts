@@ -47,6 +47,7 @@ import {
   sansEchappementMarkdown,
 } from "./markdown-link";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
+import { CONNECTION_UNCHANGED } from "./transient";
 import type { AccountOfAnswer } from "./transport";
 
 export { documentIdSegment };
@@ -329,8 +330,31 @@ function text(value: unknown): string | null {
   return typeof value === "string" && value.trim() !== "" ? value : null;
 }
 
-/** Ce que Docs dit d'une requête refusée, pour le modèle, sans recopier une page entière. */
-function refusalFor(status: number, said: string): string {
+/**
+ * Escouade (#1046) : une lecture à laquelle Docs ou Fichiers répond 5xx. L'application ne répond
+ * pas, elle ne refuse rien. La phrase le dit comme celle du service de connexion en panne
+ * (`TokenServiceUnavailableError`, `plugin-store/model.ts`), avec la même suite : la connexion n'a
+ * pas changé, redemander dans quelques minutes, prévenir un administrateur si cela dure, sans
+ * reconnexion. Avant, elle disait « Docs refused this request (503) », sans dire de redemander plus
+ * tard. Le détail de l'application vient en dernier, comme le code du fournisseur dans celle du
+ * service de connexion.
+ *
+ * UNE LECTURE SEULEMENT. Une écriture en 5xx a pu aboutir chez l'application : « rien n'a été lu »
+ * serait faux, et « redemandez » pourrait la faire deux fois. Elle garde sa phrase.
+ */
+export function lectureIndisponible(
+  app: "Docs" | "Drive",
+  status: number,
+  detail: string,
+): string {
+  return `${app} is unavailable right now (${status}), so nothing was read. ${CONNECTION_UNCHANGED}${detail ? ` ${app} said: ${detail}.` : ""}`;
+}
+
+/**
+ * Ce que Docs dit d'une requête refusée, pour le modèle, sans recopier une page entière. `lecture` :
+ * une requête qui ne fait que lire (#1046, {@link lectureIndisponible}).
+ */
+function refusalFor(status: number, said: string, lecture: boolean): string {
   // Le détail de Docs finit souvent par un point : la phrase n'en met pas un second (#327).
   const detail = said.replace(/[.\s]+$/, "");
   if (status === 401) {
@@ -345,6 +369,8 @@ function refusalFor(status: number, said: string): string {
   if (status === 429) {
     return "Docs is limiting requests right now. Try again in a moment.";
   }
+  if (lecture && status >= 500)
+    return lectureIndisponible("Docs", status, detail);
   return `Docs refused this request (${status})${detail ? `: ${detail}` : ""}.`;
 }
 
@@ -625,7 +651,7 @@ async function docs(
     const detail = await errorDetail(response);
     return {
       ok: false,
-      message: refusalFor(response.status, detail),
+      message: refusalFor(response.status, detail, !options.write),
       status: response.status,
       detail,
     };

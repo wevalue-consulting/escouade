@@ -28,6 +28,7 @@ import {
 } from "../src/plugins/lasuite-drive";
 import { MAX_RESULT_CHARS } from "../src/plugins/mcp";
 import { vendorAnswer } from "../src/plugins/tools";
+import { CONNECTION_UNCHANGED } from "../src/plugins/transient";
 import { markUntrusted } from "../src/untrusted-content";
 import { docx, wp, xlsx, xrow } from "./fixtures/office";
 import { buildPdf } from "./fixtures/pdf";
@@ -1721,6 +1722,102 @@ describe("un nom ou un type écrit par un tiers n'écrit pas de Markdown (#346)"
  * est remplacé ici, le temps d'un appel, par une réponse construite à la main, comme dans
  * `lasuite-docs.test.ts` : le faux Fichiers ne rend que les erreurs de Drive v1.1.1.
  */
+/** Le corps du refus de session du navigateur de Fichiers (#355), à n'importe quel statut. */
+const demandeUneSession = (corps: unknown) =>
+  (corps as { error?: unknown } | null)?.error ===
+  "the authentication session has expired";
+
+/*
+ * Escouade (#1046, deuxième critère) : Fichiers lui-même répond 5xx. Pour une lecture, il ne répond
+ * pas et ne refuse rien : la phrase dit que rien n'a été lu, que la connexion n'a pas changé, et qu'il
+ * faut redemander dans quelques minutes, sans reconnexion. Un dépôt en 5xx a pu aboutir, et un corps
+ * qui demande une session du navigateur (#355) n'est pas une panne : les deux gardent leur phrase.
+ */
+describe("#1046 · Fichiers indisponible", () => {
+  const repondu = async <T>(
+    status: number,
+    corps: unknown,
+    appel: () => Promise<T>,
+    seulement?: "POST",
+  ): Promise<T> => {
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (
+      input: Parameters<typeof fetch>[0],
+      init?: RequestInit,
+    ) => {
+      const method = (
+        input instanceof Request ? input.method : (init?.method ?? "GET")
+      ).toUpperCase();
+      if (seulement && method !== seulement) return real(input, init);
+      return new Response(corps === null ? "" : JSON.stringify(corps), {
+        status,
+        headers: { "content-type": "application/json" },
+      });
+    }) as unknown as typeof fetch;
+    try {
+      return await appel();
+    } finally {
+      globalThis.fetch = real;
+    }
+  };
+
+  for (const status of [500, 502, 503, 504]) {
+    test(`une lecture en ${status} : indisponible, rien de lu, redemander plus tard sans reconnecter`, async () => {
+      const result = await repondu(
+        status,
+        { detail: "Upstream overloaded." },
+        () => callTool(alice(), "list_files", {}, ENVIRONMENT),
+      );
+      expect(result.isError).toBe(true);
+      expect(result.text).toBe(
+        `Drive is unavailable right now (${status}), so nothing was read. ${CONNECTION_UNCHANGED} Drive said: Upstream overloaded.`,
+      );
+    });
+  }
+
+  test("sans détail, la phrase s'arrête sur l'action", async () => {
+    const result = await repondu(503, null, () =>
+      callTool(alice(), "list_files", {}, ENVIRONMENT),
+    );
+    expect(result.text).toBe(
+      `Drive is unavailable right now (503), so nothing was read. ${CONNECTION_UNCHANGED}`,
+    );
+  });
+
+  test("un corps qui demande une session du navigateur (#355) garde sa phrase, même en 5xx", async () => {
+    const result = await repondu(
+      503,
+      { error: "the authentication session has expired" },
+      () => callTool(alice(), "list_files", {}, ENVIRONMENT),
+    );
+    expect(result.text).toStartWith(
+      "Drive refused this request (503): error: the authentication session has expired.",
+    );
+    expect(result.text).not.toContain("nothing was read");
+  });
+
+  test("un dépôt en 503 a pu aboutir : il ne dit ni « rien de lu » ni « redemandez »", async () => {
+    const result = await repondu(
+      503,
+      { detail: "Upstream overloaded." },
+      () =>
+        callTool(
+          alice(),
+          "upload_file",
+          { filename: "note-1046.md", content: "# Note" },
+          ENVIRONMENT,
+        ),
+      "POST",
+    );
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain(
+      "Drive refused this request (503): Upstream overloaded.",
+    );
+    expect(result.text).not.toContain("nothing was read");
+    expect(result.text).not.toContain(CONNECTION_UNCHANGED);
+  });
+});
+
 describe("une réponse d'erreur de Fichiers (#372, #367 point 3)", () => {
   const repondu = async <T>(
     status: number,
@@ -1773,10 +1870,13 @@ describe("une réponse d'erreur de Fichiers (#372, #367 point 3)", () => {
         for (const morceau of MORCEAUX_D_ADRESSE) {
           expect(result.text).not.toContain(morceau);
         }
-        // Le reste du détail passe, là où le message lit le détail.
+        // Le reste du détail passe, là où le message lit le détail : en dernier pour une lecture en
+        // 5xx (#1046), où Fichiers ne répond pas, sauf quand le corps demande une session (#355).
         if (reste !== null && ![401, 404, 429].includes(status)) {
           expect(result.text).toContain(
-            `Drive refused this request (${status}): ${reste}.`,
+            status >= 500 && !demandeUneSession(corps)
+              ? `Drive is unavailable right now (${status}), so nothing was read. ${CONNECTION_UNCHANGED} Drive said: ${reste}.`
+              : `Drive refused this request (${status}): ${reste}.`,
           );
         }
       }

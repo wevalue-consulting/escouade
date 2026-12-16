@@ -15,6 +15,7 @@ import {
   sansTitreRepete,
   VERIFICATION_TITRE_PARTIELLE,
 } from "../src/plugins/lasuite-docs";
+import { CONNECTION_UNCHANGED } from "../src/plugins/transient";
 import {
   CORPS_A_ADRESSE,
   DETAIL_LU,
@@ -1388,6 +1389,99 @@ describe("un titre et un texte écrits par un tiers arrivent nettoyés (#346, po
  * recopié, quel que soit le statut. Docs est remplacé ici, le temps d'un appel, par une réponse
  * construite à la main.
  */
+/*
+ * Escouade (#1046, deuxième critère) : Docs lui-même répond 5xx. Pour une lecture, il ne répond pas
+ * et ne refuse rien : la phrase dit que rien n'a été lu, que la connexion n'a pas changé, et qu'il
+ * faut redemander dans quelques minutes, sans reconnexion, comme celle du service de connexion en
+ * panne. Une création en 5xx a pu aboutir : elle garde sa phrase, sans « redemandez ».
+ */
+describe("#1046 · Docs indisponible", () => {
+  const repondu = async <T>(
+    status: number,
+    corps: unknown,
+    appel: () => Promise<T>,
+    seulement?: "POST",
+  ): Promise<T> => {
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (
+      input: Parameters<typeof fetch>[0],
+      init?: RequestInit,
+    ) => {
+      const method = (
+        input instanceof Request ? input.method : (init?.method ?? "GET")
+      ).toUpperCase();
+      if (seulement && method !== seulement) return real(input, init);
+      return new Response(corps === null ? "" : JSON.stringify(corps), {
+        status,
+        headers: { "content-type": "application/json" },
+      });
+    }) as unknown as typeof fetch;
+    try {
+      return await appel();
+    } finally {
+      globalThis.fetch = real;
+    }
+  };
+
+  for (const status of [500, 502, 503, 504]) {
+    test(`une lecture en ${status} : indisponible, rien de lu, redemander plus tard sans reconnecter`, async () => {
+      const result = await repondu(
+        status,
+        { detail: "Upstream overloaded." },
+        () => callTool(alice(), "list_recent_documents", {}, ENVIRONMENT),
+      );
+      expect(result.isError).toBe(true);
+      expect(result.text).toBe(
+        `Docs is unavailable right now (${status}), so nothing was read. ${CONNECTION_UNCHANGED} Docs said: Upstream overloaded.`,
+      );
+    });
+  }
+
+  test("sans détail, la phrase s'arrête sur l'action", async () => {
+    const result = await repondu(503, null, () =>
+      callTool(alice(), "list_recent_documents", {}, ENVIRONMENT),
+    );
+    expect(result.text).toBe(
+      `Docs is unavailable right now (503), so nothing was read. ${CONNECTION_UNCHANGED}`,
+    );
+  });
+
+  test("un refus garde sa phrase : 400, 403, 429", async () => {
+    for (const [status, debut] of [
+      [400, "Docs refused this request (400)"],
+      [403, "Docs refused this request (403)"],
+      [429, "Docs is limiting requests right now."],
+    ] as const) {
+      const result = await repondu(status, { detail: "Non." }, () =>
+        callTool(alice(), "list_recent_documents", {}, ENVIRONMENT),
+      );
+      expect(result.text).toStartWith(debut);
+      expect(result.text).not.toContain("nothing was read");
+    }
+  });
+
+  test("une création en 503 a pu aboutir : elle ne dit ni « rien de lu » ni « redemandez »", async () => {
+    const result = await repondu(
+      503,
+      { detail: "Upstream overloaded." },
+      () =>
+        callTool(
+          alice(),
+          "create_document",
+          { title: "Note 1046", content: "# Note\n\nTexte." },
+          ENVIRONMENT,
+        ),
+      "POST",
+    );
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain(
+      "Docs refused this request (503): Upstream overloaded.",
+    );
+    expect(result.text).not.toContain("nothing was read");
+    expect(result.text).not.toContain(CONNECTION_UNCHANGED);
+  });
+});
+
 describe("une réponse d'erreur de Docs (#367 point 3)", () => {
   const repondu = async <T>(
     status: number,
@@ -1433,10 +1527,13 @@ describe("une réponse d'erreur de Docs (#367 point 3)", () => {
         for (const morceau of MORCEAUX_D_ADRESSE) {
           expect(result.text).not.toContain(morceau);
         }
-        // Le reste du détail passe, là où le message lit le détail.
+        // Le reste du détail passe, là où le message lit le détail : en dernier pour une lecture en
+        // 5xx (#1046), où Docs ne répond pas plutôt qu'il ne refuse.
         if (reste !== null && ![401, 404, 429].includes(status)) {
           expect(result.text).toContain(
-            `Docs refused this request (${status}): ${reste}.`,
+            status >= 500
+              ? `Docs is unavailable right now (${status}), so nothing was read. ${CONNECTION_UNCHANGED} Docs said: ${reste}.`
+              : `Docs refused this request (${status}): ${reste}.`,
           );
         }
       }
@@ -1454,8 +1551,9 @@ describe("une réponse d'erreur de Docs (#367 point 3)", () => {
     );
     if (!avant || !("refusal" in avant))
       throw new Error("La création aurait dû être refusée avant la carte.");
+    // #1046 : la lecture du parent, avant la carte, est une lecture : Docs ne répond pas.
     expect(avant.refusal).toContain(
-      "Docs refused this request (500): error: the authentication session has expired.",
+      `Docs is unavailable right now (500), so nothing was read. ${CONNECTION_UNCHANGED} Docs said: error: the authentication session has expired.`,
     );
     for (const morceau of MORCEAUX_D_ADRESSE) {
       expect(avant.refusal).not.toContain(morceau);

@@ -66,6 +66,7 @@ import {
   documentIdSegment,
   jsonWithin,
   laSuiteErrorDetail,
+  lectureIndisponible,
 } from "./lasuite-docs";
 import {
   markdownLine,
@@ -367,8 +368,12 @@ function asksForBrowserSession(body: unknown): boolean {
   );
 }
 
-/** Ce que Fichiers dit d'une requête refusée, pour le modèle. */
-function refusalFor(status: number, said: string): string {
+/**
+ * Ce que Fichiers dit d'une requête refusée, pour le modèle. `lecture` : une requête qui ne fait que
+ * lire, et dont le corps ne demande pas une session du navigateur (#355) : en 5xx, Fichiers ne répond
+ * pas, il ne refuse rien (#1046, `lectureIndisponible`).
+ */
+function refusalFor(status: number, said: string, lecture: boolean): string {
   // Le détail de Fichiers finit déjà souvent par un point : la phrase n'en met pas un second.
   const detail = said.replace(/[.\s]+$/, "");
   if (status === 401) {
@@ -383,6 +388,8 @@ function refusalFor(status: number, said: string): string {
   if (status === 429) {
     return "Drive is limiting requests right now. Try again in a moment.";
   }
+  if (lecture && status >= 500)
+    return lectureIndisponible("Drive", status, detail);
   return `Drive refused this request (${status})${detail ? `: ${detail}` : ""}.`;
 }
 
@@ -480,7 +487,11 @@ async function drive(
     return {
       ok: false,
       status: response.status,
-      message: refusalFor(response.status, laSuiteErrorDetail(said)),
+      message: refusalFor(
+        response.status,
+        laSuiteErrorDetail(said),
+        !options.write && !asksForBrowserSession(said),
+      ),
       ...(asksForBrowserSession(said)
         ? { browserSessionOnly: true as const }
         : {}),
