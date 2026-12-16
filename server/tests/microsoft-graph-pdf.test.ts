@@ -9,15 +9,32 @@
  * résultat d'outil ; et le téléchargement garde ses portes de #27 (SharePoint seulement, sans jeton).
  */
 import { afterAll, describe, expect, test } from "bun:test";
-import { MAX_PDF_BYTES } from "@openbot/shared/attachments";
-import { MAX_RESULT_CHARS } from "../src/plugins/mcp";
+import {
+  MAX_EXTRACTED_CHARACTERS,
+  MAX_PDF_BYTES,
+} from "@openbot/shared/attachments";
+import { extractPdfText } from "../src/documents/pdf-text";
+import { MAX_RESULT_CHARS, type McpCallResult } from "../src/plugins/mcp";
 import { callTool } from "../src/plugins/microsoft-graph";
 import { withReadRetries } from "../src/plugins/transient";
-import { pdfFixtures } from "./fixtures/pdf";
+import { buildPdf, pdfFixtures } from "./fixtures/pdf";
 import { type FakeFile, startFakeMicrosoft } from "./support/fake-microsoft";
 import { fillPdfLane } from "./support/pdf-lane";
 
 const DRIVE = "b!driveAlice";
+
+/**
+ * Escouade (#1746) : un rapport de 20 pages, environ 81 000 caractères de texte : plus que la limite
+ * d'un appel (19 000), moins que celle d'une pièce jointe (120 000).
+ */
+const MOYEN = buildPdf({
+  pages: Array.from({ length: 20 }, (_, page) => ({
+    kind: "text" as const,
+    lines: Array.from({ length: 50 }, (_, line) =>
+      `r${page + 1} l${line + 1} `.padEnd(80, "y"),
+    ),
+  })),
+});
 const pdf = (
   itemId: string,
   name: string,
@@ -46,6 +63,7 @@ const fake = startFakeMicrosoft({
         pdf("01PDFSCAN", "scan.pdf", pdfFixtures.scanned()),
         pdf("01PDFFAUX", "faux.pdf", "Je ne suis pas un PDF."),
         pdf("01PDFLONG", "long.pdf", pdfFixtures.long()),
+        pdf("01PDFMOYEN", "rapport.pdf", MOYEN),
         // Escouade (#1591) : la page 2 est une image seule.
         pdf("01PDFMIXTE", "conseil.pdf", pdfFixtures.mixed()),
         // Graph annonce plus de 8 Mo : refusé avant tout téléchargement, même si le contenu est petit.
@@ -78,8 +96,50 @@ const alice = {
   token: fake.issueAccessToken("alice"),
   actorId: "alice-personne",
 };
-const read = (itemId: string) =>
-  callTool(alice, "read_file", { driveId: DRIVE, itemId });
+const read = (itemId: string, startCharacter?: number) =>
+  callTool(alice, "read_file", {
+    driveId: DRIVE,
+    itemId,
+    ...(startCharacter === undefined ? {} : { startCharacter }),
+  });
+
+/** Le texte d'une part, sans l'en-tête du résultat. */
+function bodyOf(result: McpCallResult, head: string): string {
+  expect(result.text).toStartWith(`${head}\n\n`);
+  return result.text.slice(head.length + 2);
+}
+
+/**
+ * Escouade (#1746) : lit un PDF jusqu'au bout, appel après appel, en reprenant au caractère que
+ * donne la note, et vérifie chaque part : la limite d'un appel, la reprise juste après la dernière.
+ */
+async function readToTheEnd(
+  itemId: string,
+  head: string,
+): Promise<{ parts: string[]; results: McpCallResult[] }> {
+  const parts: string[] = [];
+  const results: McpCallResult[] = [];
+  let start: number | undefined;
+  for (let calls = 0; calls < 20; calls++) {
+    const result = await read(itemId, start);
+    expect(result.isError).toBe(false);
+    const body = bodyOf(result, head);
+    expect(body.length).toBeLessThanOrEqual(MAX_RESULT_CHARS - 1_000);
+    // La note est hors du texte, donc hors de l'enveloppe.
+    expect(result.text).not.toContain("startCharacter");
+    parts.push(body);
+    results.push(result);
+    const next = /Pour lire la suite : startCharacter (\d+)\.\]$/.exec(
+      result.note ?? "",
+    );
+    if (next === null) return { parts, results };
+    expect(result.truncated).toBe(true);
+    expect(body).toEndWith("\n");
+    expect(Number(next[1])).toBe((start ?? 1) + body.length);
+    start = Number(next[1]);
+  }
+  throw new Error("Plus de vingt appels pour lire un PDF.");
+}
 
 afterAll(() => {
   expect(fake.sendingRequests()).toEqual([]);
@@ -159,15 +219,82 @@ describe("read_file et les PDF", () => {
     expect(result.definitive).toBe(true);
   });
 
-  test("un long PDF tient dans un résultat d'outil, et la note dit où la lecture s'est arrêtée", async () => {
+  test("un long PDF tient dans un résultat d'outil, et la note, hors du texte, dit d'où reprendre (#1746)", async () => {
     const result = await read("01PDFLONG");
     expect(result.isError).toBe(false);
     expect(result.truncated).toBe(true);
     expect(result.text.length).toBeLessThanOrEqual(MAX_RESULT_CHARS);
     expect(result.text).toStartWith("long.pdf (PDF, 60 pages)");
-    expect(result.text).toMatch(
-      /\n\n\[PDF coupé : lu jusqu'à la page \d+ sur 60, limite de 19000 caractères atteinte\. La suite du document n'a pas été lue\.\]$/,
+    expect(result.text).not.toContain("[PDF coupé");
+    expect(result.note).toMatch(
+      /^\[PDF coupé : limite de 19000 caractères par appel atteinte\. Lu dans cet appel : les caractères 1 à \d+ de son texte, qui dépasse 120000 caractères, la limite d'une pièce jointe : seuls les 120000 premiers se lisent, jusqu'à la page \d+ sur 60\. La suite n'a pas été lue dans cet appel\. Pour lire la suite : startCharacter \d+\.\]$/,
     );
+  });
+
+  test("un PDF plus long qu'un appel se lit en entier en plusieurs appels, sans trou ni doublon (#1746)", async () => {
+    const reference = await extractPdfText(MOYEN, {
+      maxCharacters: MAX_EXTRACTED_CHARACTERS,
+    });
+    if (!reference.ok) throw new Error(reference.reason);
+    expect(reference.value.truncated).toBe(false);
+    expect(reference.value.text.length).toBeGreaterThan(3 * 19_000);
+    const { parts, results } = await readToTheEnd(
+      "01PDFMOYEN",
+      "rapport.pdf (PDF, 20 pages)",
+    );
+    expect(parts.length).toBeGreaterThanOrEqual(4);
+    expect(parts.join("")).toBe(reference.value.text);
+    // Chaque ligne une fois et une seule, la dernière page comprise.
+    const all = parts.join("");
+    for (const line of ["r1 l1 ", "r7 l25 ", "r20 l50 "])
+      expect(all.split(line).length).toBe(2);
+    expect(results[0]?.note).toMatch(
+      /^\[PDF coupé : limite de 19000 caractères par appel atteinte\. Lu dans cet appel : les caractères 1 à \d+ de son texte, qui en compte \d+\. La suite n'a pas été lue dans cet appel\. Pour lire la suite : startCharacter \d+\.\]$/,
+    );
+    const last = results.at(-1);
+    expect(last?.truncated).toBe(false);
+    expect(last?.note).toMatch(
+      new RegExp(
+        `^\\[PDF lu à partir du caractère (\\d+) de son texte : les caractères 1 à \\d+ n'ont pas été lus dans cet appel\\. Lu dans cet appel : les caractères \\1 à ${reference.value.text.length}, le dernier de son texte\\. Tout ce qui suit le caractère \\d+ a été lu\\.\\]$`,
+      ),
+    );
+  });
+
+  test("au plafond d'une pièce jointe, la note dit que rien ne se lira au-delà (#1746)", async () => {
+    const reference = await extractPdfText(pdfFixtures.long(), {
+      maxCharacters: MAX_EXTRACTED_CHARACTERS,
+    });
+    if (!reference.ok) throw new Error(reference.reason);
+    expect(reference.value.truncated).toBe("characters");
+    const start = MAX_EXTRACTED_CHARACTERS - 5_000;
+    const result = await read("01PDFLONG", start);
+    expect(result.isError).toBe(false);
+    expect(result.truncated).toBe(true);
+    expect(bodyOf(result, "long.pdf (PDF, 60 pages)")).toBe(
+      reference.value.text.slice(start - 1),
+    );
+    expect(result.note).toBe(
+      `[PDF lu à partir du caractère ${start} de son texte : les caractères 1 à ${start - 1} n'ont pas été lus dans cet appel. PDF coupé : la lecture s'arrête à 120000 caractères, la limite d'une pièce jointe, atteinte à la page ${reference.value.pagesRead} sur 60. Lu dans cet appel : les caractères ${start} à ${reference.value.text.length} de son texte. La suite du document ne peut pas être lue par cet outil.]`,
+    );
+    expect(result.note).not.toContain("Pour lire la suite");
+  });
+
+  test("un départ après la fin du texte d'un PDF : rien n'est lu, et la note dit sa longueur (#1746)", async () => {
+    const whole = await read("01PDFTEXT");
+    const length = bodyOf(whole, "cahier.pdf (PDF, 2 pages)").length;
+    const result = await read("01PDFTEXT", length + 10);
+    expect(result.isError).toBe(false);
+    expect(result.truncated).toBe(false);
+    expect(result.text).toBe("cahier.pdf (PDF, 2 pages)");
+    expect(result.note).toBe(
+      `[Ce PDF n'a que ${length} caractères de texte : rien n'a été lu à partir du caractère ${length + 10}.]`,
+    );
+  });
+
+  test("un PDF court lu depuis son début : le résultat d'avant, sans note (#1746)", async () => {
+    const result = await read("01PDFTEXT");
+    expect(result.truncated).toBe(false);
+    expect("note" in result).toBe(false);
   });
 
   test("une page scannée au milieu : la note après le texte dit qu'elle n'a pas été lue (#1591)", async () => {
