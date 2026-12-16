@@ -3482,7 +3482,10 @@ connexion est refusée ; déconnectez son compte, puis connectez de nouveau Docs
   Vérifiez la destination, le titre et le contenu avant de choisir **Autoriser une fois** ou **Refuser**.
   Si la carte indique **À la racine de Docs**, relisez le document dans Docs avant de le partager,
   car la carte coupe un texte long. Sous un document existant, le nouveau est aussitôt visible des
-  personnes qui y ont accès. Vérifiez **Document parent**, **Accès au document parent** et
+  personnes qui y ont accès. Pour choisir le parent, vous pouvez donner son lien, copié depuis
+  Docs ou reçu par courriel (#1749) : le collègue IA s'en sert aussi pour en lister les
+  sous-pages. Seul un lien vers le Docs de votre administration est accepté, et la carte montre
+  l'identifiant du parent tiré du lien. Vérifiez **Document parent**, **Accès au document parent** et
   l'identifiant du parent. Si deux documents portent le même nom, choisissez **Ouvrir le document
   parent dans Docs** sur la carte pour vérifier son contenu et ses accès dans un nouvel onglet.
   Revenez dans Escouade pour décider. Si le lien manque ou si vous avez un doute, vérifiez le

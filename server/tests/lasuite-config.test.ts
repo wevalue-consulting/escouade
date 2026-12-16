@@ -593,6 +593,23 @@ describe("sous un parent, la création tient en entier sur la carte, ou elle est
     ).toBeNull();
   });
 
+  test("#1749 · un parent donné par son lien suit la même règle qu'un identifiant", () => {
+    const long = {
+      title: "Relevé",
+      parentId: `https://docs.exemple.fr/docs/${PARENT}/`,
+      content: "x".repeat(APPROVAL_PREVIEW_CHARS + 1),
+    };
+    expect(refusal(long)).toBeNull();
+    for (const parentId of [
+      `https://docs.exemple.fr/docs/${PARENT}/versions/`,
+      `https://docs.exemple.fr/autre/${PARENT}/`,
+      "docs.exemple.fr/docs/x/",
+    ])
+      expect(refusal({ ...long, parentId })).toContain(
+        "Refused before asking the person",
+      );
+  });
+
   test("#1284 · seul le contenu Docs sous parent dépasse l’aperçu, dans la limite d’inspection", () => {
     const long = {
       title: "Relevé",
