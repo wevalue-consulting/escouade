@@ -1243,6 +1243,12 @@ const TranscriptMessage = memo(function TranscriptMessage({
                     // #874 : un lien vers une source que l'application a rendue porte « Lu à la source ».
                     components={replyMarkdownComponents}
                     mode={mode}
+                    // #1674 : la réparation du Markdown inachevé ne sert que pendant l'arrivée du
+                    // texte. Une réponse finie, et montrée en entier, se lit telle qu'écrite, comme
+                    // l'historique (`messageMode`) : un `[` cité d'un tiers reste un crochet.
+                    parseIncompleteMarkdown={
+                      streaming || revealed.length < text.length
+                    }
                     plugins={markdownPlugins}
                     rehypePlugins={markdownRehypePlugins}
                     remarkPlugins={replyRemarkPlugins}
@@ -2741,6 +2747,8 @@ export function ServerToolLine({
       ) : shown ? (
         <Streamdown
           components={markdownComponents}
+          // #1674 : un résultat d'outil arrive entier ; un `[` d'un tiers n'y est pas un lien à finir.
+          parseIncompleteMarkdown={false}
           plugins={markdownPlugins}
           rehypePlugins={markdownRehypePlugins}
           remarkPlugins={toolResultRemarkPlugins}

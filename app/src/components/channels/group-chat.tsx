@@ -557,6 +557,8 @@ function GroupLine({
               <Streamdown
                 className="conversation-reply"
                 components={markdownComponents}
+                // #1674 : le Markdown inachevé ne se répare que pendant l'arrivée de la réponse.
+                parseIncompleteMarkdown={message.status === "running"}
                 plugins={markdownPlugins}
                 rehypePlugins={markdownRehypePlugins}
                 remarkPlugins={replyRemarkPlugins}

@@ -49,6 +49,8 @@ export function GalleryMarkdown({
       className={cn("break-words", className)}
       components={markdownComponents}
       mode={mode}
+      // #1674 : le Markdown inachevé ne se répare que pendant l'arrivée de la carte.
+      parseIncompleteMarkdown={streaming}
       plugins={markdownPlugins}
       rehypePlugins={markdownRehypePlugins}
       remarkPlugins={replyRemarkPlugins}

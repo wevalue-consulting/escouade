@@ -46,6 +46,8 @@ export function BotReasoningContent({
       <div className="text-muted-foreground text-sm">
         <Streamdown
           components={markdownComponents}
+          // #1674 : le Markdown inachevé ne se répare que pendant l'arrivée du raisonnement.
+          parseIncompleteMarkdown={isStreaming === true}
           plugins={markdownPlugins}
           rehypePlugins={markdownRehypePlugins}
           remarkPlugins={replyRemarkPlugins}
