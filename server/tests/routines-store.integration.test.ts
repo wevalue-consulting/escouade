@@ -1521,7 +1521,24 @@ describe("the runner's read of one firing", () => {
       // Read at dispatch so a routine paused after it was queued still does not run.
       enabled: true,
       instruction: "Post the standup summary.",
+      // #1764 : le fuseau de la routine, que le tour reçoit. UTC quand personne n'en a dit.
+      timezone: "UTC",
     });
+  });
+
+  test("#1764 : carries the routine's own time zone to the firing", async () => {
+    const { owner, agentId, channel } = await setUp();
+    const routine = await store.create({
+      ownerUserId: owner.id,
+      agentId,
+      channelId: channel.id,
+      instruction: "Relance les échéances dépassées.",
+      cron: DAILY,
+      timezone: "Europe/Paris",
+    });
+    const { runId } = await store.insertRun(routine.id);
+
+    expect((await store.runContext(runId))?.timezone).toBe("Europe/Paris");
   });
 
   test("a run id nothing wrote reads as no firing", async () => {

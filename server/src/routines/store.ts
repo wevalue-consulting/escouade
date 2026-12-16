@@ -207,6 +207,11 @@ export type RoutineRunContext = {
    * Run now that raced a pause) is closed as skipped instead of run. Paused never runs.
    */
   enabled?: boolean;
+  /**
+   * Escouade (#1764) : le fuseau de la routine, celui de son heure de lancement. Le tour le reçoit,
+   * pour que la date du jour et « 9 h » soient ceux de la personne, pas ceux d'UTC.
+   */
+  timezone?: string;
 };
 
 /** One row of a routine's run history. `status: null` is a run still in flight. */
@@ -1190,6 +1195,7 @@ export function createRoutineStore(database: Database): RoutineStore {
           channelId: routines.channelId,
           instruction: routines.instruction,
           enabled: routines.enabled,
+          timezone: routines.timezone,
         })
         .from(routineRuns)
         .innerJoin(routines, eq(routines.id, routineRuns.routineId))
