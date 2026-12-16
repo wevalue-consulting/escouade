@@ -72,7 +72,8 @@
  * ni objet imbriqué ni caractère invisible, et la clé de l'exploitant masquée comme dans le texte.
  * La clé que la réponse écrit en échappements JSON (`\uXXXX`, chiffres en minuscules ou en
  * majuscules, ou un échappement court) est masquée dans le texte comme en clair, et jamais un texte
- * d'une autre casse.
+ * d'une autre casse. Chaque ligne du résumé est masquée à son tour : une clé coupée par un invisible
+ * échappé n'est pas entière dans le texte, et le redevient quand le résumé retire l'invisible.
  *
  * Puis la mention « Lu à la source » (#874, spec 29 §4) : l'écran ne lit la partie structurée qu'en
  * dernière ligne d'un résultat, collée à la fermeture de son enveloppe, seulement pour les outils de
@@ -1362,6 +1363,14 @@ const MUTANTS: Mutant[] = [
     file: SORTIE_CLES,
     from: '  return new RegExp(motif, "g");\n',
     to: '  return new RegExp(motif, "gi");\n',
+    suites: [CLES],
+  },
+  {
+    name: "les lignes du résumé ne sont pas masquées : une clé coupée par un invisible y sort entière (#1753)",
+    group: "api",
+    file: OUTILS,
+    from: "          ...ceQuiEstCoupe(texte).map((l) =>\n            cle ? sansLesCles(l, cle.entetes) : l,\n          ),\n",
+    to: "          ...ceQuiEstCoupe(texte),\n",
     suites: [CLES],
   },
 ];

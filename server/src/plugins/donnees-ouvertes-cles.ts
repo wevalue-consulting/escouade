@@ -165,7 +165,7 @@ function cleSousToutesSesFormes(cle: string): RegExp {
 /**
  * `texte` sans la valeur d'aucune des clés jointes : une API qui répéterait sa clé dans sa réponse
  * (un message d'erreur qui cite l'en-tête reçu) ne la fait lire ni au modèle, ni à la conversation.
- * La clé écrite en échappements JSON (`c…`) est masquée aussi (#1753) : `JSON.parse` la rendrait
+ * La clé écrite en échappements JSON (`\uXXXX`) est masquée aussi (#1753) : `JSON.parse` la rendrait
  * en clair.
  */
 export function sansLesCles(

@@ -579,6 +579,24 @@ describe("call_open_api : la clé part dans l'en-tête, vers l'hôte écrit dans
     sansLaCle(r);
   });
 
+  test("une clé coupée par un invisible échappé redevient entière dans le résumé : chaque ligne y est masquée (#1753)", async () => {
+    process.env[SIRENE] = CLE;
+    const coupee = `${CLE.slice(0, 10)}\\u200b${CLE.slice(10)}`;
+    reponses[INSEE] = () =>
+      new Response(
+        `{"echo":"${coupee}","${coupee}":3,"donnees":"${"x".repeat(30_000)}"}`,
+        { headers: { "content-type": "application/json" } },
+      );
+    const r = await appel("call_open_api", {
+      api: ID_SIRENE,
+      path: "/siren/130025265",
+    });
+    expect(r.text).toContain(
+      `Ses champs de premier niveau, lus dans la réponse entière : echo : "${CLE_MASQUEE}" ; ${CLE_MASQUEE} : 3.`,
+    );
+    sansLaCle(r);
+  });
+
   test("sansLesCles : les échappements courts et mêlés d'une clé, jamais un texte d'une autre casse (#1753)", () => {
     const entetes = { "x-cle": 'ab/c"d\\e' };
     for (const forme of [
