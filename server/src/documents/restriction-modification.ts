@@ -20,6 +20,10 @@
  *  - « active » : une restriction s'applique, et `kinds` dit lesquelles ;
  *  - « unknown » : le fichier ne permet pas de trancher, et `doubt` dit pourquoi. Un doute ne vaut
  *    JAMAIS absence de restriction : il suspend une copie modifiée comme une restriction active.
+ *
+ * « MARQUÉ COMME FINAL » (#1719). Word ne l'écrit pas dans les paramètres, mais dans les propriétés
+ * personnalisées du paquet (`_MarkAsFinal`, `docProps/custom.xml`) : lu à part, il donne les mêmes
+ * quatre états, et se réunit à ceux des paramètres (une restriction active l'emporte, puis un doute).
  */
 
 /** Ce qu'une restriction active interdit ou impose. */
@@ -41,6 +45,12 @@ export const RESTRICTION_KINDS = [
   "write-password",
   /** `w:writeProtection w:recommended` vrai : l'auteur recommande d'ouvrir le document en lecture seule. */
   "read-only-recommended",
+  /**
+   * Escouade (#1719) : « Marquer comme final » de Word, la propriété personnalisée `_MarkAsFinal`
+   * vraie (`docProps/custom.xml`). Word ouvre alors le document en lecture seule, que la personne
+   * peut quitter : comme la recommandation, c'est l'avis de l'auteur.
+   */
+  "marked-final",
 ] as const;
 
 export type RestrictionKind = (typeof RESTRICTION_KINDS)[number];
@@ -68,6 +78,17 @@ export const RESTRICTION_DOUBTS = [
   "value-unknown",
   /** Côté serveur : la réponse de l'enfant sur la restriction n'a pas pu être revérifiée. */
   "unverified",
+  /**
+   * Escouade (#1719) : les propriétés personnalisées du paquet, où Word écrit « Marqué comme final »,
+   * sont annoncées deux fois, désignent une partie absente, ou ne se lisent pas.
+   */
+  "custom-properties-unreadable",
+  /**
+   * Escouade (#1719) : des propriétés personnalisées que rien ne relie au document (ou reliées
+   * seulement en externe) portent un `_MarkAsFinal` qui n'est pas faux : Word ne les lit pas, un
+   * autre outil pourrait les lire.
+   */
+  "custom-properties-unlinked",
 ] as const;
 
 export type RestrictionDoubt = (typeof RESTRICTION_DOUBTS)[number];
@@ -128,6 +149,7 @@ export const RESTRICTION_KIND_TEXT: Readonly<Record<RestrictionKind, string>> =
     "write-password": "un mot de passe est demandé pour le modifier",
     "read-only-recommended":
       "son auteur recommande de l'ouvrir en lecture seule",
+    "marked-final": "son auteur l'a marqué comme final",
   };
 
 /** Pourquoi la restriction n'a pas pu être vérifiée, dit à la personne. */
@@ -145,6 +167,10 @@ export const RESTRICTION_DOUBT_TEXT: Readonly<
   "edit-missing": "sa protection est appliquée sans dire ce qu'elle restreint",
   "value-unknown": "sa protection porte une valeur que la norme ne prévoit pas",
   unverified: "la réponse du lecteur n'a pas pu être revérifiée",
+  "custom-properties-unreadable":
+    "ses propriétés personnalisées, où Word dit s'il est marqué comme final, n'ont pas pu être lues",
+  "custom-properties-unlinked":
+    "il contient une marque « final » que rien ne relie au document",
 };
 
 /** Les restrictions actives, en une liste lisible : « a, b et c ». */

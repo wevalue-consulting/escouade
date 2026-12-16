@@ -42,6 +42,10 @@
  * sans valeur, et pour elle seule, jusqu'à cinq valeurs distinctes lues en un appel, la phrase qui dit
  * que ce sont des exemples, et la description sans eux si la lecture échoue.
  *
+ * Puis la période des données dans la recherche (#1720) : chaque jeu de search_datasets dit la
+ * période que couvrent ses données, à côté de la date de sa fiche, et l'outil dit que cette date est
+ * celle de la fiche, pas celle des données.
+ *
  * Puis la mention « Lu à la source » (#874, spec 29 §4) : l'écran ne lit la partie structurée qu'en
  * dernière ligne d'un résultat, collée à la fermeture de son enveloppe, seulement pour les outils de
  * l'application intégrée, et seulement pour un lien sur un site de l'application.
@@ -834,6 +838,54 @@ const MUTANTS: Mutant[] = [
     file: OUTILS,
     from: "      }\n      if (lu.arretee || numero === 1) return refusTabulaire(lu, f, demande);\n      pages--;\n",
     to: "      }\n      if (lu.arretee || numero === 1) return refusTabulaire(lu, f);\n      pages--;\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "la recherche ne dit pas la période des données d'un jeu (#1720)",
+    group: "application",
+    file: OUTILS,
+    from: "const periode = periodeCouverte(objet(brut).temporal_coverage);",
+    to: "const periode = undefined;",
+    suites: [APPLICATION],
+  },
+  {
+    name: "une période d'un seul jour se dit « du … au … » le même jour (#1720)",
+    group: "application",
+    file: OUTILS,
+    from: "return debut === fin ? debut : `",
+    to: "return `",
+    suites: [APPLICATION],
+  },
+  {
+    name: "une période sans fin passe pour non précisée (#1720)",
+    group: "application",
+    file: OUTILS,
+    from: "  if (debut) return",
+    to: "  if (false) return",
+    suites: [APPLICATION],
+  },
+  {
+    name: "une période sans début passe pour non précisée (#1720)",
+    group: "application",
+    file: OUTILS,
+    from: "  if (fin) return",
+    to: "  if (false) return",
+    suites: [APPLICATION],
+  },
+  {
+    name: "la recherche ne dit pas que la date est celle de la fiche (#1720)",
+    group: "application",
+    file: OUTILS,
+    from: " La date de mise à jour est celle de la fiche, pas celle des données : choisir un jeu d'après la période de ses données.",
+    to: "",
+    suites: [APPLICATION],
+  },
+  {
+    name: "la description de search_datasets ne dit pas que la date est celle de la fiche (#1720)",
+    group: "application",
+    file: OUTILS,
+    from: " The last update is the record's, not the data's: a dataset updated yesterday can hold figures from years ago, so choose by the period covered.",
+    to: "",
     suites: [APPLICATION],
   },
 ];

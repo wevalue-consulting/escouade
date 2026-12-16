@@ -31,10 +31,10 @@ export function delaiAnnonce(response: Response): number | undefined {
 }
 
 /**
- * #1731 : ce qu'un refus pour cause de débit (429) de Docs ou de Fichiers dit au collègue IA après
- * son statut : combien attendre ({@link delaiAnnonce}), et que rien n'a été réessayé. Sans délai
- * lisible, environ une minute. La phrase est celle de Microsoft 365 (#1726, `attenteApres429`), et ne
- * contient aucun mot qui la ferait rejouer par les relances des lectures (`transientAnswer`).
+ * Ce qu'un refus pour cause de débit (429) dit au collègue IA après son statut : combien attendre
+ * ({@link delaiAnnonce}), et que rien n'a été réessayé. Sans délai lisible, environ une minute, comme
+ * pour les données ouvertes. Une seule phrase pour Microsoft 365 (#1726), Docs et Fichiers (#1731).
+ * Elle ne contient aucun mot qui la ferait rejouer par les relances des lectures (`transientAnswer`).
  */
 export function attendreAvantDeReessayer(response: Response): string {
   const secondes = delaiAnnonce(response);

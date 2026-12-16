@@ -251,7 +251,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "read_mail",
     description:
-      "Read one message of the person's mailbox by its folder and uid: sender, recipients, date, subject, Message-ID, its text, and its attachments, numbered, by name, type and size. read_attachment reads the text of one of them. Reads only: the message is not marked as read.",
+      "Read one message of the person's mailbox by its folder and uid: sender, recipients, date, subject, Message-ID, In-Reply-To and References for a reply (with the message it answers, when that one is in the same folder), its text, and its attachments, numbered, by name, type and size. read_attachment reads the text of one of them. Reads only: the message is not marked as read.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1339,6 +1339,8 @@ type Lu = {
   entetes: string[];
   texte: string;
   messageId: string | null;
+  /** Le Message-ID auquel le message répond (`In-Reply-To`), nettoyé et borné ; `null` sans lui (#1714). */
+  inReplyTo: string | null;
   /** Vrai quand le message n'a de corps qu'en HTML, et que ce HTML ne s'est pas converti (#1588). */
   htmlIlisible: boolean;
   /** Vrai quand un texte que le HTML cache à la personne a été retiré avant la conversion (#1597). */
@@ -1815,6 +1817,11 @@ export async function lireSource(
   const sujet = champ("subject");
   const brut = champ("message-id");
   const messageId = messageIdDe(typeof brut === "string" ? brut : undefined);
+  const parent = champ("in-reply-to");
+  const inReplyTo = messageIdDe(
+    typeof parent === "string" ? parent : undefined,
+  );
+  const references = referencesDe(champ("references"));
   const cc = champ("cc") as AddressObject | AddressObject[] | undefined;
   const entetes = [
     `From: ${adressesLues(champ("from") as AddressObject | AddressObject[] | undefined)}`,
@@ -1823,6 +1830,8 @@ export async function lireSource(
     `Date: ${dateLue(date, analyse.dateBrute)}`,
     `Subject: ${markdownText(surUneLigne(typeof sujet === "string" ? sujet : "").trim()) || "(no subject)"}`,
     ...(messageId ? [`Message-ID: ${markdownText(messageId)}`] : []),
+    ...(inReplyTo ? [`In-Reply-To: ${markdownText(inReplyTo)}`] : []),
+    ...(references ? [`References: ${references}`] : []),
     ...(liste.length > 0
       ? [
           `Attachments (read_attachment reads the text of a PDF or text one, by its number): ${liste.join("; ")}`,
@@ -1839,9 +1848,109 @@ export async function lireSource(
     // Nettoyé et borné ici, une fois : la ligne `Message-ID:` et le registre portent le même, la
     // ligne avec son Markdown échappé (#346).
     messageId,
+    inReplyTo,
     pieces,
     gardee: analyse.gardee,
   };
+}
+
+/** Les derniers identifiants de `References` montrés au modèle (#1714) : les plus proches du message. */
+const MAX_REFERENCES = 5;
+
+/**
+ * La ligne `References` d'un message, telle que le modèle la lit (#1714) : les {@link MAX_REFERENCES}
+ * derniers identifiants, chacun nettoyé et borné comme le Message-ID ({@link messageIdDe}), le
+ * Markdown échappé, et le nombre des plus anciens laissés de côté. Un fil long en accumule des
+ * dizaines, que l'expéditeur écrit comme il veut. `null` sans identifiant lisible.
+ */
+function referencesDe(valeur: unknown): string | null {
+  const brutes = (Array.isArray(valeur) ? valeur : [valeur]).filter(
+    (entree): entree is string => typeof entree === "string",
+  );
+  const lues = brutes
+    .map((entree) => messageIdDe(entree))
+    .filter((entree): entree is string => entree !== null);
+  if (lues.length === 0) return null;
+  const montrees = lues.slice(-MAX_REFERENCES).map(markdownText).join(" ");
+  const omises = lues.length - MAX_REFERENCES;
+  return omises > 0 ? `(${omises} earlier omitted) ${montrees}` : montrees;
+}
+
+/**
+ * Un Message-ID que le collègue IA cherche dans le dossier ouvert (#1714) : `<…>`, en ASCII
+ * imprimable, sans espace, guillemet, barre oblique inverse ni accolade, en 250 caractères au plus.
+ * Un autre ne se cherche pas : il vient d'un tiers, et ne part pas tel quel dans une commande IMAP.
+ * Les accolades écriraient la forme d'un littéral IMAP (`{5}`) : imapflow les met entre guillemets,
+ * mais rien ne gagne à les laisser passer (revue de la PR 1718).
+ */
+const MESSAGE_ID_CHERCHABLE = /^<[\x21\x23-\x5b\x5d-\x7a\x7c\x7e]{1,248}>$/;
+
+/**
+ * Le message auquel répond le message `uid` (#1714), cherché dans le même dossier par son
+ * Message-ID : une seule recherche (`HEADER Message-ID`), puis l'enveloppe du plus récent qui porte
+ * exactement cet identifiant. La ligne que `read_mail` ajoute : son uid, sa date, son expéditeur et
+ * son objet, comme `search_mail` les écrit, ou qu'il n'est pas dans ce dossier. `null` quand rien
+ * ne se cherche (identifiant absent ou hors de {@link MESSAGE_ID_CHERCHABLE}) ou que le serveur
+ * refuse la recherche : la ligne `In-Reply-To` reste seule.
+ *
+ * Le message est déjà lu : la recherche du parent n'est qu'un complément. Une erreur de la recherche
+ * ou de la lecture des enveloppes (réponse illisible, connexion coupée, délai dépassé) rend `null`
+ * comme un refus, et la lecture garde son message (revue de la PR 1718). Seul un appel annulé
+ * (`arret`) laisse passer l'erreur : il ne rend rien de ce qu'il a lu.
+ */
+async function parentDans(
+  client: ImapFlow,
+  dossier: string,
+  uid: number,
+  inReplyTo: string | null,
+  arret?: AbortSignal,
+): Promise<string | null> {
+  if (!inReplyTo || !MESSAGE_ID_CHERCHABLE.test(inReplyTo)) return null;
+  try {
+    return await chercherParent(client, dossier, uid, inReplyTo);
+  } catch (erreur) {
+    if (arret?.aborted) throw erreur;
+    return null;
+  }
+}
+
+/** La recherche de {@link parentDans}, pour un identifiant déjà jugé cherchable. */
+async function chercherParent(
+  client: ImapFlow,
+  dossier: string,
+  uid: number,
+  inReplyTo: string,
+): Promise<string | null> {
+  const trouves = await client.search(
+    { header: { "message-id": inReplyTo } },
+    { uid: true, strict: true },
+  );
+  if (!trouves) return null;
+  // La recherche IMAP est une sous-chaîne : seule compte l'enveloppe qui porte l'identifiant exact.
+  const candidats = trouves
+    .filter((autre) => autre !== uid)
+    .sort((a, b) => b - a)
+    .slice(0, MAX_RECHERCHE);
+  // La boucle va jusqu'au bout : imapflow ne veut pas d'un `fetch` laissé en route.
+  let retenu: { uid: number; ligne: string } | null = null;
+  if (candidats.length) {
+    for await (const message of client.fetch(
+      candidats.join(","),
+      { uid: true, envelope: true },
+      { uid: true },
+    )) {
+      if (!message.envelope || message.envelope.messageId?.trim() !== inReplyTo)
+        continue;
+      if (retenu && retenu.uid > message.uid) continue;
+      retenu = {
+        uid: message.uid,
+        ligne: ligneEnveloppe(message.uid, message.envelope).slice(2),
+      };
+    }
+  }
+  return retenu
+    ? `In reply to, in ${dossier}: ${retenu.ligne}`
+    : `In reply to: not found in ${dossier}.`;
 }
 
 /**
@@ -1895,7 +2004,11 @@ async function readMail(
     acces,
     async (client) => {
       await ouvrir(client, dossier, true);
-      return messageDe(client, uid);
+      const lecture = await messageDe(client, uid);
+      const parent = lecture.lu
+        ? await parentDans(client, dossier, uid, lecture.lu.inReplyTo, arret)
+        : null;
+      return { ...lecture, parent };
     },
     arret,
   );
@@ -1923,7 +2036,7 @@ async function readMail(
   if (message.messageId) identifiers.messageId = message.messageId;
   return {
     ...asResult(
-      `Folder: ${dossier} — uid ${uid}\n${message.entetes.join("\n")}\n\n${texteOuAbsence(message)}`,
+      `Folder: ${dossier} — uid ${uid}\n${[...message.entetes, ...(lu.parent ? [lu.parent] : [])].join("\n")}\n\n${texteOuAbsence(message)}`,
     ),
     ...(message.cacheRetire ? { note: NOTE_CACHE } : {}),
     identifiers,
