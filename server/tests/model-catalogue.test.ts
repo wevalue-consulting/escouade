@@ -1227,6 +1227,47 @@ describe("the catalogue a deployment offers", () => {
     expect(read.default).toBe("smart");
   });
 
+  test("derrière Albert, un modèle que sa liste dit d'embeddings, de reclassement, de transcription ou d'OCR n'est ni proposé ni autorisable (#1657)", async () => {
+    // La liste d'Albert (OpenGateLLM) dit la nature de chaque modèle dans `type`. Le nom de bge-m3 et
+    // celui des modèles de reclassement ne disent pas qu'ils ne conversent pas.
+    const data = [
+      ["albert-large", "image-text-to-text"],
+      ["albert-small", "text-generation"],
+      ["BAAI/bge-m3", "text-embeddings-inference"],
+      ["openweight-rerank", "text-classification"],
+      ["BAAI/bge-reranker-v2-m3", "text-classification"],
+      ["openweight-asr", "automatic-speech-recognition"],
+      // L'OCR (`/v1/ocr`) ne converse pas, et son nom ne contient pas « image ».
+      ["mistral-ocr-2512", "image-to-text"],
+      // `text-to-code` n'est pas un type d'OpenGateLLM : il est inventé exprès, pour qu'un type
+      // inconnu d'Escouade ne retire rien.
+      ["albert-code", "text-to-code"],
+    ].map(([id, type]) => ({
+      id,
+      type,
+      object: "model",
+      created: 1_790_000_000,
+      owned_by: "Albert",
+    }));
+    const { fetcher } = provider({ object: "list", data });
+    const catalogue = createModelCatalogue({
+      model: { provider: "openai", defaultModel: "albert-large" },
+      apiKey: async () => KEY,
+      environment: { OPENAI_BASE_URL: "https://albert.api.etalab.gouv.fr/v1" },
+      fetch: fetcher,
+      capabilitiesUrl: null,
+    });
+    const conversent = ["albert-code", "albert-large", "albert-small"];
+    // Le sélecteur de la personne.
+    expect(
+      (await catalogue.read()).models.map((model) => model.id).sort(),
+    ).toEqual(conversent);
+    // Le dialogue « Modèles autorisés » de l'administrateur.
+    expect(
+      (await catalogue.available()).models.map((model) => model.id).sort(),
+    ).toEqual(conversent);
+  });
+
   test("a read while the first listing is still on its way waits for it, rather than answering empty", async () => {
     // A router's list and models.dev take seconds; the picker can open in that window after boot.
     let release: () => void = () => undefined;
