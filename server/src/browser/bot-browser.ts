@@ -29,13 +29,13 @@ import type { ComputerGateway } from "../computer/gateway";
 import type { EgressPolicy } from "../computer/policy-network";
 import { actorOf } from "../computer/routes";
 import { reasonWithoutStatement } from "../db/query-failure";
-import { reponseSansTrace } from "../trace-obligatoire";
 import { recorderAudit } from "../recorder/connected";
 import type {
   BotBrowserRevokeReason,
   RecorderConnectionStore,
 } from "../recorder/connections";
 import type { RecorderExtensionDeps } from "../recorder/wiring";
+import { reponseSansTrace } from "../trace-obligatoire";
 import { recorderOriginRules, withRecorderOrigins } from "./egress";
 import {
   BrowserCallError,
@@ -527,14 +527,23 @@ export function createBotBrowser(deps: BotBrowserRouteDeps): BotBrowser {
    * Ends one of this Bot's browser's connections (recorder/connections.ts). Never throws: when the database refuses to
    * end it the connection stands, and is ended as one left behind the next time this Bot's browser is read, minted for
    * or handed back, while what the person asked for (a Stop the computer has done) is answered as done. Escouade
-   * (#909) : its `recorder.revoked` row is written after, au mieux, so a trail that is down no longer keeps it.
+   * (#909) : its `recorder.revoked` row is written after, au mieux, so a trail that is down no longer keeps it. Returns
+   * how many rows the trail refused, which a clear counts (`notRecorded`).
    */
   async function revoke(
     connection: RecorderConnection & { userId: string },
     reason: BotBrowserRevokeReason,
-  ) {
+  ): Promise<number> {
     try {
-      await connections.revoke(connection.userId, connection.id, reason);
+      return (
+        (
+          await connections.revokeCounted(
+            connection.userId,
+            connection.id,
+            reason,
+          )
+        ).notRecorded ?? 0
+      );
     } catch (error) {
       console.error(
         JSON.stringify({
@@ -544,6 +553,7 @@ export function createBotBrowser(deps: BotBrowserRouteDeps): BotBrowser {
           error: reasonWithoutStatement(error),
         }),
       );
+      return 0;
     }
   }
 
@@ -881,6 +891,12 @@ export function createBotBrowser(deps: BotBrowserRouteDeps): BotBrowser {
    * starts the browser again, fresh, under them; then, past the point of no return, the row is written and the
    * snapshots and screenshots kept of its pages go, as a reset's do (`browserCleared`). A recording the clear ended
    * leaves its connection behind, which goes now, and the Bot is pushed its own policy again.
+   *
+   * Escouade (#909, quatrième lot) : effacer un navigateur est un geste d'arrêt. Il va au bout même registre en panne :
+   * la ligne `computer.browser_cleared` et celles des connexions qu'il finit s'écrivent au mieux, et la réponse compte
+   * celles qui manquent (`notRecorded`). Avant, un refus du registre répondait 500 avant de finir la connexion de
+   * l'enregistrement, de rendre au collègue IA sa propre politique réseau et d'effacer les captures de ses pages. Seule
+   * la base qui refuse d'effacer ces captures répond encore 500, après avoir fini les connexions.
    */
   async function clear(
     seat: ComputerSeat,
@@ -899,33 +915,43 @@ export function createBotBrowser(deps: BotBrowserRouteDeps): BotBrowser {
       return failed(error);
     }
     if (answer.status < 200 || answer.status >= 300) return refused(answer);
+    let notRecorded = 0;
+    let unfinished: unknown;
     try {
-      await deps.gateway.browserCleared(seat, actorOf(actor));
+      notRecorded +=
+        (await deps.gateway.browserCleared(seat, actorOf(actor))).notRecorded ??
+        0;
     } catch (error) {
+      unfinished = error;
+    }
+    const held = await heldConnections(connections, seat).catch(() => []);
+    for (const connection of held)
+      notRecorded += await revoke(connection, "ended");
+    if (held.length > 0) await pushPolicy(seat, "cleared");
+    const counted = notRecorded > 0 ? { notRecorded } : {};
+    if (unfinished !== undefined) {
       console.error(
         JSON.stringify({
-          type: "bot-browser-cleared-not-recorded",
+          type: "bot-browser-cleared-not-finished",
           botId,
           // A failed query's message carries the values bound to it: never logged.
-          error: reasonWithoutStatement(error),
+          error: reasonWithoutStatement(unfinished),
         }),
       );
       return Response.json(
-        { error: SENTENCES.clearedNotFinished },
+        { error: SENTENCES.clearedNotFinished, ...counted },
         { status: 500 },
       );
     }
-    const held = await heldConnections(connections, seat).catch(() => []);
-    for (const connection of held) await revoke(connection, "ended");
-    if (held.length > 0) await pushPolicy(seat, "cleared");
-    return Response.json(
-      viewFor(
+    return Response.json({
+      ...viewFor(
         actor.id,
         wheel.control,
         stateOf(answer.body) ?? CLOSED,
         deps.recordRefused,
       ),
-    );
+      ...counted,
+    });
   }
 
   routes.get("/", readBudget, async (context) => {

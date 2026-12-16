@@ -63,6 +63,7 @@ import {
   type AuditStore,
   recordAuditEvent,
 } from "../audit";
+import { auMieux } from "../trace-obligatoire";
 import { withPageNotice, withUntrustedNotice } from "../untrusted-content";
 import {
   ComputerStillStartingError,
@@ -416,29 +417,35 @@ export interface ComputerGateway {
     isolation: "per-person" | "shared";
     computers: FleetComputer[];
   }>;
-  /** Stop a listed computer, or one seat on the shared computer. An administrator's action. */
+  /**
+   * Stop a listed computer, or one seat on the shared computer. An administrator's action. Escouade (#909) : un geste
+   * d'arrêt, fait même registre en panne ; `notRecorded` compte sa ligne manquée, ici et dans les quatre suivantes.
+   */
   stopTarget(
     target: ComputerTarget,
     actor: ActionActor,
-  ): Promise<{ wasRunning: boolean }>;
+  ): Promise<{ wasRunning: boolean; notRecorded?: number }>;
   /** Reset a listed computer, or one seat on the shared computer. An administrator's action. */
   resetTarget(
     target: ComputerTarget,
     actor: ActionActor,
-  ): Promise<{ cleared: boolean }>;
+  ): Promise<{ cleared: boolean; notRecorded?: number }>;
   stopComputer(
     seat: ComputerSeat,
     actor: ActionActor,
-  ): Promise<{ wasRunning: boolean }>;
+  ): Promise<{ wasRunning: boolean; notRecorded?: number }>;
   resetComputer(
     seat: ComputerSeat,
     actor: ActionActor,
-  ): Promise<{ cleared: boolean }>;
+  ): Promise<{ cleared: boolean; notRecorded?: number }>;
   /**
    * A Bot's browser was cleared by the person holding its wheel (browser/bot-browser.ts), its profile already gone on
    * the computer: the row for it, then the snapshot and the screenshots kept of its pages, as `resetComputer` does.
    */
-  browserCleared(seat: ComputerSeat, actor: ActionActor): Promise<void>;
+  browserCleared(
+    seat: ComputerSeat,
+    actor: ActionActor,
+  ): Promise<{ notRecorded?: number }>;
 }
 
 export function createComputerGateway(
@@ -1726,14 +1733,16 @@ export function createComputerGateway(
      */
     async stopComputer(seat: ComputerSeat, actor: ActionActor) {
       const result = await stopSeat(seat);
-      await writeControlEvent(auditStore, "computer.stopped", {
-        seat,
-        actor,
-        reason: result.wasRunning
-          ? "the computer was stopped"
-          : "the computer was already stopped",
-      });
-      return result;
+      return {
+        ...result,
+        ...(await writeStopGesture(auditStore, "computer.stopped", {
+          seat,
+          actor,
+          reason: result.wasRunning
+            ? "the computer was stopped"
+            : "the computer was already stopped",
+        })),
+      };
     },
 
     /**
@@ -1753,8 +1762,11 @@ export function createComputerGateway(
        * in either used to throw before the row was written -- leaving a computer wiped with nothing
        * on the trail to say who wiped it, which is the one outcome the note above rules out. The
        * failure still propagates, so the caller is told the clears did not finish.
+       *
+       * Escouade (#909) : la ligne, au mieux. Un registre en panne ne retient plus les deux effacements :
+       * avant, il les sautait, et les captures des pages connectées restaient lisibles.
        */
-      await writeControlEvent(auditStore, "computer.reset", {
+      const notRecorded = await writeStopGesture(auditStore, "computer.reset", {
         seat,
         actor,
         reason: result.cleared
@@ -1764,22 +1776,28 @@ export function createComputerGateway(
       await forget(seatText(seat));
       // And what was filed under the Bot alone, before computers were per person: pictures of the same signed-in pages.
       await forget(seat.botId);
-      return result;
+      return { ...result, ...notRecorded };
     },
 
     async browserCleared(seat: ComputerSeat, actor: ActionActor) {
       // Written first, as a reset's is: the profile is gone already, and a failure in the clears below must not leave
-      // the wipe with nothing on the trail to say who made it. That failure still reaches the caller.
-      await writeControlEvent(auditStore, "computer.browser_cleared", {
-        seat,
-        actor,
-        reason:
-          "a person holding control cleared the browser: its cookies, saved passwords, history and site storage",
-      });
+      // the wipe with nothing on the trail to say who made it. That failure still reaches the caller. Escouade (#909) :
+      // au mieux, as a reset's: a trail that is down no longer keeps the clears below from happening.
+      const notRecorded = await writeStopGesture(
+        auditStore,
+        "computer.browser_cleared",
+        {
+          seat,
+          actor,
+          reason:
+            "a person holding control cleared the browser: its cookies, saved passwords, history and site storage",
+        },
+      );
       // The refs and the pictures of signed-in pages go with the profile, for the reasons `resetComputer` gives: the
       // seat's, and what was filed under the Bot alone before computers were per person.
       await forget(seatText(seat));
       await forget(seat.botId);
+      return notRecorded;
     },
 
     /**
@@ -1788,14 +1806,16 @@ export function createComputerGateway(
      */
     async stopTarget(target: ComputerTarget, actor: ActionActor) {
       const result = await provider.stop(target);
-      await writeControlEvent(auditStore, "computer.stopped", {
-        seat: target,
-        actor,
-        reason: result.wasRunning
-          ? "the computer was stopped"
-          : "the computer was already stopped",
-      });
-      return result;
+      return {
+        ...result,
+        ...(await writeStopGesture(auditStore, "computer.stopped", {
+          seat: target,
+          actor,
+          reason: result.wasRunning
+            ? "the computer was stopped"
+            : "the computer was already stopped",
+        })),
+      };
     },
 
     /**
@@ -1804,7 +1824,8 @@ export function createComputerGateway(
      */
     async resetTarget(target: ComputerTarget, actor: ActionActor) {
       const result = await provider.reset(target);
-      await writeControlEvent(auditStore, "computer.reset", {
+      // Escouade (#909) : au mieux, comme `resetComputer` ; les effacements suivent quoi qu'il arrive au registre.
+      const notRecorded = await writeStopGesture(auditStore, "computer.reset", {
         seat: target,
         actor,
         reason: result.cleared
@@ -1820,7 +1841,7 @@ export function createComputerGateway(
       const bot =
         target.botId ?? (target.key.kind === "bot" ? target.key.botId : null);
       if (bot) await forget(bot);
-      return result;
+      return { ...result, ...notRecorded };
     },
 
     /**
@@ -2601,8 +2622,15 @@ function auditRow(entry: ActionRow): AuditEventInput {
  * a policy allowed something it never saw is exactly the kind of comfortable fiction this trail exists
  * to avoid.
  */
-async function writeControlEvent(
-  auditStore: AuditStore,
+type ControlEntry = {
+  /** The seat, or for an administrator's action on a whole computer, just its key. */
+  seat: { botId?: string; key: ComputerKey };
+  actor: ActionActor;
+  reason?: string;
+};
+
+/** The row a person's hand on a computer writes: who, which computer, and why. */
+function controlEvent(
   eventType:
     | "computer.help_requested"
     | "computer.help_cancelled"
@@ -2610,18 +2638,11 @@ async function writeControlEvent(
     | "computer.control_released"
     | "computer.secret_requested"
     | "computer.secret_supplied"
-    | "computer.stopped"
-    | "computer.reset"
-    | "computer.browser_cleared",
-  entry: {
-    /** The seat, or for an administrator's action on a whole computer, just its key. */
-    seat: { botId?: string; key: ComputerKey };
-    actor: ActionActor;
-    reason?: string;
-  },
-) {
+    | StopGesture,
+  entry: ControlEntry,
+): AuditEventInput {
   const computer = computerKeyText(entry.seat.key);
-  await recordAuditEvent(auditStore, {
+  return {
     eventType,
     targetType: "computer",
     targetId: entry.seat.botId ?? computer,
@@ -2633,7 +2654,43 @@ async function writeControlEvent(
       actor: entry.actor.id,
       ...(entry.reason ? { reason: entry.reason } : {}),
     },
-  });
+  };
+}
+
+async function writeControlEvent(
+  auditStore: AuditStore,
+  eventType: Exclude<Parameters<typeof controlEvent>[0], StopGesture>,
+  entry: ControlEntry,
+) {
+  await recordAuditEvent(auditStore, controlEvent(eventType, entry));
+}
+
+/** Stopping a computer, resetting it, clearing a Bot's browser: what a person does to make a computer stop. */
+type StopGesture =
+  | "computer.stopped"
+  | "computer.reset"
+  | "computer.browser_cleared";
+
+/**
+ * Escouade (#909, quatrième lot) : la ligne d'un geste d'arrêt sur un ordinateur, écrite après lui, au mieux
+ * (`trace-obligatoire.ts`). Arrêter un ordinateur, le remettre à zéro, effacer le navigateur d'un collègue IA se font
+ * même registre en panne : le geste est déjà fait sur l'ordinateur quand la ligne s'écrit. Avant, un refus du registre
+ * faisait répondre une erreur pour un ordinateur bel et bien arrêté ou effacé, et, pour une remise à zéro ou un
+ * navigateur effacé, laissait les captures de ses pages connectées. La ligne manquée part au journal du serveur
+ * (`computer-audit-write-failed`, sans la requête), et la réponse la compte (`notRecorded`, #522).
+ */
+async function writeStopGesture(
+  auditStore: AuditStore,
+  eventType: StopGesture,
+  entry: ControlEntry,
+): Promise<{ notRecorded?: number }> {
+  return (await auMieux(
+    auditStore,
+    "computer-audit-write-failed",
+    controlEvent(eventType, entry),
+  ))
+    ? {}
+    : { notRecorded: 1 };
 }
 
 /** The fields of a page read that come from the page itself. */

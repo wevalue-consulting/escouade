@@ -228,6 +228,44 @@ export function createRecorderConnectionStore(
     return notRecorded;
   }
 
+  /**
+   * Ends one of this person's live connections ({@link revoke}), and says how many of its `recorder.revoked` rows the
+   * trail refused (`notRecorded`, #909, quatrième lot) : effacer un navigateur, qui finit sa connexion, compte cette
+   * ligne manquée avec la sienne.
+   */
+  async function revokeCounted(
+    userId: string,
+    connectionId: string,
+    reason:
+      | "disconnected"
+      | "revoked"
+      | "signed_out"
+      | "cleared"
+      | BotBrowserRevokeReason,
+    ending?: string,
+  ): Promise<{ revoked: boolean; notRecorded?: number }> {
+    const revoked = await database
+      .update(recorderConnections)
+      .set({
+        revokedAt: now(),
+        organizationSession: null,
+        organizationSessionExpiresAt: null,
+      })
+      .where(
+        and(
+          eq(recorderConnections.id, connectionId),
+          eq(recorderConnections.userId, userId),
+          isNull(recorderConnections.revokedAt),
+        ),
+      )
+      .returning(ended);
+    const notRecorded = await auditRevoked(revoked, reason, ending);
+    return {
+      revoked: revoked.length > 0,
+      ...(notRecorded > 0 ? { notRecorded } : {}),
+    };
+  }
+
   return {
     /**
      * Null when this person already holds {@link LIVE_CODES_PER_PERSON} unexpired codes. Every expired code, and the
@@ -464,24 +502,11 @@ export function createRecorderConnectionStore(
       /** How the person's sign-in ended, for `signed_out`. */
       ending?: string,
     ): Promise<boolean> {
-      const revoked = await database
-        .update(recorderConnections)
-        .set({
-          revokedAt: now(),
-          organizationSession: null,
-          organizationSessionExpiresAt: null,
-        })
-        .where(
-          and(
-            eq(recorderConnections.id, connectionId),
-            eq(recorderConnections.userId, userId),
-            isNull(recorderConnections.revokedAt),
-          ),
-        )
-        .returning(ended);
-      await auditRevoked(revoked, reason, ending);
-      return revoked.length > 0;
+      return (await revokeCounted(userId, connectionId, reason, ending))
+        .revoked;
     },
+
+    revokeCounted,
 
     /**
      * Ends every connection this person holds, as signing out of OpenBot does: each browser's Recorder is signed out

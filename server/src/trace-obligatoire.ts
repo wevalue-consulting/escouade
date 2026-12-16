@@ -23,7 +23,11 @@
  * avec ses comptes reliés, retirer un fournisseur d'identité et délier un compte relié sont des
  * gestes d'arrêt. Les Recorders aussi (troisième lot) : connecter un Recorder, avec la connexion
  * qu'il remplace, est un changement ; finir une connexion (la déconnecter, la fin de la connexion de
- * la personne, une connexion arrivée au bout de sa durée) est un geste d'arrêt.
+ * la personne, une connexion arrivée au bout de sa durée) est un geste d'arrêt. L'ordinateur aussi
+ * (quatrième lot) : effacer un navigateur, arrêter un ordinateur, le remettre à zéro, retirer un
+ * dossier ou arrêter l'accès aux dossiers sont des gestes d'arrêt, dont la réponse compte les lignes
+ * manquées (`notRecorded`) ; donner un dossier à un collègue IA est un changement, retiré aussitôt
+ * si le registre refuse sa ligne.
  *
  * POURQUOI LA MÊME TRANSACTION, ET PAS « LA TRACE D'ABORD ». Une trace écrite avant le changement
  * dirait un changement qui peut encore échouer ; écrite après, elle peut manquer. Dans la même

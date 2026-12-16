@@ -40,8 +40,13 @@
  *   503 ; finir une connexion (la déconnecter, la fin de la connexion de la personne à OpenBot, le
  *   balayage des connexions arrivées au bout) est un geste d'arrêt, ses lignes manquées comptées
  *   jusqu'au retrait de la personne (`notRecorded`). Le refus de la connexion du navigateur d'une
- *   personne (`browser/routes.ts`) est tenu par `browser-routes.integration.test.ts`, que ce banc
- *   ne lance pas : il demande un ordinateur réel.
+ *   personne (`browser/routes.ts`) est tenu, depuis le quatrième lot, par la suite de l'ordinateur.
+ * - **ordinateur** (#909, quatrième lot) : effacer son navigateur ou celui d'un collègue IA, arrêter
+ *   un ordinateur, le remettre à zéro (par la personne ou depuis la liste), retirer un dossier et
+ *   arrêter l'accès aux dossiers sont des gestes d'arrêt : faits même registre en panne, ils finissent
+ *   la connexion du Recorder du navigateur effacé et effacent les captures des pages, et chaque
+ *   réponse compte ses lignes manquées (`notRecorded`). Donner un dossier à un collègue IA est un
+ *   changement : refusé par le registre, il est retiré, et la route répond 503.
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-trace-obligatoire.ts        # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-trace-obligatoire.ts 1 4    # seulement ces numéros
@@ -72,6 +77,8 @@ const RECORDERS =
   "server/tests/trace-obligatoire-recorders.integration.test.ts";
 const NAVIGATEUR_DU_COLLEGUE_TESTS =
   "server/tests/bot-browser-routes.integration.test.ts";
+const ORDINATEUR =
+  "server/tests/trace-obligatoire-ordinateur.integration.test.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
 const NEEDS_DATABASE = new Set([
@@ -82,6 +89,7 @@ const NEEDS_DATABASE = new Set([
   RETRAIT_DES_LIENS,
   RECORDERS,
   NAVIGATEUR_DU_COLLEGUE_TESTS,
+  ORDINATEUR,
 ]);
 
 // Les fichiers mutés.
@@ -121,6 +129,9 @@ const CONNEXIONS_DU_RECORDER = "server/src/recorder/connections.ts";
 const SORTIE_DES_RECORDERS = "server/src/recorder/sign-out.ts";
 const ROUTES_DU_RECORDER = "server/src/recorder/routes.ts";
 const NAVIGATEUR_DU_COLLEGUE = "server/src/browser/bot-browser.ts";
+const NAVIGATEUR_DE_LA_PERSONNE = "server/src/browser/routes.ts";
+const PASSERELLE = "server/src/computer/gateway.ts";
+const DOSSIERS_DE_L_ORDINATEUR = "server/src/host-access/routes.ts";
 
 /** Le passage qui écrit au journal une ligne manquée, dans les deux fichiers de routes. */
 const AU_MIEUX =
@@ -788,8 +799,8 @@ const MUTANTS: Mutant[] = [
     name: "déconnecter un Recorder attend le registre",
     group: "Recorders",
     file: CONNEXIONS_DU_RECORDER,
-    from: "        .returning(ended);\n      await auditRevoked(revoked, reason, ending);\n      return revoked.length > 0;",
-    to: "        .returning(ended);\n      for (const connection of revoked)\n        await auditFor?.(database).insert(revokedRow(connection, reason, ending));\n      return revoked.length > 0;",
+    from: "      .returning(ended);\n    const notRecorded = await auditRevoked(revoked, reason, ending);\n    return {\n      revoked: revoked.length > 0,",
+    to: "      .returning(ended);\n    for (const connection of revoked)\n      await auditFor?.(database).insert(revokedRow(connection, reason, ending));\n    const notRecorded = 0;\n    return {\n      revoked: revoked.length > 0,",
     suites: [RECORDERS],
   },
   {
@@ -879,6 +890,200 @@ const MUTANTS: Mutant[] = [
     from: '      const refus = reponseSansTrace(error);\n      if (refus) return refus;\n      console.error(\n        JSON.stringify({\n          type: "bot-browser-connect-failed",',
     to: '      console.error(\n        JSON.stringify({\n          type: "bot-browser-connect-failed",',
     suites: [NAVIGATEUR_DU_COLLEGUE_TESTS],
+  },
+  // L'ordinateur (#909, quatrième lot).
+  {
+    name: "effacer son navigateur attend le registre",
+    group: "ordinateur",
+    file: NAVIGATEUR_DE_LA_PERSONNE,
+    from: '    let notRecorded = (await auMieux(\n      deps.auditStore,\n      "computer-audit-write-failed",',
+    to: '    let notRecorded = (await (async (store, _type, event) => {\n      await store?.insert(event);\n      return true;\n    })(\n      deps.auditStore,\n      "computer-audit-write-failed",',
+    suites: [ORDINATEUR],
+  },
+  {
+    name: "effacer son navigateur ne compte pas sa ligne manquée",
+    group: "ordinateur",
+    file: NAVIGATEUR_DE_LA_PERSONNE,
+    from: "      ? 0\n      : 1;\n    /** What each answer below carries",
+    to: "      ? 0\n      : 0;\n    /** What each answer below carries",
+    suites: [ORDINATEUR],
+  },
+  {
+    name: "effacer son navigateur, registre en panne, laisse sa connexion du Recorder",
+    group: "ordinateur",
+    file: NAVIGATEUR_DE_LA_PERSONNE,
+    from: "    try {\n      const installId = personBrowserInstallId(computerId);\n      for (const connection",
+    to: '    try {\n      if (notRecorded > 0) throw new Error("registre en panne");\n      const installId = personBrowserInstallId(computerId);\n      for (const connection',
+    suites: [ORDINATEUR],
+  },
+  {
+    name: "effacer son navigateur ne compte pas la ligne manquée de la connexion qu'il finit",
+    group: "ordinateur",
+    file: NAVIGATEUR_DE_LA_PERSONNE,
+    from: "          notRecorded +=\n            (\n              await deps.recorder.connections.revokeCounted(",
+    to: "          void (\n              await deps.recorder.connections.revokeCounted(",
+    suites: [ORDINATEUR],
+  },
+  {
+    name: "un navigateur effacé fermé tait ses lignes manquées",
+    group: "ordinateur",
+    file: NAVIGATEUR_DE_LA_PERSONNE,
+    from: "    if (!wasOpen)\n      return context.json({ ...(await currentState(actor.id)), ...counted() });",
+    to: "    if (!wasOpen) return context.json(await currentState(actor.id));",
+    suites: [ORDINATEUR],
+  },
+  {
+    name: "un navigateur effacé qui ne s'ouvre pas de nouveau tait ses lignes manquées",
+    group: "ordinateur",
+    file: NAVIGATEUR_DE_LA_PERSONNE,
+    from: "      return context.json({ ...(await currentState(actor.id)), ...counted() });\n    }",
+    to: "      return context.json(await currentState(actor.id));\n    }",
+    suites: [ORDINATEUR],
+  },
+  // La revue de la PR 1650 : ce refus n'était tenu que par une suite que le banc ne lance pas.
+  {
+    name: "un refus du registre à l'ouverture du navigateur d'une personne répond 500",
+    group: "ordinateur",
+    file: NAVIGATEUR_DE_LA_PERSONNE,
+    from: "      const refus = reponseSansTrace(error);\n      if (refus) return { ok: false, response: refus };\n",
+    to: "",
+    suites: [ORDINATEUR],
+  },
+  {
+    name: "arrêter un ordinateur, le remettre à zéro, effacer le navigateur d'un collègue IA attendent le registre",
+    group: "ordinateur",
+    file: PASSERELLE,
+    from: '  return (await auMieux(\n    auditStore,\n    "computer-audit-write-failed",\n    controlEvent(eventType, entry),\n  ))',
+    to: "  return (await recordAuditEvent(\n    auditStore,\n    controlEvent(eventType, entry),\n  ).then(() => true))",
+    suites: [ORDINATEUR, NAVIGATEUR_DU_COLLEGUE_TESTS],
+  },
+  {
+    name: "la ligne manquée d'un geste sur un ordinateur n'est pas comptée",
+    group: "ordinateur",
+    file: PASSERELLE,
+    from: "    : { notRecorded: 1 };",
+    to: "    : {};",
+    suites: [ORDINATEUR, NAVIGATEUR_DU_COLLEGUE_TESTS],
+  },
+  {
+    name: "arrêter l'ordinateur d'un collègue IA tait sa ligne manquée",
+    group: "ordinateur",
+    file: PASSERELLE,
+    from: "      const result = await stopSeat(seat);\n      return {\n        ...result,\n        ...(await writeStopGesture(",
+    to: "      const result = await stopSeat(seat);\n      return {\n        ...result,\n        ...void (await writeStopGesture(",
+    suites: [ORDINATEUR],
+  },
+  {
+    name: "arrêter un ordinateur depuis la liste tait sa ligne manquée",
+    group: "ordinateur",
+    file: PASSERELLE,
+    from: "      const result = await provider.stop(target);\n      return {\n        ...result,\n        ...(await writeStopGesture(",
+    to: "      const result = await provider.stop(target);\n      return {\n        ...result,\n        ...void (await writeStopGesture(",
+    suites: [ORDINATEUR],
+  },
+  {
+    name: "remettre à zéro l'ordinateur d'un collègue IA, registre en panne, laisse les captures de ses pages",
+    group: "ordinateur",
+    file: PASSERELLE,
+    from: "      await forget(seatText(seat));\n      // And what was filed under the Bot alone",
+    to: "      if (notRecorded.notRecorded) return { ...result, ...notRecorded };\n      await forget(seatText(seat));\n      // And what was filed under the Bot alone",
+    suites: [ORDINATEUR],
+  },
+  {
+    name: "remettre à zéro l'ordinateur d'un collègue IA tait sa ligne manquée",
+    group: "ordinateur",
+    file: PASSERELLE,
+    from: "      await forget(seat.botId);\n      return { ...result, ...notRecorded };",
+    to: "      await forget(seat.botId);\n      return result;",
+    suites: [ORDINATEUR],
+  },
+  {
+    name: "remettre à zéro un ordinateur depuis la liste, registre en panne, laisse les captures de ses pages",
+    group: "ordinateur",
+    file: PASSERELLE,
+    from: "      });\n      await forget(\n        target.botId\n",
+    to: "      });\n      if (notRecorded.notRecorded) return { ...result, ...notRecorded };\n      await forget(\n        target.botId\n",
+    suites: [ORDINATEUR],
+  },
+  {
+    name: "effacer le navigateur d'un collègue IA, registre en panne, laisse les captures de ses pages",
+    group: "ordinateur",
+    file: PASSERELLE,
+    from: "      await forget(seatText(seat));\n      await forget(seat.botId);\n      return notRecorded;",
+    to: "      if (notRecorded.notRecorded) return notRecorded;\n      await forget(seatText(seat));\n      await forget(seat.botId);\n      return notRecorded;",
+    suites: [ORDINATEUR],
+  },
+  {
+    name: "effacer le navigateur d'un collègue IA tait sa ligne manquée",
+    group: "ordinateur",
+    file: NAVIGATEUR_DU_COLLEGUE,
+    from: "      notRecorded +=\n        (await deps.gateway.browserCleared(seat, actorOf(actor))).notRecorded ??\n        0;",
+    to: "      await deps.gateway.browserCleared(seat, actorOf(actor));",
+    suites: [NAVIGATEUR_DU_COLLEGUE_TESTS],
+  },
+  {
+    name: "effacer le navigateur d'un collègue IA tait la ligne manquée de la connexion qu'il finit",
+    group: "ordinateur",
+    file: NAVIGATEUR_DU_COLLEGUE,
+    from: '    for (const connection of held)\n      notRecorded += await revoke(connection, "ended");',
+    to: '    for (const connection of held) await revoke(connection, "ended");',
+    suites: [NAVIGATEUR_DU_COLLEGUE_TESTS],
+  },
+  {
+    name: "la fin d'une connexion tait sa ligne manquée",
+    group: "ordinateur",
+    file: CONNEXIONS_DU_RECORDER,
+    from: "      revoked: revoked.length > 0,\n      ...(notRecorded > 0 ? { notRecorded } : {}),",
+    to: "      revoked: revoked.length > 0,",
+    suites: [ORDINATEUR, NAVIGATEUR_DU_COLLEGUE_TESTS],
+  },
+  {
+    name: "un effacement inachevé du navigateur d'un collègue IA laisse la connexion de l'enregistrement",
+    group: "ordinateur",
+    file: NAVIGATEUR_DU_COLLEGUE,
+    from: "    } catch (error) {\n      unfinished = error;\n    }",
+    to: "    } catch (error) {\n      unfinished = error;\n      return Response.json(\n        { error: SENTENCES.clearedNotFinished },\n        { status: 500 },\n      );\n    }",
+    suites: [NAVIGATEUR_DU_COLLEGUE_TESTS],
+  },
+  {
+    name: "donner un dossier à un collègue IA n'écrit pas sa trace",
+    group: "ordinateur",
+    file: DOSSIERS_DE_L_ORDINATEUR,
+    from: "        await recordAuditEvent(auditStore, event);\n      } catch (error) {",
+    to: "        void event;\n      } catch (error) {",
+    suites: [ORDINATEUR],
+  },
+  {
+    name: "un dossier refusé par le registre reste donné",
+    group: "ordinateur",
+    file: DOSSIERS_DE_L_ORDINATEUR,
+    from: "        broker.revokeGrant(grant.id, actor.id);\n",
+    to: "",
+    suites: [ORDINATEUR],
+  },
+  {
+    name: "un dossier refusé par le registre répond 500",
+    group: "ordinateur",
+    file: DOSSIERS_DE_L_ORDINATEUR,
+    from: '        return (\n          refusSansTrace(\n            context,\n            new TraceRefuseeError(event.eventType, error),\n          ) ?? context.json({ error: "The folder was not granted." }, 500)\n        );',
+    to: '        return context.json({ error: "The folder was not granted." }, 500);',
+    suites: [ORDINATEUR],
+  },
+  {
+    name: "retirer un dossier, ou arrêter l'accès aux dossiers, attend le registre",
+    group: "ordinateur",
+    file: DOSSIERS_DE_L_ORDINATEUR,
+    from: '  return (await auMieux(auditStore, "host-access-audit-write-failed", event))',
+    to: "  return ((await auditStore?.insert(event).then(() => true)) ?? true)",
+    suites: [ORDINATEUR],
+  },
+  {
+    name: "la ligne manquée d'un dossier retiré n'est pas comptée",
+    group: "ordinateur",
+    file: DOSSIERS_DE_L_ORDINATEUR,
+    from: "    : { notRecorded: 1 };",
+    to: "    : {};",
+    suites: [ORDINATEUR],
   },
 ];
 

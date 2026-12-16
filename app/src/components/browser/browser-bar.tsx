@@ -34,6 +34,7 @@ import {
   InputGroupInput,
 } from "@/components/ui/input-group";
 import { toast } from "@/components/ui/toast";
+import { clearNotRecorded } from "@/lib/audit/not-recorded-words";
 import { addressFrom } from "@/lib/browser/address";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -436,6 +437,13 @@ export function AddressBar({
 }
 
 /** The browser's own clear (the person's browser's or a Bot's), as `useMutation` gives it. */
+/** Escouade (#909) : les lignes que le registre n'a pas pu inscrire, que la réponse d'un effacement compte. */
+function notRecordedIn(cleared: unknown): number {
+  const value = (cleared as { notRecorded?: unknown } | null | undefined)
+    ?.notRecorded;
+  return typeof value === "number" && value > 0 ? value : 0;
+}
+
 type ClearMutation = Pick<
   UseMutationResult<unknown, Error, void>,
   "mutate" | "isPending" | "error" | "reset"
@@ -517,12 +525,23 @@ export function ClearBrowserDialog({
             disabled={clear.isPending}
             onClick={() =>
               clear.mutate(undefined, {
-                onSuccess: () => {
+                onSuccess: (cleared) => {
                   onOpenChange(false);
-                  toast.add({
-                    title: t("Navigateur effacé", "Browser cleared"),
-                    type: "success",
-                  });
+                  // Escouade (#909) : effacé, mais sans sa ligne au registre. Dit à part, et jusqu'à ce que la
+                  // personne ferme le message : c'est le seul endroit où elle l'apprend (#522).
+                  toast.add(
+                    notRecordedIn(cleared)
+                      ? {
+                          title: t("Navigateur effacé", "Browser cleared"),
+                          description: clearNotRecorded(),
+                          type: "warning",
+                          timeout: 0,
+                        }
+                      : {
+                          title: t("Navigateur effacé", "Browser cleared"),
+                          type: "success",
+                        },
+                  );
                 },
               })
             }
