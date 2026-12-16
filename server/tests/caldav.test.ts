@@ -1783,3 +1783,93 @@ describe("#1665 : la partie structurée des créneaux libres", () => {
     }
   });
 });
+
+describe("#1736 : une série sans VTIMEZONE, dont la fin et une date retirée sont écrites en UTC", () => {
+  afterAll(() => installerLecteurAgenda(null));
+  beforeAll(() => lecteur());
+
+  /** Tous les jours de 10 h à 11 h, heure de Paris, du 14 au 16 décembre ; le 15 est retiré. */
+  const SERIE = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//essai//FR",
+    "BEGIN:VEVENT",
+    "UID:essai-point-quotidien",
+    "DTSTAMP:20261201T000000Z",
+    "DTSTART;TZID=Europe/Paris:20261214T100000",
+    "DTEND;TZID=Europe/Paris:20261214T110000",
+    "RRULE:FREQ=DAILY;UNTIL=20261216T090000Z",
+    "EXDATE:20261215T090000Z",
+    "SUMMARY:Point quotidien",
+    "END:VEVENT",
+    "END:VCALENDAR",
+    "",
+  ].join("\r\n");
+
+  test("la dernière occurrence est lue, la date retirée ne l'est pas : pour le modèle, pour le fil et pour les créneaux", async () => {
+    const serveur = demarrerCalDavDeTest({
+      agendas: [
+        {
+          id: "travail",
+          nom: "Travail",
+          ecriture: true,
+          objets: new Map([["point.ics", SERIE]]),
+        },
+      ],
+    });
+    const appel = appelDans(serveur);
+    try {
+      const lu = await appel("list_events", {
+        start: "2026-12-14T00:00:00+01:00",
+        end: "2026-12-18T00:00:00+01:00",
+      });
+      expect(lu.isError).toBe(false);
+      const partie = partieDe(lu.text);
+      if (!partie || !("evenements" in partie))
+        throw new Error("partie structurée absente");
+      expect(
+        partie.evenements.liste.map((e) => [e.debut, e.fin, e.objet]),
+      ).toEqual([
+        ["2026-12-14T10:00+01:00", "2026-12-14T11:00+01:00", "Point quotidien"],
+        ["2026-12-16T10:00+01:00", "2026-12-16T11:00+01:00", "Point quotidien"],
+      ]);
+      const lignes = sansPartie(lu.text)
+        .split("\n")
+        .filter((l) => l.startsWith("- "));
+      expect(lignes).toHaveLength(2);
+      expect(lignes[0]).toContain("2026-12-14T10:00+01:00");
+      expect(lignes[1]).toContain("2026-12-16T10:00+01:00");
+
+      // Le 16, la réunion de 10 h occupe ; le 15, toute la matinée est libre.
+      for (const [jour, attendu] of [
+        [
+          "2026-12-16",
+          [
+            { debut: "2026-12-16T09:00+01:00", fin: "2026-12-16T10:00+01:00" },
+            { debut: "2026-12-16T11:00+01:00", fin: "2026-12-16T12:00+01:00" },
+          ],
+        ],
+        [
+          "2026-12-15",
+          [
+            { debut: "2026-12-15T09:00+01:00", fin: "2026-12-15T10:00+01:00" },
+            { debut: "2026-12-15T10:00+01:00", fin: "2026-12-15T11:00+01:00" },
+            { debut: "2026-12-15T11:00+01:00", fin: "2026-12-15T12:00+01:00" },
+          ],
+        ],
+      ] as const) {
+        const libres = await appel("find_free_slots", {
+          start: `${jour}T09:00:00+01:00`,
+          end: `${jour}T12:00:00+01:00`,
+          durationMinutes: 60,
+        });
+        const creneaux = creneauxDe(libres.text);
+        expect(
+          creneaux && "creneaux" in creneaux ? creneaux.creneaux.liste : [],
+        ).toEqual([...attendu]);
+      }
+    } finally {
+      serveur.arreter();
+    }
+  });
+});

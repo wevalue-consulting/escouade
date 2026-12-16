@@ -1080,7 +1080,9 @@ différer de ceux de la réunion.
   - **Sous-titres (srt)** garde le début et la fin de chaque passage, et son numéro. Les paroles
     y sont coupées en lignes courtes, et l'étiquette « Participant 1 » n'apparaît qu'au changement
     de voix. Il a **Préparer le compte rendu**, **Relire** et le signalement des
-    [passages manquants](#vérifier-trois-citations).
+    [passages manquants](#vérifier-trois-citations). Escouade précise au collègue IA que ces
+    repères sont des temps écoulés depuis le début de l'enregistrement, et non des heures de la
+    journée ; un fichier VTT reçoit la même précision (#1737).
   - **Markdown (`.md`)** garde un paragraphe par intervention : le temps écoulé depuis le début de
     l'enregistrement (`01:27`, puis `01:02:03` après la première heure), l'étiquette du participant
     à chaque intervention (« Participant 1 », « Speaker 1 » en anglais), puis ses paroles. Joint en
@@ -1437,6 +1439,10 @@ et écriture, lecture seule, ou disponibilités seules. Une demande mal formée 
 exemple un agenda que vous n'avez pas, se lit aussi en français (#1614). Le collègue IA lit
 l'objet, le lieu et les notes d'un événement tels que leur auteur les a écrits, crochets et barres
 obliques compris : il ne recopie plus de barres obliques en double dans sa réponse (#1632).
+Dans l'agenda du service, une série finie par une date garde sa dernière occurrence, une date
+retirée de la série n'est plus lue, et une occurrence déplacée se lit à sa nouvelle heure, même
+quand l'événement ne décrit pas son fuseau horaire et que ces dates sont écrites en heure
+universelle : la lecture et les créneaux libres en tiennent compte (#1736).
 
 Si vous voyez seulement les disponibilités de l'agenda d'un collègue ou d'une salle,
 le collègue IA n'en lit que les heures occupées, jamais l'objet ni les participants.

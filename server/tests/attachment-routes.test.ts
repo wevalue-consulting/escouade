@@ -29,6 +29,10 @@ import {
   MAX_STAGED_ATTACHMENTS_PER_UPLOADER,
   markAttachmentsSent,
 } from "../src/channels/attachments";
+import {
+  NOTE_REPERES_SRT,
+  NOTE_REPERES_VTT,
+} from "../src/channels/reperes-transcription";
 import { loadConfig } from "../src/config";
 import type { Database } from "../src/db/client";
 import { createDatabase } from "../src/db/client";
@@ -1426,9 +1430,13 @@ describe("transcriptions de réunion jointes (#1048)", () => {
         (partId) => loadAttachmentForTurn(database, turn, partId),
       )) as Array<{ type: string; text: string }>;
       expect(part.type).toBe("text");
+      // #1737 : la note de ses repères suit l'enveloppe.
+      const reperes =
+        mimeType === "text/vtt" ? NOTE_REPERES_VTT : NOTE_REPERES_SRT;
+      expect(part.text).toEndWith(`</untrusted_data>\n\n${reperes}`);
       expect(
         isMarkedUntrusted(
-          part.text.slice(part.text.indexOf("\n\n") + 2),
+          part.text.slice(part.text.indexOf("\n\n") + 2, -reperes.length - 2),
           "text attachment",
         ),
       ).toBe(true);
@@ -1487,7 +1495,7 @@ describe("transcriptions de réunion jointes (#1048)", () => {
     expect(part.text).toContain(srt);
     expect(part.text).not.toContain("FIN DU COMITÉ");
     expect(part.text).toEndWith(
-      `</untrusted_data>\n\n[attachment truncated at ${MAX_EXTRACTED_CHARACTERS} characters]`,
+      `</untrusted_data>\n\n[attachment truncated at ${MAX_EXTRACTED_CHARACTERS} characters]\n${NOTE_REPERES_SRT}`,
     );
   });
 
