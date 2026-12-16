@@ -206,7 +206,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: OUTILS_DONNEES_OUVERTES.chercherJeux,
     description:
-      "Search the whole catalogue of data.gouv.fr, the French State's open data platform. Returns up to 10 datasets per page, each with its identifier, title, producer, licence, last update, number of files and link, and the total found. By default only producers badged as public services; producers=local-authority for local authorities, all for the whole catalogue. Search categories and topics, never a person.",
+      "Search the whole catalogue of data.gouv.fr, the French State's open data platform. Returns up to 10 datasets per page, each with its identifier, title, producer, licence, last update of its record, the period its data covers, number of files and link, and the total found. The last update is the record's, not the data's: a dataset updated yesterday can hold figures from years ago, so choose by the period covered. By default only producers badged as public services; producers=local-authority for local authorities, all for the whole catalogue. Search categories and topics, never a person.",
     inputSchema: {
       type: "object",
       properties: {
@@ -539,6 +539,23 @@ export function dateEnFrancais(valeur: unknown): string | undefined {
   if (typeof valeur !== "string") return undefined;
   const instant = Date.parse(valeur);
   return Number.isNaN(instant) ? undefined : MOIS.format(new Date(instant));
+}
+
+/**
+ * La période que couvrent les données d'un jeu (`temporal_coverage` de sa fiche), en français :
+ * « 1 janvier 2024 – 31 janvier 2024 », une seule date quand le début et la fin tombent le même jour,
+ * « depuis le … » ou « jusqu'au … » quand l'un manque, undefined quand la fiche ne la donne pas.
+ * Escouade (#1720) : la date de mise à jour d'un jeu est celle de sa fiche, pas celle de ses
+ * données ; sans la période, un jeu de 2018 touché la veille passe pour le plus récent.
+ */
+export function periodeCouverte(valeur: unknown): string | undefined {
+  const couverture = objet(valeur);
+  const debut = dateEnFrancais(couverture.start);
+  const fin = dateEnFrancais(couverture.end);
+  if (debut && fin) return debut === fin ? debut : `${debut} – ${fin}`;
+  if (debut) return `depuis le ${debut}`;
+  if (fin) return `jusqu'au ${fin}`;
+  return undefined;
 }
 
 const LICENCES: Readonly<Record<string, string>> = Object.freeze({
@@ -967,8 +984,9 @@ async function chercherJeux(
     jeux.push(fiche.id);
     sources.push(sourceDuJeu(fiche));
     const nbFichiers = objet(objet(brut).resources).total;
+    const periode = periodeCouverte(objet(brut).temporal_coverage);
     lignes.push(
-      `${jeux.length}. « ${fiche.titre} » — ${fiche.producteur} ; ${fiche.licence} ; ${fiche.miseAJour ? `mis à jour le ${fiche.miseAJour}` : "date non précisée"} ; ${typeof nbFichiers === "number" ? `${nbFichiers} fichier${nbFichiers > 1 ? "s" : ""}` : "fichiers non comptés"} ; identifiant ${fiche.id} ; ${fiche.lien}`,
+      `${jeux.length}. « ${fiche.titre} » — ${fiche.producteur} ; ${fiche.licence} ; ${fiche.miseAJour ? `fiche mise à jour le ${fiche.miseAJour}` : "date non précisée"} ; ${periode ? `données : ${periode}` : "période des données non précisée"} ; ${typeof nbFichiers === "number" ? `${nbFichiers} fichier${nbFichiers > 1 ? "s" : ""}` : "fichiers non comptés"} ; identifiant ${fiche.id} ; ${fiche.lien}`,
     );
   }
   if (lignes.length === 0 && trouves.length > 0)
@@ -982,7 +1000,7 @@ async function chercherJeux(
   const tete =
     lignes.length === 0
       ? `Aucun jeu trouvé ${quels}${numero > 1 ? ` à la page ${numero}` : ""}. Essayer d'autres mots, ou producers=all.`
-      : `${nombre(total)} jeu${total === 1 ? "" : "x"} trouvé${total === 1 ? "" : "s"} ${quels} ; page ${numero}, ${lignes.length} ci-dessous. Les formats des fichiers sont dans get_dataset.`;
+      : `${nombre(total)} jeu${total === 1 ? "" : "x"} trouvé${total === 1 ? "" : "s"} ${quels} ; page ${numero}, ${lignes.length} ci-dessous. La date de mise à jour est celle de la fiche, pas celle des données : choisir un jeu d'après la période de ses données. Les formats des fichiers sont dans get_dataset.`;
   return rendu(
     [tete, ...lignes],
     `Source : catalogue de data.gouv.fr, ${hotes.site}`,

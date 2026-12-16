@@ -3324,7 +3324,9 @@ les plus peuplées de Bretagne, avec la source. »
 - **Chercher.** Par mots-clés, dans les jeux des producteurs badgés « service public » par défaut.
   Demandez « chez les collectivités » ou « dans tout le catalogue » pour élargir. Il trouve aussi un
   producteur (la DREES, une commune) et les API publiques du catalogue, dont il vous donne la
-  fiche.
+  fiche. Chaque jeu trouvé dit la période que couvrent ses données, à côté de la date de sa fiche
+  (#1720) : une fiche touchée hier peut porter des chiffres d'il y a huit ans. Pour « la population
+  légale », le collègue IA choisit le jeu d'après la période des données, pas d'après cette date.
 - **Lire un tableau.** Il en décrit les colonnes, puis le lit avec des filtres, un tri et les colonnes
   utiles, 50 lignes par page. Il compte, somme ou fait une moyenne par groupe (« le total par
   région ») : data.gouv.fr fait le calcul quand il le peut. Sinon, Escouade lit jusqu'à 5 000 lignes
