@@ -1233,14 +1233,19 @@ type DriveHit = {
 export async function readBeforeApproval(
   toolName: string,
   args: Record<string, unknown>,
-  connection?: () => Promise<{ answeredCall?: true; approvedCall?: true }>,
+  // #1658 : la connexion du magasin n'est jamais ouverte ici ; seul son état est lu.
+  connection?: (() => Promise<unknown>) & {
+    etatDeLAppel?: () => Promise<{ answeredCall?: true; approvedCall?: true }>;
+  },
 ): Promise<{ args: Record<string, unknown> } | { refusal: string } | null> {
   if (toolName === "create_event") {
     const span = eventWindow(args);
     if (!span.ok) return { refusal: span.message };
-    // #1658 : la connexion ne s'ouvre que pour une fin passée, pour savoir si l'appel est déjà fait.
+    // #1658 : pour une fin passée, l'état de la demande de cet appel, lu sans ouvrir la connexion.
     if (entreeFinie(span.end.getTime(), Date.now())) {
-      const etat = connection ? await connection() : {};
+      const etat = connection?.etatDeLAppel
+        ? await connection.etatDeLAppel()
+        : {};
       if (!etat.answeredCall)
         return {
           refusal: datePassee(span.end.getTime(), etat.approvedCall === true),

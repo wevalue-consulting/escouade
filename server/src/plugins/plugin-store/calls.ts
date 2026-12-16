@@ -1227,6 +1227,43 @@ export function callMethods(context: StoreContext) {
         (access.transport === "microsoft-graph" && toolName === "create_event");
       let answeredCall = false;
       let approvedCall = false;
+      /*
+       * #1658 (revues de la PR 1664) : ce que la personne a déjà fait de la demande de cet appel, lu
+       * en base sans ouvrir de connexion. Répondu : un résultat, un accord consommé ou exécuté, un
+       * refus (`denied`, la porte rend DECLINED_BY_PERSON), une action faite par la personne
+       * (`handled`, HANDLED_BY_PERSON) ; une demande retirée porte un résultat. Validé : un accord
+       * (`approved`) pas encore exécuté. Lu une seule fois.
+       */
+      let etatLu = false;
+      const etatDeLAppel = async (): Promise<{
+        answeredCall?: true;
+        approvedCall?: true;
+      }> => {
+        const call = currentApprovalContext();
+        if (!etatLu && options.approvalGate && ecritureAgenda && call) {
+          etatLu = true;
+          const [demande] = await database
+            .select({
+              repondue: sql<boolean>`${approvalRequests.result} IS NOT NULL OR ${approvalRequests.status} IN ('consumed', 'completed', 'denied') OR ${approvalRequests.decision} = 'handled'`,
+              validee: sql<boolean>`${approvalRequests.status} = 'approved'`,
+            })
+            .from(approvalRequests)
+            .where(
+              and(
+                eq(approvalRequests.ownerUserId, input.actorId),
+                eq(approvalRequests.runId, call.runId),
+                eq(approvalRequests.toolCallId, call.toolCallId),
+              ),
+            )
+            .limit(1);
+          answeredCall = demande?.repondue === true;
+          approvedCall = !answeredCall && demande?.validee === true;
+        }
+        return {
+          ...(answeredCall ? { answeredCall: true as const } : {}),
+          ...(approvedCall ? { approvedCall: true as const } : {}),
+        };
+      };
       try {
         const openConnection = async () => {
           if (access.credential === "brokered")
@@ -1316,27 +1353,8 @@ export function callMethods(context: StoreContext) {
                 partial: validee.partial === true,
               };
           }
-          if (options.approvalGate && ecritureAgenda && call) {
-            const [demande] = await database
-              .select({
-                faite: sql<boolean>`${approvalRequests.result} IS NOT NULL OR ${approvalRequests.status} IN ('consumed', 'completed')`,
-                validee: sql<boolean>`${approvalRequests.status} = 'approved'`,
-              })
-              .from(approvalRequests)
-              .where(
-                and(
-                  eq(approvalRequests.ownerUserId, input.actorId),
-                  eq(approvalRequests.runId, call.runId),
-                  eq(approvalRequests.toolCallId, call.toolCallId),
-                ),
-              )
-              .limit(1);
-            answeredCall = demande?.faite === true;
-            approvedCall = !answeredCall && demande?.validee === true;
-          }
           return {
-            ...(answeredCall ? { answeredCall: true as const } : {}),
-            ...(approvedCall ? { approvedCall: true as const } : {}),
+            ...(await etatDeLAppel()),
             ...(answeredUpload ? { answeredUpload } : {}),
             ...(answeredCreation ? { answeredCreation } : {}),
             ...(approvedCreation ? { approvedCreation } : {}),
@@ -1360,7 +1378,7 @@ export function callMethods(context: StoreContext) {
           shownRead = await transportFor(access.transport).readBeforeApproval?.(
             toolName,
             vendorArgs,
-            openConnection,
+            Object.assign(openConnection, { etatDeLAppel }),
           );
         }
       } catch (error) {

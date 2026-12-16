@@ -1426,6 +1426,41 @@ describe("l'invitation passe par la personne, à chaque fois", () => {
       ).toBe(refusAvant);
     });
 
+    test("refusée avant la fin, rejouée après : le refus de la personne, pas le refus de date", async () => {
+      const before = fake.createdEvents.length;
+      const turn = inConversation("create_event", {
+        ...INVITATION,
+        attendees: [],
+      });
+      expect((await settled(callIn(aliceId, turn))).error).toBeInstanceOf(
+        HeadlessToolSuspension,
+      );
+      const card = (await approvals.list(aliceId)).find(
+        (row) => row.action.toolCallId === turn.toolCallId,
+      );
+      if (!card) throw new Error("Créneau non soumis.");
+      await service.decide(aliceId, card.id, "deny");
+      const refusDeDate = async () =>
+        (await trail()).filter(
+          (row) =>
+            row.eventType === "mcp.call_rejected" &&
+            ["before_approval_read", "after_approval_read"].includes(
+              String((row.payload as { refusal?: string }).refusal),
+            ),
+        ).length;
+      const avantRefus = await refusDeDate();
+      setSystemTime(APRES_LA_FIN);
+      const rejoue = await settled(callIn(aliceId, turn));
+      const texte =
+        rejoue.error instanceof Error
+          ? rejoue.error.message
+          : JSON.stringify(rejoue.value);
+      expect(texte).toContain("The person declined this action");
+      expect(texte).not.toContain("Cette entrée finit le");
+      expect(await refusDeDate()).toBe(avantRefus);
+      expect(fake.createdEvents.length).toBe(before);
+    });
+
     test("validée avant la fin, reprise après : refusée après l'accord, rien n'est écrit", async () => {
       const before = fake.createdEvents.length;
       const turn = inConversation("create_event", {

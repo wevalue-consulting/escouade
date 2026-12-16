@@ -200,7 +200,18 @@ describe("l'agenda Outlook", () => {
     );
   });
 
-  test("passée : la connexion dit si l'appel est déjà répondu ou validé", async () => {
+  /** La connexion du magasin : elle ne s'ouvre jamais pour une date, seul son état est lu. */
+  const connexion = (
+    etatDeLAppel: () => Promise<{ answeredCall?: true; approvedCall?: true }>,
+  ) =>
+    Object.assign(
+      async () => {
+        throw new Error("la connexion ne s'ouvre pas pour une date");
+      },
+      { etatDeLAppel },
+    );
+
+  test("passée : l'état de la demande dit si l'appel est déjà répondu ou validé, sans ouvrir la connexion", async () => {
     setSystemTime(MAINTENANT);
     const etat =
       (e: { answeredCall?: true; approvedCall?: true }) => async () =>
@@ -208,22 +219,22 @@ describe("l'agenda Outlook", () => {
     const repondu = await avantOutlook(
       "create_event",
       invitation,
-      etat({ answeredCall: true }),
+      connexion(etat({ answeredCall: true })),
     );
     expect(repondu !== null && "refusal" in repondu).toBe(false);
     const valide = await avantOutlook(
       "create_event",
       invitation,
-      etat({ approvedCall: true }),
+      connexion(etat({ approvedCall: true })),
     );
     expect(valide && "refusal" in valide ? valide.refusal : "").toContain(
       "L'accord donné sur la carte ne suffit plus",
     );
   });
 
-  test("à venir : la connexion n'est pas ouverte", async () => {
+  test("à venir : ni la connexion ni l'état de la demande", async () => {
     setSystemTime(MAINTENANT);
-    let ouvertures = 0;
+    let lectures = 0;
     await avantOutlook(
       "create_event",
       {
@@ -231,12 +242,12 @@ describe("l'agenda Outlook", () => {
         start: "2027-01-12T09:00:00+01:00",
         end: "2027-01-12T09:30:00+01:00",
       },
-      async () => {
-        ouvertures += 1;
+      connexion(async () => {
+        lectures += 1;
         return {};
-      },
+      }),
     );
-    expect(ouvertures).toBe(0);
+    expect(lectures).toBe(0);
   });
 
   test("une invitation à venir arrive à la carte, et s'inscrit", async () => {

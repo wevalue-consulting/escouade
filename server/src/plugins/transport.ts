@@ -222,24 +222,26 @@ export type VendorTransport = {
   readBeforeApproval?(
     toolName: string,
     args: Record<string, unknown>,
-    connection: () => Promise<{
-      sourceService?: SourceServiceScope;
-      url: string;
-      token?: string;
-      signal?: AbortSignal;
+    connection: () => Promise<
+      {
+        sourceService?: SourceServiceScope;
+        url: string;
+        token?: string;
+        signal?: AbortSignal;
+        /**
+         * Escouade (#1051) : la personne de l'appel, pour un transport qui lit son accès dans le coffre
+         * (l'agenda CalDAV vérifie l'agenda et le créneau avant la carte). Jamais lu dans `args`.
+         */
+        actorId?: string;
+      } & EtatDeLAppel
+    > & {
       /**
-       * Escouade (#1051) : la personne de l'appel, pour un transport qui lit son accès dans le coffre
-       * (l'agenda CalDAV vérifie l'agenda et le créneau avant la carte). Jamais lu dans `args`.
+       * Escouade (#1658) : pour une écriture d'agenda, ce que la personne a déjà fait de la demande
+       * de cet appel, lu en base sans ouvrir la connexion (ni jeton ni réseau) ; la connexion ouverte
+       * porte les mêmes champs. Voir `agenda-date-passee.ts`.
        */
-      actorId?: string;
-      /**
-       * Escouade (#1658) : pour une écriture d'agenda, cet appel a déjà une réponse, ou son accord a
-       * déjà été consommé : rejoué, il n'est pas refusé pour sa date (la porte rend ce qui a été fait).
-       */
-      answeredCall?: true;
-      /** Escouade (#1658) : l'appel a été validé sur sa carte, et pas encore exécuté. */
-      approvedCall?: true;
-    }>,
+      etatDeLAppel?: () => Promise<EtatDeLAppel>;
+    },
   ): Promise<
     | { args: Record<string, unknown>; driveFolderDigest?: string }
     | { refusal: string }
@@ -358,6 +360,14 @@ export function refusalBeforeApprovalFor(
  * and would have had `composio://gmail` dialled as an HTTP server. `./access` decides now, once, for
  * every row shape; this is the lookup that follows.
  */
+/**
+ * Escouade (#1658) : l'état de la demande de validation d'un appel d'agenda. `answeredCall` : déjà
+ * commencé, refusé, fait par la personne ou retiré : rejoué, il n'est pas refusé pour sa date (la
+ * porte rend ce qui a été fait, ou la réponse de la personne). `approvedCall` : validé sur sa carte,
+ * pas encore exécuté.
+ */
+export type EtatDeLAppel = { answeredCall?: true; approvedCall?: true };
+
 export function transportFor(kind: TransportKind): VendorTransport {
   return TRANSPORTS[kind];
 }
