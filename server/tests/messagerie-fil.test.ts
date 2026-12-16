@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
+import { ImapFlow } from "imapflow";
 import { callTool } from "../src/plugins/messagerie";
 import * as coffre from "../src/plugins/messagerie-coffre";
 import {
@@ -52,7 +53,18 @@ const DOUZE = Array.from(
   (_, rang) => `<ref-${rang + 1}@${DOMAINE}>`,
 );
 
-/** Dans l'ordre des uid : 1 à 6. */
+/**
+ * Des `In-Reply-To` qui tenteraient d'écrire dans la commande IMAP (revue de la PR 1718) : un
+ * guillemet, la forme d'un littéral (`{5}`), et une fin de ligne en mots encodés suivie d'une
+ * commande. Uid 7 à 9.
+ */
+const INJECTIONS = [
+  `<a"b@${DOMAINE}>`,
+  `<a{5}@${DOMAINE}>`,
+  `=?UTF-8?B?${Buffer.from(`<x@${DOMAINE}>\r\nA003 LOGOUT`).toString("base64")}?=`,
+];
+
+/** Dans l'ordre des uid : 1 à 9. */
 const boite = await demarrerMessagerieDeTest({
   dossiers: {
     [DOSSIER]: {
@@ -122,6 +134,19 @@ const boite = await demarrerMessagerieDeTest({
             `References: ${DOUZE.join("\r\n ")}`,
           ],
           "Douze references.",
+        ),
+        ...INJECTIONS.map((parent, rang) =>
+          courriel(
+            [
+              DE_BOB,
+              A_ALICE,
+              `Subject: Re: Injection ${rang + 1}`,
+              "Date: Tue, 8 Dec 2026 10:00:00 +0100",
+              `Message-ID: <injection-${rang + 1}@${DOMAINE}>`,
+              `In-Reply-To: ${parent}`,
+            ],
+            "Un identifiant qui ne doit pas partir dans une recherche.",
+          ),
         ),
       ],
     },
@@ -224,5 +249,78 @@ describe("summarize_mail : la ligne In-Reply-To de chaque réponse (#1714)", () 
       .find((texte) => texte.startsWith("3\n"));
     expect(bloc).toContain(`In-Reply-To: \\<budget-2@${DOMAINE}>`);
     expect(bloc).not.toContain("In reply to");
+  });
+});
+
+describe("read_mail : la recherche du parent n'est qu'un complément (revue de la PR 1718)", () => {
+  /** Ce que `read_mail` rend de la réponse (uid 3) quand la recherche du parent tourne mal. */
+  async function reponseLue(): Promise<string[]> {
+    const lignes = await lire(3);
+    expect(lignes).toContain("Je valide la seconde version.");
+    expect(commencePar(lignes, "In-Reply-To: ")).toEqual([
+      `In-Reply-To: \\<budget-2@${DOMAINE}>`,
+    ]);
+    return lignes;
+  }
+
+  test("une recherche refusée (false) : le courriel est lu, sans ligne du parent", async () => {
+    const espion = spyOn(ImapFlow.prototype, "search").mockResolvedValue(false);
+    try {
+      expect(commencePar(await reponseLue(), "In reply to")).toEqual([]);
+      expect(espion).toHaveBeenCalledTimes(1);
+    } finally {
+      espion.mockRestore();
+    }
+  });
+
+  test("une recherche qui lance une erreur : le courriel est lu, sans ligne du parent", async () => {
+    const espion = spyOn(ImapFlow.prototype, "search").mockRejectedValue(
+      Object.assign(new Error("Invalid SEARCH response"), {
+        code: "InvalidSearchResponse",
+      }),
+    );
+    try {
+      expect(commencePar(await reponseLue(), "In reply to")).toEqual([]);
+      expect(espion).toHaveBeenCalledTimes(1);
+    } finally {
+      espion.mockRestore();
+    }
+  });
+
+  test("une lecture des enveloppes qui lance une erreur : le courriel est lu, sans ligne du parent", async () => {
+    const fetch = ImapFlow.prototype.fetch;
+    let enveloppesDemandees = 0;
+    const espion = spyOn(ImapFlow.prototype, "fetch").mockImplementation(
+      function (this: ImapFlow, ...args: Parameters<ImapFlow["fetch"]>) {
+        if (!args[1]?.envelope) return fetch.apply(this, args);
+        enveloppesDemandees += 1;
+        // biome-ignore lint/correctness/useYield: le flux échoue avant tout message.
+        return (async function* () {
+          throw new Error("Connection closed");
+        })();
+      },
+    );
+    try {
+      expect(commencePar(await reponseLue(), "In reply to")).toEqual([]);
+      expect(enveloppesDemandees).toBe(1);
+    } finally {
+      espion.mockRestore();
+    }
+  });
+});
+
+describe("read_mail : un identifiant piégé ne part dans aucune recherche (revue de la PR 1718)", () => {
+  test("guillemet, littéral {5}, fin de ligne et commande : aucune recherche", async () => {
+    const espion = spyOn(ImapFlow.prototype, "search");
+    try {
+      for (const uid of [7, 8, 9]) {
+        const lignes = await lire(uid);
+        expect(commencePar(lignes, "In-Reply-To: ")).toHaveLength(1);
+        expect(commencePar(lignes, "In reply to")).toEqual([]);
+      }
+      expect(espion).not.toHaveBeenCalled();
+    } finally {
+      espion.mockRestore();
+    }
   });
 });
