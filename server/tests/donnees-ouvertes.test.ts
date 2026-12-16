@@ -3340,7 +3340,9 @@ describe("un nombre rangé en texte : ni comparé ni trié lettre à lettre sans
       operation: "min",
       column: "montant",
     });
-    expect(r.text.split("\n")[0]).toBe("Minimum de « montant » : 1\u202f006,35.");
+    expect(r.text.split("\n")[0]).toBe(
+      "Minimum de « montant » : 1\u202f006,35.",
+    );
     expect(r.text).not.toContain("10 000,00");
   });
 
