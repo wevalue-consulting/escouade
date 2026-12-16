@@ -24,6 +24,7 @@ import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { t } from "@/lib/i18n";
 import { PRODUCT, queProduit } from "@/lib/product-name";
 import { queryClient } from "@/query-client";
+import { useMissingName } from "./missing-name";
 
 /**
  * Saves the person's display name, refreshes who they are, then runs `onSaved`. Shared by this form
@@ -54,16 +55,25 @@ export function ProfileNameForm({
   const [draft, setDraft] = useState<string | null>(null);
   const name = draft ?? initialName;
   const save = useSaveProfileName(onSaved);
+  // Escouade (#1689) : Enregistrer le nom reste actif sur un champ vide, comme l'étape du nom de
+  // l'accueil (#1686) ; l'envoi sans nom se dit sous le champ (`missing-name.tsx`).
+  const missing = useMissingName(t("Écrivez votre nom.", "Enter your name."));
   return (
     <form
       className="flex w-full flex-col gap-3"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (name.trim() && !save.isPending) save.mutate(name.trim());
-      }}
+      {...missing.formProps}
+      onSubmit={(event) =>
+        missing.submit(
+          event,
+          name,
+          (named) => save.mutate(named),
+          save.isPending,
+        )
+      }
     >
       <label htmlFor={id}>{t("Nom", "Name")}</label>
       <Input
+        {...missing.fieldProps}
         id={id}
         autoComplete="name"
         maxLength={100}
@@ -73,8 +83,10 @@ export function ProfileNameForm({
         onChange={(event) => {
           setDraft(event.target.value);
           save.reset();
+          missing.changed(event.target.value);
         }}
       />
+      {missing.notice}
       {save.error && (
         <p role="alert" className="text-sm text-destructive">
           {save.error.message}
@@ -85,11 +97,7 @@ export function ProfileNameForm({
           {t("Votre nom est enregistré.", "Your name has been saved.")}
         </p>
       )}
-      <Button
-        type="submit"
-        className="self-end"
-        disabled={!name.trim() || save.isPending}
-      >
+      <Button type="submit" className="self-end" disabled={save.isPending}>
         {save.isPending
           ? t("Enregistrement…", "Saving…")
           : t("Enregistrer le nom", "Save name")}
