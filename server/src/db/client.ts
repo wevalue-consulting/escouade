@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { SQL } from "bun";
 import { drizzle } from "drizzle-orm/bun-sql";
+import { suivreLesValidations } from "./apres-validation";
 import * as schema from "./schema";
 
 /**
@@ -232,7 +233,8 @@ export function createDatabase(
     ...(options.max === undefined ? {} : { max: options.max }),
   });
 
-  return drizzle({ client, schema });
+  // Escouade (#909, septième lot) : ce qui attend la validation d'une transaction (`apres-validation.ts`).
+  return suivreLesValidations(drizzle({ client, schema }));
 }
 
 export type Database = ReturnType<typeof createDatabase>;

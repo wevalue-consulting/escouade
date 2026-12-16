@@ -54,6 +54,7 @@ import {
   withPolicyPushOnWake,
 } from "../src/computer/policy-network";
 import { createSharedComputerProvider } from "../src/computer/provider";
+import { createInMemorySnapshotStore } from "../src/computer/snapshot-store";
 import { loadConfig } from "../src/config";
 import { createDatabase } from "../src/db/client";
 import { users } from "../src/db/schema/core";
@@ -416,11 +417,14 @@ const computer = Bun.serve({
 // ---- OpenBot, as index.ts builds it ------------------------------------------------------------
 
 const audits: AuditEventInput[] = [];
-/** An audit row that cannot be written, as when the trail is down: the store throws for this event. */
-let auditFails: string | null = null;
+/** An audit row that cannot be written, as when the trail is down: the store throws for this event, or these. */
+let auditFails: string | readonly string[] | null = null;
 const auditStore = {
   insert: async (event: AuditEventInput) => {
-    if (event.eventType === auditFails)
+    if (
+      event.eventType === auditFails ||
+      (Array.isArray(auditFails) && auditFails.includes(event.eventType))
+    )
       throw new Error("the audit trail is unavailable");
     audits.push(event);
   },
@@ -471,11 +475,21 @@ const provider = withPolicyPushOnWake(sharedComputer, {
   policyForBot,
   token: COMPUTER_TOKEN,
 });
+/** The snapshots kept of the Bots' pages, whose deletion fails while a test says the database does. */
+const kept = createInMemorySnapshotStore();
+let snapshotsFail = false;
 const gateway = createComputerGateway({
   provider,
   auditStore,
   policy: () => undefined,
   token: COMPUTER_TOKEN,
+  snapshots: {
+    ...kept,
+    clear: async (filedUnder) => {
+      if (snapshotsFail) throw new Error("connection reset by peer");
+      return kept.clear(filedUnder);
+    },
+  },
   // BOT is isolated, so everyone who uses it works one browser of it, as these tests are about; PERSONAL runs on each
   // person's own seat (computer/computer-key.ts).
   seats: {
@@ -1118,15 +1132,16 @@ describe("recording in a Bot's browser", () => {
 
   test("a connection whose row cannot be written is not made, and the computer is never asked to record", async () => {
     // The connection and its recorder.connected row are one transaction (recorder/connections.ts), for a Bot's browser
-    // as for every other: a trail that cannot be written makes no connection, and Record says it could not connect.
+    // as for every other: a trail that cannot be written makes no connection, and Record says nothing changed (#909 :
+    // connecting opens an access, a change, refused with 503 `audit.write_failed`).
     await takeWheel("ada");
     const before = asked.length;
     auditFails = "recorder.connected";
     try {
       const refused = await record("ada", "Unaudited");
-      expect(refused.status).toBe(500);
-      expect(await refused.json()).toEqual({
-        error: "The Recorder could not be connected. Try again.",
+      expect(refused.status).toBe(503);
+      expect(await refused.json()).toMatchObject({
+        code: "audit.write_failed",
       });
     } finally {
       auditFails = null;
@@ -1145,27 +1160,35 @@ describe("recording in a Bot's browser", () => {
     );
   });
 
-  test("a Stop the computer has done is answered as done when the trail cannot take the revoke, and the hand backends the connection", async () => {
+  /*
+   * Escouade (#909) : finir la connexion est un geste d'arrêt (#549). Avant, sans sa ligne, elle
+   * restait jusqu'à ce qu'OpenBot la retrouve laissée de côté.
+   */
+  test("a Stop the computer has done ends the connection even when the trail cannot take its row, which goes to the server's log", async () => {
     const requestId = await takeWheel("ada");
     expect((await record("ada", "Pay the March invoice")).status).toBe(200);
     const [connection] = await held();
+    const rowsBefore = auditsOf("recorder.revoked").length;
+    const logged: string[] = [];
+    const error = console.error;
     auditFails = "recorder.revoked";
+    console.error = (...args: unknown[]) => {
+      logged.push(args.map(String).join(" "));
+    };
     try {
       const stopped = await post("ada", "/recording", { action: "stop" });
       expect(stopped.status).toBe(200);
       expect(await stopped.json()).toMatchObject({ recordingIsMine: false });
     } finally {
       auditFails = null;
+      console.error = error;
     }
-    // Not ended without its row: it stands until OpenBot next finds it left behind.
-    expect((await held()).map((each) => each.id)).toEqual([connection?.id]);
-    await handBack("ada", requestId);
+    // Ended at once, without its row.
     expect(await held()).toEqual([]);
-    expect(auditsOf("recorder.revoked").at(-1)?.payload).toEqual({
-      connectionId: connection?.id,
-      via: BOT_BROWSER_VIA,
-      reason: "ended",
-    });
+    expect(auditsOf("recorder.revoked")).toHaveLength(rowsBefore);
+    expect(logged.join("\n")).toContain("recorder-audit-write-failed");
+    expect(logged.join("\n")).toContain(connection?.id ?? "?");
+    await handBack("ada", requestId);
   });
 
   test("someone else's recording shows only that one is running: never its count of steps or its microphone", async () => {
@@ -1433,25 +1456,84 @@ describe("clearing a Bot's browser", () => {
     await handBack("ada", requestId);
   });
 
-  test("a clear the trail cannot take is said, for the person, rather than answered as done", async () => {
+  /*
+   * Escouade (#909, quatrième lot) : effacer le navigateur d'un collègue IA est un geste d'arrêt (#549). Avant, un
+   * registre en panne faisait répondre 500 pour un navigateur effacé, avant de finir la connexion de l'enregistrement et
+   * de rendre au collègue IA sa propre politique réseau.
+   */
+  test("a clear the trail cannot take goes through all the same: its recording's connection ends, the Bot gets its own policy back, and the missed rows are counted", async () => {
     const requestId = await takeWheel("ada");
-    auditFails = "computer.browser_cleared";
+    expect(
+      (await record("ada", "Before a clear the trail misses")).status,
+    ).toBe(200);
+    expect(await held()).toHaveLength(1);
+    const before = clears();
+    const rows = auditsOf("computer.browser_cleared").length;
+    const logged: string[] = [];
+    const error = console.error;
+    auditFails = ["computer.browser_cleared", "recorder.revoked"];
+    console.error = (...args: unknown[]) => {
+      logged.push(args.map(String).join(" "));
+    };
+    let cleared: Response;
     try {
-      const cleared = await clear("ada");
-      expect(cleared.status).toBe(500);
-      expect(await cleared.json()).toEqual({
-        error:
-          "The Bot's browser was cleared, but Escouade couldn't finish. Clear it again.",
-      });
+      cleared = await clear("ada");
     } finally {
       auditFails = null;
+      console.error = error;
     }
-    // Cleared again, it is recorded.
-    expect((await clear("ada")).status).toBe(200);
+    expect(cleared.status).toBe(200);
+    // Its own row and its recording's connection's: two rows the trail missed.
+    expect(await cleared.json()).toMatchObject({
+      open: true,
+      mine: true,
+      recordingIsMine: false,
+      notRecorded: 2,
+    });
+    expect(clears()).toBe(before + 1);
+    expect(auditsOf("computer.browser_cleared")).toHaveLength(rows);
+    expect(await held()).toEqual([]);
+    expect(lastPushed()).toEqual(OWN_POLICY);
+    // The misses went to the server's log, as a type and a reason, never the query.
+    expect(logged.join("\n")).toContain("computer-audit-write-failed");
+    expect(logged.join("\n")).toContain("recorder-audit-write-failed");
+    // Cleared again with the trail back, it is recorded, and nothing is counted.
+    const again = await clear("ada");
+    expect(again.status).toBe(200);
+    expect(await again.json()).not.toHaveProperty("notRecorded");
     expect(auditsOf("computer.browser_cleared").at(-1)).toMatchObject({
       targetId: BOT,
       actorUserId: ada.id,
     });
+    await handBack("ada", requestId);
+  });
+
+  // Escouade (#909) : la base qui refuse d'effacer les captures de ses pages ne retient plus la fin de la connexion.
+  test("a clear whose kept pages the database cannot delete still ends its recording's connection, and says it did not finish", async () => {
+    const requestId = await takeWheel("ada");
+    expect(
+      (await record("ada", "Before a clear that cannot finish")).status,
+    ).toBe(200);
+    expect(await held()).toHaveLength(1);
+    const error = console.error;
+    snapshotsFail = true;
+    console.error = () => {};
+    let cleared: Response;
+    try {
+      cleared = await clear("ada");
+    } finally {
+      snapshotsFail = false;
+      console.error = error;
+    }
+    expect(cleared.status).toBe(500);
+    expect(await cleared.json()).toEqual({
+      error:
+        "The Bot's browser was cleared, but Escouade couldn't finish. Clear it again.",
+    });
+    expect(await held()).toEqual([]);
+    expect(lastPushed()).toEqual(OWN_POLICY);
+    // Cleared again, it finishes.
+    expect((await clear("ada")).status).toBe(200);
     await handBack("ada", requestId);
   });
 });

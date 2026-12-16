@@ -52,7 +52,7 @@ import type {
   ApprovalPolicyStore,
   ApprovalTransaction,
 } from "../approvals/types";
-import { createAuditStore, recordAuditEvent } from "../audit";
+import { createAuditStore } from "../audit";
 import type { Database } from "../db/client";
 import {
   agentProfiles,
@@ -68,6 +68,7 @@ import { type CollegueLivre, catalogueInstalls } from "../db/schema/catalogue";
 import { currentEdition } from "../edition";
 import { catalogueEntry, closedEntryRefusal } from "../plugins/catalogue";
 import { isAlwaysOn } from "../plugins/personal-defaults";
+import { inscriptions } from "../trace-obligatoire";
 import type { Catalogue, Fiche, FicheEcartee, MembreDeFiche } from "./fiches";
 
 /**
@@ -747,29 +748,37 @@ export function createCatalogueService(deps: CatalogueDeps) {
       })),
     );
 
-    const audit = createAuditStore(transaction as unknown as Database);
-    for (const membre of fiche.agents) {
-      const agentId = id(membre.key);
-      await recordAuditEvent(audit, {
-        eventType: "bot.created",
-        targetType: "agent",
-        targetId: agentId,
-        actorUserId: par.id,
-        payload: {
-          bot: agentId,
-          actor: par.email,
-          via: "catalogue",
-          entry: fiche.id,
-          version: fiche.version,
-          install: installId,
-          member: membre.key,
-          grants: droits
-            .filter((grant) => grant.agentId === agentId)
-            .map(({ kind, ref }) => `${kind}:${ref}`),
-          rules: reglesDe(agentId),
-        },
-      });
-    }
+    /*
+     * Escouade (#909, septième lot) : les lignes en dernier, sur la transaction de l'installation,
+     * comme avant ; un refus du registre la défait toute. Il se lève maintenant en
+     * `TraceRefuseeError`, que la route rend en 503 `audit.write_failed` au lieu de 500.
+     */
+    await inscriptions(
+      createAuditStore(transaction as unknown as Database),
+      () =>
+        fiche.agents.map((membre) => {
+          const agentId = id(membre.key);
+          return {
+            eventType: "bot.created",
+            targetType: "agent",
+            targetId: agentId,
+            actorUserId: par.id,
+            payload: {
+              bot: agentId,
+              actor: par.email,
+              via: "catalogue",
+              entry: fiche.id,
+              version: fiche.version,
+              install: installId,
+              member: membre.key,
+              grants: droits
+                .filter((grant) => grant.agentId === agentId)
+                .map(({ kind, ref }) => `${kind}:${ref}`),
+              rules: reglesDe(agentId),
+            },
+          };
+        }),
+    )(transaction, undefined);
 
     return {
       installId,

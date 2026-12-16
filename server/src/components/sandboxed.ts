@@ -1,8 +1,9 @@
 import { isDeepStrictEqual } from "node:util";
 import { asc, eq } from "drizzle-orm";
-import { type AuditStore, recordAuditEvent } from "../audit";
+import type { AuditStore } from "../audit";
 import type { Database } from "../db/client";
 import { components, sandboxedComponents } from "../db/schema";
+import { auMieux, inscription } from "../trace-obligatoire";
 
 /**
  * Components authored in a browser rather than compiled into the build.
@@ -181,22 +182,17 @@ export function createSandboxedStore(
       }
       const name = sandboxedNameFor(input.slug);
 
-      await database
-        .insert(sandboxedComponents)
-        .values({
-          name,
-          title: input.title,
-          draftDescription: input.description,
-          draftHtml: input.html,
-          draftCss: input.css,
-          draftJsFunctions: input.jsFunctions,
-          draftArgumentSchema: input.argumentSchema,
-          sampleArguments: input.sampleArguments,
-          authoredBy: input.by,
-        })
-        .onConflictDoUpdate({
-          target: sandboxedComponents.name,
-          set: {
+      /*
+       * Escouade (#909, sixième lot) : un changement. La source, la ligne de gouvernance et la
+       * trace s'écrivent dans une transaction : un refus du registre défait les deux lignes, et la
+       * route répond 503. Avant, les deux lignes s'écrivaient l'une après l'autre, hors de toute
+       * transaction, et la trace après elles.
+       */
+      await database.transaction(async (transaction) => {
+        await transaction
+          .insert(sandboxedComponents)
+          .values({
+            name,
             title: input.title,
             draftDescription: input.description,
             draftHtml: input.html,
@@ -205,38 +201,51 @@ export function createSandboxedStore(
             draftArgumentSchema: input.argumentSchema,
             sampleArguments: input.sampleArguments,
             authoredBy: input.by,
-            updatedAt: new Date(),
-          },
-        });
+          })
+          .onConflictDoUpdate({
+            target: sandboxedComponents.name,
+            set: {
+              title: input.title,
+              draftDescription: input.description,
+              draftHtml: input.html,
+              draftCss: input.css,
+              draftJsFunctions: input.jsFunctions,
+              draftArgumentSchema: input.argumentSchema,
+              sampleArguments: input.sampleArguments,
+              authoredBy: input.by,
+              updatedAt: new Date(),
+            },
+          });
 
-      // The governance row. `published` is left alone on conflict: an administrator publishing a
-      // description is their decision, and a save must not quietly undo or advance it.
-      await database
-        .insert(components)
-        .values({
-          name,
-          title: input.title,
-          kind: "sandboxed",
-          draftDescription: input.description,
-          publishedDescription: null,
-          published: false,
-          updatedBy: input.by,
-        })
-        .onConflictDoUpdate({
-          target: components.name,
-          set: {
+        // The governance row. `published` is left alone on conflict: an administrator publishing a
+        // description is their decision, and a save must not quietly undo or advance it.
+        await transaction
+          .insert(components)
+          .values({
+            name,
             title: input.title,
+            kind: "sandboxed",
             draftDescription: input.description,
+            publishedDescription: null,
+            published: false,
             updatedBy: input.by,
-            updatedAt: new Date(),
-          },
-        });
+          })
+          .onConflictDoUpdate({
+            target: components.name,
+            set: {
+              title: input.title,
+              draftDescription: input.description,
+              updatedBy: input.by,
+              updatedAt: new Date(),
+            },
+          });
 
-      await recordAuditEvent(auditStore, {
-        eventType: "component.draft_saved",
-        targetType: "component",
-        targetId: name,
-        payload: { actor: input.by, kind: "sandboxed" },
+        await inscription(auditStore, () => ({
+          eventType: "component.draft_saved",
+          targetType: "component",
+          targetId: name,
+          payload: { actor: input.by, kind: "sandboxed" },
+        }))(transaction, undefined);
       });
 
       return toRecord(await requireRow(name));
@@ -335,21 +344,16 @@ export function createSandboxedStore(
             `${name} disappeared while it was being published.`,
           );
         }
-        return { record: toRecord(updated), changed: true };
-      });
-
-      if (outcome.changed) {
-        await recordAuditEvent(auditStore, {
+        // Escouade (#909) : un changement, sa ligne en dernier, sur la transaction commune.
+        await inscription(auditStore, () => ({
           eventType: "component.published",
           targetType: "component",
           targetId: name,
-          payload: {
-            actor: by,
-            kind: "sandboxed",
-            revision: outcome.record.revision,
-          },
-        });
-      }
+          payload: { actor: by, kind: "sandboxed", revision },
+        }))(transaction, undefined);
+        return { record: toRecord(updated), changed: true };
+      });
+
       return outcome.record;
     },
 
@@ -359,8 +363,12 @@ export function createSandboxedStore(
      * The source and the governance row are two halves of one publication, so they are withdrawn
      * together. The published columns stay put: re-publishing the same draft is a decision to make
      * it drawable again, not a request to reconstruct source that was deliberately retained.
+     *
+     * Escouade (#909, sixième lot) : un geste d'arrêt, fait même registre en panne. Sa ligne suit
+     * au mieux (`component-audit-write-failed`), et `recorded` dit si elle a manqué, pour que la
+     * route la compte (`notRecorded`).
      */
-    async unpublish(name: string, by: string): Promise<void> {
+    async unpublish(name: string, by: string): Promise<{ recorded: boolean }> {
       const changed = await database.transaction(async (transaction) => {
         const [governance] = await transaction
           .select()
@@ -394,16 +402,22 @@ export function createSandboxedStore(
         return true;
       });
 
-      if (!changed) return;
-      await recordAuditEvent(auditStore, {
-        eventType: "component.unpublished",
-        targetType: "component",
-        targetId: name,
-        payload: { actor: by, kind: "sandboxed" },
-      });
+      if (!changed) return { recorded: true };
+      return {
+        recorded: await auMieux(auditStore, "component-audit-write-failed", {
+          eventType: "component.unpublished",
+          targetType: "component",
+          targetId: name,
+          payload: { actor: by, kind: "sandboxed" },
+        }),
+      };
     },
 
-    async remove(name: string, by: string): Promise<void> {
+    /**
+     * Escouade (#909, sixième lot) : supprimer est un geste d'arrêt, fait même registre en panne.
+     * Sa ligne suit au mieux, et `recorded` dit si elle a manqué.
+     */
+    async remove(name: string, by: string): Promise<{ recorded: boolean }> {
       /*
        * Refuse a name this surface does not own.
        *
@@ -443,12 +457,14 @@ export function createSandboxedStore(
         .where(eq(sandboxedComponents.name, name));
       await database.delete(components).where(eq(components.name, name));
 
-      await recordAuditEvent(auditStore, {
-        eventType: "component.unpublished",
-        targetType: "component",
-        targetId: name,
-        payload: { actor: by, kind: "sandboxed", change: "deleted" },
-      });
+      return {
+        recorded: await auMieux(auditStore, "component-audit-write-failed", {
+          eventType: "component.unpublished",
+          targetType: "component",
+          targetId: name,
+          payload: { actor: by, kind: "sandboxed", change: "deleted" },
+        }),
+      };
     },
 
     /**

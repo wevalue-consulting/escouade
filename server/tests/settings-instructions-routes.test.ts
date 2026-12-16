@@ -58,16 +58,18 @@ function memoryStore(initial: Record<string, string> = {}) {
   const state: Record<string, string> = { ...initial };
   const store: UserInstructionsStore = {
     read: async (userId) => state[userId] ?? null,
-    write: async (userId, text) => {
+    // Escouade (#909) : la ligne du registre s'écrit par le magasin, après le changement.
+    write: async (userId, text, inscrire) => {
       const instructions = text.trim();
       if (instructions.length > INSTRUCTIONS_LIMIT) {
         throw new InstructionsTooLongError();
       }
       if (instructions.length === 0) {
         delete state[userId];
-        return "";
+      } else {
+        state[userId] = instructions;
       }
-      state[userId] = instructions;
+      await inscrire?.({} as never, instructions);
       return instructions;
     },
   };

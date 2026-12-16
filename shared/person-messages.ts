@@ -815,9 +815,9 @@ const CATALOGUE = {
   "attachment.transcript_unreadable": {
     params: NAME,
     fr: (p: { name: string }) =>
-      `Impossible de lire la transcription « ${p.name} ». Joignez un fichier VTT ou SRT en UTF-8 avec au moins un passage horodaté. Pour du texte libre, utilisez un fichier .txt.`,
+      `Impossible de lire la transcription « ${p.name} ». Joignez un fichier VTT ou SRT, en UTF-8 ou en Windows-1252, avec au moins un passage horodaté. Pour du texte libre, utilisez un fichier .txt.`,
     en: (p: { name: string }) =>
-      `Couldn't read the transcript "${p.name}". Attach a UTF-8 VTT or SRT file with at least one timed passage. For plain text, use a .txt file.`,
+      `Couldn't read the transcript "${p.name}". Attach a VTT or SRT file, in UTF-8 or Windows-1252, with at least one timed passage. For plain text, use a .txt file.`,
   } satisfies Entry<{ name: string }>,
   "attachment.image_too_large": {
     params: { name: "string", limitBytes: "number" },
@@ -1157,6 +1157,18 @@ const CATALOGUE = {
       "Ce changement n'a pas été fait : le registre d'audit n'a pas pu l'inscrire. Réessayez dans un instant, ou prévenez un administrateur si cela se reproduit.",
     en: () =>
       "This change wasn't made because the audit trail couldn't record it. Try again in a moment, or tell an administrator if it happens again.",
+  } satisfies Entry<Record<never, never>>,
+  /*
+   * Escouade (#909, sixième lot) : une lecture de données qu'un composant a faite pour un collègue
+   * IA, et dont le registre d'audit n'a pas pu écrire la ligne (`component.function_called`). Ce
+   * n'est pas un changement : les données ne sont simplement pas rendues (réponse 503).
+   */
+  "audit.read_not_recorded": {
+    params: {},
+    fr: () =>
+      "Ces données ne sont pas affichées : le registre d'audit n'a pas pu inscrire leur lecture. Réessayez dans un instant, ou prévenez un administrateur si cela se reproduit.",
+    en: () =>
+      "This data isn't shown because the audit trail couldn't record reading it. Try again in a moment, or tell an administrator if it happens again.",
   } satisfies Entry<Record<never, never>>,
   // Escouade (#549) : rendre privé un collègue IA est fait même registre en panne ; seul le reste de
   // la modification est refusé.

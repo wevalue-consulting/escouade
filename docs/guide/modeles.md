@@ -104,7 +104,10 @@ Identifiant : `mistral-large-4-0`. Ligne d'usage : « Peu essayé : des question
 
 Aucun exemple ne compare Mistral Large 4 à GLM-5.4 sur une même tâche, hors du banc du 4 décembre.
 Les comparaisons sur le même exemple opposent GLM-5.4 à Mistral Small 4 : le premier compte rendu
-(#1292) et la transcription Littoral avant et après #1305 (#1303).
+(#1292) et la transcription Littoral avant et après #1305 (#1303). Ces essais portaient sur
+l'ancienne version de Littoral, où l'échéance de `02:12` était écrite « le 16 décembre 2026 avant
+midi ». Depuis #1669, elle est relative (« demain avant midi ») : un nouvel essai sur Littoral ne se
+compare plus directement aux mesures de #1292 et #1303, dont les « 15 sur 19 » plus bas.
 
 ## Choisir pour sa tâche
 

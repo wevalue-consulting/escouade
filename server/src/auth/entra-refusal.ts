@@ -13,6 +13,10 @@
  * (`AADSTS500011`). `not-admitted`: OpenBot itself no longer lets the person in (an admin removed
  * them, or the SSO or domain rules changed), so nothing is asked of Entra at all. `refused`:
  * anything else, which the operator's log line names.
+ *
+ * Escouade (#1046) : `unavailable`, le point de jetons d'Entra est en panne, surchargé ou limite les
+ * requêtes (5xx, 429), ne répond pas à temps ou ne peut pas être joint. Il n'a rien refusé : la
+ * connexion de la personne n'a pas changé, et la seule chose à faire est de redemander plus tard.
  */
 export type EntraRefusal =
   | "not-admitted"
@@ -21,6 +25,7 @@ export type EntraRefusal =
   | "no-consent"
   | "no-api-consent"
   | "no-api"
+  | "unavailable"
   | "refused";
 
 export class EntraTokenRefusedError extends Error {

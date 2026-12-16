@@ -1,10 +1,25 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, describe, expect, test } from "bun:test";
+import {
+  DECLINED_BY_PERSON,
+  OUTCOME_UNKNOWN,
+} from "@openbot/shared/approval-outcomes";
+import {
+  CREATION_PEUT_ETRE_FAITE,
+  CREATION_SANS_CONTENU,
+  creationSansReponse,
+  ERREUR_DE_DOCS,
+  PARENT_ILLISIBLE,
+  PARENT_INVALIDE,
+  PARENT_NON_RELU,
+  PARTAGE_PARENT_CHANGE,
+} from "@openbot/shared/lasuite-docs";
 import { APPROVAL_PREVIEW_CHARS } from "../src/approvals/types";
 import {
   accountOf,
   callTool,
+  creationPeutEtreFaite,
   documentIdSegment,
   documentTitle,
   MAX_DOCS_RESPONSE_CHARS,
@@ -14,6 +29,7 @@ import {
   sansTitreRepete,
   VERIFICATION_TITRE_PARTIELLE,
 } from "../src/plugins/lasuite-docs";
+import { CONNECTION_UNCHANGED } from "../src/plugins/transient";
 import {
   CORPS_A_ADRESSE,
   DETAIL_LU,
@@ -1381,6 +1397,386 @@ describe("un titre et un texte écrits par un tiers arrivent nettoyés (#346, po
   });
 });
 
+/**
+ * Docs remplacé, le temps d'un appel, par une réponse construite à la main : à chaque requête, ou
+ * (#1046) aux seules requêtes `POST`, les autres allant au faux Docs.
+ */
+const repondu = async <T>(
+  status: number,
+  corps: unknown,
+  appel: () => Promise<T>,
+  seulement?: "POST",
+): Promise<T> => {
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (
+    input: Parameters<typeof fetch>[0],
+    init?: RequestInit,
+  ) => {
+    const method = (
+      input instanceof Request ? input.method : (init?.method ?? "GET")
+    ).toUpperCase();
+    if (seulement && method !== seulement) return real(input, init);
+    return new Response(corps === null ? "" : JSON.stringify(corps), {
+      status,
+      headers: { "content-type": "application/json" },
+    });
+  }) as unknown as typeof fetch;
+  try {
+    return await appel();
+  } finally {
+    globalThis.fetch = real;
+  }
+};
+
+/*
+ * Escouade (#1046, deuxième critère) : Docs lui-même répond 5xx à un outil de lecture. Il ne répond
+ * pas et ne refuse rien : la phrase dit que la lecture n'a pas abouti, que la connexion n'a pas
+ * changé, et qu'il faut redemander dans quelques minutes, sans reconnexion, comme celle du service de
+ * connexion en panne. La création en 5xx a pu aboutir : elle ne dit jamais « redemandez », ni les
+ * lectures faites pour elle ; elle dit où chercher le document (lot 3, plus bas).
+ */
+describe("#1046 · Docs indisponible", () => {
+  for (const status of [500, 502, 503, 504]) {
+    test(`une lecture en ${status} : indisponible, redemander plus tard sans reconnecter`, async () => {
+      const result = await repondu(
+        status,
+        { detail: "Upstream overloaded." },
+        () => callTool(alice(), "list_recent_documents", {}, ENVIRONMENT),
+      );
+      expect(result.isError).toBe(true);
+      expect(result.text).toBe(
+        `Docs is unavailable right now (${status}), so this read did not go through. ${CONNECTION_UNCHANGED} Docs said: Upstream overloaded.`,
+      );
+    });
+  }
+
+  test("sans détail, la phrase s'arrête sur l'action", async () => {
+    const result = await repondu(503, null, () =>
+      callTool(alice(), "list_recent_documents", {}, ENVIRONMENT),
+    );
+    expect(result.text).toBe(
+      `Docs is unavailable right now (503), so this read did not go through. ${CONNECTION_UNCHANGED}`,
+    );
+  });
+
+  test("un refus garde sa phrase : 400, 403, 429", async () => {
+    for (const [status, debut] of [
+      [400, "Docs refused this request (400)"],
+      [403, "Docs refused this request (403)"],
+      [429, "Docs is limiting requests right now."],
+    ] as const) {
+      const result = await repondu(status, { detail: "Non." }, () =>
+        callTool(alice(), "list_recent_documents", {}, ENVIRONMENT),
+      );
+      expect(result.text).toStartWith(debut);
+      expect(result.text).not.toContain(CONNECTION_UNCHANGED);
+    }
+  });
+
+  /*
+   * #1046 (lot 3) : une création en 5xx a pu aboutir, comme une création restée sans réponse (#1417).
+   * La phrase le dit, et où chercher avant de redemander, sans « redemandez dans quelques minutes » ;
+   * l'app la reconnaît (`creationSansReponse`). Le détail de Docs n'y est pas : la phrase est fixe.
+   */
+  for (const status of [500, 502, 503, 504]) {
+    test(`une création en ${status} a pu aboutir : vérifier d'abord, à la racine comme sous un parent`, async () => {
+      const racine = await repondu(
+        status,
+        { detail: "Upstream overloaded." },
+        () =>
+          callTool(
+            alice(),
+            "create_document",
+            { title: "Note 1046", content: "# Note\n\nTexte." },
+            ENVIRONMENT,
+          ),
+        "POST",
+      );
+      expect(racine.isError).toBe(true);
+      expect(racine.text).toBe(
+        `${ERREUR_DE_DOCS.debut}${status}${ERREUR_DE_DOCS.fin} ${CREATION_PEUT_ETRE_FAITE.racine}`,
+      );
+      expect(creationSansReponse(racine.text)).toBe("racine");
+      expect(racine.text).not.toContain(CONNECTION_UNCHANGED);
+
+      const sous = await repondu(
+        status,
+        null,
+        () =>
+          callTool(
+            alice(),
+            "create_document",
+            {
+              title: "Sous-page 1046",
+              content: "# Note",
+              parentId: ALICE_NOTE,
+            },
+            ENVIRONMENT,
+          ),
+        "POST",
+      );
+      expect(sous.text).toBe(
+        `${ERREUR_DE_DOCS.debut}${status}${ERREUR_DE_DOCS.fin} ${CREATION_PEUT_ETRE_FAITE.parent.debut}${ALICE_NOTE}${CREATION_PEUT_ETRE_FAITE.parent.fin}`,
+      );
+      expect(creationSansReponse(sous.text)).toBe("parent");
+    });
+  }
+
+  test("une création que Docs refuse faute de conversion reste « rien n'est créé », même en 5xx", async () => {
+    const result = await repondu(
+      500,
+      { file: ["file upload is not allowed"] },
+      () =>
+        callTool(
+          alice(),
+          "create_document",
+          { title: "Note 1046", content: "# Note" },
+          ENVIRONMENT,
+        ),
+      "POST",
+    );
+    expect(result.text).toBe(CREATION_SANS_CONTENU);
+  });
+
+  /*
+   * #1046 (revues de la PR 1699) : ce qu'une création exécutée a pu créer, lu sur sa réponse
+   * enregistrée (`mayHaveCreated`, `plugin-store/calls.ts`). Les phrases sont celles que le connecteur
+   * écrit vraiment : une création partie dont la réponse ne confirme rien a pu créer ; un refus de
+   * Docs, à tout statut, et un échec d'avant l'envoi, non.
+   */
+  test("creationPeutEtreFaite : ce que la réponse d'une création dit de ce qu'elle a pu créer", async () => {
+    const creer = (reponse: () => Response) => {
+      const real = globalThis.fetch;
+      globalThis.fetch = (async (
+        input: Parameters<typeof fetch>[0],
+        init?: RequestInit,
+      ) => {
+        const method = (
+          input instanceof Request ? input.method : (init?.method ?? "GET")
+        ).toUpperCase();
+        if (method !== "POST") return real(input, init);
+        return reponse();
+      }) as unknown as typeof fetch;
+      return callTool(
+        alice(),
+        "create_document",
+        { title: "Note 1046", content: "# Note", parentId: ALICE_NOTE },
+        ENVIRONMENT,
+      ).finally(() => {
+        globalThis.fetch = real;
+      });
+    };
+    const json = (status: number, corps: unknown) => () =>
+      new Response(JSON.stringify(corps), {
+        status,
+        headers: { "content-type": "application/json" },
+      });
+    for (const [cas, reponse, attendu] of [
+      ["5xx", json(503, { detail: "Non." }), true],
+      ["sans identifiant", json(201, { title: "Note 1046" }), true],
+      ["pas du JSON", () => new Response("<html>", { status: 201 }), true],
+      [
+        "trop longue",
+        json(201, { title: "x".repeat(MAX_DOCS_RESPONSE_CHARS) }),
+        true,
+      ],
+      [
+        "délai",
+        () => {
+          throw new DOMException("The operation timed out.", "TimeoutError");
+        },
+        true,
+      ],
+      ["400", json(400, { detail: "Non." }), false],
+      ["401", json(401, { detail: "Non." }), false],
+      ["403", json(403, { detail: "Non." }), false],
+      ["404", json(404, { detail: "Non." }), false],
+      ["429", json(429, { detail: "Non." }), false],
+      [
+        "sans conversion",
+        json(400, { file: ["file upload is not allowed"] }),
+        false,
+      ],
+    ] as const) {
+      const result = await creer(reponse);
+      expect({ cas, isError: result.isError }).toEqual({ cas, isError: true });
+      const peutEtre = (consommee: boolean) =>
+        creationPeutEtreFaite({ consommee, erreur: result.text });
+      expect({ cas, peutEtre: peutEtre(true) }).toEqual({
+        cas,
+        peutEtre: attendu,
+      });
+      // L'accord jamais consommé : rien n'est parti, quelle que soit la réponse.
+      expect({ cas, peutEtre: peutEtre(false) }).toEqual({
+        cas,
+        peutEtre: false,
+      });
+    }
+    // Une réussite (sans erreur) a créé ; la même réponse sans accord consommé (une demande que la
+    // personne a faite elle-même, par exemple) non.
+    expect(creationPeutEtreFaite({ consommee: true, erreur: null })).toBe(true);
+    expect(creationPeutEtreFaite({ consommee: false, erreur: null })).toBe(
+      false,
+    );
+    // L'issue inconnue : l'accord pris, la réponse jamais enregistrée (le processus arrêté entre
+    // les deux). La création a pu partir.
+    expect(
+      creationPeutEtreFaite({ consommee: true, erreur: OUTCOME_UNKNOWN }),
+    ).toBe(true);
+    for (const avantLEnvoi of [
+      PARTAGE_PARENT_CHANGE,
+      DECLINED_BY_PERSON,
+      PARENT_INVALIDE,
+    ])
+      expect(
+        creationPeutEtreFaite({ consommee: true, erreur: avantLEnvoi }),
+      ).toBe(false);
+  });
+
+  test("une création refusée en 4xx garde sa phrase, sans renvoi à une création peut-être faite", async () => {
+    const result = await repondu(
+      400,
+      { detail: "Non." },
+      () =>
+        callTool(
+          alice(),
+          "create_document",
+          { title: "Note 1046", content: "# Note" },
+          ENVIRONMENT,
+        ),
+      "POST",
+    );
+    expect(result.text).toBe("Docs refused this request (400): Non.");
+    expect(creationSansReponse(result.text)).toBeUndefined();
+  });
+
+  /*
+   * #1046 (lot 3) : une création déjà partie, rejouée, relit son parent. Si cette relecture échoue, le
+   * refus ne peut pas dire « rien n'a été créé » : la création a pu aboutir. Il renvoie à la liste
+   * des enfants du parent, comme le « vérifiez le dépôt précédent » d'un dépôt dans Fichiers (#1057).
+   * Une réponse qui n'est jamais partie (refus de la personne, demande retirée, refus de Docs) garde
+   * sa phrase : `mayHaveCreated` est faux (revue de la PR 1699).
+   */
+  test("la relecture du parent d'une création déjà partie qui échoue renvoie à la création peut-être faite", async () => {
+    const deja = (mayHaveCreated = true) => ({
+      ...alice(),
+      answeredCreation: { partial: false, mayHaveCreated },
+    });
+    const attendu = `${PARENT_NON_RELU} ${CREATION_PEUT_ETRE_FAITE.parent.debut}${ALICE_NOTE}${CREATION_PEUT_ETRE_FAITE.parent.fin}`;
+    for (const status of [503, 403, 404, 401]) {
+      const relu = await repondu(status, { detail: "Non." }, () =>
+        readBeforeApproval(
+          "create_document",
+          { title: "Sous-page 1046", content: "# Note", parentId: ALICE_NOTE },
+          async () => deja(),
+          ENVIRONMENT,
+        ),
+      );
+      expect(relu).toEqual({ refusal: attendu });
+      expect(creationSansReponse(attendu)).toBe("parent");
+    }
+    const real = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      throw new DOMException("The operation timed out.", "TimeoutError");
+    }) as unknown as typeof fetch;
+    try {
+      expect(
+        await readBeforeApproval(
+          "create_document",
+          { title: "Sous-page 1046", content: "# Note", parentId: ALICE_NOTE },
+          async () => deja(),
+          ENVIRONMENT,
+        ),
+      ).toEqual({ refusal: attendu });
+    } finally {
+      globalThis.fetch = real;
+    }
+    // Sans réponse enregistrée, ou avec une réponse d'une création jamais partie, rien n'a été
+    // créé : le refus d'avant la carte ne change pas.
+    for (const connexion of [alice, () => deja(false)]) {
+      const avant = await repondu(503, { detail: "Non." }, () =>
+        readBeforeApproval(
+          "create_document",
+          { title: "Sous-page 1046", content: "# Note", parentId: ALICE_NOTE },
+          async () => connexion(),
+          ENVIRONMENT,
+        ),
+      );
+      expect(avant).toEqual({
+        refusal: `${PARENT_ILLISIBLE.debut}Docs refused this request (503): Non.${PARENT_ILLISIBLE.fin}`,
+      });
+    }
+  });
+
+  /*
+   * #1046 (lot 3) : un délai dépassé, une adresse injoignable ou une réponse coupée sur un outil de
+   * lecture : la lecture peut se redemander dans quelques minutes, sans reconnecter. Pour une création
+   * et ses lectures, la phrase ne change pas (#1417, `pourUneEcriture`).
+   */
+  test("une lecture restée sans réponse dit de redemander plus tard ; une lecture faite pour une création, non", async () => {
+    const real = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      throw new DOMException("The operation timed out.", "TimeoutError");
+    }) as unknown as typeof fetch;
+    try {
+      const lu = await callTool(
+        alice(),
+        "list_recent_documents",
+        {},
+        ENVIRONMENT,
+      );
+      expect(lu.text).toBe(
+        `Docs did not answer in time. ${CONNECTION_UNCHANGED}`,
+      );
+      const avant = await readBeforeApproval(
+        "create_document",
+        { title: "Sous-page 1046", parentId: ALICE_NOTE },
+        async () => alice(),
+        ENVIRONMENT,
+      );
+      if (!avant || !("refusal" in avant))
+        throw new Error("La création aurait dû être refusée avant la carte.");
+      expect(avant.refusal).toContain("Docs did not answer in time.");
+      expect(avant.refusal).not.toContain(CONNECTION_UNCHANGED);
+    } finally {
+      globalThis.fetch = real;
+    }
+  });
+
+  test("les lectures faites pour une création gardent leur phrase : avant la carte, et dans la création", async () => {
+    const avant = await repondu(503, { detail: "Upstream overloaded." }, () =>
+      readBeforeApproval(
+        "create_document",
+        { title: "Sous-page 1046", parentId: ALICE_NOTE },
+        async () => alice(),
+        ENVIRONMENT,
+      ),
+    );
+    if (!avant || !("refusal" in avant))
+      throw new Error("La création aurait dû être refusée avant la carte.");
+    expect(avant.refusal).toContain(
+      "Docs refused this request (503): Upstream overloaded.",
+    );
+    expect(avant.refusal).not.toContain(CONNECTION_UNCHANGED);
+
+    // La création elle-même, toutes ses requêtes en 503 : elle n'écrit que, et renvoie où chercher.
+    const creation = await repondu(
+      503,
+      { detail: "Upstream overloaded." },
+      () =>
+        callTool(
+          alice(),
+          "create_document",
+          { title: "Sous-page 1046", content: "# Note", parentId: ALICE_NOTE },
+          ENVIRONMENT,
+        ),
+    );
+    expect(creation.isError).toBe(true);
+    expect(creation.text).not.toContain(CONNECTION_UNCHANGED);
+    expect(creationSansReponse(creation.text)).toBe("parent");
+  });
+});
+
 /*
  * Escouade (#367 point 3, #372 point 1) : ce que Docs écrit dans une réponse d'erreur passe par la
  * règle de l'erreur de Graph (une ligne, bornée, échappée), et aucun champ d'adresse n'en est
@@ -1388,23 +1784,6 @@ describe("un titre et un texte écrits par un tiers arrivent nettoyés (#346, po
  * construite à la main.
  */
 describe("une réponse d'erreur de Docs (#367 point 3)", () => {
-  const repondu = async <T>(
-    status: number,
-    corps: unknown,
-    appel: () => Promise<T>,
-  ): Promise<T> => {
-    const real = globalThis.fetch;
-    globalThis.fetch = (async () =>
-      new Response(JSON.stringify(corps), {
-        status,
-        headers: { "content-type": "application/json" },
-      })) as unknown as typeof fetch;
-    try {
-      return await appel();
-    } finally {
-      globalThis.fetch = real;
-    }
-  };
   const lister = (status: number, corps: unknown) =>
     repondu(status, corps, () =>
       callTool(alice(), "list_recent_documents", {}, ENVIRONMENT),
@@ -1432,10 +1811,13 @@ describe("une réponse d'erreur de Docs (#367 point 3)", () => {
         for (const morceau of MORCEAUX_D_ADRESSE) {
           expect(result.text).not.toContain(morceau);
         }
-        // Le reste du détail passe, là où le message lit le détail.
+        // Le reste du détail passe, là où le message lit le détail : en dernier pour une lecture en
+        // 5xx (#1046), où Docs ne répond pas plutôt qu'il ne refuse.
         if (reste !== null && ![401, 404, 429].includes(status)) {
           expect(result.text).toContain(
-            `Docs refused this request (${status}): ${reste}.`,
+            status >= 500
+              ? `Docs is unavailable right now (${status}), so this read did not go through. ${CONNECTION_UNCHANGED} Docs said: ${reste}.`
+              : `Docs refused this request (${status}): ${reste}.`,
           );
         }
       }
@@ -1453,6 +1835,7 @@ describe("une réponse d'erreur de Docs (#367 point 3)", () => {
     );
     if (!avant || !("refusal" in avant))
       throw new Error("La création aurait dû être refusée avant la carte.");
+    // #1046 : une lecture faite pour une création garde sa phrase, même en 5xx.
     expect(avant.refusal).toContain(
       "Docs refused this request (500): error: the authentication session has expired.",
     );
@@ -1517,21 +1900,23 @@ describe("Docs injoignable : le message du runtime (#381, point 7)", () => {
   test("le message du runtime : sur une ligne, borné entre deux caractères, son Markdown échappé, et rien s'il porte une adresse", async () => {
     // Ce que Bun dit d'une connexion coupée : ses accents graves sont échappés.
     expect((await injoignable(CONNEXION_COUPEE)).text).toBe(
-      `Docs could not be reached: ${CONNEXION_COUPEE_LUE}`,
+      `Docs could not be reached: ${CONNEXION_COUPEE_LUE}. ${CONNECTION_UNCHANGED}`,
     );
     // Un nom d'hôte seul n'est pas une adresse : il reste, et dit d'où vient la panne.
     expect((await injoignable(HOTE_INTROUVABLE)).text).toBe(
-      `Docs could not be reached: ${HOTE_INTROUVABLE}`,
+      `Docs could not be reached: ${HOTE_INTROUVABLE}. ${CONNECTION_UNCHANGED}`,
     );
     // Le message piégé : une ligne, 299 caractères, sans étiquette, son Markdown échappé.
     const piege = await injoignable(MESSAGE_PIEGE);
     expect(piege).toMatchObject({ isError: true });
-    expect(piege.text).toBe(`Docs could not be reached: ${MESSAGE_PIEGE_LU}`);
+    expect(piege.text).toBe(
+      `Docs could not be reached: ${MESSAGE_PIEGE_LU}. ${CONNECTION_UNCHANGED}`,
+    );
     expect(piege.text.isWellFormed()).toBe(true);
     // Un message qui porte une adresse n'est pas recopié du tout.
     for (const message of MESSAGES_A_ADRESSE)
       expect((await injoignable(message)).text).toBe(
-        "Docs could not be reached.",
+        `Docs could not be reached. ${CONNECTION_UNCHANGED}`,
       );
   });
 });
@@ -1703,7 +2088,7 @@ describe("#1413 · un document de même titre au même endroit", () => {
     const avant = pages.requests.length;
     const deja = (partial: boolean) => () => ({
       ...elle(),
-      answeredCreation: { partial },
+      answeredCreation: { partial, mayHaveCreated: true },
     });
     expect(
       await lire({ title: "Comité Atlas", parentId: PARENT }, deja(false)),
@@ -1804,7 +2189,9 @@ describe("#1417 · où chercher une création dont la réponse est perdue", () =
         {},
         ENVIRONMENT,
       );
-      expect(result.text).toBe("Docs did not answer in time.");
+      expect(result.text).toBe(
+        `Docs did not answer in time. ${CONNECTION_UNCHANGED}`,
+      );
     } finally {
       globalThis.fetch = real;
     }
@@ -1837,12 +2224,50 @@ describe("#1417 · où chercher une création dont la réponse est perdue", () =
       }
     };
     expect((await lire(new Error("socket hang up"))).text).toBe(
-      "The connection to Docs was lost while reading its answer.",
+      `The connection to Docs was lost while reading its answer. ${CONNECTION_UNCHANGED}`,
     );
     expect(
       (await lire(new DOMException("The operation timed out.", "TimeoutError")))
         .text,
-    ).toBe("Docs did not finish its answer in time.");
+    ).toBe(`Docs did not finish its answer in time. ${CONNECTION_UNCHANGED}`);
+  });
+
+  /*
+   * #1666 : l'app dit ces textes à la personne en reconnaissant les phrases exactes du serveur
+   * (`creationSansReponse`). Chaque forme d'écriture restée sans réponse y est reconnue, avec l'endroit
+   * où chercher.
+   */
+  test("chaque création restée sans réponse est reconnue par l'app (#1666)", async () => {
+    const delai = () => {
+      throw new DOMException("The operation timed out.", "TimeoutError");
+    };
+    const injoignable = () => {
+      throw erreurDeFetch(HOTE_INTROUVABLE);
+    };
+    const finDeReponse = () =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('{"id": '));
+          },
+          pull(controller) {
+            controller.error(
+              new DOMException("The operation timed out.", "TimeoutError"),
+            );
+          },
+        }),
+        { status: 201 },
+      );
+    for (const reponse of [coupee, delai, injoignable, finDeReponse]) {
+      const sous = await creer(
+        { title: "Relevé", content: "- a", parentId: PARENT },
+        reponse,
+      );
+      expect(sous.isError).toBe(true);
+      expect(creationSansReponse(sous.text)).toBe("parent");
+      const racine = await creer({ title: "Relevé", content: "- a" }, reponse);
+      expect(creationSansReponse(racine.text)).toBe("racine");
+    }
   });
 });
 

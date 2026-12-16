@@ -3,6 +3,7 @@ import type { HeadlessTool } from "@openbot/toolkit/headless-tools";
 import type { ComponentCatalog } from "@openbot/toolkit/ports";
 import { z } from "zod";
 import type { AuditInitiator, AuditSink } from "../audit";
+import { reasonWithoutStatement } from "../db/query-failure";
 import { functionRefusal } from "./functions";
 import type { ComponentStore } from "./store";
 
@@ -470,17 +471,34 @@ export async function createHeadlessComponentTools(options: {
     reason: string,
     extra: Record<string, unknown> = {},
   ) => {
+    const eventType = extra.function
+      ? "component.function_refused"
+      : "component.refused";
+    /*
+     * Escouade (#909, sixième lot) : un refus reste un refus, registre en panne. Sa ligne s'écrit
+     * au mieux : une ligne manquée part au journal du serveur, sans la requête, et le collègue IA
+     * lit quand même le refus. Avant, il lisait une erreur d'outil.
+     */
     if (audit)
-      await audit.record({
-        eventType: extra.function
-          ? "component.function_refused"
-          : "component.refused",
-        targetType: "component",
-        targetId: spec.name,
-        actorUserId: ownerUserId,
-        initiator,
-        payload: { bot: botId, reason, headless: true, ...extra },
-      });
+      await audit
+        .record({
+          eventType,
+          targetType: "component",
+          targetId: spec.name,
+          actorUserId: ownerUserId,
+          initiator,
+          payload: { bot: botId, reason, headless: true, ...extra },
+        })
+        .catch((error: unknown) => {
+          console.error(
+            JSON.stringify({
+              type: "component-audit-write-failed",
+              eventType,
+              targetId: spec.name,
+              error: reasonWithoutStatement(error),
+            }),
+          );
+        });
     return notShown(spec.title, reason);
   };
 

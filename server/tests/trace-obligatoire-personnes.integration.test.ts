@@ -131,7 +131,9 @@ afterAll(async () => {
  * Le magasin des personnes tel que index.ts le construit, avec ce qu'un retrait retire : aucun
  * connecteur ici, et les comptes reliés de la personne, par le même `retireIdentityLinks`.
  */
-const magasinDesPersonnes = (recorders?: () => Promise<void>) =>
+const magasinDesPersonnes = (
+  recorders?: () => Promise<{ notRecorded?: number }>,
+) =>
   createPeopleStore(database, [], (userId, by) =>
     retireOwnedAccounts({
       plugins: async () => ({ retired: 0 }),
@@ -354,9 +356,10 @@ describe("l'accès d'une personne, registre en panne", () => {
   });
 
   /*
-   * Revue de la PR 1645 : quand une autre partie du retrait échoue (ici ses Recorders, que le
-   * registre en panne empêche de finir), la réponse dit l'échec et compte quand même les lignes
-   * manquées, la sienne et celle de son compte relié (#522, #559).
+   * Revue de la PR 1645 : quand une autre partie du retrait échoue (ici ses Recorders, que la base
+   * refuse de finir ; depuis le troisième lot, un registre en panne ne les retient plus), la réponse
+   * dit l'échec et compte quand même les lignes manquées, la sienne et celle de son compte relié
+   * (#522, #559).
    */
   test("la retirer quand ses Recorders ne finissent pas : 500, et les lignes manquées comptées quand même", async () => {
     await database

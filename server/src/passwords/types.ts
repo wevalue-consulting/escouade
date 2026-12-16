@@ -6,6 +6,7 @@
  * never an AG-UI event, never an audit payload and never a log line. The model is told only whether
  * the sign-in worked.
  */
+import type { Inscription } from "../trace-obligatoire";
 
 export type SignInStatus =
   | "pending"
@@ -113,12 +114,24 @@ export type SavedLoginRecord = {
   lastUsedAt: Date | null;
 };
 
+/** Escouade (#225) : un accord donné ou reconfirmé, et ce qu'il était avant. */
+export type GrantConfirmed = {
+  grant: SavedLoginGrantRecord;
+  created: boolean;
+  wasSuspended: string | null;
+};
+
 /** A saved login as any route shows it. */
 export type SavedLoginView = Omit<
   SavedLoginRecord,
   "encryptedPassword" | "ownerUserId"
 >;
 
+/**
+ * Escouade (#909, septième lot) : les trois écritures qui ouvrent (une demande de connexion, un
+ * identifiant enregistré, un accord) prennent l'inscription de leur ligne, écrite en dernier sur leur
+ * transaction : un refus du registre les défait (`trace-obligatoire.ts`).
+ */
 export type PasswordStore = {
   createRequest(
     input: Omit<
@@ -132,6 +145,7 @@ export type PasswordStore = {
       | "fillingUntil"
       | "grantId"
     >,
+    inscrire?: Inscription<SignInRequestRecord>,
   ): Promise<SignInRequestRecord>;
   request(ownerUserId: string, id: string): Promise<SignInRequestRecord | null>;
   pendingRequests(ownerUserId: string): Promise<SignInRequestRecord[]>;
@@ -168,12 +182,15 @@ export type PasswordStore = {
   ): Promise<SignInRequestRecord | null>;
   logins(ownerUserId: string, origin?: string): Promise<SavedLoginRecord[]>;
   login(ownerUserId: string, id: string): Promise<SavedLoginRecord | null>;
-  saveLogin(input: {
-    ownerUserId: string;
-    origin: string;
-    username: string;
-    encryptedPassword: string;
-  }): Promise<SavedLoginRecord>;
+  saveLogin(
+    input: {
+      ownerUserId: string;
+      origin: string;
+      username: string;
+      encryptedPassword: string;
+    },
+    inscrire?: Inscription<SavedLoginRecord>,
+  ): Promise<SavedLoginRecord>;
   touchLogin(ownerUserId: string, id: string): Promise<void>;
   deleteLogin(ownerUserId: string, id: string): Promise<boolean>;
   /** Escouade (#225) : les accords de cette personne à ce collègue IA pour ce site exactement. */
@@ -191,16 +208,15 @@ export type PasswordStore = {
    * Donne l'accord, ou le reconfirme : dernière confirmation à maintenant, empreinte du collègue IA
    * à jour, suspension levée. Unique par identifiant et collègue IA.
    */
-  confirmGrant(input: {
-    ownerUserId: string;
-    loginId: string;
-    botId: string;
-    botFingerprint: string;
-  }): Promise<{
-    grant: SavedLoginGrantRecord;
-    created: boolean;
-    wasSuspended: string | null;
-  }>;
+  confirmGrant(
+    input: {
+      ownerUserId: string;
+      loginId: string;
+      botId: string;
+      botFingerprint: string;
+    },
+    inscrire?: Inscription<GrantConfirmed>,
+  ): Promise<GrantConfirmed>;
   /** Suspend un accord qui ne l'est pas. Null s'il l'était déjà, ou n'existe pas. */
   suspendGrant(
     ownerUserId: string,
@@ -241,7 +257,8 @@ export type PasswordStore = {
 export class SignInRefusedError extends Error {
   constructor(
     message: string,
-    readonly status: 400 | 403 | 404 | 409 = 400,
+    /** Escouade (#909) : 503, la connexion faite, ce qui devait la suivre refusé faute de trace. */
+    readonly status: 400 | 403 | 404 | 409 | 503 = 400,
   ) {
     super(message);
     this.name = "SignInRefusedError";

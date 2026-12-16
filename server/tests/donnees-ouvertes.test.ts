@@ -604,6 +604,129 @@ describe("décrire un tableau", () => {
   });
 });
 
+/**
+ * #1633 : le profil de l'API tabulaire ne donne aucune valeur d'une colonne de texte (`tops: []`),
+ * même rangée dans `categorical` (relevé le 15 décembre 2026 sur l'Annuaire de l'éducation). Le
+ * collègue IA écrivait alors « École » quand le tableau écrit « Ecole », et citait « 0 » avec sa
+ * source. describe_table lit des exemples dans la première page, pour ces colonnes seulement.
+ */
+describe("décrire un tableau : des exemples pour une colonne de texte (#1633)", () => {
+  const PROFIL_ANNUAIRE = {
+    profile: {
+      header: ["Type_etablissement", "Libelle_region", "Nom_etablissement"],
+      columns: {
+        Type_etablissement: { format: "string", python_type: "string" },
+        Libelle_region: { format: "string", python_type: "string" },
+        Nom_etablissement: { format: "string", python_type: "string" },
+      },
+      categorical: ["Type_etablissement", "Libelle_region"],
+      profile: {
+        Type_etablissement: { tops: [], nb_distinct: 0 },
+        Libelle_region: {
+          tops: [{ count: 3280, value: "Bretagne" }],
+          nb_distinct: 18,
+        },
+        Nom_etablissement: { tops: [], nb_distinct: 0 },
+      },
+      total_lines: 68549,
+    },
+    dataset_id: ID_JEU,
+  };
+
+  /** Le faux data.gouv.fr, avec ce profil et ces premières lignes. */
+  function annuaire(premieres: () => Response): void {
+    globalThis.fetch = (async (entree: string | URL | Request) => {
+      const adresse = new URL(
+        entree instanceof Request ? entree.url : String(entree),
+      );
+      envoyes.push(adresse);
+      if (adresse.pathname === `/api/resources/${RID_CSV}/profile/`)
+        return json(PROFIL_ANNUAIRE);
+      if (adresse.pathname === `/api/resources/${RID_CSV}/data/`)
+        return premieres();
+      return repondre(adresse);
+    }) as unknown as typeof fetch;
+  }
+
+  const versLesLignes = () =>
+    envoyes.filter((a) => a.pathname === `/api/resources/${RID_CSV}/data/`);
+
+  test("les valeurs telles qu'écrites dans le tableau, et la phrase qui dit que ce sont des exemples", async () => {
+    annuaire(() =>
+      json({
+        data: [
+          { __id: 1, Type_etablissement: "Ecole" },
+          { __id: 2, Type_etablissement: "Ecole" },
+          { __id: 3, Type_etablissement: null },
+          { __id: 4, Type_etablissement: "Collège" },
+        ],
+        meta: { page: 1, page_size: 50, total: 68549 },
+      }),
+    );
+    const r = await appel("describe_table", { resource: RID_CSV });
+    expect(r.isError).toBe(false);
+    expect(r.text).toContain(
+      "- Type_etablissement (string) ; exemples lus dans les premières lignes : « Ecole », « Collège »\n",
+    );
+    // Une colonne qui a ses valeurs fréquentes les garde, et une colonne hors des catégories n'a rien.
+    expect(r.text).toContain(
+      "- Libelle_region (string) ; valeurs fréquentes : « Bretagne »\n",
+    );
+    expect(r.text).toContain("- Nom_etablissement (string)\n");
+    expect(r.text).toContain(
+      "Les exemples ne sont pas toutes les valeurs d'une colonne. Un filtre exact s'écrit comme dans le tableau, casse et accents compris (« Ecole » n'est pas « École ») ; count_table avec group_by sur la colonne donne la liste de ses valeurs.",
+    );
+    // Un seul appel, une page, seulement la colonne sans valeur.
+    expect(versLesLignes().map((a) => a.search)).toEqual([
+      "?columns=Type_etablissement&page_size=50",
+    ]);
+    expect(
+      r.text.endsWith(`\n\n${REFERENCE_FICHIER}\n${STRUCTUREE_FICHIER}`),
+    ).toBe(true);
+  });
+
+  test("au plus cinq exemples par colonne", async () => {
+    annuaire(() =>
+      json({
+        data: ["A", "B", "C", "D", "E", "F", "G"].map((v, i) => ({
+          __id: i + 1,
+          Type_etablissement: v,
+        })),
+        meta: { page: 1, page_size: 50, total: 68549 },
+      }),
+    );
+    const r = await appel("describe_table", { resource: RID_CSV });
+    expect(r.text).toContain(
+      "exemples lus dans les premières lignes : « A », « B », « C », « D », « E »\n",
+    );
+  });
+
+  test("une lecture des exemples qui échoue, ou d'une autre forme : la description sans eux", async () => {
+    for (const premieres of [
+      () => new Response("erreur", { status: 500 }),
+      () => json({ rows: [{ Type_etablissement: "Ecole" }] }),
+      () => json({ data: [] }),
+    ]) {
+      oublierLesFiches();
+      oublierLesAppels();
+      annuaire(premieres);
+      const r = await appel("describe_table", { resource: RID_CSV });
+      expect(r.isError).toBe(false);
+      expect(r.text).toContain("- Type_etablissement (string)\n");
+      expect(r.text).not.toContain("exemples lus");
+      expect(r.text).not.toContain("Les exemples ne sont pas");
+      expect(
+        r.text.endsWith(`\n\n${REFERENCE_FICHIER}\n${STRUCTUREE_FICHIER}`),
+      ).toBe(true);
+    }
+  });
+
+  test("sans colonne de texte sans valeur : aucun appel de plus", async () => {
+    await appel("describe_table", { resource: RID_CSV });
+    expect(versLesLignes()).toEqual([]);
+  });
+});
+
 describe("compter un tableau", () => {
   test("compter sans groupe : le total d'une seule ligne lue", async () => {
     donnees = () =>
@@ -795,6 +918,469 @@ describe("compter un tableau", () => {
     });
     expect(r.isError).toBe(true);
     expect(envoyes).toEqual([]);
+  });
+});
+
+// --- Le minimum ou le maximum d'une date ou d'un texte (#1678) ----------------------------------
+
+/**
+ * #1678 : réponses relevées le 16 décembre 2026 sur data.gouv.fr, réduites aux champs lus. Le
+ * fichier des événements survenus aux communes du Code officiel géographique (Insee) : sa colonne
+ * `DATE_EFF` est une date pour l'API tabulaire, et le maximum que data.gouv.fr calcule est une date,
+ * pas un nombre. Escouade la jetait et disait « aucune valeur », cité avec sa source.
+ */
+describe("le minimum ou le maximum d'une date ou d'un texte (#1678)", () => {
+  const ID_COG = "58c984b088ee386cdb1261f3";
+  const RID_EVENEMENTS = "1b96750d-08df-433b-a2d1-a8ea7545ece3";
+  const FICHE_COG = {
+    id: ID_COG,
+    slug: "code-officiel-geographique-1",
+    title: "Code officiel géographique",
+    license: "fr-lo",
+    last_update: "2026-12-14T04:44:45.523000+00:00",
+    organization: {
+      name: "Institut national de la statistique et des études économiques (Insee)",
+      badges: [{ kind: "public-service" }, { kind: "certified" }],
+    },
+  };
+  const FICHE_EVENEMENTS = {
+    resource: {
+      id: RID_EVENEMENTS,
+      title:
+        "Millésime 2026 : Liste des événements survenus aux communes, arrondissements municipaux, communes associées et communes déléguées depuis 1943",
+      format: "csv",
+      filetype: "remote",
+      url: "https://www.insee.fr/fr/statistiques/fichier/8740222/v_mvt_commune_2026.csv",
+      last_modified: "2026-02-24T14:15:18.781000+00:00",
+      extras: {
+        "analysis:parsing:parsing_table": "fd889cfedbfa99d8a3c0fa70f390690b",
+      },
+    },
+    dataset_id: ID_COG,
+  };
+  const LIENS = {
+    profile: `https://tabular-api.data.gouv.fr/api/resources/${RID_EVENEMENTS}/profile/`,
+    next: null,
+    prev: null,
+  };
+  /** Ce que rend data.gouv.fr, par requête de l'API tabulaire (relevé le 16 décembre 2026). */
+  const CALCULS: Record<string, unknown> = {
+    "?DATE_EFF__max&page=1&page_size=50": {
+      data: [{ DATE_EFF__max: "2026-01-01" }],
+      links: LIENS,
+      meta: { page: 1, page_size: 50 },
+    },
+    "?DATE_EFF__min&page=1&page_size=50": {
+      data: [{ DATE_EFF__min: "1943-02-19" }],
+      links: LIENS,
+      meta: { page: 1, page_size: 50 },
+    },
+    "?MOD__groupby&DATE_EFF__max&page=1&page_size=50": {
+      data: [
+        { MOD: 31, DATE_EFF__max: "2009-01-01" },
+        { MOD: 71, DATE_EFF__max: "2020-07-22" },
+        { MOD: 30, DATE_EFF__max: "2007-02-23" },
+        { MOD: 34, DATE_EFF__max: "2026-01-01" },
+        { MOD: 41, DATE_EFF__max: "2018-01-01" },
+        { MOD: 50, DATE_EFF__max: "2025-01-01" },
+        { MOD: 21, DATE_EFF__max: "2025-01-01" },
+        { MOD: 70, DATE_EFF__max: "2021-10-30" },
+        { MOD: 20, DATE_EFF__max: "2011-03-31" },
+        { MOD: 32, DATE_EFF__max: "2025-01-01" },
+        { MOD: 33, DATE_EFF__max: "2010-12-09" },
+        { MOD: 10, DATE_EFF__max: "2026-01-01" },
+        { MOD: 35, DATE_EFF__max: "2026-01-01" },
+        { MOD: 72, DATE_EFF__max: "2026-01-01" },
+      ],
+      links: LIENS,
+      meta: { page: 1, page_size: 50 },
+    },
+  };
+  /** Les réponses qu'un test ajoute, oubliées avant le suivant. */
+  let enPlus: Record<string, unknown> = {};
+
+  beforeEach(() => {
+    enPlus = {};
+    const faux = globalThis.fetch;
+    globalThis.fetch = (async (
+      entree: string | URL | Request,
+      init?: RequestInit,
+    ) => {
+      const adresse = new URL(
+        entree instanceof Request ? entree.url : String(entree),
+      );
+      if (adresse.pathname === `/api/2/datasets/${ID_COG}/`) {
+        envoyes.push(adresse);
+        return json(FICHE_COG);
+      }
+      if (adresse.pathname === `/api/2/datasets/resources/${RID_EVENEMENTS}/`) {
+        envoyes.push(adresse);
+        return json(FICHE_EVENEMENTS);
+      }
+      if (adresse.pathname === `/api/resources/${RID_EVENEMENTS}/data/`) {
+        envoyes.push(adresse);
+        const corps = enPlus[adresse.search] ?? CALCULS[adresse.search];
+        return corps === undefined
+          ? new Response("404: Not Found", { status: 404 })
+          : json(corps);
+      }
+      return faux(entree, init);
+    }) as typeof fetch;
+  });
+
+  const REFERENCE_COG =
+    "Source : « Code officiel géographique » (fichier « Millésime 2026 : Liste des événements survenus aux communes, arrondissements municipaux, communes associées et communes déléguées depuis 1943 »), Institut national de la statistique et des études économiques (Insee), Licence Ouverte 1.0, mis à jour le 24 février 2026 — https://www.data.gouv.fr/datasets/code-officiel-geographique-1";
+
+  test("le maximum d'une colonne de dates est la date que data.gouv.fr a calculée, pas « aucune valeur »", async () => {
+    const r = await appel("count_table", {
+      resource: RID_EVENEMENTS,
+      operation: "max",
+      column: "DATE_EFF",
+    });
+    expect(r.isError).toBe(false);
+    expect(envoyes.at(-1)?.search).toBe("?DATE_EFF__max&page=1&page_size=50");
+    expect(r.text.split("\n").slice(0, 2)).toEqual([
+      "Maximum de « DATE_EFF » : 2026-01-01.",
+      "Calculé par data.gouv.fr.",
+    ]);
+    expect(r.text).toContain(`\n\n${REFERENCE_COG}\n`);
+    expect(r.identifiers).toEqual({
+      dataset: ID_COG,
+      resource: RID_EVENEMENTS,
+      rows: "1",
+    });
+  });
+
+  test("le minimum aussi", async () => {
+    const r = await appel("count_table", {
+      resource: RID_EVENEMENTS,
+      operation: "min",
+      column: "DATE_EFF",
+    });
+    expect(r.text.split("\n")[0]).toBe("Minimum de « DATE_EFF » : 1943-02-19.");
+  });
+
+  test("par groupe, chaque groupe garde sa date, la plus récente d'abord", async () => {
+    const r = await appel("count_table", {
+      resource: RID_EVENEMENTS,
+      operation: "max",
+      column: "DATE_EFF",
+      group_by: "MOD",
+    });
+    expect(r.text.split("\n")[0]).toBe(
+      "Maximum de « DATE_EFF » par « MOD » : 14 groupes.",
+    );
+    const tableau = r.text
+      .split("\n")
+      .filter((l) => l.startsWith("| ") && !l.includes("---"));
+    expect(tableau.slice(0, 7)).toEqual([
+      "| MOD | maximum |",
+      "| 34 | 2026-01-01 |",
+      "| 10 | 2026-01-01 |",
+      "| 35 | 2026-01-01 |",
+      "| 72 | 2026-01-01 |",
+      "| 50 | 2025-01-01 |",
+      "| 21 | 2025-01-01 |",
+    ]);
+    expect(tableau.at(-1)).toBe("| 30 | 2007-02-23 |");
+    expect(tableau.length).toBe(15);
+  });
+
+  test("le maximum d'un texte est rendu tel qu'écrit, une cellule bornée et sans barre verticale", async () => {
+    // Relevé sur les subventions de Nantes Métropole 2025 : « YNCREA OUEST », le maximum de « Nom du
+    // bénéficiaire ». Une barre verticale y est ajoutée : elle casserait le tableau rendu.
+    enPlus["?MOD__max&page=1&page_size=50"] = {
+      data: [{ MOD__max: "YNCREA | OUEST" }],
+      links: LIENS,
+      meta: { page: 1, page_size: 50 },
+    };
+    const r = await appel("count_table", {
+      resource: RID_EVENEMENTS,
+      operation: "max",
+      column: "MOD",
+    });
+    expect(r.text.split("\n")[0]).toBe(
+      "Maximum de « MOD » : YNCREA \\| OUEST.",
+    );
+  });
+
+  test("une valeur nulle reste « aucune valeur », et une somme ne prend pas un texte", async () => {
+    enPlus["?MOD__max&page=1&page_size=50"] = {
+      data: [{ MOD__max: null }],
+      links: LIENS,
+      meta: { page: 1, page_size: 50 },
+    };
+    const max = await appel("count_table", {
+      resource: RID_EVENEMENTS,
+      operation: "max",
+      column: "MOD",
+    });
+    expect(max.text.split("\n")[0]).toBe("Maximum de « MOD » : aucune valeur.");
+    enPlus["?MOD__sum&page=1&page_size=50"] = {
+      data: [{ MOD__sum: "beaucoup" }],
+      links: LIENS,
+      meta: { page: 1, page_size: 50 },
+    };
+    const somme = await appel("count_table", {
+      resource: RID_EVENEMENTS,
+      operation: "sum",
+      column: "MOD",
+    });
+    expect(somme.text.split("\n")[0]).toBe("Somme de « MOD » : aucune valeur.");
+  });
+
+  test("un texte qui ressemble à un nombre reste tel qu'écrit : « 01003 », un code commune, n'est pas 1 003", async () => {
+    // Relevé le 16 décembre 2026 : `COM_AV` est une colonne de texte (des codes commune).
+    enPlus["?COM_AV__min&page=1&page_size=50"] = {
+      data: [{ COM_AV__min: "01003" }],
+      links: LIENS,
+      meta: { page: 1, page_size: 50 },
+    };
+    enPlus["?TYPECOM_AV__groupby&COM_AV__max&page=1&page_size=50"] = {
+      data: [
+        { TYPECOM_AV: "COMA", COM_AV__max: "90092" },
+        { TYPECOM_AV: null, COM_AV__max: null },
+        { TYPECOM_AV: "COM", COM_AV__max: "97414" },
+        { TYPECOM_AV: "COMD", COM_AV__max: "91228" },
+        { TYPECOM_AV: "ARM", COM_AV__max: "69387" },
+      ],
+      links: LIENS,
+      meta: { page: 1, page_size: 50 },
+    };
+    const min = await appel("count_table", {
+      resource: RID_EVENEMENTS,
+      operation: "min",
+      column: "COM_AV",
+    });
+    expect(min.text.split("\n")[0]).toBe("Minimum de « COM_AV » : 01003.");
+    const parGroupe = await appel("count_table", {
+      resource: RID_EVENEMENTS,
+      operation: "max",
+      column: "COM_AV",
+      group_by: "TYPECOM_AV",
+    });
+    const tableau = parGroupe.text
+      .split("\n")
+      .filter((l) => l.startsWith("| ") && !l.includes("---"));
+    expect(tableau).toEqual([
+      "| TYPECOM_AV | maximum |",
+      "| COM | 97414 |",
+      "| COMD | 91228 |",
+      "| COMA | 90092 |",
+      "| ARM | 69387 |",
+    ]);
+  });
+
+  test("des codes de la Corse mêlés aux autres se rangent entre eux, sans qu'un « 20004 » passe pour un nombre", async () => {
+    // Bâti sur la forme de la réponse relevée ci-dessus : les codes de la Corse s'écrivent 2A et 2B.
+    enPlus["?TYPECOM_AV__groupby&COM_AV__min&page=1&page_size=50"] = {
+      data: [
+        { TYPECOM_AV: "COMD", COM_AV__min: "20004" },
+        { TYPECOM_AV: "COMA", COM_AV__min: "2A004" },
+      ],
+      links: LIENS,
+      meta: { page: 1, page_size: 50 },
+    };
+    const r = await appel("count_table", {
+      resource: RID_EVENEMENTS,
+      operation: "min",
+      column: "COM_AV",
+      group_by: "TYPECOM_AV",
+    });
+    const tableau = r.text
+      .split("\n")
+      .filter((l) => l.startsWith("| ") && !l.includes("---"));
+    expect(tableau).toEqual([
+      "| TYPECOM_AV | minimum |",
+      "| COMA | 2A004 |",
+      "| COMD | 20004 |",
+    ]);
+  });
+});
+
+// --- Un calcul ou un filtre que le type d'une colonne refuse (#1679) ----------------------------
+
+/**
+ * #1679 : réponses relevées le 16 décembre 2026 sur data.gouv.fr, réduites aux champs lus. Les
+ * subventions versées aux associations en 2025 par Nantes Métropole : « Pourcentage subvention » est
+ * rangée en texte (« 100 % »), « Montant total de la subvention » en nombres. Une moyenne sur la
+ * première, ou `contains` sur la seconde, et l'API tabulaire répond 404 « Database error » (code
+ * 42883 de PostgreSQL), comme pour un fichier absent. Escouade disait « ne s'interroge pas comme un
+ * tableau » d'un tableau lisible.
+ */
+describe("un calcul ou un filtre que le type d'une colonne refuse (#1679)", () => {
+  const ID_NANTES = "6a39cee0a6233b7912e12411";
+  const RID_SUBVENTIONS = "00682e12-7241-4a2b-b31d-934e0a9c23fd";
+  const FICHE_NANTES = {
+    id: ID_NANTES,
+    slug: "subventions-versees-aux-associations-en-2025-par-nantes-metropole",
+    title: "Subventions versées aux associations en 2025 par Nantes Métropole",
+    license: "lov2",
+    last_update: "2026-06-22T08:20:22+00:00",
+    organization: {
+      name: "Nantes Métropole",
+      badges: [{ kind: "local-authority" }, { kind: "certified" }],
+    },
+  };
+  const FICHE_SUBVENTIONS = {
+    resource: {
+      id: RID_SUBVENTIONS,
+      title: "244400404_subventions-associations-2025-nantes-metropole.csv",
+      format: "csv",
+      filetype: "remote",
+      url: "https://data.nantesmetropole.fr/api/explore/v2.1/catalog/datasets/244400404_subventions-associations-2025-nantes-metropole/exports/csv?use_labels=true",
+      last_modified: "2026-06-22T08:20:22+00:00",
+      extras: {
+        "analysis:parsing:parsing_table": "36ed44f73e8939631096444921b6fd48",
+      },
+    },
+    dataset_id: ID_NANTES,
+  };
+  /** Le corps du 404 relevé, tel que data.gouv.fr l'a rendu. */
+  const erreurDeBase = (message: string, code = "42883") => ({
+    errors: [
+      {
+        code: "4e84bf569f594ae094226a3cd19b6442",
+        title: "Database error",
+        detail: {
+          code,
+          details: null,
+          hint: "No function matches the given name and argument types. You might need to add explicit type casts.",
+          message,
+        },
+      },
+    ],
+  });
+  const MOYENNE_TEXTE = "function avg(character varying) does not exist";
+  const CONTAINS_NOMBRE =
+    "operator does not exist: double precision ~~* unknown";
+  /** Ce que rend l'API tabulaire pour ce fichier ; chaque test peut le changer. */
+  let tabulaire: (adresse: URL) => Response;
+
+  beforeEach(() => {
+    tabulaire = (adresse) =>
+      adresse.search.includes("__avg")
+        ? json(erreurDeBase(MOYENNE_TEXTE), { status: 404 })
+        : adresse.search.includes("__contains")
+          ? json(erreurDeBase(CONTAINS_NOMBRE), { status: 404 })
+          : new Response("404: Not Found", { status: 404 });
+    const faux = globalThis.fetch;
+    globalThis.fetch = (async (
+      entree: string | URL | Request,
+      init?: RequestInit,
+    ) => {
+      const adresse = new URL(
+        entree instanceof Request ? entree.url : String(entree),
+      );
+      if (adresse.pathname === `/api/2/datasets/${ID_NANTES}/`) {
+        envoyes.push(adresse);
+        return json(FICHE_NANTES);
+      }
+      if (
+        adresse.pathname === `/api/2/datasets/resources/${RID_SUBVENTIONS}/`
+      ) {
+        envoyes.push(adresse);
+        return json(FICHE_SUBVENTIONS);
+      }
+      if (adresse.pathname === `/api/resources/${RID_SUBVENTIONS}/data/`) {
+        envoyes.push(adresse);
+        return tabulaire(adresse);
+      }
+      return faux(entree, init);
+    }) as typeof fetch;
+  });
+
+  const PAS_UN_TABLEAU = "ne s'interroge pas comme un tableau";
+
+  test("une moyenne sur une colonne rangée en texte : la colonne est nommée, le fichier reste un tableau", async () => {
+    const r = await appel("count_table", {
+      resource: RID_SUBVENTIONS,
+      operation: "avg",
+      column: "Pourcentage subvention",
+    });
+    expect(envoyes.at(-1)?.search).toBe(
+      "?Pourcentage%20subvention__avg&page=1&page_size=50",
+    );
+    expect(r.isError).toBe(true);
+    expect(r.text).not.toContain(PAS_UN_TABLEAU);
+    expect(r.text).toContain(
+      "data.gouv.fr a refusé la demande : la colonne « Pourcentage subvention » n'est pas rangée comme un nombre par l'API tabulaire de data.gouv.fr",
+    );
+    expect(r.text).toContain("la moyenne ne s'y calcule pas.");
+    expect(r.text).toContain(
+      "Le fichier s'interroge bien comme un tableau. Ce qui reste possible : describe_table",
+    );
+    // Rien du message de data.gouv.fr, écrit par un tiers, n'arrive au modèle.
+    expect(r.text).not.toContain("character varying");
+    expect(r.text).not.toContain("42883");
+    expect(r.identifiers).toEqual({
+      dataset: ID_NANTES,
+      resource: RID_SUBVENTIONS,
+    });
+  });
+
+  test("par groupe aussi, et pour le minimum d'une colonne booléenne", async () => {
+    tabulaire = () =>
+      json(erreurDeBase("function min(boolean) does not exist"), {
+        status: 404,
+      });
+    const r = await appel("count_table", {
+      resource: RID_SUBVENTIONS,
+      operation: "min",
+      column: "Notification UE",
+      group_by: "Section",
+    });
+    expect(r.text).not.toContain(PAS_UN_TABLEAU);
+    expect(r.text).toContain(
+      "la colonne « Notification UE » n'est pas rangée comme un nombre",
+    );
+    expect(r.text).toContain("le minimum ne s'y calcule pas.");
+  });
+
+  test("contains sur une colonne de nombres, à la lecture comme au compte : le filtre est nommé", async () => {
+    const filtres = [
+      {
+        column: "Montant total de la subvention",
+        op: "contains",
+        value: "500",
+      },
+    ];
+    const lecture = await appel("query_table", {
+      resource: RID_SUBVENTIONS,
+      filters: filtres,
+    });
+    const compte = await appel("count_table", {
+      resource: RID_SUBVENTIONS,
+      filters: filtres,
+    });
+    for (const r of [lecture, compte]) {
+      expect(r.isError).toBe(true);
+      expect(r.text).not.toContain(PAS_UN_TABLEAU);
+      expect(r.text).toContain(
+        "data.gouv.fr a refusé la demande : contains ne vaut que pour une colonne de texte, et « Montant total de la subvention » peut être rangée en nombres ou en dates : filtrer par exact, less ou greater.",
+      );
+      expect(r.text).not.toContain("double precision");
+    }
+  });
+
+  test("un vrai 404 de l'API tabulaire, ou une autre erreur de sa base, garde « pas un tableau »", async () => {
+    tabulaire = () => new Response("404: Not Found", { status: 404 });
+    const absent = await appel("count_table", {
+      resource: RID_SUBVENTIONS,
+      operation: "avg",
+      column: "Pourcentage subvention",
+    });
+    expect(absent.text).toContain(PAS_UN_TABLEAU);
+    tabulaire = () =>
+      json(erreurDeBase('relation "x" does not exist', "42P01"), {
+        status: 404,
+      });
+    const autre = await appel("count_table", {
+      resource: RID_SUBVENTIONS,
+      operation: "avg",
+      column: "Pourcentage subvention",
+    });
+    expect(autre.text).toContain(PAS_UN_TABLEAU);
   });
 });
 
@@ -991,6 +1577,195 @@ describe("une réponse de data.gouv.fr d'une autre forme (#1560)", () => {
     expect(r.isError).toBe(false);
     expect(r.text).toContain("| Bretagne | 50 |");
     expect(r.text).toContain("Résultat PARTIEL");
+  });
+});
+
+// --- La cause d'un calcul partiel (#1602) -------------------------------------------------------
+
+describe("un calcul partiel dit pourquoi il s'est arrêté (#1602)", () => {
+  const BORNES = "Ajouter un filtre pour un résultat complet.";
+  const PAS_LES_BORNES =
+    "Ce ne sont pas les bornes d'Escouade : un filtre n'y change rien.";
+  const REFUS_AGREGATION = () =>
+    json({ errors: [{ title: "Unauthorized parameters" }] }, { status: 403 });
+
+  /** Par data.gouv.fr : la page 1 calculée, annonçant une suite ; la suite, `suivante`. */
+  function parDataGouv(suivante: () => Response): void {
+    donnees = (adresse) =>
+      adresse.searchParams.get("page") === "1"
+        ? json({
+            data: [{ Region: "Bretagne", __id__count: 1207 }],
+            links: { next: "suivante" },
+          })
+        : suivante();
+  }
+
+  /** Par Escouade : agrégations refusées, la page 1 de 50 lignes, la suite, `suivante`. */
+  function parEscouade(suivante: () => Response): void {
+    donnees = (adresse) =>
+      adresse.search.includes("__")
+        ? REFUS_AGREGATION()
+        : adresse.searchParams.get("page") === "1"
+          ? json({
+              data: Array.from({ length: 50 }, () => ({ Region: "Bretagne" })),
+              links: { next: "suivante" },
+              meta: { total: 120 },
+            })
+          : suivante();
+  }
+
+  const compter = () =>
+    appel("count_table", { resource: RID_CSV, group_by: "Region" });
+
+  test("les bornes atteintes par data.gouv.fr : la phrase des bornes, qui propose un filtre", async () => {
+    avantChaqueReponse = () => oublierLesAppels();
+    donnees = (adresse) =>
+      json({
+        data: [
+          {
+            Region: `Région ${adresse.searchParams.get("page")}`,
+            __id__count: 1,
+          },
+        ],
+        links: { next: "suivante" },
+      });
+    const r = await compter();
+    expect(r.isError).toBe(false);
+    expect(r.text).toContain(
+      "Résultat PARTIEL : le calcul s'est arrêté avant la fin (100 pages de résultats lues, bornes de 5 000 lignes et de 50 s, 2 requêtes par seconde).",
+    );
+    expect(r.text).toContain(BORNES);
+    expect(r.text).not.toContain(PAS_LES_BORNES);
+  });
+
+  test("par data.gouv.fr, une page suivante d'une autre forme : la forme est la cause, pas les bornes", async () => {
+    parDataGouv(() => json({ resultats: [] }));
+    const r = await compter();
+    expect(r.isError).toBe(false);
+    expect(r.text).toContain("| Bretagne | 1 207 |");
+    expect(r.text).toContain(
+      "Résultat PARTIEL : le calcul s'est arrêté avant la fin (1 page de résultats lue), parce que la réponse de data.gouv.fr à la page 2 n'a pas la forme attendue (pas de champ « __id__count » calculé).",
+    );
+    expect(r.text).toContain(PAS_LES_BORNES);
+    expect(r.text).not.toContain(BORNES);
+    expect(r.text).not.toContain("bornes de");
+  });
+
+  test("par data.gouv.fr, une page suivante en erreur : son code, rien de son corps", async () => {
+    parDataGouv(
+      () =>
+        new Response("table interne analysis_7a2e4a19 indisponible", {
+          status: 503,
+        }),
+    );
+    const r = await compter();
+    expect(r.isError).toBe(false);
+    expect(r.text).toContain(
+      "Résultat PARTIEL : le calcul s'est arrêté avant la fin (1 page de résultats lue), parce que data.gouv.fr n'a pas rendu la page 2 (code 503) : data.gouv.fr a répondu 503.",
+    );
+    expect(r.text).toContain(PAS_LES_BORNES);
+    expect(r.text).not.toContain(BORNES);
+    expect(r.text).not.toContain("analysis_7a2e4a19");
+  });
+
+  test("par Escouade, une page suivante d'une autre forme : la forme est la cause", async () => {
+    parEscouade(() => json({ lignes: [] }));
+    const r = await compter();
+    expect(r.isError).toBe(false);
+    expect(r.text).toContain("| Bretagne | 50 |");
+    expect(r.text).toContain(
+      "Résultat PARTIEL : le calcul s'est arrêté avant la fin (50 lignes lues), parce que la réponse de data.gouv.fr à la page 2 n'a pas la forme attendue (pas de liste « data » des lignes).",
+    );
+    expect(r.text).toContain(PAS_LES_BORNES);
+    expect(r.text).not.toContain(BORNES);
+  });
+
+  test("par Escouade, un 429 à la page suivante : son code et son délai", async () => {
+    parEscouade(
+      () =>
+        new Response("trop", { status: 429, headers: { "retry-after": "30" } }),
+    );
+    const r = await compter();
+    expect(r.isError).toBe(false);
+    expect(r.text).toContain(
+      "parce que data.gouv.fr n'a pas rendu la page 2 (code 429) : data.gouv.fr limite les appels (429). Attendre 30 s avant de réessayer ; rien n'a été réessayé.",
+    );
+    expect(r.text).toContain(PAS_LES_BORNES);
+    expect(r.text).not.toContain(BORNES);
+  });
+
+  test("une page suivante qui ne répond pas, avant la fin de la durée : data.gouv.fr, sans code", async () => {
+    parDataGouv(() => {
+      throw new TypeError("fetch failed");
+    });
+    const r = await compter();
+    expect(r.isError).toBe(false);
+    expect(r.text).toContain(
+      "parce que data.gouv.fr n'a pas rendu la page 2 : data.gouv.fr n'a pas pu être joint.",
+    );
+    expect(r.text).not.toContain("(code");
+    expect(r.text).toContain(PAS_LES_BORNES);
+  });
+
+  test("une page suivante coupée parce que les 50 s sont passées : ce sont les bornes", async () => {
+    let maintenant = Date.parse("2026-12-14T20:00:00Z");
+    setSystemTime(new Date(maintenant));
+    parDataGouv(() => {
+      maintenant += 60_000;
+      setSystemTime(new Date(maintenant));
+      throw new DOMException("délai", "TimeoutError");
+    });
+    const r = await compter();
+    expect(r.isError).toBe(false);
+    expect(r.text).toContain(
+      "Résultat PARTIEL : le calcul s'est arrêté avant la fin (1 page de résultats lue, bornes de",
+    );
+    expect(r.text).toContain(BORNES);
+    expect(r.text).not.toContain(PAS_LES_BORNES);
+  });
+
+  test("pas de place pour la page suivante dans la dernière seconde des 50 s : ce sont les bornes", async () => {
+    // Le limiteur refuse une place dès que l'attente dépasserait la fin du calcul, donc avant elle :
+    // la page 1 lue à 49,7 s, la fenêtre des calculs (2 par seconde) remplie par un autre calcul.
+    const debut = Date.parse("2026-12-14T20:00:00Z");
+    setSystemTime(new Date(debut));
+    donnees = (adresse) => {
+      if (adresse.searchParams.get("page") !== "1")
+        throw new Error("la page 2 ne devait pas partir");
+      oublierLesAppels();
+      setSystemTime(new Date(debut + 49_700));
+      void prendreUnePlace(true, undefined);
+      void prendreUnePlace(true, undefined);
+      return json({
+        data: [{ Region: "Bretagne", __id__count: 1207 }],
+        links: { next: "suivante" },
+      });
+    };
+    const r = await compter();
+    expect(r.isError).toBe(false);
+    expect(r.text).toContain(
+      "Résultat PARTIEL : le calcul s'est arrêté avant la fin (1 page de résultats lue, bornes de",
+    );
+    expect(r.text).toContain(BORNES);
+    expect(r.text).not.toContain(PAS_LES_BORNES);
+    expect(r.text).not.toContain("Trop d'appels");
+  });
+
+  test("une page suivante de plus de 2 Mo : la borne de lecture, sans conseil contradictoire", async () => {
+    parDataGouv(
+      () =>
+        new Response(`"${"x".repeat(MAX_OCTETS + 10)}"`, {
+          headers: { "content-type": "application/json" },
+        }),
+    );
+    const r = await compter();
+    expect(r.isError).toBe(false);
+    expect(r.text).toContain(
+      "Résultat PARTIEL : le calcul s'est arrêté avant la fin (1 page de résultats lue), parce que la page 2 de data.gouv.fr dépasse 2 Mo, la borne de lecture d'Escouade : elle a été laissée de côté.",
+    );
+    expect(r.text).not.toContain(PAS_LES_BORNES);
+    expect(r.text).not.toContain(BORNES);
+    expect(r.text).not.toContain("Demander moins");
   });
 });
 

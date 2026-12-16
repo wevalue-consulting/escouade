@@ -2,6 +2,7 @@ import { Hono, type MiddlewareHandler } from "hono";
 import type { BotAccessCheck } from "../agents/profile-policy";
 import type { AppVariables } from "../auth/guards";
 import type { ActionActor } from "../computer/gateway";
+import { refusSansTrace } from "../trace-obligatoire";
 import type { SignInService } from "./service";
 import { SignInRefusedError } from "./types";
 
@@ -64,6 +65,9 @@ export function createSignInRoutes(
   routes.onError((error, context) => {
     if (error instanceof SignInRefusedError)
       return context.json({ error: error.message }, error.status);
+    // Escouade (#909, septième lot) : une demande défaite faute de trace, 503 `audit.write_failed`.
+    const sansTrace = refusSansTrace(context, error);
+    if (sansTrace) return sansTrace;
     console.error(
       JSON.stringify({ type: "sign-in-route-error", name: error.name }),
     );

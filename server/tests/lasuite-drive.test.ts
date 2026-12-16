@@ -28,6 +28,7 @@ import {
 } from "../src/plugins/lasuite-drive";
 import { MAX_RESULT_CHARS } from "../src/plugins/mcp";
 import { vendorAnswer } from "../src/plugins/tools";
+import { CONNECTION_UNCHANGED } from "../src/plugins/transient";
 import { markUntrusted } from "../src/untrusted-content";
 import { docx, wp, xlsx, xrow } from "./fixtures/office";
 import { buildPdf } from "./fixtures/pdf";
@@ -1716,29 +1717,367 @@ describe("un nom ou un type écrit par un tiers n'écrit pas de Markdown (#346)"
   });
 });
 
+/**
+ * Fichiers remplacé, le temps d'un appel, par une réponse construite à la main : à chaque requête,
+ * ou (#1046) aux seules requêtes `POST`, les autres allant au faux Fichiers.
+ */
+const repondu = async <T>(
+  status: number,
+  corps: unknown,
+  appel: () => Promise<T>,
+  seulement?: "POST",
+): Promise<T> => {
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (
+    input: Parameters<typeof fetch>[0],
+    init?: RequestInit,
+  ) => {
+    const method = (
+      input instanceof Request ? input.method : (init?.method ?? "GET")
+    ).toUpperCase();
+    if (seulement && method !== seulement) return real(input, init);
+    return new Response(corps === null ? "" : JSON.stringify(corps), {
+      status,
+      headers: { "content-type": "application/json" },
+    });
+  }) as unknown as typeof fetch;
+  try {
+    return await appel();
+  } finally {
+    globalThis.fetch = real;
+  }
+};
+
+/** Le corps du refus de session du navigateur de Fichiers (#355), à n'importe quel statut. */
+const demandeUneSession = (corps: unknown) =>
+  (corps as { error?: unknown } | null)?.error ===
+  "the authentication session has expired";
+
+/*
+ * Escouade (#1046, deuxième critère) : Fichiers lui-même répond 5xx à un outil de lecture. Il ne
+ * répond pas et ne refuse rien : la phrase dit que la lecture n'a pas abouti, que la connexion n'a
+ * pas changé, et qu'il faut redemander dans quelques minutes, sans reconnexion. Un dépôt en 5xx a pu
+ * aboutir : il garde sa phrase, et les lectures faites pour lui avant la carte aussi ; à sa reprise,
+ * où un dépôt précédent a pu être reçu, la relecture renvoie au dépôt précédent (#1057, lot 3 plus
+ * bas). Un corps qui demande une session du navigateur (#355) n'est pas une panne : il garde aussi
+ * sa phrase.
+ */
+describe("#1046 · Fichiers indisponible", () => {
+  for (const status of [500, 502, 503, 504]) {
+    test(`une lecture en ${status} : indisponible, redemander plus tard sans reconnecter`, async () => {
+      const result = await repondu(
+        status,
+        { detail: "Upstream overloaded." },
+        () => callTool(alice(), "list_files", {}, ENVIRONMENT),
+      );
+      expect(result.isError).toBe(true);
+      expect(result.text).toBe(
+        `Drive is unavailable right now (${status}), so this read did not go through. ${CONNECTION_UNCHANGED} Drive said: Upstream overloaded.`,
+      );
+    });
+  }
+
+  test("sans détail, la phrase s'arrête sur l'action", async () => {
+    const result = await repondu(503, null, () =>
+      callTool(alice(), "list_files", {}, ENVIRONMENT),
+    );
+    expect(result.text).toBe(
+      `Drive is unavailable right now (503), so this read did not go through. ${CONNECTION_UNCHANGED}`,
+    );
+  });
+
+  test("un corps qui demande une session du navigateur (#355) garde sa phrase, même en 5xx", async () => {
+    const result = await repondu(
+      503,
+      { error: "the authentication session has expired" },
+      () => callTool(alice(), "list_files", {}, ENVIRONMENT),
+    );
+    expect(result.text).toStartWith(
+      "Drive refused this request (503): error: the authentication session has expired.",
+    );
+    expect(result.text).not.toContain(CONNECTION_UNCHANGED);
+  });
+
+  test("un dépôt en 503 a pu aboutir : il ne dit pas de redemander", async () => {
+    const result = await repondu(
+      503,
+      { detail: "Upstream overloaded." },
+      () =>
+        callTool(
+          alice(),
+          "upload_file",
+          { filename: "note-1046.md", content: "# Note" },
+          ENVIRONMENT,
+        ),
+      "POST",
+    );
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain(
+      "Drive refused this request (503): Upstream overloaded.",
+    );
+    expect(result.text).not.toContain(CONNECTION_UNCHANGED);
+  });
+
+  test("les lectures faites pour un dépôt gardent leur phrase : avant la carte, et dans le dépôt", async () => {
+    const avant = await repondu(503, { detail: "Upstream overloaded." }, () =>
+      readBeforeApproval(
+        "upload_file",
+        { filename: "note-1046.md", content: "# Note", folderId: ALICE_FOLDER },
+        async () => alice(),
+        ENVIRONMENT,
+      ),
+    );
+    if (!avant || !("refusal" in avant))
+      throw new Error("Le dépôt aurait dû être refusé avant la carte.");
+    expect(avant.refusal).toContain(
+      "Drive refused this request (503): Upstream overloaded.",
+    );
+    expect(avant.refusal).not.toContain(CONNECTION_UNCHANGED);
+
+    // Le dépôt lui-même, toutes ses requêtes en 503.
+    const depot = await repondu(503, { detail: "Upstream overloaded." }, () =>
+      callTool(
+        alice(),
+        "upload_file",
+        { filename: "note-1046.md", content: "# Note", folderId: ALICE_FOLDER },
+        ENVIRONMENT,
+      ),
+    );
+    expect(depot.isError).toBe(true);
+    expect(depot.text).not.toContain(CONNECTION_UNCHANGED);
+  });
+
+  test("la copie sur l'ordinateur, une écriture, garde sa phrase ; la lecture du même fichier dit indisponible", async () => {
+    const copies: Uint8Array[] = [];
+    const copie = await repondu(503, { detail: "Upstream overloaded." }, () =>
+      callTool(
+        {
+          ...alice(),
+          saveFileToComputer: async (name, bytes) => {
+            copies.push(bytes);
+            return { path: `/workspace/${name}`, size: 0, sha256: "" };
+          },
+        },
+        "save_file_to_computer",
+        { fileId: ALICE_NOTE },
+        ENVIRONMENT,
+      ),
+    );
+    expect(copies).toEqual([]);
+    expect(copie.isError).toBe(true);
+    expect(copie.text).toStartWith(
+      "Drive refused this request (503): Upstream overloaded.",
+    );
+
+    const lu = await repondu(503, { detail: "Upstream overloaded." }, () =>
+      callTool(alice(), "read_file", { fileId: ALICE_NOTE }, ENVIRONMENT),
+    );
+    expect(lu.text).toBe(
+      `Drive is unavailable right now (503), so this read did not go through. ${CONNECTION_UNCHANGED} Drive said: Upstream overloaded.`,
+    );
+  });
+
+  /*
+   * #1046 (lot 3) : un dépôt déjà répondu, rejoué, relit son dossier. Si le dépôt a pu partir
+   * (`mayHaveUploaded`), le refus de cette relecture renvoie toujours au « vérifiez le dépôt
+   * précédent » de #1057, quelle qu'en soit la cause : une panne de Fichiers (5xx), un délai, une
+   * adresse injoignable, un jeton refusé. Avant, seuls un 403 et un 404 y renvoyaient.
+   */
+  test("la relecture du dossier d'un dépôt peut-être reçu renvoie au dépôt précédent, quelle que soit la panne (#1057)", async () => {
+    const recu = (mayHaveUploaded: boolean) => async () => ({
+      ...alice(),
+      answeredUpload: { partial: false, mayHaveUploaded },
+    });
+    const args = {
+      filename: "note-1046.md",
+      content: "# Note",
+      folderId: ALICE_FOLDER,
+    };
+    for (const status of [500, 503, 504, 401, 403, 404]) {
+      const relu = await repondu(
+        status,
+        { detail: "Upstream overloaded." },
+        () => readBeforeApproval("upload_file", args, recu(true), ENVIRONMENT),
+      );
+      expect(relu).toEqual({ refusal: REFUS_DEPOT.recuInaccessible });
+    }
+    const leve = async (error: Error, mayHaveUploaded = true) => {
+      const real = globalThis.fetch;
+      globalThis.fetch = (async () => {
+        throw error;
+      }) as unknown as typeof fetch;
+      try {
+        return await readBeforeApproval(
+          "upload_file",
+          args,
+          recu(mayHaveUploaded),
+          ENVIRONMENT,
+        );
+      } finally {
+        globalThis.fetch = real;
+      }
+    };
+    expect(
+      await leve(new DOMException("The operation timed out.", "TimeoutError")),
+    ).toEqual({ refusal: REFUS_DEPOT.recuInaccessible });
+    expect(await leve(erreurDeFetch(HOTE_INTROUVABLE))).toEqual({
+      refusal: REFUS_DEPOT.recuInaccessible,
+    });
+
+    // Un dépôt refusé avant sa réservation n'a rien déposé : la relecture garde sa phrase.
+    const refuse = await repondu(503, { detail: "Upstream overloaded." }, () =>
+      readBeforeApproval("upload_file", args, recu(false), ENVIRONMENT),
+    );
+    expect(refuse).toEqual({
+      refusal:
+        "The folder could not be read with the person's account. Drive refused this request (503): Upstream overloaded.",
+    });
+    expect(
+      await leve(
+        new DOMException("The operation timed out.", "TimeoutError"),
+        false,
+      ),
+    ).toEqual({
+      refusal:
+        "The folder could not be read with the person's account. Drive did not answer in time.",
+    });
+  });
+
+  /*
+   * #1046 (lot 3) : le contenu d'un fichier qui ne se télécharge pas (5xx, délai, adresse
+   * injoignable) pendant une lecture : redemander dans quelques minutes, sans reconnecter. La copie
+   * sur l'ordinateur, rangée avec les écritures (`pourUneEcriture`), garde sa phrase.
+   */
+  test("le téléchargement du contenu en panne : une lecture dit de redemander plus tard, la copie garde sa phrase", async () => {
+    /** Seule la route du contenu (`/media/…`) répond `reponse` ; le reste va au faux Fichiers. */
+    const contenu = async (
+      reponse: () => Response,
+      outil: "read_file" | "save_file_to_computer",
+    ) => {
+      const real = globalThis.fetch;
+      globalThis.fetch = (async (
+        input: string | URL | Request,
+        init?: RequestInit,
+      ) => {
+        const adresse = new URL(input instanceof Request ? input.url : input);
+        if (adresse.pathname.startsWith("/media/")) return reponse();
+        return real(input, init);
+      }) as unknown as typeof fetch;
+      try {
+        return await callTool(
+          {
+            ...alice(),
+            saveFileToComputer: async (name) => ({
+              path: `/workspace/${name}`,
+              size: 0,
+              sha256: "",
+            }),
+          },
+          outil,
+          { fileId: ALICE_NOTE },
+          ENVIRONMENT,
+        );
+      } finally {
+        globalThis.fetch = real;
+      }
+    };
+    for (const status of [500, 502, 503, 504]) {
+      const lu = await contenu(
+        () => new Response("Bad gateway", { status }),
+        "read_file",
+      );
+      expect(lu.isError).toBe(true);
+      expect(lu.text).toBe(
+        `Drive is unavailable right now (${status}), so this read did not go through. ${CONNECTION_UNCHANGED}`,
+      );
+      const copie = await contenu(
+        () => new Response("Bad gateway", { status }),
+        "save_file_to_computer",
+      );
+      expect(copie.text).toBe(`The file could not be downloaded (${status}).`);
+    }
+    // Un refus du contenu garde sa phrase : 404, par exemple.
+    expect(
+      (
+        await contenu(
+          () => new Response("Not found", { status: 404 }),
+          "read_file",
+        )
+      ).text,
+    ).toBe("The file could not be downloaded (404).");
+    const delai = () => {
+      throw new DOMException("The operation timed out.", "TimeoutError");
+    };
+    expect((await contenu(delai, "read_file")).text).toBe(
+      `Drive did not send the file in time. ${CONNECTION_UNCHANGED}`,
+    );
+    expect((await contenu(delai, "save_file_to_computer")).text).toBe(
+      "Drive did not send the file in time.",
+    );
+  });
+
+  test("une lecture coupée pendant sa réponse dit de redemander plus tard", async () => {
+    const real = globalThis.fetch;
+    const lire = async (error: Error) => {
+      globalThis.fetch = (async () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode('{"results": ['));
+            },
+            pull(controller) {
+              controller.error(error);
+            },
+          }),
+          { status: 200 },
+        )) as unknown as typeof fetch;
+      try {
+        return await callTool(alice(), "list_files", {}, ENVIRONMENT);
+      } finally {
+        globalThis.fetch = real;
+      }
+    };
+    expect((await lire(new Error("socket hang up"))).text).toBe(
+      `The connection to Drive was lost while reading its answer. ${CONNECTION_UNCHANGED}`,
+    );
+    expect(
+      (await lire(new DOMException("The operation timed out.", "TimeoutError")))
+        .text,
+    ).toBe(`Drive did not finish its answer in time. ${CONNECTION_UNCHANGED}`);
+  });
+
+  test("une lecture restée sans réponse dit de redemander plus tard ; une lecture faite pour un dépôt, non", async () => {
+    const real = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      throw new DOMException("The operation timed out.", "TimeoutError");
+    }) as unknown as typeof fetch;
+    try {
+      const lu = await callTool(alice(), "list_files", {}, ENVIRONMENT);
+      expect(lu.text).toBe(
+        `Drive did not answer in time. ${CONNECTION_UNCHANGED}`,
+      );
+      const avant = await readBeforeApproval(
+        "upload_file",
+        { filename: "note-1046.md", content: "# Note", folderId: ALICE_FOLDER },
+        async () => alice(),
+        ENVIRONMENT,
+      );
+      expect(avant).toEqual({
+        refusal:
+          "The folder could not be read with the person's account. Drive did not answer in time.",
+      });
+    } finally {
+      globalThis.fetch = real;
+    }
+  });
+});
+
 /*
  * Escouade (#372 point 1, #367 point 3) : ce que Fichiers écrit dans une réponse d'erreur. Fichiers
  * est remplacé ici, le temps d'un appel, par une réponse construite à la main, comme dans
  * `lasuite-docs.test.ts` : le faux Fichiers ne rend que les erreurs de Drive v1.1.1.
  */
 describe("une réponse d'erreur de Fichiers (#372, #367 point 3)", () => {
-  const repondu = async <T>(
-    status: number,
-    corps: unknown,
-    appel: () => Promise<T>,
-  ): Promise<T> => {
-    const real = globalThis.fetch;
-    globalThis.fetch = (async () =>
-      new Response(JSON.stringify(corps), {
-        status,
-        headers: { "content-type": "application/json" },
-      })) as unknown as typeof fetch;
-    try {
-      return await appel();
-    } finally {
-      globalThis.fetch = real;
-    }
-  };
   const lister = (status: number, corps: unknown) =>
     repondu(status, corps, () =>
       callTool(alice(), "list_files", {}, ENVIRONMENT),
@@ -1773,10 +2112,13 @@ describe("une réponse d'erreur de Fichiers (#372, #367 point 3)", () => {
         for (const morceau of MORCEAUX_D_ADRESSE) {
           expect(result.text).not.toContain(morceau);
         }
-        // Le reste du détail passe, là où le message lit le détail.
+        // Le reste du détail passe, là où le message lit le détail : en dernier pour une lecture en
+        // 5xx (#1046), où Fichiers ne répond pas, sauf quand le corps demande une session (#355).
         if (reste !== null && ![401, 404, 429].includes(status)) {
           expect(result.text).toContain(
-            `Drive refused this request (${status}): ${reste}.`,
+            status >= 500 && !demandeUneSession(corps)
+              ? `Drive is unavailable right now (${status}), so this read did not go through. ${CONNECTION_UNCHANGED} Drive said: ${reste}.`
+              : `Drive refused this request (${status}): ${reste}.`,
           );
         }
       }
@@ -1900,21 +2242,23 @@ describe("Fichiers injoignable : le message du runtime (#381, point 7)", () => {
   test("le message du runtime : sur une ligne, borné entre deux caractères, son Markdown échappé, et rien s'il porte une adresse", async () => {
     // Ce que Bun dit d'une connexion coupée : ses accents graves sont échappés.
     expect((await injoignable(CONNEXION_COUPEE)).text).toBe(
-      `Drive could not be reached: ${CONNEXION_COUPEE_LUE}`,
+      `Drive could not be reached: ${CONNEXION_COUPEE_LUE}. ${CONNECTION_UNCHANGED}`,
     );
     // Un nom d'hôte seul n'est pas une adresse : il reste, et dit d'où vient la panne.
     expect((await injoignable(HOTE_INTROUVABLE)).text).toBe(
-      `Drive could not be reached: ${HOTE_INTROUVABLE}`,
+      `Drive could not be reached: ${HOTE_INTROUVABLE}. ${CONNECTION_UNCHANGED}`,
     );
     // Le message piégé : une ligne, 299 caractères, sans étiquette, son Markdown échappé.
     const piege = await injoignable(MESSAGE_PIEGE);
     expect(piege).toMatchObject({ isError: true });
-    expect(piege.text).toBe(`Drive could not be reached: ${MESSAGE_PIEGE_LU}`);
+    expect(piege.text).toBe(
+      `Drive could not be reached: ${MESSAGE_PIEGE_LU}. ${CONNECTION_UNCHANGED}`,
+    );
     expect(piege.text.isWellFormed()).toBe(true);
     // Un message qui porte une adresse n'est pas recopié du tout.
     for (const message of MESSAGES_A_ADRESSE)
       expect((await injoignable(message)).text).toBe(
-        "Drive could not be reached.",
+        `Drive could not be reached. ${CONNECTION_UNCHANGED}`,
       );
   });
 });
@@ -1952,12 +2296,12 @@ describe("la lecture d'un fichier de Fichiers injoignable : le message du runtim
     const coupe = await lire(CONNEXION_COUPEE);
     expect(coupe).toMatchObject({ isError: true });
     expect(coupe.text).toBe(
-      `The file could not be downloaded from Drive: ${CONNEXION_COUPEE_LUE}`,
+      `The file could not be downloaded from Drive: ${CONNEXION_COUPEE_LUE}. ${CONNECTION_UNCHANGED}`,
     );
     // Le message piégé : étiquettes, CRLF, NEL, titre, lien, image, HTML, entité, plus de 300 unités.
     const piege = await lire(MESSAGE_PIEGE);
     expect(piege.text).toBe(
-      `The file could not be downloaded from Drive: ${MESSAGE_PIEGE_LU}`,
+      `The file could not be downloaded from Drive: ${MESSAGE_PIEGE_LU}. ${CONNECTION_UNCHANGED}`,
     );
     expect(piege.text.isWellFormed()).toBe(true);
     expect(piege.text).not.toContain("\n");
@@ -1967,11 +2311,13 @@ describe("la lecture d'un fichier de Fichiers injoignable : le message du runtim
         `https://fichiers.exemple.test/media/item/${ALICE_NOTE}/note-cadrage.md?sig=${JETON}`,
       ),
     );
-    expect(aJeton.text).toBe("The file could not be downloaded from Drive.");
+    expect(aJeton.text).toBe(
+      `The file could not be downloaded from Drive. ${CONNECTION_UNCHANGED}`,
+    );
     expect(aJeton.identifiers).toEqual({ fileId: ALICE_NOTE });
     for (const message of MESSAGES_A_ADRESSE)
       expect((await lire(message)).text).toBe(
-        "The file could not be downloaded from Drive.",
+        `The file could not be downloaded from Drive. ${CONNECTION_UNCHANGED}`,
       );
   });
 });

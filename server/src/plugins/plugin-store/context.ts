@@ -111,6 +111,9 @@ function entraRefusal(reason: EntraRefusal, title: string): string {
       return `${productName()} doesn't have consent for its own API in Microsoft Entra, so it can't reach ${title} as you. Ask an admin to grant it.`;
     case "no-api":
       return `${productName()} isn't set up in Microsoft Entra to reach ${title} as you. Ask an admin to expose ${productName()}'s API there.`;
+    // Escouade (#1046) : rien n'a été refusé, donc rien à reconnecter : redemander plus tard.
+    case "unavailable":
+      return `Microsoft's sign-in service is unavailable right now, so ${title} wasn't used. Your Microsoft sign-in is unchanged: ask again in a few minutes, or ask an admin if it keeps happening. Signing in again would not help.`;
     case "refused":
       return `Microsoft wouldn't let ${productName()} reach ${title} as you. Try again, or ask an admin if it keeps happening.`;
   }

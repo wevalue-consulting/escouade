@@ -11,6 +11,7 @@ import {
   or,
   sql,
 } from "drizzle-orm";
+import type { AuditTransaction } from "../audit";
 import type { Database } from "../db/client";
 import {
   savedLoginGrants,
@@ -62,17 +63,22 @@ function requestRow(
 /** The Postgres store. Every read and write is scoped by the owner, so a request id alone is nothing. */
 export function createPasswordStore(database: Database): PasswordStore {
   return {
-    async createRequest(input) {
-      const [row] = await database
-        .insert(signInRequests)
-        .values({
-          ...input,
-          continuation: input.continuation ?? null,
-          status: "pending",
-        })
-        .returning();
-      if (!row) throw new Error("The sign-in request was not recorded.");
-      return requestRow(row);
+    async createRequest(input, inscrire) {
+      return database.transaction(async (transaction) => {
+        const [row] = await transaction
+          .insert(signInRequests)
+          .values({
+            ...input,
+            continuation: input.continuation ?? null,
+            status: "pending",
+          })
+          .returning();
+        if (!row) throw new Error("The sign-in request was not recorded.");
+        const record = requestRow(row);
+        // Escouade (#909) : la ligne en dernier, sur la transaction de la demande.
+        await inscrire?.(transaction, record);
+        return record;
+      });
     },
     async request(ownerUserId, id) {
       const [row] = await database
@@ -169,22 +175,26 @@ export function createPasswordStore(database: Database): PasswordStore {
         .limit(1);
       return row ?? null;
     },
-    async saveLogin(input) {
+    async saveLogin(input, inscrire) {
       const now = new Date();
-      const [row] = await database
-        .insert(savedLogins)
-        .values({ id: randomUUID(), ...input })
-        .onConflictDoUpdate({
-          target: [
-            savedLogins.ownerUserId,
-            savedLogins.origin,
-            savedLogins.username,
-          ],
-          set: { encryptedPassword: input.encryptedPassword, updatedAt: now },
-        })
-        .returning();
-      if (!row) throw new Error("The login was not saved.");
-      return row;
+      return database.transaction(async (transaction) => {
+        const [row] = await transaction
+          .insert(savedLogins)
+          .values({ id: randomUUID(), ...input })
+          .onConflictDoUpdate({
+            target: [
+              savedLogins.ownerUserId,
+              savedLogins.origin,
+              savedLogins.username,
+            ],
+            set: { encryptedPassword: input.encryptedPassword, updatedAt: now },
+          })
+          .returning();
+        if (!row) throw new Error("The login was not saved.");
+        // Escouade (#909) : la ligne en dernier, sur la transaction de l'enregistrement.
+        await inscrire?.(transaction, row);
+        return row;
+      });
     },
     async touchLogin(ownerUserId, id) {
       await database
@@ -231,45 +241,50 @@ export function createPasswordStore(database: Database): PasswordStore {
         )
         .orderBy(asc(savedLogins.origin), asc(savedLoginGrants.createdAt));
     },
-    async confirmGrant(input) {
-      const [before] = await database
-        .select({ suspendedReason: savedLoginGrants.suspendedReason })
-        .from(savedLoginGrants)
-        .where(
-          and(
-            eq(savedLoginGrants.loginId, input.loginId),
-            eq(savedLoginGrants.botId, input.botId),
-          ),
-        )
-        .limit(1);
-      const now = new Date();
-      const [row] = await database
-        .insert(savedLoginGrants)
-        .values({
-          id: randomUUID(),
-          ...input,
-          createdAt: now,
-          confirmedAt: now,
-        })
-        .onConflictDoUpdate({
-          target: [savedLoginGrants.loginId, savedLoginGrants.botId],
-          set: {
+    async confirmGrant(input, inscrire) {
+      return database.transaction(async (transaction) => {
+        const [before] = await transaction
+          .select({ suspendedReason: savedLoginGrants.suspendedReason })
+          .from(savedLoginGrants)
+          .where(
+            and(
+              eq(savedLoginGrants.loginId, input.loginId),
+              eq(savedLoginGrants.botId, input.botId),
+            ),
+          )
+          .limit(1);
+        const now = new Date();
+        const [row] = await transaction
+          .insert(savedLoginGrants)
+          .values({
+            id: randomUUID(),
+            ...input,
+            createdAt: now,
             confirmedAt: now,
-            botFingerprint: input.botFingerprint,
-            suspendedAt: null,
-            suspendedReason: null,
-          },
-          // Une ligne d'une autre personne pour le même identifiant ne peut pas exister (l'identifiant
-          // est à une personne), mais l'écriture se garde quand même par la propriétaire.
-          setWhere: eq(savedLoginGrants.ownerUserId, input.ownerUserId),
-        })
-        .returning();
-      if (!row) throw new Error("The sign-in permission was not recorded.");
-      return {
-        grant: row,
-        created: !before,
-        wasSuspended: before?.suspendedReason ?? null,
-      };
+          })
+          .onConflictDoUpdate({
+            target: [savedLoginGrants.loginId, savedLoginGrants.botId],
+            set: {
+              confirmedAt: now,
+              botFingerprint: input.botFingerprint,
+              suspendedAt: null,
+              suspendedReason: null,
+            },
+            // Une ligne d'une autre personne pour le même identifiant ne peut pas exister (l'identifiant
+            // est à une personne), mais l'écriture se garde quand même par la propriétaire.
+            setWhere: eq(savedLoginGrants.ownerUserId, input.ownerUserId),
+          })
+          .returning();
+        if (!row) throw new Error("The sign-in permission was not recorded.");
+        const confirmed = {
+          grant: row,
+          created: !before,
+          wasSuspended: before?.suspendedReason ?? null,
+        };
+        // Escouade (#909) : la ligne en dernier, sur la transaction de l'accord.
+        await inscrire?.(transaction, confirmed);
+        return confirmed;
+      });
     },
     async suspendGrant(ownerUserId, id, reason) {
       const [row] = await database
@@ -410,6 +425,12 @@ export function createPasswordStore(database: Database): PasswordStore {
   };
 }
 
+/**
+ * Escouade (#909) : la place de la transaction pour une inscription du magasin en mémoire. Un
+ * registre sans base (`AuditStore` sans `dans`) reçoit sa ligne sans elle (`inscription`).
+ */
+const SANS_TRANSACTION = undefined as unknown as AuditTransaction;
+
 /** The same contract in memory, for tests and for a deployment wired without a database. */
 export function createMemoryPasswordStore(): PasswordStore & {
   requests: Map<string, SignInRequestRecord>;
@@ -436,7 +457,7 @@ export function createMemoryPasswordStore(): PasswordStore & {
     requests,
     saved,
     grantRows,
-    async createRequest(input) {
+    async createRequest(input, inscrire) {
       const record: SignInRequestRecord = {
         ...input,
         status: "pending",
@@ -448,6 +469,8 @@ export function createMemoryPasswordStore(): PasswordStore & {
         fillingUntil: null,
         grantId: null,
       };
+      // Sans base, sans transaction : la ligne d'abord, et un refus ne laisse rien.
+      await inscrire?.(SANS_TRANSACTION, { ...record });
       requests.set(record.id, record);
       return { ...record };
     },
@@ -496,7 +519,7 @@ export function createMemoryPasswordStore(): PasswordStore & {
       const row = saved.get(id);
       return row && row.ownerUserId === ownerUserId ? { ...row } : null;
     },
-    async saveLogin(input) {
+    async saveLogin(input, inscrire) {
       const existing = [...saved.values()].find(
         (row) =>
           row.ownerUserId === input.ownerUserId &&
@@ -504,8 +527,13 @@ export function createMemoryPasswordStore(): PasswordStore & {
           row.username === input.username,
       );
       if (existing) {
-        existing.encryptedPassword = input.encryptedPassword;
-        existing.updatedAt = new Date();
+        const updated = {
+          ...existing,
+          encryptedPassword: input.encryptedPassword,
+          updatedAt: new Date(),
+        };
+        await inscrire?.(SANS_TRANSACTION, { ...updated });
+        Object.assign(existing, updated);
         return { ...existing };
       }
       const record: SavedLoginRecord = {
@@ -515,6 +543,7 @@ export function createMemoryPasswordStore(): PasswordStore & {
         updatedAt: new Date(),
         lastUsedAt: null,
       };
+      await inscrire?.(SANS_TRANSACTION, { ...record });
       saved.set(record.id, record);
       return { ...record };
     },
@@ -545,7 +574,7 @@ export function createMemoryPasswordStore(): PasswordStore & {
         (grant) => !loginId || grant.loginId === loginId,
       );
     },
-    async confirmGrant(input) {
+    async confirmGrant(input, inscrire) {
       const existing = [...grantRows.values()].find(
         (grant) =>
           grant.loginId === input.loginId && grant.botId === input.botId,
@@ -555,12 +584,19 @@ export function createMemoryPasswordStore(): PasswordStore & {
         if (existing.ownerUserId !== input.ownerUserId)
           throw new Error("The sign-in permission was not recorded.");
         const wasSuspended = existing.suspendedReason;
-        Object.assign(existing, {
+        const renewed = {
+          ...existing,
           confirmedAt: now,
           botFingerprint: input.botFingerprint,
           suspendedAt: null,
           suspendedReason: null,
+        };
+        await inscrire?.(SANS_TRANSACTION, {
+          grant: { ...renewed },
+          created: false,
+          wasSuspended,
         });
+        Object.assign(existing, renewed);
         return { grant: { ...existing }, created: false, wasSuspended };
       }
       const grant: SavedLoginGrantRecord = {
@@ -574,6 +610,11 @@ export function createMemoryPasswordStore(): PasswordStore & {
         suspendedReason: null,
         attemptUntil: null,
       };
+      await inscrire?.(SANS_TRANSACTION, {
+        grant: { ...grant },
+        created: true,
+        wasSuspended: null,
+      });
       grantRows.set(grant.id, grant);
       return { grant: { ...grant }, created: true, wasSuspended: null };
     },

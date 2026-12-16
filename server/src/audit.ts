@@ -31,6 +31,7 @@ import {
 } from "./audit-filters";
 import { withoutPrivateShareText } from "./audit-partage-prive";
 import { sansSecretEnClair } from "./audit-secrets-masques";
+import { apresValidation } from "./db/apres-validation";
 import type { Database } from "./db/client";
 import { reasonWithoutStatement } from "./db/query-failure";
 import { auditEvents } from "./db/schema";
@@ -1305,6 +1306,11 @@ const auditTaps = new Set<AuditTap>();
  *
  * After the insert, and only when it succeeded, so nothing is streamed that the trail does not hold.
  * A tap that throws is logged and ignored: streaming a row must never fail writing it.
+ *
+ * Escouade (#909, septième lot) : une ligne écrite dans la transaction d'un changement n'est
+ * entendue qu'une fois cette transaction validée (`db/apres-validation.ts`), et jamais si elle est
+ * défaite. Avant, elle l'était à son écriture : une transaction défaite ensuite laissait dehors une
+ * ligne que le registre n'a pas gardée.
  */
 export function addAuditTap(tap: AuditTap): () => void {
   auditTaps.add(tap);
@@ -1313,13 +1319,22 @@ export function addAuditTap(tap: AuditTap): () => void {
 
 /** Notifie les sorties du registre avec l'identité de la ligne effectivement inscrite. */
 export function notifyAuditTaps(row: AuditTapEvent) {
+  diffuser(avecLaDemande(row));
+}
+
+/** La ligne, avec la demande en cours à son écriture (le passage et le fil d'un collègue IA). */
+function avecLaDemande(row: AuditTapEvent): AuditTapEvent {
+  const run = currentApprovalContext();
+  return {
+    ...row,
+    ...(run ? { runId: run.runId, threadId: run.threadId } : {}),
+  };
+}
+
+function diffuser(row: AuditTapEvent) {
   for (const tap of auditTaps) {
     try {
-      const run = currentApprovalContext();
-      tap({
-        ...row,
-        ...(run ? { runId: run.runId, threadId: run.threadId } : {}),
-      });
+      tap(row);
     } catch (error) {
       console.error(
         JSON.stringify({
@@ -1347,7 +1362,10 @@ export function createAuditStore(database: Database): AuditStore {
         .insert(auditEvents)
         .values(row)
         .returning({ id: auditEvents.id, createdAt: auditEvents.createdAt });
-      notifyAuditTaps({ ...row, ...persisted });
+      // Escouade (#909) : la demande lue à l'écriture ; les sorties, après la validation.
+      const entendue = avecLaDemande({ ...row, ...persisted });
+      if (!apresValidation(database, () => diffuser(entendue)))
+        diffuser(entendue);
     },
     dans: (transaction) => createAuditStore(transaction as unknown as Database),
   };

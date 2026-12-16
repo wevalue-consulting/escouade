@@ -154,7 +154,8 @@ export type EnterpriseDeps = {
    */
   recorders?: {
     holders: () => Promise<string[]>;
-    signOut: (userId: string, ending: string) => Promise<void>;
+    /** What it resolves to (the rows the trail missed, #909) is not read: each is in the server's log. */
+    signOut: (userId: string, ending: string) => Promise<unknown>;
   };
   env?: Record<string, string | undefined>;
 };
@@ -881,6 +882,8 @@ type DeliveryLike = {
       agentId?: string | null;
     },
     inscrire?: Inscription<{ id: string }>,
+    /** Escouade (#909) : le code de liaison que le lien dépense, sur sa transaction. */
+    code?: { id: string; ownerUserId: string; refus: string },
   ): Promise<{ id: string }>;
   removeBinding(owner: string, id: string): Promise<void>;
 };
@@ -896,7 +899,11 @@ export function guardDeliveryStore<T extends DeliveryLike>(
 ): T {
   const bind = store.bind.bind(store);
   const removeBinding = store.removeBinding.bind(store);
-  store.bind = (async (input: Parameters<T["bind"]>[0]) => {
+  store.bind = (async (
+    input: Parameters<T["bind"]>[0],
+    _inscrire?: Parameters<T["bind"]>[1],
+    code?: Parameters<T["bind"]>[2],
+  ) => {
     const chat = input.transport === "slack" || input.transport === "teams";
     const controls = enterpriseControls();
     if (controls && chat) {
@@ -937,6 +944,7 @@ export function guardDeliveryStore<T extends DeliveryLike>(
           ...(chat ? { identity: input.identity } : {}),
         },
       })),
+      code,
     );
   }) as T["bind"];
   // Escouade (#549) : retirer un lien est un geste d'arrêt, fait même quand le registre est en panne.

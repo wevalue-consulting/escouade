@@ -50,14 +50,57 @@ const env = (
 });
 const principal =
   "Grist est activé sur une instance à services. Dans LASUITE_GRIST_SERVICES, associez chaque service à son organisation Grist et à sa variable de clé, ou déclarez une organisation commune.";
+/** #1682 : le refus d'un nom d'organisation, comparé en entier. */
+const nomRefuse =
+  "Dans LASUITE_GRIST_SERVICES, chaque organisation doit être nommée comme dans /o/<nom>/ : lettres minuscules, chiffres et tirets, et ni current, ni un nombre, ni un site personnel (docs, docs-…), ni o-…, que Grist lit comme l'identifiant d'une organisation, peut-être celle d'un autre service.";
 
-test("le guide d'administration cite en entier le refus de démarrage pour un service sans organisation", async () => {
+const erreurDeDemarrage = (valeurs: Record<string, string | undefined>) => {
+  try {
+    loadServerConfig(testEnvironment(valeurs));
+  } catch (e) {
+    if (e instanceof Error) return e.message;
+    throw e;
+  }
+  throw new Error("Le serveur a accepté un classement Grist incorrect.");
+};
+
+test("le guide d'administration cite en entier les refus de démarrage d'un service sans organisation et d'un nom que Grist lit autrement", async () => {
   const guide = await Bun.file(
     new URL("../../docs/guide/administrateurs.md", import.meta.url),
   ).text();
+  for (const refus of [principal, nomRefuse]) {
+    expect(
+      guide.split("\n").some((ligne) => ligne.trim() === `> ${refus}`),
+    ).toBe(true);
+  }
+});
+
+test("#1682 : le démarrage refuse o-…, second nom que Grist donne à l'organisation d'un autre service", () => {
+  // Le banc du 16/12 : Finances → finances (id 3), Ressources humaines → o-3, chacun sa clé.
+  // Accepté, ce réglage a fait lire le budget des finances avec la clé des RH.
+  for (const definition of [
+    { services: [finances, { ...rh, organisation: "o-3" }] },
+    { services: [finances, { ...rh, organisation: "o-s3" }] },
+    { services: [finances, rh], commune: { ...commune, organisation: "o-3" } },
+    // Les autres noms que Grist lit autrement, et un nom hors de la règle : la même phrase.
+    { services: [finances, { ...rh, organisation: "current" }] },
+    { services: [finances, { ...rh, organisation: "3" }] },
+    { services: [finances, { ...rh, organisation: "docs" }] },
+    { services: [finances, { ...rh, organisation: "docs-7" }] },
+    { services: [finances, { ...rh, organisation: "Ressources" }] },
+  ]) {
+    const valeurs = env(definition);
+    expect(erreurDeDemarrage(valeurs)).toBe(nomRefuse);
+    expect(gristDeploymentFor(valeurs)).toBeNull();
+  }
+  // « o- » ailleurs qu'en tête reste un nom.
   expect(
-    guide.split("\n").some((ligne) => ligne.trim() === `> ${principal}`),
-  ).toBe(true);
+    loadServerConfig(
+      testEnvironment(
+        env({ services: [finances, { ...rh, organisation: "rh-o-3" }] }),
+      ),
+    ).services,
+  ).toEqual(["Finances", "RH"]);
 });
 
 test("les comptes sont distincts et les organisations suivent l'ordre des services déclarés", () => {
@@ -128,15 +171,7 @@ test("le démarrage accepte chaque service couvert ou une organisation commune e
 
 test("le démarrage et le catalogue refusent les configurations ambiguës sans recopier une valeur de clé", () => {
   const complet = { services: [finances, rh] };
-  const erreur = (valeurs: Record<string, string | undefined>) => {
-    try {
-      loadServerConfig(testEnvironment(valeurs));
-    } catch (e) {
-      if (e instanceof Error) return e.message;
-      throw e;
-    }
-    throw new Error("Le serveur a accepté un classement Grist incorrect.");
-  };
+  const erreur = erreurDeDemarrage;
   expect(erreur({ ...configuration })).toBe(principal);
   expect(erreur(env({ services: [rh] }))).toBe(principal);
   const echecs = [

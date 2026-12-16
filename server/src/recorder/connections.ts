@@ -22,15 +22,16 @@ import {
   sql,
 } from "drizzle-orm";
 import {
+  type AuditEventInput,
   type AuditStore,
   DEPLOYMENT_INITIATOR,
-  recordAuditEvent,
 } from "../audit";
 import type { Database } from "../db/client";
 import {
   recorderConnectCodes,
   recorderConnections,
 } from "../db/schema/recorder";
+import { auMieux, inscriptions } from "../trace-obligatoire";
 
 /** A live connection's last use is written at most this often. */
 const LAST_USED_INTERVAL_MS = 60_000;
@@ -110,6 +111,14 @@ function connectionView(row: ConnectionRow): RecorderConnection {
 /** A transaction, for the statements that take a lock or write their audit row inside it. */
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
+/** What a revoke returns of each connection it ended: what its `recorder.revoked` row names. */
+const ended = {
+  id: recorderConnections.id,
+  userId: recorderConnections.userId,
+  via: recorderConnections.via,
+};
+type EndedConnection = { id: string; userId: string; via: RecorderConnectVia };
+
 /**
  * A transaction-scoped advisory lock, so the writes it guards take turns on every replica: Postgres holds it, and
  * releases it when the transaction ends, committed or not. Keyed as identity/store.ts keys its own.
@@ -127,10 +136,21 @@ export function createRecorderConnectionStore(
     /** How long a connection lasts; absent, as `null`. */
     lifetime?: RecorderConnectionLifetime;
     /**
-     * Where a connection's `recorder.connected` and `recorder.revoked` rows go, given the transaction that makes the
-     * change: index.ts passes `createAuditStore` over it, so a connection is made, or ended, exactly when its row is
-     * written, and a row that cannot be written undoes the change and fails the request (as approvals and identity
-     * links are written). Absent, no rows are written: a test of the store alone.
+     * Where a connection's `recorder.connected` and `recorder.revoked` rows go, given the executor that writes them:
+     * index.ts passes `createAuditStore` over it. Absent, no rows are written: a test of the store alone.
+     *
+     * Escouade (#909, troisième lot) : la règle de #549 (`trace-obligatoire.ts`).
+     * - Connecter un Recorder ouvre un accès : c'est un changement. `recorder.connected`, et le
+     *   `recorder.revoked` de la connexion qu'il remplace (la même copie qui se connecte de nouveau),
+     *   s'écrivent sur la transaction qui fait la connexion, `auditFor` la recevant. Une ligne refusée
+     *   la défait, le code compris, et lève `TraceRefuseeError` : la route répond 503
+     *   `audit.write_failed`.
+     * - Finir une connexion (`revoke`, `revokeAll`, `expire`) coupe un accès : c'est un geste d'arrêt.
+     *   Il se fait même registre en panne ; ses lignes s'écrivent après la validation, au mieux, sur
+     *   `auditFor(database)`, et une ligne manquée part au journal du serveur
+     *   (`recorder-audit-write-failed`, sans la requête). Avant, elles s'écrivaient dans sa
+     *   transaction : un registre en panne laissait le Recorder enregistrer, et faisait échouer la fin
+     *   d'une session, la sortie d'une personne et l'authentification unique rendue obligatoire.
      */
     auditFor?: (executor: Database) => AuditStore;
   } = {},
@@ -160,35 +180,90 @@ export function createRecorderConnectionStore(
   const live = (at: Date) =>
     and(isNull(recorderConnections.revokedAt), withinLifetime(at));
 
-  /** One `recorder.revoked` row for each connection ended, in the transaction that ended them, saying how it was made as
-   * its `recorder.connected` row did. */
-  async function auditRevoked(
-    transaction: Transaction,
-    ended: Array<{ id: string; userId: string; via: RecorderConnectVia }>,
+  /** A connection's `recorder.revoked` row, saying how it was made as its `recorder.connected` row did. */
+  const revokedRow = (
+    connection: EndedConnection,
     reason: RecorderRevokeReason,
     /** How the person's sign-in ended, for `signed_out`. */
     ending?: string,
-  ) {
-    if (!auditFor || ended.length === 0) return;
-    const auditStore = auditFor(transaction as unknown as Database);
-    for (const connection of ended) {
-      await recordAuditEvent(auditStore, {
-        eventType: "recorder.revoked",
-        targetType: "recorder_connection",
-        targetId: connection.id,
-        // An expiry is the deployment ending it; every other reason is something the person did.
-        ...(reason === "expired"
-          ? { initiator: DEPLOYMENT_INITIATOR }
-          : { actorUserId: connection.userId }),
-        payload: {
-          connectionId: connection.id,
-          via: connection.via,
-          reason,
-          ...(ending ? { ending } : {}),
-          ...(reason === "expired" ? { owner: connection.userId } : {}),
-        },
-      });
-    }
+  ): AuditEventInput => ({
+    eventType: "recorder.revoked",
+    targetType: "recorder_connection",
+    targetId: connection.id,
+    // An expiry is the deployment ending it; every other reason is something the person did.
+    ...(reason === "expired"
+      ? { initiator: DEPLOYMENT_INITIATOR }
+      : { actorUserId: connection.userId }),
+    payload: {
+      connectionId: connection.id,
+      via: connection.via,
+      reason,
+      ...(ending ? { ending } : {}),
+      ...(reason === "expired" ? { owner: connection.userId } : {}),
+    },
+  });
+
+  /**
+   * Escouade (#909) : les lignes `recorder.revoked` d'un geste d'arrêt, après sa validation, au
+   * mieux, chacune la sienne. Rend le nombre de lignes manquées, pour qui doit le dire à part : le
+   * retrait d'une personne les compte dans `notRecorded` (#522).
+   */
+  async function auditRevoked(
+    connections: EndedConnection[],
+    reason: RecorderRevokeReason,
+    ending?: string,
+  ): Promise<number> {
+    if (!auditFor || connections.length === 0) return 0;
+    const auditStore = auditFor(database);
+    let notRecorded = 0;
+    for (const connection of connections)
+      if (
+        !(await auMieux(
+          auditStore,
+          "recorder-audit-write-failed",
+          revokedRow(connection, reason, ending),
+        ))
+      )
+        notRecorded += 1;
+    return notRecorded;
+  }
+
+  /**
+   * Ends one of this person's live connections ({@link revoke}), and says how many of its `recorder.revoked` rows the
+   * trail refused (`notRecorded`, #909, quatrième lot) : effacer un navigateur, qui finit sa connexion, compte cette
+   * ligne manquée avec la sienne.
+   */
+  async function revokeCounted(
+    userId: string,
+    connectionId: string,
+    reason:
+      | "disconnected"
+      | "revoked"
+      | "signed_out"
+      | "cleared"
+      | BotBrowserRevokeReason,
+    ending?: string,
+  ): Promise<{ revoked: boolean; notRecorded?: number }> {
+    const revoked = await database
+      .update(recorderConnections)
+      .set({
+        revokedAt: now(),
+        organizationSession: null,
+        organizationSessionExpiresAt: null,
+      })
+      .where(
+        and(
+          eq(recorderConnections.id, connectionId),
+          eq(recorderConnections.userId, userId),
+          isNull(recorderConnections.revokedAt),
+        ),
+      )
+      .returning(ended);
+    const notRecorded = await auditRevoked(revoked, reason, ending);
+    return {
+      revoked: revoked.length > 0,
+      ...(notRecorded > 0 ? { notRecorded } : {}),
+    };
   }
 
   return {
@@ -243,7 +318,9 @@ export function createRecorderConnectionStore(
      * transaction, revokes this person's older live connection with the same `installId` (the same copy connecting
      * again, Decision 18) and writes `recorder.connected`, with `recorder.revoked` for the one it replaced. Null when the
      * code is unknown, expired or already used. Throws when the connection or its row could not be written; then nothing
-     * changed, the code included, and it can be tried again.
+     * changed, the code included, and it can be tried again. A row the trail refuses throws `TraceRefuseeError`
+     * (#909) : connecting opens an access, a change written with its rows or not at all, and the routes answer 503
+     * `audit.write_failed`. The connection it replaces is part of that change, its row as strict.
      *
      * Two exchanges for the same person and copy at once (a double click, a retry, two replicas) take turns behind a lock
      * on that pair, so the second sees the first's connection and replaces it, as the same copy connecting again. Without
@@ -286,11 +363,7 @@ export function createRecorderConnectionStore(
               isNull(recorderConnections.revokedAt),
             ),
           )
-          .returning({
-            id: recorderConnections.id,
-            userId: recorderConnections.userId,
-            via: recorderConnections.via,
-          });
+          .returning(ended);
         const token = secretWithPrefix(RECORDER_TOKEN_PREFIX);
         const [connection] = await transaction
           .insert(recorderConnections)
@@ -309,8 +382,10 @@ export function createRecorderConnectionStore(
           .returning();
         if (!connection) throw new Error("The connection was not stored.");
         const made = connectionView(connection);
-        if (auditFor) {
-          await recordAuditEvent(auditFor(transaction as unknown as Database), {
+        // Escouade (#909) : sur la transaction de la connexion, après elle ; un refus la défait.
+        const registre = auditFor?.(transaction as unknown as Database);
+        await inscriptions(registre, () => [
+          {
             eventType: "recorder.connected",
             targetType: "recorder_connection",
             targetId: made.id,
@@ -322,9 +397,9 @@ export function createRecorderConnectionStore(
               installId: made.installId,
               label: made.label,
             },
-          });
-        }
-        await auditRevoked(transaction, replaced, "replaced");
+          },
+          ...replaced.map((older) => revokedRow(older, "replaced")),
+        ])(transaction, undefined);
         return {
           token,
           connection: made,
@@ -411,9 +486,9 @@ export function createRecorderConnectionStore(
     },
 
     /**
-     * Ends one of this person's live connections, with its `recorder.revoked` row in the same transaction. A revoked
-     * connection keeps no organization session: nothing may ask the organization for it again. False when it is not
-     * this person's live connection.
+     * Ends one of this person's live connections. A revoked connection keeps no organization session: nothing may ask
+     * the organization for it again. False when it is not this person's live connection. Throws only when the
+     * connection could not be ended; its `recorder.revoked` row is written after, au mieux (#909).
      */
     async revoke(
       userId: string,
@@ -427,35 +502,17 @@ export function createRecorderConnectionStore(
       /** How the person's sign-in ended, for `signed_out`. */
       ending?: string,
     ): Promise<boolean> {
-      return database.transaction(async (transaction) => {
-        const revoked = await transaction
-          .update(recorderConnections)
-          .set({
-            revokedAt: now(),
-            organizationSession: null,
-            organizationSessionExpiresAt: null,
-          })
-          .where(
-            and(
-              eq(recorderConnections.id, connectionId),
-              eq(recorderConnections.userId, userId),
-              isNull(recorderConnections.revokedAt),
-            ),
-          )
-          .returning({
-            id: recorderConnections.id,
-            userId: recorderConnections.userId,
-            via: recorderConnections.via,
-          });
-        await auditRevoked(transaction, revoked, reason, ending);
-        return revoked.length > 0;
-      });
+      return (await revokeCounted(userId, connectionId, reason, ending))
+        .revoked;
     },
+
+    revokeCounted,
 
     /**
      * Ends every connection this person holds, as signing out of OpenBot does: each browser's Recorder is signed out
      * with them. Their unused connect codes go too, with any sealed organization session in them, so none minted before
-     * the sign-out makes a connection after it. Returns the connections it ended.
+     * the sign-out makes a connection after it. Returns the connections it ended (`ended`), and how many of their
+     * `recorder.revoked` rows the trail refused (`notRecorded`, #909), written after, au mieux.
      *
      * The codes first: an exchange already under way holds its code, so deleting the codes waits for it, and the
      * connection it made is then there to be ended with the rest.
@@ -464,12 +521,12 @@ export function createRecorderConnectionStore(
       userId: string,
       reason: "signed_out",
       ending?: string,
-    ): Promise<string[]> {
-      return database.transaction(async (transaction) => {
+    ): Promise<{ ended: string[]; notRecorded?: number }> {
+      const revoked = await database.transaction(async (transaction) => {
         await transaction
           .delete(recorderConnectCodes)
           .where(eq(recorderConnectCodes.userId, userId));
-        const revoked = await transaction
+        return transaction
           .update(recorderConnections)
           .set({
             revokedAt: now(),
@@ -482,14 +539,13 @@ export function createRecorderConnectionStore(
               isNull(recorderConnections.revokedAt),
             ),
           )
-          .returning({
-            id: recorderConnections.id,
-            userId: recorderConnections.userId,
-            via: recorderConnections.via,
-          });
-        await auditRevoked(transaction, revoked, reason, ending);
-        return revoked.map((connection) => connection.id);
+          .returning(ended);
       });
+      const notRecorded = await auditRevoked(revoked, reason, ending);
+      return {
+        ended: revoked.map((connection) => connection.id),
+        ...(notRecorded > 0 ? { notRecorded } : {}),
+      };
     },
 
     /** Everybody who holds a live connection now, each once: whose Recorders a sign-in ending for many people ends. */
@@ -504,7 +560,7 @@ export function createRecorderConnectionStore(
     /**
      * Ends every connection whose lifetime has run out, and the sealed organization session it held. A connection past
      * its lifetime already resolves to nobody (`resolve`); this is what removes the copy of a session that nothing will
-     * ask for again, and says so in the trail. Returns how many it ended.
+     * ask for again, and says so in the trail, after, au mieux (#909). Returns how many it ended.
      *
      * It passes over a row somebody else holds (`skip locked`): a sign-out or a reconnect ending the same connection
      * gets it, and the sweep neither waits for them nor, taking its rows in another order, deadlocks with them. Two
@@ -514,7 +570,7 @@ export function createRecorderConnectionStore(
       const at = now();
       const within = withinLifetime(at);
       if (!within) return 0;
-      return database.transaction(async (transaction) => {
+      const expired = await database.transaction(async (transaction) => {
         const due = transaction
           .select({ id: recorderConnections.id })
           .from(recorderConnections)
@@ -522,7 +578,7 @@ export function createRecorderConnectionStore(
             and(isNull(recorderConnections.revokedAt), sql`not (${within})`),
           )
           .for("update", { skipLocked: true });
-        const expired = await transaction
+        return transaction
           .update(recorderConnections)
           .set({
             revokedAt: at,
@@ -535,14 +591,10 @@ export function createRecorderConnectionStore(
               isNull(recorderConnections.revokedAt),
             ),
           )
-          .returning({
-            id: recorderConnections.id,
-            userId: recorderConnections.userId,
-            via: recorderConnections.via,
-          });
-        await auditRevoked(transaction, expired, "expired");
-        return expired.length;
+          .returning(ended);
       });
+      await auditRevoked(expired, "expired");
+      return expired.length;
     },
 
     /**

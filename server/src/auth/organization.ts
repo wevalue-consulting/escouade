@@ -144,9 +144,10 @@ export function createOrganizationAuth(options: {
   /**
    * Ends what else the person is signed in with here (their Recorder connections, index.ts) when they sign out, before
    * the organization is asked to end their session. Throws when it could not, and then the sign-out does not happen:
-   * see the sign-out route below.
+   * see the sign-out route below. What it resolves to (the rows the trail missed, #909) is not read here: each is in
+   * the server's log.
    */
-  signOutRecorders?: (userId: string, ending: string) => Promise<void>;
+  signOutRecorders?: (userId: string, ending: string) => Promise<unknown>;
 }): AuthService & {
   verifySessionQuietly: (
     cookieHeader: string,

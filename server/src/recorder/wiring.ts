@@ -103,7 +103,8 @@ export function createRecorderExtension(deps: {
    */
   sessionLifetimeMs?: number;
   /**
-   * Where a connection's own rows go, given the transaction that makes or ends it (connections.ts): index.ts passes
+   * Where a connection's own rows go, given the executor that writes them (connections.ts): the transaction that makes
+   * a connection, and, since #909, the database once one has ended, its row written after, au mieux. index.ts passes
    * `createAuditStore` over it. Absent, `auditStore` as it is: a test's own, which keeps a row whether or not the
    * transaction commits.
    */

@@ -87,7 +87,7 @@ import {
 } from "../grist";
 import { gristForServices, gristOrganizationId } from "../grist-config";
 import { sourceGroup, sourceMemberships, turnServices } from "../group-source";
-import { docsReadingOf } from "../lasuite-docs";
+import { creationPeutEtreFaite, docsReadingOf } from "../lasuite-docs";
 import { expediteurPourCarte } from "../messagerie";
 import type { EchecAgenda } from "../microsoft-calendar";
 import { notionDestinationReader } from "../notion-destination";
@@ -1211,12 +1211,61 @@ export function callMethods(context: StoreContext) {
       // #1413 : comme un dépôt, une création Docs déjà répondue ne cherche pas d'homonyme d'elle-même.
       const creationDocs =
         access.transport === "lasuite-docs" && toolName === "create_document";
-      let answeredCreation: { partial: boolean } | undefined;
+      let answeredCreation:
+        | { partial: boolean; mayHaveCreated: boolean }
+        | undefined;
       // #1416, #1430 : une création validée, que sa reprise vérifie ou exécute, avec ce que sa carte
       // a montré : le partage du parent, et si la vérification du titre était partielle.
       let approvedCreation:
         | { parentAccess: string | null; partial: boolean }
         | undefined;
+      // #1658 : une écriture d'agenda dont la date est passée n'est refusée qu'avant d'avoir été
+      // faite : déjà répondue ou commencée, la porte rend ce qui a été fait ; validée et pas encore
+      // faite, son refus vient après l'accord.
+      const ecritureAgenda =
+        (access.transport === "caldav" &&
+          (toolName === "create_reminder" ||
+            toolName === "create_invitation")) ||
+        (access.transport === "microsoft-graph" && toolName === "create_event");
+      let answeredCall = false;
+      let approvedCall = false;
+      /*
+       * #1658 (revues de la PR 1664) : ce que la personne a déjà fait de la demande de cet appel, lu
+       * en base sans ouvrir de connexion. Répondu : un résultat, un accord consommé ou exécuté, un
+       * refus (`denied`, la porte rend DECLINED_BY_PERSON), une action faite par la personne
+       * (`handled`, HANDLED_BY_PERSON) ; une demande retirée porte un résultat. Validé : un accord
+       * (`approved`) pas encore exécuté. Lu une seule fois.
+       */
+      let etatLu = false;
+      const etatDeLAppel = async (): Promise<{
+        answeredCall?: true;
+        approvedCall?: true;
+      }> => {
+        const call = currentApprovalContext();
+        if (!etatLu && options.approvalGate && ecritureAgenda && call) {
+          etatLu = true;
+          const [demande] = await database
+            .select({
+              repondue: sql<boolean>`${approvalRequests.result} IS NOT NULL OR ${approvalRequests.status} IN ('consumed', 'completed', 'denied') OR ${approvalRequests.decision} = 'handled'`,
+              validee: sql<boolean>`${approvalRequests.status} = 'approved'`,
+            })
+            .from(approvalRequests)
+            .where(
+              and(
+                eq(approvalRequests.ownerUserId, input.actorId),
+                eq(approvalRequests.runId, call.runId),
+                eq(approvalRequests.toolCallId, call.toolCallId),
+              ),
+            )
+            .limit(1);
+          answeredCall = demande?.repondue === true;
+          approvedCall = !answeredCall && demande?.validee === true;
+        }
+        return {
+          ...(answeredCall ? { answeredCall: true as const } : {}),
+          ...(approvedCall ? { approvedCall: true as const } : {}),
+        };
+      };
       try {
         const openConnection = async () => {
           if (access.credential === "brokered")
@@ -1258,9 +1307,13 @@ export function callMethods(context: StoreContext) {
               .limit(1);
           }
           if (options.approvalGate && creationDocs && call) {
-            [answeredCreation] = await database
+            const [repondue] = await database
               .select({
                 partial: sql<boolean>`(${approvalRequests.action}->'args'->>'titleCheck') IS NOT NULL`,
+                consommee: sql<boolean>`${approvalRequests.consumedAt} IS NOT NULL`,
+                erreur: sql<
+                  string | null
+                >`${approvalRequests.result}->>'error'`,
               })
               .from(approvalRequests)
               .where(
@@ -1272,6 +1325,13 @@ export function callMethods(context: StoreContext) {
                 ),
               )
               .limit(1);
+            // #1046 (revues de la PR 1699) : la création a pu partir, comme `mayHaveUploaded` pour
+            // un dépôt (`creationPeutEtreFaite`).
+            if (repondue)
+              answeredCreation = {
+                partial: repondue.partial,
+                mayHaveCreated: creationPeutEtreFaite(repondue),
+              };
           }
           if (
             options.approvalGate &&
@@ -1307,6 +1367,7 @@ export function callMethods(context: StoreContext) {
               };
           }
           return {
+            ...(await etatDeLAppel()),
             ...(answeredUpload ? { answeredUpload } : {}),
             ...(answeredCreation ? { answeredCreation } : {}),
             ...(approvedCreation ? { approvedCreation } : {}),
@@ -1330,7 +1391,7 @@ export function callMethods(context: StoreContext) {
           shownRead = await transportFor(access.transport).readBeforeApproval?.(
             toolName,
             vendorArgs,
-            openConnection,
+            Object.assign(openConnection, { etatDeLAppel }),
           );
         }
       } catch (error) {
@@ -1348,9 +1409,10 @@ export function callMethods(context: StoreContext) {
             decision: { ...decided.decision, carriedOut: false },
             // #1439 (revue de la PR 1440) : une création Docs validée, relue à sa reprise, est
             // refusée après l'accord, pas avant la carte.
-            refusal: approvedCreation
-              ? "after_approval_read"
-              : "before_approval_read",
+            refusal:
+              approvedCreation || approvedCall
+                ? "after_approval_read"
+                : "before_approval_read",
           },
         });
         throw new PluginRefusedError(shownRead.refusal, null);

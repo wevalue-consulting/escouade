@@ -161,10 +161,15 @@ import { initializeGroupServices } from "./channels/group-service";
 import { createModelChoices } from "./channels/model-choice";
 import { installPdfOcr } from "./channels/pdf-attachments";
 import { createReactions } from "./channels/reactions";
-import { type ChannelStore, createChannelStore } from "./channels/routes";
+import {
+  type ChannelStore,
+  createChannelStore,
+  supprimerPourLaReinitialisation,
+} from "./channels/routes";
 import { createRunSources } from "./channels/run-source";
 import { createStallGuard } from "./channels/stall-guard";
 import {
+  purgeConversationSubthreads,
   purgingSubthreadsOnDelete,
   subagentGuard,
 } from "./channels/subthreads";
@@ -666,7 +671,10 @@ const peopleStore = createPeopleStore(
           userId,
           by,
         ),
-      // Removing somebody ends their sessions, so it ends their browsers' Recorders too.
+      /*
+       * Removing somebody ends their sessions, so it ends their browsers' Recorders too. Escouade
+       * (#909) : the rows the trail refused are counted with the rest (`notRecorded`).
+       */
       recorders: () => signOutRecorders(userId, "person_removed"),
     }),
   serviceDirectory,
@@ -1946,7 +1954,10 @@ const recorderExtension = createRecorderExtension({
   ...(betterAuth
     ? { sessionLifetimeMs: await sessionLifetimeMs(betterAuth) }
     : {}),
-  // A connection is made or ended exactly when its row is written: both in one transaction.
+  /*
+   * A connection is made exactly when its row is written: both in one transaction. Escouade (#909) :
+   * one ends even when the trail is down, its row written after, au mieux (recorder/connections.ts).
+   */
   auditFor: (executor) => createAuditStore(executor),
 });
 /*
@@ -3690,8 +3701,20 @@ const app = createApp(
       lifecycle: createBotLifecycleStore(database),
       reset: createBotReset({
         database,
-        softDeleteChannel: (actor, channelId) =>
-          channelStore.softDelete(actor, channelId),
+        // Escouade (#909) : sur la transaction de la réinitialisation, la purge après sa validation.
+        softDeleteChannel: (transaction, actor, channelId) =>
+          supprimerPourLaReinitialisation(
+            transaction,
+            config.services ?? [],
+            actor,
+            channelId,
+          ),
+        afterDeleted: async (channelId) => {
+          await purgeConversationSubthreads(
+            { database, ...(durableRunner ? { memory: durableRunner } : {}) },
+            channelId,
+          );
+        },
       }),
       activity: createActivityStore(database),
       wakeUps: wakeUpStore,

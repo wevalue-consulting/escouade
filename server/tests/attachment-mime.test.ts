@@ -192,6 +192,49 @@ describe("a text claim has to be corroborated by the bytes", () => {
 });
 
 /**
+ * #1683. Une transcription se juge sur ses octets comme un texte annoncé (#742) : en UTF-8, ou en
+ * Windows-1252 quand son premier caractère hors ASCII n'est pas de l'UTF-8, sans caractère de
+ * contrôle. Le reste est refusé.
+ */
+describe("une transcription en Windows-1252", () => {
+  const ansi = (texte: string) => Uint8Array.from(Buffer.from(texte, "latin1"));
+  const srt =
+    "1\r\n00:00:02,000 --> 00:00:05,000\r\nMme Durand : Le comité décide.\r\n";
+  const vtt =
+    "WEBVTT\n\n00:00:02.000 --> 00:00:05.000\n<v Mme Durand>Le comité décide.</v>\n";
+
+  test("un SRT et un VTT en Windows-1252 sont des transcriptions", () => {
+    expect(sniffMimeType(ansi(srt), "application/x-subrip")).toBe(
+      "application/x-subrip",
+    );
+    expect(sniffMimeType(ansi(vtt), "text/vtt")).toBe("text/vtt");
+  });
+
+  test("lus en Windows-1252, ils doivent encore avoir un passage horodaté", () => {
+    expect(sniffMimeType(ansi("WEBVTT\n\nEn préparation\n"), "text/vtt")).toBe(
+      "application/octet-stream",
+    );
+    expect(
+      sniffMimeType(ansi("Comité\n00:00:02,000 -->\n"), "application/x-subrip"),
+    ).toBe("application/octet-stream");
+  });
+
+  test("un caractère de contrôle, ou de l'UTF-8 rendu invalide plus loin, reste refusé", () => {
+    const controle = Uint8Array.from([...ansi(srt), 0x01]);
+    expect(sniffMimeType(controle, "application/x-subrip")).toBe(
+      "application/octet-stream",
+    );
+    const utf8PuisInvalide = Uint8Array.from([
+      ...new TextEncoder().encode(srt),
+      0xe9,
+    ]);
+    expect(sniffMimeType(utf8PuisInvalide, "application/x-subrip")).toBe(
+      "application/octet-stream",
+    );
+  });
+});
+
+/**
  * THIS FUNCTION'S ANSWER IS READ ALOUD, SO IT HAS TO BE A NAME.
  *
  * `attachments.ts` puts the returned string into a refusal a person reads:

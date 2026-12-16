@@ -2,61 +2,28 @@
 // Copyright (c) 2026 WeValue Consulting
 import {
   CALDAV_AUCUN_AGENDA,
-  CALDAV_NON_LISIBLE,
   caldavAucunLisible,
   caldavNommeIllisible,
   OUTLOOK_AGENDA_ILLISIBLE,
 } from "@openbot/shared/agenda-creneaux";
 import {
-  CALDAV_ANNULE,
-  CALDAV_AUCUN_EVENEMENT,
-  CALDAV_AUCUN_EVENEMENT_LU,
-  CALDAV_DISPONIBILITES_SEULES,
-  CALDAV_ECRITURE_INCONNUE,
-  CALDAV_HEURE_INCONNUE,
-  CALDAV_INDISPONIBLE,
-  CALDAV_LECTURE_ECRITURE,
-  CALDAV_LECTURE_SEULE,
-  CALDAV_LIBRE,
-  CALDAV_OCCUPE_SANS_DETAIL,
-  CALDAV_PRIVE,
-  CALDAV_PROVISOIRE,
-  CALDAV_SANS_TITRE,
-  CALDAV_SERIE,
-  CALDAV_UNIQUE,
-  caldavAgendaLigne,
-  caldavAgendasTete,
-  caldavDansAgenda,
-  caldavEvenementsCoupes,
-  caldavEvenementsTete,
-  caldavInvites,
-  caldavJournee,
-  caldavJournees,
-  caldavLieu,
-  caldavNote,
-  caldavNotes,
-  caldavOrganisateur,
-  caldavPlage,
-  caldavSerieDeplacee,
-  caldavUid,
-  OUTLOOK_ANNULE,
-  OUTLOOK_PLUS_D_EVENEMENTS,
-  outlookAffiche,
-  outlookId,
-  outlookInvites,
-  outlookLieu,
-  outlookOrganisateur,
-  outlookPlage,
-  SEPARATEUR,
+  type AffichageAgenda,
+  type AgendasLus,
+  caldavAgendaInconnu,
+  type DroitsAgenda,
+  type EvenementAgenda,
+  type EvenementsLus,
+  type ManqueAgenda,
+  type MomentAgenda,
+  type PersonneAgenda,
+  partieAgendaDuResultat,
 } from "@openbot/shared/agenda-evenements";
 import { intlLocale, locale } from "../i18n";
 import {
   arguments_,
-  cause,
   heuresDeLaPersonne,
   instant,
   moment,
-  note,
   plage,
 } from "./agenda-creneaux";
 import { forme, TROU, texteDuConnecteur } from "./agenda-ecriture";
@@ -65,56 +32,134 @@ import { forme, TROU, texteDuConnecteur } from "./agenda-ecriture";
  * #1614 : le résultat de `list_events` (agenda CalDAV et Outlook) et de `list_calendars` (agenda
  * CalDAV), dit à la personne.
  *
- * Le connecteur l'écrit pour le collègue IA, en anglais, et le fil l'ouvrait tel quel : des heures
- * ISO, celles d'Outlook en UTC, et, pour un agenda en lecture seule, la consigne donnée au modèle
- * (« offer an .ics file to import instead »). Les phrases sont écrites une seule fois
- * (`shared/agenda-evenements.ts`) et relues ici, forme exacte par forme exacte, comme celles des
- * créneaux libres (`agenda-creneaux.ts`, #1613). Les heures sont dites dans le fuseau du
- * navigateur, celui de la personne. Un autre texte n'est pas reconnu, et reste montré tel quel.
+ * Le connecteur écrit ce résultat pour le collègue IA, en anglais. Le fil ne relit pas ce texte : il
+ * lit la partie structurée que le connecteur écrit en dernière ligne (`shared/agenda-evenements.ts`),
+ * où chaque champ écrit par un tiers est à sa place. Il n'en fait pas de Markdown (revues de la PR
+ * 1630) : il en fait une vue, que le composant `LectureAgenda`
+ * (`components/channels/lecture-agenda.tsx`) rend en éléments, chaque valeur d'un tiers en texte,
+ * jamais interprété. Sans partie structurée (une conversation d'avant, une ligne absente ou d'une
+ * autre forme), le fil montre la réponse brute.
+ *
+ * Seuls les refus avant toute lecture, écrits par le connecteur, sont encore reconnus à leur texte,
+ * et montrés en texte brut (`evenementsPourPersonne`).
  */
 
 const CALDAV_EVENEMENTS = "mcp__agenda__list_events";
 const CALDAV_AGENDAS = "mcp__agenda__list_calendars";
 const OUTLOOK_EVENEMENTS = "mcp__microsoft-365__list_events";
 
-/** Une phrase du connecteur dans une expression, ses valeurs en groupes nommés, dans l'ordre. */
-function motif(phrase: string, ...noms: string[]): string {
-  const morceaux = forme(phrase).source.slice(1, -1).split("(.+?)");
-  return morceaux.reduce(
-    (tout, morceau, i) =>
-      i === 0 ? morceau : `${tout}(?<${noms[i - 1]}>.+?)${morceau}`,
-    "",
+/** Les lectures d'agenda dont le résultat porte une partie structurée, que l'écran retire du brut. */
+export function estUneLectureAgenda(name: string): boolean {
+  return (
+    name === CALDAV_EVENEMENTS ||
+    name === CALDAV_AGENDAS ||
+    name === OUTLOOK_EVENEMENTS
   );
 }
 
-/** Une partie facultative de la ligne, précédée du séparateur. */
-const facultatif = (source: string) => `(?:${motif(SEPARATEUR)}${source})?`;
+/** Ce que `markdownText` du serveur échappe, une fois : la valeur telle que le tiers l'a écrite. */
+export const sansEchappement = (texte: string) =>
+  texte.replace(/\\([\\[\]`<&])/g, "$1");
+
+// ---------------------------------------------------------------------------------------------
+// La vue : rien que du texte, et des liens dont l'adresse est vérifiée ici.
+// ---------------------------------------------------------------------------------------------
+
+/** Une valeur : du texte, et un lien si l'adresse est vérifiée (https, ou `mailto:` d'une adresse). */
+export type ValeurVue = {
+  texte: string;
+  lien?: string;
+  /**
+   * Le texte autour du lien, hors du lien : le nom d'une personne avant son adresse. Le lien ne
+   * couvre que `texte`, l'adresse elle-même, pour qu'un nom qui contient une adresse ne trompe pas.
+   */
+  avant?: string;
+  apres?: string;
+};
+
+/** Un détail sous son libellé : une valeur, ou une liste de valeurs (des invités). */
+export type DetailVue = readonly [
+  libelle: string,
+  valeur: ValeurVue | readonly ValeurVue[] | undefined,
+];
 
 /**
- * Une ligne d'événement CalDAV écrite avant #1632 : le serveur passait la ligne entière, déjà faite
- * de champs échappés, par `markdownLine`, qui ajoutait une barre devant le tiret, et une seconde
- * barre devant chaque caractère échappé. Une conversation enregistrée avant garde ces lignes : on
- * les ramène à un seul échappement, que le rendu Markdown retire à l'écran. Une ligne écrite depuis
- * commence par `- `, chaque champ échappé une fois : elle se lit telle quelle.
+ * Un élément d'une liste du fil : en tête, des étiquettes et un titre écrits par le fil ; dessous,
+ * des détails. #1665 : la même vue sert aux créneaux libres (`ElementDetaille`).
  */
-const unEchappement = (ligne: string) =>
-  ligne.startsWith("\\- ")
-    ? ligne.replace(/^\\-/, "-").replace(/\\([\\[\]`<&])/g, "$1")
-    : ligne;
+export type ElementVue = {
+  etiquettes: readonly string[];
+  tete: string;
+  details: readonly DetailVue[];
+};
 
-const majuscule = (texte: string) =>
-  `${texte[0]?.toUpperCase() ?? ""}${texte.slice(1)}`;
+export type LectureVue =
+  | {
+      genre: "evenements";
+      entete: string;
+      agendasLus?: readonly string[];
+      elements: readonly ElementVue[];
+      vide?: string;
+      notes: readonly string[];
+    }
+  | { genre: "agendas"; entete: string; elements: readonly ElementVue[] };
 
-/** `2026-12-07T09:00:00.0000000` : Graph donne jusqu'à sept décimales, `Date` en lit trois. */
+const texte = (v: string | undefined): ValeurVue | undefined =>
+  v ? { texte: sansEchappement(v) } : undefined;
+
+/** Un lien https, ou rien : jamais une autre adresse. */
+function https(adresse: string | undefined): string | undefined {
+  if (!adresse) return;
+  try {
+    const url = new URL(adresse);
+    return url.protocol === "https:" && !url.username && !url.password
+      ? url.href
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Une adresse stricte, la seule dont le fil fait un lien `mailto:` (revue de la PR 1630). La RFC
+ * 5322, que suit `adresseLue` côté serveur, admet `?`, `#`, `%` et `/` dans la partie locale : dans
+ * un lien, ils ouvriraient une requête (`?body=`, `?cc=`), couperaient le domaine affiché ou
+ * décoderaient un autre destinataire (`boss%40evil.example?#@gouv.example`). Ici, rien de tout
+ * cela, ni espace ni caractère de contrôle. Une autre adresse est montrée en texte, sans lien.
+ */
+const ADRESSE_STRICTE =
+  /^(?<locale>[A-Za-z0-9!$&'*+=^_`{|}~.-]+)@(?<domaine>[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+)$/;
+
+/** Le lien `mailto:` d'une adresse stricte, sa partie locale encodée ; sinon rien. */
+function mailto(adresse: string): string | undefined {
+  const lu = ADRESSE_STRICTE.exec(adresse)?.groups;
+  return lu?.locale && lu.domaine
+    ? `mailto:${encodeURIComponent(lu.locale)}@${lu.domaine}`
+    : undefined;
+}
+
+function personne(p: string | PersonneAgenda): ValeurVue {
+  if (typeof p === "string") return { texte: sansEchappement(p) };
+  const nom = p.nom ? sansEchappement(p.nom) : undefined;
+  if (p.adresse) {
+    const lien = mailto(p.adresse);
+    if (!lien) return { texte: nom ? `${nom} (${p.adresse})` : p.adresse };
+    return {
+      texte: p.adresse,
+      lien,
+      ...(nom ? { avant: `${nom} (`, apres: ")" } : {}),
+    };
+  }
+  return { texte: nom ? `${nom} (adresse illisible)` : "adresse illisible" };
+}
+
+/** `2026-12-07T09:00:00.0000000Z` : Graph donne jusqu'à sept décimales, `Date` en lit trois. */
 const auPlusTroisDecimales = (valeur: string) =>
   valeur.replace(/(\.\d{3})\d+(?=Z|[+-]\d{2}:\d{2}$)/, "$1");
 
-function plageDite(debut: string, fin: string): string | undefined {
-  const [d, f] = [instant(debut), instant(fin)];
-  return d && f ? plage(d, f) : undefined;
-}
+const instantLu = (valeur: string) => instant(auPlusTroisDecimales(valeur));
 
-/** Une date `2026-12-18` d'un événement d'une journée entière, sans fuseau. */
+/** Une date `2026-12-18` d'une journée entière, dite sans conversion de fuseau. */
 function journee(valeur: string): string | undefined {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(valeur)) return;
   const date = new Date(`${valeur}T00:00:00Z`);
@@ -128,357 +173,226 @@ function journee(valeur: string): string | undefined {
   }).format(date);
 }
 
-// ---------------------------------------------------------------------------------------------
-// L'agenda CalDAV : `list_events`.
-// ---------------------------------------------------------------------------------------------
-
-const PLAGE = forme(caldavPlage(TROU, TROU));
-const JOURNEE = forme(caldavJournee(TROU));
-const JOURNEES = forme(caldavJournees(TROU, TROU));
-
-/** Le moment d'un événement CalDAV, dans le fuseau de la personne. */
-function quand(texte: string): string | undefined {
-  if (texte === CALDAV_HEURE_INCONNUE)
-    return "heure illisible (fuseau horaire non reconnu)";
-  const plusieurs = JOURNEES.exec(texte);
-  if (plusieurs?.[1] && plusieurs[2]) {
-    const [premier, dernier] = [journee(plusieurs[1]), journee(plusieurs[2])];
-    return premier && dernier
+/** Un moment : une ou plusieurs journées entières, deux instants, ou un instant seul. */
+function momentDit(m: MomentAgenda): string | undefined {
+  if (m.jour !== undefined) {
+    const premier = journee(m.jour);
+    if (!premier) return;
+    if (m.dernierJour === undefined) return `${premier}, toute la journée`;
+    const dernier = journee(m.dernierJour);
+    return dernier
       ? `du ${premier} au ${dernier}, toute la journée`
       : undefined;
   }
-  const une = JOURNEE.exec(texte);
-  if (une?.[1]) {
-    const jour = journee(une[1]);
-    return jour ? `${jour}, toute la journée` : undefined;
-  }
-  const heures = PLAGE.exec(texte);
-  return heures?.[1] && heures[2] ? plageDite(heures[1], heures[2]) : undefined;
+  const debut = m.debut === undefined ? undefined : instantLu(m.debut);
+  if (!debut) return;
+  if (m.fin === undefined) return moment(debut);
+  const fin = instantLu(m.fin);
+  return fin ? plage(debut, fin) : undefined;
 }
 
-const STATUTS: Record<string, string> = {
-  [CALDAV_ANNULE]: "annulé, ne compte pas comme occupé",
-  [CALDAV_LIBRE]: "affiché comme libre",
-  [CALDAV_PROVISOIRE]: "provisoire",
+/** Les étiquettes en tête d'un événement : écrites par le fil, jamais par un tiers. */
+const AFFICHAGES: Record<AffichageAgenda, string> = {
+  free: "Affiché comme libre",
+  tentative: "Provisoire",
+  busy: "Affiché comme occupé",
+  oof: "Affiché comme absent",
+  workingElsewhere: "Affiché comme travaillant ailleurs",
+  unknown: "Affichage inconnu",
+  unavailable: "Indisponible",
 };
 
-const echappe = (texte: string) => texte.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const UNE_DES = (valeurs: readonly string[]) =>
-  `(?:${valeurs.map(echappe).join("|")})`;
+function evenementVu(e: EvenementAgenda): ElementVue | undefined {
+  const quand = e.heureIllisible
+    ? "Heure illisible (fuseau horaire non reconnu)"
+    : momentDit(e);
+  if (!quand) return;
+  let serie: string | undefined;
+  if (e.serie) {
+    if (e.deplaceDe) {
+      const origine = momentDit(e.deplaceDe);
+      if (!origine) return;
+      serie = `Occurrence déplacée, prévue le ${origine}`;
+    } else serie = "Occurrence d'une série";
+  }
+  const objet = texte(e.objet);
+  const lien = https(e.lien);
+  return {
+    etiquettes: [
+      e.annule ? "Annulé" : undefined,
+      e.prive ? "Privé, sans détail" : undefined,
+      e.occupeSansDetail ? "Occupé, sans détail" : undefined,
+      e.affichage ? AFFICHAGES[e.affichage] : undefined,
+    ].filter((x): x is string => !!x),
+    tete: quand,
+    details: [
+      ["Objet", objet && lien ? { ...objet, lien } : objet],
+      ["Agenda", texte(e.agenda)],
+      ["Série", serie ? { texte: serie } : undefined],
+      ["Lieu", texte(e.lieu)],
+      [
+        "Organisateur",
+        e.organisateur === undefined ? undefined : personne(e.organisateur),
+      ],
+      ["Invités", e.invites?.map(personne)],
+      // Écrit par le fil, dans son propre détail : jamais à la suite d'une valeur.
+      [
+        "Autres invités",
+        e.invitesEnPlus ? { texte: String(e.invitesEnPlus) } : undefined,
+      ],
+      ["Notes", texte(e.notes)],
+    ],
+  };
+}
 
-const INVITES_SEULS = motif(caldavInvites(TROU, 0), "invites");
-/** « and 7 more » : la suite que `caldavInvites` ajoute, son nombre en groupe. */
-const INVITES_EN_PLUS = motif(caldavInvites("", 7))
-  .slice(motif(caldavInvites("", 0)).length)
-  .replace("7", "(?<enPlus>\\d+)");
-
-const OCCURRENCE = new RegExp(
-  [
-    "^- (?<quand>.+?)",
-    motif(SEPARATEUR),
-    "(?<titre>.+?)",
-    motif(SEPARATEUR),
-    motif(caldavDansAgenda(TROU), "agenda"),
-    motif(SEPARATEUR),
-    `(?:${motif(caldavSerieDeplacee(TROU), "deplacee")}|(?<serie>${UNE_DES([CALDAV_SERIE, CALDAV_UNIQUE])}))`,
-    facultatif(`(?<statut>${UNE_DES(Object.keys(STATUTS))})`),
-    facultatif(motif(caldavLieu(TROU), "lieu")),
-    facultatif(motif(caldavOrganisateur(TROU), "organisateur")),
-    facultatif(`${INVITES_SEULS}(?:${INVITES_EN_PLUS})?`),
-    facultatif(motif(caldavNotes(TROU), "notes")),
-    motif(SEPARATEUR),
-    motif(caldavUid(TROU), "uid"),
-    "$",
-  ].join(""),
-);
-
-const GENRES: Record<string, string> = {
-  [CALDAV_PROVISOIRE]: "provisoire",
-  [CALDAV_INDISPONIBLE]: "indisponible",
+const MANQUES: Record<ManqueAgenda["cause"], (agenda: string) => string> = {
+  muet: (a) => `Le serveur n'a pas donné les disponibilités de l'agenda ${a}.`,
+  illisible: (a) => `L'agenda ${a} ne peut pas être lu.`,
+  objet: (a) => `Un événement de l'agenda ${a} n'a pas pu être lu.`,
+  serie: (a) =>
+    `Un événement répété de l'agenda ${a} a trop d'occurrences pour être lu en entier.`,
+  ecarte: (a) =>
+    `L'agenda ${a} ne peut pas être lu : ses disponibilités sont inconnues.`,
 };
 
-const PERIODE = new RegExp(
-  [
-    "^- (?<quand>.+?)",
-    motif(SEPARATEUR),
-    echappe(CALDAV_OCCUPE_SANS_DETAIL),
-    motif(SEPARATEUR),
-    motif(caldavDansAgenda(TROU), "agenda"),
-    facultatif(`(?<genre>${UNE_DES(Object.keys(GENRES))})`),
-    "$",
-  ].join(""),
-);
+function evenementsVus(
+  lus: EvenementsLus,
+  outlook: boolean,
+): LectureVue | undefined {
+  let entete: string;
+  if (outlook)
+    entete = `Événements de votre agenda Outlook. ${heuresDeLaPersonne()}`;
+  else {
+    const periode = lus.periode && momentDit(lus.periode);
+    if (!periode || !lus.agendas) return;
+    entete = `Période lue : ${periode}. ${heuresDeLaPersonne()}`;
+  }
+  const elements = lus.liste.map(evenementVu);
+  if (!elements.every((e): e is ElementVue => e !== undefined)) return;
+  return {
+    genre: "evenements",
+    entete,
+    ...(outlook
+      ? {}
+      : { agendasLus: (lus.agendas ?? []).map(sansEchappement) }),
+    elements,
+    ...(elements.length
+      ? {}
+      : {
+          vide: lus.manques?.length
+            ? "Aucun événement dans ce qui a pu être lu : voir les notes ci-dessous."
+            : "Aucun événement dans cette période.",
+        }),
+    notes: [
+      ...(lus.coupe
+        ? [
+            `Seuls les ${lus.coupe.montres} premiers événements sur ${lus.coupe.total} sont montrés : la période demandée est trop longue.`,
+          ]
+        : []),
+      ...(lus.plus
+        ? [
+            "D'autres événements existent dans cette période : seuls les premiers sont montrés.",
+          ]
+        : []),
+      ...(lus.manques ?? []).map((m) =>
+        MANQUES[m.cause](sansEchappement(m.agenda)),
+      ),
+    ],
+  };
+}
 
-/** Une ligne d'événement, ou de période occupée, de l'agenda CalDAV. */
-function evenementCaldav(brute: string): string | undefined {
-  const ligne = unEchappement(brute);
-  const periode = PERIODE.exec(ligne)?.groups;
-  if (periode) {
-    const moment_ = quand(periode.quand ?? "");
-    if (!moment_) return;
-    return [
-      `- ${moment_}`,
-      "occupé (disponibilités seules, sans détail)",
-      `agenda ${periode.agenda}`,
-      ...(periode.genre ? [GENRES[periode.genre]] : []),
-    ].join(SEPARATEUR);
-  }
-  const lu = OCCURRENCE.exec(ligne)?.groups;
-  if (!lu) return;
-  const moment_ = quand(lu.quand ?? "");
-  if (!moment_) return;
-  let serie = lu.serie === CALDAV_UNIQUE ? "événement unique" : "";
-  if (lu.serie === CALDAV_SERIE) serie = "occurrence d'une série";
-  if (lu.deplacee !== undefined) {
-    const prevue = instant(lu.deplacee);
-    if (!prevue) return;
-    serie = `occurrence d'une série, déplacée (prévue le ${moment(prevue)})`;
-  }
-  const titre =
-    lu.titre === CALDAV_PRIVE
-      ? "occupé (événement privé, sans détail)"
-      : lu.titre === CALDAV_SANS_TITRE
-        ? "(sans objet)"
-        : lu.titre;
-  const invites = lu.invites
-    ? `invités : ${lu.invites}${lu.enPlus ? ` et ${lu.enPlus} autres` : ""}`
+const DROITS: Record<DroitsAgenda, string> = {
+  "lecture-ecriture": "Lecture et écriture",
+  "lecture-seule": "Lecture seule : aucune entrée ne peut y être créée",
+  lecture:
+    "Lecture ; le serveur ne dit pas si des entrées peuvent y être créées",
+  disponibilites:
+    "Disponibilités seules : seules les heures occupées sont lues, sans détail",
+  aucun: "Ne peut pas être lu",
+};
+
+function agendasVus(lus: AgendasLus): LectureVue {
+  return {
+    genre: "agendas",
+    entete: `Vos agendas. Leurs heures sont lues et écrites dans le fuseau horaire ${lus.zone}.`,
+    elements: lus.liste.map((a) => ({
+      etiquettes: [],
+      tete: DROITS[a.droits],
+      details: [
+        ["Nom", texte(a.nom)],
+        ["Identifiant", texte(a.id)],
+      ],
+    })),
+  };
+}
+
+/**
+ * La vue d'une lecture d'agenda réussie, depuis sa partie structurée ; undefined pour tout autre
+ * résultat, que le fil montre comme avant.
+ */
+export function lectureAgendaPourPersonne(
+  name: string,
+  answer: string | undefined,
+): LectureVue | undefined {
+  if (!answer || locale() !== "fr" || !estUneLectureAgenda(name)) return;
+  const partie = partieAgendaDuResultat(answer.trim());
+  if (!partie) return;
+  if (name === CALDAV_AGENDAS)
+    return "agendas" in partie ? agendasVus(partie.agendas) : undefined;
+  return "evenements" in partie
+    ? evenementsVus(partie.evenements, name === OUTLOOK_EVENEMENTS)
     : undefined;
-  return [
-    `- ${moment_}`,
-    titre,
-    `agenda ${lu.agenda}`,
-    serie,
-    lu.statut ? STATUTS[lu.statut] : undefined,
-    lu.lieu ? `lieu : ${lu.lieu}` : undefined,
-    lu.organisateur ? `organisé par ${lu.organisateur}` : undefined,
-    invites,
-    lu.notes ? `notes : ${lu.notes}` : undefined,
-  ]
-    .filter((partie): partie is string => !!partie)
-    .join(SEPARATEUR);
-}
-
-const TETE = forme(caldavEvenementsTete(TROU, TROU, TROU, TROU));
-const COUPES = forme(
-  caldavEvenementsCoupes(Number.NaN, Number.NaN).replaceAll("NaN", TROU),
-);
-const NOTE = forme(caldavNote(TROU));
-
-/** Une note sous la liste des événements, en français. */
-function noteEvenements(ligne: string): string | undefined {
-  const coupes = COUPES.exec(ligne);
-  if (coupes?.[1] && coupes[2])
-    return `Seuls les ${coupes[1]} premiers événements sur ${coupes[2]} sont montrés : la période demandée est trop longue.`;
-  const ecartes = note(ligne);
-  if (ecartes) return ecartes;
-  const texte = NOTE.exec(ligne)?.[1];
-  const dite = texte ? cause(texte) : undefined;
-  return dite ? `${majuscule(dite)}.` : undefined;
-}
-
-function evenementsCaldav(texte: string): string | undefined {
-  const [tete = "", ...reste] = texte.split("\n");
-  const lu = TETE.exec(tete);
-  if (!lu?.[1] || !lu[2] || !lu[4]) {
-    // Un refus, avant toute lecture.
-    return refusCaldav(texte, "aucun événement n'a été lu");
-  }
-  const periode = plageDite(lu[1], lu[2]);
-  if (!periode) return;
-  const fin = reste.findIndex(
-    (l) => !l.startsWith("\\- ") && !l.startsWith("- "),
-  );
-  const lignes = fin === -1 ? reste : reste.slice(0, fin);
-  let notes = reste.slice(lignes.length);
-  const dites = lignes.map(evenementCaldav);
-  if (!dites.every((d): d is string => d !== undefined)) return;
-  let vide: string | undefined;
-  if (!lignes.length) {
-    const [premiere, ...suite] = notes;
-    if (premiere === CALDAV_AUCUN_EVENEMENT)
-      vide = "Aucun événement dans cette période.";
-    else if (premiere === CALDAV_AUCUN_EVENEMENT_LU)
-      vide =
-        "Aucun événement dans ce qui a pu être lu : voir les notes ci-dessous.";
-    else return;
-    notes = suite;
-  }
-  const notesDites = notes.map(noteEvenements);
-  if (!notesDites.every((n): n is string => n !== undefined)) return;
-  return [
-    `Période lue : ${periode}. Agendas lus : ${lu[4]}. ${heuresDeLaPersonne()}`,
-    "",
-    ...(vide ? [vide] : dites),
-    ...(notesDites.length ? ["", ...notesDites] : []),
-  ].join("\n");
 }
 
 // ---------------------------------------------------------------------------------------------
-// L'agenda CalDAV : `list_calendars`, et les refus avant toute lecture.
+// Les refus avant toute lecture : écrits par le connecteur, montrés en texte brut.
 // ---------------------------------------------------------------------------------------------
-
-const DROITS: Record<string, string> = {
-  [CALDAV_LECTURE_ECRITURE]: "lecture et écriture",
-  [CALDAV_LECTURE_SEULE]: "lecture seule : aucune entrée ne peut y être créée",
-  [CALDAV_ECRITURE_INCONNUE]:
-    "lecture ; le serveur ne dit pas si des entrées peuvent y être créées",
-  [CALDAV_DISPONIBILITES_SEULES]:
-    "disponibilités seules : seules les heures occupées sont lues, sans détail",
-  [CALDAV_NON_LISIBLE]: "ne peut pas être lu",
-};
-
-const AGENDAS_TETE = forme(caldavAgendasTete(TROU));
-const AGENDA = new RegExp(
-  `^${motif(caldavAgendaLigne(TROU, TROU, TROU), "id", "nom", "droits")}$`,
-);
-
-function agendasCaldav(texte: string): string | undefined {
-  if (texte === CALDAV_AUCUN_AGENDA)
-    return "Vous n'avez aucun agenda sur le serveur d'agenda.";
-  const [tete = "", ...lignes] = texte.split("\n");
-  const zone = AGENDAS_TETE.exec(tete)?.[1];
-  if (!zone || !lignes.length) return;
-  const dites = lignes.map((ligne): string | undefined => {
-    const lu = AGENDA.exec(ligne)?.groups;
-    const droits = lu?.droits ? DROITS[lu.droits] : undefined;
-    if (!lu || !droits) return undefined;
-    const nom = lu.nom === lu.id ? lu.id : `${lu.nom} (${lu.id})`;
-    return `- ${nom} : ${droits}`;
-  });
-  if (!dites.every((d): d is string => d !== undefined)) return;
-  return [
-    `Vos agendas. Leurs heures sont lues et écrites dans le fuseau horaire ${zone}.`,
-    "",
-    ...dites,
-  ].join("\n");
-}
 
 const NOMME_ILLISIBLE = forme(caldavNommeIllisible(TROU, TROU));
 const AUCUN_LISIBLE = forme(caldavAucunLisible(TROU));
+const INCONNU = forme(caldavAgendaInconnu(TROU));
 
-/** Un refus de l'agenda CalDAV avant toute lecture ; `suite` dit ce qui n'a pas été fait. */
-function refusCaldav(texte: string, suite: string): string | undefined {
+function refusCaldav(texte: string): string | undefined {
   const demande = arguments_(texte);
   if (demande) return demande;
+  // #1665 : sorti de `arguments_`, que `find_free_slots` ne lit plus qu'en textes fixes.
+  const inconnu = INCONNU.exec(texte);
+  if (inconnu?.[1])
+    return `Vous n'avez aucun agenda dont l'identifiant est ${inconnu[1]}. Aucun agenda n'a été lu.`;
   if (texte === CALDAV_AUCUN_AGENDA)
     return "Vous n'avez aucun agenda sur le serveur d'agenda.";
   if (AUCUN_LISIBLE.test(texte))
-    return `Aucun de vos agendas ne peut être lu : ${suite}.`;
+    return "Aucun de vos agendas ne peut être lu : aucun événement n'a été lu.";
   const nomme = NOMME_ILLISIBLE.exec(texte);
-  if (nomme?.[1]) return `L'agenda ${nomme[1]} ne peut pas être lu : ${suite}.`;
+  if (nomme?.[1])
+    return `L'agenda ${nomme[1]} ne peut pas être lu : aucun événement n'a été lu.`;
 }
 
-// ---------------------------------------------------------------------------------------------
-// Outlook : `list_events`, heures en UTC.
-// ---------------------------------------------------------------------------------------------
-
-const AFFICHAGES: Record<string, string> = {
-  free: "affiché comme libre",
-  tentative: "affiché comme provisoire",
-  busy: "affiché comme occupé",
-  oof: "affiché comme absent",
-  workingElsewhere: "affiché comme travaillant ailleurs",
-  unknown: "affichage inconnu",
-};
-
-const LIGNE_OUTLOOK = new RegExp(
-  [
-    "^- (?<sujet>.+?)",
-    motif(SEPARATEUR),
-    motif(outlookPlage(TROU, TROU), "debut", "fin"),
-    facultatif(motif(outlookLieu(TROU), "lieu")),
-    facultatif(motif(outlookOrganisateur(TROU), "organisateur")),
-    facultatif(motif(outlookAffiche(TROU), "affiche")),
-    facultatif(`(?<annule>${echappe(OUTLOOK_ANNULE)})`),
-    facultatif(motif(outlookInvites(TROU), "invites")),
-    facultatif(motif(outlookId(TROU), "id")),
-    "$",
-  ].join(""),
-);
-
-const MINUIT = /^(\d{4}-\d{2}-\d{2})T00:00(?::00(?:\.0+)?)?$/;
-const JOUR_MS = 86_400_000;
-
-/**
- * Un événement d'une journée entière, qu'Outlook rend de minuit à minuit dans le fuseau demandé
- * (UTC) sans le dire dans la ligne du modèle : ses dates, lues sans conversion de fuseau, ou
- * undefined. Converti, il se lirait « de 01:00 à 01:00 » à Paris, et la veille aux Antilles.
- */
-function journeesOutlook(debut: string, fin: string): string | undefined {
-  const [premier, apres] = [MINUIT.exec(debut)?.[1], MINUIT.exec(fin)?.[1]];
-  if (!premier || !apres) return;
-  const duree =
-    new Date(`${apres}T00:00:00Z`).getTime() -
-    new Date(`${premier}T00:00:00Z`).getTime();
-  if (!(duree > 0) || duree % JOUR_MS !== 0) return;
-  const dernier = new Date(new Date(`${apres}T00:00:00Z`).getTime() - JOUR_MS)
-    .toISOString()
-    .slice(0, 10);
-  const [du, au] = [journee(premier), journee(dernier)];
-  if (!du || !au) return;
-  return premier === dernier
-    ? `${du}, toute la journée`
-    : `du ${du} au ${au}, toute la journée`;
-}
-
-function evenementOutlook(ligne: string): string | undefined {
-  const lu = LIGNE_OUTLOOK.exec(ligne)?.groups;
-  if (!lu?.debut || !lu.fin) return;
-  const moment_ =
-    journeesOutlook(lu.debut, lu.fin) ??
-    plageDite(
-      auPlusTroisDecimales(`${lu.debut}Z`),
-      auPlusTroisDecimales(`${lu.fin}Z`),
-    );
-  if (!moment_) return;
-  const affiche = lu.affiche ? AFFICHAGES[lu.affiche] : undefined;
-  if (lu.affiche && !affiche) return;
-  return [
-    `- ${moment_}`,
-    lu.sujet,
-    lu.lieu ? `lieu : ${lu.lieu}` : undefined,
-    lu.organisateur ? `organisé par ${lu.organisateur}` : undefined,
-    affiche,
-    lu.annule ? "annulé" : undefined,
-    lu.invites ? `invités : ${lu.invites}` : undefined,
-  ]
-    .filter((partie): partie is string => !!partie)
-    .join(SEPARATEUR);
-}
-
-function evenementsOutlook(texte: string): string | undefined {
+function refusOutlook(texte: string): string | undefined {
   const demande = arguments_(texte);
   if (demande) return demande;
   if (texte === OUTLOOK_AGENDA_ILLISIBLE)
     return "Microsoft 365 a rendu un agenda illisible : aucun événement n'a pu être lu.";
-  const lignes = texte.split("\n");
-  const plus = lignes.at(-1) === OUTLOOK_PLUS_D_EVENEMENTS;
-  const evenements = plus ? lignes.slice(0, -1) : lignes;
-  if (!evenements.length) return;
-  const dits = evenements.map(evenementOutlook);
-  if (!dits.every((d): d is string => d !== undefined)) return;
-  return [
-    `Événements de votre agenda Outlook. ${heuresDeLaPersonne()}`,
-    "",
-    ...dits,
-    ...(plus
-      ? [
-          "",
-          "D'autres événements existent dans cette période : seuls les premiers sont montrés.",
-        ]
-      : []),
-  ].join("\n");
 }
 
-/** En français, une lecture de l'agenda ou de la liste des agendas ; undefined pour tout autre texte. */
+/**
+ * En français, le refus d'une lecture d'agenda avant toute lecture ; undefined pour tout autre
+ * texte. Le fil le montre en texte brut : l'identifiant d'agenda qu'il cite n'est pas du Markdown.
+ */
 export function evenementsPourPersonne(
   name: string,
   answer: string | undefined,
 ): string | undefined {
-  if (!answer || locale() !== "fr") return;
-  if (name === CALDAV_EVENEMENTS)
-    return evenementsCaldav(texteDuConnecteur(answer));
-  if (name === CALDAV_AGENDAS) return agendasCaldav(texteDuConnecteur(answer));
-  if (name === OUTLOOK_EVENEMENTS)
-    return evenementsOutlook(texteDuConnecteur(answer));
+  if (!answer || locale() !== "fr" || !estUneLectureAgenda(name)) return;
+  if (partieAgendaDuResultat(answer.trim())) return;
+  const texte = texteDuConnecteur(answer);
+  const refus =
+    name === CALDAV_AGENDAS
+      ? texte === CALDAV_AUCUN_AGENDA
+        ? "Vous n'avez aucun agenda sur le serveur d'agenda."
+        : undefined
+      : name === OUTLOOK_EVENEMENTS
+        ? refusOutlook(texte)
+        : refusCaldav(texte);
+  return refus === undefined ? undefined : sansEchappement(refus);
 }

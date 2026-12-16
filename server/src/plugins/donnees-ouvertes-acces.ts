@@ -160,6 +160,19 @@ export type Lecture =
       agregationRefusee?: true;
       /** La requête n'est pas partie, ou a été coupée, parce que le tour est arrêté. */
       arretee?: true;
+      /**
+       * Escouade (#1602) : la requête n'est pas partie, faute de place sous les plafonds avant la
+       * limite donnée. Pour un calcul, c'est sa borne de durée, pas data.gouv.fr.
+       */
+      sansPlace?: true;
+      /** Escouade (#1602) : la réponse dépasse `MAX_OCTETS`, la borne de lecture d'Escouade. */
+      tropGrosse?: true;
+      /**
+       * Escouade (#1679) : l'API tabulaire refuse un calcul ou un filtre pour le type d'une colonne
+       * (une somme sur une colonne de texte, `contains` sur une colonne de nombres). Elle le dit par
+       * un 404, comme un fichier absent : seul le corps les distingue.
+       */
+      typeRefuse?: true;
     };
 
 /** Les octets de la réponse, lus sans dépasser `MAX_OCTETS`, ou null s'ils les dépassent. */
@@ -198,6 +211,27 @@ function titreDErreur(texte: string | null): string | undefined {
     return typeof titre === "string" ? titre : undefined;
   } catch {
     return undefined;
+  }
+}
+
+/**
+ * Escouade (#1679) : si l'erreur est celle de la base de l'API tabulaire pour une fonction ou un
+ * opérateur qui n'existe pas pour le type d'une colonne (code 42883 de PostgreSQL, par exemple
+ * « function avg(character varying) does not exist »). Seuls le titre et le code sont lus, pour la
+ * reconnaître : le message vient d'un tiers, et rien n'en passe au modèle.
+ */
+function estUnTypeRefuse(texte: string | null): boolean {
+  if (!texte) return false;
+  try {
+    const corps = JSON.parse(texte) as {
+      errors?: { title?: unknown; detail?: { code?: unknown } }[];
+    };
+    const erreur = corps.errors?.[0];
+    return (
+      erreur?.title === "Database error" && erreur.detail?.code === "42883"
+    );
+  } catch {
+    return false;
   }
 }
 
@@ -243,6 +277,7 @@ async function envoyer(
       ? { ok: false, raison: "Arrêté avant de partir.", arretee: true }
       : {
           ok: false,
+          sansPlace: true,
           raison:
             "Trop d'appels à data.gouv.fr en même temps sur ce déploiement : rien n'est parti. Réessayer dans quelques secondes.",
         };
@@ -297,11 +332,20 @@ async function envoyer(
   }
   if (!response.ok) {
     // Le corps d'une erreur n'est lu que pour reconnaître le refus d'agrégation : il nomme parfois la
-    // table interne de l'API tabulaire, et rien n'en passe au modèle.
+    // table interne de l'API tabulaire, et rien n'en passe au modèle. Celui d'un 404, pour reconnaître
+    // un calcul ou un filtre que le type d'une colonne refuse (#1679), au même titre.
     let texte: string | null = null;
-    if (response.status === 403)
+    if (response.status === 403 || response.status === 404)
       texte = await corpsBorne(response).catch(() => null);
     else await response.body?.cancel().catch(() => {});
+    if (response.status === 404 && estUnTypeRefuse(texte))
+      return {
+        ok: false,
+        statut: 404,
+        typeRefuse: true,
+        raison:
+          "data.gouv.fr refuse ce calcul ou ce filtre pour le type d'une colonne.",
+      };
     if (
       response.status === 403 &&
       titreDErreur(texte) === "Unauthorized parameters"
@@ -364,6 +408,7 @@ export async function lireJson(
   if (texte === null)
     return {
       ok: false,
+      tropGrosse: true,
       raison:
         "La réponse de data.gouv.fr dépasse 2 Mo : elle a été laissée de côté. Demander moins (un filtre, moins de colonnes).",
     };

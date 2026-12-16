@@ -22,6 +22,7 @@ import { invalidRequest, personError } from "@openbot/shared/person-messages";
 import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
 import { type AppVariables, requireAdmin } from "../auth/guards";
+import { refusSansTrace } from "../trace-obligatoire";
 import { CatalogueRefus } from "./installation";
 import type { CatalogueAdmin } from "./mise-a-jour";
 
@@ -45,6 +46,10 @@ const confirmationDeMiseAJour = z.strictObject({
 function refus(context: Context, error: unknown) {
   if (error instanceof CatalogueRefus)
     return context.json(personError(error.code), error.status);
+  // Escouade (#909, septième lot) : installer ou mettre à jour, défait faute de trace : 503
+  // `audit.write_failed`, au lieu de 500.
+  const sansTrace = refusSansTrace(context, error);
+  if (sansTrace) return sansTrace;
   throw error;
 }
 

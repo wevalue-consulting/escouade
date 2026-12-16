@@ -677,12 +677,13 @@ describe("reset", () => {
   const softDeleted: string[] = [];
   const reset = createBotReset({
     database,
-    softDeleteChannel: async (_actor, channelId) => {
+    softDeleteChannel: async (transaction, _actor, channelId) => {
       softDeleted.push(channelId);
-      await database
+      await transaction
         .update(channels)
         .set({ deletedAt: new Date() })
         .where(eq(channels.id, channelId));
+      return true;
     },
   });
 

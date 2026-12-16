@@ -148,12 +148,34 @@ export function createDeliveryStore(database: Database) {
     /**
      * Escouade (#549) : `inscrire` écrit `delivery.linked` dans la transaction du lien ; un refus du
      * registre le défait (`guardDeliveryStore`, `trace-obligatoire.ts`).
+     *
+     * Escouade (#909, septième lot) : `code`, le code de liaison que ce lien dépense (un code de
+     * messagerie envoyé à l'application, une vérification par SMS). Il est dépensé sur la même
+     * transaction, avant le lien : un lien refusé, par le registre ou par la base, le laisse
+     * valable. Avant, il était dépensé juste avant, et un refus du registre le perdait. Un code
+     * déjà dépensé ou arrivé au bout lève `DeliveryRefusedError` avec la phrase `refus`.
      */
     async bind(
       input: Omit<DeliveryBinding, "id" | "enabled">,
       inscrire?: Inscription<{ id: string }>,
+      code?: { id: string; ownerUserId: string; refus: string },
     ) {
       return database.transaction(async (tx) => {
+        if (code) {
+          const [depense] = await tx
+            .update(deliveryChallenges)
+            .set({ consumedAt: sql`now()` })
+            .where(
+              and(
+                eq(deliveryChallenges.id, code.id),
+                eq(deliveryChallenges.ownerUserId, code.ownerUserId),
+                isNull(deliveryChallenges.consumedAt),
+                sql`${deliveryChallenges.expiresAt} > now()`,
+              ),
+            )
+            .returning({ id: deliveryChallenges.id });
+          if (!depense) throw new DeliveryRefusedError(code.refus);
+        }
         const existing = (
           await tx
             .select()

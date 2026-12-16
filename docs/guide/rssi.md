@@ -1312,10 +1312,14 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
     argument, et `dossierDe` les compare exactement. Une image écrite dans un courriel, un document
     ou un fichier ne se charge plus : l'écran la montre en texte, avec son adresse (#387, voir la
     ligne « Images dans le texte qu'affiche l'interface » de
-    [Ce qui sort du déploiement](#ce-qui-sort-du-déploiement)). Pendant l'affichage d'un résultat,
-    Streamdown complète le Markdown inachevé (`remend`), sans tenir compte des barres obliques :
-    un champ `[x](https://…` sans `)`, en fin de résultat, ne montre plus la suite de sa ligne.
-    Aucun lien n'est fait, et cela existait avant #346.
+    [Ce qui sort du déploiement](#ce-qui-sort-du-déploiement)). Streamdown ne complète le
+    Markdown inachevé (`remend`) que pendant l'arrivée d'un texte (#1674) : un résultat d'outil,
+    qui arrive entier, et une réponse finie, montrée en entier, se lisent tels qu'écrits. Avant,
+    un `[` seul dans la valeur d'un tiers (`Budget [brouillon`) faisait ajouter
+    `](streamdown:incomplete-link)` à la fin du dernier élément affiché, et un champ
+    `[x](https://…` sans `)`, en fin de résultat, ne montrait plus la suite de sa ligne. Le `[`
+    reste désormais un crochet, et un vrai lien reste un lien. Vérifié par
+    `app/tests/crochet-streamdown.test.tsx`.
   - **Grist suit la règle** (#367, point 5). Une ligne d'enregistrement était écrite en JSON sur une
     ligne de liste, lue en Markdown à l'écran : un champ `![x](https://…)` y faisait une image,
     chargée à l'affichage (mesuré par la revue de la PR 366). Le JSON est désormais montré dans une
@@ -2544,6 +2548,179 @@ par son application Grist ([#88](https://github.com/wevalue-consulting/escouade/
 - **Date d'expiration obligatoire** : passé cette date, les appels qui utilisent la clé expirée
   échouent. Noter la date et la repousser avant l'échéance.
 
+### Un tableau commun à deux services
+
+**Cartographie du 16/12/2026 et périmètre proposé, à valider**
+([#1054](https://github.com/wevalue-consulting/escouade/issues/1054)). Rien ne change dans le
+produit. Cette section dit ce que Grist et Escouade font aujourd'hui quand deux services veulent
+suivre un même tableau, et ce qu'un tableau commun ouvrirait.
+
+**Le banc.** Un Grist OSS 1.7.23 jetable, l'image figée de `docker/grist/compose.yaml`, avec des
+comptes de service et des données fictifs. Il a tourné dans deux réglages : celui de la composition
+d'Escouade, sans la connexion OIDC, qui ne sert pas aux appels par clé ; et l'image telle quelle, en
+service et avec les comptes de service activés, comme une installation existante. Le banc compte une
+organisation et un compte de service pour chacun des trois services fictifs (Finances, Ressources
+humaines, Juridique), une organisation commune et une organisation dédiée aux deux premiers. Le
+connecteur d'Escouade (`server/src/plugins/grist.ts`) y a été appelé comme la porte l'appelle, avec
+les services de la personne du tour. Deux passages ont donné les mêmes statuts. Le banc ne tourne
+pas dans la CI : ses scripts et ses relevés sont
+[sur l'issue](https://github.com/wevalue-consulting/escouade/issues/1054#issuecomment-7754166015).
+Dans la suite, A est une personne des finances, B des ressources humaines et C du juridique, le
+service qui ne doit rien voir ; « l'organisation de A » est celle de son service.
+
+**Ce qu'Escouade permet aujourd'hui.**
+
+- **Une organisation sert un seul service.** Deux services ne peuvent déclarer ni le même nom
+  d'organisation ni la même clé : le serveur refuse de démarrer
+  (`server/tests/grist-services-config.test.ts`), avec « Donnez à chaque service et à
+  l'organisation commune une organisation Grist et une clé distinctes. »
+  (`server/src/plugins/grist-config.ts`, relevé sur le banc). Le contrôle compare les noms, pas
+  les organisations : limite 8 plus bas.
+- **L'organisation commune s'ouvre à tous** : à toute personne admise aux outils, de tout service
+  et sans service (`gristForServices`, `server/tests/grist-services.test.ts`). Sur le banc, C et
+  une personne sans service en lisent les lignes. Ce n'est pas un partage entre deux services.
+- **Un partage fait dans Grist n'atteint pas Escouade.** En mode services, le connecteur ne cherche
+  un document que dans l'inventaire des organisations des services de la personne et de
+  l'organisation commune, chacune lue avec sa propre clé. B reçoit « Ce document n'est pas dans
+  l'espace Grist d'Escouade. Rien n'a été lu ni écrit. N'utilise que les documents que donne
+  list_documents. » Aucune requête ne part vers le document. Le banc l'a relevé,
+  pour B comme pour C, sur un document partagé, un dossier partagé, un document public et un
+  document d'un site personnel, et pour B sur un document ajouté ensuite au dossier partagé. En mode
+  historique, Escouade lit la fiche du document pour comparer son organisation, puis refuse de même
+  (`server/tests/grist.test.ts`, documents public et partagé).
+- **Cinq outils seulement** : `list_documents`, `list_tables`, `read_records`, `add_records` et
+  `update_records`. Aucun ne lit l'historique, les pièces jointes, les membres, le document entier
+  ou une requête SQL. Une table `_grist_…` est refusée avant tout appel. Une colonne de pièces
+  jointes se lit comme un identifiant (`["L", 1]`), jamais comme un fichier.
+
+**Ce que chaque placement du tableau ouvre.** La colonne « Grist » donne ce que la clé du compte de
+service répond. La colonne « Escouade » donne ce que lit la personne par un collègue IA.
+
+| Placement du tableau | Grist, clé de B | Grist, clé de C | Escouade, B | Escouade, C |
+|---|---|---|---|---|
+| Organisation commune | 403. Escouade lit avec la clé commune, pour tous | 403, idem | Lit | Lit |
+| Document de l'organisation de A, partagé en éditeur avec le compte de B | Le document entier (détail plus bas) | 403 | Refus | Refus |
+| Dossier de A partagé en éditeur avec le compte de B | Chaque document du dossier, y compris ceux qu'on y range ensuite | 403 | Refus | Refus |
+| Compte de B lecteur de l'organisation de A | Toute l'organisation de A, en lecture | 403 | Refus | Refus |
+| Document de A rendu public (lecteurs) | Le document entier, en lecture | Le document entier, en lecture | Refus | Refus |
+| Document d'un site personnel partagé en éditeur avec le compte de B (installation ordinaire) | Le document entier | 403 | Refus | Refus |
+| Organisation dédiée à A et B, avec son propre compte | 403 : seule la clé dédiée l'ouvre, pas celles de A, de B ou de C | 403 | Lit, si B est d'un service déclaré pour cette organisation (plus bas) | Refus |
+
+**Le détail, opération par opération.** Trois cas sont comparés. Un document de A partagé en
+éditeur avec le compte de B. Le même document avec une règle d'accès de Grist qui cache à B la
+table privée de A. L'organisation dédiée, lue avec sa clé.
+
+| Opération de l'API de Grist | Document partagé | Même document, règle d'accès | Organisation dédiée | Escouade |
+|---|---|---|---|---|
+| Organisations du compte (`GET /api/orgs`) | Celle de A y apparaît, avec son nom | Idem | L'organisation dédiée seule | Ne lit que les organisations configurées |
+| Inventaire de l'organisation de A | Le document partagé, ou tout le dossier partagé | Idem | Toute l'organisation dédiée | `list_documents` : les organisations des services de la personne et la commune |
+| Fiche du document | Son nom, ceux de son dossier et de l'organisation de A | Idem | Son nom, ceux de son dossier et de l'organisation dédiée | Lue pour vérifier l'organisation, jamais rendue |
+| Membres du document | Les adresses des personnes de A et les comptes de service | Idem | L'administrateur et le compte dédié | Aucun outil |
+| Tables et colonnes | Toutes, table privée comprise | La table privée sort de la liste ; `_grist_Tables` garde une ligne sans nom | Toutes | `list_tables` |
+| Lignes de la table commune | Lues et ajoutées | Lues et ajoutées | Lues et ajoutées | `read_records` ; `add_records` et `update_records` après la carte |
+| Lignes de la table privée | Lues et ajoutées | 403 | Aucune table privée n'y entre | Lues seulement dans un document de l'espace de la personne |
+| Tables `_grist_…` (métadonnées, règles d'accès) | Lues | Lues, filtrées | Lues | Refusées avant tout appel |
+| Historique : liste des états | Lue | Lue (nombre et empreintes) | Lue | Aucun outil |
+| Historique : comparaison de deux états | Anciennes valeurs lisibles | 403 | Anciennes valeurs d'un document déplacé lisibles | Aucun outil |
+| Pièces jointes : liste et contenu | Lus | Liste vide ; la pièce d'une ligne lisible se télécharge | Liste lue (aucune pièce sur le banc) | Aucun outil |
+| Document entier, CSV, SQL | Lus | 403 (CSV de la table privée : 404) | Document entier lu ; CSV et SQL non relevés | Aucun outil |
+| Autre document de l'organisation de A | 403 | 403 | 403 | Refus |
+
+Avec la clé de C, chaque opération sur ces documents répond 403, règle d'accès posée ou non. Sa
+liste d'organisations ne montre que la sienne, et en plus un site personnel dans l'installation
+ordinaire.
+
+**Limites constatées.**
+
+1. **Aujourd'hui, aucun réglage ne limite un tableau commun à deux services sans droit implicite.**
+   L'organisation commune s'ouvre à tous, une organisation ne sert qu'un service, et Escouade
+   refuse un partage fait dans Grist. Un « service de partage » déclaré ouvre plus que le tableau
+   (plus bas). **Le refus reste.** Ne mettez dans l'organisation commune que
+   ce que tous peuvent lire, et ne partagez rien dans Grist entre les organisations des services.
+2. **Un document partagé en éditeur dans Grist ouvre bien plus que des lignes** au compte de
+   service de l'autre service : la table privée du même document, l'historique avec les anciennes
+   valeurs, les pièces jointes, le document entier, les adresses des personnes de l'autre service et
+   le nom de son organisation. Un dossier partagé en éditeur ouvre aussi tout document qu'on y range
+   ensuite, sans que personne l'ait partagé. Un compte lecteur de l'organisation lit toute
+   l'organisation, sans les adresses des personnes. Escouade n'en lit rien, mais la clé porte ces
+   droits : il suffirait d'une fuite de cette clé, ou d'une erreur d'Escouade.
+3. **Une règle d'accès de Grist ne ferme pas tout.** Elle cache la table privée, la comparaison
+   d'états, le document entier et le SQL. Elle laisse lisibles le nombre d'états, une ligne sans nom
+   dans `_grist_Tables` et la liste des membres. C'est un droit fin dans la source, hors du produit
+   (spec 17, non-objectifs) : une erreur de règle suffit à fuir. Sur Grist 1.7.23, une règle
+   d'accès peut aussi bloquer une mise à jour conditionnelle (voir
+   [Brancher Grist](administrateurs.md#brancher-grist)).
+4. **Un document déplacé garde son historique.** Après son déplacement de l'organisation de A vers
+   l'organisation dédiée, la clé dédiée y lit la valeur d'avant (99 999, devenue 10). Une copie
+   modèle (`POST /api/docs/{docId}/copy` avec `asTemplate`) arrive sans ligne ni historique.
+5. **Un document public se lit avec n'importe quelle clé**, celle de C comprise, dans les deux
+   réglages. Escouade le refuse.
+6. **Une installation ordinaire** (l'image telle quelle) répond de même au partage. En plus, un
+   compte de service y crée sa propre organisation (403 dans la composition d'Escouade), et les
+   sites personnels existent : la liste d'organisations du compte de B en montre deux, dont celui
+   de l'administrateur, qui lui a partagé un document. Ce document s'ouvre à lui. Escouade refuse
+   ces documents.
+7. **Grist refuse un nom d'organisation de deux caractères** (« Domain must contain more than 2
+   characters »). L'exemple de [Brancher Grist](administrateurs.md#brancher-grist) écrit donc
+   `ressources-humaines`, pas `rh`. La configuration d'Escouade accepte encore un tel nom :
+   l'erreur ne paraît qu'à la création de l'organisation dans Grist.
+8. **Deux noms pour une même organisation**
+   ([#1682](https://github.com/wevalue-consulting/escouade/issues/1682)). Grist lit `o-<id>` comme
+   l'organisation qui porte cet identifiant, et la configuration d'Escouade acceptait ce nom. Sur le
+   banc, le service des ressources humaines a été déclaré sur `o-3`, l'identifiant de l'organisation
+   des finances, avec sa propre clé, et le contrôle que le serveur lance au démarrage
+   (`gristSetupCause`) l'a accepté. Le compte des ressources humaines était lecteur des finances : B
+   a lu le budget des finances. Depuis #1682, le serveur refuse de démarrer sur un nom `o-…`, comme
+   sur les autres noms que Grist lit autrement (voir [Brancher Grist](administrateurs.md#brancher-grist)).
+9. **Non essayé** : les personnes qui se connectent à Grist par OIDC, une autre version que 1.7.23,
+   l'instance cible, les webhooks et `REQUEST`, le retrait d'un service (dernier critère de #1054),
+   les cartes de validation et le registre. Les webhooks et `REQUEST` sont coupés en dur dans la
+   composition d'Escouade ; d'après la source de Grist 1.7.23, ils sont aussi fermés par défaut dans
+   l'image, et `ALLOWED_WEBHOOK_DOMAINS` et `GRIST_ENABLE_REQUEST_FUNCTION` les ouvrent.
+
+**Périmètre de partage proposé, à valider.** Ce n'est pas une décision. Une personne de l'équipe
+le valide avant toute extension : les trois derniers critères de #1054 l'attendent. Une option
+doit tenir cette règle : une organisation, une clé, une liste finie et déclarée des services
+habilités, et aucune table privée d'un service dans cette organisation. Une option où seul un
+partage de document ou de dossier sépare les services donne à la clé d'un service des droits dans
+l'organisation d'un autre : la spec 17 a retenu l'inverse, une organisation et une clé par service
+(question 9). Une option où seule une règle d'accès de Grist les sépare relève des droits fins dans
+une source, hors du produit (spec 17, non-objectifs).
+
+1. **Une organisation Grist dédiée au tableau commun**, avec son propre compte de service, éditeur
+   de cette seule organisation. N'y mettre qu'un document neuf, ou une copie modèle, puis les
+   lignes convenues. Jamais un document déplacé depuis l'organisation d'un service, ni une table
+   privée.
+2. **Aucun partage dans Grist** entre les organisations des services : ni document, ni dossier, ni
+   membre, ni document public. L'exploitant le vérifie dans les membres de chaque organisation et
+   les accès de chaque document.
+3. **Dans Escouade, la liste des services habilités, déclarée.** Deux voies :
+   - **sans code, dès aujourd'hui, et non proposée** : déclarer un « service de partage » dans
+     `OPENBOT_SERVICES`, par exemple « Finances et RH », avec l'organisation dédiée.
+     L'administrateur y inscrit les personnes des deux services, ou l'annuaire avec SCIM. Le banc le
+     confirme : A et B lisent le tableau, C ne le voit pas. Mais c'est un service comme un autre. Ce
+     que l'administrateur lui affecte (une application, une collection, un serveur ajouté par
+     adresse) s'ouvre à ses membres. Un groupe de ce service peut réunir des personnes des finances
+     et des ressources humaines. Rien ne le relie aux deux services d'origine : une personne qui
+     quitte les ressources humaines le garde tant qu'on ne l'en retire pas. Ce sont des droits
+     implicites ;
+   - **proposée** : une entrée de `LASUITE_GRIST_SERVICES` qui nomme l'organisation dédiée, sa
+     variable de clé et la liste des services habilités. Elle serait relue à chaque appel avec les
+     services de la personne : appartenir à l'un d'eux suffit, et quitter ce service retire l'accès
+     par Escouade sans autre geste. Un droit donné dans Grist à une personne se retire dans Grist.
+     Elle demande du code (les critères suivants de #1054). Elle revoit aussi la spec 17 sur deux
+     points : la question 9, qui réserve le partage à une organisation commune ouverte à tous, et la
+     garantie G1, qui borne une clé à un service de la personne. Il faut donc une décision dans
+     `docs/decisions.md`.
+4. **Les opérations** : celles des cinq outils, sur l'organisation dédiée seulement. Chaque écriture
+   garde sa carte.
+5. **Ce qui reste ouvert à qui tient la clé dédiée** : l'historique, les pièces jointes, le document
+   entier et la liste des membres de cette seule organisation. Les personnes de A et de B qui
+   ouvrent Grist elles-mêmes y sont ajoutées par l'administrateur, membres de cette seule
+   organisation. Le registre de Grist n'y voit que le compte dédié ; celui d'Escouade dit qui a
+   demandé chaque appel
+   ([L'espace réservé et le compte dédié](#lespace-réservé-et-le-compte-dédié)).
+
 ### Changer la clé du compte dédié
 
 Seule la personne qui a créé le compte le peut. Les commandes sont dans
@@ -3586,7 +3763,12 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   défaite et le changement n'a pas lieu. Sont concernés :
   - un collègue IA : le créer, le modifier, le copier, le masquer ou l'afficher, l'épingler ou le
     désépingler (depuis **Collègues IA** comme depuis la barre de gauche), lui donner un jeton de
-    rappel, le reprendre après une pause, choisir ses notifications, le réinitialiser ;
+    rappel, le reprendre après une pause, choisir ses notifications, le réinitialiser (depuis le
+    septième lot de #909, la réinitialisation supprime les conversations de la personne avec lui
+    dans la transaction de sa ligne, `bot.reset`, qui ne compte plus que ce qui est supprimé :
+    refusée, elles restent ; avant, elles étaient supprimées après la ligne. Une conversation que
+    la personne ne peut plus modifier, un ancien groupe en lecture seule, reste sans faire échouer
+    la réinitialisation) ;
   - supprimer une conversation ;
   - une routine : la créer, la modifier, la réactiver, la lancer maintenant ;
   - un suivi qu'un collègue IA planifie (`bot.follow_up_scheduled`) ;
@@ -3596,7 +3778,12 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     un groupe, une ligne de la conversation dit que l'autre collègue IA n'a pas reçu le message :
     les membres la lisent, et le collègue IA qui a parlé la relit à son tour suivant ;
   - relier un compte GitHub ou Slack (`identity.linked`), ou une messagerie Slack, Teams ou SMS
-    (`delivery.linked`) ;
+    (`delivery.linked`). Depuis le septième lot de #909, le code de liaison de Slack ou Teams se
+    dépense dans la transaction du lien : refusé, le lien n'est pas fait, le code reste valable,
+    et Slack ou Teams répond qu'il marche encore. Avant, il était dépensé juste avant le lien, et
+    perdu.
+    La vérification par SMS se dépense de même dans la transaction du lien, mais Twilio a déjà
+    approuvé son code et ne le reprend pas : refusée, la personne recommence la vérification ;
   - un évènement extérieur (webhook, courriel, Slack) qui lance le travail d'un collègue IA
     (`responsibility.triggered`) ;
   - l'accès rendu par l'annuaire (SCIM, `person.reprovisioned`) ;
@@ -3622,7 +3809,48 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     lui rendre l'accès (`person.access_restored`). La ligne s'écrit après le rôle posé ou le retrait
     levé, dans la même transaction. Retirer le rôle d'administrateur n'est pas un geste d'arrêt :
     les permissions se règlent par rôle, et une permission fermée au seul rôle administrateur
-    s'ouvre à la personne qui redevient membre.
+    s'ouvre à la personne qui redevient membre ;
+  - connecter un Recorder (#909, `recorder.connected`), par l'extension, le navigateur d'une
+    personne ou celui d'un collègue IA, avec la connexion qu'il remplace quand la même copie se
+    connecte de nouveau (`recorder.revoked`, raison `replaced`) : la connexion et ses lignes
+    s'écrivent dans la même transaction. Refusée, la connexion n'est pas faite, l'ancienne tient,
+    et le code de connexion reste valable : l'extension dit qu'OpenBot n'a pas pu connecter ce
+    navigateur ;
+  - poser une clé d'accès dans **Administration → Identifiants** (#909, `credential.created`), ou
+    la remplacer, par la même page ou par sa rotation (`credential.rotated`), comme l'accès d'une
+    personne à sa messagerie ou à son agenda que l'exploitant pose par un script : la clé et sa
+    ligne s'écrivent dans la même transaction. Refusée, la clé n'est pas posée, et une clé qu'elle
+    devait remplacer reste la seule vivante. Avant, la clé restait posée, et la page répondait une
+    erreur ;
+  - enregistrer ses consignes permanentes, ou les effacer (#909, `configuration.changed`) :
+    effacer n'arrête aucun accès, c'est un changement comme un autre. Refusées, les consignes
+    restent comme avant ;
+  - les composants d'interface (#909, sixième lot) : accorder un composant à un collègue IA
+    (`component.granted`), lui donner une fonction de données (`component.function_granted`), le
+    publier (`component.published`), enregistrer le brouillon de sa description
+    (`component.draft_saved`), depuis **Administration → Composants d'interface** comme depuis le
+    **Banc d'essai**, dont le code et la ligne de gouvernance s'écrivent maintenant dans une même
+    transaction ; et ce que le serveur fait seul quand une page annonce les composants de la
+    version : l'arrivée d'un composant, publié pour tous les collègues IA (`component.published`),
+    la description qui suit la version (`component.description_updated`), les fonctions que
+    l'édition personnelle donne (`component.function_granted`). Refusé, le composant reste comme
+    avant : retenu, sans la fonction, non publié, son brouillon inchangé. Le Banc d'essai le dit ;
+    la page d'un composant ne le dit pas encore, et garde l'état d'avant. Avant, le changement
+    restait fait, et la route répondait une erreur ;
+  - les mots de passe des sites (#909, septième lot) : demander une connexion
+    (`computer.sign_in_requested`, par le collègue IA, ou par un accord qui tape l'identifiant sans
+    demander), enregistrer un identifiant (`password.saved`), donner un accord de connexion
+    (`password.grant_added`). Refusée, la demande n'existe pas, et la réservation de l'accord est
+    rendue : rien n'est tapé. Après une connexion faite, un identifiant ou un accord refusé n'est
+    pas enregistré, et la réponse dit les deux : la personne est connectée, l'identifiant (ou
+    l'accord) ne l'est pas, faute de trace ; le formulaire, qui passe à « Connecté », ne l'affiche
+    pas encore. Avant, le changement restait fait sans sa ligne ;
+  - installer une fiche du catalogue, ou la mettre à jour (#909, septième lot, `bot.created`,
+    `bot.updated`) : ses collègues IA et leurs lignes s'écrivaient déjà dans la même transaction ;
+    refusée, la route répond maintenant `503` au lieu de `500`, et rien n'est installé ni changé.
+    Une fiche qui pose des règles d'équipe, ou une mise à jour qui en ajoute, en retire ou en
+    change (`approval.rule_changed`, écrit par le magasin des validations), n'est pas faite non
+    plus, mais répond encore `500`.
 
   Une route refusée répond `503` avec le code `audit.write_failed` ; la personne lit « Ce
   changement n'a pas été fait : le registre d'audit n'a pas pu l'inscrire. » Un outil répond au
@@ -3636,8 +3864,8 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   collègue IA, arrêter une remise, annuler un suivi, supprimer un collègue IA ou retirer son jeton
   de rappel, supprimer ou désactiver une routine, rendre privé un collègue IA public (les autres
   personnes perdent le droit de l'utiliser), retirer un lien de messagerie, déconnecter ou révoquer
-  un accès, retirer une application ou une personne (y compris par l'annuaire), arrêter un
-  ordinateur, retirer la confirmation qu'un outil ne fait que lire, ou la voir défaite parce que le
+  un accès, retirer une application ou une personne (y compris par l'annuaire), retirer la
+  confirmation qu'un outil ne fait que lire, ou la voir défaite parce que le
   serveur a changé l'outil (#887), fermer une permission (« non », ou retirer l'accord d'un groupe,
   qui ne fait qu'élargir, #909 ; seule ou dans un lot qui ne fait que fermer), rendre
   l'authentification unique obligatoire (`enterprise.setting_changed`), avec la fin des sessions
@@ -3645,22 +3873,46 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   #909), avec ses comptes reliés (`identity.link_retired`), retirer un fournisseur d'identité,
   depuis l'écran comme par Better Auth (`identity_provider.removed` : l'obligation
   d'authentification unique ne dépend pas du nombre de fournisseurs, le retrait ne fait que fermer
-  une voie d'entrée), délier son propre compte relié (`identity.unlinked`) : le geste est fait et
-  dit fait. Une limite, les Recorders : leur fin écrit encore sa ligne (`recorder.revoked`) dans sa
-  transaction, et registre en panne ils ne finissent pas. Dès qu'une personne qui n'a pas
-  l'authentification unique (hors des adresses de l'accès de secours et de l'administrateur qui
-  enregistre) tient un Recorder, rendre l'authentification unique obligatoire finit d'abord les
-  Recorders : la route répond 503 et aucune session ne finit, pour personne. Le réglage, lui, est
-  enregistré, et toute nouvelle connexion passe déjà par l'authentification unique ; l'enregistrer
-  de nouveau à « oui », une fois le registre revenu, finit le geste. Retirer une personne qui tient
-  un Recorder retire son accès, ses sessions, ses connecteurs et ses comptes reliés, pas ses
-  Recorders : la route répond 500 (`people.retire_failed`), avec les lignes manquées dans
-  `notRecorded`. Quand l'instance connecte elle-même ses personnes (Better Auth), le serveur refuse
-  déjà chaque requête de ces Recorders (`401`, raison `removed`), puisque la personne est retirée.
-  Retirer de nouveau, une fois le registre revenu, finit le geste : l'écran le propose jusqu'au
-  rechargement de la page, puis propose **Rétablir**, et rétablir puis retirer la personne refait
-  tout le retrait. Un lot suivant de #909 traite les Recorders. Un geste d'arrêt est fait aussi
-  quand il arrive au milieu d'une modification : un collègue IA qui désactive une routine en la
+  une voie d'entrée), délier son propre compte relié (`identity.unlinked`), finir la connexion d'un
+  Recorder (`recorder.revoked`, #909) : le déconnecter depuis les réglages ou depuis le Recorder, la
+  fin de la connexion de la personne à OpenBot (elle se déconnecte, ses sessions finissent, elle est
+  retirée, l'authentification unique devient obligatoire pour elle), une connexion arrivée au bout
+  de sa durée, l'arrêt d'un enregistrement dans le navigateur d'un collègue IA, effacer son
+  navigateur ou celui d'un collègue IA (`computer.browser_cleared`, #909), arrêter un ordinateur ou
+  le remettre à zéro, depuis le collègue IA comme depuis la liste des ordinateurs
+  (`computer.stopped`, `computer.reset`, #909) : le geste est fait et dit fait. Un navigateur effacé finit la
+  connexion de son Recorder, dont le jeton était dans le profil effacé ; une remise à zéro et un
+  navigateur de collègue IA effacé effacent les captures de ses pages. Avant le quatrième lot de
+  #909, un registre en panne faisait répondre une erreur pour ces gestes déjà faits, laissait la
+  connexion du navigateur effacé, et laissait lisibles les captures des pages connectées d'un
+  ordinateur remis à zéro. Registre en panne, un navigateur effacé qui était ouvert ne s'ouvre pas
+  de nouveau : connecter son Recorder est un changement. Chacun de ces gestes sur l'ordinateur
+  compte ses lignes manquées dans sa réponse (`notRecorded`), et l'écran d'un navigateur effacé le
+  dit à la personne. Le code des dossiers de l'ordinateur d'une personne, qu'Escouade ne sert plus
+  depuis #181 (ses routes ne sont pas montées, voir plus haut), suit la même règle jusqu'à son
+  retrait avec le bureau : y retirer un dossier ou arrêter l'accès aux dossiers sont des gestes
+  d'arrêt, et y donner un dossier un changement, retiré aussitôt si le registre refuse sa ligne.
+  Sur les composants d'interface (#909, sixième lot), retirer un composant à un collègue IA
+  (`component.revoked`), lui retirer une fonction de données (`component.function_revoked`), le
+  dépublier ou supprimer un composant du Banc d'essai (`component.unpublished`) se font même
+  registre en panne, et la réponse compte la ligne manquée (`notRecorded`) ; la page ne l'affiche
+  pas encore. Avant, ils répondaient une erreur une fois faits.
+  Sur les mots de passe des sites (#909, septième lot), retirer un accord de connexion
+  (`password.grant_removed`), supprimer un identifiant avec ses accords (`password.deleted`) et
+  annuler une demande de connexion (`computer.sign_in_cancelled` : le tour qui attendait reprend)
+  se font même registre en panne ; la réponse compte les lignes manquées (`notRecorded`), que
+  l'écran n'affiche pas encore, et chacune part au journal (`password-audit-write-failed`).
+  Suspendre un accord dont le collègue IA a changé (`password.grant_suspended`) se fait aussi quand
+  le registre refuse cette ligne, qui ne part qu'au journal ; registre tout à fait en panne, la
+  demande de connexion qui provoque la suspension n'est pas ouverte (`503`, plus haut). Avant,
+  registre en panne, retirer un accord ou supprimer un identifiant répondait une erreur une fois
+  fait, et une demande annulée laissait le tour du collègue IA attendre.
+  Avant le troisième lot de #909, un registre en panne laissait les Recorders
+  enregistrer, et faisait échouer la fin des sessions, le retrait d'une personne et
+  l'authentification unique rendue obligatoire ; seule la base qui refuse de finir les connexions
+  les arrête encore, avec `recorder.sign_out_failed`. Les lignes manquées d'un retrait de personne,
+  ses Recorders compris, sont comptées dans `notRecorded`. Un geste d'arrêt est fait aussi quand il
+  arrive au milieu d'une modification : un collègue IA qui désactive une routine en la
   modifiant (`update_routine`), ou une personne qui rend privé un collègue IA en changeant son
   titre. Le geste d'arrêt se fait d'abord, au mieux ; le reste de la modification suit en strict, et
   un refus du registre ne défait que ce reste. La réponse dit les deux : la personne lit « Le
@@ -3670,8 +3922,10 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   part au journal du serveur (`bot-audit-write-failed`, `follow-up-audit-write-failed`,
   `routine-audit-write-failed`, `delivery-audit-write-failed`, `credential-revoke-not-recorded`,
   `enterprise-audit-failed`, `admin-audit-write-failed`, `identity-audit-write-failed`,
-  `read-confirmation-withdrawal-not-recorded`, `read-confirmation-undone-not-recorded`, entre
-  autres), sans la requête ni aucune de ses valeurs : toutes les lignes d'échec d'écriture au
+  `recorder-audit-write-failed`, `computer-audit-write-failed`, `credential-audit-write-failed`,
+  `component-audit-write-failed`, `read-confirmation-withdrawal-not-recorded`,
+  `read-confirmation-undone-not-recorded`, entre autres), sans la requête ni aucune de ses
+  valeurs : toutes les lignes d'échec d'écriture au
   registre, et au journal des actions, ne gardent que la plainte de la base, et aucune ne reçoit
   l'erreur brute. Un test le vérifie. Depuis #984, il lit aussi toutes les lignes de
   l'administration, de l'authentification, de l'identité et des personnes, qu'elles suivent une
@@ -3681,7 +3935,31 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   valeurs. Un registre en panne n'empêche jamais d'arrêter un collègue IA. Les refus, qui ne
   changent rien, gardent aussi leur ligne au mieux, comme les évènements que le serveur constate
   seul (un flux bloqué, une politique chargée, le travail d'une remise en cours) : un refus reste un
-  refus quand le registre est en panne.
+  refus quand le registre est en panne. Une rotation de clé que le coffre refuse (une clé inconnue,
+  déjà révoquée, ou d'un autre genre, `credential.rotation_refused`) répond son refus, 404 ou 409,
+  et plus 500 (#909). Une rotation que le registre refuse, elle, n'est pas inscrite comme refusée
+  par le coffre : rien n'a changé, et la route répond `503`. Un composant refusé à un collègue IA
+  (`component.refused`, `component.function_refused`) reste refusé, dans une conversation comme
+  dans un tour sans navigateur (une routine) ; avant, registre en panne, la page recevait une
+  erreur, et le collègue IA d'un tour sans navigateur une erreur d'outil (#909). Ce que le site fait
+  d'une connexion est un constat (#909, septième lot) : une connexion faite
+  (`computer.sign_in_completed`), un code de vérification demandé
+  (`computer.sign_in_code_requested`) ou un identifiant que le site ne prend pas
+  (`computer.sign_in_failed`) gardent leur ligne au mieux. Registre en panne, la connexion reste
+  faite et le tour reprend, et le refus du site reste un refus (`409`) ; avant, la personne recevait
+  une erreur.
+- **L'emploi d'un composant** (#909, sixième lot, choix du pilotage). Une ligne qui dit l'emploi
+  d'un composant dans une conversation n'est ni un changement ni un geste d'arrêt. Ses refus sont
+  des refus (plus haut). La lecture de données qu'un composant fait pour un collègue IA
+  (`component.function_called`) ne rend pas ses données sans sa ligne, comme le résultat de l'outil
+  d'une application (`mcp.call_succeeded`) : registre en panne, la carte dit que les données ne
+  sont pas affichées, et la route répond `503` avec le code `audit.read_not_recorded`, au lieu de
+  `500`. Ce refus du registre ne s'inscrit pas comme une lecture échouée. Une lecture qui a échoué
+  (`component.function_failed`) ne rend rien : elle répond toujours `502`, sa ligne au mieux.
+  Depuis le septième lot de #909, sa ligne ne garde que la classe de l'erreur (`errorClass`) et,
+  pour une requête, son code SQLSTATE (`sqlState`), jamais son texte : la plainte de la base peut
+  citer une valeur de la requête. Les lignes écrites avant gardent ce texte jusqu'à leur purge par
+  la durée de conservation.
 - **Les exceptions : la connexion reste au mieux** (#549, décision de Yacine du 10 décembre
   2026). La connexion (`session.signed_in`) et l'accès de secours (`session.break_glass`) se font
   même quand le registre est en panne : un registre en panne ne doit enfermer personne dehors, ni
@@ -3692,10 +3970,13 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   d'une personne par l'annuaire (`person.provisioned`, écrite par Better Auth hors de toute
   transaction d'Escouade) reste au mieux, avec une ligne au journal
   (`scim-provision-audit-write-failed`). D'autres changements écrivent encore leur ligne juste après
-  avoir été validés (#909, en cours), dont l'enregistrement et la mise à jour d'un fournisseur
-  d'identité (que Better Auth valide lui-même) et l'accès d'un collègue IA à une application : un
-  registre en panne y répond par une erreur, mais le changement est fait. Ce qui reste à classer est
-  tenu à jour sur #909.
+  avoir été validés (#909), dont l'enregistrement et la mise à jour d'un fournisseur d'identité (que
+  Better Auth valide lui-même) et l'accès d'un collègue IA à une application : un registre en panne
+  y répond par une erreur, mais le changement est fait. Une fiche du catalogue qui pose des règles
+  d'équipe, ou une mise à jour qui les change, refusée par le registre, n'est pas faite, mais répond
+  encore `500` et non `503`. La prise en main de l'ordinateur d'un collègue IA et le rôle
+  d'administrateur posé par la configuration attendent une décision. Ce qui reste est tenu à jour
+  sur #909.
 - **Export CSV d'une période entière**, depuis **Administration → Registre**, avec les filtres de la
   liste (#549). Le fichier n'a plus de plafond : il part en flux, page après page, et le serveur n'en
   tient jamais plus d'une page ou deux en mémoire ; le navigateur l'écrit sur le disque au fil de
@@ -4010,9 +4291,12 @@ Sans services déclarés, ou avec `OPENBOT_SERVICES=instance`, rien de cela ne c
   est la raison du refus que garde le registre (`reason`, ou la règle qui a refusé), et il peut
   évoquer ce que l'autre personne demandait.
 - **Les branchements (OTel, SIEM) gardent ce qu'ils ont reçu.** Une ligne part vers le collecteur
-  au moment où elle est écrite, telle qu'elle est écrite. Les lignes écrites avant #631 pour un
-  relais, et avant #771 pour une question, y sont donc arrivées avec leur texte : la tâche, la
-  réponse relayée, la raison du relecteur, la question et son pourquoi. Le lecteur du registre ne
+  telle qu'elle est écrite : à son écriture, ou, écrite dans la transaction d'un changement, une
+  fois la transaction validée (#909, septième lot). Une ligne défaite avec son changement ne part
+  plus : avant, le collecteur et l'enregistrement des actions la recevaient quand même. Les lignes
+  écrites avant #631 pour un relais, et avant #771 pour une question, y sont donc arrivées avec leur
+  texte : la tâche, la réponse relayée, la raison du relecteur, la question et son pourquoi. Le
+  lecteur du registre ne
   retire ce texte que de ce qu'Escouade rend (l'API, l'export CSV, l'écran) : Escouade ne peut ni
   reprendre ces lignes ni les effacer chez le collecteur. C'est à l'exploitant de les purger dans
   son SIEM, s'il le faut, selon sa propre politique de rétention. Les lignes écrites depuis n'y
@@ -4280,7 +4564,11 @@ l'identifiant. `computer.sign_in_requested`, `computer.sign_in_code_requested`,
 IA, la demande, le site, la raison qu'il a donnée, la façon de répondre (`typed`, `saved`,
 `takeover`), l'id de l'identifiant enregistré utilisé, l'étape d'un échec (identifiant ou code) et
 son message, nettoyé des secrets. Jamais le nom d'utilisateur, le mot de passe ou le code. Une demande
-échue n'y laisse pas de ligne.
+échue n'y laisse pas de ligne. Registre en panne (#909, septième lot), demander une connexion,
+enregistrer un identifiant ou donner un accord ne se fait pas ; supprimer un identifiant, retirer
+un accord, annuler une demande se font, et la réponse compte la ligne manquée ; un accord se
+suspend même si sa ligne manque ; une connexion faite reste faite
+([Le registre d'audit](#le-registre-daudit)).
 
 **Trois refus avant toute saisie** (`agent-computer/src/sign-in.ts`), déterministes : c'est le contrôle
 contre la page d'hameçonnage.

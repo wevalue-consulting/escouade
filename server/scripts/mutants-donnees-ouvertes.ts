@@ -18,6 +18,10 @@
  * Puis une réponse de data.gouv.fr d'une autre forme (#1560) : sans la liste, le total ou le champ
  * calculé qu'un outil lit, elle est dite telle, jamais lue comme « aucun jeu », « aucune ligne » ou
  * un chiffre « ? » cité avec sa source ; une liste vide ou un champ calculé nul restent un résultat.
+ * Un calcul partiel de count_table dit sa vraie cause (#1602) : les bornes, une page suivante d'une
+ * autre forme, ou une page suivante que data.gouv.fr n'a pas rendue, avec son code ; une place que le
+ * limiteur refuse avant la fin des 50 s est la borne de durée, une page de plus de 2 Mo la borne de
+ * lecture, dite à part.
  *
  * Puis les fichiers hors tableau (#877) : read_file ne lit que sur l'hôte des fichiers, sous
  * `/resources/`, sans la requête de la fiche, un fichier hébergé et annoncé à 2 Mo au plus. Un
@@ -33,6 +37,10 @@
  * écrite pour elle ; l'adresse d'une API de Météo-France lue seulement dans la description de son
  * portail, à l'adresse exacte du portail, et retenue seulement sous l'origine de la clé ; une réponse
  * qui reprendrait la clé la rend masquée.
+ *
+ * Puis les exemples de `describe_table` (#1633) : pour une colonne de catégories que le profil laisse
+ * sans valeur, et pour elle seule, jusqu'à cinq valeurs distinctes lues en un appel, la phrase qui dit
+ * que ce sont des exemples, et la description sans eux si la lecture échoue.
  *
  * Puis la mention « Lu à la source » (#874, spec 29 §4) : l'écran ne lit la partie structurée qu'en
  * dernière ligne d'un résultat, collée à la fermeture de son enveloppe, seulement pour les outils de
@@ -599,6 +607,234 @@ const MUTANTS: Mutant[] = [
     from: "    if (admitted.includes(folded) || seen.has(folded)) continue;\n",
     to: "    if (seen.has(folded)) continue;\n",
     suites: [UNIT],
+  },
+  // #1633 : des exemples pour une colonne de texte que le profil laisse sans valeur.
+  {
+    name: "une colonne de catégories sans valeur n'a pas d'exemples",
+    group: "application",
+    file: OUTILS,
+    from: "          categorielles.has(nom) &&\n",
+    to: "          false &&\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "une colonne qui a ses valeurs fréquentes est lue aussi",
+    group: "application",
+    file: OUTILS,
+    from: "          frequentes.get(nom)?.length === 0 &&\n",
+    to: "",
+    suites: [APPLICATION],
+  },
+  {
+    name: "une même valeur est donnée deux fois",
+    group: "application",
+    file: OUTILS,
+    from: "        vues.includes(valeur) ||\n",
+    to: "",
+    suites: [APPLICATION],
+  },
+  {
+    name: "plus de cinq exemples par colonne",
+    group: "application",
+    file: OUTILS,
+    from: "        vues.length >= EXEMPLES_PAR_COLONNE\n",
+    to: "        false\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "les exemples sans la phrase qui dit que ce n'en sont que",
+    group: "application",
+    file: OUTILS,
+    from: "  if (exemples.size > 0)\n    lignes.push(\n",
+    to: "  if (exemples.size < 0)\n    lignes.push(\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "un échec de la lecture des exemples fait échouer la description",
+    group: "application",
+    file: OUTILS,
+    from: "  if (!lu.ok) return exemples;\n",
+    to: '  if (!lu.ok) throw new Error("exemples");\n',
+    suites: [APPLICATION],
+  },
+  // #1602 : rangés en fin de liste, pour que leurs numéros ne croisent pas ceux qu'une autre PR insère.
+  {
+    name: "par data.gouv.fr, une page suivante d'une autre forme est dite « bornes atteintes » (#1602)",
+    group: "forme",
+    file: OUTILS,
+    from: '      arretDuCalcul = {\n        cause: "forme",\n        page: numero,\n',
+    to: '      arretDuCalcul = {\n        cause: "bornes",\n        page: numero,\n',
+    suites: [APPLICATION],
+  },
+  {
+    name: "par data.gouv.fr, une page suivante en erreur est dite « bornes atteintes » (#1602)",
+    group: "forme",
+    file: OUTILS,
+    from: "      pages--;\n      arretDuCalcul = arretSurEchec(lu, numero, limite);\n",
+    to: '      pages--;\n      arretDuCalcul = { cause: "bornes" };\n',
+    suites: [APPLICATION],
+  },
+  {
+    name: "par Escouade, une page suivante d'une autre forme est dite « bornes atteintes » (#1602)",
+    group: "forme",
+    file: OUTILS,
+    from: '        arretDuCalcul = {\n          cause: "forme",\n          page: numero,\n          quoi: "pas de liste « data » des lignes",\n        };\n',
+    to: '        arretDuCalcul = { cause: "bornes" };\n',
+    suites: [APPLICATION],
+  },
+  {
+    name: "par Escouade, une page suivante en erreur est dite « bornes atteintes » (#1602)",
+    group: "forme",
+    file: OUTILS,
+    from: "        arretDuCalcul = arretSurEchec(lu, numero, limite);\n",
+    to: '        arretDuCalcul = { cause: "bornes" };\n',
+    suites: [APPLICATION],
+  },
+  {
+    name: "l'erreur d'une page suivante est dite sans son code (#1602)",
+    group: "forme",
+    file: OUTILS,
+    from: 'arret.lu.statut === undefined ? "" :',
+    to: 'true ? "" :',
+    suites: [APPLICATION],
+  },
+  {
+    name: "une page suivante coupée par la fin des 50 s est mise sur le compte de data.gouv.fr (#1602)",
+    group: "forme",
+    file: OUTILS,
+    from: '  if (lu.statut === undefined && Date.now() >= limite)\n    return { cause: "bornes" };\n',
+    to: "",
+    suites: [APPLICATION],
+  },
+  {
+    name: "une place refusée dans la dernière seconde des 50 s est mise sur le compte de data.gouv.fr (#1602)",
+    group: "forme",
+    file: OUTILS,
+    from: '  if (lu.sansPlace) return { cause: "bornes" };\n',
+    to: "",
+    suites: [APPLICATION],
+  },
+  {
+    name: "le limiteur ne marque pas la place refusée (#1602)",
+    group: "forme",
+    file: ACCES,
+    from: "          sansPlace: true,\n",
+    to: "",
+    suites: [APPLICATION],
+  },
+  {
+    name: "une page suivante de plus de 2 Mo dit « un filtre » et « un filtre n'y change rien » (#1602)",
+    group: "forme",
+    file: OUTILS,
+    from: '  if (lu.tropGrosse) return { cause: "taille", page };\n',
+    to: "",
+    suites: [APPLICATION],
+  },
+  // #1678 : rangés en fin de liste, pour que leurs numéros ne croisent pas ceux qu'une autre PR insère.
+  {
+    name: "un maximum de dates calculé par data.gouv.fr se lit « aucune valeur » (#1678)",
+    group: "forme",
+    file: OUTILS,
+    from: "        if (cellule(texte))\n          groupes.set(cle, { cle, n: 0, somme: 0, texte: cellule(texte) });\n",
+    to: "",
+    suites: [APPLICATION],
+  },
+  {
+    name: "une somme prend un texte pour un résultat (#1678)",
+    group: "forme",
+    file: OUTILS,
+    from: 'const texte = calcul === "min" || calcul === "max" ? l[nomCalcule] : null;',
+    to: "const texte = l[nomCalcule];",
+    suites: [APPLICATION],
+  },
+  {
+    name: "les dates d'un calcul par groupe ne se rangent pas, la plus récente d'abord (#1678)",
+    group: "forme",
+    file: OUTILS,
+    from: "  return a < b ? 1 : a > b ? -1 : 0;\n",
+    to: "  return 0;\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "un maximum de texte garde sa barre verticale, qui casse le tableau (#1678)",
+    group: "forme",
+    file: OUTILS,
+    from: "texte: cellule(texte) });",
+    to: "texte });",
+    suites: [APPLICATION],
+  },
+  {
+    name: "un minimum de texte qui ressemble à un nombre (« 01003 ») se lit comme un nombre (#1678)",
+    group: "forme",
+    file: OUTILS,
+    from: '      if (typeof texte === "string") {\n',
+    to: '      if (typeof texte === "string" && enNombre(texte) === null) {\n',
+    suites: [APPLICATION],
+  },
+  // #1679 : rangés en fin de liste, pour que leurs numéros ne croisent pas ceux qu'une autre PR insère.
+  {
+    name: "un calcul que le type d'une colonne refuse se lit « pas un tableau » (#1679)",
+    group: "forme",
+    file: OUTILS,
+    from: "  if (lu.typeRefuse) return echec(phraseDuTypeRefuse(demande), ids);\n",
+    to: "",
+    suites: [APPLICATION],
+  },
+  {
+    name: "le corps d'un 404 n'est pas lu (#1679)",
+    group: "forme",
+    file: ACCES,
+    from: "    if (response.status === 403 || response.status === 404)\n",
+    to: "    if (response.status === 403)\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "toute erreur de la base de l'API tabulaire passe pour un type refusé (#1679)",
+    group: "forme",
+    file: ACCES,
+    from: 'erreur?.title === "Database error" && erreur.detail?.code === "42883"',
+    to: 'erreur?.title === "Database error"',
+    suites: [APPLICATION],
+  },
+  {
+    name: "la phrase d'un type refusé ne nomme pas la colonne du calcul (#1679)",
+    group: "forme",
+    file: OUTILS,
+    from: '  if (cible && calcul && calcul !== "count")\n',
+    to: "  if (false)\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "la phrase d'un type refusé ne nomme pas le filtre contains (#1679)",
+    group: "forme",
+    file: OUTILS,
+    from: '        .filter((f) => f.op === "contains")\n',
+    to: "        .filter(() => false)\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "query_table ne dit pas ses filtres au refus d'un type (#1679)",
+    group: "forme",
+    file: OUTILS,
+    from: "refusTabulaire(lu, f, { filtres: lus });",
+    to: "refusTabulaire(lu, f);",
+    suites: [APPLICATION],
+  },
+  {
+    name: "compter sans groupe ne dit pas ses filtres au refus d'un type (#1679)",
+    group: "forme",
+    file: OUTILS,
+    from: "    if (!lu.ok) return refusTabulaire(lu, f, demande);\n",
+    to: "    if (!lu.ok) return refusTabulaire(lu, f);\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "le calcul par data.gouv.fr ne dit pas sa colonne au refus d'un type (#1679)",
+    group: "forme",
+    file: OUTILS,
+    from: "      }\n      if (lu.arretee || numero === 1) return refusTabulaire(lu, f, demande);\n      pages--;\n",
+    to: "      }\n      if (lu.arretee || numero === 1) return refusTabulaire(lu, f);\n      pages--;\n",
+    suites: [APPLICATION],
   },
 ];
 

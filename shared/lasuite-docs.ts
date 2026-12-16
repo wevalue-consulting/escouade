@@ -83,6 +83,107 @@ export const CREATION_SANS_IDENTIFIANT =
   "Docs answered without the new document's id.";
 
 /**
+ * #1417, #1666 : une écriture partie vers Docs dont la réponse n'est pas arrivée. Le serveur écrit
+ * l'une des ouvertures, puis où chercher : les documents récents à la racine, les enfants du parent
+ * sous un parent (son identifiant entre `debut` et `fin`). Le document a peut-être été créé.
+ */
+export const REPONSE_PERDUE = {
+  delai: "Docs did not answer in time.",
+  finDeReponse: "Docs did not finish its answer in time.",
+  coupee: "The connection to Docs was lost while reading its answer.",
+  /** Suivie du message du réseau (`reseauDit`), qui n'est montré qu'au collègue IA. */
+  injoignable: "Docs could not be reached",
+} as const;
+/**
+ * #1046 : Docs a répondu à une écriture par une erreur de son serveur (5xx), au lieu de la confirmer.
+ * Derrière un mandataire, la création a pu aboutir. Entre les deux, le statut seul, jamais le détail
+ * de Docs ; suivie de l'endroit où chercher, comme une réponse perdue (`CREATION_PEUT_ETRE_FAITE`).
+ */
+export const ERREUR_DE_DOCS = {
+  debut: "Docs answered with an error of its own (",
+  fin: ") instead of confirming this request.",
+} as const;
+
+/**
+ * #1046 : une création déjà répondue, rejouée, dont le parent n'a pas pu être relu. Sa réponse
+ * enregistrée n'est pas rendue, et la création a pu aboutir : suivie de l'endroit où chercher, sous
+ * ce parent, comme le « vérifiez le dépôt précédent » d'un dépôt dans Fichiers (#1057).
+ */
+export const PARENT_NON_RELU =
+  "The parent document could not be read again for this request, so its earlier answer could not be given back.";
+
+export const CREATION_PEUT_ETRE_FAITE = {
+  racine:
+    "If this was a creation, list the recent documents before trying again: it may have been created.",
+  parent: {
+    debut:
+      "If this was a creation, list the documents under its parent (list_child_documents with documentId ",
+    fin: ") before trying again: it may have been created.",
+  },
+} as const;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * #1666 : où chercher une création à vérifier, si `texte` est exactement l'une des phrases du
+ * serveur ; undefined sinon. Depuis #1046, elle couvre aussi la réponse en 5xx et le parent non
+ * relu : c'est `creationAVerifier`, sans la cause. La partie variable (message du réseau,
+ * identifiant du parent) n'est que vérifiée, jamais rendue.
+ */
+export function creationSansReponse(
+  texte: string,
+): "racine" | "parent" | undefined {
+  return creationAVerifier(texte)?.ou;
+}
+
+/**
+ * #1666, #1046 : une création qui a peut-être abouti, si `texte` est exactement l'une des phrases du
+ * serveur : où la chercher (`ou`), et pourquoi elle reste à vérifier (`cause`) : sa réponse n'est pas
+ * arrivée (`perdue`), Docs a répondu par une erreur de son serveur (`erreur`, un statut 5xx seul), ou
+ * le parent n'a pas pu être relu au rejeu d'une création déjà répondue (`relue`, sous un parent
+ * seulement). Undefined sinon.
+ */
+export function creationAVerifier(
+  texte: string,
+):
+  | { ou: "racine" | "parent"; cause: "perdue" | "erreur" | "relue" }
+  | undefined {
+  const coupe = texte.lastIndexOf(" If this was a creation, ");
+  if (coupe <= 0) return;
+  const ouverture = texte.slice(0, coupe);
+  const suite = texte.slice(coupe + 1);
+  const cause =
+    ouverture === REPONSE_PERDUE.delai ||
+    ouverture === REPONSE_PERDUE.finDeReponse ||
+    ouverture === REPONSE_PERDUE.coupee ||
+    ouverture === `${REPONSE_PERDUE.injoignable}.` ||
+    (ouverture.startsWith(`${REPONSE_PERDUE.injoignable}: `) &&
+      /[.!?]$/.test(ouverture) &&
+      !/[\r\n]/.test(ouverture))
+      ? "perdue"
+      : encadree(ouverture, ERREUR_DE_DOCS) &&
+          /^5[0-9]{2}$/.test(
+            ouverture.slice(
+              ERREUR_DE_DOCS.debut.length,
+              ouverture.length - ERREUR_DE_DOCS.fin.length,
+            ),
+          )
+        ? "erreur"
+        : ouverture === PARENT_NON_RELU
+          ? "relue"
+          : undefined;
+  if (!cause) return;
+  if (suite === CREATION_PEUT_ETRE_FAITE.racine)
+    return cause === "relue" ? undefined : { ou: "racine", cause };
+  const { debut, fin } = CREATION_PEUT_ETRE_FAITE.parent;
+  if (
+    encadree(suite, CREATION_PEUT_ETRE_FAITE.parent) &&
+    UUID.test(suite.slice(debut.length, suite.length - fin.length))
+  )
+    return { ou: "parent", cause };
+}
+
+/**
  * #1416 : à la reprise d'une création validée sous un parent, qui peut lire ce parent n'est plus ce
  * que la carte a montré. Rien n'est créé. En français pour le collègue IA comme pour la personne,
  * comme les motifs d'un dépôt dans Fichiers (`shared/lasuite-drive.ts`) ; le serveur l'envoie dans
