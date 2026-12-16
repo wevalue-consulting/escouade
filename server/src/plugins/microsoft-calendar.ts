@@ -55,6 +55,8 @@ const event = period
     attendees: metadata(z.array(recipient)),
     showAs: z.string().nullish(),
     isCancelled: z.boolean().nullish(),
+    // #1614 : une journée entière se dit par sa date, sans conversion de fuseau.
+    isAllDay: z.boolean().nullish(),
     webLink: label,
   })
   .refine(ordered);
