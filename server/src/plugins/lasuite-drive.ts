@@ -20,6 +20,7 @@ import {
 } from "@openbot/shared/lasuite-drive";
 import { productName } from "@openbot/shared/product-name";
 import { APPROVAL_PREVIEW_CHARS, shownWhole } from "../approvals/types";
+import { NOT_IN_TEXT } from "../channels/attachment-mime";
 import { noteDesReperesLus } from "../channels/reperes-transcription";
 import {
   type ContenuSource,
@@ -1677,6 +1678,21 @@ async function appeler(
     if (lines.kind === "legacy-office") {
       return {
         ...refusal(`${header}\n\n${officeFileRefusal(lines.reason, inline)}`),
+        identifiers,
+      };
+    }
+    /*
+     * Escouade (#1748) : un fichier typé `application/x-subrip` n'est lu que s'il est du texte. Un
+     * PNG ou un ZIP renommé `.srt` porte des caractères de contrôle, qu'un SRT n'a jamais, en UTF-8
+     * comme en Windows-1252 : il est refusé comme binaire, comme avant, au lieu d'être lu en
+     * charabia. La règle de l'envoi d'une pièce jointe (`NOT_IN_TEXT`), sur le texte avant
+     * `cleanText`, qui les retirerait.
+     */
+    if (mediaTypeOf(mimeType) === SRT_MIME && NOT_IN_TEXT.test(lines.text)) {
+      return {
+        ...refusal(
+          `${header}\n\nThis is a ${shownType} file, which this connector cannot read as text. Give the person its link.`,
+        ),
         identifiers,
       };
     }

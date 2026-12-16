@@ -29,7 +29,7 @@
  * du n° 32.
  *
  * Escouade (#1748) : un SRT ou un WebVTT lu dans Fichiers par `read_file` (le type
- * `application/x-subrip` lu comme un texte, la note des repères), à partir du n° 40.
+ * `application/x-subrip` lu comme un texte s'il en est un, la note des repères), à partir du n° 40.
  *
  *   cd server && bun scripts/mutants-lecture-texte.ts        # tous
  *   cd server && bun scripts/mutants-lecture-texte.ts 2 5    # les numéros donnés
@@ -447,6 +447,14 @@ const MUTANTS: Mutant[] = [
     file: FICHIERS,
     from: "      ...(notes ? { note: notes } : {}),",
     to: "      ...(note ? { note } : {}),",
+    suites: [FICHIERS_TRANSCRIPTION_SUITE],
+  },
+  {
+    name: "#1748, un PNG ou un ZIP typé application/x-subrip est lu en charabia au lieu d'être refusé",
+    group: "transcription-fichiers",
+    file: FICHIERS,
+    from: "    if (mediaTypeOf(mimeType) === SRT_MIME && NOT_IN_TEXT.test(lines.text)) {",
+    to: "    if (false) {",
     suites: [FICHIERS_TRANSCRIPTION_SUITE],
   },
 ];

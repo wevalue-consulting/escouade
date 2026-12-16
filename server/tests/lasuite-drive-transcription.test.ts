@@ -7,6 +7,7 @@ import {
   NOTE_REPERES_FICHIER_VTT,
 } from "../src/channels/reperes-transcription";
 import { callTool } from "../src/plugins/lasuite-drive";
+import { WINDOWS_1252_NOTE } from "../src/plugins/text-lines";
 import { startFakeLaSuiteDrive } from "./support/fake-lasuite-drive";
 
 /**
@@ -49,6 +50,34 @@ const LONG_SRT = randomUUID();
 const SRT_SANS_REPERES = randomUUID();
 const TXT_AVEC_REPERES = randomUUID();
 const SRT_COMPOSITE = randomUUID();
+const SRT_PNG = randomUUID();
+const SRT_ZIP = randomUUID();
+const SRT_WINDOWS_1252 = randomUUID();
+const SRT_BOM = randomUUID();
+
+/** Le SRT en Windows-1252 : ses lettres accentuées (é, ë) y ont le même octet qu'en Latin-1. */
+const SRT_1252 = Uint8Array.from(SRT, (lettre) => {
+  const code = lettre.charCodeAt(0);
+  if (code > 0xff) throw new Error("hors de Latin-1");
+  return code;
+});
+/** Le SRT en UTF-8 précédé de sa marque d'ordre (EF BB BF), comme l'écrit le Bloc-notes. */
+const SRT_AVEC_BOM = new Uint8Array([
+  0xef,
+  0xbb,
+  0xbf,
+  ...new TextEncoder().encode(SRT),
+]);
+/** Le début d'un PNG : sa signature (0x1A en est un contrôle), puis son en-tête IHDR. */
+const PNG = new Uint8Array([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49,
+  0x48, 0x44, 0x52, 0x00, 0x00, 0x01, 0x00,
+]);
+/** Le début d'une archive ZIP : sa signature, puis l'en-tête d'un fichier. */
+const ZIP = new Uint8Array([
+  0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00, 0x08, 0x00, 0x6f, 0x6e, 0x65,
+  0x2e, 0x74, 0x78, 0x74,
+]);
 
 /** Un long SRT : plus qu'une lecture n'en rend, pour lire la suite par `startLine`. */
 const LONG = Array.from(
@@ -92,6 +121,10 @@ const fake = startFakeLaSuiteDrive({
       new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0, 0]),
       "application/x-subrip",
     ),
+    fichier(SRT_PNG, "x.srt", PNG, "application/x-subrip"),
+    fichier(SRT_ZIP, "x.srt", ZIP, "application/x-subrip"),
+    fichier(SRT_WINDOWS_1252, "comite.srt", SRT_1252, "application/x-subrip"),
+    fichier(SRT_BOM, "comite.srt", SRT_AVEC_BOM, "application/x-subrip"),
   ],
 });
 const ENVIRONMENT = fake.environment();
@@ -168,5 +201,35 @@ describe("Fichiers · une transcription SRT ou WebVTT lue par read_file (#1748)"
     expect(composite.isError).toBe(true);
     expect(composite.note).toBeUndefined();
     expect(composite.text).not.toContain("transcript timestamps");
+  });
+
+  test("un PNG ou un ZIP renommé .srt et typé application/x-subrip est refusé comme binaire, sans rien lire", async () => {
+    for (const id of [SRT_PNG, SRT_ZIP]) {
+      const binaire = await lire(id);
+      expect(binaire.isError).toBe(true);
+      expect(
+        binaire.text.endsWith(
+          "\n\nThis is a application/x-subrip file, which this connector cannot read as text. Give the person its link.",
+        ),
+      ).toBe(true);
+      expect(binaire.note).toBeUndefined();
+      expect(binaire.text).not.toContain("PNG");
+      expect(binaire.text).not.toContain("PK");
+    }
+  });
+
+  test("un vrai SRT en Windows-1252 se lit, avec ses accents, la note du codage puis celle des repères", async () => {
+    const lu = await lire(SRT_WINDOWS_1252);
+    expect(lu.isError).toBe(false);
+    expect(lu.text.endsWith(`\n\n${SRT.slice(0, -1)}`)).toBe(true);
+    expect(lu.note).toBe(`${WINDOWS_1252_NOTE}\n${NOTE_REPERES_FICHIER_SRT}`);
+  });
+
+  test("un vrai SRT en UTF-8 avec sa marque d'ordre se lit, sans la marque, avec la note des repères", async () => {
+    const lu = await lire(SRT_BOM);
+    expect(lu.isError).toBe(false);
+    expect(lu.text.endsWith(`\n\n${SRT.slice(0, -1)}`)).toBe(true);
+    expect(lu.text).not.toContain("﻿");
+    expect(lu.note).toBe(NOTE_REPERES_FICHIER_SRT);
   });
 });

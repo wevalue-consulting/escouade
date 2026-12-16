@@ -152,7 +152,7 @@ function isValidUtf8(bytes: Uint8Array): boolean {
  * tabulation, le saut de ligne, le retour chariot et le saut de page ; DEL ; et ceux de C1, que
  * Windows-1252 ne donne qu'aux cinq octets qu'il ne définit pas (0x81, 0x8D, 0x8F, 0x90, 0x9D).
  */
-const NOT_IN_TEXT =
+export const NOT_IN_TEXT =
   // biome-ignore lint/suspicious/noControlCharactersInRegex: ce sont eux qu'on cherche.
   /[\u0000-\u0008\u000b\u000e-\u001f\u007f-\u009f]/;
 
