@@ -571,30 +571,44 @@ async function link(
     challenge.channelId,
     challenge.agentId,
   );
-  if (
-    !scope ||
-    scope.threadId !== challenge.threadId ||
-    !(await deps.store.consumeChallenge(code, challenge.ownerUserId))
-  )
+  // Comme avant : le code d'une conversation qui a changé n'est pas dépensé, il ne sert plus.
+  if (!scope || scope.threadId !== challenge.threadId)
     return {
       text: `That conversation changed. Create a new link code in ${productName()}.`,
     };
   try {
-    await deps.store.bind({
-      ...scope,
-      transport: sender.transport,
-      realm: sender.realm,
-      identity: sender.identity,
-      // Slack delivers a message addressed to a user id into that user's DM with the app.
-      address: sender.identity,
-    });
+    /*
+     * Escouade (#909, septième lot) : le code se dépense dans la transaction du lien. Un refus du
+     * registre le laisse valable : la personne renvoie le même. Avant, il était dépensé avant le
+     * lien, et perdu.
+     */
+    await deps.store.bind(
+      {
+        ...scope,
+        transport: sender.transport,
+        realm: sender.realm,
+        identity: sender.identity,
+        // Slack delivers a message addressed to a user id into that user's DM with the app.
+        address: sender.identity,
+      },
+      undefined,
+      {
+        id: code,
+        ownerUserId: challenge.ownerUserId,
+        refus: `That link code expired, was already used, or is for another app. Create a new one in ${productName()}.`,
+      },
+    );
   } catch (error) {
-    if (error instanceof DeliveryRefusedError) return { text: error.message };
+    if (error instanceof DeliveryRefusedError) {
+      // Un lien refusé (une autre personne, la permission fermée) dépense le code, comme avant.
+      await deps.store.consumeChallenge(code, challenge.ownerUserId);
+      return { text: error.message };
+    }
     // Escouade (#549) : le registre a refusé la trace du lien, qui n'a pas été fait.
     if (error instanceof TraceRefuseeError) {
       journaliserLeRefus(error);
       return {
-        text: `Nothing was linked, because the audit trail couldn't record it. Create a new link code in ${productName()} and try again later.`,
+        text: `Nothing was linked, because the audit trail couldn't record it. Your link code still works: send it again in a moment.`,
       };
     }
     throw error;

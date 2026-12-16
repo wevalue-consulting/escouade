@@ -3763,7 +3763,12 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   défaite et le changement n'a pas lieu. Sont concernés :
   - un collègue IA : le créer, le modifier, le copier, le masquer ou l'afficher, l'épingler ou le
     désépingler (depuis **Collègues IA** comme depuis la barre de gauche), lui donner un jeton de
-    rappel, le reprendre après une pause, choisir ses notifications, le réinitialiser ;
+    rappel, le reprendre après une pause, choisir ses notifications, le réinitialiser (depuis le
+    septième lot de #909, la réinitialisation supprime les conversations de la personne avec lui
+    dans la transaction de sa ligne, `bot.reset`, qui ne compte plus que ce qui est supprimé :
+    refusée, elles restent ; avant, elles étaient supprimées après la ligne. Une conversation que
+    la personne ne peut plus modifier, un ancien groupe en lecture seule, reste sans faire échouer
+    la réinitialisation) ;
   - supprimer une conversation ;
   - une routine : la créer, la modifier, la réactiver, la lancer maintenant ;
   - un suivi qu'un collègue IA planifie (`bot.follow_up_scheduled`) ;
@@ -3773,7 +3778,12 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     un groupe, une ligne de la conversation dit que l'autre collègue IA n'a pas reçu le message :
     les membres la lisent, et le collègue IA qui a parlé la relit à son tour suivant ;
   - relier un compte GitHub ou Slack (`identity.linked`), ou une messagerie Slack, Teams ou SMS
-    (`delivery.linked`) ;
+    (`delivery.linked`). Depuis le septième lot de #909, le code de liaison de Slack ou Teams se
+    dépense dans la transaction du lien : refusé, le lien n'est pas fait, le code reste valable,
+    et Slack ou Teams répond qu'il marche encore. Avant, il était dépensé juste avant le lien, et
+    perdu.
+    La vérification par SMS se dépense de même dans la transaction du lien, mais Twilio a déjà
+    approuvé son code et ne le reprend pas : refusée, la personne recommence la vérification ;
   - un évènement extérieur (webhook, courriel, Slack) qui lance le travail d'un collègue IA
     (`responsibility.triggered`) ;
   - l'accès rendu par l'annuaire (SCIM, `person.reprovisioned`) ;
@@ -3826,7 +3836,21 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     l'édition personnelle donne (`component.function_granted`). Refusé, le composant reste comme
     avant : retenu, sans la fonction, non publié, son brouillon inchangé. Le Banc d'essai le dit ;
     la page d'un composant ne le dit pas encore, et garde l'état d'avant. Avant, le changement
-    restait fait, et la route répondait une erreur.
+    restait fait, et la route répondait une erreur ;
+  - les mots de passe des sites (#909, septième lot) : demander une connexion
+    (`computer.sign_in_requested`, par le collègue IA, ou par un accord qui tape l'identifiant sans
+    demander), enregistrer un identifiant (`password.saved`), donner un accord de connexion
+    (`password.grant_added`). Refusée, la demande n'existe pas, et la réservation de l'accord est
+    rendue : rien n'est tapé. Après une connexion faite, un identifiant ou un accord refusé n'est
+    pas enregistré, et la réponse dit les deux : la personne est connectée, l'identifiant (ou
+    l'accord) ne l'est pas, faute de trace ; le formulaire, qui passe à « Connecté », ne l'affiche
+    pas encore. Avant, le changement restait fait sans sa ligne ;
+  - installer une fiche du catalogue, ou la mettre à jour (#909, septième lot, `bot.created`,
+    `bot.updated`) : ses collègues IA et leurs lignes s'écrivaient déjà dans la même transaction ;
+    refusée, la route répond maintenant `503` au lieu de `500`, et rien n'est installé ni changé.
+    Une fiche qui pose des règles d'équipe, ou une mise à jour qui en ajoute, en retire ou en
+    change (`approval.rule_changed`, écrit par le magasin des validations), n'est pas faite non
+    plus, mais répond encore `500`.
 
   Une route refusée répond `503` avec le code `audit.write_failed` ; la personne lit « Ce
   changement n'a pas été fait : le registre d'audit n'a pas pu l'inscrire. » Un outil répond au
@@ -3873,6 +3897,16 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   dépublier ou supprimer un composant du Banc d'essai (`component.unpublished`) se font même
   registre en panne, et la réponse compte la ligne manquée (`notRecorded`) ; la page ne l'affiche
   pas encore. Avant, ils répondaient une erreur une fois faits.
+  Sur les mots de passe des sites (#909, septième lot), retirer un accord de connexion
+  (`password.grant_removed`), supprimer un identifiant avec ses accords (`password.deleted`) et
+  annuler une demande de connexion (`computer.sign_in_cancelled` : le tour qui attendait reprend)
+  se font même registre en panne ; la réponse compte les lignes manquées (`notRecorded`), que
+  l'écran n'affiche pas encore, et chacune part au journal (`password-audit-write-failed`).
+  Suspendre un accord dont le collègue IA a changé (`password.grant_suspended`) se fait aussi quand
+  le registre refuse cette ligne, qui ne part qu'au journal ; registre tout à fait en panne, la
+  demande de connexion qui provoque la suspension n'est pas ouverte (`503`, plus haut). Avant,
+  registre en panne, retirer un accord ou supprimer un identifiant répondait une erreur une fois
+  fait, et une demande annulée laissait le tour du collègue IA attendre.
   Avant le troisième lot de #909, un registre en panne laissait les Recorders
   enregistrer, et faisait échouer la fin des sessions, le retrait d'une personne et
   l'authentification unique rendue obligatoire ; seule la base qui refuse de finir les connexions
@@ -3907,7 +3941,13 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   par le coffre : rien n'a changé, et la route répond `503`. Un composant refusé à un collègue IA
   (`component.refused`, `component.function_refused`) reste refusé, dans une conversation comme
   dans un tour sans navigateur (une routine) ; avant, registre en panne, la page recevait une
-  erreur, et le collègue IA d'un tour sans navigateur une erreur d'outil (#909).
+  erreur, et le collègue IA d'un tour sans navigateur une erreur d'outil (#909). Ce que le site fait
+  d'une connexion est un constat (#909, septième lot) : une connexion faite
+  (`computer.sign_in_completed`), un code de vérification demandé
+  (`computer.sign_in_code_requested`) ou un identifiant que le site ne prend pas
+  (`computer.sign_in_failed`) gardent leur ligne au mieux. Registre en panne, la connexion reste
+  faite et le tour reprend, et le refus du site reste un refus (`409`) ; avant, la personne recevait
+  une erreur.
 - **L'emploi d'un composant** (#909, sixième lot, choix du pilotage). Une ligne qui dit l'emploi
   d'un composant dans une conversation n'est ni un changement ni un geste d'arrêt. Ses refus sont
   des refus (plus haut). La lecture de données qu'un composant fait pour un collègue IA
@@ -3916,6 +3956,10 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   sont pas affichées, et la route répond `503` avec le code `audit.read_not_recorded`, au lieu de
   `500`. Ce refus du registre ne s'inscrit pas comme une lecture échouée. Une lecture qui a échoué
   (`component.function_failed`) ne rend rien : elle répond toujours `502`, sa ligne au mieux.
+  Depuis le septième lot de #909, sa ligne ne garde que la classe de l'erreur (`errorClass`) et,
+  pour une requête, son code SQLSTATE (`sqlState`), jamais son texte : la plainte de la base peut
+  citer une valeur de la requête. Les lignes écrites avant gardent ce texte jusqu'à leur purge par
+  la durée de conservation.
 - **Les exceptions : la connexion reste au mieux** (#549, décision de Yacine du 10 décembre
   2026). La connexion (`session.signed_in`) et l'accès de secours (`session.break_glass`) se font
   même quand le registre est en panne : un registre en panne ne doit enfermer personne dehors, ni
@@ -3926,10 +3970,13 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   d'une personne par l'annuaire (`person.provisioned`, écrite par Better Auth hors de toute
   transaction d'Escouade) reste au mieux, avec une ligne au journal
   (`scim-provision-audit-write-failed`). D'autres changements écrivent encore leur ligne juste après
-  avoir été validés (#909, en cours), dont l'enregistrement et la mise à jour d'un fournisseur
-  d'identité (que Better Auth valide lui-même) et l'accès d'un collègue IA à une application : un
-  registre en panne y répond par une erreur, mais le changement est fait. Ce qui reste à classer est
-  tenu à jour sur #909.
+  avoir été validés (#909), dont l'enregistrement et la mise à jour d'un fournisseur d'identité (que
+  Better Auth valide lui-même) et l'accès d'un collègue IA à une application : un registre en panne
+  y répond par une erreur, mais le changement est fait. Une fiche du catalogue qui pose des règles
+  d'équipe, ou une mise à jour qui les change, refusée par le registre, n'est pas faite, mais répond
+  encore `500` et non `503`. La prise en main de l'ordinateur d'un collègue IA et le rôle
+  d'administrateur posé par la configuration attendent une décision. Ce qui reste est tenu à jour
+  sur #909.
 - **Export CSV d'une période entière**, depuis **Administration → Registre**, avec les filtres de la
   liste (#549). Le fichier n'a plus de plafond : il part en flux, page après page, et le serveur n'en
   tient jamais plus d'une page ou deux en mémoire ; le navigateur l'écrit sur le disque au fil de
@@ -4244,9 +4291,12 @@ Sans services déclarés, ou avec `OPENBOT_SERVICES=instance`, rien de cela ne c
   est la raison du refus que garde le registre (`reason`, ou la règle qui a refusé), et il peut
   évoquer ce que l'autre personne demandait.
 - **Les branchements (OTel, SIEM) gardent ce qu'ils ont reçu.** Une ligne part vers le collecteur
-  au moment où elle est écrite, telle qu'elle est écrite. Les lignes écrites avant #631 pour un
-  relais, et avant #771 pour une question, y sont donc arrivées avec leur texte : la tâche, la
-  réponse relayée, la raison du relecteur, la question et son pourquoi. Le lecteur du registre ne
+  telle qu'elle est écrite : à son écriture, ou, écrite dans la transaction d'un changement, une
+  fois la transaction validée (#909, septième lot). Une ligne défaite avec son changement ne part
+  plus : avant, le collecteur et l'enregistrement des actions la recevaient quand même. Les lignes
+  écrites avant #631 pour un relais, et avant #771 pour une question, y sont donc arrivées avec leur
+  texte : la tâche, la réponse relayée, la raison du relecteur, la question et son pourquoi. Le
+  lecteur du registre ne
   retire ce texte que de ce qu'Escouade rend (l'API, l'export CSV, l'écran) : Escouade ne peut ni
   reprendre ces lignes ni les effacer chez le collecteur. C'est à l'exploitant de les purger dans
   son SIEM, s'il le faut, selon sa propre politique de rétention. Les lignes écrites depuis n'y
@@ -4514,7 +4564,11 @@ l'identifiant. `computer.sign_in_requested`, `computer.sign_in_code_requested`,
 IA, la demande, le site, la raison qu'il a donnée, la façon de répondre (`typed`, `saved`,
 `takeover`), l'id de l'identifiant enregistré utilisé, l'étape d'un échec (identifiant ou code) et
 son message, nettoyé des secrets. Jamais le nom d'utilisateur, le mot de passe ou le code. Une demande
-échue n'y laisse pas de ligne.
+échue n'y laisse pas de ligne. Registre en panne (#909, septième lot), demander une connexion,
+enregistrer un identifiant ou donner un accord ne se fait pas ; supprimer un identifiant, retirer
+un accord, annuler une demande se font, et la réponse compte la ligne manquée ; un accord se
+suspend même si sa ligne manque ; une connexion faite reste faite
+([Le registre d'audit](#le-registre-daudit)).
 
 **Trois refus avant toute saisie** (`agent-computer/src/sign-in.ts`), déterministes : c'est le contrôle
 contre la page d'hameçonnage.

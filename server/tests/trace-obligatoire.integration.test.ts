@@ -44,6 +44,7 @@ import {
 import {
   createChannelRoutes,
   createChannelStore,
+  supprimerUneConversation,
 } from "../src/channels/routes";
 import { createThreadIdentity } from "../src/channels/thread-identity";
 import { createDatabase } from "../src/db/client";
@@ -461,8 +462,8 @@ describe("le cycle de vie d'un collègue IA (#549)", () => {
           lifecycle,
           reset: createBotReset({
             database,
-            softDeleteChannel: (actor, channelId) =>
-              channelStore.softDelete(actor, channelId),
+            softDeleteChannel: (transaction, actor, channelId) =>
+              supprimerUneConversation(transaction, [], actor, channelId),
           }),
           activity: createActivityStore(database),
           wakeUps: createWakeUpStore(database, { auditStore }),
