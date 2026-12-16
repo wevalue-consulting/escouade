@@ -3721,6 +3721,10 @@ demander votre accord, y compris dans une tâche programmée. Voir le
   l'étape **Enregistrer un brouillon** dans la conversation : elle dit que le brouillon ou le
   brouillon de réponse est dans vos brouillons Outlook, donne le lien pour l'ouvrir, et rappelle
   que rien n'est envoyé (#1543).
+  Si Microsoft 365 coupe la connexion, ne répond pas à temps ou répond par une panne (5xx) pendant
+  l'enregistrement, le brouillon a peut-être été enregistré quand même. Le collègue IA ne le
+  refait pas : il vous demande de regarder d'abord dans vos Brouillons Outlook (#1706). Un refus de
+  Microsoft 365 (droits, trop de demandes, connexion expirée) n'enregistre rien.
 - **Agenda**. Le collègue IA lit votre agenda et propose des créneaux libres pour vous et vos
   collègues. Si Microsoft 365 refuse l’accès à la liste de vos rendez-vous ou si sa lecture
   dépasse 30 secondes, les créneaux restent à vérifier. Pour organiser votre semaine, le
@@ -3750,6 +3754,9 @@ demander votre accord, y compris dans une tâche programmée. Voir le
   **Si le réseau se coupe**, vérifiez votre agenda au retour de la connexion. Un accord
   déjà transmis a pu créer le rendez-vous et envoyer les invitations. Si l'événement existe,
   ne le recréez pas. En cas de doute, vérifiez le résultat dans Outlook avant toute reprise.
+  De même quand Microsoft 365 coupe la connexion, ne répond pas à temps ou répond par une panne
+  (5xx) pendant la création : le collègue IA ne recrée pas l'événement, il relit votre agenda sur
+  ce créneau et vous dit que l'invitation est peut-être partie (#1706).
 
   Quand la carte signale que vous êtes hors ligne, votre choix ne part pas à la reconnexion.
   Si l'événement reste à créer et que votre décision est toujours attendue, relisez le créneau

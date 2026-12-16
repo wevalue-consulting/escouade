@@ -678,7 +678,14 @@ async function graph(
   } = {},
 ): Promise<
   | { ok: true; response: Response; signal: AbortSignal }
-  | { ok: false; message: string; status?: number; signal?: AbortSignal }
+  | {
+      ok: false;
+      message: string;
+      status?: number;
+      signal?: AbortSignal;
+      /** #1706 : une écriture partie dont la réponse s'est perdue, ou en 5xx. */
+      ecriturePeutEtreFaite?: true;
+    }
 > {
   if (!connection.token) {
     return { ok: false, message: "No credential was available for this call." };
@@ -716,6 +723,12 @@ async function graph(
         error instanceof Error && error.name === "TimeoutError"
           ? "Microsoft 365 did not answer in time."
           : `Microsoft 365 could not be reached${reseauDit(error)}`,
+      /*
+       * #1706 : une écriture lancée dont la réponse n'est pas arrivée. Graph a peut-être reçu la
+       * requête entière et écrit (une connexion coupée après l'envoi se lit ici aussi « could not be
+       * reached ») : la dire seulement injoignable faisait recommencer le collègue IA.
+       */
+      ...(options.write ? { ecriturePeutEtreFaite: true as const } : {}),
     };
   }
   if (response.status >= 300 && response.status < 400) {
@@ -764,6 +777,13 @@ async function graph(
       message: detail
         ? `Microsoft 365 refused this request (${statut}): ${detail}`
         : `Microsoft 365 refused this request (${statut}).`,
+      /*
+       * #1706 : une erreur 5xx ne dit pas que rien n'est écrit (un 504 est la réponse perdue d'un
+       * relais). Un 4xx, dont le 429, est un refus : rien n'est écrit.
+       */
+      ...(options.write && response.status >= 500
+        ? { ecriturePeutEtreFaite: true as const }
+        : {}),
     };
   }
   return { ok: true, response, signal };
@@ -815,6 +835,29 @@ async function draftUnconfirmed(response: Response) {
   await response.body?.cancel().catch(() => {});
   return failure(
     "Microsoft 365 n’a pas confirmé l’enregistrement du brouillon. Vérifiez votre boîte avant de réessayer.",
+  );
+}
+
+/**
+ * #1706 : ce qu'une écriture restée sans réponse (délai, connexion coupée, 5xx) ajoute au message,
+ * pour le collègue IA. Graph a peut-être écrit : le brouillon est peut-être enregistré, l'événement
+ * peut-être créé, et Outlook envoie l'invitation dès la création. Sans ces mots, le collègue IA
+ * recommençait, et faisait un second brouillon, ou une seconde invitation reçue par les invités.
+ */
+export const BROUILLON_PEUT_ETRE_ENREGISTRE =
+  "The draft may have been saved all the same. Do not create it again: ask the person to check their Outlook Drafts folder first.";
+export const EVENEMENT_PEUT_ETRE_CREE =
+  "The event may have been created all the same, and Outlook may already have sent the invitation to its attendees. Do not create it again: read the calendar over this time with list_events, and tell the person, before any new attempt.";
+
+/** L'échec d'une écriture de Graph, avec la suite à donner quand elle a peut-être eu lieu (#1706). */
+function echecDEcriture(
+  result: { message: string; ecriturePeutEtreFaite?: true },
+  suite: string,
+): McpCallResult {
+  return failure(
+    result.ecriturePeutEtreFaite
+      ? `${result.message} ${suite}`
+      : result.message,
   );
 }
 
@@ -1499,7 +1542,8 @@ async function appeler(
           write: true,
         },
       );
-      if (!result.ok) return failure(result.message);
+      if (!result.ok)
+        return echecDEcriture(result, BROUILLON_PEUT_ETRE_ENREGISTRE);
       if (result.response.status !== 201)
         return draftUnconfirmed(result.response);
       const draft = await jsonApresEcriture<Message>(result.response);
@@ -1544,7 +1588,8 @@ async function appeler(
       },
       write: true,
     });
-    if (!result.ok) return failure(result.message);
+    if (!result.ok)
+      return echecDEcriture(result, BROUILLON_PEUT_ETRE_ENREGISTRE);
     if (result.response.status !== 201)
       return draftUnconfirmed(result.response);
     const draft = await jsonApresEcriture<Message>(result.response);
@@ -1740,7 +1785,7 @@ async function appeler(
       },
       write: true,
     });
-    if (!result.ok) return failure(result.message);
+    if (!result.ok) return echecDEcriture(result, EVENEMENT_PEUT_ETRE_CREE);
     // #1270. Graph confirme la création par 201. Une autre réponse après
     // le POST peut cacher une écriture. Ne pas inciter à la répéter.
     if (result.response.status !== 201) {
