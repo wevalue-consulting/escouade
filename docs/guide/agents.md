@@ -1374,6 +1374,16 @@ d'agenda refuse l'écriture après votre accord, le collègue IA peut aussi vous
 proposer ce fichier : le bilan indique alors **autorisé · À vérifier dans l'agenda**,
 jamais une création.
 
+Une échéance dont la date est déjà passée n'arrive pas à la carte, dans l'agenda du
+service comme dans Outlook : le collègue IA s'est trompé d'année ou de semaine, ou la
+réunion fixait une date que vous avez déjà dépassée. Il vous le dit et vous demande la
+date à inscrire, sans en choisir une lui-même. Une entrée déjà commencée mais pas
+encore finie reste proposée. Si vous avez autorisé l'entrée et que sa fin est passée
+avant son inscription, elle est refusée aussi, et l'étape le dit. Une échéance déjà
+inscrite n'est jamais refusée pour sa date : l'étape redonne ce qui a été fait. Pour
+garder trace dans votre agenda d'une réunion déjà tenue, inscrivez-la vous-même : le
+collègue IA ne le fait pas (#1658).
+
 Dans la conversation, ouvrez l'étape **Inscrire un rappel dans votre agenda** ou
 **Créer une invitation** pour lire ce que l'agenda a répondu : « Rappel inscrit dans
 votre agenda « travail », puis relu. », avec l'objet, le début, la fin, les invités et
@@ -1404,7 +1414,10 @@ n'a fixé aucune date.
 Pour garder un rappel personnel, si la carte indique un invité, fermez la fenêtre,
 choisissez **Refuser** et confirmez. Demandez dans le même fil « Rappelez-moi la
 remise de la grille le 16 décembre à 11 h 30, heure de Paris, sans invité. »
-Vérifiez la nouvelle proposition avant de l'autoriser.
+Vérifiez la nouvelle proposition avant de l'autoriser. Après le 16 décembre 2026 à
+11 h 30, cette date est passée : la demande est refusée avant la carte, et c'est
+attendu. Demandez alors la même remise à une date à venir, par exemple « demain à
+11 h 30 » (#1669).
 
 ### Retrouver les actions après une coupure
 

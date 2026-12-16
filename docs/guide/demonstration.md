@@ -229,7 +229,10 @@ test, décision D9), le même fil va plus loin. Chaque étape passe par une cart
   montre le parent, le titre, le texte et les accès
   ([Vérifier le texte avant de le déposer dans Docs](agents.md#vérifier-le-texte-avant-de-le-déposer-dans-docs)).
 - **L'échéance dans l'agenda** : « Rappelez-moi la remise de la grille le 16 décembre à 11 h 30,
-  heure de Paris, sans invité. » Vérifiez sur la carte qu'aucun invité n'est indiqué
+  heure de Paris, sans invité. » Après le 16 décembre 2026 à 11 h 30, cette date est passée : la
+  demande est refusée avant la carte, ce qui est attendu (#1658). Demandez alors la même remise à
+  une date à venir, par exemple « demain à 11 h 30 » (#1669). Vérifiez sur la carte qu'aucun invité
+  n'est indiqué
   ([Vérifier une échéance](agents.md#vérifier-une-échéance-dans-lagenda-du-service-ou-dans-outlook)).
 - **Le bilan** : **Bilan des actions**, sous la dernière opération, regroupe ce qui a été autorisé
   ou refusé ([Retrouver les actions après une coupure](agents.md#retrouver-les-actions-après-une-coupure)).

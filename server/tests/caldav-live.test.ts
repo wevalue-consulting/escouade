@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { installerLecteurAgenda } from "../src/plugins/agenda-coffre";
@@ -36,6 +43,13 @@ const environment = {
 };
 const ALICE = "personne-alice";
 let secret = "essai-alice";
+
+/*
+ * #1658 : une entrée dont la fin est passée est refusée avant la carte. Les écritures de ce fichier
+ * sont datées de décembre 2026 : l'horloge du processus est fixée avant elles (Radicale ne la lit pas).
+ */
+beforeAll(() => setSystemTime(new Date("2026-12-14T08:00:00+01:00")));
+afterAll(() => setSystemTime());
 
 async function admin(
   methode: string,
