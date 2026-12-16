@@ -20,8 +20,10 @@ import {
   accountOf,
   callTool,
   creationPeutEtreFaite,
+  documentALaCorbeille,
   documentIdSegment,
   documentTitle,
+  LECTURE_FERMEE_A_L_API,
   MAX_DOCS_RESPONSE_CHARS,
   markdownFileName,
   readBeforeApproval,
@@ -2466,4 +2468,121 @@ test("#1439 : Docs répond à la création sans identifiant, la phrase ne change
   } finally {
     globalThis.fetch = real;
   }
+});
+
+/**
+ * Escouade (#1707) : une lecture que Docs refuse (403) a trois causes dans Docs v6.1.1. Le document
+ * est à la corbeille et la personne en est propriétaire (`formatted_content` lui est fermé, pas
+ * `retrieve`) ; l'instance n'ouvre pas `formatted_content` à son API externe (absente des actions
+ * par défaut) ; ou la personne n'a pas accès au document. `retrieve`, ouverte par défaut, les
+ * départage : le collègue IA dit la bonne chose à la personne.
+ */
+describe("#1707 · une lecture refusée dit pourquoi", () => {
+  const A_LA_CORBEILLE = "cccccccc-1111-4111-8111-cccccccccccc";
+  const SOUS_LA_CORBEILLE = "cccccccc-2222-4222-8222-cccccccccccc";
+  const OUVERT = "cccccccc-3333-4333-8333-cccccccccccc";
+  const corbeille = startFakeLaSuite({
+    documents: [
+      {
+        id: A_LA_CORBEILLE,
+        title: "Compte rendu supprimé",
+        content: "Texte à la corbeille.",
+        readers: ["alice", "bruno"],
+        editors: ["alice"],
+        deletedAt: "2026-12-14T16:05:00Z",
+      },
+      {
+        id: SOUS_LA_CORBEILLE,
+        title: "Annexe du compte rendu supprimé",
+        content: "Annexe à la corbeille.",
+        readers: ["alice"],
+        editors: ["alice"],
+        parentId: A_LA_CORBEILLE,
+      },
+      {
+        id: OUVERT,
+        title: "Note ouverte",
+        content: "Texte ouvert.",
+        readers: ["alice"],
+        editors: ["alice"],
+      },
+    ],
+  });
+  const environnement = corbeille.environment();
+  const lire = (personne: string, documentId: string) =>
+    callTool(
+      {
+        url: corbeille.docsApiUrl,
+        token: corbeille.issueAccessToken(personne),
+      },
+      "read_document",
+      { documentId },
+      environnement,
+    );
+  const cheminsDepuis = (avant: number) =>
+    corbeille.requests.slice(avant).map((request) => request.path);
+  afterAll(() => {
+    corbeille.stop();
+    expect(corbeille.forbiddenRequests).toEqual([]);
+  });
+
+  test("à la corbeille, sa propriétaire lit qu'il faut le restaurer dans Docs, et rien de son texte", async () => {
+    for (const id of [A_LA_CORBEILLE, SOUS_LA_CORBEILLE]) {
+      const avant = corbeille.requests.length;
+      const result = await lire("alice", id);
+      expect(result.isError).toBe(true);
+      expect(result.text).toBe(documentALaCorbeille("2026-12-14T16:05:00Z"));
+      expect(result.text).not.toContain("EXTERNAL_API");
+      expect(cheminsDepuis(avant)).toEqual([
+        `/external_api/v1.0/documents/${id}/formatted-content/`,
+        `/external_api/v1.0/documents/${id}/`,
+      ]);
+    }
+  });
+
+  test("à la corbeille, une autre personne lit qu'il n'existe pas pour elle, sans seconde requête", async () => {
+    const avant = corbeille.requests.length;
+    const result = await lire("bruno", A_LA_CORBEILLE);
+    expect(result.isError).toBe(true);
+    expect(result.text).toBe(
+      "Docs has no document with this id that the person can open.",
+    );
+    expect(cheminsDepuis(avant)).toHaveLength(1);
+  });
+
+  test("la lecture fermée à l'API externe : la personne y a accès, seul l'administrateur de Docs y peut quelque chose", async () => {
+    corbeille.setFormattedContentOpen(false);
+    try {
+      const result = await lire("alice", OUVERT);
+      expect(result.isError).toBe(true);
+      expect(result.text).toBe(LECTURE_FERMEE_A_L_API);
+      expect(result.text).not.toContain("Texte ouvert.");
+      // Sans accès, la lecture fermée ne se départage pas : la phrase d'avant, avec ses deux causes.
+      const sansAcces = await lire("bruno", OUVERT);
+      expect(sansAcces.text).toBe(
+        "Docs refused this request (403): You do not have permission to perform this action. Either the person cannot do this on this document, or the Docs instance does not open this action to its external API (EXTERNAL_API).",
+      );
+    } finally {
+      corbeille.setFormattedContentOpen(true);
+    }
+  });
+
+  test("sans accès au document, la phrase d'avant", async () => {
+    const avant = corbeille.requests.length;
+    const result = await lire("bruno", OUVERT);
+    expect(result.text).toBe(
+      "Docs refused this request (403): You do not have permission to perform this action. Either the person cannot do this on this document, or the Docs instance does not open this action to its external API (EXTERNAL_API).",
+    );
+    expect(cheminsDepuis(avant)).toHaveLength(2);
+  });
+
+  test("une date de corbeille qui n'en est pas une n'est pas recopiée", () => {
+    expect(documentALaCorbeille("2026-12-14T16:05:00Z")).toContain(
+      "on 2026-12-14",
+    );
+    for (const autre of ["", "hier [ici](https://x.test)", 12]) {
+      expect(documentALaCorbeille(autre)).toBe(documentALaCorbeille(null));
+      expect(documentALaCorbeille(autre)).not.toContain(" on ");
+    }
+  });
 });

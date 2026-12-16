@@ -3435,6 +3435,14 @@ connexion est refusée ; déconnectez son compte, puis connectez de nouveau Docs
   de tableau ou un titre n'est pas coupé. Le collègue IA sait combien de caractères il a lus et s'il
   reste une suite. Pour un long document, demandez « Lisez la Note de cadrage en entier, jusqu'au
   relevé des décisions. »
+- **Lecture refusée** (#1707) : quand Docs refuse de donner le texte d'un document, le collègue IA
+  vérifie pourquoi avant de vous répondre. Si le document est dans votre corbeille de Docs, il vous
+  le dit, avec la date de suppression : restaurez-le depuis la corbeille de Docs pour qu'il le lise.
+  Il ne cherche pas de copie et ne le recrée pas. Si vous pouvez ouvrir le document mais que votre
+  instance de Docs ne permet pas encore à Escouade d'en lire le contenu, il vous le dit aussi :
+  vos droits n'y sont pour rien, et seul l'administrateur de Docs peut l'ouvrir, pour tous les
+  documents (voir « Brancher Docs » dans le guide des administrateurs). Sinon, vérifiez vos droits
+  sur le document dans Docs, ou demandez à la personne qui l'a créé de vous le partager.
 - **Longues listes** (#1539) : une liste de Docs se lit par pages de 25 documents. Quand elle en
   compte davantage, le collègue IA sait qu'il n'en a lu qu'une partie et lit la page suivante, sans
   conclure qu'un document manque. Docs range les sous-pages de la plus ancienne à la plus récente :

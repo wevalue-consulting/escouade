@@ -620,6 +620,28 @@ const MUTANTS: Mutant[] = [
     to: "    { body: { title } },",
     suite: "tests/arret-des-connecteurs.test.ts",
   },
+  // #1707 : une lecture refusée (403) dit pourquoi, sans rien deviner.
+  {
+    name: "un 403 de lecture n'est pas départagé : la corbeille se lit comme un refus à deux causes",
+    file: DOCS,
+    from: "        result.status === 403\n          ? await pourquoiLectureRefusee(",
+    to: "        result.status === 0\n          ? await pourquoiLectureRefusee(",
+    suite: TRANSPORT_SUITE,
+  },
+  {
+    name: "un document à la corbeille se dit lecture fermée par l'instance",
+    file: DOCS,
+    from: "    return documentALaCorbeille(corbeille);",
+    to: "    return LECTURE_FERMEE_A_L_API;",
+    suite: TRANSPORT_SUITE,
+  },
+  {
+    name: "un document que la personne n'ouvre pas se dit lecture fermée par l'instance",
+    file: DOCS,
+    from: '  if (!lu.ok || lu.body === null || typeof lu.body !== "object") return said;',
+    to: '  if (!lu.ok || lu.body === null || typeof lu.body !== "object")\n    return LECTURE_FERMEE_A_L_API;',
+    suite: TRANSPORT_SUITE,
+  },
 ];
 
 /**
