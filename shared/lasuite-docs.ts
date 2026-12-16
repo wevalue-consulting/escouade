@@ -83,6 +83,60 @@ export const CREATION_SANS_IDENTIFIANT =
   "Docs answered without the new document's id.";
 
 /**
+ * #1417, #1666 : une écriture partie vers Docs dont la réponse n'est pas arrivée. Le serveur écrit
+ * l'une des ouvertures, puis où chercher : les documents récents à la racine, les enfants du parent
+ * sous un parent (son identifiant entre `debut` et `fin`). Le document a peut-être été créé.
+ */
+export const REPONSE_PERDUE = {
+  delai: "Docs did not answer in time.",
+  finDeReponse: "Docs did not finish its answer in time.",
+  coupee: "The connection to Docs was lost while reading its answer.",
+  /** Suivie du message du réseau (`reseauDit`), qui n'est montré qu'au collègue IA. */
+  injoignable: "Docs could not be reached",
+} as const;
+export const CREATION_PEUT_ETRE_FAITE = {
+  racine:
+    "If this was a creation, list the recent documents before trying again: it may have been created.",
+  parent: {
+    debut:
+      "If this was a creation, list the documents under its parent (list_child_documents with documentId ",
+    fin: ") before trying again: it may have been created.",
+  },
+} as const;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * #1666 : où chercher une création restée sans réponse, si `texte` est exactement l'une des phrases
+ * du serveur ; undefined sinon. La partie variable (message du réseau, identifiant du parent) n'est
+ * que vérifiée, jamais rendue.
+ */
+export function creationSansReponse(
+  texte: string,
+): "racine" | "parent" | undefined {
+  const coupe = texte.lastIndexOf(" If this was a creation, ");
+  if (coupe <= 0) return;
+  const ouverture = texte.slice(0, coupe);
+  const suite = texte.slice(coupe + 1);
+  const connue =
+    ouverture === REPONSE_PERDUE.delai ||
+    ouverture === REPONSE_PERDUE.finDeReponse ||
+    ouverture === REPONSE_PERDUE.coupee ||
+    ouverture === `${REPONSE_PERDUE.injoignable}.` ||
+    (ouverture.startsWith(`${REPONSE_PERDUE.injoignable}: `) &&
+      /[.!?]$/.test(ouverture) &&
+      !/[\r\n]/.test(ouverture));
+  if (!connue) return;
+  if (suite === CREATION_PEUT_ETRE_FAITE.racine) return "racine";
+  const { debut, fin } = CREATION_PEUT_ETRE_FAITE.parent;
+  if (
+    encadree(suite, CREATION_PEUT_ETRE_FAITE.parent) &&
+    UUID.test(suite.slice(debut.length, suite.length - fin.length))
+  )
+    return "parent";
+}
+
+/**
  * #1416 : à la reprise d'une création validée sous un parent, qui peut lire ce parent n'est plus ce
  * que la carte a montré. Rien n'est créé. En français pour le collègue IA comme pour la personne,
  * comme les motifs d'un dépôt dans Fichiers (`shared/lasuite-drive.ts`) ; le serveur l'envoie dans

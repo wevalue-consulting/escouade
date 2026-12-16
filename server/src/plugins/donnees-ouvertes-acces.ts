@@ -160,6 +160,13 @@ export type Lecture =
       agregationRefusee?: true;
       /** La requête n'est pas partie, ou a été coupée, parce que le tour est arrêté. */
       arretee?: true;
+      /**
+       * Escouade (#1602) : la requête n'est pas partie, faute de place sous les plafonds avant la
+       * limite donnée. Pour un calcul, c'est sa borne de durée, pas data.gouv.fr.
+       */
+      sansPlace?: true;
+      /** Escouade (#1602) : la réponse dépasse `MAX_OCTETS`, la borne de lecture d'Escouade. */
+      tropGrosse?: true;
     };
 
 /** Les octets de la réponse, lus sans dépasser `MAX_OCTETS`, ou null s'ils les dépassent. */
@@ -243,6 +250,7 @@ async function envoyer(
       ? { ok: false, raison: "Arrêté avant de partir.", arretee: true }
       : {
           ok: false,
+          sansPlace: true,
           raison:
             "Trop d'appels à data.gouv.fr en même temps sur ce déploiement : rien n'est parti. Réessayer dans quelques secondes.",
         };
@@ -364,6 +372,7 @@ export async function lireJson(
   if (texte === null)
     return {
       ok: false,
+      tropGrosse: true,
       raison:
         "La réponse de data.gouv.fr dépasse 2 Mo : elle a été laissée de côté. Demander moins (un filtre, moins de colonnes).",
     };

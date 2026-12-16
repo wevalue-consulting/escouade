@@ -35,6 +35,13 @@
  *   la retirer avec ses comptes reliés, retirer un fournisseur d'identité (par l'écran comme par la
  *   bibliothèque) et délier son propre compte sont des gestes d'arrêt ; les lignes manquées du
  *   retrait d'une personne sont comptées à l'administrateur (`notRecorded`).
+ * - **Recorders** (#909, troisième lot) : connecter un Recorder, avec la connexion qu'il remplace,
+ *   est un changement, écrit avec sa trace sur la transaction de la connexion, et un refus répond
+ *   503 ; finir une connexion (la déconnecter, la fin de la connexion de la personne à OpenBot, le
+ *   balayage des connexions arrivées au bout) est un geste d'arrêt, ses lignes manquées comptées
+ *   jusqu'au retrait de la personne (`notRecorded`). Le refus de la connexion du navigateur d'une
+ *   personne (`browser/routes.ts`) est tenu par `browser-routes.integration.test.ts`, que ce banc
+ *   ne lance pas : il demande un ordinateur réel.
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-trace-obligatoire.ts        # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-trace-obligatoire.ts 1 4    # seulement ces numéros
@@ -61,6 +68,10 @@ const PERSONNES =
   "server/tests/trace-obligatoire-personnes.integration.test.ts";
 const RETRAIT_DES_LIENS = "server/tests/identity-retire.integration.test.ts";
 const FOURNISSEURS = "server/tests/identity-provider-audit.test.ts";
+const RECORDERS =
+  "server/tests/trace-obligatoire-recorders.integration.test.ts";
+const NAVIGATEUR_DU_COLLEGUE_TESTS =
+  "server/tests/bot-browser-routes.integration.test.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
 const NEEDS_DATABASE = new Set([
@@ -69,6 +80,8 @@ const NEEDS_DATABASE = new Set([
   ADMINISTRATION,
   PERSONNES,
   RETRAIT_DES_LIENS,
+  RECORDERS,
+  NAVIGATEUR_DU_COLLEGUE_TESTS,
 ]);
 
 // Les fichiers mutés.
@@ -104,6 +117,10 @@ const MAGASIN_DES_PERSONNES = "server/src/people/store.ts";
 const APP = "server/src/app.ts";
 const LIENS = "server/src/identity/routes.ts";
 const RETRAIT_DES_LIENS_SOURCE = "server/src/identity/retire.ts";
+const CONNEXIONS_DU_RECORDER = "server/src/recorder/connections.ts";
+const SORTIE_DES_RECORDERS = "server/src/recorder/sign-out.ts";
+const ROUTES_DU_RECORDER = "server/src/recorder/routes.ts";
+const NAVIGATEUR_DU_COLLEGUE = "server/src/browser/bot-browser.ts";
 
 /** Le passage qui écrit au journal une ligne manquée, dans les deux fichiers de routes. */
 const AU_MIEUX =
@@ -765,6 +782,103 @@ const MUTANTS: Mutant[] = [
     from: "            : 0) + ligneManquee;\n",
     to: "            : 0);\n",
     suites: [PERSONNES],
+  },
+  // Recorders (#909, troisième lot).
+  {
+    name: "déconnecter un Recorder attend le registre",
+    group: "Recorders",
+    file: CONNEXIONS_DU_RECORDER,
+    from: "        .returning(ended);\n      await auditRevoked(revoked, reason, ending);\n      return revoked.length > 0;",
+    to: "        .returning(ended);\n      for (const connection of revoked)\n        await auditFor?.(database).insert(revokedRow(connection, reason, ending));\n      return revoked.length > 0;",
+    suites: [RECORDERS],
+  },
+  {
+    name: "la fin de la connexion d'une personne à OpenBot attend le registre pour finir ses Recorders",
+    group: "Recorders",
+    file: CONNEXIONS_DU_RECORDER,
+    from: "      const notRecorded = await auditRevoked(revoked, reason, ending);",
+    to: "      for (const connection of revoked)\n        await auditFor?.(database).insert(revokedRow(connection, reason, ending));\n      const notRecorded = 0;",
+    suites: [RECORDERS],
+  },
+  {
+    name: "le balayage des connexions arrivées au bout attend le registre",
+    group: "Recorders",
+    file: CONNEXIONS_DU_RECORDER,
+    from: '      await auditRevoked(expired, "expired");',
+    to: '      for (const connection of expired)\n        await auditFor?.(database).insert(revokedRow(connection, "expired"));',
+    suites: [RECORDERS],
+  },
+  {
+    name: "les lignes manquées de la fin d'un Recorder ne sont pas comptées",
+    group: "Recorders",
+    file: CONNEXIONS_DU_RECORDER,
+    from: "        notRecorded += 1;\n    return notRecorded;",
+    to: "        void notRecorded;\n    return notRecorded;",
+    suites: [RECORDERS],
+  },
+  {
+    name: "la fin des Recorders d'une personne perd le compte de leurs lignes manquées",
+    group: "Recorders",
+    file: SORTIE_DES_RECORDERS,
+    from: "        return notRecorded ? { notRecorded } : {};",
+    to: "        return {};",
+    suites: [RECORDERS],
+  },
+  {
+    name: "le retrait d'une personne perd le compte des lignes manquées de ses Recorders",
+    group: "Recorders",
+    file: RETRAIT_DES_LIENS_SOURCE,
+    from: "      notRecorded += recorders.notRecorded ?? 0;\n",
+    to: "      void recorders;\n",
+    suites: [RECORDERS],
+  },
+  {
+    name: "connecter un Recorder n'écrit pas sa trace",
+    group: "Recorders",
+    file: CONNEXIONS_DU_RECORDER,
+    from: "        await inscriptions(registre, () => [",
+    to: "        await inscriptions(undefined, () => [",
+    suites: [RECORDERS],
+  },
+  {
+    name: "la trace d'une connexion s'écrit hors de sa transaction",
+    group: "Recorders",
+    file: CONNEXIONS_DU_RECORDER,
+    from: "        const registre = auditFor?.(transaction as unknown as Database);",
+    to: "        const horsTransaction = auditFor?.(database);\n        const registre = horsTransaction && { insert: (event: AuditEventInput) => horsTransaction.insert(event) };",
+    suites: [RECORDERS],
+  },
+  {
+    name: "une connexion se fait sans attendre sa trace",
+    group: "Recorders",
+    file: CONNEXIONS_DU_RECORDER,
+    from: "        ])(transaction, undefined);\n        return {",
+    to: "        ])(transaction, undefined).catch(() => {});\n        return {",
+    suites: [RECORDERS],
+  },
+  {
+    name: "la connexion remplacée par la même copie passe pour un arrêt, sans sa trace",
+    group: "Recorders",
+    file: CONNEXIONS_DU_RECORDER,
+    from: '          ...replaced.map((older) => revokedRow(older, "replaced")),\n        ])(transaction, undefined);',
+    to: '        ])(transaction, undefined);\n        await auditRevoked(replaced, "replaced");',
+    suites: [RECORDERS],
+  },
+  {
+    name: "un refus du registre à la connexion du Recorder répond 500",
+    group: "Recorders",
+    file: ROUTES_DU_RECORDER,
+    from: '      const refus = refusSansTrace(context, error);\n      if (refus) return refus;\n      console.error(\n        JSON.stringify({\n          type: "recorder-connect-failed",',
+    to: '      console.error(\n        JSON.stringify({\n          type: "recorder-connect-failed",',
+    suites: [RECORDERS],
+  },
+  {
+    name: "un refus du registre à la connexion du navigateur d'un collègue IA répond 500",
+    group: "Recorders",
+    file: NAVIGATEUR_DU_COLLEGUE,
+    from: '      const refus = reponseSansTrace(error);\n      if (refus) return refus;\n      console.error(\n        JSON.stringify({\n          type: "bot-browser-connect-failed",',
+    to: '      console.error(\n        JSON.stringify({\n          type: "bot-browser-connect-failed",',
+    suites: [NAVIGATEUR_DU_COLLEGUE_TESTS],
   },
 ];
 

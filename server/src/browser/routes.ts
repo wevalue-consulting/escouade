@@ -43,6 +43,7 @@ import type { AppVariables, AuthenticatedActor } from "../auth/guards";
 import { type SeatAddress, seatHeaders } from "../computer/client";
 import { checkComputerAddress } from "../computer/target";
 import { reasonWithoutStatement } from "../db/query-failure";
+import { reponseSansTrace } from "../trace-obligatoire";
 import { recorderAudit } from "../recorder/connected";
 import type { ReportingConnection } from "../recorder/connections";
 import type { RecorderExtensionDeps } from "../recorder/wiring";
@@ -1298,7 +1299,12 @@ export function createBrowserRoutes(deps: BrowserRouteDeps) {
         installId: personBrowserInstallId(computerId),
       });
     } catch (error) {
-      // The connection and its row are written together (recorder/connections.ts), so neither was.
+      /*
+       * The connection and its row are written together (recorder/connections.ts), so neither was.
+       * Escouade (#909) : un refus du registre répond 503 `audit.write_failed`, toute autre panne 500.
+       */
+      const refus = reponseSansTrace(error);
+      if (refus) return { ok: false, response: refus };
       console.error(
         JSON.stringify({
           type: "browser-connect-failed",
@@ -1546,7 +1552,10 @@ export function createBrowserRoutes(deps: BrowserRouteDeps) {
             "cleared",
           );
     } catch (error) {
-      // Not ended without its row (the two are one transaction): it stands, and clearing again ends it.
+      /*
+       * The database refused to end it: it stands, and clearing again ends it. Escouade (#909) : its
+       * row no longer holds it back, written after, au mieux (recorder/connections.ts).
+       */
       console.error(
         JSON.stringify({
           type: "browser-cleared-connection-not-revoked",

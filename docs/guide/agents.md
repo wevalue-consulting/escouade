@@ -390,6 +390,16 @@ deux fois dans la conversation. Une réponse à moitié écrite est remplacée p
 bouton se prend au clavier ; après le clic, le curseur revient dans la zone de saisie. Il reste
 là si la nouvelle tentative échoue aussi.
 
+Après l'échec, vos mots reviennent aussi dans la zone de saisie, pièces jointes comprises. Si vous
+cliquez sur **Réessayer** sans les avoir changés, la zone de saisie est vidée quand la relance part :
+la demande est déjà dans la conversation, et Envoyer ne la fait plus partir une seconde fois (#1626).
+Si vous les avez modifiés ou complétés, ils restent, pour que vous décidiez de leur sort. Sans clic
+sur **Réessayer**, ou quand il ne relance rien (plus bas), ils restent aussi : vous pouvez les
+renvoyer. Seul **Réessayer** sous l'échec de cette demande vide la zone de saisie : un message
+refusé avant même de partir (par exemple parce que le nouveau modèle choisi n'a pas pu être
+enregistré) garde ses mots, même si vous cliquez ensuite sur **Réessayer** sous une réponse
+précédente.
+
 **Réessayer n'est pas proposé quand le collègue IA a déjà agi** pendant ce tour : une page ouverte
 dans le navigateur, une écriture dans une application, une commande sur son ordinateur. La relance
 repartirait de votre demande sans trace de ce qu'il a fait, et pourrait le refaire, par exemple
@@ -682,6 +692,32 @@ numéro de chaque page lue sans texte, et il sait que son contenu n'a pas été 
 dire, au lieu de la prendre pour une page blanche (#1591). Il en va de même d'un PDF lu dans
 OneDrive, SharePoint, Fichiers ou la messagerie. Pour que la page soit lue, joignez la version
 d'origine, ou, sur une instance où l'OCR est activé, cette page seule enregistrée en PDF.
+
+**Un tableau, une page en colonnes** (un ordre du jour avec son point, son responsable et sa durée) :
+le collègue IA lit le tableau rangée par rangée, une ligne par rangée, chaque case séparée de la
+suivante par une tabulation, et non plus par une espace comme deux mots (#1592). Il reçoit ainsi
+« Budget 2027 », « Mme Durand » et « 30 min » en trois cases, et sait que « 2027 » appartient au
+point et non au responsable.
+Deux colonnes se séparent de même, mais seulement quand le logiciel qui a fait le PDF écrit la page
+ligne à ligne, d'une colonne à l'autre. Beaucoup l'écrivent colonne après colonne (un navigateur
+qui imprime une page en colonnes, par exemple) : la page se lit alors une colonne puis l'autre,
+comme avant, sans tabulation. Le texte courant, un paragraphe justifié compris, se lit comme avant.
+Ce n'est pas un vrai repérage des tableaux, qui reste hors de portée : le serveur ne regarde que le
+blanc entre deux morceaux d'une même ligne, mesuré sur la page, et le change en tabulation quand il
+dépasse la taille du texte. Quand la ligne change de taille (des petites capitales, un renvoi en
+petit corps, suivis du texte courant), il compte la plus grande des deux : un blanc justifié
+ordinaire y reste une espace (#1660). D'où ses limites :
+
+- une case vide ne se voit pas : la rangée a une case de moins, et les suivantes semblent décalées ;
+- une case écrite sur plusieurs lignes se lit ligne par ligne, mêlée aux cases voisines ;
+- deux cases que moins que la taille du texte sépare (une case pleine jusqu'à son bord) restent
+  séparées d'une espace, et une ligne justifiée très étirée (deux longs mots sur une ligne) peut, à
+  l'inverse, recevoir une tabulation ;
+- les traits et les couleurs du tableau ne sont pas lus, ni le texte qu'en tire l'OCR d'un PDF
+  scanné.
+
+Si la réponse du collègue IA mélange deux cases, joignez la version d'origine (un document Word,
+OpenDocument ou un tableur exporté en CSV), ou recopiez le tableau dans votre message.
 
 Un fichier est reconnu à son contenu, pas à son nom. Une image renommée en `.pdf` est lue comme une
 image ; tout autre fichier renommé en `.pdf`, un fichier texte compris, est refusé (« n'est pas un
@@ -1377,6 +1413,12 @@ Si le lien manque, cherchez le titre dans Docs, y compris avec la terminaison
 `.md`. Le document peut exister même si Docs n'a pas pu le renommer.
 **Ne relancez pas le dépôt** pour obtenir le lien ou corriger le titre.
 
+Si vous avez aussi demandé une copie dans Fichiers, le bilan lui donne sa propre ligne :
+**Fichiers · Fichier déposé**, **Dépôt refusé**, **En attente de validation** ou **À vérifier**.
+Lisez-la séparément de celle de Docs : un refus de la copie ne retire pas le document créé
+(voir « Le compte rendu est dans Docs, la copie manque dans Fichiers »). Sélectionnez la ligne
+pour revenir à la carte de Fichiers et, une fois le fichier déposé, à son lien.
+
 Le refus concerne ici uniquement la création dans l'agenda. Si le serveur a
 accepté le courriel, vérifiez sa réception dans la boîte prévue. En cas de doute
 sur une opération, consultez directement l'application concernée.
@@ -1413,7 +1455,7 @@ et, dans Docs, les droits de lecture des destinataires avant tout envoi. Si vous
 **Brouillon à vérifier**, consultez ce dossier avant de renouveler la demande.
 
 Après la lecture d’une transcription dans Docs ou l’envoi d’un fichier SRT ou VTT,
-le bilan regroupe les créations dans Docs,
+le bilan regroupe les créations dans Docs, les copies déposées dans Fichiers (#1653),
 les brouillons de courriel, les envois directs par Messagerie et les créations
 dans Outlook ou dans l'agenda du service. Il couvre les opérations visibles rattachées à vos
 validations disponibles. Plusieurs réunions
@@ -1681,7 +1723,7 @@ Pour un document Word ou OpenDocument, remplacez la page par la partie :
 | Un document ou un classeur Word, Excel ou OpenDocument joint | 8 Mo et 120 000 caractères |
 | Un PDF lu dans OneDrive, SharePoint ou Fichiers | 8 Mo, 300 pages et environ 19 000 caractères, soit de 5 à 10 pages pleines |
 | Un fichier texte lu dans OneDrive, SharePoint, Fichiers ou Google Drive | environ 20 000 caractères par lecture, avec reprise à la ligne suivante |
-| Un document lu dans Docs de La Suite | environ 20 000 caractères. Une transcription Visio ou Transcripts se lit en plusieurs fois, sans répéter ni sauter de passage |
+| Un document lu dans Docs de La Suite | environ 20 000 caractères par lecture. Un document plus long se lit en plusieurs fois, bout à bout, sans répéter ni sauter de texte ; une transcription Visio ou Transcripts, sans répéter ni sauter de passage |
 | Un document ou un classeur Word, Excel ou OpenDocument lu dans OneDrive, SharePoint, Fichiers ou Google Drive | 8 Mo et environ 19 000 caractères par lecture. Un document ou une présentation se lit en plusieurs fois, jusqu'à 120 000 caractères, sans répéter ni sauter de texte ; un classeur aussi, sans plafond |
 
 - **Au-delà, la lecture s'arrête**, et le collègue IA sait où : sa synthèse ne couvre que ce qu'il a
@@ -3208,7 +3250,10 @@ les plus peuplées de Bretagne, avec la source. »
   utiles, 50 lignes par page. Il compte, somme ou fait une moyenne par groupe (« le total par
   région ») : data.gouv.fr fait le calcul quand il le peut. Sinon, Escouade lit jusqu'à 5 000 lignes
   et l'écrit (« Calculé par Escouade sur 4 200 lignes lues sur 4 200 »). Un « Résultat PARTIEL » dit
-  que tout n'a pas été lu : demandez-lui d'ajouter un filtre, une région ou une année par exemple.
+  que tout n'a pas été lu, et pourquoi (#1602). Arrêté par les bornes (5 000 lignes, 50 secondes) :
+  demandez-lui d'ajouter un filtre, une région ou une année par exemple. Arrêté par data.gouv.fr, une
+  page suivante d'une autre forme ou une erreur avec son code (« data.gouv.fr n'a pas rendu la page 2
+  (code 503) ») : un filtre n'y change rien, réessayez plus tard.
   Pour une colonne de texte (un type d'établissement, une région), la description donne quelques
   valeurs lues dans les premières lignes, telles que le tableau les écrit (#1633) : un filtre exact
   se lit à la lettre, et « École » ne retient aucune ligne d'un tableau qui écrit « Ecole ». Un
@@ -3304,6 +3349,12 @@ connexion est refusée ; déconnectez son compte, puis connectez de nouveau Docs
   le parent à vérifier. Vous pouvez demander « Consultez les sous-pages de la Note de cadrage
   et ouvrez Annexe budgétaire. » Si Docs refuse l'accès au parent, vérifiez vos droits.
   Dans les deux cas, évitez de recréer le document.
+- **Longs documents** (#1616) : un document de Docs se lit par parts d'environ 20 000 caractères
+  (six à huit pages). Un compte rendu ou un ordre du jour plus long se lit en plusieurs fois, chaque
+  part reprenant là où la précédente s'est arrêtée, en fin de ligne quand c'est possible : une ligne
+  de tableau ou un titre n'est pas coupé. Le collègue IA sait combien de caractères il a lus et s'il
+  reste une suite. Pour un long document, demandez « Lisez la Note de cadrage en entier, jusqu'au
+  relevé des décisions. »
 - **Longues listes** (#1539) : une liste de Docs se lit par pages de 25 documents. Quand elle en
   compte davantage, le collègue IA sait qu'il n'en a lu qu'une partie et lit la page suivante, sans
   conclure qu'un document manque. Docs range les sous-pages de la plus ancienne à la plus récente :
@@ -3347,7 +3398,9 @@ connexion est refusée ; déconnectez son compte, puis connectez de nouveau Docs
   Vérifiez dans Docs avant de redemander : le document peut déjà exister. Créé avec un contenu, il
   peut porter un titre provisoire, le nom de son fichier, qui finit par `.md`. Créé sous un parent,
   il est parmi les sous-pages de ce parent, pas dans les documents récents. Renommez-le dans Docs
-  plutôt que d'en créer un second.
+  plutôt que d'en créer un second. Si la réponse de Docs n'arrive pas (délai dépassé, réponse
+  coupée, Docs injoignable), la ligne **Création à vérifier** le dit en français et dit où chercher :
+  parmi vos documents récents, ou parmi les sous-pages du document parent (#1666).
 - **Pas de second document au même titre** (#1413) : si un document porte déjà ce titre là où le
   nouveau serait créé (sous le même parent, ou à votre racine parmi les documents que vous y avez
   créés), aucune carte n'est présentée et rien n'est créé. Le collègue IA vous donne le lien du
@@ -3520,8 +3573,8 @@ Dépliées, les lignes de Docs et de Fichiers se lisent en français (#1414) :
   dépôt que votre déploiement n'a pas ouvert, que seul un administrateur peut ouvrir.
 - **Document non créé** dit aussi que votre instance de Docs refuse un contenu à la création
   (#1439) : prévenez la personne qui administre Docs. **Création à vérifier** dit que Docs a
-  répondu sans l'identifiant du document : il a peut-être été créé, vérifiez dans Docs avant de
-  le redemander.
+  répondu sans l'identifiant du document, ou que sa réponse n'est pas arrivée (#1666) : il a
+  peut-être été créé, vérifiez dans Docs avant de le redemander.
 - **Bloqué : Créer un document**, quand vous avez demandé le document et sa copie dans Fichiers
   dans un même message : la carte de Fichiers est arrivée la première, et la création s'est
   arrêtée avant d'avoir sa propre carte. Le détail dit que rien n'a été écrit dans Docs. Répondez
@@ -3815,7 +3868,15 @@ vous lui parlez : une tâche programmée lancée sans vous ne l'ouvre pas.
   les résumer. Un message lu par lui n'est pas marqué comme lu. Un courriel écrit seulement en
   HTML, même accompagné d'une pièce jointe ou d'un logo dans la signature, est lu par son texte,
   sans la mise en forme (#1588). Si ce HTML ne peut pas être converti en texte, le collègue IA le
-  sait et ne prend pas le message pour un courriel vide. Il nomme et numérote les pièces
+  sait et ne prend pas le message pour un courriel vide. Le texte qu'un courriel HTML vous cache
+  (un passage masqué ou rendu invisible par sa mise en forme, ou marqué comme caché) n'est pas lu
+  non plus : votre messagerie ne vous le montre pas, et un expéditeur pourrait s'en servir pour
+  donner des consignes au collègue IA sans que vous les voyiez. Le collègue IA sait seulement qu'un
+  texte caché a été retiré, sans le lire (#1597). Ce qui ne se voit qu'à l'affichage, comme un texte
+  de la couleur du fond, reste lu. Le tri se fait sur le HTML tel qu'Escouade le lit, pas tel que
+  votre navigateur l'affiche : dans un HTML mal formé, un texte caché à l'écran peut encore être lu,
+  ou, plus rarement, un texte visible ne pas l'être (par exemple après une balise de fermeture
+  écrite `</span/…>`, ou dans une formule mathématique). Il nomme et numérote les pièces
   jointes, et peut lire le texte de l'une d'elles si c'est un PDF ou un fichier texte : quand vous le
   lui demandez, mais aussi de lui-même, sans vous demander de valider, puisque c'est une lecture.
   La lecture se fait sur le serveur d'Escouade, et la pièce jointe n'est envoyée nulle part. Un PDF
