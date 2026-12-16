@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, describe, expect, test } from "bun:test";
+import { creationSansReponse } from "@openbot/shared/lasuite-docs";
 import { APPROVAL_PREVIEW_CHARS } from "../src/approvals/types";
 import {
   accountOf,
@@ -1843,6 +1844,44 @@ describe("#1417 · où chercher une création dont la réponse est perdue", () =
       (await lire(new DOMException("The operation timed out.", "TimeoutError")))
         .text,
     ).toBe("Docs did not finish its answer in time.");
+  });
+
+  /*
+   * #1666 : l'app dit ces textes à la personne en reconnaissant les phrases exactes du serveur
+   * (`creationSansReponse`). Chaque forme d'écriture restée sans réponse y est reconnue, avec l'endroit
+   * où chercher.
+   */
+  test("chaque création restée sans réponse est reconnue par l'app (#1666)", async () => {
+    const delai = () => {
+      throw new DOMException("The operation timed out.", "TimeoutError");
+    };
+    const injoignable = () => {
+      throw erreurDeFetch(HOTE_INTROUVABLE);
+    };
+    const finDeReponse = () =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('{"id": '));
+          },
+          pull(controller) {
+            controller.error(
+              new DOMException("The operation timed out.", "TimeoutError"),
+            );
+          },
+        }),
+        { status: 201 },
+      );
+    for (const reponse of [coupee, delai, injoignable, finDeReponse]) {
+      const sous = await creer(
+        { title: "Relevé", content: "- a", parentId: PARENT },
+        reponse,
+      );
+      expect(sous.isError).toBe(true);
+      expect(creationSansReponse(sous.text)).toBe("parent");
+      const racine = await creer({ title: "Relevé", content: "- a" }, reponse);
+      expect(creationSansReponse(racine.text)).toBe("racine");
+    }
   });
 });
 

@@ -3,12 +3,14 @@
 import { createHash } from "node:crypto";
 import { de } from "@openbot/shared/elision";
 import {
+  CREATION_PEUT_ETRE_FAITE,
   CREATION_SANS_CONTENU,
   CREATION_SANS_IDENTIFIANT,
   NOTE_RENOMMAGE,
   PARENT_ILLISIBLE,
   PARENT_INVALIDE,
   PARTAGE_PARENT_CHANGE,
+  REPONSE_PERDUE,
   SOUS_PARENT_INTERDIT,
 } from "@openbot/shared/lasuite-docs";
 import { shownWhole } from "../approvals/types";
@@ -518,10 +520,9 @@ function siCreation(method: "GET" | "POST" | "PATCH", path: string): string {
     method === "POST"
       ? /^\/documents\/([0-9a-f-]{36})\/children\/$/.exec(path)?.[1]
       : undefined;
-  const ou = parent
-    ? `list the documents under its parent (list_child_documents with documentId ${parent})`
-    : "list the recent documents";
-  return `If this was a creation, ${ou} before trying again: it may have been created.`;
+  // #1666 : les phrases partagées avec l'app, qui les dit à la personne dans sa langue.
+  const { racine, parent: sous } = CREATION_PEUT_ETRE_FAITE;
+  return parent ? `${sous.debut}${parent}${sous.fin}` : racine;
 }
 
 /**
@@ -602,8 +603,8 @@ async function docs(
   } catch (error) {
     const said =
       error instanceof Error && error.name === "TimeoutError"
-        ? "Docs did not answer in time."
-        : `Docs could not be reached${reseauDit(error)}`;
+        ? REPONSE_PERDUE.delai
+        : `${REPONSE_PERDUE.injoignable}${reseauDit(error)}`;
     // #1417 : une écriture partie sans réponse a pu aboutir ; une lecture, non.
     return {
       ok: false,
@@ -637,11 +638,11 @@ async function docs(
         too_long: `Docs answered with more than ${MAX_DOCS_RESPONSE_CHARS} characters, which this deployment does not read.`,
         // #1417, #1430 : seule une écriture a pu créer quelque chose ; une lecture le dit sans plus.
         timeout: options.write
-          ? `Docs did not finish its answer in time. ${siCreation(method, path)}`
-          : "Docs did not finish its answer in time.",
+          ? `${REPONSE_PERDUE.finDeReponse} ${siCreation(method, path)}`
+          : REPONSE_PERDUE.finDeReponse,
         cut: options.write
-          ? `The connection to Docs was lost while reading its answer. ${siCreation(method, path)}`
-          : "The connection to Docs was lost while reading its answer.",
+          ? `${REPONSE_PERDUE.coupee} ${siCreation(method, path)}`
+          : REPONSE_PERDUE.coupee,
         not_json: "Docs answered with something other than JSON.",
       }[parsed.reason],
     };

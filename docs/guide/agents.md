@@ -3396,7 +3396,9 @@ connexion est refusée ; déconnectez son compte, puis connectez de nouveau Docs
   Vérifiez dans Docs avant de redemander : le document peut déjà exister. Créé avec un contenu, il
   peut porter un titre provisoire, le nom de son fichier, qui finit par `.md`. Créé sous un parent,
   il est parmi les sous-pages de ce parent, pas dans les documents récents. Renommez-le dans Docs
-  plutôt que d'en créer un second.
+  plutôt que d'en créer un second. Si la réponse de Docs n'arrive pas (délai dépassé, réponse
+  coupée, Docs injoignable), la ligne **Création à vérifier** le dit en français et dit où chercher :
+  parmi vos documents récents, ou parmi les sous-pages du document parent (#1666).
 - **Pas de second document au même titre** (#1413) : si un document porte déjà ce titre là où le
   nouveau serait créé (sous le même parent, ou à votre racine parmi les documents que vous y avez
   créés), aucune carte n'est présentée et rien n'est créé. Le collègue IA vous donne le lien du
@@ -3569,8 +3571,8 @@ Dépliées, les lignes de Docs et de Fichiers se lisent en français (#1414) :
   dépôt que votre déploiement n'a pas ouvert, que seul un administrateur peut ouvrir.
 - **Document non créé** dit aussi que votre instance de Docs refuse un contenu à la création
   (#1439) : prévenez la personne qui administre Docs. **Création à vérifier** dit que Docs a
-  répondu sans l'identifiant du document : il a peut-être été créé, vérifiez dans Docs avant de
-  le redemander.
+  répondu sans l'identifiant du document, ou que sa réponse n'est pas arrivée (#1666) : il a
+  peut-être été créé, vérifiez dans Docs avant de le redemander.
 - **Bloqué : Créer un document**, quand vous avez demandé le document et sa copie dans Fichiers
   dans un même message : la carte de Fichiers est arrivée la première, et la création s'est
   arrêtée avant d'avoir sa propre carte. Le détail dit que rien n'a été écrit dans Docs. Répondez
