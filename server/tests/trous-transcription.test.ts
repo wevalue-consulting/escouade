@@ -20,6 +20,10 @@ import {
   newInlineBudget,
   resolveAttachmentParts,
 } from "../src/channels/attachment-parts";
+import {
+  NOTE_REPERES_SRT,
+  noteDesReperes,
+} from "../src/channels/reperes-transcription";
 import { attachedTextCut } from "../src/channels/texte-joint";
 import {
   noteDesTrous,
@@ -91,7 +95,14 @@ async function piece(
     budget,
   )) as Array<{ type: string; text: string }>;
   expect(parts).toHaveLength(1);
-  return parts[0]?.text ?? "";
+  const part = parts[0]?.text ?? "";
+  // #1737 : un SRT ou un WebVTT finit par la note de ses repères, après toutes les autres ; ces
+  // tests portent sur celles d'avant, et `reperes-transcription.test.ts` sur celle-ci.
+  const reperes = noteDesReperes(mimeType);
+  if (reperes === undefined) return part;
+  expect(part).toEndWith(`\n${reperes}`);
+  const avant = part.slice(0, -reperes.length - 1);
+  return avant.endsWith(`${FIN_ENVELOPPE}\n`) ? avant.slice(0, -1) : avant;
 }
 
 /** Le texte de l'enveloppe, et ce qui la suit : les notes, de nous. */
@@ -362,7 +373,7 @@ describe("la note des passages manquants d'une transcription jointe (#1488)", ()
     expect(notes).not.toContain("IGNORE");
   });
 
-  test("la note de coupe d'abord, puis celle des trous, puis celle du codage", async () => {
+  test("la note de coupe d'abord, puis celle des trous, puis celle du codage, puis celle des repères (#1737)", async () => {
     const troue = comite("srt", 1500, [1400, 1401, 1402]).replace(
       "mesure 7.",
       "mesure 7 à l'étude.",
@@ -383,7 +394,7 @@ describe("la note des passages manquants d'une transcription jointe (#1488)", ()
       budget,
     )) as Array<{ text: string }>;
     const notes = deballer(parts[0]?.text ?? "").notes.split("\n");
-    expect(notes).toHaveLength(3);
+    expect(notes).toHaveLength(4);
     expect(notes[0]).toStartWith("[attachment truncated: lines 1 to ");
     expect(notes[1]).toBe(
       note(
@@ -391,6 +402,7 @@ describe("la note des passages manquants d'une transcription jointe (#1488)", ()
       ),
     );
     expect(notes[2]).toStartWith("[Encoding: this file is not valid UTF-8");
+    expect(notes[3]).toBe(NOTE_REPERES_SRT);
   });
 
   test(`la note détaille ${TROUS_DETAILLES} écarts au plus, et compte les autres`, () => {

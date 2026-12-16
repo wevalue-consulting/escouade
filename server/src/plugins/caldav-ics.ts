@@ -237,6 +237,116 @@ function tzidDe(component: ICAL.Component, propriete: string) {
   return typeof valeur === "string" && valeur !== "" ? valeur : undefined;
 }
 
+function tzidDeLaPropriete(propriete: ICAL.Property) {
+  const valeur = propriete.getParameter("tzid");
+  return typeof valeur === "string" && valeur !== "" ? valeur : undefined;
+}
+
+/** La zone d'une heure, telle qu'elle est écrite : UTC, un TZID nommé, ou flottante. */
+function zoneEcrite(time: ICAL.Time, tzid: string | undefined): string {
+  if (time.zone?.tzid === "UTC") return "UTC";
+  return tzid === undefined ? "flottante" : `TZID:${tzid}`;
+}
+
+/**
+ * #1736 : les dates d'une série écrites dans une autre zone que son début, ramenées à l'heure murale
+ * de ce début.
+ *
+ * ical.js ne trouve un fuseau nommé que dans le `VTIMEZONE` du même objet (le registre global n'est
+ * pas touché, plus haut). Sans lui, il tient l'heure d'une série `DTSTART;TZID=Europe/Paris` pour
+ * flottante, et la compare comme si elle était en UTC. La fin d'une série (`UNTIL`), que la RFC 5545 (3.3.10) exige en UTC quand le début
+ * est daté dans un fuseau, ses dates retirées (`EXDATE`) et ajoutées (`RDATE`), et l'origine de ses
+ * exceptions (`RECURRENCE-ID`), quand elles sont écrites en UTC ou dans un autre `TZID`, manqueraient
+ * alors leur occurrence de l'écart entre les deux zones : la dernière occurrence disparaîtrait, une
+ * date retirée resterait, une occurrence déplacée garderait son ancienne heure.
+ *
+ * Chacune passe donc par son instant (`instantDe`), puis par l'heure murale de la zone du début, et
+ * prend le `TZID` du début. Une date seule (`VALUE=DATE`), une période (`RDATE;VALUE=PERIOD`) ou une
+ * heure qui ne se lit pas restent telles quelles.
+ */
+function alignerSurLeDebut(
+  maitre: ICAL.Component,
+  exceptions: ICAL.Component[],
+  fuseaux: Fuseaux,
+) {
+  const debut = maitre.getFirstPropertyValue("dtstart");
+  if (!(debut instanceof ICAL.Time) || debut.isDate) return;
+  const tzidMaitre = tzidDe(maitre, "dtstart");
+  const zoneMaitre = zoneEcrite(debut, tzidMaitre);
+  let murDansLaZone: (ms: number) => Mur | null;
+  if (zoneMaitre === "UTC") {
+    murDansLaZone = (ms) => murDe(ms, "UTC");
+  } else if (tzidMaitre === undefined) {
+    murDansLaZone = (ms) => murDe(ms, fuseaux.defaut);
+  } else {
+    const iana = ianaDe(tzidMaitre);
+    const vtimezone = fuseaux.vtimezones.get(tzidMaitre);
+    if (iana) murDansLaZone = (ms) => murDe(ms, iana);
+    else if (vtimezone)
+      murDansLaZone = (ms) => {
+        const utc = ICAL.Time.fromData(
+          { ...murDe(ms, "UTC"), isDate: false },
+          ICAL.Timezone.utcTimezone,
+        );
+        return murDuTemps(utc.convertToZone(vtimezone));
+      };
+    // Le fuseau du début ne se lit pas : la série est dite illisible plus bas.
+    else return;
+  }
+  /** L'heure ramenée à la zone du début, ou null quand elle y est déjà, ou ne se lit pas. */
+  const ramener = (
+    time: unknown,
+    tzid: string | undefined,
+  ): ICAL.Time | null => {
+    if (!(time instanceof ICAL.Time) || time.isDate) return null;
+    if (zoneEcrite(time, tzid) === zoneMaitre) return null;
+    const ms = instantDe(time, tzid, fuseaux);
+    if (ms === null) return null;
+    const mur = murDansLaZone(ms);
+    if (!mur || Object.values(mur).some((n) => !Number.isFinite(n)))
+      return null;
+    return ICAL.Time.fromData({ ...mur, isDate: false }, debut.zone);
+  };
+  const poserLaZone = (propriete: ICAL.Property) => {
+    if (tzidMaitre !== undefined && zoneMaitre !== "UTC")
+      propriete.setParameter("tzid", tzidMaitre);
+    else propriete.removeParameter("tzid");
+  };
+  for (const regle of maitre.getAllProperties("rrule")) {
+    const recur = regle.getFirstValue();
+    if (!(recur instanceof ICAL.Recur) || !recur.until) continue;
+    // `UNTIL` ne porte pas de TZID : il est en UTC, ou flottant comme le début.
+    const fin = ramener(recur.until, undefined);
+    if (fin) {
+      recur.until = fin;
+      regle.setValue(recur);
+    }
+  }
+  for (const nom of ["exdate", "rdate"]) {
+    for (const propriete of maitre.getAllProperties(nom)) {
+      const tzid = tzidDeLaPropriete(propriete);
+      const valeurs = propriete.getValues();
+      const ramenees = valeurs.map((v) => ramener(v, tzid));
+      if (ramenees.every((r) => r === null)) continue;
+      // Une propriété dont une valeur ne se ramène pas (période, date) n'est pas touchée.
+      if (ramenees.some((r) => r === null)) continue;
+      propriete.setValues(ramenees as ICAL.Time[]);
+      poserLaZone(propriete);
+    }
+  }
+  for (const exception of exceptions) {
+    const propriete = exception.getFirstProperty("recurrence-id");
+    if (!propriete) continue;
+    const origine = ramener(
+      propriete.getFirstValue(),
+      tzidDeLaPropriete(propriete),
+    );
+    if (!origine) continue;
+    propriete.setValue(origine);
+    poserLaZone(propriete);
+  }
+}
+
 // ---------------------------------------------------------------------------------------------
 // La lecture.
 // ---------------------------------------------------------------------------------------------
@@ -438,6 +548,7 @@ export function lireObjet(
       }
       const priveMaitre = privee(maitre);
       const annuleeMaitre = majuscules(maitre, "status") === "CANCELLED";
+      alignerSurLeDebut(maitre, exceptions, fuseaux);
       const event = new ICAL.Event(maitre, { strictExceptions: true });
       for (const exception of exceptions) {
         try {
