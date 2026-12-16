@@ -12,10 +12,15 @@
  *   écrite dans une transaction qu'une fois celle-ci validée, et jamais si elle est défaite.
  * - **Le catalogue** : installer une fiche, ou la mettre à jour, était déjà écrit avec sa trace dans
  *   sa transaction ; un refus du registre répond maintenant 503 `audit.write_failed` au lieu de 500.
+ *   Depuis le neuvième lot, une fiche qui pose des règles d'équipe aussi, et une mise à jour qui les
+ *   change : leur ligne (`approval.rule_changed`, écrite par le magasin des validations) refusée
+ *   répond 503, rien n'est installé ni changé. Supprimer un collègue IA installé ainsi est un geste
+ *   d'arrêt : il se fait, ses règles révoquées avec lui, leur ligne au mieux.
  *
  * LE REGISTRE EN PANNE. Un déclencheur posé pour ce fichier sur `audit_events` refuse toute ligne de
- * `PANNE`, et la seule ligne `bot.created` du second collègue d'une fiche installée par
- * `PARTIELLE`. Pour `TEMOIN`, il vérifie que la ligne voit ce qu'elle nomme : le code de liaison
+ * `PANNE`, la seule ligne `bot.created` du second collègue d'une fiche installée par
+ * `PARTIELLE`, les seules lignes des règles d'équipe (`approval.rule_changed`) de `REGLES`, et
+ * celles de `REVOQUE` qui en révoquent. Pour `TEMOIN`, il vérifie que la ligne voit ce qu'elle nomme : le code de liaison
  * dépensé, les conversations supprimées, les collègues installés. Il est retiré à la fin.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
@@ -33,6 +38,7 @@ import { createBotLifecycleRoutes } from "../src/agents/lifecycle-routes";
 import { createAgentProfileStore } from "../src/agents/profile-store";
 import type { AgentProfile } from "../src/agents/profile-types";
 import { createWakeUpStore } from "../src/agents/wake-up";
+import { createApprovalStore } from "../src/approvals/store";
 import {
   type AuditTapEvent,
   addAuditTap,
@@ -50,6 +56,8 @@ import { createThreadIdentity } from "../src/channels/thread-identity";
 import { createDatabase } from "../src/db/client";
 import {
   agents,
+  approvalTeamRules,
+  auditEvents,
   catalogueInstalls,
   channels,
   deliveryBindings,
@@ -75,10 +83,16 @@ const PANNE = `test909h-panne-${suffixe}`;
 const PARTIELLE = `test909h-partielle-${suffixe}`;
 /** La personne dont les lignes doivent voir ce qu'elles nomment. */
 const TEMOIN = `test909h-temoin-${suffixe}`;
-const PERSONNES = [PANNE, PARTIELLE, TEMOIN];
+/** Le registre ne refuse que ses lignes des règles d'équipe (neuvième lot). */
+const REGLES = `test909i-regles-${suffixe}`;
+/** Le registre ne refuse que ses lignes de règles d'équipe révoquées : celles qu'il pose s'écrivent. */
+const REVOQUE = `test909i-revoque-${suffixe}`;
+const PERSONNES = [PANNE, PARTIELLE, TEMOIN, REGLES, REVOQUE];
 const FONCTION = `test909h_registre_${suffixe}`;
 const SECRET = "s".repeat(48);
 const FICHE = `essai-909h-${suffixe}`;
+/** Une fiche dont le collègue IA porte une règle d'équipe (neuvième lot). */
+const FICHE_REGLES = `essai-909i-regles-${suffixe}`;
 const REFUS_DU_CODE = "Ce code ne vaut plus (test #909).";
 /** Le service déclaré pour la réinitialisation ; un ancien groupe d'un autre service est en lecture seule. */
 const SERVICE = `service-909h-${suffixe}`;
@@ -107,6 +121,9 @@ let retirerLEcoute: (() => void) | undefined;
 let racine = "";
 let v1: ReturnType<typeof createCatalogueAdmin>;
 let v2: ReturnType<typeof createCatalogueAdmin>;
+/** La fiche à règles, en version 1 puis 2, avec le vrai magasin des validations. */
+let v1Regles: ReturnType<typeof createCatalogueAdmin>;
+let v2Regles: ReturnType<typeof createCatalogueAdmin>;
 
 const ficheEnVersion = (version: number, consigne: string) => `id: ${FICHE}
 version: ${version}
@@ -133,10 +150,43 @@ agents:
     system_prompt: Tu réponds aussi pour l'essai.
 `;
 
-async function catalogueDe(nom: string, contenu: string) {
+/**
+ * La fiche à règles : un collègue IA qui demande avant de préparer un brouillon de courriel (version
+ * 1), puis qui le passe à la personne (version 2). Resserrer ne demande aucun droit à confirmer.
+ */
+const ficheAReglesEnVersion = (
+  version: number,
+  behaviour: "ask" | "hand_off",
+) => `id: ${FICHE_REGLES}
+version: ${version}
+description:
+  name: Fiche à règles 909
+  avatar_seed: tete-05
+  summary:
+    - Un collègue avec une règle d'équipe, pour l'essai du registre.
+  reads: []
+  after_approval:
+    - Préparer un brouillon de courriel.
+agents:
+  - id: garde
+    name: Garde 909h ${suffixe}
+    title: Garde de l'essai
+    role_description: Prépare des brouillons pour l'essai.
+    type: built-in
+    system_prompt: Tu prépares des brouillons.
+    action_rules:
+      - tool_ref: messagerie/create_draft
+        behaviour: ${behaviour}
+`;
+
+async function catalogueDe(
+  nom: string,
+  contenu: string,
+  fiche: string = FICHE,
+) {
   const dossier = join(racine, nom);
   await mkdir(dossier);
-  await writeFile(join(dossier, `${FICHE}.yaml`), contenu);
+  await writeFile(join(dossier, `${fiche}.yaml`), contenu);
   return chargerCatalogue(dossier, () => {});
 }
 
@@ -148,6 +198,13 @@ beforeAll(async () => {
       begin
         if new.actor_user_id = '${PANNE}' then
           raise exception 'registre en panne (test #909)';
+        end if;
+        if new.actor_user_id = '${REGLES}' and new.event_type = 'approval.rule_changed' then
+          raise exception 'registre en panne pour les règles d''équipe (test #909)';
+        end if;
+        if new.actor_user_id = '${REVOQUE}' and new.event_type = 'approval.rule_changed'
+           and new.payload->>'change' = 'revoked' then
+          raise exception 'registre en panne pour les règles révoquées (test #909)';
         end if;
         if new.actor_user_id = '${PARTIELLE}' and new.event_type = 'bot.created'
            and new.payload->>'member' = 'second' then
@@ -204,6 +261,34 @@ beforeAll(async () => {
     paquet: [],
     reglesDEquipe: regles,
   });
+  const validations = createApprovalStore(database).policy;
+  if (!validations?.createTeamRules)
+    throw new Error(
+      "Le magasin des validations n'écrit pas de règles d'équipe.",
+    );
+  const reglesReelles = {
+    createTeamRules: validations.createTeamRules.bind(validations),
+  };
+  v1Regles = createCatalogueAdmin({
+    database,
+    catalogue: await catalogueDe(
+      "v1-regles",
+      ficheAReglesEnVersion(1, "ask"),
+      FICHE_REGLES,
+    ),
+    paquet: [],
+    reglesDEquipe: reglesReelles,
+  });
+  v2Regles = createCatalogueAdmin({
+    database,
+    catalogue: await catalogueDe(
+      "v2-regles",
+      ficheAReglesEnVersion(2, "hand_off"),
+      FICHE_REGLES,
+    ),
+    paquet: [],
+    reglesDEquipe: reglesReelles,
+  });
 });
 
 afterAll(async () => {
@@ -219,6 +304,9 @@ afterAll(async () => {
     .from(agents)
     .where(like(agents.name, `%909h ${suffixe}`));
   const ids = [...agentIds, ...installes.map(({ id }) => id)];
+  await database
+    .delete(approvalTeamRules)
+    .where(inArray(approvalTeamRules.createdBy, PERSONNES));
   if (ids.length) await database.delete(agents).where(inArray(agents.id, ids));
   await removePeople(database, PERSONNES);
   await rm(racine, { recursive: true, force: true });
@@ -736,5 +824,188 @@ describe("le catalogue (#909)", () => {
       .from(catalogueInstalls)
       .where(eq(catalogueInstalls.installId, faite.installId));
     expect(versions.map(({ version }) => version)).toEqual([1, 1]);
+  });
+});
+
+describe("le catalogue, ses règles d'équipe (#909, neuvième lot)", () => {
+  const app = (qui: string) =>
+    new Hono().route(
+      "/api/admin/catalogue",
+      catalogueRoutes(
+        as({ ...personne(qui), role: "admin" }),
+        // La mise à jour lit la version 2 ; l'installation, la version 1.
+        { ...v2Regles, installer: v1Regles.installer } as never,
+      ),
+    );
+  const installer = (qui: string) =>
+    app(qui).request(`http://t/api/admin/catalogue/${FICHE_REGLES}/install`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ version: 1, droits: [] }),
+    });
+  const installationsDe = (qui: string) =>
+    database
+      .select({ agentId: catalogueInstalls.agentId })
+      .from(catalogueInstalls)
+      .where(
+        and(
+          eq(catalogueInstalls.entryId, FICHE_REGLES),
+          eq(catalogueInstalls.installedBy, qui),
+        ),
+      );
+  /** Les règles d'équipe en vigueur du collègue IA, par leur effet. */
+  const reglesDe = async (agentId: string) =>
+    (
+      await database
+        .select({
+          behaviour: approvalTeamRules.behaviour,
+          revokedAt: approvalTeamRules.revokedAt,
+        })
+        .from(approvalTeamRules)
+        .where(eq(approvalTeamRules.botId, agentId))
+    )
+      .filter(({ revokedAt }) => revokedAt === null)
+      .map(({ behaviour }) => behaviour);
+  /** Installée par le témoin, dont le registre écrit tout : le collègue IA et sa règle. */
+  const installee = async () => {
+    const faite = await v1Regles.installer(
+      FICHE_REGLES,
+      { id: TEMOIN, email: `${TEMOIN}@example.invalid` },
+      { version: 1, droits: [] },
+    );
+    const agentId = faite.collegues[0]?.agentId;
+    if (!agentId) throw new Error("La fiche à règles n'a rien installé.");
+    expect(await reglesDe(agentId)).toEqual(["ask"]);
+    return { installId: faite.installId, agentId };
+  };
+
+  test("installer, registre en panne pour les règles : 503 audit.write_failed, et rien n'est installé", async () => {
+    const { resultat: reponse, lignes } = await journal(() =>
+      installer(REGLES),
+    );
+    // Avant (neuvième lot) : 500, rien d'installé non plus.
+    expect(reponse.status).toBe(503);
+    expect(await reponse.json()).toMatchObject({ code: "audit.write_failed" });
+    expect(await installationsDe(REGLES)).toEqual([]);
+    expect(
+      await database
+        .select({ id: approvalTeamRules.id })
+        .from(approvalTeamRules)
+        .where(eq(approvalTeamRules.createdBy, REGLES)),
+    ).toEqual([]);
+    expect(lignes).toContain("changement-refuse-sans-trace");
+    expect(lignes).toContain("approval.rule_changed");
+  });
+
+  test("installer, registre en marche : 201, la règle et sa ligne", async () => {
+    const reponse = await installer(TEMOIN);
+    expect(reponse.status).toBe(201);
+    const [installe] = await installationsDe(TEMOIN);
+    if (!installe) throw new Error("Rien n'est installé.");
+    expect(await reglesDe(installe.agentId)).toEqual(["ask"]);
+  });
+
+  test("mettre à jour, registre en panne pour les règles révoquées : 503 audit.write_failed, et la règle reste", async () => {
+    const { installId, agentId } = await installee();
+    const differentiel = await v2Regles.differentiel(installId);
+    if (!differentiel) throw new Error("Pas de mise à jour proposée.");
+    const { resultat: reponse } = await journal(() =>
+      // Les règles posées s'écriraient : c'est la révocation de l'ancienne qui est refusée.
+      app(REVOQUE).request(
+        `http://t/api/admin/catalogue/installations/${installId}/mise-a-jour`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            version: 2,
+            empreinte: differentiel.empreinte,
+            choix: [],
+            droits: [],
+          }),
+        },
+      ),
+    );
+    // Avant (neuvième lot) : 500, rien de changé non plus.
+    expect(reponse.status).toBe(503);
+    expect(await reponse.json()).toMatchObject({ code: "audit.write_failed" });
+    expect(await reglesDe(agentId)).toEqual(["ask"]);
+    const [version] = await database
+      .select({ version: catalogueInstalls.version })
+      .from(catalogueInstalls)
+      .where(eq(catalogueInstalls.agentId, agentId));
+    expect(version?.version).toBe(1);
+  });
+
+  test("mettre à jour, registre en marche : la règle est remplacée", async () => {
+    const { installId, agentId } = await installee();
+    const differentiel = await v2Regles.differentiel(installId);
+    if (!differentiel) throw new Error("Pas de mise à jour proposée.");
+    const reponse = await app(TEMOIN).request(
+      `http://t/api/admin/catalogue/installations/${installId}/mise-a-jour`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          version: 2,
+          empreinte: differentiel.empreinte,
+          choix: [],
+          droits: [],
+        }),
+      },
+    );
+    expect(reponse.status).toBe(200);
+    expect(await reglesDe(agentId)).toEqual(["hand_off"]);
+  });
+
+  test("supprimer le collègue IA, registre en panne pour les règles : il est supprimé, ses règles révoquées, leur ligne au journal", async () => {
+    const { agentId } = await installee();
+    const { lignes } = await journal(() =>
+      profiles.softDelete(
+        { ...personne(REGLES), role: "admin" } as never,
+        agentId,
+      ),
+    );
+    expect(await reglesDe(agentId)).toEqual([]);
+    expect(await installationsDe(TEMOIN)).not.toContainEqual({ agentId });
+    expect(
+      await database
+        .select({ id: auditEvents.id })
+        .from(auditEvents)
+        .where(
+          and(
+            eq(auditEvents.actorUserId, REGLES),
+            eq(auditEvents.eventType, "approval.rule_changed"),
+          ),
+        ),
+    ).toEqual([]);
+    expect(lignes).toContain("approval-audit-write-failed");
+    expect(lignes).toContain("approval.rule_changed");
+    expect(lignes).not.toContain("insert into");
+  });
+
+  test("supprimer le collègue IA, registre en marche : ses règles révoquées, avec leur ligne", async () => {
+    const { agentId } = await installee();
+    await profiles.softDelete(
+      { ...personne(TEMOIN), role: "admin" } as never,
+      agentId,
+    );
+    expect(await reglesDe(agentId)).toEqual([]);
+    const ecrites = await database
+      .select({ payload: auditEvents.payload })
+      .from(auditEvents)
+      .where(
+        and(
+          eq(auditEvents.actorUserId, TEMOIN),
+          eq(auditEvents.eventType, "approval.rule_changed"),
+          eq(auditEvents.targetId, "team"),
+        ),
+      );
+    expect(
+      ecrites.filter(
+        ({ payload }) =>
+          (payload as { bot?: string; change?: string }).bot === agentId &&
+          (payload as { change?: string }).change === "revoked",
+      ),
+    ).toHaveLength(1);
   });
 });

@@ -1117,11 +1117,11 @@ export type AuditStore = {
    */
   dans?: (transaction: AuditTransaction) => AuditStore;
   /**
-   * Escouade (#909, huitième lot) : une transaction sur la base du registre, pour un changement qui
-   * n'écrit rien d'autre que sa ligne, parce que son état vit hors de la base (rendre la main au
-   * collègue IA, lui donner un secret : sur son ordinateur). La ligne s'y écrit d'abord, l'appel se
-   * fait, et elle n'est validée que s'il a réussi. Toujours là sur le registre de la base ; absent
-   * d'un registre de test.
+   * Escouade (#909, huitième et neuvième lots) : une transaction sur la base du registre, pour un
+   * changement qui n'écrit rien d'autre que sa ligne, parce que son état vit hors de la base (prendre
+   * la main sur l'ordinateur d'un collègue IA, la lui rendre, lui donner un secret : sur son
+   * ordinateur). La ligne s'y écrit d'abord, l'appel se fait, et elle n'est validée que s'il a
+   * réussi. Toujours là sur le registre de la base ; absent d'un registre de test.
    */
   enTransaction?: <T>(
     travail: (transaction: AuditTransaction) => Promise<T>,

@@ -3003,14 +3003,15 @@ enregistrer ou effacer ses consignes permanentes (#909), et, au **Banc d'essai**
 **Administration → Composants d'interface**, accorder un composant à un collègue IA, lui donner une
 fonction de données, le publier, enregistrer son brouillon (#909 : la page d'un composant ne dit
 pas encore pourquoi, elle garde l'état d'avant), installer une fiche du catalogue ou la mettre à
-jour (#909 : rien n'est installé ni changé), rendre la main à un collègue IA sur son ordinateur, ou
-taper dans sa page le secret qu'il demande (#909 : la personne garde la main, ou rien n'est tapé ;
-l'écran propose de réessayer sans dire pourquoi, et le refus d'un secret s'affiche en anglais).
+jour, ses règles d'équipe comprises (#909 : rien n'est installé ni changé), prendre la main sur
+l'ordinateur d'un collègue IA, la lui rendre, ou taper dans sa page le secret qu'il demande (#909 :
+la main n'est pas prise, et le collègue IA reste arrêté sur sa demande d'aide jusqu'à **Annuler la
+demande** ou à son expiration, dix minutes après ; ou la personne garde la main ; ou rien n'est
+tapé ; l'écran affiche « Impossible de changer la main » sans dire pourquoi, et le refus d'un
+secret s'affiche en anglais).
 La personne lit « Ce changement n'a pas été fait : le registre d'audit n'a pas pu l'inscrire.
 Réessayez dans un instant, ou prévenez un administrateur si cela se reproduit. », et le journal du
-serveur porte `changement-refuse-sans-trace`. Une fiche du catalogue qui pose des règles d'équipe,
-ou une mise à jour qui en ajoute, en retire ou en change, n'est pas faite non plus, mais l'écran
-reçoit encore une erreur ordinaire (`500`). Une demande de connexion à un site n'est pas ouverte
+serveur porte `changement-refuse-sans-trace`. Une demande de connexion à un site n'est pas ouverte
 (#909) : la carte de la conversation affiche le refus du serveur, en anglais pour l'instant. Après
 une connexion faite à un site, enregistrer l'identifiant ou donner l'accord de connexion attend
 aussi le registre (#909) : la personne reste connectée, et l'identifiant ou l'accord n'est pas
@@ -3018,8 +3019,8 @@ enregistré ; la réponse a sa propre phrase, que le formulaire n'affiche pas en
 liaison de Slack ou Teams refusé reste valable, et la messagerie répond qu'il marche encore ; une
 vérification par SMS refusée se recommence (#909). Un collègue IA qui passe du travail à un autre
 ne le passe pas : il lit que rien n'est parti, et dans un groupe une ligne de la conversation le
-dit. Les gestes d'arrêt se font quand même : mettre en pause ou supprimer un collègue IA, le
-rendre privé,
+dit. Les gestes d'arrêt se font quand même : mettre en pause ou supprimer un collègue IA (installé
+par une fiche du catalogue aussi, ses règles d'équipe révoquées avec lui, #909), le rendre privé,
 désactiver ou supprimer une routine (aussi quand un collègue IA la désactive en la modifiant),
 retirer un lien de messagerie, révoquer un accès, fermer une permission (« non », ou retirer
 l'accord d'un groupe), rendre l'authentification unique obligatoire, retirer une personne avec ses
@@ -3034,10 +3035,8 @@ connexion, annuler une demande de connexion (#909 : le tour du collègue IA repr
 suspension d'un accord dont le collègue IA a changé (#909). Une demande d'aide sur l'ordinateur
 d'un collègue IA, son annulation, la demande d'un secret par le collègue IA, ou « Prendre la main
 pour terminer » une connexion à un site se font aussi (#909) : ils n'ouvrent rien, et leur ligne
-s'écrit au mieux.
-Prendre la main, elle, se fait encore registre en panne, et l'écran reçoit une erreur : son
-classement attend une décision (#909). La
-ligne manquée d'un geste d'arrêt part au journal du serveur, sans la requête ni ses valeurs. Un
+s'écrit au mieux. La ligne manquée d'un geste d'arrêt part au journal du serveur, sans la requête
+ni ses valeurs. Un
 navigateur effacé, un ordinateur arrêté ou remis à zéro : la réponse compte les lignes manquées
 (`notRecorded`), et un navigateur effacé le dit à la personne, à côté de « Navigateur effacé ». Registre en panne, un navigateur effacé qui était ouvert ne s'ouvre pas de nouveau tout
 seul : connecter son Recorder est un changement. La personne le rouvre quand le registre est

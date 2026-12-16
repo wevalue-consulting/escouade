@@ -575,9 +575,11 @@ export function createComputerGateway(
     seat: ComputerSeat,
     path: string,
     signal?: AbortSignal,
+    /** This action's own `/ensure`, when the caller has already made it (see `post`). */
+    address?: string,
   ): Promise<T> {
     return transport.call<T>(
-      at(seat, await locate(seat)),
+      at(seat, address ?? (await locate(seat))),
       addressOf(seat),
       path,
       undefined,
@@ -1589,8 +1591,12 @@ export function createComputerGateway(
      * - Rendre la main et donner un secret sont des changements (`controlChange`) : la ligne d'abord,
      *   sur une transaction validée seulement si l'ordinateur l'a fait. Refusée, l'ordinateur n'est
      *   pas appelé, et la route répond 503 `audit.write_failed`.
-     * - Prendre la main n'est pas classée : elle arrête le collègue IA, mais ouvre à la personne son
-     *   navigateur (la saisie, l'enregistrement, l'effacement). Sa ligne s'écrit encore après elle.
+     * - Prendre la main aussi (neuvième lot, arbitrage du pilote du 16/12, suite). La demande en
+     *   attente a déjà arrêté le collègue IA ; la prise ouvre à la personne son navigateur (la saisie,
+     *   avec ses sessions connectées, l'enregistrement, l'effacement). Registre en panne, la main
+     *   n'est pas prise, et le collègue IA reste arrêté sur sa demande : le défaut fermé de #549, qui
+     *   passe ici devant l'échappatoire que décrit le paragraphe d'OpenBot plus haut. Annuler la
+     *   demande, un constat, le laisse reprendre.
      */
     async requestHelp(
       seat: ComputerSeat,
@@ -1617,20 +1623,40 @@ export function createComputerGateway(
       actor: ActionActor,
       requestId: string,
     ) {
+      // Escouade (#909, neuvième lot) : comme pour rendre la main, l'ordinateur trouvé avant la transaction.
+      const address = await locate(seat);
+      /*
+       * Carried onto the row so the trail says what the person was handed, not merely that they took over. Escouade
+       * (#909) : la ligne s'écrit avant la prise, donc la raison se lit d'abord, celle de la demande même que la
+       * personne prend. Une lecture qui échoue laisse la prise décider (une demande inconnue reste un refus de la
+       * prise, 409), et la ligne s'écrit sans raison.
+       */
+      const reason = await get<ControlState>(
+        seat,
+        `/control?requestId=${encodeURIComponent(requestId)}`,
+        undefined,
+        address,
+      ).then(
+        (state) => state.request?.reason,
+        () => undefined,
+      );
       // Who took it, which the computer keeps as `heldBy`: the Bot's browser's bar and Record are that person's alone
       // (shared/bot-browser.ts), so a recording is never filed under someone who was only watching.
-      const state = await post<ControlState>(seat, "/control/take", {
-        requestId,
-        by: actor.id,
-      } satisfies ControlRequestInput);
-      await writeControlEvent(auditStore, "computer.control_taken", {
-        seat,
-        actor,
-        // Carried onto the row so the trail says what the person was handed, not merely that they
-        // took over.
-        reason: state.reason,
-      });
-      return state;
+      const prendre = () =>
+        post<ControlState>(
+          seat,
+          "/control/take",
+          { requestId, by: actor.id } satisfies ControlRequestInput,
+          undefined,
+          undefined,
+          address,
+        );
+      return controlChange(
+        auditStore,
+        "computer.control_taken",
+        { seat, actor, reason },
+        prendre,
+      );
     },
 
     async releaseControl(
@@ -2695,20 +2721,6 @@ function controlEvent(
 }
 
 /**
- * Prendre la main : sa ligne, écrite après la prise. Escouade (#909, huitième lot) : pas encore classée. La prise
- * arrête le collègue IA, mais elle ouvre à la personne le navigateur du collègue IA (sa saisie, l'enregistrement,
- * l'effacement), et la vérification postée sur #909 attend une décision. Un refus du registre la fait encore répondre
- * une erreur, la main prise.
- */
-async function writeControlEvent(
-  auditStore: AuditStore,
-  eventType: "computer.control_taken",
-  entry: ControlEntry,
-) {
-  await recordAuditEvent(auditStore, controlEvent(eventType, entry));
-}
-
-/**
  * Escouade (#909, huitième lot) : la ligne d'un constat de la prise en main (demander de l'aide, l'annuler, demander
  * un secret), écrite après lui, au mieux (`trace-obligatoire.ts`). Le geste n'ouvre rien, et il est déjà fait sur
  * l'ordinateur : un refus du registre ne fait plus répondre une erreur, ni lever à l'outil d'un tour sans navigateur,
@@ -2731,27 +2743,32 @@ async function writeControlNotice(
 }
 
 /**
- * Escouade (#909, huitième lot) : un changement de la prise en main (rendre la main au collègue IA, lui donner un
- * secret) et sa ligne, ensemble ou pas du tout.
+ * Escouade (#909, huitième et neuvième lots) : un changement de la prise en main (prendre la main, la rendre au
+ * collègue IA, lui donner un secret) et sa ligne, ensemble ou pas du tout.
  *
- * Leur état vit sur l'ordinateur, hors de toute transaction, et aucun ne se défait après coup : une demande finie ne
- * se reprend pas, un secret tapé ne s'efface pas. La ligne s'écrit donc d'abord, sur une transaction du registre tenue
- * pendant l'appel (`effet`) et validée seulement s'il a réussi. Un refus du registre lève `TraceRefuseeError` sans
- * appeler l'ordinateur (la route répond 503 `audit.write_failed`) ; un appel qui échoue défait la ligne.
+ * Leur état vit sur l'ordinateur, hors de toute transaction, et aucun ne se défait après coup : une main prise a déjà
+ * ouvert le navigateur à la personne, une demande finie ne se reprend pas, un secret tapé ne s'efface pas. La ligne
+ * s'écrit donc d'abord, sur une transaction du registre tenue pendant l'appel (`effet`) et validée seulement s'il
+ * a réussi. Un refus du registre lève `TraceRefuseeError` sans appeler l'ordinateur (la route répond 503
+ * `audit.write_failed`) ; un appel qui échoue défait la ligne.
  *
  * Restent deux fenêtres, où le geste est fait sans ligne et la route répond une erreur :
  * - l'ordinateur l'a fait, puis la validation échoue ;
  * - l'ordinateur l'a fait, mais sa réponse n'arrive pas (le délai du transport dépassé, la connexion coupée) : l'appel
  *   compte pour échoué, et la ligne est défaite. Rendre la main attend la fin d'un enregistrement avant de répondre ;
- *   la route de rendre la main relit alors l'ordinateur (`wheelMayHaveReturned`).
- * Avant ce lot, ni l'une ni l'autre ne laissait de ligne non plus : la ligne s'écrivait après une réponse reçue.
+ *   la route de rendre la main relit alors l'ordinateur (`wheelMayHaveReturned`). Prendre la main attend de même la
+ *   fin des actions en cours du collègue IA.
+ * Avant ces lots, ni l'une ni l'autre ne laissait de ligne non plus : la ligne s'écrivait après une réponse reçue.
  *
  * Un registre de test, sans base (`enTransaction` absent) : la ligne d'abord aussi, et un refus n'appelle pas
  * l'ordinateur ; elle reste si l'appel échoue ensuite.
  */
 async function controlChange<T>(
   auditStore: AuditStore,
-  eventType: "computer.control_released" | "computer.secret_supplied",
+  eventType:
+    | "computer.control_taken"
+    | "computer.control_released"
+    | "computer.secret_supplied",
   entry: ControlEntry,
   effet: () => Promise<T>,
 ): Promise<T> {

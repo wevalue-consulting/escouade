@@ -1133,6 +1133,8 @@ describe("the computer gateway", () => {
       "/files/list",
       "/control",
       "/control/request",
+      // Escouade (#909, neuvième lot) : la raison de la demande, lue avant la ligne de la prise.
+      "/control",
       "/control/take",
       "/control/release",
       "/control/secret",

@@ -113,6 +113,8 @@ test("request/rejoin and exact polling/take/release/cancel identities reach the 
   expect(requests.map((r) => r.path)).toEqual([
     "/control/request",
     "/control?requestId=old%2Bid",
+    // Escouade (#909, neuvième lot) : la prise lit d'abord la raison de sa demande, sa ligne s'écrivant avant elle.
+    "/control?requestId=request-1",
     "/control/take",
     "/control/release",
     "/control/cancel",
@@ -124,11 +126,11 @@ test("request/rejoin and exact polling/take/release/cancel identities reach the 
     source: "model",
   });
   // A take says who is taking the wheel, the signed-in person, which the computer keeps as `heldBy`.
-  expect(JSON.parse(String(requests[2]?.init?.body))).toEqual({
+  expect(JSON.parse(String(requests[3]?.init?.body))).toEqual({
     requestId: "request-1",
     by: "user-1",
   });
-  for (const request of requests.slice(3))
+  for (const request of requests.slice(4))
     expect(JSON.parse(String(request.init?.body))).toEqual({
       requestId: "request-1",
     });

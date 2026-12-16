@@ -3849,21 +3849,35 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     `bot.updated`) : ses collègues IA et leurs lignes s'écrivaient déjà dans la même transaction ;
     refusée, la route répond maintenant `503` au lieu de `500`, et rien n'est installé ni changé.
     Une fiche qui pose des règles d'équipe, ou une mise à jour qui en ajoute, en retire ou en
-    change (`approval.rule_changed`, écrit par le magasin des validations), n'est pas faite non
-    plus, mais répond encore `500` ;
-  - la prise en main de l'ordinateur d'un collègue IA (#909, huitième lot, arbitrage du pilote du
-    16 décembre 2026) : rendre la main au collègue IA (`computer.control_released`), qui reprend
-    alors, et taper dans sa page le secret qu'il a demandé (`computer.secret_supplied`, dont la
-    ligne ne dit que la longueur). Leur état vit sur l'ordinateur, hors de la base, et aucun ne se
-    défait après coup : la ligne s'écrit donc d'abord, sur une transaction tenue pendant l'appel à
-    l'ordinateur et validée seulement s'il a réussi. Refusée, l'ordinateur n'est pas appelé : la
-    personne garde la main et le collègue IA attend, ou rien n'est tapé. Un appel que l'ordinateur
-    refuse défait la ligne. Restent deux fenêtres, où le geste est fait sans ligne et la route
-    répond une erreur : l'ordinateur l'a fait, puis la validation échoue ; ou l'ordinateur l'a
-    fait, mais sa réponse n'arrive pas (le délai dépassé, la connexion coupée), et la ligne est
-    défaite avec l'appel. Rendre la main attend la fin d'un enregistrement avant de répondre, ce qui
-    rend la seconde moins rare. Avant ce lot, ni l'une ni l'autre ne laissait de ligne non plus ;
-    et registre en panne, la main était rendue ou le secret tapé, puis la route répondait `500`.
+    change (`approval.rule_changed`, écrit par le magasin des validations) aussi, depuis le
+    neuvième lot : refusée, rien n'est fait et la route répond `503` ; avant, rien n'était fait non
+    plus, mais elle répondait `500` ;
+  - la prise en main de l'ordinateur d'un collègue IA (#909, huitième et neuvième lots, arbitrages
+    du pilote du 16 décembre 2026) : prendre la main (`computer.control_taken`, neuvième lot), qui
+    ouvre à la personne le navigateur du collègue IA (la saisie, avec ses sessions connectées,
+    l'enregistrement, l'effacement), rendre la main au collègue IA (`computer.control_released`),
+    qui reprend alors, et taper dans sa page le secret qu'il a demandé
+    (`computer.secret_supplied`, dont la ligne ne dit que la longueur). Leur état vit sur
+    l'ordinateur, hors de la base, et aucun ne se défait après coup : la ligne s'écrit donc
+    d'abord, sur une transaction tenue pendant l'appel à l'ordinateur et validée seulement s'il a
+    réussi. Refusée, l'ordinateur n'est pas appelé : la personne ne prend pas la main, et le
+    collègue IA reste arrêté sur la demande d'aide qui précède toute prise, jusqu'à ce qu'elle
+    l'annule ou que la demande expire, dix minutes après ; ou la personne garde la main et le
+    collègue IA attend ; ou rien n'est tapé. C'est le défaut fermé voulu par #549 : un registre en
+    panne empêche d'ouvrir le navigateur du collègue IA à une personne, jamais d'arrêter le
+    collègue IA. La
+    ligne de la prise porte la raison de la demande, lue sur l'ordinateur juste avant ; s'il ne la
+    rend pas, la prise se fait et sa ligne s'écrit sans raison. Un appel que l'ordinateur refuse
+    défait la ligne. Restent deux fenêtres, où le geste est fait sans ligne et la route répond une
+    erreur : l'ordinateur l'a fait, puis la validation échoue ; ou l'ordinateur l'a fait, mais sa
+    réponse n'arrive pas (le délai dépassé, la connexion coupée), et la ligne est défaite avec
+    l'appel. Pour une prise, la personne tient alors la main sans ligne, et l'écran le montre
+    quand il relit l'état de l'ordinateur. Rendre la main attend la fin d'un enregistrement,
+    et prendre la main celle des actions en cours du collègue IA, avant de répondre, ce qui rend la
+    seconde moins rare. Avant ces lots, ni l'une ni l'autre ne laissait de ligne non plus ; et
+    registre en panne, la main était prise ou rendue, ou le secret tapé, puis la route répondait
+    `500`. L'écran de l'ordinateur ne dit pas la raison d'un refus de prendre ou de rendre la main :
+    il affiche « Impossible de changer la main. Vérifiez la connexion et réessayez. ».
 
   Une route refusée répond `503` avec le code `audit.write_failed` ; la personne lit « Ce
   changement n'a pas été fait : le registre d'audit n'a pas pu l'inscrire. » Un outil répond au
@@ -3910,6 +3924,11 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   dépublier ou supprimer un composant du Banc d'essai (`component.unpublished`) se font même
   registre en panne, et la réponse compte la ligne manquée (`notRecorded`) ; la page ne l'affiche
   pas encore. Avant, ils répondaient une erreur une fois faits.
+  Supprimer un collègue IA installé par une fiche du catalogue révoque aussi, dans la même
+  transaction, les règles d'équipe que la fiche avait posées pour lui (`approval.rule_changed`).
+  Depuis le neuvième lot de #909, registre en panne, la suppression et la révocation se font, et
+  la ligne des règles manquée part au journal (`approval-audit-write-failed`). Avant, le refus de
+  cette ligne défaisait la suppression, qui répondait `500`.
   Sur les mots de passe des sites (#909, septième lot), retirer un accord de connexion
   (`password.grant_removed`), supprimer un identifiant avec ses accords (`password.deleted`) et
   annuler une demande de connexion (`computer.sign_in_cancelled` : le tour qui attendait reprend)
@@ -3936,7 +3955,8 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   `routine-audit-write-failed`, `delivery-audit-write-failed`, `credential-revoke-not-recorded`,
   `enterprise-audit-failed`, `admin-audit-write-failed`, `identity-audit-write-failed`,
   `recorder-audit-write-failed`, `computer-audit-write-failed`, `credential-audit-write-failed`,
-  `component-audit-write-failed`, `read-confirmation-withdrawal-not-recorded`,
+  `component-audit-write-failed`, `approval-audit-write-failed`,
+  `read-confirmation-withdrawal-not-recorded`,
   `read-confirmation-undone-not-recorded`, entre autres), sans la requête ni aucune de ses
   valeurs : toutes les lignes d'échec d'écriture au
   registre, et au journal des actions, ne gardent que la plainte de la base, et aucune ne reçoit
@@ -3995,14 +4015,13 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   (`scim-provision-audit-write-failed`). D'autres changements écrivent encore leur ligne juste après
   avoir été validés (#909), dont l'enregistrement et la mise à jour d'un fournisseur d'identité (que
   Better Auth valide lui-même) et l'accès d'un collègue IA à une application : un registre en panne
-  y répond par une erreur, mais le changement est fait. Une fiche du catalogue qui pose des règles
-  d'équipe, ou une mise à jour qui les change, refusée par le registre, n'est pas faite, mais répond
-  encore `500` et non `503`. Prendre la main sur l'ordinateur d'un collègue IA
-  (`computer.control_taken`) écrit encore sa ligne après la prise : registre en panne, la main est
-  prise et la route répond une erreur. La prise garde arrêté le collègue IA, que la demande en
-  attente avait arrêté, mais elle ouvre aussi à la personne son navigateur, avec ses sessions
-  connectées et l'enregistrement : son classement attend une décision, comme le rôle
-  d'administrateur posé par la configuration. Ce qui reste est tenu à jour sur #909.
+  y répond par une erreur, mais le changement est fait. Les réglages et les règles de validation
+  posés un à un (`approval.settings_changed`, et `approval.rule_changed` d'une règle personnelle
+  ou d'équipe créée, modifiée ou révoquée seule, ou d'un accord donné pour une conversation qu'on
+  retire) écrivent aussi leur ligne après coup ; des règles d'équipe enregistrées ensemble depuis
+  une phrase, refusées par le registre, ne sont pas faites, mais la route répond encore `500`. Le
+  rôle d'administrateur posé par la configuration attend une décision. Ce qui reste est tenu à
+  jour sur #909.
 - **Export CSV d'une période entière**, depuis **Administration → Registre**, avec les filtres de la
   liste (#549). Le fichier n'a plus de plafond : il part en flux, page après page, et le serveur n'en
   tient jamais plus d'une page ou deux en mémoire ; le navigateur l'écrit sur le disque au fil de
