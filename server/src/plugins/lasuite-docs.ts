@@ -436,6 +436,53 @@ function refusalFor(status: number, said: string, lecture: boolean): string {
 }
 
 /**
+ * Escouade (#1707) : le document est à la corbeille de Docs. Sa date n'est recopiée que si c'en est
+ * une (`AAAA-MM-JJ` en tête), le jour seul : le reste vient de Docs et n'est pas lu.
+ */
+export function documentALaCorbeille(deletedAt: unknown): string {
+  const jour =
+    typeof deletedAt === "string"
+      ? /^(\d{4}-\d{2}-\d{2})(?:$|T)/.exec(deletedAt)?.[1]
+      : undefined;
+  return `This document is in the Docs trash${jour ? ` (deleted on ${jour})` : ""}: Docs lets nobody read it there, not even its owner. Tell the person: they can restore it from the trash in Docs if they want it read. Do not look for another copy and do not recreate it.`;
+}
+
+/**
+ * Escouade (#1707) : la personne ouvre le document, mais l'instance n'ouvre pas sa lecture à l'API
+ * externe : `formatted_content` manque aux actions de `EXTERNAL_API`, dont il n'est pas par défaut.
+ */
+export const LECTURE_FERMEE_A_L_API =
+  "Docs refused to give this document's content (403), although the person can open this document: this Docs instance does not open reading a document's content to its external API (formatted_content is missing from the documents actions of EXTERNAL_API). Only the Docs administrator can change this, for every document: tell the person so, and do not ask them to check their access or to share the document.";
+
+/**
+ * Escouade (#1707) : pourquoi Docs refuse (403) la lecture d'un document. Dans Docs v6.1.1, trois
+ * causes donnent ce 403 : le document est à la corbeille et la personne en est propriétaire
+ * (`formatted_content` lui est fermé, `retrieve` non) ; l'instance n'ouvre pas `formatted_content` à
+ * son API externe (refusé avant de lire le document) ; la personne n'y a pas accès. `retrieve`,
+ * ouverte par défaut dans `EXTERNAL_API`, les départage : rendu avec `deleted_at`, le document est à
+ * la corbeille ; rendu sans, la personne l'ouvre et c'est l'instance. Tout autre réponse (403, 404,
+ * panne, réponse illisible) garde la phrase de Docs (`said`), avec ses deux causes. Une lecture seule,
+ * avec le jeton de la personne ; rien de ce qu'elle rend n'est recopié, hors la date de corbeille.
+ */
+async function pourquoiLectureRefusee(
+  connection: Connection,
+  environment: Environment,
+  id: string,
+  said: string,
+): Promise<string> {
+  const lu = await docs(connection, environment, "GET", `/documents/${id}/`);
+  if (!lu.ok || lu.body === null || typeof lu.body !== "object") return said;
+  const { id: rendu, deleted_at: corbeille } = lu.body as {
+    id?: unknown;
+    deleted_at?: unknown;
+  };
+  if (rendu !== id) return said;
+  if (corbeille !== null && corbeille !== undefined && corbeille !== "")
+    return documentALaCorbeille(corbeille);
+  return LECTURE_FERMEE_A_L_API;
+}
+
+/**
  * Le plus long corps de réponse que le serveur lit de Docs, en caractères. `response.json()` gardait
  * toute la réponse en mémoire, quelle qu'en soit la taille, dans le processus qui sert tout le monde.
  * Un document lu en Markdown y tient largement ; le modèle n'en voit de toute façon que le début
@@ -1672,7 +1719,17 @@ async function appeler(
       `/documents/${id}/formatted-content/`,
       { query: { content_format: "markdown" } },
     );
-    if (!result.ok) return failure(result.message);
+    if (!result.ok)
+      return failure(
+        result.status === 403
+          ? await pourquoiLectureRefusee(
+              connection,
+              environment,
+              id,
+              result.message,
+            )
+          : result.message,
+      );
     const document = result.body as {
       id?: unknown;
       title?: unknown;
