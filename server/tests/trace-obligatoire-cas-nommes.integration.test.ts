@@ -379,6 +379,18 @@ describe("le code de liaison d'une messagerie (#909)", () => {
     expect(await depense(code)).toBe(false);
   });
 
+  test("par Slack, une conversation qui a changé : rien n'est relié, et le code n'est pas dépensé, comme avant", async () => {
+    const { scope, code } = await codeDeLiaison(TEMOIN);
+    const texte = await parSlack(
+      { ...scope, channelId: randomUUID() },
+      code,
+      `U${randomUUID().slice(0, 8)}`,
+    );
+    expect(texte).toContain("That conversation changed");
+    expect(await depense(code)).toBe(false);
+    await deliveryStore.consumeChallenge(code, TEMOIN);
+  });
+
   test("par Slack, un lien refusé pour une autre raison que le registre dépense le code, comme avant", async () => {
     const utilisateur = `U${randomUUID().slice(0, 8)}`;
     const premier = await codeDeLiaison(PARTIELLE);

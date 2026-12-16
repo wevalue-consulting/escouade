@@ -2621,10 +2621,11 @@ réussie, ou code demandé) : un mot de passe refusé n'est jamais gardé. Le m�
 enregistré de nouveau pour le même site remplace l'ancien mot de passe.
 
 Si le registre d'audit est en panne (#909), la connexion se fait quand même, et le collègue IA
-continue ; mais l'identifiant n'est pas enregistré, ni l'accord donné (plus bas). Le serveur le dit
-(« You are signed in, but the login wasn't saved… »), mais le formulaire, qui passe à « Connecté »,
-ne l'affiche pas encore : **Paramètres → Mots de passe** montre ce qui est enregistré. Une nouvelle
-demande de connexion, elle, n'est pas ouverte tant que le registre ne peut pas l'inscrire.
+continue ; mais l'identifiant n'est pas enregistré, ni l'accord donné (plus bas). Quand le site a
+demandé un code, le formulaire du code le dit (« The site accepted the password, but the login
+wasn't saved… »). Sinon, le formulaire passe à « Connecté » et ne le dit pas encore : **Paramètres →
+Mots de passe** montre ce qui est enregistré. Une nouvelle demande de connexion, elle, n'est pas
+ouverte tant que le registre ne peut pas l'inscrire.
 
 Un identifiant vaut pour un site exact : son adresse sans chemin, avec son protocole et son port.
 Enregistré pour `https://exemple.fr`, il n'est proposé ni sur `http://exemple.fr`, ni sur

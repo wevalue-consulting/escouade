@@ -1894,6 +1894,14 @@ const MUTANTS: Mutant[] = [
     to: "      return { text: error.message };",
     suites: [CAS_NOMMES],
   },
+  {
+    name: "le code d'une conversation qui a changé est dépensé",
+    group: "liaison",
+    file: OPENTAG,
+    from: "  if (!scope || scope.threadId !== challenge.threadId)\n    return {\n      text: `That conversation changed.",
+    to: "  if (!scope || scope.threadId !== challenge.threadId)\n    return (await deps.store.consumeChallenge(code, challenge.ownerUserId)) && {\n      text: `That conversation changed.",
+    suites: [CAS_NOMMES],
+  },
 ];
 
 await jouerLesMutants(MUTANTS, { needsDatabase: NEEDS_DATABASE });

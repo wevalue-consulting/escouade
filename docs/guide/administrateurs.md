@@ -2867,19 +2867,22 @@ remplacer reste la seule vivante ; un accès à la messagerie ou à l'agenda pos
 enregistrer ou effacer ses consignes permanentes (#909), et, au **Banc d'essai** ou sur
 **Administration → Composants d'interface**, accorder un composant à un collègue IA, lui donner une
 fonction de données, le publier, enregistrer son brouillon (#909 : la page d'un composant ne dit
-pas encore pourquoi, elle garde l'état d'avant), demander une connexion à un site (#909),
-installer une fiche du catalogue ou la mettre à jour (#909 : rien n'est installé).
+pas encore pourquoi, elle garde l'état d'avant), installer une fiche du catalogue ou la mettre à
+jour (#909 : rien n'est installé ni changé).
 La personne lit « Ce changement n'a pas été fait : le registre d'audit n'a pas pu l'inscrire.
 Réessayez dans un instant, ou prévenez un administrateur si cela se reproduit. », et le journal du
-serveur porte `changement-refuse-sans-trace`. Une fiche du catalogue qui pose des règles d'équipe
-n'est pas installée non plus, mais l'écran reçoit encore une erreur ordinaire (`500`). Après une
-connexion faite à un site, enregistrer l'identifiant ou donner l'accord de connexion attend aussi
-le registre (#909) : la personne reste connectée, et l'identifiant ou l'accord n'est pas
+serveur porte `changement-refuse-sans-trace`. Une fiche du catalogue qui pose des règles d'équipe,
+ou une mise à jour qui en ajoute, en retire ou en change, n'est pas faite non plus, mais l'écran
+reçoit encore une erreur ordinaire (`500`). Une demande de connexion à un site n'est pas ouverte
+(#909) : la carte de la conversation affiche le refus du serveur, en anglais pour l'instant. Après
+une connexion faite à un site, enregistrer l'identifiant ou donner l'accord de connexion attend
+aussi le registre (#909) : la personne reste connectée, et l'identifiant ou l'accord n'est pas
 enregistré ; la réponse a sa propre phrase, que le formulaire n'affiche pas encore. Un code de
 liaison de Slack ou Teams refusé reste valable, et la messagerie répond qu'il marche encore ; une
-vérification par SMS refusée se recommence (#909). Un collègue IA qui passe du travail à un autre ne le
-passe pas : il lit que rien n'est parti, et dans un groupe une ligne de la conversation le dit. Les
-gestes d'arrêt se font quand même : mettre en pause ou supprimer un collègue IA, le rendre privé,
+vérification par SMS refusée se recommence (#909). Un collègue IA qui passe du travail à un autre
+ne le passe pas : il lit que rien n'est parti, et dans un groupe une ligne de la conversation le
+dit. Les gestes d'arrêt se font quand même : mettre en pause ou supprimer un collègue IA, le
+rendre privé,
 désactiver ou supprimer une routine (aussi quand un collègue IA la désactive en la modifiant),
 retirer un lien de messagerie, révoquer un accès, fermer une permission (« non », ou retirer
 l'accord d'un groupe), rendre l'authentification unique obligatoire, retirer une personne avec ses

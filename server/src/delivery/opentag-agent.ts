@@ -571,12 +571,11 @@ async function link(
     challenge.channelId,
     challenge.agentId,
   );
-  if (!scope || scope.threadId !== challenge.threadId) {
-    await deps.store.consumeChallenge(code, challenge.ownerUserId);
+  // Comme avant : le code d'une conversation qui a changé n'est pas dépensé, il ne sert plus.
+  if (!scope || scope.threadId !== challenge.threadId)
     return {
       text: `That conversation changed. Create a new link code in ${productName()}.`,
     };
-  }
   try {
     /*
      * Escouade (#909, septième lot) : le code se dépense dans la transaction du lien. Un refus du

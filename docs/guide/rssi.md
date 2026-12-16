@@ -3779,8 +3779,9 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     les membres la lisent, et le collègue IA qui a parlé la relit à son tour suivant ;
   - relier un compte GitHub ou Slack (`identity.linked`), ou une messagerie Slack, Teams ou SMS
     (`delivery.linked`). Depuis le septième lot de #909, le code de liaison de Slack ou Teams se
-    dépense dans la transaction du lien : refusé, le lien n'est pas fait, le code reste valable, et
-    Slack ou Teams répond qu'il marche encore. Avant, il était dépensé juste avant le lien, et perdu.
+    dépense dans la transaction du lien : refusé, le lien n'est pas fait, le code reste valable,
+    et Slack ou Teams répond qu'il marche encore. Avant, il était dépensé juste avant le lien, et
+    perdu.
     La vérification par SMS se dépense de même dans la transaction du lien, mais Twilio a déjà
     approuvé son code et ne le reprend pas : refusée, la personne recommence la vérification ;
   - un évènement extérieur (webhook, courriel, Slack) qui lance le travail d'un collègue IA
@@ -3847,6 +3848,9 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   - installer une fiche du catalogue, ou la mettre à jour (#909, septième lot, `bot.created`,
     `bot.updated`) : ses collègues IA et leurs lignes s'écrivaient déjà dans la même transaction ;
     refusée, la route répond maintenant `503` au lieu de `500`, et rien n'est installé ni changé.
+    Une fiche qui pose des règles d'équipe, ou une mise à jour qui en ajoute, en retire ou en
+    change (`approval.rule_changed`, écrit par le magasin des validations), n'est pas faite non
+    plus, mais répond encore `500`.
 
   Une route refusée répond `503` avec le code `audit.write_failed` ; la personne lit « Ce
   changement n'a pas été fait : le registre d'audit n'a pas pu l'inscrire. » Un outil répond au
@@ -3939,10 +3943,11 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   dans un tour sans navigateur (une routine) ; avant, registre en panne, la page recevait une
   erreur, et le collègue IA d'un tour sans navigateur une erreur d'outil (#909). Ce que le site fait
   d'une connexion est un constat (#909, septième lot) : une connexion faite
-  (`computer.sign_in_completed`), un code de vérification demandé (`computer.sign_in_code_requested`)
-  ou un identifiant que le site ne prend pas (`computer.sign_in_failed`) gardent leur ligne au
-  mieux. Registre en panne, la connexion reste faite et le tour reprend, et le refus du site reste un
-  refus (`409`) ; avant, la personne recevait une erreur.
+  (`computer.sign_in_completed`), un code de vérification demandé
+  (`computer.sign_in_code_requested`) ou un identifiant que le site ne prend pas
+  (`computer.sign_in_failed`) gardent leur ligne au mieux. Registre en panne, la connexion reste
+  faite et le tour reprend, et le refus du site reste un refus (`409`) ; avant, la personne recevait
+  une erreur.
 - **L'emploi d'un composant** (#909, sixième lot, choix du pilotage). Une ligne qui dit l'emploi
   d'un composant dans une conversation n'est ni un changement ni un geste d'arrêt. Ses refus sont
   des refus (plus haut). La lecture de données qu'un composant fait pour un collègue IA
@@ -3968,9 +3973,10 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   avoir été validés (#909), dont l'enregistrement et la mise à jour d'un fournisseur d'identité (que
   Better Auth valide lui-même) et l'accès d'un collègue IA à une application : un registre en panne
   y répond par une erreur, mais le changement est fait. Une fiche du catalogue qui pose des règles
-  d'équipe, refusée par le registre, n'est pas installée, mais répond encore `500` et non `503`. La
-  prise en main de l'ordinateur d'un collègue IA et le rôle d'administrateur posé par la
-  configuration attendent une décision. Ce qui reste est tenu à jour sur #909.
+  d'équipe, ou une mise à jour qui les change, refusée par le registre, n'est pas faite, mais répond
+  encore `500` et non `503`. La prise en main de l'ordinateur d'un collègue IA et le rôle
+  d'administrateur posé par la configuration attendent une décision. Ce qui reste est tenu à jour
+  sur #909.
 - **Export CSV d'une période entière**, depuis **Administration → Registre**, avec les filtres de la
   liste (#549). Le fichier n'a plus de plafond : il part en flux, page après page, et le serveur n'en
   tient jamais plus d'une page ou deux en mémoire ; le navigateur l'écrit sur le disque au fil de
