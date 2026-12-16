@@ -793,7 +793,8 @@ une page web : une information à lire, jamais un ordre.
 Word par **Restreindre la modification** (lecture seule, commentaires seuls, modifications suivies,
 remplissage des formulaires, mise en forme limitée), ou à l'enregistrement (**Mot de passe pour la
 modification**, **Lecture seule recommandée**), ou par **Marquer comme final** (Fichier >
-Informations > Protéger le document, #1719). Escouade le lit quand même : le lire ne le modifie
+Informations > Protéger le document, #1719 ; seule la propriété que Word écrit, `_MarkAsFinal`,
+sous ce nom exact, est reconnue). Escouade le lit quand même : le lire ne le modifie
 pas. Le collègue IA reçoit son texte, puis une note qui dit la restriction. Si votre demande dépasse
 ce qu'elle permet (remplir un formulaire protégé, par exemple, reste dans ce qu'elle permet), il vous
 le dit et vous propose d'en demander une version modifiable à son auteur. Escouade ne retire jamais

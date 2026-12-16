@@ -35,8 +35,8 @@
  *    espace de noms ou illisibles ne passent jamais pour « aucune restriction » ; le serveur revérifie
  *    ce que l'enfant en dit ; la note la dit au modèle ; un doute ou une lecture refusée suspend la
  *    copie modifiée ; « Marqué comme final » (#1719) non plus : des propriétés personnalisées
- *    absentes, en double, d'un autre espace de noms, abîmées ou reliées en externe, une valeur hors
- *    de la norme ;
+ *    absentes, en double, d'un autre espace de noms, abîmées, une valeur hors de la norme, ni une
+ *    partie non reliée (ou reliée en externe) qui porte la marque ;
  *  - les droits de la personne sur le fichier source (#1381) : la copie modifiée les regarde ; un
  *    champ absent, un refus de Fichiers ou de Google Drive (la cible d'un raccourci comprise), une
  *    réponse pour un autre élément ne valent jamais un droit de modifier ; la restriction de contenu
@@ -2192,6 +2192,14 @@ const MUTANTS: Mutant[] = [
     file: OFFICE_MARKDOWN,
     from: "    // Les bornes de l'archive, une entrée chiffrée ou abîmée : le texte, lui, a été lu.\n    return unreadable;\n",
     to: '    // Les bornes de l\'archive, une entrée chiffrée ou abîmée : le texte, lui, a été lu.\n    return { state: "none" };\n',
+    suites: [RESTRICTION_SUITE],
+  },
+  {
+    name: "des propriétés personnalisées que rien ne relie, qui portent _MarkAsFinal, passent pour sans restriction (#1719, revue de la PR 1722)",
+    group: "restriction",
+    file: OFFICE_MARKDOWN,
+    from: '      return { state: "unknown", doubt: "custom-properties-unlinked" };\n',
+    to: '      return { state: "none" };\n',
     suites: [RESTRICTION_SUITE],
   },
 ];

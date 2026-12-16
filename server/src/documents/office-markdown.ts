@@ -2150,18 +2150,21 @@ const XSD_BOOLEAN: ReadonlyMap<string, boolean> = new Map([
  * Escouade (#1719) : « Marquer comme final » de Word. Word l'écrit dans les propriétés personnalisées
  * du paquet (`docProps/custom.xml`, trouvées par la relation `custom-properties` de `_rels/.rels`) :
  * la propriété `_MarkAsFinal`, de type `vt:bool`, vraie. Rien dans `word/settings.xml`. Lue après le
- * texte et les paramètres, sous les mêmes bornes (`readXml`). Une seule propriété compte : son nom,
- * pas les autres propriétés, ni le statut « Final » des propriétés du document, que chacun peut
- * remplir sans que Word en fasse rien.
- *  - aucune relation, ou aucune propriété `_MarkAsFinal` : rien ;
+ * texte et les paramètres, sous les mêmes bornes (`readXml`). Une seule propriété compte, sous son
+ * nom exact `_MarkAsFinal` (casse comprise) : pas les autres propriétés, ni le statut « Final » des
+ * propriétés du document, que chacun peut remplir sans que Word en fasse rien.
+ *  - aucune propriété `_MarkAsFinal`, ou aucune partie de propriétés : rien ;
  *  - fausse : explicitement inactive ;
  *  - vraie : la restriction active `marked-final` ;
  *  - deux relations, une relation vers une partie absente ou illisible, une racine d'un autre espace
  *    de noms : doute (`custom-properties-unreadable`) ; deux propriétés `_MarkAsFinal` : doute
  *    (`protection-duplicated`) ; une valeur hors de la norme ou d'un autre type : doute
  *    (`value-unknown`). Jamais « aucune restriction ».
- * Comme pour les paramètres, Word ne trouve ces propriétés que par la relation : un fichier
- * `docProps/custom.xml` que rien ne relie n'est pas lu par Word, et ne l'est pas ici.
+ * Comme pour les paramètres (#1077), une partie que rien ne relie, ou reliée seulement en externe,
+ * est cherchée par son nom habituel (`docProps/custom.xml`) : Word ne la lit pas, mais d'autres
+ * outils la lisent par ce nom. Si elle porte un `_MarkAsFinal` qui n'est pas faux, c'est un doute
+ * (`custom-properties-unlinked`) ; illisible ou d'un autre espace de noms, un doute aussi
+ * (`custom-properties-unreadable`) ; sinon, rien : un document ordinaire n'est jamais écarté.
  */
 function readMarkedFinal(zip: ZipArchive): WordEditRestriction {
   const unreadable: WordEditRestriction = {
@@ -2182,9 +2185,12 @@ function readMarkedFinal(zip: ZipArchive): WordEditRestriction {
         targets.push(resolvePart("", attributes.Target ?? ""));
       }),
     );
-    if (targets.length === 0) return { state: "none" };
     if (targets.length > 1) return unreadable;
-    const name = entryName(zip, targets[0]);
+    // Sans relation interne : les propriétés cherchées par leur nom habituel, que des outils lisent
+    // sans passer par la relation (la règle des paramètres non reliés, #1077).
+    const linked = targets.length === 1;
+    const name = entryName(zip, linked ? targets[0] : "docProps/custom.xml");
+    if (!linked && !name) return { state: "none" };
     const bytes = name ? readXml(zip, name) : null;
     if (!bytes) return unreadable;
     let root = null as string | null;
@@ -2223,7 +2229,12 @@ function readMarkedFinal(zip: ZipArchive): WordEditRestriction {
     if (root !== "cup:Properties") return unreadable;
     if (found.length > 1)
       found.push({ state: "unknown", doubt: "protection-duplicated" });
-    return combineRestrictions(found);
+    const marked = combineRestrictions(found);
+    // Non reliées, elles ne comptent que si elles portent un `_MarkAsFinal` qui n'est pas faux : un
+    // doute, pour ne jamais écarter un document ordinaire ni passer outre une marque.
+    if (!linked && marked.state !== "none" && marked.state !== "inactive")
+      return { state: "unknown", doubt: "custom-properties-unlinked" };
+    return linked ? marked : { state: "none" };
   } catch {
     // Les bornes de l'archive, une entrée chiffrée ou abîmée : le texte, lui, a été lu.
     return unreadable;

@@ -1019,18 +1019,40 @@ describe("« Marqué comme final » (#1719)", () => {
     expect(lue.text).toContain("Fiche 12 : subvention de fonctionnement");
   });
 
-  test("des propriétés que rien ne relie, ou reliées en externe, ne sont pas lues, comme par Word", () => {
-    expect(restrictionOf(ficheMarqueeFinale(undefined, ""))).toEqual({
-      state: "none",
-    });
-    expect(
-      restrictionOf(
-        ficheMarqueeFinale(
-          undefined,
-          CUSTOM_PROPERTIES_RELATION.replace("/>", ' TargetMode="External"/>'),
+  test("des propriétés que rien ne relie, ou reliées en externe, qui portent un _MarkAsFinal non faux : doute, un autre outil pourrait les lire (#1077)", () => {
+    const nonReliees: WordEditRestriction = {
+      state: "unknown",
+      doubt: "custom-properties-unlinked",
+    };
+    const externe = CUSTOM_PROPERTIES_RELATION.replace(
+      "/>",
+      ' TargetMode="External"/>',
+    );
+    for (const relation of ["", externe]) {
+      expect(restrictionOf(ficheMarqueeFinale(undefined, relation))).toEqual(
+        nonReliees,
+      );
+      expect(
+        restrictionOf(
+          ficheMarqueeFinale(
+            customProperties(
+              customProperty("_MarkAsFinal", "<vt:bool>oui</vt:bool>"),
+            ),
+            relation,
+          ),
         ),
-      ),
-    ).toEqual({ state: "none" });
+      ).toEqual(nonReliees);
+    }
+  });
+
+  test("des propriétés que rien ne relie, sans _MarkAsFinal ou avec un _MarkAsFinal faux : aucune restriction, un document ordinaire n'est pas écarté", () => {
+    for (const properties of [
+      customProperty("Service", "<vt:lpwstr>fictif</vt:lpwstr>"),
+      customProperty("_MarkAsFinal", "<vt:bool>false</vt:bool>"),
+    ])
+      expect(
+        restrictionOf(ficheMarqueeFinale(customProperties(properties), "")),
+      ).toEqual({ state: "none" });
   });
 
   test("avec une protection des paramètres, les deux restrictions se réunissent", () => {

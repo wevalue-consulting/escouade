@@ -83,6 +83,12 @@ export const RESTRICTION_DOUBTS = [
    * sont annoncées deux fois, désignent une partie absente, ou ne se lisent pas.
    */
   "custom-properties-unreadable",
+  /**
+   * Escouade (#1719) : des propriétés personnalisées que rien ne relie au document (ou reliées
+   * seulement en externe) portent un `_MarkAsFinal` qui n'est pas faux : Word ne les lit pas, un
+   * autre outil pourrait les lire.
+   */
+  "custom-properties-unlinked",
 ] as const;
 
 export type RestrictionDoubt = (typeof RESTRICTION_DOUBTS)[number];
@@ -163,6 +169,8 @@ export const RESTRICTION_DOUBT_TEXT: Readonly<
   unverified: "la réponse du lecteur n'a pas pu être revérifiée",
   "custom-properties-unreadable":
     "ses propriétés personnalisées, où Word dit s'il est marqué comme final, n'ont pas pu être lues",
+  "custom-properties-unlinked":
+    "il contient une marque « final » que rien ne relie au document",
 };
 
 /** Les restrictions actives, en une liste lisible : « a, b et c ». */
