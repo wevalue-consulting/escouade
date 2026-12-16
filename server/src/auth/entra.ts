@@ -335,12 +335,16 @@ export function createEntra(options: {
        * connexion de Microsoft ne répond pas, et non une erreur du réseau nue ; la ligne de
        * l'exploitant nomme l'étape et le genre de panne, jamais l'adresse ni la requête.
        */
+      const code = (error as { code?: unknown } | null)?.code;
       console.warn(
         JSON.stringify({
           type: "entra-token-unavailable",
           step,
           status: null,
           cause: error instanceof Error ? error.name : "unknown",
+          // Le code du réseau (`ConnectionRefused`, `ECONNRESET`…), jamais son message, qui peut
+          // porter l'adresse et donc l'annuaire de la personne.
+          code: typeof code === "string" ? code.slice(0, 64) : null,
         }),
       );
       throw new EntraTokenRefusedError(

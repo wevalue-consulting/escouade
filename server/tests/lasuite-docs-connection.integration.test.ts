@@ -7,7 +7,12 @@ import {
   outcomeForPerson,
 } from "@openbot/shared/approval-outcomes";
 import { readConnectPrompt } from "@openbot/shared/connect-prompt";
-import { PARTAGE_PARENT_CHANGE } from "@openbot/shared/lasuite-docs";
+import {
+  CREATION_PEUT_ETRE_FAITE,
+  PARENT_ILLISIBLE,
+  PARENT_NON_RELU,
+  PARTAGE_PARENT_CHANGE,
+} from "@openbot/shared/lasuite-docs";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import type { TurnRunner } from "@openbot/toolkit/run-turn";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
@@ -1299,6 +1304,86 @@ describe("sous un parent, la carte montre son titre et qui le voit", () => {
     });
     expect(fake.created).toHaveLength(before);
   });
+
+  /*
+   * #1046 (lot 3, revue de la PR 1699) : une création déjà répondue, rejouée, relit son parent. Docs
+   * en panne (503) à ce moment-là : si la création est partie, le refus renvoie aux enfants du parent
+   * (`PARENT_NON_RELU`), car elle a pu aboutir ; si elle n'est jamais partie (refusée par la personne)
+   * ou que Docs l'a refusée (faute de conversion, ou en 4xx), il garde « nothing was asked or
+   * created ».
+   */
+  const reprendre = (id: string) => {
+    // L'exécuteur de production : l'échec d'une création est enregistré comme le serveur le fait.
+    const executeApproved = executeurValide(service.gate, store);
+    return service.resume(aliceId, id, {
+      validate: (action) =>
+        service.validateReentry(action, () => executeApproved(action)),
+      execute: executeApproved,
+      continue: async () => undefined,
+    });
+  };
+  const rejoueEnPanne = async (continuation: ApprovalContinuation) => {
+    fake.answerEverythingWith({ status: 503, size: 40 });
+    try {
+      return (await settled(callIn(aliceId, continuation))).error;
+    } finally {
+      fake.answerEverythingWith(null);
+    }
+  };
+
+  for (const decision of [
+    "deny",
+    "allow_once",
+    "sans conversion",
+    "refus 403",
+  ] as const)
+    test(`#1046 · la relecture du parent en panne, au rejeu d'une création : ${decision}`, async () => {
+      const continuation = inConversation("create_document", {
+        title: `Relevé 1046 ${decision}`,
+        content: "Décision : relire le parent.",
+        parentId: SHARED_PARENT,
+      });
+      expect(
+        (await settled(callIn(aliceId, continuation))).error,
+      ).toBeInstanceOf(HeadlessToolSuspension);
+      const request = await requestFor(continuation);
+      if (!request) throw new Error("Demande de création absente");
+      const before = fake.created.length;
+      if (decision === "deny") {
+        expect((await service.decide(aliceId, request.id, "deny")).status).toBe(
+          "denied",
+        );
+        decisions.push(request.id);
+      } else {
+        expect((await autoriserUneFois(aliceId, request.id)).status).toBe(
+          "approved",
+        );
+      }
+      if (decision === "sans conversion")
+        fake.setConversionUploadEnabled(false);
+      if (decision === "refus 403") fake.failCreationWith(403);
+      try {
+        await reprendre(request.id);
+      } finally {
+        fake.setConversionUploadEnabled(true);
+        fake.failCreationWith(null);
+      }
+      expect(fake.created).toHaveLength(
+        decision === "allow_once" ? before + 1 : before,
+      );
+
+      const refus = await rejoueEnPanne(continuation);
+      expect(refus).toBeInstanceOf(PluginRefusedError);
+      const message = (refus as Error).message;
+      if (decision === "allow_once")
+        expect(message).toBe(
+          `${PARENT_NON_RELU} ${CREATION_PEUT_ETRE_FAITE.parent.debut}${SHARED_PARENT}${CREATION_PEUT_ETRE_FAITE.parent.fin}`,
+        );
+      else {
+        expect(message).toStartWith(PARENT_ILLISIBLE.debut);
+        expect(message).not.toContain(PARENT_NON_RELU);
+      }
+    });
 
   test("un parent illisible, inconnu ou fermé à la création est refusé avant la carte", async () => {
     const before = {

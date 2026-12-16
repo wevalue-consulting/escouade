@@ -2,10 +2,15 @@ import {
   DECLINED_BY_PERSON,
   doneByPerson,
   HANDLED_BY_PERSON,
+  notDoneOnRecheck,
   OUTCOME_UNKNOWN,
 } from "@openbot/shared/approval-outcomes";
 import { connectAppRefusal } from "@openbot/shared/connect-prompt";
 import { GRIST_ADD, GRIST_UPDATE } from "@openbot/shared/grist-update";
+import {
+  CREATION_SANS_CONTENU,
+  PARTAGE_PARENT_CHANGE,
+} from "@openbot/shared/lasuite-docs";
 import { REFUS_DEPOT } from "@openbot/shared/lasuite-drive";
 import { REPLI_AGENDA } from "@openbot/shared/microsoft-calendar";
 import { MICROSOFT_EVENT } from "@openbot/shared/microsoft-event";
@@ -139,6 +144,18 @@ const EARLY_TOKEN_MAX_AGE_MS = 60_000;
 const REFUS_AVANT_RESERVATION = Object.values(REFUS_DEPOT).filter(
   (motif) => motif !== REFUS_DEPOT.recuInaccessible,
 );
+
+/**
+ * #1046 (revue de la PR 1699) : les réponses d'une création Docs exécutée qui disent que rien n'a été
+ * créé : Docs refuse le contenu, ou le partage du parent a changé à la revérification (#1416). Un
+ * refus de Docs en 4xx (`Docs refused this request (4…`) aussi, lu à part. Tout autre résultat d'une
+ * création partie, réussite ou panne, a pu créer le document.
+ */
+const RIEN_CREE = [
+  CREATION_SANS_CONTENU,
+  PARTAGE_PARENT_CHANGE,
+  notDoneOnRecheck(PARTAGE_PARENT_CHANGE),
+];
 
 /** Le refus est déjà consigné avant de lever, y compris pendant une nouvelle tentative de lecture. */
 class OtherServiceError extends PluginRefusedError {}
@@ -1211,7 +1228,9 @@ export function callMethods(context: StoreContext) {
       // #1413 : comme un dépôt, une création Docs déjà répondue ne cherche pas d'homonyme d'elle-même.
       const creationDocs =
         access.transport === "lasuite-docs" && toolName === "create_document";
-      let answeredCreation: { partial: boolean } | undefined;
+      let answeredCreation:
+        | { partial: boolean; mayHaveCreated: boolean }
+        | undefined;
       // #1416, #1430 : une création validée, que sa reprise vérifie ou exécute, avec ce que sa carte
       // a montré : le partage du parent, et si la vérification du titre était partielle.
       let approvedCreation:
@@ -1308,6 +1327,15 @@ export function callMethods(context: StoreContext) {
             [answeredCreation] = await database
               .select({
                 partial: sql<boolean>`(${approvalRequests.action}->'args'->>'titleCheck') IS NOT NULL`,
+                /*
+                 * #1046 (revue de la PR 1699) : la création a pu partir, comme `mayHaveUploaded` pour
+                 * un dépôt. L'accord a été consommé (un refus de la personne ou une demande retirée
+                 * ont une réponse, sans rien envoyer), et la réponse n'est pas un refus qui dit que
+                 * rien n'a été créé.
+                 */
+                mayHaveCreated: sql<boolean>`${approvalRequests.consumedAt} IS NOT NULL
+                  AND COALESCE(${approvalRequests.result}->>'error', '') NOT IN ${RIEN_CREE}
+                  AND COALESCE(${approvalRequests.result}->>'error', '') NOT LIKE 'Docs refused this request (4%'`,
               })
               .from(approvalRequests)
               .where(

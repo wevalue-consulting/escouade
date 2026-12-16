@@ -1549,12 +1549,17 @@ describe("#1046 · Docs indisponible", () => {
   });
 
   /*
-   * #1046 (lot 3) : une création déjà répondue, rejouée, relit son parent. Si cette relecture échoue,
-   * le refus ne peut pas dire « rien n'a été créé » : la création a pu aboutir. Il renvoie à la liste
+   * #1046 (lot 3) : une création déjà partie, rejouée, relit son parent. Si cette relecture échoue, le
+   * refus ne peut pas dire « rien n'a été créé » : la création a pu aboutir. Il renvoie à la liste
    * des enfants du parent, comme le « vérifiez le dépôt précédent » d'un dépôt dans Fichiers (#1057).
+   * Une réponse qui n'est jamais partie (refus de la personne, demande retirée, refus de Docs) garde
+   * sa phrase : `mayHaveCreated` est faux (revue de la PR 1699).
    */
-  test("la relecture du parent d'une création déjà répondue qui échoue renvoie à la création peut-être faite", async () => {
-    const deja = () => ({ ...alice(), answeredCreation: { partial: false } });
+  test("la relecture du parent d'une création déjà partie qui échoue renvoie à la création peut-être faite", async () => {
+    const deja = (mayHaveCreated = true) => ({
+      ...alice(),
+      answeredCreation: { partial: false, mayHaveCreated },
+    });
     const attendu = `${PARENT_NON_RELU} ${CREATION_PEUT_ETRE_FAITE.parent.debut}${ALICE_NOTE}${CREATION_PEUT_ETRE_FAITE.parent.fin}`;
     for (const status of [503, 403, 404, 401]) {
       const relu = await repondu(status, { detail: "Non." }, () =>
@@ -1584,18 +1589,21 @@ describe("#1046 · Docs indisponible", () => {
     } finally {
       globalThis.fetch = real;
     }
-    // Sans réponse enregistrée, rien n'a été créé : le refus d'avant la carte ne change pas.
-    const avant = await repondu(503, { detail: "Non." }, () =>
-      readBeforeApproval(
-        "create_document",
-        { title: "Sous-page 1046", content: "# Note", parentId: ALICE_NOTE },
-        async () => alice(),
-        ENVIRONMENT,
-      ),
-    );
-    expect(avant).toEqual({
-      refusal: `${PARENT_ILLISIBLE.debut}Docs refused this request (503): Non.${PARENT_ILLISIBLE.fin}`,
-    });
+    // Sans réponse enregistrée, ou avec une réponse d'une création jamais partie, rien n'a été
+    // créé : le refus d'avant la carte ne change pas.
+    for (const connexion of [alice, () => deja(false)]) {
+      const avant = await repondu(503, { detail: "Non." }, () =>
+        readBeforeApproval(
+          "create_document",
+          { title: "Sous-page 1046", content: "# Note", parentId: ALICE_NOTE },
+          async () => connexion(),
+          ENVIRONMENT,
+        ),
+      );
+      expect(avant).toEqual({
+        refusal: `${PARENT_ILLISIBLE.debut}Docs refused this request (503): Non.${PARENT_ILLISIBLE.fin}`,
+      });
+    }
   });
 
   /*
@@ -1978,7 +1986,7 @@ describe("#1413 · un document de même titre au même endroit", () => {
     const avant = pages.requests.length;
     const deja = (partial: boolean) => () => ({
       ...elle(),
-      answeredCreation: { partial },
+      answeredCreation: { partial, mayHaveCreated: true },
     });
     expect(
       await lire({ title: "Comité Atlas", parentId: PARENT }, deja(false)),

@@ -235,9 +235,11 @@ type Connection = {
    * Escouade (#1413) : cet appel de création a déjà une réponse enregistrée. La lecture d'avant la
    * carte repasse alors par les droits et l'empreinte sans chercher d'homonyme : le document que cet
    * appel a créé n'est pas un doublon de lui-même. `partial` redit la vérification partielle de la
-   * carte, pour que l'empreinte reste la même.
+   * carte, pour que l'empreinte reste la même. #1046 : `mayHaveCreated`, la création a pu partir
+   * (l'accord consommé, et la réponse n'est pas un refus qui dit que rien n'a été créé, calculé dans
+   * `plugin-store/calls.ts`), comme `mayHaveUploaded` pour un dépôt dans Fichiers.
    */
-  answeredCreation?: { partial: boolean };
+  answeredCreation?: { partial: boolean; mayHaveCreated: boolean };
   /**
    * Escouade (#1416) : cet appel de création est validé et pas encore répondu (sa reprise le vérifie
    * ou l'exécute). `parentAccess` est la ligne « qui le voit » que la carte acceptée a montrée, null
@@ -1425,11 +1427,13 @@ export async function readBeforeApproval(
     return { refusal: phraseAppelArrete("Docs") };
   /*
    * #1046 : une création déjà répondue, rejouée, relit son parent avant que sa réponse enregistrée
-   * soit rendue (`plugin-store/calls.ts`). Si cette relecture échoue, quelle qu'en soit la cause, le
-   * refus ne dit pas « rien n'a été créé » : la création a pu aboutir. Il renvoie aux enfants du
-   * parent, comme le « vérifiez le dépôt précédent » d'un dépôt dans Fichiers (#1057).
+   * soit rendue (`plugin-store/calls.ts`). Si la création a pu partir (`mayHaveCreated`) et que cette
+   * relecture échoue, quelle qu'en soit la cause, le refus ne dit pas « rien n'a été créé » : la
+   * création a pu aboutir. Il renvoie aux enfants du parent, comme le « vérifiez le dépôt précédent »
+   * d'un dépôt dans Fichiers (#1057). Une création refusée par la personne, retirée ou refusée par
+   * Docs n'est jamais partie : elle garde « nothing was asked or created » (revue de la PR 1699).
    */
-  if (!read.ok && ouverte.answeredCreation)
+  if (!read.ok && ouverte.answeredCreation?.mayHaveCreated)
     return {
       refusal: `${PARENT_NON_RELU} ${siCreation("POST", `/documents/${parentId}/children/`)}`,
     };

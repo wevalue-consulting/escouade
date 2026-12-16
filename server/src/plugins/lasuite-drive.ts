@@ -1155,7 +1155,7 @@ export async function readBeforeApproval(
   if (folderId === false) return { refusal: REFUS_DEPOT.dossierInvalide };
   // Escouade (#379) : la connexion porte l'arrêt du tour (`plugin-store/calls.ts`), qui coupe la
   // lecture du dossier ; arrêté, l'appel n'est soumis à personne, et rien n'est déposé. #1046 : une
-  // lecture faite pour un dépôt, qui garde sa phrase en 5xx.
+  // lecture faite pour un dépôt, qui ne dit jamais de redemander plus tard.
   const ouverte: Connection = {
     ...(await connection()),
     pourUneEcriture: true,
@@ -1184,11 +1184,12 @@ export async function readBeforeApproval(
   if (!read.ok && ouverte.answeredUpload?.mayHaveUploaded)
     return { refusal: REFUS_DEPOT.recuInaccessible };
   if (!read.ok) {
+    // Ici, aucun dépôt n'a pu partir (plus haut) : le motif fixe, sans renvoi au dépôt précédent.
     if (
       !read.browserSessionOnly &&
       (read.status === 403 || read.status === 404)
     )
-      return refusDossier(REFUS_DEPOT.dossierIndisponible);
+      return { refusal: REFUS_DEPOT.dossierIndisponible };
     return {
       refusal: `The folder could not be read with the person's account. ${read.message}`,
     };
