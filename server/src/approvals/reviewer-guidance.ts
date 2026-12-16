@@ -47,16 +47,16 @@ import {
   type ReviewModel,
   type ReviewVerdict,
   requestOf,
-  reviewAction,
   reviewable,
+  reviewAction,
   safetyRequirement,
   strictestRule,
 } from "./policy";
 import type { ApprovalService } from "./service";
 import {
   type ApprovalRecord,
-  ApprovalRefusedError,
   type ApprovalRule,
+  ApprovalRefusedError,
   approvalErrorBody,
   maskSecretsInText,
   relayedRefusal,

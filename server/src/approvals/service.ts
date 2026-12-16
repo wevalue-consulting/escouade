@@ -41,8 +41,6 @@ import {
 } from "../proactive/private-share";
 import { estEcritureGrist, historiqueGrist } from "../runtime/historique-grist";
 import { isMarkedUntrusted } from "../untrusted-content";
-import { destinatairesDe, estUneReponse } from "./destinataires-ecrits";
-import { avecEnvoiIdentique } from "./envoi-identique";
 import { eventContent, eventResult, reviewedEvent } from "./event";
 import { additionResult, reviewedAddition } from "./grist-add";
 import {
@@ -62,6 +60,8 @@ import {
   reviewedMail,
   usesMailSender,
 } from "./mail";
+import { destinatairesDe, estUneReponse } from "./destinataires-ecrits";
+import { avecEnvoiIdentique } from "./envoi-identique";
 import { directLinksInText } from "./outside-content";
 import {
   decideAction,
