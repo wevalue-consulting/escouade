@@ -217,19 +217,23 @@ model:
 
 ## Dictée : Albert
 
-La dictée insère la parole transcrite dans la zone de saisie, pour relecture avant envoi. Elle est
+La dictée insère la parole transcrite dans la zone de saisie, pour relecture avant envoi. Le bouton
+**Transcrire et envoyer**, lui, envoie le message dès que le texte arrive, sans relecture. La dictée est
 indépendante du fournisseur de modèles : aucune variable n'est héritée.
 
 | Variable | Signification |
 |---|---|
 | `TRANSCRIPTION_PROVIDER` | `openai-compatible`. |
 | `TRANSCRIPTION_BASE_URL` | `https://albert.api.etalab.gouv.fr/v1` ; l'adaptateur ajoute `/audio/transcriptions`. |
-| `TRANSCRIPTION_MODEL` | Modèle de transcription Albert (type audio, listé par `scripts/albert-models.sh`). |
+| `TRANSCRIPTION_MODEL` | Modèle de transcription Albert (type `automatic-speech-recognition`, listé par `scripts/albert-models.sh`) : `whisper-large-v3` le 16 décembre 2026. Albert ne sert pas Voxtral. |
 | `TRANSCRIPTION_API_KEY` | Jeton Albert. |
 
 Renseigner les quatre ensemble : une seule définie sans les autres empêche le démarrage. Toutes
 absentes, la dictée par le serveur est désactivée. L'enregistrement s'arrête à deux minutes, le fichier est limité à
 10 Mio, et l'audio n'est conservé qu'en mémoire. L'accès au micro exige HTTPS ou `localhost`.
+
+Le trajet de l'audio, l'absence de tout relais vers un autre service, et ce qu'il faut pour dicter
+avec Voxtral chez Mistral : [Régler la dictée](guide/administrateurs.md#le-trajet-de-laudio) (#1064).
 
 ### Dictée du navigateur
 
