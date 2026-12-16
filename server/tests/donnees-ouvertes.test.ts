@@ -45,6 +45,7 @@ import {
   CALCUL_LIGNES_MAX,
   callTool,
   FORMAT_MAX,
+  jourEnFrancais,
   listTools,
   nomDuFormat,
   oublierLesFiches,
@@ -552,7 +553,7 @@ describe("lire la fiche d'un jeu", () => {
       `- « donnees-sru-data-gouv-2026.csv » : rid ${RID_CSV} ; csv ; 355,8 ko ; modifié le 11 août 2026 ; s'interroge comme un tableau (query_table)`,
     );
     expect(r.text).toContain(
-      `rid ${RID_PDF} ; pdf ; 120 ko ; modifié le 1 mars 2026 ; pas interrogeable comme un tableau, se lit par read_file s'il fait 2 Mo au plus`,
+      `rid ${RID_PDF} ; pdf ; 120 ko ; modifié le 1 mars 2026 ; pas interrogeable comme un tableau, se lit par read_file\n`,
     );
     expect(r.text.endsWith(`\n\n${REFERENCE_JEU}\n${STRUCTUREE_JEU}`)).toBe(
       true,
@@ -2579,6 +2580,310 @@ describe("le format d'un fichier (#1721)", () => {
       undefined,
       undefined,
     ]);
+  });
+});
+
+describe("get_dataset : l'accès restreint, la période, un fichier de plus de 2 Mo (#1727)", () => {
+  // Réponses relevées le 16 décembre 2026 sur www.data.gouv.fr (`/api/2/datasets/<id>/` et
+  // `/api/2/datasets/<id>/resources/`), réduites aux champs que lit get_dataset.
+  const BOURSIERS = {
+    fiche: {
+      id: "6a2984c099d1cb741398dfce",
+      slug: "extrait-des-coordonnees-des-etudiants-boursiers-pour-les-demarches-proactives",
+      title:
+        "Extrait des coordonnées des étudiants boursiers pour les démarches proactives",
+      license: "notspecified",
+      last_update: "2026-06-16T09:19:01.374000+00:00",
+      frequency: "annual",
+      temporal_coverage: null,
+      access_type: "restricted",
+      access_audiences: [
+        { role: "local_authority_and_administration", condition: "yes" },
+        { role: "company_and_association", condition: "no" },
+        { role: "private", condition: "no" },
+      ],
+      access_type_reason: null,
+      access_type_reason_category: "confidentiality_of_personal_data",
+      authorization_request_url: null as string | null,
+      organization: {
+        name: "Direction interministérielle du numérique",
+        badges: [{ kind: "certified" }, { kind: "public-service" }],
+      },
+    },
+    fichiers: [
+      {
+        id: "f3997f9b-3e2a-4f9a-aafd-715943f387b1",
+        title: "Exemple de fichier transmis",
+        format: "csv",
+        filetype: "file",
+        filesize: 471,
+        last_modified: "2026-06-16T09:19:01.374000+00:00",
+        mime: "text/csv",
+        extras: {
+          "analysis:parsing:parsing_table": "54802e9150dec53ae82beb93de3976ef",
+        },
+      },
+    ],
+  };
+  const EAU = {
+    fiche: {
+      id: "5cf8d9ed8b4c4110294c841d",
+      slug: "resultats-du-controle-sanitaire-de-leau-distribuee-commune-par-commune",
+      title:
+        "Résultats du contrôle sanitaire de l'eau distribuée commune par commune",
+      license: "lov2",
+      last_update: "2026-12-01T13:30:34.007000+00:00",
+      frequency: "monthly",
+      temporal_coverage: { start: "2016-01-01", end: null } as {
+        start: string | null;
+        end: string | null;
+      },
+      access_type: "open",
+      organization: {
+        name: "Ministère des Solidarités et de la Santé",
+        badges: [{ kind: "public-service" }, { kind: "certified" }],
+      },
+    },
+    fichiers: [
+      {
+        id: "f59d34dc-8263-4e50-8e52-0b9284686836",
+        title: "dis-2026-dept.zip",
+        format: "zip",
+        filetype: "file",
+        filesize: 262_542_022 as number | undefined,
+        last_modified: "2026-12-01T13:30:34.007000+00:00",
+        mime: "application/zip",
+        extras: {},
+      },
+      {
+        id: "36afc708-42dc-4a89-b039-7fde6bcc83d8",
+        title: "eau-distrib-documentation.pdf",
+        format: "pdf",
+        filetype: "file",
+        filesize: 751_371 as number | undefined,
+        last_modified: "2021-09-03T15:19:34.415000+00:00",
+        mime: "application/pdf",
+        extras: {},
+      },
+    ],
+  };
+  const VACCINATION = {
+    fiche: {
+      id: "6010206e7aa742eb447930f7",
+      slug: "donnees-relatives-aux-personnes-vaccinees-contre-la-covid-19-1",
+      title: "Données relatives aux personnes vaccinées contre la Covid-19",
+      license: "lov2",
+      last_update: "2023-07-13T15:52:24.758000+00:00",
+      frequency: "weekly",
+      temporal_coverage: null,
+      access_type: "open",
+      organization: {
+        name: "Santé publique France",
+        badges: [{ kind: "public-service" }, { kind: "certified" }],
+      },
+    },
+    fichiers: [
+      {
+        id: "e6fcd558-2ff6-487b-b624-e64a8c05bb07",
+        title: "vacsi-s-a-fra-2023-07-13-15h51.csv",
+        format: "csv",
+        filetype: "file",
+        filesize: 3_363_321,
+        last_modified: "2023-07-13T15:51:10.153000+00:00",
+        mime: "text/csv",
+        extras: {
+          "analysis:parsing:parsing_table": "2d968dee2e095210fc038febddd239a0",
+        },
+      },
+    ],
+  };
+  type Releve = {
+    fiche: { id: string; slug: string } & Record<string, unknown>;
+    fichiers: readonly unknown[];
+  };
+
+  /** data.gouv.fr rend ce jeu relevé et ses fichiers. */
+  function jeuRendu({ fiche, fichiers }: Releve): void {
+    globalThis.fetch = (async (entree: string | URL | Request) => {
+      const adresse = new URL(
+        entree instanceof Request ? entree.url : String(entree),
+      );
+      envoyes.push(adresse);
+      if (
+        adresse.pathname === `/api/2/datasets/${fiche.id}/` ||
+        adresse.pathname === `/api/2/datasets/${fiche.slug}/`
+      )
+        return json(fiche);
+      if (adresse.pathname === `/api/2/datasets/${fiche.id}/resources/`)
+        return json({ data: fichiers, total: fichiers.length });
+      return repondre(adresse);
+    }) as unknown as typeof fetch;
+  }
+
+  const LIGNE_RESTREINTE =
+    "Accès : restreint, sur habilitation (motif : protection des données personnelles). Ce jeu n'est pas ouvert à tous : ses fichiers publiés peuvent n'être qu'un extrait, un exemple ou un lien qui demande un accès. Le dire, sans présenter ces données comme ouvertes.";
+
+  test("un jeu à accès restreint le dit, avec son motif et qui peut y accéder", async () => {
+    jeuRendu(BOURSIERS);
+    const r = await appel("get_dataset", { dataset: BOURSIERS.fiche.id });
+    expect(r.isError).toBe(false);
+    expect(r.text.split("\n").slice(0, 7)).toEqual([
+      "« Extrait des coordonnées des étudiants boursiers pour les démarches proactives »",
+      "Producteur : Direction interministérielle du numérique",
+      "Licence : licence non précisée",
+      LIGNE_RESTREINTE,
+      "Accès possible pour : collectivités et administrations.",
+      "Fréquence de mise à jour : annuelle",
+      "Dernière mise à jour : 16 juin 2026",
+    ]);
+    expect(r.text).not.toContain("Demande d'accès");
+  });
+
+  test("l'adresse de la demande d'accès, quand la fiche la donne, et seulement en http(s)", async () => {
+    jeuRendu({
+      ...BOURSIERS,
+      fiche: {
+        ...BOURSIERS.fiche,
+        authorization_request_url: "https://www.data.gouv.fr/demande/boursiers",
+        access_type_reason_category: "inconnue",
+        access_audiences: [
+          { role: "private", condition: "yes" },
+          { role: "constructor", condition: "yes" },
+          { role: "company_and_association", condition: "under_condition" },
+        ],
+      },
+    });
+    const r = await appel("get_dataset", { dataset: BOURSIERS.fiche.id });
+    const lignes = r.text.split("\n");
+    expect(lignes.slice(3, 6)).toEqual([
+      "Accès : restreint, sur habilitation. Ce jeu n'est pas ouvert à tous : ses fichiers publiés peuvent n'être qu'un extrait, un exemple ou un lien qui demande un accès. Le dire, sans présenter ces données comme ouvertes.",
+      "Accès possible pour : particuliers.",
+      "Demande d'accès : https://www.data.gouv.fr/demande/boursiers",
+    ]);
+
+    oublierLesFiches();
+    jeuRendu({
+      ...BOURSIERS,
+      fiche: {
+        ...BOURSIERS.fiche,
+        authorization_request_url: "javascript:alert(1)",
+        access_audiences: [],
+      },
+    });
+    const sansAdresse = await appel("get_dataset", {
+      dataset: BOURSIERS.fiche.id,
+    });
+    expect(sansAdresse.text).toContain(LIGNE_RESTREINTE.slice(0, 40));
+    expect(sansAdresse.text).not.toContain("Demande d'accès");
+    expect(sansAdresse.text).not.toContain("Accès possible pour");
+  });
+
+  test("un jeu ouvert ne dit rien de son accès", async () => {
+    jeuRendu(EAU);
+    const r = await appel("get_dataset", { dataset: EAU.fiche.id });
+    expect(r.text).not.toContain("Accès");
+  });
+
+  test("une période sans fin se dit « depuis le … », comme dans la recherche", async () => {
+    jeuRendu(EAU);
+    const r = await appel("get_dataset", { dataset: EAU.fiche.id });
+    expect(r.text).toContain(
+      "Fréquence de mise à jour : mensuelle\nPériode couverte : depuis le 1 janvier 2016\n",
+    );
+    expect(r.text).not.toContain("?");
+
+    oublierLesFiches();
+    jeuRendu({
+      ...EAU,
+      fiche: {
+        ...EAU.fiche,
+        temporal_coverage: { start: "2018-02-30", end: "2023-12-31" },
+      },
+    });
+    const sansDebut = await appel("get_dataset", { dataset: EAU.fiche.id });
+    expect(sansDebut.text).toContain(
+      "Période couverte : jusqu'au 31 décembre 2023\n",
+    );
+  });
+
+  test("un jour de la période ne se lit que sous la forme AAAA-MM-JJ, et tel quel", () => {
+    expect(
+      [
+        "2016-01-01",
+        "2018-12-31",
+        "2024-02-29",
+        "2018",
+        "2018-02-30",
+        "2023-02-29",
+        "2018-13-01",
+        "2018-12-31T23:30:00Z",
+        "2018-12-31 ",
+        "Dec 2018",
+        "31/12/2018",
+        20181231,
+        null,
+      ].map(jourEnFrancais),
+    ).toEqual([
+      "1 janvier 2016",
+      "31 décembre 2018",
+      "29 février 2024",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
+
+  test("un fichier hébergé de plus de 2 Mo ne se lira pas ; un plus petit se lit par read_file", async () => {
+    jeuRendu(EAU);
+    const r = await appel("get_dataset", { dataset: EAU.fiche.id });
+    expect(r.text).toContain(
+      "- « dis-2026-dept.zip » : rid f59d34dc-8263-4e50-8e52-0b9284686836 ; zip ; 262,5 Mo ; modifié le 1 décembre 2026 ; pas interrogeable comme un tableau, et trop grand pour read_file (plus de 2 Mo) : ne se lit pas ici, se télécharge depuis la page du jeu\n",
+    );
+    expect(r.text).toContain(
+      "- « eau-distrib-documentation.pdf » : rid 36afc708-42dc-4a89-b039-7fde6bcc83d8 ; pdf ; 751,4 ko ; modifié le 3 septembre 2021 ; pas interrogeable comme un tableau, se lit par read_file\n",
+    );
+  });
+
+  test("la borne : 2 Mo se lisent, un octet de plus non ; sans taille, la condition reste dite", async () => {
+    const [zip, pdf] = EAU.fichiers;
+    jeuRendu({
+      ...EAU,
+      fichiers: [
+        { ...zip, filesize: 2_000_001 },
+        { ...pdf, filesize: 2_000_000 },
+        {
+          ...pdf,
+          id: "36afc708-42dc-4a89-b039-7fde6bcc83d9",
+          filesize: undefined,
+        },
+      ],
+    });
+    const r = await appel("get_dataset", { dataset: EAU.fiche.id });
+    expect(r.text).toContain(
+      "rid f59d34dc-8263-4e50-8e52-0b9284686836 ; zip ; 2 Mo ; modifié le 1 décembre 2026 ; pas interrogeable comme un tableau, et trop grand pour read_file (plus de 2 Mo)",
+    );
+    expect(r.text).toContain(
+      "rid 36afc708-42dc-4a89-b039-7fde6bcc83d8 ; pdf ; 2 Mo ; modifié le 3 septembre 2021 ; pas interrogeable comme un tableau, se lit par read_file\n",
+    );
+    expect(r.text).toContain(
+      "rid 36afc708-42dc-4a89-b039-7fde6bcc83d9 ; pdf ; modifié le 3 septembre 2021 ; pas interrogeable comme un tableau, se lit par read_file s'il fait 2 Mo au plus",
+    );
+  });
+
+  test("un tableau de plus de 2 Mo garde l'API tabulaire", async () => {
+    jeuRendu(VACCINATION);
+    const r = await appel("get_dataset", { dataset: VACCINATION.fiche.id });
+    expect(r.text).toContain(
+      "- « vacsi-s-a-fra-2023-07-13-15h51.csv » : rid e6fcd558-2ff6-487b-b624-e64a8c05bb07 ; csv ; 3,4 Mo ; modifié le 13 juillet 2023 ; s'interroge comme un tableau (query_table)\n",
+    );
+    expect(r.text).not.toContain("read_file");
   });
 });
 

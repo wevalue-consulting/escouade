@@ -3332,6 +3332,11 @@ les plus peuplées de Bretagne, avec la source. »
   La fiche d'un jeu donne le format de chaque fichier par son nom usuel (xlsx, docx, ods…), même
   quand data.gouv.fr l'écrit en type MIME, et un format inconnu en entier (#1721) : un classeur ne
   se confond plus avec un document Word.
+  La fiche d'un jeu dit aussi (#1727) : s'il est à accès restreint, avec son motif, qui peut
+  demander l'accès et l'adresse de la demande quand data.gouv.fr la donne (ses fichiers publiés ne
+  sont alors souvent qu'un exemple) ; sa période en mots, comme la recherche (« depuis le 1 janvier
+  2016 ») ; et, pour un fichier hébergé de plus de 2 Mo qui n'est pas un tableau, qu'il ne se lira
+  pas ici et se télécharge depuis la page du jeu. Un tableau, lui, se lit quelle que soit sa taille.
 - **Lire un tableau.** Il en décrit les colonnes, puis le lit avec des filtres, un tri et les colonnes
   utiles, 50 lignes par page. Il compte, somme ou fait une moyenne par groupe (« le total par
   région ») : data.gouv.fr fait le calcul quand il le peut. Sinon, Escouade lit jusqu'à 5 000 lignes
