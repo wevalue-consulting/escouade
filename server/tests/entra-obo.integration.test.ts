@@ -91,6 +91,11 @@ type Directory = {
   consented: Set<string>;
   /** Every grant the token endpoint was asked for, in order. */
   requests: { grantType: string; scope: string; assertion?: string }[];
+  /**
+   * Escouade (#1046) : Entra en panne. Un statut : l'échange « au nom de » reçoit cette réponse
+   * d'erreur. `unreachable` : aucune adresse de Microsoft ne répond (`fetch` lève).
+   */
+  outage: number | "unreachable" | null;
 };
 
 const entra: Directory = {
@@ -99,6 +104,7 @@ const entra: Directory = {
   apiConsented: true,
   consented: new Set([HR_SCOPE]),
   requests: [],
+  outage: null,
 };
 
 async function sign(
@@ -245,6 +251,15 @@ async function tokenEndpoint(request: Request): Promise<Response> {
   }
 
   if (grantType === "urn:ietf:params:oauth:grant-type:jwt-bearer") {
+    // As Entra answers when its token service is down or overloaded.
+    if (typeof entra.outage === "number") {
+      return refusal(
+        entra.outage,
+        "temporarily_unavailable",
+        90033,
+        "A transient error has occurred. Please try again.",
+      );
+    }
     if (form.get("requested_token_use") !== "on_behalf_of") {
       return refusal(
         400,
@@ -575,6 +590,8 @@ beforeAll(async () => {
           ? MCP_PORT
           : null;
     if (port === null) return realFetch(request);
+    if (port === ENTRA_PORT && entra.outage === "unreachable")
+      throw new TypeError("fetch failed");
     const local = new URL(
       `${url.pathname}${url.search}`,
       `http://127.0.0.1:${port}`,
@@ -999,6 +1016,29 @@ describe("a routine reaches the system as its person, with nobody in the browser
       entra.apiConsented = true;
     }
   });
+
+  /*
+   * Escouade (#1046) : Entra en panne n'est pas un refus. La personne lit que le service de connexion
+   * de Microsoft ne répond pas, que sa connexion n'a pas changé et qu'il faut redemander dans quelques
+   * minutes, sans se reconnecter. Rien n'est retiré : le service revenu, le même appel passe.
+   */
+  for (const outage of [503, 500, 429, "unreachable"] as const) {
+    test(`Microsoft's sign-in service down (${outage}) is said as such, and nothing is lost`, async () => {
+      const ivy = person(`ivy-${outage}`);
+      const ivyId = await signedInWithMicrosoft(ivy);
+      const calls = reached.length;
+      entra.outage = outage;
+      try {
+        expect(await backgroundCall(newEntra(), ivyId)).toBe(
+          `${REFUSAL_MARKER} Microsoft's sign-in service is unavailable right now, so HR wasn't used. Your Microsoft sign-in is unchanged: ask again in a few minutes, or ask an admin if it keeps happening. Signing in again would not help.`,
+        );
+      } finally {
+        entra.outage = null;
+      }
+      expect(reached.length).toBe(calls);
+      expect(await backgroundCall(newEntra(), ivyId)).toContain(ivy.upn);
+    });
+  }
 
   test("an app registration that exposes no API says so", async () => {
     const gus = person("gus");

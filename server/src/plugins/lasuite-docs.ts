@@ -6,9 +6,11 @@ import {
   CREATION_PEUT_ETRE_FAITE,
   CREATION_SANS_CONTENU,
   CREATION_SANS_IDENTIFIANT,
+  ERREUR_DE_DOCS,
   NOTE_RENOMMAGE,
   PARENT_ILLISIBLE,
   PARENT_INVALIDE,
+  PARENT_NON_RELU,
   PARTAGE_PARENT_CHANGE,
   REPONSE_PERDUE,
   SOUS_PARENT_INTERDIT,
@@ -244,8 +246,9 @@ type Connection = {
   approvedCreation?: { parentAccess: string | null; partial: boolean };
   /**
    * Escouade (#1046) : une requête faite pour la création, la création elle-même ou une lecture
-   * d'avant sa carte. En 5xx, elle garde sa phrase : une création a pu aboutir, et rien ne doit dire
-   * de la redemander ({@link lectureIndisponible}).
+   * d'avant sa carte. Elle ne dit jamais de redemander plus tard ({@link lectureIndisponible},
+   * {@link lectureARedemander}) : une création a pu aboutir, et seule la vérifier d'abord évite un
+   * doublon (`ERREUR_DE_DOCS`, `PARENT_NON_RELU`).
    */
   pourUneEcriture?: true;
 };
@@ -348,7 +351,10 @@ function text(value: unknown): string | null {
  *
  * UN OUTIL DE LECTURE SEULEMENT. Une écriture en 5xx a pu aboutir chez l'application, et
  * « redemandez » pourrait la faire deux fois : la création ou le dépôt, et chaque lecture faite pour
- * eux (avant la carte, ou à leur reprise), gardent leur phrase (`pourUneEcriture`).
+ * eux (`pourUneEcriture`), ne reçoivent jamais cette phrase. Une création en 5xx dit où chercher le
+ * document (`ERREUR_DE_DOCS`) ; une création ou un dépôt rejoué dont la relecture échoue renvoie à
+ * la création ou au dépôt précédent (`PARENT_NON_RELU`, `REFUS_DEPOT.recuInaccessible`) ; les
+ * lectures d'avant la carte gardent leur phrase.
  */
 export function lectureIndisponible(
   app: "Docs" | "Drive",
@@ -356,6 +362,21 @@ export function lectureIndisponible(
   detail: string,
 ): string {
   return `${app} is unavailable right now (${status}), so this read did not go through. ${CONNECTION_UNCHANGED}${detail ? ` ${app} said: ${detail}.` : ""}`;
+}
+
+/**
+ * Escouade (#1046) : une lecture restée sans réponse (délai dépassé, adresse injoignable, réponse
+ * coupée ou inachevée) chez Docs ou Fichiers. La phrase de la panne reste telle quelle, la cause du
+ * réseau comprise, et la même suite que {@link lectureIndisponible} la suit : la connexion n'a pas
+ * changé, redemander dans quelques minutes, sans reconnexion. Avant, la lecture s'arrêtait sur la
+ * panne, sans dire quoi faire.
+ *
+ * UN OUTIL DE LECTURE SEULEMENT, comme {@link lectureIndisponible} : une écriture et chaque lecture
+ * faite pour elle (`pourUneEcriture`) gardent leur phrase, et une création restée sans réponse dit
+ * où la chercher (#1417).
+ */
+export function lectureARedemander(said: string): string {
+  return `${said}${/[.!?]$/.test(said) ? "" : "."} ${CONNECTION_UNCHANGED}`;
 }
 
 /**
@@ -639,12 +660,15 @@ async function docs(
       error instanceof Error && error.name === "TimeoutError"
         ? REPONSE_PERDUE.delai
         : `${REPONSE_PERDUE.injoignable}${reseauDit(error)}`;
-    // #1417 : une écriture partie sans réponse a pu aboutir ; une lecture, non.
+    // #1417 : une écriture partie sans réponse a pu aboutir ; une lecture, non. #1046 : un outil de
+    // lecture se redemande plus tard ; une lecture faite pour une création garde sa phrase.
     return {
       ok: false,
       message: options.write
         ? `${said}${/[.!?]$/.test(said) ? "" : "."} ${siCreation(method, path)}`
-        : said,
+        : connection.pourUneEcriture
+          ? said
+          : lectureARedemander(said),
     };
   }
   if (response.status >= 300 && response.status < 400) {
@@ -659,17 +683,28 @@ async function docs(
     const detail = await errorDetail(response);
     return {
       ok: false,
-      message: refusalFor(
-        response.status,
-        detail,
-        !options.write && !connection.pourUneEcriture,
-      ),
+      /*
+       * #1046 : une création à laquelle Docs, ou le mandataire devant lui, répond 5xx a pu aboutir,
+       * comme une création restée sans réponse (#1417) : la phrase dit où la chercher avant de la
+       * redemander, sans le détail de Docs, pour que l'app la reconnaisse (`creationAVerifier`).
+       */
+      message:
+        options.write && response.status >= 500
+          ? `${ERREUR_DE_DOCS.debut}${response.status}${ERREUR_DE_DOCS.fin} ${siCreation(method, path)}`
+          : refusalFor(
+              response.status,
+              detail,
+              !options.write && !connection.pourUneEcriture,
+            ),
       status: response.status,
       detail,
     };
   }
   const parsed = await jsonWithin(response, MAX_DOCS_RESPONSE_CHARS);
   if (!parsed.ok) {
+    // #1046 : un outil de lecture se redemande plus tard ; une lecture faite pour une création, non.
+    const lue = (said: string) =>
+      connection.pourUneEcriture ? said : lectureARedemander(said);
     return {
       ok: false,
       message: {
@@ -677,10 +712,10 @@ async function docs(
         // #1417, #1430 : seule une écriture a pu créer quelque chose ; une lecture le dit sans plus.
         timeout: options.write
           ? `${REPONSE_PERDUE.finDeReponse} ${siCreation(method, path)}`
-          : REPONSE_PERDUE.finDeReponse,
+          : lue(REPONSE_PERDUE.finDeReponse),
         cut: options.write
           ? `${REPONSE_PERDUE.coupee} ${siCreation(method, path)}`
-          : REPONSE_PERDUE.coupee,
+          : lue(REPONSE_PERDUE.coupee),
         not_json: "Docs answered with something other than JSON.",
       }[parsed.reason],
     };
@@ -1330,7 +1365,7 @@ export async function readBeforeApproval(
   delaiLectureMs: number = REQUEST_TIMEOUT_MS,
 ): Promise<{ args: Record<string, unknown> } | { refusal: string } | null> {
   if (toolName !== "create_document") return null;
-  // #1046 : ces lectures sont faites pour une création, et gardent leur phrase en 5xx.
+  // #1046 : ces lectures sont faites pour une création : elles ne disent jamais de redemander plus tard.
   const pourLaCreation = async (): Promise<Connection> => ({
     ...(await connection()),
     pourUneEcriture: true,
@@ -1388,6 +1423,16 @@ export async function readBeforeApproval(
   );
   if (!read.ok && ouverte.signal?.aborted)
     return { refusal: phraseAppelArrete("Docs") };
+  /*
+   * #1046 : une création déjà répondue, rejouée, relit son parent avant que sa réponse enregistrée
+   * soit rendue (`plugin-store/calls.ts`). Si cette relecture échoue, quelle qu'en soit la cause, le
+   * refus ne dit pas « rien n'a été créé » : la création a pu aboutir. Il renvoie aux enfants du
+   * parent, comme le « vérifiez le dépôt précédent » d'un dépôt dans Fichiers (#1057).
+   */
+  if (!read.ok && ouverte.answeredCreation)
+    return {
+      refusal: `${PARENT_NON_RELU} ${siCreation("POST", `/documents/${parentId}/children/`)}`,
+    };
   if (!read.ok)
     return {
       refusal: `${PARENT_ILLISIBLE.debut}${read.message}${PARENT_ILLISIBLE.fin}`,
@@ -1504,7 +1549,7 @@ export async function callTool(
   const lecture = toolName !== "create_document";
   return await avecArret(connection.signal, "Docs", lecture, () =>
     appeler(
-      // #1046 : la création garde sa phrase en 5xx, ses lectures comprises.
+      // #1046 : la création ne dit jamais de redemander plus tard, ses lectures comprises.
       lecture ? connection : { ...connection, pourUneEcriture: true },
       toolName,
       args,
@@ -1768,7 +1813,12 @@ async function appeler(
       write: true,
     });
     if (!result.ok) {
-      if (result.message.includes("file upload is not allowed")) {
+      // #1046 : en 5xx, le message ne recopie plus le détail de Docs ; le détail est lu à part.
+      if (
+        `${result.message} ${result.detail ?? ""}`.includes(
+          "file upload is not allowed",
+        )
+      ) {
         return failure(CREATION_SANS_CONTENU);
       }
       return failure(result.message);

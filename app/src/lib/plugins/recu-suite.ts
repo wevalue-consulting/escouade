@@ -4,7 +4,7 @@ import { notDoneOnRecheck } from "@openbot/shared/approval-outcomes";
 import {
   CREATION_SANS_CONTENU,
   CREATION_SANS_IDENTIFIANT,
-  creationSansReponse,
+  creationAVerifier,
   encadree,
   NOTE_RENOMMAGE,
   PARTAGE_PARENT_CHANGE,
@@ -109,25 +109,30 @@ export function creationDansFil(name: string, answer: string | undefined) {
   /*
    * #1666 : la réponse de Docs n'est pas arrivée (délai, réponse coupée, Docs injoignable). Le
    * document a peut-être été créé, sous un titre provisoire en « .md » : la ligne dit où le chercher.
-   * Ni le message du réseau ni l'identifiant du parent ne sont montrés.
+   * Ni le message du réseau ni l'identifiant du parent ne sont montrés. #1046 : de même quand Docs a
+   * répondu à la création par une erreur de son serveur (5xx), ou que le parent d'une création déjà
+   * répondue n'a pas pu être relu à son rejeu ; la première phrase dit laquelle.
    */
   const sansReponse = motifDuConnecteur(
     nu,
-    (motif) => creationSansReponse(motif) !== undefined,
+    (motif) => creationAVerifier(motif) !== undefined,
   );
-  if (sansReponse !== undefined)
+  const aVerifier =
+    sansReponse === undefined ? undefined : creationAVerifier(sansReponse);
+  if (aVerifier)
     return {
       label: t("Création à vérifier", "Check the document"),
-      detail:
-        creationSansReponse(sansReponse) === "parent"
+      detail: `${CAUSE_A_VERIFIER[aVerifier.cause]()} ${
+        aVerifier.ou === "parent"
           ? t(
-              "La réponse de Docs n'est pas arrivée : le document a peut-être été créé. Cherchez-le parmi les sous-pages du document parent dans Docs avant de redemander la création. S'il existe, son titre peut finir par « .md » : renommez-le dans Docs, sans le recréer.",
-              "Docs's answer did not arrive: the document may have been created. Look for it among the parent document's sub-pages in Docs before asking again. If it exists, its title may end in .md: rename it in Docs, without creating it again.",
+              "Cherchez-le parmi les sous-pages du document parent dans Docs avant de redemander la création. S'il existe, son titre peut finir par « .md » : renommez-le dans Docs, sans le recréer.",
+              "Look for it among the parent document's sub-pages in Docs before asking again. If it exists, its title may end in .md: rename it in Docs, without creating it again.",
             )
           : t(
-              "La réponse de Docs n'est pas arrivée : le document a peut-être été créé. Cherchez-le parmi vos documents récents dans Docs avant de redemander la création. S'il existe, son titre peut finir par « .md » : renommez-le dans Docs, sans le recréer.",
-              "Docs's answer did not arrive: the document may have been created. Look for it among your recent documents in Docs before asking again. If it exists, its title may end in .md: rename it in Docs, without creating it again.",
-            ),
+              "Cherchez-le parmi vos documents récents dans Docs avant de redemander la création. S'il existe, son titre peut finir par « .md » : renommez-le dans Docs, sans le recréer.",
+              "Look for it among your recent documents in Docs before asking again. If it exists, its title may end in .md: rename it in Docs, without creating it again.",
+            )
+      }`,
     };
   const echec = motifDuConnecteur(nu, (motif) => echecs.includes(motif));
   if (echec === undefined) return;
@@ -139,6 +144,25 @@ export function creationDansFil(name: string, answer: string | undefined) {
     detail: outcomeForPerson(echec),
   };
 }
+
+/** #1666, #1046 : la première phrase d'une création à vérifier, selon ce qui la laisse incertaine. */
+const CAUSE_A_VERIFIER = {
+  perdue: () =>
+    t(
+      "La réponse de Docs n'est pas arrivée : le document a peut-être été créé.",
+      "Docs's answer did not arrive: the document may have been created.",
+    ),
+  erreur: () =>
+    t(
+      "Docs a répondu par une erreur au lieu de confirmer la création : le document a peut-être été créé.",
+      "Docs answered with an error instead of confirming the creation: the document may have been created.",
+    ),
+  relue: () =>
+    t(
+      "Le document parent n'a pas pu être relu pour retrouver la réponse : le document a peut-être déjà été créé.",
+      "The parent document could not be read again to find the answer: the document may already have been created.",
+    ),
+} as const;
 
 /** #1244, #1246. Les dépôts dont l'issue reste à vérifier dans Fichiers. */
 const aVerifierEnAnglais: Record<string, string> = {

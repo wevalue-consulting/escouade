@@ -329,7 +329,25 @@ export function createEntra(options: {
         redirect: "manual",
         signal: AbortSignal.timeout(OAUTH_REQUEST_TIMEOUT_MS),
       },
-    );
+    ).catch((error: unknown) => {
+      /*
+       * Escouade (#1046) : aucune réponse, donc aucun refus. La personne lit que le service de
+       * connexion de Microsoft ne répond pas, et non une erreur du réseau nue ; la ligne de
+       * l'exploitant nomme l'étape et le genre de panne, jamais l'adresse ni la requête.
+       */
+      console.warn(
+        JSON.stringify({
+          type: "entra-token-unavailable",
+          step,
+          status: null,
+          cause: error instanceof Error ? error.name : "unknown",
+        }),
+      );
+      throw new EntraTokenRefusedError(
+        "unavailable",
+        "Microsoft's token service did not answer.",
+      );
+    });
     const body = (await response.json().catch(() => null)) as {
       access_token?: unknown;
       refresh_token?: unknown;
@@ -363,17 +381,25 @@ export function createEntra(options: {
        */
       const consent =
         codes.includes(65001) || body?.suberror === "consent_required";
-      const reason: EntraRefusal = consent
-        ? step === "sign-in"
-          ? "no-api-consent"
-          : "no-consent"
-        : step === "sign-in" &&
-            (codes.includes(500011) || oauthError === "invalid_resource")
-          ? "no-api"
-          : oauthError === "invalid_grant" ||
-              oauthError === "interaction_required"
-            ? "sign-in-expired"
-            : "refused";
+      /*
+       * Escouade (#1046) : un service de jetons en panne ou surchargé (5xx), ou qui limite les
+       * requêtes (429), ne refuse rien, quoi que dise son corps : la connexion de la personne et les
+       * consentements sont tels qu'avant.
+       */
+      const reason: EntraRefusal =
+        response.status >= 500 || response.status === 429
+          ? "unavailable"
+          : consent
+            ? step === "sign-in"
+              ? "no-api-consent"
+              : "no-consent"
+            : step === "sign-in" &&
+                (codes.includes(500011) || oauthError === "invalid_resource")
+              ? "no-api"
+              : oauthError === "invalid_grant" ||
+                  oauthError === "interaction_required"
+                ? "sign-in-expired"
+                : "refused";
       throw new EntraTokenRefusedError(
         reason,
         `Microsoft would not issue the token (${response.status}${oauthError ? `, ${oauthError}` : ""}).`,
