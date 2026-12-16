@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import type { Database } from "./db/client";
 import { userInstructions } from "./db/schema";
+import type { Inscription } from "./trace-obligatoire";
 
 /**
  * One person's standing instructions: the thing every coworker they run is told, in every channel.
@@ -25,8 +26,16 @@ export type UserInstructionsStore = {
    *
    * Returned rather than assumed by the caller, because the trim is this module's decision and a
    * screen that echoed back what it sent would show trailing whitespace the database does not have.
+   *
+   * Escouade (#909, cinquième lot) : `inscrire`, la ligne du registre du changement, reçoit ce qui
+   * est enregistré et s'écrit en dernier sur la même transaction (`trace-obligatoire.ts`) : un
+   * refus du registre laisse les consignes comme avant.
    */
-  write: (userId: string, text: string) => Promise<string>;
+  write: (
+    userId: string,
+    text: string,
+    inscrire?: Inscription<string>,
+  ) => Promise<string>;
 };
 
 /**
@@ -71,37 +80,39 @@ export function createUserInstructionsStore(
       return row?.instructions ?? null;
     },
 
-    async write(userId, text) {
+    async write(userId, text, inscrire) {
       const instructions = text.trim();
 
       if (instructions.length > INSTRUCTIONS_LIMIT) {
         throw new InstructionsTooLongError();
       }
 
-      /*
-       * Emptying the box is deleting the row, not storing "".
-       *
-       * The two would read identically to a person and differently to everything else: the prompt
-       * seam would have to know that an empty string means no block, the store would answer "" where
-       * it had promised null, and "has this person written any" would stop being a row count. One
-       * representation of none, and it is absence.
-       */
-      if (instructions.length === 0) {
-        await database
-          .delete(userInstructions)
-          .where(eq(userInstructions.userId, userId));
-        return "";
-      }
-
-      await database
-        .insert(userInstructions)
-        .values({ userId, instructions })
-        .onConflictDoUpdate({
-          target: userInstructions.userId,
-          set: { instructions, updatedAt: new Date() },
-        });
-
-      return instructions;
+      return database.transaction(async (transaction) => {
+        /*
+         * Emptying the box is deleting the row, not storing "".
+         *
+         * The two would read identically to a person and differently to everything else: the
+         * prompt seam would have to know that an empty string means no block, the store would
+         * answer "" where it had promised null, and "has this person written any" would stop being
+         * a row count. One representation of none, and it is absence.
+         */
+        if (instructions.length === 0) {
+          await transaction
+            .delete(userInstructions)
+            .where(eq(userInstructions.userId, userId));
+        } else {
+          await transaction
+            .insert(userInstructions)
+            .values({ userId, instructions })
+            .onConflictDoUpdate({
+              target: userInstructions.userId,
+              set: { instructions, updatedAt: new Date() },
+            });
+        }
+        // Escouade (#909) : la ligne en dernier, sur la même transaction.
+        await inscrire?.(transaction, instructions);
+        return instructions;
+      });
     },
   };
 }

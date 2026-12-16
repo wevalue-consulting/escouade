@@ -19,6 +19,7 @@ import {
 } from "../src/credentials";
 import { createDatabase } from "../src/db/client";
 import { credentials } from "../src/db/schema";
+import type { Inscription } from "../src/trace-obligatoire";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 import { legacyEnvelope, legacyOpen, legacySeal } from "./support/enveloppe-v1";
 import { testEnvironment } from "./support/environment";
@@ -58,9 +59,12 @@ describe("credential encryption", () => {
       {
         encryptionKey: key,
         store: {
-          create: async (value) => {
+          // Escouade (#909) : le coffre écrit la ligne du registre sur la transaction de la clé.
+          create: async (value, _executor, inscrire) => {
             stored.push(value);
-            return { id: "credential-1", revokedAt: null };
+            const credential = { id: "credential-1", revokedAt: null };
+            await inscrire?.({} as never, credential);
+            return credential;
           },
           // An administrator's credential is replaced by a new row, never edited in place, so a
           // call here would mean this path had changed shape.
@@ -127,14 +131,23 @@ describe("credential encryption", () => {
         updateSecret: async () => {
           throw new Error("administrator credentials are not updated in place");
         },
-        rotate: async (input: { previousCredentialId: string }) => {
+        // Escouade (#909) : le coffre écrit la ligne du remplacement sur sa transaction.
+        rotate: async (
+          input: { previousCredentialId: string },
+          _executor?: unknown,
+          inscrire?: Inscription<{ id: string; revokedAt: Date | null }>,
+        ) => {
           rotated.push(input);
-          return { id: "credential-new", revokedAt: null };
+          const credential = { id: "credential-new", revokedAt: null };
+          await inscrire?.({} as never, credential);
+          return credential;
         },
         revoke: async (id: string) => {
           revoked.push(id);
           return new Date("2026-08-13T12:00:00.000Z");
         },
+        isLive: async () => true,
+        findLiveByKey: async () => null,
       },
       auditStore: {
         insert: async (event: unknown) => {

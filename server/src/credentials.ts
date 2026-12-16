@@ -18,6 +18,12 @@ import {
   modelCredentialRefusal,
   storedKeyRefusal,
 } from "./model-address";
+import {
+  auMieux,
+  type Inscription,
+  inscription,
+  TraceRefuseeError,
+} from "./trace-obligatoire";
 
 /**
  * Escouade (#357) : l'enveloppe d'une valeur chiffrée par `KEY_ENCRYPTION_KEY`.
@@ -228,9 +234,16 @@ export type CredentialExecutor =
   | Pick<Transaction, "select" | "insert" | "update">;
 
 export type CredentialStore = {
+  /**
+   * Escouade (#909, cinquième lot) : `inscrire`, la ligne du registre de la clé posée, écrite en
+   * dernier sur la transaction que le coffre ouvre pour elle (`trace-obligatoire.ts`) : un refus du
+   * registre défait la clé. Jamais avec `executor` : la transaction d'un appelant écrit sa propre
+   * ligne.
+   */
   create: (
     value: CredentialStoreValue,
     executor?: CredentialExecutor,
+    inscrire?: Inscription<StoredCredential>,
   ) => Promise<StoredCredential>;
   /**
    * Re-encrypt a live row in place, keeping the id everything already points at.
@@ -263,10 +276,15 @@ export type CredentialStore = {
    *
    * Without an executor this opens its own transaction. With one it runs inside
    * the caller's, and is atomic with whatever else that transaction is doing.
+   *
+   * Escouade (#909, cinquième lot) : `inscrire`, la ligne du registre du remplacement, écrite en
+   * dernier sur cette transaction : un refus du registre défait les deux écritures, et l'ancienne
+   * clé reste vivante. Jamais avec `executor`, comme pour `create`.
    */
   rotate: (
     input: CredentialStoreValue & { previousCredentialId: string },
     executor?: CredentialExecutor,
+    inscrire?: Inscription<StoredCredential>,
   ) => Promise<StoredCredential>;
   revoke: (id: string, executor?: CredentialExecutor) => Promise<Date>;
   /** Whether this credential exists and has not been revoked. */
@@ -546,6 +564,20 @@ function requireBoundId(value: CredentialStoreValue): void {
   }
 }
 
+/**
+ * Escouade (#909, cinquième lot) : une ligne du registre ne s'écrit que sur la transaction que le
+ * coffre ouvre lui-même. Un appelant qui passe la sienne (`executor`) y écrit sa propre ligne : les
+ * deux ensemble seraient une erreur de programme, dite comme telle plutôt qu'une ligne écrite à côté.
+ */
+function refuseInscriptionInCallerTransaction(
+  executor: CredentialExecutor | undefined,
+): void {
+  if (executor)
+    throw new Error(
+      "A credential's audit line is written on the vault's own transaction, not on a caller's",
+    );
+}
+
 export function createCredentialStore(
   database: Database,
 ): CredentialStore &
@@ -553,17 +585,27 @@ export function createCredentialStore(
   CredentialStatusReader &
   ModelCredentialSecretReader {
   return {
-    create: async (value, executor = database) => {
+    create: async (value, executor, inscrire) => {
       requireBoundId(value);
-      const [credential] = await executor
-        .insert(credentials)
-        .values(value)
-        .returning({ id: credentials.id, revokedAt: credentials.revokedAt });
+      const write = async (writer: CredentialExecutor) => {
+        const [credential] = await writer
+          .insert(credentials)
+          .values(value)
+          .returning({ id: credentials.id, revokedAt: credentials.revokedAt });
 
-      if (!credential) {
-        throw new Error("Credential could not be stored");
-      }
-      return credential;
+        if (!credential) {
+          throw new Error("Credential could not be stored");
+        }
+        return credential;
+      };
+      if (!inscrire) return write(executor ?? database);
+      refuseInscriptionInCallerTransaction(executor);
+      // Escouade (#909) : la clé et sa ligne, ensemble ou pas du tout.
+      return database.transaction(async (transaction) => {
+        const credential = await write(transaction);
+        await inscrire(transaction, credential);
+        return credential;
+      });
     },
     updateSecret: async (id, encryptedValue, executor = database) => {
       const [credential] = await executor
@@ -582,7 +624,7 @@ export function createCredentialStore(
         throw new Error("Credential was not found or is revoked");
       }
     },
-    rotate: async (input, executor) => {
+    rotate: async (input, executor, inscrire) => {
       requireBoundId(input);
       const write = async (transaction: CredentialExecutor) => {
         /**
@@ -673,7 +715,15 @@ export function createCredentialStore(
 
       // A caller already in a transaction has its own atomicity to keep, and
       // the credential belongs to it rather than to a transaction of its own.
-      return executor ? write(executor) : database.transaction(write);
+      if (!inscrire)
+        return executor ? write(executor) : database.transaction(write);
+      refuseInscriptionInCallerTransaction(executor);
+      // Escouade (#909) : le remplacement et sa ligne, ensemble ou pas du tout.
+      return database.transaction(async (transaction) => {
+        const inserted = await write(transaction);
+        await inscrire(transaction, inserted);
+        return inserted;
+      });
     },
     revoke: async (id, executor = database) => {
       const revokedAt = new Date();
@@ -803,14 +853,19 @@ export type CredentialAdminService = {
 async function persistCredential(
   service: CredentialService,
   input: CredentialInput,
+  inscrire: Inscription<StoredCredential>,
 ): Promise<CredentialStatus> {
-  const stored = await service.store.create({
-    ...(await sealCredential(service.encryptionKey, input.plaintext)),
-    kind: input.kind,
-    provider: input.provider,
-    keyId: input.keyId,
-    metadata: input.metadata,
-  });
+  const stored = await service.store.create(
+    {
+      ...(await sealCredential(service.encryptionKey, input.plaintext)),
+      kind: input.kind,
+      provider: input.provider,
+      keyId: input.keyId,
+      metadata: input.metadata,
+    },
+    undefined,
+    inscrire,
+  );
 
   return {
     id: stored.id,
@@ -835,6 +890,11 @@ async function persistCredential(
  * one for the same provider and keyId. Refusing that would leave no way to
  * replace a key at all, and inserting it would raise a bare unique violation
  * from `credentials_active_key_idx`.
+ *
+ * Escouade (#909, cinquième lot) : poser une clé est un changement (`trace-obligatoire.ts`). Sa
+ * ligne `credential.created` s'écrit sur la transaction de la clé : un refus du registre défait la
+ * clé, et lève {@link TraceRefuseeError}, que la route répond en 503 `audit.write_failed`. Avant,
+ * la clé restait posée, et la route répondait 500.
  */
 export async function createCredential(
   service: CredentialService,
@@ -852,42 +912,65 @@ export async function createCredential(
     });
   }
 
-  const credential = await persistCredential(service, input);
-
-  await recordAuditEvent(service.auditStore, {
-    eventType: "credential.created",
-    targetType: "credential",
-    targetId: credential.id,
-    actorUserId: input.actorUserId,
-    payload: {
-      kind: input.kind,
-      provider: input.provider,
-      keyId: input.keyId,
-    },
-  });
-
-  return credential;
+  return persistCredential(
+    service,
+    input,
+    inscription(service.auditStore, (stored) => ({
+      eventType: "credential.created",
+      targetType: "credential",
+      targetId: stored.id,
+      actorUserId: input.actorUserId,
+      payload: {
+        kind: input.kind,
+        provider: input.provider,
+        keyId: input.keyId,
+      },
+    })),
+  );
 }
 
+/**
+ * Replace a credential with a new one.
+ *
+ * Escouade (#909, cinquième lot) : remplacer une clé est un changement (`trace-obligatoire.ts`).
+ * Sa ligne `credential.rotated` s'écrit sur la transaction du remplacement : un refus du registre
+ * défait les deux écritures, l'ancienne clé reste vivante, et {@link TraceRefuseeError} remonte
+ * telle quelle, sans ligne `credential.rotation_refused` : ce n'est pas le coffre qui a refusé.
+ */
 export async function rotateCredential(
   service: CredentialService,
   input: CredentialInput & { previousCredentialId: string },
 ): Promise<CredentialStatus> {
   // Encryption happens before the transaction opens, so no database connection
-  // is held while it runs. The store then performs both writes atomically, and
-  // a failure leaves the vault as it was, which is why the success event below
-  // is written only once that has returned.
+  // is held while it runs. The store then performs both writes and the line that
+  // records them atomically, and a failure leaves the vault as it was.
   let stored: StoredCredential;
   try {
-    stored = await service.store.rotate({
-      ...(await sealCredential(service.encryptionKey, input.plaintext)),
-      previousCredentialId: input.previousCredentialId,
-      kind: input.kind,
-      provider: input.provider,
-      keyId: input.keyId,
-      metadata: input.metadata,
-    });
+    stored = await service.store.rotate(
+      {
+        ...(await sealCredential(service.encryptionKey, input.plaintext)),
+        previousCredentialId: input.previousCredentialId,
+        kind: input.kind,
+        provider: input.provider,
+        keyId: input.keyId,
+        metadata: input.metadata,
+      },
+      undefined,
+      inscription(service.auditStore, (rotated) => ({
+        eventType: "credential.rotated",
+        targetType: "credential",
+        targetId: rotated.id,
+        actorUserId: input.actorUserId,
+        payload: {
+          previousCredentialId: input.previousCredentialId,
+          kind: input.kind,
+          provider: input.provider,
+          keyId: input.keyId,
+        },
+      })),
+    );
   } catch (error) {
+    if (error instanceof TraceRefuseeError) throw error;
     /*
      * A refused rotation is worth a row of its own.
      *
@@ -909,8 +992,13 @@ export async function rotateCredential(
      * deployment's whole retention window, so a secret landing there is not one anybody can take
      * back out. A refusal the vault itself wrote still arrives here word for word; only the shape
      * that carries a statement is answered with the driver's complaint instead.
+     *
+     * Escouade (#909, cinquième lot) : au mieux (`auMieux`). Un refus reste un refus quand sa ligne
+     * ne s'écrit pas : la route répond le 404 ou le 409 du coffre, et la ligne manquée part au
+     * journal (`credential-audit-write-failed`), sans la requête. Avant, l'échec du registre
+     * remplaçait le refus, et la route répondait 500.
      */
-    await recordAuditEvent(service.auditStore, {
+    await auMieux(service.auditStore, "credential-audit-write-failed", {
       eventType: "credential.rotation_refused",
       targetType: "credential",
       targetId: input.previousCredentialId,
@@ -924,19 +1012,6 @@ export async function rotateCredential(
     });
     throw error;
   }
-
-  await recordAuditEvent(service.auditStore, {
-    eventType: "credential.rotated",
-    targetType: "credential",
-    targetId: stored.id,
-    actorUserId: input.actorUserId,
-    payload: {
-      previousCredentialId: input.previousCredentialId,
-      kind: input.kind,
-      provider: input.provider,
-      keyId: input.keyId,
-    },
-  });
 
   return {
     id: stored.id,
