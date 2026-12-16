@@ -94,6 +94,8 @@ let preferencesFail = false;
 
 /** Escouade : this deployment's SearXNG page, as /api/me gives it; null where it has none (#41). */
 let searchPage: string | null = null;
+/** Escouade (#909) : the rows the trail missed, as a clear answers them when it is down. */
+let clearMissed = 0;
 
 function nativeState(): BrowserApiState {
   return {
@@ -295,7 +297,9 @@ async function server(path: string, init?: RequestInit): Promise<Response> {
         },
       ],
     };
-    return Response.json(state);
+    return Response.json(
+      clearMissed ? { ...state, notRecorded: clearMissed } : state,
+    );
   }
   if (path === browserApiPaths.navigate && method === "POST") {
     return browserNavigateRequestSchema.safeParse(body).success
@@ -372,6 +376,7 @@ beforeEach(() => {
   preferencesHeld = null;
   preferencesFail = false;
   searchPage = null;
+  clearMissed = 0;
   state = nativeState();
   openAnswer = answerFor("native");
   // Past the introduction, as for anybody who has saved a recording: most tests start at naming the task.
@@ -2398,6 +2403,33 @@ test("on hosted OpenBot Clear browser data asks first in one sentence, Cancel do
         (each) => each.textContent,
       ),
     ).toEqual(["Browser cleared"]),
+  );
+  toast.close();
+});
+
+// Escouade (#909, quatrième lot) : effacer est un geste d'arrêt, fait même registre en panne, et dit à part.
+test("a clear the audit log couldn't record is said as done, with the miss beside it", async () => {
+  state = screenState();
+  openAnswer = answerFor("screen");
+  clearMissed = 2;
+  const view = draw(<BrowserPage />);
+  await view.findByLabelText(SCREEN);
+  const user = userEvent.setup({ document });
+  await user.click(view.getByRole("button", { name: "Clear browser data" }));
+  await user.click(
+    within(
+      await view.findByRole("dialog", { name: "Clear this browser?" }),
+    ).getByRole("button", { name: "Clear" }),
+  );
+  await waitFor(() =>
+    expect(
+      [...document.querySelectorAll("[data-slot=toast]")].map(
+        (each) => each.textContent,
+      ),
+    ).toEqual([
+      "Browser cleared" +
+        "The audit log couldn't record this clear: it did happen, and the server log keeps it.",
+    ]),
   );
   toast.close();
 });

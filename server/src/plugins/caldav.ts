@@ -29,6 +29,46 @@ import {
   caldavSerieTronquee,
   creneauLigne,
 } from "@openbot/shared/agenda-creneaux";
+import {
+  CALDAV_AGENDA_ATTENDU,
+  CALDAV_AGENDAS_ATTENDUS,
+  CALDAV_ANNULE,
+  CALDAV_AUCUN_EVENEMENT,
+  CALDAV_AUCUN_EVENEMENT_LU,
+  CALDAV_DISPONIBILITES_SEULES,
+  CALDAV_ECRITURE_INCONNUE,
+  CALDAV_HEURE_INCONNUE,
+  CALDAV_LECTURE_ECRITURE,
+  CALDAV_LECTURE_SEULE,
+  CALDAV_LIBRE,
+  CALDAV_OCCUPE_SANS_DETAIL,
+  CALDAV_PRIVE,
+  CALDAV_PROVISOIRE,
+  CALDAV_SANS_TITRE,
+  CALDAV_SERIE,
+  CALDAV_UNIQUE,
+  caldavAgendaInconnu,
+  caldavAgendaLigne,
+  caldavAgendasTete,
+  caldavDansAgenda,
+  caldavEvenementsCoupes,
+  caldavEvenementsTete,
+  caldavInvites,
+  caldavJournee,
+  caldavJournees,
+  caldavLieu,
+  caldavNote,
+  caldavNotes,
+  caldavOrganisateur,
+  caldavPlage,
+  caldavSerieDeplacee,
+  caldavUid,
+  type DroitsAgenda,
+  type EvenementAgenda,
+  type ManqueAgenda,
+  avecPartieAgenda,
+  SEPARATEUR,
+} from "@openbot/shared/agenda-evenements";
 import { APPROVAL_PREVIEW_CHARS } from "../approvals/types";
 import { cleanText, surUneLigne } from "../documents/pdf-text";
 import { type AccesAgenda, accesAgendaDe } from "./agenda-coffre";
@@ -36,6 +76,7 @@ import {
   agendaFermePourLeModele,
   type ConfigurationAgenda,
 } from "./agenda-config";
+import { entreeFinie, refusDatePassee } from "./agenda-date-passee";
 import { appelArrete } from "./arret-des-appels";
 import {
   type Agenda,
@@ -64,7 +105,7 @@ import {
 } from "./caldav-ics";
 import { agendaFor, agendaSetupCause } from "./catalogue";
 import { markdownLine, markdownText } from "./markdown-link";
-import type { McpCallResult, McpTool } from "./mcp";
+import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
 import { estAdresseNue } from "./messagerie-coffre";
 import { freeSlots, timeWindow } from "./microsoft-graph";
 import { PluginRefusedError } from "./plugin-store/model";
@@ -390,51 +431,106 @@ function ligneOccurrence(
   zone: string,
 ): string {
   const parts: string[] = [];
-  if (o.start === null || o.end === null)
-    parts.push("time unreadable (its time zone is not recognised)");
+  if (o.start === null || o.end === null) parts.push(CALDAV_HEURE_INCONNUE);
   else if (o.allDay) {
     const dernier = jourLocal(Math.max(o.start, o.end - 1), zone);
     const premier = jourLocal(o.start, zone);
     parts.push(
       premier === dernier
-        ? `${premier} (all day)`
-        : `${premier} → ${dernier} (all day)`,
+        ? caldavJournee(premier)
+        : caldavJournees(premier, dernier),
     );
   } else
-    parts.push(`${heureLocale(o.start, zone)} → ${heureLocale(o.end, zone)}`);
-  if (o.private) parts.push("busy (private event: no details)");
-  else parts.push(champ(o.summary, MAX_TITLE) ?? "(no title)");
-  parts.push(`calendar ${markdownText(o.agenda.id)}`);
-  if (o.series) {
-    const origine =
+    parts.push(
+      caldavPlage(heureLocale(o.start, zone), heureLocale(o.end, zone)),
+    );
+  if (o.private) parts.push(CALDAV_PRIVE);
+  else parts.push(champ(o.summary, MAX_TITLE) ?? CALDAV_SANS_TITRE);
+  parts.push(caldavDansAgenda(markdownText(o.agenda.id)));
+  if (o.series)
+    parts.push(
       o.moved && typeof o.recurrenceId === "number"
-        ? `, moved from ${heureLocale(o.recurrenceId, zone)}`
-        : "";
-    parts.push(`occurrence of a recurring series${origine}`);
-  } else parts.push("single event");
-  if (o.cancelled) parts.push("cancelled (not busy)");
-  else if (o.transparent) parts.push("shown as free");
-  else if (o.tentative) parts.push("tentative");
+        ? caldavSerieDeplacee(heureLocale(o.recurrenceId, zone))
+        : CALDAV_SERIE,
+    );
+  else parts.push(CALDAV_UNIQUE);
+  if (o.cancelled) parts.push(CALDAV_ANNULE);
+  else if (o.transparent) parts.push(CALDAV_LIBRE);
+  else if (o.tentative) parts.push(CALDAV_PROVISOIRE);
   if (!o.private) {
     const lieu = champ(o.location, MAX_LOCATION);
-    if (lieu) parts.push(`at ${lieu}`);
+    if (lieu) parts.push(caldavLieu(lieu));
     const organisateur = champ(o.organizer, 120);
-    if (organisateur) parts.push(`organiser ${organisateur}`);
+    if (organisateur) parts.push(caldavOrganisateur(organisateur));
     if (o.attendees?.length) {
       const montres = o.attendees
         .slice(0, 10)
         .map((a) => champ(a, 120))
         .filter((a): a is string => !!a);
       const reste = o.attendees.length - montres.length;
-      parts.push(
-        `attendees: ${montres.join(", ")}${reste > 0 ? ` and ${reste} more` : ""}`,
-      );
+      parts.push(caldavInvites(montres.join(", "), reste));
     }
     const notes = champ(o.description, MAX_NOTES);
-    if (notes) parts.push(`notes: ${notes}`);
+    if (notes) parts.push(caldavNotes(notes));
   }
-  parts.push(`uid ${markdownText(champ(o.uid, 120) ?? "(none)")}`);
-  return markdownLine(`- ${parts.join(" · ")}`);
+  parts.push(caldavUid(markdownText(champ(o.uid, 120) ?? "(none)")));
+  return markdownLine(`- ${parts.join(SEPARATEUR)}`);
+}
+
+/**
+ * #1614 : le même événement, pour la partie structurée de l'écran (`shared/agenda-evenements.ts`).
+ * Les mêmes valeurs que {@link ligneOccurrence}, avec les mêmes bornes, chacune à sa place : un lieu
+ * qui imite un autre champ reste un lieu. L'uid n'y est pas : l'écran ne le montre pas.
+ */
+function evenementDe(
+  o: Occurrence & { agenda: Agenda },
+  zone: string,
+): EvenementAgenda {
+  const e: EvenementAgenda = {};
+  if (o.start === null || o.end === null) e.heureIllisible = true;
+  else if (o.allDay) {
+    const premier = jourLocal(o.start, zone);
+    const dernier = jourLocal(Math.max(o.start, o.end - 1), zone);
+    e.jour = premier;
+    if (dernier !== premier) e.dernierJour = dernier;
+  } else {
+    e.debut = heureLocale(o.start, zone);
+    e.fin = heureLocale(o.end, zone);
+  }
+  if (o.private) e.prive = true;
+  else {
+    const objet = champ(o.summary, MAX_TITLE);
+    if (objet) e.objet = objet;
+  }
+  e.agenda = markdownText(o.agenda.id);
+  if (o.series) {
+    e.serie = true;
+    if (o.moved && typeof o.recurrenceId === "number")
+      e.deplaceDe = o.recurrenceAllDay
+        ? { jour: jourLocal(o.recurrenceId, zone) }
+        : { debut: heureLocale(o.recurrenceId, zone) };
+  }
+  if (o.cancelled) e.annule = true;
+  else if (o.transparent) e.affichage = "free";
+  else if (o.tentative) e.affichage = "tentative";
+  if (!o.private) {
+    const lieu = champ(o.location, MAX_LOCATION);
+    if (lieu) e.lieu = lieu;
+    const organisateur = champ(o.organizer, 120);
+    if (organisateur) e.organisateur = organisateur;
+    if (o.attendees?.length) {
+      const montres = o.attendees
+        .slice(0, 10)
+        .map((a) => champ(a, 120))
+        .filter((a): a is string => !!a);
+      const reste = o.attendees.length - montres.length;
+      if (montres.length) e.invites = montres;
+      if (reste > 0) e.invitesEnPlus = reste;
+    }
+    const notes = champ(o.description, MAX_NOTES);
+    if (notes) e.notes = notes;
+  }
+  return e;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -468,12 +564,10 @@ async function ouvrir(
 }
 
 function agendaNomme(session: Session, id: unknown): Agenda | string {
-  if (typeof id !== "string" || !id.trim())
-    return "calendar must be a calendar id from list_calendars.";
+  if (typeof id !== "string" || !id.trim()) return CALDAV_AGENDA_ATTENDU;
   const trouve = session.agendas.find((a) => a.id === id.trim());
   return (
-    trouve ??
-    `No calendar of the person has the id ${markdownText(surUneLigne(id).slice(0, 100))}. Call list_calendars.`
+    trouve ?? caldavAgendaInconnu(markdownText(surUneLigne(id).slice(0, 100)))
   );
 }
 
@@ -488,6 +582,8 @@ type Lues = {
    * que ce connecteur ne lit pas.
    */
   incertitudes: string[];
+  /** #1614 : les mêmes, pour la partie structurée de l'écran. */
+  manques: ManqueAgenda[];
   /**
    * Les agendas en disponibilités seules dont le serveur n'a pas rendu les disponibilités (refus,
    * réponse illisible). Nommés par la personne, ils empêchent de dire un créneau libre ; pris par
@@ -509,6 +605,7 @@ async function lire(
     occurrences: [],
     periodes: [],
     incertitudes: [],
+    manques: [],
     muets: [],
   };
   // Un seul budget de dépliage pour toute la lecture, quel que soit le nombre d'objets.
@@ -517,6 +614,10 @@ async function lire(
     if (!agenda.lecture) {
       if (!agenda.disponibilitesSeules) {
         lues.incertitudes.push(caldavIllisible(markdownText(agenda.id)));
+        lues.manques.push({
+          cause: "illisible",
+          agenda: markdownText(agenda.id),
+        });
         continue;
       }
       const reponse = await disponibilites(session.cx, agenda.url, debut, fin);
@@ -539,10 +640,13 @@ async function lire(
       );
       if (!lu) {
         lues.incertitudes.push(caldavObjetIllisible(markdownText(agenda.id)));
+        lues.manques.push({ cause: "objet", agenda: markdownText(agenda.id) });
         continue;
       }
-      if (lu.tronquee)
+      if (lu.tronquee) {
         lues.incertitudes.push(caldavSerieTronquee(markdownText(agenda.id)));
+        lues.manques.push({ cause: "serie", agenda: markdownText(agenda.id) });
+      }
       for (const o of lu.occurrences) lues.occurrences.push({ ...o, agenda });
     }
   }
@@ -558,12 +662,23 @@ async function lire(
 /** Une période occupée d'un agenda en disponibilités seules : ses heures, son agenda, rien d'autre. */
 function lignePeriode(p: Periode, zone: string): string {
   const parts = [
-    `${heureLocale(p.start, zone)} → ${heureLocale(p.end, zone)}`,
-    "busy (free/busy only: no details)",
-    `calendar ${markdownText(p.agenda.id)}`,
+    caldavPlage(heureLocale(p.start, zone), heureLocale(p.end, zone)),
+    CALDAV_OCCUPE_SANS_DETAIL,
+    caldavDansAgenda(markdownText(p.agenda.id)),
   ];
   if (p.genre !== "busy") parts.push(p.genre);
-  return markdownLine(`- ${parts.join(" · ")}`);
+  return markdownLine(`- ${parts.join(SEPARATEUR)}`);
+}
+
+/** #1614 : la même période, pour la partie structurée de l'écran. */
+function evenementDePeriode(p: Periode, zone: string): EvenementAgenda {
+  return {
+    debut: heureLocale(p.start, zone),
+    fin: heureLocale(p.end, zone),
+    occupeSansDetail: true,
+    agenda: markdownText(p.agenda.id),
+    ...(p.genre !== "busy" ? { affichage: p.genre } : {}),
+  };
 }
 
 /** Lisible, ou du moins ses disponibilités. */
@@ -573,23 +688,47 @@ const consultable = (agenda: Agenda) =>
 function droitsTexte(agenda: Agenda): string {
   if (!agenda.lecture)
     return agenda.disponibilitesSeules
-      ? "free/busy only: only its busy times are read, without any detail"
+      ? CALDAV_DISPONIBILITES_SEULES
       : CALDAV_NON_LISIBLE;
-  if (agenda.ecriture === false)
-    return "read only: no entry can be created here; offer an .ics file to import instead";
-  if (agenda.ecriture === null)
-    return "readable; the server does not say whether entries can be created";
-  return "read and write";
+  if (agenda.ecriture === false) return CALDAV_LECTURE_SEULE;
+  if (agenda.ecriture === null) return CALDAV_ECRITURE_INCONNUE;
+  return CALDAV_LECTURE_ECRITURE;
+}
+
+/** #1614 : les mêmes droits, pour la partie structurée de l'écran. */
+function droitsDe(agenda: Agenda): DroitsAgenda {
+  if (!agenda.lecture)
+    return agenda.disponibilitesSeules ? "disponibilites" : "aucun";
+  if (agenda.ecriture === false) return "lecture-seule";
+  if (agenda.ecriture === null) return "lecture";
+  return "lecture-ecriture";
 }
 
 async function listCalendars(session: Session): Promise<McpCallResult> {
-  const lignes = session.agendas.map(
-    (a) => `- ${markdownText(a.id)} · ${nomAgenda(a)} · ${droitsTexte(a)}`,
+  const lignes = session.agendas.map((a) =>
+    caldavAgendaLigne(markdownText(a.id), nomAgenda(a), droitsTexte(a)),
   );
+  const zone = session.configuration.fuseau;
   return {
     text: lignes.length
-      ? `The person's calendars. Times are shown and written in ${session.configuration.fuseau}.\n${lignes.join("\n")}`
-      : "The person has no event calendar on this server.",
+      ? avecPartieAgenda(
+          [caldavAgendasTete(zone), ...lignes].join("\n"),
+          {
+            agendas: {
+              zone,
+              liste: session.agendas.map((a) => {
+                const nom = champ(a.nom, 100);
+                return {
+                  id: markdownText(a.id),
+                  ...(nom ? { nom } : {}),
+                  droits: droitsDe(a),
+                };
+              }),
+            },
+          },
+          MAX_RESULT_CHARS,
+        )
+      : CALDAV_AUCUN_AGENDA,
     isError: false,
     truncated: false,
     identifiers: { calendars: session.agendas.map((a) => a.id).slice(0, 50) },
@@ -625,7 +764,7 @@ function lisibles(session: Session, ids: unknown): Agenda[] | string {
   }
   const liste = typeof ids === "string" ? [ids] : ids;
   if (!Array.isArray(liste) || liste.length === 0 || liste.length > 20)
-    return "calendars must list 1 to 20 calendar ids from list_calendars.";
+    return CALDAV_AGENDAS_ATTENDUS;
   const choisis: Agenda[] = [];
   for (const id of liste) {
     const agenda = agendaNomme(session, id);
@@ -657,39 +796,75 @@ async function listEvents(
     ...lues.occurrences.map((o) => ({
       start: o.start ?? Number.NEGATIVE_INFINITY,
       ligne: () => ligneOccurrence(o, zone),
+      donnee: () => evenementDe(o, zone),
     })),
     ...lues.periodes.map((p) => ({
       start: p.start,
       ligne: () => lignePeriode(p, zone),
+      donnee: () => evenementDePeriode(p, zone),
     })),
   ].sort((a, b) => a.start - b.start);
-  const lignes = entrees.slice(0, MAX_LISTED).map((e) => e.ligne());
-  const tete = `Events from ${heureLocale(debut, zone)} to ${heureLocale(fin, zone)}, times in ${zone}, in calendars ${choisis.map((a) => markdownText(a.id)).join(", ")}.`;
+  const montrees = entrees.slice(0, MAX_LISTED);
+  const lignes = montrees.map((e) => e.ligne());
+  const tete = caldavEvenementsTete(
+    heureLocale(debut, zone),
+    heureLocale(fin, zone),
+    zone,
+    choisis.map((a) => markdownText(a.id)).join(", "),
+  );
   const notes: string[] = [];
   if (entrees.length > MAX_LISTED)
-    notes.push(
-      `Only the first ${MAX_LISTED} of ${entrees.length} occurrences are shown: ask for a shorter period.`,
-    );
-  for (const i of lues.incertitudes) notes.push(`Note: ${i}.`);
-  for (const a of lues.muets) notes.push(`Note: ${texteMuet(a)}.`);
+    notes.push(caldavEvenementsCoupes(MAX_LISTED, entrees.length));
+  for (const i of lues.incertitudes) notes.push(caldavNote(i));
+  for (const a of lues.muets) notes.push(caldavNote(texteMuet(a)));
   notes.push(
     ...noteEcartes(
       session,
       args.calendar === undefined ? undefined : [args.calendar],
     ),
   );
+  // #1614 : ce que le fil affiche, en partie structurée (`shared/agenda-evenements.ts`).
+  const manques: ManqueAgenda[] = [
+    ...lues.manques,
+    ...lues.muets.map((a) => ({
+      cause: "muet" as const,
+      agenda: markdownText(a.id),
+    })),
+    ...(args.calendar === undefined ? ecartes(session) : []).map((a) => ({
+      cause: "ecarte" as const,
+      agenda: markdownText(a.id),
+    })),
+  ];
+  const texte = [
+    tete,
+    ...(lignes.length
+      ? lignes
+      : [
+          lues.incertitudes.length || lues.muets.length
+            ? CALDAV_AUCUN_EVENEMENT_LU
+            : CALDAV_AUCUN_EVENEMENT,
+        ]),
+    ...notes,
+  ].join("\n");
   return {
-    text: [
-      tete,
-      ...(lignes.length
-        ? lignes
-        : [
-            lues.incertitudes.length || lues.muets.length
-              ? "No event found where this period could be read: see the notes below."
-              : "No event in this period.",
-          ]),
-      ...notes,
-    ].join("\n"),
+    text: avecPartieAgenda(
+      texte,
+      {
+        evenements: {
+          periode: {
+            debut: heureLocale(debut, zone),
+            fin: heureLocale(fin, zone),
+          },
+          agendas: choisis.map((a) => markdownText(a.id)),
+          liste: montrees.map((e) => e.donnee()),
+          ...(entrees.length > MAX_LISTED
+            ? { coupe: { montres: MAX_LISTED, total: entrees.length } }
+            : {}),
+          ...(manques.length ? { manques } : {}),
+        },
+      },
+      MAX_RESULT_CHARS,
+    ),
     isError: false,
     truncated: entrees.length > MAX_LISTED,
     identifiers: { calendars: choisis.map((a) => a.id) },
@@ -1066,6 +1241,21 @@ function ligneOccupee(
   return `- ${quand} · busy · calendar ${markdownText(o.agenda.id)}`;
 }
 
+/** #1658 : le refus d'une entrée dont la fin est passée, à l'heure de l'agenda ; ou null. */
+function datePassee(
+  e: Ecriture,
+  zone: string,
+  apresAccord: boolean,
+): string | null {
+  const maintenant = Date.now();
+  if (!entreeFinie(e.end, maintenant)) return null;
+  return refusDatePassee(
+    heureLocale(e.end, zone),
+    heureLocale(Math.floor(maintenant / 1000) * 1000, zone),
+    apresAccord,
+  );
+}
+
 function refusChevauchement(lignes: string[], apresCarte: boolean): string {
   const tete = apresCarte
     ? "Ce créneau n'est plus libre, ou ne se vérifie plus : un événement est apparu depuis la proposition, ou un agenda ne rend plus ses disponibilités. Rien n'a été inscrit. Montrez-le à la personne et demandez-lui une nouvelle proposition, ou son accord pour le chevauchement (overlapAccepted)."
@@ -1244,6 +1434,8 @@ export async function readBeforeApproval(
     url: string;
     actorId?: string;
     signal?: AbortSignal;
+    answeredCall?: true;
+    approvedCall?: true;
   }>,
   environment: Environment = process.env,
 ): Promise<{ refusal: string } | null> {
@@ -1252,26 +1444,34 @@ export async function readBeforeApproval(
   const configuration = configurationOuRefus(environment);
   const e = ecritureDe(genre, args, configuration.fuseau);
   if (typeof e === "string") return { refusal: e };
-  const { actorId, signal } = await connection();
+  const { actorId, signal, answeredCall, approvedCall } = await connection();
   if (!actorId) return null;
   try {
     const session = await ouvrir(environment, actorId, signal);
     const agenda = agendaNomme(session, e.calendar);
     if (typeof agenda === "string") return { refusal: agenda };
     const uid = uidStable(actorId, agenda, e);
+    // #1658 : déjà répondu ou commencé, l'appel n'est pas refusé pour sa date.
+    const passee = answeredCall
+      ? null
+      : datePassee(e, configuration.fuseau, approvedCall === true);
     if (agenda.ecriture === false)
       return {
-        refusal: aImporter(
-          session,
-          agenda,
-          e,
-          uid,
-          agendaLectureSeule(markdownText(agenda.id)),
-        ).text,
+        refusal:
+          passee ??
+          aImporter(
+            session,
+            agenda,
+            e,
+            uid,
+            agendaLectureSeule(markdownText(agenda.id)),
+          ).text,
       };
     const verifies = agendasVerifies(session, e);
     if (typeof verifies === "string") return { refusal: verifies };
     const { lignes, dejaLa } = await chevauchements(session, e, uid, verifies);
+    // #1658 : une entrée déjà inscrite se relit, même passée ; une nouvelle ne s'inscrit pas dans le passé.
+    if (!dejaLa && passee) return { refusal: passee };
     if (!dejaLa && lignes.length && !e.overlapAccepted)
       return { refusal: refusChevauchement(lignes, false) };
     return null;

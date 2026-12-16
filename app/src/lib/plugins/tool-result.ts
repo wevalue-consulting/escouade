@@ -12,6 +12,7 @@ import { REPLI_AGENDA } from "@openbot/shared/microsoft-calendar";
 import { t } from "../i18n";
 import { creneauxPourPersonne } from "./agenda-creneaux";
 import { agendaEcriturePourPersonne } from "./agenda-ecriture";
+import { evenementsPourPersonne } from "./agenda-evenements";
 import { messagerieEcriturePourPersonne } from "./messagerie-ecriture";
 import { brouillonOutlookPourPersonne } from "./microsoft-brouillon";
 
@@ -115,6 +116,9 @@ export function agendaForPerson(name: string, answer: string | undefined) {
   // #1613 : de même, les créneaux libres de l'agenda CalDAV et d'Outlook, aux heures de la personne.
   const creneaux = creneauxPourPersonne(name, answer);
   if (creneaux !== undefined) return creneaux;
+  // #1614 : de même, les événements lus et la liste des agendas.
+  const evenements = evenementsPourPersonne(name, answer);
+  if (evenements !== undefined) return evenements;
   if (
     name !== "mcp__microsoft-365__list_events" ||
     !answer?.endsWith(REPLI_AGENDA)

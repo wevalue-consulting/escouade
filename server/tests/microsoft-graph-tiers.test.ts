@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import { afterAll, describe, expect, test } from "bun:test";
+import { sansLigneDesSources } from "@openbot/shared/sources-lues";
+import {
+  afterAll,
+  afterEach,
+  describe,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
 import {
   callTool,
   MAX_GRAPH_RESPONSE_CHARS,
@@ -163,6 +171,7 @@ afterAll(() => {
   expect(fake.sendingRequests()).toEqual([]);
   fake.stop();
 });
+afterEach(() => setSystemTime());
 
 /** Les `mailto:` que `who()` écrit entre `<…>` : seulement ces adresses-là. */
 const CONNUES = new Set(
@@ -287,11 +296,13 @@ describe("l'agenda (#346, #358)", () => {
       end: "2026-12-11T00:00:00Z",
     });
     expect(resultat.isError).toBe(false);
-    expect(resultat.text.split("\n")).toEqual([
+    // #1614 : la dernière ligne est la partie structurée pour l'écran, qui ne s'affiche pas.
+    const texte = sansLigneDesSources(resultat.text);
+    expect(texte.split("\n")).toEqual([
       `- \\> Comité · 2026-12-10T09:00:00Z → 2026-12-10T10:00:00Z · at \\[Salle 4\\](${PIEGE}/lieu) \\&#x202E; \\\`code · organizer "Chef \\[x\\](${PIEGE}/organisateur)" <chef@ministere.test> · shown as busy · attendees: (unreadable address) · id: event-tiers-1`,
     ]);
-    expect(vuALEcran(resultat.text)).toEqual([]);
-    expect(lectureDe(resultat.text).texte).toContain(LIEU_PIEGE);
+    expect(vuALEcran(texte)).toEqual([]);
+    expect(lectureDe(texte).texte).toContain(LIEU_PIEGE);
   });
 });
 
@@ -490,6 +501,8 @@ describe("create_draft : les adresses du registre (#346, point 3)", () => {
    * montre ce que Graph reçoit.
    */
   test("POINT 8 (#381) : le sujet, le lieu et le texte d'une invitation recopiés d'un champ échappé partent chez Graph tels que le tiers les a écrits", async () => {
+    // #1658 : une invitation dont la fin est passée est refusée avant la carte.
+    setSystemTime(new Date("2026-12-10T12:00:00Z"));
     const lu = await callTool(eve, "list_events", {
       start: "2026-12-10T00:00:00Z",
       end: "2026-12-11T00:00:00Z",

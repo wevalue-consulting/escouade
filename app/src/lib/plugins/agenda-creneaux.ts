@@ -29,6 +29,11 @@ import {
   outlookInconnus,
   outlookSansDisponibilites,
 } from "@openbot/shared/agenda-creneaux";
+import {
+  CALDAV_AGENDA_ATTENDU,
+  CALDAV_AGENDAS_ATTENDUS,
+  caldavAgendaInconnu,
+} from "@openbot/shared/agenda-evenements";
 import { intlLocale, locale } from "../i18n";
 import { forme, TROU, texteDuConnecteur } from "./agenda-ecriture";
 
@@ -52,7 +57,7 @@ const AUCUN = "Aucun créneau n'est proposé.";
 const INSTANT =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
 
-function instant(valeur: string): Date | undefined {
+export function instant(valeur: string): Date | undefined {
   if (!INSTANT.test(valeur)) return;
   const date = new Date(valeur);
   return Number.isFinite(date.getTime()) ? date : undefined;
@@ -69,26 +74,38 @@ function fuseau(): string | undefined {
 
 const LIGNE = forme(creneauLigne(TROU, TROU));
 
-/** « mercredi 16 décembre 2026, de 09:00 à 09:30 », dans le fuseau de la personne. */
-function creneau(ligne: string): string | undefined {
-  const lu = LIGNE.exec(ligne);
-  const debut = lu?.[1] ? instant(lu[1]) : undefined;
-  const fin = lu?.[2] ? instant(lu[2]) : undefined;
-  if (!debut || !fin) return;
-  const jour = new Intl.DateTimeFormat(intlLocale(), {
+const jour = () =>
+  new Intl.DateTimeFormat(intlLocale(), {
     weekday: "long",
     day: "numeric",
     month: "long",
     year: "numeric",
   });
-  const heure = new Intl.DateTimeFormat(intlLocale(), {
+const heure = () =>
+  new Intl.DateTimeFormat(intlLocale(), {
     hour: "2-digit",
     minute: "2-digit",
   });
-  const [jourDebut, jourFin] = [jour.format(debut), jour.format(fin)];
+
+/** « lundi 26 octobre 2026 à 10:00 », dans le fuseau de la personne. */
+export function moment(date: Date): string {
+  return `${jour().format(date)} à ${heure().format(date)}`;
+}
+
+/** « mercredi 16 décembre 2026, de 09:00 à 09:30 », dans le fuseau de la personne. */
+export function plage(debut: Date, fin: Date): string {
+  const [jourDebut, jourFin] = [jour().format(debut), jour().format(fin)];
   return jourDebut === jourFin
-    ? `- ${jourDebut}, de ${heure.format(debut)} à ${heure.format(fin)}`
-    : `- du ${jourDebut} à ${heure.format(debut)} au ${jourFin} à ${heure.format(fin)}`;
+    ? `${jourDebut}, de ${heure().format(debut)} à ${heure().format(fin)}`
+    : `du ${moment(debut)} au ${moment(fin)}`;
+}
+
+function creneau(ligne: string): string | undefined {
+  const lu = LIGNE.exec(ligne);
+  const debut = lu?.[1] ? instant(lu[1]) : undefined;
+  const fin = lu?.[2] ? instant(lu[2]) : undefined;
+  if (!debut || !fin) return;
+  return `- ${plage(debut, fin)}`;
 }
 
 /** Les lignes de créneaux, toutes reconnues, ou undefined. */
@@ -97,7 +114,7 @@ function creneaux(lignes: readonly string[]): string[] | undefined {
   return dites.every((d): d is string => d !== undefined) ? dites : undefined;
 }
 
-function heuresDeLaPersonne(): string {
+export function heuresDeLaPersonne(): string {
   const zone = fuseau();
   return zone
     ? `Heures de votre fuseau horaire (${zone}).`
@@ -125,6 +142,7 @@ const CAUSES: readonly [RegExp, (agenda: string) => string][] = [
   ],
 ];
 
+/** Ce qui n'a pas pu être lu dans un agenda, en minuscule, sans point. */
 function cause(texte: string): string | undefined {
   for (const [motif, dire] of CAUSES) {
     const lu = motif.exec(texte);
@@ -262,8 +280,20 @@ function outlook(texte: string): string | undefined {
 
 const TROP_LONGUE = forme(fenetreTropLongue(TROU));
 const RIEN_LU = "Aucun agenda n'a été lu.";
+const INCONNU = forme(caldavAgendaInconnu(TROU));
 
-function arguments_(texte: string): string | undefined {
+/**
+ * #1614 : une demande mal formée du collègue IA, refusée avant toute lecture : la période, la
+ * durée, ou les agendas nommés (code commun à `find_free_slots` et à `list_events`).
+ */
+export function arguments_(texte: string): string | undefined {
+  if (texte === CALDAV_AGENDA_ATTENDU)
+    return `Le collègue IA n'a pas nommé d'agenda valide. ${RIEN_LU}`;
+  if (texte === CALDAV_AGENDAS_ATTENDUS)
+    return `Le collègue IA a demandé une liste d'agendas invalide : de 1 à 20 agendas. ${RIEN_LU}`;
+  const inconnu = INCONNU.exec(texte);
+  if (inconnu?.[1])
+    return `Vous n'avez aucun agenda dont l'identifiant est ${inconnu[1]}. ${RIEN_LU}`;
   if (texte === FENETRE_ILLISIBLE)
     return `Le collègue IA a demandé une période illisible. ${RIEN_LU}`;
   if (texte === FENETRE_A_L_ENVERS)

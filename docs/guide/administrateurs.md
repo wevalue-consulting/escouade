@@ -2873,8 +2873,13 @@ l'accord d'un groupe), rendre l'authentification unique obligatoire, retirer une
 comptes reliés (les lignes que le registre n'a pas pu inscrire sont comptées dans l'alerte de la
 page, comme pour ses connecteurs et ses Recorders), retirer un fournisseur d'identité, délier son
 propre compte relié, déconnecter un Recorder, ou le voir finir avec la connexion de la personne à
-OpenBot (#909). La ligne manquée d'un geste d'arrêt part au journal du serveur, sans la requête ni
-ses valeurs. Quand un tel geste arrive avec d'autres changements, il est fait, et seul le reste est
+OpenBot (#909), effacer son navigateur ou celui d'un collègue IA, arrêter un ordinateur ou le
+remettre à zéro, depuis le collègue IA comme depuis **Administration → Ordinateurs** (#909). La
+ligne manquée d'un geste d'arrêt part au journal du serveur, sans la requête ni ses valeurs. Un
+navigateur effacé, un ordinateur arrêté ou remis à zéro : la réponse compte les lignes manquées
+(`notRecorded`), et un navigateur effacé le dit à la personne, à côté de « Navigateur effacé ». Registre en panne, un navigateur effacé qui était ouvert ne s'ouvre pas de nouveau tout
+seul : connecter son Recorder est un changement. La personne le rouvre quand le registre est
+revenu. Quand un tel geste arrive avec d'autres changements, il est fait, et seul le reste est
 refusé : la personne lit « Le collègue IA est maintenant privé. Le reste du changement n'a pas été
 fait », et l'écran le montre privé. Un lot de permissions décrit en une phrase fait exception : s'il
 ferme et ouvre à la fois, il est enregistré entier ou pas du tout, fermetures comprises, car à
@@ -5026,6 +5031,17 @@ carte montre alors ces agendas, sous « Disponibilités aussi consultées ». Si
 ses disponibilités, le refus le dit ; un chevauchement que l'agent accepte vaut aussi pour cette
 disponibilité inconnue. Si un événement apparaît sur le créneau entre
 la proposition et la validation, l'écriture est refusée et l'agenda reste intact.
+
+**Une date passée.** Une entrée dont la fin est déjà passée est refusée avant la carte, ici comme
+dans Outlook, avec la fin écrite et l'heure qu'il est dans le fuseau de l'agenda : le collègue IA
+demande la date à l'agent au lieu d'inscrire un rappel qui ne sonnerait jamais. Une entrée en cours
+(début passé, fin à venir) passe. Un appel déjà commencé, refusé par l'agent ou fait par lui n'est
+jamais refusé pour sa date : rejoué après la fin, il rend ce qui a été fait, ou la réponse de l'agent,
+sans doublon. Une entrée validée sur sa carte avant la fin, et reprise après, est refusée après
+l'accord : le registre la consigne comme un refus à la reprise (`after_approval_read`), pas avant la
+carte. Le chevauchement apparu entre l'accord et la reprise d'une entrée CalDAV est consigné de
+même. Il n'y a pas d'exception pour une réunion
+déjà tenue : l'agent l'inscrit lui-même dans son agenda (#1658).
 
 **Un agenda en lecture seule.** Il n'est pas écrit : le collègue IA le dit, et propose à l'agent
 l'entrée au format `.ics`, à importer lui-même dans son agenda.

@@ -1374,6 +1374,16 @@ d'agenda refuse l'écriture après votre accord, le collègue IA peut aussi vous
 proposer ce fichier : le bilan indique alors **autorisé · À vérifier dans l'agenda**,
 jamais une création.
 
+Une échéance dont la date est déjà passée n'arrive pas à la carte, dans l'agenda du
+service comme dans Outlook : le collègue IA s'est trompé d'année ou de semaine, ou la
+réunion fixait une date que vous avez déjà dépassée. Il vous le dit et vous demande la
+date à inscrire, sans en choisir une lui-même. Une entrée déjà commencée mais pas
+encore finie reste proposée. Si vous avez autorisé l'entrée et que sa fin est passée
+avant son inscription, elle est refusée aussi, et l'étape le dit. Une échéance déjà
+inscrite n'est jamais refusée pour sa date : l'étape redonne ce qui a été fait. Pour
+garder trace dans votre agenda d'une réunion déjà tenue, inscrivez-la vous-même : le
+collègue IA ne le fait pas (#1658).
+
 Dans la conversation, ouvrez l'étape **Inscrire un rappel dans votre agenda** ou
 **Créer une invitation** pour lire ce que l'agenda a répondu : « Rappel inscrit dans
 votre agenda « travail », puis relu. », avec l'objet, le début, la fin, les invités et
@@ -1391,20 +1401,38 @@ disponibilités ne sont pas certaines, par exemple quand un agenda ne peut pas �
 invité n'a pas de disponibilités connues, l'étape le dit et nomme ce qui manque : aucun créneau
 n'est proposé. Un agenda qui n'a pas pu être lu est nommé sous les créneaux (#1613).
 
+De même, ouvrez l'étape **Lecture de votre agenda** pour lire les événements que le collègue IA a
+lus, dans l'agenda du service comme dans Outlook, aux heures de votre fuseau horaire. L'étape dit
+la période lue, puis chaque événement : son moment, son objet, son agenda, son lieu, son
+organisateur et ses invités. Elle signale aussi un événement privé, dont elle ne montre aucun
+détail, une occurrence d'une série et son heure d'origine si elle a été déplacée, un événement
+annulé ou provisoire. Un événement d'une journée entière se lit « toute la journée », à sa date,
+quel que soit votre fuseau horaire. Si la liste est coupée, l'étape le dit, et un agenda qui n'a
+pas pu être lu est nommé sous la liste. L'annulation et l'affichage (provisoire, absent…) sont
+en tête de l'événement, et chaque détail est sur sa propre ligne, sous son libellé, un invité par
+ligne : un lieu qui contient « · » ou ressemble à une liste d'invités se lit comme un lieu. Une
+conversation antérieure à cette version montre la réponse de l'agenda telle quelle, en anglais.
+L'étape **Voir vos agendas** liste vos agendas avec ce que le collègue IA peut y faire : lecture
+et écriture, lecture seule, ou disponibilités seules. Une demande mal formée du collègue IA, par
+exemple un agenda que vous n'avez pas, se lit aussi en français (#1614).
+
 Si vous voyez seulement les disponibilités de l'agenda d'un collègue ou d'une salle,
 le collègue IA n'en lit que les heures occupées, jamais l'objet ni les participants.
 Pour qu'il évite aussi ces heures avant d'inscrire une échéance, nommez cet agenda :
 la carte le montre alors sous **Disponibilités aussi consultées**.
 
 Dans le [cas Littoral](relecture-reunion.md), à `02:12`, Maëlle promet de transmettre
-la grille le 16 décembre 2026 **avant midi**. Un rappel à 11 h 30 est un choix
+la grille **demain avant midi**. La transcription jointe ne porte pas de date :
+pour l'essayer, prenez-la comme celle d'une réunion tenue aujourd'hui, et l'échéance
+tombe demain, toujours à venir (#1669). Un rappel à 11 h 30 est un choix
 personnel. Maëlle n'a demandé ni rendez-vous ni invitation. À `01:08`, Idriss
 n'a fixé aucune date.
 
 Pour garder un rappel personnel, si la carte indique un invité, fermez la fenêtre,
 choisissez **Refuser** et confirmez. Demandez dans le même fil « Rappelez-moi la
-remise de la grille le 16 décembre à 11 h 30, heure de Paris, sans invité. »
-Vérifiez la nouvelle proposition avant de l'autoriser.
+remise de la grille demain à 11 h 30, heure de Paris, sans invité. »
+Vérifiez la nouvelle proposition avant de l'autoriser : la date doit être celle de
+demain.
 
 ### Retrouver les actions après une coupure
 
@@ -4020,6 +4048,12 @@ Si le fil indique **Courriel non envoyé**, vérifiez votre accès à la message
 C'est aussi ce qu'il indique quand la messagerie n'a pas pu être jointe (serveur arrêté ou
 injoignable, ou service qui ne se connecte pas de cette façon) : la connexion n'a pas abouti,
 rien n'est parti, et vous pouvez redemander l'envoi plus tard sans risque de doublon (#1404).
+C'est encore ce qu'il indique quand le serveur d'envoi a refusé le courriel avant de le prendre en
+charge : il refuse votre adresse d'expédition, ou le message lui-même (contenu, taille). Le
+collègue IA vous donne le code de la réponse : un refus temporaire (code en 4xx) peut aboutir
+plus tard, sur une nouvelle validation ; un refus définitif (code en 5xx) ne se refait pas tel
+quel. Pour votre adresse, l'exploitant vérifie que le serveur d'envoi l'autorise pour votre
+compte ; pour le message, relisez-le, ou écrivez depuis votre messagerie (#1673).
 En cas d'**envoi incertain**, ne renvoyez rien tant que le service de messagerie n'a pas confirmé
 que le premier courriel n'est pas parti.
 

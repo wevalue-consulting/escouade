@@ -130,6 +130,11 @@ import {
   toolResultRemarkPlugins,
 } from "@/lib/markdown";
 import { useOnline } from "@/lib/online";
+import {
+  estUneLectureAgenda,
+  evenementsPourPersonne,
+  lectureAgendaPourPersonne,
+} from "@/lib/plugins/agenda-evenements";
 import { mailWords, SEND_MAIL_TOOL } from "@/lib/plugins/recu-courriel";
 import {
   type confirmationSuite,
@@ -177,6 +182,7 @@ import { splitChatOrigin } from "./chat-origin";
 import type { QueuedMessage } from "./composer";
 import { FollowScroll, RESUME_PX, useFollowIntent } from "./follow-intent";
 import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
+import { LectureAgenda } from "./lecture-agenda";
 import { MessageMarks } from "./message-reactions";
 import { waitingForNetwork } from "./offline-notice";
 import { usePacedReveal } from "./paced-reveal";
@@ -1120,6 +1126,12 @@ const TranscriptMessage = memo(function TranscriptMessage({
     streaming,
   });
   /*
+   * #1674 : le texte arrive encore, ou n'est pas encore montré en entier. Seulement alors Streamdown
+   * répare le Markdown inachevé (`parseIncompleteMarkdown`) ; une réponse finie se lit telle
+   * qu'écrite, comme l'historique (`messageMode`), et un `[` cité d'un tiers reste un crochet.
+   */
+  const arriving = streaming || revealed.length < text.length;
+  /*
    * Checked before anything else a person's message gets. A firing is not a person's message: the
    * chip split, the end alignment and the bubble are all wrong for it, and each one of them would
    * have to learn about firings separately if this branched any later.
@@ -1242,7 +1254,12 @@ const TranscriptMessage = memo(function TranscriptMessage({
                     className="conversation-reply"
                     // #874 : un lien vers une source que l'application a rendue porte « Lu à la source ».
                     components={replyMarkdownComponents}
+                    // #1674 : `isAnimating` suit `parseIncompleteMarkdown`, que le `memo` de
+                    // Streamdown ne compare pas : sans lui, la fin du flux sans texte nouveau ne
+                    // redessinait rien, et la réparation restait à l'écran.
+                    isAnimating={arriving}
                     mode={mode}
+                    parseIncompleteMarkdown={arriving}
                     plugins={markdownPlugins}
                     rehypePlugins={markdownRehypePlugins}
                     remarkPlugins={replyRemarkPlugins}
@@ -2607,6 +2624,20 @@ export function ServerToolLine({
    * server's copy is what the model is told and "Refused." in front of a reason is right for it.
    */
   const body = agendaForPerson(name, answer) ?? (refused ? reason : answer);
+  /*
+   * #1614 : une lecture d'agenda réussie, dite par un composant depuis sa partie structurée : chaque
+   * valeur d'un tiers y est un nœud de texte, jamais du Markdown (revues de la PR 1630).
+   */
+  const lectureAgenda =
+    running || refused || failed
+      ? undefined
+      : lectureAgendaPourPersonne(name, answer);
+  if (lectureAgenda)
+    return (
+      <ToolLine label={label} {...(detail ? { detail } : {})}>
+        <LectureAgenda vue={lectureAgenda} />
+      </ToolLine>
+    );
   // A Team Bot asking to use this person's own account draws its consent card, not the sentence.
   const consent = refused ? readTeamBotConsent(body) : null;
   if (consent) return <TeamBotConsentCard {...consent} />;
@@ -2734,20 +2765,27 @@ export function ServerToolLine({
     >
       {invalid ? (
         <InvalidCallBody {...invalid} />
-      ) : shown && (isEventTool(name) || creationDocs) ? (
+      ) : shown &&
+        (isEventTool(name) ||
+          creationDocs ||
+          // #1614 : un refus d'une lecture d'agenda, en français, est du texte brut.
+          evenementsPourPersonne(name, answer) !== undefined) ? (
         <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
           {forDisplay(shown)}
         </p>
       ) : shown ? (
         <Streamdown
           components={markdownComponents}
+          // #1674 : un résultat d'outil arrive entier ; un `[` d'un tiers n'y est pas un lien à finir.
+          parseIncompleteMarkdown={false}
           plugins={markdownPlugins}
           rehypePlugins={markdownRehypePlugins}
           remarkPlugins={toolResultRemarkPlugins}
           translations={markdownTranslations()}
         >
-          {/* #874 : la partie structurée des données ouvertes est pour l'écran, pas pour la personne. */}
-          {name.startsWith(OUTILS_DONNEES_OUVERTES_PREFIXE)
+          {/* #874 : la partie structurée des données ouvertes est pour l'écran, pas pour la personne. #1614 : de même pour celle d'une lecture d'agenda. */}
+          {name.startsWith(OUTILS_DONNEES_OUVERTES_PREFIXE) ||
+          estUneLectureAgenda(name)
             ? sansLigneDesSources(forDisplay(shown))
             : forDisplay(shown)}
         </Streamdown>

@@ -55,6 +55,9 @@ export type FakeEvent = {
   body?: string;
   /** Escouade (#346) : un événement que Graph rend sans `webLink`. */
   noWebLink?: boolean;
+  /** #1614 : une journée entière. */
+  isAllDay?: boolean;
+  isCancelled?: boolean;
 };
 
 /**
@@ -308,7 +311,8 @@ export function startFakeMicrosoft(input: {
     start: { dateTime: event.start, timeZone: "UTC" },
     end: { dateTime: event.end, timeZone: "UTC" },
     showAs: event.showAs ?? "busy",
-    isCancelled: false,
+    isCancelled: event.isCancelled ?? false,
+    ...(event.isAllDay ? { isAllDay: true } : {}),
     attendees: (event.attendees ?? []).map((address) =>
       recipient(address, event.names),
     ),
