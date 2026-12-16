@@ -31,6 +31,7 @@ import {
   sansTitreRepete,
   VERIFICATION_TITRE_PARTIELLE,
 } from "../src/plugins/lasuite-docs";
+import { longDocsPreview } from "../src/plugins/lasuite-docs-card";
 import { CONNECTION_UNCHANGED } from "../src/plugins/transient";
 import {
   CORPS_A_ADRESSE,
@@ -957,6 +958,156 @@ describe("créer, au nom de la personne", () => {
       );
     } finally {
       fake.setConversionUploadEnabled(true);
+    }
+  });
+});
+
+/*
+ * Escouade (#1749) : le guide fait donner au collègue IA « le lien du parent choisi », celui que Docs
+ * affiche ou qu'un courriel a porté. `read_document` le lisait depuis #1314 ; la création sous ce
+ * parent et la liste de ses sous-pages le refusaient.
+ */
+describe("#1749 · le lien d'un document, collé comme parent ou pour ses sous-pages", () => {
+  const lienDuParent = () => `${fake.docsOrigin}/docs/${ALICE_NOTE}/`;
+
+  test("la carte montre le parent lu par son lien, sous son identifiant, et la création part sous lui", async () => {
+    const args = {
+      title: "Compte rendu 1749",
+      content: "Décision : lancer le pilote.",
+      parentId: lienDuParent(),
+    };
+    const carte = await readBeforeApproval(
+      "create_document",
+      args,
+      async () => alice(),
+      ENVIRONMENT,
+    );
+    expect(carte).toMatchObject({
+      args: {
+        ...args,
+        parentId: ALICE_NOTE,
+        parentTitle: "Note de cadrage - Projet Pivot",
+      },
+    });
+    const montre = carte && "args" in carte ? carte.args : args;
+    const result = await callTool(
+      alice(),
+      "create_document",
+      montre,
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(false);
+    expect(result.text).toContain(`under: ${ALICE_NOTE}`);
+    expect(fake.created.at(-1)).toMatchObject({
+      owner: "alice",
+      parentId: ALICE_NOTE,
+      content: args.content,
+    });
+  });
+
+  test("le lien en majuscules, ou passé tel quel à la création, vise le même parent", async () => {
+    const args = {
+      title: "Relevé 1749",
+      content: "- Point",
+      parentId: `${fake.docsOrigin}/docs/${ALICE_NOTE.toUpperCase()}/`,
+    };
+    const carte = await readBeforeApproval(
+      "create_document",
+      args,
+      async () => alice(),
+      ENVIRONMENT,
+    );
+    expect(carte).toMatchObject({ args: { parentId: ALICE_NOTE } });
+    const result = await callTool(
+      alice(),
+      "create_document",
+      args,
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(false);
+    expect(fake.created.at(-1)?.parentId).toBe(ALICE_NOTE);
+  });
+
+  test("un long compte rendu sous un parent donné par son lien suit la règle de la carte entière", async () => {
+    const args = {
+      title: "Long 1749",
+      content: `${"Relevé des décisions. ".repeat(200)}Fin.`,
+      parentId: lienDuParent(),
+    };
+    expect(args.content.length).toBeGreaterThan(APPROVAL_PREVIEW_CHARS);
+    expect(longDocsPreview(args)).toBeDefined();
+    const carte = await readBeforeApproval(
+      "create_document",
+      args,
+      async () => alice(),
+      ENVIRONMENT,
+    );
+    const montre = carte && "args" in carte ? carte.args : args;
+    expect(montre.parentId).toBe(ALICE_NOTE);
+    expect(longDocsPreview(montre)).toBeDefined();
+    const result = await callTool(
+      alice(),
+      "create_document",
+      montre,
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(false);
+    expect(fake.created.at(-1)).toMatchObject({
+      parentId: ALICE_NOTE,
+      content: args.content,
+    });
+  });
+
+  test("les sous-pages se listent par le lien du document", async () => {
+    const parLien = await callTool(
+      alice(),
+      "list_child_documents",
+      { documentId: lienDuParent() },
+      ENVIRONMENT,
+    );
+    const parId = await callTool(
+      alice(),
+      "list_child_documents",
+      { documentId: ALICE_NOTE },
+      ENVIRONMENT,
+    );
+    expect(parLien.isError).toBe(false);
+    expect(parLien.text).toContain(ALICE_CHILD);
+    expect(parLien).toEqual(parId);
+  });
+
+  test("un lien vers une autre adresse ou un autre chemin est refusé, sans rien demander à Docs", async () => {
+    for (const lien of [
+      `https://docs.exemple.org/docs/${ALICE_NOTE}/`,
+      `${fake.docsOrigin}/docs/${ALICE_NOTE}/versions/`,
+      `${fake.docsOrigin}/autre/${ALICE_NOTE}/`,
+    ]) {
+      const avant = fake.requests.length;
+      const createdBefore = fake.created.length;
+      expect(
+        await readBeforeApproval(
+          "create_document",
+          { title: "Ailleurs", content: "x", parentId: lien },
+          async () => alice(),
+          ENVIRONMENT,
+        ),
+      ).toEqual({ refusal: PARENT_INVALIDE });
+      const cree = await callTool(
+        alice(),
+        "create_document",
+        { title: "Ailleurs", content: "x", parentId: lien },
+        ENVIRONMENT,
+      );
+      expect(cree.isError).toBe(true);
+      const liste = await callTool(
+        alice(),
+        "list_child_documents",
+        { documentId: lien },
+        ENVIRONMENT,
+      );
+      expect(liste.isError).toBe(true);
+      expect(fake.requests.length).toBe(avant);
+      expect(fake.created.length).toBe(createdBefore);
     }
   });
 });
