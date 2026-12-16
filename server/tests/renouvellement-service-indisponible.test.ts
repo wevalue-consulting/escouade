@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { afterEach, describe, expect, test } from "bun:test";
+import { reseauDit } from "../src/plugins/markdown-link";
 import {
   exchangeRefreshTokenOverHttp,
   TokenRefusedError,
@@ -53,14 +54,14 @@ async function renewal(): Promise<unknown> {
 }
 
 const UNCHANGED =
-  "The connection itself is unchanged: ask again in a few minutes. Reconnecting would not help.";
+  "The connection itself is unchanged: ask again in a few minutes, or ask an admin if it keeps happening. Reconnecting would not help.";
 
 describe("#1046 : un service de connexion indisponible", () => {
   test.each([
     [
       503,
       '{"error":"temporarily_unavailable"}',
-      "unavailable right now (503, temporarily_unavailable)",
+      "unavailable right now (503)",
       "temporarily_unavailable",
     ],
     [502, "<html>Bad gateway</html>", "unavailable right now (502)", null],
@@ -69,7 +70,7 @@ describe("#1046 : un service de connexion indisponible", () => {
     [
       429,
       '{"error":"slow_down"}',
-      "limiting requests right now (429, slow_down)",
+      "limiting requests right now (429)",
       "slow_down",
     ],
   ] as const)(
@@ -83,8 +84,9 @@ describe("#1046 : un service de connexion indisponible", () => {
       const unavailable = error as TokenServiceUnavailableError;
       expect(unavailable.status).toBe(status);
       expect(unavailable.code).toBe(code);
+      // Le code du fournisseur en dernier : la phrase coupée ne perd que lui.
       expect(unavailable.message).toBe(
-        `The vendor's sign-in service is ${said}, so this access was not renewed. ${UNCHANGED}`,
+        `The vendor's sign-in service is ${said}, so this access was not renewed. ${UNCHANGED}${code ? ` Code: ${code}.` : ""}`,
       );
       expect(unavailable.message).not.toContain("would not renew");
     },
@@ -100,7 +102,7 @@ describe("#1046 : un service de connexion indisponible", () => {
     );
   });
 
-  test("une adresse injoignable : le service n'a pas pu être joint, sans recopier le message du réseau", async () => {
+  test("une adresse injoignable : le service n'a pas pu être joint, la cause gardée sans l'adresse", async () => {
     throwing(
       new TypeError(
         `fetch failed: connect ECONNREFUSED ${TOKEN_URL} (secret-de-reseau)`,
@@ -110,11 +112,34 @@ describe("#1046 : un service de connexion indisponible", () => {
     expect(error).toBeInstanceOf(TokenServiceUnavailableError);
     expect(error).toMatchObject({ status: null, code: null });
     const message = (error as Error).message;
+    // La cause du réseau dit à un administrateur si c'est une panne ou une adresse mal réglée.
     expect(message).toBe(
-      `The vendor's sign-in service could not be reached, so this access was not renewed. ${UNCHANGED}`,
+      `The vendor's sign-in service could not be reached, so this access was not renewed. ${UNCHANGED} Cause: fetch failed: connect ECONNREFUSED (address removed)`,
     );
     expect(message).not.toContain("idp.example.test");
     expect(message).not.toContain("secret-de-reseau");
+  });
+
+  test("un nom d'hôte introuvable est gardé : il dit quel service est mal réglé", async () => {
+    throwing(new Error("getaddrinfo ENOTFOUND idp.mal-regle.example.test"));
+    const message = ((await renewal()) as Error).message;
+    expect(message).toEndWith(
+      `${UNCHANGED} Cause: getaddrinfo ENOTFOUND idp.mal-regle.example.test`,
+    );
+  });
+
+  test("telle que le modèle la lit, l'action reste entière même avec un long code du fournisseur", async () => {
+    answering(503, JSON.stringify({ error: "x".repeat(200) }));
+    const error = await renewal();
+    if (!(error instanceof TokenServiceUnavailableError))
+      throw new Error(
+        "Le renouvellement aurait dû dire le service indisponible.",
+      );
+    const said = `That tool could not be called${reseauDit(error)}`;
+    expect(said).toContain(`${UNCHANGED} Code: `);
+    expect(said.length).toBeLessThanOrEqual(
+      "That tool could not be called: ".length + 300,
+    );
   });
 });
 

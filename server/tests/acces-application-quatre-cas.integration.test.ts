@@ -281,10 +281,11 @@ describe("#1046 : quatre raisons de ne pas lire Docs, quatre actions", () => {
     const said = await lire(nouveauId);
     expect(said).toStartWith(`${REFUSAL_MARKER} ${CONNECT_APP_MARKER}`);
     const prompt = readConnectPrompt(said.slice(REFUSAL_MARKER.length).trim());
+    if (!prompt) throw new Error("La carte manque au refus.");
     expect(prompt).toMatchObject({ serverId, title: "Docs", agentId: botId });
     // Sans motif : un refus qui ne dit rien de plus se lit « connect ».
-    expect(prompt?.reason).toBeUndefined();
-    expect(prompt?.message).toBe(
+    expect(prompt.reason).toBeUndefined();
+    expect(prompt.message).toBe(
       "You have not connected your Docs account. Connect it and ask again.",
     );
     expect(fake.tokenRequests.length).toBe(avant.idp);
@@ -377,11 +378,11 @@ describe("#1046 : quatre raisons de ne pas lire Docs, quatre actions", () => {
     expect(said).not.toContain(REFUSAL_MARKER);
     expect(said).not.toContain(CONNECT_APP_MARKER);
     // Le service est dit indisponible, la connexion intacte, et l'action est d'attendre.
-    expect(said).toContain(
-      "unavailable right now (503, temporarily_unavailable)",
-    );
+    expect(said).toContain("unavailable right now (503)");
     expect(said).toContain("The connection itself is unchanged");
-    expect(said).toContain("ask again in a few minutes");
+    expect(said).toContain(
+      "ask again in a few minutes, or ask an admin if it keeps happening",
+    );
     expect(said).toContain("Reconnecting would not help");
     expect(said).not.toContain("would not renew");
     expect(said).not.toContain(SECRET);

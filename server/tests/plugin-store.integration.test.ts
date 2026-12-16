@@ -4472,7 +4472,7 @@ describe("a vendor reply that is not a token", () => {
    * Escouade (#1046) : un 502 est un service de connexion en panne, pas un refus : la phrase le dit,
    * et que la connexion n'a pas changé.
    */
-  test("a refusal that is not JSON keeps the status, which is the one fact there is", async () => {
+  test("a failed renewal that is not JSON keeps the status, which is the one fact there is", async () => {
     const realFetch = globalThis.fetch;
     globalThis.fetch = (async () =>
       new Response("<html>502</html>", {
@@ -4487,7 +4487,7 @@ describe("a vendor reply that is not a token", () => {
           refreshToken: "rt-1",
         }),
       ).rejects.toThrow(
-        "The vendor's sign-in service is unavailable right now (502), so this access was not renewed. The connection itself is unchanged: ask again in a few minutes. Reconnecting would not help.",
+        "The vendor's sign-in service is unavailable right now (502), so this access was not renewed. The connection itself is unchanged: ask again in a few minutes, or ask an admin if it keeps happening. Reconnecting would not help.",
       );
     } finally {
       globalThis.fetch = realFetch;

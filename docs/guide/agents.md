@@ -3808,10 +3808,11 @@ application, la carte ou sa réponse dit laquelle, et un seul geste suffit :
 | Votre compte n'est pas encore connecté | La carte, avec **Connecter** | Connecter votre compte, puis revenir au sujet |
 | Votre session a expiré chez l'application ou votre accès a été retiré | La carte, avec **Reconnecter** | Repasser par l'écran de connexion |
 | Le collègue IA n'a pas reçu l'application | La carte, avec **Demander l'accès** (ou, pour votre propre collègue IA, la question de la lui donner) | Demander l'accès : un administrateur décide, rien n'est accordé tout seul |
-| Le service de connexion de l'application ne répond pas | Aucune carte : l'étape échoue, et le collègue IA dit que le service est indisponible | Redemander dans quelques minutes, sans reconnecter : votre connexion n'a pas changé |
+| Le service de connexion de l'application ne répond pas | Aucune carte : l'étape échoue, et le collègue IA dit que le service est indisponible | Redemander dans quelques minutes, sans reconnecter : votre connexion n'a pas changé. Si cela dure, prévenir un administrateur |
 
 Dans le dernier cas, Escouade ne retire rien et ne vous propose pas de reconnecter : une
-reconnexion échouerait tant que le service est en panne.
+reconnexion échouerait tant que le service est en panne. L'étape, ouverte, garde la cause pour
+l'administrateur (par exemple un nom de serveur introuvable), sans l'adresse appelée.
 
 Les identifiants de sites que vous enregistrez pour un collègue IA
 sont ailleurs, dans **Paramètres → Mots de passe** (voir

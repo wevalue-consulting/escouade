@@ -946,7 +946,16 @@ export class TokenServiceUnavailableError extends TokenRefusedError {
 
 /** Escouade (#1046) : ce qui suit chaque phrase de {@link TokenServiceUnavailableError}. */
 const CONNECTION_UNCHANGED =
-  "The connection itself is unchanged: ask again in a few minutes. Reconnecting would not help.";
+  "The connection itself is unchanged: ask again in a few minutes, or ask an admin if it keeps happening. Reconnecting would not help.";
+
+/**
+ * Escouade (#1046) : la cause d'une adresse injoignable, que le registre et le modèle gardaient
+ * avant (`ECONNREFUSED`, `getaddrinfo ENOTFOUND <hôte>`, un certificat refusé) : elle dit à un
+ * administrateur si c'est une panne ou une adresse mal réglée. Par la règle du détail d'une erreur,
+ * l'adresse retirée avec ce qui la suit ({@link thirdPartySentenceForAPerson}), en fin de phrase et
+ * bornée : coupée, la phrase ne perd que la fin de la cause, jamais l'action.
+ */
+const MAX_NETWORK_CAUSE_CHARS = 120;
 
 /**
  * Escouade (#1046) : un statut qui dit que le service de connexion ne répond pas, et non qu'il refuse
@@ -1369,13 +1378,23 @@ export async function exchangeRefreshTokenOverHttp(input: {
     signal: AbortSignal.timeout(TOKEN_TIMEOUT_MS),
   }).catch((error: unknown) => {
     /*
-     * Escouade (#1046) : aucune réponse, donc aucun refus. Le message du réseau n'est pas recopié :
-     * il peut porter l'adresse du point de jetons, et ne dit rien de plus utile que ces deux phrases.
+     * Escouade (#1046) : aucune réponse, donc aucun refus. Le message du réseau suit, sans adresse
+     * ({@link MAX_NETWORK_CAUSE_CHARS}) ; celui d'un délai dépassé ne dit rien de plus que la phrase.
      */
+    if (error instanceof Error && error.name === "TimeoutError")
+      throw new TokenServiceUnavailableError(
+        `The vendor's sign-in service did not answer in time, so this access was not renewed. ${CONNECTION_UNCHANGED}`,
+        null,
+        null,
+      );
+    const cause = cutAtCodeUnits(
+      thirdPartySentenceForAPerson(
+        error instanceof Error ? error.message : String(error),
+      ),
+      MAX_NETWORK_CAUSE_CHARS,
+    );
     throw new TokenServiceUnavailableError(
-      error instanceof Error && error.name === "TimeoutError"
-        ? `The vendor's sign-in service did not answer in time, so this access was not renewed. ${CONNECTION_UNCHANGED}`
-        : `The vendor's sign-in service could not be reached, so this access was not renewed. ${CONNECTION_UNCHANGED}`,
+      `The vendor's sign-in service could not be reached, so this access was not renewed. ${CONNECTION_UNCHANGED}${cause ? ` Cause: ${cause}` : ""}`,
       null,
       null,
     );
@@ -1400,11 +1419,13 @@ export async function exchangeRefreshTokenOverHttp(input: {
       typeof refusal?.error === "string" ? refusal.error.slice(0, 64) : null;
     /*
      * Escouade (#1046) : un service de connexion en panne ou surchargé ne refuse rien. La phrase dit
-     * qu'il ne répond pas, que la connexion n'a pas changé, et qu'il faut redemander plus tard.
+     * qu'il ne répond pas, que la connexion n'a pas changé, et qu'il faut redemander plus tard. Le
+     * code du fournisseur vient en dernier : la phrase coupée à 300 caractères (`reseauDit`) ne
+     * perd que lui, jamais l'action.
      */
     if (tokenServiceUnavailable(response.status))
       throw new TokenServiceUnavailableError(
-        `The vendor's sign-in service is ${response.status === 429 ? "limiting requests" : "unavailable"} right now (${response.status}${code ? `, ${code}` : ""}), so this access was not renewed. ${CONNECTION_UNCHANGED}`,
+        `The vendor's sign-in service is ${response.status === 429 ? "limiting requests" : "unavailable"} right now (${response.status}), so this access was not renewed. ${CONNECTION_UNCHANGED}${code ? ` Code: ${code}.` : ""}`,
         code,
         response.status,
       );
