@@ -12,6 +12,7 @@ import {
   agendaReference,
 } from "@openbot/shared/agenda-event";
 import {
+  avecPartieCreneaux,
   CALDAV_AUCUN_AGENDA,
   CALDAV_AUCUN_CRENEAU,
   CALDAV_DUREE_INVALIDE,
@@ -28,6 +29,8 @@ import {
   caldavObjetIllisible,
   caldavSerieTronquee,
   creneauLigne,
+  type ManqueCreneaux,
+  type PartieCreneaux,
 } from "@openbot/shared/agenda-creneaux";
 import {
   CALDAV_AGENDA_ATTENDU,
@@ -565,10 +568,11 @@ async function ouvrir(
 function agendaNomme(session: Session, id: unknown): Agenda | string {
   if (typeof id !== "string" || !id.trim()) return CALDAV_AGENDA_ATTENDU;
   const trouve = session.agendas.find((a) => a.id === id.trim());
-  return (
-    trouve ?? caldavAgendaInconnu(markdownText(surUneLigne(id).slice(0, 100)))
-  );
+  return trouve ?? caldavAgendaInconnu(idInconnu(id));
 }
+
+/** L'identifiant demandé qu'aucun agenda ne porte, tel que le refus le redit. */
+const idInconnu = (id: string) => markdownText(surUneLigne(id).slice(0, 100));
 
 type Periode = PeriodeOccupee & { agenda: Agenda };
 
@@ -748,32 +752,62 @@ function noteEcartes(session: Session, ids: unknown): string[] {
     : [];
 }
 
-function lisibles(session: Session, ids: unknown): Agenda[] | string {
+/**
+ * Un refus avant toute lecture : le texte du modèle et, quand il nomme des agendas, ce que le fil
+ * des créneaux libres en affiche (#1665).
+ */
+type RefusLecture = { texte: string; partie?: PartieCreneaux };
+
+function lisibles(session: Session, ids: unknown): Agenda[] | RefusLecture {
   if (ids === undefined) {
     const tous = session.agendas.filter(consultable);
     if (tous.length) return tous;
     // #1051 (revue de la PR 1325) : aucun agenda lu n'est pas « aucun événement ».
-    return session.agendas.length
-      ? caldavAucunLisible(
-          ecartes(session)
-            .map((a) => `${markdownText(a.id)}: ${droitsTexte(a)}`)
-            .join("; "),
-        )
-      : CALDAV_AUCUN_AGENDA;
+    if (!session.agendas.length) return { texte: CALDAV_AUCUN_AGENDA };
+    const non = ecartes(session);
+    return {
+      texte: caldavAucunLisible(
+        non.map((a) => `${markdownText(a.id)}: ${droitsTexte(a)}`).join("; "),
+      ),
+      partie: {
+        refus: {
+          cause: "aucun-lisible",
+          agendas: non.map((a) => markdownText(a.id)),
+        },
+      },
+    };
   }
   const liste = typeof ids === "string" ? [ids] : ids;
   if (!Array.isArray(liste) || liste.length === 0 || liste.length > 20)
-    return CALDAV_AGENDAS_ATTENDUS;
+    return { texte: CALDAV_AGENDAS_ATTENDUS };
   const choisis: Agenda[] = [];
   for (const id of liste) {
     const agenda = agendaNomme(session, id);
-    if (typeof agenda === "string") return agenda;
+    if (typeof agenda === "string")
+      return typeof id === "string" && agenda !== CALDAV_AGENDA_ATTENDU
+        ? {
+            texte: agenda,
+            partie: { refus: { cause: "inconnu", agendas: [idInconnu(id)] } },
+          }
+        : { texte: agenda };
     if (!consultable(agenda))
-      return caldavNommeIllisible(markdownText(agenda.id), droitsTexte(agenda));
+      return {
+        texte: caldavNommeIllisible(
+          markdownText(agenda.id),
+          droitsTexte(agenda),
+        ),
+        partie: {
+          refus: { cause: "illisible", agendas: [markdownText(agenda.id)] },
+        },
+      };
     if (!choisis.includes(agenda)) choisis.push(agenda);
   }
   return choisis;
 }
+
+/** Le texte d'une erreur de `find_free_slots`, suivi de sa partie structurée s'il en a une. */
+const texteCreneaux = (texte: string, partie: PartieCreneaux | undefined) =>
+  partie ? avecPartieCreneaux(texte, partie, MAX_RESULT_CHARS) : texte;
 
 async function listEvents(
   session: Session,
@@ -785,7 +819,7 @@ async function listEvents(
     session,
     args.calendar === undefined ? undefined : [args.calendar],
   );
-  if (typeof choisis === "string") return erreur(choisis);
+  if (!Array.isArray(choisis)) return erreur(choisis.texte);
   const debut = span.start.getTime();
   const fin = span.end.getTime();
   const lues = await lire(session, choisis, debut, fin);
@@ -874,16 +908,35 @@ async function listEvents(
  * Les créneaux occupés, ou la raison de ne rien proposer. `nommes` : la personne a choisi les
  * agendas ; un agenda muet parmi eux rend alors la disponibilité incertaine.
  */
-function occupes(lues: Lues, nommes: boolean): [number, number][] | string {
+function occupes(
+  lues: Lues,
+  nommes: boolean,
+): [number, number][] | RefusLecture {
   const incertitudes = [
     ...lues.incertitudes,
     ...(nommes ? lues.muets.map(texteMuet) : []),
   ];
-  if (incertitudes.length) return caldavIncertain(incertitudes.join("; "));
+  if (incertitudes.length) {
+    // #1665 : les mêmes causes, dans le même ordre, pour le fil.
+    const manques: ManqueCreneaux[] = [
+      ...lues.manques,
+      ...(nommes
+        ? lues.muets.map((a) => ({
+            cause: "muet" as const,
+            agenda: markdownText(a.id),
+          }))
+        : []),
+    ];
+    return {
+      texte: caldavIncertain(incertitudes.join("; ")),
+      partie: { incertain: { manques } },
+    };
+  }
   const occupe: [number, number][] = [];
   for (const o of lues.occurrences) {
     if (o.cancelled || o.transparent) continue;
-    if (o.start === null || o.end === null) return CALDAV_HEURE_ILLISIBLE;
+    if (o.start === null || o.end === null)
+      return { texte: CALDAV_HEURE_ILLISIBLE };
     occupe.push([o.start, Math.max(o.end, o.start + 1)]);
   }
   for (const p of lues.periodes) occupe.push([p.start, p.end]);
@@ -905,7 +958,8 @@ async function findFreeSlots(
   )
     return erreur(CALDAV_DUREE_INVALIDE);
   const choisis = lisibles(session, args.calendars);
-  if (typeof choisis === "string") return erreur(choisis);
+  if (!Array.isArray(choisis))
+    return erreur(texteCreneaux(choisis.texte, choisis.partie));
   const lues = await lire(
     session,
     choisis,
@@ -917,7 +971,8 @@ async function findFreeSlots(
   const comptes = choisis.filter((a) => !lues.muets.includes(a));
   const nommes = args.calendars !== undefined || comptes.length === 0;
   const busy = occupes(lues, nommes);
-  if (typeof busy === "string") return erreur(busy, false);
+  if (!Array.isArray(busy))
+    return erreur(texteCreneaux(busy.texte, busy.partie), false);
   const zone = session.configuration.fuseau;
   const slots = freeSlots(span.start, span.end, duree * 60_000, busy);
   const notes = [
@@ -925,22 +980,43 @@ async function findFreeSlots(
     ...lues.muets.map((a) => caldavNoteMuet(markdownText(a.id))),
     ...noteEcartes(session, args.calendars),
   ];
+  // #1665 : les mêmes agendas non comptés, pour le fil (les écartés seulement sans agenda nommé).
+  const manques: ManqueCreneaux[] = [
+    ...lues.muets.map((a) => ({
+      cause: "muet" as const,
+      agenda: markdownText(a.id),
+    })),
+    ...(args.calendars === undefined ? ecartes(session) : []).map((a) => ({
+      cause: "ecarte" as const,
+      agenda: markdownText(a.id),
+    })),
+  ];
+  const liste = slots.map(([from, to]) => ({
+    debut: heureLocale(from, zone),
+    fin: heureLocale(to, zone),
+  }));
+  const agendas = comptes.map((a) => markdownText(a.id));
+  const texte = [
+    ...(slots.length
+      ? [
+          caldavCreneauxTete(duree, agendas.join(", "), zone),
+          ...liste.map((c) => creneauLigne(c.debut, c.fin)),
+        ]
+      : [CALDAV_AUCUN_CRENEAU]),
+    ...notes,
+  ].join("\n");
   return {
-    text: [
-      ...(slots.length
-        ? [
-            caldavCreneauxTete(
-              duree,
-              comptes.map((a) => markdownText(a.id)).join(", "),
-              zone,
-            ),
-            ...slots.map(([from, to]) =>
-              creneauLigne(heureLocale(from, zone), heureLocale(to, zone)),
-            ),
-          ]
-        : [CALDAV_AUCUN_CRENEAU]),
-      ...notes,
-    ].join("\n"),
+    text: avecPartieCreneaux(
+      texte,
+      {
+        creneaux: {
+          ...(slots.length ? { duree, agendas } : {}),
+          liste,
+          ...(manques.length ? { manques } : {}),
+        },
+      },
+      MAX_RESULT_CHARS,
+    ),
     isError: false,
     truncated: false,
     identifiers: { calendars: comptes.map((a) => a.id) },

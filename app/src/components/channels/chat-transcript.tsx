@@ -138,6 +138,7 @@ import {
   ecritureSuite,
   recuSansAccord,
 } from "@/lib/plugins/recu-suite";
+import { estUneRechercheDeCreneaux } from "@/lib/plugins/agenda-creneaux";
 import { estUneLectureAgenda } from "@/lib/plugins/agenda-evenements";
 import {
   RESEARCH_RESULTS_LABELS,
@@ -2747,9 +2748,10 @@ export function ServerToolLine({
           remarkPlugins={toolResultRemarkPlugins}
           translations={markdownTranslations()}
         >
-          {/* #874 : la partie structurée des données ouvertes est pour l'écran, pas pour la personne. #1614 : de même pour celle d'une lecture d'agenda. */}
+          {/* #874 : la partie structurée des données ouvertes est pour l'écran, pas pour la personne. #1614 : de même pour celle d'une lecture d'agenda. #1665 : et d'une recherche de créneaux. */}
           {name.startsWith(OUTILS_DONNEES_OUVERTES_PREFIXE) ||
-          estUneLectureAgenda(name)
+          estUneLectureAgenda(name) ||
+          estUneRechercheDeCreneaux(name)
             ? sansLigneDesSources(forDisplay(shown))
             : forDisplay(shown)}
         </Streamdown>

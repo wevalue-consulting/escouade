@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+import { lignePartieCreneaux } from "@openbot/shared/agenda-creneaux";
 import { sansLigneDesSources } from "@openbot/shared/sources-lues";
 import { afterAll, describe, expect, test } from "bun:test";
 import {
@@ -832,8 +833,15 @@ describe("ce que Graph écrit lui-même et qui reprend un texte venu d'ailleurs 
       attendees: ["bob@ministere.test", "carol@ministere.test"],
     });
     expect(resultat.isError).toBe(false);
-    expect(resultat.text.split("\n").at(-1)).toBe(
+    const lignes = resultat.text.split("\n");
+    expect(lignes.at(-2)).toBe(
       "Free/busy unknown for: bob@ministere.test, (someone).",
+    );
+    // #1665 : la partie structurée pour l'écran ne redit, elle aussi, que l'adresse demandée.
+    expect(lignes.at(-1)).toBe(
+      lignePartieCreneaux({
+        inconnus: { invites: ["bob@ministere.test"], sansAdresse: 1 },
+      }),
     );
     expect(resultat.text).not.toContain("chef@");
     vuALEcran(resultat.text);

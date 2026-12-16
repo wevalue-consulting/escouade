@@ -9,7 +9,10 @@ import {
   FENETRE_ILLISIBLE,
   fenetreTropLongue,
   OUTLOOK_DUREE_INVALIDE,
+  lignePartieCreneaux,
   OUTLOOK_DUREE_TROP_LONGUE,
+  type PartieCreneaux,
+  partieCreneauxDuResultat,
 } from "@openbot/shared/agenda-creneaux";
 import {
   outlookAffiche,
@@ -39,6 +42,10 @@ import {
   piegeAvecAdresse,
 } from "./support/erreurs-reseau";
 import { startFakeMicrosoft } from "./support/fake-microsoft";
+
+/** #1665 : la partie structurée d'une recherche de créneaux, lue comme l'écran la lit. */
+const creneauxDe = (texte: string): PartieCreneaux | undefined =>
+  partieCreneauxDuResultat(markUntrusted(texte, "connector result"));
 
 /**
  * Le serveur d'outils Microsoft 365, contre un faux Graph.
@@ -547,7 +554,19 @@ describe("l'agenda", () => {
       endTime: { dateTime: "2028-02-29T00:30:00", timeZone: "UTC" },
     });
     expect(result.text).toBe(
-      "- 2028-02-28T23:30:00.000Z → 2028-02-29T00:30:00.000Z",
+      [
+        "- 2028-02-28T23:30:00.000Z → 2028-02-29T00:30:00.000Z",
+        lignePartieCreneaux({
+          creneaux: {
+            liste: [
+              {
+                debut: "2028-02-28T23:30:00.000Z",
+                fin: "2028-02-29T00:30:00.000Z",
+              },
+            ],
+          },
+        }),
+      ].join("\n"),
     );
     for (const [start, end] of [
       ["2028-02-28T23:30:00.001Z", "2028-02-29T00:30:00.900Z"],
@@ -635,13 +654,19 @@ describe("l'agenda", () => {
       durationMinutes: 60,
       attendees: ["collegue@example.test"],
     });
+    const liste = [
+      { debut: "2026-12-07T08:00:00.000Z", fin: "2026-12-07T09:00:00.000Z" },
+      { debut: "2026-12-07T10:00:00.000Z", fin: "2026-12-07T11:00:00.000Z" },
+      { debut: "2026-12-07T12:00:00.000Z", fin: "2026-12-07T13:00:00.000Z" },
+    ];
+    // #1665 : le texte d'avant, au caractère près, suivi de la partie structurée pour l'écran.
     expect(result.text).toBe(
       [
-        creneauLigne("2026-12-07T08:00:00.000Z", "2026-12-07T09:00:00.000Z"),
-        creneauLigne("2026-12-07T10:00:00.000Z", "2026-12-07T11:00:00.000Z"),
-        creneauLigne("2026-12-07T12:00:00.000Z", "2026-12-07T13:00:00.000Z"),
+        ...liste.map((c) => creneauLigne(c.debut, c.fin)),
+        lignePartieCreneaux({ creneaux: { liste } }),
       ].join("\n"),
     );
+    expect(creneauxDe(result.text)).toEqual({ creneaux: { liste } });
     const avant = fake.requests.length;
     const cas: [Record<string, unknown>, string][] = [
       [{ durationMinutes: 4 }, OUTLOOK_DUREE_INVALIDE],

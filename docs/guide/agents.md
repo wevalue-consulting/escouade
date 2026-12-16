@@ -1347,7 +1347,11 @@ celui de votre navigateur, que l'étape nomme. Outlook les rend en heure univers
 convertit, et un créneau de 08:00 en heure universelle se lit 09:00 à Paris en hiver. Si vos
 disponibilités ne sont pas certaines, par exemple quand un agenda ne peut pas être lu ou qu'un
 invité n'a pas de disponibilités connues, l'étape le dit et nomme ce qui manque : aucun créneau
-n'est proposé. Un agenda qui n'a pas pu être lu est nommé sous les créneaux (#1613).
+n'est proposé. Un agenda qui n'a pas pu être lu est nommé sous les créneaux (#1613). Les agendas
+comptés, ceux qui manquent et les invités sans disponibilités connues sont listés chacun sur sa
+ligne, sous un libellé : un agenda dont le nom imite une autre phrase se lit comme un nom. Une
+conversation antérieure à cette version montre la réponse de l'agenda telle quelle, en anglais
+(#1665).
 
 De même, ouvrez l'étape **Lecture de votre agenda** pour lire les événements que le collègue IA a
 lus, dans l'agenda du service comme dans Outlook, aux heures de votre fuseau horaire. L'étape dit
