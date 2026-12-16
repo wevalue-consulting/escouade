@@ -1348,6 +1348,34 @@ function refusChevauchement(lignes: string[], apresCarte: boolean): string {
   return `${tete} Pour dire à la personne de quoi il s'agit, lisez ce moment avec list_events.\n${lignes.slice(0, 20).join("\n")}`;
 }
 
+/**
+ * #1771 : la relecture d'une entrée que l'agenda a acceptée, ou qu'il avait déjà, a échoué (réseau,
+ * délai, réponse inattendue, accès refusé, arrêt du tour). L'entrée est là : jamais « rien n'a été
+ * inscrit », que le collègue IA répéterait à la personne, qui la recréerait.
+ */
+function relectureEchouee(
+  error: EchecCalDav,
+  agenda: Agenda,
+  e: Ecriture,
+  uid: string,
+  reprise: boolean,
+): McpCallResult {
+  const etat = reprise
+    ? "Une entrée de même référence est déjà dans cet agenda, mais elle n'a pas pu être relue ; rien n'a été écrit de plus."
+    : "L'agenda avait accepté l'entrée juste avant : elle est inscrite, mais n'a pas pu être relue.";
+  const envoi =
+    e.genre === "invitation"
+      ? " Le serveur d'agenda a peut-être déjà envoyé l'invitation aux invités."
+      : "";
+  return {
+    text: `${error.message} ${etat}${envoi} Ne la recréez pas : vérifiez-la avec list_events (référence ${uid}), et dites à la personne de la vérifier dans son agenda.`,
+    isError: true,
+    truncated: false,
+    definitive: true,
+    identifiers: { calendar: agenda.id, uid },
+  };
+}
+
 /** Le résultat d'une entrée relue : conforme à ce qui a été validé, ou l'écart. */
 async function relue(
   session: Session,
@@ -1357,19 +1385,26 @@ async function relue(
   url: URL,
   reprise: boolean,
 ): Promise<McpCallResult> {
-  let lu = await lireObjetDav(session.cx, url);
+  let lu: Awaited<ReturnType<typeof lireObjetDav>>;
   let adresse = url;
-  if (!lu) {
-    // Le serveur a pu ranger l'objet sous un autre nom : le chercher par son UID.
-    const trouves = await objetsDeUid(session.cx, agenda.url, uid);
-    const premier = trouves[0];
-    if (premier) {
-      lu = {
-        ics: premier.ics,
-        ...(premier.etag ? { etag: premier.etag } : {}),
-      };
-      adresse = premier.url;
+  try {
+    lu = await lireObjetDav(session.cx, url);
+    if (!lu) {
+      // Le serveur a pu ranger l'objet sous un autre nom : le chercher par son UID.
+      const trouves = await objetsDeUid(session.cx, agenda.url, uid);
+      const premier = trouves[0];
+      if (premier) {
+        lu = {
+          ics: premier.ics,
+          ...(premier.etag ? { etag: premier.etag } : {}),
+        };
+        adresse = premier.url;
+      }
     }
+  } catch (error) {
+    if (error instanceof EchecCalDav)
+      return relectureEchouee(error, agenda, e, uid, reprise);
+    throw error;
   }
   const relu = lu ? relireEvenement(lu.ics, uid) : null;
   const identifiers = { calendar: agenda.id, uid };
