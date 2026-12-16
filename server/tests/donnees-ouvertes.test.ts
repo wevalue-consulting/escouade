@@ -3340,7 +3340,9 @@ describe("un nombre rangé en texte : ni comparé ni trié lettre à lettre sans
       operation: "min",
       column: "montant",
     });
-    expect(r.text.split("\n")[0]).toBe("Minimum de « montant » : 1\u202f006,35.");
+    expect(r.text.split("\n")[0]).toBe(
+      "Minimum de « montant » : 1\u202f006,35.",
+    );
     expect(r.text).not.toContain("10 000,00");
   });
 
@@ -3394,6 +3396,202 @@ describe("un nombre rangé en texte : ni comparé ni trié lettre à lettre sans
     expect(
       envoyes.some((a) => a.pathname === `/api/resources/${RID_DGS}/profile/`),
     ).toBe(false);
+  });
+});
+
+describe("greater et less comprennent la borne, et le disent (#1742)", () => {
+  // Réponses relevées le 16 décembre 2026 sur www.data.gouv.fr et tabular-api.data.gouv.fr, réduites
+  // aux champs lus. « Écoles de Rennes ou de Brest de plus de 517 élèves à la rentrée 2023 » :
+  // `greater` 517 rendait la seule école qui en a 517 (l'API tabulaire traduit greater par gte).
+  const RID_EFF = "8a0b8d35-fea2-4c8d-9af1-fb25edb16980";
+  const JEU_EFF = {
+    id: "606d2e53a6b3c9d4089baccd",
+    slug: "effectifs-deleves-par-niveau-et-nombre-de-classes-par-ecole-date-dobservation-au-debut-du-mois-doctobre-chaque-annee",
+    title: "Effectifs d’élèves par école",
+    license: "lov2",
+    last_update: "2026-08-27T09:25:30.169000+00:00",
+    organization: {
+      name: "Ministères de l'Éducation nationale",
+      badges: [{ kind: "public-service" }, { kind: "certified" }],
+    },
+  };
+  const FICHIER_EFF = {
+    id: RID_EFF,
+    title: "fr-en-ecoles-effectifs-nb_classes.csv",
+    format: "csv",
+    filetype: "remote",
+    filesize: null,
+    last_modified: "2026-08-27T09:25:30.169000+00:00",
+    extras: {
+      "analysis:parsing:parsing_table": "622338d1f02ff2f2575a9ab8cc128bdd",
+    },
+  };
+  const PROFIL_EFF = {
+    profile: {
+      header: ["Rentrée scolaire", "Commune", "Nombre total d'élèves"],
+      columns: {
+        "Rentrée scolaire": { format: "year", python_type: "string" },
+        Commune: { format: "commune", python_type: "string" },
+        "Nombre total d'élèves": { format: "int", python_type: "int" },
+      },
+      profile: {},
+      total_lines: 242689,
+    },
+  };
+  const ECOLE_517 = {
+    Commune: "RENNES",
+    Patronyme: "ST VINCENT PROVIDENCE",
+    "Nombre total d'élèves": 517,
+  };
+  const ELEVES = "Nombre total d'élèves";
+  const FILTRES = [
+    { column: "Rentrée scolaire", op: "exact", value: 2023 },
+    { column: "Commune", op: "in", value: ["RENNES", "BREST"] },
+  ];
+
+  beforeEach(() => {
+    globalThis.fetch = (async (entree: string | URL | Request) => {
+      const adresse = new URL(
+        entree instanceof Request ? entree.url : String(entree),
+      );
+      envoyes.push(adresse);
+      const chemin = adresse.pathname;
+      if (chemin === `/api/2/datasets/resources/${RID_EFF}/`)
+        return json({ resource: FICHIER_EFF, dataset_id: JEU_EFF.id });
+      if (chemin === `/api/2/datasets/${JEU_EFF.id}/`) return json(JEU_EFF);
+      if (chemin === `/api/resources/${RID_EFF}/profile/`)
+        return json(PROFIL_EFF);
+      if (chemin === `/api/resources/${RID_EFF}/data/`) {
+        // greater (gte) retient l'école de 517 élèves ; strictly_greater (gt), aucune.
+        const retenues = adresse.searchParams.has(`${ELEVES}__strictly_greater`)
+          ? []
+          : [ECOLE_517];
+        // Les calculs par data.gouv.fr : un compte par commune, un maximum.
+        if (adresse.searchParams.has("__id__count"))
+          return json({
+            data: retenues.map((l) => ({ Commune: l.Commune, __id__count: 1 })),
+            links: { next: null },
+            meta: { page: 1, page_size: 50 },
+          });
+        if (adresse.searchParams.has(`${ELEVES}__max`))
+          return json({
+            data: [{ [`${ELEVES}__max`]: 517 }],
+            links: { next: null },
+            meta: { page: 1, page_size: 50 },
+          });
+        return json({
+          data: retenues,
+          links: { next: null },
+          meta: { page: 1, page_size: 50, total: retenues.length },
+        });
+      }
+      return repondre(adresse);
+    }) as unknown as typeof fetch;
+  });
+
+  test("le schéma des filtres dit que less et greater comprennent la borne, et ce qui l'exclut", async () => {
+    const outils = await listTools();
+    for (const nom of ["query_table", "count_table"]) {
+      const schema = outils.find((o) => o.name === nom)?.inputSchema as {
+        properties: {
+          filters: { items: { properties: { op: { description?: string } } } };
+        };
+      };
+      const description =
+        schema.properties.filters.items.properties.op.description ?? "";
+      expect(description).toContain(
+        "`less` and `greater` include the value itself (≤, ≥)",
+      );
+      expect(description).toContain(
+        "use `strictly_greater` or `strictly_less` (>, <)",
+      );
+    }
+  });
+
+  test("greater 517 : la ligne de 517 est rendue, et le résultat dit ≥ et la borne comprise", async () => {
+    const r = await appel("query_table", {
+      resource: RID_EFF,
+      filters: [...FILTRES, { column: ELEVES, op: "greater", value: 517 }],
+      columns: ["Commune", "Patronyme", ELEVES],
+    });
+    expect(r.isError).toBe(false);
+    expect(r.text.split("\n").slice(0, 2)).toEqual([
+      "1 ligne répond aux filtres ; lignes 1 à 1 ci-dessous.",
+      "Comparaisons appliquées : « Nombre total d'élèves » ≥ 517. less et greater comprennent la borne : la valeur elle-même est retenue. Pour « plus de » ou « moins de », strictly_greater ou strictly_less l'excluent.",
+    ]);
+    expect(r.text).toContain("| RENNES | ST VINCENT PROVIDENCE | 517 |");
+  });
+
+  test("strictly_greater 517 : aucune école, et le signe > sans phrase de borne", async () => {
+    const r = await appel("query_table", {
+      resource: RID_EFF,
+      filters: [
+        ...FILTRES,
+        { column: ELEVES, op: "strictly_greater", value: 517 },
+      ],
+    });
+    expect(r.text.split("\n").slice(0, 2)).toEqual([
+      "Aucune ligne ne répond aux filtres (0 au total).",
+      "Comparaisons appliquées : « Nombre total d'élèves » > 517.",
+    ]);
+  });
+
+  test("less et strictly_less se disent ≤ et <", async () => {
+    const r = await appel("query_table", {
+      resource: RID_EFF,
+      filters: [
+        { column: ELEVES, op: "less", value: 600 },
+        { column: ELEVES, op: "strictly_less", value: 700 },
+      ],
+    });
+    expect(r.text).toContain(
+      "Comparaisons appliquées : « Nombre total d'élèves » ≤ 600 ; « Nombre total d'élèves » < 700. less et greater comprennent la borne",
+    );
+  });
+
+  test("count_table dit aussi la comparaison et la borne comprise", async () => {
+    const r = await appel("count_table", {
+      resource: RID_EFF,
+      filters: [...FILTRES, { column: ELEVES, op: "greater", value: 517 }],
+    });
+    expect(r.text.split("\n").slice(0, 2)).toEqual([
+      "Nombre de lignes, après les filtres : 1.",
+      "Comparaisons appliquées : « Nombre total d'élèves » ≥ 517. less et greater comprennent la borne : la valeur elle-même est retenue. Pour « plus de » ou « moins de », strictly_greater ou strictly_less l'excluent.",
+    ]);
+  });
+
+  test("count_table par groupe et son maximum disent aussi la comparaison", async () => {
+    const filtres = [...FILTRES, { column: ELEVES, op: "greater", value: 517 }];
+    const groupes = await appel("count_table", {
+      resource: RID_EFF,
+      group_by: "Commune",
+      filters: filtres,
+    });
+    expect(groupes.text.split("\n").slice(0, 2)).toEqual([
+      "Nombre de lignes par « Commune », après les filtres : 1 groupe.",
+      "Comparaisons appliquées : « Nombre total d'élèves » ≥ 517. less et greater comprennent la borne : la valeur elle-même est retenue. Pour « plus de » ou « moins de », strictly_greater ou strictly_less l'excluent.",
+    ]);
+    const maximum = await appel("count_table", {
+      resource: RID_EFF,
+      operation: "max",
+      column: ELEVES,
+      filters: filtres,
+    });
+    expect(maximum.text.split("\n").slice(0, 2)).toEqual([
+      "Maximum de « Nombre total d'élèves », après les filtres : 517.",
+      "Comparaisons appliquées : « Nombre total d'élèves » ≥ 517. less et greater comprennent la borne : la valeur elle-même est retenue. Pour « plus de » ou « moins de », strictly_greater ou strictly_less l'excluent.",
+    ]);
+  });
+
+  test("sans comparaison, rien de plus ; une seule ligne « répond »", async () => {
+    const r = await appel("query_table", {
+      resource: RID_EFF,
+      filters: FILTRES,
+    });
+    expect(r.text).not.toContain("Comparaisons appliquées");
+    expect(r.text.split("\n")[0]).toBe(
+      "1 ligne répond aux filtres ; lignes 1 à 1 ci-dessous.",
+    );
   });
 });
 
