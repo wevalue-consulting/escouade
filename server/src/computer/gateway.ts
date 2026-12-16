@@ -2739,8 +2739,12 @@ async function writeControlNotice(
  * pendant l'appel (`effet`) et validée seulement s'il a réussi. Un refus du registre lève `TraceRefuseeError` sans
  * appeler l'ordinateur (la route répond 503 `audit.write_failed`) ; un appel qui échoue défait la ligne.
  *
- * Reste une fenêtre : l'ordinateur l'a fait, puis la validation échoue. Le geste est fait sans ligne, et la route
- * répond une erreur, comme avant ce lot quand la ligne écrite après lui était refusée.
+ * Restent deux fenêtres, où le geste est fait sans ligne et la route répond une erreur :
+ * - l'ordinateur l'a fait, puis la validation échoue ;
+ * - l'ordinateur l'a fait, mais sa réponse n'arrive pas (le délai du transport dépassé, la connexion coupée) : l'appel
+ *   compte pour échoué, et la ligne est défaite. Rendre la main attend la fin d'un enregistrement avant de répondre ;
+ *   la route de rendre la main relit alors l'ordinateur (`wheelMayHaveReturned`).
+ * Avant ce lot, ni l'une ni l'autre ne laissait de ligne non plus : la ligne s'écrivait après une réponse reçue.
  *
  * Un registre de test, sans base (`enTransaction` absent) : la ligne d'abord aussi, et un refus n'appelle pas
  * l'ordinateur ; elle reste si l'appel échoue ensuite.

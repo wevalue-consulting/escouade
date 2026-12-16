@@ -2896,9 +2896,10 @@ remettre à zéro, depuis le collègue IA comme depuis **Administration → Ordi
 retirer un composant à un collègue IA, lui retirer une fonction de données, le dépublier, supprimer
 un composant du Banc d'essai (#909), supprimer un identifiant enregistré, retirer un accord de
 connexion, annuler une demande de connexion (#909 : le tour du collègue IA reprend), et la
-suspension d'un accord dont le collègue IA a changé (#909). Demander de l'aide sur l'ordinateur
-d'un collègue IA, l'annuler, lui demander un secret, ou « Prendre la main pour terminer » une
-connexion à un site se font aussi (#909) : ils n'ouvrent rien, et leur ligne s'écrit au mieux.
+suspension d'un accord dont le collègue IA a changé (#909). Une demande d'aide sur l'ordinateur
+d'un collègue IA, son annulation, la demande d'un secret par le collègue IA, ou « Prendre la main
+pour terminer » une connexion à un site se font aussi (#909) : ils n'ouvrent rien, et leur ligne
+s'écrit au mieux.
 Prendre la main, elle, se fait encore registre en panne, et l'écran reçoit une erreur : son
 classement attend une décision (#909). La
 ligne manquée d'un geste d'arrêt part au journal du serveur, sans la requête ni ses valeurs. Un

@@ -3858,9 +3858,12 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     défait après coup : la ligne s'écrit donc d'abord, sur une transaction tenue pendant l'appel à
     l'ordinateur et validée seulement s'il a réussi. Refusée, l'ordinateur n'est pas appelé : la
     personne garde la main et le collègue IA attend, ou rien n'est tapé. Un appel que l'ordinateur
-    refuse défait la ligne. Reste une fenêtre : l'ordinateur l'a fait, puis la validation échoue ;
-    le geste est alors fait sans ligne, et la route répond une erreur. Avant, registre en panne, la
-    main était rendue ou le secret tapé, puis la route répondait `500`.
+    refuse défait la ligne. Restent deux fenêtres, où le geste est fait sans ligne et la route
+    répond une erreur : l'ordinateur l'a fait, puis la validation échoue ; ou l'ordinateur l'a
+    fait, mais sa réponse n'arrive pas (le délai dépassé, la connexion coupée), et la ligne est
+    défaite avec l'appel. Rendre la main attend la fin d'un enregistrement avant de répondre, ce qui
+    rend la seconde moins rare. Avant ce lot, ni l'une ni l'autre ne laissait de ligne non plus ;
+    et registre en panne, la main était rendue ou le secret tapé, puis la route répondait `500`.
 
   Une route refusée répond `503` avec le code `audit.write_failed` ; la personne lit « Ce
   changement n'a pas été fait : le registre d'audit n'a pas pu l'inscrire. » Un outil répond au
@@ -3996,10 +3999,10 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   d'équipe, ou une mise à jour qui les change, refusée par le registre, n'est pas faite, mais répond
   encore `500` et non `503`. Prendre la main sur l'ordinateur d'un collègue IA
   (`computer.control_taken`) écrit encore sa ligne après la prise : registre en panne, la main est
-  prise et la route répond une erreur. La prise arrête le collègue IA, mais elle ouvre aussi à la
-  personne son navigateur, avec ses sessions connectées et l'enregistrement : son classement attend
-  une décision, comme le rôle d'administrateur posé par la configuration. Ce qui reste est tenu à
-  jour sur #909.
+  prise et la route répond une erreur. La prise garde arrêté le collègue IA, que la demande en
+  attente avait arrêté, mais elle ouvre aussi à la personne son navigateur, avec ses sessions
+  connectées et l'enregistrement : son classement attend une décision, comme le rôle
+  d'administrateur posé par la configuration. Ce qui reste est tenu à jour sur #909.
 - **Export CSV d'une période entière**, depuis **Administration → Registre**, avec les filtres de la
   liste (#549). Le fichier n'a plus de plafond : il part en flux, page après page, et le serveur n'en
   tient jamais plus d'une page ou deux en mémoire ; le navigateur l'écrit sur le disque au fil de
