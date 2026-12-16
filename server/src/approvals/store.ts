@@ -12,7 +12,12 @@ import {
   sql,
 } from "drizzle-orm";
 import { estUneChaine } from "../agents/chaine";
-import { createAuditStore, recordAuditEvent } from "../audit";
+import {
+  type AuditEventInput,
+  type AuditStore,
+  createAuditStore,
+  recordAuditEvent,
+} from "../audit";
 import type { Database } from "../db/client";
 import {
   approvalConversationGrants,
@@ -29,6 +34,7 @@ import { responsibilityRuns } from "../db/schema/responsibilities";
 import { workItems } from "../db/schema/work";
 import { currentEdition } from "../edition";
 import { inCheckInTask } from "../tasks/check-in-thread";
+import { auMieux, inscription } from "../trace-obligatoire";
 import { verifiedAddScope } from "./grist-add";
 import { gristModeChanged, unverifiedGristHistory } from "./grist-update";
 import {
@@ -672,6 +678,39 @@ async function teamRuleRows(executor: Database) {
 }
 
 /**
+ * Escouade (#909, neuvième lot) : la ligne d'un changement des règles d'équipe, sur la transaction qui
+ * le fait (`trace-obligatoire.ts`).
+ *
+ * - **Stricte** : poser des règles d'équipe, et en révoquer pour une mise à jour d'une fiche du
+ *   catalogue. Un refus du registre se lève en `TraceRefuseeError`, qui défait la transaction : la
+ *   route du catalogue répond 503 `audit.write_failed`, et rien n'est installé ni changé. Avant, la
+ *   transaction était défaite de même, mais l'erreur brute de la base faisait répondre 500.
+ * - **Au mieux** : révoquer les règles d'un collègue IA qu'on supprime (`catalogue/retrait.ts`, dans
+ *   la transaction de `softDelete`). Supprimer un collègue IA est un geste d'arrêt, qui se fait même
+ *   registre en panne. La ligne s'écrit sur un point de sauvegarde : refusée, seul ce point est défait,
+ *   la suppression et la révocation se font, et la ligne manquée part au journal du serveur
+ *   (`approval-audit-write-failed`, sans la requête). Avant, le refus défaisait toute la suppression.
+ */
+async function inscrireLesRegles(
+  tx: ApprovalTransaction,
+  event: AuditEventInput,
+  trace: "stricte" | "au mieux",
+): Promise<void> {
+  const executor = tx as unknown as Database;
+  if (trace === "stricte") {
+    await inscription(createAuditStore(executor), () => event)(tx, undefined);
+    return;
+  }
+  const surUnPointDeSauvegarde: AuditStore = {
+    insert: (ligne) =>
+      tx.transaction((point) =>
+        createAuditStore(point as unknown as Database).insert(ligne),
+      ),
+  };
+  await auMieux(surUnPointDeSauvegarde, "approval-audit-write-failed", event);
+}
+
+/**
  * Several team rules written as one change on a transaction the caller holds, with one row on the
  * trail: what `createTeamRules` does inside the transaction it opens, or inside the caller's.
  */
@@ -696,23 +735,28 @@ async function writeTeamRules(
         )
         .returning()
     : [];
-  await recordAuditEvent(createAuditStore(executor), {
-    eventType: "approval.rule_changed",
-    targetType: "approval_rule",
-    targetId: TEAM,
-    actorUserId: by,
-    payload: {
-      // Escouade (#98) : d'où viennent ces règles, quand l'appelant le dit (une fiche du catalogue).
-      // En premier : il ne remplace aucun des champs qui suivent.
-      ...context,
-      change: "created",
-      layer: "team",
-      added: rows.map(ruleRow),
-      before,
-      after: await teamRuleRows(executor),
-      ...(authoring ? { authoring } : {}),
+  const after = await teamRuleRows(executor);
+  await inscrireLesRegles(
+    tx,
+    {
+      eventType: "approval.rule_changed",
+      targetType: "approval_rule",
+      targetId: TEAM,
+      actorUserId: by,
+      payload: {
+        // Escouade (#98) : d'où viennent ces règles, quand l'appelant le dit (une fiche du catalogue).
+        // En premier : il ne remplace aucun des champs qui suivent.
+        ...context,
+        change: "created",
+        layer: "team",
+        added: rows.map(ruleRow),
+        before,
+        after,
+        ...(authoring ? { authoring } : {}),
+      },
     },
-  });
+    "stricte",
+  );
   return rows;
 }
 
@@ -725,12 +769,17 @@ async function writeTeamRules(
  *
  * Une règle déjà révoquée, à la main à l'écran Validations par exemple, n'est pas touchée et ne
  * compte pas. Rien de révoqué, rien au registre. Rend les identifiants révoqués.
+ *
+ * Escouade (#909, neuvième lot) : `trace` dit comment s'écrit la ligne (`inscrireLesRegles`). Stricte
+ * pour une mise à jour d'une fiche, un changement ; au mieux pour la suppression d'un collègue IA, un
+ * geste d'arrêt.
  */
 export async function revokeTeamRulesWithin(
   tx: ApprovalTransaction,
   by: string,
   ids: readonly string[],
   context: Record<string, unknown> = {},
+  trace: "stricte" | "au mieux" = "stricte",
 ): Promise<string[]> {
   if (ids.length === 0) return [];
   const executor = tx as unknown as Database;
@@ -746,20 +795,25 @@ export async function revokeTeamRulesWithin(
     )
     .returning({ id: approvalTeamRules.id });
   if (revoked.length === 0) return [];
-  await recordAuditEvent(createAuditStore(executor), {
-    eventType: "approval.rule_changed",
-    targetType: "approval_rule",
-    targetId: TEAM,
-    actorUserId: by,
-    payload: {
-      change: "revoked",
-      layer: "team",
-      revoked: revoked.map(({ id }) => id),
-      ...context,
-      before,
-      after: await teamRuleRows(executor),
+  const after = await teamRuleRows(executor);
+  await inscrireLesRegles(
+    tx,
+    {
+      eventType: "approval.rule_changed",
+      targetType: "approval_rule",
+      targetId: TEAM,
+      actorUserId: by,
+      payload: {
+        change: "revoked",
+        layer: "team",
+        revoked: revoked.map(({ id }) => id),
+        ...context,
+        before,
+        after,
+      },
     },
-  });
+    trace,
+  );
   return revoked.map(({ id }) => id);
 }
 

@@ -14,8 +14,11 @@
  *   (`computer.help_cancelled`), demander un secret (`computer.secret_requested`). Faits même registre
  *   en panne, leur ligne au mieux, au journal du serveur si elle manque. La reprise d'une connexion à
  *   un site par la personne (`take-over`) est une demande d'aide : elle suit la même règle.
- * - Prendre la main (`computer.control_taken`) n'est pas dans ce lot : elle ouvre à la personne le
- *   navigateur du collègue IA (vérification postée sur #909).
+ * - **Prendre la main** (`computer.control_taken`, neuvième lot, arbitrage du pilote du 16/12, suite)
+ *   est aussi un changement : la demande en attente a déjà arrêté le collègue IA, et la prise ouvre à
+ *   la personne son navigateur (la saisie, l'enregistrement, l'effacement). Sa ligne s'écrit
+ *   d'abord, de la même façon ; registre en panne, la route répond 503 sans appeler l'ordinateur, et
+ *   le collègue IA reste arrêté sur sa demande. La ligne porte la raison de la demande, lue avant.
  *
  * LE REGISTRE EN PANNE. Un déclencheur posé pour ce fichier sur `audit_events` refuse toute ligne qui
  * nomme l'une des personnes « en panne » comme auteur (`actor_user_id`, ou le champ `actor`). Le
@@ -55,18 +58,24 @@ const AIDE = `test909h-panne-aide-${suffixe}`;
 const REND = `test909h-panne-rend-${suffixe}`;
 /** Donne un secret : un changement. */
 const SECRET = `test909h-panne-secret-${suffixe}`;
+/** Prend la main : un changement (neuvième lot). */
+const PREND = `test909i-panne-prend-${suffixe}`;
 /** Reprend une connexion à un site à la main. */
 const CONNEXION = `test909h-panne-connexion-${suffixe}`;
 /** Une personne dont le registre écrit tout. */
 const TEMOIN = `test909h-temoin-${suffixe}`;
-const EN_PANNE = [AIDE, REND, SECRET, CONNEXION];
+const EN_PANNE = [AIDE, REND, SECRET, CONNEXION, PREND];
 const PERSONNES = [...EN_PANNE, TEMOIN];
 const FONCTION = `test909h_registre_${suffixe}`;
 const enPanne = `array[${EN_PANNE.map((id) => `'${id}'`).join(", ")}]::text[]`;
 /** Le collègue IA dont l'ordinateur fait ce qu'on lui demande. */
 const BOT = `test909h-bot-${suffixe}`;
-/** Celui dont l'ordinateur refuse de rendre la main et de taper le secret (la demande n'est plus là). */
+/** Celui dont l'ordinateur refuse de prendre ou de rendre la main, et de taper le secret (la demande n'est plus là). */
 const BOT_REFUSE = `test909h-bot-refuse-${suffixe}`;
+/** Celui dont l'ordinateur ne rend pas son état : la prise se fait quand même, sa ligne sans raison. */
+const BOT_MUET = `test909i-bot-muet-${suffixe}`;
+/** La raison de la demande que la personne prend : l'ordinateur la garde, la ligne de la prise la porte. */
+const RAISON = "Le portail demande une double authentification.";
 /** La valeur tapée : elle ne doit apparaître nulle part au registre. */
 const VALEUR = `valeur-secrete-909h-${suffixe}`;
 
@@ -163,6 +172,15 @@ const ordinateur = (async (url: string, init?: RequestInit) => {
   const chemin = new URL(url).pathname;
   appels.push({ chemin, bot });
   const corps = init?.body ? JSON.parse(String(init.body)) : {};
+  // Escouade (#909, neuvième lot) : l'état, que la prise lit d'abord pour la raison de la demande.
+  if (chemin === "/control" && (init?.method ?? "GET") === "GET")
+    return bot === BOT_MUET
+      ? Response.json({ error: "Internal error." }, { status: 500 })
+      : etat("bot", {
+          requested: true,
+          reason: RAISON,
+          request: { id: `demande-${bot}`, status: "waiting", reason: RAISON },
+        });
   switch (chemin) {
     case "/control/request":
       return etat("bot", {
@@ -176,6 +194,20 @@ const ordinateur = (async (url: string, init?: RequestInit) => {
       });
     case "/control/secret":
       return etat("bot", { secretWanted: corps.label, secretRef: corps.ref });
+    case "/control/take":
+      if (bot === BOT_REFUSE)
+        return Response.json(
+          {
+            error: "That request is no longer waiting for control.",
+            controlRequestError: true,
+          },
+          { status: 409 },
+        );
+      return etat("human", {
+        reason: RAISON,
+        heldBy: corps.by,
+        request: { id: corps.requestId, status: "taken", reason: RAISON },
+      });
     case "/control/release":
       if (bot === BOT_REFUSE)
         return Response.json(
@@ -400,6 +432,7 @@ describe("reprendre une connexion à la main : une demande d'aide, au mieux", ()
 
 describe("changements : la ligne d'abord, sur une transaction validée après l'ordinateur", () => {
   test("registre en panne, rendre la main répond 503 sans appeler l'ordinateur", async () => {
+    const avant = appelsDe(BOT, "/control/release").length;
     const { resultat: reponse, ecrit } = await journal(() =>
       ordinateursDe(REND)(`/${BOT}/control/release`, {
         requestId: `demande-${BOT}`,
@@ -408,9 +441,7 @@ describe("changements : la ligne d'abord, sur une transaction validée après l'
     // Avant : l'ordinateur rendait la main au collègue IA, puis la route répondait 500.
     expect(reponse.status).toBe(503);
     expect(await reponse.json()).toMatchObject({ code: "audit.write_failed" });
-    expect(
-      appels.filter((appel) => appel.chemin === "/control/release"),
-    ).not.toContainEqual({ chemin: "/control/release", bot: BOT });
+    expect(appelsDe(BOT, "/control/release").length).toBe(avant);
     expect(await lignes(REND, "computer.control_released")).toEqual([]);
     expect(ecrit).toContain("changement-refuse-sans-trace");
     expect(ecrit).not.toContain("insert into");
@@ -426,6 +457,69 @@ describe("changements : la ligne d'abord, sur une transaction validée après l'
     expect(await reponse.json()).toMatchObject({ code: "audit.write_failed" });
     expect(appelsDe(BOT, "/human/secret").length).toBe(avant);
     expect(await lignes(SECRET, "computer.secret_supplied")).toEqual([]);
+  });
+
+  test("registre en panne, prendre la main répond 503 sans donner la main", async () => {
+    const avant = appelsDe(BOT, "/control/take").length;
+    const { resultat: reponse, ecrit } = await journal(() =>
+      ordinateursDe(PREND)(`/${BOT}/control/take`, {
+        requestId: `demande-${BOT}`,
+      }),
+    );
+    // Avant (neuvième lot) : l'ordinateur donnait la main à la personne, puis la route répondait 500.
+    expect(reponse.status).toBe(503);
+    expect(await reponse.json()).toMatchObject({ code: "audit.write_failed" });
+    expect(appelsDe(BOT, "/control/take").length).toBe(avant);
+    expect(await lignes(PREND, "computer.control_taken")).toEqual([]);
+    expect(ecrit).toContain("changement-refuse-sans-trace");
+    expect(ecrit).toContain("computer.control_taken");
+    expect(ecrit).not.toContain("insert into");
+  });
+
+  test("le témoin prend la main : l'ordinateur la lui donne, et la ligne porte la raison de la demande", async () => {
+    const avant = appelsDe(BOT, "/control/take").length;
+    const reponse = await ordinateursDe(TEMOIN)(`/${BOT}/control/take`, {
+      requestId: `demande-${BOT}`,
+    });
+    expect(reponse.status).toBe(200);
+    expect(await reponse.json()).toMatchObject({
+      holder: "human",
+      heldBy: TEMOIN,
+    });
+    expect(appelsDe(BOT, "/control/take").length).toBe(avant + 1);
+    expect(await lignes(TEMOIN, "computer.control_taken")).toMatchObject([
+      {
+        targetId: BOT,
+        targetType: "computer",
+        payload: { actor: TEMOIN, reason: RAISON },
+      },
+    ]);
+  });
+
+  test("l'ordinateur refuse la prise : la ligne est défaite avec l'appel", async () => {
+    const reponse = await ordinateursDe(TEMOIN)(`/${BOT_REFUSE}/control/take`, {
+      requestId: `demande-${BOT_REFUSE}`,
+    });
+    expect(reponse.status).toBe(409);
+    expect(appelsDe(BOT_REFUSE, "/control/take").length).toBe(1);
+    expect(
+      (await lignes(TEMOIN, "computer.control_taken")).filter(
+        (ligne) => ligne.targetId === BOT_REFUSE,
+      ),
+    ).toEqual([]);
+  });
+
+  test("l'état de l'ordinateur illisible : la prise se fait, sa ligne sans raison", async () => {
+    const reponse = await ordinateursDe(TEMOIN)(`/${BOT_MUET}/control/take`, {
+      requestId: `demande-${BOT_MUET}`,
+    });
+    expect(reponse.status).toBe(200);
+    expect(appelsDe(BOT_MUET, "/control/take").length).toBe(1);
+    const ecrites = (await lignes(TEMOIN, "computer.control_taken")).filter(
+      (ligne) => ligne.targetId === BOT_MUET,
+    );
+    expect(ecrites).toHaveLength(1);
+    expect(ecrites[0]?.payload).not.toHaveProperty("reason");
   });
 
   test("le témoin rend la main : l'ordinateur la rend, et la ligne est écrite", async () => {
@@ -481,6 +575,39 @@ describe("changements : la ligne d'abord, sur une transaction validée après l'
         (ligne) => ligne.targetId === BOT_REFUSE,
       ),
     ).toEqual([]);
+  });
+
+  test("sur un registre sans base, prendre la main écrit sa ligne avant l'appel, et un refus n'appelle pas l'ordinateur", async () => {
+    const avant = appelsDe(BOT, "/control/take").length;
+    /** Combien de prises l'ordinateur avait reçues quand la ligne s'est écrite. */
+    const vues: number[] = [];
+    const memoire: AuditStore = {
+      insert: async (event) => {
+        if (event.eventType === "computer.control_taken")
+          vues.push(appelsDe(BOT, "/control/take").length);
+      },
+    };
+    const prise = await ordinateursDe(
+      `${TEMOIN}-memoire-prise`,
+      passerelleSur(memoire),
+    )(`/${BOT}/control/take`, { requestId: `demande-${BOT}` });
+    expect(prise.status).toBe(200);
+    expect(vues).toEqual([avant]);
+    expect(appelsDe(BOT, "/control/take").length).toBe(avant + 1);
+    const refuse: AuditStore = {
+      insert: async (event) => {
+        if (event.eventType === "computer.control_taken")
+          throw new Error("registre de test en panne");
+      },
+    };
+    const { resultat: reponse } = await journal(() =>
+      ordinateursDe(`${TEMOIN}-memoire-prise`, passerelleSur(refuse))(
+        `/${BOT}/control/take`,
+        { requestId: `demande-${BOT}` },
+      ),
+    );
+    expect(reponse.status).toBe(503);
+    expect(appelsDe(BOT, "/control/take").length).toBe(avant + 1);
   });
 
   test("sur un registre sans base, la ligne s'écrit aussi avant l'appel, et un refus n'appelle pas l'ordinateur", async () => {

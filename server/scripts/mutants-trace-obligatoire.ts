@@ -84,7 +84,13 @@
  *   transaction validée seulement si l'ordinateur l'a fait (sur un registre sans base aussi, avant
  *   l'appel), et un refus du registre répond 503 sans appeler l'ordinateur ; la ligne d'un secret
  *   n'en dit que la longueur. Demander de l'aide, l'annuler et demander un secret sont des constats,
- *   au mieux. Prendre la main n'est pas classée (vérification postée sur #909).
+ *   au mieux.
+ * - **prise en main, règles d'équipe** (#909, neuvième lot, arbitrage du pilote du 16/12, suite) :
+ *   prendre la main est un changement de la même façon, sa ligne écrite avant l'appel avec la raison
+ *   de la demande, lue d'abord (une lecture qui échoue laisse la prise se faire). Une fiche du
+ *   catalogue qui pose des règles d'équipe, ou une mise à jour qui en révoque, refusée par le
+ *   registre, répond 503 ; supprimer un collègue IA installé par une fiche révoque ses règles même
+ *   registre en panne, leur ligne au mieux sur un point de sauvegarde.
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-trace-obligatoire.ts        # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-trace-obligatoire.ts 1 4    # seulement ces numéros
@@ -207,6 +213,8 @@ const APRES_VALIDATION = "server/src/db/apres-validation.ts";
 const ECHECS_DE_REQUETE = "server/src/db/query-failure.ts";
 const ROUTES_DES_CONVERSATIONS = "server/src/channels/routes.ts";
 const ROUTES_DES_ORDINATEURS = "server/src/computer/routes.ts";
+const VALIDATIONS = "server/src/approvals/store.ts";
+const RETRAIT_DU_CATALOGUE = "server/src/catalogue/retrait.ts";
 
 /** Le passage qui écrit au journal une ligne manquée, dans les deux fichiers de routes. */
 const AU_MIEUX =
@@ -1975,24 +1983,26 @@ const MUTANTS: Mutant[] = [
     name: "demander de l'aide écrit encore sa ligne en strict, après la demande",
     group: "prise en main",
     file: PASSERELLE,
-    from: '      await writeControlNotice(auditStore, "computer.help_requested", {',
-    to: '      await writeControlEvent(auditStore, "computer.help_requested", {',
+    from: '      await writeControlNotice(auditStore, "computer.help_requested", {\n        seat,\n        actor,\n        reason,\n      });',
+    to: '      await recordAuditEvent(\n        auditStore,\n        controlEvent("computer.help_requested", { seat, actor, reason }),\n      );',
     suites: [PRISE_EN_MAIN],
   },
   {
     name: "annuler la demande d'aide écrit encore sa ligne en strict, après l'annulation",
     group: "prise en main",
     file: PASSERELLE,
-    from: '      await writeControlNotice(auditStore, "computer.help_cancelled", {',
-    to: '      await writeControlEvent(auditStore, "computer.help_cancelled", {',
+    from: '      await writeControlNotice(auditStore, "computer.help_cancelled", {\n        seat,\n        actor,\n      });',
+    to: '      await recordAuditEvent(\n        auditStore,\n        controlEvent("computer.help_cancelled", { seat, actor }),\n      );',
     suites: [PRISE_EN_MAIN],
   },
   {
     name: "demander un secret écrit encore sa ligne en strict, après la demande",
     group: "prise en main",
     file: PASSERELLE,
-    from: '      await writeControlNotice(auditStore, "computer.secret_requested", {',
-    to: '      await writeControlEvent(auditStore, "computer.secret_requested", {',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: '      await writeControlNotice(auditStore, "computer.secret_requested", {\n        seat,\n        actor,\n        reason: `${input.label} (into ${input.ref})`,\n      });',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: '      await recordAuditEvent(\n        auditStore,\n        controlEvent("computer.secret_requested", {\n          seat,\n          actor,\n          reason: `${input.label} (into ${input.ref})`,\n        }),\n      );',
     suites: [PRISE_EN_MAIN],
   },
   {
@@ -2002,6 +2012,79 @@ const MUTANTS: Mutant[] = [
     from: '): Promise<void> {\n  await auMieux(\n    auditStore,\n    "computer-audit-write-failed",\n    controlEvent(eventType, entry),\n  );\n}',
     to: "): Promise<void> {\n  return;\n}",
     suites: [PRISE_EN_MAIN],
+  },
+  // Prise en main et règles d'équipe (#909, neuvième lot) : 222 et suivants.
+  {
+    name: "prendre la main donne la main avant d'écrire sa ligne, en strict après elle",
+    group: "prise en main",
+    file: PASSERELLE,
+    from: '      return controlChange(\n        auditStore,\n        "computer.control_taken",\n        { seat, actor, reason },\n        prendre,\n      );',
+    to: '      const state = await prendre();\n      await recordAuditEvent(\n        auditStore,\n        controlEvent("computer.control_taken", { seat, actor, reason }),\n      );\n      return state;',
+    suites: [PRISE_EN_MAIN],
+  },
+  {
+    name: "prendre la main est un constat : faite, sa ligne au mieux",
+    group: "prise en main",
+    file: PASSERELLE,
+    from: '      return controlChange(\n        auditStore,\n        "computer.control_taken",\n        { seat, actor, reason },\n        prendre,\n      );',
+    to: '      const state = await prendre();\n      await writeControlNotice(auditStore, "computer.control_taken" as never, {\n        seat,\n        actor,\n        reason,\n      });\n      return state;',
+    suites: [PRISE_EN_MAIN],
+  },
+  {
+    name: "la ligne de la prise ne dit plus la raison de la demande",
+    group: "prise en main",
+    file: PASSERELLE,
+    from: "        { seat, actor, reason },\n        prendre,",
+    to: "        { seat, actor },\n        prendre,",
+    suites: [PRISE_EN_MAIN],
+  },
+  {
+    name: "une lecture de l'état qui échoue fait échouer la prise",
+    group: "prise en main",
+    file: PASSERELLE,
+    from: "        (state) => state.request?.reason,\n        () => undefined,\n      );",
+    to: "        (state) => state.request?.reason,\n      );",
+    suites: [PRISE_EN_MAIN],
+  },
+  {
+    name: "la ligne stricte des règles d'équipe lève l'erreur brute de la base (500)",
+    group: "règles d'équipe",
+    file: VALIDATIONS,
+    from: "    await inscription(createAuditStore(executor), () => event)(tx, undefined);",
+    to: "    await recordAuditEvent(createAuditStore(executor), event);",
+    suites: [CAS_NOMMES],
+  },
+  {
+    name: "poser des règles d'équipe écrit sa ligne au mieux",
+    group: "règles d'équipe",
+    file: VALIDATIONS,
+    from: '        ...(authoring ? { authoring } : {}),\n      },\n    },\n    "stricte",',
+    to: '        ...(authoring ? { authoring } : {}),\n      },\n    },\n    "au mieux",',
+    suites: [CAS_NOMMES],
+  },
+  {
+    name: "une mise à jour d'une fiche révoque ses règles au mieux",
+    group: "règles d'équipe",
+    file: VALIDATIONS,
+    from: '  trace: "stricte" | "au mieux" = "stricte",',
+    to: '  trace: "stricte" | "au mieux" = "au mieux",',
+    suites: [CAS_NOMMES],
+  },
+  {
+    name: "supprimer un collègue IA du catalogue révoque ses règles en strict, et échoue registre en panne",
+    group: "règles d'équipe",
+    file: RETRAIT_DU_CATALOGUE,
+    from: '    },\n    "au mieux",\n  );',
+    to: "    },\n  );",
+    suites: [CAS_NOMMES],
+  },
+  {
+    name: "la ligne au mieux des règles s'écrit sans point de sauvegarde",
+    group: "règles d'équipe",
+    file: VALIDATIONS,
+    from: "    insert: (ligne) =>\n      tx.transaction((point) =>\n        createAuditStore(point as unknown as Database).insert(ligne),\n      ),",
+    to: "    insert: (ligne) => createAuditStore(executor).insert(ligne),",
+    suites: [CAS_NOMMES],
   },
 ];
 
