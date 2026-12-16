@@ -1312,10 +1312,14 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
     argument, et `dossierDe` les compare exactement. Une image écrite dans un courriel, un document
     ou un fichier ne se charge plus : l'écran la montre en texte, avec son adresse (#387, voir la
     ligne « Images dans le texte qu'affiche l'interface » de
-    [Ce qui sort du déploiement](#ce-qui-sort-du-déploiement)). Pendant l'affichage d'un résultat,
-    Streamdown complète le Markdown inachevé (`remend`), sans tenir compte des barres obliques :
-    un champ `[x](https://…` sans `)`, en fin de résultat, ne montre plus la suite de sa ligne.
-    Aucun lien n'est fait, et cela existait avant #346.
+    [Ce qui sort du déploiement](#ce-qui-sort-du-déploiement)). Streamdown ne complète le
+    Markdown inachevé (`remend`) que pendant l'arrivée d'un texte (#1674) : un résultat d'outil,
+    qui arrive entier, et une réponse finie, montrée en entier, se lisent tels qu'écrits. Avant,
+    un `[` seul dans la valeur d'un tiers (`Budget [brouillon`) faisait ajouter
+    `](streamdown:incomplete-link)` à la fin du dernier élément affiché, et un champ
+    `[x](https://…` sans `)`, en fin de résultat, ne montrait plus la suite de sa ligne. Le `[`
+    reste désormais un crochet, et un vrai lien reste un lien. Vérifié par
+    `app/tests/crochet-streamdown.test.tsx`.
   - **Grist suit la règle** (#367, point 5). Une ligne d'enregistrement était écrite en JSON sur une
     ligne de liste, lue en Markdown à l'écran : un champ `![x](https://…)` y faisait une image,
     chargée à l'affichage (mesuré par la revue de la PR 366). Le JSON est désormais montré dans une

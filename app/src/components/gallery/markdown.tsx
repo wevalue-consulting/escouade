@@ -48,7 +48,11 @@ export function GalleryMarkdown({
     <Streamdown
       className={cn("break-words", className)}
       components={markdownComponents}
+      // #1674 : le Markdown inachevé ne se répare que pendant l'arrivée de la carte. `isAnimating`
+      // aussi : le `memo` de Streamdown ne compare que lui, pas l'autre.
+      isAnimating={streaming}
       mode={mode}
+      parseIncompleteMarkdown={streaming}
       plugins={markdownPlugins}
       rehypePlugins={markdownRehypePlugins}
       remarkPlugins={replyRemarkPlugins}
