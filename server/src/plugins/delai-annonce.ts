@@ -29,3 +29,16 @@ export function delaiAnnonce(response: Response): number | undefined {
     DELAI_ANNONCE_MAX_S,
   );
 }
+
+/**
+ * #1731 : ce qu'un refus pour cause de débit (429) de Docs ou de Fichiers dit au collègue IA après
+ * son statut : combien attendre ({@link delaiAnnonce}), et que rien n'a été réessayé. Sans délai
+ * lisible, environ une minute. La phrase est celle de Microsoft 365 (#1726, `attenteApres429`), et ne
+ * contient aucun mot qui la ferait rejouer par les relances des lectures (`transientAnswer`).
+ */
+export function attendreAvantDeReessayer(response: Response): string {
+  const secondes = delaiAnnonce(response);
+  return secondes === undefined
+    ? "Wait about a minute before trying again; nothing was retried."
+    : `Wait ${secondes} s before trying again; nothing was retried.`;
+}

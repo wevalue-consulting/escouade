@@ -130,7 +130,12 @@ export function startFakeLaSuiteDrive(input: {
    * #372 : quand une réponse est posée, chaque requête de l'API externe d'une personne connue reçoit
    * ce statut et ce corps, au lieu de sa réponse.
    */
-  let refusedWith: { status: number; body: unknown } | null = null;
+  let refusedWith: {
+    status: number;
+    body: unknown;
+    /** #1731 : l'en-tête `Retry-After` de la réponse, s'il est posé. */
+    retryAfter?: string;
+  } | null = null;
   const streams = new Map<string, StreamRecord>();
 
   const issueAccessToken = (owner: string) => {
@@ -346,7 +351,12 @@ export function startFakeLaSuiteDrive(input: {
           "Login failed: No user found for the given access token.",
         );
       }
-      if (refusedWith) return json(refusedWith.status, refusedWith.body);
+      if (refusedWith) {
+        const refus = json(refusedWith.status, refusedWith.body);
+        if (refusedWith.retryAfter !== undefined)
+          refus.headers.set("retry-after", refusedWith.retryAfter);
+        return refus;
+      }
       const segments = url.pathname
         .slice(API.length)
         .split("/")
@@ -705,7 +715,9 @@ export function startFakeLaSuiteDrive(input: {
     setIndexedSearch(indexed: boolean) {
       indexedSearch = indexed;
     },
-    refuseWith(answer: { status: number; body: unknown } | null) {
+    refuseWith(
+      answer: { status: number; body: unknown; retryAfter?: string } | null,
+    ) {
       refusedWith = answer;
     },
     setContentByToken(open: boolean) {

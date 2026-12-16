@@ -23,6 +23,7 @@ import { cleanText, surUneLigne } from "../documents/pdf-text";
 import { avecArret, delaiOuArret, phraseAppelArrete } from "./arret-des-appels";
 import { laSuiteFor } from "./catalogue";
 import { MAX_STRING_LENGTH } from "./content-governance";
+import { attendreAvantDeReessayer } from "./delai-annonce";
 import { asResult } from "./google-drive-rest";
 import {
   type AccesDocs,
@@ -414,8 +415,18 @@ export function lectureARedemander(said: string): string {
 /**
  * Ce que Docs dit d'une requête refusée, pour le modèle, sans recopier une page entière. `lecture` :
  * une requête qui ne fait que lire (#1046, {@link lectureIndisponible}).
+ *
+ * #1731 : un 429 dit combien attendre, d'après l'en-tête `Retry-After` de la réponse (borné à une
+ * heure, `attendreAvantDeReessayer`), sans le détail de Docs. Avant, « Try again in a moment » : le
+ * collègue IA pouvait réessayer aussitôt, ce qui prolonge la limitation. Un 429 reste un refus :
+ * Docs n'a rien fait, une création comprise (`creationPeutEtreFaite`).
  */
-function refusalFor(status: number, said: string, lecture: boolean): string {
+function refusalFor(
+  status: number,
+  said: string,
+  lecture: boolean,
+  response: Response,
+): string {
   // Le détail de Docs finit souvent par un point : la phrase n'en met pas un second (#327).
   const detail = said.replace(/[.\s]+$/, "");
   if (status === 401) {
@@ -428,7 +439,7 @@ function refusalFor(status: number, said: string, lecture: boolean): string {
     return "Docs has no document with this id that the person can open.";
   }
   if (status === 429) {
-    return "Docs is limiting requests right now. Try again in a moment.";
+    return `Docs is limiting requests right now (429). ${attendreAvantDeReessayer(response)}`;
   }
   if (lecture && status >= 500)
     return lectureIndisponible("Docs", status, detail);
@@ -781,6 +792,7 @@ async function docs(
               response.status,
               detail,
               !options.write && !connection.pourUneEcriture,
+              response,
             ),
       status: response.status,
       detail,

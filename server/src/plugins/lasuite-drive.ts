@@ -55,6 +55,7 @@ import {
 } from "../documents/pdf-text";
 import { avecArret, delaiOuArret, phraseAppelArrete } from "./arret-des-appels";
 import { laSuiteDriveFor } from "./catalogue";
+import { attendreAvantDeReessayer } from "./delai-annonce";
 import {
   MAX_COMPUTER_FILE_BYTES,
   type SaveFileToComputer,
@@ -380,8 +381,17 @@ function asksForBrowserSession(body: unknown): boolean {
  * Ce que Fichiers dit d'une requête refusée, pour le modèle. `lecture` : une requête d'un outil de
  * lecture, dont le corps ne demande pas une session du navigateur (#355) : en 5xx, Fichiers ne répond
  * pas, il ne refuse rien (#1046, `lectureIndisponible`).
+ *
+ * #1731 : un 429 dit combien attendre, d'après l'en-tête `Retry-After` de la réponse (borné à une
+ * heure, `attendreAvantDeReessayer`), sans le détail de Fichiers. Avant, « Try again in a moment ».
+ * Le dépôt garde sa règle : un 429 à sa dernière étape le laisse à vérifier (#1244).
  */
-function refusalFor(status: number, said: string, lecture: boolean): string {
+function refusalFor(
+  status: number,
+  said: string,
+  lecture: boolean,
+  response: Response,
+): string {
   // Le détail de Fichiers finit déjà souvent par un point : la phrase n'en met pas un second.
   const detail = said.replace(/[.\s]+$/, "");
   if (status === 401) {
@@ -394,7 +404,7 @@ function refusalFor(status: number, said: string, lecture: boolean): string {
     return "Drive has no item with this id that the person can open.";
   }
   if (status === 429) {
-    return "Drive is limiting requests right now. Try again in a moment.";
+    return `Drive is limiting requests right now (429). ${attendreAvantDeReessayer(response)}`;
   }
   if (lecture && status >= 500)
     return lectureIndisponible("Drive", status, detail);
@@ -506,6 +516,7 @@ async function drive(
         !options.write &&
           !connection.pourUneEcriture &&
           !asksForBrowserSession(said),
+        response,
       ),
       ...(asksForBrowserSession(said)
         ? { browserSessionOnly: true as const }

@@ -3960,6 +3960,12 @@ Docs a refusée (droits, document introuvable, trop de demandes), n'a rien cré�
 message. Ne redemandez un document ou un fichier qu'après avoir vérifié qu'il n'est pas déjà là
 (#1046).
 
+Quand Docs ou Fichiers refusent parce qu'ils reçoivent trop de demandes, ils indiquent combien de
+temps attendre : le collègue IA reçoit ce délai, en secondes et une heure au plus, et ne réessaie
+pas avant. S'ils n'indiquent pas de délai lisible, il attend environ une minute. Une création
+refusée ainsi n'a rien créé. Un dépôt refusé ainsi à sa dernière étape, une fois le fichier
+envoyé, reste un **Dépôt à vérifier** (#1731).
+
 Les identifiants de sites que vous enregistrez pour un collègue IA
 sont ailleurs, dans **Paramètres → Mots de passe** (voir
 [L'écran Mots de passe](#lécran-mots-de-passe)).
