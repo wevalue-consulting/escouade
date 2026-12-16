@@ -2863,8 +2863,11 @@ ou lui retirer ce rôle (les permissions se règlent par rôle : redevenue membr
 qui était fermé aux seuls administrateurs), ou lui rendre l'accès (#909), connecter un Recorder
 (#909 : l'extension dit qu'OpenBot n'a pas pu connecter le navigateur, et son code reste valable),
 poser une clé sur **Administration → Identifiants** ou la remplacer (#909 : la clé qu'elle devait
-remplacer reste la seule vivante ; un accès à la messagerie ou à l'agenda posé par script aussi), et
-enregistrer ou effacer ses consignes permanentes (#909).
+remplacer reste la seule vivante ; un accès à la messagerie ou à l'agenda posé par script aussi),
+enregistrer ou effacer ses consignes permanentes (#909), et, au **Banc d'essai** ou sur
+**Administration → Composants d'interface**, accorder un composant à un collègue IA, lui donner une
+fonction de données, le publier, enregistrer son brouillon (#909 : la page d'un composant ne dit
+pas encore pourquoi, elle garde l'état d'avant).
 La personne lit « Ce changement n'a pas été fait : le registre d'audit n'a pas pu l'inscrire.
 Réessayez dans un instant, ou prévenez un administrateur si cela se reproduit. », et le journal du
 serveur porte `changement-refuse-sans-trace`. Un collègue IA qui passe du travail à un autre ne le
@@ -2877,7 +2880,9 @@ comptes reliés (les lignes que le registre n'a pas pu inscrire sont comptées d
 page, comme pour ses connecteurs et ses Recorders), retirer un fournisseur d'identité, délier son
 propre compte relié, déconnecter un Recorder, ou le voir finir avec la connexion de la personne à
 OpenBot (#909), effacer son navigateur ou celui d'un collègue IA, arrêter un ordinateur ou le
-remettre à zéro, depuis le collègue IA comme depuis **Administration → Ordinateurs** (#909). La
+remettre à zéro, depuis le collègue IA comme depuis **Administration → Ordinateurs** (#909),
+retirer un composant à un collègue IA, lui retirer une fonction de données, le dépublier, supprimer
+un composant du Banc d'essai (#909). La
 ligne manquée d'un geste d'arrêt part au journal du serveur, sans la requête ni ses valeurs. Un
 navigateur effacé, un ordinateur arrêté ou remis à zéro : la réponse compte les lignes manquées
 (`notRecorded`), et un navigateur effacé le dit à la personne, à côté de « Navigateur effacé ». Registre en panne, un navigateur effacé qui était ouvert ne s'ouvre pas de nouveau tout
@@ -3648,10 +3653,20 @@ Installez Grist et créez une organisation par service, chacune avec son propre 
 y compris les personnes sans service. Un service sans organisation propre a alors accès à la
 commune. Voir [Créer les organisations et les comptes](../grist.md#lorganisation-réservée-à-escouade-et-son-compte-dédié).
 
-Grist refuse un nom d'organisation de moins de trois caractères. N'écrivez jamais un nom
-`o-<nombre>` dans `LASUITE_GRIST_SERVICES` : Grist le lit comme l'identifiant d'une organisation,
-peut-être celle d'un autre service, et Escouade ne le refuse pas encore
-([#1682](https://github.com/wevalue-consulting/escouade/issues/1682)).
+Grist refuse un nom d'organisation de moins de trois caractères. Écrivez le nom de chaque
+organisation, jamais un nom que Grist lit autrement (la règle des noms est dans
+[la configuration](../configuration.md#grist-la-suite-numérique--la-clé-dun-compte-de-service)).
+Grist lit `o-<nombre>` comme l'identifiant d'une organisation, peut-être celle d'un autre service
+([#1682](https://github.com/wevalue-consulting/escouade/issues/1682)). Sur une instance à services,
+le serveur refuse alors de démarrer avec ce message :
+
+> Dans LASUITE_GRIST_SERVICES, chaque organisation doit être nommée comme dans /o/<nom>/ : lettres minuscules, chiffres et tirets, et ni current, ni un nombre, ni un site personnel (docs, docs-…), ni o-…, que Grist lit comme l'identifiant d'une organisation, peut-être celle d'un autre service.
+
+Retrouvez le nom de l'organisation avec la clé de son compte : `GET /api/orgs`, champ `domain`
+de la ligne qui porte son `name` ou son `id`. Une organisation créée sans nom y paraît sous
+`o-<id>` : donnez-lui un nom avec la clé d'un propriétaire de l'organisation, par exemple
+l'administrateur qui l'a créée (`PATCH /api/orgs/<id>` avec `{"domain": "<nom>"}` ; la clé du
+compte de service, éditeur, n'y suffit pas). Écrivez ce nom, puis redémarrez.
 
 Aucun réglage ne réserve encore un tableau à deux services seulement sans droit implicite :
 l'organisation commune s'ouvre à tous, un « service de partage » déclaré ouvre plus que le tableau,
@@ -5817,6 +5832,16 @@ conversation au lieu d'un texte.
 - Les données qu'un composant lit sur le registre (`botActivity`, `recentRefusals`) ne comptent,
   sur une instance à services, que les collègues IA que la personne qui l'affiche peut joindre
   (#631).
+- **Quand le registre est en panne** (#909). Accorder un composant à un collègue IA, lui donner une
+  fonction de données, le publier ou enregistrer son brouillon, ici comme au Banc d'essai, ne se
+  fait pas, et rien n'a changé. Le Banc d'essai dit que le registre n'a pas pu l'inscrire ; la page
+  d'un composant ne le dit pas encore, et ses interrupteurs gardent l'état d'avant (un brouillon
+  tapé reste dans sa case, sans être enregistré). Un composant de la version qui arrive, ou dont la
+  description suit la version, attend le registre de même.
+  Retirer un composant à un collègue IA, lui retirer une fonction, le dépublier ou supprimer un
+  composant du Banc d'essai se fait quand même ; la ligne manquée part au journal du serveur
+  (`component-audit-write-failed`). Un composant refusé reste refusé. Une carte qui lit des données
+  (le rapport d'activité) dit qu'elles ne sont pas affichées : elles ne partent pas sans leur ligne.
 
 Les exemples de la galerie sont en français (#197) : un dossier de subvention, des courriers, des
 montants en euros au format français ; l'interface en anglais garde ceux d'origine. Une partie des

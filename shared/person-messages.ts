@@ -1158,6 +1158,18 @@ const CATALOGUE = {
     en: () =>
       "This change wasn't made because the audit trail couldn't record it. Try again in a moment, or tell an administrator if it happens again.",
   } satisfies Entry<Record<never, never>>,
+  /*
+   * Escouade (#909, sixième lot) : une lecture de données qu'un composant a faite pour un collègue
+   * IA, et dont le registre d'audit n'a pas pu écrire la ligne (`component.function_called`). Ce
+   * n'est pas un changement : les données ne sont simplement pas rendues (réponse 503).
+   */
+  "audit.read_not_recorded": {
+    params: {},
+    fr: () =>
+      "Ces données ne sont pas affichées : le registre d'audit n'a pas pu inscrire leur lecture. Réessayez dans un instant, ou prévenez un administrateur si cela se reproduit.",
+    en: () =>
+      "This data isn't shown because the audit trail couldn't record reading it. Try again in a moment, or tell an administrator if it happens again.",
+  } satisfies Entry<Record<never, never>>,
   // Escouade (#549) : rendre privé un collègue IA est fait même registre en panne ; seul le reste de
   // la modification est refusé.
   "audit.private_rest_refused": {

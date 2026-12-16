@@ -54,6 +54,16 @@
  *   changements, écrits avec leur trace sur leur transaction, après eux, et un refus du registre
  *   répond 503 ; une rotation que le coffre refuse reste un refus (404, 409) quand sa ligne ne
  *   s'écrit pas, et un refus du registre ne s'inscrit pas comme une rotation refusée par le coffre.
+ * - **composants** (#909, sixième lot) : accorder un composant à un collègue IA, lui donner une
+ *   fonction de données, le publier, enregistrer son brouillon, son arrivée par le catalogue, la
+ *   description qui suit la version, les fonctions que l'édition personnelle donne, enregistrer et
+ *   publier un composant du Banc d'essai sont des changements, écrits avec leur trace sur leur
+ *   transaction, après eux, et un refus du registre répond 503 ; le retirer à un collègue IA, lui
+ *   retirer une fonction, le dépublier, supprimer un composant du Banc d'essai sont des gestes
+ *   d'arrêt, leur ligne manquée comptée (`notRecorded`) ; un emploi (choix du pilotage) : un refus
+ *   reste un refus, dans un tour sans navigateur aussi, une lecture échouée reste un 502, une lecture
+ *   réussie ne rend pas ses données sans sa ligne, et ce refus du registre ne s'inscrit pas comme une
+ *   lecture échouée.
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-trace-obligatoire.ts        # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-trace-obligatoire.ts 1 4    # seulement ces numéros
@@ -89,6 +99,8 @@ const ORDINATEUR =
 const CLES = "server/tests/trace-obligatoire-cles.integration.test.ts";
 const COFFRE_TESTS = "server/tests/credentials.test.ts";
 const CONSIGNES_ROUTES = "server/tests/settings-instructions-routes.test.ts";
+const COMPOSANTS =
+  "server/tests/trace-obligatoire-composants.integration.test.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
 const NEEDS_DATABASE = new Set([
@@ -102,6 +114,7 @@ const NEEDS_DATABASE = new Set([
   ORDINATEUR,
   CLES,
   COFFRE_TESTS,
+  COMPOSANTS,
 ]);
 
 // Les fichiers mutés.
@@ -146,6 +159,11 @@ const PASSERELLE = "server/src/computer/gateway.ts";
 const DOSSIERS_DE_L_ORDINATEUR = "server/src/host-access/routes.ts";
 const COFFRE = "server/src/credentials.ts";
 const CONSIGNES = "server/src/user-instructions.ts";
+const MAGASIN_DES_COMPOSANTS = "server/src/components/store.ts";
+const ROUTES_DES_COMPOSANTS = "server/src/components/routes.ts";
+const BANC_D_ESSAI = "server/src/components/sandboxed.ts";
+const ROUTES_DU_BANC_D_ESSAI = "server/src/components/sandboxed-routes.ts";
+const SANS_NAVIGATEUR = "server/src/components/headless.ts";
 
 /** Le passage qui écrit au journal une ligne manquée, dans les deux fichiers de routes. */
 const AU_MIEUX =
@@ -1210,6 +1228,350 @@ const MUTANTS: Mutant[] = [
     from: "      return database.transaction(async (transaction) => {\n        /*\n         * Emptying the box",
     to: "      return database.transaction(async (transaction) => {\n        await inscrire?.(transaction, instructions);\n        /*\n         * Emptying the box",
     suites: [CLES],
+  },
+  {
+    name: "accorder un composant à un collègue IA se fait hors de la transaction de sa trace",
+    group: "composants",
+    file: MAGASIN_DES_COMPOSANTS,
+    from: "        await transaction\n          .delete(componentExclusions)",
+    to: "        await database\n          .delete(componentExclusions)",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "accorder un composant à un collègue IA n'écrit pas sa trace",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: '        inscription(auditStore, () =>\n          evenement(context, "component.granted", name, { bot: agentId }),\n        ),',
+    to: "        undefined,",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "un accord défait faute de trace répond 500",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: "      // Escouade (#909) : l'accord défait faute de trace, le collègue IA reste retenu.\n      const refus = refusSansTrace(context, error);\n      if (refus) return refus;\n",
+    to: "",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "donner une fonction de données se fait hors de la transaction de sa trace",
+    group: "composants",
+    file: MAGASIN_DES_COMPOSANTS,
+    from: "        await transaction\n          .insert(componentFunctions)\n          .values({ componentName: name, functionName, grantedBy: by })",
+    to: "        await database\n          .insert(componentFunctions)\n          .values({ componentName: name, functionName, grantedBy: by })",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "donner une fonction de données n'écrit pas sa trace",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: '        inscription(auditStore, () =>\n          evenement(context, "component.function_granted", name, {\n            function: functionName,\n          }),\n        ),',
+    to: "        undefined,",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "une fonction défaite faute de trace répond 500",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: "      // Escouade (#909) : la fonction défaite faute de trace, 503 `audit.write_failed`.\n      const refus = refusSansTrace(context, error);\n      if (refus) return refus;\n",
+    to: "",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "publier un composant se fait hors de la transaction de sa trace",
+    group: "composants",
+    file: MAGASIN_DES_COMPOSANTS,
+    from: "        await transaction\n          .update(components)\n          .set({\n            // Promotes the draft",
+    to: "        await database\n          .update(components)\n          .set({\n            // Promotes the draft",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "publier un composant n'écrit pas sa trace",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: '          inscription(auditStore, () =>\n            evenement(context, "component.published", name, {}),\n          ),',
+    to: "          undefined,",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "une publication défaite faute de trace répond 500",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: "        // Escouade (#909) : la publication défaite faute de trace, 503 `audit.write_failed`.\n        const refus = refusSansTrace(context, error);\n        if (refus) return refus;\n",
+    to: "",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "enregistrer le brouillon d'une description se fait hors de la transaction de sa trace",
+    group: "composants",
+    file: MAGASIN_DES_COMPOSANTS,
+    from: "        await transaction\n          .update(components)\n          .set({\n            draftDescription: description,",
+    to: "        await database\n          .update(components)\n          .set({\n            draftDescription: description,",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "enregistrer le brouillon d'une description n'écrit pas sa trace",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: '        inscription(auditStore, () =>\n          evenement(context, "component.draft_saved", name, {}),\n        ),',
+    to: "        undefined,",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "un brouillon défait faute de trace répond 500",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: "      // Escouade (#909) : le brouillon défait faute de trace, 503 `audit.write_failed`.\n      const refus = refusSansTrace(context, error);\n      if (refus) return refus;\n",
+    to: "",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "un composant arrivé par le catalogue est publié hors de la transaction de sa trace",
+    group: "composants",
+    file: MAGASIN_DES_COMPOSANTS,
+    from: "        const inserted = await transaction",
+    to: "        const inserted = await database",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "un composant arrivé par le catalogue n'écrit pas sa trace",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: "        valid,\n        inscriptions(auditStore, (arrivals: string[]) =>",
+    to: "        valid,\n        void inscriptions(auditStore, (arrivals: string[]) =>",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "la description qui suit la version change hors de la transaction de sa trace",
+    group: "composants",
+    file: MAGASIN_DES_COMPOSANTS,
+    from: "          const changed = await transaction",
+    to: "          const changed = await database",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "la description qui suit la version n'écrit pas sa trace",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: "        inscriptions(auditStore, (followed: string[]) =>",
+    to: "        void inscriptions(auditStore, (followed: string[]) =>",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "les fonctions que l'édition personnelle donne se donnent hors de la transaction de leur trace",
+    group: "composants",
+    file: MAGASIN_DES_COMPOSANTS,
+    from: "        const given = await transaction",
+    to: "        const given = await database",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "les fonctions que l'édition personnelle donne n'écrivent pas leur trace",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: "            inscription(auditStore, (given: string[]) =>",
+    to: "            void inscription(auditStore, (given: string[]) =>",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "un changement du catalogue défait faute de trace répond 500",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: "    } catch (error) {\n      const refus = refusSansTrace(context, error);\n      if (refus) return refus;\n      throw error;\n    }\n  });",
+    to: "    } catch (error) {\n      throw error;\n    }\n  });",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "enregistrer un composant du Banc d'essai se fait hors de la transaction de sa trace",
+    group: "composants",
+    file: BANC_D_ESSAI,
+    from: "        await transaction\n          .insert(sandboxedComponents)",
+    to: "        await database\n          .insert(sandboxedComponents)",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "enregistrer un composant du Banc d'essai n'écrit pas sa trace",
+    group: "composants",
+    file: BANC_D_ESSAI,
+    from: '          payload: { actor: input.by, kind: "sandboxed" },\n        }))(transaction, undefined);',
+    to: '          payload: { actor: input.by, kind: "sandboxed" },\n        }));',
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "un composant du Banc d'essai défait faute de trace répond 500",
+    group: "composants",
+    file: ROUTES_DU_BANC_D_ESSAI,
+    from: "      // Escouade (#909) : le brouillon défait faute de trace, 503 `audit.write_failed`.\n      const refus = refusSansTrace(context, error);\n      if (refus) return refus;\n",
+    to: "",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "la trace d'un composant du Banc d'essai publié s'écrit hors de sa transaction",
+    group: "composants",
+    file: BANC_D_ESSAI,
+    from: '          payload: { actor: by, kind: "sandboxed", revision },\n        }))(transaction, undefined);',
+    to: '          payload: { actor: by, kind: "sandboxed", revision },\n        }))(database as never, undefined);',
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "publier un composant du Banc d'essai n'écrit pas sa trace",
+    group: "composants",
+    file: BANC_D_ESSAI,
+    from: '          payload: { actor: by, kind: "sandboxed", revision },\n        }))(transaction, undefined);',
+    to: '          payload: { actor: by, kind: "sandboxed", revision },\n        }));',
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "une publication du Banc d'essai défaite faute de trace répond 500",
+    group: "composants",
+    file: ROUTES_DU_BANC_D_ESSAI,
+    from: "      // Escouade (#909) : la publication défaite faute de trace, les deux moitiés comprises.\n      const refus = refusSansTrace(context, error);\n      if (refus) return refus;\n",
+    to: "",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "par l'interrupteur commun, une publication du Banc d'essai défaite faute de trace répond 500",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: "          // Escouade (#909) : la publication défaite faute de trace, les deux moitiés comprises.\n          const refus = refusSansTrace(context, sourceError);\n          if (refus) return refus;\n",
+    to: "",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "retirer un composant à un collègue IA attend le registre",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: '    const inscrite = await auMieuxPour(context, "component.revoked", name, {\n      bot: agentId,\n    });',
+    to: '    const inscrite = await recordAuditEvent(\n      auditStore as AuditStore,\n      evenement(context, "component.revoked", name, { bot: agentId }),\n    ).then(() => true);',
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "retirer une fonction de données attend le registre",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: '    const inscrite = await auMieuxPour(\n      context,\n      "component.function_revoked",\n      name,\n      { function: functionName },\n    );',
+    to: '    const inscrite = await recordAuditEvent(\n      auditStore as AuditStore,\n      evenement(context, "component.function_revoked", name, {\n        function: functionName,\n      }),\n    ).then(() => true);',
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "dépublier un composant attend le registre",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: '    const inscrite = await auMieuxPour(\n      context,\n      "component.unpublished",\n      name,\n      {},\n    );',
+    to: '    const inscrite = await recordAuditEvent(\n      auditStore as AuditStore,\n      evenement(context, "component.unpublished", name, {}),\n    ).then(() => true);',
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "la ligne manquée d'un geste d'arrêt sur un composant n'est pas comptée",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: "    inscrite ? {} : { notRecorded: 1 as const };",
+    to: "    inscrite ? {} : {};",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "dépublier un composant du Banc d'essai attend le registre",
+    group: "composants",
+    file: BANC_D_ESSAI,
+    from: '        recorded: await auMieux(auditStore, "component-audit-write-failed", {\n          eventType: "component.unpublished",\n          targetType: "component",\n          targetId: name,\n          payload: { actor: by, kind: "sandboxed" },\n        }),',
+    to: '        recorded: await auditStore\n          .insert({\n            eventType: "component.unpublished",\n            targetType: "component",\n            targetId: name,\n            payload: { actor: by, kind: "sandboxed" },\n          })\n          .then(() => true),',
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "la ligne manquée d'une dépublication du Banc d'essai n'est pas comptée",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: "            notRecorded = !recorded;",
+    to: "            notRecorded = false;",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "supprimer un composant du Banc d'essai attend le registre",
+    group: "composants",
+    file: BANC_D_ESSAI,
+    from: '        recorded: await auMieux(auditStore, "component-audit-write-failed", {\n          eventType: "component.unpublished",\n          targetType: "component",\n          targetId: name,\n          payload: { actor: by, kind: "sandboxed", change: "deleted" },\n        }),',
+    to: '        recorded: await auditStore\n          .insert({\n            eventType: "component.unpublished",\n            targetType: "component",\n            targetId: name,\n            payload: { actor: by, kind: "sandboxed", change: "deleted" },\n          })\n          .then(() => true),',
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "la ligne manquée d'une suppression au Banc d'essai n'est pas comptée",
+    group: "composants",
+    file: ROUTES_DU_BANC_D_ESSAI,
+    from: "        ...(recorded ? {} : { notRecorded: 1 }),",
+    to: "        ...(recorded ? {} : {}),",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "un composant refusé répond 500 registre en panne",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: '      await auMieuxPour(context, "component.refused", name, {\n        bot: agentId,\n        reason: decision.reason,\n      });',
+    to: '      await recordAuditEvent(\n        auditStore as AuditStore,\n        evenement(context, "component.refused", name, {\n          bot: agentId,\n          reason: decision.reason,\n        }),\n      );',
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "une fonction refusée à la décision répond 500 registre en panne",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: '      const reason = functionRefusal(name, functionName);\n      await auMieuxPour(context, "component.function_refused", name, {',
+    to: '      const reason = functionRefusal(name, functionName);\n      await (async (...args: Parameters<typeof evenement>) =>\n        recordAuditEvent(auditStore as AuditStore, evenement(...args)))(context, "component.function_refused", name, {',
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "une lecture refusée répond 500 registre en panne",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: '    const refuse = async (reason: string) => {\n      // Escouade (#909) : un refus reste un refus, registre en panne ; sa ligne au mieux.\n      await auMieuxPour(context, "component.function_refused", name, {',
+    to: '    const refuse = async (reason: string) => {\n      await (async (...args: Parameters<typeof evenement>) =>\n        recordAuditEvent(auditStore as AuditStore, evenement(...args)))(context, "component.function_refused", name, {',
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "une lecture échouée répond 500 registre en panne",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: '      await auMieuxPour(context, "component.function_failed", name, {',
+    to: '      await (async (...args: Parameters<typeof evenement>) =>\n        recordAuditEvent(auditStore as AuditStore, evenement(...args)))(context, "component.function_failed", name, {',
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "une lecture réussie rend ses données sans sa ligne",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: "    if (auditStore) {\n      try {\n        await recordAuditEvent(",
+    to: "    if (!auditStore) {\n      try {\n        await recordAuditEvent(",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "une lecture réussie refusée par le registre répond 500",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: '        journaliserLeRefus(\n          new TraceRefuseeError("component.function_called", error),\n        );',
+    to: "        throw error;",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "un refus du registre s'inscrit comme une lecture échouée",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: "        joignables ? await joignables(context.var.actor) : undefined,\n      );\n    } catch (error) {",
+    to: '        joignables ? await joignables(context.var.actor) : undefined,\n      );\n      await recordAuditEvent(\n        auditStore as AuditStore,\n        evenement(context, "component.function_called", name, {\n          bot: agentId,\n          function: functionName,\n          reads: fn.reads,\n        }),\n      );\n    } catch (error) {',
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "dans un tour sans navigateur, un composant refusé répond une erreur d'outil registre en panne",
+    group: "composants",
+    file: SANS_NAVIGATEUR,
+    from: "        .catch((error: unknown) => {\n          console.error(",
+    to: "        .catch((error: unknown) => {\n          throw error;\n          console.error(",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "dans un tour sans navigateur, la ligne manquée d'un refus recopie la requête au journal",
+    group: "composants",
+    file: SANS_NAVIGATEUR,
+    from: "              targetId: spec.name,\n              error: reasonWithoutStatement(error),",
+    to: "              targetId: spec.name,\n              error: String(error),",
+    suites: [COMPOSANTS],
   },
 ];
 

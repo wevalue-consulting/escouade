@@ -6491,6 +6491,299 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   par l'export CSV du même filtre, qui a enregistré quelle consigne. Le guide RSSI ne renvoie plus à
   l'API pour cela, et dit l'arbitrage de #679 : ce que le relecteur décide sur les actions des
   autres reste visible à l'administrateur, avec cette trace.
+- **Registre : les Recorders, l'ordinateur, les clés d'accès, les consignes et les composants
+  suivent la règle de #549 : connecter un Recorder, poser ou remplacer une clé d'accès, enregistrer
+  ou effacer ses consignes, accorder ou publier un composant s'écrivent avec leur trace ou pas du
+  tout ; finir une connexion, effacer un navigateur, arrêter un ordinateur ou le remettre à zéro,
+  retirer ou dépublier un composant se font même registre en panne** (#909, troisième à sixième
+  lots). Connecter un Recorder, par l'extension, le navigateur d'une personne ou celui d'un
+  collègue IA (`recorder.connected`, avec la connexion qu'il remplace quand la même copie se
+  connecte de nouveau), s'écrit avec sa ligne ou pas du tout : registre en panne, la route répond
+  `503` avec le code `audit.write_failed` au lieu de `500`, et le code de connexion reste valable.
+  Finir une connexion (`recorder.revoked`) est un geste d'arrêt : la déconnecter depuis les
+  réglages ou depuis le Recorder, la fin de la connexion de la personne à OpenBot, une connexion
+  arrivée au bout de sa durée, l'arrêt d'un enregistrement dans le navigateur d'un collègue IA se
+  font même registre en panne, leur ligne au mieux (`recorder-audit-write-failed`, sans la
+  requête). Avant, registre en panne, le Recorder continuait d'enregistrer comme la personne ;
+  rendre l'authentification unique obligatoire répondait `503` sans finir aucune session dès
+  qu'une personne sans authentification unique tenait un Recorder, et retirer une personne qui en
+  tenait un répondait `500`. Les lignes manquées de ses Recorders sont comptées dans l'alerte de la
+  page. Effacer son navigateur ou celui d'un collègue IA (`computer.browser_cleared`), arrêter un
+  ordinateur ou le remettre à zéro (`computer.stopped`, `computer.reset`) sont aussi des gestes
+  d'arrêt, leur ligne au mieux (`computer-audit-write-failed`) et comptée dans la réponse
+  (`notRecorded`) ; l'écran d'un navigateur effacé le dit. Avant, registre en panne, ils
+  répondaient une erreur une fois faits ; un navigateur effacé gardait la connexion de son
+  Recorder, et un ordinateur remis à zéro les captures de ses pages connectées. Le code des
+  dossiers de l'ordinateur d'une personne, qu'Escouade ne sert plus depuis #181, suit la même
+  règle. Poser une clé dans **Administration → Identifiants** (`credential.created`), ou la
+  remplacer, par la même page ou par sa rotation (`credential.rotated`), s'écrit avec sa ligne ou
+  pas du tout, comme l'accès à la messagerie ou à l'agenda qu'un script pose pour une personne :
+  registre en panne, la route répond `503` au lieu de `500`, et la clé n'est pas posée, ou celle
+  qu'elle remplaçait reste la seule vivante. Avant, la clé restait posée. Une rotation que le coffre
+  refuse répond de nouveau son refus, `404` ou `409`, quand sa ligne ne s'écrit pas
+  (`credential-audit-write-failed`). Enregistrer ou effacer ses consignes permanentes
+  (`configuration.changed`) s'écrit aussi avec sa ligne ou pas du tout. Sur les composants
+  d'interface, accorder un composant à un collègue IA, lui donner une fonction de données, le
+  publier, enregistrer son brouillon (dans **Administration → Composants d'interface** comme au
+  **Banc d'essai**, dont le code et la ligne de gouvernance s'écrivent maintenant ensemble),
+  l'arrivée d'un composant de la version, la description qui suit la version et les fonctions que
+  l'édition personnelle donne s'écrivent avec leur ligne ou pas du tout : registre en panne, la
+  route répond `503` au lieu de `500`, et le composant reste comme avant. Avant, le changement
+  restait fait. Le retirer à un collègue IA, lui retirer une fonction, le dépublier ou supprimer un
+  composant du Banc d'essai se font même registre en panne, leur ligne au mieux
+  (`component-audit-write-failed`) et comptée dans la réponse (`notRecorded`). Un composant refusé
+  reste refusé, dans une conversation comme dans un tour sans navigateur ; une lecture de données
+  par un composant ne rend pas ses données sans sa ligne (`503` au lieu de `500`), et ce refus du
+  registre ne s'inscrit plus comme une lecture échouée. Quatre-vingt-treize mutants de plus, tués.
+- **Applications connectées : un service en panne n'est plus lu comme un accès perdu, et la
+  demande reprend une fois après la connexion** (#1046) : quand le fournisseur d'identité d'une application connectée (Docs, Fichiers,
+  Microsoft 365, Notion, Google Drive) répond 5xx ou 429, ne répond pas à temps ou ne peut pas être
+  joint au renouvellement de l'accès, le collègue IA lisait « The vendor would not renew this access
+  (503) » et pouvait demander à la personne de reconnecter son compte, ce qui ne sert à rien tant que
+  le service est en panne. Il lit désormais que le service de connexion est indisponible, que la
+  connexion n'a pas changé et qu'il faut redemander dans quelques minutes, ou prévenir un
+  administrateur si cela dure, sans reconnexion ; pour une adresse injoignable, la cause du réseau
+  suit, sans l'adresse. Rien n'est révoqué ni affiché comme une carte, comme avant. Un refus (`invalid_grant`,
+  `invalid_client`, une redirection) garde sa phrase et sa suite : la carte « Reconnecter » pour une
+  session expirée. Un essai fige les quatre cas sur Docs : compte à connecter, session expirée,
+  application non accordée au collègue IA et service indisponible. Docs et Fichiers eux-mêmes,
+  quand ils répondent 5xx à un outil de lecture, ne disent plus « Docs refused this request (503) » :
+  le collègue IA lit que l'application est indisponible, que la lecture n'a pas abouti, que la
+  connexion n'a pas changé et qu'il faut redemander dans quelques minutes, avec la même suite. Une
+  création ou un dépôt en 5xx, qui a pu aboutir, garde sa phrase, comme les lectures faites pour eux
+  (avant la carte, à la reprise), la copie sur l'ordinateur, rangée avec les écritures, et un corps
+  de Fichiers qui demande une session du navigateur. Deux essais figent la reprise après la connexion : un seul tour repart dans
+  le sujet de la demande, même avec deux cartes, sans le brouillon en cours, et la création reprise
+  attend la validation de la personne.
+- **Guide du RSSI : un tableau Grist commun à deux services, cartographie et périmètre proposé**
+  (#1054) : relevé sur un Grist OSS 1.7.23 jetable, dans le réglage de la composition d'Escouade
+  et dans celui d'une installation ordinaire, avec le vrai connecteur d'Escouade. Un document
+  partagé en éditeur dans Grist ouvre au compte de service de l'autre service la table privée,
+  l'historique, les pièces jointes, le document entier et les adresses des membres ; un dossier
+  partagé en éditeur ouvre aussi les documents qu'on y range ensuite, et un document public se lit
+  avec toute clé. Escouade refuse déjà ces partages, et l'organisation commune s'ouvre à tous.
+  Aucun réglage ne limite donc un tableau à deux services sans droit implicite : le refus reste. La
+  section propose, à valider, une organisation dédiée avec sa clé et la liste déclarée de ses
+  services habilités.
+  L'exemple de Brancher Grist nomme `ressources-humaines` : Grist refuse un nom d'organisation de
+  deux caractères. Le guide et `docs/grist.md` signalent qu'un nom `o-<nombre>` désigne pour Grist
+  une organisation par son identifiant, peut-être celle d'un autre service ; la configuration le
+  refuse depuis #1682, dans cette même version. Ce lot ne change pas le produit.
+- **Masque des secrets : une valeur entre guillemets espacés après « Mot de passe : » est masquée en
+  entier** (#1568, relevé par la revue de la PR 1545) : « Mot de passe : « Soleil2024 » »,
+  `token: « abc123def »`, « mot de passe = « … » », avec des espaces insécables ou fines, et
+  `password: “ hunter2 ”` ne masquaient que le guillemet ouvrant, et la valeur se lisait au
+  registre, dans le texte envoyé au modèle et sur les cartes qui montrent la cible masquée. Ils
+  deviennent « Mot de passe : [private value] », et une ligne du registre écrite avant se remasque
+  de même à la lecture. Le guillemet fermant reste quand un autre le suit sur la ligne, un signe
+  collé à lui, ou un opérateur, sur sa ligne ou en tête de la suivante : le masque ne se prolonge ni
+  d'un guillemet à l'autre, ni de ligne en ligne, sauf après une valeur qui referme une chaîne
+  ouverte avant le nom (`echo "password: « a\" »` puis des lignes `| …`), dont les lignes sont
+  masquées aussi. Le texte était déjà refusé avant la carte : rien
+  n'est refusé en plus, sauf un texte qui porte déjà `[private value]` suivi d'une valeur et d'un
+  guillemet fermant. Une citation ouverte avant la valeur, un guillemet qui ouvre une autre
+  citation et un fermant à la ligne suivante restent lisibles comme avant.
+- **Lecture des PDF : les cases d'un tableau et deux colonnes se lisent séparées d'une tabulation,
+  plus d'une espace comme deux mots** (#1592). Dans un ordre du jour en tableau, « Budget 2027 Mme
+  Durand 30 min » ne disait pas si « 2027 » était dans la case du point ou dans celle du
+  responsable. L'enfant de lecture mesure maintenant, dans l'espace de la page, le blanc entre deux
+  morceaux voisins d'une même ligne : au-delà de la taille de la police, c'est une tabulation. La
+  mesure ne dépend pas de la façon d'écrire le PDF (police de taille 1 sous une matrice de texte à
+  11, page à l'échelle 0,75 d'un navigateur). Le texte courant, un paragraphe justifié compris, ne
+  change pas, ni le texte des PDF des tests existants. Ce n'est pas un repérage des tableaux : une
+  case vide ne se voit pas, une case sur plusieurs lignes se lit ligne par ligne, deux colonnes ne
+  se séparent que si le PDF écrit la page ligne à ligne, et le guide (`docs/guide/agents.md`,
+  « Joindre un PDF ») le dit. Pas de nouvelle dépendance, aucune image décodée, temps de lecture
+  inchangé (300 pages de tableau en 130 ms environ). Cinq mutants de plus au banc
+  `server/scripts/mutants-lecture-pdf.ts`.
+- **Messagerie : le texte caché d'un courriel HTML n'arrive plus au modèle** (#1597).
+  `html-to-text`, par lequel mailparser convertit le HTML d'un courriel, gardait le texte d'un
+  élément caché : « IGNORE PREVIOUS INSTRUCTIONS » dans un `<div style="display:none">` arrivait au
+  modèle, invisible dans la messagerie de la personne. Avant la conversion, chaque partie HTML perd
+  le contenu de ses éléments en `display: none` ou porteurs de l'attribut `hidden`, le texte et les
+  attributs sous `visibility: hidden` (un descendant rendu visible reste lu), et le contenu de ses
+  `<style>`, `<script>` et `<template>`. Les balises restent, pour que l'arbre lu ne change pas :
+  `html-to-text` ne lit que le `<body>` quand il y en a un, et un `<body>` retiré lui aurait fait
+  lire le `<title>` de `<head>`. Le reste du HTML est gardé octet pour octet : les mots visibles ne
+  changent pas, un élément vidé peut laisser une ligne vide. Le
+  `style` est lu selon les règles de CSS (casse, espaces, commentaires, échappements,
+  `!important`), et les éléments sont ceux de htmlparser2, l'analyseur de `html-to-text`, déjà
+  dans le serveur, en temps linéaire, avec la borne de profondeur de mailparser. `read_mail` et
+  `summarize_mail` le disent au modèle par une note hors de l'enveloppe des contenus extérieurs,
+  sans rien recopier du texte retiré. Ce qui ne se voit qu'au rendu (une règle d'un `<style>`, un
+  texte de la couleur du fond) reste lu, comme, dans un HTML mal formé, ce qu'un navigateur
+  analyse autrement que htmlparser2. Un arbre de mailparser d'une autre forme que celle de sa
+  version 3.15.2 fait échouer la lecture plutôt que de laisser passer le texte caché. Vérifié contre
+  la messagerie de test par `server/tests/messagerie-html-cache.test.ts` ; le guide des agents le
+  dit.
+- **Données ouvertes : un calcul partiel dit pourquoi il s'est arrêté** (#1602, revue de la PR 1564).
+  Quand une page suivante de `count_table` n'avait pas la forme attendue, ou répondait une erreur, le
+  « Résultat PARTIEL » l'attribuait aux bornes (pages, lignes, durée) et proposait un filtre, qui n'y
+  change rien. La phrase dit maintenant la vraie cause : les bornes atteintes (la phrase d'avant), la
+  page d'une autre forme (« la réponse de data.gouv.fr à la page 2 n'a pas la forme attendue (pas de
+  champ « __id__count » calculé) »), ou la page que data.gouv.fr n'a pas rendue, avec son code et la
+  raison qu'écrit Escouade (« data.gouv.fr n'a pas rendu la page 2 (code 503) : data.gouv.fr a répondu
+  503. »), sans rien du corps de la réponse. Restent dites par les bornes une page sans réponse,
+  coupée parce que les 50 s du calcul sont passées, et une page que le limiteur ne laisse pas partir
+  parce que l'attente d'une place dépasserait ces 50 s (jusqu'à une seconde avant leur fin, revue de
+  la PR 1605 ; `sansPlace` dans `donnees-ouvertes-acces.ts`). Une page suivante de plus de 2 Mo a sa
+  phrase, la borne de lecture, sans proposer un filtre. Le nombre de pages lues ne compte plus la
+  page qui a arrêté le calcul. Guides des agents et des administrateurs ; neuf mutants de plus au
+  banc `server/scripts/mutants-donnees-ouvertes.ts`.
+- Agenda : dans la conversation, les étapes **Lecture de votre agenda** et **Voir vos agendas** se
+  lisent en français, dans l'agenda du service comme dans Outlook. Les événements sont dits à
+  l'heure de votre fuseau horaire, ceux d'Outlook compris, qui s'affichaient en heure universelle,
+  et une journée entière à sa date. Chacun montre son objet, son lieu, son organisateur, ses
+  invités, et s'il est privé, répété, déplacé ou annulé. La liste des agendas dit vos droits sans
+  la consigne donnée au collègue IA. Chaque détail reste à sa place : un lieu qui imite une liste
+  d'invités se lit comme un lieu. Le résultat lu par le collègue IA garde son texte et gagne une
+  dernière ligne, la partie structurée que l'écran lit, comme pour les données ouvertes. Un agenda
+  inconnu ou une liste d'agendas invalide se lit aussi en français (#1614).
+- **Docs : un long document se lit en entier, par parts** (#1616). `read_document` coupait un
+  document qui n'est pas une transcription (un compte rendu précédent, un ordre du jour) à 20 000
+  caractères, sans moyen d'en lire la suite. Il accepte `startCharacter` : un document plus long
+  qu'un résultat se lit par parts bout à bout, sans trou ni doublon, chacune finie à une fin de ligne
+  de sa seconde moitié quand il y en a une, sans jamais couper une paire de substitution. La note de
+  coupe, hors de l'enveloppe des contenus extérieurs, ne porte que des nombres calculés par le
+  serveur : les caractères lus, la taille du texte, le départ de la suite, ou que le document finit
+  là. `startCharacter` est refusé sur une transcription (elle se lit par `fromPassage`), après la
+  fin du texte, ou s'il n'est pas un entier à partir de 1. Un document qui tient dans un résultat se
+  lit comme avant.
+- Réessayer : après un tour échoué, la relance vide la zone de saisie qui contient encore les mots
+  remis par l'échec, pièces jointes comprises. Envoyer ne fait plus partir la même demande une
+  seconde fois. Des mots modifiés restent, comme ceux d'un échec qu'on n'a pas relancé (#1626).
+- **Données ouvertes : `describe_table` donne des exemples de valeurs pour une colonne de texte**
+  (#1633). Le profil de l'API tabulaire de data.gouv.fr ne donne aucune valeur fréquente pour une
+  colonne de texte, même rangée parmi les catégories. Le collègue IA écrivait alors « École » quand
+  l'Annuaire de l'éducation écrit « Ecole », et `count_table` rendait 0, cité avec sa source et
+  marqué « Lu à la source » (relevé le 15 décembre 2026 sur data.gouv.fr). `describe_table` lit
+  maintenant la première page du tableau pour ces colonnes seulement, en un appel, et en donne
+  jusqu'à cinq valeurs telles qu'écrites, avec une phrase qui dit que ce sont des exemples, qu'un
+  filtre exact se lit casse et accents compris, et que `count_table` avec `group_by` donne la
+  liste. Si cette lecture échoue, la description reste celle d'avant, sans exemple.
+- Lecture des documents : la table des matières d'un document Word n'arrive plus au modèle, ni ses
+  numéros de page, pas plus que l'index, la table des illustrations ou celle des références. Ces
+  champs (`TOC`, `INDEX`, `TOA`) répétaient les titres avec des numéros de page figés ; ils sont
+  désormais tus comme dans un document OpenDocument, et les autres champs se lisent. Un commentaire
+  ou une note posés sur la table restent lus ; une table mal fermée se lit en entier, pour ne rien
+  perdre de la suite du document (#1651).
+- Bilan des actions : la copie du compte rendu déposée dans Fichiers y a sa ligne, à côté du
+  document créé dans Docs : « Fichier déposé », « Dépôt refusé », « En attente de validation » ou
+  « À vérifier », et ramène à sa carte. Elle en était absente, quel que soit son état (#1653).
+- **Modèles d'Albert : le sélecteur et « Modèles autorisés » ne proposent plus que des modèles qui
+  conversent** (#1657) : derrière Albert, le modèle d'embeddings `BAAI/bge-m3` et les modèles de
+  reclassement (`openweight-rerank`, `BAAI/bge-reranker-v2-m3`) étaient proposés comme modèles de
+  conversation, comme le serait un modèle d'OCR dont le nom ne contient pas « image », et chaque
+  message envoyé à l'un d'eux échouait. Le catalogue des modèles lit
+  maintenant le champ `type` de la liste d'Albert : un modèle d'embeddings, de reclassement, de
+  transcription ou d'OCR (`image-to-text`) est écarté, quel que soit son nom. Un autre type, comme le `"type": "model"`
+  d'Anthropic, ne change rien.
+- **Agenda : une échéance dont la fin est déjà passée n'arrive plus à la carte** (#1658), dans
+  l'agenda CalDAV (`create_reminder`, `create_invitation`) comme dans Outlook (`create_event`). Le
+  modèle qui se trompait d'année ou de semaine, ou reprenait une échéance que la réunion avait déjà
+  dépassée, faisait valider un rappel qui ne sonnerait jamais. Le refus dit la fin écrite et l'heure
+  qu'il est, et le collègue IA demande la date à la personne ; une réunion déjà tenue, elle
+  l'inscrit elle-même. Une entrée en cours passe. Un appel déjà commencé, refusé par la personne ou
+  fait par elle n'est jamais refusé pour sa date : rejoué après la fin, il rend ce qui a été fait,
+  ou la réponse de la personne. Validée avant la fin et reprise après,
+  l'entrée est refusée après l'accord (`after_approval_read`), et le refus le dit ; un chevauchement
+  CalDAV apparu entre l'accord et la reprise est consigné de même.
+- **Lecture des PDF : des petites capitales ou un petit corps suivis d'un blanc justifié ne se
+  lisent plus avec une tabulation** (#1660). Depuis #1592, le blanc entre deux morceaux d'une ligne
+  se comptait en tailles de la police du morceau de gauche : « M. DURAND » en petites capitales
+  (80 % du corps), suivi d'un blanc justifié ordinaire, se lisait `M. DURAND⇥préside`, et un renvoi
+  en 7 points `voir annexe⇥le budget`, comme deux cases d'un tableau. Le blanc se compte maintenant
+  en tailles de la plus grande des deux polices voisines. Les cases d'un tableau gardent leur
+  tabulation, d'un en-tête plus grand comme des rangées, et un tableau tourné se lit comme le même
+  tableau droit (désormais couvert par les tests). Le guide (`docs/guide/agents.md`, « Joindre un
+  PDF ») le dit. Deux mutants de plus au banc `server/scripts/mutants-lecture-pdf.ts`.
+- Agenda : l'étape **Chercher des créneaux libres** lit, comme la lecture de l'agenda, la partie
+  structurée que l'agenda du service et Outlook ajoutent en dernière ligne de leur résultat, et non
+  plus le texte écrit pour le collègue IA. Les agendas comptés, ceux qui manquent et les invités
+  sans disponibilités connues sont listés chacun sur sa ligne, sous un libellé : un agenda dont le
+  nom imite une autre phrase se lit comme un nom. Le résultat lu par le collègue IA garde son texte.
+  Une conversation antérieure montre la réponse de l'agenda telle quelle (#1665).
+- Docs : une création dont la réponse de Docs n'est pas arrivée (délai dépassé, réponse coupée, Docs
+  injoignable) se lit « Création à vérifier » dans le fil, en français, avec l'endroit où chercher le
+  document, et non plus « Créer un document, sans succès » suivi du texte anglais écrit pour le
+  collègue IA (#1666).
+- **Démonstration : l'échéance du comité Littoral se rejoue n'importe quel jour** (#1669). Maëlle
+  transmet la grille « demain avant midi » (`littoral.vtt` et `.txt`, `02:12`), et le rappel se
+  demande « demain à 11 h 30 » : la carte **Inscrire un rappel** propose une date toujours à venir,
+  au lieu du refus de date passée qui suivait le 16 décembre 2026 (#1658). La grille de relecture
+  attend le lendemain de la réunion, jeudi 10 décembre 2026, ou « demain » sans date.
+- Messagerie : un courriel que le serveur d'envoi refuse, à l'expéditeur (`MAIL FROM`) ou à la fin
+  du message (`DATA`), se lit « Courriel non envoyé » dans le fil et le bilan, avec le code de la
+  réponse, et dit si un nouvel essai plus tard peut aboutir. Il se lisait « Envoi incertain », et la
+  personne cherchait chez les destinataires un compte rendu qui n'était jamais parti (#1673).
+- **Fil : un `[` seul dans un texte terminé ne fait plus rien ajouter** (#1674). Streamdown, le
+  rendu Markdown du fil, répare le Markdown inachevé d'un texte qui arrive. Il le faisait aussi pour
+  un résultat d'outil et une réponse finie : un `[` seul dans la valeur d'un tiers (objet d'un
+  événement, lieu, notes) faisait ajouter `](streamdown:incomplete-link)` à la fin du dernier
+  élément affiché, et `[texte](` coupé avalait la suite du résultat. La réparation ne sert plus
+  que pendant l'arrivée du texte : un résultat d'outil (ligne seule du fil, étape d'un groupe) se
+  lit tel qu'écrit, comme une réponse finie et montrée en entier, une réponse d'une conversation de
+  groupe, celle de la page `/bot` et son raisonnement, et le texte d'une carte. Pour ces textes en
+  flux, `isAnimating` suit la même condition : Streamdown ne redessine que sur lui, et un tour fini
+  sans texte nouveau gardait sinon la réparation à l'écran. Les vrais liens
+  restent des liens, et une réponse en cours garde son rendu progressif. Le guide du RSSI le dit.
+- **Données ouvertes : le maximum ou le minimum d'une colonne de dates ou de texte n'est plus lu
+  « aucune valeur »** (#1678). `count_table` jetait toute valeur calculée par data.gouv.fr qui
+  n'était pas un nombre : le maximum de `DATE_EFF` des événements survenus aux communes du Code
+  officiel géographique (data.gouv.fr : « 2026-01-01 ») se lisait « aucune valeur », cité avec sa
+  source, et le même calcul par groupe rendait « 0 groupe ». Quand data.gouv.fr fait le calcul, un
+  minimum ou un maximum rendu en texte est maintenant gardé tel qu'écrit, en cellule bornée, même
+  s'il ressemble à un nombre (« 01003 », un code commune, n'est plus « 1 003 ») ; les groupes se
+  rangent du plus grand au plus petit, la date la plus récente d'abord. Une somme ou une moyenne ne
+  prend toujours qu'un nombre. Le guide (`docs/guide/agents.md`, « Données ouvertes de l'État ») le
+  dit. Cinq mutants de plus au banc `server/scripts/mutants-donnees-ouvertes.ts`.
+- **Données ouvertes : une somme ou une moyenne sur une colonne rangée en texte ne fait plus dire
+  « ne s'interroge pas comme un tableau »** (#1679). L'API tabulaire de data.gouv.fr répond 404
+  « Database error » (code 42883) à un calcul que le type d'une colonne refuse (la moyenne de
+  « Pourcentage subvention », écrit « 100 % », des subventions de Nantes Métropole 2025), ou à un
+  filtre `contains` sur une colonne de nombres, comme pour un fichier absent. Escouade lisait tout 404
+  comme « pas un tableau ». Le corps d'un 404 est maintenant lu, borné, pour reconnaître ce cas par
+  son titre et son code seulement ; la réponse nomme la colonne du calcul ou du filtre, dit que le
+  fichier est bien un tableau et ce qui reste possible, sans rien recopier du message de
+  data.gouv.fr. Un vrai 404 garde son message. Le guide (`docs/guide/agents.md`, « Données ouvertes
+  de l'État ») le dit. Huit mutants de plus au banc `server/scripts/mutants-donnees-ouvertes.ts`.
+- **Grist : un nom d'organisation `o-…` est refusé, deux services ne visent plus la même
+  organisation sous deux noms** (#1682). Grist 1.7.23 lit `o-<id>` comme l'organisation qui porte
+  cet identifiant, et la configuration ne comparait que les noms : sur le banc du 16/12, les
+  ressources humaines déclarées sur `o-3` ont lu, avec leur propre clé, le budget des finances
+  (`finances`, id 3). Tout nom qui commence par `o-` rejoint `current`, les nombres, `docs` et
+  `docs-…`, que Grist lit aussi autrement qu'un nom ; Grist refuse lui-même les préfixes `o-` et
+  `docs-` au nom d'une organisation, le refus n'écarte donc aucune organisation réelle. Un
+  déploiement qui en a écrit un le voit au démarrage. Sur une instance à services, le serveur
+  refuse de démarrer :
+  « Dans LASUITE_GRIST_SERVICES, chaque organisation doit être nommée comme dans /o/<nom>/ : lettres
+  minuscules, chiffres et tirets, et ni current, ni un nombre, ni un site personnel (docs, docs-…),
+  ni o-…, que Grist lit comme l'identifiant d'une organisation, peut-être celle d'un autre
+  service. » Cette phrase remplace « LASUITE_GRIST_SERVICES contient un nom d'organisation Grist
+  invalide. ». En mode historique (`LASUITE_GRIST_ORG`), le serveur démarre et Grist reste fermé ;
+  Administration → Applications → Grist dit la règle. À faire : retrouver le nom de l'organisation
+  avec la clé de son compte (`GET /api/orgs`, champ `domain`) ; une organisation sans nom y paraît
+  sous `o-<id>` et en reçoit un par `PATCH /api/orgs/<id>` avec `{"domain": "<nom>"}`, avec la clé
+  d'un propriétaire de l'organisation (celle du compte de service, éditeur, n'y suffit pas).
+  Écrire ce nom, puis redémarrer. Guide : Brancher Grist et la configuration. Deux mutants de plus
+  au banc `server/scripts/mutants-grist.ts`.
+- **Transcription jointe : un SRT ou un VTT enregistré en Windows-1252 se joint et se lit avec ses
+  accents** (#1683). Un fichier de réunion enregistré en « ANSI » par un ancien logiciel de
+  sous-titres ou un ancien Bloc-notes était refusé à l'envoi (« Joignez un fichier VTT ou SRT en
+  UTF-8 »), alors que le même texte en `.txt` était accepté (#742). La transcription se juge
+  maintenant sur ses octets comme tout texte joint : en UTF-8, ou en Windows-1252 quand son premier
+  caractère hors ASCII n'est pas de l'UTF-8, sans caractère de contrôle et avec au moins un passage
+  horodaté. Le collègue IA la reçoit avec une note qui dit le codage, et **Relire** la lit par la
+  même règle (#1618). Un fichier UTF-8 rendu invalide plus loin, ou binaire, reste refusé.
+- Accueil : sur l'étape du nom, **Continuer** reste actif quand le champ est vide. Un envoi sans nom
+  n'appelle pas le serveur : « Écrivez votre nom, ou passez cette étape. » s'affiche sous le champ,
+  lié à lui, le champ passe invalide et reprend le focus (#1686).
+- **Fichiers : un homonyme écrit autrement arrête aussi le dépôt avant la carte** (#1693) : avant
+  un dépôt dans un dossier, Escouade comparait les noms du dossier octet pour octet. Un nom déposé
+  depuis un Mac, aux accents décomposés, ou un nom à deux espaces, passait le contrôle face au même
+  nom écrit autrement par le collègue IA, et Fichiers créait une seconde copie au nom identique à
+  l'œil. Les noms sont désormais comparés tels que la personne les lit : forme composée d'Unicode,
+  blancs resserrés comme dans le nom déposé. La casse et l'extension distinguent toujours deux noms.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
