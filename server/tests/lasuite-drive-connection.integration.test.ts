@@ -1145,6 +1145,18 @@ describe("déposer un fichier passe par la personne, à chaque fois", () => {
     } finally {
       folder.editors = editors;
     }
+    // #1046 (lot 3) : la même relecture, Fichiers en panne (503). Le dépôt a eu lieu : le refus
+    // renvoie aussi au dépôt précédent, sans dire de redemander.
+    fake.refuseWith({ status: 503, body: { detail: "Upstream overloaded." } });
+    try {
+      const enPanne = await settled(callIn(aliceId, continuation));
+      expect(enPanne.error).toBeInstanceOf(PluginRefusedError);
+      expect(enPanne.error).toMatchObject({
+        message: REFUS_DEPOT.recuInaccessible,
+      });
+    } finally {
+      fake.refuseWith(null);
+    }
     expect(fake.requests.slice(writes).every((r) => r.method === "GET")).toBe(
       true,
     );

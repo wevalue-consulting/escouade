@@ -3884,14 +3884,23 @@ application, la carte ou sa réponse dit laquelle, et un seul geste suffit :
 | Votre compte n'est pas encore connecté | La carte, avec **Connecter** | Connecter votre compte, puis revenir au sujet |
 | Votre session a expiré chez l'application ou votre accès a été retiré | La carte, avec **Reconnecter** | Repasser par l'écran de connexion |
 | Le collègue IA n'a pas reçu l'application | La carte, avec **Demander l'accès** (ou, pour votre propre collègue IA, la question de la lui donner) | Demander l'accès : un administrateur décide, rien n'est accordé tout seul |
-| Le service de connexion de l'application ne répond pas, ou Docs et Fichiers eux-mêmes sont en panne (une erreur de leur serveur) pendant une lecture | Aucune carte : l'étape échoue, et le collègue IA dit que le service est indisponible | Redemander dans quelques minutes, sans reconnecter : votre connexion n'a pas changé. Si cela dure, prévenir un administrateur |
+| Le service de connexion de l'application ne répond pas (pour un système relié par Microsoft Entra, celui de Microsoft), ou Docs et Fichiers eux-mêmes sont en panne pendant une lecture : une erreur de leur serveur, un délai dépassé, une adresse injoignable, le contenu d'un fichier qui ne se télécharge pas | Aucune carte : l'étape échoue (pour un système relié par Microsoft Entra, elle est bloquée), et le collègue IA dit que le service est indisponible | Redemander dans quelques minutes, sans reconnecter : votre connexion n'a pas changé. Si cela dure, prévenir un administrateur |
 
 Dans le dernier cas, Escouade ne retire rien et ne vous propose pas de reconnecter : une
 reconnexion échouerait tant que le service est en panne. L'étape, ouverte, garde la cause pour
 l'administrateur (par exemple un nom de serveur introuvable), sans l'adresse appelée. Quand Docs
 ou Fichiers sont en panne pendant une lecture, l'étape dit aussi que la lecture n'a pas abouti.
-Une création ou un dépôt qui échoue ainsi a pu aboutir : Escouade ne vous dit pas de le
-redemander. Vérifiez d'abord dans Docs ou Fichiers.
+
+Une création ou un dépôt, lui, peut avoir abouti malgré une panne : Escouade ne vous dit jamais
+de le redemander plus tard. Quand Docs répond à une création par une erreur de son serveur, l'étape
+s'appelle **Création à vérifier** et dit où chercher le document : parmi vos documents récents, ou
+parmi les sous-pages du document parent. Quand le collègue IA reprend une création ou un dépôt déjà
+parti et ne peut plus relire le document parent ou le dossier, quelle qu'en soit la raison, il ne
+dit pas que rien n'a été fait : l'étape s'appelle **Création à vérifier** ou **Dépôt à vérifier**,
+et vous renvoie à la création ou au dépôt précédent. Une création que vous avez refusée, ou que
+Docs a refusée (droits, document introuvable, trop de demandes), n'a rien créé : elle garde son
+message. Ne redemandez un document ou un fichier qu'après avoir vérifié qu'il n'est pas déjà là
+(#1046).
 
 Les identifiants de sites que vous enregistrez pour un collègue IA
 sont ailleurs, dans **Paramètres → Mots de passe** (voir

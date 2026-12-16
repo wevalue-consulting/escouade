@@ -87,7 +87,7 @@ import {
 } from "../grist";
 import { gristForServices, gristOrganizationId } from "../grist-config";
 import { sourceGroup, sourceMemberships, turnServices } from "../group-source";
-import { docsReadingOf } from "../lasuite-docs";
+import { creationPeutEtreFaite, docsReadingOf } from "../lasuite-docs";
 import { expediteurPourCarte } from "../messagerie";
 import type { EchecAgenda } from "../microsoft-calendar";
 import { notionDestinationReader } from "../notion-destination";
@@ -1211,7 +1211,9 @@ export function callMethods(context: StoreContext) {
       // #1413 : comme un dépôt, une création Docs déjà répondue ne cherche pas d'homonyme d'elle-même.
       const creationDocs =
         access.transport === "lasuite-docs" && toolName === "create_document";
-      let answeredCreation: { partial: boolean } | undefined;
+      let answeredCreation:
+        | { partial: boolean; mayHaveCreated: boolean }
+        | undefined;
       // #1416, #1430 : une création validée, que sa reprise vérifie ou exécute, avec ce que sa carte
       // a montré : le partage du parent, et si la vérification du titre était partielle.
       let approvedCreation:
@@ -1305,9 +1307,13 @@ export function callMethods(context: StoreContext) {
               .limit(1);
           }
           if (options.approvalGate && creationDocs && call) {
-            [answeredCreation] = await database
+            const [repondue] = await database
               .select({
                 partial: sql<boolean>`(${approvalRequests.action}->'args'->>'titleCheck') IS NOT NULL`,
+                consommee: sql<boolean>`${approvalRequests.consumedAt} IS NOT NULL`,
+                erreur: sql<
+                  string | null
+                >`${approvalRequests.result}->>'error'`,
               })
               .from(approvalRequests)
               .where(
@@ -1319,6 +1325,13 @@ export function callMethods(context: StoreContext) {
                 ),
               )
               .limit(1);
+            // #1046 (revues de la PR 1699) : la création a pu partir, comme `mayHaveUploaded` pour
+            // un dépôt (`creationPeutEtreFaite`).
+            if (repondue)
+              answeredCreation = {
+                partial: repondue.partial,
+                mayHaveCreated: creationPeutEtreFaite(repondue),
+              };
           }
           if (
             options.approvalGate &&
