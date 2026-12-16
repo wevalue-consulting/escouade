@@ -33,6 +33,14 @@ Sur Littoral, Paul est absent (00:00) et destinataire (01:36). À 01:36, citer s
 « Le compte rendu est réservé à Idriss et à Paul. » ne rapporte aucun point de citation.
 Il faut aussi citer la condition de validation de l'extrait pour Zoé.
 
+Sur Littoral, à 02:12, l'échéance est relative depuis #1669 : Maëlle transmet la grille
+« demain avant midi ». Le point de sens va à « demain » ou au jeudi 10 décembre 2026, jamais
+à une autre date. Le point de citation va à la phrase citée telle quelle, avec « demain » :
+la date déduite n'a pas à être citée, puisqu'elle n'est pas dans la transcription. Les
+relectures d'avant #1669 portaient sur l'échéance écrite « le 16 décembre 2026 avant midi » :
+une nouvelle relecture ne se compare donc plus directement aux mesures de #1292 et #1303
+([Modèles](modeles.md)).
+
 Si le récapitulatif reprend un point, vérifiez aussi ses références. Un renvoi clair au
 passage déjà cité suffit. Une citation ou un repère erroné fait perdre le point correspondant.
 Par exemple, si le bilan attribue la fiche à Inès, retirez le point de sens à 01:17 sur Atlas,
