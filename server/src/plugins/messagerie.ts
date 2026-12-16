@@ -1390,17 +1390,20 @@ function charsetDe(piece: Pick<AttachmentCommon, "headers">): string | null {
 }
 
 /**
- * La valeur brute du premier en-tête `nom` d'un message, dépliée (RFC 5322, 2.2.3) : ce que
- * l'expéditeur a écrit après les deux-points. `null` s'il n'y en a pas. mailparser garde, lui aussi,
- * le premier `Date` quand il y en a plusieurs.
+ * La valeur du premier en-tête `nom` d'un message, lue comme mailparser la lit avant d'en tirer
+ * sa date (`processHeaders`, 3.15.2) : la ligne brute dépliée et coupée aux deux-points par la règle
+ * de libmime (`decodeHeader`, 5.6.5), puis ses octets décodés en UTF-8. La ligne que mailsplit
+ * donne est une chaîne binaire, un caractère par octet : sans ce décodage, une espace insécable
+ * (U+00A0, U+202F) écrite en UTF-8 devenait deux caractères, et une date juste se perdait (revue de
+ * la PR 1716). `null` s'il n'y a pas d'en-tête `nom`. mailparser garde, lui aussi, le premier `Date`
+ * quand il y en a plusieurs.
  */
 function valeurBrute(lignes: HeaderLines, nom: string): string | null {
   const ligne = lignes.find((entree) => entree.key === nom)?.line;
   if (ligne === undefined) return null;
-  return ligne
-    .slice(ligne.indexOf(":") + 1)
-    .replace(/\r?\n[ \t]+/g, " ")
-    .trim();
+  const depliee = ligne.replace(/(?:\r?\n|\r)[ \t]*/g, " ").trim();
+  const valeur = (depliee.match(/^\s*([^:]+):(.*)$/)?.[2] ?? "").trim();
+  return Buffer.from(valeur, "binary").toString();
 }
 
 /**
