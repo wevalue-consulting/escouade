@@ -719,7 +719,8 @@ les images, les macros, les tables des matières, des illustrations et des réf�
 (ils répètent le texte, avec des numéros de page figés à leur dernière mise à jour ; dans un
 document Word, depuis #1651, seul le titre posé au-dessus de la table, « Sommaire » par exemple, se
 lit encore ; un commentaire ou une note posés sur la table restent lus, mais une modification faite à
-la main dans la table n'est pas listée ; une table mal fermée, qui ne se termine pas là où elle
+la main dans la table n'est pas listée, sauf si elle se poursuit après la table : elle l'est alors,
+avec ce qu'elle porte après la table ; une table mal fermée, qui ne se termine pas là où elle
 commence, est lue en entier, pour ne rien perdre de la suite du document), et tout ce
 qu'un document désigne hors de lui-même (un modèle distant, une image ou un objet liés, un document
 inclus). Un texte écrit en blanc ou en très petit n'est pas masqué pour

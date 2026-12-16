@@ -78,7 +78,8 @@
  *    un PDF ;
  *  - les tables générées d'un document Word (#1651) : ni le texte, ni un passage masqué, ni une
  *    modification suivie d'une table des matières ne sont lus ; un commentaire posé sur elle l'est ;
- *    une table mal fermée se lit, et un champ sans fin ne sort pas de sa cellule ; un champ qui
+ *    une table mal fermée se lit, et un champ sans fin ne sort pas de sa cellule ; une modification
+ *    poursuivie après la table est listée ; un champ qui
  *    commence seulement par `TOC` se lit.
  *
  *   cd server && bun scripts/mutants-lecture-bureautique.ts        # tous
@@ -2089,7 +2090,7 @@ const MUTANTS: Mutant[] = [
     name: "une modification suivie dans la table des matières est listée au modèle (#1651)",
     group: "lecture",
     file: OFFICE_MARKDOWN,
-    from: "        if (!this.fields.suppressed) this.mark(this.annexes.addChange(change));\n",
+    from: "        if (this.fields.suppressed) this.unlisted.add(change);\n        else this.mark(this.annexes.addChange(change));\n",
     to: "        this.mark(this.annexes.addChange(change));\n",
     suites: [OFFICE_TEXT_SUITE],
   },
@@ -2121,8 +2122,16 @@ const MUTANTS: Mutant[] = [
     name: "un commentaire posé dans une modification de la table des matières n'est plus lu (#1651, revue de la PR 1655)",
     group: "lecture",
     file: OFFICE_MARKDOWN,
-    from: "    const change = this.fields.suppressed ? undefined : this.changes.at(-1);\n",
-    to: "    const change = this.changes.at(-1);\n",
+    from: "    const change = this.fields.suppressed ? undefined : this.listedChange();\n",
+    to: "    const change = this.listedChange();\n",
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "une modification ouverte dans la table des matières et poursuivie après elle n'est jamais listée : le texte d'après la table se perd (#1651, revue de la PR 1655)",
+    group: "lecture",
+    file: OFFICE_MARKDOWN,
+    from: "      this.markParagraph(undefined, this.annexes.addChange(change));\n    return change;\n",
+    to: '      this.markParagraph(undefined, "");\n    return change;\n',
     suites: [OFFICE_TEXT_SUITE],
   },
 ];

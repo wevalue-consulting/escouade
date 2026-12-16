@@ -1053,6 +1053,8 @@ class WordReader implements XmlHandler {
   }[] = [];
   /** Les modifications suivies ouvertes : leur texte va à la modification, pas au corps. */
   private readonly changes: Change[] = [];
+  /** #1651 : les modifications ouvertes dans une table tue, pas encore listées. */
+  private readonly unlisted = new Set<Change>();
   private inPPr = 0;
   private inRPr = 0;
   private inTcPr = 0;
@@ -1099,7 +1101,7 @@ class WordReader implements XmlHandler {
 
   private append(text: string): void {
     if (this.fields.suppressed) return;
-    const change = this.changes.at(-1);
+    const change = this.listedChange();
     if (change) {
       change.text += text;
       return;
@@ -1113,11 +1115,28 @@ class WordReader implements XmlHandler {
     if (marker === "") return;
     // #1651 : dans une table tue, la marque d'un commentaire ou d'une note va au paragraphe : le
     // texte d'une modification n'y est pas lu, et sa marque s'y perdrait.
-    const change = this.fields.suppressed ? undefined : this.changes.at(-1);
+    const change = this.fields.suppressed ? undefined : this.listedChange();
+    this.markParagraph(change, marker);
+  }
+
+  private markParagraph(change: Change | undefined, marker: string): void {
     const paragraph = this.paragraphs.at(-1);
     if (change) change.text += marker;
     else if (paragraph) paragraph.text += marker;
     else this.pending += marker;
+  }
+
+  /**
+   * #1651 (revue de la PR 1655) : la modification qui reçoit du texte ou une marque, hors d'une table
+   * tue. Une modification ouverte dans la table n'y est pas listée ; si elle continue après la fin de
+   * la table, elle l'est au premier texte qu'elle y reçoit, sa marque à cet endroit. Aucun texte lu
+   * ne tombe ainsi dans une modification que rien ne rend.
+   */
+  private listedChange(): Change | undefined {
+    const change = this.changes.at(-1);
+    if (change && this.unlisted.delete(change))
+      this.markParagraph(undefined, this.annexes.addChange(change));
+    return change;
   }
 
   private inRunText(): boolean {
@@ -1301,9 +1320,11 @@ class WordReader implements XmlHandler {
           date: dayOf(attributes["w:date"]),
           text: "",
         };
-        // #1651 : une modification dans une table tue (Word suit la mise à jour d'une table des
-        // matières) n'est pas listée : son texte, comme celui de la table, n'est pas lu.
-        if (!this.fields.suppressed) this.mark(this.annexes.addChange(change));
+        // #1651 : une modification ouverte dans une table tue (Word suit la mise à jour d'une table
+        // des matières) n'est pas listée : son texte, comme celui de la table, n'est pas lu. Elle
+        // l'est si elle reçoit du texte après la table (`listedChange`).
+        if (this.fields.suppressed) this.unlisted.add(change);
+        else this.mark(this.annexes.addChange(change));
         this.changes.push(change);
         return;
       }
@@ -1425,7 +1446,10 @@ class WordReader implements XmlHandler {
       case "w:moveTo":
       case "w:del":
       case "w:moveFrom":
-        if (!this.part) this.changes.pop();
+        if (!this.part) {
+          const change = this.changes.pop();
+          if (change) this.unlisted.delete(change);
+        }
         return;
       case "w:tc": {
         const cell = this.cells.pop();

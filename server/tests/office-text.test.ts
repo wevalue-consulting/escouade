@@ -279,6 +279,38 @@ describe("un document Word", () => {
       );
     });
 
+    // Revue de la PR 1655 : une modification ouverte dans la table, qui continue après sa fin, est
+    // listée avec ce qu'elle porte après la table. Rien de ce texte ne se perd.
+    for (const [element, label, content] of [
+      ["w:ins", "ajout", run("Texte ajouté")],
+      [
+        "w:del",
+        "suppression",
+        "<w:r><w:delText>Texte retiré</w:delText></w:r>",
+      ],
+      ["w:moveTo", "déplacement, nouvel emplacement", run("Texte déplacé")],
+    ] as const) {
+      test(`une modification (${element}) ouverte dans la table et poursuivie après elle est listée avec ce qui suit la table`, async () => {
+        const text = await textOf(
+          docx(
+            `<w:p>${run("Avant ")}<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \\o </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>${run("Entrée\t3")}<${element} w:id="1" w:author="Agent A" w:date="2026-12-01T10:00:00Z">${run("Entrée 2\t5")}<w:r><w:fldChar w:fldCharType="end"/></w:r>${content}</${element}>${run(" après.")}</w:p>`,
+          ),
+        );
+        const shown = content.includes("retiré")
+          ? "Texte retiré"
+          : content.includes("ajouté")
+            ? "Texte ajouté"
+            : "Texte déplacé";
+        expect(text).toBe(
+          [
+            "Avant [modification 1] après.",
+            "Modifications suivies, ni acceptées ni refusées (le texte plus haut ne contient ni ce qu'elles ajoutent ni ce qu'elles retirent : chaque marque en tient la place) :",
+            `[modification 1] ${label} (Agent A, 2026-12-01) : « ${shown} »`,
+          ].join("\n\n"),
+        );
+      });
+    }
+
     // Revue de la PR 1655 : une table mal fermée tairait toute la suite du document. Elle se lit
     // alors, comme avant #1651 : mieux vaut un sommaire lu qu'un document perdu.
     test("une table des matières sans fin se lit, et la suite du document aussi", async () => {
