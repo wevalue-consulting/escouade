@@ -46,6 +46,10 @@
  * période que couvrent ses données, à côté de la date de sa fiche, et l'outil dit que cette date est
  * celle de la fiche, pas celle des données.
  *
+ * Puis le format d'un fichier (#1721) : un type MIME connu se dit par son nom usuel (xlsx, docx,
+ * ods…), quelle que soit sa casse ; un format inconnu se montre en entier, borné à 100 caractères,
+ * dans get_dataset comme dans la fiche d'un fichier que lisent query_table et read_file.
+ *
  * Puis la mention « Lu à la source » (#874, spec 29 §4) : l'écran ne lit la partie structurée qu'en
  * dernière ligne d'un résultat, collée à la fermeture de son enveloppe, seulement pour les outils de
  * l'application intégrée, et seulement pour un lien sur un site de l'application.
@@ -885,6 +889,70 @@ const MUTANTS: Mutant[] = [
     group: "application",
     file: OUTILS,
     from: " The last update is the record's, not the data's: a dataset updated yesterday can hold figures from years ago, so choose by the period covered.",
+    to: "",
+    suites: [APPLICATION],
+  },
+  {
+    name: "get_dataset coupe le format à 20 caractères (#1721)",
+    group: "application",
+    file: OUTILS,
+    from: 'nomDuFormat(r.format) ?? "format non précisé"',
+    to: 'ligne(r.format, 20) ?? "format non précisé"',
+    suites: [APPLICATION],
+  },
+  {
+    name: "la fiche d'un fichier coupe son format à 20 caractères (#1721)",
+    group: "application",
+    file: OUTILS,
+    from: "const format = nomDuFormat(ressource.format);",
+    to: "const format = ligne(ressource.format, 20);",
+    suites: [APPLICATION],
+  },
+  {
+    name: "un type MIME connu ne se dit pas par son nom usuel (#1721)",
+    group: "application",
+    file: OUTILS,
+    from: "return Object.hasOwn(FORMATS_MIME, cle) ? FORMATS_MIME[cle] : lu;",
+    to: "return lu;",
+    suites: [APPLICATION],
+  },
+  {
+    name: "un type MIME en capitales n'est pas reconnu (#1721)",
+    group: "application",
+    file: OUTILS,
+    from: "const cle = lu.toLowerCase();",
+    to: "const cle = lu;",
+    suites: [APPLICATION],
+  },
+  {
+    name: "un nom hérité d'Object passe pour un format connu (#1721)",
+    group: "application",
+    file: OUTILS,
+    from: "Object.hasOwn(FORMATS_MIME, cle)",
+    to: "cle in FORMATS_MIME",
+    suites: [APPLICATION],
+  },
+  {
+    name: "un format inconnu reste coupé à 20 caractères (#1721)",
+    group: "application",
+    file: OUTILS,
+    from: "export const FORMAT_MAX = 100;",
+    to: "export const FORMAT_MAX = 20;",
+    suites: [APPLICATION],
+  },
+  {
+    name: "un docx n'a plus son nom usuel (#1721)",
+    group: "application",
+    file: OUTILS,
+    from: '  "vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",\n',
+    to: "",
+    suites: [APPLICATION],
+  },
+  {
+    name: "un ods n'a plus son nom usuel (#1721)",
+    group: "application",
+    file: OUTILS,
+    from: '  "vnd.oasis.opendocument.spreadsheet": "ods",\n',
     to: "",
     suites: [APPLICATION],
   },
