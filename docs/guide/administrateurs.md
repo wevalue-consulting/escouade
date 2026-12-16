@@ -1391,13 +1391,14 @@ Avec les quatre variables `TRANSCRIPTION_*`, la voix va du micro au texte en six
    L'onglet oublie alors l'enregistrement. Après un échec, il le garde pour **Réessayer**, qui le
    renvoie au même serveur. Il l'oublie à l'annulation, ou au prochain enregistrement.
 6. **La zone de saisie.** Deux boutons arrêtent l'enregistrement :
-   - **Arrêter et ajouter au brouillon** : le texte s'ajoute à la zone de saisie. La personne le
-     relit, le corrige, puis l'envoie elle-même ;
+   - **Arrêter et transcrire** (infobulle « Arrêter et ajouter au brouillon ») : le texte s'ajoute à
+     la zone de saisie. La personne le relit, le corrige, puis l'envoie elle-même ;
    - **Transcrire et envoyer** : le message part dès que le texte arrive, sans que la personne l'ait
      relu.
 
-   Dans les deux cas, le collègue IA reçoit un message, comme un message tapé. La dictée ne lance
-   aucune action par elle-même.
+   Dans les deux cas, le collègue IA reçoit un message, et y répond comme à un message tapé, avec
+   les mêmes validations. Avec **Transcrire et envoyer**, il agit donc sur un texte que personne n'a
+   relu.
 
 Les étapes 3 et 5 sont lues dans le code : la route de la dictée ne reçoit ni base ni stockage
 (`server/src/dictation/routes.ts`).
@@ -1423,8 +1424,8 @@ seuls l'enregistrement et le modèle partent, sans redirection), `server/tests/d
 transcription l'emporte toujours sur le navigateur), `app/tests/dictation-session.test.ts`
 (**Réessayer** renvoie le même enregistrement, sans rouvrir le micro) et
 `server/tests/lieu-des-modeles.test.ts`. Qu'une erreur ne lance jamais la reconnaissance du
-navigateur est lu dans le code : le mode de la dictée ne dépend que de ce qu'annonce le serveur
-(`app/src/lib/dictation/mode.ts`).
+navigateur est lu dans le code : le mode de la dictée dépend de ce qu'annonce le serveur et de ce
+que sait l'appareil, jamais d'une erreur (`app/src/lib/dictation/mode.ts`).
 
 **Hors d'Escouade.** Le micro du clavier d'un téléphone, ou la dictée du système, écrit dans la zone
 de saisie comme un clavier. Escouade ne le voit pas : cette voix suit les réglages de l'appareil.
@@ -1444,16 +1445,19 @@ publiques, lues le 16 décembre 2026 (#1064). Aucun de ces services n'a été ap
   annonce des fichiers mp3 ou wav. Or le navigateur enregistre en webm ou en mp4 (étape 2). Personne
   ne l'a encore essayé avec un jeton Albert.
 - **Mistral sert Voxtral** par `POST /v1/audio/transcriptions`, sous la forme qu'attend l'adaptateur
-  `openai-compatible` d'Escouade : le fichier et le modèle en `multipart/form-data`, la clé en
-  `Authorization: Bearer`, le texte dans le champ `text` de la réponse
-  ([référence de Mistral](https://docs.mistral.ai/api/endpoint/audio/transcriptions)). Les noms de
-  modèle diffèrent d'une page à l'autre : `voxtral-mini-transcribe-3` et `voxtral-small-transcribe-3`
-  dans son [guide de transcription](https://docs.mistral.ai/studio/audio/speech-to-text/transcribe-files),
-  `voxtral-mini-latest` et `voxtral-mini-2507` dans sa référence.
+  `openai-compatible` d'Escouade. Son
+  [guide de transcription](https://docs.mistral.ai/studio/audio/speech-to-text/transcribe-files)
+  envoie le fichier et le modèle en formulaire (`multipart/form-data`). Sa
+  [référence](https://docs.mistral.ai/api/endpoint/audio/transcriptions) demande la clé en
+  `Authorization: Bearer` et rend le texte dans le champ `text` de la réponse. Les noms de modèle
+  diffèrent d'une page à l'autre : `voxtral-mini-transcribe-3` et `voxtral-small-transcribe-3` dans
+  le guide, `voxtral-mini-latest` et `voxtral-mini-2507` dans la référence.
 - **L'adresse européenne de Mistral** (`https://api.eu.mistral.ai/v1`) traite les requêtes dans des
-  centres de données de pays de l'UE et de l'AELE, d'après Mistral
-  ([inférence régionale](https://docs.mistral.ai/inference/regional-inference)). Les modèles servis
-  y varient selon la région, et la page ne dit pas si la transcription y est servie. L'API Files n'y
+  centres de données de pays de l'UE et de l'AELE (Suisse, Norvège, Islande, Liechtenstein), d'après
+  Mistral ([inférence régionale](https://docs.mistral.ai/inference/regional-inference)). Escouade la
+  range dans l'Union européenne, et `MODELES_EN_UE=exige` l'admet. La décision du 7 décembre 2026
+  (#589) dit « jamais servi hors d'Europe » ; le nom de la variable dit « Union européenne ». Les
+  modèles servis y varient selon la région, et la page ne dit pas si la transcription y est servie. L'API Files n'y
   est pas, mais Escouade ne s'en sert pas : l'enregistrement part dans la requête elle-même. Les
   données du compte (clés, facturation) peuvent être traitées ailleurs. La conservation nulle des
   requêtes se règle à part, auprès de Mistral. Cette adresse coûte 1,1 fois le prix courant.
@@ -1474,8 +1478,9 @@ Ce qui manque avant de les poser :
 2. **Une clé Mistral dédiée**, révocable à part.
 3. **Le nom du modèle.** Avec cette clé, lisez la liste `https://api.eu.mistral.ai/v1/models` : elle
    dit si Voxtral est servi à l'adresse européenne, et sous quel nom.
-4. **Un essai des formats** que les navigateurs enregistrent (webm, mp4) : les pages de Mistral
-   lues ne les listent pas pour la transcription d'un fichier.
+4. **Un essai des formats** que les navigateurs enregistrent (webm, mp4) : la page
+   [Audio formats](https://docs.mistral.ai/studio/audio/specs-and-limits/audio-formats) de Mistral
+   laisse vide la case des formats de la transcription d'un fichier.
 
 Voxtral existe aussi en poids ouverts, par exemple
 [Voxtral Mini 3B](https://huggingface.co/mistralai/Voxtral-Mini-3B-2507), sous licence Apache 2.0.
