@@ -63,6 +63,11 @@
  * texte comparé à un texte et un profil illisible partent comme avant ; un tri sur des nombres écrits
  * en texte le dit, un tri sur des noms non, et le profil n'est lu que pour une comparaison ou un tri.
  *
+ * Puis une longue réponse d'API (#1753) : call_open_api dit, avant le texte coupé, la taille de la
+ * réponse entière, le nombre d'éléments d'une liste, et pour un objet ses champs simples de premier
+ * niveau (même écrits à la fin, comme `total_results`) et la taille de ses listes ; sans texte long
+ * ni objet imbriqué, et la clé de l'exploitant masquée comme dans le texte.
+ *
  * Puis la mention « Lu à la source » (#874, spec 29 §4) : l'écran ne lit la partie structurée qu'en
  * dernière ligne d'un résultat, collée à la fermeture de son enveloppe, seulement pour les outils de
  * l'application intégrée, et seulement pour un lien sur un site de l'application.
@@ -1224,6 +1229,46 @@ const MUTANTS: Mutant[] = [
     from: "exact sur une valeur écrite comme dans le tableau, virgule comprise (in ne prend que des valeurs sans virgule).",
     to: "exact ou in sur des valeurs écrites comme dans le tableau.",
     suites: [APPLICATION],
+  },
+  {
+    name: "une longue réponse d'API ne dit pas ce qui est coupé (#1753)",
+    group: "api",
+    file: OUTILS,
+    from: "          ...ceQuiEstCoupe(texte),\n",
+    to: "",
+    suites: [API],
+  },
+  {
+    name: "une liste coupée ne dit pas son nombre d'éléments (#1753)",
+    group: "api",
+    file: OUTILS,
+    from: "  if (Array.isArray(lue)) {\n    lignes.push(\n",
+    to: "  if (Array.isArray(lue)) {\n    lignes.concat(\n",
+    suites: [API],
+  },
+  {
+    name: "le résumé de ce qui est coupé reprend la clé de l'exploitant (#1753)",
+    group: "api",
+    file: OUTILS,
+    from: "          ...ceQuiEstCoupe(texte),\n",
+    to: "          ...ceQuiEstCoupe(brut),\n",
+    suites: [CLES],
+  },
+  {
+    name: "un long texte de champ entre dans le résumé de ce qui est coupé (#1753)",
+    group: "api",
+    file: OUTILS,
+    from: "    if (ecrite.length > VALEUR_DU_RESUME_MAX) continue;\n",
+    to: "",
+    suites: [API],
+  },
+  {
+    name: "un objet imbriqué entre dans le résumé de ce qui est coupé (#1753)",
+    group: "api",
+    file: OUTILS,
+    from: '      typeof valeur !== "string"\n    )\n      continue;\n',
+    to: '      typeof valeur !== "string"\n    ) {\n    }\n',
+    suites: [API],
   },
 ];
 

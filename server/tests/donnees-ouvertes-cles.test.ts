@@ -515,6 +515,19 @@ describe("call_open_api : la clé part dans l'en-tête, vers l'hôte écrit dans
     }
   });
 
+  test("une longue réponse qui reprend la clé : le résumé de ce qui est coupé la masque aussi (#1753)", async () => {
+    process.env[SIRENE] = CLE;
+    reponses[INSEE] = () => json({ echo: CLE, donnees: "x".repeat(30_000) });
+    const r = await appel("call_open_api", {
+      api: ID_SIRENE,
+      path: "/siren/130025265",
+    });
+    expect(r.text).toContain(
+      'Ses champs de premier niveau, lus dans la réponse entière : echo : "[clé de l\'exploitant, masquée]".',
+    );
+    sansLaCle(r);
+  });
+
   test("une redirection n'est pas suivie : la clé ne part pas vers une seconde adresse", async () => {
     process.env[SIRENE] = CLE;
     reponses[INSEE] = () =>
