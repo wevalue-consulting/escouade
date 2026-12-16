@@ -4021,8 +4021,10 @@ vous lui parlez : une tâche programmée lancée sans vous ne l'ouvre pas.
   ou, plus rarement, un texte visible ne pas l'être (par exemple après une balise de fermeture
   écrite `</span/…>`, ou dans une formule mathématique). Un courriel dont la date est écrite dans
   une forme que la messagerie ne sait pas lire (par exemple `14/12/2026 10h00`) est lu sans date,
-  comme dans une recherche : il ne passe plus pour un courriel reçu à l'instant (#1713). Il nomme
-  et numérote les pièces
+  comme dans une recherche : il ne passe plus pour un courriel reçu à l'instant (#1713). Pour une
+  réponse, il sait à quel courriel elle répond, et, si ce courriel est dans le même dossier, il en
+  connaît la date, l'expéditeur et l'objet : de deux courriels au même objet, il cite celui que la
+  réponse vise (#1714). Il nomme et numérote les pièces
   jointes, et peut lire le texte de l'une d'elles si c'est un PDF ou un fichier texte : quand vous le
   lui demandez, mais aussi de lui-même, sans vous demander de valider, puisque c'est une lecture.
   La lecture se fait sur le serveur d'Escouade, et la pièce jointe n'est envoyée nulle part. Un PDF
