@@ -2858,7 +2858,12 @@ function ceQuiEstCoupe(texte: string): string[] {
       typeof valeur !== "string"
     )
       continue;
-    const ecrite = JSON.stringify(valeur);
+    // Un texte passe par le filtre de `ligne` (U+202E, U+200B, U+2028… retirés), sans être coupé.
+    const ecrite = JSON.stringify(
+      typeof valeur === "string"
+        ? (ligne(valeur, Number.MAX_SAFE_INTEGER) ?? "")
+        : valeur,
+    );
     if (ecrite.length > VALEUR_DU_RESUME_MAX) continue;
     if (simples.length < CHAMPS_DU_RESUME_MAX)
       simples.push(`${cle} : ${ecrite}`);
@@ -2936,7 +2941,9 @@ async function appelerApi(
     texte.length > TEXTE_DU_FICHIER_MAX
       ? [
           "Elle est longue : seul son début tient ici. Demander moins, avec les paramètres de pagination ou de filtre de l'API (get_api_doc).",
-          ...ceQuiEstCoupe(texte),
+          ...ceQuiEstCoupe(texte).map((l) =>
+            cle ? sansLesCles(l, cle.entetes) : l,
+          ),
         ]
       : [];
   return rendu(

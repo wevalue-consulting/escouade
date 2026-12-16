@@ -69,7 +69,10 @@
  * Puis une longue réponse d'API (#1753) : call_open_api dit, avant le texte coupé, la taille de la
  * réponse entière, le nombre d'éléments d'une liste, et pour un objet ses champs simples de premier
  * niveau (même écrits à la fin, comme `total_results`) et la taille de ses listes ; sans texte long
- * ni objet imbriqué, et la clé de l'exploitant masquée comme dans le texte.
+ * ni objet imbriqué ni caractère invisible, et la clé de l'exploitant masquée comme dans le texte.
+ * La clé que la réponse écrit en échappements JSON (`\uXXXX`, chiffres en minuscules ou en
+ * majuscules, ou un échappement court) est masquée dans le texte comme en clair, et jamais un texte
+ * d'une autre casse.
  *
  * Puis la mention « Lu à la source » (#874, spec 29 §4) : l'écran ne lit la partie structurée qu'en
  * dernière ligne d'un résultat, collée à la fermeture de son enveloppe, seulement pour les outils de
@@ -1285,7 +1288,7 @@ const MUTANTS: Mutant[] = [
     name: "une longue réponse d'API ne dit pas ce qui est coupé (#1753)",
     group: "api",
     file: OUTILS,
-    from: "          ...ceQuiEstCoupe(texte),\n",
+    from: "          ...ceQuiEstCoupe(texte).map((l) =>\n            cle ? sansLesCles(l, cle.entetes) : l,\n          ),\n",
     to: "",
     suites: [API],
   },
@@ -1298,10 +1301,10 @@ const MUTANTS: Mutant[] = [
     suites: [API],
   },
   {
-    name: "le résumé de ce qui est coupé reprend la clé de l'exploitant (#1753)",
+    name: "le résumé de ce qui est coupé se lit avant le masquage, et ses lignes ne sont pas masquées (#1753)",
     group: "api",
     file: OUTILS,
-    from: "          ...ceQuiEstCoupe(texte),\n",
+    from: "          ...ceQuiEstCoupe(texte).map((l) =>\n            cle ? sansLesCles(l, cle.entetes) : l,\n          ),\n",
     to: "          ...ceQuiEstCoupe(brut),\n",
     suites: [CLES],
   },
@@ -1320,6 +1323,46 @@ const MUTANTS: Mutant[] = [
     from: '      typeof valeur !== "string"\n    )\n      continue;\n',
     to: '      typeof valeur !== "string"\n    ) {\n    }\n',
     suites: [API],
+  },
+  {
+    name: "un texte de champ garde ses caractères invisibles dans le résumé (#1753)",
+    group: "api",
+    file: OUTILS,
+    from: '        ? (ligne(valeur, Number.MAX_SAFE_INTEGER) ?? "")\n',
+    to: "        ? valeur\n",
+    suites: [API],
+  },
+  {
+    name: "une clé renvoyée en échappements uXXXX reste en clair dans la réponse (#1753)",
+    group: "cles",
+    file: SORTIE_CLES,
+    from: "      sortie = sortie.replace(cleSousToutesSesFormes(valeur), CLE_MASQUEE);\n",
+    to: "",
+    suites: [CLES],
+  },
+  {
+    name: "une clé échappée en chiffres hexadécimaux majuscules n'est pas masquée (#1753)",
+    group: "cles",
+    file: SORTIE_CLES,
+    from: "        .map((c) => (/[a-f]/.test(c) ? ",
+    to: "        .map((c) => (/[^\\s\\S]/.test(c) ? ",
+    suites: [CLES],
+  },
+  {
+    name: "une clé écrite par un échappement court (barre, guillemet, barre inverse) n'est pas masquée (#1753)",
+    group: "cles",
+    file: SORTIE_CLES,
+    from: "    if (courte) formes.push(courte);\n",
+    to: "",
+    suites: [CLES],
+  },
+  {
+    name: "le masquage de la clé prend aussi un texte d'une autre casse (#1753)",
+    group: "cles",
+    file: SORTIE_CLES,
+    from: '  return new RegExp(motif, "g");\n',
+    to: '  return new RegExp(motif, "gi");\n',
+    suites: [CLES],
   },
 ];
 

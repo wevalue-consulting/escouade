@@ -551,6 +551,20 @@ describe("call_open_api : une longue réponse dit ce qui est coupé (#1753)", ()
     expect(r.text).not.toContain("meta :");
   });
 
+  test("un texte de champ écrit en échappements perd ses caractères invisibles dans le résumé", async () => {
+    reponseApi = () =>
+      new Response(
+        `{"nom":"a\\u202eb\\u200bc\\u2028d","donnees":"${"x".repeat(30_000)}"}`,
+        { headers: { "content-type": "application/json" } },
+      );
+    const r = await appelle();
+    expect(r.text).toContain(
+      'Ses champs de premier niveau, lus dans la réponse entière : nom : "abc d".',
+    );
+    for (const invisible of [0x202e, 0x200b, 0x2028])
+      expect(r.text).not.toContain(String.fromCharCode(invisible));
+  });
+
   test("une réponse courte, ou longue mais pas du JSON, reste sans résumé", async () => {
     reponseApi = () => json(COMMUNES_DU_NORD.slice(0, 3));
     const courte = await appelle();

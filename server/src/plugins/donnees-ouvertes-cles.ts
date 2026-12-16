@@ -132,9 +132,41 @@ export function documentationDuPortail(
 /** Ce qui remplace une clé dans la réponse d'une API. */
 export const CLE_MASQUEE = "[clé de l'exploitant, masquée]";
 
+/** Les échappements courts du JSON, pour les caractères qui en ont un. */
+const ECHAPPEMENTS_COURTS: Readonly<Record<string, string>> = Object.freeze({
+  '"': '\\\\"',
+  "\\": "\\\\\\\\",
+  "/": "\\\\/",
+});
+
+/**
+ * La clé telle qu'un texte JSON peut l'écrire (#1753) : chaque caractère en clair, en `\uXXXX`
+ * (chiffres hexadécimaux en minuscules ou en majuscules), ou par son échappement court (`\/`, `\"`,
+ * `\\`). `JSON.parse` décode toutes ces formes en la clé.
+ */
+function cleSousToutesSesFormes(cle: string): RegExp {
+  let motif = "";
+  for (const caractere of cle) {
+    const formes = [caractere.replace(/[.*+?^${}()|[\]\\/-]/g, "\\$&")];
+    const code = caractere.codePointAt(0) ?? 0;
+    if (code <= 0xffff) {
+      const hex = [...code.toString(16).padStart(4, "0")]
+        .map((c) => (/[a-f]/.test(c) ? `[${c}${c.toUpperCase()}]` : c))
+        .join("");
+      formes.push(`\\\\u${hex}`);
+    }
+    const courte = ECHAPPEMENTS_COURTS[caractere];
+    if (courte) formes.push(courte);
+    motif += `(?:${formes.join("|")})`;
+  }
+  return new RegExp(motif, "g");
+}
+
 /**
  * `texte` sans la valeur d'aucune des clés jointes : une API qui répéterait sa clé dans sa réponse
  * (un message d'erreur qui cite l'en-tête reçu) ne la fait lire ni au modèle, ni à la conversation.
+ * La clé écrite en échappements JSON (`c…`) est masquée aussi (#1753) : `JSON.parse` la rendrait
+ * en clair.
  */
 export function sansLesCles(
   texte: string,
@@ -142,7 +174,10 @@ export function sansLesCles(
 ): string {
   let sortie = texte;
   for (const valeur of Object.values(entetes))
-    if (valeur) sortie = sortie.split(valeur).join(CLE_MASQUEE);
+    if (valeur) {
+      sortie = sortie.split(valeur).join(CLE_MASQUEE);
+      sortie = sortie.replace(cleSousToutesSesFormes(valeur), CLE_MASQUEE);
+    }
   return sortie;
 }
 

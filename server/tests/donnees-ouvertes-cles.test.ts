@@ -29,8 +29,10 @@ import {
 import {
   APIS_A_CLE,
   apiACleDeLaFiche,
+  CLE_MASQUEE,
   cleDe,
   enteteDeCle,
+  sansLesCles,
   VARIABLES_DES_CLES,
 } from "../src/plugins/donnees-ouvertes-cles";
 
@@ -318,6 +320,16 @@ const porteursDeLaCle = () =>
     return false;
   });
 
+/** La clé écrite tout entière en échappements JSON `\uXXXX`, chiffres en minuscules ou en majuscules. */
+function echappee(cle: string, majuscules: boolean): string {
+  return [...cle]
+    .map((c) => {
+      const hex = (c.codePointAt(0) ?? 0).toString(16).padStart(4, "0");
+      return `\\u${majuscules ? hex.toUpperCase() : hex}`;
+    })
+    .join("");
+}
+
 function sansLaCle(r: unknown) {
   expect(JSON.stringify(r)).not.toContain(CLE);
   expect(journal.join("\n")).not.toContain(CLE);
@@ -526,6 +538,59 @@ describe("call_open_api : la clé part dans l'en-tête, vers l'hôte écrit dans
       'Ses champs de premier niveau, lus dans la réponse entière : echo : "[clé de l\'exploitant, masquée]".',
     );
     sansLaCle(r);
+  });
+
+  test("une clé renvoyée en échappements JSON (\\uXXXX) est masquée dans le texte, en valeur comme en nom de champ (#1753)", async () => {
+    process.env[SIRENE] = CLE;
+    for (const majuscules of [false, true]) {
+      oublierLesAppelsAuxApi();
+      const forme = echappee(CLE, majuscules);
+      reponses[INSEE] = () =>
+        new Response(`{"echo":"${forme}","${forme}":1}`, {
+          headers: { "content-type": "application/json" },
+        });
+      const r = await appel("call_open_api", {
+        api: ID_SIRENE,
+        path: "/siren/130025265",
+      });
+      expect(r.text).not.toContain(forme);
+      expect(r.text).toContain(`{"echo":"${CLE_MASQUEE}","${CLE_MASQUEE}":1}`);
+      expect(r.text).toContain("la clé de l'exploitant qu'elle reprenait");
+      sansLaCle(r);
+    }
+  });
+
+  test("le résumé d'une longue réponse ne décode pas en clair une clé échappée, en valeur ou en nom de champ (#1753)", async () => {
+    process.env[SIRENE] = CLE;
+    const forme = echappee(CLE, false);
+    reponses[INSEE] = () =>
+      new Response(
+        `{"echo":"${forme}","${forme}":7,"donnees":"${"x".repeat(30_000)}"}`,
+        { headers: { "content-type": "application/json" } },
+      );
+    const r = await appel("call_open_api", {
+      api: ID_SIRENE,
+      path: "/siren/130025265",
+    });
+    expect(r.text).toContain(
+      `Ses champs de premier niveau, lus dans la réponse entière : echo : "${CLE_MASQUEE}" ; ${CLE_MASQUEE} : 7.`,
+    );
+    expect(r.text).not.toContain(forme);
+    sansLaCle(r);
+  });
+
+  test("sansLesCles : les échappements courts et mêlés d'une clé, jamais un texte d'une autre casse (#1753)", () => {
+    const entetes = { "x-cle": 'ab/c"d\\e' };
+    for (const forme of [
+      'ab/c"d\\e',
+      'ab\\/c\\"d\\\\e',
+      "\\u0061b\\u002Fc\\u0022d\\u005ce",
+      "\\u0061\\u0062\\u002f\\u0063\\u0022\\u0064\\u005C\\u0065",
+    ])
+      expect(sansLesCles(`avant ${forme} après`, entetes)).toBe(
+        `avant ${CLE_MASQUEE} après`,
+      );
+    expect(sansLesCles('AB/C"D\\E', entetes)).toBe('AB/C"D\\E');
   });
 
   test("une redirection n'est pas suivie : la clé ne part pas vers une seconde adresse", async () => {
