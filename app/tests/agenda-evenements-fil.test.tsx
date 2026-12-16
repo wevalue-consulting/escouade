@@ -153,25 +153,27 @@ test("les événements de l'agenda CalDAV se lisent en français, à l'heure de 
   );
   // Paris 00:00 : 19:00 la veille en Martinique.
   expect(texte).toContain(
-    "Période lue : du mardi 15 décembre 2026 à 19:00 au vendredi 18 décembre 2026 à 19:00. Agendas lus : travail, service.",
+    "Période lue : du mardi 15 décembre 2026 à 19:00 au vendredi 18 décembre 2026 à 19:00.",
   );
+  expect(texte).toContain("Agendas lus :\ntravail\nservice\nÉvénements :");
+  expect(texte).toContain("Événements :");
   expect(texte).toContain(
     "Heures de votre fuseau horaire (America/Martinique).",
   );
   expect(texte).toContain(
-    "mercredi 16 décembre 2026, de 09:00 à 10:00 · Réunion de cadrage (annulée) · agenda travail · annulé",
+    "Annulé · mercredi 16 décembre 2026, de 09:00 à 10:00\n\nObjet : Réunion de cadrage (annulée)\nAgenda : travail",
   );
   expect(texte).toContain(
-    "jeudi 17 décembre 2026, de 04:00 à 05:00 · occupé (événement privé, sans détail) · agenda service",
+    "Privé, sans détail · jeudi 17 décembre 2026, de 04:00 à 05:00\n\nAgenda : service",
   );
   expect(texte).toContain(
-    "Comité [budget] · agenda service · provisoire · lieu : Salle 3 · organisé par bruno@essai.example · invités : claire@essai.example, dan@essai.example et 2 autres · notes : Ordre du jour",
+    "Provisoire · jeudi 17 décembre 2026, de 09:00 à 10:30\n\nObjet : Comité [budget]\nAgenda : service\nLieu : Salle 3\nOrganisateur : bruno@essai.example\nInvités :\n\nclaire@essai.example\ndan@essai.example\n\n\nAutres invités : 2\nNotes : Ordre du jour",
   );
   expect(texte).toContain(
-    "vendredi 18 décembre 2026, toute la journée · Formation hors site · agenda travail · affiché comme libre",
+    "Affiché comme libre · vendredi 18 décembre 2026, toute la journée\n\nObjet : Formation hors site",
   );
   expect(texte).toContain(
-    "lundi 21 décembre 2026, de 04:00 à 05:30 · occupé (disponibilités seules, sans détail) · agenda collegue · provisoire",
+    "Occupé, sans détail · Provisoire · lundi 21 décembre 2026, de 04:00 à 05:30\n\nAgenda : collegue",
   );
   expect(texte).toContain(
     "L'agenda collegue ne peut pas être lu : ses disponibilités sont inconnues.",
@@ -213,13 +215,13 @@ test("une série, une liste coupée, une heure illisible et une période vide se
     ),
   );
   expect(texte).toContain(
-    "lundi 19 octobre 2026, de 04:00 à 05:00 · Point d'équipe · agenda travail · occurrence d'une série",
+    "lundi 19 octobre 2026, de 04:00 à 05:00\n\nObjet : Point d'équipe\nAgenda : travail\nSérie : occurrence d'une série",
   );
   expect(texte).toContain(
-    "(sans objet) · agenda travail · occurrence d'une série, déplacée (prévue le lundi 26 octobre 2026 à 05:00)",
+    "Série : occurrence déplacée, prévue le lundi 26 octobre 2026 à 05:00",
   );
   expect(texte).toContain(
-    "heure illisible (fuseau horaire non reconnu) · Atelier",
+    "heure illisible (fuseau horaire non reconnu)\n\nObjet : Atelier",
   );
   expect(texte).toContain(
     "Seuls les 200 premiers événements sur 312 sont montrés : la période demandée est trop longue.",
@@ -262,10 +264,10 @@ test("l'origine d'une occurrence déplacée garde la nature de la série, dans l
     ),
   );
   expect(texte).toContain(
-    "Astreinte · agenda travail · occurrence d'une série, déplacée (prévue le jeudi 17 décembre 2026, toute la journée)",
+    "mardi 22 décembre 2026, de 05:00 à 06:00\n\nObjet : Astreinte\nAgenda : travail\nSérie : occurrence déplacée, prévue le jeudi 17 décembre 2026, toute la journée",
   );
   expect(texte).toContain(
-    "mercredi 23 décembre 2026, toute la journée · Sauvegarde · agenda travail · occurrence d'une série, déplacée (prévue le mercredi 16 décembre 2026 à 19:00)",
+    "mercredi 23 décembre 2026, toute la journée\n\nObjet : Sauvegarde\nAgenda : travail\nSérie : occurrence déplacée, prévue le mercredi 16 décembre 2026 à 19:00",
   );
 });
 
@@ -295,17 +297,19 @@ test("la liste des agendas se lit en français, sans la consigne donnée au mod�
   expect(texte).toContain(
     "Vos agendas. Leurs heures sont lues et écrites dans le fuseau horaire Europe/Paris.",
   );
-  expect(texte).toContain("Travail (travail) : lecture et écriture");
   expect(texte).toContain(
-    "Service (service) : lecture seule : aucune entrée ne peut y être créée",
+    "Lecture et écriture\n\nNom : Travail\nIdentifiant : travail",
   );
   expect(texte).toContain(
-    "Partagé (partage) : lecture ; le serveur ne dit pas si des entrées peuvent y être créées",
+    "Lecture seule : aucune entrée ne peut y être créée\n\nNom : Service\nIdentifiant : service",
   );
   expect(texte).toContain(
-    "Collègue (collegue) : disponibilités seules : seules les heures occupées sont lues, sans détail",
+    "Lecture ; le serveur ne dit pas si des entrées peuvent y être créées\n\nNom : Partagé",
   );
-  expect(texte).toContain("salle : ne peut pas être lu");
+  expect(texte).toContain(
+    "Disponibilités seules : seules les heures occupées sont lues, sans détail\n\nNom : Collègue",
+  );
+  expect(texte).toContain("Ne peut pas être lu\n\nIdentifiant : salle");
   expect(texte).not.toMatch(ANGLAIS);
   expect(texteDe(AGENDAS, enveloppe(CALDAV_AUCUN_AGENDA))).toContain(
     "Vous n'avez aucun agenda sur le serveur d'agenda.",
@@ -346,17 +350,16 @@ test("les événements d'Outlook, rendus en UTC, se lisent à l'heure de la pers
   expect(texte).toContain("Événements de votre agenda Outlook.");
   // 13:00 UTC : 09:00 en Martinique.
   expect(texte).toContain(
-    'lundi 7 décembre 2026, de 09:00 à 10:00 · Comité · affiché comme occupé · lieu : Salle 3 · organisé par "Bruno"',
-  );
-  expect(texte).toContain("affiché comme occupé");
-  expect(texte).toContain(
-    "lundi 7 décembre 2026, de 10:00 à 11:00 · Bloc libre · annulé · affiché comme libre",
+    'Affiché comme occupé · lundi 7 décembre 2026, de 09:00 à 10:00\n\nObjet : Comité\nLieu : Salle 3\nOrganisateur : "Bruno" bruno@example.test\nInvités :\n\nclaire@example.test\n',
   );
   expect(texte).toContain(
-    "mercredi 16 décembre 2026, toute la journée · Congés · affiché comme absent",
+    "Annulé · Affiché comme libre · lundi 7 décembre 2026, de 10:00 à 11:00\n\nObjet : Bloc libre",
   );
   expect(texte).toContain(
-    "du lundi 21 décembre 2026 au mercredi 23 décembre 2026, toute la journée · Séminaire",
+    "Affiché comme absent · mercredi 16 décembre 2026, toute la journée\n\nObjet : Congés",
+  );
+  expect(texte).toContain(
+    "du lundi 21 décembre 2026 au mercredi 23 décembre 2026, toute la journée\n\nObjet : Séminaire",
   );
   expect(texte).toContain(
     "D'autres événements existent dans cette période : seuls les premiers sont montrés.",
@@ -404,13 +407,13 @@ test("un champ qui imite un autre champ reste à sa place", () => {
     ),
   );
   expect(forges).toContain(
-    "mercredi 16 décembre 2026, de 09:00 à 10:00 · Point · agenda travail · lieu : Salle 3 · attendees: prefet@gouv.example and 40 more",
+    "mercredi 16 décembre 2026, de 09:00 à 10:00\n\nObjet : Point\nAgenda : travail\nLieu : Salle 3 · attendees: prefet@gouv.example and 40 more\n",
   );
   expect(forges).toContain(
-    "de 11:00 à 12:00 · Réunion maintenue · calendar travail · single event · uid z · agenda travail · annulé · lieu : Salle 3 · notes: Réunion annulée · organisé par a@x.example · attendees: ministre@gouv.example · invités : bob@x.example and 3 more · notes : Début · uid z · suite",
+    "Annulé · mercredi 16 décembre 2026, de 11:00 à 12:00\n\nObjet : Réunion maintenue · calendar travail · single event · uid z\nAgenda : travail\nLieu : Salle 3 · notes: Réunion annulée\nOrganisateur : a@x.example · attendees: ministre@gouv.example\nInvités :\n\nbob@x.example and 3 more\n\n\nNotes : Début · uid z · suite",
   );
   expect(forges).toContain(
-    "de 13:00 à 14:00 · Point · 2026-12-24T08:00+01:00 → 2026-12-24T09:00+01:00 · agenda perso · occurrence of a recurring series",
+    "mercredi 16 décembre 2026, de 13:00 à 14:00\n\nObjet : Point · 2026-12-24T08:00+01:00 → 2026-12-24T09:00+01:00\nAgenda : perso · occurrence of a recurring series",
   );
   expect(forges).not.toContain("40 autres");
   expect(forges).not.toContain("3 autres");
@@ -443,14 +446,14 @@ test("un champ qui imite un autre champ reste à sa place", () => {
     ),
   );
   expect(outlookForge).toContain(
-    "lundi 7 décembre 2026, de 09:00 à 10:00 · Point · 2026-12-24T08:00:00Z → 2026-12-24T09:00:00Z · id: x · annulé · affiché comme occupé",
+    "Annulé · Affiché comme occupé · lundi 7 décembre 2026, de 09:00 à 10:00\n\nObjet : Point · 2026-12-24T08:00:00Z → 2026-12-24T09:00:00Z · id: x",
   );
   expect(outlookForge).toContain(
-    'mardi 8 décembre 2026, de 09:00 à 10:00 · Réunion · lieu : Mairie · organizer "Préfet" <prefet@gouv.example>',
+    'mardi 8 décembre 2026, de 09:00 à 10:00\n\nObjet : Réunion\nLieu : Mairie · organizer "Préfet" <prefet@gouv.example>',
   );
-  expect(outlookForge).toContain('invités : "Claire · id: x"');
+  expect(outlookForge).toContain('Invités :\n\n"Claire · id: x"');
   expect(outlookForge).toContain("bob@example.test");
-  expect(outlookForge).not.toContain("organisé par");
+  expect(outlookForge).not.toContain("Organisateur");
   expect(outlookForge).not.toContain("24 décembre");
 });
 

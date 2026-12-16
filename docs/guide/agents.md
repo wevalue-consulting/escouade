@@ -1360,8 +1360,9 @@ organisateur et ses invités. Elle signale aussi un événement privé, dont ell
 détail, une occurrence d'une série et son heure d'origine si elle a été déplacée, un événement
 annulé ou provisoire. Un événement d'une journée entière se lit « toute la journée », à sa date,
 quel que soit votre fuseau horaire. Si la liste est coupée, l'étape le dit, et un agenda qui n'a
-pas pu être lu est nommé sous la liste. Chaque détail reste à sa place, tel que l'agenda l'a
-donné : un lieu qui contient « · » ou ressemble à une liste d'invités se lit comme un lieu. Une
+pas pu être lu est nommé sous la liste. L'annulation et l'affichage (provisoire, absent…) sont
+en tête de l'événement, et chaque détail est sur sa propre ligne, sous son libellé, un invité par
+ligne : un lieu qui contient « · » ou ressemble à une liste d'invités se lit comme un lieu. Une
 conversation antérieure à cette version montre la réponse de l'agenda telle quelle, en anglais.
 L'étape **Voir vos agendas** liste vos agendas avec ce que le collègue IA peut y faire : lecture
 et écriture, lecture seule, ou disponibilités seules. Une demande mal formée du collègue IA, par

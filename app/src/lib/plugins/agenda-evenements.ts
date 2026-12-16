@@ -95,18 +95,64 @@ function momentDit(m: MomentAgenda): string | undefined {
   return fin ? plage(debut, fin) : undefined;
 }
 
+/** Les étiquettes en tête d'un événement : écrites par le fil, jamais par un tiers. */
 const AFFICHAGES: Record<AffichageAgenda, string> = {
-  free: "affiché comme libre",
-  tentative: "provisoire",
-  busy: "affiché comme occupé",
-  oof: "affiché comme absent",
-  workingElsewhere: "affiché comme travaillant ailleurs",
-  unknown: "affichage inconnu",
-  unavailable: "indisponible",
+  free: "Affiché comme libre",
+  tentative: "Provisoire",
+  busy: "Affiché comme occupé",
+  oof: "Affiché comme absent",
+  workingElsewhere: "Affiché comme travaillant ailleurs",
+  unknown: "Affichage inconnu",
+  unavailable: "Indisponible",
 };
 
-/** Un événement, ses champs chacun à sa place. */
-function evenementDit(e: EvenementAgenda): string | undefined {
+/** Une valeur sur une seule ligne : un saut de ligne n'ouvre pas d'élément à elle. */
+const surUneLigne = (valeur: string) => valeur.replace(/\s*[\r\n]+\s*/g, " ");
+
+/**
+ * Un élément d'une liste du fil, en Markdown : sa tête, écrite par le fil, puis ses détails, un par
+ * ligne, chacun sous son libellé en gras (revues de la PR 1630). Une valeur écrite par un tiers
+ * reste dans son seul élément : elle n'y est jamais mise bout à bout avec un autre champ, ni avec
+ * un texte du fil. Une liste de valeurs (des invités) donne un sous-élément par valeur, jamais une
+ * jonction par virgules qu'une valeur pourrait imiter. Un lieu « Salle 3 · organisé par … · annulé »
+ * se lit donc sous « Lieu », et un invité « bob@x.example, et 40 autres » reste un seul invité.
+ *
+ * #1665 : à réutiliser pour les créneaux libres. Une valeur absente ou une liste vide est sautée.
+ */
+export function elementDetaille(
+  tete: string,
+  details: readonly (readonly [
+    libelle: string,
+    valeur: string | readonly string[] | undefined,
+  ])[],
+): string {
+  return [
+    `- ${tete}`,
+    ...details.flatMap(([libelle, valeur]) => {
+      if (valeur === undefined || valeur.length === 0) return [];
+      if (typeof valeur === "string")
+        return [`  - **${libelle}** : ${surUneLigne(valeur)}`];
+      return [
+        `  - **${libelle}** :`,
+        ...valeur.map((v) => `    - ${surUneLigne(v)}`),
+      ];
+    }),
+  ].join("\n");
+}
+
+/**
+ * Ce que le Markdown d'une valeur CalDAV mettrait en forme et que le connecteur n'échappe pas
+ * (`markdown-link.ts` laisse `*`, `_` et `~`) : un objet `**Annulé**` ne prend pas le style des
+ * étiquettes de tête. Les valeurs d'Outlook ne passent pas ici : un objet y est un lien du
+ * connecteur, et une adresse un lien automatique, que l'échappement casserait.
+ */
+const sansMiseEnForme = (valeur: string) => valeur.replace(/[*_~]/g, "\\$&");
+
+/** Un événement : son moment et ses étiquettes en tête, puis ses détails. */
+function evenementDit(
+  e: EvenementAgenda,
+  echapper: (valeur: string) => string,
+): string | undefined {
   const quand = e.heureIllisible
     ? "heure illisible (fuseau horaire non reconnu)"
     : momentDit(e);
@@ -116,32 +162,30 @@ function evenementDit(e: EvenementAgenda): string | undefined {
     if (e.deplaceDe) {
       const origine = momentDit(e.deplaceDe);
       if (!origine) return;
-      serie = `occurrence d'une série, déplacée (prévue le ${origine})`;
+      serie = `occurrence déplacée, prévue le ${origine}`;
     } else serie = "occurrence d'une série";
   }
-  const invites = e.invites
-    ? `invités : ${e.invites.join(", ")}${e.invitesEnPlus ? ` et ${e.invitesEnPlus} autres` : ""}`
-    : e.invitesEnPlus
-      ? `${e.invitesEnPlus} invités`
-      : undefined;
-  return [
-    `- ${quand}`,
-    e.occupeSansDetail
-      ? "occupé (disponibilités seules, sans détail)"
-      : e.prive
-        ? "occupé (événement privé, sans détail)"
-        : (e.objet ?? "(sans objet)"),
-    e.agenda ? `agenda ${e.agenda}` : undefined,
-    serie,
-    e.annule ? "annulé" : undefined,
+  const etiquettes = [
+    e.annule ? "Annulé" : undefined,
+    e.prive ? "Privé, sans détail" : undefined,
+    e.occupeSansDetail ? "Occupé, sans détail" : undefined,
     e.affichage ? AFFICHAGES[e.affichage] : undefined,
-    e.lieu ? `lieu : ${e.lieu}` : undefined,
-    e.organisateur ? `organisé par ${e.organisateur}` : undefined,
-    invites,
-    e.notes ? `notes : ${e.notes}` : undefined,
-  ]
-    .filter((partie): partie is string => !!partie)
-    .join(SEPARATEUR);
+  ].filter((x): x is string => !!x);
+  const valeur = (v: string | undefined) => (v ? echapper(v) : undefined);
+  return elementDetaille(
+    [...etiquettes.map((x) => `**${x}**`), quand].join(SEPARATEUR),
+    [
+      ["Objet", valeur(e.objet)],
+      ["Agenda", valeur(e.agenda)],
+      ["Série", serie],
+      ["Lieu", valeur(e.lieu)],
+      ["Organisateur", valeur(e.organisateur)],
+      ["Invités", e.invites?.map(echapper)],
+      // Écrit par le fil, dans son propre détail : jamais à la suite d'une valeur.
+      ["Autres invités", e.invitesEnPlus ? String(e.invitesEnPlus) : undefined],
+      ["Notes", valeur(e.notes)],
+    ],
+  );
 }
 
 const MANQUES: Record<ManqueAgenda["cause"], (agenda: string) => string> = {
@@ -159,14 +203,25 @@ function evenementsDits(
   outlook: boolean,
 ): string | undefined {
   let tete: string;
+  const echapper = outlook ? (v: string) => v : sansMiseEnForme;
   if (outlook)
     tete = `Événements de votre agenda Outlook. ${heuresDeLaPersonne()}`;
   else {
     const periode = lus.periode && momentDit(lus.periode);
     if (!periode || !lus.agendas) return;
-    tete = `Période lue : ${periode}. Agendas lus : ${lus.agendas.join(", ")}. ${heuresDeLaPersonne()}`;
+    // Les agendas lus, un par élément.
+    tete = [
+      `Période lue : ${periode}. ${heuresDeLaPersonne()}`,
+      "",
+      "Agendas lus :",
+      "",
+      ...lus.agendas.map((a) => `- ${surUneLigne(sansMiseEnForme(a))}`),
+      // Un paragraphe entre les deux listes, pour qu'elles ne se fondent pas en une seule.
+      "",
+      "Événements :",
+    ].join("\n");
   }
-  const dits = lus.liste.map(evenementDit);
+  const dits = lus.liste.map((e) => evenementDit(e, echapper));
   if (!dits.every((d): d is string => d !== undefined)) return;
   const notes = [
     ...(lus.coupe
@@ -179,7 +234,9 @@ function evenementsDits(
           "D'autres événements existent dans cette période : seuls les premiers sont montrés.",
         ]
       : []),
-    ...(lus.manques ?? []).map((m) => MANQUES[m.cause](m.agenda)),
+    ...(lus.manques ?? []).map((m) =>
+      MANQUES[m.cause](sansMiseEnForme(m.agenda)),
+    ),
   ];
   return [
     tete,
@@ -196,22 +253,24 @@ function evenementsDits(
 }
 
 const DROITS: Record<DroitsAgenda, string> = {
-  "lecture-ecriture": "lecture et écriture",
-  "lecture-seule": "lecture seule : aucune entrée ne peut y être créée",
+  "lecture-ecriture": "Lecture et écriture",
+  "lecture-seule": "Lecture seule : aucune entrée ne peut y être créée",
   lecture:
-    "lecture ; le serveur ne dit pas si des entrées peuvent y être créées",
+    "Lecture ; le serveur ne dit pas si des entrées peuvent y être créées",
   disponibilites:
-    "disponibilités seules : seules les heures occupées sont lues, sans détail",
-  aucun: "ne peut pas être lu",
+    "Disponibilités seules : seules les heures occupées sont lues, sans détail",
+  aucun: "Ne peut pas être lu",
 };
 
 function agendasDits(lus: AgendasLus): string {
   return [
     `Vos agendas. Leurs heures sont lues et écrites dans le fuseau horaire ${lus.zone}.`,
     "",
-    ...lus.liste.map(
-      (a) =>
-        `- ${a.nom && a.nom !== a.id ? `${a.nom} (${a.id})` : a.id} : ${DROITS[a.droits]}`,
+    ...lus.liste.map((a) =>
+      elementDetaille(`**${DROITS[a.droits]}**`, [
+        ["Nom", a.nom && sansMiseEnForme(a.nom)],
+        ["Identifiant", sansMiseEnForme(a.id)],
+      ]),
     ),
   ].join("\n");
 }
