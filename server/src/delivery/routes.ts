@@ -183,19 +183,29 @@ export function createDeliveryRoutes(deps: {
       );
     if (!(await deps.twilio.checkVerification(challenge.address, input.code)))
       throw new DeliveryRefusedError("The verification code was not approved.");
-    if (!(await deps.store.consumeChallenge(challenge.id, c.var.actor.id)))
-      throw new DeliveryRefusedError(
-        "This phone verification was already used.",
-      );
+    /*
+     * Escouade (#909, septième lot) : la vérification se dépense dans la transaction du lien, comme
+     * le code d'une messagerie. Un lien refusé, par le registre (503) ou par la base, ne la dépense
+     * plus ; avant, elle l'était juste avant le lien. Twilio Verify, lui, a déjà approuvé le code et
+     * ne le reprend pas : la personne recommence la vérification depuis le début.
+     */
     return c.json(
       {
-        binding: await deps.store.bind({
-          ...scope,
-          transport: "sms",
-          identity: challenge.address,
-          realm: deps.twilio.config.accountSid,
-          address: challenge.address,
-        }),
+        binding: await deps.store.bind(
+          {
+            ...scope,
+            transport: "sms",
+            identity: challenge.address,
+            realm: deps.twilio.config.accountSid,
+            address: challenge.address,
+          },
+          undefined,
+          {
+            id: challenge.id,
+            ownerUserId: c.var.actor.id,
+            refus: "This phone verification was already used.",
+          },
+        ),
       },
       201,
     );

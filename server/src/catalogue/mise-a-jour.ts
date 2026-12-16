@@ -55,7 +55,7 @@ import { HANDOFF_GRANT } from "../agents/handoff";
 import { COMPORTEMENTS_DE_FICHE } from "../approvals/regles-de-fiche";
 import { revokeTeamRulesWithin } from "../approvals/store";
 import type { ApprovalTransaction } from "../approvals/types";
-import { createAuditStore, recordAuditEvent } from "../audit";
+import { createAuditStore } from "../audit";
 import type { Database } from "../db/client";
 import {
   agentProfiles,
@@ -69,6 +69,7 @@ import { type CollegueLivre, catalogueInstalls } from "../db/schema/catalogue";
 import { currentEdition } from "../edition";
 import { catalogueEntry } from "../plugins/catalogue";
 import { isAlwaysOn } from "../plugins/personal-defaults";
+import { inscriptions } from "../trace-obligatoire";
 import type { Fiche } from "./fiches";
 import {
   CATALOGUE_GRANT,
@@ -1070,34 +1071,46 @@ export function createMiseAJour(
       collegues.push({ agentId, key: membre.key, name: membre.name });
     }
 
-    const audit = createAuditStore(transaction as unknown as Database);
-    for (const [agentId, note] of journal) {
-      const membre = differentiel.membres.find((m) => m.agentId === agentId);
-      await recordAuditEvent(audit, {
-        eventType: "bot.updated",
-        targetType: "agent",
-        targetId: agentId,
-        actorUserId: par.id,
-        payload: {
-          bot: agentId,
-          actor: par.email,
-          ...contexte,
-          member: membre?.key ?? null,
-          ...(membre?.statut === "retire" ? { change: "left_team" } : {}),
-          applied: note.appliquees,
-          kept: note.gardees,
-          grants: { added: note.accordes, removed: note.retires },
-          rules: {
-            revoked: revoquees.filter((id) =>
-              (parPlace.get(membre?.key ?? "")?.ruleIds ?? []).includes(id),
-            ),
-            created: ecrites
-              .filter((regle) => regle.botId === agentId)
-              .map(({ id }) => id),
-          },
-        },
-      });
-    }
+    /*
+     * Escouade (#909, septième lot) : les lignes en dernier, sur la transaction de la mise à jour,
+     * comme avant ; un refus du registre la défait toute, retraits compris. Il se lève maintenant en
+     * `TraceRefuseeError`, que la route rend en 503 `audit.write_failed` au lieu de 500. La mise à
+     * jour reste entière ou rien : retirer un collègue IA a son propre geste d'arrêt
+     * (`DELETE /api/agents/:id`), qui se fait même registre en panne.
+     */
+    await inscriptions(
+      createAuditStore(transaction as unknown as Database),
+      () =>
+        [...journal].map(([agentId, note]) => {
+          const membre = differentiel.membres.find(
+            (m) => m.agentId === agentId,
+          );
+          return {
+            eventType: "bot.updated",
+            targetType: "agent",
+            targetId: agentId,
+            actorUserId: par.id,
+            payload: {
+              bot: agentId,
+              actor: par.email,
+              ...contexte,
+              member: membre?.key ?? null,
+              ...(membre?.statut === "retire" ? { change: "left_team" } : {}),
+              applied: note.appliquees,
+              kept: note.gardees,
+              grants: { added: note.accordes, removed: note.retires },
+              rules: {
+                revoked: revoquees.filter((id) =>
+                  (parPlace.get(membre?.key ?? "")?.ruleIds ?? []).includes(id),
+                ),
+                created: ecrites
+                  .filter((regle) => regle.botId === agentId)
+                  .map(({ id }) => id),
+              },
+            },
+          };
+        }),
+    )(transaction, undefined);
 
     const toutes = differentiel.membres.flatMap(({ parties }) => parties);
     return {

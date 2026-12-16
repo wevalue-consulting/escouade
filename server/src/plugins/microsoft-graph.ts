@@ -8,6 +8,7 @@ import {
   mediaTypeOf,
 } from "@openbot/shared/attachments";
 import {
+  avecPartieCreneaux,
   creneauLigne,
   FENETRE_A_L_ENVERS,
   FENETRE_ILLISIBLE,
@@ -20,7 +21,22 @@ import {
   OUTLOOK_TROP_D_EVENEMENTS,
   outlookInconnus,
   outlookSansDisponibilites,
+  type PartieCreneaux,
 } from "@openbot/shared/agenda-creneaux";
+import {
+  avecPartieAgenda,
+  type EvenementAgenda,
+  OUTLOOK_ANNULE,
+  type PersonneAgenda,
+  OUTLOOK_PLUS_D_EVENEMENTS,
+  outlookAffiche,
+  outlookId,
+  outlookInvites,
+  outlookLieu,
+  outlookOrganisateur,
+  outlookPlage,
+  SEPARATEUR,
+} from "@openbot/shared/agenda-evenements";
 import { brouillonOutlookEnregistre } from "@openbot/shared/microsoft-brouillon";
 import { REPLI_AGENDA } from "@openbot/shared/microsoft-calendar";
 import { eventReceipt, outlookEventUrl } from "@openbot/shared/microsoft-event";
@@ -910,17 +926,79 @@ function eventLine(event: CalendarEvent): string {
     event.webLink
       ? `[${markdownLinkText(subject)}](${event.webLink})`
       : markdownLine(subject),
-    `${event.start.dateTime}Z → ${event.end.dateTime}Z`,
+    outlookPlage(event.start.dateTime, event.end.dateTime),
   ];
   const location = cleanField(event.location?.displayName);
-  if (location) parts.push(`at ${markdownText(location)}`);
-  if (event.organizer) parts.push(`organizer ${who(event.organizer)}`);
-  if (event.showAs) parts.push(`shown as ${event.showAs}`);
-  if (event.isCancelled) parts.push("cancelled");
+  if (location) parts.push(outlookLieu(markdownText(location)));
+  if (event.organizer) parts.push(outlookOrganisateur(who(event.organizer)));
+  if (event.showAs) parts.push(outlookAffiche(event.showAs));
+  if (event.isCancelled) parts.push(OUTLOOK_ANNULE);
   const attendees = (event.attendees ?? []).map(who);
-  if (attendees.length > 0) parts.push(`attendees: ${attendees.join(", ")}`);
-  if (event.id) parts.push(`id: ${event.id}`);
-  return `- ${parts.join(" · ")}`;
+  if (attendees.length > 0) parts.push(outlookInvites(attendees.join(", ")));
+  if (event.id) parts.push(outlookId(event.id));
+  return `- ${parts.join(SEPARATEUR)}`;
+}
+
+const AFFICHAGES_GRAPH = new Set([
+  "free",
+  "tentative",
+  "busy",
+  "oof",
+  "workingElsewhere",
+  "unknown",
+]);
+
+/**
+ * #1614 : le même événement, pour la partie structurée de l'écran (`shared/agenda-evenements.ts`).
+ * Les mêmes valeurs que {@link eventLine}, chacune à sa place. Une journée entière se dit par ses
+ * dates : Graph la rend de minuit à minuit dans le fuseau demandé (UTC).
+ */
+function eventData(event: CalendarEvent): EvenementAgenda {
+  const subject = cleanField(event.subject);
+  const e: EvenementAgenda = {};
+  const debut = event.start.dateTime;
+  const fin = event.end.dateTime;
+  const jour = /^\d{4}-\d{2}-\d{2}/;
+  if (event.isAllDay && jour.test(debut) && jour.test(fin)) {
+    e.jour = debut.slice(0, 10);
+    const dernier = new Date(
+      Date.parse(`${fin.slice(0, 10)}T00:00:00Z`) - 86_400_000,
+    )
+      .toISOString()
+      .slice(0, 10);
+    if (dernier > e.jour) e.dernierJour = dernier;
+  } else {
+    e.debut = `${debut}Z`;
+    e.fin = `${fin}Z`;
+  }
+  // L'objet et le lien à part : l'écran fait le lien lui-même, d'une adresse https vérifiée.
+  if (subject) e.objet = markdownText(subject);
+  if (event.webLink) e.lien = event.webLink;
+  const location = cleanField(event.location?.displayName);
+  if (location) e.lieu = markdownText(location);
+  if (event.organizer) e.organisateur = personneDe(event.organizer);
+  if (event.showAs && AFFICHAGES_GRAPH.has(event.showAs))
+    e.affichage = event.showAs as EvenementAgenda["affichage"];
+  if (event.isCancelled) e.annule = true;
+  const attendees = (event.attendees ?? []).map(personneDe);
+  if (attendees.length > 0) e.invites = attendees;
+  return e;
+}
+
+/**
+ * #1614 : une personne, comme {@link who} la lit, pour la partie structurée : le nom (échappé comme
+ * le texte), l'adresse seulement si elle est valide et inchangée (`adresseLue`), sinon illisible.
+ */
+function personneDe(recipient: Recipient | undefined): PersonneAgenda {
+  const rawName = recipient?.emailAddress?.name;
+  const rawAddress = recipient?.emailAddress?.address;
+  const name = rawName === rawAddress ? "" : cleanField(rawName);
+  const address = adresseLue(rawAddress);
+  const p: PersonneAgenda = {};
+  if (name && name !== address) p.nom = markdownText(name);
+  if (address) p.adresse = address;
+  else if (cleanField(rawAddress) || !p.nom) p.illisible = true;
+  return p;
 }
 
 /** Les identifiants gardés par l'audit : bornés, jamais vides. */
@@ -1057,7 +1135,7 @@ async function eventsBetween(
       $top: String(top),
       $orderby: "start/dateTime",
       $select:
-        "id,subject,start,end,location,organizer,attendees,showAs,isCancelled,webLink",
+        "id,subject,start,end,location,organizer,attendees,showAs,isCancelled,isAllDay,webLink",
     },
     prefer: 'outlook.timezone="UTC"',
   });
@@ -1513,10 +1591,25 @@ async function appeler(
       return failure(listed.message);
     }
     const lines = listed.events.map(eventLine);
-    if (listed.more)
-      lines.push("[more events exist in this window: ask for a shorter one]");
+    if (listed.more) lines.push(OUTLOOK_PLUS_D_EVENEMENTS);
+    const read = asResult(lines.join("\n"));
     return {
-      ...asResult(lines.join("\n")),
+      ...read,
+      // #1614 : ce que le fil affiche, en partie structurée, si le texte n'a pas été coupé.
+      ...(read.truncated
+        ? {}
+        : {
+            text: avecPartieAgenda(
+              read.text,
+              {
+                evenements: {
+                  liste: listed.events.map(eventData),
+                  ...(listed.more ? { plus: true as const } : {}),
+                },
+              },
+              MAX_RESULT_CHARS,
+            ),
+          }),
       identifiers: { eventIds: capped(listed.events.map((event) => event.id)) },
     };
   }
@@ -1551,6 +1644,9 @@ async function appeler(
     }
 
     const unknown: string[] = [];
+    /** #1665 : pour le fil, les adresses à part, et le nombre de ceux qu'Outlook n'a pas nommés. */
+    const nommes: string[] = [];
+    let sansAdresse = 0;
     if (people.list.length > 0) {
       const schedule = await graph(
         connection,
@@ -1577,25 +1673,38 @@ async function appeler(
         return failure(outlookSansDisponibilites(detail));
       }
       for (const range of calendars.busy) busy.push(range);
-      for (const address of calendars.unknown)
+      for (const address of calendars.unknown) {
         unknown.push(address ? markdownText(address) : "(someone)");
+        if (address) nommes.push(markdownText(address));
+        else sansAdresse += 1;
+      }
     }
 
-    const lines: string[] = [];
+    // #1665 : ce que le fil affiche, en partie structurée (`shared/agenda-creneaux.ts`).
+    let lines: string[];
+    let partie: PartieCreneaux;
     if (unknown.length > 0) {
-      lines.push(OUTLOOK_INCERTAIN, outlookInconnus(unknown.join(", ")));
+      lines = [OUTLOOK_INCERTAIN, outlookInconnus(unknown.join(", "))];
+      partie = {
+        inconnus: {
+          invites: nommes,
+          ...(sansAdresse ? { sansAdresse } : {}),
+        },
+      };
     } else {
-      for (const [from, to] of freeSlots(start, end, durationMs, busy))
-        lines.push(
-          creneauLigne(
-            new Date(from).toISOString(),
-            new Date(to).toISOString(),
-          ),
-        );
-      if (!lines.length) lines.push(OUTLOOK_AUCUN_CRENEAU);
+      const liste = freeSlots(start, end, durationMs, busy).map(
+        ([from, to]) => ({
+          debut: new Date(from).toISOString(),
+          fin: new Date(to).toISOString(),
+        }),
+      );
+      lines = liste.length
+        ? liste.map((c) => creneauLigne(c.debut, c.fin))
+        : [OUTLOOK_AUCUN_CRENEAU];
+      partie = { creneaux: { liste } };
     }
     return {
-      text: lines.join("\n"),
+      text: avecPartieCreneaux(lines.join("\n"), partie, MAX_RESULT_CHARS),
       isError: false,
       truncated: false,
       identifiers: { attendees: capped(people.list) },

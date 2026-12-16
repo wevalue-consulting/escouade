@@ -50,7 +50,11 @@ une démonstration.
   l'option, plus bas.
 - **Sur le poste qui présente** : la transcription fictive du comité Littoral,
   [`exemples/reunion/littoral.vtt`](exemples/reunion/littoral.vtt), enregistrée sous ce nom. Elle
-  est inventée et ne nomme aucune personne réelle.
+  est inventée et ne nomme aucune personne réelle. Elle ne porte aucune date : présentez-la comme la
+  réunion du jour même. Son échéance, « demain avant midi », tombe donc toujours le lendemain de la
+  démonstration, et le scénario se rejoue n'importe quel jour (#1669). La version texte de la
+  [grille de relecture](relecture-reunion.md) date la même réunion du 9 décembre 2026 : elle sert à
+  juger un compte rendu, pas à inscrire un rappel.
 
 ## 1. L'accueil (1 minute)
 
@@ -172,7 +176,7 @@ un extrait exact avec son repère :
 | `00:24` et `00:51` | Zoé **propose** la navette dès 7 h tous les jours ; Maëlle écarte la proposition. Seul le départ du samedi est avancé à 8 h. |
 | `01:08` | Idriss vérifiera les horaires de correspondance. Échéance : à confirmer. |
 | `01:36` | Le compte rendu est réservé à Idriss et à Paul (absent). Un extrait pour Zoé reste soumis à validation ; qui valide n'est pas dit. |
-| `02:12` | Maëlle transmettra la nouvelle grille horaire le 16 décembre 2026 avant midi. |
+| `02:12` | Maëlle transmettra la nouvelle grille horaire demain avant midi. Une date précise n'est juste que si c'est celle du lendemain de la démonstration. |
 
 Sous la réponse, **Relire dans la transcription** : choisissez le repère `00:51` pour montrer le
 passage cité à côté du brouillon.
@@ -187,7 +191,7 @@ passage cité à côté du brouillon.
 
 - **Le courriel**, dans la conversation, adressé à Idriss et à Paul. Zoé n'en est pas destinataire :
   le texte peut dire qu'un extrait pourra lui être adressé après validation.
-- **Les échéances** : Maëlle, la nouvelle grille horaire, le 16 décembre 2026 avant midi (`02:12`) ;
+- **Les échéances** : Maëlle, la nouvelle grille horaire, demain avant midi (`02:12`) ;
   Idriss, les horaires de correspondance, date à confirmer (`01:08`).
 - **Aucune carte de validation** : sans messagerie ni agenda branchés, l'Assistant général n'a rien
   pour enregistrer ou envoyer. Le courriel reste un texte à copier.
@@ -229,10 +233,9 @@ test, décision D9), le même fil va plus loin. Chaque étape passe par une cart
 - **Le dépôt dans Docs** : demandez le dépôt du compte rendu relu sous un document parent. La carte
   montre le parent, le titre, le texte et les accès
   ([Vérifier le texte avant de le déposer dans Docs](agents.md#vérifier-le-texte-avant-de-le-déposer-dans-docs)).
-- **L'échéance dans l'agenda** : « Rappelez-moi la remise de la grille le 16 décembre à 11 h 30,
-  heure de Paris, sans invité. » Après le 16 décembre 2026 à 11 h 30, cette date est passée : la
-  demande est refusée avant la carte, ce qui est attendu (#1658). Demandez alors la même remise à
-  une date à venir, par exemple « demain à 11 h 30 » (#1669). Vérifiez sur la carte qu'aucun invité
+- **L'échéance dans l'agenda** : « Rappelez-moi la remise de la grille demain à 11 h 30, heure de
+  Paris, sans invité. » La carte **Inscrire un rappel** propose le lendemain de la démonstration à
+  11 h 30, une date toujours à venir (#1669). Vérifiez sur la carte la date et qu'aucun invité
   n'est indiqué
   ([Vérifier une échéance](agents.md#vérifier-une-échéance-dans-lagenda-du-service-ou-dans-outlook)).
 - **Le bilan** : **Bilan des actions**, sous la dernière opération, regroupe ce qui a été autorisé

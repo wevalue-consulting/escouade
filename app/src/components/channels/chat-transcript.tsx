@@ -130,6 +130,16 @@ import {
   toolResultRemarkPlugins,
 } from "@/lib/markdown";
 import { useOnline } from "@/lib/online";
+import {
+  creneauxPourPersonne,
+  creneauxVusPourPersonne,
+  estUneRechercheDeCreneaux,
+} from "@/lib/plugins/agenda-creneaux";
+import {
+  estUneLectureAgenda,
+  evenementsPourPersonne,
+  lectureAgendaPourPersonne,
+} from "@/lib/plugins/agenda-evenements";
 import { mailWords, SEND_MAIL_TOOL } from "@/lib/plugins/recu-courriel";
 import {
   type confirmationSuite,
@@ -175,8 +185,10 @@ import {
 } from "./chat-messages";
 import { splitChatOrigin } from "./chat-origin";
 import type { QueuedMessage } from "./composer";
+import { CreneauxLibres } from "./creneaux-libres";
 import { FollowScroll, RESUME_PX, useFollowIntent } from "./follow-intent";
 import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
+import { LectureAgenda } from "./lecture-agenda";
 import { MessageMarks } from "./message-reactions";
 import { waitingForNetwork } from "./offline-notice";
 import { usePacedReveal } from "./paced-reveal";
@@ -2618,6 +2630,33 @@ export function ServerToolLine({
    * server's copy is what the model is told and "Refused." in front of a reason is right for it.
    */
   const body = agendaForPerson(name, answer) ?? (refused ? reason : answer);
+  /*
+   * #1614 : une lecture d'agenda réussie, dite par un composant depuis sa partie structurée : chaque
+   * valeur d'un tiers y est un nœud de texte, jamais du Markdown (revues de la PR 1630).
+   */
+  const lectureAgenda =
+    running || refused || failed
+      ? undefined
+      : lectureAgendaPourPersonne(name, answer);
+  if (lectureAgenda)
+    return (
+      <ToolLine label={label} {...(detail ? { detail } : {})}>
+        <LectureAgenda vue={lectureAgenda} />
+      </ToolLine>
+    );
+  /*
+   * #1665 : de même, une recherche de créneaux libres. Des disponibilités incertaines ou un agenda
+   * nommé illisible sont une erreur du connecteur qui porte sa partie structurée : la ligne garde
+   * son statut d'échec, et le corps se lit comme les autres.
+   */
+  const creneauxLibres =
+    running || refused ? undefined : creneauxVusPourPersonne(name, answer);
+  if (creneauxLibres)
+    return (
+      <ToolLine label={label} failed={failed} {...(detail ? { detail } : {})}>
+        <CreneauxLibres vue={creneauxLibres} />
+      </ToolLine>
+    );
   // A Team Bot asking to use this person's own account draws its consent card, not the sentence.
   const consent = refused ? readTeamBotConsent(body) : null;
   if (consent) return <TeamBotConsentCard {...consent} />;
@@ -2745,7 +2784,13 @@ export function ServerToolLine({
     >
       {invalid ? (
         <InvalidCallBody {...invalid} />
-      ) : shown && (isEventTool(name) || creationDocs) ? (
+      ) : shown &&
+        (isEventTool(name) ||
+          creationDocs ||
+          // #1614 : un refus d'une lecture d'agenda, en français, est du texte brut.
+          evenementsPourPersonne(name, answer) !== undefined ||
+          // #1665 : de même, un refus de texte fixe d'une recherche de créneaux.
+          creneauxPourPersonne(name, answer) !== undefined) ? (
         <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
           {forDisplay(shown)}
         </p>
@@ -2759,8 +2804,10 @@ export function ServerToolLine({
           remarkPlugins={toolResultRemarkPlugins}
           translations={markdownTranslations()}
         >
-          {/* #874 : la partie structurée des données ouvertes est pour l'écran, pas pour la personne. */}
-          {name.startsWith(OUTILS_DONNEES_OUVERTES_PREFIXE)
+          {/* #874 : la partie structurée des données ouvertes est pour l'écran, pas pour la personne. #1614 : de même pour celle d'une lecture d'agenda. #1665 : et d'une recherche de créneaux. */}
+          {name.startsWith(OUTILS_DONNEES_OUVERTES_PREFIXE) ||
+          estUneLectureAgenda(name) ||
+          estUneRechercheDeCreneaux(name)
             ? sansLigneDesSources(forDisplay(shown))
             : forDisplay(shown)}
         </Streamdown>

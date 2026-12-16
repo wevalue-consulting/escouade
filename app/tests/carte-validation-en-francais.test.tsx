@@ -12,9 +12,11 @@ import {
   CREATION_PEUT_ETRE_FAITE,
   CREATION_SANS_CONTENU,
   CREATION_SANS_IDENTIFIANT,
+  ERREUR_DE_DOCS,
   NOTE_RENOMMAGE,
   PARENT_ILLISIBLE,
   PARENT_INVALIDE,
+  PARENT_NON_RELU,
   PARTAGE_PARENT_CHANGE,
   REPONSE_PERDUE,
   SOUS_PARENT_INTERDIT,
@@ -2633,6 +2635,76 @@ for (const [cas, ouverture] of [
         expect(volet).not.toContain(parentId);
       }
     });
+
+/*
+ * Escouade (#1046, lot 3) : deux autres façons pour une création Docs d'avoir peut-être abouti, que la
+ * ligne dit aussi « Création à vérifier », chacune avec sa cause, en français et sans le texte écrit
+ * pour le collègue IA : Docs a répondu à la création par une erreur de son serveur (5xx), et, au rejeu
+ * d'une création déjà répondue, le parent n'a pas pu être relu.
+ */
+const ANGLAIS_1046 =
+  /If this was a creation|list_child_documents|may have been created|answered with an error|could not be read again|vendor reported/;
+for (const [cas, ouverture, cause, suites] of [
+  [
+    "Docs en erreur (503)",
+    `${ERREUR_DE_DOCS.debut}503${ERREUR_DE_DOCS.fin}`,
+    "Docs a répondu par une erreur au lieu de confirmer la création : le document a peut-être été créé.",
+    [
+      [SOUS_LE_PARENT_1666, "parmi les sous-pages du document parent"],
+      [CREATION_PEUT_ETRE_FAITE.racine, "parmi vos documents récents"],
+    ],
+  ],
+  [
+    "le parent non relu au rejeu",
+    PARENT_NON_RELU,
+    "Le document parent n'a pas pu être relu pour retrouver la réponse : le document a peut-être déjà été créé.",
+    [[SOUS_LE_PARENT_1666, "parmi les sous-pages du document parent"]],
+  ],
+] as const)
+  for (const [suite, mots] of suites)
+    test(`#1046, ${cas}, ${mots} : « Création à vérifier », en français`, async () => {
+      const texte = `${ouverture} ${suite}`;
+      const view = draw(
+        [texte, `Refused. ${texte}`, erreurDeConnecteur(texte)].map(
+          (result) => (
+            <ServerToolLine
+              key={result}
+              name="mcp__lasuite-docs__create_document"
+              result={result}
+            />
+          ),
+        ),
+      );
+      const ici = within(view.container);
+      const lignes = ici.getAllByText("Création à vérifier");
+      expect(lignes).toHaveLength(3);
+      expect(ici.queryByText(/sans succès|Bloqué/)).toBeNull();
+      const user = userEvent.setup({ document });
+      for (const ligne of lignes) {
+        await user.click(ligne);
+        const volet = ligne.closest("details")?.textContent ?? "";
+        expect(volet).toContain(cause);
+        expect(volet).toContain(mots);
+        expect(volet).toContain("renommez-le dans Docs, sans le recréer");
+        expect(volet).not.toMatch(ANGLAIS_1046);
+        expect(volet).not.toContain(parentId);
+      }
+    });
+
+test("#1046, une erreur qui n'est pas un 5xx, ou un parent non relu à la racine, ne se traduit pas", () => {
+  const name = "mcp__lasuite-docs__create_document";
+  const view = draw(
+    [
+      `${ERREUR_DE_DOCS.debut}403${ERREUR_DE_DOCS.fin} ${CREATION_PEUT_ETRE_FAITE.racine}`,
+      `${ERREUR_DE_DOCS.debut}5000${ERREUR_DE_DOCS.fin} ${CREATION_PEUT_ETRE_FAITE.racine}`,
+      `${ERREUR_DE_DOCS.debut}50x${ERREUR_DE_DOCS.fin} ${CREATION_PEUT_ETRE_FAITE.racine}`,
+      `${PARENT_NON_RELU} ${CREATION_PEUT_ETRE_FAITE.racine}`,
+    ].map((result) => (
+      <ServerToolLine key={result} name={name} result={result} />
+    )),
+  );
+  expect(view.queryByText("Création à vérifier")).toBeNull();
+});
 
 test("#1666, une phrase qui n'est pas exactement celle du serveur ne se traduit pas", () => {
   const name = "mcp__lasuite-docs__create_document";

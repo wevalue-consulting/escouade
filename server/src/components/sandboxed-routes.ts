@@ -2,9 +2,11 @@ import type { MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import type { AppVariables } from "../auth/guards";
 import { requireAdmin } from "../auth/guards";
+import { refusSansTrace } from "../trace-obligatoire";
 import {
   SandboxedNameRefusedError,
   SandboxedNotFoundError,
+  SandboxedPublicationRefusedError,
   type SandboxedStore,
 } from "./sandboxed";
 
@@ -156,6 +158,9 @@ export function createSandboxedRoutes(
       if (error instanceof SandboxedNameRefusedError) {
         return context.json({ error: error.message }, 400);
       }
+      // Escouade (#909) : le brouillon défait faute de trace, 503 `audit.write_failed`.
+      const refus = refusSansTrace(context, error);
+      if (refus) return refus;
       throw error;
     }
   });
@@ -174,6 +179,17 @@ export function createSandboxedRoutes(
       if (error instanceof SandboxedNotFoundError) {
         return context.json({ error: error.message }, 404);
       }
+      /*
+       * Escouade (#909, septième lot) : un refus du magasin (pas de description, pas de code rendu,
+       * pas de ligne de gouvernance) est un refus, 409 avec sa phrase, comme par l'interrupteur
+       * commun (`routes.ts`). Avant, il répondait 500.
+       */
+      if (error instanceof SandboxedPublicationRefusedError) {
+        return context.json({ error: error.message }, 409);
+      }
+      // Escouade (#909) : la publication défaite faute de trace, les deux moitiés comprises.
+      const refus = refusSansTrace(context, error);
+      if (refus) return refus;
       throw error;
     }
   });
@@ -187,8 +203,15 @@ export function createSandboxedRoutes(
     // rather than as success also stops a caller reading `{ ok: true }` as "the thing you named is
     // gone", which it was not.
     try {
-      await store.remove(context.req.param("name"), actorEmail(context));
-      return context.json({ ok: true });
+      // Escouade (#909) : un geste d'arrêt, fait ; sa ligne au mieux, comptée si elle manque.
+      const { recorded } = await store.remove(
+        context.req.param("name"),
+        actorEmail(context),
+      );
+      return context.json({
+        ok: true,
+        ...(recorded ? {} : { notRecorded: 1 }),
+      });
     } catch (error) {
       if (error instanceof SandboxedNotFoundError) {
         return context.json({ error: error.message }, 404);

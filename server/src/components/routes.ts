@@ -1,13 +1,26 @@
+import {
+  personError,
+  personMessageText,
+} from "@openbot/shared/person-messages";
 import { productName } from "@openbot/shared/product-name";
 import type { MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import type { BotAccessCheck } from "../agents/profile-policy";
 import type { AgentActor } from "../agents/profile-types";
-import type { AuditInitiator, AuditStore } from "../audit";
+import type { AuditEventInput, AuditInitiator, AuditStore } from "../audit";
 import { DEPLOYMENT_INITIATOR, recordAuditEvent } from "../audit";
 import type { AppVariables } from "../auth/guards";
 import { requireAdmin } from "../auth/guards";
+import { classeDeLEchec } from "../db/query-failure";
 import { currentEdition } from "../edition";
+import {
+  auMieux,
+  inscription,
+  inscriptions,
+  journaliserLeRefus,
+  refusSansTrace,
+  TraceRefuseeError,
+} from "../trace-obligatoire";
 import {
   DATA_FUNCTIONS,
   dataFunction,
@@ -79,16 +92,16 @@ export function createComponentRoutes(
 ) {
   const routes = new Hono<{ Variables: AppVariables }>();
 
-  const audit = async (
+  /** The row one of these routes writes about a component. */
+  const evenement = (
     context: { var: AppVariables },
-    eventType: Parameters<typeof recordAuditEvent>[1]["eventType"],
+    eventType: AuditEventInput["eventType"],
     targetId: string,
     payload: Record<string, unknown>,
     initiator?: AuditInitiator,
-  ) => {
-    if (!auditStore) return;
+  ): AuditEventInput => {
     const actor = context.var.actor;
-    await recordAuditEvent(auditStore, {
+    return {
       eventType,
       targetType: "component",
       targetId,
@@ -97,8 +110,38 @@ export function createComponentRoutes(
         ? { actorUserId: actor.id }
         : {}),
       payload: { actor: actor?.email ?? "unknown", ...payload },
-    });
+    };
   };
+
+  /*
+   * Escouade (#909, sixième lot) : la règle de #549 (`trace-obligatoire.ts`).
+   *
+   * - Un changement (accorder un composant à un collègue IA, lui donner une fonction de données, le
+   *   publier, enregistrer son brouillon, l'arrivée d'un composant par le catalogue, la description
+   *   qui suit la version, les fonctions que l'édition personnelle donne) passe son `inscription`
+   *   au magasin, qui l'écrit en dernier sur la transaction du changement : refusée, elle le
+   *   défait, et la route répond 503 `audit.write_failed`.
+   * - Un geste d'arrêt (retirer un composant à un collègue IA, lui retirer une fonction, dépublier)
+   *   se fait d'abord ; sa ligne suit au mieux, et la réponse compte la ligne manquée
+   *   (`notRecorded`).
+   * - Un emploi (choix du pilotage) : un refus reste un refus, sa ligne au mieux, comme une lecture
+   *   qui a échoué ; une lecture réussie ne rend pas ses données sans sa ligne (`/call`).
+   */
+  const auMieuxPour = (
+    context: { var: AppVariables },
+    eventType: AuditEventInput["eventType"],
+    targetId: string,
+    payload: Record<string, unknown>,
+  ) =>
+    auMieux(
+      auditStore,
+      "component-audit-write-failed",
+      evenement(context, eventType, targetId, payload),
+    );
+
+  /** La réponse d'un geste d'arrêt, avec la ligne manquée comptée quand elle manque. */
+  const compte = (inscrite: boolean) =>
+    inscrite ? {} : { notRecorded: 1 as const };
 
   /** Everything a person needs to see the whole grant surface at once. */
   routes.get("/", requireUser, async (context) =>
@@ -190,73 +233,94 @@ export function createComponentRoutes(
       });
     }
 
-    const { added } = await store.syncCatalogue(valid);
-    // Only arrivals are recorded. Announcing happens on every page load, and a row per load would
-    // bury the trail it is written into. Started by OpenBot: a build's component is published on
-    // arrival by OpenBot's own rule, and whoever's page happened to announce it decided nothing.
-    for (const name of added) {
-      await audit(
-        context,
-        "component.published",
-        name,
-        {
-          note: "First seen in a build, published and available to every Bot.",
-        },
-        DEPLOYMENT_INITIATOR,
-      );
-    }
-    // A description nobody here had edited, brought up to this server's own copy of the build's.
-    // Only rows this call changed are named, so two page loads at once write one row each.
-    for (const name of await store.followBuild(
-      HEADLESS_COMPONENTS.map(({ name, title, buildDescription }) => ({
-        name,
-        title,
-        description: buildDescription,
-      })),
-    )) {
-      await audit(
-        context,
-        "component.description_updated",
-        name,
-        {
-          note: `Its description follows this version of ${productName()}. Nobody had edited it here.`,
-        },
-        DEPLOYMENT_INITIATOR,
-      );
-    }
     /*
-     * The personal edition gives a component the data it reads, as it gives every Bot every app's
-     * tools. The person owns all of it and there is no admin to grant it, so without this the
-     * Activity report was refused in every personal install. Asked of every component announced,
-     * not only new ones, so an install from before this gets its grants on its next page load; a
-     * component that holds them already writes nothing.
+     * Escouade (#909) : trois changements, chacun écrit avec ses lignes sur sa transaction. Un
+     * refus du registre défait celui qu'il vise, arrête les suivants, et la route répond 503 ; ceux
+     * d'avant sont faits, avec leurs lignes. La page qui annonce n'attend rien de la réponse, et la
+     * suivante reprend où celle-ci s'est arrêtée.
      */
-    if (currentEdition() === "personal") {
-      for (const { name } of valid) {
-        const given = await store.grantFunctions(
+    try {
+      // Only arrivals are recorded. Announcing happens on every page load, and a row per load would
+      // bury the trail it is written into. Started by OpenBot: a build's component is published on
+      // arrival by OpenBot's own rule, and whoever's page happened to announce it decided nothing.
+      const { added } = await store.syncCatalogue(
+        valid,
+        inscriptions(auditStore, (arrivals: string[]) =>
+          arrivals.map((name) =>
+            evenement(
+              context,
+              "component.published",
+              name,
+              {
+                note: "First seen in a build, published and available to every Bot.",
+              },
+              DEPLOYMENT_INITIATOR,
+            ),
+          ),
+        ),
+      );
+      // A description nobody here had edited, brought up to this server's own copy of the build's.
+      // Only rows this call changed are named, so two page loads at once write one row each.
+      await store.followBuild(
+        HEADLESS_COMPONENTS.map(({ name, title, buildDescription }) => ({
           name,
-          COMPONENT_DATA_FUNCTIONS.get(name) ?? [],
-          PERSONAL_GRANTED_BY,
-        );
-        /*
-         * One row per component naming everything it was given, as giving a Bot an app's tools does.
-         * A row per function drew two identical "Let a component read data / Activity report" rows.
-         * One statement gives them all, so two page loads announcing at once write one row, not two.
-         */
-        if (given.length > 0)
-          await audit(
-            context,
-            "component.function_granted",
+          title,
+          description: buildDescription,
+        })),
+        inscriptions(auditStore, (followed: string[]) =>
+          followed.map((name) =>
+            evenement(
+              context,
+              "component.description_updated",
+              name,
+              {
+                note: `Its description follows this version of ${productName()}. Nobody had edited it here.`,
+              },
+              DEPLOYMENT_INITIATOR,
+            ),
+          ),
+        ),
+      );
+      /*
+       * The personal edition gives a component the data it reads, as it gives every Bot every app's
+       * tools. The person owns all of it and there is no admin to grant it, so without this the
+       * Activity report was refused in every personal install. Asked of every component announced,
+       * not only new ones, so an install from before this gets its grants on its next page load; a
+       * component that holds them already writes nothing.
+       */
+      if (currentEdition() === "personal") {
+        for (const { name } of valid) {
+          /*
+           * One row per component naming everything it was given, as giving a Bot an app's tools
+           * does. A row per function drew two identical "Let a component read data / Activity
+           * report" rows. One statement gives them all, so two page loads announcing at once write
+           * one row, not two.
+           */
+          await store.grantFunctions(
             name,
-            {
-              functions: given,
-              note: "Given by the personal edition, where everything it reads is yours.",
-            },
-            DEPLOYMENT_INITIATOR,
+            COMPONENT_DATA_FUNCTIONS.get(name) ?? [],
+            PERSONAL_GRANTED_BY,
+            inscription(auditStore, (given: string[]) =>
+              evenement(
+                context,
+                "component.function_granted",
+                name,
+                {
+                  functions: given,
+                  note: "Given by the personal edition, where everything it reads is yours.",
+                },
+                DEPLOYMENT_INITIATOR,
+              ),
+            ),
           );
+        }
       }
+      return context.json({ added });
+    } catch (error) {
+      const refus = refusSansTrace(context, error);
+      if (refus) return refus;
+      throw error;
     }
-    return context.json({ added });
   });
 
   /**
@@ -323,7 +387,8 @@ export function createComponentRoutes(
 
     const decision = await store.decide(name, agentId);
     if (!decision.allowed) {
-      await audit(context, "component.refused", name, {
+      // Escouade (#909) : un refus reste un refus, registre en panne ; sa ligne au mieux.
+      await auMieuxPour(context, "component.refused", name, {
         bot: agentId,
         reason: decision.reason,
       });
@@ -340,7 +405,7 @@ export function createComponentRoutes(
     for (const functionName of functions) {
       if (await store.mayCall(name, functionName)) continue;
       const reason = functionRefusal(name, functionName);
-      await audit(context, "component.function_refused", name, {
+      await auMieuxPour(context, "component.function_refused", name, {
         bot: agentId,
         function: functionName,
         reason,
@@ -411,7 +476,8 @@ export function createComponentRoutes(
     }
 
     const refuse = async (reason: string) => {
-      await audit(context, "component.function_refused", name, {
+      // Escouade (#909) : un refus reste un refus, registre en panne ; sa ligne au mieux.
+      await auMieuxPour(context, "component.function_refused", name, {
         bot: agentId,
         function: functionName,
         reason,
@@ -435,33 +501,68 @@ export function createComponentRoutes(
     if (!(await store.mayCall(name, functionName)))
       return refuse(functionRefusal(name, functionName));
 
+    const language = readerLanguage(body?.language);
+    let data: unknown;
     try {
-      const data = await store.callFunction(
+      data = await store.callFunction(
         functionName,
         (body?.args ?? {}) as Record<string, unknown>,
-        readerLanguage(body?.language),
+        language,
         // Escouade (#631) : sur une instance à services, les lignes de ses collègues IA seulement.
         joignables ? await joignables(context.var.actor) : undefined,
       );
-      await audit(context, "component.function_called", name, {
-        bot: agentId,
-        function: functionName,
-        reads: fn.reads,
-      });
-      return context.json({ allowed: true, data });
     } catch (error) {
       // A function that threw is not a refusal and must not read as one: nothing was forbidden, the
       // read failed. Recorded as its own thing so a broken query is not filed as a policy event.
-      await audit(context, "component.function_failed", name, {
+      // Escouade (#909) : rien n'est rendu, sa ligne au mieux ; la réponse reste un 502.
+      // Escouade (#909, septième lot) : la classe de l'échec et son code, jamais son texte. Le
+      // message d'un échec de requête porte la requête et ses valeurs, et la plainte de la base peut
+      // citer la valeur refusée ; `audit_events` est en ajout seul (`classeDeLEchec`).
+      await auMieuxPour(context, "component.function_failed", name, {
         bot: agentId,
         function: functionName,
-        failure: error instanceof Error ? error.message : "The read failed.",
+        failure: "The read failed.",
+        ...classeDeLEchec(error),
       });
       return context.json(
         { allowed: true, error: "That data could not be read." },
         502,
       );
     }
+
+    /*
+     * Escouade (#909, choix du pilotage) : une lecture faite pour un collègue IA est un emploi, ni
+     * un changement ni un arrêt. Ses données ne partent pas sans leur ligne, comme le résultat de
+     * l'outil d'une application (`mcp.call_succeeded`) : registre en panne, la route répond 503
+     * `audit.read_not_recorded` sans les données. Avant, elle répondait 500. Un refus du registre
+     * n'est pas une lecture échouée, et ne s'inscrit pas comme telle.
+     */
+    if (auditStore) {
+      try {
+        await recordAuditEvent(
+          auditStore,
+          evenement(context, "component.function_called", name, {
+            bot: agentId,
+            function: functionName,
+            reads: fn.reads,
+          }),
+        );
+      } catch (error) {
+        journaliserLeRefus(
+          new TraceRefuseeError("component.function_called", error),
+        );
+        // La carte montre `error` tel quel : dans la langue de la personne qui la lit.
+        return context.json(
+          {
+            allowed: true,
+            ...personError("audit.read_not_recorded"),
+            error: personMessageText("audit.read_not_recorded", {}, language),
+          },
+          503,
+        );
+      }
+    }
+    return context.json({ allowed: true, data });
   });
 
   routes.post("/:name/functions", requireUser, async (context) => {
@@ -482,17 +583,25 @@ export function createComponentRoutes(
     }
 
     try {
-      await store.grantFunction(name, functionName, context.var.actor.email);
+      await store.grantFunction(
+        name,
+        functionName,
+        context.var.actor.email,
+        inscription(auditStore, () =>
+          evenement(context, "component.function_granted", name, {
+            function: functionName,
+          }),
+        ),
+      );
     } catch (error) {
       if (error instanceof ComponentNotFoundError) {
         return context.json({ error: error.message }, 404);
       }
+      // Escouade (#909) : la fonction défaite faute de trace, 503 `audit.write_failed`.
+      const refus = refusSansTrace(context, error);
+      if (refus) return refus;
       throw error;
     }
-
-    await audit(context, "component.function_granted", name, {
-      function: functionName,
-    });
     return context.json({ granted: true });
   });
 
@@ -515,10 +624,14 @@ export function createComponentRoutes(
       }
       throw error;
     }
-    await audit(context, "component.function_revoked", name, {
-      function: functionName,
-    });
-    return context.json({ revoked: true });
+    // Escouade (#909) : un geste d'arrêt, fait ; sa ligne au mieux, comptée si elle manque.
+    const inscrite = await auMieuxPour(
+      context,
+      "component.function_revoked",
+      name,
+      { function: functionName },
+    );
+    return context.json({ revoked: true, ...compte(inscrite) });
   });
 
   routes.post("/:name/grants", requireUser, async (context) => {
@@ -536,15 +649,22 @@ export function createComponentRoutes(
       return context.json({ error: "The Bot is required." }, 400);
     }
     try {
-      await store.grant(name, agentId);
+      await store.grant(
+        name,
+        agentId,
+        inscription(auditStore, () =>
+          evenement(context, "component.granted", name, { bot: agentId }),
+        ),
+      );
     } catch (error) {
       if (error instanceof ComponentNotFoundError) {
         return context.json({ error: error.message }, 404);
       }
+      // Escouade (#909) : l'accord défait faute de trace, le collègue IA reste retenu.
+      const refus = refusSansTrace(context, error);
+      if (refus) return refus;
       throw error;
     }
-
-    await audit(context, "component.granted", name, { bot: agentId });
     return context.json({ granted: true });
   });
 
@@ -566,8 +686,11 @@ export function createComponentRoutes(
       }
       throw error;
     }
-    await audit(context, "component.revoked", name, { bot: agentId });
-    return context.json({ revoked: true });
+    // Escouade (#909) : un geste d'arrêt, fait ; sa ligne au mieux, comptée si elle manque.
+    const inscrite = await auMieuxPour(context, "component.revoked", name, {
+      bot: agentId,
+    });
+    return context.json({ revoked: true, ...compte(inscrite) });
   });
 
   routes.post("/:name/publication", requireUser, async (context) => {
@@ -592,9 +715,17 @@ export function createComponentRoutes(
     const published = body.published;
 
     let recordedBySource = false;
+    /** Escouade (#909) : dépublier, un geste d'arrêt dont la ligne a manqué. */
+    let notRecorded = false;
     try {
       if (published) {
-        await store.publish(name, context.var.actor.email);
+        await store.publish(
+          name,
+          context.var.actor.email,
+          inscription(auditStore, () =>
+            evenement(context, "component.published", name, {}),
+          ),
+        );
       } else {
         await store.unpublish(name, context.var.actor.email);
       }
@@ -613,7 +744,11 @@ export function createComponentRoutes(
           if (published) {
             await sandboxedStore.publish(name, context.var.actor.email);
           } else {
-            await sandboxedStore.unpublish(name, context.var.actor.email);
+            const { recorded } = await sandboxedStore.unpublish(
+              name,
+              context.var.actor.email,
+            );
+            notRecorded = !recorded;
           }
           recordedBySource = true;
         } catch (sourceError) {
@@ -623,24 +758,34 @@ export function createComponentRoutes(
           if (sourceError instanceof SandboxedNotFoundError) {
             return context.json({ error: sourceError.message }, 404);
           }
+          // Escouade (#909) : la publication défaite faute de trace, les deux moitiés comprises.
+          const refus = refusSansTrace(context, sourceError);
+          if (refus) return refus;
           throw sourceError;
         }
       } else if (error instanceof ComponentNotFoundError) {
         return context.json({ error: error.message }, 404);
       } else {
+        // Escouade (#909) : la publication défaite faute de trace, 503 `audit.write_failed`.
+        const refus = refusSansTrace(context, error);
+        if (refus) return refus;
         throw error;
       }
     }
 
-    if (recordedBySource) return context.json({ published });
+    if (recordedBySource)
+      return context.json({ published, ...compte(!notRecorded) });
 
-    await audit(
+    // Publier a écrit sa ligne dans sa transaction ; dépublier est un geste d'arrêt, sa ligne au
+    // mieux, comptée si elle manque (#909).
+    if (published) return context.json({ published });
+    const inscrite = await auMieuxPour(
       context,
-      published ? "component.published" : "component.unpublished",
+      "component.unpublished",
       name,
       {},
     );
-    return context.json({ published });
+    return context.json({ published, ...compte(inscrite) });
   });
 
   /**
@@ -662,15 +807,23 @@ export function createComponentRoutes(
     }
 
     try {
-      await store.saveDraft(name, description, context.var.actor.email);
+      await store.saveDraft(
+        name,
+        description,
+        context.var.actor.email,
+        inscription(auditStore, () =>
+          evenement(context, "component.draft_saved", name, {}),
+        ),
+      );
     } catch (error) {
       if (error instanceof ComponentNotFoundError) {
         return context.json({ error: error.message }, 404);
       }
+      // Escouade (#909) : le brouillon défait faute de trace, 503 `audit.write_failed`.
+      const refus = refusSansTrace(context, error);
+      if (refus) return refus;
       throw error;
     }
-
-    await audit(context, "component.draft_saved", name, {});
     return context.json({ saved: true });
   });
 

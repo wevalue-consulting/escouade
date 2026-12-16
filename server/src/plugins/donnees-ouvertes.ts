@@ -1383,12 +1383,46 @@ function tableauTexte(
   ];
 }
 
+/** Ce qui a été demandé à l'API tabulaire, pour dire lequel de ses morceaux un type refuse (#1679). */
+type Demande = { calcul?: Calcul; cible?: string; filtres?: Filtre[] };
+
+/**
+ * Escouade (#1679) : la phrase d'un calcul ou d'un filtre que le type d'une colonne refuse. Le
+ * fichier est bien un tableau. Elle est écrite ici, à partir de ce qu'Escouade a envoyé : rien du
+ * message de data.gouv.fr n'y passe.
+ */
+function phraseDuTypeRefuse(demande: Demande): string {
+  const raisons: string[] = [];
+  const { calcul, cible } = demande;
+  if (cible && calcul && calcul !== "count")
+    raisons.push(
+      `la colonne « ${ligne(cible, 120)} » n'est pas rangée comme un nombre par l'API tabulaire de data.gouv.fr (texte, par exemple « 100 % » ou « 1 234,50 », ou booléen) : ${calcul === "sum" || calcul === "avg" ? "la" : "le"} ${NOMS_DES_CALCULS[calcul]} ne s'y calcule pas`,
+    );
+  const contains = [
+    ...new Set(
+      (demande.filtres ?? [])
+        .filter((f) => f.op === "contains")
+        .map((f) => `« ${ligne(f.colonne, 120)} »`),
+    ),
+  ];
+  if (contains.length)
+    raisons.push(
+      `contains ne vaut que pour une colonne de texte, et ${contains.join(", ")} peut être rangée en nombres ou en dates : filtrer par exact, less ou greater`,
+    );
+  const pourquoi = raisons.length
+    ? `${raisons.join(" ; ou ")}.`
+    : "le type d'une colonne ne permet pas ce calcul ou ce filtre.";
+  return `data.gouv.fr a refusé la demande : ${pourquoi} Le fichier s'interroge bien comme un tableau. Ce qui reste possible : describe_table donne le type de chaque colonne ; query_table lit les valeurs telles qu'écrites ; count_table compte les lignes, y compris par groupe (group_by), et donne le minimum ou le maximum d'une colonne de texte ou de dates. Ne pas dire que le fichier ne se lit pas.`;
+}
+
 /** Le refus d'une lecture de l'API tabulaire, dit pour ce fichier. */
 function refusTabulaire(
   lu: Extract<Lecture, { ok: false }>,
   f: Fichier,
+  demande: Demande = {},
 ): McpCallResult {
   const ids = { dataset: f.jeu.id, resource: f.rid };
+  if (lu.typeRefuse) return echec(phraseDuTypeRefuse(demande), ids);
   if (lu.statut === 404) return pasUnTableau(f);
   if (lu.statut === 400)
     return echec(
@@ -1453,7 +1487,7 @@ async function lireTableau(
     ["page_size", String(LIGNES_PAR_PAGE)],
   ]);
   const lu = await lireJson(adresse, { arret });
-  if (!lu.ok) return refusTabulaire(lu, f);
+  if (!lu.ok) return refusTabulaire(lu, f, { filtres: lus });
   const corps = objet(lu.corps);
   const lues = listeAttendue(corps.data);
   if (lues === null)
@@ -1654,11 +1688,34 @@ type Groupe = {
   min?: number;
   max?: number;
   valeur?: number;
+  /**
+   * Escouade (#1678) : un minimum ou un maximum que data.gouv.fr a calculé sur une date ou un texte
+   * (« 2026-01-01 »), gardé tel qu'écrit, en cellule. Ce n'est pas un nombre, mais c'est une valeur.
+   */
+  texte?: string;
 };
 
 const NOMBRE_RESULTAT = new Intl.NumberFormat("fr-FR", {
   maximumFractionDigits: 4,
 });
+
+/** Un résultat tel que le lit le modèle : un nombre en français, une date ou un texte tel quel. */
+function valeurEcrite(valeur: number | string): string {
+  return typeof valeur === "number" ? NOMBRE_RESULTAT.format(valeur) : valeur;
+}
+
+/**
+ * Le plus grand résultat d'abord. Une colonne n'a qu'un type : des nombres entre eux, ou des dates et
+ * des textes entre eux, rangés par leurs caractères (une date AAAA-MM-JJ s'y range dans le temps).
+ * Ce n'est pas la collation de PostgreSQL, qui a choisi chaque valeur : seul l'ordre des groupes
+ * s'en ressent (« Évreux » passe après « Zutzendorf »), jamais leur valeur.
+ */
+function plusGrandeDAbord(a: number | string, b: number | string): number {
+  if (typeof a === "number" && typeof b === "number") return b - a;
+  if (typeof a === "number") return -1;
+  if (typeof b === "number") return 1;
+  return a < b ? 1 : a > b ? -1 : 0;
+}
 
 function valeurDuGroupe(g: Groupe, calcul: Calcul): number | undefined {
   if (g.valeur !== undefined) return g.valeur;
@@ -1780,6 +1837,11 @@ async function compterTableau(
   if (!f.tableau) return pasUnTableau(f);
   const source = reference(f.jeu, { titre: f.titre, miseAJour: f.miseAJour });
   const lue = [sourceDuJeu(f.jeu, { titre: f.titre, miseAJour: f.miseAJour })];
+  const demande: Demande = {
+    calcul,
+    ...(cible ? { cible } : {}),
+    filtres: lus,
+  };
   const quoi = `${NOMS_DES_CALCULS[calcul]}${cible && calcul !== "count" ? ` de « ${ligne(cible, 120)} »` : ""}${groupe ? ` par « ${ligne(groupe, 120)} »` : ""}${lus.length ? ", après les filtres" : ""}`;
 
   // Compter sans groupe : le total que l'API rend avec une seule ligne.
@@ -1789,7 +1851,7 @@ async function compterTableau(
       ["page_size", "1"],
     ]);
     const lu = await lireJson(adresse, { arret });
-    if (!lu.ok) return refusTabulaire(lu, f);
+    if (!lu.ok) return refusTabulaire(lu, f, demande);
     const total = objet(objet(lu.corps).meta).total;
     if (typeof total !== "number" || !Number.isFinite(total))
       return formeInattendue("pas de nombre « meta.total »", {
@@ -1831,7 +1893,7 @@ async function compterTableau(
         parDataGouv = false;
         break;
       }
-      if (lu.arretee || numero === 1) return refusTabulaire(lu, f);
+      if (lu.arretee || numero === 1) return refusTabulaire(lu, f, demande);
       pages--;
       arretDuCalcul = arretSurEchec(lu, numero, limite);
       break;
@@ -1861,9 +1923,17 @@ async function compterTableau(
     for (const brut of calculees) {
       const l = objet(brut);
       const cle = groupe ? cleDuGroupe(l[groupe]) : "";
+      // #1678 : le minimum ou le maximum d'une date ou d'un texte est une valeur, pas « aucune ».
+      // data.gouv.fr rend une colonne de nombres en nombres JSON : une chaîne est un texte, gardé tel
+      // qu'écrit (« 01003 », un code commune, n'est pas 1 003).
+      const texte = calcul === "min" || calcul === "max" ? l[nomCalcule] : null;
+      if (typeof texte === "string") {
+        if (cellule(texte))
+          groupes.set(cle, { cle, n: 0, somme: 0, texte: cellule(texte) });
+        continue;
+      }
       const v = enNombre(l[nomCalcule]);
-      if (v === null) continue;
-      groupes.set(cle, { cle, n: 0, somme: 0, valeur: v });
+      if (v !== null) groupes.set(cle, { cle, n: 0, somme: 0, valeur: v });
     }
     if (!objet(corps.links).next) break;
   }
@@ -1891,7 +1961,7 @@ async function compterTableau(
       ]);
       const lu = await lireJson(adresse, { arret, calcul: true, limite });
       if (!lu.ok) {
-        if (lu.arretee || numero === 1) return refusTabulaire(lu, f);
+        if (lu.arretee || numero === 1) return refusTabulaire(lu, f, demande);
         arretDuCalcul = arretSurEchec(lu, numero, limite);
         break;
       }
@@ -1935,9 +2005,12 @@ async function compterTableau(
   }
 
   const resultats = [...groupes.values()]
-    .map((g) => ({ cle: g.cle, valeur: valeurDuGroupe(g, calcul) }))
-    .filter((r): r is { cle: string; valeur: number } => r.valeur !== undefined)
-    .sort((a, b) => b.valeur - a.valeur);
+    .map((g) => ({ cle: g.cle, valeur: g.texte ?? valeurDuGroupe(g, calcul) }))
+    .filter(
+      (r): r is { cle: string; valeur: number | string } =>
+        r.valeur !== undefined,
+    )
+    .sort((a, b) => plusGrandeDAbord(a.valeur, b.valeur));
   const comment = parDataGouv
     ? "Calculé par data.gouv.fr."
     : `Calculé par Escouade sur ${nombre(lignesLues)} ligne${lignesLues > 1 ? "s" : ""} lue${lignesLues > 1 ? "s" : ""}${typeof totalDesLignes === "number" ? ` sur ${nombre(totalDesLignes)}` : ""}${ignorees ? ` ; ${nombre(ignorees)} valeur${ignorees > 1 ? "s" : ""} non numérique${ignorees > 1 ? "s" : ""} laissée${ignorees > 1 ? "s" : ""} de côté` : ""}.`;
@@ -1962,7 +2035,7 @@ async function compterTableau(
       [
         seul === undefined
           ? `${quoi[0]?.toUpperCase()}${quoi.slice(1)} : aucune valeur.`
-          : `${quoi[0]?.toUpperCase()}${quoi.slice(1)} : ${NOMBRE_RESULTAT.format(seul.valeur)}.`,
+          : `${quoi[0]?.toUpperCase()}${quoi.slice(1)} : ${valeurEcrite(seul.valeur)}.`,
         comment,
         ...partiel,
       ],
@@ -1980,9 +2053,7 @@ async function compterTableau(
       "",
       `| ${cellule(groupe)} | ${NOMS_DES_CALCULS[calcul]} |`,
       "| --- | --- |",
-      ...montres.map(
-        (r) => `| ${r.cle} | ${NOMBRE_RESULTAT.format(r.valeur)} |`,
-      ),
+      ...montres.map((r) => `| ${r.cle} | ${valeurEcrite(r.valeur)} |`),
     ],
     source,
     identifiers,

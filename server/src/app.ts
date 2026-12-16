@@ -1175,35 +1175,40 @@ export function createApp(
       saved = await userInstructions.write(
         context.var.actor.id,
         body.instructions,
+        /*
+         * The trail records that they changed and how long they now are, NEVER what they say.
+         *
+         * The audit table is append-only and read by administrators, and this is a person's own
+         * note about how they want to be spoken to. Recording the text would put it somewhere they
+         * cannot edit it and somebody else can read it, which is not what a preferences screen
+         * promises. The length is enough to answer the question a trail is for: when did this
+         * change, and to what extent.
+         *
+         * Escouade (#909, cinquième lot) : enregistrer ses consignes, ou les effacer, est un
+         * changement (`trace-obligatoire.ts`) : effacer n'arrête aucun accès. La ligne s'écrit sur
+         * la transaction des consignes, et un refus du registre les laisse comme avant.
+         */
+        inscription(auditStore, (stored: string) => ({
+          eventType: "configuration.changed",
+          targetType: "user_instructions",
+          targetId: context.var.actor.id,
+          actorUserId: context.var.actor.id,
+          payload: {
+            change:
+              stored === "" ? "instructions_cleared" : "instructions_saved",
+            characters: stored.length,
+            limit: INSTRUCTIONS_LIMIT,
+          },
+        })),
       );
     } catch (error) {
       if (error instanceof InstructionsTooLongError) {
         return context.json({ error: error.message }, 400);
       }
+      // Escouade (#909) : les consignes défaites faute de trace, 503 `audit.write_failed`.
+      const refus = refusSansTrace(context, error);
+      if (refus) return refus;
       throw error;
-    }
-
-    /*
-     * The trail records that they changed and how long they now are, NEVER what they say.
-     *
-     * The audit table is append-only and read by administrators, and this is a person's own note
-     * about how they want to be spoken to. Recording the text would put it somewhere they cannot
-     * edit it and somebody else can read it, which is not what a preferences screen promises. The
-     * length is enough to answer the question a trail is for: when did this change, and to what
-     * extent.
-     */
-    if (auditStore) {
-      await recordAuditEvent(auditStore, {
-        eventType: "configuration.changed",
-        targetType: "user_instructions",
-        targetId: context.var.actor.id,
-        actorUserId: context.var.actor.id,
-        payload: {
-          change: saved === "" ? "instructions_cleared" : "instructions_saved",
-          characters: saved.length,
-          limit: INSTRUCTIONS_LIMIT,
-        },
-      });
     }
 
     return context.json({ instructions: saved });
@@ -1756,6 +1761,9 @@ export function createApp(
       if (error instanceof CredentialRefusedError) {
         return context.json({ error: error.message }, error.status);
       }
+      // Escouade (#909) : la clé défaite faute de trace, 503 `audit.write_failed`.
+      const refus = refusSansTrace(context, error);
+      if (refus) return refus;
       throw error;
     }
   });
@@ -1791,6 +1799,9 @@ export function createApp(
         if (error instanceof CredentialRefusedError) {
           return context.json({ error: error.message }, error.status);
         }
+        // Escouade (#909) : le remplacement défait faute de trace, l'ancienne clé vivante.
+        const refus = refusSansTrace(context, error);
+        if (refus) return refus;
         throw error;
       }
     },

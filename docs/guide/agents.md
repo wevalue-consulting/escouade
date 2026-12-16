@@ -1101,7 +1101,9 @@ collègue IA. Cliquez sur **+** (**Joindre un fichier**) et choisissez le fichie
 Avec un seul fichier SRT ou VTT, laissez le champ du message vide pour voir le bouton
 [**Préparer le compte rendu**](#après-la-réunion-du-compte-rendu-aux-échéances).
 
-Escouade lit les sous-titres **SubRip** (`.srt`) ou **WebVTT** (`.vtt`) en UTF-8. Il faut au moins
+Escouade lit les sous-titres **SubRip** (`.srt`) ou **WebVTT** (`.vtt`) en UTF-8, ou en Windows-1252
+(« ANSI ») s'ils ne sont pas en UTF-8, comme en enregistrent un ancien logiciel de sous-titres ou un
+ancien Bloc-notes (#1683) : le collègue IA reçoit une note qui le dit. Il faut au moins
 un passage horodaté suivi de son texte. Un fichier VTT commence par `WEBVTT`. Vous pouvez aussi
 joindre une transcription en texte libre (`.txt`), ou [l'export Markdown de Transcripts](#retrouver-la-bonne-réunion)
 (`.md`).
@@ -1404,7 +1406,26 @@ celui de votre navigateur, que l'étape nomme. Outlook les rend en heure univers
 convertit, et un créneau de 08:00 en heure universelle se lit 09:00 à Paris en hiver. Si vos
 disponibilités ne sont pas certaines, par exemple quand un agenda ne peut pas être lu ou qu'un
 invité n'a pas de disponibilités connues, l'étape le dit et nomme ce qui manque : aucun créneau
-n'est proposé. Un agenda qui n'a pas pu être lu est nommé sous les créneaux (#1613).
+n'est proposé. Un agenda qui n'a pas pu être lu est nommé sous les créneaux (#1613). Les agendas
+comptés, ceux qui manquent et les invités sans disponibilités connues sont listés chacun sur sa
+ligne, sous un libellé : un agenda dont le nom imite une autre phrase se lit comme un nom. Une
+conversation antérieure à cette version montre la réponse de l'agenda telle quelle, en anglais
+(#1665).
+
+De même, ouvrez l'étape **Lecture de votre agenda** pour lire les événements que le collègue IA a
+lus, dans l'agenda du service comme dans Outlook, aux heures de votre fuseau horaire. L'étape dit
+la période lue, puis chaque événement : son moment, son objet, son agenda, son lieu, son
+organisateur et ses invités. Elle signale aussi un événement privé, dont elle ne montre aucun
+détail, une occurrence d'une série et son heure d'origine si elle a été déplacée, un événement
+annulé ou provisoire. Un événement d'une journée entière se lit « toute la journée », à sa date,
+quel que soit votre fuseau horaire. Si la liste est coupée, l'étape le dit, et un agenda qui n'a
+pas pu être lu est nommé sous la liste. L'annulation et l'affichage (provisoire, absent…) sont
+en tête de l'événement, et chaque détail est sur sa propre ligne, sous son libellé, un invité par
+ligne : un lieu qui contient « · » ou ressemble à une liste d'invités se lit comme un lieu. Une
+conversation antérieure à cette version montre la réponse de l'agenda telle quelle, en anglais.
+L'étape **Voir vos agendas** liste vos agendas avec ce que le collègue IA peut y faire : lecture
+et écriture, lecture seule, ou disponibilités seules. Une demande mal formée du collègue IA, par
+exemple un agenda que vous n'avez pas, se lit aussi en français (#1614).
 
 Si vous voyez seulement les disponibilités de l'agenda d'un collègue ou d'une salle,
 le collègue IA n'en lit que les heures occupées, jamais l'objet ni les participants.
@@ -1412,17 +1433,17 @@ Pour qu'il évite aussi ces heures avant d'inscrire une échéance, nommez cet a
 la carte le montre alors sous **Disponibilités aussi consultées**.
 
 Dans le [cas Littoral](relecture-reunion.md), à `02:12`, Maëlle promet de transmettre
-la grille le 16 décembre 2026 **avant midi**. Un rappel à 11 h 30 est un choix
+la grille **demain avant midi**. La transcription jointe ne porte pas de date :
+pour l'essayer, prenez-la comme celle d'une réunion tenue aujourd'hui, et l'échéance
+tombe demain, toujours à venir (#1669). Un rappel à 11 h 30 est un choix
 personnel. Maëlle n'a demandé ni rendez-vous ni invitation. À `01:08`, Idriss
 n'a fixé aucune date.
 
 Pour garder un rappel personnel, si la carte indique un invité, fermez la fenêtre,
 choisissez **Refuser** et confirmez. Demandez dans le même fil « Rappelez-moi la
-remise de la grille le 16 décembre à 11 h 30, heure de Paris, sans invité. »
-Vérifiez la nouvelle proposition avant de l'autoriser. Après le 16 décembre 2026 à
-11 h 30, cette date est passée : la demande est refusée avant la carte, et c'est
-attendu. Demandez alors la même remise à une date à venir, par exemple « demain à
-11 h 30 » (#1669).
+remise de la grille demain à 11 h 30, heure de Paris, sans invité. »
+Vérifiez la nouvelle proposition avant de l'autoriser : la date doit être celle de
+demain.
 
 ### Retrouver les actions après une coupure
 
@@ -1790,8 +1811,8 @@ Pour un document Word ou OpenDocument, remplacez la page par la partie :
   - Joint, le fichier garde ses octets d'origine : celui que vous téléchargez de la conversation est
     le vôtre, tel quel.
   - Pour joindre un fichier en Windows-1252, utilisez un fichier texte (`.txt`, `.md`, `.csv`,
-    `.json`) sans caractère de contrôle. Pour une transcription VTT ou SRT, choisissez toujours
-    UTF-8. Les fichiers en UTF-16, comme le « Texte Unicode » d'Excel, sont refusés.
+    `.json`), ou une transcription VTT ou SRT (#1683), sans caractère de contrôle. Les fichiers en
+    UTF-16, comme le « Texte Unicode » d'Excel, sont refusés.
 - **Un `.csv` ou un `.txt` qu'un poste Windows dit classeur Excel ancien**
   (`application/vnd.ms-excel`, quand Excel y est installé) est lu comme un texte, dans OneDrive,
   SharePoint, Fichiers ou Google Drive (#654), et joint à la conversation (#742). Un vrai classeur
@@ -2602,6 +2623,13 @@ qu'avec un nom d'utilisateur, et seulement une fois que le site a accepté le mo
 réussie, ou code demandé) : un mot de passe refusé n'est jamais gardé. Le même nom d'utilisateur
 enregistré de nouveau pour le même site remplace l'ancien mot de passe.
 
+Si le registre d'audit est en panne (#909), la connexion se fait quand même, et le collègue IA
+continue ; mais l'identifiant n'est pas enregistré, ni l'accord donné (plus bas). Quand le site a
+demandé un code, le formulaire du code le dit (« The site accepted the password, but the login
+wasn't saved… »). Sinon, le formulaire passe à « Connecté » et ne le dit pas encore : **Paramètres →
+Mots de passe** montre ce qui est enregistré. Une nouvelle demande de connexion, elle, n'est pas
+ouverte tant que le registre ne peut pas l'inscrire.
+
 Un identifiant vaut pour un site exact : son adresse sans chemin, avec son protocole et son port.
 Enregistré pour `https://exemple.fr`, il n'est proposé ni sur `http://exemple.fr`, ni sur
 `https://compte.exemple.fr`, ni sur un autre site.
@@ -2652,6 +2680,9 @@ redemander », sa dernière utilisation, et, quand il est suspendu, « accord su
 la raison. Un collègue IA supprimé apparaît comme « Un collègue IA supprimé ». **Retirer** retire
 l'accord tout de suite, sans autre question : la prochaine connexion de ce collègue IA à ce site
 passera par le formulaire.
+
+Supprimer un identifiant, retirer un accord ou annuler une demande se fait même quand le registre
+d'audit est en panne (#909) : ce sont des gestes qui arrêtent un accès, et ils ne l'attendent pas.
 
 **Retirer un accord, ou supprimer un identifiant, ne déconnecte pas le collègue IA du site** : sa
 session reste dans son navigateur jusqu'à ce que le site y mette fin. L'écran le dit sous les
@@ -3278,6 +3309,15 @@ les plus peuplées de Bretagne, avec la source. »
   demandez-lui d'ajouter un filtre, une région ou une année par exemple. Arrêté par data.gouv.fr, une
   page suivante d'une autre forme ou une erreur avec son code (« data.gouv.fr n'a pas rendu la page 2
   (code 503) ») : un filtre n'y change rien, réessayez plus tard.
+  Quand data.gouv.fr fait le calcul, le minimum ou le maximum d'une colonne de dates ou de texte est
+  rendu tel que data.gouv.fr l'écrit (#1678) : « Maximum de « DATE_EFF » : 2026-01-01 » pour la date
+  la plus récente, « 01003 » pour un code commune (pas « 1 003 »), et par groupe, la plus grande
+  d'abord. Quand Escouade calcule elle-même, elle ne prend que les nombres et dit combien de valeurs
+  non numériques elle a laissées de côté.
+  Une somme ou une moyenne sur une colonne que data.gouv.fr range en texte (« 100 % »,
+  « 1 234,50 ») ne se calcule pas : le collègue IA le dit en nommant la colonne, et le fichier reste
+  un tableau qu'il peut lire, compter et décrire (#1679). De même pour un filtre « contient » sur une
+  colonne de nombres ou de dates.
   Pour une colonne de texte (un type d'établissement, une région), la description donne quelques
   valeurs lues dans les premières lignes, telles que le tableau les écrit (#1633) : un filtre exact
   se lit à la lettre, et « École » ne retient aucune ligne d'un tableau qui écrit « Ecole ». Un
@@ -3825,6 +3865,14 @@ choisissez **Fermer cet onglet** si le bouton apparaît ou revenez à l'onglet d
 la conversation. Vous y retrouvez votre demande et votre brouillon éventuel.
 Vérifiez la réponse ou la carte avant de renvoyer quoi que ce soit.
 
+Au retour, si le sujet est resté ouvert et que vous n'avez rien demandé depuis, Escouade
+envoie dans le même sujet un seul message, par exemple « Docs est prêt maintenant. Vous pouvez
+continuer. » : le collègue IA reprend votre demande là où il s'était arrêté, sans que vous la
+retapiez (#1046). Un seul message part, même si plusieurs cartes attendaient la même
+application. Ce que vous aviez commencé à écrire reste dans le champ **Message**, et ne part pas
+avec lui. Si vous rouvrez le sujet après la connexion, choisissez **Continuer** sur la carte.
+La connexion ne remplace aucune des validations requises avant un envoi ou une modification.
+
 Si l'application a retiré votre accès, choisissez **Reconnecter**. Terminez la connexion
 dans l'autre onglet, puis revenez au sujet. Si le sujet est resté ouvert et que vous n'avez
 rien demandé depuis, Escouade envoie un seul message pour reprendre votre demande dès que
@@ -3849,11 +3897,23 @@ application, la carte ou sa réponse dit laquelle, et un seul geste suffit :
 | Votre compte n'est pas encore connecté | La carte, avec **Connecter** | Connecter votre compte, puis revenir au sujet |
 | Votre session a expiré chez l'application ou votre accès a été retiré | La carte, avec **Reconnecter** | Repasser par l'écran de connexion |
 | Le collègue IA n'a pas reçu l'application | La carte, avec **Demander l'accès** (ou, pour votre propre collègue IA, la question de la lui donner) | Demander l'accès : un administrateur décide, rien n'est accordé tout seul |
-| Le service de connexion de l'application ne répond pas | Aucune carte : l'étape échoue, et le collègue IA dit que le service est indisponible | Redemander dans quelques minutes, sans reconnecter : votre connexion n'a pas changé. Si cela dure, prévenir un administrateur |
+| Le service de connexion de l'application ne répond pas (pour un système relié par Microsoft Entra, celui de Microsoft), ou Docs et Fichiers eux-mêmes sont en panne pendant une lecture : une erreur de leur serveur, un délai dépassé, une adresse injoignable, le contenu d'un fichier qui ne se télécharge pas | Aucune carte : l'étape échoue (pour un système relié par Microsoft Entra, elle est bloquée), et le collègue IA dit que le service est indisponible | Redemander dans quelques minutes, sans reconnecter : votre connexion n'a pas changé. Si cela dure, prévenir un administrateur |
 
 Dans le dernier cas, Escouade ne retire rien et ne vous propose pas de reconnecter : une
 reconnexion échouerait tant que le service est en panne. L'étape, ouverte, garde la cause pour
-l'administrateur (par exemple un nom de serveur introuvable), sans l'adresse appelée.
+l'administrateur (par exemple un nom de serveur introuvable), sans l'adresse appelée. Quand Docs
+ou Fichiers sont en panne pendant une lecture, l'étape dit aussi que la lecture n'a pas abouti.
+
+Une création ou un dépôt, lui, peut avoir abouti malgré une panne : Escouade ne vous dit jamais
+de le redemander plus tard. Quand Docs répond à une création par une erreur de son serveur, l'étape
+s'appelle **Création à vérifier** et dit où chercher le document : parmi vos documents récents, ou
+parmi les sous-pages du document parent. Quand le collègue IA reprend une création ou un dépôt déjà
+parti et ne peut plus relire le document parent ou le dossier, quelle qu'en soit la raison, il ne
+dit pas que rien n'a été fait : l'étape s'appelle **Création à vérifier** ou **Dépôt à vérifier**,
+et vous renvoie à la création ou au dépôt précédent. Une création que vous avez refusée, ou que
+Docs a refusée (droits, document introuvable, trop de demandes), n'a rien créé : elle garde son
+message. Ne redemandez un document ou un fichier qu'après avoir vérifié qu'il n'est pas déjà là
+(#1046).
 
 Les identifiants de sites que vous enregistrez pour un collègue IA
 sont ailleurs, dans **Paramètres → Mots de passe** (voir

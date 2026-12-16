@@ -66,6 +66,8 @@ import {
   documentIdSegment,
   jsonWithin,
   laSuiteErrorDetail,
+  lectureARedemander,
+  lectureIndisponible,
 } from "./lasuite-docs";
 import {
   markdownLine,
@@ -288,6 +290,13 @@ type Connection = {
   answeredUpload?: { partial: boolean; mayHaveUploaded: boolean };
   saveFileToComputer?: SaveFileToComputer;
   signal?: AbortSignal;
+  /**
+   * Escouade (#1046) : une requête faite pour une écriture (un dépôt, une copie sur l'ordinateur), ou
+   * une lecture d'avant la carte d'un dépôt. Elle garde sa phrase, sans « redemandez plus tard »
+   * (`lectureIndisponible`, `lectureARedemander`) : un dépôt a pu aboutir, et rien ne doit dire de le
+   * redemander avant de l'avoir vérifié.
+   */
+  pourUneEcriture?: true;
 };
 type Environment = Record<string, string | undefined>;
 
@@ -367,8 +376,12 @@ function asksForBrowserSession(body: unknown): boolean {
   );
 }
 
-/** Ce que Fichiers dit d'une requête refusée, pour le modèle. */
-function refusalFor(status: number, said: string): string {
+/**
+ * Ce que Fichiers dit d'une requête refusée, pour le modèle. `lecture` : une requête d'un outil de
+ * lecture, dont le corps ne demande pas une session du navigateur (#355) : en 5xx, Fichiers ne répond
+ * pas, il ne refuse rien (#1046, `lectureIndisponible`).
+ */
+function refusalFor(status: number, said: string, lecture: boolean): string {
   // Le détail de Fichiers finit déjà souvent par un point : la phrase n'en met pas un second.
   const detail = said.replace(/[.\s]+$/, "");
   if (status === 401) {
@@ -383,6 +396,8 @@ function refusalFor(status: number, said: string): string {
   if (status === 429) {
     return "Drive is limiting requests right now. Try again in a moment.";
   }
+  if (lecture && status >= 500)
+    return lectureIndisponible("Drive", status, detail);
   return `Drive refused this request (${status})${detail ? `: ${detail}` : ""}.`;
 }
 
@@ -458,12 +473,17 @@ async function drive(
         : delaiOuArret(REQUEST_TIMEOUT_MS, connection.signal),
     });
   } catch (error) {
+    const said =
+      error instanceof Error && error.name === "TimeoutError"
+        ? "Drive did not answer in time."
+        : `Drive could not be reached${reseauDit(error)}`;
+    // #1046 : un outil de lecture se redemande plus tard ; une écriture et ses lectures, non.
     return {
       ok: false,
       message:
-        error instanceof Error && error.name === "TimeoutError"
-          ? "Drive did not answer in time."
-          : `Drive could not be reached${reseauDit(error)}`,
+        options.write || connection.pourUneEcriture
+          ? said
+          : lectureARedemander(said),
     };
   }
   if (response.status >= 300 && response.status < 400) {
@@ -480,7 +500,13 @@ async function drive(
     return {
       ok: false,
       status: response.status,
-      message: refusalFor(response.status, laSuiteErrorDetail(said)),
+      message: refusalFor(
+        response.status,
+        laSuiteErrorDetail(said),
+        !options.write &&
+          !connection.pourUneEcriture &&
+          !asksForBrowserSession(said),
+      ),
       ...(asksForBrowserSession(said)
         ? { browserSessionOnly: true as const }
         : {}),
@@ -488,13 +514,20 @@ async function drive(
   }
   const parsed = await jsonWithin(response, MAX_DRIVE_RESPONSE_CHARS);
   if (!parsed.ok || parsed.value === null) {
+    // #1046 : un outil de lecture se redemande plus tard ; une écriture et ses lectures, non.
+    const lue = (said: string) =>
+      options.write || connection.pourUneEcriture
+        ? said
+        : lectureARedemander(said);
     return {
       ok: false,
       message: !parsed.ok
         ? {
             too_long: `Drive answered with more than ${MAX_DRIVE_RESPONSE_CHARS} characters, which this deployment does not read.`,
-            timeout: "Drive did not finish its answer in time.",
-            cut: "The connection to Drive was lost while reading its answer.",
+            timeout: lue("Drive did not finish its answer in time."),
+            cut: lue(
+              "The connection to Drive was lost while reading its answer.",
+            ),
             not_json: "Drive answered with something other than JSON.",
           }[parsed.reason]
         : "Drive answered with something other than JSON.",
@@ -887,6 +920,17 @@ export function uploadFileName(value: unknown): string | null {
   return cleaned;
 }
 
+/**
+ * Escouade (#1693) : un nom tel que le contrôle des homonymes le compare, pour le nom proposé comme
+ * pour ceux du dossier. La mise en forme du dépôt ({@link uploadFileName} : blancs resserrés, barres
+ * changées en tirets), puis la forme composée d'Unicode (NFC) : un nom déposé depuis un Mac porte
+ * souvent ses accents décomposés (NFD), qui s'affichent comme les accents composés que le collègue IA
+ * écrit. La casse et l'extension distinguent encore deux noms, comme le guide le dit.
+ */
+function nomCompare(value: string): string {
+  return (uploadFileName(value) ?? value).normalize("NFC");
+}
+
 /** Le type annoncé au stockage objet pour ce nom, déjà vérifié par {@link uploadFileName}. */
 function uploadType(name: string): string {
   return (
@@ -1110,8 +1154,12 @@ export async function readBeforeApproval(
   if (folderId === null) return { args: shown };
   if (folderId === false) return { refusal: REFUS_DEPOT.dossierInvalide };
   // Escouade (#379) : la connexion porte l'arrêt du tour (`plugin-store/calls.ts`), qui coupe la
-  // lecture du dossier ; arrêté, l'appel n'est soumis à personne, et rien n'est déposé.
-  const ouverte = await connection();
+  // lecture du dossier ; arrêté, l'appel n'est soumis à personne, et rien n'est déposé. #1046 : une
+  // lecture faite pour un dépôt, qui ne dit jamais de redemander plus tard.
+  const ouverte: Connection = {
+    ...(await connection()),
+    pourUneEcriture: true,
+  };
   const bounded = {
     ...ouverte,
     signal: delaiOuArret(REQUEST_TIMEOUT_MS, ouverte.signal),
@@ -1126,12 +1174,22 @@ export async function readBeforeApproval(
       ? REFUS_DEPOT.recuInaccessible
       : motif,
   });
+  /*
+   * #1046 : une relecture qui échoue, quelle qu'en soit la cause (Fichiers en panne, un délai, une
+   * adresse injoignable, un jeton refusé), après un dépôt qui a pu partir : le refus renvoie au dépôt
+   * précédent, mot pour mot, comme un dossier retiré (#1057). Avant, seuls un 403 et un 404 y
+   * renvoyaient ; les autres causes disaient « The folder could not be read… », comme si rien
+   * n'avait été déposé.
+   */
+  if (!read.ok && ouverte.answeredUpload?.mayHaveUploaded)
+    return { refusal: REFUS_DEPOT.recuInaccessible };
   if (!read.ok) {
+    // Ici, aucun dépôt n'a pu partir (plus haut) : le motif fixe, sans renvoi au dépôt précédent.
     if (
       !read.browserSessionOnly &&
       (read.status === 403 || read.status === 404)
     )
-      return refusDossier(REFUS_DEPOT.dossierIndisponible);
+      return { refusal: REFUS_DEPOT.dossierIndisponible };
     return {
       refusal: `The folder could not be read with the person's account. ${read.message}`,
     };
@@ -1177,7 +1235,9 @@ export async function readBeforeApproval(
       refusal: `The folder contents could not be verified. Nothing was asked or uploaded. ${children.message}`,
     };
   const names = children.items.map((item) => text(listedTarget(item)?.title));
-  if (names.some((name) => name !== null && name === shown.filename)) {
+  const propose =
+    typeof shown.filename === "string" ? nomCompare(shown.filename) : null;
+  if (names.some((name) => name !== null && nomCompare(name) === propose)) {
     return { refusal: REFUS_DEPOT.doublon };
   }
   if (children.limited || names.includes(null)) {
@@ -1251,11 +1311,16 @@ export async function callTool(
   args: Record<string, unknown>,
   environment: Environment = process.env,
 ): Promise<McpCallResult> {
-  return await avecArret(
-    connection.signal,
-    "Fichiers",
-    toolName !== "upload_file" && toolName !== "save_file_to_computer",
-    () => appeler(connection, toolName, args, environment),
+  const lecture =
+    toolName !== "upload_file" && toolName !== "save_file_to_computer";
+  return await avecArret(connection.signal, "Fichiers", lecture, () =>
+    appeler(
+      // #1046 : une écriture ne dit jamais de redemander plus tard, ses lectures comprises.
+      lecture ? connection : { ...connection, pourUneEcriture: true },
+      toolName,
+      args,
+      environment,
+    ),
   );
 }
 
@@ -1468,11 +1533,14 @@ async function appeler(
     } catch (error) {
       // Escouade (#381, point 7, revue de la PR 403) : sur une ligne, borné, échappé, sans adresse
       // (`reseauDit`), comme le dépôt au stockage objet.
+      const said =
+        error instanceof Error && error.name === "TimeoutError"
+          ? "Drive did not send the file in time."
+          : `The file could not be downloaded from Drive${reseauDit(error)}`;
+      // #1046 : une lecture se redemande plus tard ; la copie sur l'ordinateur garde sa phrase.
       return {
         ...failure(
-          error instanceof Error && error.name === "TimeoutError"
-            ? "Drive did not send the file in time."
-            : `The file could not be downloaded from Drive${reseauDit(error)}`,
+          connection.pourUneEcriture ? said : lectureARedemander(said),
         ),
         identifiers,
       };
@@ -1492,8 +1560,14 @@ async function appeler(
     }
     if (!response.ok) {
       await response.body?.cancel().catch(() => {});
+      // #1046 : en 5xx, Fichiers ne sert pas le contenu, il ne refuse rien : une lecture se redemande
+      // plus tard, comme une lecture de l'API en 5xx. La copie sur l'ordinateur garde sa phrase.
       return {
-        ...failure(`The file could not be downloaded (${response.status}).`),
+        ...failure(
+          response.status >= 500 && !connection.pourUneEcriture
+            ? lectureIndisponible("Drive", response.status, "")
+            : `The file could not be downloaded (${response.status}).`,
+        ),
         identifiers,
       };
     }

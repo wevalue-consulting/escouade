@@ -577,6 +577,140 @@ export const conversationCalled = sql<
   string | null
 >`coalesce(${channels.title}, ${channels.summary})`;
 
+/**
+ * La suppression douce d'une conversation, sur une transaction que l'appelant tient : ce que fait
+ * `softDelete`, dont c'est le corps. Rend `false` quand elle était déjà supprimée.
+ *
+ * Escouade (#909, septième lot) : la réinitialisation d'un collègue IA (`agents/lifecycle-reset.ts`)
+ * supprime ainsi les conversations de la personne dans la transaction de ses autres effacements et
+ * de sa trace (`bot.reset`) : la ligne ne compte que ce qui est supprimé avec elle. Ce qui suit la
+ * validation (la purge des fils de sous-agent, `subthreads.ts`) revient à l'appelant.
+ */
+export async function supprimerUneConversation(
+  transaction: ChannelTransaction,
+  declaredServices: readonly string[],
+  actor: AgentActor,
+  channelId: string,
+  discardFailedStart = false,
+  inscrire?: Inscription,
+): Promise<boolean> {
+  const [row] = await transaction
+    .select({
+      packageId: channels.packageId,
+      deletedAt: channels.deletedAt,
+    })
+    .from(channels)
+    .innerJoin(
+      channelMemberships,
+      and(
+        eq(channelMemberships.channelId, channels.id),
+        eq(channelMemberships.userId, actor.id),
+      ),
+    )
+    .where(eq(channels.id, channelId));
+  // Not a member, or no such channel: the same answer either way.
+  if (!row) throw new ChannelNotFoundError(channelId);
+  // Package channels are configuration; the sync that wrote them owns them.
+  if (row.packageId !== null) {
+    throw new ChannelPackageOwnedError(channelId);
+  }
+  if (row.deletedAt !== null) return false;
+  await requireWritableGroup(
+    transaction,
+    declaredServices,
+    channelId,
+    actor.id,
+  );
+  // The guard on deletedAt is what makes a repeat call a no-op rather than a new stamp.
+  const stamped = await transaction
+    .update(channels)
+    .set({ deletedAt: new Date(), updatedAt: new Date() })
+    .where(and(eq(channels.id, channelId), isNull(channels.deletedAt)))
+    .returning({
+      id: channels.id,
+      lastMessageAt: channels.lastMessageAt,
+    });
+  /*
+   * And the rest of the no-op: a repeat changed nothing, so nothing is announced. Without
+   * this, every repeat told every member again, and the route wrote another
+   * `channel.deleted` row to an append-only trail for a deletion that had not happened.
+   */
+  if (stamped.length === 0) return false;
+
+  // A failed start can delete its newly created, still-empty conversation.
+  // Release only that account's matching claim, never a used tour.
+  if (discardFailedStart && stamped[0]?.lastMessageAt === null) {
+    await transaction
+      .update(users)
+      .set({
+        preferences: sql`${users.preferences} - 'starterTourChannelId'`,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(users.id, actor.id),
+          sql`${users.preferences}->>'starterTourChannelId' = ${channelId}`,
+        ),
+      );
+  }
+
+  // Read on this transaction, so the members told are the ones the channel had when it was
+  // hidden. Soft leaves the membership rows in place, so this reads the same list a repeat
+  // call would.
+  const members = await transaction
+    .select({ userId: channelMemberships.userId })
+    .from(channelMemberships)
+    .where(eq(channelMemberships.channelId, channelId));
+
+  /*
+   * Announced inside the transaction, so it is delivered on commit and a refused delete —
+   * a channel the package owns, or one the caller is not in — announces nothing at all.
+   *
+   * Every member is told, because the deletion hides the channel for all of them: without
+   * this, a second tab and a second replica keep rendering a row whose channel no longer
+   * resolves until something else makes them refetch.
+   */
+  const event: ChannelActivityEvent = {
+    channelId,
+    memberIds: members.map((member) => member.userId),
+    lastMessage: null,
+    lastMessageAt: null,
+    lastMessageAgentId: null,
+    deleted: true,
+  };
+  await transaction.execute(
+    sql`select pg_notify(${CHANNEL_ACTIVITY_TOPIC}, ${JSON.stringify(event)})`,
+  );
+  await inscrire?.(transaction, undefined);
+  return true;
+}
+
+/**
+ * Escouade (#909, septième lot, revue de la PR 1702) : une conversation que la réinitialisation d'un
+ * collègue IA supprime, sur sa transaction. Celle que la personne ne peut plus modifier (un ancien
+ * groupe en lecture seule, `group.read_only`) reste, et n'est pas comptée : la refuser ferait échouer
+ * toute la réinitialisation. Avant ce lot, la réinitialisation était faite, puis répondait une erreur
+ * à cette conversation, et laissait les suivantes.
+ */
+export async function supprimerPourLaReinitialisation(
+  transaction: ChannelTransaction,
+  declaredServices: readonly string[],
+  actor: AgentActor,
+  channelId: string,
+): Promise<boolean> {
+  try {
+    return await supprimerUneConversation(
+      transaction,
+      declaredServices,
+      actor,
+      channelId,
+    );
+  } catch (error) {
+    if (error instanceof GroupRefusedError) return false;
+    throw error;
+  }
+}
+
 export function createChannelStore(
   database: Database,
   profileStore: AgentProfileStore,
@@ -1431,97 +1565,15 @@ export function createChannelStore(
 
     async softDelete(actor, channelId, discardFailedStart = false, inscrire) {
       return await database.transaction(
-        async (transaction) => {
-          const [row] = await transaction
-            .select({
-              packageId: channels.packageId,
-              deletedAt: channels.deletedAt,
-            })
-            .from(channels)
-            .innerJoin(
-              channelMemberships,
-              and(
-                eq(channelMemberships.channelId, channels.id),
-                eq(channelMemberships.userId, actor.id),
-              ),
-            )
-            .where(eq(channels.id, channelId));
-          // Not a member, or no such channel: the same answer either way.
-          if (!row) throw new ChannelNotFoundError(channelId);
-          // Package channels are configuration; the sync that wrote them owns them.
-          if (row.packageId !== null) {
-            throw new ChannelPackageOwnedError(channelId);
-          }
-          if (row.deletedAt !== null) return false;
-          await requireWritableGroup(
+        (transaction) =>
+          supprimerUneConversation(
             transaction,
             declaredServices,
+            actor,
             channelId,
-            actor.id,
-          );
-          // The guard on deletedAt is what makes a repeat call a no-op rather than a new stamp.
-          const stamped = await transaction
-            .update(channels)
-            .set({ deletedAt: new Date(), updatedAt: new Date() })
-            .where(and(eq(channels.id, channelId), isNull(channels.deletedAt)))
-            .returning({
-              id: channels.id,
-              lastMessageAt: channels.lastMessageAt,
-            });
-          /*
-           * And the rest of the no-op: a repeat changed nothing, so nothing is announced. Without
-           * this, every repeat told every member again, and the route wrote another
-           * `channel.deleted` row to an append-only trail for a deletion that had not happened.
-           */
-          if (stamped.length === 0) return false;
-
-          // A failed start can delete its newly created, still-empty conversation.
-          // Release only that account's matching claim, never a used tour.
-          if (discardFailedStart && stamped[0]?.lastMessageAt === null) {
-            await transaction
-              .update(users)
-              .set({
-                preferences: sql`${users.preferences} - 'starterTourChannelId'`,
-                updatedAt: new Date(),
-              })
-              .where(
-                and(
-                  eq(users.id, actor.id),
-                  sql`${users.preferences}->>'starterTourChannelId' = ${channelId}`,
-                ),
-              );
-          }
-
-          // Read on this transaction, so the members told are the ones the channel had when it was
-          // hidden. Soft leaves the membership rows in place, so this reads the same list a repeat
-          // call would.
-          const members = await transaction
-            .select({ userId: channelMemberships.userId })
-            .from(channelMemberships)
-            .where(eq(channelMemberships.channelId, channelId));
-
-          /*
-           * Announced inside the transaction, so it is delivered on commit and a refused delete —
-           * a channel the package owns, or one the caller is not in — announces nothing at all.
-           *
-           * Every member is told, because the deletion hides the channel for all of them: without
-           * this, a second tab and a second replica keep rendering a row whose channel no longer
-           * resolves until something else makes them refetch.
-           */
-          const event: ChannelActivityEvent = {
-            channelId,
-            memberIds: members.map((member) => member.userId),
-            lastMessage: null,
-            lastMessageAt: null,
-            lastMessageAgentId: null,
-            deleted: true,
-          };
-          await transaction.execute(
-            sql`select pg_notify(${CHANNEL_ACTIVITY_TOPIC}, ${JSON.stringify(event)})`,
-          );
-          await inscrire?.(transaction, undefined);
-          return true;
-        },
+            discardFailedStart,
+            inscrire,
+          ),
         { isolationLevel: "read committed" },
       );
     },

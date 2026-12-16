@@ -23,6 +23,8 @@
  *  - un texte annoncé en Windows-1252 est accepté, par la règle commune, sans caractère de contrôle ;
  *  - le tour le décode par la même règle et le dit au modèle, après la note de coupe.
  *
+ * Escouade (#1683) : une transcription SRT ou VTT annoncée suit la même règle, à partir du n° 30.
+ *
  *   cd server && bun scripts/mutants-lecture-texte.ts        # tous
  *   cd server && bun scripts/mutants-lecture-texte.ts 2 5    # les numéros donnés
  *
@@ -295,6 +297,22 @@ const MUTANTS: Mutant[] = [
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
     to: "      note === undefined ? WINDOWS_1252_NOTE : `${WINDOWS_1252_NOTE}\\n${note}`,",
     suites: [PIECE_CODAGE_SUITE],
+  },
+  {
+    name: "#1683, une transcription SRT ou VTT en Windows-1252 est refusée : seul l'UTF-8 passe",
+    group: "transcription",
+    file: MIME,
+    from: "      ? decoded.text\n      : null;",
+    to: "      ? null\n      : null;",
+    suites: [MIME_SUITE],
+  },
+  {
+    name: "#1683, une transcription en UTF-8 abîmée plus loin passe pour une transcription",
+    group: "transcription",
+    file: MIME,
+    from: '    return decoded.kind === "text" && decoded.encoding === "windows-1252"',
+    to: '    return decoded.kind === "text"',
+    suites: [MIME_SUITE],
   },
 ];
 

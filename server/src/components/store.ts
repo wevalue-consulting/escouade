@@ -1,11 +1,13 @@
 import type { OutcomeLanguage } from "@openbot/shared/approval-outcomes";
 import { and, asc, eq, inArray, isNull, ne, or } from "drizzle-orm";
+import type { AuditTransaction } from "../audit";
 import type { Database } from "../db/client";
 import {
   componentExclusions,
   componentFunctions,
   components,
 } from "../db/schema";
+import type { Inscription } from "../trace-obligatoire";
 import { dataFunction } from "./functions";
 
 export type ComponentRecord = {
@@ -81,8 +83,14 @@ export type ComponentStore = {
    * it sends may change a row that already exists: its wording, its grants and whether it is
    * published were decided here, or are the build's own and kept up to date by
    * {@link ComponentStore.followBuild}. Safe to call on every page load for that reason.
+   *
+   * Escouade (#909) : `inscrire` écrit les lignes des arrivées en dernier, sur la transaction qui
+   * les insère : un refus du registre défait les arrivées. De même pour chaque changement plus bas.
    */
-  syncCatalogue(entries: CatalogueEntry[]): Promise<{ added: string[] }>;
+  syncCatalogue(
+    entries: CatalogueEntry[],
+    inscrire?: Inscription<string[]>,
+  ): Promise<{ added: string[] }>;
   /**
    * Bring the rows nobody here has touched up to the build's own title and description.
    *
@@ -97,6 +105,7 @@ export type ComponentStore = {
    */
   followBuild(
     defaults: readonly { name: string; title: string; description: string }[],
+    inscrire?: Inscription<string[]>,
   ): Promise<string[]>;
   list(): Promise<ComponentRecord[]>;
   /** What this Bot may answer with: everything published, less whatever it has been held back from. */
@@ -107,10 +116,15 @@ export type ComponentStore = {
    */
   decide(name: string, agentId: string): Promise<ComponentDecision>;
   /** Stop holding this Bot back from this component. Takes no actor: it writes no row. */
-  grant(name: string, agentId: string): Promise<void>;
+  grant(name: string, agentId: string, inscrire?: Inscription): Promise<void>;
   /** Hold this Bot back from this one component. Every other Bot is unaffected. */
   revoke(name: string, agentId: string, by: string): Promise<void>;
-  grantFunction(name: string, functionName: string, by: string): Promise<void>;
+  grantFunction(
+    name: string,
+    functionName: string,
+    by: string,
+    inscrire?: Inscription,
+  ): Promise<void>;
   /**
    * Gives a component several functions in one statement, and answers with the ones this call gave:
    * none it already held, and none another call gave first. Two page loads announcing at once give
@@ -120,6 +134,7 @@ export type ComponentStore = {
     name: string,
     functionNames: readonly string[],
     by: string,
+    inscrire?: Inscription<string[]>,
   ): Promise<string[]>;
   revokeFunction(name: string, functionName: string): Promise<void>;
   /**
@@ -143,9 +158,14 @@ export type ComponentStore = {
      */
     bots?: readonly string[],
   ): Promise<unknown>;
-  publish(name: string, by: string): Promise<void>;
+  publish(name: string, by: string, inscrire?: Inscription): Promise<void>;
   unpublish(name: string, by: string): Promise<void>;
-  saveDraft(name: string, description: string, by: string): Promise<void>;
+  saveDraft(
+    name: string,
+    description: string,
+    by: string,
+    inscrire?: Inscription,
+  ): Promise<void>;
 };
 
 const iso = (value: Date | string | null): string | null =>
@@ -159,8 +179,11 @@ const iso = (value: Date | string | null): string | null =>
 export const BUILD = "the build";
 
 export function createComponentStore(database: Database): ComponentStore {
-  async function requireComponent(name: string) {
-    const [row] = await database
+  async function requireComponent(
+    name: string,
+    executor: Database | AuditTransaction = database,
+  ) {
+    const [row] = await executor
       .select()
       .from(components)
       .where(eq(components.name, name))
@@ -170,7 +193,7 @@ export function createComponentStore(database: Database): ComponentStore {
   }
 
   return {
-    async syncCatalogue(entries) {
+    async syncCatalogue(entries, inscrire) {
       if (entries.length === 0) return { added: [] };
 
       const existing = await database
@@ -180,35 +203,40 @@ export function createComponentStore(database: Database): ComponentStore {
       const missing = entries.filter((entry) => !known.has(entry.name));
       if (missing.length === 0) return { added: [] };
 
-      const inserted = await database
-        .insert(components)
-        .values(
-          missing.map((entry) => ({
-            name: entry.name,
-            title: entry.title,
-            kind: entry.kind,
-            draftDescription: entry.description,
-            // Published on arrival, so a fresh install can draw from the moment it starts.
-            publishedDescription: entry.description,
-            published: true,
-            publishedAt: new Date(),
-            updatedBy: BUILD,
-          })),
-        )
-        // Two browsers announcing the same new component at once is ordinary, not a fault: whichever
-        // arrives second must be a no-op rather than a duplicate-key error thrown at a page load.
-        .onConflictDoNothing()
-        // What was actually inserted, which after `onConflictDoNothing` is only the rows this call
-        // won the race for. Returning `missing` instead would report the intent: the loser of that
-        // ordinary race would name every component it had tried to insert, and the caller writes an
-        // audit row per name, so a first start with two tabs open recorded all thirteen components
-        // twice. The insert was already protected; the trail was not.
-        .returning({ name: components.name });
+      return database.transaction(async (transaction) => {
+        const inserted = await transaction
+          .insert(components)
+          .values(
+            missing.map((entry) => ({
+              name: entry.name,
+              title: entry.title,
+              kind: entry.kind,
+              draftDescription: entry.description,
+              // Published on arrival, so a fresh install can draw from the moment it starts.
+              publishedDescription: entry.description,
+              published: true,
+              publishedAt: new Date(),
+              updatedBy: BUILD,
+            })),
+          )
+          // Two browsers announcing the same new component at once is ordinary, not a fault: whichever
+          // arrives second must be a no-op rather than a duplicate-key error thrown at a page load.
+          .onConflictDoNothing()
+          // What was actually inserted, which after `onConflictDoNothing` is only the rows this call
+          // won the race for. Returning `missing` instead would report the intent: the loser of that
+          // ordinary race would name every component it had tried to insert, and the caller writes an
+          // audit row per name, so a first start with two tabs open recorded all thirteen components
+          // twice. The insert was already protected; the trail was not.
+          .returning({ name: components.name });
 
-      return { added: inserted.map((row) => row.name) };
+        const added = inserted.map((row) => row.name);
+        // Escouade (#909) : les lignes des arrivées en dernier, sur la même transaction.
+        if (added.length > 0) await inscrire?.(transaction, added);
+        return { added };
+      });
     },
 
-    async followBuild(defaults) {
+    async followBuild(defaults, inscrire) {
       if (defaults.length === 0) return [];
       const rows = await database
         .select({
@@ -241,35 +269,40 @@ export function createComponentStore(database: Database): ComponentStore {
         );
       });
 
-      const refreshed: string[] = [];
-      for (const entry of stale) {
-        // One conditional statement per component. Two replicas starting at once both run it, and
-        // only the first changes the row: the second finds nothing different and returns nothing, so
-        // the trail names the change once.
-        const changed = await database
-          .update(components)
-          .set({
-            title: entry.title,
-            draftDescription: entry.description,
-            publishedDescription: entry.description,
-            updatedAt: new Date(),
-          })
-          .where(
-            and(
-              eq(components.name, entry.name),
-              eq(components.updatedBy, BUILD),
-              or(
-                ne(components.title, entry.title),
-                ne(components.draftDescription, entry.description),
-                ne(components.publishedDescription, entry.description),
-                isNull(components.publishedDescription),
+      if (stale.length === 0) return [];
+      return database.transaction(async (transaction) => {
+        const refreshed: string[] = [];
+        for (const entry of stale) {
+          // One conditional statement per component. Two replicas starting at once both run it, and
+          // only the first changes the row: the second finds nothing different and returns nothing, so
+          // the trail names the change once.
+          const changed = await transaction
+            .update(components)
+            .set({
+              title: entry.title,
+              draftDescription: entry.description,
+              publishedDescription: entry.description,
+              updatedAt: new Date(),
+            })
+            .where(
+              and(
+                eq(components.name, entry.name),
+                eq(components.updatedBy, BUILD),
+                or(
+                  ne(components.title, entry.title),
+                  ne(components.draftDescription, entry.description),
+                  ne(components.publishedDescription, entry.description),
+                  isNull(components.publishedDescription),
+                ),
               ),
-            ),
-          )
-          .returning({ name: components.name });
-        refreshed.push(...changed.map((row) => row.name));
-      }
-      return refreshed;
+            )
+            .returning({ name: components.name });
+          refreshed.push(...changed.map((row) => row.name));
+        }
+        // Escouade (#909) : les lignes des descriptions suivies, en dernier, sur sa transaction.
+        if (refreshed.length > 0) await inscrire?.(transaction, refreshed);
+        return refreshed;
+      });
     },
 
     async list() {
@@ -403,16 +436,20 @@ export function createComponentStore(database: Database): ComponentStore {
       return { allowed: true, description: row.description };
     },
 
-    async grant(name, agentId) {
-      await requireComponent(name);
-      await database
-        .delete(componentExclusions)
-        .where(
-          and(
-            eq(componentExclusions.componentName, name),
-            eq(componentExclusions.agentId, agentId),
-          ),
-        );
+    async grant(name, agentId, inscrire) {
+      await database.transaction(async (transaction) => {
+        await requireComponent(name, transaction);
+        await transaction
+          .delete(componentExclusions)
+          .where(
+            and(
+              eq(componentExclusions.componentName, name),
+              eq(componentExclusions.agentId, agentId),
+            ),
+          );
+        // Escouade (#909) : la ligne en dernier, sur la même transaction.
+        await inscrire?.(transaction, undefined);
+      });
     },
 
     async revoke(name, agentId, by) {
@@ -424,22 +461,26 @@ export function createComponentStore(database: Database): ComponentStore {
         .onConflictDoNothing();
     },
 
-    async publish(name, by) {
-      const row = await requireComponent(name);
-      if (row.kind === "sandboxed") {
-        throw new SandboxedPublicationRequiredError(name);
-      }
-      await database
-        .update(components)
-        .set({
-          // Promotes the draft, which is the whole of what publishing means here.
-          publishedDescription: row.draftDescription,
-          published: true,
-          publishedAt: new Date(),
-          updatedBy: by,
-          updatedAt: new Date(),
-        })
-        .where(eq(components.name, name));
+    async publish(name, by, inscrire) {
+      await database.transaction(async (transaction) => {
+        const row = await requireComponent(name, transaction);
+        if (row.kind === "sandboxed") {
+          throw new SandboxedPublicationRequiredError(name);
+        }
+        await transaction
+          .update(components)
+          .set({
+            // Promotes the draft, which is the whole of what publishing means here.
+            publishedDescription: row.draftDescription,
+            published: true,
+            publishedAt: new Date(),
+            updatedBy: by,
+            updatedAt: new Date(),
+          })
+          .where(eq(components.name, name));
+        // Escouade (#909) : la ligne en dernier, sur la même transaction.
+        await inscrire?.(transaction, undefined);
+      });
     },
 
     async unpublish(name, by) {
@@ -456,29 +497,38 @@ export function createComponentStore(database: Database): ComponentStore {
         .where(eq(components.name, name));
     },
 
-    async grantFunction(name, functionName, by) {
-      await requireComponent(name);
-      await database
-        .insert(componentFunctions)
-        .values({ componentName: name, functionName, grantedBy: by })
-        .onConflictDoNothing();
+    async grantFunction(name, functionName, by, inscrire) {
+      await database.transaction(async (transaction) => {
+        await requireComponent(name, transaction);
+        await transaction
+          .insert(componentFunctions)
+          .values({ componentName: name, functionName, grantedBy: by })
+          .onConflictDoNothing();
+        // Escouade (#909) : la ligne en dernier, sur la même transaction.
+        await inscrire?.(transaction, undefined);
+      });
     },
 
-    async grantFunctions(name, functionNames, by) {
+    async grantFunctions(name, functionNames, by, inscrire) {
       if (functionNames.length === 0) return [];
-      await requireComponent(name);
-      const given = await database
-        .insert(componentFunctions)
-        .values(
-          functionNames.map((functionName) => ({
-            componentName: name,
-            functionName,
-            grantedBy: by,
-          })),
-        )
-        .onConflictDoNothing()
-        .returning({ functionName: componentFunctions.functionName });
-      return given.map((row) => row.functionName);
+      return database.transaction(async (transaction) => {
+        await requireComponent(name, transaction);
+        const given = await transaction
+          .insert(componentFunctions)
+          .values(
+            functionNames.map((functionName) => ({
+              componentName: name,
+              functionName,
+              grantedBy: by,
+            })),
+          )
+          .onConflictDoNothing()
+          .returning({ functionName: componentFunctions.functionName });
+        const names = given.map((row) => row.functionName);
+        // Escouade (#909) : la ligne de ce que cet appel a donné, en dernier, sur sa transaction.
+        if (names.length > 0) await inscrire?.(transaction, names);
+        return names;
+      });
     },
 
     async revokeFunction(name, functionName) {
@@ -527,16 +577,20 @@ export function createComponentStore(database: Database): ComponentStore {
       });
     },
 
-    async saveDraft(name, description, by) {
-      await requireComponent(name);
-      await database
-        .update(components)
-        .set({
-          draftDescription: description,
-          updatedBy: by,
-          updatedAt: new Date(),
-        })
-        .where(eq(components.name, name));
+    async saveDraft(name, description, by, inscrire) {
+      await database.transaction(async (transaction) => {
+        await requireComponent(name, transaction);
+        await transaction
+          .update(components)
+          .set({
+            draftDescription: description,
+            updatedBy: by,
+            updatedAt: new Date(),
+          })
+          .where(eq(components.name, name));
+        // Escouade (#909) : la ligne en dernier, sur la même transaction.
+        await inscrire?.(transaction, undefined);
+      });
     },
   };
 }

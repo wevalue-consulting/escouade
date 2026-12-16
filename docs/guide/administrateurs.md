@@ -2860,13 +2860,29 @@ conversation, créer ou réactiver une routine, relier un compte ou une messager
 **Administration → Contrôles**, ouvrir une permission, changer un réglage, poser ou retirer une
 politique réseau (#909), et, sur **Administration → Personnes**, nommer une personne administratrice
 ou lui retirer ce rôle (les permissions se règlent par rôle : redevenue membre, elle peut avoir ce
-qui était fermé aux seuls administrateurs), ou lui rendre l'accès (#909), et connecter un Recorder
-(#909 : l'extension dit qu'OpenBot n'a pas pu connecter le navigateur, et son code reste valable).
+qui était fermé aux seuls administrateurs), ou lui rendre l'accès (#909), connecter un Recorder
+(#909 : l'extension dit qu'OpenBot n'a pas pu connecter le navigateur, et son code reste valable),
+poser une clé sur **Administration → Identifiants** ou la remplacer (#909 : la clé qu'elle devait
+remplacer reste la seule vivante ; un accès à la messagerie ou à l'agenda posé par script aussi),
+enregistrer ou effacer ses consignes permanentes (#909), et, au **Banc d'essai** ou sur
+**Administration → Composants d'interface**, accorder un composant à un collègue IA, lui donner une
+fonction de données, le publier, enregistrer son brouillon (#909 : la page d'un composant ne dit
+pas encore pourquoi, elle garde l'état d'avant), installer une fiche du catalogue ou la mettre à
+jour (#909 : rien n'est installé ni changé).
 La personne lit « Ce changement n'a pas été fait : le registre d'audit n'a pas pu l'inscrire.
 Réessayez dans un instant, ou prévenez un administrateur si cela se reproduit. », et le journal du
-serveur porte `changement-refuse-sans-trace`. Un collègue IA qui passe du travail à un autre ne le
-passe pas : il lit que rien n'est parti, et dans un groupe une ligne de la conversation le dit. Les
-gestes d'arrêt se font quand même : mettre en pause ou supprimer un collègue IA, le rendre privé,
+serveur porte `changement-refuse-sans-trace`. Une fiche du catalogue qui pose des règles d'équipe,
+ou une mise à jour qui en ajoute, en retire ou en change, n'est pas faite non plus, mais l'écran
+reçoit encore une erreur ordinaire (`500`). Une demande de connexion à un site n'est pas ouverte
+(#909) : la carte de la conversation affiche le refus du serveur, en anglais pour l'instant. Après
+une connexion faite à un site, enregistrer l'identifiant ou donner l'accord de connexion attend
+aussi le registre (#909) : la personne reste connectée, et l'identifiant ou l'accord n'est pas
+enregistré ; la réponse a sa propre phrase, que le formulaire n'affiche pas encore. Un code de
+liaison de Slack ou Teams refusé reste valable, et la messagerie répond qu'il marche encore ; une
+vérification par SMS refusée se recommence (#909). Un collègue IA qui passe du travail à un autre
+ne le passe pas : il lit que rien n'est parti, et dans un groupe une ligne de la conversation le
+dit. Les gestes d'arrêt se font quand même : mettre en pause ou supprimer un collègue IA, le
+rendre privé,
 désactiver ou supprimer une routine (aussi quand un collègue IA la désactive en la modifiant),
 retirer un lien de messagerie, révoquer un accès, fermer une permission (« non », ou retirer
 l'accord d'un groupe), rendre l'authentification unique obligatoire, retirer une personne avec ses
@@ -2874,7 +2890,11 @@ comptes reliés (les lignes que le registre n'a pas pu inscrire sont comptées d
 page, comme pour ses connecteurs et ses Recorders), retirer un fournisseur d'identité, délier son
 propre compte relié, déconnecter un Recorder, ou le voir finir avec la connexion de la personne à
 OpenBot (#909), effacer son navigateur ou celui d'un collègue IA, arrêter un ordinateur ou le
-remettre à zéro, depuis le collègue IA comme depuis **Administration → Ordinateurs** (#909). La
+remettre à zéro, depuis le collègue IA comme depuis **Administration → Ordinateurs** (#909),
+retirer un composant à un collègue IA, lui retirer une fonction de données, le dépublier, supprimer
+un composant du Banc d'essai (#909), supprimer un identifiant enregistré, retirer un accord de
+connexion, annuler une demande de connexion (#909 : le tour du collègue IA reprend), et la
+suspension d'un accord dont le collègue IA a changé (#909). La
 ligne manquée d'un geste d'arrêt part au journal du serveur, sans la requête ni ses valeurs. Un
 navigateur effacé, un ordinateur arrêté ou remis à zéro : la réponse compte les lignes manquées
 (`notRecorded`), et un navigateur effacé le dit à la personne, à côté de « Navigateur effacé ». Registre en panne, un navigateur effacé qui était ouvert ne s'ouvre pas de nouveau tout
@@ -3645,6 +3665,28 @@ Installez Grist et créez une organisation par service, chacune avec son propre 
 y compris les personnes sans service. Un service sans organisation propre a alors accès à la
 commune. Voir [Créer les organisations et les comptes](../grist.md#lorganisation-réservée-à-escouade-et-son-compte-dédié).
 
+Grist refuse un nom d'organisation de moins de trois caractères. Écrivez le nom de chaque
+organisation, jamais un nom que Grist lit autrement (la règle des noms est dans
+[la configuration](../configuration.md#grist-la-suite-numérique--la-clé-dun-compte-de-service)).
+Grist lit `o-<nombre>` comme l'identifiant d'une organisation, peut-être celle d'un autre service
+([#1682](https://github.com/wevalue-consulting/escouade/issues/1682)). Sur une instance à services,
+le serveur refuse alors de démarrer avec ce message :
+
+> Dans LASUITE_GRIST_SERVICES, chaque organisation doit être nommée comme dans /o/<nom>/ : lettres minuscules, chiffres et tirets, et ni current, ni un nombre, ni un site personnel (docs, docs-…), ni o-…, que Grist lit comme l'identifiant d'une organisation, peut-être celle d'un autre service.
+
+Retrouvez le nom de l'organisation avec la clé de son compte : `GET /api/orgs`, champ `domain`
+de la ligne qui porte son `name` ou son `id`. Une organisation créée sans nom y paraît sous
+`o-<id>` : donnez-lui un nom avec la clé d'un propriétaire de l'organisation, par exemple
+l'administrateur qui l'a créée (`PATCH /api/orgs/<id>` avec `{"domain": "<nom>"}` ; la clé du
+compte de service, éditeur, n'y suffit pas). Écrivez ce nom, puis redémarrez.
+
+Aucun réglage ne réserve encore un tableau à deux services seulement sans droit implicite :
+l'organisation commune s'ouvre à tous, un « service de partage » déclaré ouvre plus que le tableau,
+et Escouade refuse un document partagé dans Grist depuis l'organisation d'un autre service. Ne
+partagez rien dans Grist entre les organisations des services. La cartographie et le périmètre
+proposé, à valider, sont dans
+[Un tableau commun à deux services](rssi.md#un-tableau-commun-à-deux-services).
+
 1. **Le réseau**, quand Grist tourne sur la même machine qu'Escouade : le serveur d'Escouade rejoint
    le réseau de Grist (`grist_grist`, créé par la composition de Grist), où il n'y a que Grist. Dans
    le `docker-compose.override.yml` à côté du `docker-compose.yml` d'Escouade (s'il existe déjà, y
@@ -3672,7 +3714,7 @@ commune. Voir [Créer les organisations et les comptes](../grist.md#lorganisatio
    ```dotenv
    OPENBOT_SERVICES=Finances,Ressources humaines
    LASUITE_GRIST_URL=https://grist.example.test
-   LASUITE_GRIST_SERVICES='{"services":[{"service":"Finances","organisation":"finances","variableCle":"LASUITE_GRIST_CLE_FINANCES"},{"service":"Ressources humaines","organisation":"rh","variableCle":"LASUITE_GRIST_CLE_RH"}],"commune":{"organisation":"commun","variableCle":"LASUITE_GRIST_CLE_COMMUN"}}'
+   LASUITE_GRIST_SERVICES='{"services":[{"service":"Finances","organisation":"finances","variableCle":"LASUITE_GRIST_CLE_FINANCES"},{"service":"Ressources humaines","organisation":"ressources-humaines","variableCle":"LASUITE_GRIST_CLE_RH"}],"commune":{"organisation":"commun","variableCle":"LASUITE_GRIST_CLE_COMMUN"}}'
    ```
 
    Gardez le JSON sur une seule ligne dans `.env`. Le champ `commune` est facultatif. En son
@@ -4139,7 +4181,9 @@ incohérente donne une erreur. Une liste partielle ne permet jamais de conclure 
 Escouade lit aussi les noms visibles directement dans ce dossier avec les mêmes limites
 (`GET children`, droit `children_list`). Il compare les noms sur place, sans envoyer le nom proposé
 ni le contenu. Un nom identique, y compris la casse et l’extension, ou une erreur de lecture arrête
-le dépôt. En cas de doublon, choisissez la version à conserver et un autre nom avant de réessayer.
+le dépôt. Les noms sont comparés tels que la personne les lit (#1693) : des accents décomposés,
+fréquents dans un nom déposé depuis un Mac, valent les mêmes accents composés, et des blancs doublés
+valent une seule espace, comme dans le nom déposé. En cas de doublon, choisissez la version à conserver et un autre nom avant de réessayer.
 Si la limite est atteinte ou si certains noms restent inconnus, la carte le signale (« Folder check »).
 Vérifiez alors le dossier dans Fichiers avant d’autoriser le dépôt.
 
@@ -5788,7 +5832,8 @@ conversation au lieu d'un texte.
   titre, sa description, son HTML, son CSS, son code et le schéma de ses arguments, avec un
   **Aperçu** sur des arguments d'exemple. **Enregistrer le brouillon** ne le montre à personne ;
   **Publier** le propose aux collègues IA. Les composants écrits ici sont listés sous **Enregistrés
-  ici**, d'où on les rouvre ou les supprime.
+  ici**, d'où on les rouvre ou les supprime. Un composant sans description ne se publie pas : le
+  Banc d'essai le dit, et le serveur répond `409` (#909 ; avant, `500`).
 - **Fermés par défaut dans les conversations** (#1041). Un composant du Banc d'essai tourne dans un
   cadre qui charge tout ce que son code demande, et ce code reçoit les arguments que le collègue IA
   écrit : un argument mis dans une adresse (une image, un `fetch`, un lien) fait partir le navigateur
@@ -5800,6 +5845,18 @@ conversation au lieu d'un texte.
 - Les données qu'un composant lit sur le registre (`botActivity`, `recentRefusals`) ne comptent,
   sur une instance à services, que les collègues IA que la personne qui l'affiche peut joindre
   (#631).
+- **Quand le registre est en panne** (#909). Accorder un composant à un collègue IA, lui donner une
+  fonction de données, le publier ou enregistrer son brouillon, ici comme au Banc d'essai, ne se
+  fait pas, et rien n'a changé. Le Banc d'essai dit que le registre n'a pas pu l'inscrire ; la page
+  d'un composant ne le dit pas encore, et ses interrupteurs gardent l'état d'avant (un brouillon
+  tapé reste dans sa case, sans être enregistré). Un composant de la version qui arrive, ou dont la
+  description suit la version, attend le registre de même.
+  Retirer un composant à un collègue IA, lui retirer une fonction, le dépublier ou supprimer un
+  composant du Banc d'essai se fait quand même ; la ligne manquée part au journal du serveur
+  (`component-audit-write-failed`). Un composant refusé reste refusé. Une carte qui lit des données
+  (le rapport d'activité) dit qu'elles ne sont pas affichées : elles ne partent pas sans leur ligne.
+  Une lecture qui échoue ne laisse au registre que la classe de l'erreur et son code SQLSTATE,
+  jamais son texte (#909).
 
 Les exemples de la galerie sont en français (#197) : un dossier de subvention, des courriers, des
 montants en euros au format français ; l'interface en anglais garde ceux d'origine. Une partie des

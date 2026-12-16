@@ -28,16 +28,32 @@
  * d'arrêt, dont la réponse compte les lignes manquées (`notRecorded`). Le code des dossiers de
  * l'ordinateur d'une personne, qu'Escouade ne monte plus depuis #181, suit la même règle : retirer
  * un dossier ou arrêter leur accès sont des gestes d'arrêt, donner un dossier un changement, retiré
- * aussitôt si le registre refuse sa ligne.
+ * aussitôt si le registre refuse sa ligne. Les clés d'accès et les consignes aussi (cinquième lot) :
+ * poser une clé, la remplacer, enregistrer ou effacer ses consignes sont des changements ; révoquer
+ * une clé était déjà un geste d'arrêt (#522), et une rotation que le coffre refuse reste un refus.
+ * Les composants aussi (sixième lot) : accorder un composant à un collègue IA, lui donner une
+ * fonction de données, le publier, enregistrer son brouillon (dans le catalogue comme au Banc
+ * d'essai), son arrivée par le catalogue, la description qui suit la version et les fonctions que
+ * l'édition personnelle donne sont des changements ; le retirer à un collègue IA, lui retirer une
+ * fonction, le dépublier ou supprimer un composant du Banc d'essai sont des gestes d'arrêt, comptés
+ * dans `notRecorded`. Un emploi d'un composant n'est ni l'un ni l'autre : un refus reste un refus,
+ * et une lecture de données ne rend pas ses données sans sa ligne. Le septième lot : les mots de
+ * passe (une demande de connexion, enregistrer un identifiant, donner un accord sont des
+ * changements ; supprimer un identifiant, retirer ou suspendre un accord, annuler une demande des
+ * gestes d'arrêt ; une connexion faite, un code demandé, un échec sur l'ordinateur des constats, au
+ * mieux), le catalogue (installer, mettre à jour : 503), le code de liaison d'une messagerie, dépensé
+ * dans la transaction du lien, et la réinitialisation d'un collègue IA, dont les conversations sont
+ * supprimées dans la transaction de sa trace.
  *
  * POURQUOI LA MÊME TRANSACTION, ET PAS « LA TRACE D'ABORD ». Une trace écrite avant le changement
  * dirait un changement qui peut encore échouer ; écrite après, elle peut manquer. Dans la même
  * transaction, l'un n'existe jamais sans l'autre, et rien ne reste à rattraper.
  *
- * LES SORTIES DU REGISTRE (OpenTelemetry, enregistrement des actions) entendent la ligne à son
- * écriture, avant la validation, comme pour les validations (`approvals/store.ts`) : la ligne est
- * la dernière écriture de la transaction, et seul l'échec de la validation elle-même laisserait une
- * ligne envoyée sans changement.
+ * LES SORTIES DU REGISTRE (OpenTelemetry, enregistrement des actions) n'entendent une ligne écrite
+ * dans une transaction qu'une fois celle-ci validée, et jamais si elle est défaite
+ * (`db/apres-validation.ts`, septième lot de #909). Avant, elles l'entendaient à son écriture : une
+ * transaction défaite ensuite, par le refus d'une ligne suivante ou par l'échec de la validation,
+ * laissait dehors une ligne que le registre n'a pas gardée.
  */
 import { personError } from "@openbot/shared/person-messages";
 import type { Context } from "hono";

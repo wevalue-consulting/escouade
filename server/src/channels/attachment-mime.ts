@@ -221,14 +221,28 @@ function hasTimedText(text: string, type: string): boolean {
   return possibleIndex;
 }
 
-function isTranscript(bytes: Uint8Array, type: string): boolean {
-  let text: string;
+/**
+ * Escouade (#1683) : une transcription se décode comme tout texte annoncé (#742), en UTF-8, ou en
+ * Windows-1252 quand son premier caractère hors ASCII n'est pas de l'UTF-8 : un SRT d'un ancien
+ * logiciel de sous-titres, ou corrigé dans un ancien Bloc-notes. Le tour la décode par la même règle
+ * et le dit au modèle (`attachment-parts.ts`), et **Relire** aussi (`shared/codage-texte.ts`, #1618).
+ * Un fichier dont ce caractère est de l'UTF-8 et qu'un octet plus loin rend invalide reste refusé,
+ * comme un fichier qui porte un caractère de contrôle (`NOT_IN_TEXT`).
+ */
+function transcriptText(bytes: Uint8Array): string | null {
   try {
-    text = strictUtf8Decoder.decode(bytes);
+    return strictUtf8Decoder.decode(bytes);
   } catch {
-    return false;
+    const decoded = decodeTextFile(bytes);
+    return decoded.kind === "text" && decoded.encoding === "windows-1252"
+      ? decoded.text
+      : null;
   }
-  if (NOT_IN_TEXT.test(text)) return false;
+}
+
+function isTranscript(bytes: Uint8Array, type: string): boolean {
+  const text = transcriptText(bytes);
+  if (text === null || NOT_IN_TEXT.test(text)) return false;
   if (type === VTT_MIME && !/^WEBVTT(?:[ \t]|[\r\n])/.test(text)) return false;
   return hasTimedText(text, type);
 }

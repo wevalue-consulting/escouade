@@ -33,6 +33,8 @@ import {
 
 const SERVER = join(import.meta.dir, "..");
 const CONFIG_SUITE = "tests/grist-config.test.ts";
+/** Le démarrage d'une instance à services (`LASUITE_GRIST_SERVICES`). */
+const SERVICES_CONFIG_SUITE = "tests/grist-services-config.test.ts";
 const TRANSPORT_SUITE = "tests/grist.test.ts";
 const INTEGRATION = "tests/grist-connection.integration.test.ts";
 /** La route qui approuve une demande d'activation (`route-groups/app-access.ts`), sur une vraie base. */
@@ -129,6 +131,21 @@ const MUTANTS: Mutant[] = [
     from: 'org.startsWith("docs-")',
     to: "false",
     suite: CONFIG_SUITE,
+  },
+  // #1682 : o-<id> est un second nom, pour Grist, de l'organisation d'un autre service.
+  {
+    name: "l'organisation peut être o-…, l'identifiant d'une organisation",
+    file: CONFIG,
+    from: 'org.startsWith("o-")',
+    to: "false",
+    suite: CONFIG_SUITE,
+  },
+  {
+    name: "un service peut nommer son organisation hors de la règle des noms",
+    file: CONFIG,
+    from: 'if (typeof organisation !== "string" || orgRefusal(organisation))',
+    to: 'if (typeof organisation !== "string")',
+    suite: SERVICES_CONFIG_SUITE,
   },
 
   // Le catalogue : fermé sans configuration, l'hôte de la configuration, la clé hors du magasin.

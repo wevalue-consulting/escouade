@@ -53,6 +53,7 @@ import { commeLu, messageDuReseau } from "../markdown-link";
 import { type ListedTool, McpServerError } from "../mcp";
 import type { AccountMode } from "../shared-accounts";
 import type { SharedUseGate } from "../shared-use-store";
+import { CONNECTION_UNCHANGED } from "../transient";
 import type { TransportKind } from "../transport";
 import type { SourceServiceScope } from "./source-scopes";
 
@@ -943,10 +944,6 @@ export class TokenServiceUnavailableError extends TokenRefusedError {
     this.name = "TokenServiceUnavailableError";
   }
 }
-
-/** Escouade (#1046) : ce qui suit chaque phrase de {@link TokenServiceUnavailableError}. */
-const CONNECTION_UNCHANGED =
-  "The connection itself is unchanged: ask again in a few minutes, or ask an admin if it keeps happening. Reconnecting would not help.";
 
 /**
  * Escouade (#1046) : la cause d'une adresse injoignable, que le registre et le modèle gardaient

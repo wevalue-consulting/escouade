@@ -172,10 +172,13 @@ describe("la configuration Grist", () => {
   });
 
   test("l'organisation : lettres minuscules, chiffres et tirets, et rien que Grist lise autrement", () => {
-    for (const org of ["escouade", "suivi-2026", "a"]) {
+    // « o- » ailleurs qu'en tête reste un nom : Grist ne lit que le préfixe.
+    for (const org of ["escouade", "suivi-2026", "a", "budget-o-3", "o3"]) {
       expect(causeOf({ ...PUBLIC, LASUITE_GRIST_ORG: org })).toBeNull();
     }
-    // `getOrgKey` (ApiServer.ts:95-104) : current, un nombre, un site personnel.
+    // `getOrgKey` (ApiServer.ts:95-106) : current, un nombre. `_wherePlainOrg`
+    // (HomeDBManager.ts:4778-4795) : un site personnel, et o-… pour l'identifiant d'une
+    // organisation, avec ou sans le préfixe de GRIST_ID_PREFIX (#1682).
     for (const org of [
       "Escouade",
       "escouade_ia",
@@ -184,10 +187,14 @@ describe("la configuration Grist", () => {
       "42",
       "docs",
       "docs-12",
+      "o-3",
+      "o-s3",
+      "o-finances",
+      "o-",
       "x".repeat(64),
     ]) {
-      expect(causeOf({ ...PUBLIC, LASUITE_GRIST_ORG: org })).toContain(
-        "LASUITE_GRIST_ORG",
+      expect(causeOf({ ...PUBLIC, LASUITE_GRIST_ORG: org })).toBe(
+        "LASUITE_GRIST_ORG doit être le nom d'une organisation Grist, tel qu'il paraît dans /o/<nom>/ : lettres minuscules, chiffres et tirets, et ni current, ni un nombre, ni un site personnel (docs, docs-…), ni o-…, que Grist lit comme l'identifiant d'une organisation.",
       );
     }
   });

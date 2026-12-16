@@ -49,6 +49,36 @@
  *   changement : refusé par le registre, il est retiré, et la route répond 503. Les routes des
  *   dossiers ne sont plus montées depuis #181 : leurs mutants tiennent leur code, qui reste jusqu'au
  *   retrait du bureau.
+ * - **clés d'accès et consignes** (#909, cinquième lot) : poser une clé d'accès, la remplacer (par
+ *   la route qui la pose ou par sa rotation), enregistrer ou effacer ses consignes sont des
+ *   changements, écrits avec leur trace sur leur transaction, après eux, et un refus du registre
+ *   répond 503 ; une rotation que le coffre refuse reste un refus (404, 409) quand sa ligne ne
+ *   s'écrit pas, et un refus du registre ne s'inscrit pas comme une rotation refusée par le coffre.
+ * - **composants** (#909, sixième lot) : accorder un composant à un collègue IA, lui donner une
+ *   fonction de données, le publier, enregistrer son brouillon, son arrivée par le catalogue, la
+ *   description qui suit la version, les fonctions que l'édition personnelle donne, enregistrer et
+ *   publier un composant du Banc d'essai sont des changements, écrits avec leur trace sur leur
+ *   transaction, après eux, et un refus du registre répond 503 ; le retirer à un collègue IA, lui
+ *   retirer une fonction, le dépublier, supprimer un composant du Banc d'essai sont des gestes
+ *   d'arrêt, leur ligne manquée comptée (`notRecorded`) ; un emploi (choix du pilotage) : un refus
+ *   reste un refus, dans un tour sans navigateur aussi, une lecture échouée reste un 502, une lecture
+ *   réussie ne rend pas ses données sans sa ligne, et ce refus du registre ne s'inscrit pas comme une
+ *   lecture échouée.
+ * - **mots de passe** (#909, septième lot) : une demande de connexion, enregistrer un identifiant et
+ *   donner un accord sont des changements, écrits avec leur trace sur leur transaction ; un refus du
+ *   registre rend la réservation de l'accord et répond 503 (la connexion faite, la phrase le dit) ;
+ *   retirer un accord, supprimer un identifiant, annuler une demande, suspendre un accord sont des
+ *   gestes d'arrêt, leurs lignes manquées comptées ; une connexion faite et un échec sur l'ordinateur
+ *   sont des constats, au mieux.
+ * - **catalogue, liaison, réinitialisation, sorties** (#909, septième lot) : installer ou mettre à
+ *   jour une fiche, refusé par le registre, répond 503 ; les arrivées s'écrivent sur la transaction
+ *   de l'installation. Le code de liaison d'une messagerie, et la vérification par SMS, se dépensent
+ *   dans la transaction du lien, et un refus du registre les laisse valables (un autre refus dépense
+ *   le code, comme avant). La réinitialisation supprime les conversations dans la transaction de sa
+ *   trace, sauf celles en lecture seule, ne compte que celles-là, puis purge leurs sous-fils. Les
+ *   sorties du registre n'entendent une ligne d'une transaction qu'après sa validation, jamais si
+ *   elle (ou son point de sauvegarde) est défaite. Une lecture échouée d'un composant ne laisse au
+ *   registre que sa classe et son code, et le Banc d'essai répond 409 à une publication refusée.
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-trace-obligatoire.ts        # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-trace-obligatoire.ts 1 4    # seulement ces numéros
@@ -81,6 +111,15 @@ const NAVIGATEUR_DU_COLLEGUE_TESTS =
   "server/tests/bot-browser-routes.integration.test.ts";
 const ORDINATEUR =
   "server/tests/trace-obligatoire-ordinateur.integration.test.ts";
+const CLES = "server/tests/trace-obligatoire-cles.integration.test.ts";
+const COFFRE_TESTS = "server/tests/credentials.test.ts";
+const CONSIGNES_ROUTES = "server/tests/settings-instructions-routes.test.ts";
+const COMPOSANTS =
+  "server/tests/trace-obligatoire-composants.integration.test.ts";
+const MOTS_DE_PASSE =
+  "server/tests/trace-obligatoire-mots-de-passe.integration.test.ts";
+const CAS_NOMMES =
+  "server/tests/trace-obligatoire-cas-nommes.integration.test.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
 const NEEDS_DATABASE = new Set([
@@ -92,6 +131,11 @@ const NEEDS_DATABASE = new Set([
   RECORDERS,
   NAVIGATEUR_DU_COLLEGUE_TESTS,
   ORDINATEUR,
+  CLES,
+  COFFRE_TESTS,
+  COMPOSANTS,
+  MOTS_DE_PASSE,
+  CAS_NOMMES,
 ]);
 
 // Les fichiers mutés.
@@ -134,6 +178,25 @@ const NAVIGATEUR_DU_COLLEGUE = "server/src/browser/bot-browser.ts";
 const NAVIGATEUR_DE_LA_PERSONNE = "server/src/browser/routes.ts";
 const PASSERELLE = "server/src/computer/gateway.ts";
 const DOSSIERS_DE_L_ORDINATEUR = "server/src/host-access/routes.ts";
+const COFFRE = "server/src/credentials.ts";
+const CONSIGNES = "server/src/user-instructions.ts";
+const MAGASIN_DES_COMPOSANTS = "server/src/components/store.ts";
+const ROUTES_DES_COMPOSANTS = "server/src/components/routes.ts";
+const BANC_D_ESSAI = "server/src/components/sandboxed.ts";
+const ROUTES_DU_BANC_D_ESSAI = "server/src/components/sandboxed-routes.ts";
+const SANS_NAVIGATEUR = "server/src/components/headless.ts";
+const MAGASIN_DES_MOTS_DE_PASSE = "server/src/passwords/store.ts";
+const MOTS_DE_PASSE_SERVICE = "server/src/passwords/service.ts";
+const ROUTES_DES_MOTS_DE_PASSE = "server/src/passwords/routes.ts";
+const ROUTES_DU_CATALOGUE = "server/src/catalogue/routes.ts";
+const INSTALLATION = "server/src/catalogue/installation.ts";
+const MISE_A_JOUR = "server/src/catalogue/mise-a-jour.ts";
+const LIENS_DE_MESSAGERIE = "server/src/delivery/store.ts";
+const ROUTES_DES_LIENS = "server/src/delivery/routes.ts";
+const REGISTRE = "server/src/audit.ts";
+const APRES_VALIDATION = "server/src/db/apres-validation.ts";
+const ECHECS_DE_REQUETE = "server/src/db/query-failure.ts";
+const ROUTES_DES_CONVERSATIONS = "server/src/channels/routes.ts";
 
 /** Le passage qui écrit au journal une ligne manquée, dans les deux fichiers de routes. */
 const AU_MIEUX =
@@ -1086,6 +1149,758 @@ const MUTANTS: Mutant[] = [
     from: "    : { notRecorded: 1 };",
     to: "    : {};",
     suites: [ORDINATEUR],
+  },
+  {
+    name: "poser une clé d'accès n'écrit pas sa trace",
+    group: "clés et consignes",
+    file: COFFRE,
+    from: "    undefined,\n    inscrire,\n  );",
+    to: "    undefined,\n    undefined,\n  );",
+    suites: [CLES, COFFRE_TESTS],
+  },
+  {
+    name: "la trace d'une clé posée s'écrit hors de sa transaction, après elle",
+    group: "clés et consignes",
+    file: COFFRE,
+    from: "      return database.transaction(async (transaction) => {\n        const credential = await write(transaction);\n        await inscrire(transaction, credential);\n        return credential;\n      });",
+    to: "      const credential = await write(database);\n      await inscrire(database as never, credential);\n      return credential;",
+    suites: [CLES],
+  },
+  {
+    name: "la trace d'une clé posée s'écrit avant la clé",
+    group: "clés et consignes",
+    file: COFFRE,
+    from: "      return database.transaction(async (transaction) => {\n        const credential = await write(transaction);\n        await inscrire(transaction, credential);\n        return credential;\n      });",
+    to: '      return database.transaction(async (transaction) => {\n        await inscrire(transaction, { id: value.id ?? "", revokedAt: null });\n        return write(transaction);\n      });',
+    suites: [CLES],
+  },
+  {
+    name: "une clé défaite faute de trace répond 500",
+    group: "clés et consignes",
+    file: APP,
+    from: "      // Escouade (#909) : la clé défaite faute de trace, 503 `audit.write_failed`.\n      const refus = refusSansTrace(context, error);\n      if (refus) return refus;\n",
+    to: "",
+    suites: [CLES],
+  },
+  {
+    name: "la trace d'un remplacement de clé s'écrit hors de sa transaction, après lui",
+    group: "clés et consignes",
+    file: COFFRE,
+    from: "      return database.transaction(async (transaction) => {\n        const inserted = await write(transaction);\n        await inscrire(transaction, inserted);\n        return inserted;\n      });",
+    to: "      const inserted = await database.transaction(write);\n      await inscrire(database as never, inserted);\n      return inserted;",
+    suites: [CLES],
+  },
+  {
+    name: "remplacer une clé d'accès n'écrit pas sa trace",
+    group: "clés et consignes",
+    file: COFFRE,
+    from: "      undefined,\n      inscription(service.auditStore, (rotated) => ({",
+    to: "      undefined,\n      void inscription(service.auditStore, (rotated) => ({",
+    suites: [CLES, COFFRE_TESTS],
+  },
+  {
+    name: "un remplacement de clé défait faute de trace répond 500",
+    group: "clés et consignes",
+    file: APP,
+    from: "        // Escouade (#909) : le remplacement défait faute de trace, l'ancienne clé vivante.\n        const refus = refusSansTrace(context, error);\n        if (refus) return refus;\n",
+    to: "",
+    suites: [CLES],
+  },
+  {
+    name: "un refus du registre s'inscrit comme une rotation refusée par le coffre",
+    group: "clés et consignes",
+    file: COFFRE,
+    from: "    if (error instanceof TraceRefuseeError) throw error;\n",
+    to: "",
+    suites: [CLES],
+  },
+  {
+    name: "une rotation refusée par le coffre répond 500 quand sa ligne ne s'écrit pas",
+    group: "clés et consignes",
+    file: COFFRE,
+    from: '    await auMieux(service.auditStore, "credential-audit-write-failed", {\n      eventType: "credential.rotation_refused",',
+    to: '    await recordAuditEvent(service.auditStore, {\n      eventType: "credential.rotation_refused",',
+    suites: [CLES],
+  },
+  {
+    name: "la trace des consignes s'écrit hors de leur transaction, après elles",
+    group: "clés et consignes",
+    file: CONSIGNES,
+    from: "        // Escouade (#909) : la ligne en dernier, sur la même transaction.\n        await inscrire?.(transaction, instructions);\n        return instructions;\n      });",
+    to: "        return instructions;\n      }).then(async (saved) => {\n        await inscrire?.(database as never, saved);\n        return saved;\n      });",
+    suites: [CLES],
+  },
+  {
+    name: "enregistrer ses consignes n'écrit pas sa trace",
+    group: "clés et consignes",
+    file: APP,
+    from: "        inscription(auditStore, (stored: string) => ({",
+    to: "        void inscription(auditStore, (stored: string) => ({",
+    suites: [CLES, CONSIGNES_ROUTES],
+  },
+  {
+    name: "des consignes défaites faute de trace répondent 500",
+    group: "clés et consignes",
+    file: APP,
+    from: "      // Escouade (#909) : les consignes défaites faute de trace, 503 `audit.write_failed`.\n      const refus = refusSansTrace(context, error);\n      if (refus) return refus;\n",
+    to: "",
+    suites: [CLES],
+  },
+  {
+    name: "effacer ses consignes se fait hors de la transaction de sa trace",
+    group: "clés et consignes",
+    file: CONSIGNES,
+    from: "        if (instructions.length === 0) {\n          await transaction\n            .delete(userInstructions)",
+    to: "        if (instructions.length === 0) {\n          await database\n            .delete(userInstructions)",
+    suites: [CLES],
+  },
+  {
+    name: "la trace des consignes s'écrit avant elles",
+    group: "clés et consignes",
+    file: CONSIGNES,
+    from: "      return database.transaction(async (transaction) => {\n        /*\n         * Emptying the box",
+    to: "      return database.transaction(async (transaction) => {\n        await inscrire?.(transaction, instructions);\n        /*\n         * Emptying the box",
+    suites: [CLES],
+  },
+  {
+    name: "accorder un composant à un collègue IA se fait hors de la transaction de sa trace",
+    group: "composants",
+    file: MAGASIN_DES_COMPOSANTS,
+    from: "        await transaction\n          .delete(componentExclusions)",
+    to: "        await database\n          .delete(componentExclusions)",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "accorder un composant à un collègue IA n'écrit pas sa trace",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: '        inscription(auditStore, () =>\n          evenement(context, "component.granted", name, { bot: agentId }),\n        ),',
+    to: "        undefined,",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "un accord défait faute de trace répond 500",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: "      // Escouade (#909) : l'accord défait faute de trace, le collègue IA reste retenu.\n      const refus = refusSansTrace(context, error);\n      if (refus) return refus;\n",
+    to: "",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "donner une fonction de données se fait hors de la transaction de sa trace",
+    group: "composants",
+    file: MAGASIN_DES_COMPOSANTS,
+    from: "        await transaction\n          .insert(componentFunctions)\n          .values({ componentName: name, functionName, grantedBy: by })",
+    to: "        await database\n          .insert(componentFunctions)\n          .values({ componentName: name, functionName, grantedBy: by })",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "donner une fonction de données n'écrit pas sa trace",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: '        inscription(auditStore, () =>\n          evenement(context, "component.function_granted", name, {\n            function: functionName,\n          }),\n        ),',
+    to: "        undefined,",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "une fonction défaite faute de trace répond 500",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: "      // Escouade (#909) : la fonction défaite faute de trace, 503 `audit.write_failed`.\n      const refus = refusSansTrace(context, error);\n      if (refus) return refus;\n",
+    to: "",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "publier un composant se fait hors de la transaction de sa trace",
+    group: "composants",
+    file: MAGASIN_DES_COMPOSANTS,
+    from: "        await transaction\n          .update(components)\n          .set({\n            // Promotes the draft",
+    to: "        await database\n          .update(components)\n          .set({\n            // Promotes the draft",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "publier un composant n'écrit pas sa trace",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: '          inscription(auditStore, () =>\n            evenement(context, "component.published", name, {}),\n          ),',
+    to: "          undefined,",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "une publication défaite faute de trace répond 500",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: "        // Escouade (#909) : la publication défaite faute de trace, 503 `audit.write_failed`.\n        const refus = refusSansTrace(context, error);\n        if (refus) return refus;\n",
+    to: "",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "enregistrer le brouillon d'une description se fait hors de la transaction de sa trace",
+    group: "composants",
+    file: MAGASIN_DES_COMPOSANTS,
+    from: "        await transaction\n          .update(components)\n          .set({\n            draftDescription: description,",
+    to: "        await database\n          .update(components)\n          .set({\n            draftDescription: description,",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "enregistrer le brouillon d'une description n'écrit pas sa trace",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: '        inscription(auditStore, () =>\n          evenement(context, "component.draft_saved", name, {}),\n        ),',
+    to: "        undefined,",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "un brouillon défait faute de trace répond 500",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: "      // Escouade (#909) : le brouillon défait faute de trace, 503 `audit.write_failed`.\n      const refus = refusSansTrace(context, error);\n      if (refus) return refus;\n",
+    to: "",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "un composant arrivé par le catalogue est publié hors de la transaction de sa trace",
+    group: "composants",
+    file: MAGASIN_DES_COMPOSANTS,
+    from: "        const inserted = await transaction",
+    to: "        const inserted = await database",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "un composant arrivé par le catalogue n'écrit pas sa trace",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: "        valid,\n        inscriptions(auditStore, (arrivals: string[]) =>",
+    to: "        valid,\n        void inscriptions(auditStore, (arrivals: string[]) =>",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "la description qui suit la version change hors de la transaction de sa trace",
+    group: "composants",
+    file: MAGASIN_DES_COMPOSANTS,
+    from: "          const changed = await transaction",
+    to: "          const changed = await database",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "la description qui suit la version n'écrit pas sa trace",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: "        inscriptions(auditStore, (followed: string[]) =>",
+    to: "        void inscriptions(auditStore, (followed: string[]) =>",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "les fonctions que l'édition personnelle donne se donnent hors de la transaction de leur trace",
+    group: "composants",
+    file: MAGASIN_DES_COMPOSANTS,
+    from: "        const given = await transaction",
+    to: "        const given = await database",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "les fonctions que l'édition personnelle donne n'écrivent pas leur trace",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: "            inscription(auditStore, (given: string[]) =>",
+    to: "            void inscription(auditStore, (given: string[]) =>",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "un changement du catalogue défait faute de trace répond 500",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: "    } catch (error) {\n      const refus = refusSansTrace(context, error);\n      if (refus) return refus;\n      throw error;\n    }\n  });",
+    to: "    } catch (error) {\n      throw error;\n    }\n  });",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "enregistrer un composant du Banc d'essai se fait hors de la transaction de sa trace",
+    group: "composants",
+    file: BANC_D_ESSAI,
+    from: "        await transaction\n          .insert(sandboxedComponents)",
+    to: "        await database\n          .insert(sandboxedComponents)",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "enregistrer un composant du Banc d'essai n'écrit pas sa trace",
+    group: "composants",
+    file: BANC_D_ESSAI,
+    from: '          payload: { actor: input.by, kind: "sandboxed" },\n        }))(transaction, undefined);',
+    to: '          payload: { actor: input.by, kind: "sandboxed" },\n        }));',
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "un composant du Banc d'essai défait faute de trace répond 500",
+    group: "composants",
+    file: ROUTES_DU_BANC_D_ESSAI,
+    from: "      // Escouade (#909) : le brouillon défait faute de trace, 503 `audit.write_failed`.\n      const refus = refusSansTrace(context, error);\n      if (refus) return refus;\n",
+    to: "",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "la trace d'un composant du Banc d'essai publié s'écrit hors de sa transaction",
+    group: "composants",
+    file: BANC_D_ESSAI,
+    from: '          payload: { actor: by, kind: "sandboxed", revision },\n        }))(transaction, undefined);',
+    to: '          payload: { actor: by, kind: "sandboxed", revision },\n        }))(database as never, undefined);',
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "publier un composant du Banc d'essai n'écrit pas sa trace",
+    group: "composants",
+    file: BANC_D_ESSAI,
+    from: '          payload: { actor: by, kind: "sandboxed", revision },\n        }))(transaction, undefined);',
+    to: '          payload: { actor: by, kind: "sandboxed", revision },\n        }));',
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "une publication du Banc d'essai défaite faute de trace répond 500",
+    group: "composants",
+    file: ROUTES_DU_BANC_D_ESSAI,
+    from: "      // Escouade (#909) : la publication défaite faute de trace, les deux moitiés comprises.\n      const refus = refusSansTrace(context, error);\n      if (refus) return refus;\n",
+    to: "",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "par l'interrupteur commun, une publication du Banc d'essai défaite faute de trace répond 500",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: "          // Escouade (#909) : la publication défaite faute de trace, les deux moitiés comprises.\n          const refus = refusSansTrace(context, sourceError);\n          if (refus) return refus;\n",
+    to: "",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "retirer un composant à un collègue IA attend le registre",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: '    const inscrite = await auMieuxPour(context, "component.revoked", name, {\n      bot: agentId,\n    });',
+    to: '    const inscrite = await recordAuditEvent(\n      auditStore as AuditStore,\n      evenement(context, "component.revoked", name, { bot: agentId }),\n    ).then(() => true);',
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "retirer une fonction de données attend le registre",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: '    const inscrite = await auMieuxPour(\n      context,\n      "component.function_revoked",\n      name,\n      { function: functionName },\n    );',
+    to: '    const inscrite = await recordAuditEvent(\n      auditStore as AuditStore,\n      evenement(context, "component.function_revoked", name, {\n        function: functionName,\n      }),\n    ).then(() => true);',
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "dépublier un composant attend le registre",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: '    const inscrite = await auMieuxPour(\n      context,\n      "component.unpublished",\n      name,\n      {},\n    );',
+    to: '    const inscrite = await recordAuditEvent(\n      auditStore as AuditStore,\n      evenement(context, "component.unpublished", name, {}),\n    ).then(() => true);',
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "la ligne manquée d'un geste d'arrêt sur un composant n'est pas comptée",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: "    inscrite ? {} : { notRecorded: 1 as const };",
+    to: "    inscrite ? {} : {};",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "dépublier un composant du Banc d'essai attend le registre",
+    group: "composants",
+    file: BANC_D_ESSAI,
+    from: '        recorded: await auMieux(auditStore, "component-audit-write-failed", {\n          eventType: "component.unpublished",\n          targetType: "component",\n          targetId: name,\n          payload: { actor: by, kind: "sandboxed" },\n        }),',
+    to: '        recorded: await auditStore\n          .insert({\n            eventType: "component.unpublished",\n            targetType: "component",\n            targetId: name,\n            payload: { actor: by, kind: "sandboxed" },\n          })\n          .then(() => true),',
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "la ligne manquée d'une dépublication du Banc d'essai n'est pas comptée",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: "            notRecorded = !recorded;",
+    to: "            notRecorded = false;",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "supprimer un composant du Banc d'essai attend le registre",
+    group: "composants",
+    file: BANC_D_ESSAI,
+    from: '        recorded: await auMieux(auditStore, "component-audit-write-failed", {\n          eventType: "component.unpublished",\n          targetType: "component",\n          targetId: name,\n          payload: { actor: by, kind: "sandboxed", change: "deleted" },\n        }),',
+    to: '        recorded: await auditStore\n          .insert({\n            eventType: "component.unpublished",\n            targetType: "component",\n            targetId: name,\n            payload: { actor: by, kind: "sandboxed", change: "deleted" },\n          })\n          .then(() => true),',
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "la ligne manquée d'une suppression au Banc d'essai n'est pas comptée",
+    group: "composants",
+    file: ROUTES_DU_BANC_D_ESSAI,
+    from: "        ...(recorded ? {} : { notRecorded: 1 }),",
+    to: "        ...(recorded ? {} : {}),",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "un composant refusé répond 500 registre en panne",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: '      await auMieuxPour(context, "component.refused", name, {\n        bot: agentId,\n        reason: decision.reason,\n      });',
+    to: '      await recordAuditEvent(\n        auditStore as AuditStore,\n        evenement(context, "component.refused", name, {\n          bot: agentId,\n          reason: decision.reason,\n        }),\n      );',
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "une fonction refusée à la décision répond 500 registre en panne",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: '      const reason = functionRefusal(name, functionName);\n      await auMieuxPour(context, "component.function_refused", name, {',
+    to: '      const reason = functionRefusal(name, functionName);\n      await (async (...args: Parameters<typeof evenement>) =>\n        recordAuditEvent(auditStore as AuditStore, evenement(...args)))(context, "component.function_refused", name, {',
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "une lecture refusée répond 500 registre en panne",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: '    const refuse = async (reason: string) => {\n      // Escouade (#909) : un refus reste un refus, registre en panne ; sa ligne au mieux.\n      await auMieuxPour(context, "component.function_refused", name, {',
+    to: '    const refuse = async (reason: string) => {\n      await (async (...args: Parameters<typeof evenement>) =>\n        recordAuditEvent(auditStore as AuditStore, evenement(...args)))(context, "component.function_refused", name, {',
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "une lecture échouée répond 500 registre en panne",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: '      await auMieuxPour(context, "component.function_failed", name, {',
+    to: '      await (async (...args: Parameters<typeof evenement>) =>\n        recordAuditEvent(auditStore as AuditStore, evenement(...args)))(context, "component.function_failed", name, {',
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "une lecture réussie rend ses données sans sa ligne",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: "    if (auditStore) {\n      try {\n        await recordAuditEvent(",
+    to: "    if (!auditStore) {\n      try {\n        await recordAuditEvent(",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "une lecture réussie refusée par le registre répond 500",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: '        journaliserLeRefus(\n          new TraceRefuseeError("component.function_called", error),\n        );',
+    to: "        throw error;",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "un refus du registre s'inscrit comme une lecture échouée",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: "        joignables ? await joignables(context.var.actor) : undefined,\n      );\n    } catch (error) {",
+    to: '        joignables ? await joignables(context.var.actor) : undefined,\n      );\n      await recordAuditEvent(\n        auditStore as AuditStore,\n        evenement(context, "component.function_called", name, {\n          bot: agentId,\n          function: functionName,\n          reads: fn.reads,\n        }),\n      );\n    } catch (error) {',
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "dans un tour sans navigateur, un composant refusé répond une erreur d'outil registre en panne",
+    group: "composants",
+    file: SANS_NAVIGATEUR,
+    from: "        .catch((error: unknown) => {\n          console.error(",
+    to: "        .catch((error: unknown) => {\n          throw error;\n          console.error(",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "dans un tour sans navigateur, la ligne manquée d'un refus recopie la requête au journal",
+    group: "composants",
+    file: SANS_NAVIGATEUR,
+    from: "              targetId: spec.name,\n              error: reasonWithoutStatement(error),",
+    to: "              targetId: spec.name,\n              error: String(error),",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "une demande de connexion n'écrit pas sa trace",
+    group: "mots de passe",
+    file: MAGASIN_DES_MOTS_DE_PASSE,
+    from: "        // Escouade (#909) : la ligne en dernier, sur la transaction de la demande.\n        await inscrire?.(transaction, record);\n",
+    to: "",
+    suites: [MOTS_DE_PASSE],
+  },
+  {
+    name: "enregistrer un identifiant n'écrit pas sa trace",
+    group: "mots de passe",
+    file: MAGASIN_DES_MOTS_DE_PASSE,
+    from: "        // Escouade (#909) : la ligne en dernier, sur la transaction de l'enregistrement.\n        await inscrire?.(transaction, row);\n",
+    to: "",
+    suites: [MOTS_DE_PASSE],
+  },
+  {
+    name: "donner un accord n'écrit pas sa trace",
+    group: "mots de passe",
+    file: MAGASIN_DES_MOTS_DE_PASSE,
+    from: "        // Escouade (#909) : la ligne en dernier, sur la transaction de l'accord.\n        await inscrire?.(transaction, confirmed);\n",
+    to: "",
+    suites: [MOTS_DE_PASSE],
+  },
+  {
+    name: "une demande refusée par le registre garde la réservation de l'accord",
+    group: "mots de passe",
+    file: MOTS_DE_PASSE_SERVICE,
+    from: '        if (decision && "use" in decision)\n          await store.releaseGrant(input.ownerUserId, decision.use.id);\n        throw error;',
+    to: "        throw error;",
+    suites: [MOTS_DE_PASSE],
+  },
+  {
+    name: "un accord refusé par le registre répond 409, comme une autre erreur",
+    group: "mots de passe",
+    file: MOTS_DE_PASSE_SERVICE,
+    from: "      if (error instanceof TraceRefuseeError) {\n        journaliserLeRefus(error);\n        throw new SignInRefusedError(\n          \"You are signed in, but the Bot wasn't",
+    to: "      if (error instanceof RangeError) {\n        journaliserLeRefus(error);\n        throw new SignInRefusedError(\n          \"You are signed in, but the Bot wasn't",
+    suites: [MOTS_DE_PASSE],
+  },
+  {
+    name: "un identifiant refusé par le registre répond 409, comme une autre erreur",
+    group: "mots de passe",
+    file: MOTS_DE_PASSE_SERVICE,
+    from: "        throw new SignInRefusedError(whenFailed.unrecorded, 503);",
+    to: "        throw new SignInRefusedError(whenFailed.failed, 409);",
+    suites: [MOTS_DE_PASSE],
+  },
+  {
+    name: "une demande refusée par le registre répond 500",
+    group: "mots de passe",
+    file: ROUTES_DES_MOTS_DE_PASSE,
+    from: "    const sansTrace = refusSansTrace(context, error);\n    if (sansTrace) return sansTrace;\n",
+    to: "",
+    suites: [MOTS_DE_PASSE],
+  },
+  {
+    name: "retirer un accord attend le registre",
+    group: "mots de passe",
+    file: MOTS_DE_PASSE_SERVICE,
+    from: '      const recorded = await audit(\n        "password.grant_removed",',
+    to: '      const recorded = await (async (...a: Parameters<typeof evenement>) => {\n        await auditStore?.insert(evenement(...a));\n        return true;\n      })(\n        "password.grant_removed",',
+    suites: [MOTS_DE_PASSE],
+  },
+  {
+    name: "la ligne manquée d'un accord retiré n'est pas comptée",
+    group: "mots de passe",
+    file: MOTS_DE_PASSE_SERVICE,
+    from: "      return { deleted: true, ...(recorded ? {} : { notRecorded: 1 }) };",
+    to: "      return { deleted: true };",
+    suites: [MOTS_DE_PASSE],
+  },
+  {
+    name: "supprimer un identifiant attend le registre",
+    group: "mots de passe",
+    file: MOTS_DE_PASSE_SERVICE,
+    from: '        !(await audit("password.deleted", actor, "password", id, {',
+    to: '        !(await (async (...a: Parameters<typeof evenement>) => {\n          await auditStore?.insert(evenement(...a));\n          return true;\n        })("password.deleted", actor, "password", id, {',
+    suites: [MOTS_DE_PASSE],
+  },
+  {
+    name: "les lignes manquées d'un identifiant supprimé ne sont pas comptées",
+    group: "mots de passe",
+    file: MOTS_DE_PASSE_SERVICE,
+    from: "      return { deleted: true, ...(notRecorded > 0 ? { notRecorded } : {}) };",
+    to: "      return { deleted: true };",
+    suites: [MOTS_DE_PASSE],
+  },
+  {
+    name: "annuler une demande attend le registre",
+    group: "mots de passe",
+    file: MOTS_DE_PASSE_SERVICE,
+    from: '      const recorded = await audit(\n        "computer.sign_in_cancelled",',
+    to: '      const recorded = await (async (...a: Parameters<typeof evenement>) => {\n        await auditStore?.insert(evenement(...a));\n        return true;\n      })(\n        "computer.sign_in_cancelled",',
+    suites: [MOTS_DE_PASSE],
+  },
+  {
+    name: "la ligne manquée d'une annulation n'est pas comptée",
+    group: "mots de passe",
+    file: MOTS_DE_PASSE_SERVICE,
+    from: "      return { ...(await view(done)), ...(recorded ? {} : { notRecorded: 1 }) };",
+    to: "      return view(done);",
+    suites: [MOTS_DE_PASSE],
+  },
+  {
+    name: "suspendre un accord attend le registre",
+    group: "mots de passe",
+    file: MOTS_DE_PASSE_SERVICE,
+    from: '    await audit("password.grant_suspended", actor, "password", grant.id, {',
+    to: '    await (async (...a: Parameters<typeof evenement>) => {\n      await auditStore?.insert(evenement(...a));\n      return true;\n    })("password.grant_suspended", actor, "password", grant.id, {',
+    suites: [MOTS_DE_PASSE],
+  },
+  {
+    name: "une connexion faite attend le registre",
+    group: "mots de passe",
+    file: MOTS_DE_PASSE_SERVICE,
+    from: '    await audit("computer.sign_in_completed", actor, "computer", done.botId, {\n      bot: done.botId,\n      request: id,\n      site: done.origin,\n      method,\n',
+    to: '    await (async (...a: Parameters<typeof evenement>) => {\n      await auditStore?.insert(evenement(...a));\n      return true;\n    })("computer.sign_in_completed", actor, "computer", done.botId, {\n      bot: done.botId,\n      request: id,\n      site: done.origin,\n      method,\n',
+    suites: [MOTS_DE_PASSE],
+  },
+  {
+    name: "un identifiant que le site ne prend pas répond 500 registre en panne",
+    group: "mots de passe",
+    file: MOTS_DE_PASSE_SERVICE,
+    from: '      await audit("computer.sign_in_failed", actor, "computer", claimed.botId, {\n        bot: claimed.botId,\n        request: id,\n        site: claimed.origin,\n        method,\n        step: "login",',
+    to: '      await (async (...a: Parameters<typeof evenement>) => {\n        await auditStore?.insert(evenement(...a));\n        return true;\n      })("computer.sign_in_failed", actor, "computer", claimed.botId, {\n        bot: claimed.botId,\n        request: id,\n        site: claimed.origin,\n        method,\n        step: "login",',
+    suites: [MOTS_DE_PASSE],
+  },
+  {
+    name: "installer ou mettre à jour une fiche, refusé par le registre, répond 500",
+    group: "catalogue",
+    file: ROUTES_DU_CATALOGUE,
+    from: "  const sansTrace = refusSansTrace(context, error);\n  if (sansTrace) return sansTrace;\n",
+    to: "",
+    suites: [CAS_NOMMES],
+  },
+  {
+    name: "les arrivées du catalogue s'écrivent hors de la transaction de l'installation",
+    group: "catalogue",
+    file: INSTALLATION,
+    from: "    await inscriptions(\n      createAuditStore(transaction as unknown as Database),\n",
+    to: "    await inscriptions(\n      { insert: (event) => createAuditStore(database).insert(event) },\n",
+    suites: [CAS_NOMMES],
+  },
+  {
+    name: "la mise à jour d'une fiche n'écrit pas sa trace",
+    group: "catalogue",
+    file: MISE_A_JOUR,
+    from: "        [...journal].map(([agentId, note]) => {",
+    to: "        [...journal].slice(0, 0).map(([agentId, note]) => {",
+    suites: [CAS_NOMMES],
+  },
+  {
+    name: "le lien ne dépense pas son code",
+    group: "liaison",
+    file: LIENS_DE_MESSAGERIE,
+    from: "        if (code) {\n          const [depense] = await tx",
+    to: "        if (code && false) {\n          const [depense] = await tx",
+    suites: [CAS_NOMMES],
+  },
+  {
+    name: "le code d'une messagerie se dépense avant le lien, et un refus le perd",
+    group: "liaison",
+    file: OPENTAG,
+    from: "    await deps.store.bind(\n      {\n        ...scope,\n        transport: sender.transport,",
+    to: "    await deps.store.consumeChallenge(code, challenge.ownerUserId);\n    await deps.store.bind(\n      {\n        ...scope,\n        transport: sender.transport,",
+    suites: [CAS_NOMMES],
+  },
+  {
+    name: "un lien refusé par le registre dit de créer un nouveau code",
+    group: "liaison",
+    file: OPENTAG,
+    from: "Your link code still works: send it again in a moment.",
+    to: "Create a new link code and try again later.",
+    suites: [CAS_NOMMES],
+  },
+  {
+    name: "la vérification par SMS se dépense avant le lien",
+    group: "liaison",
+    file: ROUTES_DES_LIENS,
+    from: "     * ne le reprend pas : la personne recommence la vérification depuis le début.\n     */\n    return c.json(",
+    to: "     * ne le reprend pas : la personne recommence la vérification depuis le début.\n     */\n    await deps.store.consumeChallenge(challenge.id, c.var.actor.id);\n    return c.json(",
+    suites: [CAS_NOMMES],
+  },
+  {
+    name: "la réinitialisation compte des conversations qu'elle ne supprime pas",
+    group: "réinitialisation",
+    file: REINITIALISER,
+    from: "          if (await softDeleteChannel(transaction, actor, channelId))\n            removed.push(channelId);",
+    to: "          removed.push(channelId);",
+    suites: [CAS_NOMMES],
+  },
+  {
+    name: "la réinitialisation ne purge pas les sous-fils de ses conversations",
+    group: "réinitialisation",
+    file: REINITIALISER,
+    from: "        await afterDeleted?.(channelId).catch((error: unknown) =>",
+    to: "        await Promise.resolve().catch((error: unknown) =>",
+    suites: [CAS_NOMMES],
+  },
+  {
+    name: "une ligne d'une transaction est entendue à son écriture",
+    group: "sorties du registre",
+    file: REGISTRE,
+    from: "      if (!apresValidation(database, () => diffuser(entendue)))\n        diffuser(entendue);",
+    to: "      diffuser(entendue);",
+    suites: [CAS_NOMMES],
+  },
+  {
+    name: "une transaction défaite fait entendre ses lignes",
+    group: "sorties du registre",
+    file: APRES_VALIDATION,
+    from: "      suivre(transaction, file);\n      return fn(transaction);",
+    to: "      suivre(transaction, file);\n      return fn(transaction).finally(() => vider(file.splice(0)));",
+    suites: [CAS_NOMMES],
+  },
+  {
+    name: "un point de sauvegarde défait fait entendre ses lignes",
+    group: "sorties du registre",
+    file: APRES_VALIDATION,
+    from: "      suivre(imbriquee, sienne);",
+    to: "      suivre(imbriquee, file);",
+    suites: [CAS_NOMMES],
+  },
+  {
+    name: "un point de sauvegarde n'est pas suivi",
+    group: "sorties du registre",
+    file: APRES_VALIDATION,
+    from: "  const ouvrir = tx.transaction?.bind(tx);\n  if (!ouvrir) return;",
+    to: "  const ouvrir = tx.transaction?.bind(tx);\n  if (ouvrir) return;",
+    suites: [CAS_NOMMES],
+  },
+  {
+    name: "une lecture échouée recopie le texte de l'erreur au registre",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: '        failure: "The read failed.",\n        ...classeDeLEchec(error),',
+    to: '        failure: error instanceof Error ? error.message : "The read failed.",\n        ...classeDeLEchec(error),',
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "une lecture échouée recopie la plainte de la base au registre",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: '        failure: "The read failed.",\n        ...classeDeLEchec(error),',
+    to: '        failure: (await import("../db/query-failure")).reasonWithoutStatement(error),\n        ...classeDeLEchec(error),',
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "un échec de requête n'est pas reconnu comme tel",
+    group: "composants",
+    file: ECHECS_DE_REQUETE,
+    from: "  if (isQueryFailure(error)) {\n    const errno",
+    to: "  if (false) {\n    const errno",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "le Banc d'essai répond 500 à une publication que le magasin refuse",
+    group: "composants",
+    file: ROUTES_DU_BANC_D_ESSAI,
+    from: "      if (error instanceof SandboxedPublicationRefusedError) {\n        return context.json({ error: error.message }, 409);\n      }",
+    to: "",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "la réinitialisation compte toutes les conversations trouvées, supprimées ou non",
+    group: "réinitialisation",
+    file: REINITIALISER,
+    from: "          if (await softDeleteChannel(transaction, actor, channelId))\n            removed.push(channelId);",
+    to: "          await softDeleteChannel(transaction, actor, channelId);\n          removed.push(channelId);",
+    suites: [CAS_NOMMES],
+  },
+  {
+    name: "une conversation en lecture seule fait échouer la réinitialisation",
+    group: "réinitialisation",
+    file: ROUTES_DES_CONVERSATIONS,
+    from: "    if (error instanceof GroupRefusedError) return false;\n    throw error;",
+    to: "    throw error;",
+    suites: [CAS_NOMMES],
+  },
+  {
+    name: "un lien refusé pour une autre raison que le registre ne dépense pas le code",
+    group: "liaison",
+    file: OPENTAG,
+    from: "      await deps.store.consumeChallenge(code, challenge.ownerUserId);\n      return { text: error.message };",
+    to: "      return { text: error.message };",
+    suites: [CAS_NOMMES],
+  },
+  {
+    name: "le code d'une conversation qui a changé est dépensé",
+    group: "liaison",
+    file: OPENTAG,
+    from: "  if (!scope || scope.threadId !== challenge.threadId)\n    return {\n      text: `That conversation changed.",
+    to: "  if (!scope || scope.threadId !== challenge.threadId)\n    return (await deps.store.consumeChallenge(code, challenge.ownerUserId)) && {\n      text: `That conversation changed.",
+    suites: [CAS_NOMMES],
   },
 ];
 

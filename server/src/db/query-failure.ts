@@ -89,3 +89,37 @@ export function databaseComplaint(error: unknown): string {
     ? cause.message.slice(0, 400)
     : "The database gave no reason this deployment can quote.";
 }
+
+/**
+ * Escouade (#909, septième lot) : ce qu'un échec peut laisser au registre d'audit. Sa classe, et
+ * pour un échec de la base le code SQLSTATE que Postgres lui donne ; jamais son texte.
+ *
+ * POURQUOI PAS {@link reasonWithoutStatement}. Il retire la requête et ses valeurs, mais garde la
+ * plainte de la base, et cette plainte cite parfois la valeur refusée : `invalid input syntax for
+ * type uuid: "<ce qui a été envoyé>"`. Le journal du serveur peut la garder ; `audit_events` est en
+ * ajout seul et gardé toute la durée de conservation, et ce qu'une lecture a envoyé peut venir
+ * d'une personne. Un code et une classe disent assez pour chercher la panne.
+ *
+ * La classe est le nom de l'erreur s'il a la forme d'un identifiant, `Error` sinon. Le SQLSTATE est
+ * celui de la cause d'un échec de requête (`errno` du pilote de Bun), s'il a ses cinq caractères.
+ */
+export function classeDeLEchec(error: unknown): {
+  errorClass: string;
+  sqlState?: string;
+} {
+  if (isQueryFailure(error)) {
+    const errno = (error.cause as { errno?: unknown } | undefined)?.errno;
+    return {
+      errorClass: "QueryFailure",
+      ...(typeof errno === "string" && /^[0-9A-Z]{5}$/.test(errno)
+        ? { sqlState: errno }
+        : {}),
+    };
+  }
+  if (!(error instanceof Error)) return { errorClass: "UnknownError" };
+  return {
+    errorClass: /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(error.name)
+      ? error.name
+      : "Error",
+  };
+}
