@@ -65,7 +65,16 @@ export const sansEchappement = (texte: string) =>
 // ---------------------------------------------------------------------------------------------
 
 /** Une valeur : du texte, et un lien si l'adresse est vérifiée (https, ou `mailto:` d'une adresse). */
-export type ValeurVue = { texte: string; lien?: string };
+export type ValeurVue = {
+  texte: string;
+  lien?: string;
+  /**
+   * Le texte autour du lien, hors du lien : le nom d'une personne avant son adresse. Le lien ne
+   * couvre que `texte`, l'adresse elle-même, pour qu'un nom qui contient une adresse ne trompe pas.
+   */
+  avant?: string;
+  apres?: string;
+};
 
 /** Un détail sous son libellé : une valeur, ou une liste de valeurs (des invités). */
 export type DetailVue = readonly [
@@ -133,9 +142,11 @@ function personne(p: string | PersonneAgenda): ValeurVue {
   const nom = p.nom ? sansEchappement(p.nom) : undefined;
   if (p.adresse) {
     const lien = mailto(p.adresse);
+    if (!lien) return { texte: nom ? `${nom} (${p.adresse})` : p.adresse };
     return {
-      texte: nom ? `${nom} (${p.adresse})` : p.adresse,
-      ...(lien ? { lien } : {}),
+      texte: p.adresse,
+      lien,
+      ...(nom ? { avant: `${nom} (`, apres: ")" } : {}),
     };
   }
   return { texte: nom ? `${nom} (adresse illisible)` : "adresse illisible" };
