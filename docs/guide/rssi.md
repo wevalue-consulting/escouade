@@ -4019,9 +4019,9 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   posés un à un (`approval.settings_changed`, et `approval.rule_changed` d'une règle personnelle
   ou d'équipe créée, modifiée ou révoquée seule, ou d'un accord donné pour une conversation qu'on
   retire) écrivent aussi leur ligne après coup ; des règles d'équipe enregistrées ensemble depuis
-  une phrase, refusées par le registre, ne sont pas faites, mais la route répond encore `500`. Le
-  rôle d'administrateur posé par la configuration attend une décision. Ce qui reste est tenu à
-  jour sur #909.
+  une phrase, ou les consignes de la relecture automatique (`approval.guidance_changed`), refusées
+  par le registre, ne sont pas faites, mais la route répond encore `500`. Le rôle d'administrateur
+  posé par la configuration attend une décision. Ce qui reste est tenu à jour sur #909.
 - **Export CSV d'une période entière**, depuis **Administration → Registre**, avec les filtres de la
   liste (#549). Le fichier n'a plus de plafond : il part en flux, page après page, et le serveur n'en
   tient jamais plus d'une page ou deux en mémoire ; le navigateur l'écrit sur le disque au fil de
