@@ -3,12 +3,14 @@
 import { createHash } from "node:crypto";
 import { de } from "@openbot/shared/elision";
 import {
+  CREATION_PEUT_ETRE_FAITE,
   CREATION_SANS_CONTENU,
   CREATION_SANS_IDENTIFIANT,
   NOTE_RENOMMAGE,
   PARENT_ILLISIBLE,
   PARENT_INVALIDE,
   PARTAGE_PARENT_CHANGE,
+  REPONSE_PERDUE,
   SOUS_PARENT_INTERDIT,
 } from "@openbot/shared/lasuite-docs";
 import { shownWhole } from "../approvals/types";
@@ -44,7 +46,7 @@ import {
   reseauDit,
   sansEchappementMarkdown,
 } from "./markdown-link";
-import type { McpCallResult, McpTool } from "./mcp";
+import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
 import type { AccountOfAnswer } from "./transport";
 
 export { documentIdSegment };
@@ -152,7 +154,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "read_document",
     description:
-      "Read one Docs document by its documentId: title, dates and its content as Markdown. A meeting transcription from Visio or Transcripts comes as numbered passages (speaker, words, and a timestamp only when the source has one), in parts: go on with fromPassage. Reads only.",
+      "Read one Docs document by its documentId: title, dates and its content as Markdown. A long document comes in parts: go on with startCharacter, as the note after each part says. A meeting transcription from Visio or Transcripts comes as numbered passages (speaker, words, and a timestamp only when the source has one), in parts: go on with fromPassage. Reads only.",
     inputSchema: {
       type: "object",
       properties: {
@@ -165,6 +167,11 @@ const TOOLS: readonly McpTool[] = Object.freeze([
           type: "integer",
           description:
             "For a meeting transcription only: the passage to start from, as given at the end of the previous part. Omit to start at the beginning.",
+        },
+        startCharacter: {
+          type: "integer",
+          description:
+            "For any other document: the character of its text to start reading from, 1 for the first, as given by the note of the previous part. Omit to start at the beginning. Refused for a meeting transcription (use fromPassage).",
         },
       },
       required: ["documentId"],
@@ -253,6 +260,69 @@ const failure = (message: string): McpCallResult => ({
   isError: true,
   truncated: false,
 });
+
+/**
+ * Escouade (#1616) : le caractère où commence la lecture d'un document, de 1 à
+ * {@link MAX_DOCS_RESPONSE_CHARS}, ou null. Absent, 1. Un nombre écrit en chiffres passe, comme
+ * `fromPassage`.
+ */
+export function startCharacterOf(value: unknown): number | null {
+  if (value === undefined || value === null) return 1;
+  const number =
+    typeof value === "string" && /^\d{1,7}$/.test(value.trim())
+      ? Number(value.trim())
+      : value;
+  return typeof number === "number" &&
+    Number.isInteger(number) &&
+    number >= 1 &&
+    number <= MAX_DOCS_RESPONSE_CHARS
+    ? number
+    : null;
+}
+
+/** Escouade (#1616) : une part du texte d'un document, en unités UTF-16, de 1 à `total`. */
+export type DocumentPart = { from: number; to: number; total: number };
+
+/**
+ * Escouade (#1616) : la part du texte qui commence au caractère `start` (à partir de 1) et tient en
+ * `limit` caractères, ou `beyond` (la taille du texte) quand `start` est après la fin.
+ *
+ * Les parts se suivent bout à bout : la suivante commence au caractère `to + 1`, que la note donne.
+ * Une part suivie d'une autre finit après la dernière fin de ligne de sa seconde moitié, pour ne
+ * couper ni une ligne de tableau ni un titre ; sans fin de ligne, elle va jusqu'à la limite. Une
+ * paire de substitution n'est jamais coupée. Chaque part avance d'au moins un caractère.
+ */
+export function documentPart(
+  text: string,
+  start: number,
+  limit: number,
+): DocumentPart | { beyond: number } {
+  const total = text.length;
+  if (start > total) return { beyond: total };
+  let end = Math.min(total, start - 1 + limit);
+  if (end < total) {
+    const window = text.slice(start - 1, end);
+    const newline = window.lastIndexOf("\n");
+    if (newline >= Math.floor(limit / 2)) end = start + newline;
+    else {
+      const last = text.charCodeAt(end - 1);
+      if (last >= 0xd800 && last <= 0xdbff && end - 1 >= start) end -= 1;
+    }
+  }
+  return { from: start, to: end, total };
+}
+
+/**
+ * Escouade (#1616) : la note d'une part, posée APRÈS l'enveloppe des contenus extérieurs
+ * (`McpCallResult.note`) : elle vient de nous. Rien que des nombres calculés ici. Une part suivie
+ * d'une autre commence par `[truncated`, comme la note des fichiers texte (`text-lines.ts`).
+ */
+function documentPartNote(part: DocumentPart): string {
+  const read = `${part.from} to ${part.to} of the ${part.total} characters of this document's text were read`;
+  return part.to < part.total
+    ? `[truncated: characters ${read}. To read on, call read_document with the same documentId and startCharacter ${part.to + 1}.]`
+    : `[Characters ${read}: the document ends there.]`;
+}
 
 /** Un texte non vide, ou null. */
 function text(value: unknown): string | null {
@@ -450,10 +520,9 @@ function siCreation(method: "GET" | "POST" | "PATCH", path: string): string {
     method === "POST"
       ? /^\/documents\/([0-9a-f-]{36})\/children\/$/.exec(path)?.[1]
       : undefined;
-  const ou = parent
-    ? `list the documents under its parent (list_child_documents with documentId ${parent})`
-    : "list the recent documents";
-  return `If this was a creation, ${ou} before trying again: it may have been created.`;
+  // #1666 : les phrases partagées avec l'app, qui les dit à la personne dans sa langue.
+  const { racine, parent: sous } = CREATION_PEUT_ETRE_FAITE;
+  return parent ? `${sous.debut}${parent}${sous.fin}` : racine;
 }
 
 /**
@@ -534,8 +603,8 @@ async function docs(
   } catch (error) {
     const said =
       error instanceof Error && error.name === "TimeoutError"
-        ? "Docs did not answer in time."
-        : `Docs could not be reached${reseauDit(error)}`;
+        ? REPONSE_PERDUE.delai
+        : `${REPONSE_PERDUE.injoignable}${reseauDit(error)}`;
     // #1417 : une écriture partie sans réponse a pu aboutir ; une lecture, non.
     return {
       ok: false,
@@ -569,11 +638,11 @@ async function docs(
         too_long: `Docs answered with more than ${MAX_DOCS_RESPONSE_CHARS} characters, which this deployment does not read.`,
         // #1417, #1430 : seule une écriture a pu créer quelque chose ; une lecture le dit sans plus.
         timeout: options.write
-          ? `Docs did not finish its answer in time. ${siCreation(method, path)}`
-          : "Docs did not finish its answer in time.",
+          ? `${REPONSE_PERDUE.finDeReponse} ${siCreation(method, path)}`
+          : REPONSE_PERDUE.finDeReponse,
         cut: options.write
-          ? `The connection to Docs was lost while reading its answer. ${siCreation(method, path)}`
-          : "The connection to Docs was lost while reading its answer.",
+          ? `${REPONSE_PERDUE.coupee} ${siCreation(method, path)}`
+          : REPONSE_PERDUE.coupee,
         not_json: "Docs answered with something other than JSON.",
       }[parsed.reason],
     };
@@ -1458,6 +1527,11 @@ async function appeler(
       return failure(
         "fromPassage must be a whole passage number, from 1, as given at the end of the previous part.",
       );
+    const startCharacter = startCharacterOf(args.startCharacter);
+    if (startCharacter === null)
+      return failure(
+        "startCharacter must be a whole character number, from 1, as given by the note of the previous part.",
+      );
     const result = await docs(
       connection,
       environment,
@@ -1498,6 +1572,10 @@ async function appeler(
         return failure(
           "This document has no passage to read on from: Docs returned no content for it.",
         );
+      if (startCharacter > 1)
+        return failure(
+          "This document has no text to read on from: Docs returned no content for it.",
+        );
       lines.push(
         document.content === null || document.content === undefined
           ? `Docs returned no content for this document: it is empty, or not ready yet${meeting?.kind === "transcript" ? " (a Visio transcription may still be in preparation)" : ""}. Do not make up its content: tell the person, and try again later if they ask.`
@@ -1511,6 +1589,10 @@ async function appeler(
      * chaque partie.
      */
     const transcript = transcriptOf(title, content);
+    if (transcript && startCharacter > 1)
+      return failure(
+        "startCharacter does not apply to a meeting transcription from Visio or Transcripts: read it by passages, with fromPassage.",
+      );
     if (transcript) {
       const part = transcriptPart(transcript, meeting, fromPassage);
       if ("beyond" in part)
@@ -1545,8 +1627,35 @@ async function appeler(
       return failure(
         "fromPassage only applies to a meeting transcription from Visio or Transcripts, and this document is not one. Read it without fromPassage.",
       );
-    lines.push(content);
-    return { ...asResult(lines.join("\n")), identifiers: { documentId: id } };
+    /*
+     * Escouade (#1616) : un document qui tient dans un résultat se lit comme avant, en entier. Plus
+     * long, il se lit par parts bout à bout ({@link documentPart}), et la note dit d'où reprendre.
+     */
+    const header = `${lines.join("\n")}\n`;
+    const budget = Math.max(1_000, MAX_RESULT_CHARS - header.length);
+    if (startCharacter === 1 && content.length <= budget) {
+      lines.push(content);
+      return {
+        ...asResult(lines.join("\n")),
+        identifiers: { documentId: id },
+      };
+    }
+    const part = documentPart(content, startCharacter, budget);
+    if ("beyond" in part)
+      return failure(
+        `This document's text has ${part.beyond} characters: startCharacter ${startCharacter} is past its end, so there is nothing more to read.`,
+      );
+    /*
+     * Sans `asResult`, qui ôterait la fin de ligne qui termine la part : la suivante ne reprendrait
+     * plus bout à bout. L'en-tête rend le texte non vide.
+     */
+    return {
+      text: header + content.slice(part.from - 1, part.to),
+      isError: false,
+      truncated: part.to < part.total,
+      identifiers: { documentId: id },
+      note: documentPartNote(part),
+    };
   }
 
   if (toolName === "create_document") {

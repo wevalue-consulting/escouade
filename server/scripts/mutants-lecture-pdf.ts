@@ -15,7 +15,13 @@
  *    d'union conditionnel, les liants et les sélecteurs de variante (que leur règle de #335 trie),
  *    et le texte d'un fichier texte joint à une conversation passe par `cleanText`, avant la coupe ;
  *  - depuis #1591, les pages lues sans texte (une page scannée dans un document tapé) sont relevées
- *    par l'enfant, revérifiées par le parent, et nommées dans la note qui suit le texte.
+ *    par l'enfant, revérifiées par le parent, et nommées dans la note qui suit le texte ;
+ *  - depuis #1592, deux morceaux d'une ligne séparés d'un blanc de plus d'une taille de police,
+ *    mesuré dans l'espace de la page (deux cases d'un tableau, deux colonnes), le sont d'une
+ *    tabulation ;
+ *  - depuis #1660, ce blanc se compte en tailles de la plus grande des deux polices voisines (des
+ *    petites capitales suivies d'un blanc justifié restent du texte courant), sur la direction du
+ *    texte (un tableau tourné garde ses cases).
  *
  *   cd server && bun scripts/mutants-lecture-pdf.ts        # tous
  *   cd server && bun scripts/mutants-lecture-pdf.ts 2 5    # les numéros donnés
@@ -245,6 +251,65 @@ const MUTANTS: Mutant[] = [
     file: PDF_TEXT,
     from: "  const named = runs.slice(0, MAX_PAGE_RUNS);",
     to: "  const named = runs;",
+    suites: [PDF_TEXT_SUITE],
+  },
+  // Escouade (#1592) : deux cases d'un tableau, deux colonnes, se lisent séparées d'une tabulation.
+  {
+    name: "deux cases d'un tableau se lisent séparées d'une espace, comme deux mots",
+    group: "cases",
+    file: PDF_CHILD,
+    from: '    text += isCaseGap(part, parts[at - 1], parts[at + 1]) ? "\\t" : part.str;',
+    to: "    text += part.str;",
+    suites: [PDF_TEXT_SUITE],
+  },
+  {
+    name: "le seuil d'une case descend à une demi-taille de police : un paragraphe justifié se coupe en cases",
+    group: "cases",
+    file: PDF_CHILD,
+    from: "const CASE_GAP = 1;",
+    to: "const CASE_GAP = 0.5;",
+    suites: [PDF_TEXT_SUITE],
+  },
+  {
+    name: "le seuil d'une case monte à une taille et demie : deux cases rapprochées se collent",
+    group: "cases",
+    file: PDF_CHILD,
+    from: "const CASE_GAP = 1;",
+    to: "const CASE_GAP = 1.5;",
+    suites: [PDF_TEXT_SUITE],
+  },
+  {
+    name: "le blanc se mesure par sa largeur dans l'espace du texte, sans les échelles de cm et Tm : le seuil dépend de la façon d'écrire le PDF",
+    group: "cases",
+    file: PDF_CHILD,
+    from: "  return gapInFontSizes(before, after) > CASE_GAP;",
+    to: "  return blank.width > CASE_GAP * Math.hypot(blank.transform[2], blank.transform[3]);",
+    suites: [PDF_TEXT_SUITE],
+  },
+  {
+    name: "le blanc se mesure depuis le début du morceau qui le précède, pas depuis sa fin",
+    group: "cases",
+    file: PDF_CHILD,
+    from: "  return (advance - before.width) / fontSize;",
+    to: "  return advance / fontSize;",
+    suites: [PDF_TEXT_SUITE],
+  },
+  // Escouade (#1660) : le blanc se divise par la plus grande des deux tailles voisines, et se
+  // mesure sur la direction du texte.
+  {
+    name: "le blanc se divise par la taille du morceau de gauche seul : des petites capitales suivies d'un blanc justifié se coupent en cases",
+    group: "cases",
+    file: PDF_CHILD,
+    from: "  const fontSize = Math.max(Math.hypot(c, d), Math.hypot(nextC, nextD));",
+    to: "  const fontSize = Math.hypot(c, d);",
+    suites: [PDF_TEXT_SUITE],
+  },
+  {
+    name: "le blanc se mesure sur l'horizontale de la page, pas sur la direction du texte : un tableau tourné perd ses cases",
+    group: "cases",
+    file: PDF_CHILD,
+    from: "  const advance = ((nextX - x) * a + (nextY - y) * b) / Math.hypot(a, b);",
+    to: "  const advance = nextX - x;",
     suites: [PDF_TEXT_SUITE],
   },
 ];

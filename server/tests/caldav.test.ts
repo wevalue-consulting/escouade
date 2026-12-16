@@ -6,6 +6,7 @@ import {
   beforeAll,
   describe,
   expect,
+  setSystemTime,
   test,
 } from "bun:test";
 import {
@@ -125,6 +126,14 @@ const RAPPEL = {
   start: "2026-12-21T09:00:00+01:00",
   end: "2026-12-21T09:30:00+01:00",
 };
+
+/*
+ * #1658 : une entrée dont la fin est passée est refusée avant la carte. Les écritures de ce fichier
+ * sont datées de décembre 2026 : l'horloge est fixée avant elles, pour qu'elles ne cassent pas le jour
+ * où leur date sera passée.
+ */
+beforeAll(() => setSystemTime(new Date("2026-12-14T08:00:00+01:00")));
+afterAll(() => setSystemTime());
 
 describe("la configuration et l'accès", () => {
   test("fermé sans adresse ; https exigé, http seulement pour un hôte nommé", () => {

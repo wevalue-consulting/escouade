@@ -4,6 +4,7 @@ import { notDoneOnRecheck } from "@openbot/shared/approval-outcomes";
 import {
   CREATION_SANS_CONTENU,
   CREATION_SANS_IDENTIFIANT,
+  creationSansReponse,
   encadree,
   NOTE_RENOMMAGE,
   PARTAGE_PARENT_CHANGE,
@@ -104,10 +105,31 @@ export function creationDansFil(name: string, answer: string | undefined) {
     CREATION_SANS_IDENTIFIANT,
   ];
   const marque = `${REFUSAL_MARKER} `;
-  const echec = motifDuConnecteur(
-    answer.startsWith(marque) ? answer.slice(marque.length) : answer,
-    (motif) => echecs.includes(motif),
+  const nu = answer.startsWith(marque) ? answer.slice(marque.length) : answer;
+  /*
+   * #1666 : la réponse de Docs n'est pas arrivée (délai, réponse coupée, Docs injoignable). Le
+   * document a peut-être été créé, sous un titre provisoire en « .md » : la ligne dit où le chercher.
+   * Ni le message du réseau ni l'identifiant du parent ne sont montrés.
+   */
+  const sansReponse = motifDuConnecteur(
+    nu,
+    (motif) => creationSansReponse(motif) !== undefined,
   );
+  if (sansReponse !== undefined)
+    return {
+      label: t("Création à vérifier", "Check the document"),
+      detail:
+        creationSansReponse(sansReponse) === "parent"
+          ? t(
+              "La réponse de Docs n'est pas arrivée : le document a peut-être été créé. Cherchez-le parmi les sous-pages du document parent dans Docs avant de redemander la création. S'il existe, son titre peut finir par « .md » : renommez-le dans Docs, sans le recréer.",
+              "Docs's answer did not arrive: the document may have been created. Look for it among the parent document's sub-pages in Docs before asking again. If it exists, its title may end in .md: rename it in Docs, without creating it again.",
+            )
+          : t(
+              "La réponse de Docs n'est pas arrivée : le document a peut-être été créé. Cherchez-le parmi vos documents récents dans Docs avant de redemander la création. S'il existe, son titre peut finir par « .md » : renommez-le dans Docs, sans le recréer.",
+              "Docs's answer did not arrive: the document may have been created. Look for it among your recent documents in Docs before asking again. If it exists, its title may end in .md: rename it in Docs, without creating it again.",
+            ),
+    };
+  const echec = motifDuConnecteur(nu, (motif) => echecs.includes(motif));
   if (echec === undefined) return;
   return {
     label:

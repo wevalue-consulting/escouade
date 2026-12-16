@@ -604,6 +604,129 @@ describe("décrire un tableau", () => {
   });
 });
 
+/**
+ * #1633 : le profil de l'API tabulaire ne donne aucune valeur d'une colonne de texte (`tops: []`),
+ * même rangée dans `categorical` (relevé le 15 décembre 2026 sur l'Annuaire de l'éducation). Le
+ * collègue IA écrivait alors « École » quand le tableau écrit « Ecole », et citait « 0 » avec sa
+ * source. describe_table lit des exemples dans la première page, pour ces colonnes seulement.
+ */
+describe("décrire un tableau : des exemples pour une colonne de texte (#1633)", () => {
+  const PROFIL_ANNUAIRE = {
+    profile: {
+      header: ["Type_etablissement", "Libelle_region", "Nom_etablissement"],
+      columns: {
+        Type_etablissement: { format: "string", python_type: "string" },
+        Libelle_region: { format: "string", python_type: "string" },
+        Nom_etablissement: { format: "string", python_type: "string" },
+      },
+      categorical: ["Type_etablissement", "Libelle_region"],
+      profile: {
+        Type_etablissement: { tops: [], nb_distinct: 0 },
+        Libelle_region: {
+          tops: [{ count: 3280, value: "Bretagne" }],
+          nb_distinct: 18,
+        },
+        Nom_etablissement: { tops: [], nb_distinct: 0 },
+      },
+      total_lines: 68549,
+    },
+    dataset_id: ID_JEU,
+  };
+
+  /** Le faux data.gouv.fr, avec ce profil et ces premières lignes. */
+  function annuaire(premieres: () => Response): void {
+    globalThis.fetch = (async (entree: string | URL | Request) => {
+      const adresse = new URL(
+        entree instanceof Request ? entree.url : String(entree),
+      );
+      envoyes.push(adresse);
+      if (adresse.pathname === `/api/resources/${RID_CSV}/profile/`)
+        return json(PROFIL_ANNUAIRE);
+      if (adresse.pathname === `/api/resources/${RID_CSV}/data/`)
+        return premieres();
+      return repondre(adresse);
+    }) as unknown as typeof fetch;
+  }
+
+  const versLesLignes = () =>
+    envoyes.filter((a) => a.pathname === `/api/resources/${RID_CSV}/data/`);
+
+  test("les valeurs telles qu'écrites dans le tableau, et la phrase qui dit que ce sont des exemples", async () => {
+    annuaire(() =>
+      json({
+        data: [
+          { __id: 1, Type_etablissement: "Ecole" },
+          { __id: 2, Type_etablissement: "Ecole" },
+          { __id: 3, Type_etablissement: null },
+          { __id: 4, Type_etablissement: "Collège" },
+        ],
+        meta: { page: 1, page_size: 50, total: 68549 },
+      }),
+    );
+    const r = await appel("describe_table", { resource: RID_CSV });
+    expect(r.isError).toBe(false);
+    expect(r.text).toContain(
+      "- Type_etablissement (string) ; exemples lus dans les premières lignes : « Ecole », « Collège »\n",
+    );
+    // Une colonne qui a ses valeurs fréquentes les garde, et une colonne hors des catégories n'a rien.
+    expect(r.text).toContain(
+      "- Libelle_region (string) ; valeurs fréquentes : « Bretagne »\n",
+    );
+    expect(r.text).toContain("- Nom_etablissement (string)\n");
+    expect(r.text).toContain(
+      "Les exemples ne sont pas toutes les valeurs d'une colonne. Un filtre exact s'écrit comme dans le tableau, casse et accents compris (« Ecole » n'est pas « École ») ; count_table avec group_by sur la colonne donne la liste de ses valeurs.",
+    );
+    // Un seul appel, une page, seulement la colonne sans valeur.
+    expect(versLesLignes().map((a) => a.search)).toEqual([
+      "?columns=Type_etablissement&page_size=50",
+    ]);
+    expect(
+      r.text.endsWith(`\n\n${REFERENCE_FICHIER}\n${STRUCTUREE_FICHIER}`),
+    ).toBe(true);
+  });
+
+  test("au plus cinq exemples par colonne", async () => {
+    annuaire(() =>
+      json({
+        data: ["A", "B", "C", "D", "E", "F", "G"].map((v, i) => ({
+          __id: i + 1,
+          Type_etablissement: v,
+        })),
+        meta: { page: 1, page_size: 50, total: 68549 },
+      }),
+    );
+    const r = await appel("describe_table", { resource: RID_CSV });
+    expect(r.text).toContain(
+      "exemples lus dans les premières lignes : « A », « B », « C », « D », « E »\n",
+    );
+  });
+
+  test("une lecture des exemples qui échoue, ou d'une autre forme : la description sans eux", async () => {
+    for (const premieres of [
+      () => new Response("erreur", { status: 500 }),
+      () => json({ rows: [{ Type_etablissement: "Ecole" }] }),
+      () => json({ data: [] }),
+    ]) {
+      oublierLesFiches();
+      oublierLesAppels();
+      annuaire(premieres);
+      const r = await appel("describe_table", { resource: RID_CSV });
+      expect(r.isError).toBe(false);
+      expect(r.text).toContain("- Type_etablissement (string)\n");
+      expect(r.text).not.toContain("exemples lus");
+      expect(r.text).not.toContain("Les exemples ne sont pas");
+      expect(
+        r.text.endsWith(`\n\n${REFERENCE_FICHIER}\n${STRUCTUREE_FICHIER}`),
+      ).toBe(true);
+    }
+  });
+
+  test("sans colonne de texte sans valeur : aucun appel de plus", async () => {
+    await appel("describe_table", { resource: RID_CSV });
+    expect(versLesLignes()).toEqual([]);
+  });
+});
+
 describe("compter un tableau", () => {
   test("compter sans groupe : le total d'une seule ligne lue", async () => {
     donnees = () =>
@@ -991,6 +1114,195 @@ describe("une réponse de data.gouv.fr d'une autre forme (#1560)", () => {
     expect(r.isError).toBe(false);
     expect(r.text).toContain("| Bretagne | 50 |");
     expect(r.text).toContain("Résultat PARTIEL");
+  });
+});
+
+// --- La cause d'un calcul partiel (#1602) -------------------------------------------------------
+
+describe("un calcul partiel dit pourquoi il s'est arrêté (#1602)", () => {
+  const BORNES = "Ajouter un filtre pour un résultat complet.";
+  const PAS_LES_BORNES =
+    "Ce ne sont pas les bornes d'Escouade : un filtre n'y change rien.";
+  const REFUS_AGREGATION = () =>
+    json({ errors: [{ title: "Unauthorized parameters" }] }, { status: 403 });
+
+  /** Par data.gouv.fr : la page 1 calculée, annonçant une suite ; la suite, `suivante`. */
+  function parDataGouv(suivante: () => Response): void {
+    donnees = (adresse) =>
+      adresse.searchParams.get("page") === "1"
+        ? json({
+            data: [{ Region: "Bretagne", __id__count: 1207 }],
+            links: { next: "suivante" },
+          })
+        : suivante();
+  }
+
+  /** Par Escouade : agrégations refusées, la page 1 de 50 lignes, la suite, `suivante`. */
+  function parEscouade(suivante: () => Response): void {
+    donnees = (adresse) =>
+      adresse.search.includes("__")
+        ? REFUS_AGREGATION()
+        : adresse.searchParams.get("page") === "1"
+          ? json({
+              data: Array.from({ length: 50 }, () => ({ Region: "Bretagne" })),
+              links: { next: "suivante" },
+              meta: { total: 120 },
+            })
+          : suivante();
+  }
+
+  const compter = () =>
+    appel("count_table", { resource: RID_CSV, group_by: "Region" });
+
+  test("les bornes atteintes par data.gouv.fr : la phrase des bornes, qui propose un filtre", async () => {
+    avantChaqueReponse = () => oublierLesAppels();
+    donnees = (adresse) =>
+      json({
+        data: [
+          {
+            Region: `Région ${adresse.searchParams.get("page")}`,
+            __id__count: 1,
+          },
+        ],
+        links: { next: "suivante" },
+      });
+    const r = await compter();
+    expect(r.isError).toBe(false);
+    expect(r.text).toContain(
+      "Résultat PARTIEL : le calcul s'est arrêté avant la fin (100 pages de résultats lues, bornes de 5 000 lignes et de 50 s, 2 requêtes par seconde).",
+    );
+    expect(r.text).toContain(BORNES);
+    expect(r.text).not.toContain(PAS_LES_BORNES);
+  });
+
+  test("par data.gouv.fr, une page suivante d'une autre forme : la forme est la cause, pas les bornes", async () => {
+    parDataGouv(() => json({ resultats: [] }));
+    const r = await compter();
+    expect(r.isError).toBe(false);
+    expect(r.text).toContain("| Bretagne | 1 207 |");
+    expect(r.text).toContain(
+      "Résultat PARTIEL : le calcul s'est arrêté avant la fin (1 page de résultats lue), parce que la réponse de data.gouv.fr à la page 2 n'a pas la forme attendue (pas de champ « __id__count » calculé).",
+    );
+    expect(r.text).toContain(PAS_LES_BORNES);
+    expect(r.text).not.toContain(BORNES);
+    expect(r.text).not.toContain("bornes de");
+  });
+
+  test("par data.gouv.fr, une page suivante en erreur : son code, rien de son corps", async () => {
+    parDataGouv(
+      () =>
+        new Response("table interne analysis_7a2e4a19 indisponible", {
+          status: 503,
+        }),
+    );
+    const r = await compter();
+    expect(r.isError).toBe(false);
+    expect(r.text).toContain(
+      "Résultat PARTIEL : le calcul s'est arrêté avant la fin (1 page de résultats lue), parce que data.gouv.fr n'a pas rendu la page 2 (code 503) : data.gouv.fr a répondu 503.",
+    );
+    expect(r.text).toContain(PAS_LES_BORNES);
+    expect(r.text).not.toContain(BORNES);
+    expect(r.text).not.toContain("analysis_7a2e4a19");
+  });
+
+  test("par Escouade, une page suivante d'une autre forme : la forme est la cause", async () => {
+    parEscouade(() => json({ lignes: [] }));
+    const r = await compter();
+    expect(r.isError).toBe(false);
+    expect(r.text).toContain("| Bretagne | 50 |");
+    expect(r.text).toContain(
+      "Résultat PARTIEL : le calcul s'est arrêté avant la fin (50 lignes lues), parce que la réponse de data.gouv.fr à la page 2 n'a pas la forme attendue (pas de liste « data » des lignes).",
+    );
+    expect(r.text).toContain(PAS_LES_BORNES);
+    expect(r.text).not.toContain(BORNES);
+  });
+
+  test("par Escouade, un 429 à la page suivante : son code et son délai", async () => {
+    parEscouade(
+      () =>
+        new Response("trop", { status: 429, headers: { "retry-after": "30" } }),
+    );
+    const r = await compter();
+    expect(r.isError).toBe(false);
+    expect(r.text).toContain(
+      "parce que data.gouv.fr n'a pas rendu la page 2 (code 429) : data.gouv.fr limite les appels (429). Attendre 30 s avant de réessayer ; rien n'a été réessayé.",
+    );
+    expect(r.text).toContain(PAS_LES_BORNES);
+    expect(r.text).not.toContain(BORNES);
+  });
+
+  test("une page suivante qui ne répond pas, avant la fin de la durée : data.gouv.fr, sans code", async () => {
+    parDataGouv(() => {
+      throw new TypeError("fetch failed");
+    });
+    const r = await compter();
+    expect(r.isError).toBe(false);
+    expect(r.text).toContain(
+      "parce que data.gouv.fr n'a pas rendu la page 2 : data.gouv.fr n'a pas pu être joint.",
+    );
+    expect(r.text).not.toContain("(code");
+    expect(r.text).toContain(PAS_LES_BORNES);
+  });
+
+  test("une page suivante coupée parce que les 50 s sont passées : ce sont les bornes", async () => {
+    let maintenant = Date.parse("2026-12-14T20:00:00Z");
+    setSystemTime(new Date(maintenant));
+    parDataGouv(() => {
+      maintenant += 60_000;
+      setSystemTime(new Date(maintenant));
+      throw new DOMException("délai", "TimeoutError");
+    });
+    const r = await compter();
+    expect(r.isError).toBe(false);
+    expect(r.text).toContain(
+      "Résultat PARTIEL : le calcul s'est arrêté avant la fin (1 page de résultats lue, bornes de",
+    );
+    expect(r.text).toContain(BORNES);
+    expect(r.text).not.toContain(PAS_LES_BORNES);
+  });
+
+  test("pas de place pour la page suivante dans la dernière seconde des 50 s : ce sont les bornes", async () => {
+    // Le limiteur refuse une place dès que l'attente dépasserait la fin du calcul, donc avant elle :
+    // la page 1 lue à 49,7 s, la fenêtre des calculs (2 par seconde) remplie par un autre calcul.
+    const debut = Date.parse("2026-12-14T20:00:00Z");
+    setSystemTime(new Date(debut));
+    donnees = (adresse) => {
+      if (adresse.searchParams.get("page") !== "1")
+        throw new Error("la page 2 ne devait pas partir");
+      oublierLesAppels();
+      setSystemTime(new Date(debut + 49_700));
+      void prendreUnePlace(true, undefined);
+      void prendreUnePlace(true, undefined);
+      return json({
+        data: [{ Region: "Bretagne", __id__count: 1207 }],
+        links: { next: "suivante" },
+      });
+    };
+    const r = await compter();
+    expect(r.isError).toBe(false);
+    expect(r.text).toContain(
+      "Résultat PARTIEL : le calcul s'est arrêté avant la fin (1 page de résultats lue, bornes de",
+    );
+    expect(r.text).toContain(BORNES);
+    expect(r.text).not.toContain(PAS_LES_BORNES);
+    expect(r.text).not.toContain("Trop d'appels");
+  });
+
+  test("une page suivante de plus de 2 Mo : la borne de lecture, sans conseil contradictoire", async () => {
+    parDataGouv(
+      () =>
+        new Response(`"${"x".repeat(MAX_OCTETS + 10)}"`, {
+          headers: { "content-type": "application/json" },
+        }),
+    );
+    const r = await compter();
+    expect(r.isError).toBe(false);
+    expect(r.text).toContain(
+      "Résultat PARTIEL : le calcul s'est arrêté avant la fin (1 page de résultats lue), parce que la page 2 de data.gouv.fr dépasse 2 Mo, la borne de lecture d'Escouade : elle a été laissée de côté.",
+    );
+    expect(r.text).not.toContain(PAS_LES_BORNES);
+    expect(r.text).not.toContain(BORNES);
+    expect(r.text).not.toContain("Demander moins");
   });
 });
 

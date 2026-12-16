@@ -21,7 +21,9 @@
  * d'arrêt, tout le reste des changements. Les personnes et l'identité aussi (deuxième lot) : nommer
  * administrateur, retirer ce rôle et rendre l'accès sont des changements ; retirer une personne,
  * avec ses comptes reliés, retirer un fournisseur d'identité et délier un compte relié sont des
- * gestes d'arrêt.
+ * gestes d'arrêt. Les Recorders aussi (troisième lot) : connecter un Recorder, avec la connexion
+ * qu'il remplace, est un changement ; finir une connexion (la déconnecter, la fin de la connexion de
+ * la personne, une connexion arrivée au bout de sa durée) est un geste d'arrêt.
  *
  * POURQUOI LA MÊME TRANSACTION, ET PAS « LA TRACE D'ABORD ». Une trace écrite avant le changement
  * dirait un changement qui peut encore échouer ; écrite après, elle peut manquer. Dans la même
@@ -176,4 +178,15 @@ export function refusSansTrace(
   if (!(error instanceof TraceRefuseeError)) return undefined;
   journaliserLeRefus(error);
   return context.json(personError("audit.write_failed"), 503);
+}
+
+/**
+ * Escouade (#909, troisième lot) : la même réponse, pour une route qui rend sa `Response` sans le
+ * contexte de Hono (le navigateur d'une personne, celui d'un collègue IA). `undefined` pour toute
+ * autre erreur.
+ */
+export function reponseSansTrace(error: unknown): Response | undefined {
+  if (!(error instanceof TraceRefuseeError)) return undefined;
+  journaliserLeRefus(error);
+  return Response.json(personError("audit.write_failed"), { status: 503 });
 }

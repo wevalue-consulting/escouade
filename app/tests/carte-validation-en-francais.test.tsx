@@ -9,12 +9,14 @@ import {
 } from "@openbot/shared/approval-outcomes";
 import {
   CONTENU_NON_MONTRE,
+  CREATION_PEUT_ETRE_FAITE,
   CREATION_SANS_CONTENU,
   CREATION_SANS_IDENTIFIANT,
   NOTE_RENOMMAGE,
   PARENT_ILLISIBLE,
   PARENT_INVALIDE,
   PARTAGE_PARENT_CHANGE,
+  REPONSE_PERDUE,
   SOUS_PARENT_INTERDIT,
 } from "@openbot/shared/lasuite-docs";
 import {
@@ -2570,4 +2572,89 @@ test("#1439, un échec de la création Docs garde son libellé, rendu tel quel, 
       expect(texte).not.toMatch(ANGLAIS_1439);
     }
   }
+});
+
+/*
+ * Escouade (#1666) : une création partie vers Docs dont la réponse n'est pas arrivée a peut-être
+ * abouti. La ligne dépliée le dit en français, avec l'endroit où chercher, et jamais le texte écrit
+ * pour le collègue IA, ni le message du réseau, ni l'identifiant du parent.
+ */
+const ANGLAIS_1666 =
+  /If this was a creation|list_child_documents|may have been created|did not answer|could not be reached|ENOTFOUND|vendor reported/;
+const SOUS_LE_PARENT_1666 = `${CREATION_PEUT_ETRE_FAITE.parent.debut}${parentId}${CREATION_PEUT_ETRE_FAITE.parent.fin}`;
+for (const [cas, ouverture] of [
+  ["un délai dépassé", REPONSE_PERDUE.delai],
+  ["une réponse inachevée", REPONSE_PERDUE.finDeReponse],
+  ["une réponse coupée", REPONSE_PERDUE.coupee],
+  [
+    "Docs injoignable",
+    `${REPONSE_PERDUE.injoignable}: getaddrinfo ENOTFOUND docs.example.`,
+  ],
+] as const)
+  for (const [ou, suite, mots] of [
+    [
+      "sous un parent",
+      SOUS_LE_PARENT_1666,
+      "parmi les sous-pages du document parent",
+    ],
+    [
+      "à la racine",
+      CREATION_PEUT_ETRE_FAITE.racine,
+      "parmi vos documents récents",
+    ],
+  ] as const)
+    test(`#1666, ${cas}, ${ou} : « Création à vérifier », en français`, async () => {
+      const texte = `${ouverture} ${suite}`;
+      const view = draw(
+        [texte, `Refused. ${texte}`, erreurDeConnecteur(texte)].map(
+          (result) => (
+            <ServerToolLine
+              key={result}
+              name="mcp__lasuite-docs__create_document"
+              result={result}
+            />
+          ),
+        ),
+      );
+      const ici = within(view.container);
+      const lignes = ici.getAllByText("Création à vérifier");
+      expect(lignes).toHaveLength(3);
+      expect(ici.queryByText(/sans succès|Bloqué/)).toBeNull();
+      const user = userEvent.setup({ document });
+      for (const ligne of lignes) {
+        await user.click(ligne);
+        const volet = ligne.closest("details")?.textContent ?? "";
+        expect(volet).toContain(
+          "La réponse de Docs n'est pas arrivée : le document a peut-être été créé.",
+        );
+        expect(volet).toContain(mots);
+        expect(volet).toContain("renommez-le dans Docs, sans le recréer");
+        expect(volet).not.toMatch(ANGLAIS_1666);
+        expect(volet).not.toContain(parentId);
+      }
+    });
+
+test("#1666, une phrase qui n'est pas exactement celle du serveur ne se traduit pas", () => {
+  const name = "mcp__lasuite-docs__create_document";
+  const { debut, fin } = CREATION_PEUT_ETRE_FAITE.parent;
+  const view = draw(
+    [
+      `${REPONSE_PERDUE.delai} ${CREATION_PEUT_ETRE_FAITE.racine} autre contenu`,
+      `Autre chose. ${CREATION_PEUT_ETRE_FAITE.racine}`,
+      `${REPONSE_PERDUE.delai} ${debut}pas-un-identifiant${fin}`,
+      `${REPONSE_PERDUE.injoignable}: ligne\nsuite. ${CREATION_PEUT_ETRE_FAITE.racine}`,
+      CREATION_PEUT_ETRE_FAITE.racine,
+    ].map((result) => (
+      <ServerToolLine key={result} name={name} result={result} />
+    )),
+  );
+  expect(view.queryByText("Création à vérifier")).toBeNull();
+  // Une autre étape que la création Docs ne la reprend pas.
+  const autre = draw(
+    <ServerToolLine
+      name="mcp__lasuite-drive__upload_file"
+      result={`${REPONSE_PERDUE.delai} ${CREATION_PEUT_ETRE_FAITE.racine}`}
+    />,
+  );
+  expect(within(autre.container).queryByText("Création à vérifier")).toBeNull();
 });

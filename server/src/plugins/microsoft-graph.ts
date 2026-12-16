@@ -73,6 +73,7 @@ import {
   surUneLigne,
 } from "../documents/pdf-text";
 import { appsPage } from "../edition";
+import { entreeFinie, refusDatePassee } from "./agenda-date-passee";
 import { avecArret, delaiOuArret } from "./arret-des-appels";
 import { decalage, murDe } from "./caldav-ics";
 import {
@@ -603,6 +604,25 @@ function horsDuFuseau(
     return `${nom} is written with a UTC offset that is not the person's (${zone}) on that date (${attendu}): as written, it is ${local} there, which is what Outlook would show them. Write the time with ${attendu}, keeping the time of day the person gave; if the time came from a tool in UTC, write ${local}. If the person named another time zone, convert the time into theirs.`;
   }
   return null;
+}
+
+/**
+ * #1658 : le refus d'un événement dont la fin est passée, à l'heure de la personne (en UTC quand le
+ * tour ne dit pas son fuseau). Voir `agenda-date-passee.ts`.
+ */
+function datePassee(fin: number, apresAccord: boolean): string {
+  const maintenant = Date.now();
+  const zone = runTimeZone(currentApprovalContext()?.forwardedProps);
+  const ecrit = (ms: number) => {
+    if (zone) return heureDans(ms, zone);
+    const iso = new Date(ms).toISOString();
+    return `${iso.slice(0, iso.slice(17, 19) === "00" ? 16 : 19)}Z`;
+  };
+  return refusDatePassee(
+    ecrit(fin),
+    ecrit(Math.floor(maintenant / 1000) * 1000),
+    apresAccord,
+  );
 }
 
 // Une invitation doit partir aux heures validées, à la seconde exacte.
@@ -1289,10 +1309,24 @@ type DriveHit = {
 export async function readBeforeApproval(
   toolName: string,
   args: Record<string, unknown>,
+  // #1658 : la connexion du magasin n'est jamais ouverte ici ; seul son état est lu.
+  connection?: (() => Promise<unknown>) & {
+    etatDeLAppel?: () => Promise<{ answeredCall?: true; approvedCall?: true }>;
+  },
 ): Promise<{ args: Record<string, unknown> } | { refusal: string } | null> {
   if (toolName === "create_event") {
     const span = eventWindow(args);
     if (!span.ok) return { refusal: span.message };
+    // #1658 : pour une fin passée, l'état de la demande de cet appel, lu sans ouvrir la connexion.
+    if (entreeFinie(span.end.getTime(), Date.now())) {
+      const etat = connection?.etatDeLAppel
+        ? await connection.etatDeLAppel()
+        : {};
+      if (!etat.answeredCall)
+        return {
+          refusal: datePassee(span.end.getTime(), etat.approvedCall === true),
+        };
+    }
   }
   const ecrits =
     toolName === "create_draft"

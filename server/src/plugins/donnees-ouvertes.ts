@@ -1491,6 +1491,58 @@ async function lireTableau(
   );
 }
 
+/** Escouade (#1633) : les valeurs distinctes données en exemple pour une colonne, au plus. */
+const EXEMPLES_PAR_COLONNE = 5;
+
+/**
+ * Escouade (#1633) : des valeurs de colonnes de texte, lues dans la première page du tableau.
+ *
+ * POURQUOI. Le profil de l'API tabulaire ne donne des valeurs fréquentes (`tops`) que pour les
+ * nombres, les codes et les booléens : pour une colonne de texte, il rend `tops: []`, même quand il
+ * la range dans `categorical`. Ce sont pourtant les colonnes que le collègue IA filtre (une région,
+ * un type d'établissement). Sans exemple, il écrit la valeur en bon français, « École », quand le
+ * tableau écrit « Ecole » : le filtre exact ne retient rien, et « 0 » partait cité avec sa source
+ * (constaté le 15 décembre 2026 sur l'Annuaire de l'éducation).
+ *
+ * CE QUE C'EST. Un seul appel, une page, seulement les colonnes demandées (`columns=`). Des exemples,
+ * pas la liste des valeurs : la phrase qui les suit le dit. Un échec ou une réponse d'une autre forme
+ * ne donne aucun exemple, et `describe_table` répond comme sans eux : rien n'est inventé.
+ */
+async function exemplesDesColonnes(
+  hotes: HotesDonneesOuvertes,
+  rid: string,
+  colonnes: readonly string[],
+  arret: AbortSignal | undefined,
+): Promise<Map<string, string[]>> {
+  const exemples = new Map<string, string[]>();
+  if (colonnes.length === 0) return exemples;
+  const lu = await lireJson(
+    adresseDesDonnees(hotes, rid, [
+      ["columns", colonnes.join(",")],
+      ["page_size", String(LIGNES_PAR_PAGE)],
+    ]),
+    { arret },
+  );
+  if (!lu.ok) return exemples;
+  const lues = listeAttendue(objet(lu.corps).data);
+  if (lues === null) return exemples;
+  for (const brute of lues.slice(0, LIGNES_PAR_PAGE)) {
+    const rangee = objet(brute);
+    for (const nom of colonnes) {
+      const valeur = cellule(rangee[nom]);
+      const vues = exemples.get(nom) ?? [];
+      if (
+        !valeur ||
+        vues.includes(valeur) ||
+        vues.length >= EXEMPLES_PAR_COLONNE
+      )
+        continue;
+      exemples.set(nom, [...vues, valeur]);
+    }
+  }
+  return exemples;
+}
+
 async function decrireTableau(
   hotes: HotesDonneesOuvertes,
   args: Record<string, unknown>,
@@ -1528,21 +1580,51 @@ async function decrireTableau(
   const lignes = [
     `${nombre(profil.total_lines)} ligne${profil.total_lines === 1 ? "" : "s"} ; ${noms.length} colonne${noms.length > 1 ? "s" : ""}, dans l'ordre :`,
   ];
-  for (const nom of noms.slice(0, 200)) {
+  const decrites = noms.slice(0, 200);
+  const frequentes = new Map(
+    decrites.map((nom) => [
+      nom,
+      liste(objet(details[nom]).tops)
+        .slice(0, 3)
+        .map((t) => cellule(objet(t).value))
+        .filter(Boolean),
+    ]),
+  );
+  // Escouade (#1633) : une colonne de texte que le profil range parmi les catégories, sans en donner
+  // aucune valeur : quelques valeurs lues dans les premières lignes, telles qu'écrites.
+  const categorielles = new Set(liste(profil.categorical));
+  const exemples = await exemplesDesColonnes(
+    hotes,
+    rid,
+    decrites
+      .filter(
+        (nom) =>
+          categorielles.has(nom) &&
+          frequentes.get(nom)?.length === 0 &&
+          colonne(nom) !== null,
+      )
+      .slice(0, COLONNES_MAX),
+    arret,
+  );
+  for (const nom of decrites) {
     const type = objet(colonnesTypees[nom]);
     const genre =
       ligne(type.format, 40) ??
       ligne(type.python_type, 40) ??
       "type non détecté";
-    const tops = liste(objet(details[nom]).tops)
-      .slice(0, 3)
-      .map((t) => cellule(objet(t).value))
-      .filter(Boolean)
-      .map((v) => `« ${cutAtCodeUnits(v, 60)} »`);
+    const guillemets = (valeurs: readonly string[]) =>
+      valeurs.map((v) => `« ${cutAtCodeUnits(v, 60)} »`).join(", ");
+    const tops = frequentes.get(nom) ?? [];
+    const vus = exemples.get(nom) ?? [];
     lignes.push(
-      `- ${ligne(nom, 200) ?? "?"} (${genre})${tops.length ? ` ; valeurs fréquentes : ${tops.join(", ")}` : ""}`,
+      `- ${ligne(nom, 200) ?? "?"} (${genre})${tops.length ? ` ; valeurs fréquentes : ${guillemets(tops)}` : vus.length ? ` ; exemples lus dans les premières lignes : ${guillemets(vus)}` : ""}`,
     );
   }
+  if (exemples.size > 0)
+    lignes.push(
+      "",
+      "Les exemples ne sont pas toutes les valeurs d'une colonne. Un filtre exact s'écrit comme dans le tableau, casse et accents compris (« Ecole » n'est pas « École ») ; count_table avec group_by sur la colonne donne la liste de ses valeurs.",
+    );
   return rendu(
     lignes,
     reference(f.jeu, { titre: f.titre, miseAJour: f.miseAJour }),
@@ -1610,6 +1692,51 @@ const NOMS_DES_CALCULS: Readonly<Record<Calcul, string>> = Object.freeze({
 function cleDuGroupe(valeur: unknown): string {
   if (valeur === null || valeur === undefined) return "(vide)";
   return cellule(valeur) || "(texte vide)";
+}
+
+/**
+ * Escouade (#1602) : pourquoi un calcul de `count_table` s'est arrêté avant la fin. Les bornes
+ * d'Escouade (pages, lignes, durée), ou une page suivante de data.gouv.fr d'une autre forme, ou
+ * qui n'a pas été rendue. Le modèle lit la vraie cause : un filtre ne sert que contre les bornes.
+ */
+type ArretDuCalcul =
+  | { cause: "bornes" }
+  | { cause: "forme"; page: number; quoi: string }
+  | { cause: "taille"; page: number }
+  | { cause: "erreur"; page: number; lu: Extract<Lecture, { ok: false }> };
+
+/**
+ * Un échec d'une page suivante. Une place que le limiteur refuse parce que l'attente dépasserait la
+ * fin du calcul (`sansPlace`, jusqu'à une seconde avant elle), ou une requête sans réponse une fois
+ * la durée passée : c'est la borne de durée qui l'a arrêté, pas data.gouv.fr. Une page de plus de
+ * 2 Mo est la borne de lecture, dite à part : un filtre ne la réduit pas.
+ */
+function arretSurEchec(
+  lu: Extract<Lecture, { ok: false }>,
+  page: number,
+  limite: number,
+): ArretDuCalcul {
+  if (lu.sansPlace) return { cause: "bornes" };
+  if (lu.statut === undefined && Date.now() >= limite)
+    return { cause: "bornes" };
+  if (lu.tropGrosse) return { cause: "taille", page };
+  return { cause: "erreur", page, lu };
+}
+
+/**
+ * La phrase du résultat partiel, écrite ici. Celle d'une erreur reprend la raison de la lecture,
+ * qu'Escouade a écrite (`lireJson`), et son code : rien du corps de la réponse de data.gouv.fr.
+ */
+function phraseDuPartiel(arret: ArretDuCalcul, lu: string): string {
+  if (arret.cause === "bornes")
+    return `Résultat PARTIEL : le calcul s'est arrêté avant la fin (${lu}, bornes de ${nombre(CALCUL_LIGNES_MAX)} lignes et de ${CALCUL_DUREE_MS / 1_000} s, ${CALCULS_PAR_SECONDE} requêtes par seconde). Ajouter un filtre pour un résultat complet.`;
+  if (arret.cause === "taille")
+    return `Résultat PARTIEL : le calcul s'est arrêté avant la fin (${lu}), parce que la page ${arret.page} de data.gouv.fr dépasse 2 Mo, la borne de lecture d'Escouade : elle a été laissée de côté. Le dire tel quel.`;
+  const pourquoi =
+    arret.cause === "forme"
+      ? `la réponse de data.gouv.fr à la page ${arret.page} n'a pas la forme attendue (${arret.quoi}).`
+      : `data.gouv.fr n'a pas rendu la page ${arret.page}${arret.lu.statut === undefined ? "" : ` (code ${arret.lu.statut})`} : ${arret.lu.raison}`;
+  return `Résultat PARTIEL : le calcul s'est arrêté avant la fin (${lu}), parce que ${pourquoi} Ce ne sont pas les bornes d'Escouade : un filtre n'y change rien. Le dire tel quel ; réessayer plus tard peut suffire.`;
 }
 
 async function compterTableau(
@@ -1684,10 +1811,10 @@ async function compterTableau(
   const nomCalcule = calcul === "count" ? "__id__count" : `${cible}__${calcul}`;
   let pages = 0;
   let parDataGouv = true;
-  let complet = true;
+  let arretDuCalcul: ArretDuCalcul | undefined;
   for (let numero = 1; ; numero++) {
     if (Date.now() >= limite || pages >= CALCUL_LIGNES_MAX / LIGNES_PAR_PAGE) {
-      complet = false;
+      arretDuCalcul = { cause: "bornes" };
       break;
     }
     const adresse = adresseDesDonnees(hotes, rid, [
@@ -1705,7 +1832,8 @@ async function compterTableau(
         break;
       }
       if (lu.arretee || numero === 1) return refusTabulaire(lu, f);
-      complet = false;
+      pages--;
+      arretDuCalcul = arretSurEchec(lu, numero, limite);
       break;
     }
     const corps = objet(lu.corps);
@@ -1722,7 +1850,12 @@ async function compterTableau(
           dataset: f.jeu.id,
           resource: rid,
         });
-      complet = false;
+      pages--;
+      arretDuCalcul = {
+        cause: "forme",
+        page: numero,
+        quoi: `pas de champ « ${nomCalcule} » calculé`,
+      };
       break;
     }
     for (const brut of calculees) {
@@ -1741,11 +1874,11 @@ async function compterTableau(
   let ignorees = 0;
   if (!parDataGouv) {
     groupes.clear();
-    complet = true;
+    arretDuCalcul = undefined;
     const colonnesLues = [groupe, cible].filter((c): c is string => Boolean(c));
     for (let numero = 1; ; numero++) {
       if (Date.now() >= limite || lignesLues >= CALCUL_LIGNES_MAX) {
-        complet = false;
+        arretDuCalcul = { cause: "bornes" };
         break;
       }
       const adresse = adresseDesDonnees(hotes, rid, [
@@ -1759,7 +1892,7 @@ async function compterTableau(
       const lu = await lireJson(adresse, { arret, calcul: true, limite });
       if (!lu.ok) {
         if (lu.arretee || numero === 1) return refusTabulaire(lu, f);
-        complet = false;
+        arretDuCalcul = arretSurEchec(lu, numero, limite);
         break;
       }
       const corps = objet(lu.corps);
@@ -1771,7 +1904,11 @@ async function compterTableau(
             dataset: f.jeu.id,
             resource: rid,
           });
-        complet = false;
+        arretDuCalcul = {
+          cause: "forme",
+          page: numero,
+          quoi: "pas de liste « data » des lignes",
+        };
         break;
       }
       for (const brut of lignes) {
@@ -1804,11 +1941,16 @@ async function compterTableau(
   const comment = parDataGouv
     ? "Calculé par data.gouv.fr."
     : `Calculé par Escouade sur ${nombre(lignesLues)} ligne${lignesLues > 1 ? "s" : ""} lue${lignesLues > 1 ? "s" : ""}${typeof totalDesLignes === "number" ? ` sur ${nombre(totalDesLignes)}` : ""}${ignorees ? ` ; ${nombre(ignorees)} valeur${ignorees > 1 ? "s" : ""} non numérique${ignorees > 1 ? "s" : ""} laissée${ignorees > 1 ? "s" : ""} de côté` : ""}.`;
-  const partiel = complet
-    ? []
-    : [
-        `Résultat PARTIEL : le calcul s'est arrêté avant la fin (${parDataGouv ? `${pages} pages de résultats lues` : `${nombre(lignesLues)} lignes lues`}, bornes de ${nombre(CALCUL_LIGNES_MAX)} lignes et de ${CALCUL_DUREE_MS / 1_000} s, ${CALCULS_PAR_SECONDE} requêtes par seconde). Ajouter un filtre pour un résultat complet.`,
-      ];
+  const partiel = arretDuCalcul
+    ? [
+        phraseDuPartiel(
+          arretDuCalcul,
+          parDataGouv
+            ? `${pages} page${pages > 1 ? "s" : ""} de résultats lue${pages > 1 ? "s" : ""}`
+            : `${nombre(lignesLues)} ligne${lignesLues > 1 ? "s" : ""} lue${lignesLues > 1 ? "s" : ""}`,
+        ),
+      ]
+    : [];
   const identifiers = {
     dataset: f.jeu.id,
     resource: rid,
