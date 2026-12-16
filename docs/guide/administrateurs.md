@@ -3657,9 +3657,11 @@ le serveur refuse alors de démarrer avec ce message :
 
 > Dans LASUITE_GRIST_SERVICES, chaque organisation doit être nommée comme dans /o/<nom>/ : lettres minuscules, chiffres et tirets, et ni current, ni un nombre, ni un site personnel (docs, docs-…), ni o-…, que Grist lit comme l'identifiant d'une organisation, peut-être celle d'un autre service.
 
-Retrouvez le nom de l'organisation avec la clé de son compte : `GET /api/orgs`, champ `domain`.
-Une organisation créée sans nom y paraît sous `o-<id>` : donnez-lui un nom dans Grist
-(`PATCH /api/orgs/<id>` avec `{"domain": "<nom>"}`), écrivez ce nom, puis redémarrez.
+Retrouvez le nom de l'organisation avec la clé de son compte : `GET /api/orgs`, champ `domain`
+de la ligne qui porte son `name` ou son `id`. Une organisation créée sans nom y paraît sous
+`o-<id>` : donnez-lui un nom avec la clé d'un propriétaire de l'organisation, par exemple
+l'administrateur qui l'a créée (`PATCH /api/orgs/<id>` avec `{"domain": "<nom>"}` ; la clé du
+compte de service, éditeur, n'y suffit pas). Écrivez ce nom, puis redémarrez.
 
 Aucun réglage ne réserve encore un tableau à deux services seulement sans droit implicite :
 l'organisation commune s'ouvre à tous, un « service de partage » déclaré ouvre plus que le tableau,
