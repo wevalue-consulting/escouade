@@ -25,6 +25,9 @@
  *
  * Escouade (#1683) : une transcription SRT ou VTT annoncée suit la même règle, à partir du n° 30.
  *
+ * Escouade (#1685) : l'UTF-16 d'une marque d'ordre, au tour, à la relecture et à l'envoi, à partir
+ * du n° 32.
+ *
  *   cd server && bun scripts/mutants-lecture-texte.ts        # tous
  *   cd server && bun scripts/mutants-lecture-texte.ts 2 5    # les numéros donnés
  *
@@ -36,6 +39,10 @@ import { jouerLesMutants, type Mutant } from "./support/mutants";
 const TEXT_LINES = "server/src/plugins/text-lines.ts";
 /** Escouade (#742) : la règle du nom et du type vit ici, lue aussi par la zone de saisie. */
 const SHARED = "shared/attachments.ts";
+/** Escouade (#1685) : le codage d'un texte joint, lu par la relecture et l'en-tête de la route. */
+const CODAGE_PARTAGE = "shared/codage-texte.ts";
+/** Escouade (#1685) : le codage partagé et celui du tour, comparés. */
+const CODAGE_PARTAGE_SUITE = "server/tests/codage-texte.test.ts";
 const GRAPH = "server/src/plugins/microsoft-graph.ts";
 const GOOGLE_DRIVE = "server/src/plugins/google-drive-rest.ts";
 const FICHIERS = "server/src/plugins/lasuite-drive.ts";
@@ -244,8 +251,8 @@ const MUTANTS: Mutant[] = [
     name: "un texte joint en Windows-1252 est refusé : seul l'UTF-8 passe pour du texte",
     group: "pièce jointe",
     file: MIME,
-    from: "    return isValidUtf8(bytes) || isWindows1252Text(bytes)",
-    to: "    return isValidUtf8(bytes)",
+    from: "    return isValidUtf8(bytes) ||\n      isWindows1252Text(bytes) ||",
+    to: "    return isValidUtf8(bytes) ||",
     suites: [PIECE_CODAGE_SUITE, PIECE_ROUTE_SUITE],
   },
   {
@@ -312,6 +319,70 @@ const MUTANTS: Mutant[] = [
     file: MIME,
     from: '    return decoded.kind === "text" && decoded.encoding === "windows-1252"',
     to: '    return decoded.kind === "text"',
+    suites: [MIME_SUITE],
+  },
+  {
+    name: "#1685, le tour ne reconnaît plus la marque d'ordre de l'UTF-16",
+    group: "utf-16",
+    file: TEXT_LINES,
+    from: "      const utf16 = codageUtf16(bytes);\n      if (utf16) {",
+    to: "      const utf16 = null;\n      if (utf16) {",
+    suites: [CODAGE_PARTAGE_SUITE],
+  },
+  {
+    name: "#1685, la relecture ne reconnaît plus la marque d'ordre de l'UTF-16",
+    group: "utf-16",
+    file: CODAGE_PARTAGE,
+    from: "  if (utf16) return utf16;\n",
+    to: "",
+    suites: [CODAGE_PARTAGE_SUITE],
+  },
+  {
+    name: "#1685, la relecture lit un UTF-16 invalide au lieu de le refuser",
+    group: "utf-16",
+    file: CODAGE_PARTAGE,
+    from: 'fatal: codage !== "windows-1252"',
+    to: 'fatal: codage === "utf-8"',
+    suites: [CODAGE_PARTAGE_SUITE],
+  },
+  {
+    name: "#1685, un texte joint en UTF-16 avec marque d'ordre est refusé",
+    group: "utf-16",
+    file: MIME,
+    from: "      utf16Text(bytes) !== null",
+    to: "      false",
+    suites: [MIME_SUITE],
+  },
+  {
+    name: "#1685, une transcription en UTF-16 avec marque d'ordre est refusée",
+    group: "utf-16",
+    file: MIME,
+    from: "  if (codageUtf16(bytes)) return utf16Text(bytes);\n",
+    to: "",
+    suites: [MIME_SUITE],
+  },
+  {
+    name: "#1685, un UTF-16 avec un octet de trop passe pour un texte",
+    group: "utf-16",
+    file: MIME,
+    from: "    text = new TextDecoder(encoding, { fatal: true }).decode(bytes);",
+    to: "    text = new TextDecoder(encoding).decode(bytes);",
+    suites: [MIME_SUITE],
+  },
+  {
+    name: "#1685, un caractère d'usage privé ou non attribué passe dans un texte UTF-16",
+    group: "utf-16",
+    file: MIME,
+    from: "  if (NOT_IN_TEXT.test(text) || NOT_IN_UTF16_TEXT.test(text)) return null;",
+    to: "  if (NOT_IN_TEXT.test(text)) return null;",
+    suites: [MIME_SUITE],
+  },
+  {
+    name: "#1685, des octets sans aucun blanc derrière la marque passent pour un texte",
+    group: "utf-16",
+    file: MIME,
+    from: "  return /[ \\t\\r\\n]/.test(text) ? text : null;",
+    to: "  return text;",
     suites: [MIME_SUITE],
   },
 ];

@@ -594,3 +594,23 @@ describe("un document protégé par un mot de passe, renommé en .csv (#1582)", 
     });
   });
 });
+
+describe("un fichier en UTF-16 avec marque d'ordre, lu par morceaux (#1685)", () => {
+  test("ses lignes se lisent avec leurs accents, même la marque et un caractère coupés entre deux morceaux", async () => {
+    const texte = "Comité du 12 mars\r\nLe vote est reporté.\r\n";
+    const octets = [0xff, 0xfe, ...Buffer.from(texte, "utf16le")];
+    const lu = await lire([
+      octets.slice(0, 1),
+      octets.slice(1, 9),
+      octets.slice(9, 20),
+      octets.slice(20),
+    ]);
+    expect(lu).toMatchObject({
+      kind: "lines",
+      text: "Comité du 12 mars\r\nLe vote est reporté.\r",
+      encoding: "utf-16le",
+    });
+    if (lu.kind !== "lines") throw new Error("pas des lignes");
+    expect(textLinesNote(lu, () => "")).not.toContain(WINDOWS_1252_NOTE);
+  });
+});

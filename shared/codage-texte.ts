@@ -42,14 +42,35 @@ function estUtf8(octets: Uint8Array): boolean {
 }
 
 /**
- * Le codage d'un texte : `windows-1252` si son premier caractère hors ASCII n'est pas de l'UTF-8,
- * `utf-8` sinon. `entier` dit si `octets` est le fichier entier : un caractère coupé à la fin d'un
- * début de fichier ne décide de rien, et le texte se lit alors en UTF-8.
+ * Escouade (#1685) : un texte en UTF-16 qui commence par sa marque d'ordre des octets (`FF FE` en
+ * petit-boutiste, `FE FF` en gros-boutiste), comme l'enregistrent le « Unicode » du Bloc-notes de
+ * Windows ou le « Texte Unicode » d'Excel. La marque rend le codage certain : rien n'est deviné.
+ * Sans elle, un fichier n'est jamais lu en UTF-16. Le serveur suit la même règle
+ * (`TextFileDecoder` de `server/src/plugins/text-lines.ts`).
+ */
+export function codageUtf16(
+  octets: Uint8Array,
+): "utf-16le" | "utf-16be" | null {
+  if (octets[0] === 0xff && octets[1] === 0xfe) return "utf-16le";
+  if (octets[0] === 0xfe && octets[1] === 0xff) return "utf-16be";
+  return null;
+}
+
+/** Les codages dans lesquels un texte joint se lit. */
+export type CodageDuTexte = "utf-8" | "windows-1252" | "utf-16le" | "utf-16be";
+
+/**
+ * Le codage d'un texte : l'UTF-16 de sa marque d'ordre ({@link codageUtf16}), sinon `windows-1252`
+ * si son premier caractère hors ASCII n'est pas de l'UTF-8, `utf-8` sinon. `entier` dit si `octets`
+ * est le fichier entier : un caractère coupé à la fin d'un début de fichier ne décide de rien, et le
+ * texte se lit alors en UTF-8.
  */
 export function codageDuTexte(
   octets: Uint8Array,
   entier = true,
-): "utf-8" | "windows-1252" {
+): CodageDuTexte {
+  const utf16 = codageUtf16(octets);
+  if (utf16) return utf16;
   const debut = premierHorsAscii(octets);
   if (debut === -1) return "utf-8";
   const fin = debut + longueurUtf8(octets[debut] ?? 0);
@@ -58,13 +79,17 @@ export function codageDuTexte(
 }
 
 /**
- * Le texte d'un fichier joint, décodé par {@link codageDuTexte}. Lève une erreur pour un fichier qui
- * commence en UTF-8 et ne l'est plus plus loin. `entier` à `false` pour un début de fichier : un
+ * Le texte d'un fichier joint, décodé par {@link codageDuTexte}, marque d'ordre retirée. Lève une
+ * erreur pour un fichier qui commence en UTF-8 et ne l'est plus plus loin, ou un UTF-16 invalide. `entier` à `false` pour un début de fichier : un
  * caractère UTF-8 coupé à la fin est mis de côté.
  */
 export function decoderTexte(octets: Uint8Array, entier = true): string {
   const codage = codageDuTexte(octets, entier);
-  return new TextDecoder(codage, { fatal: codage === "utf-8" }).decode(octets, {
-    stream: !entier,
-  });
+  // Seul le Windows-1252 donne un caractère à chaque octet : l'UTF-8 et l'UTF-16 invalides lèvent.
+  return new TextDecoder(codage, { fatal: codage !== "windows-1252" }).decode(
+    octets,
+    {
+      stream: !entier,
+    },
+  );
 }

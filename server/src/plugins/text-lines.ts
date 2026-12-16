@@ -19,6 +19,7 @@
  * dire s'il est chiffré (`compoundReason`).
  */
 import { MAX_OFFICE_BYTES } from "@openbot/shared/attachments";
+import { codageUtf16 } from "@openbot/shared/codage-texte";
 import { cutAtCodeUnits } from "../channels/text";
 import { compoundFileRefusal } from "../documents/fichier-composite";
 import { hasCompoundFileSignature } from "../documents/zip-archive";
@@ -78,8 +79,11 @@ export type TextLines =
        * la lecture suivante reprend à la ligne d'après. Toute autre lecture finit en fin de ligne.
        */
       lineCut: boolean;
-      /** Escouade (#654) : le fichier n'est pas de l'UTF-8 et a été lu en Windows-1252. */
-      encoding?: "windows-1252";
+      /**
+       * Escouade (#654) : le fichier n'est pas de l'UTF-8 et a été lu en Windows-1252. Escouade
+       * (#1685) : ou il commence par la marque d'ordre de l'UTF-16 et a été lu dans ce codage.
+       */
+      encoding?: TextEncodingRead;
     }
   /** Le départ est après la fin du fichier, qui compte `lines` lignes. */
   | { kind: "beyond"; lines: number }
@@ -94,6 +98,12 @@ export type TextLines =
    * plafond, `legacy`, comme avant.
    */
   | { kind: "legacy-office"; reason: "encrypted" | "legacy" };
+
+/**
+ * Le codage d'un fichier lu, quand ce n'est pas l'UTF-8 : le Windows-1252 d'un premier caractère hors
+ * ASCII qui n'est pas de l'UTF-8 (#654), ou l'UTF-16 d'une marque d'ordre (#1685).
+ */
+export type TextEncodingRead = "windows-1252" | "utf-16le" | "utf-16be";
 
 /** Les octets de la signature d'un fichier composite (`hasCompoundFileSignature`). */
 const SIGNATURE_BYTES = 8;
@@ -111,6 +121,9 @@ const SIGNATURE_BYTES = 8;
  *
  * Les huit premiers octets sont lus avant tout : la signature d'un fichier composite arrête la
  * lecture (`legacyOffice`), sans rien décoder.
+ *
+ * Escouade (#1685) : un fichier qui commence par la marque d'ordre de l'UTF-16 (`codageUtf16`, la
+ * règle du navigateur) est lu en entier dans ce codage, marque retirée. Sans elle, jamais.
  */
 class TextFileDecoder {
   /** Le fichier commence par la signature d'un fichier composite. */
@@ -118,15 +131,19 @@ class TextFileDecoder {
   /** Escouade (#1582) : les octets reçus quand la signature a été lue, début du fichier composite. */
   compoundStart: Uint8Array = new Uint8Array(0);
   /** Le codage choisi : null tant que tout ce qui a été lu est de l'ASCII. */
-  private encoding: "utf-8" | "windows-1252" | null = null;
+  private encoding: "utf-8" | TextEncodingRead | null = null;
   private signatureRead = false;
   /** Les octets en attente : le début du fichier avant sa signature, ou un caractère commencé. */
   private held = new Uint8Array(0);
   private readonly utf8 = new TextDecoder();
   private readonly windows1252 = new TextDecoder("windows-1252");
+  private utf16: TextDecoder | null = null;
 
-  get readAsWindows1252(): boolean {
-    return this.encoding === "windows-1252";
+  /** Le codage lu, quand ce n'est pas l'UTF-8. */
+  get encodingRead(): TextEncodingRead | undefined {
+    return this.encoding === null || this.encoding === "utf-8"
+      ? undefined
+      : this.encoding;
   }
 
   /** Le texte d'un morceau du corps ; `done` à la fin du corps, sans morceau. */
@@ -144,7 +161,13 @@ class TextFileDecoder {
         this.compoundStart = bytes;
         return "";
       }
+      const utf16 = codageUtf16(bytes);
+      if (utf16) {
+        this.encoding = utf16;
+        this.utf16 = new TextDecoder(utf16);
+      }
     }
+    if (this.utf16) return this.utf16.decode(bytes, { stream: !done });
     if (this.encoding === null) {
       const at = firstNonAscii(bytes);
       if (at === -1) return this.utf8.decode(bytes, { stream: !done });
@@ -200,8 +223,8 @@ export type DecodedTextFile =
   | {
       kind: "text";
       text: string;
-      /** Le fichier n'est pas de l'UTF-8 et a été lu en Windows-1252. */
-      encoding?: "windows-1252";
+      /** Le fichier n'est pas de l'UTF-8 : lu en Windows-1252, ou en UTF-16 (#1685). */
+      encoding?: TextEncodingRead;
     }
   /** Le fichier commence par la signature d'un fichier composite : rien n'en est lu. */
   | { kind: "legacy-office" };
@@ -216,9 +239,8 @@ export function decodeTextFile(bytes: Uint8Array): DecodedTextFile {
   const decoder = new TextFileDecoder();
   const text = decoder.decode(bytes, true);
   if (decoder.legacyOffice) return { kind: "legacy-office" };
-  return decoder.readAsWindows1252
-    ? { kind: "text", text, encoding: "windows-1252" }
-    : { kind: "text", text };
+  const encoding = decoder.encodingRead;
+  return encoding ? { kind: "text", text, encoding } : { kind: "text", text };
 }
 
 /**
@@ -241,8 +263,8 @@ export async function readLines(
   const decoder = new TextFileDecoder();
   /** Escouade (#654) : le codage, dit dans le résultat quand ce n'est pas l'UTF-8. */
   const decoded = (read: TextLines): TextLines =>
-    read.kind === "lines" && decoder.readAsWindows1252
-      ? { ...read, encoding: "windows-1252" }
+    read.kind === "lines" && decoder.encodingRead
+      ? { ...read, encoding: decoder.encodingRead }
       : read;
   /** La ligne où en est la lecture. */
   let line = 1;

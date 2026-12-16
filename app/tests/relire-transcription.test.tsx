@@ -1656,6 +1656,37 @@ test("#1618, un export enregistré en Windows-1252 : la tuile propose Relire, et
   client.clear();
 });
 
+// #1685. La même transcription, enregistrée en UTF-16 avec sa marque d'ordre (Bloc-notes « Unicode »).
+function utf16(texte: string, ordre: "le" | "be"): Uint8Array<ArrayBuffer> {
+  const le = Buffer.from(texte, "utf16le");
+  if (ordre === "be") le.swap16();
+  const bom = ordre === "le" ? [0xff, 0xfe] : [0xfe, 0xff];
+  return Uint8Array.from([...bom, ...le]);
+}
+
+test("#1685, une transcription en UTF-16 avec sa marque d'ordre se relit avec ses accents", async () => {
+  for (const ordre of ["le", "be"] as const) {
+    const octets = utf16(vtt, ordre);
+    envoyer = () => reponse(octets, VTT_MIME);
+    expect(
+      await lireTranscription(
+        { id, type: VTT_MIME, taille: octets.length },
+        new AbortController().signal,
+      ),
+    ).toEqual({ texte: vtt });
+  }
+  envoyer = () => reponse(utf16(vtt, "le"), VTT_MIME);
+  const vue = render(
+    <RechercheTranscription source={{ id, type: VTT_MIME }} />,
+  );
+  const user = userEvent.setup({ document });
+  await vue.findByText("3 passages");
+  await user.click(vue.getByLabelText("Citation ou extrait"));
+  await user.keyboard("Décision reportée{Enter}");
+  await vue.findByText(/^2 passages possibles/);
+  expect(vue.queryByText(/Lecture impossible/)).toBeNull();
+});
+
 test("#1514, les boutons d'un passage sans repère et de deux passages au même repère ont des noms complets et distincts", async () => {
   envoyer = () =>
     reponse(
