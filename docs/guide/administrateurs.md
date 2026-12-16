@@ -4151,7 +4151,9 @@ incohérente donne une erreur. Une liste partielle ne permet jamais de conclure 
 Escouade lit aussi les noms visibles directement dans ce dossier avec les mêmes limites
 (`GET children`, droit `children_list`). Il compare les noms sur place, sans envoyer le nom proposé
 ni le contenu. Un nom identique, y compris la casse et l’extension, ou une erreur de lecture arrête
-le dépôt. En cas de doublon, choisissez la version à conserver et un autre nom avant de réessayer.
+le dépôt. Les noms sont comparés tels que la personne les lit (#1693) : des accents décomposés,
+fréquents dans un nom déposé depuis un Mac, valent les mêmes accents composés, et des blancs doublés
+valent une seule espace, comme dans le nom déposé. En cas de doublon, choisissez la version à conserver et un autre nom avant de réessayer.
 Si la limite est atteinte ou si certains noms restent inconnus, la carte le signale (« Folder check »).
 Vérifiez alors le dossier dans Fichiers avant d’autoriser le dépôt.
 
