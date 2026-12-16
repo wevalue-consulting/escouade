@@ -2554,9 +2554,10 @@ suivre un même tableau, et ce qu'un tableau commun ouvrirait.
 **Le banc.** Un Grist OSS 1.7.23 jetable, l'image figée de `docker/grist/compose.yaml`, avec des
 comptes de service et des données fictifs. Il a tourné dans deux réglages : celui de la composition
 d'Escouade, sans la connexion OIDC, qui ne sert pas aux appels par clé ; et l'image telle quelle,
-en service, comme une installation existante. Le banc compte une organisation et un compte de
-service pour chacun des trois services fictifs (Finances, Ressources humaines, Juridique), une
-organisation commune et une organisation dédiée aux deux premiers. Le connecteur d'Escouade
+en service et avec les comptes de service activés, comme une installation existante. Le banc compte
+une organisation et un compte de service pour chacun des trois services fictifs (Finances,
+Ressources humaines, Juridique), une organisation commune et une organisation dédiée aux deux
+premiers. Le connecteur d'Escouade
 (`server/src/plugins/grist.ts`) y a été appelé comme la porte l'appelle, avec les services de la
 personne du tour. Deux passages ont donné les mêmes statuts. Le banc ne tourne pas dans la CI :
 ses scripts et ses relevés sont sur l'issue. Dans la suite, A est une personne des finances, B des
@@ -2575,11 +2576,12 @@ ressources humaines et C du juridique, le service qui ne doit rien voir.
 - **Un partage fait dans Grist n'atteint pas Escouade.** Le connecteur ne cherche un document que
   dans l'inventaire des organisations des services de la personne et de l'organisation commune,
   chacune lue avec sa propre clé. B reçoit « Ce document n'est pas dans l'espace Grist d'Escouade.
-  Rien n'a été lu ni écrit. N'utilise que les documents que donne list_documents. », et aucune
-  requête ne part vers le document. Le banc l'a vérifié pour un document partagé, un dossier
-  partagé, un document ajouté ensuite à ce dossier, un document public et un document d'un site
-  personnel. En mode historique, Escouade lit la fiche du document pour comparer son organisation,
-  puis refuse de même (`server/tests/grist.test.ts`, documents public et partagé).
+  Rien n'a été lu ni écrit. N'utilise que les documents que donne list_documents. » En mode
+  services, aucune requête ne part vers le document. Le banc l'a relevé, pour B comme pour C, sur
+  un document partagé, un dossier partagé, un document public et un document d'un site personnel,
+  et pour B sur un document ajouté ensuite au dossier partagé. En mode historique, Escouade lit la
+  fiche du document pour comparer son organisation, puis refuse de même
+  (`server/tests/grist.test.ts`, documents public et partagé).
 - **Cinq outils seulement** : `list_documents`, `list_tables`, `read_records`, `add_records` et
   `update_records`. Aucun ne lit l'historique, les pièces jointes, les membres, le document entier
   ou une requête SQL. Une table `_grist_…` est refusée avant tout appel. Une colonne de pièces
@@ -2591,21 +2593,21 @@ service répond. La colonne « Escouade » donne ce que lit la personne par un c
 | Placement du tableau | Grist, clé de B | Grist, clé de C | Escouade, B | Escouade, C |
 |---|---|---|---|---|
 | Organisation commune | 403. Escouade lit avec la clé commune, pour tous | 403, idem | Lit | Lit |
-| Document de l'organisation de A, partagé avec le compte de B | Le document entier (détail plus bas) | 403 | Refus | Refus |
-| Dossier de A partagé avec le compte de B | Chaque document du dossier, y compris ceux qu'on y range ensuite | 403 | Refus | Refus |
-| Compte de B membre de l'organisation de A | Toute l'organisation de A | 403 | Refus | Refus |
-| Document de A rendu public | Le document entier | Le document entier | Refus | Refus |
+| Document de l'organisation de A, partagé en éditeur avec le compte de B | Le document entier (détail plus bas) | 403 | Refus | Refus |
+| Dossier de A partagé en éditeur avec le compte de B | Chaque document du dossier, y compris ceux qu'on y range ensuite | 403 | Refus | Refus |
+| Compte de B lecteur de l'organisation de A | Toute l'organisation de A, en lecture | 403 | Refus | Refus |
+| Document de A rendu public (lecteurs) | Le document entier, en lecture | Le document entier, en lecture | Refus | Refus |
 | Document d'un site personnel partagé avec le compte de B (installation ordinaire) | Le document entier | 403 | Refus | Refus |
 | Organisation dédiée à A et B, avec son propre compte | 403 : seule la clé dédiée l'ouvre, pas celles de A, de B ou de C | 403 | Lit, si B est d'un service déclaré pour cette organisation (plus bas) | Refus |
 
-**Le détail, opération par opération.** Trois cas sont comparés. Un document de A partagé avec le
-compte de B. Le même document avec une règle d'accès de Grist qui cache à B la table privée de A.
-L'organisation dédiée, lue avec sa clé.
+**Le détail, opération par opération.** Trois cas sont comparés. Un document de A partagé en
+éditeur avec le compte de B. Le même document avec une règle d'accès de Grist qui cache à B la
+table privée de A. L'organisation dédiée, lue avec sa clé.
 
 | Opération de l'API de Grist | Document partagé | Même document, règle d'accès | Organisation dédiée | Escouade |
 |---|---|---|---|---|
 | Organisations du compte (`GET /api/orgs`) | Celle de A y apparaît, avec son nom | Idem | L'organisation dédiée seule | Ne lit que les organisations configurées |
-| Inventaire de l'organisation de A | Le document partagé, ou tout le dossier partagé | Idem | Toute l'organisation dédiée | `list_documents` : les organisations des services de la personne |
+| Inventaire de l'organisation de A | Le document partagé, ou tout le dossier partagé | Idem | Toute l'organisation dédiée | `list_documents` : les organisations des services de la personne et la commune |
 | Fiche du document | Son nom, ceux de son dossier et de l'organisation de A | Idem | Son nom, ceux de son dossier et de l'organisation dédiée | Lue pour vérifier l'organisation, jamais rendue |
 | Membres du document | Les adresses des personnes de A et les comptes de service | Idem | L'administrateur et le compte dédié | Aucun outil |
 | Tables et colonnes | Toutes, table privée comprise | La table privée sort de la liste ; `_grist_Tables` garde une ligne sans nom | Toutes | `list_tables` |
@@ -2628,35 +2630,38 @@ montre que la sienne.
    refuse un partage fait dans Grist. Un « service de partage » déclaré ouvre plus que le tableau
    (plus bas). **Le refus reste.** Ne mettez dans l'organisation commune que
    ce que tous peuvent lire, et ne partagez rien dans Grist entre les organisations des services.
-2. **Un document partagé dans Grist ouvre bien plus que des lignes** au compte de service de
-   l'autre service : la table privée du même document, l'historique avec les anciennes valeurs, les
-   pièces jointes, le document entier, les adresses des personnes de l'autre service et le nom de
-   son organisation. Un dossier partagé ouvre aussi tout document qu'on y range ensuite, sans que
-   personne l'ait partagé ; un compte membre de l'organisation, toute l'organisation. Escouade n'en lit rien, mais la clé porte ces droits : il suffirait
-   d'une fuite de cette clé, ou d'une erreur d'Escouade.
+2. **Un document partagé en éditeur dans Grist ouvre bien plus que des lignes** au compte de
+   service de l'autre service : la table privée du même document, l'historique avec les anciennes
+   valeurs, les pièces jointes, le document entier, les adresses des personnes de l'autre service et
+   le nom de son organisation. Un dossier partagé en éditeur ouvre aussi tout document qu'on y range
+   ensuite, sans que personne l'ait partagé. Un compte lecteur de l'organisation lit toute
+   l'organisation, sans les adresses des personnes. Escouade n'en lit rien, mais la clé porte ces
+   droits : il suffirait d'une fuite de cette clé, ou d'une erreur d'Escouade.
 3. **Une règle d'accès de Grist ne ferme pas tout.** Elle cache la table privée, la comparaison
    d'états, le document entier et le SQL. Elle laisse lisibles le nombre d'états, une ligne sans nom
    dans `_grist_Tables` et la liste des membres. C'est un droit fin dans la source, hors du produit
-   (spec 17, non-objectifs) : une erreur de règle suffit à fuir. Sur
-   Grist 1.7.23, une règle d'accès peut aussi bloquer une mise à jour conditionnelle (voir
+   (spec 17, non-objectifs) : une erreur de règle suffit à fuir. Sur Grist 1.7.23, une règle
+   d'accès peut aussi bloquer une mise à jour conditionnelle (voir
    [Brancher Grist](administrateurs.md#brancher-grist)).
 4. **Un document déplacé garde son historique.** Après son déplacement de l'organisation de A vers
    l'organisation dédiée, la clé dédiée y lit la valeur d'avant (99 999, devenue 10). Une copie
    modèle (`POST /api/docs/{docId}/copy` avec `asTemplate`) arrive sans ligne ni historique.
 5. **Un document public se lit avec n'importe quelle clé**, celle de C comprise, dans les deux
    réglages. Escouade le refuse.
-6. **Une installation ordinaire** (l'image telle quelle) répond de même au partage, avec deux
-   différences. Un compte de service y crée sa propre organisation (403 dans la composition
-   d'Escouade), et sa liste d'organisations montre un site personnel. Un document du site personnel
-   d'une autre personne, partagé avec ce compte, s'ouvre à lui. Escouade refuse ces documents.
+6. **Une installation ordinaire** (l'image telle quelle) répond de même au partage. En plus, un
+   compte de service y crée sa propre organisation (403 dans la composition d'Escouade), et les
+   sites personnels existent : la liste d'organisations du compte de B en montre deux, dont celui
+   de l'administrateur, qui lui a partagé un document. Ce document s'ouvre à lui. Escouade refuse
+   ces documents.
 7. **Grist refuse un nom d'organisation de deux caractères** (« Domain must contain more than 2
    characters »). L'exemple de [Brancher Grist](administrateurs.md#brancher-grist) écrit donc
    `ressources-humaines`, pas `rh`. La configuration d'Escouade accepte encore un tel nom :
    l'erreur ne paraît qu'à la création de l'organisation dans Grist.
 8. **Non essayé** : les personnes qui se connectent à Grist par OIDC, une autre version que 1.7.23,
-   l'instance cible, les webhooks et `REQUEST` (coupés dans la composition d'Escouade, ouverts dans
-   une installation ordinaire), le retrait d'un service (dernier critère de #1054), les cartes de
-   validation et le registre.
+   l'instance cible, les webhooks et `REQUEST`, le retrait d'un service (dernier critère de #1054),
+   les cartes de validation et le registre. Les webhooks et `REQUEST` sont coupés en dur dans la
+   composition d'Escouade ; d'après la source de Grist 1.7.23, ils sont aussi fermés par défaut dans
+   l'image, et `ALLOWED_WEBHOOK_DOMAINS` et `GRIST_ENABLE_REQUEST_FUNCTION` les ouvrent.
 
 **Périmètre de partage proposé, à valider.** Ce n'est pas une décision. Une personne de l'équipe
 le valide avant toute extension : les trois derniers critères de #1054 l'attendent. Une option
