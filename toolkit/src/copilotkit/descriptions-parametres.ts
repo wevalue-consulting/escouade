@@ -19,15 +19,24 @@ import { z } from "zod";
  *
  * LA CONVERSION DU ZOD QUI A CRÉÉ LE SCHÉMA. Les deux générateurs lisent d'abord
  * `_zod.toJSONSchema`, la méthode que zod déclare pour remplacer sa conversion. Chaque outil reçoit
- * donc une copie de son schéma (`clone`), dont la conversion est celle de zod 4.4, avec les options
- * que le SDK passe (`draft-7`, `io: "input"`). Le reste ne change pas :
+ * donc une copie de son schéma (`clone`), dont la conversion est celle de zod 4.4. La méthode ne
+ * reçoit pas les options du SDK : elle reprend celles que `zod4Schema` de `@ai-sdk/provider-utils`
+ * 4.0.46 passe (`draft-7`, `io: "input"`, schémas réutilisés écrits en place). Le reste ne change
+ * pas :
  * - la validation : la copie a la même définition, et le SDK la valide comme avant. Un appel
  *   invalide est refusé avant toute exécution (#251) ;
  * - ce que le SDK fait ensuite : il ferme chaque objet (`additionalProperties: false`), comme avant ;
  * - le schéma de l'outil lui-même, que le serveur lit ailleurs (`tool-search.ts`, la sélection) : seule
  *   la copie est remise au runtime.
- * Le modèle reçoit ainsi ce que le serveur envoie déjà aux harnais distants (`copilot.ts`, le même
- * `z.toJSONSchema`).
+ * Les descriptions sont celles que le serveur envoie déjà aux harnais distants (`copilot.ts`), par
+ * le même zod. Seules les options diffèrent : `copilot.ts` écrit le schéma de sortie en draft
+ * 2020-12, et un champ qui a une valeur par défaut y est requis.
+ *
+ * SEULEMENT UN SCHÉMA DE CE ZOD-CI. Un schéma écrit avec une autre copie de zod 4 (le `zod/v4` de
+ * zod 3.25, par exemple) passe aussi `instanceof`, mais ses descriptions sont dans le registre de sa
+ * copie, que ce zod-ci ne lit pas : il est laissé au SDK, comme avant. Une copie se reconnaît à
+ * la version que chaque schéma porte (`_zod.version`, 4.0.0 pour le `zod/v4` de zod 3.25). Deux
+ * chargements de la même version partagent le registre de `globalThis` : ils comptent pour un.
  *
  * POURQUOI PAS AUTREMENT.
  * - Un JSON Schema tout fait, remis au runtime : il l'enveloppe sans validation
@@ -40,7 +49,8 @@ import { z } from "zod";
  * méthode ne rend rien, et le SDK le convertit comme avant, sans ses descriptions.
  */
 export function decritParSonZod<T>(parameters: T): T {
-  if (!(parameters instanceof z.ZodType)) return parameters;
+  if (!(parameters instanceof z.ZodType) || !deCeZod(parameters))
+    return parameters;
   const copie = parameters.clone();
   copie._zod.toJSONSchema = () => {
     try {
@@ -50,6 +60,13 @@ export function decritParSonZod<T>(parameters: T): T {
     }
   };
   return copie as T;
+}
+
+/** Le schéma vient d'une copie de zod de la même version que celle-ci. */
+function deCeZod(schema: z.ZodType): boolean {
+  const { major, minor, patch } = schema._zod.version;
+  const ici = z.core.version;
+  return major === ici.major && minor === ici.minor && patch === ici.patch;
 }
 
 /** La configuration, chaque outil remis avec {@link decritParSonZod}. */
