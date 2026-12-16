@@ -1439,8 +1439,9 @@ Aucun de ces services n'a été rappelé pour écrire cette page.
 - **Albert ne sert pas Voxtral.** Sa page
   [Modèles disponibles](https://guides.ia.numerique.gouv.fr/albert-api/modeles/available-models)
   ne liste qu'un modèle de transcription : `whisper-large-v3`, alias `openai/whisper-large-v3` et
-  `openweight-audio`. C'est un modèle à poids ouverts, servi par Albert. Le préfixe `openai/` nomme
-  son auteur : l'audio ne part pas chez OpenAI. La dictée par Albert passe donc par Whisper.
+  `openweight-audio`. C'est un modèle à poids ouverts. Le préfixe `openai/` est le nom de son dépôt
+  d'origine, pas une adresse : Escouade n'envoie l'audio qu'à l'adresse d'Albert. La page ne dit pas
+  où Albert héberge ses modèles. La dictée par Albert passe donc par Whisper.
 - **Une limite à vérifier chez Albert.** Sa
   [référence de la transcription](https://guides.ia.numerique.gouv.fr/albert-api/api-reference/liste-des-endpoint/audio)
   annonce des fichiers mp3 ou wav. Or le navigateur enregistre en webm ou en mp4 (étape 2). Personne
@@ -1459,13 +1460,14 @@ Aucun de ces services n'a été rappelé pour écrire cette page.
   Suisse, la Norvège, l'Islande et le Liechtenstein. Escouade range cette adresse dans l'Union
   européenne, et `MODELES_EN_UE=exige` l'admet. La décision du 7 décembre 2026 (#589) dit « jamais
   servi hors d'Europe » ; le nom de la variable dit « Union européenne ». La page de Mistral dit
-  aussi que les modèles servis varient selon la région, sans dire si la transcription y est servie.
+  aussi que les modèles servis varient selon la région, et qu'une adresse régionale ne sert que les
+  modèles hébergés dans sa région, sans dire si la transcription y est servie.
   L'API Files n'y est pas, mais Escouade ne s'en sert pas : l'enregistrement part dans la requête
   elle-même. Les données du compte (clés, facturation) peuvent être traitées ailleurs. La
   conservation nulle des requêtes se règle à part, auprès de Mistral. Cette adresse coûte 1,1 fois
   le prix courant.
 - **Essayé le 4 décembre 2026**, hors de ce dépôt, avec l'adaptateur du produit (v0.2.2) et une clé
-  Mistral dédiée : `voxtral-mini-transcribe-3`, à `https://api.eu.mistral.ai/v1`, a rendu le bon
+  Mistral : `voxtral-mini-transcribe-3`, à `https://api.eu.mistral.ai/v1`, a rendu le bon
   texte pour un enregistrement de 9 secondes fait par Chromium (`audio/webm;codecs=opus` et
   `audio/mp4;codecs=opus`) et pour un wav, en 0,9 à 5,3 secondes. La réponse porte `text` et des
   champs que l'adaptateur ignore. Ni Firefox ni Safari n'ont été essayés.
@@ -1493,8 +1495,9 @@ Le nom du modèle est celui de l'essai du 4 décembre 2026. Ce qui manque avant 
 
 Voxtral existe aussi en poids ouverts, par exemple
 [Voxtral Mini 3B](https://huggingface.co/mistralai/Voxtral-Mini-3B-2507), sous licence Apache 2.0.
-Un service que vous hébergez, au même protocole, passerait par le même adaptateur, à une adresse
-déclarée dans `MODELES_HOTES_UE`. Ce n'est pas essayé non plus.
+Un service que vous hébergez, au même protocole, passerait par le même adaptateur. Avec
+`MODELES_EN_UE=exige`, son adresse doit être déclarée dans `MODELES_HOTES_UE`. Ce n'est pas essayé
+non plus.
 
 ## Vérifier l'isolement de la lecture des documents
 
