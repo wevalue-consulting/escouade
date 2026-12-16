@@ -6,6 +6,7 @@ import type { AppVariables } from "../src/auth/guards";
 import { HEADLESS_COMPONENTS } from "../src/components/headless";
 import { createComponentRoutes } from "../src/components/routes";
 import type { CatalogueEntry, ComponentStore } from "../src/components/store";
+import type { Inscription } from "../src/trace-obligatoire";
 
 /**
  * What a build's announcement is allowed to put in the catalogue.
@@ -33,13 +34,23 @@ function harness(refreshed: string[] = []) {
       trail.push(event);
     },
   };
+  // Escouade (#909) : le magasin écrit les lignes qu'on lui passe, comme le vrai sur sa transaction.
   const store = {
-    syncCatalogue: async (entries: CatalogueEntry[]) => {
+    syncCatalogue: async (
+      entries: CatalogueEntry[],
+      inscrire?: Inscription<string[]>,
+    ) => {
       published.push(...entries);
-      return { added: entries.map((entry) => entry.name) };
+      const added = entries.map((entry) => entry.name);
+      if (added.length > 0) await inscrire?.(undefined as never, added);
+      return { added };
     },
-    followBuild: async (defaults: { name: string; description: string }[]) => {
+    followBuild: async (
+      defaults: { name: string; description: string }[],
+      inscrire?: Inscription<string[]>,
+    ) => {
       followed.push(defaults);
+      if (refreshed.length > 0) await inscrire?.(undefined as never, refreshed);
       return refreshed;
     },
   } as unknown as ComponentStore;

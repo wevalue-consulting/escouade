@@ -3813,7 +3813,19 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     erreur ;
   - enregistrer ses consignes permanentes, ou les effacer (#909, `configuration.changed`) :
     effacer n'arrête aucun accès, c'est un changement comme un autre. Refusées, les consignes
-    restent comme avant.
+    restent comme avant ;
+  - les composants d'interface (#909, sixième lot) : accorder un composant à un collègue IA
+    (`component.granted`), lui donner une fonction de données (`component.function_granted`), le
+    publier (`component.published`), enregistrer le brouillon de sa description
+    (`component.draft_saved`), depuis **Administration → Composants d'interface** comme depuis le
+    **Banc d'essai**, dont le code et la ligne de gouvernance s'écrivent maintenant dans une même
+    transaction ; et ce que le serveur fait seul quand une page annonce les composants de la
+    version : l'arrivée d'un composant, publié pour tous les collègues IA (`component.published`),
+    la description qui suit la version (`component.description_updated`), les fonctions que
+    l'édition personnelle donne (`component.function_granted`). Refusé, le composant reste comme
+    avant : retenu, sans la fonction, non publié, son brouillon inchangé. Le Banc d'essai le dit ;
+    la page d'un composant ne le dit pas encore, et garde l'état d'avant. Avant, le changement
+    restait fait, et la route répondait une erreur.
 
   Une route refusée répond `503` avec le code `audit.write_failed` ; la personne lit « Ce
   changement n'a pas été fait : le registre d'audit n'a pas pu l'inscrire. » Un outil répond au
@@ -3855,6 +3867,11 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   depuis #181 (ses routes ne sont pas montées, voir plus haut), suit la même règle jusqu'à son
   retrait avec le bureau : y retirer un dossier ou arrêter l'accès aux dossiers sont des gestes
   d'arrêt, et y donner un dossier un changement, retiré aussitôt si le registre refuse sa ligne.
+  Sur les composants d'interface (#909, sixième lot), retirer un composant à un collègue IA
+  (`component.revoked`), lui retirer une fonction de données (`component.function_revoked`), le
+  dépublier ou supprimer un composant du Banc d'essai (`component.unpublished`) se font même
+  registre en panne, et la réponse compte la ligne manquée (`notRecorded`) ; la page ne l'affiche
+  pas encore. Avant, ils répondaient une erreur une fois faits.
   Avant le troisième lot de #909, un registre en panne laissait les Recorders
   enregistrer, et faisait échouer la fin des sessions, le retrait d'une personne et
   l'authentification unique rendue obligatoire ; seule la base qui refuse de finir les connexions
@@ -3871,8 +3888,9 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   `routine-audit-write-failed`, `delivery-audit-write-failed`, `credential-revoke-not-recorded`,
   `enterprise-audit-failed`, `admin-audit-write-failed`, `identity-audit-write-failed`,
   `recorder-audit-write-failed`, `computer-audit-write-failed`, `credential-audit-write-failed`,
-  `read-confirmation-withdrawal-not-recorded`, `read-confirmation-undone-not-recorded`, entre
-  autres), sans la requête ni aucune de ses valeurs : toutes les lignes d'échec d'écriture au
+  `component-audit-write-failed`, `read-confirmation-withdrawal-not-recorded`,
+  `read-confirmation-undone-not-recorded`, entre autres), sans la requête ni aucune de ses
+  valeurs : toutes les lignes d'échec d'écriture au
   registre, et au journal des actions, ne gardent que la plainte de la base, et aucune ne reçoit
   l'erreur brute. Un test le vérifie. Depuis #984, il lit aussi toutes les lignes de
   l'administration, de l'authentification, de l'identité et des personnes, qu'elles suivent une
@@ -3885,7 +3903,18 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   refus quand le registre est en panne. Une rotation de clé que le coffre refuse (une clé inconnue,
   déjà révoquée, ou d'un autre genre, `credential.rotation_refused`) répond son refus, 404 ou 409,
   et plus 500 (#909). Une rotation que le registre refuse, elle, n'est pas inscrite comme refusée
-  par le coffre : rien n'a changé, et la route répond `503`.
+  par le coffre : rien n'a changé, et la route répond `503`. Un composant refusé à un collègue IA
+  (`component.refused`, `component.function_refused`) reste refusé, dans une conversation comme
+  dans un tour sans navigateur (une routine) ; avant, registre en panne, la page recevait une
+  erreur, et le collègue IA d'un tour sans navigateur une erreur d'outil (#909).
+- **L'emploi d'un composant** (#909, sixième lot, choix du pilotage). Une ligne qui dit l'emploi
+  d'un composant dans une conversation n'est ni un changement ni un geste d'arrêt. Ses refus sont
+  des refus (plus haut). La lecture de données qu'un composant fait pour un collègue IA
+  (`component.function_called`) ne rend pas ses données sans sa ligne, comme le résultat de l'outil
+  d'une application (`mcp.call_succeeded`) : registre en panne, la carte dit que les données ne
+  sont pas affichées, et la route répond `503` avec le code `audit.read_not_recorded`, au lieu de
+  `500`. Ce refus du registre ne s'inscrit pas comme une lecture échouée. Une lecture qui a échoué
+  (`component.function_failed`) ne rend rien : elle répond toujours `502`, sa ligne au mieux.
 - **Les exceptions : la connexion reste au mieux** (#549, décision de Yacine du 10 décembre
   2026). La connexion (`session.signed_in`) et l'accès de secours (`session.break_glass`) se font
   même quand le registre est en panne : un registre en panne ne doit enfermer personne dehors, ni
