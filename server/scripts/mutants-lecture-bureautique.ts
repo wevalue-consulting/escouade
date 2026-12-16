@@ -82,7 +82,10 @@
  *    modification suivie d'une table des matières ne sont lus ; un commentaire posé sur elle l'est ;
  *    une table mal fermée se lit, et un champ sans fin ne sort pas de sa cellule ; une modification
  *    poursuivie après la table est listée ; un champ qui
- *    commence seulement par `TOC` se lit.
+ *    commence seulement par `TOC` se lit ;
+ *  - une modification suivie dans une note ou un commentaire Word (#1766) : elle porte sa marque et
+ *    n'est jamais lue comme acceptée ; celle d'un commentaire que le corps ne cite pas, ou d'une
+ *    seconde note de même identifiant, n'est pas listée.
  *
  *   cd server && bun scripts/mutants-lecture-bureautique.ts        # tous
  *   cd server && bun scripts/mutants-lecture-bureautique.ts 2 5    # les numéros donnés
@@ -2201,6 +2204,30 @@ const MUTANTS: Mutant[] = [
     from: '      return { state: "unknown", doubt: "custom-properties-unlinked" };\n',
     to: '      return { state: "none" };\n',
     suites: [RESTRICTION_SUITE],
+  },
+  {
+    name: "dans une note ou un commentaire Word, une modification suivie est lue comme acceptée (#1766)",
+    group: "lecture",
+    file: OFFICE_MARKDOWN,
+    from: "        if (this.part && !this.container) {\n          this.skip = 1;\n          return;\n        }\n",
+    to: '        if (this.part) {\n          if (name === "w:del" || name === "w:moveFrom") this.skip = 1;\n          return;\n        }\n',
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "la modification suivie d'un commentaire que le corps ne cite pas est listée (#1766)",
+    group: "lecture",
+    file: OFFICE_MARKDOWN,
+    from: "        if (!this.part.cited.has(id) || this.part.found.has(id)) {\n",
+    to: "        if (this.part.found.has(id)) {\n",
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "deux notes de même identifiant listent deux fois leurs modifications suivies (#1766)",
+    group: "lecture",
+    file: OFFICE_MARKDOWN,
+    from: "        if (!this.part.cited.has(id) || this.part.found.has(id)) {\n",
+    to: "        if (!this.part.cited.has(id)) {\n",
+    suites: [OFFICE_TEXT_SUITE],
   },
 ];
 

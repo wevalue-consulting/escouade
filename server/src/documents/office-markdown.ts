@@ -17,7 +17,9 @@
  * le corps porte une marque à leur place (`[commentaire 1]`, `[modification 1]`, `[note 1]`), et
  * leur contenu suit le corps, chacun sous son titre, avec son auteur et sa date quand le document
  * les donne. Le corps ne contient donc ni ce que les modifications suivies ajoutent, ni ce qu'elles
- * retirent : la marque `[modification n]` en tient la place.
+ * retirent : la marque `[modification n]` en tient la place. Il en va de même dans le texte d'un
+ * commentaire ou d'une note : une modification suivie y porte sa marque, et rejoint la même liste
+ * (#1766).
  *
  * CE QUI N'EST JAMAIS LU : les images, les objets incorporés ou liés (OLE), les macros
  * (`vbaProject.bin`, `Basic/`), les modèles, les tables des matières et index (qui répètent le
@@ -392,7 +394,7 @@ class Annexes {
     }
     if (this.changes.length > 0) {
       sink.add({
-        text: "Modifications suivies, ni acceptées ni refusées (le texte plus haut ne contient ni ce qu'elles ajoutent ni ce qu'elles retirent : chaque marque en tient la place) :",
+        text: "Modifications suivies, ni acceptées ni refusées (ni le texte, ni les commentaires, ni les notes ne contiennent ce qu'elles ajoutent ou retirent : chaque marque en tient la place) :",
         list: false,
       });
       this.changes.forEach((change, index) => {
@@ -1028,6 +1030,11 @@ function readWordNumbering(
 type WordContainer = {
   element: "w:comment" | "w:footnote" | "w:endnote";
   found: Map<string, Annotation>;
+  /**
+   * Escouade (#1766) : les identifiants que le corps cite. Seuls ceux-là sont lus, une fois chacun :
+   * une modification suivie d'un commentaire ou d'une note que rien ne rend n'est pas listée.
+   */
+  cited: ReadonlySet<string>;
 };
 
 type WordParagraph = Paragraph & {
@@ -1249,9 +1256,16 @@ class WordReader implements XmlHandler {
           this.skip = 1;
           return;
         }
+        // #1766 : un commentaire ou une note que le corps ne cite pas, ou un second de même
+        // identifiant, n'est pas lu : ses modifications suivies ne seraient listées pour rien.
+        const id = attributes["w:id"] ?? "";
+        if (!this.part.cited.has(id) || this.part.found.has(id)) {
+          this.skip = 1;
+          return;
+        }
         const collector = new Collector();
         this.container = {
-          id: attributes["w:id"] ?? "",
+          id,
           annotation: {
             author: attributes["w:author"] ?? "",
             date: dayOf(attributes["w:date"]),
@@ -1304,9 +1318,12 @@ class WordReader implements XmlHandler {
       case "w:moveTo":
       case "w:del":
       case "w:moveFrom": {
-        if (this.part) {
-          // Dans un commentaire ou une note : le texte ajouté se lit, le texte retiré non.
-          if (name === "w:del" || name === "w:moveFrom") this.skip = 1;
+        // Escouade (#1766) : dans un commentaire ou une note, une modification suivie se dit comme
+        // dans le corps : sa marque à sa place, son texte dans la liste. Le texte ajouté se lisait
+        // dans la note et le texte retiré s'y perdait : la note était lue comme acceptée. Hors d'un
+        // commentaire ou d'une note cités, rien d'elle n'est lu.
+        if (this.part && !this.container) {
+          this.skip = 1;
           return;
         }
         const change: Change = {
@@ -1447,12 +1464,11 @@ class WordReader implements XmlHandler {
       case "w:ins":
       case "w:moveTo":
       case "w:del":
-      case "w:moveFrom":
-        if (!this.part) {
-          const change = this.changes.pop();
-          if (change) this.unlisted.delete(change);
-        }
+      case "w:moveFrom": {
+        const change = this.changes.pop();
+        if (change) this.unlisted.delete(change);
         return;
+      }
       case "w:tc": {
         const cell = this.cells.pop();
         this.sinks.pop();
@@ -1733,6 +1749,7 @@ function readWord(
         new WordReader(new Collector(), styles, ordered, annexes, room, {
           element,
           found,
+          cited: new Set(slots.map((slot) => slot.id)),
         }),
       );
     }
