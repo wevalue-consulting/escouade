@@ -1581,6 +1581,91 @@ function refusTabulaire(
   return echecDeLecture(lu, ids);
 }
 
+/** Escouade (#1738) : les opérateurs qui rangent les valeurs, que l'API applique aussi à un texte. */
+const COMPARAISONS: ReadonlySet<Operateur> = new Set([
+  "less",
+  "greater",
+  "strictly_less",
+  "strictly_greater",
+]);
+
+/** Escouade (#1738) : ce que le profil dit d'une colonne rangée en texte sans format reconnu. */
+type ColonneEnTexte = { exemple?: string; nombres: boolean };
+
+/**
+ * Escouade (#1738) : les colonnes que l'API tabulaire range en texte sans format reconnu, d'après le
+ * profil du fichier, ou `null` quand il ne se lit pas.
+ *
+ * POURQUOI. L'API tabulaire compare et trie une colonne de texte caractère par caractère. Un montant
+ * écrit « 10 000,00 » y est du texte : `greater` 50000 retenait « 8 333,00 » et laissait
+ * « 2 390 000,00 », et le tri « du plus grand » mettait « 91 000,00 » en tête ; 29 lignes fausses
+ * partaient citées avec leur source (constaté le 16 décembre 2026 sur les subventions de la DGS).
+ *
+ * CE QUI EST TEXTE. Le `format` « string » du profil, le texte sans format reconnu (son `python_type`
+ * est alors « string »). Une colonne d'un nombre, d'une date, ou d'un format reconnu (année, code postal, UAI, commune…) n'y est pas : un code de longueur fixe s'y range
+ * bien, et un nom n'est pas un nombre. `nombres` dit que toutes ses valeurs fréquentes se lisent
+ * comme des nombres.
+ */
+async function colonnesEnTexte(
+  hotes: HotesDonneesOuvertes,
+  rid: string,
+  arret: AbortSignal | undefined,
+): Promise<{ texte: Map<string, ColonneEnTexte>; lignes: unknown } | null> {
+  const lu = await lireJson(
+    new URL(`/api/resources/${rid}/profile/`, hotes.tabulaire),
+    { arret },
+  );
+  if (!lu.ok) return null;
+  const profil = objet(objet(lu.corps).profile);
+  const types = objet(profil.columns);
+  const details = objet(profil.profile);
+  const texte = new Map<string, ColonneEnTexte>();
+  for (const [nom, brut] of Object.entries(types)) {
+    const type = objet(brut);
+    if (type.format !== "string") continue;
+    const tops = liste(objet(details[nom]).tops).map((t) => objet(t).value);
+    const premier = tops.find((v) => typeof v === "string" && v.trim());
+    texte.set(nom, {
+      ...(typeof premier === "string" ? { exemple: premier } : {}),
+      nombres: tops.length > 0 && tops.every((v) => enNombre(v) !== null),
+    });
+  }
+  return { texte, lignes: profil.total_lines };
+}
+
+/** Escouade (#1738) : les filtres qui comparent une colonne à un nombre. */
+function comparaisonsAUnNombre(lus: Filtre[]): Filtre[] {
+  return lus.filter(
+    (l) => COMPARAISONS.has(l.op) && enNombre(l.valeur) !== null,
+  );
+}
+
+/**
+ * Escouade (#1738) : le refus d'une comparaison à un nombre sur une colonne rangée en texte, avant
+ * tout appel des lignes, ou `null` quand aucun filtre n'en est une. Pour `query_table` et
+ * `count_table`, qui partagent les filtres. Un profil illisible (`null`) laisse passer les filtres,
+ * comme avant : rien n'est inventé sur le type d'une colonne.
+ */
+function refusDeComparaison(
+  f: Fichier,
+  lus: Filtre[],
+  profil: Awaited<ReturnType<typeof colonnesEnTexte>>,
+): McpCallResult | null {
+  if (!profil) return null;
+  const fautif = comparaisonsAUnNombre(lus).find((l) =>
+    profil.texte.has(l.colonne),
+  );
+  if (!fautif) return null;
+  const exemple = ligne(profil.texte.get(fautif.colonne)?.exemple, 60);
+  const nom = ligne(fautif.colonne, 120);
+  // La revue de la PR 1741 : `in` ne prend pas une valeur qui porte une virgule (`filtres`), et un
+  // montant écrit à la française en porte une. Seul `exact` est proposé sans condition.
+  return echec(
+    `Rien n'est parti : la colonne « ${nom} » est rangée en texte par l'API tabulaire de data.gouv.fr${exemple ? ` (par exemple « ${exemple} »)` : ""}. ${fautif.op} y compare des caractères, pas des nombres (« 9 » s'y range après « 10 ») : les lignes retenues seraient fausses, des lignes en trop et d'autres oubliées. Ce qui reste possible : query_table sans ce filtre, page par page (${nombre(profil.lignes)} lignes au total), en comparant soi-même les valeurs ; exact sur une valeur écrite comme dans le tableau, virgule comprise (in ne prend que des valeurs sans virgule). Ne pas dire qu'aucune ligne ne répond.`,
+    { dataset: f.jeu.id, resource: f.rid },
+  );
+}
+
 async function lireTableau(
   hotes: HotesDonneesOuvertes,
   args: Record<string, unknown>,
@@ -1627,6 +1712,14 @@ async function lireTableau(
       ? echec("Le fichier ne se lit pas.")
       : echecDeLecture(f, { resource: rid });
   if (!f.tableau) return pasUnTableau(f);
+  // Escouade (#1738) : le profil, lu une fois, pour une comparaison à un nombre ou un tri.
+  const profil =
+    tri || comparaisonsAUnNombre(lus).length
+      ? await colonnesEnTexte(hotes, rid, arret)
+      : null;
+  const refus = refusDeComparaison(f, lus, profil);
+  if (refus) return refus;
+  const triEnTexte = tri && profil?.texte.get(tri.colonne)?.nombres;
 
   const adresse = adresseDesDonnees(hotes, rid, [
     ...parametresDesFiltres(lus),
@@ -1662,6 +1755,11 @@ async function lireTableau(
         ]
       : [
           `${nombre(total)} ligne${total === 1 ? "" : "s"} ${lus.length ? "répondent aux filtres" : "au total"} ; lignes ${nombre(premier)} à ${nombre(premier + lignes.length - 1)} ci-dessous${typeof total === "number" && premier + lignes.length - 1 < total ? ` (page suivante : page=${numero + 1})` : ""}.`,
+          ...(tri && triEnTexte
+            ? [
+                `Tri par « ${ligne(tri.colonne, 120)} » : la colonne est rangée en texte par l'API tabulaire de data.gouv.fr, ses lignes viennent dans l'ordre des caractères (« 9 » après « 10 »), pas dans l'ordre des nombres. La première n'est ni forcément la plus grande ni forcément la plus petite : ne pas la citer comme telle.`,
+              ]
+            : []),
           `Colonnes : ${colonnes.map((c) => ligne(c, 120) ?? "").join(", ")}`,
           "",
           ...tableauTexte(colonnes, lignes),
@@ -1984,6 +2082,14 @@ async function compterTableau(
       ? echec("Le fichier ne se lit pas.")
       : echecDeLecture(f, { resource: rid });
   if (!f.tableau) return pasUnTableau(f);
+  if (comparaisonsAUnNombre(lus).length) {
+    const refus = refusDeComparaison(
+      f,
+      lus,
+      await colonnesEnTexte(hotes, rid, arret),
+    );
+    if (refus) return refus;
+  }
   const source = reference(f.jeu, { titre: f.titre, miseAJour: f.miseAJour });
   const lue = [sourceDuJeu(f.jeu, { titre: f.titre, miseAJour: f.miseAJour })];
   const demande: Demande = {

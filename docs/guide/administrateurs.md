@@ -5391,6 +5391,15 @@ Ce qu'il faut savoir :
   secondes), une page suivante de plus de 2 Mo, une page suivante de data.gouv.fr d'une autre forme,
   ou une page suivante en erreur, avec son code. Rien du corps de la réponse de data.gouv.fr n'y est
   recopié.
+- **Les nombres écrits en texte** (#1738) : l'API tabulaire range certaines colonnes en texte, par
+  exemple un montant écrit « 10 000,00 », et les compare caractère par caractère. Un filtre `less`,
+  `greater`, `strictly_less` ou `strictly_greater` à un nombre sur une telle colonne retiendrait des
+  lignes fausses (« 8 333,00 » au-dessus de 50 000, « 2 390 000,00 » en dessous) : `query_table` et
+  `count_table` le refusent avant tout appel des lignes, et disent au collègue IA ce qui reste
+  possible. Un tri sur une colonne de nombres écrits en texte rend ses lignes, et dit qu'elles
+  viennent dans l'ordre des caractères. Le type se lit dans le profil du fichier, une requête de
+  plus ; une colonne d'un format reconnu (année, code postal, code commune…) ou un profil illisible
+  ne changent rien.
 - **La référence** de chaque résultat (« Source : « Titre », Producteur, Licence, mis à jour le … —
   lien ») est écrite par l'application à partir de la fiche du jeu, jamais par le modèle. Le lien mène
   à la page du jeu sur data.gouv.fr.
