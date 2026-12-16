@@ -1337,8 +1337,11 @@ export async function readBeforeApproval(
         ? champsSansEchappement(args, ["subject", "location", "body"])
         : null;
   // #1710 : chaque invité une fois sur la carte, comme dans la requête à Graph.
+  // Seulement une liste valide : une adresse fautive est refusée à sa place dans la liste du modèle.
   const invites =
-    toolName === "create_event" && Array.isArray(args.attendees)
+    toolName === "create_event" &&
+    Array.isArray(args.attendees) &&
+    addresses(args.attendees, "attendees").ok
       ? inviteesUneFois(args.attendees)
       : null;
   if (invites && invites.length !== (args.attendees as unknown[]).length)
@@ -1352,13 +1355,17 @@ export async function readBeforeApproval(
  * autour : Exchange ne distingue pas les majuscules d'une adresse. Le collègue IA recopie ses invités
  * d'une transcription, d'un courriel ou de `list_events`, et la même personne pouvait y venir deux
  * fois : la carte la montrait deux fois, Graph la recevait deux fois, et le résultat la comptait deux
- * fois. Une valeur qui n'est pas du texte reste à sa place, pour qu'`addresses()` la refuse.
+ * fois. Seules les majuscules ASCII sont ramenées aux minuscules : `toLowerCase()` replierait le
+ * signe kelvin (U+212A), ohm (U+2126) ou angström (U+212B) sur une lettre ASCII, et fusionnerait
+ * deux adresses différentes. La partie locale d'une adresse peut, selon la RFC 5321 (§ 2.4),
+ * distinguer les majuscules ; Exchange ne le fait pas, et la carte montre la liste qui partira.
+ * N'est appelée que sur une liste qu'`addresses()` accepte.
  */
 function inviteesUneFois<T>(list: readonly T[]): T[] {
   const vues = new Set<string>();
   return list.filter((entry) => {
     if (typeof entry !== "string") return true;
-    const cle = entry.trim().toLowerCase();
+    const cle = entry.trim().replace(/[A-Z]/g, (c) => c.toLowerCase());
     if (vues.has(cle)) return false;
     vues.add(cle);
     return true;

@@ -112,4 +112,48 @@ describe("chaque invité d'une invitation Outlook, une seule fois", () => {
     expect(result.text).toContain("entry 2 of 2");
     expect(fake.requests.length).toBe(avant);
   });
+
+  test("après un doublon, une adresse fautive est refusée à sa place dans la liste du collègue IA", async () => {
+    setSystemTime(new Date("2026-12-16T09:00:00Z"));
+    const args = invitation([
+      "directrice@example.test",
+      "Directrice@example.test",
+      "pas une adresse",
+    ]);
+    // La carte garde la liste telle quelle : c'est elle que l'écriture refuse.
+    const lu = await readBeforeApproval("create_event", args);
+    expect(lu).toBeNull();
+    setSystemTime();
+    const avant = fake.requests.length;
+    const result = await callTool(zoe, "create_event", args);
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("entry 3 of 3");
+    expect(fake.requests.length).toBe(avant);
+  });
+
+  test("deux adresses qui ne se ressemblent qu'une fois repliées hors de l'ASCII restent deux invités", async () => {
+    setSystemTime(new Date("2026-12-16T09:00:00Z"));
+    // Le signe kelvin (U+212A), ohm (U+2126) et angström (U+212B) : toLowerCase() les replie sur k, ω, å.
+    for (const [signe, lettre] of [
+      ["K", "k"],
+      ["Ω", "ω"],
+      ["Å", "å"],
+    ]) {
+      const attendees = [`${signe}im@example.test`, `${lettre}im@example.test`];
+      expect(
+        await readBeforeApproval("create_event", invitation(attendees)),
+      ).toBeNull();
+    }
+    setSystemTime();
+    const result = await callTool(
+      zoe,
+      "create_event",
+      invitation(["Kim@example.test", "kim@example.test"]),
+    );
+    expect(result.isError).toBe(false);
+    expect(result.identifiers?.attendees).toEqual([
+      "Kim@example.test",
+      "kim@example.test",
+    ]);
+  });
 });
