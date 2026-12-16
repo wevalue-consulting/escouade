@@ -50,6 +50,11 @@
  * ods…), quelle que soit sa casse ; un format inconnu se montre en entier, borné à 100 caractères,
  * dans get_dataset comme dans la fiche d'un fichier que lisent query_table et read_file.
  *
+ * Puis la fiche d'un jeu (#1727) : get_dataset dit un jeu à accès restreint, son motif, qui peut y
+ * accéder et l'adresse vérifiée de la demande ; il écrit la période comme la recherche, en ne lisant
+ * qu'un jour `AAAA-MM-JJ` qui se relit tel quel ; un fichier hébergé de plus de 2 Mo y est dit
+ * illisible, un tableau garde l'API tabulaire quelle que soit sa taille.
+ *
  * Puis la mention « Lu à la source » (#874, spec 29 §4) : l'écran ne lit la partie structurée qu'en
  * dernière ligne d'un résultat, collée à la fermeture de son enveloppe, seulement pour les outils de
  * l'application intégrée, et seulement pour un lien sur un site de l'application.
@@ -954,6 +959,126 @@ const MUTANTS: Mutant[] = [
     file: OUTILS,
     from: '  "vnd.oasis.opendocument.spreadsheet": "ods",\n',
     to: "",
+    suites: [APPLICATION],
+  },
+  {
+    name: "get_dataset ne dit pas qu'un jeu est à accès restreint (#1727)",
+    group: "application",
+    file: OUTILS,
+    from: "  if (acces) lignes.push(acces);\n",
+    to: "",
+    suites: [APPLICATION],
+  },
+  {
+    name: "un jeu restreint ne dit pas son motif (#1727)",
+    group: "application",
+    file: OUTILS,
+    from: "? MOTIFS_DE_RESTRICTION[categorie]",
+    to: "? undefined",
+    suites: [APPLICATION],
+  },
+  {
+    name: "un public refusé passe pour un public admis (#1727)",
+    group: "application",
+    file: OUTILS,
+    from: '      condition === "yes" &&\n',
+    to: "",
+    suites: [APPLICATION],
+  },
+  {
+    name: "un nom hérité d'Object passe pour un public (#1727)",
+    group: "application",
+    file: OUTILS,
+    from: "Object.hasOwn(PUBLICS, role)",
+    to: "role in PUBLICS",
+    suites: [APPLICATION],
+  },
+  {
+    name: "un jeu restreint ne dit pas l'adresse de sa demande d'accès (#1727)",
+    group: "application",
+    file: OUTILS,
+    from: "  if (demande) lignes.push(`Demande d'accès : ",
+    to: "  if (false) lignes.push(`Demande d'accès : ",
+    suites: [APPLICATION],
+  },
+  {
+    name: "l'adresse de la demande d'accès n'est pas vérifiée (#1727)",
+    group: "application",
+    file: OUTILS,
+    from: "const demande = adresseAffichee(fiche.authorization_request_url);",
+    to: 'const demande = typeof fiche.authorization_request_url === "string" ? fiche.authorization_request_url : undefined;',
+    suites: [APPLICATION],
+  },
+  {
+    name: "get_dataset ne dit pas la période des données (#1727)",
+    group: "application",
+    file: OUTILS,
+    from: "  if (periode) lignes.push(`Période couverte : ",
+    to: "  if (false) lignes.push(`Période couverte : ",
+    suites: [APPLICATION],
+  },
+  {
+    name: "la période se relit par Date.parse (#1727)",
+    group: "application",
+    file: OUTILS,
+    from: "const debut = jourEnFrancais(couverture.start);",
+    to: "const debut = dateEnFrancais(couverture.start);",
+    suites: [APPLICATION],
+  },
+  {
+    name: "un jour de la période n'a pas à être lu en entier (#1727)",
+    group: "application",
+    file: OUTILS,
+    from: "/^(\\d{4})-(\\d{2})-(\\d{2})$/",
+    to: "/(\\d{4})-(\\d{2})-(\\d{2})/",
+    suites: [APPLICATION],
+  },
+  {
+    name: "un jour qui n'existe pas passe au jour suivant (#1727)",
+    group: "application",
+    file: OUTILS,
+    from: "    return undefined;\n  return JOUR.format(date);",
+    to: "    ;\n  return JOUR.format(date);",
+    suites: [APPLICATION],
+  },
+  {
+    name: "un jour de la période s'écrit dans un fuseau qui le décale (#1727)",
+    group: "application",
+    file: OUTILS,
+    from: 'timeZone: "UTC",',
+    to: 'timeZone: "Pacific/Pago_Pago",',
+    suites: [APPLICATION],
+  },
+  {
+    name: "un fichier de 2 Mo tout juste passe pour trop grand (#1727)",
+    group: "application",
+    file: OUTILS,
+    from: "return octets > MAX_OCTETS",
+    to: "return octets >= MAX_OCTETS",
+    suites: [APPLICATION],
+  },
+  {
+    name: "un fichier de plus de 2 Mo s'annonce lisible par read_file (#1727)",
+    group: "application",
+    file: OUTILS,
+    from: "return octets > MAX_OCTETS",
+    to: "return false",
+    suites: [APPLICATION],
+  },
+  {
+    name: "un fichier sans taille s'annonce lisible sans condition (#1727)",
+    group: "application",
+    file: OUTILS,
+    from: '  if (typeof octets !== "number" || !Number.isFinite(octets) || octets < 0)\n',
+    to: "  if (false)\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "un tableau hébergé de plus de 2 Mo perd l'API tabulaire (#1727)",
+    group: "application",
+    file: OUTILS,
+    from: "      estUnTableau(r)\n",
+    to: '      estUnTableau(r) && r.filetype !== "file"\n',
     suites: [APPLICATION],
   },
 ];

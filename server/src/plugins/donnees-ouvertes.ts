@@ -541,6 +541,35 @@ export function dateEnFrancais(valeur: unknown): string | undefined {
   return Number.isNaN(instant) ? undefined : MOIS.format(new Date(instant));
 }
 
+const JOUR = new Intl.DateTimeFormat("fr-FR", {
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+/**
+ * Un jour écrit `AAAA-MM-JJ`, en français, ou undefined. Escouade (#1727) : `Date.parse` lit trop de
+ * formes (« 2018 », « 2018-02-30 » devenu le 2 mars, une heure qui change le jour) ; la couverture
+ * d'un jeu, chez data.gouv.fr, est une date seule, et un jour qui ne se relit pas tel quel est écarté.
+ */
+export function jourEnFrancais(valeur: unknown): string | undefined {
+  if (typeof valeur !== "string") return undefined;
+  const lu = /^(\d{4})-(\d{2})-(\d{2})$/.exec(valeur);
+  if (!lu) return undefined;
+  const an = Number(lu[1]);
+  const mois = Number(lu[2]) - 1;
+  const jour = Number(lu[3]);
+  const date = new Date(Date.UTC(an, mois, jour));
+  if (
+    date.getUTCFullYear() !== an ||
+    date.getUTCMonth() !== mois ||
+    date.getUTCDate() !== jour
+  )
+    return undefined;
+  return JOUR.format(date);
+}
+
 /**
  * La période que couvrent les données d'un jeu (`temporal_coverage` de sa fiche), en français :
  * « 1 janvier 2024 – 31 janvier 2024 », une seule date quand le début et la fin tombent le même jour,
@@ -550,8 +579,8 @@ export function dateEnFrancais(valeur: unknown): string | undefined {
  */
 export function periodeCouverte(valeur: unknown): string | undefined {
   const couverture = objet(valeur);
-  const debut = dateEnFrancais(couverture.start);
-  const fin = dateEnFrancais(couverture.end);
+  const debut = jourEnFrancais(couverture.start);
+  const fin = jourEnFrancais(couverture.end);
   if (debut && fin) return debut === fin ? debut : `${debut} – ${fin}`;
   if (debut) return `depuis le ${debut}`;
   if (fin) return `jusqu'au ${fin}`;
@@ -1041,6 +1070,72 @@ async function chercherJeux(
   );
 }
 
+/** Le motif d'un accès restreint (`access_type_reason_category` de la fiche). */
+const MOTIFS_DE_RESTRICTION: Readonly<Record<string, string>> = Object.freeze({
+  confidentiality_of_personal_data: "protection des données personnelles",
+  intellectual_property_rights: "droits de propriété intellectuelle",
+  confidentiality_of_proceedings_of_public_authorities:
+    "secret des délibérations des autorités publiques",
+  confidentiality_of_commercial_or_industrial_information:
+    "secret des affaires",
+  international_relations_public_security_or_national_defence:
+    "relations internationales, sécurité publique ou défense nationale",
+  protection_of_voluntary_information_suppliers:
+    "protection de qui a fourni l'information de son plein gré",
+  protection_of_environment: "protection de l'environnement",
+});
+
+/** Qui peut obtenir l'accès à un jeu restreint (`access_audiences` de la fiche). */
+const PUBLICS: Readonly<Record<string, string>> = Object.freeze({
+  local_authority_and_administration: "collectivités et administrations",
+  company_and_association: "entreprises et associations",
+  private: "particuliers",
+});
+
+/**
+ * Les lignes d'un jeu à accès restreint (`access_type: restricted`), ou undefined pour un autre jeu.
+ * Escouade (#1727) : sans elles, le modèle présentait comme ouvert un jeu réservé, dont les fichiers
+ * publiés ne sont souvent qu'un exemple, ou un lien qui demande un accès.
+ */
+function accesRestreint(fiche: Record<string, unknown>): string | undefined {
+  if (fiche.access_type !== "restricted") return undefined;
+  const categorie = fiche.access_type_reason_category;
+  const motif =
+    typeof categorie === "string" &&
+    Object.hasOwn(MOTIFS_DE_RESTRICTION, categorie)
+      ? MOTIFS_DE_RESTRICTION[categorie]
+      : undefined;
+  const publics: string[] = [];
+  for (const p of liste(fiche.access_audiences)) {
+    const { role, condition } = objet(p);
+    if (
+      condition === "yes" &&
+      typeof role === "string" &&
+      Object.hasOwn(PUBLICS, role)
+    )
+      publics.push(PUBLICS[role]);
+  }
+  const demande = adresseAffichee(fiche.authorization_request_url);
+  const lignes = [
+    `Accès : restreint, sur habilitation${motif ? ` (motif : ${motif})` : ""}. Ce jeu n'est pas ouvert à tous : ses fichiers publiés peuvent n'être qu'un extrait, un exemple ou un lien qui demande un accès. Le dire, sans présenter ces données comme ouvertes.`,
+  ];
+  if (publics.length > 0)
+    lignes.push(`Accès possible pour : ${publics.join(", ")}.`);
+  if (demande) lignes.push(`Demande d'accès : ${demande}`);
+  return lignes.join("\n");
+}
+
+/** Ce que get_dataset dit d'un fichier hébergé par data.gouv.fr que l'API tabulaire ne couvre pas. */
+function lectureDuFichier(octets: unknown): string {
+  if (typeof octets !== "number" || !Number.isFinite(octets) || octets < 0)
+    return "pas interrogeable comme un tableau, se lit par read_file s'il fait 2 Mo au plus";
+  // Escouade (#1727) : au-delà de la borne, read_file le refuse ; l'annoncer lisible faisait faire au
+  // modèle un appel perdu, ou promettre une lecture qui n'aura pas lieu.
+  return octets > MAX_OCTETS
+    ? "pas interrogeable comme un tableau, et trop grand pour read_file (plus de 2 Mo) : ne se lit pas ici, se télécharge depuis la page du jeu"
+    : "pas interrogeable comme un tableau, se lit par read_file";
+}
+
 async function lireJeu(
   hotes: HotesDonneesOuvertes,
   args: Record<string, unknown>,
@@ -1081,13 +1176,12 @@ async function lireJeu(
     `Producteur : ${jeu.producteur}`,
     `Licence : ${jeu.licence}`,
   ];
+  const acces = accesRestreint(brut);
+  if (acces) lignes.push(acces);
   const rythme = frequence(brut.frequency);
   if (rythme) lignes.push(`Fréquence de mise à jour : ${rythme}`);
-  const couverture = objet(brut.temporal_coverage);
-  const debut = dateEnFrancais(couverture.start);
-  const finCouverture = dateEnFrancais(couverture.end);
-  if (debut || finCouverture)
-    lignes.push(`Période couverte : ${debut ?? "?"} – ${finCouverture ?? "?"}`);
+  const periode = periodeCouverte(brut.temporal_coverage);
+  if (periode) lignes.push(`Période couverte : ${periode}`);
   const granularite = ligne(objet(brut.spatial).granularity, 60);
   if (granularite) lignes.push(`Granularité géographique : ${granularite}`);
   lignes.push(
@@ -1126,7 +1220,7 @@ async function lireJeu(
       estUnTableau(r)
         ? "s'interroge comme un tableau (query_table)"
         : r.filetype === "file"
-          ? "pas interrogeable comme un tableau, se lit par read_file s'il fait 2 Mo au plus"
+          ? lectureDuFichier(r.filesize)
           : r.filetype === "remote"
             ? "pas interrogeable comme un tableau, lien vers un autre site"
             : "pas interrogeable comme un tableau",
