@@ -242,6 +242,12 @@ type Connection = {
    * à la racine. #1430 : `partial` dit si cette carte annonçait une vérification partielle du titre.
    */
   approvedCreation?: { parentAccess: string | null; partial: boolean };
+  /**
+   * Escouade (#1046) : une requête faite pour la création, la création elle-même ou une lecture
+   * d'avant sa carte. En 5xx, elle garde sa phrase : une création a pu aboutir, et rien ne doit dire
+   * de la redemander ({@link lectureIndisponible}).
+   */
+  pourUneEcriture?: true;
 };
 type Environment = Record<string, string | undefined>;
 
@@ -332,22 +338,24 @@ function text(value: unknown): string | null {
 
 /**
  * Escouade (#1046) : une lecture à laquelle Docs ou Fichiers répond 5xx. L'application ne répond
- * pas, elle ne refuse rien. La phrase le dit comme celle du service de connexion en panne
+ * pas, elle ne refuse rien. La phrase le dit, et que la lecture n'a pas abouti (une liste de
+ * Fichiers peut s'arrêter après sa première page), comme celle du service de connexion en panne
  * (`TokenServiceUnavailableError`, `plugin-store/model.ts`), avec la même suite : la connexion n'a
  * pas changé, redemander dans quelques minutes, prévenir un administrateur si cela dure, sans
  * reconnexion. Avant, elle disait « Docs refused this request (503) », sans dire de redemander plus
  * tard. Le détail de l'application vient en dernier, comme le code du fournisseur dans celle du
  * service de connexion.
  *
- * UNE LECTURE SEULEMENT. Une écriture en 5xx a pu aboutir chez l'application : « rien n'a été lu »
- * serait faux, et « redemandez » pourrait la faire deux fois. Elle garde sa phrase.
+ * UN OUTIL DE LECTURE SEULEMENT. Une écriture en 5xx a pu aboutir chez l'application, et
+ * « redemandez » pourrait la faire deux fois : la création ou le dépôt, et chaque lecture faite pour
+ * eux (avant la carte, ou à leur reprise), gardent leur phrase (`pourUneEcriture`).
  */
 export function lectureIndisponible(
   app: "Docs" | "Drive",
   status: number,
   detail: string,
 ): string {
-  return `${app} is unavailable right now (${status}), so nothing was read. ${CONNECTION_UNCHANGED}${detail ? ` ${app} said: ${detail}.` : ""}`;
+  return `${app} is unavailable right now (${status}), so this read did not go through. ${CONNECTION_UNCHANGED}${detail ? ` ${app} said: ${detail}.` : ""}`;
 }
 
 /**
@@ -651,7 +659,11 @@ async function docs(
     const detail = await errorDetail(response);
     return {
       ok: false,
-      message: refusalFor(response.status, detail, !options.write),
+      message: refusalFor(
+        response.status,
+        detail,
+        !options.write && !connection.pourUneEcriture,
+      ),
       status: response.status,
       detail,
     };
@@ -1318,6 +1330,11 @@ export async function readBeforeApproval(
   delaiLectureMs: number = REQUEST_TIMEOUT_MS,
 ): Promise<{ args: Record<string, unknown> } | { refusal: string } | null> {
   if (toolName !== "create_document") return null;
+  // #1046 : ces lectures sont faites pour une création, et gardent leur phrase en 5xx.
+  const pourLaCreation = async (): Promise<Connection> => ({
+    ...(await connection()),
+    pourUneEcriture: true,
+  });
   const shown: Record<string, unknown> = {};
   for (const key of CREATE_KEYS) if (key in args) shown[key] = args[key];
   /*
@@ -1345,7 +1362,7 @@ export async function readBeforeApproval(
     if (titre === null) return { args: shown };
     // Escouade (#1413) : à la racine, parmi les documents de premier niveau que la personne a créés.
     // La connexion s'ouvre donc aussi à la racine, pour cette seule lecture.
-    const ouverte = await connection();
+    const ouverte = await pourLaCreation();
     return await sansHomonyme(
       ouverte,
       bornee(ouverte, delaiLectureMs),
@@ -1360,7 +1377,7 @@ export async function readBeforeApproval(
   if (!parentId) return { refusal: PARENT_INVALIDE };
   // Escouade (#379) : la connexion porte l'arrêt du tour (`plugin-store/calls.ts`), qui coupe la
   // lecture du parent ; arrêté, l'appel n'est soumis à personne, et rien n'est créé.
-  const ouverte = await connection();
+  const ouverte = await pourLaCreation();
   // #1430 : un seul délai pour toute la lecture d'avant la carte (le parent, puis ses enfants).
   const lecture = bornee(ouverte, delaiLectureMs);
   const read = await docs(
@@ -1484,11 +1501,15 @@ export async function callTool(
   args: Record<string, unknown>,
   environment: Environment = process.env,
 ): Promise<McpCallResult> {
-  return await avecArret(
-    connection.signal,
-    "Docs",
-    toolName !== "create_document",
-    () => appeler(connection, toolName, args, environment),
+  const lecture = toolName !== "create_document";
+  return await avecArret(connection.signal, "Docs", lecture, () =>
+    appeler(
+      // #1046 : la création garde sa phrase en 5xx, ses lectures comprises.
+      lecture ? connection : { ...connection, pourUneEcriture: true },
+      toolName,
+      args,
+      environment,
+    ),
   );
 }
 

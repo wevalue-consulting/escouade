@@ -1383,48 +1383,47 @@ describe("un titre et un texte écrits par un tiers arrivent nettoyés (#346, po
   });
 });
 
-/*
- * Escouade (#367 point 3, #372 point 1) : ce que Docs écrit dans une réponse d'erreur passe par la
- * règle de l'erreur de Graph (une ligne, bornée, échappée), et aucun champ d'adresse n'en est
- * recopié, quel que soit le statut. Docs est remplacé ici, le temps d'un appel, par une réponse
- * construite à la main.
+/**
+ * Docs remplacé, le temps d'un appel, par une réponse construite à la main : à chaque requête, ou
+ * (#1046) aux seules requêtes `POST`, les autres allant au faux Docs.
  */
+const repondu = async <T>(
+  status: number,
+  corps: unknown,
+  appel: () => Promise<T>,
+  seulement?: "POST",
+): Promise<T> => {
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (
+    input: Parameters<typeof fetch>[0],
+    init?: RequestInit,
+  ) => {
+    const method = (
+      input instanceof Request ? input.method : (init?.method ?? "GET")
+    ).toUpperCase();
+    if (seulement && method !== seulement) return real(input, init);
+    return new Response(corps === null ? "" : JSON.stringify(corps), {
+      status,
+      headers: { "content-type": "application/json" },
+    });
+  }) as unknown as typeof fetch;
+  try {
+    return await appel();
+  } finally {
+    globalThis.fetch = real;
+  }
+};
+
 /*
- * Escouade (#1046, deuxième critère) : Docs lui-même répond 5xx. Pour une lecture, il ne répond pas
- * et ne refuse rien : la phrase dit que rien n'a été lu, que la connexion n'a pas changé, et qu'il
- * faut redemander dans quelques minutes, sans reconnexion, comme celle du service de connexion en
- * panne. Une création en 5xx a pu aboutir : elle garde sa phrase, sans « redemandez ».
+ * Escouade (#1046, deuxième critère) : Docs lui-même répond 5xx à un outil de lecture. Il ne répond
+ * pas et ne refuse rien : la phrase dit que la lecture n'a pas abouti, que la connexion n'a pas
+ * changé, et qu'il faut redemander dans quelques minutes, sans reconnexion, comme celle du service de
+ * connexion en panne. La création en 5xx a pu aboutir : elle garde sa phrase, sans « redemandez »,
+ * et les lectures faites pour elle aussi (avant la carte, ou à sa reprise).
  */
 describe("#1046 · Docs indisponible", () => {
-  const repondu = async <T>(
-    status: number,
-    corps: unknown,
-    appel: () => Promise<T>,
-    seulement?: "POST",
-  ): Promise<T> => {
-    const real = globalThis.fetch;
-    globalThis.fetch = (async (
-      input: Parameters<typeof fetch>[0],
-      init?: RequestInit,
-    ) => {
-      const method = (
-        input instanceof Request ? input.method : (init?.method ?? "GET")
-      ).toUpperCase();
-      if (seulement && method !== seulement) return real(input, init);
-      return new Response(corps === null ? "" : JSON.stringify(corps), {
-        status,
-        headers: { "content-type": "application/json" },
-      });
-    }) as unknown as typeof fetch;
-    try {
-      return await appel();
-    } finally {
-      globalThis.fetch = real;
-    }
-  };
-
   for (const status of [500, 502, 503, 504]) {
-    test(`une lecture en ${status} : indisponible, rien de lu, redemander plus tard sans reconnecter`, async () => {
+    test(`une lecture en ${status} : indisponible, redemander plus tard sans reconnecter`, async () => {
       const result = await repondu(
         status,
         { detail: "Upstream overloaded." },
@@ -1432,7 +1431,7 @@ describe("#1046 · Docs indisponible", () => {
       );
       expect(result.isError).toBe(true);
       expect(result.text).toBe(
-        `Docs is unavailable right now (${status}), so nothing was read. ${CONNECTION_UNCHANGED} Docs said: Upstream overloaded.`,
+        `Docs is unavailable right now (${status}), so this read did not go through. ${CONNECTION_UNCHANGED} Docs said: Upstream overloaded.`,
       );
     });
   }
@@ -1442,7 +1441,7 @@ describe("#1046 · Docs indisponible", () => {
       callTool(alice(), "list_recent_documents", {}, ENVIRONMENT),
     );
     expect(result.text).toBe(
-      `Docs is unavailable right now (503), so nothing was read. ${CONNECTION_UNCHANGED}`,
+      `Docs is unavailable right now (503), so this read did not go through. ${CONNECTION_UNCHANGED}`,
     );
   });
 
@@ -1456,11 +1455,11 @@ describe("#1046 · Docs indisponible", () => {
         callTool(alice(), "list_recent_documents", {}, ENVIRONMENT),
       );
       expect(result.text).toStartWith(debut);
-      expect(result.text).not.toContain("nothing was read");
+      expect(result.text).not.toContain(CONNECTION_UNCHANGED);
     }
   });
 
-  test("une création en 503 a pu aboutir : elle ne dit ni « rien de lu » ni « redemandez »", async () => {
+  test("une création en 503 a pu aboutir : elle ne dit pas de redemander", async () => {
     const result = await repondu(
       503,
       { detail: "Upstream overloaded." },
@@ -1477,29 +1476,49 @@ describe("#1046 · Docs indisponible", () => {
     expect(result.text).toContain(
       "Docs refused this request (503): Upstream overloaded.",
     );
-    expect(result.text).not.toContain("nothing was read");
     expect(result.text).not.toContain(CONNECTION_UNCHANGED);
+  });
+
+  test("les lectures faites pour une création gardent leur phrase : avant la carte, et dans la création", async () => {
+    const avant = await repondu(503, { detail: "Upstream overloaded." }, () =>
+      readBeforeApproval(
+        "create_document",
+        { title: "Sous-page 1046", parentId: ALICE_NOTE },
+        async () => alice(),
+        ENVIRONMENT,
+      ),
+    );
+    if (!avant || !("refusal" in avant))
+      throw new Error("La création aurait dû être refusée avant la carte.");
+    expect(avant.refusal).toContain(
+      "Docs refused this request (503): Upstream overloaded.",
+    );
+    expect(avant.refusal).not.toContain(CONNECTION_UNCHANGED);
+
+    // Toutes les requêtes en 503, la lecture du parent comprise.
+    const creation = await repondu(
+      503,
+      { detail: "Upstream overloaded." },
+      () =>
+        callTool(
+          alice(),
+          "create_document",
+          { title: "Sous-page 1046", content: "# Note", parentId: ALICE_NOTE },
+          ENVIRONMENT,
+        ),
+    );
+    expect(creation.isError).toBe(true);
+    expect(creation.text).not.toContain(CONNECTION_UNCHANGED);
   });
 });
 
+/*
+ * Escouade (#367 point 3, #372 point 1) : ce que Docs écrit dans une réponse d'erreur passe par la
+ * règle de l'erreur de Graph (une ligne, bornée, échappée), et aucun champ d'adresse n'en est
+ * recopié, quel que soit le statut. Docs est remplacé ici, le temps d'un appel, par une réponse
+ * construite à la main.
+ */
 describe("une réponse d'erreur de Docs (#367 point 3)", () => {
-  const repondu = async <T>(
-    status: number,
-    corps: unknown,
-    appel: () => Promise<T>,
-  ): Promise<T> => {
-    const real = globalThis.fetch;
-    globalThis.fetch = (async () =>
-      new Response(JSON.stringify(corps), {
-        status,
-        headers: { "content-type": "application/json" },
-      })) as unknown as typeof fetch;
-    try {
-      return await appel();
-    } finally {
-      globalThis.fetch = real;
-    }
-  };
   const lister = (status: number, corps: unknown) =>
     repondu(status, corps, () =>
       callTool(alice(), "list_recent_documents", {}, ENVIRONMENT),
@@ -1532,7 +1551,7 @@ describe("une réponse d'erreur de Docs (#367 point 3)", () => {
         if (reste !== null && ![401, 404, 429].includes(status)) {
           expect(result.text).toContain(
             status >= 500
-              ? `Docs is unavailable right now (${status}), so nothing was read. ${CONNECTION_UNCHANGED} Docs said: ${reste}.`
+              ? `Docs is unavailable right now (${status}), so this read did not go through. ${CONNECTION_UNCHANGED} Docs said: ${reste}.`
               : `Docs refused this request (${status}): ${reste}.`,
           );
         }
@@ -1551,9 +1570,9 @@ describe("une réponse d'erreur de Docs (#367 point 3)", () => {
     );
     if (!avant || !("refusal" in avant))
       throw new Error("La création aurait dû être refusée avant la carte.");
-    // #1046 : la lecture du parent, avant la carte, est une lecture : Docs ne répond pas.
+    // #1046 : une lecture faite pour une création garde sa phrase, même en 5xx.
     expect(avant.refusal).toContain(
-      `Docs is unavailable right now (500), so nothing was read. ${CONNECTION_UNCHANGED} Docs said: error: the authentication session has expired.`,
+      "Docs refused this request (500): error: the authentication session has expired.",
     );
     for (const morceau of MORCEAUX_D_ADRESSE) {
       expect(avant.refusal).not.toContain(morceau);
