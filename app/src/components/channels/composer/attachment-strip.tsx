@@ -1,5 +1,6 @@
 import { IconFile, IconX } from "@tabler/icons-react";
 import { motion, useReducedMotion } from "motion/react";
+import { useRef } from "react";
 
 import { Skeleton } from "@/components/ui/skeleton";
 import { t } from "@/lib/i18n";
@@ -62,12 +63,39 @@ export function AttachmentStrip({
   files,
   images,
   onRemove,
+  onEmptied,
 }: {
   files: readonly StagedFile[];
   images: readonly StagedImage[];
   onRemove: (id: string) => void;
+  /** #1712 : où va le focus quand la dernière pièce est retirée au clavier (la zone de saisie). */
+  onEmptied?: () => void;
 }) {
   const occupied = images.length > 0 || files.length > 0;
+  const list = useRef<HTMLUListElement>(null);
+
+  /**
+   * Escouade (#1712) : retirer une pièce enlève son bouton, qui avait le focus ; le navigateur le
+   * rendrait alors au `body`, en haut de la page, et une personne au clavier repartirait de là. Le
+   * focus passe donc au bouton « Retirer » de la pièce suivante, à défaut de la précédente, et à la
+   * zone de saisie quand c'était la dernière (WCAG 2.4.3 ; Modern Web Guidance, accessibilité :
+   * « Manage focus correctly to and from updated content »). Seulement si le bouton avait le focus :
+   * un clic qui ne le lui donne pas (Safari) ne déplace rien.
+   */
+  const remove = (id: string, button: HTMLButtonElement) => {
+    if (button.ownerDocument.activeElement === button) {
+      const buttons = Array.from(
+        list.current?.querySelectorAll<HTMLButtonElement>(
+          '[data-slot="retirer-piece"]',
+        ) ?? [],
+      );
+      const at = buttons.indexOf(button);
+      const next = buttons[at + 1] ?? buttons[at - 1];
+      if (next) next.focus();
+      else onEmptied?.();
+    }
+    onRemove(id);
+  };
 
   return (
     /*
@@ -92,6 +120,7 @@ export function AttachmentStrip({
         aria-hidden={!occupied}
         aria-label={t("Pièces jointes", "Attachments")}
         className="flex flex-wrap items-start gap-2 pb-3"
+        ref={list}
       >
         {images.map((image) => (
           <Staged key={image.id}>
@@ -122,7 +151,7 @@ export function AttachmentStrip({
             )}
             <RemoveButton
               name={image.alt ?? t("la pièce jointe", "attachment")}
-              onRemove={() => onRemove(image.id)}
+              onRemove={(button) => remove(image.id, button)}
             />
           </Staged>
         ))}
@@ -202,7 +231,10 @@ export function AttachmentStrip({
                 </p>
               )}
             </div>
-            <RemoveButton name={file.name} onRemove={() => onRemove(file.id)} />
+            <RemoveButton
+              name={file.name}
+              onRemove={(button) => remove(file.id, button)}
+            />
           </Staged>
         ))}
       </ul>
@@ -257,13 +289,14 @@ function RemoveButton({
   onRemove,
 }: {
   name: string;
-  onRemove: () => void;
+  onRemove: (button: HTMLButtonElement) => void;
 }) {
   return (
     <button
       aria-label={t(`Retirer ${name}`, `Remove ${name}`)}
       className="absolute top-1 right-1 grid size-5 place-items-center rounded-full border border-border bg-background/90 text-muted-foreground shadow-sm transition-colors hover:text-foreground"
-      onClick={onRemove}
+      data-slot="retirer-piece"
+      onClick={(event) => onRemove(event.currentTarget)}
       type="button"
     >
       <IconX className="size-3" />

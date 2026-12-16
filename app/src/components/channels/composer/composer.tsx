@@ -791,6 +791,9 @@ export function Composer({
    * Splitting the answer across two functions is what left the gap, so there is one function now,
    * and it is the one that can see both halves.
    */
+  /** #1712 : la dernière pièce retirée au clavier rend le focus à la zone de saisie. */
+  const focusMessageBox = useCallback(() => promptAreaRef.current?.focus(), []);
+
   const discardAttachment = useCallback(
     // Unconditional: the person asked for the chip to be gone, and nothing here is allowed to make
     // that wait on a round trip.
@@ -2005,6 +2008,7 @@ export function Composer({
             <AttachmentStrip
               files={files}
               images={images}
+              onEmptied={focusMessageBox}
               onRemove={discardAttachment}
             />
             {meetingSuggestion}
@@ -2124,6 +2128,7 @@ export function Composer({
             <AttachmentStrip
               files={files}
               images={images}
+              onEmptied={focusMessageBox}
               onRemove={discardAttachment}
             />
             {meetingSuggestion}

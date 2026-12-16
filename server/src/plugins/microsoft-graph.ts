@@ -678,7 +678,14 @@ async function graph(
   } = {},
 ): Promise<
   | { ok: true; response: Response; signal: AbortSignal }
-  | { ok: false; message: string; status?: number; signal?: AbortSignal }
+  | {
+      ok: false;
+      message: string;
+      status?: number;
+      signal?: AbortSignal;
+      /** #1706 : une écriture partie dont la réponse s'est perdue, ou en 5xx. */
+      ecriturePeutEtreFaite?: true;
+    }
 > {
   if (!connection.token) {
     return { ok: false, message: "No credential was available for this call." };
@@ -712,10 +719,20 @@ async function graph(
     return {
       ok: false,
       signal,
+      /*
+       * #1706 : une écriture lancée dont la réponse n'est pas arrivée. Graph a peut-être reçu la
+       * requête entière et écrit (une connexion coupée après l'envoi se lit ici aussi « could not be
+       * reached ») : la dire seulement injoignable faisait recommencer le collègue IA. Sa phrase
+       * tient sans le message du réseau, pour que la suite (`echecDEcriture`) reste dans les 400
+       * caractères que le registre garde (`mcp.call_failed`).
+       */
       message:
         error instanceof Error && error.name === "TimeoutError"
           ? "Microsoft 365 did not answer in time."
-          : `Microsoft 365 could not be reached${reseauDit(error)}`,
+          : options.write
+            ? "Microsoft 365 could not be reached, or the connection was lost before its answer."
+            : `Microsoft 365 could not be reached${reseauDit(error)}`,
+      ...(options.write ? { ecriturePeutEtreFaite: true as const } : {}),
     };
   }
   if (response.status >= 300 && response.status < 400) {
@@ -757,13 +774,22 @@ async function graph(
         : "";
     const code = codeCourt(body?.error?.code);
     const statut = code ? `${response.status}, ${code}` : `${response.status}`;
+    /*
+     * #1706 : une erreur 5xx ne dit pas que rien n'est écrit (un 504 est la réponse perdue d'un
+     * relais). Un 4xx, dont le 429, est un refus : rien n'est écrit. Pour une écriture en 5xx, la
+     * phrase de Graph n'est pas recopiée, comme pour Docs : longue, elle repoussait la suite
+     * (`echecDEcriture`) au-delà des 400 caractères que le registre garde (`mcp.call_failed`).
+     */
+    const peutEtreFaite = options.write === true && response.status >= 500;
     return {
       ok: false,
       status: response.status,
       signal,
-      message: detail
-        ? `Microsoft 365 refused this request (${statut}): ${detail}`
-        : `Microsoft 365 refused this request (${statut}).`,
+      message:
+        detail && !peutEtreFaite
+          ? `Microsoft 365 refused this request (${statut}): ${detail}`
+          : `Microsoft 365 refused this request (${statut}).`,
+      ...(peutEtreFaite ? { ecriturePeutEtreFaite: true as const } : {}),
     };
   }
   return { ok: true, response, signal };
@@ -816,6 +842,29 @@ async function draftUnconfirmed(response: Response) {
   return failure(
     "Microsoft 365 n’a pas confirmé l’enregistrement du brouillon. Vérifiez votre boîte avant de réessayer.",
   );
+}
+
+/**
+ * #1706 : ce qu'une écriture restée sans réponse (délai, connexion coupée, 5xx) ajoute au message,
+ * pour le collègue IA. Graph a peut-être écrit : le brouillon est peut-être enregistré, l'événement
+ * peut-être créé, et Outlook envoie l'invitation dès la création. Sans ces mots, le collègue IA
+ * recommençait, et faisait un second brouillon, ou une seconde invitation reçue par les invités.
+ */
+export const BROUILLON_PEUT_ETRE_ENREGISTRE =
+  "The draft may have been saved all the same. Do not create it again: ask the person to check their Outlook Drafts folder first.";
+export const EVENEMENT_PEUT_ETRE_CREE =
+  "The event may have been created all the same, and Outlook may already have sent the invitation to its attendees. Do not create it again: read the calendar over this time with list_events, and tell the person, before any new attempt.";
+
+/** L'échec d'une écriture de Graph, avec la suite à donner quand elle a peut-être eu lieu (#1706). */
+function echecDEcriture(
+  result: { message: string; ecriturePeutEtreFaite?: true },
+  suite: string,
+): McpCallResult {
+  if (!result.ecriturePeutEtreFaite) return failure(result.message);
+  const phrase = /[.!?]$/.test(result.message)
+    ? result.message
+    : `${result.message}.`;
+  return failure(`${phrase} ${suite}`);
 }
 
 type Recipient = { emailAddress?: { name?: string; address?: string } };
@@ -1336,7 +1385,40 @@ export async function readBeforeApproval(
       : toolName === "create_event"
         ? champsSansEchappement(args, ["subject", "location", "body"])
         : null;
+  // #1710 : chaque invité une fois sur la carte, comme dans la requête à Graph.
+  // Seulement une liste valide : une adresse fautive est refusée à sa place dans la liste du modèle.
+  const invites =
+    toolName === "create_event" &&
+    Array.isArray(args.attendees) &&
+    addresses(args.attendees, "attendees").ok
+      ? inviteesUneFois(args.attendees)
+      : null;
+  if (invites && invites.length !== (args.attendees as unknown[]).length)
+    return { args: { ...(ecrits ?? args), attendees: invites } };
   return ecrits ? { args: ecrits } : null;
+}
+
+/**
+ * Escouade (#1710) : une liste d'invités où chaque adresse ne vient qu'une fois, sous sa première
+ * graphie. Deux adresses sont la même quand elles ne diffèrent que par les majuscules ou les espaces
+ * autour : Exchange ne distingue pas les majuscules d'une adresse. Le collègue IA recopie ses invités
+ * d'une transcription, d'un courriel ou de `list_events`, et la même personne pouvait y venir deux
+ * fois : la carte la montrait deux fois, Graph la recevait deux fois, et le résultat la comptait deux
+ * fois. Seules les majuscules ASCII sont ramenées aux minuscules : `toLowerCase()` replierait le
+ * signe kelvin (U+212A), ohm (U+2126) ou angström (U+212B) sur une lettre ASCII, et fusionnerait
+ * deux adresses différentes. La partie locale d'une adresse peut, selon la RFC 5321 (§ 2.4),
+ * distinguer les majuscules ; Exchange ne le fait pas, et la carte montre la liste qui partira.
+ * N'est appelée que sur une liste qu'`addresses()` accepte.
+ */
+function inviteesUneFois<T>(list: readonly T[]): T[] {
+  const vues = new Set<string>();
+  return list.filter((entry) => {
+    if (typeof entry !== "string") return true;
+    const cle = entry.trim().replace(/[A-Z]/g, (c) => c.toLowerCase());
+    if (vues.has(cle)) return false;
+    vues.add(cle);
+    return true;
+  });
 }
 
 /** Les outils qui écrivent : une fois partie, leur requête va à son terme (#379). */
@@ -1499,7 +1581,8 @@ async function appeler(
           write: true,
         },
       );
-      if (!result.ok) return failure(result.message);
+      if (!result.ok)
+        return echecDEcriture(result, BROUILLON_PEUT_ETRE_ENREGISTRE);
       if (result.response.status !== 201)
         return draftUnconfirmed(result.response);
       const draft = await jsonApresEcriture<Message>(result.response);
@@ -1544,7 +1627,8 @@ async function appeler(
       },
       write: true,
     });
-    if (!result.ok) return failure(result.message);
+    if (!result.ok)
+      return echecDEcriture(result, BROUILLON_PEUT_ETRE_ENREGISTRE);
     if (result.response.status !== 201)
       return draftUnconfirmed(result.response);
     const draft = await jsonApresEcriture<Message>(result.response);
@@ -1718,6 +1802,8 @@ async function appeler(
     if (!span.ok) return failure(span.message);
     const people = addresses(args.attendees, "attendees");
     if (!people.ok) return failure(people.message);
+    // #1710 : chaque invité une fois, même si l'appel n'est pas passé par la carte.
+    people.list = inviteesUneFois(people.list);
     const teams = args.teams === true;
     const result = await graph(connection, "POST", "/me/events", {
       body: {
@@ -1740,7 +1826,7 @@ async function appeler(
       },
       write: true,
     });
-    if (!result.ok) return failure(result.message);
+    if (!result.ok) return echecDEcriture(result, EVENEMENT_PEUT_ETRE_CREE);
     // #1270. Graph confirme la création par 201. Une autre réponse après
     // le POST peut cacher une écriture. Ne pas inciter à la répéter.
     if (result.response.status !== 201) {

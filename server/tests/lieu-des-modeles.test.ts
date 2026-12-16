@@ -599,6 +599,22 @@ describe("loadConfig", () => {
     ).not.toThrow();
   });
 
+  // Escouade (#1064) : ce que dit le guide des administrateurs (« Régler la dictée », Voxtral).
+  test("avec l'exigence, la dictée chez Mistral passe à son adresse européenne, pas à sa mondiale", () => {
+    const base = {
+      ...deploiement,
+      ...EXIGE,
+      OPENAI_BASE_URL: ALBERT,
+      OPENAI_API_KEY: "cle",
+    };
+    expect(() => loadConfig({ ...base, ...dictee(MISTRAL_UE) })).not.toThrow();
+    expect(() =>
+      loadConfig({ ...base, ...dictee("https://api.mistral.ai/v1") }),
+    ).toThrow(
+      "- TRANSCRIPTION_BASE_URL nomme api.mistral.ai, dont Escouade ne connaît pas le lieu de service.",
+    );
+  });
+
   test("avec l'exigence, Albert et une adresse locale déclarée démarrent", () => {
     expect(() =>
       loadConfig({

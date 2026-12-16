@@ -157,6 +157,12 @@ conversation donne accès à ses commandes. Vos messages apparaissent dans une b
 en tête-à-tête comme en groupe. Sur un grand écran, la réponse reste dans une colonne
 d'environ 72 caractères par ligne. Sur téléphone, elle s'adapte à la largeur disponible.
 
+**Retirer une pièce jointe au clavier** (#1712). Chaque pièce jointe au-dessus du champ
+**Message** porte un bouton **Retirer** suivi de son nom. Atteignez-le avec Tab, puis appuyez sur
+Entrée ou Espace : la pièce est retirée, et le focus passe au bouton **Retirer** de la pièce
+suivante, ou de la précédente s'il n'y en a pas après. Après la dernière, il revient dans le champ
+**Message**.
+
 Dans le fil, **Commande réussie** résume un long résultat technique. Choisissez **Détails**
 pour lire la commande et son résultat sans la relancer. Si seule la fin est disponible,
 Escouade vous le signale. Lisez le bilan du collègue IA pour vérifier les documents produits.
@@ -1426,7 +1432,9 @@ ligne : un lieu qui contient « · » ou ressemble à une liste d'invités se li
 conversation antérieure à cette version montre la réponse de l'agenda telle quelle, en anglais.
 L'étape **Voir vos agendas** liste vos agendas avec ce que le collègue IA peut y faire : lecture
 et écriture, lecture seule, ou disponibilités seules. Une demande mal formée du collègue IA, par
-exemple un agenda que vous n'avez pas, se lit aussi en français (#1614).
+exemple un agenda que vous n'avez pas, se lit aussi en français (#1614). Le collègue IA lit
+l'objet, le lieu et les notes d'un événement tels que leur auteur les a écrits, crochets et barres
+obliques compris : il ne recopie plus de barres obliques en double dans sa réponse (#1632).
 
 Si vous voyez seulement les disponibilités de l'agenda d'un collègue ou d'une salle,
 le collègue IA n'en lit que les heures occupées, jamais l'objet ni les participants.
@@ -3435,6 +3443,14 @@ connexion est refusée ; déconnectez son compte, puis connectez de nouveau Docs
   de tableau ou un titre n'est pas coupé. Le collègue IA sait combien de caractères il a lus et s'il
   reste une suite. Pour un long document, demandez « Lisez la Note de cadrage en entier, jusqu'au
   relevé des décisions. »
+- **Lecture refusée** (#1707) : quand Docs refuse de donner le texte d'un document, le collègue IA
+  vérifie pourquoi avant de vous répondre. Si le document est dans votre corbeille de Docs, il vous
+  le dit, avec la date de suppression : restaurez-le depuis la corbeille de Docs pour qu'il le lise.
+  Il ne cherche pas de copie et ne le recrée pas. Si vous pouvez ouvrir le document mais que votre
+  instance de Docs ne permet pas encore à Escouade d'en lire le contenu, il vous le dit aussi :
+  vos droits n'y sont pour rien, et seul l'administrateur de Docs peut l'ouvrir, pour tous les
+  documents (voir « Brancher Docs » dans le guide des administrateurs). Sinon, vérifiez vos droits
+  sur le document dans Docs, ou demandez à la personne qui l'a créé de vous le partager.
 - **Longues listes** (#1539) : une liste de Docs se lit par pages de 25 documents. Quand elle en
   compte davantage, le collègue IA sait qu'il n'en a lu qu'une partie et lit la page suivante, sans
   conclure qu'un document manque. Docs range les sous-pages de la plus ancienne à la plus récente :
@@ -3740,6 +3756,10 @@ demander votre accord, y compris dans une tâche programmée. Voir le
   l'étape **Enregistrer un brouillon** dans la conversation : elle dit que le brouillon ou le
   brouillon de réponse est dans vos brouillons Outlook, donne le lien pour l'ouvrir, et rappelle
   que rien n'est envoyé (#1543).
+  Si Microsoft 365 coupe la connexion, ne répond pas à temps ou répond par une panne (5xx) pendant
+  l'enregistrement, le brouillon a peut-être été enregistré quand même. Le collègue IA ne le
+  refait pas : il vous demande de regarder d'abord dans vos Brouillons Outlook (#1706). Un refus de
+  Microsoft 365 (droits, trop de demandes, connexion expirée) n'enregistre rien.
 - **Agenda**. Le collègue IA lit votre agenda et propose des créneaux libres pour vous et vos
   collègues. Si Microsoft 365 refuse l’accès à la liste de vos rendez-vous ou si sa lecture
   dépasse 30 secondes, les créneaux restent à vérifier. Pour organiser votre semaine, le
@@ -3764,11 +3784,16 @@ demander votre accord, y compris dans une tâche programmée. Voir le
   Avant chaque création, la carte **Créer un événement sur Microsoft 365** vous demande
   votre accord. Vérifiez l'objet et les adresses des invités. **Outlook envoie l'invitation dès la
   création de l'événement.** Si la carte indique **Invités** puis **Aucun**, Outlook ajoute seulement
-  l'événement à votre agenda.
+  l'événement à votre agenda. Une adresse que le collègue IA a écrite deux fois, même avec d'autres
+  majuscules, n'apparaît qu'une fois sur la carte, sous sa première forme : chaque invité ne reçoit
+  qu'une invitation.
 
   **Si le réseau se coupe**, vérifiez votre agenda au retour de la connexion. Un accord
   déjà transmis a pu créer le rendez-vous et envoyer les invitations. Si l'événement existe,
   ne le recréez pas. En cas de doute, vérifiez le résultat dans Outlook avant toute reprise.
+  De même quand Microsoft 365 coupe la connexion, ne répond pas à temps ou répond par une panne
+  (5xx) pendant la création : le collègue IA ne recrée pas l'événement, il relit votre agenda sur
+  ce créneau et vous dit que l'invitation est peut-être partie (#1706).
 
   Quand la carte signale que vous êtes hors ligne, votre choix ne part pas à la reconnexion.
   Si l'événement reste à créer et que votre décision est toujours attendue, relisez le créneau

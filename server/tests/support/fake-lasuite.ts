@@ -49,6 +49,14 @@ export type FakeDocument = {
    * défaut. Un enfant hérite de celui de son parent quand le sien n'est pas donné.
    */
   linkReach?: "restricted" | "authenticated" | "public";
+  /**
+   * Escouade (#1707) : mis à la corbeille de Docs à cette date. Comme Docs v6.1.1, un document dont
+   * un ancêtre est à la corbeille l'est aussi (`ancestors_deleted_at`). Il sort des listes ; son
+   * propriétaire (celui du document ou d'un ancêtre) le voit encore par `retrieve`, avec
+   * `deleted_at`, mais ne le lit pas (`formatted_content` et `children_list` : 403) ; pour toute
+   * autre personne, il n'existe plus (404).
+   */
+  deletedAt?: string;
 };
 
 export type DocsRequest = {
@@ -119,6 +127,12 @@ export function startFakeLaSuite(input: {
   const renamed: RenamedDocument[] = [];
   /** #637 : `partial_update` dans les actions de `EXTERNAL_API`. */
   let partialUpdateOpen = true;
+  /**
+   * #1707 : `formatted_content` dans les actions de `EXTERNAL_API`. Absente des actions par défaut de
+   * Docs v6.1.1 : l'exploitant l'ajoute (guide). Fermée, la lecture est refusée (403) avant de
+   * chercher le document (`ResourceServerClientPermission.has_permission`).
+   */
+  let formattedContentOpen = true;
   /** #637 : quand vrai, un renommage est appliqué mais reçoit une réponse qui n'est pas du JSON. */
   let renameAnswerUnreadable = false;
   /** Revue de la PR 644 : quand un statut est posé, chaque renommage est refusé par lui. */
@@ -304,6 +318,26 @@ export function startFakeLaSuite(input: {
         document.readers.includes(owner);
       const canEdit = (document: FakeDocument) =>
         document.editors.includes(owner);
+      /** #1707 : le document et ses ancêtres, du document à la racine. */
+      const lineageOf = (document: FakeDocument) => {
+        const lineage: FakeDocument[] = [];
+        for (
+          let current: FakeDocument | undefined = document;
+          current;
+          current = current.parentId
+            ? documents.get(current.parentId)
+            : undefined
+        )
+          lineage.push(current);
+        return lineage;
+      };
+      /** #1707 : `ancestors_deleted_at`, la date du plus proche à la corbeille, ou null. */
+      const deletedAtOf = (document: FakeDocument) =>
+        lineageOf(document).find((ancestor) => ancestor.deletedAt)?.deletedAt ??
+        null;
+      /** #1707 : propriétaire du document ou d'un ancêtre (`OWNER in user_roles`). */
+      const ownsTree = (document: FakeDocument) =>
+        lineageOf(document).some((ancestor) => ancestor.readers[0] === owner);
 
       // GET /documents/
       if (
@@ -317,7 +351,7 @@ export function startFakeLaSuite(input: {
         // sous-page dont la personne ne lit pas le parent (`depth` le dit).
         const visible = [...documents.values()]
           .filter((document) => {
-            if (!canRead(document)) return false;
+            if (!canRead(document) || deletedAtOf(document)) return false;
             const parent = document.parentId
               ? documents.get(document.parentId)
               : undefined;
@@ -498,7 +532,8 @@ export function startFakeLaSuite(input: {
         UUID.test(segments[1] ?? "")
       ) {
         const document = documents.get(segments[1] ?? "");
-        if (!document) {
+        // #1707 : à la corbeille, il n'existe plus que pour son propriétaire (`DocumentPermission`).
+        if (!document || (deletedAtOf(document) && !ownsTree(document))) {
           return json(404, { detail: "No Document matches the given query." });
         }
         if (!canRead(document)) {
@@ -506,20 +541,14 @@ export function startFakeLaSuite(input: {
             detail: "You do not have permission to perform this action.",
           });
         }
-        const lineage: FakeDocument[] = [];
-        for (
-          let current: FakeDocument | undefined = document;
-          current;
-          current = current.parentId
-            ? documents.get(current.parentId)
-            : undefined
-        )
-          lineage.push(current);
+        const lineage = lineageOf(document);
         const reach =
           lineage.find((ancestor) => ancestor.linkReach)?.linkReach ??
           "restricted";
         return json(200, {
           ...summary(document),
+          // #1707 : comme le `DocumentSerializer`, la date de corbeille du document ou d'un ancêtre.
+          deleted_at: deletedAtOf(document),
           user_role: roleOf(document, owner),
           link_reach: document.linkReach ?? "restricted",
           computed_link_reach: reach,
@@ -609,11 +638,18 @@ export function startFakeLaSuite(input: {
         segments[0] === "documents" &&
         UUID.test(segments[1] ?? "")
       ) {
+        // #1707 : une action absente de `EXTERNAL_API` est refusée avant de chercher le document.
+        if (segments[2] === "formatted-content" && !formattedContentOpen) {
+          return json(403, {
+            detail: "You do not have permission to perform this action.",
+          });
+        }
         const document = documents.get(segments[1] ?? "");
-        if (!document) {
+        if (!document || (deletedAtOf(document) && !ownsTree(document))) {
           return json(404, { detail: "No Document matches the given query." });
         }
-        if (!canRead(document)) {
+        // #1707 : à la corbeille, son propriétaire ne le lit pas (`can_get` faux).
+        if (!canRead(document) || deletedAtOf(document)) {
           return json(403, {
             detail: "You do not have permission to perform this action.",
           });
@@ -633,7 +669,10 @@ export function startFakeLaSuite(input: {
         if (segments[2] === "children") {
           return page(
             [...documents.values()].filter(
-              (child) => child.parentId === document.id && canRead(child),
+              (child) =>
+                child.parentId === document.id &&
+                canRead(child) &&
+                !child.deletedAt,
             ),
             url,
           );
@@ -751,6 +790,10 @@ export function startFakeLaSuite(input: {
     /** #1413 : chaque liste répond par ce statut, ou normalement avec null. */
     setListFailure(status: number | null) {
       listFailure = status;
+    },
+    /** #1707 : `formatted_content` présente ou non dans les actions de `EXTERNAL_API`. */
+    setFormattedContentOpen(open: boolean) {
+      formattedContentOpen = open;
     },
     setPartialUpdateOpen(open: boolean) {
       partialUpdateOpen = open;

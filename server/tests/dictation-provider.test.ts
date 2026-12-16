@@ -114,3 +114,49 @@ test("malformed success is a visible failure", async () => {
     ),
   ).rejects.toThrow("invalid response");
 });
+
+/*
+ * Escouade (#1064) : Voxtral chez Mistral, à son adresse européenne, et Whisper chez Albert
+ * répondent chacun sous la forme que dit sa documentation (référence de `/v1/audio/transcriptions`,
+ * lue le 16 décembre 2026). L'adaptateur appelle la bonne adresse et n'en lit que `text`.
+ */
+test("reads the documented answers of Voxtral at Mistral and Whisper at Albert", async () => {
+  const answers = [
+    [
+      "https://api.eu.mistral.ai/v1",
+      {
+        model: "voxtral-mini-2507",
+        text: " Bonjour. ",
+        language: "fr",
+        segments: [],
+        usage: {
+          prompt_audio_seconds: 3,
+          prompt_tokens: 40,
+          completion_tokens: 3,
+          total_tokens: 43,
+        },
+      },
+    ],
+    [
+      "https://albert.api.etalab.gouv.fr/v1",
+      { id: "transcription-1", text: " Bonjour. ", model: "whisper-large-v3" },
+    ],
+  ] as const;
+  for (const [baseUrl, answer] of answers) {
+    const urls: string[] = [];
+    const provider = createTranscriptionProvider(
+      { provider: "openai-compatible", baseUrl, model: "speech-model" },
+      async (url) => {
+        urls.push(url);
+        return Response.json(answer);
+      },
+    );
+    expect(
+      await provider.transcribe(
+        new File(["audio"], "recording.webm"),
+        new AbortController().signal,
+      ),
+    ).toBe("Bonjour.");
+    expect(urls).toEqual([`${baseUrl}/audio/transcriptions`]);
+  }
+});
