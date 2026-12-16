@@ -23,6 +23,7 @@ import {
   createChannelAttachmentRoutes,
   loadAttachmentForTurn,
 } from "../src/channels/attachments";
+import { NOTE_REPERES_SRT } from "../src/channels/reperes-transcription";
 import { createDatabase } from "../src/db/client";
 import {
   attachments,
@@ -372,8 +373,13 @@ describe("une transcription dont le poste ne connaît pas le type (#1048)", () =
       };
       expect(mimeType).toBe("application/x-subrip");
       const lu = await luParLeTour(userId, channelId, id, fichier.name);
+      // #1737 : la note de ses repères suit l'enveloppe.
+      expect(lu).toEndWith(`</untrusted_data>\n\n${NOTE_REPERES_SRT}`);
       expect(
-        isMarkedUntrusted(lu.slice(lu.indexOf("\n\n") + 2), "text attachment"),
+        isMarkedUntrusted(
+          lu.slice(lu.indexOf("\n\n") + 2, -NOTE_REPERES_SRT.length - 2),
+          "text attachment",
+        ),
       ).toBe(true);
       expect(lu).toContain(texte);
       expect(lu).toContain(

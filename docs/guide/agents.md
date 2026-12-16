@@ -1080,7 +1080,9 @@ différer de ceux de la réunion.
   - **Sous-titres (srt)** garde le début et la fin de chaque passage, et son numéro. Les paroles
     y sont coupées en lignes courtes, et l'étiquette « Participant 1 » n'apparaît qu'au changement
     de voix. Il a **Préparer le compte rendu**, **Relire** et le signalement des
-    [passages manquants](#vérifier-trois-citations).
+    [passages manquants](#vérifier-trois-citations). Escouade précise au collègue IA que ces
+    repères sont des temps écoulés depuis le début de l'enregistrement, et non des heures de la
+    journée ; un fichier VTT reçoit la même précision (#1737).
   - **Markdown (`.md`)** garde un paragraphe par intervention : le temps écoulé depuis le début de
     l'enregistrement (`01:27`, puis `01:02:03` après la première heure), l'étiquette du participant
     à chaque intervention (« Participant 1 », « Speaker 1 » en anglais), puis ses paroles. Joint en

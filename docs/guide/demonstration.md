@@ -258,5 +258,7 @@ général lit lui-même (`server/tests/citation-assistant-general.test.ts`,
 `server/tests/methodes-travail-courant.test.ts`), l'application Données ouvertes et sa ligne
 « Source : » (`server/tests/donnees-ouvertes.test.ts`), la transcription jointe et le premier
 brouillon sans outil (`server/tests/attachment-mime.test.ts`, `server/tests/first-minutes.test.ts`,
-`server/tests/trous-transcription.test.ts`). Ils ne disent rien de ce que répond un modèle réel :
+`server/tests/trous-transcription.test.ts`), et la note qui dit au modèle que les repères de
+`littoral.vtt` sont des temps écoulés, pas des heures (`server/tests/reperes-transcription.test.ts`).
+Ils ne disent rien de ce que répond un modèle réel :
 seul le rejeu sur une instance le dit.
