@@ -870,10 +870,12 @@ function preferencesOuvrent(
 }
 
 /**
- * Des réglages de l'équipe qui ouvrent : la relecture automatique plus imposée, les règles
- * personnelles rendues aux membres (leurs autorisations reprennent effet), le plafond des commandes
- * relevé, une catégorie rouverte. Une catégorie que l'administrateur n'a pas réglée vaut
- * « Demander à chaque fois » (`DEFAULT_ACTION_KIND_POLICY`, #177).
+ * Des réglages de l'équipe qui ouvrent : la relecture automatique plus imposée, le plafond des
+ * commandes relevé, une catégorie rouverte, et les règles personnelles des membres, rendues comme
+ * coupées. Rendues, leurs autorisations reprennent effet ; coupées, leurs retenues tombent aussi
+ * (« Demander », « Vous laisser la main », « Agir si c'est déjà autorisé »), que `decideLayers`
+ * (./policy) écarte avec elles. Une catégorie que l'administrateur n'a pas réglée vaut « Demander à
+ * chaque fois » (`DEFAULT_ACTION_KIND_POLICY`, #177).
  */
 function reglagesDEquipeOuvrent(
   avant: ApprovalTeamSettings,
@@ -892,7 +894,7 @@ function reglagesDEquipeOuvrent(
   ]);
   return (
     (avant.enforceAutoReview && !apres.enforceAutoReview) ||
-    (!avant.customRulesEnabled && apres.customRulesEnabled) ||
+    avant.customRulesEnabled !== apres.customRulesEnabled ||
     RANG_DES_COMMANDES[apres.hostCommandsCap] <
       RANG_DES_COMMANDES[avant.hostCommandsCap] ||
     [...categories].some((kind) => !(rang(apres, kind) >= rang(avant, kind)))
@@ -1032,9 +1034,10 @@ function createPolicyStore(
     },
     teamSettings: () => teamSettings(),
     /*
-     * Escouade (#909, dixième lot) : rouvrir une catégorie, rendre aux membres leurs règles, relever le
-     * plafond des commandes ou ne plus imposer la relecture automatique ouvre, et s'écrit avec sa
-     * ligne, avec tout ce que le même enregistrement ferme ; ne faire que fermer est un geste d'arrêt.
+     * Escouade (#909, dixième lot) : rouvrir une catégorie, rendre ou couper les règles personnelles
+     * des membres, relever le plafond des commandes ou ne plus imposer la relecture automatique
+     * ouvre, et s'écrit avec sa ligne, avec tout ce que le même enregistrement ferme ; ne faire que
+     * fermer est un geste d'arrêt.
      */
     async setTeamSettings(by, input) {
       const fait = await database.transaction(async (tx) => {
@@ -1388,9 +1391,11 @@ function createPolicyStore(
         withdrawn.push(request.id);
         /*
          * Escouade (#909, dixième lot) : retirer une demande n'exécute rien, c'est un geste d'arrêt.
-         * Sa ligne s'écrit au mieux : registre en panne, le changement qui l'a retirée (la vigilance
-         * relâchée, une règle qui autorise) a déjà la sienne, et la demande reste retirée. Avant,
-         * la route répondait 500 pour un changement fait.
+         * Sa ligne s'écrit au mieux, au journal seulement quand elle manque, sans compte : registre
+         * en panne, la demande reste retirée. Après un changement (la vigilance relâchée, une règle
+         * qui autorise), celui-ci a sa propre ligne ; avant, la route répondait 500 pour un
+         * changement fait. Le retrait des demandes d'un sous-agent qui rend son action n'a que
+         * celle-ci.
          */
         await auMieux(audit, "approval-audit-write-failed", {
           eventType: "approval.withdrawn",

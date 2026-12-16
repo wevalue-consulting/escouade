@@ -5,13 +5,13 @@
  *
  * - **Changements**, écrits dans leur transaction, 503 `audit.write_failed` si le registre refuse, et
  *   rien n'est fait : un réglage qui ouvre (relâcher la vigilance, couper la relecture automatique,
- *   autoriser les commandes de l'ordinateur, rouvrir une catégorie, rendre aux membres leurs règles
- *   personnelles), entier avec ce qu'il ferme en même temps ; poser une règle, personnelle ou
- *   d'équipe ; la modifier, sauf quand elle ne fait que se resserrer ; révoquer une règle d'équipe
- *   qui demande, laisse la main ou n'autorise que ce qui est demandé (elle retenait une action) ;
- *   enregistrer des règles d'équipe depuis une phrase (`/batch`) ; enregistrer ou retirer les
- *   consignes de la relecture automatique. Ces deux dernières routes étaient déjà dans leur
- *   transaction, mais répondaient 500.
+ *   autoriser les commandes de l'ordinateur, rouvrir une catégorie, rendre ou couper les règles
+ *   personnelles des membres : coupées, leurs retenues tombent aussi), entier avec ce qu'il ferme en
+ *   même temps ; poser une règle, personnelle ou d'équipe ; la modifier, sauf quand elle ne fait que
+ *   se resserrer ; révoquer une règle d'équipe qui demande, laisse la main ou n'autorise que ce qui
+ *   est demandé (elle retenait une action) ; enregistrer des règles d'équipe depuis une phrase
+ *   (`/batch`) ; enregistrer ou retirer les consignes de la relecture automatique. Ces deux dernières
+ *   routes étaient déjà dans leur transaction, mais répondaient 500.
  * - **Gestes d'arrêt**, faits même registre en panne, leur ligne au mieux
  *   (`approval-audit-write-failed`), comptée dans la réponse (`notRecorded`) : un réglage qui ne fait
  *   que fermer, resserrer une règle sans rien changer d'autre, révoquer une règle d'équipe qui
@@ -629,6 +629,19 @@ describe("les réglages de l'équipe (#909, dixième lot)", () => {
     expect((await reglagesDEquipe())?.customRulesEnabled).toBe(false);
   });
 
+  test("couper les règles personnelles des membres, registre en panne : 503, et elles restent", async () => {
+    // Coupées, leurs retenues tombent avec leurs autorisations : « Demander », « Vous laisser la
+    // main ». Couper ouvre donc aussi.
+    await poserReglagesDEquipe({
+      enforceAutoReview: false,
+      customRulesEnabled: true,
+      hostCommandsCap: "ask",
+      actionKinds: {},
+    });
+    await refusee((await changer({ customRulesEnabled: false })).resultat);
+    expect((await reglagesDEquipe())?.customRulesEnabled).toBe(true);
+  });
+
   test("rouvrir une catégorie (« Demander » par défaut → « Les membres choisissent »), registre en panne : 503", async () => {
     await poserReglagesDEquipe({
       enforceAutoReview: false,
@@ -673,7 +686,6 @@ describe("les réglages de l'équipe (#909, dixième lot)", () => {
     });
     const { resultat: reponse, lignes } = await changer({
       enforceAutoReview: true,
-      customRulesEnabled: false,
       hostCommandsCap: "never",
       actionKinds: { sending: "hand_off", deleting: "ask" },
     });
@@ -681,14 +693,14 @@ describe("les réglages de l'équipe (#909, dixième lot)", () => {
     expect(reponse.status).toBe(200);
     expect(await reponse.json()).toMatchObject({
       enforceAutoReview: true,
-      customRulesEnabled: false,
+      customRulesEnabled: true,
       hostCommandsCap: "never",
       actionKinds: { sending: "hand_off", deleting: "ask" },
       notRecorded: 1,
     });
     expect(await reglagesDEquipe()).toMatchObject({
       enforceAutoReview: true,
-      customRulesEnabled: false,
+      customRulesEnabled: true,
       hostCommandsCap: "never",
       actionKinds: { sending: "hand_off", deleting: "ask" },
     });

@@ -3890,8 +3890,11 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     il affiche « Impossible de changer la main. Vérifiez la connexion et réessayez. » ;
   - les validations (#909, dixième lot) : relâcher ses propres réglages (couper la vigilance
     renforcée ou la relecture automatique, laisser passer davantage de commandes de son
-    ordinateur), rouvrir un réglage de l'équipe (une catégorie d'action, les règles personnelles des
-    membres, la relecture automatique qui n'est plus imposée, le plafond des commandes relevé),
+    ordinateur), rouvrir un réglage de l'équipe (une catégorie d'action, la relecture automatique
+    qui n'est plus imposée, le plafond des commandes relevé), rendre ou couper les règles
+    personnelles des membres (rendues, leurs autorisations reprennent effet ; coupées, leurs règles
+    « Demander », « Vous laisser la main » et « Agir si c'est déjà autorisé » ne retiennent plus
+    rien),
     poser une règle, personnelle ou d'équipe, quelle qu'elle soit, la modifier, révoquer une règle
     d'équipe qui demande, laisse la main ou n'autorise que ce qui est demandé : elle retenait une
     action (`approval.settings_changed`, `approval.rule_changed`). Un enregistrement qui ouvre et
@@ -3954,9 +3957,8 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   cette ligne défaisait la suppression, qui répondait `500`.
   Sur les validations (#909, dixième lot), un réglage qui ne fait que fermer (activer la vigilance
   ou la relecture automatique, faire demander davantage de commandes de l'ordinateur, fermer une
-  catégorie, couper les règles personnelles des membres, imposer la relecture automatique),
-  resserrer une règle sans rien changer d'autre (« Autoriser » vers « Demander », par exemple),
-  révoquer une règle d'équipe qui autorise et retirer un accord donné pour une conversation se font
+  catégorie, imposer la relecture automatique), resserrer une règle sans rien changer d'autre
+  (« Autoriser » vers « Demander », par exemple), révoquer une règle d'équipe qui autorise et retirer un accord donné pour une conversation se font
   même registre en panne. La réponse compte la ligne manquée (`notRecorded`), que l'écran
   n'affiche pas encore, et elle part au journal (`approval-audit-write-failed`). Une règle modifiée
   qui change aussi ce qu'elle vise est un changement : comparer deux motifs pourrait se tromper, et

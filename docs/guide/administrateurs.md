@@ -3011,10 +3011,11 @@ demande** ou à son expiration, dix minutes après ; ou la personne garde la mai
 tapé ; l'écran affiche « Impossible de changer la main » sans dire pourquoi, et le refus d'un
 secret s'affiche en anglais), et, sur **Administration → Validations** comme dans **Paramètres →
 Validations**, relâcher un réglage (couper la vigilance renforcée ou la relecture automatique,
-rouvrir une catégorie, rendre aux membres leurs règles personnelles), poser une règle, la
-modifier, révoquer une règle de l'équipe qui demande ou laisse la main, enregistrer des règles
-depuis une phrase ou les consignes de la relecture automatique (#909 : rien ne change, et un
-enregistrement qui ferme et ouvre à la fois n'est pas fait du tout).
+rouvrir une catégorie, rendre ou couper les règles personnelles des membres : coupées, celles qui
+demandaient ou laissaient la main ne retiennent plus rien), poser une règle, la modifier, révoquer
+une règle de l'équipe qui demande, laisse la main ou n'agit que si c'est déjà autorisé, enregistrer
+des règles depuis une phrase ou les consignes de la relecture automatique (#909 : rien ne change,
+et un enregistrement qui ferme et ouvre à la fois n'est pas fait du tout).
 La personne lit « Ce changement n'a pas été fait : le registre d'audit n'a pas pu l'inscrire.
 Réessayez dans un instant, ou prévenez un administrateur si cela se reproduit. », et le journal du
 serveur porte `changement-refuse-sans-trace`. Une demande de connexion à un site n'est pas ouverte

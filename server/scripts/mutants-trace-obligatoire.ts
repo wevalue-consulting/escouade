@@ -92,14 +92,14 @@
  *   registre, répond 503 ; supprimer un collègue IA installé par une fiche révoque ses règles même
  *   registre en panne, leur ligne au mieux sur un point de sauvegarde.
  * - **validations** (#909, dixième lot) : relâcher un réglage de la personne ou de l'équipe (un
- *   champ qui ouvre suffit, avec ce qu'il ferme en même temps), poser une règle, la modifier,
- *   révoquer une règle d'équipe qui demande, laisse la main ou n'autorise que ce qui est demandé
- *   sont des changements, écrits avec leur trace sur leur transaction, et un refus du registre
- *   répond 503, l'interrupteur de la vigilance compris ; ne faire que fermer un réglage, resserrer
- *   une règle sans changer ce qu'elle vise, révoquer une règle d'équipe qui autorise et retirer un
- *   accord donné pour une conversation sont des gestes d'arrêt, leur ligne manquée comptée ; une
- *   demande retirée garde sa ligne au mieux ; les règles d'équipe depuis une phrase et les consignes
- *   de la relecture répondent 503.
+ *   champ qui ouvre suffit, avec ce qu'il ferme en même temps ; rendre comme couper les règles
+ *   personnelles des membres ouvre), poser une règle, la modifier, révoquer une règle d'équipe qui
+ *   demande, laisse la main ou n'autorise que ce qui est demandé sont des changements, écrits avec
+ *   leur trace sur leur transaction, et un refus du registre répond 503, l'interrupteur de la
+ *   vigilance compris ; ne faire que fermer un réglage, resserrer une règle sans changer ce qu'elle
+ *   vise, révoquer une règle d'équipe qui autorise et retirer un accord donné pour une conversation
+ *   sont des gestes d'arrêt, leur ligne manquée comptée ; une demande retirée garde sa ligne au
+ *   mieux ; les règles d'équipe depuis une phrase et les consignes de la relecture répondent 503.
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-trace-obligatoire.ts        # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-trace-obligatoire.ts 1 4    # seulement ces numéros
@@ -2168,10 +2168,10 @@ const MUTANTS: Mutant[] = [
     suites: [VALIDATIONS_TESTS],
   },
   {
-    name: "rendre aux membres leurs règles personnelles se lit à l'envers",
+    name: "rendre aux membres leurs règles personnelles n'ouvre plus rien",
     group: "validations",
     file: VALIDATIONS,
-    from: "    (!avant.customRulesEnabled && apres.customRulesEnabled) ||",
+    from: "    avant.customRulesEnabled !== apres.customRulesEnabled ||",
     to: "    (avant.customRulesEnabled && !apres.customRulesEnabled) ||",
     suites: [VALIDATIONS_TESTS],
   },
@@ -2349,6 +2349,39 @@ const MUTANTS: Mutant[] = [
     file: ROUTES_DES_VALIDATIONS,
     from: '    const fait = await service.revokeTeamRule(\n      context.var.actor.id,\n      context.req.param("id"),\n    );\n    return context.json({ revoked: true, ...fait });',
     to: '    await service.revokeTeamRule(\n      context.var.actor.id,\n      context.req.param("id"),\n    );\n    return context.json({ revoked: true });',
+    suites: [VALIDATIONS_TESTS],
+  },
+  // Suites de la revue de la PR 1734 : 262 et suivants.
+  {
+    name: "couper les règles personnelles des membres n'ouvre plus rien, leurs retenues tombent sans ligne",
+    group: "validations",
+    file: VALIDATIONS,
+    from: "    avant.customRulesEnabled !== apres.customRulesEnabled ||",
+    to: "    (!avant.customRulesEnabled && apres.customRulesEnabled) ||",
+    suites: [VALIDATIONS_TESTS],
+  },
+  {
+    name: "ne faire que fermer les réglages de l'équipe s'écrit en strict, et échoue registre en panne",
+    group: "validations",
+    file: VALIDATIONS,
+    from: "        const ouvre = reglagesDEquipeOuvrent(current, next);\n        if (ouvre) await inscrire(tx, event);",
+    to: "        const ouvre = reglagesDEquipeOuvrent(current, next);\n        await inscrire(tx, event);",
+    suites: [VALIDATIONS_TESTS],
+  },
+  {
+    name: "modifier une règle personnelle s'écrit sans sa ligne",
+    group: "validations",
+    file: VALIDATIONS,
+    from: '          payload: { change: "updated", layer: "personal", changed: input },\n        };\n        const arret = regleResserree(current, row);\n        if (!arret) await inscrire(tx, event);',
+    to: '          payload: { change: "updated", layer: "personal", changed: input },\n        };\n        const arret = regleResserree(current, row);',
+    suites: [VALIDATIONS_TESTS],
+  },
+  {
+    name: "resserrer une règle d'équipe s'écrit en strict, et échoue registre en panne",
+    group: "validations",
+    file: VALIDATIONS,
+    from: "            after: await teamRuleRows(executor),\n          },\n        };\n        const arret = regleResserree(current, row);\n        if (!arret) await inscrire(tx, event);",
+    to: "            after: await teamRuleRows(executor),\n          },\n        };\n        const arret = regleResserree(current, row);\n        await inscrire(tx, event);",
     suites: [VALIDATIONS_TESTS],
   },
 ];
