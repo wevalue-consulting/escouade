@@ -735,7 +735,7 @@ const MUTANTS: Mutant[] = [
     name: "un maximum de dates calculé par data.gouv.fr se lit « aucune valeur » (#1678)",
     group: "forme",
     file: OUTILS,
-    from: '      if (typeof texte === "string" && cellule(texte))\n        groupes.set(cle, { cle, n: 0, somme: 0, texte: cellule(texte) });\n',
+    from: "        if (cellule(texte))\n          groupes.set(cle, { cle, n: 0, somme: 0, texte: cellule(texte) });\n",
     to: "",
     suites: [APPLICATION],
   },
@@ -761,6 +761,14 @@ const MUTANTS: Mutant[] = [
     file: OUTILS,
     from: "texte: cellule(texte) });",
     to: "texte });",
+    suites: [APPLICATION],
+  },
+  {
+    name: "un minimum de texte qui ressemble à un nombre (« 01003 ») se lit comme un nombre (#1678)",
+    group: "forme",
+    file: OUTILS,
+    from: '      if (typeof texte === "string") {\n',
+    to: '      if (typeof texte === "string" && enNombre(texte) === null) {\n',
     suites: [APPLICATION],
   },
 ];

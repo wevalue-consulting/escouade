@@ -1673,6 +1673,8 @@ function valeurEcrite(valeur: number | string): string {
 /**
  * Le plus grand résultat d'abord. Une colonne n'a qu'un type : des nombres entre eux, ou des dates et
  * des textes entre eux, rangés par leurs caractères (une date AAAA-MM-JJ s'y range dans le temps).
+ * Ce n'est pas la collation de PostgreSQL, qui a choisi chaque valeur : seul l'ordre des groupes
+ * s'en ressent (« Évreux » passe après « Zutzendorf »), jamais leur valeur.
  */
 function plusGrandeDAbord(a: number | string, b: number | string): number {
   if (typeof a === "number" && typeof b === "number") return b - a;
@@ -1882,15 +1884,17 @@ async function compterTableau(
     for (const brut of calculees) {
       const l = objet(brut);
       const cle = groupe ? cleDuGroupe(l[groupe]) : "";
-      const v = enNombre(l[nomCalcule]);
-      if (v !== null) {
-        groupes.set(cle, { cle, n: 0, somme: 0, valeur: v });
+      // #1678 : le minimum ou le maximum d'une date ou d'un texte est une valeur, pas « aucune ».
+      // data.gouv.fr rend une colonne de nombres en nombres JSON : une chaîne est un texte, gardé tel
+      // qu'écrit (« 01003 », un code commune, n'est pas 1 003).
+      const texte = calcul === "min" || calcul === "max" ? l[nomCalcule] : null;
+      if (typeof texte === "string") {
+        if (cellule(texte))
+          groupes.set(cle, { cle, n: 0, somme: 0, texte: cellule(texte) });
         continue;
       }
-      // #1678 : le minimum ou le maximum d'une date ou d'un texte est une valeur, pas « aucune ».
-      const texte = calcul === "min" || calcul === "max" ? l[nomCalcule] : null;
-      if (typeof texte === "string" && cellule(texte))
-        groupes.set(cle, { cle, n: 0, somme: 0, texte: cellule(texte) });
+      const v = enNombre(l[nomCalcule]);
+      if (v !== null) groupes.set(cle, { cle, n: 0, somme: 0, valeur: v });
     }
     if (!objet(corps.links).next) break;
   }
