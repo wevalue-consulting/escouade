@@ -153,4 +153,63 @@ describe("host access routes", () => {
     expect(await response.json()).toEqual({ error: DESKTOP_HOST_OFFLINE });
     expect(broker.statusFor("user-a").pending).toEqual([]);
   });
+
+  // Escouade (#909, revue de la PR 1671) : le nom du collègue IA se lit dans la base, dont une panne
+  // ne remonte ni la requête ni ses valeurs, au navigateur comme au journal.
+  test("a database that fails while reading the Bot's name answers a sentence, never the query, and nothing is queued", async () => {
+    const broker = createHostAccessBroker();
+    const app = new Hono<{ Variables: AppVariables }>();
+    app.route(
+      "/api/host-access",
+      createHostAccessRoutes({
+        broker,
+        desktopToken: "desktop-token",
+        requireUser: async (context, next) => {
+          context.set("actor", {
+            id: "user-a",
+            email: "user@example.test",
+            role: "user",
+          });
+          await next();
+        },
+        canUseBot: async () => true,
+        // As Drizzle fails a query: its statement and its values in the message, the driver's complaint in `cause`.
+        botName: async () => {
+          throw Object.assign(
+            new Error(
+              'Failed query: select "name" from "agent_profiles" where "id" = $1\nparams: bot-a',
+              { cause: new Error("connection refused") },
+            ),
+            {
+              query: 'select "name" from "agent_profiles" where "id" = $1',
+              params: ["bot-a"],
+            },
+          );
+        },
+      }),
+    );
+    broker.nextDesktopOperation();
+    const logged: string[] = [];
+    const error = console.error;
+    console.error = (...parts: unknown[]) => {
+      logged.push(parts.map(String).join(" "));
+    };
+    let response: Response;
+    try {
+      response = await app.request("/api/host-access/grants", {
+        method: "POST",
+        body: JSON.stringify({ botId: "bot-a" }),
+        headers: { "content-type": "application/json" },
+      });
+    } finally {
+      console.error = error;
+    }
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({
+      error: "The folder was not granted.",
+    });
+    expect(logged.join("\n")).toContain("host-access-bot-name-failed");
+    expect(logged.join("\n")).not.toContain("agent_profiles");
+    expect(broker.statusFor("user-a").pending).toEqual([]);
+  });
 });

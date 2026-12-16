@@ -2,7 +2,14 @@
 // Copyright (c) 2026 WeValue Consulting
 import { lignePartieCreneaux } from "@openbot/shared/agenda-creneaux";
 import { sansLigneDesSources } from "@openbot/shared/sources-lues";
-import { afterAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  describe,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
 import {
   callTool,
   MAX_GRAPH_RESPONSE_CHARS,
@@ -165,6 +172,7 @@ afterAll(() => {
   expect(fake.sendingRequests()).toEqual([]);
   fake.stop();
 });
+afterEach(() => setSystemTime());
 
 /** Les `mailto:` que `who()` écrit entre `<…>` : seulement ces adresses-là. */
 const CONNUES = new Set(
@@ -494,6 +502,8 @@ describe("create_draft : les adresses du registre (#346, point 3)", () => {
    * montre ce que Graph reçoit.
    */
   test("POINT 8 (#381) : le sujet, le lieu et le texte d'une invitation recopiés d'un champ échappé partent chez Graph tels que le tiers les a écrits", async () => {
+    // #1658 : une invitation dont la fin est passée est refusée avant la carte.
+    setSystemTime(new Date("2026-12-10T12:00:00Z"));
     const lu = await callTool(eve, "list_events", {
       start: "2026-12-10T00:00:00Z",
       end: "2026-12-11T00:00:00Z",

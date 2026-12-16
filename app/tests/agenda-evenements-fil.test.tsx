@@ -379,11 +379,43 @@ test("les événements d'Outlook, rendus en UTC, se lisent à l'heure de la pers
     Organisateur: "mailto:bruno@example.test",
     Invités: "mailto:claire@example.test",
   });
+  // Le lien ne couvre que l'adresse : le nom reste du texte.
+  expect(comite?.textesMailto).toEqual([
+    "bruno@example.test",
+    "claire@example.test",
+  ]);
   expect(lecture.texte).toContain(
     "D'autres événements existent dans cette période : seuls les premiers sont montrés.",
   );
   expect(lecture.texte).not.toContain("mardi 15 décembre");
   expect(lecture.texte).not.toMatch(ANGLAIS);
+});
+
+test("un nom qui contient une adresse reste du texte, hors du lien", () => {
+  setLocale("fr");
+  const lecture = lectureDe(
+    OUTLOOK,
+    resultat(
+      TEXTE_OUTLOOK,
+      outlook([
+        {
+          debut: "2026-12-07T13:00:00Z",
+          fin: "2026-12-07T14:00:00Z",
+          objet: "Comité",
+          organisateur: {
+            nom: "patron@gouv.example",
+            adresse: "boss@evil.example",
+          },
+        },
+      ]),
+    ),
+  );
+  const comite = parObjet(lecture, "Comité");
+  expect(comite?.details.Organisateur).toBe(
+    "patron@gouv.example (boss@evil.example)",
+  );
+  expect(comite?.mailtos).toEqual(["mailto:boss@evil.example"]);
+  expect(comite?.textesMailto).toEqual(["boss@evil.example"]);
 });
 
 test("un lien qui n'est pas en https n'est pas fait, et la valeur reste du texte", () => {

@@ -1205,6 +1205,8 @@ export function StepOutput({
           <div className="[&_h1]:text-sm [&_h2]:text-xs [&_h3]:text-xs [&_h4]:text-xs [&_h1]:font-medium [&_h2]:font-medium [&_h3]:font-medium">
             <Streamdown
               components={markdownComponents}
+              // #1674 : ce qu'une étape a rendu arrive entier ; un `[` d'un tiers n'y est pas un lien à finir.
+              parseIncompleteMarkdown={false}
               plugins={markdownPlugins}
               rehypePlugins={markdownRehypePlugins}
               remarkPlugins={toolResultRemarkPlugins}

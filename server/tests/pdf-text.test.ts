@@ -21,7 +21,7 @@ import {
   pdfCutNote,
   pdfRefusalMessage,
 } from "../src/documents/pdf-text";
-import { pdfFixtures, RAPPORT_FICTIF } from "./fixtures/pdf";
+import { type FixtureScale, pdfFixtures, RAPPORT_FICTIF } from "./fixtures/pdf";
 
 const CHILDREN = join(import.meta.dir, "fixtures", "pdf-children");
 const child = (name: string) => join(CHILDREN, `${name}.ts`);
@@ -130,6 +130,116 @@ describe("un PDF texte", () => {
     expect(raw).toContain("x\uD800y\uDC00z");
     expect(raw).toContain("a\u0000b\u001bc");
     expect(raw.isWellFormed()).toBe(false);
+  });
+});
+
+describe("les cases d'un tableau et les colonnes (#1592)", () => {
+  /** Le texte lu d'un PDF d'une page, sans la marque de la page. */
+  async function lu(bytes: Uint8Array): Promise<string> {
+    const read = await extractPdfText(bytes);
+    if (!read.ok) throw new Error(`refusé : ${read.reason}`);
+    return read.value.text.replace(/^\[Page 1 sur 1\]\n/, "");
+  }
+
+  /**
+   * La même page, écrite sans échelle, puis sous les échelles que prennent les générateurs : la
+   * police de taille 1 sous une matrice de texte à 11 (cairo), la page à 0,75 (Chrome), la page à
+   * 0,1. Le rendu est le même : la lecture aussi.
+   */
+  const ECHELLES: readonly (FixtureScale | undefined)[] = [
+    undefined,
+    { in: "Tm", k: 11 },
+    { in: "cm", k: 0.75 },
+    { in: "cm", k: 0.1 },
+  ];
+
+  test("un tableau se lit case par case : une ligne par rangée, une tabulation entre deux cases, même au plus près, quelle que soit l'échelle où le PDF l'écrit", async () => {
+    const tableau = [
+      "Ordre du jour",
+      "Point\tResponsable\tDurée",
+      "Budget 2027\tMme Durand\t30 min",
+      "Recrutements\tM. Petit\t15 min",
+      "Clôture\tMme Roux",
+    ].join("\n");
+    for (const scale of ECHELLES) {
+      expect({ scale, lu: await lu(pdfFixtures.table(scale)) }).toEqual({
+        scale,
+        lu: tableau,
+      });
+    }
+  });
+
+  test("un tableau tourné se lit comme le même tableau droit : le blanc se mesure sur la direction du texte, pas sur l'horizontale (#1660)", async () => {
+    const tableau = [
+      "Ordre du jour",
+      "Point\tResponsable\tDurée",
+      "Budget 2027\tMme Durand\t30 min",
+      "Recrutements\tM. Petit\t15 min",
+      "Clôture\tMme Roux",
+    ].join("\n");
+    for (const degrees of [90, 30]) {
+      const scale: FixtureScale = { in: "rotation", degrees };
+      expect({ degrees, lu: await lu(pdfFixtures.table(scale)) }).toEqual({
+        degrees,
+        lu: tableau,
+      });
+    }
+  });
+
+  test("un tableau à l'en-tête plus grand que ses cases garde une tabulation entre deux cases, de l'en-tête comme des rangées, même au plus près (#1660)", async () => {
+    expect(await lu(pdfFixtures.tableWithLargerHeader())).toBe(
+      [
+        "Point\tResponsable\tDurée",
+        "Budget\tMme Durand\t30 min",
+        "Clôture\tMme Roux",
+      ].join("\n"),
+    );
+  });
+
+  test("des petites capitales ou un petit corps suivis d'un blanc justifié du corps courant restent du texte courant : le blanc se mesure en tailles du plus grand des deux corps (#1660)", async () => {
+    expect(await lu(pdfFixtures.mixedSizes())).toBe(
+      [
+        "M. DURAND préside la séance.",
+        "voir annexe le budget 2027.",
+        "Le conseil approuve.",
+        "M. DURAND\tPrésident",
+      ].join("\n"),
+    );
+  });
+
+  test("deux colonnes posées sur les mêmes lignes se lisent séparées d'une tabulation, pas d'une espace", async () => {
+    expect(await lu(pdfFixtures.twoColumns())).toBe(
+      [
+        "Le conseil s'est réuni\tLa séance est levée",
+        "le 3 mars, à 18 heures.\tà 20 heures.",
+      ].join("\n"),
+    );
+  });
+
+  test("un paragraphe justifié reste du texte courant : ses mots, même écartés de 0,9 fois la taille de la police, sont séparés d'une espace, quelle que soit l'échelle", async () => {
+    const paragraphe = [
+      "Le prestataire livre un rapport",
+      "d'étape chaque trimestre.",
+    ].join("\n");
+    // Au-delà du seuil (une taille de police), l'écart n'est plus celui de deux mots : c'est une case.
+    const enCases = [
+      "Le\tprestataire\tlivre\tun\trapport",
+      "d'étape\tchaque\ttrimestre.",
+    ].join("\n");
+    for (const scale of ECHELLES) {
+      for (const [gap, attendu] of [
+        [300, paragraphe],
+        [700, paragraphe],
+        [900, paragraphe],
+        [1100, enCases],
+      ] as const) {
+        expect({
+          scale,
+          gap,
+          lu: await lu(pdfFixtures.justified(gap, scale)),
+        }).toEqual({ scale, gap, lu: attendu });
+      }
+    }
   });
 });
 

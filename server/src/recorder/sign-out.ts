@@ -9,16 +9,23 @@ import type { RecorderConnectionStore } from "./connections";
 /**
  * Ends every Recorder connection a person holds because their sign-in here is ending, saying how (`ending`): a sign-out,
  * sessions ended some other way, the person removed. Throws {@link RecorderSignOutFailed} when they could not be ended.
+ *
+ * Escouade (#909) : `notRecorded`, les lignes `recorder.revoked` que le registre a refusées. Les
+ * Recorders sont finis quand même : leur fin est un geste d'arrêt, et ses lignes s'écrivent après
+ * elle, au mieux (`connections.ts`). Le retrait d'une personne les compte à l'administrateur.
  */
 export type SignOutRecorders = (
   userId: string,
   ending: string,
-) => Promise<void>;
+) => Promise<{ notRecorded?: number }>;
 
 /**
  * A person's Recorder connections could not be ended, after every attempt. The sign-in that was ending must not end
  * without them: a session ended while a Recorder went on recording as the person is the half-done state the caller
  * refuses, so the person (or the administrator, or the directory) is told and can try again.
+ *
+ * Escouade (#909) : seule la base qui refuse la fin des connexions mène ici. Un registre en panne
+ * n'y mène plus : leurs lignes s'écrivent après, au mieux.
  */
 export class RecorderSignOutFailed extends Error {
   constructor() {
@@ -28,9 +35,10 @@ export class RecorderSignOutFailed extends Error {
 }
 
 /**
- * How long to wait before each attempt after the first. A failure here is the database refusing a write (a lost
- * connection, a deadlock, a statement timeout), which a moment usually clears; three tries inside a second keeps a
- * sign-out quick when it does not.
+ * How long to wait before each attempt after the first. A failure here is the database refusing to end the connections
+ * (a lost connection, a deadlock, a statement timeout), which a moment usually clears; three tries inside a second keeps
+ * a sign-out quick when it does not. Their `recorder.revoked` rows are not retried here: written after, au mieux, a
+ * refused one goes to the server's log (#909).
  */
 const RETRY_PAUSES_MS = [100, 500] as const;
 
@@ -56,8 +64,12 @@ export function createRecorderSignOut(deps: {
     for (let attempt = 0; attempt <= pauses.length; attempt += 1) {
       if (attempt > 0) await pause(pauses[attempt - 1] ?? 0);
       try {
-        await deps.connections.revokeAll(userId, "signed_out", ending);
-        return;
+        const { notRecorded } = await deps.connections.revokeAll(
+          userId,
+          "signed_out",
+          ending,
+        );
+        return notRecorded ? { notRecorded } : {};
       } catch (error) {
         failure = error;
       }

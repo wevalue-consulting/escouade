@@ -920,6 +920,52 @@ export class TokenRefusedError extends McpServerError {
 }
 
 /**
+ * Escouade (#1046) : le service de connexion du fournisseur n'a pas renouvelé l'accès parce qu'il ne
+ * répond pas (un 5xx, un 429, un délai dépassé, une adresse injoignable), et non parce qu'il le refuse.
+ *
+ * LA CONNEXION N'Y EST POUR RIEN. Rien n'est retiré ni révoqué, l'état de l'application reste
+ * « prêt », et aucune carte n'est dessinée : il n'y a rien à reconnecter. La phrase le dit à tous ceux
+ * qui la lisent (le modèle, la personne qui ouvre l'étape, le registre), avec la seule action utile :
+ * redemander plus tard. Avant, elle disait « The vendor would not renew this access (503) », que le
+ * modèle lisait comme un accès perdu et changeait en « reconnectez votre compte » : une reconnexion
+ * inutile, qui échoue d'ailleurs tant que le service de connexion est en panne.
+ *
+ * UNE SOUS-CLASSE DU REFUS DE RENOUVELLEMENT, pour que tout ce qui lit `code` le lise comme avant
+ * (`invalid_grant`, `invalid_client`) ; `status` est le statut HTTP, ou null sans réponse.
+ */
+export class TokenServiceUnavailableError extends TokenRefusedError {
+  constructor(
+    message: string,
+    code: string | null,
+    readonly status: number | null,
+  ) {
+    super(message, code);
+    this.name = "TokenServiceUnavailableError";
+  }
+}
+
+/** Escouade (#1046) : ce qui suit chaque phrase de {@link TokenServiceUnavailableError}. */
+const CONNECTION_UNCHANGED =
+  "The connection itself is unchanged: ask again in a few minutes, or ask an admin if it keeps happening. Reconnecting would not help.";
+
+/**
+ * Escouade (#1046) : la cause d'une adresse injoignable, que le registre et le modèle gardaient
+ * avant (`ECONNREFUSED`, `getaddrinfo ENOTFOUND <hôte>`, un certificat refusé) : elle dit à un
+ * administrateur si c'est une panne ou une adresse mal réglée. Par la règle du détail d'une erreur,
+ * l'adresse retirée avec ce qui la suit ({@link thirdPartySentenceForAPerson}), en fin de phrase et
+ * bornée : coupée, la phrase ne perd que la fin de la cause, jamais l'action.
+ */
+const MAX_NETWORK_CAUSE_CHARS = 120;
+
+/**
+ * Escouade (#1046) : un statut qui dit que le service de connexion ne répond pas, et non qu'il refuse
+ * l'accès : une panne ou une surcharge (5xx), ou une limite de débit (429).
+ */
+function tokenServiceUnavailable(status: number): boolean {
+  return status >= 500 || status === 429;
+}
+
+/**
  * The vendor saying the CLIENT is the problem, rather than the grant. RFC 6749 §5.2.
  *
  * Told apart from every other refusal because it is the only one a deployment can do anything about
@@ -1330,6 +1376,28 @@ export async function exchangeRefreshTokenOverHttp(input: {
      */
     redirect: "manual",
     signal: AbortSignal.timeout(TOKEN_TIMEOUT_MS),
+  }).catch((error: unknown) => {
+    /*
+     * Escouade (#1046) : aucune réponse, donc aucun refus. Le message du réseau suit, sans adresse
+     * ({@link MAX_NETWORK_CAUSE_CHARS}) ; celui d'un délai dépassé ne dit rien de plus que la phrase.
+     */
+    if (error instanceof Error && error.name === "TimeoutError")
+      throw new TokenServiceUnavailableError(
+        `The vendor's sign-in service did not answer in time, so this access was not renewed. ${CONNECTION_UNCHANGED}`,
+        null,
+        null,
+      );
+    const cause = cutAtCodeUnits(
+      thirdPartySentenceForAPerson(
+        error instanceof Error ? error.message : String(error),
+      ),
+      MAX_NETWORK_CAUSE_CHARS,
+    );
+    throw new TokenServiceUnavailableError(
+      `The vendor's sign-in service could not be reached, so this access was not renewed. ${CONNECTION_UNCHANGED}${cause ? ` Cause: ${cause}` : ""}`,
+      null,
+      null,
+    );
   });
 
   if (!response.ok) {
@@ -1349,6 +1417,18 @@ export async function exchangeRefreshTokenOverHttp(input: {
      */
     const code =
       typeof refusal?.error === "string" ? refusal.error.slice(0, 64) : null;
+    /*
+     * Escouade (#1046) : un service de connexion en panne ou surchargé ne refuse rien. La phrase dit
+     * qu'il ne répond pas, que la connexion n'a pas changé, et qu'il faut redemander plus tard. Le
+     * code du fournisseur vient en dernier : la phrase coupée à 300 caractères (`reseauDit`) ne
+     * perd que lui, jamais l'action.
+     */
+    if (tokenServiceUnavailable(response.status))
+      throw new TokenServiceUnavailableError(
+        `The vendor's sign-in service is ${response.status === 429 ? "limiting requests" : "unavailable"} right now (${response.status}), so this access was not renewed. ${CONNECTION_UNCHANGED}${code ? ` Code: ${code}.` : ""}`,
+        code,
+        response.status,
+      );
     throw new TokenRefusedError(
       `The vendor would not renew this access (${response.status}).${code ? ` (${code})` : ""}`,
       code,

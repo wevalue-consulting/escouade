@@ -746,6 +746,11 @@ Escouade » : rien n'empêche de l'autoriser. Le détail des essais, capacité p
 d'en ajouter un sont dans [Modèles : ce qui est vérifié](modeles.md). Ces lignes ne changent ni le
 modèle par défaut (`BOT_MODEL`) ni celui de l'aiguillage (`ROUTER_MODEL`).
 
+Le dialogue, comme le sélecteur de modèle des personnes, ne propose que des modèles qui conversent.
+Derrière Albert, la liste du fournisseur dit la nature de chaque modèle : un modèle d'embeddings
+(`bge-m3`), de reclassement (`bge-reranker`, `openweight-rerank`), de transcription ou d'OCR
+(reconnaissance du texte d'une image) n'y figure pas, même quand son nom ne le dit pas (#1657).
+
 Sur une liste fixée par `MODEL_ALLOWLIST`, le dialogue ne s'ouvre pas : la liste en lecture seule
 nomme chaque modèle de la même façon, son nom propre, son nom complet dessous, puis sa ligne d'usage
 (#1422). Un modèle que personne n'a essayé n'y a que son nom complet. Le dialogue et cette liste
@@ -2855,35 +2860,32 @@ conversation, créer ou réactiver une routine, relier un compte ou une messager
 **Administration → Contrôles**, ouvrir une permission, changer un réglage, poser ou retirer une
 politique réseau (#909), et, sur **Administration → Personnes**, nommer une personne administratrice
 ou lui retirer ce rôle (les permissions se règlent par rôle : redevenue membre, elle peut avoir ce
-qui était fermé aux seuls administrateurs), ou lui rendre l'accès (#909). La personne lit « Ce
-changement n'a pas été fait : le registre d'audit n'a pas pu l'inscrire. Réessayez dans un instant,
-ou prévenez un administrateur si cela se reproduit. », et le journal du serveur porte
-`changement-refuse-sans-trace`. Un collègue IA qui passe du travail à un autre ne le passe pas : il
-lit que rien n'est parti, et dans un groupe une ligne de la conversation le dit. Les gestes d'arrêt
-se font quand même : mettre en pause ou supprimer un collègue IA, le rendre privé, désactiver ou
-supprimer une routine (aussi quand un collègue IA la désactive en la modifiant), retirer un lien de
-messagerie, révoquer un accès, fermer une permission (« non », ou retirer l'accord d'un groupe),
-rendre l'authentification unique obligatoire, retirer une personne avec ses comptes reliés (les
-lignes que le registre n'a pas pu inscrire sont comptées dans l'alerte de la page, comme pour ses
-connecteurs), retirer un fournisseur d'identité, délier son propre compte relié (#909). Une limite,
-les Recorders : registre en panne, ils ne finissent pas encore. Dès qu'une personne qui n'a pas
-l'authentification unique tient un Recorder, rendre l'authentification unique obligatoire répond une
-erreur et aucune session ne finit, pour personne ; le réglage, lui, est enregistré, et l'enregistrer
-de nouveau à « oui », une fois le registre revenu, finit le geste. Retirer une personne qui tient un
-Recorder répond l'alerte d'un retrait qui échoue en partie : son accès, ses sessions, ses
-connecteurs et ses comptes reliés sont retirés, pas ses Recorders. Quand l'instance connecte
-elle-même ses personnes, le serveur refuse déjà chacune de leurs requêtes, puisqu'elle est retirée.
-**Retirer**, que sa ligne propose encore jusqu'au rechargement de la page, finit le geste une fois
-le registre revenu ; après un rechargement, la ligne propose **Rétablir**, et rétablir puis retirer
-la personne refait tout le retrait (le guide du RSSI le détaille). La ligne manquée d'un geste
-d'arrêt part au journal du serveur, sans la requête ni ses valeurs. Quand un tel geste arrive avec
-d'autres changements, il est fait, et seul le reste est refusé : la personne lit « Le collègue IA
-est maintenant privé. Le reste du changement n'a pas été fait », et l'écran le montre privé. Un lot
-de permissions décrit en une phrase fait exception : s'il ferme et ouvre à la fois, il est
-enregistré entier ou pas du tout, fermetures comprises, car à moitié enregistré il retirerait la
-permission à tout le monde. La connexion se fait aussi, accès de secours compris : un registre en
-panne n'enferme personne dehors. La liste complète est dans le
-[guide du RSSI](rssi.md#le-registre-daudit).
+qui était fermé aux seuls administrateurs), ou lui rendre l'accès (#909), et connecter un Recorder
+(#909 : l'extension dit qu'OpenBot n'a pas pu connecter le navigateur, et son code reste valable).
+La personne lit « Ce changement n'a pas été fait : le registre d'audit n'a pas pu l'inscrire.
+Réessayez dans un instant, ou prévenez un administrateur si cela se reproduit. », et le journal du
+serveur porte `changement-refuse-sans-trace`. Un collègue IA qui passe du travail à un autre ne le
+passe pas : il lit que rien n'est parti, et dans un groupe une ligne de la conversation le dit. Les
+gestes d'arrêt se font quand même : mettre en pause ou supprimer un collègue IA, le rendre privé,
+désactiver ou supprimer une routine (aussi quand un collègue IA la désactive en la modifiant),
+retirer un lien de messagerie, révoquer un accès, fermer une permission (« non », ou retirer
+l'accord d'un groupe), rendre l'authentification unique obligatoire, retirer une personne avec ses
+comptes reliés (les lignes que le registre n'a pas pu inscrire sont comptées dans l'alerte de la
+page, comme pour ses connecteurs et ses Recorders), retirer un fournisseur d'identité, délier son
+propre compte relié, déconnecter un Recorder, ou le voir finir avec la connexion de la personne à
+OpenBot (#909), effacer son navigateur ou celui d'un collègue IA, arrêter un ordinateur ou le
+remettre à zéro, depuis le collègue IA comme depuis **Administration → Ordinateurs** (#909). La
+ligne manquée d'un geste d'arrêt part au journal du serveur, sans la requête ni ses valeurs. Un
+navigateur effacé, un ordinateur arrêté ou remis à zéro : la réponse compte les lignes manquées
+(`notRecorded`), et un navigateur effacé le dit à la personne, à côté de « Navigateur effacé ». Registre en panne, un navigateur effacé qui était ouvert ne s'ouvre pas de nouveau tout
+seul : connecter son Recorder est un changement. La personne le rouvre quand le registre est
+revenu. Quand un tel geste arrive avec d'autres changements, il est fait, et seul le reste est
+refusé : la personne lit « Le collègue IA est maintenant privé. Le reste du changement n'a pas été
+fait », et l'écran le montre privé. Un lot de permissions décrit en une phrase fait exception : s'il
+ferme et ouvre à la fois, il est enregistré entier ou pas du tout, fermetures comprises, car à
+moitié enregistré il retirerait la permission à tout le monde. La connexion d'une personne à
+OpenBot se fait aussi, accès de secours compris : un registre en panne n'enferme personne dehors.
+La liste complète est dans le [guide du RSSI](rssi.md#le-registre-daudit).
 
 **Disponible.** Sur une instance à services (#631), le registre ne rend le texte d'aucun relais,
 même entre deux collègues IA de la même personne, quelle que soit la date de la ligne. Il ne rend
@@ -5030,6 +5032,17 @@ ses disponibilités, le refus le dit ; un chevauchement que l'agent accepte vaut
 disponibilité inconnue. Si un événement apparaît sur le créneau entre
 la proposition et la validation, l'écriture est refusée et l'agenda reste intact.
 
+**Une date passée.** Une entrée dont la fin est déjà passée est refusée avant la carte, ici comme
+dans Outlook, avec la fin écrite et l'heure qu'il est dans le fuseau de l'agenda : le collègue IA
+demande la date à l'agent au lieu d'inscrire un rappel qui ne sonnerait jamais. Une entrée en cours
+(début passé, fin à venir) passe. Un appel déjà commencé, refusé par l'agent ou fait par lui n'est
+jamais refusé pour sa date : rejoué après la fin, il rend ce qui a été fait, ou la réponse de l'agent,
+sans doublon. Une entrée validée sur sa carte avant la fin, et reprise après, est refusée après
+l'accord : le registre la consigne comme un refus à la reprise (`after_approval_read`), pas avant la
+carte. Le chevauchement apparu entre l'accord et la reprise d'une entrée CalDAV est consigné de
+même. Il n'y a pas d'exception pour une réunion
+déjà tenue : l'agent l'inscrit lui-même dans son agenda (#1658).
+
 **Un agenda en lecture seule.** Il n'est pas écrit : le collègue IA le dit, et propose à l'agent
 l'entrée au format `.ics`, à importer lui-même dans son agenda.
 
@@ -5188,7 +5201,11 @@ Ce qu'il faut savoir :
   (429), le collègue IA le dit, avec le délai à attendre, sans réessayer.
 - **Les calculs** de `count_table` sont faits par data.gouv.fr quand il le peut. Sinon, Escouade lit
   jusqu'à 5 000 lignes en 50 secondes, fait le calcul et dit combien de lignes il a lues. Un résultat
-  incomplet est marqué « Résultat PARTIEL ».
+  incomplet est marqué « Résultat PARTIEL », avec sa cause (#1602) : les bornes atteintes (y compris
+  une requête que le débit de 2 calculs par seconde ne laisse plus partir avant la fin des 50
+  secondes), une page suivante de plus de 2 Mo, une page suivante de data.gouv.fr d'une autre forme,
+  ou une page suivante en erreur, avec son code. Rien du corps de la réponse de data.gouv.fr n'y est
+  recopié.
 - **La référence** de chaque résultat (« Source : « Titre », Producteur, Licence, mis à jour le … —
   lien ») est écrite par l'application à partir de la fiche du jeu, jamais par le modèle. Le lien mène
   à la page du jeu sur data.gouv.fr.

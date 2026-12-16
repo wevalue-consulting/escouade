@@ -155,6 +155,7 @@ describe("l'heure d'une invitation Outlook, dans le fuseau de la personne", () =
 
   test("sans fuseau dit par le tour, l'heure écrite reste acceptée telle quelle", async () => {
     process.env.TZ = "UTC";
+    setSystemTime(new Date("2027-03-20T10:00:00Z"));
     const args = invitation(
       "2027-04-03T14:00:00+01:00",
       "2027-04-03T15:00:00+01:00",

@@ -434,7 +434,9 @@ export function createEnterpriseAdminRoutes(
        * Their browsers' Recorders end with their sessions, and first: a Recorder outlives any session it was made from
        * while it is used, so one left standing would go on recording as somebody who can no longer sign in. Asked of
        * everybody holding one, not of the sessions, so saving again finishes a save that failed here after the
-       * sessions had gone. When one cannot be ended, the save says so and no session has ended yet.
+       * sessions had gone. When one cannot be ended, the save says so and no session has ended yet. Escouade (#909) :
+       * only the database refusing to end them leads there; a trail that is down does not, their rows written after,
+       * au mieux (recorder/connections.ts), a missed one in the server's log.
        */
       const recorders = controls.deps.recorders;
       if (recorders) {

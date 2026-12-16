@@ -16,6 +16,8 @@ export type EvenementVu = {
   liens: Record<string, string>;
   /** Tous les liens `mailto:` de l'événement, dans l'ordre. */
   mailtos: string[];
+  /** Le texte de chacun de ces liens. */
+  textesMailto: string[];
 };
 
 export type LectureVue = {
@@ -59,6 +61,9 @@ export function lectureDe(name: string, reponse: string): LectureVue {
         liens,
         mailtos: Array.from(li.querySelectorAll('a[href^="mailto:"]')).map(
           (a) => a.getAttribute("href") ?? "",
+        ),
+        textesMailto: Array.from(li.querySelectorAll('a[href^="mailto:"]')).map(
+          (a) => a.textContent ?? "",
         ),
       };
     });

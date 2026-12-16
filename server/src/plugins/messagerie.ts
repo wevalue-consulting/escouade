@@ -48,6 +48,7 @@ import {
   surUneLigne,
 } from "../documents/pdf-text";
 import { messagerieAnnulee } from "./arret-des-appels";
+import { retirerLeCache } from "./messagerie-html-cache";
 import { messagerieFor, messagerieSetupCause } from "./catalogue";
 import { asResult, isTextual } from "./google-drive-rest";
 import {
@@ -1339,6 +1340,8 @@ type Lu = {
   messageId: string | null;
   /** Vrai quand le message n'a de corps qu'en HTML, et que ce HTML ne s'est pas converti (#1588). */
   htmlIlisible: boolean;
+  /** Vrai quand un texte que le HTML cache à la personne a été retiré avant la conversion (#1597). */
+  cacheRetire: boolean;
   /** Dans l'ordre du message : le numéro que `read_mail` donne est le rang ici, plus un. */
   pieces: PieceListee[];
   /** La pièce demandée, avec son contenu ; `null` si aucune ne l'est, ou si ce numéro manque. */
@@ -1383,6 +1386,9 @@ function charsetDe(piece: Pick<AttachmentCommon, "headers">): string | null {
     : null;
 }
 
+/** Un texte caché retiré d'une partie HTML (#1597), selon que la partie est sous une alternative. */
+type CacheRetire = { horsAlternative: boolean; dansAlternative: boolean };
+
 /**
  * Ce que l'analyse d'un message rend : ses en-têtes, son texte, ses pièces jointes dans l'ordre, et
  * la pièce demandée avec son contenu.
@@ -1394,6 +1400,8 @@ type Analyse = {
   html: string | undefined;
   /** Vrai quand mailparser a tenté de convertir un HTML en texte et n'a pas pu (#1588). */
   htmlIlisible: boolean;
+  /** Le texte caché retiré du HTML avant la conversion (#1597). */
+  cache: CacheRetire;
   pieces: PieceListee[];
   gardee: Piece | null;
 };
@@ -1490,6 +1498,7 @@ function analyser(
       skipTextToHtml: true,
       checksumAlgo: false,
     });
+    const cache = sansCacheAvantConversion(analyseur);
     let entetes: Headers = new Map();
     let texte: string | undefined;
     let html: string | undefined;
@@ -1549,7 +1558,15 @@ function analyser(
     analyseur.on("end", () => {
       if (reglee) return;
       reglee = true;
-      resolve({ entetes, texte, html, htmlIlisible, pieces, gardee });
+      resolve({
+        entetes,
+        texte,
+        html,
+        htmlIlisible,
+        cache,
+        pieces,
+        gardee,
+      });
     });
     if (Buffer.isBuffer(source)) {
       analyseur.end(source);
@@ -1563,6 +1580,87 @@ function analyser(
       if (erreur) echoue(erreur);
     });
   });
+}
+
+/**
+ * Le texte que le HTML d'un message cache à la personne, retiré avant que mailparser le convertisse
+ * (#1597, {@link retirerLeCache}).
+ *
+ * mailparser convertit lui-même, à la fin de l'analyse (`getTextContent`, mailparser 3.15.2, version
+ * épinglée), chaque partie `text/html` dont il tire le texte : un message d'une seule partie HTML,
+ * un HTML voisin d'un texte hors d'une `multipart/alternative`, un message joint. Le HTML de chaque
+ * partie est nettoyé juste avant, dans l'arbre des parties, là où il le lit : le choix des parties
+ * converties, les gardes (profondeur, erreur rendue au lieu d'être levée) et la conversion restent
+ * les siens. Le HTML qu'il rend (`html`) est donc nettoyé aussi, et {@link corpsDe} le reconvertit
+ * tel quel.
+ *
+ * Ce qui est retiré se compte à part sous une `multipart/alternative` : mailparser y lit la partie
+ * texte et ne convertit pas le HTML, que seul {@link corpsDe} convertit, quand le texte manque. La
+ * note au modèle ne parle ainsi que d'un texte qu'il aurait lu.
+ *
+ * `getTextContent` et l'arbre des parties sont internes à mailparser : à revoir à chaque montée de
+ * sa version. S'ils ne sont plus ce qu'on attend, l'analyse échoue, plutôt que de laisser passer le
+ * texte caché sans rien dire (revue de la PR 1604) : `getTextContent` ou l'arbre absents, une partie
+ * sans `contentType` ni liste `children`, une partie `text/html` sans `isAttachment` booléen, ou, si
+ * elle n'est pas une pièce jointe, sans `textContent` en chaîne. Une pièce jointe HTML n'a pas de
+ * `textContent` : mailparser la rend en flux, sans la convertir. `messagerie-html-cache.test.ts` le
+ * vérifie, par `callTool` et sur des arbres faits à la main.
+ */
+export function sansCacheAvantConversion(analyseur: MailParser): CacheRetire {
+  const interne = analyseur as unknown as {
+    getTextContent?: unknown;
+    tree?: unknown;
+  };
+  const convertir = interne.getTextContent;
+  if (typeof convertir !== "function")
+    throw new Error("mailparser n'a plus de getTextContent (#1597)");
+  const etat: CacheRetire = { horsAlternative: false, dansAlternative: false };
+  interne.getTextContent = () => {
+    if (typeof interne.tree !== "object" || interne.tree === null)
+      throw new Error("mailparser n'a plus d'arbre des parties (#1597)");
+    // Chaque partie, avec ce que mailparser en dit : est-elle sous une `multipart/alternative` ?
+    const aVoir: [unknown, boolean][] = [[interne.tree, false]];
+    for (let suivant = aVoir.pop(); suivant; suivant = aVoir.pop()) {
+      const [noeud, sousAlternative] = suivant;
+      if (
+        typeof noeud !== "object" ||
+        noeud === null ||
+        !("contentType" in noeud) ||
+        !("children" in noeud) ||
+        !Array.isArray(noeud.children)
+      )
+        throw new Error("mailparser rend une partie d'une autre forme (#1597)");
+      const partie = noeud as {
+        contentType: unknown;
+        textContent?: unknown;
+        isAttachment?: unknown;
+        children: unknown[];
+      };
+      if (
+        partie.contentType === "text/html" &&
+        typeof partie.isAttachment !== "boolean"
+      )
+        throw new Error(
+          "mailparser rend une partie HTML sans isAttachment (#1597)",
+        );
+      // Une pièce jointe HTML passe en flux, sans `textContent` : mailparser ne la convertit pas.
+      if (partie.contentType === "text/html" && !partie.isAttachment) {
+        if (typeof partie.textContent !== "string")
+          throw new Error(
+            "mailparser rend une partie HTML sans textContent (#1597)",
+          );
+        const net = retirerLeCache(partie.textContent);
+        partie.textContent = net.html;
+        if (net.retire && sousAlternative) etat.dansAlternative = true;
+        else if (net.retire) etat.horsAlternative = true;
+      }
+      const alternative =
+        sousAlternative || partie.contentType === "multipart/alternative";
+      for (const enfant of partie.children) aVoir.push([enfant, alternative]);
+    }
+    return convertir.call(analyseur);
+  };
+  return etat;
 }
 
 /**
@@ -1584,7 +1682,7 @@ function analyser(
  */
 async function corpsDe(
   analyse: Analyse,
-): Promise<{ texte: string; htmlIlisible: boolean }> {
+): Promise<{ texte: string; htmlIlisible: boolean; cacheRetire: boolean }> {
   const texte = analyse.texte ?? "";
   // Un message d'une seule partie HTML a déjà été converti par mailparser : vide, il le resterait.
   const type = analyse.entetes.get("content-type");
@@ -1600,7 +1698,14 @@ async function corpsDe(
     !enParties ||
     !analyse.html?.trim()
   )
-    return { texte, htmlIlisible: !texte.trim() && analyse.htmlIlisible };
+    return {
+      texte,
+      htmlIlisible: !texte.trim() && analyse.htmlIlisible,
+      // Sans texte, le HTML d'une alternative aurait été lu : ce qu'il cachait compte (#1597).
+      cacheRetire:
+        analyse.cache.horsAlternative ||
+        (!texte.trim() && analyse.cache.dansAlternative),
+    };
   const seul = await analyser(
     Buffer.concat([
       Buffer.from(
@@ -1614,7 +1719,21 @@ async function corpsDe(
   return {
     texte: converti,
     htmlIlisible: !converti.trim() && seul.htmlIlisible,
+    // Tout le HTML du message est lu ici, déjà nettoyé par la première analyse : c'est elle qui sait.
+    cacheRetire: analyse.cache.horsAlternative || analyse.cache.dansAlternative,
   };
+}
+
+/**
+ * Ce que le modèle apprend d'un texte caché retiré (#1597) : de nous, hors de l'enveloppe des
+ * contenus extérieurs (`McpCallResult.note`), sans rien recopier de ce qui a été retiré.
+ */
+const NOTE_CACHE =
+  "Escouade removed text that the HTML of this message hides from the person (display:none, visibility:hidden, the hidden attribute) before you read it. Their mail client does not show it either. It is not reproduced here.";
+
+/** La même note pour `summarize_mail`, avec les uid des messages concernés (#1597). */
+function noteCacheDes(uids: number[]): string {
+  return `Escouade removed text that the HTML of the message${uids.length > 1 ? "s" : ""} with uid ${uids.join(", ")} hides from the person (display:none, visibility:hidden, the hidden attribute) before you read ${uids.length > 1 ? "them" : "it"}. Their mail client does not show it either. It is not reproduced here.`;
 }
 
 /** Ce que le modèle lit d'un corps vide (#1588) : un HTML qui ne se convertit pas n'est pas « sans texte ». */
@@ -1673,6 +1792,7 @@ export async function lireSource(
     // Nettoyé ici, une fois : `read_mail` le rend entier, `summarize_mail` en garde le début.
     texte: cleanText(corps.texte).trim(),
     htmlIlisible: corps.htmlIlisible,
+    cacheRetire: corps.cacheRetire,
     // Nettoyé et borné ici, une fois : la ligne `Message-ID:` et le registre portent le même, la
     // ligne avec son Markdown échappé (#346).
     messageId,
@@ -1762,6 +1882,7 @@ async function readMail(
     ...asResult(
       `Folder: ${dossier} — uid ${uid}\n${message.entetes.join("\n")}\n\n${texteOuAbsence(message)}`,
     ),
+    ...(message.cacheRetire ? { note: NOTE_CACHE } : {}),
     identifiers,
   };
 }
@@ -1956,7 +2077,7 @@ async function summarizeMail(
   const dossier = dossierDe(args);
   const limite = entierDe(args, "limit", MAX_CONDENSE, CONDENSE_DEFAUT);
   const nonLus = args.unreadOnly === true;
-  const { total, blocs, uids } = await avecBoite(
+  const { total, blocs, uids, caches } = await avecBoite(
     configuration.imap,
     acces,
     async (client) => {
@@ -1973,6 +2094,8 @@ async function summarizeMail(
         );
       const choisis = [...trouves].sort((a, b) => b - a).slice(0, limite);
       const lus: string[] = [];
+      // Les messages dont un texte caché a été retiré (#1597), que la note nomme.
+      const caches: number[] = [];
       for (const uid of choisis) {
         arret?.throwIfAborted();
         const { trouve, lu: message } = await messageDe(client, uid);
@@ -1988,8 +2111,9 @@ async function summarizeMail(
             ? `${message.texte.slice(0, EXTRAIT).toWellFormed()}…`
             : texteOuAbsence(message);
         lus.push(`### uid ${uid}\n${message.entetes.join("\n")}\n\n${extrait}`);
+        if (message.cacheRetire) caches.push(uid);
       }
-      return { total: trouves.length, blocs: lus, uids: choisis };
+      return { total: trouves.length, blocs: lus, uids: choisis, caches };
     },
     arret,
   );
@@ -2005,6 +2129,7 @@ async function summarizeMail(
     ...asResult(
       `The ${blocs.length} newest ${nonLus ? "unread " : ""}messages of ${dossier} (${total} in all), for you to summarise for the person. Each text is cut after ${EXTRAIT} characters; read_mail gives a whole message.\n\n${blocs.join("\n\n")}`,
     ),
+    ...(caches.length > 0 ? { note: noteCacheDes(caches) } : {}),
     identifiers,
   };
 }
@@ -2382,6 +2507,20 @@ async function sendMail(
         );
       }
     }
+    const refus = refusDuServeur(error);
+    if (refus)
+      return withMail(
+        {
+          text: phraseDuRefus(refus),
+          isError: true,
+          truncated: false,
+          identifiers: {
+            smtpOutcome: "not_sent",
+            smtpReply: String(refus.reponse),
+          },
+        },
+        notSentMail(),
+      );
     const mail =
       estAuthentification(error) ||
       avantToutEchange(error) ||
@@ -2472,6 +2611,51 @@ function avantToutEchange(error: unknown): boolean {
     record.code === "EDNS" ||
     record.code === "ENOAUTH"
   );
+}
+
+/**
+ * #1673. Un refus explicite du serveur d'envoi, avant qu'il ait pris le courriel en charge : il
+ * refuse l'expéditeur à `MAIL FROM` (`553` d'un serveur qui vérifie que l'adresse appartient au
+ * compte connecté, `451` d'un refus différé), ou le message, à la commande `DATA` ou à sa fin (`554`
+ * contenu refusé, `552` trop gros, `452` ressources insuffisantes). SMTP le garantit : une réponse
+ * 4xx ou 5xx à ces commandes laisse le courriel chez l'expéditeur, pour tous les destinataires
+ * (RFC 5321, 3.3 et 4.2.5). nodemailer lève alors `EENVELOPE` ou `EMESSAGE` avec la commande et le
+ * code de la réponse ; une coupure ou un silence n'ont pas de code, et restent incertains. Le refus
+ * de toutes les adresses (`RCPT TO`) a sa propre issue, plus haut.
+ */
+type RefusDuServeur = { commande: "MAIL FROM" | "DATA"; reponse: number };
+
+function refusDuServeur(error: unknown): RefusDuServeur | null {
+  if (!error || typeof error !== "object") return null;
+  const record = error as Record<string, unknown>;
+  const code = codeDe(error);
+  if (code !== "EENVELOPE" && code !== "EMESSAGE") return null;
+  const commande = record.command;
+  if (commande !== "MAIL FROM" && commande !== "DATA") return null;
+  const reponse = record.responseCode;
+  if (
+    typeof reponse !== "number" ||
+    !Number.isInteger(reponse) ||
+    reponse < 400 ||
+    reponse > 599
+  )
+    return null;
+  return { commande, reponse };
+}
+
+/** La phrase d'un refus du serveur d'envoi : son code, jamais son texte (#1673). */
+function phraseDuRefus({ commande, reponse }: RefusDuServeur): string {
+  const quoi =
+    commande === "MAIL FROM"
+      ? "l'adresse d'expédition de cette personne"
+      : "le courriel";
+  const suite =
+    reponse < 500
+      ? "Le refus est temporaire : un nouvel essai plus tard, sur une nouvelle validation, peut aboutir."
+      : commande === "MAIL FROM"
+        ? "Le refus est définitif : ne pas réessayer tel quel. L'exploitant vérifie que le serveur d'envoi autorise cette adresse pour ce compte."
+        : "Le refus est définitif : ne pas réessayer tel quel. Le dire à la personne, qui vérifie le contenu ou écrit depuis sa messagerie.";
+  return `Le serveur de messagerie a refusé ${quoi} (réponse ${reponse}) : il n'a pas pris le courriel en charge, et rien n'est parti. ${suite}`;
 }
 
 /** #1404. La marque d'un échec IMAP survenu avant tout travail dans la boîte ({@link avecBoite}). */

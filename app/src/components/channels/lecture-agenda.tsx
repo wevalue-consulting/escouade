@@ -22,13 +22,17 @@ function Valeur({ valeur }: { valeur: ValeurVue }) {
   if (!valeur.lien) return valeur.texte;
   const externe = valeur.lien.startsWith("https:");
   return (
-    <a
-      className="text-link underline underline-offset-4 [overflow-wrap:anywhere]"
-      href={valeur.lien}
-      {...(externe ? { rel: "noopener noreferrer", target: "_blank" } : {})}
-    >
-      {valeur.texte}
-    </a>
+    <>
+      {valeur.avant}
+      <a
+        className="text-link underline underline-offset-4 [overflow-wrap:anywhere]"
+        href={valeur.lien}
+        {...(externe ? { rel: "noopener noreferrer", target: "_blank" } : {})}
+      >
+        {valeur.texte}
+      </a>
+      {valeur.apres}
+    </>
   );
 }
 

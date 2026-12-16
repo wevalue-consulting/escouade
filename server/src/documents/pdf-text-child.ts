@@ -82,15 +82,102 @@ function readLimits(): Limits {
   return { maxPages, maxCharacters };
 }
 
-/** Le texte d'une page, une ligne par fin de ligne que pdf.js a repérée. */
+/**
+ * Escouade (#1592) : le blanc, en tailles de police, au-delà duquel deux morceaux d'une même ligne
+ * ne sont plus deux mots mais deux cases d'un tableau ou deux colonnes. Une espace fait un quart à
+ * un tiers de la taille de la police, et pdf.js ne rend un blanc à part qu'au-delà d'environ 0,6 ;
+ * un compositeur qui justifie l'étire rarement jusqu'à une taille entière. Entre deux cases (un
+ * tableau de traitement de texte, une page imprimée par un navigateur), le blanc fait d'ordinaire
+ * une taille ou plus, et entre deux colonnes plusieurs.
+ */
+const CASE_GAP = 1;
+
+/** Un morceau de texte que rend pdf.js, réduit à ce que la lecture en lit. */
+type Piece = {
+  str: string;
+  hasEOL: boolean;
+  /** Son avance, dans l'espace de la page. */
+  width: number;
+  /** Sa matrice dans l'espace de la page : `[a, b, c, d, x, y]`. */
+  transform: readonly number[];
+};
+
+function piece(item: unknown): Piece | null {
+  if (typeof item !== "object" || item === null || !("str" in item))
+    return null;
+  const { str, hasEOL, width, transform } = item as {
+    str: unknown;
+    hasEOL?: unknown;
+    width?: unknown;
+    transform?: unknown;
+  };
+  if (typeof str !== "string") return null;
+  return {
+    str,
+    hasEOL: hasEOL === true,
+    width: typeof width === "number" ? width : Number.NaN,
+    transform: Array.isArray(transform) ? transform.map(Number) : [],
+  };
+}
+
+/** Le blanc que pdf.js insère entre deux morceaux d'une ligne : des espaces seules, sans fin de ligne. */
+function isBlank(part: Piece | undefined): boolean {
+  return (
+    part !== undefined &&
+    part.str !== "" &&
+    part.str.trim() === "" &&
+    !part.str.includes("\n")
+  );
+}
+
+/**
+ * Escouade (#1592) : le blanc entre la fin de `before` et le début de `after`, en tailles de
+ * police, tout mesuré dans l'espace de la page. La largeur du blanc que rend pdf.js ne
+ * sert pas : elle est dans l'espace du texte, sans les échelles de `cm` et de `Tm`, alors que sa
+ * matrice les porte. Un PDF écrit en police de taille 1 sous une matrice de texte à 11 (cairo), ou
+ * sous une échelle de 0,75 (Chrome), se mesurerait faux. Ici, l'écart des deux origines est projeté
+ * sur la direction du texte (`a`, `b` de la matrice), moins l'avance de `before`, puis divisé par
+ * la taille de la police (`c`, `d`), quelle que soit la rotation. Escouade (#1660) : la plus grande
+ * des deux tailles voisines, pas celle de `before` seule. Des petites capitales (« M. DURAND »,
+ * police à 80 %) ou un renvoi en petit corps, suivis d'un blanc justifié du corps courant, ne
+ * passent plus le seuil ; deux cases d'un tableau, même d'un en-tête plus grand, si. Une mesure qui
+ * ne se fait pas (`NaN`) ne dépasse aucun seuil : le blanc reste une espace.
+ */
+function gapInFontSizes(before: Piece, after: Piece): number {
+  const [a, b, c, d, x, y] = before.transform;
+  const [, , nextC, nextD, nextX, nextY] = after.transform;
+  const advance = ((nextX - x) * a + (nextY - y) * b) / Math.hypot(a, b);
+  const fontSize = Math.max(Math.hypot(c, d), Math.hypot(nextC, nextD));
+  return (advance - before.width) / fontSize;
+}
+
+/**
+ * Escouade (#1592) : vrai si `blank`, le blanc entre `before` et `after` sur une même ligne, sépare
+ * deux cases plutôt que deux mots.
+ */
+function isCaseGap(
+  blank: Piece,
+  before: Piece | undefined,
+  after: Piece | undefined,
+): boolean {
+  if (!isBlank(blank) || before === undefined || after === undefined)
+    return false;
+  if (before.hasEOL || isBlank(before) || isBlank(after)) return false;
+  return gapInFontSizes(before, after) > CASE_GAP;
+}
+
+/**
+ * Le texte d'une page, une ligne par fin de ligne que pdf.js a repérée. Escouade (#1592) : deux
+ * morceaux d'une ligne séparés d'un blanc large (une case d'un tableau et la suivante, deux
+ * colonnes) le sont d'une tabulation, plus d'une espace comme deux mots.
+ */
 function pageText(items: readonly unknown[]): string {
+  const parts = items.map(piece).filter((part) => part !== null);
   let text = "";
-  for (const item of items) {
-    if (typeof item !== "object" || item === null || !("str" in item)) continue;
-    const { str, hasEOL } = item as { str: unknown; hasEOL?: unknown };
-    if (typeof str === "string") text += str;
-    if (hasEOL === true) text += "\n";
-  }
+  parts.forEach((part, at) => {
+    text += isCaseGap(part, parts[at - 1], parts[at + 1]) ? "\t" : part.str;
+    if (part.hasEOL) text += "\n";
+  });
   return text.trim();
 }
 

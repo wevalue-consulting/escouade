@@ -41,8 +41,10 @@ type Harness = ReturnType<typeof build>;
 function build(
   extra: Record<string, string | undefined> = {},
   options: {
-    /** The trail refuses every row written with a connection (connections.ts writes them in its transaction). */
+    /** The trail refuses every row written with a connection, or after one ends (connections.ts). */
     auditFails?: boolean;
+    /** The database refuses to end a connection: the store's `revoke` throws. */
+    revokeFails?: boolean;
   } = {},
 ) {
   const config = loadConfig(
@@ -60,7 +62,7 @@ function build(
     },
   };
   const roleRepository = { rolesForUser: async () => ["user" as const] };
-  const recorder = createRecorderExtension({
+  const wired = createRecorderExtension({
     config,
     database,
     organizationAuth: undefined,
@@ -78,6 +80,17 @@ function build(
         }
       : {}),
   });
+  const recorder = options.revokeFails
+    ? {
+        ...wired,
+        connections: {
+          ...wired.connections,
+          revoke: async () => {
+            throw new Error("the database is unavailable");
+          },
+        },
+      }
+    : wired;
   /*
    * createApp is positional. Placed by index rather than after a spread of `undefined`s, whose
    * length TypeScript cannot see, so each dependency is type-checked against the parameter it
@@ -239,7 +252,7 @@ describe("connecting", () => {
     expect(JSON.stringify(refusals)).not.toContain("AAAA");
   });
 
-  test("a connection whose row cannot be written is not made, and the person is told to try again", async () => {
+  test("a connection whose row cannot be written is not made: 503 `audit.write_failed`, and the code still connects once the trail is back", async () => {
     const h = build({}, { auditFails: true });
     const minted = await call(h, "/api/recorder/connect-codes", {
       method: "POST",
@@ -252,10 +265,9 @@ describe("connecting", () => {
       headers: { origin: ORIGIN },
       json: { code, label: "Chrome on macOS", installId: "9".repeat(32) },
     });
-    expect(failed.status).toBe(500);
-    expect(await failed.json()).toEqual({
-      error: "This browser could not be connected. Try again.",
-    });
+    // Escouade (#909) : connecter ouvre un accès, un changement refusé faute de sa ligne.
+    expect(failed.status).toBe(503);
+    expect(await failed.json()).toMatchObject({ code: "audit.write_failed" });
     const listed = (await (
       await call(h, "/api/recorder/connections", { headers: COOKIE })
     ).json()) as { connections: { installId: string }[] };
@@ -380,9 +392,9 @@ describe("connecting", () => {
 });
 
 describe("using the bearer", () => {
-  test("a disconnect whose row cannot be written does not happen, and the person is told to try again", async () => {
+  test("a disconnect the database refuses does not happen, and the person is told to try again", async () => {
     const made = await connect(build(), "6".repeat(32));
-    const broken = build({}, { auditFails: true });
+    const broken = build({}, { revokeFails: true });
     const fromSettings = await call(
       broken,
       `/api/recorder/connections/${made.connection.id}`,
@@ -401,11 +413,49 @@ describe("using the bearer", () => {
     expect(await fromTheRecorder.json()).toEqual({
       error: "This browser could not be disconnected. Try again.",
     });
-    // Still connected: neither disconnect happened without its row.
+    // Still connected: neither disconnect happened.
     expect(
       (await call(build(), "/api/recorder/me", { headers: bearer(made.token) }))
         .status,
     ).toBe(200);
+  });
+
+  // Escouade (#909) : déconnecter est un geste d'arrêt (#549), fait même registre en panne.
+  test("a disconnect whose row cannot be written still happens, from Settings as from the Recorder", async () => {
+    const fromSettings = await connect(build(), "e".repeat(32));
+    const fromTheRecorder = await connect(build(), "8".repeat(32));
+    const broken = build({}, { auditFails: true });
+    const error = console.error;
+    console.error = () => {};
+    try {
+      expect(
+        (
+          await call(
+            broken,
+            `/api/recorder/connections/${fromSettings.connection.id}`,
+            { method: "DELETE", headers: COOKIE },
+          )
+        ).status,
+      ).toBe(204);
+      expect(
+        (
+          await call(broken, "/api/recorder/connections/current", {
+            method: "DELETE",
+            headers: bearer(fromTheRecorder.token),
+          })
+        ).status,
+      ).toBe(204);
+    } finally {
+      console.error = error;
+    }
+    for (const made of [fromSettings, fromTheRecorder])
+      expect(
+        (
+          await call(build(), "/api/recorder/me", {
+            headers: bearer(made.token),
+          })
+        ).status,
+      ).toBe(401);
   });
 
   test("a connection unused for as long as a session lasts is signed out, and one used within it stands", async () => {
