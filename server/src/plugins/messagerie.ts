@@ -2507,6 +2507,20 @@ async function sendMail(
         );
       }
     }
+    const refus = refusDuServeur(error);
+    if (refus)
+      return withMail(
+        {
+          text: phraseDuRefus(refus),
+          isError: true,
+          truncated: false,
+          identifiers: {
+            smtpOutcome: "not_sent",
+            smtpReply: String(refus.reponse),
+          },
+        },
+        notSentMail(),
+      );
     const mail =
       estAuthentification(error) ||
       avantToutEchange(error) ||
@@ -2597,6 +2611,51 @@ function avantToutEchange(error: unknown): boolean {
     record.code === "EDNS" ||
     record.code === "ENOAUTH"
   );
+}
+
+/**
+ * #1673. Un refus explicite du serveur d'envoi, avant qu'il ait pris le courriel en charge : il
+ * refuse l'expéditeur à `MAIL FROM` (`553` d'un serveur qui vérifie que l'adresse appartient au
+ * compte connecté, `451` d'un refus différé), ou le message, à la commande `DATA` ou à sa fin (`554`
+ * contenu refusé, `552` trop gros, `452` ressources insuffisantes). SMTP le garantit : une réponse
+ * 4xx ou 5xx à ces commandes laisse le courriel chez l'expéditeur, pour tous les destinataires
+ * (RFC 5321, 3.3 et 4.2.5). nodemailer lève alors `EENVELOPE` ou `EMESSAGE` avec la commande et le
+ * code de la réponse ; une coupure ou un silence n'ont pas de code, et restent incertains. Le refus
+ * de toutes les adresses (`RCPT TO`) a sa propre issue, plus haut.
+ */
+type RefusDuServeur = { commande: "MAIL FROM" | "DATA"; reponse: number };
+
+function refusDuServeur(error: unknown): RefusDuServeur | null {
+  if (!error || typeof error !== "object") return null;
+  const record = error as Record<string, unknown>;
+  const code = codeDe(error);
+  if (code !== "EENVELOPE" && code !== "EMESSAGE") return null;
+  const commande = record.command;
+  if (commande !== "MAIL FROM" && commande !== "DATA") return null;
+  const reponse = record.responseCode;
+  if (
+    typeof reponse !== "number" ||
+    !Number.isInteger(reponse) ||
+    reponse < 400 ||
+    reponse > 599
+  )
+    return null;
+  return { commande, reponse };
+}
+
+/** La phrase d'un refus du serveur d'envoi : son code, jamais son texte (#1673). */
+function phraseDuRefus({ commande, reponse }: RefusDuServeur): string {
+  const quoi =
+    commande === "MAIL FROM"
+      ? "l'adresse d'expédition de cette personne"
+      : "le courriel";
+  const suite =
+    reponse < 500
+      ? "Le refus est temporaire : un nouvel essai plus tard, sur une nouvelle validation, peut aboutir."
+      : commande === "MAIL FROM"
+        ? "Le refus est définitif : ne pas réessayer tel quel. L'exploitant vérifie que le serveur d'envoi autorise cette adresse pour ce compte."
+        : "Le refus est définitif : ne pas réessayer tel quel. Le dire à la personne, qui vérifie le contenu ou écrit depuis sa messagerie.";
+  return `Le serveur de messagerie a refusé ${quoi} (réponse ${reponse}) : il n'a pas pris le courriel en charge, et rien n'est parti. ${suite}`;
 }
 
 /** #1404. La marque d'un échec IMAP survenu avant tout travail dans la boîte ({@link avecBoite}). */
