@@ -1367,8 +1367,12 @@ function relectureEchouee(
     e.genre === "invitation"
       ? " Le serveur d'agenda a peut-être déjà envoyé l'invitation aux invités."
       : "";
+  const acces =
+    error.genre === "acces"
+      ? " L'exploitant remplace l'accès dans le coffre."
+      : "";
   return {
-    text: `${error.message} ${etat}${envoi} Ne la recréez pas : vérifiez-la avec list_events (référence ${uid}), et dites à la personne de la vérifier dans son agenda.`,
+    text: `${error.message}${acces} ${etat}${envoi} Ne la recréez pas : vérifiez-la avec list_events (référence ${uid}), et dites à la personne de la vérifier dans son agenda.`,
     isError: true,
     truncated: false,
     definitive: true,

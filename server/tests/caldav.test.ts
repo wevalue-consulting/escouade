@@ -1986,7 +1986,7 @@ describe("#1771 : une entrée acceptée dont la relecture échoue n'est jamais d
       expect(depot.puts()).toBe(1);
       expect(r.text).not.toContain("Rien n'a été inscrit");
       expect(r.text).toContain(
-        "Une entrée de même référence est déjà dans cet agenda, mais elle n'a pas pu être relue ; rien n'a été écrit de plus. Ne la recréez pas",
+        "L'agenda a refusé l'accès de cette personne (identifiant ou secret refusé, révoqué ou expiré). L'exploitant remplace l'accès dans le coffre. Une entrée de même référence est déjà dans cet agenda, mais elle n'a pas pu être relue ; rien n'a été écrit de plus. Ne la recréez pas",
       );
       expect(r.identifiers).toEqual({ calendar: "travail", uid });
       expect(travail?.objets.get(`${uid}.ics`)).toContain("20300101T090000Z");
@@ -2017,6 +2017,68 @@ describe("#1771 : une entrée acceptée dont la relecture échoue n'est jamais d
       expect(r.text).toContain(
         "La lecture de l'agenda a été arrêtée. L'agenda avait accepté l'entrée juste avant : elle est inscrite",
       );
+    } finally {
+      serveur.arreter();
+    }
+  });
+
+  /** Une relecture dont le corps commence puis se coupe ; `pendant` tombe juste avant la coupure. */
+  const corpsCoupe = (pendant?: () => void) => (): Response =>
+    new Response(
+      new ReadableStream<Uint8Array>({
+        start(c) {
+          c.enqueue(new TextEncoder().encode("BEGIN:VCALENDAR\r\n"));
+        },
+        pull(c) {
+          pendant?.();
+          c.error(new TypeError("corps coupé"));
+        },
+      }),
+      { status: 200, headers: { "Content-Type": "text/calendar" } },
+    );
+
+  test("une invitation inscrite, le corps de la relecture coupé : inscrite, peut-être envoyée, jamais une erreur brute", async () => {
+    const serveur = demarrerCalDavDeTest({ agendas: agendasFictifs() });
+    const appel = appelDans(serveur);
+    try {
+      const travail = serveur.agendas.get("travail");
+      const avant = travail?.objets.size ?? 0;
+      const depot = apresLeDepot(corpsCoupe());
+      const r = await appel("create_invitation", {
+        ...INVITATION,
+        title: "Point sur le marché, corps coupé",
+      });
+      expect(depot.puts()).toBe(1);
+      expect(travail?.objets.size).toBe(avant + 1);
+      expect(r.isError).toBe(true);
+      expect(r.text).toBe(
+        `La connexion à l'agenda a échoué (serveur injoignable ou connexion chiffrée impossible). L'agenda avait accepté l'entrée juste avant : elle est inscrite, mais n'a pas pu être relue. Le serveur d'agenda a peut-être déjà envoyé l'invitation aux invités. Ne la recréez pas : vérifiez-la avec list_events (référence ${r.identifiers?.uid}), et dites à la personne de la vérifier dans son agenda.`,
+      );
+      expect(r.identifiers).toMatchObject({ calendar: "travail" });
+    } finally {
+      serveur.arreter();
+    }
+  });
+
+  test("le tour arrêté pendant le corps de la relecture : l'entrée est dite inscrite, l'arrêt nommé", async () => {
+    const serveur = demarrerCalDavDeTest({ agendas: agendasFictifs() });
+    try {
+      const avant = serveur.agendas.get("travail")?.objets.size ?? 0;
+      const arret = new AbortController();
+      apresLeDepot(corpsCoupe(() => arret.abort()));
+      const r = await callTool(
+        { url: "builtin://agenda", actorId: ALICE, signal: arret.signal },
+        "create_reminder",
+        RAPPEL,
+        environnement(serveur),
+      );
+      expect(arret.signal.aborted).toBe(true);
+      expect(serveur.agendas.get("travail")?.objets.size).toBe(avant + 1);
+      expect(r.text).not.toContain("rien n'y a été écrit");
+      expect(r.text).toContain(
+        "La lecture de l'agenda a été arrêtée. L'agenda avait accepté l'entrée juste avant : elle est inscrite, mais n'a pas pu être relue. Ne la recréez pas",
+      );
+      expect(r.identifiers).toMatchObject({ calendar: "travail" });
     } finally {
       serveur.arreter();
     }
