@@ -94,17 +94,41 @@ function momentDit(m: MomentAgenda): string | undefined {
   return fin ? plage(debut, fin) : undefined;
 }
 
+/** Les étiquettes en tête d'un événement : écrites par le fil, jamais par un tiers. */
 const AFFICHAGES: Record<AffichageAgenda, string> = {
-  free: "affiché comme libre",
-  tentative: "provisoire",
-  busy: "affiché comme occupé",
-  oof: "affiché comme absent",
-  workingElsewhere: "affiché comme travaillant ailleurs",
-  unknown: "affichage inconnu",
-  unavailable: "indisponible",
+  free: "Affiché comme libre",
+  tentative: "Provisoire",
+  busy: "Affiché comme occupé",
+  oof: "Affiché comme absent",
+  workingElsewhere: "Affiché comme travaillant ailleurs",
+  unknown: "Affichage inconnu",
+  unavailable: "Indisponible",
 };
 
-/** Un événement, ses champs chacun à sa place. */
+/**
+ * Un élément d'une liste du fil, en Markdown : sa tête, écrite par le fil, puis ses détails, un par
+ * ligne, chacun sous son libellé (revue de la PR 1630). Une valeur écrite par un tiers reste dans
+ * son seul élément : elle n'y est jamais mise bout à bout avec un autre champ, et un saut de ligne
+ * qu'elle porterait est remis en espace, pour qu'elle n'ouvre pas d'élément à elle. Un lieu
+ * « Salle 3 · organisé par … · annulé » se lit donc sous « Lieu », et rien d'autre.
+ *
+ * #1665 : à réutiliser pour les créneaux libres.
+ */
+export function elementDetaille(
+  tete: string,
+  details: readonly (readonly [libelle: string, valeur: string | undefined])[],
+): string {
+  return [
+    `- ${tete}`,
+    ...details.flatMap(([libelle, valeur]) =>
+      valeur
+        ? [`  - ${libelle} : ${valeur.replace(/\s*[\r\n]+\s*/g, " ")}`]
+        : [],
+    ),
+  ].join("\n");
+}
+
+/** Un événement : son moment et ses étiquettes en tête, puis ses détails. */
 function evenementDit(e: EvenementAgenda): string | undefined {
   const quand = e.heureIllisible
     ? "heure illisible (fuseau horaire non reconnu)"
@@ -115,32 +139,32 @@ function evenementDit(e: EvenementAgenda): string | undefined {
     if (e.deplaceDe) {
       const origine = momentDit(e.deplaceDe);
       if (!origine) return;
-      serie = `occurrence d'une série, déplacée (prévue le ${origine})`;
+      serie = `occurrence déplacée, prévue le ${origine}`;
     } else serie = "occurrence d'une série";
   }
-  const invites = e.invites
-    ? `invités : ${e.invites.join(", ")}${e.invitesEnPlus ? ` et ${e.invitesEnPlus} autres` : ""}`
-    : e.invitesEnPlus
-      ? `${e.invitesEnPlus} invités`
-      : undefined;
-  return [
-    `- ${quand}`,
-    e.occupeSansDetail
-      ? "occupé (disponibilités seules, sans détail)"
-      : e.prive
-        ? "occupé (événement privé, sans détail)"
-        : (e.objet ?? "(sans objet)"),
-    e.agenda ? `agenda ${e.agenda}` : undefined,
-    serie,
-    e.annule ? "annulé" : undefined,
+  const etiquettes = [
+    e.annule ? "Annulé" : undefined,
+    e.prive ? "Privé, sans détail" : undefined,
+    e.occupeSansDetail ? "Occupé, sans détail" : undefined,
     e.affichage ? AFFICHAGES[e.affichage] : undefined,
-    e.lieu ? `lieu : ${e.lieu}` : undefined,
-    e.organisateur ? `organisé par ${e.organisateur}` : undefined,
-    invites,
-    e.notes ? `notes : ${e.notes}` : undefined,
-  ]
-    .filter((partie): partie is string => !!partie)
-    .join(SEPARATEUR);
+  ].filter((x): x is string => !!x);
+  const invites = e.invites
+    ? `${e.invites.join(", ")}${e.invitesEnPlus ? `, et ${e.invitesEnPlus} autres` : ""}`
+    : e.invitesEnPlus
+      ? `${e.invitesEnPlus} invités non nommés`
+      : undefined;
+  return elementDetaille(
+    [...etiquettes.map((x) => `**${x}**`), quand].join(SEPARATEUR),
+    [
+      ["Objet", e.objet],
+      ["Agenda", e.agenda],
+      ["Série", serie],
+      ["Lieu", e.lieu],
+      ["Organisateur", e.organisateur],
+      ["Invités", invites],
+      ["Notes", e.notes],
+    ],
+  );
 }
 
 const MANQUES: Record<ManqueAgenda["cause"], (agenda: string) => string> = {
@@ -195,22 +219,24 @@ function evenementsDits(
 }
 
 const DROITS: Record<DroitsAgenda, string> = {
-  "lecture-ecriture": "lecture et écriture",
-  "lecture-seule": "lecture seule : aucune entrée ne peut y être créée",
+  "lecture-ecriture": "Lecture et écriture",
+  "lecture-seule": "Lecture seule : aucune entrée ne peut y être créée",
   lecture:
-    "lecture ; le serveur ne dit pas si des entrées peuvent y être créées",
+    "Lecture ; le serveur ne dit pas si des entrées peuvent y être créées",
   disponibilites:
-    "disponibilités seules : seules les heures occupées sont lues, sans détail",
-  aucun: "ne peut pas être lu",
+    "Disponibilités seules : seules les heures occupées sont lues, sans détail",
+  aucun: "Ne peut pas être lu",
 };
 
 function agendasDits(lus: AgendasLus): string {
   return [
     `Vos agendas. Leurs heures sont lues et écrites dans le fuseau horaire ${lus.zone}.`,
     "",
-    ...lus.liste.map(
-      (a) =>
-        `- ${a.nom && a.nom !== a.id ? `${a.nom} (${a.id})` : a.id} : ${DROITS[a.droits]}`,
+    ...lus.liste.map((a) =>
+      elementDetaille(`**${DROITS[a.droits]}**`, [
+        ["Nom", a.nom],
+        ["Identifiant", a.id],
+      ]),
     ),
   ].join("\n");
 }
