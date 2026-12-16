@@ -3645,6 +3645,18 @@ Installez Grist et créez une organisation par service, chacune avec son propre 
 y compris les personnes sans service. Un service sans organisation propre a alors accès à la
 commune. Voir [Créer les organisations et les comptes](../grist.md#lorganisation-réservée-à-escouade-et-son-compte-dédié).
 
+Grist refuse un nom d'organisation de moins de trois caractères. N'écrivez jamais un nom
+`o-<nombre>` dans `LASUITE_GRIST_SERVICES` : Grist le lit comme l'identifiant d'une organisation,
+peut-être celle d'un autre service, et Escouade ne le refuse pas encore
+([#1682](https://github.com/wevalue-consulting/escouade/issues/1682)).
+
+Aucun réglage ne réserve encore un tableau à deux services seulement sans droit implicite :
+l'organisation commune s'ouvre à tous, un « service de partage » déclaré ouvre plus que le tableau,
+et Escouade refuse un document partagé dans Grist depuis l'organisation d'un autre service. Ne
+partagez rien dans Grist entre les organisations des services. La cartographie et le périmètre
+proposé, à valider, sont dans
+[Un tableau commun à deux services](rssi.md#un-tableau-commun-à-deux-services).
+
 1. **Le réseau**, quand Grist tourne sur la même machine qu'Escouade : le serveur d'Escouade rejoint
    le réseau de Grist (`grist_grist`, créé par la composition de Grist), où il n'y a que Grist. Dans
    le `docker-compose.override.yml` à côté du `docker-compose.yml` d'Escouade (s'il existe déjà, y
@@ -3672,7 +3684,7 @@ commune. Voir [Créer les organisations et les comptes](../grist.md#lorganisatio
    ```dotenv
    OPENBOT_SERVICES=Finances,Ressources humaines
    LASUITE_GRIST_URL=https://grist.example.test
-   LASUITE_GRIST_SERVICES='{"services":[{"service":"Finances","organisation":"finances","variableCle":"LASUITE_GRIST_CLE_FINANCES"},{"service":"Ressources humaines","organisation":"rh","variableCle":"LASUITE_GRIST_CLE_RH"}],"commune":{"organisation":"commun","variableCle":"LASUITE_GRIST_CLE_COMMUN"}}'
+   LASUITE_GRIST_SERVICES='{"services":[{"service":"Finances","organisation":"finances","variableCle":"LASUITE_GRIST_CLE_FINANCES"},{"service":"Ressources humaines","organisation":"ressources-humaines","variableCle":"LASUITE_GRIST_CLE_RH"}],"commune":{"organisation":"commun","variableCle":"LASUITE_GRIST_CLE_COMMUN"}}'
    ```
 
    Gardez le JSON sur une seule ligne dans `.env`. Le champ `commune` est facultatif. En son
