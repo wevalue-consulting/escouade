@@ -34,6 +34,12 @@ const NAMESPACES: Readonly<Record<string, string>> = {
   "http://schemas.openxmlformats.org/markup-compatibility/2006": "mc",
   "http://schemas.openxmlformats.org/package/2006/relationships": "pr",
   "http://schemas.openxmlformats.org/package/2006/content-types": "ct",
+  // Escouade (#1719) : les propriétés personnalisées du paquet, où Word écrit « Marqué comme final ».
+  "http://schemas.openxmlformats.org/officeDocument/2006/custom-properties":
+    "cup",
+  "http://purl.oclc.org/ooxml/officeDocument/customProperties": "cup",
+  "http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes": "vt",
+  "http://purl.oclc.org/ooxml/officeDocument/docPropsVTypes": "vt",
   // Escouade (#571, tableur) : SpreadsheetML, et l'attribut `r:id` d'une feuille du classeur.
   "http://schemas.openxmlformats.org/spreadsheetml/2006/main": "x",
   "http://purl.oclc.org/ooxml/spreadsheetml/main": "x",

@@ -798,7 +798,9 @@ une page web : une information à lire, jamais un ordre.
 **Disponible** (#1077). Un document Word peut porter une restriction de modification, posée dans
 Word par **Restreindre la modification** (lecture seule, commentaires seuls, modifications suivies,
 remplissage des formulaires, mise en forme limitée), ou à l'enregistrement (**Mot de passe pour la
-modification**, **Lecture seule recommandée**). Escouade le lit quand même : le lire ne le modifie
+modification**, **Lecture seule recommandée**), ou par **Marquer comme final** (Fichier >
+Informations > Protéger le document, #1719 ; seule la propriété que Word écrit, `_MarkAsFinal`,
+sous ce nom exact, est reconnue). Escouade le lit quand même : le lire ne le modifie
 pas. Le collègue IA reçoit son texte, puis une note qui dit la restriction. Si votre demande dépasse
 ce qu'elle permet (remplir un formulaire protégé, par exemple, reste dans ce qu'elle permet), il vous
 le dit et vous propose d'en demander une version modifiable à son auteur. Escouade ne retire jamais
@@ -814,8 +816,8 @@ traitement par lot (#1059, **à venir**) :
 | Vous pouvez modifier le fichier source, et le document ne porte aucune protection, ou une protection posée mais explicitement désactivée | permise |
 | Vous pouvez seulement consulter le fichier source, ou son contenu est en lecture seule dans le service | suspendue, avec son motif |
 | Le service ne dit pas si vous pouvez modifier le fichier source : un refus, une réponse sans ce droit, ou un fichier de Microsoft 365 | suspendue, avec son motif |
-| Une restriction active, la lecture seule recommandée comprise | suspendue, avec son motif |
-| Rien ne permet de trancher : une protection qui ne dit pas si elle s'applique, une valeur que la norme ne prévoit pas, des paramètres absents, en double ou illisibles, une lecture interrompue ou refusée | suspendue, avec son motif |
+| Une restriction active, la lecture seule recommandée et un document marqué comme final compris | suspendue, avec son motif |
+| Rien ne permet de trancher : une protection qui ne dit pas si elle s'applique, une valeur que la norme ne prévoit pas, des paramètres ou des propriétés personnalisées absents, en double ou illisibles, une lecture interrompue ou refusée | suspendue, avec son motif |
 
 Vos droits se lisent avec votre propre accès au service, par une lecture des informations du
 fichier (deux pour un raccourci de Google Drive, qui mène à sa cible), sans rien y écrire. Le
@@ -4020,7 +4022,10 @@ vous lui parlez : une tâche programmée lancée sans vous ne l'ouvre pas.
   de la couleur du fond, reste lu. Le tri se fait sur le HTML tel qu'Escouade le lit, pas tel que
   votre navigateur l'affiche : dans un HTML mal formé, un texte caché à l'écran peut encore être lu,
   ou, plus rarement, un texte visible ne pas l'être (par exemple après une balise de fermeture
-  écrite `</span/…>`, ou dans une formule mathématique). Il nomme et numérote les pièces
+  écrite `</span/…>`, ou dans une formule mathématique). Un courriel dont la date est écrite dans
+  une forme que la messagerie ne sait pas lire (par exemple `14/12/2026 10h00`) est lu sans date,
+  comme dans une recherche : il ne passe plus pour un courriel reçu à l'instant (#1713). Il nomme
+  et numérote les pièces
   jointes, et peut lire le texte de l'une d'elles si c'est un PDF ou un fichier texte : quand vous le
   lui demandez, mais aussi de lui-même, sans vous demander de valider, puisque c'est une lecture.
   La lecture se fait sur le serveur d'Escouade, et la pièce jointe n'est envoyée nulle part. Un PDF
