@@ -1096,7 +1096,9 @@ collègue IA. Cliquez sur **+** (**Joindre un fichier**) et choisissez le fichie
 Avec un seul fichier SRT ou VTT, laissez le champ du message vide pour voir le bouton
 [**Préparer le compte rendu**](#après-la-réunion-du-compte-rendu-aux-échéances).
 
-Escouade lit les sous-titres **SubRip** (`.srt`) ou **WebVTT** (`.vtt`) en UTF-8. Il faut au moins
+Escouade lit les sous-titres **SubRip** (`.srt`) ou **WebVTT** (`.vtt`) en UTF-8, ou en Windows-1252
+(« ANSI ») s'ils ne sont pas en UTF-8, comme en enregistrent un ancien logiciel de sous-titres ou un
+ancien Bloc-notes (#1683) : le collègue IA reçoit une note qui le dit. Il faut au moins
 un passage horodaté suivi de son texte. Un fichier VTT commence par `WEBVTT`. Vous pouvez aussi
 joindre une transcription en texte libre (`.txt`), ou [l'export Markdown de Transcripts](#retrouver-la-bonne-réunion)
 (`.md`).
@@ -1785,8 +1787,8 @@ Pour un document Word ou OpenDocument, remplacez la page par la partie :
   - Joint, le fichier garde ses octets d'origine : celui que vous téléchargez de la conversation est
     le vôtre, tel quel.
   - Pour joindre un fichier en Windows-1252, utilisez un fichier texte (`.txt`, `.md`, `.csv`,
-    `.json`) sans caractère de contrôle. Pour une transcription VTT ou SRT, choisissez toujours
-    UTF-8. Les fichiers en UTF-16, comme le « Texte Unicode » d'Excel, sont refusés.
+    `.json`), ou une transcription VTT ou SRT (#1683), sans caractère de contrôle. Les fichiers en
+    UTF-16, comme le « Texte Unicode » d'Excel, sont refusés.
 - **Un `.csv` ou un `.txt` qu'un poste Windows dit classeur Excel ancien**
   (`application/vnd.ms-excel`, quand Excel y est installé) est lu comme un texte, dans OneDrive,
   SharePoint, Fichiers ou Google Drive (#654), et joint à la conversation (#742). Un vrai classeur
