@@ -3648,10 +3648,20 @@ Installez Grist et créez une organisation par service, chacune avec son propre 
 y compris les personnes sans service. Un service sans organisation propre a alors accès à la
 commune. Voir [Créer les organisations et les comptes](../grist.md#lorganisation-réservée-à-escouade-et-son-compte-dédié).
 
-Grist refuse un nom d'organisation de moins de trois caractères. N'écrivez jamais un nom
-`o-<nombre>` dans `LASUITE_GRIST_SERVICES` : Grist le lit comme l'identifiant d'une organisation,
-peut-être celle d'un autre service, et Escouade ne le refuse pas encore
-([#1682](https://github.com/wevalue-consulting/escouade/issues/1682)).
+Grist refuse un nom d'organisation de moins de trois caractères. Écrivez le nom de chaque
+organisation, jamais un nom que Grist lit autrement (la règle des noms est dans
+[la configuration](../configuration.md#grist-la-suite-numérique--la-clé-dun-compte-de-service)).
+Grist lit `o-<nombre>` comme l'identifiant d'une organisation, peut-être celle d'un autre service
+([#1682](https://github.com/wevalue-consulting/escouade/issues/1682)). Sur une instance à services,
+le serveur refuse alors de démarrer avec ce message :
+
+> Dans LASUITE_GRIST_SERVICES, chaque organisation doit être nommée comme dans /o/<nom>/ : lettres minuscules, chiffres et tirets, et ni current, ni un nombre, ni un site personnel (docs, docs-…), ni o-…, que Grist lit comme l'identifiant d'une organisation, peut-être celle d'un autre service.
+
+Retrouvez le nom de l'organisation avec la clé de son compte : `GET /api/orgs`, champ `domain`
+de la ligne qui porte son `name` ou son `id`. Une organisation créée sans nom y paraît sous
+`o-<id>` : donnez-lui un nom avec la clé d'un propriétaire de l'organisation, par exemple
+l'administrateur qui l'a créée (`PATCH /api/orgs/<id>` avec `{"domain": "<nom>"}` ; la clé du
+compte de service, éditeur, n'y suffit pas). Écrivez ce nom, puis redémarrez.
 
 Aucun réglage ne réserve encore un tableau à deux services seulement sans droit implicite :
 l'organisation commune s'ouvre à tous, un « service de partage » déclaré ouvre plus que le tableau,

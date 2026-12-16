@@ -2666,11 +2666,12 @@ ordinaire.
    l'erreur ne paraît qu'à la création de l'organisation dans Grist.
 8. **Deux noms pour une même organisation**
    ([#1682](https://github.com/wevalue-consulting/escouade/issues/1682)). Grist lit `o-<id>` comme
-   l'organisation qui porte cet identifiant, et la configuration d'Escouade accepte ce nom. Sur le
+   l'organisation qui porte cet identifiant, et la configuration d'Escouade acceptait ce nom. Sur le
    banc, le service des ressources humaines a été déclaré sur `o-3`, l'identifiant de l'organisation
    des finances, avec sa propre clé, et le contrôle que le serveur lance au démarrage
    (`gristSetupCause`) l'a accepté. Le compte des ressources humaines était lecteur des finances : B
-   a lu le budget des finances. N'écrivez jamais un nom `o-<nombre>` dans `LASUITE_GRIST_SERVICES`.
+   a lu le budget des finances. Depuis #1682, le serveur refuse de démarrer sur un nom `o-…`, comme
+   sur les autres noms que Grist lit autrement (voir [Brancher Grist](administrateurs.md#brancher-grist)).
 9. **Non essayé** : les personnes qui se connectent à Grist par OIDC, une autre version que 1.7.23,
    l'instance cible, les webhooks et `REQUEST`, le retrait d'un service (dernier critère de #1054),
    les cartes de validation et le registre. Les webhooks et `REQUEST` sont coupés en dur dans la

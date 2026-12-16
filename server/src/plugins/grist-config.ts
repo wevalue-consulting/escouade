@@ -85,12 +85,27 @@ const API_KEY = /^[\x21-\x7e]{1,512}$/;
 /**
  * Le nom d'une organisation Grist : lettres minuscules, chiffres et tirets (spec 05).
  *
- * Grist lit autrement trois formes qui suivent pourtant cette règle (`getOrgKey`,
- * `app/gen-server/ApiServer.ts:95-104` de Grist 1.7.23) : `current` (l'organisation de l'adresse
- * appelée), un nombre (un identifiant d'organisation) et `docs-<n>` (le site personnel d'une
- * personne). `docs` seul nomme l'ensemble des sites personnels. Aucune n'est admise.
+ * Grist 1.7.23 lit autrement cinq formes qui suivent pourtant cette règle :
+ * - `current`, l'organisation de l'adresse appelée, et un nombre, un identifiant d'organisation
+ *   (`getOrgKey`, `app/gen-server/ApiServer.ts:95-106`) ;
+ * - `docs`, l'ensemble des sites personnels (`isMergedOrg`,
+ *   `app/gen-server/lib/homedb/HomeDBManager.ts:3102-3115`) ;
+ * - `docs-<n>`, le site personnel de la personne `<n>`, et `o-<n>`, l'organisation d'identifiant
+ *   `<n>` (`_wherePlainOrg`, HomeDBManager.ts:4778-4795). `o-<n>` est un second nom pour une
+ *   organisation qui a déjà le sien : deux services pourraient viser la même organisation sous deux
+ *   noms, que la comparaison des noms ne voit pas (#1682).
+ *
+ * Avec `GRIST_ID_PREFIX`, le préfixe s'insère après `docs-` et `o-` (`o-s3`) : tout nom qui commence
+ * par `docs-` ou `o-` est donc refusé, quelle qu'en soit la suite. Grist refuse lui-même ces deux
+ * préfixes au nom d'une organisation (`checkSubdomainValidity`, `app/common/orgNameUtils.ts:41-62`) :
+ * le refus n'écarte aucune organisation réelle. Les autres noms désignent une organisation par son
+ * nom seul (`orgs.domain`, unique), et deux noms distincts, deux organisations distinctes.
  */
 const ORG = /^[a-z0-9-]{1,63}$/;
+
+/** La règle des noms, commune aux deux modes, dite à l'administrateur. */
+const ORG_RULE =
+  "lettres minuscules, chiffres et tirets, et ni current, ni un nombre, ni un site personnel (docs, docs-…), ni o-…, que Grist lit comme l'identifiant d'une organisation";
 
 function orgRefusal(org: string): string | null {
   if (
@@ -98,9 +113,10 @@ function orgRefusal(org: string): string | null {
     !/[a-z]/.test(org) ||
     org === "current" ||
     org === "docs" ||
-    org.startsWith("docs-")
+    org.startsWith("docs-") ||
+    org.startsWith("o-")
   ) {
-    return "LASUITE_GRIST_ORG doit être le nom d'une organisation Grist, tel qu'il paraît dans /o/<nom>/ : lettres minuscules, chiffres et tirets, et ni current, ni un nombre, ni un site personnel (docs, docs-…).";
+    return `LASUITE_GRIST_ORG doit être le nom d'une organisation Grist, tel qu'il paraît dans /o/<nom>/ : ${ORG_RULE}.`;
   }
   return null;
 }
@@ -271,8 +287,9 @@ export function gristDeploymentConfiguration(
     entry: Record<string, unknown>,
   ): GristConfiguration | string => {
     const { organisation, variableCle } = entry;
+    // Le nom refusé n'est pas recopié : la règle suffit à le retrouver.
     if (typeof organisation !== "string" || orgRefusal(organisation))
-      return "LASUITE_GRIST_SERVICES contient un nom d'organisation Grist invalide.";
+      return `Dans LASUITE_GRIST_SERVICES, chaque organisation doit être nommée comme dans /o/<nom>/ : ${ORG_RULE}, peut-être celle d'un autre service.`;
     if (
       typeof variableCle !== "string" ||
       !/^LASUITE_GRIST_CLE_[A-Z0-9_]+$/.test(variableCle)
