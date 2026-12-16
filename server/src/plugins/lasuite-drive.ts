@@ -887,6 +887,17 @@ export function uploadFileName(value: unknown): string | null {
   return cleaned;
 }
 
+/**
+ * Escouade (#1693) : un nom tel que le contrôle des homonymes le compare, pour le nom proposé comme
+ * pour ceux du dossier. La mise en forme du dépôt ({@link uploadFileName} : blancs resserrés, barres
+ * changées en tirets), puis la forme composée d'Unicode (NFC) : un nom déposé depuis un Mac porte
+ * souvent ses accents décomposés (NFD), qui s'affichent comme les accents composés que le collègue IA
+ * écrit. La casse et l'extension distinguent encore deux noms, comme le guide le dit.
+ */
+function nomCompare(value: string): string {
+  return (uploadFileName(value) ?? value).normalize("NFC");
+}
+
 /** Le type annoncé au stockage objet pour ce nom, déjà vérifié par {@link uploadFileName}. */
 function uploadType(name: string): string {
   return (
@@ -1177,7 +1188,9 @@ export async function readBeforeApproval(
       refusal: `The folder contents could not be verified. Nothing was asked or uploaded. ${children.message}`,
     };
   const names = children.items.map((item) => text(listedTarget(item)?.title));
-  if (names.some((name) => name !== null && name === shown.filename)) {
+  const propose =
+    typeof shown.filename === "string" ? nomCompare(shown.filename) : null;
+  if (names.some((name) => name !== null && nomCompare(name) === propose)) {
     return { refusal: REFUS_DEPOT.doublon };
   }
   if (children.limited || names.includes(null)) {
