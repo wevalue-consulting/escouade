@@ -1878,7 +1878,8 @@ feuille compilée, pas l'ombre à l'écran. Banc de mutants : `server/scripts/mu
   faut ; `responsive-table` : un conteneur qui défile prend `tabindex="0"`, `role="region"` et un
   nom). Sans mise en page à mesurer (hauteur nulle), elle garde son arrêt : un texte que le clavier
   ne peut pas faire défiler (Safari) serait pire qu'un arrêt de trop.
-- **Le poids de `GET /api/approvals`.** La route rend les cent dernières demandes, et l'écran la
+- **Le poids de `GET /api/approvals`.** La route rend les cent dernières demandes (et, depuis #1692,
+  les demandes encore en attente au-delà, cent au plus), et l'écran la
   relit toutes les dix secondes : depuis #804, chaque action d'un ordinateur déjà décidée y
   renvoyait sa commande, sa frappe ou son fichier en entier. Une demande attend tant qu'elle est
   `pending` sans décision (le prédicat de #1284). Une action d'un ordinateur qui n'attend plus

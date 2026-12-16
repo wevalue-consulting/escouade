@@ -53,7 +53,8 @@ import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
  * Depuis #804, la carte d'une action de l'ordinateur d'un collègue IA ou d'un dossier partagé de
  * l'ordinateur de l'agent (`ownApprovalTool`) reçoit ses textes en entier, arguments et cible
  * (`cardLimitsOf`, types.ts, lu par `publicApproval`, service.ts) : une commande, une frappe ou un
- * fichier de plusieurs centaines de kilo-octets. Cette route rend les cent dernières demandes, et
+ * fichier de plusieurs centaines de kilo-octets. Cette route rend les cent dernières demandes (et
+ * les attentes au-delà, cent au plus, #1692), et
  * l'écran la relit toutes les dix secondes (`approvalInboxOptions`, `app/src/lib/approvals.ts`) :
  * chaque demande déjà décidée renvoyait son texte entier à chaque lecture, alors que plus aucune
  * carte ne le montre (une carte décidée se replie sur sa réponse, `DecisionCard`).
