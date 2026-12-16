@@ -169,6 +169,44 @@ describe("les cases d'un tableau et les colonnes (#1592)", () => {
     }
   });
 
+  test("un tableau tourné se lit comme le même tableau droit : le blanc se mesure sur la direction du texte, pas sur l'horizontale (#1660)", async () => {
+    const tableau = [
+      "Ordre du jour",
+      "Point\tResponsable\tDurée",
+      "Budget 2027\tMme Durand\t30 min",
+      "Recrutements\tM. Petit\t15 min",
+      "Clôture\tMme Roux",
+    ].join("\n");
+    for (const degrees of [90, 30]) {
+      const scale: FixtureScale = { in: "rotation", degrees };
+      expect({ degrees, lu: await lu(pdfFixtures.table(scale)) }).toEqual({
+        degrees,
+        lu: tableau,
+      });
+    }
+  });
+
+  test("un tableau à l'en-tête plus grand que ses cases garde une tabulation entre deux cases, de l'en-tête comme des rangées, même au plus près (#1660)", async () => {
+    expect(await lu(pdfFixtures.tableWithLargerHeader())).toBe(
+      [
+        "Point\tResponsable\tDurée",
+        "Budget\tMme Durand\t30 min",
+        "Clôture\tMme Roux",
+      ].join("\n"),
+    );
+  });
+
+  test("des petites capitales ou un petit corps suivis d'un blanc justifié du corps courant restent du texte courant : le blanc se mesure en tailles du plus grand des deux corps (#1660)", async () => {
+    expect(await lu(pdfFixtures.mixedSizes())).toBe(
+      [
+        "M. DURAND préside la séance.",
+        "voir annexe le budget 2027.",
+        "Le conseil approuve.",
+        "M. DURAND\tPrésident",
+      ].join("\n"),
+    );
+  });
+
   test("deux colonnes posées sur les mêmes lignes se lisent séparées d'une tabulation, pas d'une espace", async () => {
     expect(await lu(pdfFixtures.twoColumns())).toBe(
       [

@@ -704,7 +704,9 @@ qui imprime une page en colonnes, par exemple) : la page se lit alors une colonn
 comme avant, sans tabulation. Le texte courant, un paragraphe justifié compris, se lit comme avant.
 Ce n'est pas un vrai repérage des tableaux, qui reste hors de portée : le serveur ne regarde que le
 blanc entre deux morceaux d'une même ligne, mesuré sur la page, et le change en tabulation quand il
-dépasse la taille du texte. D'où ses limites :
+dépasse la taille du texte. Quand la ligne change de taille (des petites capitales, un renvoi en
+petit corps, suivis du texte courant), il compte la plus grande des deux : un blanc justifié
+ordinaire y reste une espace (#1660). D'où ses limites :
 
 - une case vide ne se voit pas : la rangée a une case de moins, et les suivantes semblent décalées ;
 - une case écrite sur plusieurs lignes se lit ligne par ligne, mêlée aux cases voisines ;

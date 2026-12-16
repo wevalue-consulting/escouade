@@ -18,7 +18,10 @@
  *    par l'enfant, revérifiées par le parent, et nommées dans la note qui suit le texte ;
  *  - depuis #1592, deux morceaux d'une ligne séparés d'un blanc de plus d'une taille de police,
  *    mesuré dans l'espace de la page (deux cases d'un tableau, deux colonnes), le sont d'une
- *    tabulation.
+ *    tabulation ;
+ *  - depuis #1660, ce blanc se compte en tailles de la plus grande des deux polices voisines (des
+ *    petites capitales suivies d'un blanc justifié restent du texte courant), sur la direction du
+ *    texte (un tableau tourné garde ses cases).
  *
  *   cd server && bun scripts/mutants-lecture-pdf.ts        # tous
  *   cd server && bun scripts/mutants-lecture-pdf.ts 2 5    # les numéros donnés
@@ -287,8 +290,26 @@ const MUTANTS: Mutant[] = [
     name: "le blanc se mesure depuis le début du morceau qui le précède, pas depuis sa fin",
     group: "cases",
     file: PDF_CHILD,
-    from: "  return (advance - before.width) / Math.hypot(c, d);",
-    to: "  return advance / Math.hypot(c, d);",
+    from: "  return (advance - before.width) / fontSize;",
+    to: "  return advance / fontSize;",
+    suites: [PDF_TEXT_SUITE],
+  },
+  // Escouade (#1660) : le blanc se divise par la plus grande des deux tailles voisines, et se
+  // mesure sur la direction du texte.
+  {
+    name: "le blanc se divise par la taille du morceau de gauche seul : des petites capitales suivies d'un blanc justifié se coupent en cases",
+    group: "cases",
+    file: PDF_CHILD,
+    from: "  const fontSize = Math.max(Math.hypot(c, d), Math.hypot(nextC, nextD));",
+    to: "  const fontSize = Math.hypot(c, d);",
+    suites: [PDF_TEXT_SUITE],
+  },
+  {
+    name: "le blanc se mesure sur l'horizontale de la page, pas sur la direction du texte : un tableau tourné perd ses cases",
+    group: "cases",
+    file: PDF_CHILD,
+    from: "  const advance = ((nextX - x) * a + (nextY - y) * b) / Math.hypot(a, b);",
+    to: "  const advance = nextX - x;",
     suites: [PDF_TEXT_SUITE],
   },
 ];
