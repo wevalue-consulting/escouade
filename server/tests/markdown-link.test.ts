@@ -6,6 +6,7 @@ import {
   brouillonSansEchappement,
   citationMarkdown,
   markdownAutolink,
+  markdownBlockStart,
   markdownCode,
   markdownLine,
   markdownLinkDestination,
@@ -276,6 +277,19 @@ describe("markdownLine : un champ qui ouvre une ligne ne fait pas de bloc (#346)
     expect(markdownLine("1. Budget 2. Annexe")).toBe("1\\. Budget 2. Annexe");
     expect(markdownLine("Budget - 2027")).toBe("Budget - 2027");
     expect(markdownText("# Urgent")).toBe("# Urgent");
+  });
+
+  test("#1632 : markdownBlockStart ne protège que le début d'un texte déjà échappé, sans l'échapper une seconde fois", () => {
+    const champ = markdownText("# Comité [budget] C:\\dossier");
+    expect(markdownBlockStart(champ)).toBe(
+      "\\# Comité \\[budget\\] C:\\\\dossier",
+    );
+    expect(markdownBlockStart("2026-12-17 · \\[x\\]")).toBe(
+      "2026-12-17 · \\[x\\]",
+    );
+    expect(markdownLine("# a [b]")).toBe(
+      markdownBlockStart(markdownText("# a [b]")),
+    );
   });
 });
 

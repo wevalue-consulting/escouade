@@ -861,18 +861,18 @@ describe("les agendas que ce connecteur ne lit pas, et les adresses sans « / »
       expect(sansPartie(octobre)).toBe(
         [
           "Events from 2026-10-19T00:00+02:00 to 2026-10-27T00:00+01:00, times in Europe/Paris, in calendars travail, service.",
-          "\\- 2026-10-19T10:00+02:00 → 2026-10-19T11:00+02:00 · Point d'équipe hebdomadaire · calendar travail · occurrence of a recurring series · at Salle Jean Moulin · organiser alice@essai.example · attendees: bruno@essai.example · uid essai-serie-hebdo",
-          "\\- 2026-10-26T14:00+01:00 → 2026-10-26T15:00+01:00 · Point d'équipe hebdomadaire (déplacé l'après-midi) · calendar travail · occurrence of a recurring series, moved from 2026-10-26T10:00+01:00 · at Salle Jean Moulin · uid essai-serie-hebdo",
+          "- 2026-10-19T10:00+02:00 → 2026-10-19T11:00+02:00 · Point d'équipe hebdomadaire · calendar travail · occurrence of a recurring series · at Salle Jean Moulin · organiser alice@essai.example · attendees: bruno@essai.example · uid essai-serie-hebdo",
+          "- 2026-10-26T14:00+01:00 → 2026-10-26T15:00+01:00 · Point d'équipe hebdomadaire (déplacé l'après-midi) · calendar travail · occurrence of a recurring series, moved from 2026-10-26T10:00+01:00 · at Salle Jean Moulin · uid essai-serie-hebdo",
           "Note: calendar collegue (not readable) was not read: availability there is unknown.",
         ].join("\n"),
       );
       expect(sansPartie((await appel("list_events", decembre)).text)).toBe(
         [
           "Events from 2026-12-16T00:00+01:00 to 2026-12-19T00:00+01:00, times in Europe/Paris, in calendars travail, service.",
-          "\\- 2026-12-16T14:00+01:00 → 2026-12-16T15:00+01:00 · Réunion de cadrage (annulée) · calendar travail · single event · cancelled (not busy) · uid essai-annule",
-          "\\- 2026-12-17T09:00+01:00 → 2026-12-17T10:00+01:00 · busy (private event: no details) · calendar service · single event · uid essai-prive-tiers",
-          "\\- 2026-12-17T14:00+01:00 → 2026-12-17T15:30+01:00 · Comité de service · calendar service · single event · organiser bruno@essai.example · uid essai-comite",
-          "\\- 2026-12-18 (all day) · Formation hors site · calendar travail · single event · shown as free · uid essai-journee",
+          "- 2026-12-16T14:00+01:00 → 2026-12-16T15:00+01:00 · Réunion de cadrage (annulée) · calendar travail · single event · cancelled (not busy) · uid essai-annule",
+          "- 2026-12-17T09:00+01:00 → 2026-12-17T10:00+01:00 · busy (private event: no details) · calendar service · single event · uid essai-prive-tiers",
+          "- 2026-12-17T14:00+01:00 → 2026-12-17T15:30+01:00 · Comité de service · calendar service · single event · organiser bruno@essai.example · uid essai-comite",
+          "- 2026-12-18 (all day) · Formation hors site · calendar travail · single event · shown as free · uid essai-journee",
           "Note: calendar collegue (not readable) was not read: availability there is unknown.",
         ].join("\n"),
       );
@@ -1056,6 +1056,73 @@ describe("les agendas que ce connecteur ne lit pas, et les adresses sans « / »
         serie: true,
         deplaceDe: { debut: "2026-12-21T00:00+01:00" },
       });
+    } finally {
+      serveur.arreter();
+    }
+  });
+
+  test("#1632 : une ligne d'événement commence par « - », et chaque champ d'un tiers est échappé une seule fois", async () => {
+    // Un objet, un lieu, des notes et un uid pleins de ce que le Markdown lit : `\`, `[ ]`, `-`,
+    // `*`, `_`, `#`, `` ` ``, `<`, `&`, « · », et un retour à la ligne dans les notes.
+    const special = [
+      "BEGIN:VCALENDAR",
+      "VERSION:2.0",
+      "PRODID:-//Essai Escouade//Agenda fictif//FR",
+      "BEGIN:VEVENT",
+      "UID:essai-[special]",
+      "DTSTAMP:20261201T080000Z",
+      "DTSTART;TZID=Europe/Paris:20261217T140000",
+      "DTEND;TZID=Europe/Paris:20261217T153000",
+      "SUMMARY:# Comité [budget] - *urgent* _à voir_ · suite `x` <b> &amp; C:\\\\dossier",
+      "LOCATION:Salle 3 - bâtiment B",
+      "DESCRIPTION:- [lien](https://piege.example)\\n## Ordre du jour",
+      "END:VEVENT",
+      "END:VCALENDAR",
+      "",
+    ].join("\r\n");
+    const serveur = demarrerCalDavDeTest({
+      agendas: [
+        {
+          id: "service",
+          nom: "Service",
+          ecriture: false,
+          objets: new Map([["special.ics", special]]),
+        },
+      ],
+    });
+    try {
+      const r = await callTool(
+        { url: "builtin://agenda", actorId: ALICE },
+        "list_events",
+        {
+          start: "2026-12-17T00:00:00+01:00",
+          end: "2026-12-18T00:00:00+01:00",
+        },
+        environnement(serveur),
+      );
+      expect(r.isError).toBe(false);
+      expect(sansPartie(r.text)).toBe(
+        [
+          "Events from 2026-12-17T00:00+01:00 to 2026-12-18T00:00+01:00, times in Europe/Paris, in calendars service.",
+          "- 2026-12-17T14:00+01:00 → 2026-12-17T15:30+01:00 · # Comité \\[budget\\] - *urgent* _à voir_ · suite \\`x\\` \\<b> \\&amp; C:\\\\dossier · calendar service · single event · at Salle 3 - bâtiment B · notes: - \\[lien\\](https://piege.example) ## Ordre du jour · uid essai-\\[special\\]",
+        ].join("\n"),
+      );
+      // La partie structurée garde chaque valeur échappée une fois, comme le texte du modèle :
+      // l'écran retire cet échappement (`sansEchappement` de l'app).
+      const partie = partieDe(r.text);
+      expect(
+        partie && "evenements" in partie && partie.evenements.liste,
+      ).toEqual([
+        {
+          debut: "2026-12-17T14:00+01:00",
+          fin: "2026-12-17T15:30+01:00",
+          objet:
+            "# Comité \\[budget\\] - *urgent* _à voir_ · suite \\`x\\` \\<b> \\&amp; C:\\\\dossier",
+          agenda: "service",
+          lieu: "Salle 3 - bâtiment B",
+          notes: "- \\[lien\\](https://piege.example) ## Ordre du jour",
+        },
+      ]);
     } finally {
       serveur.arreter();
     }

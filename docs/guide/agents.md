@@ -1426,7 +1426,9 @@ ligne : un lieu qui contient « · » ou ressemble à une liste d'invités se li
 conversation antérieure à cette version montre la réponse de l'agenda telle quelle, en anglais.
 L'étape **Voir vos agendas** liste vos agendas avec ce que le collègue IA peut y faire : lecture
 et écriture, lecture seule, ou disponibilités seules. Une demande mal formée du collègue IA, par
-exemple un agenda que vous n'avez pas, se lit aussi en français (#1614).
+exemple un agenda que vous n'avez pas, se lit aussi en français (#1614). Le collègue IA lit
+l'objet, le lieu et les notes d'un événement tels que leur auteur les a écrits, crochets et barres
+obliques compris : il ne recopie plus de barres obliques en double dans sa réponse (#1632).
 
 Si vous voyez seulement les disponibilités de l'agenda d'un collègue ou d'une salle,
 le collègue IA n'en lit que les heures occupées, jamais l'objet ni les participants.

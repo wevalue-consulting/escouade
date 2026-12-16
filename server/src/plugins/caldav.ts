@@ -107,7 +107,7 @@ import {
   relireEvenement,
 } from "./caldav-ics";
 import { agendaFor, agendaSetupCause } from "./catalogue";
-import { markdownLine, markdownText } from "./markdown-link";
+import { markdownBlockStart, markdownText } from "./markdown-link";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
 import { estAdresseNue } from "./messagerie-coffre";
 import { freeSlots, timeWindow } from "./microsoft-graph";
@@ -429,6 +429,15 @@ function nomAgenda(agenda: Agenda): string {
   return champ(agenda.nom, 100) ?? markdownText(agenda.id);
 }
 
+/**
+ * Une ligne de la liste, faite de champs déjà échappés chacun une fois (`champ`, `markdownText`) :
+ * rien n'y est échappé une seconde fois, et le tiret de la liste reste un tiret (#1632). Seul un
+ * début de bloc en tête du contenu reçoit sa barre oblique.
+ */
+function elementDeListe(parts: string[]): string {
+  return `- ${markdownBlockStart(parts.join(SEPARATEUR))}`;
+}
+
 function ligneOccurrence(
   o: Occurrence & { agenda: Agenda },
   zone: string,
@@ -476,8 +485,8 @@ function ligneOccurrence(
     const notes = champ(o.description, MAX_NOTES);
     if (notes) parts.push(caldavNotes(notes));
   }
-  parts.push(caldavUid(markdownText(champ(o.uid, 120) ?? "(none)")));
-  return markdownLine(`- ${parts.join(SEPARATEUR)}`);
+  parts.push(caldavUid(champ(o.uid, 120) ?? "(none)"));
+  return elementDeListe(parts);
 }
 
 /**
@@ -671,7 +680,7 @@ function lignePeriode(p: Periode, zone: string): string {
     caldavDansAgenda(markdownText(p.agenda.id)),
   ];
   if (p.genre !== "busy") parts.push(p.genre);
-  return markdownLine(`- ${parts.join(SEPARATEUR)}`);
+  return elementDeListe(parts);
 }
 
 /** #1614 : la même période, pour la partie structurée de l'écran. */

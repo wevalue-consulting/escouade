@@ -80,7 +80,17 @@ export function markdownText(text: string): string {
  * pas de cette ligne un titre.
  */
 export function markdownLine(text: string): string {
-  return markdownText(text).replace(
+  return markdownBlockStart(markdownText(text));
+}
+
+/**
+ * Une barre oblique devant ce qui, en tête de `text`, ferait un bloc ({@link DEBUT_DE_BLOC}), et
+ * rien d'autre (#1632). Pour le contenu d'un élément de liste que le connecteur écrit lui-même, fait
+ * de champs déjà passés par {@link markdownText} : {@link markdownLine} les échapperait une seconde
+ * fois. Le tiret de la liste s'écrit devant le résultat, et n'est pas échappé.
+ */
+export function markdownBlockStart(text: string): string {
+  return text.replace(
     DEBUT_DE_BLOC,
     (
       _tout,
