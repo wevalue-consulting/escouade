@@ -3260,9 +3260,11 @@ les plus peuplées de Bretagne, avec la source. »
   demandez-lui d'ajouter un filtre, une région ou une année par exemple. Arrêté par data.gouv.fr, une
   page suivante d'une autre forme ou une erreur avec son code (« data.gouv.fr n'a pas rendu la page 2
   (code 503) ») : un filtre n'y change rien, réessayez plus tard.
-  Le minimum ou le maximum d'une colonne de dates ou de texte est rendu tel que data.gouv.fr
-  l'écrit (#1678) : « Maximum de « DATE_EFF » : 2026-01-01 » pour la date la plus récente, et par
-  groupe, la plus récente d'abord.
+  Quand data.gouv.fr fait le calcul, le minimum ou le maximum d'une colonne de dates ou de texte est
+  rendu tel que data.gouv.fr l'écrit (#1678) : « Maximum de « DATE_EFF » : 2026-01-01 » pour la date
+  la plus récente, « 01003 » pour un code commune (pas « 1 003 »), et par groupe, la plus grande
+  d'abord. Quand Escouade calcule elle-même, elle ne prend que les nombres et dit combien de valeurs
+  non numériques elle a laissées de côté.
   Une somme ou une moyenne sur une colonne que data.gouv.fr range en texte (« 100 % »,
   « 1 234,50 ») ne se calcule pas : le collègue IA le dit en nommant la colonne, et le fichier reste
   un tableau qu'il peut lire, compter et décrire (#1679). De même pour un filtre « contient » sur une

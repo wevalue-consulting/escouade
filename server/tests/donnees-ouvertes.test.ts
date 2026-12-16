@@ -1128,6 +1128,74 @@ describe("le minimum ou le maximum d'une date ou d'un texte (#1678)", () => {
     });
     expect(somme.text.split("\n")[0]).toBe("Somme de « MOD » : aucune valeur.");
   });
+
+  test("un texte qui ressemble à un nombre reste tel qu'écrit : « 01003 », un code commune, n'est pas 1 003", async () => {
+    // Relevé le 16 décembre 2026 : `COM_AV` est une colonne de texte (des codes commune).
+    enPlus["?COM_AV__min&page=1&page_size=50"] = {
+      data: [{ COM_AV__min: "01003" }],
+      links: LIENS,
+      meta: { page: 1, page_size: 50 },
+    };
+    enPlus["?TYPECOM_AV__groupby&COM_AV__max&page=1&page_size=50"] = {
+      data: [
+        { TYPECOM_AV: "COMA", COM_AV__max: "90092" },
+        { TYPECOM_AV: null, COM_AV__max: null },
+        { TYPECOM_AV: "COM", COM_AV__max: "97414" },
+        { TYPECOM_AV: "COMD", COM_AV__max: "91228" },
+        { TYPECOM_AV: "ARM", COM_AV__max: "69387" },
+      ],
+      links: LIENS,
+      meta: { page: 1, page_size: 50 },
+    };
+    const min = await appel("count_table", {
+      resource: RID_EVENEMENTS,
+      operation: "min",
+      column: "COM_AV",
+    });
+    expect(min.text.split("\n")[0]).toBe("Minimum de « COM_AV » : 01003.");
+    const parGroupe = await appel("count_table", {
+      resource: RID_EVENEMENTS,
+      operation: "max",
+      column: "COM_AV",
+      group_by: "TYPECOM_AV",
+    });
+    const tableau = parGroupe.text
+      .split("\n")
+      .filter((l) => l.startsWith("| ") && !l.includes("---"));
+    expect(tableau).toEqual([
+      "| TYPECOM_AV | maximum |",
+      "| COM | 97414 |",
+      "| COMD | 91228 |",
+      "| COMA | 90092 |",
+      "| ARM | 69387 |",
+    ]);
+  });
+
+  test("des codes de la Corse mêlés aux autres se rangent entre eux, sans qu'un « 20004 » passe pour un nombre", async () => {
+    // Bâti sur la forme de la réponse relevée ci-dessus : les codes de la Corse s'écrivent 2A et 2B.
+    enPlus["?TYPECOM_AV__groupby&COM_AV__min&page=1&page_size=50"] = {
+      data: [
+        { TYPECOM_AV: "COMD", COM_AV__min: "20004" },
+        { TYPECOM_AV: "COMA", COM_AV__min: "2A004" },
+      ],
+      links: LIENS,
+      meta: { page: 1, page_size: 50 },
+    };
+    const r = await appel("count_table", {
+      resource: RID_EVENEMENTS,
+      operation: "min",
+      column: "COM_AV",
+      group_by: "TYPECOM_AV",
+    });
+    const tableau = r.text
+      .split("\n")
+      .filter((l) => l.startsWith("| ") && !l.includes("---"));
+    expect(tableau).toEqual([
+      "| TYPECOM_AV | minimum |",
+      "| COMA | 2A004 |",
+      "| COMD | 20004 |",
+    ]);
+  });
 });
 
 // --- Un calcul ou un filtre que le type d'une colonne refuse (#1679) ----------------------------
