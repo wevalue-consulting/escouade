@@ -21,7 +21,10 @@
  *    tabulation ;
  *  - depuis #1660, ce blanc se compte en tailles de la plus grande des deux polices voisines (des
  *    petites capitales suivies d'un blanc justifié restent du texte courant), sur la direction du
- *    texte (un tableau tourné garde ses cases).
+ *    texte (un tableau tourné garde ses cases) ;
+ *  - depuis #1746, un long PDF de OneDrive ou SharePoint se lit en plusieurs fois par
+ *    `startCharacter` : lu avec la limite d'une pièce jointe, découpé en parts sans trou ni doublon,
+ *    la note de coupe hors de l'enveloppe.
  *
  *   cd server && bun scripts/mutants-lecture-pdf.ts        # tous
  *   cd server && bun scripts/mutants-lecture-pdf.ts 2 5    # les numéros donnés
@@ -40,6 +43,7 @@ const PDF_TEXT = "server/src/documents/pdf-text.ts";
 const TRANSIENT = "server/src/plugins/transient.ts";
 const GRAPH = "server/src/plugins/microsoft-graph.ts";
 const PARTS = "server/src/channels/attachment-parts.ts";
+const PDF_PART = "server/src/documents/pdf-part.ts";
 
 const PDF_TEXT_SUITE = "server/tests/pdf-text.test.ts";
 const GRAPH_PDF_SUITE = "server/tests/microsoft-graph-pdf.test.ts";
@@ -311,6 +315,63 @@ const MUTANTS: Mutant[] = [
     from: "  const advance = ((nextX - x) * a + (nextY - y) * b) / Math.hypot(a, b);",
     to: "  const advance = nextX - x;",
     suites: [PDF_TEXT_SUITE],
+  },
+  // Escouade (#1746) : la suite d'un long PDF de OneDrive ou SharePoint, par startCharacter.
+  {
+    name: "Microsoft 365 refuse encore startCharacter pour un PDF",
+    group: "suite",
+    file: GRAPH,
+    from: "      askedText.start !== undefined &&\n      !pdf &&\n",
+    to: "      askedText.start !== undefined &&\n",
+    suites: [GRAPH_PDF_SUITE],
+  },
+  {
+    name: "Microsoft 365 ne passe pas startCharacter à la lecture d'un PDF : chaque appel relit le début",
+    group: "suite",
+    file: GRAPH,
+    from: "          pdfReader(connection),\n          askedText.start,\n",
+    to: "          pdfReader(connection),\n",
+    suites: [GRAPH_PDF_SUITE],
+  },
+  {
+    name: "un PDF de Microsoft 365 se lit avec la limite d'un appel : sa suite ne se lit pas",
+    group: "suite",
+    file: GRAPH,
+    from: "    maxCharacters: MAX_EXTRACTED_CHARACTERS,\n    reader,\n",
+    to: "    maxCharacters: PDF_RESULT_CHARACTERS,\n    reader,\n",
+    suites: [GRAPH_PDF_SUITE],
+  },
+  {
+    name: "la note d'un PDF donne pour reprise le dernier caractère lu : un doublon",
+    group: "suite",
+    file: PDF_PART,
+    from: `Pour lire la suite : startCharacter \${part.to + 1}.`,
+    to: `Pour lire la suite : startCharacter \${part.to}.`,
+    suites: [GRAPH_PDF_SUITE],
+  },
+  {
+    name: "un PDF coupé au plafond d'une pièce jointe se dit lu en entier (truncated faux)",
+    group: "suite",
+    file: PDF_PART,
+    from: "    truncated: part.rest || part.ceiling,",
+    to: "    truncated: part.rest,",
+    suites: [GRAPH_PDF_SUITE],
+  },
+  {
+    name: "la note de coupe d'un PDF reste dans le texte, dans l'enveloppe",
+    group: "suite",
+    file: PDF_PART,
+    from: "    text: [input.head, text, pagesNote]",
+    to: "    text: [input.head, text, pagesNote, cut]",
+    suites: [GRAPH_PDF_SUITE],
+  },
+  {
+    name: "un départ après la fin d'un PDF se dit lu jusqu'au bout",
+    group: "suite",
+    file: PDF_PART,
+    from: "  if (part.to < part.from && part.from > 1)\n",
+    to: "  if (false)\n",
+    suites: [GRAPH_PDF_SUITE],
   },
 ];
 

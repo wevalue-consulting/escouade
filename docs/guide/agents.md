@@ -1783,7 +1783,8 @@ Pour un document Word ou OpenDocument, remplacez la page par la partie :
 | Un PDF joint à la conversation | 8 Mo, 300 pages et 120 000 caractères, soit de 30 à 60 pages pleines |
 | Un fichier texte joint, y compris une transcription VTT ou SRT | 1 Mo. 120 000 caractères d'abord, puis la suite en plusieurs fois, d'environ 19 000 caractères chacune, avec reprise à la ligne suivante (au passage suivant pour une transcription) |
 | Un document ou un classeur Word, Excel ou OpenDocument joint | 8 Mo et 120 000 caractères |
-| Un PDF lu dans OneDrive, SharePoint ou Fichiers | 8 Mo, 300 pages et environ 19 000 caractères, soit de 5 à 10 pages pleines |
+| Un PDF lu dans OneDrive ou SharePoint | 8 Mo, 300 pages et environ 19 000 caractères par lecture. Un long PDF se lit en plusieurs fois, jusqu'à 120 000 caractères, sans répéter ni sauter de texte (#1746) |
+| Un PDF lu dans Fichiers | 8 Mo, 300 pages et environ 19 000 caractères, soit de 5 à 10 pages pleines |
 | Un fichier texte lu dans OneDrive, SharePoint, Fichiers ou Google Drive | environ 20 000 caractères par lecture, avec reprise à la ligne suivante |
 | Un document lu dans Docs de La Suite | environ 20 000 caractères par lecture. Un document plus long se lit en plusieurs fois, bout à bout, sans répéter ni sauter de texte ; une transcription Visio ou Transcripts, sans répéter ni sauter de passage |
 | Un document ou un classeur Word, Excel ou OpenDocument lu dans OneDrive, SharePoint, Fichiers ou Google Drive | 8 Mo et environ 19 000 caractères par lecture. Un document ou une présentation se lit en plusieurs fois, jusqu'à 120 000 caractères, sans répéter ni sauter de texte ; un classeur aussi, sans plafond |
@@ -1794,7 +1795,13 @@ Pour un document Word ou OpenDocument, remplacez la page par la partie :
 - **Un grand classeur rangé dans OneDrive, SharePoint, Fichiers ou Google Drive** se lit en
   plusieurs fois, chaque valeur à son adresse d'origine (voir « Joindre un classeur Excel ou
   OpenDocument »).
-- **Un long PDF rangé dans OneDrive, SharePoint ou Fichiers**, au-delà d'une dizaine de pages :
+- **Un long PDF rangé dans OneDrive ou SharePoint** se lit en plusieurs fois (#1746), comme un long
+  document Word : chaque lecture s'arrête vers 19 000 caractères, de préférence à une fin de ligne,
+  et le collègue IA sait d'où reprendre, jusqu'à 120 000 caractères, la limite d'une pièce jointe.
+  Chaque page garde son numéro (« [Page 12 sur 40] ») ; une page coupée entre deux lectures se
+  poursuit au début de la lecture suivante. Demandez-lui de lire le PDF en entier avant d'en faire
+  la synthèse.
+- **Un long PDF rangé dans Fichiers**, au-delà d'une dizaine de pages :
   téléchargez-le, puis joignez-le à la conversation, où il est lu jusqu'à 120 000 caractères. Plus
   long encore, faites la synthèse en plusieurs fois, sur des extraits enregistrés en PDF : les pages
   citées sont alors celles de l'extrait.
@@ -3491,7 +3498,10 @@ connexion est refusée ; déconnectez son compte, puis connectez de nouveau Docs
   Vérifiez la destination, le titre et le contenu avant de choisir **Autoriser une fois** ou **Refuser**.
   Si la carte indique **À la racine de Docs**, relisez le document dans Docs avant de le partager,
   car la carte coupe un texte long. Sous un document existant, le nouveau est aussitôt visible des
-  personnes qui y ont accès. Vérifiez **Document parent**, **Accès au document parent** et
+  personnes qui y ont accès. Pour choisir le parent, vous pouvez donner son lien, copié depuis
+  Docs ou reçu par courriel (#1749) : le collègue IA s'en sert aussi pour en lister les
+  sous-pages. Seul un lien vers le Docs de votre administration est accepté, et la carte montre
+  l'identifiant du parent tiré du lien. Vérifiez **Document parent**, **Accès au document parent** et
   l'identifiant du parent. Si deux documents portent le même nom, choisissez **Ouvrir le document
   parent dans Docs** sur la carte pour vérifier son contenu et ses accès dans un nouvel onglet.
   Revenez dans Escouade pour décider. Si le lien manque ou si vous avez un doute, vérifiez le
@@ -3864,8 +3874,10 @@ demander votre accord, y compris dans une tâche programmée. Voir le
   Il lit un fichier texte (texte, CSV, Markdown, JSON) par tranches d'environ 20 000 caractères,
   en lignes entières : chaque lecture lui dit la dernière ligne lue et comment lire la suite, et il
   lit la suite en d'autres lectures (#651). Joint à la conversation, un fichier texte est lu jusqu'à
-  120 000 caractères, puis par tranches d'environ 19 000 caractères, de la même façon (#1403). Il lit un PDF jusqu'à 8 Mo, 300 pages et environ 19 000
-  caractères (voir « Faire la synthèse d'un document ») ; il sait où il s'est arrêté. Depuis #571, il lit aussi les documents
+  120 000 caractères, puis par tranches d'environ 19 000 caractères, de la même façon (#1403). Il lit un PDF jusqu'à 8 Mo et 300 pages, par tranches
+  d'environ 19 000 caractères : il sait où il s'est arrêté, et lit la suite en d'autres lectures,
+  jusqu'à 120 000 caractères, sans répéter ni sauter de texte (#1746, voir « Faire la synthèse d'un
+  document »). Depuis #571, il lit aussi les documents
   Word et OpenDocument texte et les classeurs Excel et OpenDocument, comme une pièce jointe (voir
   « Joindre un document Word ou OpenDocument » et « Joindre un classeur Excel ou OpenDocument »),
   jusqu'à environ 19 000 caractères ; un grand classeur se lit en plusieurs fois (#658). Une

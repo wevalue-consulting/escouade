@@ -3091,6 +3091,24 @@ describe("un nombre rangé en texte : ni comparé ni trié lettre à lettre sans
       montant: "8 300,00",
     },
   ];
+  /**
+   * #1739 : ce que data.gouv.fr rendait le 16 décembre 2026 pour `montant__max` et `montant__min`
+   * (rangés par leurs caractères) et `nomBeneficiaire__max`, et des montants relevés dans le même
+   * fichier, réduits à six : le plus grand (AIDES), le plus petit, et ceux que data.gouv.fr rendait.
+   */
+  const AGREGATS_DGS: Record<string, string> = {
+    montant__max: "91 000,00",
+    montant__min: "10 000,00",
+    nomBeneficiaire__max: "UNION SPORTIVE ENSEIGNEMENT 1ER DEGRE (USEP)",
+  };
+  const MONTANTS_DGS = [
+    "91 000,00",
+    "8 333,00",
+    "2 390 000,00",
+    "464 000,00",
+    "10 000,00",
+    "1 006,35",
+  ];
   let profilDgs: () => Response = () => json(PROFIL_DGS);
   let totalDgs = 29;
 
@@ -3107,12 +3125,27 @@ describe("un nombre rangé en texte : ni comparé ni trié lettre à lettre sans
         return json({ resource: FICHIER_DGS, dataset_id: JEU_DGS.id });
       if (chemin === `/api/2/datasets/${JEU_DGS.id}/`) return json(JEU_DGS);
       if (chemin === `/api/resources/${RID_DGS}/profile/`) return profilDgs();
-      if (chemin === `/api/resources/${RID_DGS}/data/`)
+      if (chemin === `/api/resources/${RID_DGS}/data/`) {
+        // #1739 : les agrégats que rendait data.gouv.fr, tels quels, et la lecture des montants.
+        for (const [cle, valeur] of Object.entries(AGREGATS_DGS))
+          if (adresse.searchParams.has(cle))
+            return json({
+              data: [{ [cle]: valeur }],
+              links: { next: null },
+              meta: { page: 1, page_size: 50 },
+            });
+        if (adresse.searchParams.get("columns") === "montant")
+          return json({
+            data: MONTANTS_DGS.map((montant) => ({ montant })),
+            links: { next: null },
+            meta: { page: 1, page_size: 50, total: MONTANTS_DGS.length },
+          });
         return json({
           data: LIGNES_DGS,
           links: { next: null },
           meta: { page: 1, page_size: 50, total: totalDgs },
         });
+      }
       return repondre(adresse);
     }) as unknown as typeof fetch;
   });
@@ -3280,6 +3313,69 @@ describe("un nombre rangé en texte : ni comparé ni trié lettre à lettre sans
     expect(
       envoyes.filter((a) => a.pathname === `/api/resources/${RID_CSV}/data/`),
     ).toHaveLength(2);
+  });
+
+  test("count_table : le maximum d'un montant écrit en texte est 2 390 000, pas 91 000,00 (#1739)", async () => {
+    const r = await appel("count_table", {
+      resource: RID_DGS,
+      operation: "max",
+      column: "montant",
+    });
+    expect(r.isError).toBe(false);
+    const lignes = r.text.split("\n");
+    expect(lignes[0]).toBe("Maximum de « montant » : 2\u202f390\u202f000.");
+    expect(lignes[1]).toBe(
+      "Calculé par Escouade sur 6 lignes lues sur 6. La colonne « montant » est rangée en texte par l'API tabulaire de data.gouv.fr, qui en rangerait les valeurs dans l'ordre des caractères : Escouade les a lues comme des nombres.",
+    );
+    expect(r.text).not.toContain("91 000,00");
+    // data.gouv.fr n'est pas appelé pour l'agrégat : seulement les montants.
+    expect(lignesDemandees().map((a) => a.search)).toEqual([
+      "?columns=montant&page=1&page_size=50",
+    ]);
+  });
+
+  test("count_table : le minimum aussi, 1 006,35 et non 10 000,00 (#1739)", async () => {
+    const r = await appel("count_table", {
+      resource: RID_DGS,
+      operation: "min",
+      column: "montant",
+    });
+    expect(r.text.split("\n")[0]).toBe(
+      "Minimum de « montant » : 1\u202f006,35.",
+    );
+    expect(r.text).not.toContain("10 000,00");
+  });
+
+  test("count_table : le maximum d'une colonne de noms reste celui de data.gouv.fr (#1739)", async () => {
+    const r = await appel("count_table", {
+      resource: RID_DGS,
+      operation: "max",
+      column: "nomBeneficiaire",
+    });
+    expect(r.text.split("\n").slice(0, 2)).toEqual([
+      "Maximum de « nomBeneficiaire » : UNION SPORTIVE ENSEIGNEMENT 1ER DEGRE (USEP).",
+      "Calculé par data.gouv.fr.",
+    ]);
+  });
+
+  test("count_table : un profil illisible laisse le maximum à data.gouv.fr, comme avant (#1739)", async () => {
+    profilDgs = () => new Response("erreur", { status: 500 });
+    const r = await appel("count_table", {
+      resource: RID_DGS,
+      operation: "max",
+      column: "montant",
+    });
+    expect(r.text.split("\n").slice(0, 2)).toEqual([
+      "Maximum de « montant » : 91 000,00.",
+      "Calculé par data.gouv.fr.",
+    ]);
+  });
+
+  test("count_table : compter ne lit pas le profil (#1739)", async () => {
+    await appel("count_table", { resource: RID_DGS, group_by: "montant" });
+    expect(
+      envoyes.some((a) => a.pathname === `/api/resources/${RID_DGS}/profile/`),
+    ).toBe(false);
   });
 
   test("un profil illisible laisse partir le filtre, comme avant", async () => {

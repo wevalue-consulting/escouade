@@ -30,7 +30,11 @@ import {
   accesDesDestinataires,
   accesLeMoinsSur,
 } from "./lasuite-docs-acces";
-import { documentIdSegment, longDocsPreview } from "./lasuite-docs-card";
+import {
+  documentIdSegment,
+  lienDeDocument,
+  longDocsPreview,
+} from "./lasuite-docs-card";
 import {
   docsTimestampOf,
   fromPassageOf,
@@ -192,7 +196,8 @@ const TOOLS: readonly McpTool[] = Object.freeze([
       properties: {
         documentId: {
           type: "string",
-          description: "The parent document's id.",
+          description:
+            "The parent document's id, from a search or a list, or its link in this Docs.",
         },
         page: LIST_PAGE_SCHEMA,
       },
@@ -218,7 +223,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
         parentId: {
           type: "string",
           description:
-            "The documentId of the document to create it under. Omit only when the intended destination is the top level.",
+            "The documentId of the document to create it under, or its link in this Docs. Omit only when the intended destination is the top level.",
         },
       },
       required: ["title"],
@@ -1129,28 +1134,21 @@ async function listResult(
  * Escouade (#1314) : l'identifiant d'un document, donné tel quel ou par son lien dans le Docs de ce
  * déploiement (`<origine>/docs/<id>/`, une personne colle souvent le lien reçu par courriel). Un lien
  * vers une autre adresse n'est pas lu : rien n'est demandé à Docs pour lui. Le lien n'est jamais
- * suivi, seul l'identifiant en est tiré.
+ * suivi, seul l'identifiant en est tiré. #1749 : le parent d'une création (`parentId`) et le document
+ * dont on liste les sous-pages se donnent de même.
  */
 export function documentIdFrom(value: unknown, origin: string): string | null {
   const id = documentIdSegment(value);
-  if (id || typeof value !== "string" || origin === "") return id;
-  let url: URL;
-  try {
-    url = new URL(value.trim());
-  } catch {
-    return null;
-  }
+  if (id || origin === "") return id;
+  const lien = lienDeDocument(value);
+  if (!lien) return null;
   let docsOrigin: string;
   try {
     docsOrigin = new URL(origin).origin;
   } catch {
     return null;
   }
-  if (url.origin !== docsOrigin) return null;
-  const segments = url.pathname.split("/").filter((part) => part !== "");
-  return segments.length === 2 && segments[0] === "docs"
-    ? documentIdSegment(segments[1])
-    : null;
+  return lien.origin === docsOrigin ? lien.id : null;
 }
 
 /**
@@ -1506,8 +1504,13 @@ export async function readBeforeApproval(
       titre,
     );
   }
-  const parentId = documentIdSegment(args.parentId);
+  // #1749 : un parent donné par son lien ; la carte, l'empreinte et la création ont son identifiant.
+  const parentId = documentIdFrom(
+    args.parentId,
+    laSuiteFor(environment)?.docsOrigin ?? "",
+  );
   if (!parentId) return { refusal: PARENT_INVALIDE };
+  shown.parentId = parentId;
   // Escouade (#379) : la connexion porte l'arrêt du tour (`plugin-store/calls.ts`), qui coupe la
   // lecture du parent ; arrêté, l'appel n'est soumis à personne, et rien n'est créé.
   const ouverte = await pourLaCreation();
@@ -1691,10 +1694,13 @@ async function appeler(
   }
 
   if (toolName === "list_child_documents") {
-    const id = documentIdSegment(args.documentId);
+    const id = documentIdFrom(
+      args.documentId,
+      laSuiteFor(environment)?.docsOrigin ?? "",
+    );
     if (!id)
       return failure(
-        "list_child_documents needs the documentId that a search or a list returned.",
+        "list_child_documents needs the documentId that a search or a list returned, or the document's link in this deployment's Docs.",
       );
     return await listResult(
       connection,
@@ -1872,10 +1878,13 @@ async function appeler(
       args.parentId !== null &&
       args.parentId !== ""
     ) {
-      parentId = documentIdSegment(args.parentId);
+      parentId = documentIdFrom(
+        args.parentId,
+        laSuiteFor(environment)?.docsOrigin ?? "",
+      );
       if (!parentId)
         return failure(
-          "parentId must be the documentId of an existing document, from a search or a list.",
+          "parentId must be the documentId of an existing document, from a search or a list, or its link in this deployment's Docs.",
         );
     }
     const content = typeof args.content === "string" ? args.content : "";
