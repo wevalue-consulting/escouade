@@ -1823,6 +1823,13 @@ Pour un document Word ou OpenDocument, remplacez la page par la partie :
   la dernière ligne lue et comment reprendre à la suivante. Si une seule ligne dépasse la limite,
   il n'en lit que le début et reçoit un avertissement. Vérifiez cette ligne dans le fichier avant
   de reprendre un montant dans votre synthèse.
+- **Une transcription SRT ou WebVTT rangée dans Fichiers** (`.srt`, `.vtt`) se lit comme un long
+  fichier texte, ligne à ligne, quel que soit le type que Fichiers lui donne (#1748). Quand le
+  passage lu porte des lignes de repères, Escouade précise au collègue IA, à chaque lecture, que
+  ces repères sont des temps écoulés depuis le début de l'enregistrement, et non des heures de la
+  journée, comme pour une transcription jointe. Lue dans Fichiers, elle n'a ni **Préparer le
+  compte rendu**, ni **Relire**, ni le signalement des passages manquants : pour eux, téléchargez-la
+  et joignez-la à la conversation.
 - **Un fichier texte qui n'est pas en UTF-8**, rangé dans OneDrive, SharePoint, Fichiers ou Google
   Drive (#654) ou joint à la conversation (#742), comme un export en Windows-1252 (« ANSI ») de
   certains logiciels, est lu en Windows-1252, avec ses accents : le collègue IA reçoit une note qui
@@ -3486,7 +3493,10 @@ connexion est refusée ; déconnectez son compte, puis connectez de nouveau Docs
   Vérifiez la destination, le titre et le contenu avant de choisir **Autoriser une fois** ou **Refuser**.
   Si la carte indique **À la racine de Docs**, relisez le document dans Docs avant de le partager,
   car la carte coupe un texte long. Sous un document existant, le nouveau est aussitôt visible des
-  personnes qui y ont accès. Vérifiez **Document parent**, **Accès au document parent** et
+  personnes qui y ont accès. Pour choisir le parent, vous pouvez donner son lien, copié depuis
+  Docs ou reçu par courriel (#1749) : le collègue IA s'en sert aussi pour en lister les
+  sous-pages. Seul un lien vers le Docs de votre administration est accepté, et la carte montre
+  l'identifiant du parent tiré du lien. Vérifiez **Document parent**, **Accès au document parent** et
   l'identifiant du parent. Si deux documents portent le même nom, choisissez **Ouvrir le document
   parent dans Docs** sur la carte pour vérifier son contenu et ses accès dans un nouvel onglet.
   Revenez dans Escouade pour décider. Si le lien manque ou si vous avez un doute, vérifiez le
