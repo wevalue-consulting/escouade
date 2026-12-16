@@ -678,7 +678,14 @@ async function graph(
   } = {},
 ): Promise<
   | { ok: true; response: Response; signal: AbortSignal }
-  | { ok: false; message: string; status?: number; signal?: AbortSignal }
+  | {
+      ok: false;
+      message: string;
+      status?: number;
+      signal?: AbortSignal;
+      /** #1706 : une écriture partie dont la réponse s'est perdue, ou en 5xx. */
+      ecriturePeutEtreFaite?: true;
+    }
 > {
   if (!connection.token) {
     return { ok: false, message: "No credential was available for this call." };
@@ -712,10 +719,20 @@ async function graph(
     return {
       ok: false,
       signal,
+      /*
+       * #1706 : une écriture lancée dont la réponse n'est pas arrivée. Graph a peut-être reçu la
+       * requête entière et écrit (une connexion coupée après l'envoi se lit ici aussi « could not be
+       * reached ») : la dire seulement injoignable faisait recommencer le collègue IA. Sa phrase
+       * tient sans le message du réseau, pour que la suite (`echecDEcriture`) reste dans les 400
+       * caractères que le registre garde (`mcp.call_failed`).
+       */
       message:
         error instanceof Error && error.name === "TimeoutError"
           ? "Microsoft 365 did not answer in time."
-          : `Microsoft 365 could not be reached${reseauDit(error)}`,
+          : options.write
+            ? "Microsoft 365 could not be reached, or the connection was lost before its answer."
+            : `Microsoft 365 could not be reached${reseauDit(error)}`,
+      ...(options.write ? { ecriturePeutEtreFaite: true as const } : {}),
     };
   }
   if (response.status >= 300 && response.status < 400) {
@@ -757,13 +774,22 @@ async function graph(
         : "";
     const code = codeCourt(body?.error?.code);
     const statut = code ? `${response.status}, ${code}` : `${response.status}`;
+    /*
+     * #1706 : une erreur 5xx ne dit pas que rien n'est écrit (un 504 est la réponse perdue d'un
+     * relais). Un 4xx, dont le 429, est un refus : rien n'est écrit. Pour une écriture en 5xx, la
+     * phrase de Graph n'est pas recopiée, comme pour Docs : longue, elle repoussait la suite
+     * (`echecDEcriture`) au-delà des 400 caractères que le registre garde (`mcp.call_failed`).
+     */
+    const peutEtreFaite = options.write === true && response.status >= 500;
     return {
       ok: false,
       status: response.status,
       signal,
-      message: detail
-        ? `Microsoft 365 refused this request (${statut}): ${detail}`
-        : `Microsoft 365 refused this request (${statut}).`,
+      message:
+        detail && !peutEtreFaite
+          ? `Microsoft 365 refused this request (${statut}): ${detail}`
+          : `Microsoft 365 refused this request (${statut}).`,
+      ...(peutEtreFaite ? { ecriturePeutEtreFaite: true as const } : {}),
     };
   }
   return { ok: true, response, signal };
@@ -816,6 +842,29 @@ async function draftUnconfirmed(response: Response) {
   return failure(
     "Microsoft 365 n’a pas confirmé l’enregistrement du brouillon. Vérifiez votre boîte avant de réessayer.",
   );
+}
+
+/**
+ * #1706 : ce qu'une écriture restée sans réponse (délai, connexion coupée, 5xx) ajoute au message,
+ * pour le collègue IA. Graph a peut-être écrit : le brouillon est peut-être enregistré, l'événement
+ * peut-être créé, et Outlook envoie l'invitation dès la création. Sans ces mots, le collègue IA
+ * recommençait, et faisait un second brouillon, ou une seconde invitation reçue par les invités.
+ */
+export const BROUILLON_PEUT_ETRE_ENREGISTRE =
+  "The draft may have been saved all the same. Do not create it again: ask the person to check their Outlook Drafts folder first.";
+export const EVENEMENT_PEUT_ETRE_CREE =
+  "The event may have been created all the same, and Outlook may already have sent the invitation to its attendees. Do not create it again: read the calendar over this time with list_events, and tell the person, before any new attempt.";
+
+/** L'échec d'une écriture de Graph, avec la suite à donner quand elle a peut-être eu lieu (#1706). */
+function echecDEcriture(
+  result: { message: string; ecriturePeutEtreFaite?: true },
+  suite: string,
+): McpCallResult {
+  if (!result.ecriturePeutEtreFaite) return failure(result.message);
+  const phrase = /[.!?]$/.test(result.message)
+    ? result.message
+    : `${result.message}.`;
+  return failure(`${phrase} ${suite}`);
 }
 
 type Recipient = { emailAddress?: { name?: string; address?: string } };
@@ -1499,7 +1548,8 @@ async function appeler(
           write: true,
         },
       );
-      if (!result.ok) return failure(result.message);
+      if (!result.ok)
+        return echecDEcriture(result, BROUILLON_PEUT_ETRE_ENREGISTRE);
       if (result.response.status !== 201)
         return draftUnconfirmed(result.response);
       const draft = await jsonApresEcriture<Message>(result.response);
@@ -1544,7 +1594,8 @@ async function appeler(
       },
       write: true,
     });
-    if (!result.ok) return failure(result.message);
+    if (!result.ok)
+      return echecDEcriture(result, BROUILLON_PEUT_ETRE_ENREGISTRE);
     if (result.response.status !== 201)
       return draftUnconfirmed(result.response);
     const draft = await jsonApresEcriture<Message>(result.response);
@@ -1740,7 +1791,7 @@ async function appeler(
       },
       write: true,
     });
-    if (!result.ok) return failure(result.message);
+    if (!result.ok) return echecDEcriture(result, EVENEMENT_PEUT_ETRE_CREE);
     // #1270. Graph confirme la création par 201. Une autre réponse après
     // le POST peut cacher une écriture. Ne pas inciter à la répéter.
     if (result.response.status !== 201) {
