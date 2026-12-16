@@ -50,6 +50,9 @@ import {
 } from "./types";
 
 const TEAM = "team";
+/** #1692. Ce que rend la boîte (`list`) : les dernières demandes, et les attentes au-delà. */
+export const INBOX_RECENT_LIMIT = 100;
+export const INBOX_PENDING_LIMIT = 100;
 /**
  * What somebody with no row in `approval_preferences` reads. Only what the safety policy names asks
  * first (paying, deleting, sending, sharing, publishing; see `policy.ts`) unless "Ask before making
@@ -146,13 +149,37 @@ export function createApprovalStore(
         });
     },
     get,
+    /*
+     * #1692. Les cent dernières demandes, et les demandes encore en attente au-delà : une carte
+     * laissée en attente n'expire pas, et la boîte est la seule source de la carte du fil et de la
+     * page Validations. Sans elles, cent demandes ouvertes ailleurs faisaient disparaître la carte,
+     * et le tour restait suspendu sans que personne puisse répondre. Les attentes ont leur propre
+     * limite, de la plus récente à la plus ancienne.
+     */
     async list(owner) {
-      return database
-        .select()
-        .from(approvalRequests)
-        .where(eq(approvalRequests.ownerUserId, owner))
-        .orderBy(desc(approvalRequests.createdAt))
-        .limit(100);
+      const [recentes, attentes] = await Promise.all([
+        database
+          .select()
+          .from(approvalRequests)
+          .where(eq(approvalRequests.ownerUserId, owner))
+          .orderBy(desc(approvalRequests.createdAt))
+          .limit(INBOX_RECENT_LIMIT),
+        database
+          .select()
+          .from(approvalRequests)
+          .where(
+            and(
+              eq(approvalRequests.ownerUserId, owner),
+              eq(approvalRequests.status, "pending"),
+            ),
+          )
+          .orderBy(desc(approvalRequests.createdAt))
+          .limit(INBOX_PENDING_LIMIT),
+      ]);
+      // Hors des cent dernières, une attente est au plus aussi récente que la plus ancienne
+      // d'entre elles : à la suite, l'ordre reste du plus récent au plus ancien.
+      const vues = new Set(recentes.map(({ id }) => id));
+      return [...recentes, ...attentes.filter(({ id }) => !vues.has(id))];
     },
     // Escouade (#524, point 4) : voir `servedLike` (./types.ts).
     async servedLike(owner, key) {

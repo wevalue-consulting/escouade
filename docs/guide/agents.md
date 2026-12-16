@@ -2114,6 +2114,11 @@ Sur une carte, un numéro absent ou ambigu décoche la réponse. Le bouton
 affiche alors **Choisir une réponse**. Quand une carte disparaît, choisissez à nouveau
 votre réponse sur la carte suivante.
 
+Une carte en attente vous attend sans limite de temps. Vous pouvez quitter la conversation,
+travailler ailleurs et y revenir plus tard : la carte est toujours dans le fil et sur la page
+**Validations**, même si vos collègues IA vous ont demandé une centaine d'autres accords entre-temps
+(#1692). Le collègue IA reprend dès que vous répondez.
+
 Quand un volet recouvre une question, le texte déjà saisi reste dans le champ.
 Au retour, sélectionnez à nouveau votre réponse ou revenez dans le champ pour relire
 le texte. Utilisez **Envoyer** avec la souris ou avec **Tab** et **Entrée**. Vous
