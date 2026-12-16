@@ -757,7 +757,10 @@ aucun service extérieur. Le collègue IA le reçoit en Markdown :
   suit le texte, avec l'auteur et la date de chacun (« suppression », « ajout »). Le texte lu ne
   contient ni ce qu'une modification ajoute ni ce qu'elle retire : le collègue IA le trouve dans la
   liste ;
-- les notes de bas de page et de fin, de la même façon (`[note 1]`, puis leur texte) ;
+- les notes de bas de page et de fin, de la même façon (`[note 1]`, puis leur texte). Une
+  modification suivie dans une note ou dans un commentaire y porte aussi sa marque, et rejoint la
+  même liste : une note en cours de relecture n'est jamais lue comme si la révision était acceptée
+  (#1766). Seuls les commentaires et les notes que le texte cite sont lus ;
 - le texte d'une zone de texte, après son paragraphe.
 
 Ce qui n'est **pas** lu : le texte masqué, qu'il le soit directement ou par un style, et une forme ou

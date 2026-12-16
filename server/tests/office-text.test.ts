@@ -156,6 +156,107 @@ describe("un document Word", () => {
     );
   });
 
+  // Escouade (#1766) : dans une note ou un commentaire, le texte ajouté en suivi se lisait et le texte
+  // retiré se perdait. « Ce montant est plafonné à 10 000 €. », avec « n' » et « pas » ajoutés et
+  // « à 10 000 € » retiré, arrivait au modèle comme « Ce montant n'est pas plafonné. » : le sens
+  // inversé, comme si la révision était acceptée.
+  const SUIVI_NOTE = [
+    '<w:p><w:r><w:t xml:space="preserve">Ce montant </w:t></w:r>',
+    '<w:ins w:id="11" w:author="Agent B" w:date="2026-12-02T10:00:00Z"><w:r><w:t>n\'</w:t></w:r></w:ins>',
+    '<w:r><w:t xml:space="preserve">est </w:t></w:r>',
+    '<w:ins w:id="12" w:author="Agent B" w:date="2026-12-02T10:00:00Z"><w:r><w:t xml:space="preserve">pas </w:t></w:r></w:ins>',
+    "<w:r><w:t>plafonné</w:t></w:r>",
+    '<w:del w:id="13" w:author="Agent B" w:date="2026-12-02T10:00:00Z"><w:r><w:delText xml:space="preserve"> à 10 000 €</w:delText></w:r></w:del>',
+    "<w:r><w:t>.</w:t></w:r></w:p>",
+  ].join("");
+  const SUIVI_LISTE = [
+    "Modifications suivies, ni acceptées ni refusées (ni le texte, ni les commentaires, ni les notes ne contiennent ce qu'elles ajoutent ou retirent : chaque marque en tient la place) :",
+    [
+      "[modification 1] ajout (Agent B, 2026-12-02) : « n' »",
+      "[modification 2] ajout (Agent B, 2026-12-02) : « pas »",
+      "[modification 3] suppression (Agent B, 2026-12-02) : « à 10 000 € »",
+    ].join("\n"),
+  ];
+
+  test("une modification suivie dans une note de bas de page ou de fin se dit comme dans le corps, jamais acceptée (#1766)", async () => {
+    for (const [kind, reference, title, label] of [
+      ["footnotes", "w:footnoteReference", "Notes de bas de page :", "note"],
+      ["endnotes", "w:endnoteReference", "Notes de fin :", "note de fin"],
+    ] as const) {
+      const element = kind === "footnotes" ? "w:footnote" : "w:endnote";
+      const text = await textOf(
+        docx(
+          `<w:p><w:r><w:t>Le montant.</w:t></w:r><w:r><${reference} w:id="2"/></w:r></w:p>`,
+          { [kind]: `<${element} w:id="2">${SUIVI_NOTE}</${element}>` },
+        ),
+      );
+      expect(text).toBe(
+        [
+          `Le montant.[${label} 1]`,
+          ...SUIVI_LISTE,
+          title,
+          `[${label} 1] Ce montant [modification 1]est [modification 2]plafonné[modification 3].`,
+        ].join("\n\n"),
+      );
+    }
+  });
+
+  test("une modification suivie dans un commentaire se dit comme dans le corps, jamais acceptée (#1766)", async () => {
+    const text = await textOf(
+      docx(
+        '<w:p><w:commentRangeStart w:id="7"/><w:r><w:t>Le montant.</w:t></w:r><w:r><w:commentReference w:id="7"/></w:r></w:p>',
+        {
+          comments: `<w:comment w:id="7" w:author="Relecteur" w:date="2026-12-03T00:00:00Z">${SUIVI_NOTE}</w:comment>`,
+        },
+      ),
+    );
+    expect(text).toBe(
+      [
+        "[commentaire 1]Le montant.",
+        "Commentaires du document :",
+        "[commentaire 1] (Relecteur, 2026-12-03) : Ce montant [modification 1]est [modification 2]plafonné[modification 3].",
+        ...SUIVI_LISTE,
+      ].join("\n\n"),
+    );
+  });
+
+  test("la modification suivie d'un commentaire que le corps ne cite pas n'est pas listée (#1766)", async () => {
+    const text = await textOf(
+      docx(
+        '<w:p><w:r><w:t>Le montant.</w:t></w:r><w:r><w:commentReference w:id="7"/></w:r></w:p>',
+        {
+          comments: `<w:comment w:id="9" w:author="Autre">${SUIVI_NOTE}</w:comment><w:comment w:id="7" w:author="Relecteur"><w:p><w:r><w:t>Vu.</w:t></w:r></w:p></w:comment>`,
+        },
+      ),
+    );
+    expect(text).toBe(
+      [
+        "Le montant.[commentaire 1]",
+        "Commentaires du document :",
+        "[commentaire 1] (Relecteur) : Vu.",
+      ].join("\n\n"),
+    );
+  });
+
+  test("deux notes de même identifiant : la première est lue, et ses modifications suivies une fois (#1766)", async () => {
+    const text = await textOf(
+      docx(
+        '<w:p><w:r><w:t>Le montant.</w:t></w:r><w:r><w:footnoteReference w:id="2"/></w:r></w:p>',
+        {
+          footnotes: `<w:footnote w:id="2">${SUIVI_NOTE}</w:footnote><w:footnote w:id="2">${SUIVI_NOTE}</w:footnote>`,
+        },
+      ),
+    );
+    expect(text).toBe(
+      [
+        "Le montant.[note 1]",
+        ...SUIVI_LISTE,
+        "Notes de bas de page :",
+        "[note 1] Ce montant [modification 1]est [modification 2]plafonné[modification 3].",
+      ].join("\n\n"),
+    );
+  });
+
   test("le texte masqué n'est pas lu, et la fin du texte dit combien de passages l'étaient", async () => {
     const text = await textOf(
       docx(
@@ -304,7 +405,7 @@ describe("un document Word", () => {
         expect(text).toBe(
           [
             "Avant [modification 1] après.",
-            "Modifications suivies, ni acceptées ni refusées (le texte plus haut ne contient ni ce qu'elles ajoutent ni ce qu'elles retirent : chaque marque en tient la place) :",
+            "Modifications suivies, ni acceptées ni refusées (ni le texte, ni les commentaires, ni les notes ne contiennent ce qu'elles ajoutent ou retirent : chaque marque en tient la place) :",
             `[modification 1] ${label} (Agent A, 2026-12-01) : « ${shown} »`,
           ].join("\n\n"),
         );
