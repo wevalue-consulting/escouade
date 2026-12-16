@@ -6,6 +6,7 @@ import {
   CREATION_PEUT_ETRE_FAITE,
   CREATION_SANS_CONTENU,
   CREATION_SANS_IDENTIFIANT,
+  creationAVerifier,
   ERREUR_DE_DOCS,
   NOTE_RENOMMAGE,
   PARENT_ILLISIBLE,
@@ -367,6 +368,32 @@ export function lectureIndisponible(
 }
 
 /**
+ * Escouade (#1046, revues de la PR 1699) : la réponse enregistrée d'une création dit-elle que le
+ * document a pu être créé (`mayHaveCreated`, lu par `plugin-store/calls.ts`) ? Il faut que l'accord
+ * ait été consommé (un refus de la personne ou une demande retirée ont une réponse sans que rien
+ * parte), puis une réussite, ou un échec d'après l'envoi qui ne dit pas que rien n'a été fait : la
+ * réponse perdue, coupée ou en 5xx (`creationAVerifier`), une réponse sans identifiant, trop longue
+ * ou qui n'est pas du JSON. Tout autre échec dit que rien n'a été créé : un refus de Docs, à tout
+ * statut (4xx, 401, 404, 429, faute de conversion), ou un échec d'avant l'envoi (la revérification,
+ * l'accès perdu, l'arrêt du tour). La liste dit ce qui a pu créer, et non ce qui n'a rien créé : une
+ * phrase nouvelle d'avant l'envoi ne renvoie pas, à tort, à une création peut-être faite.
+ */
+export function creationPeutEtreFaite(reponse: {
+  consommee: boolean;
+  erreur: string | null;
+}): boolean {
+  const { consommee, erreur } = reponse;
+  if (!consommee) return false;
+  return (
+    erreur === null ||
+    creationAVerifier(erreur) !== undefined ||
+    erreur === CREATION_SANS_IDENTIFIANT ||
+    erreur === REPONSE_TROP_LONGUE ||
+    erreur === REPONSE_NON_JSON
+  );
+}
+
+/**
  * Escouade (#1046) : une lecture restée sans réponse (délai dépassé, adresse injoignable, réponse
  * coupée ou inachevée) chez Docs ou Fichiers. La phrase de la panne reste telle quelle, la cause du
  * réseau comprise, et la même suite que {@link lectureIndisponible} la suit : la connexion n'a pas
@@ -412,6 +439,13 @@ function refusalFor(status: number, said: string, lecture: boolean): string {
  * (`MAX_RESULT_CHARS`).
  */
 export const MAX_DOCS_RESPONSE_CHARS = 2_000_000;
+
+/** Une réponse de Docs trop longue pour être lue. */
+const REPONSE_TROP_LONGUE = `Docs answered with more than ${MAX_DOCS_RESPONSE_CHARS} characters, which this deployment does not read.`;
+
+/** Une réponse de Docs qui n'est pas du JSON. */
+const REPONSE_NON_JSON = "Docs answered with something other than JSON.";
+
 /** Le plus long corps d'une réponse d'erreur lu : son détail est coupé à 300 caractères. */
 const MAX_DOCS_ERROR_CHARS = 20_000;
 
@@ -710,7 +744,7 @@ async function docs(
     return {
       ok: false,
       message: {
-        too_long: `Docs answered with more than ${MAX_DOCS_RESPONSE_CHARS} characters, which this deployment does not read.`,
+        too_long: REPONSE_TROP_LONGUE,
         // #1417, #1430 : seule une écriture a pu créer quelque chose ; une lecture le dit sans plus.
         timeout: options.write
           ? `${REPONSE_PERDUE.finDeReponse} ${siCreation(method, path)}`
@@ -718,14 +752,14 @@ async function docs(
         cut: options.write
           ? `${REPONSE_PERDUE.coupee} ${siCreation(method, path)}`
           : lue(REPONSE_PERDUE.coupee),
-        not_json: "Docs answered with something other than JSON.",
+        not_json: REPONSE_NON_JSON,
       }[parsed.reason],
     };
   }
   if (parsed.value === null) {
     return {
       ok: false,
-      message: "Docs answered with something other than JSON.",
+      message: REPONSE_NON_JSON,
     };
   }
   return { ok: true, body: parsed.value };

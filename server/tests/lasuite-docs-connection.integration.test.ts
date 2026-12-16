@@ -1309,8 +1309,9 @@ describe("sous un parent, la carte montre son titre et qui le voit", () => {
    * #1046 (lot 3, revue de la PR 1699) : une création déjà répondue, rejouée, relit son parent. Docs
    * en panne (503) à ce moment-là : si la création est partie, le refus renvoie aux enfants du parent
    * (`PARENT_NON_RELU`), car elle a pu aboutir ; si elle n'est jamais partie (refusée par la personne)
-   * ou que Docs l'a refusée (faute de conversion, ou en 4xx), il garde « nothing was asked or
-   * created ».
+   * ou que Docs l'a refusée (faute de conversion, ou en 4xx : 401, 403, 404, 429), il garde « nothing
+   * was asked or created ». Une création à laquelle Docs a répondu 503 est partie : elle a pu aboutir.
+   * Revues de la PR 1699.
    */
   const reprendre = (id: string) => {
     // L'exécuteur de production : l'échec d'une création est enregistré comme le serveur le fait.
@@ -1336,6 +1337,10 @@ describe("sous un parent, la carte montre son titre et qui le voit", () => {
     "allow_once",
     "sans conversion",
     "refus 403",
+    "refus 401",
+    "refus 404",
+    "refus 429",
+    "panne 503",
   ] as const)
     test(`#1046 · la relecture du parent en panne, au rejeu d'une création : ${decision}`, async () => {
       const continuation = inConversation("create_document", {
@@ -1361,7 +1366,8 @@ describe("sous un parent, la carte montre son titre et qui le voit", () => {
       }
       if (decision === "sans conversion")
         fake.setConversionUploadEnabled(false);
-      if (decision === "refus 403") fake.failCreationWith(403);
+      if (decision.startsWith("refus ") || decision.startsWith("panne "))
+        fake.failCreationWith(Number(decision.slice("refus ".length)));
       try {
         await reprendre(request.id);
       } finally {
@@ -1375,7 +1381,8 @@ describe("sous un parent, la carte montre son titre et qui le voit", () => {
       const refus = await rejoueEnPanne(continuation);
       expect(refus).toBeInstanceOf(PluginRefusedError);
       const message = (refus as Error).message;
-      if (decision === "allow_once")
+      // Une création partie : créée, ou à laquelle Docs a répondu 5xx (elle a pu aboutir).
+      if (decision === "allow_once" || decision === "panne 503")
         expect(message).toBe(
           `${PARENT_NON_RELU} ${CREATION_PEUT_ETRE_FAITE.parent.debut}${SHARED_PARENT}${CREATION_PEUT_ETRE_FAITE.parent.fin}`,
         );

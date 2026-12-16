@@ -3898,8 +3898,9 @@ parmi les sous-pages du document parent. Quand le collègue IA reprend une créa
 parti et ne peut plus relire le document parent ou le dossier, quelle qu'en soit la raison, il ne
 dit pas que rien n'a été fait : l'étape s'appelle **Création à vérifier** ou **Dépôt à vérifier**,
 et vous renvoie à la création ou au dépôt précédent. Une création que vous avez refusée, ou que
-Docs a refusée, n'est jamais partie : elle garde son message. Ne redemandez un document ou un
-fichier qu'après avoir vérifié qu'il n'est pas déjà là (#1046).
+Docs a refusée (droits, document introuvable, trop de demandes), n'a rien créé : elle garde son
+message. Ne redemandez un document ou un fichier qu'après avoir vérifié qu'il n'est pas déjà là
+(#1046).
 
 Les identifiants de sites que vous enregistrez pour un collègue IA
 sont ailleurs, dans **Paramètres → Mots de passe** (voir

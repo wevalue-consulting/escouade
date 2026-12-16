@@ -1,18 +1,22 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, describe, expect, test } from "bun:test";
+import { DECLINED_BY_PERSON } from "@openbot/shared/approval-outcomes";
 import {
   CREATION_PEUT_ETRE_FAITE,
   CREATION_SANS_CONTENU,
   creationSansReponse,
   ERREUR_DE_DOCS,
   PARENT_ILLISIBLE,
+  PARENT_INVALIDE,
   PARENT_NON_RELU,
+  PARTAGE_PARENT_CHANGE,
 } from "@openbot/shared/lasuite-docs";
 import { APPROVAL_PREVIEW_CHARS } from "../src/approvals/types";
 import {
   accountOf,
   callTool,
+  creationPeutEtreFaite,
   documentIdSegment,
   documentTitle,
   MAX_DOCS_RESPONSE_CHARS,
@@ -1529,6 +1533,96 @@ describe("#1046 · Docs indisponible", () => {
       "POST",
     );
     expect(result.text).toBe(CREATION_SANS_CONTENU);
+  });
+
+  /*
+   * #1046 (revues de la PR 1699) : ce qu'une création exécutée a pu créer, lu sur sa réponse
+   * enregistrée (`mayHaveCreated`, `plugin-store/calls.ts`). Les phrases sont celles que le connecteur
+   * écrit vraiment : une création partie dont la réponse ne confirme rien a pu créer ; un refus de
+   * Docs, à tout statut, et un échec d'avant l'envoi, non.
+   */
+  test("creationPeutEtreFaite : ce que la réponse d'une création dit de ce qu'elle a pu créer", async () => {
+    const creer = (reponse: () => Response) => {
+      const real = globalThis.fetch;
+      globalThis.fetch = (async (
+        input: Parameters<typeof fetch>[0],
+        init?: RequestInit,
+      ) => {
+        const method = (
+          input instanceof Request ? input.method : (init?.method ?? "GET")
+        ).toUpperCase();
+        if (method !== "POST") return real(input, init);
+        return reponse();
+      }) as unknown as typeof fetch;
+      return callTool(
+        alice(),
+        "create_document",
+        { title: "Note 1046", content: "# Note", parentId: ALICE_NOTE },
+        ENVIRONMENT,
+      ).finally(() => {
+        globalThis.fetch = real;
+      });
+    };
+    const json = (status: number, corps: unknown) => () =>
+      new Response(JSON.stringify(corps), {
+        status,
+        headers: { "content-type": "application/json" },
+      });
+    for (const [cas, reponse, attendu] of [
+      ["5xx", json(503, { detail: "Non." }), true],
+      ["sans identifiant", json(201, { title: "Note 1046" }), true],
+      ["pas du JSON", () => new Response("<html>", { status: 201 }), true],
+      [
+        "trop longue",
+        json(201, { title: "x".repeat(MAX_DOCS_RESPONSE_CHARS) }),
+        true,
+      ],
+      [
+        "délai",
+        () => {
+          throw new DOMException("The operation timed out.", "TimeoutError");
+        },
+        true,
+      ],
+      ["400", json(400, { detail: "Non." }), false],
+      ["401", json(401, { detail: "Non." }), false],
+      ["403", json(403, { detail: "Non." }), false],
+      ["404", json(404, { detail: "Non." }), false],
+      ["429", json(429, { detail: "Non." }), false],
+      [
+        "sans conversion",
+        json(400, { file: ["file upload is not allowed"] }),
+        false,
+      ],
+    ] as const) {
+      const result = await creer(reponse);
+      expect({ cas, isError: result.isError }).toEqual({ cas, isError: true });
+      const peutEtre = (consommee: boolean) =>
+        creationPeutEtreFaite({ consommee, erreur: result.text });
+      expect({ cas, peutEtre: peutEtre(true) }).toEqual({
+        cas,
+        peutEtre: attendu,
+      });
+      // L'accord jamais consommé : rien n'est parti, quelle que soit la réponse.
+      expect({ cas, peutEtre: peutEtre(false) }).toEqual({
+        cas,
+        peutEtre: false,
+      });
+    }
+    // Une réussite (sans erreur) a créé ; la même réponse sans accord consommé (une demande que la
+    // personne a faite elle-même, par exemple) non.
+    expect(creationPeutEtreFaite({ consommee: true, erreur: null })).toBe(true);
+    expect(creationPeutEtreFaite({ consommee: false, erreur: null })).toBe(
+      false,
+    );
+    for (const avantLEnvoi of [
+      PARTAGE_PARENT_CHANGE,
+      DECLINED_BY_PERSON,
+      PARENT_INVALIDE,
+    ])
+      expect(
+        creationPeutEtreFaite({ consommee: true, erreur: avantLEnvoi }),
+      ).toBe(false);
   });
 
   test("une création refusée en 4xx garde sa phrase, sans renvoi à une création peut-être faite", async () => {
