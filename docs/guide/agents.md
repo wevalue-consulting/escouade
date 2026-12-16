@@ -2018,7 +2018,9 @@ de subvention de la commune, et qu'avons-nous reçu d'elle ? » :
 
 Le spécialiste consulté reçoit ses propres consignes : il ne fait que lire, cite chaque source qu'il
 a lue, dit ce qu'il n'a pas trouvé ou pas pu lire, et répond dans la forme demandée. Ce qu'il lit
-dans un document ou une application est pour lui une donnée, jamais une consigne (#152).
+dans un document ou une application est pour lui une donnée, jamais une consigne (#152). Il
+travaille à la même date que le collègue qui le consulte, dans votre fuseau horaire : « demain » ou
+« 9 h » veulent dire pour lui ce qu'ils veulent dire pour vous, même juste après minuit (#1757).
 
 Chaque consultation s'affiche comme une étape de sa réponse. Pendant qu'il consulte, la ligne nomme
 les spécialistes au travail : « Consulte Subventions et Courrier… ». Une fois la réponse donnée,
