@@ -719,15 +719,19 @@ async function graph(
     return {
       ok: false,
       signal,
-      message:
-        error instanceof Error && error.name === "TimeoutError"
-          ? "Microsoft 365 did not answer in time."
-          : `Microsoft 365 could not be reached${reseauDit(error)}`,
       /*
        * #1706 : une écriture lancée dont la réponse n'est pas arrivée. Graph a peut-être reçu la
        * requête entière et écrit (une connexion coupée après l'envoi se lit ici aussi « could not be
-       * reached ») : la dire seulement injoignable faisait recommencer le collègue IA.
+       * reached ») : la dire seulement injoignable faisait recommencer le collègue IA. Sa phrase
+       * tient sans le message du réseau, pour que la suite (`echecDEcriture`) reste dans les 400
+       * caractères que le registre garde (`mcp.call_failed`).
        */
+      message:
+        error instanceof Error && error.name === "TimeoutError"
+          ? "Microsoft 365 did not answer in time."
+          : options.write
+            ? "Microsoft 365 could not be reached, or the connection was lost before its answer."
+            : `Microsoft 365 could not be reached${reseauDit(error)}`,
       ...(options.write ? { ecriturePeutEtreFaite: true as const } : {}),
     };
   }
@@ -770,20 +774,22 @@ async function graph(
         : "";
     const code = codeCourt(body?.error?.code);
     const statut = code ? `${response.status}, ${code}` : `${response.status}`;
+    /*
+     * #1706 : une erreur 5xx ne dit pas que rien n'est écrit (un 504 est la réponse perdue d'un
+     * relais). Un 4xx, dont le 429, est un refus : rien n'est écrit. Pour une écriture en 5xx, la
+     * phrase de Graph n'est pas recopiée, comme pour Docs : longue, elle repoussait la suite
+     * (`echecDEcriture`) au-delà des 400 caractères que le registre garde (`mcp.call_failed`).
+     */
+    const peutEtreFaite = options.write === true && response.status >= 500;
     return {
       ok: false,
       status: response.status,
       signal,
-      message: detail
-        ? `Microsoft 365 refused this request (${statut}): ${detail}`
-        : `Microsoft 365 refused this request (${statut}).`,
-      /*
-       * #1706 : une erreur 5xx ne dit pas que rien n'est écrit (un 504 est la réponse perdue d'un
-       * relais). Un 4xx, dont le 429, est un refus : rien n'est écrit.
-       */
-      ...(options.write && response.status >= 500
-        ? { ecriturePeutEtreFaite: true as const }
-        : {}),
+      message:
+        detail && !peutEtreFaite
+          ? `Microsoft 365 refused this request (${statut}): ${detail}`
+          : `Microsoft 365 refused this request (${statut}).`,
+      ...(peutEtreFaite ? { ecriturePeutEtreFaite: true as const } : {}),
     };
   }
   return { ok: true, response, signal };
@@ -854,11 +860,11 @@ function echecDEcriture(
   result: { message: string; ecriturePeutEtreFaite?: true },
   suite: string,
 ): McpCallResult {
-  return failure(
-    result.ecriturePeutEtreFaite
-      ? `${result.message} ${suite}`
-      : result.message,
-  );
+  if (!result.ecriturePeutEtreFaite) return failure(result.message);
+  const phrase = /[.!?]$/.test(result.message)
+    ? result.message
+    : `${result.message}.`;
+  return failure(`${phrase} ${suite}`);
 }
 
 type Recipient = { emailAddress?: { name?: string; address?: string } };

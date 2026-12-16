@@ -19,6 +19,7 @@ import {
   callTool,
   EVENEMENT_PEUT_ETRE_CREE,
 } from "../src/plugins/microsoft-graph";
+import { reportedFailureForTheTrail } from "../src/plugins/plugin-store/model";
 
 /** Les lignes de requête reçues en entier, corps compris, avant la coupure. */
 const recues: string[] = [];
@@ -88,7 +89,9 @@ describe("#1706. Une écriture partie chez Graph et restée sans réponse", () =
       // La requête est arrivée entière chez Graph : l'écriture a pu avoir lieu.
       expect(recues.length).toBe(avant + 1);
       expect(resultat.isError).toBe(true);
-      expect(resultat.text).toStartWith("Microsoft 365 could not be reached");
+      expect(resultat.text).toStartWith(
+        "Microsoft 365 could not be reached, or the connection was lost",
+      );
       expect(resultat.text).toEndWith(` ${suite}`);
     }
   });
@@ -103,6 +106,51 @@ describe("#1706. Une écriture partie chez Graph et restée sans réponse", () =
           `Microsoft 365 refused this request (${status}, UnknownError). ${suite}`,
         );
       }
+    }
+  });
+
+  test("revue de la PR 1708 : avec une phrase de Graph de 600 caractères, la ligne du registre garde « peut-être fait »", async () => {
+    const longue = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: () =>
+        Response.json(
+          { error: { code: "UnknownError", message: "Panne. ".repeat(86) } },
+          { status: 503 },
+        ),
+    });
+    try {
+      for (const [outil, args, suite] of ECRITURES) {
+        const resultat = await callTool(
+          { url: longue.url.origin, token: "jeton" },
+          outil,
+          { ...args },
+        );
+        expect(resultat.text).toBe(
+          `Microsoft 365 refused this request (503, UnknownError). ${suite}`,
+        );
+        // La ligne `mcp.call_failed` que garde le registre, bornée à 400 caractères.
+        const ligne = reportedFailureForTheTrail(
+          resultat.text,
+          "microsoft-graph",
+        );
+        expect(ligne).toBe(resultat.text);
+        expect(ligne).toContain("may have been");
+      }
+    } finally {
+      longue.stop(true);
+    }
+  });
+
+  test("revue de la PR 1708 : la phrase d'une coupure finit par un point avant la suite", async () => {
+    for (const [outil, args, suite] of ECRITURES) {
+      const resultat = await callTool(coupe, outil, { ...args });
+      expect(resultat.text).toBe(
+        `Microsoft 365 could not be reached, or the connection was lost before its answer. ${suite}`,
+      );
+      expect(reportedFailureForTheTrail(resultat.text, "microsoft-graph")).toBe(
+        resultat.text,
+      );
     }
   });
 
