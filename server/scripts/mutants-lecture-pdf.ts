@@ -24,7 +24,7 @@
  *    texte (un tableau tourné garde ses cases) ;
  *  - depuis #1746, un long PDF de OneDrive ou SharePoint se lit en plusieurs fois par
  *    `startCharacter` : lu avec la limite d'une pièce jointe, découpé en parts sans trou ni doublon,
- *    la note de coupe hors de l'enveloppe.
+ *    la note de coupe hors de l'enveloppe ; depuis #1747, de même dans Fichiers.
  *
  *   cd server && bun scripts/mutants-lecture-pdf.ts        # tous
  *   cd server && bun scripts/mutants-lecture-pdf.ts 2 5    # les numéros donnés
@@ -44,6 +44,8 @@ const TRANSIENT = "server/src/plugins/transient.ts";
 const GRAPH = "server/src/plugins/microsoft-graph.ts";
 const PARTS = "server/src/channels/attachment-parts.ts";
 const PDF_PART = "server/src/documents/pdf-part.ts";
+const DRIVE = "server/src/plugins/lasuite-drive.ts";
+const DRIVE_SUITE = "server/tests/lasuite-drive.test.ts";
 
 const PDF_TEXT_SUITE = "server/tests/pdf-text.test.ts";
 const GRAPH_PDF_SUITE = "server/tests/microsoft-graph-pdf.test.ts";
@@ -372,6 +374,31 @@ const MUTANTS: Mutant[] = [
     from: "  if (part.to < part.from && part.from > 1)\n",
     to: "  if (false)\n",
     suites: [GRAPH_PDF_SUITE],
+  },
+  // Escouade (#1747) : la même suite d'un long PDF, dans Fichiers.
+  {
+    name: "Fichiers refuse encore startCharacter pour un PDF",
+    group: "suite",
+    file: DRIVE,
+    from: "        askedText.start !== undefined &&\n        !pdf &&\n",
+    to: "        askedText.start !== undefined &&\n",
+    suites: [DRIVE_SUITE],
+  },
+  {
+    name: "Fichiers ne passe pas startCharacter à la lecture d'un PDF : chaque appel relit le début",
+    group: "suite",
+    file: DRIVE,
+    from: "          from: askedText.start ?? 1,\n",
+    to: "          from: 1,\n",
+    suites: [DRIVE_SUITE],
+  },
+  {
+    name: "un PDF de Fichiers se lit avec la limite d'un appel : sa suite ne se lit pas",
+    group: "suite",
+    file: DRIVE,
+    from: "        maxCharacters: MAX_EXTRACTED_CHARACTERS,\n        reader: connection.actorId,\n",
+    to: "        maxCharacters: PDF_RESULT_CHARACTERS,\n        reader: connection.actorId,\n",
+    suites: [DRIVE_SUITE],
   },
 ];
 
