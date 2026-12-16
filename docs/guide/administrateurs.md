@@ -1433,7 +1433,8 @@ de saisie comme un clavier. Escouade ne le voit pas : cette voix suit les régla
 ### Voxtral
 
 Voxtral est le modèle de transcription de Mistral. Voici ce qu'en disent les documentations
-publiques, lues le 16 décembre 2026 (#1064). Aucun de ces services n'a été appelé pour l'écrire.
+publiques, lues le 16 décembre 2026 (#1064), et ce qu'en a montré un essai du 4 décembre 2026.
+Aucun de ces services n'a été rappelé pour écrire cette page.
 
 - **Albert ne sert pas Voxtral.** Sa page
   [Modèles disponibles](https://guides.ia.numerique.gouv.fr/albert-api/modeles/available-models)
@@ -1453,32 +1454,40 @@ publiques, lues le 16 décembre 2026 (#1064). Aucun de ces services n'a été ap
   diffèrent d'une page à l'autre : `voxtral-mini-transcribe-3` et `voxtral-small-transcribe-3` dans
   le guide, `voxtral-mini-latest` et `voxtral-mini-2507` dans la référence.
 - **L'adresse européenne de Mistral** (`https://api.eu.mistral.ai/v1`) traite les requêtes dans des
-  centres de données de pays de l'UE et de l'AELE (Suisse, Norvège, Islande, Liechtenstein), d'après
-  Mistral ([inférence régionale](https://docs.mistral.ai/inference/regional-inference)). Escouade la
-  range dans l'Union européenne, et `MODELES_EN_UE=exige` l'admet. La décision du 7 décembre 2026
-  (#589) dit « jamais servi hors d'Europe » ; le nom de la variable dit « Union européenne ». Les
-  modèles servis y varient selon la région, et la page ne dit pas si la transcription y est servie. L'API Files n'y
-  est pas, mais Escouade ne s'en sert pas : l'enregistrement part dans la requête elle-même. Les
-  données du compte (clés, facturation) peuvent être traitées ailleurs. La conservation nulle des
-  requêtes se règle à part, auprès de Mistral. Cette adresse coûte 1,1 fois le prix courant.
+  centres de données de pays de l'UE et de l'AELE, d'après Mistral
+  ([inférence régionale](https://docs.mistral.ai/inference/regional-inference)). L'AELE compte la
+  Suisse, la Norvège, l'Islande et le Liechtenstein. Escouade range cette adresse dans l'Union
+  européenne, et `MODELES_EN_UE=exige` l'admet. La décision du 7 décembre 2026 (#589) dit « jamais
+  servi hors d'Europe » ; le nom de la variable dit « Union européenne ». La page de Mistral dit
+  aussi que les modèles servis varient selon la région, sans dire si la transcription y est servie.
+  L'API Files n'y est pas, mais Escouade ne s'en sert pas : l'enregistrement part dans la requête
+  elle-même. Les données du compte (clés, facturation) peuvent être traitées ailleurs. La
+  conservation nulle des requêtes se règle à part, auprès de Mistral. Cette adresse coûte 1,1 fois
+  le prix courant.
+- **Essayé le 4 décembre 2026**, hors de ce dépôt, avec l'adaptateur du produit (v0.2.2) et une clé
+  Mistral dédiée : `voxtral-mini-transcribe-3`, à `https://api.eu.mistral.ai/v1`, a rendu le bon
+  texte pour un enregistrement de 9 secondes fait par Chromium (`audio/webm;codecs=opus` et
+  `audio/mp4;codecs=opus`) et pour un wav, en 0,9 à 5,3 secondes. La réponse porte `text` et des
+  champs que l'adaptateur ignore. Ni Firefox ni Safari n'ont été essayés.
 
-Pour dicter avec Voxtral chez Mistral, à l'adresse européenne, les quatre lignes seraient :
+Pour dicter avec Voxtral chez Mistral, à l'adresse européenne, les quatre lignes sont :
 
 ```bash
 TRANSCRIPTION_PROVIDER=openai-compatible
 TRANSCRIPTION_BASE_URL=https://api.eu.mistral.ai/v1
 TRANSCRIPTION_API_KEY=<clé Mistral dédiée>
-TRANSCRIPTION_MODEL=<modèle Voxtral listé à cette adresse>
+TRANSCRIPTION_MODEL=voxtral-mini-transcribe-3
 ```
 
-Ce qui manque avant de les poser :
+Le nom du modèle est celui de l'essai du 4 décembre 2026. Ce qui manque avant de les poser :
 
 1. **La décision.** L'enregistrement de la voix part alors chez Mistral. Décidez-le avec le RSSI,
    comme pour l'OCR des PDF scannés ([guide du RSSI](rssi.md)).
 2. **Une clé Mistral dédiée**, révocable à part.
-3. **Le nom du modèle.** Avec cette clé, lisez la liste `https://api.eu.mistral.ai/v1/models` : elle
-   dit si Voxtral est servi à l'adresse européenne, et sous quel nom.
-4. **Un essai des formats** que les navigateurs enregistrent (webm, mp4) : la page
+3. **Le nom du modèle, à revérifier.** Avec cette clé, lisez la liste
+   `https://api.eu.mistral.ai/v1/models` : `voxtral-mini-transcribe-3` doit y être encore. La liste
+   d'une région peut changer.
+4. **Un essai dans Firefox et Safari.** Leurs enregistrements n'ont pas été essayés, et la page
    [Audio formats](https://docs.mistral.ai/studio/audio/specs-and-limits/audio-formats) de Mistral
    laisse vide la case des formats de la transcription d'un fichier.
 
