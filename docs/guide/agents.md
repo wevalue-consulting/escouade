@@ -4011,6 +4011,12 @@ Si le fil indique **Courriel non envoyé**, vérifiez votre accès à la message
 C'est aussi ce qu'il indique quand la messagerie n'a pas pu être jointe (serveur arrêté ou
 injoignable, ou service qui ne se connecte pas de cette façon) : la connexion n'a pas abouti,
 rien n'est parti, et vous pouvez redemander l'envoi plus tard sans risque de doublon (#1404).
+C'est encore ce qu'il indique quand le serveur d'envoi a refusé le courriel avant de le prendre en
+charge : il refuse votre adresse d'expédition, ou le message lui-même (contenu, taille). Le
+collègue IA vous donne le code de la réponse : un refus temporaire (code en 4xx) peut aboutir
+plus tard, sur une nouvelle validation ; un refus définitif (code en 5xx) ne se refait pas tel
+quel. Pour votre adresse, l'exploitant vérifie que le serveur d'envoi l'autorise pour votre
+compte ; pour le message, relisez-le, ou écrivez depuis votre messagerie (#1673).
 En cas d'**envoi incertain**, ne renvoyez rien tant que le service de messagerie n'a pas confirmé
 que le premier courriel n'est pas parti.
 
