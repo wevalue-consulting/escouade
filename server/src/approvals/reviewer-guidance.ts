@@ -41,21 +41,22 @@ import {
   type ModelCompleter,
   ModelNotConfiguredError,
 } from "../routing/model";
+import { refusSansTrace } from "../trace-obligatoire";
 import {
   guidanceForPrompt,
   type ReviewModel,
   type ReviewVerdict,
   requestOf,
-  reviewable,
   reviewAction,
+  reviewable,
   safetyRequirement,
   strictestRule,
 } from "./policy";
 import type { ApprovalService } from "./service";
 import {
   type ApprovalRecord,
-  type ApprovalRule,
   ApprovalRefusedError,
+  type ApprovalRule,
   approvalErrorBody,
   maskSecretsInText,
   relayedRefusal,
@@ -474,13 +475,17 @@ export function createReviewerGuidanceRoutes(options: {
     if (denied) return denied;
     await next();
   });
-  routes.onError((error, context) =>
-    error instanceof SyntaxError || error instanceof z.ZodError
-      ? context.json(invalidRequest("Supply the guidance as text."), 400)
-      : context.json(
-          approvalErrorBody(error),
-          error instanceof ApprovalRefusedError ? 400 : 500,
-        ),
+  // Escouade (#909, dixième lot) : des consignes que le registre n'a pas pu inscrire ne changent
+  // pas, et la route répond 503 `audit.write_failed`, et plus 500.
+  routes.onError(
+    (error, context) =>
+      refusSansTrace(context, error) ??
+      (error instanceof SyntaxError || error instanceof z.ZodError
+        ? context.json(invalidRequest("Supply the guidance as text."), 400)
+        : context.json(
+            approvalErrorBody(error),
+            error instanceof ApprovalRefusedError ? 400 : 500,
+          )),
   );
 
   const policy = () => {

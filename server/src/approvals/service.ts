@@ -41,6 +41,8 @@ import {
 } from "../proactive/private-share";
 import { estEcritureGrist, historiqueGrist } from "../runtime/historique-grist";
 import { isMarkedUntrusted } from "../untrusted-content";
+import { destinatairesDe, estUneReponse } from "./destinataires-ecrits";
+import { avecEnvoiIdentique } from "./envoi-identique";
 import { eventContent, eventResult, reviewedEvent } from "./event";
 import { additionResult, reviewedAddition } from "./grist-add";
 import {
@@ -60,8 +62,6 @@ import {
   reviewedMail,
   usesMailSender,
 } from "./mail";
-import { destinatairesDe, estUneReponse } from "./destinataires-ecrits";
-import { avecEnvoiIdentique } from "./envoi-identique";
 import { directLinksInText } from "./outside-content";
 import {
   decideAction,
@@ -1047,8 +1047,11 @@ export function createApprovalService(
         throw new ApprovalRefusedError(
           personError("approval.custom_rules_unavailable"),
         );
-      if (input.enabled !== undefined)
-        await store.setEnabled(ownerUserId, input.enabled);
+      /*
+       * Escouade (#909, dixième lot) : l'interrupteur s'écrit avec les autres réglages, et sa ligne,
+       * dans la transaction de `setPreferences`. Écrit à part juste avant, il restait coupé quand le
+       * registre refusait le reste.
+       */
       const saved = await store.policy.setPreferences(ownerUserId, input);
       // Requests that were only asked because of this switch would otherwise wait for ever.
       if (input.enabled === false)

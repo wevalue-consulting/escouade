@@ -408,18 +408,24 @@ export type ReviewerGuidanceChange = {
   actor?: string;
   reading?: { summary: string | null; explanation: string };
 };
+/**
+ * Escouade (#909, dixième lot) : un geste d'arrêt des validations (un réglage qui ne fait que
+ * fermer, une règle resserrée ou révoquée, un accord retiré) se fait même registre en panne. Sa ligne
+ * s'écrit au mieux ; manquée, la réponse la compte, comme les autres gestes d'arrêt (#522).
+ */
+export type LigneManquee = { notRecorded?: number };
 /** Rules, preferences and team settings. Optional on the store so older fakes keep working. */
 export type ApprovalPolicyStore = {
   preferences(ownerUserId: string): Promise<ApprovalPreferences>;
   setPreferences(
     ownerUserId: string,
     input: Partial<ApprovalPreferences>,
-  ): Promise<ApprovalPreferences>;
+  ): Promise<ApprovalPreferences & LigneManquee>;
   teamSettings(): Promise<ApprovalTeamSettings>;
   setTeamSettings(
     by: string,
     input: Partial<ApprovalTeamSettings>,
-  ): Promise<ApprovalTeamSettings>;
+  ): Promise<ApprovalTeamSettings & LigneManquee>;
   teamRules(): Promise<ApprovalTeamRule[]>;
   createRule(
     ownerUserId: string,
@@ -434,13 +440,13 @@ export type ApprovalPolicyStore = {
     ownerUserId: string,
     id: string,
     input: Partial<ApprovalRuleInput>,
-  ): Promise<ApprovalRule>;
+  ): Promise<ApprovalRule & LigneManquee>;
   updateTeamRule(
     by: string,
     id: string,
     input: Partial<ApprovalRuleInput>,
-  ): Promise<ApprovalTeamRule>;
-  revokeTeamRule(by: string, id: string): Promise<void>;
+  ): Promise<ApprovalTeamRule & LigneManquee>;
+  revokeTeamRule(by: string, id: string): Promise<LigneManquee | undefined>;
   /**
    * Several team rules saved as one change, as a description in English writes them: all or none,
    * with one row on the trail naming who saved them, the team rules before and after, and the
@@ -523,8 +529,11 @@ export type ApprovalPolicyStore = {
   allConversationGrants?(
     ownerUserId: string,
   ): Promise<ApprovalConversationGrant[]>;
-  /** Turn one off. Owner-scoped: another person's id is not found. Audited. */
-  revokeConversationGrant?(ownerUserId: string, id: string): Promise<void>;
+  /** Turn one off. Owner-scoped: another person's id is not found. Audited, at best (#909). */
+  revokeConversationGrant?(
+    ownerUserId: string,
+    id: string,
+  ): Promise<LigneManquee | undefined>;
   /** One audit row per settled action, so every verdict can be read back. */
   recordDecision(input: {
     ownerUserId: string;

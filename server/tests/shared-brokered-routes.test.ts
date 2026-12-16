@@ -111,6 +111,7 @@ function appAs(role: "admin" | "user", id = `${role}-${suite}`) {
           throw new Error("Failed query: update team_rules");
         const rule = rules.find((row) => row.id === ruleId);
         if (rule) rule.revokedAt = new Date();
+        return {};
       },
     },
   });
