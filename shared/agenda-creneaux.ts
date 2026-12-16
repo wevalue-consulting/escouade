@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+import { corpsDeLaPartie, MARQUE_PARTIE_AGENDA } from "./agenda-evenements";
 
 /**
  * #1613 : les phrases du résultat de `find_free_slots`, dans l'agenda CalDAV
  * (`server/src/plugins/caldav.ts`) et dans Outlook (`server/src/plugins/microsoft-graph.ts`).
  *
- * Les connecteurs les écrivent pour le modèle, en anglais, et ce texte ne change pas. Le fil les
- * relit pour les dire à la personne, en français et aux heures de son fuseau
- * (`app/src/lib/plugins/agenda-creneaux.ts`). Écrites une seule fois, ici, pour que les deux bouts
- * ne divergent pas, comme celles des écritures de l'agenda (`agenda-event.ts`, #1524). Un
- * identifiant d'agenda arrive tel que le connecteur l'écrit (échappé pour le Markdown).
+ * Les connecteurs les écrivent pour le modèle, en anglais, et ce texte ne change pas. Écrites une
+ * seule fois, ici, comme celles des écritures de l'agenda (`agenda-event.ts`, #1524). Le fil
+ * (`app/src/lib/plugins/agenda-creneaux.ts`) ne relit plus que les refus de texte fixe : le reste,
+ * il le lit dans la partie structurée, en fin de fichier (#1665). Un identifiant d'agenda arrive
+ * tel que le connecteur l'écrit (échappé pour le Markdown).
  */
 
 /** Une ligne de créneau : début et fin, tels que le connecteur les écrit. */
@@ -170,12 +171,9 @@ export type PartieCreneaux =
       };
     };
 
-/** La mention qui ouvre la ligne : celle des lectures d'agenda et des données ouvertes. */
-export const MARQUE_PARTIE_CRENEAUX =
-  "Partie structurée, pour l'écran (ne pas recopier) :";
-
+/** La ligne à écrire en fin de résultat, avec la mention des lectures d'agenda. */
 export function lignePartieCreneaux(partie: PartieCreneaux): string {
-  return `${MARQUE_PARTIE_CRENEAUX} ${JSON.stringify(partie)}`;
+  return `${MARQUE_PARTIE_AGENDA} ${JSON.stringify(partie)}`;
 }
 
 /**
@@ -192,8 +190,6 @@ export function avecPartieCreneaux(
 }
 
 // La lecture, côté écran : la forme est vérifiée champ par champ, et toute autre forme ne donne rien.
-
-const FERMETURE = "\n</untrusted_data>";
 
 const objet = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === "object" && !Array.isArray(v);
@@ -280,21 +276,8 @@ function bonneForme(cle: string, v: unknown): boolean {
 export function partieCreneauxDuResultat(
   resultat: unknown,
 ): PartieCreneaux | undefined {
-  if (typeof resultat !== "string") return;
-  const fin = resultat.trimEnd();
-  if (!fin.endsWith(FERMETURE)) return;
-  const contenu = fin.slice(0, -FERMETURE.length);
-  const derniere = contenu.slice(contenu.lastIndexOf("\n") + 1);
-  if (!derniere.startsWith(`${MARQUE_PARTIE_CRENEAUX} `)) return;
-  let corps: unknown;
-  try {
-    // L'enveloppe neutralise une balise fermante recopiée (`<\/untrusted_data`) : en JSON, `\/` se
-    // lit `/`, et la valeur reste celle que le connecteur a écrite.
-    corps = JSON.parse(derniere.slice(MARQUE_PARTIE_CRENEAUX.length + 1));
-  } catch {
-    return;
-  }
-  if (!objet(corps)) return;
+  const corps = corpsDeLaPartie(resultat);
+  if (!corps) return;
   const [cle, ...autres] = Object.keys(corps);
   if (cle === undefined || autres.length || !bonneForme(cle, corps[cle]))
     return;

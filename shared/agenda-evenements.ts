@@ -302,6 +302,31 @@ export function avecPartieAgenda(
 
 const FERMETURE = "\n</untrusted_data>";
 
+/**
+ * Le JSON de la dernière ligne d'un résultat, s'il commence par la mention et que la ligne est
+ * collée à la fermeture de l'enveloppe qui termine le texte ; undefined sinon. Commun aux lectures
+ * d'agenda et aux créneaux libres (`agenda-creneaux.ts`, #1665), qui en vérifient chacun la forme.
+ */
+export function corpsDeLaPartie(
+  resultat: unknown,
+): Record<string, unknown> | undefined {
+  if (typeof resultat !== "string") return;
+  const fin = resultat.trimEnd();
+  if (!fin.endsWith(FERMETURE)) return;
+  const contenu = fin.slice(0, -FERMETURE.length);
+  const derniere = contenu.slice(contenu.lastIndexOf("\n") + 1);
+  if (!derniere.startsWith(`${MARQUE_PARTIE_AGENDA} `)) return;
+  let corps: unknown;
+  try {
+    // L'enveloppe neutralise une balise fermante recopiée (`<\/untrusted_data`) : en JSON, `\/` se
+    // lit `/`, et la valeur reste celle que le connecteur a écrite.
+    corps = JSON.parse(derniere.slice(MARQUE_PARTIE_AGENDA.length + 1));
+  } catch {
+    return;
+  }
+  return objet(corps) ? corps : undefined;
+}
+
 const chaine = (v: unknown): v is string => typeof v === "string" && v !== "";
 const entier = (v: unknown): v is number =>
   typeof v === "number" && Number.isInteger(v) && v >= 0;
@@ -422,21 +447,8 @@ function agendasLus(v: unknown): v is AgendasLus {
 export function partieAgendaDuResultat(
   resultat: unknown,
 ): PartieAgenda | undefined {
-  if (typeof resultat !== "string") return;
-  const fin = resultat.trimEnd();
-  if (!fin.endsWith(FERMETURE)) return;
-  const contenu = fin.slice(0, -FERMETURE.length);
-  const derniere = contenu.slice(contenu.lastIndexOf("\n") + 1);
-  if (!derniere.startsWith(`${MARQUE_PARTIE_AGENDA} `)) return;
-  let corps: unknown;
-  try {
-    // L'enveloppe neutralise une balise fermante recopiée (`<\/untrusted_data`) : en JSON, `\/` se
-    // lit `/`, et la valeur reste celle que le connecteur a écrite.
-    corps = JSON.parse(derniere.slice(MARQUE_PARTIE_AGENDA.length + 1));
-  } catch {
-    return;
-  }
-  if (!objet(corps)) return;
+  const corps = corpsDeLaPartie(resultat);
+  if (!corps) return;
   const cles = Object.keys(corps);
   if (cles.length !== 1) return;
   if (cles[0] === "evenements" && evenementsLus(corps.evenements))

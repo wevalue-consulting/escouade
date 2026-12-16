@@ -23,6 +23,12 @@ import {
 } from "@openbot/shared/agenda-evenements";
 import { intlLocale, locale } from "../i18n";
 import { TROU, texteDuConnecteur } from "./agenda-ecriture";
+import {
+  type DetailVue,
+  type ElementVue,
+  sansEchappement,
+  type ValeurVue,
+} from "./agenda-evenements";
 
 /**
  * #1613 : le résultat de `find_free_slots`, dit à la personne.
@@ -34,11 +40,13 @@ import { TROU, texteDuConnecteur } from "./agenda-ecriture";
  * #1665 : le fil ne relit plus ce texte. Un identifiant d'agenda ou une adresse, écrits par un tiers,
  * pourraient y imiter une autre phrase (revues de la PR 1630). Il lit la partie structurée que le
  * connecteur écrit en dernière ligne (`shared/agenda-creneaux.ts`), et la dit en français, aux heures
- * du fuseau de la personne. Chaque valeur d'un tiers y a son propre élément de liste, sous un libellé
- * écrit ici : rien n'est mis bout à bout. Sans cette ligne (une conversation d'avant, une ligne
- * absente ou d'une autre forme), le fil montre la réponse brute.
+ * du fuseau de la personne, par un composant (`creneaux-libres.tsx`) : chaque valeur d'un tiers y
+ * est un nœud de texte, sous un libellé écrit ici, jamais du Markdown ni mise bout à bout avec un
+ * autre champ. Sans cette ligne (une conversation d'avant, une ligne absente ou d'une autre forme),
+ * le fil montre la réponse brute.
  *
- * Seuls les refus de texte fixe, sans valeur d'un tiers, sont encore reconnus à leur texte.
+ * Seuls les refus de texte fixe, sans valeur d'un tiers, sont encore reconnus à leur texte, et
+ * montrés en texte brut.
  */
 
 const CALDAV = "mcp__agenda__find_free_slots";
@@ -104,42 +112,24 @@ export function heuresDeLaPersonne(): string {
 }
 
 // ---------------------------------------------------------------------------------------------
-// La partie structurée, dite en français.
+// La partie structurée, en vue pour l'écran (`CreneauxLibres`, `creneaux-libres.tsx`).
 // ---------------------------------------------------------------------------------------------
 
-/** Ce qui, en tête d'un élément de liste, ferait un bloc (titre, citation, liste, trait, tableau). */
-const DEBUT_DE_BLOC = /^([#>+\-*=_~|:])|^(\d{1,9})([.)])/;
-
 /**
- * Une valeur écrite par un tiers, seule dans son élément de liste : sur une ligne, sans rien qui
- * ouvre un bloc. Le connecteur l'a déjà échappée pour le Markdown dans la ligne (`markdownText`),
- * sauf `*`, `_` et `~` : pour un identifiant d'agenda CalDAV (`miseEnForme`), ils le sont ici, comme
- * dans la lecture de l'agenda (`agenda-evenements.ts`), pour qu'un nom `**Agendas comptés**` ne
- * prenne pas le style des libellés. Une adresse d'Outlook ne l'est pas : elle n'en contient pas qui
- * mettent en forme, et un échappement la changerait.
+ * Ce que le fil montre d'une recherche de créneaux : une phrase écrite par le fil, les créneaux
+ * (écrits par le fil depuis leurs instants), puis les agendas ou les invités, chacun en nœud de
+ * texte sous son libellé (`ElementDetaille`, comme une lecture d'agenda). Aucune valeur d'un tiers
+ * ne passe par le Markdown.
  */
-function valeur(v: string, miseEnForme: boolean): string {
-  const ligne = v.replace(/\s+/g, " ").trim();
-  return (miseEnForme ? ligne.replace(/[*_~]/g, "\\$&") : ligne).replace(
-    DEBUT_DE_BLOC,
-    (_tout, signe?: string, chiffres?: string, point?: string) =>
-      signe ? `\\${signe}` : `${chiffres}\\${point}`,
-  );
-}
+export type CreneauxVue = {
+  entete: string;
+  creneaux: readonly string[];
+  elements: readonly ElementVue[];
+};
 
-/**
- * Un libellé en gras, écrit par le fil, dans son propre paragraphe, puis une liste où chaque valeur
- * a son élément. Le paragraphe sépare cette liste de la précédente : deux listes voisines se
- * fondraient en une seule.
- */
-function rubrique(
-  libelle: string,
-  valeurs: readonly string[],
-  miseEnForme = true,
-): string[] {
-  const uniques = [...new Set(valeurs.map((v) => valeur(v, miseEnForme)))];
-  return ["", `**${libelle}** :`, "", ...uniques.map((v) => `- ${v}`)];
-}
+/** Une valeur d'un tiers, sans l'échappement Markdown du connecteur, une seule fois chacune. */
+const valeurs = (liste: readonly string[]): ValeurVue[] =>
+  [...new Set(liste.map(sansEchappement))].map((texte) => ({ texte }));
 
 /** Les créneaux, tous lisibles, ou undefined. */
 function creneauxDits(
@@ -150,108 +140,156 @@ function creneauxDits(
     const debut = instant(c.debut);
     const fin = instant(c.fin);
     if (!debut || !fin) return;
-    dits.push(`- ${plage(debut, fin)}`);
+    dits.push(plage(debut, fin));
   }
   return dits;
 }
 
-/** Les libellés de ce qui manque, selon que des créneaux sont proposés ou non. */
+/** Les libellés de ce qui manque, selon que des créneaux sont comptés ou non. */
 const NON_COMPTES: Record<ManqueCreneaux["cause"], string> = {
-  muet: "Agendas non comptés, car le serveur n'a pas donné leurs disponibilités",
-  illisible: "Agendas qui ne peuvent pas être lus",
-  objet: "Agendas dont un événement n'a pas pu être lu",
-  serie:
-    "Agendas dont un événement répété a trop d'occurrences pour être lu en entier",
-  ecarte: "Agendas non lus, dont les disponibilités sont inconnues",
+  muet: "Non comptés, sans disponibilités données",
+  illisible: "Ne peuvent pas être lus",
+  objet: "Un événement illisible",
+  serie: "Une série trop longue pour être lue",
+  ecarte: "Non lus, disponibilités inconnues",
 };
 
 const INCERTAINS: Record<ManqueCreneaux["cause"], string> = {
   ...NON_COMPTES,
-  muet: "Agendas dont le serveur n'a pas donné les disponibilités",
+  muet: "Disponibilités non données par le serveur",
 };
 
-/** Ce qui manque, groupé par cause dans l'ordre où le connecteur les donne. */
-function manquesDits(
+/** Les agendas, sous un libellé par cause, dans l'ordre où le connecteur les donne. */
+function agendasVus(
+  comptes: readonly string[] | undefined,
   manques: readonly ManqueCreneaux[],
   libelles: Record<ManqueCreneaux["cause"], string>,
-): string[] {
+): ElementVue[] {
   const causes = [...new Set(manques.map((m) => m.cause))];
-  return causes.flatMap((cause) =>
-    rubrique(
-      libelles[cause],
-      manques.filter((m) => m.cause === cause).map((m) => m.agenda),
+  const details: DetailVue[] = [
+    ...(comptes ? [["Comptés", valeurs(comptes)] as const] : []),
+    ...causes.map(
+      (cause) =>
+        [
+          libelles[cause],
+          valeurs(
+            manques.filter((m) => m.cause === cause).map((m) => m.agenda),
+          ),
+        ] as const,
     ),
-  );
+  ];
+  return details.length ? [{ etiquettes: [], tete: "Agendas", details }] : [];
 }
 
-function caldavDit(partie: PartieCreneaux): string | undefined {
+function caldavVu(partie: PartieCreneaux): CreneauxVue | undefined {
   if ("creneaux" in partie) {
     const { duree, agendas, liste, manques = [] } = partie.creneaux;
-    const notes = manquesDits(manques, NON_COMPTES);
     if (!liste.length)
-      return [
-        "Aucun créneau libre de cette durée dans cette période.",
-        ...notes,
-      ].join("\n");
-    const dits = creneauxDits(liste);
-    if (!dits || duree === undefined || !agendas) return;
-    return [
-      `Créneaux libres de ${duree} minutes. ${heuresDeLaPersonne()}`,
-      "",
-      ...dits,
-      ...rubrique("Agendas comptés", agendas),
-      ...notes,
-    ].join("\n");
+      return {
+        entete: "Aucun créneau libre de cette durée dans cette période.",
+        creneaux: [],
+        elements: agendasVus(undefined, manques, NON_COMPTES),
+      };
+    const creneaux = creneauxDits(liste);
+    if (!creneaux || duree === undefined || !agendas) return;
+    return {
+      entete: `Créneaux libres de ${duree} minutes. ${heuresDeLaPersonne()}`,
+      creneaux,
+      elements: agendasVus(agendas, manques, NON_COMPTES),
+    };
   }
   if ("incertain" in partie)
-    return [
-      `Vos disponibilités ne sont pas certaines. ${AUCUN}`,
-      ...manquesDits(partie.incertain.manques, INCERTAINS),
-    ].join("\n");
+    return {
+      entete: `Vos disponibilités ne sont pas certaines. ${AUCUN}`,
+      creneaux: [],
+      elements: agendasVus(undefined, partie.incertain.manques, INCERTAINS),
+    };
   if ("refus" in partie) {
     const { cause, agendas } = partie.refus;
-    if (cause === "inconnu")
-      return [
-        "Vous n'avez aucun agenda avec l'identifiant demandé par le collègue IA. Aucun agenda n'a été lu.",
-        ...rubrique("Identifiant demandé", agendas),
-      ].join("\n");
-    if (cause === "illisible")
-      return [
-        `Cet agenda ne peut pas être lu : ses disponibilités sont inconnues. ${AUCUN}`,
-        ...rubrique("Agenda demandé", agendas),
-      ].join("\n");
-    return [
-      `Aucun de vos agendas ne peut être lu : vos disponibilités sont inconnues. ${AUCUN}`,
-      ...rubrique("Agendas non lus", agendas),
-    ].join("\n");
+    const [entete, libelle] =
+      cause === "inconnu"
+        ? [
+            "Vous n'avez aucun agenda avec l'identifiant demandé par le collègue IA. Aucun agenda n'a été lu.",
+            "Identifiant demandé",
+          ]
+        : cause === "illisible"
+          ? [
+              `Cet agenda ne peut pas être lu : ses disponibilités sont inconnues. ${AUCUN}`,
+              "Demandé",
+            ]
+          : [
+              `Aucun de vos agendas ne peut être lu : vos disponibilités sont inconnues. ${AUCUN}`,
+              "Non lus",
+            ];
+    return {
+      entete,
+      creneaux: [],
+      elements: [
+        {
+          etiquettes: [],
+          tete: "Agendas",
+          details: [[libelle, valeurs(agendas)]],
+        },
+      ],
+    };
   }
 }
 
-function outlookDit(partie: PartieCreneaux): string | undefined {
+function outlookVu(partie: PartieCreneaux): CreneauxVue | undefined {
   if ("creneaux" in partie) {
     const { liste } = partie.creneaux;
     if (!liste.length)
-      return "Aucun créneau de cette période ne convient à tout le monde.";
-    const dits = creneauxDits(liste);
-    if (!dits) return;
-    return [
-      `Créneaux libres trouvés dans Outlook. ${heuresDeLaPersonne()}`,
-      "",
-      ...dits,
-    ].join("\n");
+      return {
+        entete: "Aucun créneau de cette période ne convient à tout le monde.",
+        creneaux: [],
+        elements: [],
+      };
+    const creneaux = creneauxDits(liste);
+    if (!creneaux) return;
+    return {
+      entete: `Créneaux libres trouvés dans Outlook. ${heuresDeLaPersonne()}`,
+      creneaux,
+      elements: [],
+    };
   }
   if ("inconnus" in partie) {
     const { invites, sansAdresse } = partie.inconnus;
-    return [
-      `Les disponibilités n'ont pas pu être vérifiées pour tout le monde. ${AUCUN}`,
-      ...rubrique("Disponibilités inconnues", invites, false),
-      ...(sansAdresse
-        ? [
-            `- ${sansAdresse} ${sansAdresse > 1 ? "personnes" : "personne"} sans adresse`,
-          ]
-        : []),
-    ].join("\n");
+    return {
+      entete: `Les disponibilités n'ont pas pu être vérifiées pour tout le monde. ${AUCUN}`,
+      creneaux: [],
+      elements: [
+        {
+          etiquettes: [],
+          tete: "Disponibilités inconnues",
+          details: [
+            ["Invités", valeurs(invites)],
+            [
+              "Sans adresse",
+              sansAdresse
+                ? {
+                    texte: `${sansAdresse} ${sansAdresse > 1 ? "personnes" : "personne"}`,
+                  }
+                : undefined,
+            ],
+          ],
+        },
+      ],
+    };
   }
+}
+
+/**
+ * La vue d'une recherche de créneaux, depuis sa partie structurée ; undefined sans elle, et le fil
+ * montre alors un refus de texte fixe (`creneauxPourPersonne`) ou la réponse brute.
+ */
+export function creneauxVusPourPersonne(
+  name: string,
+  answer: string | undefined,
+): CreneauxVue | undefined {
+  if (!answer || locale() !== "fr" || !estUneRechercheDeCreneaux(name)) return;
+  const partie = partieCreneauxDuResultat(answer.trim());
+  if (!partie) return;
+  return name === CALDAV ? caldavVu(partie) : outlookVu(partie);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -319,14 +357,17 @@ function refusOutlook(texte: string): string | undefined {
   return `${tete}\nDisponibilités inconnues : ${rangs.replace(/attendee #/g, "invité n° ")}.`;
 }
 
-/** En français, le résultat d'une recherche de créneaux libres ; undefined pour tout autre texte. */
+/**
+ * En français, un refus de texte fixe d'une recherche de créneaux libres, que le fil montre en texte
+ * brut ; undefined pour tout autre texte, et pour un résultat qui porte une partie structurée
+ * (`creneauxVusPourPersonne`).
+ */
 export function creneauxPourPersonne(
   name: string,
   answer: string | undefined,
 ): string | undefined {
   if (!answer || locale() !== "fr" || !estUneRechercheDeCreneaux(name)) return;
-  const partie = partieCreneauxDuResultat(answer.trim());
-  if (partie) return name === CALDAV ? caldavDit(partie) : outlookDit(partie);
+  if (partieCreneauxDuResultat(answer.trim())) return;
   const texte = texteDuConnecteur(answer);
   return (
     arguments_(texte) ??

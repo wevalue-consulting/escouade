@@ -131,6 +131,11 @@ import {
 } from "@/lib/markdown";
 import { useOnline } from "@/lib/online";
 import {
+  creneauxPourPersonne,
+  creneauxVusPourPersonne,
+  estUneRechercheDeCreneaux,
+} from "@/lib/plugins/agenda-creneaux";
+import {
   estUneLectureAgenda,
   evenementsPourPersonne,
   lectureAgendaPourPersonne,
@@ -180,6 +185,7 @@ import {
 } from "./chat-messages";
 import { splitChatOrigin } from "./chat-origin";
 import type { QueuedMessage } from "./composer";
+import { CreneauxLibres } from "./creneaux-libres";
 import { FollowScroll, RESUME_PX, useFollowIntent } from "./follow-intent";
 import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
 import { LectureAgenda } from "./lecture-agenda";
@@ -2627,6 +2633,19 @@ export function ServerToolLine({
         <LectureAgenda vue={lectureAgenda} />
       </ToolLine>
     );
+  /*
+   * #1665 : de même, une recherche de créneaux libres. Des disponibilités incertaines ou un agenda
+   * nommé illisible sont une erreur du connecteur qui porte sa partie structurée : la ligne garde
+   * son statut d'échec, et le corps se lit comme les autres.
+   */
+  const creneauxLibres =
+    running || refused ? undefined : creneauxVusPourPersonne(name, answer);
+  if (creneauxLibres)
+    return (
+      <ToolLine label={label} failed={failed} {...(detail ? { detail } : {})}>
+        <CreneauxLibres vue={creneauxLibres} />
+      </ToolLine>
+    );
   // A Team Bot asking to use this person's own account draws its consent card, not the sentence.
   const consent = refused ? readTeamBotConsent(body) : null;
   if (consent) return <TeamBotConsentCard {...consent} />;
@@ -2758,7 +2777,9 @@ export function ServerToolLine({
         (isEventTool(name) ||
           creationDocs ||
           // #1614 : un refus d'une lecture d'agenda, en français, est du texte brut.
-          evenementsPourPersonne(name, answer) !== undefined) ? (
+          evenementsPourPersonne(name, answer) !== undefined ||
+          // #1665 : de même, un refus de texte fixe d'une recherche de créneaux.
+          creneauxPourPersonne(name, answer) !== undefined) ? (
         <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
           {forDisplay(shown)}
         </p>
