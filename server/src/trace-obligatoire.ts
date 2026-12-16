@@ -24,10 +24,11 @@
  * gestes d'arrêt. Les Recorders aussi (troisième lot) : connecter un Recorder, avec la connexion
  * qu'il remplace, est un changement ; finir une connexion (la déconnecter, la fin de la connexion de
  * la personne, une connexion arrivée au bout de sa durée) est un geste d'arrêt. L'ordinateur aussi
- * (quatrième lot) : effacer un navigateur, arrêter un ordinateur, le remettre à zéro, retirer un
- * dossier ou arrêter l'accès aux dossiers sont des gestes d'arrêt, dont la réponse compte les lignes
- * manquées (`notRecorded`) ; donner un dossier à un collègue IA est un changement, retiré aussitôt
- * si le registre refuse sa ligne.
+ * (quatrième lot) : effacer un navigateur, arrêter un ordinateur, le remettre à zéro sont des gestes
+ * d'arrêt, dont la réponse compte les lignes manquées (`notRecorded`). Le code des dossiers de
+ * l'ordinateur d'une personne, qu'Escouade ne monte plus depuis #181, suit la même règle : retirer
+ * un dossier ou arrêter leur accès sont des gestes d'arrêt, donner un dossier un changement, retiré
+ * aussitôt si le registre refuse sa ligne.
  *
  * POURQUOI LA MÊME TRANSACTION, ET PAS « LA TRACE D'ABORD ». Une trace écrite avant le changement
  * dirait un changement qui peut encore échouer ; écrite après, elle peut manquer. Dans la même

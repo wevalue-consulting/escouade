@@ -46,7 +46,9 @@
  *   arrêter l'accès aux dossiers sont des gestes d'arrêt : faits même registre en panne, ils finissent
  *   la connexion du Recorder du navigateur effacé et effacent les captures des pages, et chaque
  *   réponse compte ses lignes manquées (`notRecorded`). Donner un dossier à un collègue IA est un
- *   changement : refusé par le registre, il est retiré, et la route répond 503.
+ *   changement : refusé par le registre, il est retiré, et la route répond 503. Les routes des
+ *   dossiers ne sont plus montées depuis #181 : leurs mutants tiennent leur code, qui reste jusqu'au
+ *   retrait du bureau.
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-trace-obligatoire.ts        # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-trace-obligatoire.ts 1 4    # seulement ces numéros

@@ -2855,9 +2855,8 @@ conversation, créer ou réactiver une routine, relier un compte ou une messager
 **Administration → Contrôles**, ouvrir une permission, changer un réglage, poser ou retirer une
 politique réseau (#909), et, sur **Administration → Personnes**, nommer une personne administratrice
 ou lui retirer ce rôle (les permissions se règlent par rôle : redevenue membre, elle peut avoir ce
-qui était fermé aux seuls administrateurs), ou lui rendre l'accès (#909), connecter un Recorder
-(#909 : l'extension dit qu'OpenBot n'a pas pu connecter le navigateur, et son code reste valable),
-et donner un dossier de son ordinateur à un collègue IA (#909 : le dossier est retiré aussitôt).
+qui était fermé aux seuls administrateurs), ou lui rendre l'accès (#909), et connecter un Recorder
+(#909 : l'extension dit qu'OpenBot n'a pas pu connecter le navigateur, et son code reste valable).
 La personne lit « Ce changement n'a pas été fait : le registre d'audit n'a pas pu l'inscrire.
 Réessayez dans un instant, ou prévenez un administrateur si cela se reproduit. », et le journal du
 serveur porte `changement-refuse-sans-trace`. Un collègue IA qui passe du travail à un autre ne le
@@ -2870,12 +2869,10 @@ comptes reliés (les lignes que le registre n'a pas pu inscrire sont comptées d
 page, comme pour ses connecteurs et ses Recorders), retirer un fournisseur d'identité, délier son
 propre compte relié, déconnecter un Recorder, ou le voir finir avec la connexion de la personne à
 OpenBot (#909), effacer son navigateur ou celui d'un collègue IA, arrêter un ordinateur ou le
-remettre à zéro, depuis le collègue IA comme depuis **Administration → Ordinateurs**, retirer un
-dossier de l'ordinateur d'une personne ou arrêter l'accès aux dossiers (#909). La ligne manquée
-d'un geste d'arrêt part au journal du serveur, sans la requête ni ses valeurs. Un navigateur
-effacé, un ordinateur arrêté ou remis à zéro, un dossier retiré : la réponse compte les lignes
-manquées (`notRecorded`), et un navigateur effacé le dit à la personne, à côté de « Navigateur
-effacé ». Registre en panne, un navigateur effacé qui était ouvert ne s'ouvre pas de nouveau tout
+remettre à zéro, depuis le collègue IA comme depuis **Administration → Ordinateurs** (#909). La
+ligne manquée d'un geste d'arrêt part au journal du serveur, sans la requête ni ses valeurs. Un
+navigateur effacé, un ordinateur arrêté ou remis à zéro : la réponse compte les lignes manquées
+(`notRecorded`), et un navigateur effacé le dit à la personne, à côté de « Navigateur effacé ». Registre en panne, un navigateur effacé qui était ouvert ne s'ouvre pas de nouveau tout
 seul : connecter son Recorder est un changement. La personne le rouvre quand le registre est
 revenu. Quand un tel geste arrive avec d'autres changements, il est fait, et seul le reste est
 refusé : la personne lit « Le collègue IA est maintenant privé. Le reste du changement n'a pas été

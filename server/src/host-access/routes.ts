@@ -46,7 +46,9 @@ function desktopAuthorized(request: Request, token: string) {
  * Bot (`bot`, which Activity's Bot column and its Bot filter read) and the folder by the name the
  * Computer page shows it under. Never the folder's path, which the desktop keeps to itself.
  *
- * Escouade (#909, quatrième lot) : la règle de #549 (`trace-obligatoire.ts`).
+ * Escouade (#909, quatrième lot) : la règle de #549 (`trace-obligatoire.ts`). Escouade ne monte plus
+ * ces routes depuis #181 (`index.ts` ne construit pas le courtier) ; leur code la suit jusqu'à son
+ * retrait avec le bureau.
  * - Donner un dossier à un collègue IA ouvre un accès : c'est un changement. L'accord vit chez le
  *   bureau et dans la mémoire du serveur, hors de toute transaction : sa ligne s'écrit juste après
  *   lui, et un refus du registre le retire aussitôt, avant que la route réponde 503

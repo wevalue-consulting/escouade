@@ -19,6 +19,9 @@
  *   ou effacer le navigateur d'un collègue IA, efface les captures de ses pages ;
  * - **changement** : donner un dossier à un collègue IA. Refusé par le registre, le dossier est
  *   retiré aussitôt, et la route répond 503 `audit.write_failed`.
+ *
+ * Les routes des dossiers ne sont plus montées dans Escouade depuis #181 : ce fichier les monte
+ * lui-même, pour tenir leur code jusqu'à son retrait avec le bureau.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";

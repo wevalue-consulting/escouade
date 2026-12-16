@@ -3628,14 +3628,7 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     connecte de nouveau (`recorder.revoked`, raison `replaced`) : la connexion et ses lignes
     s'écrivent dans la même transaction. Refusée, la connexion n'est pas faite, l'ancienne tient,
     et le code de connexion reste valable : l'extension dit qu'OpenBot n'a pas pu connecter ce
-    navigateur ;
-  - donner un dossier de son ordinateur à un collègue IA (#909, `configuration.changed`,
-    `host_folder_granted`). L'accord vit chez OpenBot Desktop et dans la mémoire du serveur, hors
-    de toute transaction : sa ligne s'écrit juste après lui, et un refus du registre le retire
-    aussitôt, avant la réponse, comme un lien GitHub refusé révoque le jeton qu'il venait de
-    ranger. Le collègue IA ne l'atteint plus, sauf dans l'instant où la ligne s'écrit, s'il
-    connaissait déjà l'identifiant de l'accord. Avant, il restait donné, et la route répondait
-    `500` avec le message de la base.
+    navigateur.
 
   Une route refusée répond `503` avec le code `audit.write_failed` ; la personne lit « Ce
   changement n'a pas été fait : le registre d'audit n'a pas pu l'inscrire. » Un outil répond au
@@ -3649,8 +3642,8 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   collègue IA, arrêter une remise, annuler un suivi, supprimer un collègue IA ou retirer son jeton
   de rappel, supprimer ou désactiver une routine, rendre privé un collègue IA public (les autres
   personnes perdent le droit de l'utiliser), retirer un lien de messagerie, déconnecter ou révoquer
-  un accès, retirer une application ou une personne (y compris par l'annuaire), arrêter un
-  ordinateur, retirer la confirmation qu'un outil ne fait que lire, ou la voir défaite parce que le
+  un accès, retirer une application ou une personne (y compris par l'annuaire), retirer la
+  confirmation qu'un outil ne fait que lire, ou la voir défaite parce que le
   serveur a changé l'outil (#887), fermer une permission (« non », ou retirer l'accord d'un groupe,
   qui ne fait qu'élargir, #909 ; seule ou dans un lot qui ne fait que fermer), rendre
   l'authentification unique obligatoire (`enterprise.setting_changed`), avec la fin des sessions
@@ -3665,17 +3658,18 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   de sa durée, l'arrêt d'un enregistrement dans le navigateur d'un collègue IA, effacer son
   navigateur ou celui d'un collègue IA (`computer.browser_cleared`, #909), arrêter un ordinateur ou
   le remettre à zéro, depuis le collègue IA comme depuis la liste des ordinateurs
-  (`computer.stopped`, `computer.reset`, #909), retirer un dossier de l'ordinateur d'une personne
-  ou arrêter l'accès aux dossiers (`configuration.changed`, `host_folder_revoked`,
-  `host_access_stopped`, #909) : le geste est fait et dit fait. Un navigateur effacé finit la
+  (`computer.stopped`, `computer.reset`, #909) : le geste est fait et dit fait. Un navigateur effacé finit la
   connexion de son Recorder, dont le jeton était dans le profil effacé ; une remise à zéro et un
   navigateur de collègue IA effacé effacent les captures de ses pages. Avant le quatrième lot de
   #909, un registre en panne faisait répondre une erreur pour ces gestes déjà faits, laissait la
   connexion du navigateur effacé, et laissait lisibles les captures des pages connectées d'un
   ordinateur remis à zéro. Registre en panne, un navigateur effacé qui était ouvert ne s'ouvre pas
-  de nouveau : connecter son Recorder est un changement. Chacun de ces gestes sur l'ordinateur et
-  ses dossiers compte ses lignes manquées dans sa réponse (`notRecorded`), et l'écran d'un
-  navigateur effacé le dit à la personne.
+  de nouveau : connecter son Recorder est un changement. Chacun de ces gestes sur l'ordinateur
+  compte ses lignes manquées dans sa réponse (`notRecorded`), et l'écran d'un navigateur effacé le
+  dit à la personne. Le code des dossiers de l'ordinateur d'une personne, qu'Escouade ne sert plus
+  depuis #181 (ses routes ne sont pas montées, voir plus haut), suit la même règle jusqu'à son
+  retrait avec le bureau : y retirer un dossier ou arrêter l'accès aux dossiers sont des gestes
+  d'arrêt, et y donner un dossier un changement, retiré aussitôt si le registre refuse sa ligne.
   Avant le troisième lot de #909, un registre en panne laissait les Recorders
   enregistrer, et faisait échouer la fin des sessions, le retrait d'une personne et
   l'authentification unique rendue obligatoire ; seule la base qui refuse de finir les connexions
@@ -3691,7 +3685,7 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   part au journal du serveur (`bot-audit-write-failed`, `follow-up-audit-write-failed`,
   `routine-audit-write-failed`, `delivery-audit-write-failed`, `credential-revoke-not-recorded`,
   `enterprise-audit-failed`, `admin-audit-write-failed`, `identity-audit-write-failed`,
-  `recorder-audit-write-failed`, `computer-audit-write-failed`, `host-access-audit-write-failed`,
+  `recorder-audit-write-failed`, `computer-audit-write-failed`,
   `read-confirmation-withdrawal-not-recorded`, `read-confirmation-undone-not-recorded`, entre
   autres), sans la requête ni aucune de ses valeurs : toutes les lignes d'échec d'écriture au
   registre, et au journal des actions, ne gardent que la plainte de la base, et aucune ne reçoit
