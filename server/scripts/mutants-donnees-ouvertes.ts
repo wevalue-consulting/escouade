@@ -1252,6 +1252,30 @@ const MUTANTS: Mutant[] = [
     to: '` : ""}',
     suites: [APPLICATION],
   },
+  {
+    name: "less sur un montant écrit en texte part sans refus (#1738)",
+    group: "application",
+    file: OUTILS,
+    from: 'const COMPARAISONS: ReadonlySet<Operateur> = new Set([\n  "less",\n',
+    to: "const COMPARAISONS: ReadonlySet<Operateur> = new Set([\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "l'exemple du refus passe sans être nettoyé (#1738)",
+    group: "application",
+    file: OUTILS,
+    from: "  const exemple = ligne(profil.texte.get(fautif.colonne)?.exemple, 60);\n",
+    to: "  const exemple = profil.texte.get(fautif.colonne)?.exemple;\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "le refus propose in pour une valeur à virgule (#1738)",
+    group: "application",
+    file: OUTILS,
+    from: "exact sur une valeur écrite comme dans le tableau, virgule comprise (in ne prend que des valeurs sans virgule).",
+    to: "exact ou in sur des valeurs écrites comme dans le tableau.",
+    suites: [APPLICATION],
+  },
 ];
 
 await jouerLesMutants(MUTANTS, { needsDatabase: new Set([LIGNES]) });

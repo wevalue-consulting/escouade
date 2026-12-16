@@ -1656,10 +1656,12 @@ function refusDeComparaison(
     profil.texte.has(l.colonne),
   );
   if (!fautif) return null;
-  const exemple = profil.texte.get(fautif.colonne)?.exemple;
+  const exemple = ligne(profil.texte.get(fautif.colonne)?.exemple, 60);
   const nom = ligne(fautif.colonne, 120);
+  // La revue de la PR 1741 : `in` ne prend pas une valeur qui porte une virgule (`filtres`), et un
+  // montant écrit à la française en porte une. Seul `exact` est proposé sans condition.
   return echec(
-    `Rien n'est parti : la colonne « ${nom} » est rangée en texte par l'API tabulaire de data.gouv.fr${exemple ? ` (par exemple « ${cutAtCodeUnits(exemple, 60)} »)` : ""}. ${fautif.op} y compare des caractères, pas des nombres (« 9 » s'y range après « 10 ») : les lignes retenues seraient fausses, des lignes en trop et d'autres oubliées. Ce qui reste possible : query_table sans ce filtre, page par page (${nombre(profil.lignes)} lignes au total), en comparant soi-même les valeurs ; exact ou in sur des valeurs écrites comme dans le tableau. Ne pas dire qu'aucune ligne ne répond.`,
+    `Rien n'est parti : la colonne « ${nom} » est rangée en texte par l'API tabulaire de data.gouv.fr${exemple ? ` (par exemple « ${exemple} »)` : ""}. ${fautif.op} y compare des caractères, pas des nombres (« 9 » s'y range après « 10 ») : les lignes retenues seraient fausses, des lignes en trop et d'autres oubliées. Ce qui reste possible : query_table sans ce filtre, page par page (${nombre(profil.lignes)} lignes au total), en comparant soi-même les valeurs ; exact sur une valeur écrite comme dans le tableau, virgule comprise (in ne prend que des valeurs sans virgule). Ne pas dire qu'aucune ligne ne répond.`,
     { dataset: f.jeu.id, resource: f.rid },
   );
 }
