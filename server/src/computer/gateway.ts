@@ -63,7 +63,7 @@ import {
   type AuditStore,
   recordAuditEvent,
 } from "../audit";
-import { auMieux } from "../trace-obligatoire";
+import { auMieux, inscription, TraceRefuseeError } from "../trace-obligatoire";
 import { withPageNotice, withUntrustedNotice } from "../untrusted-content";
 import {
   ComputerStillStartingError,
@@ -1579,6 +1579,18 @@ export function createComputerGateway(
      * halfway through a login would be a worse failure than anything it prevented. So these write the
      * row and do not ask. What IS recorded is the period: who, when, and why the Bot asked, the fact
      * an investigator wants is that a human drove this browser between two times.
+     *
+     * Escouade (#909, huitième lot, arbitrage du pilote du 16/12) : la règle de #549
+     * (`trace-obligatoire.ts`).
+     * - Demander de l'aide, l'annuler, demander un secret sont des constats. Faits même registre en
+     *   panne, leur ligne au mieux (`computer-audit-write-failed`), non comptée. Une demande arrête
+     *   déjà le collègue IA ; l'annuler le laisse reprendre, comme l'expiration de la demande dix
+     *   minutes plus tard, qui n'écrit rien.
+     * - Rendre la main et donner un secret sont des changements (`controlChange`) : la ligne d'abord,
+     *   sur une transaction validée seulement si l'ordinateur l'a fait. Refusée, l'ordinateur n'est
+     *   pas appelé, et la route répond 503 `audit.write_failed`.
+     * - Prendre la main n'est pas classée : elle arrête le collègue IA, mais ouvre à la personne son
+     *   navigateur (la saisie, l'enregistrement, l'effacement). Sa ligne s'écrit encore après elle.
      */
     async requestHelp(
       seat: ComputerSeat,
@@ -1592,7 +1604,7 @@ export function createComputerGateway(
         ...(toolCallId ? { toolCallId } : {}),
         source,
       } satisfies RequestHelpInput);
-      await writeControlEvent(auditStore, "computer.help_requested", {
+      await writeControlNotice(auditStore, "computer.help_requested", {
         seat,
         actor,
         reason,
@@ -1626,14 +1638,22 @@ export function createComputerGateway(
       actor: ActionActor,
       requestId: string,
     ) {
-      const state = await post<ControlState>(seat, "/control/release", {
-        requestId,
-      });
-      await writeControlEvent(auditStore, "computer.control_released", {
-        seat,
-        actor,
-      });
-      return state;
+      // Escouade (#909) : l'ordinateur trouvé avant la transaction, pour ne pas la tenir pendant un démarrage.
+      const address = await locate(seat);
+      return controlChange(
+        auditStore,
+        "computer.control_released",
+        { seat, actor },
+        () =>
+          post<ControlState>(
+            seat,
+            "/control/release",
+            { requestId },
+            undefined,
+            undefined,
+            address,
+          ),
+      );
     },
 
     async cancelControl(
@@ -1644,7 +1664,7 @@ export function createComputerGateway(
       const state = await post<ControlState>(seat, "/control/cancel", {
         requestId,
       });
-      await writeControlEvent(auditStore, "computer.help_cancelled", {
+      await writeControlNotice(auditStore, "computer.help_cancelled", {
         seat,
         actor,
       });
@@ -1858,7 +1878,7 @@ export function createComputerGateway(
       input: SecretRequest,
     ) {
       const state = await post<ControlState>(seat, "/control/secret", input);
-      await writeControlEvent(auditStore, "computer.secret_requested", {
+      await writeControlNotice(auditStore, "computer.secret_requested", {
         seat,
         actor,
         reason: `${input.label} (into ${input.ref})`,
@@ -1898,14 +1918,31 @@ export function createComputerGateway(
     },
 
     async supplySecret(seat: ComputerSeat, actor: ActionActor, text: string) {
-      const result = await post<SecretResult>(seat, "/human/secret", { text });
-      await writeControlEvent(auditStore, "computer.secret_supplied", {
-        seat,
-        actor,
-        // Length, never content. Enough to show something real was entered.
-        reason: `${result.characters} characters`,
-      });
-      return result;
+      // Escouade (#909) : comme pour rendre la main, l'ordinateur trouvé avant la transaction.
+      const address = await locate(seat);
+      return controlChange(
+        auditStore,
+        "computer.secret_supplied",
+        {
+          seat,
+          actor,
+          /*
+           * Length, never content. Enough to show something real was entered. Escouade (#909) : la
+           * ligne s'écrit avant la frappe, donc la longueur vient d'ici : la même que celle que
+           * l'ordinateur rend (`characters`, la longueur du texte reçu).
+           */
+          reason: `${text.length} characters`,
+        },
+        () =>
+          post<SecretResult>(
+            seat,
+            "/human/secret",
+            { text },
+            undefined,
+            undefined,
+            address,
+          ),
+      );
     },
 
     async humanInput(
@@ -2657,12 +2694,76 @@ function controlEvent(
   };
 }
 
+/**
+ * Prendre la main : sa ligne, écrite après la prise. Escouade (#909, huitième lot) : pas encore classée. La prise
+ * arrête le collègue IA, mais elle ouvre à la personne le navigateur du collègue IA (sa saisie, l'enregistrement,
+ * l'effacement), et la vérification postée sur #909 attend une décision. Un refus du registre la fait encore répondre
+ * une erreur, la main prise.
+ */
 async function writeControlEvent(
   auditStore: AuditStore,
-  eventType: Exclude<Parameters<typeof controlEvent>[0], StopGesture>,
+  eventType: "computer.control_taken",
   entry: ControlEntry,
 ) {
   await recordAuditEvent(auditStore, controlEvent(eventType, entry));
+}
+
+/**
+ * Escouade (#909, huitième lot) : la ligne d'un constat de la prise en main (demander de l'aide, l'annuler, demander
+ * un secret), écrite après lui, au mieux (`trace-obligatoire.ts`). Le geste n'ouvre rien, et il est déjà fait sur
+ * l'ordinateur : un refus du registre ne fait plus répondre une erreur, ni lever à l'outil d'un tour sans navigateur,
+ * pour une demande bel et bien posée. La ligne manquée part au journal du serveur (`computer-audit-write-failed`,
+ * sans la requête). Non comptée : un constat, comme ceux de la connexion à un site (septième lot).
+ */
+async function writeControlNotice(
+  auditStore: AuditStore,
+  eventType:
+    | "computer.help_requested"
+    | "computer.help_cancelled"
+    | "computer.secret_requested",
+  entry: ControlEntry,
+): Promise<void> {
+  await auMieux(
+    auditStore,
+    "computer-audit-write-failed",
+    controlEvent(eventType, entry),
+  );
+}
+
+/**
+ * Escouade (#909, huitième lot) : un changement de la prise en main (rendre la main au collègue IA, lui donner un
+ * secret) et sa ligne, ensemble ou pas du tout.
+ *
+ * Leur état vit sur l'ordinateur, hors de toute transaction, et aucun ne se défait après coup : une demande finie ne
+ * se reprend pas, un secret tapé ne s'efface pas. La ligne s'écrit donc d'abord, sur une transaction du registre tenue
+ * pendant l'appel (`effet`) et validée seulement s'il a réussi. Un refus du registre lève `TraceRefuseeError` sans
+ * appeler l'ordinateur (la route répond 503 `audit.write_failed`) ; un appel qui échoue défait la ligne.
+ *
+ * Reste une fenêtre : l'ordinateur l'a fait, puis la validation échoue. Le geste est fait sans ligne, et la route
+ * répond une erreur, comme avant ce lot quand la ligne écrite après lui était refusée.
+ *
+ * Un registre de test, sans base (`enTransaction` absent) : la ligne d'abord aussi, et un refus n'appelle pas
+ * l'ordinateur ; elle reste si l'appel échoue ensuite.
+ */
+async function controlChange<T>(
+  auditStore: AuditStore,
+  eventType: "computer.control_released" | "computer.secret_supplied",
+  entry: ControlEntry,
+  effet: () => Promise<T>,
+): Promise<T> {
+  const event = controlEvent(eventType, entry);
+  if (!auditStore.enTransaction) {
+    try {
+      await recordAuditEvent(auditStore, event);
+    } catch (error) {
+      throw new TraceRefuseeError(eventType, error);
+    }
+    return effet();
+  }
+  return auditStore.enTransaction(async (transaction) => {
+    await inscription(auditStore, () => event)(transaction, undefined);
+    return effet();
+  });
 }
 
 /** Stopping a computer, resetting it, clearing a Bot's browser: what a person does to make a computer stop. */

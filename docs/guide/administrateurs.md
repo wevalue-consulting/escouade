@@ -2868,7 +2868,9 @@ enregistrer ou effacer ses consignes permanentes (#909), et, au **Banc d'essai**
 **Administration → Composants d'interface**, accorder un composant à un collègue IA, lui donner une
 fonction de données, le publier, enregistrer son brouillon (#909 : la page d'un composant ne dit
 pas encore pourquoi, elle garde l'état d'avant), installer une fiche du catalogue ou la mettre à
-jour (#909 : rien n'est installé ni changé).
+jour (#909 : rien n'est installé ni changé), rendre la main à un collègue IA sur son ordinateur, ou
+taper dans sa page le secret qu'il demande (#909 : la personne garde la main, ou rien n'est tapé ;
+l'écran propose de réessayer sans dire pourquoi, et le refus d'un secret s'affiche en anglais).
 La personne lit « Ce changement n'a pas été fait : le registre d'audit n'a pas pu l'inscrire.
 Réessayez dans un instant, ou prévenez un administrateur si cela se reproduit. », et le journal du
 serveur porte `changement-refuse-sans-trace`. Une fiche du catalogue qui pose des règles d'équipe,
@@ -2894,7 +2896,11 @@ remettre à zéro, depuis le collègue IA comme depuis **Administration → Ordi
 retirer un composant à un collègue IA, lui retirer une fonction de données, le dépublier, supprimer
 un composant du Banc d'essai (#909), supprimer un identifiant enregistré, retirer un accord de
 connexion, annuler une demande de connexion (#909 : le tour du collègue IA reprend), et la
-suspension d'un accord dont le collègue IA a changé (#909). La
+suspension d'un accord dont le collègue IA a changé (#909). Demander de l'aide sur l'ordinateur
+d'un collègue IA, l'annuler, lui demander un secret, ou « Prendre la main pour terminer » une
+connexion à un site se font aussi (#909) : ils n'ouvrent rien, et leur ligne s'écrit au mieux.
+Prendre la main, elle, se fait encore registre en panne, et l'écran reçoit une erreur : son
+classement attend une décision (#909). La
 ligne manquée d'un geste d'arrêt part au journal du serveur, sans la requête ni ses valeurs. Un
 navigateur effacé, un ordinateur arrêté ou remis à zéro : la réponse compte les lignes manquées
 (`notRecorded`), et un navigateur effacé le dit à la personne, à côté de « Navigateur effacé ». Registre en panne, un navigateur effacé qui était ouvert ne s'ouvre pas de nouveau tout
