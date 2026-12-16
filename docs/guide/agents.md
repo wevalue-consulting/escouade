@@ -3337,6 +3337,8 @@ les plus peuplées de Bretagne, avec la source. »
   sont alors souvent qu'un exemple) ; sa période en mots, comme la recherche (« depuis le 1 janvier
   2016 ») ; et, pour un fichier hébergé de plus de 2 Mo qui n'est pas un tableau, qu'il ne se lira
   pas ici et se télécharge depuis la page du jeu. Un tableau, lui, se lit quelle que soit sa taille.
+  Pour un jeu restreint, la fiche distingue qui peut y accéder et qui peut le demander sous
+  conditions (#1733) : une entreprise admise sous conditions n'est plus présentée comme exclue.
 - **Lire un tableau.** Il en décrit les colonnes, puis le lit avec des filtres, un tri et les colonnes
   utiles, 50 lignes par page. Il compte, somme ou fait une moyenne par groupe (« le total par
   région ») : data.gouv.fr fait le calcul quand il le peut. Sinon, Escouade lit jusqu'à 5 000 lignes

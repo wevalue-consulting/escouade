@@ -2755,9 +2755,10 @@ describe("get_dataset : l'accès restreint, la période, un fichier de plus de 2
     });
     const r = await appel("get_dataset", { dataset: BOURSIERS.fiche.id });
     const lignes = r.text.split("\n");
-    expect(lignes.slice(3, 6)).toEqual([
+    expect(lignes.slice(3, 7)).toEqual([
       "Accès : restreint, sur habilitation. Ce jeu n'est pas ouvert à tous : ses fichiers publiés peuvent n'être qu'un extrait, un exemple ou un lien qui demande un accès. Le dire, sans présenter ces données comme ouvertes.",
       "Accès possible pour : particuliers.",
+      "Accès sous conditions pour : entreprises et associations.",
       "Demande d'accès : https://www.data.gouv.fr/demande/boursiers",
     ]);
 
@@ -2776,6 +2777,124 @@ describe("get_dataset : l'accès restreint, la période, un fichier de plus de 2
     expect(sansAdresse.text).toContain(LIGNE_RESTREINTE.slice(0, 40));
     expect(sansAdresse.text).not.toContain("Demande d'accès");
     expect(sansAdresse.text).not.toContain("Accès possible pour");
+  });
+
+  // Escouade (#1733) : réponses relevées le 16 décembre 2026 sur www.data.gouv.fr, réduites aux champs
+  // que lit get_dataset. Sur les 224 jeux restreints, 8 ont un public admis et un public sous
+  // conditions, et 7 n'ont que des publics sous conditions.
+  const BORNES = {
+    fiche: {
+      id: "6964e5fb13b2a79ba63fa047",
+      slug: "irve-statique-etoile-routiere-le-bailleul-72",
+      title: "IRVE statique Etoile Routière LE BAILLEUL (72)",
+      license: "notspecified",
+      last_update: "2026-01-13T04:45:01.277000+00:00",
+      frequency: "continuous",
+      temporal_coverage: null,
+      access_type: "restricted",
+      access_audiences: [
+        { role: "local_authority_and_administration", condition: "yes" },
+        { role: "company_and_association", condition: "under_condition" },
+        { role: "private", condition: "no" },
+      ],
+      access_type_reason: null,
+      access_type_reason_category:
+        "confidentiality_of_commercial_or_industrial_information",
+      authorization_request_url: null,
+      organization: { name: "AUTORECHARGE", badges: [{ kind: "company" }] },
+    },
+    fichiers: [
+      {
+        id: "a4193f4f-3013-4992-a1f3-90fa09e8d70b",
+        title:
+          "03 Donnees-schema-irve-statique Etoile Routière LE BAILLEUL (72)",
+        format: "csv",
+        filetype: "file",
+        filesize: 5934,
+        last_modified: "2026-01-13T04:45:01.277000+00:00",
+        mime: "text/csv",
+        extras: {
+          "analysis:parsing:parsing_table": "4500e1312b1500019a2b93f3f9e3fe49",
+        },
+      },
+    ],
+  };
+  const ALEA_EROSIF = {
+    fiche: {
+      id: "6b08552b5b2d6dab50dbe0bd",
+      slug: "alea-erosif-en-languedoc-roussillon-1",
+      title: "Aléa érosif en Languedoc Roussillon",
+      license: "notspecified",
+      last_update: "2026-11-26T15:50:46.280000+00:00",
+      frequency: "irregular",
+      temporal_coverage: { start: "1951-01-01", end: "2000-01-01" },
+      access_type: "restricted",
+      access_audiences: [
+        { role: "company_and_association", condition: "under_condition" },
+        {
+          role: "local_authority_and_administration",
+          condition: "under_condition",
+        },
+        { role: "private", condition: "under_condition" },
+      ],
+      access_type_reason_category: null as string | null,
+      authorization_request_url: null,
+      organization: {
+        name: "Occitanie Pyrénées en Intelligence Géomatique",
+        badges: [{ kind: "public-service" }, { kind: "certified" }],
+      },
+    },
+    fichiers: [
+      {
+        id: "dd8096d8-176f-454a-ac3d-77c698d07b17",
+        title: "alea-erosif-en-languedox-roussillon.gpkg",
+        format: "gpkg",
+        filetype: "file",
+        filesize: 708_608,
+        last_modified: "2026-11-26T15:50:46.280000+00:00",
+        mime: "application/geopackage+sqlite3",
+        extras: {},
+      },
+    ],
+  };
+  const LIGNE_SANS_MOTIF =
+    "Accès : restreint, sur habilitation. Ce jeu n'est pas ouvert à tous : ses fichiers publiés peuvent n'être qu'un extrait, un exemple ou un lien qui demande un accès. Le dire, sans présenter ces données comme ouvertes.";
+
+  test("un public sous conditions est cité à part des publics admis, un public refusé ne l'est pas (#1733)", async () => {
+    jeuRendu(BORNES);
+    const r = await appel("get_dataset", { dataset: BORNES.fiche.id });
+    expect(r.isError).toBe(false);
+    expect(r.text.split("\n").slice(3, 6)).toEqual([
+      "Accès : restreint, sur habilitation (motif : secret des affaires). Ce jeu n'est pas ouvert à tous : ses fichiers publiés peuvent n'être qu'un extrait, un exemple ou un lien qui demande un accès. Le dire, sans présenter ces données comme ouvertes.",
+      "Accès possible pour : collectivités et administrations.",
+      "Accès sous conditions pour : entreprises et associations.",
+    ]);
+    expect(r.text).not.toContain("particuliers");
+  });
+
+  test("un jeu dont tous les publics sont sous conditions le dit, sans ligne « Accès possible » (#1733)", async () => {
+    jeuRendu(ALEA_EROSIF);
+    const r = await appel("get_dataset", { dataset: ALEA_EROSIF.fiche.id });
+    expect(r.isError).toBe(false);
+    expect(r.text.split("\n").slice(3, 5)).toEqual([
+      LIGNE_SANS_MOTIF,
+      "Accès sous conditions pour : entreprises et associations, collectivités et administrations, particuliers.",
+    ]);
+    expect(r.text).not.toContain("Accès possible pour");
+  });
+
+  test("le motif « cours de la justice » (INSPIRE 13.1.c) est dit (#1733)", async () => {
+    jeuRendu({
+      ...ALEA_EROSIF,
+      fiche: {
+        ...ALEA_EROSIF.fiche,
+        access_type_reason_category: "course_of_justice_or_fair_trial",
+      },
+    });
+    const r = await appel("get_dataset", { dataset: ALEA_EROSIF.fiche.id });
+    expect(r.text.split("\n")[3]).toBe(
+      "Accès : restreint, sur habilitation (motif : cours de la justice). Ce jeu n'est pas ouvert à tous : ses fichiers publiés peuvent n'être qu'un extrait, un exemple ou un lien qui demande un accès. Le dire, sans présenter ces données comme ouvertes.",
+    );
   });
 
   test("un jeu ouvert ne dit rien de son accès", async () => {

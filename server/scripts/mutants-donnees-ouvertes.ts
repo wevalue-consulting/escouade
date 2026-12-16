@@ -53,7 +53,9 @@
  * Puis la fiche d'un jeu (#1727) : get_dataset dit un jeu à accès restreint, son motif, qui peut y
  * accéder et l'adresse vérifiée de la demande ; il écrit la période comme la recherche, en ne lisant
  * qu'un jour `AAAA-MM-JJ` qui se relit tel quel ; un fichier hébergé de plus de 2 Mo y est dit
- * illisible, un tableau garde l'API tabulaire quelle que soit sa taille.
+ * illisible, un tableau garde l'API tabulaire quelle que soit sa taille. Un public sous conditions y
+ * est cité à part des publics admis, un public refusé ou inconnu ne l'est pas, et le motif « cours de
+ * la justice » est dit (#1733).
  *
  * Puis la mention « Lu à la source » (#874, spec 29 §4) : l'écran ne lit la partie structurée qu'en
  * dernière ligne d'un résultat, collée à la fermeture de son enveloppe, seulement pour les outils de
@@ -981,8 +983,8 @@ const MUTANTS: Mutant[] = [
     name: "un public refusé passe pour un public admis (#1727)",
     group: "application",
     file: OUTILS,
-    from: '      condition === "yes" &&\n',
-    to: "",
+    from: '    if (condition === "yes") admis.push',
+    to: '    if (condition !== "under_condition") admis.push',
     suites: [APPLICATION],
   },
   {
@@ -1079,6 +1081,46 @@ const MUTANTS: Mutant[] = [
     file: OUTILS,
     from: "      estUnTableau(r)\n",
     to: '      estUnTableau(r) && r.filetype !== "file"\n',
+    suites: [APPLICATION],
+  },
+  {
+    name: "un public sous conditions n'est pas cité (#1733)",
+    group: "application",
+    file: OUTILS,
+    from: '    else if (condition === "under_condition")\n      sousConditions.push(PUBLICS[role]);\n',
+    to: "",
+    suites: [APPLICATION],
+  },
+  {
+    name: "un public sous conditions passe pour un public admis (#1733)",
+    group: "application",
+    file: OUTILS,
+    from: '    if (condition === "yes") admis.push',
+    to: '    if (condition === "yes" || condition === "under_condition") admis.push',
+    suites: [APPLICATION],
+  },
+  {
+    name: "un public refusé passe pour un public sous conditions (#1733)",
+    group: "application",
+    file: OUTILS,
+    from: '    else if (condition === "under_condition")\n',
+    to: "    else\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "un rôle inconnu passe pour un public (#1733)",
+    group: "application",
+    file: OUTILS,
+    from: '    if (typeof role !== "string" || !Object.hasOwn(PUBLICS, role)) continue;\n',
+    to: "",
+    suites: [APPLICATION],
+  },
+  {
+    name: "le motif « cours de la justice » n'est pas dit (#1733)",
+    group: "application",
+    file: OUTILS,
+    from: '  course_of_justice_or_fair_trial: "cours de la justice",\n',
+    to: "",
     suites: [APPLICATION],
   },
 ];

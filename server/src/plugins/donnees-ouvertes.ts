@@ -1080,6 +1080,8 @@ const MOTIFS_DE_RESTRICTION: Readonly<Record<string, string>> = Object.freeze({
     "secret des affaires",
   international_relations_public_security_or_national_defence:
     "relations internationales, sécurité publique ou défense nationale",
+  // Escouade (#1733) : INSPIRE 13.1.c, « Cours de la justice » dans udata.
+  course_of_justice_or_fair_trial: "cours de la justice",
   protection_of_voluntary_information_suppliers:
     "protection de qui a fourni l'information de son plein gré",
   protection_of_environment: "protection de l'environnement",
@@ -1105,22 +1107,25 @@ function accesRestreint(fiche: Record<string, unknown>): string | undefined {
     Object.hasOwn(MOTIFS_DE_RESTRICTION, categorie)
       ? MOTIFS_DE_RESTRICTION[categorie]
       : undefined;
-  const publics: string[] = [];
+  // Escouade (#1733) : un public `under_condition` (« sous conditions » dans udata) peut demander
+  // l'accès. Le taire faisait dire au modèle qu'une entreprise ou un particulier n'y avait pas droit.
+  const admis: string[] = [];
+  const sousConditions: string[] = [];
   for (const p of liste(fiche.access_audiences)) {
     const { role, condition } = objet(p);
-    if (
-      condition === "yes" &&
-      typeof role === "string" &&
-      Object.hasOwn(PUBLICS, role)
-    )
-      publics.push(PUBLICS[role]);
+    if (typeof role !== "string" || !Object.hasOwn(PUBLICS, role)) continue;
+    if (condition === "yes") admis.push(PUBLICS[role]);
+    else if (condition === "under_condition")
+      sousConditions.push(PUBLICS[role]);
   }
   const demande = adresseAffichee(fiche.authorization_request_url);
   const lignes = [
     `Accès : restreint, sur habilitation${motif ? ` (motif : ${motif})` : ""}. Ce jeu n'est pas ouvert à tous : ses fichiers publiés peuvent n'être qu'un extrait, un exemple ou un lien qui demande un accès. Le dire, sans présenter ces données comme ouvertes.`,
   ];
-  if (publics.length > 0)
-    lignes.push(`Accès possible pour : ${publics.join(", ")}.`);
+  if (admis.length > 0)
+    lignes.push(`Accès possible pour : ${admis.join(", ")}.`);
+  if (sousConditions.length > 0)
+    lignes.push(`Accès sous conditions pour : ${sousConditions.join(", ")}.`);
   if (demande) lignes.push(`Demande d'accès : ${demande}`);
   return lignes.join("\n");
 }
