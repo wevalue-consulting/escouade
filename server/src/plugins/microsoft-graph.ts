@@ -1336,7 +1336,33 @@ export async function readBeforeApproval(
       : toolName === "create_event"
         ? champsSansEchappement(args, ["subject", "location", "body"])
         : null;
+  // #1710 : chaque invité une fois sur la carte, comme dans la requête à Graph.
+  const invites =
+    toolName === "create_event" && Array.isArray(args.attendees)
+      ? inviteesUneFois(args.attendees)
+      : null;
+  if (invites && invites.length !== (args.attendees as unknown[]).length)
+    return { args: { ...(ecrits ?? args), attendees: invites } };
   return ecrits ? { args: ecrits } : null;
+}
+
+/**
+ * Escouade (#1710) : une liste d'invités où chaque adresse ne vient qu'une fois, sous sa première
+ * graphie. Deux adresses sont la même quand elles ne diffèrent que par les majuscules ou les espaces
+ * autour : Exchange ne distingue pas les majuscules d'une adresse. Le collègue IA recopie ses invités
+ * d'une transcription, d'un courriel ou de `list_events`, et la même personne pouvait y venir deux
+ * fois : la carte la montrait deux fois, Graph la recevait deux fois, et le résultat la comptait deux
+ * fois. Une valeur qui n'est pas du texte reste à sa place, pour qu'`addresses()` la refuse.
+ */
+function inviteesUneFois<T>(list: readonly T[]): T[] {
+  const vues = new Set<string>();
+  return list.filter((entry) => {
+    if (typeof entry !== "string") return true;
+    const cle = entry.trim().toLowerCase();
+    if (vues.has(cle)) return false;
+    vues.add(cle);
+    return true;
+  });
 }
 
 /** Les outils qui écrivent : une fois partie, leur requête va à son terme (#379). */
@@ -1718,6 +1744,8 @@ async function appeler(
     if (!span.ok) return failure(span.message);
     const people = addresses(args.attendees, "attendees");
     if (!people.ok) return failure(people.message);
+    // #1710 : chaque invité une fois, même si l'appel n'est pas passé par la carte.
+    people.list = inviteesUneFois(people.list);
     const teams = args.teams === true;
     const result = await graph(connection, "POST", "/me/events", {
       body: {
