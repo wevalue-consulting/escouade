@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
   notDoneOnRecheck,
+  OUTCOME_UNKNOWN,
   outcomeForPerson,
 } from "@openbot/shared/approval-outcomes";
 import { readConnectPrompt } from "@openbot/shared/connect-prompt";
@@ -1310,7 +1311,8 @@ describe("sous un parent, la carte montre son titre et qui le voit", () => {
    * en panne (503) à ce moment-là : si la création est partie, le refus renvoie aux enfants du parent
    * (`PARENT_NON_RELU`), car elle a pu aboutir ; si elle n'est jamais partie (refusée par la personne)
    * ou que Docs l'a refusée (faute de conversion, ou en 4xx : 401, 403, 404, 429), il garde « nothing
-   * was asked or created ». Une création à laquelle Docs a répondu 503 est partie : elle a pu aboutir.
+   * was asked or created ». Une création à laquelle Docs a répondu 503, ou dont l'issue est inconnue
+   * (accord pris, réponse jamais enregistrée), est partie : elle a pu aboutir.
    * Revues de la PR 1699.
    */
   const reprendre = (id: string) => {
@@ -1341,6 +1343,7 @@ describe("sous un parent, la carte montre son titre et qui le voit", () => {
     "refus 404",
     "refus 429",
     "panne 503",
+    "issue inconnue",
   ] as const)
     test(`#1046 · la relecture du parent en panne, au rejeu d'une création : ${decision}`, async () => {
       const continuation = inConversation("create_document", {
@@ -1368,6 +1371,18 @@ describe("sous un parent, la carte montre son titre et qui le voit", () => {
         fake.setConversionUploadEnabled(false);
       if (decision.startsWith("refus ") || decision.startsWith("panne "))
         fake.failCreationWith(Number(decision.slice("refus ".length)));
+      if (decision === "issue inconnue") {
+        // Le processus a pris l'accord, puis s'est arrêté avant d'enregistrer la réponse : la
+        // reprise enregistre `OUTCOME_UNKNOWN`, sans rien renvoyer à Docs.
+        const pris = await approvals.get(aliceId, request.id);
+        expect(
+          await approvals.consume(
+            aliceId,
+            request.id,
+            pris.action.actionDigest,
+          ),
+        ).toBe(true);
+      }
       try {
         await reprendre(request.id);
       } finally {
@@ -1381,8 +1396,19 @@ describe("sous un parent, la carte montre son titre et qui le voit", () => {
       const refus = await rejoueEnPanne(continuation);
       expect(refus).toBeInstanceOf(PluginRefusedError);
       const message = (refus as Error).message;
-      // Une création partie : créée, ou à laquelle Docs a répondu 5xx (elle a pu aboutir).
-      if (decision === "allow_once" || decision === "panne 503")
+      if (decision === "issue inconnue")
+        expect((await approvals.get(aliceId, request.id)).result).toMatchObject(
+          {
+            error: OUTCOME_UNKNOWN,
+          },
+        );
+      // Une création partie : créée, à laquelle Docs a répondu 5xx, ou dont l'issue est inconnue
+      // (elle a pu aboutir).
+      if (
+        decision === "allow_once" ||
+        decision === "panne 503" ||
+        decision === "issue inconnue"
+      )
         expect(message).toBe(
           `${PARENT_NON_RELU} ${CREATION_PEUT_ETRE_FAITE.parent.debut}${SHARED_PARENT}${CREATION_PEUT_ETRE_FAITE.parent.fin}`,
         );

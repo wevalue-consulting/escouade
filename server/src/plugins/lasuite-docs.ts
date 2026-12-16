@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { createHash } from "node:crypto";
+import { OUTCOME_UNKNOWN } from "@openbot/shared/approval-outcomes";
 import { de } from "@openbot/shared/elision";
 import {
   CREATION_PEUT_ETRE_FAITE,
@@ -373,7 +374,8 @@ export function lectureIndisponible(
  * ait été consommé (un refus de la personne ou une demande retirée ont une réponse sans que rien
  * parte), puis une réussite, ou un échec d'après l'envoi qui ne dit pas que rien n'a été fait : la
  * réponse perdue, coupée ou en 5xx (`creationAVerifier`), une réponse sans identifiant, trop longue
- * ou qui n'est pas du JSON. Tout autre échec dit que rien n'a été créé : un refus de Docs, à tout
+ * ou qui n'est pas du JSON, ou une issue inconnue (`OUTCOME_UNKNOWN` : le processus s'est arrêté
+ * après avoir pris l'accord, avant d'enregistrer la réponse ; troisième revue de la PR 1699). Tout autre échec dit que rien n'a été créé : un refus de Docs, à tout
  * statut (4xx, 401, 404, 429, faute de conversion), ou un échec d'avant l'envoi (la revérification,
  * l'accès perdu, l'arrêt du tour). La liste dit ce qui a pu créer, et non ce qui n'a rien créé : une
  * phrase nouvelle d'avant l'envoi ne renvoie pas, à tort, à une création peut-être faite.
@@ -386,6 +388,7 @@ export function creationPeutEtreFaite(reponse: {
   if (!consommee) return false;
   return (
     erreur === null ||
+    erreur === OUTCOME_UNKNOWN ||
     creationAVerifier(erreur) !== undefined ||
     erreur === CREATION_SANS_IDENTIFIANT ||
     erreur === REPONSE_TROP_LONGUE ||

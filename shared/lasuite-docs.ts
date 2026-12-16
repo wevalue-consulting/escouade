@@ -125,9 +125,10 @@ export const CREATION_PEUT_ETRE_FAITE = {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /**
- * #1666 : où chercher une création restée sans réponse, si `texte` est exactement l'une des phrases
- * du serveur ; undefined sinon. La partie variable (message du réseau, identifiant du parent) n'est
- * que vérifiée, jamais rendue.
+ * #1666 : où chercher une création à vérifier, si `texte` est exactement l'une des phrases du
+ * serveur ; undefined sinon. Depuis #1046, elle couvre aussi la réponse en 5xx et le parent non
+ * relu : c'est `creationAVerifier`, sans la cause. La partie variable (message du réseau,
+ * identifiant du parent) n'est que vérifiée, jamais rendue.
  */
 export function creationSansReponse(
   texte: string,

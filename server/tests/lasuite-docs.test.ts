@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, describe, expect, test } from "bun:test";
-import { DECLINED_BY_PERSON } from "@openbot/shared/approval-outcomes";
+import {
+  DECLINED_BY_PERSON,
+  OUTCOME_UNKNOWN,
+} from "@openbot/shared/approval-outcomes";
 import {
   CREATION_PEUT_ETRE_FAITE,
   CREATION_SANS_CONTENU,
@@ -1615,6 +1618,11 @@ describe("#1046 · Docs indisponible", () => {
     expect(creationPeutEtreFaite({ consommee: false, erreur: null })).toBe(
       false,
     );
+    // L'issue inconnue : l'accord pris, la réponse jamais enregistrée (le processus arrêté entre
+    // les deux). La création a pu partir.
+    expect(
+      creationPeutEtreFaite({ consommee: true, erreur: OUTCOME_UNKNOWN }),
+    ).toBe(true);
     for (const avantLEnvoi of [
       PARTAGE_PARENT_CHANGE,
       DECLINED_BY_PERSON,
