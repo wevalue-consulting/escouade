@@ -746,6 +746,11 @@ Escouade » : rien n'empêche de l'autoriser. Le détail des essais, capacité p
 d'en ajouter un sont dans [Modèles : ce qui est vérifié](modeles.md). Ces lignes ne changent ni le
 modèle par défaut (`BOT_MODEL`) ni celui de l'aiguillage (`ROUTER_MODEL`).
 
+Le dialogue, comme le sélecteur de modèle des personnes, ne propose que des modèles qui conversent.
+Derrière Albert, la liste du fournisseur dit la nature de chaque modèle : un modèle d'embeddings
+(`bge-m3`), de reclassement (`bge-reranker`, `openweight-rerank`), de transcription ou d'OCR
+(reconnaissance du texte d'une image) n'y figure pas, même quand son nom ne le dit pas (#1657).
+
 Sur une liste fixée par `MODEL_ALLOWLIST`, le dialogue ne s'ouvre pas : la liste en lecture seule
 nomme chaque modèle de la même façon, son nom propre, son nom complet dessous, puis sa ligne d'usage
 (#1422). Un modèle que personne n'a essayé n'y a que son nom complet. Le dialogue et cette liste
@@ -5025,10 +5030,12 @@ la proposition et la validation, l'écriture est refusée et l'agenda reste inta
 **Une date passée.** Une entrée dont la fin est déjà passée est refusée avant la carte, ici comme
 dans Outlook, avec la fin écrite et l'heure qu'il est dans le fuseau de l'agenda : le collègue IA
 demande la date à l'agent au lieu d'inscrire un rappel qui ne sonnerait jamais. Une entrée en cours
-(début passé, fin à venir) passe. Un appel déjà répondu ou commencé n'est jamais refusé pour sa
-date : rejoué après la fin, il rend ce qui a été fait, sans doublon. Une entrée validée sur sa carte
-avant la fin, et reprise après, est refusée après l'accord : le registre la consigne comme un refus
-à la reprise (`after_approval_read`), pas avant la carte. Il n'y a pas d'exception pour une réunion
+(début passé, fin à venir) passe. Un appel déjà commencé, refusé par l'agent ou fait par lui n'est
+jamais refusé pour sa date : rejoué après la fin, il rend ce qui a été fait, ou la réponse de l'agent,
+sans doublon. Une entrée validée sur sa carte avant la fin, et reprise après, est refusée après
+l'accord : le registre la consigne comme un refus à la reprise (`after_approval_read`), pas avant la
+carte. Le chevauchement apparu entre l'accord et la reprise d'une entrée CalDAV est consigné de
+même. Il n'y a pas d'exception pour une réunion
 déjà tenue : l'agent l'inscrit lui-même dans son agenda (#1658).
 
 **Un agenda en lecture seule.** Il n'est pas écrit : le collègue IA le dit, et propose à l'agent
@@ -5189,7 +5196,11 @@ Ce qu'il faut savoir :
   (429), le collègue IA le dit, avec le délai à attendre, sans réessayer.
 - **Les calculs** de `count_table` sont faits par data.gouv.fr quand il le peut. Sinon, Escouade lit
   jusqu'à 5 000 lignes en 50 secondes, fait le calcul et dit combien de lignes il a lues. Un résultat
-  incomplet est marqué « Résultat PARTIEL ».
+  incomplet est marqué « Résultat PARTIEL », avec sa cause (#1602) : les bornes atteintes (y compris
+  une requête que le débit de 2 calculs par seconde ne laisse plus partir avant la fin des 50
+  secondes), une page suivante de plus de 2 Mo, une page suivante de data.gouv.fr d'une autre forme,
+  ou une page suivante en erreur, avec son code. Rien du corps de la réponse de data.gouv.fr n'y est
+  recopié.
 - **La référence** de chaque résultat (« Source : « Titre », Producteur, Licence, mis à jour le … —
   lien ») est écrite par l'application à partir de la fiche du jeu, jamais par le modèle. Le lien mène
   à la page du jeu sur data.gouv.fr.

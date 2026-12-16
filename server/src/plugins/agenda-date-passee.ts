@@ -10,8 +10,9 @@
  * réunion finie. Une entrée en cours (début passé, fin à venir) passe.
  *
  * Le contrôle se fait dans `readBeforeApproval` (`caldav.ts`, `microsoft-graph.ts`), que l'appel
- * repasse à chaque fois, avant la porte des validations : un appel déjà répondu ou commencé
- * (`answeredCall`) n'est jamais refusé pour sa date, la porte rend ce qui a été fait ; une entrée
+ * repasse à chaque fois, avant la porte des validations : un appel déjà tranché par la personne
+ * (accepté et commencé, refusé, fait par elle) ou retiré (`answeredCall`) n'est jamais refusé pour
+ * sa date, la porte rend ce qui a été fait ou la réponse de la personne ; une entrée
  * CalDAV déjà inscrite (`dejaLa`) se relit. Un appel validé et pas encore fait (`approvedCall`) dont
  * la fin est passée depuis est refusé après l'accord, et le refus le dit. Une réunion déjà tenue,
  * la personne l'inscrit elle-même : pas d'exception à ce refus sans décision.

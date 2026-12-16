@@ -52,7 +52,9 @@ une démonstration.
   [`exemples/reunion/littoral.vtt`](exemples/reunion/littoral.vtt), enregistrée sous ce nom. Elle
   est inventée et ne nomme aucune personne réelle. Elle ne porte aucune date : présentez-la comme la
   réunion du jour même. Son échéance, « demain avant midi », tombe donc toujours le lendemain de la
-  démonstration, et le scénario se rejoue n'importe quel jour (#1669).
+  démonstration, et le scénario se rejoue n'importe quel jour (#1669). La version texte de la
+  [grille de relecture](relecture-reunion.md) date la même réunion du 9 décembre 2026 : elle sert à
+  juger un compte rendu, pas à inscrire un rappel.
 
 ## 1. L'accueil (1 minute)
 

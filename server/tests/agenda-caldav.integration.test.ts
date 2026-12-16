@@ -25,6 +25,7 @@ import { createCredentialStore } from "../src/credentials";
 import { createDatabase } from "../src/db/client";
 import {
   agents,
+  approvalRequests,
   auditEvents,
   credentials,
   mcpServers,
@@ -389,6 +390,62 @@ describe("l'agenda dans le magasin (#1051)", () => {
       expect(replay.text).toBe(first.text);
       expect(puts()).toBe(deposes);
     });
+
+    /*
+     * Revue de la PR 1664 sur d2724f5 : une demande déjà tranchée par la personne (refusée, ou faite
+     * par elle) laisse passer la porte, qui rend sa propre réponse, même après la fin de l'entrée.
+     */
+    for (const [decision, attendu, jour] of [
+      ["deny", "The person declined this action", "19"],
+      ["handled", "The person did this themselves", "20"],
+    ] as const)
+      test(`${decision} avant la fin, rejoué après : la réponse de la personne, pas le refus de date`, async () => {
+        const rappel = {
+          ...RAPPEL,
+          title: `Rappel tranché (${decision})`,
+          start: `2030-12-${jour}T09:00:00+01:00`,
+          end: `2030-12-${jour}T09:30:00+01:00`,
+        };
+        const avantPuts = puts();
+        const continuation = inConversation("create_reminder", rappel);
+        expect((await settled(callIn(continuation))).error).toBeInstanceOf(
+          HeadlessToolSuspension,
+        );
+        const [request] = await cardsFor(continuation);
+        if (!request) throw new Error("le rappel n'a pas été soumis");
+        if (decision === "deny")
+          await service.decide(aliceId, request.id, decision);
+        // Une écriture d'agenda n'est confiée à la personne que par une règle qui la lui remet :
+        // la décision `handled` est posée telle que `decide` l'écrit pour une remise (#1658).
+        else
+          await database
+            .update(approvalRequests)
+            .set({
+              status: "approved",
+              decision: "handled",
+              decidedAt: new Date(),
+            })
+            .where(eq(approvalRequests.id, request.id));
+        const refusDeDate = async () =>
+          (await trail()).filter(
+            (row) =>
+              row.eventType === "mcp.call_rejected" &&
+              ["before_approval_read", "after_approval_read"].includes(
+                String((row.payload as { refusal?: string }).refusal),
+              ),
+          ).length;
+        const avantRefus = await refusDeDate();
+        setSystemTime(new Date(`2030-12-${jour}T10:00:00+01:00`));
+        const rejoue = await settled(callIn(continuation));
+        const texte =
+          rejoue.error instanceof Error
+            ? rejoue.error.message
+            : JSON.stringify(rejoue.value);
+        expect(texte).toContain(attendu);
+        expect(texte).not.toContain("Cette entrée finit le");
+        expect(await refusDeDate()).toBe(avantRefus);
+        expect(puts()).toBe(avantPuts);
+      });
 
     test("validé avant la fin, repris après : refusé après l'accord, rien n'est écrit", async () => {
       const rappel = {

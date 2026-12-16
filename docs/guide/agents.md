@@ -390,6 +390,16 @@ deux fois dans la conversation. Une réponse à moitié écrite est remplacée p
 bouton se prend au clavier ; après le clic, le curseur revient dans la zone de saisie. Il reste
 là si la nouvelle tentative échoue aussi.
 
+Après l'échec, vos mots reviennent aussi dans la zone de saisie, pièces jointes comprises. Si vous
+cliquez sur **Réessayer** sans les avoir changés, la zone de saisie est vidée quand la relance part :
+la demande est déjà dans la conversation, et Envoyer ne la fait plus partir une seconde fois (#1626).
+Si vous les avez modifiés ou complétés, ils restent, pour que vous décidiez de leur sort. Sans clic
+sur **Réessayer**, ou quand il ne relance rien (plus bas), ils restent aussi : vous pouvez les
+renvoyer. Seul **Réessayer** sous l'échec de cette demande vide la zone de saisie : un message
+refusé avant même de partir (par exemple parce que le nouveau modèle choisi n'a pas pu être
+enregistré) garde ses mots, même si vous cliquez ensuite sur **Réessayer** sous une réponse
+précédente.
+
 **Réessayer n'est pas proposé quand le collègue IA a déjà agi** pendant ce tour : une page ouverte
 dans le navigateur, une écriture dans une application, une commande sur son ordinateur. La relance
 repartirait de votre demande sans trace de ce qu'il a fait, et pourrait le refaire, par exemple
@@ -694,7 +704,9 @@ qui imprime une page en colonnes, par exemple) : la page se lit alors une colonn
 comme avant, sans tabulation. Le texte courant, un paragraphe justifié compris, se lit comme avant.
 Ce n'est pas un vrai repérage des tableaux, qui reste hors de portée : le serveur ne regarde que le
 blanc entre deux morceaux d'une même ligne, mesuré sur la page, et le change en tabulation quand il
-dépasse la taille du texte. D'où ses limites :
+dépasse la taille du texte. Quand la ligne change de taille (des petites capitales, un renvoi en
+petit corps, suivis du texte courant), il compte la plus grande des deux : un blanc justifié
+ordinaire y reste une espace (#1660). D'où ses limites :
 
 - une case vide ne se voit pas : la rangée a une case de moins, et les suivantes semblent décalées ;
 - une case écrite sur plusieurs lignes se lit ligne par ligne, mêlée aux cases voisines ;
@@ -739,7 +751,13 @@ aucun service extérieur. Le collègue IA le reçoit en Markdown :
 
 Ce qui n'est **pas** lu : le texte masqué, qu'il le soit directement ou par un style, et une forme ou
 une zone de texte que LibreOffice ne montre pas à l'écran (le collègue IA est prévenu qu'il y en a),
-les images, les macros, les tables des matières et les index (qui répètent le texte), et tout ce
+les images, les macros, les tables des matières, des illustrations et des références, et les index
+(ils répètent le texte, avec des numéros de page figés à leur dernière mise à jour ; dans un
+document Word, depuis #1651, seul le titre posé au-dessus de la table, « Sommaire » par exemple, se
+lit encore ; un commentaire ou une note posés sur la table restent lus, mais une modification faite à
+la main dans la table n'est pas listée, sauf si elle se poursuit après la table : elle l'est alors,
+avec ce qu'elle porte après la table ; une table mal fermée, qui ne se termine pas là où elle
+commence, est lue en entier, pour ne rien perdre de la suite du document), et tout ce
 qu'un document désigne hors de lui-même (un modèle distant, une image ou un objet liés, un document
 inclus). Un texte écrit en blanc ou en très petit n'est pas masqué pour
 Word ni pour LibreOffice : il est lu, comme le reste.
@@ -3251,7 +3269,10 @@ les plus peuplées de Bretagne, avec la source. »
   utiles, 50 lignes par page. Il compte, somme ou fait une moyenne par groupe (« le total par
   région ») : data.gouv.fr fait le calcul quand il le peut. Sinon, Escouade lit jusqu'à 5 000 lignes
   et l'écrit (« Calculé par Escouade sur 4 200 lignes lues sur 4 200 »). Un « Résultat PARTIEL » dit
-  que tout n'a pas été lu : demandez-lui d'ajouter un filtre, une région ou une année par exemple.
+  que tout n'a pas été lu, et pourquoi (#1602). Arrêté par les bornes (5 000 lignes, 50 secondes) :
+  demandez-lui d'ajouter un filtre, une région ou une année par exemple. Arrêté par data.gouv.fr, une
+  page suivante d'une autre forme ou une erreur avec son code (« data.gouv.fr n'a pas rendu la page 2
+  (code 503) ») : un filtre n'y change rien, réessayez plus tard.
   Pour une colonne de texte (un type d'établissement, une région), la description donne quelques
   valeurs lues dans les premières lignes, telles que le tableau les écrit (#1633) : un filtre exact
   se lit à la lettre, et « École » ne retient aucune ligne d'un tableau qui écrit « Ecole ». Un
@@ -3396,7 +3417,9 @@ connexion est refusée ; déconnectez son compte, puis connectez de nouveau Docs
   Vérifiez dans Docs avant de redemander : le document peut déjà exister. Créé avec un contenu, il
   peut porter un titre provisoire, le nom de son fichier, qui finit par `.md`. Créé sous un parent,
   il est parmi les sous-pages de ce parent, pas dans les documents récents. Renommez-le dans Docs
-  plutôt que d'en créer un second.
+  plutôt que d'en créer un second. Si la réponse de Docs n'arrive pas (délai dépassé, réponse
+  coupée, Docs injoignable), la ligne **Création à vérifier** le dit en français et dit où chercher :
+  parmi vos documents récents, ou parmi les sous-pages du document parent (#1666).
 - **Pas de second document au même titre** (#1413) : si un document porte déjà ce titre là où le
   nouveau serait créé (sous le même parent, ou à votre racine parmi les documents que vous y avez
   créés), aucune carte n'est présentée et rien n'est créé. Le collègue IA vous donne le lien du
@@ -3569,8 +3592,8 @@ Dépliées, les lignes de Docs et de Fichiers se lisent en français (#1414) :
   dépôt que votre déploiement n'a pas ouvert, que seul un administrateur peut ouvrir.
 - **Document non créé** dit aussi que votre instance de Docs refuse un contenu à la création
   (#1439) : prévenez la personne qui administre Docs. **Création à vérifier** dit que Docs a
-  répondu sans l'identifiant du document : il a peut-être été créé, vérifiez dans Docs avant de
-  le redemander.
+  répondu sans l'identifiant du document, ou que sa réponse n'est pas arrivée (#1666) : il a
+  peut-être été créé, vérifiez dans Docs avant de le redemander.
 - **Bloqué : Créer un document**, quand vous avez demandé le document et sa copie dans Fichiers
   dans un même message : la carte de Fichiers est arrivée la première, et la création s'est
   arrêtée avant d'avoir sa propre carte. Le détail dit que rien n'a été écrit dans Docs. Répondez
@@ -3813,6 +3836,20 @@ Si Escouade ne peut pas vérifier l'accès du collègue IA à l'application, cho
 vérification. Si l'accès est prêt, vous pouvez alors choisir **Continuer**. Si le collègue IA
 n'a pas reçu l'application, **Demander l'accès** permet de solliciter un administrateur.
 
+**Quatre raisons, quatre gestes** (#1046). Quand un collègue IA ne peut pas utiliser une
+application, la carte ou sa réponse dit laquelle, et un seul geste suffit :
+
+| Ce qui se passe | Ce que vous voyez | Ce qu'il faut faire |
+|---|---|---|
+| Votre compte n'est pas encore connecté | La carte, avec **Connecter** | Connecter votre compte, puis revenir au sujet |
+| Votre session a expiré chez l'application ou votre accès a été retiré | La carte, avec **Reconnecter** | Repasser par l'écran de connexion |
+| Le collègue IA n'a pas reçu l'application | La carte, avec **Demander l'accès** (ou, pour votre propre collègue IA, la question de la lui donner) | Demander l'accès : un administrateur décide, rien n'est accordé tout seul |
+| Le service de connexion de l'application ne répond pas | Aucune carte : l'étape échoue, et le collègue IA dit que le service est indisponible | Redemander dans quelques minutes, sans reconnecter : votre connexion n'a pas changé. Si cela dure, prévenir un administrateur |
+
+Dans le dernier cas, Escouade ne retire rien et ne vous propose pas de reconnecter : une
+reconnexion échouerait tant que le service est en panne. L'étape, ouverte, garde la cause pour
+l'administrateur (par exemple un nom de serveur introuvable), sans l'adresse appelée.
+
 Les identifiants de sites que vous enregistrez pour un collègue IA
 sont ailleurs, dans **Paramètres → Mots de passe** (voir
 [L'écran Mots de passe](#lécran-mots-de-passe)).
@@ -3987,6 +4024,12 @@ Si le fil indique **Courriel non envoyé**, vérifiez votre accès à la message
 C'est aussi ce qu'il indique quand la messagerie n'a pas pu être jointe (serveur arrêté ou
 injoignable, ou service qui ne se connecte pas de cette façon) : la connexion n'a pas abouti,
 rien n'est parti, et vous pouvez redemander l'envoi plus tard sans risque de doublon (#1404).
+C'est encore ce qu'il indique quand le serveur d'envoi a refusé le courriel avant de le prendre en
+charge : il refuse votre adresse d'expédition, ou le message lui-même (contenu, taille). Le
+collègue IA vous donne le code de la réponse : un refus temporaire (code en 4xx) peut aboutir
+plus tard, sur une nouvelle validation ; un refus définitif (code en 5xx) ne se refait pas tel
+quel. Pour votre adresse, l'exploitant vérifie que le serveur d'envoi l'autorise pour votre
+compte ; pour le message, relisez-le, ou écrivez depuis votre messagerie (#1673).
 En cas d'**envoi incertain**, ne renvoyez rien tant que le service de messagerie n'a pas confirmé
 que le premier courriel n'est pas parti.
 
