@@ -35,12 +35,18 @@ function courriel(sujet: string, date: string | null): string {
   ].join("\r\n");
 }
 
-/** Dans l'ordre des uid : 1 à 5. */
+/** Le message tel qu'il passe sur IMAP : ses octets UTF-8, un caractère par octet (hoodiecrow). */
+const enUtf8 = (message: string) =>
+  Buffer.from(message, "utf8").toString("binary");
+
+/** Dans l'ordre des uid : 1 à 7. */
 const ILLISIBLE = "Date ecrite en toutes lettres";
 const ABSENTE = "Sans en-tete Date";
 const LISIBLE = "Date avec fuseau";
 const PLIEE = "Date sur deux lignes";
 const DOUBLEE = "Deux en-tetes Date";
+const INSECABLE = "Espace insecable";
+const FINE = "Espace fine insecable";
 
 const acces = spyOn(coffre, "accesMessagerieDe").mockResolvedValue({
   identifiant: IDENTIFIANT,
@@ -62,6 +68,9 @@ const boite = await demarrerMessagerieDeTest({
           DOUBLEE,
           "n'importe quoi\r\nDate: Thu, 10 Dec 2026 08:00:00 +0100",
         ),
+        // Des espaces Unicode écrites en UTF-8, que mailparser lit (revue de la PR 1716).
+        enUtf8(courriel(INSECABLE, "Wed, 9 Dec 2026 14:05:00 +0100")),
+        enUtf8(courriel(FINE, "Fri, 11 Dec 2026 16:20:00 +0100")),
       ],
     },
   },
@@ -104,6 +113,14 @@ describe("read_mail : la date du courriel (#1713)", () => {
     expect(await dateLue(4)).toBe("Date: 2026-12-09T13:05:00.000Z");
   });
 
+  test("une espace insécable (U+00A0) en UTF-8 garde la date", async () => {
+    expect(await dateLue(6)).toBe("Date: 2026-12-09T13:05:00.000Z");
+  });
+
+  test("une espace fine insécable (U+202F) en UTF-8 garde la date", async () => {
+    expect(await dateLue(7)).toBe("Date: 2026-12-11T15:20:00.000Z");
+  });
+
   test("deux en-têtes Date : le premier compte, illisible, et le second ne le remplace pas", async () => {
     expect(await dateLue(5)).toBe("Date: (no date)");
   });
@@ -128,6 +145,8 @@ describe("summarize_mail : la date de chaque courriel (#1713)", () => {
       3: "Date: 2026-12-14T23:30:00.000Z",
       4: "Date: 2026-12-09T13:05:00.000Z",
       5: "Date: (no date)",
+      6: "Date: 2026-12-09T13:05:00.000Z",
+      7: "Date: 2026-12-11T15:20:00.000Z",
     });
   });
 });
