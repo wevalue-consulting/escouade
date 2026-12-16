@@ -8,6 +8,7 @@ import {
   recordAuditEvent,
 } from "../audit";
 import type { AppVariables } from "../auth/guards";
+import { reasonWithoutStatement } from "../db/query-failure";
 import {
   auMieux,
   refusSansTrace,
@@ -157,11 +158,27 @@ export function createHostAccessRoutes(options: {
       return context.json({ error: NO_DESKTOP_HOST }, 409);
     if (!broker.statusFor(actor.id).connected)
       return context.json({ error: DESKTOP_HOST_OFFLINE }, 409);
+    /*
+     * Escouade (#909, revue de la PR 1671) : le nom du collègue IA se lit dans la base. Lu dans le
+     * `try` plus bas, une panne de la base répondait son message, qui porte la requête et ses valeurs.
+     */
+    let botName: string;
+    try {
+      botName = (await options.botName?.(botId, actor)) ?? botId;
+    } catch (error) {
+      console.error(
+        JSON.stringify({
+          type: "host-access-bot-name-failed",
+          error: reasonWithoutStatement(error),
+        }),
+      );
+      return context.json({ error: "The folder was not granted." }, 500);
+    }
     let grant: Awaited<ReturnType<HostAccessBroker["requestFolderGrant"]>>;
     try {
       grant = await broker.requestFolderGrant({
         botId,
-        botName: (await options.botName?.(botId, actor)) ?? botId,
+        botName,
         actorId: actor.id,
       });
     } catch (error) {

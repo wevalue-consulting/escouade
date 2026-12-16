@@ -3633,8 +3633,9 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     `host_folder_granted`). L'accord vit chez OpenBot Desktop et dans la mémoire du serveur, hors
     de toute transaction : sa ligne s'écrit juste après lui, et un refus du registre le retire
     aussitôt, avant la réponse, comme un lien GitHub refusé révoque le jeton qu'il venait de
-    ranger. Le collègue IA ne l'atteint pas. Avant, il restait donné, et la route répondait `500`
-    avec le message de la base.
+    ranger. Le collègue IA ne l'atteint plus, sauf dans l'instant où la ligne s'écrit, s'il
+    connaissait déjà l'identifiant de l'accord. Avant, il restait donné, et la route répondait
+    `500` avec le message de la base.
 
   Une route refusée répond `503` avec le code `audit.write_failed` ; la personne lit « Ce
   changement n'a pas été fait : le registre d'audit n'a pas pu l'inscrire. » Un outil répond au
@@ -3672,8 +3673,9 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   #909, un registre en panne faisait répondre une erreur pour ces gestes déjà faits, laissait la
   connexion du navigateur effacé, et laissait lisibles les captures des pages connectées d'un
   ordinateur remis à zéro. Registre en panne, un navigateur effacé qui était ouvert ne s'ouvre pas
-  de nouveau : connecter son Recorder est un changement. Chacun de ces gestes compte ses lignes
-  manquées dans sa réponse (`notRecorded`), et l'écran d'un navigateur effacé le dit à la personne.
+  de nouveau : connecter son Recorder est un changement. Chacun de ces gestes sur l'ordinateur et
+  ses dossiers compte ses lignes manquées dans sa réponse (`notRecorded`), et l'écran d'un
+  navigateur effacé le dit à la personne.
   Avant le troisième lot de #909, un registre en panne laissait les Recorders
   enregistrer, et faisait échouer la fin des sessions, le retrait d'une personne et
   l'authentification unique rendue obligatoire ; seule la base qui refuse de finir les connexions

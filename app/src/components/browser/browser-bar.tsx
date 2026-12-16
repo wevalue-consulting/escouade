@@ -436,7 +436,6 @@ export function AddressBar({
   );
 }
 
-/** The browser's own clear (the person's browser's or a Bot's), as `useMutation` gives it. */
 /** Escouade (#909) : les lignes que le registre n'a pas pu inscrire, que la réponse d'un effacement compte. */
 function notRecordedIn(cleared: unknown): number {
   const value = (cleared as { notRecorded?: unknown } | null | undefined)
@@ -444,6 +443,7 @@ function notRecordedIn(cleared: unknown): number {
   return typeof value === "number" && value > 0 ? value : 0;
 }
 
+/** The browser's own clear (the person's browser's or a Bot's), as `useMutation` gives it. */
 type ClearMutation = Pick<
   UseMutationResult<unknown, Error, void>,
   "mutate" | "isPending" | "error" | "reset"

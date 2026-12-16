@@ -99,7 +99,10 @@ export const SENTENCES = {
   notConnected: "The Recorder could not be connected. Try again.",
   noPerson: "This person could not be found. Try again.",
   notWeb: "Only web addresses open here.",
-  /** The profile is gone, and what goes with it on this side (its row, its snapshots and screenshots) did not all go. */
+  /**
+   * The profile is gone, and what goes with it on this side (its snapshots and screenshots) did not all go. Escouade
+   * (#909) : the database refused; a trail that is down no longer says this, the clear being a stop gesture.
+   */
   get clearedNotFinished() {
     return `The Bot's browser was cleared, but ${productName()} couldn't finish. Clear it again.`;
   },

@@ -288,7 +288,10 @@ export const SENTENCES = {
     return `Your browser isn't answering. If it doesn't come back soon, restart ${productName()}'s server.`;
   },
   notWeb: "Only web addresses open here.",
-  /** The profile is gone, and its row on the trail could not be written. */
+  /**
+   * The profile is gone, and the database refused to end its Recorder connection. Escouade (#909) : a trail that is
+   * down no longer says this, the clear being a stop gesture.
+   */
   get clearedNotFinished() {
     return `Your browser was cleared, but ${productName()} couldn't finish. Clear it again.`;
   },
