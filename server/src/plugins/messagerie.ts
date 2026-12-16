@@ -21,6 +21,7 @@ import {
   type AttachmentCommon,
   type AttachmentStream,
   type EmailAddress,
+  type HeaderLines,
   type Headers,
   MailParser,
   type MessageText,
@@ -1386,6 +1387,41 @@ function charsetDe(piece: Pick<AttachmentCommon, "headers">): string | null {
     : null;
 }
 
+/**
+ * La valeur du premier en-tête `nom` d'un message, lue comme mailparser la lit avant d'en tirer
+ * sa date (`processHeaders`, 3.15.2) : la ligne brute dépliée et coupée aux deux-points par la règle
+ * de libmime (`decodeHeader`, 5.6.5), puis ses octets décodés en UTF-8. La ligne que mailsplit
+ * donne est une chaîne binaire, un caractère par octet : sans ce décodage, une espace insécable
+ * (U+00A0, U+202F) écrite en UTF-8 devenait deux caractères, et une date juste se perdait (revue de
+ * la PR 1716). `null` s'il n'y a pas d'en-tête `nom`. mailparser garde, lui aussi, le premier `Date`
+ * quand il y en a plusieurs.
+ */
+function valeurBrute(lignes: HeaderLines, nom: string): string | null {
+  const ligne = lignes.find((entree) => entree.key === nom)?.line;
+  if (ligne === undefined) return null;
+  const depliee = ligne.replace(/(?:\r?\n|\r)[ \t]*/g, " ").trim();
+  const valeur = (depliee.match(/^\s*([^:]+):(.*)$/)?.[2] ?? "").trim();
+  return Buffer.from(valeur, "binary").toString();
+}
+
+/**
+ * La date d'un message, telle que le modèle la lit (#1713) : ISO, en UTC, ou « (no date) », comme
+ * `search_mail` l'écrit pour l'enveloppe IMAP.
+ *
+ * mailparser (3.15.2, `case 'date'`) remplace un en-tête `Date` qu'il ne sait pas lire par l'heure
+ * de l'analyse (`new Date()`) : `Date: lundi 14 décembre 2026 10:00` se lisait daté de l'instant
+ * de la lecture, que le modèle disait « reçu aujourd'hui ». La date qu'il rend n'est donc gardée que
+ * si la valeur brute de l'en-tête donne la même : sinon c'est l'heure de l'analyse, et le message n'a
+ * pas de date lisible.
+ */
+function dateLue(date: unknown, brute: string | null): string {
+  if (!(date instanceof Date) || brute === null) return "(no date)";
+  const relue = new Date(brute).getTime();
+  return Number.isNaN(relue) || relue !== date.getTime()
+    ? "(no date)"
+    : date.toISOString();
+}
+
 /** Un texte caché retiré d'une partie HTML (#1597), selon que la partie est sous une alternative. */
 type CacheRetire = { horsAlternative: boolean; dansAlternative: boolean };
 
@@ -1395,6 +1431,8 @@ type CacheRetire = { horsAlternative: boolean; dansAlternative: boolean };
  */
 type Analyse = {
   entetes: Headers;
+  /** La valeur brute du premier en-tête `Date`, dépliée, telle que l'expéditeur l'a écrite (#1713). */
+  dateBrute: string | null;
   texte: string | undefined;
   /** Le corps HTML du message, tel que mailparser le rend, s'il en a un (#1588). */
   html: string | undefined;
@@ -1500,6 +1538,7 @@ function analyser(
     });
     const cache = sansCacheAvantConversion(analyseur);
     let entetes: Headers = new Map();
+    let dateBrute: string | null = null;
     let texte: string | undefined;
     let html: string | undefined;
     let htmlIlisible = false;
@@ -1508,6 +1547,9 @@ function analyser(
     analyseur.on("error", echoue);
     analyseur.on("headers", (lus: Headers) => {
       entetes = lus;
+    });
+    analyseur.on("headerLines", (lignes: HeaderLines) => {
+      dateBrute = valeurBrute(lignes, "date");
     });
     let enLecture = false;
     // Une pièce à la fois, comme `simpleParser` : l'analyse ne reprend qu'une fois la pièce finie.
@@ -1560,6 +1602,7 @@ function analyser(
       reglee = true;
       resolve({
         entetes,
+        dateBrute,
         texte,
         html,
         htmlIlisible,
@@ -1777,7 +1820,7 @@ export async function lireSource(
     `From: ${adressesLues(champ("from") as AddressObject | AddressObject[] | undefined)}`,
     `To: ${adressesLues(champ("to") as AddressObject | AddressObject[] | undefined)}`,
     ...(cc ? [`Cc: ${adressesLues(cc)}`] : []),
-    `Date: ${date instanceof Date ? date.toISOString() : "(no date)"}`,
+    `Date: ${dateLue(date, analyse.dateBrute)}`,
     `Subject: ${markdownText(surUneLigne(typeof sujet === "string" ? sujet : "").trim()) || "(no subject)"}`,
     ...(messageId ? [`Message-ID: ${markdownText(messageId)}`] : []),
     ...(liste.length > 0
