@@ -323,8 +323,8 @@ const MUTANTS: Mutant[] = [
     name: "suppression : l'origine part, les règles restent en vigueur",
     group: "suppression",
     file: RETRAIT,
-    from: "  return revokeTeamRulesWithin(transaction, by, ligne.ruleIds, {\n",
-    to: "  return revokeTeamRulesWithin(transaction, by, [], {\n",
+    from: "    transaction,\n    by,\n    ligne.ruleIds,\n",
+    to: "    transaction,\n    by,\n    [],\n",
     suites: [INSTALLATION_BASE],
   },
   // Revue de la PR 893 : ce que la confirmation et la transaction garantissent.

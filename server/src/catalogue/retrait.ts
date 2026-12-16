@@ -26,6 +26,10 @@ import { catalogueInstalls } from "../db/schema/catalogue";
  * Retire l'origine du collègue `agentId`, s'il vient du catalogue, et révoque les règles d'équipe
  * que l'installation a écrites pour lui (`rule_ids`), avec une ligne au registre au nom de `by`.
  * Ne fait rien pour un autre collègue. Rend les règles révoquées.
+ *
+ * Escouade (#909, neuvième lot) : supprimer un collègue IA est un geste d'arrêt. La ligne s'écrit au
+ * mieux : registre en panne, la suppression et la révocation se font, et la ligne manquée part au
+ * journal du serveur (`approval-audit-write-failed`). Avant, le refus défaisait la suppression.
  */
 export async function retirerInstallation(
   transaction: ApprovalTransaction,
@@ -41,10 +45,16 @@ export async function retirerInstallation(
       installId: catalogueInstalls.installId,
     });
   if (!ligne) return [];
-  return revokeTeamRulesWithin(transaction, by, ligne.ruleIds, {
-    bot: agentId,
-    via: "catalogue",
-    entry: ligne.entryId,
-    install: ligne.installId,
-  });
+  return revokeTeamRulesWithin(
+    transaction,
+    by,
+    ligne.ruleIds,
+    {
+      bot: agentId,
+      via: "catalogue",
+      entry: ligne.entryId,
+      install: ligne.installId,
+    },
+    "au mieux",
+  );
 }

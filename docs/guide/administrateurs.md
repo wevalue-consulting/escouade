@@ -1364,6 +1364,141 @@ voix, elle, ne quitte pas l'appareil. Seules `true` et `false` sont admises : to
 refuse le démarrage. Ce qui sort, et ce que
 le déploiement ne peut pas vérifier : [guide du RSSI](rssi.md).
 
+La dictée n'est ni la transcription d'une réunion, ni la voix en direct. Pour une réunion, Escouade
+lit une transcription faite ailleurs, par Visio ou Transcripts
+([guide des agents](agents.md#joindre-une-transcription-de-réunion)). La voix en direct n'est pas
+retenue (#206). La dictée par le serveur reste
+([spec 09](../produit/09-retirer-le-non-retenu.md)).
+
+### Le trajet de l'audio
+
+Avec les quatre variables `TRANSCRIPTION_*`, la voix va du micro au texte en six étapes (#1064).
+
+1. **Le micro.** Au premier clic sur le micro, le navigateur demande l'accès à la personne. Si elle
+   refuse, le composeur le dit, et rien n'est enregistré.
+2. **L'onglet.** L'enregistrement reste en mémoire dans l'onglet de la personne : deux minutes et
+   10 Mio au plus. Le navigateur prend le premier format qu'il sait enregistrer, dans cet ordre :
+   `audio/webm` (Opus), puis `audio/mp4`, puis `audio/webm` sans précision.
+3. **Le serveur d'Escouade.** À l'arrêt, l'onglet envoie l'enregistrement au serveur
+   (`/api/audio/transcriptions`), avec la session de la personne. Le serveur le garde en mémoire le
+   temps de l'appel. Il ne l'écrit ni en base, ni sur disque, ni au registre d'audit.
+4. **Le fournisseur.** Le serveur envoie l'enregistrement et le nom du modèle, rien d'autre, à
+   l'adresse `TRANSCRIPTION_BASE_URL` suivie de `/audio/transcriptions`, avec la clé de la dictée.
+   Il n'envoie ni la langue, ni le nom de la personne, ni la conversation : le fournisseur devine la
+   langue. Il ne suit aucune redirection, et attend la réponse 60 secondes au plus. Ce que le
+   fournisseur garde de l'audio dépend de son contrat, pas d'Escouade.
+5. **Le texte.** Le serveur rend le texte au navigateur sans le garder (`Cache-Control: no-store`).
+   L'onglet oublie alors l'enregistrement. Après un échec, il le garde pour **Réessayer**, qui le
+   renvoie au même serveur. Il l'oublie à l'annulation, ou au prochain enregistrement.
+6. **La zone de saisie.** Deux boutons arrêtent l'enregistrement :
+   - **Arrêter et transcrire** (infobulle « Arrêter et ajouter au brouillon ») : le texte s'ajoute à
+     la zone de saisie. La personne le relit, le corrige, puis l'envoie elle-même ;
+   - **Transcrire et envoyer** : le message part dès que le texte arrive, sans que la personne l'ait
+     relu.
+
+   Dans les deux cas, le collègue IA reçoit un message, et y répond comme à un message tapé, avec
+   les mêmes validations. Avec **Transcrire et envoyer**, il agit donc sur un texte que personne n'a
+   relu.
+
+Les étapes 3 et 5 sont lues dans le code : la route de la dictée ne reçoit ni base ni stockage
+(`server/src/dictation/routes.ts`).
+
+**Aucun basculement silencieux.** Escouade ne passe jamais d'un service de dictée à un autre sans
+le dire.
+
+- **Sans `TRANSCRIPTION_*`**, la dictée par le serveur est coupée. La clé et l'adresse des modèles
+  ne l'ouvrent pas. Le profil souverain coupe aussi la dictée du navigateur : le composeur n'a pas de
+  micro.
+- **Avec `TRANSCRIPTION_*`**, l'audio ne part qu'à `TRANSCRIPTION_BASE_URL`. Une panne, un refus ou
+  un délai dépassé affichent une erreur et **Réessayer**. Ni le navigateur ni une autre adresse ne
+  prennent le relais.
+- **Avec `MODELES_EN_UE=exige`** (profil souverain), une `TRANSCRIPTION_BASE_URL` servie hors de
+  l'Union européenne, ou dont Escouade ne connaît pas le lieu, refuse le démarrage. L'adresse
+  européenne de Mistral (`api.eu.mistral.ai`) passe. Son adresse mondiale (`api.mistral.ai`) est de
+  lieu inconnu : elle est refusée.
+- **La dictée du navigateur**, si vous l'ouvrez, reste sur l'appareil (plus haut).
+
+Vérifié par `server/tests/dictation-provider.test.ts` (la clé des modèles n'ouvre pas la dictée ;
+seuls l'enregistrement et le modèle partent, sans redirection), `server/tests/dictation-routes.test.ts`
+(sans fournisseur, la route répond 503), `app/tests/dictee-navigateur.test.tsx` (un fournisseur de
+transcription l'emporte toujours sur le navigateur), `app/tests/dictation-session.test.ts`
+(**Réessayer** renvoie le même enregistrement, sans rouvrir le micro) et
+`server/tests/lieu-des-modeles.test.ts`. Qu'une erreur ne lance jamais la reconnaissance du
+navigateur est lu dans le code : le mode de la dictée dépend de ce qu'annonce le serveur et de ce
+que sait l'appareil, jamais d'une erreur (`app/src/lib/dictation/mode.ts`).
+
+**Hors d'Escouade.** Le micro du clavier d'un téléphone, ou la dictée du système, écrit dans la zone
+de saisie comme un clavier. Escouade ne le voit pas : cette voix suit les réglages de l'appareil.
+
+### Voxtral
+
+Voxtral est le modèle de transcription de Mistral. Voici ce qu'en disent les documentations
+publiques, lues le 16 décembre 2026 (#1064), et ce qu'en a montré un essai du 4 décembre 2026.
+Aucun de ces services n'a été rappelé pour écrire cette page.
+
+- **Albert ne sert pas Voxtral.** Sa page
+  [Modèles disponibles](https://guides.ia.numerique.gouv.fr/albert-api/modeles/available-models)
+  ne liste qu'un modèle de transcription : `whisper-large-v3`, alias `openai/whisper-large-v3` et
+  `openweight-audio`. C'est un modèle à poids ouverts. Le préfixe `openai/` est le nom de son dépôt
+  d'origine, pas une adresse : Escouade n'envoie l'audio qu'à l'adresse d'Albert. La page ne dit pas
+  où Albert héberge ses modèles. La dictée par Albert passe donc par Whisper.
+- **Une limite à vérifier chez Albert.** Sa
+  [référence de la transcription](https://guides.ia.numerique.gouv.fr/albert-api/api-reference/liste-des-endpoint/audio)
+  annonce des fichiers mp3 ou wav. Or le navigateur enregistre en webm ou en mp4 (étape 2). Personne
+  ne l'a encore essayé avec un jeton Albert.
+- **Mistral sert Voxtral** par `POST /v1/audio/transcriptions`, sous la forme qu'attend l'adaptateur
+  `openai-compatible` d'Escouade. Son
+  [guide de transcription](https://docs.mistral.ai/studio/audio/speech-to-text/transcribe-files)
+  envoie le fichier et le modèle en formulaire (`multipart/form-data`). Sa
+  [référence](https://docs.mistral.ai/api/endpoint/audio/transcriptions) demande la clé en
+  `Authorization: Bearer` et rend le texte dans le champ `text` de la réponse. Les noms de modèle
+  diffèrent d'une page à l'autre : `voxtral-mini-transcribe-3` et `voxtral-small-transcribe-3` dans
+  le guide, `voxtral-mini-latest` et `voxtral-mini-2507` dans la référence.
+- **L'adresse européenne de Mistral** (`https://api.eu.mistral.ai/v1`) traite les requêtes dans des
+  centres de données de pays de l'UE et de l'AELE, d'après Mistral
+  ([inférence régionale](https://docs.mistral.ai/inference/regional-inference)). L'AELE compte la
+  Suisse, la Norvège, l'Islande et le Liechtenstein. Escouade range cette adresse dans l'Union
+  européenne, et `MODELES_EN_UE=exige` l'admet. La décision du 7 décembre 2026 (#589) dit « jamais
+  servi hors d'Europe » ; le nom de la variable dit « Union européenne ». La page de Mistral dit
+  aussi que les modèles servis varient selon la région, et qu'une adresse régionale ne sert que les
+  modèles hébergés dans sa région, sans dire si la transcription y est servie.
+  L'API Files n'y est pas, mais Escouade ne s'en sert pas : l'enregistrement part dans la requête
+  elle-même. Les données du compte (clés, facturation) peuvent être traitées ailleurs. La
+  conservation nulle des requêtes se règle à part, auprès de Mistral. Cette adresse coûte 1,1 fois
+  le prix courant.
+- **Essayé le 4 décembre 2026**, hors de ce dépôt, avec l'adaptateur du produit (v0.2.2) et une clé
+  Mistral : `voxtral-mini-transcribe-3`, à `https://api.eu.mistral.ai/v1`, a rendu le bon
+  texte pour un enregistrement de 9 secondes fait par Chromium (`audio/webm;codecs=opus` et
+  `audio/mp4;codecs=opus`) et pour un wav, en 0,9 à 5,3 secondes. La réponse porte `text` et des
+  champs que l'adaptateur ignore. Ni Firefox ni Safari n'ont été essayés.
+
+Pour dicter avec Voxtral chez Mistral, à l'adresse européenne, les quatre lignes sont :
+
+```bash
+TRANSCRIPTION_PROVIDER=openai-compatible
+TRANSCRIPTION_BASE_URL=https://api.eu.mistral.ai/v1
+TRANSCRIPTION_API_KEY=<clé Mistral dédiée>
+TRANSCRIPTION_MODEL=voxtral-mini-transcribe-3
+```
+
+Le nom du modèle est celui de l'essai du 4 décembre 2026. Ce qui manque avant de les poser :
+
+1. **La décision.** L'enregistrement de la voix part alors chez Mistral. Décidez-le avec le RSSI,
+   comme pour l'OCR des PDF scannés ([guide du RSSI](rssi.md)).
+2. **Une clé Mistral dédiée**, révocable à part.
+3. **Le nom du modèle, à revérifier.** Avec cette clé, lisez la liste
+   `https://api.eu.mistral.ai/v1/models` : `voxtral-mini-transcribe-3` doit y être encore. La liste
+   d'une région peut changer.
+4. **Un essai dans Firefox et Safari.** Leurs enregistrements n'ont pas été essayés, et la page
+   [Audio formats](https://docs.mistral.ai/studio/audio/specs-and-limits/audio-formats) de Mistral
+   laisse vide la case des formats de la transcription d'un fichier.
+
+Voxtral existe aussi en poids ouverts, par exemple
+[Voxtral Mini 3B](https://huggingface.co/mistralai/Voxtral-Mini-3B-2507), sous licence Apache 2.0.
+Un service que vous hébergez, au même protocole, passerait par le même adaptateur. Avec
+`MODELES_EN_UE=exige`, son adresse doit être déclarée dans `MODELES_HOTES_UE`. Ce n'est pas essayé
+non plus.
+
 ## Vérifier l'isolement de la lecture des documents
 
 **Disponible, sans réglage** (#609). Sous Linux, le processus qui lit un PDF, un document Word ou
@@ -2868,14 +3003,15 @@ enregistrer ou effacer ses consignes permanentes (#909), et, au **Banc d'essai**
 **Administration → Composants d'interface**, accorder un composant à un collègue IA, lui donner une
 fonction de données, le publier, enregistrer son brouillon (#909 : la page d'un composant ne dit
 pas encore pourquoi, elle garde l'état d'avant), installer une fiche du catalogue ou la mettre à
-jour (#909 : rien n'est installé ni changé), rendre la main à un collègue IA sur son ordinateur, ou
-taper dans sa page le secret qu'il demande (#909 : la personne garde la main, ou rien n'est tapé ;
-l'écran propose de réessayer sans dire pourquoi, et le refus d'un secret s'affiche en anglais).
+jour, ses règles d'équipe comprises (#909 : rien n'est installé ni changé), prendre la main sur
+l'ordinateur d'un collègue IA, la lui rendre, ou taper dans sa page le secret qu'il demande (#909 :
+la main n'est pas prise, et le collègue IA reste arrêté sur sa demande d'aide jusqu'à **Annuler la
+demande** ou à son expiration, dix minutes après ; ou la personne garde la main ; ou rien n'est
+tapé ; l'écran affiche « Impossible de changer la main » sans dire pourquoi, et le refus d'un
+secret s'affiche en anglais).
 La personne lit « Ce changement n'a pas été fait : le registre d'audit n'a pas pu l'inscrire.
 Réessayez dans un instant, ou prévenez un administrateur si cela se reproduit. », et le journal du
-serveur porte `changement-refuse-sans-trace`. Une fiche du catalogue qui pose des règles d'équipe,
-ou une mise à jour qui en ajoute, en retire ou en change, n'est pas faite non plus, mais l'écran
-reçoit encore une erreur ordinaire (`500`). Une demande de connexion à un site n'est pas ouverte
+serveur porte `changement-refuse-sans-trace`. Une demande de connexion à un site n'est pas ouverte
 (#909) : la carte de la conversation affiche le refus du serveur, en anglais pour l'instant. Après
 une connexion faite à un site, enregistrer l'identifiant ou donner l'accord de connexion attend
 aussi le registre (#909) : la personne reste connectée, et l'identifiant ou l'accord n'est pas
@@ -2883,8 +3019,8 @@ enregistré ; la réponse a sa propre phrase, que le formulaire n'affiche pas en
 liaison de Slack ou Teams refusé reste valable, et la messagerie répond qu'il marche encore ; une
 vérification par SMS refusée se recommence (#909). Un collègue IA qui passe du travail à un autre
 ne le passe pas : il lit que rien n'est parti, et dans un groupe une ligne de la conversation le
-dit. Les gestes d'arrêt se font quand même : mettre en pause ou supprimer un collègue IA, le
-rendre privé,
+dit. Les gestes d'arrêt se font quand même : mettre en pause ou supprimer un collègue IA (installé
+par une fiche du catalogue aussi, ses règles d'équipe révoquées avec lui, #909), le rendre privé,
 désactiver ou supprimer une routine (aussi quand un collègue IA la désactive en la modifiant),
 retirer un lien de messagerie, révoquer un accès, fermer une permission (« non », ou retirer
 l'accord d'un groupe), rendre l'authentification unique obligatoire, retirer une personne avec ses
@@ -2899,10 +3035,8 @@ connexion, annuler une demande de connexion (#909 : le tour du collègue IA repr
 suspension d'un accord dont le collègue IA a changé (#909). Une demande d'aide sur l'ordinateur
 d'un collègue IA, son annulation, la demande d'un secret par le collègue IA, ou « Prendre la main
 pour terminer » une connexion à un site se font aussi (#909) : ils n'ouvrent rien, et leur ligne
-s'écrit au mieux.
-Prendre la main, elle, se fait encore registre en panne, et l'écran reçoit une erreur : son
-classement attend une décision (#909). La
-ligne manquée d'un geste d'arrêt part au journal du serveur, sans la requête ni ses valeurs. Un
+s'écrit au mieux. La ligne manquée d'un geste d'arrêt part au journal du serveur, sans la requête
+ni ses valeurs. Un
 navigateur effacé, un ordinateur arrêté ou remis à zéro : la réponse compte les lignes manquées
 (`notRecorded`), et un navigateur effacé le dit à la personne, à côté de « Navigateur effacé ». Registre en panne, un navigateur effacé qui était ouvert ne s'ouvre pas de nouveau tout
 seul : connecter son Recorder est un changement. La personne le rouvre quand le registre est

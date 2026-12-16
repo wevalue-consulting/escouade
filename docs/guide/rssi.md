@@ -42,7 +42,7 @@ ligne.
 | Rappel par sens des mémoires | **Ouvert avec les modèles, vers eux seuls** (#8). Quand `OPENAI_BASE_URL` et `OPENAI_API_KEY` sont écrites et valent quelque chose (https, ou http pour un hôte nommé dans `MCP_ALLOWED_HOSTS` ; jamais l'adresse des identifiants du cloud), **le texte de chaque mémoire** d'une personne part à `<OPENAI_BASE_URL>/embeddings`, avec la clé des modèles, pour en calculer le vecteur (embedding) : à l'écriture de la mémoire, à chaque changement de son texte, quand elle est rallumée sans vecteur, et par le rattrapage pour les mémoires d'avant cette version. Le texte d'une recherche dans la mémoire (`recall_personal_memory` avec `search`) part de même. Rien d'autre ne part : ni la personne, ni le collègue IA, ni l'identifiant de la mémoire ; un appel ne porte que des textes, le nom du modèle et le format voulu. Aucune autre adresse n'est appelée, aucune redirection suivie. C'est le destinataire des conversations, pas un destinataire nouveau, mais le flux est plus large que celui des conversations : le rattrapage envoie le texte de **toute** mémoire allumée et non oubliée, y compris celles qu'aucun collègue IA ne peut plus rappeler (d'un service que la personne a quitté, #629 ; dont la preuve Grist est perdue ; issues d'une application que le collègue ne détient plus ; au-delà des 40 plus récentes qui entrent dans le contexte d'un tour). Une mémoire éteinte ne part pas ; une mémoire oubliée perd son vecteur avec son texte, et n'en reçoit plus. Le vecteur reste dans la base (`personal_memories.embedding`), à côté du nom du modèle qui l'a calculé, et n'est rendu ni à l'écran ni au modèle. `MEMOIRE_RAPPEL_PAR_SENS=coupe` arrête tout appel, et la mémoire se rappelle par mots, comme avant ; toute autre valeur que `actif` ou `coupe` refuse le démarrage. Le modèle : `MEMOIRE_MODELE_EMBEDDINGS`, par défaut `openweight-embeddings` (bge-m3, servi par Albert). Fournisseur absent ou en panne : le rappel par mots seul, et une ligne `memoire-rappel-par-sens` au journal, avec le statut et la cause. Une panne du calcul des vecteurs (écriture, rattrapage) le suspend une minute, puis deux fois plus à chaque panne de suite, une heure au plus ; elle ne coupe pas les recherches, qui ont leur propre pause, d'une minute, ouverte seulement par une erreur qui vaut pour tout appel (réseau, délai, 401, 403, 429). Vérifié par `server/tests/memoire-rappel-par-sens.test.ts` (adresse, clé, contenu de l'appel, refus sans configuration, redirection non suivie) et `server/tests/memoire-rappel-par-sens.integration.test.ts` (isolation, repli, rattrapage). Voir [Le rappel par sens des mémoires](administrateurs.md#le-rappel-par-sens-des-mémoires). |
 | Titres de conversation, choix du destinataire | Un appel au **modèle configuré** par conversation pour son titre, et un pour choisir le collègue IA d'un message non adressé (`ROUTER_MODEL`, ou le modèle des collègues IA derrière `OPENAI_BASE_URL`). Même endpoint, même clé que les conversations. |
 | Apprentissage d'Escouade (compétences proposées à chacun) | **Fermé par défaut, pour chaque personne.** Une personne qui l'active envoie le texte de ses conversations privées terminées au **modèle configuré**, même endpoint et même clé que les conversations, et à aucune autre adresse. `APPRENTISSAGE=coupe` le ferme pour toute l'instance. Vérifié dans le serveur complet par `server/tests/egress-apprentissage.integration.test.ts`. Voir [L'apprentissage automatique](#lapprentissage-automatique). |
-| Dictée par le serveur | Vers l'endpoint écrit dans `TRANSCRIPTION_BASE_URL` (Albert dans le profil souverain), seulement avec les quatre variables `TRANSCRIPTION_*`. Posées, elles l'emportent sur la dictée du navigateur. |
+| Dictée par le serveur | Vers l'endpoint écrit dans `TRANSCRIPTION_BASE_URL` (Albert dans le profil souverain), seulement avec les quatre variables `TRANSCRIPTION_*`. Posées, elles l'emportent sur la dictée du navigateur. **Ce qui part** (#1064) : l'enregistrement de la personne (10 Mio au plus, refusés au-delà par le serveur ; l'onglet l'arrête de lui-même à deux minutes) et le nom du modèle, avec la clé de la dictée ; ni la langue, ni le nom de la personne, ni la conversation. Le serveur garde l'enregistrement en mémoire le temps de l'appel, ne l'écrit nulle part et ne suit aucune redirection. Une panne affiche une erreur et **Réessayer**, vers la même adresse : ni le navigateur ni une autre adresse ne prennent le relais, et la clé des modèles n'ouvre pas la dictée. Chez le fournisseur, la conservation de l'audio suit son contrat. Albert sert aujourd'hui Whisper (`whisper-large-v3`), pas Voxtral. Mistral sert Voxtral ; son adresse européenne, que Mistral dit servie dans l'UE et l'AELE, passe `MODELES_EN_UE=exige`, et un essai du 4 décembre 2026 y a transcrit juste avec `voxtral-mini-transcribe-3` et l'adaptateur du produit. Le trajet étape par étape, ce qui manque pour Voxtral et les tests qui le vérifient : [Régler la dictée](administrateurs.md#le-trajet-de-laudio). |
 | OCR des PDF scannés | **Fermé par défaut.** Aucune des quatre variables `OCR_*` : aucun appel, et un PDF scanné est refusé. Posées, un PDF joint de 300 pages au plus, dont la lecture sur place a lu **chaque** page sans y trouver de texte, part **entier** vers `OCR_BASE_URL` suivie de `/ocr` (`https://api.eu.mistral.ai/v1/ocr` dans l'exemple), avec la clé dédiée `OCR_API_KEY`. Jamais pour un PDF qui a du texte, ni pour un PDF de plus de 300 pages, ni pour une pièce jointe de courriel ou un fichier de OneDrive et SharePoint. Un refus 401 ou 403 du service arrête l'OCR jusqu'au redémarrage ; seul le retrait des variables l'arrête avant tout envoi. Détail, et ce que Mistral ne documente pas : [Les PDF joints](#les-pdf-joints). |
 | Dictée du navigateur (Web Speech API) | **Fermée par défaut.** Sans `TRANSCRIPTION_*`, le composeur peut dicter avec la reconnaissance vocale du navigateur ; sans précaution, Chrome envoie alors la voix au service de reconnaissance de son éditeur. `server/src/sovereign-defaults.ts` écrit `OPENBOT_BROWSER_DICTATION=false` quand la variable est absente ou vide : le serveur l'annonce au navigateur (`browserDictation` sur `/api/capabilities`), et le composeur n'affiche aucun micro, ni dans un navigateur ni dans la fenêtre OpenBot Desktop. Un serveur qui ne l'annonce pas, ou qu'on n'a pas pu lire, vaut coupé. Seules `true` et `false` sont admises ; toute autre valeur refuse le démarrage. Ouverte par `OPENBOT_BROWSER_DICTATION=true`, la reconnaissance ne se fait que sur l'appareil : chaque reconnaissance pose `processLocally`, et le micro n'apparaît que dans un navigateur qui sait garder la parole sur l'appareil pour la langue de la personne. Escouade le demande au navigateur, pas à son nom ; aujourd'hui, cela revient à Chrome de bureau 139 ou plus sous Windows, macOS et Linux, et à Firefox de bureau 160 ou plus, d'après les notes de version de Firefox (ni Safari, ni Edge, dont le modèle local est encore en préversion derrière un drapeau). Une langue absente de l'appareil fait échouer la dictée au lieu de l'envoyer ailleurs. Ce qui sort alors : au premier clic, le navigateur télécharge auprès de son éditeur le modèle de la langue (pour Chrome, environ 60 Mo par langue, d'après l'éditeur de la spécification sur le fil « Intent to Ship » de Chrome). La garantie « sur l'appareil » est celle que la spécification impose au navigateur ; le déploiement ne peut pas l'observer. Vérifié par `app/tests/dictee-navigateur.test.tsx`, `server/tests/sovereign-defaults.test.ts` et les mutants de `server/scripts/mutants-dictee-navigateur.ts`. **Hors de ce réglage** : la narration des enregistrements (écran Navigateur, extension Recorder) utilise la même reconnaissance du navigateur, toujours sur l'appareil seulement (`processLocally`). Au clic qui l'allume, elle fait aussi télécharger le modèle de la langue auprès de l'éditeur du navigateur. `OPENBOT_BROWSER_DICTATION` ne la coupe pas. |
 | Identité | Vers **ProConnect** (DINUM) dans le profil souverain (`PROCONNECT_*`). Les autres fournisseurs ne sortent que si leurs variables sont posées : Microsoft Entra (`MICROSOFT_OAUTH_*`) vers `login.microsoftonline.com`, et `graph.microsoft.com` pour la photo de profil à chaque connexion (bibliothèque better-auth) ; Google (`GOOGLE_OAUTH_*`) ; Okta (`OKTA_OAUTH_*`) ; GitHub (`GITHUB_APP_*`, liaison d'un compte). |
@@ -2131,7 +2131,17 @@ PDF, point par point. Ce qui est propre aux classeurs et aux présentations est 
   jamais absence de restriction : une protection sans `w:enforcement`, une valeur hors de la norme,
   des paramètres absents, en double, non reliés au document, d'un autre espace de noms ou au-delà des
   bornes, et une réponse de l'enfant qui ne se revérifie pas, donnent un doute. Une restriction
-  active se dit au modèle par une note hors de l'enveloppe. Avant toute copie modifiée,
+  active se dit au modèle par une note hors de l'enveloppe. « Marquer comme final » (#1719) ne
+  s'écrit pas dans les paramètres : le lecteur ouvre aussi, sous les mêmes bornes, les propriétés
+  personnalisées que désigne la relation `custom-properties` de `_rels/.rels`
+  (`docProps/custom.xml`), et n'y lit que `_MarkAsFinal`, sous ce nom exact (casse comprise), de
+  type `vt:bool`. Vraie, elle donne la
+  restriction active `marked-final` ; fausse, une protection explicitement inactive. Deux relations,
+  une partie absente, abîmée ou d'un autre espace de noms, une valeur hors de la norme ou deux
+  `_MarkAsFinal` fausses donnent un doute. Comme pour les paramètres, une partie que rien ne relie,
+  ou reliée seulement en externe, est cherchée par son nom (`docProps/custom.xml`) : Word ne la lit
+  pas, d'autres outils si. Si elle porte un `_MarkAsFinal` qui n'est pas faux, c'est un doute ;
+  sans `_MarkAsFinal`, ou avec un `_MarkAsFinal` faux, rien. Avant toute copie modifiée,
   `copie-modifiee.ts` décide : permise sans protection ou avec une protection explicitement
   inactive ; suspendue, avec un motif en français, pour une restriction active, un doute, un refus
   de lecture, et tout autre format que le `.docx`, dont la restriction n'est pas vérifiée. Aucun code
@@ -3849,21 +3859,35 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     `bot.updated`) : ses collègues IA et leurs lignes s'écrivaient déjà dans la même transaction ;
     refusée, la route répond maintenant `503` au lieu de `500`, et rien n'est installé ni changé.
     Une fiche qui pose des règles d'équipe, ou une mise à jour qui en ajoute, en retire ou en
-    change (`approval.rule_changed`, écrit par le magasin des validations), n'est pas faite non
-    plus, mais répond encore `500` ;
-  - la prise en main de l'ordinateur d'un collègue IA (#909, huitième lot, arbitrage du pilote du
-    16 décembre 2026) : rendre la main au collègue IA (`computer.control_released`), qui reprend
-    alors, et taper dans sa page le secret qu'il a demandé (`computer.secret_supplied`, dont la
-    ligne ne dit que la longueur). Leur état vit sur l'ordinateur, hors de la base, et aucun ne se
-    défait après coup : la ligne s'écrit donc d'abord, sur une transaction tenue pendant l'appel à
-    l'ordinateur et validée seulement s'il a réussi. Refusée, l'ordinateur n'est pas appelé : la
-    personne garde la main et le collègue IA attend, ou rien n'est tapé. Un appel que l'ordinateur
-    refuse défait la ligne. Restent deux fenêtres, où le geste est fait sans ligne et la route
-    répond une erreur : l'ordinateur l'a fait, puis la validation échoue ; ou l'ordinateur l'a
-    fait, mais sa réponse n'arrive pas (le délai dépassé, la connexion coupée), et la ligne est
-    défaite avec l'appel. Rendre la main attend la fin d'un enregistrement avant de répondre, ce qui
-    rend la seconde moins rare. Avant ce lot, ni l'une ni l'autre ne laissait de ligne non plus ;
-    et registre en panne, la main était rendue ou le secret tapé, puis la route répondait `500`.
+    change (`approval.rule_changed`, écrit par le magasin des validations) aussi, depuis le
+    neuvième lot : refusée, rien n'est fait et la route répond `503` ; avant, rien n'était fait non
+    plus, mais elle répondait `500` ;
+  - la prise en main de l'ordinateur d'un collègue IA (#909, huitième et neuvième lots, arbitrages
+    du pilote du 16 décembre 2026) : prendre la main (`computer.control_taken`, neuvième lot), qui
+    ouvre à la personne le navigateur du collègue IA (la saisie, avec ses sessions connectées,
+    l'enregistrement, l'effacement), rendre la main au collègue IA (`computer.control_released`),
+    qui reprend alors, et taper dans sa page le secret qu'il a demandé
+    (`computer.secret_supplied`, dont la ligne ne dit que la longueur). Leur état vit sur
+    l'ordinateur, hors de la base, et aucun ne se défait après coup : la ligne s'écrit donc
+    d'abord, sur une transaction tenue pendant l'appel à l'ordinateur et validée seulement s'il a
+    réussi. Refusée, l'ordinateur n'est pas appelé : la personne ne prend pas la main, et le
+    collègue IA reste arrêté sur la demande d'aide qui précède toute prise, jusqu'à ce qu'elle
+    l'annule ou que la demande expire, dix minutes après ; ou la personne garde la main et le
+    collègue IA attend ; ou rien n'est tapé. C'est le défaut fermé voulu par #549 : un registre en
+    panne empêche d'ouvrir le navigateur du collègue IA à une personne, jamais d'arrêter le
+    collègue IA. La
+    ligne de la prise porte la raison de la demande, lue sur l'ordinateur juste avant ; s'il ne la
+    rend pas, la prise se fait et sa ligne s'écrit sans raison. Un appel que l'ordinateur refuse
+    défait la ligne. Restent deux fenêtres, où le geste est fait sans ligne et la route répond une
+    erreur : l'ordinateur l'a fait, puis la validation échoue ; ou l'ordinateur l'a fait, mais sa
+    réponse n'arrive pas (le délai dépassé, la connexion coupée), et la ligne est défaite avec
+    l'appel. Pour une prise, la personne tient alors la main sans ligne, et l'écran le montre
+    quand il relit l'état de l'ordinateur. Rendre la main attend la fin d'un enregistrement,
+    et prendre la main celle des actions en cours du collègue IA, avant de répondre, ce qui rend la
+    seconde moins rare. Avant ces lots, ni l'une ni l'autre ne laissait de ligne non plus ; et
+    registre en panne, la main était prise ou rendue, ou le secret tapé, puis la route répondait
+    `500`. L'écran de l'ordinateur ne dit pas la raison d'un refus de prendre ou de rendre la main :
+    il affiche « Impossible de changer la main. Vérifiez la connexion et réessayez. ».
 
   Une route refusée répond `503` avec le code `audit.write_failed` ; la personne lit « Ce
   changement n'a pas été fait : le registre d'audit n'a pas pu l'inscrire. » Un outil répond au
@@ -3910,6 +3934,11 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   dépublier ou supprimer un composant du Banc d'essai (`component.unpublished`) se font même
   registre en panne, et la réponse compte la ligne manquée (`notRecorded`) ; la page ne l'affiche
   pas encore. Avant, ils répondaient une erreur une fois faits.
+  Supprimer un collègue IA installé par une fiche du catalogue révoque aussi, dans la même
+  transaction, les règles d'équipe que la fiche avait posées pour lui (`approval.rule_changed`).
+  Depuis le neuvième lot de #909, registre en panne, la suppression et la révocation se font, et
+  la ligne des règles manquée part au journal (`approval-audit-write-failed`). Avant, le refus de
+  cette ligne défaisait la suppression, qui répondait `500`.
   Sur les mots de passe des sites (#909, septième lot), retirer un accord de connexion
   (`password.grant_removed`), supprimer un identifiant avec ses accords (`password.deleted`) et
   annuler une demande de connexion (`computer.sign_in_cancelled` : le tour qui attendait reprend)
@@ -3936,7 +3965,8 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   `routine-audit-write-failed`, `delivery-audit-write-failed`, `credential-revoke-not-recorded`,
   `enterprise-audit-failed`, `admin-audit-write-failed`, `identity-audit-write-failed`,
   `recorder-audit-write-failed`, `computer-audit-write-failed`, `credential-audit-write-failed`,
-  `component-audit-write-failed`, `read-confirmation-withdrawal-not-recorded`,
+  `component-audit-write-failed`, `approval-audit-write-failed`,
+  `read-confirmation-withdrawal-not-recorded`,
   `read-confirmation-undone-not-recorded`, entre autres), sans la requête ni aucune de ses
   valeurs : toutes les lignes d'échec d'écriture au
   registre, et au journal des actions, ne gardent que la plainte de la base, et aucune ne reçoit
@@ -3995,14 +4025,13 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   (`scim-provision-audit-write-failed`). D'autres changements écrivent encore leur ligne juste après
   avoir été validés (#909), dont l'enregistrement et la mise à jour d'un fournisseur d'identité (que
   Better Auth valide lui-même) et l'accès d'un collègue IA à une application : un registre en panne
-  y répond par une erreur, mais le changement est fait. Une fiche du catalogue qui pose des règles
-  d'équipe, ou une mise à jour qui les change, refusée par le registre, n'est pas faite, mais répond
-  encore `500` et non `503`. Prendre la main sur l'ordinateur d'un collègue IA
-  (`computer.control_taken`) écrit encore sa ligne après la prise : registre en panne, la main est
-  prise et la route répond une erreur. La prise garde arrêté le collègue IA, que la demande en
-  attente avait arrêté, mais elle ouvre aussi à la personne son navigateur, avec ses sessions
-  connectées et l'enregistrement : son classement attend une décision, comme le rôle
-  d'administrateur posé par la configuration. Ce qui reste est tenu à jour sur #909.
+  y répond par une erreur, mais le changement est fait. Les réglages et les règles de validation
+  posés un à un (`approval.settings_changed`, et `approval.rule_changed` d'une règle personnelle
+  ou d'équipe créée, modifiée ou révoquée seule, ou d'un accord donné pour une conversation qu'on
+  retire) écrivent aussi leur ligne après coup ; des règles d'équipe enregistrées ensemble depuis
+  une phrase, ou les consignes de la relecture automatique (`approval.guidance_changed`), refusées
+  par le registre, ne sont pas faites, mais la route répond encore `500`. Le rôle d'administrateur
+  posé par la configuration attend une décision. Ce qui reste est tenu à jour sur #909.
 - **Export CSV d'une période entière**, depuis **Administration → Registre**, avec les filtres de la
   liste (#549). Le fichier n'a plus de plafond : il part en flux, page après page, et le serveur n'en
   tient jamais plus d'une page ou deux en mémoire ; le navigateur l'écrit sur le disque au fil de

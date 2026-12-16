@@ -164,9 +164,13 @@ describe("#1706. Une écriture partie chez Graph et restée sans réponse", () =
       for (const [outil, args] of ECRITURES) {
         const resultat = await callTool(erreur, outil, { ...args });
         expect(resultat.isError).toBe(true);
+        // #1726 : un 429 dit en plus combien attendre ; sans `Retry-After`, environ une minute.
         expect(resultat.text).toBe(
-          `Microsoft 365 refused this request (${status}, ${code}).`,
+          status === 429
+            ? `Microsoft 365 refused this request (${status}, ${code}). Wait about a minute before trying again; nothing was retried.`
+            : `Microsoft 365 refused this request (${status}, ${code}).`,
         );
+        expect(resultat.text).not.toContain("may have been");
       }
     }
   });

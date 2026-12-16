@@ -47,7 +47,11 @@
  * collègue IA. Rendre la main et lui donner un secret sont des changements dont l'état vit sur
  * l'ordinateur : leur ligne s'écrit d'abord, sur une transaction du registre (`enTransaction`)
  * tenue pendant l'appel et validée seulement s'il a réussi. Demander de l'aide, l'annuler et
- * demander un secret sont des constats, au mieux. Prendre la main n'est pas classée (#909).
+ * demander un secret sont des constats, au mieux. Le neuvième lot : prendre la main est un
+ * changement de la même façon (arbitrage du pilote du 16/12, suite), car elle ouvre à la personne
+ * le navigateur du collègue IA ; une fiche du catalogue qui pose ou change des règles d'équipe répond
+ * 503 quand le registre refuse leur ligne, et supprimer un collègue IA qu'une fiche a installé
+ * révoque ses règles même registre en panne, leur ligne au mieux.
  *
  * POURQUOI LA MÊME TRANSACTION, ET PAS « LA TRACE D'ABORD ». Une trace écrite avant le changement
  * dirait un changement qui peut encore échouer ; écrite après, elle peut manquer. Dans la même

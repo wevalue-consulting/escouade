@@ -34,7 +34,9 @@
  *    `w:enforcement`, une protection en écriture sans attribut, des paramètres non reliés, d'un autre
  *    espace de noms ou illisibles ne passent jamais pour « aucune restriction » ; le serveur revérifie
  *    ce que l'enfant en dit ; la note la dit au modèle ; un doute ou une lecture refusée suspend la
- *    copie modifiée ;
+ *    copie modifiée ; « Marqué comme final » (#1719) non plus : des propriétés personnalisées
+ *    absentes, en double, d'un autre espace de noms, abîmées, une valeur hors de la norme, ni une
+ *    partie non reliée (ou reliée en externe) qui porte la marque ;
  *  - les droits de la personne sur le fichier source (#1381) : la copie modifiée les regarde ; un
  *    champ absent, un refus de Fichiers ou de Google Drive (la cible d'un raccourci comprise), une
  *    réponse pour un autre élément ne valent jamais un droit de modifier ; la restriction de contenu
@@ -2133,6 +2135,72 @@ const MUTANTS: Mutant[] = [
     from: "      this.markParagraph(undefined, this.annexes.addChange(change));\n    return change;\n",
     to: '      this.markParagraph(undefined, "");\n    return change;\n',
     suites: [OFFICE_TEXT_SUITE],
+  },
+  // Escouade (#1719) : « Marqué comme final », lu dans les propriétés personnalisées du paquet. Aucune
+  // garde ne doit pouvoir le changer en « aucune restriction ».
+  {
+    name: "un document Word marqué comme final passe pour sans restriction (#1719)",
+    group: "restriction",
+    file: OFFICE_MARKDOWN,
+    from: "        restriction = combineRestrictions([\n          readWordRestriction(zip, main.name),\n          readMarkedFinal(zip),\n        ]);\n",
+    to: "        restriction = readWordRestriction(zip, main.name);\n",
+    suites: [RESTRICTION_SUITE],
+  },
+  {
+    name: "des propriétés personnalisées annoncées mais absentes ou illisibles passent pour sans restriction (#1719)",
+    group: "restriction",
+    file: OFFICE_MARKDOWN,
+    from: "    if (!bytes) return unreadable;\n",
+    to: '    if (!bytes) return { state: "none" };\n',
+    suites: [RESTRICTION_SUITE],
+  },
+  {
+    name: "deux relations vers des propriétés personnalisées ne laissent plus de doute (#1719)",
+    group: "restriction",
+    file: OFFICE_MARKDOWN,
+    from: "    if (targets.length > 1) return unreadable;\n",
+    to: "",
+    suites: [RESTRICTION_SUITE],
+  },
+  {
+    name: "une relation externe vers des propriétés personnalisées est suivie (#1719)",
+    group: "restriction",
+    file: OFFICE_MARKDOWN,
+    from: '        if (attributes.TargetMode?.toLowerCase() === "external") return;\n        targets.push(',
+    to: "        targets.push(",
+    suites: [RESTRICTION_SUITE],
+  },
+  {
+    name: "des propriétés personnalisées d'un autre espace de noms passent pour sans restriction (#1719)",
+    group: "restriction",
+    file: OFFICE_MARKDOWN,
+    from: '    if (root !== "cup:Properties") return unreadable;\n',
+    to: "",
+    suites: [RESTRICTION_SUITE],
+  },
+  {
+    name: "une valeur de _MarkAsFinal hors de la norme vaut « non marqué » (#1719)",
+    group: "restriction",
+    file: OFFICE_MARKDOWN,
+    from: '              : { state: "unknown", doubt: "value-unknown" },\n',
+    to: '              : { state: "inactive" },\n',
+    suites: [RESTRICTION_SUITE],
+  },
+  {
+    name: "des propriétés personnalisées abîmées passent pour sans restriction (#1719)",
+    group: "restriction",
+    file: OFFICE_MARKDOWN,
+    from: "    // Les bornes de l'archive, une entrée chiffrée ou abîmée : le texte, lui, a été lu.\n    return unreadable;\n",
+    to: '    // Les bornes de l\'archive, une entrée chiffrée ou abîmée : le texte, lui, a été lu.\n    return { state: "none" };\n',
+    suites: [RESTRICTION_SUITE],
+  },
+  {
+    name: "des propriétés personnalisées que rien ne relie, qui portent _MarkAsFinal, passent pour sans restriction (#1719, revue de la PR 1722)",
+    group: "restriction",
+    file: OFFICE_MARKDOWN,
+    from: '      return { state: "unknown", doubt: "custom-properties-unlinked" };\n',
+    to: '      return { state: "none" };\n',
+    suites: [RESTRICTION_SUITE],
   },
 ];
 
