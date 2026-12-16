@@ -5391,6 +5391,11 @@ Ce qu'il faut savoir :
   secondes), une page suivante de plus de 2 Mo, une page suivante de data.gouv.fr d'une autre forme,
   ou une page suivante en erreur, avec son code. Rien du corps de la réponse de data.gouv.fr n'y est
   recopié.
+- **Les bornes des comparaisons** (#1742) : l'API tabulaire comprend la borne dans `greater` (≥) et
+  `less` (≤), et l'exclut dans `strictly_greater` (>) et `strictly_less` (<). Les outils le disent
+  au collègue IA, et chaque résultat de `query_table` ou `count_table` redit ses comparaisons avec
+  leur signe : « plus de 517 élèves » se demande par `strictly_greater`, et une réponse faite avec
+  `greater` ne se dit pas « plus de ».
 - **Les nombres écrits en texte** (#1738) : l'API tabulaire range certaines colonnes en texte, par
   exemple un montant écrit « 10 000,00 », et les compare caractère par caractère. Un filtre `less`,
   `greater`, `strictly_less` ou `strictly_greater` à un nombre sur une telle colonne retiendrait des

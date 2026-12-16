@@ -130,6 +130,15 @@ export const CALDAV_AGENDAS_ATTENDUS =
 export const outlookPlage = (debut: string, fin: string) =>
   `${debut}Z → ${fin}Z`;
 
+/**
+ * #1752 : une journée entière (`isAllDay`). Graph la rend de minuit à minuit, sans fuseau : ce ne
+ * sont pas des instants UTC. Elle s'écrit par ses dates, le dernier jour compris, comme dans CalDAV.
+ */
+export const outlookJournee = caldavJournee;
+
+/** #1752 : plusieurs journées entières, la première et la dernière comprises. */
+export const outlookJournees = caldavJournees;
+
 export const outlookLieu = (lieu: string) => `at ${lieu}`;
 
 export const outlookOrganisateur = (qui: string) => `organizer ${qui}`;

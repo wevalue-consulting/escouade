@@ -7,6 +7,7 @@ import {
   MAX_OFFICE_BYTES,
   MAX_PDF_BYTES,
   mediaTypeOf,
+  SRT_MIME,
 } from "@openbot/shared/attachments";
 import { de } from "@openbot/shared/elision";
 import {
@@ -19,6 +20,8 @@ import {
 } from "@openbot/shared/lasuite-drive";
 import { productName } from "@openbot/shared/product-name";
 import { APPROVAL_PREVIEW_CHARS, shownWhole } from "../approvals/types";
+import { NOT_IN_TEXT } from "../channels/attachment-mime";
+import { noteDesReperesLus } from "../channels/reperes-transcription";
 import {
   type ContenuSource,
   type SourceLue,
@@ -1489,7 +1492,16 @@ async function appeler(
           identifiers,
         };
       }
-      if (!pdf && !office && !textUnderExcelType && !isTextual(mimeType)) {
+      // Escouade (#1748) : un SRT typé `application/x-subrip` se lit comme un texte. Son contenu
+      // décide ensuite, comme pour tout texte (`readLines`).
+      const srt = mediaTypeOf(mimeType) === SRT_MIME;
+      if (
+        !pdf &&
+        !office &&
+        !textUnderExcelType &&
+        !srt &&
+        !isTextual(mimeType)
+      ) {
         return {
           ...refusal(
             `${header}\n\nThis is a ${shownType || "binary"} file, which this connector cannot read as text. Give the person its link.`,
@@ -1669,6 +1681,21 @@ async function appeler(
         identifiers,
       };
     }
+    /*
+     * Escouade (#1748) : un fichier typé `application/x-subrip` n'est lu que s'il est du texte. Un
+     * PNG ou un ZIP renommé `.srt` porte des caractères de contrôle, qu'un SRT n'a jamais, en UTF-8
+     * comme en Windows-1252 : il est refusé comme binaire, comme avant, au lieu d'être lu en
+     * charabia. La règle de l'envoi d'une pièce jointe (`NOT_IN_TEXT`), sur le texte avant
+     * `cleanText`, qui les retirerait.
+     */
+    if (mediaTypeOf(mimeType) === SRT_MIME && NOT_IN_TEXT.test(lines.text)) {
+      return {
+        ...refusal(
+          `${header}\n\nThis is a ${shownType} file, which this connector cannot read as text. Give the person its link.`,
+        ),
+        identifiers,
+      };
+    }
     const note = textLinesNote(
       lines,
       (next) =>
@@ -1682,11 +1709,15 @@ async function appeler(
      */
     const text = cleanText(lines.text);
     const shown = `${textHeader}\n\n${!note && text.trim() === "" ? emptyFile : text}`;
+    // Escouade (#1748) : un SRT ou un WebVTT dit, après la note de coupe et celle du codage, que ses
+    // repères sont des temps écoulés, comme la même transcription jointe (#1737).
+    const reperes = noteDesReperesLus(mimeType, name, text);
+    const notes = [note, reperes].filter(Boolean).join("\n");
     return {
       text: shown,
       isError: false,
       truncated: lines.more,
-      ...(note ? { note } : {}),
+      ...(notes ? { note: notes } : {}),
       identifiers,
     };
   }

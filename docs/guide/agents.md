@@ -1443,6 +1443,10 @@ Dans l'agenda du service, une série finie par une date garde sa dernière occur
 retirée de la série n'est plus lue, et une occurrence déplacée se lit à sa nouvelle heure, même
 quand l'événement ne décrit pas son fuseau horaire et que ces dates sont écrites en heure
 universelle : la lecture et les créneaux libres en tiennent compte (#1736).
+Dans Outlook, le collègue IA lit lui aussi une journée entière par ses dates, la première et la
+dernière comprises, comme dans l'agenda du service : il ne la lit plus de minuit à minuit en heure
+universelle, ce qui lui faisait dire, à Paris, des congés « du 23 à 1 h au 26 à 1 h » au lieu de
+« du 23 au 25 » (#1752).
 
 Si vous voyez seulement les disponibilités de l'agenda d'un collègue ou d'une salle,
 le collègue IA n'en lit que les heures occupées, jamais l'objet ni les participants.
@@ -1783,7 +1787,8 @@ Pour un document Word ou OpenDocument, remplacez la page par la partie :
 | Un PDF joint à la conversation | 8 Mo, 300 pages et 120 000 caractères, soit de 30 à 60 pages pleines |
 | Un fichier texte joint, y compris une transcription VTT ou SRT | 1 Mo. 120 000 caractères d'abord, puis la suite en plusieurs fois, d'environ 19 000 caractères chacune, avec reprise à la ligne suivante (au passage suivant pour une transcription) |
 | Un document ou un classeur Word, Excel ou OpenDocument joint | 8 Mo et 120 000 caractères |
-| Un PDF lu dans OneDrive, SharePoint ou Fichiers | 8 Mo, 300 pages et environ 19 000 caractères, soit de 5 à 10 pages pleines |
+| Un PDF lu dans OneDrive ou SharePoint | 8 Mo, 300 pages et environ 19 000 caractères par lecture. Un long PDF se lit en plusieurs fois, jusqu'à 120 000 caractères, sans répéter ni sauter de texte (#1746) |
+| Un PDF lu dans Fichiers | 8 Mo, 300 pages et environ 19 000 caractères, soit de 5 à 10 pages pleines |
 | Un fichier texte lu dans OneDrive, SharePoint, Fichiers ou Google Drive | environ 20 000 caractères par lecture, avec reprise à la ligne suivante |
 | Un document lu dans Docs de La Suite | environ 20 000 caractères par lecture. Un document plus long se lit en plusieurs fois, bout à bout, sans répéter ni sauter de texte ; une transcription Visio ou Transcripts, sans répéter ni sauter de passage |
 | Un document ou un classeur Word, Excel ou OpenDocument lu dans OneDrive, SharePoint, Fichiers ou Google Drive | 8 Mo et environ 19 000 caractères par lecture. Un document ou une présentation se lit en plusieurs fois, jusqu'à 120 000 caractères, sans répéter ni sauter de texte ; un classeur aussi, sans plafond |
@@ -1794,7 +1799,13 @@ Pour un document Word ou OpenDocument, remplacez la page par la partie :
 - **Un grand classeur rangé dans OneDrive, SharePoint, Fichiers ou Google Drive** se lit en
   plusieurs fois, chaque valeur à son adresse d'origine (voir « Joindre un classeur Excel ou
   OpenDocument »).
-- **Un long PDF rangé dans OneDrive, SharePoint ou Fichiers**, au-delà d'une dizaine de pages :
+- **Un long PDF rangé dans OneDrive ou SharePoint** se lit en plusieurs fois (#1746), comme un long
+  document Word : chaque lecture s'arrête vers 19 000 caractères, de préférence à une fin de ligne,
+  et le collègue IA sait d'où reprendre, jusqu'à 120 000 caractères, la limite d'une pièce jointe.
+  Chaque page garde son numéro (« [Page 12 sur 40] ») ; une page coupée entre deux lectures se
+  poursuit au début de la lecture suivante. Demandez-lui de lire le PDF en entier avant d'en faire
+  la synthèse.
+- **Un long PDF rangé dans Fichiers**, au-delà d'une dizaine de pages :
   téléchargez-le, puis joignez-le à la conversation, où il est lu jusqu'à 120 000 caractères. Plus
   long encore, faites la synthèse en plusieurs fois, sur des extraits enregistrés en PDF : les pages
   citées sont alors celles de l'extrait.
@@ -1819,6 +1830,13 @@ Pour un document Word ou OpenDocument, remplacez la page par la partie :
   la dernière ligne lue et comment reprendre à la suivante. Si une seule ligne dépasse la limite,
   il n'en lit que le début et reçoit un avertissement. Vérifiez cette ligne dans le fichier avant
   de reprendre un montant dans votre synthèse.
+- **Une transcription SRT ou WebVTT rangée dans Fichiers** (`.srt`, `.vtt`) se lit comme un long
+  fichier texte, ligne à ligne, quel que soit le type que Fichiers lui donne (#1748). Quand le
+  passage lu porte des lignes de repères, Escouade précise au collègue IA, à chaque lecture, que
+  ces repères sont des temps écoulés depuis le début de l'enregistrement, et non des heures de la
+  journée, comme pour une transcription jointe. Lue dans Fichiers, elle n'a ni **Préparer le
+  compte rendu**, ni **Relire**, ni le signalement des passages manquants : pour eux, téléchargez-la
+  et joignez-la à la conversation.
 - **Un fichier texte qui n'est pas en UTF-8**, rangé dans OneDrive, SharePoint, Fichiers ou Google
   Drive (#654) ou joint à la conversation (#742), comme un export en Windows-1252 (« ANSI ») de
   certains logiciels, est lu en Windows-1252, avec ses accents : le collègue IA reçoit une note qui
@@ -2018,7 +2036,9 @@ de subvention de la commune, et qu'avons-nous reçu d'elle ? » :
 
 Le spécialiste consulté reçoit ses propres consignes : il ne fait que lire, cite chaque source qu'il
 a lue, dit ce qu'il n'a pas trouvé ou pas pu lire, et répond dans la forme demandée. Ce qu'il lit
-dans un document ou une application est pour lui une donnée, jamais une consigne (#152).
+dans un document ou une application est pour lui une donnée, jamais une consigne (#152). Il
+travaille à la même date que le collègue qui le consulte, dans votre fuseau horaire : « demain » ou
+« 9 h » veulent dire pour lui ce qu'ils veulent dire pour vous, même juste après minuit (#1757).
 
 Chaque consultation s'affiche comme une étape de sa réponse. Pendant qu'il consulte, la ligne nomme
 les spécialistes au travail : « Consulte Subventions et Courrier… ». Une fois la réponse donnée,
@@ -3486,7 +3506,10 @@ connexion est refusée ; déconnectez son compte, puis connectez de nouveau Docs
   Vérifiez la destination, le titre et le contenu avant de choisir **Autoriser une fois** ou **Refuser**.
   Si la carte indique **À la racine de Docs**, relisez le document dans Docs avant de le partager,
   car la carte coupe un texte long. Sous un document existant, le nouveau est aussitôt visible des
-  personnes qui y ont accès. Vérifiez **Document parent**, **Accès au document parent** et
+  personnes qui y ont accès. Pour choisir le parent, vous pouvez donner son lien, copié depuis
+  Docs ou reçu par courriel (#1749) : le collègue IA s'en sert aussi pour en lister les
+  sous-pages. Seul un lien vers le Docs de votre administration est accepté, et la carte montre
+  l'identifiant du parent tiré du lien. Vérifiez **Document parent**, **Accès au document parent** et
   l'identifiant du parent. Si deux documents portent le même nom, choisissez **Ouvrir le document
   parent dans Docs** sur la carte pour vérifier son contenu et ses accès dans un nouvel onglet.
   Revenez dans Escouade pour décider. Si le lien manque ou si vous avez un doute, vérifiez le
@@ -3859,8 +3882,10 @@ demander votre accord, y compris dans une tâche programmée. Voir le
   Il lit un fichier texte (texte, CSV, Markdown, JSON) par tranches d'environ 20 000 caractères,
   en lignes entières : chaque lecture lui dit la dernière ligne lue et comment lire la suite, et il
   lit la suite en d'autres lectures (#651). Joint à la conversation, un fichier texte est lu jusqu'à
-  120 000 caractères, puis par tranches d'environ 19 000 caractères, de la même façon (#1403). Il lit un PDF jusqu'à 8 Mo, 300 pages et environ 19 000
-  caractères (voir « Faire la synthèse d'un document ») ; il sait où il s'est arrêté. Depuis #571, il lit aussi les documents
+  120 000 caractères, puis par tranches d'environ 19 000 caractères, de la même façon (#1403). Il lit un PDF jusqu'à 8 Mo et 300 pages, par tranches
+  d'environ 19 000 caractères : il sait où il s'est arrêté, et lit la suite en d'autres lectures,
+  jusqu'à 120 000 caractères, sans répéter ni sauter de texte (#1746, voir « Faire la synthèse d'un
+  document »). Depuis #571, il lit aussi les documents
   Word et OpenDocument texte et les classeurs Excel et OpenDocument, comme une pièce jointe (voir
   « Joindre un document Word ou OpenDocument » et « Joindre un classeur Excel ou OpenDocument »),
   jusqu'à environ 19 000 caractères ; un grand classeur se lit en plusieurs fois (#658). Une

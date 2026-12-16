@@ -3,6 +3,7 @@
 
 import {
   ACCEPTED_PDF_MIME,
+  MAX_EXTRACTED_CHARACTERS,
   MAX_OFFICE_BYTES,
   MAX_PDF_BYTES,
   mediaTypeOf,
@@ -32,6 +33,8 @@ import {
   outlookAffiche,
   outlookId,
   outlookInvites,
+  outlookJournee,
+  outlookJournees,
   outlookLieu,
   outlookOrganisateur,
   outlookPlage,
@@ -55,10 +58,13 @@ import {
   SHEET_START_PROPERTIES,
   sheetStartArgument,
   sheetStartRefusal,
-  TEXT_START_PROPERTIES,
   textStartArgument,
-  textStartRefusal,
 } from "../documents/office-result";
+import {
+  pdfPartResult,
+  TEXT_OR_PDF_START_PROPERTIES,
+  textOrPdfStartRefusal,
+} from "../documents/pdf-part";
 import {
   claimsToBeLegacyOffice,
   claimsToBeOffice,
@@ -70,7 +76,6 @@ import {
   adresseLue,
   cleanText,
   extractPdfText,
-  pdfCutNote,
   pdfFileRefusal,
   surUneLigne,
 } from "../documents/pdf-text";
@@ -270,7 +275,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "list_events",
     description:
-      "List the events in the person's Outlook calendar between two times (ISO 8601, at most 62 days apart). Times are returned in UTC. Reads only.",
+      "List the events in the person's Outlook calendar between two times (ISO 8601, at most 62 days apart). Times are returned in UTC. An all-day event is given by its dates, first and last day included, with no time and no time zone. Reads only.",
     inputSchema: {
       type: "object",
       properties: {
@@ -345,7 +350,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "read_file",
     description:
-      "Read the text of one OneDrive or SharePoint file by its driveId and itemId (from search_files). Text files, PDFs (text with page numbers), Word or OpenDocument text documents (Markdown, with comments and tracked changes listed after the text), Excel or OpenDocument spreadsheets (each value with its sheet and cell, formulas as saved, never recalculated), and PowerPoint or OpenDocument presentations (slide by slide, with speaker notes and comments); for other formats, the name and link are returned. A long text file is read in whole lines, about 20,000 characters per call: a note after the result gives the last line read and the call that reads on. A long spreadsheet is read on from a sheet and cell with startSheet and startCell: a note after the result gives where reading stopped and the values that read on. A long document or presentation is read on from a character with startCharacter: a note after the result gives the characters read and the value that reads on. Reads only.",
+      "Read the text of one OneDrive or SharePoint file by its driveId and itemId (from search_files). Text files, PDFs (text with page numbers), Word or OpenDocument text documents (Markdown, with comments and tracked changes listed after the text), Excel or OpenDocument spreadsheets (each value with its sheet and cell, formulas as saved, never recalculated), and PowerPoint or OpenDocument presentations (slide by slide, with speaker notes and comments); for other formats, the name and link are returned. A long text file is read in whole lines, about 20,000 characters per call: a note after the result gives the last line read and the call that reads on. A long spreadsheet is read on from a sheet and cell with startSheet and startCell: a note after the result gives where reading stopped and the values that read on. A long PDF, document or presentation is read on from a character with startCharacter: a note after the result gives the characters read and the value that reads on. Reads only.",
     inputSchema: {
       type: "object",
       properties: {
@@ -353,7 +358,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
         itemId: { type: "string", description: "The file's itemId." },
         startLine: START_LINE_SCHEMA,
         ...SHEET_START_PROPERTIES,
-        ...TEXT_START_PROPERTIES,
+        ...TEXT_OR_PDF_START_PROPERTIES,
       },
       required: ["driveId", "itemId"],
     },
@@ -986,7 +991,7 @@ function eventLine(event: CalendarEvent): string {
     event.webLink
       ? `[${markdownLinkText(subject)}](${event.webLink})`
       : markdownLine(subject),
-    outlookPlage(event.start.dateTime, event.end.dateTime),
+    plageDe(event),
   ];
   const location = cleanField(event.location?.displayName);
   if (location) parts.push(outlookLieu(markdownText(location)));
@@ -997,6 +1002,41 @@ function eventLine(event: CalendarEvent): string {
   if (attendees.length > 0) parts.push(outlookInvites(attendees.join(", ")));
   if (event.id) parts.push(outlookId(event.id));
   return `- ${parts.join(SEPARATEUR)}`;
+}
+
+/**
+ * #1752 : les heures d'un événement pour le modèle. Une journée entière se dit par ses dates, comme
+ * dans CalDAV et dans la partie structurée : Graph la rend de minuit à minuit, sans fuseau, et le
+ * modèle, à qui l'outil dit que les heures sont en UTC, la décalait vers le fuseau de la personne.
+ */
+function plageDe(event: CalendarEvent): string {
+  const journees = journeesDe(event);
+  if (!journees) return outlookPlage(event.start.dateTime, event.end.dateTime);
+  return journees.dernierJour
+    ? outlookJournees(journees.jour, journees.dernierJour)
+    : outlookJournee(journees.jour);
+}
+
+/**
+ * #1614 : une journée entière, par ses dates. Graph la rend de minuit à minuit dans le fuseau
+ * demandé (UTC) ; la fin est le lendemain du dernier jour.
+ */
+function journeesDe(
+  event: CalendarEvent,
+): { jour: string; dernierJour?: string } | null {
+  const debut = event.start.dateTime;
+  const fin = event.end.dateTime;
+  const jour = /^\d{4}-\d{2}-\d{2}/;
+  if (!event.isAllDay || !jour.test(debut) || !jour.test(fin)) return null;
+  const premier = debut.slice(0, 10);
+  const dernier = new Date(
+    Date.parse(`${fin.slice(0, 10)}T00:00:00Z`) - 86_400_000,
+  )
+    .toISOString()
+    .slice(0, 10);
+  return dernier > premier
+    ? { jour: premier, dernierJour: dernier }
+    : { jour: premier };
 }
 
 const AFFICHAGES_GRAPH = new Set([
@@ -1016,20 +1056,13 @@ const AFFICHAGES_GRAPH = new Set([
 function eventData(event: CalendarEvent): EvenementAgenda {
   const subject = cleanField(event.subject);
   const e: EvenementAgenda = {};
-  const debut = event.start.dateTime;
-  const fin = event.end.dateTime;
-  const jour = /^\d{4}-\d{2}-\d{2}/;
-  if (event.isAllDay && jour.test(debut) && jour.test(fin)) {
-    e.jour = debut.slice(0, 10);
-    const dernier = new Date(
-      Date.parse(`${fin.slice(0, 10)}T00:00:00Z`) - 86_400_000,
-    )
-      .toISOString()
-      .slice(0, 10);
-    if (dernier > e.jour) e.dernierJour = dernier;
+  const journees = journeesDe(event);
+  if (journees) {
+    e.jour = journees.jour;
+    if (journees.dernierJour) e.dernierJour = journees.dernierJour;
   } else {
-    e.debut = `${debut}Z`;
-    e.fin = `${fin}Z`;
+    e.debut = `${event.start.dateTime}Z`;
+    e.fin = `${event.end.dateTime}Z`;
   }
   // L'objet et le lien à part : l'écran fait le lien lui-même, d'une adresse https vérifiée.
   if (subject) e.objet = markdownText(subject);
@@ -1243,9 +1276,12 @@ export function freeSlots(
  * Fork Escouade (#40) : un PDF de OneDrive ou SharePoint se lit comme un PDF joint, par le même
  * lecteur isolé (`server/src/documents/pdf-text.ts`) et sous les mêmes plafonds : 8 Mo, 300 pages,
  * 20 secondes, 512 Mo de mémoire. La lecture se fait APRÈS le téléchargement, qui garde toutes ses
- * portes (Graph, puis SharePoint seulement, sans jeton) : aucun hôte nouveau. Le texte doit tenir
- * dans un résultat d'outil ({@link MAX_RESULT_CHARS}) : la lecture s'arrête avant, de quoi laisser
- * la place au nom et à la note de coupe, et le dit.
+ * portes (Graph, puis SharePoint seulement, sans jeton) : aucun hôte nouveau.
+ *
+ * Escouade (#1746) : c'est la part d'un appel, pas la fin de la lecture. Le PDF se lit jusqu'à la
+ * limite d'une pièce jointe (`MAX_EXTRACTED_CHARACTERS`), et chaque appel en rend au plus ce nombre
+ * de caractères, pour tenir dans un résultat d'outil ({@link MAX_RESULT_CHARS}) avec le nom et la
+ * note des pages sans texte ; la note de coupe dit d'où reprendre (`pdfPartResult`).
  */
 const PDF_RESULT_CHARACTERS = MAX_RESULT_CHARS - 1_000;
 
@@ -1304,11 +1340,16 @@ function pdfReader(connection: Connection): string | undefined {
  * Le texte d'un PDF téléchargé, ou une phrase en français qui dit au modèle pourquoi il n'y en a pas.
  * `name` est le nom nettoyé ; son Markdown est échappé ici, en tête de ligne ou dans une phrase
  * (#346).
+ *
+ * Escouade (#1746) : à partir du caractère `from` (1 pour le début). Le PDF se lit toujours avec la
+ * limite d'une pièce jointe, et la part de l'appel y est découpée (`pdfPartResult`) : la note dit
+ * d'où reprendre. Avant, il se lisait avec la limite d'un appel, et sa suite ne se lisait pas.
  */
 async function pdfResult(
   cleanName: string,
   response: Response,
   reader: string | undefined,
+  from = 1,
 ): Promise<McpCallResult> {
   const name = markdownText(cleanName);
   /*
@@ -1326,17 +1367,16 @@ async function pdfResult(
   }
   if (bytes === null) return refusal(pdfFileRefusal("too-large", name));
   const read = await extractPdfText(bytes, {
-    maxCharacters: PDF_RESULT_CHARACTERS,
+    maxCharacters: MAX_EXTRACTED_CHARACTERS,
     reader,
   });
   if (!read.ok) return refusal(pdfFileRefusal(read.reason, name));
-  const { text, pages, truncated } = read.value;
-  const note = pdfCutNote(read.value, { maxCharacters: PDF_RESULT_CHARACTERS });
-  return {
-    text: `${markdownLine(cleanName)} (PDF, ${pages} page${pages > 1 ? "s" : ""})\n\n${text}${note ? `\n\n${note}` : ""}`,
-    isError: false,
-    truncated: truncated !== false,
-  };
+  const { pages } = read.value;
+  return pdfPartResult(read.value, {
+    head: `${markdownLine(cleanName)} (PDF, ${pages} page${pages > 1 ? "s" : ""})`,
+    from,
+    perCall: PDF_RESULT_CHARACTERS,
+  });
 }
 
 type DriveHit = {
@@ -2094,12 +2134,13 @@ async function appeler(
     )
       return { ...sheetStartRefusal(inline), identifiers };
     // Escouade (#1547) : de même, un caractère de départ sur un fichier qui ne se dit pas document ni
-    // présentation (texte, PDF, classeur).
+    // présentation. Escouade (#1746) : ni PDF (un texte, un classeur).
     if (
       askedText.start !== undefined &&
+      !pdf &&
       !(office && claimsToBeOfficeText(file.file.mimeType, name))
     )
-      return { ...textStartRefusal(inline), identifiers };
+      return { ...textOrPdfStartRefusal(inline), identifiers };
     if (
       toolName === "read_file" &&
       !pdf &&
@@ -2232,7 +2273,12 @@ async function appeler(
       };
     if (pdf) {
       return {
-        ...(await pdfResult(name, response, pdfReader(connection))),
+        ...(await pdfResult(
+          name,
+          response,
+          pdfReader(connection),
+          askedText.start,
+        )),
         identifiers,
       };
     }

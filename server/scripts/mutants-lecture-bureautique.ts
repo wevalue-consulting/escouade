@@ -2044,7 +2044,7 @@ const MUTANTS: Mutant[] = [
     name: "Microsoft 365 télécharge un fichier qui n'est pas un document malgré startCharacter (#1547)",
     group: "suite",
     file: GRAPH,
-    from: "    if (\n      askedText.start !== undefined &&\n      !(office && claimsToBeOfficeText(file.file.mimeType, name))\n    )\n      return { ...textStartRefusal(inline), identifiers };\n",
+    from: "    if (\n      askedText.start !== undefined &&\n      !pdf &&\n      !(office && claimsToBeOfficeText(file.file.mimeType, name))\n    )\n      return { ...textOrPdfStartRefusal(inline), identifiers };\n",
     to: "",
     suites: [SUITE_DOCUMENT_SUITE],
   },

@@ -21,6 +21,30 @@ export function documentIdSegment(value: unknown): string | null {
   return UUID.test(trimmed) ? trimmed.toLowerCase() : null;
 }
 
+/**
+ * Escouade (#1314, #1749) : l'identifiant d'un document tiré de son lien dans Docs
+ * (`<origine>/docs/<id>/`), avec l'origine du lien, ou null. Le lien n'est jamais suivi. L'origine
+ * n'est pas jugée ici : `documentIdFrom` (`lasuite-docs.ts`) ne retient que celle du Docs de ce
+ * déploiement.
+ */
+export function lienDeDocument(
+  value: unknown,
+): { origin: string; id: string } | null {
+  if (typeof value !== "string") return null;
+  let url: URL;
+  try {
+    url = new URL(value.trim());
+  } catch {
+    return null;
+  }
+  const segments = url.pathname.split("/").filter((part) => part !== "");
+  const id =
+    segments.length === 2 && segments[0] === "docs"
+      ? documentIdSegment(segments[1])
+      : null;
+  return id ? { origin: url.origin, id } : null;
+}
+
 const fields = new Set([
   "title",
   "parentId",
@@ -46,7 +70,9 @@ export function longDocsPreview(args: unknown) {
     content.length > MAX_STRING_LENGTH ||
     // Le transport omet un texte blanc.
     !content.trim() ||
-    !documentIdSegment(parentId) ||
+    // #1749 : le parent donné par son lien. Une autre origine que celle du Docs du déploiement est
+    // refusée ensuite, avant la carte (`readBeforeApproval`), qui ne montre que l'identifiant.
+    !(documentIdSegment(parentId) || lienDeDocument(parentId)) ||
     typeof title !== "string" ||
     !title.trim()
   )

@@ -180,7 +180,14 @@ const filtreSchema = {
   type: "object",
   properties: {
     column: { type: "string", description: "The exact column name." },
-    op: { type: "string", enum: [...OPERATEURS] },
+    op: {
+      type: "string",
+      enum: [...OPERATEURS],
+      // Escouade (#1742) : l'API tabulaire traduit `less` et `greater` par `lte` et `gte`
+      // (`api_tabular/core/query.py`), ce que ni sa documentation ni son swagger ne disent.
+      description:
+        "`less` and `greater` include the value itself (≤, ≥): for more than or less than, use `strictly_greater` or `strictly_less` (>, <). `in` takes a list of values without commas.",
+    },
     value: {
       description:
         "The value to compare with. A list of values for `in`. Leave it out for `isnull` and `isnotnull`.",
@@ -1633,6 +1640,34 @@ async function colonnesEnTexte(
   return { texte, lignes: profil.total_lines };
 }
 
+/** Escouade (#1742) : le signe de chaque comparaison, telle que l'API tabulaire l'applique. */
+const SIGNES: Readonly<Record<string, string>> = Object.freeze({
+  less: "≤",
+  greater: "≥",
+  strictly_less: "<",
+  strictly_greater: ">",
+});
+
+/**
+ * Escouade (#1742) : la phrase qui redit les comparaisons envoyées, avec leur signe, ou rien sans
+ * comparaison. `greater` et `less` comprennent la borne (`gte`, `lte` dans l'API tabulaire) : « plus
+ * de 517 élèves » demandé par `greater` 517 retenait l'école qui en a 517. La phrase le dit, et nomme
+ * l'opérateur qui l'exclut, pour que la réponse ne dise pas « plus de » d'une borne comprise.
+ */
+function phraseDesComparaisons(lus: Filtre[]): string[] {
+  const comparaisons = lus.filter((l) => COMPARAISONS.has(l.op));
+  if (comparaisons.length === 0) return [];
+  const dites = comparaisons.map(
+    (l) => `« ${ligne(l.colonne, 120)} » ${SIGNES[l.op]} ${l.valeur ?? ""}`,
+  );
+  const comprises = comparaisons.some(
+    (l) => l.op === "less" || l.op === "greater",
+  );
+  return [
+    `Comparaisons appliquées : ${dites.join(" ; ")}.${comprises ? " less et greater comprennent la borne : la valeur elle-même est retenue. Pour « plus de » ou « moins de », strictly_greater ou strictly_less l'excluent." : ""}`,
+  ];
+}
+
 /** Escouade (#1738) : les filtres qui comparent une colonne à un nombre. */
 function comparaisonsAUnNombre(lus: Filtre[]): Filtre[] {
   return lus.filter(
@@ -1752,9 +1787,11 @@ async function lireTableau(
     lignes.length === 0
       ? [
           `Aucune ligne${lus.length ? " ne répond aux filtres" : ""}${numero > 1 ? ` à la page ${numero}` : ""} (${nombre(total)} au total).`,
+          ...phraseDesComparaisons(lus),
         ]
       : [
-          `${nombre(total)} ligne${total === 1 ? "" : "s"} ${lus.length ? "répondent aux filtres" : "au total"} ; lignes ${nombre(premier)} à ${nombre(premier + lignes.length - 1)} ci-dessous${typeof total === "number" && premier + lignes.length - 1 < total ? ` (page suivante : page=${numero + 1})` : ""}.`,
+          `${nombre(total)} ligne${total === 1 ? "" : "s"} ${lus.length ? (total === 1 ? "répond aux filtres" : "répondent aux filtres") : "au total"} ; lignes ${nombre(premier)} à ${nombre(premier + lignes.length - 1)} ci-dessous${typeof total === "number" && premier + lignes.length - 1 < total ? ` (page suivante : page=${numero + 1})` : ""}.`,
+          ...phraseDesComparaisons(lus),
           ...(tri && triEnTexte
             ? [
                 `Tri par « ${ligne(tri.colonne, 120)} » : la colonne est rangée en texte par l'API tabulaire de data.gouv.fr, ses lignes viennent dans l'ordre des caractères (« 9 » après « 10 »), pas dans l'ordre des nombres. La première n'est ni forcément la plus grande ni forcément la plus petite : ne pas la citer comme telle.`,
@@ -2122,7 +2159,10 @@ async function compterTableau(
         resource: rid,
       });
     return rendu(
-      [`${quoi[0]?.toUpperCase()}${quoi.slice(1)} : ${nombre(total)}.`],
+      [
+        `${quoi[0]?.toUpperCase()}${quoi.slice(1)} : ${nombre(total)}.`,
+        ...phraseDesComparaisons(lus),
+      ],
       source,
       { dataset: f.jeu.id, resource: rid, rows: "1" },
       lue,
@@ -2299,6 +2339,7 @@ async function compterTableau(
         seul === undefined
           ? `${quoi[0]?.toUpperCase()}${quoi.slice(1)} : aucune valeur.`
           : `${quoi[0]?.toUpperCase()}${quoi.slice(1)} : ${valeurEcrite(seul.valeur)}.`,
+        ...phraseDesComparaisons(lus),
         comment,
         ...partiel,
       ],
@@ -2311,6 +2352,7 @@ async function compterTableau(
   return rendu(
     [
       `${quoi[0]?.toUpperCase()}${quoi.slice(1)} : ${nombre(resultats.length)} groupe${resultats.length > 1 ? "s" : ""}${resultats.length > montres.length ? `, les ${montres.length} plus grands ci-dessous` : ""}.`,
+      ...phraseDesComparaisons(lus),
       comment,
       ...partiel,
       "",

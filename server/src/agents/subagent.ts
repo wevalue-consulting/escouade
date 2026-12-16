@@ -57,6 +57,10 @@ import type { ToolExecution } from "@openbot/toolkit/granted-tool";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { createTurnRunner, TurnTimedOutError } from "@openbot/toolkit/run-turn";
 import { ligneDeLaPersonne } from "@openbot/shared/consultation";
+import {
+  PERSON_TIME_ZONE_PROP,
+  runTimeZone,
+} from "@openbot/shared/person-time-zone";
 import { z } from "zod";
 import { CADRE_SOUS_AGENT } from "../approvals/destinataires-ecrits";
 import {
@@ -509,6 +513,13 @@ export function createSubagents(options: {
           const threadId = await subagentThreadId(parent.threadId, toolCallId);
           const chaine =
             chaineDesProps(parentContext?.forwardedProps) ?? chaineCourante();
+          /*
+           * Escouade (#1757) : le fuseau de la personne, que le tour qui lance tient de son navigateur.
+           * Sans lui, le collègue consulté, ou le sous-agent, lisait la date du jour en UTC
+           * (`todayGuidance`) : entre minuit et une heure à Paris, il datait « aujourd'hui » de la
+           * veille, et ses outils lisaient « 9 h » en UTC. Vérifié comme au premier tour.
+           */
+          const fuseau = runTimeZone(parentContext?.forwardedProps);
           const runId = crypto.randomUUID();
           let agent: AbstractAgent | undefined;
           const runTurn = createTurnRunner({
@@ -537,7 +548,18 @@ export function createSubagents(options: {
               const lien = { parent: parent.threadId, appel: toolCallId };
               const lie = (prepared: typeof input) => ({
                 ...prepared,
-                forwardedProps: propsAvecSousFil(prepared.forwardedProps, lien),
+                forwardedProps: propsAvecSousFil(
+                  fuseau
+                    ? {
+                        ...(prepared.forwardedProps &&
+                        typeof prepared.forwardedProps === "object"
+                          ? prepared.forwardedProps
+                          : {}),
+                        [PERSON_TIME_ZONE_PROP]: fuseau,
+                      }
+                    : prepared.forwardedProps,
+                  lien,
+                ),
               });
               const prepare = options.turn.prepareRunInput;
               try {
