@@ -52,7 +52,10 @@ renforcée remplissent l'écran, et l'image n'y tenait pas entière (#530).
 Si votre nom n'est pas déjà connu (ProConnect le fournit d'ordinaire), un écran vous le demande.
 **Continuer** l'enregistre. Sur un champ vide, le bouton reste actif : il ne passe pas à la suite,
 et la phrase « Écrivez votre nom, ou passez cette étape. » s'affiche sous le champ (#1686).
-**Passer** continue sans nom ; vous le donnerez plus tard dans les Paramètres. Le dernier écran, **Vos collègues IA**, présente jusqu'à quatre collègues
+**Passer** continue sans nom ; vous le donnerez plus tard dans **Paramètres → Général → Nom**. La
+fenêtre **Votre nom** s'y comporte de même : sur un champ vide, **Enregistrer le nom** n'envoie rien
+et dit « Écrivez votre nom. » sous le champ (#1689). Le dernier écran, **Vos collègues IA**,
+présente jusqu'à quatre collègues
 avec leur rôle. Vous y retrouvez l'Assistant général et, si votre administration en a installé,
 des collègues du catalogue. Avec le paquet par défaut, l'Assistant général est le premier, et c'est
 à lui que le bouton propose d'écrire : il fait le travail courant et consulte lui-même les

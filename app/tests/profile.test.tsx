@@ -117,3 +117,81 @@ test("a profile refetch does not overwrite an unsaved draft", async () => {
     "Sam Julien",
   );
 });
+
+/*
+ * Escouade (#1689) : comme l'étape du nom de l'accueil (#1686), Enregistrer le nom reste actif sur un
+ * champ vide. Un envoi sans nom n'appelle pas le serveur : la phrase se dit sous le champ, liée à
+ * lui, le champ passe invalide et reprend le focus.
+ */
+test("Save name stays pressable on an empty field, and says what to do without a request", async () => {
+  const requests: string[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL) => {
+      requests.push(String(input));
+      return Response.json({});
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  const view = render(
+    <QueryClientProvider client={client()}>
+      <ProfileNameForm initialName="" />
+    </QueryClientProvider>,
+  );
+  const field = view.getByLabelText("Name") as HTMLInputElement;
+  const button = view.getByRole("button", {
+    name: "Save name",
+  }) as HTMLButtonElement;
+  expect(button.disabled).toBe(false);
+  expect(field.getAttribute("aria-invalid")).toBe("false");
+  expect(field.form?.noValidate).toBe(true);
+
+  fireEvent.click(button);
+
+  expect(field.getAttribute("aria-invalid")).toBe("true");
+  expect(
+    document.getElementById(field.getAttribute("aria-describedby") ?? "")
+      ?.textContent,
+  ).toBe("Enter your name.");
+  expect(document.activeElement).toBe(field);
+  await settleReactWork();
+  expect(requests).toEqual([]);
+});
+
+test("a name of spaces alone is refused the same way, and typing a name clears it", async () => {
+  globalThis.fetch = Object.assign(
+    async () => Response.json({ profile: { name: "Sam", needsName: false } }),
+    { preconnect: originalFetch.preconnect },
+  );
+  const view = render(
+    <QueryClientProvider client={client()}>
+      <ProfileNameForm initialName="" />
+    </QueryClientProvider>,
+  );
+  const field = view.getByLabelText("Name") as HTMLInputElement;
+  const user = userEvent.setup({ document });
+  await user.type(field, "   ");
+  fireEvent.click(view.getByRole("button", { name: "Save name" }));
+  expect(field.getAttribute("aria-invalid")).toBe("true");
+
+  await user.type(field, "Sam");
+
+  expect(field.getAttribute("aria-invalid")).toBe("false");
+  expect(field.getAttribute("aria-describedby")).toBeNull();
+  expect(view.queryByText("Enter your name.")).toBeNull();
+});
+
+test("Enter in the empty field, already focused, says it through the polite region", async () => {
+  const view = render(
+    <QueryClientProvider client={client()}>
+      <ProfileNameForm initialName="" />
+    </QueryClientProvider>,
+  );
+  const field = view.getByLabelText("Name") as HTMLInputElement;
+  field.focus();
+
+  fireEvent.submit(field.form as HTMLFormElement);
+
+  expect(field.getAttribute("aria-invalid")).toBe("true");
+  const region = view.container.querySelector('[aria-live="polite"]');
+  await waitFor(() => expect(region?.textContent).toBe("Enter your name."));
+});

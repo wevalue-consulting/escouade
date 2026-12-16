@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { type CSSProperties, useEffect, useId, useRef, useState } from "react";
+import { type CSSProperties, useId, useState } from "react";
 import { FACE_REACH } from "@/components/agents/colleague-face";
 import { DemoFace } from "@/components/onboarding/demo-face";
+import { useMissingName } from "@/components/settings/missing-name";
 import { useSaveProfileName } from "@/components/settings/profile";
 import { Input } from "@/components/ui/input";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
@@ -24,14 +25,8 @@ import type { OnboardingStep } from "./onboarding-wizard";
  * said under the field, and the button reads Continue again. Once the name is saved, the face settles
  * into done while the next step comes in.
  *
- * Escouade (#1686) : CONTINUER RESTE ACTIF SUR UN CHAMP VIDE, comme le bouton de la page de connexion
- * (#943). Grisé, il ne disait pas pourquoi, un lecteur d'écran pouvait le sauter, et Entrée dans le
- * champ ne faisait rien (Modern Web Guidance, `required-field-feedback` et `forms`). Un envoi sans
- * nom n'appelle pas le serveur : la phrase s'affiche sous le champ, liée par `aria-describedby` tant
- * qu'elle y est, le champ passe `aria-invalid`, et le focus y revient, ce qui la fait lire. Déjà dans
- * le champ (Entrée), le focus ne relit rien : la phrase passe par une région polie, un instant après.
- * Elle part à la frappe qui donne un nom. `noValidate` : la phrase est celle de l'interface, pas la
- * bulle du navigateur.
+ * Escouade (#1686) : CONTINUER RESTE ACTIF SUR UN CHAMP VIDE. Un envoi sans nom se dit sous le champ,
+ * sans requête, comme dans les Paramètres (`useMissingName`, `settings/missing-name.tsx`).
  */
 export function useNameStep({
   onSaved,
@@ -49,17 +44,11 @@ export function useNameStep({
     setSaved(true);
     await onSaved();
   });
-  const fieldRef = useRef<HTMLInputElement>(null);
-  const missingId = useId();
-  const [missing, setMissing] = useState(false);
-  const [announced, setAnnounced] = useState("");
-  const announceTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
-    undefined,
-  );
-  useEffect(() => () => clearTimeout(announceTimer.current), []);
-  const missingText = t(
-    "Écrivez votre nom, ou passez cette étape.",
-    "Enter your name, or skip this step.",
+  const missing = useMissingName(
+    t(
+      "Écrivez votre nom, ou passez cette étape.",
+      "Enter your name, or skip this step.",
+    ),
   );
 
   return {
@@ -74,36 +63,21 @@ export function useNameStep({
           <form
             className="flex w-full flex-col gap-3"
             id={formId}
-            noValidate
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (save.isPending) return;
-              if (name.trim()) {
-                save.mutate(name.trim());
-                return;
-              }
-              setMissing(true);
-              clearTimeout(announceTimer.current);
-              setAnnounced("");
-              const field = fieldRef.current;
-              if (field && field.ownerDocument.activeElement !== field) {
-                field.focus();
-                return;
-              }
-              announceTimer.current = setTimeout(
-                () => setAnnounced(missingText),
-                500,
-              );
-            }}
+            {...missing.formProps}
+            onSubmit={(event) =>
+              missing.submit(
+                event,
+                name,
+                (named) => save.mutate(named),
+                save.isPending,
+              )
+            }
           >
             <label className="text-left" htmlFor={fieldId}>
               {t("Nom", "Name")}
             </label>
             <Input
-              aria-describedby={missing ? missingId : undefined}
-              // `false` écrit, et non absent : Firefox et Safari disent invalide un champ requis vide
-              // dès l'ouverture (Modern Web Guidance, `accessible-error-announcement`).
-              aria-invalid={missing}
+              {...missing.fieldProps}
               autoComplete="name"
               disabled={save.isPending}
               id={fieldId}
@@ -111,24 +85,12 @@ export function useNameStep({
               onChange={(event) => {
                 setDraft(event.target.value);
                 save.reset();
-                if (missing && event.target.value.trim()) {
-                  setMissing(false);
-                  clearTimeout(announceTimer.current);
-                  setAnnounced("");
-                }
+                missing.changed(event.target.value);
               }}
-              ref={fieldRef}
               required
               value={name}
             />
-            {missing ? (
-              <p className="text-left text-sm text-destructive" id={missingId}>
-                {missingText}
-              </p>
-            ) : null}
-            <p aria-live="polite" className="sr-only">
-              {announced}
-            </p>
+            {missing.notice}
             {save.error ? (
               <p className="text-left text-sm text-destructive" role="alert">
                 {save.error.message}
