@@ -1495,7 +1495,7 @@ describe("#1046 · Docs indisponible", () => {
     );
     expect(avant.refusal).not.toContain(CONNECTION_UNCHANGED);
 
-    // Toutes les requêtes en 503, la lecture du parent comprise.
+    // La création elle-même, toutes ses requêtes en 503 : elle n'écrit que.
     const creation = await repondu(
       503,
       { detail: "Upstream overloaded." },

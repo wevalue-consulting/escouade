@@ -1833,7 +1833,7 @@ describe("#1046 · Fichiers indisponible", () => {
     );
     expect(avant.refusal).not.toContain(CONNECTION_UNCHANGED);
 
-    // Toutes les requêtes en 503, la lecture du dossier comprise.
+    // Le dépôt lui-même, toutes ses requêtes en 503.
     const depot = await repondu(503, { detail: "Upstream overloaded." }, () =>
       callTool(
         alice(),

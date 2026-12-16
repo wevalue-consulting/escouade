@@ -3813,7 +3813,7 @@ continuer. » : le collègue IA reprend votre demande là où il s'était arrêt
 retapiez (#1046). Un seul message part, même si plusieurs cartes attendaient la même
 application. Ce que vous aviez commencé à écrire reste dans le champ **Message**, et ne part pas
 avec lui. Si vous rouvrez le sujet après la connexion, choisissez **Continuer** sur la carte.
-Une création ou un envoi attend toujours votre validation sur sa carte avant de partir.
+La connexion ne remplace aucune des validations requises avant un envoi ou une modification.
 
 Si l'application a retiré votre accès, choisissez **Reconnecter**. Terminez la connexion
 dans l'autre onglet, puis revenez au sujet. Si le sujet est resté ouvert et que vous n'avez
@@ -3839,12 +3839,12 @@ application, la carte ou sa réponse dit laquelle, et un seul geste suffit :
 | Votre compte n'est pas encore connecté | La carte, avec **Connecter** | Connecter votre compte, puis revenir au sujet |
 | Votre session a expiré chez l'application ou votre accès a été retiré | La carte, avec **Reconnecter** | Repasser par l'écran de connexion |
 | Le collègue IA n'a pas reçu l'application | La carte, avec **Demander l'accès** (ou, pour votre propre collègue IA, la question de la lui donner) | Demander l'accès : un administrateur décide, rien n'est accordé tout seul |
-| Le service de connexion de l'application ne répond pas, ou Docs et Fichiers eux-mêmes pendant une lecture | Aucune carte : l'étape échoue, et le collègue IA dit que le service est indisponible | Redemander dans quelques minutes, sans reconnecter : votre connexion n'a pas changé. Si cela dure, prévenir un administrateur |
+| Le service de connexion de l'application ne répond pas, ou Docs et Fichiers eux-mêmes sont en panne (une erreur de leur serveur) pendant une lecture | Aucune carte : l'étape échoue, et le collègue IA dit que le service est indisponible | Redemander dans quelques minutes, sans reconnecter : votre connexion n'a pas changé. Si cela dure, prévenir un administrateur |
 
 Dans le dernier cas, Escouade ne retire rien et ne vous propose pas de reconnecter : une
 reconnexion échouerait tant que le service est en panne. L'étape, ouverte, garde la cause pour
 l'administrateur (par exemple un nom de serveur introuvable), sans l'adresse appelée. Quand Docs
-ou Fichiers ne répondent pas pendant une lecture, l'étape dit aussi que la lecture n'a pas abouti.
+ou Fichiers sont en panne pendant une lecture, l'étape dit aussi que la lecture n'a pas abouti.
 Une création ou un dépôt qui échoue ainsi a pu aboutir : Escouade ne vous dit pas de le
 redemander. Vérifiez d'abord dans Docs ou Fichiers.
 
