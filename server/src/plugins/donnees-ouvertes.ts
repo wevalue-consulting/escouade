@@ -180,7 +180,14 @@ const filtreSchema = {
   type: "object",
   properties: {
     column: { type: "string", description: "The exact column name." },
-    op: { type: "string", enum: [...OPERATEURS] },
+    op: {
+      type: "string",
+      enum: [...OPERATEURS],
+      // Escouade (#1742) : l'API tabulaire traduit `less` et `greater` par `lte` et `gte`
+      // (`api_tabular/core/query.py`), ce que ni sa documentation ni son swagger ne disent.
+      description:
+        "`less` and `greater` include the value itself (≤, ≥): for more than or less than, use `strictly_greater` or `strictly_less` (>, <). `in` takes a list of values without commas.",
+    },
     value: {
       description:
         "The value to compare with. A list of values for `in`. Leave it out for `isnull` and `isnotnull`.",
@@ -1080,6 +1087,8 @@ const MOTIFS_DE_RESTRICTION: Readonly<Record<string, string>> = Object.freeze({
     "secret des affaires",
   international_relations_public_security_or_national_defence:
     "relations internationales, sécurité publique ou défense nationale",
+  // Escouade (#1733) : INSPIRE 13.1.c, « Cours de la justice » dans udata.
+  course_of_justice_or_fair_trial: "cours de la justice",
   protection_of_voluntary_information_suppliers:
     "protection de qui a fourni l'information de son plein gré",
   protection_of_environment: "protection de l'environnement",
@@ -1105,22 +1114,25 @@ function accesRestreint(fiche: Record<string, unknown>): string | undefined {
     Object.hasOwn(MOTIFS_DE_RESTRICTION, categorie)
       ? MOTIFS_DE_RESTRICTION[categorie]
       : undefined;
-  const publics: string[] = [];
+  // Escouade (#1733) : un public `under_condition` (« sous conditions » dans udata) peut demander
+  // l'accès. Le taire faisait dire au modèle qu'une entreprise ou un particulier n'y avait pas droit.
+  const admis: string[] = [];
+  const sousConditions: string[] = [];
   for (const p of liste(fiche.access_audiences)) {
     const { role, condition } = objet(p);
-    if (
-      condition === "yes" &&
-      typeof role === "string" &&
-      Object.hasOwn(PUBLICS, role)
-    )
-      publics.push(PUBLICS[role]);
+    if (typeof role !== "string" || !Object.hasOwn(PUBLICS, role)) continue;
+    if (condition === "yes") admis.push(PUBLICS[role]);
+    else if (condition === "under_condition")
+      sousConditions.push(PUBLICS[role]);
   }
   const demande = adresseAffichee(fiche.authorization_request_url);
   const lignes = [
     `Accès : restreint, sur habilitation${motif ? ` (motif : ${motif})` : ""}. Ce jeu n'est pas ouvert à tous : ses fichiers publiés peuvent n'être qu'un extrait, un exemple ou un lien qui demande un accès. Le dire, sans présenter ces données comme ouvertes.`,
   ];
-  if (publics.length > 0)
-    lignes.push(`Accès possible pour : ${publics.join(", ")}.`);
+  if (admis.length > 0)
+    lignes.push(`Accès possible pour : ${admis.join(", ")}.`);
+  if (sousConditions.length > 0)
+    lignes.push(`Accès sous conditions pour : ${sousConditions.join(", ")}.`);
   if (demande) lignes.push(`Demande d'accès : ${demande}`);
   return lignes.join("\n");
 }
@@ -1576,6 +1588,119 @@ function refusTabulaire(
   return echecDeLecture(lu, ids);
 }
 
+/** Escouade (#1738) : les opérateurs qui rangent les valeurs, que l'API applique aussi à un texte. */
+const COMPARAISONS: ReadonlySet<Operateur> = new Set([
+  "less",
+  "greater",
+  "strictly_less",
+  "strictly_greater",
+]);
+
+/** Escouade (#1738) : ce que le profil dit d'une colonne rangée en texte sans format reconnu. */
+type ColonneEnTexte = { exemple?: string; nombres: boolean };
+
+/**
+ * Escouade (#1738) : les colonnes que l'API tabulaire range en texte sans format reconnu, d'après le
+ * profil du fichier, ou `null` quand il ne se lit pas.
+ *
+ * POURQUOI. L'API tabulaire compare et trie une colonne de texte caractère par caractère. Un montant
+ * écrit « 10 000,00 » y est du texte : `greater` 50000 retenait « 8 333,00 » et laissait
+ * « 2 390 000,00 », et le tri « du plus grand » mettait « 91 000,00 » en tête ; 29 lignes fausses
+ * partaient citées avec leur source (constaté le 16 décembre 2026 sur les subventions de la DGS).
+ *
+ * CE QUI EST TEXTE. Le `format` « string » du profil, le texte sans format reconnu (son `python_type`
+ * est alors « string »). Une colonne d'un nombre, d'une date, ou d'un format reconnu (année, code postal, UAI, commune…) n'y est pas : un code de longueur fixe s'y range
+ * bien, et un nom n'est pas un nombre. `nombres` dit que toutes ses valeurs fréquentes se lisent
+ * comme des nombres.
+ */
+async function colonnesEnTexte(
+  hotes: HotesDonneesOuvertes,
+  rid: string,
+  arret: AbortSignal | undefined,
+): Promise<{ texte: Map<string, ColonneEnTexte>; lignes: unknown } | null> {
+  const lu = await lireJson(
+    new URL(`/api/resources/${rid}/profile/`, hotes.tabulaire),
+    { arret },
+  );
+  if (!lu.ok) return null;
+  const profil = objet(objet(lu.corps).profile);
+  const types = objet(profil.columns);
+  const details = objet(profil.profile);
+  const texte = new Map<string, ColonneEnTexte>();
+  for (const [nom, brut] of Object.entries(types)) {
+    const type = objet(brut);
+    if (type.format !== "string") continue;
+    const tops = liste(objet(details[nom]).tops).map((t) => objet(t).value);
+    const premier = tops.find((v) => typeof v === "string" && v.trim());
+    texte.set(nom, {
+      ...(typeof premier === "string" ? { exemple: premier } : {}),
+      nombres: tops.length > 0 && tops.every((v) => enNombre(v) !== null),
+    });
+  }
+  return { texte, lignes: profil.total_lines };
+}
+
+/** Escouade (#1742) : le signe de chaque comparaison, telle que l'API tabulaire l'applique. */
+const SIGNES: Readonly<Record<string, string>> = Object.freeze({
+  less: "≤",
+  greater: "≥",
+  strictly_less: "<",
+  strictly_greater: ">",
+});
+
+/**
+ * Escouade (#1742) : la phrase qui redit les comparaisons envoyées, avec leur signe, ou rien sans
+ * comparaison. `greater` et `less` comprennent la borne (`gte`, `lte` dans l'API tabulaire) : « plus
+ * de 517 élèves » demandé par `greater` 517 retenait l'école qui en a 517. La phrase le dit, et nomme
+ * l'opérateur qui l'exclut, pour que la réponse ne dise pas « plus de » d'une borne comprise.
+ */
+function phraseDesComparaisons(lus: Filtre[]): string[] {
+  const comparaisons = lus.filter((l) => COMPARAISONS.has(l.op));
+  if (comparaisons.length === 0) return [];
+  const dites = comparaisons.map(
+    (l) => `« ${ligne(l.colonne, 120)} » ${SIGNES[l.op]} ${l.valeur ?? ""}`,
+  );
+  const comprises = comparaisons.some(
+    (l) => l.op === "less" || l.op === "greater",
+  );
+  return [
+    `Comparaisons appliquées : ${dites.join(" ; ")}.${comprises ? " less et greater comprennent la borne : la valeur elle-même est retenue. Pour « plus de » ou « moins de », strictly_greater ou strictly_less l'excluent." : ""}`,
+  ];
+}
+
+/** Escouade (#1738) : les filtres qui comparent une colonne à un nombre. */
+function comparaisonsAUnNombre(lus: Filtre[]): Filtre[] {
+  return lus.filter(
+    (l) => COMPARAISONS.has(l.op) && enNombre(l.valeur) !== null,
+  );
+}
+
+/**
+ * Escouade (#1738) : le refus d'une comparaison à un nombre sur une colonne rangée en texte, avant
+ * tout appel des lignes, ou `null` quand aucun filtre n'en est une. Pour `query_table` et
+ * `count_table`, qui partagent les filtres. Un profil illisible (`null`) laisse passer les filtres,
+ * comme avant : rien n'est inventé sur le type d'une colonne.
+ */
+function refusDeComparaison(
+  f: Fichier,
+  lus: Filtre[],
+  profil: Awaited<ReturnType<typeof colonnesEnTexte>>,
+): McpCallResult | null {
+  if (!profil) return null;
+  const fautif = comparaisonsAUnNombre(lus).find((l) =>
+    profil.texte.has(l.colonne),
+  );
+  if (!fautif) return null;
+  const exemple = ligne(profil.texte.get(fautif.colonne)?.exemple, 60);
+  const nom = ligne(fautif.colonne, 120);
+  // La revue de la PR 1741 : `in` ne prend pas une valeur qui porte une virgule (`filtres`), et un
+  // montant écrit à la française en porte une. Seul `exact` est proposé sans condition.
+  return echec(
+    `Rien n'est parti : la colonne « ${nom} » est rangée en texte par l'API tabulaire de data.gouv.fr${exemple ? ` (par exemple « ${exemple} »)` : ""}. ${fautif.op} y compare des caractères, pas des nombres (« 9 » s'y range après « 10 ») : les lignes retenues seraient fausses, des lignes en trop et d'autres oubliées. Ce qui reste possible : query_table sans ce filtre, page par page (${nombre(profil.lignes)} lignes au total), en comparant soi-même les valeurs ; exact sur une valeur écrite comme dans le tableau, virgule comprise (in ne prend que des valeurs sans virgule). Ne pas dire qu'aucune ligne ne répond.`,
+    { dataset: f.jeu.id, resource: f.rid },
+  );
+}
+
 async function lireTableau(
   hotes: HotesDonneesOuvertes,
   args: Record<string, unknown>,
@@ -1622,6 +1747,14 @@ async function lireTableau(
       ? echec("Le fichier ne se lit pas.")
       : echecDeLecture(f, { resource: rid });
   if (!f.tableau) return pasUnTableau(f);
+  // Escouade (#1738) : le profil, lu une fois, pour une comparaison à un nombre ou un tri.
+  const profil =
+    tri || comparaisonsAUnNombre(lus).length
+      ? await colonnesEnTexte(hotes, rid, arret)
+      : null;
+  const refus = refusDeComparaison(f, lus, profil);
+  if (refus) return refus;
+  const triEnTexte = tri && profil?.texte.get(tri.colonne)?.nombres;
 
   const adresse = adresseDesDonnees(hotes, rid, [
     ...parametresDesFiltres(lus),
@@ -1654,9 +1787,16 @@ async function lireTableau(
     lignes.length === 0
       ? [
           `Aucune ligne${lus.length ? " ne répond aux filtres" : ""}${numero > 1 ? ` à la page ${numero}` : ""} (${nombre(total)} au total).`,
+          ...phraseDesComparaisons(lus),
         ]
       : [
-          `${nombre(total)} ligne${total === 1 ? "" : "s"} ${lus.length ? "répondent aux filtres" : "au total"} ; lignes ${nombre(premier)} à ${nombre(premier + lignes.length - 1)} ci-dessous${typeof total === "number" && premier + lignes.length - 1 < total ? ` (page suivante : page=${numero + 1})` : ""}.`,
+          `${nombre(total)} ligne${total === 1 ? "" : "s"} ${lus.length ? (total === 1 ? "répond aux filtres" : "répondent aux filtres") : "au total"} ; lignes ${nombre(premier)} à ${nombre(premier + lignes.length - 1)} ci-dessous${typeof total === "number" && premier + lignes.length - 1 < total ? ` (page suivante : page=${numero + 1})` : ""}.`,
+          ...phraseDesComparaisons(lus),
+          ...(tri && triEnTexte
+            ? [
+                `Tri par « ${ligne(tri.colonne, 120)} » : la colonne est rangée en texte par l'API tabulaire de data.gouv.fr, ses lignes viennent dans l'ordre des caractères (« 9 » après « 10 »), pas dans l'ordre des nombres. La première n'est ni forcément la plus grande ni forcément la plus petite : ne pas la citer comme telle.`,
+              ]
+            : []),
           `Colonnes : ${colonnes.map((c) => ligne(c, 120) ?? "").join(", ")}`,
           "",
           ...tableauTexte(colonnes, lignes),
@@ -1979,6 +2119,22 @@ async function compterTableau(
       ? echec("Le fichier ne se lit pas.")
       : echecDeLecture(f, { resource: rid });
   if (!f.tableau) return pasUnTableau(f);
+  // Escouade (#1738, #1739) : le profil, lu une fois, pour une comparaison à un nombre ou pour le
+  // minimum ou le maximum d'une colonne.
+  const extreme = (calcul === "min" || calcul === "max") && Boolean(cible);
+  const profil =
+    comparaisonsAUnNombre(lus).length || extreme
+      ? await colonnesEnTexte(hotes, rid, arret)
+      : null;
+  const refus = refusDeComparaison(f, lus, profil);
+  if (refus) return refus;
+  // Escouade (#1739) : data.gouv.fr prendrait le minimum ou le maximum des caractères d'un nombre
+  // écrit en texte (« 91 000,00 » au-dessus de « 2 390 000,00 ») ; Escouade lit alors les lignes et
+  // les valeurs comme des nombres, sous ses bornes.
+  const nombresEnTexte =
+    extreme &&
+    cible !== undefined &&
+    profil?.texte.get(cible)?.nombres === true;
   const source = reference(f.jeu, { titre: f.titre, miseAJour: f.miseAJour });
   const lue = [sourceDuJeu(f.jeu, { titre: f.titre, miseAJour: f.miseAJour })];
   const demande: Demande = {
@@ -2003,7 +2159,10 @@ async function compterTableau(
         resource: rid,
       });
     return rendu(
-      [`${quoi[0]?.toUpperCase()}${quoi.slice(1)} : ${nombre(total)}.`],
+      [
+        `${quoi[0]?.toUpperCase()}${quoi.slice(1)} : ${nombre(total)}.`,
+        ...phraseDesComparaisons(lus),
+      ],
       source,
       { dataset: f.jeu.id, resource: rid, rows: "1" },
       lue,
@@ -2016,9 +2175,9 @@ async function compterTableau(
   const groupes = new Map<string, Groupe>();
   const nomCalcule = calcul === "count" ? "__id__count" : `${cible}__${calcul}`;
   let pages = 0;
-  let parDataGouv = true;
+  let parDataGouv = !nombresEnTexte;
   let arretDuCalcul: ArretDuCalcul | undefined;
-  for (let numero = 1; ; numero++) {
+  for (let numero = 1; parDataGouv; numero++) {
     if (Date.now() >= limite || pages >= CALCUL_LIGNES_MAX / LIGNES_PAR_PAGE) {
       arretDuCalcul = { cause: "bornes" };
       break;
@@ -2157,7 +2316,7 @@ async function compterTableau(
     .sort((a, b) => plusGrandeDAbord(a.valeur, b.valeur));
   const comment = parDataGouv
     ? "Calculé par data.gouv.fr."
-    : `Calculé par Escouade sur ${nombre(lignesLues)} ligne${lignesLues > 1 ? "s" : ""} lue${lignesLues > 1 ? "s" : ""}${typeof totalDesLignes === "number" ? ` sur ${nombre(totalDesLignes)}` : ""}${ignorees ? ` ; ${nombre(ignorees)} valeur${ignorees > 1 ? "s" : ""} non numérique${ignorees > 1 ? "s" : ""} laissée${ignorees > 1 ? "s" : ""} de côté` : ""}.`;
+    : `Calculé par Escouade sur ${nombre(lignesLues)} ligne${lignesLues > 1 ? "s" : ""} lue${lignesLues > 1 ? "s" : ""}${typeof totalDesLignes === "number" ? ` sur ${nombre(totalDesLignes)}` : ""}${ignorees ? ` ; ${nombre(ignorees)} valeur${ignorees > 1 ? "s" : ""} non numérique${ignorees > 1 ? "s" : ""} laissée${ignorees > 1 ? "s" : ""} de côté` : ""}.${nombresEnTexte ? ` La colonne « ${ligne(cible, 120)} » est rangée en texte par l'API tabulaire de data.gouv.fr, qui en rangerait les valeurs dans l'ordre des caractères : Escouade les a lues comme des nombres.` : ""}`;
   const partiel = arretDuCalcul
     ? [
         phraseDuPartiel(
@@ -2180,6 +2339,7 @@ async function compterTableau(
         seul === undefined
           ? `${quoi[0]?.toUpperCase()}${quoi.slice(1)} : aucune valeur.`
           : `${quoi[0]?.toUpperCase()}${quoi.slice(1)} : ${valeurEcrite(seul.valeur)}.`,
+        ...phraseDesComparaisons(lus),
         comment,
         ...partiel,
       ],
@@ -2192,6 +2352,7 @@ async function compterTableau(
   return rendu(
     [
       `${quoi[0]?.toUpperCase()}${quoi.slice(1)} : ${nombre(resultats.length)} groupe${resultats.length > 1 ? "s" : ""}${resultats.length > montres.length ? `, les ${montres.length} plus grands ci-dessous` : ""}.`,
+      ...phraseDesComparaisons(lus),
       comment,
       ...partiel,
       "",

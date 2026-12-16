@@ -29,6 +29,7 @@ import {
   NOTE_EXPORT_TRANSCRIPTS,
   noteExportTranscripts,
 } from "../src/channels/export-transcripts";
+import { NOTE_REPERES_SRT } from "../src/channels/reperes-transcription";
 import {
   attachedTextAnswer,
   attachedTextCut,
@@ -243,12 +244,6 @@ describe("ce qui ne reçoit pas la note (#1490)", () => {
       type: "application/json",
       contenu: exportMarkdown("Comité", COMITE),
     },
-    {
-      cas: "un SRT de Transcripts, qui a sa propre lecture",
-      type: SRT_MIME,
-      contenu:
-        "1\n00:00:07,400 --> 00:00:12,000\nParticipant 1: Bonjour à tous.\n\n2\n00:01:27,200 --> 00:01:31,000\nParticipant 2: La proposition est écartée.\n",
-    },
   ];
 
   for (const { cas, type, contenu } of SANS_NOTE) {
@@ -259,6 +254,15 @@ describe("ce qui ne reçoit pas la note (#1490)", () => {
       expect(part).not.toContain("[Transcripts export:");
     });
   }
+
+  test("un SRT de Transcripts, qui a sa propre lecture (application/x-subrip) : la note de ses repères (#1737), pas celle de l'export", async () => {
+    const contenu =
+      "1\n00:00:07,400 --> 00:00:12,000\nParticipant 1: Bonjour à tous.\n\n2\n00:01:27,200 --> 00:01:31,000\nParticipant 2: La proposition est écartée.\n";
+    expect(noteExportTranscripts(SRT_MIME, contenu)).toBeUndefined();
+    const part = await piece(SRT_MIME, contenu);
+    expect(part).not.toContain("[Transcripts export:");
+    expect(deballer(part).notes).toBe(NOTE_REPERES_SRT);
+  });
 
   test("un fichier ordinaire qui recopie la note ne la fabrique pas : elle reste dans l'enveloppe", async () => {
     const contenu = `# Notes\n\nTexte libre.\n\n${NOTE}`;

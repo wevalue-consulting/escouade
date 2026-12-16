@@ -17,6 +17,8 @@ import {
 import {
   outlookAffiche,
   outlookId,
+  outlookJournee,
+  outlookJournees,
   outlookPlage,
   SEPARATEUR,
   partieAgendaDuResultat,
@@ -163,6 +165,37 @@ const fake = startFakeMicrosoft({
           end: "2026-12-18T00:00:00",
           isAllDay: true,
           showAs: "oof",
+        },
+      ],
+      files: [],
+    },
+    // #1752 : des journées entières, que Graph rend de minuit à minuit, sans fuseau.
+    journees: {
+      messages: [],
+      events: [
+        {
+          id: "event-journee-1",
+          subject: "Formation",
+          start: "2026-12-21T00:00:00.0000000",
+          end: "2026-12-22T00:00:00.0000000",
+          isAllDay: true,
+          noWebLink: true,
+        },
+        {
+          id: "event-journee-2",
+          subject: "Congés",
+          start: "2026-12-23T00:00:00.0000000",
+          end: "2026-12-26T00:00:00.0000000",
+          isAllDay: true,
+          showAs: "oof",
+          noWebLink: true,
+        },
+        {
+          id: "event-journee-3",
+          subject: "Point",
+          start: "2026-12-24T00:00:00.0000000",
+          end: "2026-12-25T00:00:00.0000000",
+          noWebLink: true,
         },
       ],
       files: [],
@@ -646,6 +679,65 @@ describe("l'agenda", () => {
         ],
       },
     });
+  });
+
+  test("#1752 : une journée entière arrive au modèle par ses dates, le dernier jour compris, et non en heures UTC", async () => {
+    const journees = {
+      url: fake.graphUrl,
+      token: fake.issueAccessToken("journees"),
+    };
+    const result = await callTool(journees, "list_events", {
+      start: "2026-12-21T00:00:00Z",
+      end: "2026-12-28T00:00:00Z",
+    });
+    expect(result.isError).toBe(false);
+    const lignes = result.text.split("\n");
+    expect(lignes.slice(0, 3)).toEqual([
+      `- Formation${SEPARATEUR}${outlookJournee("2026-12-21")}${SEPARATEUR}${outlookAffiche("busy")}${SEPARATEUR}${outlookId("event-journee-1")}`,
+      `- Congés${SEPARATEUR}${outlookJournees("2026-12-23", "2026-12-25")}${SEPARATEUR}${outlookAffiche("oof")}${SEPARATEUR}${outlookId("event-journee-2")}`,
+      // Sans isAllDay, minuit à minuit reste deux instants en UTC.
+      `- Point${SEPARATEUR}${outlookPlage("2026-12-24T00:00:00.0000000", "2026-12-25T00:00:00.0000000")}${SEPARATEUR}${outlookAffiche("busy")}${SEPARATEUR}${outlookId("event-journee-3")}`,
+    ]);
+    expect(lignes[0]).toBe(
+      "- Formation · 2026-12-21 (all day) · shown as busy · id: event-journee-1",
+    );
+    expect(lignes[1]).toBe(
+      "- Congés · 2026-12-23 → 2026-12-25 (all day) · shown as oof · id: event-journee-2",
+    );
+    expect(result.text).not.toContain("2026-12-21T00:00:00");
+    expect(result.text).not.toContain("2026-12-26");
+    // L'écran lit les mêmes dates.
+    const partie = partieAgendaDuResultat(
+      markUntrusted(result.text, "connector result"),
+    );
+    expect(partie).toEqual({
+      evenements: {
+        liste: [
+          { jour: "2026-12-21", objet: "Formation", affichage: "busy" },
+          {
+            jour: "2026-12-23",
+            dernierJour: "2026-12-25",
+            objet: "Congés",
+            affichage: "oof",
+          },
+          {
+            debut: "2026-12-24T00:00:00.0000000Z",
+            fin: "2026-12-25T00:00:00.0000000Z",
+            objet: "Point",
+            affichage: "busy",
+          },
+        ],
+      },
+    });
+  });
+
+  test("#1752 : la description de list_events dit qu'une journée entière se donne par ses dates", async () => {
+    const tool = (await listTools({ url: fake.graphUrl })).find(
+      (t) => t.name === "list_events",
+    );
+    expect(tool?.description).toContain(
+      "An all-day event is given by its dates, first and last day included, with no time and no time zone.",
+    );
   });
 
   test("#1613 : les créneaux sont écrits pour le modèle par les phrases que relit le fil", async () => {

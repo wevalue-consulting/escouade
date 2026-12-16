@@ -156,6 +156,150 @@ describe("le dépliage d'une série", () => {
   });
 });
 
+describe("#1736 : les dates d'une série écrites dans une autre zone que son début", () => {
+  /** Tous les jours de 10 h à 11 h, heure de Paris, à partir du lundi 14 décembre 2026. */
+  const quotidienne = (debut: string[], lignes: string[], autres = "") =>
+    enveloppe(
+      vevent(["UID:q", ...debut, ...lignes, "SUMMARY:Point quotidien"]) +
+        autres,
+    );
+  const PARIS_10H = [
+    "DTSTART;TZID=Europe/Paris:20261214T100000",
+    "DTEND;TZID=Europe/Paris:20261214T110000",
+  ];
+  const debuts = (ics: string, debut = "2026-12-01T00:00Z") =>
+    lire(ics, debut, "2026-12-31T00:00Z").occurrences.map((o) => [
+      iso(o.start),
+      iso(o.end),
+      o.moved,
+    ]);
+
+  test("une fin par UNTIL en UTC, comme la RFC l'exige : la dernière occurrence est lue, l'hiver comme l'été", () => {
+    expect(
+      debuts(
+        quotidienne(PARIS_10H, ["RRULE:FREQ=DAILY;UNTIL=20261216T090000Z"]),
+      ),
+    ).toEqual([
+      ["2026-12-14T09:00", "2026-12-14T10:00", false],
+      ["2026-12-15T09:00", "2026-12-15T10:00", false],
+      ["2026-12-16T09:00", "2026-12-16T10:00", false],
+    ]);
+    const ete = lire(
+      quotidienne(
+        [
+          "DTSTART;TZID=Europe/Paris:20260601T100000",
+          "DTEND;TZID=Europe/Paris:20260601T110000",
+        ],
+        ["RRULE:FREQ=DAILY;UNTIL=20260603T080000Z"],
+      ),
+      "2026-05-01T00:00Z",
+      "2026-07-01T00:00Z",
+    );
+    expect(ete.occurrences.map((o) => iso(o.start))).toEqual([
+      "2026-06-01T08:00",
+      "2026-06-02T08:00",
+      "2026-06-03T08:00",
+    ]);
+    // Une fin d'une seconde avant la dernière occurrence la retire toujours.
+    expect(
+      debuts(
+        quotidienne(PARIS_10H, ["RRULE:FREQ=DAILY;UNTIL=20261216T085959Z"]),
+      ).length,
+    ).toBe(2);
+  });
+
+  test("une date retirée en UTC, ou dans un autre TZID, est retirée", () => {
+    const attendu = [
+      ["2026-12-14T09:00", "2026-12-14T10:00", false],
+      ["2026-12-16T09:00", "2026-12-16T10:00", false],
+    ];
+    for (const exdate of [
+      "EXDATE:20261215T090000Z",
+      "EXDATE;TZID=Europe/London:20261215T090000",
+      "EXDATE;TZID=Europe/Paris:20261215T100000",
+    ])
+      expect(
+        debuts(quotidienne(PARIS_10H, ["RRULE:FREQ=DAILY;COUNT=3", exdate])),
+      ).toEqual(attendu);
+    // Une série en UTC, dont la date retirée est écrite à l'heure de Paris.
+    expect(
+      debuts(
+        quotidienne(
+          ["DTSTART:20261214T090000Z", "DTEND:20261214T100000Z"],
+          [
+            "RRULE:FREQ=DAILY;COUNT=3",
+            "EXDATE;TZID=Europe/Paris:20261215T100000",
+          ],
+        ),
+      ),
+    ).toEqual(attendu);
+  });
+
+  test("une occurrence déplacée dont l'origine est en UTC quitte sa place d'origine", () => {
+    const lu = lire(
+      quotidienne(
+        PARIS_10H,
+        ["RRULE:FREQ=DAILY;COUNT=3"],
+        vevent([
+          "UID:q",
+          "RECURRENCE-ID:20261215T090000Z",
+          "DTSTART;TZID=Europe/Paris:20261215T150000",
+          "DTEND;TZID=Europe/Paris:20261215T160000",
+          "SUMMARY:Point quotidien (l'après-midi)",
+        ]),
+      ),
+      "2026-12-01T00:00Z",
+      "2026-12-31T00:00Z",
+    );
+    expect(
+      lu.occurrences.map((o) => [
+        iso(o.start),
+        iso(o.recurrenceId),
+        o.moved,
+        o.summary,
+      ]),
+    ).toEqual([
+      ["2026-12-14T09:00", "2026-12-14T09:00", false, "Point quotidien"],
+      [
+        "2026-12-15T14:00",
+        "2026-12-15T09:00",
+        true,
+        "Point quotidien (l'après-midi)",
+      ],
+      ["2026-12-16T09:00", "2026-12-16T09:00", false, "Point quotidien"],
+    ]);
+  });
+
+  test("une date ajoutée en UTC, et une série au fuseau Windows écrit par son VTIMEZONE", () => {
+    expect(
+      debuts(
+        quotidienne(PARIS_10H, [
+          "RRULE:FREQ=DAILY;COUNT=1",
+          "RDATE:20261218T130000Z",
+        ]),
+      ),
+    ).toEqual([
+      ["2026-12-14T09:00", "2026-12-14T10:00", false],
+      ["2026-12-18T13:00", "2026-12-18T14:00", false],
+    ]);
+    // Outlook écrit « Romance Standard Time » et son VTIMEZONE ; la fin reste en UTC.
+    const windows = enveloppe(
+      vevent([
+        "UID:w",
+        "DTSTART;TZID=Romance Standard Time:20261214T100000",
+        "DTEND;TZID=Romance Standard Time:20261214T110000",
+        "RRULE:FREQ=DAILY;UNTIL=20261216T090000Z",
+        "EXDATE:20261215T090000Z",
+      ]),
+      "BEGIN:VTIMEZONE\r\nTZID:Romance Standard Time\r\nBEGIN:STANDARD\r\nDTSTART:16010101T030000\r\nTZOFFSETFROM:+0200\r\nTZOFFSETTO:+0100\r\nRRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=10\r\nEND:STANDARD\r\nBEGIN:DAYLIGHT\r\nDTSTART:16010101T020000\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0200\r\nRRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=3\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE\r\n",
+    );
+    expect(debuts(windows)).toEqual([
+      ["2026-12-14T09:00", "2026-12-14T10:00", false],
+      ["2026-12-16T09:00", "2026-12-16T10:00", false],
+    ]);
+  });
+});
+
 describe("la vie privée", () => {
   test("PRIVATE, CONFIDENTIAL, une classe inconnue, l'accès restreint : rien que le créneau", () => {
     for (const ligne of [

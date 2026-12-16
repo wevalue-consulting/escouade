@@ -30,6 +30,7 @@ import { markUntrusted } from "../untrusted-content";
 import { avecLaNoteTranscripts } from "./export-transcripts";
 import { cachedOfficeText, officeTextFor } from "./office-attachments";
 import { cachedPdfText, pdfTextFor } from "./pdf-attachments";
+import { avecLaNoteDesReperes } from "./reperes-transcription";
 import { oneLine } from "./text";
 import { avecLesTrous } from "./trous-transcription";
 
@@ -719,7 +720,7 @@ async function resolvePart(
     // note de coupe, à chaque tour, que ce tour puisse relire la suite ou non.
     // Escouade (#1490) : un export Markdown de Transcripts, joint en `.md` ou en `.txt`, dit de même
     // que ses repères sont des temps écoulés et ses intervenants ceux qu'écrit Transcripts.
-    const { text, note } = extractDocumentText(
+    const { text, note: notes } = extractDocumentText(
       attachment.bytes,
       avecLaNoteTranscripts(
         attachment.mimeType,
@@ -731,6 +732,9 @@ async function resolvePart(
         ),
       ),
     );
+    // Escouade (#1737) : un SRT ou un WebVTT dit enfin, après toutes les autres notes, que ses
+    // repères sont des temps écoulés depuis le début de l'enregistrement, pas des heures.
+    const note = avecLaNoteDesReperes(attachment.mimeType, notes);
     return {
       type: "text",
       // L'en-tête par lequel la règle de la lecture web reconnaît un fichier joint (`outside-content.ts`).

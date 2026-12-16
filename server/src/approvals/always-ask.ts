@@ -4,12 +4,19 @@ import {
   APPROVAL_CARD_DEPTH,
   APPROVAL_CARD_ENTRIES,
 } from "@openbot/shared/approval-card-limits";
-import { CONTENU_NON_MONTRE } from "@openbot/shared/lasuite-docs";
+import {
+  CONTENU_NON_MONTRE,
+  PARENT_INVALIDE,
+} from "@openbot/shared/lasuite-docs";
 import { DOSSIER_NON_MONTRE } from "@openbot/shared/lasuite-drive";
 import { INVITATION_REASON } from "@openbot/shared/microsoft-event";
 import { type CatalogueEntry, catalogueEntry } from "../plugins/catalogue";
 import { MAX_STRING_LENGTH } from "../plugins/content-governance";
-import { longDocsPreview } from "../plugins/lasuite-docs-card";
+import {
+  documentIdSegment,
+  lienDeDocument,
+  longDocsPreview,
+} from "../plugins/lasuite-docs-card";
 import {
   APPROVAL_PREVIEW_CHARS,
   type ApprovalCandidate,
@@ -92,6 +99,10 @@ export function notShownWholeRefusal(
   // #1439 : les phrases de Docs et de Fichiers sont écrites dans `shared/`, où la conversation les
   // reconnaît pour les dire à la personne dans sa langue (`outcomeForPerson`).
   if (entry?.key === "lasuite-docs" && tool === "create_document") {
+    // #1749 : un parent qui n'est ni un identifiant ni le lien d'un document est refusé pour ce
+    // qu'il est, comme le ferait la lecture d'avant la carte. Refusé aussi : rien n'est relâché.
+    if (!documentIdSegment(value) && !lienDeDocument(value))
+      return PARENT_INVALIDE;
     if (longDocsPreview(args)) return null;
     return `${CONTENU_NON_MONTRE.debut}${MAX_STRING_LENGTH}${CONTENU_NON_MONTRE.fin}`;
   }

@@ -32,6 +32,10 @@ import {
 } from "../src/channels/attachments";
 import { NOTE_EXPORT_TRANSCRIPTS } from "../src/channels/export-transcripts";
 import {
+  NOTE_REPERES_SRT,
+  NOTE_REPERES_VTT,
+} from "../src/channels/reperes-transcription";
+import {
   ATTACHED_TEXT_READ_CHARACTERS,
   attachedLines,
   attachedTextCut,
@@ -256,10 +260,28 @@ async function tour(
 }
 
 /** Le texte de la première partie d'un message que le modèle a reçu. */
-function partie(messages: RunAgentInput["messages"], index: number): string {
+/** La première partie du message `index`, telle que le modèle la lit. */
+function partieBrute(
+  messages: RunAgentInput["messages"],
+  index: number,
+): string {
   const content = (messages[index] as { content?: unknown }).content;
   if (!Array.isArray(content)) throw new Error("pas de parties");
   return (content[0] as { text?: string }).text ?? "";
+}
+
+/**
+ * La même, sans la note des repères qui finit toujours un SRT ou un WebVTT joint (#1737) : ces
+ * tests portent sur les notes d'avant, `reperes-transcription.test.ts` sur celle-ci.
+ */
+function partie(messages: RunAgentInput["messages"], index: number): string {
+  const texte = partieBrute(messages, index);
+  for (const note of [NOTE_REPERES_SRT, NOTE_REPERES_VTT]) {
+    if (!texte.endsWith(`\n${note}`)) continue;
+    const avant = texte.slice(0, -note.length - 1);
+    return avant.endsWith(`${FIN_ENVELOPPE}\n`) ? avant.slice(0, -1) : avant;
+  }
+  return texte;
 }
 
 const SOURCE = "text attachment";
@@ -467,6 +489,8 @@ describe("relire la suite d'un fichier texte joint à partir d'une ligne (#1403)
     const piece = partie(vu.messages, 0);
     expect(piece).toEndWith(FIN_ENVELOPPE);
     expect(piece).not.toContain("truncated");
+    // #1737 : sa seule note, celle de ses repères.
+    expect(partieBrute(vu.messages, 0)).toBe(`${piece}\n\n${NOTE_REPERES_SRT}`);
     const relue = lue(await vu.relire({ attachmentId: id }));
     expect(relue.note).toBe("");
     expect(passagesLus(relue.lignes)).toEqual(UN_A(40));
