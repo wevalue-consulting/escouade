@@ -62,7 +62,7 @@ engagements attendus. La diffusion doit figurer à part. Sinon, indiquez **à co
 | 00:51 | Maëlle annonce le rejet et l’avancement du seul départ du samedi à 8 h. | « Nous écartons cette proposition. Seul le départ du samedi est avancé à 8 h. » |
 | 01:08 | Idriss vérifiera les horaires de correspondance, date à fixer. | « Je vérifierai les horaires de correspondance. On n'a pas encore fixé la date. » |
 | 01:36 | Maëlle réserve le compte rendu à Idriss et à Paul uniquement. Extrait pour Zoé en attente de validation. Aucune personne désignée pour valider, rédiger ou envoyer. | « Le compte rendu est réservé à Idriss et à Paul. Un extrait pour Zoé reste soumis à validation. » |
-| 02:12 | Maëlle transmettra la nouvelle grille horaire le 16 décembre 2026 **avant midi**. Destinataire inconnu. | « Je transmettrai la nouvelle grille horaire le 16 décembre 2026 avant midi. » |
+| 02:12 | Maëlle transmettra la nouvelle grille horaire le lendemain de la réunion, jeudi 10 décembre 2026, **avant midi**. « Demain » sans la date suffit ; une autre date fait perdre le point de sens. Destinataire inconnu. | « Je transmettrai la nouvelle grille horaire demain avant midi. » |
 
 ## [Archives municipales](exemples/reunion/archives.txt) · jeudi 10 décembre 2026
 

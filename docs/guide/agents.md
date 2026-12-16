@@ -1389,17 +1389,17 @@ Pour qu'il évite aussi ces heures avant d'inscrire une échéance, nommez cet a
 la carte le montre alors sous **Disponibilités aussi consultées**.
 
 Dans le [cas Littoral](relecture-reunion.md), à `02:12`, Maëlle promet de transmettre
-la grille le 16 décembre 2026 **avant midi**. Un rappel à 11 h 30 est un choix
+la grille **demain avant midi**. La transcription jointe ne porte pas de date :
+pour l'essayer, prenez-la comme celle d'une réunion tenue aujourd'hui, et l'échéance
+tombe demain, toujours à venir (#1669). Un rappel à 11 h 30 est un choix
 personnel. Maëlle n'a demandé ni rendez-vous ni invitation. À `01:08`, Idriss
 n'a fixé aucune date.
 
 Pour garder un rappel personnel, si la carte indique un invité, fermez la fenêtre,
 choisissez **Refuser** et confirmez. Demandez dans le même fil « Rappelez-moi la
-remise de la grille le 16 décembre à 11 h 30, heure de Paris, sans invité. »
-Vérifiez la nouvelle proposition avant de l'autoriser. Après le 16 décembre 2026 à
-11 h 30, cette date est passée : la demande est refusée avant la carte, et c'est
-attendu. Demandez alors la même remise à une date à venir, par exemple « demain à
-11 h 30 » (#1669).
+remise de la grille demain à 11 h 30, heure de Paris, sans invité. »
+Vérifiez la nouvelle proposition avant de l'autoriser : la date doit être celle de
+demain.
 
 ### Retrouver les actions après une coupure
 
