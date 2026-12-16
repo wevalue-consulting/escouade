@@ -3636,8 +3636,9 @@ y compris les personnes sans service. Un service sans organisation propre a alor
 commune. Voir [Créer les organisations et les comptes](../grist.md#lorganisation-réservée-à-escouade-et-son-compte-dédié).
 
 Grist refuse un nom d'organisation de moins de trois caractères. Aucun réglage ne réserve encore un
-tableau à deux services seulement : l'organisation commune s'ouvre à tous, et Escouade refuse un
-document partagé dans Grist depuis l'organisation d'un autre service. Ne partagez rien dans Grist
+tableau à deux services seulement sans droit implicite : l'organisation commune s'ouvre à tous, un
+« service de partage » déclaré ouvre plus que le tableau, et Escouade refuse un document partagé
+dans Grist depuis l'organisation d'un autre service. Ne partagez rien dans Grist
 entre les organisations des services. La cartographie et le périmètre proposé, à valider, sont dans
 [Un tableau commun à deux services](rssi.md#un-tableau-commun-à-deux-services).
 

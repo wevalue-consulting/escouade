@@ -2558,23 +2558,25 @@ en service, comme une installation existante. Le banc compte une organisation et
 service pour chacun des trois services fictifs (Finances, Ressources humaines, Juridique), une
 organisation commune et une organisation dédiée aux deux premiers. Le connecteur d'Escouade
 (`server/src/plugins/grist.ts`) y a été appelé comme la porte l'appelle, avec les services de la
-personne du tour. Deux passages ont donné les mêmes réponses. Le banc ne tourne pas dans la CI :
+personne du tour. Deux passages ont donné les mêmes statuts. Le banc ne tourne pas dans la CI :
 ses scripts et ses relevés sont sur l'issue. Dans la suite, A est une personne des finances, B des
 ressources humaines et C du juridique, le service qui ne doit rien voir.
 
 **Ce qu'Escouade permet aujourd'hui.**
 
 - **Une organisation sert un seul service.** Deux services ne peuvent déclarer ni la même
-  organisation ni la même clé : le serveur refuse de démarrer avec « Donnez à chaque service et à
+  organisation ni la même clé : le serveur refuse de démarrer
+  (`server/tests/grist-services-config.test.ts`), avec « Donnez à chaque service et à
   l'organisation commune une organisation Grist et une clé distinctes. »
-  (`server/tests/grist-services-config.test.ts`, et le banc).
+  (`server/src/plugins/grist-config.ts`, relevé sur le banc).
 - **L'organisation commune s'ouvre à tous** : à toute personne admise aux outils, de tout service
   et sans service (`gristForServices`, `server/tests/grist-services.test.ts`). Sur le banc, C et
   une personne sans service en lisent les lignes. Ce n'est pas un partage entre deux services.
 - **Un partage fait dans Grist n'atteint pas Escouade.** Le connecteur ne cherche un document que
-  dans l'inventaire des organisations des services de la personne, chacune lue avec sa propre clé.
-  B reçoit « Ce document n'est pas dans l'espace Grist d'Escouade. Rien n'a été lu ni écrit. », et
-  aucune requête ne part vers le document. Le banc l'a vérifié pour un document partagé, un dossier
+  dans l'inventaire des organisations des services de la personne et de l'organisation commune,
+  chacune lue avec sa propre clé. B reçoit « Ce document n'est pas dans l'espace Grist d'Escouade.
+  Rien n'a été lu ni écrit. N'utilise que les documents que donne list_documents. », et aucune
+  requête ne part vers le document. Le banc l'a vérifié pour un document partagé, un dossier
   partagé, un document ajouté ensuite à ce dossier, un document public et un document d'un site
   personnel. En mode historique, Escouade lit la fiche du document pour comparer son organisation,
   puis refuse de même (`server/tests/grist.test.ts`, documents public et partagé).
@@ -2623,18 +2625,19 @@ montre que la sienne.
 
 1. **Aujourd'hui, aucun réglage ne limite un tableau commun à deux services sans droit implicite.**
    L'organisation commune s'ouvre à tous, une organisation ne sert qu'un service, et Escouade
-   refuse un partage fait dans Grist. **Le refus reste.** Ne mettez dans l'organisation commune que
+   refuse un partage fait dans Grist. Un « service de partage » déclaré ouvre plus que le tableau
+   (plus bas). **Le refus reste.** Ne mettez dans l'organisation commune que
    ce que tous peuvent lire, et ne partagez rien dans Grist entre les organisations des services.
-2. **Un partage dans Grist ouvre bien plus que des lignes** au compte de service de l'autre
-   service : la table privée du même document, l'historique avec les anciennes valeurs, les pièces
-   jointes, le document entier, les adresses des personnes de l'autre service et le nom de son
-   organisation. Un dossier partagé ouvre aussi tout document qu'on y range ensuite, sans que
-   personne l'ait partagé. Escouade n'en lit rien, mais la clé porte ces droits : il suffirait
+2. **Un document partagé dans Grist ouvre bien plus que des lignes** au compte de service de
+   l'autre service : la table privée du même document, l'historique avec les anciennes valeurs, les
+   pièces jointes, le document entier, les adresses des personnes de l'autre service et le nom de
+   son organisation. Un dossier partagé ouvre aussi tout document qu'on y range ensuite, sans que
+   personne l'ait partagé ; un compte membre de l'organisation, toute l'organisation. Escouade n'en lit rien, mais la clé porte ces droits : il suffirait
    d'une fuite de cette clé, ou d'une erreur d'Escouade.
 3. **Une règle d'accès de Grist ne ferme pas tout.** Elle cache la table privée, la comparaison
    d'états, le document entier et le SQL. Elle laisse lisibles le nombre d'états, une ligne sans nom
    dans `_grist_Tables` et la liste des membres. C'est un droit fin dans la source, hors du produit
-   (spec 17, non-objectifs), et l'option 4b de la spec 17 : une erreur de règle suffit à fuir. Sur
+   (spec 17, non-objectifs) : une erreur de règle suffit à fuir. Sur
    Grist 1.7.23, une règle d'accès peut aussi bloquer une mise à jour conditionnelle (voir
    [Brancher Grist](administrateurs.md#brancher-grist)).
 4. **Un document déplacé garde son historique.** Après son déplacement de l'organisation de A vers
@@ -2642,25 +2645,27 @@ montre que la sienne.
    modèle (`POST /api/docs/{docId}/copy` avec `asTemplate`) arrive sans ligne ni historique.
 5. **Un document public se lit avec n'importe quelle clé**, celle de C comprise, dans les deux
    réglages. Escouade le refuse.
-6. **Le registre de Grist ne voit que le compte dédié**, pas le service qui a écrit. Celui
-   d'Escouade le dit.
-7. **Une installation ordinaire** (l'image telle quelle) répond de même au partage, avec deux
+6. **Une installation ordinaire** (l'image telle quelle) répond de même au partage, avec deux
    différences. Un compte de service y crée sa propre organisation (403 dans la composition
    d'Escouade), et sa liste d'organisations montre un site personnel. Un document du site personnel
    d'une autre personne, partagé avec ce compte, s'ouvre à lui. Escouade refuse ces documents.
-8. **Grist refuse un nom d'organisation de deux caractères** (« Domain must contain more than 2
+7. **Grist refuse un nom d'organisation de deux caractères** (« Domain must contain more than 2
    characters »). L'exemple de [Brancher Grist](administrateurs.md#brancher-grist) écrit donc
-   `ressources-humaines`, pas `rh`.
-9. **Non essayé** : les personnes qui se connectent à Grist par OIDC, une autre version que 1.7.23,
+   `ressources-humaines`, pas `rh`. La configuration d'Escouade accepte encore un tel nom :
+   l'erreur ne paraît qu'à la création de l'organisation dans Grist.
+8. **Non essayé** : les personnes qui se connectent à Grist par OIDC, une autre version que 1.7.23,
    l'instance cible, les webhooks et `REQUEST` (coupés dans la composition d'Escouade, ouverts dans
-   une installation ordinaire), et le retrait d'un service (dernier critère de #1054).
+   une installation ordinaire), le retrait d'un service (dernier critère de #1054), les cartes de
+   validation et le registre.
 
 **Périmètre de partage proposé, à valider.** Ce n'est pas une décision. Une personne de l'équipe
 le valide avant toute extension : les trois derniers critères de #1054 l'attendent. Une option
 doit tenir cette règle : une organisation, une clé, une liste finie et déclarée des services
-habilités, et aucune table privée d'un service dans cette organisation. Dans une option où seul
-un partage de document ou de dossier, ou une règle d'accès de Grist, sépare les services, on
-retrouve l'option 4b de la spec 17, écartée.
+habilités, et aucune table privée d'un service dans cette organisation. Une option où seul un
+partage de document ou de dossier sépare les services donne à la clé d'un service des droits dans
+l'organisation d'un autre : la spec 17 a retenu l'inverse, une organisation et une clé par service
+(question 9). Une option où seule une règle d'accès de Grist les sépare relève des droits fins dans
+une source, hors du produit (spec 17, non-objectifs).
 
 1. **Une organisation Grist dédiée au tableau commun**, avec son propre compte de service, éditeur
    de cette seule organisation. N'y mettre qu'un document neuf, ou une copie modèle, puis les
@@ -2682,14 +2687,16 @@ retrouve l'option 4b de la spec 17, écartée.
      variable de clé et la liste des services habilités. Elle serait relue à chaque appel avec les
      services de la personne : appartenir à l'un d'eux suffit, et quitter ce service retire l'accès
      sans autre geste. Elle demande du code (les critères suivants de #1054). Elle revoit aussi la
-     question 9 de la spec 17, qui réserve le partage à une organisation commune ouverte à tous :
-     il faut donc une décision dans `docs/decisions.md`.
+     spec 17 sur deux points : la question 9, qui réserve le partage à une organisation commune
+     ouverte à tous, et la garantie G1, qui borne une clé à un service de la personne. Il faut donc
+     une décision dans `docs/decisions.md`.
 4. **Les opérations** : celles des cinq outils, sur l'organisation dédiée seulement. Chaque écriture
    garde sa carte.
 5. **Ce qui reste ouvert à qui tient la clé dédiée** : l'historique, les pièces jointes, le document
    entier et la liste des membres de cette seule organisation. Les personnes de A et de B qui
    ouvrent Grist elles-mêmes y sont ajoutées par l'administrateur, membres de cette seule
-   organisation.
+   organisation. Le registre de Grist n'y voit que le compte dédié ; celui d'Escouade dit qui a
+   demandé chaque appel ([L'espace réservé et le compte dédié](#lespace-réservé-et-le-compte-dédié)).
 
 ### Changer la clé du compte dédié
 
