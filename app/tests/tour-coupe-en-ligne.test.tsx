@@ -65,6 +65,8 @@ let plans: RunPlan[] = [];
 let runs: RunAgentInput[] = [];
 let stored: unknown[] = [];
 let warned: unknown[][] = [];
+/** Breaks the stream of the run that was cut part way, once its start has arrived. */
+let breakLink: (() => void) | undefined;
 const originalWarn = console.warn;
 
 function sse(events: unknown[]) {
@@ -106,15 +108,20 @@ function run(input: RunAgentInput): Response {
   ]
     .map((event) => `data: ${JSON.stringify(event)}\n\n`)
     .join("");
+  // The link breaks when the test says so, once the start of the answer is on screen, and not on a
+  // clock (#1661). A stream that errors throws away what it still holds, and the client applies
+  // each event it has read one after the other, asynchronously, while an error from the stream
+  // overtakes those still waiting: a cut timed 20 ms after the start was sent, on a loaded
+  // machine, lost that start before it reached the screen, and the test with it.
   return new NativeResponse(
     new ReadableStream<Uint8Array>({
       start(controller) {
         controller.enqueue(new TextEncoder().encode(head));
-        // The link breaks once the start of the answer is on its way.
-        setTimeout(() => {
+        breakLink = () => {
+          breakLink = undefined;
           if (plan.offline) network(false);
           controller.error(new TypeError(plan.said));
-        }, 20);
+        };
       },
     }),
     { headers: { "content-type": "text/event-stream" } },
@@ -188,6 +195,7 @@ afterEach(() => {
   runs = [];
   stored = [];
   warned = [];
+  breakLink = undefined;
   setLocale("en");
 });
 afterAll(() => {
@@ -239,6 +247,13 @@ async function send(view: ReturnType<typeof open>, text: string) {
   const box = await view.findByRole("textbox", { name: "Message" });
   await user.type(box, text);
   await user.click(view.getByRole("button", { name: "Send message" }));
+}
+
+/** The start of the answer reaches the screen, then the link breaks. */
+async function cutOnceStarted(view: ReturnType<typeof open>) {
+  await view.findByText(PART);
+  if (!breakLink) throw new Error("No run is waiting to be cut");
+  breakLink();
 }
 
 /** The person's requests a run carried, by their words. */
@@ -297,6 +312,7 @@ for (const said of [
     ];
     const view = open();
     await send(view, REQUEST);
+    await cutOnceStarted(view);
 
     const stopped = await view.findByTestId("transcript-stopped");
     expect(stopped.textContent).toBe(UNREACHABLE);
@@ -317,6 +333,7 @@ test("offline, a stream cut part way says the person is offline", async () => {
   plans = [{ kind: "cut", said: "Error in input stream", offline: true }];
   const view = open();
   await send(view, REQUEST);
+  await cutOnceStarted(view);
   const stopped = await view.findByTestId("transcript-stopped");
   expect(stopped.textContent).toBe(OFFLINE);
 });
