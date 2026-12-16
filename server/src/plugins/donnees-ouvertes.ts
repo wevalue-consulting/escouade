@@ -2082,14 +2082,22 @@ async function compterTableau(
       ? echec("Le fichier ne se lit pas.")
       : echecDeLecture(f, { resource: rid });
   if (!f.tableau) return pasUnTableau(f);
-  if (comparaisonsAUnNombre(lus).length) {
-    const refus = refusDeComparaison(
-      f,
-      lus,
-      await colonnesEnTexte(hotes, rid, arret),
-    );
-    if (refus) return refus;
-  }
+  // Escouade (#1738, #1739) : le profil, lu une fois, pour une comparaison à un nombre ou pour le
+  // minimum ou le maximum d'une colonne.
+  const extreme = (calcul === "min" || calcul === "max") && Boolean(cible);
+  const profil =
+    comparaisonsAUnNombre(lus).length || extreme
+      ? await colonnesEnTexte(hotes, rid, arret)
+      : null;
+  const refus = refusDeComparaison(f, lus, profil);
+  if (refus) return refus;
+  // Escouade (#1739) : data.gouv.fr prendrait le minimum ou le maximum des caractères d'un nombre
+  // écrit en texte (« 91 000,00 » au-dessus de « 2 390 000,00 ») ; Escouade lit alors les lignes et
+  // les valeurs comme des nombres, sous ses bornes.
+  const nombresEnTexte =
+    extreme &&
+    cible !== undefined &&
+    profil?.texte.get(cible)?.nombres === true;
   const source = reference(f.jeu, { titre: f.titre, miseAJour: f.miseAJour });
   const lue = [sourceDuJeu(f.jeu, { titre: f.titre, miseAJour: f.miseAJour })];
   const demande: Demande = {
@@ -2127,9 +2135,9 @@ async function compterTableau(
   const groupes = new Map<string, Groupe>();
   const nomCalcule = calcul === "count" ? "__id__count" : `${cible}__${calcul}`;
   let pages = 0;
-  let parDataGouv = true;
+  let parDataGouv = !nombresEnTexte;
   let arretDuCalcul: ArretDuCalcul | undefined;
-  for (let numero = 1; ; numero++) {
+  for (let numero = 1; parDataGouv; numero++) {
     if (Date.now() >= limite || pages >= CALCUL_LIGNES_MAX / LIGNES_PAR_PAGE) {
       arretDuCalcul = { cause: "bornes" };
       break;
@@ -2268,7 +2276,7 @@ async function compterTableau(
     .sort((a, b) => plusGrandeDAbord(a.valeur, b.valeur));
   const comment = parDataGouv
     ? "Calculé par data.gouv.fr."
-    : `Calculé par Escouade sur ${nombre(lignesLues)} ligne${lignesLues > 1 ? "s" : ""} lue${lignesLues > 1 ? "s" : ""}${typeof totalDesLignes === "number" ? ` sur ${nombre(totalDesLignes)}` : ""}${ignorees ? ` ; ${nombre(ignorees)} valeur${ignorees > 1 ? "s" : ""} non numérique${ignorees > 1 ? "s" : ""} laissée${ignorees > 1 ? "s" : ""} de côté` : ""}.`;
+    : `Calculé par Escouade sur ${nombre(lignesLues)} ligne${lignesLues > 1 ? "s" : ""} lue${lignesLues > 1 ? "s" : ""}${typeof totalDesLignes === "number" ? ` sur ${nombre(totalDesLignes)}` : ""}${ignorees ? ` ; ${nombre(ignorees)} valeur${ignorees > 1 ? "s" : ""} non numérique${ignorees > 1 ? "s" : ""} laissée${ignorees > 1 ? "s" : ""} de côté` : ""}.${nombresEnTexte ? ` La colonne « ${ligne(cible, 120)} » est rangée en texte par l'API tabulaire de data.gouv.fr, qui en rangerait les valeurs dans l'ordre des caractères : Escouade les a lues comme des nombres.` : ""}`;
   const partiel = arretDuCalcul
     ? [
         phraseDuPartiel(
