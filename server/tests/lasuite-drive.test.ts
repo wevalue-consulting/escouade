@@ -3,6 +3,7 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import {
   DOCX_MIME,
+  MAX_EXTRACTED_CHARACTERS,
   MAX_OFFICE_BYTES,
   MAX_PDF_BYTES,
   XLSX_MIME,
@@ -14,6 +15,7 @@ import {
   REFUS_STOCKAGE,
 } from "@openbot/shared/lasuite-drive";
 import { APPROVAL_PREVIEW_CHARS } from "../src/approvals/types";
+import { extractPdfText } from "../src/documents/pdf-text";
 import {
   accountOf,
   callTool,
@@ -686,6 +688,117 @@ describe("lire, avec le jeton de la personne", () => {
     expect(result.isError).toBe(false);
     expect(result.text).toContain("(PDF, 1 page)");
     expect(result.text).toContain("Rapport annuel");
+  });
+
+  /*
+   * Escouade (#1747) : un long PDF se lit en plusieurs fois, par startCharacter, comme dans
+   * Microsoft 365 depuis #1746. Un rapport de 20 pages, environ 81 000 caractères : plus que la
+   * limite d'un appel (19 000), moins que celle d'une pièce jointe (120 000).
+   */
+  describe("Escouade (#1747) : la suite d'un long PDF, par startCharacter", () => {
+    const LONG_PDF = "aaaaaaaa-1747-4747-8747-aaaaaaaaaaaa";
+    const RAPPORT = buildPdf({
+      pages: Array.from({ length: 20 }, (_, page) => ({
+        kind: "text" as const,
+        lines: Array.from({ length: 50 }, (_, line) =>
+          `r${page + 1} l${line + 1} `.padEnd(80, "y"),
+        ),
+      })),
+    });
+    const MARQUE = "(PDF, 20 pages)\n\n";
+    const lire = (startCharacter?: number) =>
+      callTool(
+        alice(),
+        "read_file",
+        {
+          fileId: LONG_PDF,
+          ...(startCharacter === undefined ? {} : { startCharacter }),
+        },
+        ENVIRONMENT,
+      );
+    const corps = (text: string) => {
+      const at = text.indexOf(MARQUE);
+      expect(at).toBeGreaterThan(0);
+      return text.slice(at + MARQUE.length);
+    };
+
+    test("il se lit en entier en plusieurs appels, sans trou ni doublon, et la dernière note dit que tout a été lu", async () => {
+      fake.items.set(LONG_PDF, {
+        id: LONG_PDF,
+        title: "rapport-annuel.pdf",
+        type: "file",
+        content: RAPPORT,
+        mimetype: "application/pdf",
+        readers: ["alice"],
+        editors: ["alice"],
+      });
+      try {
+        const reference = await extractPdfText(RAPPORT, {
+          maxCharacters: MAX_EXTRACTED_CHARACTERS,
+        });
+        if (!reference.ok) throw new Error(reference.reason);
+        expect(reference.value.truncated).toBe(false);
+        const parts: string[] = [];
+        const notes: (string | undefined)[] = [];
+        let start: number | undefined;
+        for (let appels = 0; appels < 20; appels++) {
+          const result = await lire(start);
+          expect(result.isError).toBe(false);
+          // La note est hors du texte, donc hors de l'enveloppe.
+          expect(result.text).not.toContain("startCharacter");
+          const part = corps(result.text);
+          expect(part.length).toBeLessThanOrEqual(19_000);
+          parts.push(part);
+          notes.push(result.note);
+          const suite = /Pour lire la suite : startCharacter (\d+)\.\]$/.exec(
+            result.note ?? "",
+          );
+          if (suite === null) {
+            expect(result.truncated).toBe(false);
+            break;
+          }
+          expect(result.truncated).toBe(true);
+          expect(Number(suite[1])).toBe((start ?? 1) + part.length);
+          start = Number(suite[1]);
+        }
+        expect(parts.length).toBeGreaterThanOrEqual(4);
+        expect(parts.join("")).toBe(reference.value.text);
+        expect(notes[0]).toMatch(
+          /^\[PDF coupé : limite de 19000 caractères par appel atteinte\. Lu dans cet appel : les caractères 1 à \d+ de son texte, qui en compte \d+\. La suite n'a pas été lue dans cet appel\. Pour lire la suite : startCharacter \d+\.\]$/,
+        );
+        expect(notes.at(-1)).toMatch(
+          new RegExp(
+            `^\\[PDF lu à partir du caractère \\d+ de son texte : .* Lu dans cet appel : les caractères \\d+ à ${reference.value.text.length}, le dernier de son texte\\. Tout ce qui suit le caractère \\d+ a été lu\\.\\]$`,
+          ),
+        );
+      } finally {
+        fake.items.delete(LONG_PDF);
+      }
+    });
+
+    test("un départ après la fin d'un PDF court : rien n'est lu, et la note dit sa longueur", async () => {
+      const entier = await callTool(
+        alice(),
+        "read_file",
+        { fileId: ALICE_PDF },
+        ENVIRONMENT,
+      );
+      expect("note" in entier).toBe(false);
+      const marque = "(PDF, 1 page)\n\n";
+      const longueur =
+        entier.text.length - entier.text.indexOf(marque) - marque.length;
+      const result = await callTool(
+        alice(),
+        "read_file",
+        { fileId: ALICE_PDF, startCharacter: longueur + 10 },
+        ENVIRONMENT,
+      );
+      expect(result.isError).toBe(false);
+      expect(result.text).toEndWith("(PDF, 1 page)");
+      expect(result.note).toBe(
+        `[Ce PDF n'a que ${longueur} caractères de texte : rien n'a été lu à partir du caractère ${longueur + 10}.]`,
+      );
+    });
   });
 
   test("le texte lu arrive sans caractère nul, étiquette ni forçage de direction", async () => {

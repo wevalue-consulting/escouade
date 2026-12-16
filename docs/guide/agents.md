@@ -1783,8 +1783,7 @@ Pour un document Word ou OpenDocument, remplacez la page par la partie :
 | Un PDF joint à la conversation | 8 Mo, 300 pages et 120 000 caractères, soit de 30 à 60 pages pleines |
 | Un fichier texte joint, y compris une transcription VTT ou SRT | 1 Mo. 120 000 caractères d'abord, puis la suite en plusieurs fois, d'environ 19 000 caractères chacune, avec reprise à la ligne suivante (au passage suivant pour une transcription) |
 | Un document ou un classeur Word, Excel ou OpenDocument joint | 8 Mo et 120 000 caractères |
-| Un PDF lu dans OneDrive ou SharePoint | 8 Mo, 300 pages et environ 19 000 caractères par lecture. Un long PDF se lit en plusieurs fois, jusqu'à 120 000 caractères, sans répéter ni sauter de texte (#1746) |
-| Un PDF lu dans Fichiers | 8 Mo, 300 pages et environ 19 000 caractères, soit de 5 à 10 pages pleines |
+| Un PDF lu dans OneDrive, SharePoint ou Fichiers | 8 Mo, 300 pages et environ 19 000 caractères par lecture. Un long PDF se lit en plusieurs fois, jusqu'à 120 000 caractères, sans répéter ni sauter de texte (#1746, #1747) |
 | Un fichier texte lu dans OneDrive, SharePoint, Fichiers ou Google Drive | environ 20 000 caractères par lecture, avec reprise à la ligne suivante |
 | Un document lu dans Docs de La Suite | environ 20 000 caractères par lecture. Un document plus long se lit en plusieurs fois, bout à bout, sans répéter ni sauter de texte ; une transcription Visio ou Transcripts, sans répéter ni sauter de passage |
 | Un document ou un classeur Word, Excel ou OpenDocument lu dans OneDrive, SharePoint, Fichiers ou Google Drive | 8 Mo et environ 19 000 caractères par lecture. Un document ou une présentation se lit en plusieurs fois, jusqu'à 120 000 caractères, sans répéter ni sauter de texte ; un classeur aussi, sans plafond |
@@ -1795,16 +1794,14 @@ Pour un document Word ou OpenDocument, remplacez la page par la partie :
 - **Un grand classeur rangé dans OneDrive, SharePoint, Fichiers ou Google Drive** se lit en
   plusieurs fois, chaque valeur à son adresse d'origine (voir « Joindre un classeur Excel ou
   OpenDocument »).
-- **Un long PDF rangé dans OneDrive ou SharePoint** se lit en plusieurs fois (#1746), comme un long
+- **Un long PDF rangé dans OneDrive, SharePoint ou Fichiers** se lit en plusieurs fois (#1746, #1747), comme un long
   document Word : chaque lecture s'arrête vers 19 000 caractères, de préférence à une fin de ligne,
   et le collègue IA sait d'où reprendre, jusqu'à 120 000 caractères, la limite d'une pièce jointe.
   Chaque page garde son numéro (« [Page 12 sur 40] ») ; une page coupée entre deux lectures se
   poursuit au début de la lecture suivante. Demandez-lui de lire le PDF en entier avant d'en faire
   la synthèse.
-- **Un long PDF rangé dans Fichiers**, au-delà d'une dizaine de pages :
-  téléchargez-le, puis joignez-le à la conversation, où il est lu jusqu'à 120 000 caractères. Plus
-  long encore, faites la synthèse en plusieurs fois, sur des extraits enregistrés en PDF : les pages
-  citées sont alors celles de l'extrait.
+- **Un PDF de plus de 120 000 caractères**, rangé ou joint : faites la synthèse en plusieurs fois,
+  sur des extraits enregistrés en PDF. Les pages citées sont alors celles de l'extrait.
 - **Un long document Word ou OpenDocument, ou une longue présentation, rangés dans OneDrive,
   SharePoint, Fichiers ou Google Drive** se lisent en plusieurs fois (#1547), comme s'ils étaient
   joints : chaque lecture s'arrête vers 19 000 caractères, de préférence à une fin de ligne, et le
@@ -3617,8 +3614,9 @@ compte connecté est bien le vôtre.
 
 - **Lire** : il cherche vos fichiers et vos dossiers par leur nom, liste vos fichiers et le contenu
   d'un dossier et lit un fichier texte (texte, Markdown, CSV, JSON) en plusieurs fois. Il reprend
-  à la ligne suivante après environ 20 000 caractères. Il lit un PDF jusqu'à 8 Mo, 300 pages et
-  environ 19 000 caractères (voir « Faire la synthèse d'un document »), ou un document ou un classeur Word, Excel
+  à la ligne suivante après environ 20 000 caractères. Il lit un PDF jusqu'à 8 Mo et 300 pages, par
+  tranches d'environ 19 000 caractères, jusqu'à 120 000 caractères sans répéter ni sauter de texte
+  (#1747, voir « Faire la synthèse d'un document »), ou un document ou un classeur Word, Excel
   ou OpenDocument (#571) jusqu'à 8 Mo et environ 19 000 caractères, sans vous déranger ; il sait où
   il s'est arrêté, et un grand classeur se lit en plusieurs fois (#658), un long document ou une
   longue présentation aussi, jusqu'à 120 000 caractères (#1547). Une présentation PowerPoint

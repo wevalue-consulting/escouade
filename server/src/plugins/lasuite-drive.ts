@@ -4,6 +4,7 @@
 import { createHash } from "node:crypto";
 import {
   ACCEPTED_PDF_MIME,
+  MAX_EXTRACTED_CHARACTERS,
   MAX_OFFICE_BYTES,
   MAX_PDF_BYTES,
   mediaTypeOf,
@@ -36,9 +37,7 @@ import {
   SHEET_START_PROPERTIES,
   sheetStartArgument,
   sheetStartRefusal,
-  TEXT_START_PROPERTIES,
   textStartArgument,
-  textStartRefusal,
 } from "../documents/office-result";
 import {
   claimsToBeLegacyOffice,
@@ -47,9 +46,13 @@ import {
   officeFileRefusal,
 } from "../documents/office-text";
 import {
+  pdfPartResult,
+  TEXT_OR_PDF_START_PROPERTIES,
+  textOrPdfStartRefusal,
+} from "../documents/pdf-part";
+import {
   cleanText,
   extractPdfText,
-  pdfCutNote,
   pdfFileRefusal,
   surUneLigne,
 } from "../documents/pdf-text";
@@ -168,8 +171,10 @@ export const UPLOAD_TYPES: Readonly<Record<string, string>> = Object.freeze({
 });
 
 /**
- * Le texte d'un PDF doit tenir dans un résultat d'outil, avec la place du nom et de la note de coupe,
- * comme pour Microsoft 365.
+ * La part d'un PDF rendue par un appel, pour tenir dans un résultat d'outil avec le nom et la note
+ * des pages sans texte, comme pour Microsoft 365. Escouade (#1747) : ce n'est plus la fin de la
+ * lecture ; le PDF se lit jusqu'à la limite d'une pièce jointe, et la note de coupe dit d'où
+ * reprendre (`pdfPartResult`).
  */
 const PDF_RESULT_CHARACTERS = MAX_RESULT_CHARS - 1_000;
 
@@ -216,7 +221,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "read_file",
     description:
-      "Lit un fichier de Fichiers à partir de son fileId. Rend le nom, le type, la taille et les dates. Lit le texte brut, le Markdown, les CSV, le JSON, les PDF, les documents Word ou OpenDocument, les classeurs Excel ou OpenDocument et les présentations PowerPoint ou OpenDocument. Chaque valeur de classeur porte sa feuille et sa cellule ; une présentation se lit diapositive par diapositive, avec ses notes de l'orateur. Décrit les autres formats, dont les images. Pour un long fichier texte, la note indique la dernière ligne lue et l'appel qui lit la suite. Pour un grand classeur, la note de coupe donne la feuille et la cellule où reprendre, avec startSheet et startCell. Pour un long document ou une longue présentation, elle donne le caractère où reprendre, avec startCharacter.",
+      "Lit un fichier de Fichiers à partir de son fileId. Rend le nom, le type, la taille et les dates. Lit le texte brut, le Markdown, les CSV, le JSON, les PDF, les documents Word ou OpenDocument, les classeurs Excel ou OpenDocument et les présentations PowerPoint ou OpenDocument. Chaque valeur de classeur porte sa feuille et sa cellule ; une présentation se lit diapositive par diapositive, avec ses notes de l'orateur. Décrit les autres formats, dont les images. Pour un long fichier texte, la note indique la dernière ligne lue et l'appel qui lit la suite. Pour un grand classeur, la note de coupe donne la feuille et la cellule où reprendre, avec startSheet et startCell. Pour un long PDF, un long document ou une longue présentation, elle donne le caractère où reprendre, avec startCharacter.",
     inputSchema: {
       type: "object",
       properties: {
@@ -227,7 +232,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
         },
         startLine: START_LINE_SCHEMA,
         ...SHEET_START_PROPERTIES,
-        ...TEXT_START_PROPERTIES,
+        ...TEXT_OR_PDF_START_PROPERTIES,
       },
       required: ["fileId"],
     },
@@ -1472,12 +1477,13 @@ async function appeler(
       )
         return { ...sheetStartRefusal(inline), identifiers };
       // Escouade (#1547) : de même, un caractère de départ sur un fichier qui ne se dit pas document
-      // ni présentation (texte, PDF, classeur).
+      // ni présentation. Escouade (#1747) : ni PDF (un texte, un classeur).
       if (
         askedText.start !== undefined &&
+        !pdf &&
         !(office && claimsToBeOfficeText(mimeType, name))
       )
-        return { ...textStartRefusal(inline), identifiers };
+        return { ...textOrPdfStartRefusal(inline), identifiers };
       if (
         !pdf &&
         !office &&
@@ -1603,8 +1609,14 @@ async function appeler(
       }
       if (bytes === null)
         return { ...refusal(pdfFileRefusal("too-large", inline)), identifiers };
+      /*
+       * Escouade (#1747) : comme Microsoft 365 depuis #1746, le PDF se lit toujours avec la limite
+       * d'une pièce jointe, et la part de l'appel y est découpée à partir de `startCharacter`
+       * (`pdfPartResult`) : la note, hors de l'enveloppe, dit d'où reprendre. Avant, il se lisait
+       * avec la limite d'un appel, et sa suite ne se lisait pas.
+       */
       const extracted = await extractPdfText(bytes, {
-        maxCharacters: PDF_RESULT_CHARACTERS,
+        maxCharacters: MAX_EXTRACTED_CHARACTERS,
         reader: connection.actorId,
       });
       if (!extracted.ok)
@@ -1612,14 +1624,13 @@ async function appeler(
           ...refusal(pdfFileRefusal(extracted.reason, inline)),
           identifiers,
         };
-      const { text: pdfText, pages, truncated } = extracted.value;
-      const note = pdfCutNote(extracted.value, {
-        maxCharacters: PDF_RESULT_CHARACTERS,
-      });
+      const { pages } = extracted.value;
       return {
-        text: `${header}\n(PDF, ${pages} page${pages > 1 ? "s" : ""})\n\n${pdfText}${note ? `\n\n${note}` : ""}`,
-        isError: false,
-        truncated: truncated !== false,
+        ...pdfPartResult(extracted.value, {
+          head: `${header}\n(PDF, ${pages} page${pages > 1 ? "s" : ""})`,
+          from: askedText.start ?? 1,
+          perCall: PDF_RESULT_CHARACTERS,
+        }),
         identifiers,
       };
     }
