@@ -157,6 +157,12 @@ conversation donne accès à ses commandes. Vos messages apparaissent dans une b
 en tête-à-tête comme en groupe. Sur un grand écran, la réponse reste dans une colonne
 d'environ 72 caractères par ligne. Sur téléphone, elle s'adapte à la largeur disponible.
 
+**Retirer une pièce jointe au clavier** (#1712). Chaque pièce jointe au-dessus du champ
+**Message** porte un bouton **Retirer** suivi de son nom. Atteignez-le avec Tab, puis appuyez sur
+Entrée ou Espace : la pièce est retirée, et le focus passe au bouton **Retirer** de la pièce
+suivante, ou de la précédente s'il n'y en a pas après. Après la dernière, il revient dans le champ
+**Message**.
+
 Dans le fil, **Commande réussie** résume un long résultat technique. Choisissez **Détails**
 pour lire la commande et son résultat sans la relancer. Si seule la fin est disponible,
 Escouade vous le signale. Lisez le bilan du collègue IA pour vérifier les documents produits.
