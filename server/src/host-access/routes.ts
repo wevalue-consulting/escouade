@@ -2,8 +2,18 @@ import type { MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import { sameToken } from "../agents/callback-token";
 import type { BotAccessCheck } from "../agents/profile-policy";
-import { type AuditStore, recordAuditEvent } from "../audit";
+import {
+  type AuditEventInput,
+  type AuditStore,
+  recordAuditEvent,
+} from "../audit";
 import type { AppVariables } from "../auth/guards";
+import { reasonWithoutStatement } from "../db/query-failure";
+import {
+  auMieux,
+  refusSansTrace,
+  TraceRefuseeError,
+} from "../trace-obligatoire";
 import { type HostAccessBroker, HostAccessRefusedError } from "./broker";
 import {
   asHostAccessDesktopResult,
@@ -35,27 +45,44 @@ function desktopAuthorized(request: Request, token: string) {
  * A person giving a Bot a folder, taking one away, or stopping folder access, on the trail with the
  * Bot (`bot`, which Activity's Bot column and its Bot filter read) and the folder by the name the
  * Computer page shows it under. Never the folder's path, which the desktop keeps to itself.
+ *
+ * Escouade (#909, quatrième lot) : la règle de #549 (`trace-obligatoire.ts`). Escouade ne monte plus
+ * ces routes depuis #181 (`index.ts` ne construit pas le courtier) ; leur code la suit jusqu'à son
+ * retrait avec le bureau.
+ * - Donner un dossier à un collègue IA ouvre un accès : c'est un changement. L'accord vit chez le
+ *   bureau et dans la mémoire du serveur, hors de toute transaction : sa ligne s'écrit juste après
+ *   lui, et un refus du registre le retire aussitôt, avant que la route réponde 503
+ *   `audit.write_failed`, comme un lien GitHub refusé révoque le jeton qu'il venait de ranger.
+ * - Retirer un dossier, et arrêter l'accès aux dossiers, coupent un accès : ce sont des gestes
+ *   d'arrêt, faits même registre en panne. Leur ligne s'écrit après eux, au mieux
+ *   (`host-access-audit-write-failed`, sans la requête), et la réponse la compte (`notRecorded`).
  */
-async function audit(
-  auditStore: AuditStore | undefined,
-  input: {
-    actorUserId: string;
-    targetId?: string;
-    change: string;
-    bot?: string;
-    folder?: string;
-    folders?: string[];
-  },
-) {
-  if (!auditStore) return;
+function hostAccessEvent(input: {
+  actorUserId: string;
+  targetId?: string;
+  change: string;
+  bot?: string;
+  folder?: string;
+  folders?: string[];
+}): AuditEventInput {
   const { actorUserId, targetId, ...payload } = input;
-  await recordAuditEvent(auditStore, {
+  return {
     eventType: "configuration.changed",
     targetType: "host_access",
     ...(targetId ? { targetId } : {}),
     actorUserId,
     payload,
-  });
+  };
+}
+
+/** A stop gesture's row, au mieux: `notRecorded` when the trail missed it (#522). */
+async function stopGesture(
+  auditStore: AuditStore | undefined,
+  event: AuditEventInput,
+): Promise<{ notRecorded?: number }> {
+  return (await auMieux(auditStore, "host-access-audit-write-failed", event))
+    ? {}
+    : { notRecorded: 1 };
 }
 
 export function createHostAccessRoutes(options: {
@@ -133,20 +160,29 @@ export function createHostAccessRoutes(options: {
       return context.json({ error: NO_DESKTOP_HOST }, 409);
     if (!broker.statusFor(actor.id).connected)
       return context.json({ error: DESKTOP_HOST_OFFLINE }, 409);
+    /*
+     * Escouade (#909, revue de la PR 1671) : le nom du collègue IA se lit dans la base. Lu dans le
+     * `try` plus bas, une panne de la base répondait son message, qui porte la requête et ses valeurs.
+     */
+    let botName: string;
     try {
-      const grant = await broker.requestFolderGrant({
+      botName = (await options.botName?.(botId, actor)) ?? botId;
+    } catch (error) {
+      console.error(
+        JSON.stringify({
+          type: "host-access-bot-name-failed",
+          error: reasonWithoutStatement(error),
+        }),
+      );
+      return context.json({ error: "The folder was not granted." }, 500);
+    }
+    let grant: Awaited<ReturnType<HostAccessBroker["requestFolderGrant"]>>;
+    try {
+      grant = await broker.requestFolderGrant({
         botId,
-        botName: (await options.botName?.(botId, actor)) ?? botId,
+        botName,
         actorId: actor.id,
       });
-      await audit(auditStore, {
-        actorUserId: actor.id,
-        targetId: grant.id,
-        change: "host_folder_granted",
-        bot: botId,
-        folder: grant.displayName,
-      });
-      return context.json({ grant });
     } catch (error) {
       const message =
         error instanceof Error ? error.message : "The folder was not granted.";
@@ -155,6 +191,32 @@ export function createHostAccessRoutes(options: {
         error instanceof HostAccessRefusedError ? 409 : 500,
       );
     }
+    if (auditStore) {
+      const event = hostAccessEvent({
+        actorUserId: actor.id,
+        targetId: grant.id,
+        change: "host_folder_granted",
+        bot: botId,
+        folder: grant.displayName,
+      });
+      try {
+        await recordAuditEvent(auditStore, event);
+      } catch (error) {
+        /*
+         * Escouade (#909) : un changement sans sa trace n'a pas lieu. Le dossier est retiré avant la
+         * réponse. Avant, il restait donné, et la route répondait 500 avec le message de la base, qui
+         * porte la requête et ses valeurs.
+         */
+        broker.revokeGrant(grant.id, actor.id);
+        return (
+          refusSansTrace(
+            context,
+            new TraceRefuseeError(event.eventType, error),
+          ) ?? context.json({ error: "The folder was not granted." }, 500)
+        );
+      }
+    }
+    return context.json({ grant });
   });
 
   routes.delete("/grants/:id", requireUser, async (context) => {
@@ -165,16 +227,9 @@ export function createHostAccessRoutes(options: {
     if (!id.trim()) {
       return context.json({ error: "A grant id is required." }, 400);
     }
+    let grant: ReturnType<HostAccessBroker["revokeGrant"]>;
     try {
-      const grant = broker.revokeGrant(id, actor.id);
-      await audit(auditStore, {
-        actorUserId: actor.id,
-        targetId: id,
-        change: "host_folder_revoked",
-        bot: grant.botId,
-        folder: grant.displayName,
-      });
-      return context.json({ ok: true });
+      grant = broker.revokeGrant(id, actor.id);
     } catch (error) {
       return context.json(
         {
@@ -186,6 +241,21 @@ export function createHostAccessRoutes(options: {
         404,
       );
     }
+    // Escouade (#909) : un geste d'arrêt. Avant, un refus du registre répondait 404, avec le message de
+    // la base, pour un dossier bel et bien retiré.
+    return context.json({
+      ok: true,
+      ...(await stopGesture(
+        auditStore,
+        hostAccessEvent({
+          actorUserId: actor.id,
+          targetId: id,
+          change: "host_folder_revoked",
+          bot: grant.botId,
+          folder: grant.displayName,
+        }),
+      )),
+    });
   });
 
   routes.post("/stop", requireUser, async (context) => {
@@ -196,13 +266,19 @@ export function createHostAccessRoutes(options: {
       .grants.filter((grant) => !grant.revoked);
     broker.stop(actor.id);
     const bots = new Set(open.map((grant) => grant.botId));
-    await audit(auditStore, {
-      actorUserId: actor.id,
-      change: "host_access_stopped",
-      ...(bots.size === 1 ? { bot: [...bots][0] } : {}),
-      folders: open.map((grant) => grant.displayName),
+    // Escouade (#909) : un geste d'arrêt. Avant, un refus du registre répondait 500 pour un accès arrêté.
+    return context.json({
+      ok: true,
+      ...(await stopGesture(
+        auditStore,
+        hostAccessEvent({
+          actorUserId: actor.id,
+          change: "host_access_stopped",
+          ...(bots.size === 1 ? { bot: [...bots][0] } : {}),
+          folders: open.map((grant) => grant.displayName),
+        }),
+      )),
     });
-    return context.json({ ok: true });
   });
 
   return routes;
