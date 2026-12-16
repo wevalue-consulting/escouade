@@ -38,15 +38,15 @@ import {
 import { Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { z } from "zod";
-import { type AuditStore, recordAuditEvent } from "../audit";
+import type { AuditStore } from "../audit";
 import type { AppVariables, AuthenticatedActor } from "../auth/guards";
 import { type SeatAddress, seatHeaders } from "../computer/client";
 import { checkComputerAddress } from "../computer/target";
 import { reasonWithoutStatement } from "../db/query-failure";
-import { reponseSansTrace } from "../trace-obligatoire";
 import { recorderAudit } from "../recorder/connected";
 import type { ReportingConnection } from "../recorder/connections";
 import type { RecorderExtensionDeps } from "../recorder/wiring";
+import { auMieux, reponseSansTrace } from "../trace-obligatoire";
 import {
   personBrowserId,
   personBrowserInstallId,
@@ -288,7 +288,10 @@ export const SENTENCES = {
     return `Your browser isn't answering. If it doesn't come back soon, restart ${productName()}'s server.`;
   },
   notWeb: "Only web addresses open here.",
-  /** The profile is gone, and its row on the trail could not be written. */
+  /**
+   * The profile is gone, and the database refused to end its Recorder connection. Escouade (#909) : a trail that is
+   * down no longer says this, the clear being a stop gesture.
+   */
   get clearedNotFinished() {
     return `Your browser was cleared, but ${productName()} couldn't finish. Clear it again.`;
   },
@@ -1494,6 +1497,13 @@ export function createBrowserRoutes(deps: BrowserRouteDeps) {
    * One that was open opens again at once, fresh, as Open opens it, so the person is back where they were with nothing
    * signed in, its Recorder connected anew. One that does not open again is answered closed: it was cleared, and the page
    * offers to open it.
+   *
+   * Escouade (#909, quatrième lot) : effacer son navigateur est un geste d'arrêt. Il va au bout même registre en panne :
+   * la ligne `computer.browser_cleared` et celle de la connexion qu'il finit s'écrivent au mieux, et chaque réponse
+   * compte celles qui manquent (`notRecorded`). Avant, un refus du registre répondait 500 pour un navigateur bel et bien
+   * effacé, et sa connexion, dont le jeton était dans le profil effacé, n'était pas finie. Registre en panne, la
+   * réouverture, elle, est refusée : connecter un Recorder est un changement (troisième lot). Le navigateur est alors
+   * rendu fermé, et la page propose de l'ouvrir.
    */
   routes.post("/clear", openBudget, deps.requireUser, async (context) => {
     const actor = context.var.actor;
@@ -1518,39 +1528,37 @@ export function createBrowserRoutes(deps: BrowserRouteDeps) {
       return unreachable(error);
     }
     if (answer.status < 200 || answer.status >= 300) return refused(answer);
-    if (deps.auditStore) {
-      try {
-        await recordAuditEvent(deps.auditStore, {
-          eventType: "computer.browser_cleared",
-          targetType: "computer",
-          targetId: computerId,
-          ...(actor.email === DEV_ACTOR_EMAIL ? {} : { actorUserId: actor.id }),
-          payload: {
-            actor: actor.id,
-            reason:
-              "the person cleared their own browser: its cookies, saved passwords, history and site storage",
-          },
-        });
-      } catch (error) {
-        console.error(
-          JSON.stringify({
-            type: "browser-cleared-not-recorded",
-            // A failed query's message carries the values bound to it: never logged.
-            error: reasonWithoutStatement(error),
-          }),
-        );
-        return context.json({ error: SENTENCES.clearedNotFinished }, 500);
-      }
-    }
+    let notRecorded = (await auMieux(
+      deps.auditStore,
+      "computer-audit-write-failed",
+      {
+        eventType: "computer.browser_cleared",
+        targetType: "computer",
+        targetId: computerId,
+        ...(actor.email === DEV_ACTOR_EMAIL ? {} : { actorUserId: actor.id }),
+        payload: {
+          actor: actor.id,
+          reason:
+            "the person cleared their own browser: its cookies, saved passwords, history and site storage",
+        },
+      },
+    ))
+      ? 0
+      : 1;
+    /** What each answer below carries: the rows the trail missed, when it missed any. */
+    const counted = () => (notRecorded > 0 ? { notRecorded } : {});
     try {
       const installId = personBrowserInstallId(computerId);
       for (const connection of await deps.recorder.connections.list(actor.id))
         if (connection.installId === installId)
-          await deps.recorder.connections.revoke(
-            actor.id,
-            connection.id,
-            "cleared",
-          );
+          notRecorded +=
+            (
+              await deps.recorder.connections.revokeCounted(
+                actor.id,
+                connection.id,
+                "cleared",
+              )
+            ).notRecorded ?? 0;
     } catch (error) {
       /*
        * The database refused to end it: it stands, and clearing again ends it. Escouade (#909) : its
@@ -1563,9 +1571,13 @@ export function createBrowserRoutes(deps: BrowserRouteDeps) {
           error: reasonWithoutStatement(error),
         }),
       );
-      return context.json({ error: SENTENCES.clearedNotFinished }, 500);
+      return context.json(
+        { error: SENTENCES.clearedNotFinished, ...counted() },
+        500,
+      );
     }
-    if (!wasOpen) return context.json(await currentState(actor.id));
+    if (!wasOpen)
+      return context.json({ ...(await currentState(actor.id)), ...counted() });
     const opened = await connect(askerOf(context));
     if (!opened.ok) {
       console.warn(
@@ -1574,13 +1586,14 @@ export function createBrowserRoutes(deps: BrowserRouteDeps) {
           status: opened.response.status,
         }),
       );
-      return context.json(await currentState(actor.id));
+      return context.json({ ...(await currentState(actor.id)), ...counted() });
     }
-    return context.json(
-      opened.state
+    return context.json({
+      ...(opened.state
         ? await view(actor.id, opened.state)
-        : await currentState(actor.id),
-    );
+        : await currentState(actor.id)),
+      ...counted(),
+    });
   });
 
   return routes;

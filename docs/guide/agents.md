@@ -1404,23 +1404,38 @@ disponibilités ne sont pas certaines, par exemple quand un agenda ne peut pas �
 invité n'a pas de disponibilités connues, l'étape le dit et nomme ce qui manque : aucun créneau
 n'est proposé. Un agenda qui n'a pas pu être lu est nommé sous les créneaux (#1613).
 
+De même, ouvrez l'étape **Lecture de votre agenda** pour lire les événements que le collègue IA a
+lus, dans l'agenda du service comme dans Outlook, aux heures de votre fuseau horaire. L'étape dit
+la période lue, puis chaque événement : son moment, son objet, son agenda, son lieu, son
+organisateur et ses invités. Elle signale aussi un événement privé, dont elle ne montre aucun
+détail, une occurrence d'une série et son heure d'origine si elle a été déplacée, un événement
+annulé ou provisoire. Un événement d'une journée entière se lit « toute la journée », à sa date,
+quel que soit votre fuseau horaire. Si la liste est coupée, l'étape le dit, et un agenda qui n'a
+pas pu être lu est nommé sous la liste. L'annulation et l'affichage (provisoire, absent…) sont
+en tête de l'événement, et chaque détail est sur sa propre ligne, sous son libellé, un invité par
+ligne : un lieu qui contient « · » ou ressemble à une liste d'invités se lit comme un lieu. Une
+conversation antérieure à cette version montre la réponse de l'agenda telle quelle, en anglais.
+L'étape **Voir vos agendas** liste vos agendas avec ce que le collègue IA peut y faire : lecture
+et écriture, lecture seule, ou disponibilités seules. Une demande mal formée du collègue IA, par
+exemple un agenda que vous n'avez pas, se lit aussi en français (#1614).
+
 Si vous voyez seulement les disponibilités de l'agenda d'un collègue ou d'une salle,
 le collègue IA n'en lit que les heures occupées, jamais l'objet ni les participants.
 Pour qu'il évite aussi ces heures avant d'inscrire une échéance, nommez cet agenda :
 la carte le montre alors sous **Disponibilités aussi consultées**.
 
 Dans le [cas Littoral](relecture-reunion.md), à `02:12`, Maëlle promet de transmettre
-la grille le 16 décembre 2026 **avant midi**. Un rappel à 11 h 30 est un choix
+la grille **demain avant midi**. La transcription jointe ne porte pas de date :
+pour l'essayer, prenez-la comme celle d'une réunion tenue aujourd'hui, et l'échéance
+tombe demain, toujours à venir (#1669). Un rappel à 11 h 30 est un choix
 personnel. Maëlle n'a demandé ni rendez-vous ni invitation. À `01:08`, Idriss
 n'a fixé aucune date.
 
 Pour garder un rappel personnel, si la carte indique un invité, fermez la fenêtre,
 choisissez **Refuser** et confirmez. Demandez dans le même fil « Rappelez-moi la
-remise de la grille le 16 décembre à 11 h 30, heure de Paris, sans invité. »
-Vérifiez la nouvelle proposition avant de l'autoriser. Après le 16 décembre 2026 à
-11 h 30, cette date est passée : la demande est refusée avant la carte, et c'est
-attendu. Demandez alors la même remise à une date à venir, par exemple « demain à
-11 h 30 » (#1669).
+remise de la grille demain à 11 h 30, heure de Paris, sans invité. »
+Vérifiez la nouvelle proposition avant de l'autoriser : la date doit être celle de
+demain.
 
 ### Retrouver les actions après une coupure
 
@@ -3286,6 +3301,11 @@ les plus peuplées de Bretagne, avec la source. »
   demandez-lui d'ajouter un filtre, une région ou une année par exemple. Arrêté par data.gouv.fr, une
   page suivante d'une autre forme ou une erreur avec son code (« data.gouv.fr n'a pas rendu la page 2
   (code 503) ») : un filtre n'y change rien, réessayez plus tard.
+  Quand data.gouv.fr fait le calcul, le minimum ou le maximum d'une colonne de dates ou de texte est
+  rendu tel que data.gouv.fr l'écrit (#1678) : « Maximum de « DATE_EFF » : 2026-01-01 » pour la date
+  la plus récente, « 01003 » pour un code commune (pas « 1 003 »), et par groupe, la plus grande
+  d'abord. Quand Escouade calcule elle-même, elle ne prend que les nombres et dit combien de valeurs
+  non numériques elle a laissées de côté.
   Pour une colonne de texte (un type d'établissement, une région), la description donne quelques
   valeurs lues dans les premières lignes, telles que le tableau les écrit (#1633) : un filtre exact
   se lit à la lettre, et « École » ne retient aucune ligne d'un tableau qui écrit « Ecole ». Un

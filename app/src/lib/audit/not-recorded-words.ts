@@ -28,3 +28,14 @@ export function revocationNotRecorded(): string {
     "The audit log couldn't record this revocation: it did happen, and the server log keeps it.",
   );
 }
+
+/**
+ * Escouade (#909, quatrième lot) : un navigateur effacé, le sien ou celui d'un collègue IA. Effacer est un geste
+ * d'arrêt : il se fait même quand le registre est en panne, et la page le dit à part.
+ */
+export function clearNotRecorded(): string {
+  return t(
+    "Le registre n'a pas pu inscrire cet effacement : il a bien eu lieu, et le journal du serveur le garde.",
+    "The audit log couldn't record this clear: it did happen, and the server log keeps it.",
+  );
+}

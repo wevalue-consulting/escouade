@@ -2873,8 +2873,13 @@ l'accord d'un groupe), rendre l'authentification unique obligatoire, retirer une
 comptes reliés (les lignes que le registre n'a pas pu inscrire sont comptées dans l'alerte de la
 page, comme pour ses connecteurs et ses Recorders), retirer un fournisseur d'identité, délier son
 propre compte relié, déconnecter un Recorder, ou le voir finir avec la connexion de la personne à
-OpenBot (#909). La ligne manquée d'un geste d'arrêt part au journal du serveur, sans la requête ni
-ses valeurs. Quand un tel geste arrive avec d'autres changements, il est fait, et seul le reste est
+OpenBot (#909), effacer son navigateur ou celui d'un collègue IA, arrêter un ordinateur ou le
+remettre à zéro, depuis le collègue IA comme depuis **Administration → Ordinateurs** (#909). La
+ligne manquée d'un geste d'arrêt part au journal du serveur, sans la requête ni ses valeurs. Un
+navigateur effacé, un ordinateur arrêté ou remis à zéro : la réponse compte les lignes manquées
+(`notRecorded`), et un navigateur effacé le dit à la personne, à côté de « Navigateur effacé ». Registre en panne, un navigateur effacé qui était ouvert ne s'ouvre pas de nouveau tout
+seul : connecter son Recorder est un changement. La personne le rouvre quand le registre est
+revenu. Quand un tel geste arrive avec d'autres changements, il est fait, et seul le reste est
 refusé : la personne lit « Le collègue IA est maintenant privé. Le reste du changement n'a pas été
 fait », et l'écran le montre privé. Un lot de permissions décrit en une phrase fait exception : s'il
 ferme et ouvre à la fois, il est enregistré entier ou pas du tout, fermetures comprises, car à

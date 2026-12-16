@@ -1312,10 +1312,14 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
     argument, et `dossierDe` les compare exactement. Une image écrite dans un courriel, un document
     ou un fichier ne se charge plus : l'écran la montre en texte, avec son adresse (#387, voir la
     ligne « Images dans le texte qu'affiche l'interface » de
-    [Ce qui sort du déploiement](#ce-qui-sort-du-déploiement)). Pendant l'affichage d'un résultat,
-    Streamdown complète le Markdown inachevé (`remend`), sans tenir compte des barres obliques :
-    un champ `[x](https://…` sans `)`, en fin de résultat, ne montre plus la suite de sa ligne.
-    Aucun lien n'est fait, et cela existait avant #346.
+    [Ce qui sort du déploiement](#ce-qui-sort-du-déploiement)). Streamdown ne complète le
+    Markdown inachevé (`remend`) que pendant l'arrivée d'un texte (#1674) : un résultat d'outil,
+    qui arrive entier, et une réponse finie, montrée en entier, se lisent tels qu'écrits. Avant,
+    un `[` seul dans la valeur d'un tiers (`Budget [brouillon`) faisait ajouter
+    `](streamdown:incomplete-link)` à la fin du dernier élément affiché, et un champ
+    `[x](https://…` sans `)`, en fin de résultat, ne montrait plus la suite de sa ligne. Le `[`
+    reste désormais un crochet, et un vrai lien reste un lien. Vérifié par
+    `app/tests/crochet-streamdown.test.tsx`.
   - **Grist suit la règle** (#367, point 5). Une ligne d'enregistrement était écrite en JSON sur une
     ligne de liste, lue en Markdown à l'écran : un champ `![x](https://…)` y faisait une image,
     chargée à l'affichage (mesuré par la revue de la PR 366). Le JSON est désormais montré dans une
@@ -3642,8 +3646,8 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   collègue IA, arrêter une remise, annuler un suivi, supprimer un collègue IA ou retirer son jeton
   de rappel, supprimer ou désactiver une routine, rendre privé un collègue IA public (les autres
   personnes perdent le droit de l'utiliser), retirer un lien de messagerie, déconnecter ou révoquer
-  un accès, retirer une application ou une personne (y compris par l'annuaire), arrêter un
-  ordinateur, retirer la confirmation qu'un outil ne fait que lire, ou la voir défaite parce que le
+  un accès, retirer une application ou une personne (y compris par l'annuaire), retirer la
+  confirmation qu'un outil ne fait que lire, ou la voir défaite parce que le
   serveur a changé l'outil (#887), fermer une permission (« non », ou retirer l'accord d'un groupe,
   qui ne fait qu'élargir, #909 ; seule ou dans un lot qui ne fait que fermer), rendre
   l'authentification unique obligatoire (`enterprise.setting_changed`), avec la fin des sessions
@@ -3655,8 +3659,22 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   Recorder (`recorder.revoked`, #909) : le déconnecter depuis les réglages ou depuis le Recorder, la
   fin de la connexion de la personne à OpenBot (elle se déconnecte, ses sessions finissent, elle est
   retirée, l'authentification unique devient obligatoire pour elle), une connexion arrivée au bout
-  de sa durée, l'arrêt d'un enregistrement dans le navigateur d'un collègue IA : le geste est fait
-  et dit fait. Avant le troisième lot de #909, un registre en panne laissait les Recorders
+  de sa durée, l'arrêt d'un enregistrement dans le navigateur d'un collègue IA, effacer son
+  navigateur ou celui d'un collègue IA (`computer.browser_cleared`, #909), arrêter un ordinateur ou
+  le remettre à zéro, depuis le collègue IA comme depuis la liste des ordinateurs
+  (`computer.stopped`, `computer.reset`, #909) : le geste est fait et dit fait. Un navigateur effacé finit la
+  connexion de son Recorder, dont le jeton était dans le profil effacé ; une remise à zéro et un
+  navigateur de collègue IA effacé effacent les captures de ses pages. Avant le quatrième lot de
+  #909, un registre en panne faisait répondre une erreur pour ces gestes déjà faits, laissait la
+  connexion du navigateur effacé, et laissait lisibles les captures des pages connectées d'un
+  ordinateur remis à zéro. Registre en panne, un navigateur effacé qui était ouvert ne s'ouvre pas
+  de nouveau : connecter son Recorder est un changement. Chacun de ces gestes sur l'ordinateur
+  compte ses lignes manquées dans sa réponse (`notRecorded`), et l'écran d'un navigateur effacé le
+  dit à la personne. Le code des dossiers de l'ordinateur d'une personne, qu'Escouade ne sert plus
+  depuis #181 (ses routes ne sont pas montées, voir plus haut), suit la même règle jusqu'à son
+  retrait avec le bureau : y retirer un dossier ou arrêter l'accès aux dossiers sont des gestes
+  d'arrêt, et y donner un dossier un changement, retiré aussitôt si le registre refuse sa ligne.
+  Avant le troisième lot de #909, un registre en panne laissait les Recorders
   enregistrer, et faisait échouer la fin des sessions, le retrait d'une personne et
   l'authentification unique rendue obligatoire ; seule la base qui refuse de finir les connexions
   les arrête encore, avec `recorder.sign_out_failed`. Les lignes manquées d'un retrait de personne,
@@ -3671,7 +3689,7 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   part au journal du serveur (`bot-audit-write-failed`, `follow-up-audit-write-failed`,
   `routine-audit-write-failed`, `delivery-audit-write-failed`, `credential-revoke-not-recorded`,
   `enterprise-audit-failed`, `admin-audit-write-failed`, `identity-audit-write-failed`,
-  `recorder-audit-write-failed`,
+  `recorder-audit-write-failed`, `computer-audit-write-failed`,
   `read-confirmation-withdrawal-not-recorded`, `read-confirmation-undone-not-recorded`, entre
   autres), sans la requête ni aucune de ses valeurs : toutes les lignes d'échec d'écriture au
   registre, et au journal des actions, ne gardent que la plainte de la base, et aucune ne reçoit
