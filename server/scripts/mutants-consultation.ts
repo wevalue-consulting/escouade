@@ -130,7 +130,9 @@ type Mutant = {
     | "registre"
     | "filtre"
     // Escouade (#1584) : la carte de connexion du collègue consulté.
-    | "connexion";
+    | "connexion"
+    // Escouade (#1757) : le fuseau de la personne, porté au tour consulté.
+    | "fuseau";
   file: string;
   from: string;
   to: string;
@@ -1488,6 +1490,23 @@ const MUTANTS: Mutant[] = [
     from: "{consulte ? <ConnexionsDesConsultations steps={steps} /> : null}",
     to: "{null}",
     suites: [CARTE_CONSULTATION],
+  },
+  // Escouade (#1757) : le tour consulté, et le sous-agent, gardent le fuseau de la personne.
+  {
+    name: "le tour consulté perd le fuseau de la personne",
+    group: "fuseau",
+    file: SUBAGENT,
+    from: "          const fuseau = runTimeZone(parentContext?.forwardedProps);\n",
+    to: "          const fuseau: string | undefined = undefined;\n",
+    suites: [CONSULTATION_TESTS],
+  },
+  {
+    name: "le fuseau passe au tour consulté sans être vérifié",
+    group: "fuseau",
+    file: SUBAGENT,
+    from: "          const fuseau = runTimeZone(parentContext?.forwardedProps);\n",
+    to: "          const fuseau = (parentContext?.forwardedProps as Record<string, string> | undefined)?.[PERSON_TIME_ZONE_PROP];\n",
+    suites: [CONSULTATION_TESTS],
   },
 ];
 
