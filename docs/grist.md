@@ -296,8 +296,8 @@ Les personnes qui travaillent dans ces documents y sont ajoutées par l'administ
 l'organisation (**Gérer les membres**).
 
 Le nom d'une organisation (`domain`) compte au moins trois caractères. Dans
-`LASUITE_GRIST_SERVICES`, n'écrivez jamais `o-<nombre>` : Grist le lit comme l'identifiant d'une
-organisation, qui peut être celle d'un autre service
+`LASUITE_GRIST_SERVICES`, écrivez ce nom, jamais `o-<nombre>` : Grist le lit comme l'identifiant
+d'une organisation, qui peut être celle d'un autre service, et le serveur refuse de démarrer
 ([#1682](https://github.com/wevalue-consulting/escouade/issues/1682)). Ne partagez aucun document,
 dossier ni membre entre les organisations de deux services : le compte de service qui le reçoit
 lit alors bien plus que des lignes. Voir
