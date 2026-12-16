@@ -78,7 +78,7 @@ import { appsPage } from "../edition";
 import { entreeFinie, refusDatePassee } from "./agenda-date-passee";
 import { avecArret, delaiOuArret } from "./arret-des-appels";
 import { decalage, murDe } from "./caldav-ics";
-import { delaiAnnonce } from "./delai-annonce";
+import { attendreAvantDeReessayer } from "./delai-annonce";
 import {
   MAX_COMPUTER_FILE_BYTES,
   type SaveFileToComputer,
@@ -783,13 +783,15 @@ async function graph(
      */
     const peutEtreFaite = options.write === true && response.status >= 500;
     /*
-     * #1726 : un 429 dit combien attendre, d'après `Retry-After` (`attenteApres429`). La phrase de
+     * #1726 : un 429 dit combien attendre, d'après `Retry-After` (`attendreAvantDeReessayer`, la
+     * phrase partagée avec Docs et Fichiers depuis #1731). Avant, le refus ne disait que son statut,
+     * et le collègue IA pouvait réessayer aussitôt, ce qui prolonge la limitation. La phrase de
      * Graph n'est pas recopiée : elle n'ajoute rien au statut et au code, et, longue, elle
      * repousserait le délai au-delà des 400 caractères que le registre garde (`mcp.call_failed`).
      */
     const message =
       response.status === 429
-        ? `Microsoft 365 refused this request (${statut}). ${attenteApres429(response)}`
+        ? `Microsoft 365 refused this request (${statut}). ${attendreAvantDeReessayer(response)}`
         : detail && !peutEtreFaite
           ? `Microsoft 365 refused this request (${statut}): ${detail}`
           : `Microsoft 365 refused this request (${statut}).`;
@@ -802,20 +804,6 @@ async function graph(
     };
   }
   return { ok: true, response, signal };
-}
-
-/**
- * #1726 : ce qu'un refus pour cause de débit (429) dit au collègue IA, d'après l'en-tête
- * `Retry-After` de Graph ou de SharePoint : combien attendre, en secondes et borné à une heure
- * (`delaiAnnonce`), et que rien n'a été réessayé. Sans délai lisible, environ une minute, comme pour
- * les données ouvertes. Avant, le refus ne disait que son statut, et le collègue IA pouvait
- * réessayer aussitôt, ce qui prolonge la limitation.
- */
-export function attenteApres429(response: Response): string {
-  const secondes = delaiAnnonce(response);
-  return secondes === undefined
-    ? "Wait about a minute before trying again; nothing was retried."
-    : `Wait ${secondes} s before trying again; nothing was retried.`;
 }
 
 /**
@@ -2226,7 +2214,9 @@ async function appeler(
       if (!response.ok) {
         // #1726 : un 429 de SharePoint dit aussi combien attendre.
         const attente =
-          response.status === 429 ? ` ${attenteApres429(response)}` : "";
+          response.status === 429
+            ? ` ${attendreAvantDeReessayer(response)}`
+            : "";
         return {
           ...failure(
             `The file could not be downloaded (${response.status}).${attente}`,

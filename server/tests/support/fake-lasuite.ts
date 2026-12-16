@@ -161,6 +161,12 @@ export function startFakeLaSuite(input: {
   let redirectEverythingTo: string | null = null;
   /** Quand une réponse est posée, chaque requête à Docs la reçoit : un JSON de `size` caractères. */
   let answerEverythingWith: { status: number; size: number } | null = null;
+  /**
+   * #1731 : quand une limite est posée, chaque requête d'une personne connue reçoit un 429, comme le
+   * `Throttled` de Django REST Framework : son corps, et `Retry-After` quand la valeur n'est pas
+   * `null` (DRF y met des secondes ; le test peut y mettre une date HTTP ou une valeur illisible).
+   */
+  let throttledWith: { retryAfter: string | null } | null = null;
 
   const accessTokens = new Map<string, string>();
   const refreshTokens = new Map<string, string>();
@@ -312,6 +318,22 @@ export function startFakeLaSuite(input: {
         });
       }
 
+      if (throttledWith) {
+        return new Response(
+          JSON.stringify({
+            detail: "Request was throttled. Expected available in 30 seconds.",
+          }),
+          {
+            status: 429,
+            headers: {
+              "content-type": "application/json",
+              ...(throttledWith.retryAfter === null
+                ? {}
+                : { "retry-after": throttledWith.retryAfter }),
+            },
+          },
+        );
+      }
       const rest = url.pathname.slice(API.length);
       const segments = rest.split("/").filter(Boolean);
       const canRead = (document: FakeDocument) =>
@@ -833,6 +855,10 @@ export function startFakeLaSuite(input: {
     },
     answerEverythingWith(answer: { status: number; size: number } | null) {
       answerEverythingWith = answer;
+    },
+    /** #1731 : chaque requête reçoit un 429 avec cet en-tête `Retry-After`, ou `null` pour l'arrêter. */
+    throttleEverything(answer: { retryAfter: string | null } | null) {
+      throttledWith = answer;
     },
     stop() {
       docs.stop(true);

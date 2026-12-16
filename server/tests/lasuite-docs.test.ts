@@ -1465,7 +1465,7 @@ describe("#1046 · Docs indisponible", () => {
     for (const [status, debut] of [
       [400, "Docs refused this request (400)"],
       [403, "Docs refused this request (403)"],
-      [429, "Docs is limiting requests right now."],
+      [429, "Docs is limiting requests right now (429)."],
     ] as const) {
       const result = await repondu(status, { detail: "Non." }, () =>
         callTool(alice(), "list_recent_documents", {}, ENVIRONMENT),
