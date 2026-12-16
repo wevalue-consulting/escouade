@@ -5397,8 +5397,10 @@ Ce qu'il faut savoir :
   lignes fausses (« 8 333,00 » au-dessus de 50 000, « 2 390 000,00 » en dessous) : `query_table` et
   `count_table` le refusent avant tout appel des lignes, et disent au collègue IA ce qui reste
   possible. Un tri sur une colonne de nombres écrits en texte rend ses lignes, et dit qu'elles
-  viennent dans l'ordre des caractères. Le type se lit dans le profil du fichier, une requête de
-  plus ; une colonne d'un format reconnu (année, code postal, code commune…) ou un profil illisible
+  viennent dans l'ordre des caractères. Le minimum ou le maximum de `count_table` sur une telle
+  colonne n'est pas demandé à data.gouv.fr, qui le prendrait dans l'ordre des caractères (« 91 000,00 »
+  au lieu de « 2 390 000,00 ») : Escouade lit les lignes, sous les bornes des calculs, et le dit
+  (#1739). Le type se lit dans le profil du fichier, une requête de plus ; une colonne d'un format reconnu (année, code postal, code commune…) ou un profil illisible
   ne changent rien.
 - **La référence** de chaque résultat (« Source : « Titre », Producteur, Licence, mis à jour le … —
   lien ») est écrite par l'application à partir de la fiche du jeu, jamais par le modèle. Le lien mène

@@ -62,6 +62,9 @@
  * lignes, par query_table comme par count_table ; une colonne d'un format reconnu ou de nombres, un
  * texte comparé à un texte et un profil illisible partent comme avant ; un tri sur des nombres écrits
  * en texte le dit, un tri sur des noms non, et le profil n'est lu que pour une comparaison ou un tri.
+ * Le minimum et le maximum de count_table sur des nombres écrits en texte sont calculés par Escouade,
+ * sur les valeurs lues comme des nombres, et le résultat le dit (#1739) ; une colonne de noms et un
+ * profil illisible gardent le calcul de data.gouv.fr, et compter ne lit pas le profil.
  *
  * Puis une longue réponse d'API (#1753) : call_open_api dit, avant le texte coupé, la taille de la
  * réponse entière, le nombre d'éléments d'une liste, et pour un objet ses champs simples de premier
@@ -1162,16 +1165,16 @@ const MUTANTS: Mutant[] = [
     name: "query_table laisse partir la comparaison lettre à lettre (#1738)",
     group: "application",
     file: OUTILS,
-    from: "  const refus = refusDeComparaison(f, lus, profil);\n  if (refus) return refus;\n",
-    to: "",
+    from: "  if (refus) return refus;\n  const triEnTexte",
+    to: "  const triEnTexte",
     suites: [APPLICATION],
   },
   {
     name: "count_table compte avec la comparaison lettre à lettre (#1738)",
     group: "application",
     file: OUTILS,
-    from: "      await colonnesEnTexte(hotes, rid, arret),\n    );\n    if (refus) return refus;\n",
-    to: "      await colonnesEnTexte(hotes, rid, arret),\n    );\n",
+    from: "  if (refus) return refus;\n  // Escouade (#1739)",
+    to: "  // Escouade (#1739)",
     suites: [APPLICATION],
   },
   {
@@ -1204,6 +1207,54 @@ const MUTANTS: Mutant[] = [
     file: OUTILS,
     from: "    tri || comparaisonsAUnNombre(lus).length\n",
     to: "    true\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "le maximum d'un montant écrit en texte reste celui des caractères (#1739)",
+    group: "application",
+    file: OUTILS,
+    from: "  let parDataGouv = !nombresEnTexte;\n",
+    to: "  let parDataGouv = true;\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "le profil n'est pas lu pour un minimum ou un maximum (#1739)",
+    group: "application",
+    file: OUTILS,
+    from: "    comparaisonsAUnNombre(lus).length || extreme\n",
+    to: "    comparaisonsAUnNombre(lus).length\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "le profil est lu pour compter (#1739)",
+    group: "application",
+    file: OUTILS,
+    from: "    comparaisonsAUnNombre(lus).length || extreme\n",
+    to: "    true\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "le minimum d'un montant écrit en texte reste celui des caractères (#1739)",
+    group: "application",
+    file: OUTILS,
+    from: '  const extreme = (calcul === "min" || calcul === "max") && Boolean(cible);\n',
+    to: '  const extreme = calcul === "max" && Boolean(cible);\n',
+    suites: [APPLICATION],
+  },
+  {
+    name: "une colonne de noms perd le maximum de data.gouv.fr (#1739)",
+    group: "application",
+    file: OUTILS,
+    from: "    profil?.texte.get(cible)?.nombres === true;\n",
+    to: "    profil?.texte.has(cible) === true;\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "un maximum lu comme des nombres ne dit pas pourquoi (#1739)",
+    group: "application",
+    file: OUTILS,
+    from: ' Escouade les a lues comme des nombres.` : ""}',
+    to: '` : ""}',
     suites: [APPLICATION],
   },
   {
