@@ -3635,11 +3635,16 @@ Installez Grist et créez une organisation par service, chacune avec son propre 
 y compris les personnes sans service. Un service sans organisation propre a alors accès à la
 commune. Voir [Créer les organisations et les comptes](../grist.md#lorganisation-réservée-à-escouade-et-son-compte-dédié).
 
-Grist refuse un nom d'organisation de moins de trois caractères. Aucun réglage ne réserve encore un
-tableau à deux services seulement sans droit implicite : l'organisation commune s'ouvre à tous, un
-« service de partage » déclaré ouvre plus que le tableau, et Escouade refuse un document partagé
-dans Grist depuis l'organisation d'un autre service. Ne partagez rien dans Grist
-entre les organisations des services. La cartographie et le périmètre proposé, à valider, sont dans
+Grist refuse un nom d'organisation de moins de trois caractères. N'écrivez jamais un nom
+`o-<nombre>` : Grist le lit comme l'identifiant d'une organisation, peut-être celle d'un autre
+service, et Escouade ne le refuse pas encore
+([#1682](https://github.com/wevalue-consulting/escouade/issues/1682)).
+
+Aucun réglage ne réserve encore un tableau à deux services seulement sans droit implicite :
+l'organisation commune s'ouvre à tous, un « service de partage » déclaré ouvre plus que le tableau,
+et Escouade refuse un document partagé dans Grist depuis l'organisation d'un autre service. Ne
+partagez rien dans Grist entre les organisations des services. La cartographie et le périmètre
+proposé, à valider, sont dans
 [Un tableau commun à deux services](rssi.md#un-tableau-commun-à-deux-services).
 
 1. **Le réseau**, quand Grist tourne sur la même machine qu'Escouade : le serveur d'Escouade rejoint

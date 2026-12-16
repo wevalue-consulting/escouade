@@ -295,6 +295,13 @@ curl -fsS -H "Authorization: Bearer <clé du compte>" "$GRIST/api/orgs"
 Les personnes qui travaillent dans ces documents y sont ajoutées par l'administrateur, depuis
 l'organisation (**Gérer les membres**).
 
+Donnez à chaque organisation un nom d'au moins trois caractères, jamais `o-<nombre>`, que Grist lit
+comme l'identifiant d'une autre organisation
+([#1682](https://github.com/wevalue-consulting/escouade/issues/1682)). Ne partagez aucun document,
+dossier ni membre entre les organisations de deux services : le compte de service qui le reçoit
+lit alors bien plus que des lignes. Voir
+[Un tableau commun à deux services](guide/rssi.md#un-tableau-commun-à-deux-services).
+
 ### Retrait des droits pendant une écriture
 
 La boîte et la décision vérifient l'accès de la personne et du fil à l'organisation

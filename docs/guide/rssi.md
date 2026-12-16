@@ -2565,22 +2565,23 @@ ressources humaines et C du juridique, le service qui ne doit rien voir.
 
 **Ce qu'Escouade permet aujourd'hui.**
 
-- **Une organisation sert un seul service.** Deux services ne peuvent déclarer ni la même
-  organisation ni la même clé : le serveur refuse de démarrer
+- **Une organisation sert un seul service.** Deux services ne peuvent déclarer ni le même nom
+  d'organisation ni la même clé : le serveur refuse de démarrer
   (`server/tests/grist-services-config.test.ts`), avec « Donnez à chaque service et à
   l'organisation commune une organisation Grist et une clé distinctes. »
-  (`server/src/plugins/grist-config.ts`, relevé sur le banc).
+  (`server/src/plugins/grist-config.ts`, relevé sur le banc). Le contrôle compare les noms, pas
+  les organisations : limite 8 plus bas.
 - **L'organisation commune s'ouvre à tous** : à toute personne admise aux outils, de tout service
   et sans service (`gristForServices`, `server/tests/grist-services.test.ts`). Sur le banc, C et
   une personne sans service en lisent les lignes. Ce n'est pas un partage entre deux services.
-- **Un partage fait dans Grist n'atteint pas Escouade.** Le connecteur ne cherche un document que
-  dans l'inventaire des organisations des services de la personne et de l'organisation commune,
-  chacune lue avec sa propre clé. B reçoit « Ce document n'est pas dans l'espace Grist d'Escouade.
-  Rien n'a été lu ni écrit. N'utilise que les documents que donne list_documents. » En mode
-  services, aucune requête ne part vers le document. Le banc l'a relevé, pour B comme pour C, sur
-  un document partagé, un dossier partagé, un document public et un document d'un site personnel,
-  et pour B sur un document ajouté ensuite au dossier partagé. En mode historique, Escouade lit la
-  fiche du document pour comparer son organisation, puis refuse de même
+- **Un partage fait dans Grist n'atteint pas Escouade.** En mode services, le connecteur ne cherche
+  un document que dans l'inventaire des organisations des services de la personne et de
+  l'organisation commune, chacune lue avec sa propre clé. B reçoit « Ce document n'est pas dans
+  l'espace Grist d'Escouade. Rien n'a été lu ni écrit. N'utilise que les documents que donne
+  list_documents. » Aucune requête ne part vers le document. Le banc l'a relevé,
+  pour B comme pour C, sur un document partagé, un dossier partagé, un document public et un
+  document d'un site personnel, et pour B sur un document ajouté ensuite au dossier partagé. En mode
+  historique, Escouade lit la fiche du document pour comparer son organisation, puis refuse de même
   (`server/tests/grist.test.ts`, documents public et partagé).
 - **Cinq outils seulement** : `list_documents`, `list_tables`, `read_records`, `add_records` et
   `update_records`. Aucun ne lit l'historique, les pièces jointes, les membres, le document entier
@@ -2620,8 +2621,9 @@ table privée de A. L'organisation dédiée, lue avec sa clé.
 | Document entier, CSV, SQL | Lus | 403 (CSV de la table privée : 404) | Document entier lu ; CSV et SQL non relevés | Aucun outil |
 | Autre document de l'organisation de A | 403 | 403 | 403 | Refus |
 
-Avec la clé de C, chaque opération sur ces documents répond 403, et sa liste d'organisations ne
-montre que la sienne.
+Avec la clé de C, chaque opération sur ces documents répond 403, règle d'accès posée ou non. Sa
+liste d'organisations ne montre que la sienne, et en plus un site personnel dans l'installation
+ordinaire.
 
 **Limites constatées.**
 
@@ -2657,7 +2659,13 @@ montre que la sienne.
    characters »). L'exemple de [Brancher Grist](administrateurs.md#brancher-grist) écrit donc
    `ressources-humaines`, pas `rh`. La configuration d'Escouade accepte encore un tel nom :
    l'erreur ne paraît qu'à la création de l'organisation dans Grist.
-8. **Non essayé** : les personnes qui se connectent à Grist par OIDC, une autre version que 1.7.23,
+8. **Deux noms pour une même organisation**
+   ([#1682](https://github.com/wevalue-consulting/escouade/issues/1682)). Grist lit `o-<id>` comme l'organisation qui porte cet identifiant, et la configuration
+   d'Escouade accepte ce nom. Sur le banc, le service des ressources humaines a été déclaré sur
+   `o-3`, l'identifiant de l'organisation des finances, avec sa propre clé, et le serveur a
+   démarré. Le compte des ressources humaines était lecteur des finances : B a lu le budget des
+   finances. N'écrivez jamais un nom `o-<nombre>` dans `LASUITE_GRIST_SERVICES`.
+9. **Non essayé** : les personnes qui se connectent à Grist par OIDC, une autre version que 1.7.23,
    l'instance cible, les webhooks et `REQUEST`, le retrait d'un service (dernier critère de #1054),
    les cartes de validation et le registre. Les webhooks et `REQUEST` sont coupés en dur dans la
    composition d'Escouade ; d'après la source de Grist 1.7.23, ils sont aussi fermés par défaut dans
@@ -2682,7 +2690,7 @@ une source, hors du produit (spec 17, non-objectifs).
 3. **Dans Escouade, la liste des services habilités, déclarée.** Deux voies :
    - **sans code, dès aujourd'hui, et non proposée** : déclarer un « service de partage » dans
      `OPENBOT_SERVICES`, par exemple « Finances et RH », avec l'organisation dédiée. L'administrateur
-     y inscrit les personnes des deux services. Le banc le confirme : A et B lisent le tableau, C ne
+     y inscrit les personnes des deux services, ou l'annuaire avec SCIM. Le banc le confirme : A et B lisent le tableau, C ne
      le voit pas. Mais c'est un service comme un autre. Ce que l'administrateur lui affecte (une
      application, une collection, un serveur ajouté par adresse) s'ouvre à ses membres. Un groupe de
      ce service peut réunir des personnes des finances et des ressources humaines. Rien ne le relie
@@ -2691,7 +2699,7 @@ une source, hors du produit (spec 17, non-objectifs).
    - **proposée** : une entrée de `LASUITE_GRIST_SERVICES` qui nomme l'organisation dédiée, sa
      variable de clé et la liste des services habilités. Elle serait relue à chaque appel avec les
      services de la personne : appartenir à l'un d'eux suffit, et quitter ce service retire l'accès
-     sans autre geste. Elle demande du code (les critères suivants de #1054). Elle revoit aussi la
+     par Escouade sans autre geste. Un droit donné dans Grist à une personne se retire dans Grist. Elle demande du code (les critères suivants de #1054). Elle revoit aussi la
      spec 17 sur deux points : la question 9, qui réserve le partage à une organisation commune
      ouverte à tous, et la garantie G1, qui borne une clé à un service de la personne. Il faut donc
      une décision dans `docs/decisions.md`.
