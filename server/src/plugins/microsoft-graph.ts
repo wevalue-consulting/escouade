@@ -1385,7 +1385,40 @@ export async function readBeforeApproval(
       : toolName === "create_event"
         ? champsSansEchappement(args, ["subject", "location", "body"])
         : null;
+  // #1710 : chaque invité une fois sur la carte, comme dans la requête à Graph.
+  // Seulement une liste valide : une adresse fautive est refusée à sa place dans la liste du modèle.
+  const invites =
+    toolName === "create_event" &&
+    Array.isArray(args.attendees) &&
+    addresses(args.attendees, "attendees").ok
+      ? inviteesUneFois(args.attendees)
+      : null;
+  if (invites && invites.length !== (args.attendees as unknown[]).length)
+    return { args: { ...(ecrits ?? args), attendees: invites } };
   return ecrits ? { args: ecrits } : null;
+}
+
+/**
+ * Escouade (#1710) : une liste d'invités où chaque adresse ne vient qu'une fois, sous sa première
+ * graphie. Deux adresses sont la même quand elles ne diffèrent que par les majuscules ou les espaces
+ * autour : Exchange ne distingue pas les majuscules d'une adresse. Le collègue IA recopie ses invités
+ * d'une transcription, d'un courriel ou de `list_events`, et la même personne pouvait y venir deux
+ * fois : la carte la montrait deux fois, Graph la recevait deux fois, et le résultat la comptait deux
+ * fois. Seules les majuscules ASCII sont ramenées aux minuscules : `toLowerCase()` replierait le
+ * signe kelvin (U+212A), ohm (U+2126) ou angström (U+212B) sur une lettre ASCII, et fusionnerait
+ * deux adresses différentes. La partie locale d'une adresse peut, selon la RFC 5321 (§ 2.4),
+ * distinguer les majuscules ; Exchange ne le fait pas, et la carte montre la liste qui partira.
+ * N'est appelée que sur une liste qu'`addresses()` accepte.
+ */
+function inviteesUneFois<T>(list: readonly T[]): T[] {
+  const vues = new Set<string>();
+  return list.filter((entry) => {
+    if (typeof entry !== "string") return true;
+    const cle = entry.trim().replace(/[A-Z]/g, (c) => c.toLowerCase());
+    if (vues.has(cle)) return false;
+    vues.add(cle);
+    return true;
+  });
 }
 
 /** Les outils qui écrivent : une fois partie, leur requête va à son terme (#379). */
@@ -1769,6 +1802,8 @@ async function appeler(
     if (!span.ok) return failure(span.message);
     const people = addresses(args.attendees, "attendees");
     if (!people.ok) return failure(people.message);
+    // #1710 : chaque invité une fois, même si l'appel n'est pas passé par la carte.
+    people.list = inviteesUneFois(people.list);
     const teams = args.teams === true;
     const result = await graph(connection, "POST", "/me/events", {
       body: {

@@ -3778,7 +3778,9 @@ demander votre accord, y compris dans une tâche programmée. Voir le
   Avant chaque création, la carte **Créer un événement sur Microsoft 365** vous demande
   votre accord. Vérifiez l'objet et les adresses des invités. **Outlook envoie l'invitation dès la
   création de l'événement.** Si la carte indique **Invités** puis **Aucun**, Outlook ajoute seulement
-  l'événement à votre agenda.
+  l'événement à votre agenda. Une adresse que le collègue IA a écrite deux fois, même avec d'autres
+  majuscules, n'apparaît qu'une fois sur la carte, sous sa première forme : chaque invité ne reçoit
+  qu'une invitation.
 
   **Si le réseau se coupe**, vérifiez votre agenda au retour de la connexion. Un accord
   déjà transmis a pu créer le rendez-vous et envoyer les invitations. Si l'événement existe,
