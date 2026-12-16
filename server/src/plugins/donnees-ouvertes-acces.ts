@@ -25,6 +25,7 @@
  * data.gouv.fr reçoit comme n'importe quel visiteur de son API publique.
  */
 import { delaiOuArret } from "./arret-des-appels";
+import { delaiAnnonce } from "./delai-annonce";
 
 /** La variable qui choisit les hôtes des essais. Toute autre valeur que `demo` : la production. */
 export const ENVIRONNEMENT_VARIABLE = "DONNEES_OUVERTES_ENVIRONNEMENT";
@@ -235,17 +236,8 @@ function estUnTypeRefuse(texte: string | null): boolean {
   }
 }
 
-/** Le délai annoncé par un 429, en secondes, s'il se lit. */
-export function delaiAnnonce(response: Response): number | undefined {
-  const valeur = response.headers.get("retry-after");
-  if (!valeur) return undefined;
-  const secondes = Number(valeur);
-  if (Number.isFinite(secondes) && secondes >= 0)
-    return Math.min(Math.ceil(secondes), 3_600);
-  const date = Date.parse(valeur);
-  if (Number.isNaN(date)) return undefined;
-  return Math.min(Math.max(Math.ceil((date - Date.now()) / 1_000), 0), 3_600);
-}
+/** Le délai annoncé par un 429, en secondes, s'il se lit (#1726 : partagé avec Microsoft 365). */
+export { delaiAnnonce };
 
 /** Un échec de lecture. */
 type Echec = Extract<Lecture, { ok: false }>;

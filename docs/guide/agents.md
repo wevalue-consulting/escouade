@@ -3764,6 +3764,10 @@ demander votre accord, y compris dans une tâche programmée. Voir le
   l'enregistrement, le brouillon a peut-être été enregistré quand même. Le collègue IA ne le
   refait pas : il vous demande de regarder d'abord dans vos Brouillons Outlook (#1706). Un refus de
   Microsoft 365 (droits, trop de demandes, connexion expirée) n'enregistre rien.
+  Quand Microsoft 365 refuse parce qu'il reçoit trop de demandes, il indique combien de temps
+  attendre : le collègue IA reçoit ce délai, en secondes et une heure au plus, et ne réessaie pas
+  avant. Si Microsoft 365 n'indique pas de délai lisible, il attend environ une minute. Cela vaut
+  pour les courriels, l'agenda et les fichiers, téléchargement compris (#1726).
 - **Agenda**. Le collègue IA lit votre agenda et propose des créneaux libres pour vous et vos
   collègues. Si Microsoft 365 refuse l’accès à la liste de vos rendez-vous ou si sa lecture
   dépasse 30 secondes, les créneaux restent à vérifier. Pour organiser votre semaine, le
