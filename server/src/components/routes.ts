@@ -11,6 +11,7 @@ import type { AuditEventInput, AuditInitiator, AuditStore } from "../audit";
 import { DEPLOYMENT_INITIATOR, recordAuditEvent } from "../audit";
 import type { AppVariables } from "../auth/guards";
 import { requireAdmin } from "../auth/guards";
+import { classeDeLEchec } from "../db/query-failure";
 import { currentEdition } from "../edition";
 import {
   auMieux,
@@ -514,10 +515,14 @@ export function createComponentRoutes(
       // A function that threw is not a refusal and must not read as one: nothing was forbidden, the
       // read failed. Recorded as its own thing so a broken query is not filed as a policy event.
       // Escouade (#909) : rien n'est rendu, sa ligne au mieux ; la réponse reste un 502.
+      // Escouade (#909, septième lot) : la classe de l'échec et son code, jamais son texte. Le
+      // message d'un échec de requête porte la requête et ses valeurs, et la plainte de la base peut
+      // citer la valeur refusée ; `audit_events` est en ajout seul (`classeDeLEchec`).
       await auMieuxPour(context, "component.function_failed", name, {
         bot: agentId,
         function: functionName,
-        failure: error instanceof Error ? error.message : "The read failed.",
+        failure: "The read failed.",
+        ...classeDeLEchec(error),
       });
       return context.json(
         { allowed: true, error: "That data could not be read." },

@@ -64,6 +64,20 @@
  *   reste un refus, dans un tour sans navigateur aussi, une lecture échouée reste un 502, une lecture
  *   réussie ne rend pas ses données sans sa ligne, et ce refus du registre ne s'inscrit pas comme une
  *   lecture échouée.
+ * - **mots de passe** (#909, septième lot) : une demande de connexion, enregistrer un identifiant et
+ *   donner un accord sont des changements, écrits avec leur trace sur leur transaction ; un refus du
+ *   registre rend la réservation de l'accord et répond 503 (la connexion faite, la phrase le dit) ;
+ *   retirer un accord, supprimer un identifiant, annuler une demande, suspendre un accord sont des
+ *   gestes d'arrêt, leurs lignes manquées comptées ; une connexion faite et un échec sur l'ordinateur
+ *   sont des constats, au mieux.
+ * - **catalogue, liaison, réinitialisation, sorties** (#909, septième lot) : installer ou mettre à
+ *   jour une fiche, refusé par le registre, répond 503 ; les arrivées s'écrivent sur la transaction
+ *   de l'installation. Le code de liaison d'une messagerie, et la vérification par SMS, se dépensent
+ *   dans la transaction du lien, et un refus du registre les laisse valables. La réinitialisation
+ *   supprime les conversations dans la transaction de sa trace, puis purge leurs sous-fils. Les
+ *   sorties du registre n'entendent une ligne d'une transaction qu'après sa validation, jamais si
+ *   elle (ou son point de sauvegarde) est défaite. Une lecture échouée d'un composant ne laisse au
+ *   registre que sa classe et son code, et le Banc d'essai répond 409 à une publication refusée.
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-trace-obligatoire.ts        # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-trace-obligatoire.ts 1 4    # seulement ces numéros
@@ -101,6 +115,10 @@ const COFFRE_TESTS = "server/tests/credentials.test.ts";
 const CONSIGNES_ROUTES = "server/tests/settings-instructions-routes.test.ts";
 const COMPOSANTS =
   "server/tests/trace-obligatoire-composants.integration.test.ts";
+const MOTS_DE_PASSE =
+  "server/tests/trace-obligatoire-mots-de-passe.integration.test.ts";
+const CAS_NOMMES =
+  "server/tests/trace-obligatoire-cas-nommes.integration.test.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
 const NEEDS_DATABASE = new Set([
@@ -115,6 +133,8 @@ const NEEDS_DATABASE = new Set([
   CLES,
   COFFRE_TESTS,
   COMPOSANTS,
+  MOTS_DE_PASSE,
+  CAS_NOMMES,
 ]);
 
 // Les fichiers mutés.
@@ -164,6 +184,17 @@ const ROUTES_DES_COMPOSANTS = "server/src/components/routes.ts";
 const BANC_D_ESSAI = "server/src/components/sandboxed.ts";
 const ROUTES_DU_BANC_D_ESSAI = "server/src/components/sandboxed-routes.ts";
 const SANS_NAVIGATEUR = "server/src/components/headless.ts";
+const MAGASIN_DES_MOTS_DE_PASSE = "server/src/passwords/store.ts";
+const MOTS_DE_PASSE_SERVICE = "server/src/passwords/service.ts";
+const ROUTES_DES_MOTS_DE_PASSE = "server/src/passwords/routes.ts";
+const ROUTES_DU_CATALOGUE = "server/src/catalogue/routes.ts";
+const INSTALLATION = "server/src/catalogue/installation.ts";
+const MISE_A_JOUR = "server/src/catalogue/mise-a-jour.ts";
+const LIENS_DE_MESSAGERIE = "server/src/delivery/store.ts";
+const ROUTES_DES_LIENS = "server/src/delivery/routes.ts";
+const REGISTRE = "server/src/audit.ts";
+const APRES_VALIDATION = "server/src/db/apres-validation.ts";
+const ECHECS_DE_REQUETE = "server/src/db/query-failure.ts";
 
 /** Le passage qui écrit au journal une ligne manquée, dans les deux fichiers de routes. */
 const AU_MIEUX =
@@ -1571,6 +1602,270 @@ const MUTANTS: Mutant[] = [
     file: SANS_NAVIGATEUR,
     from: "              targetId: spec.name,\n              error: reasonWithoutStatement(error),",
     to: "              targetId: spec.name,\n              error: String(error),",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "une demande de connexion n'écrit pas sa trace",
+    group: "mots de passe",
+    file: MAGASIN_DES_MOTS_DE_PASSE,
+    from: "        // Escouade (#909) : la ligne en dernier, sur la transaction de la demande.\n        await inscrire?.(transaction, record);\n",
+    to: "",
+    suites: [MOTS_DE_PASSE],
+  },
+  {
+    name: "enregistrer un identifiant n'écrit pas sa trace",
+    group: "mots de passe",
+    file: MAGASIN_DES_MOTS_DE_PASSE,
+    from: "        // Escouade (#909) : la ligne en dernier, sur la transaction de l'enregistrement.\n        await inscrire?.(transaction, row);\n",
+    to: "",
+    suites: [MOTS_DE_PASSE],
+  },
+  {
+    name: "donner un accord n'écrit pas sa trace",
+    group: "mots de passe",
+    file: MAGASIN_DES_MOTS_DE_PASSE,
+    from: "        // Escouade (#909) : la ligne en dernier, sur la transaction de l'accord.\n        await inscrire?.(transaction, confirmed);\n",
+    to: "",
+    suites: [MOTS_DE_PASSE],
+  },
+  {
+    name: "une demande refusée par le registre garde la réservation de l'accord",
+    group: "mots de passe",
+    file: MOTS_DE_PASSE_SERVICE,
+    from: '        if (decision && "use" in decision)\n          await store.releaseGrant(input.ownerUserId, decision.use.id);\n        throw error;',
+    to: "        throw error;",
+    suites: [MOTS_DE_PASSE],
+  },
+  {
+    name: "un accord refusé par le registre répond 409, comme une autre erreur",
+    group: "mots de passe",
+    file: MOTS_DE_PASSE_SERVICE,
+    from: "      if (error instanceof TraceRefuseeError) {\n        journaliserLeRefus(error);\n        throw new SignInRefusedError(\n          \"You are signed in, but the Bot wasn't",
+    to: "      if (error instanceof RangeError) {\n        journaliserLeRefus(error);\n        throw new SignInRefusedError(\n          \"You are signed in, but the Bot wasn't",
+    suites: [MOTS_DE_PASSE],
+  },
+  {
+    name: "un identifiant refusé par le registre répond 409, comme une autre erreur",
+    group: "mots de passe",
+    file: MOTS_DE_PASSE_SERVICE,
+    from: "        throw new SignInRefusedError(whenFailed.unrecorded, 503);",
+    to: "        throw new SignInRefusedError(whenFailed.failed, 409);",
+    suites: [MOTS_DE_PASSE],
+  },
+  {
+    name: "une demande refusée par le registre répond 500",
+    group: "mots de passe",
+    file: ROUTES_DES_MOTS_DE_PASSE,
+    from: "    const sansTrace = refusSansTrace(context, error);\n    if (sansTrace) return sansTrace;\n",
+    to: "",
+    suites: [MOTS_DE_PASSE],
+  },
+  {
+    name: "retirer un accord attend le registre",
+    group: "mots de passe",
+    file: MOTS_DE_PASSE_SERVICE,
+    from: '      const recorded = await audit(\n        "password.grant_removed",',
+    to: '      const recorded = await (async (...a: Parameters<typeof evenement>) => {\n        await auditStore?.insert(evenement(...a));\n        return true;\n      })(\n        "password.grant_removed",',
+    suites: [MOTS_DE_PASSE],
+  },
+  {
+    name: "la ligne manquée d'un accord retiré n'est pas comptée",
+    group: "mots de passe",
+    file: MOTS_DE_PASSE_SERVICE,
+    from: "      return { deleted: true, ...(recorded ? {} : { notRecorded: 1 }) };",
+    to: "      return { deleted: true };",
+    suites: [MOTS_DE_PASSE],
+  },
+  {
+    name: "supprimer un identifiant attend le registre",
+    group: "mots de passe",
+    file: MOTS_DE_PASSE_SERVICE,
+    from: '        !(await audit("password.deleted", actor, "password", id, {',
+    to: '        !(await (async (...a: Parameters<typeof evenement>) => {\n          await auditStore?.insert(evenement(...a));\n          return true;\n        })("password.deleted", actor, "password", id, {',
+    suites: [MOTS_DE_PASSE],
+  },
+  {
+    name: "les lignes manquées d'un identifiant supprimé ne sont pas comptées",
+    group: "mots de passe",
+    file: MOTS_DE_PASSE_SERVICE,
+    from: "      return { deleted: true, ...(notRecorded > 0 ? { notRecorded } : {}) };",
+    to: "      return { deleted: true };",
+    suites: [MOTS_DE_PASSE],
+  },
+  {
+    name: "annuler une demande attend le registre",
+    group: "mots de passe",
+    file: MOTS_DE_PASSE_SERVICE,
+    from: '      const recorded = await audit(\n        "computer.sign_in_cancelled",',
+    to: '      const recorded = await (async (...a: Parameters<typeof evenement>) => {\n        await auditStore?.insert(evenement(...a));\n        return true;\n      })(\n        "computer.sign_in_cancelled",',
+    suites: [MOTS_DE_PASSE],
+  },
+  {
+    name: "la ligne manquée d'une annulation n'est pas comptée",
+    group: "mots de passe",
+    file: MOTS_DE_PASSE_SERVICE,
+    from: "      return { ...(await view(done)), ...(recorded ? {} : { notRecorded: 1 }) };",
+    to: "      return view(done);",
+    suites: [MOTS_DE_PASSE],
+  },
+  {
+    name: "suspendre un accord attend le registre",
+    group: "mots de passe",
+    file: MOTS_DE_PASSE_SERVICE,
+    from: '    await audit("password.grant_suspended", actor, "password", grant.id, {',
+    to: '    await (async (...a: Parameters<typeof evenement>) => {\n      await auditStore?.insert(evenement(...a));\n      return true;\n    })("password.grant_suspended", actor, "password", grant.id, {',
+    suites: [MOTS_DE_PASSE],
+  },
+  {
+    name: "une connexion faite attend le registre",
+    group: "mots de passe",
+    file: MOTS_DE_PASSE_SERVICE,
+    from: '    await audit("computer.sign_in_completed", actor, "computer", done.botId, {\n      bot: done.botId,\n      request: id,\n      site: done.origin,\n      method,\n',
+    to: '    await (async (...a: Parameters<typeof evenement>) => {\n      await auditStore?.insert(evenement(...a));\n      return true;\n    })("computer.sign_in_completed", actor, "computer", done.botId, {\n      bot: done.botId,\n      request: id,\n      site: done.origin,\n      method,\n',
+    suites: [MOTS_DE_PASSE],
+  },
+  {
+    name: "un identifiant que le site ne prend pas répond 500 registre en panne",
+    group: "mots de passe",
+    file: MOTS_DE_PASSE_SERVICE,
+    from: '      await audit("computer.sign_in_failed", actor, "computer", claimed.botId, {\n        bot: claimed.botId,\n        request: id,\n        site: claimed.origin,\n        method,\n        step: "login",',
+    to: '      await (async (...a: Parameters<typeof evenement>) => {\n        await auditStore?.insert(evenement(...a));\n        return true;\n      })("computer.sign_in_failed", actor, "computer", claimed.botId, {\n        bot: claimed.botId,\n        request: id,\n        site: claimed.origin,\n        method,\n        step: "login",',
+    suites: [MOTS_DE_PASSE],
+  },
+  {
+    name: "installer ou mettre à jour une fiche, refusé par le registre, répond 500",
+    group: "catalogue",
+    file: ROUTES_DU_CATALOGUE,
+    from: "  const sansTrace = refusSansTrace(context, error);\n  if (sansTrace) return sansTrace;\n",
+    to: "",
+    suites: [CAS_NOMMES],
+  },
+  {
+    name: "les arrivées du catalogue s'écrivent hors de la transaction de l'installation",
+    group: "catalogue",
+    file: INSTALLATION,
+    from: "    await inscriptions(\n      createAuditStore(transaction as unknown as Database),\n",
+    to: "    await inscriptions(\n      { insert: (event) => createAuditStore(database).insert(event) },\n",
+    suites: [CAS_NOMMES],
+  },
+  {
+    name: "la mise à jour d'une fiche n'écrit pas sa trace",
+    group: "catalogue",
+    file: MISE_A_JOUR,
+    from: "        [...journal].map(([agentId, note]) => {",
+    to: "        [...journal].slice(0, 0).map(([agentId, note]) => {",
+    suites: [CAS_NOMMES],
+  },
+  {
+    name: "le lien ne dépense pas son code",
+    group: "liaison",
+    file: LIENS_DE_MESSAGERIE,
+    from: "        if (code) {\n          const [depense] = await tx",
+    to: "        if (code && false) {\n          const [depense] = await tx",
+    suites: [CAS_NOMMES],
+  },
+  {
+    name: "le code d'une messagerie se dépense avant le lien, et un refus le perd",
+    group: "liaison",
+    file: OPENTAG,
+    from: "    await deps.store.bind(\n      {\n        ...scope,\n        transport: sender.transport,",
+    to: "    await deps.store.consumeChallenge(code, challenge.ownerUserId);\n    await deps.store.bind(\n      {\n        ...scope,\n        transport: sender.transport,",
+    suites: [CAS_NOMMES],
+  },
+  {
+    name: "un lien refusé par le registre dit de créer un nouveau code",
+    group: "liaison",
+    file: OPENTAG,
+    from: "Your link code still works: send it again in a moment.",
+    to: "Create a new link code and try again later.",
+    suites: [CAS_NOMMES],
+  },
+  {
+    name: "la vérification par SMS se dépense avant le lien",
+    group: "liaison",
+    file: ROUTES_DES_LIENS,
+    from: "     * ne le reprend pas : la personne recommence la vérification depuis le début.\n     */\n    return c.json(",
+    to: "     * ne le reprend pas : la personne recommence la vérification depuis le début.\n     */\n    await deps.store.consumeChallenge(challenge.id, c.var.actor.id);\n    return c.json(",
+    suites: [CAS_NOMMES],
+  },
+  {
+    name: "la réinitialisation compte des conversations qu'elle ne supprime pas",
+    group: "réinitialisation",
+    file: REINITIALISER,
+    from: "          if (await softDeleteChannel(transaction, actor, channelId))\n            removed.push(channelId);",
+    to: "          removed.push(channelId);",
+    suites: [CAS_NOMMES],
+  },
+  {
+    name: "la réinitialisation ne purge pas les sous-fils de ses conversations",
+    group: "réinitialisation",
+    file: REINITIALISER,
+    from: "        await afterDeleted?.(channelId).catch((error: unknown) =>",
+    to: "        await Promise.resolve().catch((error: unknown) =>",
+    suites: [CAS_NOMMES],
+  },
+  {
+    name: "une ligne d'une transaction est entendue à son écriture",
+    group: "sorties du registre",
+    file: REGISTRE,
+    from: "      if (!apresValidation(database, () => diffuser(entendue)))\n        diffuser(entendue);",
+    to: "      diffuser(entendue);",
+    suites: [CAS_NOMMES],
+  },
+  {
+    name: "une transaction défaite fait entendre ses lignes",
+    group: "sorties du registre",
+    file: APRES_VALIDATION,
+    from: "      suivre(transaction, file);\n      return fn(transaction);",
+    to: "      suivre(transaction, file);\n      return fn(transaction).finally(() => vider(file.splice(0)));",
+    suites: [CAS_NOMMES],
+  },
+  {
+    name: "un point de sauvegarde défait fait entendre ses lignes",
+    group: "sorties du registre",
+    file: APRES_VALIDATION,
+    from: "      suivre(imbriquee, sienne);",
+    to: "      suivre(imbriquee, file);",
+    suites: [CAS_NOMMES],
+  },
+  {
+    name: "un point de sauvegarde n'est pas suivi",
+    group: "sorties du registre",
+    file: APRES_VALIDATION,
+    from: "  const ouvrir = tx.transaction?.bind(tx);\n  if (!ouvrir) return;",
+    to: "  const ouvrir = tx.transaction?.bind(tx);\n  if (ouvrir) return;",
+    suites: [CAS_NOMMES],
+  },
+  {
+    name: "une lecture échouée recopie le texte de l'erreur au registre",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: '        failure: "The read failed.",\n        ...classeDeLEchec(error),',
+    to: '        failure: error instanceof Error ? error.message : "The read failed.",\n        ...classeDeLEchec(error),',
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "une lecture échouée recopie la plainte de la base au registre",
+    group: "composants",
+    file: ROUTES_DES_COMPOSANTS,
+    from: '        failure: "The read failed.",\n        ...classeDeLEchec(error),',
+    to: '        failure: (await import("../db/query-failure")).reasonWithoutStatement(error),\n        ...classeDeLEchec(error),',
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "un échec de requête n'est pas reconnu comme tel",
+    group: "composants",
+    file: ECHECS_DE_REQUETE,
+    from: "  if (isQueryFailure(error)) {\n    const errno",
+    to: "  if (false) {\n    const errno",
+    suites: [COMPOSANTS],
+  },
+  {
+    name: "le Banc d'essai répond 500 à une publication que le magasin refuse",
+    group: "composants",
+    file: ROUTES_DU_BANC_D_ESSAI,
+    from: "      if (error instanceof SandboxedPublicationRefusedError) {\n        return context.json({ error: error.message }, 409);\n      }",
+    to: "",
     suites: [COMPOSANTS],
   },
 ];

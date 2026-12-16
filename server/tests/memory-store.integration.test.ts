@@ -532,7 +532,10 @@ test("a fact the person forgot from one Bot is not formed again by another", asy
 
 test("resetting one Bot leaves another Bot's copy of the same fact", async () => {
   const content = `Reset fact ${randomUUID()}`;
-  const reset = createBotReset({ database, softDeleteChannel: async () => {} });
+  const reset = createBotReset({
+    database,
+    softDeleteChannel: async () => true,
+  });
   try {
     await store.formMemory(owner, { agentId: bot, content, sourceApp: "Docs" });
     const kept = await store.formMemory(owner, {

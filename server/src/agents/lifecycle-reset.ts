@@ -12,6 +12,9 @@
  *
  * Conversations go the way every other deletion of them does, soft, through the channel store, so
  * every open tab is told and the thread survives on the platform as it would for a manual delete.
+ * Escouade (#909, septième lot) : on the reset's own transaction, with everything else it deletes
+ * and its trail row, so `bot.reset` counts only what went with it; the purge of their sub-agent
+ * threads follows the commit.
  * Routines, responsibilities and memory sources are deleted, and their runs and imported memories
  * with them through the foreign keys that already cascade.
  *
@@ -26,7 +29,9 @@
  * never switches back on what they switched off. What they left on comes back on by default.
  */
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import type { AuditTransaction } from "../audit";
 import type { Database } from "../db/client";
+import { reasonWithoutStatement } from "../db/query-failure";
 import {
   approvalRules,
   channelAgents,
@@ -67,14 +72,31 @@ export type BotReset = ReturnType<typeof createBotReset>;
 
 export function createBotReset(options: {
   database: Database;
-  // Whether the channel was still there to delete is the store's business, not the reset's.
-  softDeleteChannel: (actor: AgentActor, channelId: string) => Promise<unknown>;
+  /**
+   * Escouade (#909, septième lot) : la suppression douce d'une conversation, sur la transaction de
+   * la réinitialisation (`supprimerUneConversation`, `channels/routes.ts`). Rend `true` quand elle
+   * l'a supprimée.
+   */
+  softDeleteChannel: (
+    transaction: AuditTransaction,
+    actor: AgentActor,
+    channelId: string,
+  ) => Promise<boolean>;
+  /**
+   * Ce qu'une conversation supprimée demande une fois la transaction validée : la purge des fils de
+   * ses sous-agents (`purgeConversationSubthreads`). Un échec ne défait rien, déjà validé.
+   */
+  afterDeleted?: (channelId: string) => Promise<void>;
 }) {
-  const { database, softDeleteChannel } = options;
+  const { database, softDeleteChannel, afterDeleted } = options;
 
   /** Every live conversation this person is in that has this Bot in it, split by whether it is theirs alone. */
-  async function conversations(ownerUserId: string, agentId: string) {
-    const rows = await database
+  async function conversations(
+    ownerUserId: string,
+    agentId: string,
+    executor: Pick<Database, "select"> = database,
+  ) {
+    const rows = await executor
       .select({
         id: channels.id,
         packageId: channels.packageId,
@@ -236,10 +258,10 @@ export function createBotReset(options: {
      * Delete what `plan` counts, for this person only. Returns what was actually deleted.
      *
      * Escouade (#549) : la trace (`bot.reset`) s'écrit dans la transaction des effacements ; un refus
-     * du registre les défait tous. Les conversations de la personne seule sont supprimées ensuite,
-     * une fois la trace validée : une suppression douce qui passe par le magasin des conversations
-     * (et purge leurs sous-fils), sur sa propre transaction. Avant, elles l'étaient d'abord : une
-     * trace refusée aurait laissé des conversations supprimées sans ligne au registre.
+     * du registre les défait tous. Escouade (#909, septième lot) : les conversations de la personne
+     * seule aussi, supprimées sur cette transaction, si bien que la ligne compte ce qui est fait.
+     * Seule la purge de leurs sous-fils suit la validation, comme pour toute suppression d'une
+     * conversation : une purge qui échoue est signalée au journal, sans rien défaire.
      */
     async execute(
       actor: AgentActor,
@@ -247,11 +269,20 @@ export function createBotReset(options: {
       inscrire?: Inscription<ResetPlan>,
     ): Promise<ResetPlan> {
       const ownerUserId = actor.id;
-      const found = await conversations(ownerUserId, agentId);
+      const removed: string[] = [];
 
       const deleted = await database.transaction(async (transaction) => {
         // The lock defaults adoption takes, so no default is adopted between these reads and the deletes.
         await lockDefaults(transaction, ownerUserId, agentId);
+        /*
+         * Escouade (#909, septième lot) : les conversations de la personne seule, lues et
+         * supprimées sur cette transaction, avant la trace. Avant, elles l'étaient après sa
+         * validation : une suppression qui échouait laissait `bot.reset` en annoncer plus.
+         */
+        const found = await conversations(ownerUserId, agentId, transaction);
+        for (const channelId of found.mine)
+          if (await softDeleteChannel(transaction, actor, channelId))
+            removed.push(channelId);
         const sources = await transaction
           .select({
             id: memorySources.id,
@@ -377,7 +408,7 @@ export function createBotReset(options: {
           .where(standingApprovals(ownerUserId, agentId))
           .returning({ id: approvalRules.id });
         const plan: ResetPlan = {
-          conversations: found.mine.length,
+          conversations: removed.length,
           sharedConversationsKept: found.kept,
           memorySources: sources.length,
           memories: memories.length,
@@ -391,8 +422,16 @@ export function createBotReset(options: {
         await inscrire?.(transaction, plan);
         return plan;
       });
-      for (const channelId of found.mine)
-        await softDeleteChannel(actor, channelId);
+      for (const channelId of removed)
+        await afterDeleted?.(channelId).catch((error: unknown) =>
+          console.error(
+            JSON.stringify({
+              type: "subthread-purge-failed",
+              channelId,
+              error: reasonWithoutStatement(error),
+            }),
+          ),
+        );
       return deleted;
     },
   };

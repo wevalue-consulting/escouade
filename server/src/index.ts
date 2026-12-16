@@ -161,10 +161,15 @@ import { initializeGroupServices } from "./channels/group-service";
 import { createModelChoices } from "./channels/model-choice";
 import { installPdfOcr } from "./channels/pdf-attachments";
 import { createReactions } from "./channels/reactions";
-import { type ChannelStore, createChannelStore } from "./channels/routes";
+import {
+  type ChannelStore,
+  createChannelStore,
+  supprimerUneConversation,
+} from "./channels/routes";
 import { createRunSources } from "./channels/run-source";
 import { createStallGuard } from "./channels/stall-guard";
 import {
+  purgeConversationSubthreads,
   purgingSubthreadsOnDelete,
   subagentGuard,
 } from "./channels/subthreads";
@@ -3696,8 +3701,20 @@ const app = createApp(
       lifecycle: createBotLifecycleStore(database),
       reset: createBotReset({
         database,
-        softDeleteChannel: (actor, channelId) =>
-          channelStore.softDelete(actor, channelId),
+        // Escouade (#909) : sur la transaction de la réinitialisation, la purge après sa validation.
+        softDeleteChannel: (transaction, actor, channelId) =>
+          supprimerUneConversation(
+            transaction,
+            config.services ?? [],
+            actor,
+            channelId,
+          ),
+        afterDeleted: async (channelId) => {
+          await purgeConversationSubthreads(
+            { database, ...(durableRunner ? { memory: durableRunner } : {}) },
+            channelId,
+          );
+        },
       }),
       activity: createActivityStore(database),
       wakeUps: wakeUpStore,

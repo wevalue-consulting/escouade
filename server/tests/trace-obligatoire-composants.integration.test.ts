@@ -928,3 +928,100 @@ describe("emplois d'un composant (choix du pilotage)", () => {
     sansLaRequete(journalDuServeur);
   });
 });
+
+describe("septième lot (#909)", () => {
+  const SENTINELLE = `valeur-d-une-personne-${suffixe}`;
+  const lectureCassee = (erreur: Error): ComponentStore => ({
+    ...componentStore,
+    callFunction: async () => {
+      throw erreur;
+    },
+  });
+  const payloadDeLEchec = async (name: string) => {
+    const [ligne] = await database
+      .select({ payload: auditEvents.payload })
+      .from(auditEvents)
+      .where(
+        and(
+          eq(auditEvents.eventType, "component.function_failed"),
+          eq(auditEvents.targetId, name),
+        ),
+      );
+    return ligne?.payload;
+  };
+  const lire = async (etiquette: string, erreur: Error) => {
+    const name = nom(etiquette);
+    await compile(name);
+    await database.insert(componentFunctions).values({
+      componentName: name,
+      functionName: "botActivity",
+      grantedBy: "test",
+    });
+    const reponse = await appFor(TEMOIN, lectureCassee(erreur))(
+      `/api/components/${name}/call`,
+      "POST",
+      { agentId: BOT, function: "botActivity" },
+    );
+    expect(reponse.status).toBe(502);
+    return payloadDeLEchec(name);
+  };
+
+  test("une requête qui échoue : la ligne garde sa classe et son code SQLSTATE, ni la requête ni ses valeurs", async () => {
+    const payload = await lire(
+      "echec_requete",
+      Object.assign(
+        new Error(
+          `Failed query: select * from people where id = $1\nparams: ${SENTINELLE}`,
+        ),
+        {
+          query: "select * from people where id = $1",
+          params: [SENTINELLE],
+          cause: Object.assign(
+            new Error(`invalid input syntax for type uuid: "${SENTINELLE}"`),
+            { errno: "22P02" },
+          ),
+        },
+      ),
+    );
+    expect(payload).toMatchObject({
+      failure: "The read failed.",
+      errorClass: "QueryFailure",
+      sqlState: "22P02",
+    });
+    expect(JSON.stringify(payload)).not.toContain(SENTINELLE);
+    expect(JSON.stringify(payload)).not.toContain("select");
+  });
+
+  test("une autre erreur : la ligne garde sa classe, jamais son texte", async () => {
+    const payload = await lire(
+      "echec_autre",
+      new TypeError(`lecture cassée pour ${SENTINELLE}`),
+    );
+    expect(payload).toMatchObject({
+      failure: "The read failed.",
+      errorClass: "TypeError",
+    });
+    expect(JSON.stringify(payload)).not.toContain(SENTINELLE);
+  });
+
+  test("publier au Banc d'essai un composant sans description : refusé, 409, et sa phrase", async () => {
+    const slug = `t909g_sans_description_${suffixe}`;
+    const name = `custom_${slug}`;
+    noms.add(name);
+    const enregistre = await appFor(PARTIELLE)("/api/sandboxed", "POST", {
+      slug,
+      title: "Une carte sans description",
+      html: "<p>Bonjour</p>",
+    });
+    expect(enregistre.status).toBe(200);
+    const reponse = await appFor(PARTIELLE)(
+      `/api/sandboxed/${name}/publish`,
+      "POST",
+    );
+    expect(reponse.status).toBe(409);
+    expect(await reponse.json()).toEqual({
+      error: `${name} needs a description before it can be published.`,
+    });
+    expect((await source(name))?.published).toBeFalse();
+  });
+});

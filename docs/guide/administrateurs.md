@@ -2867,7 +2867,12 @@ remplacer reste la seule vivante ; un accès à la messagerie ou à l'agenda pos
 enregistrer ou effacer ses consignes permanentes (#909), et, au **Banc d'essai** ou sur
 **Administration → Composants d'interface**, accorder un composant à un collègue IA, lui donner une
 fonction de données, le publier, enregistrer son brouillon (#909 : la page d'un composant ne dit
-pas encore pourquoi, elle garde l'état d'avant).
+pas encore pourquoi, elle garde l'état d'avant), demander une connexion à un site, enregistrer un
+identifiant ou donner un accord de connexion (#909 : la personne reste connectée, l'identifiant ou
+l'accord n'est pas enregistré, et le formulaire ne le dit pas encore), installer une fiche du
+catalogue ou la mettre à jour (#909 : `503` au lieu de `500`, rien n'est installé). Un code de
+liaison de Slack ou Teams refusé reste valable, et la messagerie répond qu'il marche encore ; une
+vérification par SMS refusée se recommence (#909).
 La personne lit « Ce changement n'a pas été fait : le registre d'audit n'a pas pu l'inscrire.
 Réessayez dans un instant, ou prévenez un administrateur si cela se reproduit. », et le journal du
 serveur porte `changement-refuse-sans-trace`. Un collègue IA qui passe du travail à un autre ne le
@@ -2882,7 +2887,8 @@ propre compte relié, déconnecter un Recorder, ou le voir finir avec la connexi
 OpenBot (#909), effacer son navigateur ou celui d'un collègue IA, arrêter un ordinateur ou le
 remettre à zéro, depuis le collègue IA comme depuis **Administration → Ordinateurs** (#909),
 retirer un composant à un collègue IA, lui retirer une fonction de données, le dépublier, supprimer
-un composant du Banc d'essai (#909). La
+un composant du Banc d'essai (#909), supprimer un identifiant enregistré, retirer ou suspendre un
+accord de connexion, annuler une demande de connexion (#909 : le tour du collègue IA reprend). La
 ligne manquée d'un geste d'arrêt part au journal du serveur, sans la requête ni ses valeurs. Un
 navigateur effacé, un ordinateur arrêté ou remis à zéro : la réponse compte les lignes manquées
 (`notRecorded`), et un navigateur effacé le dit à la personne, à côté de « Navigateur effacé ». Registre en panne, un navigateur effacé qui était ouvert ne s'ouvre pas de nouveau tout
@@ -5820,7 +5826,8 @@ conversation au lieu d'un texte.
   titre, sa description, son HTML, son CSS, son code et le schéma de ses arguments, avec un
   **Aperçu** sur des arguments d'exemple. **Enregistrer le brouillon** ne le montre à personne ;
   **Publier** le propose aux collègues IA. Les composants écrits ici sont listés sous **Enregistrés
-  ici**, d'où on les rouvre ou les supprime.
+  ici**, d'où on les rouvre ou les supprime. Un composant sans description ne se publie pas : le
+  Banc d'essai le dit, et le serveur répond `409` (#909 ; avant, `500`).
 - **Fermés par défaut dans les conversations** (#1041). Un composant du Banc d'essai tourne dans un
   cadre qui charge tout ce que son code demande, et ce code reçoit les arguments que le collègue IA
   écrit : un argument mis dans une adresse (une image, un `fetch`, un lien) fait partir le navigateur
@@ -5842,6 +5849,8 @@ conversation au lieu d'un texte.
   composant du Banc d'essai se fait quand même ; la ligne manquée part au journal du serveur
   (`component-audit-write-failed`). Un composant refusé reste refusé. Une carte qui lit des données
   (le rapport d'activité) dit qu'elles ne sont pas affichées : elles ne partent pas sans leur ligne.
+  Une lecture qui échoue ne laisse au registre que la classe de l'erreur et son code SQLSTATE,
+  jamais son texte (#909).
 
 Les exemples de la galerie sont en français (#197) : un dossier de subvention, des courriers, des
 montants en euros au format français ; l'interface en anglais garde ceux d'origine. Une partie des

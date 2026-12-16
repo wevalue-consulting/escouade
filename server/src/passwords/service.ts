@@ -1,11 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Message } from "@ag-ui/client";
 import { hasOutsideContentBesidesPagesOf } from "../approvals/outside-content";
-import {
-  type AuditInitiator,
-  type AuditStore,
-  recordAuditEvent,
-} from "../audit";
+import type { AuditEventInput, AuditInitiator, AuditStore } from "../audit";
 import type { ActionActor, ComputerGateway } from "../computer/gateway";
 import type { SignInCodeResult, SignInFillResult } from "../computer/schema";
 import {
@@ -13,6 +9,13 @@ import {
   type EnvelopePlace,
   encryptSecret,
 } from "../credentials";
+import {
+  auMieux,
+  type Inscription,
+  inscription,
+  journaliserLeRefus,
+  TraceRefuseeError,
+} from "../trace-obligatoire";
 import {
   GRANT_DAILY_LIMIT,
   GRANT_DAILY_WINDOW_MS,
@@ -304,7 +307,8 @@ export function createSignInService(deps: SignInServiceDependencies) {
     return awaitingCode.get(id)?.username;
   };
 
-  async function audit(
+  /** Une ligne de ce service, telle qu'elle s'écrit au registre. */
+  function evenement(
     eventType:
       | "computer.sign_in_requested"
       | "computer.sign_in_code_requested"
@@ -320,17 +324,41 @@ export function createSignInService(deps: SignInServiceDependencies) {
     targetType: "computer" | "password",
     targetId: string,
     payload: Record<string, unknown>,
-  ) {
-    if (!auditStore) return;
-    await recordAuditEvent(auditStore, {
+  ): AuditEventInput {
+    return {
       eventType,
       targetType,
       targetId,
       initiator: actor.initiator,
       ...(actor.userId ? { actorUserId: actor.userId } : {}),
       payload: { actor: actor.id, ...payload },
-    });
+    };
   }
+
+  /**
+   * Escouade (#909, septième lot) : la ligne d'un geste d'arrêt (retirer un identifiant ou un
+   * accord, suspendre un accord, annuler une demande), ou d'un constat de ce que le site a déjà fait
+   * ou refusé sur l'ordinateur (la connexion faite, le code demandé, l'échec). Écrite après lui, au
+   * mieux : un registre en panne ne l'empêche ni ne le fait répondre une erreur, et la ligne manquée
+   * part au journal du serveur (`password-audit-write-failed`, sans la requête). Rend `false` quand
+   * elle a manqué, pour la compter (`notRecorded`).
+   */
+  async function audit(...args: Parameters<typeof evenement>) {
+    return auMieux(
+      auditStore,
+      "password-audit-write-failed",
+      evenement(...args),
+    );
+  }
+
+  /**
+   * Escouade (#909, septième lot) : la ligne d'un changement qui ouvre (une demande de connexion, un
+   * identifiant enregistré, un accord), écrite en dernier sur la transaction de son magasin. Un
+   * refus du registre la défait et se lève en `TraceRefuseeError`.
+   */
+  const inscrire = <T>(
+    ligne: (resultat: T) => AuditEventInput,
+  ): Inscription<T> => inscription<T>(auditStore, ligne);
 
   /**
    * The request, with an expired one closed on the way past.
@@ -488,22 +516,38 @@ export function createSignInService(deps: SignInServiceDependencies) {
     try {
       const offer = await grantOffer(request);
       if (!offer.ok) return;
-      const { grant, created, wasSuspended } = await store.confirmGrant({
-        ownerUserId: request.ownerUserId,
-        loginId,
-        botId: request.botId,
-        botFingerprint: offer.fingerprint,
-      });
-      await audit("password.grant_added", actor, "password", grant.id, {
-        grant: grant.id,
-        login: loginId,
-        bot: request.botId,
-        site: request.origin,
-        request: request.id,
-        ...(created ? {} : { renewed: true }),
-        ...(wasSuspended ? { restoredFrom: wasSuspended } : {}),
-      });
+      // Escouade (#909, septième lot) : donner l'accord ouvre ; sa ligne sur sa transaction.
+      await store.confirmGrant(
+        {
+          ownerUserId: request.ownerUserId,
+          loginId,
+          botId: request.botId,
+          botFingerprint: offer.fingerprint,
+        },
+        inscrire(({ grant, created, wasSuspended }) =>
+          evenement("password.grant_added", actor, "password", grant.id, {
+            grant: grant.id,
+            login: loginId,
+            bot: request.botId,
+            site: request.origin,
+            request: request.id,
+            ...(created ? {} : { renewed: true }),
+            ...(wasSuspended ? { restoredFrom: wasSuspended } : {}),
+          }),
+        ),
+      );
     } catch (error) {
+      /*
+       * La connexion est faite ; l'accord ne l'est pas, faute de trace. 503, et une phrase qui dit
+       * les deux : le texte commun d'`audit.write_failed` se lirait comme une connexion manquée.
+       */
+      if (error instanceof TraceRefuseeError) {
+        journaliserLeRefus(error);
+        throw new SignInRefusedError(
+          "You are signed in, but the Bot wasn't allowed to sign in without asking, because the audit trail couldn't record it. Tick the box again next time.",
+          503,
+        );
+      }
       console.error(
         JSON.stringify({
           type: "sign-in-grant-save-failed",
@@ -683,25 +727,35 @@ export function createSignInService(deps: SignInServiceDependencies) {
     origin: string,
     username: string,
     password: string,
-    whenFailed: string,
+    whenFailed: { failed: string; unrecorded: string },
   ) {
     try {
-      const saved = await store.saveLogin({
-        ownerUserId: owner,
-        origin,
-        username,
-        encryptedPassword: await encryptSecret(
-          deps.encryptionKey,
-          password,
-          savedLoginPlace(owner, origin, username),
+      // Escouade (#909, septième lot) : enregistrer un identifiant ouvre ; sa ligne sur sa transaction.
+      const saved = await store.saveLogin(
+        {
+          ownerUserId: owner,
+          origin,
+          username,
+          encryptedPassword: await encryptSecret(
+            deps.encryptionKey,
+            password,
+            savedLoginPlace(owner, origin, username),
+          ),
+        },
+        inscrire((row) =>
+          evenement("password.saved", actor, "password", row.id, {
+            site: origin,
+            login: row.id,
+          }),
         ),
-      });
-      await audit("password.saved", actor, "password", saved.id, {
-        site: origin,
-        login: saved.id,
-      });
+      );
       return saved.id;
     } catch (error) {
+      // Le site a pris le mot de passe ; l'identifiant n'est pas enregistré, faute de trace.
+      if (error instanceof TraceRefuseeError) {
+        journaliserLeRefus(error);
+        throw new SignInRefusedError(whenFailed.unrecorded, 503);
+      }
       console.error(
         JSON.stringify({
           type: "password-save-failed",
@@ -709,7 +763,7 @@ export function createSignInService(deps: SignInServiceDependencies) {
           error: error instanceof Error ? error.name : "UnknownError",
         }),
       );
-      throw new SignInRefusedError(whenFailed, 409);
+      throw new SignInRefusedError(whenFailed.failed, 409);
     }
   }
 
@@ -961,7 +1015,12 @@ export function createSignInService(deps: SignInServiceDependencies) {
           waiting.origin,
           credential.username,
           credential.password,
-          "The site accepted the password, but the login could not be saved. Enter the code to finish, then save it again from Passwords.",
+          {
+            failed:
+              "The site accepted the password, but the login could not be saved. Enter the code to finish, then save it again from Passwords.",
+            unrecorded:
+              "The site accepted the password, but the login wasn't saved, because the audit trail couldn't record it. Enter the code to finish, then save it again from Passwords.",
+          },
         );
       // L'accord attend la fin de la connexion, après le code.
       if (extra.grant && savedId) grantAwaitingCode.set(id, savedId);
@@ -1005,7 +1064,12 @@ export function createSignInService(deps: SignInServiceDependencies) {
         claimed.origin,
         credential.username,
         credential.password,
-        "You are signed in, but the login could not be saved. Save it again from Passwords.",
+        {
+          failed:
+            "You are signed in, but the login could not be saved. Save it again from Passwords.",
+          unrecorded:
+            "You are signed in, but the login wasn't saved, because the audit trail couldn't record it. Save it again from Passwords.",
+        },
       );
     if (extra.grant && savedId) await giveGrant(actor, done, savedId);
     return done;
@@ -1088,33 +1152,52 @@ export function createSignInService(deps: SignInServiceDependencies) {
         ))
       )
         decision = { notUsed: "attempt_in_progress", grant: decision.use.id };
-      const request = await store.createRequest({
-        id: randomUUID(),
-        ownerUserId: input.ownerUserId,
-        botId: input.botId,
-        origin,
-        reason: input.reason?.trim().slice(0, 500) || null,
-        threadId: input.threadId ?? null,
-        toolCallId: input.toolCallId ?? null,
-        continuation: input.continuation ?? null,
-        expiresAt: new Date(Date.now() + ttlMs),
-      });
-      await audit(
-        "computer.sign_in_requested",
-        input.actor,
-        "computer",
-        input.botId,
-        {
-          bot: input.botId,
-          request: request.id,
-          site: origin,
-          ...(request.reason ? { reason: request.reason } : {}),
-          ...(decision && "use" in decision ? { grant: decision.use.id } : {}),
-          ...(decision && "notUsed" in decision
-            ? { grant: decision.grant, grantNotUsed: decision.notUsed }
-            : {}),
-        },
-      );
+      /*
+       * Escouade (#909, septième lot) : la demande ouvre, et c'est elle qui permet de remplir un
+       * identifiant par l'accord, sans formulaire ; sa ligne s'écrit sur sa transaction. Un refus du
+       * registre ne laisse aucune demande, rend la réservation de l'accord, et se lève en
+       * `TraceRefuseeError` : la route répond 503, l'outil l'erreur au collègue IA. Rien n'est tapé.
+       */
+      let request: SignInRequestRecord;
+      try {
+        request = await store.createRequest(
+          {
+            id: randomUUID(),
+            ownerUserId: input.ownerUserId,
+            botId: input.botId,
+            origin,
+            reason: input.reason?.trim().slice(0, 500) || null,
+            threadId: input.threadId ?? null,
+            toolCallId: input.toolCallId ?? null,
+            continuation: input.continuation ?? null,
+            expiresAt: new Date(Date.now() + ttlMs),
+          },
+          inscrire((created) =>
+            evenement(
+              "computer.sign_in_requested",
+              input.actor,
+              "computer",
+              input.botId,
+              {
+                bot: input.botId,
+                request: created.id,
+                site: origin,
+                ...(created.reason ? { reason: created.reason } : {}),
+                ...(decision && "use" in decision
+                  ? { grant: decision.use.id }
+                  : {}),
+                ...(decision && "notUsed" in decision
+                  ? { grant: decision.grant, grantNotUsed: decision.notUsed }
+                  : {}),
+              },
+            ),
+          ),
+        );
+      } catch (error) {
+        if (decision && "use" in decision)
+          await store.releaseGrant(input.ownerUserId, decision.use.id);
+        throw error;
+      }
       if (decision && "use" in decision) {
         const done = await signInByGrant(
           request,
@@ -1199,6 +1282,7 @@ export function createSignInService(deps: SignInServiceDependencies) {
         resolvedAt: new Date(),
       });
       if (!done) return false;
+      // Escouade (#909) : un geste d'arrêt, sa ligne au mieux.
       await audit("computer.sign_in_cancelled", actor, "computer", done.botId, {
         bot: done.botId,
         request: id,
@@ -1361,13 +1445,21 @@ export function createSignInService(deps: SignInServiceDependencies) {
           "This sign-in request is no longer open.",
           409,
         );
-      await audit("computer.sign_in_cancelled", actor, "computer", done.botId, {
-        bot: done.botId,
-        request: id,
-        site: done.origin,
-      });
+      // Escouade (#909) : annuler est un geste d'arrêt, fait même registre en panne ; le tour
+      // qui attendait reprend, et la ligne manquée est comptée.
+      const recorded = await audit(
+        "computer.sign_in_cancelled",
+        actor,
+        "computer",
+        done.botId,
+        {
+          bot: done.botId,
+          request: id,
+          site: done.origin,
+        },
+      );
       await resolved(done);
-      return view(done);
+      return { ...(await view(done)), ...(recorded ? {} : { notRecorded: 1 }) };
     },
 
     async logins(owner: string): Promise<{
@@ -1411,19 +1503,31 @@ export function createSignInService(deps: SignInServiceDependencies) {
       const grants = login ? await store.grants(owner, id) : [];
       if (!login || !(await store.deleteLogin(owner, id)))
         throw new SignInRefusedError("There is no such saved login.", 404);
-      await audit("password.deleted", actor, "password", id, {
-        site: login.origin,
-        login: id,
-      });
-      for (const grant of grants)
-        await audit("password.grant_removed", actor, "password", grant.id, {
-          grant: grant.id,
+      /*
+       * Escouade (#909, septième lot) : supprimer un identifiant, et ses accords avec lui, est un
+       * geste d'arrêt, fait même registre en panne. Ses lignes au mieux ; celles qui manquent sont
+       * comptées (`notRecorded`). Avant, la suppression faite, la route répondait 500.
+       */
+      let notRecorded = 0;
+      if (
+        !(await audit("password.deleted", actor, "password", id, {
+          site: login.origin,
           login: id,
-          bot: grant.botId,
-          site: grant.origin,
-          because: "login_deleted",
-        });
-      return { deleted: true };
+        }))
+      )
+        notRecorded += 1;
+      for (const grant of grants)
+        if (
+          !(await audit("password.grant_removed", actor, "password", grant.id, {
+            grant: grant.id,
+            login: id,
+            bot: grant.botId,
+            site: grant.origin,
+            because: "login_deleted",
+          }))
+        )
+          notRecorded += 1;
+      return { deleted: true, ...(notRecorded > 0 ? { notRecorded } : {}) };
     },
 
     /**
@@ -1438,13 +1542,20 @@ export function createSignInService(deps: SignInServiceDependencies) {
           "There is no such sign-in permission.",
           404,
         );
-      await audit("password.grant_removed", actor, "password", grant.id, {
-        grant: grant.id,
-        login: grant.loginId,
-        bot: grant.botId,
-        site: grant.origin,
-      });
-      return { deleted: true };
+      // Escouade (#909, septième lot) : un geste d'arrêt, sa ligne au mieux, comptée si elle manque.
+      const recorded = await audit(
+        "password.grant_removed",
+        actor,
+        "password",
+        grant.id,
+        {
+          grant: grant.id,
+          login: grant.loginId,
+          bot: grant.botId,
+          site: grant.origin,
+        },
+      );
+      return { deleted: true, ...(recorded ? {} : { notRecorded: 1 }) };
     },
   };
 }

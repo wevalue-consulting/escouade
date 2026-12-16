@@ -6,6 +6,7 @@ import { refusSansTrace } from "../trace-obligatoire";
 import {
   SandboxedNameRefusedError,
   SandboxedNotFoundError,
+  SandboxedPublicationRefusedError,
   type SandboxedStore,
 } from "./sandboxed";
 
@@ -177,6 +178,14 @@ export function createSandboxedRoutes(
     } catch (error) {
       if (error instanceof SandboxedNotFoundError) {
         return context.json({ error: error.message }, 404);
+      }
+      /*
+       * Escouade (#909, septième lot) : un refus du magasin (pas de description, pas de code rendu,
+       * pas de ligne de gouvernance) est un refus, 409 avec sa phrase, comme par l'interrupteur
+       * commun (`routes.ts`). Avant, il répondait 500.
+       */
+      if (error instanceof SandboxedPublicationRefusedError) {
+        return context.json({ error: error.message }, 409);
       }
       // Escouade (#909) : la publication défaite faute de trace, les deux moitiés comprises.
       const refus = refusSansTrace(context, error);

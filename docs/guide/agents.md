@@ -2620,6 +2620,12 @@ qu'avec un nom d'utilisateur, et seulement une fois que le site a accepté le mo
 réussie, ou code demandé) : un mot de passe refusé n'est jamais gardé. Le même nom d'utilisateur
 enregistré de nouveau pour le même site remplace l'ancien mot de passe.
 
+Si le registre d'audit est en panne (#909), la connexion se fait quand même, et le collègue IA
+continue ; mais l'identifiant n'est pas enregistré, ni l'accord donné (plus bas). Le serveur le dit
+(« You are signed in, but the login wasn't saved… »), mais le formulaire, qui passe à « Connecté »,
+ne l'affiche pas encore : **Paramètres → Mots de passe** montre ce qui est enregistré. Une nouvelle
+demande de connexion, elle, n'est pas ouverte tant que le registre ne peut pas l'inscrire.
+
 Un identifiant vaut pour un site exact : son adresse sans chemin, avec son protocole et son port.
 Enregistré pour `https://exemple.fr`, il n'est proposé ni sur `http://exemple.fr`, ni sur
 `https://compte.exemple.fr`, ni sur un autre site.
@@ -2670,6 +2676,9 @@ redemander », sa dernière utilisation, et, quand il est suspendu, « accord su
 la raison. Un collègue IA supprimé apparaît comme « Un collègue IA supprimé ». **Retirer** retire
 l'accord tout de suite, sans autre question : la prochaine connexion de ce collègue IA à ce site
 passera par le formulaire.
+
+Supprimer un identifiant, retirer un accord ou annuler une demande se fait même quand le registre
+d'audit est en panne (#909) : ce sont des gestes qui arrêtent un accès, et ils ne l'attendent pas.
 
 **Retirer un accord, ou supprimer un identifiant, ne déconnecte pas le collègue IA du site** : sa
 session reste dans son navigateur jusqu'à ce que le site y mette fin. L'écran le dit sous les
