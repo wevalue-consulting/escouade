@@ -1819,6 +1819,13 @@ Pour un document Word ou OpenDocument, remplacez la page par la partie :
   la dernière ligne lue et comment reprendre à la suivante. Si une seule ligne dépasse la limite,
   il n'en lit que le début et reçoit un avertissement. Vérifiez cette ligne dans le fichier avant
   de reprendre un montant dans votre synthèse.
+- **Une transcription SRT ou WebVTT rangée dans Fichiers** (`.srt`, `.vtt`) se lit comme un long
+  fichier texte, ligne à ligne, quel que soit le type que Fichiers lui donne (#1748). Quand le
+  passage lu porte des lignes de repères, Escouade précise au collègue IA, à chaque lecture, que
+  ces repères sont des temps écoulés depuis le début de l'enregistrement, et non des heures de la
+  journée, comme pour une transcription jointe. Lue dans Fichiers, elle n'a ni **Préparer le
+  compte rendu**, ni **Relire**, ni le signalement des passages manquants : pour eux, téléchargez-la
+  et joignez-la à la conversation.
 - **Un fichier texte qui n'est pas en UTF-8**, rangé dans OneDrive, SharePoint, Fichiers ou Google
   Drive (#654) ou joint à la conversation (#742), comme un export en Windows-1252 (« ANSI ») de
   certains logiciels, est lu en Windows-1252, avec ses accents : le collègue IA reçoit une note qui
