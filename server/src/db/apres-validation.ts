@@ -19,6 +19,11 @@
  *
  * Une écriture hors transaction, ou sur une transaction qu'une base non suivie a ouverte, n'attend
  * rien : son rappel se fait tout de suite, comme avant.
+ *
+ * LA LIMITE (revue de la PR 1702). La file suit l'objet sur lequel on écrit, pas l'état de la
+ * connexion : une ligne écrite sur la transaction externe pendant qu'un de ses points de sauvegarde
+ * est ouvert est défaite avec ce point de sauvegarde, mais reste dans la file externe, et part à la
+ * validation. Aucun code ne le fait : dans un point de sauvegarde, on écrit sur son objet à lui.
  */
 import { reasonWithoutStatement } from "./query-failure";
 

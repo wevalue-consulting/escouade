@@ -2867,15 +2867,17 @@ remplacer reste la seule vivante ; un accès à la messagerie ou à l'agenda pos
 enregistrer ou effacer ses consignes permanentes (#909), et, au **Banc d'essai** ou sur
 **Administration → Composants d'interface**, accorder un composant à un collègue IA, lui donner une
 fonction de données, le publier, enregistrer son brouillon (#909 : la page d'un composant ne dit
-pas encore pourquoi, elle garde l'état d'avant), demander une connexion à un site, enregistrer un
-identifiant ou donner un accord de connexion (#909 : la personne reste connectée, l'identifiant ou
-l'accord n'est pas enregistré, et le formulaire ne le dit pas encore), installer une fiche du
-catalogue ou la mettre à jour (#909 : `503` au lieu de `500`, rien n'est installé). Un code de
-liaison de Slack ou Teams refusé reste valable, et la messagerie répond qu'il marche encore ; une
-vérification par SMS refusée se recommence (#909).
+pas encore pourquoi, elle garde l'état d'avant), demander une connexion à un site (#909),
+installer une fiche du catalogue ou la mettre à jour (#909 : rien n'est installé).
 La personne lit « Ce changement n'a pas été fait : le registre d'audit n'a pas pu l'inscrire.
 Réessayez dans un instant, ou prévenez un administrateur si cela se reproduit. », et le journal du
-serveur porte `changement-refuse-sans-trace`. Un collègue IA qui passe du travail à un autre ne le
+serveur porte `changement-refuse-sans-trace`. Une fiche du catalogue qui pose des règles d'équipe
+n'est pas installée non plus, mais l'écran reçoit encore une erreur ordinaire (`500`). Après une
+connexion faite à un site, enregistrer l'identifiant ou donner l'accord de connexion attend aussi
+le registre (#909) : la personne reste connectée, et l'identifiant ou l'accord n'est pas
+enregistré ; la réponse a sa propre phrase, que le formulaire n'affiche pas encore. Un code de
+liaison de Slack ou Teams refusé reste valable, et la messagerie répond qu'il marche encore ; une
+vérification par SMS refusée se recommence (#909). Un collègue IA qui passe du travail à un autre ne le
 passe pas : il lit que rien n'est parti, et dans un groupe une ligne de la conversation le dit. Les
 gestes d'arrêt se font quand même : mettre en pause ou supprimer un collègue IA, le rendre privé,
 désactiver ou supprimer une routine (aussi quand un collègue IA la désactive en la modifiant),
@@ -2887,8 +2889,9 @@ propre compte relié, déconnecter un Recorder, ou le voir finir avec la connexi
 OpenBot (#909), effacer son navigateur ou celui d'un collègue IA, arrêter un ordinateur ou le
 remettre à zéro, depuis le collègue IA comme depuis **Administration → Ordinateurs** (#909),
 retirer un composant à un collègue IA, lui retirer une fonction de données, le dépublier, supprimer
-un composant du Banc d'essai (#909), supprimer un identifiant enregistré, retirer ou suspendre un
-accord de connexion, annuler une demande de connexion (#909 : le tour du collègue IA reprend). La
+un composant du Banc d'essai (#909), supprimer un identifiant enregistré, retirer un accord de
+connexion, annuler une demande de connexion (#909 : le tour du collègue IA reprend), et la
+suspension d'un accord dont le collègue IA a changé (#909). La
 ligne manquée d'un geste d'arrêt part au journal du serveur, sans la requête ni ses valeurs. Un
 navigateur effacé, un ordinateur arrêté ou remis à zéro : la réponse compte les lignes manquées
 (`notRecorded`), et un navigateur effacé le dit à la personne, à côté de « Navigateur effacé ». Registre en panne, un navigateur effacé qui était ouvert ne s'ouvre pas de nouveau tout

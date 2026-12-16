@@ -73,8 +73,9 @@
  * - **catalogue, liaison, réinitialisation, sorties** (#909, septième lot) : installer ou mettre à
  *   jour une fiche, refusé par le registre, répond 503 ; les arrivées s'écrivent sur la transaction
  *   de l'installation. Le code de liaison d'une messagerie, et la vérification par SMS, se dépensent
- *   dans la transaction du lien, et un refus du registre les laisse valables. La réinitialisation
- *   supprime les conversations dans la transaction de sa trace, puis purge leurs sous-fils. Les
+ *   dans la transaction du lien, et un refus du registre les laisse valables (un autre refus dépense
+ *   le code, comme avant). La réinitialisation supprime les conversations dans la transaction de sa
+ *   trace, sauf celles en lecture seule, ne compte que celles-là, puis purge leurs sous-fils. Les
  *   sorties du registre n'entendent une ligne d'une transaction qu'après sa validation, jamais si
  *   elle (ou son point de sauvegarde) est défaite. Une lecture échouée d'un composant ne laisse au
  *   registre que sa classe et son code, et le Banc d'essai répond 409 à une publication refusée.
@@ -195,6 +196,7 @@ const ROUTES_DES_LIENS = "server/src/delivery/routes.ts";
 const REGISTRE = "server/src/audit.ts";
 const APRES_VALIDATION = "server/src/db/apres-validation.ts";
 const ECHECS_DE_REQUETE = "server/src/db/query-failure.ts";
+const ROUTES_DES_CONVERSATIONS = "server/src/channels/routes.ts";
 
 /** Le passage qui écrit au journal une ligne manquée, dans les deux fichiers de routes. */
 const AU_MIEUX =
@@ -1867,6 +1869,30 @@ const MUTANTS: Mutant[] = [
     from: "      if (error instanceof SandboxedPublicationRefusedError) {\n        return context.json({ error: error.message }, 409);\n      }",
     to: "",
     suites: [COMPOSANTS],
+  },
+  {
+    name: "la réinitialisation compte toutes les conversations trouvées, supprimées ou non",
+    group: "réinitialisation",
+    file: REINITIALISER,
+    from: "          if (await softDeleteChannel(transaction, actor, channelId))\n            removed.push(channelId);",
+    to: "          await softDeleteChannel(transaction, actor, channelId);\n          removed.push(channelId);",
+    suites: [CAS_NOMMES],
+  },
+  {
+    name: "une conversation en lecture seule fait échouer la réinitialisation",
+    group: "réinitialisation",
+    file: ROUTES_DES_CONVERSATIONS,
+    from: "    if (error instanceof GroupRefusedError) return false;\n    throw error;",
+    to: "    throw error;",
+    suites: [CAS_NOMMES],
+  },
+  {
+    name: "un lien refusé pour une autre raison que le registre ne dépense pas le code",
+    group: "liaison",
+    file: OPENTAG,
+    from: "      await deps.store.consumeChallenge(code, challenge.ownerUserId);\n      return { text: error.message };",
+    to: "      return { text: error.message };",
+    suites: [CAS_NOMMES],
   },
 ];
 

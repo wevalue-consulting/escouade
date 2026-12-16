@@ -44,7 +44,7 @@ import { createCatalogueAdmin } from "../src/catalogue/mise-a-jour";
 import { catalogueRoutes } from "../src/catalogue/routes";
 import {
   createChannelStore,
-  supprimerUneConversation,
+  supprimerPourLaReinitialisation,
 } from "../src/channels/routes";
 import { createThreadIdentity } from "../src/channels/thread-identity";
 import { createDatabase } from "../src/db/client";
@@ -80,6 +80,8 @@ const FONCTION = `test909h_registre_${suffixe}`;
 const SECRET = "s".repeat(48);
 const FICHE = `essai-909h-${suffixe}`;
 const REFUS_DU_CODE = "Ce code ne vaut plus (test #909).";
+/** Le service déclaré pour la réinitialisation ; un ancien groupe d'un autre service est en lecture seule. */
+const SERVICE = `service-909h-${suffixe}`;
 
 const personne = (id: string) => ({
   id,
@@ -317,8 +319,12 @@ describe("le code de liaison d'une messagerie (#909)", () => {
     expect(liens).toEqual([]);
   });
 
-  test("registre en panne, par Slack : la réponse dit que le code marche encore", async () => {
-    const { scope, code } = await codeDeLiaison(PANNE);
+  /** Le message `link <code>` envoyé par Slack, par l'utilisateur Slack `utilisateur` ; la réponse. */
+  async function parSlack(
+    scope: { ownerUserId: string; channelId: string; threadId: string },
+    code: string,
+    utilisateur: string,
+  ) {
     const routes = createDeliveryWebhookRoutes({
       router: {} as never,
       store: deliveryStore,
@@ -345,7 +351,7 @@ describe("le code de liaison d'une messagerie (#909)", () => {
             {
               description: "openbot.sender",
               value: JSON.stringify({
-                user: `slack:T${suffixe}:U${randomUUID().slice(0, 8)}`,
+                user: `slack:T${suffixe}:${utilisateur}`,
                 event: "Ev909",
                 conversation: { id: "D0123456789", kind: "im" },
               }),
@@ -358,14 +364,33 @@ describe("le code de liaison d'une messagerie (#909)", () => {
       }),
     );
     expect(reponse.status).toBe(200);
-    const texte = (await reponse.text())
+    return (await reponse.text())
       .split("\n\n")
       .filter((chunk) => chunk.startsWith("data: "))
       .map((chunk) => JSON.parse(chunk.slice(6)) as { delta?: string })
       .map((event) => event.delta ?? "")
       .join("");
+  }
+
+  test("registre en panne, par Slack : la réponse dit que le code marche encore", async () => {
+    const { scope, code } = await codeDeLiaison(PANNE);
+    const texte = await parSlack(scope, code, `U${randomUUID().slice(0, 8)}`);
     expect(texte).toContain("Your link code still works");
     expect(await depense(code)).toBe(false);
+  });
+
+  test("par Slack, un lien refusé pour une autre raison que le registre dépense le code, comme avant", async () => {
+    const utilisateur = `U${randomUUID().slice(0, 8)}`;
+    const premier = await codeDeLiaison(PARTIELLE);
+    expect(await parSlack(premier.scope, premier.code, utilisateur)).toContain(
+      "Linked.",
+    );
+    // Le même compte Slack, déjà relié à une autre personne : refusé avant toute trace.
+    const second = await codeDeLiaison(PANNE);
+    expect(await parSlack(second.scope, second.code, utilisateur)).toContain(
+      "already connected to another person",
+    );
+    expect(await depense(second.code)).toBe(true);
   });
 
   /** La vérification d'un numéro par SMS, que le fournisseur approuve. */
@@ -463,7 +488,12 @@ describe("la réinitialisation d'un collègue IA (#909)", () => {
           reset: createBotReset({
             database,
             softDeleteChannel: (transaction, actor, channelId) =>
-              supprimerUneConversation(transaction, [], actor, channelId),
+              supprimerPourLaReinitialisation(
+                transaction,
+                [SERVICE],
+                actor,
+                channelId,
+              ),
             afterDeleted: async (channelId) => void purges.push(channelId),
           }),
           activity: createActivityStore(database),
@@ -515,6 +545,30 @@ describe("la réinitialisation d'un collègue IA (#909)", () => {
     expect(reponse.status).toBe(503);
     expect(await supprimee(conversation.id)).toBe(false);
     expect(purges).toEqual([]);
+  });
+
+  test("une conversation en lecture seule reste, n'est pas comptée, et la réinitialisation se fait", async () => {
+    const agent = await collegue(PARTIELLE);
+    const ouverte = await channelStore.create(personne(PARTIELLE) as never, [
+      agent.id,
+    ]);
+    const figee = await channelStore.create(personne(PARTIELLE) as never, [
+      agent.id,
+    ]);
+    // Un ancien groupe d'un service retiré : la personne ne peut plus le modifier.
+    await database
+      .update(channels)
+      .set({ service: `retire-909h-${suffixe}` })
+      .where(eq(channels.id, figee.id));
+    purges.length = 0;
+    const reponse = await reinitialiser(PARTIELLE, agent.id);
+    expect(reponse.status).toBe(200);
+    expect(await reponse.json()).toMatchObject({
+      deleted: { conversations: 1 },
+    });
+    expect(await supprimee(ouverte.id)).toBe(true);
+    expect(await supprimee(figee.id)).toBe(false);
+    expect(purges).toEqual([ouverte.id]);
   });
 });
 

@@ -3766,7 +3766,9 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     rappel, le reprendre après une pause, choisir ses notifications, le réinitialiser (depuis le
     septième lot de #909, la réinitialisation supprime les conversations de la personne avec lui
     dans la transaction de sa ligne, `bot.reset`, qui ne compte plus que ce qui est supprimé :
-    refusée, elles restent ; avant, elles étaient supprimées juste avant la ligne) ;
+    refusée, elles restent ; avant, elles étaient supprimées après la ligne. Une conversation que
+    la personne ne peut plus modifier, un ancien groupe en lecture seule, reste sans faire échouer
+    la réinitialisation) ;
   - supprimer une conversation ;
   - une routine : la créer, la modifier, la réactiver, la lancer maintenant ;
   - un suivi qu'un collègue IA planifie (`bot.follow_up_scheduled`) ;
@@ -3892,13 +3894,15 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   registre en panne, et la réponse compte la ligne manquée (`notRecorded`) ; la page ne l'affiche
   pas encore. Avant, ils répondaient une erreur une fois faits.
   Sur les mots de passe des sites (#909, septième lot), retirer un accord de connexion
-  (`password.grant_removed`), supprimer un identifiant avec ses accords (`password.deleted`),
+  (`password.grant_removed`), supprimer un identifiant avec ses accords (`password.deleted`) et
   annuler une demande de connexion (`computer.sign_in_cancelled` : le tour qui attendait reprend)
-  et suspendre un accord dont le collègue IA a changé (`password.grant_suspended`) se font même
-  registre en panne ; la réponse compte les lignes manquées (`notRecorded`), que l'écran n'affiche
-  pas encore, et chacune part au journal (`password-audit-write-failed`). Avant, registre en panne,
-  retirer un accord ou supprimer un identifiant répondait une erreur une fois fait, et une demande
-  annulée laissait le tour du collègue IA attendre.
+  se font même registre en panne ; la réponse compte les lignes manquées (`notRecorded`), que
+  l'écran n'affiche pas encore, et chacune part au journal (`password-audit-write-failed`).
+  Suspendre un accord dont le collègue IA a changé (`password.grant_suspended`) se fait aussi quand
+  le registre refuse cette ligne, qui ne part qu'au journal ; registre tout à fait en panne, la
+  demande de connexion qui provoque la suspension n'est pas ouverte (`503`, plus haut). Avant,
+  registre en panne, retirer un accord ou supprimer un identifiant répondait une erreur une fois
+  fait, et une demande annulée laissait le tour du collègue IA attendre.
   Avant le troisième lot de #909, un registre en panne laissait les Recorders
   enregistrer, et faisait échouer la fin des sessions, le retrait d'une personne et
   l'authentification unique rendue obligatoire ; seule la base qui refuse de finir les connexions
@@ -4283,9 +4287,10 @@ Sans services déclarés, ou avec `OPENBOT_SERVICES=instance`, rien de cela ne c
 - **Les branchements (OTel, SIEM) gardent ce qu'ils ont reçu.** Une ligne part vers le collecteur
   telle qu'elle est écrite : à son écriture, ou, écrite dans la transaction d'un changement, une
   fois la transaction validée (#909, septième lot). Une ligne défaite avec son changement ne part
-  plus : avant, le collecteur et l'enregistrement des actions la recevaient quand même. Les lignes écrites avant #631 pour un
-  relais, et avant #771 pour une question, y sont donc arrivées avec leur texte : la tâche, la
-  réponse relayée, la raison du relecteur, la question et son pourquoi. Le lecteur du registre ne
+  plus : avant, le collecteur et l'enregistrement des actions la recevaient quand même. Les lignes
+  écrites avant #631 pour un relais, et avant #771 pour une question, y sont donc arrivées avec leur
+  texte : la tâche, la réponse relayée, la raison du relecteur, la question et son pourquoi. Le
+  lecteur du registre ne
   retire ce texte que de ce qu'Escouade rend (l'API, l'export CSV, l'écran) : Escouade ne peut ni
   reprendre ces lignes ni les effacer chez le collecteur. C'est à l'exploitant de les purger dans
   son SIEM, s'il le faut, selon sa propre politique de rétention. Les lignes écrites depuis n'y
@@ -4555,8 +4560,9 @@ IA, la demande, le site, la raison qu'il a donnée, la façon de répondre (`typ
 son message, nettoyé des secrets. Jamais le nom d'utilisateur, le mot de passe ou le code. Une demande
 échue n'y laisse pas de ligne. Registre en panne (#909, septième lot), demander une connexion,
 enregistrer un identifiant ou donner un accord ne se fait pas ; supprimer un identifiant, retirer
-ou suspendre un accord, annuler une demande se font, et la réponse compte la ligne manquée ; une
-connexion faite reste faite ([Le registre d'audit](#le-registre-daudit)).
+un accord, annuler une demande se font, et la réponse compte la ligne manquée ; un accord se
+suspend même si sa ligne manque ; une connexion faite reste faite
+([Le registre d'audit](#le-registre-daudit)).
 
 **Trois refus avant toute saisie** (`agent-computer/src/sign-in.ts`), déterministes : c'est le contrôle
 contre la page d'hameçonnage.

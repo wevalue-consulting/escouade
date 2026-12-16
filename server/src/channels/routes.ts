@@ -685,6 +685,32 @@ export async function supprimerUneConversation(
   return true;
 }
 
+/**
+ * Escouade (#909, septième lot, revue de la PR 1702) : une conversation que la réinitialisation d'un
+ * collègue IA supprime, sur sa transaction. Celle que la personne ne peut plus modifier (un ancien
+ * groupe en lecture seule, `group.read_only`) reste, et n'est pas comptée : la refuser ferait échouer
+ * toute la réinitialisation. Avant ce lot, la réinitialisation était faite, puis répondait une erreur
+ * à cette conversation, et laissait les suivantes.
+ */
+export async function supprimerPourLaReinitialisation(
+  transaction: ChannelTransaction,
+  declaredServices: readonly string[],
+  actor: AgentActor,
+  channelId: string,
+): Promise<boolean> {
+  try {
+    return await supprimerUneConversation(
+      transaction,
+      declaredServices,
+      actor,
+      channelId,
+    );
+  } catch (error) {
+    if (error instanceof GroupRefusedError) return false;
+    throw error;
+  }
+}
+
 export function createChannelStore(
   database: Database,
   profileStore: AgentProfileStore,

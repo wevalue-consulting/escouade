@@ -164,7 +164,7 @@ import { createReactions } from "./channels/reactions";
 import {
   type ChannelStore,
   createChannelStore,
-  supprimerUneConversation,
+  supprimerPourLaReinitialisation,
 } from "./channels/routes";
 import { createRunSources } from "./channels/run-source";
 import { createStallGuard } from "./channels/stall-guard";
@@ -3703,7 +3703,7 @@ const app = createApp(
         database,
         // Escouade (#909) : sur la transaction de la réinitialisation, la purge après sa validation.
         softDeleteChannel: (transaction, actor, channelId) =>
-          supprimerUneConversation(
+          supprimerPourLaReinitialisation(
             transaction,
             config.services ?? [],
             actor,
