@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { afterEach, describe, expect, test } from "bun:test";
+import { PARENT_INVALIDE } from "@openbot/shared/lasuite-docs";
 import {
   ALWAYS_ASK_REASON,
   alwaysAsks,
@@ -604,10 +605,35 @@ describe("sous un parent, la création tient en entier sur la carte, ou elle est
       `https://docs.exemple.fr/docs/${PARENT}/versions/`,
       `https://docs.exemple.fr/autre/${PARENT}/`,
       "docs.exemple.fr/docs/x/",
+      "autre",
     ])
-      expect(refusal({ ...long, parentId })).toContain(
-        "Refused before asking the person",
-      );
+      expect(refusal({ ...long, parentId })).toBe(PARENT_INVALIDE);
+  });
+
+  test("#1749 · un parent mal formé est dit tel, sans rien relâcher de ce que la carte ne montre pas", () => {
+    const parentId = `https://docs.exemple.fr/docs/${PARENT}/versions/`;
+    for (const args of [
+      {
+        title: "Relevé",
+        parentId,
+        content: "token: sk-0123456789abcdef0123456789abcdef",
+      },
+      { title: "Relevé", parentId, content: "é".repeat(65_537) },
+      {
+        title: "Relevé",
+        parentId: 42,
+        content: "x".repeat(APPROVAL_PREVIEW_CHARS + 1),
+      },
+    ])
+      expect(refusal(args)).toBe(PARENT_INVALIDE);
+    // Un parent valable garde le refus du contenu non montré en entier.
+    expect(
+      refusal({
+        title: "Relevé",
+        parentId: PARENT,
+        content: "token: sk-0123456789abcdef0123456789abcdef",
+      }),
+    ).toContain("Refused before asking the person");
   });
 
   test("#1284 · seul le contenu Docs sous parent dépasse l’aperçu, dans la limite d’inspection", () => {
@@ -629,7 +655,6 @@ describe("sous un parent, la création tient en entier sur la carte, ou elle est
       { parentAccess: "Visible\u0000" },
       { content: `${long.content} token: exemple` },
       { title: long.content },
-      { parentId: "autre" },
       { parentTitle: long.content },
       { parentAccess: "token: exemple" },
       { autre: "inattendu" },
