@@ -69,7 +69,8 @@ votre accord. »
 
 1. **Bienvenue dans Escouade**, avec l'interrupteur **Vigilance renforcée**. Laissez-le tel quel et
    continuez.
-2. Si ProConnect n'a pas donné de nom, un écran le demande : **Continuer**.
+2. Si ProConnect n'a pas donné de nom, un écran le demande : écrivez un nom, puis **Continuer**.
+   Sur un champ vide, le bouton dit sous le champ d'écrire un nom ou de passer l'étape (#1686).
 3. **Vos collègues IA** : une liste courte, l'**Assistant général** en premier, avec son rôle. Avec le
    paquet par défaut et sans collègue installé depuis le catalogue, elle montre l'Assistant général,
    Dr Éclosion, Courrier et Veille, et un bouton **Voir les … collègues IA** déroule la liste

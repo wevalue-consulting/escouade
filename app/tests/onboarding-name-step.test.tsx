@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { NameFace, useNameStep } from "@/components/onboarding/name-step";
 import { StepIntro } from "@/components/onboarding/onboarding-frame";
 import { OnboardingWizard } from "@/components/onboarding/onboarding-wizard";
@@ -73,15 +74,114 @@ const primary = (view: ReturnType<typeof render>) =>
     "[data-onboarding-primary]",
   ) as HTMLButtonElement;
 
-test("it starts empty for a placeholder profile, and Continue waits for a name", () => {
+test("it starts empty for a placeholder profile, and Continue stays pressable", () => {
   const view = draw(async () => {});
 
   expect(
     view.getByRole("heading", { name: "What should we call you?" }),
   ).toBeTruthy();
-  expect((view.getByLabelText("Name") as HTMLInputElement).value).toBe("");
+  const field = view.getByLabelText("Name") as HTMLInputElement;
+  expect(field.value).toBe("");
   expect(primary(view).textContent).toBe("Continue");
-  expect(primary(view).disabled).toBe(true);
+  // Escouade (#1686) : actif, comme le bouton de la page de connexion (#943).
+  expect(primary(view).disabled).toBe(false);
+  // Rien n'accuse le champ avant un envoi.
+  expect(field.getAttribute("aria-invalid")).toBe("false");
+  expect(field.getAttribute("aria-describedby")).toBeNull();
+});
+
+/*
+ * Escouade (#1686) : Continuer sur un champ vide n'appelle pas le serveur. La phrase se dit sous le
+ * champ, liée à lui, le champ passe invalide et reprend le focus, et l'étape reste.
+ */
+test("Continue on an empty name says what to do under the field, without a request", async () => {
+  const requests: string[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL) => {
+      requests.push(String(input));
+      return Response.json({});
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  let moves = 0;
+  const view = draw(async () => {
+    moves += 1;
+  });
+  const field = view.getByLabelText("Name") as HTMLInputElement;
+
+  fireEvent.click(primary(view));
+
+  expect(field.getAttribute("aria-invalid")).toBe("true");
+  const said = document.getElementById(
+    field.getAttribute("aria-describedby") ?? "",
+  );
+  expect(said?.textContent).toBe("Enter your name, or skip this step.");
+  expect(document.activeElement).toBe(field);
+  await settleReactWork();
+  expect(requests).toEqual([]);
+  expect(moves).toBe(0);
+  expect(
+    view.getByRole("heading", { name: "What should we call you?" }),
+  ).toBeTruthy();
+});
+
+test("spaces alone are no name either", async () => {
+  const view = draw(async () => {});
+  const field = view.getByLabelText("Name") as HTMLInputElement;
+  await userEvent.setup({ document }).type(field, "   ");
+
+  fireEvent.click(primary(view));
+
+  expect(field.getAttribute("aria-invalid")).toBe("true");
+  expect(view.getByText("Enter your name, or skip this step.")).toBeTruthy();
+});
+
+test("Enter in the empty field, already focused, says it through the polite region", async () => {
+  const view = draw(async () => {});
+  const field = view.getByLabelText("Name") as HTMLInputElement;
+  field.focus();
+
+  fireEvent.submit(field.form as HTMLFormElement);
+
+  expect(field.getAttribute("aria-invalid")).toBe("true");
+  const region = view.container.querySelector('[aria-live="polite"]');
+  await waitFor(() =>
+    expect(region?.textContent).toBe("Enter your name, or skip this step."),
+  );
+});
+
+test("typing a name clears the sentence, and Continue then saves and moves on", async () => {
+  const requests: string[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL) => {
+      requests.push(String(input));
+      return Response.json({ profile: { name: "Sam", needsName: false } });
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  let moves = 0;
+  const view = draw(async () => {
+    moves += 1;
+  });
+  const field = view.getByLabelText("Name") as HTMLInputElement;
+  fireEvent.click(primary(view));
+  expect(field.getAttribute("aria-invalid")).toBe("true");
+
+  await userEvent.setup({ document }).type(field, "Sam");
+
+  expect(field.getAttribute("aria-invalid")).toBe("false");
+  expect(field.getAttribute("aria-describedby")).toBeNull();
+  expect(view.queryByText("Enter your name, or skip this step.")).toBeNull();
+
+  fireEvent.click(primary(view));
+  await waitFor(() => expect(moves).toBe(1));
+  expect(requests).toEqual(["/api/me/profile"]);
+});
+
+test("the form leaves the empty field to the interface, not to the browser's bubble", () => {
+  const view = draw(async () => {});
+  const field = view.getByLabelText("Name") as HTMLInputElement;
+  expect(field.form?.noValidate).toBe(true);
 });
 
 test("a saved name is kept when the step is revisited", () => {
