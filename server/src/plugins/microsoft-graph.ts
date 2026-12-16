@@ -3,6 +3,7 @@
 
 import {
   ACCEPTED_PDF_MIME,
+  MAX_EXTRACTED_CHARACTERS,
   MAX_OFFICE_BYTES,
   MAX_PDF_BYTES,
   mediaTypeOf,
@@ -55,10 +56,13 @@ import {
   SHEET_START_PROPERTIES,
   sheetStartArgument,
   sheetStartRefusal,
-  TEXT_START_PROPERTIES,
   textStartArgument,
-  textStartRefusal,
 } from "../documents/office-result";
+import {
+  pdfPartResult,
+  TEXT_OR_PDF_START_PROPERTIES,
+  textOrPdfStartRefusal,
+} from "../documents/pdf-part";
 import {
   claimsToBeLegacyOffice,
   claimsToBeOffice,
@@ -70,7 +74,6 @@ import {
   adresseLue,
   cleanText,
   extractPdfText,
-  pdfCutNote,
   pdfFileRefusal,
   surUneLigne,
 } from "../documents/pdf-text";
@@ -345,7 +348,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "read_file",
     description:
-      "Read the text of one OneDrive or SharePoint file by its driveId and itemId (from search_files). Text files, PDFs (text with page numbers), Word or OpenDocument text documents (Markdown, with comments and tracked changes listed after the text), Excel or OpenDocument spreadsheets (each value with its sheet and cell, formulas as saved, never recalculated), and PowerPoint or OpenDocument presentations (slide by slide, with speaker notes and comments); for other formats, the name and link are returned. A long text file is read in whole lines, about 20,000 characters per call: a note after the result gives the last line read and the call that reads on. A long spreadsheet is read on from a sheet and cell with startSheet and startCell: a note after the result gives where reading stopped and the values that read on. A long document or presentation is read on from a character with startCharacter: a note after the result gives the characters read and the value that reads on. Reads only.",
+      "Read the text of one OneDrive or SharePoint file by its driveId and itemId (from search_files). Text files, PDFs (text with page numbers), Word or OpenDocument text documents (Markdown, with comments and tracked changes listed after the text), Excel or OpenDocument spreadsheets (each value with its sheet and cell, formulas as saved, never recalculated), and PowerPoint or OpenDocument presentations (slide by slide, with speaker notes and comments); for other formats, the name and link are returned. A long text file is read in whole lines, about 20,000 characters per call: a note after the result gives the last line read and the call that reads on. A long spreadsheet is read on from a sheet and cell with startSheet and startCell: a note after the result gives where reading stopped and the values that read on. A long PDF, document or presentation is read on from a character with startCharacter: a note after the result gives the characters read and the value that reads on. Reads only.",
     inputSchema: {
       type: "object",
       properties: {
@@ -353,7 +356,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
         itemId: { type: "string", description: "The file's itemId." },
         startLine: START_LINE_SCHEMA,
         ...SHEET_START_PROPERTIES,
-        ...TEXT_START_PROPERTIES,
+        ...TEXT_OR_PDF_START_PROPERTIES,
       },
       required: ["driveId", "itemId"],
     },
@@ -1243,9 +1246,12 @@ export function freeSlots(
  * Fork Escouade (#40) : un PDF de OneDrive ou SharePoint se lit comme un PDF joint, par le même
  * lecteur isolé (`server/src/documents/pdf-text.ts`) et sous les mêmes plafonds : 8 Mo, 300 pages,
  * 20 secondes, 512 Mo de mémoire. La lecture se fait APRÈS le téléchargement, qui garde toutes ses
- * portes (Graph, puis SharePoint seulement, sans jeton) : aucun hôte nouveau. Le texte doit tenir
- * dans un résultat d'outil ({@link MAX_RESULT_CHARS}) : la lecture s'arrête avant, de quoi laisser
- * la place au nom et à la note de coupe, et le dit.
+ * portes (Graph, puis SharePoint seulement, sans jeton) : aucun hôte nouveau.
+ *
+ * Escouade (#1746) : c'est la part d'un appel, pas la fin de la lecture. Le PDF se lit jusqu'à la
+ * limite d'une pièce jointe (`MAX_EXTRACTED_CHARACTERS`), et chaque appel en rend au plus ce nombre
+ * de caractères, pour tenir dans un résultat d'outil ({@link MAX_RESULT_CHARS}) avec le nom et la
+ * note des pages sans texte ; la note de coupe dit d'où reprendre (`pdfPartResult`).
  */
 const PDF_RESULT_CHARACTERS = MAX_RESULT_CHARS - 1_000;
 
@@ -1304,11 +1310,16 @@ function pdfReader(connection: Connection): string | undefined {
  * Le texte d'un PDF téléchargé, ou une phrase en français qui dit au modèle pourquoi il n'y en a pas.
  * `name` est le nom nettoyé ; son Markdown est échappé ici, en tête de ligne ou dans une phrase
  * (#346).
+ *
+ * Escouade (#1746) : à partir du caractère `from` (1 pour le début). Le PDF se lit toujours avec la
+ * limite d'une pièce jointe, et la part de l'appel y est découpée (`pdfPartResult`) : la note dit
+ * d'où reprendre. Avant, il se lisait avec la limite d'un appel, et sa suite ne se lisait pas.
  */
 async function pdfResult(
   cleanName: string,
   response: Response,
   reader: string | undefined,
+  from = 1,
 ): Promise<McpCallResult> {
   const name = markdownText(cleanName);
   /*
@@ -1326,17 +1337,16 @@ async function pdfResult(
   }
   if (bytes === null) return refusal(pdfFileRefusal("too-large", name));
   const read = await extractPdfText(bytes, {
-    maxCharacters: PDF_RESULT_CHARACTERS,
+    maxCharacters: MAX_EXTRACTED_CHARACTERS,
     reader,
   });
   if (!read.ok) return refusal(pdfFileRefusal(read.reason, name));
-  const { text, pages, truncated } = read.value;
-  const note = pdfCutNote(read.value, { maxCharacters: PDF_RESULT_CHARACTERS });
-  return {
-    text: `${markdownLine(cleanName)} (PDF, ${pages} page${pages > 1 ? "s" : ""})\n\n${text}${note ? `\n\n${note}` : ""}`,
-    isError: false,
-    truncated: truncated !== false,
-  };
+  const { pages } = read.value;
+  return pdfPartResult(read.value, {
+    head: `${markdownLine(cleanName)} (PDF, ${pages} page${pages > 1 ? "s" : ""})`,
+    from,
+    perCall: PDF_RESULT_CHARACTERS,
+  });
 }
 
 type DriveHit = {
@@ -2094,12 +2104,13 @@ async function appeler(
     )
       return { ...sheetStartRefusal(inline), identifiers };
     // Escouade (#1547) : de même, un caractère de départ sur un fichier qui ne se dit pas document ni
-    // présentation (texte, PDF, classeur).
+    // présentation. Escouade (#1746) : ni PDF (un texte, un classeur).
     if (
       askedText.start !== undefined &&
+      !pdf &&
       !(office && claimsToBeOfficeText(file.file.mimeType, name))
     )
-      return { ...textStartRefusal(inline), identifiers };
+      return { ...textOrPdfStartRefusal(inline), identifiers };
     if (
       toolName === "read_file" &&
       !pdf &&
@@ -2232,7 +2243,12 @@ async function appeler(
       };
     if (pdf) {
       return {
-        ...(await pdfResult(name, response, pdfReader(connection))),
+        ...(await pdfResult(
+          name,
+          response,
+          pdfReader(connection),
+          askedText.start,
+        )),
         identifiers,
       };
     }

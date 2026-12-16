@@ -435,17 +435,20 @@ describe("Escouade (#1547) : la suite d'un long document, par startCharacter", (
     );
   });
 
-  test("un départ pour un classeur, un texte ou un PDF est refusé sans téléchargement", async () => {
+  test("un départ pour un classeur ou un texte est refusé sans téléchargement ; pour un PDF, Microsoft 365 le lit (#1746)", async () => {
     const before = microsoft.downloads.length;
-    for (const itemId of ["01CLASSEUR", "01TEXTE", "01PDF"]) {
+    for (const itemId of ["01CLASSEUR", "01TEXTE"]) {
       const refused = await graphRead(itemId, 2);
       expect(refused.isError).toBe(true);
       expect(refused.definitive).toBe(true);
       expect(refused.text).toContain(
-        "startCharacter ne vaut que pour un document ou une présentation Word, PowerPoint ou OpenDocument",
+        "startCharacter ne vaut que pour un PDF, ou un document ou une présentation Word, PowerPoint ou OpenDocument",
       );
     }
     expect(microsoft.downloads.length).toBe(before);
+    // Escouade (#1746) : un PDF se lit à partir d'un caractère, donc se télécharge.
+    await graphRead("01PDF", 2);
+    expect(microsoft.downloads.length).toBe(before + 1);
 
     const sent = fichiers.requests.length;
     const book = await fichiersRead(CLASSEUR_ID, 2);
