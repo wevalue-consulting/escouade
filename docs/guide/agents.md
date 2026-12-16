@@ -3301,6 +3301,10 @@ les plus peuplées de Bretagne, avec la source. »
   la plus récente, « 01003 » pour un code commune (pas « 1 003 »), et par groupe, la plus grande
   d'abord. Quand Escouade calcule elle-même, elle ne prend que les nombres et dit combien de valeurs
   non numériques elle a laissées de côté.
+  Une somme ou une moyenne sur une colonne que data.gouv.fr range en texte (« 100 % »,
+  « 1 234,50 ») ne se calcule pas : le collègue IA le dit en nommant la colonne, et le fichier reste
+  un tableau qu'il peut lire, compter et décrire (#1679). De même pour un filtre « contient » sur une
+  colonne de nombres ou de dates.
   Pour une colonne de texte (un type d'établissement, une région), la description donne quelques
   valeurs lues dans les premières lignes, telles que le tableau les écrit (#1633) : un filtre exact
   se lit à la lettre, et « École » ne retient aucune ligne d'un tableau qui écrit « Ecole ». Un

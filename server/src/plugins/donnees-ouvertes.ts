@@ -1383,12 +1383,46 @@ function tableauTexte(
   ];
 }
 
+/** Ce qui a été demandé à l'API tabulaire, pour dire lequel de ses morceaux un type refuse (#1679). */
+type Demande = { calcul?: Calcul; cible?: string; filtres?: Filtre[] };
+
+/**
+ * Escouade (#1679) : la phrase d'un calcul ou d'un filtre que le type d'une colonne refuse. Le
+ * fichier est bien un tableau. Elle est écrite ici, à partir de ce qu'Escouade a envoyé : rien du
+ * message de data.gouv.fr n'y passe.
+ */
+function phraseDuTypeRefuse(demande: Demande): string {
+  const raisons: string[] = [];
+  const { calcul, cible } = demande;
+  if (cible && calcul && calcul !== "count")
+    raisons.push(
+      `la colonne « ${ligne(cible, 120)} » n'est pas rangée comme un nombre par l'API tabulaire de data.gouv.fr (texte, par exemple « 100 % » ou « 1 234,50 », ou booléen) : ${calcul === "sum" || calcul === "avg" ? "la" : "le"} ${NOMS_DES_CALCULS[calcul]} ne s'y calcule pas`,
+    );
+  const contains = [
+    ...new Set(
+      (demande.filtres ?? [])
+        .filter((f) => f.op === "contains")
+        .map((f) => `« ${ligne(f.colonne, 120)} »`),
+    ),
+  ];
+  if (contains.length)
+    raisons.push(
+      `contains ne vaut que pour une colonne de texte, et ${contains.join(", ")} peut être rangée en nombres ou en dates : filtrer par exact, less ou greater`,
+    );
+  const pourquoi = raisons.length
+    ? `${raisons.join(" ; ou ")}.`
+    : "le type d'une colonne ne permet pas ce calcul ou ce filtre.";
+  return `data.gouv.fr a refusé la demande : ${pourquoi} Le fichier s'interroge bien comme un tableau. Ce qui reste possible : describe_table donne le type de chaque colonne ; query_table lit les valeurs telles qu'écrites ; count_table compte les lignes, y compris par groupe (group_by), et donne le minimum ou le maximum d'une colonne de texte ou de dates. Ne pas dire que le fichier ne se lit pas.`;
+}
+
 /** Le refus d'une lecture de l'API tabulaire, dit pour ce fichier. */
 function refusTabulaire(
   lu: Extract<Lecture, { ok: false }>,
   f: Fichier,
+  demande: Demande = {},
 ): McpCallResult {
   const ids = { dataset: f.jeu.id, resource: f.rid };
+  if (lu.typeRefuse) return echec(phraseDuTypeRefuse(demande), ids);
   if (lu.statut === 404) return pasUnTableau(f);
   if (lu.statut === 400)
     return echec(
@@ -1453,7 +1487,7 @@ async function lireTableau(
     ["page_size", String(LIGNES_PAR_PAGE)],
   ]);
   const lu = await lireJson(adresse, { arret });
-  if (!lu.ok) return refusTabulaire(lu, f);
+  if (!lu.ok) return refusTabulaire(lu, f, { filtres: lus });
   const corps = objet(lu.corps);
   const lues = listeAttendue(corps.data);
   if (lues === null)
@@ -1803,6 +1837,11 @@ async function compterTableau(
   if (!f.tableau) return pasUnTableau(f);
   const source = reference(f.jeu, { titre: f.titre, miseAJour: f.miseAJour });
   const lue = [sourceDuJeu(f.jeu, { titre: f.titre, miseAJour: f.miseAJour })];
+  const demande: Demande = {
+    calcul,
+    ...(cible ? { cible } : {}),
+    filtres: lus,
+  };
   const quoi = `${NOMS_DES_CALCULS[calcul]}${cible && calcul !== "count" ? ` de « ${ligne(cible, 120)} »` : ""}${groupe ? ` par « ${ligne(groupe, 120)} »` : ""}${lus.length ? ", après les filtres" : ""}`;
 
   // Compter sans groupe : le total que l'API rend avec une seule ligne.
@@ -1812,7 +1851,7 @@ async function compterTableau(
       ["page_size", "1"],
     ]);
     const lu = await lireJson(adresse, { arret });
-    if (!lu.ok) return refusTabulaire(lu, f);
+    if (!lu.ok) return refusTabulaire(lu, f, demande);
     const total = objet(objet(lu.corps).meta).total;
     if (typeof total !== "number" || !Number.isFinite(total))
       return formeInattendue("pas de nombre « meta.total »", {
@@ -1854,7 +1893,7 @@ async function compterTableau(
         parDataGouv = false;
         break;
       }
-      if (lu.arretee || numero === 1) return refusTabulaire(lu, f);
+      if (lu.arretee || numero === 1) return refusTabulaire(lu, f, demande);
       pages--;
       arretDuCalcul = arretSurEchec(lu, numero, limite);
       break;
@@ -1922,7 +1961,7 @@ async function compterTableau(
       ]);
       const lu = await lireJson(adresse, { arret, calcul: true, limite });
       if (!lu.ok) {
-        if (lu.arretee || numero === 1) return refusTabulaire(lu, f);
+        if (lu.arretee || numero === 1) return refusTabulaire(lu, f, demande);
         arretDuCalcul = arretSurEchec(lu, numero, limite);
         break;
       }

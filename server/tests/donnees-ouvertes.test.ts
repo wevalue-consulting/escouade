@@ -1198,6 +1198,192 @@ describe("le minimum ou le maximum d'une date ou d'un texte (#1678)", () => {
   });
 });
 
+// --- Un calcul ou un filtre que le type d'une colonne refuse (#1679) ----------------------------
+
+/**
+ * #1679 : réponses relevées le 16 décembre 2026 sur data.gouv.fr, réduites aux champs lus. Les
+ * subventions versées aux associations en 2025 par Nantes Métropole : « Pourcentage subvention » est
+ * rangée en texte (« 100 % »), « Montant total de la subvention » en nombres. Une moyenne sur la
+ * première, ou `contains` sur la seconde, et l'API tabulaire répond 404 « Database error » (code
+ * 42883 de PostgreSQL), comme pour un fichier absent. Escouade disait « ne s'interroge pas comme un
+ * tableau » d'un tableau lisible.
+ */
+describe("un calcul ou un filtre que le type d'une colonne refuse (#1679)", () => {
+  const ID_NANTES = "6a39cee0a6233b7912e12411";
+  const RID_SUBVENTIONS = "00682e12-7241-4a2b-b31d-934e0a9c23fd";
+  const FICHE_NANTES = {
+    id: ID_NANTES,
+    slug: "subventions-versees-aux-associations-en-2025-par-nantes-metropole",
+    title: "Subventions versées aux associations en 2025 par Nantes Métropole",
+    license: "lov2",
+    last_update: "2026-06-22T08:20:22+00:00",
+    organization: {
+      name: "Nantes Métropole",
+      badges: [{ kind: "local-authority" }, { kind: "certified" }],
+    },
+  };
+  const FICHE_SUBVENTIONS = {
+    resource: {
+      id: RID_SUBVENTIONS,
+      title: "244400404_subventions-associations-2025-nantes-metropole.csv",
+      format: "csv",
+      filetype: "remote",
+      url: "https://data.nantesmetropole.fr/api/explore/v2.1/catalog/datasets/244400404_subventions-associations-2025-nantes-metropole/exports/csv?use_labels=true",
+      last_modified: "2026-06-22T08:20:22+00:00",
+      extras: {
+        "analysis:parsing:parsing_table": "36ed44f73e8939631096444921b6fd48",
+      },
+    },
+    dataset_id: ID_NANTES,
+  };
+  /** Le corps du 404 relevé, tel que data.gouv.fr l'a rendu. */
+  const erreurDeBase = (message: string, code = "42883") => ({
+    errors: [
+      {
+        code: "4e84bf569f594ae094226a3cd19b6442",
+        title: "Database error",
+        detail: {
+          code,
+          details: null,
+          hint: "No function matches the given name and argument types. You might need to add explicit type casts.",
+          message,
+        },
+      },
+    ],
+  });
+  const MOYENNE_TEXTE = "function avg(character varying) does not exist";
+  const CONTAINS_NOMBRE =
+    "operator does not exist: double precision ~~* unknown";
+  /** Ce que rend l'API tabulaire pour ce fichier ; chaque test peut le changer. */
+  let tabulaire: (adresse: URL) => Response;
+
+  beforeEach(() => {
+    tabulaire = (adresse) =>
+      adresse.search.includes("__avg")
+        ? json(erreurDeBase(MOYENNE_TEXTE), { status: 404 })
+        : adresse.search.includes("__contains")
+          ? json(erreurDeBase(CONTAINS_NOMBRE), { status: 404 })
+          : new Response("404: Not Found", { status: 404 });
+    const faux = globalThis.fetch;
+    globalThis.fetch = (async (
+      entree: string | URL | Request,
+      init?: RequestInit,
+    ) => {
+      const adresse = new URL(
+        entree instanceof Request ? entree.url : String(entree),
+      );
+      if (adresse.pathname === `/api/2/datasets/${ID_NANTES}/`) {
+        envoyes.push(adresse);
+        return json(FICHE_NANTES);
+      }
+      if (
+        adresse.pathname === `/api/2/datasets/resources/${RID_SUBVENTIONS}/`
+      ) {
+        envoyes.push(adresse);
+        return json(FICHE_SUBVENTIONS);
+      }
+      if (adresse.pathname === `/api/resources/${RID_SUBVENTIONS}/data/`) {
+        envoyes.push(adresse);
+        return tabulaire(adresse);
+      }
+      return faux(entree, init);
+    }) as typeof fetch;
+  });
+
+  const PAS_UN_TABLEAU = "ne s'interroge pas comme un tableau";
+
+  test("une moyenne sur une colonne rangée en texte : la colonne est nommée, le fichier reste un tableau", async () => {
+    const r = await appel("count_table", {
+      resource: RID_SUBVENTIONS,
+      operation: "avg",
+      column: "Pourcentage subvention",
+    });
+    expect(envoyes.at(-1)?.search).toBe(
+      "?Pourcentage%20subvention__avg&page=1&page_size=50",
+    );
+    expect(r.isError).toBe(true);
+    expect(r.text).not.toContain(PAS_UN_TABLEAU);
+    expect(r.text).toContain(
+      "data.gouv.fr a refusé la demande : la colonne « Pourcentage subvention » n'est pas rangée comme un nombre par l'API tabulaire de data.gouv.fr",
+    );
+    expect(r.text).toContain("la moyenne ne s'y calcule pas.");
+    expect(r.text).toContain(
+      "Le fichier s'interroge bien comme un tableau. Ce qui reste possible : describe_table",
+    );
+    // Rien du message de data.gouv.fr, écrit par un tiers, n'arrive au modèle.
+    expect(r.text).not.toContain("character varying");
+    expect(r.text).not.toContain("42883");
+    expect(r.identifiers).toEqual({
+      dataset: ID_NANTES,
+      resource: RID_SUBVENTIONS,
+    });
+  });
+
+  test("par groupe aussi, et pour le minimum d'une colonne booléenne", async () => {
+    tabulaire = () =>
+      json(erreurDeBase("function min(boolean) does not exist"), {
+        status: 404,
+      });
+    const r = await appel("count_table", {
+      resource: RID_SUBVENTIONS,
+      operation: "min",
+      column: "Notification UE",
+      group_by: "Section",
+    });
+    expect(r.text).not.toContain(PAS_UN_TABLEAU);
+    expect(r.text).toContain(
+      "la colonne « Notification UE » n'est pas rangée comme un nombre",
+    );
+    expect(r.text).toContain("le minimum ne s'y calcule pas.");
+  });
+
+  test("contains sur une colonne de nombres, à la lecture comme au compte : le filtre est nommé", async () => {
+    const filtres = [
+      {
+        column: "Montant total de la subvention",
+        op: "contains",
+        value: "500",
+      },
+    ];
+    const lecture = await appel("query_table", {
+      resource: RID_SUBVENTIONS,
+      filters: filtres,
+    });
+    const compte = await appel("count_table", {
+      resource: RID_SUBVENTIONS,
+      filters: filtres,
+    });
+    for (const r of [lecture, compte]) {
+      expect(r.isError).toBe(true);
+      expect(r.text).not.toContain(PAS_UN_TABLEAU);
+      expect(r.text).toContain(
+        "data.gouv.fr a refusé la demande : contains ne vaut que pour une colonne de texte, et « Montant total de la subvention » peut être rangée en nombres ou en dates : filtrer par exact, less ou greater.",
+      );
+      expect(r.text).not.toContain("double precision");
+    }
+  });
+
+  test("un vrai 404 de l'API tabulaire, ou une autre erreur de sa base, garde « pas un tableau »", async () => {
+    tabulaire = () => new Response("404: Not Found", { status: 404 });
+    const absent = await appel("count_table", {
+      resource: RID_SUBVENTIONS,
+      operation: "avg",
+      column: "Pourcentage subvention",
+    });
+    expect(absent.text).toContain(PAS_UN_TABLEAU);
+    tabulaire = () =>
+      json(erreurDeBase('relation "x" does not exist', "42P01"), {
+        status: 404,
+      });
+    const autre = await appel("count_table", {
+      resource: RID_SUBVENTIONS,
+      operation: "avg",
+      column: "Pourcentage subvention",
+    });
+    expect(autre.text).toContain(PAS_UN_TABLEAU);
+  });
+});
+
 // --- Une réponse d'une autre forme (#1560) ------------------------------------------------------
 
 describe("une réponse de data.gouv.fr d'une autre forme (#1560)", () => {
