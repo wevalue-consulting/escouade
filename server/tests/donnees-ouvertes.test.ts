@@ -350,7 +350,7 @@ describe("chercher des jeux", () => {
       "583 jeux trouvés parmi les producteurs « service public »",
     );
     expect(r.text).toContain(
-      "1. « Communes et inventaire SRU » — Ministère de la Transition écologique ; Licence Ouverte 2.0 ; mis à jour le 11 août 2026 ; 2 fichiers ; identifiant 6564969d3579e21795ebd378 ; https://www.data.gouv.fr/datasets/communes-et-inventaire-sru",
+      "1. « Communes et inventaire SRU » — Ministère de la Transition écologique ; Licence Ouverte 2.0 ; fiche mise à jour le 11 août 2026 ; données : 1 janvier 2025 – 31 décembre 2025 ; 2 fichiers ; identifiant 6564969d3579e21795ebd378 ; https://www.data.gouv.fr/datasets/communes-et-inventaire-sru",
     );
     // Le lien est composé sur l'hôte du site, jamais lu dans la réponse.
     expect(r.text).not.toContain("ailleurs.example");
@@ -390,6 +390,145 @@ describe("chercher des jeux", () => {
       expect({ args, erreur: r.isError }).toEqual({ args, erreur: true });
     }
     expect(envoyes).toEqual([]);
+  });
+});
+
+// --- La période des données dans la recherche (#1720) -------------------------------------------
+
+/**
+ * #1720 : la recherche « population légale » relevée le 16 décembre 2026 sur data.gouv.fr
+ * (`/api/2/datasets/search/`, producteurs « service public »), réduite aux champs lus et à quatre
+ * jeux de la première page. Le premier couvre 2018, mais sa fiche a été touchée la veille : sa seule
+ * date, « mis à jour le 16 décembre 2026 », le faisait passer pour la population légale du moment.
+ */
+describe("la période des données dans la recherche (#1720)", () => {
+  const organisation = (name: string) => ({
+    name,
+    badges: [{ kind: "public-service" }, { kind: "certified" }],
+  });
+  const RECHERCHE_POPULATION = {
+    total: 80,
+    page: 1,
+    data: [
+      {
+        id: "55118314c751df2ce0882844",
+        slug: "recensement-de-la-population-population-legales-2008-2018",
+        title: "Recensement de la Population - Population légales -2008-2018",
+        license: "lov2",
+        last_update: "2026-12-16T04:43:56.837000+00:00",
+        temporal_coverage: { start: "2018-12-31", end: "2018-12-31" },
+        organization: organisation("Grand Poitiers Open Data"),
+        resources: { total: 3 },
+      },
+      {
+        id: "65ae455fa6b9a2d2553b399e",
+        slug: "population-legale-des-communes-de-grand-paris-sud-est-avenir-en-vigueur-au-1er-janvier-2024-1",
+        title:
+          "Population légale des communes de Grand Paris Sud Est Avenir en vigueur au 1er janvier 2024 ",
+        license: "lov2",
+        last_update: "2026-11-19T22:48:52.815000+00:00",
+        temporal_coverage: { start: "2024-01-01", end: "2024-01-31" },
+        organization: organisation("Grand Paris Sud Est Avenir"),
+        resources: { total: 2 },
+      },
+      {
+        id: "67e34386efc54deb6b388bac",
+        slug: "populations-de-reference",
+        title: "Populations de référence",
+        license: "lov2",
+        last_update: "2026-10-09T00:01:28.011000+00:00",
+        temporal_coverage: { start: "2023-01-01", end: "2023-01-01" },
+        organization: organisation(
+          "Institut national de la statistique et des études économiques (Insee)",
+        ),
+        resources: { total: 2 },
+      },
+      {
+        id: "60191f8eb95272904c26b615",
+        slug: "etat-de-la-base-adresse-nationale-par-commune",
+        title: "État de la Base Adresse Nationale par commune",
+        license: "lov2",
+        last_update: "2026-12-12T12:32:58.020000+00:00",
+        temporal_coverage: null,
+        organization: organisation("adresse.data.gouv.fr"),
+        resources: { total: 2 },
+      },
+    ],
+  };
+
+  /** data.gouv.fr rend `corps` à la recherche, et ses réponses enregistrées ailleurs. */
+  function rechercheRendue(corps: unknown): void {
+    globalThis.fetch = (async (entree: string | URL | Request) => {
+      const adresse = new URL(
+        entree instanceof Request ? entree.url : String(entree),
+      );
+      envoyes.push(adresse);
+      return adresse.pathname === "/api/2/datasets/search/"
+        ? json(corps)
+        : repondre(adresse);
+    }) as unknown as typeof fetch;
+  }
+
+  test("« population légale » : chaque jeu dit la période de ses données, à côté de la date de sa fiche", async () => {
+    rechercheRendue(RECHERCHE_POPULATION);
+    const r = await appel("search_datasets", { query: "population légale" });
+    expect(r.isError).toBe(false);
+    expect(envoyes.map((a) => a.pathname)).toEqual(["/api/2/datasets/search/"]);
+    const lignes = r.text.split("\n");
+    expect(lignes[0]).toBe(
+      "80 jeux trouvés parmi les producteurs « service public » ; page 1, 4 ci-dessous. La date de mise à jour est celle de la fiche, pas celle des données : choisir un jeu d'après la période de ses données. Les formats des fichiers sont dans get_dataset.",
+    );
+    expect(lignes.slice(1, 5)).toEqual([
+      "1. « Recensement de la Population - Population légales -2008-2018 » — Grand Poitiers Open Data ; Licence Ouverte 2.0 ; fiche mise à jour le 16 décembre 2026 ; données : 31 décembre 2018 ; 3 fichiers ; identifiant 55118314c751df2ce0882844 ; https://www.data.gouv.fr/datasets/recensement-de-la-population-population-legales-2008-2018",
+      "2. « Population légale des communes de Grand Paris Sud Est Avenir en vigueur au 1er janvier 2024 » — Grand Paris Sud Est Avenir ; Licence Ouverte 2.0 ; fiche mise à jour le 19 novembre 2026 ; données : 1 janvier 2024 – 31 janvier 2024 ; 2 fichiers ; identifiant 65ae455fa6b9a2d2553b399e ; https://www.data.gouv.fr/datasets/population-legale-des-communes-de-grand-paris-sud-est-avenir-en-vigueur-au-1er-janvier-2024-1",
+      "3. « Populations de référence » — Institut national de la statistique et des études économiques (Insee) ; Licence Ouverte 2.0 ; fiche mise à jour le 9 octobre 2026 ; données : 1 janvier 2023 ; 2 fichiers ; identifiant 67e34386efc54deb6b388bac ; https://www.data.gouv.fr/datasets/populations-de-reference",
+      "4. « État de la Base Adresse Nationale par commune » — adresse.data.gouv.fr ; Licence Ouverte 2.0 ; fiche mise à jour le 12 décembre 2026 ; période des données non précisée ; 2 fichiers ; identifiant 60191f8eb95272904c26b615 ; https://www.data.gouv.fr/datasets/etat-de-la-base-adresse-nationale-par-commune",
+    ]);
+    // La référence et la partie structurée ne changent pas : la date de la fiche, celle que l'écran relit.
+    expect(sourcesLuesDuResultat(vendorAnswer(r))[0]).toEqual({
+      lien: "https://www.data.gouv.fr/datasets/recensement-de-la-population-population-legales-2008-2018",
+      titre: "Recensement de la Population - Population légales -2008-2018",
+      producteur: "Grand Poitiers Open Data",
+      licence: "Licence Ouverte 2.0",
+      date: "16 décembre 2026",
+    });
+  });
+
+  test("une période dont seul le début ou seule la fin se lit", async () => {
+    const [premier] = RECHERCHE_POPULATION.data;
+    rechercheRendue({
+      total: 3,
+      data: [
+        { ...premier, temporal_coverage: { start: "2019-01-01" } },
+        {
+          ...premier,
+          id: "55118314c751df2ce0882845",
+          temporal_coverage: { start: "pas une date", end: "2018-12-31" },
+        },
+        {
+          ...premier,
+          id: "55118314c751df2ce0882846",
+          temporal_coverage: "2018",
+        },
+      ],
+    });
+    const r = await appel("search_datasets", { query: "population légale" });
+    expect(r.text).toContain(
+      "fiche mise à jour le 16 décembre 2026 ; données : depuis le 1 janvier 2019 ; 3 fichiers ; identifiant 55118314c751df2ce0882844 ;",
+    );
+    expect(r.text).toContain(
+      "fiche mise à jour le 16 décembre 2026 ; données : jusqu'au 31 décembre 2018 ; 3 fichiers ; identifiant 55118314c751df2ce0882845 ;",
+    );
+    expect(r.text).toContain(
+      "fiche mise à jour le 16 décembre 2026 ; période des données non précisée ; 3 fichiers ; identifiant 55118314c751df2ce0882846 ;",
+    );
+  });
+
+  test("la description de l'outil dit que la date est celle de la fiche", async () => {
+    const outil = (await listTools()).find((t) => t.name === "search_datasets");
+    expect(outil?.description).toContain(
+      "The last update is the record's, not the data's",
+    );
   });
 });
 
