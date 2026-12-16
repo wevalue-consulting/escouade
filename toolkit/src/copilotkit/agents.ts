@@ -28,6 +28,7 @@ import {
   nativeRunScope,
   withinNativeRun,
 } from "../native-approval";
+import { decritLesParametres } from "./descriptions-parametres";
 import { firingChecklist } from "./firing-checklist";
 import { explainsInvalidCalls } from "./invalid-calls";
 import {
@@ -311,21 +312,24 @@ export class BuiltInAgentWithSaneHistory extends BuiltInAgent {
     const comptee = compteLesJetons(explainsInvalidCalls(offerte), jetons);
     const surveillee = silence ? silence.envelopper(comptee) : comptee;
     super(
-      toolsWithin(
-        remetEntreDeuxPas(
-          // One message per step, even when the last-step wrapper asks twice.
-          oneMessagePerStep(
-            hooks.answerOnly
-              ? answerOnly(surveillee)
-              : answersOnLastStep(surveillee, steps, {
-                  unattended: hooks.unattended === true,
-                }),
+      // Escouade (#1704) : chaque schéma écrit par son zod, descriptions comprises.
+      decritLesParametres(
+        toolsWithin(
+          remetEntreDeuxPas(
+            // One message per step, even when the last-step wrapper asks twice.
+            oneMessagePerStep(
+              hooks.answerOnly
+                ? answerOnly(surveillee)
+                : answersOnLastStep(surveillee, steps, {
+                    unattended: hooks.unattended === true,
+                  }),
+            ),
+            steps,
+            remise,
+            { unattended: hooks.unattended === true },
           ),
-          steps,
-          remise,
-          { unattended: hooks.unattended === true },
+          scope,
         ),
-        scope,
       ),
     );
     this.configuration = configuration;
