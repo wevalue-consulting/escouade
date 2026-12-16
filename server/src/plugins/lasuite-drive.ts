@@ -65,10 +65,13 @@ import { asResult, isTextual } from "./google-drive-rest";
 import { storageUrlAdmitted } from "./lasuite";
 import {
   documentIdSegment,
+  guillemetsRetires,
   jsonWithin,
   laSuiteErrorDetail,
   lectureARedemander,
   lectureIndisponible,
+  rechercheDUnSeulTenant,
+  titreCherche,
 } from "./lasuite-docs";
 import {
   markdownLine,
@@ -185,7 +188,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
         query: {
           type: "string",
           description:
-            "Words to look for in file and folder names (at most 200 characters).",
+            "Text that the names must contain as written, in one run of characters, case aside (at most 200 characters). One or two distinctive words find more than a whole name.",
         },
       },
       required: ["query"],
@@ -804,6 +807,7 @@ async function listAnswer(
     query: { ordering: "-updated_at" },
   };
   let scope = "";
+  let retires = "";
   let empty = "No file or folder is visible at the top level of Drive.";
   if (tool === "list_folder") {
     const id = documentIdSegment(args.folderId);
@@ -814,10 +818,18 @@ async function listAnswer(
     listing = { path: `/items/${id}/children/`, query: {} };
     empty = "This folder is empty.";
   } else if (tool === "search_files") {
-    const title = text(args.query)?.trim();
-    if (!title || title.length > 200)
+    const query = text(args.query)?.trim();
+    if (!query || query.length > 200)
       return failure("A Drive search needs between 1 and 200 characters.");
-    empty = "No matching file or folder was visible in this search.";
+    // Escouade (#1769) : les guillemets qui entourent la requête ne sont pas cherchés.
+    const { titre: title, sansGuillemets } = titreCherche(query);
+    retires = sansGuillemets ? guillemetsRetires("Drive", title) : "";
+    empty = [
+      rechercheDUnSeulTenant("Drive", title),
+      "No matching file or folder was visible in this search.",
+    ]
+      .filter(Boolean)
+      .join(" ");
     if (top) {
       listing.query.title = title;
       scope =
@@ -858,10 +870,11 @@ async function listAnswer(
   }
   const origin = laSuiteDriveFor(environment)?.driveOrigin ?? "";
   const visible = batch.items.slice(offset);
+  const head = [retires, scope].filter(Boolean).join(" ");
   const { lines, fileIds, folderIds, consumed } = itemLines(
     origin,
     visible,
-    MAX_RESULT_CHARS - scope.length - 2,
+    MAX_RESULT_CHARS - head.length - 2,
   );
   const omitted =
     lines.length !== consumed ||
@@ -869,7 +882,7 @@ async function listAnswer(
   const end = offset + consumed;
   const result = asResult(
     [
-      scope,
+      head,
       lines.join("\n") ||
         (omitted ? "No accessible item was shown on this page." : empty),
     ]

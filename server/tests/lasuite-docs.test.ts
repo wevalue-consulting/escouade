@@ -24,11 +24,13 @@ import {
   documentIdSegment,
   documentTitle,
   LECTURE_FERMEE_A_L_API,
+  listTools,
   MAX_DOCS_RESPONSE_CHARS,
   markdownFileName,
   readBeforeApproval,
   refusDocumentHomonyme,
   sansTitreRepete,
+  titreCherche,
   VERIFICATION_TITRE_PARTIELLE,
 } from "../src/plugins/lasuite-docs";
 import { CONNECTION_UNCHANGED } from "../src/plugins/transient";
@@ -2584,5 +2586,150 @@ describe("#1707 · une lecture refusée dit pourquoi", () => {
       expect(documentALaCorbeille(autre)).toBe(documentALaCorbeille(null));
       expect(documentALaCorbeille(autre)).not.toContain(" on ");
     }
+  });
+});
+
+/*
+ * Escouade (#1769) : Docs cherche par `unaccent__icontains`, la requête d'un seul tenant. Les
+ * guillemets qui entourent une requête n'y sont pas cherchés, et une recherche vide de plusieurs
+ * mots, ou avec une apostrophe, dit au modèle ce qu'elle ne prouve pas.
+ */
+describe("#1769 · une recherche entre guillemets ou de plusieurs mots", () => {
+  test("les guillemets qui entourent la requête ne sont pas cherchés, et le modèle le lit", async () => {
+    for (const query of [
+      '"Note de cadrage"',
+      "« Note de cadrage »",
+      "«Note de cadrage»",
+      "« Note de cadrage »",
+      "“Note de cadrage”",
+      "'Note de cadrage'",
+      "‘Note de cadrage’",
+      "„Note de cadrage“",
+      ' "« Note de cadrage »" ',
+    ]) {
+      const result = await callTool(
+        alice(),
+        "search_documents",
+        { query },
+        ENVIRONMENT,
+      );
+      expect({ query, isError: result.isError }).toEqual({
+        query,
+        isError: false,
+      });
+      expect({ query, ids: result.identifiers }).toEqual({
+        query,
+        ids: { documentIds: [ALICE_NOTE] },
+      });
+      expect(result.text).toContain("Note de cadrage - Projet Pivot");
+      expect(result.text).toStartWith(
+        'The quotation marks around the query were removed: Docs searched for "Note de cadrage".',
+      );
+      expect(fake.requests.at(-1)).toMatchObject({
+        path: "/external_api/v1.0/documents/",
+        query: { title: "Note de cadrage", ordering: "-updated_at" },
+      });
+    }
+  });
+
+  test("un guillemet dans la requête reste, et une requête sans guillemets n'en dit rien", async () => {
+    for (const [requete, titre, sansGuillemets] of [
+      ['Réunion "littoral"', 'Réunion "littoral"', false],
+      ['"Rapport" final', '"Rapport" final', false],
+      ["l'eau", "l'eau", false],
+      ["'Plan d'action'", "Plan d'action", true],
+      ['""', '""', false],
+      ["« »", "« »", false],
+      ['"x"', "x", true],
+    ] as const)
+      expect({ requete, lu: titreCherche(requete) }).toEqual({
+        requete,
+        lu: { titre, sansGuillemets },
+      });
+    const result = await callTool(
+      alice(),
+      "search_documents",
+      { query: "cadrage" },
+      ENVIRONMENT,
+    );
+    expect(result.identifiers).toEqual({ documentIds: [ALICE_NOTE] });
+    expect(result.text).not.toContain("quotation marks");
+  });
+
+  test("une recherche vide de plusieurs mots dit qu'elle cherche d'un seul tenant", async () => {
+    const result = await callTool(
+      alice(),
+      "search_documents",
+      { query: "cadrage Pivot" },
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(false);
+    expect(result.identifiers).toBeUndefined();
+    expect(result.text).toStartWith(
+      'No title contains "cadrage Pivot" as written: Docs looks for the query as one run of characters, so words in another order or with other words between them may not match. Search again with one distinctive word before concluding that it is absent.',
+    );
+    // Le texte d'avant reste : une sous-page peut exister.
+    expect(result.text).toContain("list_child_documents");
+    expect(result.text).not.toContain("apostrophe");
+    const mot = await callTool(
+      alice(),
+      "search_documents",
+      { query: "Pivot" },
+      ENVIRONMENT,
+    );
+    expect(mot.identifiers).toEqual({ documentIds: [ALICE_NOTE] });
+  });
+
+  test("une recherche vide avec une apostrophe dit qu'une autre apostrophe ne trouve rien", async () => {
+    const result = await callTool(
+      alice(),
+      "search_documents",
+      { query: "d’action" },
+      ENVIRONMENT,
+    );
+    expect(result.identifiers).toBeUndefined();
+    expect(result.text).toStartWith(
+      'No title contains "d’action" as written: Docs looks for the query as one run of characters, so an apostrophe typed differently (\' or ’) may not match.',
+    );
+    expect(result.text).not.toContain("another order");
+  });
+
+  test("entre guillemets et vide : la réponse dit aussi ce qui a été cherché", async () => {
+    const result = await callTool(
+      alice(),
+      "search_documents",
+      { query: "« Pivot cadrage »" },
+      ENVIRONMENT,
+    );
+    expect(result.identifiers).toBeUndefined();
+    expect(result.text).toStartWith(
+      'The quotation marks around the query were removed: Docs searched for "Pivot cadrage". No title contains "Pivot cadrage" as written:',
+    );
+  });
+
+  test("une recherche vide d'un seul mot garde sa réponse", async () => {
+    const result = await callTool(
+      alice(),
+      "search_documents",
+      { query: "introuvable" },
+      ENVIRONMENT,
+    );
+    expect(result.text).toStartWith(
+      "No title match among Docs documents the person has direct access to.",
+    );
+  });
+
+  test("la description dit au modèle comment Docs cherche", async () => {
+    const tool = (await listTools(alice())).find(
+      (candidate) => candidate.name === "search_documents",
+    );
+    expect(tool?.inputSchema).toMatchObject({
+      properties: {
+        query: {
+          description:
+            "Text that the titles must contain as written, in one run of characters, case and accents aside. One or two distinctive words find more than a whole title.",
+        },
+      },
+    });
   });
 });

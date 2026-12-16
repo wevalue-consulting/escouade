@@ -58,6 +58,9 @@ const CATALOGUE = "src/plugins/catalogue.ts";
 const RULE = "src/approvals/always-ask.ts";
 const MODEL = "src/plugins/plugin-store/model.ts";
 const DOCS = "src/plugins/lasuite-docs.ts";
+/** #1769 : la recherche de Fichiers, et la suite qui la tient. */
+const DRIVE = "src/plugins/lasuite-drive.ts";
+const DRIVE_SUITE = "tests/lasuite-drive.test.ts";
 const TRANSPORT = "src/plugins/transport.ts";
 const POLICY = "src/approvals/policy.ts";
 const CARD = "src/components/approvals/inline-approval.tsx";
@@ -641,6 +644,57 @@ const MUTANTS: Mutant[] = [
     from: '  if (!lu.ok || lu.body === null || typeof lu.body !== "object") return said;',
     to: '  if (!lu.ok || lu.body === null || typeof lu.body !== "object")\n    return LECTURE_FERMEE_A_L_API;',
     suite: TRANSPORT_SUITE,
+  },
+  // #1769 : les guillemets qui entourent une recherche ne sont pas cherchés, et une recherche vide
+  // de plusieurs mots dit qu'elle cherche d'un seul tenant.
+  {
+    name: "les guillemets qui entourent une recherche ne sont jamais retirés",
+    file: DOCS,
+    from: "    if (!fermants || titre.length < 3",
+    to: "    if (fermants || titre.length < 3",
+    suite: TRANSPORT_SUITE,
+  },
+  {
+    name: "Docs reçoit la requête avec ses guillemets",
+    file: DOCS,
+    from: '      { title: titre, ordering: "-updated_at" },',
+    to: '      { title: query.slice(0, 200), ordering: "-updated_at" },',
+    suite: TRANSPORT_SUITE,
+  },
+  {
+    name: "une recherche vide de plusieurs mots dans Docs ne dit pas qu'elle cherche d'un seul tenant",
+    file: DOCS,
+    from: '        rechercheDUnSeulTenant("Docs", titre),\n',
+    to: "",
+    suite: TRANSPORT_SUITE,
+  },
+  {
+    name: "Docs trouve sans dire que les guillemets sont partis",
+    file: DOCS,
+    from: '  if (avant && lines.length) lines.unshift(avant, "");',
+    to: '  if (false && avant && lines.length) lines.unshift(avant, "");',
+    suite: TRANSPORT_SUITE,
+  },
+  {
+    name: "Fichiers reçoit la requête avec ses guillemets",
+    file: DRIVE,
+    from: "    const { titre: title, sansGuillemets } = titreCherche(query);",
+    to: "    const { sansGuillemets } = titreCherche(query);\n    const title = query;",
+    suite: DRIVE_SUITE,
+  },
+  {
+    name: "Fichiers trouve sans dire que les guillemets sont partis",
+    file: DRIVE,
+    from: "  const head = [retires, scope].filter(Boolean)",
+    to: "  const head = [scope].filter(Boolean)",
+    suite: DRIVE_SUITE,
+  },
+  {
+    name: "une recherche vide de plusieurs mots dans Fichiers ne dit pas qu'elle cherche d'un seul tenant",
+    file: DRIVE,
+    from: '      rechercheDUnSeulTenant("Drive", title),\n',
+    to: "",
+    suite: DRIVE_SUITE,
   },
 ];
 
