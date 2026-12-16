@@ -295,8 +295,9 @@ curl -fsS -H "Authorization: Bearer <clé du compte>" "$GRIST/api/orgs"
 Les personnes qui travaillent dans ces documents y sont ajoutées par l'administrateur, depuis
 l'organisation (**Gérer les membres**).
 
-Donnez à chaque organisation un nom d'au moins trois caractères, jamais `o-<nombre>`, que Grist lit
-comme l'identifiant d'une autre organisation
+Le nom d'une organisation (`domain`) compte au moins trois caractères. Dans
+`LASUITE_GRIST_SERVICES`, n'écrivez jamais `o-<nombre>` : Grist le lit comme l'identifiant d'une
+organisation, qui peut être celle d'un autre service
 ([#1682](https://github.com/wevalue-consulting/escouade/issues/1682)). Ne partagez aucun document,
 dossier ni membre entre les organisations de deux services : le compte de service qui le reçoit
 lit alors bien plus que des lignes. Voir

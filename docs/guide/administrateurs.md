@@ -3636,8 +3636,8 @@ y compris les personnes sans service. Un service sans organisation propre a alor
 commune. Voir [Créer les organisations et les comptes](../grist.md#lorganisation-réservée-à-escouade-et-son-compte-dédié).
 
 Grist refuse un nom d'organisation de moins de trois caractères. N'écrivez jamais un nom
-`o-<nombre>` : Grist le lit comme l'identifiant d'une organisation, peut-être celle d'un autre
-service, et Escouade ne le refuse pas encore
+`o-<nombre>` dans `LASUITE_GRIST_SERVICES` : Grist le lit comme l'identifiant d'une organisation,
+peut-être celle d'un autre service, et Escouade ne le refuse pas encore
 ([#1682](https://github.com/wevalue-consulting/escouade/issues/1682)).
 
 Aucun réglage ne réserve encore un tableau à deux services seulement sans droit implicite :

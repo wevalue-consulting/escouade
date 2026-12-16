@@ -2553,15 +2553,16 @@ suivre un même tableau, et ce qu'un tableau commun ouvrirait.
 
 **Le banc.** Un Grist OSS 1.7.23 jetable, l'image figée de `docker/grist/compose.yaml`, avec des
 comptes de service et des données fictifs. Il a tourné dans deux réglages : celui de la composition
-d'Escouade, sans la connexion OIDC, qui ne sert pas aux appels par clé ; et l'image telle quelle,
-en service et avec les comptes de service activés, comme une installation existante. Le banc compte
-une organisation et un compte de service pour chacun des trois services fictifs (Finances,
-Ressources humaines, Juridique), une organisation commune et une organisation dédiée aux deux
-premiers. Le connecteur d'Escouade
-(`server/src/plugins/grist.ts`) y a été appelé comme la porte l'appelle, avec les services de la
-personne du tour. Deux passages ont donné les mêmes statuts. Le banc ne tourne pas dans la CI :
-ses scripts et ses relevés sont sur l'issue. Dans la suite, A est une personne des finances, B des
-ressources humaines et C du juridique, le service qui ne doit rien voir.
+d'Escouade, sans la connexion OIDC, qui ne sert pas aux appels par clé ; et l'image telle quelle, en
+service et avec les comptes de service activés, comme une installation existante. Le banc compte une
+organisation et un compte de service pour chacun des trois services fictifs (Finances, Ressources
+humaines, Juridique), une organisation commune et une organisation dédiée aux deux premiers. Le
+connecteur d'Escouade (`server/src/plugins/grist.ts`) y a été appelé comme la porte l'appelle, avec
+les services de la personne du tour. Deux passages ont donné les mêmes statuts. Le banc ne tourne
+pas dans la CI : ses scripts et ses relevés sont
+[sur l'issue](https://github.com/wevalue-consulting/escouade/issues/1054#issuecomment-7754166015).
+Dans la suite, A est une personne des finances, B des ressources humaines et C du juridique, le
+service qui ne doit rien voir ; « l'organisation de A » est celle de son service.
 
 **Ce qu'Escouade permet aujourd'hui.**
 
@@ -2598,7 +2599,7 @@ service répond. La colonne « Escouade » donne ce que lit la personne par un c
 | Dossier de A partagé en éditeur avec le compte de B | Chaque document du dossier, y compris ceux qu'on y range ensuite | 403 | Refus | Refus |
 | Compte de B lecteur de l'organisation de A | Toute l'organisation de A, en lecture | 403 | Refus | Refus |
 | Document de A rendu public (lecteurs) | Le document entier, en lecture | Le document entier, en lecture | Refus | Refus |
-| Document d'un site personnel partagé avec le compte de B (installation ordinaire) | Le document entier | 403 | Refus | Refus |
+| Document d'un site personnel partagé en éditeur avec le compte de B (installation ordinaire) | Le document entier | 403 | Refus | Refus |
 | Organisation dédiée à A et B, avec son propre compte | 403 : seule la clé dédiée l'ouvre, pas celles de A, de B ou de C | 403 | Lit, si B est d'un service déclaré pour cette organisation (plus bas) | Refus |
 
 **Le détail, opération par opération.** Trois cas sont comparés. Un document de A partagé en
@@ -2660,11 +2661,12 @@ ordinaire.
    `ressources-humaines`, pas `rh`. La configuration d'Escouade accepte encore un tel nom :
    l'erreur ne paraît qu'à la création de l'organisation dans Grist.
 8. **Deux noms pour une même organisation**
-   ([#1682](https://github.com/wevalue-consulting/escouade/issues/1682)). Grist lit `o-<id>` comme l'organisation qui porte cet identifiant, et la configuration
-   d'Escouade accepte ce nom. Sur le banc, le service des ressources humaines a été déclaré sur
-   `o-3`, l'identifiant de l'organisation des finances, avec sa propre clé, et le serveur a
-   démarré. Le compte des ressources humaines était lecteur des finances : B a lu le budget des
-   finances. N'écrivez jamais un nom `o-<nombre>` dans `LASUITE_GRIST_SERVICES`.
+   ([#1682](https://github.com/wevalue-consulting/escouade/issues/1682)). Grist lit `o-<id>` comme
+   l'organisation qui porte cet identifiant, et la configuration d'Escouade accepte ce nom. Sur le
+   banc, le service des ressources humaines a été déclaré sur `o-3`, l'identifiant de l'organisation
+   des finances, avec sa propre clé, et le contrôle que le serveur lance au démarrage
+   (`gristSetupCause`) l'a accepté. Le compte des ressources humaines était lecteur des finances : B
+   a lu le budget des finances. N'écrivez jamais un nom `o-<nombre>` dans `LASUITE_GRIST_SERVICES`.
 9. **Non essayé** : les personnes qui se connectent à Grist par OIDC, une autre version que 1.7.23,
    l'instance cible, les webhooks et `REQUEST`, le retrait d'un service (dernier critère de #1054),
    les cartes de validation et le registre. Les webhooks et `REQUEST` sont coupés en dur dans la
@@ -2689,27 +2691,30 @@ une source, hors du produit (spec 17, non-objectifs).
    les accès de chaque document.
 3. **Dans Escouade, la liste des services habilités, déclarée.** Deux voies :
    - **sans code, dès aujourd'hui, et non proposée** : déclarer un « service de partage » dans
-     `OPENBOT_SERVICES`, par exemple « Finances et RH », avec l'organisation dédiée. L'administrateur
-     y inscrit les personnes des deux services, ou l'annuaire avec SCIM. Le banc le confirme : A et B lisent le tableau, C ne
-     le voit pas. Mais c'est un service comme un autre. Ce que l'administrateur lui affecte (une
-     application, une collection, un serveur ajouté par adresse) s'ouvre à ses membres. Un groupe de
-     ce service peut réunir des personnes des finances et des ressources humaines. Rien ne le relie
-     aux deux services d'origine : une personne qui quitte les ressources humaines le garde tant
-     qu'on ne l'en retire pas. Ce sont des droits implicites ;
+     `OPENBOT_SERVICES`, par exemple « Finances et RH », avec l'organisation dédiée.
+     L'administrateur y inscrit les personnes des deux services, ou l'annuaire avec SCIM. Le banc le
+     confirme : A et B lisent le tableau, C ne le voit pas. Mais c'est un service comme un autre. Ce
+     que l'administrateur lui affecte (une application, une collection, un serveur ajouté par
+     adresse) s'ouvre à ses membres. Un groupe de ce service peut réunir des personnes des finances
+     et des ressources humaines. Rien ne le relie aux deux services d'origine : une personne qui
+     quitte les ressources humaines le garde tant qu'on ne l'en retire pas. Ce sont des droits
+     implicites ;
    - **proposée** : une entrée de `LASUITE_GRIST_SERVICES` qui nomme l'organisation dédiée, sa
      variable de clé et la liste des services habilités. Elle serait relue à chaque appel avec les
      services de la personne : appartenir à l'un d'eux suffit, et quitter ce service retire l'accès
-     par Escouade sans autre geste. Un droit donné dans Grist à une personne se retire dans Grist. Elle demande du code (les critères suivants de #1054). Elle revoit aussi la
-     spec 17 sur deux points : la question 9, qui réserve le partage à une organisation commune
-     ouverte à tous, et la garantie G1, qui borne une clé à un service de la personne. Il faut donc
-     une décision dans `docs/decisions.md`.
+     par Escouade sans autre geste. Un droit donné dans Grist à une personne se retire dans Grist.
+     Elle demande du code (les critères suivants de #1054). Elle revoit aussi la spec 17 sur deux
+     points : la question 9, qui réserve le partage à une organisation commune ouverte à tous, et la
+     garantie G1, qui borne une clé à un service de la personne. Il faut donc une décision dans
+     `docs/decisions.md`.
 4. **Les opérations** : celles des cinq outils, sur l'organisation dédiée seulement. Chaque écriture
    garde sa carte.
 5. **Ce qui reste ouvert à qui tient la clé dédiée** : l'historique, les pièces jointes, le document
    entier et la liste des membres de cette seule organisation. Les personnes de A et de B qui
    ouvrent Grist elles-mêmes y sont ajoutées par l'administrateur, membres de cette seule
    organisation. Le registre de Grist n'y voit que le compte dédié ; celui d'Escouade dit qui a
-   demandé chaque appel ([L'espace réservé et le compte dédié](#lespace-réservé-et-le-compte-dédié)).
+   demandé chaque appel
+   ([L'espace réservé et le compte dédié](#lespace-réservé-et-le-compte-dédié)).
 
 ### Changer la clé du compte dédié
 
