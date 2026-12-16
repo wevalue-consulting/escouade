@@ -1573,6 +1573,57 @@ describe("transcriptions de réunion jointes (#1048)", () => {
         .where(eq(attachments.channelId, channelId)),
     ).toEqual([]);
   });
+
+  // #1683. Un SRT ou un VTT enregistré en Windows-1252 (« ANSI »), par un ancien logiciel de
+  // sous-titres ou un Bloc-notes, est rangé comme le même texte joint en `.txt` (#742) : le tour le
+  // décode et le dit, et la relecture le lit par la même règle (#1618).
+  test("#1683, une transcription SRT ou VTT en Windows-1252 est rangée et lue avec ses accents", async () => {
+    const { app, channelId, memberId, threadId } = await harness();
+    const srtAnsi =
+      "1\r\n00:00:02,000 --> 00:00:05,000\r\nMme Durand : Le comité décide de reporter l'étude à l'été.\r\n\r\n2\r\n00:00:06,000 --> 00:00:09,000\r\nM. Lefèvre : Très bien, je préparerai la note.\r\n";
+    const vttAnsi =
+      "WEBVTT\n\n00:00:02.000 --> 00:00:05.000\n<v Mme Durand>Le comité décide de reporter l'étude.</v>\n";
+    for (const [name, mimeType, texte] of [
+      ["comite.srt", "application/x-subrip", srtAnsi],
+      ["comite.vtt", "text/vtt", vttAnsi],
+    ]) {
+      const bytes = Uint8Array.from(Buffer.from(texte, "latin1"));
+      const response = await upload(app, channelId, new File([bytes], name));
+      expect([name, response.status]).toEqual([name, 201]);
+      const created = (await response.json()) as {
+        id: string;
+        mimeType: string;
+      };
+      expect(created.mimeType).toBe(mimeType);
+      const turn = { actorId: memberId, threadId };
+      await markAttachmentsSent(database, turn, [created.id]);
+      const [part] = (await resolveAttachmentParts(
+        [
+          {
+            type: "document",
+            source: { type: "url", value: attachmentUrl(created.id) },
+          },
+        ],
+        (partId) => loadAttachmentForTurn(database, turn, partId),
+      )) as Array<{ type: string; text: string }>;
+      expect(part.type).toBe("text");
+      expect(part.text).toContain("Le comité décide de reporter l'étude");
+      expect(part.text).toContain("Windows-1252");
+    }
+
+    // Un fichier qui n'est pas du texte reste refusé, même lu en Windows-1252.
+    const binaire = Uint8Array.from(
+      Buffer.concat([
+        Buffer.from("1\r\n00:00:02,000 --> 00:00:05,000\r\nComité", "latin1"),
+        Buffer.from([0x01, 0x02]),
+      ]),
+    );
+    const refus = await upload(app, channelId, new File([binaire], "x.srt"));
+    expect(refus.status).toBe(415);
+    expect(await refus.json()).toMatchObject({
+      code: "attachment.transcript_unreadable",
+    });
+  });
 });
 
 describe("GET /:id", () => {

@@ -815,9 +815,9 @@ const CATALOGUE = {
   "attachment.transcript_unreadable": {
     params: NAME,
     fr: (p: { name: string }) =>
-      `Impossible de lire la transcription « ${p.name} ». Joignez un fichier VTT ou SRT en UTF-8 avec au moins un passage horodaté. Pour du texte libre, utilisez un fichier .txt.`,
+      `Impossible de lire la transcription « ${p.name} ». Joignez un fichier VTT ou SRT, en UTF-8 ou en Windows-1252, avec au moins un passage horodaté. Pour du texte libre, utilisez un fichier .txt.`,
     en: (p: { name: string }) =>
-      `Couldn't read the transcript "${p.name}". Attach a UTF-8 VTT or SRT file with at least one timed passage. For plain text, use a .txt file.`,
+      `Couldn't read the transcript "${p.name}". Attach a VTT or SRT file, in UTF-8 or Windows-1252, with at least one timed passage. For plain text, use a .txt file.`,
   } satisfies Entry<{ name: string }>,
   "attachment.image_too_large": {
     params: { name: "string", limitBytes: "number" },
