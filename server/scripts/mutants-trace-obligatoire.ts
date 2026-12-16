@@ -49,6 +49,11 @@
  *   changement : refusé par le registre, il est retiré, et la route répond 503. Les routes des
  *   dossiers ne sont plus montées depuis #181 : leurs mutants tiennent leur code, qui reste jusqu'au
  *   retrait du bureau.
+ * - **clés d'accès et consignes** (#909, cinquième lot) : poser une clé d'accès, la remplacer (par
+ *   la route qui la pose ou par sa rotation), enregistrer ou effacer ses consignes sont des
+ *   changements, écrits avec leur trace sur leur transaction, après eux, et un refus du registre
+ *   répond 503 ; une rotation que le coffre refuse reste un refus (404, 409) quand sa ligne ne
+ *   s'écrit pas, et un refus du registre ne s'inscrit pas comme une rotation refusée par le coffre.
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-trace-obligatoire.ts        # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-trace-obligatoire.ts 1 4    # seulement ces numéros
@@ -81,6 +86,9 @@ const NAVIGATEUR_DU_COLLEGUE_TESTS =
   "server/tests/bot-browser-routes.integration.test.ts";
 const ORDINATEUR =
   "server/tests/trace-obligatoire-ordinateur.integration.test.ts";
+const CLES = "server/tests/trace-obligatoire-cles.integration.test.ts";
+const COFFRE_TESTS = "server/tests/credentials.test.ts";
+const CONSIGNES_ROUTES = "server/tests/settings-instructions-routes.test.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
 const NEEDS_DATABASE = new Set([
@@ -92,6 +100,8 @@ const NEEDS_DATABASE = new Set([
   RECORDERS,
   NAVIGATEUR_DU_COLLEGUE_TESTS,
   ORDINATEUR,
+  CLES,
+  COFFRE_TESTS,
 ]);
 
 // Les fichiers mutés.
@@ -134,6 +144,8 @@ const NAVIGATEUR_DU_COLLEGUE = "server/src/browser/bot-browser.ts";
 const NAVIGATEUR_DE_LA_PERSONNE = "server/src/browser/routes.ts";
 const PASSERELLE = "server/src/computer/gateway.ts";
 const DOSSIERS_DE_L_ORDINATEUR = "server/src/host-access/routes.ts";
+const COFFRE = "server/src/credentials.ts";
+const CONSIGNES = "server/src/user-instructions.ts";
 
 /** Le passage qui écrit au journal une ligne manquée, dans les deux fichiers de routes. */
 const AU_MIEUX =
@@ -1086,6 +1098,118 @@ const MUTANTS: Mutant[] = [
     from: "    : { notRecorded: 1 };",
     to: "    : {};",
     suites: [ORDINATEUR],
+  },
+  {
+    name: "poser une clé d'accès n'écrit pas sa trace",
+    group: "clés et consignes",
+    file: COFFRE,
+    from: "    undefined,\n    inscrire,\n  );",
+    to: "    undefined,\n    undefined,\n  );",
+    suites: [CLES, COFFRE_TESTS],
+  },
+  {
+    name: "la trace d'une clé posée s'écrit hors de sa transaction, après elle",
+    group: "clés et consignes",
+    file: COFFRE,
+    from: "      return database.transaction(async (transaction) => {\n        const credential = await write(transaction);\n        await inscrire(transaction, credential);\n        return credential;\n      });",
+    to: "      const credential = await write(database);\n      await inscrire(database as never, credential);\n      return credential;",
+    suites: [CLES],
+  },
+  {
+    name: "la trace d'une clé posée s'écrit avant la clé",
+    group: "clés et consignes",
+    file: COFFRE,
+    from: "      return database.transaction(async (transaction) => {\n        const credential = await write(transaction);\n        await inscrire(transaction, credential);\n        return credential;\n      });",
+    to: '      return database.transaction(async (transaction) => {\n        await inscrire(transaction, { id: value.id ?? "", revokedAt: null });\n        return write(transaction);\n      });',
+    suites: [CLES],
+  },
+  {
+    name: "une clé défaite faute de trace répond 500",
+    group: "clés et consignes",
+    file: APP,
+    from: "      // Escouade (#909) : la clé défaite faute de trace, 503 `audit.write_failed`.\n      const refus = refusSansTrace(context, error);\n      if (refus) return refus;\n",
+    to: "",
+    suites: [CLES],
+  },
+  {
+    name: "la trace d'un remplacement de clé s'écrit hors de sa transaction, après lui",
+    group: "clés et consignes",
+    file: COFFRE,
+    from: "      return database.transaction(async (transaction) => {\n        const inserted = await write(transaction);\n        await inscrire(transaction, inserted);\n        return inserted;\n      });",
+    to: "      const inserted = await database.transaction(write);\n      await inscrire(database as never, inserted);\n      return inserted;",
+    suites: [CLES],
+  },
+  {
+    name: "remplacer une clé d'accès n'écrit pas sa trace",
+    group: "clés et consignes",
+    file: COFFRE,
+    from: "      undefined,\n      inscription(service.auditStore, (rotated) => ({",
+    to: "      undefined,\n      void inscription(service.auditStore, (rotated) => ({",
+    suites: [CLES, COFFRE_TESTS],
+  },
+  {
+    name: "un remplacement de clé défait faute de trace répond 500",
+    group: "clés et consignes",
+    file: APP,
+    from: "        // Escouade (#909) : le remplacement défait faute de trace, l'ancienne clé vivante.\n        const refus = refusSansTrace(context, error);\n        if (refus) return refus;\n",
+    to: "",
+    suites: [CLES],
+  },
+  {
+    name: "un refus du registre s'inscrit comme une rotation refusée par le coffre",
+    group: "clés et consignes",
+    file: COFFRE,
+    from: "    if (error instanceof TraceRefuseeError) throw error;\n",
+    to: "",
+    suites: [CLES],
+  },
+  {
+    name: "une rotation refusée par le coffre répond 500 quand sa ligne ne s'écrit pas",
+    group: "clés et consignes",
+    file: COFFRE,
+    from: '    await auMieux(service.auditStore, "credential-audit-write-failed", {\n      eventType: "credential.rotation_refused",',
+    to: '    await recordAuditEvent(service.auditStore, {\n      eventType: "credential.rotation_refused",',
+    suites: [CLES],
+  },
+  {
+    name: "la trace des consignes s'écrit hors de leur transaction, après elles",
+    group: "clés et consignes",
+    file: CONSIGNES,
+    from: "        // Escouade (#909) : la ligne en dernier, sur la même transaction.\n        await inscrire?.(transaction, instructions);\n        return instructions;\n      });",
+    to: "        return instructions;\n      }).then(async (saved) => {\n        await inscrire?.(database as never, saved);\n        return saved;\n      });",
+    suites: [CLES],
+  },
+  {
+    name: "enregistrer ses consignes n'écrit pas sa trace",
+    group: "clés et consignes",
+    file: APP,
+    from: "        inscription(auditStore, (stored: string) => ({",
+    to: "        void inscription(auditStore, (stored: string) => ({",
+    suites: [CLES, CONSIGNES_ROUTES],
+  },
+  {
+    name: "des consignes défaites faute de trace répondent 500",
+    group: "clés et consignes",
+    file: APP,
+    from: "      // Escouade (#909) : les consignes défaites faute de trace, 503 `audit.write_failed`.\n      const refus = refusSansTrace(context, error);\n      if (refus) return refus;\n",
+    to: "",
+    suites: [CLES],
+  },
+  {
+    name: "effacer ses consignes se fait hors de la transaction de sa trace",
+    group: "clés et consignes",
+    file: CONSIGNES,
+    from: "        if (instructions.length === 0) {\n          await transaction\n            .delete(userInstructions)",
+    to: "        if (instructions.length === 0) {\n          await database\n            .delete(userInstructions)",
+    suites: [CLES],
+  },
+  {
+    name: "la trace des consignes s'écrit avant elles",
+    group: "clés et consignes",
+    file: CONSIGNES,
+    from: "      return database.transaction(async (transaction) => {\n        /*\n         * Emptying the box",
+    to: "      return database.transaction(async (transaction) => {\n        await inscrire?.(transaction, instructions);\n        /*\n         * Emptying the box",
+    suites: [CLES],
   },
 ];
 

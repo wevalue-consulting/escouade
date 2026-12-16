@@ -28,7 +28,9 @@
  * d'arrêt, dont la réponse compte les lignes manquées (`notRecorded`). Le code des dossiers de
  * l'ordinateur d'une personne, qu'Escouade ne monte plus depuis #181, suit la même règle : retirer
  * un dossier ou arrêter leur accès sont des gestes d'arrêt, donner un dossier un changement, retiré
- * aussitôt si le registre refuse sa ligne.
+ * aussitôt si le registre refuse sa ligne. Les clés d'accès et les consignes aussi (cinquième lot) :
+ * poser une clé, la remplacer, enregistrer ou effacer ses consignes sont des changements ; révoquer
+ * une clé était déjà un geste d'arrêt (#522), et une rotation que le coffre refuse reste un refus.
  *
  * POURQUOI LA MÊME TRANSACTION, ET PAS « LA TRACE D'ABORD ». Une trace écrite avant le changement
  * dirait un changement qui peut encore échouer ; écrite après, elle peut manquer. Dans la même

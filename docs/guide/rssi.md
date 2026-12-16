@@ -3804,7 +3804,16 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     connecte de nouveau (`recorder.revoked`, raison `replaced`) : la connexion et ses lignes
     s'écrivent dans la même transaction. Refusée, la connexion n'est pas faite, l'ancienne tient,
     et le code de connexion reste valable : l'extension dit qu'OpenBot n'a pas pu connecter ce
-    navigateur.
+    navigateur ;
+  - poser une clé d'accès dans **Administration → Identifiants** (#909, `credential.created`), ou
+    la remplacer, par la même page ou par sa rotation (`credential.rotated`), comme l'accès d'une
+    personne à sa messagerie ou à son agenda que l'exploitant pose par un script : la clé et sa
+    ligne s'écrivent dans la même transaction. Refusée, la clé n'est pas posée, et une clé qu'elle
+    devait remplacer reste la seule vivante. Avant, la clé restait posée, et la page répondait une
+    erreur ;
+  - enregistrer ses consignes permanentes, ou les effacer (#909, `configuration.changed`) :
+    effacer n'arrête aucun accès, c'est un changement comme un autre. Refusées, les consignes
+    restent comme avant.
 
   Une route refusée répond `503` avec le code `audit.write_failed` ; la personne lit « Ce
   changement n'a pas été fait : le registre d'audit n'a pas pu l'inscrire. » Un outil répond au
@@ -3861,7 +3870,7 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   part au journal du serveur (`bot-audit-write-failed`, `follow-up-audit-write-failed`,
   `routine-audit-write-failed`, `delivery-audit-write-failed`, `credential-revoke-not-recorded`,
   `enterprise-audit-failed`, `admin-audit-write-failed`, `identity-audit-write-failed`,
-  `recorder-audit-write-failed`, `computer-audit-write-failed`,
+  `recorder-audit-write-failed`, `computer-audit-write-failed`, `credential-audit-write-failed`,
   `read-confirmation-withdrawal-not-recorded`, `read-confirmation-undone-not-recorded`, entre
   autres), sans la requête ni aucune de ses valeurs : toutes les lignes d'échec d'écriture au
   registre, et au journal des actions, ne gardent que la plainte de la base, et aucune ne reçoit
@@ -3873,7 +3882,10 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   valeurs. Un registre en panne n'empêche jamais d'arrêter un collègue IA. Les refus, qui ne
   changent rien, gardent aussi leur ligne au mieux, comme les évènements que le serveur constate
   seul (un flux bloqué, une politique chargée, le travail d'une remise en cours) : un refus reste un
-  refus quand le registre est en panne.
+  refus quand le registre est en panne. Une rotation de clé que le coffre refuse (une clé inconnue,
+  déjà révoquée, ou d'un autre genre, `credential.rotation_refused`) répond son refus, 404 ou 409,
+  et plus 500 (#909). Une rotation que le registre refuse, elle, n'est pas inscrite comme refusée
+  par le coffre : rien n'a changé, et la route répond `503`.
 - **Les exceptions : la connexion reste au mieux** (#549, décision de Yacine du 10 décembre
   2026). La connexion (`session.signed_in`) et l'accès de secours (`session.break_glass`) se font
   même quand le registre est en panne : un registre en panne ne doit enfermer personne dehors, ni

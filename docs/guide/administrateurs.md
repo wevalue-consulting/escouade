@@ -2860,8 +2860,11 @@ conversation, créer ou réactiver une routine, relier un compte ou une messager
 **Administration → Contrôles**, ouvrir une permission, changer un réglage, poser ou retirer une
 politique réseau (#909), et, sur **Administration → Personnes**, nommer une personne administratrice
 ou lui retirer ce rôle (les permissions se règlent par rôle : redevenue membre, elle peut avoir ce
-qui était fermé aux seuls administrateurs), ou lui rendre l'accès (#909), et connecter un Recorder
-(#909 : l'extension dit qu'OpenBot n'a pas pu connecter le navigateur, et son code reste valable).
+qui était fermé aux seuls administrateurs), ou lui rendre l'accès (#909), connecter un Recorder
+(#909 : l'extension dit qu'OpenBot n'a pas pu connecter le navigateur, et son code reste valable),
+poser une clé sur **Administration → Identifiants** ou la remplacer (#909 : la clé qu'elle devait
+remplacer reste la seule vivante ; un accès à la messagerie ou à l'agenda posé par script aussi), et
+enregistrer ou effacer ses consignes permanentes (#909).
 La personne lit « Ce changement n'a pas été fait : le registre d'audit n'a pas pu l'inscrire.
 Réessayez dans un instant, ou prévenez un administrateur si cela se reproduit. », et le journal du
 serveur porte `changement-refuse-sans-trace`. Un collègue IA qui passe du travail à un autre ne le
