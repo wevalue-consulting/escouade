@@ -819,6 +819,17 @@ const CATALOGUE = {
     en: (p: { name: string }) =>
       `Couldn't read the transcript "${p.name}". Attach a VTT or SRT file, in UTF-8 or Windows-1252, with at least one timed passage. For plain text, use a .txt file.`,
   } satisfies Entry<{ name: string }>,
+  /**
+   * Escouade (#1758) : un enregistrement audio ou vidéo (`estEnregistrement`, `shared/attachments.ts`)
+   * n'est pas transcrit. La zone de saisie et la route d'envoi le disent par ce même code.
+   */
+  "attachment.recording_refused": {
+    params: NAME,
+    fr: (p: { name: string }) =>
+      `« ${p.name} » est un enregistrement audio ou vidéo, qui ne peut pas être transcrit ici. Joignez plutôt sa transcription : un fichier texte, des sous-titres SRT ou WebVTT, ou l'export de Transcripts.`,
+    en: (p: { name: string }) =>
+      `'${p.name}' is an audio or video recording, which can't be transcribed here. Attach its transcript instead: a text file, SRT or WebVTT subtitles, or the Transcripts export.`,
+  } satisfies Entry<{ name: string }>,
   "attachment.image_too_large": {
     params: { name: "string", limitBytes: "number" },
     fr: (p: { name: string; limitBytes: number }) =>

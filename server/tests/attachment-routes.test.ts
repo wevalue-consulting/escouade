@@ -1340,6 +1340,39 @@ describe("POST /:channelId/attachments", () => {
     expect(error).toBe("'archive' isn't a file type Escouade can read.");
   });
 
+  // Escouade (#1758) : un enregistrement de réunion n'est pas transcrit ; le refus dit de joindre sa
+  // transcription, à son type comme, sans type, à son nom. Un .ts de code n'en est pas un.
+  test("an audio or video recording is refused with the sentence that asks for its transcript", async () => {
+    const { app, channelId } = await harness();
+    const octets = new Uint8Array([0x49, 0x44, 0x33, 0x04, 0x00, 0xff, 0xfb]);
+    for (const [name, type] of [
+      ["reunion.mp3", "audio/mpeg"],
+      ["visio.mp4", "video/mp4"],
+      ["comite.m4a", "audio/mp4"],
+      ["dictaphone.WAV", ""],
+    ]) {
+      const response = await upload(
+        app,
+        channelId,
+        new File([octets], name, { type }),
+      );
+      expect(response.status).toBe(415);
+      expect(await response.json()).toEqual({
+        error: `'${name}' is an audio or video recording, which can't be transcribed here. Attach its transcript instead: a text file, SRT or WebVTT subtitles, or the Transcripts export.`,
+        code: "attachment.recording_refused",
+        params: { name },
+      });
+    }
+    const unnamed = await upload(
+      app,
+      channelId,
+      new File([octets], "archive", { type: "application/octet-stream" }),
+    );
+    expect(((await unnamed.json()) as { code: string }).code).toBe(
+      "attachment.type_refused",
+    );
+  });
+
   // Escouade (#187) : le refus porte son code et ses valeurs, que l'interface dit dans sa langue.
   test("a refusal carries its catalogue code and the values of its sentence", async () => {
     const { app, channelId } = await harness();

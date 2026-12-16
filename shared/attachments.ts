@@ -269,6 +269,28 @@ export function transcriptMimeType(claimed: string, name: string) {
   return undefined;
 }
 
+/**
+ * Escouade (#1758) : les extensions d'un enregistrement audio ou vidéo, lues seulement quand le
+ * poste n'a pas annoncé de format.
+ */
+const EXTENSION_ENREGISTREMENT =
+  /\.(?:mp3|m4a|wav|ogg|oga|opus|weba|webm|aac|flac|wma|amr|mp4|m4v|mov|mkv|avi|3gp)$/i;
+
+/**
+ * Escouade (#1758) : un enregistrement audio ou vidéo, à son type annoncé (`audio/*`, `video/*`) ou,
+ * quand le poste n'en annonce aucun, à son nom. Il n'est pas transcrit : la zone de saisie et la route
+ * d'envoi le refusent avec la même phrase (`attachment.recording_refused`), qui dit de joindre sa
+ * transcription.
+ *
+ * `video/mp2t` n'en est pas un : c'est le type qu'un poste donne à un fichier `.ts` de TypeScript.
+ */
+export function estEnregistrement(claimed: string, name: string): boolean {
+  const type = mediaTypeOf(claimed);
+  if (type === "video/mp2t") return false;
+  if (type.startsWith("audio/") || type.startsWith("video/")) return true;
+  return namesNoFormat(type) && EXTENSION_ENREGISTREMENT.test(name);
+}
+
 /** Escouade (#1518) : le type d'un fichier Markdown, sous le nom que le dépôt range et compare. */
 export const MARKDOWN_MIME = "text/markdown";
 

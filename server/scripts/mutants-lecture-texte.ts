@@ -28,6 +28,9 @@
  * Escouade (#1685) : l'UTF-16 d'une marque d'ordre, au tour, à la relecture et à l'envoi, à partir
  * du n° 32.
  *
+ * Escouade (#1758) : un enregistrement audio ou vidéo refusé en disant de joindre sa transcription,
+ * dans la zone de saisie et à la route, à partir du n° 40.
+ *
  *   cd server && bun scripts/mutants-lecture-texte.ts        # tous
  *   cd server && bun scripts/mutants-lecture-texte.ts 2 5    # les numéros donnés
  *
@@ -62,6 +65,10 @@ const PICKED_SUITE =
 const PIECE_CODAGE_SUITE = "server/tests/piece-jointe-texte-codage.test.ts";
 /** Escouade (#742) : la vraie route d'envoi, avec la base. */
 const PIECE_ROUTE_SUITE = "server/tests/piece-jointe-texte-route.test.ts";
+/** Escouade (#1758) : la règle commune d'un enregistrement audio ou vidéo. */
+const SHARED_SUITE = "shared/attachments.test.ts";
+/** Escouade (#1758) : la vraie route d'envoi et ses refus, avec la base. */
+const ROUTE_SUITE = "server/tests/attachment-routes.test.ts";
 /** Les octets qu'une annonce de texte ne couvre pas. */
 const MIME_SUITE = "server/tests/attachment-mime.test.ts";
 
@@ -385,8 +392,40 @@ const MUTANTS: Mutant[] = [
     to: "  return text;",
     suites: [MIME_SUITE],
   },
+  {
+    name: "#1758, la zone de saisie refuse un enregistrement comme un type quelconque",
+    group: "enregistrement",
+    file: PICKED,
+    from: '    if (kind === "unsupported" && estEnregistrement(mediaType, file.name)) {',
+    to: "    if (false) {",
+    suites: [PICKED_SUITE],
+  },
+  {
+    name: "#1758, la route refuse un enregistrement comme un type quelconque",
+    group: "enregistrement",
+    file: ROUTE,
+    from: "      if (estEnregistrement(file.type, name)) {",
+    to: "      if (false) {",
+    suites: [ROUTE_SUITE],
+  },
+  {
+    name: "#1758, un .ts de code typé video/mp2t passe pour un enregistrement",
+    group: "enregistrement",
+    file: SHARED,
+    from: '  if (type === "video/mp2t") return false;\n',
+    to: "",
+    suites: [SHARED_SUITE, PICKED_SUITE],
+  },
+  {
+    name: "#1758, le nom d'un enregistrement l'emporte sur un autre format annoncé",
+    group: "enregistrement",
+    file: SHARED,
+    from: "  return namesNoFormat(type) && EXTENSION_ENREGISTREMENT.test(name);",
+    to: "  return EXTENSION_ENREGISTREMENT.test(name);",
+    suites: [SHARED_SUITE],
+  },
 ];
 
 await jouerLesMutants(MUTANTS, {
-  needsDatabase: new Set([PIECE_ROUTE_SUITE]),
+  needsDatabase: new Set([PIECE_ROUTE_SUITE, ROUTE_SUITE]),
 });
