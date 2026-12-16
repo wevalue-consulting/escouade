@@ -32,6 +32,8 @@ import {
   outlookAffiche,
   outlookId,
   outlookInvites,
+  outlookJournee,
+  outlookJournees,
   outlookLieu,
   outlookOrganisateur,
   outlookPlage,
@@ -270,7 +272,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "list_events",
     description:
-      "List the events in the person's Outlook calendar between two times (ISO 8601, at most 62 days apart). Times are returned in UTC. Reads only.",
+      "List the events in the person's Outlook calendar between two times (ISO 8601, at most 62 days apart). Times are returned in UTC. An all-day event is given by its dates, first and last day included, with no time and no time zone. Reads only.",
     inputSchema: {
       type: "object",
       properties: {
@@ -986,7 +988,7 @@ function eventLine(event: CalendarEvent): string {
     event.webLink
       ? `[${markdownLinkText(subject)}](${event.webLink})`
       : markdownLine(subject),
-    outlookPlage(event.start.dateTime, event.end.dateTime),
+    plageDe(event),
   ];
   const location = cleanField(event.location?.displayName);
   if (location) parts.push(outlookLieu(markdownText(location)));
@@ -997,6 +999,41 @@ function eventLine(event: CalendarEvent): string {
   if (attendees.length > 0) parts.push(outlookInvites(attendees.join(", ")));
   if (event.id) parts.push(outlookId(event.id));
   return `- ${parts.join(SEPARATEUR)}`;
+}
+
+/**
+ * #1752 : les heures d'un événement pour le modèle. Une journée entière se dit par ses dates, comme
+ * dans CalDAV et dans la partie structurée : Graph la rend de minuit à minuit, sans fuseau, et le
+ * modèle, à qui l'outil dit que les heures sont en UTC, la décalait vers le fuseau de la personne.
+ */
+function plageDe(event: CalendarEvent): string {
+  const journees = journeesDe(event);
+  if (!journees) return outlookPlage(event.start.dateTime, event.end.dateTime);
+  return journees.dernierJour
+    ? outlookJournees(journees.jour, journees.dernierJour)
+    : outlookJournee(journees.jour);
+}
+
+/**
+ * #1614 : une journée entière, par ses dates. Graph la rend de minuit à minuit dans le fuseau
+ * demandé (UTC) ; la fin est le lendemain du dernier jour.
+ */
+function journeesDe(
+  event: CalendarEvent,
+): { jour: string; dernierJour?: string } | null {
+  const debut = event.start.dateTime;
+  const fin = event.end.dateTime;
+  const jour = /^\d{4}-\d{2}-\d{2}/;
+  if (!event.isAllDay || !jour.test(debut) || !jour.test(fin)) return null;
+  const premier = debut.slice(0, 10);
+  const dernier = new Date(
+    Date.parse(`${fin.slice(0, 10)}T00:00:00Z`) - 86_400_000,
+  )
+    .toISOString()
+    .slice(0, 10);
+  return dernier > premier
+    ? { jour: premier, dernierJour: dernier }
+    : { jour: premier };
 }
 
 const AFFICHAGES_GRAPH = new Set([
@@ -1016,20 +1053,13 @@ const AFFICHAGES_GRAPH = new Set([
 function eventData(event: CalendarEvent): EvenementAgenda {
   const subject = cleanField(event.subject);
   const e: EvenementAgenda = {};
-  const debut = event.start.dateTime;
-  const fin = event.end.dateTime;
-  const jour = /^\d{4}-\d{2}-\d{2}/;
-  if (event.isAllDay && jour.test(debut) && jour.test(fin)) {
-    e.jour = debut.slice(0, 10);
-    const dernier = new Date(
-      Date.parse(`${fin.slice(0, 10)}T00:00:00Z`) - 86_400_000,
-    )
-      .toISOString()
-      .slice(0, 10);
-    if (dernier > e.jour) e.dernierJour = dernier;
+  const journees = journeesDe(event);
+  if (journees) {
+    e.jour = journees.jour;
+    if (journees.dernierJour) e.dernierJour = journees.dernierJour;
   } else {
-    e.debut = `${debut}Z`;
-    e.fin = `${fin}Z`;
+    e.debut = `${event.start.dateTime}Z`;
+    e.fin = `${event.end.dateTime}Z`;
   }
   // L'objet et le lien à part : l'écran fait le lien lui-même, d'une adresse https vérifiée.
   if (subject) e.objet = markdownText(subject);

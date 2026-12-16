@@ -1443,6 +1443,10 @@ Dans l'agenda du service, une série finie par une date garde sa dernière occur
 retirée de la série n'est plus lue, et une occurrence déplacée se lit à sa nouvelle heure, même
 quand l'événement ne décrit pas son fuseau horaire et que ces dates sont écrites en heure
 universelle : la lecture et les créneaux libres en tiennent compte (#1736).
+Dans Outlook, le collègue IA lit lui aussi une journée entière par ses dates, la première et la
+dernière comprises, comme dans l'agenda du service : il ne la lit plus de minuit à minuit en heure
+universelle, ce qui lui faisait dire, à Paris, des congés « du 23 à 1 h au 26 à 1 h » au lieu de
+« du 23 au 25 » (#1752).
 
 Si vous voyez seulement les disponibilités de l'agenda d'un collègue ou d'une salle,
 le collègue IA n'en lit que les heures occupées, jamais l'objet ni les participants.
