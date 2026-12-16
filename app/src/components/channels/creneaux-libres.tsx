@@ -15,8 +15,9 @@ export function CreneauxLibres({ vue }: { vue: CreneauxVue }) {
       <p>{vue.entete}</p>
       {vue.creneaux.length ? (
         <ul className="list-disc pl-4">
-          {vue.creneaux.map((creneau) => (
-            <li key={creneau}>{creneau}</li>
+          {vue.creneaux.map((creneau, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: liste figée ; deux créneaux à la seconde près se disent pareil
+            <li key={i}>{creneau}</li>
           ))}
         </ul>
       ) : null}
