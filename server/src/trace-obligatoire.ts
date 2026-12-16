@@ -43,7 +43,11 @@
  * gestes d'arrêt ; une connexion faite, un code demandé, un échec sur l'ordinateur des constats, au
  * mieux), le catalogue (installer, mettre à jour : 503), le code de liaison d'une messagerie, dépensé
  * dans la transaction du lien, et la réinitialisation d'un collègue IA, dont les conversations sont
- * supprimées dans la transaction de sa trace.
+ * supprimées dans la transaction de sa trace. Le huitième lot : la prise en main de l'ordinateur d'un
+ * collègue IA. Rendre la main et lui donner un secret sont des changements dont l'état vit sur
+ * l'ordinateur : leur ligne s'écrit d'abord, sur une transaction du registre (`enTransaction`)
+ * tenue pendant l'appel et validée seulement s'il a réussi. Demander de l'aide, l'annuler et
+ * demander un secret sont des constats, au mieux. Prendre la main n'est pas classée (#909).
  *
  * POURQUOI LA MÊME TRANSACTION, ET PAS « LA TRACE D'ABORD ». Une trace écrite avant le changement
  * dirait un changement qui peut encore échouer ; écrite après, elle peut manquer. Dans la même

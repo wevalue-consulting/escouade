@@ -3850,7 +3850,20 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     refusée, la route répond maintenant `503` au lieu de `500`, et rien n'est installé ni changé.
     Une fiche qui pose des règles d'équipe, ou une mise à jour qui en ajoute, en retire ou en
     change (`approval.rule_changed`, écrit par le magasin des validations), n'est pas faite non
-    plus, mais répond encore `500`.
+    plus, mais répond encore `500` ;
+  - la prise en main de l'ordinateur d'un collègue IA (#909, huitième lot, arbitrage du pilote du
+    16 décembre 2026) : rendre la main au collègue IA (`computer.control_released`), qui reprend
+    alors, et taper dans sa page le secret qu'il a demandé (`computer.secret_supplied`, dont la
+    ligne ne dit que la longueur). Leur état vit sur l'ordinateur, hors de la base, et aucun ne se
+    défait après coup : la ligne s'écrit donc d'abord, sur une transaction tenue pendant l'appel à
+    l'ordinateur et validée seulement s'il a réussi. Refusée, l'ordinateur n'est pas appelé : la
+    personne garde la main et le collègue IA attend, ou rien n'est tapé. Un appel que l'ordinateur
+    refuse défait la ligne. Restent deux fenêtres, où le geste est fait sans ligne et la route
+    répond une erreur : l'ordinateur l'a fait, puis la validation échoue ; ou l'ordinateur l'a
+    fait, mais sa réponse n'arrive pas (le délai dépassé, la connexion coupée), et la ligne est
+    défaite avec l'appel. Rendre la main attend la fin d'un enregistrement avant de répondre, ce qui
+    rend la seconde moins rare. Avant ce lot, ni l'une ni l'autre ne laissait de ligne non plus ;
+    et registre en panne, la main était rendue ou le secret tapé, puis la route répondait `500`.
 
   Une route refusée répond `503` avec le code `audit.write_failed` ; la personne lit « Ce
   changement n'a pas été fait : le registre d'audit n'a pas pu l'inscrire. » Un outil répond au
@@ -3948,6 +3961,16 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   (`computer.sign_in_failed`) gardent leur ligne au mieux. Registre en panne, la connexion reste
   faite et le tour reprend, et le refus du site reste un refus (`409`) ; avant, la personne recevait
   une erreur.
+  Sur la prise en main de l'ordinateur d'un collègue IA (#909, huitième lot), demander de l'aide
+  (`computer.help_requested`, par le collègue IA ou par la personne qui veut prendre la main),
+  annuler cette demande (`computer.help_cancelled`) et demander un secret
+  (`computer.secret_requested`) sont des constats : ils n'ouvrent rien. Une demande arrête déjà le
+  collègue IA, et l'annuler le laisse reprendre, comme le fait son expiration dix minutes plus
+  tard, sans ligne. Registre en panne, ils se font, leur ligne au mieux
+  (`computer-audit-write-failed`), non comptée ; avant, la route répondait `500`, et le collègue IA
+  d'un tour sans navigateur lisait une erreur d'outil, pour une demande bel et bien posée.
+  « Prendre la main pour terminer » une connexion à un site est une demande d'aide : registre en
+  panne, la demande de connexion passe quand même à la personne.
 - **L'emploi d'un composant** (#909, sixième lot, choix du pilotage). Une ligne qui dit l'emploi
   d'un composant dans une conversation n'est ni un changement ni un geste d'arrêt. Ses refus sont
   des refus (plus haut). La lecture de données qu'un composant fait pour un collègue IA
@@ -3974,9 +3997,12 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   Better Auth valide lui-même) et l'accès d'un collègue IA à une application : un registre en panne
   y répond par une erreur, mais le changement est fait. Une fiche du catalogue qui pose des règles
   d'équipe, ou une mise à jour qui les change, refusée par le registre, n'est pas faite, mais répond
-  encore `500` et non `503`. La prise en main de l'ordinateur d'un collègue IA et le rôle
-  d'administrateur posé par la configuration attendent une décision. Ce qui reste est tenu à jour
-  sur #909.
+  encore `500` et non `503`. Prendre la main sur l'ordinateur d'un collègue IA
+  (`computer.control_taken`) écrit encore sa ligne après la prise : registre en panne, la main est
+  prise et la route répond une erreur. La prise garde arrêté le collègue IA, que la demande en
+  attente avait arrêté, mais elle ouvre aussi à la personne son navigateur, avec ses sessions
+  connectées et l'enregistrement : son classement attend une décision, comme le rôle
+  d'administrateur posé par la configuration. Ce qui reste est tenu à jour sur #909.
 - **Export CSV d'une période entière**, depuis **Administration → Registre**, avec les filtres de la
   liste (#549). Le fichier n'a plus de plafond : il part en flux, page après page, et le serveur n'en
   tient jamais plus d'une page ou deux en mémoire ; le navigateur l'écrit sur le disque au fil de

@@ -79,6 +79,12 @@
  *   sorties du registre n'entendent une ligne d'une transaction qu'après sa validation, jamais si
  *   elle (ou son point de sauvegarde) est défaite. Une lecture échouée d'un composant ne laisse au
  *   registre que sa classe et son code, et le Banc d'essai répond 409 à une publication refusée.
+ * - **prise en main** (#909, huitième lot, arbitrage du pilote du 16/12) : rendre la main au
+ *   collègue IA et lui donner un secret sont des changements, leur ligne écrite d'abord sur une
+ *   transaction validée seulement si l'ordinateur l'a fait (sur un registre sans base aussi, avant
+ *   l'appel), et un refus du registre répond 503 sans appeler l'ordinateur ; la ligne d'un secret
+ *   n'en dit que la longueur. Demander de l'aide, l'annuler et demander un secret sont des constats,
+ *   au mieux. Prendre la main n'est pas classée (vérification postée sur #909).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-trace-obligatoire.ts        # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-trace-obligatoire.ts 1 4    # seulement ces numéros
@@ -120,6 +126,8 @@ const MOTS_DE_PASSE =
   "server/tests/trace-obligatoire-mots-de-passe.integration.test.ts";
 const CAS_NOMMES =
   "server/tests/trace-obligatoire-cas-nommes.integration.test.ts";
+const PRISE_EN_MAIN =
+  "server/tests/trace-obligatoire-prise-en-main.integration.test.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
 const NEEDS_DATABASE = new Set([
@@ -136,6 +144,7 @@ const NEEDS_DATABASE = new Set([
   COMPOSANTS,
   MOTS_DE_PASSE,
   CAS_NOMMES,
+  PRISE_EN_MAIN,
 ]);
 
 // Les fichiers mutés.
@@ -197,6 +206,7 @@ const REGISTRE = "server/src/audit.ts";
 const APRES_VALIDATION = "server/src/db/apres-validation.ts";
 const ECHECS_DE_REQUETE = "server/src/db/query-failure.ts";
 const ROUTES_DES_CONVERSATIONS = "server/src/channels/routes.ts";
+const ROUTES_DES_ORDINATEURS = "server/src/computer/routes.ts";
 
 /** Le passage qui écrit au journal une ligne manquée, dans les deux fichiers de routes. */
 const AU_MIEUX =
@@ -1901,6 +1911,97 @@ const MUTANTS: Mutant[] = [
     from: "  if (!scope || scope.threadId !== challenge.threadId)\n    return {\n      text: `That conversation changed.",
     to: "  if (!scope || scope.threadId !== challenge.threadId)\n    return (await deps.store.consumeChallenge(code, challenge.ownerUserId)) && {\n      text: `That conversation changed.",
     suites: [CAS_NOMMES],
+  },
+  // Prise en main (#909, huitième lot) : 211 et suivants.
+  {
+    name: "rendre la main ou donner un secret appelle l'ordinateur avant d'écrire sa ligne",
+    group: "prise en main",
+    file: PASSERELLE,
+    from: "    await inscription(auditStore, () => event)(transaction, undefined);\n    return effet();",
+    to: "    const fait = await effet();\n    await inscription(auditStore, () => event)(transaction, undefined);\n    return fait;",
+    suites: [PRISE_EN_MAIN],
+  },
+  {
+    name: "la ligne d'un changement de la prise en main est validée avant l'appel à l'ordinateur",
+    group: "prise en main",
+    file: PASSERELLE,
+    from: "  return auditStore.enTransaction(async (transaction) => {\n    await inscription(auditStore, () => event)(transaction, undefined);\n    return effet();\n  });",
+    to: "  await auditStore.enTransaction(async (transaction) => {\n    await inscription(auditStore, () => event)(transaction, undefined);\n  });\n  return effet();",
+    suites: [PRISE_EN_MAIN],
+  },
+  {
+    name: "le registre de la base n'ouvre pas de transaction pour un changement sans autre écriture",
+    group: "prise en main",
+    file: REGISTRE,
+    from: "    enTransaction: (travail) => database.transaction(travail),\n",
+    to: "",
+    suites: [PRISE_EN_MAIN],
+  },
+  {
+    name: "un refus du registre sur la prise en main répond 500",
+    group: "prise en main",
+    file: ROUTES_DES_ORDINATEURS,
+    from: "  const sansTrace = refusSansTrace(context, error);\n  if (sansTrace) return sansTrace;\n",
+    to: "",
+    suites: [PRISE_EN_MAIN],
+  },
+  {
+    name: "sur un registre sans base, l'ordinateur est appelé avant la ligne",
+    group: "prise en main",
+    file: PASSERELLE,
+    from: "    try {\n      await recordAuditEvent(auditStore, event);\n    } catch (error) {\n      throw new TraceRefuseeError(eventType, error);\n    }\n    return effet();",
+    to: "    const fait = await effet();\n    try {\n      await recordAuditEvent(auditStore, event);\n    } catch (error) {\n      throw new TraceRefuseeError(eventType, error);\n    }\n    return fait;",
+    suites: [PRISE_EN_MAIN],
+  },
+  {
+    name: "le secret tapé est recopié au registre",
+    group: "prise en main",
+    file: PASSERELLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "          reason: `${text.length} characters`,",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "          reason: `${text}`,",
+    suites: [PRISE_EN_MAIN],
+  },
+  {
+    name: "un changement de la prise en main se fait sans sa ligne",
+    group: "prise en main",
+    file: PASSERELLE,
+    from: "    await inscription(auditStore, () => event)(transaction, undefined);\n    return effet();\n  });",
+    to: "    return effet();\n  });",
+    suites: [PRISE_EN_MAIN],
+  },
+  {
+    name: "demander de l'aide écrit encore sa ligne en strict, après la demande",
+    group: "prise en main",
+    file: PASSERELLE,
+    from: '      await writeControlNotice(auditStore, "computer.help_requested", {',
+    to: '      await writeControlEvent(auditStore, "computer.help_requested", {',
+    suites: [PRISE_EN_MAIN],
+  },
+  {
+    name: "annuler la demande d'aide écrit encore sa ligne en strict, après l'annulation",
+    group: "prise en main",
+    file: PASSERELLE,
+    from: '      await writeControlNotice(auditStore, "computer.help_cancelled", {',
+    to: '      await writeControlEvent(auditStore, "computer.help_cancelled", {',
+    suites: [PRISE_EN_MAIN],
+  },
+  {
+    name: "demander un secret écrit encore sa ligne en strict, après la demande",
+    group: "prise en main",
+    file: PASSERELLE,
+    from: '      await writeControlNotice(auditStore, "computer.secret_requested", {',
+    to: '      await writeControlEvent(auditStore, "computer.secret_requested", {',
+    suites: [PRISE_EN_MAIN],
+  },
+  {
+    name: "un constat de la prise en main n'écrit plus sa ligne",
+    group: "prise en main",
+    file: PASSERELLE,
+    from: '): Promise<void> {\n  await auMieux(\n    auditStore,\n    "computer-audit-write-failed",\n    controlEvent(eventType, entry),\n  );\n}',
+    to: "): Promise<void> {\n  return;\n}",
+    suites: [PRISE_EN_MAIN],
   },
 ];
 

@@ -22,6 +22,7 @@ import type { BotBrowser } from "../browser/bot-browser";
 import { ownsPersonBrowser } from "../browser/person";
 import { stampNarrationArrival } from "../browser/routes";
 import { reasonWithoutStatement } from "../db/query-failure";
+import { refusSansTrace } from "../trace-obligatoire";
 import {
   type ComputerSeat,
   parseComputerKey,
@@ -1220,6 +1221,12 @@ export function actorOf(record: AppVariables["actor"]): ActionActor {
  * des validations, que prend un changement dans une conversation : les deux ne divergent plus.
  */
 function actionFailure(context: ComputerContext, error: unknown) {
+  /*
+   * Escouade (#909, huitième lot) : un changement de la prise en main (rendre la main, donner un secret) que le
+   * registre a refusé n'a pas été fait : 503 `audit.write_failed`, et la raison au journal sans la requête.
+   */
+  const sansTrace = refusSansTrace(context, error);
+  if (sansTrace) return sansTrace;
   const refusal = computerRefusal(error);
   if (refusal) return context.json(refusal, 403);
   return context.json(errorBody(error), statusFor(error));
