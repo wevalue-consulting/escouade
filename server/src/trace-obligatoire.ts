@@ -51,7 +51,13 @@
  * changement de la même façon (arbitrage du pilote du 16/12, suite), car elle ouvre à la personne
  * le navigateur du collègue IA ; une fiche du catalogue qui pose ou change des règles d'équipe répond
  * 503 quand le registre refuse leur ligne, et supprimer un collègue IA qu'une fiche a installé
- * révoque ses règles même registre en panne, leur ligne au mieux.
+ * révoque ses règles même registre en panne, leur ligne au mieux. Le dixième lot : les validations
+ * (`approvals/store.ts`). Relâcher un réglage, de la personne ou de l'équipe, poser une règle, la
+ * modifier, révoquer une règle d'équipe qui retient une action sont des changements, un réglage qui
+ * ferme et ouvre à la fois entier ou pas du tout ; un réglage qui ne fait que fermer, une règle
+ * seulement resserrée, révoquer une règle d'équipe qui autorise, retirer un accord donné pour une
+ * conversation sont des gestes d'arrêt, comptés dans `notRecorded`, et une demande qu'un
+ * changement retire garde sa ligne au mieux.
  *
  * POURQUOI LA MÊME TRANSACTION, ET PAS « LA TRACE D'ABORD ». Une trace écrite avant le changement
  * dirait un changement qui peut encore échouer ; écrite après, elle peut manquer. Dans la même

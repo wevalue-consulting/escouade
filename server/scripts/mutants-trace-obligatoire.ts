@@ -91,6 +91,15 @@
  *   catalogue qui pose des règles d'équipe, ou une mise à jour qui en révoque, refusée par le
  *   registre, répond 503 ; supprimer un collègue IA installé par une fiche révoque ses règles même
  *   registre en panne, leur ligne au mieux sur un point de sauvegarde.
+ * - **validations** (#909, dixième lot) : relâcher un réglage de la personne ou de l'équipe (un
+ *   champ qui ouvre suffit, avec ce qu'il ferme en même temps ; rendre comme couper les règles
+ *   personnelles des membres ouvre), poser une règle, la modifier, révoquer une règle d'équipe qui
+ *   demande, laisse la main ou n'autorise que ce qui est demandé sont des changements, écrits avec
+ *   leur trace sur leur transaction, et un refus du registre répond 503, l'interrupteur de la
+ *   vigilance compris ; ne faire que fermer un réglage, resserrer une règle sans changer ce qu'elle
+ *   vise, révoquer une règle d'équipe qui autorise et retirer un accord donné pour une conversation
+ *   sont des gestes d'arrêt, leur ligne manquée comptée ; une demande retirée garde sa ligne au
+ *   mieux ; les règles d'équipe depuis une phrase et les consignes de la relecture répondent 503.
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-trace-obligatoire.ts        # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-trace-obligatoire.ts 1 4    # seulement ces numéros
@@ -134,6 +143,8 @@ const CAS_NOMMES =
   "server/tests/trace-obligatoire-cas-nommes.integration.test.ts";
 const PRISE_EN_MAIN =
   "server/tests/trace-obligatoire-prise-en-main.integration.test.ts";
+const VALIDATIONS_TESTS =
+  "server/tests/trace-obligatoire-validations.integration.test.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
 const NEEDS_DATABASE = new Set([
@@ -151,6 +162,7 @@ const NEEDS_DATABASE = new Set([
   MOTS_DE_PASSE,
   CAS_NOMMES,
   PRISE_EN_MAIN,
+  VALIDATIONS_TESTS,
 ]);
 
 // Les fichiers mutés.
@@ -214,6 +226,10 @@ const ECHECS_DE_REQUETE = "server/src/db/query-failure.ts";
 const ROUTES_DES_CONVERSATIONS = "server/src/channels/routes.ts";
 const ROUTES_DES_ORDINATEURS = "server/src/computer/routes.ts";
 const VALIDATIONS = "server/src/approvals/store.ts";
+const SERVICE_DES_VALIDATIONS = "server/src/approvals/service.ts";
+const ROUTES_DES_VALIDATIONS = "server/src/approvals/routes.ts";
+const REGLES_EN_PHRASE = "server/src/approvals/rule-translate.ts";
+const CONSIGNES_DU_RELECTEUR = "server/src/approvals/reviewer-guidance.ts";
 const RETRAIT_DU_CATALOGUE = "server/src/catalogue/retrait.ts";
 
 /** Le passage qui écrit au journal une ligne manquée, dans les deux fichiers de routes. */
@@ -2085,6 +2101,288 @@ const MUTANTS: Mutant[] = [
     from: "    insert: (ligne) =>\n      tx.transaction((point) =>\n        createAuditStore(point as unknown as Database).insert(ligne),\n      ),",
     to: "    insert: (ligne) => createAuditStore(executor).insert(ligne),",
     suites: [CAS_NOMMES],
+  },
+  // Les réglages et les règles des validations (#909, dixième lot) : 231 et suivants.
+  {
+    name: "relâcher ses réglages s'écrit sans sa ligne",
+    group: "validations",
+    file: VALIDATIONS,
+    from: "        const ouvre = preferencesOuvrent(current, next);\n        if (ouvre) await inscrire(tx, event);",
+    to: "        const ouvre = preferencesOuvrent(current, next);",
+    suites: [VALIDATIONS_TESTS],
+  },
+  {
+    name: "ne faire que fermer ses réglages s'écrit en strict, et échoue registre en panne",
+    group: "validations",
+    file: VALIDATIONS,
+    from: "        const ouvre = preferencesOuvrent(current, next);\n        if (ouvre) await inscrire(tx, event);",
+    to: "        const ouvre = preferencesOuvrent(current, next);\n        await inscrire(tx, event);",
+    suites: [VALIDATIONS_TESTS],
+  },
+  {
+    name: "relâcher la vigilance n'ouvre plus rien",
+    group: "validations",
+    file: VALIDATIONS,
+    from: "    (avant.enabled && !apres.enabled) ||\n",
+    to: "",
+    suites: [VALIDATIONS_TESTS],
+  },
+  {
+    name: "couper la relecture automatique n'ouvre plus rien",
+    group: "validations",
+    file: VALIDATIONS,
+    from: "    (avant.autoReview && !apres.autoReview) ||\n",
+    to: "",
+    suites: [VALIDATIONS_TESTS],
+  },
+  {
+    name: "les commandes de l'ordinateur se comparent à l'envers",
+    group: "validations",
+    file: VALIDATIONS,
+    from: "    RANG_DES_COMMANDES[apres.hostCommands] <\n",
+    to: "    RANG_DES_COMMANDES[apres.hostCommands] >\n",
+    suites: [VALIDATIONS_TESTS],
+  },
+  {
+    name: "l'interrupteur de la vigilance s'écrit à part, avant les réglages et leur ligne",
+    group: "validations",
+    file: SERVICE_DES_VALIDATIONS,
+    from: "      const saved = await store.policy.setPreferences(ownerUserId, input);",
+    to: "      if (input.enabled !== undefined)\n        await store.setEnabled(ownerUserId, input.enabled);\n      const saved = await store.policy.setPreferences(ownerUserId, input);",
+    suites: [VALIDATIONS_TESTS],
+  },
+  {
+    name: "un geste d'arrêt des validations ne compte plus sa ligne manquée",
+    group: "validations",
+    file: VALIDATIONS,
+    from: "    ? {}\n    : { notRecorded: 1 };",
+    to: "    ? {}\n    : {};",
+    suites: [VALIDATIONS_TESTS],
+  },
+  {
+    name: "rouvrir un réglage de l'équipe s'écrit sans sa ligne",
+    group: "validations",
+    file: VALIDATIONS,
+    from: "        const ouvre = reglagesDEquipeOuvrent(current, next);\n        if (ouvre) await inscrire(tx, event);",
+    to: "        const ouvre = reglagesDEquipeOuvrent(current, next);",
+    suites: [VALIDATIONS_TESTS],
+  },
+  {
+    name: "rendre aux membres leurs règles personnelles n'ouvre plus rien",
+    group: "validations",
+    file: VALIDATIONS,
+    from: "    avant.customRulesEnabled !== apres.customRulesEnabled ||",
+    to: "    (avant.customRulesEnabled && !apres.customRulesEnabled) ||",
+    suites: [VALIDATIONS_TESTS],
+  },
+  {
+    name: "ne plus imposer la relecture automatique n'ouvre plus rien",
+    group: "validations",
+    file: VALIDATIONS,
+    from: "    (avant.enforceAutoReview && !apres.enforceAutoReview) ||\n",
+    to: "",
+    suites: [VALIDATIONS_TESTS],
+  },
+  {
+    name: "relever le plafond des commandes n'ouvre plus rien",
+    group: "validations",
+    file: VALIDATIONS,
+    from: "    RANG_DES_COMMANDES[apres.hostCommandsCap] <\n      RANG_DES_COMMANDES[avant.hostCommandsCap] ||\n",
+    to: "",
+    suites: [VALIDATIONS_TESTS],
+  },
+  {
+    name: "rouvrir une catégorie n'ouvre plus rien",
+    group: "validations",
+    file: VALIDATIONS,
+    from: " ||\n    [...categories].some((kind) => !(rang(apres, kind) >= rang(avant, kind)))",
+    to: "",
+    suites: [VALIDATIONS_TESTS],
+  },
+  {
+    name: "une catégorie que l'administrateur n'a pas réglée vaut « ouverte »",
+    group: "validations",
+    file: VALIDATIONS,
+    from: "      ] ?? DEFAULT_ACTION_KIND_POLICY\n",
+    to: '      ] ?? "open"\n',
+    suites: [VALIDATIONS_TESTS],
+  },
+  {
+    name: "poser une règle personnelle écrit sa ligne au mieux",
+    group: "validations",
+    file: VALIDATIONS,
+    from: "          .values({ id: crypto.randomUUID(), ownerUserId: owner, ...input })\n          .returning();\n        if (!row) throw new ApprovalNotFoundError();\n        await inscrire(tx, {",
+    to: '          .values({ id: crypto.randomUUID(), ownerUserId: owner, ...input })\n          .returning();\n        if (!row) throw new ApprovalNotFoundError();\n        await auMieux(audit, "approval-audit-write-failed", {',
+    suites: [VALIDATIONS_TESTS],
+  },
+  {
+    name: "poser une règle d'équipe écrit sa ligne au mieux",
+    group: "validations",
+    file: VALIDATIONS,
+    from: "          .values({ id: crypto.randomUUID(), createdBy: by, ...input })\n          .returning();\n        if (!row) throw new ApprovalNotFoundError();\n        await inscrire(tx, {",
+    to: '          .values({ id: crypto.randomUUID(), createdBy: by, ...input })\n          .returning();\n        if (!row) throw new ApprovalNotFoundError();\n        await auMieux(audit, "approval-audit-write-failed", {',
+    suites: [VALIDATIONS_TESTS],
+  },
+  {
+    name: "une règle resserrée qui change de collègue IA reste un arrêt",
+    group: "validations",
+    file: VALIDATIONS,
+    from: "    avant.botId === apres.botId &&\n",
+    to: "",
+    suites: [VALIDATIONS_TESTS],
+  },
+  {
+    name: "une règle resserrée qui change d'outil reste un arrêt",
+    group: "validations",
+    file: VALIDATIONS,
+    from: "    avant.toolRef === apres.toolRef &&\n",
+    to: "",
+    suites: [VALIDATIONS_TESTS],
+  },
+  {
+    name: "une règle resserrée qui change d'effet reste un arrêt",
+    group: "validations",
+    file: VALIDATIONS,
+    from: "    avant.effect === apres.effect &&\n",
+    to: "",
+    suites: [VALIDATIONS_TESTS],
+  },
+  {
+    name: "une règle resserrée qui change de cible reste un arrêt",
+    group: "validations",
+    file: VALIDATIONS,
+    from: "    avant.scope === apres.scope &&\n",
+    to: "",
+    suites: [VALIDATIONS_TESTS],
+  },
+  {
+    name: "une règle se resserre à l'envers",
+    group: "validations",
+    file: VALIDATIONS,
+    from: "    RANG_DES_REGLES[apres.behaviour] > RANG_DES_REGLES[avant.behaviour]",
+    to: "    RANG_DES_REGLES[apres.behaviour] < RANG_DES_REGLES[avant.behaviour]",
+    suites: [VALIDATIONS_TESTS],
+  },
+  {
+    name: "resserrer une règle personnelle s'écrit en strict, et échoue registre en panne",
+    group: "validations",
+    file: VALIDATIONS,
+    from: '          payload: { change: "updated", layer: "personal", changed: input },\n        };\n        const arret = regleResserree(current, row);\n        if (!arret) await inscrire(tx, event);',
+    to: '          payload: { change: "updated", layer: "personal", changed: input },\n        };\n        const arret = regleResserree(current, row);\n        await inscrire(tx, event);',
+    suites: [VALIDATIONS_TESTS],
+  },
+  {
+    name: "modifier une règle d'équipe s'écrit sans sa ligne",
+    group: "validations",
+    file: VALIDATIONS,
+    from: "            after: await teamRuleRows(executor),\n          },\n        };\n        const arret = regleResserree(current, row);\n        if (!arret) await inscrire(tx, event);",
+    to: "            after: await teamRuleRows(executor),\n          },\n        };\n        const arret = regleResserree(current, row);",
+    suites: [VALIDATIONS_TESTS],
+  },
+  {
+    name: "révoquer toute règle d'équipe est un arrêt, même celle qui demande",
+    group: "validations",
+    file: VALIDATIONS,
+    from: '        const arret = row.behaviour === "allow";',
+    to: "        const arret = true;",
+    suites: [VALIDATIONS_TESTS],
+  },
+  {
+    name: "révoquer une règle d'équipe qui autorise s'écrit en strict, et échoue registre en panne",
+    group: "validations",
+    file: VALIDATIONS,
+    from: '        const arret = row.behaviour === "allow";',
+    to: "        const arret = false;",
+    suites: [VALIDATIONS_TESTS],
+  },
+  {
+    name: "retirer un accord donné pour une conversation écrit encore sa ligne en strict, après lui",
+    group: "validations",
+    file: VALIDATIONS,
+    from: '      return arretInscrit(audit, {\n        eventType: "approval.rule_changed",',
+    to: '      return recordAuditEvent(audit, {\n        eventType: "approval.rule_changed",',
+    suites: [VALIDATIONS_TESTS],
+  },
+  {
+    name: "une demande retirée écrit encore sa ligne en strict, après son retrait",
+    group: "validations",
+    file: VALIDATIONS,
+    from: '        await auMieux(audit, "approval-audit-write-failed", {\n          eventType: "approval.withdrawn",',
+    to: '        await recordAuditEvent(audit, {\n          eventType: "approval.withdrawn",',
+    suites: [VALIDATIONS_TESTS],
+  },
+  {
+    name: "les consignes de la relecture écrivent leur ligne brute (500)",
+    group: "validations",
+    file: VALIDATIONS,
+    from: '        await inscrire(tx, {\n          eventType: "approval.guidance_changed",',
+    to: '        await recordAuditEvent(createAuditStore(tx as unknown as Database), {\n          eventType: "approval.guidance_changed",',
+    suites: [VALIDATIONS_TESTS],
+  },
+  {
+    name: "les routes des validations répondent 500 à un refus du registre",
+    group: "validations",
+    file: ROUTES_DES_VALIDATIONS,
+    from: "      refusSansTrace(context, error) ??\n",
+    to: "",
+    suites: [VALIDATIONS_TESTS],
+  },
+  {
+    name: "les règles d'équipe depuis une phrase répondent 500 à un refus du registre",
+    group: "validations",
+    file: REGLES_EN_PHRASE,
+    from: "      refusSansTrace(context, error) ??\n",
+    to: "",
+    suites: [VALIDATIONS_TESTS],
+  },
+  {
+    name: "les consignes de la relecture répondent 500 à un refus du registre",
+    group: "validations",
+    file: CONSIGNES_DU_RELECTEUR,
+    from: "      refusSansTrace(context, error) ??\n",
+    to: "",
+    suites: [VALIDATIONS_TESTS],
+  },
+  {
+    name: "révoquer une règle d'équipe ne dit plus la ligne manquée",
+    group: "validations",
+    file: ROUTES_DES_VALIDATIONS,
+    from: '    const fait = await service.revokeTeamRule(\n      context.var.actor.id,\n      context.req.param("id"),\n    );\n    return context.json({ revoked: true, ...fait });',
+    to: '    await service.revokeTeamRule(\n      context.var.actor.id,\n      context.req.param("id"),\n    );\n    return context.json({ revoked: true });',
+    suites: [VALIDATIONS_TESTS],
+  },
+  // Suites de la revue de la PR 1734 : 262 et suivants.
+  {
+    name: "couper les règles personnelles des membres n'ouvre plus rien, leurs retenues tombent sans ligne",
+    group: "validations",
+    file: VALIDATIONS,
+    from: "    avant.customRulesEnabled !== apres.customRulesEnabled ||",
+    to: "    (!avant.customRulesEnabled && apres.customRulesEnabled) ||",
+    suites: [VALIDATIONS_TESTS],
+  },
+  {
+    name: "ne faire que fermer les réglages de l'équipe s'écrit en strict, et échoue registre en panne",
+    group: "validations",
+    file: VALIDATIONS,
+    from: "        const ouvre = reglagesDEquipeOuvrent(current, next);\n        if (ouvre) await inscrire(tx, event);",
+    to: "        const ouvre = reglagesDEquipeOuvrent(current, next);\n        await inscrire(tx, event);",
+    suites: [VALIDATIONS_TESTS],
+  },
+  {
+    name: "modifier une règle personnelle s'écrit sans sa ligne",
+    group: "validations",
+    file: VALIDATIONS,
+    from: '          payload: { change: "updated", layer: "personal", changed: input },\n        };\n        const arret = regleResserree(current, row);\n        if (!arret) await inscrire(tx, event);',
+    to: '          payload: { change: "updated", layer: "personal", changed: input },\n        };\n        const arret = regleResserree(current, row);',
+    suites: [VALIDATIONS_TESTS],
+  },
+  {
+    name: "resserrer une règle d'équipe s'écrit en strict, et échoue registre en panne",
+    group: "validations",
+    file: VALIDATIONS,
+    from: "            after: await teamRuleRows(executor),\n          },\n        };\n        const arret = regleResserree(current, row);\n        if (!arret) await inscrire(tx, event);",
+    to: "            after: await teamRuleRows(executor),\n          },\n        };\n        const arret = regleResserree(current, row);\n        await inscrire(tx, event);",
+    suites: [VALIDATIONS_TESTS],
   },
 ];
 

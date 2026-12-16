@@ -1903,8 +1903,9 @@ d'accès, mots de passe et identifiants) peut être :
 
 Sans réglage, chaque catégorie vaut **Demander à chaque fois**. Ce défaut est lu, jamais écrit : une
 catégorie que vous avez réglée garde votre réglage, et vous la rouvrez par **Les membres
-choisissent**. Chaque changement est inscrit au registre (`approval.settings_changed`). Changer
-un mot de passe sur un site reste toujours confié à l'agent, quel que soit le réglage.
+choisissent**. Chaque changement est inscrit au registre (`approval.settings_changed`) : registre
+en panne, rouvrir une catégorie est refusé, la fermer se fait (#909). Changer un mot de passe sur
+un site reste toujours confié à l'agent, quel que soit le réglage.
 
 Sur un site, une catégorie se reconnaît au bouton que le collègue IA presse, d'un clic ou d'une
 touche : **Entrée** ou **Espace** sur un bouton, un lien ou une entrée de menu comptent comme un
@@ -3008,7 +3009,13 @@ l'ordinateur d'un collègue IA, la lui rendre, ou taper dans sa page le secret q
 la main n'est pas prise, et le collègue IA reste arrêté sur sa demande d'aide jusqu'à **Annuler la
 demande** ou à son expiration, dix minutes après ; ou la personne garde la main ; ou rien n'est
 tapé ; l'écran affiche « Impossible de changer la main » sans dire pourquoi, et le refus d'un
-secret s'affiche en anglais).
+secret s'affiche en anglais), et, sur **Administration → Validations** comme dans **Paramètres →
+Validations**, relâcher un réglage (couper la vigilance renforcée ou la relecture automatique,
+rouvrir une catégorie, rendre ou couper les règles personnelles des membres : coupées, celles qui
+demandaient ou laissaient la main ne retiennent plus rien), poser une règle, la modifier, révoquer
+une règle de l'équipe qui demande, laisse la main ou n'agit que si c'est déjà autorisé, enregistrer
+des règles depuis une phrase ou les consignes de la relecture automatique (#909 : rien ne change,
+et un enregistrement qui ferme et ouvre à la fois n'est pas fait du tout).
 La personne lit « Ce changement n'a pas été fait : le registre d'audit n'a pas pu l'inscrire.
 Réessayez dans un instant, ou prévenez un administrateur si cela se reproduit. », et le journal du
 serveur porte `changement-refuse-sans-trace`. Une demande de connexion à un site n'est pas ouverte
@@ -3031,22 +3038,26 @@ OpenBot (#909), effacer son navigateur ou celui d'un collègue IA, arrêter un o
 remettre à zéro, depuis le collègue IA comme depuis **Administration → Ordinateurs** (#909),
 retirer un composant à un collègue IA, lui retirer une fonction de données, le dépublier, supprimer
 un composant du Banc d'essai (#909), supprimer un identifiant enregistré, retirer un accord de
-connexion, annuler une demande de connexion (#909 : le tour du collègue IA reprend), et la
-suspension d'un accord dont le collègue IA a changé (#909). Une demande d'aide sur l'ordinateur
-d'un collègue IA, son annulation, la demande d'un secret par le collègue IA, ou « Prendre la main
-pour terminer » une connexion à un site se font aussi (#909) : ils n'ouvrent rien, et leur ligne
-s'écrit au mieux. La ligne manquée d'un geste d'arrêt part au journal du serveur, sans la requête
-ni ses valeurs. Un
-navigateur effacé, un ordinateur arrêté ou remis à zéro : la réponse compte les lignes manquées
-(`notRecorded`), et un navigateur effacé le dit à la personne, à côté de « Navigateur effacé ». Registre en panne, un navigateur effacé qui était ouvert ne s'ouvre pas de nouveau tout
-seul : connecter son Recorder est un changement. La personne le rouvre quand le registre est
-revenu. Quand un tel geste arrive avec d'autres changements, il est fait, et seul le reste est
-refusé : la personne lit « Le collègue IA est maintenant privé. Le reste du changement n'a pas été
-fait », et l'écran le montre privé. Un lot de permissions décrit en une phrase fait exception : s'il
-ferme et ouvre à la fois, il est enregistré entier ou pas du tout, fermetures comprises, car à
-moitié enregistré il retirerait la permission à tout le monde. La connexion d'une personne à
-OpenBot se fait aussi, accès de secours compris : un registre en panne n'enferme personne dehors.
-La liste complète est dans le [guide du RSSI](rssi.md#le-registre-daudit).
+connexion, annuler une demande de connexion (#909 : le tour du collègue IA reprend), la
+suspension d'un accord dont le collègue IA a changé (#909), et, dans les validations, un réglage
+qui ne fait que fermer, une règle seulement resserrée (« Autoriser » vers « Demander »), révoquer
+une règle de l'équipe qui autorise ou retirer une autorisation donnée pour une conversation (#909 :
+la réponse compte la ligne manquée, que l'écran n'affiche pas encore). Une demande d'aide sur
+l'ordinateur d'un collègue IA, son annulation, la demande d'un secret par le collègue IA, ou
+« Prendre la main pour terminer » une connexion à un site se font aussi (#909) : ils n'ouvrent
+rien, et leur ligne s'écrit au mieux. La ligne manquée d'un geste d'arrêt part au journal du
+serveur, sans la requête ni ses valeurs. Un navigateur effacé, un ordinateur arrêté ou remis à
+zéro : la réponse compte les lignes manquées (`notRecorded`), et un navigateur effacé le dit à la
+personne, à côté de « Navigateur effacé ». Registre en panne, un navigateur effacé qui était ouvert
+ne s'ouvre pas de nouveau tout seul : connecter son Recorder est un changement. La personne le
+rouvre quand le registre est revenu. Quand un tel geste arrive avec d'autres changements, il est
+fait, et seul le reste est refusé : la personne lit « Le collègue IA est maintenant privé. Le reste
+du changement n'a pas été fait », et l'écran le montre privé. Un lot de permissions décrit en une
+phrase fait exception : s'il ferme et ouvre à la fois, il est enregistré entier ou pas du tout,
+fermetures comprises, car à moitié enregistré il retirerait la permission à tout le monde. La
+connexion d'une personne à OpenBot se fait aussi, accès de secours compris : un registre en panne
+n'enferme personne dehors. La liste complète est dans le
+[guide du RSSI](rssi.md#le-registre-daudit).
 
 **Disponible.** Sur une instance à services (#631), le registre ne rend le texte d'aucun relais,
 même entre deux collègues IA de la même personne, quelle que soit la date de la ligne. Il ne rend
