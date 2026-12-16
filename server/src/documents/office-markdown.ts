@@ -39,7 +39,9 @@
  * bornes, pour ses seuls éléments `w:documentProtection` et `w:writeProtection` : rien n'en passe
  * dans le texte, la lecture rend un état codé (`restriction-modification.ts`). Aucune protection
  * n'est retirée ni contournée : l'empreinte d'un mot de passe n'est jamais lue pour elle-même, seule
- * sa présence compte. Un document OpenDocument ou un classeur n'a pas cet état.
+ * sa présence compte. Un document OpenDocument ou un classeur n'a pas cet état. « Marqué comme
+ * final » se lit à part, dans les propriétés personnalisées du paquet, pour sa seule propriété
+ * `_MarkAsFinal` (#1719, `readMarkedFinal`).
  */
 
 import { compoundFileRefusal } from "./fichier-composite";
@@ -2127,6 +2129,115 @@ function readWordRestriction(
     // Les bornes de l'archive (une bombe, le budget déjà pris par le texte), une entrée chiffrée ou
     // abîmée : le texte, lui, a été lu.
     return { state: "unknown", doubt: "settings-unreadable" };
+  }
+}
+
+/** Escouade (#1719) : la relation du paquet vers ses propriétés personnalisées, transitionnelle et stricte. */
+const CUSTOM_PROPERTIES_RELATIONS: ReadonlySet<string> = new Set([
+  "http://schemas.openxmlformats.org/officeDocument/2006/relationships/custom-properties",
+  "http://purl.oclc.org/ooxml/officeDocument/relationships/customProperties",
+]);
+
+/** xsd:boolean, le type de `vt:bool` : les seules valeurs que la norme prévoit. */
+const XSD_BOOLEAN: ReadonlyMap<string, boolean> = new Map([
+  ["true", true],
+  ["1", true],
+  ["false", false],
+  ["0", false],
+]);
+
+/**
+ * Escouade (#1719) : « Marquer comme final » de Word. Word l'écrit dans les propriétés personnalisées
+ * du paquet (`docProps/custom.xml`, trouvées par la relation `custom-properties` de `_rels/.rels`) :
+ * la propriété `_MarkAsFinal`, de type `vt:bool`, vraie. Rien dans `word/settings.xml`. Lue après le
+ * texte et les paramètres, sous les mêmes bornes (`readXml`). Une seule propriété compte, sous son
+ * nom exact `_MarkAsFinal` (casse comprise) : pas les autres propriétés, ni le statut « Final » des
+ * propriétés du document, que chacun peut remplir sans que Word en fasse rien.
+ *  - aucune propriété `_MarkAsFinal`, ou aucune partie de propriétés : rien ;
+ *  - fausse : explicitement inactive ;
+ *  - vraie : la restriction active `marked-final` ;
+ *  - deux relations, une relation vers une partie absente ou illisible, une racine d'un autre espace
+ *    de noms : doute (`custom-properties-unreadable`) ; deux propriétés `_MarkAsFinal` : doute
+ *    (`protection-duplicated`) ; une valeur hors de la norme ou d'un autre type : doute
+ *    (`value-unknown`). Jamais « aucune restriction ».
+ * Comme pour les paramètres (#1077), une partie que rien ne relie, ou reliée seulement en externe,
+ * est cherchée par son nom habituel (`docProps/custom.xml`) : Word ne la lit pas, mais d'autres
+ * outils la lisent par ce nom. Si elle porte un `_MarkAsFinal` qui n'est pas faux, c'est un doute
+ * (`custom-properties-unlinked`) ; illisible ou d'un autre espace de noms, un doute aussi
+ * (`custom-properties-unreadable`) ; sinon, rien : un document ordinaire n'est jamais écarté.
+ */
+function readMarkedFinal(zip: ZipArchive): WordEditRestriction {
+  const unreadable: WordEditRestriction = {
+    state: "unknown",
+    doubt: "custom-properties-unreadable",
+  };
+  try {
+    const rootRels = entryName(zip, "_rels/.rels");
+    if (!rootRels) return { state: "none" };
+    const targets: string[] = [];
+    parseXml(
+      readXml(zip, rootRels) ?? new Uint8Array(),
+      visit((name, attributes) => {
+        if (name !== "pr:Relationship") return;
+        if (!CUSTOM_PROPERTIES_RELATIONS.has(attributes.Type ?? "")) return;
+        // Une relation externe n'est jamais suivie (la garde de `readRelations`).
+        if (attributes.TargetMode?.toLowerCase() === "external") return;
+        targets.push(resolvePart("", attributes.Target ?? ""));
+      }),
+    );
+    if (targets.length > 1) return unreadable;
+    // Sans relation interne : les propriétés cherchées par leur nom habituel, que des outils lisent
+    // sans passer par la relation (la règle des paramètres non reliés, #1077).
+    const linked = targets.length === 1;
+    const name = entryName(zip, linked ? targets[0] : "docProps/custom.xml");
+    if (!linked && !name) return { state: "none" };
+    const bytes = name ? readXml(zip, name) : null;
+    if (!bytes) return unreadable;
+    let root = null as string | null;
+    let inMarkAsFinal = false;
+    let valueElement = null as string | null;
+    let value = "";
+    const found: WordEditRestriction[] = [];
+    parseXml(bytes, {
+      open(element, attributes) {
+        root ??= element;
+        if (element === "cup:property" && attributes.name === "_MarkAsFinal") {
+          inMarkAsFinal = true;
+          valueElement = null;
+          value = "";
+        } else if (inMarkAsFinal) valueElement ??= element;
+      },
+      close(element) {
+        if (element !== "cup:property" || !inMarkAsFinal) return;
+        inMarkAsFinal = false;
+        const final =
+          valueElement === "vt:bool" ? XSD_BOOLEAN.get(value.trim()) : null;
+        found.push(
+          final === true
+            ? { state: "active", kinds: ["marked-final"] }
+            : final === false
+              ? { state: "inactive" }
+              : { state: "unknown", doubt: "value-unknown" },
+        );
+      },
+      text(text) {
+        if (inMarkAsFinal && valueElement === "vt:bool") value += text;
+      },
+    });
+    // Une racine qui n'est pas celle des propriétés personnalisées : `_MarkAsFinal` ne s'y
+    // reconnaîtrait pas, et son absence ne prouverait rien.
+    if (root !== "cup:Properties") return unreadable;
+    if (found.length > 1)
+      found.push({ state: "unknown", doubt: "protection-duplicated" });
+    const marked = combineRestrictions(found);
+    // Non reliées, elles ne comptent que si elles portent un `_MarkAsFinal` qui n'est pas faux : un
+    // doute, pour ne jamais écarter un document ordinaire ni passer outre une marque.
+    if (!linked && marked.state !== "none" && marked.state !== "inactive")
+      return { state: "unknown", doubt: "custom-properties-unlinked" };
+    return linked ? marked : { state: "none" };
+  } catch {
+    // Les bornes de l'archive, une entrée chiffrée ou abîmée : le texte, lui, a été lu.
+    return unreadable;
   }
 }
 
@@ -5301,7 +5412,11 @@ export function readOfficeDocument(
       format = main.format;
       if (format === "docx") {
         cut = readWord(zip, main.name, writer);
-        restriction = readWordRestriction(zip, main.name);
+        // Escouade (#1719) : les paramètres, puis « Marqué comme final ».
+        restriction = combineRestrictions([
+          readWordRestriction(zip, main.name),
+          readMarkedFinal(zip),
+        ]);
         if (search)
           searchText = readWordSearchText(zip, main.name, limits.maxCharacters);
       } else if (format === "pptx") cut = readPptx(zip, main.name, writer);
