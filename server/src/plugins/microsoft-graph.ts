@@ -6,6 +6,7 @@ import {
   MAX_OFFICE_BYTES,
   MAX_PDF_BYTES,
   mediaTypeOf,
+  SRT_MIME,
 } from "@openbot/shared/attachments";
 import {
   avecPartieCreneaux,
@@ -48,6 +49,8 @@ import {
   APPROVAL_PREVIEW_CHARS,
   currentApprovalContext,
 } from "../approvals/types";
+import { NOT_IN_TEXT } from "../channels/attachment-mime";
+import { noteDesReperesLus } from "../channels/reperes-transcription";
 import {
   claimsToBeOfficeText,
   officeToolResult,
@@ -2109,11 +2112,15 @@ async function appeler(
     ) {
       return { ...refusal(officeFileRefusal("legacy", inline)), identifiers };
     }
+    // Escouade (#1761) : un SRT typé `application/x-subrip` se lit comme un texte, comme dans
+    // Fichiers depuis #1748. Son contenu décide ensuite (plus bas, `NOT_IN_TEXT`).
+    const srt = mediaTypeOf(file.file.mimeType ?? "") === SRT_MIME;
     if (
       toolName === "read_file" &&
       !pdf &&
       !office &&
       !textUnderExcelType &&
+      !srt &&
       !isTextual(file.file.mimeType)
     ) {
       // Entre `<…>` : l'interface ne fait pas de lien d'une adresse nue (#367, point 1).
@@ -2289,16 +2296,39 @@ async function appeler(
     // un document chiffré ainsi renommé est dit protégé par un mot de passe (`reason`).
     if (lu.kind === "legacy-office")
       return { ...refusal(officeFileRefusal(lu.reason, inline)), identifiers };
+    /*
+     * Escouade (#1761) : un fichier typé `application/x-subrip` n'est lu que s'il est du texte. Un
+     * binaire renommé `.srt` porte des caractères de contrôle, qu'un SRT n'a jamais : il est refusé
+     * comme avant, au lieu d'être lu en charabia (`NOT_IN_TEXT`, sur le texte avant `cleanText`,
+     * la règle de #1748).
+     */
+    if (srt && NOT_IN_TEXT.test(lu.text)) {
+      const link = markdownAutolink(file.webUrl);
+      return {
+        ...refusal(
+          `${atLineStart} is a ${markdownText(cleanField(file.file.mimeType))} file, which this connector cannot read as text.${link ? ` Its link: ${link}` : ""}`,
+        ),
+        identifiers,
+      };
+    }
     const shown = `${atLineStart}\n\n${cleanText(lu.text)}`;
     /*
      * L'appel qui lit la suite, avec les identifiants que `graphIdSegment` a déjà vérifiés : rien
      * d'autre que des lettres, des chiffres et `!_=-`.
      */
-    const note = textLinesNote(
+    const coupe = textLinesNote(
       lu,
       (next) =>
         `read_file with ${JSON.stringify({ driveId: args.driveId, itemId: args.itemId, startLine: next })}`,
     );
+    // Escouade (#1761) : un SRT ou un WebVTT dit que ses repères sont des temps écoulés, comme la
+    // même transcription jointe (#1737) ou lue dans Fichiers (#1748).
+    const reperes = noteDesReperesLus(
+      file.file.mimeType ?? "",
+      name,
+      cleanText(lu.text),
+    );
+    const note = [coupe, reperes].filter(Boolean).join("\n");
     // Lu en entier depuis la première ligne : le résultat d'avant #651, sans note.
     if (note === "") return { ...asResult(shown), identifiers };
     return {
