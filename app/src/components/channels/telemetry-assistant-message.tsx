@@ -78,6 +78,8 @@ function ResultMarkdownRenderer(
         // #874 : un lien vers une source que l'application a rendue porte « Lu à la source ».
         components={replyMarkdownComponents}
         // #1674 : le Markdown inachevé ne se répare que tant que le tour n'est pas fini.
+        // `isAnimating` aussi : le `memo` de Streamdown ne compare que lui, pas l'autre.
+        isAnimating={!settled}
         parseIncompleteMarkdown={!settled}
         plugins={markdownPlugins}
         rehypePlugins={markdownRehypePlugins}

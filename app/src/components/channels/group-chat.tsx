@@ -558,6 +558,8 @@ function GroupLine({
                 className="conversation-reply"
                 components={markdownComponents}
                 // #1674 : le Markdown inachevé ne se répare que pendant l'arrivée de la réponse.
+                // `isAnimating` aussi : le `memo` de Streamdown ne compare que lui, pas l'autre.
+                isAnimating={message.status === "running"}
                 parseIncompleteMarkdown={message.status === "running"}
                 plugins={markdownPlugins}
                 rehypePlugins={markdownRehypePlugins}

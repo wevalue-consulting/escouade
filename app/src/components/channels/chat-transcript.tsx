@@ -1120,6 +1120,12 @@ const TranscriptMessage = memo(function TranscriptMessage({
     streaming,
   });
   /*
+   * #1674 : le texte arrive encore, ou n'est pas encore montré en entier. Seulement alors Streamdown
+   * répare le Markdown inachevé (`parseIncompleteMarkdown`) ; une réponse finie se lit telle
+   * qu'écrite, comme l'historique (`messageMode`), et un `[` cité d'un tiers reste un crochet.
+   */
+  const arriving = streaming || revealed.length < text.length;
+  /*
    * Checked before anything else a person's message gets. A firing is not a person's message: the
    * chip split, the end alignment and the bubble are all wrong for it, and each one of them would
    * have to learn about firings separately if this branched any later.
@@ -1242,13 +1248,12 @@ const TranscriptMessage = memo(function TranscriptMessage({
                     className="conversation-reply"
                     // #874 : un lien vers une source que l'application a rendue porte « Lu à la source ».
                     components={replyMarkdownComponents}
+                    // #1674 : `isAnimating` suit `parseIncompleteMarkdown`, que le `memo` de
+                    // Streamdown ne compare pas : sans lui, la fin du flux sans texte nouveau ne
+                    // redessinait rien, et la réparation restait à l'écran.
+                    isAnimating={arriving}
                     mode={mode}
-                    // #1674 : la réparation du Markdown inachevé ne sert que pendant l'arrivée du
-                    // texte. Une réponse finie, et montrée en entier, se lit telle qu'écrite, comme
-                    // l'historique (`messageMode`) : un `[` cité d'un tiers reste un crochet.
-                    parseIncompleteMarkdown={
-                      streaming || revealed.length < text.length
-                    }
+                    parseIncompleteMarkdown={arriving}
                     plugins={markdownPlugins}
                     rehypePlugins={markdownRehypePlugins}
                     remarkPlugins={replyRemarkPlugins}
