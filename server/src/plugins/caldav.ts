@@ -63,6 +63,10 @@ import {
   caldavPlage,
   caldavSerieDeplacee,
   caldavUid,
+  type DroitsAgenda,
+  type EvenementAgenda,
+  type ManqueAgenda,
+  avecPartieAgenda,
   SEPARATEUR,
 } from "@openbot/shared/agenda-evenements";
 import { APPROVAL_PREVIEW_CHARS } from "../approvals/types";
@@ -100,7 +104,7 @@ import {
 } from "./caldav-ics";
 import { agendaFor, agendaSetupCause } from "./catalogue";
 import { markdownLine, markdownText } from "./markdown-link";
-import type { McpCallResult, McpTool } from "./mcp";
+import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
 import { estAdresseNue } from "./messagerie-coffre";
 import { freeSlots, timeWindow } from "./microsoft-graph";
 import { PluginRefusedError } from "./plugin-store/model";
@@ -472,6 +476,62 @@ function ligneOccurrence(
   return markdownLine(`- ${parts.join(SEPARATEUR)}`);
 }
 
+/**
+ * #1614 : le même événement, pour la partie structurée de l'écran (`shared/agenda-evenements.ts`).
+ * Les mêmes valeurs que {@link ligneOccurrence}, avec les mêmes bornes, chacune à sa place : un lieu
+ * qui imite un autre champ reste un lieu. L'uid n'y est pas : l'écran ne le montre pas.
+ */
+function evenementDe(
+  o: Occurrence & { agenda: Agenda },
+  zone: string,
+): EvenementAgenda {
+  const e: EvenementAgenda = {};
+  if (o.start === null || o.end === null) e.heureIllisible = true;
+  else if (o.allDay) {
+    const premier = jourLocal(o.start, zone);
+    const dernier = jourLocal(Math.max(o.start, o.end - 1), zone);
+    e.jour = premier;
+    if (dernier !== premier) e.dernierJour = dernier;
+  } else {
+    e.debut = heureLocale(o.start, zone);
+    e.fin = heureLocale(o.end, zone);
+  }
+  if (o.private) e.prive = true;
+  else {
+    const objet = champ(o.summary, MAX_TITLE);
+    if (objet) e.objet = objet;
+  }
+  e.agenda = markdownText(o.agenda.id);
+  if (o.series) {
+    e.serie = true;
+    if (o.moved && typeof o.recurrenceId === "number")
+      e.deplaceDe = o.recurrenceAllDay
+        ? { jour: jourLocal(o.recurrenceId, zone) }
+        : { debut: heureLocale(o.recurrenceId, zone) };
+  }
+  if (o.cancelled) e.annule = true;
+  else if (o.transparent) e.affichage = "free";
+  else if (o.tentative) e.affichage = "tentative";
+  if (!o.private) {
+    const lieu = champ(o.location, MAX_LOCATION);
+    if (lieu) e.lieu = lieu;
+    const organisateur = champ(o.organizer, 120);
+    if (organisateur) e.organisateur = organisateur;
+    if (o.attendees?.length) {
+      const montres = o.attendees
+        .slice(0, 10)
+        .map((a) => champ(a, 120))
+        .filter((a): a is string => !!a);
+      const reste = o.attendees.length - montres.length;
+      if (montres.length) e.invites = montres;
+      if (reste > 0) e.invitesEnPlus = reste;
+    }
+    const notes = champ(o.description, MAX_NOTES);
+    if (notes) e.notes = notes;
+  }
+  return e;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Les lectures.
 // ---------------------------------------------------------------------------------------------
@@ -521,6 +581,8 @@ type Lues = {
    * que ce connecteur ne lit pas.
    */
   incertitudes: string[];
+  /** #1614 : les mêmes, pour la partie structurée de l'écran. */
+  manques: ManqueAgenda[];
   /**
    * Les agendas en disponibilités seules dont le serveur n'a pas rendu les disponibilités (refus,
    * réponse illisible). Nommés par la personne, ils empêchent de dire un créneau libre ; pris par
@@ -542,6 +604,7 @@ async function lire(
     occurrences: [],
     periodes: [],
     incertitudes: [],
+    manques: [],
     muets: [],
   };
   // Un seul budget de dépliage pour toute la lecture, quel que soit le nombre d'objets.
@@ -550,6 +613,10 @@ async function lire(
     if (!agenda.lecture) {
       if (!agenda.disponibilitesSeules) {
         lues.incertitudes.push(caldavIllisible(markdownText(agenda.id)));
+        lues.manques.push({
+          cause: "illisible",
+          agenda: markdownText(agenda.id),
+        });
         continue;
       }
       const reponse = await disponibilites(session.cx, agenda.url, debut, fin);
@@ -572,10 +639,13 @@ async function lire(
       );
       if (!lu) {
         lues.incertitudes.push(caldavObjetIllisible(markdownText(agenda.id)));
+        lues.manques.push({ cause: "objet", agenda: markdownText(agenda.id) });
         continue;
       }
-      if (lu.tronquee)
+      if (lu.tronquee) {
         lues.incertitudes.push(caldavSerieTronquee(markdownText(agenda.id)));
+        lues.manques.push({ cause: "serie", agenda: markdownText(agenda.id) });
+      }
       for (const o of lu.occurrences) lues.occurrences.push({ ...o, agenda });
     }
   }
@@ -599,6 +669,17 @@ function lignePeriode(p: Periode, zone: string): string {
   return markdownLine(`- ${parts.join(SEPARATEUR)}`);
 }
 
+/** #1614 : la même période, pour la partie structurée de l'écran. */
+function evenementDePeriode(p: Periode, zone: string): EvenementAgenda {
+  return {
+    debut: heureLocale(p.start, zone),
+    fin: heureLocale(p.end, zone),
+    occupeSansDetail: true,
+    agenda: markdownText(p.agenda.id),
+    ...(p.genre !== "busy" ? { affichage: p.genre } : {}),
+  };
+}
+
 /** Lisible, ou du moins ses disponibilités. */
 const consultable = (agenda: Agenda) =>
   agenda.lecture || agenda.disponibilitesSeules;
@@ -613,13 +694,39 @@ function droitsTexte(agenda: Agenda): string {
   return CALDAV_LECTURE_ECRITURE;
 }
 
+/** #1614 : les mêmes droits, pour la partie structurée de l'écran. */
+function droitsDe(agenda: Agenda): DroitsAgenda {
+  if (!agenda.lecture)
+    return agenda.disponibilitesSeules ? "disponibilites" : "aucun";
+  if (agenda.ecriture === false) return "lecture-seule";
+  if (agenda.ecriture === null) return "lecture";
+  return "lecture-ecriture";
+}
+
 async function listCalendars(session: Session): Promise<McpCallResult> {
   const lignes = session.agendas.map((a) =>
     caldavAgendaLigne(markdownText(a.id), nomAgenda(a), droitsTexte(a)),
   );
+  const zone = session.configuration.fuseau;
   return {
     text: lignes.length
-      ? [caldavAgendasTete(session.configuration.fuseau), ...lignes].join("\n")
+      ? avecPartieAgenda(
+          [caldavAgendasTete(zone), ...lignes].join("\n"),
+          {
+            agendas: {
+              zone,
+              liste: session.agendas.map((a) => {
+                const nom = champ(a.nom, 100);
+                return {
+                  id: markdownText(a.id),
+                  ...(nom ? { nom } : {}),
+                  droits: droitsDe(a),
+                };
+              }),
+            },
+          },
+          MAX_RESULT_CHARS,
+        )
       : CALDAV_AUCUN_AGENDA,
     isError: false,
     truncated: false,
@@ -688,13 +795,16 @@ async function listEvents(
     ...lues.occurrences.map((o) => ({
       start: o.start ?? Number.NEGATIVE_INFINITY,
       ligne: () => ligneOccurrence(o, zone),
+      donnee: () => evenementDe(o, zone),
     })),
     ...lues.periodes.map((p) => ({
       start: p.start,
       ligne: () => lignePeriode(p, zone),
+      donnee: () => evenementDePeriode(p, zone),
     })),
   ].sort((a, b) => a.start - b.start);
-  const lignes = entrees.slice(0, MAX_LISTED).map((e) => e.ligne());
+  const montrees = entrees.slice(0, MAX_LISTED);
+  const lignes = montrees.map((e) => e.ligne());
   const tete = caldavEvenementsTete(
     heureLocale(debut, zone),
     heureLocale(fin, zone),
@@ -712,18 +822,48 @@ async function listEvents(
       args.calendar === undefined ? undefined : [args.calendar],
     ),
   );
+  // #1614 : ce que le fil affiche, en partie structurée (`shared/agenda-evenements.ts`).
+  const manques: ManqueAgenda[] = [
+    ...lues.manques,
+    ...lues.muets.map((a) => ({
+      cause: "muet" as const,
+      agenda: markdownText(a.id),
+    })),
+    ...(args.calendar === undefined ? ecartes(session) : []).map((a) => ({
+      cause: "ecarte" as const,
+      agenda: markdownText(a.id),
+    })),
+  ];
+  const texte = [
+    tete,
+    ...(lignes.length
+      ? lignes
+      : [
+          lues.incertitudes.length || lues.muets.length
+            ? CALDAV_AUCUN_EVENEMENT_LU
+            : CALDAV_AUCUN_EVENEMENT,
+        ]),
+    ...notes,
+  ].join("\n");
   return {
-    text: [
-      tete,
-      ...(lignes.length
-        ? lignes
-        : [
-            lues.incertitudes.length || lues.muets.length
-              ? CALDAV_AUCUN_EVENEMENT_LU
-              : CALDAV_AUCUN_EVENEMENT,
-          ]),
-      ...notes,
-    ].join("\n"),
+    text: avecPartieAgenda(
+      texte,
+      {
+        evenements: {
+          periode: {
+            debut: heureLocale(debut, zone),
+            fin: heureLocale(fin, zone),
+          },
+          agendas: choisis.map((a) => markdownText(a.id)),
+          liste: montrees.map((e) => e.donnee()),
+          ...(entrees.length > MAX_LISTED
+            ? { coupe: { montres: MAX_LISTED, total: entrees.length } }
+            : {}),
+          ...(manques.length ? { manques } : {}),
+        },
+      },
+      MAX_RESULT_CHARS,
+    ),
     isError: false,
     truncated: entrees.length > MAX_LISTED,
     identifiers: { calendars: choisis.map((a) => a.id) },

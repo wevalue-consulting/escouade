@@ -138,6 +138,7 @@ import {
   ecritureSuite,
   recuSansAccord,
 } from "@/lib/plugins/recu-suite";
+import { estUneLectureAgenda } from "@/lib/plugins/agenda-evenements";
 import {
   RESEARCH_RESULTS_LABELS,
   readResearchSources,
@@ -2746,8 +2747,9 @@ export function ServerToolLine({
           remarkPlugins={toolResultRemarkPlugins}
           translations={markdownTranslations()}
         >
-          {/* #874 : la partie structurée des données ouvertes est pour l'écran, pas pour la personne. */}
-          {name.startsWith(OUTILS_DONNEES_OUVERTES_PREFIXE)
+          {/* #874 : la partie structurée des données ouvertes est pour l'écran, pas pour la personne. #1614 : de même pour celle d'une lecture d'agenda. */}
+          {name.startsWith(OUTILS_DONNEES_OUVERTES_PREFIXE) ||
+          estUneLectureAgenda(name)
             ? sansLigneDesSources(forDisplay(shown))
             : forDisplay(shown)}
         </Streamdown>

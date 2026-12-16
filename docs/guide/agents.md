@@ -1356,11 +1356,12 @@ organisateur et ses invités. Elle signale aussi un événement privé, dont ell
 détail, une occurrence d'une série et son heure d'origine si elle a été déplacée, un événement
 annulé ou provisoire. Un événement d'une journée entière se lit « toute la journée », à sa date,
 quel que soit votre fuseau horaire. Si la liste est coupée, l'étape le dit, et un agenda qui n'a
-pas pu être lu est nommé sous la liste. Si un objet, un lieu ou un autre texte d'un événement
-pourrait se lire de deux façons, par exemple parce qu'il contient « · », l'étape montre la réponse
-de l'agenda telle quelle. L'étape **Voir vos agendas** liste vos agendas avec ce que le collègue
-IA peut y faire : lecture et écriture, lecture seule, ou disponibilités seules. Une demande mal
-formée du collègue IA, par exemple un agenda que vous n'avez pas, se lit aussi en français (#1614).
+pas pu être lu est nommé sous la liste. Chaque détail reste à sa place, tel que l'agenda l'a
+donné : un lieu qui contient « · » ou ressemble à une liste d'invités se lit comme un lieu. Une
+conversation antérieure à cette version montre la réponse de l'agenda telle quelle, en anglais.
+L'étape **Voir vos agendas** liste vos agendas avec ce que le collègue IA peut y faire : lecture
+et écriture, lecture seule, ou disponibilités seules. Une demande mal formée du collègue IA, par
+exemple un agenda que vous n'avez pas, se lit aussi en français (#1614).
 
 Si vous voyez seulement les disponibilités de l'agenda d'un collègue ou d'une salle,
 le collègue IA n'en lit que les heures occupées, jamais l'objet ni les participants.

@@ -22,6 +22,8 @@ import {
   outlookSansDisponibilites,
 } from "@openbot/shared/agenda-creneaux";
 import {
+  avecPartieAgenda,
+  type EvenementAgenda,
   OUTLOOK_ANNULE,
   OUTLOOK_PLUS_D_EVENEMENTS,
   outlookAffiche,
@@ -914,6 +916,53 @@ function eventLine(event: CalendarEvent): string {
   return `- ${parts.join(SEPARATEUR)}`;
 }
 
+const AFFICHAGES_GRAPH = new Set([
+  "free",
+  "tentative",
+  "busy",
+  "oof",
+  "workingElsewhere",
+  "unknown",
+]);
+
+/**
+ * #1614 : le même événement, pour la partie structurée de l'écran (`shared/agenda-evenements.ts`).
+ * Les mêmes valeurs que {@link eventLine}, chacune à sa place. Une journée entière se dit par ses
+ * dates : Graph la rend de minuit à minuit dans le fuseau demandé (UTC).
+ */
+function eventData(event: CalendarEvent): EvenementAgenda {
+  const subject = cleanField(event.subject);
+  const e: EvenementAgenda = {};
+  const debut = event.start.dateTime;
+  const fin = event.end.dateTime;
+  const jour = /^\d{4}-\d{2}-\d{2}/;
+  if (event.isAllDay && jour.test(debut) && jour.test(fin)) {
+    e.jour = debut.slice(0, 10);
+    const dernier = new Date(
+      Date.parse(`${fin.slice(0, 10)}T00:00:00Z`) - 86_400_000,
+    )
+      .toISOString()
+      .slice(0, 10);
+    if (dernier > e.jour) e.dernierJour = dernier;
+  } else {
+    e.debut = `${debut}Z`;
+    e.fin = `${fin}Z`;
+  }
+  if (subject)
+    e.objet = event.webLink
+      ? `[${markdownLinkText(subject)}](${event.webLink})`
+      : markdownLine(subject);
+  const location = cleanField(event.location?.displayName);
+  if (location) e.lieu = markdownText(location);
+  if (event.organizer) e.organisateur = who(event.organizer);
+  if (event.showAs && AFFICHAGES_GRAPH.has(event.showAs))
+    e.affichage = event.showAs as EvenementAgenda["affichage"];
+  if (event.isCancelled) e.annule = true;
+  const attendees = (event.attendees ?? []).map(who);
+  if (attendees.length > 0) e.invites = attendees;
+  return e;
+}
+
 /** Les identifiants gardés par l'audit : bornés, jamais vides. */
 const capped = (ids: (string | undefined)[]) =>
   ids
@@ -1048,7 +1097,7 @@ async function eventsBetween(
       $top: String(top),
       $orderby: "start/dateTime",
       $select:
-        "id,subject,start,end,location,organizer,attendees,showAs,isCancelled,webLink",
+        "id,subject,start,end,location,organizer,attendees,showAs,isCancelled,isAllDay,webLink",
     },
     prefer: 'outlook.timezone="UTC"',
   });
@@ -1491,8 +1540,24 @@ async function appeler(
     }
     const lines = listed.events.map(eventLine);
     if (listed.more) lines.push(OUTLOOK_PLUS_D_EVENEMENTS);
+    const read = asResult(lines.join("\n"));
     return {
-      ...asResult(lines.join("\n")),
+      ...read,
+      // #1614 : ce que le fil affiche, en partie structurée, si le texte n'a pas été coupé.
+      ...(read.truncated
+        ? {}
+        : {
+            text: avecPartieAgenda(
+              read.text,
+              {
+                evenements: {
+                  liste: listed.events.map(eventData),
+                  ...(listed.more ? { plus: true as const } : {}),
+                },
+              },
+              MAX_RESULT_CHARS,
+            ),
+          }),
       identifiers: { eventIds: capped(listed.events.map((event) => event.id)) },
     };
   }

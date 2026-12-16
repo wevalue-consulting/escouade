@@ -33,6 +33,11 @@ export type Occurrence = {
   series: boolean;
   /** L'instant d'origine de cette occurrence dans sa série. */
   recurrenceId?: number | null;
+  /**
+   * #1614 : l'origine est une date (`RECURRENCE-ID;VALUE=DATE`, série en journées entières), et non
+   * une heure : elle se dit comme un jour, sans conversion de fuseau.
+   */
+  recurrenceAllDay?: true;
   /** Une exception de la série dont l'horaire a été changé. */
   moved: boolean;
   cancelled: boolean;
@@ -291,6 +296,7 @@ function occurrence(
   details: {
     series: boolean;
     recurrenceId?: number | null;
+    recurrenceAllDay?: boolean;
     moved: boolean;
     serieAnnulee: boolean;
   },
@@ -306,6 +312,7 @@ function occurrence(
     ...(details.recurrenceId !== undefined
       ? { recurrenceId: details.recurrenceId }
       : {}),
+    ...(details.recurrenceAllDay ? { recurrenceAllDay: true as const } : {}),
     moved: details.moved,
     cancelled: details.serieAnnulee || statut === "CANCELLED",
     transparent: majuscules(component, "transp") === "TRANSPARENT",
@@ -420,6 +427,7 @@ export function lireObjet(
                 tzidDe(exception, "recurrence-id"),
                 fuseaux,
               ),
+              recurrenceAllDay: event.recurrenceId?.isDate === true,
               moved: false,
               serieAnnulee: false,
             },
@@ -520,6 +528,7 @@ export function lireObjet(
           {
             series: true,
             recurrenceId: origine,
+            recurrenceAllDay: suivante.isDate,
             moved: exception && bornes.start !== origine,
             serieAnnulee: annuleeMaitre,
           },
@@ -546,6 +555,7 @@ export function lireObjet(
             {
               series: true,
               recurrenceId: origineEx,
+              recurrenceAllDay: ex.recurrenceId?.isDate === true,
               moved: true,
               serieAnnulee: annuleeMaitre,
             },

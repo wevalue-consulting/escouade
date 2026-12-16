@@ -143,7 +143,7 @@ const CAUSES: readonly [RegExp, (agenda: string) => string][] = [
 ];
 
 /** Ce qui n'a pas pu être lu dans un agenda, en minuscule, sans point. */
-export function cause(texte: string): string | undefined {
+function cause(texte: string): string | undefined {
   for (const [motif, dire] of CAUSES) {
     const lu = motif.exec(texte);
     if (lu?.[1]) return dire(lu[1]);
@@ -165,7 +165,7 @@ const NON_LISIBLE = ` (${CALDAV_NON_LISIBLE})`;
 const ECARTE_SEUL = forme(caldavNoteEcartes([TROU]));
 
 /** Une note de la liste des créneaux CalDAV, en français. */
-export function note(ligne: string): string | undefined {
+function note(ligne: string): string | undefined {
   const muet = NOTE_MUET.exec(ligne);
   if (muet?.[1])
     return `Le serveur n'a pas donné les disponibilités de l'agenda ${muet[1]} : il n'est pas compté dans ces créneaux.`;
