@@ -382,3 +382,70 @@ describe("un document que le poste n'a pas typé est envoyé à la lecture", () 
     expect(untypedOfficeUpload(document, "image/png", "note.docx")).toBe(false);
   });
 });
+
+/**
+ * #1685. Un texte ou une transcription en UTF-16 se reconnaît à sa marque d'ordre, et seulement à
+ * elle. Derrière la marque, les octets doivent encore être un texte : décodage strict, ni contrôle,
+ * ni caractère non attribué ou d'usage privé, et au moins un blanc.
+ */
+describe("un texte en UTF-16 avec sa marque d'ordre", () => {
+  const utf16 = (texte: string, ordre: "le" | "be" = "le", bom = true) => {
+    const le = Buffer.from(texte, "utf16le");
+    if (ordre === "be") le.swap16();
+    const marque = !bom ? [] : ordre === "le" ? [0xff, 0xfe] : [0xfe, 0xff];
+    return Uint8Array.from([...marque, ...le]);
+  };
+  const srt = "1\r\n00:00:02,000 --> 00:00:05,000\r\nLe comité décide.\r\n";
+  const vtt = "WEBVTT\n\n00:00:02.000 --> 00:00:05.000\nLe comité décide.\n";
+  const notes = "Le comité décide de reporter l'étude.\r\n";
+
+  test("un texte, un SRT et un VTT, petit- ou gros-boutistes, sont acceptés", () => {
+    for (const ordre of ["le", "be"] as const) {
+      expect(sniffMimeType(utf16(notes, ordre), "text/plain")).toBe(
+        "text/plain",
+      );
+      expect(sniffMimeType(utf16(srt, ordre), "application/x-subrip")).toBe(
+        "application/x-subrip",
+      );
+      expect(sniffMimeType(utf16(vtt, ordre), "text/vtt")).toBe("text/vtt");
+    }
+  });
+
+  test("sans marque d'ordre, ou avec un caractère de contrôle, refusé", () => {
+    expect(sniffMimeType(utf16(notes, "le", false), "text/plain")).toBe(
+      "application/octet-stream",
+    );
+    expect(sniffMimeType(utf16(srt, "le", false), "application/x-subrip")).toBe(
+      "application/octet-stream",
+    );
+    expect(sniffMimeType(utf16(`${notes}\u0001`), "text/plain")).toBe(
+      "application/octet-stream",
+    );
+    expect(sniffMimeType(utf16(`${srt}\u0001`), "application/x-subrip")).toBe(
+      "application/octet-stream",
+    );
+  });
+
+  test("des octets quelconques derrière la marque restent refusés", () => {
+    // Un octet de trop : le décodage strict refuse.
+    const impair = Uint8Array.from([...utf16(notes), 0x41]);
+    expect(sniffMimeType(impair, "text/plain")).toBe(
+      "application/octet-stream",
+    );
+    // Une moitié de paire de substitution.
+    expect(sniffMimeType(utf16(`${notes}\ud800`), "text/plain")).toBe(
+      "application/octet-stream",
+    );
+    // Un caractère d'usage privé, puis un caractère non attribué, malgré les blancs.
+    expect(sniffMimeType(utf16(`${notes}`), "text/plain")).toBe(
+      "application/octet-stream",
+    );
+    expect(sniffMimeType(utf16(`${notes}͸`), "text/plain")).toBe(
+      "application/octet-stream",
+    );
+    // Aucun blanc : pas un texte qu'une personne écrit.
+    expect(sniffMimeType(utf16("Comité"), "text/plain")).toBe(
+      "application/octet-stream",
+    );
+  });
+});

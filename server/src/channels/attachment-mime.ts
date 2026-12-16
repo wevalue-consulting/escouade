@@ -12,6 +12,7 @@ import {
   textFileUnderExcelType,
   VTT_MIME,
 } from "@openbot/shared/attachments";
+import { codageUtf16 } from "@openbot/shared/codage-texte";
 import { hasZipSignature } from "../documents/zip-archive";
 import { decodeTextFile } from "../plugins/text-lines";
 
@@ -228,8 +229,11 @@ function hasTimedText(text: string, type: string): boolean {
  * et le dit au modèle (`attachment-parts.ts`), et **Relire** aussi (`shared/codage-texte.ts`, #1618).
  * Un fichier dont ce caractère est de l'UTF-8 et qu'un octet plus loin rend invalide reste refusé,
  * comme un fichier qui porte un caractère de contrôle (`NOT_IN_TEXT`).
+ *
+ * Escouade (#1685) : ou en UTF-16, quand il commence par sa marque d'ordre (`utf16Text`).
  */
 function transcriptText(bytes: Uint8Array): string | null {
+  if (codageUtf16(bytes)) return utf16Text(bytes);
   try {
     return strictUtf8Decoder.decode(bytes);
   } catch {
@@ -258,8 +262,8 @@ function isTranscript(bytes: Uint8Array, type: string): boolean {
  * passeraient pour du texte sous une annonce de texte, et la vérification de cette annonce (plus
  * bas, `sniffMimeType`) ne vaudrait plus rien. Le texte décodé ne doit donc porter aucun caractère
  * de contrôle (`NOT_IN_TEXT`) : un exécutable ou des octets chiffrés en ont presque toujours, à
- * commencer par l'octet nul, et un export de tableur jamais. Un fichier en UTF-16 aussi, dont chaque
- * caractère ASCII a son octet nul : il reste refusé.
+ * commencer par l'octet nul, et un export de tableur jamais. Un fichier en UTF-16 sans marque
+ * d'ordre aussi, dont chaque caractère ASCII a son octet nul : il reste refusé.
  */
 function isWindows1252Text(bytes: Uint8Array): boolean {
   const decoded = decodeTextFile(bytes);
@@ -268,6 +272,37 @@ function isWindows1252Text(bytes: Uint8Array): boolean {
     decoded.encoding === "windows-1252" &&
     !NOT_IN_TEXT.test(decoded.text)
   );
+}
+
+/**
+ * Escouade (#1685) : les caractères qu'un texte UTF-16 ne porte pas, une fois décodé : ceux qu'aucune
+ * version d'Unicode n'attribue (`Cn`) et ceux d'usage privé (`Co`). Des octets quelconques derrière
+ * une marque d'ordre en donnent presque toujours.
+ */
+const NOT_IN_UTF16_TEXT = /[\p{Cn}\p{Co}]/u;
+
+/**
+ * Escouade (#1685) : le texte d'un fichier en UTF-16 qui commence par sa marque d'ordre
+ * (`codageUtf16`, la règle du navigateur et du tour), ou `null` s'il n'en est pas un.
+ *
+ * La marque rend le codage certain, mais deux octets ne prouvent pas un texte : tout fichier peut
+ * commencer par `FF FE`. Le décodage est donc strict (un octet en trop, une moitié de paire de
+ * substitution : refusé), et le texte décodé ne doit porter ni caractère de contrôle (`NOT_IN_TEXT`),
+ * ni caractère non attribué ou d'usage privé (`NOT_IN_UTF16_TEXT`), et doit avoir au moins un blanc
+ * (espace, tabulation ou fin de ligne), comme tout texte qu'une personne écrit. Un fichier sans
+ * marque d'ordre n'est jamais lu en UTF-16.
+ */
+function utf16Text(bytes: Uint8Array): string | null {
+  const encoding = codageUtf16(bytes);
+  if (encoding === null) return null;
+  let text: string;
+  try {
+    text = new TextDecoder(encoding, { fatal: true }).decode(bytes);
+  } catch {
+    return null;
+  }
+  if (NOT_IN_TEXT.test(text) || NOT_IN_UTF16_TEXT.test(text)) return null;
+  return /[ \t\r\n]/.test(text) ? text : null;
 }
 
 /**
@@ -402,7 +437,9 @@ export function sniffMimeType(bytes: Uint8Array, claimed: string): string {
    * Un fichier sans annonce de texte, plus bas, reste reconnu à l'UTF-8 seul.
    */
   if (MIME_BY_LOWER_CLAIM.has(normalizedClaim)) {
-    return isValidUtf8(bytes) || isWindows1252Text(bytes)
+    return isValidUtf8(bytes) ||
+      isWindows1252Text(bytes) ||
+      utf16Text(bytes) !== null
       ? normalizedClaim
       : "application/octet-stream";
   }

@@ -1098,7 +1098,8 @@ Avec un seul fichier SRT ou VTT, laissez le champ du message vide pour voir le b
 
 Escouade lit les sous-titres **SubRip** (`.srt`) ou **WebVTT** (`.vtt`) en UTF-8, ou en Windows-1252
 (« ANSI ») s'ils ne sont pas en UTF-8, comme en enregistrent un ancien logiciel de sous-titres ou un
-ancien Bloc-notes (#1683) : le collègue IA reçoit une note qui le dit. Il faut au moins
+ancien Bloc-notes (#1683) : le collègue IA reçoit une note qui le dit. Ils peuvent aussi être en
+UTF-16 avec marque d'ordre des octets, le « Unicode » du Bloc-notes (#1685). Il faut au moins
 un passage horodaté suivi de son texte. Un fichier VTT commence par `WEBVTT`. Vous pouvez aussi
 joindre une transcription en texte libre (`.txt`), ou [l'export Markdown de Transcripts](#retrouver-la-bonne-réunion)
 (`.md`).
@@ -1787,8 +1788,18 @@ Pour un document Word ou OpenDocument, remplacez la page par la partie :
   - Joint, le fichier garde ses octets d'origine : celui que vous téléchargez de la conversation est
     le vôtre, tel quel.
   - Pour joindre un fichier en Windows-1252, utilisez un fichier texte (`.txt`, `.md`, `.csv`,
-    `.json`), ou une transcription VTT ou SRT (#1683), sans caractère de contrôle. Les fichiers en
-    UTF-16, comme le « Texte Unicode » d'Excel, sont refusés.
+    `.json`), ou une transcription VTT ou SRT (#1683), sans caractère de contrôle.
+- **Un fichier texte en UTF-16**, comme le « Unicode » du Bloc-notes de Windows ou le « Texte
+  Unicode » d'Excel, se lit comme le même fichier en UTF-8 s'il commence par sa marque d'ordre des
+  octets, ce que ces deux logiciels écrivent toujours (#1685). C'est vrai pour un texte ou une
+  transcription VTT ou SRT joints à la conversation, dans **Relire**, et pour un fichier rangé dans
+  OneDrive, SharePoint, Fichiers ou Google Drive. Le codage est alors certain : aucune note n'est
+  ajoutée pour le collègue IA.
+  - Un fichier en UTF-16 sans marque d'ordre reste refusé à l'envoi : rien ne permet de le
+    reconnaître. Enregistrez-le en UTF-8.
+  - Derrière la marque, le fichier doit être un vrai texte : il est refusé s'il ne se décode pas
+    exactement, s'il porte un caractère de contrôle ou un caractère qu'Unicode n'attribue pas, ou
+    s'il n'a aucun espace ni aucune fin de ligne.
 - **Un `.csv` ou un `.txt` qu'un poste Windows dit classeur Excel ancien**
   (`application/vnd.ms-excel`, quand Excel y est installé) est lu comme un texte, dans OneDrive,
   SharePoint, Fichiers ou Google Drive (#654), et joint à la conversation (#742). Un vrai classeur

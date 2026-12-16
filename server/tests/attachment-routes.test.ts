@@ -1624,6 +1624,69 @@ describe("transcriptions de réunion jointes (#1048)", () => {
       code: "attachment.transcript_unreadable",
     });
   });
+
+  // #1685. Un texte ou une transcription enregistrés en UTF-16 avec leur marque d'ordre (le
+  // « Unicode » du Bloc-notes, le « Texte Unicode » d'Excel) : le codage est certain, et le fichier
+  // se joint et se lit comme le même en UTF-8. Sans marque d'ordre, rien ne le dit : il reste refusé.
+  test("#1685, un texte ou une transcription en UTF-16 avec marque d'ordre est rangé et lu", async () => {
+    const { app, channelId, memberId, threadId } = await harness();
+    const utf16 = (texte: string, ordre: "le" | "be", bom = true) => {
+      const le = Buffer.from(texte, "utf16le");
+      if (ordre === "be") le.swap16();
+      const marque = !bom ? [] : ordre === "le" ? [0xff, 0xfe] : [0xfe, 0xff];
+      return Uint8Array.from([...marque, ...le]);
+    };
+    const srt =
+      "1\r\n00:00:02,000 --> 00:00:05,000\r\nMme Durand : Le comité décide de reporter l'étude à l'été.\r\n";
+    const notes = "Compte rendu : le comité décide de reporter l'étude.\r\n";
+    for (const [name, mimeType, texte, ordre] of [
+      ["comite.srt", "application/x-subrip", srt, "le"],
+      ["comite-be.srt", "application/x-subrip", srt, "be"],
+      ["notes.txt", "text/plain", notes, "le"],
+    ] as const) {
+      const response = await upload(
+        app,
+        channelId,
+        new File([utf16(texte, ordre)], name),
+      );
+      expect([name, response.status]).toEqual([name, 201]);
+      const created = (await response.json()) as {
+        id: string;
+        mimeType: string;
+      };
+      expect(created.mimeType).toBe(mimeType);
+      const turn = { actorId: memberId, threadId };
+      await markAttachmentsSent(database, turn, [created.id]);
+      const [part] = (await resolveAttachmentParts(
+        [
+          {
+            type: "document",
+            source: { type: "url", value: attachmentUrl(created.id) },
+          },
+        ],
+        (partId) => loadAttachmentForTurn(database, turn, partId),
+      )) as Array<{ type: string; text: string }>;
+      expect(part.type).toBe("text");
+      expect(part.text).toContain("comité décide de reporter l'étude");
+      expect(part.text).not.toContain("\u0000");
+      expect(part.text).not.toContain("Windows-1252");
+    }
+
+    // Sans marque d'ordre, un binaire qui commence par FF FE, ou des caractères de contrôle une fois
+    // décodé : refusé.
+    for (const [name, bytes] of [
+      ["sans-marque.txt", utf16(notes, "le", false)],
+      ["sans-marque.srt", utf16(srt, "le", false)],
+      ["binaire.txt", Uint8Array.of(0xff, 0xfe, 0x00, 0x01, 0xc0, 0xc0)],
+      ["binaire.srt", Uint8Array.of(0xff, 0xfe, 0x00, 0x01, 0xc0, 0xc0)],
+      ["controle.txt", utf16(`${notes}\u0001`, "le")],
+      ["controle.srt", utf16(`${srt}\u0001`, "le")],
+      ["impair.txt", Uint8Array.from([...utf16(notes, "le"), 0x41])],
+    ] as const) {
+      const response = await upload(app, channelId, new File([bytes], name));
+      expect([name, response.status]).toEqual([name, 415]);
+    }
+  });
 });
 
 describe("GET /:id", () => {

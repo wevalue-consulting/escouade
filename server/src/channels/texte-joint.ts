@@ -48,6 +48,7 @@ import {
   decodeTextFile,
   START_LINE_SCHEMA,
   startLineOf,
+  type TextEncodingRead,
   type TextLines,
   textLinesNote,
 } from "../plugins/text-lines";
@@ -200,7 +201,7 @@ export function attachedLines(
 /** Le texte d'une pièce texte jointe, tel que la remise des pièces le donne au modèle. */
 function attachedTextOf(bytes: Uint8Array): {
   text: string;
-  encoding?: "windows-1252";
+  encoding?: TextEncodingRead;
 } {
   const decoded = decodeTextFile(bytes);
   if (decoded.kind !== "text") return { text: "" };
