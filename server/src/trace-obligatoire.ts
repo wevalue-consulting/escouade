@@ -31,6 +31,13 @@
  * aussitôt si le registre refuse sa ligne. Les clés d'accès et les consignes aussi (cinquième lot) :
  * poser une clé, la remplacer, enregistrer ou effacer ses consignes sont des changements ; révoquer
  * une clé était déjà un geste d'arrêt (#522), et une rotation que le coffre refuse reste un refus.
+ * Les composants aussi (sixième lot) : accorder un composant à un collègue IA, lui donner une
+ * fonction de données, le publier, enregistrer son brouillon (dans le catalogue comme au Banc
+ * d'essai), son arrivée par le catalogue, la description qui suit la version et les fonctions que
+ * l'édition personnelle donne sont des changements ; le retirer à un collègue IA, lui retirer une
+ * fonction, le dépublier ou supprimer un composant du Banc d'essai sont des gestes d'arrêt, comptés
+ * dans `notRecorded`. Un emploi d'un composant n'est ni l'un ni l'autre : un refus reste un refus,
+ * et une lecture de données ne rend pas ses données sans sa ligne.
  *
  * POURQUOI LA MÊME TRANSACTION, ET PAS « LA TRACE D'ABORD ». Une trace écrite avant le changement
  * dirait un changement qui peut encore échouer ; écrite après, elle peut manquer. Dans la même
