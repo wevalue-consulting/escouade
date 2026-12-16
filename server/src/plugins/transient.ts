@@ -29,6 +29,15 @@
 
 import { productName } from "@openbot/shared/product-name";
 
+/**
+ * Escouade (#1046) : ce qui suit la phrase d'un service qui ne répond pas, quand rien ne dit que
+ * l'accès est perdu : le service de connexion du fournisseur (`TokenServiceUnavailableError`,
+ * `plugin-store/model.ts`), et Docs ou Fichiers eux-mêmes sur une lecture (`lectureIndisponible`,
+ * `lasuite-docs.ts`). La connexion n'a pas changé ; reconnecter ne servirait à rien.
+ */
+export const CONNECTION_UNCHANGED =
+  "The connection itself is unchanged: ask again in a few minutes, or ask an admin if it keeps happening. Reconnecting would not help.";
+
 /** How long to wait before each further try: twice, half a second and then a second and a half. */
 export const READ_RETRY_DELAYS_MS = [500, 1500] as const;
 

@@ -66,6 +66,7 @@ import {
   documentIdSegment,
   jsonWithin,
   laSuiteErrorDetail,
+  lectureIndisponible,
 } from "./lasuite-docs";
 import {
   markdownLine,
@@ -288,6 +289,12 @@ type Connection = {
   answeredUpload?: { partial: boolean; mayHaveUploaded: boolean };
   saveFileToComputer?: SaveFileToComputer;
   signal?: AbortSignal;
+  /**
+   * Escouade (#1046) : une requête faite pour une écriture (un dépôt, une copie sur l'ordinateur), ou
+   * une lecture d'avant la carte d'un dépôt. En 5xx, elle garde sa phrase : un dépôt a pu aboutir, et
+   * rien ne doit dire de le redemander (`lectureIndisponible`).
+   */
+  pourUneEcriture?: true;
 };
 type Environment = Record<string, string | undefined>;
 
@@ -367,8 +374,12 @@ function asksForBrowserSession(body: unknown): boolean {
   );
 }
 
-/** Ce que Fichiers dit d'une requête refusée, pour le modèle. */
-function refusalFor(status: number, said: string): string {
+/**
+ * Ce que Fichiers dit d'une requête refusée, pour le modèle. `lecture` : une requête d'un outil de
+ * lecture, dont le corps ne demande pas une session du navigateur (#355) : en 5xx, Fichiers ne répond
+ * pas, il ne refuse rien (#1046, `lectureIndisponible`).
+ */
+function refusalFor(status: number, said: string, lecture: boolean): string {
   // Le détail de Fichiers finit déjà souvent par un point : la phrase n'en met pas un second.
   const detail = said.replace(/[.\s]+$/, "");
   if (status === 401) {
@@ -383,6 +394,8 @@ function refusalFor(status: number, said: string): string {
   if (status === 429) {
     return "Drive is limiting requests right now. Try again in a moment.";
   }
+  if (lecture && status >= 500)
+    return lectureIndisponible("Drive", status, detail);
   return `Drive refused this request (${status})${detail ? `: ${detail}` : ""}.`;
 }
 
@@ -480,7 +493,13 @@ async function drive(
     return {
       ok: false,
       status: response.status,
-      message: refusalFor(response.status, laSuiteErrorDetail(said)),
+      message: refusalFor(
+        response.status,
+        laSuiteErrorDetail(said),
+        !options.write &&
+          !connection.pourUneEcriture &&
+          !asksForBrowserSession(said),
+      ),
       ...(asksForBrowserSession(said)
         ? { browserSessionOnly: true as const }
         : {}),
@@ -1121,8 +1140,12 @@ export async function readBeforeApproval(
   if (folderId === null) return { args: shown };
   if (folderId === false) return { refusal: REFUS_DEPOT.dossierInvalide };
   // Escouade (#379) : la connexion porte l'arrêt du tour (`plugin-store/calls.ts`), qui coupe la
-  // lecture du dossier ; arrêté, l'appel n'est soumis à personne, et rien n'est déposé.
-  const ouverte = await connection();
+  // lecture du dossier ; arrêté, l'appel n'est soumis à personne, et rien n'est déposé. #1046 : une
+  // lecture faite pour un dépôt, qui garde sa phrase en 5xx.
+  const ouverte: Connection = {
+    ...(await connection()),
+    pourUneEcriture: true,
+  };
   const bounded = {
     ...ouverte,
     signal: delaiOuArret(REQUEST_TIMEOUT_MS, ouverte.signal),
@@ -1264,11 +1287,16 @@ export async function callTool(
   args: Record<string, unknown>,
   environment: Environment = process.env,
 ): Promise<McpCallResult> {
-  return await avecArret(
-    connection.signal,
-    "Fichiers",
-    toolName !== "upload_file" && toolName !== "save_file_to_computer",
-    () => appeler(connection, toolName, args, environment),
+  const lecture =
+    toolName !== "upload_file" && toolName !== "save_file_to_computer";
+  return await avecArret(connection.signal, "Fichiers", lecture, () =>
+    appeler(
+      // #1046 : une écriture garde sa phrase en 5xx, ses lectures comprises.
+      lecture ? connection : { ...connection, pourUneEcriture: true },
+      toolName,
+      args,
+      environment,
+    ),
   );
 }
 
