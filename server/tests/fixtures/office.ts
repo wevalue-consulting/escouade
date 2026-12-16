@@ -145,6 +145,8 @@ export type DocxParts = {
   settings?: string;
   /** Des relations de plus pour `word/document.xml`, telles quelles. */
   relationships?: string;
+  /** Escouade (#1719) : des relations de plus à la racine du paquet (`_rels/.rels`), telles quelles. */
+  packageRelationships?: string;
   /** Des entrées de plus, telles quelles. */
   files?: ZipFile[];
   /** Des surcharges de plus dans `[Content_Types].xml`. */
@@ -210,7 +212,7 @@ export function docx(body: string, parts: DocxParts = {}): Uint8Array {
       },
       {
         name: "_rels/.rels",
-        data: `${xmlHead}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}/officeDocument" Target="word/document.xml"/></Relationships>`,
+        data: `${xmlHead}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}/officeDocument" Target="word/document.xml"/>${parts.packageRelationships ?? ""}</Relationships>`,
       },
       {
         name: "word/document.xml",
@@ -303,6 +305,43 @@ export function fiche(
   return docx(FICHE_BODY, {
     styles: WORD_STYLES,
     settings: ficheSettings(protection),
+  });
+}
+
+/** Escouade (#1719) : la relation du paquet vers ses propriétés personnalisées, comme Word l'écrit. */
+export const CUSTOM_PROPERTIES_RELATION =
+  '<Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/custom-properties" Target="docProps/custom.xml"/>';
+
+/**
+ * Escouade (#1719) : les propriétés personnalisées qu'écrit Word, avec `properties` dedans
+ * (`customProperty` en fait une).
+ */
+export const customProperties = (properties: string): string =>
+  `${xmlHead}<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/custom-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes">${properties}</Properties>`;
+
+/** Une propriété personnalisée, comme Word l'écrit ; `value` est son élément de valeur (`vt:…`). */
+export const customProperty = (name: string, value: string, pid = 2): string =>
+  `<property fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" pid="${pid}" name="${name}">${value}</property>`;
+
+/**
+ * Escouade (#1719) : une fiche jumelle « marquée comme final » par Word (Fichier > Informations >
+ * Protéger le document) : le même corps, les mêmes styles et les mêmes paramètres, sans protection,
+ * et la propriété `_MarkAsFinal` dans les propriétés personnalisées du paquet. `custom` remplace le
+ * contenu de `docProps/custom.xml`.
+ */
+export function ficheMarqueeFinale(
+  custom = customProperties(
+    customProperty("_MarkAsFinal", "<vt:bool>true</vt:bool>"),
+  ),
+  packageRelationships = CUSTOM_PROPERTIES_RELATION,
+): Uint8Array {
+  return docx(FICHE_BODY, {
+    styles: WORD_STYLES,
+    settings: ficheSettings(),
+    packageRelationships,
+    overrides:
+      '<Override PartName="/docProps/custom.xml" ContentType="application/vnd.openxmlformats-officedocument.custom-properties+xml"/>',
+    files: [{ name: "docProps/custom.xml", data: custom }],
   });
 }
 

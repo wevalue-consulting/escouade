@@ -26,6 +26,10 @@ import {
 } from "../src/documents/copie-modifiee";
 import type { DroitsSource } from "../src/documents/droits-source";
 import {
+  inventaireAvantTraitement,
+  recapitulatifTexte,
+} from "../src/documents/inventaire-lot";
+import {
   type OfficeLimits,
   readOfficeDocument,
 } from "../src/documents/office-markdown";
@@ -50,10 +54,15 @@ import {
 } from "../src/documents/restriction-modification";
 import { openZip } from "../src/documents/zip-archive";
 import {
+  CUSTOM_PROPERTIES_RELATION,
+  customProperties,
+  customProperty,
   docx,
   FICHE_BODY,
   FICHE_READ_ONLY,
   fiche,
+  ficheMarqueeFinale,
+  ficheSettings,
   odt,
   WORD_STYLES,
   wp,
@@ -869,4 +878,217 @@ describe("interruption et reprise", () => {
     },
     { timeout: 15_000 },
   );
+});
+
+describe("« Marqué comme final » (#1719)", () => {
+  const vrai = customProperty("_MarkAsFinal", "<vt:bool>true</vt:bool>");
+  const avec = (properties: string) =>
+    ficheMarqueeFinale(customProperties(properties));
+  const active: WordEditRestriction = {
+    state: "active",
+    kinds: ["marked-final"],
+  };
+  const illisibles: WordEditRestriction = {
+    state: "unknown",
+    doubt: "custom-properties-unreadable",
+  };
+
+  test("une fiche marquée comme final porte une restriction active ; sa jumelle non marquée aucune", () => {
+    expect(restrictionOf(ficheMarqueeFinale())).toEqual(active);
+    expect(restrictionOf(fiche())).toEqual({ state: "none" });
+  });
+
+  test("lue par le lecteur isolé, elle se lit comme sa jumelle, et dit sa restriction", async () => {
+    const marquee = await extractOfficeText(ficheMarqueeFinale());
+    const jumelle = await extractOfficeText(fiche());
+    if (!marquee.ok || !jumelle.ok) throw new Error("lecture refusée");
+    expect(marquee.value.text).toBe(jumelle.value.text);
+    expect(marquee.value.restriction).toEqual(active);
+    expect(jumelle.value.restriction).toEqual({ state: "none" });
+  });
+
+  test.each([
+    ["<vt:bool>true</vt:bool>"],
+    ["<vt:bool>1</vt:bool>"],
+    ["<vt:bool> true </vt:bool>"],
+  ])("vraie : %s", (value) => {
+    expect(restrictionOf(avec(customProperty("_MarkAsFinal", value)))).toEqual(
+      active,
+    );
+  });
+
+  test.each([["<vt:bool>false</vt:bool>"], ["<vt:bool>0</vt:bool>"]])(
+    "explicitement inactive : %s",
+    (value) => {
+      expect(
+        restrictionOf(avec(customProperty("_MarkAsFinal", value))),
+      ).toEqual({ state: "inactive" });
+    },
+  );
+
+  test.each([
+    ["<vt:bool>TRUE</vt:bool>"],
+    ["<vt:bool>oui</vt:bool>"],
+    ["<vt:bool></vt:bool>"],
+    ["<vt:lpwstr>true</vt:lpwstr>"],
+    [""],
+  ])(
+    "indéterminée : une valeur hors de la norme ou d'un autre type, %s",
+    (value) => {
+      expect(
+        restrictionOf(avec(customProperty("_MarkAsFinal", value))),
+      ).toEqual({ state: "unknown", doubt: "value-unknown" });
+    },
+  );
+
+  test("d'autres propriétés, sans _MarkAsFinal : aucune restriction ; un nom voisin ne compte pas", () => {
+    expect(
+      restrictionOf(
+        avec(
+          customProperty("Service", "<vt:lpwstr>fictif</vt:lpwstr>") +
+            customProperty("_markasfinal", "<vt:bool>true</vt:bool>", 3) +
+            customProperty("MarkAsFinal", "<vt:bool>true</vt:bool>", 4),
+        ),
+      ),
+    ).toEqual({ state: "none" });
+  });
+
+  test("deux _MarkAsFinal : une vraie l'emporte ; deux fausses laissent un doute", () => {
+    const faux = (pid: number) =>
+      customProperty("_MarkAsFinal", "<vt:bool>false</vt:bool>", pid);
+    expect(
+      restrictionOf(
+        avec(
+          faux(2) +
+            customProperty("_MarkAsFinal", "<vt:bool>true</vt:bool>", 3),
+        ),
+      ),
+    ).toEqual(active);
+    expect(restrictionOf(avec(faux(2) + faux(3)))).toEqual({
+      state: "unknown",
+      doubt: "protection-duplicated",
+    });
+  });
+
+  test("les préfixes choisis ne changent rien, et l'espace de noms strict se lit aussi", () => {
+    expect(
+      restrictionOf(
+        ficheMarqueeFinale(
+          '<?xml version="1.0"?><cp:Properties xmlns:cp="http://purl.oclc.org/ooxml/officeDocument/customProperties" xmlns:t="http://purl.oclc.org/ooxml/officeDocument/docPropsVTypes"><cp:property fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" pid="2" name="_MarkAsFinal"><t:bool>true</t:bool></cp:property></cp:Properties>',
+          '<Relationship Id="rId4" Type="http://purl.oclc.org/ooxml/officeDocument/relationships/customProperties" Target="/docProps/custom.xml"/>',
+        ),
+      ),
+    ).toEqual(active);
+  });
+
+  test("une racine d'un autre espace de noms : doute, _MarkAsFinal ne s'y reconnaîtrait pas", () => {
+    expect(
+      restrictionOf(
+        ficheMarqueeFinale(
+          `<?xml version="1.0"?><Properties xmlns="urn:fictif:proprietes" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes">${vrai}</Properties>`,
+        ),
+      ),
+    ).toEqual(illisibles);
+  });
+
+  test("une relation vers une partie absente, deux relations, une partie abîmée : doute, et le texte reste lu", () => {
+    const absente = docx(FICHE_BODY, {
+      styles: WORD_STYLES,
+      settings: ficheSettings(),
+      packageRelationships: CUSTOM_PROPERTIES_RELATION,
+    });
+    expect(restrictionOf(absente)).toEqual(illisibles);
+    expect(
+      restrictionOf(
+        ficheMarqueeFinale(
+          customProperties(""),
+          CUSTOM_PROPERTIES_RELATION +
+            CUSTOM_PROPERTIES_RELATION.replace("rId4", "rId5"),
+        ),
+      ),
+    ).toEqual(illisibles);
+    const abimee = docx(FICHE_BODY, {
+      styles: WORD_STYLES,
+      settings: ficheSettings(),
+      packageRelationships: CUSTOM_PROPERTIES_RELATION,
+      files: [{ name: "docProps/custom.xml", data: "", raw: POISON }],
+    });
+    const lue = readOfficeDocument(abimee, LIMITS);
+    if (!lue.ok) throw new Error(`refusé : ${lue.reason}`);
+    expect(lue.restriction).toEqual(illisibles);
+    expect(lue.text).toContain("Fiche 12 : subvention de fonctionnement");
+  });
+
+  test("des propriétés que rien ne relie, ou reliées en externe, ne sont pas lues, comme par Word", () => {
+    expect(restrictionOf(ficheMarqueeFinale(undefined, ""))).toEqual({
+      state: "none",
+    });
+    expect(
+      restrictionOf(
+        ficheMarqueeFinale(
+          undefined,
+          CUSTOM_PROPERTIES_RELATION.replace("/>", ' TargetMode="External"/>'),
+        ),
+      ),
+    ).toEqual({ state: "none" });
+  });
+
+  test("avec une protection des paramètres, les deux restrictions se réunissent", () => {
+    const deux = docx(FICHE_BODY, {
+      styles: WORD_STYLES,
+      settings: ficheSettings({ document: FICHE_READ_ONLY }),
+      packageRelationships: CUSTOM_PROPERTIES_RELATION,
+      files: [{ name: "docProps/custom.xml", data: customProperties(vrai) }],
+    });
+    expect(restrictionOf(deux)).toEqual({
+      state: "active",
+      kinds: ["read-only", "marked-final"],
+    });
+  });
+
+  test("la copie modifiée est suspendue avec un motif lisible, et la note le dit au modèle ; la jumelle reste permise", async () => {
+    const { decision } = await verifierAvantCopieModifiee(ficheMarqueeFinale());
+    expect(decision).toEqual({
+      copie: "suspendue",
+      cause: "restriction-active",
+      motif:
+        "Copie modifiée suspendue : ce document Word est protégé contre la modification (son auteur l'a marqué comme final). Il peut être lu. Le document n'est pas modifié, et sa protection n'est pas retirée.",
+    });
+    expect(restrictionNote(active)).toContain(
+      "Ce document Word porte une restriction de modification : son auteur l'a marqué comme final.",
+    );
+    expect((await verifierAvantCopieModifiee(fiche())).decision.copie).toBe(
+      "permise",
+    );
+  });
+
+  test("l'inventaire du lot écarte la fiche marquée, et garde sa jumelle à traiter", async () => {
+    const inventaire = await inventaireAvantTraitement({
+      documents: [
+        { nom: "fiche-11.docx", source: sourceModifiable(fiche()) },
+        {
+          nom: "fiche-12.docx",
+          source: sourceModifiable(ficheMarqueeFinale()),
+        },
+      ],
+      table: [
+        { document: "fiche-11.docx", numero: "DOS-2026-0011" },
+        { document: "fiche-12.docx", numero: "DOS-2026-0012" },
+      ],
+      mention: "Ce projet est cofinancé par l'Union européenne.",
+    });
+    expect(
+      inventaire.decisions.map((decision) => [decision.nom, decision.statut]),
+    ).toEqual([
+      ["fiche-11.docx", "a-traiter"],
+      ["fiche-12.docx", "ecarte"],
+    ]);
+    const ecartee = inventaire.decisions[1];
+    expect(ecartee?.statut === "ecarte" ? ecartee.motif : undefined).toBe(
+      "copie-suspendue",
+    );
+    expect(recapitulatifTexte(inventaire)).toContain(
+      "- fiche-12.docx : Écarté. Copie modifiée suspendue : ce document Word est protégé contre la modification (son auteur l'a marqué comme final).",
+    );
+  });
 });

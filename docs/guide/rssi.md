@@ -2131,7 +2131,14 @@ PDF, point par point. Ce qui est propre aux classeurs et aux présentations est 
   jamais absence de restriction : une protection sans `w:enforcement`, une valeur hors de la norme,
   des paramètres absents, en double, non reliés au document, d'un autre espace de noms ou au-delà des
   bornes, et une réponse de l'enfant qui ne se revérifie pas, donnent un doute. Une restriction
-  active se dit au modèle par une note hors de l'enveloppe. Avant toute copie modifiée,
+  active se dit au modèle par une note hors de l'enveloppe. « Marquer comme final » (#1719) ne
+  s'écrit pas dans les paramètres : le lecteur ouvre aussi, sous les mêmes bornes, les propriétés
+  personnalisées que désigne la relation `custom-properties` de `_rels/.rels`
+  (`docProps/custom.xml`), et n'y lit que `_MarkAsFinal`, de type `vt:bool`. Vraie, elle donne la
+  restriction active `marked-final` ; fausse, une protection explicitement inactive. Deux relations,
+  une partie absente, abîmée ou d'un autre espace de noms, une valeur hors de la norme ou deux
+  `_MarkAsFinal` fausses donnent un doute ; une partie que rien ne relie, ou reliée en externe,
+  n'est pas lue, comme par Word. Avant toute copie modifiée,
   `copie-modifiee.ts` décide : permise sans protection ou avec une protection explicitement
   inactive ; suspendue, avec un motif en français, pour une restriction active, un doute, un refus
   de lecture, et tout autre format que le `.docx`, dont la restriction n'est pas vérifiée. Aucun code
