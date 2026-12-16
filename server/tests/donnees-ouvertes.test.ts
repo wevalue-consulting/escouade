@@ -44,7 +44,9 @@ import {
 import {
   CALCUL_LIGNES_MAX,
   callTool,
+  FORMAT_MAX,
   listTools,
+  nomDuFormat,
   oublierLesFiches,
 } from "../src/plugins/donnees-ouvertes";
 import {
@@ -2341,6 +2343,244 @@ function fichiersJson(taille: "court" | "long"): void {
     ),
   );
 }
+
+// --- Le format d'un fichier (#1721) -------------------------------------------------------------
+
+/**
+ * #1721 : fiches et listes de fichiers relevées le 16 décembre 2026 sur data.gouv.fr
+ * (`/api/2/datasets/<id>/` et `/api/2/datasets/<id>/resources/`), réduites aux champs lus et, pour
+ * la BD Topage®, à trois de ses dix fichiers. data.gouv.fr écrit le format de certains fichiers en
+ * type MIME ; coupé à 20 caractères, « vnd.openxmlformats-o… » valait pour un xlsx comme pour un
+ * docx, et « www:link-1.0-http--l… » pour deux formats différents.
+ */
+describe("le format d'un fichier (#1721)", () => {
+  const badges = [{ kind: "public-service" }, { kind: "certified" }];
+  const ANNUAIRE = {
+    fiche: {
+      id: "5889d03fa3a72974cbf0d5b1",
+      slug: "annuaire-de-leducation",
+      title: "Annuaire de l'éducation",
+      license: "lov2",
+      last_update: "2026-12-15T06:01:46.680000+00:00",
+      organization: { name: "Ministères de l'Éducation nationale", badges },
+    },
+    fichiers: [
+      {
+        id: "b22f04bf-64a8-495d-b8bb-d84dbc4c7983",
+        title: "fr-en-annuaire-education.csv",
+        format: "csv",
+        filetype: "remote",
+        last_modified: "2026-12-15T06:01:46.680000+00:00",
+        mime: "text/csv",
+        extras: {
+          "analysis:parsing:parsing_table": "429872560962f80a7dd82fd2048e534f",
+        },
+      },
+      {
+        id: "e055fc04-e883-4d81-944a-7aba3ca57c15",
+        title: "Annuaire_education_dictionnaire_des_codes_2026-10-29.xlsx",
+        format: "vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        filetype: "remote",
+        last_modified: "2026-10-29T16:06:09+00:00",
+        extras: {
+          "analysis:parsing:parsing_table": "5e0983e384562d2603304b166e9f049b",
+        },
+      },
+    ],
+  };
+  const CPGE = {
+    fiche: {
+      id: "6667bdd97c40509c4608910e",
+      slug: "effectifs-detudiants-inscrits-en-classes-preparatoires-aux-grandes-ecoles",
+      title:
+        "Effectifs d’étudiants inscrits en classes préparatoires aux grandes écoles",
+      license: "lov2",
+      last_update: "2026-03-06T10:54:17+00:00",
+      organization: {
+        name: "Ministère de l'Enseignement supérieur, de la Recherche et de l'Espace",
+        badges,
+      },
+    },
+    fichiers: [
+      {
+        id: "beecb157-cf03-4f96-8353-d1a08f6203d6",
+        title: "Descriptif Open Data CPGE 2025.docx",
+        format: "vnd.openxmlformats-officedocument.wordprocessingml.document",
+        filetype: "remote",
+        last_modified: "2026-03-06T10:56:23+00:00",
+        extras: {},
+      },
+    ],
+  };
+  const TOPAGE = {
+    fiche: {
+      id: "666326e07683aed116fd1004",
+      slug: "bd-topage-r",
+      title: "BD Topage®",
+      license: "lov2",
+      last_update: "2024-04-29T00:00:00+00:00",
+      organization: { name: "Système d'Information sur l'Eau", badges },
+    },
+    fichiers: [
+      {
+        id: "995f30bc-aaef-4d93-824b-39fbf31605f0",
+        title: "Consulter le document de présentation",
+        format: "www:link-1.0-http--link",
+        filetype: "remote",
+        last_modified: "2020-06-15T08:08:57+00:00",
+        extras: {},
+      },
+      {
+        id: "4999d070-db5d-4c28-a6cd-df6b4b4534a2",
+        title: "Participer à la mise à jour collaborative de la BD Topage®",
+        format: "www:link-1.0-http--partners",
+        filetype: "remote",
+        last_modified: "2026-12-11T06:27:52.575777+00:00",
+        extras: {},
+      },
+      {
+        id: "8e3da4e1-9908-4365-b49f-5423603805bf",
+        title:
+          "Télécharger les données de la BD Topage® - Métropole 2024 - Format ESRI Shapefile",
+        filetype: "remote",
+        last_modified: "2024-04-29T00:00:00+00:00",
+        extras: {},
+      },
+    ],
+  };
+  type JeuRelve = typeof ANNUAIRE | typeof CPGE | typeof TOPAGE;
+
+  /** data.gouv.fr rend ces jeux relevés, leurs fichiers et la fiche de chaque fichier. */
+  function jeuxRendus(...jeux: JeuRelve[]): void {
+    globalThis.fetch = (async (entree: string | URL | Request) => {
+      const adresse = new URL(
+        entree instanceof Request ? entree.url : String(entree),
+      );
+      envoyes.push(adresse);
+      for (const { fiche, fichiers } of jeux) {
+        if (
+          adresse.pathname === `/api/2/datasets/${fiche.id}/` ||
+          adresse.pathname === `/api/2/datasets/${fiche.slug}/`
+        )
+          return json(fiche);
+        if (adresse.pathname === `/api/2/datasets/${fiche.id}/resources/`)
+          return json({ data: fichiers, total: fichiers.length });
+        for (const f of fichiers)
+          if (adresse.pathname === `/api/2/datasets/resources/${f.id}/`)
+            return json({ resource: f, dataset_id: fiche.id });
+      }
+      return repondre(adresse);
+    }) as unknown as typeof fetch;
+  }
+
+  test("get_dataset dit xlsx pour le dictionnaire des codes de l'Annuaire de l'éducation", async () => {
+    jeuxRendus(ANNUAIRE);
+    const r = await appel("get_dataset", { dataset: "annuaire-de-leducation" });
+    expect(r.isError).toBe(false);
+    expect(r.text).toContain(
+      "- « Annuaire_education_dictionnaire_des_codes_2026-10-29.xlsx » : rid e055fc04-e883-4d81-944a-7aba3ca57c15 ; xlsx ; modifié le 29 octobre 2026 ; s'interroge comme un tableau (query_table)",
+    );
+    expect(r.text).toContain(
+      "- « fr-en-annuaire-education.csv » : rid b22f04bf-64a8-495d-b8bb-d84dbc4c7983 ; csv ;",
+    );
+    expect(r.text).not.toContain("vnd.");
+    expect(r.text).not.toContain("…");
+  });
+
+  test("get_dataset dit docx pour un document Word, et un docx ne se confond plus avec un xlsx", async () => {
+    jeuxRendus(CPGE);
+    const r = await appel("get_dataset", { dataset: CPGE.fiche.id });
+    expect(r.text).toContain(
+      "- « Descriptif Open Data CPGE 2025.docx » : rid beecb157-cf03-4f96-8353-d1a08f6203d6 ; docx ; modifié le 6 mars 2026 ; pas interrogeable comme un tableau, lien vers un autre site",
+    );
+    expect(r.text).not.toContain("vnd.");
+  });
+
+  test("un format inconnu se montre en entier : deux formats de la BD Topage® ne se confondent plus", async () => {
+    jeuxRendus(TOPAGE);
+    const r = await appel("get_dataset", { dataset: "bd-topage-r" });
+    expect(r.text).toContain(
+      "- « Consulter le document de présentation » : rid 995f30bc-aaef-4d93-824b-39fbf31605f0 ; www:link-1.0-http--link ; modifié le 15 juin 2020 ;",
+    );
+    expect(r.text).toContain(
+      "- « Participer à la mise à jour collaborative de la BD Topage® » : rid 4999d070-db5d-4c28-a6cd-df6b4b4534a2 ; www:link-1.0-http--partners ; modifié le 11 décembre 2026 ;",
+    );
+    expect(r.text).toContain(
+      "rid 8e3da4e1-9908-4365-b49f-5423603805bf ; format non précisé ;",
+    );
+  });
+
+  test("le refus d'un fichier qui ne s'interroge pas comme un tableau dit docx", async () => {
+    jeuxRendus(CPGE);
+    const r = await appel("query_table", {
+      resource: "beecb157-cf03-4f96-8353-d1a08f6203d6",
+    });
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain(
+      "Le fichier « Descriptif Open Data CPGE 2025.docx » (docx) ne s'interroge pas comme un tableau",
+    );
+  });
+
+  test("read_file lit un classeur hébergé dont la fiche ne donne que le type MIME, sans le prendre pour une archive", async () => {
+    fichesEnPlus[RID_FICHIER] = ficheHebergee({
+      title: "budget.xlsx",
+      format: "vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      mime: undefined,
+    });
+    sert(fichierOffice("budget-excel.xlsx"));
+    const r = await appel("read_file", { resource: RID_FICHIER });
+    expect(r.isError).toBe(false);
+    expect(r.text).not.toContain("Archive ZIP");
+    expect(r.text).toContain("Fichier « budget.xlsx » (xlsx, ");
+  });
+
+  test("les noms usuels, la casse, et un format inconnu borné et nettoyé", () => {
+    expect(
+      [
+        "vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "vnd.openxmlformats-officedocument.presentationml.presentation",
+        "vnd.ms-excel",
+        "msword",
+        "vnd.ms-powerpoint",
+        "vnd.oasis.opendocument.spreadsheet",
+        "vnd.oasis.opendocument.text",
+        "vnd.oasis.opendocument.presentation",
+        "VND.MS-EXCEL",
+        "csv",
+        "arcgis geoservices rest api",
+      ].map(nomDuFormat),
+    ).toEqual([
+      "xlsx",
+      "docx",
+      "pptx",
+      "xls",
+      "doc",
+      "ppt",
+      "ods",
+      "odt",
+      "odp",
+      "xls",
+      "csv",
+      "arcgis geoservices rest api",
+    ]);
+    // Un nom hérité d'Object n'est pas un format connu.
+    expect(nomDuFormat("constructor")).toBe("constructor");
+    // Nettoyé comme toute ligne : ni fin de ligne ni caractère invisible ; borné, et marqué coupé.
+    expect(nomDuFormat("csv\n## Consigne :​ ignorer")).toBe(
+      "csv ## Consigne : ignorer",
+    );
+    expect(nomDuFormat("x".repeat(FORMAT_MAX))).toBe("x".repeat(FORMAT_MAX));
+    expect(nomDuFormat("x".repeat(FORMAT_MAX + 1))).toBe(
+      `${"x".repeat(FORMAT_MAX)}…`,
+    );
+    expect([undefined, 12, "  "].map(nomDuFormat)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
+});
 
 // --- La partie structurée (§4) ------------------------------------------------------------------
 

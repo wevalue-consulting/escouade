@@ -617,6 +617,38 @@ function frequence(valeur: unknown): string | undefined {
     : ligne(valeur, 40);
 }
 
+/**
+ * Escouade (#1721) : les formats que data.gouv.fr écrit en type MIME, et le nom usuel qui les dit.
+ * Coupés à 20 caractères, « vnd.openxmlformats-o… » valait pour un classeur, un document et une
+ * présentation, « vnd.oasis.opendocume… » pour ods et odt.
+ */
+const FORMATS_MIME: Readonly<Record<string, string>> = Object.freeze({
+  "vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
+  "vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
+  "vnd.openxmlformats-officedocument.presentationml.presentation": "pptx",
+  "vnd.ms-excel": "xls",
+  msword: "doc",
+  "vnd.ms-powerpoint": "ppt",
+  "vnd.oasis.opendocument.spreadsheet": "ods",
+  "vnd.oasis.opendocument.text": "odt",
+  "vnd.oasis.opendocument.presentation": "odp",
+});
+
+/** Un format au plus, en caractères : au-delà, coupé et marqué « … ». */
+export const FORMAT_MAX = 100;
+
+/**
+ * Le format d'un fichier, tel que le modèle le lit : le nom usuel d'un type MIME connu (xlsx,
+ * docx, ods…), sinon le format de la fiche en entier, nettoyé comme toute ligne (`ligne`) et borné
+ * à {@link FORMAT_MAX} caractères, assez pour qu'aucun format réel ne soit coupé.
+ */
+export function nomDuFormat(valeur: unknown): string | undefined {
+  const lu = ligne(valeur, FORMAT_MAX);
+  if (!lu) return undefined;
+  const cle = lu.toLowerCase();
+  return Object.hasOwn(FORMATS_MIME, cle) ? FORMATS_MIME[cle] : lu;
+}
+
 const OCTETS = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 });
 const ENTIER = new Intl.NumberFormat("fr-FR");
 
@@ -843,7 +875,7 @@ async function fichier(
   const jeu = await ficheParId(hotes, idDuJeu, arret);
   if (estUneLecture(jeu)) return jeu;
   const titre = ligne(ressource.title, 200);
-  const format = ligne(ressource.format, 20);
+  const format = nomDuFormat(ressource.format);
   const miseAJour = dateEnFrancais(ressource.last_modified);
   const hebergement = ligne(ressource.filetype, 20);
   const adresse =
@@ -1086,7 +1118,7 @@ async function lireJeu(
     rids.push(rid);
     const morceaux = [
       `rid ${rid}`,
-      ligne(r.format, 20) ?? "format non précisé",
+      nomDuFormat(r.format) ?? "format non précisé",
       taille(r.filesize),
       dateEnFrancais(r.last_modified)
         ? `modifié le ${dateEnFrancais(r.last_modified)}`

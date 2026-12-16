@@ -3329,6 +3329,9 @@ les plus peuplées de Bretagne, avec la source. »
   fiche. Chaque jeu trouvé dit la période que couvrent ses données, à côté de la date de sa fiche
   (#1720) : une fiche touchée hier peut porter des chiffres d'il y a huit ans. Pour « la population
   légale », le collègue IA choisit le jeu d'après la période des données, pas d'après cette date.
+  La fiche d'un jeu donne le format de chaque fichier par son nom usuel (xlsx, docx, ods…), même
+  quand data.gouv.fr l'écrit en type MIME, et un format inconnu en entier (#1721) : un classeur ne
+  se confond plus avec un document Word.
 - **Lire un tableau.** Il en décrit les colonnes, puis le lit avec des filtres, un tri et les colonnes
   utiles, 50 lignes par page. Il compte, somme ou fait une moyenne par groupe (« le total par
   région ») : data.gouv.fr fait le calcul quand il le peut. Sinon, Escouade lit jusqu'à 5 000 lignes
