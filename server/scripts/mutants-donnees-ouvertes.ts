@@ -730,6 +730,39 @@ const MUTANTS: Mutant[] = [
     to: "",
     suites: [APPLICATION],
   },
+  // #1678 : rangés en fin de liste, pour que leurs numéros ne croisent pas ceux qu'une autre PR insère.
+  {
+    name: "un maximum de dates calculé par data.gouv.fr se lit « aucune valeur » (#1678)",
+    group: "forme",
+    file: OUTILS,
+    from: '      if (typeof texte === "string" && cellule(texte))\n        groupes.set(cle, { cle, n: 0, somme: 0, texte: cellule(texte) });\n',
+    to: "",
+    suites: [APPLICATION],
+  },
+  {
+    name: "une somme prend un texte pour un résultat (#1678)",
+    group: "forme",
+    file: OUTILS,
+    from: 'const texte = calcul === "min" || calcul === "max" ? l[nomCalcule] : null;',
+    to: "const texte = l[nomCalcule];",
+    suites: [APPLICATION],
+  },
+  {
+    name: "les dates d'un calcul par groupe ne se rangent pas, la plus récente d'abord (#1678)",
+    group: "forme",
+    file: OUTILS,
+    from: "  return a < b ? 1 : a > b ? -1 : 0;\n",
+    to: "  return 0;\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "un maximum de texte garde sa barre verticale, qui casse le tableau (#1678)",
+    group: "forme",
+    file: OUTILS,
+    from: "texte: cellule(texte) });",
+    to: "texte });",
+    suites: [APPLICATION],
+  },
 ];
 
 await jouerLesMutants(MUTANTS, { needsDatabase: new Set([LIGNES]) });

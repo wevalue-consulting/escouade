@@ -1654,11 +1654,32 @@ type Groupe = {
   min?: number;
   max?: number;
   valeur?: number;
+  /**
+   * Escouade (#1678) : un minimum ou un maximum que data.gouv.fr a calculé sur une date ou un texte
+   * (« 2026-01-01 »), gardé tel qu'écrit, en cellule. Ce n'est pas un nombre, mais c'est une valeur.
+   */
+  texte?: string;
 };
 
 const NOMBRE_RESULTAT = new Intl.NumberFormat("fr-FR", {
   maximumFractionDigits: 4,
 });
+
+/** Un résultat tel que le lit le modèle : un nombre en français, une date ou un texte tel quel. */
+function valeurEcrite(valeur: number | string): string {
+  return typeof valeur === "number" ? NOMBRE_RESULTAT.format(valeur) : valeur;
+}
+
+/**
+ * Le plus grand résultat d'abord. Une colonne n'a qu'un type : des nombres entre eux, ou des dates et
+ * des textes entre eux, rangés par leurs caractères (une date AAAA-MM-JJ s'y range dans le temps).
+ */
+function plusGrandeDAbord(a: number | string, b: number | string): number {
+  if (typeof a === "number" && typeof b === "number") return b - a;
+  if (typeof a === "number") return -1;
+  if (typeof b === "number") return 1;
+  return a < b ? 1 : a > b ? -1 : 0;
+}
 
 function valeurDuGroupe(g: Groupe, calcul: Calcul): number | undefined {
   if (g.valeur !== undefined) return g.valeur;
@@ -1862,8 +1883,14 @@ async function compterTableau(
       const l = objet(brut);
       const cle = groupe ? cleDuGroupe(l[groupe]) : "";
       const v = enNombre(l[nomCalcule]);
-      if (v === null) continue;
-      groupes.set(cle, { cle, n: 0, somme: 0, valeur: v });
+      if (v !== null) {
+        groupes.set(cle, { cle, n: 0, somme: 0, valeur: v });
+        continue;
+      }
+      // #1678 : le minimum ou le maximum d'une date ou d'un texte est une valeur, pas « aucune ».
+      const texte = calcul === "min" || calcul === "max" ? l[nomCalcule] : null;
+      if (typeof texte === "string" && cellule(texte))
+        groupes.set(cle, { cle, n: 0, somme: 0, texte: cellule(texte) });
     }
     if (!objet(corps.links).next) break;
   }
@@ -1935,9 +1962,12 @@ async function compterTableau(
   }
 
   const resultats = [...groupes.values()]
-    .map((g) => ({ cle: g.cle, valeur: valeurDuGroupe(g, calcul) }))
-    .filter((r): r is { cle: string; valeur: number } => r.valeur !== undefined)
-    .sort((a, b) => b.valeur - a.valeur);
+    .map((g) => ({ cle: g.cle, valeur: g.texte ?? valeurDuGroupe(g, calcul) }))
+    .filter(
+      (r): r is { cle: string; valeur: number | string } =>
+        r.valeur !== undefined,
+    )
+    .sort((a, b) => plusGrandeDAbord(a.valeur, b.valeur));
   const comment = parDataGouv
     ? "Calculé par data.gouv.fr."
     : `Calculé par Escouade sur ${nombre(lignesLues)} ligne${lignesLues > 1 ? "s" : ""} lue${lignesLues > 1 ? "s" : ""}${typeof totalDesLignes === "number" ? ` sur ${nombre(totalDesLignes)}` : ""}${ignorees ? ` ; ${nombre(ignorees)} valeur${ignorees > 1 ? "s" : ""} non numérique${ignorees > 1 ? "s" : ""} laissée${ignorees > 1 ? "s" : ""} de côté` : ""}.`;
@@ -1962,7 +1992,7 @@ async function compterTableau(
       [
         seul === undefined
           ? `${quoi[0]?.toUpperCase()}${quoi.slice(1)} : aucune valeur.`
-          : `${quoi[0]?.toUpperCase()}${quoi.slice(1)} : ${NOMBRE_RESULTAT.format(seul.valeur)}.`,
+          : `${quoi[0]?.toUpperCase()}${quoi.slice(1)} : ${valeurEcrite(seul.valeur)}.`,
         comment,
         ...partiel,
       ],
@@ -1980,9 +2010,7 @@ async function compterTableau(
       "",
       `| ${cellule(groupe)} | ${NOMS_DES_CALCULS[calcul]} |`,
       "| --- | --- |",
-      ...montres.map(
-        (r) => `| ${r.cle} | ${NOMBRE_RESULTAT.format(r.valeur)} |`,
-      ),
+      ...montres.map((r) => `| ${r.cle} | ${valeurEcrite(r.valeur)} |`),
     ],
     source,
     identifiers,

@@ -3260,6 +3260,9 @@ les plus peuplées de Bretagne, avec la source. »
   demandez-lui d'ajouter un filtre, une région ou une année par exemple. Arrêté par data.gouv.fr, une
   page suivante d'une autre forme ou une erreur avec son code (« data.gouv.fr n'a pas rendu la page 2
   (code 503) ») : un filtre n'y change rien, réessayez plus tard.
+  Le minimum ou le maximum d'une colonne de dates ou de texte est rendu tel que data.gouv.fr
+  l'écrit (#1678) : « Maximum de « DATE_EFF » : 2026-01-01 » pour la date la plus récente, et par
+  groupe, la plus récente d'abord.
   Pour une colonne de texte (un type d'établissement, une région), la description donne quelques
   valeurs lues dans les premières lignes, telles que le tableau les écrit (#1633) : un filtre exact
   se lit à la lettre, et « École » ne retient aucune ligne d'un tableau qui écrit « Ecole ». Un

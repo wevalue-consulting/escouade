@@ -921,6 +921,215 @@ describe("compter un tableau", () => {
   });
 });
 
+// --- Le minimum ou le maximum d'une date ou d'un texte (#1678) ----------------------------------
+
+/**
+ * #1678 : réponses relevées le 16 décembre 2026 sur data.gouv.fr, réduites aux champs lus. Le
+ * fichier des événements survenus aux communes du Code officiel géographique (Insee) : sa colonne
+ * `DATE_EFF` est une date pour l'API tabulaire, et le maximum que data.gouv.fr calcule est une date,
+ * pas un nombre. Escouade la jetait et disait « aucune valeur », cité avec sa source.
+ */
+describe("le minimum ou le maximum d'une date ou d'un texte (#1678)", () => {
+  const ID_COG = "58c984b088ee386cdb1261f3";
+  const RID_EVENEMENTS = "1b96750d-08df-433b-a2d1-a8ea7545ece3";
+  const FICHE_COG = {
+    id: ID_COG,
+    slug: "code-officiel-geographique-1",
+    title: "Code officiel géographique",
+    license: "fr-lo",
+    last_update: "2026-12-14T04:44:45.523000+00:00",
+    organization: {
+      name: "Institut national de la statistique et des études économiques (Insee)",
+      badges: [{ kind: "public-service" }, { kind: "certified" }],
+    },
+  };
+  const FICHE_EVENEMENTS = {
+    resource: {
+      id: RID_EVENEMENTS,
+      title:
+        "Millésime 2026 : Liste des événements survenus aux communes, arrondissements municipaux, communes associées et communes déléguées depuis 1943",
+      format: "csv",
+      filetype: "remote",
+      url: "https://www.insee.fr/fr/statistiques/fichier/8740222/v_mvt_commune_2026.csv",
+      last_modified: "2026-02-24T14:15:18.781000+00:00",
+      extras: {
+        "analysis:parsing:parsing_table": "fd889cfedbfa99d8a3c0fa70f390690b",
+      },
+    },
+    dataset_id: ID_COG,
+  };
+  const LIENS = {
+    profile: `https://tabular-api.data.gouv.fr/api/resources/${RID_EVENEMENTS}/profile/`,
+    next: null,
+    prev: null,
+  };
+  /** Ce que rend data.gouv.fr, par requête de l'API tabulaire (relevé le 16 décembre 2026). */
+  const CALCULS: Record<string, unknown> = {
+    "?DATE_EFF__max&page=1&page_size=50": {
+      data: [{ DATE_EFF__max: "2026-01-01" }],
+      links: LIENS,
+      meta: { page: 1, page_size: 50 },
+    },
+    "?DATE_EFF__min&page=1&page_size=50": {
+      data: [{ DATE_EFF__min: "1943-02-19" }],
+      links: LIENS,
+      meta: { page: 1, page_size: 50 },
+    },
+    "?MOD__groupby&DATE_EFF__max&page=1&page_size=50": {
+      data: [
+        { MOD: 31, DATE_EFF__max: "2009-01-01" },
+        { MOD: 71, DATE_EFF__max: "2020-07-22" },
+        { MOD: 30, DATE_EFF__max: "2007-02-23" },
+        { MOD: 34, DATE_EFF__max: "2026-01-01" },
+        { MOD: 41, DATE_EFF__max: "2018-01-01" },
+        { MOD: 50, DATE_EFF__max: "2025-01-01" },
+        { MOD: 21, DATE_EFF__max: "2025-01-01" },
+        { MOD: 70, DATE_EFF__max: "2021-10-30" },
+        { MOD: 20, DATE_EFF__max: "2011-03-31" },
+        { MOD: 32, DATE_EFF__max: "2025-01-01" },
+        { MOD: 33, DATE_EFF__max: "2010-12-09" },
+        { MOD: 10, DATE_EFF__max: "2026-01-01" },
+        { MOD: 35, DATE_EFF__max: "2026-01-01" },
+        { MOD: 72, DATE_EFF__max: "2026-01-01" },
+      ],
+      links: LIENS,
+      meta: { page: 1, page_size: 50 },
+    },
+  };
+  /** Les réponses qu'un test ajoute, oubliées avant le suivant. */
+  let enPlus: Record<string, unknown> = {};
+
+  beforeEach(() => {
+    enPlus = {};
+    const faux = globalThis.fetch;
+    globalThis.fetch = (async (
+      entree: string | URL | Request,
+      init?: RequestInit,
+    ) => {
+      const adresse = new URL(
+        entree instanceof Request ? entree.url : String(entree),
+      );
+      if (adresse.pathname === `/api/2/datasets/${ID_COG}/`) {
+        envoyes.push(adresse);
+        return json(FICHE_COG);
+      }
+      if (adresse.pathname === `/api/2/datasets/resources/${RID_EVENEMENTS}/`) {
+        envoyes.push(adresse);
+        return json(FICHE_EVENEMENTS);
+      }
+      if (adresse.pathname === `/api/resources/${RID_EVENEMENTS}/data/`) {
+        envoyes.push(adresse);
+        const corps = enPlus[adresse.search] ?? CALCULS[adresse.search];
+        return corps === undefined
+          ? new Response("404: Not Found", { status: 404 })
+          : json(corps);
+      }
+      return faux(entree, init);
+    }) as typeof fetch;
+  });
+
+  const REFERENCE_COG =
+    "Source : « Code officiel géographique » (fichier « Millésime 2026 : Liste des événements survenus aux communes, arrondissements municipaux, communes associées et communes déléguées depuis 1943 »), Institut national de la statistique et des études économiques (Insee), Licence Ouverte 1.0, mis à jour le 24 février 2026 — https://www.data.gouv.fr/datasets/code-officiel-geographique-1";
+
+  test("le maximum d'une colonne de dates est la date que data.gouv.fr a calculée, pas « aucune valeur »", async () => {
+    const r = await appel("count_table", {
+      resource: RID_EVENEMENTS,
+      operation: "max",
+      column: "DATE_EFF",
+    });
+    expect(r.isError).toBe(false);
+    expect(envoyes.at(-1)?.search).toBe("?DATE_EFF__max&page=1&page_size=50");
+    expect(r.text.split("\n").slice(0, 2)).toEqual([
+      "Maximum de « DATE_EFF » : 2026-01-01.",
+      "Calculé par data.gouv.fr.",
+    ]);
+    expect(r.text).toContain(`\n\n${REFERENCE_COG}\n`);
+    expect(r.identifiers).toEqual({
+      dataset: ID_COG,
+      resource: RID_EVENEMENTS,
+      rows: "1",
+    });
+  });
+
+  test("le minimum aussi", async () => {
+    const r = await appel("count_table", {
+      resource: RID_EVENEMENTS,
+      operation: "min",
+      column: "DATE_EFF",
+    });
+    expect(r.text.split("\n")[0]).toBe("Minimum de « DATE_EFF » : 1943-02-19.");
+  });
+
+  test("par groupe, chaque groupe garde sa date, la plus récente d'abord", async () => {
+    const r = await appel("count_table", {
+      resource: RID_EVENEMENTS,
+      operation: "max",
+      column: "DATE_EFF",
+      group_by: "MOD",
+    });
+    expect(r.text.split("\n")[0]).toBe(
+      "Maximum de « DATE_EFF » par « MOD » : 14 groupes.",
+    );
+    const tableau = r.text
+      .split("\n")
+      .filter((l) => l.startsWith("| ") && !l.includes("---"));
+    expect(tableau.slice(0, 7)).toEqual([
+      "| MOD | maximum |",
+      "| 34 | 2026-01-01 |",
+      "| 10 | 2026-01-01 |",
+      "| 35 | 2026-01-01 |",
+      "| 72 | 2026-01-01 |",
+      "| 50 | 2025-01-01 |",
+      "| 21 | 2025-01-01 |",
+    ]);
+    expect(tableau.at(-1)).toBe("| 30 | 2007-02-23 |");
+    expect(tableau.length).toBe(15);
+  });
+
+  test("le maximum d'un texte est rendu tel qu'écrit, une cellule bornée et sans barre verticale", async () => {
+    // Relevé sur les subventions de Nantes Métropole 2025 : « YNCREA OUEST », le maximum de « Nom du
+    // bénéficiaire ». Une barre verticale y est ajoutée : elle casserait le tableau rendu.
+    enPlus["?MOD__max&page=1&page_size=50"] = {
+      data: [{ MOD__max: "YNCREA | OUEST" }],
+      links: LIENS,
+      meta: { page: 1, page_size: 50 },
+    };
+    const r = await appel("count_table", {
+      resource: RID_EVENEMENTS,
+      operation: "max",
+      column: "MOD",
+    });
+    expect(r.text.split("\n")[0]).toBe(
+      "Maximum de « MOD » : YNCREA \\| OUEST.",
+    );
+  });
+
+  test("une valeur nulle reste « aucune valeur », et une somme ne prend pas un texte", async () => {
+    enPlus["?MOD__max&page=1&page_size=50"] = {
+      data: [{ MOD__max: null }],
+      links: LIENS,
+      meta: { page: 1, page_size: 50 },
+    };
+    const max = await appel("count_table", {
+      resource: RID_EVENEMENTS,
+      operation: "max",
+      column: "MOD",
+    });
+    expect(max.text.split("\n")[0]).toBe("Maximum de « MOD » : aucune valeur.");
+    enPlus["?MOD__sum&page=1&page_size=50"] = {
+      data: [{ MOD__sum: "beaucoup" }],
+      links: LIENS,
+      meta: { page: 1, page_size: 50 },
+    };
+    const somme = await appel("count_table", {
+      resource: RID_EVENEMENTS,
+      operation: "sum",
+      column: "MOD",
+    });
+    expect(somme.text.split("\n")[0]).toBe("Somme de « MOD » : aucune valeur.");
+  });
+});
+
 // --- Une réponse d'une autre forme (#1560) ------------------------------------------------------
 
 describe("une réponse de data.gouv.fr d'une autre forme (#1560)", () => {
