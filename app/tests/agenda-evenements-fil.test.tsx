@@ -153,8 +153,10 @@ test("les événements de l'agenda CalDAV se lisent en français, à l'heure de 
   );
   // Paris 00:00 : 19:00 la veille en Martinique.
   expect(texte).toContain(
-    "Période lue : du mardi 15 décembre 2026 à 19:00 au vendredi 18 décembre 2026 à 19:00. Agendas lus : travail, service.",
+    "Période lue : du mardi 15 décembre 2026 à 19:00 au vendredi 18 décembre 2026 à 19:00.",
   );
+  expect(texte).toContain("Agendas lus :\ntravail\nservice\nÉvénements :");
+  expect(texte).toContain("Événements :");
   expect(texte).toContain(
     "Heures de votre fuseau horaire (America/Martinique).",
   );
@@ -165,7 +167,7 @@ test("les événements de l'agenda CalDAV se lisent en français, à l'heure de 
     "Privé, sans détail · jeudi 17 décembre 2026, de 04:00 à 05:00\n\nAgenda : service",
   );
   expect(texte).toContain(
-    "Provisoire · jeudi 17 décembre 2026, de 09:00 à 10:30\n\nObjet : Comité [budget]\nAgenda : service\nLieu : Salle 3\nOrganisateur : bruno@essai.example\nInvités : claire@essai.example, dan@essai.example, et 2 autres\nNotes : Ordre du jour",
+    "Provisoire · jeudi 17 décembre 2026, de 09:00 à 10:30\n\nObjet : Comité [budget]\nAgenda : service\nLieu : Salle 3\nOrganisateur : bruno@essai.example\nInvités :\n\nclaire@essai.example\ndan@essai.example\n\n\nAutres invités : 2\nNotes : Ordre du jour",
   );
   expect(texte).toContain(
     "Affiché comme libre · vendredi 18 décembre 2026, toute la journée\n\nObjet : Formation hors site",
@@ -348,7 +350,7 @@ test("les événements d'Outlook, rendus en UTC, se lisent à l'heure de la pers
   expect(texte).toContain("Événements de votre agenda Outlook.");
   // 13:00 UTC : 09:00 en Martinique.
   expect(texte).toContain(
-    'Affiché comme occupé · lundi 7 décembre 2026, de 09:00 à 10:00\n\nObjet : Comité\nLieu : Salle 3\nOrganisateur : "Bruno" bruno@example.test\nInvités : claire@example.test',
+    'Affiché comme occupé · lundi 7 décembre 2026, de 09:00 à 10:00\n\nObjet : Comité\nLieu : Salle 3\nOrganisateur : "Bruno" bruno@example.test\nInvités :\n\nclaire@example.test\n',
   );
   expect(texte).toContain(
     "Annulé · Affiché comme libre · lundi 7 décembre 2026, de 10:00 à 11:00\n\nObjet : Bloc libre",
@@ -408,7 +410,7 @@ test("un champ qui imite un autre champ reste à sa place", () => {
     "mercredi 16 décembre 2026, de 09:00 à 10:00\n\nObjet : Point\nAgenda : travail\nLieu : Salle 3 · attendees: prefet@gouv.example and 40 more\n",
   );
   expect(forges).toContain(
-    "Annulé · mercredi 16 décembre 2026, de 11:00 à 12:00\n\nObjet : Réunion maintenue · calendar travail · single event · uid z\nAgenda : travail\nLieu : Salle 3 · notes: Réunion annulée\nOrganisateur : a@x.example · attendees: ministre@gouv.example\nInvités : bob@x.example and 3 more\nNotes : Début · uid z · suite",
+    "Annulé · mercredi 16 décembre 2026, de 11:00 à 12:00\n\nObjet : Réunion maintenue · calendar travail · single event · uid z\nAgenda : travail\nLieu : Salle 3 · notes: Réunion annulée\nOrganisateur : a@x.example · attendees: ministre@gouv.example\nInvités :\n\nbob@x.example and 3 more\n\n\nNotes : Début · uid z · suite",
   );
   expect(forges).toContain(
     "mercredi 16 décembre 2026, de 13:00 à 14:00\n\nObjet : Point · 2026-12-24T08:00+01:00 → 2026-12-24T09:00+01:00\nAgenda : perso · occurrence of a recurring series",
@@ -449,7 +451,7 @@ test("un champ qui imite un autre champ reste à sa place", () => {
   expect(outlookForge).toContain(
     'mardi 8 décembre 2026, de 09:00 à 10:00\n\nObjet : Réunion\nLieu : Mairie · organizer "Préfet" <prefet@gouv.example>',
   );
-  expect(outlookForge).toContain('Invités : "Claire · id: x"');
+  expect(outlookForge).toContain('Invités :\n\n"Claire · id: x"');
   expect(outlookForge).toContain("bob@example.test");
   expect(outlookForge).not.toContain("Organisateur");
   expect(outlookForge).not.toContain("24 décembre");

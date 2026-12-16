@@ -110,6 +110,36 @@ beforeAll(async () => {
               "ATTENDEE:mailto:x@y.example",
             ),
           ],
+          // Revue sur 1bbfbaa : une adresse d'invité qui imite le reste, ou deux invités.
+          [
+            "forge-reste.ics",
+            ics(
+              "UID:forge-reste",
+              "DTSTART;TZID=Europe/Paris:20261221T140000",
+              "DTEND;TZID=Europe/Paris:20261221T150000",
+              "SUMMARY:Reste",
+              "ATTENDEE:mailto:bob@x.example, et 40 autres",
+            ),
+          ],
+          [
+            "forge-deux.ics",
+            ics(
+              "UID:forge-deux",
+              "DTSTART;TZID=Europe/Paris:20261221T160000",
+              "DTEND;TZID=Europe/Paris:20261221T170000",
+              "SUMMARY:Deux",
+              "ATTENDEE:mailto:ministre@gouv.example, prefet@gouv.example",
+            ),
+          ],
+          [
+            "forge-gras.ics",
+            ics(
+              "UID:forge-gras",
+              "DTSTART;TZID=Europe/Paris:20261221T180000",
+              "DTEND;TZID=Europe/Paris:20261221T190000",
+              "SUMMARY:**Annulé** · Comité",
+            ),
+          ],
         ]),
       },
     ],
@@ -145,10 +175,26 @@ afterAll(async () => {
   else process.env.TZ = TZ_AVANT;
 });
 
-type Element = { tete: string; details: string[] };
+/**
+ * Un événement tel que le DOM le montre : sa tête, puis ses détails (« Libellé : valeur »), et, pour
+ * un détail qui est une liste (« Invités »), ses valeurs, une par élément.
+ */
+type Evenement = {
+  tete: string;
+  details: string[];
+  listes: Record<string, string[]>;
+};
+
+/** Le texte d'un élément, sans celui de ses listes imbriquées. */
+function texteSeul(li: Element): string {
+  const copie = li.cloneNode(true) as HTMLElement;
+  for (const liste of Array.from(copie.querySelectorAll("ul, ol")))
+    liste.remove();
+  return (copie.textContent ?? "").trim();
+}
 
 /** Les événements tels que le DOM les montre : la tête de chaque élément, puis ses détails. */
-function elementsDe(name: string, reponse: string): Element[] {
+function elementsDe(name: string, reponse: string): Evenement[] {
   const vue = render(
     <QueryClientProvider client={new QueryClient()}>
       <ServerToolLine args="{}" name={name} result={reponse} />
@@ -157,22 +203,21 @@ function elementsDe(name: string, reponse: string): Element[] {
   const elements = Array.from(vue.container.querySelectorAll("li"))
     .filter((li) => !li.parentElement?.closest("li"))
     .map((li) => {
-      const tete = li.cloneNode(true) as HTMLElement;
-      for (const liste of Array.from(tete.querySelectorAll("ul, ol")))
-        liste.remove();
-      return {
-        tete: (tete.textContent ?? "").trim(),
-        details: Array.from(li.querySelectorAll(":scope li")).map((d) =>
-          (d.textContent ?? "").trim(),
-        ),
-      };
+      const details = Array.from(li.querySelectorAll(":scope > ul > li"));
+      const listes: Record<string, string[]> = {};
+      for (const d of details) {
+        const valeurs = Array.from(d.querySelectorAll(":scope > ul > li"));
+        if (valeurs.length)
+          listes[texteSeul(d).replace(/ :$/, "")] = valeurs.map(texteSeul);
+      }
+      return { tete: texteSeul(li), details: details.map(texteSeul), listes };
     });
   vue.unmount();
   return elements;
 }
 
 /** Le détail sous ce libellé, ou undefined. */
-const detail = (e: Element | undefined, libelle: string) =>
+const detail = (e: Evenement | undefined, libelle: string) =>
   e?.details.find((d) => d.startsWith(`${libelle} : `));
 
 test("CalDAV : un lieu qui écrit les libellés du fil reste un lieu, et un événement maintenu ne se lit pas annulé", () => {
@@ -197,7 +242,7 @@ test("CalDAV : un lieu qui écrit les libellés du fil reste un lieu, et un év�
   expect(maintenu?.tete).toBe("lundi 21 décembre 2026, de 12:00 à 13:00");
   expect(maintenu?.tete).not.toContain("Annulé");
   expect(detail(maintenu, "Lieu")).toBe("Lieu : Lieu · annulé");
-  expect(detail(maintenu, "Invités")).toBe("Invités : x@y.example");
+  expect(maintenu?.listes.Invités).toEqual(["x@y.example"]);
 
   // Aucun organisateur ni note fantôme, nulle part.
   for (const e of elements) {
@@ -205,6 +250,26 @@ test("CalDAV : un lieu qui écrit les libellés du fil reste un lieu, et un év�
     expect(detail(e, "Notes")).toBeUndefined();
     expect(e.tete).not.toContain("Annulé");
   }
+});
+
+test("CalDAV : une adresse d'invité qui imite le reste ou un second invité reste un seul invité", () => {
+  setLocale("fr");
+  const elements = elementsDe(
+    "mcp__agenda__list_events",
+    markUntrusted(reponseCalDav.text, "connector result"),
+  );
+  const reste = elements.find((e) => detail(e, "Objet") === "Objet : Reste");
+  expect(reste?.listes.Invités).toEqual(["bob@x.example, et 40 autres"]);
+  expect(detail(reste, "Autres invités")).toBeUndefined();
+  const deux = elements.find((e) => detail(e, "Objet") === "Objet : Deux");
+  expect(deux?.listes.Invités).toEqual([
+    "ministre@gouv.example, prefet@gouv.example",
+  ]);
+  // Un objet en gras ne prend pas le style des étiquettes de tête.
+  const gras = elements.find((e) =>
+    e.details.includes("Objet : **Annulé** · Comité"),
+  );
+  expect(gras?.tete).toBe("lundi 21 décembre 2026, de 18:00 à 19:00");
 });
 
 test("Outlook : un lieu ou un objet qui écrit les libellés du fil reste à sa place", () => {
@@ -225,7 +290,7 @@ test("Outlook : un lieu ou un objet qui écrit les libellés du fil reste à sa 
   expect(reunion?.details).toEqual([
     "Objet : Réunion",
     `Lieu : ${LIEU_OUTLOOK}`,
-    "Invités : claire@example.test",
+    "Invités :",
   ]);
   const comite = elements.find((e) =>
     e.details.includes("Objet : Annulé · Comité"),

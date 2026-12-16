@@ -105,31 +105,53 @@ const AFFICHAGES: Record<AffichageAgenda, string> = {
   unavailable: "Indisponible",
 };
 
+/** Une valeur sur une seule ligne : un saut de ligne n'ouvre pas d'élément à elle. */
+const surUneLigne = (valeur: string) => valeur.replace(/\s*[\r\n]+\s*/g, " ");
+
 /**
  * Un élément d'une liste du fil, en Markdown : sa tête, écrite par le fil, puis ses détails, un par
- * ligne, chacun sous son libellé (revue de la PR 1630). Une valeur écrite par un tiers reste dans
- * son seul élément : elle n'y est jamais mise bout à bout avec un autre champ, et un saut de ligne
- * qu'elle porterait est remis en espace, pour qu'elle n'ouvre pas d'élément à elle. Un lieu
- * « Salle 3 · organisé par … · annulé » se lit donc sous « Lieu », et rien d'autre.
+ * ligne, chacun sous son libellé en gras (revues de la PR 1630). Une valeur écrite par un tiers
+ * reste dans son seul élément : elle n'y est jamais mise bout à bout avec un autre champ, ni avec
+ * un texte du fil. Une liste de valeurs (des invités) donne un sous-élément par valeur, jamais une
+ * jonction par virgules qu'une valeur pourrait imiter. Un lieu « Salle 3 · organisé par … · annulé »
+ * se lit donc sous « Lieu », et un invité « bob@x.example, et 40 autres » reste un seul invité.
  *
- * #1665 : à réutiliser pour les créneaux libres.
+ * #1665 : à réutiliser pour les créneaux libres. Une valeur absente ou une liste vide est sautée.
  */
 export function elementDetaille(
   tete: string,
-  details: readonly (readonly [libelle: string, valeur: string | undefined])[],
+  details: readonly (readonly [
+    libelle: string,
+    valeur: string | readonly string[] | undefined,
+  ])[],
 ): string {
   return [
     `- ${tete}`,
-    ...details.flatMap(([libelle, valeur]) =>
-      valeur
-        ? [`  - ${libelle} : ${valeur.replace(/\s*[\r\n]+\s*/g, " ")}`]
-        : [],
-    ),
+    ...details.flatMap(([libelle, valeur]) => {
+      if (valeur === undefined || valeur.length === 0) return [];
+      if (typeof valeur === "string")
+        return [`  - **${libelle}** : ${surUneLigne(valeur)}`];
+      return [
+        `  - **${libelle}** :`,
+        ...valeur.map((v) => `    - ${surUneLigne(v)}`),
+      ];
+    }),
   ].join("\n");
 }
 
+/**
+ * Ce que le Markdown d'une valeur CalDAV mettrait en forme et que le connecteur n'échappe pas
+ * (`markdown-link.ts` laisse `*`, `_` et `~`) : un objet `**Annulé**` ne prend pas le style des
+ * étiquettes de tête. Les valeurs d'Outlook ne passent pas ici : un objet y est un lien du
+ * connecteur, et une adresse un lien automatique, que l'échappement casserait.
+ */
+const sansMiseEnForme = (valeur: string) => valeur.replace(/[*_~]/g, "\\$&");
+
 /** Un événement : son moment et ses étiquettes en tête, puis ses détails. */
-function evenementDit(e: EvenementAgenda): string | undefined {
+function evenementDit(
+  e: EvenementAgenda,
+  echapper: (valeur: string) => string,
+): string | undefined {
   const quand = e.heureIllisible
     ? "heure illisible (fuseau horaire non reconnu)"
     : momentDit(e);
@@ -148,21 +170,19 @@ function evenementDit(e: EvenementAgenda): string | undefined {
     e.occupeSansDetail ? "Occupé, sans détail" : undefined,
     e.affichage ? AFFICHAGES[e.affichage] : undefined,
   ].filter((x): x is string => !!x);
-  const invites = e.invites
-    ? `${e.invites.join(", ")}${e.invitesEnPlus ? `, et ${e.invitesEnPlus} autres` : ""}`
-    : e.invitesEnPlus
-      ? `${e.invitesEnPlus} invités non nommés`
-      : undefined;
+  const valeur = (v: string | undefined) => (v ? echapper(v) : undefined);
   return elementDetaille(
     [...etiquettes.map((x) => `**${x}**`), quand].join(SEPARATEUR),
     [
-      ["Objet", e.objet],
-      ["Agenda", e.agenda],
+      ["Objet", valeur(e.objet)],
+      ["Agenda", valeur(e.agenda)],
       ["Série", serie],
-      ["Lieu", e.lieu],
-      ["Organisateur", e.organisateur],
-      ["Invités", invites],
-      ["Notes", e.notes],
+      ["Lieu", valeur(e.lieu)],
+      ["Organisateur", valeur(e.organisateur)],
+      ["Invités", e.invites?.map(echapper)],
+      // Écrit par le fil, dans son propre détail : jamais à la suite d'une valeur.
+      ["Autres invités", e.invitesEnPlus ? String(e.invitesEnPlus) : undefined],
+      ["Notes", valeur(e.notes)],
     ],
   );
 }
@@ -182,14 +202,25 @@ function evenementsDits(
   outlook: boolean,
 ): string | undefined {
   let tete: string;
+  const echapper = outlook ? (v: string) => v : sansMiseEnForme;
   if (outlook)
     tete = `Événements de votre agenda Outlook. ${heuresDeLaPersonne()}`;
   else {
     const periode = lus.periode && momentDit(lus.periode);
     if (!periode || !lus.agendas) return;
-    tete = `Période lue : ${periode}. Agendas lus : ${lus.agendas.join(", ")}. ${heuresDeLaPersonne()}`;
+    // Les agendas lus, un par élément.
+    tete = [
+      `Période lue : ${periode}. ${heuresDeLaPersonne()}`,
+      "",
+      "Agendas lus :",
+      "",
+      ...lus.agendas.map((a) => `- ${surUneLigne(sansMiseEnForme(a))}`),
+      // Un paragraphe entre les deux listes, pour qu'elles ne se fondent pas en une seule.
+      "",
+      "Événements :",
+    ].join("\n");
   }
-  const dits = lus.liste.map(evenementDit);
+  const dits = lus.liste.map((e) => evenementDit(e, echapper));
   if (!dits.every((d): d is string => d !== undefined)) return;
   const notes = [
     ...(lus.coupe
@@ -202,7 +233,9 @@ function evenementsDits(
           "D'autres événements existent dans cette période : seuls les premiers sont montrés.",
         ]
       : []),
-    ...(lus.manques ?? []).map((m) => MANQUES[m.cause](m.agenda)),
+    ...(lus.manques ?? []).map((m) =>
+      MANQUES[m.cause](sansMiseEnForme(m.agenda)),
+    ),
   ];
   return [
     tete,
@@ -234,8 +267,8 @@ function agendasDits(lus: AgendasLus): string {
     "",
     ...lus.liste.map((a) =>
       elementDetaille(`**${DROITS[a.droits]}**`, [
-        ["Nom", a.nom],
-        ["Identifiant", a.id],
+        ["Nom", a.nom && sansMiseEnForme(a.nom)],
+        ["Identifiant", sansMiseEnForme(a.id)],
       ]),
     ),
   ].join("\n");
