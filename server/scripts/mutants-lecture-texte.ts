@@ -28,6 +28,9 @@
  * Escouade (#1685) : l'UTF-16 d'une marque d'ordre, au tour, à la relecture et à l'envoi, à partir
  * du n° 32.
  *
+ * Escouade (#1748) : un SRT ou un WebVTT lu dans Fichiers par `read_file` (le type
+ * `application/x-subrip` lu comme un texte, la note des repères), à partir du n° 40.
+ *
  *   cd server && bun scripts/mutants-lecture-texte.ts        # tous
  *   cd server && bun scripts/mutants-lecture-texte.ts 2 5    # les numéros donnés
  *
@@ -50,6 +53,11 @@ const PICKED = "app/src/components/channels/composer/picked-files.ts";
 const MIME = "server/src/channels/attachment-mime.ts";
 const ROUTE = "server/src/channels/attachments.ts";
 const PARTS = "server/src/channels/attachment-parts.ts";
+/** Escouade (#1748) : la note des repères d'une transcription lue dans un service de fichiers. */
+const REPERES = "server/src/channels/reperes-transcription.ts";
+/** Escouade (#1748) : un SRT ou un WebVTT lu dans Fichiers, contre le faux Fichiers. */
+const FICHIERS_TRANSCRIPTION_SUITE =
+  "server/tests/lasuite-drive-transcription.test.ts";
 
 /** Le faux Graph, sur les fichiers d'exemple du guide. */
 const BUDGET_SUITE = "server/tests/execution-budget.test.ts";
@@ -110,8 +118,8 @@ const MUTANTS: Mutant[] = [
     name: "Fichiers refuse un .csv typé classeur Excel ancien comme un type qui n'est pas du texte",
     group: "type",
     file: FICHIERS,
-    from: "      if (!pdf && !office && !textUnderExcelType && !isTextual(mimeType)) {",
-    to: "      if (!pdf && !office && !isTextual(mimeType)) {",
+    from: "        !textUnderExcelType &&\n        !srt &&\n        !isTextual(mimeType)",
+    to: "        !srt &&\n        !isTextual(mimeType)",
     suites: [CODAGE_SUITE],
   },
   {
@@ -384,6 +392,62 @@ const MUTANTS: Mutant[] = [
     from: "  return /[ \\t\\r\\n]/.test(text) ? text : null;",
     to: "  return text;",
     suites: [MIME_SUITE],
+  },
+  {
+    name: "#1748, Fichiers refuse comme binaire un .srt typé application/x-subrip",
+    group: "transcription-fichiers",
+    file: FICHIERS,
+    from: "        !srt &&\n        !isTextual(mimeType)",
+    to: "        !isTextual(mimeType)",
+    suites: [FICHIERS_TRANSCRIPTION_SUITE],
+  },
+  {
+    name: "#1748, un .srt sans aucune ligne de repères reçoit la note des repères",
+    group: "transcription-fichiers",
+    file: REPERES,
+    from: ".some((ligne) => TIMING_LINE.test(ligne.trim()))",
+    to: ".some(() => true)",
+    suites: [FICHIERS_TRANSCRIPTION_SUITE],
+  },
+  {
+    name: "#1748, un .srt typé text/plain ne reçoit pas la note des repères",
+    group: "transcription-fichiers",
+    file: REPERES,
+    from: "type === SRT_MIME || (enTexte && /\\.srt$/i.test(name))",
+    to: "type === SRT_MIME",
+    suites: [FICHIERS_TRANSCRIPTION_SUITE],
+  },
+  {
+    name: "#1748, un .vtt typé text/plain ne reçoit pas la note des repères",
+    group: "transcription-fichiers",
+    file: REPERES,
+    from: "type === VTT_MIME || (enTexte && /\\.vtt$/i.test(name))",
+    to: "type === VTT_MIME",
+    suites: [FICHIERS_TRANSCRIPTION_SUITE],
+  },
+  {
+    name: "#1748, un .txt aux lignes de repères reçoit la note d'un SRT",
+    group: "transcription-fichiers",
+    file: REPERES,
+    from: "(enTexte && /\\.srt$/i.test(name))",
+    to: "(enTexte && /\\.(?:srt|txt)$/i.test(name))",
+    suites: [FICHIERS_TRANSCRIPTION_SUITE],
+  },
+  {
+    name: "#1748, la note des repères passe avant celle de la coupe",
+    group: "transcription-fichiers",
+    file: FICHIERS,
+    from: "[note, reperes].filter(Boolean)",
+    to: "[reperes, note].filter(Boolean)",
+    suites: [FICHIERS_TRANSCRIPTION_SUITE],
+  },
+  {
+    name: "#1748, la note des repères n'atteint pas le collègue IA",
+    group: "transcription-fichiers",
+    file: FICHIERS,
+    from: "      ...(notes ? { note: notes } : {}),",
+    to: "      ...(note ? { note } : {}),",
+    suites: [FICHIERS_TRANSCRIPTION_SUITE],
   },
 ];
 

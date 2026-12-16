@@ -162,7 +162,7 @@ const NOT_IN_TEXT =
  * sont facultatives en VTT, la virgule sépare les millisecondes en SRT.
  * Une indication de position peut suivre la fin du passage.
  */
-const TIMING_LINE =
+export const TIMING_LINE =
   /^(?:\d{2,}:)?[0-5]\d:[0-5]\d[.,]\d{3}[ \t]+-->[ \t]+(?:\d{2,}:)?[0-5]\d:[0-5]\d[.,]\d{3}(?:[ \t]|$)/;
 
 /**
