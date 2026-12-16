@@ -57,6 +57,12 @@
  * est cité à part des publics admis, un public refusé ou inconnu ne l'est pas, et le motif « cours de
  * la justice » est dit (#1733).
  *
+ * Puis les nombres écrits en texte (#1738) : `less`, `greater` et leurs formes strictes à un nombre,
+ * sur une colonne que le profil range en texte sans format reconnu, sont refusés avant tout appel des
+ * lignes, par query_table comme par count_table ; une colonne d'un format reconnu ou de nombres, un
+ * texte comparé à un texte et un profil illisible partent comme avant ; un tri sur des nombres écrits
+ * en texte le dit, un tri sur des noms non, et le profil n'est lu que pour une comparaison ou un tri.
+ *
  * Puis la mention « Lu à la source » (#874, spec 29 §4) : l'écran ne lit la partie structurée qu'en
  * dernière ligne d'un résultat, collée à la fermeture de son enveloppe, seulement pour les outils de
  * l'application intégrée, et seulement pour un lien sur un site de l'application.
@@ -1121,6 +1127,78 @@ const MUTANTS: Mutant[] = [
     file: OUTILS,
     from: '  course_of_justice_or_fair_trial: "cours de la justice",\n',
     to: "",
+    suites: [APPLICATION],
+  },
+  {
+    name: "greater sur un montant écrit en texte part sans refus (#1738)",
+    group: "application",
+    file: OUTILS,
+    from: 'const COMPARAISONS: ReadonlySet<Operateur> = new Set([\n  "less",\n  "greater",\n',
+    to: 'const COMPARAISONS: ReadonlySet<Operateur> = new Set([\n  "less",\n',
+    suites: [APPLICATION],
+  },
+  {
+    name: "une colonne d'un format reconnu ou de nombres passe pour du texte (#1738)",
+    group: "application",
+    file: OUTILS,
+    from: '    if (type.format !== "string") continue;\n',
+    to: "",
+    suites: [APPLICATION],
+  },
+  {
+    name: "un texte comparé à un texte est refusé (#1738)",
+    group: "application",
+    file: OUTILS,
+    from: "    (l) => COMPARAISONS.has(l.op) && enNombre(l.valeur) !== null,\n",
+    to: "    (l) => COMPARAISONS.has(l.op),\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "query_table laisse partir la comparaison lettre à lettre (#1738)",
+    group: "application",
+    file: OUTILS,
+    from: "  const refus = refusDeComparaison(f, lus, profil);\n  if (refus) return refus;\n",
+    to: "",
+    suites: [APPLICATION],
+  },
+  {
+    name: "count_table compte avec la comparaison lettre à lettre (#1738)",
+    group: "application",
+    file: OUTILS,
+    from: "      await colonnesEnTexte(hotes, rid, arret),\n    );\n    if (refus) return refus;\n",
+    to: "      await colonnesEnTexte(hotes, rid, arret),\n    );\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "un profil illisible fait refuser le filtre (#1738)",
+    group: "application",
+    file: OUTILS,
+    from: "  if (!profil) return null;\n  const fautif",
+    to: '  if (!profil) return echec("profil");\n  const fautif',
+    suites: [APPLICATION],
+  },
+  {
+    name: "un tri sur des noms se dit dans l'ordre des caractères (#1738)",
+    group: "application",
+    file: OUTILS,
+    from: "      nombres: tops.length > 0 && tops.every((v) => enNombre(v) !== null),\n",
+    to: "      nombres: true,\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "un tri sur des montants écrits en texte ne dit rien (#1738)",
+    group: "application",
+    file: OUTILS,
+    from: "    tri || comparaisonsAUnNombre(lus).length\n",
+    to: "    comparaisonsAUnNombre(lus).length\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "le profil est lu sans comparaison ni tri (#1738)",
+    group: "application",
+    file: OUTILS,
+    from: "    tri || comparaisonsAUnNombre(lus).length\n",
+    to: "    true\n",
     suites: [APPLICATION],
   },
 ];
