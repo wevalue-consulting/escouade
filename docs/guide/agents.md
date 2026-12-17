@@ -2029,8 +2029,9 @@ peut solliciter** de sa page, réglée par un administrateur) peut leur passer l
 consulter : il leur pose une question et reprend leurs réponses dans la sienne. Dans le paquet par
 défaut, c'est l'Assistant général qui consulte Courrier, Subventions, Veille, Accueil et
 Documentation (#1346) : vous lui écrivez, et il interroge pour vous ceux dont votre demande touche
-le travail. Le paquet ne livre plus de collègue « Chef d'équipe » ; une instance qui l'avait le
-garde, avec ses sujets. Pour une demande qui touche le travail des spécialistes, l'Assistant
+le travail. Le paquet ne livre plus de collègue « Chef d'équipe » ; sur une instance qui l'avait, il
+est mis de côté au redémarrage, et ses sujets se rouvrent depuis l'historique, en lecture (voir
+« Un collègue qui sort du paquet » dans le guide des administrateurs). Pour une demande qui touche le travail des spécialistes, l'Assistant
 général ne fait pas ce travail à leur place : il répartit votre demande. Pour « Où en est la demande
 de subvention de la commune, et qu'avons-nous reçu d'elle ? » :
 
