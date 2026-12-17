@@ -22,6 +22,7 @@
  * within a firing never sees the routine that fails cleanly, once, every single night.
  */
 
+import { personTimeZone } from "@openbot/shared/person-time-zone";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { isTurnStopped, type TurnRunner } from "@openbot/toolkit/run-turn";
 import { BOT_PAUSED_REASON, isBotPaused } from "../agents/lifecycle";
@@ -139,6 +140,15 @@ export function createRoutineRunner(options: {
 
     const { routineId, ownerUserId, agentId, channelId, instruction, source } =
       context;
+    /*
+     * Escouade (#1764) : le fuseau de la routine, celui de son heure de lancement, pour le tour.
+     * Sans lui, le collègue IA lisait la date du jour en UTC (`todayGuidance`) : entre minuit et une
+     * heure à Paris, « aujourd'hui » était la veille, et « 9 h » se lisait en UTC. Vérifié comme
+     * celui du navigateur. UTC, la valeur par défaut d'une routine créée sans fuseau, n'en donne
+     * aucun : le tour garde la date dite en UTC, sans la donner pour celle de la personne.
+     */
+    const fuseau = personTimeZone(context.timezone);
+    const timeZone = fuseau === "UTC" ? undefined : fuseau;
     // Everything below is done AS the owner: their channel, their thread, their grants.
     const owner: AgentActor = { id: ownerUserId, role: "user" };
 
@@ -222,6 +232,7 @@ export function createRoutineRunner(options: {
           agentId,
           threadId,
           instruction,
+          ...(timeZone ? { timeZone } : {}),
         }));
       } catch (error) {
         if (error instanceof HeadlessToolSuspension) {

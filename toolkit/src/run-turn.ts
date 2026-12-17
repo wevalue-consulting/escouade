@@ -61,6 +61,7 @@ import {
 } from "@openbot/shared/approval-outcomes";
 import { chaineDesProps, propsAvecChaine } from "@openbot/shared/chaine";
 import { NOT_SHOWN } from "@openbot/shared/component-markers";
+import { PERSON_TIME_ZONE_PROP } from "@openbot/shared/person-time-zone";
 import { frameFiring } from "@openbot/shared/routine-firing";
 import { AppelsEnCoursMiddleware } from "./appels-en-cours";
 import type { ApprovalContinuation } from "./continuation";
@@ -145,6 +146,13 @@ export type TurnRunner = (input: {
    * own store, and only for a skill this Bot holds. See `PICKED_SKILL_PROP`.
    */
   skill?: string;
+  /**
+   * Escouade (#1764) : le fuseau IANA de la personne pour ce tour, déjà vérifié par l'hôte
+   * (`personTimeZone`), quand il en tient un : celui d'une routine. Posé dans les `forwardedProps`
+   * sous `openbotTimeZone`, comme le navigateur le pose, pour que la date du jour et « 9 h » soient
+   * les siens. Une reprise garde celui de son instantané.
+   */
+  timeZone?: string;
 }) => Promise<{ replyText: string; components?: DrawnComponent[] }>;
 
 /** A display component the Bot drew in a turn and the server allowed, with the props it drew. */
@@ -524,9 +532,18 @@ export function turnInput(input: {
   tools: readonly HeadlessTool[];
   continuation?: Parameters<TurnRunner>[0]["continuation"];
   skill?: string;
+  timeZone?: string;
 }): RunAgentInput {
-  const { threadId, runId, messages, state, tools, continuation, skill } =
-    input;
+  const {
+    threadId,
+    runId,
+    messages,
+    state,
+    tools,
+    continuation,
+    skill,
+    timeZone,
+  } = input;
   const carried = carriedProps(continuation?.snapshot.forwardedProps);
   return {
     threadId,
@@ -535,13 +552,19 @@ export function turnInput(input: {
     state,
     tools: tools.filter((tool) => !tool.hidden).map((tool) => tool.definition),
     context: continuation?.snapshot.context ?? [],
-    // An approval's resume carries what the run it continues was sent, the picked skill with it.
-    forwardedProps: skill
-      ? {
-          ...(carried && typeof carried === "object" ? carried : {}),
-          [PICKED_SKILL_PROP]: skill,
-        }
-      : carried,
+    /*
+     * An approval's resume carries what the run it continues was sent, the picked skill with it.
+     * Escouade (#1764) : le fuseau de l'hôte d'abord, pour que celui de l'instantané d'une reprise
+     * l'emporte : la reprise continue le tour tel qu'il a été lancé.
+     */
+    forwardedProps:
+      skill || timeZone
+        ? {
+            ...(timeZone ? { [PERSON_TIME_ZONE_PROP]: timeZone } : {}),
+            ...(carried && typeof carried === "object" ? carried : {}),
+            ...(skill ? { [PICKED_SKILL_PROP]: skill } : {}),
+          }
+        : carried,
     ...(continuation
       ? {
           resume: [
@@ -922,6 +945,7 @@ export function createTurnRunner(options: {
       depth,
       onText,
       skill,
+      timeZone,
     } = hostTurn;
     if (signal?.aborted) throw new Error("The headless turn was cancelled.");
     /*
@@ -1128,6 +1152,7 @@ export function createTurnRunner(options: {
       tools: headlessTools,
       ...(continuation ? { continuation } : {}),
       ...(skill ? { skill } : {}),
+      ...(timeZone ? { timeZone } : {}),
     });
 
     if (options.prepareRunInput) {

@@ -4254,6 +4254,13 @@ conversation où elles publient et leur dernière exécution (**Exécutée**, **
 l'**Heure**, la conversation où il publie (**Publie dans**) et un **Nom**. Vous pouvez aussi la
 demander dans une conversation, par exemple « chaque jour ouvré à 9 h, envoie-moi… ».
 
+L'heure est celle du fuseau horaire de la tâche : celui de votre navigateur quand vous la créez sur
+la page, le vôtre quand vous la demandez dans une conversation. Une tâche « chaque jour à 8 h » à
+l'heure de Paris part à 8 h à Paris, été comme hiver. Le collègue IA travaille aussi dans ce fuseau
+(#1764) : « aujourd'hui », « demain » ou « 9 h » sont ceux de la tâche, même pour une tâche qui part
+entre minuit et deux heures. Une tâche créée sans fuseau connu tourne en temps universel (UTC), et
+le collègue IA le dit.
+
 Une tâche programmée tourne sans vous, avec vos accès. Si une source est réservée à un service,
 Escouade vérifie votre appartenance au moment de la lecture. Après un changement de service,
 votre prochaine tâche utilise vos nouveaux droits.
