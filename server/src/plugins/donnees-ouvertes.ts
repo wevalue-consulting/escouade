@@ -2851,6 +2851,73 @@ function horodatage(): string {
   return `${HORODATAGE.format(new Date())} (heure de Paris)`;
 }
 
+const CHAMPS_DU_RESUME_MAX = 20;
+const VALEUR_DU_RESUME_MAX = 100;
+
+/** Une liste de `n` éléments, en français. */
+function listeDe(n: number): string {
+  return `une liste de ${nombre(n)} élément${n > 1 ? "s" : ""}`;
+}
+
+/**
+ * Ce qu'une réponse coupée perd, lu dans la réponse entière (#1753) : sa taille ; pour une liste,
+ * son nombre d'éléments ; pour un objet, ses champs simples de premier niveau et la taille de ses
+ * listes. Plusieurs API écrivent leur pagination à la fin (`total_results` de la recherche
+ * d'entreprises), et l'API Géo n'en a pas : sans cela, le modèle ne compte que ce qui tient ici.
+ * Rien d'autre qu'une taille pour une réponse qui n'est pas du JSON.
+ */
+function ceQuiEstCoupe(texte: string): string[] {
+  const lignes = [
+    `La réponse entière fait ${nombre(texte.length)} caractères ; moins de ${nombre(MAX_RESULT_CHARS)} tiennent ici.`,
+  ];
+  let lue: unknown;
+  try {
+    lue = JSON.parse(texte);
+  } catch {
+    return lignes;
+  }
+  if (Array.isArray(lue)) {
+    lignes.push(
+      `La réponse entière est ${listeDe(lue.length)} : ne pas compter ceux qui sont lus ici comme le tout.`,
+    );
+    return lignes;
+  }
+  if (lue === null || typeof lue !== "object") return lignes;
+  const simples: string[] = [];
+  const listes: string[] = [];
+  for (const [nom, valeur] of Object.entries(lue)) {
+    const cle = ligne(nom, 60);
+    if (!cle) continue;
+    if (Array.isArray(valeur)) {
+      if (listes.length < CHAMPS_DU_RESUME_MAX)
+        listes.push(`${cle} : ${listeDe(valeur.length)}.`);
+      continue;
+    }
+    if (
+      valeur !== null &&
+      typeof valeur !== "number" &&
+      typeof valeur !== "boolean" &&
+      typeof valeur !== "string"
+    )
+      continue;
+    // Un texte passe par le filtre de `ligne` (U+202E, U+200B, U+2028… retirés), sans être coupé.
+    const ecrite = JSON.stringify(
+      typeof valeur === "string"
+        ? (ligne(valeur, Number.MAX_SAFE_INTEGER) ?? "")
+        : valeur,
+    );
+    if (ecrite.length > VALEUR_DU_RESUME_MAX) continue;
+    if (simples.length < CHAMPS_DU_RESUME_MAX)
+      simples.push(`${cle} : ${ecrite}`);
+  }
+  if (simples.length > 0)
+    lignes.push(
+      `Ses champs de premier niveau, lus dans la réponse entière : ${simples.join(" ; ")}.`,
+    );
+  lignes.push(...listes);
+  return lignes;
+}
+
 async function appelerApi(
   hotes: HotesDonneesOuvertes,
   args: Record<string, unknown>,
@@ -2916,6 +2983,9 @@ async function appelerApi(
     texte.length > TEXTE_DU_FICHIER_MAX
       ? [
           "Elle est longue : seul son début tient ici. Demander moins, avec les paramètres de pagination ou de filtre de l'API (get_api_doc).",
+          ...ceQuiEstCoupe(texte).map((l) =>
+            cle ? sansLesCles(l, cle.entetes) : l,
+          ),
         ]
       : [];
   return rendu(

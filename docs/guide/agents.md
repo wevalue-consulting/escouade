@@ -3400,7 +3400,11 @@ les plus peuplées de Bretagne, avec la source. »
   documentation, puis l'appelle en lecture. Sa référence dit l'API, son producteur, l'adresse
   appelée et l'heure : « Source : API « … », Producteur, appelée le … — adresse », suivie du lien de
   la fiche de l'API sur data.gouv.fr. Une API sur habilitation, à clé, ou d'un producteur qui n'est
-  ni un service public ni une collectivité n'est pas appelée : il vous donne sa fiche.
+  ni un service public ni une collectivité n'est pas appelée : il vous donne sa fiche. Une réponse
+  de plus de 20 000 caractères est coupée, et le collègue IA lit d'abord ce que la coupe lui cache
+  (#1753) : la taille de la réponse entière, le nombre d'éléments d'une liste (les 647 communes du
+  Nord, quand seules 357 tiennent), et les champs de premier niveau d'une réponse, même écrits à la
+  fin, comme le nombre total de résultats et de pages d'une recherche d'entreprises.
 - **La source.** Chaque résultat finit par sa référence, que le collègue IA recopie dans sa réponse :
   « Source : « Titre du jeu », Producteur, Licence, mis à jour le … — lien ». Le titre, le
   producteur, la licence et la date viennent de la fiche du jeu, et le lien mène à sa page sur
