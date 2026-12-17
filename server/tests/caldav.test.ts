@@ -44,6 +44,7 @@ import { configurationAgenda } from "../src/plugins/agenda-config";
 import {
   callTool,
   ecritureDe,
+  installerFetchAgenda,
   listTools,
   readBeforeApproval,
 } from "../src/plugins/caldav";
@@ -1868,6 +1869,234 @@ describe("#1736 : une série sans VTIMEZONE, dont la fin et une date retirée so
           creneaux && "creneaux" in creneaux ? creneaux.creneaux.liste : [],
         ).toEqual([...attendu]);
       }
+    } finally {
+      serveur.arreter();
+    }
+  });
+});
+
+describe("#1771 : une entrée acceptée dont la relecture échoue n'est jamais dite « rien n'a été inscrit »", () => {
+  afterAll(() => installerLecteurAgenda(null));
+  beforeAll(() => lecteur());
+  afterEach(() => installerFetchAgenda(undefined));
+
+  const INVITATION = {
+    ...RAPPEL,
+    title: "Point sur le marché",
+    attendees: ["bob@essai.example"],
+  };
+
+  /**
+   * Le serveur de test, derrière un `fetch` qui laisse passer le dépôt puis fait échouer, une fois
+   * l'entrée acceptée (`201`, `204`) ou trouvée déjà là (`412`), chaque requête qui suit.
+   */
+  function apresLeDepot(
+    echec: () => Response,
+    statutsDuDepot: readonly number[] = [201, 204],
+  ) {
+    let depose = false;
+    let puts = 0;
+    installerFetchAgenda((async (url: URL, init: RequestInit) => {
+      if (depose) return echec();
+      const reponse = await fetch(url, init);
+      if (init.method === "PUT") {
+        puts++;
+        depose = statutsDuDepot.includes(reponse.status);
+      }
+      return reponse;
+    }) as unknown as typeof fetch);
+    return { puts: () => puts };
+  }
+  const coupure = (): Response => {
+    throw new TypeError("connexion coupée");
+  };
+
+  test("une invitation inscrite, la connexion coupée à la relecture : inscrite, peut-être envoyée, sa référence rendue ; la reprise ne dépose rien", async () => {
+    const serveur = demarrerCalDavDeTest({ agendas: agendasFictifs() });
+    const appel = appelDans(serveur);
+    try {
+      const travail = serveur.agendas.get("travail");
+      const avant = travail?.objets.size ?? 0;
+      const depot = apresLeDepot(coupure);
+      const r = await appel("create_invitation", INVITATION);
+      expect(depot.puts()).toBe(1);
+      expect(travail?.objets.size).toBe(avant + 1);
+      expect(r.isError).toBe(true);
+      expect(r.definitive).toBe(true);
+      expect(r.text).not.toContain("Rien n'a été inscrit");
+      expect(r.text).toContain(
+        "La connexion à l'agenda a échoué (serveur injoignable ou connexion chiffrée impossible). L'agenda avait accepté l'entrée juste avant : elle est inscrite, mais n'a pas pu être relue. Le serveur d'agenda a peut-être déjà envoyé l'invitation aux invités. Ne la recréez pas : vérifiez-la avec list_events",
+      );
+      const uid = String(r.identifiers?.uid ?? "");
+      expect(uid).toMatch(/^escouade-[0-9a-f]{40}$/);
+      expect(r.identifiers).toEqual({ calendar: "travail", uid });
+      expect(r.text).toContain(`(référence ${uid})`);
+      expect(travail?.objets.has(`${uid}.ics`)).toBe(true);
+
+      installerFetchAgenda(undefined);
+      const reprise = await appel("create_invitation", INVITATION);
+      expect(reprise.isError).toBe(false);
+      expect(reprise.text).toContain("already in calendar travail");
+      expect(reprise.identifiers).toMatchObject({ calendar: "travail", uid });
+      expect(serveur.requetes.filter((q) => q.methode === "PUT").length).toBe(
+        1,
+      );
+      expect(travail?.objets.size).toBe(avant + 1);
+    } finally {
+      serveur.arreter();
+    }
+  });
+
+  test("un rappel inscrit, la relecture répond 503 : inscrit, sans parler d'invitation", async () => {
+    const serveur = demarrerCalDavDeTest({ agendas: agendasFictifs() });
+    const appel = appelDans(serveur);
+    try {
+      apresLeDepot(() => new Response("indisponible", { status: 503 }));
+      const r = await appel("create_reminder", RAPPEL);
+      expect(r.text).toBe(
+        `L'agenda a répondu 503 à la relecture de l'événement. L'agenda avait accepté l'entrée juste avant : elle est inscrite, mais n'a pas pu être relue. Ne la recréez pas : vérifiez-la avec list_events (référence ${r.identifiers?.uid}), et dites à la personne de la vérifier dans son agenda.`,
+      );
+      expect(r.identifiers).toMatchObject({ calendar: "travail" });
+    } finally {
+      serveur.arreter();
+    }
+  });
+
+  test("l'entrée déjà là (412), sa relecture refusée (401) : elle y est, rien de plus n'est écrit", async () => {
+    const serveur = demarrerCalDavDeTest({ agendas: agendasFictifs() });
+    const appel = appelDans(serveur);
+    try {
+      const travail = serveur.agendas.get("travail");
+      const premier = await appel("create_reminder", RAPPEL);
+      const uid = String(premier.identifiers?.uid ?? "");
+      // L'objet sort de la période lue mais garde son nom : la reprise ne le voit pas, et le dépôt
+      // répond 412.
+      const ics = travail?.objets.get(`${uid}.ics`) ?? "";
+      travail?.objets.set(
+        `${uid}.ics`,
+        ics
+          .replace(/DTSTART:\d{8}T\d{6}Z/, "DTSTART:20300101T090000Z")
+          .replace(/DTEND:\d{8}T\d{6}Z/, "DTEND:20300101T093000Z"),
+      );
+      const depot = apresLeDepot(
+        () => new Response("refusé", { status: 401 }),
+        [412],
+      );
+      const r = await appel("create_reminder", RAPPEL);
+      expect(depot.puts()).toBe(1);
+      expect(r.text).not.toContain("Rien n'a été inscrit");
+      expect(r.text).toContain(
+        "L'agenda a refusé l'accès de cette personne (identifiant ou secret refusé, révoqué ou expiré). L'exploitant remplace l'accès dans le coffre. Une entrée de même référence est déjà dans cet agenda, mais elle n'a pas pu être relue ; rien n'a été écrit de plus. Ne la recréez pas",
+      );
+      expect(r.identifiers).toEqual({ calendar: "travail", uid });
+      expect(travail?.objets.get(`${uid}.ics`)).toContain("20300101T090000Z");
+    } finally {
+      serveur.arreter();
+    }
+  });
+
+  test("le tour arrêté juste après le dépôt : l'entrée est dite inscrite, pas « rien n'y a été écrit »", async () => {
+    const serveur = demarrerCalDavDeTest({ agendas: agendasFictifs() });
+    try {
+      const avant = serveur.agendas.get("travail")?.objets.size ?? 0;
+      const arret = new AbortController();
+      installerFetchAgenda((async (url: URL, init: RequestInit) => {
+        const reponse = await fetch(url, init);
+        if (init.method === "PUT" && reponse.status === 201) arret.abort();
+        return reponse;
+      }) as unknown as typeof fetch);
+      const r = await callTool(
+        { url: "builtin://agenda", actorId: ALICE, signal: arret.signal },
+        "create_reminder",
+        RAPPEL,
+        environnement(serveur),
+      );
+      expect(arret.signal.aborted).toBe(true);
+      expect(serveur.agendas.get("travail")?.objets.size).toBe(avant + 1);
+      expect(r.text).not.toContain("rien n'y a été écrit");
+      expect(r.text).toContain(
+        "La lecture de l'agenda a été arrêtée. L'agenda avait accepté l'entrée juste avant : elle est inscrite",
+      );
+    } finally {
+      serveur.arreter();
+    }
+  });
+
+  /** Une relecture dont le corps commence puis se coupe ; `pendant` tombe juste avant la coupure. */
+  const corpsCoupe = (pendant?: () => void) => (): Response =>
+    new Response(
+      new ReadableStream<Uint8Array>({
+        start(c) {
+          c.enqueue(new TextEncoder().encode("BEGIN:VCALENDAR\r\n"));
+        },
+        pull(c) {
+          pendant?.();
+          c.error(new TypeError("corps coupé"));
+        },
+      }),
+      { status: 200, headers: { "Content-Type": "text/calendar" } },
+    );
+
+  test("une invitation inscrite, le corps de la relecture coupé : inscrite, peut-être envoyée, jamais une erreur brute", async () => {
+    const serveur = demarrerCalDavDeTest({ agendas: agendasFictifs() });
+    const appel = appelDans(serveur);
+    try {
+      const travail = serveur.agendas.get("travail");
+      const avant = travail?.objets.size ?? 0;
+      const depot = apresLeDepot(corpsCoupe());
+      const r = await appel("create_invitation", {
+        ...INVITATION,
+        title: "Point sur le marché, corps coupé",
+      });
+      expect(depot.puts()).toBe(1);
+      expect(travail?.objets.size).toBe(avant + 1);
+      expect(r.isError).toBe(true);
+      expect(r.text).toBe(
+        `La connexion à l'agenda a échoué (serveur injoignable ou connexion chiffrée impossible). L'agenda avait accepté l'entrée juste avant : elle est inscrite, mais n'a pas pu être relue. Le serveur d'agenda a peut-être déjà envoyé l'invitation aux invités. Ne la recréez pas : vérifiez-la avec list_events (référence ${r.identifiers?.uid}), et dites à la personne de la vérifier dans son agenda.`,
+      );
+      expect(r.identifiers).toMatchObject({ calendar: "travail" });
+    } finally {
+      serveur.arreter();
+    }
+  });
+
+  test("le tour arrêté pendant le corps de la relecture : l'entrée est dite inscrite, l'arrêt nommé", async () => {
+    const serveur = demarrerCalDavDeTest({ agendas: agendasFictifs() });
+    try {
+      const avant = serveur.agendas.get("travail")?.objets.size ?? 0;
+      const arret = new AbortController();
+      apresLeDepot(corpsCoupe(() => arret.abort()));
+      const r = await callTool(
+        { url: "builtin://agenda", actorId: ALICE, signal: arret.signal },
+        "create_reminder",
+        RAPPEL,
+        environnement(serveur),
+      );
+      expect(arret.signal.aborted).toBe(true);
+      expect(serveur.agendas.get("travail")?.objets.size).toBe(avant + 1);
+      expect(r.text).not.toContain("rien n'y a été écrit");
+      expect(r.text).toContain(
+        "La lecture de l'agenda a été arrêtée. L'agenda avait accepté l'entrée juste avant : elle est inscrite, mais n'a pas pu être relue. Ne la recréez pas",
+      );
+      expect(r.identifiers).toMatchObject({ calendar: "travail" });
+    } finally {
+      serveur.arreter();
+    }
+  });
+
+  test("un échec avant le dépôt dit toujours « Rien n'a été inscrit », sans rien déposer", async () => {
+    const serveur = demarrerCalDavDeTest({ agendas: agendasFictifs() });
+    const appel = appelDans(serveur);
+    try {
+      installerFetchAgenda((async () => {
+        throw new TypeError("connexion coupée");
+      }) as unknown as typeof fetch);
+      const r = await appel("create_invitation", INVITATION);
+      expect(r.text).toBe(
+        "La connexion à l'agenda a échoué (serveur injoignable ou connexion chiffrée impossible). Rien n'a été inscrit.",
+      );
+      expect(r.identifiers).toBeUndefined();
+      expect(serveur.requetes.some((q) => q.methode === "PUT")).toBe(false);
     } finally {
       serveur.arreter();
     }

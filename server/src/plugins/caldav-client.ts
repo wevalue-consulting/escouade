@@ -95,6 +95,25 @@ async function corpsBorne(response: Response): Promise<string> {
   return Buffer.concat(morceaux).toString("utf8");
 }
 
+/** L'échec d'un appel ou de la lecture de son corps : arrêté, trop lent, ou la connexion perdue. */
+function echecDeTransport(
+  cx: Connexion,
+  ecriture: boolean,
+  delai: AbortSignal,
+): EchecCalDav {
+  if (!ecriture && cx.signal?.aborted)
+    return new EchecCalDav("annule", "La lecture de l'agenda a été arrêtée.");
+  if (delai.aborted)
+    return new EchecCalDav(
+      "delai",
+      `L'agenda n'a pas répondu dans les ${DELAI_MS / 1000} secondes.`,
+    );
+  return new EchecCalDav(
+    "reseau",
+    "La connexion à l'agenda a échoué (serveur injoignable ou connexion chiffrée impossible).",
+  );
+}
+
 export async function requete(
   cx: Connexion,
   methode: string,
@@ -142,20 +161,7 @@ export async function requete(
         ...(options.corps !== undefined ? { body: options.corps } : {}),
       });
     } catch {
-      if (!options.ecriture && cx.signal?.aborted)
-        throw new EchecCalDav(
-          "annule",
-          "La lecture de l'agenda a été arrêtée.",
-        );
-      if (delai.aborted)
-        throw new EchecCalDav(
-          "delai",
-          `L'agenda n'a pas répondu dans les ${DELAI_MS / 1000} secondes.`,
-        );
-      throw new EchecCalDav(
-        "reseau",
-        "La connexion à l'agenda a échoué (serveur injoignable ou connexion chiffrée impossible).",
-      );
+      throw echecDeTransport(cx, options.ecriture === true, delai);
     }
     if ([301, 302, 303, 307, 308].includes(response.status)) {
       await response.body?.cancel().catch(() => {});
@@ -169,7 +175,14 @@ export async function requete(
       url = new URL(location, url);
       continue;
     }
-    const body = await corpsBorne(response);
+    // #1771 : un corps coupé, un délai ou un arrêt pendant sa lecture se classe comme pendant l'appel.
+    let body: string;
+    try {
+      body = await corpsBorne(response);
+    } catch (error) {
+      if (error instanceof EchecCalDav) throw error;
+      throw echecDeTransport(cx, options.ecriture === true, delai);
+    }
     return { status: response.status, headers: response.headers, body, url };
   }
   throw new EchecCalDav(

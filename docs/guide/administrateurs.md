@@ -5214,8 +5214,11 @@ de la même demande, après une coupure ou une nouvelle validation, ne crée rie
 aucune invitation : le collègue IA lit que l'entrée existait déjà. Une reprise qui change seulement
 le lieu ou la description n'écrit rien non plus, et le dit : ce connecteur ne modifie pas une entrée,
 l'agent la corrige dans son agenda. Après le dépôt, l'entrée est
-relue et comparée à ce qui a été validé ; sa référence est rendue (UID et chemin sur le serveur). Un
-refus sur la carte n'écrit rien.
+relue et comparée à ce qui a été validé ; sa référence est rendue (UID et chemin sur le serveur). Si
+cette relecture échoue (connexion coupée, délai, réponse inattendue, accès refusé, tour arrêté), le
+collègue IA lit que l'entrée est inscrite, ou y était déjà, mais n'a pas pu être relue, qu'une
+invitation est peut-être partie, et qu'il ne doit pas la recréer mais la vérifier avec sa référence ;
+jamais que rien n'a été inscrit (#1771). Un refus sur la carte n'écrit rien.
 
 **Un créneau occupé.** Une entrée qui chevauche un moment occupé de l'agent, dans un agenda que le
 connecteur lit, est refusée avant la carte, avec les heures en cause et leur agenda, sans leur objet
