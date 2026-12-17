@@ -19,9 +19,11 @@
  *
  * Les suites tournent avec le `bun` qui lance ce script (`process.execPath`), pas celui du PATH.
  *
- * Escouade (#1346) : le paquet par défaut ne livre plus Chef d'équipe. Deux mutants de plus tiennent
- * qu'un collègue sorti du paquet n'est ni mis de côté ni supprimé au redéploiement
- * (`tenant-package-equipe-sync.test.ts`, « un collègue qui sort du paquet »).
+ * Escouade (#1346) : le paquet par défaut ne livre plus Chef d'équipe. Un mutant de plus tient qu'un
+ * collègue sorti du paquet n'est pas supprimé au redéploiement (`tenant-package-equipe-sync.test.ts`,
+ * « un collègue qui sort du paquet »). Depuis #1532, il est mis de côté : deux mutants tiennent qu'il
+ * quitte la liste de chacun, et que seul un collègue de ce paquet est touché
+ * (`tenant-package-collegue-retire.test.ts`, `tenant-package.test.ts`).
  *
  * Sur le modèle de `mutants-identite.ts`.
  */
@@ -31,9 +33,11 @@ const RULES = "server/tests/chef-equipe-marqueur.test.ts";
 const SYNC = "server/tests/chef-equipe-marqueur-sync.test.ts";
 const SCREEN = "app/tests/chef-equipe-ecran.test.tsx";
 const PACKAGE_SYNC = "server/tests/tenant-package-equipe-sync.test.ts";
+const RETIRE = "server/tests/tenant-package-collegue-retire.test.ts";
+const PACKAGE = "server/tests/tenant-package.test.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
-const NEEDS_DATABASE = new Set([SYNC, PACKAGE_SYNC]);
+const NEEDS_DATABASE = new Set([SYNC, PACKAGE_SYNC, RETIRE, PACKAGE]);
 
 const TENANT_PACKAGE = "server/src/tenant-package.ts";
 
@@ -87,16 +91,24 @@ const MUTANTS: Mutant[] = [
     suites: [SYNC],
   },
   /*
-   * Un collègue que le paquet ne déclare plus (#1346) : sa ligne, sa fiche et ses sujets restent.
-   * Seul un collègue distant laissé sans adresse est mis de côté (`omittedAgentIds`).
+   * Un collègue que le paquet ne déclare plus (#1346) : sa ligne et ses sujets restent. Depuis #1532,
+   * sa fiche est mise de côté, comme celle d'un collègue distant laissé sans adresse.
    */
   {
-    name: "un collègue sorti du paquet est mis de côté au redéploiement",
+    name: "un collègue sorti du paquet reste dans la liste de chacun",
     group: "sortie du paquet",
     file: TENANT_PACKAGE,
-    from: "    if (omittedAgentIds.length > 0) {\n      const now = new Date();\n      await transaction\n        .update(agentProfiles)\n        .set({ deletedAt: now, updatedAt: now })\n        .where(\n          and(\n            isNull(agentProfiles.ownerUserId),\n            isNull(agentProfiles.deletedAt),\n            inArray(\n              agentProfiles.agentId,\n              transaction\n                .select({ id: agentTable.id })\n                .from(agentTable)\n                .where(\n                  and(\n                    eq(agentTable.packageId, deploymentPackage.id),\n                    inArray(agentTable.id, omittedAgentIds),\n",
-    to: "    if (true) {\n      const now = new Date();\n      await transaction\n        .update(agentProfiles)\n        .set({ deletedAt: now, updatedAt: now })\n        .where(\n          and(\n            isNull(agentProfiles.ownerUserId),\n            isNull(agentProfiles.deletedAt),\n            inArray(\n              agentProfiles.agentId,\n              transaction\n                .select({ id: agentTable.id })\n                .from(agentTable)\n                .where(\n                  and(\n                    eq(agentTable.packageId, deploymentPackage.id),\n                    notInArray(agentTable.id, agents.map(({ id }) => id)),\n",
-    suites: [PACKAGE_SYNC],
+    from: "                    : or(\n                        inArray(agentTable.id, omittedAgentIds),\n                        notInArray(agentTable.id, offeredAgentIds),\n                      ),\n",
+    to: "                    : inArray(agentTable.id, omittedAgentIds),\n",
+    suites: [RETIRE, PACKAGE_SYNC],
+  },
+  {
+    name: "le retrait met de côté les collègues des autres paquets",
+    group: "sortie du paquet",
+    file: TENANT_PACKAGE,
+    from: "                  eq(agentTable.packageId, deploymentPackage.id),\n                  bundledPersonal || offeredAgentIds.length === 0\n",
+    to: "                  bundledPersonal || offeredAgentIds.length === 0\n",
+    suites: [RETIRE, PACKAGE],
   },
   {
     name: "un collègue sorti du paquet est supprimé au redéploiement, avec ses droits et sa fiche",

@@ -2816,8 +2816,19 @@ test("blank package endpoint disables only its owned agent and restores it when 
         .length,
     ).toBe(1);
     expect((await profiles.get(actor, picked))?.deletedAt).toBeNull();
-    for (const control of controls)
+    // Escouade (#1532) : un collègue de ce paquet qu'il ne déclare plus est mis de côté comme celui
+    // laissé sans adresse, sa ligne gardée. Ceux d'un autre paquet ou d'une personne ne bougent pas.
+    for (const control of controls.slice(0, 3))
       expect((await profiles.get(actor, control.id))?.deletedAt).toBeNull();
+    expect(await profiles.get(actor, `removed-yaml-${suffix}`)).toBeNull();
+    expect(
+      (
+        await database
+          .select()
+          .from(agents)
+          .where(eq(agents.id, `removed-yaml-${suffix}`))
+      ).length,
+    ).toBe(1);
     await synchronizeTenantPackage(database, enabled);
     expect((await profiles.get(actor, target))?.deletedAt).toBeNull();
     expect(
