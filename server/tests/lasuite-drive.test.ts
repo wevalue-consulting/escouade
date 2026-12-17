@@ -341,6 +341,81 @@ describe("lire, avec le jeton de la personne", () => {
     });
   });
 
+  /*
+   * #1769 : Fichiers cherche par `unaccent__icontains`, la requête d'un seul tenant. Les guillemets
+   * qui l'entourent n'y sont pas cherchés, et une recherche vide de plusieurs mots le dit.
+   */
+  test("#1769 · les guillemets qui entourent la requête ne sont pas cherchés, et le modèle le lit", async () => {
+    for (const query of [
+      '"note-cadrage"',
+      "« note-cadrage »",
+      "“note-cadrage”",
+    ]) {
+      const result = await callTool(
+        alice(),
+        "search_files",
+        { query },
+        ENVIRONMENT,
+      );
+      expect({ query, isError: result.isError }).toEqual({
+        query,
+        isError: false,
+      });
+      expect(result.text).toStartWith(
+        'The quotation marks around the query were removed: Drive searched for "note-cadrage".',
+      );
+      expect(result.text).toContain("note-cadrage.md");
+      expect(fake.requests.at(-1)).toMatchObject({
+        path: "/external_api/v1.0/items/search/",
+        query: { title: "note-cadrage" },
+      });
+    }
+    // Sans guillemets, rien n'est dit.
+    const sans = await callTool(
+      alice(),
+      "search_files",
+      { query: "note-cadrage" },
+      ENVIRONMENT,
+    );
+    expect(sans.text).not.toContain("quotation marks");
+  });
+
+  test("#1769 · une recherche vide de plusieurs mots dit qu'elle cherche d'un seul tenant", async () => {
+    const result = await callTool(
+      alice(),
+      "search_files",
+      { query: "cadrage note" },
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(false);
+    expect(result.text).toBe(
+      'No name contains "cadrage note" as written: Drive looks for the query as one run of characters, so words in another order or with other words between them may not match. Search again with one distinctive word before concluding that it is absent. No matching file or folder was visible in this search.',
+    );
+    const mot = await callTool(
+      alice(),
+      "search_files",
+      { query: "introuvable" },
+      ENVIRONMENT,
+    );
+    expect(mot.text).toBe(
+      "No matching file or folder was visible in this search.",
+    );
+  });
+
+  test("#1769 · la description dit au modèle comment Fichiers cherche", async () => {
+    const tool = (await listTools({ url: fake.driveApiUrl })).find(
+      (candidate) => candidate.name === "search_files",
+    );
+    expect(tool?.inputSchema).toMatchObject({
+      properties: {
+        query: {
+          description:
+            "Text that the names must contain as written, in one run of characters, case aside (at most 200 characters). One or two distinctive words find more than a whole name.",
+        },
+      },
+    });
+  });
+
   test("sans l'action search, la recherche se rabat sur le premier niveau, et le dit", async () => {
     fake.setSearchOpen(false);
     const result = await callTool(

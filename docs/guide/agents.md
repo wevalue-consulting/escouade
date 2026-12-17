@@ -3479,6 +3479,13 @@ connexion est refusée ; déconnectez son compte, puis connectez de nouveau Docs
   le parent à vérifier. Vous pouvez demander « Consultez les sous-pages de la Note de cadrage
   et ouvrez Annexe budgétaire. » Si Docs refuse l'accès au parent, vérifiez vos droits.
   Dans les deux cas, évitez de recréer le document.
+- **Chercher par un mot du titre** (#1769) : Docs trouve les titres qui contiennent la recherche
+  telle quelle, d'un seul tenant, sans tenir compte des majuscules ni des accents. « cadrage » trouve
+  « Note de cadrage - Projet Pivot », mais « cadrage Pivot » ne le trouve pas : les mots n'y sont
+  pas dans cet ordre, ni côte à côte. Une apostrophe droite (') ne trouve pas non plus un titre écrit
+  avec une apostrophe typographique (’). Quand une recherche de plusieurs mots ne trouve rien, le
+  collègue IA le sait et cherche de nouveau par un seul mot avant de conclure. Les guillemets qui
+  entourent toute la recherche (« Note de cadrage ») sont retirés avant de la passer à Docs.
 - **Longs documents** (#1616) : un document de Docs se lit par parts d'environ 20 000 caractères
   (six à huit pages). Un compte rendu ou un ordre du jour plus long se lit en plusieurs fois, chaque
   part reprenant là où la précédente s'est arrêtée, en fin de ligne quand c'est possible : une ligne
@@ -3647,7 +3654,9 @@ compte connecté est bien le vôtre.
   et vous donne le lien. Quand votre Fichiers ne lui ouvre pas sa recherche, parce que Fichiers
   cherche par un index réservé au navigateur par exemple, le collègue IA ne cherche que dans les noms
   du premier niveau et vous le dit. Vous reconnecter n'y change rien : demandez-lui plutôt de
-  regarder dans un dossier. Dans la conversation, ces étapes se lisent en français :
+  regarder dans un dossier. Comme Docs, Fichiers trouve les noms qui contiennent la recherche telle
+  quelle, d'un seul tenant (#1769) : les guillemets qui l'entourent sont retirés, et une recherche de
+  plusieurs mots qui ne trouve rien est reprise par un seul mot. Dans la conversation, ces étapes se lisent en français :
   **Rechercher des fichiers**, **Voir vos fichiers**, **Voir le contenu d'un dossier** et **Lire un
   fichier** (#1461).
 - **Déposer** : il écrit un fichier texte (`.md`, `.txt` ou `.csv`) et le dépose dans votre Fichiers,

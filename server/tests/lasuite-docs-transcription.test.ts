@@ -798,6 +798,8 @@ describe("deux transcriptions de même titre, hors Visio (#1489)", () => {
   test("un autre compte ne voit ni les titres ni les dates", async () => {
     for (const query of ["Permanence logement", "Transcription"]) {
       const trouve = await cherche(query, "bruno");
+      // #1769 : une recherche vide de plusieurs mots redit la requête, qui vient du modèle.
+      const lu = trouve.text.replaceAll(JSON.stringify(query), "");
       for (const fuite of [
         "Several",
         "Permanence",
@@ -808,7 +810,7 @@ describe("deux transcriptions de même titre, hors Visio (#1489)", () => {
         PERMANENCE_NOV,
         SANS_HEURE_1,
       ])
-        expect(trouve.text).not.toContain(fuite);
+        expect(lu).not.toContain(fuite);
     }
   });
 });
