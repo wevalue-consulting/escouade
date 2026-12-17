@@ -4,9 +4,11 @@
 import { createHash } from "node:crypto";
 import {
   ACCEPTED_PDF_MIME,
+  MAX_EXTRACTED_CHARACTERS,
   MAX_OFFICE_BYTES,
   MAX_PDF_BYTES,
   mediaTypeOf,
+  SRT_MIME,
 } from "@openbot/shared/attachments";
 import { de } from "@openbot/shared/elision";
 import {
@@ -19,6 +21,8 @@ import {
 } from "@openbot/shared/lasuite-drive";
 import { productName } from "@openbot/shared/product-name";
 import { APPROVAL_PREVIEW_CHARS, shownWhole } from "../approvals/types";
+import { NOT_IN_TEXT } from "../channels/attachment-mime";
+import { noteDesReperesLus } from "../channels/reperes-transcription";
 import {
   type ContenuSource,
   type SourceLue,
@@ -36,9 +40,7 @@ import {
   SHEET_START_PROPERTIES,
   sheetStartArgument,
   sheetStartRefusal,
-  TEXT_START_PROPERTIES,
   textStartArgument,
-  textStartRefusal,
 } from "../documents/office-result";
 import {
   claimsToBeLegacyOffice,
@@ -47,9 +49,13 @@ import {
   officeFileRefusal,
 } from "../documents/office-text";
 import {
+  pdfPartResult,
+  TEXT_OR_PDF_START_PROPERTIES,
+  textOrPdfStartRefusal,
+} from "../documents/pdf-part";
+import {
   cleanText,
   extractPdfText,
-  pdfCutNote,
   pdfFileRefusal,
   surUneLigne,
 } from "../documents/pdf-text";
@@ -65,10 +71,13 @@ import { asResult, isTextual } from "./google-drive-rest";
 import { storageUrlAdmitted } from "./lasuite";
 import {
   documentIdSegment,
+  guillemetsRetires,
   jsonWithin,
   laSuiteErrorDetail,
   lectureARedemander,
   lectureIndisponible,
+  rechercheDUnSeulTenant,
+  titreCherche,
 } from "./lasuite-docs";
 import {
   markdownLine,
@@ -168,8 +177,10 @@ export const UPLOAD_TYPES: Readonly<Record<string, string>> = Object.freeze({
 });
 
 /**
- * Le texte d'un PDF doit tenir dans un résultat d'outil, avec la place du nom et de la note de coupe,
- * comme pour Microsoft 365.
+ * La part d'un PDF rendue par un appel, pour tenir dans un résultat d'outil avec le nom et la note
+ * des pages sans texte, comme pour Microsoft 365. Escouade (#1747) : ce n'est plus la fin de la
+ * lecture ; le PDF se lit jusqu'à la limite d'une pièce jointe, et la note de coupe dit d'où
+ * reprendre (`pdfPartResult`).
  */
 const PDF_RESULT_CHARACTERS = MAX_RESULT_CHARS - 1_000;
 
@@ -185,7 +196,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
         query: {
           type: "string",
           description:
-            "Words to look for in file and folder names (at most 200 characters).",
+            "Text that the names must contain as written, in one run of characters, case aside (at most 200 characters). One or two distinctive words find more than a whole name.",
         },
       },
       required: ["query"],
@@ -216,7 +227,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "read_file",
     description:
-      "Lit un fichier de Fichiers à partir de son fileId. Rend le nom, le type, la taille et les dates. Lit le texte brut, le Markdown, les CSV, le JSON, les PDF, les documents Word ou OpenDocument, les classeurs Excel ou OpenDocument et les présentations PowerPoint ou OpenDocument. Chaque valeur de classeur porte sa feuille et sa cellule ; une présentation se lit diapositive par diapositive, avec ses notes de l'orateur. Décrit les autres formats, dont les images. Pour un long fichier texte, la note indique la dernière ligne lue et l'appel qui lit la suite. Pour un grand classeur, la note de coupe donne la feuille et la cellule où reprendre, avec startSheet et startCell. Pour un long document ou une longue présentation, elle donne le caractère où reprendre, avec startCharacter.",
+      "Lit un fichier de Fichiers à partir de son fileId. Rend le nom, le type, la taille et les dates. Lit le texte brut, le Markdown, les CSV, le JSON, les PDF, les documents Word ou OpenDocument, les classeurs Excel ou OpenDocument et les présentations PowerPoint ou OpenDocument. Chaque valeur de classeur porte sa feuille et sa cellule ; une présentation se lit diapositive par diapositive, avec ses notes de l'orateur. Décrit les autres formats, dont les images. Pour un long fichier texte, la note indique la dernière ligne lue et l'appel qui lit la suite. Pour un grand classeur, la note de coupe donne la feuille et la cellule où reprendre, avec startSheet et startCell. Pour un long PDF, un long document ou une longue présentation, elle donne le caractère où reprendre, avec startCharacter.",
     inputSchema: {
       type: "object",
       properties: {
@@ -227,7 +238,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
         },
         startLine: START_LINE_SCHEMA,
         ...SHEET_START_PROPERTIES,
-        ...TEXT_START_PROPERTIES,
+        ...TEXT_OR_PDF_START_PROPERTIES,
       },
       required: ["fileId"],
     },
@@ -804,6 +815,7 @@ async function listAnswer(
     query: { ordering: "-updated_at" },
   };
   let scope = "";
+  let retires = "";
   let empty = "No file or folder is visible at the top level of Drive.";
   if (tool === "list_folder") {
     const id = documentIdSegment(args.folderId);
@@ -814,10 +826,18 @@ async function listAnswer(
     listing = { path: `/items/${id}/children/`, query: {} };
     empty = "This folder is empty.";
   } else if (tool === "search_files") {
-    const title = text(args.query)?.trim();
-    if (!title || title.length > 200)
+    const query = text(args.query)?.trim();
+    if (!query || query.length > 200)
       return failure("A Drive search needs between 1 and 200 characters.");
-    empty = "No matching file or folder was visible in this search.";
+    // Escouade (#1769) : les guillemets qui entourent la requête ne sont pas cherchés.
+    const { titre: title, sansGuillemets } = titreCherche(query);
+    retires = sansGuillemets ? guillemetsRetires("Drive", title) : "";
+    empty = [
+      rechercheDUnSeulTenant("Drive", title),
+      "No matching file or folder was visible in this search.",
+    ]
+      .filter(Boolean)
+      .join(" ");
     if (top) {
       listing.query.title = title;
       scope =
@@ -858,10 +878,11 @@ async function listAnswer(
   }
   const origin = laSuiteDriveFor(environment)?.driveOrigin ?? "";
   const visible = batch.items.slice(offset);
+  const head = [retires, scope].filter(Boolean).join(" ");
   const { lines, fileIds, folderIds, consumed } = itemLines(
     origin,
     visible,
-    MAX_RESULT_CHARS - scope.length - 2,
+    MAX_RESULT_CHARS - head.length - 2,
   );
   const omitted =
     lines.length !== consumed ||
@@ -869,7 +890,7 @@ async function listAnswer(
   const end = offset + consumed;
   const result = asResult(
     [
-      scope,
+      head,
       lines.join("\n") ||
         (omitted ? "No accessible item was shown on this page." : empty),
     ]
@@ -1472,12 +1493,13 @@ async function appeler(
       )
         return { ...sheetStartRefusal(inline), identifiers };
       // Escouade (#1547) : de même, un caractère de départ sur un fichier qui ne se dit pas document
-      // ni présentation (texte, PDF, classeur).
+      // ni présentation. Escouade (#1747) : ni PDF (un texte, un classeur).
       if (
         askedText.start !== undefined &&
+        !pdf &&
         !(office && claimsToBeOfficeText(mimeType, name))
       )
-        return { ...textStartRefusal(inline), identifiers };
+        return { ...textOrPdfStartRefusal(inline), identifiers };
       if (
         !pdf &&
         !office &&
@@ -1489,7 +1511,16 @@ async function appeler(
           identifiers,
         };
       }
-      if (!pdf && !office && !textUnderExcelType && !isTextual(mimeType)) {
+      // Escouade (#1748) : un SRT typé `application/x-subrip` se lit comme un texte. Son contenu
+      // décide ensuite, comme pour tout texte (`readLines`).
+      const srt = mediaTypeOf(mimeType) === SRT_MIME;
+      if (
+        !pdf &&
+        !office &&
+        !textUnderExcelType &&
+        !srt &&
+        !isTextual(mimeType)
+      ) {
         return {
           ...refusal(
             `${header}\n\nThis is a ${shownType || "binary"} file, which this connector cannot read as text. Give the person its link.`,
@@ -1603,8 +1634,14 @@ async function appeler(
       }
       if (bytes === null)
         return { ...refusal(pdfFileRefusal("too-large", inline)), identifiers };
+      /*
+       * Escouade (#1747) : comme Microsoft 365 depuis #1746, le PDF se lit toujours avec la limite
+       * d'une pièce jointe, et la part de l'appel y est découpée à partir de `startCharacter`
+       * (`pdfPartResult`) : la note, hors de l'enveloppe, dit d'où reprendre. Avant, il se lisait
+       * avec la limite d'un appel, et sa suite ne se lisait pas.
+       */
       const extracted = await extractPdfText(bytes, {
-        maxCharacters: PDF_RESULT_CHARACTERS,
+        maxCharacters: MAX_EXTRACTED_CHARACTERS,
         reader: connection.actorId,
       });
       if (!extracted.ok)
@@ -1612,14 +1649,13 @@ async function appeler(
           ...refusal(pdfFileRefusal(extracted.reason, inline)),
           identifiers,
         };
-      const { text: pdfText, pages, truncated } = extracted.value;
-      const note = pdfCutNote(extracted.value, {
-        maxCharacters: PDF_RESULT_CHARACTERS,
-      });
+      const { pages } = extracted.value;
       return {
-        text: `${header}\n(PDF, ${pages} page${pages > 1 ? "s" : ""})\n\n${pdfText}${note ? `\n\n${note}` : ""}`,
-        isError: false,
-        truncated: truncated !== false,
+        ...pdfPartResult(extracted.value, {
+          head: `${header}\n(PDF, ${pages} page${pages > 1 ? "s" : ""})`,
+          from: askedText.start ?? 1,
+          perCall: PDF_RESULT_CHARACTERS,
+        }),
         identifiers,
       };
     }
@@ -1669,6 +1705,21 @@ async function appeler(
         identifiers,
       };
     }
+    /*
+     * Escouade (#1748) : un fichier typé `application/x-subrip` n'est lu que s'il est du texte. Un
+     * PNG ou un ZIP renommé `.srt` porte des caractères de contrôle, qu'un SRT n'a jamais, en UTF-8
+     * comme en Windows-1252 : il est refusé comme binaire, comme avant, au lieu d'être lu en
+     * charabia. La règle de l'envoi d'une pièce jointe (`NOT_IN_TEXT`), sur le texte avant
+     * `cleanText`, qui les retirerait.
+     */
+    if (mediaTypeOf(mimeType) === SRT_MIME && NOT_IN_TEXT.test(lines.text)) {
+      return {
+        ...refusal(
+          `${header}\n\nThis is a ${shownType} file, which this connector cannot read as text. Give the person its link.`,
+        ),
+        identifiers,
+      };
+    }
     const note = textLinesNote(
       lines,
       (next) =>
@@ -1682,11 +1733,15 @@ async function appeler(
      */
     const text = cleanText(lines.text);
     const shown = `${textHeader}\n\n${!note && text.trim() === "" ? emptyFile : text}`;
+    // Escouade (#1748) : un SRT ou un WebVTT dit, après la note de coupe et celle du codage, que ses
+    // repères sont des temps écoulés, comme la même transcription jointe (#1737).
+    const reperes = noteDesReperesLus(mimeType, name, text);
+    const notes = [note, reperes].filter(Boolean).join("\n");
     return {
       text: shown,
       isError: false,
       truncated: lines.more,
-      ...(note ? { note } : {}),
+      ...(notes ? { note: notes } : {}),
       identifiers,
     };
   }

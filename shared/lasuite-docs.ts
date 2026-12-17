@@ -8,9 +8,9 @@
  * fourni par Docs ne passe d'un côté à l'autre : la partie variable d'une phrase n'est jamais montrée.
  */
 
-/** Avant la carte : le parent donné n'est pas un identifiant de document. */
+/** Avant la carte : le parent n'est ni un identifiant de document, ni son lien dans ce Docs (#1749). */
 export const PARENT_INVALIDE =
-  "parentId must be the documentId of an existing document, from a search or a list. Nothing was asked or created.";
+  "parentId must be the documentId of an existing document, from a search or a list, or its link in this deployment's Docs. Nothing was asked or created.";
 
 /** Avant la carte : la personne lit le parent, mais Docs ne lui permet pas d'y créer un document. */
 export const SOUS_PARENT_INTERDIT =

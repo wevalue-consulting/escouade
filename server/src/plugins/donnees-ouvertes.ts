@@ -180,7 +180,14 @@ const filtreSchema = {
   type: "object",
   properties: {
     column: { type: "string", description: "The exact column name." },
-    op: { type: "string", enum: [...OPERATEURS] },
+    op: {
+      type: "string",
+      enum: [...OPERATEURS],
+      // Escouade (#1742) : l'API tabulaire traduit `less` et `greater` par `lte` et `gte`
+      // (`api_tabular/core/query.py`), ce que ni sa documentation ni son swagger ne disent.
+      description:
+        "`less` and `greater` include the value itself (≤, ≥): for more than or less than, use `strictly_greater` or `strictly_less` (>, <). `in` takes a list of values without commas.",
+    },
     value: {
       description:
         "The value to compare with. A list of values for `in`. Leave it out for `isnull` and `isnotnull`.",
@@ -1633,6 +1640,34 @@ async function colonnesEnTexte(
   return { texte, lignes: profil.total_lines };
 }
 
+/** Escouade (#1742) : le signe de chaque comparaison, telle que l'API tabulaire l'applique. */
+const SIGNES: Readonly<Record<string, string>> = Object.freeze({
+  less: "≤",
+  greater: "≥",
+  strictly_less: "<",
+  strictly_greater: ">",
+});
+
+/**
+ * Escouade (#1742) : la phrase qui redit les comparaisons envoyées, avec leur signe, ou rien sans
+ * comparaison. `greater` et `less` comprennent la borne (`gte`, `lte` dans l'API tabulaire) : « plus
+ * de 517 élèves » demandé par `greater` 517 retenait l'école qui en a 517. La phrase le dit, et nomme
+ * l'opérateur qui l'exclut, pour que la réponse ne dise pas « plus de » d'une borne comprise.
+ */
+function phraseDesComparaisons(lus: Filtre[]): string[] {
+  const comparaisons = lus.filter((l) => COMPARAISONS.has(l.op));
+  if (comparaisons.length === 0) return [];
+  const dites = comparaisons.map(
+    (l) => `« ${ligne(l.colonne, 120)} » ${SIGNES[l.op]} ${l.valeur ?? ""}`,
+  );
+  const comprises = comparaisons.some(
+    (l) => l.op === "less" || l.op === "greater",
+  );
+  return [
+    `Comparaisons appliquées : ${dites.join(" ; ")}.${comprises ? " less et greater comprennent la borne : la valeur elle-même est retenue. Pour « plus de » ou « moins de », strictly_greater ou strictly_less l'excluent." : ""}`,
+  ];
+}
+
 /** Escouade (#1738) : les filtres qui comparent une colonne à un nombre. */
 function comparaisonsAUnNombre(lus: Filtre[]): Filtre[] {
   return lus.filter(
@@ -1752,9 +1787,11 @@ async function lireTableau(
     lignes.length === 0
       ? [
           `Aucune ligne${lus.length ? " ne répond aux filtres" : ""}${numero > 1 ? ` à la page ${numero}` : ""} (${nombre(total)} au total).`,
+          ...phraseDesComparaisons(lus),
         ]
       : [
-          `${nombre(total)} ligne${total === 1 ? "" : "s"} ${lus.length ? "répondent aux filtres" : "au total"} ; lignes ${nombre(premier)} à ${nombre(premier + lignes.length - 1)} ci-dessous${typeof total === "number" && premier + lignes.length - 1 < total ? ` (page suivante : page=${numero + 1})` : ""}.`,
+          `${nombre(total)} ligne${total === 1 ? "" : "s"} ${lus.length ? (total === 1 ? "répond aux filtres" : "répondent aux filtres") : "au total"} ; lignes ${nombre(premier)} à ${nombre(premier + lignes.length - 1)} ci-dessous${typeof total === "number" && premier + lignes.length - 1 < total ? ` (page suivante : page=${numero + 1})` : ""}.`,
+          ...phraseDesComparaisons(lus),
           ...(tri && triEnTexte
             ? [
                 `Tri par « ${ligne(tri.colonne, 120)} » : la colonne est rangée en texte par l'API tabulaire de data.gouv.fr, ses lignes viennent dans l'ordre des caractères (« 9 » après « 10 »), pas dans l'ordre des nombres. La première n'est ni forcément la plus grande ni forcément la plus petite : ne pas la citer comme telle.`,
@@ -2122,7 +2159,10 @@ async function compterTableau(
         resource: rid,
       });
     return rendu(
-      [`${quoi[0]?.toUpperCase()}${quoi.slice(1)} : ${nombre(total)}.`],
+      [
+        `${quoi[0]?.toUpperCase()}${quoi.slice(1)} : ${nombre(total)}.`,
+        ...phraseDesComparaisons(lus),
+      ],
       source,
       { dataset: f.jeu.id, resource: rid, rows: "1" },
       lue,
@@ -2299,6 +2339,7 @@ async function compterTableau(
         seul === undefined
           ? `${quoi[0]?.toUpperCase()}${quoi.slice(1)} : aucune valeur.`
           : `${quoi[0]?.toUpperCase()}${quoi.slice(1)} : ${valeurEcrite(seul.valeur)}.`,
+        ...phraseDesComparaisons(lus),
         comment,
         ...partiel,
       ],
@@ -2311,6 +2352,7 @@ async function compterTableau(
   return rendu(
     [
       `${quoi[0]?.toUpperCase()}${quoi.slice(1)} : ${nombre(resultats.length)} groupe${resultats.length > 1 ? "s" : ""}${resultats.length > montres.length ? `, les ${montres.length} plus grands ci-dessous` : ""}.`,
+      ...phraseDesComparaisons(lus),
       comment,
       ...partiel,
       "",
@@ -2809,6 +2851,73 @@ function horodatage(): string {
   return `${HORODATAGE.format(new Date())} (heure de Paris)`;
 }
 
+const CHAMPS_DU_RESUME_MAX = 20;
+const VALEUR_DU_RESUME_MAX = 100;
+
+/** Une liste de `n` éléments, en français. */
+function listeDe(n: number): string {
+  return `une liste de ${nombre(n)} élément${n > 1 ? "s" : ""}`;
+}
+
+/**
+ * Ce qu'une réponse coupée perd, lu dans la réponse entière (#1753) : sa taille ; pour une liste,
+ * son nombre d'éléments ; pour un objet, ses champs simples de premier niveau et la taille de ses
+ * listes. Plusieurs API écrivent leur pagination à la fin (`total_results` de la recherche
+ * d'entreprises), et l'API Géo n'en a pas : sans cela, le modèle ne compte que ce qui tient ici.
+ * Rien d'autre qu'une taille pour une réponse qui n'est pas du JSON.
+ */
+function ceQuiEstCoupe(texte: string): string[] {
+  const lignes = [
+    `La réponse entière fait ${nombre(texte.length)} caractères ; moins de ${nombre(MAX_RESULT_CHARS)} tiennent ici.`,
+  ];
+  let lue: unknown;
+  try {
+    lue = JSON.parse(texte);
+  } catch {
+    return lignes;
+  }
+  if (Array.isArray(lue)) {
+    lignes.push(
+      `La réponse entière est ${listeDe(lue.length)} : ne pas compter ceux qui sont lus ici comme le tout.`,
+    );
+    return lignes;
+  }
+  if (lue === null || typeof lue !== "object") return lignes;
+  const simples: string[] = [];
+  const listes: string[] = [];
+  for (const [nom, valeur] of Object.entries(lue)) {
+    const cle = ligne(nom, 60);
+    if (!cle) continue;
+    if (Array.isArray(valeur)) {
+      if (listes.length < CHAMPS_DU_RESUME_MAX)
+        listes.push(`${cle} : ${listeDe(valeur.length)}.`);
+      continue;
+    }
+    if (
+      valeur !== null &&
+      typeof valeur !== "number" &&
+      typeof valeur !== "boolean" &&
+      typeof valeur !== "string"
+    )
+      continue;
+    // Un texte passe par le filtre de `ligne` (U+202E, U+200B, U+2028… retirés), sans être coupé.
+    const ecrite = JSON.stringify(
+      typeof valeur === "string"
+        ? (ligne(valeur, Number.MAX_SAFE_INTEGER) ?? "")
+        : valeur,
+    );
+    if (ecrite.length > VALEUR_DU_RESUME_MAX) continue;
+    if (simples.length < CHAMPS_DU_RESUME_MAX)
+      simples.push(`${cle} : ${ecrite}`);
+  }
+  if (simples.length > 0)
+    lignes.push(
+      `Ses champs de premier niveau, lus dans la réponse entière : ${simples.join(" ; ")}.`,
+    );
+  lignes.push(...listes);
+  return lignes;
+}
+
 async function appelerApi(
   hotes: HotesDonneesOuvertes,
   args: Record<string, unknown>,
@@ -2874,6 +2983,9 @@ async function appelerApi(
     texte.length > TEXTE_DU_FICHIER_MAX
       ? [
           "Elle est longue : seul son début tient ici. Demander moins, avec les paramètres de pagination ou de filtre de l'API (get_api_doc).",
+          ...ceQuiEstCoupe(texte).map((l) =>
+            cle ? sansLesCles(l, cle.entetes) : l,
+          ),
         ]
       : [];
   return rendu(

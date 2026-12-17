@@ -1,5 +1,6 @@
 import { GRIST_ADD, GRIST_UPDATE } from "@openbot/shared/grist-update";
 import { personError } from "@openbot/shared/person-messages";
+import { DEFAULT_ACTION_KIND_POLICY } from "@openbot/shared/standing-rule";
 import {
   and,
   desc,
@@ -38,6 +39,8 @@ import { auMieux, inscription } from "../trace-obligatoire";
 import { verifiedAddScope } from "./grist-add";
 import { gristModeChanged, unverifiedGristHistory } from "./grist-update";
 import {
+  ACTION_KINDS,
+  type ActionKindPolicy,
   type ApprovalAction,
   ApprovalNotFoundError,
   type ApprovalPolicyStore,
@@ -49,8 +52,11 @@ import {
   type ApprovalStore,
   type ApprovalTeamSettings,
   type ApprovalTransaction,
+  type HostCommandPolicy,
+  type LigneManquee,
   maskSecretsInText,
   offersStandingRule,
+  type RuleBehaviour,
   SERVED_LIKE_LIMIT,
   targetSubject,
 } from "./types";
@@ -817,17 +823,151 @@ export async function revokeTeamRulesWithin(
   return revoked.map(({ id }) => id);
 }
 
+/*
+ * Escouade (#909, dixième lot) : ce qu'un geste des validations ouvre ou ferme, selon la règle de
+ * #549. Un réglage, une règle ou un accord qui laisse un collègue IA agir avec moins de questions
+ * ouvre : c'est un changement, écrit avec sa ligne sur sa transaction, ou refusé (503
+ * `audit.write_failed`). Un geste qui ne fait que fermer est un geste d'arrêt : il se fait même
+ * registre en panne, sa ligne au mieux (`approval-audit-write-failed`), comptée dans la réponse
+ * (`notRecorded`). Un enregistrement qui ferme et ouvre à la fois se fait entier ou pas du tout,
+ * comme un lot de permissions (#909, premier lot).
+ */
+
+/** Du plus ouvert au plus fermé : les commandes de l'ordinateur de la personne (`HOST_RANK`). */
+const RANG_DES_COMMANDES: Record<HostCommandPolicy, number> = {
+  allow: 0,
+  ask: 1,
+  never: 2,
+};
+/** Du plus ouvert au plus fermé : ce que l'administrateur laisse faire pour une catégorie. */
+const RANG_DES_CATEGORIES: Record<ActionKindPolicy, number> = {
+  open: 0,
+  ask: 1,
+  hand_off: 2,
+};
+/**
+ * Du plus ouvert au plus fermé : ce que fait une règle (`RANK` de ./policy). « N'autoriser que ce
+ * qui est demandé » retient une action que le défaut laisserait passer : la révoquer peut ouvrir.
+ */
+const RANG_DES_REGLES: Record<RuleBehaviour, number> = {
+  allow: 0,
+  pre_approved: 1,
+  ask: 2,
+  hand_off: 3,
+};
+
+/** Des réglages d'une personne qui ouvrent : moins de vigilance, de relecture, ou de commandes demandées. */
+function preferencesOuvrent(
+  avant: ApprovalPreferences,
+  apres: ApprovalPreferences,
+): boolean {
+  return (
+    (avant.enabled && !apres.enabled) ||
+    (avant.autoReview && !apres.autoReview) ||
+    RANG_DES_COMMANDES[apres.hostCommands] <
+      RANG_DES_COMMANDES[avant.hostCommands]
+  );
+}
+
+/**
+ * Des réglages de l'équipe qui ouvrent : la relecture automatique plus imposée, le plafond des
+ * commandes relevé, une catégorie rouverte, et les règles personnelles des membres, rendues comme
+ * coupées. Rendues, leurs autorisations reprennent effet ; coupées, leurs retenues tombent aussi
+ * (« Demander », « Vous laisser la main », « Agir si c'est déjà autorisé »), que `decideLayers`
+ * (./policy) écarte avec elles. Une catégorie que l'administrateur n'a pas réglée vaut « Demander à
+ * chaque fois » (`DEFAULT_ACTION_KIND_POLICY`, #177).
+ */
+function reglagesDEquipeOuvrent(
+  avant: ApprovalTeamSettings,
+  apres: ApprovalTeamSettings,
+): boolean {
+  const rang = (settings: ApprovalTeamSettings, kind: string) =>
+    RANG_DES_CATEGORIES[
+      (settings.actionKinds as Record<string, ActionKindPolicy | undefined>)[
+        kind
+      ] ?? DEFAULT_ACTION_KIND_POLICY
+    ];
+  const categories = new Set<string>([
+    ...ACTION_KINDS,
+    ...Object.keys(avant.actionKinds),
+    ...Object.keys(apres.actionKinds),
+  ]);
+  return (
+    (avant.enforceAutoReview && !apres.enforceAutoReview) ||
+    avant.customRulesEnabled !== apres.customRulesEnabled ||
+    RANG_DES_COMMANDES[apres.hostCommandsCap] <
+      RANG_DES_COMMANDES[avant.hostCommandsCap] ||
+    [...categories].some((kind) => !(rang(apres, kind) >= rang(avant, kind)))
+  );
+}
+
+/**
+ * Une règle modifiée qui ne fait que se resserrer : les mêmes collègues IA, outils, effets et cibles,
+ * et un comportement plus fermé. Toute autre modification est un changement, même quand elle
+ * resserre aussi : comparer deux cibles demanderait de comparer leurs motifs, et une comparaison qui
+ * se tromperait laisserait passer un élargissement sans trace. Pour fermer d'un coup, révoquer une
+ * règle qui autorise est un geste d'arrêt.
+ */
+function regleResserree(
+  avant: Pick<
+    ApprovalRuleInput,
+    "botId" | "toolRef" | "effect" | "scope" | "behaviour"
+  >,
+  apres: Pick<
+    ApprovalRuleInput,
+    "botId" | "toolRef" | "effect" | "scope" | "behaviour"
+  >,
+): boolean {
+  return (
+    avant.botId === apres.botId &&
+    avant.toolRef === apres.toolRef &&
+    avant.effect === apres.effect &&
+    avant.scope === apres.scope &&
+    RANG_DES_REGLES[apres.behaviour] > RANG_DES_REGLES[avant.behaviour]
+  );
+}
+
+/**
+ * La ligne d'un geste d'arrêt des validations, après lui, au mieux (`auMieux`). Manquée, elle part au
+ * journal du serveur sans la requête, et la réponse la compte.
+ */
+async function arretInscrit(
+  audit: AuditStore,
+  event: AuditEventInput,
+): Promise<LigneManquee> {
+  return (await auMieux(audit, "approval-audit-write-failed", event))
+    ? {}
+    : { notRecorded: 1 };
+}
+
+/** La ligne stricte d'un changement des validations, sur sa transaction (`inscription`). */
+function inscrire(tx: ApprovalTransaction, event: AuditEventInput) {
+  return inscription(createAuditStore(tx as unknown as Database), () => event)(
+    tx,
+    undefined,
+  );
+}
+
 function createPolicyStore(
   database: Database,
   askBeforeChanges: boolean,
 ): ApprovalPolicyStore {
   const audit = createAuditStore(database);
-  const preferences = async (owner: string): Promise<ApprovalPreferences> => {
-    const [row] = await database
+  /*
+   * Escouade (#909, dixième lot) : lus sur la transaction du changement, la ligne verrouillée,
+   * pour comparer ce qu'il change à ce qui est en vigueur au moment où il l'écrit.
+   */
+  const preferences = async (
+    owner: string,
+    executor: Database | ApprovalTransaction = database,
+    verrou = false,
+  ): Promise<ApprovalPreferences> => {
+    const lecture = executor
       .select()
       .from(approvalPreferences)
       .where(eq(approvalPreferences.ownerUserId, owner))
       .limit(1);
+    const [row] = verrou ? await lecture.for("update") : await lecture;
     return row
       ? {
           enabled: row.enabled,
@@ -836,14 +976,18 @@ function createPolicyStore(
         }
       : defaultPreferences(askBeforeChanges);
   };
-  const teamSettings = async (): Promise<ApprovalTeamSettings> => {
+  const teamSettings = async (
+    executor: Database | ApprovalTransaction = database,
+    verrou = false,
+  ): Promise<ApprovalTeamSettings> => {
     // No team, and no screen for these: a team deployment's values are not read.
     if (currentEdition() === "personal") return { ...DEFAULT_TEAM };
-    const [row] = await database
+    const lecture = executor
       .select()
       .from(approvalTeamSettings)
       .where(eq(approvalTeamSettings.id, TEAM))
       .limit(1);
+    const [row] = verrou ? await lecture.for("update") : await lecture;
     return row
       ? {
           enforceAutoReview: row.enforceAutoReview,
@@ -854,51 +998,76 @@ function createPolicyStore(
       : { ...DEFAULT_TEAM };
   };
   return {
-    preferences,
+    preferences: (owner) => preferences(owner),
+    /*
+     * Escouade (#909, dixième lot) : relâcher la vigilance, couper la relecture automatique ou
+     * autoriser davantage de commandes ouvre, et s'écrit avec sa ligne ; ne faire que fermer est un
+     * geste d'arrêt, fait même registre en panne. Avant, la ligne s'écrivait après coup : registre
+     * en panne, la route répondait 500 pour un réglage fait.
+     */
     async setPreferences(owner, input) {
-      const next = { ...(await preferences(owner)), ...input };
-      await database
-        .insert(approvalPreferences)
-        .values({ ownerUserId: owner, ...next })
-        .onConflictDoUpdate({
-          target: approvalPreferences.ownerUserId,
-          set: next,
-        });
-      // On the trail like team settings: turning "ask before making changes" off is a governance
-      // change, and without a row nobody could say when or by whom it happened.
-      await recordAuditEvent(audit, {
-        eventType: "approval.settings_changed",
-        targetType: "approval_settings",
-        targetId: owner,
-        actorUserId: owner,
-        payload: { changed: input, settings: next, layer: "personal" },
+      const fait = await database.transaction(async (tx) => {
+        const current = await preferences(owner, tx, true);
+        const next = { ...current, ...input };
+        await tx
+          .insert(approvalPreferences)
+          .values({ ownerUserId: owner, ...next })
+          .onConflictDoUpdate({
+            target: approvalPreferences.ownerUserId,
+            set: next,
+          });
+        // On the trail like team settings: turning "ask before making changes" off is a governance
+        // change, and without a row nobody could say when or by whom it happened.
+        const event: AuditEventInput = {
+          eventType: "approval.settings_changed",
+          targetType: "approval_settings",
+          targetId: owner,
+          actorUserId: owner,
+          payload: { changed: input, settings: next, layer: "personal" },
+        };
+        const ouvre = preferencesOuvrent(current, next);
+        if (ouvre) await inscrire(tx, event);
+        return { next, event, ouvre };
       });
-      return next;
+      if (fait.ouvre) return fait.next;
+      return { ...fait.next, ...(await arretInscrit(audit, fait.event)) };
     },
-    teamSettings,
+    teamSettings: () => teamSettings(),
+    /*
+     * Escouade (#909, dixième lot) : rouvrir une catégorie, rendre ou couper les règles personnelles
+     * des membres, relever le plafond des commandes ou ne plus imposer la relecture automatique
+     * ouvre, et s'écrit avec sa ligne, avec tout ce que le même enregistrement ferme ; ne faire que
+     * fermer est un geste d'arrêt.
+     */
     async setTeamSettings(by, input) {
-      const current = await teamSettings();
-      // One kind at a time: a change to one leaves the others as the admin set them.
-      const next = {
-        ...current,
-        ...input,
-        actionKinds: { ...current.actionKinds, ...input.actionKinds },
-      };
-      await database
-        .insert(approvalTeamSettings)
-        .values({ id: TEAM, ...next, updatedBy: by })
-        .onConflictDoUpdate({
-          target: approvalTeamSettings.id,
-          set: { ...next, updatedBy: by, updatedAt: sql`now()` },
-        });
-      await recordAuditEvent(audit, {
-        eventType: "approval.settings_changed",
-        targetType: "approval_settings",
-        targetId: TEAM,
-        actorUserId: by,
-        payload: { changed: input, settings: next },
+      const fait = await database.transaction(async (tx) => {
+        const current = await teamSettings(tx, true);
+        // One kind at a time: a change to one leaves the others as the admin set them.
+        const next = {
+          ...current,
+          ...input,
+          actionKinds: { ...current.actionKinds, ...input.actionKinds },
+        };
+        await tx
+          .insert(approvalTeamSettings)
+          .values({ id: TEAM, ...next, updatedBy: by })
+          .onConflictDoUpdate({
+            target: approvalTeamSettings.id,
+            set: { ...next, updatedBy: by, updatedAt: sql`now()` },
+          });
+        const event: AuditEventInput = {
+          eventType: "approval.settings_changed",
+          targetType: "approval_settings",
+          targetId: TEAM,
+          actorUserId: by,
+          payload: { changed: input, settings: next },
+        };
+        const ouvre = reglagesDEquipeOuvrent(current, next);
+        if (ouvre) await inscrire(tx, event);
+        return { next, event, ouvre };
       });
-      return next;
+      if (fait.ouvre) return fait.next;
+      return { ...fait.next, ...(await arretInscrit(audit, fait.event)) };
     },
     async teamRules() {
       if (currentEdition() === "personal") return [];
@@ -908,42 +1077,52 @@ function createPolicyStore(
         .where(isNull(approvalTeamRules.revokedAt))
         .orderBy(desc(approvalTeamRules.createdAt));
     },
+    /*
+     * Escouade (#909, dixième lot) : poser une règle, personnelle ou d'équipe, est un changement,
+     * quel que soit ce qu'elle fait : la règle et sa ligne s'écrivent dans une même transaction, ou
+     * pas du tout. Avant, la ligne s'écrivait après la règle posée.
+     */
     async createRule(owner, input) {
-      const [row] = await database
-        .insert(approvalRules)
-        .values({ id: crypto.randomUUID(), ownerUserId: owner, ...input })
-        .returning();
-      if (!row) throw new ApprovalNotFoundError();
-      await recordAuditEvent(audit, {
-        eventType: "approval.rule_changed",
-        targetType: "approval_rule",
-        targetId: row.id,
-        actorUserId: owner,
-        payload: { change: "created", layer: "personal", rule: input },
+      return database.transaction(async (tx) => {
+        const [row] = await tx
+          .insert(approvalRules)
+          .values({ id: crypto.randomUUID(), ownerUserId: owner, ...input })
+          .returning();
+        if (!row) throw new ApprovalNotFoundError();
+        await inscrire(tx, {
+          eventType: "approval.rule_changed",
+          targetType: "approval_rule",
+          targetId: row.id,
+          actorUserId: owner,
+          payload: { change: "created", layer: "personal", rule: input },
+        });
+        return row;
       });
-      return row;
     },
     async createTeamRule(by, input) {
-      const before = await teamRuleRows(database);
-      const [row] = await database
-        .insert(approvalTeamRules)
-        .values({ id: crypto.randomUUID(), createdBy: by, ...input })
-        .returning();
-      if (!row) throw new ApprovalNotFoundError();
-      await recordAuditEvent(audit, {
-        eventType: "approval.rule_changed",
-        targetType: "approval_rule",
-        targetId: row.id,
-        actorUserId: by,
-        payload: {
-          change: "created",
-          layer: "team",
-          rule: input,
-          before,
-          after: await teamRuleRows(database),
-        },
+      return database.transaction(async (tx) => {
+        const executor = tx as unknown as Database;
+        const before = await teamRuleRows(executor);
+        const [row] = await tx
+          .insert(approvalTeamRules)
+          .values({ id: crypto.randomUUID(), createdBy: by, ...input })
+          .returning();
+        if (!row) throw new ApprovalNotFoundError();
+        await inscrire(tx, {
+          eventType: "approval.rule_changed",
+          targetType: "approval_rule",
+          targetId: row.id,
+          actorUserId: by,
+          payload: {
+            change: "created",
+            layer: "team",
+            rule: input,
+            before,
+            after: await teamRuleRows(executor),
+          },
+        });
+        return row;
       });
-      return row;
     },
     /*
      * One save, one row on the trail: the rules a description was written into are added together or
@@ -1006,7 +1185,9 @@ function createPolicyStore(
               updatedAt: sql`now()`,
             },
           });
-        await recordAuditEvent(createAuditStore(tx as unknown as Database), {
+        // Escouade (#909, dixième lot) : un refus du registre se lève en `TraceRefuseeError`, que
+        // la route répond 503 `audit.write_failed`. Avant, l'erreur brute faisait répondre 500.
+        await inscrire(tx, {
           eventType: "approval.guidance_changed",
           targetType: "approval_settings",
           targetId: TEAM,
@@ -1024,81 +1205,127 @@ function createPolicyStore(
         return after;
       });
     },
+    /*
+     * Escouade (#909, dixième lot) : modifier une règle est un changement, écrit avec sa ligne, sauf
+     * quand elle ne fait que se resserrer (`regleResserree`) : un geste d'arrêt, fait même registre
+     * en panne. Avant, la ligne s'écrivait après la règle modifiée.
+     */
     async updateRule(owner, id, input) {
-      const [row] = await database
-        .update(approvalRules)
-        .set(input)
-        .where(
-          and(
-            eq(approvalRules.ownerUserId, owner),
-            eq(approvalRules.id, id),
-            isNull(approvalRules.revokedAt),
-          ),
-        )
-        .returning();
-      if (!row) throw new ApprovalNotFoundError();
-      await recordAuditEvent(audit, {
-        eventType: "approval.rule_changed",
-        targetType: "approval_rule",
-        targetId: id,
-        actorUserId: owner,
-        payload: { change: "updated", layer: "personal", changed: input },
+      const fait = await database.transaction(async (tx) => {
+        const scope = and(
+          eq(approvalRules.ownerUserId, owner),
+          eq(approvalRules.id, id),
+          isNull(approvalRules.revokedAt),
+        );
+        const [current] = await tx
+          .select()
+          .from(approvalRules)
+          .where(scope)
+          .for("update")
+          .limit(1);
+        if (!current) throw new ApprovalNotFoundError();
+        const [row] = await tx
+          .update(approvalRules)
+          .set(input)
+          .where(scope)
+          .returning();
+        if (!row) throw new ApprovalNotFoundError();
+        const event: AuditEventInput = {
+          eventType: "approval.rule_changed",
+          targetType: "approval_rule",
+          targetId: id,
+          actorUserId: owner,
+          payload: { change: "updated", layer: "personal", changed: input },
+        };
+        const arret = regleResserree(current, row);
+        if (!arret) await inscrire(tx, event);
+        return { row, event, arret };
       });
-      return row;
+      if (!fait.arret) return fait.row;
+      return { ...fait.row, ...(await arretInscrit(audit, fait.event)) };
     },
     async updateTeamRule(by, id, input) {
-      const before = await teamRuleRows(database);
-      const [row] = await database
-        .update(approvalTeamRules)
-        .set(input)
-        .where(
-          and(
-            eq(approvalTeamRules.id, id),
-            isNull(approvalTeamRules.revokedAt),
-          ),
-        )
-        .returning();
-      if (!row) throw new ApprovalNotFoundError();
-      await recordAuditEvent(audit, {
-        eventType: "approval.rule_changed",
-        targetType: "approval_rule",
-        targetId: id,
-        actorUserId: by,
-        payload: {
-          change: "updated",
-          layer: "team",
-          changed: input,
-          before,
-          after: await teamRuleRows(database),
-        },
+      const fait = await database.transaction(async (tx) => {
+        const executor = tx as unknown as Database;
+        const scope = and(
+          eq(approvalTeamRules.id, id),
+          isNull(approvalTeamRules.revokedAt),
+        );
+        const [current] = await tx
+          .select()
+          .from(approvalTeamRules)
+          .where(scope)
+          .for("update")
+          .limit(1);
+        if (!current) throw new ApprovalNotFoundError();
+        const before = await teamRuleRows(executor);
+        const [row] = await tx
+          .update(approvalTeamRules)
+          .set(input)
+          .where(scope)
+          .returning();
+        if (!row) throw new ApprovalNotFoundError();
+        const event: AuditEventInput = {
+          eventType: "approval.rule_changed",
+          targetType: "approval_rule",
+          targetId: id,
+          actorUserId: by,
+          payload: {
+            change: "updated",
+            layer: "team",
+            changed: input,
+            before,
+            after: await teamRuleRows(executor),
+          },
+        };
+        const arret = regleResserree(current, row);
+        if (!arret) await inscrire(tx, event);
+        return { row, event, arret };
       });
-      return row;
+      if (!fait.arret) return fait.row;
+      return { ...fait.row, ...(await arretInscrit(audit, fait.event)) };
     },
+    /*
+     * Escouade (#909, dixième lot) : révoquer une règle d'équipe qui autorise est un geste d'arrêt,
+     * fait même registre en panne, sa ligne au mieux et comptée. Révoquer une règle qui demande,
+     * laisse la main ou n'autorise que ce qui est demandé lève une retenue : un changement, écrit
+     * avec sa ligne ou refusé. Avant, la ligne s'écrivait après la révocation.
+     */
     async revokeTeamRule(by, id) {
-      const before = await teamRuleRows(database);
-      const rows = await database
-        .update(approvalTeamRules)
-        .set({ revokedAt: sql`now()` })
-        .where(
-          and(
-            eq(approvalTeamRules.id, id),
-            isNull(approvalTeamRules.revokedAt),
-          ),
-        )
-        .returning({ id: approvalTeamRules.id });
-      if (!rows.length) throw new ApprovalNotFoundError();
-      await recordAuditEvent(audit, {
-        eventType: "approval.rule_changed",
-        targetType: "approval_rule",
-        targetId: id,
-        actorUserId: by,
-        payload: {
-          change: "revoked",
-          layer: "team",
-          before,
-          after: await teamRuleRows(database),
-        },
+      const fait = await database.transaction(async (tx) => {
+        const executor = tx as unknown as Database;
+        const before = await teamRuleRows(executor);
+        const [row] = await tx
+          .update(approvalTeamRules)
+          .set({ revokedAt: sql`now()` })
+          .where(
+            and(
+              eq(approvalTeamRules.id, id),
+              isNull(approvalTeamRules.revokedAt),
+            ),
+          )
+          .returning({
+            id: approvalTeamRules.id,
+            behaviour: approvalTeamRules.behaviour,
+          });
+        if (!row) throw new ApprovalNotFoundError();
+        const event: AuditEventInput = {
+          eventType: "approval.rule_changed",
+          targetType: "approval_rule",
+          targetId: id,
+          actorUserId: by,
+          payload: {
+            change: "revoked",
+            layer: "team",
+            before,
+            after: await teamRuleRows(executor),
+          },
+        };
+        const arret = row.behaviour === "allow";
+        if (!arret) await inscrire(tx, event);
+        return { event, arret };
       });
+      return fait.arret ? arretInscrit(audit, fait.event) : {};
     },
     async findEquivalent(input) {
       const [row] = await database
@@ -1162,7 +1389,15 @@ function createPolicyStore(
         });
         if (!done) continue;
         withdrawn.push(request.id);
-        await recordAuditEvent(audit, {
+        /*
+         * Escouade (#909, dixième lot) : retirer une demande n'exécute rien, c'est un geste d'arrêt.
+         * Sa ligne s'écrit au mieux, au journal seulement quand elle manque, sans compte : registre
+         * en panne, la demande reste retirée. Après un changement (la vigilance relâchée, une règle
+         * qui autorise), celui-ci a sa propre ligne ; avant, la route répondait 500 pour un
+         * changement fait. Le retrait des demandes d'un sous-agent qui rend son action n'a que
+         * celle-ci.
+         */
+        await auMieux(audit, "approval-audit-write-failed", {
           eventType: "approval.withdrawn",
           targetType: "approval",
           targetId: request.id,
@@ -1202,6 +1437,11 @@ function createPolicyStore(
         .orderBy(desc(approvalConversationGrants.createdAt))
         .limit(100);
     },
+    /*
+     * Escouade (#909, dixième lot) : retirer un accord donné pour une conversation est un geste
+     * d'arrêt, fait même registre en panne, sa ligne au mieux et comptée. Avant, la route répondait
+     * 500 pour un accord retiré.
+     */
     async revokeConversationGrant(owner, id) {
       const [row] = await database
         .update(approvalConversationGrants)
@@ -1215,7 +1455,7 @@ function createPolicyStore(
         )
         .returning();
       if (!row) throw new ApprovalNotFoundError();
-      await recordAuditEvent(audit, {
+      return arretInscrit(audit, {
         eventType: "approval.rule_changed",
         targetType: "approval_rule",
         targetId: id,

@@ -9,6 +9,7 @@ import {
   NOT_RUN_WHILE_WAITING,
 } from "@openbot/shared/approval-outcomes";
 import { personMessageText } from "@openbot/shared/person-messages";
+import { PERSON_TIME_ZONE_PROP } from "@openbot/shared/person-time-zone";
 import {
   HeadlessToolSuspension,
   OPENBOT_WAITING_METADATA,
@@ -142,6 +143,8 @@ function harness(options: {
   >[0]["continuation"];
   /** The host's own enrichment of the run's input, as the server passes it. */
   prepareRunInput?: Parameters<typeof createTurnRunner>[0]["prepareRunInput"];
+  /** Escouade (#1764) : le fuseau que l'hôte donne au tour, celui d'une routine. */
+  timeZone?: string;
 }) {
   const order: string[] = [];
   const calls = {
@@ -267,6 +270,7 @@ function harness(options: {
       threadId: THREAD_ID,
       instruction: INSTRUCTION,
       ...(options.continuation ? { continuation: options.continuation } : {}),
+      ...(options.timeZone ? { timeZone: options.timeZone } : {}),
     });
 
   return { run, agent, calls, order, builtFor };
@@ -1792,5 +1796,68 @@ describe("the CopilotKit analytics context in a resumed run's props", () => {
     // The rest passes, the turn's chain (#83) beside it.
     expect(props).toMatchObject({ kept: "yes" });
     expect(props).not.toHaveProperty(ANALYTICS_CONTEXT_PROP);
+  });
+});
+
+/*
+ * Escouade (#1764) : le fuseau que l'hôte donne au tour (celui d'une routine) arrive au collègue IA
+ * dans les `forwardedProps`, sous la clé que pose le navigateur, et une reprise garde le sien.
+ */
+describe("#1764 : the time zone the host gives a headless turn", () => {
+  const base = {
+    threadId: THREAD_ID,
+    runId: "run_new",
+    messages: [],
+    state: {},
+    tools: [],
+  };
+
+  test("reaches the Bot under the browser's key", async () => {
+    const { run, calls } = harness({ timeZone: "Europe/Paris" });
+    await run();
+    const [sent] = calls.runs;
+    if (!sent) throw new Error("The turn never ran.");
+    const props = (sent.input as unknown as { forwardedProps?: unknown })
+      .forwardedProps;
+    expect(props).toMatchObject({ [PERSON_TIME_ZONE_PROP]: "Europe/Paris" });
+  });
+
+  test("turnInput sets it beside the picked skill, and leaves the props alone without it", () => {
+    expect(
+      turnInput({ ...base, timeZone: "Europe/Paris" }).forwardedProps,
+    ).toEqual({ [PERSON_TIME_ZONE_PROP]: "Europe/Paris" });
+    expect(
+      turnInput({ ...base, timeZone: "Europe/Paris", skill: "haiku" })
+        .forwardedProps,
+    ).toEqual({
+      [PERSON_TIME_ZONE_PROP]: "Europe/Paris",
+      [PICKED_SKILL_PROP]: "haiku",
+    });
+    expect(turnInput(base).forwardedProps).toBeUndefined();
+  });
+
+  test("a resume keeps the zone its snapshot was sent with", () => {
+    const snapshot = {
+      runId: "run_old",
+      threadId: THREAD_ID,
+      toolCallId: "call_1",
+      toolName: "computer_type",
+      args: {},
+      messages: [],
+      state: {},
+      context: [],
+      forwardedProps: { [PERSON_TIME_ZONE_PROP]: "America/New_York" },
+    };
+    expect(
+      turnInput({
+        ...base,
+        timeZone: "Europe/Paris",
+        continuation: {
+          snapshot,
+          result: { content: '{"ok":true}' },
+          messageId: "approval:request_1",
+        },
+      }).forwardedProps,
+    ).toEqual({ [PERSON_TIME_ZONE_PROP]: "America/New_York" });
   });
 });

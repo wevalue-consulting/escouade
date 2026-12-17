@@ -1047,8 +1047,11 @@ export function createApprovalService(
         throw new ApprovalRefusedError(
           personError("approval.custom_rules_unavailable"),
         );
-      if (input.enabled !== undefined)
-        await store.setEnabled(ownerUserId, input.enabled);
+      /*
+       * Escouade (#909, dixième lot) : l'interrupteur s'écrit avec les autres réglages, et sa ligne,
+       * dans la transaction de `setPreferences`. Écrit à part juste avant, il restait coupé quand le
+       * registre refusait le reste.
+       */
       const saved = await store.policy.setPreferences(ownerUserId, input);
       // Requests that were only asked because of this switch would otherwise wait for ever.
       if (input.enabled === false)

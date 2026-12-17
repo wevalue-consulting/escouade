@@ -5,6 +5,7 @@ import { z } from "zod";
 import { RUN_HEADER, enTeteDecode as runNommeDe } from "../agents/chaine";
 import { type AppVariables, requireAdmin } from "../auth/guards";
 import { computerRefusal } from "../computer/gateway";
+import { refusSansTrace } from "../trace-obligatoire";
 import { ANSWER_LIMIT } from "./questions";
 import type { ApprovalService } from "./service";
 import {
@@ -109,20 +110,24 @@ export function createApprovalRoutes(
 ) {
   const routes = new Hono<{ Variables: AppVariables }>();
   routes.use("*", requireUser);
-  routes.onError((error, context) =>
-    // A body that is not JSON is the caller's mistake, as the delivery routes answer it, not a
-    // 500 carrying the parser's message.
-    error instanceof SyntaxError
-      ? context.json(invalidRequest("Supply a valid request."), 400)
-      : context.json(
-          approvalErrorBody(error),
-          error instanceof ApprovalNotFoundError
-            ? 404
-            : error instanceof ApprovalRefusedError ||
-                error instanceof z.ZodError
-              ? 400
-              : 500,
-        ),
+  routes.onError(
+    (error, context) =>
+      // Escouade (#909, dixième lot) : un changement que le registre n'a pas pu inscrire n'a pas
+      // été fait. 503 `audit.write_failed`, comme les autres routes, et plus 500.
+      refusSansTrace(context, error) ??
+      // A body that is not JSON is the caller's mistake, as the delivery routes answer it, not a
+      // 500 carrying the parser's message.
+      (error instanceof SyntaxError
+        ? context.json(invalidRequest("Supply a valid request."), 400)
+        : context.json(
+            approvalErrorBody(error),
+            error instanceof ApprovalNotFoundError
+              ? 404
+              : error instanceof ApprovalRefusedError ||
+                  error instanceof z.ZodError
+                ? 400
+                : 500,
+          )),
   );
   routes.get("/", async (context) =>
     context.json(
@@ -233,15 +238,18 @@ export function createApprovalRoutes(
       201,
     ),
   );
-  routes.patch("/rules/:id", async (context) =>
-    context.json({
-      rule: await service.updateRule(
-        context.var.actor.id,
-        context.req.param("id"),
-        ruleChange.parse(await context.req.json()),
-      ),
-    }),
-  );
+  /*
+   * Escouade (#909, dixième lot) : une règle qui ne fait que se resserrer l'est même registre en
+   * panne, et la réponse compte la ligne manquée (`notRecorded`), à côté de la règle.
+   */
+  routes.patch("/rules/:id", async (context) => {
+    const { notRecorded, ...rule } = await service.updateRule(
+      context.var.actor.id,
+      context.req.param("id"),
+      ruleChange.parse(await context.req.json()),
+    );
+    return context.json({ rule, ...(notRecorded ? { notRecorded } : {}) });
+  });
   /** Team rules and settings. Members read them as locked rows in the inbox; only admins change them. */
   routes.patch("/team", async (context) => {
     const denied = requireAdmin(context);
@@ -277,19 +285,21 @@ export function createApprovalRoutes(
   routes.patch("/team/rules/:id", async (context) => {
     const denied = requireAdmin(context);
     if (denied) return denied;
-    return context.json({
-      rule: await service.updateTeamRule(
-        context.var.actor.id,
-        context.req.param("id"),
-        ruleChange.parse(await context.req.json()),
-      ),
-    });
+    const { notRecorded, ...rule } = await service.updateTeamRule(
+      context.var.actor.id,
+      context.req.param("id"),
+      ruleChange.parse(await context.req.json()),
+    );
+    return context.json({ rule, ...(notRecorded ? { notRecorded } : {}) });
   });
   routes.delete("/team/rules/:id", async (context) => {
     const denied = requireAdmin(context);
     if (denied) return denied;
-    await service.revokeTeamRule(context.var.actor.id, context.req.param("id"));
-    return context.json({ revoked: true });
+    const fait = await service.revokeTeamRule(
+      context.var.actor.id,
+      context.req.param("id"),
+    );
+    return context.json({ revoked: true, ...fait });
   });
   routes.post("/questions/:id/respond", async (context) => {
     const input = z
@@ -347,11 +357,11 @@ export function createApprovalRoutes(
   });
   /** Turn off one "Allow for this conversation": the next such call in it asks again. */
   routes.delete("/conversation-grants/:id", async (context) => {
-    await service.revokeConversationGrant(
+    const fait = await service.revokeConversationGrant(
       context.var.actor.id,
       context.req.param("id"),
     );
-    return context.json({ revoked: true });
+    return context.json({ revoked: true, ...fait });
   });
   routes.delete("/rules/:id", async (context) => {
     await service.revoke(context.var.actor.id, context.req.param("id"));

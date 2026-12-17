@@ -97,6 +97,7 @@ const modes = createAccountModeSwitch({
     revokeTeamRule: async (_by, id) => {
       const rule = rules.find((row) => row.id === id);
       if (rule) rule.revokedAt = new Date();
+      return {};
     },
   },
 });

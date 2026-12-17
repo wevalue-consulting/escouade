@@ -1,4 +1,10 @@
-import { MAX_OFFICE_BYTES } from "@openbot/shared/attachments";
+import {
+  MAX_OFFICE_BYTES,
+  mediaTypeOf,
+  SRT_MIME,
+} from "@openbot/shared/attachments";
+import { NOT_IN_TEXT } from "../channels/attachment-mime";
+import { noteDesReperesLus } from "../channels/reperes-transcription";
 import { cutAtCodeUnits } from "../channels/text";
 import {
   type ContenuSource,
@@ -864,10 +870,14 @@ async function appeler(
       return { ...failure(officeWithoutReader(shownName)), definitive: true };
     }
 
+    // Escouade (#1761) : un SRT typé `application/x-subrip` se lit comme un texte, comme dans
+    // Fichiers depuis #1748. Son contenu décide ensuite (plus bas, `NOT_IN_TEXT`).
+    const srt = mediaTypeOf(file.mimeType ?? "") === SRT_MIME;
     if (
       !exportAs &&
       !office &&
       !textUnderExcelType &&
+      !srt &&
       !isTextual(file.mimeType)
     ) {
       return failure(
@@ -926,13 +936,29 @@ async function appeler(
         definitive: true,
       };
 
+    /*
+     * Escouade (#1761) : un fichier typé `application/x-subrip` n'est lu que s'il est du texte. Un
+     * binaire renommé `.srt` porte des caractères de contrôle, qu'un SRT n'a jamais : il est refusé
+     * comme avant, au lieu d'être lu en charabia (`NOT_IN_TEXT`, la règle de #1748).
+     */
+    if (srt && !exportAs && NOT_IN_TEXT.test(read.text))
+      return failure(
+        `${markdownLine(sansAdresse(oneLine(file.name)) || fileId)} is a ${markdownText(sansAdresse(oneLine(file.mimeType)))} file, which this connector cannot read as text. Its metadata and link are available, and somebody can open it themselves.`,
+      );
+
     const shown = `${head}\n\n${read.text}`;
     // Le nom, le texte du fichier et la cible d'un raccourci restent hors de la note de confiance.
-    const note = textLinesNote(read, (next) =>
+    const coupe = textLinesNote(read, (next) =>
       requestedId
         ? `read_file_content ${JSON.stringify({ fileId: requestedId, startLine: next })}`
         : `read_file_content avec le même fileId et startLine ${next}`,
     );
+    // Escouade (#1761) : un SRT ou un WebVTT dit que ses repères sont des temps écoulés, comme la
+    // même transcription jointe (#1737) ou lue dans Fichiers (#1748).
+    const reperes = exportAs
+      ? undefined
+      : noteDesReperesLus(file.mimeType ?? "", file.name ?? "", read.text);
+    const note = [coupe, reperes].filter(Boolean).join("\n");
     if (!note) return asResult(shown);
     return { text: shown, isError: false, truncated: read.more, note };
   }

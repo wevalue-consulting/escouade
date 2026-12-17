@@ -24,13 +24,16 @@ import {
   documentIdSegment,
   documentTitle,
   LECTURE_FERMEE_A_L_API,
+  listTools,
   MAX_DOCS_RESPONSE_CHARS,
   markdownFileName,
   readBeforeApproval,
   refusDocumentHomonyme,
   sansTitreRepete,
+  titreCherche,
   VERIFICATION_TITRE_PARTIELLE,
 } from "../src/plugins/lasuite-docs";
+import { longDocsPreview } from "../src/plugins/lasuite-docs-card";
 import { CONNECTION_UNCHANGED } from "../src/plugins/transient";
 import {
   CORPS_A_ADRESSE,
@@ -957,6 +960,156 @@ describe("créer, au nom de la personne", () => {
       );
     } finally {
       fake.setConversionUploadEnabled(true);
+    }
+  });
+});
+
+/*
+ * Escouade (#1749) : le guide fait donner au collègue IA « le lien du parent choisi », celui que Docs
+ * affiche ou qu'un courriel a porté. `read_document` le lisait depuis #1314 ; la création sous ce
+ * parent et la liste de ses sous-pages le refusaient.
+ */
+describe("#1749 · le lien d'un document, collé comme parent ou pour ses sous-pages", () => {
+  const lienDuParent = () => `${fake.docsOrigin}/docs/${ALICE_NOTE}/`;
+
+  test("la carte montre le parent lu par son lien, sous son identifiant, et la création part sous lui", async () => {
+    const args = {
+      title: "Compte rendu 1749",
+      content: "Décision : lancer le pilote.",
+      parentId: lienDuParent(),
+    };
+    const carte = await readBeforeApproval(
+      "create_document",
+      args,
+      async () => alice(),
+      ENVIRONMENT,
+    );
+    expect(carte).toMatchObject({
+      args: {
+        ...args,
+        parentId: ALICE_NOTE,
+        parentTitle: "Note de cadrage - Projet Pivot",
+      },
+    });
+    const montre = carte && "args" in carte ? carte.args : args;
+    const result = await callTool(
+      alice(),
+      "create_document",
+      montre,
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(false);
+    expect(result.text).toContain(`under: ${ALICE_NOTE}`);
+    expect(fake.created.at(-1)).toMatchObject({
+      owner: "alice",
+      parentId: ALICE_NOTE,
+      content: args.content,
+    });
+  });
+
+  test("le lien en majuscules, ou passé tel quel à la création, vise le même parent", async () => {
+    const args = {
+      title: "Relevé 1749",
+      content: "- Point",
+      parentId: `${fake.docsOrigin}/docs/${ALICE_NOTE.toUpperCase()}/`,
+    };
+    const carte = await readBeforeApproval(
+      "create_document",
+      args,
+      async () => alice(),
+      ENVIRONMENT,
+    );
+    expect(carte).toMatchObject({ args: { parentId: ALICE_NOTE } });
+    const result = await callTool(
+      alice(),
+      "create_document",
+      args,
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(false);
+    expect(fake.created.at(-1)?.parentId).toBe(ALICE_NOTE);
+  });
+
+  test("un long compte rendu sous un parent donné par son lien suit la règle de la carte entière", async () => {
+    const args = {
+      title: "Long 1749",
+      content: `${"Relevé des décisions. ".repeat(200)}Fin.`,
+      parentId: lienDuParent(),
+    };
+    expect(args.content.length).toBeGreaterThan(APPROVAL_PREVIEW_CHARS);
+    expect(longDocsPreview(args)).toBeDefined();
+    const carte = await readBeforeApproval(
+      "create_document",
+      args,
+      async () => alice(),
+      ENVIRONMENT,
+    );
+    const montre = carte && "args" in carte ? carte.args : args;
+    expect(montre.parentId).toBe(ALICE_NOTE);
+    expect(longDocsPreview(montre)).toBeDefined();
+    const result = await callTool(
+      alice(),
+      "create_document",
+      montre,
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(false);
+    expect(fake.created.at(-1)).toMatchObject({
+      parentId: ALICE_NOTE,
+      content: args.content,
+    });
+  });
+
+  test("les sous-pages se listent par le lien du document", async () => {
+    const parLien = await callTool(
+      alice(),
+      "list_child_documents",
+      { documentId: lienDuParent() },
+      ENVIRONMENT,
+    );
+    const parId = await callTool(
+      alice(),
+      "list_child_documents",
+      { documentId: ALICE_NOTE },
+      ENVIRONMENT,
+    );
+    expect(parLien.isError).toBe(false);
+    expect(parLien.text).toContain(ALICE_CHILD);
+    expect(parLien).toEqual(parId);
+  });
+
+  test("un lien vers une autre adresse ou un autre chemin est refusé, sans rien demander à Docs", async () => {
+    for (const lien of [
+      `https://docs.exemple.org/docs/${ALICE_NOTE}/`,
+      `${fake.docsOrigin}/docs/${ALICE_NOTE}/versions/`,
+      `${fake.docsOrigin}/autre/${ALICE_NOTE}/`,
+    ]) {
+      const avant = fake.requests.length;
+      const createdBefore = fake.created.length;
+      expect(
+        await readBeforeApproval(
+          "create_document",
+          { title: "Ailleurs", content: "x", parentId: lien },
+          async () => alice(),
+          ENVIRONMENT,
+        ),
+      ).toEqual({ refusal: PARENT_INVALIDE });
+      const cree = await callTool(
+        alice(),
+        "create_document",
+        { title: "Ailleurs", content: "x", parentId: lien },
+        ENVIRONMENT,
+      );
+      expect(cree.isError).toBe(true);
+      const liste = await callTool(
+        alice(),
+        "list_child_documents",
+        { documentId: lien },
+        ENVIRONMENT,
+      );
+      expect(liste.isError).toBe(true);
+      expect(fake.requests.length).toBe(avant);
+      expect(fake.created.length).toBe(createdBefore);
     }
   });
 });
@@ -2584,5 +2737,150 @@ describe("#1707 · une lecture refusée dit pourquoi", () => {
       expect(documentALaCorbeille(autre)).toBe(documentALaCorbeille(null));
       expect(documentALaCorbeille(autre)).not.toContain(" on ");
     }
+  });
+});
+
+/*
+ * Escouade (#1769) : Docs cherche par `unaccent__icontains`, la requête d'un seul tenant. Les
+ * guillemets qui entourent une requête n'y sont pas cherchés, et une recherche vide de plusieurs
+ * mots, ou avec une apostrophe, dit au modèle ce qu'elle ne prouve pas.
+ */
+describe("#1769 · une recherche entre guillemets ou de plusieurs mots", () => {
+  test("les guillemets qui entourent la requête ne sont pas cherchés, et le modèle le lit", async () => {
+    for (const query of [
+      '"Note de cadrage"',
+      "« Note de cadrage »",
+      "«Note de cadrage»",
+      "« Note de cadrage »",
+      "“Note de cadrage”",
+      "'Note de cadrage'",
+      "‘Note de cadrage’",
+      "„Note de cadrage“",
+      ' "« Note de cadrage »" ',
+    ]) {
+      const result = await callTool(
+        alice(),
+        "search_documents",
+        { query },
+        ENVIRONMENT,
+      );
+      expect({ query, isError: result.isError }).toEqual({
+        query,
+        isError: false,
+      });
+      expect({ query, ids: result.identifiers }).toEqual({
+        query,
+        ids: { documentIds: [ALICE_NOTE] },
+      });
+      expect(result.text).toContain("Note de cadrage - Projet Pivot");
+      expect(result.text).toStartWith(
+        'The quotation marks around the query were removed: Docs searched for "Note de cadrage".',
+      );
+      expect(fake.requests.at(-1)).toMatchObject({
+        path: "/external_api/v1.0/documents/",
+        query: { title: "Note de cadrage", ordering: "-updated_at" },
+      });
+    }
+  });
+
+  test("un guillemet dans la requête reste, et une requête sans guillemets n'en dit rien", async () => {
+    for (const [requete, titre, sansGuillemets] of [
+      ['Réunion "littoral"', 'Réunion "littoral"', false],
+      ['"Rapport" final', '"Rapport" final', false],
+      ["l'eau", "l'eau", false],
+      ["'Plan d'action'", "Plan d'action", true],
+      ['""', '""', false],
+      ["« »", "« »", false],
+      ['"x"', "x", true],
+    ] as const)
+      expect({ requete, lu: titreCherche(requete) }).toEqual({
+        requete,
+        lu: { titre, sansGuillemets },
+      });
+    const result = await callTool(
+      alice(),
+      "search_documents",
+      { query: "cadrage" },
+      ENVIRONMENT,
+    );
+    expect(result.identifiers).toEqual({ documentIds: [ALICE_NOTE] });
+    expect(result.text).not.toContain("quotation marks");
+  });
+
+  test("une recherche vide de plusieurs mots dit qu'elle cherche d'un seul tenant", async () => {
+    const result = await callTool(
+      alice(),
+      "search_documents",
+      { query: "cadrage Pivot" },
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(false);
+    expect(result.identifiers).toBeUndefined();
+    expect(result.text).toStartWith(
+      'No title contains "cadrage Pivot" as written: Docs looks for the query as one run of characters, so words in another order or with other words between them may not match. Search again with one distinctive word before concluding that it is absent.',
+    );
+    // Le texte d'avant reste : une sous-page peut exister.
+    expect(result.text).toContain("list_child_documents");
+    expect(result.text).not.toContain("apostrophe");
+    const mot = await callTool(
+      alice(),
+      "search_documents",
+      { query: "Pivot" },
+      ENVIRONMENT,
+    );
+    expect(mot.identifiers).toEqual({ documentIds: [ALICE_NOTE] });
+  });
+
+  test("une recherche vide avec une apostrophe dit qu'une autre apostrophe ne trouve rien", async () => {
+    const result = await callTool(
+      alice(),
+      "search_documents",
+      { query: "d’action" },
+      ENVIRONMENT,
+    );
+    expect(result.identifiers).toBeUndefined();
+    expect(result.text).toStartWith(
+      'No title contains "d’action" as written: Docs looks for the query as one run of characters, so an apostrophe typed differently (\' or ’) may not match.',
+    );
+    expect(result.text).not.toContain("another order");
+  });
+
+  test("entre guillemets et vide : la réponse dit aussi ce qui a été cherché", async () => {
+    const result = await callTool(
+      alice(),
+      "search_documents",
+      { query: "« Pivot cadrage »" },
+      ENVIRONMENT,
+    );
+    expect(result.identifiers).toBeUndefined();
+    expect(result.text).toStartWith(
+      'The quotation marks around the query were removed: Docs searched for "Pivot cadrage". No title contains "Pivot cadrage" as written:',
+    );
+  });
+
+  test("une recherche vide d'un seul mot garde sa réponse", async () => {
+    const result = await callTool(
+      alice(),
+      "search_documents",
+      { query: "introuvable" },
+      ENVIRONMENT,
+    );
+    expect(result.text).toStartWith(
+      "No title match among Docs documents the person has direct access to.",
+    );
+  });
+
+  test("la description dit au modèle comment Docs cherche", async () => {
+    const tool = (await listTools(alice())).find(
+      (candidate) => candidate.name === "search_documents",
+    );
+    expect(tool?.inputSchema).toMatchObject({
+      properties: {
+        query: {
+          description:
+            "Text that the titles must contain as written, in one run of characters, case and accents aside. One or two distinctive words find more than a whole title.",
+        },
+      },
+    });
   });
 });

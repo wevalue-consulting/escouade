@@ -12,6 +12,10 @@ import {
 } from "@openbot/shared/connect-prompt";
 import { texteDeLaPersonne } from "@openbot/shared/consultation";
 import {
+  PERSON_TIME_ZONE_PROP,
+  runTimeZone,
+} from "@openbot/shared/person-time-zone";
+import {
   ligneDesSourcesLues,
   sourcesLuesDuFil,
   sourcesLuesDuResultat,
@@ -607,6 +611,62 @@ describe("le tour du collègue consulté", () => {
     );
     expect(entrees).toHaveLength(1);
     expect(chaineDesProps(entrees[0]?.forwardedProps)).toBe(chaine);
+  });
+
+  /*
+   * Escouade (#1757) : le fuseau de la personne passe au tour consulté, et au sous-agent. Sans lui,
+   * le collègue consulté lisait la date du jour en UTC (`todayGuidance`) : entre minuit et une heure
+   * à Paris, il datait « aujourd'hui » de la veille, et lisait « 9 h » à l'heure de Londres.
+   */
+  describe("porte le fuseau de la personne", () => {
+    const contexte = (forwardedProps: Record<string, unknown>) => ({
+      runId: "run-du-chef",
+      threadId: PARENT_THREAD,
+      toolCallId: "appel-1",
+      toolName: SUBAGENT_TOOL,
+      args: {},
+      messages: [],
+      state: {},
+      context: [],
+      forwardedProps,
+    });
+
+    test("au collègue consulté comme au sous-agent", async () => {
+      const { subagents, entrees } = banc();
+      const props = { [PERSON_TIME_ZONE_PROP]: "Europe/Paris" };
+      await withApprovalContext(contexte(props), () =>
+        execute(subagents.toolForRun(PARENT), appel("subventions")),
+      );
+      await withApprovalContext(contexte(props), () =>
+        execute(subagents.toolForRun(PARENT), appel()),
+      );
+      expect(entrees).toHaveLength(2);
+      expect(runTimeZone(entrees[0]?.forwardedProps)).toBe("Europe/Paris");
+      expect(runTimeZone(entrees[1]?.forwardedProps)).toBe("Europe/Paris");
+    });
+
+    test("un fuseau qui n'en est pas un ne passe pas", async () => {
+      const { subagents, entrees } = banc();
+      await withApprovalContext(
+        contexte({ [PERSON_TIME_ZONE_PROP]: "+05:00" }),
+        () => execute(subagents.toolForRun(PARENT), appel("subventions")),
+      );
+      expect(entrees).toHaveLength(1);
+      expect(entrees[0]?.forwardedProps).not.toHaveProperty(
+        PERSON_TIME_ZONE_PROP,
+      );
+    });
+
+    test("sans fuseau dans le tour qui consulte, aucun n'est inventé", async () => {
+      const { subagents, entrees } = banc();
+      await withApprovalContext(contexte({}), () =>
+        execute(subagents.toolForRun(PARENT), appel("subventions")),
+      );
+      expect(entrees).toHaveLength(1);
+      expect(entrees[0]?.forwardedProps).not.toHaveProperty(
+        PERSON_TIME_ZONE_PROP,
+      );
+    });
   });
 
   test("garde la profondeur de son parent, un cran plus bas", async () => {

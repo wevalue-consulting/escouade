@@ -30,7 +30,11 @@ import {
   accesDesDestinataires,
   accesLeMoinsSur,
 } from "./lasuite-docs-acces";
-import { documentIdSegment, longDocsPreview } from "./lasuite-docs-card";
+import {
+  documentIdSegment,
+  lienDeDocument,
+  longDocsPreview,
+} from "./lasuite-docs-card";
 import {
   docsTimestampOf,
   fromPassageOf,
@@ -144,7 +148,8 @@ const TOOLS: readonly McpTool[] = Object.freeze([
       properties: {
         query: {
           type: "string",
-          description: "Words to look for in document titles.",
+          description:
+            "Text that the titles must contain as written, in one run of characters, case and accents aside. One or two distinctive words find more than a whole title.",
         },
         page: LIST_PAGE_SCHEMA,
       },
@@ -192,7 +197,8 @@ const TOOLS: readonly McpTool[] = Object.freeze([
       properties: {
         documentId: {
           type: "string",
-          description: "The parent document's id.",
+          description:
+            "The parent document's id, from a search or a list, or its link in this Docs.",
         },
         page: LIST_PAGE_SCHEMA,
       },
@@ -218,7 +224,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
         parentId: {
           type: "string",
           description:
-            "The documentId of the document to create it under. Omit only when the intended destination is the top level.",
+            "The documentId of the document to create it under, or its link in this Docs. Omit only when the intended destination is the top level.",
         },
       },
       required: ["title"],
@@ -1038,6 +1044,80 @@ function hasNextPage(body: unknown): boolean {
   );
 }
 
+/**
+ * Escouade (#1769) : pour chaque guillemet ouvrant, les fermants qui entourent avec lui toute une
+ * requête. Le français ouvre par « et ferme par », l'anglais par “ et ”, l'allemand par „ et “ ; un
+ * clavier ou un modèle met aussi des guillemets droits, ou deux fois le même guillemet courbe.
+ */
+const GUILLEMETS_FERMANTS: Readonly<Record<string, string>> = Object.freeze({
+  '"': '"',
+  "'": "'",
+  "«": "»",
+  "»": "«",
+  "“": "”",
+  "”": "”",
+  "‘": "’",
+  "’": "’",
+  "„": "“”",
+});
+
+/**
+ * Escouade (#1769) : le titre cherché dans Docs ou dans Fichiers, sans les guillemets qui entourent
+ * toute la requête. Docs et Fichiers cherchent par `unaccent__icontains` (`core/api/filters.py`,
+ * `title`) : le titre doit contenir la requête telle quelle. Un modèle met souvent un titre exact entre
+ * guillemets, que Docs cherchait alors avec ses guillemets : rien ne les contient, et la réponse disait
+ * le document introuvable. Un guillemet dans la requête (`Réunion "littoral"`) reste : seuls partent
+ * ceux qui l'entourent tout entière, et l'espace (insécable comprise) qui les sépare du texte.
+ */
+export function titreCherche(requete: string): {
+  titre: string;
+  sansGuillemets: boolean;
+} {
+  let titre = requete.trim();
+  let sansGuillemets = false;
+  for (;;) {
+    const fermants = GUILLEMETS_FERMANTS[titre.charAt(0)];
+    if (!fermants || titre.length < 3 || !fermants.includes(titre.at(-1) ?? ""))
+      break;
+    const dedans = titre.slice(1, -1).trim();
+    if (dedans === "") break;
+    titre = dedans;
+    sansGuillemets = true;
+  }
+  return { titre, sansGuillemets };
+}
+
+/** Escouade (#1769) : la phrase qui dit au modèle que les guillemets de sa requête sont partis. */
+export function guillemetsRetires(
+  service: "Docs" | "Drive",
+  titre: string,
+): string {
+  return `The quotation marks around the query were removed: ${service} searched for ${JSON.stringify(titre)}.`;
+}
+
+/**
+ * Escouade (#1769) : ce qu'une recherche vide de plusieurs mots, ou avec une apostrophe, ne prouve
+ * pas. Docs et Fichiers cherchent la requête d'un seul tenant : des mots dans un autre ordre, séparés
+ * par d'autres, ou une apostrophe droite devant un titre à apostrophe typographique (« Plan d’action »)
+ * ne trouvent rien, et le modèle concluait que le document n'existait pas. Vide pour un seul mot sans
+ * apostrophe : la réponse vide garde alors son texte.
+ */
+export function rechercheDUnSeulTenant(
+  service: "Docs" | "Drive",
+  titre: string,
+): string {
+  const raisons = [
+    ...(/\s/.test(titre)
+      ? ["words in another order or with other words between them"]
+      : []),
+    ...(/['’ʼ`]/.test(titre)
+      ? ["an apostrophe typed differently (' or ’)"]
+      : []),
+  ];
+  if (raisons.length === 0) return "";
+  return `No ${service === "Drive" ? "name" : "title"} contains ${JSON.stringify(titre)} as written: ${service} looks for the query as one run of characters, so ${raisons.join(", or ")} may not match. Search again with one distinctive word before concluding that it is absent.`;
+}
+
 type ListTool =
   | "search_documents"
   | "list_recent_documents"
@@ -1061,6 +1141,8 @@ async function listResult(
   query: Record<string, string>,
   empty: string,
   pageArgument: unknown,
+  /** Escouade (#1769) : une phrase lue avant les documents trouvés. */
+  avant = "",
 ): Promise<McpCallResult> {
   const page = listPageOf(pageArgument);
   if (page === null)
@@ -1090,6 +1172,7 @@ async function listResult(
         ? empty
         : `Page ${page} of this list has no document. Call ${tool} again without page to read it from the start.`,
     );
+  if (avant && lines.length) lines.unshift(avant, "");
   const note = sameRoomNote(meetings);
   if (note) lines.push("", note);
   const titleNote = sameTitleNote(titles);
@@ -1129,28 +1212,21 @@ async function listResult(
  * Escouade (#1314) : l'identifiant d'un document, donné tel quel ou par son lien dans le Docs de ce
  * déploiement (`<origine>/docs/<id>/`, une personne colle souvent le lien reçu par courriel). Un lien
  * vers une autre adresse n'est pas lu : rien n'est demandé à Docs pour lui. Le lien n'est jamais
- * suivi, seul l'identifiant en est tiré.
+ * suivi, seul l'identifiant en est tiré. #1749 : le parent d'une création (`parentId`) et le document
+ * dont on liste les sous-pages se donnent de même.
  */
 export function documentIdFrom(value: unknown, origin: string): string | null {
   const id = documentIdSegment(value);
-  if (id || typeof value !== "string" || origin === "") return id;
-  let url: URL;
-  try {
-    url = new URL(value.trim());
-  } catch {
-    return null;
-  }
+  if (id || origin === "") return id;
+  const lien = lienDeDocument(value);
+  if (!lien) return null;
   let docsOrigin: string;
   try {
     docsOrigin = new URL(origin).origin;
   } catch {
     return null;
   }
-  if (url.origin !== docsOrigin) return null;
-  const segments = url.pathname.split("/").filter((part) => part !== "");
-  return segments.length === 2 && segments[0] === "docs"
-    ? documentIdSegment(segments[1])
-    : null;
+  return lien.origin === docsOrigin ? lien.id : null;
 }
 
 /**
@@ -1506,8 +1582,13 @@ export async function readBeforeApproval(
       titre,
     );
   }
-  const parentId = documentIdSegment(args.parentId);
+  // #1749 : un parent donné par son lien ; la carte, l'empreinte et la création ont son identifiant.
+  const parentId = documentIdFrom(
+    args.parentId,
+    laSuiteFor(environment)?.docsOrigin ?? "",
+  );
   if (!parentId) return { refusal: PARENT_INVALIDE };
+  shown.parentId = parentId;
   // Escouade (#379) : la connexion porte l'arrêt du tour (`plugin-store/calls.ts`), qui coupe la
   // lecture du parent ; arrêté, l'appel n'est soumis à personne, et rien n'est créé.
   const ouverte = await pourLaCreation();
@@ -1667,14 +1748,24 @@ async function appeler(
   if (toolName === "search_documents") {
     const query = text(args.query)?.trim();
     if (!query) return failure("A search needs something to search for.");
+    // Escouade (#1769) : les guillemets qui entourent la requête ne sont pas cherchés.
+    const { titre, sansGuillemets } = titreCherche(query.slice(0, 200));
+    const retires = sansGuillemets ? guillemetsRetires("Docs", titre) : "";
     return await listResult(
       connection,
       environment,
       toolName,
       "/documents/",
-      { title: query.slice(0, 200), ordering: "-updated_at" },
-      "No title match among Docs documents the person has direct access to. A sub-page accessible only through its parent may still exist. If the parent is known, use list_child_documents on it. Otherwise, ask the person which parent to check. Do not recreate the document.",
+      { title: titre, ordering: "-updated_at" },
+      [
+        retires,
+        rechercheDUnSeulTenant("Docs", titre),
+        "No title match among Docs documents the person has direct access to. A sub-page accessible only through its parent may still exist. If the parent is known, use list_child_documents on it. Otherwise, ask the person which parent to check. Do not recreate the document.",
+      ]
+        .filter(Boolean)
+        .join(" "),
       args.page,
+      retires,
     );
   }
 
@@ -1691,10 +1782,13 @@ async function appeler(
   }
 
   if (toolName === "list_child_documents") {
-    const id = documentIdSegment(args.documentId);
+    const id = documentIdFrom(
+      args.documentId,
+      laSuiteFor(environment)?.docsOrigin ?? "",
+    );
     if (!id)
       return failure(
-        "list_child_documents needs the documentId that a search or a list returned.",
+        "list_child_documents needs the documentId that a search or a list returned, or the document's link in this deployment's Docs.",
       );
     return await listResult(
       connection,
@@ -1872,10 +1966,13 @@ async function appeler(
       args.parentId !== null &&
       args.parentId !== ""
     ) {
-      parentId = documentIdSegment(args.parentId);
+      parentId = documentIdFrom(
+        args.parentId,
+        laSuiteFor(environment)?.docsOrigin ?? "",
+      );
       if (!parentId)
         return failure(
-          "parentId must be the documentId of an existing document, from a search or a list.",
+          "parentId must be the documentId of an existing document, from a search or a list, or its link in this deployment's Docs.",
         );
     }
     const content = typeof args.content === "string" ? args.content : "";

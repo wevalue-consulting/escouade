@@ -467,6 +467,121 @@ describe("call_open_api : les réponses de l'API", () => {
   });
 });
 
+/**
+ * #1753 : deux réponses relevées le 16 décembre 2026 par le vrai `callTool`, réduites à leur forme.
+ * L'API Géo rend les 647 communes du Nord (`/departements/59/communes?fields=nom,code,population`)
+ * en une liste sans pagination ; la recherche d'entreprises (`/search?q=mairie&code_postal=69001`)
+ * écrit `total_results`, `page`, `per_page` et `total_pages` après ses dix résultats, à la fin de 52 536
+ * caractères.
+ */
+const COMMUNES_DU_NORD = Array.from({ length: 647 }, (_, i) => ({
+  nom: `Commune ${i + 1}`,
+  code: `59${String(i + 1).padStart(3, "0")}`,
+  population: 1_000 + i,
+}));
+
+function entrepriseDeMairie(i: number) {
+  return {
+    siren: `21690${String(i).padStart(4, "0")}`,
+    nom_complet: `MAIRIE ${i}`,
+    nombre_etablissements: 40,
+    matching_etablissements: Array.from({ length: 40 }, (_, j) => ({
+      siret: `21690${String(i).padStart(4, "0")}${String(j).padStart(5, "0")}`,
+      adresse: `${j + 1} RUE DE LA REPUBLIQUE 69001 LYON`,
+      libelle_commune: "LYON",
+    })),
+  };
+}
+
+const MAIRIES_DE_LYON_1 = {
+  results: Array.from({ length: 10 }, (_, i) => entrepriseDeMairie(i + 1)),
+  total_results: 64,
+  page: 1,
+  per_page: 10,
+  total_pages: 7,
+};
+
+describe("call_open_api : une longue réponse dit ce qui est coupé (#1753)", () => {
+  test("une liste coupée dit son nombre d'éléments : 647 communes du Nord, pas les 357 lisibles", async () => {
+    reponseApi = () => json(COMMUNES_DU_NORD);
+    const r = await appelle({ path: "/departements/59/communes" });
+    expect(r.isError).toBe(false);
+    expect(r.truncated).toBe(true);
+    expect(r.text).toContain(
+      "La réponse entière est une liste de 647 éléments",
+    );
+    expect(r.text).toContain("ne pas compter ceux qui sont lus ici");
+    expect(r.text).toContain(
+      `La réponse entière fait ${JSON.stringify(COMMUNES_DU_NORD).length.toLocaleString("fr-FR")} caractères`,
+    );
+    expect(sourcesLuesDuResultat(vendorAnswer(r)).length).toBe(1);
+  });
+
+  test("un objet coupé dit ses champs de premier niveau, même écrits à la fin, et la taille de ses listes", async () => {
+    reponseApi = () => json(MAIRIES_DE_LYON_1);
+    const r = await appelle({
+      query: { q: "mairie", code_postal: "69001" },
+    });
+    expect(r.isError).toBe(false);
+    expect(r.truncated).toBe(true);
+    expect(JSON.stringify(MAIRIES_DE_LYON_1).length).toBeGreaterThan(40_000);
+    expect(r.text).toContain(
+      "Ses champs de premier niveau, lus dans la réponse entière : total_results : 64 ; page : 1 ; per_page : 10 ; total_pages : 7.",
+    );
+    expect(r.text).toContain("results : une liste de 10 éléments.");
+    // Le résumé vient avant le texte coupé : il tient toujours.
+    expect(r.text.indexOf("total_results : 64")).toBeLessThan(
+      r.text.indexOf('{"results"'),
+    );
+  });
+
+  test("un texte de champ long ou un objet imbriqué n'entre pas dans le résumé", async () => {
+    reponseApi = () =>
+      json({
+        description: "y".repeat(300),
+        meta: { total: 3 },
+        nom: "court",
+        donnees: "x".repeat(30_000),
+      });
+    const r = await appelle();
+    expect(r.text).toContain(
+      'Ses champs de premier niveau, lus dans la réponse entière : nom : "court".',
+    );
+    expect(r.text).not.toContain("description :");
+    expect(r.text).not.toContain("meta :");
+  });
+
+  test("un texte de champ écrit en échappements perd ses caractères invisibles dans le résumé", async () => {
+    reponseApi = () =>
+      new Response(
+        `{"nom":"a\\u202eb\\u200bc\\u2028d","donnees":"${"x".repeat(30_000)}"}`,
+        { headers: { "content-type": "application/json" } },
+      );
+    const r = await appelle();
+    expect(r.text).toContain(
+      'Ses champs de premier niveau, lus dans la réponse entière : nom : "abc d".',
+    );
+    for (const invisible of [0x202e, 0x200b, 0x2028])
+      expect(r.text).not.toContain(String.fromCharCode(invisible));
+  });
+
+  test("une réponse courte, ou longue mais pas du JSON, reste sans résumé", async () => {
+    reponseApi = () => json(COMMUNES_DU_NORD.slice(0, 3));
+    const courte = await appelle();
+    expect(courte.text).not.toContain("La réponse entière");
+    reponseApi = () =>
+      new Response("a;b\n".repeat(10_000), {
+        headers: { "content-type": "text/csv" },
+      });
+    const csv = await appelle();
+    expect(csv.text).toContain("seul son début tient ici");
+    expect(csv.text).not.toContain("liste de");
+    expect(csv.text).toContain(
+      `La réponse entière fait ${(40_000).toLocaleString("fr-FR")} caractères`,
+    );
+  });
+});
+
 // --- La documentation ---------------------------------------------------------------------------
 
 const DOC = {

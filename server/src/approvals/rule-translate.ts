@@ -37,6 +37,7 @@ import {
   type ModelCompleter,
   ModelNotConfiguredError,
 } from "../routing/model";
+import { refusSansTrace } from "../trace-obligatoire";
 import { globMatches } from "./policy";
 import { backtestApprovalRules } from "./rule-backtest";
 import {
@@ -444,12 +445,16 @@ export function createApprovalRuleDraftRoutes(options: {
     if (denied) return denied;
     await next();
   };
-  // A store that refuses says why, as the rest of `/api/approvals` answers it.
-  routes.onError((error, context) =>
-    context.json(
-      approvalErrorBody(error),
-      error instanceof ApprovalRefusedError ? 400 : 500,
-    ),
+  // A store that refuses says why, as the rest of `/api/approvals` answers it. Escouade (#909,
+  // dixième lot) : des règles que le registre n'a pas pu inscrire ne sont pas posées, et la route
+  // répond 503 `audit.write_failed`, et plus 500.
+  routes.onError(
+    (error, context) =>
+      refusSansTrace(context, error) ??
+      context.json(
+        approvalErrorBody(error),
+        error instanceof ApprovalRefusedError ? 400 : 500,
+      ),
   );
 
   /** The rows a body carries, or the sentence saying why not. */

@@ -6784,6 +6784,328 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   nom écrit autrement par le collègue IA, et Fichiers créait une seconde copie au nom identique à
   l'œil. Les noms sont désormais comparés tels que la personne les lit : forme composée d'Unicode,
   blancs resserrés comme dans le nom déposé. La casse et l'extension distinguent toujours deux noms.
+- **Registre : les mots de passe des sites, le catalogue, le code de liaison d'une messagerie, la
+  réinitialisation d'un collègue IA, la prise en main de son ordinateur, les réglages et les règles
+  des validations suivent la règle de #549 ; les branchements n'entendent plus une ligne défaite**
+  (#909, septième à dixième lots). Demander une connexion à un site (`computer.sign_in_requested`),
+  enregistrer un identifiant (`password.saved`) ou donner un accord de connexion
+  (`password.grant_added`) s'écrivent avec leur ligne ou pas du tout : registre en panne, la route
+  répond `503`, une demande par accord rend sa réservation sans rien taper, et après une connexion
+  faite la réponse dit que la personne est connectée mais que l'identifiant ou l'accord n'est pas
+  enregistré (le formulaire ne l'affiche pas encore). Retirer un accord, supprimer un identifiant et
+  annuler une demande (le tour du collègue IA reprend) se font même registre en panne, la ligne
+  manquée comptée dans la réponse (`notRecorded`) et au journal (`password-audit-write-failed`).
+  Suspendre un accord dont le collègue IA a changé se fait aussi quand le registre refuse cette
+  ligne, qui part au journal ; registre tout à fait en panne, la demande de connexion qui la
+  provoque n'est pas ouverte. Une connexion faite, un code demandé et un identifiant que le site
+  refuse sont des constats, au mieux. Avant, registre en panne, ces gestes répondaient une erreur
+  une fois faits. Installer une fiche du catalogue ou la mettre à jour, refusé par le registre,
+  répond `503` au lieu de `500`, et rien n'est installé ni changé, règles d'équipe de la fiche
+  comprises (`approval.rule_changed`). Supprimer un collègue IA installé par une fiche révoque ses
+  règles d'équipe même registre en panne, leur ligne au mieux (`approval-audit-write-failed`) ;
+  avant, le refus de cette ligne défaisait la suppression. Le code de liaison de Slack ou Teams se
+  dépense dans la transaction du lien : refusé par le registre, le lien n'est pas fait et le code
+  reste valable. La vérification par SMS se dépense de même, mais Twilio ne reprend pas un code déjà
+  approuvé : la personne recommence. La réinitialisation d'un collègue IA supprime les conversations
+  dans la transaction de sa ligne (`bot.reset`), qui ne compte plus que ce qui est supprimé ; une
+  conversation en lecture seule reste, sans faire échouer la réinitialisation, et les sous-fils sont
+  purgés après. Les branchements du registre (le collecteur OpenTelemetry, l'enregistrement des
+  actions) n'entendent une ligne écrite dans une transaction qu'une fois celle-ci validée : avant,
+  ils recevaient aussi les lignes défaites avec leur changement. Une lecture de données d'un
+  composant qui échoue (`component.function_failed`) ne garde plus au registre le texte de l'erreur,
+  qui pouvait citer une valeur de la requête, mais sa classe et son code SQLSTATE. Publier au Banc
+  d'essai un composant sans description répond `409` au lieu de `500`. Sur l'ordinateur d'un
+  collègue IA, prendre la main (`computer.control_taken`), la rendre (`computer.control_released`)
+  et taper le secret qu'il demande (`computer.secret_supplied`) s'écrivent avec leur ligne ou pas du
+  tout : la ligne d'abord, sur une transaction validée seulement si l'ordinateur l'a fait. Registre
+  en panne, la route répond `503` : la main n'est pas prise et le collègue IA reste arrêté sur sa
+  demande d'aide, ou la personne garde la main, ou rien n'est tapé ; avant, la main était prise ou
+  rendue, ou le secret tapé, puis la route répondait `500`. La ligne de la prise porte la raison de
+  la demande, lue sur l'ordinateur juste avant. Demander de l'aide, l'annuler et demander un secret,
+  ainsi que « Prendre la main pour terminer » une connexion à un site, sont des constats : faits
+  même registre en panne, leur ligne au mieux (`computer-audit-write-failed`) ; avant, ils
+  répondaient `500` une fois faits. Dans les validations, relâcher un réglage (couper la vigilance
+  renforcée ou la relecture automatique, laisser passer davantage de commandes de l'ordinateur,
+  rouvrir une catégorie, rendre ou couper les règles personnelles des membres), poser une règle, la
+  modifier, ou révoquer une règle d'équipe qui retient une action s'écrivent avec leur ligne ou pas
+  du tout (`approval.settings_changed`, `approval.rule_changed`) : registre en panne, la route
+  répond `503`, et un enregistrement qui ferme et ouvre à la fois n'est pas fait du tout ; avant, le
+  changement était fait puis la route répondait `500`, et l'interrupteur de la vigilance, écrit à
+  part, restait coupé. Un réglage qui ne fait que fermer, une règle seulement resserrée, une règle
+  d'équipe qui autorise révoquée et un accord donné pour une conversation retiré se font même
+  registre en panne, la ligne manquée comptée dans la réponse (`notRecorded`) et au journal
+  (`approval-audit-write-failed`) ; les demandes en attente qu'un changement retire le restent
+  aussi. Les règles d'équipe enregistrées depuis une phrase et les consignes de la relecture
+  automatique, refusées par le registre, répondent `503` au lieu de `500`.
+- **Applications connectées : une lecture en panne se redemande plus tard, une création ou un
+  dépôt peut-être fait se vérifie avant d'être redemandé, et Entra en panne n'est plus un refus**
+  (#1046) : une lecture de Docs ou de Fichiers restée sans réponse (délai dépassé, adresse
+  injoignable, réponse coupée), et le contenu d'un fichier de Fichiers qui ne se télécharge pas
+  (5xx, délai, adresse injoignable), disent désormais, comme une lecture en 5xx, que la connexion
+  n'a pas changé et qu'il faut redemander dans quelques minutes, sans reconnexion. Une création ou
+  un dépôt peut avoir abouti malgré la panne : il ne dit jamais de redemander plus tard. Une
+  création à laquelle Docs répond 5xx dit, comme une création restée sans réponse, où chercher le
+  document avant de la redemander, et la conversation la montre « Création à vérifier » ; avant,
+  elle disait « Docs refused this request (503) », et la personne lisait un échec. Une création ou
+  un dépôt déjà parti, rejoué, dont le document parent ou le dossier ne se relit plus, quelle qu'en
+  soit la cause (panne, délai, jeton refusé), renvoie à la création ou au dépôt précédent, au lieu
+  de dire que rien n'a été créé ou de recopier la panne : avant, seul un dossier retiré ou
+  inaccessible renvoyait au dépôt précédent (#1057). Une création refusée par la personne, retirée,
+  ou refusée par Docs, à tout statut, n'est jamais partie : elle garde « nothing was asked or
+  created » ; une création dont l'issue est inconnue (le serveur arrêté pendant l'envoi) compte,
+  elle, pour partie. Les lectures faites pour une écriture (avant la carte) et la copie sur
+  l'ordinateur gardent leur phrase. Un système relié par Microsoft Entra (l'échange « au nom de »
+  la personne) dont le point de jetons répond 5xx ou 429, trop lentement ou pas du tout ne se dit
+  plus « Microsoft wouldn't let Escouade reach… Try again » ni « fetch failed » : le collègue IA lit
+  que le service de connexion de Microsoft est indisponible, que la connexion de la personne n'a
+  pas changé et qu'il faut redemander dans quelques minutes, sans se reconnecter.
+- **Dictée : le trajet de l'audio et ce qui manque pour Voxtral, dans le guide** (#1064) : le
+  guide des administrateurs (« Régler la dictée ») suit la voix du micro au texte. L'enregistrement
+  reste dans l'onglet, passe par le serveur, qui le garde en mémoire le temps de l'appel, puis part
+  seul, avec le nom du modèle, à `TRANSCRIPTION_BASE_URL`. Aucun service ne prend le relais d'un
+  autre : ni le navigateur, ni une autre adresse. Il dit aussi que **Transcrire et envoyer** envoie
+  le message sans relecture. Albert ne sert pas Voxtral, mais Whisper (`whisper-large-v3`), et sa
+  documentation annonce mp3 et wav quand le navigateur enregistre en webm ou mp4 : à vérifier. Mistral
+  sert Voxtral sous la forme qu'attend l'adaptateur, essayé le 4 décembre 2026 à son adresse
+  européenne (`voxtral-mini-transcribe-3`, webm et mp4 de Chromium, wav). Il manque, pour l'utiliser,
+  une décision, une clé dédiée, une relecture du nom du modèle et un essai dans Firefox et Safari.
+  Deux tests tiennent ce que dit le guide : la réponse documentée de Mistral et celle
+  d'Albert se lisent, et `api.eu.mistral.ai` passe `MODELES_EN_UE=exige` quand `api.mistral.ai`
+  est refusée. Aucun changement de comportement.
+- Agenda du service : le collègue IA lit l'objet, le lieu et les notes d'un événement tels que
+  leur auteur les a écrits. Chaque ligne d'événement qu'il lit commence par `- ` au lieu de `\- `,
+  et un objet `Comité [budget]` n'y est plus écrit avec des barres obliques en double, qu'il
+  pouvait recopier dans sa réponse ou dans une échéance (#1632).
+- **Un texte ou une transcription en UTF-16 avec marque d'ordre se joint et se lit comme en UTF-8**
+  (#1685). Un fichier enregistré en « Unicode » par le Bloc-notes de Windows, ou en « Texte
+  Unicode » par Excel, était refusé à l'envoi : un `.txt` comme « un type de fichier qu'Escouade ne
+  sait pas lire », un `.srt` ou un `.vtt` comme une transcription illisible. Un fichier qui commence
+  par la marque d'ordre de l'UTF-16 (`FF FE` ou `FE FF`) se lit maintenant dans ce codage, par une
+  seule règle (`shared/codage-texte.ts`) : à l'envoi, au tour, dans **Relire** et à la lecture d'un
+  fichier de OneDrive, SharePoint, Fichiers ou Google Drive. Derrière la marque, les octets doivent
+  encore être un texte : décodage exact, ni caractère de contrôle, ni caractère non attribué ou
+  d'usage privé, au moins un blanc. Un UTF-16 sans marque d'ordre reste refusé. Huit mutants de
+  plus, tués.
+- Paramètres : dans la fenêtre **Votre nom**, **Enregistrer le nom** reste actif quand le champ est
+  vide. Un envoi sans nom n'appelle pas le serveur : « Écrivez votre nom. » s'affiche sous le champ,
+  lié à lui, le champ passe invalide et reprend le focus. Même mécanique que l'étape du nom de
+  l'accueil (#1686), désormais partagée par les deux formulaires (#1689).
+- Validations : une carte laissée en attente reste dans le fil et sur la page Validations quand la
+  personne revient, même après cent autres demandes ouvertes ailleurs. La boîte ne rendait que les
+  cent dernières demandes : la carte disparaissait, et le tour restait suspendu sans que personne
+  puisse répondre (#1692).
+- **Outils du serveur : le modèle reçoit la description de chaque paramètre, et ses bornes**
+  (#1704) : un collègue IA intégré recevait les outils du serveur (intégrés, Routines,
+  applications) sans la description d'aucun de leurs paramètres. Le titre d'une routine ne disait
+  plus « never make one up », ni le début d'une période de l'agenda son format ISO 8601 avec
+  décalage. Seuls les outils du navigateur gardaient les leurs. Cause : le SDK d'IA du runtime
+  convertissait les schémas zod 4 du produit avec sa propre copie de zod (3.25), qui ne lit pas
+  les descriptions de zod 4 ; les bornes (`maxLength`, `minimum`…) tombaient aussi. Chaque schéma
+  est désormais écrit par le zod qui l'a créé, comme pour les harnais distants. La validation des
+  arguments ne change pas : un appel invalide est refusé avant toute exécution, comme avant.
+  Ce qu'un exploitant doit savoir :
+  - **aucune dépendance ne change** : ni `bun.lock`, ni l'image ;
+  - **chaque appel au modèle grandit** : sur la première requête de l'Assistant général (61
+    outils, paquet service public), les outils passent de 54 919 à 60 530 caractères, et les
+    jetons d'entrée mesurés chez Mistral UE de 16 870 à 18 537 sur GLM 5.4 (+1 667, +9,9 %) et de
+    17 756 à 19 604 sur Mistral Small (+1 848, +10,4 %). Environ deux tiers viennent des 48
+    descriptions, le reste des bornes, dont les deux expressions régulières de date de
+    `schedule_follow_up` et `save_observed_memory` (environ 440 jetons). Un fournisseur qui garde
+    en cache le début de la requête relit ces outils, qui ne changent pas d'un appel à l'autre ;
+  - **Mistral UE accepte le nouveau corps** sur GLM 5.4 et Mistral Small, avec ses mots-clés
+    nouveaux (`format: date-time`, `integer`, `minimum`, `maximum`). La mesure en bras
+    appariés ne montre pas de hausse du raisonnement de GLM 5.4 : médiane de 450 jetons, contre
+    566 sans les descriptions, sur 30 paires d'appels, sans arrêt au plafond (#1723).
+- **Microsoft 365 : un brouillon ou une invitation dont la réponse s'est perdue n'est plus refait
+  sans vérifier** (#1706) : quand Graph coupe la connexion après avoir reçu la requête, ne répond
+  pas à temps ou répond 5xx, `create_draft` (nouveau message ou réponse) et `create_event` disent
+  au collègue IA que le brouillon est peut-être enregistré, ou l'événement peut-être créé et
+  l'invitation peut-être partie, et quoi vérifier avant de recommencer. Avant, il lisait « could
+  not be reached » ou « refused this request (504) », et recommençait : un second brouillon, ou
+  une seconde invitation reçue par les invités. Un refus 4xx (429 compris) et les lectures gardent
+  leur phrase.
+- **Docs : une lecture refusée dit si le document est à la corbeille ou si l'instance ferme la
+  lecture** (#1707) : quand Docs refuse (403) le texte d'un document, le collègue IA lit le
+  document lui-même (`GET documents/{id}/`, ouverte par défaut dans `EXTERNAL_API`) avec le compte
+  de la personne. À la corbeille de Docs, il dit à la personne de le restaurer dans Docs, avec la
+  date de suppression, sans en chercher de copie ni le recréer. Ouvert à la personne, il dit que
+  l'instance n'ouvre pas `formatted_content` à son API externe, ce que seul l'administrateur de
+  Docs change. Avant, ces deux cas lisaient la même phrase à deux causes (« Either the person
+  cannot do this on this document, or the Docs instance does not open this action… »). Un document
+  que la personne n'ouvre pas garde cette phrase. Le faux Docs des tests suit Docs v6.1.1 pour la
+  corbeille et pour `formatted_content` fermée.
+- **Outlook : un invité écrit deux fois n'est plus montré, invité ni compté deux fois** (#1710) :
+  une invitation `create_event` dont la même adresse revient, avec d'autres majuscules ou des
+  espaces autour, ne garde cette adresse qu'une fois, sous sa première graphie, avant la carte de
+  validation : la carte, la règle et la requête à Graph voient la même liste, et le résultat compte
+  les personnes réellement invitées. Avant, la carte montrait la personne deux fois, Graph la
+  recevait deux fois, et le résultat disait « Outlook sent the invitation to 3 people » pour deux
+  personnes. L'agenda CalDAV de La Suite gardait déjà chaque invité une fois.
+- **Pièce jointe : retirer une pièce au clavier garde le focus dans la zone de saisie** (#1712) :
+  le bouton « Retirer » d'une pièce, activé au clavier, faisait retomber le focus en haut de la
+  page, et la personne devait repartir de là. Le focus passe désormais au bouton « Retirer » de la
+  pièce suivante, à défaut de la précédente, et à la zone de saisie quand c'était la dernière. Un
+  clic qui ne donne pas le focus au bouton ne le déplace pas.
+- Messagerie : un courriel dont la date est illisible (par exemple `14/12/2026 10h00`) se lit
+  « sans date » dans `read_mail` et `summarize_mail`, comme dans `search_mail`. mailparser lui donnait
+  l'heure de la lecture : le collègue IA le disait reçu aujourd'hui et le plaçait en tête d'un fil
+  (#1713).
+- Messagerie : `read_mail` dit à quel courriel une réponse répond (`In-Reply-To`, et les cinq
+  dernières `References`), et, si ce courriel est dans le même dossier, son uid, sa date, son
+  expéditeur et son objet. De deux courriels au même objet, le collègue IA cite celui que la réponse
+  vise. Les identifiants, écrits par l'expéditeur, restent sur une ligne, bornés et échappés
+  (#1714).
+- **Un document Word « marqué comme final » ne passe plus pour modifiable** (#1719). Word écrit
+  **Marquer comme final** dans les propriétés personnalisées du paquet (`_MarkAsFinal`,
+  `docProps/custom.xml`), pas dans les paramètres que lisait la vérification de #1077 : un tel
+  document se lisait sans restriction, sa copie modifiée était permise et l'inventaire d'un lot le
+  mettait « à traiter ». Le lecteur lit maintenant cette propriété, sous les mêmes bornes que le
+  reste du document : vraie, c'est une restriction active, dite au modèle (« son auteur l'a marqué
+  comme final ») et au bilan, qui suspend la copie modifiée et écarte le document du lot. Des
+  propriétés annoncées mais absentes, en double, abîmées ou d'un autre espace de noms, une valeur
+  hors de la norme, ou des propriétés que rien ne relie qui portent la marque, laissent un doute,
+  jamais « aucune restriction ». Seul le nom exact `_MarkAsFinal` est reconnu. Huit mutants de plus,
+  tués.
+- **Données ouvertes : la recherche dit la période des données de chaque jeu, pas seulement la
+  date de sa fiche** (#1720). `search_datasets` ajoute à chaque jeu la période que couvrent ses
+  données, lue dans sa fiche (« données : 31 décembre 2018 », « données : 1 janvier 2024 – 31
+  janvier 2024 », ou « période des données non précisée »), et écrit « fiche mise à jour le » au
+  lieu de « mis à jour le ». L'en-tête et la description de l'outil disent que cette date est celle
+  de la fiche sur data.gouv.fr, pas celle des données. Avant, la recherche « population légale »
+  rendait en tête les populations de 2008 à 2018 de Grand Poitiers, « mis à jour le 16 décembre
+  2026 » parce qu'un fichier de documentation avait été touché la veille, sans rien qui dise que
+  ces chiffres avaient huit ans. La référence (« Source : ») et la mention « Lu à la source » ne
+  changent pas.
+- **Données ouvertes : le format d'un fichier se dit par son nom usuel, plus par un type MIME
+  coupé** (#1721). Quand data.gouv.fr écrit le format d'un fichier en type MIME
+  (`vnd.openxmlformats-officedocument.spreadsheetml.sheet`), `get_dataset`, le refus de
+  `query_table` et `read_file` disent xlsx, docx, pptx, xls, doc, ppt, ods, odt ou odp. Un format
+  inconnu se montre en entier, nettoyé et borné à 100 caractères. Avant, le format était coupé à 20
+  caractères : « vnd.openxmlformats-o… » valait pour un classeur comme pour un document Word, et
+  « www:link-1.0-http--l… » pour deux formats différents de la BD Topage®. `read_file` lit aussi
+  un classeur hébergé dont la fiche ne donne que ce type MIME, au lieu de n'en lister que les
+  parties comme une archive ZIP.
+- Microsoft 365 : un refus pour trop de demandes (429) de Graph ou de SharePoint dit au collègue IA
+  combien attendre, d'après l'en-tête `Retry-After` (secondes ou date HTTP, une heure au plus), et
+  environ une minute sans délai lisible. La phrase de Graph n'y est plus recopiée, et la ligne du
+  registre garde le délai. `delaiAnnonce`, partagé avec les données ouvertes, ne lit plus `-5` ni
+  `1.5` comme une date (#1726).
+- **Données ouvertes : la fiche d'un jeu dit l'accès restreint, la période comme la recherche, et
+  qu'un fichier de plus de 2 Mo ne se lit pas** (#1727). `get_dataset` signale un jeu à accès
+  restreint (224 jeux du catalogue), avec son motif, qui peut demander l'accès et l'adresse de la
+  demande quand la fiche la donne : avant, il le présentait comme un jeu ouvert. Une période ouverte
+  s'écrit « depuis le 1 janvier 2016 », comme dans `search_datasets`, et plus « 1 janvier 2016 – ? » ;
+  un jour de la période ne se lit que sous la forme `AAAA-MM-JJ`, et un jour qui n'existe pas
+  (« 2018-02-30 ») est écarté au lieu de devenir le 2 mars. Un fichier hébergé de plus de 2 Mo qui
+  n'est pas un tableau est dit illisible ici, au lieu de « se lit par read_file s'il fait 2 Mo au
+  plus » ; un tableau garde l'API tabulaire quelle que soit sa taille.
+- Docs et Fichiers : un refus pour trop de demandes (429) dit au collègue IA combien attendre,
+  d'après l'en-tête `Retry-After` (secondes ou date HTTP, une heure au plus), et environ une minute
+  sans délai lisible, au lieu de « Try again in a moment ». Rien de la réponse n'y est recopié, la
+  ligne du registre garde le délai. Une création refusée ainsi n'a rien créé ; un dépôt refusé à sa
+  dernière étape reste à vérifier, comme avant (#1731).
+- **Données ouvertes : la fiche d'un jeu restreint cite les publics admis sous conditions** (#1733).
+  `get_dataset` ne citait que les publics admis d'un jeu à accès restreint : un public « sous
+  conditions » était tu. Sur les 224 jeux restreints de data.gouv.fr, 8 n'en citaient qu'une partie,
+  et 7 aucun, alors que chacun pouvait demander l'accès. La fiche ajoute la ligne « Accès sous
+  conditions pour : … », à part de « Accès possible pour : … ». Le motif « cours de la justice »
+  (INSPIRE 13.1.c) est dit lui aussi, au lieu d'être omis.
+- Agenda CalDAV : une série datée dans un fuseau nommé sans son `VTIMEZONE` lit enfin les dates
+  écrites dans une autre zone que son début. La fin par `UNTIL` en UTC, que la RFC 5545 exige,
+  garde la dernière occurrence ; une date retirée (`EXDATE`) ou ajoutée (`RDATE`) en UTC, ou dans
+  un autre fuseau, et l'origine d'une occurrence déplacée (`RECURRENCE-ID`) atteignent la bonne
+  occurrence. `list_events`, le fil et `find_free_slots` ne montrent plus une réunion retirée, ne
+  taisent plus la dernière réunion d'une série et ne proposent plus un créneau libre pendant
+  elle (#1736).
+- **Une transcription SRT ou WebVTT jointe dit au collègue IA que ses repères sont des temps
+  écoulés, pas des heures** (#1737). Le bouton **Préparer le compte rendu** demande de citer chaque
+  point « avec son repère horaire », et les consignes finissent par la date du jour ; rien ne disait
+  au modèle que `00:02:12.000` compte depuis le début de l'enregistrement. L'export Markdown de
+  Transcripts (#1490) et la transcription lue dans Docs le disaient déjà. Un SRT ou un WebVTT joint
+  reçoit maintenant une note fixe, hors de l'enveloppe des contenus non fiables, après la note de
+  coupe, celle des passages manquants et celle de l'encodage, à chaque tour, avec ou sans l'outil
+  qui relit la suite. Rien du fichier n'y entre.
+- **Données ouvertes : un montant écrit en texte n'est plus comparé ni trié lettre à lettre sans le
+  dire** (#1738). L'API tabulaire de data.gouv.fr range certaines colonnes en texte (« 10 000,00 »)
+  et les compare caractère par caractère : « plus de 50 000 € » sur les subventions de la DGS
+  retenait 8 333 € et oubliait 2 390 000 €, et 29 lignes fausses partaient citées avec leur source.
+  `query_table` et `count_table` refusent désormais `less`, `greater`, `strictly_less` et
+  `strictly_greater` à un nombre sur une telle colonne, avant tout appel des lignes, et disent ce qui
+  reste possible ; un tri sur des nombres écrits en texte dit qu'il suit l'ordre des caractères.
+- **Données ouvertes : le maximum ou le minimum d'un montant écrit en texte est celui des nombres**
+  (#1739). data.gouv.fr prenait le maximum des caractères : `count_table` donnait 91 000,00 comme la
+  plus grosse subvention de la DGS en 2025, au lieu de 2 390 000,00, cité avec sa source. Pour une
+  colonne que le profil range en texte et dont les valeurs sont des nombres, Escouade lit désormais
+  les lignes elle-même, sous ses bornes, lit les valeurs comme des nombres et le dit. Une colonne de
+  noms garde le calcul de data.gouv.fr.
+- **Données ouvertes : `greater` et `less` comprennent la borne, et le disent** (#1742). L'API
+  tabulaire de data.gouv.fr traduit `greater` par « supérieur ou égal » et `less` par « inférieur ou
+  égal », sans que sa documentation le dise : « les écoles de plus de 517 élèves » rendait l'école qui
+  en a 517. Le schéma des filtres de `query_table` et de `count_table` le dit au collègue IA, avec
+  `strictly_greater` et `strictly_less` pour exclure la borne, et chaque résultat redit ses
+  comparaisons avec leur signe (≥, ≤, >, <). Une seule ligne « répond » aux filtres, et non plus
+  « répondent ».
+- **Microsoft 365 : un long PDF de OneDrive ou SharePoint se lit en plusieurs fois** (#1746).
+  `read_file` s'arrêtait vers 19 000 caractères (six à huit pages), et rien ne permettait de lire la
+  suite. Il accepte maintenant `startCharacter` pour un PDF, comme pour un document Word depuis
+  #1547 : le PDF se lit toujours avec la limite d'une pièce jointe (120 000 caractères), la part
+  d'un appel y est découpée, sans trou ni doublon entre deux appels, et la note de coupe, hors de
+  l'enveloppe des contenus extérieurs, dit d'où reprendre (`documents/pdf-part.ts`). Fichiers fait
+  de même (#1747).
+- **Fichiers : un long PDF se lit en plusieurs fois** (#1747). `read_file` de Fichiers s'arrêtait
+  vers 19 000 caractères pour un PDF, sans moyen de lire la suite. Comme Microsoft 365 depuis
+  #1746, il accepte `startCharacter` pour un PDF : le PDF se lit jusqu'à la limite d'une pièce
+  jointe (120 000 caractères), la part d'un appel y est découpée sans trou ni doublon, et la note de
+  coupe, hors de l'enveloppe des contenus extérieurs, dit d'où reprendre
+  (`documents/pdf-part.ts`).
+- **Une transcription SRT ou WebVTT rangée dans Fichiers se lit, et dit que ses repères sont des
+  temps écoulés** (#1748). Un `.srt` que Fichiers type `application/x-subrip` était refusé par
+  `read_file` comme un fichier binaire ; il se lit maintenant comme un texte, ligne à ligne, avec
+  les mêmes gardes (codage, fichier composite refusé, lecture de la suite). Un fichier de ce type
+  qui n'est pas du texte (un PNG ou un ZIP renommé `.srt`) reste refusé comme binaire. Un `.srt` ou un `.vtt`
+  lu, sous son type ou sous `text/plain`, reçoit après la note de coupe et celle du codage une note
+  fixe : ses repères comptent depuis le début de l'enregistrement, pas depuis minuit, comme pour la
+  même transcription jointe (#1737). Rien du fichier n'y entre, et un passage lu sans ligne de
+  repères, ou un `.txt`, n'en reçoit pas.
+- **Docs : le lien d'un document se donne comme parent d'une création ou pour en lister les
+  sous-pages** (#1749). Le guide fait donner au collègue IA le lien du parent choisi ; `create_document`
+  le refusait avant la carte (« parentId must be the documentId… »), et un compte rendu de plus de
+  2 000 caractères l'était même comme « non montré en entier ». `list_child_documents` refusait
+  aussi ce lien. Comme `read_document` depuis #1314, les deux outils lisent maintenant le lien d'un
+  document du Docs de ce déploiement (`<origine>/docs/<id>/`), sans le suivre : la carte montre
+  l'identifiant qui en est tiré, et la création part sous ce parent. Un lien vers une autre adresse
+  ou un autre chemin reste refusé, sans rien demander à Docs, et se dit parent non reconnu même
+  avec un long contenu, au lieu de « non montré en entier ».
+- **Outlook : une journée entière arrive au collègue IA par ses dates, et non en heures UTC de
+  minuit à minuit** (#1752). `list_events` écrivait au modèle un événement `isAllDay` par ses deux
+  heures (`2026-12-23T00:00:00Z → 2026-12-26T00:00:00Z`), alors que Graph rend une journée entière
+  sans fuseau : la description de l'outil disant les heures en UTC, le collègue IA les convertissait
+  et lisait, à Paris, des congés « du 23 à 1 h au 26 à 1 h ». Il lit désormais
+  `2026-12-23 → 2026-12-25 (all day)`, le dernier jour compris, comme dans l'agenda CalDAV et comme
+  l'étape « Lecture de votre agenda » ; la description de l'outil le dit. Un événement daté reste en
+  heures UTC.
+- **Consultation : le collègue IA consulté travaille à la date et dans le fuseau de la personne**
+  (#1757). Le tour d'un collègue consulté, ou d'un sous-agent, reprend le fuseau horaire que le
+  navigateur a donné au tour qui le lance, vérifié de la même façon. Avant, ses consignes donnaient
+  la date du jour en UTC : entre minuit et une heure à Paris (deux heures l'été), il datait
+  « aujourd'hui » de la veille, et ses outils lisaient « 9 h » en UTC.
+- **Une transcription SRT ou WebVTT rangée dans OneDrive, SharePoint ou Google Drive se lit, et dit
+  que ses repères sont des temps écoulés** (#1761). Comme dans Fichiers depuis #1748 : un `.srt`
+  typé `application/x-subrip` n'est plus refusé comme binaire par `read_file` de Microsoft 365 ni
+  par `read_file_content` de Google Drive, et un `.srt` ou un `.vtt` lu reçoit après la note de
+  coupe la note fixe des repères (`noteDesReperesLus`). Un fichier de ce type qui n'est pas du texte
+  (un PNG renommé `.srt`) reste refusé (`NOT_IN_TEXT`).
+- **Lecture des documents : une modification suivie dans une note ou un commentaire Word n'est plus
+  lue comme acceptée** (#1766). Dans une note de bas de page, une note de fin ou un commentaire d'un
+  document Word, le texte ajouté en suivi se lisait et le texte retiré se perdait : « Ce montant est
+  plafonné à 10 000 € », avec « n' » et « pas » ajoutés et « à 10 000 € » retiré, arrivait au
+  collègue IA comme « Ce montant n'est pas plafonné », sans rien dire de la révision en attente. La
+  modification y porte maintenant sa marque (`[modification n]`) et rejoint la liste des
+  modifications suivies, avec son genre, son auteur et sa date, comme dans le corps et comme dans un
+  document OpenDocument. Seuls les commentaires et les notes que le corps cite sont lus, une fois
+  chacun : une modification d'un commentaire que rien ne rend n'est pas listée, et de deux notes de
+  même identifiant, la première est lue. Le titre de la liste dit que ni le texte, ni les
+  commentaires, ni les notes ne contiennent ce qu'elles ajoutent ou retirent.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

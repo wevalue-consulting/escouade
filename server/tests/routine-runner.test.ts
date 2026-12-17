@@ -679,3 +679,43 @@ describe("createRoutineRunner", () => {
     expect(recorded.busy).toEqual([]);
   });
 });
+
+/*
+ * Escouade (#1764) : le tour d'une routine reçoit son fuseau, celui de son heure de lancement. Sans
+ * lui, le collègue IA lisait la date du jour en UTC : entre minuit et une heure à Paris, « aujourd'hui »
+ * était la veille, et « 9 h » se lisait en UTC.
+ */
+describe("#1764 : the routine's time zone reaches its turn", () => {
+  test("a routine set in Europe/Paris runs its turn in Europe/Paris", async () => {
+    const { runner, recorded } = harness({
+      context: { ...CONTEXT, timezone: "Europe/Paris" },
+    });
+
+    await runner.run(RUN_ID);
+
+    expect(recorded.turns).toHaveLength(1);
+    expect(recorded.turns[0]?.timeZone).toBe("Europe/Paris");
+  });
+
+  test("UTC, the default of a routine set without a zone, gives the turn none", async () => {
+    const { runner, recorded } = harness({
+      context: { ...CONTEXT, timezone: "UTC" },
+    });
+
+    await runner.run(RUN_ID);
+
+    expect(recorded.turns).toHaveLength(1);
+    expect(recorded.turns[0]).not.toHaveProperty("timeZone");
+  });
+
+  test("a zone that is not one gives the turn none", async () => {
+    const { runner, recorded } = harness({
+      context: { ...CONTEXT, timezone: "+05:00" },
+    });
+
+    await runner.run(RUN_ID);
+
+    expect(recorded.turns).toHaveLength(1);
+    expect(recorded.turns[0]).not.toHaveProperty("timeZone");
+  });
+});

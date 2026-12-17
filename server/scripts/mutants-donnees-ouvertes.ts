@@ -66,6 +66,20 @@
  * sur les valeurs lues comme des nombres, et le résultat le dit (#1739) ; une colonne de noms et un
  * profil illisible gardent le calcul de data.gouv.fr, et compter ne lit pas le profil.
  *
+ * Puis les bornes des comparaisons (#1742) : le schéma des filtres dit que `less` et `greater`
+ * comprennent la borne et que les formes strictes l'excluent ; chaque résultat de query_table et de
+ * count_table redit ses comparaisons avec leur signe (≤, ≥, <, >), la borne comprise pour les seules
+ * formes larges, et rien sans comparaison ; une seule ligne « répond » aux filtres.
+ *
+ * Puis une longue réponse d'API (#1753) : call_open_api dit, avant le texte coupé, la taille de la
+ * réponse entière, le nombre d'éléments d'une liste, et pour un objet ses champs simples de premier
+ * niveau (même écrits à la fin, comme `total_results`) et la taille de ses listes ; sans texte long
+ * ni objet imbriqué ni caractère invisible, et la clé de l'exploitant masquée comme dans le texte.
+ * La clé que la réponse écrit en échappements JSON (`\uXXXX`, chiffres en minuscules ou en
+ * majuscules, ou un échappement court) est masquée dans le texte comme en clair, et jamais un texte
+ * d'une autre casse. Chaque ligne du résumé est masquée à son tour : une clé coupée par un invisible
+ * échappé n'est pas entière dans le texte, et le redevient quand le résumé retire l'invisible.
+ *
  * Puis la mention « Lu à la source » (#874, spec 29 §4) : l'écran ne lit la partie structurée qu'en
  * dernière ligne d'un résultat, collée à la fermeture de son enveloppe, seulement pour les outils de
  * l'application intégrée, et seulement pour un lien sur un site de l'application.
@@ -1275,6 +1289,190 @@ const MUTANTS: Mutant[] = [
     from: "exact sur une valeur écrite comme dans le tableau, virgule comprise (in ne prend que des valeurs sans virgule).",
     to: "exact ou in sur des valeurs écrites comme dans le tableau.",
     suites: [APPLICATION],
+  },
+  {
+    name: "le schéma ne dit pas que less et greater comprennent la borne (#1742)",
+    group: "application",
+    file: OUTILS,
+    from: '        "`less` and `greater` include the value itself (≤, ≥): for more than or less than, use `strictly_greater` or `strictly_less` (>, <). `in` takes a list of values without commas.",\n',
+    to: '        "The comparison.",\n',
+    suites: [APPLICATION],
+  },
+  {
+    name: "greater se dit > au lieu de ≥ (#1742)",
+    group: "application",
+    file: OUTILS,
+    from: '  greater: "≥",\n',
+    to: '  greater: ">",\n',
+    suites: [APPLICATION],
+  },
+  {
+    name: "less se dit < au lieu de ≤ (#1742)",
+    group: "application",
+    file: OUTILS,
+    from: '  less: "≤",\n',
+    to: '  less: "<",\n',
+    suites: [APPLICATION],
+  },
+  {
+    name: "strictly_greater dit la borne comprise (#1742)",
+    group: "application",
+    file: OUTILS,
+    from: '    (l) => l.op === "less" || l.op === "greater",\n',
+    to: "    (l) => COMPARAISONS.has(l.op),\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "less ne dit pas la borne comprise (#1742)",
+    group: "application",
+    file: OUTILS,
+    from: '    (l) => l.op === "less" || l.op === "greater",\n',
+    to: '    (l) => l.op === "greater",\n',
+    suites: [APPLICATION],
+  },
+  {
+    name: "un filtre exact se dit comme une comparaison (#1742)",
+    group: "application",
+    file: OUTILS,
+    from: "  const comparaisons = lus.filter((l) => COMPARAISONS.has(l.op));\n  if (comparaisons.length === 0) return [];\n",
+    to: "  const comparaisons = lus;\n  if (comparaisons.length === 0) return [];\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "query_table, aucune ligne : la comparaison n'est pas dite (#1742)",
+    group: "application",
+    file: OUTILS,
+    from: " au total).`,\n          ...phraseDesComparaisons(lus),\n",
+    to: " au total).`,\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "query_table, des lignes : la comparaison n'est pas dite (#1742)",
+    group: "application",
+    file: OUTILS,
+    from: "          ...phraseDesComparaisons(lus),\n          ...(tri && triEnTexte\n",
+    to: "          ...(tri && triEnTexte\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "count_table, compter : la comparaison n'est pas dite (#1742)",
+    group: "application",
+    file: OUTILS,
+    from: "        ...phraseDesComparaisons(lus),\n      ],\n",
+    to: "      ],\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "count_table, un maximum : la comparaison n'est pas dite (#1742)",
+    group: "application",
+    file: OUTILS,
+    from: "        ...phraseDesComparaisons(lus),\n        comment,\n",
+    to: "        comment,\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "count_table, par groupe : la comparaison n'est pas dite (#1742)",
+    group: "application",
+    file: OUTILS,
+    from: "      ...phraseDesComparaisons(lus),\n      comment,\n",
+    to: "      comment,\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "une seule ligne « répondent » aux filtres (#1742)",
+    group: "application",
+    file: OUTILS,
+    from: '(total === 1 ? "répond aux filtres" : "répondent aux filtres")',
+    to: '"répondent aux filtres"',
+    suites: [APPLICATION],
+  },
+  {
+    name: "une longue réponse d'API ne dit pas ce qui est coupé (#1753)",
+    group: "api",
+    file: OUTILS,
+    from: "          ...ceQuiEstCoupe(texte).map((l) =>\n            cle ? sansLesCles(l, cle.entetes) : l,\n          ),\n",
+    to: "",
+    suites: [API],
+  },
+  {
+    name: "une liste coupée ne dit pas son nombre d'éléments (#1753)",
+    group: "api",
+    file: OUTILS,
+    from: "  if (Array.isArray(lue)) {\n    lignes.push(\n",
+    to: "  if (Array.isArray(lue)) {\n    lignes.concat(\n",
+    suites: [API],
+  },
+  {
+    name: "le résumé de ce qui est coupé se lit avant le masquage, et ses lignes ne sont pas masquées (#1753)",
+    group: "api",
+    file: OUTILS,
+    from: "          ...ceQuiEstCoupe(texte).map((l) =>\n            cle ? sansLesCles(l, cle.entetes) : l,\n          ),\n",
+    to: "          ...ceQuiEstCoupe(brut),\n",
+    suites: [CLES],
+  },
+  {
+    name: "un long texte de champ entre dans le résumé de ce qui est coupé (#1753)",
+    group: "api",
+    file: OUTILS,
+    from: "    if (ecrite.length > VALEUR_DU_RESUME_MAX) continue;\n",
+    to: "",
+    suites: [API],
+  },
+  {
+    name: "un objet imbriqué entre dans le résumé de ce qui est coupé (#1753)",
+    group: "api",
+    file: OUTILS,
+    from: '      typeof valeur !== "string"\n    )\n      continue;\n',
+    to: '      typeof valeur !== "string"\n    ) {\n    }\n',
+    suites: [API],
+  },
+  {
+    name: "un texte de champ garde ses caractères invisibles dans le résumé (#1753)",
+    group: "api",
+    file: OUTILS,
+    from: '        ? (ligne(valeur, Number.MAX_SAFE_INTEGER) ?? "")\n',
+    to: "        ? valeur\n",
+    suites: [API],
+  },
+  {
+    name: "une clé renvoyée en échappements uXXXX reste en clair dans la réponse (#1753)",
+    group: "cles",
+    file: SORTIE_CLES,
+    from: "      sortie = sortie.replace(cleSousToutesSesFormes(valeur), CLE_MASQUEE);\n",
+    to: "",
+    suites: [CLES],
+  },
+  {
+    name: "une clé échappée en chiffres hexadécimaux majuscules n'est pas masquée (#1753)",
+    group: "cles",
+    file: SORTIE_CLES,
+    from: "        .map((c) => (/[a-f]/.test(c) ? ",
+    to: "        .map((c) => (/[^\\s\\S]/.test(c) ? ",
+    suites: [CLES],
+  },
+  {
+    name: "une clé écrite par un échappement court (barre, guillemet, barre inverse) n'est pas masquée (#1753)",
+    group: "cles",
+    file: SORTIE_CLES,
+    from: "    if (courte) formes.push(courte);\n",
+    to: "",
+    suites: [CLES],
+  },
+  {
+    name: "le masquage de la clé prend aussi un texte d'une autre casse (#1753)",
+    group: "cles",
+    file: SORTIE_CLES,
+    from: '  return new RegExp(motif, "g");\n',
+    to: '  return new RegExp(motif, "gi");\n',
+    suites: [CLES],
+  },
+  {
+    name: "les lignes du résumé ne sont pas masquées : une clé coupée par un invisible y sort entière (#1753)",
+    group: "api",
+    file: OUTILS,
+    from: "          ...ceQuiEstCoupe(texte).map((l) =>\n            cle ? sansLesCles(l, cle.entetes) : l,\n          ),\n",
+    to: "          ...ceQuiEstCoupe(texte),\n",
+    suites: [CLES],
   },
 ];
 
