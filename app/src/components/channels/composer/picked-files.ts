@@ -1,6 +1,7 @@
 import {
   type AttachmentKind,
   classifyAttachment,
+  estEnregistrement,
   MARKDOWN_MIME,
   MAX_ATTACHMENTS_PER_MESSAGE,
   MAX_FILE_BYTES,
@@ -15,6 +16,7 @@ import {
   transcriptMimeType,
 } from "@/lib/channels/attachments";
 import { t } from "@/lib/i18n";
+import { personMessage } from "@/lib/i18n/person-messages";
 import { newId } from "@/lib/new-id";
 import type { RejectedFile } from "./rejected-files";
 
@@ -101,6 +103,25 @@ export function screenPickedFiles(
      * right way round. The server has the bytes; this screen has a string somebody else wrote.
      */
     const unnamed = kind === "unsupported" && namesNoFormat(mediaType);
+
+    // Escouade (#1758) : un enregistrement audio ou vidéo n'est pas transcrit. La phrase est celle du
+    // catalogue, que la route d'envoi dit aussi : joindre sa transcription.
+    if (kind === "unsupported" && estEnregistrement(mediaType, file.name)) {
+      rejected.push(
+        reject(
+          file,
+          personMessage({
+            code: "attachment.recording_refused",
+            params: { name: file.name },
+          }) ??
+            t(
+              `« ${file.name} » est un enregistrement audio ou vidéo, qui ne peut pas être transcrit ici.`,
+              `'${file.name}' is an audio or video recording, which can't be transcribed here.`,
+            ),
+        ),
+      );
+      continue;
+    }
 
     // Escouade (#571) : l'ancien format binaire de Word, d'Excel ou de PowerPoint (#1407) n'est pas lu,
     // et la phrase le dit, comme celle du serveur (`attachment.office_legacy`), plutôt qu'un refus

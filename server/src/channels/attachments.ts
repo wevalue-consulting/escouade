@@ -1,6 +1,7 @@
 import {
   ACCEPTED_PDF_MIME,
   classifyAttachment,
+  estEnregistrement,
   MAX_ATTACHMENTS_PER_MESSAGE,
   MAX_EXTRACTED_CHARACTERS,
   MAX_FILE_BYTES,
@@ -1097,6 +1098,14 @@ export function createChannelAttachmentRoutes(
         return context.json(
           officeRefusalError(refused, name),
           OFFICE_REFUSAL_STATUS[refused],
+        );
+      }
+      // Escouade (#1758) : un enregistrement audio ou vidéo n'est pas transcrit ; la phrase dit de
+      // joindre sa transcription, comme la zone de saisie.
+      if (estEnregistrement(file.type, name)) {
+        return context.json(
+          personError("attachment.recording_refused", { name }),
+          415,
         );
       }
       return context.json(

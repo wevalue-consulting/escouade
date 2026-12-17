@@ -481,3 +481,41 @@ describe("un .md typé sous l'ancien nom du Markdown (#1518)", () => {
     );
   });
 });
+
+describe("un enregistrement audio ou vidéo de réunion (#1758)", () => {
+  test("est refusé en disant de joindre sa transcription, à son type comme à son nom", () => {
+    const files = [
+      file("reunion.mp3", "audio/mpeg"),
+      file("comite.m4a", "audio/x-m4a"),
+      file("visio.mp4", "video/mp4"),
+      file("dictaphone.WAV", ""),
+      file("seance.ogg", "application/octet-stream"),
+    ];
+    const result = screenPickedFiles(files, { alreadyStaged: 0 });
+    expect(result.accepted).toHaveLength(0);
+    expect(result.rejected.map((rejected) => rejected.name)).toEqual(
+      files.map((recording) => recording.name),
+    );
+    for (const rejected of result.rejected) {
+      expect(rejected.reason).toBe(
+        `'${rejected.name}' is an audio or video recording, which can't be transcribed here. Attach its transcript instead: a text file, SRT or WebVTT subtitles, or the Transcripts export.`,
+      );
+    }
+  });
+
+  test("une transcription passe toujours, et un .ts de code n'est pas un enregistrement", () => {
+    const files = [
+      file("reunion.txt", "text/plain"),
+      file("reunion.srt", "application/x-subrip"),
+      file("reunion.vtt", "text/vtt"),
+    ];
+    expect(screenPickedFiles(files, { alreadyStaged: 0 }).accepted).toEqual(
+      files,
+    );
+    const script = screenPickedFiles([file("outil.ts", "video/mp2t")], {
+      alreadyStaged: 0,
+    });
+    expect(script.rejected).toHaveLength(1);
+    expect(script.rejected[0].reason).not.toContain("recording");
+  });
+});

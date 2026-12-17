@@ -15,6 +15,7 @@ export {
   type AttachmentSource,
   attachmentUrl,
   classifyAttachment,
+  estEnregistrement,
   MARKDOWN_MIME,
   MAX_ATTACHMENTS_PER_MESSAGE,
   MAX_EXTRACTED_CHARACTERS,

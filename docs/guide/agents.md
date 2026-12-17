@@ -1122,6 +1122,14 @@ un passage horodaté suivi de son texte. Un fichier VTT commence par `WEBVTT`. V
 joindre une transcription en texte libre (`.txt`), ou [l'export Markdown de Transcripts](#retrouver-la-bonne-réunion)
 (`.md`).
 
+Escouade ne transcrit pas un enregistrement joint. Un fichier audio ou vidéo (`.mp3`, `.m4a`,
+`.wav`, `.ogg`, `.webm`, `.mp4`, la vidéo d'une réunion Visio…) est refusé dès que vous le
+choisissez, avec une phrase qui dit de joindre sa transcription à la place : un fichier texte, des
+sous-titres SRT ou WebVTT, ou l'export de Transcripts. Rien n'est envoyé à un service de
+transcription. Le refus se reconnaît au type que votre poste donne au fichier, ou à son nom
+quand il n'en donne aucun ; un fichier de code `.ts` n'en est pas un (#1758). La
+[dictée](#dicter-un-message) reste réservée à un message court, de deux minutes au plus.
+
 Le fichier part vers Escouade dès que vous le joignez. Si le réseau coupe pendant cet envoi, le
 fichier quitte le champ du message et un bandeau le dit au-dessus : « L'envoi a été coupé avant la
 fin », ou « Vous êtes hors ligne » quand votre navigateur n'a plus de réseau. Joignez-le à nouveau

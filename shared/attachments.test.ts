@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   classifyAttachment,
+  estEnregistrement,
   MAX_ATTACHMENTS_PER_MESSAGE,
   MAX_EXTRACTED_CHARACTERS,
   MAX_FILE_BYTES,
@@ -404,5 +405,26 @@ describe("l'ancien nom du type Markdown (#1518)", () => {
 
   test("classifyAttachment ne l'accepte pas : il ne se traduit qu'à l'annonce", () => {
     expect(classifyAttachment("text/x-markdown")).toBe("unsupported");
+  });
+});
+
+describe("estEnregistrement (#1758)", () => {
+  test("un type audio ou vidéo annoncé est un enregistrement, quel que soit le nom", () => {
+    expect(estEnregistrement("audio/mpeg", "reunion.mp3")).toBe(true);
+    expect(estEnregistrement("Audio/Ogg; codecs=opus", "seance")).toBe(true);
+    expect(estEnregistrement("video/mp4", "visio.mp4")).toBe(true);
+  });
+
+  test("le nom ne compte que si le poste n'a annoncé aucun format", () => {
+    expect(estEnregistrement("", "dictaphone.WAV")).toBe(true);
+    expect(estEnregistrement("application/octet-stream", "comite.m4a")).toBe(
+      true,
+    );
+    expect(estEnregistrement("application/zip", "archive.mp4")).toBe(false);
+    expect(estEnregistrement("", "notes.txt")).toBe(false);
+  });
+
+  test("un .ts de code, typé video/mp2t par le poste, n'en est pas un", () => {
+    expect(estEnregistrement("video/mp2t", "outil.ts")).toBe(false);
   });
 });
