@@ -347,11 +347,14 @@ test("l'administrateur valide vers les collègues IA choisis, sans voir la conve
   reponses["POST /api/apprentissage/admin/partages/d1/valider"] = {
     demande: { id: "d1" },
   };
+  // Escouade (#630) : une instance sans services n'a pas de service à choisir.
+  reponses["GET /api/apprentissage/admin/services"] = { services: [] };
   const page = rendre(ApprentissageAdmin);
   expect(await page.findByText("3 sur 50")).toBeDefined();
   fireEvent.click(await page.findByText("Préparer un atelier"));
   const dialogue = within(await page.findByRole("dialog"));
   expect(dialogue.queryByText("Voir la conversation d'origine")).toBeNull();
+  expect(dialogue.queryByLabelText("Service de cette compétence")).toBeNull();
   const valider = dialogue.getByRole("button", {
     name: "Valider et partager",
   });
@@ -365,6 +368,153 @@ test("l'administrateur valide vers les collègues IA choisis, sans voir la conve
         methode: "POST",
         chemin: "/api/apprentissage/admin/partages/d1/valider",
         corps: { collegues: ["bot-b"] },
+      },
+    ]),
+  );
+});
+
+// Escouade (#630) : sur une instance à services, le service de la compétence se choisit, et un
+// service choisi ne propose que les collègues IA qui le servent.
+test("l'administrateur choisit le service de la compétence, et seuls les collègues IA de ce service sont proposés", async () => {
+  reponses["GET /api/apprentissage/reglage"] = {
+    reglage: { actif: false, actifDepuis: null },
+    instance,
+  };
+  reponses["GET /api/apprentissage/admin/partages"] = {
+    demandes: [
+      {
+        id: "d3",
+        skillSlug: "ecarts",
+        titre: "Analyser les écarts",
+        resume: "",
+        consignes: "1. Compare au budget voté.",
+        alertes: [],
+        statut: "demandee",
+        motif: null,
+        createdAt: "2026-12-04T08:00:00Z",
+        decidedAt: null,
+        demandeur: { id: "u1", nom: "Alice Martin", email: "alice@exemple.fr" },
+      },
+    ],
+  };
+  reponses["GET /api/apprentissage/admin/consommation"] = {
+    consommation: {
+      jour: { analyses: 0, entree: 0, caches: 0, sortie: 0 },
+      mois: { analyses: 0, entree: 0, caches: 0, sortie: 0 },
+      plafonds: { parPersonne: 5, parInstance: 50 },
+      propositions: { faites: 0, acceptees: 0 },
+      demandesEnAttente: 1,
+    },
+  };
+  reponses["GET /api/agents"] = {
+    agents: [
+      { id: "bot-budget", name: "Budget", title: "Budget" },
+      { id: "bot-paie", name: "Paie", title: "Paie" },
+      { id: "bot-accueil", name: "Accueil", title: "Accueil" },
+    ],
+  };
+  reponses["GET /api/apprentissage/admin/services"] = {
+    services: [
+      { nom: "Finances", collegues: ["bot-accueil", "bot-budget"] },
+      { nom: "Ressources humaines", collegues: ["bot-accueil", "bot-paie"] },
+    ],
+  };
+  reponses["POST /api/apprentissage/admin/partages/d3/valider"] = {
+    demande: { id: "d3" },
+  };
+  const page = rendre(ApprentissageAdmin);
+  fireEvent.click(await page.findByText("Analyser les écarts"));
+  const dialogue = within(await page.findByRole("dialog"));
+  const valider = dialogue.getByRole("button", {
+    name: "Valider et partager",
+  });
+  const service = (await dialogue.findByLabelText(
+    "Service de cette compétence",
+  )) as HTMLSelectElement;
+  // Rien n'est choisi d'avance : cocher un collègue IA ne suffit pas.
+  expect(service.value).toBe("");
+  expect(service.required).toBe(true);
+  fireEvent.click(await dialogue.findByText("Paie"));
+  fireEvent.click(dialogue.getByText("Accueil"));
+  expect(valider.hasAttribute("disabled")).toBe(true);
+
+  // Au service des finances : Paie n'est plus proposé, ni envoyé.
+  fireEvent.change(service, { target: { value: "service:Finances" } });
+  expect(dialogue.queryByText("Paie")).toBeNull();
+  expect(dialogue.getByText("Budget")).toBeDefined();
+  expect(
+    dialogue.getByText(
+      "Seules les personnes du service Finances liront ses consignes. Seuls les collègues IA qu'elles peuvent utiliser sont proposés.",
+    ),
+  ).toBeDefined();
+  await waitFor(() => expect(valider.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(valider);
+  await waitFor(() =>
+    expect(ecritures()).toEqual([
+      {
+        methode: "POST",
+        chemin: "/api/apprentissage/admin/partages/d3/valider",
+        corps: { collegues: ["bot-accueil"], service: "Finances" },
+      },
+    ]),
+  );
+});
+
+test("une compétence commune s'envoie sans service, à tous les collègues IA cochés", async () => {
+  reponses["GET /api/apprentissage/reglage"] = {
+    reglage: { actif: false, actifDepuis: null },
+    instance,
+  };
+  reponses["GET /api/apprentissage/admin/partages"] = {
+    demandes: [
+      {
+        id: "d4",
+        skillSlug: "relances",
+        titre: "Relancer un dossier",
+        resume: "",
+        consignes: "1. Rappelle la date.",
+        alertes: [],
+        statut: "demandee",
+        motif: null,
+        createdAt: "2026-12-04T08:00:00Z",
+        decidedAt: null,
+        demandeur: null,
+      },
+    ],
+  };
+  reponses["GET /api/agents"] = {
+    agents: [{ id: "bot-paie", name: "Paie", title: "Paie" }],
+  };
+  reponses["GET /api/apprentissage/admin/services"] = {
+    services: [{ nom: "Finances", collegues: [] }],
+  };
+  reponses["POST /api/apprentissage/admin/partages/d4/valider"] = {
+    demande: { id: "d4" },
+  };
+  const page = rendre(ApprentissageAdmin);
+  fireEvent.click(await page.findByText("Relancer un dossier"));
+  const dialogue = within(await page.findByRole("dialog"));
+  const service = await dialogue.findByLabelText("Service de cette compétence");
+  // Un service sans personne qui utilise un collègue IA le dit.
+  fireEvent.change(service, { target: { value: "service:Finances" } });
+  expect(
+    dialogue.getByText(
+      "Aucune personne du service Finances ne peut utiliser de collègue IA pour l'instant.",
+    ),
+  ).toBeDefined();
+  fireEvent.change(service, { target: { value: "commune" } });
+  fireEvent.click(await dialogue.findByText("Paie"));
+  const valider = dialogue.getByRole("button", {
+    name: "Valider et partager",
+  });
+  await waitFor(() => expect(valider.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(valider);
+  await waitFor(() =>
+    expect(ecritures()).toEqual([
+      {
+        methode: "POST",
+        chemin: "/api/apprentissage/admin/partages/d4/valider",
+        corps: { collegues: ["bot-paie"], service: null },
       },
     ]),
   );

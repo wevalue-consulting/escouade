@@ -50,6 +50,8 @@ import {
   type DemandePartageAdmin,
   demandesPartageAdminQueryOptions,
   reglageApprentissageQueryOptions,
+  type ServiceDuPartage,
+  servicesPartageQueryOptions,
 } from "@/lib/apprentissage/queries";
 import { intlLocale, plural, t } from "@/lib/i18n";
 import { PRODUCT } from "@/lib/product-name";
@@ -180,12 +182,30 @@ function ValidationDialog({
   onClose: () => void;
 }) {
   const collegues = useQuery(agentListQueryOptions());
+  const services = useQuery(servicesPartageQueryOptions());
   const [texte, setTexte] = React.useState<TexteCompetence>({
     titre: demande.titre,
     resume: demande.resume,
     consignes: demande.consignes,
   });
   const [choisis, setChoisis] = React.useState<string[]>([]);
+  /*
+   * Escouade (#630) : sur une instance à services, l'administrateur choisit le service de la
+   * compétence, ou « commune ». Rien n'est choisi d'avance : une compétence ne devient pas commune
+   * par oubli. Un service choisi ne propose que les collègues IA qui le servent.
+   */
+  const [service, setService] = React.useState("");
+  const offerts = services.data ?? [];
+  const choisi = offerts.find((un) => `service:${un.nom}` === service);
+  const servent = choisi ? new Set(choisi.collegues) : null;
+  const proposes = (collegues.data ?? []).filter(
+    (collegue) => !servent || servent.has(collegue.id),
+  );
+  const retenus = choisis.filter((id) => !servent || servent.has(id));
+  const serviceManquant =
+    services.isPending ||
+    Boolean(services.error) ||
+    (offerts.length > 0 && service === "");
   const [refus, setRefus] = React.useState<string | null>(null);
   const valider = useMutation(validerPartageMutationOptions(queryClient));
   const refuser = useMutation(refuserPartageMutationOptions(queryClient));
@@ -216,6 +236,21 @@ function ValidationDialog({
               <div className="mt-4">
                 <ChampsTexte onChange={setTexte} texte={texte} />
               </div>
+              {services.error ? (
+                <p className="mt-4 text-destructive text-sm" role="alert">
+                  {t(
+                    "Impossible de charger les services. Rechargez la page.",
+                    "Couldn't load services. Reload the page.",
+                  )}
+                </p>
+              ) : offerts.length > 0 ? (
+                <ChoixDuService
+                  id={`service-${demande.id}`}
+                  onChange={setService}
+                  services={offerts}
+                  valeur={service}
+                />
+              ) : null}
               <fieldset className="mt-4">
                 <legend className="font-medium text-sm">
                   {t(
@@ -230,9 +265,16 @@ function ValidationDialog({
                       "Couldn't load Bots. Reload the page.",
                     )}
                   </p>
+                ) : choisi && proposes.length === 0 ? (
+                  <p className="mt-2 text-muted-foreground text-sm">
+                    {t(
+                      `Aucune personne du service ${choisi.nom} ne peut utiliser de collègue IA pour l'instant.`,
+                      `Nobody in the ${choisi.nom} service can use a Bot yet.`,
+                    )}
+                  </p>
                 ) : (
                   <div className="mt-2 flex flex-col gap-2">
-                    {(collegues.data ?? []).map((collegue) => {
+                    {proposes.map((collegue) => {
                       const coche = choisis.includes(collegue.id);
                       return (
                         <label
@@ -296,7 +338,8 @@ function ValidationDialog({
               <Button
                 disabled={
                   occupe ||
-                  choisis.length === 0 ||
+                  serviceManquant ||
+                  retenus.length === 0 ||
                   !texte.titre.trim() ||
                   !texte.consignes.trim()
                 }
@@ -304,7 +347,14 @@ function ValidationDialog({
                   valider.mutate(
                     {
                       id: demande.id,
-                      input: { ...corrections, collegues: choisis },
+                      input: {
+                        ...corrections,
+                        collegues: retenus,
+                        // Escouade (#630) : sans services déclarés, rien à envoyer.
+                        ...(offerts.length > 0
+                          ? { service: choisi ? choisi.nom : null }
+                          : {}),
+                      },
                     },
                     { onSuccess: onClose },
                   )
@@ -346,6 +396,71 @@ function ValidationDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** La valeur de « Commune à tous les services » : un service se lit `service:<nom>`. */
+const COMMUNE = "commune";
+
+/**
+ * Escouade (#630) : le service de la compétence partagée, ou « Commune à tous les services ». Une
+ * liste native, requise, sans choix d'avance (`select-menu-interaction` de Modern Web Guidance) : le
+ * bouton « Valider et partager » attend un choix, et l'aide dit ce qu'il change.
+ */
+function ChoixDuService({
+  id,
+  onChange,
+  services,
+  valeur,
+}: {
+  id: string;
+  onChange: (valeur: string) => void;
+  services: ServiceDuPartage[];
+  valeur: string;
+}) {
+  const choisi = services.find((un) => `service:${un.nom}` === valeur);
+  return (
+    <Field className="mt-4">
+      <FieldLabel htmlFor={id}>
+        {t("Service de cette compétence", "Service for this skill")}
+      </FieldLabel>
+      <select
+        aria-describedby={`${id}-aide`}
+        className="w-full rounded-md border bg-background px-2 py-1 text-sm"
+        id={id}
+        onChange={(event) => onChange(event.currentTarget.value)}
+        required
+        value={valeur}
+      >
+        <option disabled value="">
+          {t("Choisissez un service", "Choose a service")}
+        </option>
+        <option value={COMMUNE}>
+          {t("Commune à tous les services", "Shared by all services")}
+        </option>
+        {services.map((un) => (
+          <option key={un.nom} value={`service:${un.nom}`}>
+            {un.nom}
+          </option>
+        ))}
+      </select>
+      <p className="text-muted-foreground text-sm" id={`${id}-aide`}>
+        {choisi
+          ? t(
+              `Seules les personnes du service ${choisi.nom} liront ses consignes. Seuls les collègues IA qu'elles peuvent utiliser sont proposés.`,
+              `Only people in the ${choisi.nom} service will read its instructions. Only Bots they can use are offered.`,
+            )
+          : valeur === COMMUNE
+            ? t(
+                "Tout le monde pourra utiliser cette compétence et lire ses consignes.",
+                "Everyone will be able to use this skill and read its instructions.",
+              )
+            : t(
+                "Ses consignes n'iront qu'aux personnes du service choisi. Une compétence commune va à tout le monde.",
+                "Its instructions will only go to people in the chosen service. A shared skill goes to everyone.",
+              )}
+      </p>
+    </Field>
   );
 }
 

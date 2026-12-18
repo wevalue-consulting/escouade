@@ -417,6 +417,23 @@ export function mountGrantRoutes({
           : { error: refusal },
         403,
       );
+    /*
+     * Escouade (#630) : une compétence partagée à un service ne s'accorde qu'à un collègue IA qu'une
+     * personne de ce service peut utiliser (`colleguesQuiServent`). Le tour la retient déjà hors de
+     * ce service ; l'accord ne la pose pas là où personne du service ne la lirait. Seul un
+     * administrateur arrive ici avec une compétence partagée : `enablementRefusal` refuse les autres.
+     */
+    if (kind === "skill") {
+      const horsService = await store.sharedSkillNotServedBy(
+        grantRef,
+        grantAgentId,
+      );
+      if (horsService)
+        return context.json(
+          personError("skill.service_not_served", horsService),
+          403,
+        );
+    }
 
     /*
      * A SHARED APP'S ACTION IS GRANTED WITH WHO MAY USE IT, in the one request. See

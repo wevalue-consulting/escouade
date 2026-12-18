@@ -9,6 +9,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   competencesRetenuesAuTour,
+  servicePartageCouvert,
   servicesCouverts,
 } from "../src/plugins/competence-service";
 import {
@@ -175,6 +176,99 @@ describe("les compétences que le tour d'une personne ne reçoit pas", () => {
     expect([
       ...(await competencesRetenuesAuTour(sans, "a", [deB, deDeux, deAucun])),
     ]).toEqual([]);
+    expect(lus).toEqual([]);
+  });
+});
+
+/** Escouade (#630) : des compétences partagées, sans propriétaire, à un service ou communes. */
+const desFinances = {
+  slug: "budget",
+  ownerUserId: null,
+  serviceName: FINANCES,
+};
+const desRH = { slug: "recrutement", ownerUserId: null, serviceName: RH };
+const communeNulle = { slug: "accueil", ownerUserId: null, serviceName: null };
+
+describe("#630 : une compétence partagée à un service", () => {
+  test("la règle seule : rendue à qui est du service, à personne d'autre", () => {
+    expect(servicePartageCouvert(FINANCES, [FINANCES])).toBe(true);
+    expect(servicePartageCouvert(FINANCES, [RH, FINANCES])).toBe(true);
+    expect(servicePartageCouvert(FINANCES, [RH])).toBe(false);
+    expect(servicePartageCouvert(FINANCES, [])).toBe(false);
+  });
+
+  test("A, des finances, reçoit celle des finances ; B, des RH, ne la reçoit pas ; une commune va à tous", async () => {
+    const { annuaire: lu } = annuaire();
+    expect([
+      ...(await competencesRetenuesAuTour(lu, "a", [
+        desFinances,
+        desRH,
+        communeNulle,
+      ])),
+    ]).toEqual(["recrutement"]);
+    expect([
+      ...(await competencesRetenuesAuTour(lu, "b", [
+        desFinances,
+        desRH,
+        communeNulle,
+      ])),
+    ]).toEqual(["budget"]);
+    // Une personne des deux services reçoit les deux ; une personne d'aucun service, aucune.
+    expect([
+      ...(await competencesRetenuesAuTour(lu, "deux", [desFinances, desRH])),
+    ]).toEqual([]);
+    expect([
+      ...(await competencesRetenuesAuTour(lu, "aucun", [
+        desFinances,
+        desRH,
+        communeNulle,
+      ])),
+    ]).toEqual(["budget", "recrutement"]);
+  });
+
+  test("dans un groupe, le service du groupe compte, pas tous ceux de la personne", async () => {
+    const groupe: SourceGroupReader = async (fil) =>
+      fil === "groupe-rh" ? { service: RH, readOnly: false } : null;
+    const { annuaire: lu } = annuaire({ groupe });
+    expect([
+      ...(await withSourceThread("groupe-rh", () =>
+        competencesRetenuesAuTour(lu, "deux", [desFinances, desRH]),
+      )),
+    ]).toEqual(["budget"]);
+  });
+
+  test("un service retiré de la déclaration n'est plus celui d'aucun tour", async () => {
+    const { annuaire: lu } = annuaire({ declared: [RH] });
+    expect([
+      ...(await competencesRetenuesAuTour(lu, "a", [desFinances])),
+    ]).toEqual(["budget"]);
+  });
+
+  test("une lecture du tour qui casse retient la compétence", async () => {
+    const { annuaire: illisible } = annuaire({
+      servicesOf: async () => {
+        throw new Error("base indisponible");
+      },
+    });
+    expect([
+      ...(await competencesRetenuesAuTour(illisible, "a", [
+        desFinances,
+        communeNulle,
+      ])),
+    ]).toEqual(["budget"]);
+  });
+
+  test("sans services déclarés, une compétence d'un service va à tous, sans lecture", async () => {
+    const { annuaire: sans, lus } = annuaire({ declared: [] });
+    expect([
+      ...(await competencesRetenuesAuTour(sans, "b", [desFinances])),
+    ]).toEqual([]);
+    expect(lus).toEqual([]);
+  });
+
+  test("seule une compétence commune ne demande aucune lecture des services", async () => {
+    const { annuaire: lu, lus } = annuaire();
+    await competencesRetenuesAuTour(lu, "a", [communeNulle]);
     expect(lus).toEqual([]);
   });
 });

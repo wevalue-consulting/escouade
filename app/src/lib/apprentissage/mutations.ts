@@ -105,7 +105,14 @@ export function validerPartageMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: (variables: {
       id: string;
-      input: Partial<TexteCompetence> & { collegues: string[] };
+      input: Partial<TexteCompetence> & {
+        collegues: string[];
+        /**
+         * Escouade (#630) : le service de la compétence, ou null pour « commune ». Exigé sur une
+         * instance à services ; absent ailleurs.
+         */
+        service?: string | null;
+      };
     }): Promise<DemandePartage> =>
       client(
         `/api/apprentissage/admin/partages/${encodeURIComponent(variables.id)}/valider`,

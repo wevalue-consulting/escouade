@@ -61,6 +61,13 @@ export type DemandePartageAdmin = DemandePartage & {
   demandeur: { id: string; nom: string | null; email: string } | null;
 };
 
+/**
+ * Escouade (#630) : un service que l'administrateur peut choisir à la validation, et les collègues IA
+ * qui le servent : ceux qu'une personne de ce service peut utiliser. Une compétence d'un service ne
+ * s'accorde qu'à eux.
+ */
+export type ServiceDuPartage = { nom: string; collegues: string[] };
+
 type Totaux = {
   analyses: number;
   entree: number;
@@ -84,6 +91,7 @@ export const apprentissageKeys = {
   adminPartages: (statut?: StatutPartage) =>
     ["apprentissage", "admin", "partages", { statut }] as const,
   consommation: () => ["apprentissage", "admin", "consommation"] as const,
+  services: () => ["apprentissage", "admin", "services"] as const,
 };
 
 export function reglageApprentissageQueryOptions() {
@@ -141,6 +149,27 @@ export function demandesPartageAdminQueryOptions(statut?: StatutPartage) {
           ),
         },
       ),
+  });
+}
+
+/**
+ * Escouade (#630) : les services déclarés, à choisir quand l'administrateur valide un partage. Vide
+ * sur une instance sans services : la compétence se partage commune, sans rien à choisir.
+ */
+export function servicesPartageQueryOptions() {
+  return queryOptions({
+    queryKey: apprentissageKeys.services(),
+    queryFn: async (): Promise<ServiceDuPartage[]> =>
+      (await client<ServiceDuPartage[] | undefined>(
+        "/api/apprentissage/admin/services",
+        "services",
+        {
+          fallback: t(
+            "Impossible de charger les services.",
+            "Couldn't load services.",
+          ),
+        },
+      )) ?? [],
   });
 }
 
