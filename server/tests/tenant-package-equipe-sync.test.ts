@@ -315,13 +315,15 @@ describe("les clés du marqueur de chef d'équipe, d'avant la spec 16", () => {
 
 /*
  * Escouade (#1346, décision D12) : le paquet par défaut ne livre plus Chef d'équipe. Une instance qui
- * l'avait ne perd rien au redéploiement : la synchronisation ne supprime ni ne met de côté un
- * collègue que le paquet ne déclare plus. Sa ligne, sa fiche, ses consignes et ses sujets restent ;
- * seuls les droits que le paquet lui avait donnés sont repris, comme pour tout droit qu'il ne déclare
- * plus (plus haut). Le guide le dit (administrateurs, « Un collègue qui sort du paquet »).
+ * l'avait ne perd rien au redéploiement : la synchronisation ne supprime pas un collègue que le
+ * paquet ne déclare plus. Sa ligne, ses consignes et ses sujets restent ; les droits que le paquet
+ * lui avait donnés sont repris, comme pour tout droit qu'il ne déclare plus (plus haut). Depuis
+ * #1532, sa fiche est mise de côté : il quitte la liste des collègues IA, ses sujets se relisent
+ * (`tenant-package-collegue-retire.test.ts`). Le guide le dit (administrateurs, « Un collègue qui
+ * sort du paquet »).
  */
 describe("un collègue qui sort du paquet", () => {
-  test("garde sa ligne, sa fiche, ses consignes et ses sujets, et perd les droits du paquet", async () => {
+  test("garde sa ligne, sa fiche, ses consignes et ses sujets, est mis de côté et perd les droits du paquet", async () => {
     const { ids, loaded } = team();
     await synchronizeTenantPackage(database, loaded);
     // Un sujet avec le chef, écrit comme le runner local l'écrit (`local_threads`).
@@ -363,8 +365,9 @@ describe("un collègue qui sort du paquet", () => {
       })
       .from(agentProfiles)
       .where(eq(agentProfiles.agentId, ids.chef));
-    // Toujours dans la liste des collègues : rien ne le met de côté.
-    expect(fiche).toEqual({ deletedAt: null, visibility: "public" });
+    // Mis de côté (#1532) : la fiche reste, marquée retirée.
+    expect(fiche?.visibility).toBe("public");
+    expect(fiche?.deletedAt).toBeInstanceOf(Date);
     const [sujet] = await database
       .select({
         agentId: localThreads.agentId,

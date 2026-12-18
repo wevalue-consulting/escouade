@@ -223,16 +223,21 @@ livret dans Docs. La création du livret, comme tout envoi, partage ou invitatio
 de validation. Chef d'équipe n'est plus livré : un paquet peut toujours déclarer un collègue qui
 consulte les autres ([Livrer une équipe dans le paquet](#livrer-une-équipe-dans-le-paquet)).
 
-**Un collègue qui sort du paquet.** Au redéploiement, un collègue que le paquet ne déclare plus,
-comme Chef d'équipe sur une instance qui l'avait, n'est ni supprimé ni caché. Il garde son nom, sa
-tête, ses consignes telles qu'au dernier démarrage, sa place dans la liste des collègues IA et ses
-sujets, que chacun relit comme avant. L'accueil ne le propose plus : il ne montre que les collègues du
-paquet et ceux installés depuis le catalogue. Le paquet lui reprend les droits qu'il lui donnait (ses
-droits `bot`, ses compétences) : Chef d'équipe ne peut donc plus consulter personne. Pour le garder
-en service, un administrateur lui rend les collègues qu'il peut solliciter, dans la section
-**Collègues IA qu'il peut solliciter** de sa page. Il reste un collègue du paquet : sa page ne le
-modifie ni ne le supprime. Seul un collègue distant laissé sans adresse est mis de côté au
-démarrage, ses sujets restant lisibles.
+**Un collègue qui sort du paquet (#1532).** Retirer un collègue de votre paquet le retire de
+l'offre : au redémarrage, un collègue que le paquet ne déclare plus, comme Chef d'équipe sur une
+instance qui l'avait, ou les collègues découpés par tâche qu'une installation remplace par
+l'Assistant général, est mis de côté, comme un collègue IA supprimé. Il disparaît de la liste
+**Collègues IA** de chacun (les collègues masqués compris), de l'accueil, et des choix pour lancer
+une conversation ou le solliciter : personne ne peut plus lui écrire, ni le faire consulter par un
+autre collègue. Rien n'est supprimé : sa ligne, son nom, sa tête, ses consignes telles qu'au dernier
+démarrage et ses sujets restent. Une personne qui avait des sujets avec lui garde sa ligne dans la
+barre de gauche, et les rouvre depuis l'historique, à lire seulement, comme ceux d'un collègue IA
+supprimé ([La barre de gauche](agents.md#la-barre-de-gauche)). Le paquet lui reprend aussi les
+droits qu'il lui donnait (ses droits `bot`, ses compétences). Remettez-le dans le paquet : au
+redémarrage suivant, il revient dans la liste de chacun, avec ses sujets. Seuls les collègues du
+paquet sont concernés : un collègue créé à l'écran ou installé depuis le catalogue ne bouge pas. Un
+collègue distant laissé sans adresse est mis de côté de la même façon. Le paquet personnel livré
+pour une installation sur un poste fait exception : son collègue de départ reste en place.
 
 **Dr Éclosion crée les collègues IA (#851).** C'est lui, et lui seul, qui porte les compétences
 `bot-creator` et `skill-creator` : elles font offrir à son tour les outils qui créent un collègue IA

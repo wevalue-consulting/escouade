@@ -18,6 +18,7 @@ import {
   isNull,
   ne,
   notInArray,
+  or,
   sql,
 } from "drizzle-orm";
 import { parse } from "yaml";
@@ -1576,33 +1577,52 @@ export async function synchronizeTenantPackage(
       }
     }
 
-    // Disable only explicitly unconfigured agents still owned by this package. Keep canonical
-    // rows and conversation memberships: runtime tombstones preserve their readable history.
-    // Normal seeding below clears deletedAt if an endpoint is configured again.
-    if (omittedAgentIds.length > 0) {
-      const now = new Date();
-      await transaction
-        .update(agentProfiles)
-        .set({ deletedAt: now, updatedAt: now })
-        .where(
-          and(
-            isNull(agentProfiles.ownerUserId),
-            isNull(agentProfiles.deletedAt),
-            inArray(
-              agentProfiles.agentId,
-              transaction
-                .select({ id: agentTable.id })
-                .from(agentTable)
-                .where(
-                  and(
-                    eq(agentTable.packageId, deploymentPackage.id),
-                    inArray(agentTable.id, omittedAgentIds),
-                  ),
+    /*
+     * Escouade (#1532) : ce que le paquet a cessé d'offrir est mis de côté. Un collègue de ce paquet
+     * qu'il ne déclare plus, comme un collègue distant laissé sans adresse (`omittedAgentIds`), reçoit
+     * la pierre tombale d'un collègue supprimé (`deletedAt`) : il quitte la liste de chacun et les
+     * choix pour lancer une conversation ou le solliciter. Sa ligne, sa fiche, ses consignes, ses
+     * sujets et les adhésions de ses conversations restent : le chargeur des collègues l'inscrit
+     * comme indisponible pour qui a un sujet avec lui, et ses conversations se relisent. Rien n'est
+     * supprimé. Le paquet qui le redéclare le remet en service : la boucle plus bas efface la pierre
+     * tombale.
+     *
+     * Une installation qui passe de treize collègues à cinq laissait chacun devant treize noms, dont
+     * huit hors de l'offre, que chacun devait masquer lui-même (#1346 les gardait en service).
+     *
+     * Le paquet personnel livré n'est pas concerné : il ne sème son collègue de départ qu'au premier
+     * démarrage (`personalStarterSeed`), sous un identifiant qu'une version d'avant a pu nommer
+     * autrement, et ce collègue est celui de la personne. Seul `omittedAgentIds` y met de côté.
+     * Seule une fiche sans propriétaire est touchée, comme à la boucle plus bas.
+     */
+    const offeredAgentIds = tenantPackage.agents.map(({ id }) => id);
+    const retiredAt = new Date();
+    await transaction
+      .update(agentProfiles)
+      .set({ deletedAt: retiredAt, updatedAt: retiredAt })
+      .where(
+        and(
+          isNull(agentProfiles.ownerUserId),
+          isNull(agentProfiles.deletedAt),
+          inArray(
+            agentProfiles.agentId,
+            transaction
+              .select({ id: agentTable.id })
+              .from(agentTable)
+              .where(
+                and(
+                  eq(agentTable.packageId, deploymentPackage.id),
+                  bundledPersonal || offeredAgentIds.length === 0
+                    ? inArray(agentTable.id, omittedAgentIds)
+                    : or(
+                        inArray(agentTable.id, omittedAgentIds),
+                        notInArray(agentTable.id, offeredAgentIds),
+                      ),
                 ),
-            ),
+              ),
           ),
-        );
-    }
+        ),
+      );
 
     for (const agent of agents) {
       const updatedAt = new Date();
