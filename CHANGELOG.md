@@ -7106,6 +7106,66 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   chacun : une modification d'un commentaire que rien ne rend n'est pas listée, et de deux notes de
   même identifiant, la première est lue. Le titre de la liste dit que ni le texte, ni les
   commentaires, ni les notes ne contiennent ce qu'elles ajoutent ou retirent.
+- **Collègues IA : un collègue retiré du paquet disparaît de la liste de chacun, ses conversations
+  restent lisibles** (#1532). Au redémarrage, un collègue du paquet de l'installation que le paquet
+  ne déclare plus est mis de côté comme un collègue IA supprimé : il quitte la liste **Collègues
+  IA** de chacun, l'accueil et les choix pour lancer une conversation ou le solliciter. Sa ligne, sa
+  fiche, ses consignes et ses sujets restent : qui avait des sujets avec lui les rouvre depuis
+  l'historique, à lire seulement. Le paquet qui le redéclare le remet en service. Avant, il restait
+  dans la liste de chacun (#1346), et une installation qui passait de treize collègues à cinq
+  laissait chacun masquer lui-même les huit autres. Un collègue créé à l'écran, installé depuis le
+  catalogue ou d'un autre paquet ne bouge pas, ni le collègue de départ du paquet personnel. Banc
+  `server/scripts/mutants-chef-equipe.ts`.
+- **Données ouvertes : une longue réponse d'API dit ce que sa coupe cache** (#1753) : call_open_api
+  coupait à 20 000 caractères la réponse d'une API ouverte en disant seulement « seul son début
+  tient ici ». Les communes du Nord par l'API Géo (647, sans pagination) se lisaient 357, et la
+  recherche d'entreprises perdait son total, écrit à la fin de 52 000 caractères
+  (`total_results`, `total_pages`). Avant le texte coupé, le collègue IA lit maintenant la taille
+  de la réponse entière, le nombre d'éléments d'une liste, et pour un objet ses champs simples de
+  premier niveau et la taille de ses listes, sans caractère invisible, la clé de l'exploitant
+  masquée comme dans le texte. Une API à clé qui renverrait la clé de l'exploitant écrite en
+  échappements JSON (`\uXXXX`, ou `\/`) la faisait lire au modèle sous cette forme : elle est
+  désormais masquée comme en clair, dans le texte et dans le résumé.
+- **Pièce jointe : un enregistrement audio ou vidéo de réunion est refusé en disant de joindre sa
+  transcription** (#1758). Un `.mp3`, un `.m4a` ou la vidéo `.mp4` d'une réunion recevait « n'est
+  pas un type de fichier que vous pouvez joindre », sans dire qu'Escouade ne transcrit pas un
+  enregistrement ni quoi joindre à la place. La zone de saisie et la route d'envoi le reconnaissent
+  à son type annoncé (`audio/*`, `video/*`, hors `video/mp2t` d'un fichier `.ts`) ou, sans type, à
+  son nom, et disent la même phrase (`attachment.recording_refused`) : joindre un fichier texte,
+  des sous-titres SRT ou WebVTT, ou l'export de Transcripts. Rien ne part vers un service de
+  transcription.
+- **Tâches programmées : le collègue IA travaille dans le fuseau horaire de la tâche** (#1764). Le
+  tour qu'une tâche programmée lance (à son heure, par « Lancer maintenant » ou par un déclencheur)
+  reçoit le fuseau enregistré avec elle, vérifié comme celui du navigateur, sous la même clé
+  (`openbotTimeZone`) : la date du jour, « demain » et « 9 h » sont ceux de la tâche, et les
+  contrôles de l'agenda Outlook (décalage d'une invitation, date passée) s'appliquent. Avant, ce tour
+  ne recevait aucun fuseau : ses consignes donnaient la date en UTC, si bien qu'entre minuit et une
+  heure à Paris (deux l'été) « aujourd'hui » était la veille, et une tâche créée pendant ce tour
+  prenait UTC. Une tâche en UTC, la valeur par défaut quand personne n'a dit de fuseau, n'en donne
+  aucun : le tour garde la date dite en UTC. Une reprise après validation garde le fuseau de son
+  instantané. Banc `server/scripts/mutants-fuseau-routines.ts`.
+- **Docs et Fichiers : une recherche entre guillemets trouve le document, et une recherche de
+  plusieurs mots qui ne trouve rien le dit** (#1769). Docs et Fichiers cherchent la requête telle
+  quelle, d'un seul tenant. Une requête que le modèle mettait entre guillemets y était cherchée avec
+  ses guillemets : rien n'était trouvé, et le collègue IA lisait que le document n'existait pas.
+  Les guillemets qui entourent toute la requête sont désormais retirés, et le modèle le lit. Une
+  recherche vide de plusieurs mots, ou avec une apostrophe, dit qu'elle cherche d'un seul tenant et
+  invite à chercher un seul mot avant de conclure. La description des deux outils le dit aussi.
+- **Agenda CalDAV : une entrée inscrite dont la relecture échoue n'est plus dite « Rien n'a été
+  inscrit »** (#1771) : après un dépôt accepté par l'agenda, ou une entrée trouvée déjà là, une
+  relecture en échec (connexion coupée, délai, réponse inattendue, accès refusé, tour arrêté) se
+  disait au collègue IA « … Rien n'a été inscrit. », sans référence, et l'invitation était peut-être
+  déjà partie : la personne pouvait l'inscrire de nouveau et les invités la recevoir deux fois. Le
+  collègue IA lit désormais que l'entrée est inscrite (ou y était déjà) mais n'a pas pu être relue,
+  qu'une invitation est peut-être partie, de ne pas la recréer et de la vérifier avec `list_events`,
+  avec sa référence. Un échec avant le dépôt dit toujours que rien n'a été inscrit.
+- **Lecture d'un classeur Excel : un saut de ligne ou une tabulation d'une cellule n'arrive plus
+  écrit `_x000D_` ou `_x0009_`** (#1775) : Excel écrit un caractère de contrôle d'un texte sous la
+  forme `_xHHHH_` (norme OOXML), et le collègue IA recevait ces suites telles quelles, au risque de
+  les recopier dans sa note. Elles sont désormais décodées dans le texte partagé, le texte en ligne,
+  le résultat texte d'une formule et les commentaires (auteur compris) : un retour à la ligne se lit
+  « / », une tabulation ou un autre caractère de contrôle une espace, et `_x005F_x0041_` redevient
+  le texte `_x0041_`. Un texte qui ne suit pas la forme exacte n'est pas changé.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
