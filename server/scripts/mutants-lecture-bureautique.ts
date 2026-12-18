@@ -21,7 +21,9 @@
  *  - le tableur : une feuille masquée lue et dite masquée, une feuille de macros ou un graphique
  *    jamais ouverts, les liens vers d'autres fichiers dits, une cellule masquée dite (ligne,
  *    colonne, format `;;;`), une cellule couverte qui ne décale rien, la note de coupe sans nom de
- *    feuille (revérifiée par le serveur) et qui ne dit jamais « tout lu » à tort ;
+ *    feuille (revérifiée par le serveur) et qui ne dit jamais « tout lu » à tort ; les suites
+ *    `_xHHHH_` d'Excel décodées dans le texte partagé, en ligne, d'une formule et d'un commentaire,
+ *    sous leur forme exacte seulement (#1775) ;
  *  - la suite d'un classeur (#658) : rien d'avant le départ n'est écrit (valeurs, titres, commentaires,
  *    fusions), une feuille d'avant n'est pas ouverte, une ligne répétée d'avant ne fait pas tourner la
  *    lecture, le départ et le compte des feuilles revérifiés par le serveur, la note qui dit ce qui
@@ -2228,6 +2230,74 @@ const MUTANTS: Mutant[] = [
     from: "        if (!this.part.cited.has(id) || this.part.found.has(id)) {\n",
     to: "        if (!this.part.cited.has(id)) {\n",
     suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "le texte partagé d'un classeur Excel garde ses suites _xHHHH_ (#1775)",
+    group: "tableur",
+    file: OFFICE_MARKDOWN,
+    from: '        texts.push(decodeXstring(current.join("")));\n',
+    to: '        texts.push(current.join(""));\n',
+    suites: [SHEETS_SUITE],
+  },
+  {
+    name: "le texte en ligne d'une cellule Excel garde ses suites _xHHHH_ (#1775)",
+    group: "tableur",
+    file: OFFICE_MARKDOWN,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: '            : `« ${oneLineValue(decodeXstring(cell.inline.join("")))} »`;\n',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: '            : `« ${oneLineValue(cell.inline.join(""))} »`;\n',
+    suites: [SHEETS_SUITE],
+  },
+  {
+    name: 'le texte calculé d\'une formule Excel (t="str") garde ses suites _xHHHH_ (#1775)',
+    group: "tableur",
+    file: OFFICE_MARKDOWN,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "        value = raw === null ? null : `« ${oneLineValue(decodeXstring(raw))} »`;\n",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "        value = raw === null ? null : `« ${oneLineValue(raw)} »`;\n",
+    suites: [SHEETS_SUITE],
+  },
+  {
+    name: "le commentaire d'une cellule Excel garde ses suites _xHHHH_ (#1775)",
+    group: "tableur",
+    file: OFFICE_MARKDOWN,
+    from: '            text: decodeXstring(comment.text.join("")),\n',
+    to: '            text: comment.text.join(""),\n',
+    suites: [SHEETS_SUITE],
+  },
+  {
+    name: "l'auteur d'un commentaire Excel garde ses suites _xHHHH_ (#1775)",
+    group: "tableur",
+    file: OFFICE_MARKDOWN,
+    from: '        authors.push(decodeXstring(author.join("")));\n',
+    to: '        authors.push(author.join(""));\n',
+    suites: [SHEETS_SUITE],
+  },
+  {
+    name: "une suite _xHHHH_ inexacte (trois chiffres) est décodée (#1775)",
+    group: "tableur",
+    file: OFFICE_MARKDOWN,
+    from: "  return text.replace(/_x([0-9A-Fa-f]{4})_/g, (_, hex: string) => {\n",
+    to: "  return text.replace(/_x([0-9A-Fa-f]{3,4})_/g, (_, hex: string) => {\n",
+    suites: [SHEETS_SUITE],
+  },
+  {
+    name: "une suite _xHHHH_ en minuscules n'est pas décodée (#1775)",
+    group: "tableur",
+    file: OFFICE_MARKDOWN,
+    from: "  return text.replace(/_x([0-9A-Fa-f]{4})_/g, (_, hex: string) => {\n",
+    to: "  return text.replace(/_x([0-9A-F]{4})_/g, (_, hex: string) => {\n",
+    suites: [SHEETS_SUITE],
+  },
+  {
+    name: "une tabulation ou un autre caractère de contrôle décodé arrive tel quel (#1775)",
+    group: "tableur",
+    file: OFFICE_MARKDOWN,
+    from: "    return code < 0x20 && code !== 0x0a && code !== 0x0d\n",
+    to: "    return false\n",
+    suites: [SHEETS_SUITE],
   },
 ];
 

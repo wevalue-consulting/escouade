@@ -3431,6 +3431,26 @@ const SHEET_MAIN_TYPES: ReadonlySet<string> = new Set([
   "application/vnd.ms-excel.template.macroEnabled.main+xml",
 ]);
 
+/**
+ * Escouade (#1775) : le texte d'un classeur Excel, ses suites `_xHHHH_` décodées. Excel écrit ainsi
+ * un caractère qu'un texte XML ne porte pas (norme OOXML, ST_Xstring) : le retour chariot d'un texte
+ * collé depuis Windows devient `_x000D_`, une tabulation `_x0009_`, et un texte qui contient lui-même
+ * `_x0041_` s'écrit `_x005F_x0041_`. Seule la forme exacte (quatre chiffres hexadécimaux entre `_x`
+ * et `_`) est décodée, de gauche à droite, sans revenir sur ce qu'elle a rendu. Un retour à la ligne
+ * reste ce qu'il est (la ligne d'une valeur le rend « / ») ; un autre caractère de contrôle devient
+ * une espace. Une moitié de paire UTF-16 seule devient le caractère de remplacement au passage du
+ * texte de l'enfant au serveur, comme celle qu'un fichier porterait directement.
+ */
+function decodeXstring(text: string): string {
+  if (!text.includes("_x")) return text;
+  return text.replace(/_x([0-9A-Fa-f]{4})_/g, (_, hex: string) => {
+    const code = Number.parseInt(hex, 16);
+    return code < 0x20 && code !== 0x0a && code !== 0x0d
+      ? " "
+      : String.fromCharCode(code);
+  });
+}
+
 /** Le texte des éléments `x:t` d'une partie, hors lecture phonétique (`x:rPh`), par élément `item`. */
 function richTexts(bytes: Uint8Array | null, item: string): string[] {
   const texts: string[] = [];
@@ -3446,7 +3466,7 @@ function richTexts(bytes: Uint8Array | null, item: string): string[] {
     },
     close(name) {
       if (name === item && current !== null) {
-        texts.push(current.join(""));
+        texts.push(decodeXstring(current.join("")));
         current = null;
       } else if (name === "x:rPh") phonetic--;
       else if (name === "x:t") inText = false;
@@ -3519,7 +3539,7 @@ function readXlsxComments(
     },
     close(name) {
       if (name === "x:author" && author !== null) {
-        authors.push(author.join(""));
+        authors.push(decodeXstring(author.join("")));
         author = null;
       } else if (name === "x:comment" && comment !== null) {
         const cell = parseCell(comment.ref);
@@ -3529,7 +3549,7 @@ function readXlsxComments(
             mark: cellMark(sheetHidden, false),
             author: sheetName(authors[comment.authorId] ?? ""),
             date: "",
-            text: comment.text.join(""),
+            text: decodeXstring(comment.text.join("")),
           });
         }
         comment = null;
@@ -3722,10 +3742,10 @@ class XlsxSheetReader implements XmlHandler {
         value =
           cell.inline === null
             ? null
-            : `« ${oneLineValue(cell.inline.join(""))} »`;
+            : `« ${oneLineValue(decodeXstring(cell.inline.join("")))} »`;
         break;
       case "str":
-        value = raw === null ? null : `« ${oneLineValue(raw)} »`;
+        value = raw === null ? null : `« ${oneLineValue(decodeXstring(raw))} »`;
         break;
       case "b":
         value = raw === null ? null : raw.trim() === "1" ? "VRAI" : "FAUX";
