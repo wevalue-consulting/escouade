@@ -175,6 +175,61 @@ describe("un classeur Excel", () => {
     expect(text).toBe("## Feuille 1 sur 1 : « Noms »\n\nNoms!A1 = « 東京 »");
   });
 
+  test("un caractère qu'Excel écrit `_xHHHH_` est décodé dans le texte partagé, en ligne, d'une formule et d'un commentaire ; une forme inexacte reste telle quelle (#1775)", async () => {
+    const text = await textOf(
+      xlsx(
+        [
+          {
+            name: "Notes",
+            rows: xrow(
+              1,
+              [
+                '<c r="A1" t="s"><v>0</v></c>',
+                '<c r="B1" t="s"><v>1</v></c>',
+                '<c r="C1" t="inlineStr"><is><t>Avant_x000D_après</t></is></c>',
+                '<c r="D1" t="str"><f>A1&amp;"!"</f><v>Ligne_x000A_suite</v></c>',
+                '<c r="E1" t="s"><v>2</v></c>',
+                '<c r="F1" t="s"><v>3</v></c>',
+              ].join(""),
+            ),
+            comments: [
+              {
+                ref: "A1",
+                author: "Contrôle_x0020_de gestion",
+                text: "À revoir_x000D_\nvite",
+              },
+            ],
+          },
+        ],
+        {
+          strings: [
+            "Ligne 1_x000D_\nLigne 2",
+            "Tab_x0009_X _x005F_x0041_ _x00e9_t_x00C9_",
+            // Formes inexactes : trois chiffres, une lettre hors de l'hexadécimal, sans le « _ » final.
+            "_x00D_ _x000G_ _x000D x000D_",
+            // Une moitié de paire UTF-16 seule, et une paire entière.
+            "_xD800_ _xD83D__xDE00_",
+          ],
+        },
+      ),
+    );
+    expect(text).toBe(
+      [
+        "## Feuille 1 sur 1 : « Notes »",
+        [
+          "Notes!A1 = « Ligne 1 / Ligne 2 »",
+          "Notes!B1 = « Tab X _x0041_ étÉ »",
+          "Notes!C1 = « Avant / après »",
+          'Notes!D1 = « Ligne / suite » (formule : =A1&"!")',
+          "Notes!E1 = « _x00D_ _x000G_ _x000D x000D_ »",
+          "Notes!F1 = « � 😀 »",
+        ].join("\n"),
+        "Commentaires du classeur :",
+        "[commentaire 1] Notes!A1 (Contrôle de gestion) : À revoir / vite",
+      ].join("\n\n"),
+    );
+  });
+
   test("une formule n'est jamais évaluée : la valeur enregistrée, puis la formule telle qu'écrite", async () => {
     const text = await textOf(
       xlsx([

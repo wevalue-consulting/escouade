@@ -978,6 +978,11 @@ cette déclaration est prioritaire. Renommer une autre archive en `.xlsx` ne suf
   est montré, elle suit : `0.3 (valeur enregistrée : 0.30000000000000004)` pour le résultat de
   `=0.1+0.2`. Un entier écrit sans point ni exposant, une date, un texte et un nombre de 15 chiffres
   ou moins sont lus tels qu'ils sont enregistrés.
+- **Un texte est lu comme Excel le montre** (#1775). Excel enregistre un retour à la ligne collé
+  depuis Windows sous la forme `_x000D_`, une tabulation `_x0009_`. Le collègue IA lit le retour à
+  la ligne (rendu « / » dans la valeur) et une espace à la place de la tabulation, dans la cellule,
+  le résultat d'une formule et un commentaire. Un texte qui contient lui-même `_x0041_` reste lu
+  tel quel.
 - Ni les images, ni les graphiques, ni les macros, ni les mises en forme ne sont lus.
 
 Limites : celles d'un document, **8 Mo** et **120 000 caractères**, soit quelques milliers de
