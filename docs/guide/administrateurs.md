@@ -369,7 +369,8 @@ visas d'un projet avec l'application Légifrance ([Brancher Légifrance](#branch
   qu'aucune compétence ne nomme. `cite-a-legal-text` nomme les trois outils de Légifrance : pour un
   message qui n'a rien à voir avec un texte de loi, Veille et Documentation ne les ont plus. S'ils
   manquent à tort, commencer le message par `/cite-a-legal-text` les ramène le plus souvent, sans le
-  garantir (#1797). Pour en être sûr, n'accordez pas plus de 12 outils au collègue.
+  garantir (#1797). Pour en être sûr, n'accordez pas plus de 12 outils au collègue, par exemple en lui
+  retirant les trois outils d'API des données ouvertes (`search_apis`, `get_api_doc`, `call_open_api`).
 - **Sans Légifrance, rien ne change** pour les deux collègues : la compétence est dans le menu `/`, comme
   celles de toute application non branchée, mais ce qui part au modèle et les outils du tour restent les
   mêmes. Au-delà de 12 outils accordés, Escouade choisit d'abord les compétences utiles au message ;

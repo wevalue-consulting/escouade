@@ -7,6 +7,7 @@ import {
   beforeEach,
   describe,
   expect,
+  setSystemTime,
   test,
 } from "bun:test";
 import { LLMock } from "@copilotkit/aimock";
@@ -22,7 +23,7 @@ import { createAccueil, lectureRelue } from "../src/accueil/propositions";
 import { createActorAgentResolver } from "../src/agents/agent-resolver";
 import type { RuntimeModel } from "../src/copilot";
 import { callTool, REFERENCES_MAX } from "../src/plugins/legifrance";
-import { enFrancais, jourDeParis } from "../src/plugins/legifrance-etats";
+import { jourDeParis } from "../src/plugins/legifrance-etats";
 import { pickedSkillGuidance } from "../src/plugins/picked-skill";
 import { SELECTION_FLOOR } from "../src/plugins/selection";
 import type { StarterSuggestion } from "../src/tenant-package";
@@ -607,11 +608,17 @@ describe("la démonstration : un projet fictif de six visas (« Terminé quand �
   });
   afterAll(modele.fermer);
 
+  // Une date fixe, que les réponses simulées connaissent : la version de la loi y prend fin le 26
+  // novembre 2027, et l'écran le dira autrement ce jour-là.
   beforeEach(() => {
+    setSystemTime(new Date("2026-12-21T10:00:00Z"));
     modele.requetes.length = 0;
     ferme = ouvrirPisteFictif().fermer;
   });
-  afterEach(() => ferme());
+  afterEach(() => {
+    ferme();
+    setSystemTime();
+  });
 
   const jouer = async () =>
     jouerUnTour({
@@ -637,7 +644,7 @@ describe("la démonstration : un projet fictif de six visas (« Terminé quand �
     });
     expect(reponse.split("\n")).toEqual([
       // Les deux jours viennent du résultat : sans `date` dans l'appel, le premier serait celui du jour.
-      `Vérification valable au 14 janvier 2027, faite le ${enFrancais(jourDeParis())} : à refaire juste avant la séance.`,
+      `Vérification valable au 14 janvier 2027, faite le 21 décembre 2026 : à refaire juste avant la séance.`,
       "Vu [l'article R. 421-1 du code de l'urbanisme](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000033037500) ;",
       "Vu [la loi n° 78-17 du 6 janvier 1978 relative à l'informatique, aux fichiers et aux libertés](https://www.legifrance.gouv.fr/loda/id/LEGITEXT000006068624) ;",
       "Vu [l'arrêté du 24 septembre 2026 fixant la liste des pièces à fournir](https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000055078758) [à vérifier : non consolidé (publié au Journal officiel le 11 novembre 2026, état non suivi par Légifrance)] ;",

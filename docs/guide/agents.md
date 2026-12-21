@@ -3379,7 +3379,8 @@ sur Légifrance, dans sa version en vigueur à une date, et vérifie que les ré
 existent. Tout est en lecture : aucune carte de validation.
 
 Exemples : « Que dit l'article L2121-7 du code général des collectivités territoriales, dans sa version
-du 8 décembre 2026 ? » ; « Vérifie les visas de ce projet de délibération au 15 janvier 2027. »
+du 8 décembre 2026 ? » ; avec Veille ou Documentation, « `/cite-a-legal-text` Vérifie les visas de ce
+projet de délibération au 15 janvier 2027. »
 
 - **Donnez la date qui compte** : celle d'une séance, d'un contrat, d'un fait. Sans date, c'est
   aujourd'hui.
@@ -3392,16 +3393,20 @@ du 8 décembre 2026 ? » ; « Vérifie les visas de ce projet de délibération 
   lit que sur le site, par le lien. « Non vérifiée » : redemandez-la.
 - **Vérifier les visas d'un projet** (#1786). Avec Veille ou Documentation, commencez votre message par
   `/cite-a-legal-text` (**Citer un texte de loi**), puis collez ou joignez le projet dans ce même
-  message, avec la date de la séance. Le collègue IA vérifie les visas ensemble à cette date, garde tels quels ceux qui sont en
-  vigueur, et marque les autres « à vérifier » avec la raison : abrogé, transféré, non consolidé,
-  introuvable, nota à lire. Il ne met jamais un texte voisin à la place : la bonne référence, c'est vous
-  qui la donnez. Sa réponse commence par dire pour quel jour elle vaut : si ce n'est pas la date de la
-  séance, ou si elle ne le dit pas, redemandez la vérification. **Refaites-la juste avant la séance** :
-  elle dit ce que Légifrance sait le jour où elle est faite, et un texte peut être modifié ou abrogé
-  d'ici là. Ouvrez le lien de chaque loi, ordonnance ou décret gardé, même si la réponse dit « sans
-  nota » (#1794) : la mention à côté du lien, décrite plus bas, ne le dit pas toujours non plus. Une
-  délibération de votre collectivité, un arrêté du préfet ou un règlement européen n'est pas sur
-  Légifrance : il n'est pas vérifié, sans être faux pour autant.
+  message, avec la date de la séance. Le collègue IA vérifie les visas ensemble à cette date, garde tels
+  quels ceux qui sont en vigueur, et marque les autres « à vérifier » avec la raison : abrogé, transféré,
+  non consolidé, introuvable, nota à lire. Il ne met jamais un texte voisin à la place : la bonne
+  référence, c'est vous qui la donnez.
+- **Avant de reprendre ces visas dans un acte** :
+  - lisez pour quel jour la réponse dit valoir ; si ce n'est pas la date de la séance, ou si elle ne le
+    dit pas, redemandez la vérification ;
+  - **refaites-la juste avant la séance** : elle dit ce que Légifrance sait le jour où elle est faite, et
+    un texte peut être modifié ou abrogé d'ici là ;
+  - ouvrez le lien de chaque loi, ordonnance, décret ou arrêté gardé, même si la réponse dit « sans
+    nota » (#1794) : la mention à côté du lien, décrite plus bas, ne le dit pas toujours non plus ;
+  - une délibération de votre collectivité, un arrêté du préfet ou un règlement européen n'est pas sur
+    Légifrance : il n'est pas vérifié, sans être faux pour autant ;
+  - pour « les articles L. X et suivants », nommez chaque article à vérifier (#1800).
 - **Citer un article** (#1786). Avec la même compétence, le collègue IA lit l'article avant d'en
   rapporter le contenu, donne sa version et son lien, met entre guillemets la phrase sur laquelle il
   s'appuie, et dit qu'une référence n'a pas été vérifiée quand elle vient de sa mémoire ou de votre
@@ -3409,8 +3414,8 @@ du 8 décembre 2026 ? » ; « Vérifie les visas de ce projet de délibération 
 - **La proposition de Veille** (#1786), **Vérifier les visas d'un projet**, demande l'essentiel de cette
   vérification sans que vous tapiez `/` : cliquez dessus, puis collez ou joignez le projet au message
   suivant, en écrivant qu'il s'agit d'un projet et sa date. Elle ne demande pas de chercher le nota d'une
-  loi : pour toutes les règles, prenez `/cite-a-legal-text`. Elle n'apparaît que si l'application est
-  branchée et accordée à Veille.
+  loi : pour toutes les règles, prenez `/cite-a-legal-text`. Elle se refait, elle aussi, juste avant la
+  séance. Elle n'apparaît que si l'application est branchée et accordée à Veille.
 - **Le lien** mène à la version lue, sur le site de Légifrance. Ouvrez-le avant de reprendre un texte
   dans un acte.
 - **Les limites.** Le collègue IA lit un texte article par article, jamais en entier. Une réponse n'est
