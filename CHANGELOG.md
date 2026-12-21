@@ -7190,16 +7190,16 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   un consentement déjà donné pour Docs. Seule la documentation de cette pile change : rien ne change sur
   une instance.
 - **Lecture des documents : le collègue IA lit maintenant les en-têtes et les pieds de page d'un
-  document Word ou OpenDocument** (#1767). Avant, il ne les lisait pas, et rien ne le lui disait : une
-  référence de dossier ou un service émetteur qui n'étaient écrits que là recevaient « aucune ». Leur
-  texte vient après celui du document, sous le titre « En-têtes et pieds de page », chacun précédé de
-  « En-tête : » ou « Pied de page : » ; un même texte repris d'une section à l'autre ne s'écrit qu'une
-  fois. Leurs modifications suivies portent leur marque, comme dans le corps ; leur texte masqué n'est
-  pas lu, et se compte avec celui du corps. Dans un document Word, ceux de la première page et des pages
-  paires sont lus aussi, et un en-tête annoncé mais introuvable est signalé. Dans un document
-  OpenDocument, un en-tête que la page ne montre pas n'est pas lu. Un document que ses en-têtes font
-  dépasser la limite de caractères est dit coupé ; dans l'inventaire d'un lot, il est alors « mention
-  non vérifiable ». Le texte de recherche de cet inventaire ne change pas.
+  document Word ou OpenDocument** (#1767). Avant, il ne les lisait pas, et rien ne le lui disait : à la
+  question « quelle est la référence de ce document ? », il répondait « aucune » quand elle n'était
+  écrite que là. Leur texte vient après celui du document, sous le titre « En-têtes et pieds de page »,
+  chacun précédé de « En-tête : » ou « Pied de page : » ; un même texte repris d'une section à l'autre
+  ne s'écrit qu'une fois. Leurs modifications suivies portent leur marque, comme dans le corps ; leur
+  texte masqué n'est pas lu, et se compte avec celui du corps. Dans un document Word, ceux de la
+  première page et des pages paires sont lus aussi, et un en-tête annoncé mais introuvable est signalé.
+  Dans un document OpenDocument, un en-tête que la page ne montre pas n'est pas lu. Un document que ses
+  en-têtes font dépasser la limite de caractères est dit coupé ; dans l'inventaire d'un lot, il est
+  alors « mention non vérifiable ». Le texte de recherche de cet inventaire ne change pas.
 - **Lecture d'un classeur : une durée de plus de 24 heures se lit en heures, et une durée négative garde
   son signe** (#1774). Dans un classeur Excel, un total de 36 heures arrivait au collègue IA comme une
   date, « 1900-01-01 12:00:00 » ; il se lit maintenant `36:00:00`. Cela vaut pour une cellule au format
@@ -7208,12 +7208,12 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   une durée négative de deux heures et demie se lit `-02:30:00`, et non plus `02:30:00`, et les jours
   d'une durée comptent dans ses heures : un jour et demi se lit `36:00:00`.
 - **Légifrance : un collègue IA peut lire et vérifier un texte de loi à la source, si l'exploitant ouvre
-  cette application, fermée par défaut** (#1785). Il lit un article de code, de loi, de décret ou
-  d'arrêté dans sa version en vigueur à une date (`get_article`), vérifie jusqu'à quinze références d'un
-  coup, articles, textes ou codes (`check_references`), et cherche une référence par mots
-  (`search_texts`). Il ne fait que lire. Chaque résultat donne la version, ses dates, son état et son
-  lien ; dans le doute, il dit « à vérifier », jamais « en vigueur », et une référence absente est dite
-  introuvable, sans rien mettre à sa place. **Personne ne l'a encore essayée avec un vrai compte
+  cette application, fermée par défaut** (#1785). Il lit un article de code, de loi, d'ordonnance, de
+  décret ou d'arrêté dans sa version en vigueur à une date (`get_article`), vérifie jusqu'à quinze
+  références d'un coup, articles, textes ou codes (`check_references`), et cherche une référence par
+  mots (`search_texts`). Il ne fait que lire. Chaque résultat donne la version, ses dates, son état et
+  son lien ; dans le doute, il dit « à vérifier », jamais « en vigueur », et une référence absente est
+  dite introuvable, sans rien mettre à sa place. **Personne ne l'a encore essayée avec un vrai compte
   PISTE**, la plateforme d'API de l'État : elle est écrite d'après la documentation publique et des
   réponses enregistrées par des tiers. Commencez donc par le bac d'essai de PISTE. **Pour l'ouvrir**,
   l'exploitant pose `PISTE_CLIENT_ID` et `PISTE_CLIENT_SECRET`, les clés de sa propre application PISTE,
@@ -7223,14 +7223,16 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   autre valeur arrête le démarrage. Les clés de l'exploitant ne partent qu'à PISTE, qui rend un jeton.
   Vers PISTE et la DILA partent des références, des dates et les mots d'une recherche, qui peuvent
   reprendre ceux de la conversation, mais rien qui dise qui demande.
-- **Veille et Documentation savent citer un texte de loi et vérifier les visas d'un projet, une fois
-  Légifrance ouverte** (#1786). Le paquet par défaut leur donne la compétence `cite-a-legal-text`
-  (« Citer un texte de loi ») ; une instance qui a son propre paquet ne la reçoit que si son paquet la
-  déclare. Avec elle, le collègue IA lit un article avant d'en rapporter le contenu, donne sa version et
-  son lien, et vérifie ensemble les visas d'un projet, à la date de la séance. Un visa en vigueur reste
-  tel quel ; un visa abrogé, transféré, non consolidé ou introuvable est marqué « à vérifier » avec la
-  raison, jamais remplacé par un texte voisin. Veille propose « Vérifier les visas d'un projet » quand
-  Légifrance est ouverte et ses outils accordés. **Tout cela n'a été essayé qu'avec des réponses
+- **Avec Veille ou Documentation, un message qui commence par `/cite-a-legal-text` fait citer un texte
+  de loi ou vérifier les visas d'un projet, une fois Légifrance ouverte** (#1786). Le paquet par défaut
+  leur donne la compétence `cite-a-legal-text` (« Citer un texte de loi ») ; une instance qui a son
+  propre paquet ne la reçoit que si son paquet la déclare. Ses règles ne valent que pour un message qui
+  commence par `/cite-a-legal-text` : le collègue IA lit alors un article avant d'en rapporter le
+  contenu, donne sa version et son lien, et vérifie ensemble les visas d'un projet, à la date de la
+  séance. Un visa en vigueur reste tel quel ; un visa abrogé, transféré, non consolidé ou introuvable
+  est marqué « à vérifier » avec la raison, jamais remplacé par un texte voisin. Quand Légifrance est
+  ouverte et ses outils accordés, Veille propose aussi « Vérifier les visas d'un projet », qui demande
+  l'essentiel de cette vérification sans taper `/`. **Tout cela n'a été essayé qu'avec des réponses
   simulées, jamais avec un vrai compte PISTE** ; une démonstration sur un projet fictif de six visas se
   rejoue sans compte. Sans Légifrance, le menu `/` a une ligne de plus, et la compétence ne change rien
   tant que personne ne la choisit. Au-delà de 12 outils accordés à un collègue IA, Escouade choisit
@@ -7240,41 +7242,42 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   rapport avec un texte de loi.
 - **Une mention à côté de chaque lien vers Légifrance dit si le collègue IA a lu ce texte, l'a seulement
   vérifié, ou ni l'un ni l'autre** (#1787). Dans sa réponse, le lien porte « Lu à la source » quand le
-  texte de cette version a été lu dans la conversation, « Référence vérifiée » quand seuls son existence
-  et son état ont été vérifiés, et « Non vérifié » sinon. **La mention s'affiche même sans l'application
-  Légifrance** : tout lien vers le site est alors « Non vérifié », y compris dans les réponses déjà
-  écrites. Une version abrogée, à vérifier, parue au seul Journal officiel ou munie d'un nota le montre
-  à l'écran. Le détail donne la référence, les dates de la version et le jour de la lecture. La mention
-  vaut aussi dans une conversation de groupe. Son détail, comme celui de la mention des données
-  ouvertes, s'ouvre maintenant au toucher. Un lien d'un sujet précédent se lit d'après ce que ce
-  sujet-là a lu, plus d'après le sujet en cours.
-- **Veille et Documentation savent citer une décision de justice, une fois Judilibre branché** (#1788).
-  Le paquet par défaut leur donne la compétence `cite-a-court-decision` (« Citer une décision de
-  justice ») ; une instance qui a son propre paquet ne la reçoit que si son paquet la déclare. Avec
-  elle, le collègue IA lit la décision sur Judilibre, la cite avec sa juridiction, sa date, son numéro
-  de pourvoi ou de RG et son lien, et la présente à part des textes en vigueur. Une décision que
-  Judilibre n'a pas est marquée « à vérifier », jamais remplacée par une autre. **Personne n'a encore
-  essayé Judilibre avec un vrai compte PISTE** : seules des décisions fictives ont servi. **Judilibre
-  est fermé par défaut, et `OPENBOT_PUBLIC_SOURCES` ne l'ouvre pas** : l'exploitant lance le service à
-  part de `docker/judilibre/` avec les clés de sa propre application PISTE et nomme son hôte dans
-  `MCP_ALLOWED_HOSTS`, puis un administrateur l'ajoute par son adresse et accorde ses outils. Sans
-  Judilibre, le menu `/` a une ligne de plus, et rien d'autre ne change tant que personne ne choisit la
-  compétence. Le service dit maintenant qu'une recherche sans juridiction ne porte que sur la Cour de
-  cassation, et qu'il ne sait pas si une décision lue a été cassée ou contredite depuis. **Si vous
-  l'avez déjà branché** : reconstruisez-le sans toucher à son `.env`, avec `compose.reseau.yaml` s'il
-  avait été lancé avec (guide des administrateurs) ; les confirmations de lecture déjà données restent
-  valables. Sous le nom `judilibre`, et au-delà de 12 outils accordés, Veille et Documentation n'ont
-  plus d'office ses outils pour un message sans rapport avec une décision de justice ; un message qui
-  commence par `/cite-a-court-decision` les garde.
+  texte de cette version a été lu dans le même sujet ou le même groupe, « Référence vérifiée » quand
+  seuls son existence et son état ont été vérifiés, et « Non vérifié » sinon. **La mention s'affiche
+  même sans l'application Légifrance** : tout lien vers le site est alors « Non vérifié », y compris
+  dans les réponses déjà écrites. Une version abrogée, à vérifier, parue au seul Journal officiel ou
+  munie d'un nota le montre à l'écran. Le détail donne la référence, les dates de la version et le jour
+  de la lecture. La mention vaut aussi dans une conversation de groupe. Son détail, comme celui de la
+  mention des données ouvertes, s'ouvre maintenant au toucher. Un lien d'un sujet précédent se lit
+  d'après ce que ce sujet-là a lu, plus d'après le sujet en cours.
+- **Avec Veille ou Documentation, un message qui commence par `/cite-a-court-decision` fait citer une
+  décision de justice, une fois Judilibre branché** (#1788). Le paquet par défaut leur donne la
+  compétence `cite-a-court-decision` (« Citer une décision de justice ») ; une instance qui a son propre
+  paquet ne la reçoit que si son paquet la déclare. Ses règles ne valent que pour un message qui
+  commence par `/cite-a-court-decision` : le collègue IA lit alors la décision sur Judilibre, la cite
+  avec sa juridiction, sa date, son numéro de pourvoi ou de RG et son lien, et la présente à part des
+  textes en vigueur. Une décision que Judilibre n'a pas est marquée « à vérifier », jamais remplacée par
+  une autre. **Personne n'a encore essayé Judilibre avec un vrai compte PISTE** : seules des décisions
+  fictives ont servi. **Judilibre est fermé par défaut, et `OPENBOT_PUBLIC_SOURCES` ne l'ouvre pas** :
+  l'exploitant lance le service à part de `docker/judilibre/` avec les clés de sa propre application
+  PISTE et nomme son hôte dans `MCP_ALLOWED_HOSTS`, puis un administrateur l'ajoute par son adresse et
+  accorde ses outils. Sans Judilibre, le menu `/` a une ligne de plus, et rien d'autre ne change tant
+  que personne ne choisit la compétence. Le service dit maintenant qu'une recherche sans juridiction ne
+  porte que sur la Cour de cassation, et qu'il ne sait pas si une décision lue a été cassée ou
+  contredite depuis. **Si vous l'avez déjà branché** : reconstruisez-le sans toucher à son `.env`, avec
+  `compose.reseau.yaml` s'il avait été lancé avec (guide des administrateurs) ; les confirmations de
+  lecture déjà données restent valables. Sous le nom `judilibre`, et au-delà de 12 outils accordés,
+  Veille et Documentation n'ont plus d'office ses outils pour un message sans rapport avec une décision
+  de justice ; un message qui commence par `/cite-a-court-decision` les garde.
 - **Légifrance : le nota d'un texte entier est signalé, et une vérification arrêtée par « Stop » compte
   comme un échec** (#1790, suite de #1785). Un nota peut limiter la vigueur d'un texte à un territoire
-  ou à une date sans que son état le montre : `check_references` signale celui d'une loi, d'un décret ou
-  d'un arrêté vérifié par son identifiant, comme pour un article. Un appel arrêté par le bouton **Stop**
-  est inscrit en échec au registre, même quand une partie des références était déjà vérifiée. Le texte
-  rendu garde ses guillemets et ses exposants, et dit où se trouve une image. **À savoir pour
-  l'exploitant, même si Légifrance reste fermée** : un serveur MCP déjà ajouté sous le nom `legifrance`
-  cesse de répondre, car l'application intégrée prend cet identifiant ; retirez-le, puis ajoutez-le sous
-  un autre nom et accordez de nouveau ses outils aux collègues IA.
+  ou à une date sans que son état le montre : `check_references` signale celui d'une loi, d'une
+  ordonnance, d'un décret ou d'un arrêté vérifié par son identifiant, comme pour un article. Un appel
+  arrêté par le bouton **Stop** est inscrit en échec au registre, même quand une partie des références
+  était déjà vérifiée. Le texte rendu garde ses guillemets et ses exposants, et dit où se trouve une
+  image. **À savoir pour l'exploitant, même si Légifrance reste fermée** : un serveur MCP déjà ajouté
+  sous le nom `legifrance` cesse de répondre, car l'application intégrée prend cet identifiant ;
+  retirez-le, puis ajoutez-le sous un autre nom et accordez de nouveau ses outils aux collègues IA.
 - **Légifrance : le nota d'une loi demandée par son numéro est signalé aussi** (#1794, suite de #1786 et
   de #1790). Pour « Vu la loi n° 78-17… », `check_references` consulte le texte (loi, ordonnance, décret
   ou arrêté) qu'il a trouvé en vigueur, au prix d'une requête de plus, dans la place déjà réservée par
