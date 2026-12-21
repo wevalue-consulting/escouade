@@ -154,6 +154,15 @@ describe("les mots de la mention", () => {
         { detail: "cette version prend fin le 1er janvier 2028", nota: true },
         "Lu à la source · cette version prend fin le 1er janvier 2028 · nota à lire",
       ],
+      // Une fin que le serveur n'a pas commentée, à venir ou passée.
+      [
+        { fin: "2028-01-01" },
+        "Lu à la source · cette version prend fin le 1er janvier 2028",
+      ],
+      [
+        { fin: "2024-03-03", dateDemandee: "2021-05-02" },
+        "Lu à la source · cette version a pris fin le 3 mars 2024",
+      ],
       [{ coupe: true }, "Lu à la source · début du texte seulement"],
     ];
     for (const [champs, attendu] of cas)
@@ -334,9 +343,9 @@ function mentions(racine: ParentNode) {
     ),
   ].map((lien) => [
     lien.textContent,
-    lien.nextElementSibling?.tagName === "BUTTON"
-      ? lien.nextElementSibling.textContent
-      : null,
+    lien.nextElementSibling?.querySelector<HTMLInputElement>(
+      'input[type="button"]',
+    )?.value ?? null,
   ]);
 }
 const ATTENDUES = LIENS.map(([texte, , mention]) => [texte, mention]);
@@ -436,6 +445,33 @@ describe("dans un sujet", () => {
     // Au toucher, qui ne survole pas : un appui l'ouvre.
     fireEvent.click(mention);
     await waitFor(() => expect(ouverte()).toBe(detail));
+  });
+});
+
+describe("dans un tableau", () => {
+  test("copié ou téléchargé, il ne contient que le texte du modèle", async () => {
+    const { extractTableDataFromElement } = await import("streamdown");
+    const vue = afficher(
+      <ChatTranscript
+        messages={fil(
+          APPELS,
+          `| Visa | État |\n|---|---|\n| [article L2121-7](${LU.lien}) | bon |\n| [article L2131-1](${TROUVE}) | à voir |`,
+        )}
+        restoring={false}
+      />,
+    );
+    expect(mentions(vue.container)).toEqual([
+      ["article L2121-7", "Lu à la source"],
+      ["article L2131-1", "Non vérifié"],
+    ]);
+    const tableau = vue.container.querySelector("table") as HTMLElement;
+    expect(extractTableDataFromElement(tableau)).toEqual({
+      headers: ["Visa", "État"],
+      rows: [
+        ["article L2121-7", "bon"],
+        ["article L2131-1", "à voir"],
+      ],
+    });
   });
 });
 

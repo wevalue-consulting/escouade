@@ -385,9 +385,9 @@ describe("les sujets se suivent dans une seule conversation", () => {
     await drawAll(view.container);
 
     const mention = (ligne: string) =>
-      view.container.querySelector(
-        `[data-message-id="${ligne}"] .conversation-reply a + button`,
-      )?.textContent;
+      view.container.querySelector<HTMLInputElement>(
+        `[data-message-id="${ligne}"] .conversation-reply a + span input`,
+      )?.value;
     expect(mention("s1:s1-r")).toBe("Read at the source");
     expect(mention("now-r")).toBe("Not checked");
   });

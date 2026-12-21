@@ -160,7 +160,8 @@ describe("la mention « Lu à la source »", () => {
       expect(mentions).toHaveLength(1);
       const mention = mentions[0] as HTMLElement;
       // Juste après le lien lu, sans changer ni le lien ni son texte.
-      const lien = mention.previousElementSibling as HTMLAnchorElement;
+      const lien = mention.parentElement
+        ?.previousElementSibling as HTMLAnchorElement;
       expect(lien.tagName).toBe("A");
       expect(lien.getAttribute("href")).toBe(`${JEU.lien}/`);
       expect(lien.textContent).toBe("la fiche du jeu");
@@ -210,13 +211,16 @@ describe("la mention « Lu à la source »", () => {
         });
         if (attendues === 0) continue;
         const mention = mentions[0] as HTMLElement;
-        const lien = mention.previousElementSibling as HTMLAnchorElement;
+        const lien = mention.parentElement
+          ?.previousElementSibling as HTMLAnchorElement;
         expect(lien.getAttribute("href")).toBe(`${JEU.lien}/`);
         expect(
           document.getElementById(
             mention.getAttribute("aria-describedby") ?? "",
           )?.textContent,
         ).toStartWith("Lu sur data.gouv.fr : « Communes et inventaire SRU »");
+        // #1787 : ni la mention ni son détail ne s'ajoutent au texte, qu'un tableau exporté relève.
+        expect(reponses(vue.container)).not.toContain("Lu ");
         // La ligne de l'outil, dans le même fil, ne montre pas la partie structurée.
         expect(vue.container.textContent ?? "").not.toContain(
           MARQUE_SOURCES_LUES,
@@ -284,8 +288,8 @@ describe("la mention « Lu à la source »", () => {
     try {
       const mentions = vue.getAllByRole("button", { name: "Lu à la source" });
       expect(mentions).toHaveLength(1);
-      const lien = (mentions[0] as HTMLElement)
-        .previousElementSibling as HTMLAnchorElement;
+      const lien = mentions[0]?.parentElement
+        ?.previousElementSibling as HTMLAnchorElement;
       expect(lien.getAttribute("href")).toBe(`${JEU.lien}/`);
       // La carte montre la réponse de Veille, sans la ligne écrite pour l'écran.
       const texte = vue.container.textContent ?? "";

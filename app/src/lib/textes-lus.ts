@@ -31,12 +31,26 @@ function enClair(jour: string): string {
   return locale() === "fr" ? date.replace(/^1 /, "1er ") : date;
 }
 
-function resultatALEcran({ resultat, detail }: TexteLu): string | undefined {
+function resultatALEcran({
+  resultat,
+  detail,
+  fin,
+  luLe,
+}: TexteLu): string | undefined {
   switch (resultat) {
     // « modifié depuis le … », « cette version prend fin le … » : en vigueur à la date demandée, qui
-    // n'est pas forcément aujourd'hui.
+    // n'est pas forcément aujourd'hui. Une fin que le serveur n'a pas commentée se dit aussi.
     case "en-vigueur":
-      return detail;
+      if (detail || !fin) return detail;
+      return fin > luLe
+        ? t(
+            `cette version prend fin le ${enClair(fin)}`,
+            `this version ends on ${enClair(fin)}`,
+          )
+        : t(
+            `cette version a pris fin le ${enClair(fin)}`,
+            `this version ended on ${enClair(fin)}`,
+          );
     case "pas-en-vigueur":
       return detail ?? t("pas en vigueur", "not in force");
     case "non-consolide":

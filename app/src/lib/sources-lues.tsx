@@ -20,6 +20,7 @@ import {
   useId,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { StreamdownContext } from "streamdown";
 import {
   Tooltip,
@@ -120,6 +121,10 @@ export function detailDeLaSource(source: SourceLue): string {
  * d'écran le lit comme la description du bouton, par une copie cachée que `aria-describedby` désigne.
  * Ce qui compte pour se servir de la référence est dans les mots, donc dans le nom du bouton : une
  * description peut ne pas être lue.
+ *
+ * AUCUN NŒUD DE TEXTE DANS LA RÉPONSE. « Copier le tableau » et « Télécharger le tableau » relèvent
+ * tous ceux d'une cellule, même cachés : la mention et son détail se collaient au texte du modèle.
+ * D'où un `<input>`, dont les mots sont la valeur, et une copie cachée hors de la réponse.
  */
 function Mention({
   mots,
@@ -134,28 +139,33 @@ function Mention({
   // Tenue ici pour le toucher : l'infobulle ne s'ouvre d'elle-même qu'à la souris et au clavier.
   const [ouvert, setOuvert] = useState(false);
   return (
-    <>
+    <span className="relative ml-1 inline-block max-w-full align-middle text-muted-foreground text-xs leading-tight">
       <Tooltip onOpenChange={setOuvert} open={ouvert}>
         <TooltipTrigger
           closeOnClick={false}
           onClick={() => setOuvert(true)}
           render={
-            <button
+            <input
               aria-describedby={id}
-              className="ml-1 inline-flex max-w-full items-center gap-1 rounded border bg-muted/40 px-1.5 py-0.5 text-left align-middle font-normal text-muted-foreground text-xs leading-tight"
+              className="block max-w-full whitespace-normal rounded border bg-muted/40 py-0.5 pr-1.5 pl-5.5 text-left font-normal"
               type="button"
+              value={mots}
             />
           }
-        >
-          <Icone aria-hidden="true" className="size-3 shrink-0" />
-          {mots}
-        </TooltipTrigger>
+        />
         <TooltipContent>{detail}</TooltipContent>
       </Tooltip>
-      <span hidden id={id}>
-        {detail}
-      </span>
-    </>
+      <Icone
+        aria-hidden="true"
+        className="-translate-y-1/2 pointer-events-none absolute top-1/2 left-1.5 size-3"
+      />
+      {createPortal(
+        <span hidden id={id}>
+          {detail}
+        </span>,
+        document.body,
+      )}
+    </span>
   );
 }
 

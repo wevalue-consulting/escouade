@@ -123,7 +123,7 @@ async function ouvrir(
 }
 
 const boutons = (page: Page) =>
-  page.locator(".conversation-reply a + button").all();
+  page.locator(".conversation-reply a + span input").all();
 const detail = (page: Page) => page.locator('[data-slot="tooltip-content"]');
 
 async function photo(page: Page, nom: string) {
@@ -151,7 +151,7 @@ describe.skipIf(!asked)("la mention d'un lien vers Légifrance", () => {
         try {
           const mentions = await boutons(page);
           expect(
-            await Promise.all(mentions.map((bouton) => bouton.textContent())),
+            await Promise.all(mentions.map((bouton) => bouton.inputValue())),
           ).toEqual(MENTIONS);
           for (const bouton of mentions) {
             const boite = await bouton.boundingBox();
