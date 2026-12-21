@@ -5451,8 +5451,8 @@ applications branchées par la personne elle-même. Ce que voit l'agent : le gui
 ### L'application « Données ouvertes »
 
 **Disponible** (#874, #876, #877, spec 29 §1 à §5). **Administration → Applications**, ajout de
-**Données ouvertes** (sans adresse ni clé), puis accordez ses outils sur la page du collègue IA
-(Veille ou Documentation, par exemple). Ses dix outils sont des lectures : le collègue IA s'en sert
+**Données ouvertes** (sans adresse ni clé), puis, sur la page de l'application, **Donner des
+outils…** et choisissez le collègue IA (Veille ou Documentation, par exemple). Ses dix outils sont des lectures : le collègue IA s'en sert
 sans carte de validation, même sous la Vigilance renforcée.
 
 | Outil | Ce qu'il fait |
