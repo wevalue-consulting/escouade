@@ -114,6 +114,7 @@ describe("la compétence, dans le paquet par défaut", () => {
       "lis sa version du jour avec get_article si tu as cet outil, sinon dis qu'elle n'est pas vérifiée",
       "L'outil ne dit pas si une décision a été cassée ou contredite depuis : dis-le",
       // Une décision que la personne cite.
+      "Si l'un diffère, marque-la « à vérifier » et dis l'écart",
       "« à vérifier : non trouvée sur Judilibre », sans en mettre une voisine à la place",
       "la justice administrative (Conseil d'État, tribunaux administratifs) n'y est pas",
       "Ne cherche pas à retrouver les noms retirés d'une décision",
@@ -122,6 +123,17 @@ describe("la compétence, dans le paquet par défaut", () => {
       expect(consignes).toContain(regle);
     // Une consigne en plus fait raisonner GLM 5.4 bien plus longtemps (#1292).
     expect(consignes.length).toBeLessThan(1700);
+  });
+
+  // Une phrase sur la jurisprudence y changerait la requête d'un collègue qui n'a que Légifrance.
+  test("`cite-a-legal-text` ne parle ni de Judilibre ni de ses outils", async () => {
+    const voisine = (await paquet()).skills.find(
+      ({ slug }) => slug === "cite-a-legal-text",
+    );
+    expect(voisine?.instructions).toBeTruthy();
+    expect(`${voisine?.summary} ${voisine?.instructions}`).not.toMatch(
+      new RegExp(["judilibre", "jurisprudence", ...OUTILS].join("|"), "i"),
+    );
   });
 
   test("elle nomme les outils sans leur serveur, dont l'administrateur choisit le nom", async () => {
@@ -220,7 +232,7 @@ describe("un collègue sans Judilibre ne change pas", () => {
       for (const { refs, message } of [
         { refs: documents, message: QUESTION },
         { refs: legifrance, message: QUESTION },
-        // La compétence de Légifrance choisie : sa consigne n'a pas grandi.
+        // La compétence de Légifrance choisie : sa consigne part, sans rien de Judilibre.
         { refs: legifrance, message: AVEC_LEGIFRANCE },
       ]) {
         const accordes = outilsInertes(refs.slice(0, SELECTION_FLOOR));
@@ -272,11 +284,11 @@ describe("un collègue sans Judilibre ne change pas", () => {
 /*
  * LE NOM DU SERVEUR, AU-DELÀ DE DOUZE OUTILS. Sous le nom du guide, la compétence nomme les outils de
  * Judilibre : la première passe les garde quand elle la choisit, et les retire quand elle ne choisit que
- * d'autres compétences, comme ceux de toute application que le paquet nomme. Sous un autre nom, aucune
- * compétence ne les nomme : ils restent offerts à chaque tour. Sans `/` ici : ce que garde une
- * compétence choisie par `/` est le sujet de #1797.
+ * d'autres compétences, sauf si la personne l'a choisie avec `/` (#1797). Sous un autre nom, aucune
+ * compétence ne les nomme : ils restent offerts à chaque tour. La commande ne garde que les outils de sa
+ * compétence, pas `get_article` : la consigne dit alors l'article non vérifié, et le guide le dit.
  */
-describe("avec Judilibre et plus de douze outils, selon le nom donné au serveur", () => {
+describe("avec Judilibre, Légifrance et plus de douze outils, selon le nom donné au serveur", () => {
   const modele = modeleInjecte();
   beforeAll(async () => {
     await modele.ouvrir();
@@ -284,41 +296,47 @@ describe("avec Judilibre et plus de douze outils, selon le nom donné au serveur
   });
   afterAll(modele.fermer);
 
+  const AUTRE = ["cite-open-data"];
   test.each([
-    { nom: "judilibre", vue: true, choix: [COMPETENCE], offerts: true },
-    { nom: "judilibre", vue: true, choix: [], offerts: true },
-    { nom: "judilibre", vue: true, choix: ["cite-open-data"], offerts: false },
-    { nom: "jurisprudence", vue: false, choix: [COMPETENCE], offerts: true },
-    {
-      nom: "jurisprudence",
-      vue: false,
-      choix: ["cite-open-data"],
-      offerts: true,
-    },
+    { nom: "judilibre", commande: false, choix: [COMPETENCE], offerts: true },
+    { nom: "judilibre", commande: false, choix: [], offerts: true },
+    { nom: "judilibre", commande: false, choix: AUTRE, offerts: false },
+    { nom: "judilibre", commande: true, choix: AUTRE, offerts: true },
+    { nom: "jurisprudence", commande: false, choix: AUTRE, offerts: true },
+    { nom: "jurisprudence", commande: true, choix: AUTRE, offerts: true },
   ])(
-    "serveur $nom, première passe $choix : outils offerts, $offerts",
-    async ({ nom, vue, choix, offerts }) => {
+    "serveur $nom, choisie avec `/` : $commande, première passe $choix : outils offerts, $offerts",
+    async ({ nom, commande, choix, offerts }) => {
       const accordes = outilsInertes([
-        ...(await refsDe("find-a-document", "cite-open-data")),
+        ...(await refsDe(
+          "find-a-document",
+          "cite-open-data",
+          "cite-a-legal-text",
+        )),
         ...OUTILS.map((outil) => `${nom}/${outil}`),
       ]);
       expect(accordes.length).toBeGreaterThan(SELECTION_FLOOR);
       const { premierePasse, parti } = await tourDuPaquet(modele, {
         collegue: "veille",
         accordes,
-        message: "Que dit la jurisprudence sur la chute d'un visiteur ?",
+        message: `${commande ? `/${COMPETENCE} ` : ""}Que dit la jurisprudence sur la chute d'un visiteur ?`,
         choix,
       });
+      // Proposée à la première passe seulement quand un de ses outils est accordé.
       expect(
         premierePasse[0]?.includes(
           `- ${COMPETENCE}: Citer une décision de justice. Cherche une décision de justice (jurisprudence)`,
         ),
-      ).toBe(vue);
+      ).toBe(nom === "judilibre");
+      const offert = (outil: string) => parti?.includes(`"mcp__${outil}"`);
       for (const outil of OUTILS)
-        expect({
+        expect({ outil, offert: offert(`${nom}__${outil}`) }).toEqual({
           outil,
-          offert: parti?.includes(`"mcp__${nom}__${outil}"`),
-        }).toEqual({ outil, offert: offerts });
+          offert: offerts,
+        });
+      // Une première passe qui ne choisit rien laisse tout ; sinon, Légifrance n'est retenue nulle part ici.
+      expect(offert("legifrance__get_article")).toBe(choix.length === 0);
+      expect(parti?.includes("The person picked the skill")).toBe(commande);
     },
   );
 });

@@ -3335,10 +3335,11 @@ d'un visiteur dans un bâtiment ouvert au public, et sur quel article s'appuie-t
 - lit la décision avant de dire ce qu'elle juge, et met entre guillemets la phrase sur laquelle il
   s'appuie ;
 - présente la jurisprudence à part des textes. Une décision applique le droit à une affaire, à sa date :
-  l'article qu'elle cite a pu changer depuis. Il en lit la version du jour s'il a aussi
-  [Légifrance](#légifrance) ; sinon, il dit qu'elle n'est pas vérifiée ;
+  l'article qu'elle cite a pu changer depuis. Il en lit la version du jour s'il peut se servir de
+  [Légifrance](#légifrance) ; sinon, il dit qu'elle n'est pas vérifiée. Demandez-la alors dans un autre
+  message, avec `/cite-a-legal-text` ;
 - marque « à vérifier : non trouvée sur Judilibre » une décision que vous citez et qu'il ne retrouve pas,
-  sans en mettre une autre à la place.
+  sans en mettre une autre à la place. Si seul le numéro ou la date correspond, il dit l'écart.
 
 Essayé sur des décisions fictives seulement : personne n'a encore interrogé la vraie base Judilibre avec
 Escouade. Ouvrez le lien de chaque décision avant de vous en servir.

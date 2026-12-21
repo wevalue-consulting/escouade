@@ -404,7 +404,8 @@ oblige.
 - **La compétence `cite-a-court-decision`** (« Citer une décision de justice »), accordée aux deux : lire
   la décision avant de dire ce qu'elle juge ; donner sa juridiction, sa date, son numéro de pourvoi ou de
   RG et son lien recopié tel quel ; présenter la jurisprudence à part des textes en vigueur ; marquer
-  « à vérifier » une décision que Judilibre n'a pas, sans en mettre une autre à la place ; ne chercher
+  « à vérifier » une décision que Judilibre n'a pas, ou dont le numéro ou la date diffère, sans en mettre
+  une autre à la place ; ne chercher
   que des mots de droit, et jamais les noms retirés d'une décision. Ses consignes ne partent au modèle que
   quand la personne la choisit avec `/`.
 - **Elle est à part de `cite-a-legal-text`**, pour que rien ne change sans Judilibre, même quand la
@@ -412,8 +413,12 @@ oblige.
   dont aucun outil n'est accordé n'est pas proposée au choix qui précède la réponse. Seul le menu `/` a
   une ligne de plus. `server/tests/citer-une-decision.test.ts` le vérifie.
 - **Avec Judilibre et plus de 12 outils accordés** (les données ouvertes, Légifrance et Judilibre en font
-  16), la règle est celle de Légifrance, ci-dessus : pour un message sans rapport avec une décision de
-  justice, les deux collègues n'ont plus les outils de Judilibre.
+  16), la règle est celle de Légifrance, ci-dessus : les outils de Judilibre ne partent que si ce choix
+  retient `cite-a-court-decision`, ou si le message commence par `/cite-a-court-decision`. Cette commande
+  ne garantit pas ceux de Légifrance : sans `get_article`, le collègue dit que la version du jour de
+  l'article n'est pas vérifiée, même si Légifrance lui est accordée. Pour l'éviter, n'accordez pas plus de
+  12 outils au collègue. **Si Judilibre était déjà branché** sous le nom `judilibre`, ses outils étaient
+  offerts à chaque message : au-delà de 12 outils, ce n'est plus le cas pour ces deux collègues.
 - **L'Assistant général ne la tient pas**, pour la même raison que `cite-a-legal-text`. Aucune
   proposition de première tâche ne s'en sert : une proposition ne peut pas demander les outils d'un
   serveur ajouté par adresse.
@@ -4171,9 +4176,12 @@ PISTE. Commencez donc par le bac à sable, et ouvrez le lien de chaque décision
 **Les limites.** Sans filtre de juridiction, une recherche ne porte que sur la Cour de cassation, d'après
 la spécification publique. La justice administrative (Conseil d'État, cours administratives d'appel,
 tribunaux administratifs) n'est pas dans Judilibre. Le service ne sait pas si une décision a été cassée
-ou contredite depuis. Il dit la première et la dernière limite dans ses résultats depuis #1788 : si vous
-l'aviez déjà lancé, relancez la commande de l'étape 2, qui le reconstruit. Les outils déjà confirmés le
-restent.
+ou contredite depuis. Il dit la première et la dernière limite dans ses résultats depuis #1788.
+
+**Si le service tourne déjà**, reconstruisez-le depuis une copie à jour du dépôt, avec la commande qui
+l'avait lancé : celle de l'étape 2, avec en plus `-f docker/judilibre/compose.reseau.yaml` si Escouade
+tourne dans sa composition Docker. Sans ce second fichier, le service sort du réseau d'Escouade, qui ne le
+joint plus. Les outils déjà confirmés le restent.
 
 **Les erreurs.** Le collègue IA reçoit un message clair et le rapporte à l'agent. Les cas :
 
