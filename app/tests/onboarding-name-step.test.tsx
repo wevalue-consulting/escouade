@@ -3,6 +3,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MotionGlobalConfig } from "motion/react";
 import { NameFace, useNameStep } from "@/components/onboarding/name-step";
 import { StepIntro } from "@/components/onboarding/onboarding-frame";
 import { OnboardingWizard } from "@/components/onboarding/onboarding-wizard";
@@ -22,6 +23,7 @@ const originalFetch = globalThis.fetch;
 afterEach(() => {
   cleanup();
   globalThis.fetch = originalFetch;
+  MotionGlobalConfig.skipAnimations = false;
 });
 afterAll(async () => {
   await settleReactWork();
@@ -148,6 +150,34 @@ test("Enter in the empty field, already focused, says it through the polite regi
   await waitFor(() =>
     expect(region?.textContent).toBe("Enter your name, or skip this step."),
   );
+});
+
+/*
+ * Escouade (#1814) : l'étape vit aussi longtemps que l'accueil, son formulaire non. Une phrase vue avant
+ * **Retour** n'attend pas la personne à son retour ; ce qu'elle a tapé, si.
+ */
+test("coming back to the step opens it without the sentence, and with what was typed", async () => {
+  // happy-dom ne joue pas la sortie de l'étape : sans elle, le formulaire quitté ne partirait pas.
+  MotionGlobalConfig.skipAnimations = true;
+  const view = draw(async () => {});
+  await userEvent.setup({ document }).type(view.getByLabelText("Name"), "   ");
+  fireEvent.click(primary(view));
+  expect(view.getByText("Enter your name, or skip this step.")).toBeTruthy();
+
+  fireEvent.click(
+    view.container.querySelector(
+      '[data-onboarding-back="desktop"]',
+    ) as HTMLButtonElement,
+  );
+  await view.findByRole("heading", { name: "Welcome to OpenBot" });
+  await waitFor(() => expect(view.queryByLabelText("Name")).toBeNull());
+  fireEvent.click(primary(view));
+
+  const field = (await view.findByLabelText("Name")) as HTMLInputElement;
+  expect(field.value).toBe("   ");
+  expect(field.getAttribute("aria-invalid")).toBe("false");
+  expect(field.getAttribute("aria-describedby")).toBeNull();
+  expect(view.queryByText("Enter your name, or skip this step.")).toBeNull();
 });
 
 test("typing a name clears the sentence, and Continue then saves and moves on", async () => {

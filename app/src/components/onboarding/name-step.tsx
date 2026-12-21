@@ -26,7 +26,9 @@ import type { OnboardingStep } from "./onboarding-wizard";
  * into done while the next step comes in.
  *
  * Escouade (#1686) : CONTINUER RESTE ACTIF SUR UN CHAMP VIDE. Un envoi sans nom se dit sous le champ,
- * sans requête, comme dans les Paramètres (`useMissingName`, `settings/missing-name.tsx`).
+ * sans requête, comme dans les Paramètres (`useMissingName`, `settings/missing-name.tsx`). Cette
+ * phrase appartient au formulaire dessiné (`NameForm`), pas à l'étape, qui vit aussi longtemps que
+ * l'accueil : revenir à l'étape ouvre un formulaire sans erreur (#1814).
  */
 export function useNameStep({
   onSaved,
@@ -35,7 +37,6 @@ export function useNameStep({
   onSaved: () => void | Promise<void>;
 }): OnboardingStep {
   const formId = useId();
-  const fieldId = useId();
   const { data: user } = useQuery(currentUserQueryOptions());
   const [draft, setDraft] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -44,12 +45,6 @@ export function useNameStep({
     setSaved(true);
     await onSaved();
   });
-  const missing = useMissingName(
-    t(
-      "Écrivez votre nom, ou passez cette étape.",
-      "Enter your name, or skip this step.",
-    ),
-  );
 
   return {
     id: "name",
@@ -60,43 +55,15 @@ export function useNameStep({
     intro: () => (
       <StepIntro
         after={
-          <form
-            className="flex w-full flex-col gap-3"
+          <NameForm
             id={formId}
-            {...missing.formProps}
-            onSubmit={(event) =>
-              missing.submit(
-                event,
-                name,
-                (named) => save.mutate(named),
-                save.isPending,
-              )
-            }
-          >
-            <label className="text-left" htmlFor={fieldId}>
-              {t("Nom", "Name")}
-            </label>
-            <Input
-              {...missing.fieldProps}
-              autoComplete="name"
-              disabled={save.isPending}
-              id={fieldId}
-              maxLength={100}
-              onChange={(event) => {
-                setDraft(event.target.value);
-                save.reset();
-                missing.changed(event.target.value);
-              }}
-              required
-              value={name}
-            />
-            {missing.notice}
-            {save.error ? (
-              <p className="text-left text-sm text-destructive" role="alert">
-                {save.error.message}
-              </p>
-            ) : null}
-          </form>
+            name={name}
+            onChange={(value) => {
+              setDraft(value);
+              save.reset();
+            }}
+            save={save}
+          />
         }
       >
         <p>
@@ -116,6 +83,65 @@ export function useNameStep({
     primaryDisabled: save.isPending,
     skipDisabled: save.isPending,
   };
+}
+
+/** Le formulaire de l'étape : le champ, et ce qui se dit sous lui tant que l'étape est à l'écran. */
+function NameForm({
+  id,
+  name,
+  onChange,
+  save,
+}: {
+  id: string;
+  name: string;
+  onChange: (value: string) => void;
+  save: ReturnType<typeof useSaveProfileName>;
+}) {
+  const fieldId = useId();
+  const missing = useMissingName(
+    t(
+      "Écrivez votre nom, ou passez cette étape.",
+      "Enter your name, or skip this step.",
+    ),
+  );
+  return (
+    <form
+      className="flex w-full flex-col gap-3"
+      id={id}
+      {...missing.formProps}
+      onSubmit={(event) =>
+        missing.submit(
+          event,
+          name,
+          (named) => save.mutate(named),
+          save.isPending,
+        )
+      }
+    >
+      <label className="text-left" htmlFor={fieldId}>
+        {t("Nom", "Name")}
+      </label>
+      <Input
+        {...missing.fieldProps}
+        autoComplete="name"
+        disabled={save.isPending}
+        id={fieldId}
+        maxLength={100}
+        onChange={(event) => {
+          onChange(event.target.value);
+          missing.changed(event.target.value);
+        }}
+        required
+        value={name}
+      />
+      {missing.notice}
+      {save.error ? (
+        <p className="text-left text-sm text-destructive" role="alert">
+          {save.error.message}
+        </p>
+      ) : null}
+    </form>
+  );
 }
 
 /**

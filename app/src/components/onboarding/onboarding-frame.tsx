@@ -228,7 +228,26 @@ export function OnboardingFrame({
               data-pending={primary.pending ? "" : undefined}
               disabled={primary.disabled}
               form={primary.form}
-              onClick={primary.form ? undefined : primary.onClick}
+              /*
+               * Escouade (#1814) : UN BOUTON QUI ENVOIE UN FORMULAIRE N'EST JAMAIS CELUI DE L'ÉTAPE
+               * D'AVANT. React dessine l'étape suivante avant que le navigateur ait fini de traiter
+               * le clic. Gardé d'une étape à l'autre, le bouton pressé devenait `submit` entre les
+               * deux, et ce même clic envoyait le formulaire du nom, vide, dès son arrivée. La clé
+               * en fait un autre élément : celui qu'on a pressé reste un simple bouton.
+               */
+              key={primary.form ?? "sans-formulaire"}
+              /*
+               * Un double clic n'agit qu'une fois (`detail` compte les clics d'une même série, 0 au
+               * clavier) : le second tombe sur le bouton de l'étape qui vient d'arriver, au même
+               * endroit, et enverrait son formulaire ou terminerait l'accueil.
+               */
+              onClick={(event) => {
+                if (event.detail > 1) {
+                  event.preventDefault();
+                  return;
+                }
+                if (!primary.form) primary.onClick();
+              }}
               type={primary.form ? "submit" : "button"}
             >
               {primary.done ? <IconCheck className="size-4.5" /> : null}
