@@ -38,8 +38,8 @@ export const SITE_LEGIFRANCE = "https://www.legifrance.gouv.fr";
 export type BaseLegifrance = "LEGI" | "JORF";
 
 /**
- * Le résultat de la table des états (spec 25 §1). Seul `en-vigueur` laisse un visa tel quel ; les trois
- * autres se marquent « à vérifier », avec leur `detail`.
+ * Le résultat de la table des états (spec 25 §1). Seul `en-vigueur`, sans `nota`, laisse un visa tel quel
+ * sans le relire ; les trois autres se marquent « à vérifier », avec leur `detail`.
  */
 export type ResultatDuTexte =
   | "en-vigueur"
@@ -54,14 +54,20 @@ export type TexteLu = {
    * existe, et son état ; son texte n'a pas été lu.
    */
   lecture: "lu" | "verifie";
-  /** L'adresse permanente de la version rendue, sur {@link SITE_LEGIFRANCE}. */
+  /**
+   * L'adresse permanente, sur {@link SITE_LEGIFRANCE} : celle de la version rendue pour un article, celle
+   * du texte ou du code, sans sa version, pour un texte entier.
+   */
   lien: string;
   /** La référence en clair : « article L2121-7 du code général des collectivités territoriales ». */
   reference: string;
   base: BaseLegifrance;
   /** L'identifiant commun de toutes les versions de l'objet. */
   cid: string;
-  /** L'identifiant de la version rendue. */
+  /**
+   * L'identifiant de la version rendue. Pour un texte entier, l'API le date d'un jour à elle
+   * (`LEGITEXT…_01-01-2027`), qui n'est pas forcément `debut` : lire les dates dans `debut` et `fin`.
+   */
   version: string;
   /** Le premier jour de la version, `AAAA-MM-JJ` ; absent quand l'API n'en donne pas. */
   debut?: string;
@@ -80,6 +86,11 @@ export type TexteLu = {
    * prévue le 1er janvier 2028 ». Absent pour une version simplement en vigueur.
    */
   detail?: string;
+  /**
+   * Légifrance attache un nota à cette version. Il peut en limiter la vigueur (un territoire, une date
+   * d'application) sans que l'état le dise : `en-vigueur` avec un nota demande de lire l'article.
+   */
+  nota?: true;
   /** Le jour pour lequel la référence a été demandée. */
   dateDemandee: string;
   /** Le jour de la lecture sur Légifrance, à l'heure de Paris. */
@@ -148,6 +159,7 @@ function texteLu(brut: unknown): TexteLu | null {
     ...(etat ? { etat } : {}),
     resultat: t.resultat as ResultatDuTexte,
     ...(detail ? { detail } : {}),
+    ...(t.nota === true ? { nota: true as const } : {}),
     dateDemandee,
     luLe,
   };

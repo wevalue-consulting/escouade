@@ -5540,9 +5540,10 @@ Ce qu'il faut savoir :
   « à vérifier », avec la raison (transféré, annulé, vigueur différée, plusieurs textes du même
   numéro, date absente ou contradictoire…) ; « non consolidé » pour un texte que Légifrance n'a qu'au
   Journal officiel, sans en suivre l'état ; ou « introuvable ». Dans le doute, l'application dit
-  « à vérifier », jamais « en vigueur ». Une référence dont la réponse ne se lit pas, ou que le temps
-  de l'appel (50 secondes) ne permet plus de vérifier, est dite « non vérifiée », sans effacer les
-  autres. Le nom d'un code s'écrit en entier : « CGCT » n'est pas reconnu.
+  « à vérifier », jamais « en vigueur ». Un nota de Légifrance est signalé : il peut limiter la vigueur
+  d'un article à un territoire ou à une date. Une référence dont la réponse ne se lit pas, sur laquelle
+  PISTE tombe en panne, ou que le temps de l'appel (50 secondes) ne permet plus de vérifier, est dite
+  « non vérifiée », sans effacer les autres. Le nom d'un code s'écrit en entier : « CGCT » n'est pas reconnu.
 - **Ce qui part**, du serveur d'Escouade vers les deux adresses de PISTE écrites dans le code : pour le
   jeton, l'identifiant et le secret ; pour une lecture ou une vérification, un identifiant, un numéro,
   la nature d'un texte, le titre d'un code tel que Légifrance l'écrit, une date ; pour une recherche,
@@ -5557,7 +5558,8 @@ Ce qu'il faut savoir :
   réserve ce qu'il peut coûter avant sa première requête : s'il n'y a pas la place, il est refusé en
   entier, sans rien envoyer. Un appel de 15 références passe, deux dans la même minute ne passent pas
   toujours. Ce qu'un appel n'a pas envoyé lui est rendu à la fin de chaque essai.
-- **Une panne de PISTE** est réessayée deux fois, et chaque essai compte dans le plafond. Si la place
+- **Une panne de PISTE** est réessayée deux fois quand rien n'a pu être lu, et chaque essai compte dans
+  le plafond. Si la place
   manque pour un nouvel essai, le collègue IA lit le refus du plafond, pas la panne. Un quota atteint
   chez PISTE, lui, n'est jamais réessayé.
 - **Le registre** garde l'outil, les références lues ou vérifiées, le nombre de résultats d'une

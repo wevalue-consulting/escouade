@@ -9,12 +9,14 @@
  * sources publiques : le Swagger 2.4.2 de l'API, et des réponses de production de l'API Légifrance (DILA,
  * Licence Ouverte 2.0) enregistrées du 12 au 14 novembre 2026 et publiées par le projet vigueur-mcp.
  *
- * - D'après une réponse enregistrée : les articles 1382 et 1240 du code civil, R4217-2 et L1521-2-2 du
+ * - D'après une réponse enregistrée : l'article 1382 du code civil, R4217-2 et L1521-2-2 du
  *   code du travail, la recherche d'un article dans un code, la recherche d'un texte par son numéro, la
  *   consultation du décret n° 2005-1309 et de l'ordonnance n° 2016-131, un article inconnu, l'erreur 400
  *   d'un texte inconnu, la liste des codes.
  * - D'après le Swagger seul, donc les plus incertaines : `getArticleByCid`, la recherche d'un article
  *   dans une loi, un article lu par l'identifiant de sa publication, un article du seul Journal officiel.
+ * - Composé ici : R*421-1 du code de l'urbanisme, ses identifiants et ses dates. Seule la forme étoilée
+ *   du numéro est relevée (« R*226-18 », dans la réponse enregistrée de l'article 1382).
  */
 
 export type RequetePiste = {
@@ -42,6 +44,7 @@ export const json = (corps: unknown, status = 200, headers = {}) =>
 export const CODE_CIVIL = "LEGITEXT000006070721";
 export const CODE_DU_TRAVAIL = "LEGITEXT000006072050";
 export const CGCT = "LEGITEXT000006070633";
+export const CODE_DE_L_URBANISME = "LEGITEXT000006074075";
 export const CODE_ABROGE = "LEGITEXT000006074947";
 export const LOI_78_17 = "JORFTEXT000000886460";
 export const DECRET_2005_1309 = "JORFTEXT000000241445";
@@ -51,6 +54,11 @@ export const ARRETE_JO = "JORFTEXT000055078758";
 const CODES = [
   { cid: CODE_CIVIL, titre: "Code civil", debut: "1804-03-21" },
   { cid: CODE_DU_TRAVAIL, titre: "Code du travail", debut: "1973-01-03" },
+  {
+    cid: CODE_DE_L_URBANISME,
+    titre: "Code de l'urbanisme",
+    debut: "1973-11-13",
+  },
   {
     cid: CGCT,
     titre: "Code général des collectivités territoriales",
@@ -85,6 +93,11 @@ const TRAVAIL = {
   titre: "Code du travail",
   nature: "CODE",
 };
+const URBANISME = {
+  cid: CODE_DE_L_URBANISME,
+  titre: "Code de l'urbanisme",
+  nature: "CODE",
+};
 const INFORMATIQUE_ET_LIBERTES = {
   cid: LOI_78_17,
   titre:
@@ -110,14 +123,6 @@ export const ARTICLES: ArticleSimule[] = [
         fin: "2016-10-01",
         texte: `<p>${FAUTE}</p>`,
       },
-    ],
-  },
-  {
-    cid: "LEGIARTI000032042379",
-    num: "1382",
-    origine: "LEGI",
-    parent: CIVIL,
-    versions: [
       {
         id: "LEGIARTI000032042379",
         etat: "VIGUEUR",
@@ -183,6 +188,21 @@ export const ARTICLES: ArticleSimule[] = [
         etat: "VIGUEUR_DIFF",
         debut: "2027-12-31",
         texte: "<p>Rédaction à venir.</p>",
+      },
+    ],
+  },
+  {
+    // Légifrance numérote avec l'astérisque ce que les actes citent « R. 421-1 ».
+    cid: "LEGIARTI000006819050",
+    num: "R*421-1",
+    origine: "LEGI",
+    parent: URBANISME,
+    versions: [
+      {
+        id: "LEGIARTI000033037500",
+        etat: "VIGUEUR",
+        debut: "2016-08-01",
+        texte: "<p>Les constructions nouvelles doivent être précédées…</p>",
       },
     ],
   },
@@ -610,8 +630,8 @@ function repondre(requete: RequetePiste): Response {
         })),
       );
     // Une recherche par mots.
-    const article = ARTICLES[1];
-    const version = article?.versions[0];
+    const [article] = ARTICLES;
+    const version = article?.versions.at(-1);
     if (fond === "CODE_DATE" && article && version)
       return recherche([
         {
@@ -713,4 +733,13 @@ export function poserPiste(
       if (valeur === undefined) delete process.env[nom];
       else process.env[nom] = valeur;
   };
+}
+
+/** L'article 1382 du code civil, et sa version d'aujourd'hui. */
+export function article1382() {
+  const [article] = ARTICLES;
+  const version = article?.versions.at(-1);
+  if (!article || version?.id !== "LEGIARTI000032042379")
+    throw new Error("article simulé absent");
+  return { article, version };
 }

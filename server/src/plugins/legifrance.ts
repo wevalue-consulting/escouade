@@ -42,6 +42,7 @@ import { cleanText } from "../documents/pdf-text";
 import { avecArret } from "./arret-des-appels";
 import {
   type Appel,
+  type CodeDeRefus,
   chercher,
   type Filtre,
   type Fonds,
@@ -56,6 +57,7 @@ import {
 import {
   type CHAMPS_D_UNE_REFERENCE,
   type Demande,
+  ecrituresDuNumero,
   lireDemande,
   memeNumero,
   NATURES,
@@ -112,7 +114,7 @@ const REFERENCE_SCHEMA = {
   article: {
     type: "string",
     description:
-      "The article's number, such as L2121-7, R*123-4 or 7 bis. With code, or with the text's fields.",
+      "The article's number alone, such as L2121-7, R*123-4 or 7 bis, without its paragraph (I, 2°, alinéa 3). With code, or with the text's fields.",
   },
   text_nature: {
     type: "string",
@@ -133,7 +135,7 @@ const REFERENCE_SCHEMA = {
   text_id: {
     type: "string",
     description:
-      "The Légifrance identifier of a text or a code, from search_texts or a previous result.",
+      "The Légifrance identifier of a text or a code, from search_texts or a previous result. The Constitution is only named this way.",
   },
   article_id: {
     type: "string",
@@ -410,8 +412,9 @@ function referenceDArticle(numero: string | undefined, titre?: string): string {
   const article = numero ? `article ${numero}` : "article sans numéro";
   if (!titre) return article;
   const liaison = LIAISONS.find(([nature]) => nature.test(titre))?.[1];
+  // Le premier mot entier : Légifrance titre les lois récentes « LOI n° … ».
   const texte = liaison
-    ? `${liaison}${titre.charAt(0).toLowerCase()}${titre.slice(1)}`
+    ? `${liaison}${titre.replace(/^\p{L}+/u, (nature) => nature.toLowerCase())}`
     : `, ${titre}`;
   return mot(`${article}${texte}`) ?? article;
 }
@@ -515,6 +518,7 @@ function articleConsolide(
 ): Trouvee {
   const version = versionDatee(identifiantRendu(article.id), article);
   const parent = texteDeLArticle(article);
+  const nota = texteLisible(article.notaHtml) || texteLisible(article.nota);
   const placee =
     position === "plusieurs" ? position : placer(version, position, date);
   return {
@@ -529,11 +533,12 @@ function articleConsolide(
       ...dates(version),
       ...(version.etat ? { etat: version.etat } : {}),
       ...verdict(version, placee),
+      ...(nota ? { nota: true as const } : {}),
       dateDemandee: date,
       luLe: jourDeParis(),
     },
     texte: texteLisible(article.texteHtml) || texteLisible(article.texte),
-    nota: texteLisible(article.notaHtml) || texteLisible(article.nota),
+    nota,
   };
 }
 
@@ -630,11 +635,6 @@ async function articleParIdentifiant(
   return articlePublie(publie, texteDeLArticle(publie), date);
 }
 
-/** « 1 » et « 1er » sont le même article : la recherche exacte de l'API, elle, les distingue. */
-function valeursDuNumero(numero: string): string[] {
-  return numero === "1" ? ["1", "1er"] : [numero];
-}
-
 /** Les versions d'articles de ces résultats de recherche qui portent exactement ce numéro. */
 function versionsDuNumero(
   resultats: readonly Objet[],
@@ -683,7 +683,7 @@ async function articleDeCode(
       {
         champ: "NUM_ARTICLE",
         mode: "EXACTE",
-        valeurs: valeursDuNumero(numero),
+        valeurs: ecrituresDuNumero(numero),
       },
     ],
     filtres: [{ facette: "TEXT_NOM_CODE", valeurs: [code.titre] }],
@@ -831,7 +831,7 @@ async function chercherLeTexte(
             {
               champ: "NUM_ARTICLE" as const,
               mode: "EXACTE" as const,
-              valeurs: valeursDuNumero(article),
+              valeurs: ecrituresDuNumero(article),
             },
           ]),
     ],
@@ -1356,6 +1356,14 @@ async function executerLecture(
 
 const NON_VERIFIEE = "(non vérifiée)";
 
+/** Les refus qui n'emportent pas les autres références du même appel. */
+const PROPRES_A_UNE_REFERENCE: ReadonlySet<CodeDeRefus> = new Set([
+  "reponse-inattendue",
+  "reponse-trop-longue",
+  "indisponible",
+  "delai",
+]);
+
 async function executerVerification(
   args: Record<string, unknown>,
   arret: AbortSignal | undefined,
@@ -1388,23 +1396,24 @@ async function executerVerification(
     const textes: TexteLu[] = [];
     const registre: string[] = [];
     let dernierRefus: RefusLegifrance | undefined;
+    let panneAvant = false;
     for (const [rang, demande] of demandes.entries()) {
       let resolution: Resolution;
       try {
         resolution = await resoudre(appel, demande);
       } catch (error) {
         if (!(error instanceof RefusLegifrance)) throw error;
-        // Une réponse qui ne se lit pas ne dit rien des autres références. Le temps écoulé arrête
-        // l'appel : ce qui est vérifié est rendu, et le reste est dit non vérifié. Tout autre refus
-        // vaut pour l'appel entier.
-        const illisible =
-          error.code === "reponse-inattendue" ||
-          error.code === "reponse-trop-longue";
-        if (!illisible && error.code !== "delai") throw error;
+        // Une réponse illisible, ou une panne, ne dit rien des autres références. Deux pannes de suite,
+        // ou le temps écoulé, arrêtent l'appel : ce qui est vérifié est rendu, et le reste est dit non
+        // vérifié. Tout autre refus vaut pour l'appel entier.
+        if (!PROPRES_A_UNE_REFERENCE.has(error.code)) throw error;
+        const arreter =
+          error.code === "delai" || (error.passager && panneAvant);
+        panneAvant = error.passager;
         dernierRefus = error;
         for (const reste of demandes.slice(
           rang,
-          illisible ? rang + 1 : undefined,
+          arreter ? undefined : rang + 1,
         )) {
           const reference = demandeEnClair(reste);
           lignes.push(
@@ -1412,9 +1421,10 @@ async function executerVerification(
           );
           registre.push(`${reference} ${NON_VERIFIEE}`);
         }
-        if (illisible) continue;
-        break;
+        if (arreter) break;
+        continue;
       }
+      panneAvant = false;
       const debut = `${rang + 1}. `;
       if ("absente" in resolution) {
         const reference = demandeEnClair(demande);
@@ -1424,7 +1434,7 @@ async function executerVerification(
       }
       const { fiche, autreVersion } = resolution;
       lignes.push(
-        `${debut}${fiche.reference} : ${resultatEnClair(fiche)}, au ${enFrancais(fiche.dateDemandee)}. ${versionEnClair(fiche)}${autreVersion ? ` L'identifiant demandé est celui d'une autre version (${autreVersion}).` : ""} <${fiche.lien}>`,
+        `${debut}${fiche.reference} : ${resultatEnClair(fiche)}, au ${enFrancais(fiche.dateDemandee)}. ${versionEnClair(fiche)}${autreVersion ? ` L'identifiant demandé est celui d'une autre version (${autreVersion}).` : ""}${fiche.nota ? " Légifrance y attache un nota, qui peut en limiter la vigueur : lire l'article avant de garder la référence." : ""} <${fiche.lien}>`,
       );
       textes.push({ lecture: "verifie", ...fiche });
       registre.push(`${fiche.reference} (${fiche.version})`);

@@ -48,9 +48,11 @@ import { markUntrusted } from "../src/untrusted-content";
 import {
   ARRETE_JO,
   ARTICLES,
+  article1382,
   articleRendu,
   CGCT,
   CODE_CIVIL,
+  CODE_DE_L_URBANISME,
   CODE_DU_TRAVAIL,
   DECRET_2005_1309,
   FAUTE,
@@ -570,8 +572,18 @@ describe("ce qui part (« Terminé quand » 3)", () => {
     ["un nom dans article", { code: "Code civil", article: "Martin" }],
     ["une phrase courte", { code: "Code civil", article: "7 dossier Martin" }],
     [
-      "un numéro trop long",
-      { code: "Code civil", article: "L1234-5-6-7-8-9-10-11" },
+      "un nom derrière annexe",
+      { code: "Code civil", article: "annexe Martin Marie" },
+    ],
+    [
+      "des mots courts derrière un numéro",
+      { code: "Code civil", article: "1 Jean Martin Lyon" },
+    ],
+    ["une adresse", { code: "Code civil", article: "12 RUE DU LAC" }],
+    ["deux nombres", { code: "Code civil", article: "138 2" }],
+    [
+      "un numéro trop long, même bien formé",
+      { code: "Code civil", article: "L12345-12345-12345-12345-12345-1" },
     ],
     [
       "une phrase dans text_number",
@@ -673,19 +685,24 @@ describe("ce qui part (« Terminé quand » 3)", () => {
   });
 
   test("les numéros réels passent, dans l'écriture de Légifrance", async () => {
-    for (const [ecrit, envoye] of [
+    for (const [ecrit, ...envoyes] of [
       ["L. 2121-7", "L2121-7"],
       ["article L.2121-7", "L2121-7"],
       ["l2121-7", "L2121-7"],
-      ["R.* 123-4", "R*123-4"],
-      ["R*123-4", "R*123-4"],
+      ["R.* 123-4", "R*123-4", "R123-4", "R**123-4"],
+      ["*R123-4", "R*123-4", "R123-4", "R**123-4"],
+      ["D. 123-4", "D123-4", "D*123-4", "D**123-4"],
       ["LO 1112-1", "LO1112-1"],
       ["L.O. 1112-1", "LO1112-1"],
-      ["7 bis", "7 bis"],
+      ["7 BIS", "7 bis"],
+      ["premier", "1", "1er"],
       ["199 undecies B", "199 undecies B"],
+      ["199 terdecies-0 AA bis", "199 terdecies-0 AA bis"],
+      ["235 ter ZCA", "235 ter ZCA"],
+      ["80 B-1", "80 B-1"],
       ["L1521-2-2", "L1521-2-2"],
       ["L2121\u20117", "L2121-7"],
-      ["Annexe I", "Annexe I"],
+      ["annexe II-4", "Annexe II-4"],
       ["unique", "unique"],
     ] as const) {
       oublierLegifrance();
@@ -694,13 +711,22 @@ describe("ce qui part (« Terminé quand » 3)", () => {
       const corps = piste
         .api()
         .find(({ chemin }) => chemin === "/search")?.corps;
-      expect(JSON.stringify(corps)).toContain(
-        JSON.stringify({
-          typeRecherche: "EXACTE",
-          valeur: envoye,
-          operateur: "ET",
-        }),
-      );
+      const operateur = envoyes.length > 1 ? "OU" : "ET";
+      expect(corps).toMatchObject({
+        recherche: {
+          champs: [
+            {
+              typeChamp: "NUM_ARTICLE",
+              criteres: envoyes.map((valeur) => ({
+                typeRecherche: "EXACTE",
+                valeur,
+                operateur,
+              })),
+              operateur,
+            },
+          ],
+        },
+      });
     }
   });
 });
@@ -718,7 +744,7 @@ describe("ce que rend get_article (« Terminé quand » 4)", () => {
     const lignes = resultat.text.split("\n");
     expect(lignes.slice(0, -1).join("\n")).toBe(`article 1382 du code civil
 Au 21 décembre 2026 : en vigueur.
-Base LEGI, CID LEGIARTI000032042379, version LEGIARTI000032042379, depuis le 1er octobre 2016, état : en vigueur.
+Base LEGI, CID LEGIARTI000006438819, version LEGIARTI000032042379, depuis le 1er octobre 2016, état : en vigueur.
 Lien permanent : <https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000032042379>
 Lu sur Légifrance (DILA) le 21 décembre 2026.
 
@@ -732,7 +758,7 @@ il ne doit les admettre que si elles sont graves, précises et concordantes.
         lien: "https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000032042379",
         reference: "article 1382 du code civil",
         base: "LEGI",
-        cid: "LEGIARTI000032042379",
+        cid: "LEGIARTI000006438819",
         version: "LEGIARTI000032042379",
         debut: "2016-10-01",
         etat: "VIGUEUR",
@@ -743,7 +769,7 @@ il ne doit les admettre que si elles sont graves, précises et concordantes.
     ]);
   });
 
-  test("le même numéro à une autre date est un autre article", async () => {
+  test("le même numéro à une autre date est une autre version", async () => {
     const avant = await lire({
       code: "Code civil",
       article: "1382",
@@ -934,6 +960,82 @@ il ne doit les admettre que si elles sont graves, précises et concordantes.
     });
   });
 
+  test("un article à astérisque se trouve sans l'écrire, et garde le numéro de Légifrance", async () => {
+    for (const article of ["R. 421-1", "R421-1", "R*421-1", "R.* 421-1"]) {
+      const [texte] = structure(
+        await verifier({ code: "Code de l'urbanisme", article }),
+      );
+      expect(texte).toMatchObject({
+        reference: "article R*421-1 du code de l'urbanisme",
+        resultat: "en-vigueur",
+      });
+    }
+  });
+
+  test("deux articles que seul l'astérisque distingue, à la même date : « à vérifier »", async () => {
+    const extrait = (id: string, num: string) => ({
+      id,
+      num,
+      type: "articles",
+      legalStatus: "VIGUEUR",
+      dateDebut: "2016-08-01T00:00:00.000+0000",
+      dateFin: "2999-01-01T00:00:00.000+0000",
+    });
+    avecPiste(({ chemin }) =>
+      chemin === "/search"
+        ? json({
+            totalResultNumber: 1,
+            results: [
+              {
+                titles: [{ cid: CODE_DE_L_URBANISME, nature: "CODE" }],
+                nature: "CODE",
+                sections: [
+                  {
+                    extracts: [
+                      extrait("LEGIARTI000000000001", "R421-1"),
+                      extrait("LEGIARTI000033037500", "R*421-1"),
+                    ],
+                  },
+                ],
+              },
+            ],
+          })
+        : undefined,
+    );
+    const [texte] = structure(
+      await verifier({ code: "Code de l'urbanisme", article: "R421-1" }),
+    );
+    expect(texte).toMatchObject({
+      resultat: "a-verifier",
+      detail: "plusieurs versions couvrent cette date",
+    });
+  });
+
+  test("la référence se lit en français, même quand Légifrance titre en capitales", async () => {
+    const loi = ARTICLES.find(({ cid }) => cid === "JORFARTI000000886461");
+    const version = loi?.versions.at(-1);
+    if (!loi || !version) throw new Error("article simulé absent");
+    for (const [titre, attendu] of [
+      ["LOI n° 2026-791 du 16 août 2026", "de la loi n° 2026-791"],
+      ["DÉCRET n° 2026-1 du 2 janvier 2026", "du décret n° 2026-1"],
+      ["Arrêté du 4 mars 2020 relatif à la DILA", "de l'arrêté du 4 mars"],
+      ["Constitution du 4 octobre 1958", ", Constitution du 4 octobre"],
+    ]) {
+      avecPiste(({ chemin }) =>
+        chemin === "/consult/getArticle"
+          ? json({
+              article: articleRendu(
+                { ...loi, parent: { ...loi.parent, titre: titre ?? "" } },
+                version,
+              ),
+            })
+          : undefined,
+      );
+      const [texte] = structure(await lire({ article_id: version.id }));
+      expect(texte?.reference).toContain(attendu ?? "");
+    }
+  });
+
   test("un résultat de recherche d'un autre numéro, ou d'un autre code, n'est jamais pris", async () => {
     // Un article R4217-2 du même code, puis un article 1382 d'un autre code.
     for (const [num, cid] of [
@@ -1017,13 +1119,10 @@ il ne doit les admettre que si elles sont graves, précises et concordantes.
     [
       "un autre article que celui demandé",
       ({ chemin, corps }) => {
-        const civil = ARTICLES[1];
-        const [version] = civil?.versions ?? [];
-        return civil &&
-          version &&
-          chemin === "/consult/getArticle" &&
+        const { article, version } = article1382();
+        return chemin === "/consult/getArticle" &&
           corps.id !== "LEGIARTI000006528059"
-          ? json({ article: articleRendu(civil, version) })
+          ? json({ article: articleRendu(article, version) })
           : undefined;
       },
     ],
@@ -1051,9 +1150,7 @@ il ne doit les admettre que si elles sont graves, précises et concordantes.
     [
       "un article d'une autre base",
       ({ chemin }) => {
-        const civil = ARTICLES[1];
-        const [version] = civil?.versions ?? [];
-        if (!civil || !version) return undefined;
+        const { article: civil, version } = article1382();
         const article = { ...articleRendu(civil, version), origine: "KALI" };
         return chemin === "/consult/getArticle"
           ? json({ article })
@@ -1097,9 +1194,7 @@ il ne doit les admettre que si elles sont graves, précises et concordantes.
   });
 
   test("un article dont les dates contredisent celles de la recherche est « à vérifier »", async () => {
-    const [, civil] = ARTICLES;
-    const [version] = civil?.versions ?? [];
-    if (!civil || !version) throw new Error("article simulé absent");
+    const { article: civil, version } = article1382();
     avecPiste(({ chemin }) =>
       chemin === "/consult/getArticle"
         ? json({
@@ -1116,9 +1211,7 @@ il ne doit les admettre que si elles sont graves, précises et concordantes.
   });
 
   test("le texte est borné à la fin, la partie structurée jamais", async () => {
-    const civil = ARTICLES[1];
-    const version = civil?.versions[0];
-    if (!civil || !version) throw new Error("article simulé absent");
+    const { article: civil, version } = article1382();
     avecPiste(({ chemin }) =>
       chemin === "/consult/getArticle"
         ? json({
@@ -1139,9 +1232,7 @@ il ne doit les admettre que si elles sont graves, précises et concordantes.
   });
 
   test("un texte de loi qui imite la partie structurée ou l'enveloppe ne donne rien", async () => {
-    const civil = ARTICLES[1];
-    const version = civil?.versions[0];
-    if (!civil || !version) throw new Error("article simulé absent");
+    const { article: civil, version } = article1382();
     const fausse = structure(await lire({ article_id: version.id }))[0];
     const marque = (await lire({ article_id: version.id })).text
       .split("\n")
@@ -1275,6 +1366,59 @@ describe("ce que rend check_references (« Terminé quand » 4)", () => {
         "article 99999 du code civil (introuvable)",
         expect.stringContaining("(LEGITEXT000006052581_28-03-2007)"),
       ] as unknown as string[],
+    });
+  });
+
+  test("un nota est signalé : il peut limiter une vigueur que l'état ne limite pas", async () => {
+    const { article, version } = article1382();
+    avecPiste(({ chemin }) =>
+      chemin === "/consult/getArticle"
+        ? json({
+            article: articleRendu(article, {
+              ...version,
+              nota: "Demeure en vigueur en tant qu'il concerne la Nouvelle-Calédonie.",
+            }),
+          })
+        : undefined,
+    );
+    const avec = await verifier({ article_id: version.id });
+    expect(structure(avec)[0]).toMatchObject({
+      resultat: "en-vigueur",
+      nota: true,
+    });
+    expect(avec.text).toContain("Légifrance y attache un nota");
+    avecPiste(() => undefined);
+    const sans = await verifier({ article_id: version.id });
+    expect(structure(sans).map((texte) => "nota" in texte)).toEqual([false]);
+    expect(sans.text).not.toContain("nota");
+  });
+
+  test("une panne sur une référence n'efface pas les autres ; deux de suite arrêtent l'appel", async () => {
+    const bonne = { article_id: "LEGIARTI000032042379" };
+    const enPanne = { article_id: "LEGIARTI000018532352" };
+    avecPiste(({ chemin, corps }) =>
+      chemin === "/consult/getArticle" && corps.id === enPanne.article_id
+        ? json({}, 503)
+        : undefined,
+    );
+    const une = await verifier(bonne, enPanne, bonne);
+    expect(une.isError).toBe(false);
+    expect(structure(une)).toHaveLength(2);
+    expect(une.text).toContain(
+      "2. article LEGIARTI000018532352 : non vérifiée. Légifrance ne répond pas",
+    );
+    piste.requetes.length = 0;
+    const deux = await verifier(bonne, enPanne, enPanne, bonne);
+    expect(deux.isError).toBe(false);
+    expect(structure(deux)).toHaveLength(1);
+    expect(deux.identifiers?.references).toHaveLength(4);
+    expect(piste.api()).toHaveLength(3);
+    // Rien de vérifié : une panne, que le magasin relance.
+    expect(await verifier(enPanne, bonne)).toMatchObject({ isError: false });
+    expect(await verifier(enPanne, enPanne, bonne)).toMatchObject({
+      isError: true,
+      transient: true,
+      identifiers: { refus: "indisponible" },
     });
   });
 
