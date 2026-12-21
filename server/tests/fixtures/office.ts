@@ -368,6 +368,8 @@ const ODF_NS = [
 export type OdtParts = {
   automaticStyles?: string;
   styles?: string;
+  /** Escouade (#1767) : le contenu de `office:master-styles` (les pages maîtresses, leurs en-têtes). */
+  masterStyles?: string;
   /** Les entrées du manifeste en plus de celles d'office. */
   manifest?: string;
   files?: ZipFile[];
@@ -393,7 +395,7 @@ export function odt(body: string, parts: OdtParts = {}): Uint8Array {
       },
       {
         name: "styles.xml",
-        data: `${xmlHead}<office:document-styles ${ODF_NS} office:version="1.3"><office:styles>${parts.styles ?? ""}</office:styles></office:document-styles>`,
+        data: `${xmlHead}<office:document-styles ${ODF_NS} office:version="1.3"><office:styles>${parts.styles ?? ""}</office:styles>${parts.masterStyles === undefined ? "" : `<office:master-styles>${parts.masterStyles}</office:master-styles>`}</office:document-styles>`,
       },
       ...(parts.files ?? []),
     ],

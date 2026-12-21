@@ -150,14 +150,15 @@ function vue(
 }
 
 describe("le texte de recherche d'un document Word (#1434)", () => {
-  test("sans la demande, rien ne change : pas de texte de recherche, et le même texte pour le modèle", async () => {
+  test("sans la demande, rien ne change : pas de texte de recherche, et le même texte pour le modèle, pied de page compris (#1767)", async () => {
     const bytes = document(CORPS, [{ kind: "footer", n: 1, inner: wp(M) }]);
     const sans = await extractOfficeText(bytes);
     const avec = await extractOfficeText(bytes, { searchText: true });
     if (!sans.ok || !avec.ok) throw new Error("lecture refusée");
     expect(sans.value.searchText).toBeUndefined();
     expect(avec.value.text).toBe(sans.value.text);
-    expect(sans.value.text).not.toContain("FEDER-ESSAI");
+    // #1767 : le pied de page se lit aussi pour le modèle, après le corps.
+    expect(sans.value.text).toContain(`Pied de page :\n\n${M}`);
     expect(vue(avec.value, "accepted", "footer")).toContain(M);
     expect(vue(avec.value, "accepted", "body")).not.toContain("FEDER-ESSAI");
     expect(avec.value.searchText?.complete).toBe(true);
@@ -242,8 +243,9 @@ describe("le texte de recherche d'un document Word (#1434)", () => {
       },
     ]);
     const lu = await lire(bytes);
-    // Le texte lu pour le modèle ne la contient pas : seule la vue d'origine du pied de page la voit.
-    expect(lu.text).not.toContain("FEDER-ESSAI");
+    // Le texte lu pour le modèle la dit retirée, dans la liste des modifications suivies (#1767) ;
+    // dans le texte de recherche, seule la vue d'origine du pied de page la voit.
+    expect(lu.text).toContain(`suppression (A, 2026-12-01) : « ${M} »`);
     expect(vue(lu, "original", "footer")).toContain(M);
     expect(vue(lu, "accepted")).not.toContain("FEDER-ESSAI");
     expect(await decision(bytes)).toBe(
@@ -313,8 +315,14 @@ describe("le texte de recherche d'un document Word (#1434)", () => {
 
   test("un texte de recherche plus long que la limite : coupé, incomplet, et la mention n'est pas dite absente", async () => {
     const extract = createOfficeExtractor({ maxCharacters: 400 });
+    // Un en-tête masqué : le texte de recherche le lit, le texte du modèle non (#1767), qui tient
+    // donc dans la limite.
     const bytes = document(CORPS, [
-      { kind: "header", n: 1, inner: wp("Direction fictive. ".repeat(40)) },
+      {
+        kind: "header",
+        n: 1,
+        inner: `<w:p><w:r><w:rPr><w:vanish/></w:rPr><w:t>${"Direction fictive. ".repeat(40)}</w:t></w:r></w:p>`,
+      },
     ]);
     const lu = await lire(bytes, extract);
     expect(lu.truncated).toBe(false);

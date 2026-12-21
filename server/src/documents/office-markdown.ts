@@ -24,9 +24,14 @@
  * CE QUI N'EST JAMAIS LU : les images, les objets incorporés ou liés (OLE), les macros
  * (`vbaProject.bin`, `Basic/`), les modèles, les tables des matières et index (qui répètent le
  * texte), et toute relation vers l'extérieur (`TargetMode="External"`, `xlink:href`) : seules les
- * parties nommées ici sont décompressées, et aucune adresse n'est suivie. Les en-têtes et pieds de
- * page ne sont pas lus pour le modèle : seul le texte de recherche d'un document Word, demandé par
- * l'inventaire d'un lot et qui ne va jamais au modèle, les lit ({@link WordSearchText}, #1434).
+ * parties nommées ici sont décompressées, et aucune adresse n'est suivie.
+ *
+ * LES EN-TÊTES ET PIEDS DE PAGE (#1767) se lisent après le corps, sous leur titre (« En-têtes et
+ * pieds de page : »), chaque texte distinct une fois ({@link writeMargins}) : ceux de chaque section
+ * d'un document Word, de première page et de pages paires compris, et ceux des pages maîtresses d'un
+ * document OpenDocument (`styles.xml`) que la page montre. Leurs modifications suivies, commentaires
+ * et notes portent leur marque et rejoignent les listes du corps. Le texte de recherche de
+ * l'inventaire d'un lot les lit aussi, à part ({@link WordSearchText}, #1434).
  * Le texte masqué n'est pas lu pour le modèle (le texte de recherche, lui, le lit), et la fin du
  * texte dit combien de passages l'étaient : ce qu'une personne ne voit pas à l'écran n'arrive pas
  * au modèle. Masqué sur le passage lui-même
@@ -1702,6 +1707,70 @@ function readPart(
   return Math.min(readPercent ?? 99, 99);
 }
 
+/**
+ * Escouade (#1767) : un en-tête ou un pied de page d'un document Word ou OpenDocument. `render` lit
+ * ses blocs ; ses marques (modification, commentaire, note) vont à `into`. Lu une première fois avec
+ * des annexes jetables, pour reconnaître un texte déjà écrit, puis avec celles du document.
+ */
+type Margin = {
+  kind: "header" | "footer";
+  render: (into: Annexes, dry: boolean) => Block[];
+};
+
+const MARGINS_TITLE = "En-têtes et pieds de page :";
+const MARGIN_LABEL = { header: "En-tête :", footer: "Pied de page :" } as const;
+
+/**
+ * Escouade (#1767) : les en-têtes, puis les pieds de page, sous leur titre, chaque texte distinct une
+ * fois : un même en-tête répété d'une section à l'autre (première page, pages paires, sections) ne
+ * s'écrit qu'une fois. Un en-tête vide n'écrit rien ; s'il est tout masqué, son texte masqué se compte
+ * avec celui du corps. Une partie annoncée qu'on n'a pas pu lire se dit.
+ */
+function writeMargins(
+  margins: readonly Margin[],
+  unread: number,
+  writer: Writer,
+  annexes: Annexes,
+): void {
+  const seen = new Set<string>();
+  let titled = false;
+  const title = () => {
+    if (!titled) writer.add({ text: MARGINS_TITLE, list: false });
+    titled = true;
+  };
+  for (const kind of ["header", "footer"] as const) {
+    for (const margin of margins) {
+      if (margin.kind !== kind) continue;
+      const dry = new Annexes();
+      const text = margin
+        .render(dry, true)
+        .map((block) => block.text)
+        .join("\n\n");
+      const key = `${kind}\n${text}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      // Un en-tête tout masqué n'écrit rien, mais son texte masqué se compte, comme celui du corps.
+      if (text.trim() === "") {
+        annexes.hidden += dry.hidden;
+        continue;
+      }
+      title();
+      writer.add({ text: MARGIN_LABEL[kind], list: false });
+      for (const block of margin.render(annexes, false)) writer.add(block);
+    }
+  }
+  if (unread > 0) {
+    title();
+    writer.add({
+      text:
+        unread > 1
+          ? `[${unread} en-têtes ou pieds de page de ce document n'ont pas pu être lus.]`
+          : "[Un en-tête ou un pied de page de ce document n'a pas pu être lu.]",
+      list: false,
+    });
+  }
+}
+
 function readWord(
   zip: ZipArchive,
   mainName: string,
@@ -1734,6 +1803,46 @@ function readWord(
     writer,
   );
   if (cut !== null) return cut;
+
+  // #1767 : les en-têtes et pieds de page, après le corps, avant les annexes : leurs modifications
+  // suivies, leurs commentaires et leurs notes rejoignent les listes du corps.
+  const margins: Margin[] = [];
+  let unread = 0;
+  for (const relation of readRelations(zip, mainName)) {
+    if (relation.type !== "header" && relation.type !== "footer") continue;
+    const name = entryName(zip, relation.target);
+    let bytes: Uint8Array | null = null;
+    try {
+      bytes = name ? readXml(zip, name) : null;
+    } catch {
+      // La borne de décompression atteinte, une entrée abîmée : le corps, lui, a été lu.
+    }
+    if (bytes === null) {
+      unread++;
+      continue;
+    }
+    const xml = bytes;
+    margins.push({
+      kind: relation.type,
+      render(into) {
+        const collector = new Collector();
+        parseXml(
+          xml,
+          new WordReader(
+            collector,
+            styles,
+            ordered,
+            into,
+            room,
+            null,
+            new WordFields(soundGeneratedFields(xml)),
+          ),
+        );
+        return collector.blocks;
+      },
+    });
+  }
+  writeMargins(margins, unread, writer, annexes);
 
   const fill = (
     type: string,
@@ -2456,7 +2565,6 @@ class OdtReader implements XmlHandler {
   private readonly lists: { style: string; level: number; started: boolean }[] =
     [];
   private styleSection: { handler: XmlHandler; depth: number } | null = null;
-  private readonly regions = new Map<string, Region>();
   private region: RegionState | null = null;
   /** Les insertions ouvertes dans le corps : leur texte va à la modification, pas au corps. */
   private readonly inserting: Region[] = [];
@@ -2480,6 +2588,11 @@ class OdtReader implements XmlHandler {
     private readonly room: () => number,
     private readonly styles: OdtStyles,
     private readonly body = "office:text",
+    /**
+     * Les régions de modifications suivies, déclarées dans `content.xml` : un en-tête ou un pied de
+     * page (#1767), lu à part dans `styles.xml`, reçoit celles du corps.
+     */
+    readonly regions = new Map<string, Region>(),
   ) {
     this.sinks = [top];
   }
@@ -2924,6 +3037,71 @@ class OdtReader implements XmlHandler {
   }
 }
 
+/** Un événement de l'analyseur, gardé pour être rejoué. */
+type XmlEvent =
+  | { type: "open"; name: string; attributes: Attributes }
+  | { type: "close"; name: string }
+  | { type: "text"; text: string };
+
+/** Les éléments d'une page maîtresse OpenDocument qui portent un en-tête ou un pied de page. */
+const ODF_MARGINS: ReadonlyMap<string, Margin["kind"]> = new Map([
+  ["style:header", "header"],
+  ["style:header-left", "header"],
+  ["style:header-first", "header"],
+  ["style:footer", "footer"],
+  ["style:footer-left", "footer"],
+  ["style:footer-first", "footer"],
+]);
+
+/**
+ * Escouade (#1767) : les en-têtes et pieds de page des pages maîtresses de `styles.xml`
+ * (`office:master-styles`), chacun avec ses événements, dans l'ordre. Un en-tête que la page ne montre
+ * pas (`style:display="false"`) n'est pas gardé.
+ */
+function odtMarginEvents(
+  bytes: Uint8Array,
+): { kind: Margin["kind"]; events: XmlEvent[] }[] {
+  const margins: { kind: Margin["kind"]; events: XmlEvent[] }[] = [];
+  let masterPage = 0;
+  let current: XmlEvent[] | null = null;
+  let depth = 0;
+  parseXml(bytes, {
+    open(name, attributes) {
+      if (current) {
+        depth++;
+        current.push({ type: "open", name, attributes });
+        return;
+      }
+      if (name === "style:master-page") {
+        masterPage++;
+        return;
+      }
+      const kind = ODF_MARGINS.get(name);
+      if (masterPage === 0 || kind === undefined) return;
+      if ((attributes["style:display"] ?? "").trim() === "false") return;
+      current = [];
+      depth = 0;
+      margins.push({ kind, events: current });
+    },
+    close(name) {
+      if (current) {
+        if (depth === 0) {
+          current = null;
+          return;
+        }
+        depth--;
+        current.push({ type: "close", name });
+        return;
+      }
+      if (name === "style:master-page") masterPage--;
+    },
+    text(text) {
+      current?.push({ type: "text", text });
+    },
+  });
+  return margins;
+}
+
 /** Un document OpenDocument chiffré déclare `manifest:encryption-data` dans son manifeste. */
 function odtEncrypted(zip: ZipArchive): boolean {
   const manifest = entryName(zip, "META-INF/manifest.xml");
@@ -2947,9 +3125,46 @@ function readOdt(zip: ZipArchive, writer: Writer): number | null {
   const content = contentName ? readXml(zip, contentName) : null;
   if (!content) throw new ZipRefusal("malformed");
   const annexes = new Annexes();
-  const reader = new OdtReader(writer, annexes, () => writer.room, styles);
+  const room = () => writer.room;
+  const reader = new OdtReader(writer, annexes, room, styles);
   const cut = readPart(content, reader, writer);
   if (cut !== null) return cut;
+  // #1767 : les en-têtes et pieds de page des pages maîtresses, après le corps. Leurs modifications
+  // suivies sont déclarées dans `content.xml` : ils reçoivent les régions du corps (une copie pour
+  // la lecture jetable), avant que `finish` ne dise celles que rien n'a désignées.
+  const margins: Margin[] = (
+    stylesBytes ? odtMarginEvents(stylesBytes) : []
+  ).map(({ kind, events }) => ({
+    kind,
+    render(into, dry) {
+      const collector = new Collector();
+      const regions = dry
+        ? new Map(
+            [...reader.regions].map(([id, region]) => [
+              id,
+              { ...region, change: { ...region.change } },
+            ]),
+          )
+        : reader.regions;
+      const margin = new OdtReader(
+        collector,
+        into,
+        room,
+        styles,
+        "office:text",
+        regions,
+      );
+      margin.open("office:text", {});
+      for (const event of events) {
+        if (event.type === "open") margin.open(event.name, event.attributes);
+        else if (event.type === "close") margin.close(event.name);
+        else margin.text(event.text);
+      }
+      margin.close("office:text");
+      return collector.blocks;
+    },
+  }));
+  writeMargins(margins, 0, writer, annexes);
   reader.finish();
   annexes.write(writer);
   return writer.full ? 100 : null;

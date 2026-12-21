@@ -761,7 +761,17 @@ aucun service extérieur. Le collègue IA le reçoit en Markdown :
   modification suivie dans une note ou dans un commentaire y porte aussi sa marque, et rejoint la
   même liste : une note en cours de relecture n'est jamais lue comme si la révision était acceptée
   (#1766). Seuls les commentaires et les notes que le texte cite sont lus ;
-- le texte d'une zone de texte, après son paragraphe.
+- le texte d'une zone de texte, après son paragraphe ;
+- **les en-têtes et pieds de page** (#1767), après le texte, sous le titre « En-têtes et pieds de
+  page », chacun précédé de « En-tête : » ou « Pied de page : ». Un même en-tête repris d'une section
+  à l'autre n'est écrit qu'une fois. Ils portent souvent la référence du dossier, le service émetteur
+  ou une mention de financement : le collègue IA les lit maintenant, et ne répond plus « aucune
+  référence » quand elle n'est que là. Leurs modifications suivies sont dites comme celles du texte ;
+  leur texte masqué n'est pas lu, et se compte avec celui du texte.
+  Dans un document Word, ceux de première page et des pages paires sont lus aussi, même si le
+  document ne les affiche pas ; dans un document OpenDocument, un en-tête que la page ne montre pas
+  n'est pas lu. Un numéro de page y est celui de la dernière mise à jour du champ. Un en-tête annoncé
+  par le document mais introuvable est signalé.
 
 Ce qui n'est **pas** lu : le texte masqué, qu'il le soit directement ou par un style, et une forme ou
 une zone de texte que LibreOffice ne montre pas à l'écran (le collègue IA est prévenu qu'il y en a),
@@ -1756,8 +1766,9 @@ tâche »).
   « Docs », plus bas).
 - **Un document Word ou OpenDocument texte** (`.docx`, `.odt`) se joint ou se désigne tel quel (voir
   « Joindre un document Word ou OpenDocument »). Le collègue IA en reçoit le texte, avec ses titres,
-  ses paragraphes, ses listes et ses tableaux, mais sans numéro de page : ni les sauts de page, ni
-  les en-têtes et les pieds de page ne sont lus. Il le cite donc par le titre de la partie, ou par
+  ses paragraphes, ses listes et ses tableaux, mais sans numéro de page : les sauts de page ne sont
+  pas lus, et les en-têtes et pieds de page viennent après le texte, sans dire sur quelle page ils
+  sont (#1767). Il le cite donc par le titre de la partie, ou par
   une courte citation entre guillemets (voir « Quoi demander »).
 - **Un classeur Excel ou OpenDocument** (`.xlsx`, `.ods`) se joint aussi (voir « Joindre un classeur
   Excel ou OpenDocument ») : chaque valeur y porte sa feuille et sa cellule, que le collègue IA peut
