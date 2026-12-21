@@ -243,7 +243,8 @@ remplacés par des serveurs MCP hébergés dans le déploiement (messagerie, Doc
 
 Pour limiter le nombre d'outils proposés au modèle, une exécution ne reçoit que les outils des
 compétences correspondant au message ; au-delà de cinquante outils, une application passe derrière un
-outil de recherche (`search_tools`). Ni l'un ni l'autre n'est une frontière de sécurité : le droit, la
+outil de recherche (`search_tools`), qui lit les demandes en français et en anglais
+(`server/src/agents/mots-francais.ts`). Ni l'un ni l'autre n'est une frontière de sécurité : le droit, la
 règle et l'audit décident de ce qui peut se produire.
 
 ## Mémoire personnelle

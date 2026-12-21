@@ -10,6 +10,7 @@ import { z } from "zod";
 import { researchRoleFor } from "../plugins/catalogue";
 import { isAlwaysOn } from "../plugins/personal-defaults";
 import { markUntrusted } from "../untrusted-content";
+import { MOTS_FRANCAIS, MOTS_VIDES } from "./mots-francais";
 
 export { SEARCH_TOOLS };
 
@@ -239,13 +240,10 @@ export function appToolsInOrder(
   candidates: readonly GrantedTool[],
 ): GrantedTool[] {
   if (candidates.length === 0) return [];
-  const said = new Set(askedWords(text));
-  // What was said counts in full; the everyday words it stands for count half.
-  const weight = new Map<string, number>();
-  for (const word of said)
-    for (const meant of EVERYDAY[word] ?? [])
-      if (!said.has(meant)) weight.set(meant, 0.5);
-  for (const word of said) weight.set(word, 1);
+  const weight = askedWords(text);
+  const said = new Set(
+    [...weight].flatMap(([word, counts]) => (counts === 1 ? [word] : [])),
+  );
   const score = new Map(
     scoreIndexed(text, candidates.map(indexed)).map((match) => [
       match.tool,
@@ -253,6 +251,18 @@ export function appToolsInOrder(
     ]),
   );
   const scoreOf = (tool: GrantedTool) => score.get(tool) ?? 0;
+  // Escouade (#1815) : les mots tels qu'écrits, qu'ils soient traduits ou non. Un verbe demandé l'est
+  // aussi en français (`envoyer_dossier`). Un mot traduit ne nomme une application que si tout son nom
+  // est dit : « agenda » nomme l'agenda ; « données » ne nomme pas Données ouvertes, « données ouvertes » si.
+  const spoken = new Set(words(text));
+  const isAsked = (verb = "") => said.has(verb) || spoken.has(verb);
+  const isNamed = (app: string) => {
+    const parts = words(app);
+    return (
+      parts.some((word) => said.has(word)) ||
+      (parts.length > 0 && parts.every((word) => spoken.has(word)))
+    );
+  };
   const actsOn = new Map(
     candidates.map((tool) => [
       tool,
@@ -275,13 +285,11 @@ export function appToolsInOrder(
   }
   const apps = [...byApp].map(([app, held], position) => {
     const matched = held.filter((tool) => scoreOf(tool) > 0);
-    const asked = best(
-      matched.filter((tool) => said.has(nameOf(tool).verb ?? "")),
-    );
+    const asked = best(matched.filter((tool) => isAsked(nameOf(tool).verb)));
     const rest = matched.filter((tool) => !asked.includes(tool));
     return {
       position,
-      named: words(app).some((word) => said.has(word)),
+      named: isNamed(app),
       top: Math.max(0, ...matched.map(scoreOf)),
       front: [
         ...asked,
@@ -399,20 +407,69 @@ const EVERYDAY: Record<string, readonly string[]> = {
   dm: ["conversation", "message"],
 };
 
+/** Escouade (#1815) : `mots-francais.ts`, chaque mot dans la forme où une demande et un outil se lisent. */
+const FRANCAIS: ReadonlyMap<string, readonly string[]> = new Map(
+  MOTS_FRANCAIS.flatMap(([francais, anglais]) =>
+    split(francais).map((mot) => [mot, words(anglais)] as const),
+  ),
+);
+const VIDES: ReadonlySet<string> = new Set(split(MOTS_VIDES));
+
 /**
- * The words of what a person asked. `#design` is a channel named design, as Slack, Teams and
- * Discord all spell one, so the `#` reads as the word channel.
+ * The words of what a person asked, and how much each one counts: in full for what was said, half for
+ * the everyday words it stands for. `#design` is a channel named design, as Slack, Teams and Discord
+ * all spell one, so the `#` reads as the word channel.
+ *
+ * Escouade (#1815) : le mot anglais d'un mot français compte comme dit. « envoyer un courriel » se
+ * cherche comme « send email », et le verbe demandé reste celui de la demande ({@link appToolsInOrder}).
+ * Le mot français, lui, compte alors pour moitié : assez pour un outil nommé en français, pas assez pour
+ * que « données », qui est dans le nom de Données ouvertes, passe devant l'application demandée.
+ * Les mots d'`EVERYDAY` ne s'ajoutent qu'à ce qui est écrit, jamais à une traduction : « file » y veut
+ * dire créer (« file a ticket »), ce que « fichier » ne dit pas.
  */
-function askedWords(text: string): string[] {
-  return words(text.replace(/(^|\s)#(?=[a-z0-9])/gi, "$1channel "));
+function askedWords(text: string): Map<string, number> {
+  const said = split(
+    text.normalize("NFC").replace(/(^|\s)#(?=[\p{L}\p{N}])/gu, "$1channel "),
+  ).filter((word) => !VIDES.has(word));
+  const weight = new Map(
+    said.map((word) => [withoutAccents(word), FRANCAIS.has(word) ? 0.5 : 1]),
+  );
+  for (const word of said) {
+    const meant = FRANCAIS.get(word)?.[0];
+    if (meant) weight.set(meant, 1);
+  }
+  for (const word of said)
+    for (const meant of [
+      ...(EVERYDAY[word] ?? []),
+      ...(FRANCAIS.get(word) ?? []),
+    ])
+      if (!weight.has(meant)) weight.set(meant, 0.5);
+  return weight;
+}
+
+/**
+ * Escouade (#1815) : un mot sans ses accents, pour que « données » se lise comme dans le nom de
+ * l'application (`donnees-ouvertes`). Il était coupé en « donn » et « es ».
+ */
+function withoutAccents(text: string): string {
+  return text
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .replaceAll("œ", "oe")
+    .replaceAll("æ", "ae");
 }
 
 /** Lower-cased words of a name, a description or a query, with plurals folded into the singular. */
 function words(text: string): string[] {
+  return split(text).map(withoutAccents);
+}
+
+/** {@link words}, each still written with its accents. */
+function split(text: string): string[] {
   return text
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
     .toLowerCase()
-    .split(/[^a-z0-9]+/)
+    .split(/[^\p{L}\p{M}\p{N}]+/u)
     .filter((word) => word.length > 1 && !FILLER.has(word))
     .map((word) =>
       word.length > 3 && word.endsWith("s") && !word.endsWith("ss")
@@ -484,14 +541,9 @@ function scoreIndexed(
   query: string,
   index: readonly Indexed[],
 ): { tool: GrantedTool; score: number }[] {
-  const said = [...new Set(askedWords(query))];
-  if (said.length === 0)
+  const weight = askedWords(query);
+  if (weight.size === 0)
     return index.map((entry) => ({ tool: entry.tool, score: 0 }));
-  // What was said counts in full; the everyday words it stands for count half.
-  const weight = new Map<string, number>(said.map((word) => [word, 1]));
-  for (const word of said)
-    for (const meant of EVERYDAY[word] ?? [])
-      if (!weight.has(meant)) weight.set(meant, 0.5);
   const asked = [...weight.keys()];
   const rarity = new Map(
     asked.map((word) => {
