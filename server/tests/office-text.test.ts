@@ -1759,3 +1759,157 @@ describe("les phrases", () => {
     expect(claimsToBeLegacyOffice("", "budget.xlsx")).toBe(false);
   });
 });
+
+// Escouade (#1767) : le texte d'un en-tête ou d'un pied de page n'arrivait jamais au collègue IA, sans
+// qu'il en soit prévenu. La référence d'un dossier, le service émetteur ou une mention de financement
+// y sont souvent : « quelle est la référence ? » recevait « aucune ».
+describe("les en-têtes et pieds de page", () => {
+  const WORD_NS =
+    "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+  const RELATION =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+  const SUIVIES =
+    "Modifications suivies, ni acceptées ni refusées (ni le texte, ni les commentaires, ni les notes ne contiennent ce qu'elles ajoutent ou retirent : chaque marque en tient la place) :";
+  const SUIVIES_LISTE = [
+    "[modification 1] suppression (Agent A, 2026-12-01) : « DOS-41 »",
+    "[modification 2] ajout (Agent A, 2026-12-01) : « DOS-42 »",
+  ].join("\n");
+
+  /** Un document Word avec ses en-têtes et pieds de page ; `null` : une partie annoncée, absente. */
+  const withMargins = (
+    body: string,
+    margins: { kind: "header" | "footer"; xml: string | null }[],
+  ) =>
+    docx(body, {
+      relationships: margins
+        .map(
+          ({ kind }, i) =>
+            `<Relationship Id="rIdM${i}" Type="${RELATION}/${kind}" Target="${kind}${i}.xml"/>`,
+        )
+        .join(""),
+      files: margins.flatMap(({ kind, xml }, i) => {
+        if (xml === null) return [];
+        const root = kind === "header" ? "w:hdr" : "w:ftr";
+        return [
+          {
+            name: `word/${kind}${i}.xml`,
+            data: `<?xml version="1.0"?><${root} xmlns:w="${WORD_NS}">${xml}</${root}>`,
+          },
+        ];
+      }),
+    });
+
+  const headerChange = (first: number) =>
+    `<w:p><w:r><w:t xml:space="preserve">Réf. </w:t></w:r><w:del w:id="${first}" w:author="Agent A" w:date="2026-12-01T10:00:00Z"><w:r><w:delText>DOS-41</w:delText></w:r></w:del><w:ins w:id="${first + 1}" w:author="Agent A" w:date="2026-12-01T10:00:00Z"><w:r><w:t>DOS-42</w:t></w:r></w:ins></w:p>`;
+
+  test("un document Word : chaque en-tête et pied de page distinct se lit une fois, après le corps", async () => {
+    const text = await textOf(
+      withMargins(wp("Objet : subvention."), [
+        { kind: "footer", xml: wp("Page 1") },
+        { kind: "header", xml: wp("Réf. DOS-2026-042") },
+        // Le même en-tête, repris par une autre section : il ne se répète pas.
+        {
+          kind: "header",
+          xml: '<w:p w:rsidR="00AB12CD"><w:r><w:t>Réf. DOS-2026-042</w:t></w:r></w:p>',
+        },
+        { kind: "header", xml: wp("Service des finances") },
+        // Un en-tête vide n'écrit rien, et un texte masqué ne se lit pas.
+        { kind: "header", xml: "<w:p/>" },
+        {
+          kind: "footer",
+          xml: "<w:p><w:r><w:rPr><w:vanish/></w:rPr><w:t>Brouillon</w:t></w:r></w:p>",
+        },
+      ]),
+    );
+    expect(text).toBe(
+      [
+        "Objet : subvention.",
+        "En-têtes et pieds de page :",
+        "En-tête :",
+        "Réf. DOS-2026-042",
+        "En-tête :",
+        "Service des finances",
+        "Pied de page :",
+        "Page 1",
+      ].join("\n\n"),
+    );
+  });
+
+  test("un document Word : une modification suivie d'un en-tête se dit comme dans le corps, une fois pour un en-tête répété", async () => {
+    const text = await textOf(
+      withMargins(wp("Objet."), [
+        { kind: "header", xml: headerChange(1) },
+        { kind: "header", xml: headerChange(3) },
+      ]),
+    );
+    expect(text).toBe(
+      [
+        "Objet.",
+        "En-têtes et pieds de page :",
+        "En-tête :",
+        "Réf. [modification 1][modification 2]",
+        SUIVIES,
+        SUIVIES_LISTE,
+      ].join("\n\n"),
+    );
+  });
+
+  test("un document Word : un en-tête annoncé qu'on ne trouve pas se dit", async () => {
+    const text = await textOf(
+      withMargins(wp("Objet."), [
+        { kind: "header", xml: null },
+        { kind: "footer", xml: wp("Page 1") },
+      ]),
+    );
+    expect(text).toBe(
+      [
+        "Objet.",
+        "En-têtes et pieds de page :",
+        "Pied de page :",
+        "Page 1",
+        "[Un en-tête ou un pied de page de ce document n'a pas pu être lu.]",
+      ].join("\n\n"),
+    );
+  });
+
+  test("un document OpenDocument : les en-têtes et pieds de page des pages maîtresses se lisent une fois, sauf ceux que la page ne montre pas", async () => {
+    const page = (name: string) =>
+      `<style:master-page style:name="${name}"><style:header><text:p>Réf. DOS-2026-042</text:p></style:header><style:header-left style:display="false"><text:p>Gauche masquée</text:p></style:header-left><style:footer><text:p>Page <text:page-number>1</text:page-number></text:p></style:footer></style:master-page>`;
+    const text = await textOf(
+      odt("<text:p>Objet : subvention.</text:p>", {
+        masterStyles: `${page("Standard")}${page("Annexe")}`,
+      }),
+    );
+    expect(text).toBe(
+      [
+        "Objet : subvention.",
+        "En-têtes et pieds de page :",
+        "En-tête :",
+        "Réf. DOS-2026-042",
+        "Pied de page :",
+        "Page 1",
+      ].join("\n\n"),
+    );
+  });
+
+  test("un document OpenDocument : une modification suivie d'un en-tête se dit comme dans le corps", async () => {
+    const tracked =
+      '<text:tracked-changes><text:changed-region text:id="ct1"><text:deletion><office:change-info><dc:creator>Agent A</dc:creator><dc:date>2026-12-01T10:00:00</dc:date></office:change-info><text:p>DOS-41</text:p></text:deletion></text:changed-region><text:changed-region text:id="ct2"><text:insertion><office:change-info><dc:creator>Agent A</dc:creator><dc:date>2026-12-01T10:00:00</dc:date></office:change-info></text:insertion></text:changed-region></text:tracked-changes>';
+    const text = await textOf(
+      odt(`${tracked}<text:p>Objet.</text:p>`, {
+        masterStyles:
+          '<style:master-page style:name="Standard"><style:header><text:p>Réf. <text:change text:change-id="ct1"/><text:change-start text:change-id="ct2"/>DOS-42<text:change-end text:change-id="ct2"/></text:p></style:header></style:master-page>',
+      }),
+    );
+    expect(text).toBe(
+      [
+        "Objet.",
+        "En-têtes et pieds de page :",
+        "En-tête :",
+        "Réf. [modification 1][modification 2]",
+        SUIVIES,
+        SUIVIES_LISTE,
+      ].join("\n\n"),
+    );
+  });
+});

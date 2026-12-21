@@ -87,7 +87,12 @@
  *    commence seulement par `TOC` se lit ;
  *  - une modification suivie dans une note ou un commentaire Word (#1766) : elle porte sa marque et
  *    n'est jamais lue comme acceptée ; celle d'un commentaire que le corps ne cite pas, ou d'une
- *    seconde note de même identifiant, n'est pas listée.
+ *    seconde note de même identifiant, n'est pas listée ;
+ *  - les en-têtes et pieds de page (#1767) : lus pour le modèle, Word et OpenDocument, après le
+ *    corps, les en-têtes d'abord, chaque texte distinct une fois, sans titre pour un en-tête vide ;
+ *    un en-tête introuvable signalé ; un en-tête OpenDocument que la page ne montre pas tu ; leurs
+ *    modifications suivies dites, la lecture jetable qui reconnaît un doublon ne touchant ni aux
+ *    annexes ni aux régions du document.
  *
  *   cd server && bun scripts/mutants-lecture-bureautique.ts        # tous
  *   cd server && bun scripts/mutants-lecture-bureautique.ts 2 5    # les numéros donnés
@@ -1501,8 +1506,8 @@ const MUTANTS: Mutant[] = [
     name: "le texte de recherche ne lit que le premier en-tête et le premier pied de page",
     group: "texte de recherche",
     file: OFFICE_MARKDOWN,
-    from: "  for (const relation of readRelations(zip, mainName))",
-    to: '  for (const relation of [...readRelationships(zip, mainName)].map(([type, target]) => ({ id: "", type, target })))',
+    from: "    for (const relation of readRelations(zip, mainName))",
+    to: '    for (const relation of [...readRelationships(zip, mainName)].map(([type, target]) => ({ id: "", type, target })))',
     suites: [TEXTE_RECHERCHE_SUITE],
   },
   {
@@ -2298,6 +2303,86 @@ const MUTANTS: Mutant[] = [
     from: "    return code < 0x20 && code !== 0x0a && code !== 0x0d\n",
     to: "    return false\n",
     suites: [SHEETS_SUITE],
+  },
+  {
+    name: "les en-têtes et pieds de page d'un document Word ne sont pas lus pour le modèle (#1767)",
+    group: "lecture",
+    file: OFFICE_MARKDOWN,
+    from: "  writeMargins(margins, unread, writer, annexes);\n",
+    to: "",
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "les en-têtes et pieds de page d'un document OpenDocument ne sont pas lus pour le modèle (#1767)",
+    group: "lecture",
+    file: OFFICE_MARKDOWN,
+    from: "  writeMargins(margins, 0, writer, annexes);\n",
+    to: "",
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "un même en-tête repris d'une section à l'autre s'écrit à chaque fois (#1767)",
+    group: "lecture",
+    file: OFFICE_MARKDOWN,
+    from: '      if (text.trim() === "" || seen.has(key)) continue;\n',
+    to: '      if (text.trim() === "") continue;\n',
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "un en-tête vide ou masqué écrit son titre sans texte (#1767)",
+    group: "lecture",
+    file: OFFICE_MARKDOWN,
+    from: '      if (text.trim() === "" || seen.has(key)) continue;\n',
+    to: "      if (seen.has(key)) continue;\n",
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "les en-têtes s'écrivent dans l'ordre des relations, mêlés aux pieds de page (#1767)",
+    group: "lecture",
+    file: OFFICE_MARKDOWN,
+    from: '  for (const kind of ["header", "footer"] as const) {\n',
+    to: '  for (const kind of ["footer", "header"] as const) {\n',
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "un en-tête annoncé mais introuvable n'est pas signalé (#1767)",
+    group: "lecture",
+    file: OFFICE_MARKDOWN,
+    from: "      unread++;\n",
+    to: "",
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "la lecture jamais écrite d'un en-tête Word numérote ses modifications dans les annexes du document (#1767)",
+    group: "lecture",
+    file: OFFICE_MARKDOWN,
+    from: "        .render(new Annexes(), true)\n",
+    to: "        .render(annexes, true)\n",
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "un en-tête OpenDocument que la page ne montre pas est lu (#1767)",
+    group: "lecture",
+    file: OFFICE_MARKDOWN,
+    from: '      if ((attributes["style:display"] ?? "").trim() === "false") return;\n',
+    to: "",
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "un en-tête OpenDocument ne reçoit pas les modifications suivies du corps (#1767)",
+    group: "lecture",
+    file: OFFICE_MARKDOWN,
+    from: "        : reader.regions;\n",
+    to: "        : new Map<string, Region>();\n",
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "la lecture jamais écrite d'un en-tête OpenDocument marque les modifications suivies du corps (#1767)",
+    group: "lecture",
+    file: OFFICE_MARKDOWN,
+    from: "              { ...region, change: { ...region.change } },\n",
+    to: "              region,\n",
+    suites: [OFFICE_TEXT_SUITE],
   },
 ];
 

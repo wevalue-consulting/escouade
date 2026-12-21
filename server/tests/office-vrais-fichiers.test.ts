@@ -244,7 +244,7 @@ describe("LibreOffice : un .odt et un .ods enregistrés par Writer et Calc (#140
     );
   });
 
-  test("le .odt : titres, listes, tableau à cellules fusionnées ; note, commentaire et modifications suivies marqués ; section masquée, en-tête et pied de page jamais lus", async () => {
+  test("le .odt : titres, listes, tableau à cellules fusionnées ; note, commentaire et modifications suivies marqués ; section masquée jamais lue ; en-tête et pied de page lus après le corps (#1767)", async () => {
     const text = await textOf(real(ODT));
     expect(text).toBe(
       [
@@ -262,6 +262,11 @@ describe("LibreOffice : un .odt et un .ods enregistrés par Writer et Calc (#140
           `| Accompagnement | 35 500,50 € | ${FUSION_DESSUS} |`,
         ].join("\n"),
         "Prochaine réunion du comité : le 6 janvier 2027.",
+        "En-têtes et pieds de page :",
+        "En-tête :",
+        "Agence fictive des services numériques : comité de pilotage",
+        "Pied de page :",
+        "Document fictif, sans donnée réelle : page 1",
         "Commentaires du document :",
         "[commentaire 1] (Escouade, 2026-12-15) : À confirmer avec le service juridique fictif.",
         "Modifications suivies, ni acceptées ni refusées (ni le texte, ni les commentaires, ni les notes ne contiennent ce qu'elles ajoutent ou retirent : chaque marque en tient la place) :",
@@ -271,8 +276,8 @@ describe("LibreOffice : un .odt et un .ods enregistrés par Writer et Calc (#140
         "[Ce document contient 1 passage en texte masqué, qui n'a pas été lu.]",
       ].join("\n\n"),
     );
-    // La section masquée est dans le fichier, et n'est pas lue ; l'en-tête et le pied de page non
-    // plus (ils ne vont pas au modèle, voir l'en-tête de `office-markdown.ts`).
+    // La section masquée est dans le fichier, et n'est pas lue. L'en-tête et le pied de page, dans
+    // `styles.xml`, se lisent une fois chacun, après le corps (#1767).
     const content = entryText(real(ODT), "content.xml");
     expect(content).toContain("Passage masqué du brouillon");
     expect(content).toContain('text:display="none"');
@@ -280,8 +285,8 @@ describe("LibreOffice : un .odt et un .ods enregistrés par Writer et Calc (#140
     const styles = entryText(real(ODT), "styles.xml");
     expect(styles).toContain("Agence fictive des services numériques");
     expect(styles).toContain("<text:page-number");
-    expect(text).not.toContain("Agence fictive");
-    expect(text).not.toContain("Document fictif, sans donnée réelle");
+    expect(text.match(/Agence fictive/g)).toHaveLength(1);
+    expect(text.match(/Document fictif, sans donnée réelle/g)).toHaveLength(1);
   });
 
   test("le .ods : chaque valeur avec sa feuille et sa cellule, la valeur enregistrée de chaque formule, la feuille et la ligne masquées dites, les fusions et le commentaire", async () => {
@@ -459,7 +464,7 @@ describe("Word et Excel : un .docx et un .xlsx enregistrés par Word et Excel 16
     );
   });
 
-  test("le .docx : titres, listes, tableau à cellules fusionnées, zone de texte ; note, commentaire et modification suivie marqués ; en-tête et pied de page jamais lus", async () => {
+  test("le .docx : titres, listes, tableau à cellules fusionnées, zone de texte ; note, commentaire et modification suivie marqués ; en-tête et pied de page lus après le corps (#1767)", async () => {
     const text = await textOf(real(DOCX));
     expect(text).toBe(
       [
@@ -487,6 +492,11 @@ describe("Word et Excel : un .docx et un .xlsx enregistrés par Word et Excel 16
         ].join("\n"),
         "La direction des projets fictive suit l'avancement et rend compte au comité.",
         "À retenir : le comité de pilotage fictif se réunit chaque premier mardi du mois.",
+        "En-têtes et pieds de page :",
+        "En-tête :",
+        "Agence fictive des services numériques — note interne",
+        "Pied de page :",
+        "Document fictif, sans donnée réelle — page 1",
         "Commentaires du document :",
         "[commentaire 1] (Auteur, 2026-12-15) : Date à confirmer avec le service des marchés (fictif).",
         "Modifications suivies, ni acceptées ni refusées (ni le texte, ni les commentaires, ni les notes ne contiennent ce qu'elles ajoutent ou retirent : chaque marque en tient la place) :",
@@ -496,8 +506,8 @@ describe("Word et Excel : un .docx et un .xlsx enregistrés par Word et Excel 16
       ].join("\n\n"),
     );
     // La zone de texte est écrite deux fois (DrawingML et son repli VML) : elle n'est lue qu'une
-    // fois. L'en-tête et le pied de page (avec son champ PAGE) sont dans le fichier, et ne vont pas
-    // au modèle.
+    // fois. L'en-tête et le pied de page (avec le dernier résultat de son champ PAGE) se lisent une
+    // fois chacun, après le corps (#1767).
     const document = entryText(real(DOCX), "word/document.xml");
     expect(document.match(/<w:txbxContent/g)).toHaveLength(2);
     expect(text.match(/À retenir/g)).toHaveLength(1);
@@ -505,8 +515,8 @@ describe("Word et Excel : un .docx et un .xlsx enregistrés par Word et Excel 16
       "Agence fictive des services numériques",
     );
     expect(entryText(real(DOCX), "word/footer1.xml")).toContain("PAGE");
-    expect(text).not.toContain("Agence fictive");
-    expect(text).not.toContain("Document fictif, sans donnée réelle");
+    expect(text.match(/Agence fictive/g)).toHaveLength(1);
+    expect(text.match(/Document fictif, sans donnée réelle/g)).toHaveLength(1);
   });
 
   test("le .xlsx : chaque valeur avec sa feuille et sa cellule, la valeur enregistrée de chaque formule, la feuille masquée dite, les fusions et le commentaire", async () => {

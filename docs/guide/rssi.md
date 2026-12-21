@@ -2181,6 +2181,8 @@ PDF, point par point. Ce qui est propre aux classeurs et aux présentations est 
   cherche la mention avant de dire « à traiter ». Le même processus isolé le lit, dans la même
   lecture des mêmes octets, sous les mêmes limites, et seulement quand l'appel le demande : rien ne
   change pour une pièce jointe ni pour le texte rendu au modèle, et ce texte ne va jamais au modèle.
+  Le texte rendu au modèle lit lui aussi les en-têtes et pieds de page depuis #1767, après le corps,
+  mais pas leur texte masqué.
   Il réunit, partie par partie (pour dire où la mention a été trouvée), le corps, chacun des
   en-têtes et pieds de page, les commentaires et les notes, texte masqué compris, sans marque, en
   deux vues (modifications suivies acceptées, ou refusées), chacune bornée par la limite de
