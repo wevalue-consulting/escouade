@@ -215,8 +215,8 @@ export function textesLusDuResultat(resultat: unknown): TexteLu[] {
  * Seuls `get_article` et `check_references` de l'application intégrée comptent, jamais un outil du même
  * nom chez un autre serveur, ni `search_texts`. Une version lue le reste, même vérifiée ensuite ; à
  * lecture égale, la dernière gagne, et garde le `nota` déjà vu de la même version ou à la même date, que
- * toute vérification ne rend pas ({@link TexteLu.nota}). Une lecture faite par un collègue consulté n'y est pas (spec 25,
- * question 5).
+ * toute vérification ne rend pas ({@link TexteLu.nota}). Une lecture faite par un collègue consulté n'y
+ * est pas (spec 25, question 5).
  */
 export function textesLusDuFil(
   appels: Iterable<{ nom: string; resultat?: unknown }>,

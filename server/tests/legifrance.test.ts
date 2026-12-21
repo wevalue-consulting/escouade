@@ -1847,7 +1847,8 @@ describe("ce que rend check_references (« Terminé quand » 4)", () => {
       avecPiste(({ chemin }) =>
         chemin === "/consult/lawDecree"
           ? json({
-              // La recherche simulée date la même version du 1er octobre 2026 : l'API fait de même.
+              // Un autre jour que l'identifiant de la recherche simulée : l'API date autrement la même
+              // version par la consultation et par la recherche.
               id: "LEGITEXT000006068624_01-06-2019",
               cid: LOI_78_17,
               title: "Loi n° 78-17 du 6 janvier 1978 relative à l'informatique",
