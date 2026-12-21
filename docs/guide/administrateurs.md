@@ -416,7 +416,8 @@ oblige.
   retient `cite-a-court-decision`, ou si le message commence par `/cite-a-court-decision`. Cette commande
   ne garantit pas ceux de Légifrance : sans `get_article`, le collègue dit que la version du jour de
   l'article n'est pas vérifiée, même si Légifrance lui est accordée. Pour l'éviter, n'accordez pas plus de
-  12 outils au collègue. **Si Judilibre était déjà branché** sous le nom `judilibre`, ses outils étaient
+  12 outils au collègue : retirer les trois outils d'API des données ouvertes ne suffit plus, il en reste
+  13. **Si Judilibre était déjà branché** sous le nom `judilibre`, ses outils étaient
   offerts à chaque message : au-delà de 12 outils, ce n'est plus le cas pour ces deux collègues.
 - **L'Assistant général ne la tient pas**, pour la même raison que `cite-a-legal-text`. Aucune
   proposition de première tâche ne s'en sert : une proposition ne peut pas demander les outils d'un
@@ -4177,10 +4178,17 @@ la spécification publique. La justice administrative (Conseil d'État, cours ad
 tribunaux administratifs) n'est pas dans Judilibre. Le service ne sait pas si une décision a été cassée
 ou contredite depuis. Il dit la première et la dernière limite dans ses résultats depuis #1788.
 
-**Si le service tourne déjà**, reconstruisez-le depuis une copie à jour du dépôt, avec la commande qui
-l'avait lancé : celle de l'étape 2, avec en plus `-f docker/judilibre/compose.reseau.yaml` si Escouade
-tourne dans sa composition Docker. Sans ce second fichier, le service sort du réseau d'Escouade, qui ne le
-joint plus. Les outils déjà confirmés le restent.
+**Si le service tourne déjà**, reconstruisez-le depuis une copie à jour du dépôt. Gardez son `.env` : ne
+refaites pas la copie de l'étape 2, qui effacerait les identifiants et la clé.
+
+```bash
+docker compose -f docker/judilibre/compose.yaml up -d --build
+# Si Escouade tourne dans sa composition Docker :
+docker compose -f docker/judilibre/compose.yaml -f docker/judilibre/compose.reseau.yaml up -d --build
+```
+
+Sans le second fichier, le service sort du réseau d'Escouade, qui ne le joint plus. Les outils déjà
+confirmés le restent.
 
 **Les erreurs.** Le collègue IA reçoit un message clair et le rapporte à l'agent. Les cas :
 
