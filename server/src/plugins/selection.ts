@@ -256,7 +256,7 @@ export async function selectTools<Tool extends SelectableTool>(input: {
   /** Overridable so a deployment that measured its own knee is not stuck with ours. */
   floor?: number;
 }): Promise<Selection<Tool>> {
-  const { tools, skills, text } = input;
+  const { tools, text } = input;
   input.signal?.throwIfAborted();
   const floor = input.floor ?? SELECTION_FLOOR;
   const everything = (reason: SelectionReason): Selection<Tool> => ({
@@ -270,7 +270,18 @@ export async function selectTools<Tool extends SelectableTool>(input: {
   if (tools.length <= floor) return everything("under-floor");
 
   const grantedRefs = new Set(tools.map((tool) => tool.ref));
-  const declared = declaredBy(skills, grantedRefs);
+  const declared = declaredBy(input.skills, grantedRefs);
+  /*
+   * Escouade (#1786) : une compétence qui déclare des outils et dont ce tour n'en tient aucun
+   * (l'application n'est pas branchée) n'est pas proposée à la première passe. Elle n'a rien à charger,
+   * et la choisir seule retirait du tour les outils de toutes les autres : une question sur un texte de
+   * loi, sur une instance sans Légifrance, laissait Veille sans Docs ni données ouvertes. Une compétence
+   * qui ne déclare aucun outil reste proposée.
+   */
+  const skills = input.skills.filter(
+    (skill) =>
+      skill.tools.length === 0 || declaredBy([skill], grantedRefs).size > 0,
+  );
   // Nothing to select over. A Bot with grants and no skills is every deployment on day one, and it
   // must behave exactly as it did before this existed.
   if (declared.size === 0) return everything("nothing-declared");

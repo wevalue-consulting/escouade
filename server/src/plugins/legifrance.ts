@@ -191,6 +191,11 @@ const TOOLS: readonly McpTool[] = Object.freeze([
       properties: {
         references: {
           type: "array",
+          // Escouade (#1786) : la date est dans chaque référence, pas à côté de la liste. Un modèle
+          // l'oublie souvent sans cette phrase, et la réponse vaut alors pour aujourd'hui, pas pour la
+          // séance (essai du 21 décembre 2026, dans la PR 1792).
+          description:
+            "One entry per reference. Put date in every entry when the draft has a meeting or signature date: without it, the answer is for today.",
           minItems: 1,
           maxItems: REFERENCES_MAX,
           items: {

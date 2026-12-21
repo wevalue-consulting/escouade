@@ -160,6 +160,68 @@ describe("a declaration is not a grant", () => {
     }
   });
 
+  /*
+   * Escouade (#1786) : une compétence livrée par le paquet dont l'application n'est pas branchée.
+   * Choisie seule par la première passe, elle retirait du tour les outils de toutes les autres.
+   */
+  test("a skill holding none of the tools it declares is not put to pass one, and naming it narrows nothing", async () => {
+    let read = "";
+    const selection = await selectTools({
+      tools: manyTools,
+      skills: [
+        ...skills,
+        {
+          slug: "law",
+          title: "Law",
+          summary: "Read a law.",
+          tools: ["legifrance/get_article"],
+        },
+      ],
+      text: "what does this article of law say",
+      choose: async (prompt) => {
+        read = prompt;
+        return JSON.stringify({ skills: ["law"] });
+      },
+    });
+    expect(read).toContain("- drive-audit:");
+    expect(read).not.toContain("- law:");
+    expect(selection.reason).toBe("nothing-chosen");
+    expect(selection.offered).toEqual(manyTools);
+  });
+
+  test("a skill holding one of the tools it declares, or declaring none, is still put to pass one", async () => {
+    const plus = [
+      {
+        slug: "half",
+        title: "Half",
+        summary: "Holds one of two.",
+        tools: ["drive/tool_2", "legifrance/get_article"],
+      },
+      { slug: "prose", title: "Prose", summary: "Needs no tool.", tools: [] },
+    ];
+    for (const { slug, kept } of [
+      { slug: "half", kept: ["drive/tool_2"] },
+      { slug: "prose", kept: [] },
+    ]) {
+      let read = "";
+      const selection = await selectTools({
+        tools: manyTools,
+        skills: [...skills, ...plus],
+        text: "anything",
+        choose: async (prompt) => {
+          read = prompt;
+          return JSON.stringify({ skills: [slug] });
+        },
+      });
+      expect(read).toContain(`- ${slug}:`);
+      expect(selection.reason).toBe("selected");
+      expect(selection.chosen.map(({ ref }) => ref)).toEqual(kept);
+      expect(selection.offered.map(({ ref }) => ref)).not.toContain(
+        "slack/tool_0",
+      );
+    }
+  });
+
   test("the offer is never larger than the grant, whatever is chosen", async () => {
     const selection = await selectTools({
       tools: manyTools,

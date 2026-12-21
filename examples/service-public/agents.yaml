@@ -213,6 +213,7 @@ agents:
       - find-a-document
       - check-a-claim
       - cite-open-data
+      - cite-a-legal-text
     starter_suggestions:
       # Escouade (#576) : joint en PDF, le texte arrive page par page ; chaque point porte sa page.
       - title: Synthétiser un texte publié
@@ -233,6 +234,22 @@ agents:
           - donnees-ouvertes/get_dataset
           - donnees-ouvertes/describe_table
           - donnees-ouvertes/count_table
+      # Escouade (#1786, spec 25 §6) : les visas d'un projet, vérifiés sur Légifrance (#1785). Le
+      # projet vient au message suivant, où une compétence choisie avec `/` dans celui-ci ne vaudrait
+      # plus (`picked-skill.ts`) : la demande porte donc elle-même l'essentiel de `cite-a-legal-text`.
+      # `search_texts`, qui envoie des mots libres, n'est pas exigé : sans lui, un texte sans numéro
+      # reste « à vérifier ».
+      - title: Vérifier les visas d'un projet
+        message: >-
+          Je vais joindre ou coller un projet (délibération, arrêté) dans mon prochain message, avec
+          la date de la séance ou de la signature. Vérifiez tous ses visas sur Légifrance, chacun à
+          cette date et non à celle du jour, avec son lien, et commencez par dire pour quel jour vaut
+          la vérification et quel jour elle est faite. Gardez ceux qui sont en vigueur, et marquez les autres « à vérifier », avec
+          la raison, sans mettre un autre texte à la place. Ne complétez aucune référence de mémoire,
+          et ne cherchez rien sur l'objet du projet.
+        tools:
+          - legifrance/check_references
+          - legifrance/get_article
   # Escouade (#1346, décision D12) : Accueil, le collègue des nouveaux arrivants que présente le
   # site. Il rassemble les documents d'accueil et prépare le livret, qu'il ne crée dans Docs qu'après
   # la carte de validation. `tete-04` (teinte 4, dôme) est celle de la maquette du site, sans
@@ -291,6 +308,7 @@ agents:
       - check-a-claim
       - whats-changed
       - cite-open-data
+      - cite-a-legal-text
     starter_suggestions:
       # Escouade (#875) : les jeux publics sur un sujet, lus dans les données ouvertes (#874).
       # Offerte seulement quand ses outils sont accordés au collègue (`server/src/accueil/`).

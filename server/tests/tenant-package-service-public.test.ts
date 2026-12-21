@@ -335,6 +335,8 @@ const PROPOSITIONS: Record<string, string> = {
   "Synthétiser un texte publié": "leur synthèse",
   // Escouade (#875) : les chiffres et les jeux publics, lus dans les données ouvertes (#874).
   "Trouver un chiffre public": "les chiffres publics",
+  // Escouade (#1786) : les textes publiés que cite un projet existent-ils, et sont-ils en vigueur ?
+  "Vérifier les visas d'un projet": "la veille sur les textes publiés",
   "Trouver une donnée publique": "les données ouvertes de l'État",
 };
 
