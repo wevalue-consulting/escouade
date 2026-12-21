@@ -36,11 +36,16 @@ une démonstration.
   ([Ouvrir les données ouvertes de l'État](administrateurs.md#ouvrir-les-données-ouvertes-de-létat)).
   Le paquet n'accorde aucun outil : sans ce geste, l'Assistant général consulte Veille ou
   Documentation, ou dit quelle application manque, et le deuxième temps ne montre plus ce qu'il doit.
-- **Un modèle souverain d'Albert** qui accepte les appels d'outils, comme modèle des collègues IA
-  (`BOT_MODEL`, liste par `scripts/albert-models.sh`, voir `.env.souverain.example`). Notez-le pour
-  le rejeu. Ce que l'équipe a vérifié de chaque modèle est dans [Modèles](modeles.md) : un modèle
-  dont le premier compte rendu y est « Essayée, sans succès » ne convient pas au troisième temps.
-  Si Albert ne propose pas ce modèle à la clé, le journal du serveur le dit au démarrage
+- **Un modèle souverain** qui accepte les appels d'outils, comme modèle des collègues IA
+  (`BOT_MODEL`), servi par l'un de ces deux fournisseurs :
+  - Albert (DINUM) : liste par `scripts/albert-models.sh`, voir `.env.souverain.example` ;
+  - Mistral, à son adresse européenne seulement
+    ([Brancher Mistral en direct](administrateurs.md#brancher-mistral-en-direct)).
+
+  Notez le modèle et son fournisseur pour le rejeu. Ce que l'équipe a vérifié de chaque modèle est
+  dans [Modèles](modeles.md) : un modèle dont le premier compte rendu y est « Essayée, sans succès »
+  ne convient pas au troisième temps, et un modèle « Non testée » se joue une fois avant le public.
+  Si le fournisseur ne propose pas ce modèle à la clé, le journal du serveur le dit au démarrage
   (`model-unavailable`, #1578) : changez `BOT_MODEL`, qui passe devant `default_model` du paquet.
 - **Un compte de test** (décision D9 du [journal des décisions](../decisions.md)), qui ne s'est
   jamais connecté : l'écran d'accueil ne s'affiche qu'à la première connexion. Pour une démonstration
@@ -243,8 +248,8 @@ test, décision D9), le même fil va plus loin. Chaque étape passe par une cart
 
 ## Rejeux
 
-Chaque rejeu note la date, la version d'Escouade, le modèle et la durée de chaque temps, et renvoie
-chaque écart à son issue (paliers A à C, décision D8).
+Chaque rejeu note la date, la version d'Escouade, le modèle et son fournisseur, la durée de chaque
+temps, et renvoie chaque écart à son issue (paliers A à C, décision D8).
 
 | Date | Version | Modèle | Accueil | Données ouvertes | Réunion | Écarts |
 |---|---|---|---|---|---|---|
