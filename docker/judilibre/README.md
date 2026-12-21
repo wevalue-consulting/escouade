@@ -15,7 +15,7 @@ d'Escouade n'a pas à changer. La marche à suivre est dans le guide des adminis
 
 | Outil | Ce qu'il fait |
 |---|---|
-| `rechercher_decisions` | Cherche par mots et par filtres : juridiction, chambre, formation, nature, publication, solution, matière, dates. Rend 10 décisions au plus par appel, et 100 pages au plus. |
+| `rechercher_decisions` | Cherche par mots et par filtres : juridiction, chambre, formation, nature, publication, solution, matière, dates. Rend 10 décisions au plus par appel, et 100 pages au plus. Sans juridiction, Judilibre ne cherche que dans la Cour de cassation, d'après sa spécification publique : le résultat le dit. |
 | `lire_decision` | Lit une décision par son identifiant : métadonnées, ECLI, lien officiel, puis le texte intégral par tranches de 18 000 caractères au plus, chacune avec sa reprise. |
 | `lister_valeurs` | Donne les clés admises d'un filtre (taxonomie de Judilibre). |
 

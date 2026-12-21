@@ -361,8 +361,8 @@ skills:
   # Escouade (#1786, spec 25 §2, §4 et §6) : citer un texte de loi lu à la source, par l'application
   # « Légifrance » (#1785), et vérifier les visas d'un projet. Accordée à Veille et à Documentation,
   # elle n'accorde aucun outil : l'administrateur accorde ceux de l'application sur la page du
-  # collègue. Un paragraphe par geste (lire, citer, vérifier une liste, rendre le projet) : une autre
-  # source du droit, comme la jurisprudence (#1788), y prend le sien. Ce qu'elle dit des outils est confronté à ce
+  # collègue. Un paragraphe par geste (lire, citer, vérifier une liste, rendre le projet). La
+  # jurisprudence a sa propre compétence, `cite-a-court-decision` (#1788). Ce qu'elle dit des outils est confronté à ce
   # qu'ils font par `server/tests/citer-un-texte-de-loi.test.ts`.
   - slug: cite-a-legal-text
     title: Citer un texte de loi
@@ -401,3 +401,43 @@ skills:
       - legifrance/get_article
       - legifrance/check_references
       - legifrance/search_texts
+
+  # Escouade (#1788) : citer une décision de justice, lue sur Judilibre. Accordée à Veille et à
+  # Documentation. À part de `cite-a-legal-text`, pour qu'un collègue sans Judilibre reçoive la même
+  # requête à l'octet, même quand la personne choisit `/cite-a-legal-text`.
+  #
+  # LE NOM DU SERVEUR. Judilibre est un serveur MCP que l'administrateur ajoute par adresse, sous le nom
+  # qu'il veut ; le guide lui dit `judilibre`. `tools` ne peut nommer que celui-là, et il ne sert qu'au
+  # choix des outils au-delà de 12 (`selection.ts`) : sous un autre nom, aucune compétence ne nomme ces
+  # outils, et ils restent offerts à chaque tour. Les consignes, elles, nomment les outils sans leur
+  # serveur : elles valent sous tous les noms. `server/tests/citer-une-decision.test.ts` le vérifie.
+  - slug: cite-a-court-decision
+    title: Citer une décision de justice
+    summary: Cherche une décision de justice (jurisprudence) sur Judilibre, la lit et la cite avec sa juridiction, sa date, son numéro et son lien.
+    instructions: >-
+      Cherche la décision avec rechercher_decisions, jamais de mémoire, par des mots de droit ou par
+      le numéro que la personne donne, sans nom de personne ni donnée du dossier : ces mots sortent
+      du déploiement. S'il te manque un de ces outils, ou si Judilibre refuse ou ne répond pas,
+      dis-le, et dis ce qui n'est pas vérifié.
+
+      Lis la décision avec lire_decision avant de dire ce qu'elle juge : un extrait de recherche ne
+      suffit pas. Cite-la avec sa référence en lien Markdown et sa source : « [juridiction, chambre,
+      date, pourvoi ou RG n° …](lien), Judilibre ». Recopie la référence et le lien officiel tels que
+      l'outil les a écrits. Dis sa solution, et mets entre guillemets la phrase sur laquelle tu
+      t'appuies.
+
+      Une décision n'est pas un texte en vigueur : elle applique le droit à une affaire, à sa date.
+      Présente la jurisprudence à part des textes. L'article qu'elle applique a pu changer depuis :
+      lis sa version du jour avec get_article si tu as cet outil, sinon dis qu'elle n'est pas
+      vérifiée. L'outil ne dit pas si une décision a été cassée ou contredite depuis : dis-le.
+
+      Une décision que la personne cite n'est la bonne que si le numéro et la date sont les mêmes. Si
+      l'un diffère, marque-la « à vérifier » et dis l'écart. Si tu ne la trouves pas, marque-la « à
+      vérifier : non trouvée sur Judilibre », sans en mettre une voisine à la place : elle peut
+      exister, car toutes n'y sont pas, et la justice administrative (Conseil d'État, tribunaux
+      administratifs) n'y est pas. Ne cherche pas à retrouver les noms retirés d'une décision. Tu ne
+      donnes pas d'avis juridique : l'interprétation revient à la personne.
+    tools:
+      - judilibre/rechercher_decisions
+      - judilibre/lire_decision
+      - judilibre/lister_valeurs

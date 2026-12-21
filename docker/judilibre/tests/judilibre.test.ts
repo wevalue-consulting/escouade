@@ -15,7 +15,9 @@ import {
   lireConfiguration,
 } from "../src/config";
 import {
+  CASSATION_SEULE,
   DEFINITIONS,
+  DEPUIS,
   finDeTranche,
   lireDecision,
   listerValeurs,
@@ -385,6 +387,26 @@ describe("rechercher_decisions", () => {
     expect(sortie).toContain("ne citez aucune décision de mémoire");
   });
 
+  // Escouade (#1788) : sans juridiction, Judilibre s'en tient à la Cour de cassation. « Aucune
+  // décision » ne vaut alors pas pour les cours d'appel ni les tribunaux.
+  test("sans juridiction, le résultat dit que seule la Cour de cassation a été cherchée ; avec, non", async () => {
+    for (const results of [[], [RESULTAT]]) {
+      const faux = fauxPiste(() => json({ total: results.length, results }));
+      const chercher = async (args: Record<string, unknown>) =>
+        texteDe(
+          await rechercherDecisions(client(faux), { texte: "x", ...args }),
+        );
+      expect(await chercher({})).toContain(CASSATION_SEULE);
+      expect(await chercher({ juridiction: [] })).toContain(CASSATION_SEULE);
+      expect(await chercher({ juridiction: ["ca"] })).not.toContain(
+        CASSATION_SEULE,
+      );
+      expect(
+        faux.appels.at(-1)?.url.searchParams.getAll("jurisdiction"),
+      ).toEqual(["ca"]);
+    }
+  });
+
   test("des arguments mal formés sont refusés avant tout appel", async () => {
     const faux = fauxPiste(() => json({}));
     const piste = client(faux);
@@ -453,6 +475,8 @@ describe("lire_decision", () => {
     expect(sortie).toContain(
       `Lien officiel : https://www.courdecassation.fr/decision/${RESULTAT.id}`,
     );
+    // Escouade (#1788) : ce que l'outil ignore est dit à côté du lien, là où la citation se recopie.
+    expect(sortie).toContain(`decision/${RESULTAT.id}\n${DEPUIS}\n`);
     expect(sortie).toContain("Formation : Formation de section");
     expect(sortie).toContain(
       "Matières : Contrat de travail ; Durée du travail",
@@ -482,6 +506,7 @@ describe("lire_decision", () => {
       const entete = /caractères (\d+) à (\d+) sur/.exec(sortie);
       const [a, b] = [Number(entete?.[1]), Number(entete?.[2])];
       expect(a).toBe(debut);
+      expect(sortie.includes(DEPUIS)).toBe(debut === 0);
       relu += texteNormalise.slice(a, b);
       expect(sortie).toContain(texteNormalise.slice(a, b));
       if (sortie.includes("Fin du texte de la décision.")) break;

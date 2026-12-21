@@ -16,7 +16,6 @@
  */
 import { readFileSync } from "node:fs";
 import type { Message } from "@ag-ui/client";
-import { OUTILS_LEGIFRANCE_PREFIXE } from "@openbot/shared/textes-lus";
 import { createActorAgentResolver } from "../../src/agents/agent-resolver";
 import {
   type RegisteredAgent,
@@ -29,6 +28,7 @@ import {
   oublierLesCodes,
 } from "../../src/plugins/legifrance";
 import { oublierLegifrance } from "../../src/plugins/legifrance-acces";
+import { toolNameFor } from "../../src/plugins/plugin-store/model";
 import type { SelectableSkill } from "../../src/plugins/selection";
 import { grantedTools } from "../../src/plugins/tools";
 import {
@@ -198,9 +198,37 @@ export type AppelJoue = {
   resultat: string;
 };
 
+/** Une application accordée au collègue : son nom de serveur, ce qu'elle annonce, et son appel. */
+export type ApplicationAccordee = {
+  serveur: string;
+  lister: () => Promise<
+    Pick<
+      Awaited<ReturnType<typeof listTools>>[number],
+      "name" | "description" | "inputSchema"
+    >[]
+  >;
+  appeler: (
+    outil: string,
+    args: Record<string, unknown>,
+    signal?: AbortSignal,
+  ) => ReturnType<typeof callTool>;
+};
+
+export const LEGIFRANCE: ApplicationAccordee = {
+  serveur: "legifrance",
+  lister: async () => listTools(),
+  appeler: (outil, args, signal) =>
+    callTool(
+      { url: "builtin://legifrance", ...(signal ? { signal } : {}) },
+      outil,
+      args,
+    ),
+};
+
 /**
- * Un tour du collègue, les trois outils de Légifrance accordés. Rend les messages du sujet après le
- * tour, pour le suivant, et chaque appel d'outil.
+ * Un tour du collègue, tous les outils de ses applications accordés : ceux de Légifrance, sauf si
+ * `applications` en dit d'autres. Rend les messages du sujet après le tour, pour le suivant, et chaque
+ * appel d'outil.
  */
 export async function jouerUnTour(options: {
   collegue: Pick<
@@ -210,19 +238,27 @@ export async function jouerUnTour(options: {
   modele: RuntimeModel;
   cle: string;
   messages: Message[];
+  applications?: readonly ApplicationAccordee[];
 }): Promise<{ messages: Message[]; reponse: string; appels: AppelJoue[] }> {
   const { agent, competences } = options.collegue;
   const appels: AppelJoue[] = [];
-  const outils = (await listTools()).map(
-    ({ name, description, inputSchema }) => ({
-      ref: `legifrance/${name}`,
-      toolName: `${OUTILS_LEGIFRANCE_PREFIXE}${name}`,
-      description,
-      inputSchema,
-      destructive: false,
-      read: true,
-    }),
-  );
+  const applications = options.applications ?? [LEGIFRANCE];
+  const outils = (
+    await Promise.all(
+      applications.map(async ({ serveur, lister }) =>
+        (
+          await lister()
+        ).map(({ name, description, inputSchema }) => ({
+          ref: `${serveur}/${name}`,
+          toolName: toolNameFor(`${serveur}/${name}`),
+          description,
+          inputSchema,
+          destructive: false,
+          read: true,
+        })),
+      ),
+    )
+  ).flat();
   const magasin = {
     listForAgent: async () => ({ tools: outils, skills: [] }),
     accountChoicesForServers: async () => new Map(),
@@ -234,12 +270,12 @@ export async function jouerUnTour(options: {
       ref: string;
       args: Record<string, unknown>;
       signal?: AbortSignal;
-    }) =>
-      callTool(
-        { url: "builtin://legifrance", ...(signal ? { signal } : {}) },
-        String(ref.split("/")[1]),
-        args,
-      ),
+    }) => {
+      const [serveur, outil] = ref.split("/");
+      const tenue = applications.find((une) => une.serveur === serveur);
+      if (!tenue) throw new Error(`${ref} n'est pas accordé`);
+      return tenue.appeler(String(outil), args, signal);
+    },
   } as unknown as Parameters<typeof grantedTools>[0]["store"];
   const joue = (
     await createActorAgentResolver({

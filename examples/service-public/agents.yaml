@@ -214,6 +214,7 @@ agents:
       - check-a-claim
       - cite-open-data
       - cite-a-legal-text
+      - cite-a-court-decision
     starter_suggestions:
       # Escouade (#576) : joint en PDF, le texte arrive page par page ; chaque point porte sa page.
       - title: Synthétiser un texte publié
@@ -309,6 +310,7 @@ agents:
       - whats-changed
       - cite-open-data
       - cite-a-legal-text
+      - cite-a-court-decision
     starter_suggestions:
       # Escouade (#875) : les jeux publics sur un sujet, lus dans les données ouvertes (#874).
       # Offerte seulement quand ses outils sont accordés au collègue (`server/src/accueil/`).

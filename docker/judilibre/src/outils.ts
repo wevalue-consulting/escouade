@@ -55,6 +55,24 @@ const FILTRES = {
 
 type NomFiltre = keyof typeof FILTRES;
 
+/**
+ * Escouade (#1788) : sans juridiction, Judilibre ne cherche que dans la Cour de cassation (sa
+ * spécification publique, paramètre `jurisdiction` de `/search` ; à confronter au bac à sable). Dit
+ * dans le résultat, pour que « aucune décision » ne soit pas lu comme valant pour toutes les
+ * juridictions. Pas dans la description de l'outil : la changer déferait la confirmation de lecture
+ * que l'administrateur a donnée (guide, « Confirmer qu'un outil ne fait que lire »).
+ */
+export const CASSATION_SEULE =
+  "Recherche faite dans la Cour de cassation seulement, faute de « juridiction » : pour une cour d'appel ou un tribunal judiciaire, refaites-la avec « ca » ou « tj ».";
+
+/**
+ * Escouade (#1788) : dit au début de chaque décision lue. Judilibre a deux champs pour la décision
+ * attaquée et celle qui a suivi (`contested`, `forward`), que ce serveur ne rend pas encore : leur
+ * contenu réel reste à lire au bac à sable.
+ */
+export const DEPUIS =
+  "Depuis : cet outil ne dit pas si la décision a été cassée ou contredite. Dites-le en la citant.";
+
 const listeDeCles = (description: string) => ({
   type: "array",
   items: { type: "string", maxLength: 100 },
@@ -389,6 +407,7 @@ export async function rechercherDecisions(
 ): Promise<ResultatOutil> {
   let parametres: URLSearchParams;
   let page: number;
+  let portee: string[];
   try {
     const recherche = chaine(args.texte, "texte", 500);
     if (!recherche) {
@@ -413,6 +432,7 @@ export async function rechercherDecisions(
     for (const [nom, cle] of Object.entries(FILTRES) as [NomFiltre, string][]) {
       for (const valeur of cles(args[nom], nom)) parametres.append(cle, valeur);
     }
+    portee = parametres.has(FILTRES.juridiction) ? [] : [CASSATION_SEULE];
     const debut = date(args.date_debut, "date_debut");
     const fin = date(args.date_fin, "date_fin");
     if (debut) parametres.set("date_start", debut);
@@ -455,12 +475,18 @@ export async function rechercherDecisions(
 
   if (resultats.length === 0) {
     return texte(
-      `Judilibre ne trouve aucune décision pour cette recherche${page > 1 ? ` à la page ${page}` : ""}. Dites-le tel quel ; ne citez aucune décision de mémoire.\n\n${SOURCE}`,
+      [
+        `Judilibre ne trouve aucune décision pour cette recherche${page > 1 ? ` à la page ${page}` : ""}. Dites-le tel quel ; ne citez aucune décision de mémoire.`,
+        ...portee,
+        "",
+        SOURCE,
+      ].join("\n"),
     );
   }
 
   const lignes = [
     `Judilibre : ${total} décision${total > 1 ? "s" : ""} trouvée${total > 1 ? "s" : ""}, page ${page}.`,
+    ...portee,
   ];
   if (reponse.relaxed === true) {
     lignes.push(
@@ -589,6 +615,7 @@ export async function lireDecision(
   const lignes = [
     `Décision Judilibre : ${reference(decision)}`,
     ...lignesMetadonnees(decision, identifiant),
+    ...(debut === 0 ? [DEPUIS] : []),
   ];
   const formation = enTexte(decision.formation);
   if (formation) lignes.push(`Formation : ${formation}`);
