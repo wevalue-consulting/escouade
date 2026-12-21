@@ -10,6 +10,7 @@ import {
   test,
 } from "bun:test";
 import { LLMock } from "@copilotkit/aimock";
+import { appelsDuFil } from "@openbot/shared/sources-lues";
 import {
   OUTILS_LEGIFRANCE,
   type TexteLu,
@@ -109,7 +110,7 @@ describe("la compétence, dans le paquet par défaut", () => {
       "redemande-le par text_id, avec le CID rendu",
       "dis que son nota n'est pas connu, jamais « sans nota »",
       // Ce que lit la personne : la date d'abord, puis chaque visa.
-      "Commence par la date de vérification que donne l'outil",
+      "Commence par dire pour quel jour vaut la vérification : celui que l'outil écrit après l'état",
       "Garde tel quel, sans le lire, un visa « en vigueur » qui ne signale pas de nota",
       "garde le visa si le nota n'en limite pas la vigueur",
       "le nota d'un texte entier ne se lit que sur le site",
@@ -459,7 +460,7 @@ describe("une instance sans Légifrance ne change pas", () => {
     for (const regle of [
       "dans mon prochain message, avec la date de la séance ou de la signature",
       "chacun à cette date et non à celle du jour, avec son lien",
-      "commencez par dire la date de la vérification",
+      "commencez par dire pour quel jour vaut la vérification",
       "Gardez ceux qui sont en vigueur",
       "marquez les autres « à vérifier », avec la raison",
       "sans mettre un autre texte à la place",
@@ -595,9 +596,7 @@ describe("la démonstration : un projet fictif de six visas (« Terminé quand �
           : `Vu ${cite} [à vérifier : ${etat}] ;`;
       });
       return {
-        content: [`Visas vérifiés sur Légifrance au ${date}.`, ...rendus].join(
-          "\n",
-        ),
+        content: [`Vérification valable au ${date}.`, ...rendus].join("\n"),
       };
     });
   });
@@ -633,7 +632,7 @@ describe("la démonstration : un projet fictif de six visas (« Terminé quand �
     });
     expect(reponse.split("\n")).toEqual([
       // La date vient de la ligne de l'outil : sans `date` dans l'appel, elle serait celle du jour.
-      "Visas vérifiés sur Légifrance au 14 janvier 2027.",
+      "Vérification valable au 14 janvier 2027.",
       "Vu [l'article R. 421-1 du code de l'urbanisme](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000033037500) ;",
       "Vu [la loi n° 78-17 du 6 janvier 1978 relative à l'informatique, aux fichiers et aux libertés](https://www.legifrance.gouv.fr/loda/id/LEGITEXT000006068624) ;",
       "Vu [l'arrêté du 24 septembre 2026 fixant la liste des pièces à fournir](https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000055078758) [à vérifier : non consolidé (publié au Journal officiel le 11 novembre 2026, état non suivi par Légifrance)] ;",
@@ -659,25 +658,46 @@ describe("la démonstration : un projet fictif de six visas (« Terminé quand �
     expect(derniere).toContain("abrogé le 1er octobre 2026");
   });
 
-  test("chaque lien rendu est de ceux que l'écran marque ; la loi entière y est vérifiée, pas lue", async () => {
-    const { reponse, appels } = await jouer();
-    const lus = textesLusDuFil(appels);
-    const liens = [...reponse.matchAll(/\]\((https:[^)]+)\)/g)].map(
-      ([, lien]) => String(lien),
+  /*
+   * LA MENTION (« Terminé quand » 9, #1787). Les mots viennent du code de l'écran (`motsDuTexte`), et ce
+   * qu'il lit du fil tel que le serveur le garde. Le rendu lui-même est éprouvé par
+   * `app/tests/mention-legifrance.test.tsx`. Chargé par un chemin calculé : `tsc` du serveur ne connaît
+   * pas l'alias `@/` de l'interface.
+   */
+  const chargerEcran = (module: string) =>
+    import(new URL(`../../app/src/lib/${module}`, import.meta.url).href);
+
+  test("le lien de la loi porte « Référence vérifiée » ; celui d'un visa « à vérifier », sa réserve", async () => {
+    const { motsDuTexte } = (await chargerEcran("textes-lus")) as {
+      motsDuTexte: (texte: TexteLu) => { mots: string };
+    };
+    const { locale, setLocale } = (await chargerEcran("i18n")) as {
+      locale: () => string;
+      setLocale: (langue: string) => void;
+    };
+    const { reponse, messages } = await jouer();
+    const langue = locale();
+    setLocale("fr");
+    const lus = textesLusDuFil(appelsDuFil(messages));
+    const mentions = [...reponse.matchAll(/\]\((https:[^)]+)\)/g)].map(
+      ([, lien]) => {
+        const texte = lus.get(String(lien));
+        return texte
+          ? [motsDuTexte(texte).mots, texte.dateDemandee]
+          : `aucune mention : ${lien}`;
+      },
     );
-    expect(liens).toHaveLength(5);
-    expect(
-      liens.map((lien) => {
-        const texte = lus.get(lien) as TexteLu;
-        return [texte?.lecture, texte?.resultat, texte?.dateDemandee];
-      }),
-    ).toEqual([
-      ["verifie", "en-vigueur", SEANCE],
-      ["verifie", "en-vigueur", SEANCE],
-      ["verifie", "non-consolide", SEANCE],
-      ["verifie", "pas-en-vigueur", SEANCE],
-      ["verifie", "a-verifier", SEANCE],
+    setLocale(langue);
+    expect(mentions).toEqual([
+      ["Référence vérifiée", SEANCE],
+      // La loi, redemandée par son CID : l'outil sait alors quand sa version prend fin.
+      [
+        "Référence vérifiée · cette version prend fin le 26 novembre 2027",
+        SEANCE,
+      ],
+      ["Référence vérifiée · état non suivi par Légifrance", SEANCE],
+      ["Référence vérifiée · abrogé le 1er octobre 2026", SEANCE],
+      ["Référence vérifiée · à vérifier : transféré", SEANCE],
     ]);
-    expect(lus.get(String(liens[1]))?.reference).toStartWith("Loi n° 78-17");
   });
 });

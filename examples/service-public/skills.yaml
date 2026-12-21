@@ -387,16 +387,17 @@ skills:
       seule référence mal formée fait refuser tout l'appel : un numéro d'article d'une autre forme
       (« Tableau n° 39 », « CO 38 ») se demande par article_id, un texte sans numéro par text_id, que
       search_texts donne. Un acte de la collectivité ou un texte européen n'est pas sur Légifrance :
-      ne l'y demande pas, et dis qu'il n'est pas vérifié. Un texte entier demandé par son numéro ne
+      ne l'y demande pas, dis-le non vérifié. Un texte entier demandé par son numéro ne
       montre pas son nota : redemande-le par text_id, avec le CID rendu, ou dis que son nota n'est
       pas connu, jamais « sans nota ».
 
-      Commence par la date de vérification que donne l'outil. Garde tel quel, sans le lire, un visa
-      « en vigueur » qui ne signale pas de nota. S'il en signale un, lis l'article par get_article,
-      et garde le visa si le nota n'en limite pas la vigueur ; le nota d'un texte entier ne se lit
-      que sur le site. Marque tous les autres « à vérifier », avec la raison : nota à lire, abrogé,
-      transféré, non consolidé, introuvable sur Légifrance. Ne mets jamais un texte voisin à la
-      place. Tu ne donnes pas d'avis juridique : l'interprétation revient à la personne.
+      Commence par dire pour quel jour vaut la vérification : celui que l'outil écrit après l'état
+      (« en vigueur, au … »). Garde tel quel, sans le lire, un visa « en vigueur » qui ne signale pas
+      de nota. S'il en signale un, lis l'article par get_article, et garde le visa si le nota n'en
+      limite pas la vigueur ; le nota d'un texte entier ne se lit que sur le site. Marque tous les
+      autres « à vérifier », avec la raison : nota à lire, abrogé, transféré, non consolidé,
+      introuvable sur Légifrance. Ne mets jamais un texte voisin à la place. Tu ne donnes pas d'avis
+      juridique : l'interprétation revient à la personne.
     tools:
       - legifrance/get_article
       - legifrance/check_references
