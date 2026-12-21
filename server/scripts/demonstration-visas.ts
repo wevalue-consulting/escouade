@@ -10,7 +10,7 @@
  * Le modèle reçoit le prompt du collègue et le projet fictif ; un passage coûte quelques appels. La
  * clé n'est lue que dans l'environnement et n'est jamais écrite.
  *
- * Options, avant le modèle : `--sans-competence` colle le projet sans `/cite-a-legal-text` ;
+ * Une option au plus, avant le modèle : `--sans-competence` colle le projet sans `/cite-a-legal-text` ;
  * `--proposition` joue la proposition de départ de Veille, puis le projet au message suivant ;
  * `--documentation` s'adresse à Documentation.
  */
@@ -23,26 +23,33 @@ import {
   PROJET,
 } from "../tests/support/visas-fictifs";
 
-const options = new Set(process.argv.slice(2, -1));
-const modele = process.argv.at(-1);
+const OPTIONS = ["--sans-competence", "--proposition", "--documentation"];
+const [option, ...reste] = process.argv.slice(2, -1);
+const modele = process.argv.length > 2 ? process.argv.at(-1) : undefined;
 const cle = process.env.OPENAI_API_KEY;
-if (process.argv.length < 3 || !modele || modele.startsWith("--") || !cle) {
+if (
+  !modele ||
+  modele.startsWith("--") ||
+  !cle ||
+  reste.length > 0 ||
+  (option !== undefined && !OPTIONS.includes(option))
+) {
   console.error(
-    "usage : OPENAI_BASE_URL=… OPENAI_API_KEY=… bun scripts/demonstration-visas.ts [--sans-competence | --proposition] [--documentation] <modèle>",
+    "usage : OPENAI_BASE_URL=… OPENAI_API_KEY=… bun scripts/demonstration-visas.ts [--sans-competence | --proposition | --documentation] <modèle>",
   );
   process.exit(2);
 }
 
 const collegue = await collegueDuPaquet(
-  options.has("--documentation") ? "knowledge" : "veille",
+  option === "--documentation" ? "knowledge" : "veille",
 );
 const proposition = collegue.propositions.find(({ tools }) =>
   tools.includes("legifrance/check_references"),
 );
 const demandes =
-  options.has("--proposition") && proposition
+  option === "--proposition" && proposition
     ? [proposition.message, PROJET]
-    : options.has("--sans-competence")
+    : option === "--sans-competence"
       ? [`Vérifiez les visas de ce projet.\n\n${PROJET}`]
       : [`/cite-a-legal-text ${PROJET}`];
 

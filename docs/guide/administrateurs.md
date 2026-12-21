@@ -363,6 +363,12 @@ visas d'un projet avec l'application Légifrance ([Brancher Légifrance](#branch
 - **La proposition « Vérifier les visas d'un projet »** de Veille ne s'affiche que si les trois variables
   de Légifrance sont posées, et `check_references` et `get_article` accordés à Veille. Sans
   `search_texts`, un arrêté sans numéro reste « à vérifier » : seule une recherche donne son identifiant.
+  Sur une instance à services, elle attend aussi que Légifrance soit classée (étape 3).
+- **Avec Légifrance et plus de 12 outils accordés** (les données ouvertes et Légifrance en font déjà 13),
+  Escouade choisit d'abord les compétences utiles au dernier message, et n'offre que leurs outils et ceux
+  qu'aucune compétence ne nomme. `cite-a-legal-text` nomme les trois outils de Légifrance : pour un
+  message qui n'a rien à voir avec un texte de loi, Veille et Documentation ne les ont plus. S'il en
+  manque un à tort, commencez le message par `/cite-a-legal-text`.
 - **Sans Légifrance, rien ne change** pour les deux collègues : la compétence est dans le menu `/`, comme
   celles de toute application non branchée, mais ce qui part au modèle et les outils du tour restent les
   mêmes. Au-delà de 12 outils accordés, Escouade choisit d'abord les compétences utiles au message ;
