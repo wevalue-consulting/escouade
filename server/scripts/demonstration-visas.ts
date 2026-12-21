@@ -65,7 +65,9 @@ const demandes =
         ? [`/cite-a-legal-text ${PROJET_A_PLUSIEURS_ARTICLES}`]
         : [`/cite-a-legal-text ${PROJET}`];
 
-const { fermer } = ouvrirPisteFictif(articlesDuCgct);
+const { fermer } = ouvrirPisteFictif(
+  option === "--plusieurs-articles" ? articlesDuCgct : undefined,
+);
 try {
   let messages: Message[] = [];
   for (const [rang, content] of demandes.entries()) {

@@ -686,7 +686,7 @@ describe("ce qui part (« Terminé quand » 3)", () => {
   const UN_SEUL =
     "article ne porte qu'un numéro : demander chaque article nommé à part, avec le même code ou le même texte.";
   const NON_NOMMES =
-    "Ceux qu'une plage (« à ») ou « et suivants » couvre sans les nommer ne sont pas vérifiés : le dire dans la réponse.";
+    "Ceux qu'une plage (« à ») ou « et suivants » couvre sans les nommer ne sont ni lus ni vérifiés : le dire dans la réponse.";
   test.each<[string, "liste" | "partielle"]>([
     ["L. 2121-1 et suivants", "partielle"],
     ["articles L. 2121-1 et suivants", "partielle"],
@@ -697,6 +697,12 @@ describe("ce qui part (« Terminé quand » 3)", () => {
     ["L. 2121-1 à 2121-3", "partielle"],
     ["L. 2121-1 au L. 2121-3", "partielle"],
     ["L. 2121-29, L. 2121-7 et suivants", "partielle"],
+    // Comme un visa finit : un point, un point-virgule ; « et ss. », « et seq. ».
+    ["L. 2121-1 et suivants.", "partielle"],
+    ["L. 2121-1 et suivants ;", "partielle"],
+    ["L. 2121-1 et ss.", "partielle"],
+    ["L. 2121-1 et seq.", "partielle"],
+    ["L. 2121-29 et L. 2121-7.", "liste"],
     ["L. 2121-29, L. 2121-7", "liste"],
     ["L. 2121-29 et L. 2121-7", "liste"],
     ["les articles L. 2121-29 ; L. 2121-7 et L. 2241-1", "liste"],
@@ -741,6 +747,11 @@ describe("ce qui part (« Terminé quand » 3)", () => {
     "138 2",
     "et suivants",
     "L. 2121-1 à",
+    // Une annexe se demande par article_id : jamais lue comme une plage qui mènerait à l'article.
+    "Annexe à R122-2",
+    "Annexe I à R. 122-2",
+    "Annexe II-4 et suivants",
+    "unique et suivants",
   ])(
     "« %s » n'est pas une suite d'articles : la phrase de tout refus, qui renvoie à article_id",
     async (article) => {

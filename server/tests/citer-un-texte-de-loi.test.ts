@@ -233,7 +233,7 @@ describe("ce que la compétence dit des outils est vrai", () => {
         "Référence 2 : article ne porte qu'un numéro : demander chaque article nommé à part",
       );
       expect(
-        text.includes("ne sont pas vérifiés : le dire dans la réponse"),
+        text.includes("ne sont ni lus ni vérifiés : le dire dans la réponse"),
       ).toBe(dire);
     }
     expect(ouvert.piste.requetes).toHaveLength(0);
@@ -978,7 +978,7 @@ describe("la démonstration : des visas de plusieurs articles (#1800)", () => {
       if (resultats.length === 2)
         return appel("check_references", { references: separees.flat() });
       const direNonNommes = refus.includes(
-        "ne sont pas vérifiés : le dire dans la réponse",
+        "ne sont ni lus ni vérifiés : le dire dans la réponse",
       );
       const lignes = lignesDe(verifie);
       const faiteLe = /Vérifié sur Légifrance \(DILA\) le (.+?),/.exec(
