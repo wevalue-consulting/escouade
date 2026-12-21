@@ -4,7 +4,8 @@
 #
 # Démarre la pile de test La Suite (Docs v6.1.1, Fichiers v1.2.0 et Keycloak) : clés, schémas,
 # services.
-# Idempotent : relancé, il garde les clés et les données. Voir README.md.
+# Idempotent : relancé, il garde les clés, les documents et les fichiers. Keycloak repart à neuf si
+# son conteneur est recréé. Voir README.md.
 #
 #   docker/lasuite/demarrer.sh            démarre
 #   docker/lasuite/demarrer.sh --effacer  arrête et efface tout (documents, comptes, clés)

@@ -42,9 +42,13 @@ docker/lasuite/demarrer.sh
 ```
 
 Le script génère les deux clés de signature de Docs (`docker/lasuite/keys/`, ignoré par git), crée
-les seaux MinIO et les schémas, démarre tout et attend que Docs et Fichiers répondent. Relancé, il garde les clés et
-les données. Une pile démarrée avec Fichiers v1.1.1 passe en v1.2.0 en relançant le script : v1.2.0
-n'ajoute aucune migration. Pour tout effacer (documents, comptes, clés) :
+les seaux MinIO et les schémas, démarre tout et attend que Docs et Fichiers répondent. Relancé, il
+garde les clés, les documents et les fichiers. Seul Keycloak repart à neuf quand son conteneur est
+recréé, par exemple sur une pile démarrée avant le royaume `escouade-connexion` : voir
+[Le `.env` avec le profil souverain](#le-env-avec-le-profil-souverain).
+
+Une pile démarrée avec Fichiers v1.1.1 passe en v1.2.0 en relançant le script : v1.2.0 n'ajoute
+aucune migration. Pour tout effacer (documents, comptes, clés) :
 
 ```bash
 docker/lasuite/demarrer.sh --effacer
@@ -124,9 +128,25 @@ http://localhost:3010 : **S'identifier avec Okta** mène à la page de connexion
 connecter au royaume `lasuite`, l'autre royaume.
 
 Un royaume à part plutôt qu'un client de plus dans `lasuite` : Keycloak importe au démarrage un
-royaume qui n'existe pas encore, même sur une pile déjà démarrée, mais ne réimporte jamais
-`lasuite`. Une pile démarrée avant ce royaume le reçoit en relançant `docker/lasuite/demarrer.sh`.
-Les personnes y sont écrites deux fois : un changement d'adresse se fait dans les deux royaumes.
+royaume qui n'existe pas encore, et laisse tel quel celui qui existe. Les personnes y sont écrites
+deux fois : un changement d'adresse se fait dans les deux royaumes.
+
+Une pile démarrée avant ce royaume le reçoit en relançant `docker/lasuite/demarrer.sh`. Compose
+recrée alors le conteneur de Keycloak, qui n'a pas de volume pour ses données : **les deux royaumes
+sont importés à neuf**, `lasuite` compris. Un compte ou un réglage ajouté à la main dans Keycloak est
+perdu. Keycloak a aussi oublié les consentements et les sessions, et il donne à chaque personne un
+nouvel identifiant. Docs et Fichiers la retrouvent par son adresse, avec ses documents, mais
+seulement quand elle se reconnecte dans leur interface. Dans l'ordre :
+
+1. Connectez-vous de nouveau à Docs (http://localhost:8071), puis à Fichiers
+   (http://localhost:8072), dans une fenêtre privée si une session y est encore ouverte. Sans ce
+   pas, Escouade affiche la page de première visite et ne relie rien.
+2. Dans Escouade, qui retrouve aussi la personne par son adresse, refaites les deux connexions :
+   **Connexions → Docs**, **Connecté** puis **Déconnecter votre compte Docs**, et enfin
+   **Connecter** ; ou **Reconnecter**, si la page dit **Accès perdu**. De même pour Fichiers.
+
+Un simple redémarrage du conteneur (`docker compose -f docker/lasuite/compose.yaml restart keycloak`)
+n'efface rien.
 
 La déconnexion d'Escouade ne ferme pas la session du royaume `escouade-connexion` : pour changer de
 personne dans le même navigateur, se déconnecter aussi sur
@@ -160,7 +180,8 @@ MCP_ALLOWED_HOSTS=localhost:8071,localhost:8072,localhost:8083,localhost:9002
 
 1. **Administration → Applications → Fichiers** : activer Fichiers, puis **Client OAuth** : le même client,
    identifiant `escouade`, secret `escouade-test-secret`.
-2. **Votre compte → Connecter** Fichiers : Keycloak demande le consentement.
+2. **Votre compte → Connecter** Fichiers : Keycloak demande la connexion (si besoin). Il ne redemande
+   pas le consentement s'il l'a déjà pour Docs : c'est le même client `escouade`.
 3. **Donner des outils…** : les outils Fichiers à un collègue IA.
 4. Dans une conversation : « Cherche mes fichiers de cadrage », « Lis le PDF », « Dépose le compte
    rendu dans le dossier Projet ». Le dépôt s'arrête sur une carte avec **Autoriser une fois** et
