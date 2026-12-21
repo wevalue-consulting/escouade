@@ -67,7 +67,7 @@ const PHRASES: Record<Exclude<CodeDeRefus, "forme">, string> = {
     "Légifrance est fermé sur ce déploiement : sa configuration est incomplète. Rien n'a été envoyé.",
   plafond: `Le plafond de ${REQUETES_PAR_MINUTE} requêtes par minute vers Légifrance est atteint sur ce déploiement : cet appel n'a pas été fait. Attendre une minute, ou vérifier moins de références à la fois.`,
   quota:
-    "Le quota de PISTE, la plateforme d'API de l'État, est atteint : Légifrance n'a rien rendu, et rien n'a été réessayé.",
+    "Le quota de PISTE, la plateforme d'API de l'État, est atteint : cet appel ne rend rien, et rien n'a été réessayé.",
   "cles-refusees":
     "PISTE a refusé l'identifiant ou le secret de l'application Légifrance de ce déploiement (PISTE_CLIENT_ID, PISTE_CLIENT_SECRET) : l'exploitant doit les vérifier.",
   "acces-refuse":

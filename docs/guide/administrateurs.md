@@ -5544,6 +5544,10 @@ Ce qu'il faut savoir :
   d'un article à un territoire ou à une date. Une référence dont la réponse ne se lit pas, sur laquelle
   PISTE tombe en panne, ou que le temps de l'appel (50 secondes) ne permet plus de vérifier, est dite
   « non vérifiée », sans effacer les autres. Le nom d'un code s'écrit en entier : « CGCT » n'est pas reconnu.
+  L'astérisque d'un numéro (« R*123-11 ») compte quand il distingue deux articles : sans lui, la
+  référence est dite « à vérifier ». Un article dont le numéro a une autre forme (« CO 38 » du règlement
+  de sécurité des établissements recevant du public, « Annexe à l'article R122-2 ») se demande par son
+  identifiant, que donne `search_texts`.
 - **Ce qui part**, du serveur d'Escouade vers les deux adresses de PISTE écrites dans le code : pour le
   jeton, l'identifiant et le secret ; pour une lecture ou une vérification, un identifiant, un numéro,
   la nature d'un texte, le titre d'un code tel que Légifrance l'écrit, une date ; pour une recherche,

@@ -580,6 +580,10 @@ describe("ce qui part (« Terminé quand » 3)", () => {
       { code: "Code civil", article: "1 Jean Martin Lyon" },
     ],
     ["une adresse", { code: "Code civil", article: "12 RUE DU LAC" }],
+    ["un nom court", { code: "Code civil", article: "12 BOB LEE" }],
+    ["un nom seul", { code: "Code civil", article: "12 Martin" }],
+    ["un nom en capitales", { code: "Code civil", article: "12 bis MARTIN" }],
+    ["un téléphone", { code: "Code civil", article: "01.23.45.67.89" }],
     ["deux nombres", { code: "Code civil", article: "138 2" }],
     [
       "un numéro trop long, même bien formé",
@@ -696,6 +700,14 @@ describe("ce qui part (« Terminé quand » 3)", () => {
       ["L.O. 1112-1", "LO1112-1"],
       ["7 BIS", "7 bis"],
       ["premier", "1", "1er"],
+      ["1er bis", "1 bis", "1er bis"],
+      ["2.1.0", "2.1.0"],
+      ["Article 2.", "2"],
+      ["238 bis-0 AB", "238 bis-0 AB"],
+      ["44 sexies-0 A", "44 sexies-0 A"],
+      ["46 quater-0 ZZ bis A", "46 quater-0 ZZ bis A"],
+      ["1636 B sexies A", "1636 B sexies A"],
+      ["Préliminaire", "préliminaire"],
       ["199 undecies B", "199 undecies B"],
       ["199 terdecies-0 AA bis", "199 terdecies-0 AA bis"],
       ["235 ter ZCA", "235 ter ZCA"],
@@ -972,43 +984,102 @@ il ne doit les admettre que si elles sont graves, précises et concordantes.
     }
   });
 
-  test("deux articles que seul l'astérisque distingue, à la même date : « à vérifier »", async () => {
-    const extrait = (id: string, num: string) => ({
-      id,
-      num,
-      type: "articles",
-      legalStatus: "VIGUEUR",
-      dateDebut: "2016-08-01T00:00:00.000+0000",
-      dateFin: "2999-01-01T00:00:00.000+0000",
+  test("deux articles que seul l'astérisque distingue ne se mêlent pas, même quand l'un suit l'autre", async () => {
+    const code = "Code de l'urbanisme";
+    // Demandé avec l'astérisque : celui-là, abrogé, et jamais le texte de l'autre.
+    const demande = { code, article: "R*123-11" };
+    expect(structure(await verifier(demande))[0]).toMatchObject({
+      reference: "article R*123-11 du code de l'urbanisme",
+      version: "LEGIARTI000025430337",
+      resultat: "pas-en-vigueur",
+      detail: "abrogé le 1er janvier 2016",
     });
-    avecPiste(({ chemin }) =>
-      chemin === "/search"
-        ? json({
-            totalResultNumber: 1,
-            results: [
-              {
-                titles: [{ cid: CODE_DE_L_URBANISME, nature: "CODE" }],
-                nature: "CODE",
-                sections: [
-                  {
-                    extracts: [
-                      extrait("LEGIARTI000000000001", "R421-1"),
-                      extrait("LEGIARTI000033037500", "R*421-1"),
-                    ],
-                  },
-                ],
-              },
-            ],
-          })
-        : undefined,
-    );
+    const lu = await lire(demande);
+    expect(lu.text).toContain("Les zones U, AU, A et N");
+    expect(lu.text).not.toContain("Un tout autre article");
+    // Demandé sans : l'acte a pu l'omettre. À vérifier, quelle que soit la date.
+    for (const date of ["2015-01-01", "2026-12-21"]) {
+      const [texte] = structure(
+        await verifier({ code, article: "R. 123-11", date }),
+      );
+      expect(texte).toMatchObject({
+        reference: "article R123-11 du code de l'urbanisme",
+        version: "LEGIARTI000031720832",
+        resultat: "a-verifier",
+      });
+      expect(texte?.detail).toContain(
+        "Légifrance a plusieurs articles de ce numéro, que l'astérisque distingue : ",
+      );
+      expect(texte?.detail).toContain("R*123-11");
+    }
+  });
+
+  test("un astérisque que Légifrance n'écrit pas : l'article sans lui, « à vérifier »", async () => {
     const [texte] = structure(
-      await verifier({ code: "Code de l'urbanisme", article: "R421-1" }),
+      await verifier({ code: "Code du travail", article: "R*4217-2" }),
     );
     expect(texte).toMatchObject({
+      reference: "article R4217-2 du code du travail",
       resultat: "a-verifier",
-      detail: "plusieurs versions couvrent cette date",
+      detail: "demandé R*4217-2, que Légifrance n'écrit que R4217-2",
     });
+  });
+
+  test("« 11 » n'est pas l'article 1.1 d'un arrêté, qui se demande par son numéro", async () => {
+    const article = (num: string, id: string) => ({
+      id,
+      cid: id,
+      num,
+      etat: "VIGUEUR",
+      dateDebut: Date.parse("2020-01-01"),
+      dateFin: Date.parse("2999-01-01"),
+    });
+    const articles = [
+      article("1.1", "LEGIARTI000000000011"),
+      article("2.1.0", "LEGIARTI000000000210"),
+    ];
+    avecPiste(({ chemin, corps }) =>
+      chemin === "/consult/lawDecree"
+        ? json({
+            id: "LEGITEXT000000000001",
+            cid: "JORFTEXT000000000001",
+            title: "Arrêté du 22 octobre 2018 relatif à un essai",
+            jurisState: "Vigueur",
+            dateDebutVersion: "2020-01-01",
+            dateFinVersion: "2999-01-01",
+            articles,
+            sections: [],
+          })
+        : chemin === "/consult/getArticle"
+          ? json({
+              article: {
+                ...articles.find(({ id }) => id === corps.id),
+                origine: "LEGI",
+                texte: "Un article.",
+                textTitles: [
+                  {
+                    id: "LEGITEXT000000000001",
+                    cid: "JORFTEXT000000000001",
+                    titre: "Arrêté du 22 octobre 2018 relatif à un essai",
+                    nature: "ARRETE",
+                  },
+                ],
+                articleVersions: [],
+              },
+            })
+          : chemin === "/consult/jorf"
+            ? json({}, 400)
+            : undefined,
+    );
+    const demander = (numero: string) =>
+      verifier({ text_id: "LEGITEXT000000000001", article: numero });
+    for (const [numero, version] of [
+      ["1.1", "LEGIARTI000000000011"],
+      ["art. 2.1.0", "LEGIARTI000000000210"],
+    ] as const)
+      expect(structure(await demander(numero))[0]?.version).toBe(version);
+    for (const numero of ["11", "210"])
+      expect(structure(await demander(numero))).toEqual([]);
   });
 
   test("la référence se lit en français, même quand Légifrance titre en capitales", async () => {

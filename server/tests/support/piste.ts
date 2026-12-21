@@ -15,8 +15,8 @@
  *   d'un texte inconnu, la liste des codes.
  * - D'après le Swagger seul, donc les plus incertaines : `getArticleByCid`, la recherche d'un article
  *   dans une loi, un article lu par l'identifiant de sa publication, un article du seul Journal officiel.
- * - Composé ici : R*421-1 du code de l'urbanisme, ses identifiants et ses dates. Seule la forme étoilée
- *   du numéro est relevée (« R*226-18 », dans la réponse enregistrée de l'article 1382).
+ * - Composé ici : R*421-1, R*123-11 et R123-11 du code de l'urbanisme, leurs identifiants et leurs dates,
+ *   et l'arrêté aux articles « 1.1 » d'un des tests. Seule la forme étoilée du numéro est relevée (« R*226-18 », dans la réponse enregistrée de l'article 1382).
  */
 
 export type RequetePiste = {
@@ -203,6 +203,36 @@ export const ARTICLES: ArticleSimule[] = [
         etat: "VIGUEUR",
         debut: "2016-08-01",
         texte: "<p>Les constructions nouvelles doivent être précédées…</p>",
+      },
+    ],
+  },
+  {
+    // Deux articles que seul l'astérisque distingue : le premier abrogé, le second venu après lui.
+    cid: "LEGIARTI000006816300",
+    num: "R*123-11",
+    origine: "LEGI",
+    parent: URBANISME,
+    versions: [
+      {
+        id: "LEGIARTI000025430337",
+        etat: "ABROGE",
+        debut: "2012-03-01",
+        fin: "2016-01-01",
+        texte: "<p>Les zones U, AU, A et N sont délimitées…</p>",
+      },
+    ],
+  },
+  {
+    cid: "LEGIARTI000031720832",
+    num: "R123-11",
+    origine: "LEGI",
+    parent: URBANISME,
+    versions: [
+      {
+        id: "LEGIARTI000031720832",
+        etat: "VIGUEUR",
+        debut: "2016-01-01",
+        texte: "<p>Un tout autre article…</p>",
       },
     ],
   },

@@ -56,10 +56,10 @@ import {
 } from "./legifrance-acces";
 import {
   type CHAMPS_D_UNE_REFERENCE,
+  articlesDeCeNumero,
   type Demande,
   ecrituresDuNumero,
   lireDemande,
-  memeNumero,
   NATURES,
   type TexteDemande,
 } from "./legifrance-demande";
@@ -635,40 +635,49 @@ async function articleParIdentifiant(
   return articlePublie(publie, texteDeLArticle(publie), date);
 }
 
-/** Les versions d'articles de ces résultats de recherche qui portent exactement ce numéro. */
+/** Des versions d'un article, et ce qui fait douter que ce soit celui qu'on demande. */
+type Candidates = { versions: VersionDatee[]; doute?: string };
+
+/** Les versions d'articles de ces résultats de recherche qui portent ce numéro. */
 function versionsDuNumero(
   resultats: readonly Objet[],
   numero: string,
-): VersionDatee[] {
+): Candidates {
+  const extraits = resultats
+    .flatMap(({ sections }) => liste(sections))
+    .flatMap(({ extracts }) => liste(extracts))
+    .filter(({ type }) => type === "articles");
+  const { retenus, doute } = articlesDeCeNumero(extraits, numero);
   const parId = new Map<string, VersionDatee>();
-  for (const resultat of resultats)
-    for (const section of liste(resultat.sections))
-      for (const extrait of liste(section.extracts)) {
-        if (extrait.type !== "articles" || typeof extrait.num !== "string")
-          continue;
-        if (!memeNumero(extrait.num, numero)) continue;
-        const id = identifiantRendu(extrait.id);
-        parId.set(
-          id,
-          versionDatee(id, { ...extrait, etat: extrait.legalStatus }),
-        );
-      }
-  return [...parId.values()];
+  for (const extrait of retenus) {
+    const id = identifiantRendu(extrait.id);
+    parId.set(id, versionDatee(id, { ...extrait, etat: extrait.legalStatus }));
+  }
+  return { versions: [...parId.values()], ...(doute ? { doute } : {}) };
+}
+
+/** Ce qui a été trouvé, dit « à vérifier » pour cette raison, quoi que disent ses dates. */
+function aVerifier(trouvee: Trouvee, detail: string): Trouvee {
+  return {
+    ...trouvee,
+    fiche: { ...trouvee.fiche, resultat: "a-verifier", detail },
+  };
 }
 
 /** Lit la version de ces candidates qui vaut à la date. Null sans candidate. */
 async function versionALaDate(
   appel: Appel,
-  candidates: readonly VersionDatee[],
+  { versions, doute }: Candidates,
   date: Jour,
 ): Promise<Trouvee | null> {
-  const choix = versionPour(candidates, date);
+  const choix = versionPour(versions, date);
   if (!choix) return null;
-  return articleConsolide(
+  const trouvee = articleConsolide(
     await lireVersion(appel, choix.version.id),
     choix.position,
     date,
   );
+  return doute ? aVerifier(trouvee, doute) : trouvee;
 }
 
 async function articleDeCode(
@@ -891,14 +900,7 @@ function dateComparee(
   date: Jour | undefined,
 ): Trouvee {
   return dateContredite(titre, date)
-    ? {
-        ...trouvee,
-        fiche: {
-          ...trouvee.fiche,
-          resultat: "a-verifier",
-          detail: "la date indiquée n'est pas celle du titre trouvé",
-        },
-      }
+    ? aVerifier(trouvee, "la date indiquée n'est pas celle du titre trouvé")
     : trouvee;
 }
 
@@ -964,14 +966,7 @@ async function publieAuJournalOfficiel(
  */
 function consolideAussi(trouvee: Trouvee, publie: Objet): Trouvee {
   return publie.hasLoda === true
-    ? {
-        ...trouvee,
-        fiche: {
-          ...trouvee.fiche,
-          resultat: "a-verifier",
-          detail: "texte consolidé, mais sans version à cette date",
-        },
-      }
+    ? aVerifier(trouvee, "texte consolidé, mais sans version à cette date")
     : trouvee;
 }
 
@@ -1047,10 +1042,8 @@ function* articlesDuTexte(noeud: Objet, profondeur = 0): Generator<Objet> {
 }
 
 /** Les articles d'un texte entier qui portent ce numéro. */
-function articlesDuNumero(lu: Objet, numero: string): Objet[] {
-  return [...articlesDuTexte(lu)].filter(
-    ({ num }) => typeof num === "string" && memeNumero(num, numero),
-  );
+function articlesDuNumero(lu: Objet, numero: string) {
+  return articlesDeCeNumero([...articlesDuTexte(lu)], numero);
 }
 
 /**
@@ -1068,7 +1061,8 @@ async function absentALaDate(
   if (date === aujourdHui) return { absente: "introuvable" };
   const actuel = await lireTexteConsolide(appel, id, aujourdHui);
   return actuel &&
-    (numero === undefined || articlesDuNumero(actuel, numero).length > 0)
+    (numero === undefined ||
+      articlesDuNumero(actuel, numero).retenus.length > 0)
     ? { absente: "sans-version" }
     : { absente: "introuvable" };
 }
@@ -1081,12 +1075,14 @@ async function articleDuJournalOfficiel(
   date: Jour,
 ): Promise<Resolution | null> {
   const publie = await publieAuJournalOfficiel(appel, textCid);
-  const articles = publie ? articlesDuNumero(publie.lu, numero) : [];
-  if (!publie || articles.length === 0) return null;
+  if (!publie) return null;
+  const { retenus, doute } = articlesDuNumero(publie.lu, numero);
   // Une loi et ses annexes peuvent numéroter deux articles pareil : aucun des deux n'est « le » demandé.
-  const [article, ...autres] = articles;
-  if (!article || autres.length > 0) return { absente: "ambigue" };
-  return consolideAussi(articlePublie(article, publie.texte, date), publie.lu);
+  const [article, ...autres] = retenus;
+  if (!article) return null;
+  if (autres.length > 0) return { absente: "ambigue" };
+  const trouvee = articlePublie(article, publie.texte, date);
+  return consolideAussi(doute ? aVerifier(trouvee, doute) : trouvee, publie.lu);
 }
 
 async function articleDeTexte(
@@ -1130,13 +1126,12 @@ async function articleDeTexte(
   const code = codes.codes.find((c) => c.cid === texte.id || c.id === texte.id);
   if (code) return articleDeCode(appel, code, numero, date);
   const lu = await lireTexteConsolide(appel, texte.id, date);
-  const versions = lu
-    ? articlesDuNumero(lu, numero).map((article) =>
-        versionDatee(identifiantRendu(article.id), article),
-      )
-    : [];
+  const { retenus = [], ...reste } = lu ? articlesDuNumero(lu, numero) : {};
+  const versions = retenus.map((article) =>
+    versionDatee(identifiantRendu(article.id), article),
+  );
   return (
-    (await versionALaDate(appel, versions, date)) ??
+    (await versionALaDate(appel, { versions, ...reste }, date)) ??
     (await articleDuJournalOfficiel(
       appel,
       lu ? identifiantRendu(lu.cid) : texte.id,

@@ -57,21 +57,25 @@ export const NUMERO_MAX = 30;
 /** Un nom de code est cherché dans une liste fermée : la borne évite seulement de comparer un document. */
 const CODE_MAX = 200;
 
-/** Un ordinal latin d'un numéro d'article, dans une liste fermée : « bis », « undecies », « terdecies-0 ». */
+/** Un ordinal latin d'un numéro d'article, dans une liste fermée : « bis », « undecies », « sexies-0 ». */
 const ORDINAL =
-  "(?:bis|ter|quater|quinquies|sexies|septies|octies|nonies|novies|(?:un|duo|ter|quater|quin|quinque|sex|sept|septem|octo|novo|nono)?(?:decies|vicies|tricies|quadragies|quinquagies)(?:-0)?)";
+  "(?:bis|ter|quater|quinquies|sexies|septies|octies|nonies|novies|(?:un|duo|ter|quater|quin|quinque|sex|sept|septem|octo|novo|nono)?(?:decies|vicies|tricies|quadragies|quinquagies|sexagies|septuagies|octogies|nonagies))(?:-0)?";
 /** Les lettres d'un numéro du code général des impôts : « 39 AH », « 235 ter ZCA », « 80 B-1 ». */
 const LETTRES = "[A-Z]{1,3}(?:-\\d{1,3})?";
+/** « L2121-7 », « R*123-4 », « 199 » ; ou « 2.1.0 », comme les arrêtés, toujours sans lettre. */
+const CHIFFRES =
+  "(?:(?:LO|[A-Z])?\\*{0,2}\\d{1,5}(?:-\\d{1,5}){0,6}(?:-?[A-Z]{1,2})?|\\d{1,3}(?:\\.\\d{1,3}){1,3})";
 
 /**
- * Un numéro d'article : un premier mot qui porte un chiffre (« L2121-7 », « R*123-4 », « 199 »), puis des
- * ordinaux latins et trois majuscules au plus (« 7 bis », « 199 undecies B ») ; ou un article nommé
- * (« Annexe II-4 », « unique »). La spec borne ce champ pour qu'une phrase ne parte pas à la place d'un
- * numéro ; elle proposait 20 caractères de lettres et de chiffres. Le motif est plus étroit : un nom, un
- * prénom ou une adresse n'y entrent pas, hors un mot de trois majuscules au plus.
+ * Un numéro d'article : un premier mot qui porte un chiffre, puis des ordinaux latins et des lettres
+ * (« 7 bis », « 199 undecies B », « 46 quater-0 ZZ bis A ») ; ou un article nommé (« Annexe II-4 »,
+ * « unique »). La spec borne ce champ pour qu'une phrase ne parte pas à la place d'un numéro ; elle
+ * proposait 20 caractères de lettres et de chiffres. Le motif est plus étroit : un nom, un prénom ou une
+ * adresse n'y entrent pas, hors un ou deux mots de trois majuscules au plus. Une suite de chiffres et de
+ * tirets y entre, quoi qu'elle désigne.
  */
 const NUMERO_D_ARTICLE = new RegExp(
-  `^(?:(?:LO|[A-Z])?\\*{0,2}\\d{1,5}(?:-\\d{1,5}){0,6}(?:-?[A-Z]{1,2})?(?: ${ORDINAL})?(?: ${LETTRES})?(?: ${ORDINAL})?(?: ${LETTRES})?|(?:Annexe|unique|liminaire|préliminaire)(?: (?:[A-Z]{1,3}|[IVXL]{1,7}|\\d{1,4})(?:-\\d{1,4}){0,3})?(?: ${ORDINAL})?)$`,
+  `^(?:${CHIFFRES}(?: ${ORDINAL})?(?: ${LETTRES}(?: ${ORDINAL}(?: ${LETTRES})?)?)?|(?:Annexe|unique|liminaire|préliminaire)(?: (?:[A-Z]{1,3}|[IVXL]{1,7}|\\d{1,4})(?:-\\d{1,4}){0,3})?(?: ${ORDINAL})?)$`,
 );
 
 function refus(champ: string, attendu: string): RefusLegifrance {
@@ -108,7 +112,11 @@ export function numeroNormalise(brut: string): string {
       ordinal.toLowerCase(),
     )
     .replace(/^annexe(?= |$)/i, "Annexe")
-    .replace(/^(?:1 ?er|premier)$/i, "1");
+    .replace(/^(?:unique|liminaire|préliminaire)(?= |$)/i, (nom) =>
+      nom.toLowerCase(),
+    )
+    .replace(/^(?:1 ?er|premier)(?= |$)/i, "1")
+    .replace(/\.$/, "");
 }
 
 /**
@@ -117,7 +125,7 @@ export function numeroNormalise(brut: string): string {
  * souvent (« R. 421-1 » pour « R*421-1 »).
  */
 export function ecrituresDuNumero(numero: string): string[] {
-  if (numero === "1") return ["1", "1er"];
+  if (/^1(?= |$)/.test(numero)) return [numero, `1er${numero.slice(1)}`];
   const [, lettre, etoiles, reste] =
     /^([RDA])(\*{0,2})(\d.*)$/.exec(numero) ?? [];
   if (!lettre) return [numero];
@@ -129,21 +137,64 @@ export function ecrituresDuNumero(numero: string): string[] {
   ];
 }
 
+const etoilesDe = (numero: string) => numero.split("*").length - 1;
+
 /**
- * Deux écritures du même numéro : sans espaces, points ni astérisques, sans casse, « 1er » comme « 1 ».
- * Si Légifrance a deux articles que seul l'astérisque distingue, leurs versions se chevauchent, et la
- * référence est « à vérifier ».
+ * Les articles rendus qui portent ce numéro : sans espaces ni casse, « 1er » comme « 1 ». Un point compte
+ * (« 1.1 » n'est pas « 11 »).
+ *
+ * L'ASTÉRISQUE. Il peut distinguer deux articles d'un même code : R*123-11 du code de l'urbanisme,
+ * abrogé, n'est pas R123-11, venu après lui. Leurs versions ne se mêlent donc jamais. L'écriture demandée
+ * passe d'abord. `doute` dit pourquoi elle ne suffit pas : l'acte a pu omettre l'astérisque d'un numéro
+ * que Légifrance écrit des deux façons, ou en mettre un que Légifrance n'écrit pas.
  */
-export function memeNumero(a: string, b: string): boolean {
-  const cle = (numero: string) =>
-    numeroNormalise(numero).replace(/[ .*]/g, "").toLowerCase();
-  return cle(a) === cle(b);
+export function articlesDeCeNumero<A extends { num?: unknown }>(
+  articles: readonly A[],
+  numero: string,
+): { retenus: A[]; doute?: string } {
+  const cle = (brut: string) =>
+    numeroNormalise(brut).replace(/[ *]/g, "").toLowerCase();
+  const parEcriture = new Map<number, { ecrit: string; articles: A[] }>();
+  for (const article of articles) {
+    if (typeof article.num !== "string" || cle(article.num) !== cle(numero))
+      continue;
+    const etoiles = etoilesDe(article.num);
+    const connus = parEcriture.get(etoiles);
+    if (connus) connus.articles.push(article);
+    else
+      parEcriture.set(etoiles, {
+        ecrit: numeroNormalise(article.num),
+        articles: [article],
+      });
+  }
+  const exacte = parEcriture.get(etoilesDe(numero));
+  const [premiere] = parEcriture.values();
+  const retenue = exacte ?? premiere;
+  if (!retenue) return { retenus: [] };
+  const retenus = retenue.articles;
+  if (exacte && etoilesDe(numero) > 0) return { retenus };
+  if (parEcriture.size > 1) {
+    const ecrits = [...parEcriture.values()].map(({ ecrit }) => ecrit);
+    return {
+      retenus,
+      doute: `Légifrance a plusieurs articles de ce numéro, que l'astérisque distingue : ${ecrits.join(", ")}`,
+    };
+  }
+  return exacte || etoilesDe(numero) === 0
+    ? { retenus }
+    : {
+        retenus,
+        doute: `demandé ${numero}, que Légifrance n'écrit que ${retenue.ecrit}`,
+      };
 }
 
 function numeroDArticle(brut: string): string {
   const numero = numeroNormalise(brut);
   if (numero.length > NUMERO_MAX || !NUMERO_D_ARTICLE.test(numero))
-    throw refus("article", "un numéro d'article, comme L2121-7 ou 7 bis");
+    throw refus(
+      "article",
+      "un numéro d'article, comme L2121-7 ou 7 bis ; un numéro d'une autre forme se demande par article_id, trouvé avec search_texts",
+    );
   return numero;
 }
 
