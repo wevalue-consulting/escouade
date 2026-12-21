@@ -311,6 +311,10 @@ export const READ_STEPS_FR: ReadonlyMap<string, string> = new Map([
   ["mcp__donnees-ouvertes__read_file", "Lire un fichier du jeu"],
   ["mcp__donnees-ouvertes__get_api_doc", "Lire la documentation d'une API"],
   ["mcp__donnees-ouvertes__call_open_api", "Appeler une API publique"],
+  // #1785 : les lectures de Légifrance (`OUTILS_LEGIFRANCE`, `server/src/plugins/legifrance.ts`).
+  ["mcp__legifrance__get_article", "Lire un article"],
+  ["mcp__legifrance__check_references", "Vérifier des références"],
+  ["mcp__legifrance__search_texts", "Rechercher des textes"],
 ]);
 
 /** #1050 : les écritures de courrier dont le produit définit les arguments. */

@@ -543,6 +543,11 @@ export type McpCallResult = {
    * (`read_attachment`, #295) le posent, sur un `isError`.
    */
   definitive?: true;
+  /**
+   * Escouade (#1785) : une réponse d'erreur qui dit une panne passagère (`./transient`), que les
+   * relances rejouent quel que soit son texte. Le pendant de `definitive`, posé par Légifrance.
+   */
+  transient?: true;
   /** #1044 : Graph a refusé la liste des événements (HTTP 403). */
   calendarAccessDenied?: true;
   /** #1044 : la liste des événements a dépassé le délai local de lecture. */

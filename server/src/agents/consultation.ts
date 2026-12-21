@@ -28,6 +28,13 @@
  * en ont : les entrées de recherche sur le web (`RESEARCH_TOOLS`) sont donc refusées par leur nom,
  * quelles que soient leurs listes.
  *
+ * LÉGIFRANCE, OUTIL PAR OUTIL (#1785, spec 25 question 13). Lire un article et vérifier des références
+ * sont admis : leurs champs ont une forme fixe, vérifiée avant l'envoi. `search_texts` envoie des mots
+ * libres vers PISTE et la DILA : il est fermé seul ({@link motsLibresVersLExterieur}), aux deux endroits
+ * qui ferment le web, la porte de chaque appel ({@link luEnConsultation}) et la liste de ce qu'un
+ * spécialiste peut lire ({@link createConsultationScope}). Pas par `RESEARCH_TOOLS` : y ranger
+ * Légifrance fermerait ses trois outils, et en ferait un fournisseur de recherche sur le web.
+ *
  * Ce module n'importe que le catalogue et des types : la porte de chaque appel le lit aussi.
  */
 
@@ -81,9 +88,19 @@ export function rechercheSurLeWeb(serverId: string): boolean {
   return Object.hasOwn(RESEARCH_TOOLS, serverId);
 }
 
+/** Les lectures revues qui envoient des mots libres hors du déploiement, par ref (#1785). */
+const MOTS_LIBRES_VERS_L_EXTERIEUR: ReadonlySet<string> = new Set([
+  "legifrance/search_texts",
+]);
+
+/** Escouade (#1785) : un outil fermé seul à une consultation, quand le reste de son application est admis. */
+export function motsLibresVersLExterieur(ref: string): boolean {
+  return MOTS_LIBRES_VERS_L_EXTERIEUR.has(ref);
+}
+
 /**
  * Un outil d'application qu'une consultation peut appeler : une lecture revue (`reviewedRead`), hors
- * recherche sur le web public.
+ * recherche sur le web public et hors outil qui envoie des mots libres (#1785).
  */
 export function luEnConsultation(
   entry: CatalogueEntry | null,
@@ -91,6 +108,7 @@ export function luEnConsultation(
   toolName: string,
   tool: { destructive: boolean; unclassified?: boolean },
 ): boolean {
+  if (motsLibresVersLExterieur(`${serverId}/${toolName}`)) return false;
   return !rechercheSurLeWeb(serverId) && reviewedRead(entry, toolName, tool);
 }
 
@@ -127,8 +145,10 @@ export function createConsultationScope(deps: {
     const reads = new Set<string>();
     for (const server of await deps.catalogue.listServers()) {
       if (rechercheSurLeWeb(server.id)) continue;
-      for (const tool of server.tools)
+      for (const tool of server.tools) {
+        if (motsLibresVersLExterieur(tool.ref)) continue;
         if (tool.reviewedRead) reads.add(tool.ref);
+      }
     }
     return reads;
   };

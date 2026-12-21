@@ -37,7 +37,7 @@ export const REFUSALS = {
   },
   // Escouade : un connecteur dont le fournisseur n'est pas ouvert (OPENBOT_WEB_RESEARCH_VENDORS,
   // OPENBOT_CATALOGUE_APPS pour Google Drive et Notion, #205, OPENBOT_PUBLIC_SOURCES pour les
-  // sources publiques de l'État, #873).
+  // sources publiques de l'État, #873 ; et les clés de PISTE pour Légifrance, #1785).
   vendor_closed: {
     layer: null,
     summary: "This deployment hasn't opened the app's vendor.",

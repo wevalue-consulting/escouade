@@ -11,6 +11,7 @@ import * as driveRest from "./google-drive-rest";
 import * as grist from "./grist";
 import * as laSuiteDocs from "./lasuite-docs";
 import * as laSuiteDrive from "./lasuite-drive";
+import * as legifrance from "./legifrance";
 import type { ListedTool, McpCallResult } from "./mcp";
 import * as mcp from "./mcp";
 import * as messagerie from "./messagerie";
@@ -287,7 +288,9 @@ export type TransportKind =
   // Escouade (#1051) : l'agenda de l'organisation, par CalDAV (voir ./caldav.ts).
   | "caldav"
   // Escouade (#874) : les données ouvertes de l'État, lues à la source (voir ./donnees-ouvertes.ts).
-  | "donnees-ouvertes";
+  | "donnees-ouvertes"
+  // Escouade (#1785) : les textes publiés par la DILA, par PISTE (voir ./legifrance.ts).
+  | "legifrance";
 
 /**
  * The kinds a CATALOGUE ENTRY may name, which is every one except the broker's.
@@ -326,6 +329,7 @@ const TRANSPORTS: Record<TransportKind, VendorTransport> = {
   "albert-collections": albertCollections,
   caldav,
   "donnees-ouvertes": donneesOuvertes,
+  legifrance,
 };
 
 /** Le contrôle de Grist ouvre les mêmes organisations avant la carte et à l'exécution. */

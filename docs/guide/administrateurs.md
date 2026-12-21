@@ -4034,7 +4034,7 @@ docker compose -f docker/judilibre/compose.yaml up -d --build
 
 | Variable | Rôle |
 |---|---|
-| `PISTE_CLIENT_ID`, `PISTE_CLIENT_SECRET` | L'application PISTE. Mêmes noms que ceux prévus pour Légifrance : un seul jeu suffit. |
+| `PISTE_CLIENT_ID`, `PISTE_CLIENT_SECRET` | L'application PISTE. Mêmes noms que pour [Légifrance](#brancher-légifrance), dans le `.env` de chacun : une seule application PISTE suffit, souscrite aux deux API. |
 | `JUDILIBRE_ENVIRONNEMENT` | `bac-a-sable` (par défaut) ou `production`. Il doit correspondre à l'application. |
 | `JUDILIBRE_MCP_CLE` | La clé qu'Escouade présente au service, 32 caractères au moins. Le service refuse de démarrer sans elle. |
 
@@ -5335,7 +5335,7 @@ accentué, `donnees_ouvertes`) n'ouvre rien : au démarrage, le journal du serve
 de démarrer (#1577) :
 
 ```json
-{"type":"public-sources-unknown","variable":"OPENBOT_PUBLIC_SOURCES","names":["données-ouvertes"],"message":"OPENBOT_PUBLIC_SOURCES nomme des sources inconnues, ignorées : données-ouvertes. Noms admis : donnees-ouvertes."}
+{"type":"public-sources-unknown","variable":"OPENBOT_PUBLIC_SOURCES","names":["données-ouvertes"],"message":"OPENBOT_PUBLIC_SOURCES nomme des sources inconnues, ignorées : données-ouvertes. Noms admis : donnees-ouvertes, legifrance."}
 ```
 
 Elle sert en conversation et dans une routine, pas dans un check-in, qui ne lit que les
@@ -5481,6 +5481,92 @@ Si votre instance l'avait ajoutée :
 - **Accordez les outils de Données ouvertes** aux collègues IA qui se servaient du serveur, sur leur
   page.
 
+## Brancher Légifrance
+
+**À essayer au bac d'essai avant de l'ouvrir** (#1785, spec 25). Un collègue IA lit un article de code,
+de loi ou de décret sur Légifrance, dans sa version en vigueur à une date, et vérifie les références
+d'un projet (« Vu … »). L'application **Légifrance**, intégrée à Escouade, appelle l'API de la DILA
+par PISTE, la plateforme d'API de l'État que gère l'AIFE. Elle ne fait que lire. Elle est écrite
+d'après la documentation publique et des réponses enregistrées par des tiers : personne ne l'a encore
+appelée avec une vraie application PISTE. Commencez donc par le bac d'essai (étape 2).
+
+**1. L'application PISTE.** Sur [piste.gouv.fr](https://piste.gouv.fr), avec le compte de
+l'exploitant :
+
+1. Créez une application, dans le bac d'essai pour un essai, en production pour l'usage réel. Les deux
+   environnements ont des applications distinctes.
+2. Souscrivez cette application à l'API **Légifrance**, et acceptez ses conditions générales
+   d'utilisation.
+3. Relevez son identifiant et son secret OAuth. Le compte est nominatif et ses clés ne se confient à
+   aucun tiers : chaque exploitant crée sa propre application. Elles vont dans le coffre de l'instance,
+   jamais dans un ticket ni dans une conversation.
+
+Une application PISTE déjà créée pour [Judilibre](#brancher-judilibre) convient, une fois souscrite
+aussi à Légifrance.
+
+**2. Les variables.** Dans l'environnement du serveur, puis redémarrez-le :
+
+```bash
+PISTE_CLIENT_ID=…
+PISTE_CLIENT_SECRET=…
+OPENBOT_PUBLIC_SOURCES=donnees-ouvertes,legifrance
+# Pour un essai seulement, avec les clés du bac d'essai :
+PISTE_ENVIRONMENT=sandbox
+```
+
+Il faut les trois premières. S'il en manque une, ou si elle est vide, l'application n'est pas proposée,
+et une application déjà ajoutée est refusée à l'appel, sans rien envoyer : « Légifrance est fermé sur
+ce déploiement : il manque PISTE_CLIENT_SECRET. Rien n'a été envoyé. » `PISTE_ENVIRONMENT` n'admet que
+`sandbox` ; vide ou absente, c'est la production. Toute autre valeur arrête le démarrage du serveur,
+pour qu'une faute de frappe n'appelle pas la production.
+
+**3. L'ajout.** **Administration → Applications**, ajout de **Légifrance** (sans adresse ni clé). Sur
+une instance à services, classez-la dans **Commune à tous les services** : elle ne rend que des textes
+publics, et rien de ce que garde Escouade. Tant qu'elle n'est pas classée, elle reste fermée (voir
+[Affecter une source à un service](#affecter-une-source-à-un-service)).
+
+**4. Les outils.** Accordez-les sur la page du collègue IA (Veille, par exemple). Ce sont des lectures :
+le collègue IA s'en sert sans carte de validation, en conversation comme dans une routine.
+
+| Outil | Ce qu'il fait |
+|---|---|
+| `get_article` | Lire un article, désigné par son code et son numéro, par la nature et le numéro de son texte, ou par son identifiant ; dans sa version à une date, aujourd'hui par défaut. |
+| `check_references` | Vérifier jusqu'à 15 références d'un coup, articles, textes ou codes, sans leur texte : elles existent ou non, et leur état à la date. |
+| `search_texts` | Chercher par mots (200 caractères au plus) dans les codes, les textes consolidés ou le Journal officiel : dix références au plus, sans texte. |
+
+Ce qu'il faut savoir :
+
+- **Ce que dit un résultat.** « En vigueur » ; « pas en vigueur », avec la date de l'abrogation ;
+  « à vérifier », avec la raison (transféré, annulé, vigueur différée, plusieurs textes du même
+  numéro, date absente ou contradictoire…) ; « non consolidé » pour un texte que Légifrance n'a qu'au
+  Journal officiel, sans en suivre l'état ; ou « introuvable ». Dans le doute, l'application dit
+  « à vérifier », jamais « en vigueur ». Une référence dont la réponse ne se lit pas, ou que le temps
+  de l'appel (50 secondes) ne permet plus de vérifier, est dite « non vérifiée », sans effacer les
+  autres. Le nom d'un code s'écrit en entier : « CGCT » n'est pas reconnu.
+- **Ce qui part**, du serveur d'Escouade vers les deux adresses de PISTE écrites dans le code : pour le
+  jeton, l'identifiant et le secret ; pour une lecture ou une vérification, un identifiant, un numéro,
+  la nature d'un texte, le titre d'un code tel que Légifrance l'écrit, une date ; pour une recherche,
+  les mots et les filtres. Chaque champ a sa forme : une phrase à la place d'un numéro est refusée sans
+  rien envoyer. Rien ne désigne la personne, le collègue IA ni la conversation. Les mots d'une
+  recherche, écrits par le collègue IA, peuvent reprendre ceux de la conversation : PISTE et la DILA
+  les reçoivent. Le détail est dans le guide du RSSI, ligne « Légifrance ».
+- **Pendant la consultation d'un collègue**, `get_article` et `check_references` restent ouverts,
+  `search_texts` est fermé, comme la recherche sur le web : ses mots sortent du déploiement.
+- **Le plafond** est de 60 requêtes par minute et par processus serveur, celle du jeton comprise. Une
+  référence en coûte au plus trois, et la liste des codes, relue une fois par jour, deux. Un appel
+  réserve ce qu'il peut coûter avant sa première requête : s'il n'y a pas la place, il est refusé en
+  entier, sans rien envoyer. Un appel de 15 références passe, deux dans la même minute ne passent pas
+  toujours. Ce qu'un appel n'a pas envoyé lui est rendu à la fin de chaque essai.
+- **Une panne de PISTE** est réessayée deux fois, et chaque essai compte dans le plafond. Si la place
+  manque pour un nouvel essai, le collègue IA lit le refus du plafond, pas la panne. Un quota atteint
+  chez PISTE, lui, n'est jamais réessayé.
+- **Le registre** garde l'outil, les références lues ou vérifiées, le nombre de résultats d'une
+  recherche, ou le code du refus (`plafond`, `quota`, `cles-refusees`, `indisponible`…). Jamais les
+  mots d'une recherche, une valeur refusée ni le texte rendu.
+- **Les limites.** Les données de Légifrance ne font pas foi : ce qui doit faire foi se
+  lit dans l'édition signée du Journal officiel. Le bac d'essai est sans engagement de service : un
+  essai qui échoue parce qu'il ne répond pas se refait, et ne dit rien d'Escouade.
+
 ## Ce que coupe le bouton Stop
 
 Si plusieurs appels attendent leur tour, **Stop** empêche ceux qui sont encore dans la file ou
@@ -5493,8 +5579,8 @@ l'écriture parte. Le registre indique alors l'échec. Un résultat déjà enreg
 Quand l'agent arrête un collègue IA (bouton **Stop**), ou que son tour s'arrête autrement (collègue
 IA mis en pause, délai du tour dépassé), l'appel d'application en cours s'arrête avec lui (#379).
 Avant, il allait au bout de son délai, 15 ou 30 secondes par requête, et un appel en fait parfois
-plusieurs. Pour Microsoft 365, Docs, Fichiers, Google Drive, les collections Albert, Grist et
-SearXNG :
+plusieurs. Pour Microsoft 365, Docs, Fichiers, Google Drive, les collections Albert, Grist,
+SearXNG et Légifrance :
 
 - **Un appel qui n'est pas encore parti ne part pas** : rien n'est lu ni écrit chez le fournisseur.
 - **Une lecture en cours est coupée** : la connexion au fournisseur est fermée tout de suite, qu'il

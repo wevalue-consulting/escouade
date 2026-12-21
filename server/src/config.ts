@@ -52,6 +52,7 @@ import { malformedModelAddress, modelKeyWithoutAddress } from "./model-address";
 import type { BrokerProvider } from "./plugins/access";
 import { gristSetupCause } from "./plugins/catalogue";
 import { gristRequested } from "./plugins/grist-config";
+import { environnementPisteProbleme } from "./plugins/legifrance-config";
 import { searxngAddressProblem } from "./plugins/searxng-address";
 import { type VoiceConfig, voiceConfig } from "./voice/config";
 import { type WebBotAuth, webBotAuthFromEnv } from "./web-bot-auth";
@@ -2069,6 +2070,12 @@ export function loadConfig(
       `${searxngProblem} Write the internal address of this deployment's SearXNG, such as http://searxng:8080, or leave it empty to keep web search closed.`,
     );
   }
+  /*
+   * Escouade (#1785) : `PISTE_ENVIRONMENT` choisit les adresses de Légifrance. Une valeur mal écrite
+   * arrête le démarrage plutôt que d'appeler la production.
+   */
+  const pisteProblem = environnementPisteProbleme(environment);
+  if (pisteProblem) throw new Error(pisteProblem);
   /*
    * Escouade (#175) : une clé de modèle posée par variable sans l'adresse de son fournisseur refuse
    * le démarrage. Sans adresse, la bibliothèque prenait celle d'OpenAI ou d'Anthropic, et une clé

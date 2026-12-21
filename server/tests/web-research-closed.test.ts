@@ -39,7 +39,8 @@ describe("le catalogue offert", () => {
     // Google Drive et Notion aussi : l'exploitant les nomme dans OPENBOT_CATALOGUE_APPS (#205).
     // L'agenda aussi : il attend AGENDA_CALDAV_URL (#1051). L'application « Données ouvertes » aussi :
     // l'exploitant nomme sa source dans OPENBOT_PUBLIC_SOURCES (#874). L'entrée du serveur MCP de
-    // data.gouv.fr est retirée (#879).
+    // data.gouv.fr est retirée (#879). Légifrance aussi : son nom dans la même variable, et les clés
+    // de PISTE (#1785).
     expect(offered).not.toContain("searxng");
     expect(offered).not.toContain("messagerie");
     expect(offered).not.toContain("agenda");
@@ -48,7 +49,8 @@ describe("le catalogue offert", () => {
     expect(offered).not.toContain("notion");
     expect(offered).not.toContain("datagouv-mcp");
     expect(offered).not.toContain("donnees-ouvertes");
-    expect(offered.length).toBe(CATALOGUE.length - RESEARCH_KEYS.length - 7);
+    expect(offered).not.toContain("legifrance");
+    expect(offered.length).toBe(CATALOGUE.length - RESEARCH_KEYS.length - 8);
   });
 
   test("une variable vide n'ouvre rien", () => {

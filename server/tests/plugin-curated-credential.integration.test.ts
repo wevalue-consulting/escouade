@@ -264,7 +264,10 @@ describe("every curated entry is asked which credential it takes", () => {
       OPENAI_API_KEY: "cle-albert-de-test",
       // Escouade (#874) : l'application « Données ouvertes », ouverte par sa source publique (le serveur
       // MCP de data.gouv.fr, #873, est retiré par #879).
-      OPENBOT_PUBLIC_SOURCES: "donnees-ouvertes",
+      OPENBOT_PUBLIC_SOURCES: "donnees-ouvertes,legifrance",
+      // Escouade (#1785) : Légifrance demande aussi les clés de PISTE.
+      PISTE_CLIENT_ID: "identifiant-de-test",
+      PISTE_CLIENT_SECRET: "secret-de-test",
     };
     const before = Object.fromEntries(
       Object.keys(opened).map((name) => [name, process.env[name]]),

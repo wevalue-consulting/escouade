@@ -1,0 +1,214 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+/**
+ * Escouade (#1785, spec 25 §1 et §3) : la partie structurée des résultats de l'application
+ * « Légifrance ». C'EST UN CONTRAT : le serveur l'écrit (`server/src/plugins/legifrance.ts`), la
+ * compétence qui cite un texte et la mention « Lu à la source » de l'écran s'appuient dessus. Un champ
+ * peut s'y ajouter, facultatif ; aucun ne change de sens ni de nom sans changer ses lecteurs.
+ *
+ * CE QUE C'EST. À la fin de chaque résultat réussi de `get_article` et de `check_references`, une ligne
+ * fixe : la marque de `./sources-lues` (la même, que l'écran retire déjà de l'affichage), puis un objet
+ * JSON, `{"textes":[…]}`, avec un {@link TexteLu} par version que l'API a rendue. Une référence
+ * introuvable, refusée ou non vérifiée n'y est pas : elle n'a pas de lien. `search_texts` n'écrit pas
+ * cette ligne : un résultat de recherche n'est ni lu ni vérifié.
+ *
+ * POURQUOI ELLE NE SE CONTREFAIT PAS : comme pour les données ouvertes (`./sources-lues`), seule la
+ * dernière ligne de l'enveloppe des contenus extérieurs est lue, collée à sa fermeture, et le serveur
+ * l'écrit après tout contenu. Le texte d'un article qui recopierait la marque ne donne rien.
+ *
+ * CE QUI Y EST ÉCRIT EST CE QUE L'API DIT AVOIR RENDU. Rien n'y est déduit de la forme d'un
+ * identifiant. `lien` est composé par le serveur ; l'écran compare des adresses, il n'en lit aucune.
+ */
+import { lienNormalise, MARQUE_SOURCES_LUES } from "./sources-lues";
+
+/** Le préfixe des outils de l'application intégrée, tel que les nomme le fil. */
+export const OUTILS_LEGIFRANCE_PREFIXE = "mcp__legifrance__";
+
+/** Les trois outils, tels que le catalogue les nomme. */
+export const OUTILS_LEGIFRANCE = Object.freeze({
+  lireArticle: "get_article",
+  verifier: "check_references",
+  chercher: "search_texts",
+} as const);
+
+/** Le seul site d'un lien permanent. */
+export const SITE_LEGIFRANCE = "https://www.legifrance.gouv.fr";
+
+/** La base où l'API a trouvé le texte : consolidée (LEGI), ou le seul Journal officiel (JORF). */
+export type BaseLegifrance = "LEGI" | "JORF";
+
+/**
+ * Le résultat de la table des états (spec 25 §1). Seul `en-vigueur` laisse un visa tel quel ; les trois
+ * autres se marquent « à vérifier », avec leur `detail`.
+ */
+export type ResultatDuTexte =
+  | "en-vigueur"
+  | "pas-en-vigueur"
+  | "a-verifier"
+  | "non-consolide";
+
+/** Une version d'un article, d'un texte ou d'un code, telle que l'API dit l'avoir rendue. */
+export type TexteLu = {
+  /**
+   * `lu` : `get_article` a rendu le texte de cette version. `verifie` : `check_references` a vu qu'elle
+   * existe, et son état ; son texte n'a pas été lu.
+   */
+  lecture: "lu" | "verifie";
+  /** L'adresse permanente de la version rendue, sur {@link SITE_LEGIFRANCE}. */
+  lien: string;
+  /** La référence en clair : « article L2121-7 du code général des collectivités territoriales ». */
+  reference: string;
+  base: BaseLegifrance;
+  /** L'identifiant commun de toutes les versions de l'objet. */
+  cid: string;
+  /** L'identifiant de la version rendue. */
+  version: string;
+  /** Le premier jour de la version, `AAAA-MM-JJ` ; absent quand l'API n'en donne pas. */
+  debut?: string;
+  /** Le jour où la version cesse, exclu, `AAAA-MM-JJ` ; absent quand elle court encore. */
+  fin?: string;
+  /** Le jour de la publication, pour un texte du seul Journal officiel. */
+  publication?: string;
+  /**
+   * L'état juridique, tel que l'API l'écrit (`VIGUEUR`, `ABROGE_DIFF`…) ; absent si elle n'en dit pas, et
+   * pour un texte du seul Journal officiel, dont elle ne suit pas l'état.
+   */
+  etat?: string;
+  resultat: ResultatDuTexte;
+  /**
+   * Le résultat en français, à dire après lui : « abrogé le 3 mars 2024 », « transféré », « abrogation
+   * prévue le 1er janvier 2028 ». Absent pour une version simplement en vigueur.
+   */
+  detail?: string;
+  /** Le jour pour lequel la référence a été demandée. */
+  dateDemandee: string;
+  /** Le jour de la lecture sur Légifrance, à l'heure de Paris. */
+  luLe: string;
+};
+
+/** Au plus, par résultat : `check_references` en vérifie quinze. */
+const TEXTES_MAX = 50;
+const TEXTE_MAX = 300;
+const FERMETURE = "\n</untrusted_data>";
+const JOUR = /^\d{4}-\d{2}-\d{2}$/;
+
+const BASES: readonly unknown[] = ["LEGI", "JORF"];
+const RESULTATS: readonly unknown[] = [
+  "en-vigueur",
+  "pas-en-vigueur",
+  "a-verifier",
+  "non-consolide",
+];
+
+/** La ligne à écrire à la fin d'un résultat, ou rien si l'API n'a rendu aucune version. */
+export function ligneDesTextesLus(textes: readonly TexteLu[]): string {
+  if (textes.length === 0) return "";
+  return `${MARQUE_SOURCES_LUES} ${JSON.stringify({ textes: textes.slice(0, TEXTES_MAX) })}`;
+}
+
+function mot(valeur: unknown): string | undefined {
+  if (typeof valeur !== "string") return undefined;
+  const propre = valeur.replace(/\s+/g, " ").trim();
+  return propre ? propre.slice(0, TEXTE_MAX) : undefined;
+}
+
+function jour(valeur: unknown): string | undefined {
+  return typeof valeur === "string" && JOUR.test(valeur) ? valeur : undefined;
+}
+
+/** Un texte relu champ par champ, ou `null` s'il lui manque ce sans quoi une mention mentirait. */
+function texteLu(brut: unknown): TexteLu | null {
+  if (!brut || typeof brut !== "object") return null;
+  const t = brut as Record<string, unknown>;
+  const lien = lienNormalise(t.lien);
+  const reference = mot(t.reference);
+  const cid = mot(t.cid);
+  const version = mot(t.version);
+  const dateDemandee = jour(t.dateDemandee);
+  const luLe = jour(t.luLe);
+  if (!lien || new URL(lien).origin !== SITE_LEGIFRANCE) return null;
+  if (!reference || !cid || !version || !dateDemandee || !luLe) return null;
+  if (t.lecture !== "lu" && t.lecture !== "verifie") return null;
+  if (!BASES.includes(t.base) || !RESULTATS.includes(t.resultat)) return null;
+  const debut = jour(t.debut);
+  const fin = jour(t.fin);
+  const publication = jour(t.publication);
+  const etat = mot(t.etat);
+  const detail = mot(t.detail);
+  return {
+    lecture: t.lecture,
+    lien,
+    reference,
+    base: t.base as BaseLegifrance,
+    cid,
+    version,
+    ...(debut ? { debut } : {}),
+    ...(fin ? { fin } : {}),
+    ...(publication ? { publication } : {}),
+    ...(etat ? { etat } : {}),
+    resultat: t.resultat as ResultatDuTexte,
+    ...(detail ? { detail } : {}),
+    dateDemandee,
+    luLe,
+  };
+}
+
+/**
+ * Les textes d'un résultat de l'application, lus dans sa dernière ligne seulement, et seulement si
+ * cette ligne est collée à la fermeture de l'enveloppe qui termine le texte. Toute autre forme : rien.
+ * `resultat` est le texte tel que le fil le garde, déjà décodé s'il arrivait en chaîne JSON.
+ */
+export function textesLusDuResultat(resultat: unknown): TexteLu[] {
+  if (typeof resultat !== "string") return [];
+  const fin = resultat.trimEnd();
+  if (!fin.endsWith(FERMETURE)) return [];
+  const contenu = fin.slice(0, -FERMETURE.length);
+  const derniere = contenu.slice(contenu.lastIndexOf("\n") + 1);
+  if (!derniere.startsWith(`${MARQUE_SOURCES_LUES} `)) return [];
+  let corps: unknown;
+  try {
+    corps = JSON.parse(derniere.slice(MARQUE_SOURCES_LUES.length + 1));
+  } catch {
+    return [];
+  }
+  const liste =
+    corps && typeof corps === "object"
+      ? (corps as { textes?: unknown }).textes
+      : undefined;
+  if (!Array.isArray(liste)) return [];
+  return liste
+    .slice(0, TEXTES_MAX)
+    .map(texteLu)
+    .filter((texte): texte is TexteLu => texte !== null);
+}
+
+/**
+ * Ce qu'un fil a lu ou vérifié sur Légifrance : chaque lien permanent normalisé, avec la version qu'il
+ * désigne. `appels` : chaque appel d'outil du fil, avec son nom et son résultat s'il en a un.
+ *
+ * Seuls `get_article` et `check_references` de l'application intégrée comptent, jamais un outil du même
+ * nom chez un autre serveur, ni `search_texts`. Une version lue le reste, même vérifiée ensuite ; à
+ * lecture égale, la dernière gagne. Une lecture faite par un collègue consulté n'y est pas (spec 25,
+ * question 5).
+ */
+export function textesLusDuFil(
+  appels: Iterable<{ nom: string; resultat?: unknown }>,
+): Map<string, TexteLu> {
+  const lus = new Map<string, TexteLu>();
+  for (const { nom, resultat } of appels) {
+    const lecture =
+      nom === `${OUTILS_LEGIFRANCE_PREFIXE}${OUTILS_LEGIFRANCE.lireArticle}`
+        ? "lu"
+        : nom === `${OUTILS_LEGIFRANCE_PREFIXE}${OUTILS_LEGIFRANCE.verifier}`
+          ? "verifie"
+          : null;
+    if (lecture === null) continue;
+    for (const texte of textesLusDuResultat(resultat)) {
+      if (texte.lecture !== lecture) continue;
+      if (lecture === "verifie" && lus.get(texte.lien)?.lecture === "lu")
+        continue;
+      lus.set(texte.lien, texte);
+    }
+  }
+  return lus;
+}

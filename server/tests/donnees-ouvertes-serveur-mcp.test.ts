@@ -59,7 +59,11 @@ describe("l'entrée du serveur MCP officiel est retirée (#879)", () => {
   test("elle n'est plus au catalogue, ni parmi les sources publiques", () => {
     expect(catalogueEntry(RETIREE)).toBeNull();
     expect(PUBLIC_SOURCES.has(RETIREE)).toBe(false);
-    expect([...PUBLIC_SOURCES.entries()]).toEqual([[KEY, "donnees-ouvertes"]]);
+    expect([...PUBLIC_SOURCES.entries()]).toEqual([
+      [KEY, "donnees-ouvertes"],
+      // Escouade (#1785) : Légifrance, à qui son nom ne suffit pas.
+      ["legifrance", "legifrance"],
+    ]);
     // Toute entrée qu'ouvre une source publique est dans le catalogue.
     for (const key of PUBLIC_SOURCES.keys())
       expect(catalogueEntry(key)).not.toBeNull();
@@ -178,15 +182,15 @@ describe("l'avertissement du démarrage (#1577)", () => {
       publicSourcesWarning(
         deployment({
           OPENBOT_PUBLIC_SOURCES:
-            "données-ouvertes, donnees_ouvertes legifrance,Données-Ouvertes",
+            "données-ouvertes, donnees_ouvertes judilibre,Données-Ouvertes",
         }),
       ),
     ).toEqual({
       type: "public-sources-unknown",
       variable: "OPENBOT_PUBLIC_SOURCES",
-      names: ["données-ouvertes", "donnees_ouvertes", "legifrance"],
+      names: ["données-ouvertes", "donnees_ouvertes", "judilibre"],
       message:
-        "OPENBOT_PUBLIC_SOURCES nomme des sources inconnues, ignorées : données-ouvertes, donnees_ouvertes, legifrance. Noms admis : donnees-ouvertes.",
+        "OPENBOT_PUBLIC_SOURCES nomme des sources inconnues, ignorées : données-ouvertes, donnees_ouvertes, judilibre. Noms admis : donnees-ouvertes, legifrance.",
     });
   });
 

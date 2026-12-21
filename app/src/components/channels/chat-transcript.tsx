@@ -30,6 +30,7 @@ import {
   type SpreadsheetCut,
 } from "@openbot/shared/spreadsheet-cut";
 import { SUBAGENT_TOOL } from "@openbot/shared/subagent";
+import { OUTILS_LEGIFRANCE_PREFIXE } from "@openbot/shared/textes-lus";
 import { answersTheModel, ownToolSubject } from "@openbot/shared/tool-name";
 import { SEARCH_TOOLS, toolsFound } from "@openbot/shared/tool-search";
 import {
@@ -2804,8 +2805,9 @@ export function ServerToolLine({
           remarkPlugins={toolResultRemarkPlugins}
           translations={markdownTranslations()}
         >
-          {/* #874 : la partie structurée des données ouvertes est pour l'écran, pas pour la personne. #1614 : de même pour celle d'une lecture d'agenda. #1665 : et d'une recherche de créneaux. */}
+          {/* #874 : la partie structurée des données ouvertes est pour l'écran, pas pour la personne. #1614 : de même pour celle d'une lecture d'agenda. #1665 : et d'une recherche de créneaux. #1785 : et de Légifrance. */}
           {name.startsWith(OUTILS_DONNEES_OUVERTES_PREFIXE) ||
+          name.startsWith(OUTILS_LEGIFRANCE_PREFIXE) ||
           estUneLectureAgenda(name) ||
           estUneRechercheDeCreneaux(name)
             ? sansLigneDesSources(forDisplay(shown))
