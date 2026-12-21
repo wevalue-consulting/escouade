@@ -212,6 +212,16 @@ describe("les accents", () => {
       "rechercher_dossier",
     );
     expect(refs(rankTools("lire un courrier", tenus))[0]).toBe("lire_courrier");
+    // Et, pour un collègue IA distant, le verbe demandé passe devant les lectures.
+    const envoie = outil("envoyer_dossier", "Envoie un dossier.");
+    expect(
+      refs(
+        appToolsInOrder("envoyer le dossier", [
+          { ...siens[0], reads: true } as GrantedTool,
+          envoie,
+        ]),
+      )[0],
+    ).toBe("envoyer_dossier");
   });
 
   test("ni dans la description d'un outil, ni avec une ligature", () => {
@@ -351,7 +361,7 @@ describe("l'Assistant général du paquet par défaut, au-delà de 50 outils", (
     demande: string;
     recherche: string;
     accordes: (outil: string) => boolean;
-    ensuite?: string;
+    ensuite?: { name: string; args: Record<string, unknown> };
   }) => {
     modele.llm.clearFixtures();
     modele.requetes.length = 0;
@@ -363,7 +373,10 @@ describe("l'Assistant général du paquet par défaut, au-delà de 50 outils", (
       appel(SEARCH_TOOLS, { query: options.recherche, limit: 10 }),
     );
     if (options.ensuite)
-      modele.llm.on({ turnIndex: 1 }, appel(options.ensuite, {}));
+      modele.llm.on(
+        { turnIndex: 1 },
+        appel(options.ensuite.name, options.ensuite.args),
+      );
     modele.llm.on(
       { turnIndex: options.ensuite ? 2 : 1 },
       { content: "Réponse." },
@@ -377,7 +390,7 @@ describe("l'Assistant général du paquet par défaut, au-delà de 50 outils", (
         ),
       appeler: async (outil) => {
         appeles.push(outil);
-        throw new Error("aucun appel attendu");
+        return { text: "3 lignes", isError: false, truncated: false };
       },
     };
     // Une autre application, pour dépasser le seuil de la recherche.
@@ -418,16 +431,29 @@ describe("l'Assistant général du paquet par défaut, au-delà de 50 outils", (
   test("un outil non accordé n'est ni trouvé, ni envoyé, ni exécuté si le modèle l'appelle quand même", async () => {
     const RETIRE = "count_table";
     const nom = toolNameFor(`donnees-ouvertes/${RETIRE}`);
-    const { appeles, envoyes } = await tour({
-      demande: "Combien y a-t-il d'écoles en Bretagne ?",
-      recherche: "compter les lignes d'un tableau",
-      accordes: (outil) => outil !== RETIRE,
-      ensuite: nom,
-    });
-    expect(envoyes).toHaveLength(3);
-    // La recherche a bien rendu des outils, et pas celui qu'elle rend en premier quand il est accordé.
-    expect(envoyes[1]).toContain(toolNameFor("donnees-ouvertes/query_table"));
-    for (const etape of envoyes) expect(etape).not.toContain(nom);
-    expect(appeles).toEqual([]);
+    const jouer = (accordes: (outil: string) => boolean) =>
+      tour({
+        demande: "Combien y a-t-il d'écoles en Bretagne ?",
+        recherche: "compter les lignes d'un tableau",
+        accordes,
+        ensuite: {
+          name: nom,
+          args: { resource: "00000000-0000-4000-8000-000000000000" },
+        },
+      });
+
+    const sans = await jouer((outil) => outil !== RETIRE);
+    expect(sans.envoyes).toHaveLength(3);
+    expect(sans.envoyes[1]).toContain(
+      toolNameFor("donnees-ouvertes/query_table"),
+    );
+    for (const etape of sans.envoyes) expect(etape).not.toContain(nom);
+    expect(sans.appeles).toEqual([]);
+
+    // Le même tour, l'outil accordé : il est trouvé, envoyé et exécuté. C'est donc bien le droit qui arrête.
+    const avec = await jouer(() => true);
+    expect(avec.envoyes[0]).not.toContain(nom);
+    expect(avec.envoyes[1]).toContain(nom);
+    expect(avec.appeles).toEqual([RETIRE]);
   });
 });

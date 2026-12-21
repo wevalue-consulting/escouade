@@ -251,9 +251,11 @@ export function appToolsInOrder(
     ]),
   );
   const scoreOf = (tool: GrantedTool) => score.get(tool) ?? 0;
-  // Escouade (#1815) : un mot traduit ne nomme une application que si tout son nom est dit. « agenda »
-  // nomme l'agenda ; « données » ne nomme pas Données ouvertes, « données ouvertes » si.
+  // Escouade (#1815) : les mots tels qu'écrits, qu'ils soient traduits ou non. Un verbe demandé l'est
+  // aussi en français (`envoyer_dossier`). Un mot traduit ne nomme une application que si tout son nom
+  // est dit : « agenda » nomme l'agenda ; « données » ne nomme pas Données ouvertes, « données ouvertes » si.
   const spoken = new Set(words(text));
+  const isAsked = (verb = "") => said.has(verb) || spoken.has(verb);
   const isNamed = (app: string) => {
     const parts = words(app);
     return (
@@ -283,9 +285,7 @@ export function appToolsInOrder(
   }
   const apps = [...byApp].map(([app, held], position) => {
     const matched = held.filter((tool) => scoreOf(tool) > 0);
-    const asked = best(
-      matched.filter((tool) => said.has(nameOf(tool).verb ?? "")),
-    );
+    const asked = best(matched.filter((tool) => isAsked(nameOf(tool).verb)));
     const rest = matched.filter((tool) => !asked.includes(tool));
     return {
       position,
