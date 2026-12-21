@@ -3388,7 +3388,8 @@ du 8 décembre 2026 ? » ; « Vérifie les visas de ce projet de délibération 
   textes du même numéro… ; « non consolidé » : un texte paru au Journal officiel dont Légifrance ne suit
   pas l'état ; « introuvable » : Légifrance n'a pas cette référence. Seul « en vigueur » permet de
   garder un visa sans le relire, et encore : s'il signale un nota, lisez l'article, car le nota peut en
-  limiter la vigueur à un territoire ou à une date. « Non vérifiée » : redemandez-la.
+  limiter la vigueur à un territoire ou à une date. Le nota d'un texte entier (une loi, un décret) ne se
+  lit que sur le site, par le lien. « Non vérifiée » : redemandez-la.
 - **Le lien** mène à la version lue, sur le site de Légifrance. Ouvrez-le avant de reprendre un texte
   dans un acte.
 - **Les limites.** Le collègue IA lit un texte article par article, jamais en entier. Une réponse n'est
