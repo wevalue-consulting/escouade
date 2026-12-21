@@ -392,6 +392,27 @@ visas d'un projet avec l'application Légifrance ([Brancher Légifrance](#branch
   OPENAI_BASE_URL=… OPENAI_API_KEY=… bun scripts/demonstration-visas.ts <modèle>
   ```
 
+**Les décisions de justice dans le paquet (#1788).** Si vous branchez Judilibre
+([Brancher Judilibre](#brancher-judilibre)), Veille et Documentation savent s'en servir. Rien ne vous y
+oblige.
+
+- **La compétence `cite-a-court-decision`** (« Citer une décision de justice »), accordée aux deux : lire
+  la décision avant de dire ce qu'elle juge ; donner sa juridiction, sa date, son numéro de pourvoi ou de
+  RG et son lien recopié tel quel ; présenter la jurisprudence à part des textes en vigueur ; marquer
+  « à vérifier » une décision que Judilibre n'a pas, sans en mettre une autre à la place ; ne chercher
+  que des mots de droit, et jamais les noms retirés d'une décision. Ses consignes ne partent au modèle que
+  quand la personne la choisit avec `/`.
+- **Elle est à part de `cite-a-legal-text`**, pour que rien ne change sans Judilibre, même quand la
+  personne choisit `/cite-a-legal-text` : ce qui part au modèle est le même à l'octet, et une compétence
+  dont aucun outil n'est accordé n'est pas proposée au choix qui précède la réponse. Seul le menu `/` a
+  une ligne de plus. `server/tests/citer-une-decision.test.ts` le vérifie.
+- **Avec Judilibre et plus de 12 outils accordés** (les données ouvertes, Légifrance et Judilibre en font
+  16), la règle est celle de Légifrance, ci-dessus : pour un message sans rapport avec une décision de
+  justice, les deux collègues n'ont plus les outils de Judilibre.
+- **L'Assistant général ne la tient pas**, pour la même raison que `cite-a-legal-text`. Aucune
+  proposition de première tâche ne s'en sert : une proposition ne peut pas demander les outils d'un
+  serveur ajouté par adresse.
+
 **Pour la production.** Kubernetes n'est pas pris en charge aujourd'hui. Escouade se déploie en un
 conteneur, seul ou avec sa base à côté, avec un seul serveur, en cloud qualifié SecNumCloud ou dans
 le datacenter du ministère : voir [Déploiement](../deployment.md).
@@ -4104,13 +4125,18 @@ adresse :
 - adresse : `http://localhost:8110/mcp` ;
 - jeton d'accès : la valeur de `JUDILIBRE_MCP_CLE`.
 
+Gardez le nom `judilibre` : c'est sous ce nom que la compétence `cite-a-court-decision` désigne les
+outils. Sous un autre nom, elle marche aussi ; au-delà de 12 outils accordés, Escouade offre alors ceux
+de Judilibre à chaque message, utiles ou non.
+
 Trois outils apparaissent : `rechercher_decisions`, `lire_decision` et `lister_valeurs`. Sur une
 instance à services, classez l'application dans **Commune à tous les services**, ou dans le service
 qui s'en sert (voir [Affecter une source à un service](#affecter-une-source-à-un-service)).
 
-**4. Les outils.** Sur la page du collègue IA qui en a besoin, une veille jurisprudentielle par
-exemple, accordez les trois outils. Le [guide de l'agent](agents.md#judilibre) donne des consignes
-d'exemple.
+**4. Les outils.** Accordez les trois outils sur la page du collègue IA. Dans le paquet par défaut,
+Veille et Documentation ont déjà la compétence qui s'en sert, `cite-a-court-decision` (#1788). Pour un
+collègue à vous, une veille jurisprudentielle par exemple, le [guide de l'agent](agents.md#judilibre)
+donne des consignes d'exemple.
 
 **La validation.** Le service déclare ses trois outils en lecture seule (`readOnlyHint`). Pour un
 serveur ajouté par adresse, Escouade ne croit pas cette déclaration seule : tant qu'un administrateur
@@ -4132,6 +4158,17 @@ reçoit les mots cherchés et les identifiants des décisions lues, jamais le no
 identifiants PISTE et la clé ne paraissent ni dans le journal du service, ni dans ses messages
 d'erreur, ni dans ses réponses. Escouade traite chaque réponse du service comme du contenu extérieur :
 le texte d'une décision reste une donnée, jamais une consigne.
+
+**Ce qui n'est pas encore essayé.** Le service est écrit d'après la spécification publique de Judilibre,
+et ses tests répondent à la place de PISTE : personne ne l'a encore appelé avec une vraie application
+PISTE. Commencez donc par le bac à sable, et ouvrez le lien de chaque décision citée.
+
+**Les limites.** Sans filtre de juridiction, une recherche ne porte que sur la Cour de cassation, d'après
+la spécification publique. La justice administrative (Conseil d'État, cours administratives d'appel,
+tribunaux administratifs) n'est pas dans Judilibre. Le service ne sait pas si une décision a été cassée
+ou contredite depuis. Il dit la première et la dernière limite dans ses résultats depuis #1788 : si vous
+l'aviez déjà lancé, relancez la commande de l'étape 2, qui le reconstruit. Les outils déjà confirmés le
+restent.
 
 **Les erreurs.** Le collègue IA reçoit un message clair et le rapporte à l'agent. Les cas :
 

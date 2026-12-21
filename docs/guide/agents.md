@@ -3327,6 +3327,25 @@ forfait jours, avec leurs références. »
 Pour chaque décision, il donne la juridiction, la chambre, la date, le numéro de pourvoi (ou de RG
 pour une cour d'appel ou un tribunal) et le lien vers sa page sur le site de la Cour de cassation.
 
+**Citer une décision, avec Veille ou Documentation** (#1788). Commencez votre message par
+`/cite-a-court-decision` (**Citer une décision de justice**), puis posez votre question, ou collez la
+référence à retrouver. Exemple : « `/cite-a-court-decision` Que juge la Cour de cassation sur la chute
+d'un visiteur dans un bâtiment ouvert au public, et sur quel article s'appuie-t-elle ? » Le collègue IA :
+
+- lit la décision avant de dire ce qu'elle juge, et met entre guillemets la phrase sur laquelle il
+  s'appuie ;
+- présente la jurisprudence à part des textes. Une décision applique le droit à une affaire, à sa date :
+  l'article qu'elle cite a pu changer depuis. Il en lit la version du jour s'il a aussi
+  [Légifrance](#légifrance) ; sinon, il dit qu'elle n'est pas vérifiée ;
+- marque « à vérifier : non trouvée sur Judilibre » une décision que vous citez et qu'il ne retrouve pas,
+  sans en mettre une autre à la place.
+
+Essayé sur des décisions fictives seulement : personne n'a encore interrogé la vraie base Judilibre avec
+Escouade. Ouvrez le lien de chaque décision avant de vous en servir.
+
+Ces règles ne valent que pour un message qui commence par `/cite-a-court-decision`. Sans lui, un collègue
+IA qui tient les outils de Judilibre peut quand même chercher une décision et la citer.
+
 **Les limites.**
 
 - **Lecture seule.** Il cherche et lit. Il ne copie pas la base et n'écrit rien. Une recherche
@@ -3336,6 +3355,17 @@ pour une cour d'appel ou un tribunal) et le lien vers sa page sur le site de la 
 - **Couverture.** Judilibre ne contient pas toutes les décisions rendues. Celles des cours d'appel
   et des tribunaux y arrivent au fil du calendrier de l'open data des décisions de justice. Une
   absence dans Judilibre ne prouve donc pas qu'une décision n'existe pas.
+- **Pas de justice administrative.** Les décisions du Conseil d'État, des cours administratives d'appel
+  et des tribunaux administratifs ne sont pas dans Judilibre.
+- **La Cour de cassation d'abord.** Si vous cherchez une décision d'une cour d'appel ou d'un tribunal
+  judiciaire, dites-le : sans cela, d'après la documentation publique de Judilibre, la recherche ne porte
+  que sur la Cour de cassation.
+- **Ce qui a suivi n'est pas dit.** Le collègue IA ne sait pas si une décision a été cassée ou contredite
+  depuis.
+- **Pas de mention à côté du lien.** « Lu à la source » et « Référence vérifiée » ne valent que pour un
+  lien vers Légifrance.
+- **Ne donnez pas de nom à chercher.** Les mots d'une recherche partent chez l'État (PISTE, puis la Cour
+  de cassation). Rien ne leur dit qui vous êtes.
 - **Pas d'avis juridique.** Il cite et résume des décisions. Il ne conclut pas à la place d'un
   juriste, et une décision se relit à sa source avant d'être reprise.
 
