@@ -18,7 +18,11 @@ import {
   test,
 } from "bun:test";
 import { RESEARCH_TOOLS } from "@openbot/shared/research";
-import { type TexteLu, textesLusDuResultat } from "@openbot/shared/textes-lus";
+import {
+  type TexteLu,
+  textesLusDuFil,
+  textesLusDuResultat,
+} from "@openbot/shared/textes-lus";
 import {
   createConsultationScope,
   luEnConsultation,
@@ -1843,7 +1847,8 @@ describe("ce que rend check_references (« Terminé quand » 4)", () => {
       avecPiste(({ chemin }) =>
         chemin === "/consult/lawDecree"
           ? json({
-              id: "LEGITEXT000006068624_01-10-2026",
+              // La recherche simulée date la même version du 1er octobre 2026 : l'API fait de même.
+              id: "LEGITEXT000006068624_01-06-2019",
               cid: LOI_78_17,
               title: "Loi n° 78-17 du 6 janvier 1978 relative à l'informatique",
               jurisState: "Vigueur",
@@ -1900,6 +1905,15 @@ describe("ce que rend check_references (« Terminé quand » 4)", () => {
       { cid: LOI_78_17, resultat: "en-vigueur" },
     ]);
     expect(structure(cherche)[0]).not.toHaveProperty("nota");
+    // Le fil, lui, garde ce que la première vérification a dit du même texte à la même date.
+    const [seul, ...autres] = textesLusDuFil(
+      [signale, cherche].map(({ text }) => ({
+        nom: "mcp__legifrance__check_references",
+        resultat: markUntrusted(text, "connector result"),
+      })),
+    ).values();
+    expect(seul).toMatchObject({ cid: LOI_78_17, nota: true });
+    expect(autres.map(({ cid }) => cid)).toEqual([article.cid]);
   });
 
   test("le nota d'un texte du Journal officiel est signalé, par son identifiant comme par son numéro (#1790)", async () => {

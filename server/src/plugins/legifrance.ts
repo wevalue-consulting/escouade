@@ -329,8 +329,12 @@ const EXPOSANT = /<sup\b[^<>]*>(.*?|(?:(?!<sup\b)[\s\S])*?)<\/sup>/gi;
  * bord ; à l'intérieur, une fin de ligne devient une espace.
  */
 function exposant(contenu: string): string {
-  const [, avant = "", dedans = "", apres = ""] =
-    /^(\s*)(.*?)(\s*)$/s.exec(contenu.replace(BALISE, "")) ?? [];
+  const sansBalise = contenu.replace(BALISE, "");
+  const dedans = sansBalise.trim();
+  if (!dedans) return sansBalise;
+  const debut = sansBalise.indexOf(dedans);
+  const avant = sansBalise.slice(0, debut);
+  const apres = sansBalise.slice(debut + dedans.length);
   const nu = dedans.replace(/\s+/g, " ");
   // Une abréviation, un appel de note « (1) », ou un signe seul.
   const telQuel =

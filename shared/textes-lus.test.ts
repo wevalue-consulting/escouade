@@ -129,31 +129,40 @@ describe("ce qu'un fil a lu", () => {
     }
   });
 
-  test("le nota déjà vu d'une version reste quand une vérification qui n'en dit rien la suit (#1790)", () => {
-    const TEXTE: TexteLu = {
+  test("le nota déjà vu d'un texte reste quand une vérification qui n'en dit rien le suit (#1790)", () => {
+    // La consultation et la recherche datent chacune à leur façon l'identifiant d'une même version :
+    // relevé sur le décret n° 2005-1309, en 2015, dans des réponses de production.
+    const CONSULTE: TexteLu = {
       ...PUBLIE,
-      lien: "https://www.legifrance.gouv.fr/loda/id/LEGITEXT000006068624",
+      lien: "https://www.legifrance.gouv.fr/loda/id/LEGITEXT000006052581",
       base: "LEGI",
-      version: "LEGITEXT000006068624_01-10-2026",
+      version: "LEGITEXT000006052581_01-04-2012",
       resultat: "en-vigueur",
+      nota: true,
+    };
+    const { nota: _nota, ...sansNota } = CONSULTE;
+    const CHERCHE: TexteLu = {
+      ...sansNota,
+      version: "LEGITEXT000006052581_28-03-2007",
+      luLe: "2026-12-22",
     };
     const apres = (premier: TexteLu, second: TexteLu) =>
       textesLusDuFil([
         { nom: verifier, resultat: resultat(premier) },
         { nom: verifier, resultat: resultat(second) },
-      ]).get(TEXTE.lien);
-    const avecNota: TexteLu = { ...TEXTE, nota: true };
-    const plusTard: TexteLu = { ...TEXTE, luLe: "2026-12-22" };
-    // Par son identifiant, puis par son numéro : la recherche ne rend pas le nota.
-    expect(apres(avecNota, plusTard)).toEqual({ ...plusTard, nota: true });
-    expect(apres(plusTard, avecNota)).toEqual(avecNota);
-    expect(apres(TEXTE, plusTard)).toEqual(plusTard);
-    // Une autre version n'en hérite pas.
-    const autre: TexteLu = {
-      ...plusTard,
-      version: "LEGITEXT000006068624_01-06-2019",
-    };
-    expect(apres(avecNota, autre)).toEqual(autre);
+      ]).get(CONSULTE.lien);
+    // Par son identifiant, puis par son numéro, à la même date : la recherche ne rend pas le nota.
+    expect(apres(CONSULTE, CHERCHE)).toEqual({ ...CHERCHE, nota: true });
+    expect(apres(CHERCHE, CONSULTE)).toEqual(CONSULTE);
+    expect(apres(sansNota, CHERCHE)).toEqual(CHERCHE);
+    // À une autre date, il ne reste que si la version est la même.
+    const autreDate = { ...CHERCHE, dateDemandee: "2010-01-01" };
+    expect(apres(CONSULTE, autreDate)).toEqual(autreDate);
+    const memeVersion = { ...autreDate, version: CONSULTE.version };
+    expect(apres(CONSULTE, memeVersion)).toEqual({
+      ...memeVersion,
+      nota: true,
+    });
   });
 
   test("ni la recherche, ni un autre serveur, ni une lecture qui ne correspond pas à son outil", () => {
