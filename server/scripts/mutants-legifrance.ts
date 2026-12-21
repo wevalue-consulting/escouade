@@ -19,7 +19,9 @@
  * - les suites de #1790 : le nota d'un texte entier signalé, un appel arrêté par Stop jamais inscrit
  *   comme une réussite, et un exposant qui garde ce qu'il contient ;
  * - #1794 : un texte en vigueur demandé par son numéro est aussi consulté, jamais « en vigueur » quand son
- *   nota n'a pas pu être lu, et le nota d'un code est dit non lu.
+ *   nota n'a pas pu être lu, et le nota d'un code est dit non lu ;
+ * - #1800 : plusieurs articles dans le champ d'un seul (« L. 2121-1 et suivants », « L. X et L. Y ») restent
+ *   refusés, avec la marche à suivre, sans recopier la valeur ; une autre forme garde la phrase de tout refus.
  *
  *   bun server/scripts/mutants-legifrance.ts         # depuis la racine
  *   bun server/scripts/mutants-legifrance.ts 2 3     # seulement ces numéros
@@ -904,6 +906,55 @@ const MUTANTS: Mutant[] = [
     file: OUTILS,
     from: '      return code(cible.code) ?? "code non reconnu";\n',
     to: "      return code(cible.code) ?? cible.code;\n",
+    suites: [UNIT],
+  },
+  // --- Plusieurs articles dans un champ (#1800) ---
+  {
+    name: "un visa de plusieurs articles reçoit la phrase de tout refus, qui renvoie à article_id",
+    group: "plusieurs",
+    file: DEMANDE,
+    from: "    (fin < 0 && morceaux.length < 2) ||\n",
+    to: "    true ||\n",
+    suites: [UNIT],
+  },
+  {
+    name: "une phrase coupée par « et » ou « à » passe pour une suite d'articles",
+    group: "plusieurs",
+    file: DEMANDE,
+    from: "    !morceaux.every((morceau) => unNumero(numeroNormalise(morceau.trim())))\n",
+    to: "    !morceaux.some((morceau) => unNumero(numeroNormalise(morceau.trim())))\n",
+    suites: [UNIT],
+  },
+  {
+    name: "« et suivants » reçoit la phrase d'une liste, sans dire que les suivants ne sont pas vérifiés",
+    group: "plusieurs",
+    file: DEMANDE,
+    from: '  return fin >= 0 || PLAGE.test(nommes) ? "partielle" : "liste";\n',
+    to: '  return PLAGE.test(nommes) ? "partielle" : "liste";\n',
+    suites: [UNIT],
+  },
+  {
+    name: "une plage reçoit la phrase d'une liste, sans dire que les articles entre ses bornes ne sont pas vérifiés",
+    group: "plusieurs",
+    file: DEMANDE,
+    from: '  return fin >= 0 || PLAGE.test(nommes) ? "partielle" : "liste";\n',
+    to: '  return fin >= 0 ? "partielle" : "liste";\n',
+    suites: [UNIT],
+  },
+  {
+    name: "« articles » devant les numéros fait manquer la suite d'articles",
+    group: "plusieurs",
+    file: DEMANDE,
+    from: '  const ecrit = typographie(brut).trim().replace(ARTICLES_DEVANT, "");\n',
+    to: "  const ecrit = typographie(brut).trim();\n",
+    suites: [UNIT],
+  },
+  {
+    name: "le refus d'une suite d'articles recopie la valeur demandée",
+    group: "plusieurs",
+    file: DEMANDE,
+    from: '    ? new RefusLegifrance("forme", PLUSIEURS[plusieurs])\n',
+    to: '    ? new RefusLegifrance("forme", brut + " : " + PLUSIEURS[plusieurs])\n',
     suites: [UNIT],
   },
   // --- Les états ---

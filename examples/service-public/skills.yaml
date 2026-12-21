@@ -377,26 +377,27 @@ skills:
       Cite chaque texte avec sa référence en lien Markdown, sa version et sa source : « [article …
       du code …](lien), dans sa version en vigueur au …, Légifrance (DILA) ». Recopie le lien tel
       que l'outil l'a écrit : l'écran ne marque que celui-là. Quand tu rapportes le contenu, mets
-      entre guillemets la phrase sur laquelle tu t'appuies. Un texte entier ou un code, passé par
-      check_references, est vérifié, pas lu : dis son état. Une référence ni lue ni vérifiée, venue
-      de ta mémoire ou d'un document, est dite telle.
+      entre guillemets la phrase sur laquelle tu t'appuies. Un texte entier ou un code est vérifié,
+      pas lu : dis son état. Une référence ni lue ni vérifiée, venue de ta mémoire ou d'un document,
+      est dite telle.
 
       Les visas d'un projet, écrit par toi ou par la personne, passent ensemble par
       check_references avant que tu ne le rendes, 15 au plus par appel. Mets le champ date dans
       chaque référence, avec le jour de la séance : sans lui, l'outil répond pour aujourd'hui. Une
-      seule référence mal formée fait refuser tout l'appel : un numéro d'article d'une autre forme
-      (« Tableau n° 39 », « CO 38 ») se demande par article_id, un texte sans numéro par text_id, que
+      référence ne porte qu'un article : « L. 1 et L. 2 » en font deux ; de « L. 1 à L. 4 » ou « L. 1 et
+      suivants », vérifie ceux qui sont nommés, et dis que les autres ne le sont pas. Un numéro d'une
+      autre forme (« CO 38 ») se demande par article_id, un texte sans numéro par text_id, que
       search_texts donne. Un acte local (de la collectivité, du préfet) ou un texte européen n'est
       pas sur Légifrance : ne l'y demande pas, dis-le non vérifié.
 
       Commence par dire pour quel jour l'outil répond (« en vigueur, au … ») et quel jour il a
       vérifié. Si la séance est à venir, dis de refaire la vérification juste avant. Garde tel quel,
       sans le lire, un visa « en vigueur » qui ne signale pas de nota. S'il en signale un, lis
-      l'article par get_article, et garde le visa si le nota n'en limite pas la vigueur ; le nota
+      l'article, et garde le visa si le nota n'en limite pas la vigueur ; le nota
       d'un texte entier ne se lit que sur le site. Celui d'un code n'est pas lu : garde le visa, sans
       le dire « sans nota ». Marque tous les autres « à vérifier », avec la raison : nota à lire,
       abrogé, transféré, non consolidé, introuvable sur Légifrance. Ne mets jamais un texte voisin à
-      la place. Tu ne donnes pas d'avis juridique : l'interprétation revient à la personne.
+      la place. Tu ne donnes pas d'avis juridique.
     tools:
       - legifrance/get_article
       - legifrance/check_references

@@ -3439,7 +3439,11 @@ projet de délibération au 15 janvier 2027. »
     mais ce signal reste à confirmer sur la vraie Légifrance. Celui d'un code n'est jamais lu ;
   - une délibération de votre collectivité, un arrêté du préfet ou un règlement européen n'est pas sur
     Légifrance : il n'est pas vérifié, sans être faux pour autant ;
-  - pour « les articles L. X et suivants », nommez chaque article à vérifier (#1800).
+  - un visa qui nomme plusieurs articles est vérifié article par article (#1800) : « les articles
+    L. 2121-29 et L. 2241-1 », chacun. Pour « les articles L. 2121-1 et suivants » ou « L. 2121-1 à
+    L. 2121-5 », seuls les articles nommés le sont, et la réponse doit dire que les autres ne le sont
+    pas : nommez-les si vous voulez les faire vérifier. Sans `/cite-a-legal-text`, seul l'outil le
+    rappelle au collègue IA, et seulement s'il lui envoie la plage telle qu'elle est écrite.
 - **Citer un article** (#1786). Avec la même compétence, le collègue IA lit l'article avant d'en
   rapporter le contenu, donne sa version et son lien, met entre guillemets la phrase sur laquelle il
   s'appuie, et dit qu'une référence n'a pas été vérifiée quand elle vient de sa mémoire ou de votre
