@@ -17,6 +17,9 @@
  * la version en vigueur au jour de l'appel, et un article abrogé y serait « introuvable » à tort. Le
  * Journal officiel n'est lu que si LEGI n'a rien.
  *
+ * TROUVER UN TEXTE ENTIER par son numéro : la même recherche, puis sa consultation s'il est en vigueur, car
+ * elle seule rend le nota qui peut limiter cette vigueur (#1794).
+ *
  * RIEN QUE L'OUTIL AURAIT DÉDUIT. La base, le CID, la version, ses dates et son état sont ceux de la
  * réponse. Une réponse d'une autre forme est dite telle, jamais lue comme « introuvable ». Un résultat
  * de recherche dont le numéro ou la nature n'est pas celui demandé est laissé de côté : jamais l'article
@@ -540,6 +543,8 @@ type Trouvee = {
   fiche: Omit<TexteLu, "lecture">;
   texte?: string;
   nota?: string;
+  /** Un code : aucune requête de ce fichier n'en rend le nota ({@link leCode}). */
+  notaNonLu?: true;
   /** Quand l'identifiant demandé est celui d'une autre version : ses dates. */
   autreVersion?: string;
 };
@@ -1047,7 +1052,7 @@ function texteConsolide(
 
 /**
  * Un texte entier, avec la marque du nota que sa consultation rend (#1790) : comme celui d'un article, il
- * peut limiter une vigueur que l'état ne limite pas. La recherche et la liste des codes n'en rendent pas.
+ * peut limiter une vigueur que l'état ne limite pas. La recherche n'en rend pas ({@link consulter}).
  * À CONFRONTER AU BAC D'ESSAI : le Swagger dit `nota`, vide dans toutes les réponses enregistrées.
  */
 function avecSonNota(trouvee: Trouvee, lu: Objet): Trouvee {
@@ -1066,6 +1071,44 @@ function dateComparee(
     : trouvee;
 }
 
+/** Les refus qui tiennent au texte demandé : le relire donnerait la même réponse. */
+const TEXTE_ILLISIBLE: ReadonlySet<CodeDeRefus> = new Set([
+  "reponse-inattendue",
+  "reponse-trop-longue",
+]);
+
+/**
+ * Un texte que la recherche dit en vigueur, avec ce que sa consultation ajoute (#1794) : son nota. Sans
+ * elle, « en vigueur » se lisait « sans nota ». Si elle dit autre chose, ou annonce une fin, c'est elle qui
+ * est rendue ; sinon, la fiche reste celle de la recherche, dont les dates sont celles du texte entier.
+ * Une consultation illisible laisse le nota inconnu : « à vérifier ». Une panne, le délai, le plafond ou un
+ * Stop sont dits par l'appelant, comme pour toute requête.
+ *
+ * L'identifiant envoyé est celui que la recherche vient de rendre (`LEGITEXT…`), comme dans les
+ * consultations enregistrées ; aucune ne montre le CID d'une loi (`JORFTEXT…`).
+ */
+async function consulter(
+  appel: Appel,
+  cherche: Trouvee,
+  date: Jour,
+): Promise<Trouvee> {
+  const { version, cid } = cherche.fiche;
+  try {
+    const lu = await lireTexteConsolide(appel, sansDate(version), date);
+    if (lu?.cid === cid) {
+      const consulte = texteConsulte(lu, date);
+      const { resultat, detail } = consulte.fiche;
+      return resultat === "en-vigueur" && !detail
+        ? avecSonNota(cherche, lu)
+        : consulte;
+    }
+  } catch (error) {
+    if (!(error instanceof RefusLegifrance) || !TEXTE_ILLISIBLE.has(error.code))
+      throw error;
+  }
+  return aVerifier(cherche, "en vigueur, mais son nota n'a pas pu être lu");
+}
+
 async function texteParNumero(
   appel: Appel,
   demande: RechercheDeTexte,
@@ -1082,11 +1125,14 @@ async function texteParNumero(
   );
   if (choix) {
     const { version, position } = choix;
-    return dateComparee(
+    const cherche = dateComparee(
       texteConsolide(version, version, verdict(version, position), date),
       version.titre,
       demande.date,
     );
+    return cherche.fiche.resultat === "en-vigueur"
+      ? consulter(appel, cherche, date)
+      : cherche;
   }
   const publies = unSeulTexte(
     await chercherLeTexte(appel, "JORF", demande),
@@ -1192,6 +1238,22 @@ function texteDatee(lu: Objet): VersionDatee {
   };
 }
 
+/** Un texte consolidé tel que sa consultation à une date le rend. */
+function texteConsulte(lu: Objet, date: Jour): Trouvee {
+  const titre = mot(lu.title);
+  if (!titre) throw inattendue();
+  const version = texteDatee(lu);
+  return avecSonNota(
+    texteConsolide(
+      version,
+      { cid: identifiantRendu(lu.cid), titre },
+      verdictDuTexte(version, lu, date),
+      date,
+    ),
+    lu,
+  );
+}
+
 async function texteParIdentifiant(
   appel: Appel,
   id: string,
@@ -1201,20 +1263,7 @@ async function texteParIdentifiant(
   const code = codes.codes.find((c) => c.cid === id || c.id === id);
   if (code) return leCode(code, codes.lueLe, date);
   const lu = await texteConsolideDe(appel, id, date);
-  if (lu) {
-    const titre = mot(lu.title);
-    if (!titre) throw inattendue();
-    const version = texteDatee(lu);
-    return avecSonNota(
-      texteConsolide(
-        version,
-        { cid: identifiantRendu(lu.cid), titre },
-        verdictDuTexte(version, lu, date),
-        date,
-      ),
-      lu,
-    );
-  }
+  if (lu) return texteConsulte(lu, date);
   const publie = await publieAuJournalOfficiel(appel, id);
   if (!publie) return absentALaDate(appel, id, date);
   return consolideAussi(
@@ -1223,11 +1272,17 @@ async function texteParIdentifiant(
   );
 }
 
+/**
+ * Un code entier, d'après la liste des codes, qui n'en rend pas le nota. Il n'est pas consulté : une table
+ * des matières dépasse la borne d'une réponse (19 Mo pour le code du travail, relevé par un tiers). Le
+ * résultat le dit (#1794).
+ */
 function leCode(code: Code, lueLe: Jour, date: Jour): Trouvee {
   const position = versionPour([code], date)?.position ?? "sans-date";
   const trouvee = texteConsolide(code, code, verdict(code, position), date);
   return {
     fiche: { ...trouvee.fiche, lien: LIENS.code(code.id), luLe: lueLe },
+    notaNonLu: true,
   };
 }
 
@@ -1638,6 +1693,7 @@ async function executerVerification(
     const registre: string[] = [];
     let dernierRefus: RefusLegifrance | undefined;
     let panneAvant = false;
+    let notaNonLu = false;
     for (const [rang, demande] of demandes.entries()) {
       let resolution: Resolution;
       try {
@@ -1677,6 +1733,7 @@ async function executerVerification(
         continue;
       }
       const { fiche, autreVersion } = resolution;
+      notaNonLu ||= resolution.notaNonLu === true;
       lignes.push(
         `${debut}${fiche.reference} : ${resultatEnClair(fiche)}, au ${enFrancais(fiche.dateDemandee)}. ${versionEnClair(fiche)}${autreVersion ? ` L'identifiant demandé est celui d'une autre version (${autreVersion}).` : ""}${fiche.nota ? notaEnClair(demande) : ""} <${fiche.lien}>`,
       );
@@ -1690,7 +1747,7 @@ async function executerVerification(
       [
         ...lignes,
         "",
-        `Vérifié sur Légifrance (DILA) le ${enFrancais(jourDeParis())}, sans lire le texte des articles.`,
+        `Vérifié sur Légifrance (DILA) le ${enFrancais(jourDeParis())}, sans lire le texte des articles${notaNonLu ? ", ni le nota d'un code" : ""}.`,
       ].join("\n"),
       textes,
       { references: registre },

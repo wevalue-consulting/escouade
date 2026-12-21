@@ -39,8 +39,8 @@ export type BaseLegifrance = "LEGI" | "JORF";
 
 /**
  * Le résultat de la table des états (spec 25 §1). Seul `en-vigueur`, sans `nota`, laisse un visa tel quel
- * sans le relire ; les trois autres se marquent « à vérifier », avec leur `detail`. Un texte entier ou un
- * code peut avoir un nota que l'API n'a pas rendu : voir {@link TexteLu.nota}.
+ * sans le relire ; les trois autres se marquent « à vérifier », avec leur `detail`. Un code peut avoir un
+ * nota que rien ne rend : voir {@link TexteLu.nota}.
  */
 export type ResultatDuTexte =
   | "en-vigueur"
@@ -96,9 +96,10 @@ export type TexteLu = {
    *
    * SON ABSENCE N'EST PAS TOUJOURS « PAS DE NOTA » (#1790). L'API ne le rend qu'avec un article lu ou un
    * texte consulté. Il manque donc, même s'il existe :
-   * - pour un texte consolidé demandé par sa nature et son numéro : la recherche ne rend pas de nota. Le
-   *   même texte, demandé par `text_id` avec son `cid`, le porte (à confronter au bac d'essai, #1785) ;
-   * - pour un code : la liste des codes n'en rend pas ;
+   * - pour un code : la liste des codes n'en rend pas. Le texte du résultat le dit (#1794) ;
+   * - pour un texte consolidé demandé par sa nature et son numéro, quand il n'est pas `en-vigueur` : il n'est
+   *   alors que cherché. En vigueur, il est aussi consulté, et porte son nota (#1794) ; si la consultation ne
+   *   se lit pas, il est `a-verifier` ;
    * - pour un article du seul Journal officiel : `get_article` l'écrit dans son texte, mais il n'est pas
    *   repris ici. Son résultat n'est jamais `en-vigueur`.
    * Le nota d'un texte n'est pas reporté sur ses articles.
