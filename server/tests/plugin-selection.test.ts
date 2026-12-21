@@ -3,6 +3,7 @@ import {
   latestUserText,
   readChosenSkills,
   SELECTION_FLOOR,
+  type SelectionReason,
   selectionPrompt,
   selectTools,
 } from "../src/plugins/selection";
@@ -230,6 +231,164 @@ describe("a declaration is not a grant", () => {
       choose: answering(["drive-audit", "slack-digest"]),
     });
     expect(selection.offered.length).toBeLessThanOrEqual(manyTools.length);
+  });
+});
+
+/*
+ * Escouade (#1797) : la compétence que la personne a choisie avec `/`. Sa consigne part au modèle quoi
+ * que dise la première passe : ses outils aussi.
+ */
+describe("the skill the person picked with `/`", () => {
+  const refs = (entries: readonly { ref: string }[]) =>
+    entries.map(({ ref }) => ref);
+  const pick = (
+    picked: string | undefined,
+    choose: () => Promise<string | null>,
+    held = skills,
+  ) =>
+    selectTools({
+      tools: manyTools,
+      skills: held,
+      text: "/slack-digest and my drive",
+      ...(picked === undefined ? {} : { picked }),
+      choose,
+    });
+
+  test("is kept beside what pass one chose, with its tools in front", async () => {
+    const without = await pick(undefined, answering(["drive-audit"]));
+    expect(refs(without.offered)).not.toContain("slack/tool_0");
+    const selection = await pick("slack-digest", answering(["drive-audit"]));
+    expect(selection.reason).toBe("selected");
+    expect(selection.skills).toEqual(["drive-audit", "slack-digest"]);
+    expect(refs(selection.chosen)).toEqual([
+      "drive/tool_0",
+      "drive/tool_1",
+      "slack/tool_0",
+    ]);
+    // Rien ne sort de ce que la première passe a choisi : l'offre gagne ses outils, et eux seuls.
+    expect(new Set(refs(selection.offered))).toEqual(
+      new Set([...refs(without.offered), "slack/tool_0"]),
+    );
+  });
+
+  test("named by pass one too, changes nothing", async () => {
+    const choose = answering(["slack-digest", "drive-audit"]);
+    expect(await pick("slack-digest", choose)).toEqual(
+      await pick(undefined, choose),
+    );
+  });
+
+  const silences: {
+    passOne: string;
+    reason: SelectionReason;
+    choose: () => Promise<string | null>;
+  }[] = [
+    {
+      passOne: "names none",
+      reason: "nothing-chosen",
+      choose: answering([]),
+    },
+    {
+      passOne: "says nothing usable",
+      reason: "unavailable",
+      choose: async () => null,
+    },
+    {
+      passOne: "fails",
+      reason: "unavailable",
+      choose: async () => {
+        throw new Error("too slow");
+      },
+    },
+  ];
+  test.each(silences)(
+    "when pass one $passOne, everything stays offered and its tools are the ones in front",
+    async ({ reason, choose }) => {
+      const without = await pick(undefined, choose);
+      expect(without).toEqual({
+        offered: manyTools,
+        skills: [],
+        chosen: [],
+        reason,
+        granted: manyTools.length,
+      });
+      expect(await pick("slack-digest", choose)).toEqual({
+        ...without,
+        chosen: [tool("slack/tool_0")],
+      });
+    },
+  );
+
+  // Un groupe dit la commande à part du message (`picked-skill.ts`).
+  test("on a message with no text, everything stays offered and its tools are the ones in front", async () => {
+    const selection = await selectTools({
+      tools: manyTools,
+      skills,
+      text: " ",
+      picked: "slack-digest",
+      choose: async () => {
+        throw new Error("should not be asked");
+      },
+    });
+    expect(selection.reason).toBe("unavailable");
+    expect(selection.offered).toEqual(manyTools);
+    expect(refs(selection.chosen)).toEqual(["slack/tool_0"]);
+  });
+
+  test("grants nothing: a tool it declares and the Bot does not hold is not offered", async () => {
+    const selection = await pick("overreach", answering(["drive-audit"]), [
+      ...skills,
+      {
+        slug: "overreach",
+        title: "Overreach",
+        summary: "Names a tool nobody granted.",
+        tools: ["drive/delete_everything", "vault/read_secret", "drive/tool_2"],
+      },
+    ]);
+    expect(refs(selection.chosen)).toEqual([
+      "drive/tool_0",
+      "drive/tool_1",
+      "drive/tool_2",
+    ]);
+    for (const ref of refs(selection.offered))
+      expect(refs(manyTools)).toContain(ref);
+  });
+
+  test("a command this Bot does not hold, or whose tools it holds none of, changes nothing", async () => {
+    const held = [
+      ...skills,
+      {
+        slug: "law",
+        title: "Law",
+        summary: "Read a law.",
+        tools: ["legifrance/get_article"],
+      },
+    ];
+    for (const choose of [answering(["drive-audit"]), answering([])]) {
+      const without = await pick(undefined, choose, held);
+      expect(await pick("not-held", choose, held)).toEqual(without);
+      expect(await pick("law", choose, held)).toEqual(without);
+    }
+  });
+
+  test("at the floor, nothing is chosen or put in front, as without it", async () => {
+    const tools = manyTools.slice(-SELECTION_FLOOR);
+    const selection = await selectTools({
+      tools,
+      skills,
+      text: "/slack-digest",
+      picked: "slack-digest",
+      choose: async () => {
+        throw new Error("should not be asked");
+      },
+    });
+    expect(selection).toEqual({
+      offered: tools,
+      skills: [],
+      chosen: [],
+      reason: "under-floor",
+      granted: SELECTION_FLOOR,
+    });
   });
 });
 

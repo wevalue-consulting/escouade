@@ -143,6 +143,7 @@ import { providerName } from "./model-billing";
 import { modelSourceFor, type RunChoice } from "./model-catalogue";
 import {
   type PickableSkill,
+  pickedSkillCommand,
   pickedSkillGuidance,
 } from "./plugins/picked-skill";
 import { refFromToolName } from "./plugins/plugin-store/model";
@@ -1731,6 +1732,10 @@ async function buildAgent(
    *
    * `pinned` is what the chosen skills asked for, which a built-in run keeps in front of its model
    * when the rest of what it holds waits behind a search. See `planToolSearch`.
+   *
+   * Escouade (#1797) : la compétence que la personne a choisie avec `/` en est toujours, quoi que
+   * choisisse la première passe. Cherchée parmi `skills`, jamais parmi `apprises` : une compétence
+   * apprise ne déclare aucun outil, et ne s'inscrit pas au registre d'audit.
    */
   const selectionFor = async (
     input: RunAgentInput,
@@ -1754,6 +1759,8 @@ async function buildAgent(
       tools: granted,
       skills,
       text,
+      // Escouade (#1797) : la même lecture que la consigne (`pickedSkillFor`), un groupe compris.
+      picked: pickedSkillCommand(input),
       choose: narrowing.choose,
       signal,
       ...(narrowing.floor === undefined ? {} : { floor: narrowing.floor }),

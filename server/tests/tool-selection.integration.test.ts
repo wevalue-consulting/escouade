@@ -586,6 +586,36 @@ describe("a remote Bot", () => {
     expect(offered).toContain("mcp__drive__tool_7");
   });
 
+  // Escouade (#1797) : un collègue IA distant passe par la même sélection qu'un collègue intégré.
+  test("is sent the tools of the skill the person picked with `/`, whatever pass one chose", async () => {
+    recorded.length = 0;
+    answerWith(["slack-digest"]);
+    const agents = await buildAgents(
+      [remoteAgent()],
+      model,
+      "test-key",
+      undefined,
+      async () => granted,
+      undefined,
+      undefined,
+      undefined,
+      selection(),
+    );
+    await ask(agents.risk as never, "/drive-audit summarise the Slack channel");
+
+    const offered = (sentToRemote[0]?.tools ?? []).filter((name) =>
+      name.startsWith("mcp__"),
+    );
+    expect(offered.toSorted()).toEqual(
+      granted.map(({ name }) => name).toSorted(),
+    );
+    // La compétence déclare aussi `github/tool_0`, que ce collègue ne tient pas.
+    expect(offered).not.toContain("mcp__github__tool_0");
+    expect(recorded.map(({ reason, skills }) => ({ reason, skills }))).toEqual([
+      { reason: "selected", skills: ["slack-digest", "drive-audit"] },
+    ]);
+  });
+
   test("still gets its standing role, its holdings and its signed run", async () => {
     /*
      * THIS IS THE TEST THAT CAUGHT THE REAL BUG. Narrowing was first built by wrapping the agent and
@@ -1357,6 +1387,48 @@ describe("a remote Bot past what one request may carry", () => {
       expect(sent).toContain(tool.name);
     // The app tool the request names is kept; the rest of what fits follows.
     expect(sent).toContain("mcp__composio-exa__EXA_ANSWER");
+  });
+
+  /*
+   * Escouade (#1797) : quand la première passe échoue, tout est offert, puis coupé à ce que porte une
+   * requête. Les outils de la compétence choisie avec `/` passent avant cette coupe.
+   */
+  test("keeps the tools of the skill the person picked with `/` when the chooser cannot choose", async () => {
+    const last = otherApps.at(-1);
+    if (!last) throw new Error("no app tool");
+    for (const { text, kept } of [
+      { text: "/crm-notes what is in the news?", kept: true },
+      { text: "what is in the news?", kept: false },
+    ]) {
+      const agents = await buildAgents(
+        [remoteAgent()],
+        model,
+        "test-key",
+        undefined,
+        async () => big,
+        undefined,
+        undefined,
+        undefined,
+        {
+          loadSkills: async () => [
+            ...skills,
+            {
+              slug: "crm-notes",
+              title: "Notes",
+              summary: "Read the notes.",
+              tools: [last.ref],
+            },
+          ],
+          choose: async () => {
+            throw new Error("model unreachable");
+          },
+        },
+      );
+      await askWithSurface(agents.risk as never, text);
+      const sent = sentToRemote.at(-1)?.tools ?? [];
+      expect(sent.length).toBeLessThanOrEqual(128);
+      expect(sent.includes(last.name)).toBe(kept);
+    }
   });
 
   test("is held to the limit with no chooser at all", async () => {

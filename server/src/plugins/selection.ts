@@ -76,11 +76,19 @@ export type SelectionReason =
 export type Selection<Tool extends SelectableTool> = {
   /** What to hand the model. Always a subset of what was granted, and never a superset. */
   offered: Tool[];
-  /** The slugs pass one chose. Empty for every reason other than `selected`. */
+  /**
+   * The slugs pass one chose. Empty for every reason other than `selected`.
+   *
+   * Escouade (#1797) : et, après eux, celui de la compétence que la personne a choisie avec `/`.
+   */
   skills: string[];
   /**
    * The offered tools those skills asked for, without the undeclared ones that ride along. Empty
    * for every reason other than `selected`.
+   *
+   * Escouade (#1797) : sauf pour la compétence que la personne a choisie avec `/`. Au-delà du seuil,
+   * ses outils y sont quelle que soit la raison, même quand la première passe n'a rien pu dire et que
+   * tout reste offert : sans eux ici, ils attendraient derrière la recherche avec les autres.
    *
    * Tool search reads this. When a run holds too many tools to send them all, the ones a chosen
    * skill asked for stay in front of the model and the rest wait behind a search, so the run that
@@ -248,6 +256,12 @@ export async function selectTools<Tool extends SelectableTool>(input: {
   skills: readonly SelectableSkill[];
   /** The message this run is about. Empty is treated as "cannot say", not as "needs nothing". */
   text: string;
+  /**
+   * Escouade (#1797) : la commande que la personne a mise en tête de son message (`/<slug>`), telle que
+   * `pickedSkillCommand` la lit. Cherchée parmi `skills` : une commande que ce collègue IA ne tient pas
+   * ne change rien.
+   */
+  picked?: string;
   choose: (
     prompt: string,
     signal?: AbortSignal,
@@ -259,10 +273,13 @@ export async function selectTools<Tool extends SelectableTool>(input: {
   const { tools, text } = input;
   input.signal?.throwIfAborted();
   const floor = input.floor ?? SELECTION_FLOOR;
-  const everything = (reason: SelectionReason): Selection<Tool> => ({
+  const everything = (
+    reason: SelectionReason,
+    pinned: ReadonlySet<string> = new Set(),
+  ): Selection<Tool> => ({
     offered: [...tools],
     skills: [],
-    chosen: [],
+    chosen: tools.filter((tool) => pinned.has(tool.ref)),
     reason,
     granted: tools.length,
   });
@@ -282,10 +299,19 @@ export async function selectTools<Tool extends SelectableTool>(input: {
     (skill) =>
       skill.tools.length === 0 || declaredBy([skill], grantedRefs).size > 0,
   );
+  /*
+   * Escouade (#1797) : LA COMPÉTENCE QUE LA PERSONNE A CHOISIE AVEC `/` EST TOUJOURS RETENUE. Sa consigne
+   * part au modèle quoi que dise la première passe (`picked-skill.ts`) : si cette passe ne choisissait
+   * que d'autres compétences, le collègue IA lisait « passe les visas par check_references » sans tenir
+   * l'outil. Elle s'ajoute aux choix de la passe, sans les remplacer : le même message peut demander
+   * autre chose. Elle n'ouvre aucun droit : ses outils passent par `declaredBy`, comme ceux des autres.
+   */
+  const picked = skills.find((skill) => skill.slug === input.picked);
+  const pinned = declaredBy(picked ? [picked] : [], grantedRefs);
   // Nothing to select over. A Bot with grants and no skills is every deployment on day one, and it
   // must behave exactly as it did before this existed.
   if (declared.size === 0) return everything("nothing-declared");
-  if (text.trim() === "") return everything("unavailable");
+  if (text.trim() === "") return everything("unavailable", pinned);
 
   let chosen: string[] | null = null;
   try {
@@ -303,7 +329,7 @@ export async function selectTools<Tool extends SelectableTool>(input: {
     // narrowing and nothing else, which is the behaviour that shipped before it existed.
     chosen = null;
   }
-  if (chosen === null) return everything("unavailable");
+  if (chosen === null) return everything("unavailable", pinned);
   /*
    * The model says none apply, and everything stays offered anyway.
    *
@@ -313,10 +339,12 @@ export async function selectTools<Tool extends SelectableTool>(input: {
    * selection existed, so the worst case of a confused selector is exactly the old accuracy rather
    * than a Bot that has lost its hands.
    */
-  if (chosen.length === 0) return everything("nothing-chosen");
+  if (chosen.length === 0) return everything("nothing-chosen", pinned);
 
+  const kept = new Set(chosen);
+  if (picked) kept.add(picked.slug);
   const wanted = declaredBy(
-    skills.filter((skill) => chosen.includes(skill.slug)),
+    skills.filter((skill) => kept.has(skill.slug)),
     grantedRefs,
   );
   return {
@@ -331,7 +359,7 @@ export async function selectTools<Tool extends SelectableTool>(input: {
     offered: tools.filter(
       (tool) => !declared.has(tool.ref) || wanted.has(tool.ref),
     ),
-    skills: chosen,
+    skills: [...kept],
     chosen: tools.filter((tool) => wanted.has(tool.ref)),
     reason: "selected",
     granted: tools.length,
