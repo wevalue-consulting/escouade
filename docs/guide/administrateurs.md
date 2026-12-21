@@ -5542,11 +5542,12 @@ Ce qu'il faut savoir :
   Journal officiel, sans en suivre l'état ; ou « introuvable ». Dans le doute, l'application dit
   « à vérifier », jamais « en vigueur ». Un nota de Légifrance est signalé : il peut limiter la vigueur
   d'un article ou d'un texte à un territoire ou à une date. Celui d'un article se lit par
-  `get_article` ; celui d'un texte entier, sur le site, par son lien (#1790). Un texte consolidé
-  demandé par sa nature et son numéro, ou un code, peut en avoir un que Légifrance ne rend pas : pour
-  un texte, le redemander par son identifiant (`text_id`) le dit. Une référence dont la réponse ne se
-  lit pas, sur laquelle PISTE tombe en panne, ou que le temps de l'appel (50 secondes) ne permet plus
-  de vérifier, est dite « non vérifiée », sans effacer les autres.
+  `get_article` ; celui d'un texte entier, sur le site, par son lien (#1790). Une loi ou un décret en
+  vigueur, demandé par son numéro, est consulté dans le même appel pour savoir s'il en a un (#1794) ;
+  si cette consultation ne se lit pas, il est dit « à vérifier ». Le nota d'un code n'est pas lu, et la
+  réponse le dit. Une référence dont la réponse ne se lit pas, sur laquelle PISTE tombe en panne, ou que
+  le temps de l'appel (50 secondes) ne permet plus de vérifier, est dite « non vérifiée », sans effacer
+  les autres.
 - **Comment une référence se demande.** Le nom d'un code s'écrit en entier : « CGCT » n'est pas reconnu.
   Quand Légifrance a plusieurs codes du même nom (« Code forestier », abrogé, et « Code forestier
   (nouveau) »), celui qui vaut à la date est pris ; si deux valent à la fois, comme pour le code minier,
@@ -5567,7 +5568,8 @@ Ce qu'il faut savoir :
 - **Pendant la consultation d'un collègue**, `get_article` et `check_references` restent ouverts,
   `search_texts` est fermé, comme la recherche sur le web : ses mots sortent du déploiement.
 - **Le plafond** est de 60 requêtes par minute et par processus serveur, celle du jeton comprise. Une
-  référence en coûte au plus trois, et la liste des codes, relue une fois par jour, deux. Un appel
+  référence en coûte au plus trois (une loi en vigueur demandée par son numéro, deux : une recherche et
+  une consultation), et la liste des codes, relue une fois par jour, deux. Un appel
   réserve ce qu'il peut coûter avant sa première requête : s'il n'y a pas la place, il est refusé en
   entier, sans rien envoyer. Un appel de 15 références passe, deux dans la même minute ne passent pas
   toujours. Ce qu'un appel n'a pas envoyé lui est rendu à la fin de chaque essai.
