@@ -404,9 +404,8 @@ oblige.
   la décision avant de dire ce qu'elle juge ; donner sa juridiction, sa date, son numéro de pourvoi ou de
   RG et son lien recopié tel quel ; présenter la jurisprudence à part des textes en vigueur ; marquer
   « à vérifier » une décision que Judilibre n'a pas, ou dont le numéro ou la date diffère, sans en mettre
-  une autre à la place ; ne chercher
-  que des mots de droit, et jamais les noms retirés d'une décision. Ses consignes ne partent au modèle que
-  quand la personne la choisit avec `/`.
+  une autre à la place ; ne chercher que des mots de droit, et jamais les noms retirés d'une décision. Ses
+  consignes ne partent au modèle que quand la personne la choisit avec `/`.
 - **Elle est à part de `cite-a-legal-text`**, pour que rien ne change sans Judilibre, même quand la
   personne choisit `/cite-a-legal-text` : ce qui part au modèle est le même à l'octet, et une compétence
   dont aucun outil n'est accordé n'est pas proposée au choix qui précède la réponse. Seul le menu `/` a
