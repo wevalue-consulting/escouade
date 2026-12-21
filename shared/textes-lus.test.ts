@@ -236,6 +236,19 @@ describe("ce qu'un fil a lu", () => {
       detail: "abrogation le 1er janvier 2028",
       dateDemandee: "2028-02-01",
     };
+    // « À vérifier » et « non consolidé » pèsent autant que « pas en vigueur ».
+    const A_VERIFIER: TexteLu = {
+      ...PREND_FIN,
+      etat: "MODIFIE",
+      resultat: "a-verifier",
+      detail: "dernière version connue jusqu'au 1er janvier 2028",
+      dateDemandee: "2028-02-01",
+    };
+    const NON_CONSOLIDE: TexteLu = {
+      ...EN_VIGUEUR,
+      base: "JORF",
+      resultat: "non-consolide",
+    };
     for (const [lu, verification, attendu] of [
       [PREND_FIN, ABROGE, ABROGE],
       [ABROGE, PREND_FIN, ABROGE],
@@ -245,6 +258,8 @@ describe("ce qu'un fil a lu", () => {
       [FIN_SANS_MOT, EN_VIGUEUR, FIN_SANS_MOT],
       [EN_VIGUEUR, FIN_SANS_MOT, FIN_SANS_MOT],
       [FIN_SANS_DATE, EN_VIGUEUR, FIN_SANS_DATE],
+      [A_VERIFIER, PREND_FIN, A_VERIFIER],
+      [PREND_FIN, NON_CONSOLIDE, NON_CONSOLIDE],
     ] as const) {
       expect(apres(lu, verifie(verification))).toEqual(attendu);
       expect(apres(verifie(verification), lu)).toEqual(attendu);
