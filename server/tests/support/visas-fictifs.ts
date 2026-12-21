@@ -91,12 +91,15 @@ const VERSION_TRANSFEREE = {
 const iso = (jour: string) => `${jour}T00:00:00.000+0000`;
 
 /** Un PISTE simulé qui connaît aussi l'article transféré ; tout autre hôte garde le vrai `fetch`. */
-export function ouvrirPisteFictif() {
+export function ouvrirPisteFictif(avant?: Parameters<typeof pisteSimule>[0]) {
   const rendreEnvironnement = poserPiste();
   oublierLegifrance();
   oublierLesCodes();
   const vrai = globalThis.fetch;
-  const piste = pisteSimule(({ chemin, corps, brut }) => {
+  const piste = pisteSimule((requete) => {
+    const { chemin, corps, brut } = requete;
+    const dAbord = avant?.(requete);
+    if (dAbord) return dAbord;
     if (chemin === "/consult/getArticle" && corps.id === VERSION_TRANSFEREE.id)
       return json({
         article: articleRendu(
