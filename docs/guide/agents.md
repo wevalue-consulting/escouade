@@ -3388,7 +3388,24 @@ du 8 décembre 2026 ? » ; « Vérifie les visas de ce projet de délibération 
   textes du même numéro… ; « non consolidé » : un texte paru au Journal officiel dont Légifrance ne suit
   pas l'état ; « introuvable » : Légifrance n'a pas cette référence. Seul « en vigueur » permet de
   garder un visa sans le relire, et encore : s'il signale un nota, lisez l'article, car le nota peut en
-  limiter la vigueur à un territoire ou à une date. « Non vérifiée » : redemandez-la.
+  limiter la vigueur à un territoire ou à une date. Le nota d'un texte entier (une loi, un décret) ne se
+  lit que sur le site, par le lien. « Non vérifiée » : redemandez-la.
+- **Vérifier les visas d'un projet** (#1786). Avec Veille ou Documentation, commencez votre message par
+  `/cite-a-legal-text` (**Citer un texte de loi**), puis collez ou joignez le projet, avec la date de la
+  séance. Le collègue IA vérifie les visas ensemble à cette date, garde tels quels ceux qui sont en
+  vigueur, et marque les autres « à vérifier » avec la raison : abrogé, transféré, non consolidé,
+  introuvable, nota à lire. Il ne met jamais un texte voisin à la place : la bonne référence, c'est vous
+  qui la donnez. Contrôlez la date que porte sa réponse : si c'est celle du jour et non celle de la
+  séance, redemandez la vérification. Vous pouvez l'essayer sur un
+  [projet fictif de six visas](exemples/deliberation/projet-visas.txt) : seuls les deux premiers se
+  gardent.
+- **Citer un article** (#1786). Avec la même compétence, le collègue IA lit l'article avant d'en
+  rapporter le contenu, donne sa version et son lien, met entre guillemets la phrase sur laquelle il
+  s'appuie, et dit qu'une référence n'a pas été vérifiée quand elle vient de sa mémoire ou de votre
+  document. Ces règles ne valent que pour un message qui commence par `/cite-a-legal-text`.
+- **La proposition de Veille** (#1786), **Vérifier les visas d'un projet**, demande la même vérification
+  sans que vous tapiez `/` : cliquez dessus, puis collez ou joignez le projet au message suivant. Elle
+  n'apparaît que si l'application est branchée et accordée à Veille.
 - **Le lien** mène à la version lue, sur le site de Légifrance. Ouvrez-le avant de reprendre un texte
   dans un acte.
 - **Les limites.** Le collègue IA lit un texte article par article, jamais en entier. Une réponse n'est

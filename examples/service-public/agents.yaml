@@ -242,9 +242,10 @@ agents:
       - title: Vérifier les visas d'un projet
         message: >-
           Je vais joindre ou coller un projet (délibération, arrêté) dans mon prochain message, avec
-          la date de la séance ou de la signature. Vérifiez chacun de ses visas sur Légifrance à
-          cette date, avec son lien : gardez ceux qui sont en vigueur, et marquez les autres « à
-          vérifier », avec la raison. Ne complétez aucune référence de mémoire.
+          la date de la séance ou de la signature. Vérifiez tous ses visas sur Légifrance, chacun à
+          cette date et non à celle du jour, avec son lien : gardez ceux qui sont en vigueur, et
+          marquez les autres « à vérifier », avec la raison. Ne complétez aucune référence de
+          mémoire, et ne cherchez rien sur l'objet du projet.
         tools:
           - legifrance/check_references
           - legifrance/get_article

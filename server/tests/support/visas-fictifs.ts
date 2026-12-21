@@ -266,11 +266,11 @@ export async function jouerUnTour(options: {
   ).clone();
   joue.setMessages(options.messages);
   await joue.runAgent();
-  const derniere = joue.messages
-    .filter(({ role }) => role === "assistant")
-    .at(-1);
+  // `clone` d'AG-UI rend `any`.
+  const messages: Message[] = joue.messages;
+  const derniere = messages.filter(({ role }) => role === "assistant").at(-1);
   return {
-    messages: joue.messages,
+    messages,
     reponse: typeof derniere?.content === "string" ? derniere.content : "",
     appels,
   };
