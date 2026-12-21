@@ -135,8 +135,9 @@ export type ApprovalPolicyOutcome = {
   reasonId?: ApprovalReasonId;
   /**
    * Escouade (#255) : ce que `naming` (policy.ts) ajoute après une raison qui a son identifiant, les
-   * sites qu'autoriser ouvrira (outside-content.ts). Déjà en français, et déjà dans `reason` : la carte
-   * française le met après la phrase de l'identifiant, pour ne jamais le perdre.
+   * sites qu'autoriser ouvrira (outside-content.ts), précédés des destinataires d'un courriel que la
+   * personne n'a pas écrits (destinataires-ecrits.ts, #1491 et #1806). Déjà en français, et déjà dans
+   * `reason` : la carte française le met après la phrase de l'identifiant, pour ne jamais le perdre.
    */
   reasonMore?: string;
   ruleId?: string;
