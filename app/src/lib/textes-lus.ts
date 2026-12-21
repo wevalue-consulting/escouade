@@ -137,8 +137,14 @@ function resultatEnClair(texte: TexteLu): string | undefined {
         `Pas en vigueur au ${enClair(dateDemandee)}${detail}.`,
         `Not in force on ${enClair(dateDemandee)}${detail}.`,
       );
+    // Sans son jour, « dernière version connue jusqu'au … » se lirait comme vrai aujourd'hui (#1796).
     case "a-verifier":
-      return t(`À vérifier${detail}.`, `To be checked${detail}.`);
+      return dateDemandee === luLe
+        ? t(`À vérifier${detail}.`, `To be checked${detail}.`)
+        : t(
+            `À vérifier pour le ${enClair(dateDemandee)}${detail}.`,
+            `To be checked for ${enClair(dateDemandee)}${detail}.`,
+          );
     case "non-consolide":
       return t(
         "Légifrance ne suit pas l'état de ce texte : il a pu être modifié ou abrogé depuis.",

@@ -219,6 +219,38 @@ describe("les mots de la mention", () => {
     );
   });
 
+  test("toute réserve qui dépend d'un jour le dit, quand ce n'est pas celui de la lecture (#1796)", () => {
+    const pour = (champs: Partial<TexteLu>) =>
+      detailDuTexte({ ...LU, ...champs }).split("décembre 2026. ")[1];
+    const fini = { fin: "2027-01-01", dateDemandee: "2027-01-14" };
+    expect(
+      pour({
+        ...fini,
+        etat: "MODIFIE",
+        resultat: "a-verifier",
+        detail: "dernière version connue jusqu'au 1er janvier 2027",
+      }),
+    ).toBe(
+      "À vérifier pour le 14 janvier 2027 : dernière version connue jusqu'au 1er janvier 2027.",
+    );
+    expect(pour({ ...fini, resultat: "a-verifier" })).toBe(
+      "À vérifier pour le 14 janvier 2027.",
+    );
+    expect(
+      pour({
+        ...fini,
+        resultat: "pas-en-vigueur",
+        detail: "abrogation le 1er janvier 2027",
+      }),
+    ).toBe(
+      "Pas en vigueur au 14 janvier 2027 : abrogation le 1er janvier 2027.",
+    );
+    // Demandé pour le jour de la lecture : le détail le porte déjà.
+    expect(pour({ resultat: "a-verifier", detail: "transféré" })).toBe(
+      "À vérifier : transféré.",
+    );
+  });
+
   test("le détail dit le nota et la lecture coupée, et jamais « sans nota »", () => {
     const detail = detailDuTexte({ ...LU, nota: true, coupe: true });
     expect(detail).toContain("Légifrance y joint un nota");
