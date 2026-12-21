@@ -39,7 +39,8 @@ export type BaseLegifrance = "LEGI" | "JORF";
 
 /**
  * Le résultat de la table des états (spec 25 §1). Seul `en-vigueur`, sans `nota`, laisse un visa tel quel
- * sans le relire ; les trois autres se marquent « à vérifier », avec leur `detail`.
+ * sans le relire ; les trois autres se marquent « à vérifier », avec leur `detail`. Un texte entier ou un
+ * code peut avoir un nota que l'API n'a pas rendu : voir {@link TexteLu.nota}.
  */
 export type ResultatDuTexte =
   | "en-vigueur"
@@ -90,7 +91,17 @@ export type TexteLu = {
   detail?: string;
   /**
    * Légifrance attache un nota à cette version. Il peut en limiter la vigueur (un territoire, une date
-   * d'application) sans que l'état le dise : `en-vigueur` avec un nota demande de lire l'article.
+   * d'application) sans que l'état le dise : `en-vigueur` avec un nota demande de lire l'article ou, pour
+   * un texte entier, dont aucun outil ne rend le nota, de le lire sur le site, par `lien`.
+   *
+   * SON ABSENCE N'EST PAS TOUJOURS « PAS DE NOTA » (#1790). L'API ne le rend qu'avec un article lu ou un
+   * texte consulté. Il manque donc, même s'il existe :
+   * - pour un texte consolidé demandé par sa nature et son numéro : la recherche ne rend pas de nota. Le
+   *   même texte, demandé par `text_id` avec son `cid`, le porte ;
+   * - pour un code : la liste des codes n'en rend pas ;
+   * - pour un article du seul Journal officiel : `get_article` l'écrit dans son texte, mais il n'est pas
+   *   repris ici. Son résultat n'est jamais `en-vigueur`.
+   * Le nota d'un texte n'est pas reporté sur ses articles.
    */
   nota?: true;
   /** Le jour pour lequel la référence a été demandée. */
@@ -203,7 +214,8 @@ export function textesLusDuResultat(resultat: unknown): TexteLu[] {
  *
  * Seuls `get_article` et `check_references` de l'application intégrée comptent, jamais un outil du même
  * nom chez un autre serveur, ni `search_texts`. Une version lue le reste, même vérifiée ensuite ; à
- * lecture égale, la dernière gagne. Une lecture faite par un collègue consulté n'y est pas (spec 25,
+ * lecture égale, la dernière gagne, et garde le `nota` déjà vu de la même version, que toute vérification
+ * ne rend pas ({@link TexteLu.nota}). Une lecture faite par un collègue consulté n'y est pas (spec 25,
  * question 5).
  */
 export function textesLusDuFil(
@@ -220,9 +232,10 @@ export function textesLusDuFil(
     if (lecture === null) continue;
     for (const texte of textesLusDuResultat(resultat)) {
       if (texte.lecture !== lecture) continue;
-      if (lecture === "verifie" && lus.get(texte.lien)?.lecture === "lu")
-        continue;
-      lus.set(texte.lien, texte);
+      const avant = lus.get(texte.lien);
+      if (lecture === "verifie" && avant?.lecture === "lu") continue;
+      const notaDejaVu = avant?.nota && avant.version === texte.version;
+      lus.set(texte.lien, notaDejaVu ? { ...texte, nota: true } : texte);
     }
   }
   return lus;

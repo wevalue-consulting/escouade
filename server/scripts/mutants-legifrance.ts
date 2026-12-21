@@ -15,7 +15,9 @@
  *   n'a rien ;
  * - la source classée par service, et `search_texts` fermé pendant une consultation, à la porte comme
  *   dans la liste ;
- * - la partie structurée, lue seulement en dernière ligne et seulement des deux outils qui lisent.
+ * - la partie structurée, lue seulement en dernière ligne et seulement des deux outils qui lisent ;
+ * - les suites de #1790 : le nota d'un texte entier signalé, un appel arrêté par Stop jamais inscrit
+ *   comme une réussite, et un exposant qui garde ce qu'il contient.
  *
  *   bun server/scripts/mutants-legifrance.ts         # depuis la racine
  *   bun server/scripts/mutants-legifrance.ts 2 3     # seulement ces numéros
@@ -415,6 +417,54 @@ const MUTANTS: Mutant[] = [
     suites: [UNIT],
   },
   {
+    name: "le nota d'un texte entier est passé sous silence",
+    group: "rendu",
+    file: OUTILS,
+    from: "  if (!texteLisible(lu.nota)) return trouvee;\n",
+    to: "  if (lu) return trouvee;\n",
+    suites: [UNIT],
+  },
+  {
+    name: "un nota vide est signalé",
+    group: "rendu",
+    file: OUTILS,
+    from: "  if (!texteLisible(lu.nota)) return trouvee;\n",
+    to: '  if (typeof lu.nota !== "string") return trouvee;\n',
+    suites: [UNIT],
+  },
+  {
+    name: "le nota d'un texte du Journal officiel se perd, par son numéro",
+    group: "rendu",
+    file: OUTILS,
+    from: "consolideAussi(avecSonNota(trouvee, journal.lu), journal.lu)",
+    to: "consolideAussi(trouvee, journal.lu)",
+    suites: [UNIT],
+  },
+  {
+    name: "le nota d'un texte du Journal officiel se perd, par son identifiant",
+    group: "rendu",
+    file: OUTILS,
+    from: "    avecSonNota(textePublie(publie.texte, date), publie.lu),\n",
+    to: "    textePublie(publie.texte, date),\n",
+    suites: [UNIT],
+  },
+  {
+    name: "le nota d'un texte entier renvoie à un article qu'aucun outil ne lit",
+    group: "rendu",
+    file: OUTILS,
+    from: '  return cible.genre === "texte"\n',
+    to: '  return cible.genre === "code"\n',
+    suites: [UNIT],
+  },
+  {
+    name: "une vérification arrêtée avec son tour est inscrite comme une réussite",
+    group: "rendu",
+    file: OUTILS,
+    from: "        if (arret?.aborted) throw error;\n",
+    to: "",
+    suites: [UNIT, MAGASIN],
+  },
+  {
     name: "une panne sur une référence efface les autres",
     group: "rendu",
     file: OUTILS,
@@ -578,8 +628,56 @@ const MUTANTS: Mutant[] = [
     name: "« 10⁶ » se lit « 106 »",
     group: "rendu",
     file: OUTILS,
-    from: "      exposant(contenu),\n",
-    to: "      contenu,\n",
+    from: "(_tout, contenu: string) => exposant(contenu)",
+    to: "(_tout, contenu: string) => contenu",
+    suites: [UNIT],
+  },
+  {
+    name: "une fin de ligne dans un exposant l'efface",
+    group: "rendu",
+    file: OUTILS,
+    from: "(.*?|(?:(?!<sup\\b)[\\s\\S])*?)",
+    to: "(.*?)",
+    suites: [UNIT],
+  },
+  {
+    name: "un exposant jamais fermé avale la ligne suivante",
+    group: "rendu",
+    file: OUTILS,
+    from: "(?:(?!<sup\\b)[\\s\\S])*?",
+    to: "[\\s\\S]*?",
+    suites: [UNIT],
+  },
+  {
+    name: "un exposant de deux lignes est perdu en entier",
+    group: "rendu",
+    file: OUTILS,
+    from: "/^(\\s*)(.*?)(\\s*)$/s.exec(",
+    to: "/^(\\s*)(.*?)(\\s*)$/.exec(",
+    suites: [UNIT],
+  },
+  {
+    name: "un exposant de deux lignes est coupé par la fin de ligne",
+    group: "rendu",
+    file: OUTILS,
+    from: '  const nu = dedans.replace(/\\s+/g, " ");\n',
+    to: "  const nu = dedans;\n",
+    suites: [UNIT],
+  },
+  {
+    name: "une image dans un exposant est retirée sans le dire",
+    group: "rendu",
+    file: OUTILS,
+    from: '    .replace(/<img\\b[^<>]*>/gi, " [image, à voir sur Légifrance] ")\n    .replace(EXPOSANT, (_tout, contenu: string) => exposant(contenu))\n',
+    to: '    .replace(EXPOSANT, (_tout, contenu: string) => exposant(contenu))\n    .replace(/<img\\b[^<>]*>/gi, " [image, à voir sur Légifrance] ")\n',
+    suites: [UNIT],
+  },
+  {
+    name: "les guillemets français restent des entités",
+    group: "rendu",
+    file: OUTILS,
+    from: "|nbsp|laquo|raquo)",
+    to: "|nbsp)",
     suites: [UNIT],
   },
   {
@@ -804,6 +902,22 @@ const MUTANTS: Mutant[] = [
     file: CONTRAT,
     from: "      if (texte.lecture !== lecture) continue;\n",
     to: "",
+    suites: [CONTRAT_TEST],
+  },
+  {
+    name: "une vérification sans nota efface celui déjà vu de la même version",
+    group: "contrat",
+    file: CONTRAT,
+    from: "avant?.nota && avant.version === texte.version",
+    to: "false",
+    suites: [CONTRAT_TEST],
+  },
+  {
+    name: "le nota d'une version passe à une autre",
+    group: "contrat",
+    file: CONTRAT,
+    from: "avant?.nota && avant.version === texte.version",
+    to: "avant?.nota",
     suites: [CONTRAT_TEST],
   },
   {

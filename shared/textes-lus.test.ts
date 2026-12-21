@@ -129,6 +129,33 @@ describe("ce qu'un fil a lu", () => {
     }
   });
 
+  test("le nota déjà vu d'une version reste quand une vérification qui n'en dit rien la suit (#1790)", () => {
+    const TEXTE: TexteLu = {
+      ...PUBLIE,
+      lien: "https://www.legifrance.gouv.fr/loda/id/LEGITEXT000006068624",
+      base: "LEGI",
+      version: "LEGITEXT000006068624_01-10-2026",
+      resultat: "en-vigueur",
+    };
+    const apres = (premier: TexteLu, second: TexteLu) =>
+      textesLusDuFil([
+        { nom: verifier, resultat: resultat(premier) },
+        { nom: verifier, resultat: resultat(second) },
+      ]).get(TEXTE.lien);
+    const avecNota: TexteLu = { ...TEXTE, nota: true };
+    const plusTard: TexteLu = { ...TEXTE, luLe: "2026-12-22" };
+    // Par son identifiant, puis par son numéro : la recherche ne rend pas le nota.
+    expect(apres(avecNota, plusTard)).toEqual({ ...plusTard, nota: true });
+    expect(apres(plusTard, avecNota)).toEqual(avecNota);
+    expect(apres(TEXTE, plusTard)).toEqual(plusTard);
+    // Une autre version n'en hérite pas.
+    const autre: TexteLu = {
+      ...plusTard,
+      version: "LEGITEXT000006068624_01-06-2019",
+    };
+    expect(apres(avecNota, autre)).toEqual(autre);
+  });
+
   test("ni la recherche, ni un autre serveur, ni une lecture qui ne correspond pas à son outil", () => {
     expect(
       textesLusDuFil([
