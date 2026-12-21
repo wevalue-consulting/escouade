@@ -539,3 +539,53 @@
     bottom / 100% 0.75rem no-repeat scroll,
     var(--muted);
 }
+
+/*
+ * Escouade (#1813) : le même signal pour le tableau d'une réponse, sur ses quatre bords. Il défile dans le
+ * cadre de Streamdown quand ses colonnes n'y tiennent pas, ou au-delà de 300 px de haut, et une colonne ou
+ * une ligne coupée net au bord peut passer pour la dernière. Même procédé, sur le fond du cadre
+ * (`bg-background`), que cette règle remplace hors couche.
+ */
+.conversation-reply [data-streamdown="table-wrapper"] > :has(> table) {
+  background:
+    linear-gradient(to right, var(--background) 30%, transparent) left / 2.5rem
+    100% no-repeat local,
+    linear-gradient(to left, var(--background) 30%, transparent) right / 2.5rem
+    100% no-repeat local,
+    linear-gradient(to bottom, var(--background) 30%, transparent) top / 100%
+    2.5rem no-repeat local,
+    linear-gradient(to top, var(--background) 30%, transparent) bottom / 100%
+    2.5rem no-repeat local,
+    radial-gradient(
+      farthest-side at 0 50%,
+      color-mix(in oklab, var(--foreground) 22%, transparent),
+      transparent
+    )
+    left / 0.75rem 100% no-repeat scroll,
+    radial-gradient(
+      farthest-side at 100% 50%,
+      color-mix(in oklab, var(--foreground) 22%, transparent),
+      transparent
+    )
+    right / 0.75rem 100% no-repeat scroll,
+    radial-gradient(
+      farthest-side at 50% 0,
+      color-mix(in oklab, var(--foreground) 22%, transparent),
+      transparent
+    )
+    top / 100% 0.75rem no-repeat scroll,
+    radial-gradient(
+      farthest-side at 50% 100%,
+      color-mix(in oklab, var(--foreground) 22%, transparent),
+      transparent
+    )
+    bottom / 100% 0.75rem no-repeat scroll,
+    var(--background);
+}
+/* L'anneau se dessine dans le cadre : au-dehors, la bulle de la réponse (`overflow: hidden`) le coupe. */
+.conversation-reply
+  [data-streamdown="table-wrapper"]
+  > :has(> table):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}

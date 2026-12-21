@@ -704,6 +704,23 @@ body {
   overflow-wrap: anywhere;
 }
 
+/*
+ * Escouade (#1813) : dans un tableau, un mot ordinaire tient sur une ligne. Avec `anywhere`, hérité de la
+ * réponse, la largeur minimale d'une colonne tombait à une lettre : le navigateur coupait « Ma / ëlle »
+ * au lieu de laisser le tableau défiler dans son cadre. `break-word` garde au mot sa largeur dans ce
+ * calcul, et ne coupe que ce qui ne tient pas dans la colonne (Modern Web Guidance, `typography`).
+ *
+ * D'où la largeur maximale : une adresse ou un identifiant sans espace donnerait sinon à sa colonne toute
+ * sa longueur (1 080 px pour une adresse de 172 caractères). Elle passe à la ligne à cette largeur, sans
+ * élargir la conversation. Celle d'un écran de téléphone laisse voir la colonne d'à côté.
+ */
+.conversation-reply :is(th, td) {
+  overflow-wrap: break-word;
+}
+.conversation-reply td {
+  max-inline-size: min(20rem, 70vw);
+}
+
 /* Le SDK redéfinit les couleurs sous data-copilotkit. Les bulles gardent celles du thème choisi. */
 body {
   --conversation-person-surface: var(--secondary);

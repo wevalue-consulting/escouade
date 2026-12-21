@@ -97,8 +97,14 @@ export const markdownComponents = {
           target="_blank"
         >
           <Icon className="size-3.5 shrink-0 text-muted-foreground" />
-          {/* Truncated rather than wrapped: a long file name should not reflow the sentence around it. */}
-          <span className="truncate">{children}</span>
+          {/*
+           * Truncated rather than wrapped: a long file name should not reflow the sentence around it.
+           * Escouade (#1813): in a reply's table there is no sentence, and a cell has a maximum width that
+           * would hide the end of the name, often its date. There it wraps.
+           */}
+          <span className="truncate [.conversation-reply_td_&]:whitespace-normal">
+            {children}
+          </span>
           {/*
            * The type, after the name. It answers "can I open this, and with what" without the reader
            * hovering to read a URL, and it is the part a file name often leaves out.

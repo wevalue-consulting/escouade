@@ -283,6 +283,11 @@ et **Afficher en plein écran** pour un tableau. Un bloc de simple texte (un mod
 exemple) n'a ni numéros de ligne ni étiquette ; un bloc de code dans un langage garde les deux
 (#530).
 
+**Un tableau plus large ou plus haut que son cadre** garde ses mots entiers et défile dans ce cadre
+(#1813). Une ombre sur un bord dit qu'il reste des colonnes ou des lignes de ce côté. Au clavier, allez
+au tableau avec la touche **Tab**, puis utilisez les flèches. Une longue adresse passe à la ligne dans
+sa case.
+
 **Si le modèle ne répond plus**, le tour s'arrête après une minute de silence par défaut.
 Vous pouvez aussi choisir **Arrêter le collègue IA** plus tôt. Le délai ne court pas pendant
 l'exécution d'un outil ou quand le collègue IA attend votre accord. Votre organisation peut
