@@ -36,6 +36,7 @@ import {
   callTool,
   listTools,
   oublierLesCodes,
+  texteLisible,
 } from "../src/plugins/legifrance";
 import {
   MAX_OCTETS,
@@ -1226,7 +1227,7 @@ il ne doit les admettre que si elles sont graves, précises et concordantes.
     });
     expect(structure(absent)).toEqual([]);
     expect(absent.text).toContain(
-      "article L999-1 du code forestier : introuvable (cherché dans « Code forestier (nouveau) », qui répond à ce nom à cette date ; Légifrance a aussi « Code forestier »).",
+      "article L999-1 du code forestier : introuvable (cherché dans « Code forestier (nouveau) » (LEGITEXT000025244092), qui répond à ce nom à cette date ; Légifrance a aussi « Code forestier » (LEGITEXT000006071514)).",
     );
   });
 
@@ -1234,11 +1235,11 @@ il ne doit les admettre que si elles sont graves, précises et concordantes.
     for (const [code, phrase] of [
       [
         "Code minier",
-        "article L100-1 du code minier : à vérifier (Légifrance a plusieurs codes de ce nom à cette date, « Code minier », « Code minier (nouveau) » : redemander avec le titre exact).",
+        "article L100-1 du code minier : à vérifier (Légifrance a plusieurs codes de ce nom à cette date ; redemander avec le text_id du bon code : « Code minier » (LEGITEXT000006071785), « Code minier (nouveau) » (LEGITEXT000023501962)).",
       ],
       [
         "Code rural",
-        "article L100-1 du code rural : à vérifier (aucun code n'a ce titre exact, mais Légifrance a « Code rural (ancien) » : redemander avec le titre exact).",
+        "article L100-1 du code rural : à vérifier (aucun code n'a ce titre exact ; redemander avec le text_id du bon code : « Code rural (ancien) » (LEGITEXT000006071366), « Code rural et de la pêche maritime » (LEGITEXT000006071367)).",
       ],
     ] as const) {
       const demande = { code, article: "L100-1" };
@@ -1249,6 +1250,22 @@ il ne doit les admettre que si elles sont graves, précises et concordantes.
       }
     }
     expect(chemins()).toEqual(["jeton", "/list/code"]);
+    // L'identifiant donné suffit : la réponse ne tourne pas en rond.
+    const parId = await verifier({ text_id: "LEGITEXT000006071785" });
+    expect(structure(parId)[0]).toMatchObject({
+      reference: "Code minier",
+      resultat: "en-vigueur",
+    });
+  });
+
+  test("une fin de numéro qui peut être un paragraphe est dite", async () => {
+    const { text } = await verifier({
+      code: "Code du travail",
+      article: "R. 4217-2 II",
+    });
+    expect(text).toContain(
+      "article R4217-2 II du code du travail : introuvable (si la fin du numéro est un paragraphe, redemander l'article sans elle).",
+    );
   });
 
   test("l'identifiant d'une version de texte part sans sa date", async () => {
@@ -1566,7 +1583,37 @@ il ne doit les admettre que si elles sont graves, précises et concordantes.
     expect(resultat.text).toContain(
       "[…coupé : la suite se lit sur Légifrance]",
     );
-    expect(structure(resultat)).toHaveLength(1);
+    expect(structure(resultat)).toMatchObject([{ lecture: "lu", coupe: true }]);
+    avecPiste(() => undefined);
+    const entier = structure(await lire({ article_id: version.id }));
+    expect(entier.map((texte) => "coupe" in texte)).toEqual([false]);
+  });
+
+  test("un article dont l'API ne donne aucun texte n'est pas « lu »", async () => {
+    const { article: civil, version } = article1382();
+    avecPiste(({ chemin }) =>
+      chemin === "/consult/getArticle"
+        ? json({ article: articleRendu(civil, { ...version, texte: "" }) })
+        : undefined,
+    );
+    const resultat = await lire({ article_id: version.id });
+    expect(resultat.text).toContain("ne donne aucun texte pour cette version");
+    expect(structure(resultat)).toMatchObject([{ lecture: "verifie" }]);
+  });
+
+  test("un exposant se lit encore, une abréviation reste telle quelle, une image est dite", () => {
+    for (const [html, texte] of [
+      // LEGIARTI000023018851, annexe II du code du travail.
+      ["2 600 à 10<sup>6</sup>", "2 600 à 10^6"],
+      ["E = 3 10<sup>10</sup> W m<sup>-2</sup>", "E = 3 10^10 W m^-2"],
+      ["10<sup><font>3</font></sup>", "10^3"],
+      ["x<sup>n + 1</sup>", "x^(n + 1)"],
+      ["1<sup>er</sup> avril, n<sup>os</sup> 2", "1er avril, nos 2"],
+      ["un appel de note<sup>(1)</sup>", "un appel de note(1)"],
+      ["CO<sub>2</sub>", "CO2"],
+      ['D = <img src="f.png"/>', "D = [image, à voir sur Légifrance]"],
+    ] as const)
+      expect(texteLisible(html)).toBe(texte);
   });
 
   test("un texte de loi qui imite la partie structurée ou l'enveloppe ne donne rien", async () => {

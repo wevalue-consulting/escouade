@@ -54,6 +54,8 @@ export type TexteLu = {
    * existe, et son état ; son texte n'a pas été lu.
    */
   lecture: "lu" | "verifie";
+  /** Le texte lu dépassait la place d'un résultat : le collègue IA n'en a eu que le début. */
+  coupe?: true;
   /**
    * L'adresse permanente, sur {@link SITE_LEGIFRANCE} : celle de la version rendue pour un article, celle
    * du texte ou du code, sans sa version, pour un texte entier.
@@ -82,8 +84,8 @@ export type TexteLu = {
   etat?: string;
   resultat: ResultatDuTexte;
   /**
-   * Le résultat en français, à dire après lui : « abrogé le 3 mars 2024 », « transféré », « abrogation
-   * prévue le 1er janvier 2028 ». Absent pour une version simplement en vigueur.
+   * Le résultat en français, à dire après lui : « abrogé le 3 mars 2024 », « transféré », « cette
+   * version prend fin le 1er janvier 2028 ». Absent pour une version simplement en vigueur.
    */
   detail?: string;
   /**
@@ -160,6 +162,7 @@ function texteLu(brut: unknown): TexteLu | null {
     resultat: t.resultat as ResultatDuTexte,
     ...(detail ? { detail } : {}),
     ...(t.nota === true ? { nota: true as const } : {}),
+    ...(t.coupe === true ? { coupe: true as const } : {}),
     dateDemandee,
     luLe,
   };

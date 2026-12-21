@@ -100,6 +100,11 @@ const CODES = [
     titre: "Code rural (ancien)",
     debut: "1955-04-19",
   },
+  {
+    cid: "LEGITEXT000006071367",
+    titre: "Code rural et de la pêche maritime",
+    debut: "1979-12-01",
+  },
 ];
 
 type VersionSimulee = {

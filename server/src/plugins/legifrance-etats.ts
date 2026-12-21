@@ -205,13 +205,22 @@ export function versionPour<V extends VersionDatee>(
     : null;
 }
 
+/** « abrogé le … », ou « abrogation le … » pour une date encore à venir au jour de la lecture. */
+export function abrogeLe(jour: Jour, aujourdHui: Jour = jourDeParis()): string {
+  return `${jour > aujourdHui ? "abrogation" : "abrogé"} le ${enFrancais(jour)}`;
+}
+
 export type Verdict = { resultat: ResultatDuTexte; detail?: string };
 
 /**
  * La table des états, dans l'ordre de la spec. La règle 1 (« non consolidé ») se décide avant, là où
  * l'on sait dans quelle base l'API a trouvé l'objet : ici, l'objet est dans LEGI.
  */
-export function verdict(version: VersionDatee, position: Position): Verdict {
+export function verdict(
+  version: VersionDatee,
+  position: Position,
+  aujourdHui: Jour = jourDeParis(),
+): Verdict {
   const { etat, debut, fin } = version;
   // 4, « avant la première » : aucune version n'est prise. Une première version différée est ce qu'on
   // attend ; annulée ou transférée avant d'avoir valu, elle se vérifie (règle 2).
@@ -236,13 +245,17 @@ export function verdict(version: VersionDatee, position: Position): Verdict {
   // 3. En vigueur. Une version modifiée ou abrogée a forcément une fin : sans elle, l'API se contredit.
   if (position === "couvre") {
     if (etat === "VIGUEUR") return { resultat: "en-vigueur" };
+    // « Vigueur avec terme », dit le lexique de la DILA : l'article sera modifié ou abrogé ce jour-là.
+    // Une version peut aussi être dite modifiée avant de l'être : R4451-39 du code du travail, en 2026.
+    if (fin.jour && (etat === "ABROGE_DIFF" || fin.jour > aujourdHui))
+      return {
+        resultat: "en-vigueur",
+        detail: `cette version prend fin le ${enFrancais(fin.jour)}`,
+      };
     if (etat === "ABROGE_DIFF")
       return {
         resultat: "en-vigueur",
-        // « Vigueur avec terme », dit le lexique de la DILA : l'article sera modifié ou abrogé ce jour-là.
-        detail: fin.jour
-          ? `cette version prend fin le ${enFrancais(fin.jour)}`
-          : "cette version prendra fin, sans date fixée",
+        detail: "cette version prendra fin, sans date fixée",
       };
     if (!fin.jour)
       return {
@@ -259,7 +272,7 @@ export function verdict(version: VersionDatee, position: Position): Verdict {
     return etat === "ABROGE"
       ? {
           resultat: "pas-en-vigueur",
-          detail: `abrogé le ${enFrancais(fin.jour)}`,
+          detail: abrogeLe(fin.jour, aujourdHui),
         }
       : {
           resultat: "a-verifier",

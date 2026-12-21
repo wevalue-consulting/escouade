@@ -66,6 +66,7 @@ import {
 } from "./legifrance-demande";
 import {
   dateLue,
+  abrogeLe,
   enFrancais,
   etatDuLibelle,
   etatEnClair,
@@ -305,9 +306,23 @@ const NOMMEES: Record<string, string> = {
   nbsp: " ",
 };
 
+/** Ce qu'une abréviation met en exposant : « 1er », « 2e », « nos », « Mme ». Le sens tient sans l'exposant. */
+const ABREGE =
+  /^(?:er|ers|re|res|ère|ères|e|es|ème|èmes|eme|me|mes|nd|nde|d|de|o|os|r|lle|lles)$/i;
+
+/** Un exposant, sans sa balise : « 10<sup>6</sup> » vaut 10^6, et « 106 » serait un autre nombre. */
+function exposant(contenu: string): string {
+  const nu = contenu.replace(/<[^<>]*>/g, "").trim();
+  // Une abréviation, un appel de note « (1) », ou un signe seul.
+  if (ABREGE.test(nu) || /^\(.*\)$/.test(nu) || !/[\p{L}\d]/u.test(nu))
+    return nu;
+  return /^[-+\u2212]?[\p{L}\d]+$/u.test(nu) ? `^${nu}` : `^(${nu})`;
+}
+
 /**
  * Le texte d'un article, d'après son HTML : une ligne par paragraphe, sans balise. Les entités sont
- * décodées en une passe, après les balises : `&lt;b&gt;` reste du texte.
+ * décodées en une passe, après les balises : `&lt;b&gt;` reste du texte. Une image, souvent une formule,
+ * est dite.
  */
 export function texteLisible(html: unknown): string {
   if (typeof html !== "string") return "";
@@ -315,6 +330,10 @@ export function texteLisible(html: unknown): string {
     .replace(/\s+/g, " ")
     .replace(/<(?:br|\/p|\/div|\/li|\/tr|\/h[1-6]|\/table)\b[^<>]*>/gi, "\n")
     .replace(/<\/t[dh]\b[^<>]*>/gi, " | ")
+    .replace(/<sup\b[^<>]*>(.*?)<\/sup>/gi, (_tout, contenu: string) =>
+      exposant(contenu),
+    )
+    .replace(/<img\b[^<>]*>/gi, " [image, à voir sur Légifrance] ")
     .replace(/<[^<>]*>/g, "")
     .replace(
       ENTITE,
@@ -415,8 +434,12 @@ function codesNommes({ codes }: ListeDesCodes, nom: string): Code[] {
     : codes.filter(({ titre }) => plie(sansPrecision(titre)) === cherche);
 }
 
+/** Des codes, chacun avec l'identifiant qui le désigne sans équivoque : deux titres peuvent se confondre. */
 const entreGuillemets = (codes: readonly Code[]) =>
-  codes.map(({ titre }) => `« ${titre} »`).join(", ");
+  codes.map(({ titre, cid }) => `« ${titre} » (${cid})`).join(", ");
+
+const aRedemander = (codes: readonly Code[]) =>
+  `redemander avec le text_id du bon code : ${entreGuillemets(codes)}`;
 
 /** Le code que ce nom désigne à cette date, et ses homonymes. */
 function codeNomme(
@@ -425,14 +448,16 @@ function codeNomme(
   date: Jour,
 ): { code: Code; homonymes: Code[] } | Absente {
   const codes = codesNommes(liste, nom);
+  const cherche = plie(nom);
   const [seul, ...autres] = codes;
   if (!seul) return { absente: "code-inconnu" };
   if (autres.length === 0)
-    return plie(seul.titre) === plie(nom)
+    return plie(seul.titre) === cherche
       ? { code: seul, homonymes: [] }
       : {
+          // « Code rural » : l'ancien, ou le code rural et de la pêche maritime.
           absente: "code-ambigu",
-          detail: `aucun code n'a ce titre exact, mais Légifrance a ${entreGuillemets(codes)} : redemander avec le titre exact`,
+          detail: `aucun code n'a ce titre exact ; ${aRedemander(liste.codes.filter(({ titre }) => plie(titre).startsWith(`${cherche} `)))}`,
         };
   const choix = versionPour(codes, date);
   if (
@@ -442,7 +467,7 @@ function codeNomme(
   )
     return {
       absente: "code-ambigu",
-      detail: `Légifrance a plusieurs codes de ce nom à cette date, ${entreGuillemets(codes)} : redemander avec le titre exact`,
+      detail: `Légifrance a plusieurs codes de ce nom à cette date ; ${aRedemander(codes)}`,
     };
   return {
     code: choix.version,
@@ -471,7 +496,6 @@ function referenceDArticle(numero: string | undefined, titre?: string): string {
   return mot(`${article}${texte}`) ?? article;
 }
 
-/** Un identifiant daté (`LEGITEXT…_01-10-2026`) sans sa date, pour l'adresse d'une page. */
 /**
  * L'adresse permanente de ce que l'API a rendu, d'après sa base et la nature du texte, jamais d'après la
  * forme de l'identifiant. À CONFRONTER à l'œil sur le site : il refuse les requêtes automatiques.
@@ -1113,7 +1137,7 @@ function verdictDuTexte(version: VersionDatee, lu: Objet, date: Jour): Verdict {
     if (abroge && abroge <= date)
       return {
         resultat: "pas-en-vigueur",
-        detail: `abrogé le ${enFrancais(abroge)}`,
+        detail: abrogeLe(abroge),
       };
   }
   const position = versionPour([version], date)?.position ?? "sans-date";
@@ -1293,10 +1317,18 @@ async function resoudre(
       const { code, homonymes } = nomme;
       if (cible.genre === "code") return leCode(code, codes.lueLe, date);
       const article = await articleDeCode(appel, code, cible.numero, date);
-      return "absente" in article && homonymes.length > 0
+      if (!("absente" in article)) return article;
+      if (homonymes.length > 0)
+        return {
+          absente: "introuvable",
+          detail: `cherché dans ${entreGuillemets([code])}, qui répond à ce nom à cette date ; Légifrance a aussi ${entreGuillemets(homonymes)}`,
+        };
+      // « L2121-7 I » : le motif l'admet, car « L80 I » du livre des procédures fiscales existe.
+      return / [IVX]+$/.test(cible.numero)
         ? {
             absente: "introuvable",
-            detail: `cherché dans ${entreGuillemets([code])}, qui répond à ce nom à cette date ; Légifrance a aussi ${entreGuillemets(homonymes)}`,
+            detail:
+              "si la fin du numéro est un paragraphe, redemander l'article sans elle",
           }
         : article;
     }
@@ -1410,16 +1442,26 @@ function echec(
   };
 }
 
-/** Un résultat dont la dernière ligne est la partie structurée, jamais coupée. */
+/** Un résultat dont la dernière ligne est la partie structurée, jamais coupée, et qui dit la coupe du texte. */
 function rendu(
   corps: string,
   textes: readonly TexteLu[],
   identifiers: McpCallResult["identifiers"],
 ): McpCallResult {
-  const structuree = ligneDesTextesLus(textes);
-  const fin = structuree ? `\n\n${structuree}` : "";
+  const finir = (textesRendus: readonly TexteLu[]) => {
+    const structuree = ligneDesTextesLus(textesRendus);
+    return structuree ? `\n\n${structuree}` : "";
+  };
+  const entier = finir(textes);
+  const tronque = corps.length > MAX_RESULT_CHARS - entier.length;
+  const fin = tronque
+    ? finir(
+        textes.map((texte) =>
+          texte.lecture === "lu" ? { ...texte, coupe: true as const } : texte,
+        ),
+      )
+    : entier;
   const place = MAX_RESULT_CHARS - fin.length;
-  const tronque = corps.length > place;
   return {
     text: `${tronque ? `${cutAtCodeUnits(corps, place - COUPE.length - 1)}\n${COUPE}` : corps}${fin}`,
     isError: false,
@@ -1484,7 +1526,8 @@ async function executerLecture(
         "Texte de l'article :",
         texte || "(Légifrance ne donne aucun texte pour cette version.)",
       ].join("\n"),
-      [{ lecture: "lu", ...fiche }],
+      // Sans texte rendu, rien n'a été lu.
+      [{ lecture: texte ? "lu" : "verifie", ...fiche }],
       { references: [`${fiche.reference} (${fiche.version})`] },
     );
   });

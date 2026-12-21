@@ -31,6 +31,7 @@ const LU: TexteLu = {
   resultat: "en-vigueur",
   detail: "cette version prend fin le 1er janvier 2030",
   nota: true,
+  coupe: true,
   dateDemandee: "2026-12-08",
   luLe: "2026-12-21",
 };
@@ -91,8 +92,11 @@ describe("la partie structurée", () => {
     ])
       expect(faux(champs)).toEqual([]);
     // Un champ facultatif mal écrit est retiré, pas le texte.
-    expect(faux({ fin: "plus tard", detail: 4, nota: "oui" })).toEqual([
-      (({ fin: _fin, detail: _detail, nota: _nota, ...reste }) => reste)(LU),
+    expect(
+      faux({ fin: "plus tard", detail: 4, nota: "oui", coupe: 1 }),
+    ).toEqual([
+      (({ fin: _fin, detail: _detail, nota: _nota, coupe: _coupe, ...reste }) =>
+        reste)(LU),
     ]);
   });
 

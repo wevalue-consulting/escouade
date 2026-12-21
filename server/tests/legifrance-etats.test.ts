@@ -142,7 +142,7 @@ const resultat = (
 ) => {
   const choix = versionPour([version("v", etat, debut, fin)], date);
   if (!choix) throw new Error("aucune version");
-  return verdict(choix.version, choix.position);
+  return verdict(choix.version, choix.position, "2026-12-21");
 };
 
 describe("la table des états, dans son ordre", () => {
@@ -191,6 +191,18 @@ describe("la table des états, dans son ordre", () => {
     expect(au("ABROGE_DIFF", "2030-01-01")).toEqual({
       resultat: "en-vigueur",
       detail: "cette version prend fin le 1er janvier 2030",
+    });
+    // R4451-39 du code du travail : dit modifié avant de l'être. Une date à venir n'est pas passée.
+    for (const etat of ["MODIFIE", "ABROGE"])
+      expect(resultat(etat, "2018-07-01", "2027-07-01", "2026-12-21")).toEqual({
+        resultat: "en-vigueur",
+        detail: "cette version prend fin le 1er juillet 2027",
+      });
+    expect(
+      resultat("ABROGE", "2018-07-01", "2027-07-01", "2028-01-01"),
+    ).toEqual({
+      resultat: "pas-en-vigueur",
+      detail: "abrogation le 1er juillet 2027",
     });
     expect(au("ABROGE_DIFF")).toEqual({
       resultat: "en-vigueur",
