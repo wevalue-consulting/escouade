@@ -5581,9 +5581,12 @@ Ce qu'il faut savoir :
   numéro, date absente ou contradictoire…) ; « non consolidé » pour un texte que Légifrance n'a qu'au
   Journal officiel, sans en suivre l'état ; ou « introuvable ». Dans le doute, l'application dit
   « à vérifier », jamais « en vigueur ». Un nota de Légifrance est signalé : il peut limiter la vigueur
-  d'un article à un territoire ou à une date. Une référence dont la réponse ne se lit pas, sur laquelle
-  PISTE tombe en panne, ou que le temps de l'appel (50 secondes) ne permet plus de vérifier, est dite
-  « non vérifiée », sans effacer les autres.
+  d'un article ou d'un texte à un territoire ou à une date. Celui d'un article se lit par
+  `get_article` ; celui d'un texte entier, sur le site, par son lien (#1790). Un texte consolidé
+  demandé par sa nature et son numéro, ou un code, peut en avoir un que Légifrance ne rend pas : pour
+  un texte, le redemander par son identifiant (`text_id`) le dit. Une référence dont la réponse ne se
+  lit pas, sur laquelle PISTE tombe en panne, ou que le temps de l'appel (50 secondes) ne permet plus
+  de vérifier, est dite « non vérifiée », sans effacer les autres.
 - **Comment une référence se demande.** Le nom d'un code s'écrit en entier : « CGCT » n'est pas reconnu.
   Quand Légifrance a plusieurs codes du même nom (« Code forestier », abrogé, et « Code forestier
   (nouveau) »), celui qui vaut à la date est pris ; si deux valent à la fois, comme pour le code minier,

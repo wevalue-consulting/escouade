@@ -145,7 +145,15 @@ afterAll(async () => {
 const appeler = (
   outil: string,
   args: Record<string, unknown>,
-  { store = sansServices, personne = PERSONNE } = {},
+  {
+    store = sansServices,
+    personne = PERSONNE,
+    signal,
+  }: {
+    store?: typeof sansServices;
+    personne?: string;
+    signal?: AbortSignal;
+  } = {},
 ) =>
   store.callTool({
     ref: `${APP}/${outil}`,
@@ -153,6 +161,7 @@ const appeler = (
     botId: COLLEGUE,
     actorId: personne,
     threadId: FIL,
+    ...(signal ? { signal } : {}),
   });
 
 const ARTICLE = { article_id: "LEGIARTI000032042379" };
@@ -367,6 +376,41 @@ describe("le registre (« Terminé quand » 7)", () => {
       },
     ]);
     expect(JSON.stringify(lignes)).not.toContain(FAUTE.slice(0, 20));
+  });
+
+  test("une vérification arrêtée est un échec, même quand une référence était déjà vérifiée (#1790)", async () => {
+    const arret = new AbortController();
+    let lectures = 0;
+    piste.rendre();
+    piste = pisteSimule(({ chemin }) => {
+      if (chemin === "/consult/getArticle" && ++lectures === 2) {
+        arret.abort();
+        throw new DOMException("arrêté", "AbortError");
+      }
+      return undefined;
+    });
+    const resultat = await appeler(
+      "check_references",
+      // Trois objets distincts, comme d'un appel en JSON : le magasin refuse un argument partagé.
+      { references: [{ ...ARTICLE }, { ...ARTICLE }, { ...ARTICLE }] },
+      { signal: arret.signal },
+    );
+    expect(resultat.isError).toBe(true);
+    // La première était vérifiée, la deuxième coupée ; la troisième, et tout nouvel essai, ne partent pas.
+    expect(piste.api()).toHaveLength(2);
+    expect(await registre("mcp.call_succeeded")).toEqual([]);
+    const lignes = await registre("mcp.call_failed");
+    expect(lignes).toHaveLength(1);
+    expect(lignes[0]?.payload).toMatchObject({
+      tool: "check_references",
+      failure: expect.stringContaining("L'appel a été arrêté"),
+      identifiers: {
+        references: Array.from(
+          { length: 3 },
+          () => "article LEGIARTI000032042379",
+        ),
+      },
+    });
   });
 
   test("d'une recherche, le nombre de résultats, jamais les mots", async () => {

@@ -29,7 +29,8 @@
  * compétence et la mention « Lu à la source » de l'écran la lisent.
  *
  * À CONFRONTER AU BAC D'ESSAI (#1785) : les réponses de `getArticleByCid`, la recherche combinée d'un
- * texte et d'un article, un article du seul Journal officiel, et les adresses des liens permanents.
+ * texte et d'un article, un article du seul Journal officiel, les adresses des liens permanents, et le
+ * nota d'un texte entier.
  */
 import {
   ligneDesTextesLus,
@@ -296,7 +297,7 @@ function identifiantRendu(valeur: unknown): string {
 }
 
 const ENTITE =
-  /&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|(amp|lt|gt|quot|apos|nbsp));/gi;
+  /&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|(amp|lt|gt|quot|apos|nbsp|laquo|raquo));/gi;
 const NOMMEES: Record<string, string> = {
   amp: "&",
   lt: "<",
@@ -304,6 +305,8 @@ const NOMMEES: Record<string, string> = {
   quot: '"',
   apos: "'",
   nbsp: " ",
+  laquo: "«",
+  raquo: "»",
 };
 
 /** Ce qu'une abréviation met en exposant : « 1er », « 2e », « nos », « Mme ». Le sens tient sans l'exposant. */
@@ -314,12 +317,25 @@ const ABREGE =
 const BALISE = /<[a-z/!][^<>]*>/gi;
 
 /**
+ * Un exposant et ce qu'il contient, sur une ligne ou, à défaut, sur plusieurs : un `<br/>` y est déjà
+ * devenu une fin de ligne (#1790). Sur plusieurs, il s'arrête au début d'un autre : une balise jamais
+ * fermée n'avale pas la suite.
+ */
+const EXPOSANT = /<sup\b[^<>]*>(.*?|(?:(?!<sup\b)[\s\S])*?)<\/sup>/gi;
+
+/**
  * Un exposant, sans sa balise : « 10<sup>6</sup> » vaut 10^6, et « 106 » serait un autre nombre. L'espace
- * que Légifrance met souvent dans la balise (« 1<sup>er </sup>janvier ») reste.
+ * que Légifrance met souvent dans la balise (« 1<sup>er </sup>janvier ») reste, comme une fin de ligne au
+ * bord ; à l'intérieur, une fin de ligne devient une espace.
  */
 function exposant(contenu: string): string {
-  const [, avant = "", nu = "", apres = ""] =
-    /^(\s*)(.*?)(\s*)$/.exec(contenu.replace(BALISE, "")) ?? [];
+  const sansBalise = contenu.replace(BALISE, "");
+  const dedans = sansBalise.trim();
+  if (!dedans) return sansBalise;
+  const debut = sansBalise.indexOf(dedans);
+  const avant = sansBalise.slice(0, debut);
+  const apres = sansBalise.slice(debut + dedans.length);
+  const nu = dedans.replace(/\s+/g, " ");
   // Une abréviation, un appel de note « (1) », ou un signe seul.
   const telQuel =
     ABREGE.test(nu) || /^\(.*\)$/.test(nu) || !/[\p{L}\d]/u.test(nu);
@@ -339,10 +355,9 @@ export function texteLisible(html: unknown): string {
     .replace(/\s+/g, " ")
     .replace(/<(?:br|\/p|\/div|\/li|\/tr|\/h[1-6]|\/table)\b[^<>]*>/gi, "\n")
     .replace(/<\/t[dh]\b[^<>]*>/gi, " | ")
-    .replace(/<sup\b[^<>]*>(.*?)<\/sup>/gi, (_tout, contenu: string) =>
-      exposant(contenu),
-    )
+    // Avant l'exposant, qui retire les balises de son contenu : une image y serait perdue sans le dire.
     .replace(/<img\b[^<>]*>/gi, " [image, à voir sur Légifrance] ")
+    .replace(EXPOSANT, (_tout, contenu: string) => exposant(contenu))
     .replace(BALISE, "")
     .replace(
       ENTITE,
@@ -1030,6 +1045,16 @@ function texteConsolide(
   };
 }
 
+/**
+ * Un texte entier, avec la marque du nota que sa consultation rend (#1790) : comme celui d'un article, il
+ * peut limiter une vigueur que l'état ne limite pas. La recherche et la liste des codes n'en rendent pas.
+ * À CONFRONTER AU BAC D'ESSAI : le Swagger dit `nota`, vide dans toutes les réponses enregistrées.
+ */
+function avecSonNota(trouvee: Trouvee, lu: Objet): Trouvee {
+  if (!texteLisible(lu.nota)) return trouvee;
+  return { ...trouvee, fiche: { ...trouvee.fiche, nota: true } };
+}
+
 /** Ce qui a été trouvé, dit « à vérifier » quand la date indiquée n'est pas celle du titre du texte. */
 function dateComparee(
   trouvee: Trouvee,
@@ -1074,7 +1099,7 @@ async function texteParNumero(
   const journal = await publieAuJournalOfficiel(appel, publie.cid);
   return dateComparee(
     journal
-      ? consolideAussi(trouvee, journal.lu)
+      ? consolideAussi(avecSonNota(trouvee, journal.lu), journal.lu)
       : aVerifier(trouvee, "Légifrance ne dit pas si elle consolide ce texte"),
     publie.titre,
     demande.date,
@@ -1180,16 +1205,22 @@ async function texteParIdentifiant(
     const titre = mot(lu.title);
     if (!titre) throw inattendue();
     const version = texteDatee(lu);
-    return texteConsolide(
-      version,
-      { cid: identifiantRendu(lu.cid), titre },
-      verdictDuTexte(version, lu, date),
-      date,
+    return avecSonNota(
+      texteConsolide(
+        version,
+        { cid: identifiantRendu(lu.cid), titre },
+        verdictDuTexte(version, lu, date),
+        date,
+      ),
+      lu,
     );
   }
   const publie = await publieAuJournalOfficiel(appel, id);
   if (!publie) return absentALaDate(appel, id, date);
-  return consolideAussi(textePublie(publie.texte, date), publie.lu);
+  return consolideAussi(
+    avecSonNota(textePublie(publie.texte, date), publie.lu),
+    publie.lu,
+  );
 }
 
 function leCode(code: Code, lueLe: Jour, date: Jour): Trouvee {
@@ -1433,6 +1464,16 @@ function versionEnClair(fiche: Omit<TexteLu, "lecture">): string {
   return `Base ${fiche.base}, CID ${fiche.cid}, version ${fiche.version}, ${quand}${etat}.`;
 }
 
+/**
+ * Ce que `check_references` dit d'un nota. Celui d'un article se lit par `get_article` ; celui d'un texte
+ * entier, qu'aucun outil ne rend, se lit sur le site.
+ */
+function notaEnClair({ cible }: Demande): string {
+  return cible.genre === "texte"
+    ? " Légifrance attache un nota à ce texte, qui peut en limiter la vigueur : le lire sur le site, par le lien, avant de garder la référence."
+    : " Légifrance y attache un nota, qui peut en limiter la vigueur : lire l'article avant de garder la référence.";
+}
+
 function absenceEnClair(absence: Absente): string {
   switch (absence.absente) {
     case "introuvable":
@@ -1603,6 +1644,9 @@ async function executerVerification(
         resolution = await resoudre(appel, demande);
       } catch (error) {
         if (!(error instanceof RefusLegifrance)) throw error;
+        // L'arrêt du tour (bouton Stop) ferme la lecture en cours, et se lit ici comme une panne. Ce n'en
+        // est pas une : l'appel entier est un échec, que `avecArret` dit et que le registre garde (#1790).
+        if (arret?.aborted) throw error;
         // Une réponse illisible, ou une panne, ne dit rien des autres références. Deux pannes de suite,
         // ou le temps écoulé, arrêtent l'appel : ce qui est vérifié est rendu, et le reste est dit non
         // vérifié. Tout autre refus vaut pour l'appel entier.
@@ -1634,7 +1678,7 @@ async function executerVerification(
       }
       const { fiche, autreVersion } = resolution;
       lignes.push(
-        `${debut}${fiche.reference} : ${resultatEnClair(fiche)}, au ${enFrancais(fiche.dateDemandee)}. ${versionEnClair(fiche)}${autreVersion ? ` L'identifiant demandé est celui d'une autre version (${autreVersion}).` : ""}${fiche.nota ? " Légifrance y attache un nota, qui peut en limiter la vigueur : lire l'article avant de garder la référence." : ""} <${fiche.lien}>`,
+        `${debut}${fiche.reference} : ${resultatEnClair(fiche)}, au ${enFrancais(fiche.dateDemandee)}. ${versionEnClair(fiche)}${autreVersion ? ` L'identifiant demandé est celui d'une autre version (${autreVersion}).` : ""}${fiche.nota ? notaEnClair(demande) : ""} <${fiche.lien}>`,
       );
       textes.push({ lecture: "verifie", ...fiche });
       registre.push(`${fiche.reference} (${fiche.version})`);

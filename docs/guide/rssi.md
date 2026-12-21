@@ -202,8 +202,9 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
   (une panne de Légifrance, #1785). Jamais une erreur de la base du déploiement, ni une réponse que le connecteur marque définitive (un PDF protégé, par
   exemple, même nommé « timeout.pdf »). Quand l'agent arrête le collègue IA (bouton Stop), une
   lecture n'est plus relancée : le signal du tour est lu avant chaque nouvel essai, et il abrège
-  l'attente. Le registre garde son échec. Depuis #379, le même signal coupe aussi l'appel en cours
-  chez Microsoft 365, Docs, Fichiers, Google Drive, les collections Albert, Grist, SearXNG et
+  l'attente. Le registre garde son échec, y compris pour une vérification de plusieurs références sur
+  Légifrance arrêtée en route, dont une partie était déjà vérifiée (#1790).
+  Depuis #379, le même signal coupe aussi l'appel en cours chez Microsoft 365, Docs, Fichiers, Google Drive, les collections Albert, Grist, SearXNG et
   Légifrance : un appel pas encore parti ne part pas, une lecture en cours est fermée, une écriture
   partie va à son terme (la couper ne l'annulerait pas chez le fournisseur, et l'on ne saurait plus si
   elle a eu lieu). Détail et limites : « Ce que coupe le bouton Stop » dans le

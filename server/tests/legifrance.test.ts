@@ -18,7 +18,11 @@ import {
   test,
 } from "bun:test";
 import { RESEARCH_TOOLS } from "@openbot/shared/research";
-import { type TexteLu, textesLusDuResultat } from "@openbot/shared/textes-lus";
+import {
+  type TexteLu,
+  textesLusDuFil,
+  textesLusDuResultat,
+} from "@openbot/shared/textes-lus";
 import {
   createConsultationScope,
   luEnConsultation,
@@ -1634,8 +1638,40 @@ il ne doit les admettre que si elles sont graves, précises et concordantes.
       ["m<sup>-2 </sup>si 10<sup><b>6 </b></sup>500", "m^-2 si 10^6 500"],
       ["un appel de note<sup>(1)</sup>", "un appel de note(1)"],
       ["< 10 mg et > 5 mg<br/>puis", "< 10 mg et > 5 mg\npuis"],
+      // #1790 : une fin de ligne dans l'exposant ne l'efface pas, où qu'elle soit.
+      ["10<sup>6<br/></sup>", "10^6"],
+      ["10<sup>6<br/></sup>puis", "10^6\npuis"],
+      ["10<sup><br/>6</sup> W", "10\n^6 W"],
+      ["x<sup>n<br/>+ 1</sup> y", "x^(n + 1) y"],
+      ["<p>10<sup><p>6</p></sup></p><p>puis</p>", "10^6\n\npuis"],
+      ["1<sup>er<br/></sup>avril", "1er\navril"],
+      ["a<sup><br/></sup>b", "a\nb"],
+      // Une image dans un exposant est dite aussi, sur une ligne ou plusieurs.
+      ['x<sup><img src="f.png"/></sup>', "x ^([image, à voir sur Légifrance])"],
+      [
+        'x<sup>2<br/><img src="f.png"/></sup>',
+        "x^(2 [image, à voir sur Légifrance])",
+      ],
+      // Une balise jamais fermée n'avale pas la suite, et un exposant d'exposant reste lu d'un bloc.
+      ["10<sup>6<br/>puis 1<sup>er</sup> avril", "106\npuis 1er avril"],
+      ["x<sup>a<sup>2</sup></sup>", "x^a2"],
       ["CO<sub>2</sub>", "CO2"],
       ['D = <img src="f.png"/>', "D = [image, à voir sur Légifrance]"],
+    ] as const)
+      expect(texteLisible(html)).toBe(texte);
+  });
+
+  test("les guillemets français écrits en entités se lisent (#1790)", () => {
+    for (const [html, texte] of [
+      // Le nota de D161-2-24-1 du code de la sécurité sociale les écrit ainsi.
+      [
+        "Les mots &laquo;&nbsp;dans leur r&#233;daction&nbsp;&raquo; sont supprimés.",
+        "Les mots « dans leur rédaction » sont supprimés.",
+      ],
+      ["&LAQUO; a &Raquo;", "« a »"],
+      // Décodées en une passe : ce qui était écrit en clair reste du texte.
+      ["&amp;laquo; et &lt;b&gt;", "&laquo; et <b>"],
+      ["&inconnue; et &laquo", "&inconnue; et &laquo"],
     ] as const)
       expect(texteLisible(html)).toBe(texte);
   });
@@ -1800,6 +1836,110 @@ describe("ce que rend check_references (« Terminé quand » 4)", () => {
     const sans = await verifier({ article_id: version.id });
     expect(structure(sans).map((texte) => "nota" in texte)).toEqual([false]);
     expect(sans.text).not.toContain("nota");
+  });
+
+  test("le nota d'un texte entier est signalé, avec sa phrase ; un article garde la sienne (#1790)", async () => {
+    const { article, version } = article1382();
+    const NOTA_DU_TEXTE =
+      "<p>Ces dispositions ne sont pas applicables &#224; Mayotte.</p>";
+    /** Les lectures d'un texte entier, avec ce nota ; le reste est la réponse ordinaire. */
+    const avecNota = (nota: unknown) =>
+      avecPiste(({ chemin }) =>
+        chemin === "/consult/lawDecree"
+          ? json({
+              // Un autre jour que l'identifiant de la recherche simulée : l'API date autrement la même
+              // version par la consultation et par la recherche.
+              id: "LEGITEXT000006068624_01-06-2019",
+              cid: LOI_78_17,
+              title: "Loi n° 78-17 du 6 janvier 1978 relative à l'informatique",
+              jurisState: "Vigueur",
+              jurisDate: "1978-01-07",
+              dateDebutVersion: "2026-10-01",
+              dateFinVersion: "2027-11-26",
+              nota,
+            })
+          : chemin === "/consult/getArticle"
+            ? json({
+                article: articleRendu(article, { ...version, nota: "Nota." }),
+              })
+            : undefined,
+      );
+    const PHRASE_DU_TEXTE = "Légifrance attache un nota à ce texte";
+    const PHRASE_DE_L_ARTICLE = "lire l'article avant de garder la référence";
+
+    avecNota(NOTA_DU_TEXTE);
+    const signale = await verifier(
+      { text_id: LOI_78_17 },
+      { article_id: version.id },
+    );
+    expect(structure(signale)).toMatchObject([
+      { cid: LOI_78_17, resultat: "en-vigueur", nota: true },
+      { cid: article.cid, resultat: "en-vigueur", nota: true },
+    ]);
+    const [texte = "", deLArticle = ""] = signale.text.split("\n");
+    // Un texte entier ne se lit pas par `get_article` : son nota se lit sur le site.
+    expect(texte).toContain(`${PHRASE_DU_TEXTE}, qui peut en limiter`);
+    expect(texte).toContain("le lire sur le site, par le lien,");
+    expect(texte).not.toContain(PHRASE_DE_L_ARTICLE);
+    expect(deLArticle).toContain(PHRASE_DE_L_ARTICLE);
+    expect(deLArticle).not.toContain(PHRASE_DU_TEXTE);
+    // `check_references` ne rend aucun texte, nota compris.
+    expect(signale.text).not.toContain("Mayotte");
+
+    // Sans nota, ou avec une balise vide : rien à signaler.
+    for (const vide of ["", null, undefined, "<p> </p><br/>"]) {
+      avecNota(vide);
+      const sans = await verifier({ text_id: LOI_78_17 });
+      expect(structure(sans)).toMatchObject([{ resultat: "en-vigueur" }]);
+      expect(structure(sans)[0]).not.toHaveProperty("nota");
+      expect(sans.text).not.toContain("nota");
+    }
+
+    // Par sa nature et son numéro, le texte n'est que cherché : le contrat dit que rien ne le signale.
+    avecNota(NOTA_DU_TEXTE);
+    const cherche = await verifier({
+      text_nature: "loi",
+      text_number: "78-17",
+    });
+    expect(chemins()).toEqual(["/search"]);
+    expect(structure(cherche)).toMatchObject([
+      { cid: LOI_78_17, resultat: "en-vigueur" },
+    ]);
+    expect(structure(cherche)[0]).not.toHaveProperty("nota");
+    // Le fil, lui, garde ce que la première vérification a dit du même texte à la même date.
+    const [seul, ...autres] = textesLusDuFil(
+      [signale, cherche].map(({ text }) => ({
+        nom: "mcp__legifrance__check_references",
+        resultat: markUntrusted(text, "connector result"),
+      })),
+    ).values();
+    expect(seul).toMatchObject({ cid: LOI_78_17, nota: true });
+    expect(autres.map(({ cid }) => cid)).toEqual([article.cid]);
+  });
+
+  test("le nota d'un texte du Journal officiel est signalé, par son identifiant comme par son numéro (#1790)", async () => {
+    avecPiste(({ chemin, corps }) =>
+      chemin === "/consult/jorf"
+        ? json({
+            id: `${corps.textCid}_01-01-2999`,
+            cid: corps.textCid,
+            title: "Ordonnance n° 2016-131 du 10 février 2016",
+            dateParution: Date.parse("2016-02-11T00:00:00Z"),
+            hasLoda: false,
+            nota: "Voir l'article 9.",
+          })
+        : undefined,
+    );
+    for (const demande of [
+      { text_id: ORDONNANCE_2016_131 },
+      { text_nature: "ordonnance", text_number: "2016-131" },
+    ]) {
+      const resultat = await verifier(demande);
+      expect(structure(resultat)).toMatchObject([
+        { base: "JORF", resultat: "non-consolide", nota: true },
+      ]);
+      expect(resultat.text).toContain("Légifrance attache un nota à ce texte");
+    }
   });
 
   test("une panne sur une référence n'efface pas les autres ; deux de suite arrêtent l'appel", async () => {
@@ -2390,6 +2530,58 @@ describe("les refus et le plafond (« Terminé quand » 6)", () => {
       });
       expect(piste.requetes).toHaveLength(parties);
     }
+  });
+
+  describe("une vérification arrêtée avec son tour (#1790)", () => {
+    const reference = { article_id: "LEGIARTI000032042379" };
+    /** Trois références, et l'arrêt du tour à cette lecture, coupée ou déjà rendue. */
+    const arreterALa = (rang: number, coupee: boolean) => {
+      const arret = new AbortController();
+      let lectures = 0;
+      avecPiste(({ chemin }) => {
+        if (chemin === "/consult/getArticle" && ++lectures === rang) {
+          arret.abort();
+          if (coupee) throw new DOMException("arrêté", "AbortError");
+        }
+        return undefined;
+      });
+      return callTool(
+        { url: "builtin://legifrance", signal: arret.signal },
+        "check_references",
+        { references: [reference, reference, reference] },
+      );
+    };
+
+    test.each([2, 3])(
+      "à la lecture n° %i : un échec, qui dit l'arrêt, même avec une référence déjà vérifiée",
+      async (rang) => {
+        const resultat = await arreterALa(rang, true);
+        expect(resultat.text).toContain("L'appel a été arrêté");
+        expect(resultat.text).not.toContain("Légifrance ne répond pas");
+        expect(resultat).toMatchObject({
+          isError: true,
+          definitive: true,
+          // Le registre garde ce qui était demandé, comme pour un article.
+          identifiers: {
+            references: Array.from(
+              { length: 3 },
+              () => "article LEGIARTI000032042379",
+            ),
+          },
+        });
+        expect(chemins()).toEqual([
+          "jeton",
+          ...Array.from({ length: rang }, () => "/consult/getArticle"),
+        ]);
+      },
+    );
+
+    test("après la dernière réponse : la vérification est complète, et rendue", async () => {
+      const resultat = await arreterALa(3, false);
+      expect(resultat.isError).toBe(false);
+      expect(structure(resultat)).toHaveLength(3);
+      expect(resultat.text).not.toContain("non vérifiée");
+    });
   });
 
   test("un outil inconnu, même hérité d'un objet, n'envoie rien", async () => {
