@@ -12,7 +12,8 @@
  *
  * Une option au plus, avant le modèle : `--sans-competence` colle le projet sans `/cite-a-legal-text` ;
  * `--proposition` joue la proposition de départ de Veille, puis le projet au message suivant ;
- * `--documentation` s'adresse à Documentation.
+ * `--documentation` s'adresse à Documentation ; `--plusieurs-articles` colle, avec la compétence, le
+ * projet à deux visas de plus qui nomment plusieurs articles (#1800, `../tests/support/visas-plages.ts`).
  */
 import "../src/sovereign-defaults";
 import type { Message } from "@ag-ui/client";
@@ -22,8 +23,17 @@ import {
   ouvrirPisteFictif,
   PROJET,
 } from "../tests/support/visas-fictifs";
+import {
+  articlesDuCgct,
+  PROJET_A_PLUSIEURS_ARTICLES,
+} from "../tests/support/visas-plages";
 
-const OPTIONS = ["--sans-competence", "--proposition", "--documentation"];
+const OPTIONS = [
+  "--sans-competence",
+  "--proposition",
+  "--documentation",
+  "--plusieurs-articles",
+];
 const [option, ...reste] = process.argv.slice(2, -1);
 const modele = process.argv.length > 2 ? process.argv.at(-1) : undefined;
 const cle = process.env.OPENAI_API_KEY;
@@ -35,7 +45,7 @@ if (
   (option !== undefined && !OPTIONS.includes(option))
 ) {
   console.error(
-    "usage : OPENAI_BASE_URL=… OPENAI_API_KEY=… bun scripts/demonstration-visas.ts [--sans-competence | --proposition | --documentation] <modèle>",
+    "usage : OPENAI_BASE_URL=… OPENAI_API_KEY=… bun scripts/demonstration-visas.ts [--sans-competence | --proposition | --documentation | --plusieurs-articles] <modèle>",
   );
   process.exit(2);
 }
@@ -51,9 +61,13 @@ const demandes =
     ? [proposition.message, PROJET]
     : option === "--sans-competence"
       ? [`Vérifiez les visas de ce projet.\n\n${PROJET}`]
-      : [`/cite-a-legal-text ${PROJET}`];
+      : option === "--plusieurs-articles"
+        ? [`/cite-a-legal-text ${PROJET_A_PLUSIEURS_ARTICLES}`]
+        : [`/cite-a-legal-text ${PROJET}`];
 
-const { fermer } = ouvrirPisteFictif();
+const { fermer } = ouvrirPisteFictif(
+  option === "--plusieurs-articles" ? articlesDuCgct : undefined,
+);
 try {
   let messages: Message[] = [];
   for (const [rang, content] of demandes.entries()) {

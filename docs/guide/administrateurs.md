@@ -5662,7 +5662,11 @@ Ce qu'il faut savoir :
   référence est dite « à vérifier ». Un article dont le numéro a une autre forme (« CO 38 » du règlement
   de sécurité des établissements recevant du public, « Tableau n° 39 » des maladies professionnelles,
   « Annexe à l'article R122-2 ») se demande par son identifiant, que donne `search_texts` ; par son
-  numéro, tout l'appel est refusé, et la réponse dit laquelle des références est en cause.
+  numéro, tout l'appel est refusé, et la réponse dit laquelle des références est en cause. Un champ
+  ne porte qu'un article : « L. 2121-1 et suivants » ou « L. 2121-29 et L. 2241-1 » font aussi refuser
+  tout l'appel, sans rien envoyer, et le refus dit au collègue IA de demander chaque article nommé à
+  part, et de dire que ceux qu'une plage ou « et suivants » couvre sans les nommer ne sont pas vérifiés
+  (#1800).
 - **Ce qui part**, du serveur d'Escouade vers les deux adresses de PISTE écrites dans le code : pour le
   jeton, l'identifiant et le secret ; pour une lecture ou une vérification, un identifiant, un numéro,
   la nature d'un texte, le titre d'un code tel que Légifrance l'écrit, une date ; pour une recherche,

@@ -679,6 +679,104 @@ describe("ce qui part (« Terminé quand » 3)", () => {
     expect(piste.requetes).toEqual([]);
   });
 
+  /*
+   * Escouade (#1800) : « Vu les articles L. 2121-1 et suivants » est une forme courante de visa. Le champ
+   * ne porte qu'un numéro : la forme reste refusée, sans rien envoyer, mais le refus dit quoi faire.
+   */
+  const UN_SEUL =
+    "article ne porte qu'un numéro : demander chaque article nommé à part, avec le même code ou le même texte.";
+  const NON_NOMMES =
+    "Ceux qu'une plage (« à ») ou « et suivants » couvre sans les nommer ne sont ni lus ni vérifiés : le dire dans la réponse.";
+  test.each<[string, "liste" | "partielle"]>([
+    ["L. 2121-1 et suivants", "partielle"],
+    ["articles L. 2121-1 et suivants", "partielle"],
+    ["art. L. 2121-1 et s.", "partielle"],
+    ["L2121-1 et suiv.", "partielle"],
+    ["L. 2121-1 ET SUIVANTS", "partielle"],
+    ["L2121-1 à L2121-3", "partielle"],
+    ["L. 2121-1 à 2121-3", "partielle"],
+    ["L. 2121-1 au L. 2121-3", "partielle"],
+    ["L. 2121-29, L. 2121-7 et suivants", "partielle"],
+    // Comme un visa finit : un point, un point-virgule ; « et ss. », « et seq. ».
+    ["L. 2121-1 et suivants.", "partielle"],
+    ["L. 2121-1 et suivants ;", "partielle"],
+    ["L. 2121-1 et ss.", "partielle"],
+    ["L. 2121-1 et seq.", "partielle"],
+    ["L. 2121-29 et L. 2121-7.", "liste"],
+    ["L. 2121-29, L. 2121-7", "liste"],
+    ["L. 2121-29 et L. 2121-7", "liste"],
+    ["les articles L. 2121-29 ; L. 2121-7 et L. 2241-1", "liste"],
+    ["7 bis et 8", "liste"],
+  ])(
+    "« %s » : plusieurs articles dans un champ, refusés sans requête, avec la marche à suivre (#1800)",
+    async (article, sorte) => {
+      for (const [resultat, debut] of [
+        [await lire({ code: "Code civil", article }), ""],
+        [
+          await verifier(
+            { code: "Code civil", article: "1382" },
+            { code: "Code civil", article },
+          ),
+          "Référence 2 : ",
+        ],
+      ] as const) {
+        expect(resultat).toMatchObject({
+          isError: true,
+          definitive: true,
+          identifiers: { refus: "forme" },
+        });
+        expect(resultat.text).toStartWith(`${debut}${UN_SEUL}`);
+        expect(resultat.text.includes(NON_NOMMES)).toBe(sorte === "partielle");
+        expect(resultat.text).toEndWith("Rien n'est parti vers Légifrance.");
+        // Le refus nomme le champ, jamais la valeur.
+        expect(resultat.text).not.toMatch(/2121|2241|bis/);
+        expect(resultat.text).not.toContain("article_id");
+      }
+      expect(piste.requetes).toEqual([]);
+    },
+  );
+
+  // Ce qui marchait déjà garde sa phrase : un seul numéro passe, une autre forme renvoie à article_id.
+  test.each([
+    "Mme Martin a droit à quoi",
+    "L. 2121-1 et Martin",
+    "Martin et Dupont",
+    "L. 2121-1, le dossier",
+    "Tableau n° 39",
+    "CO 38",
+    "138 2",
+    "et suivants",
+    "L. 2121-1 à",
+    // Une annexe se demande par article_id : jamais lue comme une plage qui mènerait à l'article.
+    "Annexe à R122-2",
+    "Annexe I à R. 122-2",
+    "Annexe II-4 et suivants",
+    "unique et suivants",
+  ])(
+    "« %s » n'est pas une suite d'articles : la phrase de tout refus, qui renvoie à article_id",
+    async (article) => {
+      const resultat = await verifier({ code: "Code civil", article });
+      expect(resultat.text).toStartWith(
+        "Référence 1 : article n'a pas la forme attendue (un numéro d'article, comme L2121-7 ou 7 bis ; un numéro d'une autre forme se demande par article_id",
+      );
+      expect(resultat.text).not.toContain(UN_SEUL);
+      expect(piste.requetes).toEqual([]);
+    },
+  );
+
+  test("chaque article nommé, demandé à part, part seul dans sa recherche (#1800)", async () => {
+    await verifier(
+      { code: "Code civil", article: "L. 2121-29" },
+      { code: "Code civil", article: "L. 2121-7" },
+    );
+    expect(
+      piste
+        .api()
+        .filter(({ chemin }) => chemin === "/search")
+        .map(({ brut }) => brut.match(/"valeur":"([^"]+)"/)?.[1]),
+    ).toEqual(["L2121-29", "L2121-7"]);
+  });
+
   test("un nom de code hors de la liste ne part pas, et n'est pas gardé au registre", async () => {
     const resultat = await lire({
       code: "Code de Mme Martin",

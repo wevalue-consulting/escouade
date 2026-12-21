@@ -200,13 +200,70 @@ export function articlesDeCeNumero<A extends { num?: unknown }>(
       };
 }
 
+/** Un numéro d'article seul, tel que le champ `article` l'admet. */
+const unNumero = (numero: string) =>
+  numero.length <= NUMERO_MAX && NUMERO_D_ARTICLE.test(numero);
+
+/**
+ * Escouade (#1800) : PLUSIEURS ARTICLES DANS LE CHAMP D'UN SEUL, comme un visa les écrit : « articles
+ * L. 2121-1 et suivants », « L. 2121-1 à L. 2121-3 », « L. 2121-29, L. 2121-7 ». Ces formes restent
+ * refusées, sans rien envoyer ; elles ne sont lues que pour dire quoi faire à la place. Chaque morceau
+ * doit être un numéro d'article : « Mme Martin a droit à quoi » garde la phrase de tout refus. Une annexe
+ * ou un article nommé ne compte pas : « Annexe à R. 122-2 » se demande par `article_id`, et non par l'article
+ * R. 122-2.
+ *
+ * `partielle` : une plage ou « et suivants » couvre des articles qu'elle ne nomme pas, et qu'aucune
+ * référence ne vérifiera.
+ */
+const ARTICLES_DEVANT = /^(?:les )?(?:articles?|arts?\.?) ?/i;
+const PONCTUATION_FINALE = / ?[.;,]+$/;
+const ET_SUIVANTS = / et (?:suivants|suiv|s|ss|seq|sq)$/i;
+/** Un numéro fait de chiffres (« L2121-7 », « R*123-4 », « 7 bis »), pas une annexe ni un article nommé. */
+const NUMERO_CHIFFRE = /^(?:LO|[A-Z])?\*{0,2}\d/;
+const ENTRE_DEUX_ARTICLES = /,|;| et | à | au /i;
+const PLAGE = / à | au /i;
+
+function plusieursArticles(brut: string): "liste" | "partielle" | undefined {
+  const ecrit = typographie(brut)
+    .trim()
+    .replace(ARTICLES_DEVANT, "")
+    .replace(PONCTUATION_FINALE, "");
+  const fin = ecrit.search(ET_SUIVANTS);
+  const nommes = fin < 0 ? ecrit : ecrit.slice(0, fin);
+  const morceaux = nommes.split(ENTRE_DEUX_ARTICLES);
+  if (
+    (fin < 0 && morceaux.length < 2) ||
+    !morceaux.every((morceau) => {
+      const numero = numeroNormalise(morceau.trim());
+      return unNumero(numero) && NUMERO_CHIFFRE.test(numero);
+    })
+  )
+    return undefined;
+  return fin >= 0 || PLAGE.test(nommes) ? "partielle" : "liste";
+}
+
+const PLUSIEURS: Record<"liste" | "partielle", string> = {
+  liste:
+    "article ne porte qu'un numéro : demander chaque article nommé à part, avec le même code ou le même texte. Rien n'est parti vers Légifrance.",
+  partielle:
+    "article ne porte qu'un numéro : demander chaque article nommé à part, avec le même code ou le même texte. Ceux qu'une plage (« à ») ou « et suivants » couvre sans les nommer ne sont ni lus ni vérifiés : le dire dans la réponse. Rien n'est parti vers Légifrance.",
+};
+
+/** Le refus d'un numéro : la marche à suivre pour plusieurs articles, la forme attendue sinon. */
+function refusDuNumero(brut: string): RefusLegifrance {
+  const plusieurs = plusieursArticles(brut);
+  return plusieurs
+    ? new RefusLegifrance("forme", PLUSIEURS[plusieurs])
+    : refus(
+        "article",
+        "un numéro d'article, comme L2121-7 ou 7 bis ; un numéro d'une autre forme se demande par article_id, trouvé avec search_texts",
+      );
+}
+
 function numeroDArticle(brut: string): string {
   const numero = numeroNormalise(brut);
   if (numero.length > NUMERO_MAX || !NUMERO_D_ARTICLE.test(numero))
-    throw refus(
-      "article",
-      "un numéro d'article, comme L2121-7 ou 7 bis ; un numéro d'une autre forme se demande par article_id, trouvé avec search_texts",
-    );
+    throw refusDuNumero(brut);
   return numero;
 }
 

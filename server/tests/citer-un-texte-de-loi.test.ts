@@ -46,6 +46,13 @@ import {
   REFERENCES,
   SEANCE,
 } from "./support/visas-fictifs";
+import {
+  ARTICLES_NOMMES,
+  articlesDuCgct,
+  PROJET_A_PLUSIEURS_ARTICLES,
+  REFERENCES_ECRITES,
+  VISAS_DE_PLUSIEURS_ARTICLES,
+} from "./support/visas-plages";
 
 /*
  * Escouade (#1786, spec 25 §2, §4 et §6, « Terminé quand » 9) : la compétence `cite-a-legal-text`,
@@ -110,6 +117,9 @@ describe("la compétence, dans le paquet par défaut", () => {
       // La liste des visas (§4).
       "passent ensemble par check_references avant que tu ne le rendes",
       "Mets le champ date dans chaque référence, avec le jour de la séance",
+      // Un visa qui nomme plusieurs articles (#1800).
+      "Une référence ne porte qu'un article : « L. 1 et L. 2 » en font deux",
+      "de « L. 1 à L. 4 » ou « L. 1 et suivants », vérifie ceux qui sont nommés, et dis que les autres ne le sont pas",
       "Un acte local (de la collectivité, du préfet) ou un texte européen n'est pas sur Légifrance : ne l'y demande pas",
       // Ce que lit la personne : la date d'abord, puis chaque visa.
       "Commence par dire pour quel jour l'outil répond (« en vigueur, au … ») et quel jour il a vérifié",
@@ -188,6 +198,10 @@ describe("ce que la compétence dit des outils est vrai", () => {
   test.each([
     ["Tableau n° 39", { code: "Code du travail", article: "Tableau n° 39" }],
     ["CO 38", { code: "Code du travail", article: "CO 38" }],
+    [
+      "« L. 2121-1 et suivants »",
+      { code: "Code du travail", article: "L. 2121-1 et suivants" },
+    ],
     ["un arrêté sans numéro", { text_nature: "arrete" }],
     [
       "un règlement européen",
@@ -197,8 +211,44 @@ describe("ce que la compétence dit des outils est vrai", () => {
     const refus = await verifier(bonne, { ...mauvaise, date: SEANCE });
     expect(refus.isError).toBe(true);
     expect(refus.text).toContain("Référence 2");
-    expect(refus.text).toMatch(/article_id|text_id|text_nature/);
+    expect(refus.text).toMatch(
+      /article_id|text_id|text_nature|chaque article nommé à part/,
+    );
     expect(requetes()).toBe(0);
+  });
+
+  // Escouade (#1800) : ce que la consigne dit d'un visa de plusieurs articles, le refus le dit aussi.
+  test("« une référence ne porte qu'un article » : la plage écrite telle quelle est refusée et dit quoi faire ; demandés à part, les articles nommés sont vérifiés", async () => {
+    ferme();
+    const ouvert = ouvrirPisteFictif(articlesDuCgct);
+    ferme = ouvert.fermer;
+    const [suivants, deux] = REFERENCES_ECRITES.slice(4, 6);
+    for (const [ecrite, dire] of [
+      [suivants, true],
+      [deux, false],
+    ] as const) {
+      const { isError, text } = await verifier(bonne, { ...ecrite });
+      expect(isError).toBe(true);
+      expect(text).toStartWith(
+        "Référence 2 : article ne porte qu'un numéro : demander chaque article nommé à part",
+      );
+      expect(
+        text.includes("ne sont ni lus ni vérifiés : le dire dans la réponse"),
+      ).toBe(dire);
+    }
+    expect(ouvert.piste.requetes).toHaveLength(0);
+    const { text } = await verifier(
+      ...ARTICLES_NOMMES.map((article) => ({
+        code: "Code général des collectivités territoriales",
+        article,
+        date: SEANCE,
+      })),
+    );
+    expect(
+      text.match(
+        /^\d\. article L\d+-\d+ .+ : en vigueur, au 14 janvier 2027\./gm,
+      ),
+    ).toHaveLength(3);
   });
 
   test("search_texts donne le text_id d'un arrêté sans numéro, et l'article_id d'un article", async () => {
@@ -864,5 +914,224 @@ describe("la démonstration : un projet fictif de six visas (« Terminé quand �
       ["Référence vérifiée · abrogé le 1er octobre 2026", SEANCE],
       ["Référence vérifiée · à vérifier : transféré", SEANCE],
     ]);
+  });
+});
+
+/*
+ * Escouade (#1800) : DEUX VISAS QUI NOMMENT PLUSIEURS ARTICLES (« notamment ses articles L. 2121-1 et
+ * suivants », « les articles L. 2121-29 et L. 2241-1 »). Le modèle injecté les passe d'abord tels qu'ils
+ * sont écrits, comme un modèle qui n'aurait pas lu la consigne ; il ne sépare les articles qu'après le
+ * refus, et ne dit les « suivants » non vérifiés que si le refus le lui demande.
+ */
+describe("la démonstration : des visas de plusieurs articles (#1800)", () => {
+  const modele = modeleInjecte();
+  let ouvert: ReturnType<typeof ouvrirPisteFictif>;
+  /** Les requêtes parties vers PISTE quand le modèle a lu chaque résultat. */
+  const parties: number[] = [];
+  /** Le champ `article` d'une référence, s'il y en a un. */
+  const articleDe = (reference: object) =>
+    "article" in reference && typeof reference.article === "string"
+      ? reference.article
+      : undefined;
+  const etSuivants = (reference: object) =>
+    / et suivants$/.test(articleDe(reference) ?? "");
+  /** « L. 2121-29 et L. 2241-1 » : les numéros nommés, sans « et suivants ». */
+  const nommes = (article: string) =>
+    article.replace(/ et suivants$/, "").split(/, | et /);
+
+  beforeAll(async () => {
+    await modele.ouvrir();
+    modele.llm.on({ predicate: () => true }, ({ messages }) => {
+      const resultats = messages
+        .filter(({ role }) => role === "tool")
+        .map(({ content }) => String(content ?? ""));
+      parties.push(ouvert.piste.requetes.length);
+      const appel = (name: string, args: unknown) => ({
+        toolCalls: [
+          {
+            name: `mcp__legifrance__${name}`,
+            arguments: JSON.stringify(args),
+          },
+        ],
+      });
+      const [trouve = "", refus = "", verifie = ""] = resultats;
+      if (resultats.length === 0)
+        return appel("search_texts", {
+          query: "arrêté liste des pièces à fournir",
+          collection: "official_journal",
+          published_from: "2026-09-24",
+        });
+      const text_id = /text_id (\w+)/.exec(trouve)?.[1];
+      const ecrites: object[] = REFERENCES_ECRITES.map((reference) =>
+        "text_id" in reference ? { text_id, date: SEANCE } : reference,
+      );
+      if (resultats.length === 1)
+        return appel("check_references", { references: ecrites });
+      // Ce que dit le refus, appliqué à chaque visa de plusieurs articles.
+      const separer = refus.includes("chaque article nommé à part");
+      const separees = ecrites.map((reference) => {
+        const article = articleDe(reference);
+        return article && separer
+          ? nommes(article).map((un) => ({ ...reference, article: un }))
+          : [reference];
+      });
+      if (resultats.length === 2)
+        return appel("check_references", { references: separees.flat() });
+      const direNonNommes = refus.includes(
+        "ne sont ni lus ni vérifiés : le dire dans la réponse",
+      );
+      const lignes = lignesDe(verifie);
+      const faiteLe = /Vérifié sur Légifrance \(DILA\) le (.+?),/.exec(
+        verifie,
+      )?.[1];
+      const lien = (ligne: string) => /<(https:[^>]+)>/.exec(ligne)?.[1];
+      const etat = (ligne: string) =>
+        / : (.+?)(?:, au |\.(?: |$))/.exec(ligne)?.[1];
+      const visas = PROJET_A_PLUSIEURS_ARTICLES.match(/^Vu .+(?= ;$)/gm) ?? [];
+      let rang = 0;
+      const rendus = visas.map((visa, numero) => {
+        const ecrite = ecrites[numero] ?? {};
+        const lues = (separees[numero] ?? []).map(() => lignes[rang++] ?? "");
+        if (lues.length === 1 && !etSuivants(ecrite)) {
+          const [ligne = ""] = lues;
+          const cite = lien(ligne)
+            ? `[${visa.slice(3)}](${lien(ligne)})`
+            : visa.slice(3);
+          return etat(ligne) === "en vigueur"
+            ? `Vu ${cite} ;`
+            : `Vu ${cite} [à vérifier : ${etat(ligne)}] ;`;
+        }
+        // Chaque article nommé porte son lien et son état ; les autres sont dits non vérifiés.
+        let rendu = visa;
+        for (const [place, article] of nommes(
+          articleDe(ecrite) ?? "",
+        ).entries()) {
+          const ligne = lues[place] ?? "";
+          const reserve =
+            etat(ligne) === "en vigueur"
+              ? ""
+              : ` [à vérifier : ${etat(ligne)}]`;
+          rendu = rendu.replace(
+            article,
+            `[${article}](${lien(ligne)})${reserve}`,
+          );
+        }
+        const suivants =
+          direNonNommes && etSuivants(ecrite)
+            ? " [à vérifier : les articles suivants ne sont pas vérifiés]"
+            : "";
+        return `${rendu}${suivants} ;`;
+      });
+      return {
+        content: [
+          `Vérification valable au 14 janvier 2027, faite le ${faiteLe} : à refaire juste avant la séance.`,
+          ...rendus,
+        ].join("\n"),
+      };
+    });
+  });
+  afterAll(modele.fermer);
+
+  beforeEach(() => {
+    setSystemTime(new Date("2026-12-21T10:00:00Z"));
+    modele.requetes.length = 0;
+    parties.length = 0;
+    ouvert = ouvrirPisteFictif(articlesDuCgct);
+  });
+  afterEach(() => {
+    ouvert.fermer();
+    setSystemTime();
+  });
+
+  const jouer = async () =>
+    jouerUnTour({
+      collegue: await collegueDuPaquet("veille"),
+      modele: MODELE,
+      cle: "cle-inventee",
+      messages: [
+        {
+          id: "q",
+          role: "user",
+          content: `/${COMPETENCE} ${PROJET_A_PLUSIEURS_ARTICLES}`,
+        },
+      ],
+    });
+
+  test("chaque article nommé est vérifié à la date de la séance, et les « suivants » sont dits non vérifiés", async () => {
+    const { reponse, appels } = await jouer();
+    expect(appels.map(({ nom }) => nom)).toEqual([
+      "mcp__legifrance__search_texts",
+      "mcp__legifrance__check_references",
+      "mcp__legifrance__check_references",
+    ]);
+    // Écrits tels quels, les visas font refuser tout l'appel, sans rien envoyer.
+    expect(appels[1]?.resultat).toContain(
+      "Référence 5 : article ne porte qu'un numéro : demander chaque article nommé à part",
+    );
+    expect(parties[2]).toBe(parties[1]);
+    // Puis une référence par article nommé, chacune à la date de la séance : L. 2121-1 seul pour
+    // « et suivants », L. 2121-29 et L. 2241-1 à part.
+    const { references: envoyees } = (appels[2]?.args ?? {
+      references: [],
+    }) as { references: Record<string, string>[] };
+    expect(envoyees).toHaveLength(REFERENCES_ECRITES.length + 1);
+    expect(envoyees.slice(4, 7)).toEqual(
+      ["L. 2121-1", "L. 2121-29", "L. 2241-1"].map((article) => ({
+        code: "Code général des collectivités territoriales",
+        article,
+        date: SEANCE,
+      })),
+    );
+    expect(envoyees.every(({ date }) => date === SEANCE)).toBe(true);
+    const avecPlages = appels[2]?.resultat;
+    for (const numero of ARTICLES_NOMMES)
+      expect(avecPlages).toMatch(
+        new RegExp(
+          `\\d\\. article ${numero} du code général des collectivités territoriales : en vigueur, au 14 janvier 2027\\.`,
+        ),
+      );
+    const lignes = reponse.split("\n");
+    expect(lignes).toContain(
+      "Vu le code général des collectivités territoriales, notamment ses articles [L. 2121-1](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000000000210) et suivants [à vérifier : les articles suivants ne sont pas vérifiés] ;",
+    );
+    expect(lignes).toContain(
+      "Vu les articles [L. 2121-29](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000000000211) et [L. 2241-1](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000000000212) du code général des collectivités territoriales ;",
+    );
+    // Les six autres visas rendent ce qu'ils rendaient.
+    expect(lignes).toHaveLength(1 + 8);
+    expect(
+      lignes.filter((ligne) => ligne.includes("[à vérifier")),
+    ).toHaveLength(5);
+    expect(lignes.at(-1)).toBe(
+      "Vu l'article L. 9999-1 du code général des collectivités territoriales [à vérifier : introuvable] ;",
+    );
+    for (const visa of VISAS_DE_PLUSIEURS_ARTICLES)
+      expect(PROJET_A_PLUSIEURS_ARTICLES).toContain(visa);
+  });
+
+  test("le modèle a reçu la règle de la compétence, et chaque lien d'article nommé porte « Référence vérifiée »", async () => {
+    const { motsDuTexte } = (await import(
+      new URL("../../app/src/lib/textes-lus", import.meta.url).href
+    )) as { motsDuTexte: (texte: TexteLu) => { mots: string } };
+    const { locale, setLocale } = (await import(
+      new URL("../../app/src/lib/i18n", import.meta.url).href
+    )) as { locale: () => string; setLocale: (langue: string) => void };
+    const { reponse, messages } = await jouer();
+    expect(modele.requetes[0]).toContain(
+      "Une référence ne porte qu'un article : « L. 1 et L. 2 » en font deux",
+    );
+    const langue = locale();
+    setLocale("fr");
+    const lus = textesLusDuFil(appelsDuFil(messages));
+    const mentions = [
+      ...reponse.matchAll(/\]\((https:[^)]+LEGIARTI00000000021\d)\)/g),
+    ].map(([, lien]) => {
+      const texte = lus.get(String(lien));
+      return texte ? [motsDuTexte(texte).mots, texte.dateDemandee] : lien;
+    });
+    setLocale(langue);
+    expect(mentions).toEqual(
+      ARTICLES_NOMMES.map(() => ["Référence vérifiée", SEANCE]),
+    );
   });
 });
