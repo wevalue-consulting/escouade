@@ -414,6 +414,76 @@ test("a step with a form submits it from the frame's primary, with Back beside i
   expect(view.getByRole("heading", { name: "Three" })).toBeTruthy();
 });
 
+/** One plain step, then one with a form, then a plain one: the primary changes kind twice. */
+const withForm = (submitted: string[]): OnboardingStep[] => [
+  plain("one", "One"),
+  {
+    ...plain("two", "Two"),
+    intro: () => (
+      <StepIntro
+        after={
+          <form
+            id="two-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              submitted.push("two");
+            }}
+          />
+        }
+      />
+    ),
+    primaryForm: "two-form",
+  },
+  plain("three", "Three"),
+];
+
+/*
+ * Escouade (#1814) : le navigateur envoie le formulaire du bouton tel qu'il est à la fin du clic. Un
+ * bouton gardé d'une étape à l'autre y arrive en `submit`, et envoie le formulaire de l'étape qui
+ * vient d'apparaître. happy-dom ne joue pas cet ordre : `accueil-etape-nom-navigateur.test.tsx` le
+ * vérifie dans Chromium. Ici, la structure qui l'empêche.
+ */
+test("the button somebody pressed never becomes the one that submits the next step's form", async () => {
+  const submitted: string[] = [];
+  const view = draw({ steps: withForm(submitted) });
+  const pressed = primary(view);
+
+  fireEvent.click(pressed);
+  const heading = await view.findByRole("heading", { name: "Two" });
+  await waitFor(() => expect(document.activeElement).toBe(heading));
+
+  expect(primary(view)).not.toBe(pressed);
+  expect(pressed.isConnected).toBe(false);
+  expect(pressed.type).toBe("button");
+  expect(pressed.hasAttribute("form")).toBe(false);
+  expect(primary(view).type).toBe("submit");
+  expect(submitted).toEqual([]);
+});
+
+test("the second click of a double click neither submits nor moves on; a click of its own does", async () => {
+  const submitted: string[] = [];
+  const view = draw({ steps: withForm(submitted) });
+
+  fireEvent.click(primary(view), { detail: 1 });
+  await view.findByRole("heading", { name: "Two" });
+  fireEvent.click(primary(view), { detail: 2 });
+  expect(submitted).toEqual([]);
+  fireEvent.click(primary(view), { detail: 1 });
+  expect(submitted).toEqual(["two"]);
+  cleanup();
+
+  const plainSteps = draw();
+  fireEvent.click(primary(plainSteps), { detail: 1 });
+  await plainSteps.findByRole("heading", { name: "Two" });
+  fireEvent.click(primary(plainSteps), { detail: 2 });
+  await settleReactWork();
+  expect(plainSteps.queryByRole("heading", { name: "Three" })).toBeNull();
+  fireEvent.click(primary(plainSteps), { detail: 1 });
+  expect(
+    await plainSteps.findByRole("heading", { name: "Three" }),
+  ).toBeTruthy();
+});
+
 test("held by its caller, it asks to move and draws whatever step it is handed", async () => {
   const asked: Array<[string, string]> = [];
   const view = render(
