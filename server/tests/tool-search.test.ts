@@ -514,6 +514,56 @@ describe("a narrowed run", () => {
       await llm.restore();
     }
   });
+
+  // Escouade (#1797) : la première passe n'y est pour rien, et peut même ne pas répondre à temps.
+  test("is shown the tool of the skill the person picked with `/`, whatever pass one says", async () => {
+    for (const choose of [
+      async () => '{"skills":["shop-settings"]}',
+      async () => '{"skills":[]}',
+      async () => {
+        throw new Error("too slow");
+      },
+    ])
+      for (const { content, shown } of [
+        { content: "/orders what came in today?", shown: true },
+        { content: "what came in today? see /orders", shown: false },
+      ]) {
+        const llm = await provider("responses", (mock) =>
+          mock.onMessage(/./, { content: "Checking." }),
+        );
+        try {
+          await events(
+            await assistant(
+              await heldTools(),
+              { provider: "openai", defaultModel: "gpt-6.1-terra" },
+              {
+                selection: {
+                  loadSkills: async () => [
+                    {
+                      slug: "orders",
+                      title: "Orders",
+                      summary: "Answer questions about orders.",
+                      tools: ["composio-shopify/SHOPIFY_LIST_ORDERS"],
+                    },
+                    {
+                      slug: "shop-settings",
+                      title: "Shop settings",
+                      summary: "Read the shop's settings.",
+                      tools: [],
+                    },
+                  ],
+                  choose,
+                },
+              },
+            ),
+            input([{ ...asked, content } as Message]),
+          );
+          expect(llm.names(0).includes(ORDERS)).toBe(shown);
+        } finally {
+          await llm.restore();
+        }
+      }
+  });
 });
 
 describe("search_tools", () => {
