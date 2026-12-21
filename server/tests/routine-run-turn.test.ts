@@ -10,6 +10,7 @@ import {
 } from "@openbot/shared/approval-outcomes";
 import { personMessageText } from "@openbot/shared/person-messages";
 import { PERSON_TIME_ZONE_PROP } from "@openbot/shared/person-time-zone";
+import { ligneDesTextesLus, type TexteLu } from "@openbot/shared/textes-lus";
 import {
   HeadlessToolSuspension,
   OPENBOT_WAITING_METADATA,
@@ -314,6 +315,78 @@ describe("a routine's headless turn", () => {
     const { run } = harness({ history: THREE_ROWS });
 
     expect(await run()).toEqual({ replyText: "Three things happened." });
+  });
+
+  test("Escouade (#1787) : rend les versions de Légifrance que la réponse cite, lues à ce tour ou avant", async () => {
+    const texte = (id: string): TexteLu => ({
+      lecture: "lu",
+      lien: `https://www.legifrance.gouv.fr/codes/article_lc/${id}`,
+      reference: `article ${id}`,
+      base: "LEGI",
+      cid: id,
+      version: id,
+      resultat: "en-vigueur",
+      dateDemandee: "2026-12-21",
+      luLe: "2026-12-21",
+    });
+    const avant = texte("LEGIARTI000000000001");
+    const pendant = texte("LEGIARTI000000000002");
+    const nonCite = texte("LEGIARTI000000000003");
+    const resultat = (textes: TexteLu[]) =>
+      JSON.stringify(
+        `<untrusted_data source="connector result">\nUn article.\n\n${ligneDesTextesLus(textes)}\n</untrusted_data>`,
+      );
+    const LIRE = "mcp__legifrance__get_article";
+    const { run } = harness({
+      history: [
+        { id: "m1", role: "user", content: "Que dit l'article 1 ?" },
+        {
+          id: "m2",
+          role: "assistant",
+          toolCalls: [{ id: "c1", name: LIRE, args: "{}" }],
+        },
+        {
+          id: "m3",
+          role: "tool",
+          toolCallId: "c1",
+          content: resultat([avant]),
+        },
+        { id: "m4", role: "assistant", content: "Ceci." },
+      ],
+      drive: ({ agent, observer }) => {
+        agent.messages = [
+          ...agent.messages,
+          {
+            id: "a1",
+            role: "assistant",
+            toolCalls: [
+              {
+                id: "c2",
+                type: "function",
+                function: { name: LIRE, arguments: "{}" },
+              },
+            ],
+          },
+          {
+            id: "t2",
+            role: "tool",
+            toolCallId: "c2",
+            content: resultat([pendant, nonCite]),
+          },
+          {
+            id: "a2",
+            role: "assistant",
+            content: `Selon [l'un](${avant.lien}) et [l'autre](${pendant.lien}).`,
+          },
+        ] as typeof agent.messages;
+        observer.complete();
+      },
+    });
+
+    expect(await run()).toEqual({
+      replyText: `Selon [l'un](${avant.lien}) et [l'autre](${pendant.lien}).`,
+      textes: [avant, pendant],
+    });
   });
 
   test("seeds the thread's history and the turn onto the agent", async () => {

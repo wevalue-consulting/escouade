@@ -1,3 +1,4 @@
+import type { TexteLu } from "@openbot/shared/textes-lus";
 import {
   type Mutation,
   mutationOptions,
@@ -32,6 +33,8 @@ export type GroupMessage = {
   answeredBy?: string;
   /** A Team Bot asking the person whose turn it was to use their own account. */
   consent?: { botId: string; serverId: string };
+  /** Escouade (#1787) : les versions de Légifrance que cette réponse cite, lues ou vérifiées. */
+  textes?: TexteLu[];
 };
 export type GroupPerson = {
   userId: string;

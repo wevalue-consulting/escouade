@@ -113,9 +113,9 @@ function ResultAssistantMessage(props: CopilotChatAssistantMessageProps) {
           .some((message) => message.role === "user"),
       ));
   /*
-   * #874 : ce que l'application « Données ouvertes » a rendu dans ce fil. Recalculé à chaque rendu
-   * (le SDK rend le même tableau, modifié en place) ; la même carte tant que les sources sont les
-   * mêmes, pour ne pas redessiner la réponse.
+   * #874, #1787 : ce que « Données ouvertes » et « Légifrance » ont rendu dans ce fil. Recalculé à
+   * chaque rendu (le SDK rend le même tableau, modifié en place) ; la même carte tant que les sources
+   * sont les mêmes, pour ne pas redessiner la réponse.
    */
   const sourcesRef = useRef<{
     key: string;

@@ -27,7 +27,11 @@ import {
   personMessageText,
 } from "@openbot/shared/person-messages";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
-import { isTurnStopped, type TurnRunner } from "@openbot/toolkit/run-turn";
+import {
+  isTurnStopped,
+  type TurnReply,
+  type TurnRunner,
+} from "@openbot/toolkit/run-turn";
 import { and, asc, desc, eq, isNull, min, sql } from "drizzle-orm";
 import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
@@ -771,6 +775,16 @@ function chainFrom(
   };
 }
 
+/**
+ * Escouade (#1787, spec 25 §3) : les versions de Légifrance que la réponse cite, gardées avec sa ligne
+ * pour la mention « Lu à la source » de l'écran. Rendues seulement avec une réponse montrée (`list`).
+ */
+function textesDeLaReponse({
+  textes,
+}: Pick<TurnReply, "textes">): Pick<TurnReply, "textes"> {
+  return textes ? { textes } : {};
+}
+
 /** A run id the platform lock accepts, derived from the durable row so a retry reuses it. */
 function runIdFor(rowId: string): string {
   const hex = createHash("sha256").update(rowId).digest("hex");
@@ -1244,6 +1258,7 @@ export function createGroupConversations(deps: {
         await deps.store.finish(id, "", "waiting", {
           ...gate.details,
           ...chainOf(turn),
+          ...textesDeLaReponse(result),
         });
         return;
       }
@@ -1251,7 +1266,15 @@ export function createGroupConversations(deps: {
         await deps.store.finish(id, memberLine(gate), "failed");
         return;
       }
-      if (!(await deps.store.finish(id, result.replyText, "completed"))) return;
+      if (
+        !(await deps.store.finish(
+          id,
+          result.replyText,
+          "completed",
+          textesDeLaReponse(result),
+        ))
+      )
+        return;
       saved = true;
       savedReply = result.replyText;
       await deps.activity?.(turn, agentId, result.replyText, `group:${id}`);
@@ -1379,7 +1402,7 @@ export function createGroupConversations(deps: {
      */
     async continueWaiting(
       approvalId: string,
-      run: () => Promise<{ replyText: string }>,
+      run: () => Promise<Pick<TurnReply, "replyText" | "textes">>,
       onDeadline?: (rowId: string) => void,
     ): Promise<{ replyText: string }> {
       const row = await deps.store.waitingFor(approvalId);
@@ -1442,7 +1465,14 @@ export function createGroupConversations(deps: {
       }
       try {
         const outcome = await run();
-        if (!(await deps.store.finish(row.id, outcome.replyText, "completed")))
+        if (
+          !(await deps.store.finish(
+            row.id,
+            outcome.replyText,
+            "completed",
+            textesDeLaReponse(outcome),
+          ))
+        )
           return { replyText: "" };
         const turn: GroupTurn = {
           ownerUserId: row.ownerUserId,
@@ -1597,6 +1627,10 @@ export function createGroupConversations(deps: {
             : {}),
           ...(details.consent && typeof details.consent === "object"
             ? { consent: details.consent }
+            : {}),
+          // Escouade (#1787) : jamais avec une réponse retenue, refusée ou en cours.
+          ...(message.status === "completed" && Array.isArray(details.textes)
+            ? { textes: details.textes }
             : {}),
           ...(message.status === "waiting"
             ? {
