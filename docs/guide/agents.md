@@ -3390,8 +3390,8 @@ projet de délibération au 15 janvier 2027. »
   pas l'état ; « introuvable » : Légifrance n'a pas cette référence. Seul « en vigueur » permet de
   garder un visa sans le relire, et encore : s'il signale un nota, lisez l'article, car le nota peut en
   limiter la vigueur à un territoire ou à une date. Le nota d'un texte entier (une loi, un décret) ne se
-  lit que sur le site, par le lien. Celui d'un code n'est pas lu, et la vérification le dit. « Non
-  vérifiée » : redemandez-la.
+  lit que sur le site, par le lien. Celui d'un code entier n'est pas lu, et la vérification le dit.
+  « Non vérifiée » : redemandez-la.
 - **Vérifier les visas d'un projet** (#1786). Avec Veille ou Documentation, commencez votre message par
   `/cite-a-legal-text` (**Citer un texte de loi**), puis collez ou joignez le projet dans ce même
   message, avec la date de la séance. Le collègue IA vérifie les visas ensemble à cette date, garde tels
@@ -3403,9 +3403,9 @@ projet de délibération au 15 janvier 2027. »
     dit pas, redemandez la vérification ;
   - **refaites-la juste avant la séance** : elle dit ce que Légifrance sait le jour où elle est faite, et
     un texte peut être modifié ou abrogé d'ici là ;
-  - ouvrez le lien d'un code gardé : Escouade n'en lit pas le nota. Celui d'une loi, d'une ordonnance,
-    d'un décret ou d'un arrêté est signalé quand Légifrance le rend, même si le texte est demandé par
-    son numéro (#1794) ;
+  - ouvrez le lien de chaque texte entier gardé. Le nota d'une loi, d'une ordonnance, d'un décret ou d'un
+    arrêté est signalé quand Légifrance le rend, même si le texte est demandé par son numéro (#1794),
+    mais ce signal reste à confirmer sur la vraie Légifrance. Celui d'un code n'est jamais lu ;
   - une délibération de votre collectivité, un arrêté du préfet ou un règlement européen n'est pas sur
     Légifrance : il n'est pas vérifié, sans être faux pour autant ;
   - pour « les articles L. X et suivants », nommez chaque article à vérifier (#1800).
@@ -3444,8 +3444,12 @@ collègue IA, dans un sujet comme dans une conversation de groupe.
 - **Le détail** s'ouvre au survol, au clavier ou au toucher, et un lecteur d'écran le lit : la référence
   telle que Légifrance la nomme, les dates de la version, le jour de la lecture. L'état vaut pour la
   date demandée : quand elle n'est pas le jour de la lecture, le détail la donne.
-- **« Nota à lire » ne s'affiche jamais pour un code.** Escouade n'en lit pas le nota : il peut en avoir
-  un, ouvrez le lien.
+- **Lu pour un jour, vérifié pour un autre** : la réserve l'emporte (#1796). Un article lu aujourd'hui,
+  puis vérifié au jour d'une séance où il ne valait pas encore, porte « Lu à la source · pas encore en
+  vigueur, première version le 1er janvier 2020 ». Si le jour que donne le détail n'est pas celui de votre
+  acte, demandez au collègue IA de lire et de vérifier l'article à la bonne date.
+- **« Nota à lire » ne s'affiche jamais pour un code entier.** Escouade n'en lit pas le nota : il peut en
+  avoir un, ouvrez le lien.
 - **La mention ne compare que l'adresse du lien.** Si la phrase nomme l'article L2121-8 avec le lien de
   l'article L2121-7, le lien porte « Lu à la source », et le détail nomme L2121-7. Elle ne compare pas
   non plus la date écrite dans la phrase. Le même article sous une autre adresse, d'une autre version par

@@ -15,7 +15,7 @@ function dansUnFormulaire(target: EventTarget | null): boolean {
   return (
     target instanceof Element &&
     target.closest(
-      'form, button, select, [role="switch"], [role="checkbox"], [role="combobox"], [role="radio"], [role="slider"], [role="spinbutton"], [role="listbox"]',
+      'form, button, input, select, [role="switch"], [role="checkbox"], [role="combobox"], [role="radio"], [role="slider"], [role="spinbutton"], [role="listbox"]',
     ) !== null
   );
 }

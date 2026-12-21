@@ -1076,21 +1076,23 @@ function dateComparee(
     : trouvee;
 }
 
-/** Les refus qui tiennent au texte demandé : le relire donnerait la même réponse. */
-const TEXTE_ILLISIBLE: ReadonlySet<CodeDeRefus> = new Set([
-  "reponse-inattendue",
-  "reponse-trop-longue",
-]);
+/** Au-delà, les textes suivants du même appel ne sont plus consultés : chaque panne peut durer 12 s. */
+const CONSULTATIONS_EN_PANNE_MAX = 2;
 
 /**
  * Un texte que la recherche dit en vigueur, avec ce que sa consultation ajoute (#1794) : son nota. Sans
- * elle, « en vigueur » se lisait « sans nota ». Si elle dit autre chose, ou annonce une fin, c'est elle qui
- * est rendue ; sinon, la fiche reste celle de la recherche, dont les dates sont celles du texte entier.
- * Une consultation illisible laisse le nota inconnu : « à vérifier ». Une panne, le délai, le plafond ou un
- * Stop sont dits par l'appelant, comme pour toute requête.
+ * elle, « en vigueur » se lisait « sans nota ». Si elle donne un autre état, ou un état qui annonce une fin
+ * (vigueur avec terme), c'est elle qui est rendue. Sinon la fiche reste celle de la recherche, dont les
+ * dates sont celles du texte entier : la fin d'une version « Vigueur », qu'un article modifié plus tard
+ * suffit à donner, n'y est pas dite.
+ *
+ * UNE CONSULTATION QUI ÉCHOUE laisse le nota inconnu : « à vérifier », sans perdre ce que la recherche a dit
+ * et sans compter dans les deux pannes de suite qui arrêtent l'appel. Un quota, le plafond, un accès refusé
+ * ou un Stop valent pour l'appel entier, comme pour toute requête.
  *
  * L'identifiant envoyé est celui que la recherche vient de rendre (`LEGITEXT…`), comme dans les
- * consultations enregistrées ; aucune ne montre le CID d'une loi (`JORFTEXT…`).
+ * consultations enregistrées ; aucune ne montre le CID d'une loi (`JORFTEXT…`), ni une date à venir. Les
+ * deux sont À CONFRONTER AU BAC D'ESSAI.
  */
 async function consulter(
   appel: Appel,
@@ -1098,19 +1100,22 @@ async function consulter(
   date: Jour,
 ): Promise<Trouvee> {
   const { version, cid } = cherche.fiche;
-  try {
-    const lu = await lireTexteConsolide(appel, sansDate(version), date);
-    if (lu?.cid === cid) {
-      const consulte = texteConsulte(lu, date);
-      const { resultat, detail } = consulte.fiche;
-      return resultat === "en-vigueur" && !detail
-        ? avecSonNota(cherche, lu)
-        : consulte;
+  if (appel.consultationsEnPanne < CONSULTATIONS_EN_PANNE_MAX)
+    try {
+      const lu = await lireTexteConsolide(appel, sansDate(version), date);
+      if (lu?.cid === cid) {
+        const consulte = texteConsulte(lu, date);
+        const { resultat, detail } = consulte.fiche;
+        return resultat === "en-vigueur" && !detail
+          ? avecSonNota(cherche, lu)
+          : consulte;
+      }
+    } catch (error) {
+      if (!(error instanceof RefusLegifrance)) throw error;
+      if (appel.arret?.aborted) throw error;
+      if (!PROPRES_A_UNE_REFERENCE.has(error.code)) throw error;
+      if (error.passager) appel.consultationsEnPanne += 1;
     }
-  } catch (error) {
-    if (!(error instanceof RefusLegifrance) || !TEXTE_ILLISIBLE.has(error.code))
-      throw error;
-  }
   return aVerifier(cherche, "en vigueur, mais son nota n'a pas pu être lu");
 }
 

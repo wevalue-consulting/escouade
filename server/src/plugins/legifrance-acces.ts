@@ -148,6 +148,8 @@ export type Appel = {
   readonly limite: number;
   /** Ce qu'il peut encore envoyer. */
   reste: number;
+  /** Les consultations d'un texte trouvé qu'une panne a coupées (`consulter`, `./legifrance.ts`). */
+  consultationsEnPanne: number;
 };
 
 /**
@@ -176,6 +178,7 @@ export async function ouvrirAppel<T>(
     arret,
     limite: maintenant + DELAI_APPEL_MS,
     reste: cout,
+    consultationsEnPanne: 0,
   };
   try {
     return await travail(appel);

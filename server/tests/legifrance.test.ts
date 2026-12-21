@@ -1938,6 +1938,9 @@ describe("ce que rend check_references (« Terminé quand » 4)", () => {
         chemin === "/consult/lawDecree" ? repondre() : undefined,
       );
 
+    const consultations = () =>
+      chemins().filter((chemin) => chemin === "/consult/lawDecree");
+
     test("son nota est signalé, au prix d'une seule requête de plus", async () => {
       avecConsultation(() => json(consultation({ nota: NOTA })));
       const resultat = await verifier({ ...LOI, date: "2027-01-14" });
@@ -1945,6 +1948,15 @@ describe("ce que rend check_references (« Terminé quand » 4)", () => {
         { cid: LOI_78_17, resultat: "en-vigueur", nota: true },
       ]);
       expect(resultat.text).toContain(PHRASE);
+      // Ce que lit l'écran : le nota de la loi, que rien d'autre n'a signalé.
+      expect([
+        ...textesLusDuFil([
+          {
+            nom: "mcp__legifrance__check_references",
+            resultat: markUntrusted(resultat.text, "connector result"),
+          },
+        ]).values(),
+      ]).toMatchObject([{ cid: LOI_78_17, nota: true }]);
       // `check_references` ne rend aucun texte, nota compris.
       expect(resultat.text).not.toContain("Mayotte");
       expect(chemins()).toEqual(["jeton", "/search", "/consult/lawDecree"]);
@@ -2046,20 +2058,49 @@ describe("ce que rend check_references (« Terminé quand » 4)", () => {
       },
     );
 
-    test("une panne pendant la consultation : la loi est « non vérifiée », comme pour toute requête", async () => {
+    test("des consultations en panne n'effacent rien : chaque loi est « à vérifier », et deux pannes suffisent", async () => {
       avecConsultation(() => json({}, 503));
-      const resultat = await verifier(LOI, {
-        article_id: "LEGIARTI000032042379",
+      const article = { article_id: "LEGIARTI000032042379" };
+      const resultat = await verifier(LOI, LOI, LOI, article, article);
+      expect(resultat.isError).toBe(false);
+      expect(structure(resultat).map((texte) => texte.resultat)).toEqual([
+        "a-verifier",
+        "a-verifier",
+        "a-verifier",
+        "en-vigueur",
+        "en-vigueur",
+      ]);
+      expect(resultat.text).not.toContain("non vérifiée");
+      expect(consultations()).toHaveLength(2);
+      // L'appel suivant consulte de nouveau.
+      await verifier(LOI);
+      expect(consultations()).toHaveLength(3);
+    });
+
+    test("des consultations illisibles ne sont pas des pannes : les suivantes partent encore", async () => {
+      avecConsultation(() => json({ executionTime: 1 }));
+      await verifier(LOI, LOI, LOI);
+      expect(consultations()).toHaveLength(3);
+    });
+
+    test("le temps de l'appel écoulé pendant une consultation : la loi est « à vérifier », le reste non vérifié", async () => {
+      avecConsultation(() => {
+        setSystemTime(new Date(AUJOURD_HUI.getTime() + 51_000));
+        throw new DOMException("délai", "TimeoutError");
       });
+      const resultat = await verifier(LOI, LOI);
+      expect(structure(resultat)).toMatchObject([{ resultat: "a-verifier" }]);
       expect(resultat.text).toContain(
-        "1. loi n° 78-17 : non vérifiée. Légifrance ne répond pas",
+        "2. loi n° 78-17 : non vérifiée. Légifrance a mis trop de temps à répondre",
       );
-      expect(structure(resultat)).toHaveLength(1);
-      // Seule, elle est relancée par le magasin.
+    });
+
+    test("un quota atteint pendant la consultation refuse l'appel entier, comme pour toute requête", async () => {
+      avecConsultation(() => json({}, 429));
       expect(await verifier(LOI)).toMatchObject({
         isError: true,
-        transient: true,
-        identifiers: { refus: "indisponible" },
+        definitive: true,
+        identifiers: { refus: "quota" },
       });
     });
 

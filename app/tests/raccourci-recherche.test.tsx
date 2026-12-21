@@ -207,7 +207,8 @@ function renderApp(start = "/", accueil = { enCours: false }) {
     /*
      * Un champ des réglages, qu'on n'a pas encore enregistré, et les contrôles de son formulaire.
      * Puis des contrôles hors de tout `<form>`, comme l'éditeur de limite de l'administration des
-     * points de suivi : un bouton, et un interrupteur ou une case qui ne sont pas des `<button>`.
+     * points de suivi : un bouton, écrit `<button>` ou `<input>`, et un interrupteur ou une case qui ne
+     * sont pas des `<button>`.
      */
     component: () => (
       <>
@@ -228,6 +229,7 @@ function renderApp(start = "/", accueil = { enCours: false }) {
             Daily limit
           </span>
           <button type="button">Apply</button>
+          <input type="button" value="Preview" />
         </div>
       </>
     ),
@@ -364,6 +366,7 @@ describe("le raccourci de la recherche, sur un grand écran (#1449)", () => {
       await app.view.findByRole("button", { name: "Save" }),
       app.view.getByRole("switch", { name: "Notifications" }),
       app.view.getByRole("button", { name: "Apply" }),
+      app.view.getByRole("button", { name: "Preview" }),
       app.view.getByRole("switch", { name: "Weekly digest" }),
       app.view.getByRole("checkbox", { name: "Daily limit" }),
     ]) {

@@ -165,6 +165,137 @@ describe("ce qu'un fil a lu", () => {
     });
   });
 
+  /** L2121-7 en 2026, en vigueur sans rien à redire, puis au jour d'une séance où il ne valait pas. */
+  const EN_VIGUEUR: TexteLu = {
+    lecture: "lu",
+    lien: "https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006390091",
+    reference:
+      "article L2121-7 du code général des collectivités territoriales",
+    base: "LEGI",
+    cid: "LEGIARTI000006390088",
+    version: "LEGIARTI000006390091",
+    debut: "2020-01-01",
+    etat: "VIGUEUR",
+    resultat: "en-vigueur",
+    dateDemandee: "2026-12-21",
+    luLe: "2026-12-21",
+  };
+  const PAS_ENCORE: TexteLu = {
+    ...EN_VIGUEUR,
+    resultat: "pas-en-vigueur",
+    detail: "pas encore en vigueur, première version le 1er janvier 2020",
+    dateDemandee: "2019-06-01",
+  };
+  const verifie = (texte: TexteLu): TexteLu => ({
+    ...texte,
+    lecture: "verifie",
+  });
+  /** Ce qu'il reste du même lien, après ces réponses, dans cet ordre. */
+  const apres = (...textes: TexteLu[]) =>
+    textesLusDuFil(
+      textes.map((texte) => ({
+        nom: texte.lecture === "lu" ? lire : verifier,
+        resultat: resultat(texte),
+      })),
+    ).get(EN_VIGUEUR.lien);
+
+  test("la réserve d'une vérification à une autre date se voit, et la version reste lue (#1796)", () => {
+    // Lu aujourd'hui, puis vérifié au jour de la séance ; ou l'inverse, la date oubliée à la lecture.
+    expect(apres(EN_VIGUEUR, verifie(PAS_ENCORE))).toEqual(PAS_ENCORE);
+    expect(apres(verifie(PAS_ENCORE), EN_VIGUEUR)).toEqual(PAS_ENCORE);
+    // Le jour de la lecture reste le sien, quand la vérification est d'un autre jour.
+    expect(
+      apres(EN_VIGUEUR, verifie({ ...PAS_ENCORE, luLe: "2027-01-05" })),
+    ).toEqual(PAS_ENCORE);
+  });
+
+  test("la réserve d'une lecture reste, même si une vérification à une autre date n'a rien à redire (#1796)", () => {
+    expect(apres(PAS_ENCORE, verifie(EN_VIGUEUR))).toEqual(PAS_ENCORE);
+    expect(apres(verifie(EN_VIGUEUR), PAS_ENCORE)).toEqual(PAS_ENCORE);
+  });
+
+  test("deux réserves : la plus forte, et celle de la vérification à force égale (#1796)", () => {
+    const PREND_FIN: TexteLu = {
+      ...EN_VIGUEUR,
+      fin: "2028-01-01",
+      etat: "ABROGE_DIFF",
+      detail: "cette version prend fin le 1er janvier 2028",
+    };
+    // Une fin que le serveur n'a pas commentée est une réserve aussi : l'écran la dit.
+    const FIN_SANS_MOT: TexteLu = { ...EN_VIGUEUR, fin: "2028-01-01" };
+    // Et une fin annoncée sans date, que seul `detail` dit.
+    const FIN_SANS_DATE: TexteLu = {
+      ...EN_VIGUEUR,
+      etat: "ABROGE_DIFF",
+      detail: "cette version prendra fin, sans date fixée",
+    };
+    const ABROGE: TexteLu = {
+      ...PREND_FIN,
+      etat: "ABROGE",
+      resultat: "pas-en-vigueur",
+      detail: "abrogation le 1er janvier 2028",
+      dateDemandee: "2028-02-01",
+    };
+    // « À vérifier » et « non consolidé » pèsent autant que « pas en vigueur ».
+    const A_VERIFIER: TexteLu = {
+      ...PREND_FIN,
+      etat: "MODIFIE",
+      resultat: "a-verifier",
+      detail: "dernière version connue jusqu'au 1er janvier 2028",
+      dateDemandee: "2028-02-01",
+    };
+    const NON_CONSOLIDE: TexteLu = {
+      ...EN_VIGUEUR,
+      base: "JORF",
+      resultat: "non-consolide",
+    };
+    for (const [lu, verification, attendu] of [
+      [PREND_FIN, ABROGE, ABROGE],
+      [ABROGE, PREND_FIN, ABROGE],
+      [PAS_ENCORE, ABROGE, ABROGE],
+      [EN_VIGUEUR, PREND_FIN, PREND_FIN],
+      [PREND_FIN, EN_VIGUEUR, PREND_FIN],
+      [FIN_SANS_MOT, EN_VIGUEUR, FIN_SANS_MOT],
+      [EN_VIGUEUR, FIN_SANS_MOT, FIN_SANS_MOT],
+      [FIN_SANS_DATE, EN_VIGUEUR, FIN_SANS_DATE],
+      [A_VERIFIER, PREND_FIN, A_VERIFIER],
+      [PREND_FIN, NON_CONSOLIDE, NON_CONSOLIDE],
+    ] as const) {
+      expect(apres(lu, verifie(verification))).toEqual(attendu);
+      expect(apres(verifie(verification), lu)).toEqual(attendu);
+    }
+  });
+
+  test("sans réserve ni d'un côté ni de l'autre, la date de la vérification (#1796)", () => {
+    const SEANCE = { ...EN_VIGUEUR, dateDemandee: "2027-01-14" };
+    expect(apres(EN_VIGUEUR, verifie(SEANCE))).toEqual(SEANCE);
+    expect(apres(verifie(SEANCE), EN_VIGUEUR)).toEqual(SEANCE);
+  });
+
+  test("une réserve se lève en redemandant la version au même outil, à la date qui compte (#1796)", () => {
+    expect(apres(PAS_ENCORE, EN_VIGUEUR)).toEqual(EN_VIGUEUR);
+    expect(apres(verifie(PAS_ENCORE), verifie(EN_VIGUEUR))).toEqual(
+      verifie(EN_VIGUEUR),
+    );
+    expect(apres(EN_VIGUEUR, verifie(PAS_ENCORE), verifie(EN_VIGUEUR))).toEqual(
+      EN_VIGUEUR,
+    );
+  });
+
+  test("le nota déjà vu et la lecture coupée restent, quel que soit l'état retenu (#1796)", () => {
+    const LONG: TexteLu = { ...EN_VIGUEUR, nota: true, coupe: true };
+    const attendu: TexteLu = { ...PAS_ENCORE, nota: true, coupe: true };
+    expect(apres(LONG, verifie(PAS_ENCORE))).toEqual(attendu);
+    expect(apres(verifie(PAS_ENCORE), LONG)).toEqual(attendu);
+    // Vu par la vérification seule, il reste aussi quand c'est l'état de la lecture qui est retenu.
+    expect(apres(verifie({ ...EN_VIGUEUR, nota: true }), PAS_ENCORE)).toEqual({
+      ...PAS_ENCORE,
+      nota: true,
+    });
+    // Aucun des deux ne naît de la réunion.
+    expect(apres(EN_VIGUEUR, verifie(EN_VIGUEUR))).toEqual(EN_VIGUEUR);
+  });
+
   test("ni la recherche, ni un autre serveur, ni une lecture qui ne correspond pas à son outil", () => {
     expect(
       textesLusDuFil([
