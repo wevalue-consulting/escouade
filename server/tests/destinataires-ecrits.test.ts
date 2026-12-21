@@ -19,6 +19,7 @@ import {
   ATTACHED_FILE,
   GROUP_TRANSCRIPT,
   OUTSIDE_CONTENT_INHERITED,
+  outsideContentAsks,
 } from "../src/approvals/outside-content";
 import { decideAction } from "../src/approvals/policy";
 import type {
@@ -540,24 +541,58 @@ describe("la carte qui demande porte la phrase, et rien d'autre ne change", () =
     expect(await decideAction({ ...base, candidate, messages })).toEqual(sans);
   });
 
-  test("après les sites que nomme la lecture d'un contenu tiers, la phrase vient en dernier", () => {
-    const outcome: ApprovalPolicyOutcome = {
-      behaviour: "ask",
-      source: "safety",
-      kind: "sending",
-      reason: "Sending asks first.",
-      reasonId: "kind_asks_first",
-      reasonMore: "Cette action porte une adresse vers exemple.net.",
+  describe("#1806 : l'adresse que la personne n'a pas écrite se lit avant les sites et le contenu tiers", () => {
+    const phrase = `Adresse ${LUE}, que vous n'avez pas écrite : ${TIERS}.`;
+    const body = "Le compte rendu : https://docs.exemple.net/copil";
+    /** Ce que la carte dit du contenu tiers et du site, seul : la même action, sans adresse à nommer. */
+    const sitesDe = (candidate: ApprovalCandidate) => {
+      const sites = outsideContentAsks({ candidate, messages })?.reason ?? "";
+      expect(sites).toContain("Ce collègue IA a lu un contenu tiers");
+      expect(sites).toContain("docs.exemple.net");
+      return sites;
     };
-    expect(
-      nommerDestinataires(outcome, {
-        candidate: envoi({ to: [TIERS] }),
-        messages: lu(`Contact : ${TIERS}`),
-      }),
-    ).toEqual({
-      ...outcome,
-      reason: `Sending asks first. Adresse ${LUE}, que vous n'avez pas écrite : ${TIERS}.`,
-      reasonMore: `Cette action porte une adresse vers exemple.net. Adresse ${LUE}, que vous n'avez pas écrite : ${TIERS}.`,
+
+    test("l'envoi, dont la raison n'a pas d'identifiant : raison de l'outil, adresse, sites", async () => {
+      const candidate = envoi({ to: [BOB], cc: [TIERS], body });
+      const outcome = await decideAction({ ...base, candidate, messages });
+      expect(outcome.reasonId).toBeUndefined();
+      expect(outcome.reasonMore).toBeUndefined();
+      expect(outcome.reason).toBe(
+        `${MESSAGERIE_ENVOI_RAISON} ${phrase} ${sitesDe(candidate)}`,
+      );
+    });
+
+    test("un brouillon qui parle d'un remboursement, dont la raison a son identifiant : la même place dans `reason` et dans `reasonMore`", async () => {
+      const candidate = envoi(
+        { to: [BOB, TIERS], body: `Remboursement. ${body}` },
+        "microsoft-365/create_draft",
+      );
+      const outcome = await decideAction({ ...base, candidate, messages });
+      const suite = `${phrase} ${sitesDe(candidate)}`;
+      expect(outcome).toMatchObject({
+        behaviour: "ask",
+        reasonId: "kind_asks_every_time",
+        reason: `Paying, buying or moving money asks you every time. ${suite}`,
+        reasonMore: suite,
+      });
+    });
+
+    test("le brouillon que seul le lien fait demander : l'adresse d'abord", async () => {
+      const candidate = envoi({ to: [TIERS], body }, "messagerie/create_draft");
+      const outcome = await decideAction({ ...base, candidate, messages });
+      expect(outcome).toMatchObject({
+        behaviour: "ask",
+        reason: `${phrase} ${sitesDe(candidate)}`,
+      });
+      expect(outcome.reasonMore).toBeUndefined();
+    });
+
+    test("toutes les adresses écrites par la personne : les sites suivent la raison, comme avant", async () => {
+      const candidate = envoi({ to: [BOB], body });
+      const outcome = await decideAction({ ...base, candidate, messages });
+      expect(outcome.reason).toBe(
+        `${MESSAGERIE_ENVOI_RAISON} ${sitesDe(candidate)}`,
+      );
     });
   });
 

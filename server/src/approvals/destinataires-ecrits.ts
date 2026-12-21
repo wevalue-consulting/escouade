@@ -10,6 +10,7 @@ import {
   ATTACHED_FILE,
   GROUP_TRANSCRIPT,
   OUTSIDE_CONTENT_INHERITED,
+  outsideContentAsks,
 } from "./outside-content";
 import type { AuditInitiator } from "../audit";
 import type { ApprovalCandidate, ApprovalPolicyOutcome } from "./types";
@@ -310,11 +311,16 @@ export function phraseDesDestinataires(
  * `reasonMore` quand la raison a son identifiant : la carte française écrit la phrase de l'identifiant
  * puis `reasonMore` (`app/src/lib/i18n/approval-reasons.ts`), comme pour les sites que nomme
  * `naming` (./policy.ts). Toute autre décision passe telle quelle.
+ *
+ * #1806 : la phrase passe avant celles du contenu tiers et des sites (`outsideContentAsks`). Derrière
+ * elles, l'adresse qu'un courriel reçu avait fait ajouter se lisait en dernier. L'envoi de la messagerie
+ * n'a pas d'identifiant : les sites sont alors déjà dans `reason`. Leur texte, recalculé sur la même
+ * action et la même conversation, s'y retrouve à la fin.
  */
 export function nommerDestinataires(
   outcome: ApprovalPolicyOutcome,
   input: {
-    candidate: Pick<ApprovalCandidate, "toolRef" | "args">;
+    candidate: ApprovalCandidate;
     messages?: readonly Message[] | undefined;
     initiator?: AuditInitiator | undefined;
   },
@@ -323,15 +329,17 @@ export function nommerDestinataires(
   const origines = origineDesDestinataires(input);
   const phrase = origines && phraseDesDestinataires(origines);
   if (!phrase) return outcome;
+  const sites = outsideContentAsks(input)?.reason;
+  const avec = (texte: string | undefined): string => {
+    const [avant, apres] =
+      sites && texte?.endsWith(sites)
+        ? [texte.slice(0, -sites.length).trimEnd(), sites]
+        : [texte, undefined];
+    return [avant, phrase, apres].filter(Boolean).join(" ");
+  };
   return {
     ...outcome,
-    reason: `${outcome.reason} ${phrase}`,
-    ...(outcome.reasonId
-      ? {
-          reasonMore: outcome.reasonMore
-            ? `${outcome.reasonMore} ${phrase}`
-            : phrase,
-        }
-      : {}),
+    reason: avec(outcome.reason),
+    ...(outcome.reasonId ? { reasonMore: avec(outcome.reasonMore) } : {}),
   };
 }

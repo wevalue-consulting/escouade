@@ -2100,8 +2100,9 @@ export function stricterSetting(
  * aucune réponse durable de la personne ne compte.
  *
  * Escouade (#1491) : une carte qui demande, quelle que soit la couche, nomme les destinataires d'un
- * courriel que la personne n'a pas écrits (`nommerDestinataires`, ./destinataires-ecrits.ts). Rien
- * d'autre ne change : ni la décision, ni les réponses offertes, ni l'empreinte de l'action.
+ * courriel que la personne n'a pas écrits (`nommerDestinataires`, ./destinataires-ecrits.ts), avant
+ * les sites que `naming` ajoute (#1806). Rien d'autre ne change : ni la décision, ni les réponses
+ * offertes, ni l'empreinte de l'action.
  */
 export async function decideAction(
   input: Parameters<typeof decideLayers>[0],

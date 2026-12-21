@@ -2685,9 +2685,16 @@ la carte les montre (`to`, puis `cc`). Rien pour une réponse Outlook (`replyToM
 qu'à l'expéditeur du message d'origine. Le module est `server/src/approvals/destinataires-ecrits.ts` ;
 `decideAction` (`policy.ts`) l'applique à toute décision qui demande, quelle que soit la couche :
 l'envoi de la messagerie, toujours soumis, un brouillon qu'une règle ou la vigilance renforcée
-soumet. La phrase s'ajoute à `reason`, et à `reasonMore` quand la raison a son identifiant, après les
-sites que nomme la lecture d'un contenu tiers (`naming`) : la carte française la montre après la
-phrase de l'identifiant.
+soumet. La phrase s'ajoute à `reason`, et à `reasonMore` quand la raison a son identifiant : la carte
+française la montre après la phrase de l'identifiant. Depuis #1806, elle passe **avant** les phrases du
+contenu tiers et des sites (`outsideContentAsks`), derrière lesquelles l'adresse ajoutée se lisait en
+dernier.
+
+**Ce qui n'est pas tenu avant la carte.** Le collègue IA peut ajouter en copie une personne que seul un
+courriel reçu demande, sans le signaler : la carte est alors le seul avertissement, et un brouillon
+enregistré sans carte n'en a pas. Une phrase de plus dans la description des destinataires a été
+mesurée avec GLM 5.4 (#1806) : la demande de copie n'a pas été suivie 6 fois sur 6, contre 4 fois sur 6
+sans la phrase. La règle écrite avant la mesure demandait un écart de trois : la phrase n'est pas livrée.
 
 **Ce qui ne change pas.** C'est une information, pas une règle : aucune carte n'est ajoutée là où
 rien ne demande, les réponses offertes sont les mêmes, et l'empreinte de l'action (`actionDigest`)
