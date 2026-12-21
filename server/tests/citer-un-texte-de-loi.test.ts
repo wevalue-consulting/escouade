@@ -108,14 +108,13 @@ describe("la compétence, dans le paquet par défaut", () => {
       "passent ensemble par check_references avant que tu ne le rendes",
       "Mets le champ date dans chaque référence, avec le jour de la séance",
       "Un acte local (de la collectivité, du préfet) ou un texte européen n'est pas sur Légifrance : ne l'y demande pas",
-      "redemande-le par text_id, avec le CID rendu",
-      "dis que son nota n'est pas connu, jamais « sans nota »",
       // Ce que lit la personne : la date d'abord, puis chaque visa.
       "Commence par dire pour quel jour l'outil répond (« en vigueur, au … ») et quel jour il a vérifié",
       "Si la séance est à venir, dis de refaire la vérification juste avant",
       "Garde tel quel, sans le lire, un visa « en vigueur » qui ne signale pas de nota",
       "garde le visa si le nota n'en limite pas la vigueur",
       "le nota d'un texte entier ne se lit que sur le site",
+      "Celui d'un code n'est pas lu : garde le visa, sans le dire « sans nota »",
       "Marque tous les autres « à vérifier », avec la raison",
       "introuvable sur Légifrance",
       "Ne mets jamais un texte voisin à la place",
@@ -123,7 +122,7 @@ describe("la compétence, dans le paquet par défaut", () => {
     ])
       expect(consignes).toContain(regle);
     // Une consigne en plus fait raisonner GLM 5.4 bien plus longtemps (#1292).
-    expect(consignes.length).toBeLessThan(2400);
+    expect(consignes.length).toBeLessThan(2300);
   });
 
   test("choisie avec `/`, elle arrive aux deux collègues comme consigne du message", async () => {
@@ -213,7 +212,7 @@ describe("ce que la compétence dit des outils est vrai", () => {
     expect(verifies.text.match(/^\d\. .+ : en vigueur, /gm)).toHaveLength(2);
   });
 
-  test("« demandé par son numéro », le nota d'une loi ne se voit pas ; par le CID rendu, si, et il se lit sur le site", async () => {
+  test("le nota d'une loi demandée par son numéro est signalé du premier coup, et se lit sur le site (#1794)", async () => {
     ferme();
     const { fermer } = ouvrirPisteFictif(({ chemin }) =>
       chemin === "/consult/lawDecree"
@@ -232,13 +231,18 @@ describe("ce que la compétence dit des outils est vrai", () => {
     ferme = fermer;
     const parNumero = await verifier(REFERENCES[1] ?? {});
     expect(parNumero.text).toContain(" : en vigueur, ");
-    expect(parNumero.text).not.toContain("nota");
-    const text_id = /CID (\w+)/.exec(parNumero.text)?.[1];
-    const parCid = await verifier({ text_id, date: SEANCE });
-    expect(parCid.text).toContain(" : en vigueur, ");
-    expect(parCid.text).toContain("Légifrance attache un nota à ce texte");
-    expect(parCid.text).toContain("le lire sur le site, par le lien");
-    expect(parCid.text).not.toContain("Mayotte");
+    expect(parNumero.text).toContain("Légifrance attache un nota à ce texte");
+    expect(parNumero.text).toContain("le lire sur le site, par le lien");
+    expect(parNumero.text).not.toContain("Mayotte");
+  });
+
+  test("« celui d'un code n'est pas lu » : le résultat le dit aussi, et le code reste en vigueur (#1794)", async () => {
+    const { text } = await verifier({
+      code: "Code général des collectivités territoriales",
+      date: SEANCE,
+    });
+    expect(text).toContain(" : en vigueur, ");
+    expect(text).toContain("Cet outil ne lit pas le nota d'un code");
   });
 
   test("un nota est signalé par check_references, et lu par get_article", async () => {
@@ -536,9 +540,8 @@ describe("une instance sans Légifrance ne change pas", () => {
 
 /*
  * LE MODÈLE INJECTÉ. Il fait ce que la compétence demande, et rien qu'il n'ait lu : il cherche
- * l'arrêté sans numéro, passe les six visas ensemble à la date de la séance, redemande la loi par le
- * CID rendu, puis dit la date que porte le résultat et réécrit chaque visa d'après la seule ligne que
- * l'outil lui a rendue.
+ * l'arrêté sans numéro, passe les six visas ensemble à la date de la séance, puis dit la date que porte
+ * le résultat et réécrit chaque visa d'après la seule ligne que l'outil lui a rendue.
  */
 /** Les lignes numérotées d'un résultat de `check_references`, dans l'ordre. */
 const lignesDe = (contenu: unknown) =>
@@ -577,16 +580,8 @@ describe("la démonstration : un projet fictif de six visas (« Terminé quand �
           ),
         });
       }
-      if (resultats.length === 2) {
-        const text_id = /Loi n° .+ : en vigueur, .+ CID (\w+)/.exec(lu)?.[1];
-        return appel("check_references", {
-          references: [{ text_id, date: SEANCE }],
-        });
-      }
       const visas = PROJET.match(/^Vu .+(?= ;$)/gm) ?? [];
-      const lignes = [...lignesDe(resultats.at(-2)?.content)];
-      // La seconde vérification de la loi, seule de son appel, remplace la première.
-      lignes[1] = lignesDe(lu)[0] ?? "";
+      const lignes = lignesDe(lu);
       const date = / : en vigueur, au (.+?)\. Base/.exec(lignes[0] ?? "")?.[1];
       const faiteLe = /Vérifié sur Légifrance \(DILA\) le (.+?),/.exec(lu)?.[1];
       const rendus = visas.map((visa, rang) => {
@@ -608,8 +603,7 @@ describe("la démonstration : un projet fictif de six visas (« Terminé quand �
   });
   afterAll(modele.fermer);
 
-  // Une date fixe, que les réponses simulées connaissent : la version de la loi y prend fin le 26
-  // novembre 2027, et l'écran le dira autrement ce jour-là.
+  // Une date fixe, que les réponses simulées connaissent.
   beforeEach(() => {
     setSystemTime(new Date("2026-12-21T10:00:00Z"));
     modele.requetes.length = 0;
@@ -635,13 +629,9 @@ describe("la démonstration : un projet fictif de six visas (« Terminé quand �
     expect(appels.map(({ nom }) => nom)).toEqual([
       "mcp__legifrance__search_texts",
       "mcp__legifrance__check_references",
-      "mcp__legifrance__check_references",
     ]);
-    // Les six visas ensemble, chacun à la date de la séance ; puis la loi, par le CID rendu.
+    // Les six visas ensemble, chacun à la date de la séance.
     expect(appels[1]?.args).toEqual({ references: REFERENCES });
-    expect(appels[2]?.args).toEqual({
-      references: [{ text_id: LOI_78_17, date: SEANCE }],
-    });
     expect(reponse.split("\n")).toEqual([
       // Les deux jours viennent du résultat : sans `date` dans l'appel, le premier serait celui du jour.
       `Vérification valable au 14 janvier 2027, faite le 21 décembre 2026 : à refaire juste avant la séance.`,
@@ -657,7 +647,7 @@ describe("la démonstration : un projet fictif de six visas (« Terminé quand �
   test("le modèle a reçu la compétence, et le résultat dans l'enveloppe des contenus extérieurs", async () => {
     await jouer();
     const [premiere, , derniere] = modele.requetes;
-    expect(modele.requetes).toHaveLength(4);
+    expect(modele.requetes).toHaveLength(3);
     expect(premiere).toContain("The person picked the skill");
     expect(premiere).toContain(
       "Garde tel quel, sans le lire, un visa « en vigueur » qui ne signale pas de nota",
@@ -702,11 +692,7 @@ describe("la démonstration : un projet fictif de six visas (« Terminé quand �
     setLocale(langue);
     expect(mentions).toEqual([
       ["Référence vérifiée", SEANCE],
-      // La loi, redemandée par son CID : l'outil sait alors quand sa version prend fin.
-      [
-        "Référence vérifiée · cette version prend fin le 26 novembre 2027",
-        SEANCE,
-      ],
+      ["Référence vérifiée", SEANCE],
       ["Référence vérifiée · état non suivi par Légifrance", SEANCE],
       ["Référence vérifiée · abrogé le 1er octobre 2026", SEANCE],
       ["Référence vérifiée · à vérifier : transféré", SEANCE],

@@ -353,8 +353,7 @@ visas d'un projet avec l'application Légifrance ([Brancher Légifrance](#branch
 - **La compétence `cite-a-legal-text`** (« Citer un texte de loi »), accordée aux deux : lire un article
   avant d'en rapporter le contenu ; citer la référence, sa version, sa source et son lien recopié tel
   quel ; ne mettre dans une recherche que des mots de droit ; passer les visas d'un projet ensemble par
-  `check_references`, à la date de la séance, et redemander par son identifiant une loi ou un décret en
-  vigueur, seule façon d'en voir le nota ; garder ceux qui sont en vigueur, marquer les autres « à
+  `check_references`, à la date de la séance ; garder ceux qui sont en vigueur, marquer les autres « à
   vérifier » avec la raison, sans jamais mettre un texte voisin à la place. Ses consignes ne partent au
   modèle que quand la personne la choisit avec `/`. Les consignes permanentes des deux collègues n'ont
   pas changé.
