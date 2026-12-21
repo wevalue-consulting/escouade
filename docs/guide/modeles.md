@@ -89,7 +89,7 @@ Identifiant : `mistral-small-2603`. Ligne d'usage : « Essayé sur une liste de 
 
 ### Mistral Large 4
 
-Identifiant : `mistral-large-4-0`. Ligne d'usage : « Essayé sur un premier compte rendu de réunion : un brouillon sur deux était à corriger, souvent pour un détail que la réunion ne dit pas. Peu essayé sur le reste. »
+Identifiant : `mistral-large-4-0`. Ligne d'usage : « Essayé sur un premier compte rendu de réunion : un brouillon sur deux était à corriger, souvent pour un détail que la réunion ne dit pas. Essayé aussi pour lire et créer dans Docs et Fichiers. »
 
 | Capacité | État | Essai | Ce qui a été vu |
 |---|---|---|---|
@@ -121,12 +121,13 @@ ligne d'usage du sélecteur dit la même chose.
 - **Préparer le premier compte rendu d'une réunion.** Relisez toujours avant de diffuser : aucun modèle
   essayé n'est juste à chaque fois.
   - GLM-5.4 : 15 brouillons justes sur 19 le 14 décembre 2026, 3 sur 6 le 21. Vérifiez les actions
-    (deux brouillons y rangeaient la validation d'un extrait) et les destinataires (trois remettaient
-    « à confirmer » une personne que la réunion exclut).
+    (le 14, deux brouillons sur 19 y rangeaient la validation d'un extrait) et les destinataires (le 21,
+    trois sur 6 remettaient « à confirmer » une personne que la réunion exclut).
   - Mistral Large 4 : 9 brouillons justes sur 18 le 21 décembre 2026
     ([#1816](https://github.com/wevalue-consulting/escouade/issues/1816#issuecomment-7928511769)).
-    Vérifiez chaque nom, chaque rôle et le titre : il ajoute souvent un détail que la réunion ne dit
-    pas, jusqu'à un participant de trop. Les décisions étaient justes 18 fois sur 18.
+    Vérifiez le titre, les participants, les actions avec leur destinataire, et la diffusion : huit
+    fois sur dix-huit, il ajoute un détail que la réunion ne dit pas, jusqu'à un participant de trop.
+    Les décisions étaient justes 18 fois sur 18.
   - Mistral Small 4 : aucun brouillon juste sur six réunions.
 
   **Comptez d'une à plusieurs minutes avec GLM-5.4.** Le modèle raisonne d'abord, et l'écran ne montre que
@@ -170,6 +171,8 @@ tableaux : un test vérifie qu'ils disent la même chose.
 ## Limites
 
 - Les essais sont peu nombreux, souvent un seul tirage par cas, sur une seule instance de test.
-- Mistral Large 4 n'a été réessayé depuis le 4 décembre 2026 (v0.2.0 à v0.2.2) que sur le premier compte
-  rendu : ses appels d'outils et son choix de collègue IA datent de ces versions.
+- Pour Mistral Large 4, le banc des appels d'outils et le choix du collègue IA datent du 4 décembre 2026
+  (v0.2.0 à v0.2.2). Il a servi depuis au rejeu de Docs et Fichiers, le 15 décembre
+  ([#1419](https://github.com/wevalue-consulting/escouade/issues/1419#issuecomment-7730623073)), puis, le 21, à
+  la répétition de la démonstration et au premier compte rendu.
 - La grille par rôle, avec le coût mensuel estimé, reste à publier (#95).

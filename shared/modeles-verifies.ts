@@ -305,8 +305,8 @@ export const MODELES_VERIFIES: readonly ModeleVerifie[] = [
     ids: ["mistral-large-4-0"],
     nom: "Mistral Large 4",
     usage: {
-      fr: "Essayé sur un premier compte rendu de réunion : un brouillon sur deux était à corriger, souvent pour un détail que la réunion ne dit pas. Peu essayé sur le reste.",
-      en: "Tried on a first draft of meeting minutes: one draft in two needed correcting, often for a detail the meeting does not state. Little tried on anything else.",
+      fr: "Essayé sur un premier compte rendu de réunion : un brouillon sur deux était à corriger, souvent pour un détail que la réunion ne dit pas. Essayé aussi pour lire et créer dans Docs et Fichiers.",
+      en: "Tried on a first draft of meeting minutes: one draft in two needed correcting, often for a detail the meeting does not state. Also tried for reading and creating in Docs and Fichiers.",
     },
     verifications: [
       {
