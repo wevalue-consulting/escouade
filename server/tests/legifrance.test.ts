@@ -2078,7 +2078,7 @@ describe("ce que rend check_references (« Terminé quand » 4)", () => {
     });
 
     test("des consultations illisibles ne sont pas des pannes : les suivantes partent encore", async () => {
-      avecConsultation(() => json({ executionTime: 1 }));
+      avecConsultation(() => new Response("<html>Maintenance</html>"));
       await verifier(LOI, LOI, LOI);
       expect(consultations()).toHaveLength(3);
     });
