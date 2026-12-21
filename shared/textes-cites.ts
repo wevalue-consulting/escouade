@@ -9,6 +9,11 @@
  * SEULEMENT CELLES QUE LA RÉPONSE CITE. Tout le groupe reçoit cette liste, alors que le fil est celui
  * d'une personne : ce que son collègue IA a lu sans l'écrire dans sa réponse reste là-bas. Ce tri est
  * large, sur la fin de l'adresse : la mention, elle, compare l'adresse exacte.
+ *
+ * UNE VERSION LUE PUIS VÉRIFIÉE Y EST DEUX FOIS (#1796), sa dernière lecture et sa dernière vérification :
+ * l'écran les réunit avec celles des autres réponses. Réunies ici, la réserve de la vérification passerait
+ * pour celle de la lecture : la lecture d'un autre collègue IA l'effacerait, et la vérification d'un autre
+ * ne la lèverait pas.
  */
 import { appelsDuFil } from "./sources-lues";
 import {
@@ -23,9 +28,18 @@ export function textesCites(
   messages: Parameters<typeof appelsDuFil>[0],
   reponse: string,
 ): TexteLu[] {
-  return [...textesLusDuFil(appelsDuFil(messages)).values()].filter(
-    ({ lien }) => reponse.includes(lien.slice(lien.lastIndexOf("/") + 1)),
-  );
+  const appels = appelsDuFil(messages);
+  return [OUTILS_LEGIFRANCE.lireArticle, OUTILS_LEGIFRANCE.verifier]
+    .flatMap((outil) => [
+      ...textesLusDuFil(
+        appels.filter(
+          ({ nom }) => nom === `${OUTILS_LEGIFRANCE_PREFIXE}${outil}`,
+        ),
+      ).values(),
+    ])
+    .filter(({ lien }) =>
+      reponse.includes(lien.slice(lien.lastIndexOf("/") + 1)),
+    );
 }
 
 /**

@@ -94,6 +94,14 @@ const PUBLIE: TexteLu = {
   dateDemandee: "2026-12-21",
   luLe: "2026-12-21",
 };
+/** Le même article que {@link LU}, vérifié au jour d'une séance où il ne valait pas encore. */
+const PAS_ENCORE: TexteLu = {
+  ...LU,
+  lecture: "verifie",
+  resultat: "pas-en-vigueur",
+  detail: "pas encore en vigueur, première version le 1er janvier 2020",
+  dateDemandee: "2019-06-01",
+};
 
 beforeAll(() => GlobalRegistrator.register({ url: "http://localhost/" }));
 beforeEach(() => setLocale("fr"));
@@ -409,6 +417,38 @@ describe("dans un sujet", () => {
     ).toEqual(new Set(["Non vérifié", null]));
   });
 
+  test("lu aujourd'hui, puis vérifié à une date où il ne valait pas : la réserve se voit (#1796)", () => {
+    const vue = afficher(
+      <ChatTranscript
+        messages={fil(
+          [
+            { outil: LIRE, textes: [LU] },
+            { outil: VERIFIER, textes: [PAS_ENCORE] },
+          ],
+          `Vu l'[article L2121-7](${LU.lien}),`,
+        )}
+        restoring={false}
+      />,
+    );
+    expect(mentions(vue.container)).toEqual([
+      [
+        "article L2121-7",
+        "Lu à la source · pas encore en vigueur, première version le 1er janvier 2020",
+      ],
+    ]);
+    const mention = vue.getByRole("button", { name: /^Lu à la source/ });
+    expect(
+      document.getElementById(mention.getAttribute("aria-describedby") ?? "")
+        ?.textContent,
+    ).toBe(
+      "article L2121-7 du code général des collectivités territoriales, version depuis le 1er janvier 2020, lu sur Légifrance le 21 décembre 2026. Pas en vigueur au 1er juin 2019 : pas encore en vigueur, première version le 1er janvier 2020.",
+    );
+    // Le triangle d'une réserve, pas la coche.
+    expect(
+      mention.parentElement?.querySelector(".tabler-icon-alert-triangle"),
+    ).not.toBeNull();
+  });
+
   test("tant que la réponse arrive, rien ne se dit « Non vérifié » ; une lecture faite se voit", () => {
     const messages = fil(
       APPELS,
@@ -562,6 +602,25 @@ describe("dans une conversation de groupe", () => {
       document.getElementById(mention.getAttribute("aria-describedby") ?? "")
         ?.textContent,
     ).toBe(detailDuTexte(LU));
+    await act(settleReactWork);
+  });
+
+  test("lu par l'un, vérifié par l'autre à une date où il ne valait pas : la réserve se voit partout (#1796)", async () => {
+    const vue = groupe([
+      ligne("m1", "Vérifiez les visas.", { agentId: null }),
+      ligne("m1:veille", `[lu](${LU.lien})`, { textes: [LU] }),
+      ligne("m1:documentation", `[vérifié](${LU.lien})`, {
+        agentId: "documentation",
+        textes: [PAS_ENCORE],
+      }),
+    ]);
+    await vue.findByText("vérifié");
+    const attendue =
+      "Lu à la source · pas encore en vigueur, première version le 1er janvier 2020";
+    expect(mentions(vue.container)).toEqual([
+      ["lu", attendue],
+      ["vérifié", attendue],
+    ]);
     await act(settleReactWork);
   });
 });

@@ -3416,6 +3416,10 @@ collègue IA, dans un sujet comme dans une conversation de groupe.
 - **Le détail** s'ouvre au survol, au clavier ou au toucher, et un lecteur d'écran le lit : la référence
   telle que Légifrance la nomme, les dates de la version, le jour de la lecture. L'état vaut pour la
   date demandée : quand elle n'est pas le jour de la lecture, le détail la donne.
+- **Lu pour un jour, vérifié pour un autre** : la réserve l'emporte (#1796). Un article lu aujourd'hui,
+  puis vérifié au jour d'une séance où il ne valait pas encore, porte « Lu à la source · pas encore en
+  vigueur, première version le 1er janvier 2020 ». Si le jour que donne le détail n'est pas celui de votre
+  acte, demandez au collègue IA de lire et de vérifier l'article à la bonne date.
 - **« Nota à lire » ne s'affiche pas toujours.** Légifrance ne rend pas le nota d'un code, ni celui d'un
   texte demandé par sa nature et son numéro. Sans cette réserve, un nota peut donc exister : ouvrez le
   lien.

@@ -208,20 +208,49 @@ export function textesLusDuResultat(resultat: unknown): TexteLu[] {
     .filter((texte): texte is TexteLu => texte !== null);
 }
 
+/** Ce qu'un état oppose à qui veut citer : 2, à ne pas citer tel quel ; 1, en vigueur avec un terme ; 0, rien. */
+function reserve({ resultat, detail, fin }: TexteLu): 0 | 1 | 2 {
+  if (resultat !== "en-vigueur") return 2;
+  return detail || fin ? 1 : 0;
+}
+
+/** Une version lue et vérifiée : voir {@link textesLusDuFil}, « Lue et vérifiée ». */
+function lueEtVerifiee(lu: TexteLu, verifie: TexteLu): TexteLu {
+  return {
+    ...(reserve(lu) > reserve(verifie) ? lu : verifie),
+    lecture: "lu",
+    luLe: lu.luLe,
+    ...(lu.coupe ? { coupe: true as const } : {}),
+    ...(lu.nota || verifie.nota ? { nota: true as const } : {}),
+  };
+}
+
 /**
  * Ce qu'un fil a lu ou vérifié sur Légifrance : chaque lien permanent normalisé, avec la version qu'il
  * désigne. `appels` : chaque appel d'outil du fil, avec son nom et son résultat s'il en a un.
  *
  * Seuls `get_article` et `check_references` de l'application intégrée comptent, jamais un outil du même
- * nom chez un autre serveur, ni `search_texts`. Une version lue le reste, même vérifiée ensuite ; à
- * lecture égale, la dernière gagne, et garde le `nota` déjà vu de la même version ou à la même date, que
- * toute vérification ne rend pas ({@link TexteLu.nota}). Une lecture faite par un collègue consulté n'y
- * est pas (spec 25, question 5).
+ * nom chez un autre serveur, ni `search_texts`. Une lecture faite par un collègue consulté n'y est pas
+ * (spec 25, question 5).
+ *
+ * D'UN MÊME OUTIL, la dernière réponse gagne, et garde le `nota` déjà vu de la même version ou à la même
+ * date, que toute vérification ne rend pas ({@link TexteLu.nota}).
+ *
+ * LUE ET VÉRIFIÉE (#1796). Une version lue le reste, avec le jour de sa lecture (`luLe`), sa coupe et son
+ * nota. Son état, lui, vaut pour la date demandée, et les deux outils ont pu répondre pour deux dates :
+ * l'article lu aujourd'hui, puis vérifié au jour d'une séance où il ne valait pas encore. Rien ne dit ici
+ * pour laquelle la réponse le cite. L'état rendu, avec sa `dateDemandee`, est donc le plus réservé des
+ * deux, et celui de la vérification à réserve égale, dans quelque ordre qu'aient été faits les appels :
+ * - la réserve d'une vérification se voit, même si une lecture à une autre date la suit ;
+ * - celle d'une lecture reste, même si une vérification à une autre date n'a rien à redire.
+ * Une réserve se lève en redemandant la version au même outil, à la date qui compte. La limite : d'ici là,
+ * elle peut rester à côté d'un lien cité pour une date où la version vaut. Le détail dit pour quel jour.
  */
 export function textesLusDuFil(
   appels: Iterable<{ nom: string; resultat?: unknown }>,
 ): Map<string, TexteLu> {
   const lus = new Map<string, TexteLu>();
+  const verifies = new Map<string, TexteLu>();
   for (const { nom, resultat } of appels) {
     const lecture =
       nom === `${OUTILS_LEGIFRANCE_PREFIXE}${OUTILS_LEGIFRANCE.lireArticle}`
@@ -230,20 +259,25 @@ export function textesLusDuFil(
           ? "verifie"
           : null;
     if (lecture === null) continue;
+    const dernieres = lecture === "lu" ? lus : verifies;
     for (const texte of textesLusDuResultat(resultat)) {
       if (texte.lecture !== lecture) continue;
-      const avant = lus.get(texte.lien);
-      if (lecture === "verifie" && avant?.lecture === "lu") continue;
+      const avant = dernieres.get(texte.lien);
       // Le lien d'un texte entier ne dit pas sa version, et l'API date l'identifiant de celle-ci
       // autrement par la consultation et par la recherche : la même date demandée la désigne aussi.
       const memeVersion =
         avant?.version === texte.version ||
         avant?.dateDemandee === texte.dateDemandee;
-      lus.set(
+      dernieres.set(
         texte.lien,
         avant?.nota && memeVersion ? { ...texte, nota: true } : texte,
       );
     }
   }
-  return lus;
+  const textes = new Map(verifies);
+  for (const [lien, lu] of lus) {
+    const verifie = verifies.get(lien);
+    textes.set(lien, verifie ? lueEtVerifiee(lu, verifie) : lu);
+  }
+  return textes;
 }
