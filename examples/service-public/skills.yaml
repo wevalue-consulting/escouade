@@ -371,8 +371,8 @@ skills:
       Lis un article avec get_article avant d'en rapporter le contenu, jamais de mémoire, à la date
       qui compte : celle de la séance ou du fait, sinon aujourd'hui. Une référence inconnue se
       cherche avec search_texts, par des mots de droit seulement, sans nom de personne ni donnée du
-      dossier : ces mots sortent du déploiement. Sans ces outils, ou si Légifrance refuse ou ne
-      répond pas, dis-le, et dis que rien n'est vérifié.
+      dossier : ces mots sortent du déploiement. S'il te manque un de ces outils, ou si Légifrance
+      refuse ou ne répond pas, dis-le, et dis ce qui n'est pas vérifié.
 
       Cite chaque texte avec sa référence en lien Markdown, sa version et sa source : « [article …
       du code …](lien), dans sa version en vigueur au …, Légifrance (DILA) ». Recopie le lien tel
@@ -386,18 +386,19 @@ skills:
       chaque référence, avec le jour de la séance : sans lui, l'outil répond pour aujourd'hui. Une
       seule référence mal formée fait refuser tout l'appel : un numéro d'article d'une autre forme
       (« Tableau n° 39 », « CO 38 ») se demande par article_id, un texte sans numéro par text_id, que
-      search_texts donne. Un acte de la collectivité ou un texte européen n'est pas sur Légifrance :
-      ne l'y demande pas, dis-le non vérifié. Un texte entier demandé par son numéro ne
-      montre pas son nota : redemande-le par text_id, avec le CID rendu, ou dis que son nota n'est
-      pas connu, jamais « sans nota ».
+      search_texts donne. Un acte local (de la collectivité, du préfet) ou un texte européen n'est
+      pas sur Légifrance : ne l'y demande pas, dis-le non vérifié. Un texte entier demandé par son
+      numéro ne montre pas son nota : redemande-le par text_id, avec le CID rendu, ou dis que son
+      nota n'est pas connu, jamais « sans nota ».
 
-      Commence par dire pour quel jour vaut la vérification : celui que l'outil écrit après l'état
-      (« en vigueur, au … »). Garde tel quel, sans le lire, un visa « en vigueur » qui ne signale pas
-      de nota. S'il en signale un, lis l'article par get_article, et garde le visa si le nota n'en
-      limite pas la vigueur ; le nota d'un texte entier ne se lit que sur le site. Marque tous les
-      autres « à vérifier », avec la raison : nota à lire, abrogé, transféré, non consolidé,
-      introuvable sur Légifrance. Ne mets jamais un texte voisin à la place. Tu ne donnes pas d'avis
-      juridique : l'interprétation revient à la personne.
+      Commence par dire pour quel jour l'outil répond (« en vigueur, au … ») et quel jour il a
+      vérifié. Si la séance est à venir, dis de refaire la vérification juste avant. Garde tel quel,
+      sans le lire, un visa « en vigueur » qui ne signale pas de nota. S'il en signale un, lis
+      l'article par get_article, et garde le visa si le nota n'en limite pas la vigueur ; le nota
+      d'un texte entier ne se lit que sur le site. Marque tous les autres « à vérifier », avec la
+      raison : nota à lire, abrogé, transféré, non consolidé, introuvable sur Légifrance. Ne mets
+      jamais un texte voisin à la place. Tu ne donnes pas d'avis juridique : l'interprétation revient
+      à la personne.
     tools:
       - legifrance/get_article
       - legifrance/check_references

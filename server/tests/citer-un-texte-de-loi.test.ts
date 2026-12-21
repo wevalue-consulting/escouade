@@ -22,7 +22,7 @@ import { createAccueil, lectureRelue } from "../src/accueil/propositions";
 import { createActorAgentResolver } from "../src/agents/agent-resolver";
 import type { RuntimeModel } from "../src/copilot";
 import { callTool, REFERENCES_MAX } from "../src/plugins/legifrance";
-import { jourDeParis } from "../src/plugins/legifrance-etats";
+import { enFrancais, jourDeParis } from "../src/plugins/legifrance-etats";
 import { pickedSkillGuidance } from "../src/plugins/picked-skill";
 import { SELECTION_FLOOR } from "../src/plugins/selection";
 import type { StarterSuggestion } from "../src/tenant-package";
@@ -95,8 +95,8 @@ describe("la compétence, dans le paquet par défaut", () => {
       // Des mots de droit dans une recherche.
       "des mots de droit seulement, sans nom de personne ni donnée du dossier",
       // Sans l'application.
-      "Sans ces outils, ou si Légifrance refuse ou ne répond pas, dis-le",
-      "dis que rien n'est vérifié",
+      "S'il te manque un de ces outils, ou si Légifrance refuse ou ne répond pas, dis-le",
+      "dis ce qui n'est pas vérifié",
       // La forme d'une citation (§2).
       "dans sa version en vigueur au …, Légifrance (DILA)",
       "Recopie le lien tel que l'outil l'a écrit",
@@ -106,11 +106,12 @@ describe("la compétence, dans le paquet par défaut", () => {
       // La liste des visas (§4).
       "passent ensemble par check_references avant que tu ne le rendes",
       "Mets le champ date dans chaque référence, avec le jour de la séance",
-      "Un acte de la collectivité ou un texte européen n'est pas sur Légifrance : ne l'y demande pas",
+      "Un acte local (de la collectivité, du préfet) ou un texte européen n'est pas sur Légifrance : ne l'y demande pas",
       "redemande-le par text_id, avec le CID rendu",
       "dis que son nota n'est pas connu, jamais « sans nota »",
       // Ce que lit la personne : la date d'abord, puis chaque visa.
-      "Commence par dire pour quel jour vaut la vérification : celui que l'outil écrit après l'état",
+      "Commence par dire pour quel jour l'outil répond (« en vigueur, au … ») et quel jour il a vérifié",
+      "Si la séance est à venir, dis de refaire la vérification juste avant",
       "Garde tel quel, sans le lire, un visa « en vigueur » qui ne signale pas de nota",
       "garde le visa si le nota n'en limite pas la vigueur",
       "le nota d'un texte entier ne se lit que sur le site",
@@ -121,7 +122,7 @@ describe("la compétence, dans le paquet par défaut", () => {
     ])
       expect(consignes).toContain(regle);
     // Une consigne en plus fait raisonner GLM 5.4 bien plus longtemps (#1292).
-    expect(consignes.length).toBeLessThan(2300);
+    expect(consignes.length).toBeLessThan(2400);
   });
 
   test("choisie avec `/`, elle arrive aux deux collègues comme consigne du message", async () => {
@@ -460,7 +461,7 @@ describe("une instance sans Légifrance ne change pas", () => {
     for (const regle of [
       "dans mon prochain message, avec la date de la séance ou de la signature",
       "chacun à cette date et non à celle du jour, avec son lien",
-      "commencez par dire pour quel jour vaut la vérification",
+      "commencez par dire pour quel jour vaut la vérification et quel jour elle est faite",
       "Gardez ceux qui sont en vigueur",
       "marquez les autres « à vérifier », avec la raison",
       "sans mettre un autre texte à la place",
@@ -586,6 +587,7 @@ describe("la démonstration : un projet fictif de six visas (« Terminé quand �
       // La seconde vérification de la loi, seule de son appel, remplace la première.
       lignes[1] = lignesDe(lu)[0] ?? "";
       const date = / : en vigueur, au (.+?)\. Base/.exec(lignes[0] ?? "")?.[1];
+      const faiteLe = /Vérifié sur Légifrance \(DILA\) le (.+?),/.exec(lu)?.[1];
       const rendus = visas.map((visa, rang) => {
         const ligne = lignes[rang] ?? "";
         const lien = /<(https:[^>]+)>/.exec(ligne)?.[1];
@@ -596,7 +598,10 @@ describe("la démonstration : un projet fictif de six visas (« Terminé quand �
           : `Vu ${cite} [à vérifier : ${etat}] ;`;
       });
       return {
-        content: [`Vérification valable au ${date}.`, ...rendus].join("\n"),
+        content: [
+          `Vérification valable au ${date}, faite le ${faiteLe} : à refaire juste avant la séance.`,
+          ...rendus,
+        ].join("\n"),
       };
     });
   });
@@ -631,8 +636,8 @@ describe("la démonstration : un projet fictif de six visas (« Terminé quand �
       references: [{ text_id: LOI_78_17, date: SEANCE }],
     });
     expect(reponse.split("\n")).toEqual([
-      // La date vient de la ligne de l'outil : sans `date` dans l'appel, elle serait celle du jour.
-      "Vérification valable au 14 janvier 2027.",
+      // Les deux jours viennent du résultat : sans `date` dans l'appel, le premier serait celui du jour.
+      `Vérification valable au 14 janvier 2027, faite le ${enFrancais(jourDeParis())} : à refaire juste avant la séance.`,
       "Vu [l'article R. 421-1 du code de l'urbanisme](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000033037500) ;",
       "Vu [la loi n° 78-17 du 6 janvier 1978 relative à l'informatique, aux fichiers et aux libertés](https://www.legifrance.gouv.fr/loda/id/LEGITEXT000006068624) ;",
       "Vu [l'arrêté du 24 septembre 2026 fixant la liste des pièces à fournir](https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000055078758) [à vérifier : non consolidé (publié au Journal officiel le 11 novembre 2026, état non suivi par Légifrance)] ;",
