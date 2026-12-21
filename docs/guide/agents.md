@@ -3371,6 +3371,32 @@ vous avez pris la main sur le navigateur d'un collègue IA, des mots tapés dans
 qui ne sont pas une adresse, lancent une recherche sur Qwant, jamais sur le moteur du déploiement,
 et seulement si la politique réseau des ordinateurs, fermée par défaut, admet `qwant.com`.
 
+## Légifrance
+
+**À essayer**, quand l'administrateur a branché l'application **Légifrance** et l'a accordée à votre
+collègue IA (#1785). Le collègue IA lit un article de code, de loi, d'ordonnance, de décret ou d'arrêté
+sur Légifrance, dans sa version en vigueur à une date, et vérifie que les références d'un projet
+existent. Tout est en lecture : aucune carte de validation.
+
+Exemples : « Que dit l'article L2121-7 du code général des collectivités territoriales, dans sa version
+du 8 décembre 2026 ? » ; « Vérifie les visas de ce projet de délibération au 15 janvier 2027. »
+
+- **Donnez la date qui compte** : celle d'une séance, d'un contrat, d'un fait. Sans date, c'est
+  aujourd'hui.
+- **Ce que dit une vérification.** « En vigueur » ; « pas en vigueur » (abrogé, ou pas encore entré en
+  vigueur) ; « à vérifier », avec la raison : article transféré ou annulé, vigueur différée, plusieurs
+  textes du même numéro… ; « non consolidé » : un texte paru au Journal officiel dont Légifrance ne suit
+  pas l'état ; « introuvable » : Légifrance n'a pas cette référence. Seul « en vigueur » permet de
+  garder un visa sans le relire, et encore : s'il signale un nota, lisez l'article, car le nota peut en
+  limiter la vigueur à un territoire ou à une date. « Non vérifiée » : redemandez-la.
+- **Le lien** mène à la version lue, sur le site de Légifrance. Ouvrez-le avant de reprendre un texte
+  dans un acte.
+- **Les limites.** Le collègue IA lit un texte article par article, jamais en entier. Une réponse n'est
+  pas un avis juridique. Les données de Légifrance ne font pas foi : ce qui doit faire
+  foi se lit dans l'édition signée du Journal officiel.
+- **Ne donnez pas de nom à chercher.** Les mots d'une recherche partent chez l'État (PISTE, puis la
+  DILA). Rien ne leur dit qui vous êtes.
+
 ## Données ouvertes de l'État
 
 **Disponible**, quand l'administrateur a ajouté l'application **Données ouvertes** et l'a accordée à

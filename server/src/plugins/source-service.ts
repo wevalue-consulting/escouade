@@ -4,7 +4,12 @@ import type { ServerAccess } from "./access";
 import { schemeKind } from "./broker";
 import type { SourceServiceScope } from "./plugin-store/source-scopes";
 
-/** Chaque collection Albert se classe séparément. Les autres comptes d'instance se classent par application. */
+/**
+ * Chaque collection Albert se classe séparément. Les autres comptes d'instance se classent par application.
+ *
+ * Escouade (#1785, spec 25 question 10) : Légifrance aussi, bien que sa clé soit dans la configuration
+ * (`credential: "none"`) et qu'elle ne rende que des données publiques : aucune exception à la spec 17.
+ */
 export function sourceServiceKey(
   access: ServerAccess,
   accountMode: string | null | undefined,
@@ -13,6 +18,7 @@ export function sourceServiceKey(
 ): { toolName: string | null } | null {
   if (access.reachedAs !== "deployment") return null;
   if (access.transport === "albert-collections") return { toolName };
+  if (access.transport === "legifrance") return { toolName: null };
   if (
     access.credential === "deployment-token" ||
     (access.credential === "brokered" &&

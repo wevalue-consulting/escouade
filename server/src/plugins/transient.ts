@@ -142,13 +142,18 @@ export function transientFailure(error: unknown): boolean {
  * Escouade (#111) : une réponse marquée `definitive` n'est jamais une panne passagère, quoi que dise
  * son texte. Un refus de lecture de PDF nomme le fichier, et un fichier nommé « timeout.pdf » était
  * téléchargé et lu trois fois.
+ *
+ * Escouade (#1785) : à l'inverse, une réponse en erreur que le connecteur marque `transient` est une
+ * panne passagère, sans que son texte doive porter un mot que cette fonction reconnaisse.
  */
 export function transientAnswer(answer: {
   text: string;
   isError: boolean;
   definitive?: boolean;
+  transient?: boolean;
 }): boolean {
   if (answer.definitive === true) return false;
+  if (answer.transient === true) return answer.isError;
   return (
     answer.isError &&
     (PASSING_WORDS.test(answer.text) ||
@@ -214,7 +219,12 @@ async function waitBeforeTryingAgain(
  * ce qu'un connecteur fait d'un appel déjà arrêté se décide chez lui.
  */
 export async function withReadRetries<
-  T extends { text: string; isError: boolean; definitive?: boolean },
+  T extends {
+    text: string;
+    isError: boolean;
+    definitive?: boolean;
+    transient?: boolean;
+  },
 >(
   read: () => Promise<T>,
   sleep: (milliseconds: number) => Promise<unknown> = (milliseconds) =>

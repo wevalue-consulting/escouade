@@ -70,6 +70,8 @@ import {
   type ConfigurationAgenda,
   configurationAgenda,
 } from "./agenda-config";
+// Escouade (#1785) : ce qui ouvre Légifrance. Le module n'importe rien.
+import { variablesPisteManquantes } from "./legifrance-config";
 // Escouade (#5) : la configuration de la messagerie. `messagerie-config.ts` n'importe pas le catalogue.
 import {
   type ConfigurationMessagerie,
@@ -849,6 +851,38 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
     ]),
     docsUrl: "https://guides.data.gouv.fr/",
   },
+  /*
+   * Escouade (#1785, spec 25 §1) : Légifrance, les codes, lois et règlements publiés par la DILA, lus
+   * par son API derrière PISTE. L'hôte est un nom fixe : le transport ne lit que les adresses écrites
+   * dans `./legifrance-config.ts`, jamais celle de la ligne en base.
+   *
+   * L'identifiant et le secret de l'application PISTE restent dans la configuration du serveur, où le
+   * transport les relit à chaque appel. Trois outils, qui lisent ; `readTools` les nomme pour qu'ils
+   * soient des lectures revues (consultation, propositions de départ du paquet). La recherche par mots
+   * reste fermée pendant une consultation, par une règle à elle (`../agents/consultation.ts`).
+   */
+  {
+    key: "legifrance",
+    title: "Légifrance",
+    vendor: "DILA",
+    summary:
+      "Codes, lois et règlements, lus sur Légifrance (DILA) dans leur version en vigueur à la date demandée. Lecture seule. Seuls des références et les mots d'une recherche partent, par PISTE, la plateforme d'API de l'État, à la DILA.",
+    host: "builtin://legifrance",
+    path: "/",
+    transport: "legifrance",
+    auth: Object.freeze({ kind: "deployment-config" }),
+    writeTools: Object.freeze([]),
+    readTools: Object.freeze([
+      "get_article",
+      "check_references",
+      "search_texts",
+    ]),
+    docsUrl: "https://piste.gouv.fr/",
+    guide: Object.freeze({
+      page: "administrateurs" as const,
+      section: "Brancher Légifrance",
+    }),
+  },
 
   {
     key: "google-drive",
@@ -1561,6 +1595,9 @@ export const PUBLIC_SOURCES_VARIABLE = "OPENBOT_PUBLIC_SOURCES";
  */
 export const PUBLIC_SOURCES: ReadonlyMap<string, string> = new Map([
   ["donnees-ouvertes", "donnees-ouvertes"],
+  // Escouade (#1785) : nommer Légifrance ne suffit pas, il lui faut aussi les clés de PISTE
+  // ({@link legifranceManque}).
+  ["legifrance", "legifrance"],
 ]);
 
 /**
@@ -1583,6 +1620,23 @@ function publicSourceNamed(
   return publicSourcesWritten(environment).some(
     (written) => written.toLowerCase() === source,
   );
+}
+
+/**
+ * Escouade (#1785, spec 25 §1) : ce qui manque à ce déploiement pour ouvrir Légifrance, par le nom des
+ * variables, jamais leur valeur ; vide quand elle est ouverte. Trois conditions, toutes écrites par
+ * l'exploitant : les deux clés de son application PISTE, et `legifrance` dans `OPENBOT_PUBLIC_SOURCES`.
+ * Une clé posée ne suffit pas (elle sert aussi à Judilibre), ni le nom sans la clé.
+ */
+function legifranceManque(
+  environment: Record<string, string | undefined>,
+): string[] {
+  return [
+    ...variablesPisteManquantes(environment),
+    ...(publicSourceNamed(environment, "legifrance")
+      ? []
+      : [`« legifrance » dans ${PUBLIC_SOURCES_VARIABLE}`]),
+  ];
 }
 
 /**
@@ -1697,6 +1751,10 @@ export function catalogueOffered(
   // Escouade (#205) : Google Drive et Notion, fermés tant que l'exploitant ne les nomme pas.
   if (OPERATOR_OPENED_APPS.includes(entry.key))
     return catalogueAppNamed(environment, entry.key);
+  // Escouade (#1785) : Légifrance demande son nom ET les clés de PISTE. Avant la ligne des sources
+  // publiques, à qui le nom suffit, et donc avant le défaut ouvert de la fin.
+  if (entry.transport === "legifrance")
+    return legifranceManque(environment).length === 0;
   // Escouade (#873) : une source publique de l'État, fermée tant que l'exploitant ne nomme pas sa
   // source dans OPENBOT_PUBLIC_SOURCES. Avant le défaut ouvert de la fin.
   const publicSource = PUBLIC_SOURCES.get(entry.key);
@@ -1747,6 +1805,13 @@ export function publicSourceRefusal(
   return catalogueOffered(entry, environment)
     ? null
     : `${entry.title} est fermé sur ce déploiement : l'exploitant n'a pas nommé « ${source} » dans ${PUBLIC_SOURCES_VARIABLE}. Rien n'a été envoyé.`;
+}
+
+/** « a », « a et b », « a, b et c ». */
+function enumeration(noms: readonly string[]): string {
+  return noms.length < 2
+    ? noms.join("")
+    : `${noms.slice(0, -1).join(", ")} et ${noms.at(-1)}`;
 }
 
 /** Le catalogue que ce déploiement offre : le catalogue figé, moins ce qui n'est pas ouvert. */
@@ -1816,6 +1881,14 @@ export function closedEntryRefusal(
     return reader === "admin"
       ? albertClosedForAdmin(cause)
       : albertClosedForModel(cause);
+  }
+  // Escouade (#1785) : Légifrance dit chaque variable qui manque. Le modèle et l'administrateur lisent
+  // la même phrase, comme pour les autres sources publiques.
+  if (entry?.transport === "legifrance") {
+    const manque = legifranceManque(environment);
+    return manque.length === 0
+      ? null
+      : `${entry.title} est fermé sur ce déploiement : il manque ${enumeration(manque)}. Rien n'a été envoyé.`;
   }
   if (!entry || catalogueOffered(entry, environment)) return null;
   // Escouade (#205) : Google Drive et Notion, que l'exploitant n'a pas nommés.

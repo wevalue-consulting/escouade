@@ -1219,6 +1219,8 @@ const ECHEC_RAPPORTE_PAR_UN_TIERS: Record<TransportKind, boolean> = {
   // Escouade (#874) : les données ouvertes disent une cause écrite ici ; le corps d'une erreur de
   // data.gouv.fr n'est jamais recopié (il nomme parfois une table interne).
   "donnees-ouvertes": false,
+  // Escouade (#1785) : Légifrance dit une cause écrite ici, jamais le corps d'une erreur de PISTE.
+  legifrance: false,
 };
 
 /**

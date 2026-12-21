@@ -188,6 +188,10 @@ describe("which servers this deployment will talk to", () => {
         // Escouade (#874) : les adresses appelées sont les hôtes de data.gouv.fr écrits dans
         // `donnees-ouvertes-acces.ts`, jamais celle de la ligne. Le nom est fixe.
         expect(entry.host).toBe("builtin://donnees-ouvertes");
+      } else if (entry.transport === "legifrance") {
+        // Escouade (#1785) : les adresses appelées sont celles de PISTE écrites dans
+        // `legifrance-config.ts`, jamais celle de la ligne. Le nom est fixe.
+        expect(entry.host).toBe("builtin://legifrance");
       } else {
         expect(entry.host.startsWith("https://")).toBe(true);
       }

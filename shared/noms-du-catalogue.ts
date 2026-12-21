@@ -27,6 +27,7 @@ export const NOMS_DU_CATALOGUE: ReadonlyMap<string, string> = new Map([
   ["firecrawl-authenticated", "Firecrawl (API key)"],
   ["searxng", "SearXNG"],
   ["donnees-ouvertes", "Données ouvertes"],
+  ["legifrance", "Légifrance"],
   ["google-drive", "Google Drive"],
   ["notion", "Notion"],
   ["microsoft-365", "Microsoft 365"],
