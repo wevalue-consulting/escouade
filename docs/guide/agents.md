@@ -3421,7 +3421,8 @@ projet de délibération au 15 janvier 2027. »
   pas l'état ; « introuvable » : Légifrance n'a pas cette référence. Seul « en vigueur » permet de
   garder un visa sans le relire, et encore : s'il signale un nota, lisez l'article, car le nota peut en
   limiter la vigueur à un territoire ou à une date. Le nota d'un texte entier (une loi, un décret) ne se
-  lit que sur le site, par le lien. « Non vérifiée » : redemandez-la.
+  lit que sur le site, par le lien. Celui d'un code entier n'est pas lu, et la vérification le dit.
+  « Non vérifiée » : redemandez-la.
 - **Vérifier les visas d'un projet** (#1786). Avec Veille ou Documentation, commencez votre message par
   `/cite-a-legal-text` (**Citer un texte de loi**), puis collez ou joignez le projet dans ce même
   message, avec la date de la séance. Le collègue IA vérifie les visas ensemble à cette date, garde tels
@@ -3433,8 +3434,9 @@ projet de délibération au 15 janvier 2027. »
     dit pas, redemandez la vérification ;
   - **refaites-la juste avant la séance** : elle dit ce que Légifrance sait le jour où elle est faite, et
     un texte peut être modifié ou abrogé d'ici là ;
-  - ouvrez le lien de chaque loi, ordonnance, décret ou arrêté gardé, même si la réponse dit « sans
-    nota » (#1794) : la mention à côté du lien, décrite plus bas, ne le dit pas toujours non plus ;
+  - ouvrez le lien de chaque texte entier gardé. Le nota d'une loi, d'une ordonnance, d'un décret ou d'un
+    arrêté est signalé quand Légifrance le rend, même si le texte est demandé par son numéro (#1794),
+    mais ce signal reste à confirmer sur la vraie Légifrance. Celui d'un code n'est jamais lu ;
   - une délibération de votre collectivité, un arrêté du préfet ou un règlement européen n'est pas sur
     Légifrance : il n'est pas vérifié, sans être faux pour autant ;
   - pour « les articles L. X et suivants », nommez chaque article à vérifier (#1800).
@@ -3444,9 +3446,9 @@ projet de délibération au 15 janvier 2027. »
   document. Ces règles ne valent que pour un message qui commence par `/cite-a-legal-text`.
 - **La proposition de Veille** (#1786), **Vérifier les visas d'un projet**, demande l'essentiel de cette
   vérification sans que vous tapiez `/` : cliquez dessus, puis collez ou joignez le projet au message
-  suivant, en écrivant qu'il s'agit d'un projet et sa date. Elle ne demande pas de chercher le nota d'une
-  loi : pour toutes les règles, prenez `/cite-a-legal-text`. Elle se refait, elle aussi, juste avant la
-  séance. Elle n'apparaît que si l'application est branchée et accordée à Veille.
+  suivant, en écrivant qu'il s'agit d'un projet et sa date. Pour toutes les règles, prenez
+  `/cite-a-legal-text`. Elle se refait, elle aussi, juste avant la séance. Elle n'apparaît que si
+  l'application est branchée et accordée à Veille.
 - **Le lien** mène à la version lue, sur le site de Légifrance. Ouvrez-le avant de reprendre un texte
   dans un acte.
 - **Les limites.** Le collègue IA lit un texte article par article, jamais en entier. Une réponse n'est
@@ -3477,9 +3479,8 @@ collègue IA, dans un sujet comme dans une conversation de groupe.
   puis vérifié au jour d'une séance où il ne valait pas encore, porte « Lu à la source · pas encore en
   vigueur, première version le 1er janvier 2020 ». Si le jour que donne le détail n'est pas celui de votre
   acte, demandez au collègue IA de lire et de vérifier l'article à la bonne date.
-- **« Nota à lire » ne s'affiche pas toujours.** Légifrance ne rend pas le nota d'un code, ni celui d'un
-  texte demandé par sa nature et son numéro. Sans cette réserve, un nota peut donc exister : ouvrez le
-  lien.
+- **« Nota à lire » ne s'affiche jamais pour un code entier.** Escouade n'en lit pas le nota : il peut en
+  avoir un, ouvrez le lien.
 - **La mention ne compare que l'adresse du lien.** Si la phrase nomme l'article L2121-8 avec le lien de
   l'article L2121-7, le lien porte « Lu à la source », et le détail nomme L2121-7. Elle ne compare pas
   non plus la date écrite dans la phrase. Le même article sous une autre adresse, d'une autre version par
