@@ -353,7 +353,13 @@ export function createApprovalRoutes(
       context.req.param("id"),
       input.decision,
     );
-    return context.json({ id: request.id, status: request.status });
+    // Escouade (#909, onzième lot) : un refus compte ses lignes manquées (`notRecorded`).
+    const { id, status, notRecorded } = request;
+    return context.json({
+      id,
+      status,
+      ...(notRecorded ? { notRecorded } : {}),
+    });
   });
   /** Turn off one "Allow for this conversation": the next such call in it asks again. */
   routes.delete("/conversation-grants/:id", async (context) => {
@@ -364,8 +370,11 @@ export function createApprovalRoutes(
     return context.json({ revoked: true, ...fait });
   });
   routes.delete("/rules/:id", async (context) => {
-    await service.revoke(context.var.actor.id, context.req.param("id"));
-    return context.json({ revoked: true });
+    const fait = await service.revoke(
+      context.var.actor.id,
+      context.req.param("id"),
+    );
+    return context.json({ revoked: true, ...fait });
   });
   return routes;
 }

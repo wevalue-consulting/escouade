@@ -3094,9 +3094,12 @@ secret s'affiche en anglais), et, sur **Administration → Validations** comme d
 Validations**, relâcher un réglage (couper la vigilance renforcée ou la relecture automatique,
 rouvrir une catégorie, rendre ou couper les règles personnelles des membres : coupées, celles qui
 demandaient ou laissaient la main ne retiennent plus rien), poser une règle, la modifier, révoquer
-une règle de l'équipe qui demande, laisse la main ou n'agit que si c'est déjà autorisé, enregistrer
-des règles depuis une phrase ou les consignes de la relecture automatique (#909 : rien ne change,
-et un enregistrement qui ferme et ouvre à la fois n'est pas fait du tout).
+une règle de l'équipe, ou une des siennes, qui demande, laisse la main ou n'agit que si c'est déjà
+autorisé, enregistrer des règles depuis une phrase ou les consignes de la relecture automatique
+(#909 : rien ne change, et un enregistrement qui ferme et ouvre à la fois n'est pas fait du tout),
+et répondre « Autoriser » ou « Je l'ai fait moi-même » à une demande d'un collègue IA (#909 : la
+demande attend toujours et l'action ne part pas ; depuis Slack ou Teams, la réponse le dit et
+renvoie vers Escouade).
 La personne lit « Ce changement n'a pas été fait : le registre d'audit n'a pas pu l'inscrire.
 Réessayez dans un instant, ou prévenez un administrateur si cela se reproduit. », et le journal du
 serveur porte `changement-refuse-sans-trace`. Une demande de connexion à un site n'est pas ouverte
@@ -3122,8 +3125,9 @@ un composant du Banc d'essai (#909), supprimer un identifiant enregistré, retir
 connexion, annuler une demande de connexion (#909 : le tour du collègue IA reprend), la
 suspension d'un accord dont le collègue IA a changé (#909), et, dans les validations, un réglage
 qui ne fait que fermer, une règle seulement resserrée (« Autoriser » vers « Demander »), révoquer
-une règle de l'équipe qui autorise ou retirer une autorisation donnée pour une conversation (#909 :
-la réponse compte la ligne manquée, que l'écran n'affiche pas encore). Une demande d'aide sur
+une règle de l'équipe, ou une des siennes, qui autorise, retirer une autorisation donnée pour une
+conversation ou refuser une demande d'un collègue IA (#909 : la réponse compte la ligne manquée, que
+l'écran n'affiche pas encore). Une demande d'aide sur
 l'ordinateur d'un collègue IA, son annulation, la demande d'un secret par le collègue IA, ou
 « Prendre la main pour terminer » une connexion à un site se font aussi (#909) : ils n'ouvrent
 rien, et leur ligne s'écrit au mieux. La ligne manquée d'un geste d'arrêt part au journal du

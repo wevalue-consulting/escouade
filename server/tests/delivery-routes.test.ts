@@ -19,6 +19,7 @@ import {
   PRIVATE_SHARE_SEND_AGAIN,
   PRIVATE_SHARE_USED_BEFORE,
 } from "../src/proactive/private-share";
+import { TraceRefuseeError } from "../src/trace-obligatoire";
 
 const SECRET = "x".repeat(48);
 const APPROVAL = "0f8fad5b-d9cb-469f-a165-70867728950e";
@@ -74,6 +75,8 @@ function fixture(
     servedLike?: unknown[];
     /** Escouade (#430) : l'adresse d'OpenTag pour l'envoi après coup (`OPENTAG_URL`). */
     opentagUrl?: string;
+    /** Escouade (#909) : ce que lève l'enregistrement d'une autorisation, une fois demandé. */
+    decideError?: Error;
   } = {},
 ) {
   const binding = options.bound || bound;
@@ -212,6 +215,8 @@ function fixture(
       },
       decide: async (...input) => {
         decisions.push(input);
+        if (options.decideError && input[2] !== "deny")
+          throw options.decideError;
         return {};
       },
       answerQuestion: async (...input) => {
@@ -887,6 +892,66 @@ test("card resume decides through the approvals service as the binding owner onl
   expect(f.decisions).toHaveLength(1);
   await resume({ confirmed: false, by: "slack:T1:U1" });
   expect(f.decisions[1]).toEqual(["owner", APPROVAL, "deny"]);
+});
+/*
+ * Escouade (#909, onzième lot) : le registre d'audit refuse la ligne d'une autorisation. Rien n'est
+ * enregistré et la demande attend toujours, alors que la messagerie a déjà repeint sa carte : la
+ * réponse le dit, et où décider. Avant, le tour finissait en erreur, sans dire ce qu'il en était.
+ */
+test("Escouade : une autorisation que le registre ne peut pas inscrire le dit, la demande attend toujours", async () => {
+  const f = fixture({
+    decideError: new TraceRefuseeError("approval.person_decided", new Error()),
+  });
+  const lignes: string[] = [];
+  const avant = console.error;
+  console.error = (...args: unknown[]) => {
+    lignes.push(args.map(String).join(" "));
+  };
+  try {
+    const reponse = await run(f, {
+      forwardedProps: {
+        command: {
+          resume: {
+            "0f8fad5bd9cb469fa16570867728950e": {
+              confirmed: true,
+              by: "slack:T1:U1",
+            },
+          },
+        },
+      },
+    });
+    expect(said(reponse.events)).toBe(
+      "Rien n'a été décidé, même si cette carte affiche une réponse : le registre d'audit n'a pas pu l'inscrire. La demande attend toujours. Décidez dans Escouade, sur la page du collègue IA.",
+    );
+    expect(reponse.events.at(-1)).toMatchObject({ type: "RUN_FINISHED" });
+  } finally {
+    console.error = avant;
+  }
+  expect(f.decisions).toEqual([["owner", APPROVAL, "allow_once"]]);
+  expect(lignes.join("\n")).toContain("changement-refuse-sans-trace");
+});
+test("Escouade : une autre panne de l'enregistrement reste une erreur du tour, jamais une réponse", async () => {
+  const f = fixture({ decideError: new Error("la base ne répond pas") });
+  const avant = console.error;
+  console.error = () => {};
+  try {
+    const reponse = await run(f, {
+      forwardedProps: {
+        command: {
+          resume: {
+            "0f8fad5bd9cb469fa16570867728950e": {
+              confirmed: true,
+              by: "slack:T1:U1",
+            },
+          },
+        },
+      },
+    });
+    expect(said(reponse.events)).not.toContain("registre");
+    expect(reponse.events.at(-1)).toMatchObject({ type: "RUN_ERROR" });
+  } finally {
+    console.error = avant;
+  }
 });
 /*
  * Escouade : une action fermée (un document Docs sous un parent, aussitôt visible de ceux qui y ont

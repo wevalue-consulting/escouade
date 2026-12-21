@@ -19,7 +19,7 @@ import {
 import { useSyncExternalStore } from "react";
 import { sessionMutationOptions } from "@/lib/auth/session-mutation";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
-import { client } from "@/lib/client";
+import { client, failureCode } from "@/lib/client";
 import { t } from "@/lib/i18n";
 import { isOnline, watchOnline } from "@/lib/online";
 import { type MailReceipt, SEND_MAIL } from "@/lib/plugins/recu-courriel";
@@ -176,7 +176,16 @@ export type ApprovalInboxData = {
 };
 // #1181 : une décision peut être refusée après un changement de service
 // sur un autre écran. Retirer la carte avant de revérifier sa visibilité.
-export function recheckGristApproval(cache: QueryClient, id: string) {
+//
+// #909 : sauf quand le registre d'audit n'a pas pu inscrire la décision. Le
+// serveur vient alors de vérifier l'accès, et la demande attend toujours : la
+// carte reste ouverte et le dit. Retirée puis remise, elle perdait ce message.
+// La boîte est relue de même : un accès perdu depuis la retire.
+export function recheckGristApproval(
+  cache: QueryClient,
+  id: string,
+  error?: unknown,
+) {
   const requests =
     cache.getQueryData<ApprovalInboxData>(approvalsKey)?.requests;
   if (
@@ -186,14 +195,15 @@ export function recheckGristApproval(cache: QueryClient, id: string) {
     )
   )
     return;
-  cache.setQueryData<ApprovalInboxData>(
-    approvalsKey,
-    (inbox) =>
-      inbox && {
-        ...inbox,
-        requests: inbox.requests.filter((request) => request.id !== id),
-      },
-  );
+  if (failureCode(error) !== "audit.write_failed")
+    cache.setQueryData<ApprovalInboxData>(
+      approvalsKey,
+      (inbox) =>
+        inbox && {
+          ...inbox,
+          requests: inbox.requests.filter((request) => request.id !== id),
+        },
+    );
   return cache.invalidateQueries({ queryKey: approvalsKey });
 }
 
@@ -699,7 +709,7 @@ export const decideApprovalMutationOptions = (
   ...sessionMutationOptions({
     mutationFn: ({ id, choice }: { id: string; choice: ApprovalDecision }) =>
       decideApproval(queryClient, id, choice, request),
-    onError: (_, { id }) => recheckGristApproval(queryClient, id),
+    onError: (error, { id }) => recheckGristApproval(queryClient, id, error),
     onSuccess: (_, { id, choice }) => {
       onDecided?.(id, choice);
       return settle(queryClient)();

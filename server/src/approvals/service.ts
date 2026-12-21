@@ -40,6 +40,7 @@ import {
   withUsedBeforeWarning,
 } from "../proactive/private-share";
 import { estEcritureGrist, historiqueGrist } from "../runtime/historique-grist";
+import { journaliserLeRefus, TraceRefuseeError } from "../trace-obligatoire";
 import { isMarkedUntrusted } from "../untrusted-content";
 import { eventContent, eventResult, reviewedEvent } from "./event";
 import { additionResult, reviewedAddition } from "./grist-add";
@@ -751,7 +752,14 @@ export function createApprovalService(
         ...(equivalence ? { equivalence, userTurns } : {}),
       };
       const retrait = retraitDeConsultation(action);
-      const request = await store.open(action, replacesGristRequestId, retrait);
+      const request = await store
+        .open(action, replacesGristRequestId, retrait)
+        .catch((error: unknown) => {
+          // Escouade (#909, onzième lot) : une carte Grist que le registre n'a pas laissé remplacer.
+          // L'outil dit au collègue IA que rien n'a été fait ; la raison part au journal ici.
+          if (error instanceof TraceRefuseeError) journaliserLeRefus(error);
+          throw error;
+        });
       // Une consultation ne reçoit jamais d'accord. Même retirée dès l'insertion,
       // la demande doit arrêter le spécialiste et rendre la main au demandeur (#1180).
       if (retrait)

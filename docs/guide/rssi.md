@@ -3899,16 +3899,25 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     qui n'est plus imposée, le plafond des commandes relevé), rendre ou couper les règles
     personnelles des membres (rendues, leurs autorisations reprennent effet ; coupées, leurs règles
     « Demander », « Vous laisser la main » et « Agir si c'est déjà autorisé » ne retiennent plus
-    rien),
-    poser une règle, personnelle ou d'équipe, quelle qu'elle soit, la modifier, révoquer une règle
-    d'équipe qui demande, laisse la main ou n'autorise que ce qui est demandé : elle retenait une
-    action (`approval.settings_changed`, `approval.rule_changed`). Un enregistrement qui ouvre et
-    ferme à la fois se fait entier ou pas du tout, comme un lot de permissions. Refusé, rien ne
-    change : la vigilance reste active, la règle n'est ni posée ni changée. Avant, le changement
-    était fait puis la route répondait `500`, et l'interrupteur de la vigilance, écrit à part juste
-    avant les autres réglages, restait coupé. Les règles d'équipe enregistrées depuis une phrase et
-    les consignes de la relecture automatique (`approval.guidance_changed`) s'écrivaient déjà dans
-    leur transaction : refusées, elles répondent maintenant `503` au lieu de `500`.
+    rien), poser une règle, personnelle ou d'équipe, quelle qu'elle soit, la modifier, révoquer une
+    règle d'équipe, ou une des siennes (onzième lot), qui demande, laisse la main ou n'autorise que
+    ce qui est demandé : elle retenait une action (`approval.settings_changed`,
+    `approval.rule_changed`). Un enregistrement qui ouvre et ferme à la fois se fait entier ou pas
+    du tout, comme un lot de permissions. Refusé, rien ne change : la vigilance reste active, la
+    règle n'est ni posée ni changée. Avant, le changement était fait puis la route répondait `500`,
+    et l'interrupteur de la vigilance, écrit à part juste avant les autres réglages, restait coupé ;
+    révoquer une de ses règles n'écrivait aucune ligne. Les règles d'équipe enregistrées depuis une
+    phrase et les consignes de la relecture automatique (`approval.guidance_changed`) s'écrivaient
+    déjà dans leur transaction : refusées, elles répondent maintenant `503` au lieu de `500` ;
+  - la réponse d'une personne à une demande de validation (#909, onzième lot) : autoriser, une fois,
+    pour la conversation ou toujours, et « Je l'ai fait moi-même » (`approval.person_decided`).
+    Refusée par le registre, rien n'est décidé : aucun accord ni aucune règle n'est gardé, l'action
+    ne part pas, et la carte reste ouverte et le dit. Depuis Slack ou Teams, dont la carte ne peut
+    plus servir, la réponse dit que la demande attend toujours et renvoie vers Escouade. Avant, rien
+    n'était fait non plus, mais la route répondait `500`. Une carte Grist qu'un changement de mode a
+    rendue invérifiable n'est remplacée qu'avec la ligne de son retrait (`approval.withdrawn`) :
+    refusée, l'ancienne attend toujours, la nouvelle n'est pas ouverte, et le collègue IA reçoit une
+    erreur d'outil. « Non » est un geste d'arrêt, voir plus bas.
 
   Une route refusée répond `503` avec le code `audit.write_failed` ; la personne lit « Ce
   changement n'a pas été fait : le registre d'audit n'a pas pu l'inscrire. » Un outil répond au
@@ -3963,14 +3972,25 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   Sur les validations (#909, dixième lot), un réglage qui ne fait que fermer (activer la vigilance
   ou la relecture automatique, faire demander davantage de commandes de l'ordinateur, fermer une
   catégorie, imposer la relecture automatique), resserrer une règle sans rien changer d'autre
-  (« Autoriser » vers « Demander », par exemple), révoquer une règle d'équipe qui autorise et
-  retirer un accord donné pour une conversation se font même registre en panne. La réponse compte la ligne manquée (`notRecorded`), que l'écran
-  n'affiche pas encore, et elle part au journal (`approval-audit-write-failed`). Une règle modifiée
+  (« Autoriser » vers « Demander », par exemple), révoquer une règle d'équipe, ou une des siennes
+  (onzième lot), qui autorise et retirer un accord donné pour une conversation se font même registre
+  en panne. La réponse compte la ligne manquée (`notRecorded`), que l'écran n'affiche pas encore, et
+  elle part au journal (`approval-audit-write-failed`). Une règle modifiée
   qui change aussi ce qu'elle vise est un changement : comparer deux motifs pourrait se tromper, et
   laisser passer un élargissement sans trace. Les demandes en attente qu'un changement retire (la
   vigilance relâchée, une règle qui autorise) le restent quand le registre refuse leur ligne
   (`approval.withdrawn`), qui ne part qu'au journal. Avant, ces gestes répondaient `500` une fois
   faits.
+  Refuser une demande (`approval.person_decided`, #909, onzième lot) se fait aussi même registre en
+  panne : « Non » n'exécute rien, et il retient la suite, car le collègue IA qui retente la même
+  action dans la conversation est arrêté par ce refus tant que la personne n'y a pas réécrit. Défait,
+  il laissait la demande en attente, et la vigilance relâchée ensuite, ou une règle qui autorise,
+  laissait le collègue IA refaire l'action refusée sans la redemander. La réponse compte ses lignes
+  manquées (`notRecorded`, deux au plus : la décision, et l'action refusée), que l'écran n'affiche
+  pas encore. Une demande qu'un collègue IA consulté ouvre, retirée dès son ouverture, l'arrête même
+  quand le registre refuse cette ligne (`approval.withdrawn`), qui ne part alors qu'au journal ;
+  registre tout à fait en panne, la porte échoue avant, à la ligne de sa propre décision
+  (`approval.evaluated`) : aucune demande n'est ouverte, et l'action ne part pas.
   Sur les mots de passe des sites (#909, septième lot), retirer un accord de connexion
   (`password.grant_removed`), supprimer un identifiant avec ses accords (`password.deleted`) et
   annuler une demande de connexion (`computer.sign_in_cancelled` : le tour qui attendait reprend)
@@ -4057,12 +4077,8 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   (`scim-provision-audit-write-failed`). D'autres changements écrivent encore leur ligne juste après
   avoir été validés (#909), dont l'enregistrement et la mise à jour d'un fournisseur d'identité (que
   Better Auth valide lui-même) et l'accès d'un collègue IA à une application : un registre en panne
-  y répond par une erreur, mais le changement est fait. Dans les validations, révoquer une de ses
-  règles personnelles n'écrit aucune ligne, avant comme depuis #909 ; et la décision d'une personne
-  sur une carte (`approval.person_decided`), écrite dans sa transaction, répond encore `500` quand
-  le registre la refuse : ni l'autorisation ni le refus ne sont enregistrés, et la demande reste en
-  attente sans rien exécuter. Le rôle d'administrateur posé par la configuration attend une
-  décision. Ce qui reste est tenu à jour sur #909.
+  y répond par une erreur, mais le changement est fait. Le rôle d'administrateur posé par la
+  configuration attend une décision. Ce qui reste est tenu à jour sur #909.
 - **Export CSV d'une période entière**, depuis **Administration → Registre**, avec les filtres de la
   liste (#549). Le fichier n'a plus de plafond : il part en flux, page après page, et le serveur n'en
   tient jamais plus d'une page ou deux en mémoire ; le navigateur l'écrit sur le disque au fil de

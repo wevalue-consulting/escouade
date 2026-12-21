@@ -272,8 +272,8 @@ const MUTANTS: MutantDeLaChaine[] = [
     name: "T7 l'action refusée par la personne s'écrit hors de la chaîne",
     group: "registre",
     file: STORE,
-    from: "              ...request.action.declined.payload,\n              ...chaineDe(request.action),\n",
-    to: "              ...request.action.declined.payload,\n",
+    from: "                    ...request.action.declined.payload,\n                    ...chaineDe(request.action),\n",
+    to: "                    ...request.action.declined.payload,\n",
     suites: [CHAINE_SUITE],
   },
   {

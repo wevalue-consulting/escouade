@@ -174,6 +174,7 @@ function storeFixture() {
       );
       if (!rule) throw new ApprovalNotFoundError();
       rule.revokedAt = new Date();
+      return {};
     },
   };
   return store;

@@ -3056,8 +3056,8 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "la ligne du retrait d'un accord pour la conversation garde sa portée en clair",
     group: "refus",
     file: STORE,
-    from: "            scope: maskSecretsInText(row.scope),\n",
-    to: "            scope: row.scope,\n",
+    from: "            scope: maskSecretsInText(row.scope),\n            ...(row.kind",
+    to: "            scope: row.scope,\n            ...(row.kind",
     suites: [MASQUE_DB_SUITE],
   },
   {

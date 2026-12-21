@@ -246,9 +246,17 @@ export function createApprovalStore(
           })
           .onConflictDoNothing()
           .returning({ id: approvalRequests.id });
-        // Une seule trace, même si deux ouvertures du même appel se chevauchent.
+        /*
+         * Une seule trace, même si deux ouvertures du même appel se chevauchent.
+         *
+         * Escouade (#909, onzième lot) : une demande retirée dès son ouverture n'offre aucune
+         * décision et n'exécute rien ; elle arrête le collègue IA consulté et rend la main au
+         * demandeur (#1180). C'est un geste d'arrêt, comme `withdrawPending` : sa ligne s'écrit au
+         * mieux, au journal seulement quand elle manque. Avant, un refus du registre défaisait la
+         * demande, et le collègue IA consulté recevait une erreur d'outil au lieu d'être arrêté.
+         */
         if (opened && retrait)
-          await recordAuditEvent(createAuditStore(tx as unknown as Database), {
+          await inscrireAuMieux(tx, {
             eventType: "approval.withdrawn",
             targetType: "approval",
             targetId: opened.id,
@@ -379,8 +387,7 @@ export function createApprovalStore(
           .where(owned(owner, id))
           .returning();
         if (!updated) throw new ApprovalNotFoundError();
-        const trail = createAuditStore(tx as unknown as Database);
-        await recordAuditEvent(trail, {
+        const decidee: AuditEventInput = {
           eventType: "approval.person_decided",
           targetType: "approval",
           targetId: id,
@@ -400,20 +407,40 @@ export function createApprovalStore(
             // Escouade (#83) : la décision reste dans la chaîne de la demande qui l'a demandée.
             ...chaineDe(request.action),
           },
-        });
+        };
         /*
-         * The action's own row for a denial, beside the decision and in the same transaction, so it
-         * is written once. Without it the trail held only the decision: the action itself read as
-         * nothing, or, from the code that asked, as allowed, and the Blocked view never showed it.
+         * Escouade (#909, onzième lot) : autoriser, ou dire « Je l'ai fait moi-même », est un
+         * changement, écrit avec sa ligne ou pas du tout : l'action part, ou le collègue IA continue
+         * comme si elle était faite. Refusé par le registre (503 `audit.write_failed`), aucun accord
+         * ni aucune règle n'est gardé, et la demande attend toujours. Avant, rien n'était fait non
+         * plus, mais la route répondait 500.
+         *
+         * Refuser est un geste d'arrêt : « Non » n'exécute rien, il retire l'action. Il se fait même
+         * registre en panne, ses lignes au mieux et comptées. Défait, il laisserait la demande en
+         * attente, et le « Non » de la personne ne retiendrait rien : la vigilance relâchée ou une
+         * règle posée ensuite retirerait la demande, et le collègue IA referait l'action sans la
+         * redemander, quand un refus enregistré l'arrête (`findEquivalent`, ./service.ts).
          */
-        if (decision === "deny" && request.action.declined)
-          await recordAuditEvent(trail, {
-            ...request.action.declined,
-            payload: {
-              ...request.action.declined.payload,
-              ...chaineDe(request.action),
-            },
-          });
+        let manquees = 0;
+        if (decision === "deny") {
+          manquees += (await inscrireAuMieux(tx, decidee)).notRecorded ?? 0;
+          /*
+           * The action's own row for a denial, beside the decision and in the same transaction, so it
+           * is written once. Without it the trail held only the decision: the action itself read as
+           * nothing, or, from the code that asked, as allowed, and the Blocked view never showed it.
+           */
+          if (request.action.declined)
+            manquees +=
+              (
+                await inscrireAuMieux(tx, {
+                  ...request.action.declined,
+                  payload: {
+                    ...request.action.declined.payload,
+                    ...chaineDe(request.action),
+                  },
+                })
+              ).notRecorded ?? 0;
+        } else await inscrire(tx, decidee);
         await tx
           .insert(workItems)
           .values({
@@ -425,7 +452,7 @@ export function createApprovalStore(
         await tx.execute(
           sql`select pg_notify('openbot_work_offered', 'approval.resume')`,
         );
-        return updated;
+        return { ...updated, ...(manquees ? { notRecorded: manquees } : {}) };
       });
     },
     async consume(owner, id, digest) {
@@ -549,19 +576,51 @@ export function createApprovalStore(
     async asksEveryChange(owner, threadId) {
       return inCheckInTask(database, owner, threadId);
     },
+    /*
+     * Escouade (#909, onzième lot) : révoquer une de ses règles suit `revokeTeamRule`. Une règle qui
+     * autorise : un geste d'arrêt, fait même registre en panne, sa ligne au mieux et comptée. Une
+     * règle qui demande, laisse la main ou n'autorise que ce qui est demandé retenait une action :
+     * un changement, écrit avec sa ligne ou refusé. Avant, aucune ligne ne s'écrivait.
+     */
     async revoke(owner, id) {
-      const rows = await database
-        .update(approvalRules)
-        .set({ revokedAt: sql`now()` })
-        .where(
-          and(
-            eq(approvalRules.ownerUserId, owner),
-            eq(approvalRules.id, id),
-            isNull(approvalRules.revokedAt),
-          ),
-        )
-        .returning({ id: approvalRules.id });
-      if (!rows.length) throw new ApprovalNotFoundError();
+      const { event, autorisait } = await database.transaction(async (tx) => {
+        const [row] = await tx
+          .update(approvalRules)
+          .set({ revokedAt: sql`now()` })
+          .where(
+            and(
+              eq(approvalRules.ownerUserId, owner),
+              eq(approvalRules.id, id),
+              isNull(approvalRules.revokedAt),
+            ),
+          )
+          .returning();
+        if (!row) throw new ApprovalNotFoundError();
+        const event: AuditEventInput = {
+          eventType: "approval.rule_changed",
+          targetType: "approval_rule",
+          targetId: id,
+          actorUserId: owner,
+          payload: {
+            change: "revoked",
+            layer: "personal",
+            rule: {
+              botId: row.botId,
+              toolRef: row.toolRef,
+              effect: row.effect,
+              // Escouade (#818) : une règle « Toujours ici » garde la portée entière de l'action, sa
+              // clé, que la ligne de la carte masque : masquée ici de même.
+              scope: maskSecretsInText(row.scope),
+              behaviour: row.behaviour,
+              ...(row.kind ? { kind: row.kind } : {}),
+            },
+          },
+        };
+        const autorisait = row.behaviour === "allow";
+        if (!autorisait) await inscrire(tx, event);
+        return { event, autorisait };
+      });
+      return autorisait ? arretInscrit(createAuditStore(database), event) : {};
     },
   };
 }
@@ -646,7 +705,12 @@ async function replaceLegacyGristUpdate(
         sql`${groupMessages.details}->>'approvalId' = ${id}`,
       ),
     );
-  await recordAuditEvent(createAuditStore(tx as unknown as Database), {
+  /*
+   * Escouade (#909, onzième lot) : remplacer une carte par une autre est un changement, fait entier
+   * ou pas du tout. Refusé par le registre, l'ancienne attend toujours, la nouvelle n'est pas
+   * ouverte, et l'erreur le dit (`TraceRefuseeError`) au lieu de porter la requête.
+   */
+  await inscrire(tx, {
     eventType: "approval.withdrawn",
     targetType: "approval",
     targetId: id,
@@ -702,18 +766,27 @@ async function inscrireLesRegles(
   event: AuditEventInput,
   trace: "stricte" | "au mieux",
 ): Promise<void> {
-  const executor = tx as unknown as Database;
-  if (trace === "stricte") {
-    await inscription(createAuditStore(executor), () => event)(tx, undefined);
-    return;
-  }
+  if (trace === "stricte") await inscrire(tx, event);
+  else await inscrireAuMieux(tx, event);
+}
+
+/**
+ * La ligne d'un geste d'arrêt écrit dans la même transaction que lui, sur un point de sauvegarde :
+ * refusée, seul ce point est défait, le geste se fait, et la ligne manquée part au journal du serveur
+ * (`approval-audit-write-failed`, sans la requête). Écrite, elle est validée avec le geste, jamais
+ * sans lui.
+ */
+async function inscrireAuMieux(
+  tx: ApprovalTransaction,
+  event: AuditEventInput,
+): Promise<LigneManquee> {
   const surUnPointDeSauvegarde: AuditStore = {
     insert: (ligne) =>
       tx.transaction((point) =>
         createAuditStore(point as unknown as Database).insert(ligne),
       ),
   };
-  await auMieux(surUnPointDeSauvegarde, "approval-audit-write-failed", event);
+  return arretInscrit(surUnPointDeSauvegarde, event);
 }
 
 /**
@@ -929,7 +1002,8 @@ function regleResserree(
 
 /**
  * La ligne d'un geste d'arrêt des validations, après lui, au mieux (`auMieux`). Manquée, elle part au
- * journal du serveur sans la requête, et la réponse la compte.
+ * journal du serveur sans la requête, et la réponse la compte. `inscrireAuMieux` l'écrit dans la
+ * transaction du geste.
  */
 async function arretInscrit(
   audit: AuditStore,

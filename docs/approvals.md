@@ -657,7 +657,8 @@ Trois règles valent pour la carte d'un envoi reconnu :
       CSV la contient. **Elle est masquée au registre seulement** : à l'écriture des lignes
       `approval.evaluated` et `approval.person_decided` (`recordDecision`, `decide` dans
       `approvals/store.ts`), et de la ligne `approval.rule_changed` du retrait d'un accord donné
-      pour la conversation, que la personne avait donné sur la carte de l'action ; à la lecture pour
+      pour la conversation, que la personne avait donné sur la carte de l'action, ou d'une règle
+      personnelle révoquée (#909), qui peut venir de la carte elle aussi ; à la lecture pour
       les lignes d'avant. La porte, les règles personnelles et d'équipe, les accords pour la
       conversation et la demande gardent la portée entière. C'est leur clé : une règle
       « Toujours autoriser ici » enregistrée pour `exports/api_key=A` ne doit pas servir au dossier
@@ -674,9 +675,10 @@ Trois règles valent pour la carte d'un envoi reconnu :
 
       Une règle tapée par une personne ou par l'administrateur (`approval.rule_changed` d'une règle
       personnelle ou d'équipe) garde au registre la portée telle qu'elle a été tapée, comme l'écran
-      des règles la montre : la ligne dit quelle règle a changé. Une règle « Toujours autoriser
-      ici », enregistrée depuis une carte, n'a pas de ligne `approval.rule_changed` à sa création :
-      sa ligne est `approval.person_decided`, masquée ;
+      des règles la montre : la ligne dit quelle règle a changé. Seule la révocation d'une règle
+      personnelle la masque, quelle que soit son origine : rien ne dit d'où elle vient. Une règle
+      « Toujours autoriser ici », enregistrée depuis une carte, n'a pas de ligne
+      `approval.rule_changed` à sa création : sa ligne est `approval.person_decided`, masquée ;
     - **les messages d'erreur.** Le champ `failure` des lignes `computer.*` (le message de
       l'ordinateur quand une action autorisée échoue) et `reason` (la phrase d'un refus, ou, dans un
       dossier de l'ordinateur de l'agent, le message du bureau, coupé à 240 caractères) gardaient

@@ -57,7 +57,13 @@
  * ferme et ouvre à la fois entier ou pas du tout ; un réglage qui ne fait que fermer, une règle
  * seulement resserrée, révoquer une règle d'équipe qui autorise, retirer un accord donné pour une
  * conversation sont des gestes d'arrêt, comptés dans `notRecorded`, et une demande qu'un
- * changement retire garde sa ligne au mieux.
+ * changement retire garde sa ligne au mieux. Le onzième lot : les réponses d'une personne à ses
+ * demandes, et ses propres règles révoquées. Autoriser et « Je l'ai fait moi-même » sont des
+ * changements (l'action part, ou le collègue IA continue comme si elle était faite), et la demande
+ * attend toujours quand le registre les refuse. Refuser est un geste d'arrêt : un « Non » défait ne
+ * retiendrait plus l'action. Une règle à soi révoquée suit celles de l'équipe. Une demande retirée
+ * dès son ouverture arrête le collègue IA consulté même quand le registre refuse cette ligne ;
+ * registre tout à fait en panne, la porte échoue avant (`approval.evaluated`), et rien ne s'ouvre.
  *
  * POURQUOI LA MÊME TRANSACTION, ET PAS « LA TRACE D'ABORD ». Une trace écrite avant le changement
  * dirait un changement qui peut encore échouer ; écrite après, elle peut manquer. Dans la même
