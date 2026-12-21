@@ -134,12 +134,19 @@ deux fois : un changement d'adresse se fait dans les deux royaumes.
 Une pile démarrée avant ce royaume le reçoit en relançant `docker/lasuite/demarrer.sh`. Compose
 recrée alors le conteneur de Keycloak, qui n'a pas de volume pour ses données : **les deux royaumes
 sont importés à neuf**, `lasuite` compris. Un compte ou un réglage ajouté à la main dans Keycloak est
-perdu. Docs, Fichiers et Escouade retrouvent la personne par son adresse, avec ses documents, mais
-Keycloak a oublié ses consentements et ses sessions. Refaites donc les deux connexions dans
-Escouade : **Connexions → Docs**, **Connecté** puis **Déconnecter votre compte Docs**, et enfin
-**Connecter** ; ou **Reconnecter**, si la page dit **Accès perdu**. De même pour Fichiers. Un simple
-redémarrage du conteneur (`docker compose -f docker/lasuite/compose.yaml restart keycloak`) n'efface
-rien.
+perdu. Keycloak a aussi oublié les consentements et les sessions, et il donne à chaque personne un
+nouvel identifiant. Docs et Fichiers la retrouvent par son adresse, avec ses documents, mais
+seulement quand elle se reconnecte dans leur interface. Dans l'ordre :
+
+1. Connectez-vous de nouveau à Docs (http://localhost:8071), puis à Fichiers
+   (http://localhost:8072), dans une fenêtre privée si une session y est encore ouverte. Sans ce
+   pas, Escouade affiche la page de première visite et ne relie rien.
+2. Dans Escouade, qui retrouve aussi la personne par son adresse, refaites les deux connexions :
+   **Connexions → Docs**, **Connecté** puis **Déconnecter votre compte Docs**, et enfin
+   **Connecter** ; ou **Reconnecter**, si la page dit **Accès perdu**. De même pour Fichiers.
+
+Un simple redémarrage du conteneur (`docker compose -f docker/lasuite/compose.yaml restart keycloak`)
+n'efface rien.
 
 La déconnexion d'Escouade ne ferme pas la session du royaume `escouade-connexion` : pour changer de
 personne dans le même navigateur, se déconnecter aussi sur
