@@ -32,15 +32,22 @@ une démonstration.
   ouvertes** n'est pas proposée dans **Administration → Applications**, lisez le journal du
   serveur au démarrage : un nom mal écrit y est dit (`public-sources-unknown`, #1577).
 - **L'application ajoutée et accordée** : **Administration → Applications**, ajout de **Données
-  ouvertes** (sans adresse ni clé), puis ses outils accordés sur la page de l'**Assistant général**
+  ouvertes** (sans adresse ni clé), puis, sur la page de l'application, **Donner des outils…** :
+  choisissez l'**Assistant général**, cochez les outils, puis **Donner**
   ([Ouvrir les données ouvertes de l'État](administrateurs.md#ouvrir-les-données-ouvertes-de-létat)).
   Le paquet n'accorde aucun outil : sans ce geste, l'Assistant général consulte Veille ou
   Documentation, ou dit quelle application manque, et le deuxième temps ne montre plus ce qu'il doit.
-- **Un modèle souverain d'Albert** qui accepte les appels d'outils, comme modèle des collègues IA
-  (`BOT_MODEL`, liste par `scripts/albert-models.sh`, voir `.env.souverain.example`). Notez-le pour
-  le rejeu. Ce que l'équipe a vérifié de chaque modèle est dans [Modèles](modeles.md) : un modèle
-  dont le premier compte rendu y est « Essayée, sans succès » ne convient pas au troisième temps.
-  Si Albert ne propose pas ce modèle à la clé, le journal du serveur le dit au démarrage
+- **Un modèle souverain** qui accepte les appels d'outils, comme modèle des collègues IA
+  (`BOT_MODEL`), servi par l'un de ces deux fournisseurs :
+  - Albert (DINUM) : liste par `scripts/albert-models.sh`, voir `.env.souverain.example` ;
+  - Mistral, à son adresse européenne seulement
+    ([Brancher Mistral en direct](administrateurs.md#brancher-mistral-en-direct)).
+
+  Notez le modèle et son fournisseur pour le rejeu. Ce que l'équipe a vérifié de chaque modèle est
+  dans [Modèles](modeles.md), ligne « Premier compte rendu d'une réunion ». « Essayée, sans succès » :
+  ce modèle ne convient pas au troisième temps. « Non testée », ou modèle absent de cette page, comme
+  tous ceux d'Albert aujourd'hui : jouez le troisième temps une fois, avant le public.
+  Si le fournisseur ne propose pas ce modèle à la clé, le journal du serveur le dit au démarrage
   (`model-unavailable`, #1578) : changez `BOT_MODEL`, qui passe devant `default_model` du paquet.
 - **Un compte de test** (décision D9 du [journal des décisions](../decisions.md)), qui ne s'est
   jamais connecté : l'écran d'accueil ne s'affiche qu'à la première connexion. Pour une démonstration
@@ -112,11 +119,14 @@ qui part, ce sont les mots de la recherche, jamais votre nom. »
 
 **Ce qui doit s'afficher.**
 
-- **Le fil de son travail**, sous le message : une ligne résumée, « Lu une compétence et utilisé
-  Données ouvertes » (#1538). Il a lu de lui-même la méthode **Citer une donnée publique**, sans que
-  personne tape `/`, puis appelé **Données ouvertes**. Dépliée, la ligne montre **A lu une
-  compétence**, puis chaque appel : en général `search_datasets`, `get_dataset`, `describe_table`,
-  puis `query_table` ou `count_table`.
+- **Le fil de son travail**, sous le message. La première ligne dit qu'il a lu une compétence et
+  utilisé des outils (#1538) ; dépliée, elle montre **A lu une compétence** : il a lu de lui-même la
+  méthode **Citer une donnée publique**, sans que personne tape `/`. D'autres lignes suivent, une par
+  étape, mêlées de « Raisonnement » et de courtes phrases : une douzaine à la répétition du 21 décembre
+  2026. Dépliées, elles montrent ses appels, en français : en général **Rechercher des jeux de
+  données**, **Lire la fiche d'un jeu de données**, **Décrire un tableau**, puis **Lire un tableau** ou
+  **Compter dans un tableau**. Ne dépliez pas « Raisonnement » : c'est le texte brut du modèle, souvent
+  en anglais.
 - **Aucune carte de validation.**
 - **La réponse** donne le chiffre, puis la référence que l'application a écrite, recopiée : une
   ligne « Source : « Titre du jeu », Producteur, Licence, mis à jour le … — lien ». Si la donnée a
@@ -131,7 +141,10 @@ lue sur la fiche du jeu. La mention Lu à la source, c'est Escouade qui la pose,
 à ce que l'application a rendu dans ce fil. Un lien sans mention n'a pas été lu ici : à vérifier. »
 
 **Durée.** Le 14 décembre 2026, une demande de même forme (cinq appels) a pris environ 35 secondes
-sur la première instance (#874). Visez moins d'une minute de réponse.
+sur la première instance (#874). Le 21 décembre, cette question a pris 58 secondes avec GLM-5.4, sur un
+poste de développement
+([répétition](https://github.com/wevalue-consulting/escouade/issues/1348#issuecomment-7927741013)).
+Visez moins d'une minute de réponse.
 
 **Si ça ne vient pas.**
 
@@ -152,6 +165,9 @@ sur la première instance (#874). Visez moins d'une minute de réponse.
   ni un chiffre, et la réponse ne cite aucune source : c'est voulu (#1560). Ce n'est pas une absence
   de donnée. Passez au troisième temps et ouvrez une issue avec l'outil en cause, que la ligne
   dépliée du fil nomme.
+- **La réponse se termine par « Cette exécution s'est arrêtée avant que je puisse le faire »** : il a
+  employé toutes les étapes d'un tour, souvent à chercher ses outils (#1815). Si le chiffre et la ligne
+  « Source : » sont là, la réponse est complète : continuez.
 - **Plus d'une minute trente** : laissez-le finir en commentant le fil de son travail, puis notez la
   durée dans le rejeu.
 
@@ -200,9 +216,20 @@ passage cité à côté du brouillon.
 « à confirmer » quand la réunion ne le dit pas. Avec la messagerie branchée, ce courriel arrive sur
 une carte : rien ne part sans votre bouton. »
 
-**Durée.** Le premier compte rendu prend de quelques secondes à deux minutes et demie selon le modèle
-([Modèles](modeles.md), ligne « Premier compte rendu d'une réunion »). Pendant qu'il rédige, montrez
-la transcription avec **Relire** sur la pièce jointe.
+**Durée.** Elle dépend du modèle, et c'est elle qui fait tenir le scénario en cinq minutes ou non. À la
+répétition du 21 décembre 2026, une seule mesure par modèle, sur un poste de développement
+([relevé](https://github.com/wevalue-consulting/escouade/issues/1348#issuecomment-7927741013)) :
+
+| Modèle | Compte rendu | Courriel et échéances | Attente en tout |
+|---|---|---|---|
+| GLM-5.4 | 93 s, dont 85 s sans texte | 67 s | 2 min 40 |
+| Mistral Large 4 | 14 s, dont 7 s sans texte | 25 s | 39 s |
+
+GLM-5.4 a déjà mis près de quatre minutes pour le seul compte rendu dans l'application
+([Modèles](modeles.md)) : le scénario dépasse alors les cinq minutes. Mistral Large 4 a été plus rapide,
+mais il a donné à la réunion la date du jour, que la transcription ne dit pas : relisez la date avant
+de la montrer. Pendant que le modèle rédige, montrez la transcription avec **Relire** sur la pièce
+jointe.
 
 **Si ça ne vient pas.**
 
@@ -243,10 +270,10 @@ test, décision D9), le même fil va plus loin. Chaque étape passe par une cart
 
 ## Rejeux
 
-Chaque rejeu note la date, la version d'Escouade, le modèle et la durée de chaque temps, et renvoie
-chaque écart à son issue (paliers A à C, décision D8).
+Chaque rejeu note la date, la version d'Escouade, le modèle et son fournisseur, la durée de chaque
+temps, et renvoie chaque écart à son issue (paliers A à C, décision D8).
 
-| Date | Version | Modèle | Accueil | Données ouvertes | Réunion | Écarts |
+| Date | Version | Modèle et fournisseur | Accueil | Données ouvertes | Réunion | Écarts |
 |---|---|---|---|---|---|---|
 | À faire | | | | | | |
 
