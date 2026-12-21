@@ -17,7 +17,9 @@
  *   dans la liste ;
  * - la partie structurée, lue seulement en dernière ligne et seulement des deux outils qui lisent ;
  * - les suites de #1790 : le nota d'un texte entier signalé, un appel arrêté par Stop jamais inscrit
- *   comme une réussite, et un exposant qui garde ce qu'il contient.
+ *   comme une réussite, et un exposant qui garde ce qu'il contient ;
+ * - #1794 : un texte en vigueur demandé par son numéro est aussi consulté, jamais « en vigueur » quand son
+ *   nota n'a pas pu être lu, et le nota d'un code est dit non lu.
  *
  *   bun server/scripts/mutants-legifrance.ts         # depuis la racine
  *   bun server/scripts/mutants-legifrance.ts 2 3     # seulement ces numéros
@@ -454,6 +456,126 @@ const MUTANTS: Mutant[] = [
     file: OUTILS,
     from: '  return cible.genre === "texte"\n',
     to: '  return cible.genre === "code"\n',
+    suites: [UNIT],
+  },
+  {
+    name: "une loi en vigueur par son numéro ne dit rien de son nota",
+    group: "rendu",
+    file: OUTILS,
+    from: '    return cherche.fiche.resultat === "en-vigueur"\n',
+    to: "    return false\n",
+    suites: [UNIT],
+  },
+  {
+    name: "un texte qui n'est pas en vigueur coûte une consultation",
+    group: "rendu",
+    file: OUTILS,
+    from: '    return cherche.fiche.resultat === "en-vigueur"\n',
+    to: "    return true\n",
+    suites: [UNIT],
+  },
+  {
+    name: "la loi trouvée est consultée par son CID, que rien ne montre admis",
+    group: "rendu",
+    file: OUTILS,
+    from: "await lireTexteConsolide(appel, sansDate(version), date);\n",
+    to: "await lireTexteConsolide(appel, cid, date);\n",
+    suites: [UNIT],
+  },
+  {
+    name: "la loi trouvée est consultée à aujourd'hui, pas à la date demandée",
+    group: "rendu",
+    file: OUTILS,
+    from: "await lireTexteConsolide(appel, sansDate(version), date);\n",
+    to: "await lireTexteConsolide(appel, sansDate(version), jourDeParis());\n",
+    suites: [UNIT],
+  },
+  {
+    name: "la consultation d'un autre texte est prise pour celle de la loi",
+    group: "rendu",
+    file: OUTILS,
+    from: "      if (lu?.cid === cid) {\n",
+    to: "      if (lu) {\n",
+    suites: [UNIT],
+  },
+  {
+    name: "la consultation qui contredit la recherche est ignorée",
+    group: "rendu",
+    file: OUTILS,
+    from: '        return resultat === "en-vigueur" && !detail\n',
+    to: "        return lu\n",
+    suites: [UNIT],
+  },
+  {
+    name: "une fin que seule la consultation annonce se perd",
+    group: "rendu",
+    file: OUTILS,
+    from: '        return resultat === "en-vigueur" && !detail\n',
+    to: '        return resultat === "en-vigueur"\n',
+    suites: [UNIT],
+  },
+  {
+    name: "une loi dont le nota n'a pas pu être lu reste « en vigueur »",
+    group: "rendu",
+    file: OUTILS,
+    from: '  return aVerifier(cherche, "en vigueur, mais son nota n\'a pas pu être lu");\n',
+    to: "  return cherche;\n",
+    suites: [UNIT],
+  },
+  {
+    name: "un Stop pendant la consultation passe pour un nota illisible",
+    group: "rendu",
+    file: OUTILS,
+    from: "      if (appel.arret?.aborted) throw error;\n",
+    to: "",
+    suites: [UNIT],
+  },
+  {
+    name: "un quota atteint pendant la consultation passe pour un nota illisible",
+    group: "rendu",
+    file: OUTILS,
+    from: "aborted) throw error;\n      if (!PROPRES_A_UNE_REFERENCE.has(error.code)) throw error;\n",
+    to: "aborted) throw error;\n",
+    suites: [UNIT],
+  },
+  {
+    name: "une consultation en panne efface ce que la recherche a dit, et les références suivantes",
+    group: "rendu",
+    file: OUTILS,
+    from: "      if (error.passager) appel.consultationsEnPanne += 1;\n",
+    to: "      if (error.passager) throw error;\n",
+    suites: [UNIT],
+  },
+  {
+    name: "chaque loi attend sa consultation en panne",
+    group: "rendu",
+    file: OUTILS,
+    from: "      if (error.passager) appel.consultationsEnPanne += 1;\n",
+    to: "",
+    suites: [UNIT],
+  },
+  {
+    name: "deux consultations illisibles arrêtent les suivantes comme deux pannes",
+    group: "rendu",
+    file: OUTILS,
+    from: "      if (error.passager) appel.consultationsEnPanne += 1;\n",
+    to: "      appel.consultationsEnPanne += 1;\n",
+    suites: [UNIT],
+  },
+  {
+    name: "le nota d'un code est passé sous silence",
+    group: "rendu",
+    file: OUTILS,
+    from: "    notaNonLu: true,\n",
+    to: "",
+    suites: [UNIT],
+  },
+  {
+    name: "le nota d'un article ou d'une loi est dit non lu comme celui d'un code",
+    group: "rendu",
+    file: OUTILS,
+    from: "${notaNonLu ? NOTA_NON_LU : ",
+    to: "${true ? NOTA_NON_LU : ",
     suites: [UNIT],
   },
   {

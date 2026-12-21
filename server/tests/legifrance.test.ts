@@ -1895,26 +1895,276 @@ describe("ce que rend check_references (« Terminé quand » 4)", () => {
       expect(sans.text).not.toContain("nota");
     }
 
-    // Par sa nature et son numéro, le texte n'est que cherché : le contrat dit que rien ne le signale.
-    avecNota(NOTA_DU_TEXTE);
-    const cherche = await verifier({
+    // La même loi, dont une vérification suivante ne rend pas le nota : le fil garde ce que la première
+    // en a dit, à la même date.
+    avecPiste(({ chemin }) =>
+      chemin === "/consult/lawDecree" ? json({ executionTime: 1 }) : undefined,
+    );
+    const ensuite = await verifier({
       text_nature: "loi",
       text_number: "78-17",
     });
-    expect(chemins()).toEqual(["/search"]);
-    expect(structure(cherche)).toMatchObject([
-      { cid: LOI_78_17, resultat: "en-vigueur" },
-    ]);
-    expect(structure(cherche)[0]).not.toHaveProperty("nota");
-    // Le fil, lui, garde ce que la première vérification a dit du même texte à la même date.
+    expect(structure(ensuite)[0]).not.toHaveProperty("nota");
     const [seul, ...autres] = textesLusDuFil(
-      [signale, cherche].map(({ text }) => ({
+      [signale, ensuite].map(({ text }) => ({
         nom: "mcp__legifrance__check_references",
         resultat: markUntrusted(text, "connector result"),
       })),
     ).values();
     expect(seul).toMatchObject({ cid: LOI_78_17, nota: true });
     expect(autres.map(({ cid }) => cid)).toEqual([article.cid]);
+  });
+
+  describe("un texte en vigueur demandé par son numéro est aussi consulté (#1794)", () => {
+    const LOI = { text_nature: "loi", text_number: "78-17" };
+    const NOTA = "<p>Ces dispositions ne sont pas applicables à Mayotte.</p>";
+    const PHRASE =
+      " Légifrance attache un nota à ce texte, qui peut en limiter la vigueur : le lire sur le site, par le lien, avant de garder la référence.";
+    /** La consultation de la loi, telle que la production la rend, avec ces champs à la place. */
+    const consultation = (champs: Record<string, unknown> = {}) => ({
+      id: "LEGITEXT000006068624_01-10-2026",
+      cid: LOI_78_17,
+      title:
+        "Loi n° 78-17 du 6 janvier 1978 relative à l'informatique, aux fichiers et aux libertés",
+      jurisState: "Vigueur",
+      jurisDate: "1978-01-07",
+      dateDebutVersion: "2026-10-01",
+      dateFinVersion: "2027-11-26",
+      nota: "",
+      ...champs,
+    });
+    const avecConsultation = (repondre: () => Response) =>
+      avecPiste(({ chemin }) =>
+        chemin === "/consult/lawDecree" ? repondre() : undefined,
+      );
+
+    const consultations = () =>
+      chemins().filter((chemin) => chemin === "/consult/lawDecree");
+
+    test("son nota est signalé, au prix d'une seule requête de plus", async () => {
+      avecConsultation(() => json(consultation({ nota: NOTA })));
+      const resultat = await verifier({ ...LOI, date: "2027-01-14" });
+      expect(structure(resultat)).toMatchObject([
+        { cid: LOI_78_17, resultat: "en-vigueur", nota: true },
+      ]);
+      expect(resultat.text).toContain(PHRASE);
+      // Ce que lit l'écran : le nota de la loi, que rien d'autre n'a signalé.
+      expect([
+        ...textesLusDuFil([
+          {
+            nom: "mcp__legifrance__check_references",
+            resultat: markUntrusted(resultat.text, "connector result"),
+          },
+        ]).values(),
+      ]).toMatchObject([{ cid: LOI_78_17, nota: true }]);
+      // `check_references` ne rend aucun texte, nota compris.
+      expect(resultat.text).not.toContain("Mayotte");
+      expect(chemins()).toEqual(["jeton", "/search", "/consult/lawDecree"]);
+      // L'identifiant que la recherche vient de rendre, sans sa date, et le jour demandé.
+      expect(piste.api().at(-1)?.corps).toEqual({
+        textId: "LEGITEXT000006068624",
+        date: "2027-01-14",
+      });
+    });
+
+    test("sans nota, la fiche est celle de la recherche, et rien n'est dit d'un nota", async () => {
+      const resultat = await verifier(LOI);
+      expect(chemins()).toEqual(["jeton", "/search", "/consult/lawDecree"]);
+      expect(structure(resultat)).toEqual([
+        {
+          lecture: "verifie",
+          lien: "https://www.legifrance.gouv.fr/loda/id/LEGITEXT000006068624",
+          reference:
+            "Loi n° 78-17 du 6 janvier 1978 relative à l'informatique, aux fichiers et aux libertés",
+          base: "LEGI",
+          cid: LOI_78_17,
+          version: "LEGITEXT000006068624_01-10-2026",
+          debut: "1978-01-07",
+          etat: "VIGUEUR",
+          resultat: "en-vigueur",
+          dateDemandee: "2026-12-21",
+          luLe: "2026-12-21",
+        },
+      ]);
+      expect(resultat.text).not.toContain("nota");
+    });
+
+    test.each<[string, Record<string, unknown>, Partial<TexteLu>]>([
+      [
+        "abrogée",
+        {
+          jurisState: "Abrogé",
+          jurisDate: "2026-12-01",
+          dateDebutVersion: "2026-12-01",
+          dateFinVersion: "2999-01-01",
+        },
+        { resultat: "pas-en-vigueur", detail: "abrogé le 1er décembre 2026" },
+      ],
+      [
+        "modifiée, sans fin",
+        { jurisState: "Modifié", dateFinVersion: "2999-01-01" },
+        { resultat: "a-verifier", detail: "modifié, sans date de fin" },
+      ],
+      [
+        "en vigueur jusqu'à une abrogation prévue",
+        { jurisState: "Vigueur avec terme" },
+        {
+          resultat: "en-vigueur",
+          detail: "cette version prend fin le 26 novembre 2027",
+        },
+      ],
+    ])(
+      "une loi que la consultation dit %s : c'est elle qui est rendue, avec son nota",
+      async (_cas, champs, attendu) => {
+        avecConsultation(() => json(consultation({ ...champs, nota: NOTA })));
+        expect(structure(await verifier(LOI))).toMatchObject([
+          { cid: LOI_78_17, nota: true, ...attendu },
+        ]);
+      },
+    );
+
+    test.each<[string, () => Response]>([
+      [
+        "absente",
+        () => json({ message: "L'expression à valider est fausse." }, 400),
+      ],
+      ["d'une autre forme", () => json({ executionTime: 1 })],
+      ["sans titre", () => json(consultation({ title: null }))],
+      ["illisible", () => new Response("<html>Maintenance</html>")],
+      [
+        "d'un autre texte",
+        () =>
+          json(consultation({ cid: "JORFTEXT000000000001", nota: "Autre." })),
+      ],
+      ["trop longue", () => new Response(new Uint8Array(MAX_OCTETS + 1))],
+    ])(
+      "une consultation %s : « à vérifier », avec sa raison, jamais « en vigueur »",
+      async (_cas, reponse) => {
+        avecConsultation(reponse);
+        const article = { article_id: "LEGIARTI000032042379" };
+        const resultat = await verifier(LOI, article);
+        expect(resultat.text).toContain(
+          "libertés : à vérifier (en vigueur, mais son nota n'a pas pu être lu), au 21 décembre 2026.",
+        );
+        const [loi, autre] = structure(resultat);
+        expect(loi).toMatchObject({
+          cid: LOI_78_17,
+          resultat: "a-verifier",
+          detail: "en vigueur, mais son nota n'a pas pu être lu",
+          lien: "https://www.legifrance.gouv.fr/loda/id/LEGITEXT000006068624",
+        });
+        expect(loi).not.toHaveProperty("nota");
+        expect(autre).toMatchObject({ resultat: "en-vigueur" });
+      },
+    );
+
+    test("des consultations en panne n'effacent rien : chaque loi est « à vérifier », et deux pannes suffisent", async () => {
+      avecConsultation(() => json({}, 503));
+      const article = { article_id: "LEGIARTI000032042379" };
+      const resultat = await verifier(LOI, LOI, LOI, article, article);
+      expect(resultat.isError).toBe(false);
+      expect(structure(resultat).map((texte) => texte.resultat)).toEqual([
+        "a-verifier",
+        "a-verifier",
+        "a-verifier",
+        "en-vigueur",
+        "en-vigueur",
+      ]);
+      expect(resultat.text).not.toContain("non vérifiée");
+      expect(consultations()).toHaveLength(2);
+      // L'appel suivant consulte de nouveau.
+      await verifier(LOI);
+      expect(consultations()).toHaveLength(3);
+    });
+
+    test("des consultations illisibles ne sont pas des pannes : les suivantes partent encore", async () => {
+      avecConsultation(() => new Response("<html>Maintenance</html>"));
+      await verifier(LOI, LOI, LOI);
+      expect(consultations()).toHaveLength(3);
+    });
+
+    test("le temps de l'appel écoulé pendant une consultation : la loi est « à vérifier », le reste non vérifié", async () => {
+      avecConsultation(() => {
+        setSystemTime(new Date(AUJOURD_HUI.getTime() + 51_000));
+        throw new DOMException("délai", "TimeoutError");
+      });
+      const resultat = await verifier(LOI, LOI);
+      expect(structure(resultat)).toMatchObject([{ resultat: "a-verifier" }]);
+      expect(resultat.text).toContain(
+        "2. loi n° 78-17 : non vérifiée. Légifrance a mis trop de temps à répondre",
+      );
+    });
+
+    test("un quota atteint pendant la consultation refuse l'appel entier, comme pour toute requête", async () => {
+      avecConsultation(() => json({}, 429));
+      expect(await verifier(LOI)).toMatchObject({
+        isError: true,
+        definitive: true,
+        identifiers: { refus: "quota" },
+      });
+    });
+
+    test("un Stop pendant la consultation est un échec, pas une loi « à vérifier »", async () => {
+      const arret = new AbortController();
+      avecConsultation(() => {
+        arret.abort();
+        throw new DOMException("arrêté", "AbortError");
+      });
+      expect(
+        await callTool(
+          { url: "builtin://legifrance", signal: arret.signal },
+          "check_references",
+          { references: [LOI] },
+        ),
+      ).toMatchObject({
+        isError: true,
+        definitive: true,
+        text: expect.stringContaining("L'appel a été arrêté"),
+      });
+    });
+
+    test.each<[string, Record<string, unknown>, string[]]>([
+      [
+        "un décret qui n'est plus en vigueur",
+        { text_nature: "decret", text_number: "2005-1309" },
+        ["/search"],
+      ],
+      [
+        "une loi dont la date indiquée n'est pas celle du titre",
+        { ...LOI, text_date: "1978-01-07" },
+        ["/search"],
+      ],
+      [
+        "un article de loi",
+        { ...LOI, article: "1" },
+        ["/search", "/consult/getArticle"],
+      ],
+    ])("%s n'est pas consulté", async (_cas, demande, attendus) => {
+      await verifier(demande);
+      expect(piste.api().map(({ chemin }) => chemin)).toEqual(attendus);
+    });
+  });
+
+  test("le nota d'un code, que rien ne lit, est dit non lu sur sa ligne, et sur elle seule (#1794)", async () => {
+    const resultat = await verifier(
+      { code: "Code civil" },
+      { text_id: CODE_CIVIL },
+      { code: "Code civil", article: "1382" },
+      { text_nature: "loi", text_number: "78-17" },
+      { code: "Code inventé" },
+    );
+    const lignes = resultat.text.split("\n").slice(0, 5);
+    for (const ligne of lignes.slice(0, 2)) {
+      expect(ligne).toContain("Code civil : en vigueur, ");
+      expect(ligne).toContain(
+        " Cet outil ne lit pas le nota d'un code : celui-ci peut en avoir un. <https:",
+      );
+    }
+    expect(lignes.slice(2).join()).not.toContain("nota");
+    // Le contrat ne dit rien d'un code : son lecteur sait que le nota y manque (`TexteLu.nota`).
+    expect(structure(resultat).map((texte) => "nota" in texte)).toEqual(
+      Array.from({ length: 4 }, () => false),
+    );
   });
 
   test("le nota d'un texte du Journal officiel est signalé, par son identifiant comme par son numéro (#1790)", async () => {
@@ -2029,7 +2279,7 @@ describe("ce que rend check_references (« Terminé quand » 4)", () => {
       num: "2010-1",
       sections: [],
     });
-    avecPiste(({ chemin }) =>
+    avecPiste(({ chemin, corps }) =>
       chemin === "/search"
         ? json({
             totalResultNumber: 2,
@@ -2044,7 +2294,16 @@ describe("ce que rend check_references (« Terminé quand » 4)", () => {
               ),
             ],
           })
-        : undefined,
+        : chemin === "/consult/lawDecree"
+          ? json({
+              id: `${corps.textId}_01-01-2010`,
+              cid: String(corps.textId).replace("LEGI", "JORF"),
+              title: "Décret n° 2010-1 du 5 janvier 2010",
+              jurisState: "Vigueur",
+              dateDebutVersion: "2010-01-01",
+              dateFinVersion: "2999-01-01",
+            })
+          : undefined,
     );
     const demande = { text_nature: "decret", text_number: "2010-1" };
     const ambigu = await verifier(demande);
@@ -2466,6 +2725,24 @@ describe("les refus et le plafond (« Terminé quand » 6)", () => {
       expect(piste.api().length).toBeLessThanOrEqual(3);
       expect(piste.requetes.length).toBeLessThanOrEqual(4);
     }
+  });
+
+  test("quinze lois par leur numéro coûtent deux requêtes chacune, dans la place réservée (#1794)", async () => {
+    const lois = Array.from({ length: 15 }, () => ({
+      text_nature: "loi",
+      text_number: "78-17",
+    }));
+    // 45 places réservées, le jeton déjà pris : une de moins, et rien ne part.
+    await user(44);
+    expect((await verifier(...lois)).identifiers).toMatchObject({
+      refus: "plafond",
+    });
+    expect(piste.requetes).toEqual([]);
+    oublierLegifrance();
+    await user(45);
+    const resultat = await verifier(...lois);
+    expect(structure(resultat)).toHaveLength(15);
+    expect(piste.requetes).toHaveLength(30);
   });
 
   test("la liste des codes est lue une fois par jour, et une liste incomplète ne dit pas « introuvable »", async () => {
