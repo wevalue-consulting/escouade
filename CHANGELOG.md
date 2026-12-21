@@ -7179,9 +7179,9 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   collègue IA pouvait refaire l'action une fois la vigilance relâchée. **Révoquer une de ses propres
   règles s'inscrit maintenant au registre** (`approval.rule_changed`), la portée masquée : aucune ligne
   ne s'écrivait. Une règle qui autorise se révoque même registre en panne ; une règle qui demande,
-  laisse la main ou n'agit que si c'est déjà autorisé reste en place, `503`. Une demande ouverte par un
-  collègue IA consulté l'arrête même quand le registre refuse sa ligne, et une carte Grist devenue
-  invérifiable n'est remplacée qu'avec la sienne.
+  laisse la main ou n'agit que si c'est déjà autorisé reste en place, `503`. Un collègue IA consulté qui
+  ouvre une demande est arrêté même quand le registre en refuse la ligne, et une carte Grist devenue
+  invérifiable n'est remplacée que si la ligne de son retrait s'écrit.
 - **Pile de test La Suite (`docker/lasuite/`) : le README dit quand il faut se reconnecter à Docs et à
   Fichiers** (#1526). Un simple redémarrage n'efface rien. Mais relancer `demarrer.sh` sur une pile
   démarrée avant le royaume `escouade-connexion` recrée Keycloak, qui oublie les comptes ajoutés à la
@@ -7205,8 +7205,8 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   date, « 1900-01-01 12:00:00 » ; il se lit maintenant `36:00:00`. Cela vaut pour une cellule au format
   de durée (`[h]:mm`, `[h]:mm:ss`, `[mm]:ss`, `[ss]`), quel que soit le calendrier du classeur : dans
   celui de 1904, même une durée de 12 heures devenait une date. Dans un classeur OpenDocument (`.ods`),
-  une durée de moins deux heures et demie se lit `-02:30:00`, et non plus `02:30:00`, et les jours d'une
-  durée comptent dans ses heures : un jour et demi se lit `36:00:00`.
+  une durée négative de deux heures et demie se lit `-02:30:00`, et non plus `02:30:00`, et les jours
+  d'une durée comptent dans ses heures : un jour et demi se lit `36:00:00`.
 - **Légifrance : un collègue IA peut lire et vérifier un texte de loi à la source, si l'exploitant ouvre
   cette application, fermée par défaut** (#1785). Il lit un article de code, de loi, de décret ou
   d'arrêté dans sa version en vigueur à une date (`get_article`), vérifie jusqu'à quinze références d'un
@@ -7220,23 +7220,24 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   et ajoute `legifrance` à `OPENBOT_PUBLIC_SOURCES` ; un administrateur ajoute ensuite l'application, la
   classe « Commune à tous les services » sur une instance à services, et accorde ses outils.
   `PISTE_ENVIRONMENT=sandbox` appelle le bac d'essai ; vide ou absente, c'est la production, et toute
-  autre valeur arrête le démarrage. Vers PISTE et la DILA partent les clés de l'exploitant, des
-  références, des dates et les mots d'une recherche, qui peuvent reprendre ceux de la conversation, mais
-  rien qui dise qui demande.
+  autre valeur arrête le démarrage. Les clés de l'exploitant ne partent qu'à PISTE, qui rend un jeton.
+  Vers PISTE et la DILA partent des références, des dates et les mots d'une recherche, qui peuvent
+  reprendre ceux de la conversation, mais rien qui dise qui demande.
 - **Veille et Documentation savent citer un texte de loi et vérifier les visas d'un projet, une fois
-  Légifrance ouverte** (#1786). Avec la nouvelle compétence `cite-a-legal-text` (« Citer un texte de
-  loi »), le collègue IA lit un article avant d'en rapporter le contenu, donne sa version et son lien,
-  et vérifie ensemble les visas d'un projet, à la date de la séance. Un visa en vigueur reste tel quel ;
-  un visa abrogé, transféré, non consolidé ou introuvable est marqué « à vérifier » avec la raison,
-  jamais remplacé par un texte voisin. Veille propose « Vérifier les visas d'un projet » quand
+  Légifrance ouverte** (#1786). Le paquet par défaut leur donne la compétence `cite-a-legal-text`
+  (« Citer un texte de loi ») ; une instance qui a son propre paquet ne la reçoit que si son paquet la
+  déclare. Avec elle, le collègue IA lit un article avant d'en rapporter le contenu, donne sa version et
+  son lien, et vérifie ensemble les visas d'un projet, à la date de la séance. Un visa en vigueur reste
+  tel quel ; un visa abrogé, transféré, non consolidé ou introuvable est marqué « à vérifier » avec la
+  raison, jamais remplacé par un texte voisin. Veille propose « Vérifier les visas d'un projet » quand
   Légifrance est ouverte et ses outils accordés. **Tout cela n'a été essayé qu'avec des réponses
   simulées, jamais avec un vrai compte PISTE** ; une démonstration sur un projet fictif de six visas se
   rejoue sans compte. Sans Légifrance, le menu `/` a une ligne de plus, et la compétence ne change rien
   tant que personne ne la choisit. Au-delà de 12 outils accordés à un collègue IA, Escouade choisit
   d'abord les compétences utiles au message : une compétence dont aucun outil n'est accordé n'entre plus
   dans ce choix, car, choisie seule, elle retirait les outils de toutes les autres. Au-delà de ce même
-  seuil, Veille et Documentation n'ont pas les outils de Légifrance pour un message sans rapport avec un
-  texte de loi.
+  seuil, Veille et Documentation n'ont pas d'office les outils de Légifrance pour un message sans
+  rapport avec un texte de loi.
 - **Une mention à côté de chaque lien vers Légifrance dit si le collègue IA a lu ce texte, l'a seulement
   vérifié, ou ni l'un ni l'autre** (#1787). Dans sa réponse, le lien porte « Lu à la source » quand le
   texte de cette version a été lu dans la conversation, « Référence vérifiée » quand seuls son existence
@@ -7248,13 +7249,14 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   ouvertes, s'ouvre maintenant au toucher. Un lien d'un sujet précédent se lit d'après ce que ce
   sujet-là a lu, plus d'après le sujet en cours.
 - **Veille et Documentation savent citer une décision de justice, une fois Judilibre branché** (#1788).
-  Avec la nouvelle compétence `cite-a-court-decision` (« Citer une décision de justice »), le collègue
-  IA lit la décision sur Judilibre, la cite avec sa juridiction, sa date, son numéro de pourvoi ou de RG
-  et son lien, et la présente à part des textes en vigueur. Une décision que Judilibre n'a pas est
-  marquée « à vérifier », jamais remplacée par une autre. **Personne n'a encore essayé Judilibre avec un
-  vrai compte PISTE** : seules des décisions fictives ont servi. **Judilibre est fermé par défaut, et
-  `OPENBOT_PUBLIC_SOURCES` ne l'ouvre pas** : l'exploitant lance le service à part de
-  `docker/judilibre/` avec les clés de sa propre application PISTE et nomme son hôte dans
+  Le paquet par défaut leur donne la compétence `cite-a-court-decision` (« Citer une décision de
+  justice ») ; une instance qui a son propre paquet ne la reçoit que si son paquet la déclare. Avec
+  elle, le collègue IA lit la décision sur Judilibre, la cite avec sa juridiction, sa date, son numéro
+  de pourvoi ou de RG et son lien, et la présente à part des textes en vigueur. Une décision que
+  Judilibre n'a pas est marquée « à vérifier », jamais remplacée par une autre. **Personne n'a encore
+  essayé Judilibre avec un vrai compte PISTE** : seules des décisions fictives ont servi. **Judilibre
+  est fermé par défaut, et `OPENBOT_PUBLIC_SOURCES` ne l'ouvre pas** : l'exploitant lance le service à
+  part de `docker/judilibre/` avec les clés de sa propre application PISTE et nomme son hôte dans
   `MCP_ALLOWED_HOSTS`, puis un administrateur l'ajoute par son adresse et accorde ses outils. Sans
   Judilibre, le menu `/` a une ligne de plus, et rien d'autre ne change tant que personne ne choisit la
   compétence. Le service dit maintenant qu'une recherche sans juridiction ne porte que sur la Cour de
@@ -7262,8 +7264,8 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   l'avez déjà branché** : reconstruisez-le sans toucher à son `.env`, avec `compose.reseau.yaml` s'il
   avait été lancé avec (guide des administrateurs) ; les confirmations de lecture déjà données restent
   valables. Sous le nom `judilibre`, et au-delà de 12 outils accordés, Veille et Documentation n'ont
-  plus ses outils pour un message sans rapport avec une décision de justice, sauf s'il commence par
-  `/cite-a-court-decision`.
+  plus d'office ses outils pour un message sans rapport avec une décision de justice ; un message qui
+  commence par `/cite-a-court-decision` les garde.
 - **Légifrance : le nota d'un texte entier est signalé, et une vérification arrêtée par « Stop » compte
   comme un échec** (#1790, suite de #1785). Un nota peut limiter la vigueur d'un texte à un territoire
   ou à une date sans que son état le montre : `check_references` signale celui d'une loi, d'un décret ou
@@ -7274,13 +7276,13 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   cesse de répondre, car l'application intégrée prend cet identifiant ; retirez-le, puis ajoutez-le sous
   un autre nom et accordez de nouveau ses outils aux collègues IA.
 - **Légifrance : le nota d'une loi demandée par son numéro est signalé aussi** (#1794, suite de #1786 et
-  de #1790). Pour « Vu la loi n° 78-17… », `check_references` consulte la loi ou le décret qu'il a
-  trouvé en vigueur, au prix d'une requête de plus, dans la place déjà réservée par référence. Si cette
-  consultation échoue ou ne se lit pas, la référence est « à vérifier ». Le nota d'un code entier,
-  qu'aucune requête d'Escouade ne lit, est dit non lu.
+  de #1790). Pour « Vu la loi n° 78-17… », `check_references` consulte le texte (loi, ordonnance, décret
+  ou arrêté) qu'il a trouvé en vigueur, au prix d'une requête de plus, dans la place déjà réservée par
+  référence. Si cette consultation échoue ou ne se lit pas, la référence est « à vérifier ». Le nota
+  d'un code entier, qu'aucune requête d'Escouade ne lit, est dit non lu.
 - **La mention à côté d'un lien vers Légifrance garde la réserve la plus forte** (#1796, suite de
   #1787). Un article lu pour un jour et vérifié pour un autre, celui d'une séance par exemple, montre la
-  réserve de l'un ou de l'autre (« Lu à la source · pas encore en vigueur, première version le 1er
+  plus forte des deux réserves (« Lu à la source · pas encore en vigueur, première version le 1er
   janvier 2020 »), dans un sujet comme dans une conversation de groupe. Une phrase copiée à la souris ne
   prend pas de retour à la ligne après un lien qui porte une mention, et Maj+N ouvre un nouveau message
   même quand une mention a le focus.
@@ -7293,8 +7295,9 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
 - **Légifrance : un visa qui nomme plusieurs articles se vérifie article par article** (#1800, suite de
   #1786). Pour « Vu les articles L. 2121-1 et suivants », le collègue IA doit demander à part chaque
   article nommé, et dire dans sa réponse que ceux qu'une plage ou « et suivants » couvre sans les nommer
-  ne sont pas vérifiés. Écrits ensemble, `check_references` les refuse sans rien envoyer, et le refus
-  lui dit quoi faire ; la compétence `cite-a-legal-text` le demande aussi.
+  ne sont pas vérifiés. Si plusieurs articles sont écrits dans une même référence, `check_references`
+  refuse l'appel sans rien envoyer, et ce refus dit quoi faire ; la compétence `cite-a-legal-text` le
+  demande aussi.
 - **La carte d'un courriel dit plus tôt l'adresse que vous n'avez pas écrite** (#1806). Elle la nommait
   en dernier, après les phrases sur les liens et les contenus reçus. Elle la nomme maintenant juste
   après la raison de la demande, sur la carte d'un envoi comme sur celle d'un brouillon. Un essai l'a
