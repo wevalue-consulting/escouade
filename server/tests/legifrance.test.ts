@@ -52,7 +52,6 @@ import {
   articleRendu,
   CGCT,
   CODE_CIVIL,
-  CODE_DE_L_URBANISME,
   CODE_DU_TRAVAIL,
   DECRET_2005_1309,
   FAUTE,
