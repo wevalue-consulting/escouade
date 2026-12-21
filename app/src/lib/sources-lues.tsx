@@ -30,6 +30,7 @@ import {
 import { t } from "@/lib/i18n";
 import { markdownComponents } from "@/lib/markdown";
 import { asText } from "@/lib/plugins/tool-result";
+import { EnTeteDeTableau } from "@/lib/tableau-reponse";
 import { detailDuTexte, motsDuTexte } from "@/lib/textes-lus";
 
 /**
@@ -240,10 +241,11 @@ function LienDeReponse(props: ComponentProps<"a">) {
 }
 
 /**
- * Le rendu des liens dans la réponse d'un collègue IA. Seulement là : un lien dans le résultat d'un
- * outil, ou ailleurs, ne porte pas de mention.
+ * Le rendu des liens et des tableaux dans la réponse d'un collègue IA. Seulement là : un lien dans le
+ * résultat d'un outil, ou ailleurs, ne porte pas de mention. Un tableau y défile au clavier (#1813).
  */
 export const replyMarkdownComponents = {
   ...markdownComponents,
   a: LienDeReponse,
+  thead: EnTeteDeTableau,
 };
