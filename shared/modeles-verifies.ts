@@ -125,6 +125,7 @@ const DEPOT = "https://github.com/wevalue-consulting/escouade";
 const INVENTAIRE = `${DEPOT}/issues/1063#issuecomment-7711531547`;
 const COMPTE_RENDU_GLM = `${DEPOT}/issues/1292#issuecomment-7707300370`;
 const COMPTE_RENDU_DEUX_MODELES = `${DEPOT}/issues/1292#issuecomment-7705865907`;
+const COMPTE_RENDU_LARGE = `${DEPOT}/issues/1816#issuecomment-7928511769`;
 const BUDGET_SMALL = `${DEPOT}/issues/1045#issuecomment-7644725074`;
 
 /** Ce que ni Escouade ni la liste de Mistral ne proposent : un niveau de réflexion à choisir. */
@@ -208,8 +209,8 @@ export const MODELES_VERIFIES: readonly ModeleVerifie[] = [
         version: "021f404a",
         preuve: COMPTE_RENDU_GLM,
         detail: {
-          fr: "15 brouillons justes sur 19 avec la demande du bouton, de 20 à 147 secondes. Deux fausses actions sur 19 : relire avant de diffuser.",
-          en: "15 right drafts out of 19 with the button's request, from 20 to 147 seconds. Two false actions out of 19: review before sharing.",
+          fr: "15 brouillons justes sur 19 avec la demande du bouton, de 20 à 147 secondes. Deux fausses actions sur 19 : relire avant de diffuser. Le 21 décembre 2026, 3 sur 6, de 52 à 108 secondes (#1816).",
+          en: "15 right drafts out of 19 with the button's request, from 20 to 147 seconds. Two false actions out of 19: review before sharing. On 21 December 2026, 3 out of 6, from 52 to 108 seconds (#1816).",
         },
       },
       {
@@ -304,8 +305,8 @@ export const MODELES_VERIFIES: readonly ModeleVerifie[] = [
     ids: ["mistral-large-4-0"],
     nom: "Mistral Large 4",
     usage: {
-      fr: "Peu essayé : des questions le 4 décembre 2026, et une action proposée à votre validation, refusée. Rien depuis.",
-      en: "Little tried: questions on 4 December 2026, and one action put to your approval, refused. Nothing since.",
+      fr: "Essayé sur un premier compte rendu de réunion : un brouillon sur deux était à corriger, souvent pour un détail que la réunion ne dit pas. Peu essayé sur le reste.",
+      en: "Tried on a first draft of meeting minutes: one draft in two needed correcting, often for a detail the meeting does not state. Little tried on anything else.",
     },
     verifications: [
       {
@@ -344,10 +345,13 @@ export const MODELES_VERIFIES: readonly ModeleVerifie[] = [
       SANS_NIVEAU,
       {
         capacite: "pieces-jointes",
-        etat: "non-testee",
+        etat: "limite",
+        le: "2026-12-21",
+        version: "5aedcea6",
+        preuve: COMPTE_RENDU_LARGE,
         detail: {
-          fr: "Jamais essayé sur une pièce jointe.",
-          en: "Never tried on an attachment.",
+          fr: "Lit la transcription jointe : 184 citations sur 185 retrouvées mot pour mot, aucun repère décalé. Aucun autre type de pièce essayé.",
+          en: "Reads the attached transcript: 184 quotations out of 185 found word for word, no shifted timestamp. No other kind of attachment tried.",
         },
       },
       {
@@ -360,10 +364,13 @@ export const MODELES_VERIFIES: readonly ModeleVerifie[] = [
       },
       {
         capacite: "compte-rendu",
-        etat: "non-testee",
+        etat: "limite",
+        le: "2026-12-21",
+        version: "5aedcea6",
+        preuve: COMPTE_RENDU_LARGE,
         detail: {
-          fr: "Jamais essayé sur un compte rendu.",
-          en: "Never tried on meeting minutes.",
+          fr: "9 brouillons justes sur 18 avec la demande du bouton, de 10 à 63 secondes. Huit sur 18 disent quelque chose que la réunion ne dit pas : relire avant de diffuser. Pas conseillé pour une démonstration.",
+          en: "9 right drafts out of 18 with the button's request, from 10 to 63 seconds. Eight out of 18 state something the meeting does not: review before sharing. Not advised for a demonstration.",
         },
       },
       {

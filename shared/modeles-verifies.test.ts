@@ -126,3 +126,29 @@ test("#1063 : la page du guide dit, pour chaque modèle, l'état de chaque capac
     }
   }
 });
+
+test("#1816 : Mistral Large 4 est noté sur le premier compte rendu, avec le même compte dans le registre et le guide", async () => {
+  const compteRendu = modeleVerifie("mistral-large-4-0")?.verifications.find(
+    (verification) => verification.capacite === "compte-rendu",
+  );
+  expect(compteRendu).toMatchObject({
+    etat: "limite",
+    le: "2026-12-21",
+    version: "5aedcea6",
+  });
+  expect(compteRendu?.preuve).toContain("/issues/1816#issuecomment-");
+  // 9 brouillons justes sur 18, sous le seuil de 14 écrit avant les appels : pas conseillé.
+  expect(compteRendu?.detail.fr).toStartWith("9 brouillons justes sur 18");
+  expect(compteRendu?.detail.en).toStartWith("9 right drafts out of 18");
+  // La ligne du sélecteur dit la limite, pas seulement l'essai.
+  expect(modeleVerifie("mistral-large-4-0")?.usage.fr).toContain(
+    "un brouillon sur deux était à corriger",
+  );
+  const page = await Bun.file(
+    new URL("../docs/guide/modeles.md", import.meta.url),
+  ).text();
+  const choisir = page.slice(page.indexOf("## Choisir pour sa tâche"));
+  expect(choisir.replace(/\s+/g, " ")).toContain(
+    "Mistral Large 4 : 9 brouillons justes sur 18",
+  );
+});
