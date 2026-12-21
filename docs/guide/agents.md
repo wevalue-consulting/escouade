@@ -971,6 +971,12 @@ cette déclaration est prioritaire. Renommer une autre archive en `.xlsx` ne suf
   valeur qui en vient est celle que le classeur a gardée.
 - Les cellules fusionnées et les commentaires des cellules suivent les valeurs. Les dates sont
   écrites `2027-03-01`, les pourcentages avec leur lecture (`0.15 (15 %)`).
+- **Une durée est lue en heures** (#1774). Une cellule Excel au format de durée (`[h]:mm`,
+  `[h]:mm:ss`, `[mm]:ss`, `[ss]`), celle des feuilles d'heures et des totaux d'heures
+  supplémentaires, est écrite en heures, minutes et secondes, au-delà de 24 heures et signe
+  compris : un total de 36 heures se lit `36:00:00`, un déficit de deux heures et demie
+  `-02:30:00`, quel que soit le calendrier du classeur (1900 ou 1904). Une durée OpenDocument garde
+  de même son signe, et ses jours comptent dans ses heures.
 - **Un nombre est lu comme le classeur le montre**, à 15 chiffres significatifs au plus, dans la
   forme où le fichier l'écrit : point décimal, et exposant (`E-7`) s'il en a un (#1374). Excel
   enregistre un montant saisi `2316758,05` sous la forme `2316758.0499999998` ; le collègue IA lit

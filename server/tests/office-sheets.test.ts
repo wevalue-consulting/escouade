@@ -306,6 +306,46 @@ describe("un classeur Excel", () => {
     expect(await textOf(book(true))).toContain("Dates!A1 = 2031-03-02");
   });
 
+  test("une durée ([h]:mm, [mm]:ss, [ss], le format intégré 46) se lit en heures, au-delà de 24 heures, signe compris, quel que soit le calendrier (#1774)", async () => {
+    const styles = [
+      '<numFmts count="4"><numFmt numFmtId="165" formatCode="[h]:mm"/><numFmt numFmtId="166" formatCode="[mm]:ss"/><numFmt numFmtId="167" formatCode="[ss]"/><numFmt numFmtId="168" formatCode="[h]:mm;[Red]\\-[h]:mm"/></numFmts>',
+      '<cellXfs count="6"><xf numFmtId="0"/><xf numFmtId="165"/><xf numFmtId="166"/><xf numFmtId="167"/><xf numFmtId="46"/><xf numFmtId="168"/></cellXfs>',
+    ].join("");
+    const book = (date1904: boolean) =>
+      xlsx(
+        [
+          {
+            name: "Heures",
+            rows: [
+              xrow(
+                1,
+                '<c r="A1" s="1"><v>1.5</v></c><c r="B1" s="1"><v>40</v></c><c r="C1" s="1"><v>0.5</v></c><c r="D1" s="1"><v>0</v></c>',
+              ),
+              xrow(
+                2,
+                '<c r="A2" s="2"><v>0.0625</v></c><c r="B2" s="3"><v>0.000694444444444444</v></c><c r="C2" s="4"><v>2.25</v></c><c r="D2" s="5"><v>-0.104166666666667</v></c>',
+              ),
+            ].join(""),
+          },
+        ],
+        { styles, date1904 },
+      );
+    for (const date1904 of [false, true]) {
+      expect((await textOf(book(date1904))).split("\n\n")[1]).toBe(
+        [
+          "Heures!A1 = 36:00:00",
+          "Heures!B1 = 960:00:00",
+          "Heures!C1 = 12:00:00",
+          "Heures!D1 = 00:00:00",
+          "Heures!A2 = 01:30:00",
+          "Heures!B2 = 00:01:00",
+          "Heures!C2 = 54:00:00",
+          "Heures!D2 = -02:30:00",
+        ].join("\n"),
+      );
+    }
+  });
+
   test("une feuille masquée (hidden, veryHidden) est lue à son rang, et chacune de ses valeurs dite « (feuille masquée) »", async () => {
     const text = await textOf(
       xlsx(
@@ -646,6 +686,39 @@ describe("un classeur OpenDocument", () => {
           "Valeurs!C2 = 7 (formule : =['file:///autre.ods'#$Feuille1.A1])",
         ].join("\n"),
       ].join("\n\n"),
+    );
+  });
+
+  test("une durée garde son signe, et ses jours comptent dans ses heures (#1774)", async () => {
+    const time = (value: string) =>
+      `<table:table-cell office:value-type="time" office:time-value="${value}"><text:p>affiché</text:p></table:table-cell>`;
+    const text = await textOf(
+      ods(
+        [
+          '<table:table table:name="Heures">',
+          "<table:table-row>",
+          time("-PT02H30M00S"),
+          time("PT02H30M00S"),
+          time("P1DT12H00M00S"),
+          time("-P2DT01H15M30.5S"),
+          time("-PT00H00M00S"),
+          time("PT105H05M07S"),
+          time("demain"),
+          "</table:table-row>",
+          "</table:table>",
+        ].join(""),
+      ),
+    );
+    expect(text.split("\n\n")[1]).toBe(
+      [
+        "Heures!A1 = -02:30:00",
+        "Heures!B1 = 02:30:00",
+        "Heures!C1 = 36:00:00",
+        "Heures!D1 = -49:15:30",
+        "Heures!E1 = 00:00:00",
+        "Heures!F1 = 105:05:07",
+        "Heures!G1 = demain",
+      ].join("\n"),
     );
   });
 
