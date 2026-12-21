@@ -3160,32 +3160,54 @@ function excelDate(raw: string, date1904: boolean): string | null {
 }
 
 /**
- * Ce que dit le format d'une cellule Excel : une date (ou une heure), un pourcentage, rien, ou que la
- * cellule ne montre rien à l'écran (`hidden`).
+ * Une durée d'Excel (un nombre de jours, `[h]:mm` et ses pareils) en heures, minutes et secondes :
+ * `1.5` donne `36:00:00`, `-0.25` donne `-06:00:00`. Ni le calendrier du classeur ni la borne de
+ * 24 heures n'y comptent : une durée n'est pas une date (#1774).
  */
-type CellFormat = "date" | "percent" | "hidden" | null;
+function excelDuration(raw: string): string | null {
+  const serial = Number(raw);
+  if (!Number.isFinite(serial) || Math.abs(serial) > 2_958_465) return null;
+  const total = Math.round(Math.abs(serial) * 86_400);
+  return clockOf(serial < 0 && total > 0, total);
+}
 
-/** Ce que dit un format de nombre d'Excel : une date (ou une heure), un pourcentage, ou rien. */
+/** Des secondes en `hh:mm:ss`, les heures au-delà de 24 comprises, précédées du signe moins. */
+function clockOf(negative: boolean, seconds: number): string {
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const pad = (part: number) => String(part).padStart(2, "0");
+  return `${negative ? "-" : ""}${pad(hours)}:${pad(minutes)}:${pad(seconds % 60)}`;
+}
+
+/**
+ * Ce que dit le format d'une cellule Excel : une date (ou une heure), une durée, un pourcentage,
+ * rien, ou que la cellule ne montre rien à l'écran (`hidden`).
+ */
+type CellFormat = "date" | "duration" | "percent" | "hidden" | null;
+
+/** Ce que dit un format de nombre d'Excel : une date (ou une heure), une durée, un pourcentage, ou rien. */
 function formatKind(code: string): CellFormat {
   // `;;;` : quatre sections vides. La cellule ne montre rien, quoi qu'elle contienne : c'est la façon
   // la plus courante de cacher une valeur sans masquer sa ligne. Elle est lue, et dite masquée.
   if (/^\s*;\s*;\s*;\s*$/.test(code)) return "hidden";
-  const bare = code
-    .replace(/"[^"]*"/g, "")
-    .replace(/\\./g, "")
-    .replace(/\[(?:h+|m+|s+)\]/gi, "h")
-    .replace(/\[[^\]]*\]/g, "")
-    .replace(/General/gi, "");
+  const shown = code.replace(/"[^"]*"/g, "").replace(/\\./g, "");
+  // `[h]`, `[mm]`, `[ss]` : le temps écoulé, qui passe 24 heures. Une durée, pas une date (#1774).
+  if (/\[(?:h+|m+|s+)\]/i.test(shown)) return "duration";
+  const bare = shown.replace(/\[[^\]]*\]/g, "").replace(/General/gi, "");
   if (/[ymdhs]/i.test(bare)) return "date";
   if (bare.includes("%")) return "percent";
   return null;
 }
 
-/** Les formats intégrés d'Excel qui sont des dates ou des heures, et ceux en pour cent. */
+/**
+ * Les formats intégrés d'Excel qui sont des dates ou des heures, la durée (`[h]:mm:ss`, le 46), et
+ * ceux en pour cent.
+ */
 const BUILTIN_DATES: ReadonlySet<number> = new Set([
   14, 15, 16, 17, 18, 19, 20, 21, 22, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36,
-  45, 46, 47, 50, 51, 52, 53, 54, 55, 56, 57, 58,
+  45, 47, 50, 51, 52, 53, 54, 55, 56, 57, 58,
 ]);
+const BUILTIN_DURATION = 46;
 const BUILTIN_PERCENTS: ReadonlySet<number> = new Set([9, 10]);
 
 /**
@@ -3498,9 +3520,11 @@ function readXlsxStyles(bytes: Uint8Array | null): CellFormat[] {
             ? formatKind(code)
             : BUILTIN_DATES.has(id)
               ? "date"
-              : BUILTIN_PERCENTS.has(id)
-                ? "percent"
-                : null,
+              : id === BUILTIN_DURATION
+                ? "duration"
+                : BUILTIN_PERCENTS.has(id)
+                  ? "percent"
+                  : null,
         );
       }
     },
@@ -3762,9 +3786,11 @@ class XlsxSheetReader implements XmlHandler {
         value =
           kind === "date"
             ? (excelDate(number, this.date1904) ?? shownNumber(number))
-            : kind === "percent"
-              ? percentOf(number)
-              : shownNumber(number);
+            : kind === "duration"
+              ? (excelDuration(number) ?? shownNumber(number))
+              : kind === "percent"
+                ? percentOf(number)
+                : shownNumber(number);
       }
     }
     if (value === null && formula === null) return;
@@ -4090,12 +4116,20 @@ function odsSheets(
   return { names: tables.map((table) => table.name), hidden, links };
 }
 
-/** Une heure ODF (`PT12H30M00S`) en `12:30:00`. */
+/**
+ * Une heure ou une durée ODF (`PT12H30M00S`) en `12:30:00`. Elle garde son signe (`-PT02H30M00S`,
+ * un déficit, donne `-02:30:00`), et ses jours comptent dans ses heures (`P1DT12H00M00S` donne
+ * `36:00:00`) (#1774).
+ */
 function odfTime(value: string): string {
-  const found = value.match(/^-?PT(\d+)H(\d+)M(\d+(?:\.\d+)?)S$/);
+  const found = value.match(/^(-?)P(?:(\d+)D)?T(\d+)H(\d+)M(\d+(?:\.\d+)?)S$/);
   if (!found) return oneLineValue(value, 50);
-  const pad = (part: string | undefined) => (part ?? "0").padStart(2, "0");
-  return `${pad(found[1])}:${pad(found[2])}:${pad(String(Math.floor(Number(found[3]))))}`;
+  const [, sign, days = "0", hours = "0", minutes = "0", seconds = "0"] = found;
+  const total =
+    (Number(days) * 24 + Number(hours)) * 3600 +
+    Number(minutes) * 60 +
+    Math.floor(Number(seconds));
+  return clockOf(sign === "-" && total > 0, total);
 }
 
 /** Les éléments d'une cellule ODF dont le texte n'est pas sa valeur. */
