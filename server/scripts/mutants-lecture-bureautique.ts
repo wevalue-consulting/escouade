@@ -23,7 +23,8 @@
  *    colonne, format `;;;`), une cellule couverte qui ne décale rien, la note de coupe sans nom de
  *    feuille (revérifiée par le serveur) et qui ne dit jamais « tout lu » à tort ; les suites
  *    `_xHHHH_` d'Excel décodées dans le texte partagé, en ligne, d'une formule et d'un commentaire,
- *    sous leur forme exacte seulement (#1775) ;
+ *    sous leur forme exacte seulement (#1775) ; une durée Excel (`[h]:mm`) ou OpenDocument lue en
+ *    heures, au-delà de 24 heures, signe et jours compris (#1774) ;
  *  - la suite d'un classeur (#658) : rien d'avant le départ n'est écrit (valeurs, titres, commentaires,
  *    fusions), une feuille d'avant n'est pas ouverte, une ligne répétée d'avant ne fait pas tourner la
  *    lecture, le départ et le compte des feuilles revérifiés par le serveur, la note qui dit ce qui
@@ -92,7 +93,8 @@
  *    corps, les en-têtes d'abord, chaque texte distinct une fois, sans titre pour un en-tête vide ;
  *    un en-tête introuvable signalé ; un en-tête OpenDocument que la page ne montre pas tu ; leurs
  *    modifications suivies dites, la lecture jetable qui reconnaît un doublon ne touchant ni aux
- *    annexes ni aux régions du document.
+ *    annexes ni aux régions du document ; le texte masqué d'un en-tête tout masqué compté
+ *    (mutants 275 à 285).
  *
  *   cd server && bun scripts/mutants-lecture-bureautique.ts        # tous
  *   cd server && bun scripts/mutants-lecture-bureautique.ts 2 5    # les numéros donnés
@@ -2302,6 +2304,70 @@ const MUTANTS: Mutant[] = [
     file: OFFICE_MARKDOWN,
     from: "    return code < 0x20 && code !== 0x0a && code !== 0x0d\n",
     to: "    return false\n",
+    suites: [SHEETS_SUITE],
+  },
+  {
+    name: "un format Excel de durée ([h]:mm) est lu comme une date (#1774)",
+    group: "tableur",
+    file: OFFICE_MARKDOWN,
+    from: '  if (/\\[(?:h+|m+|s+)\\]/i.test(shown)) return "duration";\n',
+    to: '  if (/\\[(?:h+|m+|s+)\\]/i.test(shown)) return "date";\n',
+    suites: [SHEETS_SUITE],
+  },
+  {
+    name: "le format intégré 46 ([h]:mm:ss) n'est pas lu comme une durée (#1774)",
+    group: "tableur",
+    file: OFFICE_MARKDOWN,
+    from: "              : id === BUILTIN_DURATION\n",
+    to: "              : false\n",
+    suites: [SHEETS_SUITE],
+  },
+  {
+    name: "une durée Excel négative perd son signe (#1774)",
+    group: "tableur",
+    file: OFFICE_MARKDOWN,
+    from: "  return clockOf(serial < 0 && total > 0, total);\n",
+    to: "  return clockOf(false, total);\n",
+    suites: [SHEETS_SUITE],
+  },
+  {
+    name: "une durée au-delà de 24 heures repart de zéro (#1774)",
+    group: "tableur",
+    file: OFFICE_MARKDOWN,
+    from: "  const hours = Math.floor(seconds / 3600);\n",
+    to: "  const hours = Math.floor(seconds / 3600) % 24;\n",
+    suites: [SHEETS_SUITE],
+  },
+  {
+    name: "une durée ODF négative perd son signe (#1774)",
+    group: "tableur",
+    file: OFFICE_MARKDOWN,
+    from: '  return clockOf(sign === "-" && total > 0, total);\n',
+    to: "  return clockOf(false, total);\n",
+    suites: [SHEETS_SUITE],
+  },
+  {
+    name: "une durée ODF nulle et négative se dit « -00:00:00 » (#1774)",
+    group: "tableur",
+    file: OFFICE_MARKDOWN,
+    from: '  return clockOf(sign === "-" && total > 0, total);\n',
+    to: '  return clockOf(sign === "-", total);\n',
+    suites: [SHEETS_SUITE],
+  },
+  {
+    name: "les jours d'une durée ODF ne comptent pas dans ses heures (#1774)",
+    group: "tableur",
+    file: OFFICE_MARKDOWN,
+    from: "    (Number(days) * 24 + Number(hours)) * 3600 +\n",
+    to: "    Number(hours) * 3600 +\n",
+    suites: [SHEETS_SUITE],
+  },
+  {
+    name: "une durée ODF écrite avec des jours arrive brute (#1774)",
+    group: "tableur",
+    file: OFFICE_MARKDOWN,
+    from: "  const found = value.match(/^(-?)P(?:(\\d+)D)?T(\\d+)H(\\d+)M(\\d+(?:\\.\\d+)?)S$/);\n",
+    to: "  const found = value.match(/^(-?)P()T(\\d+)H(\\d+)M(\\d+(?:\\.\\d+)?)S$/);\n",
     suites: [SHEETS_SUITE],
   },
   {
