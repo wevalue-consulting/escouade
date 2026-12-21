@@ -225,11 +225,31 @@ répétition du 21 décembre 2026, une seule mesure par modèle, sur un poste de
 | GLM-5.4 | 93 s, dont 85 s sans texte | 67 s | 2 min 40 |
 | Mistral Large 4 | 14 s, dont 7 s sans texte | 25 s | 39 s |
 
+Le même soir, par un banc et sur les six réunions fictives de l'équipe, la moitié des comptes rendus étaient
+finis en 20 secondes avec Mistral Large 4 (18 essais, de 10 à 63 secondes) et en 63 secondes avec GLM-5.4
+(6 essais, de 52 à 108 secondes).
+
 GLM-5.4 a déjà mis près de quatre minutes pour le seul compte rendu dans l'application
-([Modèles](modeles.md)) : le scénario dépasse alors les cinq minutes. Mistral Large 4 a été plus rapide,
-mais il a donné à la réunion la date du jour, que la transcription ne dit pas : relisez la date avant
-de la montrer. Pendant que le modèle rédige, montrez la transcription avec **Relire** sur la pièce
-jointe.
+([Modèles](modeles.md)) : le scénario dépasse alors les cinq minutes. Pendant que le modèle
+rédige, montrez la transcription avec **Relire** sur la pièce jointe.
+
+**Quel modèle prendre.** Mistral Large 4 n'est pas conseillé ici, même s'il est le plus rapide. Le
+21 décembre 2026, neuf de ses dix-huit brouillons de compte rendu étaient justes, sous le seuil de quatorze
+fixé avant l'essai ([#1816](https://github.com/wevalue-consulting/escouade/issues/1816#issuecomment-7928511769)).
+Huit fois sur dix-huit, il ajoute un participant, un rôle ou un mot que la réunion ne dit pas.
+
+Gardez GLM-5.4, sur la foi du 14 décembre : 15 brouillons justes sur 19. L'essai du 21 ne le confirme pas,
+avec 3 sur 6, et ne dit pas lequel des deux est le plus juste. Avec l'un comme avec l'autre, relisez avant de
+montrer :
+
+- **GLM-5.4** : la diffusion. Le 21, son seul brouillon de `littoral.vtt` demandait encore si Maëlle
+  recevrait le compte rendu, que la réunion réserve à Idriss et à Paul.
+- **Mistral Large 4**, si vous le prenez pour tenir les cinq minutes : le titre, les participants, les
+  rôles et la date. Sur `littoral.vtt`, les quatre points du tableau ci-dessus étaient là trois fois sur
+  trois, mais deux brouillons avaient un mot de trop. À la répétition, il avait donné à la réunion la date
+  du jour ; aucun des dix-huit brouillons ne l'a refait.
+
+Seul le compte rendu a été mesuré : le courriel et les échéances n'ont que l'essai de la répétition.
 
 **Si ça ne vient pas.**
 
