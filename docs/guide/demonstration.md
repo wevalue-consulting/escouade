@@ -232,8 +232,8 @@ finis en 20 secondes avec Mistral Large 4 (18 essais, de 10 à 63 secondes) et e
 
 Avec GLM-5.4, l'attente de la répétition dépasse déjà les 2 minutes 30 visées. Il a même mis près de quatre
 minutes pour le seul compte rendu dans l'application ([Modèles](modeles.md)) : le scénario dépasse alors
-les cinq minutes. Pendant que le modèle
-rédige, montrez la transcription avec **Relire** sur la pièce jointe.
+les cinq minutes. Pendant que le modèle rédige, montrez la transcription avec **Relire** sur la pièce
+jointe.
 
 **Quel modèle prendre.** Mistral Large 4 n'est pas conseillé ici, même s'il est le plus rapide. Le
 21 décembre 2026, neuf de ses dix-huit brouillons de compte rendu étaient justes, sous le seuil de quatorze
@@ -244,8 +244,8 @@ Gardez GLM-5.4, sur la foi du 14 décembre : 15 brouillons justes sur 19. L'essa
 avec 3 sur 6, et ne dit pas lequel des deux est le plus juste. Avec l'un comme avec l'autre, relisez avant de
 montrer :
 
-- **GLM-5.4** : la diffusion. Le 21, son seul brouillon de `littoral.vtt` demandait encore si Maëlle
-  recevrait le compte rendu, que la réunion réserve à Idriss et à Paul.
+- **GLM-5.4** : la diffusion. Dans l'essai du 21, son seul brouillon de `littoral.vtt` demandait encore si
+  Maëlle recevrait le compte rendu, que la réunion réserve à Idriss et à Paul.
 - **Mistral Large 4**, si vous le prenez pour tenir les cinq minutes : le titre, les participants, la
   date, les actions avec leur destinataire, et la diffusion. Sur `littoral.vtt`, les quatre points du
   tableau ci-dessus étaient là trois fois sur trois, mais deux brouillons avaient un mot de trop. À la
