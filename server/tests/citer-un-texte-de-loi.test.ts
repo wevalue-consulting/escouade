@@ -26,7 +26,7 @@ import { pickedSkillGuidance } from "../src/plugins/picked-skill";
 import { SELECTION_FLOOR } from "../src/plugins/selection";
 import type { StarterSuggestion } from "../src/tenant-package";
 import { loadTenantPackage } from "../src/tenant-package";
-import { ARRETE_JO, OUVERT, poserPiste } from "./support/piste";
+import { ARRETE_JO, LOI_78_17, OUVERT, poserPiste } from "./support/piste";
 import {
   collegueDuPaquet,
   jouerUnTour,
@@ -101,6 +101,7 @@ describe("la compétence, dans le paquet par défaut", () => {
       "Mets le champ date dans chaque référence, avec le jour de la séance",
       "Garde tel quel, sans le lire, un visa « en vigueur » sans nota",
       "garde le visa si le nota n'en limite pas la vigueur",
+      "Redemande par text_id, avec le CID rendu, un texte entier « en vigueur »",
       "le nota d'un texte entier ne se lit que sur le site",
       "Marque tous les autres « à vérifier », avec la raison",
       "introuvable sur Légifrance",
@@ -428,9 +429,15 @@ describe("une instance sans Légifrance ne change pas", () => {
 
 /*
  * LE MODÈLE INJECTÉ. Il fait ce que la compétence demande, et rien qu'il n'ait lu : il cherche
- * l'arrêté sans numéro, passe les six visas ensemble à la date de la séance, puis réécrit chaque visa
- * d'après la seule ligne que l'outil lui a rendue.
+ * l'arrêté sans numéro, passe les six visas ensemble à la date de la séance, redemande la loi par le
+ * CID rendu, puis réécrit chaque visa d'après la seule ligne que l'outil lui a rendue.
  */
+/** Les lignes numérotées d'un résultat de `check_references`, dans l'ordre. */
+const lignesDe = (contenu: unknown) =>
+  String(contenu ?? "")
+    .split(/\\n|\n/)
+    .filter((ligne) => /^\d+\. /.test(ligne));
+
 describe("la démonstration : un projet fictif de six visas (« Terminé quand » 9)", () => {
   const modele = modeleInjecte();
   let ferme: () => void;
@@ -462,15 +469,20 @@ describe("la démonstration : un projet fictif de six visas (« Terminé quand �
           ),
         });
       }
+      if (resultats.length === 2) {
+        const text_id = /Loi n° .+ : en vigueur, .+ CID (\w+)/.exec(lu)?.[1];
+        return appel("check_references", {
+          references: [{ text_id, date: SEANCE }],
+        });
+      }
       const visas = PROJET.match(/^Vu .+(?= ;$)/gm) ?? [];
+      const lignes = [...lignesDe(resultats.at(-2)?.content)];
+      // La seconde vérification de la loi, seule de son appel, remplace la première.
+      lignes[1] = lignesDe(lu)[0] ?? "";
       return {
         content: visas
           .map((visa, rang) => {
-            const ligne =
-              lu
-                .split(/\\n|\n/)
-                .find((candidate) => candidate.startsWith(`${rang + 1}. `)) ??
-              "";
+            const ligne = lignes[rang] ?? "";
             const lien = /<(https:[^>]+)>/.exec(ligne)?.[1];
             const etat = / : (.+?)(?:, au |\.(?: |$))/.exec(ligne)?.[1];
             const cite = lien ? `[${visa.slice(3)}](${lien})` : visa.slice(3);
@@ -505,9 +517,13 @@ describe("la démonstration : un projet fictif de six visas (« Terminé quand �
     expect(appels.map(({ nom }) => nom)).toEqual([
       "mcp__legifrance__search_texts",
       "mcp__legifrance__check_references",
+      "mcp__legifrance__check_references",
     ]);
-    // Les six visas ensemble, chacun à la date de la séance.
+    // Les six visas ensemble, chacun à la date de la séance ; puis la loi, par le CID rendu.
     expect(appels[1]?.args).toEqual({ references: REFERENCES });
+    expect(appels[2]?.args).toEqual({
+      references: [{ text_id: LOI_78_17, date: SEANCE }],
+    });
     expect(reponse.split("\n")).toEqual([
       "Vu [l'article R. 421-1 du code de l'urbanisme](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000033037500) ;",
       "Vu [la loi n° 78-17 du 6 janvier 1978 relative à l'informatique, aux fichiers et aux libertés](https://www.legifrance.gouv.fr/loda/id/LEGITEXT000006068624) ;",
@@ -521,7 +537,7 @@ describe("la démonstration : un projet fictif de six visas (« Terminé quand �
   test("le modèle a reçu la compétence, et le résultat dans l'enveloppe des contenus extérieurs", async () => {
     await jouer();
     const [premiere, , derniere] = modele.requetes;
-    expect(modele.requetes).toHaveLength(3);
+    expect(modele.requetes).toHaveLength(4);
     expect(premiere).toContain("The person picked the skill");
     expect(premiere).toContain(
       "Garde tel quel, sans le lire, un visa « en vigueur » sans nota",

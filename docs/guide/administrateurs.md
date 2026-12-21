@@ -353,7 +353,8 @@ visas d'un projet avec l'application Légifrance ([Brancher Légifrance](#branch
 - **La compétence `cite-a-legal-text`** (« Citer un texte de loi »), accordée aux deux : lire un article
   avant d'en rapporter le contenu ; citer la référence, sa version, sa source et son lien recopié tel
   quel ; ne mettre dans une recherche que des mots de droit ; passer les visas d'un projet ensemble par
-  `check_references`, à la date de la séance ; garder ceux qui sont en vigueur, marquer les autres « à
+  `check_references`, à la date de la séance, et redemander par son identifiant une loi ou un décret en
+  vigueur, seule façon d'en voir le nota ; garder ceux qui sont en vigueur, marquer les autres « à
   vérifier » avec la raison, sans jamais mettre un texte voisin à la place. Ses consignes ne partent au
   modèle que quand la personne la choisit avec `/`. Les consignes permanentes des deux collègues n'ont
   pas changé.
@@ -370,9 +371,12 @@ visas d'un projet avec l'application Légifrance ([Brancher Légifrance](#branch
   vôtres. `server/tests/citer-un-texte-de-loi.test.ts` le vérifie.
 - **Sur une instance déjà installée**, la compétence arrive aux deux collègues au premier démarrage de la
   version qui la livre, sans toucher aux outils que vous avez accordés.
-- **Rejouer la démonstration sans compte PISTE**, depuis une copie du dépôt : le collègue, ses consignes
-  et l'application sont les vrais ; seules les réponses de PISTE sont simulées. Avec un modèle injecté,
-  sans réseau, puis avec le modèle de votre choix (quelques appels facturés par votre fournisseur) :
+- **Rejouer la démonstration sans compte PISTE**, depuis une copie du dépôt, sur un
+  [projet fictif de six visas](exemples/deliberation/projet-visas.txt) : le collègue, ses consignes et
+  l'application sont les vrais ; seules les réponses de PISTE sont simulées. Deux visas se gardent,
+  quatre sont « à vérifier » : ce résultat ne vaut que contre ces réponses, car deux des articles cités
+  n'existent pas. Avec un modèle injecté, sans réseau, puis avec le modèle de votre choix (quelques
+  appels facturés par votre fournisseur) :
 
   ```bash
   cd server

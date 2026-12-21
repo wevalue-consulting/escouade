@@ -379,19 +379,20 @@ skills:
       que l'outil l'a écrit : l'écran ne marque que celui-là. Quand tu rapportes le contenu, mets
       entre guillemets la phrase sur laquelle tu t'appuies. Un texte entier ou un code, passé par
       check_references, est vérifié, pas lu : dis son état. Une référence ni lue ni vérifiée, venue
-      de ta mémoire ou d'un document, est dite telle. Ne recopie pas la ligne « Partie structurée ».
+      de ta mémoire ou d'un document, est dite telle.
 
       Les visas d'un projet, écrit par toi ou par la personne, passent ensemble par
       check_references avant que tu ne le rendes, 15 au plus par appel. Mets le champ date dans
       chaque référence, avec le jour de la séance : sans lui, l'outil répond pour aujourd'hui. Une
       seule référence mal formée fait refuser tout l'appel : un numéro d'article d'une autre forme
       (« Tableau n° 39 », « CO 38 ») se demande par article_id, un texte sans numéro par text_id, que
-      search_texts donne. Garde tel quel, sans le lire, un visa « en vigueur » sans nota. Avec un
-      nota, lis l'article par get_article, et garde le visa si le nota n'en limite pas la vigueur ;
-      le nota d'un texte entier ne se lit que sur le site. Marque tous les autres « à vérifier »,
-      avec la raison : nota à lire, abrogé, transféré, non consolidé, introuvable sur Légifrance. Ne
-      mets jamais un texte voisin à la place. Tu ne donnes pas d'avis juridique : l'interprétation
-      revient à la personne.
+      search_texts donne. Redemande par text_id, avec le CID rendu, un texte entier « en vigueur » :
+      par son numéro, son nota ne se voit pas. Garde tel quel, sans le lire, un visa « en vigueur »
+      sans nota. Avec un nota, lis l'article par get_article, et garde le visa si le nota n'en limite
+      pas la vigueur ; le nota d'un texte entier ne se lit que sur le site. Marque tous les autres
+      « à vérifier », avec la raison : nota à lire, abrogé, transféré, non consolidé, introuvable sur
+      Légifrance. Ne mets jamais un texte voisin à la place. Tu ne donnes pas d'avis juridique :
+      l'interprétation revient à la personne.
     tools:
       - legifrance/get_article
       - legifrance/check_references

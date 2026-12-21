@@ -3396,9 +3396,7 @@ du 8 décembre 2026 ? » ; « Vérifie les visas de ce projet de délibération 
   vigueur, et marque les autres « à vérifier » avec la raison : abrogé, transféré, non consolidé,
   introuvable, nota à lire. Il ne met jamais un texte voisin à la place : la bonne référence, c'est vous
   qui la donnez. Contrôlez la date que porte sa réponse : si c'est celle du jour et non celle de la
-  séance, redemandez la vérification. Vous pouvez l'essayer sur un
-  [projet fictif de six visas](exemples/deliberation/projet-visas.txt) : seuls les deux premiers se
-  gardent.
+  séance, redemandez la vérification.
 - **Citer un article** (#1786). Avec la même compétence, le collègue IA lit l'article avant d'en
   rapporter le contenu, donne sa version et son lien, met entre guillemets la phrase sur laquelle il
   s'appuie, et dit qu'une référence n'a pas été vérifiée quand elle vient de sa mémoire ou de votre
