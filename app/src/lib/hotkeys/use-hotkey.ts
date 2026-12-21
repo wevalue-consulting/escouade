@@ -3,6 +3,14 @@ import { useUserPreferences } from "@/lib/settings/message-list";
 import type { HotkeyId } from "./hotkeys";
 import { getHotkey, matchesHotkey } from "./hotkeys";
 
+/** Les `type` d'un `<input>` qui en font un bouton. */
+const BOUTONS: ReadonlySet<string> = new Set([
+  "button",
+  "submit",
+  "reset",
+  "image",
+]);
+
 /**
  * Whether the keystroke belongs to whatever the person is typing into.
  *
@@ -10,6 +18,9 @@ import { getHotkey, matchesHotkey } from "./hotkeys";
  * shortcut that fires mid-word steals the letter and throws away the composer the person was
  * writing in, so anything editable — inputs, textareas, contenteditable transcripts — swallows
  * the event as far as un-modified hotkeys are concerned.
+ *
+ * Escouade (#1796) : un `<input>` qui est un bouton ne se tape pas, comme un `<button>`. La mention d'un
+ * lien en est un (`sources-lues.tsx`), et Maj+N ne répondait plus une fois le focus dessus.
  */
 export function isEditable(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) {
@@ -17,7 +28,7 @@ export function isEditable(target: EventTarget | null): boolean {
   }
   return (
     target.isContentEditable ||
-    target.tagName === "INPUT" ||
+    (target instanceof HTMLInputElement && !BOUTONS.has(target.type)) ||
     target.tagName === "TEXTAREA" ||
     target.tagName === "SELECT"
   );

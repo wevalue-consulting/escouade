@@ -147,7 +147,7 @@ function Mention({
           render={
             <input
               aria-describedby={id}
-              className="block max-w-full whitespace-normal rounded border bg-muted/40 py-0.5 pr-1.5 pl-5.5 text-left font-normal"
+              className="inline-block max-w-full whitespace-normal rounded border bg-muted/40 py-0.5 pr-1.5 pl-5.5 text-left font-normal"
               type="button"
               value={mots}
             />

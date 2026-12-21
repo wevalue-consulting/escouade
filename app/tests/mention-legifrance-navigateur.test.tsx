@@ -10,10 +10,11 @@ import { stylesheet } from "./compile-app-styles";
  * Escouade (#1787, spec 25 §3) : la mention à côté d'un lien vers Légifrance, dans un vrai Chromium,
  * parce que happy-dom ne mesure rien et ne joue ni le toucher ni `:focus-visible`. Sur un écran de
  * téléphone, elle tient dans la colonne, et son détail s'ouvre au toucher et au clavier sans sortir de
- * l'écran. Les mots et les cas sont tenus par `mention-legifrance.test.tsx`.
+ * l'écran. Une phrase copiée à la souris garde le texte du modèle (#1796). Les mots et les cas sont tenus
+ * par `mention-legifrance.test.tsx`.
  *
  * La réponse est simulée (`mention-legifrance.fixture.tsx`) : les vrais composants du sujet et du
- * groupe, pas l'application servie. Hors du job de la CI :
+ * groupe, pas l'application servie. Dans le job « navigateur réel (app) » de la CI, et ici :
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/mention-legifrance-navigateur.test.tsx
  *
@@ -207,6 +208,44 @@ describe.skipIf(!asked)("la mention d'un lien vers Légifrance", () => {
         await photo(page, `${vue}-bureau-clavier`);
         await page.keyboard.press("Escape");
         await detail(page).waitFor({ state: "detached", timeout: 4000 });
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+    test(`${vue} : des visas copiés à la souris se collent tels que le modèle les écrit`, async () => {
+      const page = await ouvrir(vue, "light", BUREAU);
+      try {
+        const reponse = page.locator(".conversation-reply").last();
+        const debut = await reponse.locator("p").first().boundingBox();
+        const fin = await reponse.locator("li").last().boundingBox();
+        if (!debut || !fin) throw new Error("la réponse n'est pas à l'écran");
+        // De l'introduction au dernier visa : partir d'un lien le ferait glisser, sans rien sélectionner.
+        await page.mouse.move(debut.x + 1, debut.y + debut.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(fin.x + fin.width - 1, fin.y + fin.height - 4, {
+          steps: 8,
+        });
+        await page.mouse.up();
+        // Une vraie copie : `getSelection().toString()` ne rend pas le retour à la ligne qu'elle ajoute.
+        await page.keyboard.press("ControlOrMeta+c");
+        await page.evaluate(() => {
+          const champ = document.createElement("textarea");
+          champ.id = "colle";
+          document.body.append(champ);
+          champ.focus();
+        });
+        await page.keyboard.press("ControlOrMeta+v");
+        expect(await page.locator("#colle").inputValue()).toBe(
+          [
+            "Les visas de la délibération :",
+            "",
+            "l'article L2121-7 du code général des collectivités territoriales ;",
+            "la loi n° 78-17 du 6 janvier 1978 ;",
+            "l'article R123-11 du code de l'urbanisme ;",
+            "l'article L2131-1 du même code.",
+          ].join("\n"),
+        );
       } finally {
         await page.close();
       }

@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { appelsDuFil } from "./sources-lues";
 import { textesCites, textesDesReponses } from "./textes-cites";
-import { ligneDesTextesLus, type TexteLu } from "./textes-lus";
+import { ligneDesTextesLus, type TexteLu, textesLusDuFil } from "./textes-lus";
 
 /** #1787 : ce que le serveur joint à la réponse d'un groupe, d'après le fil du collègue IA. */
 
@@ -87,6 +87,26 @@ describe("les versions qu'une réponse cite", () => {
     expect(textesCites(FIL, "Voir LEGIARTI000000000004.")).toEqual([]);
   });
 
+  test("une version lue et vérifiée : sa dernière lecture, puis sa dernière vérification (#1796)", () => {
+    const verifie: TexteLu = {
+      ...LU,
+      lecture: "verifie",
+      resultat: "pas-en-vigueur",
+      detail: "pas encore en vigueur, première version le 1er janvier 2020",
+      dateDemandee: "2019-06-01",
+    };
+    expect(
+      textesCites(
+        [
+          appel("v", "mcp__legifrance__check_references"),
+          reponse("v", resultat([verifie])),
+          ...FIL,
+        ],
+        LU.lien,
+      ),
+    ).toEqual([LU, verifie]);
+  });
+
   test("une ligne structurée écrite dans la réponse n'est pas une lecture", () => {
     const faux = texte("LEGIARTI000000000009");
     expect(
@@ -136,6 +156,47 @@ describe("les versions de toutes les réponses d'un groupe", () => {
         nota: true,
       },
     ]);
+  });
+
+  test("lue par l'un, vérifiée par l'autre, à deux dates : la même mention que dans un seul fil (#1796)", () => {
+    const pasEncore: TexteLu = {
+      ...LU,
+      resultat: "pas-en-vigueur",
+      detail: "pas encore en vigueur, première version le 1er janvier 2020",
+      dateDemandee: "2019-06-01",
+    };
+    const verifie = (texte: TexteLu): TexteLu => ({
+      ...texte,
+      lecture: "verifie",
+    });
+    const etapes = [LU, pasEncore, verifie(LU), verifie(pasEncore)];
+    const fil = (lectures: TexteLu[]) =>
+      lectures.flatMap((lecture, rang) => [
+        appel(
+          `x${rang}`,
+          lecture.lecture === "lu"
+            ? "mcp__legifrance__get_article"
+            : "mcp__legifrance__check_references",
+        ),
+        reponse(`x${rang}`, resultat([lecture])),
+      ]);
+    // Toute suite de trois appels, coupée en deux réponses de deux collègues IA, à chaque endroit.
+    for (const a of etapes)
+      for (const b of etapes)
+        for (const c of etapes)
+          for (const coupe of [1, 2]) {
+            const suite = [a, b, c];
+            expect(
+              textesDesReponses([
+                textesCites(fil(suite.slice(0, coupe)), LU.lien),
+                textesCites(fil(suite.slice(coupe)), LU.lien),
+              ]),
+            ).toEqual(textesLusDuFil(appelsDuFil(fil(suite))));
+          }
+    // Et ce qu'on y lit : la réserve de la vérification, sur une version lue.
+    expect(
+      textesDesReponses([[LU, verifie(pasEncore)], [LU]]).get(LU.lien),
+    ).toEqual(pasEncore);
   });
 
   test("rien d'autre que Légifrance ne passe", () => {

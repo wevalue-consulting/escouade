@@ -34,8 +34,10 @@ import {
   oublierLaRecherche,
   recevoirLaRecherche,
 } from "@/lib/hotkeys/recherche-barre";
+import { isEditable } from "@/lib/hotkeys/use-hotkey";
 import { setLocale } from "@/lib/i18n";
 import { userPreferencesQueryOptions } from "@/lib/settings/message-list";
+import { replyMarkdownComponents } from "@/lib/sources-lues";
 import { settleReactWork } from "./settle-react-work";
 
 /*
@@ -128,13 +130,16 @@ function newClient(choice?: CharacterKeyShortcutsPreference, loaded = true) {
   return client;
 }
 
+const LienDeReponse = replyMarkdownComponents.a;
+
 /**
  * Les raccourcis de l'application, une page d'accueil, et celle du nouveau message. Avec
- * `withRow`, l'accueil porte l'interrupteur des réglages, sous les mêmes raccourcis.
+ * `withRow`, l'accueil porte l'interrupteur des réglages, sous les mêmes raccourcis ; avec
+ * `withMention`, un champ et un lien d'une réponse vers Légifrance, donc sa mention.
  */
 function renderShortcuts(
   choice?: CharacterKeyShortcutsPreference,
-  { loaded = true, withRow = false } = {},
+  { loaded = true, withRow = false, withMention = false } = {},
 ) {
   const root = createRootRoute({
     component: () => (
@@ -151,6 +156,14 @@ function renderShortcuts(
       <>
         <p>Home</p>
         {withRow ? <CharacterKeyShortcutsRow /> : null}
+        {withMention ? (
+          <>
+            <input aria-label="Message" />
+            <LienDeReponse href="https://www.legifrance.gouv.fr/codes/x">
+              l'article
+            </LienDeReponse>
+          </>
+        ) : null}
       </>
     ),
   });
@@ -199,6 +212,42 @@ test("tant que la personne n'a rien choisi, Maj+N ouvre un nouveau message", asy
   await waitFor(() =>
     expect(app.router.state.location.pathname).toBe("/channel/new"),
   );
+});
+
+test("Maj+N répond aussi quand la mention d'un lien a le focus, et reste au champ où l'on écrit (#1796)", async () => {
+  setLocale("fr");
+  const app = renderShortcuts(undefined, { withMention: true });
+  const user = userEvent.setup({ document });
+  const champ = await app.view.findByRole("textbox", { name: "Message" });
+
+  await user.click(champ);
+  await user.keyboard("{Shift>}N{/Shift}");
+  await settleReactWork();
+  expect(champ).toHaveProperty("value", "N");
+  expect(app.router.state.location.pathname).toBe("/");
+
+  // La mention, atteinte au clavier après le champ et le lien.
+  const mention = app.view.getByRole("button", { name: "Non vérifié" });
+  await user.tab();
+  await user.tab();
+  expect(document.activeElement).toBe(mention);
+  await user.keyboard("{Shift>}N{/Shift}");
+  await waitFor(() =>
+    expect(app.router.state.location.pathname).toBe("/channel/new"),
+  );
+});
+
+test("un bouton n'est pas un champ de saisie, quel que soit son type ; tout autre champ le reste (#1796)", () => {
+  const champ = (type: string) =>
+    Object.assign(document.createElement("input"), { type });
+  for (const type of ["button", "submit", "reset", "image"])
+    expect([type, isEditable(champ(type))]).toEqual([type, false]);
+  for (const type of ["text", "search", "email", "number", "date", "checkbox"])
+    expect([type, isEditable(champ(type))]).toEqual([type, true]);
+  for (const balise of ["textarea", "select"])
+    expect(isEditable(document.createElement(balise))).toBe(true);
+  for (const balise of ["button", "a", "p"])
+    expect(isEditable(document.createElement(balise))).toBe(false);
 });
 
 test("coupés, Maj+N ne fait plus rien, et la touche suit son cours", async () => {
