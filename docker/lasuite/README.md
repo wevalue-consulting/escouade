@@ -42,9 +42,13 @@ docker/lasuite/demarrer.sh
 ```
 
 Le script génère les deux clés de signature de Docs (`docker/lasuite/keys/`, ignoré par git), crée
-les seaux MinIO et les schémas, démarre tout et attend que Docs et Fichiers répondent. Relancé, il garde les clés et
-les données. Une pile démarrée avec Fichiers v1.1.1 passe en v1.2.0 en relançant le script : v1.2.0
-n'ajoute aucune migration. Pour tout effacer (documents, comptes, clés) :
+les seaux MinIO et les schémas, démarre tout et attend que Docs et Fichiers répondent. Relancé, il
+garde les clés, les documents et les fichiers. Seul Keycloak repart à neuf quand son conteneur est
+recréé, par exemple sur une pile démarrée avant le royaume `escouade-connexion` : voir
+[Le `.env` avec le profil souverain](#le-env-avec-le-profil-souverain).
+
+Une pile démarrée avec Fichiers v1.1.1 passe en v1.2.0 en relançant le script : v1.2.0 n'ajoute
+aucune migration. Pour tout effacer (documents, comptes, clés) :
 
 ```bash
 docker/lasuite/demarrer.sh --effacer
@@ -128,12 +132,14 @@ royaume qui n'existe pas encore, et laisse tel quel celui qui existe. Les person
 deux fois : un changement d'adresse se fait dans les deux royaumes.
 
 Une pile démarrée avant ce royaume le reçoit en relançant `docker/lasuite/demarrer.sh`. Compose
-recrée alors le conteneur de Keycloak, qui n'a pas de volume : **les deux royaumes sont importés à
-neuf**, `lasuite` compris. Un compte ou un réglage ajouté à la main dans Keycloak est perdu. Docs,
-Fichiers et Escouade retrouvent la personne par son adresse, avec ses documents, mais Keycloak a
-oublié ses consentements : refaites les connexions Docs et Fichiers dans Escouade (**Votre compte →
-Connecter**). Un simple redémarrage du conteneur
-(`docker compose -f docker/lasuite/compose.yaml restart keycloak`) n'efface rien.
+recrée alors le conteneur de Keycloak, qui n'a pas de volume pour ses données : **les deux royaumes
+sont importés à neuf**, `lasuite` compris. Un compte ou un réglage ajouté à la main dans Keycloak est
+perdu. Docs, Fichiers et Escouade retrouvent la personne par son adresse, avec ses documents, mais
+Keycloak a oublié ses consentements et ses sessions. Refaites donc les deux connexions dans
+Escouade : **Connexions → Docs**, **Connecté** puis **Déconnecter votre compte Docs**, et enfin
+**Connecter** ; ou **Reconnecter**, si la page dit **Accès perdu**. De même pour Fichiers. Un simple
+redémarrage du conteneur (`docker compose -f docker/lasuite/compose.yaml restart keycloak`) n'efface
+rien.
 
 La déconnexion d'Escouade ne ferme pas la session du royaume `escouade-connexion` : pour changer de
 personne dans le même navigateur, se déconnecter aussi sur
