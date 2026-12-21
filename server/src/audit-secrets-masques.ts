@@ -46,7 +46,8 @@
  * ligne d'un autre type passe telle quelle, même avec un champ du même nom : la raison d'une demande
  * d'aide, le texte d'une question (retiré par #587), une règle écrite par une personne ou par
  * l'administrateur (`approval.rule_changed` d'une règle), dont la portée est la clé telle qu'elle l'a
- * tapée. L'ordre et le nombre des lignes ne changent pas : la pagination du lecteur reste juste.
+ * tapée (la révocation d'une règle personnelle, elle, est masquée à son écriture : #909). L'ordre
+ * et le nombre des lignes ne changent pas : la pagination du lecteur reste juste.
  */
 import { maskSecretsInText, messageAuRegistre } from "./approvals/types";
 import type { AuditEvent } from "./audit";

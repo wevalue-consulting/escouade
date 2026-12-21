@@ -185,7 +185,21 @@ export async function failureOf(
           t("La requête a échoué.", "That request failed."),
       ),
   );
-  return Object.assign(failure, { status: response.status });
+  // Escouade (#909) : le code du refus aussi, pour l'écran dont la suite en dépend (`failureCode`).
+  const code =
+    typeof body === "object" && body !== null
+      ? (body as { code?: unknown }).code
+      : undefined;
+  return Object.assign(failure, {
+    status: response.status,
+    ...(typeof code === "string" ? { code } : {}),
+  });
+}
+
+/** Escouade (#909) : le code que le serveur a donné à son refus (`shared/person-messages`), ou rien. */
+export function failureCode(error: unknown): string | undefined {
+  const code = error instanceof Error && "code" in error && error.code;
+  return typeof code === "string" ? code : undefined;
 }
 
 /**

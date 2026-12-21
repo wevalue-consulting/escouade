@@ -100,6 +100,13 @@
  *   vise, révoquer une règle d'équipe qui autorise et retirer un accord donné pour une conversation
  *   sont des gestes d'arrêt, leur ligne manquée comptée ; une demande retirée garde sa ligne au
  *   mieux ; les règles d'équipe depuis une phrase et les consignes de la relecture répondent 503.
+ * - **décisions** (#909, onzième lot) : autoriser une demande et dire « Je l'ai fait moi-même » sont
+ *   des changements, écrits avec leur trace sur leur transaction, et un refus du registre répond 503,
+ *   la demande encore en attente ; l'écran le dit sans retirer la carte, la messagerie aussi. Refuser
+ *   est un geste d'arrêt, ses deux lignes manquées comptées. Révoquer une de ses règles suit la même
+ *   coupure que celles de l'équipe, sa portée masquée. Une demande retirée dès son ouverture arrête
+ *   le collègue IA consulté même quand le registre refuse sa ligne ; une carte Grist remplacée l'est
+ *   avec la sienne, ou pas du tout.
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-trace-obligatoire.ts        # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-trace-obligatoire.ts 1 4    # seulement ces numéros
@@ -145,6 +152,10 @@ const PRISE_EN_MAIN =
   "server/tests/trace-obligatoire-prise-en-main.integration.test.ts";
 const VALIDATIONS_TESTS =
   "server/tests/trace-obligatoire-validations.integration.test.ts";
+const DECISIONS_TESTS =
+  "server/tests/trace-obligatoire-decisions.integration.test.ts";
+const LIVRAISON = "server/tests/delivery-routes.test.ts";
+const CARTE_SANS_TRACE = "app/tests/decision-refusee-sans-trace.test.tsx";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
 const NEEDS_DATABASE = new Set([
@@ -163,6 +174,7 @@ const NEEDS_DATABASE = new Set([
   CAS_NOMMES,
   PRISE_EN_MAIN,
   VALIDATIONS_TESTS,
+  DECISIONS_TESTS,
 ]);
 
 // Les fichiers mutés.
@@ -231,6 +243,10 @@ const ROUTES_DES_VALIDATIONS = "server/src/approvals/routes.ts";
 const REGLES_EN_PHRASE = "server/src/approvals/rule-translate.ts";
 const CONSIGNES_DU_RELECTEUR = "server/src/approvals/reviewer-guidance.ts";
 const RETRAIT_DU_CATALOGUE = "server/src/catalogue/retrait.ts";
+const VALIDATIONS_A_L_ECRAN = "app/src/lib/approvals.ts";
+const CARTE_DE_LA_CONVERSATION =
+  "app/src/components/approvals/inline-approval.tsx";
+const CLIENT_DE_L_ECRAN = "app/src/lib/client.ts";
 
 /** Le passage qui écrit au journal une ligne manquée, dans les deux fichiers de routes. */
 const AU_MIEUX =
@@ -2066,8 +2082,8 @@ const MUTANTS: Mutant[] = [
     name: "la ligne stricte des règles d'équipe lève l'erreur brute de la base (500)",
     group: "règles d'équipe",
     file: VALIDATIONS,
-    from: "    await inscription(createAuditStore(executor), () => event)(tx, undefined);",
-    to: "    await recordAuditEvent(createAuditStore(executor), event);",
+    from: '  if (trace === "stricte") await inscrire(tx, event);',
+    to: '  if (trace === "stricte")\n    await recordAuditEvent(createAuditStore(tx as unknown as Database), event);',
     suites: [CAS_NOMMES],
   },
   {
@@ -2099,7 +2115,7 @@ const MUTANTS: Mutant[] = [
     group: "règles d'équipe",
     file: VALIDATIONS,
     from: "    insert: (ligne) =>\n      tx.transaction((point) =>\n        createAuditStore(point as unknown as Database).insert(ligne),\n      ),",
-    to: "    insert: (ligne) => createAuditStore(executor).insert(ligne),",
+    to: "    insert: (ligne) =>\n      createAuditStore(tx as unknown as Database).insert(ligne),",
     suites: [CAS_NOMMES],
   },
   // Les réglages et les règles des validations (#909, dixième lot) : 231 et suivants.
@@ -2383,6 +2399,223 @@ const MUTANTS: Mutant[] = [
     from: "            after: await teamRuleRows(executor),\n          },\n        };\n        const arret = regleResserree(current, row);\n        if (!arret) await inscrire(tx, event);",
     to: "            after: await teamRuleRows(executor),\n          },\n        };\n        const arret = regleResserree(current, row);\n        await inscrire(tx, event);",
     suites: [VALIDATIONS_TESTS],
+  },
+  // Les décisions et les règles personnelles révoquées (#909, onzième lot) : 266 et suivants.
+  {
+    name: "autoriser une demande lève l'erreur brute de la base (500)",
+    group: "décisions",
+    file: VALIDATIONS,
+    from: "        } else await inscrire(tx, decidee);",
+    to: "        } else\n          await recordAuditEvent(\n            createAuditStore(tx as unknown as Database),\n            decidee,\n          );",
+    suites: [DECISIONS_TESTS],
+  },
+  {
+    name: "autoriser une demande se fait registre en panne, sa ligne au mieux",
+    group: "décisions",
+    file: VALIDATIONS,
+    from: "        } else await inscrire(tx, decidee);",
+    to: "        } else await inscrireAuMieux(tx, decidee);",
+    suites: [DECISIONS_TESTS],
+  },
+  {
+    name: "« Je l'ai fait moi-même » passe pour un arrêt",
+    group: "décisions",
+    file: VALIDATIONS,
+    from: '        if (decision === "deny") {\n          manquees +=',
+    to: '        if (decision === "deny" || decision === "handled") {\n          manquees +=',
+    suites: [DECISIONS_TESTS],
+  },
+  {
+    name: "refuser une demande s'écrit en strict, et échoue registre en panne",
+    group: "décisions",
+    file: VALIDATIONS,
+    from: "          manquees += (await inscrireAuMieux(tx, decidee)).notRecorded ?? 0;",
+    to: "          await inscrire(tx, decidee);",
+    suites: [DECISIONS_TESTS],
+  },
+  {
+    name: "la ligne d'une décision refusée par le registre ne se compte plus",
+    group: "décisions",
+    file: VALIDATIONS,
+    from: "          manquees += (await inscrireAuMieux(tx, decidee)).notRecorded ?? 0;",
+    to: "          await inscrireAuMieux(tx, decidee);",
+    suites: [DECISIONS_TESTS],
+  },
+  {
+    name: "la ligne de l'action refusée s'écrit en strict, et défait le refus",
+    group: "décisions",
+    file: VALIDATIONS,
+    from: "                await inscrireAuMieux(tx, {\n                  ...request.action.declined,",
+    to: "                await (async (t, ligne): Promise<LigneManquee> => {\n                  await inscrire(t, ligne);\n                  return {};\n                })(tx, {\n                  ...request.action.declined,",
+    suites: [DECISIONS_TESTS],
+  },
+  {
+    name: "la ligne de l'action refusée ne se compte plus",
+    group: "décisions",
+    file: VALIDATIONS,
+    from: "          if (request.action.declined)\n            manquees +=",
+    to: "          if (request.action.declined)\n            void",
+    suites: [DECISIONS_TESTS],
+  },
+  {
+    name: "le magasin ne rend plus les lignes manquées d'un refus",
+    group: "décisions",
+    file: VALIDATIONS,
+    from: "        return { ...updated, ...(manquees ? { notRecorded: manquees } : {}) };",
+    to: "        return updated;",
+    suites: [DECISIONS_TESTS],
+  },
+  {
+    name: "la réponse d'une décision ne dit plus la ligne manquée",
+    group: "décisions",
+    file: ROUTES_DES_VALIDATIONS,
+    from: "      status,\n      ...(notRecorded ? { notRecorded } : {}),\n",
+    to: "      status,\n",
+    suites: [DECISIONS_TESTS],
+  },
+  {
+    name: "révoquer toute règle à soi est un arrêt, même celle qui retient",
+    group: "décisions",
+    file: VALIDATIONS,
+    from: '        const autorisait = row.behaviour === "allow";',
+    to: "        const autorisait = true;",
+    suites: [DECISIONS_TESTS],
+  },
+  {
+    name: "révoquer une règle à soi qui autorise s'écrit en strict, et échoue registre en panne",
+    group: "décisions",
+    file: VALIDATIONS,
+    from: '        const autorisait = row.behaviour === "allow";',
+    to: "        const autorisait = false;",
+    suites: [DECISIONS_TESTS],
+  },
+  {
+    name: "révoquer une règle à soi qui retient s'écrit sans sa ligne",
+    group: "décisions",
+    file: VALIDATIONS,
+    from: "        if (!autorisait) await inscrire(tx, event);\n",
+    to: "",
+    suites: [DECISIONS_TESTS],
+  },
+  {
+    name: "la ligne d'une règle à soi révoquée montre sa portée en clair",
+    group: "décisions",
+    file: VALIDATIONS,
+    from: "              scope: maskSecretsInText(row.scope),\n              behaviour: row.behaviour,",
+    to: "              scope: row.scope,\n              behaviour: row.behaviour,",
+    suites: [DECISIONS_TESTS],
+  },
+  {
+    name: "révoquer une règle à soi ne dit plus la ligne manquée",
+    group: "décisions",
+    file: ROUTES_DES_VALIDATIONS,
+    from: '    const fait = await service.revoke(\n      context.var.actor.id,\n      context.req.param("id"),\n    );\n    return context.json({ revoked: true, ...fait });',
+    to: '    await service.revoke(context.var.actor.id, context.req.param("id"));\n    return context.json({ revoked: true });',
+    suites: [DECISIONS_TESTS],
+  },
+  {
+    name: "une demande retirée dès son ouverture s'écrit en strict : le collègue IA consulté ne s'arrête plus",
+    group: "décisions",
+    file: VALIDATIONS,
+    from: '          await inscrireAuMieux(tx, {\n            eventType: "approval.withdrawn",',
+    to: '          await inscrire(tx, {\n            eventType: "approval.withdrawn",',
+    suites: [DECISIONS_TESTS],
+  },
+  {
+    name: "une demande retirée dès son ouverture n'écrit plus sa ligne",
+    group: "décisions",
+    file: VALIDATIONS,
+    from: "        if (opened && retrait)\n",
+    to: "        if (opened && retrait && false)\n",
+    suites: [DECISIONS_TESTS],
+  },
+  {
+    name: "remplacer une carte Grist lève l'erreur brute de la base",
+    group: "décisions",
+    file: VALIDATIONS,
+    from: '  await inscrire(tx, {\n    eventType: "approval.withdrawn",',
+    to: '  await recordAuditEvent(createAuditStore(tx as unknown as Database), {\n    eventType: "approval.withdrawn",',
+    suites: [DECISIONS_TESTS],
+  },
+  {
+    name: "remplacer une carte Grist se fait registre en panne, sa ligne au mieux",
+    group: "décisions",
+    file: VALIDATIONS,
+    from: '  await inscrire(tx, {\n    eventType: "approval.withdrawn",',
+    to: '  await inscrireAuMieux(tx, {\n    eventType: "approval.withdrawn",',
+    suites: [DECISIONS_TESTS],
+  },
+  {
+    name: "une carte Grist que le registre n'a pas laissé remplacer ne se dit plus au journal",
+    group: "décisions",
+    file: SERVICE_DES_VALIDATIONS,
+    from: "          if (error instanceof TraceRefuseeError) journaliserLeRefus(error);\n",
+    to: "",
+    suites: [DECISIONS_TESTS],
+  },
+  {
+    name: "autoriser depuis une messagerie, refusé par le registre, finit le tour en erreur",
+    group: "décisions",
+    file: OPENTAG,
+    from: "    if (!(error instanceof TraceRefuseeError)) throw error;\n    journaliserLeRefus(error);\n    return {\n      text: `Rien n'a été décidé",
+    to: "    throw error;\n    return {\n      text: `Rien n'a été décidé",
+    suites: [LIVRAISON],
+  },
+  {
+    name: "autoriser depuis une messagerie dit « registre » pour toute autre panne",
+    group: "décisions",
+    file: OPENTAG,
+    from: "    if (!(error instanceof TraceRefuseeError)) throw error;\n    journaliserLeRefus(error);\n    return {\n      text: `Rien n'a été décidé",
+    to: "    journaliserLeRefus(error as TraceRefuseeError);\n    return {\n      text: `Rien n'a été décidé",
+    suites: [LIVRAISON],
+  },
+  {
+    name: "autoriser depuis une messagerie, refusé par le registre, ne se dit plus au journal",
+    group: "décisions",
+    file: OPENTAG,
+    from: "    if (!(error instanceof TraceRefuseeError)) throw error;\n    journaliserLeRefus(error);\n    return {\n      text: `Rien n'a été décidé",
+    to: "    if (!(error instanceof TraceRefuseeError)) throw error;\n    return {\n      text: `Rien n'a été décidé",
+    suites: [LIVRAISON],
+  },
+  {
+    name: "l'écran retire la carte Grist que le registre n'a pas laissé décider, et son message avec elle",
+    group: "décisions",
+    file: VALIDATIONS_A_L_ECRAN,
+    from: '  if (failureCode(error) !== "audit.write_failed")\n',
+    to: "",
+    suites: [CARTE_SANS_TRACE],
+  },
+  {
+    name: "l'écran garde la carte Grist après tout refus, même celui qui vient de l'accès",
+    group: "décisions",
+    file: VALIDATIONS_A_L_ECRAN,
+    from: '  if (failureCode(error) !== "audit.write_failed")\n',
+    to: "  if (failureCode(error) === undefined)\n",
+    suites: [CARTE_SANS_TRACE],
+  },
+  {
+    name: "la liste d'attente ne transmet plus la raison du refus d'une décision",
+    group: "décisions",
+    file: VALIDATIONS_A_L_ECRAN,
+    from: "    onError: (error, { id }) => recheckGristApproval(queryClient, id, error),",
+    to: "    onError: (_, { id }) => recheckGristApproval(queryClient, id),",
+    suites: [CARTE_SANS_TRACE],
+  },
+  {
+    name: "la carte d'une conversation ne transmet plus la raison du refus d'une décision",
+    group: "décisions",
+    file: CARTE_DE_LA_CONVERSATION,
+    from: "      onError: (error, { id }) => recheckGristApproval(cache, id, error),",
+    to: "      onError: (_, { id }) => recheckGristApproval(cache, id),",
+    suites: [CARTE_SANS_TRACE],
+  },
+  {
+    name: "l'écran perd le code d'un refus du serveur",
+    group: "décisions",
+    file: CLIENT_DE_L_ECRAN,
+    from: '    ...(typeof code === "string" ? { code } : {}),\n',
+    to: "",
+    suites: [CARTE_SANS_TRACE],
   },
 ];
 

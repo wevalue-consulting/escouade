@@ -1036,7 +1036,7 @@ export function InlineApproval({
         await decideApproval(cache, id, choice, current);
         return { toolCallId: current.action.toolCallId };
       },
-      onError: (_, { id }) => recheckGristApproval(cache, id),
+      onError: (error, { id }) => recheckGristApproval(cache, id, error),
       onSuccess: (action, sent) => {
         if (!action) return;
         setAnswer(sent);

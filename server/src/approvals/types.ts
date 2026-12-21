@@ -410,8 +410,9 @@ export type ReviewerGuidanceChange = {
 };
 /**
  * Escouade (#909, dixième lot) : un geste d'arrêt des validations (un réglage qui ne fait que
- * fermer, une règle resserrée ou révoquée, un accord retiré) se fait même registre en panne. Sa ligne
- * s'écrit au mieux ; manquée, la réponse la compte, comme les autres gestes d'arrêt (#522).
+ * fermer, une règle resserrée ou révoquée, un accord retiré, une demande refusée) se fait même
+ * registre en panne. Sa ligne s'écrit au mieux ; manquée, la réponse la compte, comme les autres
+ * gestes d'arrêt (#522).
  */
 export type LigneManquee = { notRecorded?: number };
 /** Rules, preferences and team settings. Optional on the store so older fakes keep working. */
@@ -577,11 +578,12 @@ export type ApprovalStore = {
   ): Promise<ApprovalRecord>;
   get(ownerUserId: string, id: string): Promise<ApprovalRecord>;
   list(ownerUserId: string): Promise<ApprovalRecord[]>;
+  /** Refuser se fait même registre en panne, et compte ses lignes manquées (#909). */
   decide(
     ownerUserId: string,
     id: string,
     decision: ApprovalDecision,
-  ): Promise<ApprovalRecord>;
+  ): Promise<ApprovalRecord & LigneManquee>;
   /** Seul un accord encore approuvé et sans résultat peut être consommé. */
   consume(ownerUserId: string, id: string, digest: string): Promise<boolean>;
   /** Le premier résultat gagne. Si un statut est requis, il est vérifié
@@ -594,7 +596,8 @@ export type ApprovalStore = {
   ): Promise<boolean>;
   finish(ownerUserId: string, id: string): Promise<void>;
   rules(ownerUserId: string): Promise<ApprovalRule[]>;
-  revoke(ownerUserId: string, id: string): Promise<void>;
+  /** Révoquer une règle qui autorise se fait même registre en panne (#909). */
+  revoke(ownerUserId: string, id: string): Promise<LigneManquee | undefined>;
   /**
    * Whether this thread is the conversation of a task the person started from a check-in item,
    * where every change asks first. Absent where there are no tasks.

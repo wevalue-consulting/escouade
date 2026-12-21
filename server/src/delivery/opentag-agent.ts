@@ -849,7 +849,25 @@ async function decideFromCard(
     : resume.always && offersStandingRule(record.action)
       ? "allow_always"
       : "allow_once";
-  await deps.approvals.decide(binding.ownerUserId, resume.approvalId, decision);
+  try {
+    await deps.approvals.decide(
+      binding.ownerUserId,
+      resume.approvalId,
+      decision,
+    );
+  } catch (error) {
+    /*
+     * Escouade (#909, onzième lot) : le registre a refusé la ligne d'une autorisation, qui n'est pas
+     * enregistrée, et la demande attend toujours. La messagerie a déjà repeint sa carte et consommé
+     * la réponse : la personne décide dans Escouade. Avant, elle lisait que le tour n'avait pas pu
+     * finir. Un refus, lui, se fait même registre en panne.
+     */
+    if (!(error instanceof TraceRefuseeError)) throw error;
+    journaliserLeRefus(error);
+    return {
+      text: `Rien n'a été décidé, même si cette carte affiche une réponse : le registre d'audit n'a pas pu l'inscrire. La demande attend toujours. Décidez dans ${productName()}, sur la page du collègue IA.`,
+    };
+  }
   const bot = await deps.store.botIdentity(record.action.botId);
   const name = bot?.name ?? "Your Bot";
   return {
