@@ -587,6 +587,20 @@ describe("la carte qui demande porte la phrase, et rien d'autre ne change", () =
       expect(outcome.reasonMore).toBeUndefined();
     });
 
+    test("un travail transmis par un autre collègue IA, sans autre contenu reçu : la même place", async () => {
+      const candidate = envoi({ to: [TIERS], body });
+      const transmis = {
+        messages: [tape(`Écris à ${TIERS}.`)],
+        initiator: { kind: "handoff" as const, id: "autre-bot" },
+      };
+      const sites = outsideContentAsks({ candidate, ...transmis })?.reason;
+      expect(sites).toContain("docs.exemple.net");
+      const outcome = await decideAction({ ...base, candidate, ...transmis });
+      expect(outcome.reason).toBe(
+        `${MESSAGERIE_ENVOI_RAISON} ${phrase} ${sites}`,
+      );
+    });
+
     test("toutes les adresses écrites par la personne : les sites suivent la raison, comme avant", async () => {
       const candidate = envoi({ to: [BOB], body });
       const outcome = await decideAction({ ...base, candidate, messages });
