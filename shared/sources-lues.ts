@@ -215,3 +215,48 @@ export function sourcesLuesDuFil(
   }
   return lues;
 }
+
+/** Un message d'un fil AG-UI, réduit à ce que lisent les mentions. */
+type MessageDuFil = {
+  role: string;
+  content?: unknown;
+  toolCallId?: string | undefined;
+  toolCalls?: readonly { id: string; function: { name: string } }[] | undefined;
+};
+
+/** Le texte d'un résultat, décodé s'il arrive en chaîne JSON, comme le fil le garde. */
+export function decodeUneFois(texte: string): string {
+  const net = texte.trim();
+  if (!net.startsWith('"')) return texte;
+  try {
+    const lu: unknown = JSON.parse(net);
+    return typeof lu === "string" ? lu : texte;
+  } catch {
+    return texte;
+  }
+}
+
+/**
+ * Les appels d'outil d'un fil de messages, chacun avec le résultat décodé que porte le message d'outil
+ * du même identifiant, s'il en a un : ce que lisent {@link sourcesLuesDuFil} et `textesLusDuFil`.
+ */
+export function appelsDuFil(
+  messages: Iterable<MessageDuFil>,
+): { nom: string; resultat?: string }[] {
+  const tous = [...messages];
+  const resultats = new Map<string, string>();
+  for (const { role, content, toolCallId } of tous)
+    if (role === "tool" && toolCallId && typeof content === "string")
+      resultats.set(toolCallId, decodeUneFois(content));
+  return tous.flatMap(({ role, toolCalls }) =>
+    role === "assistant"
+      ? (toolCalls ?? []).map((appel) => {
+          const resultat = resultats.get(appel.id);
+          return {
+            nom: appel.function.name,
+            ...(resultat === undefined ? {} : { resultat }),
+          };
+        })
+      : [],
+  );
+}

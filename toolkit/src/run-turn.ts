@@ -63,6 +63,8 @@ import { chaineDesProps, propsAvecChaine } from "@openbot/shared/chaine";
 import { NOT_SHOWN } from "@openbot/shared/component-markers";
 import { PERSON_TIME_ZONE_PROP } from "@openbot/shared/person-time-zone";
 import { frameFiring } from "@openbot/shared/routine-firing";
+import { textesCites } from "@openbot/shared/textes-cites";
+import type { TexteLu } from "@openbot/shared/textes-lus";
 import { AppelsEnCoursMiddleware } from "./appels-en-cours";
 import type { ApprovalContinuation } from "./continuation";
 import {
@@ -153,7 +155,18 @@ export type TurnRunner = (input: {
    * les siens. Une reprise garde celui de son instantané.
    */
   timeZone?: string;
-}) => Promise<{ replyText: string; components?: DrawnComponent[] }>;
+}) => Promise<TurnReply>;
+
+/** What a completed turn hands back. */
+export type TurnReply = {
+  replyText: string;
+  components?: DrawnComponent[];
+  /**
+   * Escouade (#1787) : les versions de Légifrance que ce fil a lues ou vérifiées et que la réponse
+   * cite (`textesCites`), pour une conversation de groupe, dont l'écran n'a aucun résultat d'outil.
+   */
+  textes?: TexteLu[];
+};
 
 /** A display component the Bot drew in a turn and the server allowed, with the props it drew. */
 export type DrawnComponent = { name: string; args: Record<string, unknown> };
@@ -649,7 +662,7 @@ async function takeLease(input: {
  */
 export type TurnOutcome =
   /** The Bot answered. */
-  | { kind: "completed"; replyText: string; components: DrawnComponent[] }
+  | ({ kind: "completed"; components: DrawnComponent[] } & TurnReply)
   /** The run itself failed: a RUN_ERROR, a broken stream, a cancellation, or a stop that never landed. */
   | { kind: "failed"; error: unknown }
   /** The thread's lock was lost partway through, so whatever the turn said is not an answer. */
@@ -688,6 +701,11 @@ export type TurnEvidence = {
   coupee?: string;
   /** The messages this run added to the agent. */
   added: Message[];
+  /**
+   * Escouade (#1787) : tout le fil à la fin du tour, ce que ce tour a ajouté compris : une réponse peut
+   * citer un article lu à un tour précédent, ou avant la validation qui l'a arrêtée.
+   */
+  fil?: Message[];
   /** What was streamed, for when nothing was added. */
   chunks: string[];
   pendingInterrupts: AbstractAgent["pendingInterrupts"];
@@ -751,10 +769,12 @@ export function settle(evidence: TurnEvidence): TurnOutcome {
     };
   if (evidence.pendingInterrupts.length > 0) return { kind: "interrupted" };
   if (replyText.length === 0) return { kind: "empty" };
+  const textes = textesCites(evidence.fil ?? evidence.added, replyText);
   return {
     kind: "completed",
     replyText,
     components: drawnComponents(evidence.added, evidence.componentNames),
+    ...(textes.length > 0 ? { textes } : {}),
   };
 }
 
@@ -833,7 +853,7 @@ async function conclude(
   outcome: TurnOutcome,
   stopped: Promise<unknown> | undefined,
   turnTimeoutMs: number,
-): Promise<{ replyText: string; components?: DrawnComponent[] }> {
+): Promise<TurnReply> {
   switch (outcome.kind) {
     case "failed":
       throw outcome.error;
@@ -856,9 +876,13 @@ async function conclude(
     case "empty":
       throw new EmptyTurnError();
     case "completed":
-      return outcome.components.length > 0
-        ? { replyText: outcome.replyText, components: outcome.components }
-        : { replyText: outcome.replyText };
+      return {
+        replyText: outcome.replyText,
+        ...(outcome.components.length > 0
+          ? { components: outcome.components }
+          : {}),
+        ...(outcome.textes ? { textes: outcome.textes } : {}),
+      };
   }
 }
 
@@ -1452,6 +1476,7 @@ export function createTurnRunner(options: {
       ...(waiting ? { waiting } : {}),
       ...(coupee ? { coupee } : {}),
       added: agent.messages.filter((message) => !before.has(message.id)),
+      fil: agent.messages,
       chunks,
       pendingInterrupts: agent.pendingInterrupts,
       componentNames: components?.names ?? new Set(),
