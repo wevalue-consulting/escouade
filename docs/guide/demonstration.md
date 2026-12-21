@@ -32,8 +32,8 @@ une démonstration.
   ouvertes** n'est pas proposée dans **Administration → Applications**, lisez le journal du
   serveur au démarrage : un nom mal écrit y est dit (`public-sources-unknown`, #1577).
 - **L'application ajoutée et accordée** : **Administration → Applications**, ajout de **Données
-  ouvertes** (sans adresse ni clé), puis, sur la page de l'application, **Donner des outils…** et
-  l'**Assistant général**
+  ouvertes** (sans adresse ni clé), puis, sur la page de l'application, **Donner des outils…** :
+  choisissez l'**Assistant général**, cochez les outils, puis **Donner**
   ([Ouvrir les données ouvertes de l'État](administrateurs.md#ouvrir-les-données-ouvertes-de-létat)).
   Le paquet n'accorde aucun outil : sans ce geste, l'Assistant général consulte Veille ou
   Documentation, ou dit quelle application manque, et le deuxième temps ne montre plus ce qu'il doit.
@@ -120,12 +120,13 @@ qui part, ce sont les mots de la recherche, jamais votre nom. »
 **Ce qui doit s'afficher.**
 
 - **Le fil de son travail**, sous le message. La première ligne dit qu'il a lu une compétence et
-  utilisé des outils (#1538) : il a lu de lui-même la méthode **Citer une donnée publique**, sans que
-  personne tape `/`. D'autres lignes suivent, une par étape, mêlées de « Raisonnement » et de courtes
-  phrases : une douzaine à la répétition du 21 décembre 2026. Dépliée, une ligne montre **A lu une
-  compétence**, puis chaque appel : en général `search_datasets`, `get_dataset`, `describe_table`,
-  puis `query_table` ou `count_table`. Ne dépliez pas « Raisonnement » : c'est le texte brut du
-  modèle, souvent en anglais.
+  utilisé des outils (#1538) ; dépliée, elle montre **A lu une compétence** : il a lu de lui-même la
+  méthode **Citer une donnée publique**, sans que personne tape `/`. D'autres lignes suivent, une par
+  étape, mêlées de « Raisonnement » et de courtes phrases : une douzaine à la répétition du 21 décembre
+  2026. Dépliées, elles montrent ses appels, en français : en général **Rechercher des jeux de
+  données**, **Lire la fiche d'un jeu de données**, **Décrire un tableau**, puis **Lire un tableau** ou
+  **Compter dans un tableau**. Ne dépliez pas « Raisonnement » : c'est le texte brut du modèle, souvent
+  en anglais.
 - **Aucune carte de validation.**
 - **La réponse** donne le chiffre, puis la référence que l'application a écrite, recopiée : une
   ligne « Source : « Titre du jeu », Producteur, Licence, mis à jour le … — lien ». Si la donnée a
@@ -164,6 +165,9 @@ Visez moins d'une minute de réponse.
   ni un chiffre, et la réponse ne cite aucune source : c'est voulu (#1560). Ce n'est pas une absence
   de donnée. Passez au troisième temps et ouvrez une issue avec l'outil en cause, que la ligne
   dépliée du fil nomme.
+- **La réponse se termine par « Cette exécution s'est arrêtée avant que je puisse le faire »** : il a
+  employé toutes les étapes d'un tour, souvent à chercher ses outils (#1815). Si le chiffre et la ligne
+  « Source : » sont là, la réponse est complète : continuez.
 - **Plus d'une minute trente** : laissez-le finir en commentant le fil de son travail, puis notez la
   durée dans le rejeu.
 
