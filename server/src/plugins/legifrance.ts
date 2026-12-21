@@ -1529,6 +1529,13 @@ function notaEnClair({ cible }: Demande): string {
     : " Légifrance y attache un nota, qui peut en limiter la vigueur : lire l'article avant de garder la référence.";
 }
 
+/**
+ * Ce que `check_references` dit d'un code, sur sa ligne : écrit une seule fois en fin de résultat, un modèle
+ * a encore rendu le code « sans nota signalé » (essai du 21 décembre 2026, #1794).
+ */
+const NOTA_NON_LU =
+  " Cet outil ne lit pas le nota d'un code : celui-ci peut en avoir un.";
+
 function absenceEnClair(absence: Absente): string {
   switch (absence.absente) {
     case "introuvable":
@@ -1693,7 +1700,6 @@ async function executerVerification(
     const registre: string[] = [];
     let dernierRefus: RefusLegifrance | undefined;
     let panneAvant = false;
-    let notaNonLu = false;
     for (const [rang, demande] of demandes.entries()) {
       let resolution: Resolution;
       try {
@@ -1732,10 +1738,9 @@ async function executerVerification(
         registre.push(`${reference} (${resolution.absente})`);
         continue;
       }
-      const { fiche, autreVersion } = resolution;
-      notaNonLu ||= resolution.notaNonLu === true;
+      const { fiche, autreVersion, notaNonLu } = resolution;
       lignes.push(
-        `${debut}${fiche.reference} : ${resultatEnClair(fiche)}, au ${enFrancais(fiche.dateDemandee)}. ${versionEnClair(fiche)}${autreVersion ? ` L'identifiant demandé est celui d'une autre version (${autreVersion}).` : ""}${fiche.nota ? notaEnClair(demande) : ""} <${fiche.lien}>`,
+        `${debut}${fiche.reference} : ${resultatEnClair(fiche)}, au ${enFrancais(fiche.dateDemandee)}. ${versionEnClair(fiche)}${autreVersion ? ` L'identifiant demandé est celui d'une autre version (${autreVersion}).` : ""}${fiche.nota ? notaEnClair(demande) : ""}${notaNonLu ? NOTA_NON_LU : ""} <${fiche.lien}>`,
       );
       textes.push({ lecture: "verifie", ...fiche });
       registre.push(`${fiche.reference} (${fiche.version})`);
@@ -1747,7 +1752,7 @@ async function executerVerification(
       [
         ...lignes,
         "",
-        `Vérifié sur Légifrance (DILA) le ${enFrancais(jourDeParis())}, sans lire le texte des articles${notaNonLu ? ", ni le nota d'un code" : ""}.`,
+        `Vérifié sur Légifrance (DILA) le ${enFrancais(jourDeParis())}, sans lire le texte des articles.`,
       ].join("\n"),
       textes,
       { references: registre },

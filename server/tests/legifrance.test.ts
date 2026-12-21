@@ -2104,23 +2104,26 @@ describe("ce que rend check_references (« Terminé quand » 4)", () => {
     });
   });
 
-  test("le nota d'un code, que rien ne lit, est dit non lu ; sans code, rien n'en est dit (#1794)", async () => {
-    const FIN = "sans lire le texte des articles";
-    for (const code of [{ code: "Code civil" }, { text_id: CODE_CIVIL }]) {
-      const { text } = await verifier(
-        { article_id: "LEGIARTI000032042379" },
-        code,
-        { text_nature: "loi", text_number: "78-17" },
-      );
-      expect(text).toContain(`${FIN}, ni le nota d'un code.\n`);
-    }
-    const { text } = await verifier(
+  test("le nota d'un code, que rien ne lit, est dit non lu sur sa ligne, et sur elle seule (#1794)", async () => {
+    const resultat = await verifier(
+      { code: "Code civil" },
+      { text_id: CODE_CIVIL },
       { code: "Code civil", article: "1382" },
       { text_nature: "loi", text_number: "78-17" },
       { code: "Code inventé" },
     );
-    expect(text).toContain(`${FIN}.\n`);
-    expect(text).not.toContain("nota");
+    const lignes = resultat.text.split("\n").slice(0, 5);
+    for (const ligne of lignes.slice(0, 2)) {
+      expect(ligne).toContain("Code civil : en vigueur, ");
+      expect(ligne).toContain(
+        " Cet outil ne lit pas le nota d'un code : celui-ci peut en avoir un. <https:",
+      );
+    }
+    expect(lignes.slice(2).join()).not.toContain("nota");
+    // Le contrat ne dit rien d'un code : son lecteur sait que le nota y manque (`TexteLu.nota`).
+    expect(structure(resultat).map((texte) => "nota" in texte)).toEqual(
+      Array.from({ length: 4 }, () => false),
+    );
   });
 
   test("le nota d'un texte du Journal officiel est signalé, par son identifiant comme par son numéro (#1790)", async () => {

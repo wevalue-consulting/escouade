@@ -547,11 +547,11 @@ const MUTANTS: Mutant[] = [
     suites: [UNIT],
   },
   {
-    name: "un nota est dit non lu sans qu'aucun code soit demandé",
+    name: "le nota d'un article ou d'une loi est dit non lu comme celui d'un code",
     group: "rendu",
     file: OUTILS,
-    from: "      notaNonLu ||= resolution.notaNonLu === true;\n",
-    to: "      notaNonLu = true;\n",
+    from: "${notaNonLu ? NOTA_NON_LU : ",
+    to: "${true ? NOTA_NON_LU : ",
     suites: [UNIT],
   },
   {
