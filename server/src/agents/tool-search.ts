@@ -251,6 +251,16 @@ export function appToolsInOrder(
     ]),
   );
   const scoreOf = (tool: GrantedTool) => score.get(tool) ?? 0;
+  // Escouade (#1815) : un mot traduit ne nomme une application que si tout son nom est dit. « agenda »
+  // nomme l'agenda ; « données » ne nomme pas Données ouvertes, « données ouvertes » si.
+  const spoken = new Set(words(text));
+  const isNamed = (app: string) => {
+    const parts = words(app);
+    return (
+      parts.some((word) => said.has(word)) ||
+      (parts.length > 0 && parts.every((word) => spoken.has(word)))
+    );
+  };
   const actsOn = new Map(
     candidates.map((tool) => [
       tool,
@@ -279,7 +289,7 @@ export function appToolsInOrder(
     const rest = matched.filter((tool) => !asked.includes(tool));
     return {
       position,
-      named: words(app).some((word) => said.has(word)),
+      named: isNamed(app),
       top: Math.max(0, ...matched.map(scoreOf)),
       front: [
         ...asked,
@@ -412,6 +422,8 @@ const VIDES: ReadonlySet<string> = new Set(split(MOTS_VIDES));
  *
  * Escouade (#1815) : le mot anglais d'un mot français compte comme dit. « envoyer un courriel » se
  * cherche comme « send email », et le verbe demandé reste celui de la demande ({@link appToolsInOrder}).
+ * Le mot français, lui, compte alors pour moitié : assez pour un outil nommé en français, pas assez pour
+ * que « données », qui est dans le nom de Données ouvertes, passe devant l'application demandée.
  * Les mots d'`EVERYDAY` ne s'ajoutent qu'à ce qui est écrit, jamais à une traduction : « file » y veut
  * dire créer (« file a ticket »), ce que « fichier » ne dit pas.
  */
@@ -419,7 +431,9 @@ function askedWords(text: string): Map<string, number> {
   const said = split(
     text.normalize("NFC").replace(/(^|\s)#(?=[\p{L}\p{N}])/gu, "$1channel "),
   ).filter((word) => !VIDES.has(word));
-  const weight = new Map(said.map((word) => [withoutAccents(word), 1]));
+  const weight = new Map(
+    said.map((word) => [withoutAccents(word), FRANCAIS.has(word) ? 0.5 : 1]),
+  );
   for (const word of said) {
     const meant = FRANCAIS.get(word)?.[0];
     if (meant) weight.set(meant, 1);

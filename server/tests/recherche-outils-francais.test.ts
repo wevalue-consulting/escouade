@@ -6,12 +6,9 @@ import { z } from "zod";
 import { MOTS_FRANCAIS, MOTS_VIDES } from "../src/agents/mots-francais";
 import {
   appToolsInOrder,
-  planToolSearch,
   rankTools,
   SEARCH_TOOLS,
-  searchToolsTool,
   TOOL_SEARCH_FLOOR,
-  toolsForStep,
 } from "../src/agents/tool-search";
 import * as agenda from "../src/plugins/caldav";
 import * as donneesOuvertes from "../src/plugins/donnees-ouvertes";
@@ -42,10 +39,10 @@ const APPLICATIONS = {
   "lasuite-docs": docs,
   "lasuite-drive": fichiers,
   messagerie,
-  caldav: agenda,
+  agenda,
   grist,
   legifrance,
-  microsoft,
+  "microsoft-365": microsoft,
 };
 type Application = keyof typeof APPLICATIONS;
 
@@ -69,6 +66,16 @@ const outilsDe = async (id: Application): Promise<GrantedTool[]> =>
   }));
 
 const refs = (outils: readonly GrantedTool[]) => outils.map(({ ref }) => ref);
+
+/** Les applications d'une instance, tenues ensemble : une messagerie et un agenda, pas deux. */
+const toutes = async (): Promise<GrantedTool[]> =>
+  (
+    await Promise.all(
+      (Object.keys(APPLICATIONS) as Application[])
+        .filter((id) => id !== "microsoft-365")
+        .map(outilsDe),
+    )
+  ).flat();
 
 describe("les outils réels de Données ouvertes", () => {
   test.each([
@@ -102,10 +109,10 @@ describe("toutes les applications tenues ensemble", () => {
     ["préparer un brouillon de réponse", "messagerie/create_draft"],
     ["lire une pièce jointe", "messagerie/read_attachment"],
     ["déplacer un message", "messagerie/move_mail"],
-    ["trouver un créneau libre", "caldav/find_free_slots"],
-    ["inviter des collègues à une réunion", "caldav/create_invitation"],
-    ["ajouter un rappel dans l'agenda", "caldav/create_reminder"],
-    ["lister les agendas", "caldav/list_calendars"],
+    ["trouver un créneau libre", "agenda/find_free_slots"],
+    ["inviter des collègues à une réunion", "agenda/create_invitation"],
+    ["ajouter un rappel dans l'agenda", "agenda/create_reminder"],
+    ["lister les agendas", "agenda/list_calendars"],
     ["lister les documents Grist", "grist/list_documents"],
     ["lire les enregistrements d'une table", "grist/read_records"],
     ["ajouter une ligne dans un tableau Grist", "grist/add_records"],
@@ -114,15 +121,53 @@ describe("toutes les applications tenues ensemble", () => {
     ["chercher un arrêté ou un décret", "legifrance/search_texts"],
     ["vérifier les visas d'une délibération", "legifrance/check_references"],
   ])("« %s » rend %s en premier", async (demande, attendu) => {
-    const outils = (
-      await Promise.all(
-        (Object.keys(APPLICATIONS) as Application[])
-          // Une instance branche une messagerie et un agenda, pas deux.
-          .filter((id) => id !== "microsoft")
-          .map(outilsDe),
-      )
-    ).flat();
-    expect(refs(rankTools(demande, outils))[0]).toBe(attendu);
+    expect(refs(rankTools(demande, await toutes()))[0]).toBe(attendu);
+  });
+});
+
+describe("« données » n'est pas Données ouvertes", () => {
+  test.each([
+    "consulter les données du classeur Grist",
+    "exporter les données de mon classeur Grist",
+    "récupérer les données du document Grist",
+  ])("« %s » rend l'outil qui lit une table Grist", async (demande) => {
+    // Dans les six premiers : le rang où la recherche le rendait avant de lire le français.
+    expect(refs(rankTools(demande, await toutes(), 6))).toContain(
+      "grist/read_records",
+    );
+  });
+
+  // Un collègue IA distant qui tient plus d'outils que sa limite reçoit les premiers de cette liste.
+  test("un collègue distant garde la place de l'autre application demandée", async () => {
+    const tenus = [
+      ...(await outilsDe("donnees-ouvertes")),
+      ...(await outilsDe("messagerie")),
+    ];
+    const offerts = refs(
+      appToolsInOrder(
+        "envoie les données du projet par courriel à Paul",
+        tenus,
+      ).slice(0, 8),
+    );
+    expect(offerts[0]).toBe("messagerie/send_mail");
+    expect(
+      offerts.filter((ref) => ref.startsWith("messagerie/")).length,
+    ).toBeGreaterThanOrEqual(4);
+  });
+
+  test("dite en entier, ou d'un seul mot, une application reste nommée", async () => {
+    const enTete = async (demande: string, combien: number) =>
+      new Set(
+        refs(appToolsInOrder(demande, await toutes()).slice(0, combien)).map(
+          (ref) => ref.split("/")[0],
+        ),
+      );
+    expect(
+      await enTete("Cherche dans les données ouvertes les écoles", 10),
+    ).toEqual(new Set(["donnees-ouvertes"]));
+    expect(await enTete("Ajoute un rappel dans mon agenda", 5)).toEqual(
+      new Set(["agenda"]),
+    );
   });
 });
 
@@ -157,6 +202,18 @@ describe("les accents", () => {
     );
   });
 
+  test("un outil nommé en français reste trouvé par ses propres mots", async () => {
+    const siens = [
+      outil("rechercher_dossier", "Recherche un dossier du parapheur."),
+      outil("lire_courrier", "Lit un courrier."),
+    ];
+    const tenus = [...(await toutes()), ...siens];
+    expect(refs(rankTools("rechercher un dossier", tenus))[0]).toBe(
+      "rechercher_dossier",
+    );
+    expect(refs(rankTools("lire un courrier", tenus))[0]).toBe("lire_courrier");
+  });
+
   test("ni dans la description d'un outil, ni avec une ligature", () => {
     const lit = outil("a", "Suit les œuvres du musée.");
     expect(refs(rankTools("oeuvre", [morceaux, lit]))).toEqual(["a"]);
@@ -183,6 +240,12 @@ describe("une demande en français", () => {
       true,
     );
     expect(rankTools("dans le un des et de la pour", outils)).toEqual([]);
+  });
+
+  test("« agenda » trouve aussi un calendrier dont l'application ne porte pas ce nom", async () => {
+    expect(
+      refs(rankTools("voir mon agenda", await outilsDe("microsoft-365")))[0],
+    ).toBe("microsoft-365/list_events");
   });
 
   test("un mot trouve aussi l'outil qui dit la même chose autrement : un classeur Grist est un document", async () => {
@@ -267,87 +330,53 @@ describe("une demande en anglais ne change pas", () => {
   });
 });
 
-describe("un outil non accordé", () => {
-  test("n'est ni trouvé, ni nommé, ni envoyé à l'étape suivante", async () => {
-    const tous = await outilsDe("donnees-ouvertes");
-    const accordes = tous.filter(({ ref }) => !ref.endsWith("/count_table"));
-    const propres = Array.from({ length: TOOL_SEARCH_FLOOR }, (_, rang) => ({
-      name: `propre_${rang}`,
-      ref: `openbot/propre_${rang}`,
-      description: "",
-      parameters: z.object({}),
-      execute: async () => "ok",
-    }));
-    const enAttente = planToolSearch([...propres, ...accordes]);
-    expect([...enAttente].sort()).toEqual(
-      accordes.map(({ name }) => name).sort(),
-    );
-    const reponse = String(
-      await searchToolsTool(accordes).execute({
-        query: "compter les lignes d'un tableau",
-        limit: 20,
-      }),
-    );
-    expect(reponse).toStartWith("Tools found:");
-    expect(reponse.split("\n")[0]).not.toContain("count_table");
-    const envoyes = toolsForStep(
-      // Le runtime n'enregistre que les outils accordés ; ici le retiré y est aussi, exprès.
-      [...propres, ...tous]
-        .filter(
-          ({ name }) =>
-            enAttente.has(name) || propres.some((un) => un.name === name),
-        )
-        .map(({ name }) => ({
-          type: "function" as const,
-          name,
-          inputSchema: { type: "object" as const },
-        })),
-      [
-        {
-          role: "tool",
-          content: [
-            {
-              type: "tool-result",
-              toolCallId: "1",
-              toolName: SEARCH_TOOLS,
-              output: { type: "text", value: reponse },
-            },
-          ],
-        },
-      ],
-      enAttente,
-    )?.map(({ name }) => name);
-    expect(envoyes).toContain(toolNameFor("donnees-ouvertes/query_table"));
-    expect(envoyes).not.toContain(toolNameFor("donnees-ouvertes/count_table"));
-  });
-});
-
 describe("l'Assistant général du paquet par défaut, au-delà de 50 outils", () => {
   const modele = modeleInjecte();
   beforeAll(() => modele.ouvrir());
   afterAll(() => modele.fermer());
 
-  test("une seule recherche en français met les dix outils de Données ouvertes devant lui dès l'étape suivante", async () => {
-    const DEMANDE = "Combien y a-t-il d'écoles en Bretagne ?";
+  /** Les outils d'applications envoyés à chaque étape du tour, d'après les requêtes que le modèle a reçues. */
+  const etapes = (requetes: readonly string[]): string[][] =>
+    requetes
+      .map((corps) => JSON.parse(corps))
+      .filter(({ tools }) => tools)
+      .map(({ tools }: { tools: { function: { name: string } }[] }) =>
+        tools
+          .map((outil) => outil.function.name)
+          .filter((nom) => nom.startsWith("mcp__")),
+      );
+
+  /** Un tour où le modèle cherche `recherche`, appelle `ensuite` s'il y en a un, puis répond. */
+  const tour = async (options: {
+    demande: string;
+    recherche: string;
+    accordes: (outil: string) => boolean;
+    ensuite?: string;
+  }) => {
+    modele.llm.clearFixtures();
+    modele.requetes.length = 0;
+    const appel = (name: string, args: Record<string, unknown>) => ({
+      toolCalls: [{ name, arguments: args }],
+    });
     modele.llm.on(
-      { toolResultContains: "Tools found:" },
+      { turnIndex: 0 },
+      appel(SEARCH_TOOLS, { query: options.recherche, limit: 10 }),
+    );
+    if (options.ensuite)
+      modele.llm.on({ turnIndex: 1 }, appel(options.ensuite, {}));
+    modele.llm.on(
+      { turnIndex: options.ensuite ? 2 : 1 },
       { content: "Réponse." },
     );
-    modele.llm.onMessage(/écoles en Bretagne/, {
-      toolCalls: [
-        {
-          name: SEARCH_TOOLS,
-          arguments: {
-            query: "rechercher un jeu de données ouvert",
-            limit: 10,
-          },
-        },
-      ],
-    });
+    const appeles: string[] = [];
     const donnees: ApplicationAccordee = {
       serveur: "donnees-ouvertes",
-      lister: donneesOuvertes.listTools,
-      appeler: async () => {
+      lister: async () =>
+        (await donneesOuvertes.listTools()).filter(({ name }) =>
+          options.accordes(name),
+        ),
+      appeler: async (outil) => {
+        appeles.push(outil);
         throw new Error("aucun appel attendu");
       },
     };
@@ -366,22 +395,39 @@ describe("l'Assistant général du paquet par défaut, au-delà de 50 outils", (
       collegue: await collegueDuPaquet("general-assistant"),
       modele: { provider: "openai", defaultModel: "gpt-5.5" },
       cle: "cle-de-test",
-      messages: [{ id: "u1", role: "user", content: DEMANDE }],
+      messages: [{ id: "u1", role: "user", content: options.demande }],
       applications: [donnees, autre],
     });
     expect(reponse).toBe("Réponse.");
-    const etapes = modele.requetes
-      .map((corps) => JSON.parse(corps))
-      .filter(({ tools }) => tools)
-      .map(({ tools }: { tools: { function: { name: string } }[] }) =>
-        tools
-          .map((outil) => outil.function.name)
-          .filter((nom) => nom.startsWith("mcp__")),
-      );
-    expect(etapes).toHaveLength(2);
-    expect(etapes[0]).toEqual([]);
-    expect(etapes[1]?.sort()).toEqual(
+    return { appeles, envoyes: etapes(modele.requetes) };
+  };
+
+  test("une seule recherche en français met les dix outils de Données ouvertes devant lui dès l'étape suivante", async () => {
+    const { envoyes } = await tour({
+      demande: "Combien y a-t-il d'écoles en Bretagne ?",
+      recherche: "rechercher un jeu de données ouvert",
+      accordes: () => true,
+    });
+    expect(envoyes).toHaveLength(2);
+    expect(envoyes[0]).toEqual([]);
+    expect(envoyes[1]?.sort()).toEqual(
       (await outilsDe("donnees-ouvertes")).map(({ name }) => name).sort(),
     );
+  });
+
+  test("un outil non accordé n'est ni trouvé, ni envoyé, ni exécuté si le modèle l'appelle quand même", async () => {
+    const RETIRE = "count_table";
+    const nom = toolNameFor(`donnees-ouvertes/${RETIRE}`);
+    const { appeles, envoyes } = await tour({
+      demande: "Combien y a-t-il d'écoles en Bretagne ?",
+      recherche: "compter les lignes d'un tableau",
+      accordes: (outil) => outil !== RETIRE,
+      ensuite: nom,
+    });
+    expect(envoyes).toHaveLength(3);
+    // La recherche a bien rendu des outils, et pas celui qu'elle rend en premier quand il est accordé.
+    expect(envoyes[1]).toContain(toolNameFor("donnees-ouvertes/query_table"));
+    for (const etape of envoyes) expect(etape).not.toContain(nom);
+    expect(appeles).toEqual([]);
   });
 });

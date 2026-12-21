@@ -18,7 +18,8 @@
  *
  * AVEC SES ACCENTS, ET JAMAIS UN MOT ANGLAIS DES OUTILS À GAUCHE. Une recherche en anglais doit rendre ce
  * qu'elle rendait : « résumé » veut dire résumer, « resume » veut dire reprendre. Un test confronte ces
- * mots au vocabulaire anglais des outils.
+ * mots au vocabulaire anglais des outils. Quelques-uns restent anglais hors de ce vocabulaire (« agenda »,
+ * « dossier ») : une recherche en anglais qui les contient peut changer d'ordre.
  */
 export const MOTS_FRANCAIS: readonly (readonly [
   francais: string,
@@ -30,7 +31,10 @@ export const MOTS_FRANCAIS: readonly (readonly [
     "search find",
   ],
   ["lister liste listez énumérer", "list"],
-  ["voir afficher affiche montrer montre consulter consulte", "show list get"],
+  [
+    "voir afficher affiche montrer montre consulter consulte",
+    "show list get read",
+  ],
   ["lire lis lisez relire lecture ouvrir ouvre ouvrez", "read get"],
   ["compter comptez comptage nombre combien", "count"],
   ["décrire décris", "describe"],
@@ -40,7 +44,7 @@ export const MOTS_FRANCAIS: readonly (readonly [
   ["modifier modifie modification corriger changer actualiser", "update edit"],
   ["supprimer supprime suppression effacer", "delete remove"],
   ["envoyer envoie envoyez envoi transmettre expédier", "send"],
-  ["répondre réponds réponse", "reply draft"],
+  ["répondre réponds", "reply draft"],
   ["déplacer déplace déplacement classer ranger archiver", "move"],
   ["enregistrer télécharger téléchargement", "save download"],
   ["déposer dépose dépôt importer téléverser", "upload"],
@@ -53,6 +57,7 @@ export const MOTS_FRANCAIS: readonly (readonly [
   ["partager partage", "share"],
   // Ce sur quoi on le fait.
   ["courriel courrier", "email mail message"],
+  ["réponse", "message reply draft"],
   ["brouillon", "draft"],
   ["jointe", "attachment"],
   ["réception", "inbox mail message"],
@@ -65,7 +70,7 @@ export const MOTS_FRANCAIS: readonly (readonly [
   ["réunion rendez événement évènement", "event meeting calendar"],
   ["créneau créneaux disponibilité disponible libre", "slot free"],
   ["rappel", "reminder"],
-  ["donnée", "data dataset"],
+  ["donnée", "data dataset record"],
   ["jeu jeux", "dataset"],
   ["tableau tableaux onglet", "table spreadsheet"],
   ["classeur tableur", "spreadsheet document file"],
