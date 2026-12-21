@@ -13,7 +13,9 @@ import { stylesheet } from "./compile-app-styles";
  * - Une adresse ou un identifiant sans espace n'élargit ni la conversation, ni sa colonne au-delà du cadre.
  * - La dernière colonne et la dernière ligne s'atteignent en faisant défiler le tableau, au clavier et à la
  *   molette, et une ombre dit qu'il y a une suite.
- * - La mention d'un lien (#1787) tient dans sa cellule ; le plein écran et l'export CSV ne changent pas.
+ * - Un clic dans une case ne prend pas le focus : Échap ferme encore le plein écran.
+ * - La mention d'un lien (#1787) tient dans sa cellule, et le nom d'un document lié s'y lit en entier.
+ * - L'export CSV garde le texte du modèle.
  *
  * La réponse est simulée (`tableau-reponse.fixture.tsx`) : les vrais composants du sujet, du groupe et de la
  * page d'un collègue IA, pas l'application servie. Dans le job « navigateur réel (app) » de la CI, et ici :
@@ -36,6 +38,9 @@ const VUES = ["sujet", "groupe", "collegue"] as const;
 const ECHEANCES = 0;
 const PIECES = 1;
 const VISAS = 2;
+const DOCUMENTS = 3;
+/** Quarante-cinq lignes : il défile aussi en plein écran. */
+const LONG = 4;
 /** La marque d'ordre des octets que Streamdown met en tête du fichier, pour qu'Excel lise les accents. */
 const MARQUE = "\uFEFF";
 
@@ -103,7 +108,8 @@ async function style(page: Page) {
   const feuille = feuilles.get(cle) ?? stylesheet(classes);
   feuilles.set(cle, feuille);
   await page.addStyleTag({ content: await feuille });
-  // Les tableaux se mesurent dans la police de l'app : un bureau et la CI rendent les mêmes largeurs.
+  // Dans un sujet et dans un groupe, les tableaux se mesurent dans la police de l'app. Sur la page d'un
+  // collègue IA, la feuille du SDK met celle du système : les largeurs y dépendent de la machine.
   const polices = await page.evaluate(async () => {
     const chargees = await document.fonts.load("14px 'DM Sans'");
     await document.fonts.ready;
@@ -402,6 +408,32 @@ describe.skipIf(!asked)("les tableaux d'une réponse", () => {
           expect((await enVue(cadre)).colonne).toBe(true);
         }, 60_000);
 
+        test("un clic dans une case laisse le focus au fil, et le tableau reste un arrêt de tabulation", async () => {
+          const cadre = cadreDe(page, ECHEANCES);
+          await page.evaluate(() => {
+            if (document.activeElement instanceof HTMLElement)
+              document.activeElement.blur();
+          });
+          await cadre.locator("td").first().click();
+          // Une carte de décision n'écoute les chiffres que si le fil ou la page a le focus.
+          expect(
+            await cadre.evaluate(
+              (element) =>
+                document.activeElement === document.body ||
+                (document.activeElement !== element &&
+                  document.activeElement?.contains(element) === true),
+            ),
+          ).toBe(true);
+          await page.waitForFunction(
+            (numero) =>
+              document
+                .querySelectorAll("table")
+                [numero]?.parentElement?.getAttribute("tabindex") === "0",
+            ECHEANCES,
+            { timeout: 5000 },
+          );
+        }, 60_000);
+
         test("la mention d'un lien tient dans sa cellule, mots entiers", async () => {
           const cadre = cadreDe(page, VISAS);
           const mentions = await cadre.evaluate((element) =>
@@ -446,6 +478,36 @@ describe.skipIf(!asked)("les tableaux d'une réponse", () => {
           ]);
           await cadre.scrollIntoViewIfNeeded();
           await photo(cadre, `${vue}-${ecran}-mention`);
+        }, 60_000);
+
+        test("le nom d'un document lié se lit en entier dans sa case", async () => {
+          const cadre = cadreDe(page, DOCUMENTS);
+          await cadre.scrollIntoViewIfNeeded();
+          await photo(cadre, `${vue}-${ecran}-document`);
+          const noms = await cadre.evaluate((element) =>
+            [...element.querySelectorAll("td a")].map((lien) => {
+              const nom = lien.querySelector("span");
+              const cellule = lien.closest("td")?.getBoundingClientRect();
+              if (!nom || !cellule) throw new Error("pastille sans nom");
+              return {
+                nom: nom.textContent,
+                cache: nom.scrollWidth - nom.clientWidth,
+                dedans: lien.getBoundingClientRect().right <= cellule.right,
+              };
+            }),
+          );
+          expect(noms).toEqual([
+            {
+              nom: "Compte rendu du conseil municipal du 21 décembre 2026",
+              cache: 0,
+              dedans: true,
+            },
+            {
+              nom: "Compte rendu du conseil municipal du 14 novembre 2026",
+              cache: 0,
+              dedans: true,
+            },
+          ]);
         }, 60_000);
       });
 
@@ -537,6 +599,31 @@ describe.skipIf(!asked)("les tableaux d'une réponse", () => {
         await page.mouse.wheel(2000, 0);
         expect(await auBout(cadre, "droite")).toBe(true);
         expect((await enVue(cadre)).colonne).toBe(true);
+        await page.keyboard.press("Escape");
+        await dialogue.waitFor({ state: "detached", timeout: 4000 });
+      } finally {
+        await page.close();
+      }
+    }
+  }, 60_000);
+
+  test("en plein écran, Échap ferme encore un long tableau après un clic dans une case", async () => {
+    for (const ecran of ["bureau", "telephone"] as const) {
+      const page = await ouvrir("sujet", ecran);
+      try {
+        await cadreDe(page, LONG)
+          .locator("xpath=..")
+          .getByTitle("Afficher en plein écran")
+          .click();
+        const dialogue = page.getByRole("dialog", {
+          name: "Afficher en plein écran",
+        });
+        await dialogue.waitFor({ timeout: 4000 });
+        await style(page);
+        const cadre = dialogue.locator("table").locator("xpath=..");
+        // Il défile, donc il est un arrêt de tabulation : le clic ne doit pas lui donner le focus.
+        expect((await enVue(cadre)).ligne).toBe(false);
+        await dialogue.locator("td").nth(1).click();
         await page.keyboard.press("Escape");
         await dialogue.waitFor({ state: "detached", timeout: 4000 });
       } finally {

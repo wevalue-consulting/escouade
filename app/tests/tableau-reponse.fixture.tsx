@@ -48,6 +48,11 @@ const VERIFIE: TexteLu = {
 const EMPREINTE =
   "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
 const ADRESSE = `https://depot.mairie.test/telecharger?jeton=${EMPREINTE}${EMPREINTE}`;
+/** Deux documents liés dont seule la fin du nom dit lequel est lequel. */
+const COMPTES_RENDUS = [
+  "Compte rendu du conseil municipal du 21 décembre 2026",
+  "Compte rendu du conseil municipal du 14 novembre 2026",
+];
 
 const REPONSE = `Voici les échéances relevées dans la transcription.
 
@@ -66,7 +71,16 @@ Le dépôt, hors d'un tableau : ${ADRESSE} et son empreinte ${EMPREINTE}.
 | Visa | Référence | Objet | Suite |
 |---|---|---|---|
 | Premier | [article L2121-7](${LU.lien}) | Convocation du conseil municipal par le maire de la commune | Transmettre au secrétariat général avant la prochaine séance |
-| Second | [R123-11](${VERIFIE.lien}) | Composition du dossier | Relire |`;
+| Second | [R123-11](${VERIFIE.lien}) | Composition du dossier | Relire |
+
+| Séance | Compte rendu | Objet | Suite |
+|---|---|---|---|
+| Décembre | [${COMPTES_RENDUS[0]}](https://docs.google.com/document/d/decembre) | Convocation du conseil municipal par le maire de la commune | Transmettre au secrétariat général avant la prochaine séance |
+| Novembre | [${COMPTES_RENDUS[1]}](https://docs.google.com/document/d/novembre) | Composition du dossier | Relire |
+
+| Numéro | Décision |
+|---|---|
+${Array.from({ length: 45 }, (_, rang) => `| ${rang + 1} | Adoptée |`).join("\n")}`;
 
 const messages: Message[] = [
   { id: "q", role: "user", content: "Relevez les échéances dans un tableau." },

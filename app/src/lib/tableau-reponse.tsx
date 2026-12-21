@@ -47,6 +47,10 @@ function nomDuTableau(tableau: HTMLTableElement): string {
  * boutons compris, et n'exporte pas celui du plein écran. L'en-tête, lui, se remplace seul : il garde
  * ici la classe et l'attribut de Streamdown (2.6.0), et règle le cadre qui le contient. Aucun nœud
  * n'est ajouté : « Copier le tableau » et « Télécharger le tableau » relèvent le texte des cellules.
+ *
+ * UN CLIC N'Y MET PAS LE FOCUS, pas plus que dans un cadre que Chrome rend focalisable lui-même. Sinon,
+ * après un clic dans une case, Échap ne fermait plus le plein écran (Streamdown arrête les frappes parties
+ * de l'intérieur) et les chiffres ne choisissaient plus dans une carte de décision (`decision-card.tsx`).
  */
 export function EnTeteDeTableau({
   node: _node,
@@ -72,11 +76,23 @@ export function EnTeteDeTableau({
           cadre.removeAttribute(attribut);
     };
     mesurer();
-    if (typeof ResizeObserver === "undefined") return;
-    const observateur = new ResizeObserver(mesurer);
-    observateur.observe(cadre);
-    observateur.observe(tableau);
-    return () => observateur.disconnect();
+    // Le navigateur donne le focus juste après `mousedown` : l'arrêt s'efface le temps de ce clic.
+    const auClic = () => {
+      if (document.activeElement === cadre) return;
+      cadre.removeAttribute("tabindex");
+      setTimeout(mesurer);
+    };
+    cadre.addEventListener("mousedown", auClic);
+    const observateur =
+      typeof ResizeObserver === "undefined"
+        ? undefined
+        : new ResizeObserver(mesurer);
+    observateur?.observe(cadre);
+    observateur?.observe(tableau);
+    return () => {
+      cadre.removeEventListener("mousedown", auClic);
+      observateur?.disconnect();
+    };
   }, []);
   return (
     <thead
