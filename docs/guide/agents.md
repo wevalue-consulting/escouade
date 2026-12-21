@@ -766,7 +766,8 @@ aucun service extérieur. Le collègue IA le reçoit en Markdown :
   page », chacun précédé de « En-tête : » ou « Pied de page : ». Un même en-tête repris d'une section
   à l'autre n'est écrit qu'une fois. Ils portent souvent la référence du dossier, le service émetteur
   ou une mention de financement : le collègue IA les lit maintenant, et ne répond plus « aucune
-  référence » quand elle n'est que là. Leurs modifications suivies sont dites comme celles du texte.
+  référence » quand elle n'est que là. Leurs modifications suivies sont dites comme celles du texte ;
+  leur texte masqué n'est pas lu, et se compte avec celui du texte.
   Dans un document Word, ceux de première page et des pages paires sont lus aussi, même si le
   document ne les affiche pas ; dans un document OpenDocument, un en-tête que la page ne montre pas
   n'est pas lu. Un numéro de page y est celui de la dernière mise à jour du champ. Un en-tête annoncé

@@ -1723,7 +1723,8 @@ const MARGIN_LABEL = { header: "En-tête :", footer: "Pied de page :" } as const
 /**
  * Escouade (#1767) : les en-têtes, puis les pieds de page, sous leur titre, chaque texte distinct une
  * fois : un même en-tête répété d'une section à l'autre (première page, pages paires, sections) ne
- * s'écrit qu'une fois. Un en-tête vide n'écrit rien. Une partie annoncée qu'on n'a pas pu lire se dit.
+ * s'écrit qu'une fois. Un en-tête vide n'écrit rien ; s'il est tout masqué, son texte masqué se compte
+ * avec celui du corps. Une partie annoncée qu'on n'a pas pu lire se dit.
  */
 function writeMargins(
   margins: readonly Margin[],
@@ -1740,13 +1741,19 @@ function writeMargins(
   for (const kind of ["header", "footer"] as const) {
     for (const margin of margins) {
       if (margin.kind !== kind) continue;
+      const dry = new Annexes();
       const text = margin
-        .render(new Annexes(), true)
+        .render(dry, true)
         .map((block) => block.text)
         .join("\n\n");
       const key = `${kind}\n${text}`;
-      if (text.trim() === "" || seen.has(key)) continue;
+      if (seen.has(key)) continue;
       seen.add(key);
+      // Un en-tête tout masqué n'écrit rien, mais son texte masqué se compte, comme celui du corps.
+      if (text.trim() === "") {
+        annexes.hidden += dry.hidden;
+        continue;
+      }
       title();
       writer.add({ text: MARGIN_LABEL[kind], list: false });
       for (const block of margin.render(annexes, false)) writer.add(block);

@@ -1831,6 +1831,8 @@ describe("les en-têtes et pieds de page", () => {
         "Service des finances",
         "Pied de page :",
         "Page 1",
+        // Le pied de page tout masqué n'écrit rien, mais son texte masqué se compte.
+        "[Ce document contient 1 passage en texte masqué, qui n'a pas été lu.]",
       ].join("\n\n"),
     );
   });
