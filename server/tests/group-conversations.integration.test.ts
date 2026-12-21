@@ -1,7 +1,8 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
-import type { TurnRunner } from "@openbot/toolkit/run-turn";
+import type { TexteLu } from "@openbot/shared/textes-lus";
+import type { TurnReply, TurnRunner } from "@openbot/toolkit/run-turn";
 import { and, eq, inArray, like, sql } from "drizzle-orm";
 import { createAgentProfileStore } from "../src/agents/profile-store";
 import type { AgentActor } from "../src/agents/profile-types";
@@ -96,7 +97,9 @@ async function bot(owner: AgentActor, name: string) {
 function service(options: {
   replies: Record<
     string,
-    (input: Parameters<TurnRunner>[0]) => string | Promise<string>
+    (
+      input: Parameters<TurnRunner>[0],
+    ) => string | TurnReply | Promise<string | TurnReply>
   >;
   declaredServices?: string[];
   maxDepth?: number;
@@ -146,7 +149,8 @@ function service(options: {
       calls.push(input);
       const reply = options.replies[input.agentId];
       if (!reply) throw new Error(`unexpected Bot ${input.agentId}`);
-      return { replyText: await reply(input) };
+      const said = await reply(input);
+      return typeof said === "string" ? { replyText: said } : said;
     },
     caps: { maxDepth: options.maxDepth ?? 1, maxPerRun: 2 },
     mayAddress: async () => options.granted ?? true,
@@ -1146,6 +1150,156 @@ describe("group conversations in PostgreSQL", () => {
       status: "completed",
       text: "From your notes: the launch slipped.",
     });
+  });
+  /*
+   * Escouade (#1787, spec 25 §3) : l'écran d'un groupe n'a aucun résultat d'outil. Le serveur joint à
+   * une réponse les versions de Légifrance qu'elle cite, et seulement quand elle est montrée : elles
+   * disent ce qu'elle contient, et une réponse retenue ne se dit à personne avant l'accord.
+   */
+  test("Escouade (#1787) : les versions de Légifrance d'une réponse arrivent avec elle, jamais avant ni sans elle", async () => {
+    const LU: TexteLu = {
+      lecture: "lu",
+      lien: "https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006390091",
+      reference:
+        "article L2121-7 du code général des collectivités territoriales",
+      base: "LEGI",
+      cid: "LEGIARTI000006390088",
+      version: "LEGIARTI000006390091",
+      debut: "2020-01-01",
+      resultat: "en-vigueur",
+      dateDemandee: "2026-12-21",
+      luLe: "2026-12-21",
+    };
+    const owner = await person();
+    const teammate = await person();
+    const ada = await bot(owner, "Ada");
+    const grace = await bot(owner, "Grace");
+    let decision: "pending" | "approved" | "denied" = "pending";
+    let demande = 0;
+    const privateShare = createPrivateShareCheck({
+      approvals: {
+        open: async () =>
+          ({
+            id: `${prefix}-textes-${demande}`,
+            status: decision,
+            decision:
+              decision === "approved"
+                ? "allow_once"
+                : decision === "denied"
+                  ? "deny"
+                  : null,
+            result:
+              decision === "approved"
+                ? { content: PRIVATE_SHARE_SEND_AGAIN }
+                : null,
+            action: {},
+          }) as never,
+        list: async () => [],
+        useOnce: async () => "claimed",
+        rules: async () => [],
+      },
+    });
+    const reponse = `Selon [l'article](${LU.lien}).`;
+    let joue = "";
+    let vueEnCours: unknown;
+    let channelId = "";
+    const { conversations } = service({
+      replies: {
+        [ada]: async (input) => {
+          if (joue === "rien") return "Rien à citer.";
+          if (joue === "validation")
+            throw new HeadlessToolSuspension("Waiting for your approval.", {
+              kind: "approval",
+              approvalId: `${prefix}-textes-validation`,
+            });
+          input.onText?.(reponse);
+          await readUntil(
+            async () =>
+              (await conversations.list(owner.id, channelId)).messages.at(-1)
+                ?.text ?? "",
+            (vu) => vu === reponse,
+          );
+          vueEnCours = (
+            await conversations.list(owner.id, channelId)
+          ).messages.at(-1);
+          return { replyText: reponse, textes: [LU] };
+        },
+      },
+      privateShare,
+    });
+    const channel = await conversations.create(owner.id, {
+      agentIds: [ada, grace],
+    });
+    channelId = channel.id;
+    const envoyer = async (id: string, text: string) => {
+      joue = id;
+      await conversations.send(owner.id, channel.id, {
+        id: `${prefix}-${id}`,
+        text,
+        agentId: ada,
+      });
+      await drain(conversations);
+    };
+    const derniere = async (lecteur = owner) =>
+      (await conversations.list(lecteur.id, channel.id)).messages.at(-1);
+
+    // Seule dans son groupe : pendant la réponse, son texte sans versions ; à la fin, les deux.
+    await envoyer("cite", "Cite l'article.");
+    expect(vueEnCours).toMatchObject({ status: "running", text: reponse });
+    expect(vueEnCours).not.toHaveProperty("textes");
+    expect(await derniere()).toMatchObject({
+      status: "completed",
+      text: reponse,
+      textes: [LU],
+    });
+    await envoyer("rien", "Réponds sans source.");
+    expect(await derniere()).toMatchObject({ text: "Rien à citer." });
+    expect(await derniere()).not.toHaveProperty("textes");
+
+    // Une validation arrête le tour : ses lectures arrivent avec la réponse de la reprise.
+    await envoyer("validation", "Fais-le après validation.");
+    expect(await derniere()).toMatchObject({ status: "waiting" });
+    await conversations.continueWaiting(
+      `${prefix}-textes-validation`,
+      async () => ({ replyText: reponse, textes: [LU] }),
+    );
+    expect(await derniere()).toMatchObject({
+      status: "completed",
+      textes: [LU],
+    });
+
+    // À plusieurs, la réponse attend l'accord de son propriétaire : ni son texte ni ce qu'elle cite.
+    const [row] = await database
+      .select({ email: users.email })
+      .from(users)
+      .where(eq(users.id, teammate.id));
+    await conversations.addMember(owner.id, channel.id, { email: row?.email });
+    for (const accord of ["denied", "approved"] as const) {
+      demande += 1;
+      decision = "pending";
+      await envoyer(`partage-${accord}`, "Cite l'article pour tous.");
+      const retenue = await derniere(teammate);
+      expect(retenue).toMatchObject({ status: "waiting", text: "" });
+      expect(JSON.stringify(retenue)).not.toContain("legifrance");
+      decision = accord;
+      await conversations.continueWaiting(
+        `${prefix}-textes-${demande}`,
+        async () => {
+          throw new Error("a held reply is shown, not re-run");
+        },
+      );
+      const apres = await derniere(teammate);
+      if (accord === "approved")
+        expect(apres).toMatchObject({
+          status: "completed",
+          text: reponse,
+          textes: [LU],
+        });
+      else {
+        expect(apres).toMatchObject({ status: "failed" });
+        expect(JSON.stringify(apres)).not.toContain("legifrance");
+      }
+    }
   });
   /*
    * Escouade (#458) : l'« Autoriser une fois » de cette réponse a déjà servi (`useOnce` rend « same »,

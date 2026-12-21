@@ -5621,6 +5621,13 @@ Ce qu'il faut savoir :
   le plafond. Si la place
   manque pour un nouvel essai, le collègue IA lit le refus du plafond, pas la panne. Un quota atteint
   chez PISTE, lui, n'est jamais réessayé.
+- **La mention à côté d'un lien** (#1787). Escouade écrit « Lu à la source », « Référence vérifiée » ou
+  « Non vérifié » à côté de chaque lien vers Légifrance d'une réponse, même quand l'application n'est
+  pas branchée : tout lien est alors « Non vérifié ». Elle compare l'adresse à la partie structurée des
+  résultats de `get_article` et de `check_references`, jamais au texte d'un contenu ; rien ne part. Dans
+  un sujet, le calcul se fait dans le navigateur. Dans une conversation de groupe, le serveur garde avec
+  chaque réponse les versions qu'elle cite, et ses membres ne reçoivent que celles-là, une fois la
+  réponse montrée. Le guide des agents dit comment la lire.
 - **Le registre** garde l'outil, les références lues ou vérifiées, le nombre de résultats d'une
   recherche, ou le code du refus (`plafond`, `quota`, `cles-refusees`, `indisponible`…). Jamais les
   mots d'une recherche, une valeur refusée ni le texte rendu.

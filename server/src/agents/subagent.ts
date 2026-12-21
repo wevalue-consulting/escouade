@@ -43,7 +43,9 @@ import {
   SHOW_APP_ACCESS_TOOL,
 } from "@openbot/shared/connect-prompt";
 import {
+  appelsDuFil,
   avecLigneDesSources,
+  decodeUneFois,
   type SourceLue,
   sourcesLuesDuFil,
 } from "@openbot/shared/sources-lues";
@@ -203,21 +205,7 @@ function stepsIn(messages: readonly Message[]): number {
  * résultat peut arriver encodé une fois de plus en chaîne JSON, comme le fil le garde.
  */
 export function sourcesDuConsulte(messages: readonly Message[]): SourceLue[] {
-  const resultats = new Map<string, string>();
-  for (const message of messages)
-    if (message.role === "tool" && typeof message.content === "string")
-      resultats.set(message.toolCallId, decodeUneFois(message.content));
-  const appels: { nom: string; resultat?: string }[] = [];
-  for (const message of messages)
-    if (message.role === "assistant")
-      for (const appel of message.toolCalls ?? []) {
-        const resultat = resultats.get(appel.id);
-        appels.push({
-          nom: appel.function.name,
-          ...(resultat === undefined ? {} : { resultat }),
-        });
-      }
-  return [...sourcesLuesDuFil(appels).values()];
+  return [...sourcesLuesDuFil(appelsDuFil(messages)).values()];
 }
 
 /**
@@ -253,18 +241,6 @@ export function connexionsDuConsulte(
     parApplication.set(carte.serverId, { ...carte, agentId: collegue });
   }
   return [...parApplication.values()];
-}
-
-/** Le texte d'un résultat, décodé s'il arrive en chaîne JSON (`asText` de l'écran). */
-function decodeUneFois(texte: string): string {
-  const net = texte.trim();
-  if (!net.startsWith('"')) return texte;
-  try {
-    const lu: unknown = JSON.parse(net);
-    return typeof lu === "string" ? lu : texte;
-  } catch {
-    return texte;
-  }
 }
 
 /** What it had said before it stopped, which is its own account of why. */

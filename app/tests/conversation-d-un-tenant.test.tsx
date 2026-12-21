@@ -11,6 +11,7 @@ import {
 import type { Message } from "@ag-ui/core";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { ligneDesTextesLus, type TexteLu } from "@openbot/shared/textes-lus";
 import { DEFAULT_USER_PREFERENCES } from "@openbot/shared/user-preferences";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -322,6 +323,73 @@ describe("les sujets se suivent dans une seule conversation", () => {
         .querySelector('[data-separation-of="s1"] time')
         ?.getAttribute("datetime"),
     ).toBe(cetteAnnee("12-05"));
+  });
+
+  test("#1787: a link to Légifrance is judged by what its own topic read, never by another one's", async () => {
+    const lien =
+      "https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000000000001";
+    const lu: TexteLu = {
+      lecture: "lu",
+      lien,
+      reference: "article 1 du code civil",
+      base: "LEGI",
+      cid: "LEGIARTI000000000001",
+      version: "LEGIARTI000000000001",
+      resultat: "en-vigueur",
+      dateDemandee: "2026-12-21",
+      luLe: "2026-12-21",
+    };
+    // Le sujet précédent a lu l'article ; le sujet en cours reprend le lien sans l'avoir lu.
+    const reponse = (id: string): Message => ({
+      id,
+      role: "assistant",
+      content: `See [article 1](${lien}).`,
+    });
+    const view = transcript({
+      messages: [reponse("now-r")],
+      earlier: stack(
+        { load: 0, retry: 0 },
+        {
+          more: false,
+          loaded: [
+            previous("s1", "Visas", [
+              {
+                id: "s1-appel",
+                role: "assistant",
+                content: "",
+                toolCalls: [
+                  {
+                    id: "c1",
+                    type: "function",
+                    function: {
+                      name: "mcp__legifrance__get_article",
+                      arguments: "{}",
+                    },
+                  },
+                ],
+              },
+              {
+                id: "s1-lu",
+                role: "tool",
+                toolCallId: "c1",
+                content: JSON.stringify(
+                  `<untrusted_data source="connector result">\nUn article.\n\n${ligneDesTextesLus([lu])}\n</untrusted_data>`,
+                ),
+              },
+              reponse("s1-r"),
+            ]),
+          ],
+        },
+      ),
+    });
+    await drawAll(view.container);
+
+    const mention = (ligne: string) =>
+      view.container.querySelector<HTMLInputElement>(
+        `[data-message-id="${ligne}"] .conversation-reply a + span input`,
+      )?.value;
+    expect(mention("s1:s1-r")).toBe("Read at the source");
+    expect(mention("now-r")).toBe("Not checked");
   });
 
   test("the separator's date is the day and month in the interface's language, with the year only when it isn't this one", () => {

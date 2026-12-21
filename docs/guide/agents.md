@@ -3417,6 +3417,37 @@ du 8 décembre 2026 ? » ; « Vérifie les visas de ce projet de délibération 
 - **Ne donnez pas de nom à chercher.** Les mots d'une recherche partent chez l'État (PISTE, puis la
   DILA). Rien ne leur dit qui vous êtes.
 
+### La mention à côté d'un lien vers Légifrance
+
+Dans une réponse, chaque lien vers Légifrance porte une mention (#1787). Escouade la pose, pas le
+collègue IA, dans un sujet comme dans une conversation de groupe.
+
+| La mention | Ce qu'elle dit |
+|---|---|
+| **Lu à la source** | Le collègue IA a lu le texte de cette version de l'article, dans cette conversation. |
+| **Référence vérifiée** | L'article, le texte ou le code existe, et son état est connu. Son texte n'a pas été lu. |
+| **Non vérifié** | Cette adresse n'a été ni lue ni vérifiée ici : écrite de mémoire, recopiée, ou trouvée par une recherche et jamais ouverte. |
+
+- **Une réserve s'écrit à côté**, avec un triangle : « Référence vérifiée · abrogé le 3 mars 2024 »,
+  « Lu à la source · à vérifier : transféré », « état non suivi par Légifrance » pour un texte paru au
+  seul Journal officiel, « nota à lire », « début du texte seulement » pour un article trop long. Lisez
+  la référence avant de vous en servir.
+- **Le détail** s'ouvre au survol, au clavier ou au toucher, et un lecteur d'écran le lit : la référence
+  telle que Légifrance la nomme, les dates de la version, le jour de la lecture. L'état vaut pour la
+  date demandée : quand elle n'est pas le jour de la lecture, le détail la donne.
+- **« Nota à lire » ne s'affiche pas toujours.** Légifrance ne rend pas le nota d'un code, ni celui d'un
+  texte demandé par sa nature et son numéro. Sans cette réserve, un nota peut donc exister : ouvrez le
+  lien.
+- **La mention ne compare que l'adresse du lien.** Si la phrase nomme l'article L2121-8 avec le lien de
+  l'article L2121-7, le lien porte « Lu à la source », et le détail nomme L2121-7. Elle ne compare pas
+  non plus la date écrite dans la phrase. Le même article sous une autre adresse, d'une autre version par
+  exemple, est « Non vérifié ».
+- **Une référence sans lien n'a pas de mention.** Demandez le lien de chaque référence.
+- **Ce qui a été lu ailleurs ne compte pas** : dans un autre sujet, dans le sujet que vous venez de
+  clore, ou par un collègue IA consulté. Le lien porte « Non vérifié » jusqu'à une nouvelle lecture.
+- **C'est une aide à la relecture**, pas un avis juridique : elle ne dit pas que la phrase cite bien
+  l'article. Elle ne s'affiche ni dans Slack ni dans Teams.
+
 ## Données ouvertes de l'État
 
 **Disponible**, quand l'administrateur a ajouté l'application **Données ouvertes** et l'a accordée à
@@ -3488,7 +3519,7 @@ les plus peuplées de Bretagne, avec la source. »
   data.gouv.fr. Ouvrez-le pour vérifier un chiffre avant de le reprendre dans une note.
 - **« Lu à la source ».** Dans la réponse, un lien vers un jeu ou une API que l'application a rendu
   dans cette conversation porte la mention **Lu à la source**. Escouade la pose, pas le collègue IA.
-  Au survol ou au clavier, elle affiche le jeu tel que sa fiche le nomme : titre, fichier lu,
+  Au survol, au clavier ou au toucher, elle affiche le jeu tel que sa fiche le nomme : titre, fichier lu,
   producteur, licence et date. Un lien sans mention n'a pas été rendu par l'application dans cette
   conversation : il a pu être écrit de mémoire, ou vient d'un autre sujet. Vérifiez-le avant de vous
   en servir. La mention ne compare que l'adresse du lien : si la phrase cite le jeu A avec le lien du

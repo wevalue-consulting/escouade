@@ -168,9 +168,11 @@ import {
 } from "@/lib/plugins/tool-result";
 import { useResultVisibility } from "@/lib/product-telemetry";
 import {
+  type Lectures,
   replyMarkdownComponents,
   SourcesLuesContext,
   sourcesDesAppels,
+  sourcesDesMessages,
 } from "@/lib/sources-lues";
 import { readTeamBotConsent } from "@/lib/team-bots";
 import { cn } from "@/lib/utils";
@@ -3053,6 +3055,8 @@ const earlierItems = new WeakMap<
     runs: ReadonlySet<string>;
     /** Escouade (#1456) : les lignes qui disent « collègue IA », chaque sujet compté à part. */
     reperes: ReadonlySet<string>;
+    /** Escouade (#1787) : ce que les applications ont rendu dans ce sujet, pour la mention des liens. */
+    lues: Lectures;
   }
 >();
 /**
@@ -3075,6 +3079,7 @@ function earlierItemsOf(messages: readonly Message[]) {
       reperes: reperesCollegueIA(
         lignesDuTeteATete(items, runs, COLLEGUE_DU_SUJET),
       ).ids,
+      lues: sourcesDesMessages(messages),
     };
     earlierItems.set(messages, cached);
   }
@@ -3113,6 +3118,7 @@ function earlierRowsOf(subjects: readonly SujetPrecedent[]): EarlierRow[] {
  */
 const EarlierItem = memo(function EarlierItem({
   item,
+  lues,
   speaks,
   saysColleague,
   speakerName,
@@ -3120,6 +3126,8 @@ const EarlierItem = memo(function EarlierItem({
   commandLabels,
 }: {
   item: TranscriptItem;
+  /** Escouade (#1787) : ce que ce sujet a lu : ses liens ne se lisent pas d'après le sujet en cours. */
+  lues: Lectures;
   /** Le collègue IA prend la parole sur cette ligne : sa tête et son nom au-dessus. */
   speaks: boolean;
   /**
@@ -3146,13 +3154,15 @@ const EarlierItem = memo(function EarlierItem({
       return (
         <>
           {header}
-          <TranscriptMessage
-            answererSaysColleague={saysColleague}
-            commandLabels={commandLabels}
-            messageId={item.id}
-            role={item.role}
-            text={item.text}
-          />
+          <SourcesLuesContext.Provider value={lues}>
+            <TranscriptMessage
+              answererSaysColleague={saysColleague}
+              commandLabels={commandLabels}
+              messageId={item.id}
+              role={item.role}
+              text={item.text}
+            />
+          </SourcesLuesContext.Provider>
         </>
       );
     case "attachments":
@@ -3192,7 +3202,7 @@ const EarlierItem = memo(function EarlierItem({
 
 /**
  * Ce que les lignes et les réponses du fil lisent de tout le fil : les dossiers nommés par ses étapes,
- * et (#874) les sources que l'application « Données ouvertes » y a rendues.
+ * et (#874, #1787) ce que « Données ouvertes » et « Légifrance » y ont rendu.
  */
 function ContextesDuFil({
   folders,
@@ -3200,7 +3210,7 @@ function ContextesDuFil({
   children,
 }: {
   folders: FolderNames;
-  lues: ReturnType<typeof sourcesDesAppels>;
+  lues: Lectures;
   children: React.ReactNode;
 }) {
   return (
@@ -3283,14 +3293,14 @@ export function ChatTranscript({
     foldersRef.current = { key: namedKey, names: named };
   const folders = foldersRef.current.names;
   /*
-   * #874 : ce que l'application « Données ouvertes » a rendu dans ce fil, pour la mention « Lu à la
-   * source » des réponses. La même carte tant que les sources sont les mêmes, pour la raison des
+   * #874, #1787 : ce que « Données ouvertes » et « Légifrance » ont rendu dans ce fil, pour la mention
+   * des liens d'une réponse. La même carte tant que les sources sont les mêmes, pour la raison des
    * dossiers ci-dessus.
    */
-  const sourcesRef = useRef<{
-    key: string;
-    lues: ReturnType<typeof sourcesDesAppels>;
-  }>({ key: "", lues: new Map() });
+  const sourcesRef = useRef<{ key: string; lues: Lectures }>({
+    key: "",
+    lues: new Map(),
+  });
   const lues = sourcesDesAppels(
     visible.flatMap((item) =>
       item.kind === "tool"
@@ -3956,6 +3966,7 @@ export function ChatTranscript({
         <EarlierItem
           commandLabels={commandLabels}
           item={row.item}
+          lues={earlierItemsOf(row.subject.messages).lues}
           saysColleague={earlierItemsOf(row.subject.messages).reperes.has(
             row.item.id,
           )}

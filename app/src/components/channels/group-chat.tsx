@@ -1,4 +1,5 @@
 import { de } from "@openbot/shared/elision";
+import { textesDesReponses } from "@openbot/shared/textes-cites";
 import {
   type UseQueryResult,
   useMutation,
@@ -6,7 +7,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Streamdown } from "streamdown";
 import {
   QuestionNotice,
@@ -42,13 +43,16 @@ import {
 } from "@/lib/groups";
 import { t } from "@/lib/i18n";
 import {
-  markdownComponents,
   markdownPlugins,
   markdownRehypePlugins,
   markdownTranslations,
   replyRemarkPlugins,
 } from "@/lib/markdown";
 import { newId } from "@/lib/new-id";
+import {
+  replyMarkdownComponents,
+  SourcesLuesContext,
+} from "@/lib/sources-lues";
 import { Composer, toAgentOptions } from "./composer";
 import {
   groupServiceLabel,
@@ -103,6 +107,13 @@ export function GroupChat({
   const bots = group.data?.bots ?? [];
   const names = new Map(bots.map((bot) => [bot.id, bot.name]));
   const messages = group.data?.messages ?? [];
+  // Escouade (#1787) : ce que les collègues IA de ce groupe ont lu sur Légifrance, pour la mention des
+  // liens de toutes ses réponses.
+  const messagesLus = group.data?.messages;
+  const lues = useMemo(
+    () => textesDesReponses(messagesLus?.map(({ textes }) => textes) ?? []),
+    [messagesLus],
+  );
   const working = groupWorking(messages);
   // Escouade (#425) : les messages qu'aucun tour n'a encore lus, pendant qu'un collègue IA travaille.
   const queued = waitingForTurn(messages);
@@ -318,7 +329,9 @@ export function GroupChat({
   );
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {loading ? null : transcript}
+      <SourcesLuesContext.Provider value={lues}>
+        {loading ? null : transcript}
+      </SourcesLuesContext.Provider>
       {/* The same column and the same compact composer as a conversation with one Bot. */}
       {unavailable && !hasDraft ? null : (
         <div hidden={hidden} className="mx-auto w-full max-w-2xl shrink-0 pb-4">
@@ -556,7 +569,7 @@ function GroupLine({
             <BubbleContent className="w-full">
               <Streamdown
                 className="conversation-reply"
-                components={markdownComponents}
+                components={replyMarkdownComponents}
                 // #1674 : le Markdown inachevé ne se répare que pendant l'arrivée de la réponse.
                 // `isAnimating` aussi : le `memo` de Streamdown ne compare que lui, pas l'autre.
                 isAnimating={message.status === "running"}
