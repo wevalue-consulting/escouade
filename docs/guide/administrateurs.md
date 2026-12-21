@@ -5544,6 +5544,10 @@ Ce qu'il faut savoir :
   d'un article à un territoire ou à une date. Une référence dont la réponse ne se lit pas, sur laquelle
   PISTE tombe en panne, ou que le temps de l'appel (50 secondes) ne permet plus de vérifier, est dite
   « non vérifiée », sans effacer les autres. Le nom d'un code s'écrit en entier : « CGCT » n'est pas reconnu.
+  Quand Légifrance a plusieurs codes du même nom (« Code forestier », abrogé, et « Code forestier
+  (nouveau) »), celui qui vaut à la date est pris ; si deux valent à la fois, comme pour le code minier,
+  la réponse demande le titre exact. Un numéro que deux articles d'un même texte ont porté est dit
+  « à vérifier ».
   L'astérisque d'un numéro (« R*123-11 ») compte quand il distingue deux articles : sans lui, la
   référence est dite « à vérifier ». Un article dont le numéro a une autre forme (« CO 38 » du règlement
   de sécurité des établissements recevant du public, « Annexe à l'article R122-2 ») se demande par son

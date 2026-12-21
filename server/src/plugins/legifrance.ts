@@ -61,6 +61,7 @@ import {
   ecrituresDuNumero,
   lireDemande,
   NATURES,
+  sansDate,
   type TexteDemande,
 } from "./legifrance-demande";
 import {
@@ -158,8 +159,8 @@ const FONDS_DE_RECHERCHE = Object.freeze({
 /**
  * Les natures cherchées au Journal officiel : toujours envoyées. Le Journal officiel publie aussi des
  * mesures nominatives sous des natures à elles (délégations, citations, élections…), qui ne se cherchent
- * donc pas par nom. Un arrêté nominatif reste de nature `ARRETE` : la compétence demande, elle, de ne
- * mettre aucun nom dans une recherche.
+ * donc pas par nom. Un arrêté, un décret ou une décision nominatifs gardent la nature des autres : la
+ * compétence demande, elle, de ne mettre aucun nom dans une recherche.
  */
 const NATURES_DU_JOURNAL_OFFICIEL: readonly string[] = Object.freeze([
   ...Object.values(NATURES).flatMap(({ api }) => api),
@@ -393,9 +394,60 @@ async function listeDesCodes(appel: Appel): Promise<ListeDesCodes> {
   return liste;
 }
 
-function codeNomme(liste: ListeDesCodes, nom: string): Code | undefined {
+/** Un titre sans la précision qui distingue deux codes : « (ancien) », « (nouveau) », « (édition 2006) ». */
+function sansPrecision(titre: string): string {
+  return titre.replace(/\s*\([^()]*\)\s*$/, "");
+}
+
+/**
+ * Les codes qu'un nom désigne. Légifrance garde sous des titres voisins un code et celui qui l'a remplacé :
+ * « Code forestier », abrogé, et « Code forestier (nouveau) ». Les actes n'écrivent pas la précision. Un
+ * titre écrit avec elle n'en désigne qu'un.
+ */
+function codesNommes({ codes }: ListeDesCodes, nom: string): Code[] {
   const cherche = plie(nom);
-  return liste.codes.find(({ titre }) => plie(titre) === cherche);
+  const precis = codes.filter(
+    ({ titre }) =>
+      plie(titre) === cherche && plie(sansPrecision(titre)) !== cherche,
+  );
+  return precis.length > 0
+    ? precis
+    : codes.filter(({ titre }) => plie(sansPrecision(titre)) === cherche);
+}
+
+const entreGuillemets = (codes: readonly Code[]) =>
+  codes.map(({ titre }) => `« ${titre} »`).join(", ");
+
+/** Le code que ce nom désigne à cette date, et ses homonymes. */
+function codeNomme(
+  liste: ListeDesCodes,
+  nom: string,
+  date: Jour,
+): { code: Code; homonymes: Code[] } | Absente {
+  const codes = codesNommes(liste, nom);
+  const [seul, ...autres] = codes;
+  if (!seul) return { absente: "code-inconnu" };
+  if (autres.length === 0)
+    return plie(seul.titre) === plie(nom)
+      ? { code: seul, homonymes: [] }
+      : {
+          absente: "code-ambigu",
+          detail: `aucun code n'a ce titre exact, mais Légifrance a ${entreGuillemets(codes)} : redemander avec le titre exact`,
+        };
+  const choix = versionPour(codes, date);
+  if (
+    !choix ||
+    choix.position === "plusieurs" ||
+    choix.position === "sans-date"
+  )
+    return {
+      absente: "code-ambigu",
+      detail: `Légifrance a plusieurs codes de ce nom à cette date, ${entreGuillemets(codes)} : redemander avec le titre exact`,
+    };
+  return {
+    code: choix.version,
+    homonymes: codes.filter((code) => code !== choix.version),
+  };
 }
 
 // --- Les références en clair, et leurs liens --------------------------------------------------------
@@ -420,10 +472,6 @@ function referenceDArticle(numero: string | undefined, titre?: string): string {
 }
 
 /** Un identifiant daté (`LEGITEXT…_01-10-2026`) sans sa date, pour l'adresse d'une page. */
-function sansDate(id: string): string {
-  return id.replace(/_\d{2}-\d{2}-\d{4}$/, "");
-}
-
 /**
  * L'adresse permanente de ce que l'API a rendu, d'après sa base et la nature du texte, jamais d'après la
  * forme de l'identifiant. À CONFRONTER à l'œil sur le site : il refuse les requêtes automatiques.
@@ -448,16 +496,19 @@ type Trouvee = {
   autreVersion?: string;
 };
 
-type Resolution =
-  | Trouvee
-  /** Ni LEGI ni le Journal officiel n'ont l'objet. */
-  | { absente: "introuvable" }
+type Absente =
+  /** Ni LEGI ni le Journal officiel n'ont l'objet. `detail` dit où il a été cherché, s'il y a un doute. */
+  | { absente: "introuvable"; detail?: string }
   /** Plusieurs textes portent ce numéro. */
   | { absente: "ambigue" }
   /** Le texte ou l'article existe aujourd'hui, mais l'API n'en a pas de version à la date demandée. */
   | { absente: "sans-version" }
   /** Aucun code de ce nom dans la liste de Légifrance. */
-  | { absente: "code-inconnu" };
+  | { absente: "code-inconnu" }
+  /** Plusieurs codes répondent à ce nom, et la date ne les départage pas. */
+  | { absente: "code-ambigu"; detail: string };
+
+type Resolution = Trouvee | Absente;
 
 function dates({ debut, fin }: VersionDatee): Pick<TexteLu, "debut" | "fin"> {
   return {
@@ -484,6 +535,7 @@ function verdictPublie(publication: Jour | null): Verdict {
 
 /** Le texte dont un article fait partie, d'après `textTitles`, et si c'est un code. */
 function texteDeLArticle(article: Objet): {
+  cid?: string;
   titre?: string;
   deCode: boolean;
   publication: Jour | null;
@@ -494,7 +546,9 @@ function texteDeLArticle(article: Objet): {
   const retenu =
     code ?? titres.find(({ etat }) => mot(etat) !== undefined) ?? titres[0];
   const titre = mot(retenu?.titreLong) ?? mot(retenu?.titre);
+  const cid = mot(retenu?.cid, 40);
   return {
+    ...(cid ? { cid } : {}),
     ...(titre ? { titre } : {}),
     deCode: code !== undefined,
     publication:
@@ -597,6 +651,7 @@ async function articleParIdentifiant(
   if (reponse.article !== null && !estObjet(reponse.article))
     throw inattendue();
   const lu = reponse.article;
+  if (lu && lu.id !== id && lu.cid !== id) throw inattendue();
   if (lu && estDeLegi(lu)) {
     const versions = liste(lu.articleVersions)
       .filter((version) => typeof version.id === "string")
@@ -621,6 +676,7 @@ async function articleParIdentifiant(
   const rendues = listeAttendue(
     (await lireVersionsDUnArticle(appel, cid)).listArticle,
   );
+  if (rendues.some((article) => article.cid !== cid)) throw inattendue();
   const consolidees = rendues.filter(estDeLegi).map((article) => ({
     ...versionDatee(identifiantRendu(article.id), article),
     article,
@@ -632,7 +688,20 @@ async function articleParIdentifiant(
   if (!publie) return { absente: "introuvable" };
   // Une autre base (une convention collective, une circulaire) n'est pas le Journal officiel.
   if (!estDuJorf(publie)) throw inattendue();
-  return articlePublie(publie, texteDeLArticle(publie), date);
+  const texte = texteDeLArticle(publie);
+  const trouvee = articlePublie(publie, texte, date);
+  // Les articles d'une loi consolidée ont d'ordinaire dans LEGI un CID à eux : l'article publié n'y mène
+  // pas, et n'est « non consolidé » que si son texte l'est.
+  const journal = texte.cid
+    ? await publieAuJournalOfficiel(appel, texte.cid)
+    : null;
+  if (journal?.lu.hasLoda === false) return trouvee;
+  return aVerifier(
+    trouvee,
+    journal?.lu.hasLoda === true
+      ? "article tel que publié au Journal officiel ; Légifrance suit ce texte dans une version consolidée, à demander par la nature et le numéro du texte"
+      : "article tel que publié au Journal officiel ; Légifrance ne dit pas si elle consolide son texte",
+  );
 }
 
 /** Des versions d'un article, et ce qui fait douter que ce soit celui qu'on demande. */
@@ -672,12 +741,47 @@ async function versionALaDate(
 ): Promise<Trouvee | null> {
   const choix = versionPour(versions, date);
   if (!choix) return null;
-  const trouvee = articleConsolide(
-    await lireVersion(appel, choix.version.id),
-    choix.position,
-    date,
-  );
-  return doute ? aVerifier(trouvee, doute) : trouvee;
+  const lu = await lireVersion(appel, choix.version.id);
+  const trouvee = articleConsolide(lu, choix.position, date);
+  if (doute) return aVerifier(trouvee, doute);
+  // Un texte et son annexe, ou un code recodifié, donnent un même numéro à deux articles. L'API rend avec
+  // un article toutes ses versions : une candidate qui n'y est pas est celle d'un autre.
+  const siennes = new Set([
+    lu.id,
+    ...liste(lu.articleVersions).map((v) => v.id),
+  ]);
+  return versions.every(({ id }) => siennes.has(id))
+    ? trouvee
+    : aVerifier(
+        trouvee,
+        "un autre article de ce texte porte ou a porté ce numéro",
+      );
+}
+
+/**
+ * Les résultats d'une recherche de toutes les versions d'un article. Une recherche coupée est refusée :
+ * il y manquerait peut-être la version qui vaut. `totalArticleResultNumber` compte les articles quand un
+ * seul texte répond ; quand plusieurs répondent, l'API n'en rend que trois par texte et marque les autres.
+ */
+async function chercherLesVersions(
+  appel: Appel,
+  recherche: Parameters<typeof chercher>[1],
+): Promise<Objet[]> {
+  const reponse = await chercher(appel, recherche);
+  const resultats = listeAttendue(reponse.results);
+  const rendus = resultats
+    .flatMap(({ sections }) => liste(sections))
+    .flatMap(({ extracts }) => liste(extracts)).length;
+  if (
+    Number(reponse.totalArticleResultNumber) > rendus ||
+    (reponse.typePagination !== "ARTICLE" &&
+      resultats.some(({ moreArticle }) => moreArticle === true))
+  )
+    throw new RefusLegifrance(
+      "reponse-inattendue",
+      "Légifrance n'a pas rendu toutes les versions de cet article : le vérifier sur le site.",
+    );
+  return resultats;
 }
 
 async function articleDeCode(
@@ -686,7 +790,7 @@ async function articleDeCode(
   numero: string,
   date: Jour,
 ): Promise<Resolution> {
-  const reponse = await chercher(appel, {
+  const resultats = await chercherLesVersions(appel, {
     fonds: "CODE_ETAT",
     criteres: [
       {
@@ -699,7 +803,7 @@ async function articleDeCode(
     parPage: VERSIONS_PAR_PAGE,
     parArticle: true,
   });
-  const duCode = listeAttendue(reponse.results).filter(({ titles }) =>
+  const duCode = resultats.filter(({ titles }) =>
     liste(titles).some(({ cid }) => cid === code.cid),
   );
   return (
@@ -830,7 +934,7 @@ async function chercherLeTexte(
     fonds === "JORF"
       ? { facette: "NATURE", valeurs: natures }
       : { facette: "TEXT_NATURE", valeurs: natures.slice(0, 1) };
-  const reponse = await chercher(appel, {
+  const resultats = await chercherLesVersions(appel, {
     fonds,
     criteres: [
       { champ: "NUM", mode: "EXACTE", valeurs: [demande.numero] },
@@ -848,7 +952,7 @@ async function chercherLeTexte(
     parPage: VERSIONS_PAR_PAGE,
     parArticle: article !== undefined,
   });
-  return textesNommes(listeAttendue(reponse.results), demande);
+  return textesNommes(resultats, demande);
 }
 
 /** Un texte que l'API n'a qu'au Journal officiel, tel qu'une recherche ou sa consultation le nomme. */
@@ -933,7 +1037,32 @@ async function texteParNumero(
   if (publies === null) return { absente: "ambigue" };
   const publie = publies[0]?.texte;
   if (!publie) return { absente: "introuvable" };
-  return dateComparee(textePublie(publie, date), publie.titre, demande.date);
+  const trouvee = textePublie(publie, date);
+  const journal = await publieAuJournalOfficiel(appel, publie.cid);
+  return dateComparee(
+    journal
+      ? consolideAussi(trouvee, journal.lu)
+      : aVerifier(trouvee, "Légifrance ne dit pas si elle consolide ce texte"),
+    publie.titre,
+    demande.date,
+  );
+}
+
+/** Si l'API a bien rendu le texte demandé, et pas un autre. */
+function verifierLeTexte(lu: Objet, id: string): void {
+  if (![lu.id, lu.cid].some((r) => typeof r === "string" && sansDate(r) === id))
+    throw inattendue();
+}
+
+/** Le texte consolidé qui vaut à cette date, par son identifiant. */
+async function texteConsolideDe(
+  appel: Appel,
+  id: string,
+  date: Jour,
+): Promise<Objet | null> {
+  const lu = await lireTexteConsolide(appel, id, date);
+  if (lu) verifierLeTexte(lu, id);
+  return lu;
 }
 
 /** Le texte lu entier, au Journal officiel, par son identifiant. */
@@ -946,6 +1075,7 @@ async function publieAuJournalOfficiel(
 } | null> {
   const lu = await lireTexteDuJournalOfficiel(appel, id);
   if (!lu) return null;
+  verifierLeTexte(lu, id);
   const titre = mot(lu.title);
   if (!titre) throw inattendue();
   return {
@@ -1008,7 +1138,7 @@ async function texteParIdentifiant(
   const codes = await listeDesCodes(appel);
   const code = codes.codes.find((c) => c.cid === id || c.id === id);
   if (code) return leCode(code, codes.lueLe, date);
-  const lu = await lireTexteConsolide(appel, id, date);
+  const lu = await texteConsolideDe(appel, id, date);
   if (lu) {
     const titre = mot(lu.title);
     if (!titre) throw inattendue();
@@ -1059,7 +1189,7 @@ async function absentALaDate(
 ): Promise<Resolution> {
   const aujourdHui = jourDeParis();
   if (date === aujourdHui) return { absente: "introuvable" };
-  const actuel = await lireTexteConsolide(appel, id, aujourdHui);
+  const actuel = await texteConsolideDe(appel, id, aujourdHui);
   return actuel &&
     (numero === undefined ||
       articlesDuNumero(actuel, numero).retenus.length > 0)
@@ -1125,7 +1255,7 @@ async function articleDeTexte(
   const codes = await listeDesCodes(appel);
   const code = codes.codes.find((c) => c.cid === texte.id || c.id === texte.id);
   if (code) return articleDeCode(appel, code, numero, date);
-  const lu = await lireTexteConsolide(appel, texte.id, date);
+  const lu = await texteConsolideDe(appel, texte.id, date);
   const { retenus = [], ...reste } = lu ? articlesDuNumero(lu, numero) : {};
   const versions = retenus.map((article) =>
     versionDatee(identifiantRendu(article.id), article),
@@ -1134,7 +1264,7 @@ async function articleDeTexte(
     (await versionALaDate(appel, { versions, ...reste }, date)) ??
     (await articleDuJournalOfficiel(
       appel,
-      lu ? identifiantRendu(lu.cid) : texte.id,
+      sansDate(lu ? identifiantRendu(lu.cid) : texte.id),
       numero,
       date,
     )) ??
@@ -1158,11 +1288,17 @@ async function resoudre(
     case "code":
     case "article-de-code": {
       const codes = await listeDesCodes(appel);
-      const code = codeNomme(codes, cible.code);
-      if (!code) return { absente: "code-inconnu" };
-      return cible.genre === "code"
-        ? leCode(code, codes.lueLe, date)
-        : articleDeCode(appel, code, cible.numero, date);
+      const nomme = codeNomme(codes, cible.code, date);
+      if ("absente" in nomme) return nomme;
+      const { code, homonymes } = nomme;
+      if (cible.genre === "code") return leCode(code, codes.lueLe, date);
+      const article = await articleDeCode(appel, code, cible.numero, date);
+      return "absente" in article && homonymes.length > 0
+        ? {
+            absente: "introuvable",
+            detail: `cherché dans ${entreGuillemets([code])}, qui répond à ce nom à cette date ; Légifrance a aussi ${entreGuillemets(homonymes)}`,
+          }
+        : article;
     }
   }
 }
@@ -1197,8 +1333,11 @@ function demandeEnClair({ cible }: Demande): string {
       : `${NATURES[t.nature].mot} n° ${t.numero}${t.date ? ` du ${enFrancais(t.date)}` : ""}`;
   const code = (nom: string) => {
     for (const liste of codesGardes.values()) {
-      const connu = codeNomme(liste, nom);
-      if (connu) return connu.titre;
+      const [connu] = codesNommes(liste, nom);
+      if (connu)
+        return plie(connu.titre) === plie(nom)
+          ? connu.titre
+          : sansPrecision(connu.titre);
     }
     return undefined;
   };
@@ -1241,18 +1380,20 @@ function versionEnClair(fiche: Omit<TexteLu, "lecture">): string {
   return `Base ${fiche.base}, CID ${fiche.cid}, version ${fiche.version}, ${quand}${etat}.`;
 }
 
-const ABSENTES: Record<
-  Extract<Resolution, { absente: string }>["absente"],
-  string
-> = {
-  introuvable: "introuvable",
-  ambigue:
-    "à vérifier (plusieurs textes ou articles répondent à cette référence : préciser sa date, ou son identifiant)",
-  "sans-version":
-    "à vérifier (cette référence existe, mais Légifrance n'en a pas de version à cette date)",
-  "code-inconnu":
-    "introuvable (aucun code de ce nom sur Légifrance : donner son titre complet, sans abréviation)",
-};
+function absenceEnClair(absence: Absente): string {
+  switch (absence.absente) {
+    case "introuvable":
+      return absence.detail ? `introuvable (${absence.detail})` : "introuvable";
+    case "ambigue":
+      return "à vérifier (plusieurs textes ou articles répondent à cette référence : préciser sa date, ou son identifiant)";
+    case "sans-version":
+      return "à vérifier (cette référence existe, mais Légifrance n'en a pas de version à cette date)";
+    case "code-inconnu":
+      return "introuvable (aucun code de ce nom sur Légifrance : donner son titre complet, sans abréviation)";
+    case "code-ambigu":
+      return `à vérifier (${absence.detail})`;
+  }
+}
 
 function echec(
   refus: RefusLegifrance,
@@ -1321,7 +1462,7 @@ async function executerLecture(
       if (resolution.absente === "code-inconnu")
         throw new RefusLegifrance("code-inconnu");
       const reference = demandeEnClair(demande);
-      return rendu(`${reference} : ${ABSENTES[resolution.absente]}.`, [], {
+      return rendu(`${reference} : ${absenceEnClair(resolution)}.`, [], {
         references: [`${reference} (${resolution.absente})`],
       });
     }
@@ -1423,7 +1564,7 @@ async function executerVerification(
       const debut = `${rang + 1}. `;
       if ("absente" in resolution) {
         const reference = demandeEnClair(demande);
-        lignes.push(`${debut}${reference} : ${ABSENTES[resolution.absente]}.`);
+        lignes.push(`${debut}${reference} : ${absenceEnClair(resolution)}.`);
         registre.push(`${reference} (${resolution.absente})`);
         continue;
       }

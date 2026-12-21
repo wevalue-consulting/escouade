@@ -190,11 +190,11 @@ describe("la table des états, dans son ordre", () => {
     expect(au("VIGUEUR", "2030-01-01")).toEqual({ resultat: "en-vigueur" });
     expect(au("ABROGE_DIFF", "2030-01-01")).toEqual({
       resultat: "en-vigueur",
-      detail: "abrogation prévue le 1er janvier 2030",
+      detail: "cette version prend fin le 1er janvier 2030",
     });
     expect(au("ABROGE_DIFF")).toEqual({
       resultat: "en-vigueur",
-      detail: "abrogation prévue, sans date fixée",
+      detail: "cette version prendra fin, sans date fixée",
     });
     expect(au("MODIFIE", "2021-03-04")).toEqual({
       resultat: "en-vigueur",

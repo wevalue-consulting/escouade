@@ -29,7 +29,7 @@ const LU: TexteLu = {
   fin: "2030-01-01",
   etat: "ABROGE_DIFF",
   resultat: "en-vigueur",
-  detail: "abrogation prévue le 1er janvier 2030",
+  detail: "cette version prend fin le 1er janvier 2030",
   nota: true,
   dateDemandee: "2026-12-08",
   luLe: "2026-12-21",

@@ -399,6 +399,10 @@ describe("ce qui part (« Terminé quand » 3)", () => {
           chemin: "/consult/getArticleByCid",
           corps: { cid: "JORFARTI000000886461" },
         },
+        {
+          chemin: "/consult/jorf",
+          corps: { textCid: LOI_78_17 },
+        },
       ],
     ],
     [
@@ -604,6 +608,16 @@ describe("ce qui part (« Terminé quand » 3)", () => {
     ["un identifiant en minuscules", { article_id: "legiarti000032042379" }],
     ["une phrase dans article_id", { article_id: "LE DOSSIER DE MARTIN" }],
     ["un identifiant trop long", { article_id: "A".repeat(41) }],
+    ["un identifiant tronqué", { text_id: "LEGITEXT0000060686", article: "1" }],
+    [
+      "un nom dans un identifiant",
+      { text_id: "DUPONT-MARIE-NEE-LE-12-03-1980", article: "1" },
+    ],
+    [
+      "l'identifiant d'un article à la place d'un texte",
+      { text_id: "LEGIARTI000032042379", article: "1" },
+    ],
+    ["l'identifiant d'un texte seul", { article_id: CODE_CIVIL }],
     ["une phrase dans text_id", { text_id: "loi Martin", article: "1" }],
     [
       "une date qui n'existe pas",
@@ -827,7 +841,7 @@ il ne doit les admettre que si elles sont graves, précises et concordantes.
     expect(await lireAu("2026-12-21")).toMatchObject({
       version: "LEGIARTI000036261425",
       resultat: "en-vigueur",
-      detail: "abrogation prévue le 31 décembre 2027",
+      detail: "cette version prend fin le 31 décembre 2027",
     });
     expect(await lireAu("2022-01-01")).toMatchObject({
       version: "LEGIARTI000036261425",
@@ -848,7 +862,7 @@ il ne doit les admettre que si elles sont graves, précises et concordantes.
   test("l'identifiant d'une version est ramené à son article, et la réponse dit quand la version rendue est une autre", async () => {
     const autre = await lire({ article_id: "LEGIARTI000006528059" });
     expect(structure(autre)[0]).toMatchObject({
-      cid: "JORFARTI000000886461",
+      cid: "LEGIARTI000006528059",
       version: "LEGIARTI000037814600",
       resultat: "en-vigueur",
     });
@@ -863,41 +877,63 @@ il ne doit les admettre que si elles sont graves, précises et concordantes.
     expect(meme.text).not.toContain("une autre version");
   });
 
-  test("un article de loi consolidée désigné par son CID rend la version de LEGI, jamais « non consolidé »", async () => {
-    const attendue = {
-      base: "LEGI",
-      cid: "JORFARTI000000886461",
-      version: "LEGIARTI000037814600",
-      resultat: "en-vigueur",
-      lien: "https://www.legifrance.gouv.fr/loda/article_lc/LEGIARTI000037814600",
-      reference:
-        "article 1 de la loi n° 78-17 du 6 janvier 1978 relative à l'informatique, aux fichiers et aux libertés",
-    };
-    const parCid = await lire({ article_id: "JORFARTI000000886461" });
-    expect(structure(parCid)[0]).toMatchObject(attendue);
-    // Même quand l'API rend d'abord l'article publié, et mêle les deux bases.
-    const loi = ARTICLES.find(({ cid }) => cid === "JORFARTI000000886461");
-    const versionPubliee = loi?.versions[0];
-    if (!loi || !versionPubliee) throw new Error("article simulé absent");
-    const publie = articleRendu(
-      { ...loi, origine: "JORF" },
-      { ...versionPubliee, id: "JORFARTI000000886461" },
-    );
+  test("un article publié dont le texte est consolidé n'est jamais « non consolidé »", async () => {
+    // Dans LEGI, l'article a un autre CID : l'API ne rend que celui du Journal officiel.
+    const demande = { article_id: "JORFARTI000000886461" };
+    expect(structure(await lire(demande))[0]).toMatchObject({
+      base: "JORF",
+      version: "JORFARTI000000886461",
+      resultat: "a-verifier",
+      detail:
+        "article tel que publié au Journal officiel ; Légifrance suit ce texte dans une version consolidée, à demander par la nature et le numéro du texte",
+    });
+    // Le Journal officiel ne rend pas le texte : on ne sait pas s'il est consolidé.
     avecPiste(({ chemin }) =>
-      chemin === "/consult/getArticle"
-        ? json({ article: publie })
-        : chemin === "/consult/getArticleByCid"
-          ? json({
-              listArticle: [
-                publie,
-                ...loi.versions.map((version) => articleRendu(loi, version)),
-              ],
-            })
-          : undefined,
+      chemin === "/consult/jorf"
+        ? json({ message: "L'expression à valider est fausse." }, 400)
+        : undefined,
     );
-    expect(
-      structure(await lire({ article_id: "JORFARTI000000886461" }))[0],
-    ).toMatchObject(attendue);
+    expect(structure(await lire(demande))[0]).toMatchObject({
+      resultat: "a-verifier",
+      detail:
+        "article tel que publié au Journal officiel ; Légifrance ne dit pas si elle consolide son texte",
+    });
+  });
+
+  test("un CID commun à LEGI et au Journal officiel rend la version de LEGI", async () => {
+    const loi = ARTICLES.find(({ cid }) => cid === "LEGIARTI000006528059");
+    const ancienne = loi?.versions[0];
+    if (!loi || !ancienne) throw new Error("article simulé absent");
+    const partage = { ...loi, cid: "JORFARTI000000886461" };
+    const publie = articleRendu(
+      { ...partage, origine: "JORF" },
+      { ...ancienne, id: "JORFARTI000000886461" },
+    );
+    const versions = partage.versions.map((version) =>
+      articleRendu(partage, version),
+    );
+    // Que l'API rende d'abord l'article publié ou rien, et qu'elle mêle ou non les deux bases.
+    for (const [article, listArticle] of [
+      [null, versions],
+      [publie, [publie, ...versions]],
+    ]) {
+      avecPiste(({ chemin }) =>
+        chemin === "/consult/getArticle"
+          ? json({ article })
+          : chemin === "/consult/getArticleByCid"
+            ? json({ listArticle })
+            : undefined,
+      );
+      expect(
+        structure(await lire({ article_id: "JORFARTI000000886461" }))[0],
+      ).toMatchObject({
+        base: "LEGI",
+        cid: "JORFARTI000000886461",
+        version: "LEGIARTI000037814600",
+        resultat: "en-vigueur",
+        lien: "https://www.legifrance.gouv.fr/loda/article_lc/LEGIARTI000037814600",
+      });
+    }
   });
 
   test("un article du seul Journal officiel est « non consolidé », avec sa date de publication", async () => {
@@ -1081,8 +1117,238 @@ il ne doit les admettre que si elles sont graves, précises et concordantes.
       expect(structure(await demander(numero))).toEqual([]);
   });
 
+  test("deux articles d'un même texte et du même numéro ne passent jamais l'un pour l'autre", async () => {
+    // L'article 2 d'un décret, abrogé, et celui de son annexe, en vigueur.
+    const texte = {
+      cid: "JORFTEXT000000000002",
+      titre: "Décret n° 2010-1 du 4 janvier 2010 relatif à un essai",
+      nature: "DECRET",
+      publie: "2010-01-05",
+    };
+    const deux = [
+      ["LEGIARTI000000000201", "ABROGE", "2010-01-05", "2020-01-01"],
+      ["LEGIARTI000000000202", "VIGUEUR", "2010-01-05", undefined],
+    ] as const;
+    const articles = deux.map(([cid, etat, debut, fin]) => ({
+      cid,
+      num: "2",
+      origine: "LEGI" as const,
+      parent: texte,
+      versions: [{ id: cid, etat, debut, fin, texte: `<p>${cid}</p>` }],
+    }));
+    const rendus = articles.map((article) => {
+      const [version] = article.versions;
+      if (!version) throw new Error("version simulée absente");
+      return articleRendu(article, version);
+    });
+    avecPiste(({ chemin, corps }) => {
+      if (chemin === "/consult/getArticle")
+        return json({ article: rendus.find(({ id }) => id === corps.id) });
+      if (chemin === "/consult/lawDecree")
+        return json({
+          id: "LEGITEXT000000000002_05-01-2010",
+          cid: texte.cid,
+          title: texte.titre,
+          articles: rendus.slice(0, 1),
+          sections: [{ title: "Annexe", articles: rendus.slice(1) }],
+        });
+      if (chemin === "/search")
+        return json({
+          results: [
+            {
+              titles: [
+                {
+                  id: "LEGITEXT000000000002_05-01-2010",
+                  cid: texte.cid,
+                  title: texte.titre,
+                  nature: "DECRET",
+                },
+              ],
+              nature: "DECRET",
+              num: "2010-1",
+              sections: [
+                {
+                  extracts: deux.map(([id, legalStatus, debut, fin]) => ({
+                    id,
+                    num: "2",
+                    type: "articles",
+                    legalStatus,
+                    dateDebut: `${debut}T00:00:00.000+0000`,
+                    dateFin: `${fin ?? "2999-01-01"}T00:00:00.000+0000`,
+                  })),
+                },
+              ],
+            },
+          ],
+        });
+      return undefined;
+    });
+    for (const demande of [
+      { text_id: texte.cid, article: "2" },
+      { text_nature: "decret", text_number: "2010-1", article: "2" },
+    ])
+      expect(structure(await lire(demande))[0]).toMatchObject({
+        resultat: "a-verifier",
+        detail: "un autre article de ce texte porte ou a porté ce numéro",
+      });
+  });
+
+  test("un code dont Légifrance a plusieurs éditions est celui qui vaut à la date", async () => {
+    const article = "L. 211-1";
+    const lireLe = async (code: string, date?: string) =>
+      structure(
+        await verifier({ code, article, ...(date ? { date } : {}) }),
+      )[0];
+    expect(await lireLe("Code forestier")).toMatchObject({
+      reference: "article L211-1 du code forestier (nouveau)",
+      resultat: "en-vigueur",
+    });
+    expect(await lireLe("Code forestier", "2010-01-01")).toMatchObject({
+      reference: "article L211-1 du code forestier",
+      resultat: "en-vigueur",
+    });
+    expect(
+      await lireLe("code forestier (nouveau)", "2010-01-01"),
+    ).toMatchObject({
+      reference: "article L211-1 du code forestier (nouveau)",
+      resultat: "pas-en-vigueur",
+    });
+    expect(
+      structure(await verifier({ code: "Code forestier" }))[0],
+    ).toMatchObject({
+      reference: "Code forestier (nouveau)",
+      resultat: "en-vigueur",
+    });
+    // Absent du code d'aujourd'hui : la réponse dit où l'article a été cherché, et l'autre code.
+    const absent = await verifier({
+      code: "Code forestier",
+      article: "L999-1",
+    });
+    expect(structure(absent)).toEqual([]);
+    expect(absent.text).toContain(
+      "article L999-1 du code forestier : introuvable (cherché dans « Code forestier (nouveau) », qui répond à ce nom à cette date ; Légifrance a aussi « Code forestier »).",
+    );
+  });
+
+  test("un nom de code que la date ne départage pas est « à vérifier », sans rien chercher", async () => {
+    for (const [code, phrase] of [
+      [
+        "Code minier",
+        "article L100-1 du code minier : à vérifier (Légifrance a plusieurs codes de ce nom à cette date, « Code minier », « Code minier (nouveau) » : redemander avec le titre exact).",
+      ],
+      [
+        "Code rural",
+        "article L100-1 du code rural : à vérifier (aucun code n'a ce titre exact, mais Légifrance a « Code rural (ancien) » : redemander avec le titre exact).",
+      ],
+    ] as const) {
+      const demande = { code, article: "L100-1" };
+      for (const resultat of [await verifier(demande), await lire(demande)]) {
+        expect(resultat).toMatchObject({ isError: false });
+        expect(structure(resultat)).toEqual([]);
+        expect(resultat.text).toContain(phrase);
+      }
+    }
+    expect(chemins()).toEqual(["jeton", "/list/code"]);
+  });
+
+  test("l'identifiant d'une version de texte part sans sa date", async () => {
+    const [texte] = structure(
+      await verifier({ text_id: "LEGITEXT000006068624_01-10-2026" }),
+    );
+    expect(texte).toMatchObject({ cid: LOI_78_17, resultat: "en-vigueur" });
+    expect(piste.api().at(-1)?.corps.textId).toBe("LEGITEXT000006068624");
+  });
+
+  test("une réponse sur un autre objet que celui demandé n'est jamais prise", async () => {
+    const autre = {
+      id: "LEGITEXT000000000009_01-01-2020",
+      cid: "JORFTEXT000000000009",
+      title: "Un autre texte",
+      jurisState: "Vigueur",
+      dateDebutVersion: "2020-01-01",
+      dateFinVersion: "2999-01-01",
+      articles: [],
+      hasLoda: false,
+    };
+    const { article, version } = article1382();
+    const rendu = articleRendu(article, version);
+    for (const [chemin, reponse, demande] of [
+      ["/consult/lawDecree", autre, { text_id: LOI_78_17 }],
+      ["/consult/jorf", autre, { text_id: ARRETE_JO }],
+      [
+        "/consult/getArticle",
+        { article: rendu },
+        { article_id: "LEGIARTI000018532352" },
+      ],
+      [
+        "/consult/getArticleByCid",
+        { listArticle: [rendu] },
+        { article_id: "JORFARTI000055078760" },
+      ],
+    ] as const) {
+      avecPiste((requete) =>
+        requete.chemin === chemin ? json(reponse) : undefined,
+      );
+      expect(await verifier(demande)).toMatchObject({
+        isError: true,
+        identifiers: { refus: "reponse-inattendue" },
+      });
+    }
+  });
+
+  test("une recherche que l'API a coupée n'est pas lue comme complète", async () => {
+    const resultat = (moreArticle: boolean) => ({
+      titles: [{ cid: CODE_CIVIL, nature: "CODE" }],
+      nature: "CODE",
+      moreArticle,
+      sections: [
+        {
+          extracts: [
+            {
+              id: "LEGIARTI000032042379",
+              num: "1382",
+              type: "articles",
+              legalStatus: "VIGUEUR",
+              dateDebut: "2016-10-01T00:00:00.000+0000",
+              dateFin: "2999-01-01T00:00:00.000+0000",
+            },
+          ],
+        },
+      ],
+    });
+    for (const [reponse, refus] of [
+      [
+        { results: [resultat(false)], totalArticleResultNumber: 2 },
+        "reponse-inattendue",
+      ],
+      [
+        {
+          results: [resultat(true), resultat(false)],
+          totalArticleResultNumber: 0,
+          typePagination: "DEFAUT",
+        },
+        "reponse-inattendue",
+      ],
+      // Un seul texte répond : la marque dit seulement qu'il y a plus de trois versions.
+      [
+        {
+          results: [resultat(true)],
+          totalArticleResultNumber: 1,
+          typePagination: "ARTICLE",
+        },
+        undefined,
+      ],
+    ] as const) {
+      avecPiste(({ chemin }) =>
+        chemin === "/search" ? json(reponse) : undefined,
+      );
+      const lu = await lire({ code: "Code civil", article: "1382" });
+      expect(lu.identifiers?.refus).toBe(refus);
+    }
+  });
+
   test("la référence se lit en français, même quand Légifrance titre en capitales", async () => {
-    const loi = ARTICLES.find(({ cid }) => cid === "JORFARTI000000886461");
+    const loi = ARTICLES.find(({ cid }) => cid === "LEGIARTI000006528059");
     const version = loi?.versions.at(-1);
     if (!loi || !version) throw new Error("article simulé absent");
     for (const [titre, attendu] of [
@@ -1221,7 +1487,9 @@ il ne doit les admettre que si elles sont graves, précises et concordantes.
       "un article d'une autre base",
       ({ chemin }) => {
         const { article: civil, version } = article1382();
-        const article = { ...articleRendu(civil, version), origine: "KALI" };
+        const id = "LEGIARTI000006528059";
+        const rendu = articleRendu(civil, version);
+        const article = { ...rendu, id, cid: id, origine: "KALI" };
         return chemin === "/consult/getArticle"
           ? json({ article })
           : chemin === "/consult/getArticleByCid"
@@ -1582,6 +1850,13 @@ describe("ce que rend check_references (« Terminé quand » 4)", () => {
 
   test("l'article d'un texte consolidé, absent à la date mais au Journal officiel, n'est pas « non consolidé »", async () => {
     const demande = { text_nature: "ordonnance", text_number: "2016-131" };
+    // Ni le texte entier, par son numéro comme par son identifiant.
+    for (const texte of [demande, { text_id: "JORFTEXT000032004939" }])
+      expect(structure(await verifier(texte))[0]).toMatchObject({
+        base: "JORF",
+        resultat: "a-verifier",
+        detail: "texte consolidé, mais sans version à cette date",
+      });
     const [article] = structure(await verifier({ ...demande, article: "9" }));
     expect(article).toMatchObject({
       base: "JORF",

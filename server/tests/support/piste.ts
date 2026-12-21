@@ -15,7 +15,10 @@
  *   d'un texte inconnu, la liste des codes.
  * - D'après le Swagger seul, donc les plus incertaines : `getArticleByCid`, la recherche d'un article
  *   dans une loi, un article lu par l'identifiant de sa publication, un article du seul Journal officiel.
- * - Composé ici : R*421-1, R*123-11 et R123-11 du code de l'urbanisme, leurs identifiants et leurs dates,
+ *   Le code public du site (`administration-solrep/legifrance`, lu, pas copié) dit de plus qu'un texte se
+ *   cherche par le début de son identifiant, et qu'une recherche coupée le marque (`moreArticle`). Il peut
+ *   différer de la version en service.
+ * - Composé ici : les articles du code forestier (la liste des codes, elle, est relevée) ; R*421-1, R*123-11 et R123-11 du code de l'urbanisme, leurs identifiants et leurs dates,
  *   et l'arrêté aux articles « 1.1 » d'un des tests. Seule la forme étoilée du numéro est relevée (« R*226-18 », dans la réponse enregistrée de l'article 1382).
  */
 
@@ -69,6 +72,33 @@ const CODES = [
     titre: "Code de la route (ancien)",
     debut: "1954-07-10",
     fin: "2001-06-01",
+  },
+  // Des homonymes que seule une parenthèse distingue, tels que la liste de production les donne.
+  {
+    cid: "LEGITEXT000006071514",
+    titre: "Code forestier",
+    debut: "1979-02-07",
+    fin: "2012-07-01",
+  },
+  {
+    cid: "LEGITEXT000025244092",
+    titre: "Code forestier (nouveau)",
+    debut: "2012-07-01",
+  },
+  {
+    cid: "LEGITEXT000006071785",
+    titre: "Code minier",
+    debut: "1956-08-21",
+  },
+  {
+    cid: "LEGITEXT000023501962",
+    titre: "Code minier (nouveau)",
+    debut: "2011-03-01",
+  },
+  {
+    cid: "LEGITEXT000006071366",
+    titre: "Code rural (ancien)",
+    debut: "1955-04-19",
   },
 ];
 
@@ -236,9 +266,65 @@ export const ARTICLES: ArticleSimule[] = [
       },
     ],
   },
+  ...[
+    {
+      cid: "LEGIARTI000000000101",
+      titre: "Code forestier",
+      parent: "LEGITEXT000006071514",
+      etat: "ABROGE",
+      debut: "1979-02-07",
+      fin: "2012-07-01",
+    },
+    {
+      cid: "LEGIARTI000000000102",
+      titre: "Code forestier (nouveau)",
+      parent: "LEGITEXT000025244092",
+      etat: "VIGUEUR",
+      debut: "2012-07-01",
+    },
+  ].map(({ cid, titre, parent, ...version }) => ({
+    cid,
+    num: "L211-1",
+    origine: "LEGI" as const,
+    parent: { cid: parent, titre, nature: "CODE" },
+    versions: [{ id: cid, ...version, texte: `<p>L211-1, ${titre}.</p>` }],
+  })),
   {
-    // Un article de loi consolidée : son CID est l'identifiant de sa publication.
+    cid: "LEGIARTI000000000103",
+    num: "L999-1",
+    origine: "LEGI",
+    parent: {
+      cid: "LEGITEXT000006071514",
+      titre: "Code forestier",
+      nature: "CODE",
+    },
+    versions: [
+      {
+        id: "LEGIARTI000000000103",
+        etat: "ABROGE",
+        debut: "1979-02-07",
+        fin: "2012-07-01",
+        texte: "<p>Dans l'ancien code seulement.</p>",
+      },
+    ],
+  },
+  {
+    // Le même article 1er, tel que le Journal officiel l'a publié : un autre CID que dans LEGI.
     cid: "JORFARTI000000886461",
+    num: "1",
+    origine: "JORF",
+    parent: INFORMATIQUE_ET_LIBERTES,
+    versions: [
+      {
+        id: "JORFARTI000000886461",
+        etat: null,
+        texte: "<p>L'informatique doit être au service de chaque citoyen.</p>",
+      },
+    ],
+  },
+  {
+    // Un article de loi consolidée.
+    cid: "LEGIARTI000006528059",
     num: "1",
     origine: "LEGI",
     parent: INFORMATIQUE_ET_LIBERTES,
@@ -351,11 +437,20 @@ const extrait = (article: ArticleSimule, version: VersionSimulee) => ({
   values: [`[...]<mark>${FAUTE}</mark>[...]`],
 });
 
-const recherche = (results: unknown[]) =>
+type Resultat = {
+  sections: { extracts?: unknown[] }[];
+  [champ: string]: unknown;
+};
+
+const recherche = (results: Resultat[]) =>
   json({
     executionTime: 5,
-    results,
+    results: results.map((resultat) => ({ moreArticle: false, ...resultat })),
     totalResultNumber: results.length,
+    totalArticleResultNumber: results
+      .flatMap(({ sections }) => sections)
+      .flatMap(({ extracts }) => extracts ?? []).length,
+    typePagination: "ARTICLE",
     facets: [],
   });
 
@@ -401,6 +496,15 @@ const TEXTES = [
 ];
 
 const PUBLIES = [
+  {
+    numero: "78-17",
+    nature: "LOI",
+    cid: LOI_78_17,
+    titre: INFORMATIQUE_ET_LIBERTES.titre,
+    publie: "1978-01-07",
+    hasLoda: true,
+    articles: [],
+  },
   {
     numero: "2016-131",
     nature: "ORDONNANCE",
@@ -483,7 +587,9 @@ function repondre(requete: RequetePiste): Response {
   if (chemin === "/consult/lawDecree") {
     if (corps.textId === LOI_78_17 || corps.textId === "LEGITEXT000006068624") {
       if (String(corps.date) < "1978-01-07") return texteAbsent();
-      const article = ARTICLES.find(({ parent }) => parent.cid === LOI_78_17);
+      const article = ARTICLES.find(
+        ({ parent, origine }) => parent.cid === LOI_78_17 && origine === "LEGI",
+      );
       return json({
         id: "LEGITEXT000006068624_01-10-2026",
         cid: LOI_78_17,
@@ -606,8 +712,10 @@ function repondre(requete: RequetePiste): Response {
           filtre("TEXT_NATURE")?.includes(nature),
       );
       const articles = ARTICLES.filter(
-        ({ parent, num }) =>
-          parent.cid === texte?.cid && numeros?.includes(num),
+        ({ parent, num, origine }) =>
+          origine === "LEGI" &&
+          parent.cid === texte?.cid &&
+          numeros?.includes(num),
       );
       if (!texte || (numeros && articles.length === 0)) return recherche([]);
       return recherche([

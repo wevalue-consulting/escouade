@@ -49,7 +49,19 @@ export type Demande = {
   date: Jour;
 };
 
-const IDENTIFIANT = /^[A-Z0-9_-]{1,40}$/;
+/**
+ * Les identifiants de la DILA : quatre lettres pour la base, quatre pour l'objet, douze chiffres. Entiers :
+ * d'après le code public de Légifrance, un texte se cherche par le DÉBUT de son identifiant, et un
+ * identifiant tronqué en rendrait un autre.
+ */
+const IDENTIFIANT_DE_TEXTE = /^[A-Z]{4}TEXT\d{12}$/;
+const IDENTIFIANT_D_ARTICLE = /^[A-Z]{4}ARTI\d{12}$/;
+
+/** L'identifiant d'un texte, sans la date que l'API ajoute à celui d'une version (`…_01-10-2026`). */
+export function sansDate(id: string): string {
+  return id.replace(/_\d{2}-\d{2}-\d{4}$/, "");
+}
+
 /** « 78-17 », « 2005-1309 », « 58-1100 », et le numéro nu de quelques arrêtés. */
 const NUMERO_DE_TEXTE = /^\d{1,4}(?:-\d{1,6}){0,2}$/;
 /** « 199 terdecies-0 AA bis », du code général des impôts, en fait 22. */
@@ -198,11 +210,21 @@ function numeroDArticle(brut: string): string {
   return numero;
 }
 
-function identifiant(champ: string, brut: string): string {
-  if (!IDENTIFIANT.test(brut))
+function identifiantDeTexte(brut: string): string {
+  const id = sansDate(brut);
+  if (!IDENTIFIANT_DE_TEXTE.test(id))
     throw refus(
-      champ,
-      "un identifiant de Légifrance : majuscules, chiffres et tirets, 40 caractères au plus",
+      "text_id",
+      "l'identifiant entier d'un texte sur Légifrance, comme LEGITEXT000006070721",
+    );
+  return id;
+}
+
+function identifiantDArticle(brut: string): string {
+  if (!IDENTIFIANT_D_ARTICLE.test(brut))
+    throw refus(
+      "article_id",
+      "l'identifiant entier d'un article sur Légifrance, comme LEGIARTI000006438819",
     );
   return brut;
 }
@@ -262,10 +284,7 @@ export function lireDemande(
   if (articleId)
     return {
       date,
-      cible: {
-        genre: "article",
-        id: identifiant("article_id", articleId),
-      },
+      cible: { genre: "article", id: identifiantDArticle(articleId) },
     };
   if (code) {
     if (code.length > CODE_MAX) throw refus("code", "le nom d'un code");
@@ -281,8 +300,7 @@ export function lireDemande(
     };
   }
   let texte: TexteDemande;
-  if (texteId)
-    texte = { par: "identifiant", id: identifiant("text_id", texteId) };
+  if (texteId) texte = { par: "identifiant", id: identifiantDeTexte(texteId) };
   else {
     if (!nature || !Object.hasOwn(NATURES, nature))
       throw refus("text_nature", Object.keys(NATURES).join(", "));

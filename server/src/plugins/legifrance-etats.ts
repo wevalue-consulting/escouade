@@ -239,9 +239,10 @@ export function verdict(version: VersionDatee, position: Position): Verdict {
     if (etat === "ABROGE_DIFF")
       return {
         resultat: "en-vigueur",
+        // « Vigueur avec terme », dit le lexique de la DILA : l'article sera modifié ou abrogé ce jour-là.
         detail: fin.jour
-          ? `abrogation prévue le ${enFrancais(fin.jour)}`
-          : "abrogation prévue, sans date fixée",
+          ? `cette version prend fin le ${enFrancais(fin.jour)}`
+          : "cette version prendra fin, sans date fixée",
       };
     if (!fin.jour)
       return {
