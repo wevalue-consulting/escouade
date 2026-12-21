@@ -362,8 +362,8 @@ const MUTANTS: Mutant[] = [
     name: "un texte que LEGI consolide, sans version à la date, est dit non consolidé",
     group: "rendu",
     file: OUTILS,
-    from: "  return publie.hasLoda === true\n",
-    to: "  return false\n",
+    from: "  if (publie.hasLoda === false) return trouvee;\n",
+    to: "  if (publie) return trouvee;\n",
     suites: [UNIT],
   },
   {
@@ -580,6 +580,22 @@ const MUTANTS: Mutant[] = [
     file: OUTILS,
     from: "      exposant(contenu),\n",
     to: "      contenu,\n",
+    suites: [UNIT],
+  },
+  {
+    name: "l'espace d'un exposant est perdue : « 1erjanvier »",
+    group: "rendu",
+    file: OUTILS,
+    from: "  return avant + lisible + apres;\n",
+    to: "  return avant + lisible;\n",
+    suites: [UNIT],
+  },
+  {
+    name: "un « < » du texte est pris pour une balise",
+    group: "rendu",
+    file: OUTILS,
+    from: "const BALISE = /<[a-z/!][^<>]*>/gi;",
+    to: "const BALISE = /<[^<>]*>/gi;",
     suites: [UNIT],
   },
   {

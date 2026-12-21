@@ -5543,15 +5543,17 @@ Ce qu'il faut savoir :
   « à vérifier », jamais « en vigueur ». Un nota de Légifrance est signalé : il peut limiter la vigueur
   d'un article à un territoire ou à une date. Une référence dont la réponse ne se lit pas, sur laquelle
   PISTE tombe en panne, ou que le temps de l'appel (50 secondes) ne permet plus de vérifier, est dite
-  « non vérifiée », sans effacer les autres. Le nom d'un code s'écrit en entier : « CGCT » n'est pas reconnu.
+  « non vérifiée », sans effacer les autres.
+- **Comment une référence se demande.** Le nom d'un code s'écrit en entier : « CGCT » n'est pas reconnu.
   Quand Légifrance a plusieurs codes du même nom (« Code forestier », abrogé, et « Code forestier
   (nouveau) »), celui qui vaut à la date est pris ; si deux valent à la fois, comme pour le code minier,
-  la réponse donne l'identifiant de chacun, à redemander. Un numéro que deux articles d'un même texte ont porté est dit
-  « à vérifier ».
+  la réponse donne l'identifiant de chacun, à redemander. Un numéro que deux articles d'un même texte
+  ont porté est dit « à vérifier ».
   L'astérisque d'un numéro (« R*123-11 ») compte quand il distingue deux articles : sans lui, la
   référence est dite « à vérifier ». Un article dont le numéro a une autre forme (« CO 38 » du règlement
-  de sécurité des établissements recevant du public, « Annexe à l'article R122-2 ») se demande par son
-  identifiant, que donne `search_texts`.
+  de sécurité des établissements recevant du public, « Tableau n° 39 » des maladies professionnelles,
+  « Annexe à l'article R122-2 ») se demande par son identifiant, que donne `search_texts` ; par son
+  numéro, tout l'appel est refusé, et la réponse dit laquelle des références est en cause.
 - **Ce qui part**, du serveur d'Escouade vers les deux adresses de PISTE écrites dans le code : pour le
   jeton, l'identifiant et le secret ; pour une lecture ou une vérification, un identifiant, un numéro,
   la nature d'un texte, le titre d'un code tel que Légifrance l'écrit, une date ; pour une recherche,

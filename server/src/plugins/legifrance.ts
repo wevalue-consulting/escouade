@@ -310,13 +310,22 @@ const NOMMEES: Record<string, string> = {
 const ABREGE =
   /^(?:er|ers|re|res|ère|ères|e|es|ème|èmes|eme|me|mes|nd|nde|d|de|o|os|r|lle|lles)$/i;
 
-/** Un exposant, sans sa balise : « 10<sup>6</sup> » vaut 10^6, et « 106 » serait un autre nombre. */
+/** Une balise. Un « < » suivi d'autre chose est du texte : « < 10 mg et > 5 mg ». */
+const BALISE = /<[a-z/!][^<>]*>/gi;
+
+/**
+ * Un exposant, sans sa balise : « 10<sup>6</sup> » vaut 10^6, et « 106 » serait un autre nombre. L'espace
+ * que Légifrance met souvent dans la balise (« 1<sup>er </sup>janvier ») reste.
+ */
 function exposant(contenu: string): string {
-  const nu = contenu.replace(/<[^<>]*>/g, "").trim();
+  const [, avant = "", nu = "", apres = ""] =
+    /^(\s*)(.*?)(\s*)$/.exec(contenu.replace(BALISE, "")) ?? [];
   // Une abréviation, un appel de note « (1) », ou un signe seul.
-  if (ABREGE.test(nu) || /^\(.*\)$/.test(nu) || !/[\p{L}\d]/u.test(nu))
-    return nu;
-  return /^[-+\u2212]?[\p{L}\d]+$/u.test(nu) ? `^${nu}` : `^(${nu})`;
+  const telQuel =
+    ABREGE.test(nu) || /^\(.*\)$/.test(nu) || !/[\p{L}\d]/u.test(nu);
+  const simple = /^[-+\u2212]?[\p{L}\d]+$/u.test(nu);
+  const lisible = telQuel ? nu : simple ? `^${nu}` : `^(${nu})`;
+  return avant + lisible + apres;
 }
 
 /**
@@ -334,7 +343,7 @@ export function texteLisible(html: unknown): string {
       exposant(contenu),
     )
     .replace(/<img\b[^<>]*>/gi, " [image, à voir sur Légifrance] ")
-    .replace(/<[^<>]*>/g, "")
+    .replace(BALISE, "")
     .replace(
       ENTITE,
       (entite, decimal?: string, hexa?: string, nom?: string) => {
@@ -1119,9 +1128,13 @@ async function publieAuJournalOfficiel(
  * cette date, parce qu'il a été abrogé, ou renuméroté, ou qu'il n'existait pas encore.
  */
 function consolideAussi(trouvee: Trouvee, publie: Objet): Trouvee {
-  return publie.hasLoda === true
-    ? aVerifier(trouvee, "texte consolidé, mais sans version à cette date")
-    : trouvee;
+  if (publie.hasLoda === false) return trouvee;
+  return aVerifier(
+    trouvee,
+    publie.hasLoda === true
+      ? "texte consolidé, mais sans version à cette date"
+      : "Légifrance ne dit pas si elle consolide ce texte",
+  );
 }
 
 /**
@@ -1296,7 +1309,23 @@ async function articleDeTexte(
   );
 }
 
-async function resoudre(
+async function resoudre(appel: Appel, demande: Demande): Promise<Resolution> {
+  const resolution = await resoudreLaCible(appel, demande);
+  // « L2121-7 I » : le motif l'admet, car « L80 I » du livre des procédures fiscales existe.
+  return "absente" in resolution &&
+    resolution.absente === "introuvable" &&
+    !resolution.detail &&
+    "numero" in demande.cible &&
+    / [IVX]+$/.test(demande.cible.numero)
+    ? {
+        absente: "introuvable",
+        detail:
+          "si la fin du numéro est un paragraphe, redemander l'article sans elle",
+      }
+    : resolution;
+}
+
+async function resoudreLaCible(
   appel: Appel,
   { cible, date }: Demande,
 ): Promise<Resolution> {
@@ -1317,18 +1346,10 @@ async function resoudre(
       const { code, homonymes } = nomme;
       if (cible.genre === "code") return leCode(code, codes.lueLe, date);
       const article = await articleDeCode(appel, code, cible.numero, date);
-      if (!("absente" in article)) return article;
-      if (homonymes.length > 0)
-        return {
-          absente: "introuvable",
-          detail: `cherché dans ${entreGuillemets([code])}, qui répond à ce nom à cette date ; Légifrance a aussi ${entreGuillemets(homonymes)}`,
-        };
-      // « L2121-7 I » : le motif l'admet, car « L80 I » du livre des procédures fiscales existe.
-      return / [IVX]+$/.test(cible.numero)
+      return "absente" in article && homonymes.length > 0
         ? {
             absente: "introuvable",
-            detail:
-              "si la fin du numéro est un paragraphe, redemander l'article sans elle",
+            detail: `cherché dans ${entreGuillemets([code])}, qui répond à ce nom à cette date ; Légifrance a aussi ${entreGuillemets(homonymes)}`,
           }
         : article;
     }

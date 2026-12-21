@@ -901,6 +901,25 @@ il ne doit les admettre que si elles sont graves, précises et concordantes.
     });
   });
 
+  test("un texte du Journal officiel dont rien ne dit s'il est consolidé est « à vérifier »", async () => {
+    avecPiste(({ chemin }) =>
+      chemin === "/consult/jorf"
+        ? json({
+            id: `${ARRETE_JO}_01-01-2999`,
+            cid: ARRETE_JO,
+            title: "Arrêté du 24 septembre 2026",
+            dateParution: Date.parse("2026-11-11"),
+            articles: [],
+          })
+        : undefined,
+    );
+    expect(structure(await verifier({ text_id: ARRETE_JO }))[0]).toMatchObject({
+      base: "JORF",
+      resultat: "a-verifier",
+      detail: "Légifrance ne dit pas si elle consolide ce texte",
+    });
+  });
+
   test("un CID commun à LEGI et au Journal officiel rend la version de LEGI", async () => {
     const loi = ARTICLES.find(({ cid }) => cid === "LEGIARTI000006528059");
     const ancienne = loi?.versions[0];
@@ -1259,13 +1278,14 @@ il ne doit les admettre que si elles sont graves, précises et concordantes.
   });
 
   test("une fin de numéro qui peut être un paragraphe est dite", async () => {
-    const { text } = await verifier({
-      code: "Code du travail",
-      article: "R. 4217-2 II",
-    });
-    expect(text).toContain(
-      "article R4217-2 II du code du travail : introuvable (si la fin du numéro est un paragraphe, redemander l'article sans elle).",
-    );
+    for (const demande of [
+      { code: "Code du travail", article: "R. 4217-2 II" },
+      { text_nature: "loi", text_number: "78-17", article: "1 II" },
+      { text_id: LOI_78_17, article: "1 II" },
+    ])
+      expect((await verifier(demande)).text).toContain(
+        " : introuvable (si la fin du numéro est un paragraphe, redemander l'article sans elle).",
+      );
   });
 
   test("l'identifiant d'une version de texte part sans sa date", async () => {
@@ -1609,7 +1629,11 @@ il ne doit les admettre que si elles sont graves, précises et concordantes.
       ["10<sup><font>3</font></sup>", "10^3"],
       ["x<sup>n + 1</sup>", "x^(n + 1)"],
       ["1<sup>er</sup> avril, n<sup>os</sup> 2", "1er avril, nos 2"],
+      // L161-17-2 du code de la sécurité sociale : l'espace est dans la balise.
+      ["1<sup>er </sup>janvier 1969", "1er janvier 1969"],
+      ["m<sup>-2 </sup>si 10<sup><b>6 </b></sup>500", "m^-2 si 10^6 500"],
       ["un appel de note<sup>(1)</sup>", "un appel de note(1)"],
+      ["< 10 mg et > 5 mg<br/>puis", "< 10 mg et > 5 mg\npuis"],
       ["CO<sub>2</sub>", "CO2"],
       ['D = <img src="f.png"/>', "D = [image, à voir sur Légifrance]"],
     ] as const)
