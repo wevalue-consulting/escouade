@@ -254,18 +254,21 @@ describe("les propositions des données ouvertes (#875)", () => {
     )
       .filter(({ id }) => id === "veille" || id === "knowledge")
       .map(({ id, starterSuggestions }) => ({ id, starterSuggestions }));
+    const demandes = paquet.flatMap(({ starterSuggestions }) =>
+      (starterSuggestions ?? []).map(({ tools }) => tools),
+    );
+    // Chacune nomme des outils d'une seule source : les données ouvertes, ou Légifrance (#1786), dont
+    // la proposition est éprouvée par `citer-un-texte-de-loi.test.ts` et reste cachée ici.
+    for (const tools of demandes)
+      expect([[], ["donnees-ouvertes"], ["legifrance"]]).toContainEqual([
+        ...new Set(tools.map((ref) => ref.split("/")[0])),
+      ]);
     const refs = [
       ...new Set(
-        paquet.flatMap(({ starterSuggestions }) =>
-          (starterSuggestions ?? []).flatMap(({ tools }) => tools),
-        ),
+        demandes.flat().filter((ref) => ref.startsWith("donnees-ouvertes/")),
       ),
     ];
-    // Chacune nomme des outils de l'application, et rien d'autre.
     expect(refs.length).toBeGreaterThan(0);
-    expect(refs.filter((ref) => !ref.startsWith("donnees-ouvertes/"))).toEqual(
-      [],
-    );
     const retenues = async (ouverte: boolean, grantedTo: string[]) =>
       titres(
         (

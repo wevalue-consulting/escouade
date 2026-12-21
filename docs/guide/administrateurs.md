@@ -271,8 +271,9 @@ convient, par son nom, sans faire le travail à moitié. Par exemple, pour Courr
   dossier dans Docs » est dans celui de Courrier (« retrouver où en est un dossier »), « Rassembler
   les documents d'accueil » dans celui d'Accueil (« préparer l'arrivée d'un nouvel agent »),
   « Synthétiser un texte publié » dans celui de Veille (« leur synthèse »), « Trouver un chiffre
-  public » aussi (« les chiffres publics »), « Trouver une donnée publique » dans celui de
-  Documentation (« les données ouvertes de l'État »).
+  public » aussi (« les chiffres publics »), et « Vérifier les visas d'un projet » (« la veille sur les
+  textes publiés », #1786), « Trouver une donnée publique » dans celui de Documentation (« les données
+  ouvertes de l'État »).
 - **L'Assistant général consulte au lieu de renvoyer (#1346).** Seul collègue du paquet à avoir des
   droits `bot`, il consulte Courrier, Subventions, Veille, Accueil et Documentation, garde le reste,
   et ne renvoie que vers Dr Éclosion la création d'un collègue IA ou d'une compétence.
@@ -346,6 +347,51 @@ l'État](#ouvrir-les-données-ouvertes-de-létat)) :
   Félix le 15 décembre 2026). Vous accordez les outils de l'application à Veille et à Documentation
   sur leur page, comme pour Grist.
 
+**Les textes de loi dans le paquet (#1786).** Veille et Documentation citent un texte et vérifient les
+visas d'un projet avec l'application Légifrance ([Brancher Légifrance](#brancher-légifrance)) :
+
+- **La compétence `cite-a-legal-text`** (« Citer un texte de loi »), accordée aux deux : lire un article
+  avant d'en rapporter le contenu ; citer la référence, sa version, sa source et son lien recopié tel
+  quel ; ne mettre dans une recherche que des mots de droit ; passer les visas d'un projet ensemble par
+  `check_references`, à la date de la séance, et redemander par son identifiant une loi ou un décret en
+  vigueur, seule façon d'en voir le nota ; garder ceux qui sont en vigueur, marquer les autres « à
+  vérifier » avec la raison, sans jamais mettre un texte voisin à la place. Ses consignes ne partent au
+  modèle que quand la personne la choisit avec `/`. Les consignes permanentes des deux collègues n'ont
+  pas changé.
+- **L'Assistant général ne la tient pas.** Il lit ses méthodes de lui-même, et chacune ajoute une ligne à
+  son prompt à chaque message, sur toutes les instances, Légifrance branchée ou non.
+- **La proposition « Vérifier les visas d'un projet »** de Veille ne s'affiche que si les trois variables
+  de Légifrance sont posées, et `check_references` et `get_article` accordés à Veille. Sans
+  `search_texts`, un arrêté sans numéro reste « à vérifier » : seule une recherche donne son identifiant.
+  Sur une instance à services, elle attend aussi que Légifrance soit classée (étape 3).
+- **Avec Légifrance et plus de 12 outils accordés** (les données ouvertes et Légifrance en font déjà 13),
+  Escouade choisit d'abord les compétences utiles au dernier message, et n'offre que leurs outils et ceux
+  qu'aucune compétence ne nomme. `cite-a-legal-text` nomme les trois outils de Légifrance : pour un
+  message qui n'a rien à voir avec un texte de loi, Veille et Documentation ne les ont plus. S'ils
+  manquent à tort, commencer le message par `/cite-a-legal-text` les ramène le plus souvent, sans le
+  garantir (#1797). Pour en être sûr, n'accordez pas plus de 12 outils au collègue, par exemple en lui
+  retirant les trois outils d'API des données ouvertes (`search_apis`, `get_api_doc`, `call_open_api`).
+- **Sans Légifrance, rien ne change** pour les deux collègues : la compétence est dans le menu `/`, comme
+  celles de toute application non branchée, mais ce qui part au modèle et les outils du tour restent les
+  mêmes. Au-delà de 12 outils accordés, Escouade choisit d'abord les compétences utiles au message ;
+  une compétence dont aucun outil n'est accordé n'y est plus proposée, car la choisir seule retirait du
+  tour les outils de toutes les autres. Cela vaut pour toute compétence, celles du paquet comme les
+  vôtres. `server/tests/citer-un-texte-de-loi.test.ts` le vérifie.
+- **Sur une instance déjà installée**, la compétence arrive aux deux collègues au premier démarrage de la
+  version qui la livre, sans toucher aux outils que vous avez accordés.
+- **Rejouer la démonstration sans compte PISTE**, depuis une copie du dépôt, sur un
+  [projet fictif de six visas](exemples/deliberation/projet-visas.txt) : le collègue, ses consignes et
+  l'application sont les vrais ; seules les réponses de PISTE sont simulées. Deux visas se gardent,
+  quatre sont « à vérifier » : ce résultat ne vaut que contre ces réponses, car deux des articles cités
+  n'existent pas. Avec un modèle injecté, sans réseau, puis avec le modèle de votre choix (quelques
+  appels facturés par votre fournisseur) :
+
+  ```bash
+  cd server
+  bun test tests/citer-un-texte-de-loi.test.ts
+  OPENAI_BASE_URL=… OPENAI_API_KEY=… bun scripts/demonstration-visas.ts <modèle>
+  ```
+
 **Pour la production.** Kubernetes n'est pas pris en charge aujourd'hui. Escouade se déploie en un
 conteneur, seul ou avec sa base à côté, avec un seul serveur, en cloud qualifié SecNumCloud ou dans
 le datacenter du ministère : voir [Déploiement](../deployment.md).
@@ -414,11 +460,11 @@ trois propositions, montrées dans la première conversation d'une personne :
   Le destinataire par défaut vient en premier, suivi des installations du catalogue les plus
   récentes, puis du reste du paquet. À défaut, trois tâches sans application sont proposées.
 
-Le paquet par défaut en livre onze : l'Assistant général (trois : le compte rendu d'une réunion,
+Le paquet par défaut en livre douze : l'Assistant général (trois : le compte rendu d'une réunion,
 sans application, le tri de la messagerie et un créneau dans l'agenda, #1347), Dr Éclosion (deux,
-sans application), Courrier (Docs), Subventions (Grist), Veille (deux : un texte joint ou collé, et
-un chiffre public lu dans les données ouvertes, #875), Accueil (Docs) et Documentation (une donnée
-publique, #875).
+sans application), Courrier (Docs), Subventions (Grist), Veille (trois : un texte joint ou collé, un
+chiffre public lu dans les données ouvertes, #875, et les visas d'un projet vérifiés sur Légifrance,
+#1786), Accueil (Docs) et Documentation (une donnée publique, #875).
 
 **Les méthodes qu'un collègue lit lui-même** (#1347, décision D12). Les consignes d'une compétence
 ne parviennent au modèle que si la personne la choisit par `/`. Un collègue intégré que le paquet
@@ -5525,8 +5571,10 @@ une instance à services, classez-la dans **Commune à tous les services** : ell
 publics, et rien de ce que garde Escouade. Tant qu'elle n'est pas classée, elle reste fermée (voir
 [Affecter une source à un service](#affecter-une-source-à-un-service)).
 
-**4. Les outils.** Accordez-les sur la page du collègue IA (Veille, par exemple). Ce sont des lectures :
-le collègue IA s'en sert sans carte de validation, en conversation comme dans une routine.
+**4. Les outils.** Accordez-les sur la page du collègue IA. Dans le paquet par défaut, Veille et
+Documentation ont déjà la compétence qui s'en sert, `cite-a-legal-text` (#1786) : accordez-leur les
+trois. Ce sont des lectures : le collègue IA s'en sert sans carte de validation, en conversation comme
+dans une routine.
 
 | Outil | Ce qu'il fait |
 |---|---|

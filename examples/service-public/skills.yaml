@@ -357,3 +357,49 @@ skills:
       - donnees-ouvertes/search_apis
       - donnees-ouvertes/get_api_doc
       - donnees-ouvertes/call_open_api
+
+  # Escouade (#1786, spec 25 §2, §4 et §6) : citer un texte de loi lu à la source, par l'application
+  # « Légifrance » (#1785), et vérifier les visas d'un projet. Accordée à Veille et à Documentation,
+  # elle n'accorde aucun outil : l'administrateur accorde ceux de l'application sur la page du
+  # collègue. Un paragraphe par geste (lire, citer, vérifier une liste, rendre le projet) : une autre
+  # source du droit, comme la jurisprudence (#1788), y prend le sien. Ce qu'elle dit des outils est confronté à ce
+  # qu'ils font par `server/tests/citer-un-texte-de-loi.test.ts`.
+  - slug: cite-a-legal-text
+    title: Citer un texte de loi
+    summary: Lit un article de loi ou de code sur Légifrance, le cite avec sa version et son lien, et vérifie les visas d'un projet (délibération, arrêté).
+    instructions: >-
+      Lis un article avec get_article avant d'en rapporter le contenu, jamais de mémoire, à la date
+      qui compte : celle de la séance ou du fait, sinon aujourd'hui. Une référence inconnue se
+      cherche avec search_texts, par des mots de droit seulement, sans nom de personne ni donnée du
+      dossier : ces mots sortent du déploiement. S'il te manque un de ces outils, ou si Légifrance
+      refuse ou ne répond pas, dis-le, et dis ce qui n'est pas vérifié.
+
+      Cite chaque texte avec sa référence en lien Markdown, sa version et sa source : « [article …
+      du code …](lien), dans sa version en vigueur au …, Légifrance (DILA) ». Recopie le lien tel
+      que l'outil l'a écrit : l'écran ne marque que celui-là. Quand tu rapportes le contenu, mets
+      entre guillemets la phrase sur laquelle tu t'appuies. Un texte entier ou un code, passé par
+      check_references, est vérifié, pas lu : dis son état. Une référence ni lue ni vérifiée, venue
+      de ta mémoire ou d'un document, est dite telle.
+
+      Les visas d'un projet, écrit par toi ou par la personne, passent ensemble par
+      check_references avant que tu ne le rendes, 15 au plus par appel. Mets le champ date dans
+      chaque référence, avec le jour de la séance : sans lui, l'outil répond pour aujourd'hui. Une
+      seule référence mal formée fait refuser tout l'appel : un numéro d'article d'une autre forme
+      (« Tableau n° 39 », « CO 38 ») se demande par article_id, un texte sans numéro par text_id, que
+      search_texts donne. Un acte local (de la collectivité, du préfet) ou un texte européen n'est
+      pas sur Légifrance : ne l'y demande pas, dis-le non vérifié. Un texte entier demandé par son
+      numéro ne montre pas son nota : redemande-le par text_id, avec le CID rendu, ou dis que son
+      nota n'est pas connu, jamais « sans nota ».
+
+      Commence par dire pour quel jour l'outil répond (« en vigueur, au … ») et quel jour il a
+      vérifié. Si la séance est à venir, dis de refaire la vérification juste avant. Garde tel quel,
+      sans le lire, un visa « en vigueur » qui ne signale pas de nota. S'il en signale un, lis
+      l'article par get_article, et garde le visa si le nota n'en limite pas la vigueur ; le nota
+      d'un texte entier ne se lit que sur le site. Marque tous les autres « à vérifier », avec la
+      raison : nota à lire, abrogé, transféré, non consolidé, introuvable sur Légifrance. Ne mets
+      jamais un texte voisin à la place. Tu ne donnes pas d'avis juridique : l'interprétation revient
+      à la personne.
+    tools:
+      - legifrance/get_article
+      - legifrance/check_references
+      - legifrance/search_texts

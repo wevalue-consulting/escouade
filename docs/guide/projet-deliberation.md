@@ -36,4 +36,6 @@ Joignez [l'avis](exemples/deliberation/avis.docx), [le devis](exemples/deliberat
 
 Une pièce Word se cite par sa rubrique ou par une courte citation, jamais par une page : le collègue IA reçoit son texte sans numéros de page. Vérifiez chaque renvoi en ouvrant la pièce à la rubrique citée. Si le texte attribue une date à la livraison ou ajoute un visa, demandez la correction avant de le reprendre.
 
+Si votre administrateur a branché Légifrance, faites vérifier les visas par Veille avant de les reprendre : commencez votre message par `/cite-a-legal-text`, puis collez le texte et donnez la date de la séance. Veille marque « à vérifier » un visa abrogé, transféré ou introuvable, sans jamais le remplacer. Refaites la vérification juste avant la séance. Le mode d'emploi est dans le [guide des agents](agents.md#légifrance).
+
 Dans une copie du modèle Word, renseignez l'objet. Sous **Texte soumis à la relecture**, sélectionnez le texte entre crochets, crochets compris. Cliquez sur **Copier** sous la réponse d'Escouade. Dans Word, collez avec **Conserver uniquement le texte** pour reprendre le style du paragraphe. Vérifiez les alinéas, les accents et les renvois aux pièces. Si la réponse contient des marques de Markdown, demandez une version en paragraphes simples avant de copier. Conservez la mention de projet jusqu'à la validation humaine.
