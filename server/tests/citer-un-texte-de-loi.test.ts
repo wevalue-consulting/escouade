@@ -24,7 +24,10 @@ import { createActorAgentResolver } from "../src/agents/agent-resolver";
 import type { RuntimeModel } from "../src/copilot";
 import { callTool, REFERENCES_MAX } from "../src/plugins/legifrance";
 import { jourDeParis } from "../src/plugins/legifrance-etats";
-import { pickedSkillGuidance } from "../src/plugins/picked-skill";
+import {
+  PICKED_SKILL_PROP,
+  pickedSkillGuidance,
+} from "../src/plugins/picked-skill";
 import { SELECTION_FLOOR } from "../src/plugins/selection";
 import type { StarterSuggestion } from "../src/tenant-package";
 import { loadTenantPackage } from "../src/tenant-package";
@@ -294,7 +297,7 @@ function modeleInjecte() {
   };
 }
 
-describe("une instance sans Légifrance ne change pas", () => {
+describe("ce qui part au modèle, avec et sans Légifrance", () => {
   const modele = modeleInjecte();
   beforeAll(async () => {
     await modele.ouvrir();
@@ -329,7 +332,12 @@ describe("une instance sans Légifrance ne change pas", () => {
   async function tour(
     id: string,
     accordes: GrantedTool[],
-    options: { avec: boolean; choix: string[] },
+    /** `choix` : ce que répond la première passe ; `null`, elle ne répond pas à temps. */
+    options: {
+      avec: boolean;
+      choix: string[] | null;
+      forwardedProps?: Record<string, unknown>;
+    },
     messages = ["Que dit l'article L. 2121-7 du code des collectivités ?"],
   ) {
     const { agent, competences } = await collegueDuPaquet(id);
@@ -349,6 +357,7 @@ describe("une instance sans Légifrance ne change pas", () => {
           loadSkills: async () => tenues,
           choose: async (prompt) => {
             premierePasse.push(prompt);
+            if (options.choix === null) throw new Error("délai dépassé");
             return JSON.stringify({ skills: options.choix });
           },
         }),
@@ -361,10 +370,24 @@ describe("une instance sans Légifrance ne change pas", () => {
         content,
       })),
     );
-    await joue.runAgent();
+    await joue.runAgent(
+      options.forwardedProps
+        ? { forwardedProps: options.forwardedProps }
+        : undefined,
+    );
     expect(modele.requetes).toHaveLength(1);
     return { premierePasse, parti: modele.requetes[0] };
   }
+
+  /** Les outils d'application que porte la requête partie au modèle, par leur nom, dans l'ordre. */
+  const outilsPartis = (parti = "") =>
+    (JSON.parse(parti) as { tools?: { function?: { name?: string } }[] }).tools
+      ?.map(({ function: outil }) => outil?.name ?? "")
+      .filter((nom) => nom.startsWith("mcp__"));
+  const nomsDe = (accordes: GrantedTool[]) => accordes.map(({ name }) => name);
+  const deLegifrance = Object.values(OUTILS_LEGIFRANCE).map(
+    (nom) => `legifrance/${nom}`,
+  );
 
   test.each(TENUE_PAR)(
     "%s, douze outils au plus : la requête au modèle est la même, à l'octet",
@@ -451,6 +474,150 @@ describe("une instance sans Légifrance ne change pas", () => {
         offerts: parti?.includes("mcp__legifrance__check_references"),
       }).toEqual({ choix, offerts });
     }
+  });
+
+  /*
+   * Escouade (#1797) : CHOISIE AVEC `/`, ELLE GARDE SES OUTILS. Sa consigne partait déjà ; ses outils
+   * dépendaient de la première passe, qui pouvait n'en choisir que d'autres.
+   */
+  const QUESTION = "Que dit l'article L. 2121-7 du code des collectivités ?";
+  const CADRE_DE_GROUPE =
+    "You are Veille, one of several Bots in this group conversation with Documentation.";
+  const CONSIGNE = "The person picked the skill";
+
+  describe("choisie avec `/`, au-delà de douze outils", () => {
+    test.each(TENUE_PAR)(
+      "%s : ses outils partent avec sa consigne, quoi que dise la première passe, et s'ajoutent à ce qu'elle choisit",
+      async (id) => {
+        const accordes = await outils(deLegifrance);
+        expect(accordes.length).toBeGreaterThan(SELECTION_FLOOR);
+        for (const choix of [
+          ["cite-open-data"],
+          ["find-a-document"],
+          ["cite-open-data", "find-a-document"],
+          [COMPETENCE],
+        ]) {
+          const sans = await tour(id, accordes, { avec: true, choix }, [
+            QUESTION,
+          ]);
+          const avec = await tour(id, accordes, { avec: true, choix }, [
+            `/${COMPETENCE} ${QUESTION}`,
+          ]);
+          // Sans `/`, c'est la première passe qui décide, comme avant.
+          const attendus = outilsPartis(sans.parti);
+          expect(attendus?.some((nom) => nom.includes("legifrance"))).toBe(
+            choix.includes(COMPETENCE),
+          );
+          expect(sans.parti).not.toContain(CONSIGNE);
+          // Avec `/`, la passe a lieu aussi, et rien ne sort de ce qu'elle a choisi.
+          expect(avec.premierePasse).toHaveLength(1);
+          expect(avec.parti).toContain(CONSIGNE);
+          expect(outilsPartis(avec.parti)).toEqual(
+            nomsDe(
+              accordes.filter(
+                ({ name, ref }) =>
+                  attendus?.includes(name) || deLegifrance.includes(ref),
+              ),
+            ),
+          );
+        }
+      },
+    );
+
+    test("la première passe qui ne choisit rien, ou ne répond pas : tout reste offert, avec ou sans `/`", async () => {
+      const accordes = await outils(deLegifrance);
+      for (const choix of [[], null])
+        for (const message of [QUESTION, `/${COMPETENCE} ${QUESTION}`]) {
+          const { parti } = await tour(
+            "veille",
+            accordes,
+            { avec: true, choix },
+            [message],
+          );
+          expect(outilsPartis(parti)).toEqual(nomsDe(accordes));
+        }
+    });
+
+    test("elle n'ouvre aucun droit : un outil qu'elle déclare et que le collègue ne tient pas ne part pas", async () => {
+      const seul = await outils(["legifrance/get_article"]);
+      expect(seul.length).toBeGreaterThan(SELECTION_FLOOR);
+      const { parti } = await tour(
+        "veille",
+        seul,
+        { avec: true, choix: ["cite-open-data"] },
+        [`/${COMPETENCE} ${QUESTION}`],
+      );
+      expect(
+        outilsPartis(parti)?.filter((nom) => nom.includes("legifrance")),
+      ).toEqual(["mcp__legifrance__get_article"]);
+    });
+
+    test("une compétence que ce collègue ne tient pas, une commande au milieu du message ou dans un message d'avant : la première passe décide seule", async () => {
+      const accordes = await outils(deLegifrance);
+      const options = { avec: true, choix: ["cite-open-data"] };
+      const temoin = outilsPartis(
+        (await tour("veille", accordes, options, [QUESTION])).parti,
+      );
+      for (const messages of [
+        [`Avec /${COMPETENCE} : ${QUESTION}`],
+        [`/${COMPETENCE} ${QUESTION}`, "Voici.", "Et combien d'habitants ?"],
+        [`/pas-tenue ${QUESTION}`],
+      ])
+        expect(
+          outilsPartis(
+            (await tour("veille", accordes, options, messages)).parti,
+          ),
+        ).toEqual(temoin);
+      // Elle existe au paquet, mais Veille ne la tient pas ici.
+      expect(
+        outilsPartis(
+          (
+            await tour("veille", accordes, { ...options, avec: false }, [
+              `/${COMPETENCE} ${QUESTION}`,
+            ])
+          ).parti,
+        )?.filter((nom) => !nom.includes("legifrance")),
+      ).toEqual(temoin);
+    });
+
+    // Un groupe met son cadre devant le message, et dit la commande à part (`channels/group.ts`).
+    test("dans un groupe, où le message ne commence plus par la commande, elle garde aussi ses outils", async () => {
+      const accordes = await outils(deLegifrance);
+      const message = `${CADRE_DE_GROUPE}\n\n/${COMPETENCE} ${QUESTION}`;
+      for (const { forwardedProps, offerts } of [
+        { forwardedProps: { [PICKED_SKILL_PROP]: COMPETENCE }, offerts: 3 },
+        // Le tour d'un autre collègue IA du groupe : aucune commande n'est dite.
+        { forwardedProps: {}, offerts: 0 },
+      ]) {
+        const { parti } = await tour(
+          "veille",
+          accordes,
+          { avec: true, choix: ["cite-open-data"], forwardedProps },
+          [message],
+        );
+        expect(parti?.includes(CONSIGNE)).toBe(offerts > 0);
+        expect(
+          outilsPartis(parti)?.filter((nom) => nom.includes("legifrance")),
+        ).toHaveLength(offerts);
+      }
+    });
+  });
+
+  test("choisie avec `/`, douze outils au plus : aucune première passe, et tout ce qui est accordé part", async () => {
+    const accordes = [
+      ...(await outils()).slice(0, SELECTION_FLOOR - deLegifrance.length),
+      ...(await outils(deLegifrance)).slice(-deLegifrance.length),
+    ];
+    expect(accordes).toHaveLength(SELECTION_FLOOR);
+    const { premierePasse, parti } = await tour(
+      "veille",
+      accordes,
+      { avec: true, choix: ["cite-open-data"] },
+      [`/${COMPETENCE} ${QUESTION}`],
+    );
+    expect(premierePasse).toEqual([]);
+    expect(parti).toContain(CONSIGNE);
+    expect(outilsPartis(parti)).toEqual(nomsDe(accordes));
   });
 
   // Sans `/`, le message est tout ce que lit le modèle : il porte lui-même l'essentiel de la méthode.
