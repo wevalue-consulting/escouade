@@ -371,7 +371,8 @@ visas d'un projet avec l'application Légifrance ([Brancher Légifrance](#branch
   manquent à tort, commencer le message par `/cite-a-legal-text` les ramène à coup sûr : une compétence
   choisie avec `/` garde toujours ses outils, parmi ceux que vous avez accordés au collègue, et ils
   s'ajoutent à ceux que ce choix retient (#1797). Cela vaut pour toute compétence, dans un sujet comme
-  dans un groupe. Sans `/`, y compris au second message de la proposition ci-dessus, ce choix peut
+  dans un groupe. Quand un tour compte plus de 50 outils, ceux d'une compétence peuvent encore attendre
+  derrière la recherche d'outils : le collègue IA les y trouve. Sans `/`, y compris au second message de la proposition ci-dessus, ce choix peut
   encore les écarter. Pour l'éviter aussi, n'accordez pas plus de 12 outils au collègue, par exemple en
   lui retirant les trois outils d'API des données ouvertes (`search_apis`, `get_api_doc`,
   `call_open_api`).
