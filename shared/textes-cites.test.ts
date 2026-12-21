@@ -125,9 +125,17 @@ describe("les versions de toutes les réponses d'un groupe", () => {
       appel(`v${rang}`, "mcp__legifrance__check_references"),
       reponse(`v${rang}`, resultat([lecture])),
     ]);
-    expect([
+    const duGroupe = [
       ...textesDesReponses(lectures.map((lecture) => [lecture])).values(),
-    ]).toEqual(textesCites(memeFil, VERIFIE.lien));
+    ];
+    expect(duGroupe).toEqual(textesCites(memeFil, VERIFIE.lien));
+    expect(duGroupe).toEqual([
+      {
+        ...VERIFIE,
+        detail: "cette version prend fin le 1er janvier 2028",
+        nota: true,
+      },
+    ]);
   });
 
   test("rien d'autre que Légifrance ne passe", () => {

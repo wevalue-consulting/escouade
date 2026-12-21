@@ -540,7 +540,8 @@ describe("dans une conversation de groupe", () => {
       ligne(
         "m1:documentation",
         `[repris](${LU.lien}), [de mémoire](${TROUVE}), [ailleurs](https://exemple.test/)`,
-        { agentId: "documentation" },
+        // Sa vérification de la loi ne rend pas le nota que la première a rendu : il reste à lire.
+        { agentId: "documentation", textes: [LOI] },
       ),
       // Encore en cours : le serveur ne joint ses lectures qu'à la fin.
       ligne("m2:veille", `[en cours](${ABROGE.lien})`, { status: "running" }),
