@@ -1,4 +1,5 @@
 import { type AbstractAgent, useAgent } from "@copilotkit/react-core/v2";
+import { MESSAGE_TROP_LOURD } from "@openbot/shared/pieces-ecartees";
 import type { RefusalPlace } from "@openbot/shared/provider-refusal";
 import { useEffect, useState } from "react";
 import { t } from "@/lib/i18n";
@@ -80,6 +81,14 @@ export function runErrorReason(
     personMessage({ code, params: metadata?.params ?? params }) ??
     stoppedReason(message, place)
   );
+}
+
+/**
+ * Escouade (#1838) : faux pour un message trop lourd. « Réessayer » relancerait le même message, refusé
+ * de nouveau, et viderait la zone de saisie où ses pièces viennent de revenir.
+ */
+export function retryMayHelp(event: unknown): boolean {
+  return (event as { code?: unknown } | undefined)?.code !== MESSAGE_TROP_LOURD;
 }
 
 /**
@@ -203,11 +212,14 @@ export function followLastRun(
 ): {
   /** The last run's failure, in its own words, or null when it did not fail. */
   failure: () => string | null;
+  /** Escouade (#1838) : si « Réessayer » peut servir après cet échec. Voir {@link retryMayHelp}. */
+  retryable: () => boolean;
   /** Whether the last run the join has heard of started and has not ended yet. */
   running: () => boolean;
   stop: () => void;
 } {
   let failure: string | null = null;
+  let retryable = true;
   let broken = false;
   let running = false;
   const subscription = agent.subscribe({
@@ -223,6 +235,7 @@ export function followLastRun(
       // Escouade (#1838) : le code est rejoué aussi, donc la langue de l'interface après un
       // rechargement.
       failure = runErrorReason(event, place);
+      retryable = retryMayHelp(event);
       running = false;
     },
     onRunFailed: () => {
@@ -232,6 +245,7 @@ export function followLastRun(
   });
   return {
     failure: () => (broken ? null : failure),
+    retryable: () => retryable,
     running: () => !broken && running,
     stop: () => subscription.unsubscribe(),
   };

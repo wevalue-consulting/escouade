@@ -21,6 +21,19 @@ import {
  * anglaise avec l'identifiant de la pièce, et le rejeu du fil n'en gardait rien.
  */
 
+/** Le nombre d'images que porte chaque message de la personne, dans une demande reçue par le modèle. */
+function imagesParMessage(demande: string | undefined): number[] {
+  const { messages } = JSON.parse(demande ?? "{}") as {
+    messages: { role: string; content: unknown }[];
+  };
+  return messages
+    .filter((m) => m.role === "user")
+    .map(
+      (m) =>
+        JSON.stringify(m.content).match(/data:image\/png;base64/g)?.length ?? 0,
+    );
+}
+
 type Evenement = {
   type: string;
   code?: string;
@@ -83,7 +96,10 @@ afterAll(async () => {
   await database?.drop();
 });
 
-test("au-delà de 32 Mo, la personne et le modèle savent quelle pièce manque, et le refus d'un message trop lourd reste dit au rejeu", async () => {
+type Piece = { metadata: { attachmentId: string; filename: string } };
+
+/** Un sujet neuf, et de quoi y joindre, envoyer et rejouer comme le fait l'application. */
+async function nouveauSujet() {
   const base = `http://127.0.0.1:${server.port}`;
   const cree = await fetch(`${base}/api/channels`, {
     method: "POST",
@@ -95,12 +111,12 @@ test("au-delà de 32 Mo, la personne et le modèle savent quelle pièce manque, 
   } & { id: string; threadId: string };
   const sujet = corps.channel ?? corps;
 
-  /** Une image de 7 Mo, envoyée comme le fait la zone de saisie. */
-  const joindre = async (nom: string) => {
+  /** Une image, envoyée comme le fait la zone de saisie. */
+  const joindre = async (nom: string, mo = 7) => {
     const formulaire = new FormData();
     formulaire.set(
       "file",
-      new File([PNG, randomBytes(7 * 1024 * 1024)], nom, {
+      new File([PNG, randomBytes(mo * 1024 * 1024)], nom, {
         type: "image/png",
       }),
     );
@@ -145,10 +161,19 @@ test("au-delà de 32 Mo, la personne et le modèle savent quelle pièce manque, 
       .map((ligne) => JSON.parse(ligne.slice(5)) as Evenement);
   };
 
+  const retirer = async (piece: Piece) => {
+    const reponse = await fetch(
+      `${base}/api/attachments/${piece.metadata.attachmentId}`,
+      { method: "DELETE" },
+    );
+    expect(reponse.status).toBe(204);
+  };
+
   const fil: unknown[] = [];
-  const envoyer = async (texte: string, noms: string[]) => {
-    const pieces = [];
-    for (const nom of noms) pieces.push(await joindre(nom));
+  const envoyer = async (texte: string, jointes: (string | Piece)[]) => {
+    const pieces: Piece[] = [];
+    for (const jointe of jointes)
+      pieces.push(typeof jointe === "string" ? await joindre(jointe) : jointe);
     fil.push({
       id: randomUUID(),
       role: "user",
@@ -164,8 +189,14 @@ test("au-delà de 32 Mo, la personne et le modèle savent quelle pièce manque, 
       });
     return evenements;
   };
-  const avis = (evenements: Evenement[]) =>
-    evenements.filter((e) => e.type === "CUSTOM");
+  return { appeler, envoyer, joindre, retirer };
+}
+
+const avis = (evenements: Evenement[]) =>
+  evenements.filter((e) => e.type === "CUSTOM");
+
+test("au-delà de 32 Mo, la personne et le modèle savent quelle pièce manque, et le refus d'un message trop lourd reste dit au rejeu", async () => {
+  const { appeler, envoyer } = await nouveauSujet();
 
   // Sous la limite : rien à dire.
   expect(avis(await envoyer("Voici le plan.", ["plan-1.png"]))).toEqual([]);
@@ -231,4 +262,58 @@ test("au-delà de 32 Mo, la personne et le modèle savent quelle pièce manque, 
   }
   expect(avis(rejoues)).toEqual([ecartee]);
   expect(rejoues.at(-1)).toMatchObject(refus);
+}, 120_000);
+
+/*
+ * Le message refusé reste dans le fil. Constaté par la revue de la PR 1840 : ses 35 Mo, que le collègue
+ * IA n'a jamais reçus, prenaient la place de pièces plus anciennes, et la pièce retirée comme le refus
+ * le demande était annoncée manquante.
+ */
+test("après un refus, les pièces du message refusé ne prennent la place de personne et ne sont pas dites écartées", async () => {
+  const { envoyer, joindre, retirer } = await nouveauSujet();
+  await envoyer("Voici le plan.", [await joindre("plan.png", 1)]);
+  const lots: Piece[] = [];
+  for (const n of [1, 2, 3, 4, 5]) lots.push(await joindre(`lot-${n}.png`));
+  const refus = await envoyer("Compare tout.", lots);
+  expect(refus.at(-1)).toMatchObject({ code: "attachment.message_too_heavy" });
+
+  // Laissé tel quel (la page rechargée vide la zone de saisie), d'autres fichiers partent.
+  const laisse = await envoyer("Compare ceux-ci.", ["a.png", "b.png"]);
+  expect(avis(laisse)).toEqual([]);
+  expect(imagesParMessage(recus.at(-1))).toEqual([1, 0, 2]);
+
+  // La consigne suivie : une pièce retirée, les autres renvoyées. Les deux derniers fichiers, eux,
+  // sont bien partis : ils sont écartés pour de vrai, et eux seuls sont nommés.
+  const [, , , , cinquieme] = lots;
+  if (!cinquieme) throw new Error("Le cinquième lot manque.");
+  await retirer(cinquieme);
+  const suivie = await envoyer("Compare tout.", lots.slice(0, 4));
+  expect(avis(suivie)).toMatchObject([
+    {
+      value: {
+        pieces: [
+          { nom: "plan.png", nombre: 1 },
+          { nom: "a.png", nombre: 1 },
+          { nom: "b.png", nombre: 1 },
+        ],
+        total: 3,
+      },
+    },
+  ]);
+  expect(imagesParMessage(recus.at(-1))).toEqual([0, 0, 0, 4]);
+}, 120_000);
+
+test("dans un sujet neuf, la consigne du refus suivie ne laisse aucun avis, et le plan d'avant part toujours", async () => {
+  const { envoyer, joindre, retirer } = await nouveauSujet();
+  await envoyer("Voici le plan.", [await joindre("plan.png", 1)]);
+  const lots: Piece[] = [];
+  for (const n of [1, 2, 3, 4, 5]) lots.push(await joindre(`lot-${n}.png`));
+  await envoyer("Compare tout.", lots);
+  const [, , , , cinquieme] = lots;
+  if (!cinquieme) throw new Error("Le cinquième lot manque.");
+  await retirer(cinquieme);
+  expect(avis(await envoyer("Compare tout.", lots.slice(0, 4)))).toEqual([]);
+  expect(imagesParMessage(recus.at(-1))).toEqual([1, 0, 4]);
+  expect(avis(await envoyer("Et le plan ?", []))).toEqual([]);
+  expect(imagesParMessage(recus.at(-1))).toEqual([1, 0, 4, 0]);
 }, 120_000);

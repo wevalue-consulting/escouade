@@ -75,7 +75,7 @@ import {
   untypedOfficeUpload,
   uploadClaim,
 } from "./attachment-mime";
-import type { StoredAttachment } from "./attachment-parts";
+import type { StoredAttachment, StoredWeight } from "./attachment-parts";
 import { estExportTranscriptsRange } from "./export-transcripts";
 import { type FirstMessageDeps, sendFirstMessage } from "./first-message";
 import { readAttachedOffice, rememberOfficeText } from "./office-attachments";
@@ -155,6 +155,8 @@ export function loadActorAttachment(database: Database, actorId: string) {
     {
       // Les PDF de cette personne restent dans sa voie de lecture.
       reader: actorId,
+      weights: (ids: readonly string[], threadId: string) =>
+        attachmentWeightsForTurn(database, { actorId, threadId }, ids),
       firstTranscript: (threadId: string, agentId: string, id: string) =>
         firstTranscript(database, actorId, threadId, agentId, id).catch(() => {
           // La requête et ses paramètres ne doivent pas arriver dans la conversation.
@@ -412,6 +414,51 @@ export async function loadAttachmentForTurn(
       ),
     );
   return row ?? null;
+}
+
+/**
+ * Escouade (#1838) : le type et le poids des pièces que ce tour peut lire, sans leurs octets. Les
+ * mêmes droits que {@link loadAttachmentForTurn}, terme à terme : une pièce absente d'ici est une
+ * pièce que ce tour ne lirait pas. Les clés sont en minuscules, comme Postgres écrit un uuid.
+ */
+export async function attachmentWeightsForTurn(
+  database: Database,
+  turn: { actorId: string; threadId: string },
+  ids: readonly string[],
+): Promise<Map<string, StoredWeight>> {
+  const known = ids.filter(isUuidShaped);
+  if (known.length === 0) return new Map();
+  const rows = await database
+    .select({
+      id: attachments.id,
+      mimeType: attachments.mimeType,
+      sizeBytes: attachments.sizeBytes,
+    })
+    .from(attachments)
+    .innerJoin(
+      channels,
+      and(eq(channels.id, attachments.channelId), isNull(channels.deletedAt)),
+    )
+    .innerJoin(
+      channelMemberships,
+      and(
+        eq(channelMemberships.channelId, attachments.channelId),
+        eq(channelMemberships.userId, turn.actorId),
+      ),
+    )
+    .where(
+      and(
+        inArray(attachments.id, known),
+        inTheTurnsChannel(database, turn.threadId),
+        or(
+          isNotNull(attachments.attachedAt),
+          eq(attachments.uploadedBy, turn.actorId),
+        ),
+      ),
+    );
+  return new Map(
+    rows.map(({ id, ...weight }) => [id.toLowerCase(), weight] as const),
+  );
 }
 
 /**

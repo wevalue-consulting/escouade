@@ -69,6 +69,11 @@ let plans: RunPlan[] = [];
 let recorded = new Map<string, unknown[]>();
 /** The thread's stored messages: what was said, and nothing about how a run ended. */
 let stored = new Map<string, Message[]>();
+/**
+ * Escouade (#1838) : combien d'évènements `/connect` rejoue avant de se taire, flux ouvert, comme un
+ * rejeu trop lent pour le délai de la jonction. Null : le rejeu entier.
+ */
+let replayStallsAfter: number | null = null;
 let stopRequests: string[] = [];
 /** Escouade (#427) : les battements reçus, par conversation (`/queue/alive`). */
 let beatsHeard: string[] = [];
@@ -248,7 +253,15 @@ beforeAll(() => {
         });
       if (url.pathname.endsWith("/connect")) {
         const body = (await request().json()) as { threadId?: string };
-        return sse(recorded.get(body.threadId ?? "") ?? []);
+        const replay = recorded.get(body.threadId ?? "") ?? [];
+        if (replayStallsAfter === null) return sse(replay);
+        const heard = frames(replay.slice(0, replayStallsAfter));
+        return new NativeResponse(
+          new ReadableStream({
+            start: (stream) => stream.enqueue(new TextEncoder().encode(heard)),
+          }),
+          { headers: { "content-type": "text/event-stream" } },
+        );
       }
       if (url.pathname.endsWith("/run"))
         return run(RunAgentInputSchema.parse(await request().json()));
@@ -320,6 +333,7 @@ afterEach(() => {
   stopRequests = [];
   beatsHeard = [];
   turnSignalsHeard = [];
+  replayStallsAfter = null;
   stalled = null;
   stepsRun = 0;
 });
@@ -731,9 +745,37 @@ test("Escouade (#1838) : a message too heavy to send says so in the interface's 
   const live = open();
   await send(live, "Compare these");
   expect((await live.findByTestId("transcript-stopped")).textContent).toBe(DIT);
+  // Retrying would send the same message, refused again, and empty the box its files came back to.
+  expect(live.queryByRole("button", { name: "Retry" })).toBeNull();
 
   live.unmount();
   const back = open();
   await settled(back, "Compare these");
   expect((await back.findByTestId("transcript-stopped")).textContent).toBe(DIT);
+  expect(back.queryByRole("button", { name: "Retry" })).toBeNull();
+});
+
+test("Escouade (#1838) : a replay cut short does not leave an older turn's missing files on screen", async () => {
+  plans = [
+    { kind: "answers", text: "First plan missing.", ecartees: PLAN_1 },
+    { kind: "answers", text: "Everything fits now." },
+  ];
+  const live = open();
+  await send(live, "Here are five plans");
+  await live.findByText("First plan missing.");
+  await waitFor(() => expect(avis(live).textContent).not.toBe(""));
+  const firstRun = recorded.get(channel.threadId)?.length ?? 0;
+  expect(firstRun).toBeGreaterThan(0);
+  await send(live, "Start over");
+  await live.findByText("Everything fits now.");
+  await waitFor(() => expect(avis(live).textContent).toBe(""));
+
+  // The join's deadline comes first: the replay stops between the two turns.
+  live.unmount();
+  replayStallsAfter = firstRun;
+  const back = open();
+  // The stored history is read once the join is over, 1.5 s after it began.
+  await back.findByText("Everything fits now.", undefined, { timeout: 4_000 });
+  await settled(back, "Everything fits now.");
+  expect(avis(back).textContent).toBe("");
 });

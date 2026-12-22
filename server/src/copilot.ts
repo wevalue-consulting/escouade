@@ -118,6 +118,7 @@ import {
   piecesEcartees,
   resolveAttachmentParts,
   type StoredAttachment,
+  type StoredWeight,
 } from "./channels/attachment-parts";
 import {
   attachedSpreadsheetNote,
@@ -1372,6 +1373,15 @@ export type LoadAttachment = ((
 ) => Promise<StoredAttachment | null>) & {
   readonly reader: string;
   /**
+   * Escouade (#1838) : le type et le poids des pièces que ce tour peut lire, sans leurs octets, par
+   * identifiant en minuscules. Il sert à reconnaître un message de l'historique qui n'est jamais parti
+   * (`neverSent`, `attachment-parts.ts`). Absent, tout l'historique est tenu pour envoyé.
+   */
+  weights?: (
+    ids: readonly string[],
+    threadId: string,
+  ) => Promise<ReadonlyMap<string, StoredWeight>>;
+  /**
    * #1303. La transcription du premier brouillon, ou null. Escouade (#1403) : `longue` quand elle
    * peut dépasser le plafond d'une pièce jointe, et que le brouillon doit pouvoir en lire la suite.
    */
@@ -1511,6 +1521,15 @@ async function inlineAttachments(
   const budget = newInlineBudget(undefined, load.reader);
   if (relitLesClasseurs) budget.classeurRelisible = attachedSpreadsheetNote;
   if (relitLesTextes) budget.texteRelisible = attachedTextCut;
+  // Escouade (#1838) : ce que pèsent les pièces de l'historique, pour ne pas compter celles d'un
+  // message refusé, que personne n'a reçues.
+  const behind = messages.flatMap((message, index) =>
+    message.role === "user" && index !== asked
+      ? attachmentIdsIn(message.content)
+      : [],
+  );
+  if (behind.length > 0)
+    budget.weights = await load.weights?.([...new Set(behind)], threadId);
   const inlined = [...messages];
   /**
    * The ids to stamp once the whole walk has come back, or none.

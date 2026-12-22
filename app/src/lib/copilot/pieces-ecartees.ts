@@ -8,7 +8,7 @@ import {
   type PiecesEcartees,
 } from "@openbot/shared/pieces-ecartees";
 import type { RefusalPlace } from "@openbot/shared/provider-refusal";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { locale, t } from "@/lib/i18n";
 
 /**
@@ -20,11 +20,12 @@ import { locale, t } from "@/lib/i18n";
  * si ce tour n'a rien écarté. Un tour en échec ne dit rien des pièces : l'avis d'avant reste.
  *
  * Rejoindre le fil rejoue les évènements de chaque tour gardé : l'avis revient donc après un
- * rechargement, à condition que cet abonnement soit posé avant la jonction.
+ * rechargement, à condition que cet abonnement soit posé avant la jonction. Rend aussi de quoi oublier
+ * l'avis, pour un rejeu coupé avant le dernier tour.
  */
 export function usePiecesEcartees(
   agent: Pick<AbstractAgent, "subscribe">,
-): PiecesEcartees | null {
+): [ecartees: PiecesEcartees | null, oublier: () => void] {
   const [ecartees, setEcartees] = useState<PiecesEcartees | null>(null);
   useEffect(() => {
     let dites = false;
@@ -44,7 +45,8 @@ export function usePiecesEcartees(
     });
     return () => abonnement?.unsubscribe();
   }, [agent]);
-  return ecartees;
+  const oublier = useCallback(() => setEcartees(null), []);
+  return [ecartees, oublier];
 }
 
 function nommer({ nom, nombre, precedent }: PieceEcartee): string {

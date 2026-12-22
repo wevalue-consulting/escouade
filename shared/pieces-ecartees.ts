@@ -69,7 +69,8 @@ export function lirePiecesEcartees(evenement: unknown): PiecesEcartees | null {
   return { pieces: lues as PieceEcartee[], total, limitBytes };
 }
 
-const TROP_LOURD = "attachment.message_too_heavy";
+/** Le code du refus d'un message trop lourd. Relancé tel quel, le message serait refusé de nouveau. */
+export const MESSAGE_TROP_LOURD = "attachment.message_too_heavy";
 
 /**
  * Escouade (#1838) : les pièces du message auquel le tour répond dépassent à elles seules ce qu'un
@@ -79,11 +80,11 @@ const TROP_LOURD = "attachment.message_too_heavy";
  * lit pas le code.
  */
 export class PiecesTropLourdes extends Error {
-  readonly code = TROP_LOURD;
-  readonly params: PersonMessageParams<typeof TROP_LOURD>;
+  readonly code = MESSAGE_TROP_LOURD;
+  readonly params: PersonMessageParams<typeof MESSAGE_TROP_LOURD>;
 
-  constructor(params: PersonMessageParams<typeof TROP_LOURD>) {
-    super(personMessageText(TROP_LOURD, params, "fr"));
+  constructor(params: PersonMessageParams<typeof MESSAGE_TROP_LOURD>) {
+    super(personMessageText(MESSAGE_TROP_LOURD, params, "fr"));
     this.name = "PiecesTropLourdes";
     this.params = params;
   }

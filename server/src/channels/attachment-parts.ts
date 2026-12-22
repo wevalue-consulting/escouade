@@ -351,6 +351,18 @@ function unavailableNote(part: Record<string, unknown>, id: string): unknown {
 }
 
 /**
+ * Escouade (#1838) : la note d'une pièce dont le message n'est jamais parti au modèle. Voir
+ * {@link neverSent}. Ni « plus disponible » ni « écartée » : la personne ne l'a pas perdue, et le
+ * modèle ne l'a jamais eue.
+ */
+function neverSentNote(part: Record<string, unknown>, id: string): unknown {
+  return {
+    type: "text",
+    text: `[La pièce jointe ${entreGuillemets(displayName(part, id))} de ce message ne vous a jamais été envoyée : ce message a été refusé ou arrêté avant de vous parvenir. Vous n'en voyez pas le contenu ici. Si la demande porte sur elle et qu'elle n'a pas été jointe de nouveau depuis, dites-le plutôt que de répondre sur son contenu, et proposez de la joindre de nouveau.]`,
+  };
+}
+
+/**
  * The text part that stands in for an attachment this run had no room left for.
  *
  * A DIFFERENT SENTENCE FROM {@link unavailableNote}, ON PURPOSE. "No longer
@@ -540,6 +552,11 @@ export type InlineBudget = {
   ecartees: Set<string>;
   servies: Set<string>;
   /**
+   * Escouade (#1838) : le poids des pièces de l'historique, par identifiant en minuscules. Absent, tout
+   * l'historique est tenu pour envoyé. Voir {@link neverSent}.
+   */
+  weights?: ReadonlyMap<string, StoredWeight>;
+  /**
    * Fork Escouade : les PDF que ce tour peut encore relire faute de trouver leur texte en cache.
    * Voir {@link MAX_PDF_REREADS_PER_RUN}.
    */
@@ -654,6 +671,41 @@ export function piecesEcartees(
       }),
     );
   return { pieces, total: absentes.size, limitBytes: budget.limit };
+}
+
+/** Ce que la base dit d'une pièce sans en lire les octets. */
+export type StoredWeight = { mimeType: string; sizeBytes: number };
+
+/**
+ * Escouade (#1838) : vrai pour un message de l'historique dont les pièces n'ont jamais atteint un
+ * modèle.
+ *
+ * POURQUOI. Un message refusé parce qu'il dépasse 32 Mo reste dans le fil. Compté comme les autres, il
+ * prenait toute la place au tour suivant : des pièces plus anciennes ne partaient plus, et la personne
+ * qui avait retiré un fichier, comme le refus le lui demandait, lisait ensuite que ce fichier manquait.
+ *
+ * COMMENT, SANS REGISTRE DES REFUS. Un tour qui part marque toutes les pièces de son message envoyées,
+ * ou aucune (`markAttachmentsSent`), et une pièce marquée ne se supprime plus. Un message dont une
+ * pièce manque en base n'est donc jamais parti : c'est le refusé dont la personne a retiré un fichier.
+ * Et un message qui pèse à lui seul plus que la limite n'a pas pu partir : c'est le refusé laissé tel
+ * quel. Même calcul que le refus ({@link inlineCharge}, partie par partie).
+ */
+function neverSent(
+  ids: readonly (string | null)[],
+  budget: InlineBudget | undefined,
+): boolean {
+  if (!budget?.weights) return false;
+  let total = 0;
+  for (const id of ids) {
+    if (id === null) continue;
+    const weight = budget.weights.get(id.toLowerCase());
+    if (!weight) return true;
+    total += inlineCharge(
+      classifyAttachment(weight.mimeType),
+      weight.sizeBytes,
+    );
+  }
+  return total > budget.limit;
 }
 
 async function resolvePart(
@@ -1113,11 +1165,21 @@ export async function resolveAttachmentParts(
     return reading;
   };
 
+  // Escouade (#1838) : rien n'est lu ni compté pour un message que le modèle n'a jamais reçu.
+  const jamaisParti = onMissing === "note" && neverSent(ids, budget);
+
   const resolved: unknown[] = [];
   for (const [index, part] of content.entries()) {
     const id = ids[index];
     if (parAdresse[index]) {
       resolved.push({ type: "text", text: NOTE_FICHIER_PAR_ADRESSE });
+      continue;
+    }
+    if (jamaisParti && id !== null) {
+      const note = budget?.weights?.has(id.toLowerCase())
+        ? neverSentNote
+        : unavailableNote;
+      resolved.push(note(part as Record<string, unknown>, id));
       continue;
     }
     resolved.push(

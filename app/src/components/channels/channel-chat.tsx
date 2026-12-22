@@ -113,6 +113,7 @@ import {
 import { releaseServerOwnedInterrupts } from "@/lib/copilot/server-owned-interrupts";
 import {
   followLastRun,
+  retryMayHelp,
   runErrorReason,
   stoppedReason,
 } from "@/lib/copilot/stopped-turn";
@@ -786,7 +787,7 @@ export function ChannelChat({
    * Escouade (#1838) : les pièces jointes que le dernier tour n'a pas envoyées au collègue IA. Avant la
    * jonction ci-dessous, qui rejoue les tours gardés aux abonnés que l'agent a déjà.
    */
-  const ecartees = usePiecesEcartees(agent);
+  const [ecartees, oublierEcartees] = usePiecesEcartees(agent);
 
   // Join the gateway socket, restore durable history, then release the first-message gate.
   useEffect(() => {
@@ -832,6 +833,9 @@ export function ChannelChat({
         openJoined.current();
         setJoinCarries(false);
       }
+      // Escouade (#1838) : un rejeu coupé au délai a pu s'arrêter avant le dernier tour. Mieux vaut ne
+      // rien dire jusqu'au prochain que de nommer une pièce repartie depuis.
+      if (joined !== "connected" && current) oublierEcartees();
       /*
        * The last run failed, so say so again, as the turn did when it failed. Only from a replay
        * that finished: one ended at the deadline may stop short of the run that answered. Not over
@@ -839,8 +843,10 @@ export function ChannelChat({
        */
       const failed = joined === "connected" ? lastRun.failure() : null;
       if (failed !== null && current && turnsRef.current === 0) {
-        // Its request is in the replayed thread, so it can be run again (#527).
-        setRunError((shown) => shown ?? { reason: failed, retryable: true });
+        // Its request is in the replayed thread, so it can be run again (#527), unless it would only
+        // be refused again (#1838).
+        const retryable = lastRun.retryable();
+        setRunError((shown) => shown ?? { reason: failed, retryable });
       }
 
       try {
@@ -891,6 +897,7 @@ export function ChannelChat({
     channel.id,
     channel.threadId,
     runtimeAgentId,
+    oublierEcartees,
   ]);
 
   /*
@@ -1750,7 +1757,11 @@ export function ChannelChat({
         // referait ce que le collègue IA a fait. `deliver` remet ses étapes à l'écran.
         const redo = refusedAsRedo(event);
         if (redo) redoRefused.current = true;
-        fail(runErrorReason(event, refusalPlace.current), true, !redo);
+        fail(
+          runErrorReason(event, refusalPlace.current),
+          true,
+          !redo && retryMayHelp(event),
+        );
       },
       onRunFailed: ({ error }) => {
         /*
