@@ -46,6 +46,10 @@ import type { RemiseEntreDeuxPas } from "@openbot/toolkit/copilotkit/remise";
 import type { GrantedTool, ToolExecution } from "@openbot/toolkit/granted-tool";
 import { parametersFor } from "@openbot/toolkit/granted-tool";
 import { HeadlessToolsMiddleware } from "@openbot/toolkit/headless-tools";
+import {
+  etapeRepriseEnDernier,
+  jusquALEtape,
+} from "@openbot/toolkit/etape-reprise";
 import { sanitizeSeededHistory } from "@openbot/toolkit/history-sanitize";
 import { executeNativeApprovalTool } from "@openbot/toolkit/native-approval";
 import {
@@ -2926,7 +2930,11 @@ function remoteAgentWithStandingRole(
              * conversation. Only the words: this deployment cannot hold a loop it does not run to
              * closing it.
              */
-            ...promptSection("routine_checklist", routineChecklistOf(messages)),
+            ...promptSection(
+              "routine_checklist",
+              // Escouade (#1848) : celle du passage repris, pas d'un passage lancé depuis.
+              routineChecklistOf(jusquALEtape(messages, answeredByResume)),
+            ),
             ...promptSection(
               "model_and_date",
               [
@@ -2946,7 +2954,11 @@ function remoteAgentWithStandingRole(
              * Another Bot's answer as that Bot's words, after the sanitiser and the attachments as
              * on the built-in path. See `bot-answers.ts`.
              */
-            ...attributeBotAnswers(messages, botNames),
+            // Escouade (#1848) : l'étape qu'une carte vient de répondre, lue en dernier.
+            ...etapeRepriseEnDernier(
+              attributeBotAnswers(messages, botNames),
+              answeredByResume,
+            ),
           ],
           /*
            * The Bot's own grants, added to whatever the surface offered.

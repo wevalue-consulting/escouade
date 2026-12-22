@@ -74,6 +74,7 @@ import {
   type HeadlessWaiting,
   OPENBOT_WAITING_METADATA,
 } from "./headless-tools";
+import { ecritDepuis } from "./etape-reprise";
 import {
   maybeRunAnswerFor,
   maybeRunAnswerId,
@@ -81,7 +82,7 @@ import {
   unansweredCallMayHaveActed,
 } from "./history-sanitize";
 import type { AuditInitiator } from "./initiator";
-import { keepLease } from "./lease";
+import { keepLease, ThreadBusyError } from "./lease";
 import { TURN_LIMITS } from "./limits";
 import {
   admittedTurn,
@@ -378,7 +379,8 @@ const SERVER_RUNS_COMPUTER = { serverRunsComputer: true } as const;
  * What a turn is given, and what it may persist.
  *
  * `messages` is the conversation the run sees: the seeded history plus this turn's message, or, for a
- * continuation, the snapshot it stopped on plus the answer to the call it was waiting for.
+ * continuation, the snapshot it stopped on plus the answer to the call it was waiting for, and
+ * whatever the thread has gained since (`ecritDepuis`, #1848).
  *
  * `persistedInputMessages` is WHAT THIS RUN IS ALLOWED TO PERSIST, and it is mandatory. `run.mjs:117-127`:
  * the set subtraction on ids, not on positions. The runner defaults it to the WHOLE input
@@ -417,6 +419,8 @@ export function turnMessages(input: {
             ...continuation.result,
           },
           ...notRunBeside(continuation, stored),
+          // Escouade (#1848) : ce qui a été écrit et fait depuis l'ouverture de la carte.
+          ...ecritDepuis(continuation, stored),
         ],
         new Set(),
         SERVER_RUNS_COMPUTER,
@@ -1333,6 +1337,24 @@ export function createTurnRunner(options: {
     });
 
     try {
+      /*
+       * Escouade (#1848) : le fil a été lu avant de prendre le verrou. Un tour de la personne qui a
+       * fini entre les deux manquerait à la reprise, qui referait ce qu'il a fait. Rendue comme pour
+       * une conversation occupée : l'appelant la reprend, et rien n'est refait.
+       */
+      if (continuation) {
+        const { messages: relus } = await historyOrEmpty(
+          () =>
+            intelligence.getThreadMessages({ threadId, userId: ownerUserId }),
+          { messages: [] as ThreadHistoryMessage[] },
+        );
+        const lus = history.messages;
+        if (
+          relus.length !== lus.length ||
+          relus.some(({ id }, index) => id !== lus[index]?.id)
+        )
+          throw new ThreadBusyError(threadId);
+      }
       const cancelled = new Promise<never>((_resolve, reject) => {
         cancelTurn = () => {
           void options

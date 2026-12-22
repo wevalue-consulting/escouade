@@ -8,7 +8,17 @@ import {
   OUTCOME_UNKNOWN,
   WAITING_FOR_DECISION,
 } from "@openbot/shared/approval-outcomes";
-import { and, eq, exists, inArray, isNull, or, sql } from "drizzle-orm";
+import { GRIST_ADD, GRIST_UPDATE } from "@openbot/shared/grist-update";
+import {
+  and,
+  eq,
+  exists,
+  inArray,
+  isNotNull,
+  isNull,
+  or,
+  sql,
+} from "drizzle-orm";
 import type { Database } from "../db/client";
 import { approvalRequests } from "../db/schema/approvals";
 import {
@@ -253,6 +263,10 @@ export type ResultatsDuFil = (
  * Seulement pour la personne qui a répondu, et tant que la conversation lui est ouverte : elle en est
  * membre aujourd'hui, et la conversation n'est pas supprimée. Sinon, rien, comme pour un appel sans
  * demande.
+ *
+ * Escouade (#1848) : une lecture Grist faite ne rend rien non plus. Sa demande ne garde pas
+ * l'organisation lue : rien ne dit ici si la personne y a encore accès. L'étape dit que l'action est
+ * autorisée et que son résultat s'affichera, et la reprise l'écrit dans le fil.
  */
 export function createResultatsDuFil(
   database: Database,
@@ -302,10 +316,24 @@ export function createResultatsDuFil(
       )
       .limit(1);
     if (!ouverte) return {};
+    const lectures = await database
+      .select({ id: approvalRequests.toolCallId })
+      .from(approvalRequests)
+      .where(
+        and(
+          eq(approvalRequests.ownerUserId, qui.ownerUserId),
+          inArray(approvalRequests.toolCallId, [...toolCallIds]),
+          isNotNull(approvalRequests.result),
+          sql`${approvalRequests.action}->>'toolRef' like 'grist/%'`,
+          sql`${approvalRequests.action}->>'toolRef' not in (${GRIST_ADD}, ${GRIST_UPDATE})`,
+        ),
+      );
+    const tues = new Set(lectures.map(({ id }) => id));
+    const lisibles = [...new Set(toolCallIds)].filter((id) => !tues.has(id));
     const lus: { role: string; toolCallId?: string; content?: string }[] =
       await etat(
         qui,
-        [...new Set(toolCallIds)].map((id) => ({
+        lisibles.map((id) => ({
           id: `appel:${id}`,
           role: "assistant",
           toolCalls: [{ id }],

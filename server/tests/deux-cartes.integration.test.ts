@@ -39,6 +39,7 @@ import {
   RESUME_CUT_OFF_LINE,
 } from "../src/approvals/resume-sweep";
 import type { GristOrganizationsOf } from "../src/approvals/grist-update";
+import { createParolesDepuis } from "../src/approvals/paroles-depuis";
 import { createApprovalRoutes } from "../src/approvals/routes";
 import { createApprovalService } from "../src/approvals/service";
 import { createApprovalStore } from "../src/approvals/store";
@@ -1099,18 +1100,7 @@ describe("une carte reste sans réponse", () => {
       .values({ channelId: s.own.id, userId: autre.owner.id });
     expect(await lire(autre.owner.id, s.own.threadId, appels)).toEqual(rien);
 
-    // Supprimée, puis rétablie.
-    const supprimee = (deletedAt: Date | null) =>
-      database
-        .update(channels)
-        .set({ deletedAt })
-        .where(eq(channels.id, s.own.id));
-    await supprimee(new Date());
-    expect(await lu()).toEqual(rien);
-    await supprimee(null);
-    expect((await lu()).corps.results).not.toEqual({});
-
-    // Ses autres conversations n'ouvrent pas celle-ci.
+    // Elle a d'autres conversations : elles n'ouvrent pas celle-ci quand elle est supprimée.
     await database
       .insert(channelMemberships)
       .values({ channelId: autre.own.id, userId: s.owner.id });
@@ -1125,6 +1115,17 @@ describe("une carte reste sans réponse", () => {
       agentId: autre.botId,
       threadId: randomUUID(),
     });
+    // Supprimée, puis rétablie.
+    const supprimee = (deletedAt: Date | null) =>
+      database
+        .update(channels)
+        .set({ deletedAt })
+        .where(eq(channels.id, s.own.id));
+    await supprimee(new Date());
+    expect(await lu()).toEqual(rien);
+    await supprimee(null);
+    expect((await lu()).corps.results).not.toEqual({});
+
     // Un groupe : chaque personne y a son fil avec chaque collègue IA, et le garde après son départ.
     await database
       .delete(channelThreads)
@@ -1184,6 +1185,394 @@ describe("une carte reste sans réponse", () => {
  * L'instantané d'une reprise date de l'ouverture de sa carte. Ce que les autres cartes y disaient
  * d'elles-mêmes peut être faux quand il ressert.
  */
+/**
+ * Escouade (#1848) : la personne laisse une carte, écrit autre chose, puis y répond. Le modèle
+ * programmé fait ce que la conversation qu'il reçoit lui dit de faire : sans courriel, il le demande ;
+ * sans brouillon après une réponse à la carte ou sur une demande, il le prépare ; sinon il répond.
+ */
+describe("une carte répondue après un autre message", () => {
+  type Tour = Awaited<ReturnType<typeof seed>>;
+  type Message = ChatCompletionRequest["messages"][number];
+  type Appel = { id: string; function: { name: string; arguments: string } };
+  const appelsDe = (message: Message) =>
+    (message as { tool_calls?: Appel[] }).tool_calls ?? [];
+  const nomsDe = (request: ChatCompletionRequest | undefined) =>
+    (request?.messages ?? []).flatMap((message) =>
+      appelsDe(message).map(({ function: { name } }) => name),
+    );
+  const brouillon = {
+    name: BROUILLON,
+    arguments: JSON.stringify({
+      to: [`bob@${DOMAINE}`],
+      subject: "Ordre du jour",
+      body: "À compléter.",
+    }),
+  };
+  /** Ce que la personne et le modèle ont dit et fait, dans l'ordre où la requête le porte. */
+  const recit = (request: ChatCompletionRequest | undefined) =>
+    (request?.messages ?? []).flatMap((message) =>
+      message.role === "user"
+        ? [String(message.content)]
+        : message.role === "assistant"
+          ? [
+              ...(message.content ? [String(message.content)] : []),
+              ...appelsDe(message).map(({ function: { name } }) => name),
+            ]
+          : message.role === "tool"
+            ? ["résultat"]
+            : [],
+    );
+  const ecrire = (s: Tour, texte: string, tour = runTurn) =>
+    tour({
+      ownerUserId: s.owner.id,
+      routineId: `deux-cartes-${suite}`,
+      agentId: s.botId,
+      threadId: s.own.threadId,
+      instruction: texte,
+      userMessage: { id: randomUUID(), role: "user", content: texte },
+      initiator: PERSON_INITIATOR,
+    });
+  const ordreDuFil = async (s: Tour) =>
+    (
+      await enregistres.getThreadMessages({
+        threadId: s.own.threadId,
+        userId: s.owner.id,
+      })
+    ).messages.map(({ role, content, toolCalls }) =>
+      toolCalls?.length
+        ? toolCalls.map(({ name }) => name).join()
+        : role === "tool"
+          ? "résultat"
+          : content,
+    );
+  const PREMIER = "Écris à Bob, puis prépare l'ordre du jour.";
+  const SECOND = "Et l'ordre du jour ?";
+  function faireCeQuiManque(...noms: string[]) {
+    script = (request) => {
+      const faits = nomsDe(request);
+      if (!faits.includes(ENVOI)) return { toolCalls: noms.map(courriel) };
+      if (!faits.includes(BROUILLON)) return { toolCalls: [brouillon] };
+      return { content: `Réponse ${requetes.length}` };
+    };
+  }
+
+  test.each([
+    { choix: "allow_once" as const, partis: a("bob"), dit: PARTI },
+    { choix: "deny" as const, partis: [] as string[], dit: DECLINED_BY_PERSON },
+  ])(
+    "$choix : rien de ce qui a été fait entre-temps n'est refait",
+    async ({ choix, partis, dit }) => {
+      const s = await seed();
+      faireCeQuiManque("bob");
+      const debut = await brouillons();
+      await demander(s, PREMIER);
+      expect((await ecrire(s, SECOND)).replyText).toBe("Réponse 3");
+      expect(await brouillons()).toBe(debut + 1);
+      const avant = await ordreDuFil(s);
+
+      await repondre(s.owner.id, "bob", choix);
+      await toutReprendre();
+      expect(envoyes()).toEqual(partis);
+      expect(await brouillons()).toBe(debut + 1);
+      expect(requetes).toHaveLength(4);
+      expect(reponses).toEqual(["Réponse 4"]);
+      expect(await demandes(s.owner.id)).toHaveLength(1);
+      // Le modèle lit tout ce qui a été dit et fait, et la réponse à la carte en dernier.
+      expect(recit(requetes[3])).toEqual([
+        PREMIER,
+        SECOND,
+        BROUILLON,
+        "résultat",
+        "Réponse 3",
+        ENVOI,
+        "résultat",
+      ]);
+      expect(lu(requetes[3])).toMatchObject({ bob: dit });
+      // Le fil garde son ordre : le résultat à la place de l'attente, la réponse à la fin.
+      expect(await ordreDuFil(s)).toEqual([...avant, "Réponse 4"]);
+    },
+    30_000,
+  );
+
+  test.each([
+    { quand: "le nouveau message a sa réponse", enCours: false },
+    { quand: "le nouveau message attend encore la sienne", enCours: true },
+  ])(
+    "refusée quand $quand : elle n'est pas redemandée avant que la personne reparle",
+    async ({ enCours }) => {
+      const s = await seed();
+      const pas: Pas[] = [
+        { toolCalls: [courriel("bob")] },
+        { content: "Il est midi." },
+        // La reprise : le modèle insiste, lit le refus, et répond.
+        { toolCalls: [courriel("bob")] },
+        { content: "Je ne l'ai pas envoyé." },
+        { toolCalls: [courriel("bob")] },
+      ];
+      let finir = () => {};
+      const retenu = new Promise<void>((resolve) => {
+        finir = resolve;
+      });
+      script = async () => {
+        const n = requetes.length;
+        if (n === 2 && enCours) await retenu;
+        return pas[n - 1] ?? { content: "Fin." };
+      };
+      await demander(s, "Écris à Bob.");
+      const second = ecrire(s, "Quelle heure est-il ?");
+      if (enCours) while (requetes.length < 2) await Bun.sleep(5);
+      else await second;
+      const carte = await carteDe(s.owner.id, "bob");
+      await createApprovalService(approvalStore, undefined, undefined, {
+        parolesDepuis: createParolesDepuis(enregistres, runner),
+      }).decide(s.owner.id, carte.id, "deny");
+      finir();
+      await second;
+      await toutReprendre();
+      expect(reponses).toEqual(["Je ne l'ai pas envoyé."]);
+      expect(await demandes(s.owner.id)).toHaveLength(1);
+      expect(requetes[3]?.messages.at(-1)?.content).toContain(
+        DECLINED_BY_PERSON,
+      );
+      // Elle change d'avis, en l'écrivant : une nouvelle carte s'ouvre, et rien n'est parti.
+      await demander(s, "Finalement, envoie-le.");
+      expect(await demandes(s.owner.id)).toHaveLength(2);
+      expect(envoyes()).toEqual([]);
+    },
+    30_000,
+  );
+
+  test("ce qui part est ce que la carte disait, même si le modèle a proposé une autre version depuis", async () => {
+    const s = await seed();
+    const autre = {
+      name: ENVOI,
+      arguments: JSON.stringify({
+        to: [`bob@${DOMAINE}`],
+        subject: "Réunion annulée",
+        body: "Bonjour Bob, la réunion est annulée.",
+      }),
+    };
+    script = () =>
+      requetes.length === 1
+        ? { toolCalls: [courriel("bob")] }
+        : requetes.length === 2
+          ? { toolCalls: [autre] }
+          : { content: `Réponse ${requetes.length}` };
+    await demander(s, "Écris à Bob.");
+    await demander(s, "Dis-lui plutôt qu'elle est annulée.");
+    const [premiere] = await demandes(s.owner.id);
+    await approvalService.decide(s.owner.id, premiere?.id ?? "", "allow_once");
+    await toutReprendre();
+    expect(messagerie.recus).toHaveLength(1);
+    expect(JSON.stringify(messagerie.recus)).toContain("jeudi");
+    expect(JSON.stringify(messagerie.recus)).not.toContain("annul");
+    // L'autre version attend toujours sa réponse, et le modèle le sait.
+    expect((await demandes(s.owner.id)).map(({ status }) => status)).toEqual([
+      "completed",
+      "pending",
+    ]);
+    expect(JSON.stringify(requetes[2]?.messages)).toContain(
+      "waiting for the person's decision",
+    );
+  }, 30_000);
+
+  test("deux cartes d'un même message, répondues de part et d'autre du nouveau message", async () => {
+    const s = await seed();
+    faireCeQuiManque("bob", "carole");
+    const debut = await brouillons();
+    await demander(s, "Écris à Bob et à Carole, puis prépare l'ordre du jour.");
+    await repondre(s.owner.id, "bob", "allow_once");
+    await toutReprendre();
+    await ecrire(s, SECOND);
+    await repondre(s.owner.id, "carole", "allow_once");
+    await toutReprendre();
+    expect(envoyes()).toEqual(a("bob", "carole"));
+    expect(await brouillons()).toBe(debut + 1);
+    expect(reponses).toEqual(["Réponse 4"]);
+    expect(recit(requetes[3]).slice(-4)).toEqual([
+      ENVOI,
+      ENVOI,
+      "résultat",
+      "résultat",
+    ]);
+  }, 30_000);
+
+  test("deux cartes de deux messages : la seconde sait ce que la reprise de la première a fait", async () => {
+    const s = await seed();
+    script = (request) => {
+      if (requetes.length === 1) return { toolCalls: [courriel("bob")] };
+      if (requetes.length === 2) return { toolCalls: [courriel("carole")] };
+      return nomsDe(request).includes(BROUILLON)
+        ? { content: `Réponse ${requetes.length}` }
+        : { toolCalls: [brouillon] };
+    };
+    const debut = await brouillons();
+    await demander(s, PREMIER);
+    await demander(s, "Écris aussi à Carole.");
+    await repondre(s.owner.id, "bob", "allow_once");
+    await toutReprendre();
+    expect(await brouillons()).toBe(debut + 1);
+    await repondre(s.owner.id, "carole", "allow_once");
+    await toutReprendre();
+    expect(envoyes()).toEqual(a("bob", "carole"));
+    expect(await brouillons()).toBe(debut + 1);
+    expect(reponses).toEqual(["Réponse 4", "Réponse 5"]);
+  }, 30_000);
+
+  test("une routine relancée entre-temps : la reprise finit son propre passage, avec sa liste", async () => {
+    const s = await seed();
+    const passage = (instruction: string) =>
+      runTurn({
+        ownerUserId: s.owner.id,
+        routineId: `deux-cartes-${suite}`,
+        agentId: s.botId,
+        threadId: s.own.threadId,
+        instruction,
+        initiator: PERSON_INITIATOR,
+      });
+    script = () =>
+      requetes.length === 1
+        ? { toolCalls: [courriel("bob")] }
+        : { content: `Réponse ${requetes.length}` };
+    await passage("1. Écris à Bob.\n2. Relis l'agenda.").catch(() => {});
+    await passage("1. Résume la presse.\n2. Classe les courriels.");
+    const enTete = ({ messages }: ChatCompletionRequest) =>
+      messages
+        .filter(({ role }) => role === "user")
+        .map(({ content }) => JSON.stringify(content));
+    const [seule] = enTete(requetes[0] as ChatCompletionRequest);
+    await repondre(s.owner.id, "bob", "allow_once");
+    await toutReprendre();
+    expect(envoyes()).toEqual(a("bob"));
+    const [premier, second] = enTete(requetes.at(-1) as ChatCompletionRequest);
+    // La liste à clore est sous le premier passage, comme quand il a commencé, et sous lui seul.
+    expect(premier).toBe(seule as string);
+    expect(second).toContain("Résume la presse");
+    expect(second?.length).toBeLessThan(
+      enTete(requetes[1] as ChatCompletionRequest)[1]?.length ?? 0,
+    );
+  }, 30_000);
+
+  test("un objectif ou une connexion, repris par le même tour, lisent aussi la suite du fil", async () => {
+    const s = await seed();
+    faireCeQuiManque("bob");
+    await demander(s, PREMIER);
+    await ecrire(s, SECOND);
+    const { continuation } = (await carteDe(s.owner.id, "bob")).action;
+    if (!continuation) throw new Error("La carte n'a pas de suite.");
+    const { replyText } = await runTurn({
+      ownerUserId: s.owner.id,
+      routineId: `deux-cartes-${suite}`,
+      agentId: s.botId,
+      threadId: s.own.threadId,
+      instruction: "",
+      initiator: PERSON_INITIATOR,
+      continuation: {
+        snapshot: continuation,
+        result: { content: "Connecté." },
+        messageId: randomUUID(),
+      },
+    });
+    expect(replyText).toBe("Réponse 4");
+    expect(recit(requetes[3]).slice(-3)).toEqual([
+      "Réponse 3",
+      ENVOI,
+      "résultat",
+    ]);
+  }, 30_000);
+
+  test("le tour du nouveau message est encore en cours : la reprise l'attend, et lit ce qu'il a fait", async () => {
+    const s = await seed();
+    faireCeQuiManque("bob");
+    const normal = script;
+    let finir = () => {};
+    const retenu = new Promise<void>((resolve) => {
+      finir = resolve;
+    });
+    let demarre = () => {};
+    const parti = new Promise<void>((resolve) => {
+      demarre = resolve;
+    });
+    script = async (request) => {
+      if (requetes.length === 2) {
+        demarre();
+        await retenu;
+      }
+      return normal(request);
+    };
+    const debut = await brouillons();
+    await demander(s, PREMIER);
+    const second = ecrire(s, SECOND);
+    await parti;
+    await repondre(s.owner.id, "bob", "allow_once");
+    await toutReprendre();
+    expect(envoyes()).toEqual(a("bob"));
+    expect(requetes).toHaveLength(2);
+    finir();
+    await second;
+    await toutReprendre();
+    expect(envoyes()).toEqual(a("bob"));
+    expect(await brouillons()).toBe(debut + 1);
+    expect(recit(requetes.at(-1))).toContain(SECOND);
+  }, 30_000);
+
+  test("un tour finit entre la lecture du fil et la prise du verrou : la reprise relit", async () => {
+    const s = await seed();
+    faireCeQuiManque("bob");
+    const debut = await brouillons();
+    await demander(s, PREMIER);
+    await repondre(s.owner.id, "bob", "allow_once");
+    let glisse = false;
+    const tick = serveur("course", {
+      approvalContinuationRunner: tourSur({
+        ...platform,
+        getThreadMessages: async (qui) => {
+          const lus = await platform.getThreadMessages(qui);
+          if (!glisse) {
+            glisse = true;
+            await ecrire(s, SECOND);
+          }
+          return lus;
+        },
+      }),
+    });
+    await toutReprendre(tick);
+    expect(envoyes()).toEqual(a("bob"));
+    expect(await brouillons()).toBe(debut + 1);
+    expect(recit(requetes.at(-1))).toContain(SECOND);
+    expect(reponses).toHaveLength(1);
+  }, 30_000);
+
+  test("une reprise tardive qui échoue puis réessaie ne double ni l'action ni son résultat", async () => {
+    const s = await seed();
+    faireCeQuiManque("bob");
+    const debut = await brouillons();
+    await demander(s, PREMIER);
+    await ecrire(s, SECOND);
+    let echecs = 0;
+    const tick = serveur("echec", {
+      approvalContinuationRunner: async (tour) => {
+        const rendu = await runTurn(tour);
+        if (echecs++ === 0) throw new Error("coupé après la réponse");
+        return rendu;
+      },
+    });
+    await repondre(s.owner.id, "bob", "allow_once");
+    await toutReprendre(tick);
+    await database
+      .update(workItems)
+      .set({ runAt: new Date(0) })
+      .where(eq(workItems.kind, "approval.resume"));
+    await toutReprendre(tick);
+    expect(echecs).toBe(2);
+    expect(envoyes()).toEqual(a("bob"));
+    expect(await brouillons()).toBe(debut + 1);
+    expect(
+      (await ordreDuFil(s)).filter((ligne) => ligne === "résultat"),
+    ).toHaveLength(2);
+  }, 30_000);
+});
+
 describe("un tour qui repart d'un instantané", () => {
   test("deux cartes de deux messages : un courriel parti n'est pas dit « rien n'a été fait »", async () => {
     const s = await seed();
@@ -1488,6 +1877,31 @@ describe("ce qui attendait la carte répondue en premier", () => {
     expect(await lue()).toEqual(masquee);
   }, 30_000);
 
+  test("une lecture Grist faite : l'écran dit qu'elle est autorisée, et le fil donne son résultat à la reprise", async () => {
+    const s = await deuxCartes();
+    const LUE = "Ligne 12 : 35,25";
+    await approvalService.decide(s.owner.id, s.carole.id, "allow_once");
+    await toutReprendre();
+    const poser = (ref: string) =>
+      database
+        .update(approvalRequests)
+        .set({
+          action: { ...s.carole.action, toolRef: ref },
+          result: { content: LUE },
+        })
+        .where(eq(approvalRequests.id, s.carole.id));
+    const lue = async () =>
+      (await lire(s.owner.id, s.own.threadId, [s.carole.action.toolCallId]))
+        .corps.results;
+    await poser(s.carole.action.toolRef);
+    expect(await lue()).toEqual({ [s.carole.action.toolCallId]: LUE });
+    await poser("grist/query_records");
+    expect(await lue()).toEqual({});
+    await approvalService.decide(s.owner.id, s.bob.id, "allow_once");
+    await toutReprendre();
+    expect(await dansLeFil(s)).toContain(LUE);
+  }, 30_000);
+
   /**
    * Le vrai lecteur des accès, et le vrai refus : dans un groupe d'un service que la personne a quitté,
    * il ne rend pas une liste vide, il refuse.
@@ -1755,6 +2169,49 @@ describe("ce qui attendait la carte répondue en premier", () => {
       status: "completed",
       text: "Réponse 2",
     });
+  }, 30_000);
+
+  test("un message entre les deux réponses : la routine réussit, la ligne du groupe porte la réponse", async () => {
+    const s = await deuxCartes();
+    const passage = await routineQuiAttend(s, s.bob);
+    const ligne = `${randomUUID()}:${s.botId}`;
+    await database.insert(groupMessages).values({
+      id: ligne,
+      channelId: s.own.id,
+      ownerUserId: s.owner.id,
+      agentId: s.botId,
+      threadId: s.own.threadId,
+      text: "",
+      status: "waiting",
+      details: { kind: "approval", approvalId: s.bob.id, requestId: s.bob.id },
+    });
+    const tick = serveur("groupe-tardif", {
+      groupConversations: conversationsDeGroupe(),
+    });
+    await approvalService.decide(s.owner.id, s.bob.id, "allow_once");
+    await toutReprendre(tick);
+    await runTurn({
+      ownerUserId: s.owner.id,
+      routineId: `deux-cartes-${suite}`,
+      agentId: s.botId,
+      threadId: s.own.threadId,
+      instruction: "Où en es-tu ?",
+      userMessage: { id: randomUUID(), role: "user", content: "Où en es-tu ?" },
+      initiator: PERSON_INITIATOR,
+    });
+    await approvalService.decide(s.owner.id, s.carole.id, "allow_once");
+    await toutReprendre(tick);
+    expect(envoyes()).toEqual(a("bob", "carole"));
+    expect(requetes).toHaveLength(3);
+    const lus = JSON.stringify(requetes[2]?.messages);
+    expect(lus).toContain("Où en es-tu ?");
+    expect(lus).toContain("Réponse 2");
+    expect(await passage()).toMatchObject({ status: "succeeded" });
+    const [close] = await database
+      .select()
+      .from(groupMessages)
+      .where(eq(groupMessages.id, ligne));
+    expect(close).toMatchObject({ status: "completed", text: "Réponse 3" });
   }, 30_000);
 
   test("un objectif : il reprend une fois, sur l'appel de la dernière carte, avec le résultat de l'autre", async () => {

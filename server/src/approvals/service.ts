@@ -46,6 +46,7 @@ import { estEcritureGrist, historiqueGrist } from "../runtime/historique-grist";
 import { journaliserLeRefus, TraceRefuseeError } from "../trace-obligatoire";
 import { isMarkedUntrusted } from "../untrusted-content";
 import type { ResultatsDuFil } from "./etat-des-appels";
+import type { ParolesDepuis } from "./paroles-depuis";
 import { eventContent, eventResult, reviewedEvent } from "./event";
 import { additionResult, reviewedAddition } from "./grist-add";
 import {
@@ -264,6 +265,8 @@ export function createApprovalService(
     gristOrganizationsOf?: GristOrganizationsOf;
     /** Escouade (#1845) : ce que l'écran lit d'une action faite avant que le fil le porte. */
     resultatsDuFil?: ResultatsDuFil;
+    /** Escouade (#1848) : combien de fois la personne a écrit dans le fil depuis cet appel. */
+    parolesDepuis?: ParolesDepuis;
   } = {},
 ) {
   // #663 : seul le refus effectivement inscrit fait foi. Les écritures de clôture
@@ -988,7 +991,24 @@ export function createApprovalService(
             personError("approval.no_longer_available"),
           );
       }
-      return store.decide(ownerUserId, id, decision);
+      /*
+       * Escouade (#1848) : une action refusée n'est plus retentée tant que la personne n'a pas reparlé.
+       * Ce qu'elle a écrit avant de refuser ne compte pas. Un fil illisible n'empêche pas de refuser.
+       */
+      const paroles =
+        decision === "deny" && options.parolesDepuis
+          ? await options.parolesDepuis(ownerUserId, action).catch((erreur) => {
+              console.warn(
+                JSON.stringify({
+                  type: "approval-thread-unread",
+                  approvalId: id,
+                  error: erreur instanceof Error ? erreur.name : "unknown",
+                }),
+              );
+              return 0;
+            })
+          : 0;
+      return store.decide(ownerUserId, id, decision, paroles);
     },
     revoke: (ownerUserId: string, id: string) => store.revoke(ownerUserId, id),
     /** Turn off one "Allow for this conversation": the next such call in it asks again. */

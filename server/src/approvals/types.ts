@@ -277,7 +277,11 @@ export type ApprovalAction = ApprovalCandidate & {
    * declined or still-pending action is recognised as the same thing.
    */
   equivalence?: string;
-  /** How many times the person had spoken in the conversation when this was asked. */
+  /**
+   * How many times the person had spoken in the conversation when this was asked. Escouade (#1848) :
+   * pour une action refusée, quand elle l'a été : ce que la personne avait écrit avant de refuser
+   * n'est pas une nouvelle demande.
+   */
   userTurns?: number;
   /**
    * Escouade (#83) : la chaîne de la demande qui a demandé cette validation, gardée ici pour que la
@@ -585,6 +589,8 @@ export type ApprovalStore = {
     ownerUserId: string,
     id: string,
     decision: ApprovalDecision,
+    /** Escouade (#1848) : combien de fois la personne a écrit depuis l'ouverture de la carte. */
+    parolesDepuis?: number,
   ): Promise<ApprovalRecord & LigneManquee>;
   /** Seul un accord encore approuvé et sans résultat peut être consommé. */
   consume(ownerUserId: string, id: string, digest: string): Promise<boolean>;

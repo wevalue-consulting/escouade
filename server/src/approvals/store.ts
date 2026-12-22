@@ -310,7 +310,7 @@ export function createApprovalStore(
         return row;
       });
     },
-    async decide(owner, id, decision) {
+    async decide(owner, id, decision, parolesDepuis = 0) {
       return database.transaction(async (tx) => {
         const [request] = await tx
           .select()
@@ -392,6 +392,14 @@ export function createApprovalStore(
             decision,
             status: decision === "deny" ? "denied" : "approved",
             decidedAt: sql`now()`,
+            ...(decision === "deny" && parolesDepuis > 0
+              ? {
+                  action: {
+                    ...request.action,
+                    userTurns: (request.action.userTurns ?? 0) + parolesDepuis,
+                  },
+                }
+              : {}),
           })
           .where(owned(owner, id))
           .returning();
