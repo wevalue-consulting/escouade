@@ -7433,6 +7433,13 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   Un message encore en file d'attente au moment d'un refus n'est pas compté : l'action refusée peut alors être
   redemandée, sur une nouvelle carte. Et une connexion faite pendant qu'il répond encore à un autre message n'est
   pas reprise (#1856).
+- **Conversations de groupe : l'aperçu suit la même règle de partage que les réponses** (#1859). Dès qu'une
+  autre personne est dans le groupe, la liste des conversations et la notification du navigateur ne montrent
+  que ce que le groupe peut lire. Pour un autre message, la notification dit « Message non affiché dans
+  l'aperçu. ». Les aperçus déjà enregistrés suivent la même règle, sans migration. Le modèle ne propose plus de
+  titre à ce groupe : il porte le nom qu'une personne lui a donné, sinon ses premiers mots. Une tâche
+  programmée dont la conversation est supprimée, ou dont la personne ne fait plus partie, dit « Conversation
+  indisponible ».
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
