@@ -156,6 +156,16 @@ export function NewResponsibilityDialog({
                       ))}
                     </SelectContent>
                   </Select>
+                  {channels.isSuccess &&
+                  !channels.hasNextPage &&
+                  offered.length === 0 ? (
+                    <FieldDescription>
+                      {t(
+                        "Aucune conversation à vous seul avec ce collègue IA. Écrivez-lui d'abord, puis créez l'objectif.",
+                        "You have no conversation of your own with this Bot. Write to it first, then create the goal.",
+                      )}
+                    </FieldDescription>
+                  ) : null}
                 </Field>
                 {fixedBot === undefined ? (
                   <Field>

@@ -59,7 +59,16 @@ const twoGoals = () => [
   goal("g1", "expenses", "Reconcile receipts"),
   goal("g2", "knowledge", "Keep the wiki fresh"),
 ];
-function serving(goals: ReturnType<typeof goal>[] = twoGoals()) {
+const GROUP = channel("channel-group", "Month end", ["expenses", "knowledge"]);
+function serving(
+  goals: ReturnType<typeof goal>[] = twoGoals(),
+  // Escouade (#1861) : un groupe où ce collègue IA est aussi.
+  channels = [
+    channel("channel-expenses", "Finance desk", ["expenses"]),
+    channel("channel-knowledge", "Docs desk", ["knowledge"]),
+    GROUP,
+  ],
+) {
   writes.length = 0;
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
@@ -76,12 +85,7 @@ function serving(goals: ReturnType<typeof goal>[] = twoGoals()) {
     }
     if (url.startsWith("/api/channels")) {
       return Response.json({
-        channels: [
-          channel("channel-expenses", "Finance desk", ["expenses"]),
-          channel("channel-knowledge", "Docs desk", ["knowledge"]),
-          // Escouade (#1861) : un groupe où ce collègue IA est aussi.
-          channel("channel-group", "Month end", ["expenses", "knowledge"]),
-        ],
+        channels,
         nextCursor: null,
       });
     }
@@ -154,6 +158,15 @@ test("a new goal needs no Bot picked, and offers only this Bot's conversations",
       }),
     ),
   );
+});
+
+test("with no conversation but a group, the form says what to do first", async () => {
+  serving(twoGoals(), [GROUP]);
+  const view = draw();
+  await view.findByText("Reconcile receipts");
+  const user = userEvent.setup({ document });
+  await user.click(view.getByRole("button", { name: /New goal/ }));
+  expect(await view.findByText(/Write to it first/)).toBeTruthy();
 });
 
 test("the section, its buttons, its empty state and its dialog all call it a goal", async () => {
