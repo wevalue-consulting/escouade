@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { niveauxProposes } from "@openbot/shared/modeles-verifies";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
@@ -10,8 +11,9 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { setLocale } from "@/lib/i18n";
+import { type ModelPick, requestFor } from "@/lib/models/effort";
 import type { ConversationModel, ModelCatalogue } from "@/lib/models/queries";
 import { useConversationModel, useDraftModel } from "@/lib/models/run-model";
 import { queryClient } from "@/query-client";
@@ -764,7 +766,7 @@ test("#1063 : un modèle essayé porte son nom propre, sa ligne d'usage et son i
   );
   const small = within(popup).getByRole("option", { name: "Mistral Small 4" });
   expect(description(small)).toBe(
-    "Tried on a list of 20 documents to complete, pasted into the message with no file. Its meeting minutes and meeting preparation need rework, and it misread a table in an image. · mistral-small-2603",
+    "Tried on a list of 20 documents to complete, pasted into the message with no file. Its meeting minutes and meeting preparation need rework, and it misread a table in an image. On everyday questions, no fully right answer out of 15, and 5 out of 15 with High thinking. · mistral-small-2603",
   );
   // Son nom est son identifiant : il ne se répète pas.
   const autre = within(popup).getByRole("option", {
@@ -785,7 +787,7 @@ test("#1063 : en français, la ligne d'usage et le modèle jamais essayé le dis
         within(popup).getByRole("option", { name: "Mistral Small 4" }),
       ),
     ).toBe(
-      "Essayé sur une liste de 20 documents à compléter, collée dans le message sans fichier. Ses comptes rendus et ses préparations de réunion sont à reprendre, et il s'est trompé en lisant un tableau en image. · mistral-small-2603",
+      "Essayé sur une liste de 20 documents à compléter, collée dans le message sans fichier. Ses comptes rendus et ses préparations de réunion sont à reprendre, et il s'est trompé en lisant un tableau en image. Sur des questions courantes, aucune réponse entièrement juste sur 15, et 5 sur 15 avec la réflexion « Élevé ». · mistral-small-2603",
     );
     // La tâche essayée, pas un mot qui se lit « préparer un rendez-vous » ni « répond lentement ».
     expect(
@@ -843,4 +845,78 @@ test("#1063 : la recherche trouve un modèle par son nom propre comme par son id
   await user.clear(search);
   await user.type(search, "zai-glm");
   await waitFor(() => expect(names()).toEqual(["GLM-5.4Default"]));
+});
+
+/*
+ * Escouade (#1837) : la liste de Mistral donne des niveaux de réflexion sans dire lequel vaut par défaut.
+ * Le serveur n'en garde que ceux du registre des essais. Le sélecteur propose alors « Par défaut », qui
+ * n'enregistre aucun niveau, et le niveau essayé ; un modèle sans niveau essayé n'a pas de colonne.
+ */
+const mistral: ModelCatalogue = {
+  ...pilote,
+  models: ["zai-glm-5-4", "mistral-small-2603", "mistral-large-4-0"].map(
+    (id) => ({
+      id,
+      label: id,
+      ...(niveauxProposes(id).length > 0
+        ? { efforts: [...niveauxProposes(id)] }
+        : {}),
+    }),
+  ),
+};
+
+test("#1837 : « Par défaut » et le niveau essayé, puis un autre modèle qui ne le prend pas", async () => {
+  const choix: ModelPick[] = [];
+  function Page() {
+    const [pick, setPick] = useState<ModelPick>({
+      model: "mistral-small-2603",
+      effort: null,
+    });
+    return (
+      <ModelPicker
+        catalogue={mistral}
+        onChange={(next) => {
+          choix.push(next);
+          setPick(next);
+        }}
+        value={pick}
+      />
+    );
+  }
+  const view = render(<Page />, { wrapper });
+  const user = userEvent.setup({ document });
+  // Rien n'est choisi : le bouton ne nomme aucun niveau, parce que Mistral ne dit pas le sien.
+  await user.click(
+    await view.findByRole("combobox", { name: "Model: Mistral Small 4" }),
+  );
+  let popup = await view.findByRole("dialog");
+  const niveaux = within(popup).getByRole("group", { name: "Thinking" });
+  expect(
+    within(niveaux)
+      .getAllByRole("option")
+      .map((ligne) => [ligne.textContent, ligne.getAttribute("aria-selected")]),
+  ).toEqual([
+    ["Default", "true"],
+    ["High", "false"],
+  ]);
+  await user.click(within(niveaux).getByRole("option", { name: "High" }));
+  await user.click(
+    await view.findByRole("combobox", {
+      name: "Model: Mistral Small 4, thinking: High",
+    }),
+  );
+  // GLM-5.4 n'a aucun niveau retenu : le niveau choisi ne le suit pas.
+  popup = await view.findByRole("dialog");
+  await user.click(within(popup).getByRole("option", { name: /^GLM-5\.4/ }));
+  expect(
+    await view.findByRole("combobox", { name: "Model: GLM-5.4" }),
+  ).toBeTruthy();
+  expect(choix).toEqual([
+    { model: "mistral-small-2603", effort: "high" },
+    { model: "zai-glm-5-4", effort: null },
+  ]);
+  expect(choix.map((pick) => requestFor(pick, mistral))).toEqual([
+    { model: "mistral-small-2603", effort: "high" },
+    { model: null, effort: null },
+  ]);
 });

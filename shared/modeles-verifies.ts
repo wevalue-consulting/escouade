@@ -117,6 +117,13 @@ export type ModeleVerifie = {
   nom: string;
   /** Une ligne d'usage, tirée des essais. */
   usage: Texte;
+  /**
+   * Les niveaux de réflexion à proposer (#1837), tels que le fournisseur les écrit (`low`, `high`…) :
+   * seulement ceux que l'équipe a essayés par l'application, et qui y changent quelque chose d'utile, la
+   * durée ou la justesse. Vide : le sélecteur n'en propose aucun, et le modèle garde son propre réglage.
+   * Un niveau du registre que la liste du fournisseur ne donne plus n'est pas proposé non plus.
+   */
+  niveaux: readonly string[];
   verifications: readonly Verification[];
 };
 
@@ -130,16 +137,8 @@ const COMPTE_RENDU_GLM_ACTUEL = `${DEPOT}/issues/1825#issuecomment-7934032606`;
 const COMPTE_RENDU_LARGE = `${DEPOT}/issues/1816#issuecomment-7928511769`;
 const IMAGES_JOINTES = `${DEPOT}/issues/1831#issuecomment-7934968839`;
 const BUDGET_SMALL = `${DEPOT}/issues/1045#issuecomment-7644725074`;
-
-/** Ce que ni Escouade ni la liste de Mistral ne proposent : un niveau de réflexion à choisir. */
-const SANS_NIVEAU: Verification = {
-  capacite: "reflexion-reglable",
-  etat: "non-disponible",
-  detail: {
-    fr: "La liste de Mistral ne donne pas de niveaux pour ce modèle : le sélecteur n'en propose pas, et le modèle tourne à son réglage par défaut.",
-    en: "Mistral's list gives no levels for this model: the picker offers none, and the model runs at its own default.",
-  },
-};
+/** Les niveaux de réflexion de Mistral, essayés par l'application, avec la règle qui les retient (#1837). */
+const NIVEAUX = `${DEPOT}/issues/1837#issuecomment-7937338068`;
 
 export const MODELES_VERIFIES: readonly ModeleVerifie[] = [
   {
@@ -149,6 +148,7 @@ export const MODELES_VERIFIES: readonly ModeleVerifie[] = [
       fr: "Essayé sur un premier compte rendu de réunion : environ un brouillon sur quatre était à corriger, souvent sur qui peut le recevoir. Essayé aussi sur un classeur et des images joints, et pour ajouter un rendez-vous à l'agenda après validation. Peut mettre plusieurs minutes à répondre.",
       en: "Tried on a first draft of meeting minutes: about one draft in four needed fixing, often about who may receive it. Also tried on an attached spreadsheet and images, and to add an appointment to the calendar after approval. Can take several minutes to answer.",
     },
+    niveaux: [],
     verifications: [
       {
         capacite: "reponse",
@@ -183,7 +183,14 @@ export const MODELES_VERIFIES: readonly ModeleVerifie[] = [
           en: "Reasons before answering. With detailed instructions it can reason up to the bench's 12,000-token cap without writing any text.",
         },
       },
-      SANS_NIVEAU,
+      {
+        capacite: "reflexion-reglable",
+        etat: "non-disponible",
+        detail: {
+          fr: "Le sélecteur n'en propose pas. La liste de Mistral donne « Faible », « Élevé » et « Maximal ». Le 22 décembre 2026, sur cinq questions courantes posées trois fois, « Faible » a répondu en 9 secondes au lieu de 51, en durée médiane, avec 9 réponses justes sur 15 contre 10. Mais deux courriels sur trois étaient à corriger, contre aucun au réglage par défaut : il n'est pas retenu. Les deux autres niveaux n'ont pas été essayés.",
+          en: "The picker offers none. Mistral's list gives Low, High and Max. On 22 December 2026, on five everyday questions asked three times, Low answered in 9 seconds instead of 51, by median, with 9 right answers out of 15 against 10. But two emails out of three needed correcting, against none at the default setting: it is not kept. The other two levels were not tried.",
+        },
+      },
       {
         capacite: "pieces-jointes",
         etat: "limite",
@@ -231,9 +238,10 @@ export const MODELES_VERIFIES: readonly ModeleVerifie[] = [
     ids: ["mistral-small-2603"],
     nom: "Mistral Small 4",
     usage: {
-      fr: "Essayé sur une liste de 20 documents à compléter, collée dans le message sans fichier. Ses comptes rendus et ses préparations de réunion sont à reprendre, et il s'est trompé en lisant un tableau en image.",
-      en: "Tried on a list of 20 documents to complete, pasted into the message with no file. Its meeting minutes and meeting preparation need rework, and it misread a table in an image.",
+      fr: "Essayé sur une liste de 20 documents à compléter, collée dans le message sans fichier. Ses comptes rendus et ses préparations de réunion sont à reprendre, et il s'est trompé en lisant un tableau en image. Sur des questions courantes, aucune réponse entièrement juste sur 15, et 5 sur 15 avec la réflexion « Élevé ».",
+      en: "Tried on a list of 20 documents to complete, pasted into the message with no file. Its meeting minutes and meeting preparation need rework, and it misread a table in an image. On everyday questions, no fully right answer out of 15, and 5 out of 15 with High thinking.",
     },
+    niveaux: ["high"],
     verifications: [
       {
         capacite: "reponse",
@@ -264,11 +272,21 @@ export const MODELES_VERIFIES: readonly ModeleVerifie[] = [
         version: "b78c03b8",
         preuve: BUDGET_SMALL,
         detail: {
-          fr: "Sans niveau de réflexion, il ne raisonne pas, et le sélecteur n'en propose pas pour ce modèle.",
-          en: "Without a thinking level it does not reason, and the picker offers none for this model.",
+          fr: "Au réglage par défaut, il ne raisonne pas. Il raisonne quand on choisit le niveau de réflexion « Élevé ».",
+          en: "At its default setting it does not reason. It does when the High thinking level is chosen.",
         },
       },
-      SANS_NIVEAU,
+      {
+        capacite: "reflexion-reglable",
+        etat: "limite",
+        le: "2026-12-22",
+        version: "528bd0ac",
+        preuve: NIVEAUX,
+        detail: {
+          fr: "Le sélecteur propose « Élevé ». Sur cinq questions courantes posées trois fois : 5 réponses entièrement justes sur 15, contre aucune au réglage par défaut, en 5 secondes au lieu de 2, en durée médiane. Dix sur quinze restent à corriger. « Aucun », l'autre niveau de la liste de Mistral, revient au réglage par défaut.",
+          en: "The picker offers High. On five everyday questions asked three times: 5 fully right answers out of 15, against none at the default setting, in 5 seconds instead of 2, by median. Ten out of fifteen still need correcting. None, the other level in Mistral's list, amounts to the default setting.",
+        },
+      },
       {
         capacite: "pieces-jointes",
         etat: "limite",
@@ -322,6 +340,7 @@ export const MODELES_VERIFIES: readonly ModeleVerifie[] = [
       fr: "Essayé sur un premier compte rendu de réunion : un brouillon sur deux était à corriger, souvent pour un détail que la réunion ne dit pas. Essayé aussi pour lire et créer dans Docs et Fichiers, et sur des images jointes : environ une réponse sur quatre était à corriger.",
       en: "Tried on a first draft of meeting minutes: one draft in two needed correcting, often for a detail the meeting does not state. Also tried for reading and creating in Docs and Fichiers, and on attached images: about one answer in four needed correcting.",
     },
+    niveaux: [],
     verifications: [
       {
         capacite: "reponse",
@@ -356,7 +375,14 @@ export const MODELES_VERIFIES: readonly ModeleVerifie[] = [
           en: "Reasons on every question. How its reasoning shows has not been checked since.",
         },
       },
-      SANS_NIVEAU,
+      {
+        capacite: "reflexion-reglable",
+        etat: "non-disponible",
+        detail: {
+          fr: "Le sélecteur n'en propose pas. La liste de Mistral donne « Faible », « Moyen » et « Élevé », ce dernier étant son réglage par défaut selon sa documentation. Le 22 décembre 2026, sur cinq questions courantes posées deux fois, « Faible » a répondu en 6 secondes au lieu de 12, en durée médiane, mais avec 5 réponses justes sur 10 contre 8 : il n'est pas retenu. « Moyen » n'a pas été essayé.",
+          en: "The picker offers none. Mistral's list gives Low, Medium and High, the last being its default according to its documentation. On 22 December 2026, on five everyday questions asked twice, Low answered in 6 seconds instead of 12, by median, but with 5 right answers out of 10 against 8: it is not kept. Medium was not tried.",
+        },
+      },
       {
         capacite: "pieces-jointes",
         etat: "limite",
@@ -409,4 +435,9 @@ export const MODELES_VERIFIES: readonly ModeleVerifie[] = [
 export function modeleVerifie(id: string): ModeleVerifie | undefined {
   const exact = id.trim();
   return MODELES_VERIFIES.find((modele) => modele.ids.includes(exact));
+}
+
+/** Les niveaux de réflexion à proposer pour cet identifiant exact (#1837) : aucun s'il n'est pas au registre. */
+export function niveauxProposes(id: string): readonly string[] {
+  return modeleVerifie(id)?.niveaux ?? [];
 }
