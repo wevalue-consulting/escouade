@@ -346,15 +346,18 @@ function decouper(texte: string) {
 export function chercheur(extrait: string, tape: boolean) {
   const cherches = decouper(extrait);
   const dernier = cherches.length - 1;
-  // Comme dans l'extrait littéral, le premier mot peut finir un mot du texte et le dernier en
-  // commencer un, ce qui laisse passer son pluriel.
+  // Le premier mot tapé vaut un mot entier du texte, même après une apostrophe : « a validé » ne
+  // trouve pas « n'a pas validé », ni « le même », « elle-même ». Le dernier peut en commencer un.
   const convient = (lu: string, i: number) => {
     const mot = cherches[i];
     if (i === dernier) return lu.startsWith(mot);
-    const singulier = lu.replace(/[sx]$/, "");
-    return i
-      ? lu === mot || singulier === mot
-      : lu.endsWith(mot) || singulier.endsWith(mot);
+    const formes = [lu, lu.replace(/[sx]$/, "")];
+    if (i) return formes.includes(mot);
+    return formes.some(
+      (forme) =>
+        forme.endsWith(mot) &&
+        !/[\p{L}\p{N}]$/u.test(forme.slice(0, -mot.length)),
+    );
   };
   return (texte: string) => {
     const lu = mots(texte);

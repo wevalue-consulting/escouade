@@ -136,14 +136,25 @@ test("un trait qui n'unit pas deux mots garde son sens : un signe, ou deux répl
   expect(numeros(fichier, "covid 19", true)).toEqual([5]);
 });
 
-test("chaque mot tapé tombe sur un mot du texte, sauf les bords de l'extrait, qui peuvent être des parties de mots", () => {
+test("chaque mot tapé vaut un mot entier du texte, sauf le dernier, qui peut en commencer un", () => {
   for (const [texte, tape, trouve] of [
     ["Les comptes rendus partent lundi.", "le compte rendu", true],
-    ["Le procès-verbal est signé.", "cès verb", true],
+    ["Le procès-verbal est signé.", "procès verb", true],
+    ["Elle le fait elle-même.", "le même", false],
     ["Les portes coupe-feu ferment.", "port coupe", false],
     ["Un compte prérendu.", "compte rendu", false],
     ["Il parle au moine.", "au mois", false],
     ["Une hausse de 10 %.", "-10 %", false],
+    // Le « s » de « pas » ou de « vous » n'est pas le pluriel d'une fin de mot.
+    ["Le comité n'a pas validé l'extrait.", "a validé l'extrait", false],
+    ["Le comité a validé l'extrait.", "a validé l'extrait", true],
+    ["Il n'a validé que l'annexe.", "il a validé", false],
+    ["Venez-vous mardi ?", "ou mardi", false],
+    ["Voici (comptes rendus joints) la suite.", "compte rendu", true],
+    ["Trois projets d'ordres du jour.", "ordre du jour", true],
+    ["Le décompte rendu hier.", "le compte rendu", false],
+    // Dans Docs, la recherche suit la frappe : « compte- » trouve déjà « compte-rendu ».
+    ["Le compte-rendu est prêt.", "compte-", true],
   ] as const) {
     const fichier = passagesDuFichier(vtt([texte]), VTT_MIME);
     expect([texte, tape, numeros(fichier, tape, true)]).toEqual([
