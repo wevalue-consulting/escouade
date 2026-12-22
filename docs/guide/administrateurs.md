@@ -1417,26 +1417,64 @@ processus du serveur. Une réponse au format d'OpenAI (OpenAI, OpenRouter, Alber
 `agent-harness`, `agent-langgraph` dans `docker-compose.yml`). Ne les branchez pas sur un modèle de
 Mistral qui raisonne.
 
-**Le raisonnement n'est pas renvoyé au modèle** (décision de la PR 276, gardée par #322). La page
-« reasoning » de Mistral recommande de renvoyer le bloc `thinking` dans l'historique d'une
-conversation à plusieurs tours. Escouade ne le fait pas, ni d'un tour à l'autre, ni après un appel
-d'outil. Mesuré le 2026-12-06 contre un faux fournisseur, sans appel à Mistral, sur `zai-glm-5-4`,
-qui raisonne avant chaque appel d'outil :
+**Le raisonnement n'est pas renvoyé au modèle** (décision de la PR 276, gardée par #322, puis par
+l'essai réel de #1847). La page « reasoning » de Mistral recommande de renvoyer le bloc `thinking`
+dans l'historique d'une conversation à plusieurs tours. Escouade ne le fait pas, ni d'un tour à
+l'autre, ni après un appel d'outil. Mesuré le 2026-12-06 contre un faux fournisseur, sans appel à
+Mistral, sur `zai-glm-5-4`, qui raisonne avant presque chaque appel d'outil :
 
 - la requête qui suit l'appel d'outil porte la question, l'appel (`content: null`, `tool_calls`
   inchangé) et son résultat, bien formés ;
 - elle ne porte rien du raisonnement : ni son texte, ni bloc `thinking`, ni `reasoning_content`. La
   bibliothèque qui appelle le modèle (`@ai-sdk/openai` 3.0.99) laisse de côté le raisonnement quand
   elle écrit une requête de Chat Completions, même entre deux étapes d'un même tour (relu dans son
-  code) ;
-- le seul morceau de Mistral enregistré en production, le deuxième d'un flux, ne porte pas la
-  signature que la documentation associe au bloc `thinking`. On ne sait pas encore où Mistral la
-  place : à la fermeture du bloc, peut-être.
+  code).
 
-Rien de mesuré ne montre de défaut : la décision est gardée. La mesure ne dit pas l'effet sur la
-qualité des réponses de GLM 5.4, qui ne revoit pas le raisonnement de l'étape précédente : il ne se
-mesure qu'avec le vrai modèle. Si un essai réel montre que GLM 5.4 répète ses étapes ou les
-contredit après un appel d'outil, la question se rouvre.
+Aucun bloc `thinking` relevé ne porte la signature que la documentation leur associe : ni le morceau
+enregistré en production, ni les 72 réponses de l'essai qui suit où GLM 5.4 a raisonné.
+
+**L'essai réel du 2026-12-22 (#1847) ne montre pas de gain à le renvoyer.** Quatorze demandes
+inventées sur un agenda fictif ont été jouées avec `zai-glm-5-4`, chacune deux fois à partir du même
+premier appel : une fois comme aujourd'hui, une fois en renvoyant au modèle ses blocs `thinking` d'un
+appel d'outil à l'autre. La règle était écrite avant. Pour livrer, il fallait que la suite du tour
+dure au moins 20 % de moins, avec un écart que le hasard explique mal (p ≤ 0,10). Il fallait aussi
+aucune faute grave de plus, au plus une bonne réponse de moins, aucun ajout en trop dans l'agenda, et
+15 % de coût en plus au maximum.
+
+| Sur les 14 paires | Sans (aujourd'hui) | En le renvoyant |
+| --- | --- | --- |
+| Durée de la suite du tour | référence | +1,1 % en moyenne : le hasard suffit à l'expliquer (p = 0,52) |
+| Bonnes réponses | 12 | 13 |
+| Réponses avec une faute grave | 1 | 1 |
+| Ajouts en trop dans l'agenda | 0 | 1 |
+| Étapes répétées | 0 | 2 |
+| Coût au tarif plein | 2,15 $ | 2,23 $ (+4 %) |
+| Coût avec la remise de cache | 0,84 $ | 1,02 $ (+22 %) |
+
+- **Le gain n'est pas montré, ce qui ne veut pas dire « sans effet ».** D'une paire à l'autre, la
+  durée varie beaucoup. Chaque demande n'a été jouée qu'une fois de chaque côté : un gain doit alors
+  atteindre environ 40 % pour être vu huit fois sur dix (calculé avant l'essai). Un gain plus petit a
+  pu passer inaperçu.
+- **Aucune différence de qualité ne se voit.** Les réponses ont été notées par des agents IA, pas par
+  des agents publics, sans qu'ils sachent que deux réglages étaient comparés. Pour chacun des deux
+  premiers lecteurs, les deux côtés sont à égalité ; l'écart de 12 à 13 vient du troisième, qui
+  départage.
+- **L'ajout en trop fait échouer la règle sur ce point aussi, mais ne prouve rien.** La personne
+  demandait de bloquer deux heures, et un rendez-vous s'y trouvait déjà. En renvoyant le
+  raisonnement, GLM 5.4 a demandé l'accord par une carte, le script de l'essai, qui accepte toutes les
+  cartes, a dit oui, et le bloc a été inscrit : les lecteurs le jugent juste. Sans le raisonnement, il
+  a posé la question et n'a rien inscrit. C'est arrivé une fois, sur une demande.
+- **Les deux étapes répétées ne se mettent pas au compte du renvoi.** Elles suivent une carte de
+  validation, à un moment où rien n'était renvoyé : une carte termine l'exécution, et l'essai ne
+  renvoyait le raisonnement qu'à l'intérieur d'une même exécution.
+- **Ce que l'essai ne couvre pas** : les courriels, les autres modèles, un tour à vingt outils, une
+  demande où le collègue IA en consulte un autre, et le renvoi après une carte. Il a été fait un seul
+  jour, et huit demandes sur quatorze sont écrites exprès pour demander plusieurs étapes.
+
+La décision est donc gardée. La question se rouvre si GLM 5.4 répète ses étapes ou les contredit
+après un appel d'outil sur des demandes réelles, si Mistral refuse un historique sans ces blocs, ou
+si un essai plus grand se justifie : il faut environ 45 paires pour distinguer du hasard, huit fois
+sur dix, un gain de 20 %.
 
 ## Régler la dictée
 
