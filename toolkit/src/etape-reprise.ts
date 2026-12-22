@@ -74,14 +74,21 @@ export function jusquALEtape(
 /**
  * Pour le modèle seulement : l'étape reprise et ses réponses en dernier, si la conversation a continué
  * depuis. Elle finirait sinon sur une réponse du collègue IA, que des fournisseurs refusent, et rien ne
- * dirait au modèle ce qui vient d'arriver.
+ * dirait au modèle ce qui vient d'arriver. Sans réponse encore dans la liste, rien ne bouge : l'agent
+ * l'ajoutera lui-même (`input.resume`).
  */
 export function etapeRepriseEnDernier(
   messages: Message[],
   appels: ReadonlySet<string>,
 ): Message[] {
   const place = placeDeLEtape(messages, appels);
-  if (place === -1 || !messages.slice(place + 1).some(avance)) return messages;
+  const suite = messages.slice(place + 1);
+  if (
+    place === -1 ||
+    !suite.some(avance) ||
+    !suite.some((m) => m.role === "tool" && appels.has(m.toolCallId))
+  )
+    return messages;
   const siens = new Set(appelsDe(messages[place]).map(({ id }) => id));
   const deLEtape = (message: Message, index: number) =>
     index === place ||

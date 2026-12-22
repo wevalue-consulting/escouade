@@ -2292,9 +2292,12 @@ sachant ce qui est fait, refusé ou en échec (#1845). En attendant, l'étape de
 conversation montre déjà son résultat : inutile de la refaire. S'il reste une carte, vous n'êtes pas
 bloqué : vous pouvez lui écrire, et il sait que cette carte vous attend encore.
 
-**Répondez aux cartes avant d'écrire autre chose, si vous le pouvez.** Quand vous répondez à une carte
-après un autre message, le collègue IA repart de la demande qui a ouvert la carte, sans ce qui a été
-écrit et fait depuis. Il peut alors refaire une action : vérifiez-le (#1848).
+**Répondre à une carte après avoir écrit autre chose.** Une carte laissée de côté reste valable. Si vous
+l'autorisez, l'action part une fois, telle que la carte l'écrit, même si vous en avez reparlé depuis. Le
+collègue IA reprend ensuite la conversation où elle en est : il lit ce que vous avez écrit et ce qu'il a
+fait entre-temps (#1848). Si vous la refusez, rien ne part, et il ne la redemande pas tant que vous ne lui
+avez pas réécrit. Dans un groupe, il ne lit pas alors ce que les autres ont écrit depuis la carte : il le
+lira à votre message suivant.
 
 Quand un volet recouvre une question, le texte déjà saisi reste dans le champ.
 Au retour, sélectionnez à nouveau votre réponse ou revenez dans le champ pour relire

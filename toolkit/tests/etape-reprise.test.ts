@@ -104,6 +104,8 @@ describe("l'étape reprise, lue en dernier", () => {
     expect(etapeRepriseEnDernier(seule, appels)).toBe(seule);
     expect(etapeRepriseEnDernier(fil, new Set())).toBe(fil);
     expect(etapeRepriseEnDernier(fil, new Set(["inconnu"]))).toBe(fil);
+    const sansReponse = fil.filter(({ id }) => id !== "r-a");
+    expect(etapeRepriseEnDernier(sansReponse, appels)).toBe(sansReponse);
   });
 
   test("la conversation jusqu'à l'étape, pour retrouver le passage qu'elle continue", () => {
