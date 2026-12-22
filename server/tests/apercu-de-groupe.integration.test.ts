@@ -363,6 +363,67 @@ describe("l'aperçu d'une conversation à plusieurs personnes", () => {
     expect(await luPar(alice, id)).not.toContain("Claire");
   });
 
+  test("un message publié pendant un départ n'est pas annoncé à la personne partie", async () => {
+    const { alice, bob, bot, id } = await aPlusieurs();
+    const cle = Math.floor(Math.random() * 1_000_000_000);
+    const nom = `depart_${randomUUID().replaceAll("-", "")}`;
+    // Le départ s'arrête juste avant d'être écrit, jusqu'à ce que le test rende le verrou.
+    await database.execute(
+      sql.raw(`
+        create function ${nom}() returns trigger language plpgsql as $$ begin
+          perform pg_advisory_xact_lock(${cle});
+          return old;
+        end $$;
+        create trigger ${nom} before delete on channel_memberships for each row
+          when (old.channel_id = '${id}') execute function ${nom}();
+      `),
+    );
+    const verrou = postgres(databaseUrl, { max: 1 });
+    const enAttente = async (nombre: number, fini: () => boolean) => {
+      for (let essai = 0; essai < 200 && !fini(); essai += 1) {
+        const [{ n }] = await verrou<[{ n: number }]>`
+          with recursive bloquees as (
+            select pid from pg_stat_activity where pg_backend_pid() = any(pg_blocking_pids(pid))
+            union
+            select a.pid from pg_stat_activity a join bloquees b on b.pid = any(pg_blocking_pids(a.pid))
+          ) select count(*)::int as n from bloquees`;
+        if (n >= nombre) return;
+        await Bun.sleep(10);
+      }
+    };
+    try {
+      await verrou`select pg_advisory_lock(${cle})`;
+      const depart = groupes.removeMember(id, bob.id, alice.id);
+      await enAttente(1, () => false);
+      let publie = false;
+      const message = activiteDuGroupe(store, async () => alice)(
+        { ownerUserId: alice.id, channelId: id },
+        bot,
+        TEXTE,
+        `group:${randomUUID()}`,
+      ).finally(() => {
+        publie = true;
+      });
+      await enAttente(2, () => publie);
+      await verrou`select pg_advisory_unlock(${cle})`;
+      await Promise.all([depart, message]);
+      expect(await groupes.members(id)).toEqual([alice.id]);
+      expect(
+        (await avisDe(id)).map(({ memberIds, lastMessage }) => ({
+          memberIds,
+          lastMessage,
+        })),
+      ).toEqual([{ memberIds: [alice.id], lastMessage: TEXTE }]);
+    } finally {
+      await verrou.end({ timeout: 1 });
+      await database.execute(
+        sql.raw(
+          `drop trigger ${nom} on channel_memberships; drop function ${nom}();`,
+        ),
+      );
+    }
+  });
+
   test("un texte complété après coup reste neutre", async () => {
     const { alice, bob, bot, id } = await aPlusieurs();
     const dit = activite(bot, "Je regarde.");

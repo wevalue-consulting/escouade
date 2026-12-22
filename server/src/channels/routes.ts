@@ -1594,12 +1594,13 @@ export function createChannelStore(
         async (transaction) => {
           // Comme la suppression et les contrôles de service, verrouiller le
           // canal avant le membre. Puis la file verrouillera le fil et la prise.
-          if (source?.startTurn)
-            await transaction
-              .select({ id: channels.id })
-              .from(channels)
-              .where(eq(channels.id, channelId))
-              .for("no key update");
+          // Escouade (#1859) : toujours, pour que les membres lus plus bas soient ceux de l'avis. Un
+          // départ prend le même verrou (`group.ts`, `removeMember`).
+          await transaction
+            .select({ id: channels.id })
+            .from(channels)
+            .where(eq(channels.id, channelId))
+            .for("no key update");
           const check = transaction
             .select({ channelId: channelMemberships.channelId })
             .from(channelMemberships)

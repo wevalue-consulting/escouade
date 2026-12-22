@@ -3232,7 +3232,8 @@ groupe ne la lit pas : sa ligne dit que le propriétaire du collègue IA a refus
 le groupe.
 La liste des conversations et la notification du navigateur suivent la même règle : dès qu'une autre
 personne est dans le groupe, elles ne montrent que ce que le groupe peut lire. Pour un autre message,
-la notification dit « Message non affiché dans l'aperçu. ». Dans la liste, ce groupe porte le nom
+la notification dit « Message non affiché dans l'aperçu. ». La liste garde cette règle quand vous êtes
+seul dans le groupe ; la notification, elle, vous montre le texte. À plusieurs, ce groupe porte le nom
 donné par la personne qui l'a créé, sinon ses premiers mots, sinon « Nouvelle conversation » : le
 modèle ne lui propose pas de titre. Un groupe d'avant la mise à jour garde les premiers mots déjà
 enregistrés. Pour les remplacer, la personne qui l'a créé lui donne un nom.
