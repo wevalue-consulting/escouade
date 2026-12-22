@@ -1,3 +1,4 @@
+import { APERCU_NON_PARTAGE } from "@openbot/shared/conversation-title";
 import type { QueryClient } from "@tanstack/react-query";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import {
@@ -102,10 +103,12 @@ const busy = new Set<string>();
 const announced = new Set<string>();
 const ANNOUNCED_KEPT = 200;
 
-const wordsKey = (activity: ChannelActivityEvent) =>
-  `${activity.channelId}\u0000${activity.lastMessageAgentId}\u0000${
-    activity.firstLine ?? activity.lastMessage ?? ""
-  }`;
+const wordsKey = (activity: ChannelActivityEvent) => {
+  const words = activity.firstLine ?? activity.lastMessage ?? "";
+  // Escouade (#1859) : la phrase neutre est la même pour tous les messages. Son heure les distingue.
+  const at = words === APERCU_NON_PARTAGE ? activity.lastMessageAt : "";
+  return `${activity.channelId}\u0000${activity.lastMessageAgentId}\u0000${words}\u0000${at}`;
+};
 
 function remember(key: string) {
   announced.add(key);

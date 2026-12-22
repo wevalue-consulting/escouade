@@ -858,7 +858,7 @@ describe("naming a claimed conversation", () => {
     const channel = await createUsedChannel(owner);
     // The title is short and fixed; the term that grows is the member list the payload carries, so
     // that is the term the test grows. `pg_notify` refuses a payload over 8000 bytes outright, and
-    // it refuses it inside the transaction that writes the title.
+    // it refuses it inside the transaction that writes the name.
     const crowd = [];
     for (let index = 0; index < 40; index += 1) {
       const member = await createUser();
@@ -868,12 +868,11 @@ describe("naming a claimed conversation", () => {
         .values({ channelId: channel.id, userId: member.id });
     }
 
-    await offer(channel.id);
-    const report = await summariseClaimedChannels(
-      options({ title: titler("Travel receipt rules") }),
+    // Escouade (#1859) : à plusieurs, le modèle ne nomme plus la conversation (`apercu.ts`) ; le nom donné
+    // par la personne part dans le même avis, à tous les membres.
+    expect(await store.rename(owner, channel.id, "Travel receipt rules")).toBe(
+      "Travel receipt rules",
     );
-
-    expect(report.written).toContain(channel.id);
     // Recorded rather than merely survived: this is the number that says how much room is left, and
     // it is what a later change adding a field to the event has to be measured against.
     const payload = JSON.stringify({

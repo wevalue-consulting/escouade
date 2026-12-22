@@ -71,7 +71,7 @@ import {
   TraceRefuseeError,
 } from "../trace-obligatoire";
 import type { WorkQueue } from "../work/queue";
-
+import { apercuLu } from "./apercu";
 import {
   GroupRefusedError,
   type GroupScope,
@@ -515,6 +515,11 @@ export function createGroupStore(
     async removeMember(channelId, userId, owner) {
       await database.transaction(async (tx) => {
         await requireWritableGroup(tx, declaredServices, channelId, owner);
+        // Escouade (#1859) : ce que la conversation ne montrait pas à plusieurs reste neutre ensuite.
+        await tx
+          .update(channels)
+          .set({ lastMessage: apercuLu })
+          .where(eq(channels.id, channelId));
         await tx
           .delete(channelMemberships)
           .where(

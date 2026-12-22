@@ -7,6 +7,7 @@ import {
   test,
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { APERCU_NON_PARTAGE } from "@openbot/shared/conversation-title";
 import {
   QueryClient,
   QueryClientProvider,
@@ -580,6 +581,24 @@ test("a reply already announced, reported again in a later moment, gives no seco
   await settle();
 
   expect(shown.map((notice) => notice.title)).toEqual(["Expenses replied"]);
+});
+
+test("two messages a group's preview does not show give one notice each (#1859)", async () => {
+  const { socket } = await openPage({});
+  const neutral = (lastMessageAt: string) => ({
+    lastMessage: APERCU_NON_PARTAGE,
+    firstLine: APERCU_NON_PARTAGE,
+    lastMessageAt,
+  });
+
+  aTurn(socket, neutral("2026-12-22T09:00:00.000Z"));
+  await waitFor(() => expect(shown).toHaveLength(1));
+  // The same message, reported again: nothing more.
+  aTurn(socket, neutral("2026-12-22T09:00:00.000Z"));
+  await settle();
+  expect(shown).toHaveLength(1);
+  aTurn(socket, neutral("2026-12-22T09:05:00.000Z"));
+  await waitFor(() => expect(shown).toHaveLength(2));
 });
 
 test("a turn's replies give one notice, the last thing it said, once the turn has ended", async () => {

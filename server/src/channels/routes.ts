@@ -1,4 +1,7 @@
-import { untitledLine } from "@openbot/shared/conversation-title";
+import {
+  APERCU_NON_PARTAGE,
+  untitledLine,
+} from "@openbot/shared/conversation-title";
 import { TAB_TURN_WINDOW_MS } from "@openbot/shared/file-d-attente";
 import { invalidRequest, personError } from "@openbot/shared/person-messages";
 import { readFiring } from "@openbot/shared/routine-firing";
@@ -48,6 +51,7 @@ import {
   refusSansTrace,
 } from "../trace-obligatoire";
 import type { UserPreferencesStore } from "../user-preferences";
+import { apercuLu, EST_UN_GROUPE, resumeLu, sourceEcrite } from "./apercu";
 import {
   ACCENTED,
   type AloneConversation,
@@ -283,7 +287,7 @@ function subjectOf(agentId: string) {
 }
 
 /** Escouade (#506) : une conversation de groupe, qui a plus d'un collègue IA. */
-const IS_GROUP = sql`(select count(*) from ${channelAgents} where ${channelAgents.channelId} = ${channels.id}) > 1`;
+const IS_GROUP = EST_UN_GROUPE;
 
 /**
  * Escouade (#506) : une conversation avec un seul collègue IA, celle d'une tâche confiée comprise.
@@ -297,7 +301,7 @@ const ALONE = sql`(select count(*) from ${channelAgents} where ${channelAgents.c
  */
 function titled(text: string) {
   const plain = searchedIn(text);
-  return sql`(${plain(channels.title)} or ${plain(channels.summary)} or ${plain(channels.opening)})`;
+  return sql`(${plain(channels.title)} or ${plain(resumeLu)} or ${plain(channels.opening)})`;
 }
 
 /**
@@ -452,6 +456,11 @@ export type ChannelStore = {
     activity: ChannelActivity,
     source?: {
       id: string;
+      /**
+       * Escouade (#1859) : ce texte est déjà lu par tout le groupe. Sans lui, à plusieurs, l'aperçu et l'avis
+       * portent une phrase neutre (`apercu.ts`).
+       */
+      partage?: true;
       /** Enrich this source's preview at the same timestamp only while this text still matches. */
       enrichFrom?: string;
       /** File du serveur : le départ et l'activité sont validés ensemble (#1139). */
@@ -575,7 +584,7 @@ function starterOf(channelId: typeof channels.id) {
  */
 export const conversationCalled = sql<
   string | null
->`coalesce(${channels.title}, ${channels.summary})`;
+>`coalesce(${channels.title}, ${resumeLu})`;
 
 /**
  * La suppression douce d'une conversation, sur une transaction que l'appelant tient : ce que fait
@@ -939,7 +948,7 @@ export function createChannelStore(
           // Escouade (#505) : le titre du sujet pour l'en-tête, et s'il est celui d'une tâche confiée.
           called: conversationCalled,
           opening: channels.opening,
-          lastMessage: channels.lastMessage,
+          lastMessage: apercuLu,
           task: sql<boolean>`exists (select 1 from ${botTasks} where ${botTasks.channelId} = ${channels.id})`,
         })
         .from(channels)
@@ -1098,7 +1107,7 @@ export function createChannelStore(
                 id: channels.id,
                 called: conversationCalled,
                 opening: channels.opening,
-                lastMessage: channels.lastMessage,
+                lastMessage: apercuLu,
               })
               .from(channels)
               .where(inArray(channels.id, [...current.values()])),
@@ -1322,7 +1331,7 @@ export function createChannelStore(
           service: channels.service,
           groups: users.groups,
           opening: channels.opening,
-          lastMessage: channels.lastMessage,
+          lastMessage: apercuLu,
           lastMessageAt: channels.lastMessageAt,
           lastMessageAgentId: channels.lastMessageAgentId,
           createdAt: channels.createdAt,
@@ -1544,6 +1553,8 @@ export function createChannelStore(
             .select({ userId: channelMemberships.userId })
             .from(channelMemberships)
             .where(eq(channelMemberships.channelId, channelId));
+          // Escouade (#1859) : sans nom donné, `name` est le titre du modèle, lu avant ces membres.
+          const name = title ?? (members.length > 1 ? null : renamed.name);
 
           // Every member, on commit, like a summary: the name is the conversation's, not one person's.
           const event: ChannelActivityEvent = {
@@ -1552,12 +1563,12 @@ export function createChannelStore(
             lastMessage: null,
             lastMessageAt: null,
             lastMessageAgentId: null,
-            summary: renamed.name,
+            summary: name,
           };
           await transaction.execute(
             sql`select pg_notify(${CHANNEL_ACTIVITY_TOPIC}, ${JSON.stringify(event)})`,
           );
-          return renamed.name;
+          return name;
         },
         { isolationLevel: "read committed" },
       );
@@ -1583,12 +1594,13 @@ export function createChannelStore(
         async (transaction) => {
           // Comme la suppression et les contrôles de service, verrouiller le
           // canal avant le membre. Puis la file verrouillera le fil et la prise.
-          if (source?.startTurn)
-            await transaction
-              .select({ id: channels.id })
-              .from(channels)
-              .where(eq(channels.id, channelId))
-              .for("no key update");
+          // Escouade (#1859) : toujours, pour que les membres lus plus bas soient ceux de l'avis. Un
+          // départ prend le même verrou (`group.ts`, `removeMember`).
+          await transaction
+            .select({ id: channels.id })
+            .from(channels)
+            .where(eq(channels.id, channelId))
+            .for("no key update");
           const check = transaction
             .select({ channelId: channelMemberships.channelId })
             .from(channelMemberships)
@@ -1649,12 +1661,23 @@ export function createChannelStore(
           // A person's message and the agent's reply are reported separately, so they can arrive out
           // of order. Only move forwards, except to enrich the same source's placeholder.
           // The source, timestamp and text comparison is atomic across server replicas.
-          const lastMessage = previewOf(activity.text);
+          // Escouade (#1859) : seul un texte déjà partagé avec le groupe est écrit, sauf quand la
+          // personne est la seule à lire la conversation (`apercu.ts`).
+          const members = await transaction
+            .select({ userId: channelMemberships.userId })
+            .from(channelMemberships)
+            .where(eq(channelMemberships.channelId, channelId));
+          const lisible =
+            source?.partage === true ||
+            members.every(({ userId }) => userId === actor.id);
+          const text = lisible ? activity.text : APERCU_NON_PARTAGE;
+          const sourceId = source && sourceEcrite(source);
+          const lastMessage = previewOf(text);
           const applied = await transaction
             .update(channels)
             .set({
               lastMessage,
-              lastMessageSourceId: source?.id ?? null,
+              lastMessageSourceId: sourceId ?? null,
               lastMessageAt: activity.at,
               lastMessageAgentId: activity.agentId,
               updatedAt: new Date(),
@@ -1668,7 +1691,7 @@ export function createChannelStore(
                   source?.enrichFrom !== undefined
                     ? and(
                         eq(channels.lastMessageAt, activity.at),
-                        eq(channels.lastMessageSourceId, source.id),
+                        eq(channels.lastMessageSourceId, sourceId ?? ""),
                         eq(channels.lastMessage, previewOf(source.enrichFrom)),
                         ne(channels.lastMessage, lastMessage),
                         activity.agentId === null
@@ -1689,7 +1712,7 @@ export function createChannelStore(
            * there is none, so the first to arrive keeps it.
            */
           const opening =
-            activity.agentId === null ? openingOf(activity.text) : "";
+            activity.agentId === null && lisible ? openingOf(text) : "";
           const opened =
             opening.length > 0 &&
             (
@@ -1697,7 +1720,13 @@ export function createChannelStore(
                 .update(channels)
                 .set({ opening })
                 .where(
-                  and(eq(channels.id, channelId), isNull(channels.opening)),
+                  and(
+                    eq(channels.id, channelId),
+                    isNull(channels.opening),
+                    // Escouade (#1859) : dans un groupe, même seule, les premiers mots publiés : une
+                    // autre personne peut arriver ensuite et lire ce titre.
+                    source?.partage ? undefined : sql`not ${EST_UN_GROUPE}`,
+                  ),
                 )
                 .returning({ id: channels.id })
             ).length > 0;
@@ -1706,10 +1735,6 @@ export function createChannelStore(
           if (applied.length === 0 && !opened)
             return source?.startTurn?.checkAccess(transaction);
 
-          const members = await transaction
-            .select({ userId: channelMemberships.userId })
-            .from(channelMemberships)
-            .where(eq(channelMemberships.channelId, channelId));
           const memberIds = members.map((member) => member.userId);
 
           // Announced inside the transaction, so it is delivered on commit and a write that rolls
@@ -1725,10 +1750,7 @@ export function createChannelStore(
               lastMessageAgentId: activity.agentId,
               ...(activity.agentId !== null
                 ? {
-                    firstLine: firstPlainLine(
-                      activity.text,
-                      MAX_ACTIVITY_GRAPHEMES,
-                    ),
+                    firstLine: firstPlainLine(text, MAX_ACTIVITY_GRAPHEMES),
                   }
                 : {}),
             };

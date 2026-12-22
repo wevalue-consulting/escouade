@@ -3,6 +3,7 @@ import { LOCK_REFUSAL_CODES, lockRefusalCode } from "@openbot/toolkit/lease";
 import { and, desc, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import { DECISION_KIND } from "../approvals/decision-waits";
 import { PERSON_RESPONSE_ATTEMPTS } from "../approvals/questions";
+import { apercuLu } from "../channels/apercu";
 import type { Database } from "../db/client";
 import {
   approvalRequests,
@@ -333,7 +334,7 @@ export async function readTaskStates(
     database
       .select({
         id: channels.id,
-        lastMessage: channels.lastMessage,
+        lastMessage: apercuLu,
         lastMessageAt: channels.lastMessageAt,
         byBot: sql<boolean>`${channels.lastMessageAgentId} is not null`,
         sourceId: channels.lastMessageSourceId,

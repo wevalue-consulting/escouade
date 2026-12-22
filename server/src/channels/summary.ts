@@ -23,6 +23,7 @@ import {
 } from "../db/schema";
 import type { EcartDeLaPersonne } from "../people/ecart";
 import { DEFAULT_MAX_ATTEMPTS, type WorkQueue } from "../work/queue";
+import { A_PLUSIEURS } from "./apercu";
 import { CHANNEL_ACTIVITY_TOPIC, type ChannelActivityEvent } from "./events";
 import { MAX_TITLE_GRAPHEMES, oneLine, plainLine } from "./text";
 
@@ -93,6 +94,8 @@ export async function offerChannelsAwaitingSummary(
         // #1070. Ne pas épuiser les essais en attendant une première réponse.
         // Après un arrêt, la prochaine réponse remet le sujet en lice.
         isNotNull(channels.lastMessageAgentId),
+        // Escouade (#1859) : à plusieurs, le modèle ne propose pas de titre (`apercu.ts`).
+        sql`not ${A_PLUSIEURS}`,
         /*
          * Not one the queue already holds a row for, pending or settled.
          *
@@ -252,10 +255,11 @@ async function summariseOne(
       readAt: activity,
       title: channels.title,
       summary: channels.summary,
+      aPlusieurs: A_PLUSIEURS,
     })
     .from(channels)
     .where(eq(channels.id, channelId));
-  if (!existing || existing.deletedAt !== null)
+  if (!existing || existing.deletedAt !== null || existing.aPlusieurs)
     return "nothing to name it with";
 
   // Un nom a pu arriver entre la mise en file et la prise.
@@ -334,6 +338,7 @@ async function summariseOne(
           and(
             eq(channels.id, channelId),
             isNull(channels.summary),
+            sql`not ${A_PLUSIEURS}`,
             /*
              * Renamed while the model worked: the person's name stands, and announcing the summary
              * would put the model's words on every member's row in its place until they reload.
@@ -359,6 +364,8 @@ async function summariseOne(
         .select({ userId: channelMemberships.userId })
         .from(channelMemberships)
         .where(eq(channelMemberships.channelId, channelId));
+      // Escouade (#1859) : une personne arrivée depuis l'écriture ne reçoit pas ce titre.
+      if (members.length > 1) return "written";
 
       // Announced inside the transaction, so it is delivered on commit and a write that rolls back
       // is never announced — the rule every other writer in this area follows.

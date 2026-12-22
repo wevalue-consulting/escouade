@@ -361,7 +361,7 @@ function channelOf(summary: RoutineSummary): string {
     ? `"${summary.channelTitle}"`
     : summary.channelName;
   if (summary.channelDeleted) {
-    return `${title ?? "a conversation"} (which no longer exists, so it cannot post)`;
+    return `${title ?? "a conversation"} (which is no longer available, so it cannot post)`;
   }
   return title ?? summary.channelId;
 }

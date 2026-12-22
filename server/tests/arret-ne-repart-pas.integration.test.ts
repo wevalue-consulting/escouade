@@ -502,7 +502,11 @@ describe("#603 : un tour arrêté entre deux pas ne repart pas", () => {
         .select()
         .from(channels)
         .where(eq(channels.id, own.id));
-      expect(conversation?.lastMessage).toBe(text);
+      // La source n'est pas celle d'un groupe : relue à plusieurs, la phrase resterait neutre.
+      expect(conversation).toMatchObject({
+        lastMessage: text,
+        lastMessageSourceId: `approval:${request.id}:deadline`,
+      });
     } else {
       expect(avis).toEqual([]);
     }

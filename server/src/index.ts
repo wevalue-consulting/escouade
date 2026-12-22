@@ -141,6 +141,7 @@ import {
 import { personBrowserId, personBrowserInstallId } from "./browser/person";
 import { CATALOGUE_LIVRE, chargerCatalogue } from "./catalogue/fiches";
 import { createCatalogueAdmin } from "./catalogue/mise-a-jour";
+import { activiteDuGroupe } from "./channels/apercu";
 import {
   loadActorAttachment,
   markAttachmentsSent,
@@ -2836,13 +2837,7 @@ const groupConversations = createGroupConversations({
   auditStore: bootAuditStore,
   // Escouade (#631) : sur une instance à services, la ligne d'un relais ne garde que sa longueur.
   servicesEnabled,
-  activity: async (turn, agentId, text, sourceId) =>
-    channelStore.recordActivity(
-      await actorFor(turn.ownerUserId),
-      turn.channelId,
-      { text, agentId, at: new Date() },
-      { id: sourceId },
-    ),
+  activity: activiteDuGroupe(channelStore, actorFor),
   busy: async (turn, busy) =>
     channelStore.signalChannelBusy(
       await actorFor(turn.ownerUserId),

@@ -3057,8 +3057,9 @@ page, comme zone de recherche, et lisent son nom : « Rechercher un collègue IA
 rôle, un sujet ou un groupe ».
 
 **Rechercher** cherche sur le serveur, dans toutes vos conversations, pas seulement celles que la
-barre a chargées : un collègue IA par son nom, et son clic ouvre son sujet en cours ; un sujet ou un
-groupe par son titre, son résumé ou ses premiers mots, et leur clic ouvre la conversation trouvée.
+barre a chargées : un collègue IA par son nom, et son clic ouvre son sujet en cours ; un sujet par
+son titre, son résumé ou ses premiers mots, un groupe par son nom ou ses premiers mots, et leur clic
+ouvre la conversation trouvée.
 Elle trouve tous les collègues IA que vous pouvez utiliser, ceux de **Collègues IA**, même sans
 sujet ni épingle (#1421) : leur ligne dit « Aucun sujet pour l'instant », et son clic ouvre l'accueil
 d'un nouveau sujet, sans rien créer avant votre premier message. Un collègue IA dont le partage vous
@@ -3107,7 +3108,7 @@ IA**.
 et seulement là ; elles restent après un redémarrage du serveur. Une conversation ancienne, que vous
 n'avez pas rouverte depuis longtemps, s'ouvre entière, comme une récente. Une conversation n'est
 visible que par vous, sauf une conversation de groupe : chaque personne que vous y ajoutez la lit
-entière (voir [Conversation de groupe](#conversation-de-groupe)). Son titre, proposé par le modèle, est en français. Rien de ce qu'elle
+entière (voir [Conversation de groupe](#conversation-de-groupe)). Son titre, proposé par le modèle, est en français (un groupe où il y a d'autres personnes n'en reçoit pas). Rien de ce qu'elle
 contient ne s'en efface quand vous écrivez : ni les interfaces que le collègue IA a dessinées, ni
 un message que l'écran ne sait pas afficher, ni les derniers tours qu'un autre onglet a ajoutés.
 Le résultat d'une étape non plus : seule une réponse provisoire, celle d'une étape encore en
@@ -3229,6 +3230,13 @@ caractères est refusée, à envoyer en plusieurs messages (voir
 [Valider ou refuser une action](#valider-ou-refuser-une-action)). Si vous refusez de la partager, le
 groupe ne la lit pas : sa ligne dit que le propriétaire du collègue IA a refusé de la partager avec
 le groupe.
+La liste des conversations et la notification du navigateur suivent la même règle : dès qu'une autre
+personne est dans le groupe, elles ne montrent que ce que le groupe peut lire. Pour un autre message,
+la notification dit « Message non affiché dans l'aperçu. ». La liste garde cette règle quand vous êtes
+seul dans le groupe ; la notification, elle, vous montre le texte. À plusieurs, ce groupe porte le nom
+donné par la personne qui l'a créé, sinon ses premiers mots, sinon « Nouvelle conversation » : le
+modèle ne lui propose pas de titre. Un groupe d'avant la mise à jour garde les premiers mots déjà
+enregistrés. Pour les remplacer, la personne qui l'a créé lui donne un nom.
 L'apprentissage ne relit jamais une conversation de groupe.
 
 Toute personne qui peut écrire dans le groupe peut supprimer la conversation. Elle disparaît pour tous (voir
@@ -4494,6 +4502,8 @@ un collègue IA devient une consigne que vous rappelez avec `/`.
 **Disponible.** Un collègue IA peut faire une tâche pour vous à heure fixe, puis publier ce qu'il a
 fait dans une conversation. **Tâches programmées** les liste toutes, avec leur collègue IA, la
 conversation où elles publient et leur dernière exécution (**Exécutée**, **Échec**, **Sautée**).
+**Conversation indisponible** veut dire que cette conversation est supprimée, ou que vous n'en faites
+plus partie : la tâche est alors sautée.
 **Nouvelle tâche programmée** en crée une : le collègue IA, **Ce qu'il faut faire**, **Quand** et
 l'**Heure**, la conversation où il publie (**Publie dans**) et un **Nom**. Vous pouvez aussi la
 demander dans une conversation, par exemple « chaque jour ouvré à 9 h, envoie-moi… ».

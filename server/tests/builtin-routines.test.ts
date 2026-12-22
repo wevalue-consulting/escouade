@@ -324,6 +324,23 @@ describe("dispatch", () => {
     expect(zoneOf(named)).toBe("UTC");
   });
 
+  test("a conversation the person can no longer reach is said to be unavailable", async () => {
+    recordingTools({
+      listFor: async () => [
+        {
+          ...SUMMARY,
+          channelName: null,
+          channelTitle: null,
+          channelDeleted: true,
+        },
+      ],
+    });
+    const result = await callTool(CONNECTION, "list_routines", {});
+    expect(JSON.stringify(result)).toContain(
+      "in a conversation (which is no longer available, so it cannot post)",
+    );
+  });
+
   test("list_routines reaches listFor, and renders id, words, channel and last run", async () => {
     const calls = recordingTools();
     const result = await callTool(CONNECTION, "list_routines", {});
