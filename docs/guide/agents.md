@@ -4522,9 +4522,10 @@ collègue IA dans un groupe, elle a sa propre conversation, et il vous le dit. U
 groupe avant cette règle reçoit la sienne à l'exécution suivante, et un message vous le dit une fois.
 Un objectif suit la même règle.
 
-Cette conversation est toujours neuve, et porte le nom de la tâche ou de l'objectif : ce que vous avez
-autorisé dans une autre conversation n'y vaut pas. Si vous y répondez ensuite **Pour cette
-conversation**, votre accord vaut aussi pour la tâche qui y publie.
+Cette conversation est toujours neuve : ce que vous avez autorisé dans une autre n'y vaut pas. Elle porte
+le nom de la tâche ou de l'objectif, et se retrouve sous **Sujets**, en haut de la conversation avec ce
+collègue IA. Si vous y répondez ensuite **Pour ce sujet** ou **Pour cette conversation**, votre accord
+vaut aussi pour la tâche qui y publie.
 
 Si une exécution attend votre réponse, la tâche ou l'objectif reste dans le groupe, qui n'affiche pas ses
 réponses. Son historique vous le dit : répondez à la demande, et l'exécution suivante publiera dans une
