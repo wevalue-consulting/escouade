@@ -4343,11 +4343,12 @@ message ne cite ni compte ni objet de la base ; le journal de PostgreSQL dit leq
 
 3. **Rendre à l'application ce que la migration vient de créer.** Ces tables appartiennent au compte
    d'administration, et l'application n'y a pas accès. Relancer `compte-application.sql`, avec ce
-   compte dans `escouade.ancien_compte`, puis, si le registre est protégé, `proteger.sql`. Prendre
-   les deux scripts de la nouvelle version, et y écrire **la même durée** : laissée vide, la
-   conservation deviendrait illimitée. Les commandes sont celles de
-   [Protéger le registre](#protéger-le-registre). Dans l'image tout-en-un,
-   `registre-proteger.sh <même durée>` fait les deux.
+   compte dans `escouade.ancien_compte`, puis, si le registre est protégé, `proteger.sql`. Le premier
+   donne à l'application **tout** ce que ce compte possède dans la base, hors extensions : s'il y garde
+   autre chose, ne donner que les objets créés, par `ALTER … OWNER TO`. Prendre les deux scripts de la
+   nouvelle version, et y écrire **la même durée** : laissée vide, la conservation deviendrait
+   illimitée. Les commandes sont celles de [Protéger le registre](#protéger-le-registre). Dans l'image
+   tout-en-un, `registre-proteger.sh <même durée>` fait les deux (`illimitee` si elle est vide).
 4. **Redémarrer Escouade** sous son compte habituel : il ne reste aucune migration à passer.
 
 Sur une base déjà en service, si la migration est refusée parce qu'elle crée une extension, un

@@ -119,6 +119,20 @@ describe("la connexion marche, PostgreSQL refuse un droit", () => {
     );
     expect(await contenu(s.superutilisateur)).toEqual([]);
   }, 30_000);
+
+  test("un journal des migrations qui appartient à un autre compte se dit aussi, dès sa lecture", async () => {
+    await using s = await site();
+    // Une base migrée sous le superutilisateur, puis un compte ordinaire branché à sa place.
+    expect(migrate(s.base.url).code).toBe(0);
+    await s.superutilisateur.unsafe(
+      `GRANT CREATE ON DATABASE "${s.base.name}" TO "${s.compte}"`,
+    );
+
+    expect(migrate(s.url)).toEqual({
+      code: 1,
+      sortie: `La connexion marche, mais PostgreSQL refuse au compte de DATABASE_URL, faute de droits (42501), l'accès au journal des migrations (drizzle.__drizzle_migrations). ${RIEN_APPLIQUE}`,
+    });
+  }, 30_000);
 });
 
 test("la page du guide que cite le message existe", async () => {
