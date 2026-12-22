@@ -7328,11 +7328,11 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
 - **La recherche d'outils comprend le français** (#1815). Au-delà de 50 outils, un collègue IA cherche ceux de
   ses applications avec quelques mots. Leurs noms et leurs descriptions sont en anglais : « rechercher un jeu de
   données ouvert » ou « lire une pièce jointe » pouvait ne rien trouver, et chaque recherche vide prenait une
-  étape de la réponse. Une courte liste de mots français en trouve maintenant la plupart, et un mot accentué n'est
-  plus coupé en morceaux. Cette liste sert aussi quand un collègue IA distant a plus d'outils que les 128 qu'une
-  demande peut porter : les mots français du message comptent dans le choix de ceux qui partent. Aucun droit ne
-  change : seuls les outils accordés sont cherchés. En anglais, rien ne change, sauf avec un mot commun aux deux
-  langues, comme « agenda » ou « dossier » : l'ordre des outils peut alors changer.
+  étape de la réponse. Une courte liste de mots français, écrits avec leurs accents, en trouve maintenant la
+  plupart, et un mot accentué n'est plus coupé en morceaux. Cette liste sert aussi quand un collègue IA distant a
+  plus d'outils que les 128 qu'une demande peut porter : les mots français du message comptent dans le choix de
+  ceux qui partent. Aucun droit ne change : seuls les outils accordés sont cherchés. En anglais, rien ne change,
+  sauf avec un mot commun aux deux langues, comme « agenda » ou « dossier » : l'ordre des outils peut alors changer.
 - **Le sélecteur prévient : avec Mistral Large 4, un premier compte rendu de réunion sur deux était à corriger**
   (#1816). À l'essai, neuf brouillons sur dix-huit étaient justes, sous le seuil de quatorze fixé avant : il n'est
   pas conseillé pour le compte rendu de la démonstration, même s'il répond environ trois fois plus vite que
@@ -7363,9 +7363,10 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   « a refusé la demande. Réessayez », et réessayer échouait encore. Elle lit maintenant que ce modèle ne lit pas
   les images, ou que le sujet en contient plus qu'il n'en accepte, et qu'il faut choisir un autre modèle ou ouvrir
   un nouveau sujet. Escouade reconnaît les refus relevés chez Mistral ; un autre fournisseur peut le dire avec
-  des mots qu'elle ne reconnaît pas, et l'ancienne phrase reste alors. Le sélecteur et le guide « Modèles » disent
-  aussi ce que chaque modèle essayé fait d'une image. Essai par l'application, sur cinq images inventées, trois
-  fois chacune : 15 réponses justes sur 15 pour GLM-5.4, 11 pour Mistral Large 4, 6 pour Mistral Small 4.
+  des mots qu'elle ne reconnaît pas, et l'ancienne phrase reste alors. Le guide « Modèles » dit aussi ce que chaque
+  modèle essayé fait d'une image, et le sélecteur le résume pour Mistral Large 4 et Mistral Small 4. Essai par
+  l'application, sur cinq images inventées, trois fois chacune : 15 réponses justes sur 15 pour GLM-5.4, 11 pour
+  Mistral Large 4, 6 pour Mistral Small 4.
 - **Sous le premier compte rendu d'une réunion, l'application dit de vérifier qui peut le recevoir** (#1833).
   « Avant d'envoyer, vérifiez qui peut recevoir ce compte rendu. » Avec GLM-5.4, en décembre, les cinq brouillons
   à corriger sur dix-huit avaient la même faute : « Points à confirmer » évoquait une personne que la réunion
