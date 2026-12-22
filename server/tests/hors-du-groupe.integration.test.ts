@@ -11,7 +11,7 @@ import {
   type RunAgentInput,
 } from "@ag-ui/client";
 import { createTurnRunner, type TurnRunner } from "@openbot/toolkit/run-turn";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { Hono, type MiddlewareHandler } from "hono";
 import { type Observable, of } from "rxjs";
 import { auditRoutineStore } from "../src/admin/controls";
@@ -556,13 +556,16 @@ describe("le passage d'une tâche programmée", () => {
           return { replyText: REPONSE };
         },
         async () => {
-          throw new Error("no conversation today");
+          // Une panne de la base : le pilote y joint la requête et ses valeurs.
+          await database.execute(sql`select ${"à ne pas montrer"}::int`);
+          throw new Error("inatteignable");
         },
       ),
       id,
     );
     expect(run?.status).toBe("skipped");
     expect(run?.error).toContain("never posts into a group");
+    expect(run?.error).not.toContain("Failed query");
     expect(tours).toEqual([]);
     expect(await canalDe(id)).toBe(canal.id);
     expect(await apercu(canal.id)).toBeNull();
