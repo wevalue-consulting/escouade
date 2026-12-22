@@ -2087,6 +2087,7 @@ export function ChannelChat({
   const speaker = {
     id: runtimeAgentId,
     name: botName,
+    ...(botProfile ? { mention: botProfile.name } : {}),
     avatarSeed: botSeed,
     state: colleagueState,
   };

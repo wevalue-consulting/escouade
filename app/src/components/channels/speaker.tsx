@@ -39,6 +39,11 @@ export const SPEAKER_FACE = 28;
 export type TranscriptSpeaker = {
   id: string;
   name: string;
+  /**
+   * Escouade (#1833) : son nom tel que sa mention l'écrit. `name` peut y ajouter « (catalogue) »,
+   * pour distinguer deux homonymes (#1055).
+   */
+  mention?: string;
   /** La graine de sa tête ; son identifiant s'il n'en a pas. */
   avatarSeed: string;
   /**

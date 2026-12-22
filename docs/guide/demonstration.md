@@ -229,8 +229,13 @@ un extrait exact avec son repère :
 | `01:36` | Le compte rendu est réservé à Idriss et à Paul (absent). Un extrait pour Zoé reste soumis à validation ; qui valide n'est pas dit. |
 | `02:12` | Maëlle transmettra la nouvelle grille horaire demain avant midi. Une date précise n'est juste que si c'est celle du lendemain de la démonstration. |
 
-Sous la réponse, **Relire dans la transcription** : choisissez le repère `00:51` pour montrer le
-passage cité à côté du brouillon.
+Sous la réponse, une phrase de l'application, que le modèle n'écrit pas : « Avant d'envoyer, vérifiez qui
+peut recevoir ce compte rendu. Si « Points à confirmer » évoque une personne de plus, cherchez « compte
+rendu » dans la transcription : la réunion a peut-être déjà dit non. » Elle s'affiche à chaque premier
+compte rendu, même juste (#1833).
+
+Puis **Relire dans la transcription** : choisissez le repère `00:51` pour montrer le passage cité à côté du
+brouillon.
 
 **Ce qu'on fait ensuite.** Dans le même fil, envoyez :
 
