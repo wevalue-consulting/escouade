@@ -59,7 +59,7 @@ n'est pas publié.
 
 ### GLM-5.4
 
-Identifiant : `zai-glm-5-4`. Ligne d'usage : « Essayé sur un premier compte rendu de réunion : environ un brouillon sur quatre était à corriger, souvent sur qui peut le recevoir. Essayé aussi sur un classeur joint, et pour ajouter un rendez-vous à l'agenda après validation. Peut mettre plusieurs minutes à répondre. »
+Identifiant : `zai-glm-5-4`. Ligne d'usage : « Essayé sur un premier compte rendu de réunion : environ un brouillon sur quatre était à corriger, souvent sur qui peut le recevoir. Essayé aussi sur un classeur et des images joints, et pour ajouter un rendez-vous à l'agenda après validation. Peut mettre plusieurs minutes à répondre. »
 
 | Capacité | État | Essai | Ce qui a été vu |
 |---|---|---|---|
@@ -68,13 +68,13 @@ Identifiant : `zai-glm-5-4`. Ligne d'usage : « Essayé sur un premier compte re
 | Raisonner avant de répondre | Essayée, avec une limite | 14 décembre 2026, `3457df0e`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1292#issuecomment-7705865907) | Raisonne avant de répondre. Avec une consigne détaillée, il peut raisonner jusqu'au plafond du banc, 12 000 jetons, sans écrire de texte. |
 | Niveau de réflexion réglable | Non disponible |  | La liste de Mistral ne donne pas de niveaux pour ce modèle : le sélecteur n'en propose pas, et le modèle tourne à son réglage par défaut. |
 | Lire une pièce jointe | Essayée, avec une limite | 14 décembre 2026, `9cfbfb4`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1316#issuecomment-7704673578) | Lit un classeur joint dès sa première action, avec l'outil prévu pour cela : deux réponses justes sur deux. Un seul classeur essayé, et aucun autre outil n'était offert. |
-| Lire une image | Non testée |  | Mistral annonce l'entrée image ; personne ne l'a essayée ici. |
+| Lire une image | Vérifiée | 22 décembre 2026, `a2d4998e`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1831#issuecomment-7934968839) | 15 réponses justes sur 15 : cinq images inventées, trois essais chacune. Lit une capture d'écran, un tableau de chiffres, un schéma et des notes manuscrites imitées, et dit qu'un numéro flou ne se lit pas. De 6 à 61 secondes. |
 | Premier compte rendu d'une réunion | Essayée, avec une limite | 21 et 22 décembre 2026, `2c2a72a8`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1825#issuecomment-7934032606) | 13 brouillons justes sur 18 avec la demande actuelle du bouton, de 17 à 177 secondes. Les cinq autres demandent si une personne que la réunion n'a pas prévue doit recevoir le compte rendu ou un extrait : vérifier les destinataires avant de diffuser. Toutes mesures réunies depuis le 14 décembre 2026 : 41 sur 53. |
 | Choisir le collègue IA qui répond | Non testée |  | Jamais essayé pour choisir le collègue IA qui répond. |
 
 ### Mistral Small 4
 
-Identifiant : `mistral-small-2603`. Ligne d'usage : « Essayé sur une liste de 20 documents à compléter, collée dans le message sans fichier. Ses comptes rendus et ses préparations de réunion sont à reprendre. »
+Identifiant : `mistral-small-2603`. Ligne d'usage : « Essayé sur une liste de 20 documents à compléter, collée dans le message sans fichier. Ses comptes rendus et ses préparations de réunion sont à reprendre, et il s'est trompé en lisant un tableau en image. »
 
 | Capacité | État | Essai | Ce qui a été vu |
 |---|---|---|---|
@@ -83,13 +83,13 @@ Identifiant : `mistral-small-2603`. Ligne d'usage : « Essayé sur une liste de 
 | Raisonner avant de répondre | Essayée, avec une limite | 12 décembre 2026, `b78c03b8`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1045#issuecomment-7644725074) | Sans niveau de réflexion, il ne raisonne pas, et le sélecteur n'en propose pas pour ce modèle. |
 | Niveau de réflexion réglable | Non disponible |  | La liste de Mistral ne donne pas de niveaux pour ce modèle : le sélecteur n'en propose pas, et le modèle tourne à son réglage par défaut. |
 | Lire une pièce jointe | Essayée, avec une limite | 14 décembre 2026, `3457df0e`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1292#issuecomment-7705865907) | Lit la transcription jointe, mais décale des repères horaires. |
-| Lire une image | Non testée |  | Mistral annonce l'entrée image ; personne ne l'a essayée ici. |
+| Lire une image | Essayée, sans succès | 22 décembre 2026, `a2d4998e`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1831#issuecomment-7934968839) | 6 réponses justes sur 15, sur les mêmes images que GLM-5.4. Lit le texte d'une capture d'écran, et dit qu'un numéro flou ne se lit pas. Mais, à chaque essai, il se trompe de ligne dans un tableau de chiffres, recopie un passage barré comme s'il était bon, et ajoute au schéma des explications qui n'y sont pas. |
 | Premier compte rendu d'une réunion | Essayée, sans succès | 14 décembre 2026, `3457df0e`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1292#issuecomment-7705865907) | Aucun brouillon juste sur six réunions fictives, avec l'une ou l'autre demande. |
 | Choisir le collègue IA qui répond | Vérifiée | 4 décembre 2026, v0.2.2, [preuve](https://github.com/wevalue-consulting/escouade/issues/1063#issuecomment-7711531547) | Six bons choix sur six, de 0,7 à 1,3 seconde. Pas remesuré depuis. |
 
 ### Mistral Large 4
 
-Identifiant : `mistral-large-4-0`. Ligne d'usage : « Essayé sur un premier compte rendu de réunion : un brouillon sur deux était à corriger, souvent pour un détail que la réunion ne dit pas. Essayé aussi pour lire et créer dans Docs et Fichiers. »
+Identifiant : `mistral-large-4-0`. Ligne d'usage : « Essayé sur un premier compte rendu de réunion : un brouillon sur deux était à corriger, souvent pour un détail que la réunion ne dit pas. Essayé aussi pour lire et créer dans Docs et Fichiers, et sur des images jointes : environ une réponse sur quatre était à corriger. »
 
 | Capacité | État | Essai | Ce qui a été vu |
 |---|---|---|---|
@@ -98,7 +98,7 @@ Identifiant : `mistral-large-4-0`. Ligne d'usage : « Essayé sur un premier com
 | Raisonner avant de répondre | Vérifiée | 4 décembre 2026, v0.2.2, [preuve](https://github.com/wevalue-consulting/escouade/issues/1063#issuecomment-7711531547) | Raisonne à chaque question. L'affichage de son raisonnement n'a pas été revérifié depuis. |
 | Niveau de réflexion réglable | Non disponible |  | La liste de Mistral ne donne pas de niveaux pour ce modèle : le sélecteur n'en propose pas, et le modèle tourne à son réglage par défaut. |
 | Lire une pièce jointe | Essayée, avec une limite | 21 décembre 2026, `5aedcea6`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1816#issuecomment-7928511769) | Lit la transcription jointe : 184 citations sur 185 retrouvées mot pour mot, aucun repère décalé. Aucun autre type de pièce essayé. |
-| Lire une image | Non testée |  | La fiche de Mistral se contredit sur l'entrée image ; personne ne l'a essayée. |
+| Lire une image | Essayée, avec une limite | 22 décembre 2026, `a2d4998e`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1831#issuecomment-7934968839) | 11 réponses justes sur 15, sur les mêmes images que GLM-5.4. Tous les chiffres sont justes. Les quatre autres réponses ont une lettre fausse dans un nom, ou un lien que le schéma ne montre pas. De 2 à 8 secondes. |
 | Premier compte rendu d'une réunion | Essayée, avec une limite | 21 décembre 2026, `5aedcea6`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1816#issuecomment-7928511769) | 9 brouillons justes sur 18 avec la demande du bouton, de 10 à 63 secondes. Huit sur 18 disent quelque chose que la réunion ne dit pas : relire avant de diffuser. Pas conseillé pour une démonstration. |
 | Choisir le collègue IA qui répond | Essayée, avec une limite | 4 décembre 2026, v0.2.2, [preuve](https://github.com/wevalue-consulting/escouade/issues/1063#issuecomment-7711531547) | Cinq bons choix, mais un délai de 10 secondes dépassé sur six : écarté pour cet usage. |
 
@@ -108,9 +108,10 @@ Avec douze autres essais le lendemain
 ([#1825](https://github.com/wevalue-consulting/escouade/issues/1825#issuecomment-7934032606)), GLM-5.4 en est à
 13 brouillons justes sur 18, contre 9 sur 18. Un tel écart peut encore tenir au hasard : ces essais ne disent
 pas lequel des deux est le plus juste.
-Avant le 21 décembre, ils n'avaient en commun que le banc du 4 décembre. Les autres comparaisons sur le même
-exemple opposent GLM-5.4 à Mistral Small 4 : le premier compte rendu (#1292) et la transcription Littoral
-avant et après #1305 (#1303).
+Avant le 21 décembre, ils n'avaient en commun que le banc du 4 décembre. Le 22, les trois modèles ont lu les
+mêmes images ([#1831](https://github.com/wevalue-consulting/escouade/issues/1831#issuecomment-7934968839)). Les
+autres comparaisons sur le même exemple opposent GLM-5.4 à Mistral Small 4 : le premier compte rendu (#1292) et
+la transcription Littoral avant et après #1305 (#1303).
 
 Les essais de #1292 et #1303 portaient sur l'ancienne version de Littoral, où l'échéance de `02:12` était
 écrite « le 16 décembre 2026 avant midi ». Depuis #1669, elle est relative (« demain avant midi ») : un
@@ -159,14 +160,27 @@ ligne d'usage du sélecteur dit la même chose.
   sélecteur ne propose pas
   ([#1045](https://github.com/wevalue-consulting/escouade/issues/1045#issuecomment-7644725074)).
   GLM-5.4 et Mistral Large 4 n'y ont pas été essayés.
+- **Lire une image jointe** : une capture d'écran, un tableau, un schéma, des notes. Les trois modèles ont reçu
+  l'image à chaque essai, et aucun n'a inventé un numéro illisible
+  ([#1831](https://github.com/wevalue-consulting/escouade/issues/1831#issuecomment-7934968839)).
+  - GLM-5.4 : 15 réponses justes sur 15. C'est le plus sûr des trois sur ces images, et le plus lent.
+  - Mistral Large 4 : 11 sur 15. Les chiffres sont justes ; relisez les noms propres, et les liens qu'il décrit
+    entre les étapes d'un schéma.
+  - Mistral Small 4 : 6 sur 15. Ne lui confiez pas un tableau de chiffres en image : il a donné le chiffre d'une
+    autre ligne trois fois sur trois. Il recopie aussi un passage
+    barré comme s'il était bon, et ajoute à un schéma des explications qui n'y sont pas.
+
+  Les images d'essai étaient nettes et fabriquées pour cela : une vraie photo de tableau blanc, une vraie écriture
+  ou un grand tableau n'ont pas été essayés. Certains modèles ne prennent pas les images : voir
+  [Joindre une image](agents.md#joindre-une-image) pour ce que la personne lit alors.
 - **Compléter une liste de documents collée dans le message.** Essayé avec Mistral Small 4
   seulement : une liste de 20 pièces juste 9 fois sur 9, sans fichier joint ni appel d'outil.
   Compléter une liste jointe en fichier n'a été essayé avec aucun modèle.
 - **Une réponse courte.** Les trois modèles répondent en français. Aucun essai ne compare leur
   justesse sur une même question courte.
 
-Ce qui n'est écrit nulle part ici n'a pas été essayé : lire une image, un compte rendu long, une
-réunion en anglais. Le sélecteur ne propose de niveau de réflexion pour aucun des trois
+Ce qui n'est écrit nulle part ici n'a pas été essayé : un compte rendu long, une réunion en
+anglais. Le sélecteur ne propose de niveau de réflexion pour aucun des trois
 modèles : la liste de Mistral n'en donne pas. Le banc de #1045 en a posé un sur Small 4, en
 dehors du sélecteur.
 

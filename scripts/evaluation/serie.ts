@@ -123,6 +123,8 @@ const COMPTE: readonly GenreDeRefus[] = [
   "too_long",
   "too_large",
   "too_many_tools",
+  "image",
+  "too_many_images",
 ];
 const REJEU: readonly GenreDeRefus[] = ["rate_limit", "provider_down", "other"];
 

@@ -153,6 +153,41 @@ test("#1816 : Mistral Large 4 est noté sur le premier compte rendu, avec le mê
   );
 });
 
+test("#1831 : chaque modèle dit s'il lit une image, avec le même compte dans le registre et le guide", async () => {
+  const page = (
+    await Bun.file(new URL("../docs/guide/modeles.md", import.meta.url)).text()
+  ).replace(/\s+/g, " ");
+  const choisir = page.slice(page.indexOf("## Choisir pour sa tâche"));
+  // La règle écrite avant les appels : vérifiée à partir de 14 sur 15, sans succès sous 8.
+  for (const [id, nom, etat, justes] of [
+    ["zai-glm-5-4", "GLM-5.4", "verifiee", "15 réponses justes sur 15"],
+    ["mistral-large-4-0", "Mistral Large 4", "limite", "11 sur 15"],
+    ["mistral-small-2603", "Mistral Small 4", "echouee", "6 sur 15"],
+  ] as const) {
+    const image = modeleVerifie(id)?.verifications.find(
+      (verification) => verification.capacite === "images",
+    );
+    expect(image).toMatchObject({
+      etat,
+      le: "2026-12-22",
+      version: "a2d4998e",
+    });
+    expect(image?.preuve).toContain("/issues/1831#issuecomment-");
+    const compte = justes.split(" ")[0];
+    expect(image?.detail.fr).toStartWith(`${compte} réponses justes sur 15`);
+    expect(image?.detail.en).toStartWith(`${compte} right answers out of 15`);
+    expect(choisir).toContain(`${nom} : ${justes}`);
+  }
+  // La ligne du sélecteur prévient avant qu'on confie un tableau en image à Small 4.
+  expect(modeleVerifie("mistral-small-2603")?.usage.fr).toContain(
+    "il s'est trompé en lisant un tableau en image",
+  );
+  // 4 réponses sur 15 à corriger : la ligne de Large 4 le dit, pas seulement l'essai.
+  expect(modeleVerifie("mistral-large-4-0")?.usage.fr).toContain(
+    "sur des images jointes : environ une réponse sur quatre était à corriger",
+  );
+});
+
 test("#1825 : GLM-5.4 porte le compte de la demande actuelle, le même dans le registre, le guide et la démonstration", async () => {
   const glm = modeleVerifie("zai-glm-5-4");
   const compteRendu = glm?.verifications.find(

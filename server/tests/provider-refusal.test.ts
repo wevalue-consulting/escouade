@@ -16,6 +16,7 @@ import {
 } from "../src/copilot";
 import { clearDesktopConnectionFailure } from "../src/desktop-connection-failure";
 import { currentEdition, setEdition } from "../src/edition";
+import { isModelUnavailableMessage } from "../src/model-rejection";
 import { testEnvironment } from "./support/environment";
 import { runnerSansBase, sseEvents } from "./support/runner-local";
 
@@ -178,6 +179,11 @@ const said = {
     `${p} turned down the request because it was too large. Remove some attachments or start a new conversation, then try again.`,
   down: (p: string) =>
     `${p} is having problems right now. Wait a few minutes, then try again.`,
+  // Escouade (#1831).
+  image: (p: string) =>
+    `${p} turned down the request because this model can't read images. Choose another model, then try again. To keep this model, start a new conversation without an image.`,
+  tooManyImages: (p: string) =>
+    `${p} turned down the request because this conversation has more images than the model accepts. Start a new conversation with only the images you need, or choose another model, then try again.`,
   other: (p: string) =>
     `${p} turned down the request. Try again, or ask an admin if it keeps happening.`,
   // The personal edition has nobody else to ask.
@@ -372,6 +378,92 @@ test("a built-in Bot names Anthropic when Anthropic refuses", async () => {
     (await builtInRefusedWith(ANTHROPIC.overloaded, "anthropic")).message,
   ).toBe(said.down("Anthropic"));
 }, 30_000);
+
+/*
+ * Escouade (#1831) : une image jointe que le modèle ne prend pas. Les deux corps sont ceux de Mistral,
+ * relevés le 2026-12-22 par la route de l'application : `zai-glm-5-3`, sans entrée image, puis une
+ * neuvième image dans un sujet servi par `mistral-small-2603`. La personne lisait « a refusé la
+ * demande. Réessayez… » : réessayer ne pouvait pas marcher.
+ */
+const MISTRAL_IMAGE = {
+  sansImage: "Image input is not enabled for this model",
+  tropDImages: "Total number of images exceeds the maximum allowed of 8.",
+};
+
+test.each([
+  [
+    "a model that reads no image",
+    MISTRAL_IMAGE.sansImage,
+    said.image(UNNAMED),
+    "image",
+  ],
+  [
+    "one image too many",
+    MISTRAL_IMAGE.tropDImages,
+    said.tooManyImages(UNNAMED),
+    "too_many_images",
+  ],
+] as const)(
+  "#1831 : a built-in Bot refused for %s says so, and what to do",
+  async (_, message, sentence, kind) => {
+    const failure = await builtInRefusedWith({
+      status: 400,
+      body: {
+        object: "error",
+        message,
+        type: "invalid_request_invalid_args",
+        param: null,
+        code: "3051",
+        raw_status_code: 400,
+      },
+    });
+    expect(failure.message).toBe(sentence);
+    expect(failure.logged).toHaveLength(1);
+    expect(JSON.parse(failure.logged[0])).toMatchObject({ kind, status: 400 });
+  },
+  20_000,
+);
+
+test("#1831 : the other providers' words for an image a model does not take", () => {
+  const kind = (message: string, status = 400) =>
+    readRefusalText(`Error code: ${status} - ${message}`)?.kind;
+  for (const message of [
+    // OpenAI.
+    "Invalid content type. image_url is only supported by certain models.",
+    // vLLM, derrière Albert ou un point d'accès de l'administration.
+    "At most 0 image(s) may be provided in one prompt.",
+    "openweight-large is not a multimodal model",
+    // llama.cpp.
+    "image input is not supported - hint: if this is unexpected, you may need to provide the mmproj",
+    "This model does not support image input.",
+  ])
+    expect([message, kind(message)]).toEqual([message, "image"]);
+  // OpenRouter répond 404.
+  expect(kind("No endpoints found that support image input", 404)).toBe(
+    "image",
+  );
+  // Un refus qui parle aussi du modèle dit l'image : le modèle existe, il ne la lit pas.
+  for (const [message, status] of [
+    ["For this model, image input is not supported", 400],
+    ["No endpoints for this model that support image input", 404],
+  ] as const)
+    expect([message, kind(message, status)]).toEqual([message, "image"]);
+  expect(kind("At most 4 image(s) may be provided in one prompt.")).toBe(
+    "too_many_images",
+  );
+  // Une image abîmée ou d'un autre format n'accuse pas le modèle, et un modèle retiré reste retiré.
+  for (const message of [
+    "You uploaded an unsupported image. Please make sure your image has of one the following formats: ['png', 'jpeg', 'gif', 'webp'].",
+    "Invalid base64 image_url.",
+    "GIF images are not supported.",
+    "This model does not support image generation.",
+  ])
+    expect([message, kind(message)]).toEqual([message, "other"]);
+  expect(kind("The model `pixtral-12b` is not supported.")).toBe("model");
+  // Ce refus ne fait pas relire la liste des modèles : le modèle existe, il ne lit pas d'image.
+  for (const message of Object.values(MISTRAL_IMAGE))
+    expect(isModelUnavailableMessage(message)).toBe(false);
+});
 
 /** A Bot on a harness this deployment runs, which ends its run with `error`. */
 function harnessRefusedWith(
