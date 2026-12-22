@@ -263,8 +263,11 @@ function sectionDe(agent: Collegue): string {
   return consignes.slice(debut, fin === -1 ? undefined : fin);
 }
 
-/** La phrase où l'Assistant général garde pour lui la demande d'un domaine qu'il peut consulter (#1846). */
-const GARDE_LA_DEMANDE = /Ne renvoie pas la personne vers [^:]+ :/;
+/**
+ * La phrase où l'Assistant général garde pour lui la demande d'un domaine qu'il peut consulter (#1846).
+ * Elle ne franchit pas un point : un « Renvoie-la vers… » dans la phrase d'après reste un renvoi.
+ */
+const GARDE_LA_DEMANDE = /Ne renvoie pas la personne vers [^.:]+ :/;
 
 /**
  * Les collègues vers qui la section renvoie : ce qui suit chaque « vers », sans l'article élidé.
@@ -408,8 +411,9 @@ describe("ce que chaque collègue IA du paquet par défaut ne fait pas (#852)", 
         continue;
       }
       // Escouade (#1846) : le rôle ne dit plus « tu les consultes ». Consulter ou non se lit dans une
-      // seule section, `consultation` ; ici, seulement de ne pas renvoyer la personne vers eux.
-      expect(section).not.toMatch(/consult/i);
+      // seule section, `consultation` ; le rôle entier n'en parle pas, il dit seulement de ne pas
+      // renvoyer la personne vers eux.
+      expect(consignesDe(agent)).not.toMatch(/consult/i);
       const garde = GARDE_LA_DEMANDE.exec(section)?.[0] ?? "";
       for (const nom of consultables) {
         expect(garde).toContain(String(nom));

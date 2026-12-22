@@ -146,10 +146,10 @@ concernée. Le collègue IA vous montre ce qu'il fait au fur et à mesure.
 **Chaque collègue IA du paquet par défaut a son travail** (#852). Une demande qui en sort, il vous le
 dit en une phrase et vous nomme le collègue IA qui convient, sans la commencer : Courrier vous
 renvoie vers Subventions pour le tableau de suivi des subventions, par exemple. Écrivez alors à ce
-collègue. L'Assistant général prend les demandes générales : il ne vous renvoie que ce qui revient
-clairement à un spécialiste, ou la création d'un collègue IA, qui revient à Dr Éclosion. Chef
-d'équipe, lui, ne vous renvoie pas vers Courrier, Subventions, Veille ou Documentation : il les
-consulte et vous donne une seule réponse (voir
+collègue. L'Assistant général prend les demandes générales : il ne vous renvoie que vers Dr Éclosion,
+pour créer un collègue IA ou une compétence. Il ne vous renvoie pas vers Courrier, Subventions,
+Veille, Accueil ou Documentation : s'il lui manque un fait ou un document, il les consulte et vous
+donne une seule réponse (voir
 [Confier une demande à un collègue IA qui en consulte d'autres](#confier-une-demande-à-un-collègue-ia-qui-en-consulte-dautres)).
 
 Vous retrouvez le nom d'Escouade en haut de la barre latérale. La barre au-dessus de la

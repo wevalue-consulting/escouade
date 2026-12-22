@@ -278,13 +278,20 @@ convient, par son nom, sans faire le travail à moitié. Par exemple, pour Courr
   droits `bot`, il consulte Courrier, Subventions, Veille, Accueil et Documentation, garde le reste,
   et ne renvoie que vers Dr Éclosion la création d'un collègue IA ou d'une compétence. Ses consignes
   disent seulement de ne pas renvoyer la personne vers ces cinq collègues. Quand les consulter se lit
-  dans la section qu'Escouade ajoute à tout collègue qui a des droits `bot` : quand il manque à la
-  demande un fait ou un document qu'ils peuvent trouver (#1846). Ne redites pas cette règle avec
+  dans la section qu'Escouade ajoute à tout collègue intégré qui a des droits `bot` : quand il manque
+  à la demande un fait ou un document qu'ils peuvent trouver (#1846). Ne redites pas cette règle avec
   d'autres mots dans les consignes d'un collègue : deux règles qui se croisent font réfléchir le
-  modèle plus longtemps, et la personne attend. **Si votre paquet a repris le rôle de l'Assistant
-  général ou la compétence « Trier la messagerie »**, il garde ses anciennes phrases à la mise à
-  jour : reprenez dans votre `agents.yaml` la phrase « Ne renvoie pas la personne vers… », et dans
-  votre `skills.yaml` le nouveau résumé de `trier-messagerie`.
+  modèle plus longtemps, et la personne attend. Ce que la section ne dit pas s'écrit bien dans les
+  consignes : un avis, un calcul ou une relecture à demander toujours au même collègue, par exemple.
+- **Si votre paquet a repris le rôle de l'Assistant général ou la compétence « Trier la messagerie »
+  (#1846)**, il garde ses anciennes phrases à la mise à jour. Remplacez-les, sans laisser l'ancienne à
+  côté de la nouvelle :
+  - dans votre `agents.yaml`, « Courrier, Subventions, Veille, Accueil et Documentation, tu les
+    consultes au lieu de leur renvoyer la demande, parce que la personne attend de toi une seule
+    réponse. » devient « Ne renvoie pas la personne vers Courrier, Subventions, Veille, Accueil ou
+    Documentation : elle attend de toi une seule réponse. » ;
+  - dans votre `skills.yaml`, le résumé de `trier-messagerie` devient « Cherche les courriels reçus
+    dans la messagerie et les range par ce qu'ils demandent, sans rien envoyer. »
 - **Accueil.** Subventions, Veille et Contrôle interne renvoient vers lui « pour préparer l'arrivée
   d'un nouvel agent ». Faute de place, Courrier et Documentation ne le nomment pas : ils renvoient
   le reste à l'Assistant général, qui le consulte.

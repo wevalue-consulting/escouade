@@ -215,8 +215,8 @@ conversation.
   La consigne 4, et « deux réponses qui se contredisent encore » dans la consigne 6, viennent de
   #152 : rien n'invitait à reconsulter ni à croiser deux avis (retour du pilotage sur la PR 72). Une
   reconsultation compte dans le plafond de cinq par réponse (§2) : avec quatre collègues consultés,
-  il en reste une. La dernière phrase, « Quand la demande donne déjà les faits », est de #1846 (voir
-  la spec 16, §1).
+  il en reste une. La dernière phrase, « Quand la demande donne déjà les faits », est de #1846. Le
+  début du bloc, lui, est celui d'origine : la spec 16, §1, dit ce qui part au modèle aujourd'hui.
 
   Quand personne de son équipe n'est consultable (tous en pause, distants, cachés, ou sans droit
   `bot`), le chef d'équipe garde cette section, pour savoir qu'il l'est. Les trois premières lignes
