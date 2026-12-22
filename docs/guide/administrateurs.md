@@ -3705,6 +3705,9 @@ routine en reste un pour la règle des dix échecs de suite. Désormais :
 - **la réponse à une question** : au dépassement du délai, la conversation indique que le collègue IA
   a reçu la réponse et que certaines actions ont pu aboutir. La réponse reste enregistrée et le
   tour ne repart pas. Aucun avis de délai n'est envoyé dans Slack ou par téléphone ;
+- **la reprise après une connexion à un site** (#1856) : au dépassement du délai, le collègue IA le dit
+  dans la conversation, et là où la personne reçoit ses avis. Le tour ne repart pas. La tâche programmée
+  ou l'objectif qui attendait la connexion n'attend plus ;
 - **une routine** : arrêtée par la personne, son passage est « sauté », comme celui d'un collègue IA
   en pause, avec pour raison « The turn was stopped, so the routine did not finish. ». Rien n'est
   dit dans la conversation, et la règle des dix échecs de suite ne le compte pas. Arrêtée par son
@@ -3715,15 +3718,21 @@ routine en reste un pour la règle des dix échecs de suite. Désormais :
 
 Chacun de ces arrêts écrit une ligne au registre (`agent.turn_stopped`) : « Répondre », non abouti,
 « Arrêté avant la fin ». Elle dit le collègue IA, qui a arrêté (la personne, ou le déploiement pour
-le délai), le travail (`task`, `approval_resume`, `question_response`, `routine`), la conversation,
-et l'identifiant du travail. Rien de ce que le tour disait ou faisait. Les autres tours sans
+le délai), le travail (`task`, `approval_resume`, `question_response`, `sign_in_resume`, `routine`),
+la conversation, et l'identifiant du travail. Rien de ce que le tour disait ou faisait. Les autres tours sans
 navigateur (le tour d'un collègue IA dans une conversation de groupe, un message reçu par Slack ou
-par téléphone, le run d'un objectif, un point de suivi, une relance programmée, la reprise d'un tour
-après une connexion) n'étaient pas relancés et ne le sont toujours pas ; un arrêt s'y lit encore
-comme un échec, sans cette ligne au registre. Après une connexion, le tour arrêté est noté au journal
-du serveur (`sign-in-resume-failed`), et une routine qui attendait cette connexion reste « en
-attente », comme après tout échec. Un relais a son propre lanceur, que ce paragraphe ne touche pas :
+par téléphone, le run d'un objectif, un point de suivi, une relance programmée) n'étaient pas relancés
+et ne le sont toujours pas ; un arrêt s'y lit encore comme un échec, sans cette ligne au registre.
+Un relais a son propre lanceur, que ce paragraphe ne touche pas :
 un relais qui atteint son délai est retenté une minute plus tard, comme avant.
+
+**La reprise après une connexion à un site passe par la file (#1856).** Quand la demande est close
+(connexion faite, annulée ou échue), le serveur enregistre la reprise avec elle, sans migration. Si la
+conversation est occupée, la reprise attend comme celle d'une validation (neuf minutes environ au plus).
+Un redémarrage pendant cette attente ne la perd pas. Un redémarrage pendant le tour repris l'arrête pour
+de bon : le collègue IA le dit, et rien n'est refait. Un échec se lit au journal du serveur
+(`sign-in-resume-failed`), et ce qui attendait la connexion passe « en échec ». Une connexion faite avant
+cette version, et dont la reprise avait échoué, n'est pas rejouée.
 
 Un outil du tour qui ne finit jamais tient la conversation jusqu'au redémarrage du serveur : le tour
 arrêté attend la fin de l'outil en cours avant de la rendre. Une action d'ordinateur ne peut pas le

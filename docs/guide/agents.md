@@ -2765,6 +2765,12 @@ que vous ayez à l'ouvrir, et le collègue IA reprend son travail en sachant que
 connecté. Il ne vous demande pas l'identifiant par un autre moyen. Le lien ouvre alors une demande
 **Fermée**.
 
+**Quand il reprend.** Le formulaire vous dit tout de suite que la connexion est faite. Le collègue IA
+reprend ensuite, une seule fois, avec le résultat. S'il est en train de répondre à un autre message de la
+conversation, il reprend quand cette réponse est finie. S'il ne peut pas reprendre (la conversation
+reste occupée plus de neuf minutes environ, ou le tour échoue), il vous le dit : demandez-lui de
+continuer. Si la conversation a été supprimée entre-temps, il ne reprend pas.
+
 Si c'est un sous-agent qui demandait la connexion, sa demande est fermée dès qu'il rend la main,
 comme ses demandes de validation : le collègue IA vous la redemande dans la conversation s'il en a
 encore besoin, et le lien déjà reçu ouvre une demande **Fermée**.

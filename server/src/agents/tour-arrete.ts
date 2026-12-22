@@ -16,6 +16,7 @@ export type TravailArrete =
   | "task"
   | "approval_resume"
   | "question_response"
+  | "sign_in_resume"
   | "routine";
 
 /**
