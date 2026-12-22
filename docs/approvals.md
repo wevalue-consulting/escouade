@@ -2022,7 +2022,7 @@ Ce qui reste :
   ont écrit ou fait dans le groupe depuis l'ouverture de la carte. Son tour suivant le lit.
 - Un message encore en file d'attente au moment d'un refus n'est pas compté : l'action refusée peut alors
   être redemandée, sur une nouvelle carte.
-- Une connexion faite pendant qu'un autre tour est en cours dans la conversation n'est pas reprise.
+- Une connexion faite pendant qu'un autre tour est en cours dans la conversation n'est pas reprise (#1856).
 - Une action coupée par un arrêt du serveur garde une issue inconnue, dite comme telle.
 - Un accord « Pour cette conversation » couvre toujours une même action que le collègue IA redemande de
   lui-même après avoir lu son résultat : c'est le sens de cette réponse.
