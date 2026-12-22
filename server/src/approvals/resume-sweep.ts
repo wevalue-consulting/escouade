@@ -801,7 +801,8 @@ export function createApprovalResumeTick(deps: {
           agentId: request.action.botId,
           at: new Date(),
         },
-        { id: line.id },
+        // La phrase fixe du groupe, que sa ligne dit déjà.
+        { id: line.id, ...(enGroupe ? { partage: true } : {}) },
       );
       await deps.notify(
         {
@@ -975,7 +976,7 @@ export function createApprovalResumeTick(deps: {
           await actorFor(ownerUserId),
           source.channelId,
           { text, agentId, at: new Date(avis.at) },
-          { id },
+          { id, ...(enGroupe ? { partage: true } : {}) },
         );
     } catch (error) {
       if (error instanceof ThreadNotFoundError) {

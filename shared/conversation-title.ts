@@ -1,4 +1,10 @@
 /**
+ * Escouade (#1859) : ce que dit l'aperçu d'une conversation à plusieurs quand le dernier message n'est
+ * pas de ceux que tout le groupe lit (`server/src/channels/apercu.ts`). Jamais un titre.
+ */
+export const APERCU_NON_PARTAGE = "Message non affiché dans l'aperçu.";
+
+/**
  * What a conversation is called before it has a name: the person's first words, or its last message
  * where nobody spoke first (a routine's own conversation, say). Undefined for one nobody has used.
  *
@@ -12,5 +18,10 @@ export function untitledLine(channel: {
   opening?: string | null;
   lastMessage?: string | null;
 }): string | undefined {
-  return channel.opening?.trim() || channel.lastMessage?.trim() || undefined;
+  const last = channel.lastMessage?.trim();
+  return (
+    channel.opening?.trim() ||
+    (last === APERCU_NON_PARTAGE ? undefined : last) ||
+    undefined
+  );
 }

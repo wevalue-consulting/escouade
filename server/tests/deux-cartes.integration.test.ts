@@ -20,7 +20,7 @@ import {
   WAITING_FOR_DECISION,
 } from "@openbot/shared/approval-outcomes";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
-import { createTurnRunner } from "@openbot/toolkit/run-turn";
+import { createTurnRunner, TurnStoppedError } from "@openbot/toolkit/run-turn";
 import { GRIST_UPDATE, GRIST_UPDATE_TOOL } from "@openbot/shared/grist-update";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { createActorAgentResolver } from "../src/agents/agent-resolver";
@@ -45,6 +45,7 @@ import { createApprovalService } from "../src/approvals/service";
 import { createApprovalStore } from "../src/approvals/store";
 import { createTourPartage } from "../src/approvals/un-seul-tour";
 import { createAuditStore, PERSON_INITIATOR } from "../src/audit";
+import { activiteDuGroupe } from "../src/channels/apercu";
 import {
   createGroupConversations,
   createGroupStore,
@@ -2433,13 +2434,7 @@ describe("ce qui attendait la carte répondue en premier", () => {
         { id: s.botId, name: "Assistant" },
         { id: second.id, name: "Relecteur" },
       ],
-      activity: async (tour, agentId, text, id) =>
-        channelStore.recordActivity(
-          await actorFor(tour.ownerUserId),
-          canal.id,
-          { text, agentId, at: new Date() },
-          { id },
-        ),
+      activity: activiteDuGroupe(channelStore, actorFor),
     });
     await conversations.addMember(s.owner.id, canal.id, {
       email: `${autre.owner.id}@example.test`,
@@ -2499,6 +2494,15 @@ describe("ce qui attendait la carte répondue en premier", () => {
         sourceForCoordinationRun:
           createRunSources(database).sourceForCoordinationRun,
       }),
+      /** Le même serveur, dont le tour repris atteint son délai. */
+      tickAuDelai: serveur(nom, {
+        groupConversations: conversations,
+        sourceForCoordinationRun:
+          createRunSources(database).sourceForCoordinationRun,
+        approvalContinuationRunner: async () => {
+          throw new TurnStoppedError("The turn was stopped.", "deadline");
+        },
+      }),
     };
   }
   /** Le tour demande la carte de Bob, puis répond ce texte. */
@@ -2547,6 +2551,37 @@ describe("ce qui attendait la carte répondue en premier", () => {
       if (choix === "allow_once") expect(vu).toContain("Claire");
       else expect(vu).not.toContain("Claire");
       expect(envoyes()).toEqual(a("bob"));
+    },
+    30_000,
+  );
+
+  test.each([
+    { fin: "coupée", dit: RESUME_CUT_OFF_GROUP_LINE },
+    {
+      fin: "au délai",
+      dit: "Le résultat de l'action validée a été enregistré. Le délai a été atteint avant la fin du travail. Les étapes déjà effectuées ne seront pas répétées.",
+    },
+  ])(
+    "un groupe à deux personnes : la phrase d'une reprise $fin se lit dans l'aperçu",
+    async ({ fin, dit }) => {
+      const g = await groupeADeux(`a-deux-${fin}`);
+      bobPuis("Le poste de Claire est supprimé en mars.");
+      const message = await g.ecrireAuGroupe(g.s.owner.id, "Écris à Bob.");
+      const { id } = await carteDe(g.s.owner.id, "bob");
+      await approvalService.decide(g.s.owner.id, id, "allow_once");
+      if (fin === "coupée") await couper(id);
+      await toutReprendre(fin === "coupée" ? g.tick : g.tickAuDelai);
+      expect(await g.ligne(message)).toMatchObject({
+        status: "failed",
+        text: dit,
+      });
+      const { channels: liste } = await channelStore.list(
+        { id: g.autre, role: "user" },
+        { limit: 50 },
+      );
+      expect(liste.find((each) => each.id === g.canal.id)?.lastMessage).toBe(
+        dit,
+      );
     },
     30_000,
   );
@@ -2628,6 +2663,37 @@ describe("ce qui attendait la carte répondue en premier", () => {
     },
     30_000,
   );
+
+  test("un groupe à deux personnes : le contrôle de partage en panne une fois, rien n'est montré et l'envoi part une fois", async () => {
+    let pannes = 1;
+    const g = await groupeADeux("a-deux-controle", {
+      ...approvalStore,
+      open: async (...args: Parameters<typeof approvalStore.open>) => {
+        if (pannes-- > 0) throw new Error("la base ne répond pas");
+        return approvalStore.open(...args);
+      },
+    });
+    bobPuis("Le poste de Claire est supprimé en mars.");
+    const message = await g.ecrireAuGroupe(g.s.owner.id, "Écris à Bob.");
+    const { id } = await carteDe(g.s.owner.id, "bob");
+    await approvalService.decide(g.s.owner.id, id, "allow_once");
+    await g.tick();
+    expect(await g.ligne(message)).toMatchObject({ status: "failed" });
+    // La reprise est rendue pour un nouvel essai : il est dû tout de suite.
+    await database
+      .update(workItems)
+      .set({ runAt: new Date("1980-01-01T00:00:00Z") })
+      .where(eq(workItems.key, id));
+    const avant = requetes.length;
+    await toutReprendre(g.tick);
+    expect(requetes.length).toBe(avant + 1);
+    expect((await approvalStore.get(g.s.owner.id, id)).status).toBe(
+      "completed",
+    );
+    expect(envoyes()).toEqual(a("bob"));
+    expect(await g.vuPar(g.autre, "Claire")).not.toContain("Claire");
+    expect(reponses).toEqual([]);
+  }, 30_000);
 
   test("un objectif : il reprend une fois, sur l'appel de la dernière carte, avec le résultat de l'autre", async () => {
     const s = await deuxCartes();

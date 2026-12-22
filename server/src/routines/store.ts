@@ -36,6 +36,7 @@ import {
   ne,
   sql,
 } from "drizzle-orm";
+import { apercuLu } from "../channels/apercu";
 import {
   conversationCalled,
   conversationName,
@@ -629,7 +630,7 @@ export function createRoutineStore(database: Database): RoutineStore {
         id: channels.id,
         summary: conversationCalled,
         opening: channels.opening,
-        lastMessage: channels.lastMessage,
+        lastMessage: apercuLu,
       })
       .from(channels)
       .innerJoin(
@@ -939,7 +940,7 @@ export function createRoutineStore(database: Database): RoutineStore {
           channelName: conversationName,
           channelSummary: conversationCalled,
           channelOpening: channels.opening,
-          channelLastMessage: channels.lastMessage,
+          channelLastMessage: apercuLu,
           channelDeletedAt: channels.deletedAt,
           // A left join, and the id is selected to tell "no channel row at all" (a hard delete
           // somewhere else) from "soft-deleted": both mean the target is unusable, and neither is

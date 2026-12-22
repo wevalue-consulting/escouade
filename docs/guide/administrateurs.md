@@ -2491,6 +2491,13 @@ Dans **Administration → Personnes**, choisissez les services de la personne et
 
 Le serveur relit l'appartenance avant chaque décision qui en dépend. Pour une personne sans service, le périmètre prévu comprend ses comptes personnels et les sources communes. La déclaration des services est la première étape du cloisonnement. Avant l'ouverture à plusieurs services, suivez [l'essai à deux comptes](rssi.md#lessai-à-deux-comptes-avant-louverture) du guide du RSSI : il vérifie, chemin par chemin, ce que la configuration de l'instance tient.
 
+Pour un groupe où il y a plusieurs personnes, la liste des conversations et la notification du
+navigateur ne montrent que ce que tout le groupe peut lire (#1859, voir
+[Conversation de groupe](agents.md#conversation-de-groupe)). L'aperçu du dernier message enregistré
+avant cette version suit la même règle, sans migration : si rien ne dit que tout le groupe peut le
+lire, il n'est plus montré. Son texte reste en base, dans `channels`, jusqu'au message suivant de la
+conversation, et dans les sauvegardes selon leur propre conservation.
+
 Si vous retirez un service de `OPENBOT_SERVICES`, ses conversations de groupe passent en lecture
 seule pour tous leurs membres, y compris la personne qui les a créées. Chacun peut encore les
 relire, et l'écran dit que le service n'est plus déclaré. Si vous déclarez de nouveau ce service,
@@ -3430,7 +3437,8 @@ fait (#410).
 
 **Après un refus ou une coupure** (#435), la personne peut lire l'avis aux endroits suivants.
 
-- Dans la liste des conversations, en aperçu de la conversation.
+- Dans la liste des conversations, en aperçu de la conversation, sauf dans un groupe où il y a
+  d'autres personnes.
 - Dans la liste des tâches, comme prochaine étape, quand la conversation est celle d'une tâche.
 - En notification du navigateur, si l'application est hors de vue et que ce collègue IA la prévient
   de chaque réponse.
