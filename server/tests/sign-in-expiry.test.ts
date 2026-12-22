@@ -167,9 +167,9 @@ describe("le balayage des demandes échues", () => {
     const premiere = await demande(context, { echue: true });
     const seconde = await demande(context, { echue: true });
     const transition = store.transition;
-    store.transition = async (owner, id, from, to) => {
+    store.transition = async (owner, id, ...reste) => {
       if (id === premiere.id) throw new Error("base indisponible");
-      return transition(owner, id, from, to);
+      return transition(owner, id, ...reste);
     };
     expect(await context.service.sweepExpired()).toBe(1);
     expect(context.resolved.map((row) => row.id)).toEqual([seconde.id]);
