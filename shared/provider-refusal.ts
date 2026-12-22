@@ -28,6 +28,10 @@ export type RefusalKind =
   | "too_many_tools"
   | "too_long"
   | "too_large"
+  /** Escouade (#1831) : le modèle ne lit pas les images. */
+  | "image"
+  /** Escouade (#1831) : plus d'images dans la conversation que le modèle n'en accepte. */
+  | "too_many_images"
   | "provider_down"
   | "other";
 
@@ -89,6 +93,10 @@ const ENGLISH: Readonly<Record<Variant, (w: EnglishWords) => string>> = {
     `${w.provider} turned down the request because this conversation is too long for the model. Start a new conversation, then try again.`,
   too_large: (w) =>
     `${w.provider} turned down the request because it was too large. Remove some attachments or start a new conversation, then try again.`,
+  image: (w) =>
+    `${w.provider} turned down the request because this model can't read images. Choose another model, then try again. To keep this model, start a new conversation without an image.`,
+  too_many_images: (w) =>
+    `${w.provider} turned down the request because this conversation has more images than the model accepts. Start a new conversation with only the images you need, or choose another model, then try again.`,
   provider_down: (w) =>
     `${w.provider} is having problems right now. Wait a few minutes, then try again.`,
   other_personal: (w) =>
@@ -115,6 +123,10 @@ const FRENCH: Readonly<Record<Variant, (w: FrenchWords) => string>> = {
     `${w.sujet} a refusé la demande : cette conversation est trop longue pour le modèle. Commencez une nouvelle conversation, puis réessayez.`,
   too_large: (w) =>
     `${w.sujet} a refusé la demande : elle était trop volumineuse. Retirez des pièces jointes ou commencez une nouvelle conversation, puis réessayez.`,
+  image: (w) =>
+    `${w.sujet} a refusé la demande : ce modèle ne lit pas les images. Choisissez un autre modèle, puis réessayez. Pour garder ce modèle, commencez une nouvelle conversation sans image.`,
+  too_many_images: (w) =>
+    `${w.sujet} a refusé la demande : cette conversation contient plus d'images que le modèle n'en accepte. Commencez une nouvelle conversation avec les seules images utiles, ou choisissez un autre modèle, puis réessayez.`,
   provider_down: (w) =>
     `${w.sujet} rencontre des difficultés en ce moment. Attendez quelques minutes, puis réessayez.`,
   other_personal: (w) =>
@@ -125,16 +137,16 @@ const FRENCH: Readonly<Record<Variant, (w: FrenchWords) => string>> = {
 
 /**
  * Escouade (#505, spec 15 §2) : où la personne lit le refus. Dans un sujet, une conversation avec un
- * collègue IA seul, les refus « trop long » et « trop volumineux » parlent de nouveau sujet. Partout
- * ailleurs (un groupe, la conversation d'une tâche confiée, une consultation, une tâche programmée),
- * la phrase reste celle d'une conversation.
+ * collègue IA seul, les refus « trop long » et « trop volumineux », et ceux des images (#1831), parlent
+ * de nouveau sujet. Partout ailleurs (un groupe, la conversation d'une tâche confiée, une
+ * consultation, une tâche programmée), la phrase reste celle d'une conversation.
  */
 export type RefusalPlace = "conversation" | "subject";
 
 /**
- * Les phrases d'un sujet, pour les deux refus qui disent quoi recommencer. Le serveur écrit toujours
- * la phrase d'une conversation, la seule que {@link providerRefusalForPerson} reconnaît : l'interface
- * la dit ensuite pour un sujet. Celles-ci ne sont donc jamais lues, seulement écrites.
+ * Les phrases d'un sujet, pour les refus qui disent quoi recommencer. Le serveur écrit toujours la
+ * phrase d'une conversation, la seule que {@link providerRefusalForPerson} reconnaît : l'interface la
+ * dit ensuite pour un sujet. Celles-ci ne sont donc jamais lues, seulement écrites.
  */
 const SUBJECT_ENGLISH: Readonly<
   Partial<Record<Variant, (w: EnglishWords) => string>>
@@ -143,6 +155,10 @@ const SUBJECT_ENGLISH: Readonly<
     `${w.provider} turned down the request because this topic is too long for the model. Start a new topic, then try again.`,
   too_large: (w) =>
     `${w.provider} turned down the request because it was too large. Remove some attachments or start a new topic, then try again.`,
+  image: (w) =>
+    `${w.provider} turned down the request because this model can't read images. Choose another model, then try again. To keep this model, start a new topic without an image.`,
+  too_many_images: (w) =>
+    `${w.provider} turned down the request because this topic has more images than the model accepts. Start a new topic with only the images you need, or choose another model, then try again.`,
 };
 
 const SUBJECT_FRENCH: Readonly<
@@ -152,6 +168,10 @@ const SUBJECT_FRENCH: Readonly<
     `${w.sujet} a refusé la demande : ce sujet est trop long pour le modèle. Commencez un nouveau sujet, puis réessayez.`,
   too_large: (w) =>
     `${w.sujet} a refusé la demande : elle était trop volumineuse. Retirez des pièces jointes ou commencez un nouveau sujet, puis réessayez.`,
+  image: (w) =>
+    `${w.sujet} a refusé la demande : ce modèle ne lit pas les images. Choisissez un autre modèle, puis réessayez. Pour garder ce modèle, commencez un nouveau sujet sans image.`,
+  too_many_images: (w) =>
+    `${w.sujet} a refusé la demande : ce sujet contient plus d'images que le modèle n'en accepte. Commencez un nouveau sujet avec les seules images utiles, ou choisissez un autre modèle, puis réessayez.`,
 };
 
 function variantOf(kind: RefusalKind, audience: RefusalAudience): Variant {
@@ -231,8 +251,8 @@ function patternsOfEnglish() {
  * tout autre texte : une phrase n'est reconnue que si elle est mot pour mot l'une de celles que le
  * serveur écrit, fournisseur compris.
  *
- * `place` dit où la personne la lit : dans un sujet, les refus « trop long » et « trop volumineux »
- * parlent de nouveau sujet ({@link RefusalPlace}).
+ * `place` dit où la personne la lit : dans un sujet, les refus qui disent de recommencer parlent de
+ * nouveau sujet ({@link RefusalPlace}).
  */
 export function providerRefusalForPerson(
   text: string,

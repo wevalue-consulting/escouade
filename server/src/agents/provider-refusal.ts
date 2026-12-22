@@ -84,6 +84,17 @@ const TOO_LONG =
   /context_length_exceeded|maximum context length|context window|prompt is too long|input is too long|too many (?:input )?tokens|exceeds the maximum number of tokens/i;
 const TOO_LARGE =
   /request_too_large|request too large|payload too large|request entity too large|maximum allowed number of bytes/i;
+/*
+ * Escouade (#1831) : l'image jointe que le modèle ne prend pas. Mistral : « Image input is not enabled
+ * for this model », relevé le 2026-12-22 sur `zai-glm-5-3`. Les autres mots sont ceux d'OpenAI, de vLLM
+ * (« At most 0 image(s)… », « … is not a multimodal model »), de llama.cpp et d'OpenRouter. Une image
+ * abîmée ou d'un format refusé n'en est pas une : changer de modèle n'y ferait rien.
+ */
+const IMAGE =
+  /\b(?:image(?:_url| inputs?| content)|images) (?:is|are) (?:not (?:enabled|supported)\b|only supported by certain models)|\bdoes(?: not|n't) support (?:images|image inputs?)\b|\bthat support image input\b|\bat most 0 image\b|\bis not a multimodal model\b/i;
+/** Escouade (#1831) : Mistral, « Total number of images exceeds the maximum allowed of 8. » ; vLLM, « At most 4 image(s)… ». */
+const TOO_MANY_IMAGES =
+  /\bnumber of images exceeds\b|\btoo many images\b|\bat most [1-9]\d* image\b/i;
 const RATE =
   /rate[_ ]limit|too many requests|tokens per min|requests per min|resource_exhausted/i;
 const MODEL =
@@ -115,6 +126,8 @@ function kindOf(text: string, status: number | undefined): RefusalKind {
   if (TOO_LONG.test(text)) return "too_long";
   if (status === 413 || TOO_LARGE.test(text)) return "too_large";
   if (status === 429 || RATE.test(text)) return "rate_limit";
+  if (IMAGE.test(text)) return "image";
+  if (TOO_MANY_IMAGES.test(text)) return "too_many_images";
   if (
     isModelUnavailableMessage(text) ||
     MODEL.test(text) ||

@@ -128,6 +128,7 @@ const COMPTE_RENDU_DEUX_MODELES = `${DEPOT}/issues/1292#issuecomment-7705865907`
 /** La demande actuelle du bouton, les 21 et 22 décembre 2026, et toutes les mesures réunies (#1825). */
 const COMPTE_RENDU_GLM_ACTUEL = `${DEPOT}/issues/1825#issuecomment-7934032606`;
 const COMPTE_RENDU_LARGE = `${DEPOT}/issues/1816#issuecomment-7928511769`;
+const IMAGES_JOINTES = `${DEPOT}/issues/1831#issuecomment-7934968839`;
 const BUDGET_SMALL = `${DEPOT}/issues/1045#issuecomment-7644725074`;
 
 /** Ce que ni Escouade ni la liste de Mistral ne proposent : un niveau de réflexion à choisir. */
@@ -140,22 +141,13 @@ const SANS_NIVEAU: Verification = {
   },
 };
 
-const IMAGE_NON_TESTEE: Verification = {
-  capacite: "images",
-  etat: "non-testee",
-  detail: {
-    fr: "Mistral annonce l'entrée image ; personne ne l'a essayée ici.",
-    en: "Mistral announces image input; nobody has tried it here.",
-  },
-};
-
 export const MODELES_VERIFIES: readonly ModeleVerifie[] = [
   {
     ids: ["zai-glm-5-4"],
     nom: "GLM-5.4",
     usage: {
-      fr: "Essayé sur un premier compte rendu de réunion : environ un brouillon sur quatre était à corriger, souvent sur qui peut le recevoir. Essayé aussi sur un classeur joint, et pour ajouter un rendez-vous à l'agenda après validation. Peut mettre plusieurs minutes à répondre.",
-      en: "Tried on a first draft of meeting minutes: about one draft in four needed fixing, often about who may receive it. Also tried on an attached spreadsheet, and to add an appointment to the calendar after approval. Can take several minutes to answer.",
+      fr: "Essayé sur un premier compte rendu de réunion : environ un brouillon sur quatre était à corriger, souvent sur qui peut le recevoir. Essayé aussi sur un classeur et des images joints, et pour ajouter un rendez-vous à l'agenda après validation. Peut mettre plusieurs minutes à répondre.",
+      en: "Tried on a first draft of meeting minutes: about one draft in four needed fixing, often about who may receive it. Also tried on an attached spreadsheet and images, and to add an appointment to the calendar after approval. Can take several minutes to answer.",
     },
     verifications: [
       {
@@ -203,7 +195,17 @@ export const MODELES_VERIFIES: readonly ModeleVerifie[] = [
           en: "Reads an attached spreadsheet from its first action, with the tool made for it: two right answers out of two. One spreadsheet tried, and no other tool was offered.",
         },
       },
-      IMAGE_NON_TESTEE,
+      {
+        capacite: "images",
+        etat: "verifiee",
+        le: "2026-12-22",
+        version: "a2d4998e",
+        preuve: IMAGES_JOINTES,
+        detail: {
+          fr: "15 réponses justes sur 15 : cinq images inventées, trois essais chacune. Lit une capture d'écran, un tableau de chiffres, un schéma et des notes manuscrites imitées, et dit qu'un numéro flou ne se lit pas. De 6 à 61 secondes.",
+          en: "15 right answers out of 15: five made-up images, three tries each. Reads a screenshot, a table of figures, a diagram and imitated handwritten notes, and says that a blurred number cannot be read. From 6 to 61 seconds.",
+        },
+      },
       {
         capacite: "compte-rendu",
         etat: "limite",
@@ -229,8 +231,8 @@ export const MODELES_VERIFIES: readonly ModeleVerifie[] = [
     ids: ["mistral-small-2603"],
     nom: "Mistral Small 4",
     usage: {
-      fr: "Essayé sur une liste de 20 documents à compléter, collée dans le message sans fichier. Ses comptes rendus et ses préparations de réunion sont à reprendre.",
-      en: "Tried on a list of 20 documents to complete, pasted into the message with no file. Its meeting minutes and meeting preparation need rework.",
+      fr: "Essayé sur une liste de 20 documents à compléter, collée dans le message sans fichier. Ses comptes rendus et ses préparations de réunion sont à reprendre, et il s'est trompé en lisant un tableau en image.",
+      en: "Tried on a list of 20 documents to complete, pasted into the message with no file. Its meeting minutes and meeting preparation need rework, and it misread a table in an image.",
     },
     verifications: [
       {
@@ -278,7 +280,17 @@ export const MODELES_VERIFIES: readonly ModeleVerifie[] = [
           en: "Reads the attached transcript, but shifts timestamps.",
         },
       },
-      IMAGE_NON_TESTEE,
+      {
+        capacite: "images",
+        etat: "echouee",
+        le: "2026-12-22",
+        version: "a2d4998e",
+        preuve: IMAGES_JOINTES,
+        detail: {
+          fr: "6 réponses justes sur 15, sur les mêmes images que GLM-5.4. Lit le texte d'une capture d'écran, et dit qu'un numéro flou ne se lit pas. Mais il se trompe de ligne dans un tableau de chiffres et recopie un passage barré comme s'il était bon, à chaque essai.",
+          en: "6 right answers out of 15, on the same images as GLM-5.4. Reads the text of a screenshot, and says that a blurred number cannot be read. But it picks the wrong row in a table of figures and copies a crossed-out passage as if it stood, on every try.",
+        },
+      },
       {
         capacite: "compte-rendu",
         etat: "echouee",
@@ -307,8 +319,8 @@ export const MODELES_VERIFIES: readonly ModeleVerifie[] = [
     ids: ["mistral-large-4-0"],
     nom: "Mistral Large 4",
     usage: {
-      fr: "Essayé sur un premier compte rendu de réunion : un brouillon sur deux était à corriger, souvent pour un détail que la réunion ne dit pas. Essayé aussi pour lire et créer dans Docs et Fichiers.",
-      en: "Tried on a first draft of meeting minutes: one draft in two needed correcting, often for a detail the meeting does not state. Also tried for reading and creating in Docs and Fichiers.",
+      fr: "Essayé sur un premier compte rendu de réunion : un brouillon sur deux était à corriger, souvent pour un détail que la réunion ne dit pas. Essayé aussi pour lire et créer dans Docs et Fichiers, et sur des images jointes.",
+      en: "Tried on a first draft of meeting minutes: one draft in two needed correcting, often for a detail the meeting does not state. Also tried for reading and creating in Docs and Fichiers, and on attached images.",
     },
     verifications: [
       {
@@ -358,10 +370,13 @@ export const MODELES_VERIFIES: readonly ModeleVerifie[] = [
       },
       {
         capacite: "images",
-        etat: "non-testee",
+        etat: "limite",
+        le: "2026-12-22",
+        version: "a2d4998e",
+        preuve: IMAGES_JOINTES,
         detail: {
-          fr: "La fiche de Mistral se contredit sur l'entrée image ; personne ne l'a essayée.",
-          en: "Mistral's page contradicts itself on image input; nobody has tried it.",
+          fr: "11 réponses justes sur 15, sur les mêmes images que GLM-5.4. Tous les chiffres sont justes. Les quatre autres réponses ont une lettre fausse dans un nom, ou un lien que le schéma ne montre pas. De 2 à 8 secondes.",
+          en: "11 right answers out of 15, on the same images as GLM-5.4. Every figure is right. The other four answers have one wrong letter in a name, or a link the diagram does not show. From 2 to 8 seconds.",
         },
       },
       {

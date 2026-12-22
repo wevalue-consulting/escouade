@@ -257,7 +257,7 @@ Le coût avec la part en cache est écrit à côté, pour information.
 | Genre | Suite |
 |---|---|
 | `billing`, `key`, `model`, budget journalier de l'instance | La série s'arrête aussitôt. |
-| `too_many_tools`, `too_long`, `too_large` | Pas de rejeu : le passage compte, raté. |
+| `too_many_tools`, `too_long`, `too_large`, `image`, `too_many_images` | Pas de rejeu : le passage compte, raté. |
 | `rate_limit`, `provider_down`, `other` | 60 secondes d'attente, puis le passage est rejoué dans une conversation neuve, trois tentatives au plus. |
 
 - Si un passage porte plusieurs refus, l'arrêt passe avant le passage compté, qui passe avant le

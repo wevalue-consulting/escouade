@@ -189,6 +189,8 @@ describe("un refus du fournisseur", () => {
       too_many_tools: "compte",
       too_long: "compte",
       too_large: "compte",
+      image: "compte",
+      too_many_images: "compte",
       rate_limit: "rejeu",
       provider_down: "rejeu",
       other: "rejeu",

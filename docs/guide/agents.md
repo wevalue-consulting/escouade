@@ -661,6 +661,23 @@ Quand vous ouvrez la fiche d'un collègue IA, son titre apparaît en premier. Le
 s'affichent ensemble. Si vous gérez ce collègue, la fiche attend aussi l'état de ses applications
 partagées.
 
+## Joindre une image
+
+**Disponible.** Le bouton **+** du champ de message (**Joindre un fichier**) accepte une capture d'écran, une photo
+ou un schéma, en PNG, JPEG, GIF ou WebP, **8 Mo** au plus. Vous pouvez aussi coller une image dans le champ.
+L'image part au fournisseur du modèle avec votre message, puis de nouveau avec chaque message du même sujet : c'est
+ainsi que le collègue IA s'en souvient.
+
+Tous les modèles ne lisent pas une image aussi bien. [Modèles : ce qui est vérifié](modeles.md#choisir-pour-sa-tâche) dit ce
+que l'équipe a essayé, modèle par modèle. Relisez toujours les chiffres et les noms propres sur l'image.
+
+Deux refus peuvent s'afficher à la place de la réponse (#1831) :
+
+| Ce que vous lisez | Quoi faire |
+|---|---|
+| « … ce modèle ne lit pas les images. … » | Choisissez un autre modèle dans le sélecteur de la zone de saisie, puis **Réessayer** : l'image n'est pas à joindre de nouveau. Si vous n'avez qu'un modèle, commencez un nouveau sujet et écrivez ce que montre l'image : dans le sujet de l'image, chaque message serait refusé. |
+| « … ce sujet contient plus d'images que le modèle n'en accepte. … » | Commencez un nouveau sujet avec les seules images utiles, ou choisissez un autre modèle. La limite est celle du modèle et compte toutes les images du sujet : 8 pour GLM-5.4 et Mistral Small 4 chez Mistral, 100 pour Mistral Large 4 (liste de Mistral, 22 décembre 2026). |
+
 ## Joindre un PDF
 
 **Disponible.** Le bouton **+** du champ de message (**Joindre un fichier**) accepte les PDF, en plus

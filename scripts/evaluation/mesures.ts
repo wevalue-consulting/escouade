@@ -442,6 +442,8 @@ export const GENRES_DE_REFUS = [
   "too_many_tools",
   "too_long",
   "too_large",
+  "image",
+  "too_many_images",
   "provider_down",
   "other",
 ] as const;
@@ -521,6 +523,8 @@ export function genreDeLaPhrase(message: string): GenreDeRefus | null {
     ["too_many_tools", /has more tools than the model accepts/],
     ["too_long", /conversation is too long for the model/],
     ["too_large", /because it was too large/],
+    ["image", /because this model can't read images/],
+    ["too_many_images", /has more images than the model accepts/],
     ["provider_down", /is having problems right now/],
     ["other", /turned down the request\. Try again/],
   ];

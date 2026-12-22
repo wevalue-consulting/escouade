@@ -24,6 +24,8 @@ const KINDS: RefusalKind[] = [
   "too_many_tools",
   "too_long",
   "too_large",
+  "image",
+  "too_many_images",
   "provider_down",
   "other",
 ];
@@ -188,6 +190,13 @@ describe("le refus du fournisseur du modèle, dans la langue de l'interface (#32
  * « trop long » et « trop volumineux » parlent de nouveau sujet. Le serveur écrit toujours la même
  * phrase anglaise ; un groupe, une tâche confiée et une consultation gardent leur texte.
  */
+const DU_SUJET: RefusalKind[] = [
+  "too_long",
+  "too_large",
+  "image",
+  "too_many_images",
+];
+
 describe("le refus d'un sujet parle de nouveau sujet (#505)", () => {
   const audience = { provider: "OpenAI", signIn: false, personal: false };
 
@@ -208,6 +217,33 @@ describe("le refus d'un sujet parle de nouveau sujet (#505)", () => {
     );
   });
 
+  /*
+   * #1831 : l'image qu'un modèle ne prend pas. Les images d'un sujet repartent à chaque message : sans
+   * autre modèle ni nouveau sujet, le message suivant est refusé aussi. La phrase dit donc les deux.
+   */
+  test("une image que le modèle ne lit pas, ou trop d'images : la phrase dit quoi faire (#1831)", () => {
+    const image = providerRefusalWords("image", audience, "");
+    const tooMany = providerRefusalWords("too_many_images", audience, "");
+    expect(providerRefusalForPerson(image, "fr")).toBe(
+      "OpenAI a refusé la demande : ce modèle ne lit pas les images. Choisissez un autre modèle, puis réessayez. Pour garder ce modèle, commencez une nouvelle conversation sans image.",
+    );
+    expect(providerRefusalForPerson(image, "fr", "subject")).toBe(
+      "OpenAI a refusé la demande : ce modèle ne lit pas les images. Choisissez un autre modèle, puis réessayez. Pour garder ce modèle, commencez un nouveau sujet sans image.",
+    );
+    expect(providerRefusalForPerson(image, "en", "subject")).toBe(
+      "OpenAI turned down the request because this model can't read images. Choose another model, then try again. To keep this model, start a new topic without an image.",
+    );
+    expect(providerRefusalForPerson(tooMany, "fr")).toBe(
+      "OpenAI a refusé la demande : cette conversation contient plus d'images que le modèle n'en accepte. Commencez une nouvelle conversation avec les seules images utiles, ou choisissez un autre modèle, puis réessayez.",
+    );
+    expect(providerRefusalForPerson(tooMany, "fr", "subject")).toBe(
+      "OpenAI a refusé la demande : ce sujet contient plus d'images que le modèle n'en accepte. Commencez un nouveau sujet avec les seules images utiles, ou choisissez un autre modèle, puis réessayez.",
+    );
+    expect(providerRefusalForPerson(tooMany, "en", "subject")).toBe(
+      "OpenAI turned down the request because this topic has more images than the model accepts. Start a new topic with only the images you need, or choose another model, then try again.",
+    );
+  });
+
   test("ailleurs, et pour les autres refus, la phrase ne change pas", () => {
     for (const { kind, audience: who } of every) {
       const sent = providerRefusalWords(kind, who, SAID);
@@ -216,7 +252,7 @@ describe("le refus d'un sujet parle de nouveau sujet (#505)", () => {
         expect(providerRefusalForPerson(sent, language, "conversation")).toBe(
           elsewhere,
         );
-        if (kind !== "too_long" && kind !== "too_large")
+        if (!DU_SUJET.includes(kind))
           expect(providerRefusalForPerson(sent, language, "subject")).toBe(
             elsewhere,
           );
@@ -225,7 +261,7 @@ describe("le refus d'un sujet parle de nouveau sujet (#505)", () => {
   });
 
   test("le français d'un sujet suit le glossaire et ne parle plus de conversation", () => {
-    for (const kind of ["too_long", "too_large"] as const)
+    for (const kind of DU_SUJET)
       for (const who of AUDIENCES) {
         const french = providerRefusalForPerson(
           providerRefusalWords(kind, who, ""),
