@@ -1973,7 +1973,10 @@ même point : la suite était faite deux fois, et une action autorisée pouvait 
 - La décision « suis-je la dernière ? » se prend en base, toutes les demandes du tour verrouillées dans
   le même ordre : deux réponses au même instant, sur deux serveurs, donnent une reprise, ni zéro ni deux.
 - Une routine, un objectif ou une ligne de groupe qui attendait la première carte attend la suivante.
-- Une carte retirée, ou dont la reprise a épuisé ses essais, ne retient pas le tour.
+- Une carte retirée, ou dont la reprise a épuisé ses essais, ne retient pas le tour. Une carte Grist que
+  la conversation ne montre plus, faute d'accès à l'organisation, non plus : personne ne peut y répondre.
+  Le modèle lit que rien n'a été fait et que la carte n'est plus accessible. Un accès qui n'a pas pu être
+  lu n'est pas un accès perdu : la reprise réessaie.
 - À l'entrée de chaque tour, du navigateur comme du serveur, et quand il repart de l'instantané d'une
   carte ou d'une connexion, le serveur remplace une réponse absente ou provisoire par ce qu'il sait de la
   demande (`approvals/etat-des-appels.ts`) : le vrai résultat, la carte qui attend, l'action autorisée
@@ -1990,6 +1993,10 @@ Ce qui reste :
   lui-même après avoir lu son résultat : c'est le sens de cette réponse.
 - « Le tour ouvre encore des cartes » se lit dans la mémoire du serveur qui le mène. Une carte répondue
   sur un autre serveur, avant que sa voisine soit ouverte, peut encore relancer le tour seule.
+- Une carte Grist qui devient invisible après la réponse aux autres cartes laisse le tour en attente,
+  comme une carte seule. La personne peut toujours écrire.
+- Une connexion demandée à côté d'une carte relance le tour de son côté : la personne reçoit deux réponses,
+  et la seconde connaît le résultat de la première.
 - Le partage privé d'un relais (#409) a sa propre carte, ouverte quand le relais s'exécute. Le tour ne
   l'attend pas, et sa réponse peut le relancer une seconde fois.
 

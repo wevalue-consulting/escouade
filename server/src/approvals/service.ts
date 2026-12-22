@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import {
   ALREADY_WAITING,
   APPROVED_IN_PROGRESS,
+  CARD_UNAVAILABLE,
   DECLINED_BY_PERSON,
   HANDLED_BY_PERSON,
   NOT_DONE,
@@ -300,11 +301,17 @@ export function createApprovalService(
       const sienne = voisine.action.continuation;
       // Le partage privé d'un relais répond à l'appel du relais, que porte déjà l'accord du relais.
       if (!sienne || voisine.action.actionRetenue) continue;
-      const { result: lue } = await continuationForThread(
-        voisine,
-        sienne,
-        await issueDe(voisine),
-      );
+      // Encore en attente : la personne ne peut plus y répondre, et elle n'a pas retenu le tour.
+      const lue: ApprovalResult =
+        voisine.status === "pending"
+          ? { content: CARD_UNAVAILABLE }
+          : (
+              await continuationForThread(
+                voisine,
+                sienne,
+                await issueDe(voisine),
+              )
+            ).result;
       voisines.push({
         approvalId: voisine.id,
         toolCallId: sienne.toolCallId,

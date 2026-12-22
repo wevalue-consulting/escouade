@@ -3326,7 +3326,9 @@ vérifiez vos droits et la destination avec la personne responsable du tableau.
 Si votre conversation perd l'accès à l'organisation Grist, vous ne pouvez plus
 consulter la carte d'ajout ou son reçu, ni décider depuis un ancien onglet. Une
 ancienne demande d'ajout dont la destination ne peut plus être vérifiée reste
-inaccessible. Signalez une attente persistante à votre administrateur.
+inaccessible. Signalez une attente persistante à votre administrateur. Si d'autres cartes, venues avec
+celle-ci, attendent encore votre réponse, répondez-leur : le collègue IA reprend alors sans attendre la
+carte disparue, et sait que cet ajout n'a pas été fait (#1845).
 
 Sur la carte **Modifier une ligne dans Grist**, vérifiez le document, la table, la ligne et les
 valeurs de chaque colonne. Par exemple, la carte indique **Avant 30** et **Après 35,25** pour

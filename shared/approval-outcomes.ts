@@ -212,6 +212,14 @@ export const WAITING_FOR_DECISION =
 export const APPROVED_IN_PROGRESS =
   "In progress: the person already allowed this action and it is being carried out now. Do not run it again and do not ask for it again: its result will come back in this conversation.";
 
+/**
+ * Escouade (#1845) : une action dont la carte attend, mais que la personne ne voit plus : sa
+ * conversation a perdu l'accès à ce que l'action modifie. Dire « sa carte vous attend » serait faux.
+ * Provisoire comme `WAITING_FOR_DECISION` : l'accès peut revenir, et la carte avec lui.
+ */
+export const CARD_UNAVAILABLE =
+  "Not run: the person can no longer see or answer the card for this action, because this conversation lost access to what it would change, so nothing has been done. Do not run it again and do not ask for it again: say so in your answer, and that their administrator can check the access.";
+
 /** Le début de chaque réponse « non exécuté » ({@link notRun}). */
 const NOT_RUN_HEAD = notRun("\u0000").split("\u0000")[0] ?? "Not run: ";
 
@@ -372,6 +380,13 @@ const FOR_PERSON = new Map<string, Readonly<Record<OutcomeLanguage, string>>>([
     {
       en: "It's waiting for your answer.",
       fr: "Cette action attend votre réponse.",
+    },
+  ],
+  [
+    CARD_UNAVAILABLE,
+    {
+      en: "Not done. This conversation lost access to its card.",
+      fr: "Pas fait. Cette conversation n'a plus accès à sa carte.",
     },
   ],
   [

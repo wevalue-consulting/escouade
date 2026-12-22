@@ -878,7 +878,7 @@ async function decideFromCard(
     ?.autreCarteEnAttente(binding.ownerUserId, resume.approvalId)
     .catch(() => false);
   const suite = autre
-    ? `${name} will continue once you answer the other action it asked about.`
+    ? `${name} will continue once every action it asked about has your answer.`
     : `${name} is continuing and will send its result here.`;
   return {
     text:

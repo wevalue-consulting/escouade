@@ -13,6 +13,7 @@ import type { Message, RunAgentInput, ToolCall } from "@ag-ui/client";
 import { type ChatCompletionRequest, LLMock } from "@copilotkit/aimock";
 import {
   APPROVED_IN_PROGRESS,
+  CARD_UNAVAILABLE,
   DECLINED_BY_PERSON,
   MAYBE_RUN,
   OUTCOME_UNKNOWN,
@@ -179,15 +180,21 @@ const runner = await PostgresAgentRunner.create({ database });
 const etat = createEtatDesAppels(database);
 const enregistres = createLocalThreadPlatform(runner);
 const platform = filsAvecEtat(enregistres, etat);
-const runTurn = createTurnRunner({
-  admission: serverTurnAdmission,
-  intelligence: platform,
-  runner: serverRunnerView(runner),
-  buildAgentFor: ({ ownerUserId, agentId, initiator }) =>
-    resolver.resolveAgentForActor({ id: ownerUserId, role: "user" }, agentId, {
-      initiator,
-    }),
-});
+const tourSur = (fils: typeof platform) =>
+  createTurnRunner({
+    admission: serverTurnAdmission,
+    intelligence: fils,
+    runner: serverRunnerView(runner),
+    buildAgentFor: ({ ownerUserId, agentId, initiator }) =>
+      resolver.resolveAgentForActor(
+        { id: ownerUserId, role: "user" },
+        agentId,
+        {
+          initiator,
+        },
+      ),
+  });
+const runTurn = tourSur(platform);
 const reponses: string[] = [];
 type Boucle = Parameters<typeof createApprovalResumeTick>[0];
 const envoyer = createApprovedActionExecutor({
@@ -1191,6 +1198,107 @@ describe("ce qui attendait la carte répondue en premier", () => {
     expect(requetes).toHaveLength(2);
   }, 30_000);
 
+  /**
+   * Un serveur à services : la carte de Carole y est une écriture Grist, dont la conversation garde
+   * ou perd l'organisation. `acces` rend les organisations à chaque lecture.
+   */
+  async function avecUneCarteGrist(acces: () => Promise<readonly string[]>) {
+    const s = await deuxCartes();
+    const { continuation } = s.carole.action;
+    if (!continuation) throw new Error("La carte n'a pas de suite.");
+    await database
+      .update(approvalRequests)
+      .set({
+        action: {
+          ...s.carole.action,
+          toolRef: GRIST_UPDATE,
+          gristOrganizationId: "organisation",
+          continuation: { ...continuation, toolName: GRIST_UPDATE_TOOL },
+        },
+      })
+      .where(eq(approvalRequests.id, s.carole.id));
+    const magasin = createApprovalStore(database, {
+      gristOrganizationsOf: acces,
+    });
+    const service = createApprovalService(magasin, undefined, undefined, {
+      gristOrganizationsOf: acces,
+    });
+    const etatDuService = createEtatDesAppels(database, acces);
+    return {
+      ...s,
+      magasin,
+      service,
+      tick: serveur("services", {
+        approvalService: service,
+        approvalContinuationRunner: tourSur(
+          filsAvecEtat(enregistres, etatDuService),
+        ),
+      }),
+      etat: etatDuService,
+    };
+  }
+
+  test("une carte Grist que la personne ne voit plus ne retient pas le tour, ni la routine qui l'attend", async () => {
+    const s = await avecUneCarteGrist(async () => []);
+    const passage = await routineQuiAttend(s, s.bob);
+    // La boîte ne la montre plus, et aucune réponse n'est reçue.
+    await expect(
+      s.service.decide(s.owner.id, s.carole.id, "deny"),
+    ).rejects.toThrow("no longer available for approval");
+    const lue = await s.etat(
+      { ownerUserId: s.owner.id, threadId: s.own.threadId },
+      s.carole.action.continuation?.messages ?? [],
+    );
+    expect(JSON.stringify(lue)).toContain(CARD_UNAVAILABLE);
+
+    await s.service.decide(s.owner.id, s.bob.id, "allow_once");
+    expect(
+      await s.magasin.tour?.autreCarteEnAttente(s.owner.id, s.bob.id),
+    ).toBe(false);
+    await toutReprendre(s.tick);
+    expect(envoyes()).toEqual(a("bob"));
+    expect(requetes).toHaveLength(2);
+    expect(lu(requetes[1])).toEqual({ bob: PARTI, carole: CARD_UNAVAILABLE });
+    expect(reponses).toEqual(["Réponse 2"]);
+    expect(await passage()).toMatchObject({
+      status: "succeeded",
+      waiting: null,
+    });
+  }, 30_000);
+
+  test("une carte Grist encore visible, ou dont l'accès ne se lit pas, retient le tour", async () => {
+    let panne = false;
+    const s = await avecUneCarteGrist(async () => {
+      if (panne) throw new Error("la base ne répond pas");
+      return ["organisation"];
+    });
+    await s.service.decide(s.owner.id, s.bob.id, "allow_once");
+    panne = true;
+    await s.tick();
+    // L'action est faite, sa suite sera reprise : rien n'est dit perdu sur une lecture en panne.
+    expect(envoyes()).toEqual(a("bob"));
+    expect(requetes).toHaveLength(1);
+    expect((await approvalStore.get(s.owner.id, s.bob.id)).status).toBe(
+      "consumed",
+    );
+    panne = false;
+    await database
+      .update(workItems)
+      .set({ runAt: sql`now()` })
+      .where(eq(workItems.key, s.bob.id));
+    await toutReprendre(s.tick);
+    expect(requetes).toHaveLength(1);
+    expect(envoyes()).toEqual(a("bob"));
+    expect((await approvalStore.get(s.owner.id, s.bob.id)).status).toBe(
+      "completed",
+    );
+    const lue = await s.etat(
+      { ownerUserId: s.owner.id, threadId: s.own.threadId },
+      s.carole.action.continuation?.messages ?? [],
+    );
+    expect(JSON.stringify(lue)).toContain(WAITING_FOR_DECISION);
+  }, 30_000);
+
   test("une routine dont l'attente s'écrit après la première réponse finit aussi", async () => {
     const s = await deuxCartes();
     await approvalService.decide(s.owner.id, s.bob.id, "allow_once");
@@ -1436,6 +1544,27 @@ describe("ce qui attendait la carte répondue en premier", () => {
       status: "succeeded",
       waiting: null,
     });
+  }, 30_000);
+
+  test("la seconde coupée à chaque essai, sans avoir agi : l'action de la première n'est pas tue", async () => {
+    const s = await deuxCartes();
+    await approvalService.decide(s.owner.id, s.bob.id, "allow_once");
+    await toutReprendre();
+    await approvalService.decide(s.owner.id, s.carole.id, "allow_once");
+    await database
+      .update(workItems)
+      .set({
+        attempts: 7,
+        claimedBy: "serveur-coupé",
+        leaseUntil: sql`now() - interval '1 second'`,
+      })
+      .where(eq(workItems.key, s.carole.id));
+    const { apercus, tick } = quiPrevient(s);
+    await toutReprendre(tick);
+    expect(envoyes()).toEqual(a("bob"));
+    expect(requetes).toHaveLength(1);
+    expect(reponses).toEqual([RESUME_CUT_OFF_LINE]);
+    expect(apercus).toEqual([RESUME_CUT_OFF_LINE]);
   }, 30_000);
 
   test("un serveur coupé après la première action, avant d'avoir clos sa demande : rien n'est refait", async () => {

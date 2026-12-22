@@ -2,6 +2,7 @@
 // Copyright (c) 2026 WeValue Consulting
 import {
   APPROVED_IN_PROGRESS,
+  CARD_UNAVAILABLE,
   DECLINED_BY_PERSON,
   HANDLED_BY_PERSON,
   OUTCOME_UNKNOWN,
@@ -17,7 +18,8 @@ import {
 } from "../runtime/historique-grist";
 import { resultRank } from "../runtime/postgres-agent-runner";
 import { type ApprovalRecord, parseApprovalResult } from "./types";
-import { reprisesDues } from "./un-seul-tour";
+import type { GristOrganizationsOf } from "./grist-update";
+import { cartesInaccessibles, reprisesDues } from "./un-seul-tour";
 
 /*
  * Escouade (#1845) : CE QUE SONT DEVENUES LES ACTIONS À VALIDER, DIT À TOUT TOUR QUI COMMENCE.
@@ -74,8 +76,17 @@ function appelsSansResultat(messages: readonly Ligne[]) {
   return appels;
 }
 
-function reponseDe(demande: Demande, dues: ReadonlySet<string>): Reponse {
-  if (demande.status === "pending") return { content: WAITING_FOR_DECISION };
+function reponseDe(
+  demande: Demande,
+  dues: ReadonlySet<string>,
+  perdues: ReadonlySet<string>,
+): Reponse {
+  if (demande.status === "pending")
+    return {
+      content: perdues.has(demande.id)
+        ? CARD_UNAVAILABLE
+        : WAITING_FOR_DECISION,
+    };
   if (demande.result) return parseApprovalResult(demande.result);
   if (demande.status === "denied")
     return { content: DECLINED_BY_PERSON, error: DECLINED_BY_PERSON };
@@ -84,7 +95,31 @@ function reponseDe(demande: Demande, dues: ReadonlySet<string>): Reponse {
   return { content: OUTCOME_UNKNOWN, error: OUTCOME_UNKNOWN };
 }
 
-export function createEtatDesAppels(database: Database): EtatDesAppels {
+export function createEtatDesAppels(
+  database: Database,
+  organisationsDe?: GristOrganizationsOf,
+): EtatDesAppels {
+  /** Les cartes Grist de cette liste auxquelles la personne ne peut plus répondre. */
+  const inaccessibles = async (ownerUserId: string, demandes: Demande[]) => {
+    const ids = demandes
+      .filter(
+        ({ status, outil }) => status === "pending" && estEcritureGrist(outil),
+      )
+      .map(({ id }) => id);
+    if (!ids.length) return new Set<string>();
+    return cartesInaccessibles(
+      ownerUserId,
+      await database
+        .select({
+          id: approvalRequests.id,
+          status: approvalRequests.status,
+          action: approvalRequests.action,
+        })
+        .from(approvalRequests)
+        .where(inArray(approvalRequests.id, ids)),
+      organisationsDe,
+    );
+  };
   return async (qui, messages, sauf) => {
     const lignes = messages as readonly (Ligne & (typeof messages)[number])[];
     const sansResultat = [...appelsSansResultat(lignes)].filter(
@@ -126,6 +161,7 @@ export function createEtatDesAppels(database: Database): EtatDesAppels {
       database,
       duFil.map(({ id }) => id),
     );
+    const perdues = await inaccessibles(qui.ownerUserId, duFil);
     const reponses = new Map<string, Reponse>();
     for (const id of sansResultat) {
       const siennes = duFil.filter(
@@ -141,7 +177,7 @@ export function createEtatDesAppels(database: Database): EtatDesAppels {
       );
       // Le relais autorisé s'est arrêté pour demander le partage : c'est lui qui dit la suite.
       const quoi = demande.result?.error && partage ? partage : demande;
-      const reponse = reponseDe(quoi, dues);
+      const reponse = reponseDe(quoi, dues, perdues);
       reponses.set(
         id,
         // Le reçu d'une écriture Grist reste sur sa carte (#1175), comme dans tout le fil.

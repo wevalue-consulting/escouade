@@ -897,10 +897,14 @@ const authoriseQuestion = createQuestionAuthority({
   botAvailable: async (actorId, botId) =>
     Boolean(await agentProfileStore.get(await actorFor(actorId), botId)),
 });
+// Lu à chaque appel : le magasin des applications est créé plus bas.
+const gristOrganizationsOf = (owner: string, thread: string) =>
+  pluginStore.gristOrganizationsOf(owner, thread);
 // Escouade (#132) : « Vigilance renforcée » pour qui n'a rien choisi, réglée par le déploiement.
 const storedApprovals = createApprovalStore(database, {
   servicesEnabled,
   askBeforeChangesDefault: config.askBeforeChangesDefault,
+  gristOrganizationsOf,
 });
 // Before anything reads the model environment: blank base URLs removed, Anthropic given its `/v1`.
 normalizeModelBaseUrls();
@@ -1035,7 +1039,7 @@ const filsEnregistres: ThreadPlatform =
   createLocalThreadPlatform(durableRunner);
 // Escouade (#1845) : tout tour lit ce que sont devenues ses actions à valider. Le contrôle d'un appel
 // encore sans réponse (`createServerApprovalService`) lit le fil tel qu'il est enregistré.
-const etatDesAppels = createEtatDesAppels(database);
+const etatDesAppels = createEtatDesAppels(database, gristOrganizationsOf);
 const threadPlatform = filsAvecEtat(filsEnregistres, etatDesAppels);
 const approvalComputerTools = async (
   ownerUserId: string,
@@ -1059,8 +1063,7 @@ const approvalComputerTools = async (
 };
 
 const approvalService = createServerApprovalService({
-  gristOrganizationsOf: (owner, thread) =>
-    pluginStore.gristOrganizationsOf(owner, thread),
+  gristOrganizationsOf,
   storedApprovals,
   config,
   sourceForCoordinationRun,

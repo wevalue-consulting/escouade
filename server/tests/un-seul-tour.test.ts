@@ -103,6 +103,13 @@ test("le serveur lit l'état des appels à l'entrée de chaque tour, et attend l
   expect(index).toContain(
     "runEnCours: (run) => durableRunner.runEnCours(run),",
   );
+  // Une carte Grist que la conversation ne montre plus ne retient pas le tour.
+  expect(index).toContain(
+    "createEtatDesAppels(database, gristOrganizationsOf)",
+  );
+  expect(index).toMatch(
+    /createApprovalStore\(database, \{[^}]*\sgristOrganizationsOf,/,
+  );
   // `intelligence` : ce que prend chaque tour du serveur.
   expect(index).not.toMatch(/intelligence: filsEnregistres/);
 });

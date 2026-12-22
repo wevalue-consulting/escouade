@@ -903,8 +903,12 @@ test("card resume decides through the approvals service as the binding owner onl
  * répondues. Autorisée ici alors qu'une autre attend, l'action est faite, mais la conversation non.
  */
 test.each<[boolean, () => Promise<boolean>, string]>([
-  [true, async () => true, "Allowed once. Research Bot will continue once you"],
-  [false, async () => true, "Research Bot will continue once you answer"],
+  [
+    true,
+    async () => true,
+    "Allowed once. Research Bot will continue once every",
+  ],
+  [false, async () => true, "Research Bot will continue once every action"],
   [true, async () => false, "is continuing and will send its result here."],
   [
     true,

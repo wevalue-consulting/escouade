@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import type { Message, ToolCall } from "@ag-ui/client";
+import { GRIST_ADD } from "@openbot/shared/grist-update";
 import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import type { Database } from "../db/client";
 import { approvalRequests } from "../db/schema/approvals";
@@ -9,6 +10,7 @@ import { groupMessages } from "../db/schema/group";
 import { responsibilityRuns } from "../db/schema/responsibilities";
 import { workItems } from "../db/schema/work";
 import { DEFAULT_MAX_ATTEMPTS } from "../work/queue";
+import { type GristOrganizationsOf, gristAccess } from "./grist-update";
 import {
   ApprovalNotFoundError,
   type ApprovalRecord,
@@ -73,6 +75,47 @@ export async function reprisesDues(
     );
   return new Set(lignes.map(({ key }) => key));
 }
+
+/**
+ * Les cartes en attente auxquelles la personne ne peut plus répondre : sa conversation a perdu l'accès
+ * à l'organisation Grist, la boîte ne les montre plus et `decide` les refuse. Attendues, elles
+ * tiendraient le tour sans que personne puisse le relancer. Même règle que `decide` (./service.ts).
+ *
+ * Un accès qu'on n'a pas pu lire n'est pas un accès perdu : l'erreur est levée, et la reprise réessaie.
+ */
+export async function cartesInaccessibles(
+  ownerUserId: string,
+  demandes: readonly Pick<ApprovalRecord, "id" | "action" | "status">[],
+  organisationsDe?: GristOrganizationsOf,
+): Promise<ReadonlySet<string>> {
+  let panne: { erreur: unknown } | undefined;
+  const voit = gristAccess(
+    ownerUserId,
+    organisationsDe &&
+      ((personne, fil) =>
+        organisationsDe(personne, fil).catch((erreur) => {
+          panne = { erreur };
+          return [];
+        })),
+  );
+  const perdues = new Set<string>();
+  for (const { id, action, status } of demandes)
+    if (
+      status === "pending" &&
+      (organisationsDe || action.toolRef === GRIST_ADD) &&
+      !(await voit(action, status))
+    )
+      perdues.add(id);
+  if (panne) throw panne.erreur;
+  return perdues;
+}
+
+/** Autorisée, et partie ou peut-être partie. */
+export const aPuAgir = ({ status, decision, result }: ApprovalRecord) =>
+  decision !== null &&
+  decision !== "deny" &&
+  decision !== "handled" &&
+  (status === "consumed" || result !== null);
 
 /** Les demandes de la personne pour ce run, la sienne comprise, dans un ordre stable. */
 function duRun(demande: ApprovalRecord) {
@@ -148,7 +191,10 @@ export type TourPartage = {
   enCours(demande: ApprovalRecord): Promise<boolean>;
 };
 
-export function createTourPartage(database: Database): TourPartage {
+export function createTourPartage(
+  database: Database,
+  organisationsDe?: GristOrganizationsOf,
+): TourPartage {
   const lire = async (
     base: Database | ApprovalTransaction,
     ownerUserId: string,
@@ -174,8 +220,24 @@ export function createTourPartage(database: Database): TourPartage {
       .from(approvalRequests)
       .where(and(duRun(demande), ne(approvalRequests.id, id)));
   };
+  /** Les autres demandes du run, sans les cartes auxquelles la personne ne peut plus répondre. */
+  const lesAutresAccessibles = async (ownerUserId: string, id: string) => {
+    const autres = await lesAutres(ownerUserId, id);
+    const perdues = await cartesInaccessibles(
+      ownerUserId,
+      autres,
+      organisationsDe,
+    );
+    return autres.filter((autre) => !perdues.has(autre.id));
+  };
   return {
     async suite(ownerUserId, id) {
+      // Lues avant la transaction, qui tient déjà une connexion.
+      const perdues = await cartesInaccessibles(
+        ownerUserId,
+        await lesAutres(ownerUserId, id),
+        organisationsDe,
+      );
       return database.transaction(async (tx) => {
         const demande = await lire(tx, ownerUserId, id);
         /*
@@ -196,7 +258,11 @@ export function createTourPartage(database: Database): TourPartage {
           tx,
           autres.map((autre) => autre.id),
         );
-        const restantes = autres.filter((autre) => retient(autre, dues));
+        const restantes = autres.filter(
+          (autre) =>
+            retient(autre, dues) &&
+            !(autre.status === "pending" && perdues.has(autre.id)),
+        );
         const suivante =
           restantes.find(({ status }) => status === "pending") ?? restantes[0];
         if (!suivante) {
@@ -218,12 +284,12 @@ export function createTourPartage(database: Database): TourPartage {
       });
     },
     async autreCarteEnAttente(ownerUserId, id) {
-      return (await lesAutres(ownerUserId, id)).some(
+      return (await lesAutresAccessibles(ownerUserId, id)).some(
         ({ action, status }) => status === "pending" && !action.actionRetenue,
       );
     },
     async retenu(ownerUserId, id) {
-      const autres = await lesAutres(ownerUserId, id);
+      const autres = await lesAutresAccessibles(ownerUserId, id);
       const dues = await reprisesDues(
         database,
         autres.map((autre) => autre.id),
