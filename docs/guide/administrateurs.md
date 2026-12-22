@@ -3723,17 +3723,19 @@ la conversation, et l'identifiant du travail. Rien de ce que le tour disait ou f
 navigateur (le tour d'un collègue IA dans une conversation de groupe, un message reçu par Slack ou
 par téléphone, le run d'un objectif, un point de suivi, une relance programmée) n'étaient pas relancés
 et ne le sont toujours pas ; un arrêt s'y lit encore comme un échec, sans cette ligne au registre.
-Un relais a son propre lanceur, que ce paragraphe ne touche pas :
-un relais qui atteint son délai est retenté une minute plus tard, comme avant.
+Un relais a son propre lanceur, que ce paragraphe ne touche pas : un relais qui atteint son délai est
+retenté une minute plus tard, comme avant.
 
 **La reprise après une connexion à un site passe par la file (#1856).** Quand la demande est close
 (connexion faite, annulée ou échue), le serveur enregistre la reprise avec elle, sans migration. Si la
 conversation est occupée, la reprise attend comme celle d'une validation (neuf minutes environ au plus).
 Un redémarrage pendant cette attente ne la perd pas. Un redémarrage pendant le tour repris l'arrête pour
 de bon : rien n'est refait, et le collègue IA le dit une fois le bail de la reprise passé (dix minutes
-après qu'elle a été prise). Un objectif, lui, est remis en file avec le résultat. Un échec se lit au journal du serveur
-(`sign-in-resume-failed`), et ce qui attendait la connexion passe « en échec ». Une connexion faite avant
-cette version, et dont la reprise avait échoué, n'est pas rejouée.
+après qu'elle a été prise), même si le serveur est resté arrêté plus de sept jours. Une reprise finie
+quitte la file sept jours plus tard (journal `sign-in-resumes-purged`). Un objectif, lui, est remis en
+file avec le résultat. Un échec se lit au journal du serveur (`sign-in-resume-failed`), et ce qui
+attendait la connexion passe « en échec ». Une connexion faite avant cette version, et dont la reprise
+avait échoué, n'est pas rejouée.
 
 Un outil du tour qui ne finit jamais tient la conversation jusqu'au redémarrage du serveur : le tour
 arrêté attend la fin de l'outil en cours avant de la rendre. Une action d'ordinateur ne peut pas le

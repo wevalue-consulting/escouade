@@ -2,6 +2,7 @@
 // Copyright (c) 2026 WeValue Consulting
 import {
   afterAll,
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -27,7 +28,11 @@ import { createApprovedActionExecutor } from "../src/approvals/execute";
 import { createApprovalResumeTick } from "../src/approvals/resume-sweep";
 import { createApprovalService } from "../src/approvals/service";
 import { createApprovalStore } from "../src/approvals/store";
-import { createAuditStore, PERSON_INITIATOR } from "../src/audit";
+import {
+  type AuditInitiator,
+  createAuditStore,
+  PERSON_INITIATOR,
+} from "../src/audit";
 import { activiteDuGroupe } from "../src/channels/apercu";
 import {
   createGroupConversations,
@@ -240,7 +245,8 @@ function serveur(nom: string, autrement: Partial<Boucle> = {}) {
     notify: async (_scope, { text }) => void avis.push(text),
     auditStore,
     ecart: async () => null,
-    busyRetry: { firstMs: 1, maxMs: 1, tries: 40 },
+    // Aucune attente : le nombre d'essais ne dépend pas de la vitesse de la machine.
+    busyRetry: { firstMs: 0, maxMs: 0, tries: 40 },
     ...autrement,
   });
   return { service, passer };
@@ -269,6 +275,11 @@ beforeAll(async () => {
     avant[cle] = process.env[cle];
     process.env[cle] = valeur;
   }
+});
+/** Les tours encore retenus : un test qui échoue avant de les finir ne bloque pas les suivants. */
+const retenus: Array<() => void> = [];
+afterEach(() => {
+  for (const liberer of retenus.splice(0)) liberer();
 });
 beforeEach(() => {
   requetes.length = 0;
@@ -343,7 +354,12 @@ async function seed() {
 }
 type Tour = Awaited<ReturnType<typeof seed>>;
 
-const ecrire = (s: Tour, texte: string, threadId = s.own.threadId) =>
+const ecrire = (
+  s: Tour,
+  texte: string,
+  threadId = s.own.threadId,
+  initiator: AuditInitiator = PERSON_INITIATOR,
+) =>
   runTurn({
     ownerUserId: s.owner.id,
     routineId: `connexion-${suite}`,
@@ -351,7 +367,7 @@ const ecrire = (s: Tour, texte: string, threadId = s.own.threadId) =>
     threadId,
     instruction: texte,
     userMessage: { id: randomUUID(), role: "user", content: texte },
-    initiator: PERSON_INITIATOR,
+    initiator,
   });
 const seConnecterA = (site: string): Pas => ({
   toolCalls: [
@@ -359,10 +375,16 @@ const seConnecterA = (site: string): Pas => ({
   ],
 });
 /** Un tour qui s'arrête sur une connexion. Sans `rejects`, qui dans Bun bloque le reste du test. */
-async function demander(s: Tour, texte: string, site = SITE, fil?: string) {
+async function demander(
+  s: Tour,
+  texte: string,
+  site = SITE,
+  fil?: string,
+  initiator?: AuditInitiator,
+) {
   const normal = script;
   script = () => seConnecterA(site);
-  const arret = await ecrire(s, texte, fil).then(
+  const arret = await ecrire(s, texte, fil, initiator).then(
     () => undefined,
     (error: unknown) => error,
   );
@@ -383,6 +405,7 @@ async function occuper(s: Tour, texte: string, fil?: string) {
   const normal = script;
   const parti = Promise.withResolvers<void>();
   const retenu = Promise.withResolvers<void>();
+  retenus.push(retenu.resolve);
   script = async () => {
     script = normal;
     parti.resolve();
@@ -561,7 +584,7 @@ describe("une connexion faite pendant un autre tour", () => {
     const finir = await occuper(s, "Où en es-tu ?");
     await seConnecter(s, id);
     const presse = serveur("presse", {
-      busyRetry: { firstMs: 1, maxMs: 1, tries: 2 },
+      busyRetry: { firstMs: 0, maxMs: 0, tries: 2 },
     });
     await toutReprendre(presse.passer);
     expect(requetes).toHaveLength(2);
@@ -623,6 +646,27 @@ describe("ce que la reprise d'une connexion ne fait pas", () => {
     expect(await dits(s)).toContain(REPRISE_COUPEE);
     expect(avis).toEqual([REPRISE_COUPEE]);
     expect(await passage()).toMatchObject({ status: "failed", waiting: null });
+  }, 30_000);
+
+  test("coupée depuis plus de sept jours, elle n'est pas purgée : ce qui l'attendait est clos", async () => {
+    const s = await seed();
+    const { id, waiting } = await demander(s, "Va voir ma déclaration.");
+    const passage = await routineQuiAttend(s, waiting);
+    await seConnecter(s, id);
+    await database
+      .update(workItems)
+      .set({
+        attempts: 1,
+        claimedBy: "serveur-arrete",
+        leaseUntil: new Date(0),
+        updatedAt: new Date(Date.now() - 8 * 86_400_000),
+      })
+      .where(eq(workItems.key, id));
+    await purgeSettledSignInResumes(queue);
+    await toutReprendre();
+    expect(requetes).toHaveLength(1);
+    expect(await passage()).toMatchObject({ status: "failed", waiting: null });
+    expect(avis).toEqual([REPRISE_COUPEE]);
   }, 30_000);
 
   test("une personne écartée : aucun tour en son nom, rien n'est dit", async () => {
@@ -719,6 +763,23 @@ describe("ce que la reprise d'une connexion ne fait pas", () => {
     },
     30_000,
   );
+
+  test("le tour repris garde l'initiateur du tour qui attendait", async () => {
+    const s = await seed();
+    const routine: AuditInitiator = { kind: "routine", id: `r-${suite}` };
+    const { id } = await demander(s, "Va voir.", SITE, undefined, routine);
+    await seConnecter(s, id);
+    const lances: unknown[] = [];
+    await toutReprendre(
+      serveur("initiateur", {
+        runTurn: (async (tour: { initiator: unknown }) => {
+          lances.push(tour.initiator);
+          return { replyText: "Réponse" };
+        }) as unknown as LanceurDesReprises,
+      }).passer,
+    );
+    expect(lances).toEqual([routine]);
+  }, 30_000);
 
   test("un accord de connexion n'est pas repris, ni une demande retirée, ni celle de l'écran", async () => {
     const s = await seed();
@@ -1144,6 +1205,24 @@ describe("une connexion demandée dans un groupe", () => {
       status: "failed",
       text: REPRISE_COUPEE,
     });
+  }, 30_000);
+
+  test("un échec : la ligne est close, la personne est prévenue, l'aperçu du groupe reste neutre", async () => {
+    const { s, autre, id, channelId, ligne } = await groupeQuiAttend();
+    await database
+      .insert(channelMemberships)
+      .values({ channelId, userId: autre.id });
+    await seConnecter(s, id);
+    await toutReprendre(
+      serveur("echec", {
+        runTurn: (async () => {
+          throw new Error("le modèle ne répond pas");
+        }) as unknown as LanceurDesReprises,
+      }).passer,
+    );
+    expect(await ligne()).toMatchObject({ status: "failed" });
+    expect(avis).toEqual([NON_REPRISE]);
+    expect((await conversation(channelId))?.lastMessage).not.toBe(NON_REPRISE);
   }, 30_000);
 
   test("le groupe est supprimé pendant l'attente : aucun tour", async () => {

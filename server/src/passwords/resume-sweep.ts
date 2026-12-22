@@ -90,7 +90,10 @@ const CONVERSATION_PARTIE =
   "The conversation is gone, so the work was not picked up after the sign-in.";
 const DEMANDE_PARTIE = "The sign-in request is gone, so nothing was picked up.";
 
-/** Retire les reprises finies depuis {@link RESUME_RETENTION_MS}, et les coupées de cet âge. */
+/**
+ * Retire les reprises finies depuis {@link RESUME_RETENTION_MS}. Une reprise encore prise n'est jamais
+ * purgée, comme celle d'une validation (#512) : elle sera lue coupée, dite, et ce qui l'attendait clos.
+ */
 export function purgeSettledSignInResumes(
   queue: Pick<WorkQueue, "purge">,
 ): Promise<number> {
@@ -98,16 +101,14 @@ export function purgeSettledSignInResumes(
     kind: SIGN_IN_RESUME_KIND,
     olderThanMs: RESUME_RETENTION_MS,
     maxAttempts: SIGN_IN_RESUME_ATTEMPTS,
+    only: sql`"work_items"."claimed_by" is null`,
   });
 }
 
 /** Une reprise à faire, ou coupée : prise, jamais rendue, son bail passé. */
 const A_REPRENDRE = sql`(
   "work_items"."attempts" < ${SIGN_IN_RESUME_ATTEMPTS}
-  or (
-    "work_items"."claimed_by" is not null
-    and "work_items"."updated_at" > now() - make_interval(secs => ${RESUME_RETENTION_MS / 1000})
-  )
+  or "work_items"."claimed_by" is not null
 )`;
 
 /** La marque d'une reprise dont le run d'objectif est déjà remis en file. */
