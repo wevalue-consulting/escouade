@@ -186,7 +186,8 @@ export function createModelChoices(deps: {
       threadId: string,
       /**
        * A run nobody is watching (`runModeOf`): with no effort picked, it thinks at `high` where the
-       * model takes it, since early stops are more frequent at `low` and `medium`.
+       * model takes it, since early stops are more frequent at `low` and `medium`. Escouade (#1837) : jamais
+       * pour les niveaux de Mistral, qui ne partent que si la personne en choisit un (`choose`).
        */
       options: { unattended?: boolean } = {},
     ): Promise<RunChoice> {

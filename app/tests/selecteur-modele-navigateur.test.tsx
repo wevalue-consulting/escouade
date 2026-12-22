@@ -343,6 +343,70 @@ describe.skipIf(!asked)("le sélecteur de modèle (#1063)", () => {
     }
   });
   /*
+   * Escouade (#1837) : un niveau essayé d'un modèle de Mistral se choisit au clavier. « Par défaut »
+   * vient d'abord, coché, parce que Mistral ne dit pas quel niveau il prend sans choix.
+   */
+  for (const [theme, viewport] of [
+    ["light", PHONE],
+    ["dark", PHONE],
+    ["dark", { width: 1024, height: 760 }],
+  ] as const)
+    test(`au clavier, « Élevé » se choisit pour Mistral Small 4, et un autre modèle ne le garde pas (${theme}, ${viewport.width} px)`, async () => {
+      const page = await open("fr", theme, "mistral-small-2603", viewport);
+      try {
+        await openPopup(page);
+        if (shots)
+          await page.screenshot({
+            path: join(
+              shots,
+              `selecteur-fr-small-${theme}-${viewport.width}.png`,
+            ),
+          });
+        const { labels } = await efforts(page);
+        expect(labels).toEqual([
+          { text: "Par défaut", fits: true },
+          { text: "Élevé", fits: true },
+        ]);
+        const active = () =>
+          page.evaluate(() => {
+            const id = document.activeElement?.getAttribute(
+              "aria-activedescendant",
+            );
+            return id ? (document.getElementById(id)?.textContent ?? "") : "";
+          });
+        for (let pas = 0; pas < 12 && (await active()) !== "Élevé"; pas++)
+          await page.keyboard.press("ArrowDown");
+        expect(await active()).toBe("Élevé");
+        if (shots)
+          await page.screenshot({
+            path: join(
+              shots,
+              `selecteur-fr-small-${theme}-${viewport.width}-eleve.png`,
+            ),
+          });
+        await page.keyboard.press("Enter");
+        await page.getByRole("listbox").waitFor({ state: "detached" });
+        const bouton = page.locator('[data-slot="composer-model"]');
+        expect(await bouton.getAttribute("aria-label")).toBe(
+          "Modèle : Mistral Small 4, réflexion : Élevé",
+        );
+        await openPopup(page);
+        await page.keyboard.press("ArrowUp");
+        await page.keyboard.press("Enter");
+        await page.getByRole("listbox").waitFor({ state: "detached" });
+        expect(await bouton.getAttribute("aria-label")).toBe(
+          "Modèle : Mistral Large 4",
+        );
+        expect(await page.evaluate(() => window.choix)).toEqual([
+          { model: "mistral-small-2603", effort: "high" },
+          { model: "mistral-large-4-0", effort: null },
+        ]);
+      } finally {
+        await page.close();
+      }
+    });
+
+  /*
    * « Modèles autorisés » : sous le nom propre, la description garde en tête l'identifiant exact, que
    * la coupe à deux lignes ne cache pas, et la ligne d'usage suit sur une ligne à elle, en entier.
    */

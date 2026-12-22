@@ -2,6 +2,7 @@
 // Copyright (c) 2026 WeValue Consulting
 
 import "./selecteur-modele.fixture-setup";
+import { niveauxProposes } from "@openbot/shared/modeles-verifies";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -24,8 +25,8 @@ import { queryClient } from "@/query-client";
  *
  * Le catalogue est celui d'un déploiement servi par une passerelle compatible OpenAI : trois modèles
  * du registre des essais (`shared/modeles-verifies.ts`), listés par leur seul identifiant comme
- * Mistral les liste, un modèle que personne n'a essayé, et un modèle qui prend un niveau de
- * réflexion, pour la fenêtre à deux colonnes. `?model=` dit le modèle du sujet, `?theme=dark` le
+ * Mistral les liste et avec leurs niveaux de réflexion essayés (#1837), un modèle que personne n'a
+ * essayé, et un modèle qui prend cinq niveaux, pour la fenêtre à deux colonnes. `?model=` dit le modèle du sujet, `?theme=dark` le
  * thème sombre. Chaque choix s'écrit dans `window.choix`.
  *
  * `?ecran=admin` dessine à la place le dialogue « Modèles autorisés » d'Administration > Fournisseurs,
@@ -35,6 +36,12 @@ const params = new URLSearchParams(location.search);
 if (params.get("theme") === "dark")
   document.documentElement.classList.add("dark");
 
+/** Les niveaux que le serveur garde de la liste de Mistral : ceux du registre, sans défaut connu (#1837). */
+function niveaux(id: string): { efforts?: string[] } {
+  const essayes = niveauxProposes(id);
+  return essayes.length > 0 ? { efforts: [...essayes] } : {};
+}
+
 const catalogue: ModelCatalogue = {
   provider: "openai",
   source: "gateway",
@@ -42,12 +49,18 @@ const catalogue: ModelCatalogue = {
   default: "zai-glm-5-4",
   choosable: true,
   models: [
-    { id: "zai-glm-5-4", label: "zai-glm-5-4" },
-    { id: "mistral-large-4-0", label: "mistral-large-4-0", vendor: "mistral" },
+    { id: "zai-glm-5-4", label: "zai-glm-5-4", ...niveaux("zai-glm-5-4") },
+    {
+      id: "mistral-large-4-0",
+      label: "mistral-large-4-0",
+      vendor: "mistral",
+      ...niveaux("mistral-large-4-0"),
+    },
     {
       id: "mistral-small-2603",
       label: "mistral-small-2603",
       vendor: "mistral",
+      ...niveaux("mistral-small-2603"),
     },
     { id: "modele-jamais-essaye", label: "modele-jamais-essaye" },
     {

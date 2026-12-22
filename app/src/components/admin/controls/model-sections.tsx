@@ -158,7 +158,7 @@ export function ModelChoiceSection() {
           );
         /*
          * Escouade (#1422) : le niveau de réflexion n'est dit que si l'un des modèles proposés en
-         * offre un. Sur l'instance pilote, aucun des trois n'en a : la phrase en promettait un. La
+         * offre un. Des trois modèles de Mistral du registre, un seul en a (#1837). La
          * liste du fournisseur précède la liste d'autorisation : en équipe, seuls comptent les
          * modèles autorisés, et le modèle par défaut, toujours proposé.
          */
