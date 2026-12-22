@@ -5,6 +5,12 @@ import {
   MAX_ATTACHMENTS_PER_MESSAGE,
   MAX_EXTRACTED_CHARACTERS,
 } from "@openbot/shared/attachments";
+import {
+  NOMS_CITES,
+  type PieceEcartee,
+  type PiecesEcartees,
+  PiecesTropLourdes,
+} from "@openbot/shared/pieces-ecartees";
 import { ATTACHED_FILE } from "../approvals/outside-content";
 import {
   isSpreadsheet,
@@ -284,12 +290,15 @@ export type MissingAttachment = "fail" | "note";
  * what the stored part always has.
  */
 function displayName(part: Record<string, unknown>, id: string): string {
+  return givenName(part) || id;
+}
+
+/** Le nom que porte la partie, nettoyé, ou une chaîne vide quand elle n'en a pas. */
+function givenName(part: Record<string, unknown>): string {
   const metadata = isRecord(part.metadata) ? part.metadata : undefined;
-  const name =
-    typeof metadata?.filename === "string"
-      ? attachmentName(metadata.filename)
-      : "";
-  return name.length > 0 ? name : id;
+  return typeof metadata?.filename === "string"
+    ? attachmentName(metadata.filename)
+    : "";
 }
 
 /**
@@ -342,22 +351,38 @@ function unavailableNote(part: Record<string, unknown>, id: string): unknown {
 }
 
 /**
+ * Escouade (#1838) : la note d'une pièce dont le message n'est jamais parti au modèle. Voir
+ * {@link neverSent}. Ni « plus disponible » ni « écartée » : la personne ne l'a pas perdue, et le
+ * modèle ne l'a jamais eue.
+ */
+function neverSentNote(part: Record<string, unknown>, id: string): unknown {
+  return {
+    type: "text",
+    text: `[La pièce jointe ${entreGuillemets(displayName(part, id))} de ce message ne vous a jamais été envoyée : ce message a été refusé ou arrêté avant de vous parvenir. Vous n'en voyez pas le contenu ici. Si la demande porte sur elle et qu'elle n'a pas été jointe de nouveau depuis, dites-le plutôt que de répondre sur son contenu, et proposez de la joindre de nouveau.]`,
+  };
+}
+
+/**
  * The text part that stands in for an attachment this run had no room left for.
  *
  * A DIFFERENT SENTENCE FROM {@link unavailableNote}, ON PURPOSE. "No longer
  * available" is a statement about the deployment: the row is gone and asking
  * again will not bring it back. This one is about this turn only — the file is
- * still there, and a question about it directly makes it the message being
- * asked about, which is the first thing the budget is spent on and so is served
- * whole — or refused outright, never quietly reduced to this note. Telling
- * somebody their file was deleted when it was not is the kind of wrong answer
- * that gets acted on.
+ * still there, and attaching it again puts it on the message being asked about,
+ * which is the first thing the budget is spent on and so is served whole — or
+ * refused outright, never quietly reduced to this note. Telling somebody their
+ * file was deleted when it was not is the kind of wrong answer that gets acted
+ * on.
+ *
+ * Escouade (#1838) : en français, comme la note d'un PDF non relu, et avec ce qu'il faut répondre. La
+ * note anglaise disait seulement que la pièce n'était pas dans ce tour. « Depuis » : une pièce jointe
+ * de nouveau est lue plus loin dans le même fil, sous le même nom.
  */
 function notIncludedNote(part: Record<string, unknown>, id: string): unknown {
   return {
     type: "text",
     // Cité comme les autres notes et refus qui nomment une pièce (#335, #358).
-    text: `[attachment ${entreGuillemets(displayName(part, id))} from an earlier message was not included in this turn]`,
+    text: `[La pièce jointe ${entreGuillemets(displayName(part, id))} de ce message n'est pas envoyée avec cette demande : les pièces jointes du sujet dépassent ce qu'une demande peut porter, et les plus anciennes sont écartées. Vous n'en voyez pas le contenu. Si la demande porte sur elle et qu'elle n'a pas été jointe de nouveau depuis, dites-le plutôt que de répondre sur son contenu, et proposez de la joindre de nouveau. Un fichier du même nom, joint plus loin, peut être un autre fichier.]`,
   };
 }
 
@@ -380,19 +405,17 @@ function notIncludedNote(part: Record<string, unknown>, id: string): unknown {
  * Past the bound, the turn fails loudly. A refusal naming the problem is an answer somebody can act
  * on, and silent truncation is not.
  *
- * IT NAMES THE FILE, THE ID, THE LIMIT AND A WAY OUT, because unlike every other failure in this
- * file this one is about the person's own most recent action, which they can still change: the
- * message is still in front of them. The display name is what they will recognise, the id is what
- * an operator reading a log can grep for, and the limit is what turns "too big" into a number.
+ * IT NAMES THE FILE, THE LIMIT AND A WAY OUT, because unlike every other failure in this file this
+ * one is about the person's own most recent action, which they can still change: the message is
+ * still in front of them. The name is what they will recognise, and the limit is what turns "too
+ * big" into a number.
+ *
+ * Escouade (#1838) : un code du catalogue et ses valeurs, au lieu d'une phrase anglaise qui donnait
+ * l'identifiant interne et un nombre d'octets. L'interface la dit dans la langue de la personne ; voir
+ * `lanceAvecLesPieces` (`toolkit/src/copilotkit/pieces-ecartees.ts`).
  */
-function tooMuchToInline(
-  part: Record<string, unknown>,
-  id: string,
-  limit: number,
-): never {
-  throw new Error(
-    `Attachment ${namedForFailure(part, id)} could not be included: this message's attachments come to more than the ${limit} bytes one turn may put in front of the model. Send fewer files, or ask about them across more than one message.`,
-  );
+function tooMuchToInline(part: Record<string, unknown>, limit: number): never {
+  throw new PiecesTropLourdes({ name: givenName(part), limitBytes: limit });
 }
 
 /**
@@ -523,6 +546,17 @@ export type InlineBudget = {
    */
   limit: number;
   /**
+   * Escouade (#1838) : les identifiants des pièces que ce tour a écartées faute de place, et ceux des
+   * pièces qu'il a servies. {@link piecesEcartees} en tire ce que la personne doit savoir.
+   */
+  ecartees: Set<string>;
+  servies: Set<string>;
+  /**
+   * Escouade (#1838) : le poids des pièces de l'historique, par identifiant en minuscules. Absent, tout
+   * l'historique est tenu pour envoyé. Voir {@link neverSent}.
+   */
+  weights?: ReadonlyMap<string, StoredWeight>;
+  /**
    * Fork Escouade : les PDF que ce tour peut encore relire faute de trouver leur texte en cache.
    * Voir {@link MAX_PDF_REREADS_PER_RUN}.
    */
@@ -584,10 +618,95 @@ export function newInlineBudget(
   return {
     remaining,
     limit: remaining,
+    ecartees: new Set(),
+    servies: new Set(),
     pdfRereads: MAX_PDF_REREADS_PER_RUN,
     officeRereads: MAX_OFFICE_REREADS_PER_RUN,
     ...(reader === undefined ? {} : { reader }),
   };
+}
+
+/**
+ * Escouade (#1838) : ce que la personne doit savoir des pièces que ce tour n'a pas envoyées, ou
+ * undefined quand toutes sont parties. À lire une fois l'historique entier résolu avec `budget`.
+ *
+ * LE NOM VIENT DU MESSAGE, JAMAIS DE LA BASE. Une pièce écartée l'est le plus souvent avant d'être
+ * chargée, donc sans que son accès ait été vérifié : l'avis ne redit que ce que le fil montre déjà à
+ * toute personne qui le lit.
+ *
+ * Une pièce servie ailleurs dans le même tour (le même identifiant cité par deux messages) n'est pas
+ * écartée. Un même NOM ne suffit pas : deux captures collées s'appellent toutes deux `image.png`. Elle
+ * reste dite, comme un envoi précédent, pour que l'avis soit juste après que la personne a joint la
+ * pièce de nouveau. Au-delà de {@link NOMS_CITES} noms, ceux des dernières pièces du sujet : tout ce
+ * qui est plus haut est écarté aussi, et c'est la limite utile à connaître.
+ */
+export function piecesEcartees(
+  messages: readonly { role: string; content?: unknown }[],
+  budget: InlineBudget,
+): PiecesEcartees | undefined {
+  const absentes = new Map<string, string>();
+  const nomsServis = new Set<string>();
+  for (const message of messages) {
+    if (message.role !== "user" || !Array.isArray(message.content)) continue;
+    for (const part of message.content) {
+      const id = attachmentIdFor(part);
+      if (id === null) continue;
+      const nom = givenName(part as Record<string, unknown>);
+      if (budget.servies.has(id)) nomsServis.add(nom);
+      else if (budget.ecartees.has(id)) absentes.set(id, nom);
+    }
+  }
+  if (absentes.size === 0) return undefined;
+  const parNom = new Map<string, number>();
+  for (const nom of [...absentes.values()].reverse())
+    parNom.set(nom, (parNom.get(nom) ?? 0) + 1);
+  const pieces = [...parNom]
+    .slice(0, NOMS_CITES)
+    .reverse()
+    .map(
+      ([nom, nombre]): PieceEcartee => ({
+        ...(nom ? { nom } : {}),
+        nombre,
+        ...(nom && nomsServis.has(nom) ? { precedent: true } : {}),
+      }),
+    );
+  return { pieces, total: absentes.size, limitBytes: budget.limit };
+}
+
+/** Ce que la base dit d'une pièce sans en lire les octets. */
+export type StoredWeight = { mimeType: string; sizeBytes: number };
+
+/**
+ * Escouade (#1838) : vrai pour un message de l'historique dont les pièces n'ont jamais atteint un
+ * modèle.
+ *
+ * POURQUOI. Un message refusé parce qu'il dépasse 32 Mo reste à l'écran, et l'application le renvoie avec
+ * l'historique du tour suivant. Compté comme les autres, il y prenait toute la place : des pièces plus
+ * anciennes ne partaient plus, et la personne qui avait retiré un fichier, comme le refus le lui
+ * demandait, lisait ensuite que ce fichier manquait.
+ *
+ * COMMENT, SANS REGISTRE DES REFUS. Un tour qui part marque toutes les pièces de son message envoyées,
+ * ou aucune (`markAttachmentsSent`), et une pièce marquée ne se supprime plus. Un message dont une
+ * pièce manque en base n'est donc jamais parti : c'est le refusé dont la personne a retiré un fichier.
+ * Et un message qui pèse à lui seul plus que la limite n'a pas pu partir : c'est le refusé laissé tel
+ * quel. Même calcul que le refus ({@link inlineCharge}, partie par partie).
+ */
+function neverSent(
+  ids: readonly (string | null)[],
+  budget: InlineBudget | undefined,
+): boolean {
+  if (!budget?.weights) return false;
+  let total = 0;
+  for (const id of ids) {
+    if (id === null) continue;
+    const weight = budget.weights.get(id.toLowerCase());
+    if (!weight) return true;
+    total += inlineCharge(
+      classifyAttachment(weight.mimeType),
+      weight.sizeBytes,
+    );
+  }
+  return total > budget.limit;
 }
 
 async function resolvePart(
@@ -627,8 +746,11 @@ async function resolvePart(
    * or refused, whatever id it names.
    */
   if (noRoomLeft) {
-    if (onMissing === "note") return notIncludedNote(part, id);
-    tooMuchToInline(part, id, budget.limit);
+    if (onMissing === "note") {
+      budget.ecartees.add(id);
+      return notIncludedNote(part, id);
+    }
+    tooMuchToInline(part, budget.limit);
   }
 
   const attachment = await load(id);
@@ -705,11 +827,13 @@ async function resolvePart(
     if (charge > budget.remaining) {
       if (onMissing === "note") {
         budget.remaining = 0;
+        budget.ecartees.add(id);
         return notIncludedNote(part, id);
       }
-      tooMuchToInline(part, id, budget.limit);
+      tooMuchToInline(part, budget.limit);
     }
     budget.remaining = Math.max(0, budget.remaining - charge);
+    budget.servies.add(id);
   }
 
   if (kind === "text") {
@@ -1042,11 +1166,21 @@ export async function resolveAttachmentParts(
     return reading;
   };
 
+  // Escouade (#1838) : rien n'est lu ni compté pour un message que le modèle n'a jamais reçu.
+  const jamaisParti = onMissing === "note" && neverSent(ids, budget);
+
   const resolved: unknown[] = [];
   for (const [index, part] of content.entries()) {
     const id = ids[index];
     if (parAdresse[index]) {
       resolved.push({ type: "text", text: NOTE_FICHIER_PAR_ADRESSE });
+      continue;
+    }
+    if (id !== null && jamaisParti) {
+      const note = budget?.weights?.has(id.toLowerCase())
+        ? neverSentNote
+        : unavailableNote;
+      resolved.push(note(part as Record<string, unknown>, id));
       continue;
     }
     resolved.push(

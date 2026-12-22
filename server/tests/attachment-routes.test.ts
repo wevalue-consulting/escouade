@@ -22,10 +22,11 @@ import { createApp, UPLOAD_BODY_LIMIT_BYTES } from "../src/app";
 import type { AppVariables } from "../src/auth/guards";
 import { resolveAttachmentParts } from "../src/channels/attachment-parts";
 import {
+  attachmentWeightsForTurn,
   contentDispositionFilename,
   createAttachmentRoutes,
   createChannelAttachmentRoutes,
-  loadAttachmentForTurn,
+  loadAttachmentForTurn as loadBytesForTurn,
   MAX_STAGED_ATTACHMENTS_PER_UPLOADER,
   markAttachmentsSent,
 } from "../src/channels/attachments";
@@ -520,6 +521,30 @@ function controlCharactersIn(value: string): string[] {
     })
     .map((char) => `0x${(char.codePointAt(0) ?? 0).toString(16)}`);
 }
+
+/**
+ * Escouade (#1838) : la lecture d'une pièce pour un tour, et celle de son poids, qui recopie ses droits.
+ * Chaque cas de ce fichier vérifie ainsi que les deux répondent la même chose à la même personne.
+ */
+const loadAttachmentForTurn: typeof loadBytesForTurn = async (
+  database,
+  turn,
+  id,
+) => {
+  const row = await loadBytesForTurn(database, turn, id);
+  const weights = await attachmentWeightsForTurn(database, turn, [id]);
+  expect([...weights]).toEqual(
+    row
+      ? [
+          [
+            id.toLowerCase(),
+            { mimeType: row.mimeType, sizeBytes: row.bytes.length },
+          ],
+        ]
+      : [],
+  );
+  return row;
+};
 
 describe("POST /:channelId/attachments", () => {
   test("a member uploads a PNG and gets back a staged attachment", async () => {

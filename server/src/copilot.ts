@@ -37,6 +37,10 @@ import {
 } from "@openbot/toolkit/copilotkit/agents";
 import { firingChecklist } from "@openbot/toolkit/copilotkit/firing-checklist";
 import { UNATTENDED_STEPS } from "@openbot/toolkit/copilotkit/last-step";
+import {
+  type HistoriquePret,
+  lanceAvecLesPieces,
+} from "@openbot/toolkit/copilotkit/pieces-ecartees";
 import type { ReactionsDuCollegue } from "@openbot/toolkit/copilotkit/reactions";
 import type { RemiseEntreDeuxPas } from "@openbot/toolkit/copilotkit/remise";
 import type { GrantedTool, ToolExecution } from "@openbot/toolkit/granted-tool";
@@ -111,8 +115,10 @@ import {
   attachmentIdsIn,
   aucunTelechargement,
   newInlineBudget,
+  piecesEcartees,
   resolveAttachmentParts,
   type StoredAttachment,
+  type StoredWeight,
 } from "./channels/attachment-parts";
 import {
   attachedSpreadsheetNote,
@@ -1367,6 +1373,15 @@ export type LoadAttachment = ((
 ) => Promise<StoredAttachment | null>) & {
   readonly reader: string;
   /**
+   * Escouade (#1838) : le type et le poids des pièces que ce tour peut lire, sans leurs octets, par
+   * identifiant en minuscules. Il sert à reconnaître un message de l'historique qui n'est jamais parti
+   * (`neverSent`, `attachment-parts.ts`). Absent, tout l'historique est tenu pour envoyé.
+   */
+  weights?: (
+    ids: readonly string[],
+    threadId: string,
+  ) => Promise<ReadonlyMap<string, StoredWeight>>;
+  /**
    * #1303. La transcription du premier brouillon, ou null. Escouade (#1403) : `longue` quand elle
    * peut dépasser le plafond d'une pièce jointe, et que le brouillon doit pouvoir en lire la suite.
    */
@@ -1497,7 +1512,7 @@ async function inlineAttachments(
    * fichier texte coupé l'est alors à la fin d'une ligne, et sa note dit où reprendre.
    */
   relitLesTextes = false,
-): Promise<Message[]> {
+): Promise<HistoriquePret> {
   const asked = messages.reduce(
     (latest, message, index) => (message.role === "user" ? index : latest),
     -1,
@@ -1506,6 +1521,15 @@ async function inlineAttachments(
   const budget = newInlineBudget(undefined, load.reader);
   if (relitLesClasseurs) budget.classeurRelisible = attachedSpreadsheetNote;
   if (relitLesTextes) budget.texteRelisible = attachedTextCut;
+  // Escouade (#1838) : ce que pèsent les pièces de l'historique, pour ne pas compter celles d'un
+  // message refusé, que personne n'a reçues.
+  const behind = messages.flatMap((message, index) =>
+    message.role === "user" && index !== asked
+      ? attachmentIdsIn(message.content)
+      : [],
+  );
+  if (behind.length > 0)
+    budget.weights = await load.weights?.([...new Set(behind)], threadId);
   const inlined = [...messages];
   /**
    * The ids to stamp once the whole walk has come back, or none.
@@ -1586,7 +1610,9 @@ async function inlineAttachments(
   if (markSent && sentIds.length > 0) {
     await markSent(sentIds, threadId);
   }
-  return inlined;
+  // Escouade (#1838) : ce que le modèle ne reçoit pas, dit à la personne par le tour.
+  const ecartees = piecesEcartees(messages, budget);
+  return { messages: inlined, ...(ecartees ? { ecartees } : {}) };
 }
 
 /** Who refuses this deployment's model calls, as a person knows them. See `provider-refusal.ts`. */
@@ -2060,19 +2086,19 @@ async function buildAgent(
        */
       // Another Bot's answer, as that Bot's words rather than this one's. See `bot-answers.ts`.
       attribute: (messages) => attributeBotAnswers(messages, botNames),
-      inline: async (messages: AgentRunInput["messages"], threadId: string) =>
-        inlineToolImages(
-          loadAttachment
-            ? await inlineAttachments(
-                messages,
-                loadAttachment,
-                threadId,
-                markAttachmentsSent,
-                tools.some((tool) => tool.name === READ_ATTACHED_SPREADSHEET),
-                tools.some((tool) => tool.name === READ_ATTACHED_TEXT),
-              )
-            : messages,
-        ),
+      inline: async (messages: AgentRunInput["messages"], threadId: string) => {
+        const pret: HistoriquePret = loadAttachment
+          ? await inlineAttachments(
+              messages,
+              loadAttachment,
+              threadId,
+              markAttachmentsSent,
+              tools.some((tool) => tool.name === READ_ATTACHED_SPREADSHEET),
+              tools.some((tool) => tool.name === READ_ATTACHED_TEXT),
+            )
+          : { messages };
+        return { ...pret, messages: await inlineToolImages(pret.messages) };
+      },
     });
   };
 
@@ -2832,9 +2858,9 @@ function remoteAgentWithStandingRole(
      * Then the images a tool handed back, for the same endpoint that cannot open a storage link
      * either; see `tool-images.ts`.
      */
-    return from(
-      Promise.all([
-        (loadAttachment
+    return lanceAvecLesPieces(
+      async () => {
+        const historique: Promise<HistoriquePret> = loadAttachment
           ? inlineAttachments(
               history,
               loadAttachment,
@@ -2845,12 +2871,18 @@ function remoteAgentWithStandingRole(
               tools.some((tool) => tool.name === READ_ATTACHED_SPREADSHEET),
               tools.some((tool) => tool.name === READ_ATTACHED_TEXT),
             )
-          : Promise.resolve(history)
-        ).then((inlined) => inlineToolImages(inlined)),
-        chooseModel?.(input),
-      ]),
-    ).pipe(
-      switchMap(([messages, chosen]) => {
+          : Promise.resolve({ messages: history });
+        const [pret, chosen] = await Promise.all([
+          historique,
+          chooseModel?.(input),
+        ]);
+        return {
+          ...pret,
+          messages: await inlineToolImages(pret.messages),
+          chosen,
+        };
+      },
+      ({ messages, chosen }) => {
         // The harness is sent the model and effort; the name is for the Bot, in its role below.
         const label = chosen?.label;
         const chosenModel = chosen && {
@@ -2973,7 +3005,7 @@ function remoteAgentWithStandingRole(
           arret.demande,
           arret.parUnePersonne,
         ).run(prepared, next);
-      }),
+      },
     );
   };
 

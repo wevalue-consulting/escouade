@@ -1,4 +1,5 @@
 import { type AbstractAgent, useAgent } from "@copilotkit/react-core/v2";
+import { MESSAGE_TROP_LOURD } from "@openbot/shared/pieces-ecartees";
 import type { RefusalPlace } from "@openbot/shared/provider-refusal";
 import { useEffect, useState } from "react";
 import { t } from "@/lib/i18n";
@@ -68,10 +69,26 @@ export function runErrorReason(
   event: unknown,
   place: RefusalPlace = "conversation",
 ): string {
+  const { message, code, params, metadata } = (event ?? {}) as {
+    message?: unknown;
+    code?: unknown;
+    params?: unknown;
+    metadata?: { params?: unknown };
+  };
+  // Escouade (#1838) : les valeurs d'un code sont dans `metadata`, seul champ libre qu'AG-UI laisse
+  // passer sur un RUN_ERROR.
   return (
-    personMessage(event) ??
-    stoppedReason((event as { message?: unknown } | undefined)?.message, place)
+    personMessage({ code, params: metadata?.params ?? params }) ??
+    stoppedReason(message, place)
   );
+}
+
+/**
+ * Escouade (#1838) : faux pour un message trop lourd. « Réessayer » relancerait le même message, refusé
+ * de nouveau, et viderait la zone de saisie où ses pièces viennent de revenir.
+ */
+export function retryMayHelp(event: unknown): boolean {
+  return (event as { code?: unknown } | undefined)?.code !== MESSAGE_TROP_LOURD;
 }
 
 /**

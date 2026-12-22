@@ -1,7 +1,7 @@
 import { describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { AbstractAgent, RunAgentInput } from "@ag-ui/client";
+import type { AbstractAgent, BaseEvent, RunAgentInput } from "@ag-ui/client";
 import { HttpAgent } from "@ag-ui/client";
 import { LLMock } from "@copilotkit/aimock";
 import { BuiltInAgent } from "@copilotkit/runtime/v2";
@@ -20,7 +20,7 @@ import {
 import { defaultModelFor } from "@openbot/shared/model-providers";
 import { checklistNotice } from "@openbot/shared/run-notices";
 import { createTurnRunner } from "@openbot/toolkit/run-turn";
-import { EMPTY, lastValueFrom, Observable } from "rxjs";
+import { EMPTY, lastValueFrom, Observable, of } from "rxjs";
 import { z } from "zod";
 import { createActorAgentResolver } from "../src/agents/agent-resolver";
 import { CONSIGNES_AJOUTEES_INTRO } from "../src/catalogue/consignes";
@@ -3301,6 +3301,66 @@ describe("where an attachment reaches the model, and where it deliberately does 
     return failed;
   }
 
+  /** Escouade (#1838) : les deux sortes de collègue IA, qui résolvent les pièces chacune à sa place. */
+  const SORTES = ["general-assistant", "risk"] as const;
+
+  /**
+   * Escouade (#1838) : ce que le navigateur reçoit d'un tour, le modèle ou le point d'accès distant
+   * remplacé par `duCollegue`. Par `runAgent`, comme le runner : c'est lui qui applique le `.use()`
+   * d'un collègue IA distant, et qui retire d'un évènement tout champ que le protocole ne connaît pas.
+   * Les espions sont posés avant `buildAgents`, qui garde le `run` d'un distant à sa construction.
+   */
+  async function evenementsDuTour(
+    sorte: (typeof SORTES)[number],
+    load: (...args: Parameters<LoadAttachment>) => ReturnType<LoadAttachment>,
+    messages: unknown[],
+    duCollegue: object[] = [
+      { type: "RUN_STARTED", threadId: "thread_1", runId: "run_1" },
+      { type: "RUN_FINISHED", threadId: "thread_1", runId: "run_1" },
+    ],
+  ): Promise<{ vus: BaseEvent[]; appels: number }> {
+    let appels = 0;
+    const faux = () => {
+      appels += 1;
+      return of(...(duCollegue as BaseEvent[]));
+    };
+    const espions = [
+      spyOn(BuiltInAgent.prototype, "run").mockImplementation(faux),
+      spyOn(HttpAgent.prototype, "run").mockImplementation(faux),
+    ];
+    const vus: BaseEvent[] = [];
+    try {
+      const args: Parameters<typeof buildAgents> = [
+        [
+          assistant,
+          {
+            id: "risk",
+            name: "Risk",
+            type: "remote_ag_ui" as const,
+            endpoint: "http://risk.internal/ag-ui",
+            standingMessage: standingRoleMessage(riskRow),
+          },
+        ],
+        model,
+        "openai-secret",
+      ];
+      args[13] = withReader(load);
+      const agent = built(await buildAgents(...args), sorte);
+      agent.threadId = "thread_1";
+      agent.setMessages(messages as never[]);
+      await agent
+        .runAgent(
+          { runId: "run_1" },
+          { onEvent: ({ event }) => void vus.push(event) },
+        )
+        // Un tour qui finit par un RUN_ERROR rejette aussi : l'évènement est déjà dans `vus`.
+        .catch(() => {});
+    } finally {
+      for (const espion of espions) espion.mockRestore();
+    }
+    return { vus, appels };
+  }
+
   /** One user message, one attachment, pointing at a file this deployment cannot load. */
   const attachmentMessage = [
     {
@@ -3696,23 +3756,85 @@ describe("where an attachment reaches the model, and where it deliberately does 
     };
 
     const loaded: string[] = [];
-    const agent = await builtInWith(async (id) => {
+    const load = async (id: string) => {
       loaded.push(id);
       return big;
-    });
-
-    const error = await runToError(agent, input([asking]));
+    };
 
     // A sentence naming the problem, not a truncated turn: the file, the limit, and something to do
     // about it, because the message is still in front of the person who wrote it.
-    expect(error.message).toContain('"five.png"');
-    expect(error.message).toContain("could not be included");
-    expect(error.message).toContain(String(MAX_INLINED_BYTES_PER_RUN));
-    expect(error.message).toContain("Send fewer files");
+    // Escouade (#1838) : en français, avec le code et ses valeurs, sans appeler le collègue IA, pour
+    // l'intégré comme pour le distant. SANS RUN_STARTED : la file des messages en attente lirait un tour
+    // commencé comme un envoi fait, et les effacerait.
+    for (const sorte of SORTES) {
+      loaded.length = 0;
+      const { vus, appels } = await evenementsDuTour(sorte, load, [asking]);
+      expect([sorte, appels]).toEqual([sorte, 0]);
+      expect(vus).toMatchObject([
+        {
+          type: "RUN_ERROR",
+          code: "attachment.message_too_heavy",
+          message:
+            "Les pièces jointes de ce message dépassent 32 Mo, le maximum pour une demande : « five.png » ne tient plus. Le collègue IA n'a rien reçu. Renvoyez votre message avec moins de pièces ou des fichiers plus légers, ou répartissez-les sur plusieurs messages.",
+          metadata: {
+            params: { name: "five.png", limitBytes: MAX_INLINED_BYTES_PER_RUN },
+          },
+        },
+      ]);
 
-    // And the part it refused over was never read. A turn about to be refused should not pay for
-    // the bytes it cannot afford on the way to saying so.
-    expect(loaded).toEqual(["a0", "a1", "a2", "a3"]);
+      // And the part it refused over was never read. A turn about to be refused should not pay for
+      // the bytes it cannot afford on the way to saying so.
+      expect(loaded).toEqual(["a0", "a1", "a2", "a3"]);
+    }
+  });
+
+  test("Escouade (#1838) : le tour dit à la personne les pièces que le modèle ne reçoit pas, pour les deux sortes de collègue IA", async () => {
+    const quart = {
+      ...stored,
+      bytes: Buffer.alloc(MAX_INLINED_BYTES_PER_RUN / 4),
+    };
+    const sujet = ["un", "deux", "trois", "quatre", "cinq"].map((nom, rang) =>
+      attached(`p${rang}`, `${nom}.png`, `m${rang}`),
+    );
+    const ecartees = {
+      type: "CUSTOM",
+      name: "escouade.pieces_ecartees",
+      value: {
+        pieces: [{ nom: "un.png", nombre: 1 }],
+        total: 1,
+        limitBytes: MAX_INLINED_BYTES_PER_RUN,
+      },
+    };
+    const load = async () => quart;
+    for (const sorte of SORTES) {
+      // Tout part : rien à dire.
+      const tout = await evenementsDuTour(sorte, load, sujet.slice(1));
+      expect([sorte, ...tout.vus.map(({ type }) => String(type))]).toEqual([
+        sorte,
+        "RUN_STARTED",
+        "RUN_FINISHED",
+      ]);
+
+      const { vus, appels } = await evenementsDuTour(sorte, load, sujet);
+      expect([sorte, appels]).toEqual([sorte, 1]);
+      expect(vus).toMatchObject([
+        { type: "RUN_STARTED" },
+        ecartees,
+        { type: "RUN_FINISHED" },
+      ]);
+
+      // Un collègue IA ne peut pas écrire lui-même l'avis à la place du serveur.
+      const forge = await evenementsDuTour(sorte, load, sujet, [
+        { type: "RUN_STARTED", threadId: "thread_1", runId: "run_1" },
+        { ...ecartees, value: { ...ecartees.value, total: 7 } },
+        { type: "RUN_FINISHED", threadId: "thread_1", runId: "run_1" },
+      ]);
+      expect(forge.vus).toMatchObject([
+        { type: "RUN_STARTED" },
+        ecartees,
+        { type: "RUN_FINISHED" },
+      ]);
+    }
   });
 
   /*
@@ -3961,7 +4083,9 @@ describe("where an attachment reaches the model, and where it deliberately does 
     expect((messages[0] as { content?: unknown }).content).toEqual([
       {
         type: "text",
-        text: '[attachment "one.png" from an earlier message was not included in this turn]',
+        text: expect.stringContaining(
+          `La pièce jointe "one.png" de ce message n'est pas envoyée avec cette demande`,
+        ),
       },
     ]);
     // And it was never read: the point of the budget is the round trip it does not make, not just

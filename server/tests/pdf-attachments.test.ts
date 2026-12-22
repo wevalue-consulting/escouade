@@ -209,7 +209,7 @@ describe("ce que le modèle reçoit d'un PDF joint", () => {
       "note",
       newInlineBudget(bytes.length - 1),
     )) as Array<{ type: string; text: string }>;
-    expect(short[0].text).toContain("was not included in this turn");
+    expect(short[0].text).toContain("n'est pas envoyée avec cette demande");
     const enough = (await resolveAttachmentParts(
       [pdfPart(id, "long.pdf")],
       load,
@@ -259,7 +259,7 @@ describe("ce que le modèle reçoit d'un PDF joint", () => {
       expect(characters).toBeLessThan(limit + served.length * 1_000);
       expect(
         resolved.filter((part) =>
-          part.text.includes("was not included in this turn"),
+          part.text.includes("n'est pas envoyée avec cette demande"),
         ).length,
       ).toBe(parts.length - served.length);
     });
@@ -267,7 +267,7 @@ describe("ce que le modèle reçoit d'un PDF joint", () => {
     test("sur le message de la question, le tour est refusé plutôt que servi au-delà du budget", async () => {
       await expect(
         resolveAttachmentParts(parts, load, "fail", newInlineBudget(limit)),
-      ).rejects.toThrow("could not be included");
+      ).rejects.toThrow("Les pièces jointes de ce message dépassent 1 Mo");
     });
   });
 });

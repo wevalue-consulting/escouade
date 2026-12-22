@@ -233,7 +233,7 @@ describe("ce que le modèle reçoit d'un document joint", () => {
       "note",
       newInlineBudget(OFFICE_LIMITS.maxCharacters - 1),
     )) as Array<{ type: string; text: string }>;
-    expect(short[0].text).toContain("was not included in this turn");
+    expect(short[0].text).toContain("n'est pas envoyée avec cette demande");
     const enough = (await resolveAttachmentParts(
       [officePart(id, "court.docx")],
       load,

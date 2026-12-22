@@ -4,6 +4,10 @@ import { RunAgentInputSchema } from "@ag-ui/core/schemas";
 import { CopilotKitProvider, useFrontendTool } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { TAB_TURN_HEARTBEAT_MS } from "@openbot/shared/file-d-attente";
+import {
+  PIECES_ECARTEES,
+  type PiecesEcartees,
+} from "@openbot/shared/pieces-ecartees";
 import { type InfiniteData, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -52,8 +56,10 @@ const REJECTED = "invalid x-api-key";
 /** How the next `/run` goes. A fresh one per test. */
 type RunPlan =
   | { kind: "fails"; message: string }
+  /** Escouade (#1838) : le tour refusé avant son début : un RUN_ERROR seul, et rien n'entre dans le fil. */
+  | { kind: "too heavy"; message: string; params: object }
   | { kind: "calls"; tool: string }
-  | { kind: "answers"; text: string }
+  | { kind: "answers"; text: string; ecartees?: PiecesEcartees }
   | { kind: "stalls"; text: string }
   | { kind: "refused"; status: number; body: unknown }
   /** Escouade (#781) : la demande elle-même échoue, sans flux : le tour finit par `onRunFailed`. */
@@ -65,6 +71,11 @@ let plans: RunPlan[] = [];
 let recorded = new Map<string, unknown[]>();
 /** The thread's stored messages: what was said, and nothing about how a run ended. */
 let stored = new Map<string, Message[]>();
+/**
+ * Escouade (#1838) : combien d'évènements `/connect` rejoue avant de se taire, flux ouvert, comme un
+ * rejeu trop lent pour le délai de la jonction. Null : le rejeu entier.
+ */
+let replayStallsAfter: number | null = null;
 let stopRequests: string[] = [];
 /** Escouade (#427) : les battements reçus, par conversation (`/queue/alive`). */
 let beatsHeard: string[] = [];
@@ -102,6 +113,15 @@ function run(input: RunAgentInput): Response {
   const plan = plans.shift();
   if (!plan) throw new Error("A run nobody planned for");
   if (plan.kind === "throws") throw new Error(plan.message);
+  if (plan.kind === "too heavy")
+    return sse([
+      {
+        type: "RUN_ERROR",
+        message: plan.message,
+        code: "attachment.message_too_heavy",
+        metadata: { params: plan.params },
+      },
+    ]);
   // Refused before it starts, as the runtime's hook refuses it: nothing streamed, nothing stored.
   if (plan.kind === "refused")
     return new NativeResponse(JSON.stringify(plan.body), {
@@ -139,7 +159,11 @@ function run(input: RunAgentInput): Response {
   if (plan.kind === "fails") {
     const events = [
       started,
-      { type: "RUN_ERROR", message: plan.message, code: "agent_error" },
+      {
+        type: "RUN_ERROR",
+        message: plan.message,
+        code: "agent_error",
+      },
     ];
     record(input.threadId, events);
     return sse(events);
@@ -152,6 +176,9 @@ function run(input: RunAgentInput): Response {
   if (plan.kind === "answers") {
     const events = [
       started,
+      ...(plan.ecartees
+        ? [{ type: "CUSTOM", name: PIECES_ECARTEES, value: plan.ecartees }]
+        : []),
       ...reply,
       { type: "TEXT_MESSAGE_END", messageId },
       { type: "RUN_FINISHED", threadId: input.threadId, runId: input.runId },
@@ -236,7 +263,15 @@ beforeAll(() => {
         });
       if (url.pathname.endsWith("/connect")) {
         const body = (await request().json()) as { threadId?: string };
-        return sse(recorded.get(body.threadId ?? "") ?? []);
+        const replay = recorded.get(body.threadId ?? "") ?? [];
+        if (replayStallsAfter === null) return sse(replay);
+        const heard = frames(replay.slice(0, replayStallsAfter));
+        return new NativeResponse(
+          new ReadableStream({
+            start: (stream) => stream.enqueue(new TextEncoder().encode(heard)),
+          }),
+          { headers: { "content-type": "text/event-stream" } },
+        );
       }
       if (url.pathname.endsWith("/run"))
         return run(RunAgentInputSchema.parse(await request().json()));
@@ -308,6 +343,7 @@ afterEach(() => {
   stopRequests = [];
   beatsHeard = [];
   turnSignalsHeard = [];
+  replayStallsAfter = null;
   stalled = null;
   stepsRun = 0;
 });
@@ -370,7 +406,8 @@ function open(selected = channel) {
 async function send(view: ReturnType<typeof open>, text: string) {
   const user = userEvent.setup({ document: view.container.ownerDocument });
   const box = await view.findByRole("textbox", { name: "Message" });
-  await user.clear(box);
+  // Only what a failed send put back: emptying an empty editor breaks happy-dom's node list.
+  if (box.textContent) await user.clear(box);
   await user.type(box, text);
   await user.click(view.getByRole("button", { name: "Send message" }));
   return user;
@@ -623,4 +660,130 @@ test("Escouade (#505) : the last topic with a deleted Bot opens to be read, and 
     (view.getByRole("button", { name: "Send message" }) as HTMLButtonElement)
       .disabled,
   ).toBe(true);
+});
+
+/*
+ * Escouade (#1838) : les pièces jointes que le tour n'a pas envoyées au collègue IA. Le serveur le dit
+ * par un évènement au début du tour, et le rejoue avec le fil : la personne le lit au-dessus de la
+ * zone de saisie, en direct comme au retour, une seule fois.
+ */
+const LIMITE = 32 * 1024 * 1024;
+const PLAN_1: PiecesEcartees = {
+  pieces: [{ nom: "plan-1.png", nombre: 1 }],
+  total: 1,
+  limitBytes: LIMITE,
+};
+/** La région de l'avis, montée avant son texte pour qu'un lecteur d'écran le lise. */
+function avis(view: ReturnType<typeof open>): HTMLElement {
+  const region = view.container.querySelector<HTMLElement>(
+    '[data-slot="pieces-ecartees"]',
+  );
+  if (!region) throw new Error("La région de l'avis n'est pas montée.");
+  expect(region.getAttribute("role")).toBe("status");
+  return region;
+}
+
+test("Escouade (#1838) : the files a topic no longer sends are named above the composer, said once, still there after a reload, and gone when everything is sent again", async () => {
+  const DIT =
+    'This topic has more than 32 MB of attachments: the Bot no longer receives "plan-1.png". To discuss it, attach it again, or start a new topic with only the files you need.';
+  plans = [
+    { kind: "answers", text: "All received." },
+    { kind: "answers", text: "First plan missing.", ecartees: PLAN_1 },
+    { kind: "answers", text: "Still missing.", ecartees: { ...PLAN_1 } },
+  ];
+  const live = open();
+  await send(live, "Here is a plan");
+  await live.findByText("All received.");
+  expect(avis(live).textContent).toBe("");
+
+  await send(live, "And four more");
+  await live.findByText("First plan missing.");
+  await waitFor(() => expect(avis(live).textContent).toBe(DIT));
+
+  // Same situation on the next turn: the region is not touched, so nothing is read out again.
+  const touches: MutationRecord[] = [];
+  const observer = new MutationObserver((records) => touches.push(...records));
+  observer.observe(avis(live), {
+    childList: true,
+    characterData: true,
+    subtree: true,
+  });
+  await send(live, "What does it show?");
+  await live.findByText("Still missing.");
+  await waitFor(() =>
+    expect(live.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
+  );
+  observer.disconnect();
+  expect(touches).toEqual([]);
+  expect(avis(live).textContent).toBe(DIT);
+
+  live.unmount();
+  const back = open();
+  await settled(back, "Still missing.");
+  await waitFor(() => expect(avis(back).textContent).toBe(DIT));
+
+  // While a turn runs, what the last one said still stands; only its end can take it away.
+  plans = [{ kind: "stalls", text: "Everything fits now." }];
+  await send(back, "Carry on");
+  await back.findByText("Everything fits now.");
+  expect(avis(back).textContent).toBe(DIT);
+  const enCours = stalled;
+  if (!enCours) throw new Error("The run is not open.");
+  enCours.finish([
+    { type: "TEXT_MESSAGE_END", messageId: enCours.messageId },
+    {
+      type: "RUN_FINISHED",
+      threadId: enCours.input.threadId,
+      runId: enCours.input.runId,
+    },
+  ]);
+  await waitFor(() => expect(avis(back).textContent).toBe(""));
+});
+
+test("Escouade (#1838) : a message too heavy to send says so in the interface's language, gives its words back, and offers no retry", async () => {
+  // The server's message is the French sentence; the code and its values say it in English here.
+  const DIT =
+    "This message's attachments come to more than 32 MB, the most one request can carry: \"lot-5.png\" doesn't fit. The Bot received nothing. Send your message again with fewer or smaller files, or split them across several messages.";
+  plans = [
+    {
+      kind: "too heavy",
+      message: "Les pièces jointes de ce message dépassent 32 Mo…",
+      params: { name: "lot-5.png", limitBytes: LIMITE },
+    },
+  ];
+  const live = open();
+  await send(live, "Compare these");
+  expect((await live.findByTestId("transcript-stopped")).textContent).toBe(DIT);
+  // Retrying would send the same message, refused again, and empty the box its files came back to.
+  expect(live.queryByRole("button", { name: "Retry" })).toBeNull();
+  await waitFor(() =>
+    expect(live.getByRole("textbox", { name: "Message" }).textContent).toBe(
+      "Compare these",
+    ),
+  );
+});
+
+test("Escouade (#1838) : a replay cut short does not leave an older turn's missing files on screen", async () => {
+  plans = [
+    { kind: "answers", text: "First plan missing.", ecartees: PLAN_1 },
+    { kind: "answers", text: "Everything fits now." },
+  ];
+  const live = open();
+  await send(live, "Here are five plans");
+  await live.findByText("First plan missing.");
+  await waitFor(() => expect(avis(live).textContent).not.toBe(""));
+  const firstRun = recorded.get(channel.threadId)?.length ?? 0;
+  expect(firstRun).toBeGreaterThan(0);
+  await send(live, "Start over");
+  await live.findByText("Everything fits now.");
+  await waitFor(() => expect(avis(live).textContent).toBe(""));
+
+  // The join's deadline comes first: the replay stops between the two turns.
+  live.unmount();
+  replayStallsAfter = firstRun;
+  const back = open();
+  // The stored history is read once the join is over, 1.5 s after it began.
+  await back.findByText("Everything fits now.", undefined, { timeout: 4_000 });
+  await settled(back, "Everything fits now.");
+  expect(avis(back).textContent).toBe("");
 });

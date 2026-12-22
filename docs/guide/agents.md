@@ -668,10 +668,22 @@ ou un schéma, en PNG, JPEG, GIF ou WebP, **8 Mo** au plus. Vous pouvez aussi co
 L'image part au fournisseur du modèle avec votre message, puis de nouveau avec les messages suivants du même sujet :
 c'est ainsi que le collègue IA s'en souvient.
 
-**32 Mo de pièces jointes au plus partent avec chaque demande**, toutes pièces du sujet comprises. Au-delà, les plus
-anciennes ne partent plus, et rien ne vous le signale : pour reparler d'une image ancienne dans un sujet qui en
-contient beaucoup, joignez-la de nouveau. Un seul message qui dépasse 32 Mo est refusé, avec une phrase encore en
-anglais (« Attachment … could not be included … ») : envoyez moins de fichiers à la fois.
+**32 Mo de pièces jointes au plus partent avec chaque demande**, toutes pièces du sujet comprises : images, PDF,
+documents et fichiers texte. Escouade vous dit ce qui ne part pas (#1838) :
+
+- **Le sujet dépasse 32 Mo.** Les messages les plus récents sont servis d'abord, et des pièces plus anciennes ne partent
+  plus. Une phrase au-dessus de la zone de saisie les nomme : « Ce sujet dépasse 32 Mo de pièces jointes : le collègue
+  IA ne reçoit plus « plan-1.png ». … » Au-delà de trois noms, elle compte les autres, plus haut dans le sujet. Elle
+  reste affichée tant qu'une pièce manque, y compris quand vous rouvrez le sujet. Le collègue IA le sait aussi : il a
+  pour consigne de vous le dire plutôt que de répondre sur une pièce qu'il ne voit pas. Pour en reparler, joignez-la de
+  nouveau, ou commencez un nouveau sujet avec les seules pièces utiles. Une pièce jointe de nouveau peut prendre la place
+  d'une autre, plus ancienne, que la phrase nomme alors. « (envoi précédent) » signale qu'une pièce du même nom est
+  partie : c'est le même fichier joint de nouveau, ou un autre, car une capture collée s'appelle toujours `image.png`.
+- **Un seul message dépasse 32 Mo.** Il est refusé, et le collègue IA n'en reçoit rien : « Les pièces jointes de ce
+  message dépassent 32 Mo, le maximum pour une demande : « lot-5.png » ne tient plus. … » Votre texte et vos pièces
+  reviennent dans la zone de saisie : retirez-en, puis envoyez de nouveau. Les pièces du message refusé ne partent pas
+  avec les demandes suivantes et ne comptent pas dans les 32 Mo. Des messages écrits pendant qu'il travaille, trop
+  lourds une fois réunis, restent en attente avec leurs pièces : retirez-en un, puis écrivez de nouveau.
 
 Tous les modèles ne lisent pas une image aussi bien. [Modèles : ce qui est vérifié](modeles.md#choisir-pour-sa-tâche) dit ce
 que l'équipe a essayé, modèle par modèle. Relisez toujours les chiffres et les noms propres sur l'image.

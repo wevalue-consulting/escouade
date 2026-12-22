@@ -851,6 +851,15 @@ const CATALOGUE = {
     en: (p: { limit: number; staged: number }) =>
       `You can attach ${p.limit} files to a message, and ${p.staged} are already waiting to send.`,
   } satisfies Entry<{ limit: number; staged: number }>,
+  // Escouade (#1838) : les pièces du message dépassent à elles seules ce qu'un tour envoie. `name` est
+  // celle qui ne tient plus, vide si elle n'a pas de nom.
+  "attachment.message_too_heavy": {
+    params: { name: "string", limitBytes: "number" },
+    fr: (p: { name: string; limitBytes: number }) =>
+      `Les pièces jointes de ce message dépassent ${mo(p.limitBytes)}, le maximum pour une demande${p.name ? ` : « ${p.name} » ne tient plus` : ""}. Le collègue IA n'a rien reçu. Renvoyez votre message avec moins de pièces ou des fichiers plus légers, ou répartissez-les sur plusieurs messages.`,
+    en: (p: { name: string; limitBytes: number }) =>
+      `This message's attachments come to more than ${megabytes(p.limitBytes)} MB, the most one request can carry${p.name ? `: "${p.name}" doesn't fit` : ""}. The Bot received nothing. Send your message again with fewer or smaller files, or split them across several messages.`,
+  } satisfies Entry<{ name: string; limitBytes: number }>,
   "attachment.held_limit": {
     params: { held: "number" },
     fr: (p: { held: number }) =>

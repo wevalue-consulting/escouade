@@ -2,7 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { MAX_EXTRACTED_CHARACTERS } from "@openbot/shared/attachments";
 import { ATTACHED_FILE } from "../src/approvals/outside-content";
 import {
+  attachmentIdsIn,
   newInlineBudget,
+  piecesEcartees,
   resolveAttachmentParts,
   type StoredAttachment,
 } from "../src/channels/attachment-parts";
@@ -17,6 +19,13 @@ function loadFrom(
 ): (id: string) => Promise<StoredAttachment | null> {
   return async (id: string) => store[id] ?? null;
 }
+
+/**
+ * Escouade (#1838) : ce que le modèle lit à la place d'une pièce que ce tour n'a pas pu porter, le nom
+ * déjà cité. En toutes lettres : c'est ce qui le retient de prétendre la relire.
+ */
+const horsDuTour = (nomCite: string) =>
+  `[La pièce jointe ${nomCite} de ce message n'est pas envoyée avec cette demande : les pièces jointes du sujet dépassent ce qu'une demande peut porter, et les plus anciennes sont écartées. Vous n'en voyez pas le contenu. Si la demande porte sur elle et qu'elle n'a pas été jointe de nouveau depuis, dites-le plutôt que de répondre sur son contenu, et proposez de la joindre de nouveau. Un fichier du même nom, joint plus loin, peut être un autre fichier.]`;
 
 /**
  * Escouade (#381, point 2) : l'enveloppe des contenus non fiables autour du texte d'un fichier texte
@@ -720,9 +729,13 @@ describe("what a stored attachment becomes is decided by its bytes, not by the p
     // The first mention fit and was inlined.
     expect(result[0]).toMatchObject({ source: { type: "data" } });
     // The oversized one is cut...
-    expect(JSON.stringify(result[1])).toContain("not included");
+    expect(JSON.stringify(result[1])).toContain(
+      "n'est pas envoyée avec cette demande",
+    );
     // ...and so is the third, which names a paid id but would cost a second copy of it.
-    expect(JSON.stringify(result[2])).toContain("not included");
+    expect(JSON.stringify(result[2])).toContain(
+      "n'est pas envoyée avec cette demande",
+    );
   });
 });
 
@@ -772,7 +785,7 @@ describe("a run's inlining budget", () => {
      */
     expect(result[0]).toEqual({
       type: "text",
-      text: '[attachment "chart.png" from an earlier message was not included in this turn]',
+      text: horsDuTour('"chart.png"'),
     });
     expect(budget.remaining).toBe(0);
   });
@@ -852,9 +865,12 @@ describe("a run's inlining budget", () => {
 
     // The file, so the person knows which one; the limit, so "too big" is a number; and a way out,
     // because this is their own most recent action and the message is still in front of them.
-    await expect(failure).rejects.toThrow(/"chart\.png" \(id "asked2"\)/);
-    await expect(failure).rejects.toThrow(/more than the 4 bytes/);
-    await expect(failure).rejects.toThrow(/Send fewer files/);
+    // Escouade (#1838) : un code du catalogue, que l'interface dit dans la langue de la personne.
+    await expect(failure).rejects.toMatchObject({
+      name: "PiecesTropLourdes",
+      code: "attachment.message_too_heavy",
+      params: { name: "chart.png", limitBytes: 4 },
+    });
   });
 
   test("a refused message is refused, not quietly turned into a note", async () => {
@@ -901,7 +917,7 @@ describe("a run's inlining budget", () => {
       budget,
     );
 
-    await expect(failure).rejects.toThrow(/"two\.png"/);
+    await expect(failure).rejects.toThrow(/« two\.png »/);
     expect(reads).toEqual(["first"]);
   });
 
@@ -1057,7 +1073,9 @@ describe("a run's inlining budget", () => {
     expect(inlinedBytes).toBe(1024);
     // Every part is still accounted for — the ones past the bound say so rather than vanishing.
     expect(result).toHaveLength(40);
-    expect(JSON.stringify(result[1])).toContain("not included");
+    expect(JSON.stringify(result[1])).toContain(
+      "n'est pas envoyée avec cette demande",
+    );
   });
 });
 
@@ -1093,7 +1111,7 @@ describe("le nom d'une pièce est cité par entreGuillemets dans les refus et le
     );
   });
 
-  test("le refus d'une pièce introuvable, et celui d'une pièce trop lourde pour le tour", async () => {
+  test("le refus d'une pièce introuvable", async () => {
     const introuvable = resolveAttachmentParts(
       [partie("image", "gone21")],
       loadFrom({}),
@@ -1101,22 +1119,10 @@ describe("le nom d'une pièce est cité par entreGuillemets dans les refus et le
     await expect(introuvable).rejects.toThrow(
       `Attachment ${CITE} (id "gone21") could not be loaded`,
     );
-
-    const tropLourde = resolveAttachmentParts(
-      [partie("image", "asked21")],
-      loadFrom({
-        asked21: { mimeType: "image/png", name: "x.png", bytes: huitOctets },
-      }),
-      "fail",
-      newInlineBudget(4),
-    );
-    await expect(tropLourde).rejects.toThrow(
-      `Attachment ${CITE} (id "asked21") could not be included`,
-    );
   });
 
   test("la note d'une pièce laissée hors du tour, et celle d'un type illisible", async () => {
-    const horsDuTour = (await resolveAttachmentParts(
+    const note = (await resolveAttachmentParts(
       [partie("image", "big21")],
       loadFrom({
         big21: { mimeType: "image/png", name: "x.png", bytes: huitOctets },
@@ -1124,9 +1130,9 @@ describe("le nom d'une pièce est cité par entreGuillemets dans les refus et le
       "note",
       newInlineBudget(4),
     )) as Array<Record<string, unknown>>;
-    expect(horsDuTour[0]).toEqual({
+    expect(note[0]).toEqual({
       type: "text",
-      text: `[attachment ${CITE} from an earlier message was not included in this turn]`,
+      text: horsDuTour(CITE),
     });
 
     const illisible = (await resolveAttachmentParts(
@@ -1143,8 +1149,8 @@ describe("le nom d'une pièce est cité par entreGuillemets dans les refus et le
       type: "text",
       text: `[attachment ${CITE} is a application/zip file, which cannot be put in front of the model]`,
     });
-    for (const note of [horsDuTour[0], illisible[0]]) {
-      expect(citationLue(String(note?.text))).toBe(CITE);
+    for (const { text } of [note[0], illisible[0]] as { text: string }[]) {
+      expect(citationLue(text)).toBe(CITE);
     }
   });
 
@@ -1345,5 +1351,294 @@ describe("le texte d'un fichier texte joint arrive dans l'enveloppe des contenus
     const note = `[attachment truncated at ${MAX_EXTRACTED_CHARACTERS} characters]`;
     expect(part.endsWith(`\n</${UNTRUSTED_TAG}>\n\n${note}`)).toBe(true);
     expect(dansLEnveloppe(part)).toBe("d".repeat(MAX_EXTRACTED_CHARACTERS));
+  });
+});
+
+describe("les pièces qu'un tour n'envoie pas, dites à la personne (#1838)", () => {
+  const image = (id: string, filename?: string) => ({
+    type: "image",
+    source: { type: "url", value: `/api/attachments/${id}` },
+    metadata: { attachmentId: id, ...(filename ? { filename } : {}) },
+  });
+  const message = (...content: unknown[]) => ({ role: "user", content });
+
+  /**
+   * Un tour qui porte `place` octets, parcouru comme le fait `inlineAttachments`. Une pièce pèse un
+   * octet, sauf celles de `octets` ; à zéro, elle n'est plus en base.
+   */
+  async function parcourir(
+    messages: { role: string; content: unknown[] }[],
+    place: number,
+    octets: Record<string, number> = {},
+  ) {
+    const pese = (id: string) => octets[id] ?? 1;
+    const budget = newInlineBudget(place);
+    budget.weights = new Map(
+      messages
+        .flatMap(({ content }) => attachmentIdsIn(content))
+        .filter((id) => pese(id) > 0)
+        .map((id) => [id, { mimeType: "image/png", sizeBytes: pese(id) }]),
+    );
+    const lues: string[] = [];
+    const resolus: unknown[] = [];
+    for (const [index, { content }] of [...messages.entries()].reverse())
+      resolus.unshift(
+        await resolveAttachmentParts(
+          content,
+          async (id) => {
+            lues.push(id);
+            if (pese(id) === 0) return null;
+            return {
+              mimeType: "image/png",
+              // Le nom en base diffère de celui du message : il ne doit jamais sortir.
+              name: `base-${id}.png`,
+              bytes: Buffer.alloc(pese(id)),
+            };
+          },
+          index === messages.length - 1 ? "fail" : "note",
+          budget,
+        ),
+      );
+    return { dites: piecesEcartees(messages, budget), lues, resolus };
+  }
+  const tour = async (...args: Parameters<typeof parcourir>) =>
+    (await parcourir(...args)).dites;
+
+  test("rien à dire quand toutes les pièces partent, ni quand le sujet n'en a pas", async () => {
+    expect(
+      await tour([message(image("a", "a.png")), message(image("b"))], 2),
+    ).toBeUndefined();
+    expect(
+      await tour([message({ type: "text", text: "Bonjour" })], 2),
+    ).toBeUndefined();
+  });
+
+  test("les pièces écartées sont nommées dans l'ordre du sujet, sous le nom du message et non celui de la base", async () => {
+    expect(
+      await tour(
+        [
+          message(image("a", "a.png")),
+          message(image("b", "b.png")),
+          message(image("c", "c.png")),
+        ],
+        1,
+      ),
+    ).toEqual({
+      pieces: [
+        { nom: "a.png", nombre: 1 },
+        { nom: "b.png", nombre: 1 },
+      ],
+      total: 2,
+      limitBytes: 1,
+    });
+  });
+
+  test("une pièce trop lourde pour ce qui reste est écartée elle aussi, et toutes celles d'avant avec elle", async () => {
+    expect(
+      await tour(
+        [
+          message(image("a", "a.png")),
+          message(image("lourde", "lourde.png")),
+          message(image("c", "c.png")),
+        ],
+        3,
+        { lourde: 3 },
+      ),
+    ).toEqual({
+      pieces: [
+        { nom: "a.png", nombre: 1 },
+        { nom: "lourde.png", nombre: 1 },
+      ],
+      total: 2,
+      limitBytes: 3,
+    });
+  });
+
+  test("au-delà de trois noms, ceux des dernières pièces écartées, et le compte de toutes", async () => {
+    const noms = ["a", "b", "c", "d", "e", "f"];
+    expect(
+      await tour(
+        noms.map((nom) => message(image(nom, `${nom}.png`))),
+        1,
+      ),
+    ).toEqual({
+      pieces: [
+        { nom: "c.png", nombre: 1 },
+        { nom: "d.png", nombre: 1 },
+        { nom: "e.png", nombre: 1 },
+      ],
+      total: 5,
+      limitBytes: 1,
+    });
+  });
+
+  test("une pièce jointe de nouveau : l'ancien envoi reste dit, comme un envoi précédent", async () => {
+    expect(
+      await tour(
+        [
+          message(image("1", "image.png")),
+          message(image("2", "plan.png")),
+          message(image("3", "image.png")),
+          message(image("4", "image.png")),
+        ],
+        1,
+      ),
+    ).toEqual({
+      pieces: [
+        { nom: "plan.png", nombre: 1 },
+        { nom: "image.png", nombre: 2, precedent: true },
+      ],
+      total: 3,
+      limitBytes: 1,
+    });
+  });
+
+  test("six captures différentes, toutes nommées image.png : les deux premières sont dites et comptées", async () => {
+    expect(
+      await tour(
+        ["1", "2", "3", "4", "5", "6"].map((id) =>
+          message(image(id, "image.png")),
+        ),
+        4,
+      ),
+    ).toEqual({
+      pieces: [{ nom: "image.png", nombre: 2, precedent: true }],
+      total: 2,
+      limitBytes: 4,
+    });
+  });
+
+  test("la même pièce citée par deux messages, servie par l'un, n'est pas dite écartée", async () => {
+    expect(
+      await tour(
+        [message(image("a", "a.png")), message(image("a", "a.png"))],
+        1,
+      ),
+    ).toBeUndefined();
+  });
+
+  test("une pièce sans nom est comptée, sans que son identifiant sorte", async () => {
+    const dites = await tour(
+      [message(image("secret-id")), message(image("b", "b.png"))],
+      1,
+    );
+    expect(dites).toEqual({
+      pieces: [{ nombre: 1 }],
+      total: 1,
+      limitBytes: 1,
+    });
+  });
+
+  /*
+   * Un message refusé parce qu'il pesait trop lourd reste dans le fil, et son poids prenait la place
+   * de pièces plus anciennes. Constaté par la revue de la PR 1840.
+   */
+  const lots = ["l1", "l2", "l3", "l4", "l5"];
+  const jamaisEnvoyee = (nom: string) =>
+    `[La pièce jointe "${nom}" de ce message ne vous a jamais été envoyée : ce message a été refusé ou arrêté avant de vous parvenir. Vous n'en voyez pas le contenu ici. Si la demande porte sur elle et qu'elle n'a pas été jointe de nouveau depuis, dites-le plutôt que de répondre sur son contenu, et proposez de la joindre de nouveau.]`;
+
+  test("un message refusé, puis renvoyé sans la pièce de trop : rien n'est dit écarté, et le plan d'avant part toujours", async () => {
+    const { dites, lues, resolus } = await parcourir(
+      [
+        message(image("plan", "plan.png")),
+        message(...lots.map((id) => image(id, `${id}.png`))),
+        message(...lots.slice(0, 4).map((id) => image(id, `${id}.png`))),
+      ],
+      5,
+      // La personne a retiré la dernière de la zone de saisie : la base ne l'a plus.
+      { l5: 0 },
+    );
+    expect(dites).toBeUndefined();
+    expect(lues).toEqual(["l1", "l2", "l3", "l4", "plan"]);
+    expect(resolus[0]).toMatchObject([{ source: { type: "data" } }]);
+    expect(resolus[1]).toEqual([
+      ...lots.slice(0, 4).map((id) => ({
+        type: "text",
+        text: jamaisEnvoyee(`${id}.png`),
+      })),
+      { type: "text", text: '[attachment "l5.png" is no longer available]' },
+    ]);
+  });
+
+  test("un message refusé dont une pièce a été retirée, sans renvoi : aucune de ses pièces ne part ni ne compte", async () => {
+    const { dites, lues, resolus } = await parcourir(
+      [
+        message(image("plan", "plan.png")),
+        message(image("l1", "l1.png"), image("l2", "l2.png")),
+        message(image("n", "n.png")),
+      ],
+      2,
+      { l2: 0 },
+    );
+    expect(dites).toBeUndefined();
+    expect(lues).toEqual(["n", "plan"]);
+    expect(resolus[1]).toEqual([
+      { type: "text", text: jamaisEnvoyee("l1.png") },
+      { type: "text", text: '[attachment "l2.png" is no longer available]' },
+    ]);
+  });
+
+  test("un identifiant écrit en majuscules trouve son poids : la pièce est bien partie", async () => {
+    const id = "0B6F5A9E-6C0B-4C1B-9E57-1F5F2C1D7A10";
+    const budget = newInlineBudget(10);
+    budget.weights = new Map([
+      [id.toLowerCase(), { mimeType: "image/png", sizeBytes: 1 }],
+    ]);
+    expect(
+      await resolveAttachmentParts(
+        [image(id, "a.png")],
+        async () => ({
+          mimeType: "image/png",
+          name: "a.png",
+          bytes: Buffer.alloc(1),
+        }),
+        "note",
+        budget,
+      ),
+    ).toMatchObject([{ source: { type: "data" } }]);
+  });
+
+  test("un message refusé laissé tel quel pèse plus que la limite à lui seul : ses pièces ne comptent pas", async () => {
+    const { dites, lues, resolus } = await parcourir(
+      [
+        message(image("plan", "plan.png")),
+        message(...lots.map((id) => image(id, `${id}.png`))),
+        message(image("n1", "n1.png"), image("n2", "n2.png")),
+      ],
+      4,
+    );
+    expect(dites).toBeUndefined();
+    expect(lues).toEqual(["n1", "n2", "plan"]);
+    expect(resolus[1]).toEqual(
+      lots.map((id) => ({ type: "text", text: jamaisEnvoyee(`${id}.png`) })),
+    );
+  });
+
+  test("un message qui pèse juste la limite est bien parti : celle qui ne tient plus est dite écartée", async () => {
+    expect(
+      await tour(
+        [
+          message(image("a", "a.png"), image("b", "b.png")),
+          message(image("c", "c.png")),
+        ],
+        2,
+      ),
+    ).toEqual({
+      pieces: [{ nom: "b.png", nombre: 1 }],
+      total: 1,
+      limitBytes: 2,
+    });
+  });
+
+  test("une pièce qui n'est plus en base n'est pas une pièce écartée : elle a sa propre note", async () => {
+    const messages = [message(image("disparue", "a.png")), message(image("b"))];
+    const budget = newInlineBudget(10);
+    await resolveAttachmentParts(
+      messages[0]?.content,
+      async () => null,
+      "note",
+      budget,
+    );
+    expect(piecesEcartees(messages, budget)).toBeUndefined();
   });
 });

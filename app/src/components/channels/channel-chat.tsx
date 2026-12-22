@@ -94,6 +94,10 @@ import { chatLabels } from "@/lib/copilot/chat-labels";
 import { ConversationProvider } from "@/lib/copilot/conversation";
 import { afterMs, joinWithin } from "@/lib/copilot/join-thread";
 import {
+  avisPiecesEcartees,
+  usePiecesEcartees,
+} from "@/lib/copilot/pieces-ecartees";
+import {
   NO_KNOWN_READS,
   repairUnansweredToolCalls,
   unansweredToolCalls,
@@ -109,6 +113,7 @@ import {
 import { releaseServerOwnedInterrupts } from "@/lib/copilot/server-owned-interrupts";
 import {
   followLastRun,
+  retryMayHelp,
   runErrorReason,
   stoppedReason,
 } from "@/lib/copilot/stopped-turn";
@@ -778,6 +783,12 @@ export function ChannelChat({
     if (isReady) openReadyGate.current();
   }, [isReady]);
 
+  /*
+   * Escouade (#1838) : les pièces jointes que le dernier tour n'a pas envoyées au collègue IA. Avant la
+   * jonction ci-dessous, qui rejoue les tours gardés aux abonnés que l'agent a déjà.
+   */
+  const [ecartees, oublierEcartees] = usePiecesEcartees(agent);
+
   // Join the gateway socket, restore durable history, then release the first-message gate.
   useEffect(() => {
     if (!isReady) return;
@@ -822,6 +833,9 @@ export function ChannelChat({
         openJoined.current();
         setJoinCarries(false);
       }
+      // Escouade (#1838) : un rejeu coupé au délai a pu s'arrêter avant le dernier tour. Mieux vaut ne
+      // rien dire jusqu'au prochain que de nommer une pièce repartie depuis.
+      if (joined !== "connected" && current) oublierEcartees();
       /*
        * The last run failed, so say so again, as the turn did when it failed. Only from a replay
        * that finished: one ended at the deadline may stop short of the run that answered. Not over
@@ -881,6 +895,7 @@ export function ChannelChat({
     channel.id,
     channel.threadId,
     runtimeAgentId,
+    oublierEcartees,
   ]);
 
   /*
@@ -1740,7 +1755,11 @@ export function ChannelChat({
         // referait ce que le collègue IA a fait. `deliver` remet ses étapes à l'écran.
         const redo = refusedAsRedo(event);
         if (redo) redoRefused.current = true;
-        fail(runErrorReason(event, refusalPlace.current), true, !redo);
+        fail(
+          runErrorReason(event, refusalPlace.current),
+          true,
+          !redo && retryMayHelp(event),
+        );
       },
       onRunFailed: ({ error }) => {
         /*
@@ -2389,6 +2408,18 @@ export function ChannelChat({
                       {historyNotice}
                     </p>
                   ) : null}
+                  {/*
+                   * Escouade (#1838) : la région est là avant son texte, sinon un lecteur d'écran ne
+                   * le lit pas toujours (voir `offline-notice.tsx`). Pas pendant la jonction, qui
+                   * passe par l'avis de chaque tour rejoué.
+                   */}
+                  <div data-slot="pieces-ecartees" role="status">
+                    {ecartees && writable && !restoring ? (
+                      <p className="pb-2 text-sm text-muted-foreground wrap-anywhere">
+                        {avisPiecesEcartees(ecartees, refusalPlace.current)}
+                      </p>
+                    ) : null}
+                  </div>
                   {closedAnswer ? (
                     <p className="pb-2 text-sm text-destructive" role="alert">
                       {closedAnswer}

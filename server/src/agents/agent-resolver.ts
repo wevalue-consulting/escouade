@@ -200,7 +200,10 @@ export function createActorAgentResolver(
       context?.subagent && loadAttachment?.firstTranscript
         ? Object.assign(
             (id: string, threadId: string) => loadAttachment(id, threadId),
-            { reader: loadAttachment.reader },
+            {
+              reader: loadAttachment.reader,
+              weights: loadAttachment.weights,
+            },
           )
         : loadAttachment;
     return resolveRuntimeAgents(

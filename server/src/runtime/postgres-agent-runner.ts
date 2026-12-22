@@ -13,6 +13,7 @@ import {
   withdrawnBeforeRunning,
 } from "@openbot/shared/approval-outcomes";
 import { personError } from "@openbot/shared/person-messages";
+import { MESSAGE_TROP_LOURD } from "@openbot/shared/pieces-ecartees";
 import { signalRunnerStop } from "@openbot/toolkit/run-stop";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { map, of } from "rxjs";
@@ -180,6 +181,26 @@ function hookEvictions(store: Store) {
 }
 
 /**
+ * Escouade (#1838) : vrai pour un message trop lourd, refusé avant le début de son tour par un RUN_ERROR
+ * seul (`lanceAvecLesPieces`, `toolkit/src/copilotkit/pieces-ecartees.ts`).
+ *
+ * Le runtime ne garde rien d'un tour qui lève avant son premier évènement, mais garde un tour dont le
+ * refus EST un évènement, message compris. Le message entrerait alors dans le fil sans que personne ne
+ * l'ait lu, et la file des messages en attente, qui l'y trouverait, l'effacerait avec ses pièces au lieu
+ * de les rendre (`afterFailure`, `channels/file-d-attente.ts`).
+ */
+function refusedBeforeStart(events: HistoricRun["events"]): boolean {
+  return (
+    !events.some((event) => event.type === EventType.RUN_STARTED) &&
+    events.some(
+      (event) =>
+        event.type === EventType.RUN_ERROR &&
+        (event as { code?: unknown }).code === MESSAGE_TROP_LOURD,
+    )
+  );
+}
+
+/**
  * Accroche l'écriture au store global, une seule fois par processus. L'original est appelé
  * d'abord : un run que le store refuse (thread évincé ou repris par un autre propriétaire) ne
  * doit jamais être écrit.
@@ -195,6 +216,7 @@ function hookStore(store: Store) {
     writer: EventStore,
     run: HistoricRun,
   ) => {
+    if (refusedBeforeStart(run.events)) return;
     const pending = noticesDuringRun.get(writer);
     if (pending) {
       // Le tour finissant pouvait ignorer les avis arrivés depuis son départ. Ses derniers
