@@ -19,6 +19,7 @@ import {
   GRIST_UPDATE_TOOL,
 } from "@openbot/shared/grist-update";
 import { answeredBy } from "@openbot/shared/handoff-markers";
+import { isMinutesMessage } from "@openbot/shared/meeting-minutes";
 import type { ReactionDuCollegue } from "@openbot/shared/reactions";
 import {
   OUTILS_DONNEES_OUVERTES_PREFIXE,
@@ -1079,6 +1080,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
   commandLabels = "",
   copyText,
   transcription,
+  premierCompteRendu = false,
   lastAnswer = false,
   onRetry,
   role,
@@ -1099,6 +1101,8 @@ const TranscriptMessage = memo(function TranscriptMessage({
    */
   copyText?: string | undefined;
   transcription?: readonly PieceAComparer[] | undefined;
+  /** Escouade (#1833) : la réponse au bouton « Préparer le compte rendu », en tête du sujet. */
+  premierCompteRendu?: boolean;
   /** Escouade (#529) : la dernière réponse du fil, dont les actions restent visibles. */
   lastAnswer?: boolean;
   /** Escouade (#529) : « Réessayer » sous cette réponse. Stable : la ligne reste mémoïsée. */
@@ -1287,6 +1291,16 @@ const TranscriptMessage = memo(function TranscriptMessage({
               />
             ) : null}
           </Bubble>
+          {finished && transcription && premierCompteRendu && (
+            // #1833. Écrite par l'application, hors de la réponse : ni « Copier » ni une sélection à la
+            // souris ne l'emportent. Un lecteur d'écran la lit avec la réponse, dans le journal du fil.
+            <p className="select-none pt-2 text-sm text-muted-foreground">
+              {t(
+                "Avant d'envoyer, vérifiez qui peut recevoir ce compte rendu. Si « Points à confirmer » évoque une personne de plus, cherchez « compte rendu » dans la transcription : la réunion a peut-être déjà dit non.",
+                "Before sending, check who may receive these minutes. If “Open questions” brings up someone else, search for “minutes” in the transcript: the meeting may have already said no.",
+              )}
+            </p>
+          )}
           {finished && transcription && (
             <div className="flex flex-wrap items-center gap-1">
               {transcription.length > 1 && (
@@ -1802,6 +1816,28 @@ function piecesDuFil(
     }
   }
   return { reponses, avant };
+}
+
+/**
+ * #1833. Où finit le premier compte rendu du sujet : l'index de la première ligne qui n'est plus à lui,
+ * 0 sans lui. Le message qui ouvre le sujet doit être celui du bouton « Préparer le compte rendu », par
+ * la règle que le serveur suit pour rédiger ce brouillon (`isMinutesMessage`).
+ */
+function finDuPremierCompteRendu(
+  items: readonly TranscriptItem[],
+  messages: ChatTranscriptProps["messages"],
+  mention: string | undefined,
+): number {
+  const premier = messages.find((message) => message?.role !== "system");
+  if (premier?.role !== "user" || !isMinutesMessage(premier.content, mention))
+    return 0;
+  const suite = items.findIndex(
+    (item) =>
+      (item.kind === "attachments" ||
+        (item.kind === "text" && item.role === "user")) &&
+      turnOf(item) !== premier.id,
+  );
+  return suite === -1 ? items.length : suite;
 }
 
 // La pièce et sa légende appartiennent à la même demande. Ne jamais reporter
@@ -3506,6 +3542,11 @@ export function ChatTranscript({
   }
   const docs = useLecturesDocs(restoring ? undefined : threadId, appelsDocs);
   const transcriptions = useTranscriptions(items, pagesFrom, docs);
+  const finPremierCompteRendu = finDuPremierCompteRendu(
+    items,
+    messages,
+    speaker?.mention ?? speaker?.name,
+  );
 
   /*
    * Escouade (#509, spec 15 §6) : au-dessus du sujet en cours, une fois toutes ses lignes dessinées,
@@ -3878,6 +3919,7 @@ export function ChatTranscript({
           commandLabels={commandLabels}
           copyText={answers.get(item.id)}
           transcription={transcriptions.reponses.get(item.id)}
+          premierCompteRendu={index < finPremierCompteRendu}
           lastAnswer={index === lastBotWords && index >= turnStart}
           onRetry={
             retryUnderAnswer && index === lastBotWords && index >= turnStart

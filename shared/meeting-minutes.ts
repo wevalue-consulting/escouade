@@ -37,3 +37,46 @@ export function isMinutesRequest(text: string): boolean {
     PREVIOUS_MINUTES_REQUESTS.includes(text)
   );
 }
+
+/**
+ * #1554. La demande du bouton, seule ou après la mention du collègue IA du sujet : sur l'accueil,
+ * `@Nom` choisit le destinataire de la pièce, le bouton ajoute sa demande après, et le navigateur
+ * aplatit la mention dans le texte. Une autre mention, ou d'autres mots, ne sont pas la demande.
+ */
+function demandeDuBouton(text: string, agentName: string | undefined) {
+  const mention = agentName ? `@${agentName} ` : undefined;
+  return isMinutesRequest(
+    mention && text.startsWith(mention) ? text.slice(mention.length) : text,
+  );
+}
+
+/**
+ * #1303, #1833. Le message du bouton : sa demande, puis une seule pièce. Une seule règle pour le
+ * serveur, qui rédige alors le premier brouillon sans application, et pour l'écran, qui dit sous ce
+ * brouillon de vérifier qui peut le recevoir. L'appelant sait si ce message ouvre le sujet, et si la
+ * pièce est une transcription.
+ */
+export function isMinutesMessage(
+  content: unknown,
+  /** #1554. Le nom du collègue IA qui répond, tel que sa mention l'écrit. */
+  agentName?: string,
+): boolean {
+  if (!Array.isArray(content) || content.length !== 2) return false;
+  const [request, file]: unknown[] = content;
+  return (
+    typeof request === "object" &&
+    request !== null &&
+    "type" in request &&
+    request.type === "text" &&
+    // Une source peut remplacer même une partie texte lors de la lecture des pièces.
+    !("source" in request) &&
+    "text" in request &&
+    typeof request.text === "string" &&
+    // #1292. Un onglet d'avant la mise à jour garde l'ancienne demande.
+    demandeDuBouton(request.text, agentName) &&
+    typeof file === "object" &&
+    file !== null &&
+    "type" in file &&
+    file.type === "document"
+  );
+}
