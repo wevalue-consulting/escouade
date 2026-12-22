@@ -9,13 +9,17 @@
  * See `./migration-reach` for what is being checked and why the answer is a refusal rather than a
  * repair.
  */
+import { DrizzleQueryError } from "drizzle-orm";
+import { readMigrationFiles } from "drizzle-orm/migrator";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
-import type { Sql, TransactionSql } from "postgres";
+import postgres, { type Sql, type TransactionSql } from "postgres";
 import {
   type AppliedMigration,
+  type FolderMigration,
   type MigrationsJournal,
   migrationsOutOfReach,
+  migratorHighWaterMark,
   outOfReachRefusal,
   readMigrationFolder,
 } from "./migration-reach";
@@ -81,6 +85,61 @@ export class MigrationsOutOfReachError extends Error {
 }
 
 /**
+ * Escouade (#1830) : PostgreSQL a refusé un droit (`42501`) une fois la connexion ouverte.
+ *
+ * Le message ne porte que des noms de migrations et le SQLSTATE. Le texte du pilote peut citer une
+ * requête ou un compte : il n'est ni repris, ni attaché en `cause`.
+ */
+export class MigrationDeniedError extends Error {
+  constructor(migrations: readonly string[], journal: MigrationsJournal) {
+    const refus =
+      migrations.length === 0
+        ? `l'accès au journal des migrations (${journal.migrationsSchema}.${journal.migrationsTable})`
+        : migrations.length === 1
+          ? `la migration ${migrations[0]}`
+          : `l'une de ces migrations : ${migrations.join(", ")}`;
+    super(
+      `La connexion marche, mais PostgreSQL refuse au compte de DATABASE_URL, faute de droits (42501), ${refus}. Rien n'a été appliqué : la base est restée comme avant ce lancement. Que faire : docs/guide/rssi.md, « Une migration refusée faute de droits ».`,
+    );
+    this.name = "MigrationDeniedError";
+  }
+}
+
+/** `insufficient_privilege`, que PostgreSQL rend aussi à la connexion, sans droit `CONNECT`. */
+const INSUFFICIENT_PRIVILEGE = "42501";
+
+function sqlState(failure: unknown): string | undefined {
+  const cause = failure instanceof DrizzleQueryError ? failure.cause : failure;
+  return cause instanceof postgres.PostgresError ? cause.code : undefined;
+}
+
+/**
+ * Les migrations en attente qui contiennent l'instruction refusée : une seule, d'ordinaire.
+ *
+ * Le migrateur ne dit pas où il en était, mais son erreur porte l'instruction, telle que
+ * `readMigrationFiles` l'a découpée. Deux migrations peuvent porter la même : les deux sont rendues,
+ * plutôt qu'une au hasard. Aucune : le refus porte sur le journal, pas sur une migration.
+ */
+function migrationsRefused(
+  failure: unknown,
+  migrationsFolder: string,
+  folder: readonly FolderMigration[],
+  applied: readonly AppliedMigration[],
+): string[] {
+  if (!(failure instanceof DrizzleQueryError)) return [];
+  const mark = migratorHighWaterMark(applied);
+  // Lu dans le même journal que `folder`, donc dans le même ordre.
+  const files = readMigrationFiles({ migrationsFolder });
+  return folder
+    .filter(
+      (migration, index) =>
+        (mark === undefined || migration.when > mark) &&
+        files[index]?.sql.includes(failure.query),
+    )
+    .map((migration) => migration.tag);
+}
+
+/**
  * One lock per database for every run of this function, whatever journal it carries.
  *
  * A constant rather than anything derived from the folder: the runs that must not overlap are
@@ -121,18 +180,28 @@ export async function applyMigrations(
   await client.begin(async (tx) => {
     await tx`select pg_advisory_xact_lock(hashtextextended(${MIGRATION_LOCK}, 0))`;
 
-    const applied = await appliedMigrations(tx, journal);
-    const outOfReach = migrationsOutOfReach(folder, applied);
-    if (outOfReach.length > 0) {
-      throw new MigrationsOutOfReachError(
-        outOfReachRefusal(outOfReach, folder, applied, journal),
+    // Escouade (#1830) : à partir d'ici la connexion marche, et un refus de droits se dit comme tel.
+    let applied: AppliedMigration[] = [];
+    try {
+      applied = await appliedMigrations(tx, journal);
+      const outOfReach = migrationsOutOfReach(folder, applied);
+      if (outOfReach.length > 0) {
+        throw new MigrationsOutOfReachError(
+          outOfReachRefusal(outOfReach, folder, applied, journal),
+        );
+      }
+
+      await migrate(drizzle(withinTransaction(client, tx)), {
+        migrationsFolder,
+        ...journal,
+      });
+    } catch (failure) {
+      if (sqlState(failure) !== INSUFFICIENT_PRIVILEGE) throw failure;
+      throw new MigrationDeniedError(
+        migrationsRefused(failure, migrationsFolder, folder, applied),
+        journal,
       );
     }
-
-    await migrate(drizzle(withinTransaction(client, tx)), {
-      migrationsFolder,
-      ...journal,
-    });
   });
 }
 

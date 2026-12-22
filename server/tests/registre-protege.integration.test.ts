@@ -4,6 +4,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import {
   chmod,
+  cp,
   mkdtemp,
   readFile,
   rm,
@@ -20,7 +21,10 @@ import {
   createAuditStore,
 } from "../src/audit";
 import { sweepAuditTrail } from "../src/audit-retention";
-import { applyMigrations } from "../src/db/apply-migrations";
+import {
+  applyMigrations,
+  MigrationDeniedError,
+} from "../src/db/apply-migrations";
 import { createDatabase } from "../src/db/client";
 import { lireProtectionDuRegistre } from "../src/registre-protection";
 import { throwawayDatabases } from "./support/bases-jetables";
@@ -170,6 +174,94 @@ async function proteger(
       }),
     )
     .simple();
+}
+
+/**
+ * La marche du guide (docs/guide/rssi.md, « Une migration refusée faute de droits », #1830) : les
+ * migrations d'Escouade et une de plus, qui touche au registre et crée une table. Refusée au compte
+ * de l'application, elle passe sous `administration`, puis les deux scripts rendent à l'application
+ * ce que ce compte vient de créer, et remettent la protection.
+ */
+async function passerUneMigrationRefusee(
+  site: Awaited<ReturnType<typeof instance>>,
+  administration: { client: postgres.Sql; compte: string },
+  jours: string,
+) {
+  const dossier = await mkdtemp(join(tmpdir(), "registre1830-"));
+  const application = postgres(site.urlDuCompte, {
+    max: 1,
+    onnotice: () => {},
+  });
+  try {
+    await cp(MIGRATIONS, dossier, { recursive: true });
+    const chemin = join(dossier, "meta", "_journal.json");
+    const journal = JSON.parse(await readFile(chemin, "utf8")) as {
+      entries: { idx: number; when: number; tag: string }[];
+    };
+    const derniere = journal.entries.at(-1);
+    if (!derniere) throw new Error("journal des migrations vide");
+    journal.entries.push({
+      ...derniere,
+      idx: derniere.idx + 1,
+      when: derniere.when + 1,
+      tag: "9999_touche_au_registre",
+    });
+    await writeFile(chemin, JSON.stringify(journal));
+    await writeFile(
+      join(dossier, "9999_touche_au_registre.sql"),
+      `CREATE TABLE "essai_1830" ("id" text PRIMARY KEY);--> statement-breakpoint
+CREATE INDEX "essai_1830_registre" ON "audit_events" ("target_id");--> statement-breakpoint
+DROP INDEX "essai_1830_registre";`,
+    );
+
+    const echec = await applyMigrations(application, dossier).then(
+      () => undefined,
+      (failure: unknown) => failure,
+    );
+    expect(echec).toBeInstanceOf(MigrationDeniedError);
+    expect((echec as Error).message).toContain(
+      "la migration 9999_touche_au_registre.",
+    );
+    expect(
+      (await application`select to_regclass('public.essai_1830') as nom`)[0],
+    ).toEqual({ nom: null });
+
+    await applyMigrations(administration.client, dossier);
+    // Passée sous un autre compte, sa table n'est pas à l'application : d'où les deux scripts.
+    expect(await refus(application, "select * from essai_1830")).toContain(
+      "permission denied",
+    );
+    await administration.client
+      .unsafe(
+        await script("compte-application.sql", {
+          compte_application: site.compte,
+          ancien_compte: administration.compte,
+        }),
+      )
+      .simple();
+    await administration.client
+      .unsafe(
+        await script("proteger.sql", {
+          compte_application: site.compte,
+          proprietaire_registre: site.proprietaire,
+          conservation_jours: jours,
+        }),
+      )
+      .simple();
+
+    await application`insert into essai_1830 (id) values ('écrite')`;
+    expect(await refus(application, "delete from audit_events")).toContain(
+      "permission denied",
+    );
+    expect([
+      ...(await application`select jours from registre_conservation`),
+    ]).toEqual([{ jours: Number(jours) }]);
+    // La mise à jour suivante repasse sous le compte de l'application.
+    await applyMigrations(application, dossier);
+  } finally {
+    await application.end({ timeout: 5 });
+    await rm(dossier, { recursive: true });
+  }
 }
 
 async function ligne(
@@ -1241,6 +1333,16 @@ describe("le registre protégé, sous le compte de l'application", () => {
   });
 });
 
+test("une migration refusée au compte de l'application passe sous le superutilisateur, puis les deux scripts lui rendent ses tables (#1830)", async () => {
+  await using site = await instance();
+  await proteger(site, "30");
+  await passerUneMigrationRefusee(
+    site,
+    { client: site.superutilisateur, compte: site.ancienCompte },
+    "30",
+  );
+});
+
 describe("sur une base gérée, sous le compte d'administration de l'hébergeur", () => {
   test("le compte d'administration, qui n'est pas superutilisateur, sépare le compte de l'application et protège le registre", async () => {
     await using site = await instance();
@@ -1312,6 +1414,11 @@ describe("sur une base gérée, sous le compte d'administration de l'hébergeur"
           }),
         )
         .simple();
+      await passerUneMigrationRefusee(
+        site,
+        { client: sousAdmin, compte: administrateur },
+        "90",
+      );
     } finally {
       await sousAdmin.end({ timeout: 5 });
     }

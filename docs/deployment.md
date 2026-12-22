@@ -76,8 +76,8 @@ non vide. Sans volume, un redéploiement emporte le registre d'audit.
 
 Avec une base gérée, définir `DATABASE_URL` et laisser `EMBEDDED_POSTGRES` désactivé. L'extension
 `vector` doit être disponible. Sur une installation neuve, le rôle de `DATABASE_URL` doit être celui
-qui la crée : ne pas l'activer à l'avance en administrateur, sinon les migrations échouent (`must be
-owner of extension vector`, quand `0010` la retire).
+qui la crée : ne pas l'activer à l'avance en administrateur, sinon les migrations sont refusées faute
+de droits (`42501`), quand `0010` la retire.
 
 Pour vérifier le certificat de PostgreSQL avec une autorité privée, ajouter
 `?sslmode=verify-full&sslrootcert=/certificats/racine.pem` à `DATABASE_URL`. Si l’adresse contient
@@ -104,7 +104,7 @@ reçoivent leur vecteur après le démarrage, en tâche de fond ([guide de l'adm
 **`CREATE EXTENSION` demande un superutilisateur.** Comme `0000_schema.sql`, `0105` crée l'extension
 si elle manque, et `vector` n'est pas « trusted » : il faut un superutilisateur, ou le rôle
 équivalent d'une base gérée. Sur une instance déjà passée par `0010`, si le rôle de `DATABASE_URL`
-ne l'est pas, la migration échoue (`permission denied to create extension "vector"`) et rien n'est
+ne l'est pas, la migration est refusée faute de droits (`42501`), le message la nomme, et rien n'est
 appliqué. Un administrateur crée alors l'extension dans la base avant la mise à jour
 (`CREATE EXTENSION vector;`), et la migration passe : l'extension existe déjà. L'image
 `pgvector/pgvector` donne à `POSTGRES_USER` le rôle de superutilisateur : rien à faire.
@@ -322,6 +322,11 @@ citée et l'enregistrer :
 insert into drizzle.__drizzle_migrations (hash, created_at)
 values ('<sha256 de server/drizzle/<tag>.sql>', <valeur "when" de meta/_journal.json>);
 ```
+
+**Si la migration est refusée faute de droits (`42501`)**, la connexion marche, mais le compte de
+`DATABASE_URL` ne possède pas ce que la migration change : le registre protégé, ou une extension.
+Rien n'a été appliqué. La marche à suivre est dans le guide,
+[Une migration refusée faute de droits](guide/rssi.md#une-migration-refusée-faute-de-droits).
 
 **Avant un retour de version**, [contrôlez la file des messages à l’arrêt](repli-messages.md).
 Une ancienne version peut renvoyer une réponse déjà reçue ou ignorer une confirmation requise,

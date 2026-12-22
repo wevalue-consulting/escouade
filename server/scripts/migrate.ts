@@ -23,6 +23,7 @@ import { join } from "node:path";
 import postgres, { type Sql } from "postgres";
 import {
   applyMigrations,
+  MigrationDeniedError,
   MigrationsOutOfReachError,
 } from "../src/db/apply-migrations";
 import { addressOf } from "../src/db/client";
@@ -130,7 +131,8 @@ if (import.meta.main) {
     // Conserver le diagnostic du journal. Les erreurs brutes du pilote et
     // du parseur d'URL peuvent exposer les identifiants ou le certificat.
     console.error(
-      failure instanceof MigrationsOutOfReachError
+      failure instanceof MigrationsOutOfReachError ||
+        failure instanceof MigrationDeniedError
         ? failure.message
         : "Migration impossible. Vérifiez DATABASE_URL, le nom du serveur, le certificat TLS et les droits du rôle PostgreSQL.",
     );
