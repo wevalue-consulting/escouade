@@ -162,6 +162,8 @@ export type PasswordStore = {
   /**
    * Move a request on, only from one of `from`. Returns null when it was not in one of them, which is
    * how two submits racing each other end with exactly one sign-in.
+   *
+   * Escouade (#1856) : `suite` s'écrit sur la même transaction, seulement si la demande a changé.
    */
   transition(
     ownerUserId: string,
@@ -179,6 +181,7 @@ export type PasswordStore = {
         | "grantId"
       >
     >,
+    suite?: Inscription<SignInRequestRecord>,
   ): Promise<SignInRequestRecord | null>;
   logins(ownerUserId: string, origin?: string): Promise<SavedLoginRecord[]>;
   login(ownerUserId: string, id: string): Promise<SavedLoginRecord | null>;

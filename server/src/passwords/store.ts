@@ -139,19 +139,27 @@ export function createPasswordStore(database: Database): PasswordStore {
         .limit(limit);
       return rows.map(requestRow);
     },
-    async transition(ownerUserId, id, from, to) {
-      const [row] = await database
-        .update(signInRequests)
-        .set(to)
-        .where(
-          and(
-            eq(signInRequests.ownerUserId, ownerUserId),
-            eq(signInRequests.id, id),
-            inArray(signInRequests.status, [...from]),
-          ),
-        )
-        .returning();
-      return row ? requestRow(row) : null;
+    async transition(ownerUserId, id, from, to, suite) {
+      const changer = async (connexion: Pick<Database, "update">) => {
+        const [row] = await connexion
+          .update(signInRequests)
+          .set(to)
+          .where(
+            and(
+              eq(signInRequests.ownerUserId, ownerUserId),
+              eq(signInRequests.id, id),
+              inArray(signInRequests.status, [...from]),
+            ),
+          )
+          .returning();
+        return row ? requestRow(row) : null;
+      };
+      if (!suite) return changer(database);
+      return database.transaction(async (transaction) => {
+        const record = await changer(transaction);
+        if (record) await suite(transaction, record);
+        return record;
+      });
     },
     async logins(ownerUserId, origin) {
       return database
@@ -502,11 +510,12 @@ export function createMemoryPasswordStore(): PasswordStore & {
         .slice(0, limit)
         .map((row) => ({ ...row }));
     },
-    async transition(ownerUserId, id, from, to) {
+    async transition(ownerUserId, id, from, to, suite) {
       const row = requests.get(id);
       if (!row || row.ownerUserId !== ownerUserId || !from.includes(row.status))
         return null;
       Object.assign(row, to);
+      await suite?.(SANS_TRANSACTION, { ...row });
       return { ...row };
     },
     async logins(ownerUserId, origin) {

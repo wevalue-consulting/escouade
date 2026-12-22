@@ -109,6 +109,16 @@ export function reponseNonRepriseParce(ecart: Ecart): string {
 }
 
 /**
+ * Escouade (#1856) : la raison d'un travail que rien ne reprend après une connexion à un site. Sur la
+ * ligne de file, et sur le passage de routine ou le run d'objectif qui attendait la connexion.
+ */
+export function connexionNonRepriseParce(ecart: Ecart): string {
+  return ecart === "person_removed"
+    ? "The access of the person asked to sign in was removed, so the work was not picked up."
+    : "The person asked to sign in has no role on this deployment any more, so the work was not picked up.";
+}
+
+/**
  * Escouade (#663) : la raison d'une réponse que la vérification n'a pas pu lire. Rendue sans essai
  * compté : la boucle la reprend plus tard, et relit.
  */

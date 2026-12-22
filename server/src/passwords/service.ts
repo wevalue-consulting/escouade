@@ -1,7 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { Message } from "@ag-ui/client";
 import { hasOutsideContentBesidesPagesOf } from "../approvals/outside-content";
-import type { AuditEventInput, AuditInitiator, AuditStore } from "../audit";
+import type {
+  AuditEventInput,
+  AuditInitiator,
+  AuditStore,
+  AuditTransaction,
+} from "../audit";
 import type { ActionActor, ComputerGateway } from "../computer/gateway";
 import type { SignInCodeResult, SignInFillResult } from "../computer/schema";
 import {
@@ -129,8 +134,17 @@ export type SignInServiceDependencies = {
      */
     botNames?: (botIds: readonly string[]) => Promise<Map<string, string>>;
   };
-  /** A request reached a final state. Resumes an unattended turn that was waiting on it. */
-  onResolved?: (request: SignInRequestRecord) => Promise<void>;
+  /**
+   * A request reached a final state, and an unattended turn may be waiting on it.
+   *
+   * Escouade (#1856) : écrit sur la transaction qui clôt la demande, pour que la reprise due ne se
+   * perde pas (`resume-sweep.ts`). Une erreur défait la clôture. Aucun tour ne tourne ici : la
+   * personne attend la réponse.
+   */
+  onResolved?: (
+    request: SignInRequestRecord,
+    transaction: AuditTransaction,
+  ) => Promise<void>;
   /** How long a request stays open. */
   ttlMs?: number;
   /**
@@ -351,6 +365,11 @@ export function createSignInService(deps: SignInServiceDependencies) {
     );
   }
 
+  const { onResolved } = deps;
+  /** Escouade (#1856) : la reprise du tour qui attendait, sur la transaction qui clôt sa demande. */
+  const suite: Inscription<SignInRequestRecord> | undefined =
+    onResolved && ((transaction, request) => onResolved(request, transaction));
+
   /**
    * Escouade (#909, septième lot) : la ligne d'un changement qui ouvre (une demande de connexion, un
    * identifiant enregistré, un accord), écrite en dernier sur la transaction de son magasin. Un
@@ -393,39 +412,28 @@ export function createSignInService(deps: SignInServiceDependencies) {
       return (await store.request(owner, id)) ?? request;
     }
     if (OPEN.includes(request.status) && request.expiresAt <= new Date()) {
-      const expired = await store.transition(owner, id, OPEN, {
-        status: "expired",
-        outcome:
-          request.status === "code_required"
-            ? `Nobody entered the verification code for ${request.origin} before the request expired. Do not ask for the login or the code another way.`
-            : `Nobody signed in to ${request.origin} before the request expired. Do not ask for the login another way.`,
-        resolvedAt: new Date(),
-      });
+      const expired = await store.transition(
+        owner,
+        id,
+        OPEN,
+        {
+          status: "expired",
+          outcome:
+            request.status === "code_required"
+              ? `Nobody entered the verification code for ${request.origin} before the request expired. Do not ask for the login or the code another way.`
+              : `Nobody signed in to ${request.origin} before the request expired. Do not ask for the login another way.`,
+          resolvedAt: new Date(),
+        },
+        suite,
+      );
       forgetUsername(id);
       if (expired) {
         if (closed) closed.here = true;
-        await resolved(expired);
         return expired;
       }
       return (await store.request(owner, id)) ?? request;
     }
     return request;
-  }
-
-  async function resolved(request: SignInRequestRecord) {
-    if (!deps.onResolved) return;
-    try {
-      await deps.onResolved(request);
-    } catch (error) {
-      // The outcome is recorded either way; a turn that could not be resumed is reported, not hidden.
-      console.error(
-        JSON.stringify({
-          type: "sign-in-resume-failed",
-          request: request.id,
-          error: error instanceof Error ? error.message : String(error),
-        }),
-      );
-    }
   }
 
   async function view(
@@ -851,12 +859,18 @@ export function createSignInService(deps: SignInServiceDependencies) {
     }
     forgetUsername(id);
     const page = result?.url ? scrub(result.url, secrets) : undefined;
-    const done = await store.transition(owner, id, ["filling"], {
-      status: "signed_in",
-      fillingUntil: null,
-      outcome: `Signed in to ${claimed.origin}${page ? `; the page is now ${page}` : ""}.`,
-      resolvedAt: new Date(),
-    });
+    const done = await store.transition(
+      owner,
+      id,
+      ["filling"],
+      {
+        status: "signed_in",
+        fillingUntil: null,
+        outcome: `Signed in to ${claimed.origin}${page ? `; the page is now ${page}` : ""}.`,
+        resolvedAt: new Date(),
+      },
+      suite,
+    );
     if (!done)
       throw new Error(
         "The sign-in request changed while it was being entered.",
@@ -871,7 +885,6 @@ export function createSignInService(deps: SignInServiceDependencies) {
         : {}),
       verificationCode: true,
     });
-    await resolved(done);
     if (grantLogin) await giveGrant(actor, done, grantLogin);
     return done;
   }
@@ -1031,13 +1044,23 @@ export function createSignInService(deps: SignInServiceDependencies) {
      * either way; a save that fails afterwards must not leave the request stuck in `filling` with the
      * turn waiting on it.
      */
-    const done = await store.transition(owner, id, ["filling"], {
-      status: "signed_in",
-      method,
-      fillingUntil: null,
-      outcome: `Signed in to ${claimed.origin}${page ? `; the page is now ${page}` : ""}.`,
-      resolvedAt: new Date(),
-    });
+    const done = await store.transition(
+      owner,
+      id,
+      ["filling"],
+      {
+        status: "signed_in",
+        method,
+        fillingUntil: null,
+        outcome: `Signed in to ${claimed.origin}${page ? `; the page is now ${page}` : ""}.`,
+        resolvedAt: new Date(),
+      },
+      /*
+       * Escouade (#225) : une connexion par accord n'a pas suspendu le tour, qui reçoit le résultat
+       * tout de suite (`headless-tools.ts`). Le reprendre ici le jouerait deux fois.
+       */
+      method === "granted" ? undefined : suite,
+    );
     if (!done)
       throw new Error(
         "The sign-in request changed while it was being entered.",
@@ -1050,11 +1073,6 @@ export function createSignInService(deps: SignInServiceDependencies) {
       ...(extra.loginId ? { savedLogin: extra.loginId } : {}),
       ...(extra.grantId ? { grant: extra.grantId } : {}),
     });
-    /*
-     * Escouade (#225) : une connexion par accord n'a pas suspendu le tour, qui reçoit le résultat
-     * tout de suite (`headless-tools.ts`). Le reprendre ici le jouerait deux fois.
-     */
-    if (method !== "granted") await resolved(done);
     let savedId = extra.loginId;
     if (saving && credential.username)
       savedId = await saveTyped(
@@ -1410,13 +1428,19 @@ export function createSignInService(deps: SignInServiceDependencies) {
 
     /** After a takeover: the person says they are signed in. */
     async finishTakeover(owner: string, id: string, actor: ActionActor) {
-      const done = await store.transition(owner, id, ["taken_over"], {
-        status: "signed_in",
-        method: "takeover",
-        outcome:
-          "The person signed in by hand. Take a fresh snapshot before acting on the page.",
-        resolvedAt: new Date(),
-      });
+      const done = await store.transition(
+        owner,
+        id,
+        ["taken_over"],
+        {
+          status: "signed_in",
+          method: "takeover",
+          outcome:
+            "The person signed in by hand. Take a fresh snapshot before acting on the page.",
+          resolvedAt: new Date(),
+        },
+        suite,
+      );
       if (!done)
         throw new SignInRefusedError(
           "Take over the browser before finishing.",
@@ -1428,17 +1452,22 @@ export function createSignInService(deps: SignInServiceDependencies) {
         site: done.origin,
         method: "takeover",
       });
-      await resolved(done);
       return view(done);
     },
 
     async cancel(owner: string, id: string, actor: ActionActor) {
       const current = await load(owner, id);
-      const done = await store.transition(owner, id, OPEN, {
-        status: "cancelled",
-        outcome: `The person chose not to sign in to ${current.origin}. Do not ask for the login another way.`,
-        resolvedAt: new Date(),
-      });
+      const done = await store.transition(
+        owner,
+        id,
+        OPEN,
+        {
+          status: "cancelled",
+          outcome: `The person chose not to sign in to ${current.origin}. Do not ask for the login another way.`,
+          resolvedAt: new Date(),
+        },
+        suite,
+      );
       forgetUsername(id);
       if (!done)
         throw new SignInRefusedError(
@@ -1458,7 +1487,6 @@ export function createSignInService(deps: SignInServiceDependencies) {
           site: done.origin,
         },
       );
-      await resolved(done);
       return { ...(await view(done)), ...(recorded ? {} : { notRecorded: 1 }) };
     },
 
