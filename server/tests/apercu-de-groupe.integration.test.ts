@@ -15,7 +15,7 @@ import {
   APERCU_NON_PARTAGE,
   untitledLine,
 } from "@openbot/shared/conversation-title";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import postgres from "postgres";
 import { createAgentProfileStore } from "../src/agents/profile-store";
 import type { AgentActor } from "../src/agents/profile-types";
@@ -24,6 +24,7 @@ import {
   CHANNEL_ACTIVITY_TOPIC,
   type ChannelActivityEvent,
 } from "../src/channels/events";
+import { createGroupStore } from "../src/channels/group";
 import { createChannelStore } from "../src/channels/routes";
 import {
   CHANNEL_SUMMARY_KIND,
@@ -65,6 +66,7 @@ const store = createChannelStore(
 );
 const routines = createRoutineStore(database);
 const queue = createWorkQueue(database);
+const groupes = createGroupStore(database, () => `fil-${randomUUID()}`);
 
 const prefixe = `apercu-${randomUUID()}`;
 const TEXTE = "Le poste de Claire est supprimé en mars.";
@@ -187,6 +189,33 @@ async function dansLaListe(qui: AgentActor, channelId: string) {
   return liste.find(({ id }) => id === channelId);
 }
 
+/** Une personne arrive juste après l'écriture de la ligne, avant l'envoi de l'avis. */
+async function arriveApresEcriture(
+  channelId: string,
+  userId: string,
+  ecrire: () => Promise<unknown>,
+) {
+  const nom = `arrivee_${randomUUID().replaceAll("-", "")}`;
+  await database.execute(
+    sql.raw(`
+      create function ${nom}() returns trigger language plpgsql as $$ begin
+        insert into channel_memberships (channel_id, user_id)
+          values ('${channelId}', '${userId}') on conflict do nothing;
+        return new;
+      end $$;
+      create trigger ${nom} after update on channels for each row
+        when (new.id = '${channelId}') execute function ${nom}();
+    `),
+  );
+  try {
+    await ecrire();
+  } finally {
+    await database.execute(
+      sql.raw(`drop trigger ${nom} on channels; drop function ${nom}();`),
+    );
+  }
+}
+
 /** Tout ce qu'une personne peut lire de la conversation hors de son fil. */
 async function luPar(qui: AgentActor, channelId: string) {
   return JSON.stringify([
@@ -248,7 +277,7 @@ describe("l'aperçu d'une conversation à plusieurs personnes", () => {
     await store.recordActivity(alice, id, activite(null, TEXTE), {
       id: "source",
     });
-    expect((await dansLaListe(alice, id))?.lastMessage).toBe(TEXTE);
+    expect((await avisDe(id)).at(0)?.lastMessage).toBe(TEXTE);
     const bob = await ajouter(id);
     const lue = await dansLaListe(bob, id);
     expect(lue?.opening ?? null).toBeNull();
@@ -300,6 +329,38 @@ describe("l'aperçu d'une conversation à plusieurs personnes", () => {
     expect((await dansLaListe(bob, id))?.lastMessage).toBe(
       "Je n'ai pas pu finir : la base est arrêtée.",
     );
+  });
+
+  test("l'identifiant d'une source ne vaut pas un partage", async () => {
+    const { alice, bot, id } = await conversation(2);
+    await store.recordActivity(alice, id, activite(bot, TEXTE), {
+      id: "group:source",
+    });
+    const bob = await ajouter(id);
+    expect((await dansLaListe(bob, id))?.lastMessage).toBe(APERCU_NON_PARTAGE);
+  });
+
+  test("la personne qui écrit part avant la fin de l'écriture : rien pour celle qui reste", async () => {
+    const { alice, bob, bot, id } = await aPlusieurs();
+    await store.recordActivity(bob, id, activite(bot, TEXTE), {
+      id: "source",
+      startTurn: {
+        threadId: `fil-${randomUUID()}`,
+        reserve: async (tx) => {
+          await tx
+            .delete(channelMemberships)
+            .where(
+              and(
+                eq(channelMemberships.channelId, id),
+                eq(channelMemberships.userId, bob.id),
+              ),
+            );
+        },
+        checkAccess: async () => undefined,
+      },
+    });
+    expect((await ligne(id))?.apercu).toBe(APERCU_NON_PARTAGE);
+    expect(await luPar(alice, id)).not.toContain("Claire");
   });
 
   test("un texte complété après coup reste neutre", async () => {
@@ -358,13 +419,64 @@ describe("un aperçu déjà enregistré se relit par la même règle", () => {
     expect((await ligne(id))?.apercu).toBe(TEXTE);
   });
 
-  test("écrit quand la personne était seule, il devient neutre à l'arrivée d'une autre", async () => {
+  test("écrit quand la personne était seule, il est neutre pour la personne qui arrive", async () => {
     const { alice, bot, id } = await conversation(2);
     await store.recordActivity(alice, id, activite(bot, TEXTE));
-    expect((await dansLaListe(alice, id))?.lastMessage).toBe(TEXTE);
+    expect((await avisDe(id)).at(0)).toMatchObject({
+      memberIds: [alice.id],
+      lastMessage: TEXTE,
+    });
     const bob = await ajouter(id);
     expect((await dansLaListe(bob, id))?.lastMessage).toBe(APERCU_NON_PARTAGE);
     expect(await store.get(bob, id)).toBeTruthy();
+  });
+
+  test.each([1, 2])(
+    "il reste neutre après un départ, avec %d collègue(s) IA",
+    async (n) => {
+      const { alice, bot, id } = await conversation(n);
+      const bob = await ajouter(id);
+      await database
+        .update(channels)
+        .set({
+          lastMessage: TEXTE,
+          lastMessageAt: new Date(),
+          lastMessageAgentId: bot,
+          lastMessageSourceId: "approval:1",
+        })
+        .where(eq(channels.id, id));
+      await groupes.removeMember(id, bob.id, alice.id);
+      expect(await groupes.members(id)).toEqual([alice.id]);
+      expect((await ligne(id))?.apercu).toBe(APERCU_NON_PARTAGE);
+      expect(await luPar(alice, id)).not.toContain("Claire");
+    },
+  );
+
+  test("un départ d'avant la mise à jour ne rend pas l'aperçu lisible", async () => {
+    const { alice, bot, id } = await conversation(2);
+    await database
+      .update(channels)
+      .set({
+        lastMessage: TEXTE,
+        lastMessageAt: new Date(),
+        lastMessageAgentId: bot,
+      })
+      .where(eq(channels.id, id));
+    expect((await dansLaListe(alice, id))?.lastMessage).toBe(
+      APERCU_NON_PARTAGE,
+    );
+  });
+
+  test("un départ ne change pas un aperçu partagé", async () => {
+    const { alice, bob, bot, id } = await aPlusieurs();
+    await activiteDuGroupe(store, async () => alice)(
+      { ownerUserId: alice.id, channelId: id },
+      bot,
+      TEXTE,
+      `group:${randomUUID()}`,
+    );
+    await groupes.removeMember(id, bob.id, alice.id);
+    expect((await dansLaListe(alice, id))?.lastMessage).toBe(TEXTE);
   });
 
   test("sans aucun message, il reste vide", async () => {
@@ -465,6 +577,42 @@ describe("le titre proposé par le modèle", () => {
     });
     expect((await ligne(id))?.resume).toBeNull();
     expect(await luPar(bob as AgentActor, id)).not.toContain("Claire");
+  });
+
+  test("une personne arrivée juste après son écriture ne le reçoit pas", async () => {
+    const { alice, bot, id } = await conversation(2);
+    await store.recordActivity(alice, id, activite(bot, TEXTE));
+    await proposer(id);
+    const bob = await personne();
+    await arriveApresEcriture(id, bob.id, () =>
+      titrer(id, async () => "Poste de Claire"),
+    );
+    expect((await ligne(id))?.resume).toBe("Poste de Claire");
+    expect(await groupes.members(id)).toContain(bob.id);
+    expect(await luPar(bob, id)).not.toContain("Claire");
+  });
+
+  test("un nom effacé ne le redonne pas à une personne qui arrive", async () => {
+    const { alice, id } = await conversation(2);
+    await database
+      .update(channels)
+      .set({ summary: "Poste de Claire", title: "Budget" })
+      .where(eq(channels.id, id));
+    const bob = await personne();
+    await arriveApresEcriture(id, bob.id, async () => {
+      expect(await store.rename(alice, id, null)).toBeNull();
+    });
+    expect((await avisDe(id)).at(-1)).toMatchObject({ summary: null });
+    expect(await luPar(bob, id)).not.toContain("Claire");
+    // Seule dans sa conversation, la personne retrouve le titre du modèle.
+    const seule = await conversation(1);
+    await database
+      .update(channels)
+      .set({ summary: "Poste de Claire", title: "Budget" })
+      .where(eq(channels.id, seule.id));
+    expect(await store.rename(seule.alice, seule.id, null)).toBe(
+      "Poste de Claire",
+    );
   });
 
   test("un titre déjà enregistré ne se lit ni ne se cherche à plusieurs ; celui d'une personne reste", async () => {

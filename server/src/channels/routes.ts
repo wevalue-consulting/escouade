@@ -51,7 +51,7 @@ import {
   refusSansTrace,
 } from "../trace-obligatoire";
 import type { UserPreferencesStore } from "../user-preferences";
-import { apercuLu, EST_UN_GROUPE, resumeLu, sourceDuGroupe } from "./apercu";
+import { apercuLu, EST_UN_GROUPE, resumeLu, sourceEcrite } from "./apercu";
 import {
   ACCENTED,
   type AloneConversation,
@@ -1553,6 +1553,8 @@ export function createChannelStore(
             .select({ userId: channelMemberships.userId })
             .from(channelMemberships)
             .where(eq(channelMemberships.channelId, channelId));
+          // Escouade (#1859) : sans nom donné, `name` est le titre du modèle, lu avant ces membres.
+          const name = title ?? (members.length > 1 ? null : renamed.name);
 
           // Every member, on commit, like a summary: the name is the conversation's, not one person's.
           const event: ChannelActivityEvent = {
@@ -1561,12 +1563,12 @@ export function createChannelStore(
             lastMessage: null,
             lastMessageAt: null,
             lastMessageAgentId: null,
-            summary: renamed.name,
+            summary: name,
           };
           await transaction.execute(
             sql`select pg_notify(${CHANNEL_ACTIVITY_TOPIC}, ${JSON.stringify(event)})`,
           );
-          return renamed.name;
+          return name;
         },
         { isolationLevel: "read committed" },
       );
@@ -1658,15 +1660,17 @@ export function createChannelStore(
           // A person's message and the agent's reply are reported separately, so they can arrive out
           // of order. Only move forwards, except to enrich the same source's placeholder.
           // The source, timestamp and text comparison is atomic across server replicas.
-          // Escouade (#1859) : à plusieurs, seul un texte déjà partagé avec le groupe est écrit (`apercu.ts`).
+          // Escouade (#1859) : seul un texte déjà partagé avec le groupe est écrit, sauf quand la
+          // personne est la seule à lire la conversation (`apercu.ts`).
           const members = await transaction
             .select({ userId: channelMemberships.userId })
             .from(channelMemberships)
             .where(eq(channelMemberships.channelId, channelId));
-          const lisible = source?.partage === true || members.length < 2;
+          const lisible =
+            source?.partage === true ||
+            members.every(({ userId }) => userId === actor.id);
           const text = lisible ? activity.text : APERCU_NON_PARTAGE;
-          const sourceId =
-            source && (source.partage ? sourceDuGroupe(source.id) : source.id);
+          const sourceId = source && sourceEcrite(source);
           const lastMessage = previewOf(text);
           const applied = await transaction
             .update(channels)

@@ -120,11 +120,13 @@ describe("reading a person's channels", () => {
     const group = await team.create(owner, bots, undefined, "Finances");
     createdChannelIds.push(group.id);
     await team.rename(owner, group.id, "Comptes du mois");
-    await team.recordActivity(owner, group.id, {
-      text: "Clôture",
-      agentId: null,
-      at: new Date(),
-    });
+    // Comme un groupe publie le message d'une personne (`activiteDuGroupe`).
+    await team.recordActivity(
+      owner,
+      group.id,
+      { text: "Clôture", agentId: null, at: new Date() },
+      { id: "group:cloture", partage: true },
+    );
     await team.signalChannelBusy(owner, group.id, false);
     await database
       .update(users)

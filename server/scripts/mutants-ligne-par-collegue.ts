@@ -57,6 +57,7 @@ const NEEDS_DATABASE = new Set([BASE, ROUTES_SUITE]);
 // Les fichiers mutés.
 const REGLES = "server/src/channels/collegues.ts";
 const ROUTES = "server/src/channels/routes.ts";
+const APERCU = "server/src/channels/apercu.ts";
 const LIGNE = "app/src/components/app-sidebar/colleague-row.tsx";
 const BARRE = "app/src/components/app-sidebar/app-sidebar.tsx";
 const CONTENU = "app/src/components/app-sidebar/channel-item-content.tsx";
@@ -478,11 +479,11 @@ const MUTANTS: Mutant[] = [
   {
     name: "la section Groupes compte les sujets",
     group: "groupes",
-    file: ROUTES,
+    file: APERCU,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le passage du source, tel qu'il est écrit.
-    from: "const IS_GROUP = sql`(select count(*) from ${channelAgents} where ${channelAgents.channelId} = ${channels.id}) > 1`;",
+    from: "(select count(*) from ${channelAgents} where ${channelAgents.channelId} = ${channels.id}) > 1)`;",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le passage du source, tel qu'il est écrit.
-    to: "const IS_GROUP = sql`(select count(*) from ${channelAgents} where ${channelAgents.channelId} = ${channels.id}) >= 1`;",
+    to: "(select count(*) from ${channelAgents} where ${channelAgents.channelId} = ${channels.id}) >= 1)`;",
     suites: [BASE],
   },
   {
@@ -609,7 +610,7 @@ const MUTANTS: Mutant[] = [
     group: "recherche",
     file: ROUTES,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le passage du source, tel qu'il est écrit.
-    from: " or ${plain(channels.summary)}",
+    from: " or ${plain(resumeLu)}",
     to: "",
     suites: [BASE],
   },

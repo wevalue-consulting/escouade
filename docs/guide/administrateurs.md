@@ -2495,8 +2495,10 @@ Pour un groupe où il y a plusieurs personnes, la liste des conversations et la 
 navigateur ne montrent que ce que tout le groupe peut lire (#1859, voir
 [Conversation de groupe](agents.md#conversation-de-groupe)). L'aperçu du dernier message enregistré
 avant cette version suit la même règle, sans migration : si rien ne dit que tout le groupe peut le
-lire, il n'est plus montré. Son texte reste en base, dans `channels`, jusqu'au message suivant de la
-conversation, et dans les sauvegardes selon leur propre conservation.
+lire, il n'est plus montré, même quand il ne reste qu'une personne dans le groupe. Son texte reste en
+base, dans `channels`, jusqu'au message suivant de la conversation ou au départ d'un membre, et dans
+les sauvegardes selon leur propre conservation. Les premiers mots d'un groupe, déjà enregistrés, ne
+changent pas : ils restent son nom provisoire tant que la personne qui l'a créé ne lui en donne pas un.
 
 Si vous retirez un service de `OPENBOT_SERVICES`, ses conversations de groupe passent en lecture
 seule pour tous leurs membres, y compris la personne qui les a créées. Chacun peut encore les
@@ -3441,14 +3443,16 @@ fait (#410).
   d'autres personnes.
 - Dans la liste des tâches, comme prochaine étape, quand la conversation est celle d'une tâche.
 - En notification du navigateur, si l'application est hors de vue et que ce collègue IA la prévient
-  de chaque réponse.
+  de chaque réponse. Dans un groupe où il y a d'autres personnes, la notification dit seulement
+  « Message non affiché dans l'aperçu. ».
 - Là où elle a pu répondre (Slack, téléphone), selon ses préférences de notification.
 
 Après un refus ou une coupure, un onglet resté ouvert cesse d'afficher **… lit votre réponse…**.
 Même après rechargement, le fil se termine sur la réponse de la personne.
 
 **Quand la reprise dépasse son délai** (#656), l'avis s'écrit dans le fil de la conversation et
-reste visible après rechargement. Il met aussi à jour l'aperçu de la conversation. Aucun avis de
+reste visible après rechargement. Il met aussi à jour l'aperçu de la conversation, sauf dans un
+groupe où il y a d'autres personnes, où cet aperçu reste neutre. Aucun avis de
 délai n'est envoyé dans Slack ou par téléphone. Si la conversation a été effacée, le serveur
 abandonne l'avis dès la première tentative de remise et le signale au journal.
 

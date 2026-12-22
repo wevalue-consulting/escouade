@@ -364,6 +364,8 @@ async function summariseOne(
         .select({ userId: channelMemberships.userId })
         .from(channelMemberships)
         .where(eq(channelMemberships.channelId, channelId));
+      // Escouade (#1859) : une personne arrivée depuis l'écriture ne reçoit pas ce titre.
+      if (members.length > 1) return "written";
 
       // Announced inside the transaction, so it is delivered on commit and a write that rolls back
       // is never announced — the rule every other writer in this area follows.

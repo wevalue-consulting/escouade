@@ -3231,10 +3231,11 @@ caractères est refusée, à envoyer en plusieurs messages (voir
 groupe ne la lit pas : sa ligne dit que le propriétaire du collègue IA a refusé de la partager avec
 le groupe.
 La liste des conversations et la notification du navigateur suivent la même règle : dès qu'une autre
-personne est dans le groupe, elles ne montrent que ce que le groupe peut lire, aussi pour un message
-d'avant la mise à jour. Pour un autre message, la notification dit « Message non affiché dans
-l'aperçu. ». Dans la liste, ce groupe porte le nom donné par la personne qui l'a créé, sinon ses
-premiers mots, sinon « Nouvelle conversation » : le modèle ne lui propose pas de titre.
+personne est dans le groupe, elles ne montrent que ce que le groupe peut lire. Pour un autre message,
+la notification dit « Message non affiché dans l'aperçu. ». Dans la liste, ce groupe porte le nom
+donné par la personne qui l'a créé, sinon ses premiers mots, sinon « Nouvelle conversation » : le
+modèle ne lui propose pas de titre. Un groupe d'avant la mise à jour garde les premiers mots déjà
+enregistrés. Pour les remplacer, la personne qui l'a créé lui donne un nom.
 L'apprentissage ne relit jamais une conversation de groupe.
 
 Toute personne qui peut écrire dans le groupe peut supprimer la conversation. Elle disparaît pour tous (voir
