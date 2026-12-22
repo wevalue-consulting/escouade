@@ -1575,7 +1575,8 @@ describe("une carte répondue après un autre message", () => {
     expect(envoyes()).toEqual(a("bob"));
     expect(await brouillons()).toBe(debut + 1);
     expect(recit(requetes.at(-1))).toContain(SECOND);
-    expect(reponses).toHaveLength(1);
+    // Sa réponse à elle, pas celle du tour qui vient de finir.
+    expect(reponses).toEqual([`Réponse ${requetes.length}`]);
   }, 30_000);
 
   test("une reprise tardive qui échoue puis réessaie ne double ni l'action ni son résultat", async () => {
@@ -2351,6 +2352,26 @@ describe("ce qui attendait la carte répondue en premier", () => {
     },
     30_000,
   );
+
+  test("un groupe à plusieurs : une réponse trop longue pour la carte de partage n'est pas montrée", async () => {
+    const { s, approvalId, ligne } = await groupeQuiAttend();
+    const autre = await seed();
+    await database
+      .insert(channelMemberships)
+      .values({ channelId: s.own.id, userId: autre.owner.id });
+    script = () => ({ content: "Le poste de Claire. ".repeat(200) });
+    const tick = serveur("partage-long", {
+      groupConversations: conversationsDeGroupe({
+        privateShare: createPrivateShareCheck({ approvals: approvalStore }),
+      }),
+    });
+    await approvalService.decide(s.owner.id, approvalId, "allow_once");
+    await toutReprendre(tick);
+    const close = await ligne();
+    expect(close?.status).toBe("failed");
+    expect(close?.text).not.toContain("Claire");
+    expect(reponses).toEqual([]);
+  }, 30_000);
 
   test("un objectif : il reprend une fois, sur l'appel de la dernière carte, avec le résultat de l'autre", async () => {
     const s = await deuxCartes();
