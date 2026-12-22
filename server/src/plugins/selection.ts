@@ -1,4 +1,6 @@
+import type { RunAgentInput } from "@ag-ui/client";
 import { researchRoleOf } from "@openbot/shared/research";
+import { jusquAuPassage } from "@openbot/toolkit/etape-reprise";
 import { textOf } from "../agents/message-text";
 import { researchRoleFor } from "./catalogue";
 /**
@@ -387,4 +389,15 @@ export function latestUserText(
     return text === "" ? "" : text;
   }
   return "";
+}
+
+/**
+ * Escouade (#1848) : la demande à laquelle ce tour répond. Le dernier message de la personne, sauf
+ * dans la reprise d'une carte répondue plus tard : celui que la reprise finit, pas ce qu'elle a écrit
+ * depuis. Sa compétence choisie avec `/` et ses outils en dépendent.
+ */
+export function askedText(
+  input: Pick<RunAgentInput, "messages" | "forwardedProps">,
+): string {
+  return latestUserText(jusquAuPassage(input.messages, input.forwardedProps));
 }

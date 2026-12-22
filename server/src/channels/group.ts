@@ -1334,7 +1334,8 @@ export function createGroupConversations(deps: {
       else
         await deps.store.finish(
           id,
-          error instanceof Error ? error.message : String(error),
+          // Lue par tout le groupe : la cause, sans la requête.
+          reasonWithoutStatement(error),
           "failed",
         );
     }
@@ -1546,7 +1547,8 @@ export function createGroupConversations(deps: {
         else
           await deps.store.finish(
             row.id,
-            error instanceof Error ? error.message : String(error),
+            // Lue par tout le groupe : la cause, sans la requête.
+            reasonWithoutStatement(error),
             "failed",
           );
         throw error;

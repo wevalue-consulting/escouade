@@ -2297,9 +2297,11 @@ carte, vous n'êtes pas bloqué : vous pouvez lui écrire, et il sait que cette 
 l'autorisez, l'action part une fois, telle que la carte l'écrit, même si vous en avez reparlé depuis. Le
 collègue IA reprend ensuite la conversation où elle en est : il lit ce que vous avez écrit et ce qu'il a
 fait entre-temps (#1848). Si vous la refusez, rien ne part, et il ne la redemande pas tant que vous ne lui
-avez pas réécrit. Dans un groupe, il ne lit pas alors ce que les autres ont écrit depuis la carte : il le
-lira à votre message suivant. S'il y a d'autres personnes dans le groupe, sa réponse vous est d'abord
-soumise sur une carte de partage, comme ses autres réponses.
+avez pas réécrit. Si votre demande commençait par une compétence choisie avec `/`, il la suit encore.
+Dans un groupe, il ne lit pas alors ce que les autres ont écrit depuis la carte : il le lira à votre
+message suivant. S'il y a d'autres personnes dans le groupe, il vous demande d'abord votre accord pour
+partager sa réponse. Une seule limite pour une connexion à un site : si vous la faites pendant qu'il répond
+encore à un autre message, il ne reprend pas. Écrivez-lui alors de continuer (#1856).
 
 Quand un volet recouvre une question, le texte déjà saisi reste dans le champ.
 Au retour, sélectionnez à nouveau votre réponse ou revenez dans le champ pour relire

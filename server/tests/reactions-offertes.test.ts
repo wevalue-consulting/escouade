@@ -8,6 +8,7 @@ import {
   expect,
   test,
 } from "bun:test";
+import type { Message } from "@ag-ui/client";
 import { LLMock } from "@copilotkit/aimock";
 import { REACT_TO_MESSAGE_TOOL } from "@openbot/shared/reactions";
 import { QUEUED_MESSAGE_NOTICE_WITH_REACTION } from "@openbot/shared/run-notices";
@@ -16,6 +17,7 @@ import type {
   MessageARemettre,
   RemiseEntreDeuxPas,
 } from "@openbot/toolkit/copilotkit/remise";
+import { PASSAGE_PROP } from "@openbot/toolkit/etape-reprise";
 import type { GrantedTool } from "@openbot/toolkit/granted-tool";
 import { z } from "zod";
 import {
@@ -162,6 +164,8 @@ describe("les runs qui ont l'outil des réactions", () => {
   async function envoye(
     contexte: AgentResolutionContext | undefined,
     remis: MessageARemettre[] = [],
+    depuis: Message[] = [],
+    forwardedProps?: unknown,
   ) {
     const agent = (
       await resolveur(remis).resolveAgentForActor(
@@ -171,8 +175,11 @@ describe("les runs qui ont l'outil des réactions", () => {
       )
     ).clone();
     agent.threadId = "conversation";
-    agent.setMessages([{ id: "q", role: "user", content: "Lis le fichier." }]);
-    await agent.runAgent();
+    agent.setMessages([
+      { id: "q", role: "user", content: "Lis le fichier." },
+      ...depuis,
+    ]);
+    await agent.runAgent(forwardedProps ? { forwardedProps } : undefined);
     return wire.join("\n");
   }
 
@@ -216,6 +223,18 @@ describe("les runs qui ont l'outil des réactions", () => {
       );
     },
   );
+
+  test("une carte répondue après un autre message : la réaction vise la demande que le tour reprend", async () => {
+    const depuis: Message[] = [
+      { id: "a", role: "assistant", content: "Je demande votre accord." },
+      { id: "autre", role: "user", content: "Quelle heure est-il ?" },
+    ];
+    const reprise = { initiator: PERSON_INITIATOR };
+    await envoye(reprise, [], depuis, { [PASSAGE_PROP]: "q" });
+    pas = 0;
+    await envoye(reprise, [], depuis);
+    expect(vu.posees.map(({ messageId }) => messageId)).toEqual(["q", "autre"]);
+  });
 
   test("une tâche programmée réagit au message que la personne envoie pendant le tour, et la ligne de contexte l'y invite", async () => {
     const envoi = await envoye({ initiator: { kind: "routine", id: "r" } }, [

@@ -177,6 +177,18 @@ const resolver = createActorAgentResolver({
   loadAgents: async () => [...roster.values()],
   model: { provider: "openai", defaultModel: "gpt-5.5" },
   resolveModelApiKey: async () => "test-key",
+  // Deux compétences que la personne choisit avec `/`. Aucune ne déclare d'outil.
+  selectionForActor: () => ({
+    loadSkills: async () =>
+      ["compte-rendu", "traduire"].map((slug) => ({
+        slug,
+        title: slug,
+        summary: slug,
+        tools: [],
+        instructions: `Méthode de ${slug}.`,
+      })),
+    choose: async () => null,
+  }),
   loadToolsForActor: (actorId, initiator) => (botId) =>
     grantedTools({
       store: plugins,
@@ -1472,6 +1484,27 @@ describe("une carte répondue après un autre message", () => {
     }
   }, 30_000);
 
+  test.each(["Quelle heure est-il ?", "/traduire Bonjour"])(
+    "la compétence choisie avec la demande de la carte sert encore après « %s »",
+    async (depuis) => {
+      const s = await seed();
+      faireCeQuiManque("bob");
+      await demander(
+        s,
+        "/compte-rendu Écris à Bob, puis fais le compte rendu.",
+      );
+      await ecrire(s, depuis);
+      const avant = requetes.length;
+      await repondre(s.owner.id, "bob", "allow_once");
+      await toutReprendre();
+      expect(envoyes()).toEqual(a("bob"));
+      const lues = JSON.stringify(requetes.slice(avant));
+      expect(lues).toContain("Méthode de compte-rendu.");
+      expect(lues).not.toContain("Méthode de traduire.");
+    },
+    30_000,
+  );
+
   test("un fil illisible n'empêche pas de refuser", async () => {
     const s = await seed();
     faireCeQuiManque("bob");
@@ -2378,7 +2411,7 @@ describe("ce qui attendait la carte répondue en premier", () => {
    * Un vrai groupe : deux collègues IA, deux personnes, le vrai contrôle de partage, et un tour
    * arrêté sur la carte de Bob. `vuPar` rend tout ce qu'une personne peut lire de ce groupe.
    */
-  async function groupeADeux(nom: string) {
+  async function groupeADeux(nom: string, approbations = approvalStore) {
     const s = await seed();
     const autre = await seed();
     const second = await profileStore.create(s.owner, {
@@ -2395,7 +2428,7 @@ describe("ce qui attendait la carte répondue en premier", () => {
       .where(eq(agentProfiles.agentId, s.botId));
     const canal = await channelStore.create(s.owner, [s.botId, second.id]);
     const conversations = conversationsDeGroupe({
-      privateShare: createPrivateShareCheck({ approvals: approvalStore }),
+      privateShare: createPrivateShareCheck({ approvals: approbations }),
       roster: async () => [
         { id: s.botId, name: "Assistant" },
         { id: second.id, name: "Relecteur" },
@@ -2547,6 +2580,54 @@ describe("ce qui attendait la carte répondue en premier", () => {
     await toutReprendre(g.tick);
     expect(await g.vuPar(autre, "Claire")).not.toContain("Claire");
   }, 30_000);
+
+  test("un groupe : la réponse retenue garde sa place dans l'échange entre collègues IA", async () => {
+    const g = await groupeADeux("a-deux-relais");
+    bobPuis("C'est fait.");
+    const message = await g.ecrireAuGroupe(g.s.owner.id, "Écris à Bob.");
+    const chaine = { depth: 1, fromAgentId: "un-collegue" };
+    const attente = await g.ligne(message);
+    await database
+      .update(groupMessages)
+      .set({ details: { ...(attente?.details as object), ...chaine } })
+      .where(eq(groupMessages.id, attente?.id ?? ""));
+    const { id } = await carteDe(g.s.owner.id, "bob");
+    await approvalService.decide(g.s.owner.id, id, "allow_once");
+    await toutReprendre(g.tick);
+    expect(await g.ligne(message)).toMatchObject({
+      status: "waiting",
+      details: chaine,
+    });
+  }, 30_000);
+
+  test.each(["le tour", "la reprise"] as const)(
+    "un groupe : une panne de la base pendant %s se dit par sa cause, sans la requête",
+    async (quand) => {
+      const g = await groupeADeux(`a-deux-panne-${quand}`, {
+        ...approvalStore,
+        open: async () => {
+          await database.execute(
+            sql`insert into approval_requests (id) values (${randomUUID()})`,
+          );
+          throw new Error("La base devait refuser.");
+        },
+      });
+      if (quand === "la reprise") bobPuis("Fait.");
+      else script = () => ({ content: "Fait." });
+      const message = await g.ecrireAuGroupe(g.s.owner.id, "Écris à Bob.");
+      if (quand === "la reprise") {
+        const { id } = await carteDe(g.s.owner.id, "bob");
+        await approvalService.decide(g.s.owner.id, id, "allow_once");
+        await toutReprendre(g.tick);
+      }
+      const close = await g.ligne(message);
+      expect(close?.status).toBe("failed");
+      expect(close?.text).toContain("null value in column");
+      expect(close?.text).not.toContain("Failed query");
+      expect(close?.text).not.toContain(g.s.owner.id);
+    },
+    30_000,
+  );
 
   test("un objectif : il reprend une fois, sur l'appel de la dernière carte, avec le résultat de l'autre", async () => {
     const s = await deuxCartes();

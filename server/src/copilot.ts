@@ -163,11 +163,7 @@ import {
 import { refFromToolName } from "./plugins/plugin-store/model";
 import { appCallsOfRun, withAppCallsOf } from "./plugins/run-calls";
 import type { SelectableSkill, Selection } from "./plugins/selection";
-import {
-  latestUserText,
-  SELECTION_FLOOR,
-  selectTools,
-} from "./plugins/selection";
+import { askedText, SELECTION_FLOOR, selectTools } from "./plugins/selection";
 import {
   type BotApp,
   grantedToolGuidance,
@@ -1780,7 +1776,7 @@ async function buildAgent(
      */
     limit?: number,
   ): Promise<{ offered: GrantedTool[]; pinned: ReadonlySet<string> }> => {
-    const text = latestUserText(input.messages);
+    const text = askedText(input);
     if (!narrowing)
       return {
         offered:
@@ -2511,7 +2507,7 @@ function heldToToolLimit(transport: AbstractAgent): AbstractAgent {
       const kept = new Set(
         fitToolLimit(
           asGranted.map((entry) => entry.granted),
-          { limit: MODEL_TOOL_LIMIT, text: latestUserText(input.messages) },
+          { limit: MODEL_TOOL_LIMIT, text: askedText(input) },
         ),
       );
       console.warn(
@@ -3115,7 +3111,7 @@ function remoteAgentWithStandingRole(
                     ? await narrow(input, limit)
                     : fitToolLimit(tools, {
                         limit,
-                        text: latestUserText(input.messages),
+                        text: askedText(input),
                       });
                   return [...offered, ...coordinationTools, ...relire];
                 },

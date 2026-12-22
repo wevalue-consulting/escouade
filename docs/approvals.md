@@ -2014,8 +2014,12 @@ actions faites sans carte, et les refaisait.
 - Une routine relancée entre-temps ne change pas la liste que la reprise doit finir. La reprise nomme son
   propre passage dans ses `forwardedProps` (`PASSAGE_PROP`), et le garde d'un pas à l'autre et d'une carte
   à la suivante.
-- Dans un groupe, la réponse de la reprise passe par l'accord de partage, comme celle d'un tour ordinaire
-  (`channels/group.ts`).
+- Ce qui se lit dans la demande se lit dans celle que la reprise finit, pas dans le dernier message : la
+  compétence choisie avec `/`, le choix des outils (`askedText`, `plugins/selection.ts`) et le message que
+  vise une réaction.
+- Quand un collègue IA répond dans un groupe, la réponse de la reprise passe par l'accord de partage, comme
+  celle du tour (`channels/group.ts`). Si la base est en panne, la ligne du groupe dit la cause, sans la
+  requête.
 
 Ce qui reste :
 - Dans un groupe, la reprise lit la conversation de la personne avec ce collègue IA, pas ce que les autres

@@ -363,7 +363,11 @@ export class BuiltInAgentWithSaneHistory extends BuiltInAgent {
     // rendu si elle s'arrête.
     commencerLaRemise(this.remise, input.threadId, input.messages);
     // Escouade (#429) : une réaction de cette exécution vise un message de son fil.
-    commencerLesReactions(this.reactions, input.threadId, input.messages);
+    commencerLesReactions(
+      this.reactions,
+      input.threadId,
+      jusquAuPassage(input.messages, input.forwardedProps),
+    );
     // Escouade (#1575) : une réponse coupée à sa longueur maximale le dit, l'usage complété.
     const compte = signaleLaReponseCoupee(
       completerUsage(
