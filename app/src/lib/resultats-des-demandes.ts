@@ -51,18 +51,21 @@ function reponseConnue(decision: ApprovalDecision | null | undefined) {
 }
 
 /**
- * Les demandes dont le fil ne dit pas encore l'issue, par appel. `etat` : ce qui fait relire le
- * serveur ; absent quand il n'y a rien à y lire, la carte attendant encore.
+ * `etat` : ce qui fait relire le serveur ; absent quand il n'y a rien à y lire, la carte attendant
+ * encore. `connue` : ce qui se dit sans lui.
  */
+type HorsDuFil = { appel: string; etat?: string; connue: string | undefined };
+
+/** Les demandes dont le fil ne dit pas encore l'issue, par appel. */
 export function demandesHorsDuFil(
   demandes: readonly Demande[],
   threadId: string,
   etapes: readonly Etape[],
-): { appel: string; etat?: string; connue: string | undefined }[] {
+): HorsDuFil[] {
   const vues = new Map<string, number>();
   for (const { toolCall } of etapes)
     vues.set(toolCall.id, (vues.get(toolCall.id) ?? 0) + 1);
-  return etapes.flatMap(({ toolCall, result }) => {
+  return etapes.flatMap(({ toolCall, result }): HorsDuFil[] => {
     const { id } = toolCall;
     // Un identifiant réemployé dans le fil ne dit pas de quel appel il s'agit (#1087).
     if (vues.get(id) !== 1) return [];
