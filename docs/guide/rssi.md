@@ -4122,7 +4122,8 @@ un vrai compte (`server/tests/registre-protege.integration.test.ts`).
   `registre_conservation` passent à un rôle sans connexion, `escouade_registre`. Si le compte de
   l'application possédait le schéma `public` ou la base (leur propriétaire pourrait supprimer la
   table entière), ils passent aussi à ce rôle. Le compte de l'application garde le droit de créer
-  ses tables dans `public` : les mises à jour d'Escouade continuent sous ce compte.
+  ses tables dans `public` : les mises à jour d'Escouade continuent sous ce compte, sauf
+  [une migration refusée faute de droits](#une-migration-refusée-faute-de-droits).
 - **La purge garde la plus longue des deux durées.** Elle passe par une seule fonction
   (`escouade_purger_registre`, migration 0108), qui appartient au rôle propriétaire. Elle garde la
   plus longue entre `AUDIT_RETENTION_DAYS` et la durée écrite à la protection. Vide, cette durée
@@ -4297,6 +4298,62 @@ SELECT jours FROM registre_conservation;                            -- la durée
 ```
 
 Chacune des trois premières doit être refusée.
+
+### Une migration refusée faute de droits
+
+Sous un compte ordinaire, PostgreSQL refuse une migration qui touche à ce que ce compte ne possède
+pas : le registre protégé, ou une extension à créer ou à retirer. C'est voulu. La migration s'arrête
+alors sur ce message (#1830) :
+
+```
+La connexion marche, mais PostgreSQL refuse au compte de DATABASE_URL, faute de droits (42501), la migration <nom>. Rien n'a été appliqué : la base est restée comme avant ce lancement.
+```
+
+Ne cherchez ni du côté du réseau, ni du certificat. Toutes les migrations d'un lancement tiennent
+dans une seule transaction : celles qui passaient sont annulées avec celle qui est refusée. Le
+message ne cite ni compte ni objet de la base ; le journal de PostgreSQL dit lequel est refusé.
+
+1. **Arrêter Escouade** (le serveur et le worker) et sauvegarder la base. Lire la migration nommée,
+   dans `server/drizzle/`. Si le registre est protégé, noter sa durée de conservation :
+   `SELECT jours FROM registre_conservation;` (vide : illimitée).
+2. **Lancer les migrations sous le compte d'administration**, pour cette fois.
+
+   Composition Docker, sous le superutilisateur `openbot` :
+
+   ```sh
+   docker compose run --rm -e DATABASE_URL=postgres://openbot:openbot@postgres:5432/openbot migrate
+   ```
+
+   Base gérée, avec l'adresse du compte d'administration, tapée sans écho (`bash` ou `zsh`) :
+
+   ```sh
+   read -rs DATABASE_URL && export DATABASE_URL
+   docker run --rm -e DATABASE_URL --entrypoint sh escouade -c "cd /app/server && bun scripts/migrate.ts"
+   unset DATABASE_URL
+   ```
+
+   Image tout-en-un : le conteneur est resté allumé avec sa base, sans le serveur.
+
+   ```sh
+   docker exec -u root -w /app/server -e HOME=/home/apiuser <conteneur> sh -c 'DATABASE_URL="postgres://openbot:$(cat /var/lib/postgresql/pgpassword)@127.0.0.1:5432/openbot" /command/s6-setuidgid apiuser bun scripts/migrate.ts'
+   ```
+
+3. **Rendre à l'application ce que la migration vient de créer.** Ces tables appartiennent au compte
+   d'administration, et l'application n'y a pas accès. Relancer `compte-application.sql`, avec ce
+   compte dans `escouade.ancien_compte`, puis, si le registre est protégé, `proteger.sql`. Prendre
+   les deux scripts de la nouvelle version, et y écrire **la même durée** : laissée vide, la
+   conservation deviendrait illimitée. Les commandes sont celles de
+   [Protéger le registre](#protéger-le-registre). Dans l'image tout-en-un,
+   `registre-proteger.sh <même durée>` fait les deux.
+4. **Redémarrer Escouade** sous son compte habituel : il ne reste aucune migration à passer.
+
+Sur une base déjà en service, si la migration est refusée parce qu'elle crée une extension, un
+administrateur peut aussi la créer lui-même, puis relancer sous le compte habituel
+([déploiement](../deployment.md#contenu-de-limage)).
+
+Si le message nomme le journal des migrations (`drizzle.__drizzle_migrations`) et aucune migration,
+il manque au compte de l'application le droit de créer dans la base, qu'une restauration ne reprend
+pas : `GRANT CREATE ON DATABASE <base> TO <compte de l'application>`.
 
 ## Cloisonnement entre services
 
