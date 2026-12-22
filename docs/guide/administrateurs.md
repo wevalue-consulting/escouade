@@ -3734,8 +3734,10 @@ de bon : rien n'est refait, et le collègue IA le dit une fois le bail de la rep
 après qu'elle a été prise), même si le serveur est resté arrêté plus de sept jours. Une reprise finie
 quitte la file sept jours plus tard (journal `sign-in-resumes-purged`). Un objectif, lui, est remis en
 file avec le résultat. Un échec se lit au journal du serveur (`sign-in-resume-failed`), et ce qui
-attendait la connexion passe « en échec ». Une connexion faite avant cette version, et dont la reprise
-avait échoué, n'est pas rejouée.
+attendait la connexion passe « en échec ». Si le tour repris, après une validation ou une connexion,
+s'arrête sur une autre demande, le passage de la tâche programmée attend celle-ci, et se termine avec
+elle (#1866) ; un passage déjà resté « en attente » avant cette correction le reste. Une connexion faite
+avant cette version, et dont la reprise avait échoué, n'est pas rejouée.
 
 Un outil du tour qui ne finit jamais tient la conversation jusqu'au redémarrage du serveur : le tour
 arrêté attend la fin de l'outil en cours avant de la rendre. Une action d'ordinateur ne peut pas le

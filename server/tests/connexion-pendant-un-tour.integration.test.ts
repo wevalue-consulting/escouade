@@ -17,17 +17,20 @@ import {
   HeadlessToolSuspension,
   type HeadlessWaiting,
 } from "@openbot/toolkit/headless-tools";
+import type { ComponentCatalog } from "@openbot/toolkit/ports";
 import { createTurnRunner, TurnStoppedError } from "@openbot/toolkit/run-turn";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
+import { z } from "zod";
 import { createActorAgentResolver } from "../src/agents/agent-resolver";
 import { createAgentProfileStore } from "../src/agents/profile-store";
 import type { AgentActor } from "../src/agents/profile-types";
 import { serverTurnAdmission } from "../src/agents/turn-admission";
-import type { LanceurDesReprises } from "../src/approvals/person-response-sweep";
 import { createApprovedActionExecutor } from "../src/approvals/execute";
+import type { LanceurDesReprises } from "../src/approvals/person-response-sweep";
 import { createApprovalResumeTick } from "../src/approvals/resume-sweep";
 import { createApprovalService } from "../src/approvals/service";
 import { createApprovalStore } from "../src/approvals/store";
+import { currentApprovalContext } from "../src/approvals/types";
 import {
   type AuditInitiator,
   createAuditStore,
@@ -82,6 +85,7 @@ import {
 } from "../src/proactive/private-share";
 import { createResponsibilityStore } from "../src/responsibilities/store";
 import type { ResponsibilityStore } from "../src/responsibilities/types";
+import { createServerResponsibilityEngine } from "../src/responsibilities/wiring";
 import {
   createLocalThreadPlatform,
   serverRunnerView,
@@ -126,6 +130,8 @@ const actorFor = async (id: string): Promise<AgentActor> => ({
   role: "user",
 });
 
+const ACTION = "essai/agir";
+const QUOI = z.object({ quoi: z.string() });
 const llm = new LLMock({ host: "127.0.0.1", port: 0 });
 type Pas = {
   content?: string;
@@ -145,8 +151,35 @@ const resolver = createActorAgentResolver({
     loadSkills: async () => [],
     choose: async () => null,
   }),
-  loadToolsForActor: () => async () => [],
+  // Une action que la personne valide d'abord (#1866).
+  loadToolsForActor: (actorId) => async (botId) => [
+    {
+      name: "agir",
+      ref: ACTION,
+      description: "Fait une action que la personne valide d'abord.",
+      parameters: QUOI,
+      execute: (args: unknown) => agir({ actorId, botId, args }),
+    },
+  ],
 });
+const validations = createApprovalStore(database);
+const approvalService = createApprovalService(validations);
+/** Les actions faites, dans l'ordre. */
+const faites: string[] = [];
+async function agir(action: { actorId: string; botId: string; args: unknown }) {
+  const { quoi } = QUOI.parse(action.args);
+  await approvalService.gate({
+    actorId: action.actorId,
+    botId: action.botId,
+    toolRef: ACTION,
+    effect: "send",
+    scope: "*",
+    args: action.args,
+    continuation: currentApprovalContext(),
+  });
+  faites.push(quoi);
+  return "Fait.";
+}
 const ordinateur: Pick<
   ComputerGateway,
   "signIn" | "signInCode" | "requestHelp" | "seatFor"
@@ -256,6 +289,33 @@ const toutReprendre = async (tick = passer) => {
   for (let i = 0; i < 6; i += 1) await tick();
 };
 
+/** Un passage de la boucle des validations. */
+const jamais = async () => {
+  throw new Error("Cet essai ne passe pas par là.");
+};
+function validationsReprises(
+  autrement: Partial<Parameters<typeof createApprovalResumeTick>[0]> = {},
+) {
+  return createApprovalResumeTick({
+    recordDeadlineLine: jamais,
+    approvalQueue: queue,
+    approvalOwner: `connexion-${suite}-validations`,
+    approvalService,
+    executeApprovedAction: agir,
+    database,
+    auditStore,
+    responsibilityStore: {} as ResponsibilityStore,
+    groupConversations: conversationsDeGroupe(),
+    approvalContinuationRunner: runTurn as LanceurDesReprises,
+    channelStore,
+    actorFor,
+    sourceForCoordinationRun: async () => null,
+    notify: async () => {},
+    ecart: async () => null,
+    ...autrement,
+  });
+}
+
 const people: string[] = [];
 const objectifsLances: string[] = [];
 const bots: string[] = [];
@@ -284,6 +344,7 @@ afterEach(() => {
 beforeEach(() => {
   requetes.length = 0;
   avis.length = 0;
+  faites.length = 0;
 });
 afterAll(async () => {
   await llm.stop();
@@ -820,6 +881,26 @@ describe("ce que la reprise d'une connexion ne fait pas", () => {
       .where(eq(signInRequests.id, id));
     expect(demande?.status).toBe("filling");
   }, 30_000);
+
+  test("la clôture est défaite après la mise en file : la reprise l'est aussi", async () => {
+    const s = await seed();
+    const { id } = await demander(s, "Va voir ma déclaration.");
+    let enFile = 0;
+    const service = createSignInService({
+      store: createPasswordStore(database),
+      gateway: ordinateur,
+      encryptionKey: KEY,
+      onResolved: async (request, transaction) => {
+        await mettreEnFileLaReprise(request, transaction);
+        enFile += 1;
+        throw new Error("la base coupe avant la fin");
+      },
+    });
+    await seConnecter(s, id, service).catch(() => undefined);
+    expect(enFile).toBe(1);
+    // Écrite à côté de la transaction, elle resterait : un tour partirait pour une demande ouverte.
+    expect(await file(id)).toBeUndefined();
+  }, 30_000);
 });
 
 describe("ce qui attendait la connexion", () => {
@@ -982,6 +1063,260 @@ describe("ce qui attendait la connexion", () => {
   }, 30_000);
 });
 
+/*
+ * Escouade (#1866) : un tour repris peut s'arrêter de nouveau, sur une demande d'un autre genre. Ce qui
+ * attendait la première attend la seconde. Le passage d'une tâche programmée gardait la première,
+ * déjà close : il restait « en attente » dans l'historique pour toujours.
+ */
+describe("une validation, puis une connexion, et l'inverse", () => {
+  const demanderA = (quoi: string): Pas => ({
+    toolCalls: [{ name: "agir", arguments: JSON.stringify({ quoi }) }],
+  });
+  /** Un tour qui s'arrête sur l'étape donnée. */
+  async function arreterSur(s: Tour, pas: Pas) {
+    script = () => pas;
+    const arret = await ecrire(s, "Fais ta tâche.").then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    if (!(arret instanceof HeadlessToolSuspension)) throw arret;
+    return arret.waiting;
+  }
+  async function personne() {
+    const s = await seed();
+    await validations.setEnabled(s.owner.id, true);
+    return s;
+  }
+  const autoriser = async (s: Tour, attente: unknown) => {
+    const { approvalId } = attente as { approvalId: string };
+    await approvalService.decide(s.owner.id, approvalId, "allow_once");
+    await toutReprendre(validationsReprises());
+  };
+  const moi = (s: Tour) => ({ id: s.owner.id, userId: s.owner.id });
+
+  test.each([
+    {
+      fin: "faite",
+      repondre: async (s: Tour, id: string) => void (await seConnecter(s, id)),
+      lu: `Signed in to ${SITE}`,
+    },
+    {
+      fin: "refusée",
+      repondre: async (s: Tour, id: string) =>
+        void (await connexions.cancel(s.owner.id, id, moi(s))),
+      lu: "chose not to sign in",
+    },
+    {
+      fin: "échue",
+      repondre: async (s: Tour, id: string) => {
+        await database
+          .update(signInRequests)
+          .set({ expiresAt: new Date(0) })
+          .where(eq(signInRequests.id, id));
+        await connexions.sweepExpired({ ownerUserId: s.owner.id });
+      },
+      lu: "before the request expired",
+    },
+  ])(
+    "une tâche programmée validée, puis la connexion $fin : son passage se termine",
+    async ({ repondre, lu }) => {
+      const s = await personne();
+      const passage = await routineQuiAttend(
+        s,
+        await arreterSur(s, demanderA("un")),
+      );
+      script = () => seConnecterA(SITE);
+      await autoriser(s, (await passage())?.waiting);
+      expect(faites).toEqual(["un"]);
+      // Le passage attend la connexion, et le dit.
+      const attente = await passage();
+      expect(attente).toMatchObject({
+        status: "waiting",
+        waiting: { kind: "computer_sign_in", site: SITE },
+        error: expect.stringContaining(SITE),
+      });
+      expect(attente?.waiting).not.toHaveProperty("approvalId");
+      script = () => ({ content: "Réponse" });
+      await repondre(s, String(attente?.waiting?.signInRequestId));
+      await toutReprendre();
+      expect(requetes).toHaveLength(3);
+      expect(recit(requetes[2])).toContain(lu);
+      expect(await passage()).toMatchObject({
+        status: "succeeded",
+        waiting: null,
+        error: null,
+      });
+      expect(faites).toEqual(["un"]);
+    },
+    30_000,
+  );
+
+  test("une tâche programmée connectée, puis une validation : son passage se termine", async () => {
+    const s = await personne();
+    const passage = await routineQuiAttend(
+      s,
+      await arreterSur(s, seConnecterA(SITE)),
+    );
+    script = () => demanderA("un");
+    await seConnecter(s, String((await passage())?.waiting?.signInRequestId));
+    await toutReprendre();
+    const attente = await passage();
+    expect(attente).toMatchObject({
+      status: "waiting",
+      waiting: { kind: "approval" },
+    });
+    // Rien ne reste de la connexion close : une clôture tardive de celle-ci n'y touche pas.
+    expect(attente?.waiting).not.toHaveProperty("signInRequestId");
+    script = () => ({ content: "Réponse" });
+    await autoriser(s, attente?.waiting);
+    expect(faites).toEqual(["un"]);
+    expect(await passage()).toMatchObject({
+      status: "succeeded",
+      waiting: null,
+      error: null,
+    });
+  }, 30_000);
+
+  test("deux validations, puis une connexion, puis une validation : le passage suit chaque demande", async () => {
+    const s = await personne();
+    const passage = await routineQuiAttend(
+      s,
+      await arreterSur(s, demanderA("un")),
+    );
+    const premiere = (await passage())?.waiting;
+    script = () => demanderA("deux");
+    await autoriser(s, premiere);
+    const deuxieme = (await passage())?.waiting;
+    expect(deuxieme).toMatchObject({ kind: "approval" });
+    expect(deuxieme?.approvalId).not.toBe(premiere?.approvalId);
+    expect(deuxieme?.requestId).toBe(deuxieme?.approvalId);
+    script = () => seConnecterA(SITE);
+    await autoriser(s, deuxieme);
+    const connexion = (await passage())?.waiting;
+    expect(connexion).toMatchObject({ kind: "computer_sign_in" });
+    script = () => demanderA("trois");
+    await seConnecter(s, String(connexion?.signInRequestId));
+    await toutReprendre();
+    const derniere = await passage();
+    expect(derniere).toMatchObject({
+      status: "waiting",
+      waiting: { kind: "approval" },
+    });
+    script = () => ({ content: "Réponse" });
+    await autoriser(s, derniere?.waiting);
+    expect(faites).toEqual(["un", "deux", "trois"]);
+    expect(await passage()).toMatchObject({
+      status: "succeeded",
+      waiting: null,
+      error: null,
+    });
+  }, 30_000);
+
+  test.each([
+    { ordre: "une validation puis une connexion", validation: true },
+    { ordre: "une connexion puis une validation", validation: false },
+  ])(
+    "un objectif, $ordre : son run suit chaque demande et se termine",
+    async ({ validation }) => {
+      const s = await personne();
+      const objectifs = createResponsibilityStore(database, {
+        resolveTarget: async () => ({ threadId: s.own.threadId }),
+        ecart: async () => null,
+      });
+      // Le moteur du serveur : les tours de l'objectif tournent chez lui, pas dans ces boucles.
+      const moteur = createServerResponsibilityEngine({
+        database,
+        responsibilityStore: objectifs,
+        threadPlatform: platform,
+        routineAgentRunner: serverRunnerView(runner),
+        componentCatalog: {
+          names: new Set(),
+          toolsForTurn: async () => [],
+        } as unknown as ComponentCatalog,
+        buildAgentFor: ({ ownerUserId, agentId, initiator }) =>
+          resolver.resolveAgentForActor(
+            { id: ownerUserId, role: "user" },
+            agentId,
+            { initiator },
+          ),
+        actorFor,
+        computerGateway: ordinateur as ComputerGateway,
+        agentProfileStore: profileStore,
+        bootAuditStore: auditStore,
+        signInService: connexions,
+        channelStore,
+        notify: async () => {},
+      });
+      const objectif = await objectifs.create(s.owner.id, {
+        agentId: s.botId,
+        channelId: s.own.id,
+        title: "Suivre la déclaration",
+        instruction: "Va voir la déclaration.",
+        successCriteria: "Elle est à jour.",
+        subscriptions: [{ source: "github", eventType: "issues.opened" }],
+      });
+      const { runIds } = await moteur.ingest({
+        ownerUserId: s.owner.id,
+        source: "manual",
+        externalId: randomUUID(),
+        type: "requested",
+        responsibilityId: objectif.id,
+        payload: {},
+      });
+      const [runId] = runIds;
+      if (!runId) throw new Error("L'objectif n'a pas de run.");
+      objectifsLances.push(runId);
+      const run = async () =>
+        (
+          await database
+            .select()
+            .from(responsibilityRuns)
+            .where(eq(responsibilityRuns.id, runId))
+        )[0];
+      const avancer = () =>
+        moteur.dispatch({ owner: `connexion-${suite}-objectif`, limit: 50 });
+      const etapes = [demanderA("un"), seConnecterA(SITE)];
+      if (!validation) etapes.reverse();
+      for (const [rang, etape] of etapes.entries()) {
+        script = () => etape;
+        await avancer();
+        const attente = await run();
+        expect(attente?.status).toBe("waiting");
+        const connexion = attente?.waiting?.signInRequestId;
+        expect(connexion === undefined).toBe(validation === (rang === 0));
+        if (connexion) {
+          await seConnecter(s, String(connexion));
+          await toutReprendre(
+            serveur("objectif", { responsibilityStore: objectifs }).passer,
+          );
+        } else {
+          await approvalService.decide(
+            s.owner.id,
+            String(attente?.waiting?.approvalId),
+            "allow_once",
+          );
+          await toutReprendre(
+            validationsReprises({ responsibilityStore: objectifs }),
+          );
+        }
+        expect((await run())?.status).toBe("queued");
+      }
+      script = () => ({ content: "Réponse" });
+      await avancer();
+      expect(await run()).toMatchObject({
+        status: "succeeded",
+        waiting: null,
+        error: null,
+        replyText: "Réponse",
+      });
+      expect(faites).toEqual(["un"]);
+      expect(requetes).toHaveLength(3);
+      expect(recit(requetes[2])).toContain(`Signed in to ${SITE}`);
+    },
+    30_000,
+  );
+});
+
 describe("une connexion demandée dans un groupe", () => {
   /** Un groupe de deux collègues IA, dont le premier attend une connexion. */
   async function groupeQuiAttend() {
@@ -1030,47 +1365,6 @@ describe("une connexion demandée dans un groupe", () => {
     };
   }
 
-  /** La boucle des validations, pour l'accord de partage. Aucune ne relance un tour ici. */
-  function validationsReprises(
-    validations: ReturnType<typeof createApprovalStore>,
-    groupConversations: ReturnType<typeof conversationsDeGroupe>,
-  ) {
-    const approvalService = createApprovalService(validations);
-    const jamais = async () => {
-      throw new Error("Un accord de partage n'appelle rien.");
-    };
-    return createApprovalResumeTick({
-      recordDeadlineLine: jamais,
-      approvalQueue: queue,
-      approvalOwner: `connexion-${suite}-validations`,
-      approvalService,
-      executeApprovedAction: createApprovedActionExecutor({
-        sourceFor: async () => ({}),
-        gate: approvalService.gate,
-        computerTools: async () => [],
-        hostTools: () => [],
-        callTool: jamais,
-        credentialActorFor: async (actorId) => actorId,
-        spendOneTimeConsent: async () => {},
-        coordinationCall: async () => null,
-        answer: vendorAnswer,
-        privateShareToolRef: PRIVATE_SHARE_TOOL_REF,
-        refusalMarker: REFUSAL_MARKER,
-        personInitiator: PERSON_INITIATOR,
-      }),
-      database,
-      auditStore,
-      responsibilityStore: {} as ResponsibilityStore,
-      groupConversations,
-      approvalContinuationRunner: jamais,
-      channelStore,
-      actorFor,
-      sourceForCoordinationRun: async () => null,
-      notify: async () => {},
-      ecart: async () => null,
-    });
-  }
-
   test("la ligne qui attendait porte la réponse, même quand un autre tour tenait le fil", async () => {
     const { s, fil, id, channelId, ligne } = await groupeQuiAttend();
     script = () => ({ content: `Réponse ${requetes.length}` });
@@ -1100,7 +1394,6 @@ describe("une connexion demandée dans un groupe", () => {
         .values({ channelId, userId: autre.id });
       const SECRET = "Le remboursement de Claire est de 412 euros.";
       script = () => ({ content: SECRET });
-      const validations = createApprovalStore(database);
       const groupConversations = conversationsDeGroupe({
         privateShare: createPrivateShareCheck({ approvals: validations }),
       });
@@ -1117,12 +1410,28 @@ describe("une connexion demandée dans un groupe", () => {
       expect(await groupConversations.closeWaiting(id, "Trop tard.")).toBe(
         false,
       );
-      await createApprovalService(validations).decide(
-        s.owner.id,
-        approvalId,
-        choix,
+      await approvalService.decide(s.owner.id, approvalId, choix);
+      await toutReprendre(
+        validationsReprises({
+          groupConversations,
+          // L'accord de partage n'appelle rien, et ne relance aucun tour.
+          approvalContinuationRunner: jamais,
+          executeApprovedAction: createApprovedActionExecutor({
+            sourceFor: async () => ({}),
+            gate: approvalService.gate,
+            computerTools: async () => [],
+            hostTools: () => [],
+            callTool: jamais,
+            credentialActorFor: async (actorId) => actorId,
+            spendOneTimeConsent: async () => {},
+            coordinationCall: async () => null,
+            answer: vendorAnswer,
+            privateShareToolRef: PRIVATE_SHARE_TOOL_REF,
+            refusalMarker: REFUSAL_MARKER,
+            personInitiator: PERSON_INITIATOR,
+          }),
+        }),
       );
-      await toutReprendre(validationsReprises(validations, groupConversations));
       const close = await ligne();
       expect(close.status).toBe(status as never);
       if (choix === "allow_once") expect(close.text).toBe(SECRET);
