@@ -75,10 +75,12 @@ export function NewResponsibilityDialog({
   const availableBots =
     bots.data?.filter((bot) => selectedChannel?.agentIds.includes(bot.id)) ??
     [];
+  // Escouade (#1861) : jamais un groupe, que le serveur refuse aussi.
   const offered =
     channels.data?.filter(
       (channel) =>
         channel.active &&
+        channel.agentIds.length === 1 &&
         (fixedBot === undefined || channel.agentIds.includes(fixedBot)),
     ) ?? [];
   const create = useMutation(createResponsibilityMutationOptions(queryClient));
@@ -89,8 +91,8 @@ export function NewResponsibilityDialog({
           <DialogTitle>{t("Nouvel objectif", "New goal")}</DialogTitle>
           <DialogDescription>
             {t(
-              "Un objectif durable. Le collègue IA y travaille dans la conversation choisie.",
-              "An ongoing goal. The Bot works on it in the conversation you pick.",
+              "Un objectif durable. Le collègue IA y travaille dans la conversation choisie, jamais dans un groupe.",
+              "An ongoing goal. The Bot works on it in the conversation you pick, never in a group.",
             )}
           </DialogDescription>
         </DialogHeader>

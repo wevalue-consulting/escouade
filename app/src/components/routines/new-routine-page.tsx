@@ -46,14 +46,21 @@ import { createRoutineMutationOptions } from "@/lib/routines/mutations";
 import { openingOf } from "@/lib/voice/cut";
 import { queryClient } from "@/query-client";
 
-/** The conversations a routine for this Bot may post in: live ones the Bot is in. */
+/**
+ * The conversations a routine for this Bot may post in: live ones the Bot is in.
+ *
+ * Escouade (#1861) : jamais un groupe, que le serveur refuse aussi.
+ */
 function conversationsWith(
   channels: ChannelSummary[] | undefined,
   agentId: string,
 ): ChannelSummary[] {
   return (channels ?? []).filter(
     (channel) =>
-      channel.active && !channel.task && channel.agentIds.includes(agentId),
+      channel.active &&
+      !channel.task &&
+      channel.agentIds.length === 1 &&
+      channel.agentIds.includes(agentId),
   );
 }
 

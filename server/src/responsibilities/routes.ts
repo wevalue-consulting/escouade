@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { personError } from "@openbot/shared/person-messages";
 import { Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { AppVariables } from "../auth/guards";
@@ -9,6 +10,7 @@ import { inboundAddressFor } from "./email";
 import type { ResponsibilityEngine } from "./engine";
 import type { TriggerRecord, TriggerStore } from "./triggers";
 import {
+  ResponsibilityGroupError,
   ResponsibilityNotFoundError,
   ResponsibilityRefusedError,
   type ResponsibilityStore,
@@ -28,6 +30,9 @@ export function createResponsibilityRoutes(
   routes.onError((error, context) => {
     if (error instanceof ResponsibilityNotFoundError)
       return context.json({ error: error.message }, 404);
+    // Escouade (#1861) : la phrase du magasin parle au modèle ; celle-ci, à la personne.
+    if (error instanceof ResponsibilityGroupError)
+      return context.json(personError("group.direct_only"), 400);
     if (error instanceof ResponsibilityRefusedError)
       return context.json({ error: error.message }, 400);
     console.error(

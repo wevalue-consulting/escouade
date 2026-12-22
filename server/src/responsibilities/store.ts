@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
+import { estPartagee } from "../channels/hors-du-groupe";
 import { reasonWithoutStatement } from "../db/query-failure";
 import type { Database } from "../db/client";
 import { routines } from "../db/schema/coworker";
@@ -23,6 +24,7 @@ import {
   parseResponsibilityInput,
   parseResponsibilityPatch,
   type Responsibility,
+  ResponsibilityGroupError,
   ResponsibilityNotFoundError,
   ResponsibilityRefusedError,
   type ResponsibilityStore,
@@ -47,6 +49,14 @@ export function createResponsibilityStore(
      * objectif (`people/ecart.ts`). Exigé, pour que le câblage ne puisse pas l'oublier.
      */
     ecart: EcartDeLaPersonne;
+    /**
+     * Escouade (#1861) : la conversation que la personne est seule à avoir avec ce collègue IA,
+     * créée s'il n'y en a pas. Absente, un objectif qui vise un groupe est sauté.
+     */
+    directe?: (
+      ownerUserId: string,
+      agentId: string,
+    ) => Promise<{ id: string; threadId: string }>;
   },
 ): ResponsibilityStore {
   /*
@@ -70,6 +80,47 @@ export function createResponsibilityStore(
       );
       return "illisible";
     }
+  }
+  /** La conversation directe d'un objectif qui vise un groupe. Une panne se lit au journal : il est sauté. */
+  async function conversationDirecte(
+    goal: Pick<Responsibility, "ownerUserId" | "agentId">,
+    runId: string,
+  ): Promise<{ id: string; threadId: string } | "impossible"> {
+    try {
+      return options.directe
+        ? await options.directe(goal.ownerUserId, goal.agentId)
+        : "impossible";
+    } catch (error) {
+      console.error(
+        JSON.stringify({
+          type: "goal-direct-conversation-unavailable",
+          runId,
+          reason: reasonWithoutStatement(error),
+        }),
+      );
+      return "impossible";
+    }
+  }
+  async function autreRunOuvert(
+    connection: Connection,
+    goalId: string,
+    runId: string,
+  ): Promise<boolean> {
+    const [autre] = await connection
+      .select({ id: responsibilityRuns.id })
+      .from(responsibilityRuns)
+      .where(
+        and(
+          eq(responsibilityRuns.responsibilityId, goalId),
+          ne(responsibilityRuns.id, runId),
+          or(
+            inArray(responsibilityRuns.status, ["running", "waiting"]),
+            isNotNull(responsibilityRuns.continuation),
+          ),
+        ),
+      )
+      .limit(1);
+    return Boolean(autre);
   }
   async function owned(
     connection: Connection,
@@ -156,6 +207,8 @@ export function createResponsibilityStore(
         throw new ResponsibilityRefusedError(
           "Choose an accessible Bot and conversation you belong to.",
         );
+      if (await estPartagee(database, value.channelId))
+        throw new ResponsibilityGroupError();
       const [row] = await database
         .insert(responsibilities)
         .values({
@@ -391,7 +444,10 @@ export function createResponsibilityStore(
       // actor/Bot/channel stores; running it inside two simultaneous transactions on a pool of
       // two would deadlock both while each waited for a third connection.
       const [reference] = await database
-        .select({ responsibilityId: responsibilityRuns.responsibilityId })
+        .select({
+          responsibilityId: responsibilityRuns.responsibilityId,
+          reprise: sql<boolean>`${responsibilityRuns.continuation} is not null`,
+        })
         .from(responsibilityRuns)
         .where(eq(responsibilityRuns.id, runId));
       if (!reference) return null;
@@ -424,7 +480,17 @@ export function createResponsibilityStore(
         targetGoal.status === "active" && !ecartee
           ? await repeatsOf(database, targetGoal)
           : null;
-      return database.transaction(async (transaction) => {
+      /*
+       * Escouade (#1861) : JAMAIS DANS UN GROUPE (`channels/hors-du-groupe.ts`). La reprise d'un run
+       * déjà commencé reste dans son fil : l'instantané qu'elle porte est celui de ce fil.
+       */
+      const horsDuGroupe =
+        target &&
+        !reference.reprise &&
+        (await estPartagee(database, targetGoal.channelId))
+          ? await conversationDirecte(targetGoal, runId)
+          : null;
+      const commence = await database.transaction(async (transaction) => {
         const [reference] = await transaction
           .select({ responsibilityId: responsibilityRuns.responsibilityId })
           .from(responsibilityRuns)
@@ -455,10 +521,21 @@ export function createResponsibilityStore(
           return null;
         }
         if (run.status !== "queued") return null;
+        // Un autre run vient de le déplacer : tout ce qui a été lu plus haut est à relire.
+        if (goal.channelId !== targetGoal.channelId) return "deplace";
+        /*
+         * Un autre run de cet objectif qui attend une réponse, ou qui tourne, reprendrait dans le fil
+         * de l'objectif : celui-ci n'est pas déplacé tant qu'il y en a un.
+         */
+        const deplace =
+          horsDuGroupe &&
+          horsDuGroupe !== "impossible" &&
+          !(await autreRunOuvert(transaction, goal.id, runId));
         if (
           goal.status !== "active" ||
           ecartee ||
           !target ||
+          horsDuGroupe === "impossible" ||
           target.threadId !== goal.threadId
         ) {
           await transaction
@@ -483,6 +560,15 @@ export function createResponsibilityStore(
           .from(responsibilityEvents)
           .where(eq(responsibilityEvents.id, run.eventId));
         if (!event) throw new Error("Responsibility run has no event.");
+        if (deplace)
+          await transaction
+            .update(responsibilities)
+            .set({
+              channelId: horsDuGroupe.id,
+              threadId: horsDuGroupe.threadId,
+              updatedAt: new Date(),
+            })
+            .where(eq(responsibilities.id, goal.id));
         await transaction
           .update(responsibilityRuns)
           .set({ status: "running", startedAt: new Date(), finishedAt: null })
@@ -492,8 +578,9 @@ export function createResponsibilityStore(
           responsibilityId: goal.id,
           ownerUserId: goal.ownerUserId,
           agentId: goal.agentId,
-          channelId: goal.channelId,
-          threadId: goal.threadId,
+          channelId: deplace ? horsDuGroupe.id : goal.channelId,
+          threadId: deplace ? horsDuGroupe.threadId : goal.threadId,
+          ...(deplace ? { horsDuGroupe: true } : {}),
           instruction: goal.instruction,
           successCriteria: goal.successCriteria,
           progress: goal.progress,
@@ -507,6 +594,9 @@ export function createResponsibilityStore(
           repeats,
         };
       });
+      return commence === "deplace"
+        ? await store.beginRun(runId, recovery)
+        : commence;
     },
     async settleRun(runId, outcome) {
       await database.transaction(async (transaction) => {

@@ -1510,7 +1510,16 @@ if (composio) {
  * them refuses, which is the honest behaviour for a deployment that never wired it, and would be a
  * silent outage for this one.
  */
-const routineStore = createRoutineStore(database);
+/*
+ * Escouade (#1861) : où publient une tâche programmée et un objectif demandés dans un groupe, ou dont
+ * la conversation en est devenue un (`channels/hors-du-groupe.ts`).
+ */
+const conversationDirecte = async (ownerUserId: string, agentId: string) =>
+  channelStore.direct(await actorFor(ownerUserId), agentId, { seule: true });
+const routineStore = createRoutineStore(database, {
+  directe: async (ownerUserId, agentId) =>
+    (await conversationDirecte(ownerUserId, agentId)).id,
+});
 useRoutineTools(routineStore);
 // Routines is on from the start in every edition, for every Bot. See personal-defaults.ts.
 await ensureAlwaysOnApp(
@@ -1570,6 +1579,7 @@ const responsibilityStore = createResponsibilityStore(database, {
   },
   // Escouade (#663) : le run d'un objectif d'une personne écartée est sauté, sans tour.
   ecart: ecartDeLaPersonne,
+  directe: conversationDirecte,
 });
 const responsibilityBindings = createResponsibilityBindingStore(database, {
   store: credentialStore,
@@ -2431,6 +2441,8 @@ const routineRunner = createRoutineRunner({
   auditStore: bootAuditStore,
   // Escouade (#645) : le passage d'une personne écartée est sauté, sans tour.
   ecart: ecartDeLaPersonne,
+  directe: conversationDirecte,
+  ecrireDansLeFil: (line) => durableRunner.recordDeadlineLine(line),
   runTurn: createTurnRunner({
     prepareRunInput: prepareProductRunInput,
     onKnownStop: productTelemetry.stopKnown,
@@ -2662,6 +2674,7 @@ const responsibilityEngine = createServerResponsibilityEngine({
   bootAuditStore,
   signInService,
   channelStore,
+  ecrireDansLeFil: (line) => durableRunner.recordDeadlineLine(line),
   // Assigned further down, once delivery is wired.
   notify: (scope, input) => deliveryNotifications(scope, input),
 });

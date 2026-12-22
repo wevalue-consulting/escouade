@@ -31,6 +31,7 @@ import {
   channelMemberships,
   channels,
 } from "../db/schema";
+import { A_PLUSIEURS } from "./apercu";
 
 /** Une connexion ou une transaction : `direct()` lit le sujet en cours sous son verrou. */
 type Connection = Pick<
@@ -66,9 +67,12 @@ export async function currentSubject(
   connection: Connection,
   userId: string,
   agentId: string,
+  /** Escouade (#1861) : seulement une conversation que la personne est seule à lire. */
+  seule = false,
 ): Promise<string | null> {
   return (
-    (await currentSubjects(connection, userId, agentId)).get(agentId) ?? null
+    (await currentSubjects(connection, userId, agentId, seule)).get(agentId) ??
+    null
   );
 }
 
@@ -82,6 +86,7 @@ export async function currentSubjects(
   connection: Connection,
   userId: string,
   agentId?: string,
+  seule = false,
 ): Promise<Map<string, string>> {
   const pointer = sql`(select ${agentPreferences.currentChannelId} from ${agentPreferences} where ${agentPreferences.userId} = ${userId} and ${agentPreferences.agentId} = ${channelAgents.agentId})`;
   const found = await connection
@@ -104,7 +109,13 @@ export async function currentSubjects(
         agentId === undefined ? undefined : eq(channelAgents.agentId, agentId),
       ),
     )
-    .where(and(isNull(channels.deletedAt), IS_SUBJECT))
+    .where(
+      and(
+        isNull(channels.deletedAt),
+        IS_SUBJECT,
+        seule ? sql`not ${A_PLUSIEURS}` : undefined,
+      ),
+    )
     // Par collègue IA, le pointeur d'abord, s'il désigne l'une de ces lignes ; sinon la plus récente.
     .orderBy(
       channelAgents.agentId,

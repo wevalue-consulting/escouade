@@ -32,6 +32,23 @@ vigilance renforcée est active, et `delete_routine` demande comme toute suppres
 calendrier propre : il s'exécute sur demande, quand un événement le réveille, ou quand une routine le
 lance. Un objectif récurrent n'est jamais clos par l'une de ses exécutions ; seule la personne y met fin.
 
+## Jamais dans un groupe
+
+Une routine et un objectif publient dans une conversation à une seule personne et un seul collègue IA
+([#1861](https://github.com/wevalue-consulting/escouade/issues/1861)). Leur tour tourne dans le fil
+personnel de leur propriétaire, que l'écran d'un groupe n'affiche pas : la réponse n'y serait pas lue.
+
+- **Au choix de la conversation.** Le formulaire ne propose pas les groupes et le serveur les refuse
+  (`group.direct_only`). Demandée à un collègue IA dans un groupe, la routine vise la conversation
+  directe de la personne avec lui, créée s'il n'y en a pas, et l'outil lui demande de le dire.
+- **À chaque exécution.** Une conversation directe devient un groupe quand une personne y arrive. La
+  première exécution qui trouve un groupe déplace la routine ou l'objectif dans la conversation directe,
+  puis écrit un avis dans son fil, une fois. Le registre porte ce déplacement pour une routine
+  (`routine.updated`, `cause: "group"`). Si la conversation directe ne peut pas s'ouvrir, l'exécution
+  est sautée, avec sa raison.
+- **Une exécution qui attend une réponse** (une validation, par exemple) finit dans le fil où elle a
+  commencé. Un objectif n'est déplacé que quand aucune de ses exécutions n'attend ni ne tourne.
+
 ## Plancher de 15 minutes et plafond de 20 routines
 
 Une routine se déclenche au plus toutes les 15 minutes : un modèle peut être convaincu de tout ce

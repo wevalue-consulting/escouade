@@ -16,11 +16,13 @@ import {
   parseApprovalResult,
 } from "../approvals/types";
 import type { AuditInitiator, AuditStore } from "../audit";
+import { avisHorsDuGroupe } from "../channels/hors-du-groupe";
 import type { ChannelStore } from "../channels/routes";
 import type { ComputerGateway } from "../computer/gateway";
 import { createHeadlessComputerTools } from "../computer/headless-tools";
 import type { Database } from "../db/client";
 import type { DeliveryScope } from "../delivery/types";
+import type { DeadlineLine } from "../runtime/postgres-agent-runner";
 import { markUntrusted } from "../untrusted-content";
 import { createWorkQueue } from "../work/queue";
 import {
@@ -57,6 +59,8 @@ export function createServerResponsibilityEngine(deps: {
     scope: DeliveryScope,
     input: { id: string; kind: "reply"; text: string },
   ) => Promise<void>;
+  /** Escouade (#1861) : écrit une ligne dans un fil, sans tour (`recordDeadlineLine`). */
+  ecrireDansLeFil?: (line: DeadlineLine) => Promise<void>;
   /** How long a run waits for a busy conversation. `BUSY_RETRY` unless a test says otherwise. */
   busyRetry?: BusyRetry;
 }): ResponsibilityEngine {
@@ -148,6 +152,26 @@ export function createServerResponsibilityEngine(deps: {
         const toolResult = saved
           ? parseApprovalResult(saved.response)
           : undefined;
+        // Escouade (#1861) : ce run quitte un groupe ; le dire où sa réponse arrive.
+        const dire = context.horsDuGroupe
+          ? avisHorsDuGroupe(
+              "goal",
+              {
+                id: context.responsibilityId,
+                ownerUserId: context.ownerUserId,
+                agentId: context.agentId,
+                threadId: context.threadId,
+              },
+              deps.ecrireDansLeFil,
+              async (text) =>
+                channelStore.recordActivity(
+                  await actorFor(context.ownerUserId),
+                  context.channelId,
+                  { text, agentId: context.agentId, at: new Date() },
+                ),
+            )
+          : async () => {};
+        await dire();
         return runner({
           ownerUserId: context.ownerUserId,
           routineId: context.responsibilityId,
@@ -178,7 +202,7 @@ export function createServerResponsibilityEngine(deps: {
               ? { repeats: whyItRepeats(context.repeats) }
               : {}),
           }),
-        });
+        }).finally(() => dire(true));
       },
       onReply: async (context, text) => {
         await channelStore.recordActivity(

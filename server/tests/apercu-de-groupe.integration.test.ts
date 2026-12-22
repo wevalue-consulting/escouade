@@ -39,6 +39,7 @@ import {
   channelMemberships,
   channels,
   channelThreads,
+  routines as lignesDeTaches,
   users,
   workItems,
 } from "../src/db/schema";
@@ -182,6 +183,24 @@ async function ligne(channelId: string) {
     .from(channels)
     .where(eq(channels.id, channelId));
   return row;
+}
+
+/**
+ * Une tâche programmée qui vise un groupe, telle qu'une version d'avant #1861 l'a enregistrée : la
+ * créer ainsi est refusé depuis, et elle ne quitte le groupe qu'à son prochain passage.
+ */
+async function tacheVisant(qui: AgentActor, agentId: string, id: string) {
+  await database.insert(lignesDeTaches).values({
+    id: `tache-${randomUUID()}`,
+    ownerUserId: qui.id,
+    agentId,
+    channelId: id,
+    title: "Point du jour",
+    instruction: "Faire le point.",
+    cron: "0 9 * * *",
+    timezone: "Europe/Paris",
+    nextRunAt: new Date(Date.now() + 86_400_000),
+  });
 }
 
 async function dansLaListe(qui: AgentActor, channelId: string) {
@@ -455,27 +474,18 @@ describe("un aperçu déjà enregistré se relit par la même règle", () => {
         lastMessageSourceId: source,
       })
       .where(eq(channels.id, id));
-    await routines.create({
-      ownerUserId: alice.id,
-      agentId: bot,
-      title: "Point du jour",
-      instruction: "Faire le point.",
-      cron: "0 9 * * *",
-      timezone: "Europe/Paris",
-      channelId: id,
-    });
+    await tacheVisant(alice, bot, id);
     for (const qui of [alice, bob])
       expect((await dansLaListe(qui, id))?.lastMessage).toBe(lu);
     const routine = JSON.stringify(await routines.listFor(alice.id));
     expect(routine.includes("Claire")).toBe(lu === TEXTE);
-    // Le refus qui nomme les conversations possibles lit le même aperçu.
-    conversations.push((await store.create(alice, [bot])).id);
-    const refus = await routines
-      .conversationFor(alice.id, bot, {})
-      .then(String, (error: unknown) => String(error));
-    expect(refus.includes("Claire")).toBe(lu === TEXTE);
-    // La phrase neutre n'est jamais un titre.
-    expect(refus).not.toContain(APERCU_NON_PARTAGE);
+    // Le choix d'une conversation pour une tâche ne propose jamais un groupe (#1861).
+    const seule = await store.create(alice, [bot]);
+    conversations.push(seule.id);
+    expect(await routines.conversationFor(alice.id, bot, {})).toEqual({
+      channelId: seule.id,
+      horsDuGroupe: false,
+    });
     // Rien n'est réécrit en base.
     expect((await ligne(id))?.apercu).toBe(TEXTE);
   });
@@ -680,15 +690,7 @@ describe("le titre proposé par le modèle", () => {
     const { alice, id } = await conversation(2);
     const bob = await ajouter(id);
     const [collegue] = (await store.get(alice, id))?.agentIds ?? [];
-    await routines.create({
-      ownerUserId: bob.id,
-      agentId: collegue ?? "",
-      title: "Point du jour",
-      instruction: "Faire le point.",
-      cron: "0 9 * * *",
-      timezone: "Europe/Paris",
-      channelId: id,
-    });
+    await tacheVisant(bob, collegue ?? "", id);
     await database
       .update(channels)
       .set({ summary: "Poste de Claire", opening: "Pour Claire" })

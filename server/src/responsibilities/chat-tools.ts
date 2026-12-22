@@ -17,6 +17,7 @@
 import { currentApprovalContext } from "@openbot/toolkit/continuation";
 import type { GrantedTool } from "@openbot/toolkit/granted-tool";
 import type { AuditInitiator } from "../audit";
+import { ditesLeALaPersonne } from "../channels/hors-du-groupe";
 import type { ResponsibilityEngine } from "./engine";
 import { responsibilityTools } from "./tools";
 import { type ResponsibilityStore, responsibilitySources } from "./types";
@@ -39,7 +40,7 @@ export type GoalToolDeps = {
     ownerUserId: string,
     agentId: string,
     wanted: { channelId?: string; threadId?: string },
-  ): Promise<string>;
+  ): Promise<{ channelId: string; horsDuGroupe: boolean }>;
   /**
    * Record that a routine runs this goal, when the routine's firing ran it and it records none yet
    * (`RoutineStore.linkGoal`). Absent, nothing is recorded.
@@ -122,7 +123,8 @@ export const GOAL_TOOLS: readonly McpToolShape[] = Object.freeze([
       "happens. A goal that repeats, because it is `recurring`, a routine runs it or an event wakes it, is",
       "never completed by one of its runs. Each run reports its result, and only the person ends it.",
       "",
-      "Its runs post into this conversation. Leave `channelId` out, or empty, for this conversation, and",
+      "Its runs post into this conversation; asked in a group, into the person's direct conversation with",
+      "you instead, never into the group. Leave `channelId` out, or empty, for this conversation, and",
       "pass one only when the person asks for a different conversation you share. It takes no owner and",
       "no Bot: the goal is the person's, and you carry it out.",
     ].join("\n"),
@@ -133,7 +135,7 @@ export const GOAL_TOOLS: readonly McpToolShape[] = Object.freeze([
         channelId: {
           type: "string",
           description:
-            "The id of another conversation its runs post into. Empty, or left out, is this conversation.",
+            "The id of another conversation its runs post into, never a group. Empty, or left out, is this conversation.",
         },
       },
       required: ["title", "instruction", "successCriteria"],
@@ -246,12 +248,17 @@ export async function callGoalTool(
   if (name === "update_goal" && "patch" in input)
     input = { ...input, patch: given(input.patch) };
   let channelId = "";
+  let horsDuGroupe = false;
   if (name === "create_goal") {
     const { channelId: wanted, ...rest } = input;
-    channelId = await deps.conversationFor(ownerUserId, agentId, {
-      ...(typeof wanted === "string" ? { channelId: wanted.trim() } : {}),
-      ...(connection.threadId ? { threadId: connection.threadId } : {}),
-    });
+    ({ channelId, horsDuGroupe } = await deps.conversationFor(
+      ownerUserId,
+      agentId,
+      {
+        ...(typeof wanted === "string" ? { channelId: wanted.trim() } : {}),
+        ...(connection.threadId ? { threadId: connection.threadId } : {}),
+      },
+    ));
     input = rest;
   }
   const tool = responsibilityTools({
@@ -278,5 +285,9 @@ export async function callGoalTool(
   )
     await deps.linkRoutine?.(ownerUserId, agentId, initiator.id, input.id);
   if (name !== "create_goal" || answer.startsWith("Refused.")) return answer;
-  return `That goal is set. It runs when asked, or when an event wakes it; it has no schedule of its own.\n${answer}`;
+  return [
+    "That goal is set. It runs when asked, or when an event wakes it; it has no schedule of its own.",
+    ...(horsDuGroupe ? [ditesLeALaPersonne("goal")] : []),
+    answer,
+  ].join("\n");
 }

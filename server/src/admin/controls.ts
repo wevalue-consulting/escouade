@@ -1062,6 +1062,13 @@ type RoutineLike = {
     enabled: boolean,
     inscrire?: Inscription<{ id: string }>,
   ): Promise<void>;
+  deplacer?(
+    ownerUserId: string,
+    id: string,
+    from: string,
+    to: string,
+    inscrire?: Inscription<{ id: string }>,
+  ): Promise<boolean>;
 };
 
 /**
@@ -1145,6 +1152,28 @@ export function auditRoutineStore<T extends RoutineLike>(
       throw error;
     }
   }) as T["update"];
+  // Escouade (#1861) : faite par le serveur, pas par la personne ; la ligne le dit.
+  const deplacer = store.deplacer?.bind(store);
+  if (deplacer)
+    store.deplacer = (async (
+      ownerUserId: string,
+      id: string,
+      from: string,
+      to: string,
+    ) =>
+      deplacer(
+        ownerUserId,
+        id,
+        from,
+        to,
+        inscription(auditStore, () => ({
+          eventType: "routine.updated",
+          targetType: "routine",
+          targetId: id,
+          actorUserId: ownerUserId,
+          payload: { changed: ["channelId"], cause: "group", from, to },
+        })),
+      )) as T["deplacer"];
   store.remove = (async (ownerUserId: string, id: string) => {
     await remove(ownerUserId, id);
     await stop({

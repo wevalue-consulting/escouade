@@ -30,12 +30,14 @@ import { inscrireLArret, routineArreteeParce } from "../agents/tour-arrete";
 import type { AuditStore } from "../audit";
 import { TourRefuseParLeBudget } from "../consommation/budget";
 import type { AgentActor } from "../agents/profile-types";
+import { avisHorsDuGroupe } from "../channels/hors-du-groupe";
 import type { ChannelStore } from "../channels/routes";
 import {
   ECART_ILLISIBLE,
   type EcartDeLaPersonne,
   passageSauteParce,
 } from "../people/ecart";
+import type { DeadlineLine } from "../runtime/postgres-agent-runner";
 import type { RoutineStore } from "./store";
 
 export type RoutineRunner = { run(routineRunId: string): Promise<void> };
@@ -78,6 +80,16 @@ export function createRoutineRunner(options: {
    * (`people/ecart.ts`). Exigé, pour que le câblage ne puisse pas l'oublier.
    */
   ecart: EcartDeLaPersonne;
+  /**
+   * Escouade (#1861) : la conversation que la personne est seule à avoir avec ce collègue IA, créée
+   * s'il n'y en a pas, avec ses droits à elle. Absente, une tâche qui vise un groupe est sautée.
+   */
+  directe?: (
+    ownerUserId: string,
+    agentId: string,
+  ) => Promise<{ id: string; threadId: string }>;
+  /** Escouade (#1861) : écrit une ligne dans un fil, sans tour (`recordDeadlineLine`). */
+  ecrireDansLeFil?: (line: DeadlineLine) => Promise<void>;
 }): RoutineRunner {
   const { routineStore, channelStore, runTurn, auditStore, ecart } = options;
 
@@ -155,7 +167,7 @@ export function createRoutineRunner(options: {
     /** One activity record, from the routine's Bot, or a logged miss. Never a throw. */
     async function say(text: string): Promise<void> {
       try {
-        await channelStore.recordActivity(owner, channelId, {
+        await channelStore.recordActivity(owner, channel?.id ?? channelId, {
           text,
           agentId,
           at: new Date(),
@@ -186,7 +198,8 @@ export function createRoutineRunner(options: {
      * This is why `routines.channel_id` is not a foreign key: the routine survives its channel so
      * the routines page can show it as broken, and the person can point it somewhere else.
      */
-    const channel = await channelStore.get(owner, channelId);
+    let channel: { id: string; threadId: string } | null =
+      await channelStore.get(owner, channelId);
     if (!channel) {
       await routineStore.finishRun(
         routineRunId,
@@ -202,6 +215,41 @@ export function createRoutineRunner(options: {
       return;
     }
     /*
+     * Escouade (#1861) : JAMAIS DANS UN GROUPE (`channels/hors-du-groupe.ts`), jugé ici parce qu'une
+     * conversation directe devient un groupe quand une personne y arrive. La tâche est déplacée avant
+     * le tour : la barre lit sa conversation pour dire que le collègue IA y travaille. Le déplacement
+     * n'a lieu qu'une fois, donc son avis aussi. Sans conversation directe, rien ne part.
+     */
+    let dire: (dernier?: boolean) => Promise<void> = async () => {};
+    if (context.partagee) {
+      try {
+        if (!options.directe) throw new Error("no direct conversation here");
+        channel = await options.directe(ownerUserId, agentId);
+        if (
+          await routineStore.deplacer(
+            ownerUserId,
+            routineId,
+            channelId,
+            channel.id,
+          )
+        )
+          dire = avisHorsDuGroupe(
+            "routine",
+            { id: routineId, ownerUserId, agentId, threadId: channel.threadId },
+            options.ecrireDansLeFil,
+            say,
+          );
+      } catch (error) {
+        await routineStore.finishRun(
+          routineRunId,
+          "skipped",
+          `a routine never posts into a group, and its direct conversation could not be opened: ${shorten(reasonOf(error))}`,
+        );
+        return;
+      }
+    }
+    const { threadId } = channel;
+    /*
      * The conversation shown as working while the firing runs, and told it is over once the run
      * row has its outcome. The run row is what the conversation reads "a routine is running" from
      * (see channels/working.ts), so the signal that ends it comes after `finishRun`, not after the
@@ -209,13 +257,13 @@ export function createRoutineRunner(options: {
      */
     // Escouade (#427) : sous le nom de ce passage, pour que la file des messages sache lequel finit.
     const turn = `routine:${routineRunId}`;
-    await channelStore.signalBusy(channel.threadId, true, turn).catch(() => {});
+    await dire();
+    await channelStore.signalBusy(threadId, true, turn).catch(() => {});
     try {
-      await fire(channel.threadId);
+      await fire(threadId);
+      await dire(true);
     } finally {
-      await channelStore
-        .signalBusy(channel.threadId, false, turn)
-        .catch(() => {});
+      await channelStore.signalBusy(threadId, false, turn).catch(() => {});
     }
 
     async function fire(threadId: string): Promise<void> {

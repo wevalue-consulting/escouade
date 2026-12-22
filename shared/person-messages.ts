@@ -250,6 +250,14 @@ const CATALOGUE = {
     fr: () => "Ce groupe est en lecture seule.",
     en: () => "This group is read-only.",
   } satisfies Entry<Record<never, never>>,
+  // Escouade (#1861) : le choix de la conversation d'une tâche programmée ou d'un objectif.
+  "group.direct_only": {
+    params: {},
+    fr: () =>
+      "Une tâche programmée ou un objectif ne publie pas dans un groupe. Choisissez une conversation à vous seul avec ce collègue IA, ou une nouvelle.",
+    en: () =>
+      "A routine or a goal doesn't post into a group. Choose a conversation with only you and this Bot, or a new one.",
+  } satisfies Entry<Record<never, never>>,
   "group.outside_service": {
     params: { email: "string", service: "string" },
     fr: ({ email, service }) =>

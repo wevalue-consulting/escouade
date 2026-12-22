@@ -351,8 +351,15 @@ export type ChannelStore = {
    * l'adresse du collègue IA (`currentSubject`). Une relance sans conversation arrive donc là où la
    * personne a écrit en dernier, jamais dans un sujet supprimé, et un sujet épinglé plus ancien ne
    * passe plus avant.
+   *
+   * Escouade (#1861) : `seule`, pour une tâche programmée ou un objectif, écarte aussi une
+   * conversation où une autre personne est arrivée : leur réponse n'y serait pas lue.
    */
-  direct(actor: AgentActor, agentId: string): Promise<AgentChannel>;
+  direct(
+    actor: AgentActor,
+    agentId: string,
+    options?: { seule?: boolean },
+  ): Promise<AgentChannel>;
   /**
    * Escouade (#505, spec 15 §1) : le sujet en cours de cette personne avec ce collègue IA, ou null.
    * La même fonction que `direct` lit (`currentSubject`, channels/sujet-en-cours.ts) ; ne crée rien.
@@ -896,7 +903,7 @@ export function createChannelStore(
       );
     },
 
-    async direct(actor, agentId) {
+    async direct(actor, agentId, options) {
       const found = await database.transaction(
         async (transaction) => {
           /*
@@ -922,7 +929,12 @@ export function createChannelStore(
            * remettre la réponse la montrerait à un collègue IA que personne n'a sollicité), hors
            * tâches confiées et conversations supprimées : celui du pointeur, sinon le plus récent.
            */
-          const existing = await currentSubject(transaction, actor.id, agentId);
+          const existing = await currentSubject(
+            transaction,
+            actor.id,
+            agentId,
+            options?.seule,
+          );
 
           return existing ?? (await makeChannel(transaction, actor, [agentId]));
         },

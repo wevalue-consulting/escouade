@@ -1,5 +1,6 @@
 import type { Context, MiddlewareHandler } from "hono";
 import { Hono } from "hono";
+import { personError } from "@openbot/shared/person-messages";
 import type { AuditStore } from "../audit";
 import type { AppVariables } from "../auth/guards";
 import { inscription, refusSansTrace } from "../trace-obligatoire";
@@ -7,6 +8,7 @@ import type { RoutineRunner } from "./runner";
 import { MINIMUM_INTERVAL_MS } from "./schedule";
 import {
   NO_SHARED_CHANNEL,
+  RoutineGroupError,
   RoutineNotFoundError,
   RoutineRefusedError,
   type RoutineRunOutcome,
@@ -166,6 +168,9 @@ export function createRoutineRoutes(
         201,
       );
     } catch (error) {
+      // Escouade (#1861) : la phrase du magasin parle au modèle ; celle-ci, à la personne.
+      if (error instanceof RoutineGroupError)
+        return context.json(personError("group.direct_only"), 400);
       // The store lists the shared conversations by id for a model to pick from; a person picks
       // from the form instead.
       if (

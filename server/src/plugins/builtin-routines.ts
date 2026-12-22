@@ -17,6 +17,7 @@ import {
   ResponsibilityNotFoundError,
   ResponsibilityRefusedError,
 } from "../responsibilities/types";
+import { ditesLeALaPersonne } from "../channels/hors-du-groupe";
 import {
   type Routine,
   RoutineNotFoundError,
@@ -112,7 +113,8 @@ const TOOLS: readonly McpTool[] = Object.freeze([
       "rather than at theirs.",
       "",
       "The routine posts its reply into a conversation. Leave `channelId` out and it posts into this",
-      "conversation, the one you are being asked in. Pass a `channelId` only when the person asks for a",
+      "conversation, the one you are being asked in; asked in a group, it posts into the person's direct",
+      "conversation with you instead, never into the group. Pass a `channelId` only when the person asks for a",
       "different conversation. Where there is no conversation here and you share more than one with this",
       "person, you are given them by title and id: ask the person which one, offering each by its title,",
       "and pass the id they choose.",
@@ -162,7 +164,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
         channelId: {
           type: "string",
           description:
-            "The id of the conversation the reply is posted into. Omit it to post into this conversation.",
+            "The id of the conversation the reply is posted into, never a group. Omit it to post into this conversation.",
         },
       },
       required: ["instruction", "cron"],
@@ -228,7 +230,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
         channelId: {
           type: "string",
           description:
-            "The id of a different conversation to post into. Must be one you and this person share.",
+            "The id of a different conversation to post into. Must be one you and this person share, and not a group.",
         },
         enabled: {
           type: "boolean",
@@ -504,6 +506,8 @@ async function describeWritten(
   ownerUserId: string,
   opening: string,
   fallbackOpening: string,
+  /** Escouade (#1861) : ce que la personne doit savoir en plus. */
+  aDire?: string,
 ): Promise<McpCallResult> {
   let summary: RoutineSummary | undefined;
   try {
@@ -513,11 +517,10 @@ async function describeWritten(
   } catch {
     // The write landed. A confirmation that could not be read is not a write that failed.
   }
-  return asResult(
-    summary
-      ? `${opening} ${inWords(summary, clockOfRun())}`
-      : `${fallbackOpening} Its id, for your routine tools only and never shown to the person, is ${routine.id}.`,
-  );
+  const dit = summary
+    ? `${opening} ${inWords(summary, clockOfRun())}`
+    : `${fallbackOpening} Its id, for your routine tools only and never shown to the person, is ${routine.id}.`;
+  return asResult(aDire ? `${dit}\n${aDire}` : dit);
 }
 
 /**
@@ -636,6 +639,7 @@ export async function callTool(
         ownerUserId,
         "That routine is set:",
         "That routine is set.",
+        routine.horsDuGroupe ? ditesLeALaPersonne("routine") : undefined,
       );
     }
 

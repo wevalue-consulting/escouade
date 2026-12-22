@@ -55,6 +55,9 @@ function fakeStore(
     async linkGoal() {
       throw new Error("not used by these tests");
     },
+    async deplacer() {
+      throw new Error("not used by these tests");
+    },
     async startManualRun() {
       throw new Error("not used by these tests");
     },

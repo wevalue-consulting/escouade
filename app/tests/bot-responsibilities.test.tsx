@@ -79,6 +79,8 @@ function serving(goals: ReturnType<typeof goal>[] = twoGoals()) {
         channels: [
           channel("channel-expenses", "Finance desk", ["expenses"]),
           channel("channel-knowledge", "Docs desk", ["knowledge"]),
+          // Escouade (#1861) : un groupe où ce collègue IA est aussi.
+          channel("channel-group", "Month end", ["expenses", "knowledge"]),
         ],
         nextCursor: null,
       });
@@ -132,6 +134,8 @@ test("a new goal needs no Bot picked, and offers only this Bot's conversations",
   );
   expect(options).toContain("Finance desk");
   expect(options).not.toContain("Docs desk");
+  // #1861 : un objectif ne publie jamais dans un groupe.
+  expect(options).not.toContain("Month end");
 
   await user.click(view.getByRole("option", { name: "Finance desk" }));
   await user.type(view.getByLabelText("Title"), "Close the month");

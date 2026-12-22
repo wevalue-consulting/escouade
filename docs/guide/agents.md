@@ -3233,11 +3233,13 @@ le groupe.
 La liste des conversations et la notification du navigateur suivent la même règle : dès qu'une autre
 personne est dans le groupe, elles ne montrent que ce que le groupe peut lire. Pour un autre message,
 la notification dit « Message non affiché dans l'aperçu. ». La liste garde cette règle quand vous êtes
-seul dans le groupe ; la notification, elle, vous montre le texte. À plusieurs, ce groupe porte le nom
+seul dans le groupe ; la notification, elle, vous montre le texte, et la liste aussi tant qu'elle n'est
+pas relue. À plusieurs, ce groupe porte le nom
 donné par la personne qui l'a créé, sinon ses premiers mots, sinon « Nouvelle conversation » : le
 modèle ne lui propose pas de titre. Un groupe d'avant la mise à jour garde les premiers mots déjà
 enregistrés. Pour les remplacer, la personne qui l'a créé lui donne un nom.
-L'apprentissage ne relit jamais une conversation de groupe.
+L'apprentissage ne relit jamais une conversation de groupe. Une tâche programmée ou un objectif n'y
+publie jamais (voir [Tâches programmées](#tâches-programmées)).
 
 Toute personne qui peut écrire dans le groupe peut supprimer la conversation. Elle disparaît pour tous (voir
 [Supprimer une conversation](#supprimer-une-conversation)).
@@ -4507,6 +4509,14 @@ plus partie : la tâche est alors sautée.
 **Nouvelle tâche programmée** en crée une : le collègue IA, **Ce qu'il faut faire**, **Quand** et
 l'**Heure**, la conversation où il publie (**Publie dans**) et un **Nom**. Vous pouvez aussi la
 demander dans une conversation, par exemple « chaque jour ouvré à 9 h, envoie-moi… ».
+
+**Jamais dans un groupe** (#1861). Une tâche programmée publie dans une conversation entre vous et un
+seul collègue IA. **Publie dans** ne propose donc pas vos groupes. Si vous demandez la tâche à un
+collègue IA dans un groupe, elle publie dans votre conversation directe avec lui, et il vous le dit.
+Si la conversation devient un groupe plus tard, parce qu'une personne y arrive, la tâche passe
+d'elle-même dans votre conversation directe à l'exécution suivante. Il en va de même d'une tâche créée
+pour un groupe avant cette règle. Un message vous le dit une fois, là où elle publie désormais. Un
+objectif suit la même règle.
 
 L'heure est celle du fuseau horaire de la tâche : celui de votre navigateur quand vous la créez sur
 la page, le vôtre quand vous la demandez dans une conversation. Une tâche « chaque jour à 8 h » à
