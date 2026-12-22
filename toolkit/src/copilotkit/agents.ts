@@ -20,7 +20,7 @@ import {
   switchMap,
   takeUntil,
 } from "rxjs";
-import { etapeRepriseEnDernier, jusquALEtape } from "../etape-reprise";
+import { etapeRepriseEnDernier, jusquAuPassage } from "../etape-reprise";
 import { sanitizeSeededHistory } from "../history-sanitize";
 import {
   type NativeRunScope,
@@ -408,7 +408,9 @@ export class BuiltInAgentWithSaneHistory extends BuiltInAgent {
     const history = sanitizeSeededHistory(input.messages, answeredByResume);
     // A routine's firing carries the checklist it has to close. See `firingChecklist`.
     // Escouade (#1848) : celle du passage que la reprise continue, pas d'un passage lancé depuis.
-    const checklist = firingChecklist(jusquALEtape(history, answeredByResume));
+    const checklist = firingChecklist(
+      jusquAuPassage(history, input.forwardedProps),
+    );
     // A new run counts its steps from where it starts, never from where an earlier run stopped.
     startRun(this.steps, checklist.parts);
     const { inline, observe, attribute } = this.hooks;

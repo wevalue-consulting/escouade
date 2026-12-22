@@ -48,7 +48,7 @@ import { parametersFor } from "@openbot/toolkit/granted-tool";
 import { HeadlessToolsMiddleware } from "@openbot/toolkit/headless-tools";
 import {
   etapeRepriseEnDernier,
-  jusquALEtape,
+  jusquAuPassage,
 } from "@openbot/toolkit/etape-reprise";
 import { sanitizeSeededHistory } from "@openbot/toolkit/history-sanitize";
 import { executeNativeApprovalTool } from "@openbot/toolkit/native-approval";
@@ -2933,7 +2933,9 @@ function remoteAgentWithStandingRole(
             ...promptSection(
               "routine_checklist",
               // Escouade (#1848) : celle du passage repris, pas d'un passage lancé depuis.
-              routineChecklistOf(jusquALEtape(messages, answeredByResume)),
+              routineChecklistOf(
+                jusquAuPassage(messages, input.forwardedProps),
+              ),
             ),
             ...promptSection(
               "model_and_date",

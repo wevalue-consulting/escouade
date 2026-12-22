@@ -3,9 +3,11 @@
 import { describe, expect, test } from "bun:test";
 import type { Message } from "@ag-ui/client";
 import {
+  avecLePassage,
   ecritDepuis,
   etapeRepriseEnDernier,
-  jusquALEtape,
+  jusquAuPassage,
+  PASSAGE_PROP,
 } from "../src/etape-reprise";
 
 const personne = (id: string): Message => ({ id, role: "user", content: id });
@@ -114,9 +116,35 @@ describe("l'étape reprise, lue en dernier", () => {
     const sansReponse = fil.filter(({ id }) => id !== "r-a");
     expect(etapeRepriseEnDernier(sansReponse, appels)).toBe(sansReponse);
   });
+});
 
-  test("la conversation jusqu'à l'étape, pour retrouver le passage qu'elle continue", () => {
-    expect(ids(jusquALEtape(fil, appels))).toEqual(["u1", "m"]);
-    expect(jusquALEtape(fil, new Set())).toBe(fil);
+describe("le passage que la reprise finit", () => {
+  const instantane = [personne("p1"), etape("m", "a")];
+  const suite = [...instantane, reponse("a"), personne("p2"), dit("m2")];
+
+  test("nommé si la personne a réécrit depuis, et gardé par une seconde carte", () => {
+    const props = avecLePassage({ autre: 1 }, instantane, suite);
+    expect(props).toEqual({ autre: 1, [PASSAGE_PROP]: "p1" });
+    expect(avecLePassage(props, suite, [...suite, personne("p3")])).toBe(props);
+    expect(ids(jusquAuPassage(suite, props))).toEqual(["p1"]);
+    expect(avecLePassage(undefined, instantane, suite)).toEqual({
+      [PASSAGE_PROP]: "p1",
+    });
+  });
+
+  test("rien n'est ajouté quand la conversation n'a pas continué", () => {
+    const props = { autre: 1 };
+    expect(avecLePassage(props, instantane, instantane)).toBe(props);
+    expect(avecLePassage(props, [etape("m", "a")], suite)).toBe(props);
+  });
+
+  test("la conversation entière sans passage, ou s'il n'y est pas", () => {
+    for (const props of [
+      undefined,
+      {},
+      { [PASSAGE_PROP]: "absent" },
+      { [PASSAGE_PROP]: "m" },
+    ])
+      expect(jusquAuPassage(suite, props)).toBe(suite);
   });
 });

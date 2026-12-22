@@ -2289,15 +2289,17 @@ travailler ailleurs et y revenir plus tard : la carte est toujours dans le fil e
 chaque carte a sa réponse. Une action autorisée est faite tout de suite, sans attendre les autres. Le
 collègue IA, lui, reprend quand vous avez répondu à toutes les cartes : il vous répond une fois, en
 sachant ce qui est fait, refusé ou en échec (#1845). En attendant, l'étape de chaque action dans la
-conversation montre déjà son résultat : inutile de la refaire. S'il reste une carte, vous n'êtes pas
-bloqué : vous pouvez lui écrire, et il sait que cette carte vous attend encore.
+conversation montre déjà son résultat : inutile de la refaire. Pour une lecture dans Grist, elle dit
+seulement que vous l'avez autorisée : le résultat s'affiche quand le collègue IA reprend. S'il reste une
+carte, vous n'êtes pas bloqué : vous pouvez lui écrire, et il sait que cette carte vous attend encore.
 
 **Répondre à une carte après avoir écrit autre chose.** Une carte laissée de côté reste valable. Si vous
 l'autorisez, l'action part une fois, telle que la carte l'écrit, même si vous en avez reparlé depuis. Le
 collègue IA reprend ensuite la conversation où elle en est : il lit ce que vous avez écrit et ce qu'il a
 fait entre-temps (#1848). Si vous la refusez, rien ne part, et il ne la redemande pas tant que vous ne lui
 avez pas réécrit. Dans un groupe, il ne lit pas alors ce que les autres ont écrit depuis la carte : il le
-lira à votre message suivant.
+lira à votre message suivant. S'il y a d'autres personnes dans le groupe, sa réponse vous est d'abord
+soumise sur une carte de partage, comme ses autres réponses.
 
 Quand un volet recouvre une question, le texte déjà saisi reste dans le champ.
 Au retour, sélectionnez à nouveau votre réponse ou revenez dans le champ pour relire

@@ -2002,21 +2002,27 @@ même point : la suite était faite deux fois, et une action autorisée pouvait 
 de l'instantané pris à l'ouverture de la carte. Le modèle ne voyait ni les messages écrits depuis, ni les
 actions faites sans carte, et les refaisait.
 - La reprise ajoute à l'instantané ce que le fil a reçu depuis. Sans rien de nouveau, elle est inchangée.
-  Une connexion et un objectif passent par le même tour, donc par la même règle.
+  Un objectif et une connexion passent par le même tour, donc par la même règle.
 - Le modèle lit l'étape de la carte et sa réponse en dernier : c'est ce qui vient d'arriver. Le fil
   enregistré garde son ordre, l'étape reste où la carte s'est ouverte.
-- Le fil est relu une fois le verrou de la conversation pris. S'il a changé entre-temps, la reprise est
-  rendue comme pour une conversation occupée, sans essai compté et sans refaire l'action.
+- Le fil est relu une fois le verrou de la conversation pris : un tour qui finit juste avant est lu. Si un
+  autre tour est encore en cours, la reprise l'attend, et la ligne d'un groupe reste en attente avec elle.
 - L'action exécutée est celle de la carte, jamais une version que le modèle aurait proposée depuis. Cette
   autre version a sa propre carte.
 - Une action refusée n'est pas redemandée tant que la personne n'a pas réécrit. Ce qu'elle avait écrit
   avant de refuser ne compte pas (`approvals/paroles-depuis.ts`).
-- Une routine relancée entre-temps ne change pas la liste que la reprise doit finir : c'est celle de son
-  propre passage.
+- Une routine relancée entre-temps ne change pas la liste que la reprise doit finir. La reprise nomme son
+  propre passage dans ses `forwardedProps` (`PASSAGE_PROP`), et le garde d'un pas à l'autre et d'une carte
+  à la suivante.
+- Dans un groupe, la réponse de la reprise passe par l'accord de partage, comme celle d'un tour ordinaire
+  (`channels/group.ts`). Avant, elle était montrée sans le demander, même pour une carte répondue aussitôt.
 
 Ce qui reste :
 - Dans un groupe, la reprise lit la conversation de la personne avec ce collègue IA, pas ce que les autres
   ont écrit ou fait dans le groupe depuis l'ouverture de la carte. Son tour suivant le lit.
+- Un message encore en file d'attente au moment d'un refus n'est pas compté : l'action refusée peut alors
+  être redemandée, sur une nouvelle carte.
+- Une connexion faite pendant qu'un autre tour est en cours dans la conversation n'est pas reprise.
 - Une action coupée par un arrêt du serveur garde une issue inconnue, dite comme telle.
 - Un accord « Pour cette conversation » couvre toujours une même action que le collègue IA redemande de
   lui-même après avoir lu son résultat : c'est le sens de cette réponse.

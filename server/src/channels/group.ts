@@ -27,6 +27,7 @@ import {
   personMessageText,
 } from "@openbot/shared/person-messages";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
+import { isThreadBusy } from "@openbot/toolkit/lease";
 import {
   isTurnStopped,
   type TurnReply,
@@ -1465,6 +1466,32 @@ export function createGroupConversations(deps: {
       }
       try {
         const outcome = await run();
+        /*
+         * Escouade (#1848) : la réponse d'une reprise passe par le même accord que celle d'un tour
+         * ordinaire. Elle peut s'appuyer sur la mémoire de la personne, et sur ce qu'elle a dit depuis
+         * la carte, dont une réponse qu'elle a refusé de partager.
+         */
+        const gate = await shareGate({
+          ownerUserId: row.ownerUserId,
+          channelId: row.channelId,
+          agentId,
+          threadId: row.threadId ?? "",
+          rowId: row.id,
+          runId: runIdFor(row.id),
+          text: outcome.replyText,
+        });
+        if (gate.status === "pending") {
+          await deps.store.finish(row.id, "", "waiting", {
+            ...gate.details,
+            ...chainFrom(row.details),
+            ...textesDeLaReponse(outcome),
+          });
+          return { replyText: "" };
+        }
+        if (gate.status === "denied") {
+          await deps.store.finish(row.id, memberLine(gate), "failed");
+          return { replyText: "" };
+        }
         if (
           !(await deps.store.finish(
             row.id,
@@ -1508,7 +1535,9 @@ export function createGroupConversations(deps: {
         )
           // La reprise clôt cette ligne avec la demande et la tâche programmée.
           onDeadline(row.id);
-        else if (error instanceof HeadlessToolSuspension)
+        else if (isThreadBusy(error)) {
+          // Escouade (#1848) : rien n'a tourné, et la reprise est rendue. La ligne attend sa réponse.
+        } else if (error instanceof HeadlessToolSuspension)
           await deps.store.finish(row.id, "", "waiting", {
             ...error.waiting,
             message: error.message,

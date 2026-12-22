@@ -62,12 +62,45 @@ export function ecritDepuis(
   return suite.some(avance) ? suite : [];
 }
 
-/** La conversation jusqu'à l'étape que ces appels désignent, elle comprise ; entière sans elle. */
-export function jusquALEtape(
-  messages: Message[],
-  appels: ReadonlySet<string>,
-): Message[] {
-  const place = placeDeLEtape(messages, appels);
+/**
+ * La clé des `forwardedProps` où une reprise nomme le message de la personne, ou le passage de
+ * routine, qu'elle finit. Seul le serveur l'écrit (`sansChaine`, `server/src/agents/chaine.ts`). Elle
+ * suit le tour d'un pas à l'autre, et d'une carte à la suivante par l'instantané.
+ */
+export const PASSAGE_PROP = "escouadePassage";
+
+const dernierDeLaPersonne = (messages: readonly Message[]) =>
+  messages.findLast(({ role }) => role === "user")?.id;
+
+/**
+ * Les `forwardedProps` d'une reprise, avec le passage qu'elle finit si la personne a réécrit ou si la
+ * routine a été relancée depuis. Une seconde carte ouverte par la reprise garde celui de la première.
+ */
+export function avecLePassage(
+  props: unknown,
+  instantane: readonly Message[],
+  messages: readonly Message[],
+): unknown {
+  const connues = props && typeof props === "object" ? props : {};
+  const passage = dernierDeLaPersonne(instantane);
+  if (
+    PASSAGE_PROP in connues ||
+    !passage ||
+    passage === dernierDeLaPersonne(messages)
+  )
+    return props;
+  return { ...connues, [PASSAGE_PROP]: passage };
+}
+
+/** La conversation jusqu'au passage que ces `forwardedProps` nomment, lui compris ; entière sinon. */
+export function jusquAuPassage(messages: Message[], props: unknown): Message[] {
+  const passage =
+    props && typeof props === "object"
+      ? (props as Record<string, unknown>)[PASSAGE_PROP]
+      : undefined;
+  const place = messages.findIndex(
+    ({ id, role }) => role === "user" && id === passage,
+  );
   return place === -1 ? messages : messages.slice(0, place + 1);
 }
 

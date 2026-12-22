@@ -3,6 +3,7 @@
 import { expect, spyOn, test } from "bun:test";
 import { HttpAgent, type Message, type RunAgentInput } from "@ag-ui/client";
 import { frameFiring } from "@openbot/shared/routine-firing";
+import { PASSAGE_PROP } from "@openbot/toolkit/etape-reprise";
 import { EMPTY } from "rxjs";
 import { createActorAgentResolver } from "../src/agents/agent-resolver";
 import { standingRoleMessage } from "../src/copilot";
@@ -19,7 +20,10 @@ const custom = {
   title: "Agent externe",
 };
 
-async function recu(messages: Message[], resume?: RunAgentInput["resume"]) {
+async function recu(
+  messages: Message[],
+  tour: Pick<RunAgentInput, "resume"> & { forwardedProps?: unknown } = {},
+) {
   const remote = spyOn(HttpAgent.prototype, "run").mockImplementation(
     () => EMPTY,
   );
@@ -38,7 +42,7 @@ async function recu(messages: Message[], resume?: RunAgentInput["resume"]) {
       signRunForActor: () => () => "assertion-signee",
     }).resolveAgentForActor({ id: "personne", role: "user" }, "custom");
     agent.messages = messages;
-    await agent.runAgent(resume ? { resume } : {});
+    await agent.runAgent(tour);
     const [role, ...suite] =
       (remote.mock.calls[0]?.[0] as RunAgentInput | undefined)?.messages ?? [];
     return { role: String(role?.content), suite: suite.map(({ id }) => id) };
@@ -71,12 +75,17 @@ const conversation: Message[] = [
 ];
 
 test("la réponse à la carte est lue en dernier, avec la liste du passage qu'elle continue", async () => {
-  const { role, suite } = await recu(conversation, [
-    { interruptId: "envoi", status: "resolved", payload: "Envoyé." },
-  ]);
+  const forwardedProps = { [PASSAGE_PROP]: "premier" };
+  const { role, suite } = await recu(conversation, {
+    forwardedProps,
+    resume: [{ interruptId: "envoi", status: "resolved", payload: "Envoyé." }],
+  });
   expect(suite).toEqual(["premier", "second", "reponse", "etape", "resultat"]);
   expect(role).toContain("Relis l'agenda");
   expect(role).not.toContain("Classe les courriels");
+  // Au pas suivant, le tour n'a plus de réponse à apporter : la liste reste la sienne.
+  const suivant = await recu(conversation, { forwardedProps });
+  expect(suivant.role).toBe(role);
 });
 
 test("un tour ordinaire garde son ordre et la liste de son propre passage", async () => {
