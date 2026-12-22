@@ -141,7 +141,9 @@ export function createApprovalRoutes(
   );
   /*
    * Escouade (#1845) : le résultat d'actions déjà validées, tant qu'une autre carte du même message
-   * retient la reprise qui l'écrira dans le fil. Seulement les demandes de cette personne, dans ce fil.
+   * retient la reprise qui l'écrira dans le fil. La boîte ci-dessus ne rend jamais ce texte : elle sert
+   * partout, hors de toute conversation. Ici, seul le texte que le fil recevra, à la personne qui a
+   * répondu et tant que la conversation lui est ouverte (`createResultatsDuFil`, ./etat-des-appels.ts).
    */
   routes.get("/results", async (context) => {
     context.header("Cache-Control", "no-store");

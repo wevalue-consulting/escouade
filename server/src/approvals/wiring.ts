@@ -11,7 +11,7 @@ import type { DeploymentConfig } from "../config";
 import type { Database } from "../db/client";
 import type { DeliveryScope } from "../delivery/types";
 import { laSuiteDriveFor, laSuiteFor } from "../plugins/catalogue";
-import type { EtatDesAppels } from "./etat-des-appels";
+import type { ResultatsDuFil } from "./etat-des-appels";
 import type { GristOrganizationsOf } from "./grist-update";
 import type { ReviewModel } from "./policy";
 import { createApprovalQuestions, type PersonQuestion } from "./questions";
@@ -76,7 +76,7 @@ export function createServerApprovalService(deps: {
   storedApprovals: ApprovalStore;
   gristOrganizationsOf: GristOrganizationsOf;
   /** Escouade (#1845) : ce que l'écran lit d'une action validée avant que le fil le porte. */
-  etatDesAppels?: EtatDesAppels;
+  resultatsDuFil?: ResultatsDuFil;
   config: Pick<DeploymentConfig, "keyEncryptionKey" | "services">;
   sourceForCoordinationRun: (
     run: RunAssertion,
@@ -208,7 +208,7 @@ export function createServerApprovalService(deps: {
     {
       review: deps.review,
       gristOrganizationsOf: deps.gristOrganizationsOf,
-      etatDesAppels: deps.etatDesAppels,
+      resultatsDuFil: deps.resultatsDuFil,
       docsOrigin: laSuiteFor()?.docsOrigin,
       driveOrigin: laSuiteDriveFor()?.driveOrigin,
     },

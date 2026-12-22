@@ -145,8 +145,8 @@ export const CHOICE_WORDS: Record<
   handled: {
     label: t("Je l'ai fait moi-même", "I did it myself"),
     description: t(
-      "Vous l'avez fait : le collègue IA reprend à partir de là.",
-      "You've done it, so the Bot carries on from there.",
+      "Vous l'avez fait : le collègue IA reprendra à partir de là.",
+      "You've done it, so the Bot will carry on from there.",
     ),
     done: t("Fait par vous", "Done by you"),
     tone: "positive",

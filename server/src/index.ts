@@ -84,7 +84,11 @@ import {
 } from "./approvals/bascule-grist";
 import { lireChaineDeReprise } from "./approvals/chaine-reprise";
 import { createDecisionWaits } from "./approvals/decision-waits";
-import { createEtatDesAppels, filsAvecEtat } from "./approvals/etat-des-appels";
+import {
+  createEtatDesAppels,
+  createResultatsDuFil,
+  filsAvecEtat,
+} from "./approvals/etat-des-appels";
 import { createApprovedActionExecutor } from "./approvals/execute";
 import {
   createPersonResponseTick,
@@ -1064,7 +1068,7 @@ const approvalComputerTools = async (
 
 const approvalService = createServerApprovalService({
   gristOrganizationsOf,
-  etatDesAppels,
+  resultatsDuFil: createResultatsDuFil(database, etatDesAppels),
   storedApprovals,
   config,
   sourceForCoordinationRun,

@@ -9,6 +9,7 @@ import { routineRuns } from "../db/schema/coworker";
 import { groupMessages } from "../db/schema/group";
 import { responsibilityRuns } from "../db/schema/responsibilities";
 import { workItems } from "../db/schema/work";
+import { PluginRefusedError } from "../plugins/plugin-store/model";
 import { DEFAULT_MAX_ATTEMPTS } from "../work/queue";
 import { type GristOrganizationsOf, gristAccess } from "./grist-update";
 import {
@@ -82,6 +83,8 @@ export async function reprisesDues(
  * tiendraient le tour sans que personne puisse le relancer. Même règle que `decide` (./service.ts).
  *
  * Un accès qu'on n'a pas pu lire n'est pas un accès perdu : l'erreur est levée, et la reprise réessaie.
+ * Un refus, lui, en est un : dans un groupe en lecture seule, la lecture des accès refuse au lieu de
+ * rendre une liste vide (`sourceGroup`, ../plugins/group-source.ts).
  */
 export async function cartesInaccessibles(
   ownerUserId: string,
@@ -94,7 +97,7 @@ export async function cartesInaccessibles(
     organisationsDe &&
       ((personne, fil) =>
         organisationsDe(personne, fil).catch((erreur) => {
-          panne = { erreur };
+          if (!(erreur instanceof PluginRefusedError)) panne = { erreur };
           return [];
         })),
   );

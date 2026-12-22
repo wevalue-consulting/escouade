@@ -29,6 +29,7 @@ import type { AgentActor } from "../src/agents/profile-types";
 import { serverTurnAdmission } from "../src/agents/turn-admission";
 import {
   createEtatDesAppels,
+  createResultatsDuFil,
   filsAvecEtat,
 } from "../src/approvals/etat-des-appels";
 import { createApprovedActionExecutor } from "../src/approvals/execute";
@@ -37,6 +38,7 @@ import {
   RESUME_CUT_OFF_GROUP_LINE,
   RESUME_CUT_OFF_LINE,
 } from "../src/approvals/resume-sweep";
+import type { GristOrganizationsOf } from "../src/approvals/grist-update";
 import { createApprovalRoutes } from "../src/approvals/routes";
 import { createApprovalService } from "../src/approvals/service";
 import { createApprovalStore } from "../src/approvals/store";
@@ -59,6 +61,7 @@ import {
   auditEvents,
   channelMemberships,
   channels,
+  channelThreads,
   credentials,
   mcpServers,
   mcpTools,
@@ -69,14 +72,16 @@ import {
   users,
   workItems,
 } from "../src/db/schema";
-import { groupMessages } from "../src/db/schema/group";
+import { groupBotThreads, groupMessages } from "../src/db/schema/group";
 import { localThreads } from "../src/db/schema/threads";
 import {
   COFFRE_MESSAGERIE,
   installerCoffreMessagerie,
   poserAccesMessagerie,
 } from "../src/plugins/messagerie-coffre";
-import { createPluginStore } from "../src/plugins/store";
+import { gristOrganizationId } from "../src/plugins/grist-config";
+import { groupScopeForThread } from "../src/plugins/group-source";
+import { createPluginStore, PluginRefusedError } from "../src/plugins/store";
 import {
   grantedTools,
   REFUSAL_MARKER,
@@ -870,6 +875,48 @@ describe("les réponses qui arrivent ensemble", () => {
   }, 30_000);
 });
 
+/**
+ * Tant qu'une carte attend, le résultat des autres n'est pas dans le fil. L'étape d'une action faite
+ * y dit encore « attend votre réponse » : l'écran lit donc la demande, par cette route.
+ */
+const lire = async (
+  personne: string,
+  fil: string,
+  appels: readonly string[],
+  { role = "user" as "user" | "admin", etats = etat } = {},
+) => {
+  const routes = createApprovalRoutes(
+    createApprovalService(approvalStore, undefined, undefined, {
+      resultatsDuFil: createResultatsDuFil(database, etats),
+    }),
+    async (context, next) => {
+      context.set("actor", {
+        id: personne,
+        email: `${personne}@example.test`,
+        role,
+      });
+      await next();
+    },
+  );
+  const question = new URLSearchParams({ threadId: fil });
+  for (const appel of appels) question.append("toolCallId", appel);
+  const reponse = await routes.request(`/results?${question}`);
+  return {
+    statut: reponse.status,
+    corps: (await reponse.json()) as { results?: Record<string, string> },
+  };
+};
+/** Ce que le fil enregistré dit de chaque appel. */
+const dansLeFil = async (s: Awaited<ReturnType<typeof seed>>) => {
+  const { messages } = await enregistres.getThreadMessages({
+    threadId: s.own.threadId,
+    userId: s.owner.id,
+  });
+  return messages.flatMap(({ role, content }) =>
+    role === "tool" ? [content] : [],
+  );
+};
+
 describe("une carte reste sans réponse", () => {
   test("la personne écrit : le modèle lit ce qui est fait et ce qui attend, et ne refait rien", async () => {
     const s = await seed();
@@ -1001,47 +1048,6 @@ describe("une carte reste sans réponse", () => {
     expect(requetes).toHaveLength(1);
   }, 30_000);
 
-  /**
-   * Tant qu'une carte attend, le résultat des autres n'est pas dans le fil. L'étape d'une action faite
-   * y dit encore « attend votre réponse » : l'écran lit donc la demande, par cette route.
-   */
-  const lire = async (
-    personne: string,
-    fil: string,
-    appels: readonly string[],
-  ) => {
-    const routes = createApprovalRoutes(
-      createApprovalService(approvalStore, undefined, undefined, {
-        etatDesAppels: etat,
-      }),
-      async (context, next) => {
-        context.set("actor", {
-          id: personne,
-          email: `${personne}@example.test`,
-          role: "user",
-        });
-        await next();
-      },
-    );
-    const question = new URLSearchParams({ threadId: fil });
-    for (const appel of appels) question.append("toolCallId", appel);
-    const reponse = await routes.request(`/results?${question}`);
-    return {
-      statut: reponse.status,
-      corps: (await reponse.json()) as { results?: Record<string, string> },
-    };
-  };
-  /** Ce que le fil enregistré dit de chaque appel. */
-  const dansLeFil = async (s: Awaited<ReturnType<typeof seed>>) => {
-    const { messages } = await enregistres.getThreadMessages({
-      threadId: s.own.threadId,
-      userId: s.owner.id,
-    });
-    return messages.flatMap(({ role, content }) =>
-      role === "tool" ? [content] : [],
-    );
-  };
-
   test("l'écran lit le résultat d'une action faite, alors que le fil dit « attend votre réponse »", async () => {
     const s = await seed();
     ecrireA("bob", "carole");
@@ -1063,18 +1069,114 @@ describe("une carte reste sans réponse", () => {
         results: { [appels[0]]: PARTI, [appels[1]]: WAITING_FOR_DECISION },
       },
     });
-    // Rien n'est écrit dans le fil, et rien n'est dit à une autre personne ni pour un autre fil.
+    // Rien n'est écrit dans le fil.
     expect(await dansLeFil(s)).toEqual(fil);
-    const autre = await seed();
-    for (const [personne, conversation] of [
-      [autre.owner.id, s.own.threadId],
-      [s.owner.id, autre.own.threadId],
-    ] as const)
-      expect(await lire(personne, conversation, appels)).toEqual({
-        statut: 200,
-        corps: { results: {} },
-      });
     expect((await lire(s.owner.id, s.own.threadId, [])).statut).toBe(400);
+  }, 30_000);
+
+  test("un résultat n'est rendu qu'à la personne qui a répondu, tant que la conversation lui est ouverte", async () => {
+    const s = await seed();
+    ecrireA("bob", "carole");
+    await demander(s, "Écris à Bob et à Carole.");
+    await repondre(s.owner.id, "bob", "allow_once");
+    await toutReprendre();
+    const appels = [(await carteDe(s.owner.id, "bob")).action.toolCallId];
+    // La réponse pour une demande qui n'existe pas, à laquelle toutes les autres ressemblent.
+    const rien = await lire(s.owner.id, s.own.threadId, ["inconnu"]);
+    expect(rien).toEqual({ statut: 200, corps: { results: {} } });
+    const lu = async () => lire(s.owner.id, s.own.threadId, appels);
+    expect((await lu()).corps.results).toEqual({ [appels[0] ?? ""]: PARTI });
+
+    const autre = await seed();
+    expect(await lire(autre.owner.id, s.own.threadId, appels)).toEqual(rien);
+    expect(await lire(s.owner.id, autre.own.threadId, appels)).toEqual(rien);
+    // Un administrateur qui n'est pas dans la conversation, puis un autre membre qui y est.
+    expect(
+      await lire(autre.owner.id, s.own.threadId, appels, { role: "admin" }),
+    ).toEqual(rien);
+    await database
+      .insert(channelMemberships)
+      .values({ channelId: s.own.id, userId: autre.owner.id });
+    expect(await lire(autre.owner.id, s.own.threadId, appels)).toEqual(rien);
+
+    // Supprimée, puis rétablie.
+    const supprimee = (deletedAt: Date | null) =>
+      database
+        .update(channels)
+        .set({ deletedAt })
+        .where(eq(channels.id, s.own.id));
+    await supprimee(new Date());
+    expect(await lu()).toEqual(rien);
+    await supprimee(null);
+    expect((await lu()).corps.results).not.toEqual({});
+
+    // Ses autres conversations n'ouvrent pas celle-ci.
+    await database
+      .insert(channelMemberships)
+      .values({ channelId: autre.own.id, userId: s.owner.id });
+    await database.insert(channelThreads).values({
+      channelId: autre.own.id,
+      userId: s.owner.id,
+      threadId: randomUUID(),
+    });
+    await database.insert(groupBotThreads).values({
+      ownerUserId: s.owner.id,
+      channelId: autre.own.id,
+      agentId: autre.botId,
+      threadId: randomUUID(),
+    });
+    // Un groupe : chaque personne y a son fil avec chaque collègue IA, et le garde après son départ.
+    await database
+      .delete(channelThreads)
+      .where(eq(channelThreads.channelId, s.own.id));
+    expect(await lu()).toEqual(rien);
+    await database.insert(groupBotThreads).values({
+      ownerUserId: s.owner.id,
+      channelId: s.own.id,
+      agentId: s.botId,
+      threadId: s.own.threadId,
+    });
+    expect((await lu()).corps.results).toEqual({ [appels[0] ?? ""]: PARTI });
+    await database
+      .delete(channelMemberships)
+      .where(
+        and(
+          eq(channelMemberships.channelId, s.own.id),
+          eq(channelMemberships.userId, s.owner.id),
+        ),
+      );
+    expect(await lu()).toEqual(rien);
+  }, 30_000);
+
+  test("le texte rendu est celui que le fil recevra, mot pour mot", async () => {
+    const s = await seed();
+    ecrireA("bob", "carole", "ines");
+    await demander(s, "Écris aux trois.");
+    await repondre(s.owner.id, "bob", "allow_once");
+    await repondre(s.owner.id, "carole", "deny");
+    await toutReprendre();
+    const appels = [
+      (await carteDe(s.owner.id, "bob")).action.toolCallId,
+      (await carteDe(s.owner.id, "carole")).action.toolCallId,
+    ];
+    const { corps } = await lire(s.owner.id, s.own.threadId, appels);
+    expect(Object.keys(corps.results ?? {}).sort()).toEqual([...appels].sort());
+    await repondre(s.owner.id, "ines", "deny");
+    await toutReprendre();
+    const { messages } = await enregistres.getThreadMessages({
+      threadId: s.own.threadId,
+      userId: s.owner.id,
+    });
+    for (const appel of appels)
+      expect(
+        messages
+          .filter(
+            (message) =>
+              message.role === "tool" &&
+              (message as { toolCallId?: string }).toolCallId === appel,
+          )
+          .map(({ content }) => content),
+      ).toEqual([corps.results?.[appel]]);
   }, 30_000);
 });
 
@@ -1275,11 +1377,27 @@ describe("ce qui attendait la carte répondue en premier", () => {
     expect(requetes).toHaveLength(2);
   }, 30_000);
 
+  const conversationsDeGroupe = () =>
+    createGroupConversations({
+      ecart: async () => null,
+      store: createGroupStore(database, randomUUID),
+      queue,
+      owner: `deux-cartes-${suite}`,
+      roster: async () => [],
+      runTurn,
+      caps: { maxDepth: 1, maxPerRun: 1 },
+      mayAddress: async () => false,
+      auditStore,
+    });
+
   /**
    * Un serveur à services : la carte de Carole y est une écriture Grist, dont la conversation garde
    * ou perd l'organisation. `acces` rend les organisations à chaque lecture.
    */
-  async function avecUneCarteGrist(acces: () => Promise<readonly string[]>) {
+  async function avecUneCarteGrist(
+    acces: GristOrganizationsOf,
+    organisation = "organisation",
+  ) {
     const s = await deuxCartes();
     const { continuation } = s.carole.action;
     if (!continuation) throw new Error("La carte n'a pas de suite.");
@@ -1289,7 +1407,7 @@ describe("ce qui attendait la carte répondue en premier", () => {
         action: {
           ...s.carole.action,
           toolRef: GRIST_UPDATE,
-          gristOrganizationId: "organisation",
+          gristOrganizationId: organisation,
           continuation: { ...continuation, toolName: GRIST_UPDATE_TOOL },
         },
       })
@@ -1302,7 +1420,7 @@ describe("ce qui attendait la carte répondue en premier", () => {
     const etatDuService = createEtatDesAppels(database, acces);
     const service = createApprovalService(magasin, undefined, undefined, {
       gristOrganizationsOf: acces,
-      etatDesAppels: etatDuService,
+      resultatsDuFil: createResultatsDuFil(database, etatDuService),
     });
     return {
       ...s,
@@ -1344,6 +1462,145 @@ describe("ce qui attendait la carte répondue en premier", () => {
       status: "succeeded",
       waiting: null,
     });
+  }, 30_000);
+
+  test("une écriture Grist faite : son résultat reste sur sa carte, que l'accès soit gardé ou perdu", async () => {
+    let acces: string[] = ["organisation"];
+    const s = await avecUneCarteGrist(async () => acces);
+    const SECRET = "Ligne 12 : 35,25";
+    await database
+      .update(approvalRequests)
+      .set({
+        status: "completed",
+        decision: "allow_once",
+        consumedAt: new Date(),
+        result: { content: SECRET },
+      })
+      .where(eq(approvalRequests.id, s.carole.id));
+    const lue = () =>
+      s.service.results(s.owner.id, s.own.threadId, [
+        s.carole.action.toolCallId,
+      ]);
+    // Le masque du fil, dans les deux cas : sans l'accès, rien de plus n'est dit.
+    const masquee = { [s.carole.action.toolCallId]: RECU_GRIST_MASQUE };
+    expect(await lue()).toEqual(masquee);
+    acces = [];
+    expect(await lue()).toEqual(masquee);
+  }, 30_000);
+
+  /**
+   * Le vrai lecteur des accès, et le vrai refus : dans un groupe d'un service que la personne a quitté,
+   * il ne rend pas une liste vide, il refuse.
+   */
+  test("un groupe en lecture seule : la carte Grist ne retient pas le tour, et la ligne du groupe se clôt", async () => {
+    const SERVICE = "Finances";
+    const environnement = {
+      LASUITE_GRIST_URL: "https://grist.example.test",
+      LASUITE_GRIST_ORG: undefined,
+      LASUITE_GRIST_API_KEY: undefined,
+      LASUITE_GRIST_SERVICES: JSON.stringify({
+        services: [
+          {
+            service: SERVICE,
+            organisation: "finances",
+            variableCle: "LASUITE_GRIST_CLE_FINANCES",
+          },
+        ],
+      }),
+      OPENBOT_SERVICES: SERVICE,
+      LASUITE_GRIST_CLE_FINANCES: `cle-${"0".repeat(36)}`,
+    };
+    const precedent = Object.keys(environnement).map(
+      (nom) => [nom, process.env[nom]] as const,
+    );
+    const poser = (
+      valeurs: Iterable<readonly [string, string | undefined]>,
+    ) => {
+      for (const [nom, valeur] of valeurs)
+        if (valeur === undefined) delete process.env[nom];
+        else process.env[nom] = valeur;
+    };
+    poser(Object.entries(environnement));
+    try {
+      const { gristOrganizationsOf } = createPluginStore({
+        brokerProvider: "composio",
+        database,
+        auditStore,
+        credentials: credentialStore,
+        encryptionKey: KEY,
+        policy: () => ({ mode: "enforce", deny: [], allow: ["true"] }),
+        declaredSourceServices: [SERVICE],
+        sourceGroupOfThread: groupScopeForThread(database, [SERVICE]),
+        sourceServicesOf: async () => [],
+      });
+      const s = await avecUneCarteGrist(
+        gristOrganizationsOf,
+        gristOrganizationId({
+          origin: environnement.LASUITE_GRIST_URL,
+          org: "finances",
+        } as Parameters<typeof gristOrganizationId>[0]),
+      );
+      const groupes = (services: string[]) =>
+        database
+          .update(users)
+          .set({ groups: services })
+          .where(eq(users.id, s.owner.id));
+      await database
+        .update(channels)
+        .set({ service: SERVICE })
+        .where(eq(channels.id, s.own.id));
+      await database.insert(groupBotThreads).values({
+        ownerUserId: s.owner.id,
+        channelId: s.own.id,
+        agentId: s.botId,
+        threadId: s.own.threadId,
+      });
+      const ligne = `${randomUUID()}:${s.botId}`;
+      await database.insert(groupMessages).values({
+        id: ligne,
+        channelId: s.own.id,
+        ownerUserId: s.owner.id,
+        agentId: s.botId,
+        threadId: s.own.threadId,
+        text: "",
+        status: "waiting",
+        details: {
+          kind: "approval",
+          approvalId: s.bob.id,
+          requestId: s.bob.id,
+        },
+      });
+      const vues = async () =>
+        (await s.service.inbox(s.owner.id)).requests.map(({ id }) => id);
+
+      await groupes([SERVICE]);
+      expect(await vues()).toContain(s.carole.id);
+      await groupes([]);
+      await expect(
+        gristOrganizationsOf(s.owner.id, s.own.threadId),
+      ).rejects.toBeInstanceOf(PluginRefusedError);
+      expect(await vues()).toEqual([s.bob.id]);
+
+      const tick = serveur("lecture-seule", {
+        approvalService: s.service,
+        approvalContinuationRunner: tourSur(filsAvecEtat(enregistres, s.etat)),
+        groupConversations: conversationsDeGroupe(),
+      });
+      await s.service.decide(s.owner.id, s.bob.id, "allow_once");
+      await tick();
+      expect(envoyes()).toEqual(a("bob"));
+      expect((await approvalStore.get(s.owner.id, s.bob.id)).status).toBe(
+        "completed",
+      );
+      const [close] = await database
+        .select()
+        .from(groupMessages)
+        .where(eq(groupMessages.id, ligne));
+      expect(close?.status).not.toBe("waiting");
+      expect(close?.text).not.toBe("");
+    } finally {
+      poser(precedent);
+    }
   }, 30_000);
 
   test("une carte Grist encore visible, ou dont l'accès ne se lit pas, retient le tour", async () => {
@@ -1453,16 +1710,11 @@ describe("ce qui attendait la carte répondue en premier", () => {
       },
     });
     expect(envoyes()).toEqual(a("bob"));
-    const lu = await createApprovalService(
-      approvalStore,
-      undefined,
-      undefined,
-      { etatDesAppels: etat },
-    ).results(s.owner.id, s.own.threadId, [
+    const { corps } = await lire(s.owner.id, s.own.threadId, [
       s.bob.action.toolCallId,
       s.carole.action.toolCallId,
     ]);
-    expect(lu).toEqual({
+    expect(corps.results).toEqual({
       [s.bob.action.toolCallId]: PARTI,
       [s.carole.action.toolCallId]: "Refus du déploiement.",
     });
@@ -1489,17 +1741,7 @@ describe("ce qui attendait la carte répondue en premier", () => {
           .where(eq(groupMessages.id, ligne))
       )[0];
     const tick = serveur("groupe", {
-      groupConversations: createGroupConversations({
-        ecart: async () => null,
-        store: createGroupStore(database, randomUUID),
-        queue,
-        owner: `deux-cartes-${suite}`,
-        roster: async () => [],
-        runTurn,
-        caps: { maxDepth: 1, maxPerRun: 1 },
-        mayAddress: async () => false,
-        auditStore,
-      }),
+      groupConversations: conversationsDeGroupe(),
     });
     await approvalService.decide(s.owner.id, s.bob.id, "allow_once");
     await toutReprendre(tick);

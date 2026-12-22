@@ -45,7 +45,7 @@ import {
 import { estEcritureGrist, historiqueGrist } from "../runtime/historique-grist";
 import { journaliserLeRefus, TraceRefuseeError } from "../trace-obligatoire";
 import { isMarkedUntrusted } from "../untrusted-content";
-import type { EtatDesAppels } from "./etat-des-appels";
+import type { ResultatsDuFil } from "./etat-des-appels";
 import { eventContent, eventResult, reviewedEvent } from "./event";
 import { additionResult, reviewedAddition } from "./grist-add";
 import {
@@ -262,8 +262,8 @@ export function createApprovalService(
     /** The deployment's configured model, for auto-review and pre-approval checks. */
     review?: ReviewModel;
     gristOrganizationsOf?: GristOrganizationsOf;
-    /** Escouade (#1845) : ce qu'est devenue chaque action à valider d'un fil. */
-    etatDesAppels?: EtatDesAppels;
+    /** Escouade (#1845) : ce que l'écran lit d'une action faite avant que le fil le porte. */
+    resultatsDuFil?: ResultatsDuFil;
   } = {},
 ) {
   // #663 : seul le refus effectivement inscrit fait foi. Les écritures de clôture
@@ -1133,32 +1133,14 @@ export function createApprovalService(
         questions: (await questions?.list(ownerUserId)) ?? [],
       };
     },
-    /**
-     * Escouade (#1845) : le résultat de ces appels d'un fil de la personne, tel que le collègue IA le
-     * lira à sa reprise. L'écran le montre en attendant que le fil le porte. Lecture seule ; un appel
-     * sans demande de cette personne dans ce fil n'a pas de réponse.
-     */
-    async results(
+    /** Escouade (#1845) : le résultat de ces appels, tel que le fil le recevra (./etat-des-appels.ts). */
+    results: (
       ownerUserId: string,
       threadId: string,
       toolCallIds: readonly string[],
-    ): Promise<Record<string, string>> {
-      const appels = [...new Set(toolCallIds)].map((id) => ({
-        id: `appel:${id}`,
-        role: "assistant",
-        toolCalls: [{ id }],
-      }));
-      const lus: { role: string; toolCallId?: string; content?: string }[] =
-        (await options.etatDesAppels?.({ ownerUserId, threadId }, appels)) ??
-        [];
-      return Object.fromEntries(
-        lus.flatMap(({ role, toolCallId, content }) =>
-          role === "tool" && toolCallId && content !== undefined
-            ? [[toolCallId, content]]
-            : [],
-        ),
-      );
-    },
+    ) =>
+      options.resultatsDuFil?.({ ownerUserId, threadId }, toolCallIds) ??
+      Promise.resolve({}),
     /** Commands on this person's own computer, after the team cap: the stricter setting applies. */
     async hostCommandPolicy(ownerUserId: string): Promise<HostCommandPolicy> {
       const policy = store.policy;

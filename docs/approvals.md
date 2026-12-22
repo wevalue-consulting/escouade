@@ -1974,7 +1974,8 @@ même point : la suite était faite deux fois, et une action autorisée pouvait 
   le même ordre : deux réponses au même instant, sur deux serveurs, donnent une reprise, ni zéro ni deux.
 - Une routine, un objectif ou une ligne de groupe qui attendait la première carte attend la suivante.
 - Une carte retirée, ou dont la reprise a épuisé ses essais, ne retient pas le tour. Une carte Grist que
-  la conversation ne montre plus, faute d'accès à l'organisation, non plus : personne ne peut y répondre.
+  la conversation ne montre plus, faute d'accès à l'organisation ou parce que son groupe est passé en
+  lecture seule, non plus : personne ne peut y répondre.
   Le modèle lit que rien n'a été fait et que la carte n'est plus accessible. Un accès qui n'a pas pu être
   lu n'est pas un accès perdu : la reprise réessaie.
 - À l'entrée de chaque tour, du navigateur comme du serveur, et quand il repart de l'instantané d'une
@@ -1986,8 +1987,12 @@ même point : la suite était faite deux fois, et une action autorisée pouvait 
 - Tant qu'une autre carte attend, le fil n'a pas encore le résultat d'une action faite. Son étape le lit
   sur la demande (`GET /api/approvals/results`, `app/src/lib/resultats-des-demandes.ts`) : le résultat, le
   refus, l'échec, l'issue inconnue, ou « autorisé » si l'action n'est pas finie. C'est ce que lira le
-  collègue IA à sa reprise. La lecture n'écrit rien, ne rend que les demandes de la personne dans ce fil,
-  et ne remplace jamais un vrai résultat du fil.
+  collègue IA à sa reprise. La lecture n'écrit rien et ne remplace jamais un vrai résultat du fil. La
+  boîte des validations, elle, ne rend toujours pas le texte d'un résultat : elle s'affiche partout, et ce
+  texte appartient à la conversation où l'action a été demandée. Cette lecture suit la même règle : le
+  texte que le fil recevra, avec ses masques (une écriture Grist reste sur sa carte), et seulement à la
+  personne qui a répondu, membre aujourd'hui d'une conversation non supprimée. Une autre personne, un
+  ancien membre ou un administrateur reçoit la même réponse que si la demande n'existait pas.
 
 Ce qui reste :
 - Une carte répondue après un autre message de la personne relance le tour depuis l'instantané pris à son
@@ -1997,7 +2002,9 @@ Ce qui reste :
 - Un accord « Pour cette conversation » couvre toujours une même action que le collègue IA redemande de
   lui-même après avoir lu son résultat : c'est le sens de cette réponse.
 - « Le tour ouvre encore des cartes » se lit dans la mémoire du serveur qui le mène. Une carte répondue
-  sur un autre serveur, avant que sa voisine soit ouverte, peut encore relancer le tour seule.
+  sur un autre serveur, avant que sa voisine soit ouverte, peut encore relancer le tour seule. De même, sur
+  un seul serveur, une carte de l'ordinateur, que le navigateur ouvre après la fin du tour, si l'autre
+  reçoit sa réponse dans ce court intervalle.
 - Une carte Grist qui devient invisible **après** la réponse aux autres cartes laisse le tour en attente,
   alors que des actions ont été faites. Elles l'ont été une seule fois, et leur étape montre leur résultat
   (sauf une écriture Grist, qui se lit sur sa carte), mais le collègue IA ne répond pas de lui-même : la
@@ -2009,7 +2016,8 @@ Ce qui reste :
   Rouvert depuis sa séparation, il montre les résultats. De même, une action sortie des cent dernières
   demandes de la personne garde ce que dit le fil.
 - Une connexion demandée à côté d'une carte relance le tour de son côté : la personne reçoit deux réponses,
-  et la seconde connaît le résultat de la première.
+  et la seconde connaît le résultat de la première. Une question posée à la personne à côté d'une carte
+  fait de même.
 - Le partage privé d'un relais (#409) a sa propre carte, ouverte quand le relais s'exécute. Le tour ne
   l'attend pas, et sa réponse peut le relancer une seconde fois.
 

@@ -8,9 +8,15 @@ import {
   OUTCOME_UNKNOWN,
   WAITING_FOR_DECISION,
 } from "@openbot/shared/approval-outcomes";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, exists, inArray, isNull, or, sql } from "drizzle-orm";
 import type { Database } from "../db/client";
 import { approvalRequests } from "../db/schema/approvals";
+import {
+  channelMemberships,
+  channels,
+  channelThreads,
+} from "../db/schema/core";
+import { groupBotThreads } from "../db/schema/group";
 import { PRIVATE_SHARE_CALL_SUFFIX } from "../proactive/private-share";
 import {
   estEcritureGrist,
@@ -231,6 +237,87 @@ export function createEtatDesAppels(
       }
     }
     return suite;
+  };
+}
+
+export type ResultatsDuFil = (
+  qui: { ownerUserId: string; threadId: string },
+  toolCallIds: readonly string[],
+) => Promise<Record<string, string>>;
+
+/**
+ * Ce que l'écran lit d'une action faite, tant qu'une autre carte retient la reprise qui l'écrira dans
+ * le fil (`GET /api/approvals/results`). C'est la réponse que le fil recevra pour cet appel, mot pour
+ * mot et avec les mêmes masques, et rien d'autre : ni l'action, ni ses arguments, ni la demande.
+ *
+ * Seulement pour la personne qui a répondu, et tant que la conversation lui est ouverte : elle en est
+ * membre aujourd'hui, et la conversation n'est pas supprimée. Sinon, rien, comme pour un appel sans
+ * demande.
+ */
+export function createResultatsDuFil(
+  database: Database,
+  etat: EtatDesAppels,
+): ResultatsDuFil {
+  return async (qui, toolCallIds) => {
+    const [ouverte] = await database
+      .select({ id: channels.id })
+      .from(channels)
+      .innerJoin(
+        channelMemberships,
+        and(
+          eq(channelMemberships.channelId, channels.id),
+          eq(channelMemberships.userId, qui.ownerUserId),
+        ),
+      )
+      .where(
+        and(
+          isNull(channels.deletedAt),
+          or(
+            exists(
+              database
+                .select({ un: sql`1` })
+                .from(channelThreads)
+                .where(
+                  and(
+                    eq(channelThreads.channelId, channels.id),
+                    eq(channelThreads.userId, qui.ownerUserId),
+                    eq(channelThreads.threadId, qui.threadId),
+                  ),
+                ),
+            ),
+            exists(
+              database
+                .select({ un: sql`1` })
+                .from(groupBotThreads)
+                .where(
+                  and(
+                    eq(groupBotThreads.channelId, channels.id),
+                    eq(groupBotThreads.ownerUserId, qui.ownerUserId),
+                    eq(groupBotThreads.threadId, qui.threadId),
+                  ),
+                ),
+            ),
+          ),
+        ),
+      )
+      .limit(1);
+    if (!ouverte) return {};
+    const lus: { role: string; toolCallId?: string; content?: string }[] =
+      await etat(
+        qui,
+        [...new Set(toolCallIds)].map((id) => ({
+          id: `appel:${id}`,
+          role: "assistant",
+          toolCalls: [{ id }],
+        })),
+      );
+    return Object.fromEntries(
+      lus.flatMap(({ role, toolCallId, content }) =>
+        role === "tool" && toolCallId && content !== undefined
+          ? [[toolCallId, content]]
+          : [],
+      ),
+    );
   };
 }
 
