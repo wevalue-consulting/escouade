@@ -50,6 +50,7 @@ import {
   createGroupStore,
 } from "../src/channels/group";
 import { createChannelStore } from "../src/channels/routes";
+import { createRunSources } from "../src/channels/run-source";
 import { createThreadIdentity } from "../src/channels/thread-identity";
 import { loadConfig } from "../src/config";
 import { mountCopilotRuntime, type RegisteredAgent } from "../src/copilot";
@@ -441,7 +442,7 @@ const a = (...noms: string[]) => noms.map((nom) => `${nom}@${DOMAINE}`).sort();
 const carteDe = async (owner: string, nom: string) => {
   const cartes = (await demandes(owner)).filter(
     ({ action }) =>
-      (action.args as { to: string[] }).to[0] === `${nom}@${DOMAINE}`,
+      (action.args as { to?: string[] }).to?.[0] === `${nom}@${DOMAINE}`,
   );
   const [carte] = cartes;
   if (!carte || cartes.length !== 1)
@@ -1806,7 +1807,6 @@ describe("ce qui attendait la carte répondue en premier", () => {
     options: Partial<Parameters<typeof createGroupConversations>[0]> = {},
   ) =>
     createGroupConversations({
-      ...options,
       ecart: async () => null,
       store: createGroupStore(database, randomUUID),
       queue,
@@ -1816,6 +1816,7 @@ describe("ce qui attendait la carte répondue en premier", () => {
       caps: { maxDepth: 1, maxPerRun: 1 },
       mayAddress: async () => false,
       auditStore,
+      ...options,
     });
 
   /**
@@ -2371,6 +2372,180 @@ describe("ce qui attendait la carte répondue en premier", () => {
     expect(close?.status).toBe("failed");
     expect(close?.text).not.toContain("Claire");
     expect(reponses).toEqual([]);
+  }, 30_000);
+
+  /**
+   * Un vrai groupe : deux collègues IA, deux personnes, le vrai contrôle de partage, et un tour
+   * arrêté sur la carte de Bob. `vuPar` rend tout ce qu'une personne peut lire de ce groupe.
+   */
+  async function groupeADeux(nom: string) {
+    const s = await seed();
+    const autre = await seed();
+    const second = await profileStore.create(s.owner, {
+      name: "Relecteur",
+      title: "Relecture",
+      roleDescription: "Relit.",
+      visibility: "public",
+    });
+    bots.push(second.id);
+    // Lisible par l'autre membre, pour qu'il puisse lui aussi lui écrire.
+    await database
+      .update(agentProfiles)
+      .set({ visibility: "public" })
+      .where(eq(agentProfiles.agentId, s.botId));
+    const canal = await channelStore.create(s.owner, [s.botId, second.id]);
+    const conversations = conversationsDeGroupe({
+      privateShare: createPrivateShareCheck({ approvals: approvalStore }),
+      roster: async () => [
+        { id: s.botId, name: "Assistant" },
+        { id: second.id, name: "Relecteur" },
+      ],
+      activity: async (tour, agentId, text, id) =>
+        channelStore.recordActivity(
+          await actorFor(tour.ownerUserId),
+          canal.id,
+          { text, agentId, at: new Date() },
+          { id },
+        ),
+    });
+    await conversations.addMember(s.owner.id, canal.id, {
+      email: `${autre.owner.id}@example.test`,
+    });
+    const ecrireAuGroupe = async (personne: string, texte: string) => {
+      const { id } = await conversations.send(personne, canal.id, {
+        id: randomUUID(),
+        text: texte,
+        agentId: s.botId,
+      });
+      while (await conversations.sweep());
+      return id;
+    };
+    const vuPar = async (personne: string, mot: string) => {
+      const acteur = await actorFor(personne);
+      const fils = await database
+        .select({ id: groupBotThreads.threadId })
+        .from(groupBotThreads)
+        .where(eq(groupBotThreads.channelId, canal.id));
+      const demandes = await approvalStore.list(s.owner.id);
+      const appels = demandes.flatMap(({ action }) =>
+        action.continuation ? [action.continuation.toolCallId] : [],
+      );
+      return JSON.stringify([
+        await conversations.list(personne, canal.id),
+        (await channelStore.list(acteur, { limit: 50 })).channels,
+        (await channelStore.list(acteur, { limit: 50, search: mot })).channels,
+        await channelStore.get(acteur, canal.id),
+        await approvalStore.list(personne),
+        ...(await Promise.all(
+          fils.map(async ({ id }) => (await lire(personne, id, appels)).corps),
+        )),
+      ]);
+    };
+    const partages = async () =>
+      (await approvalStore.list(s.owner.id)).filter(
+        ({ status, action }) =>
+          status === "pending" && action.effect === "share_private",
+      );
+    const ligne = async (message: string) =>
+      (
+        await database
+          .select()
+          .from(groupMessages)
+          .where(eq(groupMessages.id, `${message}:${s.botId}`))
+      )[0];
+    return {
+      s,
+      autre: autre.owner.id,
+      canal,
+      ecrireAuGroupe,
+      vuPar,
+      partages,
+      ligne,
+      tick: serveur(nom, {
+        groupConversations: conversations,
+        sourceForCoordinationRun:
+          createRunSources(database).sourceForCoordinationRun,
+      }),
+    };
+  }
+  /** Le tour demande la carte de Bob, puis répond ce texte. */
+  const bobPuis = (texte: string) => {
+    script = (request) =>
+      request.messages.at(-1)?.role === "tool"
+        ? { content: texte }
+        : { toolCalls: [courriel("bob")] };
+  };
+
+  test.each([
+    { choix: "allow_once" as const, status: "completed" },
+    { choix: "deny" as const, status: "failed" },
+  ])(
+    "un groupe à deux personnes : l'autre membre ne lit la réponse qu'une fois l'accord donné ($choix)",
+    async ({ choix, status }) => {
+      const g = await groupeADeux(`a-deux-${choix}`);
+      const { s, autre } = g;
+      bobPuis("Le poste de Claire est supprimé en mars.");
+      const message = await g.ecrireAuGroupe(s.owner.id, "Écris à Bob.");
+      expect(await g.ligne(message)).toMatchObject({ status: "waiting" });
+      const { id } = await carteDe(s.owner.id, "bob");
+      await approvalService.decide(s.owner.id, id, "allow_once");
+      await toutReprendre(g.tick);
+      expect(envoyes()).toEqual(a("bob"));
+
+      // Retenue : ni le fil, ni l'aperçu, ni la recherche, ni les résultats, ni une notification.
+      expect(await g.ligne(message)).toMatchObject({
+        status: "waiting",
+        text: "",
+      });
+      expect(await g.vuPar(autre, "Claire")).not.toContain("Claire");
+      expect(reponses.join()).not.toContain("Claire");
+      // Le tour d'un autre membre ne la reçoit pas non plus.
+      script = () => ({ content: "Bonjour." });
+      const avantLui = requetes.length;
+      await g.ecrireAuGroupe(autre, "Que s'est-il dit ?");
+      expect(requetes.length).toBeGreaterThan(avantLui);
+      expect(JSON.stringify(requetes.slice(avantLui))).not.toContain("Claire");
+
+      const [partage] = await g.partages();
+      await approvalService.decide(s.owner.id, partage?.id ?? "", choix);
+      await toutReprendre(g.tick);
+      expect(await g.ligne(message)).toMatchObject({ status });
+      const vu = await g.vuPar(autre, "Claire");
+      if (choix === "allow_once") expect(vu).toContain("Claire");
+      else expect(vu).not.toContain("Claire");
+      expect(envoyes()).toEqual(a("bob"));
+    },
+    30_000,
+  );
+
+  test("un groupe à deux personnes : une réponse refusée ne ressort pas à la reprise suivante", async () => {
+    const g = await groupeADeux("a-deux-ensuite");
+    const { s, autre } = g;
+    bobPuis("Le poste de Claire est supprimé en mars.");
+    await g.ecrireAuGroupe(s.owner.id, "Écris à Bob.");
+    const premiere = await carteDe(s.owner.id, "bob");
+    await approvalService.decide(s.owner.id, premiere.id, "allow_once");
+    await toutReprendre(g.tick);
+    const [refuse] = await g.partages();
+    await approvalService.decide(s.owner.id, refuse?.id ?? "", "deny");
+    await toutReprendre(g.tick);
+
+    // La reprise suivante redit la même chose : elle redemande, et rien n'est montré.
+    script = (request) =>
+      request.messages.at(-1)?.role === "tool"
+        ? { content: "Le poste de Claire est supprimé en mars." }
+        : { toolCalls: [courriel("carole")] };
+    const suivant = await g.ecrireAuGroupe(s.owner.id, "Écris à Carole.");
+    expect(await g.vuPar(autre, "Claire")).not.toContain("Claire");
+    const seconde = await carteDe(s.owner.id, "carole");
+    await approvalService.decide(s.owner.id, seconde.id, "allow_once");
+    await toutReprendre(g.tick);
+    expect(envoyes()).toEqual(a("bob", "carole"));
+    expect((await g.ligne(suivant))?.text).not.toContain("Claire");
+    expect(await g.vuPar(autre, "Claire")).not.toContain("Claire");
+    expect(reponses.join()).not.toContain("Claire");
+    await toutReprendre(g.tick);
+    expect(await g.vuPar(autre, "Claire")).not.toContain("Claire");
   }, 30_000);
 
   test("un objectif : il reprend une fois, sur l'appel de la dernière carte, avec le résultat de l'autre", async () => {

@@ -2015,7 +2015,7 @@ actions faites sans carte, et les refaisait.
   propre passage dans ses `forwardedProps` (`PASSAGE_PROP`), et le garde d'un pas à l'autre et d'une carte
   à la suivante.
 - Dans un groupe, la réponse de la reprise passe par l'accord de partage, comme celle d'un tour ordinaire
-  (`channels/group.ts`). Avant, elle était montrée sans le demander, même pour une carte répondue aussitôt.
+  (`channels/group.ts`).
 
 Ce qui reste :
 - Dans un groupe, la reprise lit la conversation de la personne avec ce collègue IA, pas ce que les autres
