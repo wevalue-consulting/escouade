@@ -17,6 +17,10 @@
  * yet is still listed, on its own default effort. Without models.dev (offline, or turned off) the
  * provider's own data still applies, and the default falls back to the deployment's configured model.
  *
+ * Escouade (#1837) : une exception, pour les seuls niveaux de réflexion. De ceux que Mistral donne dans
+ * `reasoning_efforts`, on ne garde que les niveaux que l'équipe a essayés et retenus, d'après le registre
+ * des essais (`shared/modeles-verifies.ts`) : un niveau que personne n'a essayé n'est pas proposé.
+ *
  * REFRESHED IN THE BACKGROUND, NEVER PER MESSAGE. The listing and the capability data are read at
  * boot and then every few hours (`REFRESH_MS`), because providers ship and retire models on a scale of
  * weeks and announce retirements months ahead. A run reads the last good answer from memory. A

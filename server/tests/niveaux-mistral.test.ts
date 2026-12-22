@@ -290,6 +290,14 @@ test("#1837 : un fournisseur qui annonce ses niveaux autrement ne change pas : u
   expect((await lu.choose(null)).effort).toBeUndefined();
 });
 
+test("#1837 : quand la liste donne aussi `efforts`, c'est ce champ qui compte, comme avant", async () => {
+  const deux: Liste = {
+    ...LISTE,
+    data: LISTE.data.map((modele) => ({ ...modele, efforts: ["low"] })),
+  };
+  expect((await niveauxDe(deux))["mistral-small-2603"]).toEqual(["low"]);
+});
+
 describe("#1837 : le niveau choisi part, et lui seul s'ajoute", () => {
   test("chaque niveau proposé", async () => {
     let essayes = 0;

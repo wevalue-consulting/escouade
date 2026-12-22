@@ -14,7 +14,7 @@ grille par rôle et par coût viendra de l'évaluation (#95).
 d'Administration > Fournisseurs, montrent pour chaque modèle :
 
 - son **nom propre**, tel que le fournisseur l'écrit (« GLM-5.4 », « Mistral Small 4 »). La liste de
-  Mistral, telle qu'Escouade la lit, ne donne que des identifiants : sans ce nom, on choisissait
+  Mistral ne donne pas de nom d'affichage : sans ce nom, on choisissait
   entre `zai-glm-5-4` et `mistral-small-2603` ;
 - une **ligne d'usage**, tirée des essais : ce sur quoi le modèle a été essayé, et sa limite la plus
   utile. Elle ne promet ni vitesse ni qualité qu'aucun essai n'a mesurée ;
@@ -187,12 +187,15 @@ anglais.
 
 ## Le niveau de réflexion
 
-**Disponible** pour Mistral Small 4 seulement. Un modèle qui réfléchit davantage raisonne plus longtemps avant
+Cette section parle des trois modèles de Mistral ci-dessus. **Disponible** pour Mistral Small 4 seulement. Un modèle qui réfléchit davantage raisonne plus longtemps avant
 d'écrire. Dans la liste des modèles, sous « Réflexion », choisissez « Élevé » ou « Par défaut ».
 
 **Si vous ne choisissez rien, rien ne change.** « Par défaut » n'envoie aucun niveau : le modèle garde son propre
 réglage, y compris dans une routine. Un niveau choisi vaut pour le sujet. Si vous passez à un modèle qui ne le
 propose pas, il est retiré.
+
+Avec un autre fournisseur, comme OpenAI ou Anthropic, le sélecteur propose les niveaux que ce fournisseur annonce.
+Une routine sans choix y demande « Élevé », quand le modèle le propose et ne réfléchit pas déjà autant.
 
 La liste de Mistral, relue le 22 décembre 2026, donne des niveaux aux trois modèles. Escouade ne propose que ceux
 qui, essayés dans l'application, changent quelque chose d'utile : la durée sans perte de justesse, ou la justesse
@@ -211,11 +214,16 @@ Ce qu'il faut savoir :
 
 - **« Élevé » ne rend pas Mistral Small 4 fiable** : dix réponses sur quinze restaient à corriger. Dans ces essais,
   GLM-5.4 et Mistral Large 4 ont donné plus de réponses justes que lui.
-- Les essais sont peu nombreux. Le refus de « Faible » sur GLM-5.4 tient à une seule note, et l'écart de Mistral
-  Small 4 se réduit si on accepte un pourcentage mal arrondi. Le détail est dans la mesure.
+- **Les essais sont peu nombreux, et deux décisions sont fragiles.** Le refus de « Faible » sur GLM-5.4 tient à une
+  seule note. Pour Mistral Small 4, si on acceptait un pourcentage mal arrondi (91,99 % pour 92 %), l'écart
+  tomberait à trois réponses justes, sous le seuil de quatre : « Élevé » n'aurait pas été retenu. Une mesure plus
+  ancienne, sur d'autres demandes, allait dans le même sens que celle-ci
+  ([#1045](https://github.com/wevalue-consulting/escouade/issues/1045#issuecomment-7644725074)).
+- **« Élevé » n'a été essayé ni avec une application ni avec une pièce jointe.** Le premier compte rendu d'une
+  réunion n'a été essayé avec aucun de ces niveaux.
 - **Le niveau ne suit pas un collègue IA consulté.** Quand le collègue IA à qui vous écrivez en consulte un autre
-  (« A demandé à … »), celui-ci tourne sur le modèle par défaut, à son réglage.
-- Le premier compte rendu d'une réunion n'a été essayé avec aucun de ces niveaux.
+  (« A demandé à … »), celui-ci tourne sur le modèle par défaut, à son réglage. Les durées du tableau comptent
+  quatre essais de ce genre, de 64 à 236 secondes. Sans eux, Mistral Large 4 passe de 9 à 5 secondes.
 
 ## Ajouter un modèle, ou un essai
 
