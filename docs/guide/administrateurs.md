@@ -3706,8 +3706,8 @@ routine en reste un pour la règle des dix échecs de suite. Désormais :
   a reçu la réponse et que certaines actions ont pu aboutir. La réponse reste enregistrée et le
   tour ne repart pas. Aucun avis de délai n'est envoyé dans Slack ou par téléphone ;
 - **la reprise après une connexion à un site** (#1856) : au dépassement du délai, le collègue IA le dit
-  dans la conversation, et là où la personne reçoit ses avis. Le tour ne repart pas. La tâche programmée
-  ou l'objectif qui attendait la connexion n'attend plus ;
+  dans la conversation, et là où la personne reçoit ses avis. Le tour ne repart pas. Le passage de la
+  tâche programmée qui attendait la connexion est en échec, au lieu d'attendre encore ;
 - **une routine** : arrêtée par la personne, son passage est « sauté », comme celui d'un collègue IA
   en pause, avec pour raison « The turn was stopped, so the routine did not finish. ». Rien n'est
   dit dans la conversation, et la règle des dix échecs de suite ne le compte pas. Arrêtée par son
@@ -3730,7 +3730,8 @@ un relais qui atteint son délai est retenté une minute plus tard, comme avant.
 (connexion faite, annulée ou échue), le serveur enregistre la reprise avec elle, sans migration. Si la
 conversation est occupée, la reprise attend comme celle d'une validation (neuf minutes environ au plus).
 Un redémarrage pendant cette attente ne la perd pas. Un redémarrage pendant le tour repris l'arrête pour
-de bon : le collègue IA le dit, et rien n'est refait. Un échec se lit au journal du serveur
+de bon : rien n'est refait, et le collègue IA le dit une fois le bail de la reprise passé (dix minutes
+après qu'elle a été prise). Un objectif, lui, est remis en file avec le résultat. Un échec se lit au journal du serveur
 (`sign-in-resume-failed`), et ce qui attendait la connexion passe « en échec ». Une connexion faite avant
 cette version, et dont la reprise avait échoué, n'est pas rejouée.
 

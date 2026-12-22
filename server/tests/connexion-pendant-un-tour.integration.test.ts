@@ -1052,6 +1052,10 @@ describe("une connexion demandée dans un groupe", () => {
       expect(retenue).toMatchObject({ status: "waiting", text: "" });
       expect((await conversation(channelId))?.lastMessage).not.toBe(SECRET);
       const approvalId = String(retenue.details.approvalId);
+      // La ligne attend l'accord, plus la connexion : une clôture tardive de celle-ci n'y touche pas.
+      expect(await groupConversations.closeWaiting(id, "Trop tard.")).toBe(
+        false,
+      );
       await createApprovalService(validations).decide(
         s.owner.id,
         approvalId,
@@ -1066,6 +1070,33 @@ describe("une connexion demandée dans un groupe", () => {
     },
     30_000,
   );
+
+  test("le tour repris s'arrête sur une autre connexion : la ligne attend celle-là, puis porte la réponse", async () => {
+    const { s, id, ligne } = await groupeQuiAttend();
+    script = () => seConnecterA(AUTRE_SITE);
+    await seConnecter(s, id);
+    await toutReprendre();
+    const attente = await ligne();
+    expect(attente).toMatchObject({
+      status: "waiting",
+      text: "",
+      details: { kind: "computer_sign_in", site: AUTRE_SITE },
+    });
+    const suivante = String(attente.details.signInRequestId);
+    expect(suivante).not.toBe(id);
+    // La première connexion n'ouvre plus cette ligne : elle ne peut plus la clore.
+    expect(await conversationsDeGroupe().closeWaiting(id, "Trop tard.")).toBe(
+      false,
+    );
+    script = () => ({ content: `Réponse ${requetes.length}` });
+    await seConnecter(s, suivante);
+    await toutReprendre();
+    expect(requetes).toHaveLength(3);
+    expect(await ligne()).toMatchObject({
+      status: "completed",
+      text: "Réponse 3",
+    });
+  }, 30_000);
 
   test("sans ligne qui l'attende, la réponse n'est écrite nulle part dans le groupe", async () => {
     const { s, id, channelId, ligne, lignes } = await groupeQuiAttend();
