@@ -352,13 +352,15 @@ export type ChannelStore = {
    * personne a écrit en dernier, jamais dans un sujet supprimé, et un sujet épinglé plus ancien ne
    * passe plus avant.
    *
-   * Escouade (#1861) : `seule`, pour une tâche programmée ou un objectif, écarte aussi une
-   * conversation où une autre personne est arrivée : leur réponse n'y serait pas lue.
+   * Escouade (#1861) : `horsDuGroupe`, pour une tâche programmée ou un objectif qui quitte un
+   * groupe, écarte aussi une conversation où une autre personne est arrivée, et celle où un accord
+   * « Pour cette conversation » est en vigueur. La conversation retenue est ensuite la leur : le
+   * choix ne se refait pas à chaque passage.
    */
   direct(
     actor: AgentActor,
     agentId: string,
-    options?: { seule?: boolean },
+    options?: { horsDuGroupe?: boolean },
   ): Promise<AgentChannel>;
   /**
    * Escouade (#505, spec 15 §1) : le sujet en cours de cette personne avec ce collègue IA, ou null.
@@ -933,7 +935,7 @@ export function createChannelStore(
             transaction,
             actor.id,
             agentId,
-            options?.seule,
+            options?.horsDuGroupe,
           );
 
           return existing ?? (await makeChannel(transaction, actor, [agentId]));

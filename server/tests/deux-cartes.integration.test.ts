@@ -11,6 +11,8 @@ import {
 import { randomUUID } from "node:crypto";
 import type { Message, RunAgentInput, ToolCall } from "@ag-ui/client";
 import { type ChatCompletionRequest, LLMock } from "@copilotkit/aimock";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import {
   APPROVED_IN_PROGRESS,
   CARD_UNAVAILABLE,
@@ -23,6 +25,7 @@ import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { createTurnRunner, TurnStoppedError } from "@openbot/toolkit/run-turn";
 import { GRIST_UPDATE, GRIST_UPDATE_TOOL } from "@openbot/shared/grist-update";
 import { and, eq, inArray, sql } from "drizzle-orm";
+import { z } from "zod";
 import { createActorAgentResolver } from "../src/agents/agent-resolver";
 import { createAgentProfileStore } from "../src/agents/profile-store";
 import type { AgentActor } from "../src/agents/profile-types";
@@ -61,6 +64,7 @@ import {
   agentProfiles,
   agents,
   approvalRequests,
+  approvalTeamSettings,
   auditEvents,
   channelMemberships,
   channels,
@@ -69,6 +73,7 @@ import {
   mcpServers,
   mcpTools,
   pluginGrants,
+  responsibilities,
   responsibilityRuns,
   routineRuns,
   routines,
@@ -93,6 +98,9 @@ import {
 import { PRIVATE_SHARE_TOOL_REF } from "../src/proactive/private-share";
 import { createResponsibilityStore } from "../src/responsibilities/store";
 import type { ResponsibilityStore } from "../src/responsibilities/types";
+import { createServerResponsibilityEngine } from "../src/responsibilities/wiring";
+import { createRoutineRunner } from "../src/routines/runner";
+import { createRoutineStore } from "../src/routines/store";
 import { createPrivateShareCheck } from "../src/proactive/private-share";
 import { RECU_GRIST_MASQUE } from "../src/runtime/historique-grist";
 import {
@@ -2981,4 +2989,342 @@ describe("l'état des appels, à l'entrée d'un tour", () => {
     expect(await etat(qui, doute)).toEqual(doute);
     expect(await demandes(s.owner.id)).toHaveLength(3);
   }, 30_000);
+});
+
+/*
+ * UNE TÂCHE OU UN OBJECTIF DÉPLACÉ HORS D'UN GROUPE, DONT LE PREMIER TOUR ATTEND UNE CARTE (#1861).
+ * L'avis (`channels/hors-du-groupe.ts`) s'écrit dans un fil dont le tour est suspendu : il ne sépare
+ * jamais un appel de son résultat, et l'action autorisée part une fois. La messagerie ne sert que
+ * pendant la session de la personne : l'action est la note d'un serveur d'outils à part.
+ */
+describe("une tâche ou un objectif déplacé hors d'un groupe", () => {
+  const CARNET = `carnet-${suite}`;
+  const notes: string[] = [];
+  let carnet: ReturnType<typeof Bun.serve> | undefined;
+  beforeAll(async () => {
+    carnet = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        const mcp = new McpServer({ name: "carnet", version: "1.0.0" });
+        mcp.registerTool(
+          "post_note",
+          {
+            description: "Post a note the whole team reads.",
+            inputSchema: { text: z.string() },
+          },
+          async ({ text }) => {
+            notes.push(text);
+            return { content: [{ type: "text", text: "Note posée." }] };
+          },
+        );
+        const transport = new WebStandardStreamableHTTPServerTransport({
+          sessionIdGenerator: undefined,
+          enableJsonResponse: true,
+        });
+        await mcp.connect(transport);
+        return transport.handleRequest(request);
+      },
+    });
+    await database.insert(mcpServers).values({
+      id: CARNET,
+      title: "Carnet",
+      vendor: "Carnet",
+      url: `http://127.0.0.1:${carnet.port}/mcp`,
+      provenance: "custom",
+    });
+    await database.insert(mcpTools).values({
+      serverId: CARNET,
+      name: "post_note",
+      vendorName: "post_note",
+      description: "Post a note the whole team reads.",
+      inputSchema: {
+        type: "object",
+        properties: { text: { type: "string" } },
+        required: ["text"],
+      },
+      effect: "write",
+      destructive: true,
+    });
+  });
+  afterAll(async () => {
+    await carnet?.stop(true);
+    await database.delete(mcpTools).where(eq(mcpTools.serverId, CARNET));
+    await database.delete(mcpServers).where(eq(mcpServers.id, CARNET));
+  });
+
+  const suivi = createResponsibilityStore(database, {
+    resolveTarget: async (ownerUserId, agentId, channelId) => {
+      const canal = await channelStore.get(
+        await actorFor(ownerUserId),
+        channelId,
+      );
+      return canal?.agentIds.includes(agentId)
+        ? { threadId: canal.threadId }
+        : null;
+    },
+    ecart: async () => null,
+    directe: async (ownerUserId, agentId) =>
+      channelStore.direct(await actorFor(ownerUserId), agentId, {
+        horsDuGroupe: true,
+      }),
+  });
+  const moteur = createServerResponsibilityEngine({
+    database,
+    responsibilityStore: suivi,
+    threadPlatform: platform,
+    routineAgentRunner: serverRunnerView(runner),
+    componentCatalog: { names: new Set(), toolsForTurn: async () => [] },
+    buildAgentFor: ({ ownerUserId, agentId, initiator }) =>
+      resolver.resolveAgentForActor(
+        { id: ownerUserId, role: "user" },
+        agentId,
+        { initiator },
+      ),
+    actorFor,
+    computerGateway: undefined,
+    agentProfileStore: profileStore,
+    bootAuditStore: auditStore,
+    signInService: undefined,
+    channelStore,
+    ecrireDansLeFil: (line) => runner.recordDeadlineLine(line),
+    notify: async (_scope, { text }) => {
+      reponses.push(text);
+    },
+  });
+
+  /** La conversation de la personne, où une autre est arrivée. */
+  async function devenueUnGroupe() {
+    notes.length = 0;
+    const s = await seed();
+    const autre = await seed();
+    await database.insert(pluginGrants).values({
+      kind: "mcp",
+      ref: `${CARNET}/post_note`,
+      agentId: s.botId,
+    });
+    script = (request) =>
+      request.messages.at(-1)?.role === "tool"
+        ? { content: `Réponse ${requetes.length}` }
+        : {
+            toolCalls: [
+              {
+                name: `mcp__${CARNET}__post_note`,
+                arguments: '{"text":"Réunion jeudi."}',
+              },
+            ],
+          };
+    await database
+      .insert(channelMemberships)
+      .values({ channelId: s.own.id, userId: autre.owner.id });
+    await database.insert(channelThreads).values({
+      channelId: s.own.id,
+      userId: autre.owner.id,
+      threadId: randomUUID(),
+    });
+    return s;
+  }
+  type Situation = Awaited<ReturnType<typeof devenueUnGroupe>>;
+  const directe = (s: Situation) =>
+    channelStore.direct(s.owner, s.botId, { horsDuGroupe: true });
+
+  /** Chacun rend de quoi lancer son premier passage, le finir, et relire son état. */
+  const travaux = {
+    "une tâche programmée": async (s: Situation) => {
+      const id = `deux-cartes-${suite}-${randomUUID()}`;
+      await database.insert(routines).values({
+        id,
+        ownerUserId: s.owner.id,
+        agentId: s.botId,
+        channelId: s.own.id,
+        instruction: "Pose la note.",
+        cron: "0 9 * * 1",
+        nextRunAt: new Date(Date.now() + 86_400_000),
+      });
+      const magasin = createRoutineStore(database);
+      const { runId } = await magasin.insertRun(id);
+      await createRoutineRunner({
+        routineStore: magasin,
+        channelStore,
+        runTurn,
+        auditStore,
+        ecart: async () => null,
+        directe: async (ownerUserId, agentId) =>
+          channelStore.direct(await actorFor(ownerUserId), agentId, {
+            horsDuGroupe: true,
+          }),
+        ecrireDansLeFil: (line) => runner.recordDeadlineLine(line),
+      }).run(runId);
+      return {
+        finir: () => toutReprendre(),
+        statut: async () =>
+          (
+            await database
+              .select()
+              .from(routineRuns)
+              .where(eq(routineRuns.id, runId))
+          )[0]?.status,
+      };
+    },
+    "un objectif": async (s: Situation) => {
+      // Le run qu'un autre test de ce fichier laisse en file serait servi ici.
+      if (objectifsLances.length > 0)
+        await database
+          .delete(workItems)
+          .where(inArray(sql`${workItems.payload}->>'runId'`, objectifsLances));
+      const seule = await directe(s);
+      const { id } = await suivi.create(s.owner.id, {
+        agentId: s.botId,
+        channelId: seule.id,
+        title: "La note",
+        instruction: "Pose la note.",
+        successCriteria: "La note est posée.",
+      });
+      await database
+        .update(responsibilities)
+        .set({ channelId: s.own.id, threadId: s.own.threadId })
+        .where(eq(responsibilities.id, id));
+      const { runIds } = await suivi.ingestEvent({
+        ownerUserId: s.owner.id,
+        source: "manual",
+        externalId: randomUUID(),
+        type: "requested",
+        responsibilityId: id,
+        payload: {},
+      });
+      const [runId] = runIds;
+      if (!runId) throw new Error("L'objectif n'a pas de run.");
+      objectifsLances.push(runId);
+      await moteur.dispatch({ owner: `deux-cartes-${suite}`, limit: 50 });
+      const tick = serveur("objectif-deplace", { responsibilityStore: suivi });
+      return {
+        finir: async () => {
+          await toutReprendre(tick);
+          await moteur.dispatch({ owner: `deux-cartes-${suite}`, limit: 50 });
+        },
+        statut: async () =>
+          (
+            await database
+              .select()
+              .from(responsibilityRuns)
+              .where(eq(responsibilityRuns.id, runId))
+          )[0]?.status,
+      };
+    },
+  };
+
+  test.each(Object.entries(travaux))(
+    "%s : l'accord donné après l'avis agit une fois, et la réponse suit le résultat",
+    async (_nom, lancer) => {
+      const s = await devenueUnGroupe();
+      const travail = await lancer(s);
+      expect(await travail.statut()).toBe("waiting");
+      const { threadId } = await directe(s);
+      const [carte] = await demandes(s.owner.id);
+      if (!carte) throw new Error("Aucune carte.");
+      expect(carte.action.continuation?.threadId).toBe(threadId);
+      const fil = async () => {
+        await runner.flush();
+        const [row] = await database
+          .select({ messages: localThreads.messages })
+          .from(localThreads)
+          .where(eq(localThreads.id, threadId));
+        return (row?.messages ?? []) as Message[];
+      };
+      const avis = async () =>
+        (await fil()).filter(({ id }) => id.endsWith(":hors-du-groupe"));
+      expect(await avis()).toHaveLength(1);
+
+      await approvalService.decide(s.owner.id, carte.id, "allow_once");
+      await travail.finir();
+      expect(await travail.statut()).toBe("succeeded");
+      expect(notes).toEqual(["Réunion jeudi."]);
+      expect(requetes).toHaveLength(2);
+      // Le fournisseur refuse un appel que son résultat ne suit pas aussitôt.
+      const envoi = requetes[1]?.messages ?? [];
+      const appel = envoi.findIndex(
+        (message) => (message as { tool_calls?: unknown[] }).tool_calls?.length,
+      );
+      expect(envoi[appel + 1]).toMatchObject({
+        role: "tool",
+        content: expect.stringContaining("Note posée."),
+      });
+      const relu = await fil();
+      expect(await avis()).toHaveLength(1);
+      expect(relu.at(-1)).toMatchObject({
+        role: "assistant",
+        content: "Réponse 2",
+      });
+      expect(relu.filter(({ role }) => role === "tool")).toEqual([
+        expect.objectContaining({
+          content: expect.stringContaining("Note posée."),
+        }),
+      ]);
+      // La personne écrit ensuite dans ce fil : l'histoire se relit telle quelle.
+      script = () => ({ content: "Bonjour." });
+      await ecrire({ ...s, own: await directe(s) }, "Merci.");
+      const suite2 = requetes[2]?.messages ?? [];
+      const encore = suite2.findIndex(
+        (message) => (message as { tool_calls?: unknown[] }).tool_calls?.length,
+      );
+      expect(suite2[encore + 1]?.role).toBe("tool");
+    },
+    30_000,
+  );
+
+  /** L'administrateur a rouvert cette catégorie : « Pour cette conversation » y est permis. */
+  async function rouvrir(genre: "deleting" | undefined) {
+    const equipe = eq(approvalTeamSettings.id, "team");
+    const [avant] = await database
+      .select()
+      .from(approvalTeamSettings)
+      .where(equipe);
+    const actionKinds = genre ? { [genre]: "open" as const } : {};
+    await database
+      .insert(approvalTeamSettings)
+      .values({ id: "team", actionKinds })
+      .onConflictDoUpdate({
+        target: approvalTeamSettings.id,
+        set: { actionKinds },
+      });
+    return async () => {
+      await database.delete(approvalTeamSettings).where(equipe);
+      if (avant) await database.insert(approvalTeamSettings).values(avant);
+    };
+  }
+
+  test.each(Object.entries(travaux))(
+    "%s : ce que la personne a permis dans sa conversation directe ne vaut pas pour ce qui y arrive d'un groupe",
+    async (_nom, lancer) => {
+      const s = await devenueUnGroupe();
+      const parlee = await directe(s);
+      const refermer = await rouvrir("deleting");
+      try {
+        await demander({ ...s, own: parlee }, "Pose la note.");
+        const [carte] = await demandes(s.owner.id);
+        await approvalService.decide(
+          s.owner.id,
+          carte?.id ?? "",
+          "allow_conversation",
+        );
+        await toutReprendre();
+        expect(notes).toHaveLength(1);
+        // L'accord vaut bien, dans cette conversation, quand la personne y parle.
+        await ecrire({ ...s, own: parlee }, "Encore.");
+        expect(notes).toHaveLength(2);
+
+        const travail = await lancer(s);
+        expect(await travail.statut()).toBe("waiting");
+        expect(notes).toHaveLength(2);
+        const cartes = await demandes(s.owner.id);
+        expect(cartes).toHaveLength(2);
+        expect(cartes[1]).toMatchObject({ status: "pending" });
+        expect(cartes[1]?.action.threadId).not.toBe(parlee.threadId);
+        expect(cartes[1]?.action.threadId).toBe((await directe(s)).threadId);
+      } finally {
+        await refermer();
+      }
+    },
+    30_000,
+  );
 });

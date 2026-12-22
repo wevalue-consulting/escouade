@@ -17,6 +17,7 @@ import { type Observable, of } from "rxjs";
 import { auditRoutineStore } from "../src/admin/controls";
 import { createAgentProfileStore } from "../src/agents/profile-store";
 import type { AgentActor } from "../src/agents/profile-types";
+import type { ApprovalAction } from "../src/approvals/types";
 import type { AuditEventInput } from "../src/audit";
 import type { AppVariables } from "../src/auth/guards";
 import { createChannelStore } from "../src/channels/routes";
@@ -26,6 +27,8 @@ import { createDatabase } from "../src/db/client";
 import {
   agentProfiles,
   agents,
+  approvalConversationGrants,
+  approvalRequests,
   channelMemberships,
   channels,
   channelThreads,
@@ -74,7 +77,9 @@ const canaux = createChannelStore(
   createThreadIdentity("test-hors-du-groupe"),
 );
 const directe = (ownerUserId: string, agentId: string) =>
-  canaux.direct({ id: ownerUserId, role: "user" }, agentId, { seule: true });
+  canaux.direct({ id: ownerUserId, role: "user" }, agentId, {
+    horsDuGroupe: true,
+  });
 const registre: AuditEventInput[] = [];
 const taches = auditRoutineStore(
   createRoutineStore(database, {
@@ -292,6 +297,43 @@ async function paroles(threadId: string) {
     .map(({ content }) => content);
 }
 
+/** « Pour cette conversation », répondu par cette personne dans ce fil. */
+async function permettre(qui: AgentActor, bot: string, threadId: string) {
+  const id = randomUUID();
+  await database.insert(approvalRequests).values({
+    id,
+    ownerUserId: qui.id,
+    runId: id,
+    toolCallId: id,
+    actionDigest: id,
+    action: {} as ApprovalAction,
+    status: "completed",
+    decision: "allow_conversation",
+  });
+  await database.insert(approvalConversationGrants).values({
+    id,
+    ownerUserId: qui.id,
+    threadId,
+    approvalId: id,
+    botId: bot,
+    toolRef: "carnet/post_note",
+    effect: "write",
+    scope: "carnet",
+  });
+  return id;
+}
+const retirer = (id: string) =>
+  database
+    .update(approvalConversationGrants)
+    .set({ revokedAt: new Date() })
+    .where(eq(approvalConversationGrants.id, id));
+
+/** Toutes les conversations de la personne. */
+async function directes(alice: AgentActor) {
+  const { channels: siennes } = await canaux.list(alice, { limit: 50 });
+  return siennes.map(({ id }) => id).sort();
+}
+
 async function apercu(channelId: string) {
   const [row] = await database
     .select({ lastMessage: channels.lastMessage })
@@ -317,9 +359,9 @@ test("le serveur donne la conversation directe à la tâche, à son lanceur et �
   const index = readFileSync(
     join(import.meta.dir, "..", "src", "index.ts"),
     "utf8",
-  );
+  ).replace(/\s+/g, " ");
   expect(index).toContain(
-    "channelStore.direct(await actorFor(ownerUserId), agentId, { seule: true })",
+    "channelStore.direct(await actorFor(ownerUserId), agentId, { horsDuGroupe: true, })",
   );
   expect(index.split("directe: conversationDirecte,")).toHaveLength(3);
   expect(index).toContain(
@@ -343,6 +385,24 @@ describe("la conversation directe d'une tâche ou d'un objectif", () => {
     expect(nouvelle.id).not.toBe(canal.id);
     await ailleurs(alice, nouvelle.id);
     expect((await directe(alice.id, bot)).id).toBe(nouvelle.id);
+  });
+
+  test("n'est jamais celle où un accord de la personne est en vigueur", async () => {
+    const { alice, bot, canal } = await directeDAlice();
+    const accord = await permettre(alice, bot, canal.threadId);
+    // Le sujet en cours ne change pas : c'est là que la personne parle.
+    expect((await canaux.direct(alice, bot)).id).toBe(canal.id);
+    const autre = await directe(alice.id, bot);
+    expect(autre.id).not.toBe(canal.id);
+    expect((await directe(alice.id, bot)).id).toBe(autre.id);
+    // Un accord retiré ne compte plus, ni celui d'une autre personne.
+    await retirer(accord);
+    await database
+      .update(channels)
+      .set({ deletedAt: new Date() })
+      .where(eq(channels.id, autre.id));
+    await permettre(await personne(), bot, canal.threadId);
+    expect((await directe(alice.id, bot)).id).toBe(canal.id);
   });
 });
 
@@ -418,6 +478,58 @@ describe("le passage d'une tâche programmée", () => {
       REPONSE,
       AVIS_TACHE,
     ]);
+  }, 30_000);
+
+  test("trois passages, avec un accord dans la directe : une seule conversation de plus, un seul avis", async () => {
+    const { alice, bot, canal } = await directeDAlice();
+    const { id } = await tache(alice, bot, canal.id);
+    await arrive(canal.id);
+    const parlee = await directe(alice.id, bot);
+    await permettre(alice, bot, parlee.threadId);
+    await passage(lanceur(), id);
+    const retenue = await ailleurs(alice, await canalDe(id));
+    expect(retenue.id).not.toBe(parlee.id);
+    // Un accord donné ensuite dans cette conversation ne la fait pas changer.
+    await permettre(alice, bot, retenue.threadId);
+    await passage(lanceur(), id);
+    await passage(lanceur(), id);
+    expect(await canalDe(id)).toBe(retenue.id);
+    expect(await directes(alice)).toEqual(
+      [canal.id, parlee.id, retenue.id].sort(),
+    );
+    expect(await paroles(retenue.threadId)).toEqual([
+      REPONSE,
+      AVIS_TACHE,
+      REPONSE,
+      REPONSE,
+    ]);
+    expect(await paroles(parlee.threadId)).toEqual([]);
+  }, 30_000);
+
+  test("deux passages au même moment n'ouvrent qu'une conversation et n'écrivent qu'un avis", async () => {
+    const { alice, bot, canal } = await directeDAlice();
+    const { id } = await tache(alice, bot, canal.id);
+    await arrive(canal.id);
+    const parlee = await directe(alice.id, bot);
+    await permettre(alice, bot, parlee.threadId);
+    // Deux serveurs : chacun lit que la conversation est un groupe avant que l'autre ne la déplace.
+    const ensemble = Promise.withResolvers<void>();
+    let arrives = 0;
+    const lance = () =>
+      lanceur(tour, async (...qui) => {
+        arrives += 1;
+        if (arrives === 2) ensemble.resolve();
+        await ensemble.promise;
+        return directe(...qui);
+      });
+    await Promise.all([passage(lance(), id), passage(lance(), id)]);
+    const retenue = await ailleurs(alice, await canalDe(id));
+    expect(await directes(alice)).toEqual(
+      [canal.id, parlee.id, retenue.id].sort(),
+    );
+    const dits = await paroles(retenue.threadId);
+    expect(dits.filter((dit) => dit === AVIS_TACHE)).toHaveLength(1);
+    expect(dits).toContain(REPONSE);
   }, 30_000);
 
   test("un tour refusé avant de commencer laisse l'avis dans la liste des conversations", async () => {
@@ -694,6 +806,8 @@ describe("un objectif", () => {
     const { alice, bot, canal } = await directeDAlice();
     const { id } = await objectif(alice, bot, canal.id);
     await arrive(canal.id);
+    const parlee = await directe(alice.id, bot);
+    await permettre(alice, bot, parlee.threadId);
     const engine = moteur();
     const premier = await reveil(alice, id);
     await engine.dispatch({ owner: "test", limit: 50 });
@@ -706,14 +820,22 @@ describe("un objectif", () => {
     expect(await apercu(nouvelle.id)).toBe(REPONSE);
     expect(await apercu(canal.id)).toBeNull();
 
-    await reveil(alice, id);
-    await engine.dispatch({ owner: "test", limit: 50 });
-    await durable.flush();
+    // Un accord donné ensuite dans cette conversation ne la fait pas changer.
+    await permettre(alice, bot, nouvelle.threadId);
+    for (let i = 0; i < 2; i += 1) {
+      await reveil(alice, id);
+      await engine.dispatch({ owner: "test", limit: 50 });
+      await durable.flush();
+    }
     expect(await paroles(nouvelle.threadId)).toEqual([
       REPONSE,
       AVIS_OBJECTIF,
       REPONSE,
+      REPONSE,
     ]);
+    expect(await directes(alice)).toEqual(
+      [canal.id, parlee.id, nouvelle.id].sort(),
+    );
   }, 30_000);
 
   test("n'est pas déplacé sous un run qui attend une réponse, et la reprise garde son fil", async () => {
@@ -729,7 +851,9 @@ describe("un objectif", () => {
     await arrive(canal.id);
     const pendant = await objectifs.beginRun(await reveil(alice, id));
     expect(pendant?.threadId).toBe(canal.threadId);
-    expect(pendant?.horsDuGroupe).toBeUndefined();
+    expect(pendant).not.toHaveProperty("horsDuGroupe");
+    // Aucune conversation ne s'ouvre pour rien.
+    expect(await directes(alice)).toEqual([canal.id]);
     await objectifs.settleRun(pendant?.runId ?? "", {
       status: "failed",
       error: "arrêt",
@@ -759,6 +883,8 @@ describe("un objectif", () => {
     const { alice, bot, canal } = await directeDAlice();
     const { id } = await objectif(alice, bot, canal.id);
     await arrive(canal.id);
+    const parlee = await directe(alice.id, bot);
+    await permettre(alice, bot, parlee.threadId);
     const deux = [await reveil(alice, id), await reveil(alice, id)];
     const contextes = await Promise.all(
       deux.map((runId) => objectifs.beginRun(runId)),
@@ -770,6 +896,8 @@ describe("un objectif", () => {
     const fils = new Set(contextes.map((contexte) => contexte?.threadId));
     expect([...fils]).toEqual([(await objectifs.get(alice.id, id)).threadId]);
     expect(fils.has(canal.threadId)).toBe(false);
+    expect(fils.has(parlee.threadId)).toBe(false);
+    expect(await directes(alice)).toHaveLength(3);
   });
 
   test("sans conversation directe possible, le run est sauté", async () => {

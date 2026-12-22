@@ -41,13 +41,20 @@ personnel de leur propriétaire, que l'écran d'un groupe n'affiche pas : la ré
 - **Au choix de la conversation.** Le formulaire ne propose pas les groupes et le serveur les refuse
   (`group.direct_only`). Demandée à un collègue IA dans un groupe, la routine vise la conversation
   directe de la personne avec lui, créée s'il n'y en a pas, et l'outil lui demande de le dire.
+- **Jamais là où un accord est en vigueur.** « Pour cette conversation » est rangé par fil et vaut pour
+  tout ce qui y tourne : la conversation que le serveur choisit n'en a donc aucun en vigueur, quitte à en
+  ouvrir une neuve. Elle est ensuite celle de la routine ou de l'objectif ; le choix ne se refait pas à
+  chaque exécution, et un accord que la personne y donne ensuite vaut comme pour une routine créée là.
 - **À chaque exécution.** Une conversation directe devient un groupe quand une personne y arrive. La
   première exécution qui trouve un groupe déplace la routine ou l'objectif dans la conversation directe,
   puis écrit un avis dans son fil, une fois. Le registre porte ce déplacement pour une routine
   (`routine.updated`, `cause: "group"`). Si la conversation directe ne peut pas s'ouvrir, l'exécution
   est sautée, avec sa raison.
 - **Une exécution qui attend une réponse** (une validation, par exemple) finit dans le fil où elle a
-  commencé. Un objectif n'est déplacé que quand aucune de ses exécutions n'attend ni ne tourne.
+  commencé. Un objectif n'est déplacé que quand aucune de ses exécutions n'attend ni ne tourne ; une
+  validation n'expire pas, il reste donc où il est tant que la personne n'a pas répondu.
+- **Un tour refusé avant de commencer** (budget atteint, par exemple) n'a pas de fil où écrire l'avis :
+  il se lit alors dans la liste des conversations.
 
 ## Plancher de 15 minutes et plafond de 20 routines
 

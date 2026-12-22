@@ -4516,7 +4516,13 @@ collègue IA dans un groupe, elle publie dans votre conversation directe avec lu
 Si la conversation devient un groupe plus tard, parce qu'une personne y arrive, la tâche passe
 d'elle-même dans votre conversation directe à l'exécution suivante. Il en va de même d'une tâche créée
 pour un groupe avant cette règle. Un message vous le dit une fois, là où elle publie désormais. Un
-objectif suit la même règle.
+objectif suit la même règle ; si l'une de ses exécutions attend votre réponse, il ne quitte le groupe
+qu'après elle.
+
+Une tâche ou un objectif qui quitte un groupe n'arrive jamais dans une conversation où vous avez répondu
+**Pour cette conversation** à une demande : il en prend une autre, ou en ouvre une neuve, et la garde
+pour la suite. Si vous répondez ensuite **Pour cette conversation** dans celle-là, votre accord vaut
+aussi pour la tâche qui y publie.
 
 L'heure est celle du fuseau horaire de la tâche : celui de votre navigateur quand vous la créez sur
 la page, le vôtre quand vous la demandez dans une conversation. Une tâche « chaque jour à 8 h » à

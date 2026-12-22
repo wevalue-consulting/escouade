@@ -487,7 +487,8 @@ export function createResponsibilityStore(
       const horsDuGroupe =
         target &&
         !reference.reprise &&
-        (await estPartagee(database, targetGoal.channelId))
+        (await estPartagee(database, targetGoal.channelId)) &&
+        !(await autreRunOuvert(database, targetGoal.id, runId))
           ? await conversationDirecte(targetGoal, runId)
           : null;
       const commence = await database.transaction(async (transaction) => {

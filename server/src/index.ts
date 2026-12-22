@@ -1500,6 +1500,15 @@ if (composio) {
   });
 }
 
+/*
+ * Escouade (#1861) : où publient une tâche programmée et un objectif demandés dans un groupe, ou dont
+ * la conversation en est devenue un (`channels/hors-du-groupe.ts`).
+ */
+const conversationDirecte = async (ownerUserId: string, agentId: string) =>
+  channelStore.direct(await actorFor(ownerUserId), agentId, {
+    horsDuGroupe: true,
+  });
+
 /**
  * Routines, and the one moment its tools are told what to act on.
  *
@@ -1510,12 +1519,6 @@ if (composio) {
  * them refuses, which is the honest behaviour for a deployment that never wired it, and would be a
  * silent outage for this one.
  */
-/*
- * Escouade (#1861) : où publient une tâche programmée et un objectif demandés dans un groupe, ou dont
- * la conversation en est devenue un (`channels/hors-du-groupe.ts`).
- */
-const conversationDirecte = async (ownerUserId: string, agentId: string) =>
-  channelStore.direct(await actorFor(ownerUserId), agentId, { seule: true });
 const routineStore = createRoutineStore(database, {
   directe: async (ownerUserId, agentId) =>
     (await conversationDirecte(ownerUserId, agentId)).id,

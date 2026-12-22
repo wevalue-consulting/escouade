@@ -37,6 +37,7 @@ import {
   type EcartDeLaPersonne,
   passageSauteParce,
 } from "../people/ecart";
+import { reasonWithoutStatement } from "../db/query-failure";
 import type { DeadlineLine } from "../runtime/postgres-agent-runner";
 import type { RoutineStore } from "./store";
 
@@ -243,7 +244,7 @@ export function createRoutineRunner(options: {
         await routineStore.finishRun(
           routineRunId,
           "skipped",
-          `a routine never posts into a group, and its direct conversation could not be opened: ${shorten(reasonOf(error))}`,
+          `a routine never posts into a group, and its direct conversation could not be opened: ${shorten(reasonWithoutStatement(error))}`,
         );
         return;
       }
