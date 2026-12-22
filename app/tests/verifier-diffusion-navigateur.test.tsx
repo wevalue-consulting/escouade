@@ -124,7 +124,7 @@ describe.skipIf(!asked)("la phrase sous le premier compte rendu", () => {
     );
     expect(place("Relire dans la transcription")).toBeGreaterThan(place(DEBUT));
     await page.close();
-  });
+  }, 60_000);
 
   test("tout sélectionner prend le brouillon, pas la phrase", async () => {
     const page = await ouvrir("bureau");
@@ -143,7 +143,7 @@ describe.skipIf(!asked)("la phrase sous le premier compte rendu", () => {
     });
     expect(await selection()).toContain(DEBUT);
     await page.close();
-  });
+  }, 60_000);
 
   for (const ecran of ["bureau", "telephone"] as const)
     for (const theme of ["light", "dark"] as const)
@@ -169,5 +169,5 @@ describe.skipIf(!asked)("la phrase sous le premier compte rendu", () => {
           });
         }
         await page.close();
-      });
+      }, 60_000);
 });

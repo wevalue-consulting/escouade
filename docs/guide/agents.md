@@ -1317,8 +1317,8 @@ plusieurs fois, jusqu'au dernier passage, avant de rédiger (#1403).
 
 Vérifiez d'abord qui peut recevoir le compte rendu, en entier ou en extrait. Un « à confirmer » du
 brouillon ne suffit pas : sous « Points à confirmer », il peut demander si une personne de plus doit le
-recevoir, alors que la réunion a déjà dit non. Avec GLM-5.4, en décembre 2026, c'était la faute des cinq
-brouillons à corriger sur dix-huit
+recevoir, alors que la réunion a déjà dit à qui il va. Avec GLM-5.4, en décembre 2026, c'était la
+faute des cinq brouillons à corriger sur dix-huit
 ([#1825](https://github.com/wevalue-consulting/escouade/issues/1825#issuecomment-7934032606)). Choisissez
 **Rechercher** sous la réponse, cherchez « compte rendu », et comparez chaque personne citée avec ce que la
 réunion a dit. Une phrase de l'application le rappelle sous ce premier brouillon, si vous avez envoyé la
@@ -1326,7 +1326,7 @@ demande telle quelle au début du sujet : « Avant d'envoyer, vérifiez qui peut
 Elle ne fait pas partie de la réponse, et ne se copie pas avec elle (#1833).
 
 Comparez ensuite les décisions et les citations à la transcription. Qui fait quoi et pour quand ?
-Vérifiez qui valide un extrait et qui peut le recevoir. Dans [l'exemple du comité Littoral](exemples/reunion/littoral.vtt),
+Qui valide un extrait ? Dans [l'exemple du comité Littoral](exemples/reunion/littoral.vtt),
 Idriss doit vérifier les horaires de correspondance sans date fixée (`01:08`).
 Zoé peut recevoir un extrait après validation, mais le passage ne précise pas
 qui doit le valider (`01:36`).

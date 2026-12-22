@@ -234,6 +234,34 @@ test("un sujet rouvert : la phrase est là dès que la pièce est reconnue", asy
   expect(await vue.findByText(PHRASE)).toBeTruthy();
 });
 
+test("un message système en tête ne cache pas la demande du bouton", async () => {
+  servi = { type: VTT_MIME };
+  const vue = ouvrir([
+    { id: "systeme", role: "system", content: "Consigne" } as Message,
+    demande(),
+    reponse(),
+  ]);
+  expect(await vue.findByText(PHRASE)).toBeTruthy();
+});
+
+test("une autre transcription envoyée sans un mot clôt le premier compte rendu", async () => {
+  servi = { type: VTT_MIME };
+  const vue = ouvrir([
+    demande(),
+    reponse(),
+    {
+      id: "q2",
+      role: "user",
+      content: [piece("autre.vtt", 2)],
+    } as Message,
+    reponse("r2", "Autre réunion [00:10]."),
+  ]);
+  await waitFor(() =>
+    expect(vue.getAllByText("Relire dans la transcription")).toHaveLength(2),
+  );
+  expect(vue.getAllByText(PHRASE)).toHaveLength(1);
+});
+
 test("nulle part ailleurs", async () => {
   servi = { type: VTT_MIME };
   const bonjour = { id: "q0", role: "user", content: "Bonjour" } as Message;
