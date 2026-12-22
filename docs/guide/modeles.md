@@ -59,7 +59,7 @@ n'est pas publié.
 
 ### GLM-5.4
 
-Identifiant : `zai-glm-5-4`. Ligne d'usage : « Essayé sur un premier compte rendu de réunion, sur un classeur joint, et pour ajouter un rendez-vous à l'agenda après validation. Peut mettre plusieurs minutes à répondre. »
+Identifiant : `zai-glm-5-4`. Ligne d'usage : « Essayé sur un premier compte rendu de réunion : environ un brouillon sur quatre était à corriger, souvent sur qui peut le recevoir. Essayé aussi sur un classeur joint, et pour ajouter un rendez-vous à l'agenda après validation. Peut mettre plusieurs minutes à répondre. »
 
 | Capacité | État | Essai | Ce qui a été vu |
 |---|---|---|---|
@@ -69,7 +69,7 @@ Identifiant : `zai-glm-5-4`. Ligne d'usage : « Essayé sur un premier compte re
 | Niveau de réflexion réglable | Non disponible |  | La liste de Mistral ne donne pas de niveaux pour ce modèle : le sélecteur n'en propose pas, et le modèle tourne à son réglage par défaut. |
 | Lire une pièce jointe | Essayée, avec une limite | 14 décembre 2026, `9cfbfb4`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1316#issuecomment-7704673578) | Lit un classeur joint dès sa première action, avec l'outil prévu pour cela : deux réponses justes sur deux. Un seul classeur essayé, et aucun autre outil n'était offert. |
 | Lire une image | Non testée |  | Mistral annonce l'entrée image ; personne ne l'a essayée ici. |
-| Premier compte rendu d'une réunion | Essayée, avec une limite | 14 décembre 2026, `021f404a`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1292#issuecomment-7707300370) | 15 brouillons justes sur 19 avec la demande du bouton, de 20 à 147 secondes. Deux fausses actions sur 19 : relire avant de diffuser. Le 21 décembre 2026, 3 sur 6, de 52 à 108 secondes (#1816). |
+| Premier compte rendu d'une réunion | Essayée, avec une limite | 21 et 22 décembre 2026, `2c2a72a8`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1825#issuecomment-7934032606) | 13 brouillons justes sur 18 avec la demande actuelle du bouton, de 17 à 177 secondes. Les cinq autres demandent si une personne que la réunion n'a pas prévue doit recevoir le compte rendu ou un extrait : vérifier les destinataires avant de diffuser. Toutes mesures réunies depuis le 14 décembre 2026 : 41 sur 53. |
 | Choisir le collègue IA qui répond | Non testée |  | Jamais essayé pour choisir le collègue IA qui répond. |
 
 ### Mistral Small 4
@@ -104,14 +104,24 @@ Identifiant : `mistral-large-4-0`. Ligne d'usage : « Essayé sur un premier com
 
 Le 21 décembre 2026, Mistral Large 4 et GLM-5.4 ont reçu la même demande de compte rendu, sur les mêmes
 réunions ([#1816](https://github.com/wevalue-consulting/escouade/issues/1816#issuecomment-7928511769)).
-Six tirages de GLM-5.4 contre dix-huit ne permettent pas de dire lequel des deux est le plus juste.
-Avant ce jour, ils n'avaient en commun que le banc du 4 décembre. Les autres comparaisons sur le même
+Avec douze autres essais le lendemain
+([#1825](https://github.com/wevalue-consulting/escouade/issues/1825#issuecomment-7934032606)), GLM-5.4 en est à
+13 brouillons justes sur 18, contre 9 sur 18. Un tel écart peut encore tenir au hasard : ces essais ne disent
+pas lequel des deux est le plus juste.
+Avant le 21 décembre, ils n'avaient en commun que le banc du 4 décembre. Les autres comparaisons sur le même
 exemple opposent GLM-5.4 à Mistral Small 4 : le premier compte rendu (#1292) et la transcription Littoral
 avant et après #1305 (#1303).
 
 Les essais de #1292 et #1303 portaient sur l'ancienne version de Littoral, où l'échéance de `02:12` était
 écrite « le 16 décembre 2026 avant midi ». Depuis #1669, elle est relative (« demain avant midi ») : un
-essai d'après, comme #1816, ne s'y compare pas directement sur cette réunion.
+essai d'après, comme #1816 et #1825, ne s'y compare pas directement sur cette réunion.
+
+**GLM-5.4 varie d'un essai à l'autre.** La même demande de compte rendu a donné 3 brouillons justes sur 6
+le 21 décembre 2026 et 10 sur 12 le 22. Ce soir-là, celle du 14 décembre en a donné 10 sur 12 elle aussi : la
+comparaison ne détecte pas de baisse entre les deux demandes, sans prouver qu'elles se valent. Elle ne dit rien
+des notes qu'Escouade ajoute quand il manque des passages (#1488, #1502) ou quand la pièce est un export
+Markdown (#1490) : ces réunions ne les déclenchent pas. Un chiffre tiré d'une demi-douzaine d'essais ne suffit
+donc pas à juger ce modèle.
 
 ## Choisir pour sa tâche
 
@@ -120,9 +130,12 @@ ligne d'usage du sélecteur dit la même chose.
 
 - **Préparer le premier compte rendu d'une réunion.** Relisez toujours avant de diffuser : aucun modèle
   essayé n'est juste à chaque fois.
-  - GLM-5.4 : 15 brouillons justes sur 19 le 14 décembre 2026, 3 sur 6 le 21. Vérifiez les actions
-    (le 14, deux brouillons sur 19 y rangeaient la validation d'un extrait) et les destinataires (le 21,
-    trois sur 6 remettaient « à confirmer » une personne que la réunion exclut).
+  - GLM-5.4 : 13 brouillons justes sur 18 avec la demande actuelle, les 21 et 22 décembre 2026, et 41 sur 53
+    toutes mesures réunies ([#1825](https://github.com/wevalue-consulting/escouade/issues/1825#issuecomment-7934032606)).
+    Vérifiez d'abord les destinataires, dans « Points à confirmer » : c'est là que les cinq brouillons à
+    corriger demandent si une personne de plus doit recevoir le compte rendu ou un extrait, alors que la
+    réunion a dit à qui il va. La partie « Diffusion » nommait les bonnes personnes. Vérifiez aussi les
+    actions : trois brouillons sur 53 y rangent la validation d'un extrait, alors que personne ne s'y est engagé.
   - Mistral Large 4 : 9 brouillons justes sur 18 le 21 décembre 2026
     ([#1816](https://github.com/wevalue-consulting/escouade/issues/1816#issuecomment-7928511769)).
     Vérifiez le titre, les participants, les actions avec leur destinataire, et la diffusion : huit
@@ -131,13 +144,13 @@ ligne d'usage du sélecteur dit la même chose.
   - Mistral Small 4 : aucun brouillon juste sur six réunions.
 
   **Comptez d'une à plusieurs minutes avec GLM-5.4.** Le modèle raisonne d'abord, et l'écran ne montre que
-  « Réflexion… » pendant ce temps. Par un banc, les brouillons ont pris de 20 secondes à deux minutes et
-  demie ([#1292](https://github.com/wevalue-consulting/escouade/issues/1292#issuecomment-7707300370)).
+  « Réflexion… » pendant ce temps. Par un banc, avec la demande actuelle, les brouillons ont pris
+  de 17 secondes à trois minutes ([#1825](https://github.com/wevalue-consulting/escouade/issues/1825#issuecomment-7934032606)).
   Dans l'application, sur l'instance pilote, un essai du 14 décembre 2026 (v0.2.30) a mis
   3 min 46 s avant le premier mot et 3 min 59 s jusqu'à la fin de la réponse
   ([#1303](https://github.com/wevalue-consulting/escouade/issues/1303#issuecomment-7715631624)).
-  C'est un seul essai : la durée varie d'une fois à l'autre. Par le banc du 21 décembre, la moitié des
-  brouillons étaient finis en 20 secondes avec Mistral Large 4, en 63 secondes avec GLM-5.4.
+  C'est un seul essai : la durée varie d'une fois à l'autre. Par le banc, sur 18 essais chacun, la moitié
+  des brouillons étaient finis en 20 secondes avec Mistral Large 4, en 72 secondes avec GLM-5.4.
 - **Créer un rendez-vous dans l'agenda, lire un classeur joint.** Essayés avec GLM-5.4 seulement,
   sur un ou deux cas, avec la validation attendue.
 - **Préparer une rencontre**, par exemple les décisions acquises et les points à arbitrer avant une

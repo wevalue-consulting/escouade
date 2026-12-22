@@ -760,7 +760,7 @@ test("#1063 : un modèle essayé porte son nom propre, sa ligne d'usage et son i
   expect(view.getByRole("combobox", { name: "Model: GLM-5.4" })).toBeTruthy();
   const glm = within(popup).getByRole("option", { name: /^GLM-5\.4/ });
   expect(description(glm)).toBe(
-    "Tried on a first draft of meeting minutes, on an attached spreadsheet, and to add an appointment to the calendar after approval. Can take several minutes to answer. · zai-glm-5-4",
+    "Tried on a first draft of meeting minutes: about one draft in four needed fixing, often about who may receive it. Also tried on an attached spreadsheet, and to add an appointment to the calendar after approval. Can take several minutes to answer. · zai-glm-5-4",
   );
   const small = within(popup).getByRole("option", { name: "Mistral Small 4" });
   expect(description(small)).toBe(
@@ -791,7 +791,7 @@ test("#1063 : en français, la ligne d'usage et le modèle jamais essayé le dis
     expect(
       description(within(popup).getByRole("option", { name: /^GLM-5\.4/ })),
     ).toBe(
-      "Essayé sur un premier compte rendu de réunion, sur un classeur joint, et pour ajouter un rendez-vous à l'agenda après validation. Peut mettre plusieurs minutes à répondre. · zai-glm-5-4",
+      "Essayé sur un premier compte rendu de réunion : environ un brouillon sur quatre était à corriger, souvent sur qui peut le recevoir. Essayé aussi sur un classeur joint, et pour ajouter un rendez-vous à l'agenda après validation. Peut mettre plusieurs minutes à répondre. · zai-glm-5-4",
     );
     expect(
       description(
