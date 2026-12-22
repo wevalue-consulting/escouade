@@ -283,12 +283,16 @@ avec **Relire** sur la pièce jointe.
 fixé avant l'essai ([#1816](https://github.com/wevalue-consulting/escouade/issues/1816#issuecomment-7928511769)).
 Huit fois sur dix-huit, il ajoute un participant, un destinataire ou un mot que la réunion ne dit pas.
 
-Gardez GLM-5.4, sans le croire sur parole. Sur la même demande, il a rendu 13 brouillons justes sur 18 les
-21 et 22 décembre, et 41 sur 53 toutes mesures réunies depuis le 14
-([#1825](https://github.com/wevalue-consulting/escouade/issues/1825#issuecomment-7934032606)). C'est un de moins
-que ce même seuil de quatorze, et l'écart avec Mistral Large 4 peut encore tenir au hasard. Ce qui les sépare :
-les cinq brouillons à corriger de GLM-5.4 ont leurs fautes au même endroit, facile à relire. Avec l'un comme
-avec l'autre, relisez avant de montrer :
+Gardez GLM-5.4, sans le croire sur parole. Avec la même demande, il a rendu 13 brouillons justes sur 18 les
+21 et 22 décembre ; toutes mesures réunies depuis le 14, 41 sur 53
+([#1825](https://github.com/wevalue-consulting/escouade/issues/1825#issuecomment-7934032606)). Il ne passerait
+pas non plus la règle écrite pour Mistral Large 4 : trop peu de brouillons justes, trop de fautes de diffusion,
+une phrase cassée, et trop lent. Et Mistral Large 4 tient mieux la diffusion, 17 fois sur 18 contre 13. Ces
+essais ne disent pas lequel des deux est le plus juste.
+
+La raison de garder GLM-5.4 est la relecture. Ses cinq brouillons à corriger ont la même faute, une question de
+trop dans « Points à confirmer » : on sait où la chercher. Mistral Large 4 ajoute ses détails à plusieurs
+endroits, le titre, les participants, les actions. Avec l'un comme avec l'autre, relisez avant de montrer :
 
 - **GLM-5.4** : les destinataires, dans « Points à confirmer ». Sur `littoral.vtt`, un brouillon sur trois
   demandait encore si Maëlle recevrait le compte rendu, que la réunion réserve à Idriss et à Paul. Si la

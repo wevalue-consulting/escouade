@@ -118,8 +118,10 @@ essai d'après, comme #1816 et #1825, ne s'y compare pas directement sur cette r
 
 **GLM-5.4 varie d'un essai à l'autre.** La même demande de compte rendu a donné 3 brouillons justes sur 6
 le 21 décembre 2026 et 10 sur 12 le 22. Ce soir-là, celle du 14 décembre en a donné 10 sur 12 elle aussi : la
-comparaison n'a détecté aucune baisse due aux changements d'Escouade entre les deux dates, sans prouver que
-les deux demandes se valent. Un chiffre tiré d'une demi-douzaine d'essais ne suffit donc pas à juger ce modèle.
+comparaison ne détecte pas de baisse entre les deux demandes, sans prouver qu'elles se valent. Elle ne dit rien
+des notes qu'Escouade ajoute quand il manque des passages (#1488, #1502) ou quand la pièce est un export
+Markdown (#1490) : ces réunions ne les déclenchent pas. Un chiffre tiré d'une demi-douzaine d'essais ne suffit
+donc pas à juger ce modèle.
 
 ## Choisir pour sa tâche
 
@@ -142,8 +144,8 @@ ligne d'usage du sélecteur dit la même chose.
   - Mistral Small 4 : aucun brouillon juste sur six réunions.
 
   **Comptez d'une à plusieurs minutes avec GLM-5.4.** Le modèle raisonne d'abord, et l'écran ne montre que
-  « Réflexion… » pendant ce temps. Par un banc, les brouillons ont pris de 17 secondes à trois minutes
-  ([#1825](https://github.com/wevalue-consulting/escouade/issues/1825#issuecomment-7934032606)).
+  « Réflexion… » pendant ce temps. Par un banc, avec la demande actuelle, les brouillons ont pris
+  de 17 secondes à trois minutes ([#1825](https://github.com/wevalue-consulting/escouade/issues/1825#issuecomment-7934032606)).
   Dans l'application, sur l'instance pilote, un essai du 14 décembre 2026 (v0.2.30) a mis
   3 min 46 s avant le premier mot et 3 min 59 s jusqu'à la fin de la réponse
   ([#1303](https://github.com/wevalue-consulting/escouade/issues/1303#issuecomment-7715631624)).

@@ -172,15 +172,11 @@ test("#1825 : GLM-5.4 porte le compte de la demande actuelle, le même dans le r
     const page = (
       await Bun.file(new URL(`../docs/guide/${nom}.md`, import.meta.url)).text()
     ).replace(/\s+/g, " ");
-    expect([nom, page.includes("13 brouillons justes sur 18")]).toEqual([
+    // Le compte est celui de GLM-5.4, pas celui d'un autre modèle de la page.
+    expect([
       nom,
-      true,
-    ]);
+      /GLM-5\.4[^#]{0,120}13 brouillons justes sur 18/.test(page),
+    ]).toEqual([nom, true]);
     expect([nom, page.includes("41 sur 53")]).toEqual([nom, true]);
-    // Le chiffre d'un seul soir ne sert plus à conseiller le modèle.
-    expect([nom, page.includes("15 brouillons justes sur 19")]).toEqual([
-      nom,
-      false,
-    ]);
   }
 });
