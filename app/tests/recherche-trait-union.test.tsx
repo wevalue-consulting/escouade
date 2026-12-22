@@ -120,6 +120,51 @@ test("le pluriel ne ramène que lui, et ce qui se trouvait déjà se trouve enco
   expect(trouve("-")).toEqual([6]);
 });
 
+test("un trait qui n'unit pas deux mots garde son sens : un signe, ou deux répliques d'un même passage", () => {
+  const fichier = passagesDuFichier(
+    vtt([
+      "Le budget monte de 110 %.",
+      "Le budget varie de -10 % au plus.",
+      "- Vous avez le compte ?\n- Rendu à Paul.",
+      "- Vous avez le compte\n- Rendu à Paul.",
+      "Le plan Covid-19 reste ouvert.",
+    ]),
+    VTT_MIME,
+  );
+  expect(numeros(fichier, "-10 %", true)).toEqual([2]);
+  expect(numeros(fichier, "compte rendu", true)).toEqual([]);
+  expect(numeros(fichier, "covid 19", true)).toEqual([5]);
+});
+
+test("chaque mot tapé tombe sur un mot du texte, sauf les bords de l'extrait, qui peuvent être des parties de mots", () => {
+  for (const [texte, tape, trouve] of [
+    ["Les comptes rendus partent lundi.", "le compte rendu", true],
+    ["Le procès-verbal est signé.", "cès verb", true],
+    ["Les portes coupe-feu ferment.", "port coupe", false],
+    ["Un compte prérendu.", "compte rendu", false],
+    ["Il parle au moine.", "au mois", false],
+    ["Une hausse de 10 %.", "-10 %", false],
+  ] as const) {
+    const fichier = passagesDuFichier(vtt([texte]), VTT_MIME);
+    expect([texte, tape, numeros(fichier, tape, true)]).toEqual([
+      texte,
+      tape,
+      trouve ? [1] : [],
+    ]);
+  }
+});
+
+test("un très long texte collé se cherche sans erreur", () => {
+  // Le moteur de Bun refuse une expression régulière de 50 000 mots, celui de Chromium, de 2 000.
+  const long = "le compte rendu ".repeat(20_000).trim();
+  const fichier = passagesDuFichier(
+    vtt([long.replaceAll("compte rendu", "compte-rendu"), "Le compte rendu."]),
+    VTT_MIME,
+  );
+  expect(numeros(fichier, long, true)).toEqual([1]);
+  expect(numeros(fichier, `${long} approuvé`, true)).toEqual([]);
+});
+
 let realFetch: typeof fetch;
 let servir: () => Response;
 let lectures = 0;
@@ -191,6 +236,28 @@ test("dans la fenêtre, la citation du brouillon reste introuvable même relanc�
   expect(
     lecteur.getByText("Le compte rendu est réservé à Idriss."),
   ).toBeTruthy();
+});
+
+test("à la page suivante, les mots tapés trouvent encore les autres écritures", async () => {
+  const texte = vtt([
+    ...Array.from(
+      { length: 9 },
+      (_, i) => `Le compte-rendu ${i + 1} est prêt.`,
+    ),
+    "Bonjour.",
+  ]);
+  servir = () => new Response(texte, { headers: { "Content-Type": VTT_MIME } });
+  const { vue, user } = ouvrir(piece, "Un brouillon sans repère.");
+  await user.click(vue.getByRole("button", { name: "Rechercher dans Comité" }));
+  const lecteur = within(await vue.findByRole("dialog"));
+  await user.type(
+    lecteur.getByLabelText("Citation ou extrait"),
+    "compte rendu{Enter}",
+  );
+  await lecteur.findByText(/^9 passages possibles/);
+  await user.click(lecteur.getByRole("button", { name: "Suivant" }));
+  await lecteur.findByText("2 / 2");
+  expect(lecteur.getByText("Le compte-rendu 9 est prêt.")).toBeTruthy();
 });
 
 test("dans une transcription lue dans Docs, les mots tapés trouvent aussi « compte-rendu », pas la citation du brouillon", async () => {

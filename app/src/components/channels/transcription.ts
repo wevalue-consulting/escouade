@@ -320,8 +320,16 @@ export function mots(texte: string) {
     .trim();
 }
 
-// Une espace, un retour à la ligne ou un trait d'union, insécables compris.
-const entreDeuxMots = "[\\s\\-\\u2010\\u2011]+";
+/**
+ * Les mots d'un texte déjà passé par {@link mots}. Un trait d'union entre deux
+ * mots les sépare comme une espace, même suivi d'un retour à la ligne. Le signe
+ * de « -10 % » et le tiret qui ouvre une réplique restent.
+ */
+function decouper(texte: string) {
+  return texte
+    .replace(/([\p{L}\p{N}])[-\u2010\u2011] ?(?=[\p{L}\p{N}])/gu, "$1 ")
+    .split(" ");
+}
 
 /**
  * Dit si un texte contient l'extrait cherché, déjà passé par {@link mots}. Une
@@ -331,19 +339,33 @@ const entreDeuxMots = "[\\s\\-\\u2010\\u2011]+";
  * vide ne la rassure pas à tort : « compte rendu » trouve « compte-rendu » et
  * l'inverse, et chaque mot peut porter un pluriel en « s » ou en « x » dans le texte.
  * Le pluriel tapé, lui, ne s'enlève pas : « mois » trouverait « moi ».
+ *
+ * Comparer mot à mot, sans tirer d'expression régulière de la saisie : au-delà de
+ * quelques milliers de mots collés, le navigateur refuserait de la construire.
  */
 export function chercheur(extrait: string, tape: boolean) {
-  const suite = extrait
-    .split(new RegExp(entreDeuxMots, "u"))
-    .filter(Boolean)
-    .map((mot) => mot.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  const motif =
-    tape && suite.length
-      ? new RegExp(suite.join(`[sx]?${entreDeuxMots}`), "u")
-      : undefined;
+  const cherches = decouper(extrait);
+  const dernier = cherches.length - 1;
+  // Comme dans l'extrait littéral, le premier mot peut finir un mot du texte et le dernier en
+  // commencer un, ce qui laisse passer son pluriel.
+  const convient = (lu: string, i: number) => {
+    const mot = cherches[i];
+    if (i === dernier) return lu.startsWith(mot);
+    const singulier = lu.replace(/[sx]$/, "");
+    return i
+      ? lu === mot || singulier === mot
+      : lu.endsWith(mot) || singulier.endsWith(mot);
+  };
   return (texte: string) => {
     const lu = mots(texte);
-    return lu.includes(extrait) || motif?.test(lu) === true;
+    if (lu.includes(extrait)) return true;
+    if (!tape) return false;
+    const lus = decouper(lu);
+    return lus.some(
+      (_, debut) =>
+        debut + dernier < lus.length &&
+        cherches.every((_, i) => convient(lus[debut + i], i)),
+    );
   };
 }
 

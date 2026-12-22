@@ -1230,8 +1230,8 @@ le nombre de passages est annoncé après une courte pause.
    Les majuscules ne comptent pas : une citation qui commence par une majuscule au milieu
    d'une phrase de la transcription est retrouvée. Essayez « La proposition de report à
    septembre est écartée. »
-   Dans les mots que vous tapez ou collez, le trait d'union vaut une espace : « compte rendu » trouve
-   « compte-rendu », et l'inverse. Il trouve aussi « comptes rendus », car le singulier trouve le
+   Dans les mots que vous tapez ou collez, le trait d'union entre deux mots vaut une espace :
+   « compte rendu » trouve « compte-rendu », et l'inverse. Il trouve aussi « comptes rendus », car le singulier trouve le
    pluriel qui ajoute un « s » ou un « x ». Cherchez donc au singulier : un mot tapé au pluriel ne
    trouve pas son singulier. Une citation ouverte depuis le brouillon, elle, reste comparée telle
    quelle, trait d'union compris (#1836).
