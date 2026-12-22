@@ -377,8 +377,9 @@ const FOR_PERSON = new Map<string, Readonly<Record<OutcomeLanguage, string>>>([
   [
     APPROVED_IN_PROGRESS,
     {
-      en: "You allowed it, and it's being done.",
-      fr: "Vous l'avez autorisée, elle est en cours.",
+      // Vrai pendant l'action et après : le fil garde cette réponse jusqu'au vrai résultat.
+      en: "You allowed it. Its result will show in this conversation.",
+      fr: "Vous l'avez autorisée. Son résultat s'affichera dans la conversation.",
     },
   ],
   [

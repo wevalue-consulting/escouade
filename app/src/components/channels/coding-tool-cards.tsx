@@ -20,6 +20,7 @@ import { outcomeForPerson } from "@/lib/i18n/server-words";
 import {
   asText,
   flaggedFailure,
+  type Unfinished,
   unfinishedOf,
 } from "@/lib/plugins/tool-result";
 import { cn } from "@/lib/utils";
@@ -46,7 +47,7 @@ export type CodingOutcome =
    * message suivant) : « non exécuté », ou « peut-être fait » pour une commande ou un fichier écrit
    * qui a pu avoir lieu. `text` est la phrase de la personne, dans sa langue.
    */
-  | { state: "not-run" | "maybe-run"; text: string };
+  | { state: Unfinished; text: string };
 
 /**
  * A result, and whether the tool said it failed.
@@ -188,6 +189,12 @@ function OutcomeStatus({
     return (
       <span className="shrink-0 text-xs text-muted-foreground">
         {t("Non exécuté", "Not run")}
+      </span>
+    );
+  if (outcome.state === "allowed")
+    return (
+      <span className="shrink-0 text-xs text-muted-foreground">
+        {t("Autorisé", "Allowed")}
       </span>
     );
   return null;
@@ -530,7 +537,9 @@ function LookLine({
         outcome.state === "done" || outcome.state === "failed" ? did : doing
       }
       notYet={outcome.state === "stopped"}
-      {...(outcome.state === "not-run" || outcome.state === "maybe-run"
+      {...(outcome.state === "not-run" ||
+      outcome.state === "maybe-run" ||
+      outcome.state === "allowed"
         ? { unfinished: outcome.state }
         : {})}
       running={outcome.state === "running"}

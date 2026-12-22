@@ -3,6 +3,7 @@ import {
   AGENDA_REMINDER,
 } from "@openbot/shared/agenda-event";
 import {
+  APPROVED_IN_PROGRESS,
   declinedByPerson,
   doneByPerson,
   isMaybeRun,
@@ -314,13 +315,15 @@ export function toolResultFailed(result: string | undefined): boolean {
  * anglais : l'étape la dit à la personne dans sa langue (`outcomeForPerson`), avec ce statut, au lieu
  * de la montrer telle quelle comme un résultat.
  */
-export type Unfinished = "not-run" | "maybe-run";
+/** Escouade (#1845) : `allowed`, une action autorisée dont le résultat n'est pas encore dans le fil. */
+export type Unfinished = "not-run" | "maybe-run" | "allowed";
 
 export function unfinishedOf(
   answer: string | undefined,
 ): Unfinished | undefined {
   if (answer === undefined) return undefined;
   if (isMaybeRun(answer)) return "maybe-run";
+  if (answer === APPROVED_IN_PROGRESS) return "allowed";
   /*
    * Escouade (#511, point 6) : un partage privé que le contrôle n'a pas refait, parce qu'il est déjà
    * parti, ou peut-être parti, sur l'accord du propriétaire. Rien n'est parti de cette étape : elle

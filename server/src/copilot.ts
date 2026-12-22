@@ -3808,12 +3808,17 @@ export function mountCopilotRuntime(
             (await markAskedRun(prepared ?? context.request, context.route)) ??
             prepared;
           // Escouade (#1845) : une action qui attend sa carte n'arrive jamais « peut-être faite ».
+          // Base illisible : le même refus que pour une conversation qui ne se relit pas (plus bas).
+          const { etatDesAppels } = options;
           const marked =
-            (options.etatDesAppels && context.route.method === "agent/run"
+            (etatDesAppels && context.route.method === "agent/run"
               ? await demandeAvecEtat(
                   asked ?? context.request,
                   identifyActor,
-                  options.etatDesAppels,
+                  (qui, messages) =>
+                    etatDesAppels(qui, messages).catch((error) => {
+                      throw unreadThreadResponse(context.route) ?? error;
+                    }),
                 )
               : undefined) ?? asked;
           /*

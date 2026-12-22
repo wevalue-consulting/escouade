@@ -581,6 +581,12 @@ function SubtaskStatus({
         {t("Non exécuté", "Not run")}
       </span>
     );
+  if (step.unfinished === "allowed")
+    return (
+      <span className="shrink-0 text-muted-foreground">
+        {t("Autorisé", "Allowed")}
+      </span>
+    );
   if (step.refused)
     return (
       <span className="shrink-0 text-destructive">

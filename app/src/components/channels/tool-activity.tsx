@@ -83,6 +83,7 @@ import {
   refusalOf,
   toolResultFailed,
   UNOFFERED_TOOL_SENTENCE,
+  type Unfinished,
   unfinishedOf,
   unofferedTool,
 } from "@/lib/plugins/tool-result";
@@ -352,7 +353,7 @@ export type StepDetails = {
    * (un appel resté sans réponse, réparé au message suivant). `output` est alors la phrase de la
    * personne, dans sa langue (`outcomeForPerson`).
    */
-  unfinished?: "not-run" | "maybe-run";
+  unfinished?: Unfinished;
   reason?: string;
   /** Pages a browser step opened, or a fetch read; zero for anything else. */
   pages: number;
@@ -519,7 +520,9 @@ function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
       failed: outcome.state === "failed",
       refused: false,
       // Escouade (#454) : une commande ou un fichier sans résultat, dits « non exécutés » ou peut-être faits.
-      ...(outcome.state === "not-run" || outcome.state === "maybe-run"
+      ...(outcome.state === "not-run" ||
+      outcome.state === "maybe-run" ||
+      outcome.state === "allowed"
         ? { unfinished: outcome.state }
         : {}),
       pages: 0,
@@ -1062,6 +1065,12 @@ export function StepStatus({
     return (
       <span className="shrink-0 text-muted-foreground">
         {t("Non exécuté", "Not run")}
+      </span>
+    );
+  if (step.unfinished === "allowed")
+    return (
+      <span className="shrink-0 text-muted-foreground">
+        {t("Autorisé", "Allowed")}
       </span>
     );
   return null;

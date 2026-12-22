@@ -9,7 +9,7 @@ import {
   test,
 } from "bun:test";
 import { randomUUID } from "node:crypto";
-import type { Message, RunAgentInput } from "@ag-ui/client";
+import type { Message, RunAgentInput, ToolCall } from "@ag-ui/client";
 import { type ChatCompletionRequest, LLMock } from "@copilotkit/aimock";
 import {
   APPROVED_IN_PROGRESS,
@@ -20,7 +20,7 @@ import {
 } from "@openbot/shared/approval-outcomes";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { createTurnRunner } from "@openbot/toolkit/run-turn";
-import { GRIST_UPDATE_TOOL } from "@openbot/shared/grist-update";
+import { GRIST_UPDATE, GRIST_UPDATE_TOOL } from "@openbot/shared/grist-update";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { createActorAgentResolver } from "../src/agents/agent-resolver";
 import { createAgentProfileStore } from "../src/agents/profile-store";
@@ -904,12 +904,11 @@ describe("une carte reste sans réponse", () => {
     expect(requetes).toHaveLength(3);
   }, 30_000);
 
-  test("depuis le navigateur, qui répond « Maybe run » à chaque appel sans réponse", async () => {
-    const s = await seed();
-    ecrireA("bob", "carole");
-    await demander(s, "Écris à Bob et à Carole.");
-    await repondre(s.owner.id, "bob", "allow_once");
-    await toutReprendre();
+  /** Le message d'un navigateur, qui répond « Maybe run » à chaque appel sans réponse. */
+  async function ecrireDuNavigateur(
+    s: Awaited<ReturnType<typeof seed>>,
+    etatDesAppels: typeof etat,
+  ) {
     const { messages } = await enregistres.getThreadMessages({
       threadId: s.own.threadId,
       userId: s.owner.id,
@@ -939,9 +938,9 @@ describe("une carte reste sans réponse", () => {
       resolver,
       async () => ({ id: s.owner.id, name: "Alice" }),
       async () => s.owner,
-      { runner, etatDesAppels: etat },
+      { runner, etatDesAppels },
     );
-    const reponse = await runtime.handler.fetch(
+    return runtime.handler.fetch(
       new Request(`http://127.0.0.1/api/copilotkit/agent/${s.botId}/run`, {
         method: "POST",
         headers: {
@@ -962,6 +961,15 @@ describe("une carte reste sans réponse", () => {
         } satisfies RunAgentInput),
       }),
     );
+  }
+
+  test("depuis le navigateur, qui répond « Maybe run » à chaque appel sans réponse", async () => {
+    const s = await seed();
+    ecrireA("bob", "carole");
+    await demander(s, "Écris à Bob et à Carole.");
+    await repondre(s.owner.id, "bob", "allow_once");
+    await toutReprendre();
+    const reponse = await ecrireDuNavigateur(s, etat);
     expect(reponse.status).toBe(200);
     await reponse.text();
     expect(requetes).toHaveLength(2);
@@ -971,6 +979,156 @@ describe("une carte reste sans réponse", () => {
     });
     expect(envoyes()).toEqual(a("bob"));
     expect(await demandes(s.owner.id)).toHaveLength(2);
+  }, 30_000);
+
+  test("depuis le navigateur, base illisible : aucun tour, et la phrase d'une conversation illisible", async () => {
+    const s = await seed();
+    ecrireA("bob", "carole");
+    await demander(s, "Écris à Bob et à Carole.");
+    const reponse = await ecrireDuNavigateur(s, async () => {
+      throw new Error("la base ne répond pas");
+    });
+    expect(reponse.status).toBe(503);
+    expect(await reponse.json()).toMatchObject({ code: "thread_unavailable" });
+    expect(requetes).toHaveLength(1);
+  }, 30_000);
+});
+
+/**
+ * L'instantané d'une reprise date de l'ouverture de sa carte. Ce que les autres cartes y disaient
+ * d'elles-mêmes peut être faux quand il ressert.
+ */
+describe("un tour qui repart d'un instantané", () => {
+  test("deux cartes de deux messages : un courriel parti n'est pas dit « rien n'a été fait »", async () => {
+    const s = await seed();
+    script = (request) => {
+      const demande = request.messages.findLast(({ role }) => role === "user");
+      const lus = request.messages.some(({ role }) => role === "tool")
+        ? Object.keys(lu(request))
+        : [];
+      const nom = String(demande?.content).includes("Carole")
+        ? "carole"
+        : "bob";
+      return lus.includes(nom)
+        ? { content: `Réponse ${requetes.length}` }
+        : { toolCalls: [courriel(nom)] };
+    };
+    await demander(s, "Écris à Bob.");
+    await demander(s, "Écris aussi à Carole.");
+    expect(lu(requetes[1])).toEqual({ bob: WAITING_FOR_DECISION });
+    await repondre(s.owner.id, "bob", "allow_once");
+    await toutReprendre();
+    await repondre(s.owner.id, "carole", "allow_once");
+    await toutReprendre();
+    expect(envoyes()).toEqual(a("bob", "carole"));
+    expect(lu(requetes.at(-1))).toEqual({ bob: PARTI, carole: PARTI });
+  }, 30_000);
+
+  test("une carte à côté d'une autre attente, une connexion : lue « attend », pas « peut-être faite »", async () => {
+    const s = await seed();
+    ecrireA("bob", "carole");
+    await demander(s, "Écris à Bob et à Carole.");
+    // Le second appel tient la place d'une connexion demandée à l'ordinateur : sa reprise ne passe pas
+    // par les validations (`createSignInResumer`), et apporte sa propre réponse.
+    const snapshot = (await carteDe(s.owner.id, "carole")).action.continuation;
+    if (!snapshot) throw new Error("La carte n'a pas d'instantané.");
+    const { replyText } = await runTurn({
+      ownerUserId: s.owner.id,
+      routineId: "sign-in",
+      agentId: s.botId,
+      threadId: s.own.threadId,
+      instruction: "",
+      initiator: PERSON_INITIATOR,
+      continuation: {
+        snapshot,
+        result: { content: "The person signed in." },
+        messageId: randomUUID(),
+      },
+    });
+    expect(replyText).toBe("Réponse 2");
+    expect(lu(requetes[1])).toEqual({
+      bob: WAITING_FOR_DECISION,
+      carole: "The person signed in.",
+    });
+    expect(await demandes(s.owner.id)).toHaveLength(2);
+    expect(envoyes()).toEqual([]);
+  }, 30_000);
+
+  test("une écriture Grist que la dernière carte ne connaissait pas y entre masquée", async () => {
+    const s = await seed();
+    ecrireA("bob", "carole");
+    await demander(s, "Écris à Bob et à Carole.");
+    const grist = await carteDe(s.owner.id, "bob");
+    const derniere = await carteDe(s.owner.id, "carole");
+    const avec = (
+      { action }: typeof grist,
+      change: (appel: ToolCall) => ToolCall[],
+    ) => {
+      if (!action.continuation) throw new Error("La carte n'a pas de suite.");
+      return {
+        ...action.continuation,
+        messages: action.continuation.messages.map((message) =>
+          message.role === "assistant" && message.toolCalls
+            ? { ...message, toolCalls: message.toolCalls.flatMap(change) }
+            : message,
+        ),
+      };
+    };
+    await database
+      .update(approvalRequests)
+      .set({
+        status: "completed",
+        result: { content: "Cellules privées." },
+        action: {
+          ...grist.action,
+          toolRef: GRIST_UPDATE,
+          continuation: {
+            ...avec(grist, (appel) =>
+              appel.id === grist.toolCallId
+                ? [
+                    {
+                      ...appel,
+                      function: {
+                        name: GRIST_UPDATE_TOOL,
+                        arguments: '{"valeur":"Salaire 1234"}',
+                      },
+                    },
+                  ]
+                : [appel],
+            ),
+            toolName: GRIST_UPDATE_TOOL,
+          },
+        },
+      })
+      .where(eq(approvalRequests.id, grist.id));
+    await database
+      .update(approvalRequests)
+      .set({
+        status: "consumed",
+        result: { content: "Envoyé." },
+        action: {
+          ...derniere.action,
+          continuation: avec(derniere, (appel) =>
+            appel.id === grist.toolCallId ? [] : [appel],
+          ),
+        },
+      })
+      .where(eq(approvalRequests.id, derniere.id));
+    const suites: Message[][] = [];
+    await approvalService.resume(s.owner.id, derniere.id, {
+      validate: async (action) => action,
+      execute: async () => {
+        throw new Error("L'action est déjà faite.");
+      },
+      continue: async ({ continuation }) => {
+        suites.push(continuation.messages);
+      },
+    });
+    expect(suites).toHaveLength(1);
+    const ecrit = JSON.stringify(suites[0]);
+    expect(ecrit).toContain(grist.toolCallId);
+    expect(ecrit).not.toContain("1234");
+    expect(ecrit).not.toContain("Cellules privées");
   }, 30_000);
 });
 

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { t } from "@/lib/i18n";
+import type { Unfinished } from "@/lib/plugins/tool-result";
 
 /**
  * One line for one thing a Bot did.
@@ -67,7 +68,7 @@ export function ToolLine({
    * « peut-être faite » (partie, elle a pu avoir lieu, par exemple avant un Stop). Muette comme une
    * étape faite, parce que rien n'a échoué, et dite en mots pour ne pas se lire comme faite.
    */
-  unfinished?: "not-run" | "maybe-run";
+  unfinished?: Unfinished;
   /** Shown when the line is expanded. Without it the line is not expandable. */
   children?: ReactNode;
   /**
@@ -117,7 +118,9 @@ export function ToolLine({
                   ? t(`${label}, peut-être fait`, `${label}, maybe done`)
                   : unfinished === "not-run"
                     ? t(`${label}, non exécuté`, `${label}, not run`)
-                    : label}
+                    : unfinished === "allowed"
+                      ? t(`${label}, autorisé`, `${label}, allowed`)
+                      : label}
       </span>
       {detail ? (
         <span className="min-w-0 shrink-[100] truncate opacity-70">

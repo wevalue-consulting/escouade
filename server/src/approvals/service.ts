@@ -308,7 +308,8 @@ export function createApprovalService(
       voisines.push({
         approvalId: voisine.id,
         toolCallId: sienne.toolCallId,
-        messages: sienne.messages,
+        // Son appel peut manquer à la suite, qui le reprend d'ici : masqué comme il l'y serait.
+        messages: historiqueGrist().messages(sienne.messages),
         content: lue.content,
         ...(lue.error !== undefined ? { error: lue.error } : {}),
       });

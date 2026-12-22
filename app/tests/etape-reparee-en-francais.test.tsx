@@ -4,6 +4,7 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import {
+  APPROVED_IN_PROGRESS,
   COMPUTER_MAYBE_IN_FLIGHT,
   COMPUTER_MAYBE_RUN,
   MAYBE_RUN,
@@ -115,6 +116,41 @@ test("une lecture réparée se lit « non exécutée », raison comprise, en fra
   );
   expect(text).not.toContain("Not run");
   expect(text).not.toContain("no result came back");
+});
+
+/**
+ * Escouade (#1845) : une action autorisée dont le résultat n'est pas encore dans le fil. Le fil peut
+ * garder cette réponse après la fin de l'action, tant qu'une carte voisine attend : la phrase est
+ * vraie avant comme après.
+ */
+test("une action autorisée se lit « autorisé », avec sa phrase, partout où une étape s'affiche", () => {
+  const phrase =
+    "Vous l'avez autorisée. Son résultat s'affichera dans la conversation.";
+  const text = line("mcp__agenda__create_event", APPROVED_IN_PROGRESS).container
+    .textContent;
+  expect(text).toContain("autorisé");
+  expect(text).toContain(phrase);
+  expect(text).not.toContain("In progress");
+
+  const etape = stepDetails(
+    step("mcp__agenda__create_event", APPROVED_IN_PROGRESS),
+  );
+  expect(etape).toMatchObject({ unfinished: "allowed", output: phrase });
+  expect(etape.failed).toBe(false);
+
+  const outcome = codingOutcome(APPROVED_IN_PROGRESS, false);
+  expect(outcome).toEqual({ state: "allowed", text: phrase });
+  const commande = render(<CommandCard command="ls" outcome={outcome} />)
+    .container.textContent;
+  expect(commande).toContain("Autorisé");
+  expect(commande).not.toContain("In progress");
+  expect(stepDetails(step("Bash", APPROVED_IN_PROGRESS)).unfinished).toBe(
+    "allowed",
+  );
+
+  const sousTache = subtaskLine(APPROVED_IN_PROGRESS, { task: "Lire" });
+  expect(sousTache.line).toContain("Autorisé");
+  expect(sousTache.all).toContain(phrase);
 });
 
 test("l'étape dépliée dit son statut et la phrase de la personne", () => {

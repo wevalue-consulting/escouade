@@ -1974,15 +1974,17 @@ même point : la suite était faite deux fois, et une action autorisée pouvait 
   le même ordre : deux réponses au même instant, sur deux serveurs, donnent une reprise, ni zéro ni deux.
 - Une routine, un objectif ou une ligne de groupe qui attendait la première carte attend la suivante.
 - Une carte retirée, ou dont la reprise a épuisé ses essais, ne retient pas le tour.
-- À l'entrée de chaque tour, du navigateur comme du serveur, le serveur remplace une réponse absente ou
-  provisoire par ce qu'il sait de la demande (`approvals/etat-des-appels.ts`) : le vrai résultat, la
-  carte qui attend, l'action autorisée pas encore finie, le refus. Le modèle ne lit plus « Maybe run »
+- À l'entrée de chaque tour, du navigateur comme du serveur, et quand il repart de l'instantané d'une
+  carte ou d'une connexion, le serveur remplace une réponse absente ou provisoire par ce qu'il sait de la
+  demande (`approvals/etat-des-appels.ts`) : le vrai résultat, la carte qui attend, l'action autorisée
+  pas encore finie, le refus. Le modèle ne lit plus « Maybe run »
   pour une action dont la carte attend, ou dont l'envoi autorisé n'est pas terminé.
 - La même action, redemandée pendant qu'elle s'exécute, est refusée sans seconde carte.
 
 Ce qui reste :
 - Une carte répondue après un autre message de la personne relance le tour depuis l'instantané pris à son
-  ouverture. Le modèle ne lit pas ce qui a été écrit et fait depuis, et peut le refaire (#1848).
+  ouverture. Le modèle sait ce que sont devenues les autres actions à valider. Il ne lit ni les messages
+  écrits depuis, ni les actions faites sans carte, et peut les refaire (#1848).
 - Une action coupée par un arrêt du serveur garde une issue inconnue, dite comme telle.
 - Un accord « Pour cette conversation » couvre toujours une même action que le collègue IA redemande de
   lui-même après avoir lu son résultat : c'est le sens de cette réponse.

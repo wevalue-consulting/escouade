@@ -43,6 +43,8 @@ type Ligne = {
 export type EtatDesAppels = <M extends { id: string; role: string }>(
   qui: { ownerUserId: string; threadId: string },
   messages: readonly M[],
+  /** L'appel qu'une reprise vient répondre : sa réponse n'est pas à redire ici. */
+  sauf?: string,
 ) => Promise<M[]>;
 
 type Reponse = { content: string; error?: string };
@@ -83,9 +85,11 @@ function reponseDe(demande: Demande, dues: ReadonlySet<string>): Reponse {
 }
 
 export function createEtatDesAppels(database: Database): EtatDesAppels {
-  return async (qui, messages) => {
+  return async (qui, messages, sauf) => {
     const lignes = messages as readonly (Ligne & (typeof messages)[number])[];
-    const sansResultat = [...appelsSansResultat(lignes)];
+    const sansResultat = [...appelsSansResultat(lignes)].filter(
+      (id) => id !== sauf,
+    );
     if (!sansResultat.length) return [...messages];
     const demandes: Demande[] = await database
       .select({
@@ -194,7 +198,10 @@ export function createEtatDesAppels(database: Database): EtatDesAppels {
   };
 }
 
-/** Les conversations telles qu'un tour du serveur les lit : chaque appel validé dit son état. */
+/**
+ * Les conversations telles qu'un tour du serveur les lit : chaque appel validé dit son état, dans le
+ * fil relu comme dans l'instantané d'où repart une reprise.
+ */
 export function filsAvecEtat<
   P extends {
     getThreadMessages(params: { threadId: string; userId: string }): Promise<{
@@ -214,6 +221,17 @@ export function filsAvecEtat<
         ),
       };
     },
+    etatDesAppels: <M extends { id: string; role: string }>(params: {
+      threadId: string;
+      userId: string;
+      messages: readonly M[];
+      sauf: string;
+    }) =>
+      etat(
+        { ownerUserId: params.userId, threadId: params.threadId },
+        params.messages,
+        params.sauf,
+      ),
   };
 }
 

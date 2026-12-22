@@ -204,6 +204,17 @@ export type ThreadPlatform = {
     threadId: string;
     userId: string;
   }): Promise<{ messages: ThreadHistoryMessage[] }>;
+  /**
+   * Escouade (#1845) : les messages d'un instantané, avec ce que sont devenues les actions à valider
+   * depuis qu'il a été pris. `sauf` est l'appel que la reprise vient répondre : il garde sa réponse.
+   * Absente, l'instantané est lu tel quel. Le fil relu, lui, arrive déjà ainsi (`getThreadMessages`).
+   */
+  etatDesAppels?(params: {
+    threadId: string;
+    userId: string;
+    messages: readonly Message[];
+    sauf: string;
+  }): Promise<Message[]>;
   ɵacquireThreadLock(params: {
     threadId: string;
     runId: string;
@@ -1071,11 +1082,31 @@ export function createTurnRunner(options: {
         role: "user",
         content: frameFiring(instruction),
       } as Message);
+    /*
+     * Escouade (#1845) : l'instantané date de l'ouverture de la carte ou de la question. Une action
+     * qui attendait alors a pu être faite depuis, et celle d'à côté attend peut-être encore : sans
+     * cela, `notRunBeside` la dirait « peut-être faite ».
+     */
+    const reprise =
+      continuation && intelligence.etatDesAppels
+        ? {
+            ...continuation,
+            snapshot: {
+              ...continuation.snapshot,
+              messages: await intelligence.etatDesAppels({
+                threadId,
+                userId: ownerUserId,
+                messages: continuation.snapshot.messages,
+                sauf: continuation.snapshot.toolCallId,
+              }),
+            },
+          }
+        : continuation;
     const { messages, persistedInputMessages } = turnMessages({
       seeded,
       historicIds: new Set(history.messages.map((message) => message.id)),
       turn,
-      ...(continuation ? { continuation, stored } : {}),
+      ...(reprise ? { continuation: reprise, stored } : {}),
     });
 
     /*
