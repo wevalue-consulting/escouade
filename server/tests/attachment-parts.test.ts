@@ -1560,6 +1560,44 @@ describe("les pièces qu'un tour n'envoie pas, dites à la personne (#1838)", ()
     ]);
   });
 
+  test("un message refusé dont une pièce a été retirée, sans renvoi : aucune de ses pièces ne part ni ne compte", async () => {
+    const { dites, lues, resolus } = await parcourir(
+      [
+        message(image("plan", "plan.png")),
+        message(image("l1", "l1.png"), image("l2", "l2.png")),
+        message(image("n", "n.png")),
+      ],
+      2,
+      { l2: 0 },
+    );
+    expect(dites).toBeUndefined();
+    expect(lues).toEqual(["n", "plan"]);
+    expect(resolus[1]).toEqual([
+      { type: "text", text: jamaisEnvoyee("l1.png") },
+      { type: "text", text: '[attachment "l2.png" is no longer available]' },
+    ]);
+  });
+
+  test("un identifiant écrit en majuscules trouve son poids : la pièce est bien partie", async () => {
+    const id = "0B6F5A9E-6C0B-4C1B-9E57-1F5F2C1D7A10";
+    const budget = newInlineBudget(10);
+    budget.weights = new Map([
+      [id.toLowerCase(), { mimeType: "image/png", sizeBytes: 1 }],
+    ]);
+    expect(
+      await resolveAttachmentParts(
+        [image(id, "a.png")],
+        async () => ({
+          mimeType: "image/png",
+          name: "a.png",
+          bytes: Buffer.alloc(1),
+        }),
+        "note",
+        budget,
+      ),
+    ).toMatchObject([{ source: { type: "data" } }]);
+  });
+
   test("un message refusé laissé tel quel pèse plus que la limite à lui seul : ses pièces ne comptent pas", async () => {
     const { dites, lues, resolus } = await parcourir(
       [

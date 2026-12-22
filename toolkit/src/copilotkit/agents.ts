@@ -452,7 +452,6 @@ export class BuiltInAgentWithSaneHistory extends BuiltInAgent {
      * the run actually begins, so nothing is fetched until somebody is listening.
      */
     return lanceAvecLesPieces(
-      input,
       // The run's own conversation, not the actor's channels at large.
       () => inline(history, input.threadId),
       ({ messages }) => runWithApproval(messages),

@@ -680,9 +680,10 @@ export type StoredWeight = { mimeType: string; sizeBytes: number };
  * Escouade (#1838) : vrai pour un message de l'historique dont les pièces n'ont jamais atteint un
  * modèle.
  *
- * POURQUOI. Un message refusé parce qu'il dépasse 32 Mo reste dans le fil. Compté comme les autres, il
- * prenait toute la place au tour suivant : des pièces plus anciennes ne partaient plus, et la personne
- * qui avait retiré un fichier, comme le refus le lui demandait, lisait ensuite que ce fichier manquait.
+ * POURQUOI. Un message refusé parce qu'il dépasse 32 Mo reste à l'écran, et l'application le renvoie avec
+ * l'historique du tour suivant. Compté comme les autres, il y prenait toute la place : des pièces plus
+ * anciennes ne partaient plus, et la personne qui avait retiré un fichier, comme le refus le lui
+ * demandait, lisait ensuite que ce fichier manquait.
  *
  * COMMENT, SANS REGISTRE DES REFUS. Un tour qui part marque toutes les pièces de son message envoyées,
  * ou aucune (`markAttachmentsSent`), et une pièce marquée ne se supprime plus. Un message dont une
@@ -1175,7 +1176,7 @@ export async function resolveAttachmentParts(
       resolved.push({ type: "text", text: NOTE_FICHIER_PAR_ADRESSE });
       continue;
     }
-    if (jamaisParti && id !== null) {
+    if (id !== null && jamaisParti) {
       const note = budget?.weights?.has(id.toLowerCase())
         ? neverSentNote
         : unavailableNote;

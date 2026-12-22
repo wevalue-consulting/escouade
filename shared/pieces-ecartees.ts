@@ -76,8 +76,7 @@ export const MESSAGE_TROP_LOURD = "attachment.message_too_heavy";
  * Escouade (#1838) : les pièces du message auquel le tour répond dépassent à elles seules ce qu'un
  * tour envoie. Le tour est refusé, jamais coupé. Le code et ses valeurs suivent l'erreur jusqu'au
  * RUN_ERROR (`toolkit/src/copilotkit/pieces-ecartees.ts`), pour que l'interface le dise dans sa
- * langue, en direct comme au rejeu du fil ; `message` est la phrase française, pour une surface qui ne
- * lit pas le code.
+ * langue ; `message` est la phrase française, pour une surface qui ne lit pas le code.
  */
 export class PiecesTropLourdes extends Error {
   readonly code = MESSAGE_TROP_LOURD;

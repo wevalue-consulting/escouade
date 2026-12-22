@@ -3763,14 +3763,14 @@ describe("where an attachment reaches the model, and where it deliberately does 
 
     // A sentence naming the problem, not a truncated turn: the file, the limit, and something to do
     // about it, because the message is still in front of the person who wrote it.
-    // Escouade (#1838) : en français, avec le code et ses valeurs, sous un RUN_STARTED pour que le fil
-    // garde l'échec, et sans appeler le collègue IA. Pour l'intégré comme pour le distant.
+    // Escouade (#1838) : en français, avec le code et ses valeurs, sans appeler le collègue IA, pour
+    // l'intégré comme pour le distant. SANS RUN_STARTED : la file des messages en attente lirait un tour
+    // commencé comme un envoi fait, et les effacerait.
     for (const sorte of SORTES) {
       loaded.length = 0;
       const { vus, appels } = await evenementsDuTour(sorte, load, [asking]);
       expect([sorte, appels]).toEqual([sorte, 0]);
       expect(vus).toMatchObject([
-        { type: "RUN_STARTED", threadId: "thread_1", runId: "run_1" },
         {
           type: "RUN_ERROR",
           code: "attachment.message_too_heavy",

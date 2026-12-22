@@ -55,7 +55,9 @@ const REJECTED = "invalid x-api-key";
 
 /** How the next `/run` goes. A fresh one per test. */
 type RunPlan =
-  | { kind: "fails"; message: string; code?: string; params?: object }
+  | { kind: "fails"; message: string }
+  /** Escouade (#1838) : le tour refusé avant son début : un RUN_ERROR seul, et rien n'entre dans le fil. */
+  | { kind: "too heavy"; message: string; params: object }
   | { kind: "calls"; tool: string }
   | { kind: "answers"; text: string; ecartees?: PiecesEcartees }
   | { kind: "stalls"; text: string }
@@ -111,6 +113,15 @@ function run(input: RunAgentInput): Response {
   const plan = plans.shift();
   if (!plan) throw new Error("A run nobody planned for");
   if (plan.kind === "throws") throw new Error(plan.message);
+  if (plan.kind === "too heavy")
+    return sse([
+      {
+        type: "RUN_ERROR",
+        message: plan.message,
+        code: "attachment.message_too_heavy",
+        metadata: { params: plan.params },
+      },
+    ]);
   // Refused before it starts, as the runtime's hook refuses it: nothing streamed, nothing stored.
   if (plan.kind === "refused")
     return new NativeResponse(JSON.stringify(plan.body), {
@@ -151,8 +162,7 @@ function run(input: RunAgentInput): Response {
       {
         type: "RUN_ERROR",
         message: plan.message,
-        code: plan.code ?? "agent_error",
-        ...(plan.params ? { metadata: { params: plan.params } } : {}),
+        code: "agent_error",
       },
     ];
     record(input.threadId, events);
@@ -730,15 +740,14 @@ test("Escouade (#1838) : the files a topic no longer sends are named above the c
   await waitFor(() => expect(avis(back).textContent).toBe(""));
 });
 
-test("Escouade (#1838) : a message too heavy to send says so in the interface's language, live and after a reload", async () => {
+test("Escouade (#1838) : a message too heavy to send says so in the interface's language, gives its words back, and offers no retry", async () => {
   // The server's message is the French sentence; the code and its values say it in English here.
   const DIT =
     "This message's attachments come to more than 32 MB, the most one request can carry: \"lot-5.png\" doesn't fit. The Bot received nothing. Send your message again with fewer or smaller files, or split them across several messages.";
   plans = [
     {
-      kind: "fails",
+      kind: "too heavy",
       message: "Les pièces jointes de ce message dépassent 32 Mo…",
-      code: "attachment.message_too_heavy",
       params: { name: "lot-5.png", limitBytes: LIMITE },
     },
   ];
@@ -747,12 +756,11 @@ test("Escouade (#1838) : a message too heavy to send says so in the interface's 
   expect((await live.findByTestId("transcript-stopped")).textContent).toBe(DIT);
   // Retrying would send the same message, refused again, and empty the box its files came back to.
   expect(live.queryByRole("button", { name: "Retry" })).toBeNull();
-
-  live.unmount();
-  const back = open();
-  await settled(back, "Compare these");
-  expect((await back.findByTestId("transcript-stopped")).textContent).toBe(DIT);
-  expect(back.queryByRole("button", { name: "Retry" })).toBeNull();
+  await waitFor(() =>
+    expect(live.getByRole("textbox", { name: "Message" }).textContent).toBe(
+      "Compare these",
+    ),
+  );
 });
 
 test("Escouade (#1838) : a replay cut short does not leave an older turn's missing files on screen", async () => {

@@ -18,7 +18,7 @@ import {
  *
  * Mesuré avant le correctif, sur le même parcours : le flux du deuxième message ne portait que la
  * réponse, rien ne disait que « plan-1.png » manquait ; le message de 35 Mo rendait une phrase
- * anglaise avec l'identifiant de la pièce, et le rejeu du fil n'en gardait rien.
+ * anglaise avec l'identifiant de la pièce.
  */
 
 /** Le nombre d'images que porte chaque message de la personne, dans une demande reçue par le modèle. */
@@ -170,12 +170,16 @@ async function nouveauSujet() {
   };
 
   const fil: unknown[] = [];
-  const envoyer = async (texte: string, jointes: (string | Piece)[]) => {
+  const envoyer = async (
+    texte: string,
+    jointes: (string | Piece)[],
+    messageId: string = randomUUID(),
+  ) => {
     const pieces: Piece[] = [];
     for (const jointe of jointes)
       pieces.push(typeof jointe === "string" ? await joindre(jointe) : jointe);
     fil.push({
-      id: randomUUID(),
+      id: messageId,
       role: "user",
       content: [{ type: "text", text: texte }, ...pieces],
     });
@@ -189,13 +193,31 @@ async function nouveauSujet() {
       });
     return evenements;
   };
-  return { appeler, envoyer, joindre, retirer };
+  /** La file des messages écrits pendant un tour, par les routes de l'application. */
+  const file = async (
+    methode: "GET" | "POST" | "DELETE",
+    chemin = "",
+    corps?: object,
+  ) => {
+    const reponse = await fetch(
+      `${base}/api/channels/${sujet.id}/queue${chemin}`,
+      {
+        method: methode,
+        headers: { "content-type": "application/json" },
+        ...(corps ? { body: JSON.stringify(corps) } : {}),
+      },
+    );
+    expect(reponse.ok).toBe(true);
+    const texte = await reponse.text();
+    return texte ? JSON.parse(texte) : null;
+  };
+  return { appeler, envoyer, file, joindre, retirer, sujet };
 }
 
 const avis = (evenements: Evenement[]) =>
   evenements.filter((e) => e.type === "CUSTOM");
 
-test("au-delà de 32 Mo, la personne et le modèle savent quelle pièce manque, et le refus d'un message trop lourd reste dit au rejeu", async () => {
+test("au-delà de 32 Mo, la personne et le modèle savent quelle pièce manque, l'avis revient au rejeu, et un message trop lourd est refusé en français", async () => {
   const { appeler, envoyer } = await nouveauSujet();
 
   // Sous la limite : rien à dire.
@@ -250,18 +272,18 @@ test("au-delà de 32 Mo, la personne et le modèle savent quelle pièce manque, 
     "lot-4.png",
     "lot-5.png",
   ]);
-  expect(trop).toMatchObject([{ type: "RUN_STARTED" }, refus]);
+  expect(trop).toMatchObject([refus]);
   expect(recus).toHaveLength(appels);
 
-  // La page rechargée rejoue le fil : l'avis et le refus y sont encore.
+  // La page rechargée rejoue le fil : l'avis y est encore. Le message refusé n'y est pas entré.
   let rejoues: Evenement[] = [];
   for (let essai = 0; essai < 50; essai += 1) {
     rejoues = await appeler("connect", {});
-    if (rejoues.some((e) => e.type === "RUN_ERROR")) break;
+    if (avis(rejoues).length > 0) break;
     await Bun.sleep(100);
   }
   expect(avis(rejoues)).toEqual([ecartee]);
-  expect(rejoues.at(-1)).toMatchObject(refus);
+  expect(JSON.stringify(rejoues)).not.toContain("lot-1.png");
 }, 120_000);
 
 /*
@@ -316,4 +338,49 @@ test("dans un sujet neuf, la consigne du refus suivie ne laisse aucun avis, et l
   expect(imagesParMessage(recus.at(-1))).toEqual([1, 0, 4]);
   expect(avis(await envoyer("Et le plan ?", []))).toEqual([]);
   expect(imagesParMessage(recus.at(-1))).toEqual([1, 0, 4, 0]);
+}, 120_000);
+
+/*
+ * Constaté par la revue de 26f30594 : un refus précédé d'un début de tour faisait entrer le message
+ * dans le fil, et la file, qui le croyait parti, effaçait les messages et leurs pièces.
+ */
+test("deux messages en attente, valables seuls et trop lourds ensemble : refusés, ils attendent la personne avec leurs pièces", async () => {
+  const { envoyer, file, joindre, sujet } = await nouveauSujet();
+  await envoyer("Bonjour.", []);
+  const lots: Piece[] = [];
+  for (const n of [1, 2, 3, 4, 5]) lots.push(await joindre(`lot-${n}.png`));
+  const attendre = (text: string, pieces: Piece[]) =>
+    file("POST", "", {
+      threadId: sujet.threadId,
+      text,
+      attachmentIds: pieces.map((piece) => piece.metadata.attachmentId),
+    });
+  await attendre("Message A", lots.slice(0, 3));
+  await attendre("Message B", lots.slice(3));
+
+  // L'onglet prend les deux en un seul message, refusé, puis rend la prise.
+  const { claimed } = await file("POST", "/claim", {});
+  expect(claimed.messages).toHaveLength(2);
+  const refus = await envoyer("Message A\nMessage B", lots, claimed.messageId);
+  expect(refus.at(-1)).toMatchObject({ code: "attachment.message_too_heavy" });
+  await file("POST", "/release", { messageId: claimed.messageId });
+
+  const { messages } = await file("GET");
+  expect(
+    messages.map((m: { text: string; attachments: { name: string }[] }) => [
+      m.text,
+      m.attachments.map(({ name }) => name),
+    ]),
+  ).toEqual([
+    ["Message A", ["lot-1.png", "lot-2.png", "lot-3.png"]],
+    ["Message B", ["lot-4.png", "lot-5.png"]],
+  ]);
+
+  // La personne retire le second : le premier part.
+  await file("DELETE", `/${messages[1].id}`);
+  const seconde = (await file("POST", "/claim", {})).claimed;
+  expect(seconde.messages).toHaveLength(1);
+  const parti = await envoyer("Message A", lots.slice(0, 3), seconde.messageId);
+  expect(parti.at(-1)?.type).toBe("RUN_FINISHED");
+  expect(avis(parti)).toEqual([]);
 }, 120_000);

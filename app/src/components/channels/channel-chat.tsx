@@ -843,10 +843,8 @@ export function ChannelChat({
        */
       const failed = joined === "connected" ? lastRun.failure() : null;
       if (failed !== null && current && turnsRef.current === 0) {
-        // Its request is in the replayed thread, so it can be run again (#527), unless it would only
-        // be refused again (#1838).
-        const retryable = lastRun.retryable();
-        setRunError((shown) => shown ?? { reason: failed, retryable });
+        // Its request is in the replayed thread, so it can be run again (#527).
+        setRunError((shown) => shown ?? { reason: failed, retryable: true });
       }
 
       try {

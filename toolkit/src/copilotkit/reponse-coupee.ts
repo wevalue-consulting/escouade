@@ -44,7 +44,7 @@ export function signaleLaReponseCoupee(
         sortie.next({
           type: EventType.RUN_ERROR,
           code: REPONSE_COUPEE,
-          // La phrase que montre une surface qui ne lit pas le code.
+          // Le rejeu du fil ne conserve que la phrase, sans le code.
           message: personMessageText(REPONSE_COUPEE, {}, "fr"),
           ...(event.usage !== undefined ? { usage: event.usage } : {}),
         } as BaseEvent);

@@ -204,7 +204,7 @@ export class SilenceModele {
         sortie.next({
           type: EventType.RUN_ERROR,
           code,
-          // La phrase que montre une surface qui ne lit pas le code.
+          // Le rejeu du fil ne conserve que la phrase, sans le code.
           message: personMessageText(code, {}, "fr"),
           ...(usage ? { usage } : {}),
         } as BaseEvent);

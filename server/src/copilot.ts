@@ -2859,7 +2859,6 @@ function remoteAgentWithStandingRole(
      * either; see `tool-images.ts`.
      */
     return lanceAvecLesPieces(
-      input,
       async () => {
         const historique: Promise<HistoriquePret> = loadAttachment
           ? inlineAttachments(

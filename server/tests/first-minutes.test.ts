@@ -79,6 +79,48 @@ describe("#1303. Première demande de compte rendu", () => {
       "lecture",
     ]);
   });
+  test("#1838. un sous-agent lit aussi le poids des pièces de l'historique", async () => {
+    const pesees: string[][] = [];
+    const resolver = createActorAgentResolver({
+      loadAgents: async () => [
+        { id: "bot", name: "Bot", type: "built_in", systemPrompt: "Rédige." },
+      ],
+      model: { provider: "openai", defaultModel: "unused" },
+      resolveModelApiKey: async () => "synthetic-key",
+      loadAttachmentForActor: (reader) =>
+        Object.assign(async () => null, {
+          reader,
+          weights: async (ids: readonly string[]) => {
+            pesees.push([...ids]);
+            return new Map();
+          },
+          firstTranscript: async () => null,
+        }),
+    });
+    const agent = await resolver.resolveAgentForActor(
+      { id: "a", role: "user" },
+      "bot",
+      { initiator: PERSON_INITIATOR, subagent: true },
+    );
+    agent.threadId = "fil";
+    agent.messages = [
+      {
+        ...first,
+        id: "0",
+        content: [
+          text,
+          {
+            ...file,
+            source: { ...file.source, value: attachmentUrl("ancienne") },
+          },
+        ],
+      },
+      first,
+    ];
+    await expect(agent.runAgent()).rejects.toThrow("Attachment");
+    // Celles de l'historique seulement : le message demandé est servi en entier, ou refusé.
+    expect(pesees).toEqual([["ancienne"]]);
+  });
   test("#1554. la demande du bouton après la mention du collègue IA qui répond", () => {
     for (const request of [MINUTES_REQUEST_FR, ...PREVIOUS_MINUTES_REQUESTS]) {
       const user = {

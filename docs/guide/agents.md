@@ -681,8 +681,9 @@ documents et fichiers texte. Escouade vous dit ce qui ne part pas (#1838) :
   partie : c'est le même fichier joint de nouveau, ou un autre, car une capture collée s'appelle toujours `image.png`.
 - **Un seul message dépasse 32 Mo.** Il est refusé, et le collègue IA n'en reçoit rien : « Les pièces jointes de ce
   message dépassent 32 Mo, le maximum pour une demande : « lot-5.png » ne tient plus. … » Votre texte et vos pièces
-  reviennent dans la zone de saisie : retirez-en, puis envoyez de nouveau. Le message refusé reste affiché dans le
-  sujet, mais ses pièces ne partent pas avec les demandes suivantes et ne comptent pas dans les 32 Mo.
+  reviennent dans la zone de saisie : retirez-en, puis envoyez de nouveau. Les pièces du message refusé ne partent pas
+  avec les demandes suivantes et ne comptent pas dans les 32 Mo. Des messages écrits pendant qu'il travaille, trop
+  lourds une fois réunis, restent en attente avec leurs pièces : retirez-en un, puis écrivez de nouveau.
 
 Tous les modèles ne lisent pas une image aussi bien. [Modèles : ce qui est vérifié](modeles.md#choisir-pour-sa-tâche) dit ce
 que l'équipe a essayé, modèle par modèle. Relisez toujours les chiffres et les noms propres sur l'image.
