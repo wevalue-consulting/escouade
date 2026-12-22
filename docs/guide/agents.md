@@ -148,8 +148,9 @@ dit en une phrase et vous nomme le collègue IA qui convient, sans la commencer 
 renvoie vers Subventions pour le tableau de suivi des subventions, par exemple. Écrivez alors à ce
 collègue. L'Assistant général prend les demandes générales : il ne vous renvoie que vers Dr Éclosion,
 pour créer un collègue IA ou une compétence. Il ne vous renvoie pas vers Courrier, Subventions,
-Veille, Accueil ou Documentation : s'il lui manque un fait ou un document, il les consulte et vous
-donne une seule réponse (voir
+Veille, Accueil ou Documentation : s'il manque à votre demande un fait ou un document qu'ils peuvent
+trouver, il les consulte et vous donne une seule réponse. Dites-lui où chercher quand vous le savez,
+par exemple « les conditions sont dans nos documents » (voir
 [Confier une demande à un collègue IA qui en consulte d'autres](#confier-une-demande-à-un-collègue-ia-qui-en-consulte-dautres)).
 
 Vous retrouvez le nom d'Escouade en haut de la barre latérale. La barre au-dessus de la

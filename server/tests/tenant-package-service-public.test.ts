@@ -265,9 +265,16 @@ function sectionDe(agent: Collegue): string {
 
 /**
  * La phrase où l'Assistant général garde pour lui la demande d'un domaine qu'il peut consulter (#1846).
- * Elle ne franchit pas un point : un « Renvoie-la vers… » dans la phrase d'après reste un renvoi.
+ * Entre « vers » et le deux-points, des noms de collègues et rien d'autre : « vers Courrier ; renvoie-la
+ * vers Subventions… » ou « vers Courrier, mais vers Subventions… » reste un renvoi.
  */
-const GARDE_LA_DEMANDE = /Ne renvoie pas la personne vers [^.:]+ :/;
+const GARDE_LA_DEMANDE =
+  /Ne renvoie pas la personne vers \p{Lu}\p{L}+(?:(?:, | ou )\p{Lu}\p{L}+)* :/u;
+
+/** La section sans cette phrase : les « vers » qui restent sont des renvois. */
+function sansLaGarde(section: string): string {
+  return section.replace(GARDE_LA_DEMANDE, "");
+}
 
 /**
  * Les collègues vers qui la section renvoie : ce qui suit chaque « vers », sans l'article élidé.
@@ -277,7 +284,7 @@ const GARDE_LA_DEMANDE = /Ne renvoie pas la personne vers [^.:]+ :/;
  */
 function destinations(section: string, noms: string[]): string[] {
   const parLongueur = [...noms].sort((a, b) => b.length - a.length);
-  const renvoie = section.replace(GARDE_LA_DEMANDE, "");
+  const renvoie = sansLaGarde(section);
   return [...renvoie.matchAll(/(?<!\p{L})vers /gu)].map((trouve) => {
     const suite = renvoie
       .slice((trouve.index ?? 0) + trouve[0].length)
@@ -319,8 +326,9 @@ function renvois(
   noms: string[],
 ): { vers: string; pour: string }[] {
   return destinations(section, noms).flatMap((vers, rang) => {
-    const debut = [...section.matchAll(/(?<!\p{L})vers (?:l')?/gu)][rang];
-    const suite = section.slice(
+    const renvoie = sansLaGarde(section);
+    const debut = [...renvoie.matchAll(/(?<!\p{L})vers (?:l')?/gu)][rang];
+    const suite = renvoie.slice(
       (debut?.index ?? 0) + (debut?.[0].length ?? 0) + vers.length,
     );
     const pour = /^ pour ([^,.]+)/.exec(suite)?.[1];

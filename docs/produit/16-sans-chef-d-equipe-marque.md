@@ -228,7 +228,7 @@ Non-objectifs :
   [#1846](https://github.com/wevalue-consulting/escouade/issues/1846). La spec disait « Quand une
   demande touche le domaine de l'un d'eux », et la méthode finissait par « Une question que tu peux
   traiter seul, traite-la sans consulter ». Sur un courriel dont la demande donnait déjà les faits,
-  les deux phrases disaient l'une et l'autre : GLM-5.4 y passait plus de quatre minutes, puis
+  les deux phrases se contredisaient : GLM-5.4 y passait plus de quatre minutes, puis
   consultait. On consulte pour un fait qui manque, pas pour un sujet. La méthode finit donc par
   « Quand la demande donne déjà les faits, réponds toi-même, sans consulter ».
 
