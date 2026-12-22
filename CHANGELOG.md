@@ -7394,6 +7394,30 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   anglais, avec le nom de la pièce de trop et quoi faire ; ses pièces ne prennent plus la place des autres aux
   demandes suivantes. Des messages écrits pendant que le collègue IA travaille, trop lourds une fois réunis,
   restent en attente avec leurs pièces, même si la page est fermée : retirez-en un, puis écrivez de nouveau.
+- **Plusieurs cartes de validation dans un même message : le collègue IA reprend une seule fois** (#1845). Dès la
+  réponse à la première carte, il repartait sans attendre les autres, puis repartait à chaque réponse : la
+  personne recevait deux réponses, une suite sans carte était faite deux fois, et un courriel déjà autorisé
+  pouvait partir deux fois. Une action autorisée est toujours faite tout de suite ; le collègue IA reprend quand
+  toutes les cartes ont une réponse, avec le résultat de chacune. S'il en reste une, la personne peut écrire : le
+  collègue IA sait ce qui est fait et ce qui l'attend encore. Dans la conversation, l'étape d'une action déjà
+  faite montre son résultat sans attendre les autres cartes. Dans Slack et Teams, la réponse dit qu'une autre
+  carte attend.
+  Restent ouverts : une carte répondue après un autre message, qui relance la première demande et peut faire
+  refaire une action (#1848) ; une action coupée par un arrêt du serveur, dont l'issue est inconnue et dite comme
+  telle ; et « Pour cette conversation », qui couvre la même action si le collègue IA la redemande après son
+  résultat. Plus rarement, le collègue IA peut encore répondre deux fois : une connexion, une question ou un
+  partage privé demandé à côté d'une carte, ou une réponse reçue par un autre serveur avant que toutes les
+  cartes soient ouvertes. Et il peut ne pas reprendre de lui-même, si l'accès à une carte Grist se perd après la
+  réponse aux autres : les actions sont faites une fois, et il répond dès qu'on lui écrit.
+- **Un courriel court se rédige sans détour quand la demande donne déjà les faits** (#1846). Au réglage par
+  défaut, l'Assistant général pesait longuement s'il devait consulter Courrier ou lire la méthode de tri de la
+  messagerie, puis consultait souvent pour rien. Un collègue IA consulte maintenant quand il manque à la demande
+  un fait ou un document qu'un autre peut trouver ; sinon il répond lui-même. Sur onze courriels d'essai, avec
+  GLM-5.4 et le paquet d'exemple, l'attente médiane passe de 335 à 65 secondes, sans faute grave de plus ; une
+  réponse de plus est à retoucher, pour une coquille.
+  Quatre phrases sont remplacées dans ses consignes, aucune n'est ajoutée. Un paquet de déploiement qui reprend
+  le rôle de l'Assistant général ou la compétence « Trier la messagerie » garde ses anciennes phrases : le guide
+  des administrateurs dit lesquelles remplacer.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
