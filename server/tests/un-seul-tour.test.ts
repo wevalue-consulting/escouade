@@ -117,6 +117,13 @@ test("le serveur lit l'état des appels à l'entrée de chaque tour, et attend l
   expect(
     readFileSync(join(import.meta.dir, "../src/approvals/wiring.ts"), "utf8"),
   ).toContain("resultatsDuFil: deps.resultatsDuFil,");
+  // Escouade (#1848) : un refus compte ce que la personne avait déjà écrit.
+  expect(index).toContain(
+    "parolesDepuis: createParolesDepuis(filsEnregistres, durableRunner),",
+  );
+  expect(
+    readFileSync(join(import.meta.dir, "../src/approvals/wiring.ts"), "utf8"),
+  ).toContain("parolesDepuis: deps.parolesDepuis,");
   // `intelligence` : ce que prend chaque tour du serveur.
   expect(index).not.toMatch(/intelligence: filsEnregistres/);
 });

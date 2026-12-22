@@ -20,6 +20,7 @@ import {
   switchMap,
   takeUntil,
 } from "rxjs";
+import { etapeRepriseEnDernier, jusquAuPassage } from "../etape-reprise";
 import { sanitizeSeededHistory } from "../history-sanitize";
 import {
   type NativeRunScope,
@@ -362,7 +363,11 @@ export class BuiltInAgentWithSaneHistory extends BuiltInAgent {
     // rendu si elle s'arrête.
     commencerLaRemise(this.remise, input.threadId, input.messages);
     // Escouade (#429) : une réaction de cette exécution vise un message de son fil.
-    commencerLesReactions(this.reactions, input.threadId, input.messages);
+    commencerLesReactions(
+      this.reactions,
+      input.threadId,
+      jusquAuPassage(input.messages, input.forwardedProps),
+    );
     // Escouade (#1575) : une réponse coupée à sa longueur maximale le dit, l'usage complété.
     const compte = signaleLaReponseCoupee(
       completerUsage(
@@ -406,7 +411,10 @@ export class BuiltInAgentWithSaneHistory extends BuiltInAgent {
     );
     const history = sanitizeSeededHistory(input.messages, answeredByResume);
     // A routine's firing carries the checklist it has to close. See `firingChecklist`.
-    const checklist = firingChecklist(history);
+    // Escouade (#1848) : celle du passage que la reprise continue, pas d'un passage lancé depuis.
+    const checklist = firingChecklist(
+      jusquAuPassage(history, input.forwardedProps),
+    );
     // A new run counts its steps from where it starts, never from where an earlier run stopped.
     startRun(this.steps, checklist.parts);
     const { inline, observe, attribute } = this.hooks;
@@ -421,8 +429,10 @@ export class BuiltInAgentWithSaneHistory extends BuiltInAgent {
         avecLesMessagesRemis(
           super.run({
             ...input,
-            messages: checklist.toModel(
-              attribute ? attribute(messages) : messages,
+            // Escouade (#1848) : ce qui vient d'être répondu, lu en dernier.
+            messages: etapeRepriseEnDernier(
+              checklist.toModel(attribute ? attribute(messages) : messages),
+              answeredByResume,
             ),
           }),
           this.remise,

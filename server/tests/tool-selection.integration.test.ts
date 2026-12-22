@@ -13,6 +13,7 @@ import { buildAGUITextResponse, LLMock } from "@copilotkit/aimock";
 import { AGUIMock } from "@copilotkit/aimock/agui";
 import { CopilotRuntime } from "@copilotkit/runtime/v2";
 import { createCopilotHonoHandler } from "@copilotkit/runtime/v2/hono";
+import { PASSAGE_PROP } from "@openbot/toolkit/etape-reprise";
 import { type GrantedTool, parametersFor } from "@openbot/toolkit/granted-tool";
 import { z } from "zod";
 import {
@@ -1467,6 +1468,87 @@ describe("a remote Bot past what one request may carry", () => {
     await running.runAgent({ tools: crowded });
     expect((sentToRemote.at(-1)?.tools ?? []).length).toBeLessThanOrEqual(128);
   });
+
+  /*
+   * Escouade (#1848) : une carte répondue après un autre message. Les outils se choisissent sur la
+   * demande que la reprise finit : à la première passe et à sa coupe, à la coupe sans première passe, et
+   * à la dernière coupe avant l'envoi.
+   */
+  test.each(["choisie", "sans choix", "dernière coupe"] as const)(
+    "carries on a request with the tools that request needs (%s)",
+    async (cas) => {
+      const EXA = "mcp__composio-exa__EXA_ANSWER";
+      const lues: string[] = [];
+      const agents = await buildAgents(
+        [remoteAgent()],
+        model,
+        "test-key",
+        undefined,
+        async () => (cas === "dernière coupe" ? [] : big),
+        undefined,
+        undefined,
+        undefined,
+        cas === "choisie"
+          ? {
+              loadSkills: async () => [
+                {
+                  slug: "crm-notes",
+                  title: "Notes",
+                  summary: "Read the notes.",
+                  tools: [otherApps[0]?.ref ?? ""],
+                },
+              ],
+              choose: async (demande) => {
+                lues.push(JSON.stringify(demande));
+                throw new Error("model unreachable");
+              },
+            }
+          : undefined,
+      );
+      const envoyes = async (forwardedProps?: unknown) => {
+        const running = (
+          agents.risk as never as { clone: () => never }
+        ).clone() as unknown as {
+          setMessages: (messages: unknown[]) => void;
+          runAgent: (parameters: unknown) => Promise<unknown>;
+        };
+        running.setMessages([
+          {
+            id: "demande",
+            role: "user",
+            content: "Use Exa to answer: what is in the news about OpenBot?",
+          },
+          { id: "reponse", role: "assistant", content: "On it." },
+          { id: "depuis", role: "user", content: "hello" },
+        ]);
+        await running.runAgent({
+          tools:
+            cas === "dernière coupe"
+              ? // Quatre applications : la place de chacune est plus petite que ce qu'elle porte.
+                [
+                  ...exa,
+                  ...["hubspot", "wiki", "agenda"].flatMap((app) =>
+                    otherApps.map((_, index) => grantedTool(app, index)),
+                  ),
+                ].map(({ name, description }) => ({
+                  name,
+                  description,
+                  parameters: { type: "object", properties: {} },
+                }))
+              : surface,
+          ...(forwardedProps ? { forwardedProps } : {}),
+        });
+        return sentToRemote.at(-1)?.tools ?? [];
+      };
+      expect(await envoyes({ [PASSAGE_PROP]: "demande" })).toContain(EXA);
+      // Un tour ordinaire lit son propre message, qui ne nomme aucune application.
+      expect(await envoyes()).not.toContain(EXA);
+      if (cas === "choisie") {
+        expect(lues[0]).toContain("in the news about OpenBot");
+        expect(lues[1]).not.toContain("in the news about OpenBot");
+      }
+    },
+  );
 
   /** A Composio app's catalogue as `grantedTools` hands it over, each read decided as a call is. */
   function composioApp(

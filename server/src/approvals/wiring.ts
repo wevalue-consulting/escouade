@@ -13,6 +13,7 @@ import type { DeliveryScope } from "../delivery/types";
 import { laSuiteDriveFor, laSuiteFor } from "../plugins/catalogue";
 import type { ResultatsDuFil } from "./etat-des-appels";
 import type { GristOrganizationsOf } from "./grist-update";
+import type { ParolesDepuis } from "./paroles-depuis";
 import type { ReviewModel } from "./policy";
 import { createApprovalQuestions, type PersonQuestion } from "./questions";
 import { createApprovalService } from "./service";
@@ -77,6 +78,8 @@ export function createServerApprovalService(deps: {
   gristOrganizationsOf: GristOrganizationsOf;
   /** Escouade (#1845) : ce que l'écran lit d'une action validée avant que le fil le porte. */
   resultatsDuFil?: ResultatsDuFil;
+  /** Escouade (#1848) : combien de fois la personne a écrit depuis l'ouverture d'une carte. */
+  parolesDepuis?: ParolesDepuis;
   config: Pick<DeploymentConfig, "keyEncryptionKey" | "services">;
   sourceForCoordinationRun: (
     run: RunAssertion,
@@ -209,6 +212,7 @@ export function createServerApprovalService(deps: {
       review: deps.review,
       gristOrganizationsOf: deps.gristOrganizationsOf,
       resultatsDuFil: deps.resultatsDuFil,
+      parolesDepuis: deps.parolesDepuis,
       docsOrigin: laSuiteFor()?.docsOrigin,
       driveOrigin: laSuiteDriveFor()?.driveOrigin,
     },

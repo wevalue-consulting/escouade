@@ -16,7 +16,7 @@
  */
 import type { RunAgentInput } from "@ag-ui/client";
 import { PICKED_SKILL_PROP } from "@openbot/toolkit/run-turn";
-import { latestUserText } from "./selection";
+import { askedText } from "./selection";
 
 export { PICKED_SKILL_PROP };
 
@@ -40,7 +40,7 @@ export function leadingSkillCommand(text: string): string | undefined {
 
 /**
  * The command this run was asked to use: the one a headless host stated for its turn, or the one
- * the person's latest message starts with. An earlier message's command is not this run's.
+ * the message it answers starts with (`askedText`). An earlier message's command is not this run's.
  */
 export function pickedSkillCommand(
   input: Pick<RunAgentInput, "messages" | "forwardedProps">,
@@ -48,7 +48,7 @@ export function pickedSkillCommand(
   const props = input.forwardedProps as Record<string, unknown> | undefined;
   const stated = props?.[PICKED_SKILL_PROP];
   if (typeof stated === "string") return stated;
-  return leadingSkillCommand(latestUserText(input.messages));
+  return leadingSkillCommand(askedText(input));
 }
 
 /**

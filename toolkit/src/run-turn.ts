@@ -74,6 +74,7 @@ import {
   type HeadlessWaiting,
   OPENBOT_WAITING_METADATA,
 } from "./headless-tools";
+import { avecLePassage, ecritDepuis } from "./etape-reprise";
 import {
   maybeRunAnswerFor,
   maybeRunAnswerId,
@@ -378,7 +379,8 @@ const SERVER_RUNS_COMPUTER = { serverRunsComputer: true } as const;
  * What a turn is given, and what it may persist.
  *
  * `messages` is the conversation the run sees: the seeded history plus this turn's message, or, for a
- * continuation, the snapshot it stopped on plus the answer to the call it was waiting for.
+ * continuation, the snapshot it stopped on plus the answer to the call it was waiting for, and
+ * whatever the thread has gained since (`ecritDepuis`, #1848).
  *
  * `persistedInputMessages` is WHAT THIS RUN IS ALLOWED TO PERSIST, and it is mandatory. `run.mjs:117-127`:
  * the set subtraction on ids, not on positions. The runner defaults it to the WHOLE input
@@ -417,6 +419,8 @@ export function turnMessages(input: {
             ...continuation.result,
           },
           ...notRunBeside(continuation, stored),
+          // Escouade (#1848) : ce qui a été écrit et fait depuis l'ouverture de la carte.
+          ...ecritDepuis(continuation, stored),
         ],
         new Set(),
         SERVER_RUNS_COMPUTER,
@@ -1064,12 +1068,6 @@ export function createTurnRunner(options: {
       { messages: [] as ThreadHistoryMessage[] },
     );
 
-    const stored = history.messages.map(toAgentMessage);
-    const seeded = sanitizeSeededHistory(
-      stored,
-      new Set(),
-      SERVER_RUNS_COMPUTER,
-    );
     /*
      * This turn's own message — and the ONLY message that is framed. See {@link frameFiring} for the
      * firing it did nothing on. The seeded history above is untouched, which is what keeps a previous
@@ -1082,32 +1080,42 @@ export function createTurnRunner(options: {
         role: "user",
         content: frameFiring(instruction),
       } as Message);
-    /*
-     * Escouade (#1845) : l'instantané date de l'ouverture de la carte ou de la question. Une action
-     * qui attendait alors a pu être faite depuis, et celle d'à côté attend peut-être encore : sans
-     * cela, `notRunBeside` la dirait « peut-être faite ».
-     */
-    const reprise =
-      continuation && intelligence.etatDesAppels
-        ? {
-            ...continuation,
-            snapshot: {
-              ...continuation.snapshot,
-              messages: await intelligence.etatDesAppels({
-                threadId,
-                userId: ownerUserId,
-                messages: continuation.snapshot.messages,
-                sauf: continuation.snapshot.toolCallId,
-              }),
-            },
-          }
-        : continuation;
-    const { messages, persistedInputMessages } = turnMessages({
-      seeded,
-      historicIds: new Set(history.messages.map((message) => message.id)),
-      turn,
-      ...(reprise ? { continuation: reprise, stored } : {}),
-    });
+    /** Escouade (#1848) : une fonction, pour que la reprise la refasse avec le fil relu sous le verrou. */
+    const composer = async (fil: readonly ThreadHistoryMessage[]) => {
+      const stored = fil.map(toAgentMessage);
+      const seeded = sanitizeSeededHistory(
+        stored,
+        new Set(),
+        SERVER_RUNS_COMPUTER,
+      );
+      /*
+       * Escouade (#1845) : l'instantané date de l'ouverture de la carte ou de la question. Une action
+       * qui attendait alors a pu être faite depuis, et celle d'à côté attend peut-être encore : sans
+       * cela, `notRunBeside` la dirait « peut-être faite ».
+       */
+      const reprise =
+        continuation && intelligence.etatDesAppels
+          ? {
+              ...continuation,
+              snapshot: {
+                ...continuation.snapshot,
+                messages: await intelligence.etatDesAppels({
+                  threadId,
+                  userId: ownerUserId,
+                  messages: continuation.snapshot.messages,
+                  sauf: continuation.snapshot.toolCallId,
+                }),
+              },
+            }
+          : continuation;
+      return turnMessages({
+        seeded,
+        historicIds: new Set(fil.map((message) => message.id)),
+        turn,
+        ...(reprise ? { continuation: reprise, stored } : {}),
+      });
+    };
+    let { messages, persistedInputMessages } = await composer(history.messages);
 
     /*
      * The Bot, resolved as its owner, and pointed at this thread.
@@ -1234,7 +1242,7 @@ export function createTurnRunner(options: {
      * returns (`intelligence.mjs:309` awaits it and discards the `RunAgentResult`), so `newMessages`
      * is unreachable from out here. This is the before-picture.
      */
-    const before = new Set(agent.messages.map((message) => message.id));
+    let before = new Set(agent.messages.map((message) => message.id));
     const chunks: string[] = [];
     /*
      * Escouade (#428) : les mots de la personne, remis entre deux pas (`copilotkit/remise.ts`), passent
@@ -1333,6 +1341,36 @@ export function createTurnRunner(options: {
     });
 
     try {
+      /*
+       * Escouade (#1848) : le fil a été lu avant de prendre le verrou. Un tour de la personne qui a
+       * fini entre les deux manquerait à la reprise, qui referait ce qu'il a fait. Relu ici, plus rien
+       * ne le change.
+       */
+      if (continuation) {
+        const { messages: relus } = await historyOrEmpty(
+          () =>
+            intelligence.getThreadMessages({ threadId, userId: ownerUserId }),
+          { messages: [] as ThreadHistoryMessage[] },
+        );
+        const lus = history.messages;
+        if (
+          relus.length !== lus.length ||
+          relus.some(({ id }, index) => id !== lus[index]?.id)
+        ) {
+          ({ messages, persistedInputMessages } = await composer(relus));
+          agent.setMessages(messages);
+          before = new Set(messages.map(({ id }) => id));
+        }
+        input = {
+          ...input,
+          messages,
+          forwardedProps: avecLePassage(
+            input.forwardedProps,
+            continuation.snapshot.messages,
+            messages,
+          ),
+        };
+      }
       const cancelled = new Promise<never>((_resolve, reject) => {
         cancelTurn = () => {
           void options

@@ -39,6 +39,7 @@ import {
   RESUME_CUT_OFF_LINE,
 } from "../src/approvals/resume-sweep";
 import type { GristOrganizationsOf } from "../src/approvals/grist-update";
+import { createParolesDepuis } from "../src/approvals/paroles-depuis";
 import { createApprovalRoutes } from "../src/approvals/routes";
 import { createApprovalService } from "../src/approvals/service";
 import { createApprovalStore } from "../src/approvals/store";
@@ -49,6 +50,7 @@ import {
   createGroupStore,
 } from "../src/channels/group";
 import { createChannelStore } from "../src/channels/routes";
+import { createRunSources } from "../src/channels/run-source";
 import { createThreadIdentity } from "../src/channels/thread-identity";
 import { loadConfig } from "../src/config";
 import { mountCopilotRuntime, type RegisteredAgent } from "../src/copilot";
@@ -90,6 +92,7 @@ import {
 import { PRIVATE_SHARE_TOOL_REF } from "../src/proactive/private-share";
 import { createResponsibilityStore } from "../src/responsibilities/store";
 import type { ResponsibilityStore } from "../src/responsibilities/types";
+import { createPrivateShareCheck } from "../src/proactive/private-share";
 import { RECU_GRIST_MASQUE } from "../src/runtime/historique-grist";
 import {
   createLocalThreadPlatform,
@@ -174,6 +177,18 @@ const resolver = createActorAgentResolver({
   loadAgents: async () => [...roster.values()],
   model: { provider: "openai", defaultModel: "gpt-5.5" },
   resolveModelApiKey: async () => "test-key",
+  // Deux compétences que la personne choisit avec `/`. Aucune ne déclare d'outil.
+  selectionForActor: () => ({
+    loadSkills: async () =>
+      ["compte-rendu", "traduire"].map((slug) => ({
+        slug,
+        title: slug,
+        summary: slug,
+        tools: [],
+        instructions: `Méthode de ${slug}.`,
+      })),
+    choose: async () => null,
+  }),
   loadToolsForActor: (actorId, initiator) => (botId) =>
     grantedTools({
       store: plugins,
@@ -399,6 +414,18 @@ async function demander(
   );
   expect(arret).toBeInstanceOf(HeadlessToolSuspension);
 }
+type Tour = Awaited<ReturnType<typeof seed>>;
+/** Un message de la personne qui n'ouvre pas de carte. */
+const ecrire = (s: Tour, texte: string, tour = runTurn) =>
+  tour({
+    ownerUserId: s.owner.id,
+    routineId: `deux-cartes-${suite}`,
+    agentId: s.botId,
+    threadId: s.own.threadId,
+    instruction: texte,
+    userMessage: { id: randomUUID(), role: "user", content: texte },
+    initiator: PERSON_INITIATOR,
+  });
 /** Ce que le modèle lit de chaque envoi, par destinataire. */
 function lu(request: ChatCompletionRequest | undefined) {
   if (!request) throw new Error("Le modèle n'a pas été rappelé.");
@@ -427,7 +454,7 @@ const a = (...noms: string[]) => noms.map((nom) => `${nom}@${DOMAINE}`).sort();
 const carteDe = async (owner: string, nom: string) => {
   const cartes = (await demandes(owner)).filter(
     ({ action }) =>
-      (action.args as { to: string[] }).to[0] === `${nom}@${DOMAINE}`,
+      (action.args as { to?: string[] }).to?.[0] === `${nom}@${DOMAINE}`,
   );
   const [carte] = cartes;
   if (!carte || cartes.length !== 1)
@@ -1099,18 +1126,7 @@ describe("une carte reste sans réponse", () => {
       .values({ channelId: s.own.id, userId: autre.owner.id });
     expect(await lire(autre.owner.id, s.own.threadId, appels)).toEqual(rien);
 
-    // Supprimée, puis rétablie.
-    const supprimee = (deletedAt: Date | null) =>
-      database
-        .update(channels)
-        .set({ deletedAt })
-        .where(eq(channels.id, s.own.id));
-    await supprimee(new Date());
-    expect(await lu()).toEqual(rien);
-    await supprimee(null);
-    expect((await lu()).corps.results).not.toEqual({});
-
-    // Ses autres conversations n'ouvrent pas celle-ci.
+    // Elle a d'autres conversations : elles n'ouvrent pas celle-ci quand elle est supprimée.
     await database
       .insert(channelMemberships)
       .values({ channelId: autre.own.id, userId: s.owner.id });
@@ -1125,6 +1141,17 @@ describe("une carte reste sans réponse", () => {
       agentId: autre.botId,
       threadId: randomUUID(),
     });
+    // Supprimée, puis rétablie.
+    const supprimee = (deletedAt: Date | null) =>
+      database
+        .update(channels)
+        .set({ deletedAt })
+        .where(eq(channels.id, s.own.id));
+    await supprimee(new Date());
+    expect(await lu()).toEqual(rien);
+    await supprimee(null);
+    expect((await lu()).corps.results).not.toEqual({});
+
     // Un groupe : chaque personne y a son fil avec chaque collègue IA, et le garde après son départ.
     await database
       .delete(channelThreads)
@@ -1184,6 +1211,438 @@ describe("une carte reste sans réponse", () => {
  * L'instantané d'une reprise date de l'ouverture de sa carte. Ce que les autres cartes y disaient
  * d'elles-mêmes peut être faux quand il ressert.
  */
+/**
+ * Escouade (#1848) : la personne laisse une carte, écrit autre chose, puis y répond. Le modèle
+ * programmé fait ce que la conversation qu'il reçoit lui dit de faire : sans courriel, il le demande ;
+ * sans brouillon après une réponse à la carte ou sur une demande, il le prépare ; sinon il répond.
+ */
+describe("une carte répondue après un autre message", () => {
+  type Message = ChatCompletionRequest["messages"][number];
+  type Appel = { id: string; function: { name: string; arguments: string } };
+  const appelsDe = (message: Message) =>
+    (message as { tool_calls?: Appel[] }).tool_calls ?? [];
+  const nomsDe = (request: ChatCompletionRequest | undefined) =>
+    (request?.messages ?? []).flatMap((message) =>
+      appelsDe(message).map(({ function: { name } }) => name),
+    );
+  const brouillon = {
+    name: BROUILLON,
+    arguments: JSON.stringify({
+      to: [`bob@${DOMAINE}`],
+      subject: "Ordre du jour",
+      body: "À compléter.",
+    }),
+  };
+  /** Ce que la personne et le modèle ont dit et fait, dans l'ordre où la requête le porte. */
+  const recit = (request: ChatCompletionRequest | undefined) =>
+    (request?.messages ?? []).flatMap((message) =>
+      message.role === "user"
+        ? [String(message.content)]
+        : message.role === "assistant"
+          ? [
+              ...(message.content ? [String(message.content)] : []),
+              ...appelsDe(message).map(({ function: { name } }) => name),
+            ]
+          : message.role === "tool"
+            ? ["résultat"]
+            : [],
+    );
+  const ordreDuFil = async (s: Tour) =>
+    (
+      await enregistres.getThreadMessages({
+        threadId: s.own.threadId,
+        userId: s.owner.id,
+      })
+    ).messages.map(({ role, content, toolCalls }) =>
+      toolCalls?.length
+        ? toolCalls.map(({ name }) => name).join()
+        : role === "tool"
+          ? "résultat"
+          : content,
+    );
+  const PREMIER = "Écris à Bob, puis prépare l'ordre du jour.";
+  const SECOND = "Et l'ordre du jour ?";
+  function faireCeQuiManque(...noms: string[]) {
+    script = (request) => {
+      const faits = nomsDe(request);
+      if (!faits.includes(ENVOI)) return { toolCalls: noms.map(courriel) };
+      if (!faits.includes(BROUILLON)) return { toolCalls: [brouillon] };
+      return { content: `Réponse ${requetes.length}` };
+    };
+  }
+
+  test.each([
+    { choix: "allow_once" as const, partis: a("bob"), dit: PARTI },
+    { choix: "deny" as const, partis: [] as string[], dit: DECLINED_BY_PERSON },
+  ])(
+    "$choix : rien de ce qui a été fait entre-temps n'est refait",
+    async ({ choix, partis, dit }) => {
+      const s = await seed();
+      faireCeQuiManque("bob");
+      const debut = await brouillons();
+      await demander(s, PREMIER);
+      expect((await ecrire(s, SECOND)).replyText).toBe("Réponse 3");
+      expect(await brouillons()).toBe(debut + 1);
+      const avant = await ordreDuFil(s);
+
+      await repondre(s.owner.id, "bob", choix);
+      await toutReprendre();
+      expect(envoyes()).toEqual(partis);
+      expect(await brouillons()).toBe(debut + 1);
+      expect(requetes).toHaveLength(4);
+      expect(reponses).toEqual(["Réponse 4"]);
+      expect(await demandes(s.owner.id)).toHaveLength(1);
+      // Le modèle lit tout ce qui a été dit et fait, et la réponse à la carte en dernier.
+      expect(recit(requetes[3])).toEqual([
+        PREMIER,
+        SECOND,
+        BROUILLON,
+        "résultat",
+        "Réponse 3",
+        ENVOI,
+        "résultat",
+      ]);
+      expect(lu(requetes[3])).toMatchObject({ bob: dit });
+      // Le fil garde son ordre : le résultat à la place de l'attente, la réponse à la fin.
+      expect(await ordreDuFil(s)).toEqual([...avant, "Réponse 4"]);
+    },
+    30_000,
+  );
+
+  test.each([
+    { quand: "le nouveau message a sa réponse", enCours: false },
+    { quand: "le nouveau message attend encore la sienne", enCours: true },
+  ])(
+    "refusée quand $quand : elle n'est pas redemandée avant que la personne reparle",
+    async ({ enCours }) => {
+      const s = await seed();
+      const pas: Pas[] = [
+        { toolCalls: [courriel("bob")] },
+        { content: "Il est midi." },
+        // La reprise : le modèle insiste, lit le refus, et répond.
+        { toolCalls: [courriel("bob")] },
+        { content: "Je ne l'ai pas envoyé." },
+        { toolCalls: [courriel("bob")] },
+      ];
+      let finir = () => {};
+      const retenu = new Promise<void>((resolve) => {
+        finir = resolve;
+      });
+      script = async () => {
+        const n = requetes.length;
+        if (n === 2 && enCours) await retenu;
+        return pas[n - 1] ?? { content: "Fin." };
+      };
+      await demander(s, "Écris à Bob.");
+      const second = ecrire(s, "Quelle heure est-il ?");
+      if (enCours) while (requetes.length < 2) await Bun.sleep(5);
+      else await second;
+      const carte = await carteDe(s.owner.id, "bob");
+      await createApprovalService(approvalStore, undefined, undefined, {
+        parolesDepuis: createParolesDepuis(enregistres, runner),
+      }).decide(s.owner.id, carte.id, "deny");
+      finir();
+      await second;
+      await toutReprendre();
+      expect(reponses).toEqual(["Je ne l'ai pas envoyé."]);
+      expect(await demandes(s.owner.id)).toHaveLength(1);
+      expect(requetes[3]?.messages.at(-1)?.content).toContain(
+        DECLINED_BY_PERSON,
+      );
+      // Elle change d'avis, en l'écrivant : une nouvelle carte s'ouvre, et rien n'est parti.
+      await demander(s, "Finalement, envoie-le.");
+      expect(await demandes(s.owner.id)).toHaveLength(2);
+      expect(envoyes()).toEqual([]);
+    },
+    30_000,
+  );
+
+  test("ce qui part est ce que la carte disait, même si le modèle a proposé une autre version depuis", async () => {
+    const s = await seed();
+    const autre = {
+      name: ENVOI,
+      arguments: JSON.stringify({
+        to: [`bob@${DOMAINE}`],
+        subject: "Réunion annulée",
+        body: "Bonjour Bob, la réunion est annulée.",
+      }),
+    };
+    script = () =>
+      requetes.length === 1
+        ? { toolCalls: [courriel("bob")] }
+        : requetes.length === 2
+          ? { toolCalls: [autre] }
+          : { content: `Réponse ${requetes.length}` };
+    await demander(s, "Écris à Bob.");
+    await demander(s, "Dis-lui plutôt qu'elle est annulée.");
+    const [premiere] = await demandes(s.owner.id);
+    await approvalService.decide(s.owner.id, premiere?.id ?? "", "allow_once");
+    await toutReprendre();
+    expect(messagerie.recus).toHaveLength(1);
+    expect(JSON.stringify(messagerie.recus)).toContain("jeudi");
+    expect(JSON.stringify(messagerie.recus)).not.toContain("annul");
+    // L'autre version attend toujours sa réponse, et le modèle le sait.
+    expect((await demandes(s.owner.id)).map(({ status }) => status)).toEqual([
+      "completed",
+      "pending",
+    ]);
+    expect(JSON.stringify(requetes[2]?.messages)).toContain(
+      "waiting for the person's decision",
+    );
+  }, 30_000);
+
+  test("deux cartes d'un même message, répondues de part et d'autre du nouveau message", async () => {
+    const s = await seed();
+    faireCeQuiManque("bob", "carole");
+    const debut = await brouillons();
+    await demander(s, "Écris à Bob et à Carole, puis prépare l'ordre du jour.");
+    await repondre(s.owner.id, "bob", "allow_once");
+    await toutReprendre();
+    await ecrire(s, SECOND);
+    await repondre(s.owner.id, "carole", "allow_once");
+    await toutReprendre();
+    expect(envoyes()).toEqual(a("bob", "carole"));
+    expect(await brouillons()).toBe(debut + 1);
+    expect(reponses).toEqual(["Réponse 4"]);
+    expect(recit(requetes[3]).slice(-4)).toEqual([
+      ENVOI,
+      ENVOI,
+      "résultat",
+      "résultat",
+    ]);
+  }, 30_000);
+
+  test("deux cartes de deux messages : la seconde sait ce que la reprise de la première a fait", async () => {
+    const s = await seed();
+    script = (request) => {
+      if (requetes.length === 1) return { toolCalls: [courriel("bob")] };
+      if (requetes.length === 2) return { toolCalls: [courriel("carole")] };
+      return nomsDe(request).includes(BROUILLON)
+        ? { content: `Réponse ${requetes.length}` }
+        : { toolCalls: [brouillon] };
+    };
+    const debut = await brouillons();
+    await demander(s, PREMIER);
+    await demander(s, "Écris aussi à Carole.");
+    await repondre(s.owner.id, "bob", "allow_once");
+    await toutReprendre();
+    expect(await brouillons()).toBe(debut + 1);
+    await repondre(s.owner.id, "carole", "allow_once");
+    await toutReprendre();
+    expect(envoyes()).toEqual(a("bob", "carole"));
+    expect(await brouillons()).toBe(debut + 1);
+    expect(reponses).toEqual(["Réponse 4", "Réponse 5"]);
+  }, 30_000);
+
+  test("une routine relancée entre-temps : la reprise finit son propre passage, avec sa liste", async () => {
+    const s = await seed();
+    const passage = (instruction: string) =>
+      runTurn({
+        ownerUserId: s.owner.id,
+        routineId: `deux-cartes-${suite}`,
+        agentId: s.botId,
+        threadId: s.own.threadId,
+        instruction,
+        initiator: PERSON_INITIATOR,
+      });
+    script = () =>
+      requetes.length === 1
+        ? { toolCalls: [courriel("bob")] }
+        : { content: `Réponse ${requetes.length}` };
+    await passage("1. Écris à Bob.\n2. Écris à Carole.").catch(() => {});
+    await passage("1. Résume la presse.\n2. Classe les courriels.");
+    const enTete = ({ messages }: ChatCompletionRequest) =>
+      messages
+        .filter(({ role }) => role === "user")
+        .map(({ content }) => JSON.stringify(content));
+    const [seule] = enTete(requetes[0] as ChatCompletionRequest);
+    // La reprise se sert d'un outil, puis ouvre une seconde carte.
+    const passages = requetes.length;
+    script = () =>
+      requetes.length === passages + 1
+        ? { toolCalls: [brouillon] }
+        : requetes.length === passages + 2
+          ? { toolCalls: [courriel("carole")] }
+          : { content: `Réponse ${requetes.length}` };
+    await repondre(s.owner.id, "bob", "allow_once");
+    await toutReprendre();
+    await repondre(s.owner.id, "carole", "allow_once");
+    await toutReprendre();
+    expect(envoyes()).toEqual(a("bob", "carole"));
+    const avecSaListe = enTete(requetes[1] as ChatCompletionRequest)[1] ?? "";
+    // À chaque pas, la liste à clore est sous le premier passage, comme quand il a commencé, et sous
+    // lui seul.
+    expect(requetes.length).toBeGreaterThan(passages + 2);
+    for (const requete of requetes.slice(passages)) {
+      const [premier, second] = enTete(requete);
+      expect(premier).toBe(seule as string);
+      expect(second).toContain("Résume la presse");
+      expect(second?.length).toBeLessThan(avecSaListe.length);
+      expect(JSON.stringify(requete.messages)).not.toContain(
+        "still open: 1. Résume",
+      );
+    }
+  }, 30_000);
+
+  test.each(["Quelle heure est-il ?", "/traduire Bonjour"])(
+    "la compétence choisie avec la demande de la carte sert encore après « %s »",
+    async (depuis) => {
+      const s = await seed();
+      faireCeQuiManque("bob");
+      await demander(
+        s,
+        "/compte-rendu Écris à Bob, puis fais le compte rendu.",
+      );
+      await ecrire(s, depuis);
+      const avant = requetes.length;
+      await repondre(s.owner.id, "bob", "allow_once");
+      await toutReprendre();
+      expect(envoyes()).toEqual(a("bob"));
+      const lues = JSON.stringify(requetes.slice(avant));
+      expect(lues).toContain("Méthode de compte-rendu.");
+      expect(lues).not.toContain("Méthode de traduire.");
+    },
+    30_000,
+  );
+
+  test("un fil illisible n'empêche pas de refuser", async () => {
+    const s = await seed();
+    faireCeQuiManque("bob");
+    await demander(s, PREMIER);
+    const carte = await carteDe(s.owner.id, "bob");
+    const service = createApprovalService(approvalStore, undefined, undefined, {
+      parolesDepuis: async () => {
+        throw new Error("fil illisible");
+      },
+    });
+    expect(await service.decide(s.owner.id, carte.id, "deny")).toMatchObject({
+      decision: "deny",
+    });
+    await toutReprendre();
+    expect(envoyes()).toEqual([]);
+  }, 30_000);
+
+  test("un objectif ou une connexion, repris par le même tour, lisent aussi la suite du fil", async () => {
+    const s = await seed();
+    faireCeQuiManque("bob");
+    await demander(s, PREMIER);
+    await ecrire(s, SECOND);
+    const { continuation } = (await carteDe(s.owner.id, "bob")).action;
+    if (!continuation) throw new Error("La carte n'a pas de suite.");
+    const { replyText } = await runTurn({
+      ownerUserId: s.owner.id,
+      routineId: `deux-cartes-${suite}`,
+      agentId: s.botId,
+      threadId: s.own.threadId,
+      instruction: "",
+      initiator: PERSON_INITIATOR,
+      continuation: {
+        snapshot: continuation,
+        result: { content: "Connecté." },
+        messageId: randomUUID(),
+      },
+    });
+    expect(replyText).toBe("Réponse 4");
+    expect(recit(requetes[3]).slice(-3)).toEqual([
+      "Réponse 3",
+      ENVOI,
+      "résultat",
+    ]);
+  }, 30_000);
+
+  test("le tour du nouveau message est encore en cours : la reprise l'attend, et lit ce qu'il a fait", async () => {
+    const s = await seed();
+    faireCeQuiManque("bob");
+    const normal = script;
+    let finir = () => {};
+    const retenu = new Promise<void>((resolve) => {
+      finir = resolve;
+    });
+    let demarre = () => {};
+    const parti = new Promise<void>((resolve) => {
+      demarre = resolve;
+    });
+    script = async (request) => {
+      if (requetes.length === 2) {
+        demarre();
+        await retenu;
+      }
+      return normal(request);
+    };
+    const debut = await brouillons();
+    await demander(s, PREMIER);
+    const second = ecrire(s, SECOND);
+    await parti;
+    await repondre(s.owner.id, "bob", "allow_once");
+    await toutReprendre();
+    expect(envoyes()).toEqual(a("bob"));
+    expect(requetes).toHaveLength(2);
+    finir();
+    await second;
+    await toutReprendre();
+    expect(envoyes()).toEqual(a("bob"));
+    expect(await brouillons()).toBe(debut + 1);
+    expect(recit(requetes.at(-1))).toContain(SECOND);
+  }, 30_000);
+
+  test("un tour finit entre la lecture du fil et la prise du verrou : la reprise relit", async () => {
+    const s = await seed();
+    faireCeQuiManque("bob");
+    const debut = await brouillons();
+    await demander(s, PREMIER);
+    await repondre(s.owner.id, "bob", "allow_once");
+    let glisse = false;
+    const tick = serveur("course", {
+      approvalContinuationRunner: tourSur({
+        ...platform,
+        getThreadMessages: async (qui) => {
+          const lus = await platform.getThreadMessages(qui);
+          if (!glisse) {
+            glisse = true;
+            await ecrire(s, SECOND);
+          }
+          return lus;
+        },
+      }),
+    });
+    await toutReprendre(tick);
+    expect(envoyes()).toEqual(a("bob"));
+    expect(await brouillons()).toBe(debut + 1);
+    expect(recit(requetes.at(-1))).toContain(SECOND);
+    // Sa réponse à elle, pas celle du tour qui vient de finir.
+    expect(reponses).toEqual([`Réponse ${requetes.length}`]);
+  }, 30_000);
+
+  test("une reprise tardive qui échoue puis réessaie ne double ni l'action ni son résultat", async () => {
+    const s = await seed();
+    faireCeQuiManque("bob");
+    const debut = await brouillons();
+    await demander(s, PREMIER);
+    await ecrire(s, SECOND);
+    let echecs = 0;
+    const tick = serveur("echec", {
+      approvalContinuationRunner: async (tour) => {
+        const rendu = await runTurn(tour);
+        if (echecs++ === 0) throw new Error("coupé après la réponse");
+        return rendu;
+      },
+    });
+    await repondre(s.owner.id, "bob", "allow_once");
+    await toutReprendre(tick);
+    await database
+      .update(workItems)
+      .set({ runAt: new Date(0) })
+      .where(eq(workItems.kind, "approval.resume"));
+    await toutReprendre(tick);
+    expect(echecs).toBe(2);
+    expect(envoyes()).toEqual(a("bob"));
+    expect(await brouillons()).toBe(debut + 1);
+    expect(
+      (await ordreDuFil(s)).filter((ligne) => ligne === "résultat"),
+    ).toHaveLength(2);
+  }, 30_000);
+});
+
 describe("un tour qui repart d'un instantané", () => {
   test("deux cartes de deux messages : un courriel parti n'est pas dit « rien n'a été fait »", async () => {
     const s = await seed();
@@ -1377,7 +1836,9 @@ describe("ce qui attendait la carte répondue en premier", () => {
     expect(requetes).toHaveLength(2);
   }, 30_000);
 
-  const conversationsDeGroupe = () =>
+  const conversationsDeGroupe = (
+    options: Partial<Parameters<typeof createGroupConversations>[0]> = {},
+  ) =>
     createGroupConversations({
       ecart: async () => null,
       store: createGroupStore(database, randomUUID),
@@ -1388,6 +1849,7 @@ describe("ce qui attendait la carte répondue en premier", () => {
       caps: { maxDepth: 1, maxPerRun: 1 },
       mayAddress: async () => false,
       auditStore,
+      ...options,
     });
 
   /**
@@ -1486,6 +1948,33 @@ describe("ce qui attendait la carte répondue en premier", () => {
     expect(await lue()).toEqual(masquee);
     acces = [];
     expect(await lue()).toEqual(masquee);
+  }, 30_000);
+
+  test("une lecture Grist faite : l'écran dit qu'elle est autorisée, et le fil donne son résultat à la reprise", async () => {
+    const s = await deuxCartes();
+    const LUE = "Ligne 12 : 35,25";
+    await approvalService.decide(s.owner.id, s.carole.id, "allow_once");
+    await toutReprendre();
+    const poser = (ref: string, result: { content: string } | null) =>
+      database
+        .update(approvalRequests)
+        .set({ action: { ...s.carole.action, toolRef: ref }, result })
+        .where(eq(approvalRequests.id, s.carole.id));
+    const lue = async () =>
+      (await lire(s.owner.id, s.own.threadId, [s.carole.action.toolCallId]))
+        .corps.results;
+    await poser(s.carole.action.toolRef, { content: LUE });
+    expect(await lue()).toEqual({ [s.carole.action.toolCallId]: LUE });
+    // Sans résultat, rien n'est à cacher : l'écran dit ce que le serveur sait.
+    await poser("grist/query_records", null);
+    expect(await lue()).toEqual({
+      [s.carole.action.toolCallId]: OUTCOME_UNKNOWN,
+    });
+    await poser("grist/query_records", { content: LUE });
+    expect(await lue()).toEqual({});
+    await approvalService.decide(s.owner.id, s.bob.id, "allow_once");
+    await toutReprendre();
+    expect(await dansLeFil(s)).toContain(LUE);
   }, 30_000);
 
   /**
@@ -1756,6 +2245,389 @@ describe("ce qui attendait la carte répondue en premier", () => {
       text: "Réponse 2",
     });
   }, 30_000);
+
+  test("un message entre les deux réponses : la routine réussit, la ligne du groupe porte la réponse", async () => {
+    const s = await deuxCartes();
+    const passage = await routineQuiAttend(s, s.bob);
+    const ligne = `${randomUUID()}:${s.botId}`;
+    await database.insert(groupMessages).values({
+      id: ligne,
+      channelId: s.own.id,
+      ownerUserId: s.owner.id,
+      agentId: s.botId,
+      threadId: s.own.threadId,
+      text: "",
+      status: "waiting",
+      details: { kind: "approval", approvalId: s.bob.id, requestId: s.bob.id },
+    });
+    const tick = serveur("groupe-tardif", {
+      groupConversations: conversationsDeGroupe(),
+    });
+    await approvalService.decide(s.owner.id, s.bob.id, "allow_once");
+    await toutReprendre(tick);
+    await runTurn({
+      ownerUserId: s.owner.id,
+      routineId: `deux-cartes-${suite}`,
+      agentId: s.botId,
+      threadId: s.own.threadId,
+      instruction: "Où en es-tu ?",
+      userMessage: { id: randomUUID(), role: "user", content: "Où en es-tu ?" },
+      initiator: PERSON_INITIATOR,
+    });
+    await approvalService.decide(s.owner.id, s.carole.id, "allow_once");
+    await toutReprendre(tick);
+    expect(envoyes()).toEqual(a("bob", "carole"));
+    expect(requetes).toHaveLength(3);
+    const lus = JSON.stringify(requetes[2]?.messages);
+    expect(lus).toContain("Où en es-tu ?");
+    expect(lus).toContain("Réponse 2");
+    expect(await passage()).toMatchObject({ status: "succeeded" });
+    const [close] = await database
+      .select()
+      .from(groupMessages)
+      .where(eq(groupMessages.id, ligne));
+    expect(close).toMatchObject({ status: "completed", text: "Réponse 3" });
+  }, 30_000);
+
+  /** Un groupe dont une ligne attend la carte de Bob. */
+  async function groupeQuiAttend() {
+    const s = await seed();
+    script = (request) =>
+      request.messages.some(({ role }) => role === "tool")
+        ? { content: `Réponse ${requetes.length}` }
+        : { toolCalls: [courriel("bob")] };
+    await demander(s, "Écris à Bob.");
+    const { id: approvalId } = await carteDe(s.owner.id, "bob");
+    const id = `${randomUUID()}:${s.botId}`;
+    await database.insert(groupMessages).values({
+      id,
+      channelId: s.own.id,
+      ownerUserId: s.owner.id,
+      agentId: s.botId,
+      threadId: s.own.threadId,
+      text: "",
+      status: "waiting",
+      details: { kind: "approval", approvalId, requestId: approvalId },
+    });
+    const ligne = async () => {
+      const [lue] = await database
+        .select()
+        .from(groupMessages)
+        .where(eq(groupMessages.id, id));
+      return lue;
+    };
+    return { s, approvalId, ligne };
+  }
+
+  test("un groupe, et un autre tour encore en cours : la ligne attend, puis porte la réponse", async () => {
+    const { s, approvalId, ligne } = await groupeQuiAttend();
+    const parti = Promise.withResolvers<void>();
+    const finir = Promise.withResolvers<void>();
+    script = async () => {
+      if (requetes.length === 2) {
+        parti.resolve();
+        await finir.promise;
+      }
+      return { content: `Réponse ${requetes.length}` };
+    };
+    const tick = serveur("groupe-occupe", {
+      groupConversations: conversationsDeGroupe(),
+    });
+    const second = ecrire(s, "Où en es-tu ?");
+    await parti.promise;
+    await approvalService.decide(s.owner.id, approvalId, "allow_once");
+    await toutReprendre(tick);
+    expect(await ligne()).toMatchObject({ status: "waiting" });
+    finir.resolve();
+    await second;
+    await toutReprendre(tick);
+    expect(envoyes()).toEqual(a("bob"));
+    expect(await ligne()).toMatchObject({
+      status: "completed",
+      text: "Réponse 3",
+    });
+  }, 30_000);
+
+  test.each([
+    { choix: "allow_once" as const, status: "completed" },
+    { choix: "deny" as const, status: "failed" },
+  ])(
+    "un groupe à plusieurs : la réponse d'une reprise attend l'accord de partage ($choix)",
+    async ({ choix, status }) => {
+      const { s, approvalId, ligne } = await groupeQuiAttend();
+      const autre = await seed();
+      await database
+        .insert(channelMemberships)
+        .values({ channelId: s.own.id, userId: autre.owner.id });
+      const SECRET = "Le poste de Claire est supprimé en mars.";
+      script = () => ({ content: SECRET });
+      const tick = serveur(`partage-${choix}`, {
+        groupConversations: conversationsDeGroupe({
+          privateShare: createPrivateShareCheck({ approvals: approvalStore }),
+        }),
+      });
+      await approvalService.decide(s.owner.id, approvalId, "allow_once");
+      await toutReprendre(tick);
+      expect(envoyes()).toEqual(a("bob"));
+      // Rien n'est montré aux autres, ni ailleurs, avant l'accord.
+      expect(await ligne()).toMatchObject({ status: "waiting", text: "" });
+      expect(reponses).toEqual([]);
+      const [partage] = (await approvalStore.list(s.owner.id)).filter(
+        (demande) => demande.status === "pending",
+      );
+      expect(partage?.action.effect).toBe("share_private");
+      await approvalService.decide(s.owner.id, partage?.id ?? "", choix);
+      await toutReprendre(tick);
+      const close = await ligne();
+      expect(close?.status).toBe(status as never);
+      if (choix === "allow_once") expect(close?.text).toBe(SECRET);
+      else expect(close?.text).not.toContain("Claire");
+      expect(envoyes()).toEqual(a("bob"));
+    },
+    30_000,
+  );
+
+  test("un groupe à plusieurs : une réponse trop longue pour la carte de partage n'est pas montrée", async () => {
+    const { s, approvalId, ligne } = await groupeQuiAttend();
+    const autre = await seed();
+    await database
+      .insert(channelMemberships)
+      .values({ channelId: s.own.id, userId: autre.owner.id });
+    script = () => ({ content: "Le poste de Claire. ".repeat(200) });
+    const tick = serveur("partage-long", {
+      groupConversations: conversationsDeGroupe({
+        privateShare: createPrivateShareCheck({ approvals: approvalStore }),
+      }),
+    });
+    await approvalService.decide(s.owner.id, approvalId, "allow_once");
+    await toutReprendre(tick);
+    const close = await ligne();
+    expect(close?.status).toBe("failed");
+    expect(close?.text).not.toContain("Claire");
+    expect(reponses).toEqual([]);
+  }, 30_000);
+
+  /**
+   * Un vrai groupe : deux collègues IA, deux personnes, le vrai contrôle de partage, et un tour
+   * arrêté sur la carte de Bob. `vuPar` rend tout ce qu'une personne peut lire de ce groupe.
+   */
+  async function groupeADeux(nom: string, approbations = approvalStore) {
+    const s = await seed();
+    const autre = await seed();
+    const second = await profileStore.create(s.owner, {
+      name: "Relecteur",
+      title: "Relecture",
+      roleDescription: "Relit.",
+      visibility: "public",
+    });
+    bots.push(second.id);
+    // Lisible par l'autre membre, pour qu'il puisse lui aussi lui écrire.
+    await database
+      .update(agentProfiles)
+      .set({ visibility: "public" })
+      .where(eq(agentProfiles.agentId, s.botId));
+    const canal = await channelStore.create(s.owner, [s.botId, second.id]);
+    const conversations = conversationsDeGroupe({
+      privateShare: createPrivateShareCheck({ approvals: approbations }),
+      roster: async () => [
+        { id: s.botId, name: "Assistant" },
+        { id: second.id, name: "Relecteur" },
+      ],
+      activity: async (tour, agentId, text, id) =>
+        channelStore.recordActivity(
+          await actorFor(tour.ownerUserId),
+          canal.id,
+          { text, agentId, at: new Date() },
+          { id },
+        ),
+    });
+    await conversations.addMember(s.owner.id, canal.id, {
+      email: `${autre.owner.id}@example.test`,
+    });
+    const ecrireAuGroupe = async (personne: string, texte: string) => {
+      const { id } = await conversations.send(personne, canal.id, {
+        id: randomUUID(),
+        text: texte,
+        agentId: s.botId,
+      });
+      while (await conversations.sweep());
+      return id;
+    };
+    const vuPar = async (personne: string, mot: string) => {
+      const acteur = await actorFor(personne);
+      const fils = await database
+        .select({ id: groupBotThreads.threadId })
+        .from(groupBotThreads)
+        .where(eq(groupBotThreads.channelId, canal.id));
+      const demandes = await approvalStore.list(s.owner.id);
+      const appels = demandes.flatMap(({ action }) =>
+        action.continuation ? [action.continuation.toolCallId] : [],
+      );
+      return JSON.stringify([
+        await conversations.list(personne, canal.id),
+        (await channelStore.list(acteur, { limit: 50 })).channels,
+        (await channelStore.list(acteur, { limit: 50, search: mot })).channels,
+        await channelStore.get(acteur, canal.id),
+        await approvalStore.list(personne),
+        ...(await Promise.all(
+          fils.map(async ({ id }) => (await lire(personne, id, appels)).corps),
+        )),
+      ]);
+    };
+    const partages = async () =>
+      (await approvalStore.list(s.owner.id)).filter(
+        ({ status, action }) =>
+          status === "pending" && action.effect === "share_private",
+      );
+    const ligne = async (message: string) =>
+      (
+        await database
+          .select()
+          .from(groupMessages)
+          .where(eq(groupMessages.id, `${message}:${s.botId}`))
+      )[0];
+    return {
+      s,
+      autre: autre.owner.id,
+      canal,
+      ecrireAuGroupe,
+      vuPar,
+      partages,
+      ligne,
+      tick: serveur(nom, {
+        groupConversations: conversations,
+        sourceForCoordinationRun:
+          createRunSources(database).sourceForCoordinationRun,
+      }),
+    };
+  }
+  /** Le tour demande la carte de Bob, puis répond ce texte. */
+  const bobPuis = (texte: string) => {
+    script = (request) =>
+      request.messages.at(-1)?.role === "tool"
+        ? { content: texte }
+        : { toolCalls: [courriel("bob")] };
+  };
+
+  test.each([
+    { choix: "allow_once" as const, status: "completed" },
+    { choix: "deny" as const, status: "failed" },
+  ])(
+    "un groupe à deux personnes : l'autre membre ne lit la réponse qu'une fois l'accord donné ($choix)",
+    async ({ choix, status }) => {
+      const g = await groupeADeux(`a-deux-${choix}`);
+      const { s, autre } = g;
+      bobPuis("Le poste de Claire est supprimé en mars.");
+      const message = await g.ecrireAuGroupe(s.owner.id, "Écris à Bob.");
+      expect(await g.ligne(message)).toMatchObject({ status: "waiting" });
+      const { id } = await carteDe(s.owner.id, "bob");
+      await approvalService.decide(s.owner.id, id, "allow_once");
+      await toutReprendre(g.tick);
+      expect(envoyes()).toEqual(a("bob"));
+
+      // Retenue : ni le fil, ni l'aperçu, ni la recherche, ni les résultats, ni une notification.
+      expect(await g.ligne(message)).toMatchObject({
+        status: "waiting",
+        text: "",
+      });
+      expect(await g.vuPar(autre, "Claire")).not.toContain("Claire");
+      expect(reponses.join()).not.toContain("Claire");
+      // Le tour d'un autre membre ne la reçoit pas non plus.
+      script = () => ({ content: "Bonjour." });
+      const avantLui = requetes.length;
+      await g.ecrireAuGroupe(autre, "Que s'est-il dit ?");
+      expect(requetes.length).toBeGreaterThan(avantLui);
+      expect(JSON.stringify(requetes.slice(avantLui))).not.toContain("Claire");
+
+      const [partage] = await g.partages();
+      await approvalService.decide(s.owner.id, partage?.id ?? "", choix);
+      await toutReprendre(g.tick);
+      expect(await g.ligne(message)).toMatchObject({ status });
+      const vu = await g.vuPar(autre, "Claire");
+      if (choix === "allow_once") expect(vu).toContain("Claire");
+      else expect(vu).not.toContain("Claire");
+      expect(envoyes()).toEqual(a("bob"));
+    },
+    30_000,
+  );
+
+  test("un groupe à deux personnes : une réponse refusée ne ressort pas à la reprise suivante", async () => {
+    const g = await groupeADeux("a-deux-ensuite");
+    const { s, autre } = g;
+    bobPuis("Le poste de Claire est supprimé en mars.");
+    await g.ecrireAuGroupe(s.owner.id, "Écris à Bob.");
+    const premiere = await carteDe(s.owner.id, "bob");
+    await approvalService.decide(s.owner.id, premiere.id, "allow_once");
+    await toutReprendre(g.tick);
+    const [refuse] = await g.partages();
+    await approvalService.decide(s.owner.id, refuse?.id ?? "", "deny");
+    await toutReprendre(g.tick);
+
+    // La reprise suivante redit la même chose : elle redemande, et rien n'est montré.
+    script = (request) =>
+      request.messages.at(-1)?.role === "tool"
+        ? { content: "Le poste de Claire est supprimé en mars." }
+        : { toolCalls: [courriel("carole")] };
+    const suivant = await g.ecrireAuGroupe(s.owner.id, "Écris à Carole.");
+    expect(await g.vuPar(autre, "Claire")).not.toContain("Claire");
+    const seconde = await carteDe(s.owner.id, "carole");
+    await approvalService.decide(s.owner.id, seconde.id, "allow_once");
+    await toutReprendre(g.tick);
+    expect(envoyes()).toEqual(a("bob", "carole"));
+    expect((await g.ligne(suivant))?.text).not.toContain("Claire");
+    expect(await g.vuPar(autre, "Claire")).not.toContain("Claire");
+    expect(reponses.join()).not.toContain("Claire");
+    await toutReprendre(g.tick);
+    expect(await g.vuPar(autre, "Claire")).not.toContain("Claire");
+  }, 30_000);
+
+  test("un groupe : la réponse retenue garde sa place dans l'échange entre collègues IA", async () => {
+    const g = await groupeADeux("a-deux-relais");
+    bobPuis("C'est fait.");
+    const message = await g.ecrireAuGroupe(g.s.owner.id, "Écris à Bob.");
+    const chaine = { depth: 1, fromAgentId: "un-collegue" };
+    const attente = await g.ligne(message);
+    await database
+      .update(groupMessages)
+      .set({ details: { ...(attente?.details as object), ...chaine } })
+      .where(eq(groupMessages.id, attente?.id ?? ""));
+    const { id } = await carteDe(g.s.owner.id, "bob");
+    await approvalService.decide(g.s.owner.id, id, "allow_once");
+    await toutReprendre(g.tick);
+    expect(await g.ligne(message)).toMatchObject({
+      status: "waiting",
+      details: chaine,
+    });
+  }, 30_000);
+
+  test.each(["le tour", "la reprise"] as const)(
+    "un groupe : une panne de la base pendant %s se dit par sa cause, sans la requête",
+    async (quand) => {
+      const g = await groupeADeux(`a-deux-panne-${quand}`, {
+        ...approvalStore,
+        open: async () => {
+          await database.execute(
+            sql`insert into approval_requests (id) values (${randomUUID()})`,
+          );
+          throw new Error("La base devait refuser.");
+        },
+      });
+      if (quand === "la reprise") bobPuis("Fait.");
+      else script = () => ({ content: "Fait." });
+      const message = await g.ecrireAuGroupe(g.s.owner.id, "Écris à Bob.");
+      if (quand === "la reprise") {
+        const { id } = await carteDe(g.s.owner.id, "bob");
+        await approvalService.decide(g.s.owner.id, id, "allow_once");
+        await toutReprendre(g.tick);
+      }
+      const close = await g.ligne(message);
+      expect(close?.status).toBe("failed");
+      expect(close?.text).toContain("null value in column");
+      expect(close?.text).not.toContain("Failed query");
+      expect(close?.text).not.toContain(g.s.owner.id);
+    },
+    30_000,
+  );
 
   test("un objectif : il reprend une fois, sur l'appel de la dernière carte, avec le résultat de l'autre", async () => {
     const s = await deuxCartes();

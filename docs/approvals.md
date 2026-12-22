@@ -1994,10 +1994,39 @@ même point : la suite était faite deux fois, et une action autorisée pouvait 
   personne qui a répondu, membre aujourd'hui d'une conversation non supprimée. Une autre personne, un
   ancien membre ou un administrateur reçoit la même réponse que si la demande n'existait pas.
 
+  Une lecture Grist faite n'est pas rendue : sa demande ne garde pas l'organisation lue, donc rien ne dit
+  si la personne y a encore accès. L'étape dit que son résultat s'affichera, et la reprise l'écrit dans le
+  fil (#1848).
+
+**Une carte répondue après un autre message** (#1848, `toolkit/src/etape-reprise.ts`). La reprise repartait
+de l'instantané pris à l'ouverture de la carte. Le modèle ne voyait ni les messages écrits depuis, ni les
+actions faites sans carte, et les refaisait.
+- La reprise ajoute à l'instantané ce que le fil a reçu depuis. Sans rien de nouveau, elle est inchangée.
+  Un objectif et une connexion passent par le même tour, donc par la même règle.
+- Le modèle lit l'étape de la carte et sa réponse en dernier : c'est ce qui vient d'arriver. Le fil
+  enregistré garde son ordre, l'étape reste où la carte s'est ouverte.
+- Le fil est relu une fois le verrou de la conversation pris : un tour qui finit juste avant est lu. Si un
+  autre tour est encore en cours, la reprise l'attend, et la ligne d'un groupe reste en attente avec elle.
+- L'action exécutée est celle de la carte, jamais une version que le modèle aurait proposée depuis. Cette
+  autre version a sa propre carte.
+- Une action refusée n'est pas redemandée tant que la personne n'a pas réécrit. Ce qu'elle avait écrit
+  avant de refuser ne compte pas (`approvals/paroles-depuis.ts`).
+- Une routine relancée entre-temps ne change pas la liste que la reprise doit finir. La reprise nomme son
+  propre passage dans ses `forwardedProps` (`PASSAGE_PROP`), et le garde d'un pas à l'autre et d'une carte
+  à la suivante.
+- Ce qui se lit dans la demande se lit dans celle que la reprise finit, pas dans le dernier message : la
+  compétence choisie avec `/`, le choix des outils (`askedText`, `plugins/selection.ts`) et le message que
+  vise une réaction.
+- Quand un collègue IA répond dans un groupe, la réponse de la reprise passe par l'accord de partage, comme
+  celle du tour (`channels/group.ts`). Si la base est en panne, la ligne du groupe dit la cause, sans la
+  requête.
+
 Ce qui reste :
-- Une carte répondue après un autre message de la personne relance le tour depuis l'instantané pris à son
-  ouverture. Le modèle sait ce que sont devenues les autres actions à valider. Il ne lit ni les messages
-  écrits depuis, ni les actions faites sans carte, et peut les refaire (#1848).
+- Dans un groupe, la reprise lit la conversation de la personne avec ce collègue IA, pas ce que les autres
+  ont écrit ou fait dans le groupe depuis l'ouverture de la carte. Son tour suivant le lit.
+- Un message encore en file d'attente au moment d'un refus n'est pas compté : l'action refusée peut alors
+  être redemandée, sur une nouvelle carte.
+- Une connexion faite pendant qu'un autre tour est en cours dans la conversation n'est pas reprise (#1856).
 - Une action coupée par un arrêt du serveur garde une issue inconnue, dite comme telle.
 - Un accord « Pour cette conversation » couvre toujours une même action que le collègue IA redemande de
   lui-même après avoir lu son résultat : c'est le sens de cette réponse.
@@ -2011,7 +2040,7 @@ Ce qui reste :
   dernière réponse attendue ne peut plus venir. La personne peut lui écrire : il répond en sachant ce qui
   est fait. Un passage de routine, un objectif ou une ligne de groupe qui attendait ce tour reste « en
   attente », même après ce message, jusqu'à ce que l'accès revienne et que la carte reçoive sa réponse.
-  Accepté comme limite le 22/12 (#1845) : très rare, sans double envoi. #1848 réécrit cette reprise.
+  Accepté comme limite le 22/12 (#1845) : très rare, sans double envoi.
 - Un sujet précédent, replié au-dessus de la conversation, montre ses étapes telles que le fil les dit.
   Rouvert depuis sa séparation, il montre les résultats. De même, une action sortie des cent dernières
   demandes de la personne garde ce que dit le fil.

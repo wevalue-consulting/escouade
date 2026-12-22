@@ -24,6 +24,7 @@ import {
   SOUS_FIL_PROP,
 } from "@openbot/shared/chaine";
 import { currentApprovalContext } from "@openbot/toolkit/continuation";
+import { PASSAGE_PROP } from "@openbot/toolkit/etape-reprise";
 
 export {
   CHAINE_PROP,
@@ -55,6 +56,8 @@ export function sansChaine(props: unknown): unknown {
     [CHAINE_PROP]: _chaine,
     [REPRISE_PROP]: _reprise,
     [SOUS_FIL_PROP]: _sousFil,
+    // Escouade (#1848) : le passage qu'une reprise finit, que seul le serveur nomme aussi.
+    [PASSAGE_PROP]: _passage,
     ...reste
   } = props as Record<string, unknown>;
   return reste;

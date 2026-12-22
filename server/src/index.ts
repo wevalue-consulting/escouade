@@ -89,6 +89,7 @@ import {
   createResultatsDuFil,
   filsAvecEtat,
 } from "./approvals/etat-des-appels";
+import { createParolesDepuis } from "./approvals/paroles-depuis";
 import { createApprovedActionExecutor } from "./approvals/execute";
 import {
   createPersonResponseTick,
@@ -1069,6 +1070,7 @@ const approvalComputerTools = async (
 const approvalService = createServerApprovalService({
   gristOrganizationsOf,
   resultatsDuFil: createResultatsDuFil(database, etatDesAppels),
+  parolesDepuis: createParolesDepuis(filsEnregistres, durableRunner),
   storedApprovals,
   config,
   sourceForCoordinationRun,

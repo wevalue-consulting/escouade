@@ -46,6 +46,10 @@ import type { RemiseEntreDeuxPas } from "@openbot/toolkit/copilotkit/remise";
 import type { GrantedTool, ToolExecution } from "@openbot/toolkit/granted-tool";
 import { parametersFor } from "@openbot/toolkit/granted-tool";
 import { HeadlessToolsMiddleware } from "@openbot/toolkit/headless-tools";
+import {
+  etapeRepriseEnDernier,
+  jusquAuPassage,
+} from "@openbot/toolkit/etape-reprise";
 import { sanitizeSeededHistory } from "@openbot/toolkit/history-sanitize";
 import { executeNativeApprovalTool } from "@openbot/toolkit/native-approval";
 import {
@@ -159,11 +163,7 @@ import {
 import { refFromToolName } from "./plugins/plugin-store/model";
 import { appCallsOfRun, withAppCallsOf } from "./plugins/run-calls";
 import type { SelectableSkill, Selection } from "./plugins/selection";
-import {
-  latestUserText,
-  SELECTION_FLOOR,
-  selectTools,
-} from "./plugins/selection";
+import { askedText, SELECTION_FLOOR, selectTools } from "./plugins/selection";
 import {
   type BotApp,
   grantedToolGuidance,
@@ -1776,7 +1776,7 @@ async function buildAgent(
      */
     limit?: number,
   ): Promise<{ offered: GrantedTool[]; pinned: ReadonlySet<string> }> => {
-    const text = latestUserText(input.messages);
+    const text = askedText(input);
     if (!narrowing)
       return {
         offered:
@@ -2507,7 +2507,7 @@ function heldToToolLimit(transport: AbstractAgent): AbstractAgent {
       const kept = new Set(
         fitToolLimit(
           asGranted.map((entry) => entry.granted),
-          { limit: MODEL_TOOL_LIMIT, text: latestUserText(input.messages) },
+          { limit: MODEL_TOOL_LIMIT, text: askedText(input) },
         ),
       );
       console.warn(
@@ -2926,7 +2926,13 @@ function remoteAgentWithStandingRole(
              * conversation. Only the words: this deployment cannot hold a loop it does not run to
              * closing it.
              */
-            ...promptSection("routine_checklist", routineChecklistOf(messages)),
+            ...promptSection(
+              "routine_checklist",
+              // Escouade (#1848) : celle du passage repris, pas d'un passage lancé depuis.
+              routineChecklistOf(
+                jusquAuPassage(messages, input.forwardedProps),
+              ),
+            ),
             ...promptSection(
               "model_and_date",
               [
@@ -2946,7 +2952,11 @@ function remoteAgentWithStandingRole(
              * Another Bot's answer as that Bot's words, after the sanitiser and the attachments as
              * on the built-in path. See `bot-answers.ts`.
              */
-            ...attributeBotAnswers(messages, botNames),
+            // Escouade (#1848) : l'étape qu'une carte vient de répondre, lue en dernier.
+            ...etapeRepriseEnDernier(
+              attributeBotAnswers(messages, botNames),
+              answeredByResume,
+            ),
           ],
           /*
            * The Bot's own grants, added to whatever the surface offered.
@@ -3101,7 +3111,7 @@ function remoteAgentWithStandingRole(
                     ? await narrow(input, limit)
                     : fitToolLimit(tools, {
                         limit,
-                        text: latestUserText(input.messages),
+                        text: askedText(input),
                       });
                   return [...offered, ...coordinationTools, ...relire];
                 },
