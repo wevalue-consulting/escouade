@@ -7441,6 +7441,13 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   d'un groupe, enregistrés avant cette version, ne changent pas : ils restent son nom provisoire tant que la
   personne qui l'a créé ne lui en donne pas un. Une tâche programmée dont la conversation est supprimée, ou dont
   la personne ne fait plus partie, dit « Conversation indisponible ».
+- **Connexion à un site : le collègue IA reprend son travail** (#1856). Une connexion faite pendant
+  qu'il répondait à un autre message de la conversation ne le faisait jamais reprendre. Il reprend maintenant
+  quand cette réponse est finie, une seule fois, même si le serveur a redémarré entre-temps. La personne voit
+  sa connexion faite tout de suite, sans attendre la suite de la réponse. Dans un groupe, la réponse arrive à
+  sa place, après l'accord de partage s'il en faut un ; elle n'y arrivait pas. S'il ne peut pas reprendre, le
+  collègue IA le dit, et une tâche programmée qui attendait la connexion n'attend plus sans fin. Sans
+  migration.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
