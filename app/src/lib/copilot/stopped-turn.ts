@@ -28,8 +28,8 @@ import { PRODUCT } from "@/lib/product-name";
  * why" is honest about that; inventing a cause would not be, and this is the one moment a person has
  * no other way to find out what went wrong.
  *
- * Escouade (#505) : `place` dit où la personne lit la raison. Dans un sujet, le refus « trop long » ou
- * « trop volumineux » du fournisseur parle de nouveau sujet (`shared/provider-refusal.ts`).
+ * Escouade (#505) : `place` dit où la personne lit la raison. Dans un sujet, le refus « trop long »,
+ * « trop volumineux » ou d'une image (#1831) du fournisseur parle de nouveau sujet (`shared/provider-refusal.ts`).
  */
 export function stoppedReason(
   reported: unknown,

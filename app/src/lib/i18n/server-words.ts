@@ -170,8 +170,8 @@ export function invalidToolCallForPerson(
  * l'écrit en anglais dans le RUN_ERROR ; undefined pour tout autre texte. Voir
  * `shared/provider-refusal.ts`.
  *
- * Escouade (#505) : `place` dit où la personne le lit. Dans un sujet, « trop long » et « trop
- * volumineux » parlent de nouveau sujet ; ailleurs, la phrase d'une conversation.
+ * Escouade (#505) : `place` dit où la personne le lit. Dans un sujet, « trop long », « trop
+ * volumineux » et les refus d'une image (#1831) parlent de nouveau sujet ; ailleurs, la phrase d'une conversation.
  */
 export function providerRefusalForPerson(
   text: string,

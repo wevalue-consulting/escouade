@@ -182,6 +182,10 @@ test("#1831 : chaque modèle dit s'il lit une image, avec le même compte dans l
   expect(modeleVerifie("mistral-small-2603")?.usage.fr).toContain(
     "il s'est trompé en lisant un tableau en image",
   );
+  // 4 réponses sur 15 à corriger : la ligne de Large 4 le dit, pas seulement l'essai.
+  expect(modeleVerifie("mistral-large-4-0")?.usage.fr).toContain(
+    "sur des images jointes : environ une réponse sur quatre était à corriger",
+  );
 });
 
 test("#1825 : GLM-5.4 porte le compte de la demande actuelle, le même dans le registre, le guide et la démonstration", async () => {

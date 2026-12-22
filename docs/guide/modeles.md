@@ -89,7 +89,7 @@ Identifiant : `mistral-small-2603`. Ligne d'usage : « Essayé sur une liste de 
 
 ### Mistral Large 4
 
-Identifiant : `mistral-large-4-0`. Ligne d'usage : « Essayé sur un premier compte rendu de réunion : un brouillon sur deux était à corriger, souvent pour un détail que la réunion ne dit pas. Essayé aussi pour lire et créer dans Docs et Fichiers, et sur des images jointes. »
+Identifiant : `mistral-large-4-0`. Ligne d'usage : « Essayé sur un premier compte rendu de réunion : un brouillon sur deux était à corriger, souvent pour un détail que la réunion ne dit pas. Essayé aussi pour lire et créer dans Docs et Fichiers, et sur des images jointes : environ une réponse sur quatre était à corriger. »
 
 | Capacité | État | Essai | Ce qui a été vu |
 |---|---|---|---|
@@ -108,9 +108,10 @@ Avec douze autres essais le lendemain
 ([#1825](https://github.com/wevalue-consulting/escouade/issues/1825#issuecomment-7934032606)), GLM-5.4 en est à
 13 brouillons justes sur 18, contre 9 sur 18. Un tel écart peut encore tenir au hasard : ces essais ne disent
 pas lequel des deux est le plus juste.
-Avant le 21 décembre, ils n'avaient en commun que le banc du 4 décembre. Les autres comparaisons sur le même
-exemple opposent GLM-5.4 à Mistral Small 4 : le premier compte rendu (#1292) et la transcription Littoral
-avant et après #1305 (#1303).
+Avant le 21 décembre, ils n'avaient en commun que le banc du 4 décembre. Le 22, les trois modèles ont lu les
+mêmes images ([#1831](https://github.com/wevalue-consulting/escouade/issues/1831#issuecomment-7934968839)). Les
+autres comparaisons sur le même exemple opposent GLM-5.4 à Mistral Small 4 : le premier compte rendu (#1292) et
+la transcription Littoral avant et après #1305 (#1303).
 
 Les essais de #1292 et #1303 portaient sur l'ancienne version de Littoral, où l'échéance de `02:12` était
 écrite « le 16 décembre 2026 avant midi ». Depuis #1669, elle est relative (« demain avant midi ») : un
@@ -166,7 +167,8 @@ ligne d'usage du sélecteur dit la même chose.
   - Mistral Large 4 : 11 sur 15. Les chiffres sont justes ; relisez les noms propres, et les liens qu'il décrit
     entre les étapes d'un schéma.
   - Mistral Small 4 : 6 sur 15. Ne lui confiez pas un tableau de chiffres en image : il a donné le chiffre d'une
-    autre ligne trois fois sur trois. Sur un schéma, il ajoute des explications qui n'y sont pas.
+    autre ligne trois fois sur trois. Il recopie aussi un passage
+    barré comme s'il était bon, et ajoute à un schéma des explications qui n'y sont pas.
 
   Les images d'essai étaient nettes et fabriquées pour cela : une vraie photo de tableau blanc, une vraie écriture
   ou un grand tableau n'ont pas été essayés. Certains modèles ne prennent pas les images : voir

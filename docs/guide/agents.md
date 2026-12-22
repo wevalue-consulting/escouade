@@ -677,7 +677,7 @@ Tous les modèles ne lisent pas une image aussi bien. [Modèles : ce qui est vé
 que l'équipe a essayé, modèle par modèle. Relisez toujours les chiffres et les noms propres sur l'image.
 
 Le fournisseur du modèle peut aussi refuser l'image. Ces deux phrases s'affichent alors à la place de la réponse
-(#1831). Elles ont été vues avec des modèles de Mistral ; un autre fournisseur peut refuser avec des mots
+(#1831). Escouade les tire des refus relevés chez Mistral ; un autre fournisseur peut refuser avec des mots
 qu'Escouade ne reconnaît pas, et vous lisez alors « a refusé la demande. Réessayez… » :
 
 | Ce que vous lisez | Quoi faire |
