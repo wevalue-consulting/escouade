@@ -2821,7 +2821,7 @@ export function ServerToolLine({
 }
 
 /**
- * The tools a search found, one to a line by the name a step gives each ("Send email on Gmail"). The
+ * The tools a search found, one to a line by the name a step gives each ("Send email on Gmail", en français « sur »). The
  * search answers the model, naming each tool by the id it is offered under
  * (`mcp__composio-gmail__GMAIL_SEND_EMAIL`), and the step opened to that answer as it was.
  */
@@ -2831,7 +2831,7 @@ function foundToolsInWords(answer: string | undefined): string | undefined {
   return names
     .map((name) => {
       const { label, detail } = readToolName(name);
-      return `- ${detail ? `${label} on ${detail}` : label}`;
+      return `- ${detail ? t(`${label} sur ${detail}`, `${label} on ${detail}`) : label}`;
     })
     .join("\n");
 }
