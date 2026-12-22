@@ -17,7 +17,9 @@ import { RegionPolie, useAnnonce } from "./annonce-polie";
 import { outboxSession, subscribeSession } from "./composer/offline-outbox";
 import {
   type CitationDuBrouillon,
+  chercheur,
   citationsDuBrouillon,
+  mots,
   repere,
 } from "./transcription";
 
@@ -142,15 +144,6 @@ function InterventionDocs({ ligne }: { ligne: Lecture["passages"][number] }) {
   );
 }
 
-function mots(texte: string) {
-  return texte
-    .normalize("NFC")
-    .toLowerCase()
-    .replace(/[’‘]/g, "'")
-    .replace(/\s+/gu, " ")
-    .trim();
-}
-
 /** #1569. Le temps sans frappe après lequel le nombre de passages est annoncé. */
 const PAUSE_ANNONCE_MS = 500;
 
@@ -170,6 +163,8 @@ function PassagesDocs({
   const recherche = mots(saisie);
   const numero = /^\[([1-9]\d*)\]$/.exec(recherche)?.[1];
   const temps = repere(recherche);
+  // #1836. La citation du brouillon, tant que la personne ne l'a pas changée, se compare telle quelle.
+  const contient = chercheur(recherche, saisie.trim() !== initial.trim());
   const lignes = lecture.passages;
   const avecTemps = lignes.some((p) => p.time);
   const indices = lignes.flatMap((p, index) => {
@@ -179,7 +174,7 @@ function PassagesDocs({
         ? p.time &&
           repere(p.time)?.secondes === temps.secondes &&
           !Number(temps.millisecondes || 0)
-        : mots(p.text).includes(recherche);
+        : contient(p.text);
     return correspond ? [index] : [];
   });
   const choix = indices.length === 1 ? indices[0] : undefined;

@@ -311,13 +311,65 @@ export function citationsDuBrouillon(texte: string): CitationDuBrouillon[] {
 // #1627. Sans la casse, comme le lecteur de Docs : le collègue IA met souvent
 // une majuscule au début de l'extrait qu'il cite, au milieu d'une phrase.
 // Les accents, eux, restent : « a » et « à » ne disent pas la même chose.
-function mots(texte: string) {
+export function mots(texte: string) {
   return texte
     .normalize("NFC")
     .toLowerCase()
     .replace(/[’‘]/g, "'")
     .replace(/\s+/gu, " ")
     .trim();
+}
+
+/**
+ * Les mots d'un texte déjà passé par {@link mots}. Un trait d'union entre deux
+ * mots les sépare comme une espace, même suivi d'un retour à la ligne. Le signe
+ * de « -10 % » et le tiret qui ouvre une réplique restent.
+ */
+function decouper(texte: string) {
+  return texte
+    .replace(/([\p{L}\p{N}])[-\u2010\u2011] ?(?=[\p{L}\p{N}])/gu, "$1 ")
+    .split(" ");
+}
+
+/**
+ * Dit si un texte contient l'extrait cherché, déjà passé par {@link mots}. Une
+ * citation du brouillon se compare telle quelle : la retrouver, c'est la vérifier.
+ *
+ * #1836. Des mots tapés par la personne trouvent davantage, pour qu'une recherche
+ * vide ne la rassure pas à tort : « compte rendu » trouve « compte-rendu » et
+ * l'inverse, et chaque mot peut porter un pluriel en « s » ou en « x » dans le texte.
+ * Le pluriel tapé, lui, ne s'enlève pas : « mois » trouverait « moi ».
+ *
+ * Comparer mot à mot, sans tirer d'expression régulière de la saisie : au-delà de
+ * quelques milliers de mots collés, le navigateur refuserait de la construire.
+ */
+export function chercheur(extrait: string, tape: boolean) {
+  const cherches = decouper(extrait);
+  const dernier = cherches.length - 1;
+  // Le premier mot tapé vaut un mot entier du texte, même après une apostrophe : « a validé » ne
+  // trouve pas « n'a pas validé », ni « le même », « elle-même ». Le dernier peut en commencer un.
+  const convient = (lu: string, i: number) => {
+    const mot = cherches[i];
+    if (i === dernier) return lu.startsWith(mot);
+    const formes = [lu, lu.replace(/[sx]$/, "")];
+    if (i) return formes.includes(mot);
+    return formes.some(
+      (forme) =>
+        forme.endsWith(mot) &&
+        !/[\p{L}\p{N}]$/u.test(forme.slice(0, -mot.length)),
+    );
+  };
+  return (texte: string) => {
+    const lu = mots(texte);
+    if (lu.includes(extrait)) return true;
+    if (!tape) return false;
+    const lus = decouper(lu);
+    return lus.some(
+      (_, debut) =>
+        debut + dernier < lus.length &&
+        cherches.every((_, i) => convient(lus[debut + i], i)),
+    );
+  };
 }
 
 // Lire chaque passage séparément. Ne jamais reporter une étiquette depuis
@@ -451,6 +503,8 @@ export function rechercherPassages(
   passages: Passage[],
   extrait: string,
   debut: string,
+  /** #1836. Des mots tapés par la personne, et non une citation du brouillon. */
+  tape = false,
 ) {
   const citation = mots(extrait)
     .replace(/^(?:«(.+)»|“(.+)”|"(.+)")$/u, "$1$2$3")
@@ -468,10 +522,9 @@ export function rechercherPassages(
   // Un repère erroné ne doit pas faire disparaître la citation réelle.
   // Deux interventions ne forment jamais une seule citation, même au
   // même repère. Une étiquette n'est pas non plus une parole.
+  const contient = chercheur(citation, tape);
   const trouves = citation
-    ? passages.filter((p) =>
-        p.paroles.some((parole) => mots(parole.texte).includes(citation)),
-      )
+    ? passages.filter((p) => p.paroles.some(({ texte }) => contient(texte)))
     : heure
       ? passages.filter(memeDebut)
       : passages;

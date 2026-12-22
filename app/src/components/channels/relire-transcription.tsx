@@ -46,7 +46,12 @@ import {
   type SourceDocs,
 } from "./transcription-docs";
 
-type Recherche = { citation: string; debut: string; page: number };
+type Recherche = {
+  citation: string;
+  debut: string;
+  page: number;
+  tape: boolean;
+};
 const parPage = 8;
 
 type SourceAComparer = Source | { id: string; type?: never; taille?: never };
@@ -75,6 +80,7 @@ async function relire(
     passages,
     recherche.citation,
     recherche.debut,
+    recherche.tape,
   );
   // Les numéros commencent à 1 et suivent le fichier, même à repère égal.
   const contexte =
@@ -492,6 +498,7 @@ export function RechercheTranscription({
     citation,
     debut,
     page: 0,
+    tape: false,
   });
   const [lecture, relancer] = useState(0);
   const [visible, montrer] = useState(() => !document.hidden);
@@ -530,7 +537,13 @@ export function RechercheTranscription({
           event.preventDefault();
           event.stopPropagation();
           if (incorrect) return;
-          chercher({ citation: citation.trim(), debut: debut.trim(), page: 0 });
+          chercher({
+            citation: citation.trim(),
+            debut: debut.trim(),
+            page: 0,
+            // #1836. Relancer la citation du brouillon sans la changer la vérifie encore.
+            tape: citation.trim() !== citationInitiale.trim(),
+          });
           actualiser();
         }}
       >

@@ -853,8 +853,10 @@ Chaque ligne finit par l'origine de ce nom, en mots :
 
 La section « Dans les conversations » ne parle du niveau de réflexion que si l'un des modèles
 proposés en offre un : en équipe, les modèles autorisés et le modèle par défaut, pas le reste de la
-liste du fournisseur. Avec la liste de Mistral, qui n'en donne pour aucun modèle, elle n'en parle
-pas.
+liste du fournisseur. Des niveaux que donne la liste de Mistral, Escouade ne garde que ceux que
+l'équipe a essayés et retenus : « Élevé » pour Mistral Small 4, au 22 décembre 2026 (#1837). La section
+en parle donc si ce modèle est proposé. Le détail est dans
+[Le niveau de réflexion](modeles.md#le-niveau-de-réflexion).
 
 ### Fixer la liste des modèles dans la configuration
 

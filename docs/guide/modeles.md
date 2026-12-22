@@ -14,7 +14,7 @@ grille par rôle et par coût viendra de l'évaluation (#95).
 d'Administration > Fournisseurs, montrent pour chaque modèle :
 
 - son **nom propre**, tel que le fournisseur l'écrit (« GLM-5.4 », « Mistral Small 4 »). La liste de
-  Mistral, telle qu'Escouade la lit, ne donne que des identifiants : sans ce nom, on choisissait
+  Mistral ne donne pas de nom d'affichage : sans ce nom, on choisissait
   entre `zai-glm-5-4` et `mistral-small-2603` ;
 - une **ligne d'usage**, tirée des essais : ce sur quoi le modèle a été essayé, et sa limite la plus
   utile. Elle ne promet ni vitesse ni qualité qu'aucun essai n'a mesurée ;
@@ -66,7 +66,7 @@ Identifiant : `zai-glm-5-4`. Ligne d'usage : « Essayé sur un premier compte re
 | Répondre en français | Vérifiée | 14 décembre 2026, `021f404a`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1292#issuecomment-7707300370) | Répond en français sur des réunions fictives, toutes les citations retrouvées. |
 | Utiliser les applications (appels d'outils) | Vérifiée | 14 décembre 2026, v0.2.28, [preuve](https://github.com/wevalue-consulting/escouade/issues/1270#issuecomment-7702022339) | Crée un rendez-vous après une validation, une seule fois, vérifié dans Outlook. |
 | Raisonner avant de répondre | Essayée, avec une limite | 14 décembre 2026, `3457df0e`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1292#issuecomment-7705865907) | Raisonne avant de répondre. Avec une consigne détaillée, il peut raisonner jusqu'au plafond du banc, 12 000 jetons, sans écrire de texte. |
-| Niveau de réflexion réglable | Non disponible |  | La liste de Mistral ne donne pas de niveaux pour ce modèle : le sélecteur n'en propose pas, et le modèle tourne à son réglage par défaut. |
+| Niveau de réflexion réglable | Non disponible |  | Le sélecteur n'en propose pas. La liste de Mistral donne « Faible », « Élevé » et « Maximal ». Le 22 décembre 2026, sur cinq questions courantes posées trois fois, « Faible » a répondu en 9 secondes au lieu de 51, en durée médiane, avec 9 réponses justes sur 15 contre 10. Mais deux courriels sur trois étaient à corriger, contre aucun au réglage par défaut : il n'est pas retenu. Les deux autres niveaux n'ont pas été essayés. |
 | Lire une pièce jointe | Essayée, avec une limite | 14 décembre 2026, `9cfbfb4`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1316#issuecomment-7704673578) | Lit un classeur joint dès sa première action, avec l'outil prévu pour cela : deux réponses justes sur deux. Un seul classeur essayé, et aucun autre outil n'était offert. |
 | Lire une image | Vérifiée | 22 décembre 2026, `a2d4998e`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1831#issuecomment-7934968839) | 15 réponses justes sur 15 : cinq images inventées, trois essais chacune. Lit une capture d'écran, un tableau de chiffres, un schéma et des notes manuscrites imitées, et dit qu'un numéro flou ne se lit pas. De 6 à 61 secondes. |
 | Premier compte rendu d'une réunion | Essayée, avec une limite | 21 et 22 décembre 2026, `2c2a72a8`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1825#issuecomment-7934032606) | 13 brouillons justes sur 18 avec la demande actuelle du bouton, de 17 à 177 secondes. Les cinq autres demandent si une personne que la réunion n'a pas prévue doit recevoir le compte rendu ou un extrait : vérifier les destinataires avant de diffuser. Toutes mesures réunies depuis le 14 décembre 2026 : 41 sur 53. |
@@ -74,14 +74,14 @@ Identifiant : `zai-glm-5-4`. Ligne d'usage : « Essayé sur un premier compte re
 
 ### Mistral Small 4
 
-Identifiant : `mistral-small-2603`. Ligne d'usage : « Essayé sur une liste de 20 documents à compléter, collée dans le message sans fichier. Ses comptes rendus et ses préparations de réunion sont à reprendre, et il s'est trompé en lisant un tableau en image. »
+Identifiant : `mistral-small-2603`. Ligne d'usage : « Essayé sur une liste de 20 documents à compléter, collée dans le message sans fichier. Ses comptes rendus et ses préparations de réunion sont à reprendre, et il s'est trompé en lisant un tableau en image. Sur des questions courantes, aucune réponse entièrement juste sur 15, et 5 sur 15 avec la réflexion « Élevé ». »
 
 | Capacité | État | Essai | Ce qui a été vu |
 |---|---|---|---|
 | Répondre en français | Vérifiée | 14 décembre 2026, `3457df0e`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1292#issuecomment-7705865907) | Répond en français, en quelques secondes sur un compte rendu. |
 | Utiliser les applications (appels d'outils) | Essayée, avec une limite | 12 décembre 2026, `b78c03b8`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1045#issuecomment-7644725074) | Le 4 décembre, banc en cinq étapes juste 15 fois sur 15, sur une version que le relevé ne nomme pas (inventaire de #1063). Le 12 décembre, sur une demande pour la semaine, sans niveau de réflexion, il lit des outils sans utilité et ne répond juste aucune fois sur trois. |
-| Raisonner avant de répondre | Essayée, avec une limite | 12 décembre 2026, `b78c03b8`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1045#issuecomment-7644725074) | Sans niveau de réflexion, il ne raisonne pas, et le sélecteur n'en propose pas pour ce modèle. |
-| Niveau de réflexion réglable | Non disponible |  | La liste de Mistral ne donne pas de niveaux pour ce modèle : le sélecteur n'en propose pas, et le modèle tourne à son réglage par défaut. |
+| Raisonner avant de répondre | Essayée, avec une limite | 12 décembre 2026, `b78c03b8`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1045#issuecomment-7644725074) | Au réglage par défaut, il ne raisonne pas. Il raisonne quand on choisit le niveau de réflexion « Élevé ». |
+| Niveau de réflexion réglable | Essayée, avec une limite | 22 décembre 2026, `528bd0ac`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1837#issuecomment-7937338068) | Le sélecteur propose « Élevé ». Sur cinq questions courantes posées trois fois : 5 réponses entièrement justes sur 15, contre aucune au réglage par défaut, en 5 secondes au lieu de 2, en durée médiane. Dix sur quinze restent à corriger. « Aucun », l'autre niveau de la liste de Mistral, revient au réglage par défaut. |
 | Lire une pièce jointe | Essayée, avec une limite | 14 décembre 2026, `3457df0e`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1292#issuecomment-7705865907) | Lit la transcription jointe, mais décale des repères horaires. |
 | Lire une image | Essayée, sans succès | 22 décembre 2026, `a2d4998e`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1831#issuecomment-7934968839) | 6 réponses justes sur 15, sur les mêmes images que GLM-5.4. Lit le texte d'une capture d'écran, et dit qu'un numéro flou ne se lit pas. Mais, à chaque essai, il se trompe de ligne dans un tableau de chiffres, recopie un passage barré comme s'il était bon, et ajoute au schéma des explications qui n'y sont pas. |
 | Premier compte rendu d'une réunion | Essayée, sans succès | 14 décembre 2026, `3457df0e`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1292#issuecomment-7705865907) | Aucun brouillon juste sur six réunions fictives, avec l'une ou l'autre demande. |
@@ -96,7 +96,7 @@ Identifiant : `mistral-large-4-0`. Ligne d'usage : « Essayé sur un premier com
 | Répondre en français | Vérifiée | 4 décembre 2026, v0.2.1, [preuve](https://github.com/wevalue-consulting/escouade/issues/1063#issuecomment-7711531547) | Répond en français, servi par Mistral en direct. |
 | Utiliser les applications (appels d'outils) | Vérifiée | 4 décembre 2026, v0.2.1 et v0.2.2, [preuve](https://github.com/wevalue-consulting/escouade/issues/1063#issuecomment-7711531547) | Banc en cinq étapes juste 15 fois sur 15. Une carte de validation refusée : rien n'est écrit. |
 | Raisonner avant de répondre | Vérifiée | 4 décembre 2026, v0.2.2, [preuve](https://github.com/wevalue-consulting/escouade/issues/1063#issuecomment-7711531547) | Raisonne à chaque question. L'affichage de son raisonnement n'a pas été revérifié depuis. |
-| Niveau de réflexion réglable | Non disponible |  | La liste de Mistral ne donne pas de niveaux pour ce modèle : le sélecteur n'en propose pas, et le modèle tourne à son réglage par défaut. |
+| Niveau de réflexion réglable | Non disponible |  | Le sélecteur n'en propose pas. La liste de Mistral donne « Faible », « Moyen » et « Élevé », ce dernier étant son réglage par défaut selon sa documentation. Le 22 décembre 2026, sur cinq questions courantes posées deux fois, « Faible » a répondu en 6 secondes au lieu de 12, en durée médiane, mais avec 5 réponses justes sur 10 contre 8 : il n'est pas retenu. « Moyen » n'a pas été essayé. |
 | Lire une pièce jointe | Essayée, avec une limite | 21 décembre 2026, `5aedcea6`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1816#issuecomment-7928511769) | Lit la transcription jointe : 184 citations sur 185 retrouvées mot pour mot, aucun repère décalé. Aucun autre type de pièce essayé. |
 | Lire une image | Essayée, avec une limite | 22 décembre 2026, `a2d4998e`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1831#issuecomment-7934968839) | 11 réponses justes sur 15, sur les mêmes images que GLM-5.4. Tous les chiffres sont justes. Les quatre autres réponses ont une lettre fausse dans un nom, ou un lien que le schéma ne montre pas. De 2 à 8 secondes. |
 | Premier compte rendu d'une réunion | Essayée, avec une limite | 21 décembre 2026, `5aedcea6`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1816#issuecomment-7928511769) | 9 brouillons justes sur 18 avec la demande du bouton, de 10 à 63 secondes. Huit sur 18 disent quelque chose que la réunion ne dit pas : relire avant de diffuser. Pas conseillé pour une démonstration. |
@@ -156,8 +156,8 @@ ligne d'usage du sélecteur dit la même chose.
   sur un ou deux cas, avec la validation attendue.
 - **Préparer une rencontre**, par exemple les décisions acquises et les points à arbitrer avant une
   réunion. Essayé avec Mistral Small 4 seulement, sur des notes données dans le message : aucune
-  réponse juste sur trois au réglage d'Escouade, une sur trois avec un niveau de réflexion que le
-  sélecteur ne propose pas
+  réponse juste sur trois au réglage par défaut, une sur trois avec le niveau de réflexion « Élevé »,
+  que le sélecteur propose depuis #1837
   ([#1045](https://github.com/wevalue-consulting/escouade/issues/1045#issuecomment-7644725074)).
   GLM-5.4 et Mistral Large 4 n'y ont pas été essayés.
 - **Lire une image jointe** : une capture d'écran, un tableau, un schéma, des notes. Les trois modèles ont reçu
@@ -176,13 +176,54 @@ ligne d'usage du sélecteur dit la même chose.
 - **Compléter une liste de documents collée dans le message.** Essayé avec Mistral Small 4
   seulement : une liste de 20 pièces juste 9 fois sur 9, sans fichier joint ni appel d'outil.
   Compléter une liste jointe en fichier n'a été essayé avec aucun modèle.
-- **Une réponse courte.** Les trois modèles répondent en français. Aucun essai ne compare leur
-  justesse sur une même question courte.
+- **Une question courante** : répondre au courriel d'un usager, lire un budget, faire un planning, tirer les
+  actions de notes, appliquer un règlement, le tout écrit dans le message. Au réglage par défaut, GLM-5.4 a donné
+  10 réponses justes sur 15, Mistral Large 4 en a donné 8 sur 10 : ces essais ne les départagent pas. Mistral
+  Small 4 n'en a donné aucune sur 15, et 5 sur 15 avec la réflexion « Élevé »
+  ([#1837](https://github.com/wevalue-consulting/escouade/issues/1837#issuecomment-7937338068)).
 
 Ce qui n'est écrit nulle part ici n'a pas été essayé : un compte rendu long, une réunion en
-anglais. Le sélecteur ne propose de niveau de réflexion pour aucun des trois
-modèles : la liste de Mistral n'en donne pas. Le banc de #1045 en a posé un sur Small 4, en
-dehors du sélecteur.
+anglais.
+
+## Le niveau de réflexion
+
+Cette section parle des trois modèles de Mistral ci-dessus. **Disponible** pour Mistral Small 4 seulement. Un modèle qui réfléchit davantage raisonne plus longtemps avant
+d'écrire. Dans la liste des modèles, sous « Réflexion », choisissez « Élevé » ou « Par défaut ».
+
+**Si vous ne choisissez rien, rien ne change.** « Par défaut » n'envoie aucun niveau : le modèle garde son propre
+réglage, y compris dans une routine. Un niveau choisi vaut pour le sujet. Si vous passez à un modèle qui ne le
+propose pas, il est retiré.
+
+Avec un autre fournisseur qui annonce ses niveaux dans sa liste, comme Anthropic ou xAI, le sélecteur les propose.
+Une routine sans choix y demande « Élevé », quand le modèle le propose et ne réfléchit pas déjà autant.
+
+La liste de Mistral, relue le 22 décembre 2026, donne des niveaux aux trois modèles. Escouade ne propose que ceux
+qui, essayés dans l'application, changent quelque chose d'utile : la durée sans perte de justesse, ou la justesse
+([#1837](https://github.com/wevalue-consulting/escouade/issues/1837#issuecomment-7937338068)).
+
+| Modèle | Niveau essayé | Durée médiane | Réponses justes | Dans le sélecteur |
+|---|---|---|---|---|
+| GLM-5.4 | Par défaut | 51 secondes (de 8 à 222) | 10 sur 15 | Réglage sans choix |
+| GLM-5.4 | Faible | 9 secondes (de 2 à 64) | 9 sur 15 | Non : deux courriels sur trois à corriger, contre aucun |
+| Mistral Large 4 | Par défaut | 12 secondes (de 7 à 236) | 8 sur 10 | Réglage sans choix |
+| Mistral Large 4 | Faible | 6 secondes (de 5 à 167) | 5 sur 10 | Non : trois réponses justes de moins |
+| Mistral Small 4 | Par défaut | 2 secondes (de 1 à 6) | 0 sur 15 | Réglage sans choix |
+| Mistral Small 4 | Élevé | 5 secondes (de 4 à 9) | 5 sur 15 | Oui : cinq réponses justes de plus |
+
+Ce qu'il faut savoir :
+
+- **« Élevé » ne rend pas Mistral Small 4 fiable** : dix réponses sur quinze restaient à corriger. Dans ces essais,
+  GLM-5.4 et Mistral Large 4 ont donné plus de réponses justes que lui.
+- **Les essais sont peu nombreux, et deux décisions sont fragiles.** Le refus de « Faible » sur GLM-5.4 tient à une
+  seule note. Pour Mistral Small 4, si on acceptait un pourcentage mal arrondi (91,99 % pour 92 %), l'écart
+  tomberait à trois ou quatre réponses justes selon la lecture d'une réponse, pour un seuil de quatre. Une mesure plus
+  ancienne, sur d'autres demandes, allait dans le même sens que celle-ci
+  ([#1045](https://github.com/wevalue-consulting/escouade/issues/1045#issuecomment-7644725074)).
+- **« Élevé » n'a été essayé ni avec une application ni avec une pièce jointe.** Le premier compte rendu d'une
+  réunion n'a été essayé avec aucun de ces niveaux.
+- **Le niveau ne suit pas un collègue IA consulté.** Quand le collègue IA à qui vous écrivez en consulte un autre
+  (« A demandé à … »), celui-ci tourne sur le modèle par défaut, à son réglage. Les durées du tableau comptent
+  quatre essais de ce genre, de 64 à 236 secondes. Sans eux, Mistral Large 4 passe de 9 à 5 secondes.
 
 ## Ajouter un modèle, ou un essai
 

@@ -17,6 +17,10 @@
  * yet is still listed, on its own default effort. Without models.dev (offline, or turned off) the
  * provider's own data still applies, and the default falls back to the deployment's configured model.
  *
+ * Escouade (#1837) : une exception, pour les seuls niveaux de réflexion. De ceux que Mistral donne dans
+ * `reasoning_efforts`, on ne garde que les niveaux que l'équipe a essayés et retenus, d'après le registre
+ * des essais (`shared/modeles-verifies.ts`) : un niveau que personne n'a essayé n'est pas proposé.
+ *
  * REFRESHED IN THE BACKGROUND, NEVER PER MESSAGE. The listing and the capability data are read at
  * boot and then every few hours (`REFRESH_MS`), because providers ship and retire models on a scale of
  * weeks and announce retirements months ahead. A run reads the last good answer from memory. A
@@ -26,6 +30,7 @@
  *
  * Never throws: a listing that cannot be read leaves the deployment's own model and nothing to pick.
  */
+import { niveauxProposes } from "@openbot/shared/modeles-verifies";
 import { Hono, type MiddlewareHandler } from "hono";
 import { type AppVariables, requireAdmin } from "./auth/guards";
 import type { RuntimeModel } from "./copilot";
@@ -135,6 +140,11 @@ type Entry = {
   price?: number;
   efforts?: string[];
   defaultEffort?: string;
+  /**
+   * Escouade (#1837) : vrai quand les niveaux viennent de `reasoning_efforts` (Mistral). Ils ne partent
+   * alors que si la personne en choisit un : voir `choose`.
+   */
+  effortsAuChoix?: true;
   /** False when the provider or the catalogue says this model cannot chat with tools. */
   chat?: boolean;
   /** True when the provider says it is past its shutdown date. */
@@ -598,6 +608,20 @@ const NOT_CHAT_TYPES: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Escouade (#1837) : les niveaux que Mistral donne dans `reasoning_efforts`, réduits à ceux que l'équipe
+ * a essayés par l'application et trouvés utiles, pour cet identifiant exact (`shared/modeles-verifies.ts`).
+ * Mistral en donne pour des dizaines de modèles et d'alias : un niveau que personne n'a essayé n'est pas
+ * proposé, et un niveau du registre que la liste ne donne plus non plus. `undefined`, le champ non lu,
+ * quand la liste ne l'a pas ou que le registre n'a rien à proposer : ce qu'une autre source sait du modèle
+ * reste entier.
+ */
+function niveauxDeMistral(id: string, niveaux: unknown): string[] | undefined {
+  const essayes = niveauxProposes(id);
+  if (!Array.isArray(niveaux) || essayes.length === 0) return undefined;
+  return orderEfforts(niveaux).filter((niveau) => essayes.includes(niveau));
+}
+
+/**
  * Reads a listing in any of the shapes the sources answer with: `data[]` (OpenAI, Anthropic, any
  * gateway, the ChatGPT plan's harness) or `models[]` (xAI's language models, Google's native list),
  * keeping whatever each says about thinking, price and retirement. Skips anything without an id.
@@ -630,11 +654,16 @@ export function parseListing(body: unknown, now: number): Entry[] {
     const capabilities = item.capabilities as
       | Record<string, unknown>
       | undefined;
-    const efforts = Array.isArray(item.efforts)
+    const annonces = Array.isArray(item.efforts)
       ? orderEfforts(item.efforts)
       : Array.isArray(capabilities?.reasoning_effort)
         ? orderEfforts(capabilities.reasoning_effort as unknown[])
         : anthropicEfforts(capabilities);
+    // Escouade (#1837) : la forme de Mistral, seulement quand aucune des autres n'est là.
+    const auChoix = annonces
+      ? undefined
+      : niveauxDeMistral(id, item.reasoning_efforts);
+    const efforts = annonces ?? auChoix;
     const defaultEffort = [
       item.default_effort,
       capabilities?.default_reasoning_effort,
@@ -656,6 +685,7 @@ export function parseListing(body: unknown, now: number): Entry[] {
         : {}),
       ...(price !== undefined ? { price } : {}),
       ...(efforts ? { efforts } : {}),
+      ...(auChoix ? { effortsAuChoix: true as const } : {}),
       ...(defaultEffort && efforts?.includes(defaultEffort.toLowerCase())
         ? { defaultEffort: defaultEffort.toLowerCase() }
         : {}),
@@ -1129,6 +1159,10 @@ export function createModelCatalogue(options: {
      * The effort to use when the person picked none: sent only when the model takes it and thinks
      * less than that on its own default. A routine runs at `high`, because nobody is watching it
      * and models stop early more often at `low` and `medium`.
+     *
+     * Escouade (#1837) : jamais sur un niveau de Mistral. Sa liste ne dit pas le niveau par défaut : la
+     * seule lecture de `reasoning_efforts` aurait fait partir `high` à chaque routine, sans que personne
+     * n'ait rien choisi. Sans choix, le modèle garde son propre réglage.
      */
     atLeast?: (typeof EFFORT_ORDER)[number],
   ): Promise<RunChoice> {
@@ -1144,6 +1178,8 @@ export function createModelCatalogue(options: {
       saved?.effort && model?.efforts?.includes(saved.effort)
         ? saved.effort
         : atLeast &&
+            !snapshot?.entries.find((entry) => entry.id === id)
+              ?.effortsAuChoix &&
             model?.efforts?.includes(atLeast) &&
             effortRank(model.defaultEffort) < effortRank(atLeast)
           ? atLeast
