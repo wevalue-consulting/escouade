@@ -39,7 +39,7 @@ export type GoalToolDeps = {
   conversationFor(
     ownerUserId: string,
     agentId: string,
-    wanted: { channelId?: string; threadId?: string },
+    wanted: { channelId?: string; threadId?: string; nom?: string },
   ): Promise<{ channelId: string; horsDuGroupe: boolean }>;
   /**
    * Record that a routine runs this goal, when the routine's firing ran it and it records none yet
@@ -123,8 +123,8 @@ export const GOAL_TOOLS: readonly McpToolShape[] = Object.freeze([
       "happens. A goal that repeats, because it is `recurring`, a routine runs it or an event wakes it, is",
       "never completed by one of its runs. Each run reports its result, and only the person ends it.",
       "",
-      "Its runs post into this conversation; asked in a group, into the person's direct conversation with",
-      "you instead, never into the group. Leave `channelId` out, or empty, for this conversation, and",
+      "Its runs post into this conversation; asked in a group, into a new conversation between the person",
+      "and you, never into the group. Leave `channelId` out, or empty, for this conversation, and",
       "pass one only when the person asks for a different conversation you share. It takes no owner and",
       "no Bot: the goal is the person's, and you carry it out.",
     ].join("\n"),
@@ -135,7 +135,7 @@ export const GOAL_TOOLS: readonly McpToolShape[] = Object.freeze([
         channelId: {
           type: "string",
           description:
-            "The id of another conversation its runs post into, never a group. Empty, or left out, is this conversation.",
+            "The id of another conversation its runs post into, never a group. Empty, or left out, is this conversation, or a new one when this is a group.",
         },
       },
       required: ["title", "instruction", "successCriteria"],
@@ -257,6 +257,7 @@ export async function callGoalTool(
       {
         ...(typeof wanted === "string" ? { channelId: wanted.trim() } : {}),
         ...(connection.threadId ? { threadId: connection.threadId } : {}),
+        ...(typeof input.title === "string" ? { nom: input.title } : {}),
       },
     ));
     input = rest;

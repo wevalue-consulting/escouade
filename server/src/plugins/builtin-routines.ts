@@ -113,8 +113,8 @@ const TOOLS: readonly McpTool[] = Object.freeze([
       "rather than at theirs.",
       "",
       "The routine posts its reply into a conversation. Leave `channelId` out and it posts into this",
-      "conversation, the one you are being asked in; asked in a group, it posts into the person's direct",
-      "conversation with you instead, never into the group. Pass a `channelId` only when the person asks for a",
+      "conversation, the one you are being asked in; asked in a group, it posts into a new conversation",
+      "between the person and you, never into the group. Pass a `channelId` only when the person asks for a",
       "different conversation. Where there is no conversation here and you share more than one with this",
       "person, you are given them by title and id: ask the person which one, offering each by its title,",
       "and pass the id they choose.",
@@ -164,7 +164,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
         channelId: {
           type: "string",
           description:
-            "The id of the conversation the reply is posted into, never a group. Omit it to post into this conversation.",
+            "The id of the conversation the reply is posted into, never a group. Omit it to post into this conversation, or a new one when this is a group.",
         },
       },
       required: ["instruction", "cron"],

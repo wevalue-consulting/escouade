@@ -39,22 +39,23 @@ Une routine et un objectif publient dans une conversation à une seule personne 
 personnel de leur propriétaire, que l'écran d'un groupe n'affiche pas : la réponse n'y serait pas lue.
 
 - **Au choix de la conversation.** Le formulaire ne propose pas les groupes et le serveur les refuse
-  (`group.direct_only`). Demandée à un collègue IA dans un groupe, la routine vise la conversation
-  directe de la personne avec lui, créée s'il n'y en a pas, et l'outil lui demande de le dire.
-- **Jamais là où un accord est en vigueur.** « Pour cette conversation » est rangé par fil et vaut pour
-  tout ce qui y tourne : la conversation que le serveur choisit n'en a donc aucun en vigueur, quitte à en
-  ouvrir une neuve. Elle est ensuite celle de la routine ou de l'objectif ; le choix ne se refait pas à
-  chaque exécution, et un accord que la personne y donne ensuite vaut comme pour une routine créée là.
-- **À chaque exécution.** Une conversation directe devient un groupe quand une personne y arrive. La
-  première exécution qui trouve un groupe déplace la routine ou l'objectif dans la conversation directe,
-  puis écrit un avis dans son fil, une fois. Le registre porte ce déplacement pour une routine
-  (`routine.updated`, `cause: "group"`). Si la conversation directe ne peut pas s'ouvrir, l'exécution
-  est sautée, avec sa raison.
-- **Une exécution qui attend une réponse** (une validation, par exemple) finit dans le fil où elle a
-  commencé. Un objectif n'est déplacé que quand aucune de ses exécutions n'attend ni ne tourne ; une
-  validation n'expire pas, il reste donc où il est tant que la personne n'a pas répondu.
-- **Un tour refusé avant de commencer** (budget atteint, par exemple) n'a pas de fil où écrire l'avis :
-  il se lit alors dans la liste des conversations.
+  (`group.direct_only`). Demandée à un collègue IA dans un groupe, la routine a sa propre conversation,
+  et l'outil lui demande de le dire. Si le collègue IA a été appelé par un autre, on ne sait pas d'où
+  vient la demande : s'il partage un groupe et une seule autre conversation avec la personne, il demande.
+- **Toujours une conversation neuve.** Celle que le serveur ouvre porte le nom de la routine ou de
+  l'objectif, ou sa consigne raccourcie. « Pour cette conversation » et ce qui a été lu sont rangés par
+  fil : un fil neuf n'en porte rien. Elle est ensuite celle de la routine ou de l'objectif ; un accord
+  que la personne y donne vaut comme pour une routine créée là.
+- **À chaque exécution**, pour ce qui vise déjà un groupe. La première qui en trouve un déplace la
+  routine ou l'objectif, dans une seule transaction, puis écrit un avis dans le nouveau fil, une fois. Le
+  registre porte ce déplacement pour une routine (`routine.updated`, `cause: "group"`). Si la
+  conversation ne peut pas s'ouvrir, l'exécution est sautée, avec sa raison.
+- **Tant qu'une exécution attend une réponse** (une validation, par exemple), rien n'est déplacé : elle
+  finit dans le fil où elle a commencé, et une conversation neuve redemanderait la même action. Les
+  suivantes y tournent aussi, et l'historique dit pourquoi et quoi faire. Un objectif n'est pas déplacé
+  non plus pendant qu'une autre de ses exécutions tourne.
+- **Un premier tour refusé avant de commencer** (budget atteint, par exemple) n'a pas de fil où écrire
+  l'avis : il est écrit après l'exécution suivante.
 
 ## Plancher de 15 minutes et plafond de 20 routines
 

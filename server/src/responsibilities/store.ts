@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { and, desc, eq, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
-import { estPartagee } from "../channels/hors-du-groupe";
+import {
+  estPartagee,
+  type OuvrirHorsDuGroupe,
+  PAS_DE_CONVERSATION,
+  RESTE_DANS_LE_GROUPE,
+} from "../channels/hors-du-groupe";
 import { reasonWithoutStatement } from "../db/query-failure";
 import type { Database } from "../db/client";
 import { routines } from "../db/schema/coworker";
@@ -40,6 +45,8 @@ export type ResponsibilityTargetResolver = (
   channelId: string,
 ) => Promise<{ threadId: string } | null>;
 
+type Ouverture = Awaited<ReturnType<OuvrirHorsDuGroupe>>;
+
 export function createResponsibilityStore(
   database: Database,
   options: {
@@ -49,14 +56,8 @@ export function createResponsibilityStore(
      * objectif (`people/ecart.ts`). Exigé, pour que le câblage ne puisse pas l'oublier.
      */
     ecart: EcartDeLaPersonne;
-    /**
-     * Escouade (#1861) : la conversation que la personne est seule à avoir avec ce collègue IA,
-     * créée s'il n'y en a pas. Absente, un objectif qui vise un groupe est sauté.
-     */
-    directe?: (
-      ownerUserId: string,
-      agentId: string,
-    ) => Promise<{ id: string; threadId: string }>;
+    /** Escouade (#1861) : ouvre la conversation d'un objectif qui quitte un groupe. */
+    ouvrir?: OuvrirHorsDuGroupe;
   },
 ): ResponsibilityStore {
   /*
@@ -81,25 +82,16 @@ export function createResponsibilityStore(
       return "illisible";
     }
   }
-  /** La conversation directe d'un objectif qui vise un groupe. Une panne se lit au journal : il est sauté. */
-  async function conversationDirecte(
-    goal: Pick<Responsibility, "ownerUserId" | "agentId">,
-    runId: string,
-  ): Promise<{ id: string; threadId: string } | "impossible"> {
-    try {
-      return options.directe
-        ? await options.directe(goal.ownerUserId, goal.agentId)
-        : "impossible";
-    } catch (error) {
-      console.error(
-        JSON.stringify({
-          type: "goal-direct-conversation-unavailable",
-          runId,
-          reason: reasonWithoutStatement(error),
-        }),
-      );
-      return "impossible";
-    }
+  /** La conversation d'un objectif n'a pas pu s'ouvrir : la cause au journal, et le run est sauté. */
+  function sansConversation(runId: string, error: unknown): null {
+    console.error(
+      JSON.stringify({
+        type: "goal-conversation-unavailable",
+        runId,
+        reason: reasonWithoutStatement(error),
+      }),
+    );
+    return null;
   }
   async function autreRunOuvert(
     connection: Connection,
@@ -484,13 +476,21 @@ export function createResponsibilityStore(
        * Escouade (#1861) : JAMAIS DANS UN GROUPE (`channels/hors-du-groupe.ts`). La reprise d'un run
        * déjà commencé reste dans son fil : l'instantané qu'elle porte est celui de ce fil.
        */
-      const horsDuGroupe =
-        target &&
+      const viseUnGroupe =
+        Boolean(target) &&
         !reference.reprise &&
-        (await estPartagee(database, targetGoal.channelId)) &&
-        !(await autreRunOuvert(database, targetGoal.id, runId))
-          ? await conversationDirecte(targetGoal, runId)
-          : null;
+        (await estPartagee(database, targetGoal.channelId));
+      let ouvrir: Ouverture | null = null;
+      if (viseUnGroupe)
+        try {
+          if (!options.ouvrir) throw new ResponsibilityGroupError();
+          ouvrir = await options.ouvrir(
+            targetGoal.ownerUserId,
+            targetGoal.agentId,
+          );
+        } catch (error) {
+          ouvrir = sansConversation(runId, error);
+        }
       const commence = await database.transaction(async (transaction) => {
         const [reference] = await transaction
           .select({ responsibilityId: responsibilityRuns.responsibilityId })
@@ -526,19 +526,28 @@ export function createResponsibilityStore(
         if (goal.channelId !== targetGoal.channelId) return "deplace";
         /*
          * Un autre run de cet objectif qui attend une réponse, ou qui tourne, reprendrait dans le fil
-         * de l'objectif : celui-ci n'est pas déplacé tant qu'il y en a un.
+         * de l'objectif : celui-ci n'est pas déplacé tant qu'il y en a un, et l'historique le dit.
          */
-        const deplace =
-          horsDuGroupe &&
-          horsDuGroupe !== "impossible" &&
-          !(await autreRunOuvert(transaction, goal.id, runId));
-        if (
-          goal.status !== "active" ||
-          ecartee ||
-          !target ||
-          horsDuGroupe === "impossible" ||
-          target.threadId !== goal.threadId
-        ) {
+        const reste =
+          viseUnGroupe && (await autreRunOuvert(transaction, goal.id, runId));
+        const peutTourner =
+          goal.status === "active" &&
+          !ecartee &&
+          target?.threadId === goal.threadId;
+        const aOuvrir = peutTourner && viseUnGroupe && !reste;
+        // Dans son propre point de reprise : un refus ici ne défait que l'ouverture, et le run est sauté.
+        const neuve =
+          aOuvrir && ouvrir
+            ? await transaction
+                .transaction((essai) =>
+                  ouvrir(essai, {
+                    nom: goal.title,
+                    deplace: { quoi: "goal", id: goal.id },
+                  }),
+                )
+                .catch((error) => sansConversation(runId, error))
+            : null;
+        if (!peutTourner || (aOuvrir && !neuve)) {
           await transaction
             .update(responsibilityRuns)
             .set({
@@ -550,8 +559,8 @@ export function createResponsibilityStore(
                     ? passageIllisible("goal")
                     : ecartee
                       ? passageSauteParce(ecartee, "goal")
-                      : horsDuGroupe === "impossible"
-                        ? "A goal never posts into a group, and its direct conversation could not be opened."
+                      : aOuvrir
+                        ? PAS_DE_CONVERSATION.goal
                         : "Bot or conversation access changed.",
               finishedAt: new Date(),
             })
@@ -563,27 +572,31 @@ export function createResponsibilityStore(
           .from(responsibilityEvents)
           .where(eq(responsibilityEvents.id, run.eventId));
         if (!event) throw new Error("Responsibility run has no event.");
-        if (deplace)
+        if (neuve)
           await transaction
             .update(responsibilities)
             .set({
-              channelId: horsDuGroupe.id,
-              threadId: horsDuGroupe.threadId,
+              channelId: neuve.id,
+              threadId: neuve.threadId,
               updatedAt: new Date(),
             })
             .where(eq(responsibilities.id, goal.id));
         await transaction
           .update(responsibilityRuns)
-          .set({ status: "running", startedAt: new Date(), finishedAt: null })
+          .set({
+            status: "running",
+            startedAt: new Date(),
+            finishedAt: null,
+            error: reste ? RESTE_DANS_LE_GROUPE.goal : null,
+          })
           .where(eq(responsibilityRuns.id, runId));
         return {
           runId,
           responsibilityId: goal.id,
           ownerUserId: goal.ownerUserId,
           agentId: goal.agentId,
-          channelId: deplace ? horsDuGroupe.id : goal.channelId,
-          threadId: deplace ? horsDuGroupe.threadId : goal.threadId,
-          ...(deplace ? { horsDuGroupe: true } : {}),
+          channelId: neuve?.id ?? goal.channelId,
+          threadId: neuve?.threadId ?? goal.threadId,
           instruction: goal.instruction,
           successCriteria: goal.successCriteria,
           progress: goal.progress,
@@ -631,7 +644,8 @@ export function createResponsibilityStore(
           .set({
             status: outcome.status,
             replyText,
-            error: "error" in outcome ? outcome.error : null,
+            // Escouade (#1861) : réussi, il garde ce que `beginRun` a dit de sa conversation.
+            error: "error" in outcome ? outcome.error : run.error,
             waiting: outcome.status === "waiting" ? outcome.waiting : null,
             continuation: null,
             finishedAt: outcome.status === "waiting" ? null : new Date(),

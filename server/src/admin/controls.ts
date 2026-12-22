@@ -1063,12 +1063,15 @@ type RoutineLike = {
     inscrire?: Inscription<{ id: string }>,
   ): Promise<void>;
   deplacer?(
-    ownerUserId: string,
-    id: string,
-    from: string,
-    to: string,
-    inscrire?: Inscription<{ id: string }>,
-  ): Promise<boolean>;
+    input: {
+      ownerUserId: string;
+      agentId: string;
+      id: string;
+      from: string;
+      runId: string;
+    },
+    inscrire?: Inscription<{ id: string; to: string }>,
+  ): Promise<unknown>;
 };
 
 /**
@@ -1156,22 +1159,21 @@ export function auditRoutineStore<T extends RoutineLike>(
   const deplacer = store.deplacer?.bind(store);
   if (deplacer)
     store.deplacer = (async (
-      ownerUserId: string,
-      id: string,
-      from: string,
-      to: string,
+      input: Parameters<NonNullable<RoutineLike["deplacer"]>>[0],
     ) =>
       deplacer(
-        ownerUserId,
-        id,
-        from,
-        to,
-        inscription(auditStore, () => ({
+        input,
+        inscription(auditStore, ({ id, to }) => ({
           eventType: "routine.updated",
           targetType: "routine",
           targetId: id,
-          actorUserId: ownerUserId,
-          payload: { changed: ["channelId"], cause: "group", from, to },
+          actorUserId: input.ownerUserId,
+          payload: {
+            changed: ["channelId"],
+            cause: "group",
+            from: input.from,
+            to,
+          },
         })),
       )) as T["deplacer"];
   store.remove = (async (ownerUserId: string, id: string) => {

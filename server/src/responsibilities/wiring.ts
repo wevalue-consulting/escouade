@@ -16,7 +16,7 @@ import {
   parseApprovalResult,
 } from "../approvals/types";
 import type { AuditInitiator, AuditStore } from "../audit";
-import { avisHorsDuGroupe } from "../channels/hors-du-groupe";
+import { direDOuIlVient } from "../channels/hors-du-groupe";
 import type { ChannelStore } from "../channels/routes";
 import type { ComputerGateway } from "../computer/gateway";
 import { createHeadlessComputerTools } from "../computer/headless-tools";
@@ -152,26 +152,6 @@ export function createServerResponsibilityEngine(deps: {
         const toolResult = saved
           ? parseApprovalResult(saved.response)
           : undefined;
-        // Escouade (#1861) : ce run quitte un groupe ; le dire où sa réponse arrive.
-        const dire = context.horsDuGroupe
-          ? avisHorsDuGroupe(
-              "goal",
-              {
-                id: context.responsibilityId,
-                ownerUserId: context.ownerUserId,
-                agentId: context.agentId,
-                threadId: context.threadId,
-              },
-              deps.ecrireDansLeFil,
-              async (text) =>
-                channelStore.recordActivity(
-                  await actorFor(context.ownerUserId),
-                  context.channelId,
-                  { text, agentId: context.agentId, at: new Date() },
-                ),
-            )
-          : async () => {};
-        await dire();
         return runner({
           ownerUserId: context.ownerUserId,
           routineId: context.responsibilityId,
@@ -202,7 +182,20 @@ export function createServerResponsibilityEngine(deps: {
               ? { repeats: whyItRepeats(context.repeats) }
               : {}),
           }),
-        }).finally(() => dire(true));
+        }).finally(() =>
+          // Escouade (#1861) : un objectif qui a quitté un groupe le dit là où il publie désormais.
+          direDOuIlVient(
+            "goal",
+            {
+              id: context.responsibilityId,
+              ownerUserId: context.ownerUserId,
+              agentId: context.agentId,
+              channelId: context.channelId,
+              threadId: context.threadId,
+            },
+            deps.ecrireDansLeFil,
+          ),
+        );
       },
       onReply: async (context, text) => {
         await channelStore.recordActivity(

@@ -37,7 +37,13 @@ import {
   sql,
 } from "drizzle-orm";
 import { apercuLu, EST_PARTAGEE } from "../channels/apercu";
-import { refusDuGroupe } from "../channels/hors-du-groupe";
+import {
+  type OuvrirHorsDuGroupe,
+  partagentUnGroupe,
+  REFUS_AU_CHANGEMENT,
+  REFUS_DU_GROUPE,
+  RESTE_DANS_LE_GROUPE,
+} from "../channels/hors-du-groupe";
 import {
   conversationCalled,
   conversationName,
@@ -166,13 +172,13 @@ export type RoutineSummary = {
 
 /** Escouade (#1861) : la conversation choisie est un groupe, où une tâche ne publie jamais. */
 export class RoutineGroupError extends RoutineRefusedError {
-  constructor() {
-    super(refusDuGroupe("routine"));
+  constructor(phrase = REFUS_DU_GROUPE) {
+    super(phrase);
     this.name = "RoutineGroupError";
   }
 }
 
-/** La conversation retenue, et si c'est la directe parce que la demande vient d'un groupe (#1861). */
+/** La conversation retenue, et si le serveur vient de l'ouvrir, faute de publier dans un groupe (#1861). */
 export type ConversationChoisie = { channelId: string; horsDuGroupe: boolean };
 
 export type RoutineInput = {
@@ -269,7 +275,12 @@ export type RoutineStore = {
   conversationFor(
     ownerUserId: string,
     agentId: string,
-    wanted: { channelId?: string; threadId?: string },
+    wanted: {
+      channelId?: string;
+      threadId?: string;
+      /** Escouade (#1861) : le nom que porte la conversation, si le serveur doit en ouvrir une. */
+      nom?: string;
+    },
   ): Promise<ConversationChoisie>;
   listFor(ownerUserId: string): Promise<RoutineSummary[]>;
   update(
@@ -336,16 +347,24 @@ export type RoutineStore = {
    */
   runContext(runId: string): Promise<RoutineRunContext | null>;
   /**
-   * Escouade (#1861) : la tâche publie désormais dans `to`, sa conversation `from` étant un groupe.
-   * Faux quand elle ne vise plus `from` : quelqu'un l'a changée entre-temps.
+   * Escouade (#1861) : la tâche quitte `from`, un groupe, pour une conversation neuve, dans une seule
+   * transaction (`channels/hors-du-groupe.ts`).
+   *
+   * - `reste` : une de ses exécutions attend une réponse là-bas. Elle ne bouge pas, et l'exécution
+   *   `runId` le dit dans l'historique.
+   * - `changee` : elle ne vise plus `from`, est en pause ou n'existe plus. Une autre exécution, ou la
+   *   personne, vient de la changer.
    */
   deplacer(
-    ownerUserId: string,
-    id: string,
-    from: string,
-    to: string,
-    inscrire?: Inscription<{ id: string }>,
-  ): Promise<boolean>;
+    input: {
+      ownerUserId: string;
+      agentId: string;
+      id: string;
+      from: string;
+      runId: string;
+    },
+    inscrire?: Inscription<{ id: string; to: string }>,
+  ): Promise<{ id: string; threadId: string } | "reste" | "changee">;
   /**
    * The sweep's read, like `dueRoutines` — not owner-scoped. A routine id here comes from a work
    * item's own payload, not from a person, so there is no owner to check it against. Answers exactly
@@ -509,12 +528,8 @@ function listThem(candidates: Conversation[], here: string | null): string {
 export function createRoutineStore(
   database: Database,
   options: {
-    /**
-     * Escouade (#1861) : la conversation que la personne est seule à avoir avec ce collègue IA,
-     * créée s'il n'y en a pas (`ChannelStore.direct`, `seule`). Pour une demande faite dans un
-     * groupe ; absente, elle est refusée.
-     */
-    directe?: (ownerUserId: string, agentId: string) => Promise<string>;
+    /** Escouade (#1861) : ouvre la conversation de ce qui ne peut pas publier dans un groupe. */
+    ouvrir?: OuvrirHorsDuGroupe;
   } = {},
 ): RoutineStore {
   /**
@@ -532,14 +547,15 @@ export function createRoutineStore(
    * conversation it was in; the store was simply never told.
    *
    * Escouade (#1861) : jamais un groupe (`channels/hors-du-groupe.ts`). Nommé, il est refusé ; quand
-   * la demande y est faite, c'est la conversation directe, et l'appelant le dit.
+   * la demande y est faite, null : une conversation est à ouvrir, et l'appelant le dit.
    */
   async function resolveChannel(
     ownerUserId: string,
     agentId: string,
     wanted: { channelId?: string; threadId?: string },
     handle: Database | Transaction = database,
-  ): Promise<ConversationChoisie> {
+    refus = REFUS_DU_GROUPE,
+  ): Promise<string | null> {
     const here = wanted.threadId
       ? await conversationOf(ownerUserId, agentId, wanted.threadId, handle)
       : null;
@@ -570,8 +586,8 @@ export function createRoutineStore(
         )
         .limit(1);
       const found = rows[0];
-      if (found?.partagee) throw new RoutineGroupError();
-      if (found) return { channelId: found.id, horsDuGroupe: false };
+      if (found?.partagee) throw new RoutineGroupError(refus);
+      if (found) return found.id;
       /*
        * The ones they do share, by the titles the person reads, so a model that guessed an id has
        * something true to ask with. Only the owner's own conversations with this Bot, which is
@@ -587,18 +603,30 @@ export function createRoutineStore(
       );
     }
 
-    if (here?.partagee) {
-      if (!options.directe) throw new RoutineGroupError();
-      return {
-        channelId: await options.directe(ownerUserId, agentId),
-        horsDuGroupe: true,
-      };
-    }
-    if (here) return { channelId: here.id, horsDuGroupe: false };
+    if (here?.partagee) return null;
+    if (here) return here.id;
 
     const candidates = await conversationsWith(ownerUserId, agentId, handle);
     const only = candidates[0];
-    if (!only) throw new RoutineRefusedError(NO_CHANNEL_AT_ALL);
+    /*
+     * Escouade (#1861) : on ne sait pas d'où vient la demande (un collègue IA appelé par un autre a son
+     * propre fil). S'ils sont ensemble dans un groupe, elle a pu y être faite : la seule conversation
+     * qu'ils ont par ailleurs n'est pas prise sans demander, comme avant que les groupes soient écartés.
+     */
+    const dansUnGroupe =
+      candidates.length < 2 &&
+      (await partagentUnGroupe(handle, ownerUserId, agentId));
+    if (!only) {
+      if (dansUnGroupe) return null;
+      throw new RoutineRefusedError(NO_CHANNEL_AT_ALL);
+    }
+    if (dansUnGroupe)
+      throw new RoutineRefusedError(
+        `You have more than one conversation with me, and a routine or a goal never posts into a group. It can post in ${listThem(
+          candidates,
+          null,
+        )}. Ask whether to post there, naming it by its title, and pass its id as channelId.`,
+      );
     if (candidates.length > 1) {
       // Listed, because this refusal goes back to the model: a list of titles is a question it can
       // put to the person, and "be more specific" is not.
@@ -609,7 +637,7 @@ export function createRoutineStore(
         )}. Ask which one it should post in, offering each by its title, and pass the id of the one they choose as channelId.`,
       );
     }
-    return { channelId: only.id, horsDuGroupe: false };
+    return only.id;
   }
 
   /**
@@ -859,13 +887,14 @@ export function createRoutineStore(
             )
           )?.id ?? null;
       if (patch.channelId !== undefined) {
-        const choisie = await resolveChannel(
-          ownerUserId,
-          existing.agentId,
-          { channelId: patch.channelId },
-          transaction,
-        );
-        values.channelId = choisie.channelId;
+        values.channelId =
+          (await resolveChannel(
+            ownerUserId,
+            existing.agentId,
+            { channelId: patch.channelId },
+            transaction,
+            REFUS_AU_CHANGEMENT,
+          )) ?? undefined;
       }
       if (patch.enabled !== undefined) values.enabled = patch.enabled;
 
@@ -914,8 +943,16 @@ export function createRoutineStore(
   return {
     update,
 
-    conversationFor: (ownerUserId, agentId, wanted) =>
-      resolveChannel(ownerUserId, agentId, wanted),
+    async conversationFor(ownerUserId, agentId, { nom, ...wanted }) {
+      const channelId = await resolveChannel(ownerUserId, agentId, wanted);
+      if (channelId) return { channelId, horsDuGroupe: false };
+      if (!options.ouvrir) throw new RoutineGroupError();
+      const ouvrir = await options.ouvrir(ownerUserId, agentId);
+      const neuve = await database.transaction((transaction) =>
+        ouvrir(transaction, { nom }),
+      );
+      return { channelId: neuve.id, horsDuGroupe: true };
+    },
 
     async linkGoal(ownerUserId, agentId, routineId, goalId) {
       const linked = await database
@@ -947,11 +984,14 @@ export function createRoutineStore(
         validTitle(input.title) ?? (goal ? titleFromGoal(goal.title) : null);
       const timezone = input.timezone ?? "UTC";
       const nextRunAt = nextRunFor(input.cron, timezone, new Date());
-      const { channelId, horsDuGroupe } = await resolveChannel(
-        input.ownerUserId,
-        input.agentId,
-        { channelId: input.channelId, threadId: input.threadId },
-      );
+      const choisie = await resolveChannel(input.ownerUserId, input.agentId, {
+        channelId: input.channelId,
+        threadId: input.threadId,
+      });
+      if (!choisie && !options.ouvrir) throw new RoutineGroupError();
+      const ouvrir = choisie
+        ? undefined
+        : await options.ouvrir?.(input.ownerUserId, input.agentId);
 
       // Counted and inserted under the owner's cap lock, so two creates racing at 19 cannot both
       // count 19 and hand the person 21: the second waits, counts 20, and gets the refusal.
@@ -964,6 +1004,10 @@ export function createRoutineStore(
           ) {
             throw new RoutineRefusedError(TOO_MANY_ENABLED);
           }
+          const channelId =
+            choisie ??
+            (await ouvrir?.(transaction, { nom: title ?? instruction }))?.id;
+          if (!channelId) throw new RoutineGroupError();
           const inserted = await transaction
             .insert(routines)
             .values({
@@ -987,7 +1031,7 @@ export function createRoutineStore(
       // An insert that returned nothing is not a missing routine, it is a broken database: loud
       // rather than folded into the not-found sentence a caller is meant to be able to trust.
       if (!row) throw new Error("inserting a routine returned no row");
-      return { ...toRoutine(row), ...(horsDuGroupe ? { horsDuGroupe } : {}) };
+      return { ...toRoutine(row), ...(choisie ? {} : { horsDuGroupe: true }) };
     },
 
     async listFor(ownerUserId) {
@@ -1279,22 +1323,51 @@ export function createRoutineStore(
       return row ?? null;
     },
 
-    async deplacer(ownerUserId, id, from, to, inscrire) {
+    async deplacer({ ownerUserId, agentId, id, from, runId }, inscrire) {
+      if (!options.ouvrir) throw new RoutineGroupError();
+      const ouvrir = await options.ouvrir(ownerUserId, agentId);
       return await database.transaction(async (transaction) => {
-        const moved = await transaction
-          .update(routines)
-          .set({ channelId: to, updatedAt: new Date() })
+        const [routine] = await transaction
+          .select()
+          .from(routines)
           .where(
             and(
               eq(routines.id, id),
               eq(routines.ownerUserId, ownerUserId),
+              eq(routines.agentId, agentId),
               eq(routines.channelId, from),
+              eq(routines.enabled, true),
             ),
           )
-          .returning({ id: routines.id });
-        if (!moved[0]) return false;
-        await inscrire?.(transaction, moved[0]);
-        return true;
+          .for("update");
+        if (!routine) return "changee";
+        const [attend] = await transaction
+          .select({ id: routineRuns.id })
+          .from(routineRuns)
+          .where(
+            and(
+              eq(routineRuns.routineId, id),
+              eq(routineRuns.status, "waiting"),
+            ),
+          )
+          .limit(1);
+        if (attend) {
+          await transaction
+            .update(routineRuns)
+            .set({ error: RESTE_DANS_LE_GROUPE.routine })
+            .where(and(eq(routineRuns.id, runId), isNull(routineRuns.status)));
+          return "reste";
+        }
+        const neuve = await ouvrir(transaction, {
+          nom: routine.title ?? routine.instruction,
+          deplace: { quoi: "routine", id },
+        });
+        await transaction
+          .update(routines)
+          .set({ channelId: neuve.id, updatedAt: new Date() })
+          .where(eq(routines.id, id));
+        await inscrire?.(transaction, { id, to: neuve.id });
+        return neuve;
       });
     },
 

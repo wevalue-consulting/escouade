@@ -26,14 +26,11 @@ import { and, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import type { Database } from "../db/client";
 import {
   agentPreferences,
-  approvalConversationGrants,
   botTasks,
   channelAgents,
   channelMemberships,
   channels,
-  channelThreads,
 } from "../db/schema";
-import { A_PLUSIEURS } from "./apercu";
 
 /** Une connexion ou une transaction : `direct()` lit le sujet en cours sous son verrou. */
 type Connection = Pick<
@@ -50,16 +47,6 @@ type Connection = Pick<
  */
 const IS_SUBJECT = sql`(select count(*) from ${channelAgents} where ${channelAgents.channelId} = ${channels.id}) = 1
   and not exists (select 1 from ${botTasks} where ${botTasks.channelId} = ${channels.id})`;
-
-/**
- * Escouade (#1861) : une conversation où le serveur peut ranger une tâche programmée ou un objectif
- * qui quitte un groupe. La personne est seule à la lire, et n'y a aucun accord « Pour cette
- * conversation » en vigueur : cet accord vaut pour tout ce qui tourne dans le fil, et la tâche agirait
- * sans la carte que la personne attend.
- */
-const accueilleLeTravail = (userId: string) => sql`not ${A_PLUSIEURS}
-  and not exists (select 1 from ${approvalConversationGrants} inner join ${channelThreads} on ${channelThreads.threadId} = ${approvalConversationGrants.threadId}
-    where ${channelThreads.channelId} = ${channels.id} and ${approvalConversationGrants.ownerUserId} = ${userId} and ${approvalConversationGrants.revokedAt} is null)`;
 
 /** La récence d'une conversation, comme la barre de gauche la lit (`ROSTER_ORDER`, sans l'épingle). */
 const RECENCY = sql`coalesce(${channels.lastMessageAt}, ${channels.createdAt})`;
@@ -79,13 +66,9 @@ export async function currentSubject(
   connection: Connection,
   userId: string,
   agentId: string,
-  /** Escouade (#1861) : pour ce qui quitte un groupe ({@link accueilleLeTravail}). */
-  horsDuGroupe = false,
 ): Promise<string | null> {
   return (
-    (await currentSubjects(connection, userId, agentId, horsDuGroupe)).get(
-      agentId,
-    ) ?? null
+    (await currentSubjects(connection, userId, agentId)).get(agentId) ?? null
   );
 }
 
@@ -99,7 +82,6 @@ export async function currentSubjects(
   connection: Connection,
   userId: string,
   agentId?: string,
-  horsDuGroupe = false,
 ): Promise<Map<string, string>> {
   const pointer = sql`(select ${agentPreferences.currentChannelId} from ${agentPreferences} where ${agentPreferences.userId} = ${userId} and ${agentPreferences.agentId} = ${channelAgents.agentId})`;
   const found = await connection
@@ -122,13 +104,7 @@ export async function currentSubjects(
         agentId === undefined ? undefined : eq(channelAgents.agentId, agentId),
       ),
     )
-    .where(
-      and(
-        isNull(channels.deletedAt),
-        IS_SUBJECT,
-        horsDuGroupe ? accueilleLeTravail(userId) : undefined,
-      ),
-    )
+    .where(and(isNull(channels.deletedAt), IS_SUBJECT))
     // Par collègue IA, le pointeur d'abord, s'il désigne l'une de ces lignes ; sinon la plus récente.
     .orderBy(
       channelAgents.agentId,

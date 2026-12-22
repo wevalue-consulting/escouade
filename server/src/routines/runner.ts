@@ -30,7 +30,10 @@ import { inscrireLArret, routineArreteeParce } from "../agents/tour-arrete";
 import type { AuditStore } from "../audit";
 import { TourRefuseParLeBudget } from "../consommation/budget";
 import type { AgentActor } from "../agents/profile-types";
-import { avisHorsDuGroupe } from "../channels/hors-du-groupe";
+import {
+  direDOuIlVient,
+  PAS_DE_CONVERSATION,
+} from "../channels/hors-du-groupe";
 import type { ChannelStore } from "../channels/routes";
 import {
   ECART_ILLISIBLE,
@@ -81,14 +84,6 @@ export function createRoutineRunner(options: {
    * (`people/ecart.ts`). Exigé, pour que le câblage ne puisse pas l'oublier.
    */
   ecart: EcartDeLaPersonne;
-  /**
-   * Escouade (#1861) : la conversation que la personne est seule à avoir avec ce collègue IA, créée
-   * s'il n'y en a pas, avec ses droits à elle. Absente, une tâche qui vise un groupe est sautée.
-   */
-  directe?: (
-    ownerUserId: string,
-    agentId: string,
-  ) => Promise<{ id: string; threadId: string }>;
   /** Escouade (#1861) : écrit une ligne dans un fil, sans tour (`recordDeadlineLine`). */
   ecrireDansLeFil?: (line: DeadlineLine) => Promise<void>;
 }): RoutineRunner {
@@ -216,38 +211,39 @@ export function createRoutineRunner(options: {
       return;
     }
     /*
-     * Escouade (#1861) : JAMAIS DANS UN GROUPE (`channels/hors-du-groupe.ts`), jugé ici parce qu'une
-     * conversation directe devient un groupe quand une personne y arrive. La tâche est déplacée avant
-     * le tour : la barre lit sa conversation pour dire que le collègue IA y travaille. Le déplacement
-     * n'a lieu qu'une fois, donc son avis aussi. Sans conversation directe, rien ne part.
+     * Escouade (#1861) : JAMAIS DANS UN GROUPE (`channels/hors-du-groupe.ts`). La tâche est déplacée
+     * avant le tour : la barre lit sa conversation pour dire que le collègue IA y travaille. Sans
+     * conversation où publier, rien ne part.
      */
-    let dire: (dernier?: boolean) => Promise<void> = async () => {};
     if (context.partagee) {
+      let issue: Awaited<ReturnType<RoutineStore["deplacer"]>>;
       try {
-        if (!options.directe) throw new Error("no direct conversation here");
-        channel = await options.directe(ownerUserId, agentId);
-        if (
-          await routineStore.deplacer(
-            ownerUserId,
-            routineId,
-            channelId,
-            channel.id,
-          )
-        )
-          dire = avisHorsDuGroupe(
-            "routine",
-            { id: routineId, ownerUserId, agentId, threadId: channel.threadId },
-            options.ecrireDansLeFil,
-            say,
-          );
+        issue = await routineStore.deplacer({
+          ownerUserId,
+          agentId,
+          id: routineId,
+          from: channelId,
+          runId: routineRunId,
+        });
       } catch (error) {
+        console.error(
+          JSON.stringify({
+            type: "routine-conversation-unavailable",
+            routineId,
+            routineRunId,
+            reason: reasonWithoutStatement(error),
+          }),
+        );
         await routineStore.finishRun(
           routineRunId,
           "skipped",
-          `a routine never posts into a group, and its direct conversation could not be opened: ${shorten(reasonWithoutStatement(error))}`,
+          PAS_DE_CONVERSATION.routine,
         );
         return;
       }
+      // Déplacée, changée, mise en pause ou supprimée entre-temps : tout ce qui précède est à relire.
+      if (issue === "changee") return runOnce(routineRunId);
+      if (issue !== "reste") channel = issue;
     }
     const { threadId } = channel;
     /*
@@ -258,11 +254,21 @@ export function createRoutineRunner(options: {
      */
     // Escouade (#427) : sous le nom de ce passage, pour que la file des messages sache lequel finit.
     const turn = `routine:${routineRunId}`;
-    await dire();
+    const { id: publieDans } = channel;
     await channelStore.signalBusy(threadId, true, turn).catch(() => {});
     try {
       await fire(threadId);
-      await dire(true);
+      await direDOuIlVient(
+        "routine",
+        {
+          id: routineId,
+          ownerUserId,
+          agentId,
+          channelId: publieDans,
+          threadId,
+        },
+        options.ecrireDansLeFil,
+      );
     } finally {
       await channelStore.signalBusy(threadId, false, turn).catch(() => {});
     }

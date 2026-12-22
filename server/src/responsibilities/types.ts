@@ -1,6 +1,6 @@
 import type { HeadlessWaiting } from "@openbot/toolkit/headless-tools";
 import { z } from "zod";
-import { refusDuGroupe } from "../channels/hors-du-groupe";
+import { REFUS_DU_GROUPE } from "../channels/hors-du-groupe";
 import type { Inscription } from "../trace-obligatoire";
 
 export const responsibilitySources = [
@@ -103,7 +103,7 @@ export class ResponsibilityRefusedError extends Error {
 /** Escouade (#1861) : la conversation choisie est un groupe, où un objectif ne publie jamais. */
 export class ResponsibilityGroupError extends ResponsibilityRefusedError {
   constructor() {
-    super(refusDuGroupe("goal"));
+    super(REFUS_DU_GROUPE);
     this.name = "ResponsibilityGroupError";
   }
 }
@@ -239,8 +239,6 @@ export type ResponsibilityRunContext = {
   continuation: ResponsibilityContinuation | null;
   /** Why this goal runs again, or null when this run may complete it. Absent is null. */
   repeats?: GoalRepeats | null;
-  /** Escouade (#1861) : ce passage vient de quitter un groupe, et le dit dans son nouveau fil. */
-  horsDuGroupe?: boolean;
 };
 export type ResponsibilityRunOutcome =
   | { status: "succeeded"; replyText: string }

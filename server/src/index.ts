@@ -165,6 +165,7 @@ import {
   purgeSettledGroupTurns,
 } from "./channels/group";
 import { initializeGroupServices } from "./channels/group-service";
+import { createOuvertureHorsDuGroupe } from "./channels/hors-du-groupe";
 import { createModelChoices } from "./channels/model-choice";
 import { installPdfOcr } from "./channels/pdf-attachments";
 import { createReactions } from "./channels/reactions";
@@ -1501,13 +1502,10 @@ if (composio) {
 }
 
 /*
- * Escouade (#1861) : où publient une tâche programmée et un objectif demandés dans un groupe, ou dont
- * la conversation en est devenue un (`channels/hors-du-groupe.ts`).
+ * Escouade (#1861) : la conversation d'une tâche programmée ou d'un objectif demandé dans un groupe, ou
+ * qui en visait un (`channels/hors-du-groupe.ts`).
  */
-const conversationDirecte = async (ownerUserId: string, agentId: string) =>
-  channelStore.direct(await actorFor(ownerUserId), agentId, {
-    horsDuGroupe: true,
-  });
+const ouvrirHorsDuGroupe = createOuvertureHorsDuGroupe(channelStore, actorFor);
 
 /**
  * Routines, and the one moment its tools are told what to act on.
@@ -1520,8 +1518,7 @@ const conversationDirecte = async (ownerUserId: string, agentId: string) =>
  * silent outage for this one.
  */
 const routineStore = createRoutineStore(database, {
-  directe: async (ownerUserId, agentId) =>
-    (await conversationDirecte(ownerUserId, agentId)).id,
+  ouvrir: ouvrirHorsDuGroupe,
 });
 useRoutineTools(routineStore);
 // Routines is on from the start in every edition, for every Bot. See personal-defaults.ts.
@@ -1582,7 +1579,7 @@ const responsibilityStore = createResponsibilityStore(database, {
   },
   // Escouade (#663) : le run d'un objectif d'une personne écartée est sauté, sans tour.
   ecart: ecartDeLaPersonne,
-  directe: conversationDirecte,
+  ouvrir: ouvrirHorsDuGroupe,
 });
 const responsibilityBindings = createResponsibilityBindingStore(database, {
   store: credentialStore,
@@ -2444,7 +2441,6 @@ const routineRunner = createRoutineRunner({
   auditStore: bootAuditStore,
   // Escouade (#645) : le passage d'une personne écartée est sauté, sans tour.
   ecart: ecartDeLaPersonne,
-  directe: conversationDirecte,
   ecrireDansLeFil: (line) => durableRunner.recordDeadlineLine(line),
   runTurn: createTurnRunner({
     prepareRunInput: prepareProductRunInput,

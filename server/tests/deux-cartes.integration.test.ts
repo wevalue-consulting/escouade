@@ -53,6 +53,7 @@ import {
   createGroupConversations,
   createGroupStore,
 } from "../src/channels/group";
+import { createOuvertureHorsDuGroupe } from "../src/channels/hors-du-groupe";
 import { createChannelStore } from "../src/channels/routes";
 import { createRunSources } from "../src/channels/run-source";
 import { createThreadIdentity } from "../src/channels/thread-identity";
@@ -3053,6 +3054,7 @@ describe("une tâche ou un objectif déplacé hors d'un groupe", () => {
     await database.delete(mcpServers).where(eq(mcpServers.id, CARNET));
   });
 
+  const ouvrir = createOuvertureHorsDuGroupe(channelStore, actorFor);
   const suivi = createResponsibilityStore(database, {
     resolveTarget: async (ownerUserId, agentId, channelId) => {
       const canal = await channelStore.get(
@@ -3064,10 +3066,7 @@ describe("une tâche ou un objectif déplacé hors d'un groupe", () => {
         : null;
     },
     ecart: async () => null,
-    directe: async (ownerUserId, agentId) =>
-      channelStore.direct(await actorFor(ownerUserId), agentId, {
-        horsDuGroupe: true,
-      }),
+    ouvrir,
   });
   const moteur = createServerResponsibilityEngine({
     database,
@@ -3125,8 +3124,8 @@ describe("une tâche ou un objectif déplacé hors d'un groupe", () => {
     return s;
   }
   type Situation = Awaited<ReturnType<typeof devenueUnGroupe>>;
-  const directe = (s: Situation) =>
-    channelStore.direct(s.owner, s.botId, { horsDuGroupe: true });
+  /** Une conversation que la personne est seule à avoir avec ce collègue IA. */
+  const seuleAvec = (s: Situation) => channelStore.create(s.owner, [s.botId]);
 
   /** Chacun rend de quoi lancer son premier passage, le finir, et relire son état. */
   const travaux = {
@@ -3141,7 +3140,7 @@ describe("une tâche ou un objectif déplacé hors d'un groupe", () => {
         cron: "0 9 * * 1",
         nextRunAt: new Date(Date.now() + 86_400_000),
       });
-      const magasin = createRoutineStore(database);
+      const magasin = createRoutineStore(database, { ouvrir });
       const { runId } = await magasin.insertRun(id);
       await createRoutineRunner({
         routineStore: magasin,
@@ -3149,13 +3148,16 @@ describe("une tâche ou un objectif déplacé hors d'un groupe", () => {
         runTurn,
         auditStore,
         ecart: async () => null,
-        directe: async (ownerUserId, agentId) =>
-          channelStore.direct(await actorFor(ownerUserId), agentId, {
-            horsDuGroupe: true,
-          }),
         ecrireDansLeFil: (line) => runner.recordDeadlineLine(line),
       }).run(runId);
       return {
+        conversation: async () => {
+          const [visee] = await database
+            .select({ channelId: routines.channelId })
+            .from(routines)
+            .where(eq(routines.id, id));
+          return await channelStore.get(s.owner, visee?.channelId ?? "");
+        },
         finir: () => toutReprendre(),
         statut: async () =>
           (
@@ -3172,7 +3174,7 @@ describe("une tâche ou un objectif déplacé hors d'un groupe", () => {
         await database
           .delete(workItems)
           .where(inArray(sql`${workItems.payload}->>'runId'`, objectifsLances));
-      const seule = await directe(s);
+      const seule = await seuleAvec(s);
       const { id } = await suivi.create(s.owner.id, {
         agentId: s.botId,
         channelId: seule.id,
@@ -3198,6 +3200,11 @@ describe("une tâche ou un objectif déplacé hors d'un groupe", () => {
       await moteur.dispatch({ owner: `deux-cartes-${suite}`, limit: 50 });
       const tick = serveur("objectif-deplace", { responsibilityStore: suivi });
       return {
+        conversation: async () =>
+          channelStore.get(
+            s.owner,
+            (await suivi.get(s.owner.id, id)).channelId,
+          ),
         finir: async () => {
           await toutReprendre(tick);
           await moteur.dispatch({ owner: `deux-cartes-${suite}`, limit: 50 });
@@ -3219,7 +3226,10 @@ describe("une tâche ou un objectif déplacé hors d'un groupe", () => {
       const s = await devenueUnGroupe();
       const travail = await lancer(s);
       expect(await travail.statut()).toBe("waiting");
-      const { threadId } = await directe(s);
+      const own = await travail.conversation();
+      if (!own) throw new Error("La conversation n'est pas la sienne.");
+      expect(own.id).not.toBe(s.own.id);
+      const { threadId } = own;
       const [carte] = await demandes(s.owner.id);
       if (!carte) throw new Error("Aucune carte.");
       expect(carte.action.continuation?.threadId).toBe(threadId);
@@ -3262,7 +3272,7 @@ describe("une tâche ou un objectif déplacé hors d'un groupe", () => {
       ]);
       // La personne écrit ensuite dans ce fil : l'histoire se relit telle quelle.
       script = () => ({ content: "Bonjour." });
-      await ecrire({ ...s, own: await directe(s) }, "Merci.");
+      await ecrire({ ...s, own }, "Merci.");
       const suite2 = requetes[2]?.messages ?? [];
       const encore = suite2.findIndex(
         (message) => (message as { tool_calls?: unknown[] }).tool_calls?.length,
@@ -3294,10 +3304,10 @@ describe("une tâche ou un objectif déplacé hors d'un groupe", () => {
   }
 
   test.each(Object.entries(travaux))(
-    "%s : ce que la personne a permis dans sa conversation directe ne vaut pas pour ce qui y arrive d'un groupe",
+    "%s : ce que la personne a permis dans une autre conversation ne vaut pas pour ce qui quitte un groupe",
     async (_nom, lancer) => {
       const s = await devenueUnGroupe();
-      const parlee = await directe(s);
+      const parlee = await seuleAvec(s);
       const refermer = await rouvrir("deleting");
       try {
         await demander({ ...s, own: parlee }, "Pose la note.");
@@ -3316,11 +3326,16 @@ describe("une tâche ou un objectif déplacé hors d'un groupe", () => {
         const travail = await lancer(s);
         expect(await travail.statut()).toBe("waiting");
         expect(notes).toHaveLength(2);
+        // Rien de cette conversation n'entre non plus dans le tour.
+        expect(JSON.stringify(requetes.at(-1)?.messages)).not.toContain(
+          "Encore.",
+        );
         const cartes = await demandes(s.owner.id);
         expect(cartes).toHaveLength(2);
         expect(cartes[1]).toMatchObject({ status: "pending" });
         expect(cartes[1]?.action.threadId).not.toBe(parlee.threadId);
-        expect(cartes[1]?.action.threadId).toBe((await directe(s)).threadId);
+        const own = await travail.conversation();
+        expect(cartes[1]?.action.threadId).toBe(own?.threadId ?? "aucun");
       } finally {
         await refermer();
       }

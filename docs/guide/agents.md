@@ -4512,17 +4512,17 @@ demander dans une conversation, par exemple « chaque jour ouvré à 9 h, envoie
 
 **Jamais dans un groupe** (#1861). Une tâche programmée publie dans une conversation entre vous et un
 seul collègue IA. **Publie dans** ne propose donc pas vos groupes. Si vous demandez la tâche à un
-collègue IA dans un groupe, elle publie dans votre conversation directe avec lui, et il vous le dit.
-Si la conversation devient un groupe plus tard, parce qu'une personne y arrive, la tâche passe
-d'elle-même dans votre conversation directe à l'exécution suivante. Il en va de même d'une tâche créée
-pour un groupe avant cette règle. Un message vous le dit une fois, là où elle publie désormais. Un
-objectif suit la même règle ; si l'une de ses exécutions attend votre réponse, il ne quitte le groupe
-qu'après elle.
+collègue IA dans un groupe, elle a sa propre conversation, et il vous le dit. Une tâche créée pour un
+groupe avant cette règle reçoit la sienne à l'exécution suivante, et un message vous le dit une fois.
+Un objectif suit la même règle.
 
-Une tâche ou un objectif qui quitte un groupe n'arrive jamais dans une conversation où vous avez répondu
-**Pour cette conversation** à une demande : il en prend une autre, ou en ouvre une neuve, et la garde
-pour la suite. Si vous répondez ensuite **Pour cette conversation** dans celle-là, votre accord vaut
-aussi pour la tâche qui y publie.
+Cette conversation est toujours neuve, et porte le nom de la tâche ou de l'objectif : ce que vous avez
+autorisé dans une autre conversation n'y vaut pas. Si vous y répondez ensuite **Pour cette
+conversation**, votre accord vaut aussi pour la tâche qui y publie.
+
+Si une exécution attend votre réponse, la tâche ou l'objectif reste dans le groupe, qui n'affiche pas ses
+réponses. Son historique vous le dit : répondez à la demande, et l'exécution suivante publiera dans une
+conversation à vous.
 
 L'heure est celle du fuseau horaire de la tâche : celui de votre navigateur quand vous la créez sur
 la page, le vôtre quand vous la demandez dans une conversation. Une tâche « chaque jour à 8 h » à
