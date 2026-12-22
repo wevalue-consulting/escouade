@@ -13,7 +13,8 @@ import { stylesheet } from "./compile-app-styles";
  * - Une adresse ou un identifiant sans espace n'élargit ni la conversation, ni sa colonne au-delà du cadre.
  * - La dernière colonne et la dernière ligne s'atteignent en faisant défiler le tableau, au clavier et à la
  *   molette, et une ombre dit qu'il y a une suite.
- * - Un clic dans une case ne prend pas le focus : Échap ferme encore le plein écran.
+ * - Un clic dans une case ne prend pas le focus, et le reprend au tableau atteint avec Tab (#1826) : Échap
+ *   ferme encore le plein écran.
  * - La mention d'un lien (#1787) tient dans sa cellule, et le nom d'un document lié s'y lit en entier.
  * - L'export CSV garde le texte du modèle.
  *
@@ -626,6 +627,90 @@ describe.skipIf(!asked)("les tableaux d'une réponse", () => {
         await dialogue.locator("td").nth(1).click();
         await page.keyboard.press("Escape");
         await dialogue.waitFor({ state: "detached", timeout: 4000 });
+      } finally {
+        await page.close();
+      }
+    }
+  }, 60_000);
+
+  /** Ce qui fait du cadre qui défile une zone nommée, dans l'ordre de tabulation. */
+  const arret = (cadre: Locator) =>
+    cadre.evaluate((element) => ({
+      tabindex: element.getAttribute("tabindex"),
+      role: element.getAttribute("role"),
+      nom: element.getAttribute("aria-label"),
+    }));
+  const ARRET_DU_LONG = {
+    tabindex: "0",
+    role: "region",
+    nom: "Tableau « Numéro, Décision », faites défiler pour voir la suite",
+  };
+  const aLeFocus = (cible: Locator) =>
+    cible.evaluate((element) => element === document.activeElement);
+  /** Le clic efface l'arrêt le temps du geste : on attend qu'il revienne. */
+  const arretRevenu = (cadre: Locator) =>
+    cadre.and(cadre.page().locator('[tabindex="0"]')).waitFor({
+      timeout: 5000,
+    });
+
+  test("un clic reprend le focus au tableau atteint au clavier, qui reste un arrêt de tabulation (#1826)", async () => {
+    const page = await ouvrir("sujet", "bureau");
+    try {
+      const cadre = cadreDe(page, LONG);
+      await cadre
+        .locator("xpath=..")
+        .getByTitle("Afficher en plein écran")
+        .focus();
+      await page.keyboard.press("Tab");
+      expect(await aLeFocus(cadre)).toBe(true);
+      await cadre.locator("td:visible").nth(1).click();
+      expect(await aLeFocus(cadre)).toBe(false);
+      await arretRevenu(cadre);
+      expect(await arret(cadre)).toEqual(ARRET_DU_LONG);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test("en plein écran, Échap ferme un tableau atteint avec Tab puis cliqué (#1826)", async () => {
+    for (const ecran of ["bureau", "telephone"] as const) {
+      const page = await ouvrir("sujet", ecran);
+      try {
+        // Le plein écran s'ouvre au clavier, et Tab y mène jusqu'au tableau.
+        await cadreDe(page, LONG)
+          .locator("xpath=..")
+          .getByTitle("Afficher en plein écran")
+          .focus();
+        await page.keyboard.press("Enter");
+        const dialogue = page.getByRole("dialog", {
+          name: "Afficher en plein écran",
+        });
+        await dialogue.waitFor({ timeout: 4000 });
+        await style(page);
+        const cadre = dialogue.locator("table").locator("xpath=..");
+        for (let fois = 0; fois < 20 && !(await aLeFocus(cadre)); fois += 1)
+          await page.keyboard.press("Tab");
+        expect(await aLeFocus(cadre)).toBe(true);
+        expect(await arret(cadre)).toEqual(ARRET_DU_LONG);
+        await page.keyboard.press("ArrowDown");
+        await page.waitForFunction(
+          () =>
+            (document.querySelector('[role="dialog"] table')?.parentElement
+              ?.scrollTop ?? 0) > 0,
+          undefined,
+          { timeout: 5000 },
+        );
+
+        // La huitième ligne est en vue, avant comme après le défilement.
+        await cadre.locator("td").nth(15).click();
+        await arretRevenu(cadre);
+        expect(await arret(cadre)).toEqual(ARRET_DU_LONG);
+        await page.keyboard.press("Escape");
+        await dialogue.waitFor({ state: "detached", timeout: 4000 });
+        // Le focus revient à la page, comme après un plein écran ouvert et cliqué à la souris.
+        expect(
+          await page.evaluate(() => document.activeElement === document.body),
+        ).toBe(true);
       } finally {
         await page.close();
       }

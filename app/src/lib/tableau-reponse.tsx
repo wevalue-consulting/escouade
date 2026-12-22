@@ -50,7 +50,8 @@ function nomDuTableau(tableau: HTMLTableElement): string {
  *
  * UN CLIC N'Y MET PAS LE FOCUS, pas plus que dans un cadre que Chrome rend focalisable lui-même. Sinon,
  * après un clic dans une case, Échap ne fermait plus le plein écran (Streamdown arrête les frappes parties
- * de l'intérieur) et les chiffres ne choisissaient plus dans une carte de décision (`decision-card.tsx`).
+ * de l'intérieur) et les chiffres ne choisissaient plus dans une carte de décision (`decision-card.tsx`). De
+ * même quand Tab l'y avait mis (#1826) : le clic le lui reprend.
  */
 export function EnTeteDeTableau({
   node: _node,
@@ -78,7 +79,8 @@ export function EnTeteDeTableau({
     mesurer();
     // Le navigateur donne le focus juste après `mousedown` : l'arrêt s'efface le temps de ce clic.
     const auClic = () => {
-      if (document.activeElement === cadre) return;
+      // Atteint au clavier, le cadre a déjà le focus : le clic le lui reprend (#1826).
+      if (document.activeElement === cadre) cadre.blur();
       cadre.removeAttribute("tabindex");
       setTimeout(mesurer);
     };
