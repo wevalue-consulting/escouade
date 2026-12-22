@@ -125,6 +125,8 @@ const DEPOT = "https://github.com/wevalue-consulting/escouade";
 const INVENTAIRE = `${DEPOT}/issues/1063#issuecomment-7711531547`;
 const COMPTE_RENDU_GLM = `${DEPOT}/issues/1292#issuecomment-7707300370`;
 const COMPTE_RENDU_DEUX_MODELES = `${DEPOT}/issues/1292#issuecomment-7705865907`;
+/** La demande actuelle du bouton, les 21 et 22 décembre 2026, et toutes les mesures réunies (#1825). */
+const COMPTE_RENDU_GLM_ACTUEL = `${DEPOT}/issues/1825#issuecomment-7934032606`;
 const COMPTE_RENDU_LARGE = `${DEPOT}/issues/1816#issuecomment-7928511769`;
 const BUDGET_SMALL = `${DEPOT}/issues/1045#issuecomment-7644725074`;
 
@@ -152,8 +154,8 @@ export const MODELES_VERIFIES: readonly ModeleVerifie[] = [
     ids: ["zai-glm-5-4"],
     nom: "GLM-5.4",
     usage: {
-      fr: "Essayé sur un premier compte rendu de réunion, sur un classeur joint, et pour ajouter un rendez-vous à l'agenda après validation. Peut mettre plusieurs minutes à répondre.",
-      en: "Tried on a first draft of meeting minutes, on an attached spreadsheet, and to add an appointment to the calendar after approval. Can take several minutes to answer.",
+      fr: "Essayé sur un premier compte rendu de réunion : environ un brouillon sur quatre était à corriger, souvent sur qui peut le recevoir. Essayé aussi sur un classeur joint, et pour ajouter un rendez-vous à l'agenda après validation. Peut mettre plusieurs minutes à répondre.",
+      en: "Tried on a first draft of meeting minutes: about one draft in four needed fixing, often about who may receive it. Also tried on an attached spreadsheet, and to add an appointment to the calendar after approval. Can take several minutes to answer.",
     },
     verifications: [
       {
@@ -205,12 +207,12 @@ export const MODELES_VERIFIES: readonly ModeleVerifie[] = [
       {
         capacite: "compte-rendu",
         etat: "limite",
-        le: "2026-12-14",
-        version: "021f404a",
-        preuve: COMPTE_RENDU_GLM,
+        le: "2026-12-22",
+        version: "2c2a72a8",
+        preuve: COMPTE_RENDU_GLM_ACTUEL,
         detail: {
-          fr: "15 brouillons justes sur 19 avec la demande du bouton, de 20 à 147 secondes. Deux fausses actions sur 19 : relire avant de diffuser. Le 21 décembre 2026, 3 sur 6, de 52 à 108 secondes (#1816).",
-          en: "15 right drafts out of 19 with the button's request, from 20 to 147 seconds. Two false actions out of 19: review before sharing. On 21 December 2026, 3 out of 6, from 52 to 108 seconds (#1816).",
+          fr: "13 brouillons justes sur 18 avec la demande actuelle du bouton, de 17 à 177 secondes. Les cinq autres demandent si une personne que la réunion n'a pas prévue doit recevoir le compte rendu ou un extrait : vérifier les destinataires avant de diffuser. Toutes mesures réunies depuis le 14 décembre 2026 : 41 sur 53.",
+          en: "13 right drafts out of 18 with the button's current request, from 17 to 177 seconds. The other five ask whether someone the meeting did not plan for should receive the minutes or an extract: check the recipients before sharing. All measurements since 14 December 2026: 41 out of 53.",
         },
       },
       {

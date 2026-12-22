@@ -152,3 +152,35 @@ test("#1816 : Mistral Large 4 est noté sur le premier compte rendu, avec le mê
     "Mistral Large 4 : 9 brouillons justes sur 18",
   );
 });
+
+test("#1825 : GLM-5.4 porte le compte de la demande actuelle, le même dans le registre, le guide et la démonstration", async () => {
+  const glm = modeleVerifie("zai-glm-5-4");
+  const compteRendu = glm?.verifications.find(
+    (verification) => verification.capacite === "compte-rendu",
+  );
+  expect(compteRendu).toMatchObject({ etat: "limite", le: "2026-12-22" });
+  expect(compteRendu?.preuve).toContain("/issues/1825#issuecomment-");
+  // La demande actuelle en tête, toutes mesures réunies ensuite : l'ordre écrit avant les appels.
+  expect(compteRendu?.detail.fr).toStartWith("13 brouillons justes sur 18");
+  expect(compteRendu?.detail.fr).toContain("41 sur 53");
+  expect(compteRendu?.detail.en).toStartWith("13 right drafts out of 18");
+  expect(compteRendu?.detail.en).toContain("41 out of 53");
+  // La ligne du sélecteur dit ce qu'il faut relire : qui peut recevoir le compte rendu.
+  expect(glm?.usage.fr).toContain("un brouillon sur quatre était à corriger");
+  expect(glm?.usage.fr).toContain("qui peut le recevoir");
+  for (const nom of ["modeles", "demonstration"]) {
+    const page = (
+      await Bun.file(new URL(`../docs/guide/${nom}.md`, import.meta.url)).text()
+    ).replace(/\s+/g, " ");
+    expect([nom, page.includes("13 brouillons justes sur 18")]).toEqual([
+      nom,
+      true,
+    ]);
+    expect([nom, page.includes("41 sur 53")]).toEqual([nom, true]);
+    // Le chiffre d'un seul soir ne sert plus à conseiller le modèle.
+    expect([nom, page.includes("15 brouillons justes sur 19")]).toEqual([
+      nom,
+      false,
+    ]);
+  }
+});

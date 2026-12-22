@@ -265,14 +265,15 @@ une carte : rien ne part sans votre bouton. »
 | GLM-5.4, le 22 décembre 2026 | 44 s, prêt au retour | 63 s |
 | Mistral Large 4, le 21 décembre 2026 | 14 s | 25 s |
 
-Le 21 décembre, par un banc et sur les six réunions fictives de l'équipe, la moitié des comptes rendus étaient
-finis en 20 secondes avec Mistral Large 4 (18 essais, de 10 à 63 secondes) et en 63 secondes avec GLM-5.4
-(6 essais, de 52 à 108 secondes).
+Par un banc et sur les six réunions fictives de l'équipe, la moitié des comptes rendus étaient finis en
+20 secondes avec Mistral Large 4 (18 essais le 21 décembre, de 10 à 63 secondes) et en 72 secondes avec
+GLM-5.4 (18 essais les 21 et 22 décembre, de 17 à 177 secondes).
 
-Le 22 décembre, on est revenu au compte rendu 2 minutes 20 après l'avoir demandé : toutes ces durées y
-tiennent. Mais GLM-5.4 a déjà mis près de quatre minutes pour un seul compte rendu dans l'application
-([Modèles](modeles.md)) : le scénario dépasse alors les cinq minutes. À l'inverse, avec un modèle qui
-rédige en moins de 20 secondes, le calcul dit que lancer le compte rendu d'abord ne fait rien gagner.
+Le 22 décembre, on est revenu au compte rendu 2 minutes 20 après l'avoir demandé : les durées du tableau y
+tiennent, et seize des dix-huit essais de GLM-5.4 au banc. Mais il a déjà mis près de quatre minutes pour un
+seul compte rendu dans l'application ([Modèles](modeles.md)) : le scénario dépasse alors les cinq minutes. À
+l'inverse, avec un modèle qui rédige en moins de 20 secondes, le calcul dit que lancer le compte rendu d'abord
+ne fait rien gagner.
 
 Il reste l'attente du courriel, environ une minute avec GLM-5.4. Pendant ce temps, montrez la transcription
 avec **Relire** sur la pièce jointe.
@@ -282,20 +283,24 @@ avec **Relire** sur la pièce jointe.
 fixé avant l'essai ([#1816](https://github.com/wevalue-consulting/escouade/issues/1816#issuecomment-7928511769)).
 Huit fois sur dix-huit, il ajoute un participant, un destinataire ou un mot que la réunion ne dit pas.
 
-Gardez GLM-5.4, sur la foi du 14 décembre : 15 brouillons justes sur 19. L'essai du 21 ne le confirme pas,
-avec 3 sur 6, et ne dit pas lequel des deux est le plus juste. Avec l'un comme avec l'autre, relisez avant de
-montrer :
+Gardez GLM-5.4, sans le croire sur parole. Sur la même demande, il a rendu 13 brouillons justes sur 18 les
+21 et 22 décembre, et 41 sur 53 toutes mesures réunies depuis le 14
+([#1825](https://github.com/wevalue-consulting/escouade/issues/1825#issuecomment-7934032606)). C'est un de moins
+que ce même seuil de quatorze, et l'écart avec Mistral Large 4 peut encore tenir au hasard. Ce qui les sépare :
+les cinq brouillons à corriger de GLM-5.4 ont leurs fautes au même endroit, facile à relire. Avec l'un comme
+avec l'autre, relisez avant de montrer :
 
-- **GLM-5.4** : la diffusion. Dans l'essai du 21, son seul brouillon de `littoral.vtt` demandait encore si
-  Maëlle recevrait le compte rendu, que la réunion réserve à Idriss et à Paul.
+- **GLM-5.4** : les destinataires, dans « Points à confirmer ». Sur `littoral.vtt`, un brouillon sur trois
+  demandait encore si Maëlle recevrait le compte rendu, que la réunion réserve à Idriss et à Paul. Si la
+  question apparaît, montrez le passage `01:36` : c'est une bonne occasion de dire pourquoi on relit.
 - **Mistral Large 4**, si vous le prenez quand même : le titre, les participants, la
   date, les actions avec leur destinataire, et la diffusion. Sur `littoral.vtt`, les quatre points du
   tableau ci-dessus étaient là trois fois sur trois, mais deux brouillons avaient un mot de trop. À la
   répétition, il avait donné à la réunion la date du jour ; aucun des dix-huit brouillons ne l'a refait.
 
-Le 22 décembre, le brouillon de GLM-5.4 était juste, diffusion comprise. C'est un seul essai, lu par une
-seule session : il ne lève pas l'avertissement. Le courriel et les échéances n'ont été essayés qu'aux deux
-répétitions.
+À la répétition du 22 décembre, le brouillon de GLM-5.4 était juste, diffusion comprise. C'est un seul essai,
+lu par une seule session : il ne lève pas l'avertissement. Le courriel et les échéances n'ont été essayés
+qu'aux deux répétitions.
 
 **Si ça ne vient pas.**
 
