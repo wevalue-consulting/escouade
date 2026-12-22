@@ -66,6 +66,13 @@ describe("ce qui a été écrit depuis l'ouverture de la carte", () => {
     ).toEqual([]);
   });
 
+  test("deux appels rendus en deux messages : le second, déjà dans l'instantané, n'est pas répété", () => {
+    const deux = [personne("u1"), etape("m", "a"), etape("n", "b")];
+    const fil = [...deux, reponse("a", "attente"), personne("u2")];
+    expect(ids(ecritDepuis(reprise(deux, "a"), fil))).toEqual(["u2"]);
+    expect(ecritDepuis(reprise(deux, "a"), fil.slice(0, 4))).toEqual([]);
+  });
+
   test("un identifiant d'appel réemployé : la suite part de l'étape de la carte", () => {
     const fil = [...instantane, personne("u2"), etape("m2", "a"), reponse("a")];
     expect(ids(ecritDepuis(reprise(instantane, "a"), fil))).toEqual([
