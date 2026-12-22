@@ -128,7 +128,7 @@ skills:
 
   - slug: trier-messagerie
     title: Trier la messagerie
-    summary: Trie les courriels reçus par ce qu'ils demandent et rédige des brouillons de réponse, sans rien envoyer.
+    summary: Cherche les courriels reçus dans la messagerie et les range par ce qu'ils demandent, sans rien envoyer.
     instructions: >-
       Cherche les courriels de la période demandée, par défaut les non lus des sept derniers jours,
       et lis-les ensemble, en un seul pas. Range-les en trois groupes : à traiter, à lire, sans

@@ -276,7 +276,22 @@ convient, par son nom, sans faire le travail à moitié. Par exemple, pour Courr
   ouvertes de l'État »).
 - **L'Assistant général consulte au lieu de renvoyer (#1346).** Seul collègue du paquet à avoir des
   droits `bot`, il consulte Courrier, Subventions, Veille, Accueil et Documentation, garde le reste,
-  et ne renvoie que vers Dr Éclosion la création d'un collègue IA ou d'une compétence.
+  et ne renvoie que vers Dr Éclosion la création d'un collègue IA ou d'une compétence. Ses consignes
+  disent seulement de ne pas renvoyer la personne vers ces cinq collègues. Quand les consulter se lit
+  dans la section qu'Escouade ajoute à tout collègue intégré qui a des droits `bot` : quand il manque
+  à la demande un fait ou un document qu'ils peuvent trouver (#1846). Ne redites pas cette règle avec
+  d'autres mots dans les consignes d'un collègue : deux règles qui se croisent font réfléchir le
+  modèle plus longtemps, et la personne attend. Ce que la section ne dit pas s'écrit bien dans les
+  consignes : un avis, un calcul ou une relecture à demander toujours au même collègue, par exemple.
+- **Si votre paquet a repris le rôle de l'Assistant général ou la compétence « Trier la messagerie »
+  (#1846)**, il garde ses anciennes phrases à la mise à jour. Remplacez-les, sans laisser l'ancienne à
+  côté de la nouvelle :
+  - dans votre `agents.yaml`, « Courrier, Subventions, Veille, Accueil et Documentation, tu les
+    consultes au lieu de leur renvoyer la demande, parce que la personne attend de toi une seule
+    réponse. » devient « Ne renvoie pas la personne vers Courrier, Subventions, Veille, Accueil ou
+    Documentation : elle attend de toi une seule réponse. » ;
+  - dans votre `skills.yaml`, le résumé de `trier-messagerie` devient « Cherche les courriels reçus
+    dans la messagerie et les range par ce qu'ils demandent, sans rien envoyer. »
 - **Accueil.** Subventions, Veille et Contrôle interne renvoient vers lui « pour préparer l'arrivée
   d'un nouvel agent ». Faute de place, Courrier et Documentation ne le nomment pas : ils renvoient
   le reste à l'Assistant général, qui le consulte.
@@ -513,6 +528,9 @@ rapporte :
   méthode avec l'outil `load_skill` avant de répondre, puis la suivre, sauf si la demande donne déjà
   la sienne. Les consignes elles-mêmes restent dans la compétence : elles ne comptent pas dans les
   1 000 caractères des consignes du collègue, et ne partent au modèle qu'à la lecture.
+- C'est sur le résumé que le modèle choisit de lire une méthode. Dites-y où elle travaille et quand
+  elle sert, pas tout ce qu'elle produit (#1846) : « rédige des brouillons de réponse » faisait lire
+  le tri de la messagerie pour un seul courriel collé dans la demande.
 - `load_skill` ne rend que le texte d'une compétence que ce collègue tient, précédé d'une ligne qui
   lui dit de la suivre lui-même, avec ses propres outils, sans consulter d'autre collègue : un
   collègue qui a des droits `bot` consulte comme avant hors d'une méthode. Exception (#1505) : une

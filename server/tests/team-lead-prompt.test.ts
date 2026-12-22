@@ -72,7 +72,7 @@ describe("la section consultation", () => {
     );
     // Spec 16, §1 : les trois premières lignes, au mot près ; la méthode ne change pas.
     expect(consignesDuChef(EQUIPE)).toStartWith(
-      "Tu peux consulter ces collègues IA :\n- Subventions (subventions) : Instruit les demandes de subvention.\n- Veille (veille)\n\nQuand une demande touche le domaine de l'un d'eux :\n1. Découpe-la en questions, une par collègue concerné.\n",
+      "Tu peux consulter ces collègues IA :\n- Subventions (subventions) : Instruit les demandes de subvention.\n- Veille (veille)\n\nQuand il manque à la demande un fait ou un document que l'un d'eux peut trouver :\n1. Découpe-la en questions, une par collègue concerné.\n",
     );
     expect(consignesDuChef(EQUIPE)).not.toContain("chef d'équipe");
     expect(consignesDuChef(EQUIPE)).not.toContain("ton équipe");
@@ -82,7 +82,7 @@ describe("la section consultation", () => {
     expect(sectionOf(promptWith([]), "consultation")).toBe(consignesDuChef([]));
     // Escouade (#150) : et que personne n'est consultable, plutôt qu'une liste vide.
     expect(sectionOf(promptWith([]), "consultation")).toStartWith(
-      "Aucun des collègues IA que tu peux consulter n'est disponible pour l'instant.\n\nQuand une demande touche le domaine de l'un d'eux :",
+      "Aucun des collègues IA que tu peux consulter n'est disponible pour l'instant.\n\nQuand il manque à la demande un fait ou un document que l'un d'eux peut trouver :",
     );
   });
 
