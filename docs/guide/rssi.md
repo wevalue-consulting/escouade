@@ -4306,7 +4306,7 @@ pas : le registre protégé, ou une extension à créer ou à retirer. C'est vou
 alors sur ce message (#1830) :
 
 ```
-La connexion marche, mais PostgreSQL refuse au compte de DATABASE_URL, faute de droits (42501), la migration <nom>. Rien n'a été appliqué : la base est restée comme avant ce lancement.
+La connexion marche, mais PostgreSQL refuse au compte de DATABASE_URL, faute de droits (42501), la migration <nom>. Rien n'a été appliqué : la base est restée comme avant ce lancement. Que faire : docs/guide/rssi.md, « Une migration refusée faute de droits ».
 ```
 
 Ne cherchez ni du côté du réseau, ni du certificat. Toutes les migrations d'un lancement tiennent
@@ -4324,7 +4324,10 @@ message ne cite ni compte ni objet de la base ; le journal de PostgreSQL dit leq
    docker compose run --rm -e DATABASE_URL=postgres://openbot:openbot@postgres:5432/openbot migrate
    ```
 
-   Base gérée, avec l'adresse du compte d'administration, tapée sans écho (`bash` ou `zsh`) :
+   Base gérée, avec l'adresse du compte d'administration, tapée sans écho (`bash` ou `zsh`). Si elle
+   porte `sslrootcert`, monter aussi ce fichier dans le conteneur (`-v`,
+   [déploiement](../deployment.md#contenu-de-limage)). S'il n'est pas superutilisateur, ce compte doit
+   être membre du compte de l'application et, si le registre est protégé, de `escouade_registre` :
 
    ```sh
    read -rs DATABASE_URL && export DATABASE_URL
@@ -4351,9 +4354,17 @@ Sur une base déjà en service, si la migration est refusée parce qu'elle crée
 administrateur peut aussi la créer lui-même, puis relancer sous le compte habituel
 ([déploiement](../deployment.md#contenu-de-limage)).
 
-Si le message nomme le journal des migrations (`drizzle.__drizzle_migrations`) et aucune migration,
-il manque au compte de l'application le droit de créer dans la base, qu'une restauration ne reprend
-pas : `GRANT CREATE ON DATABASE <base> TO <compte de l'application>`.
+Si le message nomme le journal des migrations (`drizzle.__drizzle_migrations`) et aucune migration, le
+compte qui les lance n'a pas les droits qu'il lui faut pour tenir ce journal. Trois causes possibles :
+
+- **Il lui manque le droit de créer dans la base**, qu'une restauration ne reprend pas :
+  `GRANT CREATE ON DATABASE <base> TO <compte de l'application>`.
+- **Le schéma `drizzle` ou sa table appartient à un autre compte** : base migrée sous le
+  superutilisateur, ou restaurée sans les propriétaires (`--no-owner`). Faire l'étape 3, avec ce
+  propriétaire dans `escouade.ancien_compte`.
+- **Le refus vient à l'étape 2**, sous un compte d'administration qui n'est pas, ou plus, membre des
+  rôles que cette étape demande. Lui rendre cette appartenance, par les `GRANT` de
+  [Protéger le registre](#protéger-le-registre).
 
 ## Cloisonnement entre services
 
