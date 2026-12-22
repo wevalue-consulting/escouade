@@ -60,6 +60,7 @@ import {
   SERVED_LIKE_LIMIT,
   targetSubject,
 } from "./types";
+import { createTourPartage } from "./un-seul-tour";
 
 const TEAM = "team";
 /** #1692. Ce que rend la boîte (`list`) : les dernières demandes, et les attentes au-delà. */
@@ -141,6 +142,8 @@ export function createApprovalStore(
     return row;
   }
   return {
+    // Escouade (#1845) : une seule reprise par message du modèle.
+    tour: createTourPartage(database),
     async enabled(owner) {
       const [row] = await database
         .select()

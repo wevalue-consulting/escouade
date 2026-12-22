@@ -108,6 +108,10 @@ import {
   type DecisionWaits,
   watchDecisionWaits,
 } from "./approvals/decision-waits";
+import {
+  demandeAvecEtat,
+  type EtatDesAppels,
+} from "./approvals/etat-des-appels";
 import { CADRE_LIGNE_CITEE } from "./approvals/destinataires-ecrits";
 import type { AuditInitiator } from "./audit";
 import { consignesAjoutees } from "./catalogue/consignes";
@@ -3614,6 +3618,8 @@ export function mountCopilotRuntime(
      * so the Bot is under Needs you for them. See approvals/decision-waits.ts.
      */
     decisionWaits?: DecisionWaits;
+    /** Escouade (#1845) : ce que sont devenues les actions à valider (approvals/etat-des-appels.ts). */
+    etatDesAppels?: EtatDesAppels;
     basePath?: string;
     /** Le runner durable : les conversations dans la base du déploiement. */
     runner: PostgresAgentRunner;
@@ -3798,9 +3804,18 @@ export function mountCopilotRuntime(
               )(context)
             : undefined;
           // Last of the rewrites, so nothing after it can drop the mark. See `isAskedRun`.
-          const marked =
+          const asked =
             (await markAskedRun(prepared ?? context.request, context.route)) ??
             prepared;
+          // Escouade (#1845) : une action qui attend sa carte n'arrive jamais « peut-être faite ».
+          const marked =
+            (options.etatDesAppels && context.route.method === "agent/run"
+              ? await demandeAvecEtat(
+                  asked ?? context.request,
+                  identifyActor,
+                  options.etatDesAppels,
+                )
+              : undefined) ?? asked;
           /*
            * #190 : une conversation que la mémoire a évincée est relue en base avant d'être servie.
            * En dernier, au plus près du handler : chaque `await` d'avant laisse à la mémoire le temps

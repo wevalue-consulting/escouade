@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
   ALREADY_WAITING,
+  APPROVED_IN_PROGRESS,
   DECLINED_BY_PERSON,
   HANDLED_BY_PERSON,
   NOT_DONE,
@@ -22,6 +23,7 @@ import { personError } from "@openbot/shared/person-messages";
 import { productName } from "@openbot/shared/product-name";
 import { isMailDraft } from "@openbot/shared/tool-name";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
+import { ThreadBusyError } from "@openbot/toolkit/lease";
 import {
   avecChaine,
   chaineDuRun,
@@ -103,6 +105,7 @@ import {
   WHOLE_TEXT_LIMITS,
   withApprovalContext,
 } from "./types";
+import { avecLesVoisines, type ResultatVoisin } from "./un-seul-tour";
 
 // The sentences a Bot is told about a step it did not carry out live with their person-facing
 // versions (shared/approval-outcomes.ts), so the app translates exactly what is sent here.
@@ -225,12 +228,20 @@ export type ApprovalResumeDependencies = {
   /** Resolve the target again and recheck current policy/grants; never trust approval as authority. */
   validate(action: ApprovalAction): Promise<ApprovalAction>;
   execute(action: ApprovalAction): Promise<unknown>;
+  /**
+   * Escouade (#1845) : si le run qui a ouvert la demande tourne encore. Une carte peut être répondue
+   * avant que sa voisine ne soit ouverte, dans le même pas : tant que ce run n'a pas fini, on ne
+   * sait pas si elle est la dernière.
+   */
+  runEnCours?(run: { threadId: string; runId: string }): boolean;
   /** Persist this deterministic tool result and resume its canonical conversation. */
   continue(input: {
     approvalId: string;
     messageId: string;
     continuation: ApprovalContinuation;
     result: { content: string; error?: string };
+    /** Escouade (#1845) : la suite porte aussi les résultats d'autres cartes du même message. */
+    reunie?: boolean;
   }): Promise<void>;
 };
 export type ApprovalService = ReturnType<typeof createApprovalService>;
@@ -259,8 +270,74 @@ export function createApprovalService(
     reason: string,
     dependencies: Pick<ApprovalResumeDependencies, "closeRefusal">,
   ) {
-    await dependencies.closeRefusal?.(request.id, reason);
-    await store.finish(request.ownerUserId, request.id);
+    // Escouade (#1845) : tant qu'une autre carte du même message attend, ce qui attendait le tour
+    // l'attend encore. La dernière le clôt.
+    const { ownerUserId, id } = request;
+    if ((await store.tour?.suite(ownerUserId, id))?.suite === "attend") return;
+    await dependencies.closeRefusal?.(id, reason);
+    await store.finish(ownerUserId, id);
+  }
+
+  /**
+   * Escouade (#1845) : ce que la reprise donne au tour, ou rien quand une autre carte du même message
+   * attend encore : la demande est alors close avec son résultat, et la dernière répondue relancera
+   * le tour, une fois, avec tous. Voir ./un-seul-tour.ts.
+   */
+  async function suiteUnique(
+    request: ApprovalRecord,
+    continuation: ApprovalContinuation,
+    result: ApprovalResult,
+    dependencies: Pick<ApprovalResumeDependencies, "runEnCours">,
+  ) {
+    // Rendue sans essai compté, comme pour toute conversation occupée. L'action n'est pas refaite.
+    if (dependencies.runEnCours?.(continuation))
+      throw new ThreadBusyError(continuation.threadId);
+    const tour = await store.tour?.suite(request.ownerUserId, request.id);
+    if (tour?.suite === "attend") return undefined;
+    const suite = await continuationForThread(request, continuation, result);
+    const voisines: ResultatVoisin[] = [];
+    for (const voisine of tour?.voisines ?? []) {
+      const sienne = voisine.action.continuation;
+      // Le partage privé d'un relais répond à l'appel du relais, que porte déjà l'accord du relais.
+      if (!sienne || voisine.action.actionRetenue) continue;
+      const { result: lue } = await continuationForThread(
+        voisine,
+        sienne,
+        await issueDe(voisine),
+      );
+      voisines.push({
+        approvalId: voisine.id,
+        toolCallId: sienne.toolCallId,
+        messages: sienne.messages,
+        content: lue.content,
+        ...(lue.error !== undefined ? { error: lue.error } : {}),
+      });
+    }
+    if (!voisines.length) return suite;
+    return {
+      ...suite,
+      continuation: {
+        ...suite.continuation,
+        messages: avecLesVoisines(
+          suite.continuation.messages,
+          continuation.toolCallId,
+          voisines,
+        ),
+      },
+      reunie: true,
+    };
+  }
+
+  /** Escouade (#1845) : ce qu'est devenue une action dont plus aucune reprise ne s'occupe. */
+  async function issueDe(demande: ApprovalRecord): Promise<ApprovalResult> {
+    if (demande.result)
+      return demande.result.error
+        ? ((await issueDuPartageRetenu(demande)) ?? demande.result)
+        : demande.result;
+    if (demande.status === "denied")
+      return { content: DECLINED_BY_PERSON, error: DECLINED_BY_PERSON };
+    if (demande.decision === "handled") return { content: HANDLED_BY_PERSON };
+    return { content: OUTCOME_UNKNOWN, error: OUTCOME_UNKNOWN };
   }
 
   // La reprise peut retrouver un reçu déjà enregistré avant une interruption.
@@ -644,6 +721,17 @@ export function createApprovalService(
             throw new ApprovalRefusedError(ALREADY_WAITING);
           replacesGristRequestId = prior.id;
         }
+        /*
+         * Escouade (#1845) : la même action, autorisée et pas encore faite. Elle ouvrait une seconde
+         * carte, qui ne disait pas « déjà parti », ou passait sans carte sur « Pour cette
+         * conversation » : le même envoi partait deux fois.
+         */
+        if (prior && (await store.tour?.enCours(prior)))
+          throw new ApprovalRefusedError(
+            prior.decision === "handled"
+              ? HANDLED_BY_PERSON
+              : APPROVED_IN_PROGRESS,
+          );
         if (
           prior?.decision === "deny" &&
           (prior.action.userTurns ?? 0) >= userTurns
@@ -1361,7 +1449,13 @@ export function createApprovalService(
         if (!(await store.saveResult(ownerUserId, id, result, expectedStatus)))
           return;
       }
-      const suite = await continuationForThread(request, continuation, result);
+      const suite = await suiteUnique(
+        request,
+        continuation,
+        result,
+        dependencies,
+      );
+      if (!suite) return;
       await inSource(() =>
         dependencies.continue({
           approvalId: id,
@@ -1382,7 +1476,7 @@ export function createApprovalService(
       reason: string,
       dependencies: Pick<
         ApprovalResumeDependencies,
-        "continue" | "closeRefusal"
+        "continue" | "closeRefusal" | "runEnCours"
       >,
     ): Promise<void> {
       const request = await store.get(ownerUserId, id);
@@ -1417,11 +1511,13 @@ export function createApprovalService(
         result = { content: text, error: text };
       }
       if (continuation) {
-        const suite = await continuationForThread(
+        const suite = await suiteUnique(
           request,
           continuation,
           result,
+          dependencies,
         );
+        if (!suite) return;
         await inSource(() =>
           dependencies.continue({
             approvalId: id,

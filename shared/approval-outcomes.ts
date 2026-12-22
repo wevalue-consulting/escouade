@@ -196,6 +196,39 @@ export const MAYBE_RUN = maybeRun(
 );
 
 /**
+ * Escouade (#1845) : ce que lit le collègue IA d'une action dont la carte attend encore la personne,
+ * quand un autre tour commence dans la conversation. Elle lisait `MAYBE_RUN`, « peut-être fait », et
+ * la redemandait. Rien n'a eu lieu : la réponse le dit, et n'invite pas à refaire, au contraire de
+ * `notRun`. Elle commence comme lui, donc un vrai résultat la remplace (`resultRank`).
+ */
+export const WAITING_FOR_DECISION =
+  "Not run: this action is waiting for the person's decision on its card, so nothing has been done yet. Do not run it again and do not ask for it again: if they allow it, it is carried out then. If it matters to your answer, tell them it still needs their decision.";
+
+/**
+ * Escouade (#1845) : la même, une fois la carte autorisée, tant que son résultat n'est pas
+ * enregistré. Ni « pas fait », ni « peut-être fait » : elle est en cours, et la refaire la ferait
+ * deux fois. Provisoire elle aussi (`isProvisionalOutcome`).
+ */
+export const APPROVED_IN_PROGRESS =
+  "In progress: the person already allowed this action and it is being carried out now. Do not run it again and do not ask for it again: its result will come back in this conversation.";
+
+/** Le début de chaque réponse « non exécuté » ({@link notRun}). */
+const NOT_RUN_HEAD = notRun("\u0000").split("\u0000")[0] ?? "Not run: ";
+
+/**
+ * Escouade (#1845) : si une réponse d'outil ne dit pas encore ce qu'est devenue l'action. Un vrai
+ * résultat la remplace. Une demande retirée commence comme `notRun`, et elle est définitive.
+ */
+export function isProvisionalOutcome(text: string): boolean {
+  if (withdrawnBeforeRunning(text)) return false;
+  return (
+    text.startsWith(NOT_RUN_HEAD) ||
+    isMaybeRun(text) ||
+    text === APPROVED_IN_PROGRESS
+  );
+}
+
+/**
  * Escouade (#454) : ce que lit le collègue IA d'une action d'ordinateur arrêtée en route par le Stop.
  * La demande était partie vers l'ordinateur : l'action a pu avoir lieu (un clic, une saisie, un
  * fichier écrit), et « Stopped. » laissait croire qu'elle n'avait rien fait. Voir `callComputer`.
@@ -331,6 +364,21 @@ const FOR_PERSON = new Map<string, Readonly<Record<OutcomeLanguage, string>>>([
     {
       en: "It's already waiting for your answer.",
       fr: "Cette demande attend déjà votre réponse.",
+    },
+  ],
+  // Escouade (#1845)
+  [
+    WAITING_FOR_DECISION,
+    {
+      en: "It's waiting for your answer.",
+      fr: "Cette action attend votre réponse.",
+    },
+  ],
+  [
+    APPROVED_IN_PROGRESS,
+    {
+      en: "You allowed it, and it's being done.",
+      fr: "Vous l'avez autorisée, elle est en cours.",
     },
   ],
   [

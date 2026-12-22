@@ -22,7 +22,7 @@ export function estEcritureGrist(nom: unknown, reference?: string) {
   );
 }
 
-const MASQUE =
+export const RECU_GRIST_MASQUE =
   "Détails Grist réservés à la carte de validation. Ne relance pas cet appel.";
 
 function objet(valeur: unknown): valeur is Record<string, unknown> {
@@ -97,7 +97,7 @@ export function historiqueGrist(
           id: message.id,
           role: "tool",
           toolCallId: message.toolCallId,
-          content: MASQUE,
+          content: RECU_GRIST_MASQUE,
         };
       if (
         message?.role !== "assistant" ||
@@ -232,7 +232,7 @@ export function historiqueGrist(
         return { ...publics, delta } as BaseEvent;
       }
       if (e.type === "TOOL_CALL_RESULT")
-        return { ...publics, content: MASQUE } as BaseEvent;
+        return { ...publics, content: RECU_GRIST_MASQUE } as BaseEvent;
       return publics;
     }
     if (e.type === "MESSAGES_SNAPSHOT") return instantane(e) as BaseEvent;
@@ -273,7 +273,7 @@ export function conserverPreuvesGrist(base: Message[], suite: Message[]) {
     const avant = parId.get(m.id);
     if (
       m.role === "tool" &&
-      m.content === MASQUE &&
+      m.content === RECU_GRIST_MASQUE &&
       avant?.role === "tool" &&
       avant.toolCallId === m.toolCallId &&
       appels.has(m.toolCallId)

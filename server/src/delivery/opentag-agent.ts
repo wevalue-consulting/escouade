@@ -92,6 +92,8 @@ export type PairedApprovals = {
      * (`servedLike` de approvals/types.ts), pour la même lecture.
      */
     servedLike?: ApprovalStore["servedLike"];
+    /** Escouade (#1845) : si une autre carte du même message attend encore (approvals/un-seul-tour.ts). */
+    tour?: Pick<NonNullable<ApprovalStore["tour"]>, "autreCarteEnAttente">;
   };
   decide(
     ownerUserId: string,
@@ -870,11 +872,19 @@ async function decideFromCard(
   }
   const bot = await deps.store.botIdentity(record.action.botId);
   const name = bot?.name ?? "Your Bot";
+  // Escouade (#1845) : le collègue IA ne reprend qu'une fois toutes les cartes de son message
+  // répondues. Décidée, celle-ci ne change plus : la phrase tient même si la lecture échoue.
+  const autre = await deps.approvals.store.tour
+    ?.autreCarteEnAttente(binding.ownerUserId, resume.approvalId)
+    .catch(() => false);
+  const suite = autre
+    ? `${name} will continue once you answer the other action it asked about.`
+    : `${name} is continuing and will send its result here.`;
   return {
     text:
       decision === "deny"
-        ? `Denied. ${name} won't ${approvalPhrase(record.action)}.`
-        : `${decision === "allow_always" ? "Always allowed" : "Allowed once"}. ${name} is continuing and will send its result here.`,
+        ? `Denied. ${name} won't ${approvalPhrase(record.action)}.${autre ? ` ${suite}` : ""}`
+        : `${decision === "allow_always" ? "Always allowed" : "Allowed once"}. ${suite}`,
   };
 }
 

@@ -1965,6 +1965,32 @@ et `server/tests/delivery-routes.test.ts`. Banc de mutants : `server/scripts/mut
 Toute action exécutée sous l'une de ces réponses reste inscrite au registre d'audit. La ligne d'une
 autorisation de conversation porte la mention **AUTORISÉ pour cette conversation**.
 
+**Plusieurs cartes d'un même message : une seule reprise** (#1845, `approvals/un-seul-tour.ts`). Un tour
+s'arrête à sa première attente, et peut laisser plusieurs cartes. Chacune relançait un tour depuis le
+même point : la suite était faite deux fois, et une action autorisée pouvait partir deux fois.
+- Une action autorisée s'exécute dès sa réponse. Seule la suite attend. La dernière carte répondue
+  relance le tour, une fois, avec le résultat de chacune.
+- La décision « suis-je la dernière ? » se prend en base, toutes les demandes du tour verrouillées dans
+  le même ordre : deux réponses au même instant, sur deux serveurs, donnent une reprise, ni zéro ni deux.
+- Une routine, un objectif ou une ligne de groupe qui attendait la première carte attend la suivante.
+- Une carte retirée, ou dont la reprise a épuisé ses essais, ne retient pas le tour.
+- À l'entrée de chaque tour, du navigateur comme du serveur, le serveur remplace une réponse absente ou
+  provisoire par ce qu'il sait de la demande (`approvals/etat-des-appels.ts`) : le vrai résultat, la
+  carte qui attend, l'action autorisée pas encore finie, le refus. Le modèle ne lit plus « Maybe run »
+  pour une action dont la carte attend, ou dont l'envoi autorisé n'est pas terminé.
+- La même action, redemandée pendant qu'elle s'exécute, est refusée sans seconde carte.
+
+Ce qui reste :
+- Une carte répondue après un autre message de la personne relance le tour depuis l'instantané pris à son
+  ouverture. Le modèle ne lit pas ce qui a été écrit et fait depuis, et peut le refaire (#1848).
+- Une action coupée par un arrêt du serveur garde une issue inconnue, dite comme telle.
+- Un accord « Pour cette conversation » couvre toujours une même action que le collègue IA redemande de
+  lui-même après avoir lu son résultat : c'est le sens de cette réponse.
+- « Le tour ouvre encore des cartes » se lit dans la mémoire du serveur qui le mène. Une carte répondue
+  sur un autre serveur, avant que sa voisine soit ouverte, peut encore relancer le tour seule.
+- Le partage privé d'un relais (#409) a sa propre carte, ouverte quand le relais s'exécute. Le tour ne
+  l'attend pas, et sa réponse peut le relancer une seconde fois.
+
 **Une carte n'offre un choix durable que s'il prendra effet** (pilotage, 5 décembre 2026, #169).
 « Pour cette conversation » et « Toujours ici » enregistrent une autorisation de l'agent. Quand une
 règle plus stricte la battrait, la carte est **fermée** : « Autoriser une fois » et « Refuser »

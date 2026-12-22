@@ -2281,6 +2281,16 @@ travailler ailleurs et y revenir plus tard : la carte est toujours dans le fil e
 **Validations**, même si vos collègues IA vous ont demandé une centaine d'autres accords entre-temps
 (#1692). Le collègue IA reprend dès que vous répondez.
 
+**Plusieurs cartes de validation à la fois.** Quand le collègue IA demande plusieurs actions d'un coup,
+chaque carte a sa réponse. Une action autorisée est faite tout de suite, sans attendre les autres. Le
+collègue IA, lui, reprend quand vous avez répondu à toutes les cartes : il vous répond une fois, en
+sachant ce qui est fait, refusé ou en échec (#1845). S'il en reste une, vous n'êtes pas bloqué : vous
+pouvez lui écrire, et il sait que cette carte vous attend encore.
+
+**Répondez aux cartes avant d'écrire autre chose, si vous le pouvez.** Quand vous répondez à une carte
+après un autre message, le collègue IA repart de la demande qui a ouvert la carte, sans ce qui a été
+écrit et fait depuis. Il peut alors refaire une action : vérifiez-le (#1848).
+
 Quand un volet recouvre une question, le texte déjà saisi reste dans le champ.
 Au retour, sélectionnez à nouveau votre réponse ou revenez dans le champ pour relire
 le texte. Utilisez **Envoyer** avec la souris ou avec **Tab** et **Entrée**. Vous

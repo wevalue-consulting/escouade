@@ -12,7 +12,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { MAYBE_RUN } from "@openbot/shared/approval-outcomes";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { createTurnRunner, type RunnerLike } from "@openbot/toolkit/run-turn";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, like, sql } from "drizzle-orm";
 import { Observable } from "rxjs";
 import { z } from "zod";
 import { createActorAgentResolver } from "../src/agents/agent-resolver";
@@ -46,6 +46,7 @@ import {
   users,
   workItems,
 } from "../src/db/schema";
+import { localThreads } from "../src/db/schema/threads";
 import { createPluginStore } from "../src/plugins/store";
 import {
   grantedTools,
@@ -59,6 +60,11 @@ import {
 } from "../src/proactive/private-share";
 import { createProactiveStore } from "../src/proactive/store";
 import type { ResponsibilityStore } from "../src/responsibilities/types";
+import {
+  createLocalThreadPlatform,
+  serverRunnerView,
+} from "../src/runtime/local-thread-platform";
+import { PostgresAgentRunner } from "../src/runtime/postgres-agent-runner";
 import { createTaskRunner } from "../src/tasks/runner";
 import { createTaskStore } from "../src/tasks/store";
 import { createTaskTurn } from "../src/tasks/turn";
@@ -599,9 +605,28 @@ const runner: RunnerLike = {
 };
 
 /** The approval continuation runner, as index.ts builds it. */
-const runTurn = createTurnRunner({
-  admission: serverTurnAdmission,
-  intelligence: {
+const tourSur = (
+  intelligence: Parameters<typeof createTurnRunner>[0]["intelligence"],
+  avec: RunnerLike,
+) =>
+  createTurnRunner({
+    admission: serverTurnAdmission,
+    intelligence,
+    runner: avec,
+    buildAgentFor: ({ ownerUserId, agentId, initiator }) =>
+      resolver.resolveAgentForActor(
+        { id: ownerUserId, role: "user" },
+        agentId,
+        { initiator },
+      ),
+  });
+/*
+ * Escouade (#1845) : CE FAUX N'ENREGISTRE RIEN. Une reprise n'y retrouve pas la réponse d'une action
+ * faite à côté, et la lit « peut-être faite » ; en service, elle la relit. Pour une reprise, prendre
+ * `surLaConversation`.
+ */
+const runTurn = tourSur(
+  {
     getOrCreateThread: async () => undefined,
     getThreadMessages: async () => ({ messages: [] }),
     ɵacquireThreadLock: async () => undefined,
@@ -609,11 +634,25 @@ const runTurn = createTurnRunner({
     ɵcleanupThreadLock: async () => undefined,
   },
   runner,
-  buildAgentFor: ({ ownerUserId, agentId, initiator }) =>
-    resolver.resolveAgentForActor({ id: ownerUserId, role: "user" }, agentId, {
-      initiator,
-    }),
-});
+);
+let tourRepris = runTurn;
+/** Le même tour et sa reprise, sur la conversation enregistrée en base, comme en service. */
+async function surLaConversation(run: (tour: typeof runTurn) => Promise<void>) {
+  const durable = await PostgresAgentRunner.create({ database });
+  tourRepris = tourSur(
+    createLocalThreadPlatform(durable),
+    serverRunnerView(durable),
+  );
+  try {
+    await run(tourRepris);
+  } finally {
+    tourRepris = runTurn;
+    durable.dispose();
+    await database
+      .delete(localThreads)
+      .where(like(localThreads.ownerId, `%${suite}%`));
+  }
+}
 
 const scopeFor = async (
   ownerUserId: string,
@@ -676,7 +715,7 @@ const resumeApproval = createApprovalResumeTick({
     continueWaiting: (_approvalId, run) => run(),
     closeWaiting: async () => false,
   },
-  approvalContinuationRunner: runTurn,
+  approvalContinuationRunner: (input) => tourRepris(input),
   channelStore,
   actorFor,
   // Aucune reprise de ce fichier n'est coupée : rien n'y est cherché.
@@ -985,7 +1024,7 @@ describe("a task works with the apps the person connected", () => {
    *
    * Avant #535, la reprise lui répondait « Not run: the turn stopped before this step » : faux, et
    * le collègue IA pouvait la refaire. Elle lit maintenant « peut-être exécuté », et rien n'est
-   * relancé.
+   * relancé. C'est le repli, sans conversation enregistrée : en service, elle y relit sa réponse.
    */
   test("in the person's own conversation, a write beside a send that waits ran, and the resume says it may have run (#535)", async () => {
     const { owner, own, item } = await seed();
@@ -1069,6 +1108,91 @@ describe("a task works with the apps the person connected", () => {
     expect(answerTo(modelName(NOTION, COMMENT))).toContain("Comment posted.");
     expect(answerTo(modelName(NOTION, UPDATE))).toBe(MAYBE_RUN);
   });
+
+  /** Ce que lit le modèle « peut-être fait » dans cette requête : ces appels, à refaire. */
+  const enDoute = (request: ChatCompletionRequest) => {
+    type Appel = { id: string; function: { name: string; arguments: string } };
+    const appels = request.messages.flatMap(
+      (message) => (message as { tool_calls?: Appel[] }).tool_calls ?? [],
+    );
+    return request.messages.flatMap((message) => {
+      const appel = appels.find(
+        ({ id }) => id === (message as { tool_call_id?: string }).tool_call_id,
+      );
+      return appel && message.content === MAYBE_RUN ? [appel.function] : [];
+    });
+  };
+  const commenter = (text: string) => ({
+    name: modelName(NOTION, COMMENT),
+    arguments: JSON.stringify({ page_id: "r-1", text }),
+  });
+  const commentaires = () =>
+    callsOf(COMMENT)
+      .map(({ args }) => (args as { text: string }).text)
+      .sort();
+  /** « Envoyer » rouvert par l'administrateur : ses cartes offrent « Pour cette conversation ». */
+  async function envoisRouverts(
+    run: (seeded: Awaited<ReturnType<typeof seed>>) => Promise<void>,
+  ) {
+    const seeded = await seed();
+    const by = seeded.owner.id;
+    const policy = approvalStore.policy;
+    if (!policy) throw new Error("Le magasin n'a pas de réglages d'équipe.");
+    const { actionKinds } = await policy.teamSettings();
+    await policy.setTeamSettings(by, {
+      actionKinds: { ...actionKinds, sending: "open" },
+    });
+    try {
+      await run(seeded);
+    } finally {
+      await policy.setTeamSettings(by, { actionKinds });
+    }
+  }
+
+  /*
+   * Escouade (#1845) : deux cartes d'un même message. La seconde action, lue « peut-être faite » à la
+   * reprise de la première, repartait sans carte sous l'accord que sa propre carte venait de donner,
+   * puis partait encore pour cette carte.
+   */
+  test("« Pour cette conversation », donné à la seconde carte d'un message, ne refait aucune des deux actions", () =>
+    envoisRouverts(({ owner, own, item }) =>
+      surLaConversation(async (tour) => {
+        let tours = 0;
+        script = (request) => {
+          if (answeredSinceAsk(request) === 0)
+            return { toolCalls: [commenter("a"), commenter("b")] };
+          tours += 1;
+          const doute = enDoute(request);
+          return doute.length ? { toolCalls: doute } : { content: "Écrits." };
+        };
+        const arret = await tour({
+          ownerUserId: owner.id,
+          routineId: `tasks-apps-${suite}-deux-cartes`,
+          agentId: item.agentId,
+          threadId: own.threadId,
+          instruction: "Écris les deux commentaires.",
+          userMessage: {
+            id: randomUUID(),
+            role: "user",
+            content: "Écris les deux commentaires.",
+          },
+          initiator: PERSON_INITIATOR,
+        }).catch((error: unknown) => error);
+        expect(String(arret)).toContain("waiting for your approval");
+        const [premiere, seconde] = await pendingFor(owner.id);
+        if (!premiere || !seconde) throw new Error("Deux cartes attendues.");
+        await approvalService.decide(owner.id, premiere.id, "allow_once");
+        await approvalService.decide(
+          owner.id,
+          seconde.id,
+          "allow_conversation",
+        );
+        for (let tick = 0; tick < 6; tick += 1) await resumeApproval();
+        expect(commentaires()).toEqual(["a", "b"]);
+        expect(tours).toBe(1);
+        expect(await pendingFor(owner.id)).toEqual([]);
+      }),
+    ));
 
   test("it asks before a tool of their own app that no reviewed list names, though the app's own server says it only reads", async () => {
     const { owner, item } = await seed();

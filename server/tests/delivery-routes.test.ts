@@ -77,6 +77,8 @@ function fixture(
     opentagUrl?: string;
     /** Escouade (#909) : ce que lève l'enregistrement d'une autorisation, une fois demandé. */
     decideError?: Error;
+    /** Escouade (#1845) : si une autre carte du même message attend encore la personne. */
+    autreCarte?: () => Promise<boolean>;
   } = {},
 ) {
   const binding = options.bound || bound;
@@ -204,6 +206,9 @@ function fixture(
           };
         },
         list: async () => (options.others ?? []) as never,
+        ...(options.autreCarte
+          ? { tour: { autreCarteEnAttente: options.autreCarte } }
+          : {}),
         ...(options.servedLike
           ? {
               servedLike: async (...input) => {
@@ -893,6 +898,39 @@ test("card resume decides through the approvals service as the binding owner onl
   await resume({ confirmed: false, by: "slack:T1:U1" });
   expect(f.decisions[1]).toEqual(["owner", APPROVAL, "deny"]);
 });
+/*
+ * Escouade (#1845) : le collègue IA ne reprend qu'une fois toutes les cartes de son message
+ * répondues. Autorisée ici alors qu'une autre attend, l'action est faite, mais la conversation non.
+ */
+test.each<[boolean, () => Promise<boolean>, string]>([
+  [true, async () => true, "Allowed once. Research Bot will continue once you"],
+  [false, async () => true, "Research Bot will continue once you answer"],
+  [true, async () => false, "is continuing and will send its result here."],
+  [
+    true,
+    () => Promise.reject(new Error("base illisible")),
+    "is continuing and will send its result here.",
+  ],
+])(
+  "Escouade : autorisée (%s) pendant qu'une autre carte attend ou non, la réponse dit si le collègue reprend",
+  async (confirmed, autreCarte, phrase) => {
+    const f = fixture({ autreCarte });
+    const { events } = await run(f, {
+      forwardedProps: {
+        command: {
+          resume: {
+            "0f8fad5bd9cb469fa16570867728950e": {
+              confirmed,
+              by: "slack:T1:U1",
+            },
+          },
+        },
+      },
+    });
+    expect(said(events)).toContain(phrase);
+    expect(f.decisions).toHaveLength(1);
+  },
+);
 /*
  * Escouade (#909, onzième lot) : le registre d'audit refuse la ligne d'une autorisation. Rien n'est
  * enregistré et la demande attend toujours, alors que la messagerie a déjà repeint sa carte : la

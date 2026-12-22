@@ -7,11 +7,7 @@ import {
   ɵGLOBAL_STORE,
   ɵresolveThreadOwner,
 } from "@copilotkit/runtime/v2";
-import {
-  isMaybeRun,
-  notRun,
-  withdrawnBeforeRunning,
-} from "@openbot/shared/approval-outcomes";
+import { isProvisionalOutcome } from "@openbot/shared/approval-outcomes";
 import { personError } from "@openbot/shared/person-messages";
 import { MESSAGE_TROP_LOURD } from "@openbot/shared/pieces-ecartees";
 import { signalRunnerStop } from "@openbot/toolkit/run-stop";
@@ -291,9 +287,6 @@ function resultText(message: unknown): string | undefined {
     .join("");
 }
 
-/** Le début de chaque réponse « non exécuté » (`notRun` de `shared/approval-outcomes.ts`). */
-const NOT_RUN_HEAD = notRun("\u0000").split("\u0000")[0] ?? "Not run: ";
-
 /**
  * Ce que vaut un résultat d'outil, du plus provisoire au plus sûr :
  * - 0, une attente de transport : le même test que `needsAnswer` de
@@ -314,8 +307,10 @@ const NOT_RUN_HEAD = notRun("\u0000").split("\u0000")[0] ?? "Not run: ";
  *   supposition. Au rang 1, elle cédait au « peut-être exécuté » qu'un autre tour avait écrit
  *   entre-temps (à rang égal, la base garde le sien), et le fil disait « peut-être fait » d'une
  *   action qui n'avait pas eu lieu.
+ *
+ * Escouade (#1845) : au rang 1 aussi, l'action autorisée encore en cours (`APPROVED_IN_PROGRESS`).
  */
-function resultRank(message: unknown): 0 | 1 | 2 {
+export function resultRank(message: unknown): 0 | 1 | 2 {
   const text = resultText(message);
   if (text === undefined) return 2;
   if (text.trim() === "Forwarded to client") return 0;
@@ -333,8 +328,7 @@ function resultRank(message: unknown): 0 | 1 | 2 {
   } catch {
     // Pas du JSON : un texte, lu plus bas.
   }
-  if (withdrawnBeforeRunning(text)) return 2;
-  return text.startsWith(NOT_RUN_HEAD) || isMaybeRun(text) ? 1 : 2;
+  return isProvisionalOutcome(text) ? 1 : 2;
 }
 
 /**
@@ -994,6 +988,18 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
       messages: [...store.messagesSnapshot, ...live],
       currentEvents: [...(store.currentEvents ?? [])],
     };
+  }
+
+  /**
+   * Escouade (#1845) : si ce run précis tourne encore, qu'il vienne du navigateur ou du serveur, ou
+   * tient encore le verrou de sa conversation. Local au processus, comme le verrou.
+   */
+  runEnCours(run: { threadId: string; runId: string }): boolean {
+    const store = ɵGLOBAL_STORE.peek(run.threadId);
+    return (
+      (store?.isRunning === true && store.currentRunId === run.runId) ||
+      this.locks.heldBy(run.threadId, run.runId)
+    );
   }
 
   /**
