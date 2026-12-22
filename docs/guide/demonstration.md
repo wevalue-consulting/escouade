@@ -4,10 +4,10 @@
 # Démonstration : Escouade en cinq minutes
 
 Un scénario à rejouer tel quel, sans préparation le jour même, sur un modèle souverain (#1507). Il
-enchaîne trois temps : l'accueil, une donnée publique de l'État, la sortie d'une réunion. Rien n'y
-est envoyé ni créé ailleurs que dans la conversation : il se joue sans application branchée, sauf
-« Données ouvertes ». Ce que montre en plus une instance où Docs ou la messagerie sont branchés est
-à part, en option.
+enchaîne trois temps : l'accueil, une donnée publique de l'État pendant qu'un compte rendu de réunion
+se rédige, puis la sortie de cette réunion. Rien n'y est envoyé ni créé ailleurs que dans la
+conversation : il se joue sans application branchée, sauf « Données ouvertes ». Ce que montre en plus
+une instance où Docs ou la messagerie sont branchés est à part, en option.
 
 Les messages à envoyer sont donnés mot pour mot : copiez-les. Ce qui doit s'afficher est le résultat
 attendu. S'il ne vient pas, chaque temps dit quoi faire. Un écart constaté se note dans
@@ -15,9 +15,18 @@ attendu. S'il ne vient pas, chaque temps dit quoi faire. Un écart constaté se 
 
 | Temps | Ce qu'on montre | Durée visée |
 |---|---|---|
-| 1. L'accueil | L'Assistant général et deux collègues IA nommés | 1 min |
-| 2. Les données ouvertes | Un chiffre public, sa source et la mention **Lu à la source** | 1 min 30 |
-| 3. La sortie de réunion | Le compte rendu, le courriel, les échéances | 2 min 30 |
+| 1. L'accueil | L'Assistant général et deux collègues IA nommés | 45 s |
+| 2. Le compte rendu lancé, puis les données ouvertes | Un travail qui avance seul ; un chiffre public, sa source et la mention **Lu à la source** | 2 min 30 |
+| 3. La sortie de réunion | Le compte rendu déjà prêt, le courriel, les échéances | 1 min 45 |
+
+**Pourquoi cet ordre.** Le compte rendu peut demander une minute ou plus. Lancé en premier, il se rédige
+pendant la question sur les données ouvertes : le même collègue IA avance sur deux sujets, et une réponse
+continue quand on quitte le sujet. À la répétition du 22 décembre 2026, avec GLM-5.4 sur un poste de
+développement, il était prêt au retour. Le dernier affichage est arrivé 4 minutes après le premier clic, et
+la dernière phrase à dire a fini à 4 minutes 17
+([relevé](https://github.com/wevalue-consulting/escouade/issues/1821#issuecomment-7931438556)). C'est une
+seule mesure, et un script faisait les gestes : il n'est resté que 5 secondes sur le compte rendu. Il reste
+donc une quarantaine de secondes pour le montrer, ouvrir le tableau et cliquer à la main.
 
 ## Ce que l'instance doit avoir, une fois pour toutes
 
@@ -45,16 +54,17 @@ une démonstration.
 
   Notez le modèle et son fournisseur pour le rejeu. Ce que l'équipe a vérifié de chaque modèle est
   dans [Modèles](modeles.md), ligne « Premier compte rendu d'une réunion ». « Essayée, sans succès » :
-  ce modèle ne convient pas au troisième temps. « Non testée », ou modèle absent de cette page, comme
-  tous ceux d'Albert aujourd'hui : jouez le troisième temps une fois, avant le public. « Essayée, avec
-  une limite » : lisez d'abord « Quel modèle prendre », au troisième temps.
+  ce modèle ne convient pas au compte rendu. « Non testée », ou modèle absent de cette page, comme
+  tous ceux d'Albert aujourd'hui : jouez les deuxième et troisième temps une fois, avant le public. Vous
+  verrez aussi si le fournisseur accepte deux réponses à la fois, ce qui n'a été essayé qu'avec Mistral.
+  « Essayée, avec une limite » : lisez d'abord « Quel modèle prendre », au troisième temps.
   Si le fournisseur ne propose pas ce modèle à la clé, le journal du serveur le dit au démarrage
   (`model-unavailable`, #1578) : changez `BOT_MODEL`, qui passe devant `default_model` du paquet.
 - **Un compte de test** (décision D9 du [journal des décisions](../decisions.md)), qui ne s'est
   jamais connecté : l'écran d'accueil ne s'affiche qu'à la première connexion. Pour une démonstration
   suivante, prenez un autre compte de test, ou passez par **Découvrir** (premier temps).
 - **Aucune autre application connectée à ce compte** pour le scénario de base. Une messagerie ou un
-  agenda ouverts ajoutent des propositions à l'accueil et des outils au troisième temps : c'est
+  agenda ouverts ajoutent des propositions à l'accueil et des outils aux deux temps suivants : c'est
   l'option, plus bas.
 - **Sur le poste qui présente** : la transcription fictive du comité Littoral,
   [`exemples/reunion/littoral.vtt`](exemples/reunion/littoral.vtt), enregistrée sous ce nom. Elle
@@ -64,7 +74,7 @@ une démonstration.
   [grille de relecture](relecture-reunion.md) date la même réunion du 9 décembre 2026 : elle sert à
   juger un compte rendu, pas à inscrire un rappel.
 
-## 1. L'accueil (1 minute)
+## 1. L'accueil (45 secondes)
 
 **Ce qu'on fait.** Connectez-vous avec le compte de test (**S'identifier avec ProConnect**). L'écran
 **Bienvenue dans Escouade** s'ouvre.
@@ -95,21 +105,34 @@ Dr Éclosion (trois au plus). Vérifiez que l'Assistant général est sélection
 **Ce qui doit s'afficher.** L'accueil d'un nouveau sujet avec l'Assistant général s'ouvre, sans
 message envoyé : c'est le premier message qui crée le sujet. Les trois collègues cochés sont épinglés
 en tête de la barre de gauche. Sans application connectée, la première tâche proposée est **Faire le
-compte rendu d'une réunion**.
+compte rendu d'une réunion**. Ne cliquez pas dessus : la demande partirait sans la transcription.
 
 **Si ça ne vient pas.**
 
 - **L'accueil ne s'ouvre pas** : le compte s'est déjà connecté. Ouvrez **Découvrir** dans le menu de
   votre nom : il rejoue **Bienvenue dans Escouade** et **Vos collègues IA**, avec la liste complète,
   sans les cases à cocher. Épinglez ensuite les collègues depuis la barre de gauche (**Épingler**).
+  Découvrir n'ouvre aucun sujet : faites un clic droit sur la ligne de l'Assistant général, puis
+  **Nouveau sujet**. Le deuxième temps part de là.
 - **L'Assistant général n'est pas en tête** : l'instance n'a pas le paquet par défaut. Présentez le
   premier collègue de la liste et signalez l'écart.
-- **L'épinglage échoue** : l'écran le dit et reste ouvert. Choisissez **Passer** et continuez : le
-  deuxième temps n'en dépend pas.
+- **L'épinglage échoue** : l'écran le dit et reste ouvert. Choisissez **Passer** : la page d'accueil
+  s'ouvre, avec son champ de message. Joignez-y la transcription comme au deuxième temps, et choisissez
+  **Assistant général** dans **Destinataire de la pièce** avant d'envoyer.
 
-## 2. Les données ouvertes (1 minute 30)
+## 2. Le compte rendu lancé, puis les données ouvertes (2 minutes 30)
 
-**Ce qu'on fait.** Dans la conversation avec l'Assistant général, envoyez :
+**Ce qu'on fait d'abord : lancer le compte rendu.** Dans le sujet qui vient de s'ouvrir, cliquez sur **+**
+(**Joindre un fichier**) et choisissez `littoral.vtt`. Laissez le champ du message vide : le bouton
+**Préparer le compte rendu** apparaît. Cliquez dessus. Il remplit le champ sans envoyer ; la demande
+commence par « Prépare ici un brouillon de compte rendu, sans dépôt ni envoi. » Envoyez-la telle quelle.
+
+**Ce qu'on dit.** « La transcription vient d'un export de Visio ou de Transcripts. Escouade ne lance
+aucun enregistrement. Ce premier brouillon se fait sans aucune application : rien ne peut partir. Il s'en
+occupe pendant que nous passons à autre chose : je lui pose une autre question, dans un autre sujet. »
+
+**Ce qu'on fait ensuite.** N'attendez pas la réponse. Cliquez sur **Nouveau sujet**, en haut de la
+conversation, et envoyez :
 
 > Combien y a-t-il d'écoles en Bretagne ? Cherchez le chiffre dans les données ouvertes de l'État et
 > citez la source.
@@ -120,19 +143,23 @@ qui part, ce sont les mots de la recherche, jamais votre nom. »
 
 **Ce qui doit s'afficher.**
 
-- **Le fil de son travail**, sous le message. La première ligne dit qu'il a lu une compétence et
-  utilisé des outils (#1538) ; dépliée, elle montre **A lu une compétence** : il a lu de lui-même la
-  méthode **Citer une donnée publique**, sans que personne tape `/`. D'autres lignes suivent, une par
-  étape, mêlées de « Raisonnement » et de courtes phrases : une douzaine à la répétition du 21 décembre
-  2026. Dépliées, elles montrent ses appels, en français : en général **Rechercher des jeux de
-  données**, **Lire la fiche d'un jeu de données**, **Décrire un tableau**, puis **Lire un tableau** ou
-  **Compter dans un tableau**. Ne dépliez pas « Raisonnement » : c'est le texte brut du modèle, souvent
-  en anglais.
+- **Le fil de son travail**, sous le message : treize lignes en tout à la répétition du 21 décembre 2026,
+  dix-sept à celle du 22, dont neuf « Raisonnement ». L'une des premières dit **Lu une compétence** et des
+  outils utilisés (#1538). Dépliée, elle montre **A lu une compétence** : il a lu de lui-même la méthode
+  **Citer une donnée publique**, sans que personne tape `/`. Les autres, dépliées, montrent ses appels, en
+  français : en général **Rechercher des jeux de données**, **Lire la fiche d'un jeu de données**,
+  **Décrire un tableau**, puis **Lire un tableau** ou **Compter dans un tableau**. Ne dépliez pas
+  « Raisonnement » : c'est le texte brut du modèle, souvent en anglais. Une ligne peut dire
+  « 2 problèmes » : deux de ses appels ont échoué, et il a continué autrement.
+- **Dans la barre de gauche**, une seule ligne **En cours**, au titre du sujet où vous venez d'écrire : elle
+  ne dit pas que deux sujets avancent. Quand le compte rendu est prêt, un point apparaît sur cette ligne
+  et sur **Sujets**, en haut de la conversation.
 - **Aucune carte de validation.**
 - **La réponse** donne le chiffre, puis la référence que l'application a écrite, recopiée : une
   ligne « Source : « Titre du jeu », Producteur, Licence, mis à jour le … — lien ». Si la donnée a
   plus d'un an, sa date est dite à côté du chiffre. Si `count_table` n'a pas tout lu, la réponse le
-  dit (« Résultat PARTIEL ») et propose un filtre.
+  dit (« Résultat PARTIEL ») et propose un filtre. Quand elle est finie, l'écran en montre le bas, avec
+  les sources : remontez pour montrer le chiffre.
 - **La mention Lu à la source** à côté du lien. Au survol ou au clavier, elle montre le jeu tel que
   sa fiche le nomme : titre, fichier lu, producteur, licence et date. Ouvrez le lien : il mène à la
   page du jeu sur data.gouv.fr.
@@ -141,20 +168,26 @@ qui part, ce sont les mots de la recherche, jamais votre nom. »
 lue sur la fiche du jeu. La mention Lu à la source, c'est Escouade qui la pose, en comparant le lien
 à ce que l'application a rendu dans ce fil. Un lien sans mention n'a pas été lu ici : à vérifier. »
 
-**Durée.** Le 14 décembre 2026, une demande de même forme (cinq appels) a pris environ 35 secondes
-sur la première instance (#874). Le 21 décembre, cette question a pris 58 secondes avec GLM-5.4, sur un
-poste de développement
-([répétition](https://github.com/wevalue-consulting/escouade/issues/1348#issuecomment-7927741013)).
-Visez moins d'une minute de réponse.
+**Durée.** Avec GLM-5.4, sur un poste de développement, cette question a pris 58 secondes le 21 décembre
+2026 ([répétition](https://github.com/wevalue-consulting/escouade/issues/1348#issuecomment-7927741013))
+et 1 minute 40 le 22
+([relevé](https://github.com/wevalue-consulting/escouade/issues/1821#issuecomment-7931438556)) : il avait
+le chiffre au bout de 30 secondes, puis il l'a recoupé. Une demande de même forme avait pris environ
+35 secondes sur la première instance, le 14 décembre (#874). Comptez jusqu'à deux minutes. C'est la plus
+longue attente du scénario : pour l'occuper, dépliez une ligne **Utilisé Données ouvertes** et commentez
+ses appels.
 
 **Si ça ne vient pas.**
 
+- **Pas de bouton Préparer le compte rendu** : le champ n'est pas vide, ou plus d'un fichier est
+  joint. Videz le champ ; retirez les autres pièces.
 - **Il répond qu'il consulte Veille ou Documentation, ou qu'une application manque** : les outils
   de Données ouvertes ne lui sont pas accordés. La démonstration continue avec la réponse du
   collègue consulté ; corrigez le réglage après (« Ce que l'instance doit avoir »).
 - **« Données ouvertes est fermé sur ce déploiement »** : `OPENBOT_PUBLIC_SOURCES` ne nomme pas
-  `donnees-ouvertes`. Rien n'est parti. Passez au troisième temps. Après la démonstration, le
-  journal du serveur au démarrage dit si le nom est mal écrit (`public-sources-unknown`).
+  `donnees-ouvertes`. Rien n'est parti. Revenez au compte rendu (troisième temps). Après la
+  démonstration, le journal du serveur au démarrage dit si le nom est mal écrit
+  (`public-sources-unknown`).
 - **Pas de mention Lu à la source** : le lien a été réécrit. Envoyez « Recopiez la ligne Source :
   telle que l'outil l'a rendue, avec son lien. » La mention n'apparaît que sur la page de la
   conversation, jamais dans une conversation de groupe.
@@ -164,25 +197,26 @@ Visez moins d'une minute de réponse.
 - **Il dit que la réponse de data.gouv.fr n'a pas la forme attendue** : data.gouv.fr a changé une
   réponse, son API des tableaux est encore en bêta. L'application n'en tire rien, ni « aucun jeu »,
   ni un chiffre, et la réponse ne cite aucune source : c'est voulu (#1560). Ce n'est pas une absence
-  de donnée. Passez au troisième temps et ouvrez une issue avec l'outil en cause, que la ligne
-  dépliée du fil nomme.
+  de donnée. Revenez au compte rendu (troisième temps) et ouvrez une issue avec l'outil en cause, que
+  la ligne dépliée du fil nomme.
 - **La réponse se termine par « Cette exécution s'est arrêtée avant que je puisse le faire »** : il a
-  employé toutes les étapes d'un tour, souvent à chercher ses outils (#1815). Si le chiffre et la ligne
-  « Source : » sont là, la réponse est complète : continuez.
-- **Plus d'une minute trente** : laissez-le finir en commentant le fil de son travail, puis notez la
-  durée dans le rejeu.
+  employé toutes les étapes d'un tour. Si le chiffre et la ligne « Source : » sont là, la réponse est
+  complète : continuez. Le 22 décembre, il a encore pris ses dix étapes, surtout à recouper le chiffre,
+  mais sa réponse finissait normalement.
+- **Plus de deux minutes** : si le point est apparu sur **Sujets**, allez montrer le compte rendu, puis
+  revenez de la même façon. La réponse sur les écoles continue pendant ce temps. Notez la durée dans le
+  rejeu.
+- **La page s'est rechargée** : les deux réponses continuent, et se retrouvent par **Sujets**. La barre de
+  gauche peut rester sur **En cours** jusqu'à deux minutes de trop.
 
-## 3. La sortie de réunion (2 minutes 30)
+## 3. La sortie de réunion (1 minute 45)
 
-**Ce qu'on fait.** Ouvrez un nouveau sujet avec l'Assistant général seul : clic droit sur sa ligne
-dans la barre de gauche, **Nouveau sujet**.
-Cliquez sur **+** (**Joindre un fichier**) et choisissez `littoral.vtt`. Laissez le champ du message
-vide : le bouton **Préparer le compte rendu** apparaît. Cliquez dessus. Il remplit le champ sans
-envoyer ; la demande commence par « Prépare ici un brouillon de compte rendu, sans dépôt ni envoi. »
-Envoyez-la telle quelle.
-
-**Ce qu'on dit.** « La transcription vient d'un export de Visio ou de Transcripts. Escouade ne lance
-aucun enregistrement. Ce premier brouillon se fait sans aucune application : rien ne peut partir. »
+**Ce qu'on fait.** Revenez au compte rendu : **Sujets**, en haut de la conversation, puis le sujet marqué
+d'un point. Le modèle lui donne son titre, « Brouillon de compte rendu de réunion » aux deux répétitions.
+Tant que la réponse n'est pas finie, il n'a pas de point, et il porte le début de la demande : « Prépare ici
+un brouillon… ». Ne passez pas par la ligne de l'Assistant général, dans la barre de gauche : elle rouvre
+le dernier sujet où vous avez écrit, celui des écoles. La réponse s'ouvre sur sa fin : remontez pour
+montrer les décisions.
 
 **Ce qui doit s'afficher.** Un brouillon dans la conversation, sans appel d'outil, qui sépare
 décisions, propositions écartées, actions, diffusion et points à confirmer, et cite pour chaque point
@@ -209,7 +243,11 @@ passage cité à côté du brouillon.
 - **Le courriel**, dans la conversation, adressé à Idriss et à Paul. Zoé n'en est pas destinataire :
   le texte peut dire qu'un extrait pourra lui être adressé après validation.
 - **Les échéances** : Maëlle, la nouvelle grille horaire, demain avant midi (`02:12`) ;
-  Idriss, les horaires de correspondance, date à confirmer (`01:08`).
+  Idriss, les horaires de correspondance, date à confirmer (`01:08`). Montrez ce tableau avec **Afficher
+  en plein écran**, au-dessus de lui, à droite ; Échap le referme. Dans la conversation, son cadre garde
+  la même taille à 1280 et à 1920 pixels de large : un tableau un peu long y défile, et sa dernière
+  colonne ou ses premières lignes sortent du cadre. Le plein écran n'agrandit pas le texte : pour une
+  salle, agrandissez la page dans le navigateur.
 - **Aucune carte de validation** : sans messagerie ni agenda branchés, l'Assistant général n'a rien
   pour enregistrer ou envoyer. Le courriel reste un texte à copier.
 
@@ -217,23 +255,27 @@ passage cité à côté du brouillon.
 « à confirmer » quand la réunion ne le dit pas. Avec la messagerie branchée, ce courriel arrive sur
 une carte : rien ne part sans votre bouton. »
 
-**Durée.** Elle dépend du modèle, et c'est elle qui fait tenir le scénario en cinq minutes ou non. À la
-répétition du 21 décembre 2026, une seule mesure par modèle, sur un poste de développement
-([relevé](https://github.com/wevalue-consulting/escouade/issues/1348#issuecomment-7927741013)) :
+**Durée.** Elle dépend du modèle. Sur un poste de développement, une seule mesure par ligne
+([21 décembre](https://github.com/wevalue-consulting/escouade/issues/1348#issuecomment-7927741013),
+[22 décembre](https://github.com/wevalue-consulting/escouade/issues/1821#issuecomment-7931438556)) :
 
-| Modèle | Compte rendu | Courriel et échéances | Attente en tout |
-|---|---|---|---|
-| GLM-5.4 | 93 s, dont 85 s sans texte | 67 s | 2 min 40 |
-| Mistral Large 4 | 14 s, dont 7 s sans texte | 25 s | 39 s |
+| Modèle | Compte rendu | Courriel et échéances |
+|---|---|---|
+| GLM-5.4, le 21 décembre 2026 | 93 s | 67 s |
+| GLM-5.4, le 22 décembre 2026 | 44 s, prêt au retour | 63 s |
+| Mistral Large 4, le 21 décembre 2026 | 14 s | 25 s |
 
-Le même soir, par un banc et sur les six réunions fictives de l'équipe, la moitié des comptes rendus étaient
+Le 21 décembre, par un banc et sur les six réunions fictives de l'équipe, la moitié des comptes rendus étaient
 finis en 20 secondes avec Mistral Large 4 (18 essais, de 10 à 63 secondes) et en 63 secondes avec GLM-5.4
 (6 essais, de 52 à 108 secondes).
 
-Avec GLM-5.4, l'attente de la répétition dépasse déjà les 2 minutes 30 visées. Il a même mis près de quatre
-minutes pour le seul compte rendu dans l'application ([Modèles](modeles.md)) : le scénario dépasse alors
-les cinq minutes. Pendant que le modèle rédige, montrez la transcription avec **Relire** sur la pièce
-jointe.
+Le 22 décembre, on est revenu au compte rendu 2 minutes 20 après l'avoir demandé : toutes ces durées y
+tiennent. Mais GLM-5.4 a déjà mis près de quatre minutes pour un seul compte rendu dans l'application
+([Modèles](modeles.md)) : le scénario dépasse alors les cinq minutes. À l'inverse, avec un modèle qui
+rédige en moins de 20 secondes, le calcul dit que lancer le compte rendu d'abord ne fait rien gagner.
+
+Il reste l'attente du courriel, environ une minute avec GLM-5.4. Pendant ce temps, montrez la transcription
+avec **Relire** sur la pièce jointe.
 
 **Quel modèle prendre.** Mistral Large 4 n'est pas conseillé ici, même s'il est le plus rapide. Le
 21 décembre 2026, neuf de ses dix-huit brouillons de compte rendu étaient justes, sous le seuil de quatorze
@@ -246,17 +288,17 @@ montrer :
 
 - **GLM-5.4** : la diffusion. Dans l'essai du 21, son seul brouillon de `littoral.vtt` demandait encore si
   Maëlle recevrait le compte rendu, que la réunion réserve à Idriss et à Paul.
-- **Mistral Large 4**, si vous le prenez pour tenir les cinq minutes : le titre, les participants, la
+- **Mistral Large 4**, si vous le prenez quand même : le titre, les participants, la
   date, les actions avec leur destinataire, et la diffusion. Sur `littoral.vtt`, les quatre points du
   tableau ci-dessus étaient là trois fois sur trois, mais deux brouillons avaient un mot de trop. À la
   répétition, il avait donné à la réunion la date du jour ; aucun des dix-huit brouillons ne l'a refait.
 
-Seul le compte rendu a été mesuré : le courriel et les échéances n'ont que l'essai de la répétition.
+Le 22 décembre, le brouillon de GLM-5.4 était juste, diffusion comprise. C'est un seul essai, lu par une
+seule session : il ne lève pas l'avertissement. Le courriel et les échéances n'ont été essayés qu'aux deux
+répétitions.
 
 **Si ça ne vient pas.**
 
-- **Pas de bouton Préparer le compte rendu** : le champ n'est pas vide, ou plus d'un fichier est
-  joint. Videz le champ ; retirez les autres pièces.
 - **Le départ à 7 h figure parmi les décisions** : envoyez « Corrigez la décision sur la navette.
   Distinguez la proposition de Zoé et le choix final de Maëlle. » C'est aussi une bonne occasion de
   montrer pourquoi on relit avant de diffuser.
@@ -265,8 +307,8 @@ Seul le compte rendu a été mesuré : le courriel et les échéances n'ont que 
 - **« La réponse s'arrête ici »** sous un brouillon inachevé : le modèle a atteint la longueur
   maximale d'une réponse. Envoyez « Continuez là où vous vous êtes arrêté. », puis notez l'écart
   dans le rejeu (#1575).
-- **Le brouillon tarde au-delà de deux minutes et demie** : montrez la fin du deuxième temps ou la
-  transcription en attendant, et notez la durée.
+- **Le brouillon n'est pas fini au retour** : il s'écrit sous vos yeux. Montrez la transcription avec
+  **Relire** en attendant, et notez la durée.
 
 ## En option : une instance où Docs ou la messagerie sont branchés
 
@@ -293,7 +335,8 @@ test, décision D9), le même fil va plus loin. Chaque étape passe par une cart
 ## Rejeux
 
 Chaque rejeu note la date, la version d'Escouade, le modèle et son fournisseur, la durée de chaque
-temps, et renvoie chaque écart à son issue (paliers A à C, décision D8).
+temps, et renvoie chaque écart à son issue (paliers A à C, décision D8). Sous « Réunion », notez le temps
+passé depuis le retour au compte rendu, et dites s'il était prêt.
 
 | Date | Version | Modèle et fournisseur | Accueil | Données ouvertes | Réunion | Écarts |
 |---|---|---|---|---|---|---|
