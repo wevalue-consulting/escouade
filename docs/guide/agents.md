@@ -2019,7 +2019,8 @@ par exemple, reste possible.
   Il rend une note courte et un ordre du jour proposé, sans rien envoyer.
 - **Trier la messagerie.** Par défaut, les non lus des sept derniers jours : à traiter, à lire, sans
   suite, avec l'échéance quand le courriel la dit. Il rédige dans la conversation un brouillon de
-  réponse pour ceux à traiter. Il n'envoie, ne déplace et ne supprime aucun courriel.
+  réponse pour ceux à traiter. Il n'envoie, ne déplace et ne supprime aucun courriel. Pour répondre
+  à un seul courriel, collez-le dans votre demande : il n'a pas besoin de cette méthode (#1846).
 - **Proposer un créneau.** Trois créneaux libres au plus dans votre agenda. Il ne voit que le vôtre :
   il dit que la disponibilité des autres reste à confirmer. L'invitation vous est présentée sur sa
   carte de validation, et rien ne part sans votre accord.
@@ -2106,11 +2107,13 @@ ordinaire.
 peut solliciter** de sa page, réglée par un administrateur) peut leur passer le relais, et aussi les
 consulter : il leur pose une question et reprend leurs réponses dans la sienne. Dans le paquet par
 défaut, c'est l'Assistant général qui consulte Courrier, Subventions, Veille, Accueil et
-Documentation (#1346) : vous lui écrivez, et il interroge pour vous ceux dont votre demande touche
-le travail. Le paquet ne livre plus de collègue « Chef d'équipe » ; sur une instance qui l'avait, il
+Documentation (#1346) : vous lui écrivez, et il interroge pour vous ceux qui peuvent trouver un fait
+ou un document qui manque à votre demande. Si elle donne déjà les faits, il répond lui-même, sans
+consulter (#1846) : pour un courriel à rédiger, écrivez ce que votre service sait, vous attendrez
+moins longtemps. Le paquet ne livre plus de collègue « Chef d'équipe » ; sur une instance qui l'avait, il
 est mis de côté au redémarrage, et ses sujets se rouvrent depuis l'historique, en lecture (voir
-« Un collègue qui sort du paquet » dans le guide des administrateurs). Pour une demande qui touche le travail des spécialistes, l'Assistant
-général ne fait pas ce travail à leur place : il répartit votre demande. Pour « Où en est la demande
+« Un collègue qui sort du paquet » dans le guide des administrateurs). Quand les faits sont chez les spécialistes, l'Assistant
+général ne les devine pas : il répartit votre demande. Pour « Où en est la demande
 de subvention de la commune, et qu'avons-nous reçu d'elle ? » :
 
 1. il découpe la demande en questions, une pour Subventions, une pour Courrier ;

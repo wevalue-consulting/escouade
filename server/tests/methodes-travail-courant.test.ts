@@ -82,6 +82,17 @@ describe("les méthodes du travail courant, dans le paquet par défaut", () => {
     }
   });
 
+  test("la ligne du tri de la messagerie ne parle pas d'écrire une réponse : une réponse à rédiger n'est pas un tri (#1846)", async () => {
+    // Le modèle choisit une méthode sur cette seule ligne. « Rédige des brouillons de réponse » la lui
+    // faisait lire pour un courriel collé dans la demande, et peser longuement si elle s'appliquait.
+    const paquet = await loadTenantPackage(SERVICE_PUBLIC);
+    const tri = paquet.skills.find((s) => s.slug === "trier-messagerie");
+    expect(tri?.summary).toMatch(/dans la messagerie/);
+    expect(tri?.summary).not.toMatch(/brouillon|rédige|réponse/i);
+    // La méthode, elle, prépare toujours les réponses de ce qu'elle a trié.
+    expect(tri?.instructions).toMatch(/brouillon de réponse/);
+  });
+
   test("aucune méthode du travail courant ne déclare d'outil : en choisir une ne retire du tour ni la messagerie, ni l'agenda, ni Docs", async () => {
     // Revue de la PR 1378 : un outil déclaré par une compétence tenue fait entrer le collègue dans
     // la sélection (`narrowing` de `buildAgent`, au-delà de 12 outils accordés). Choisir la seule
