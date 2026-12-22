@@ -549,7 +549,9 @@ export function createResponsibilityStore(
                     ? passageIllisible("goal")
                     : ecartee
                       ? passageSauteParce(ecartee, "goal")
-                      : "Bot or conversation access changed.",
+                      : horsDuGroupe === "impossible"
+                        ? "A goal never posts into a group, and its direct conversation could not be opened."
+                        : "Bot or conversation access changed.",
               finishedAt: new Date(),
             })
             .where(eq(responsibilityRuns.id, runId));

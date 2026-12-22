@@ -785,7 +785,11 @@ describe("un objectif", () => {
     });
     const runId = await reveil(alice, id);
     expect(await sans.beginRun(runId)).toBeNull();
-    expect((await statut(runId))?.status).toBe("skipped");
+    expect(await statut(runId)).toEqual({
+      status: "skipped",
+      error:
+        "A goal never posts into a group, and its direct conversation could not be opened.",
+    });
     expect((await sans.get(alice.id, id)).channelId).toBe(canal.id);
   });
 });

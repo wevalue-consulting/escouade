@@ -47,10 +47,10 @@ const AVIS = {
 
 /**
  * Écrit l'avis dans le fil. À appeler avant le tour, puis après (`dernier`) : le fil d'une
- * conversation neuve n'existe qu'une fois le tour commencé, et l'identifiant de l'avis ne l'y laisse
- * entrer qu'une fois. S'il n'existe toujours pas (le tour a été
- * refusé avant de commencer), l'avis va dans la liste des conversations, par `sinon`. Un échec se lit
- * au journal et n'arrête pas le passage.
+ * conversation neuve n'existe qu'une fois le tour commencé. L'identifiant de l'avis ne l'y laisse
+ * entrer qu'une fois. Si le fil n'existe toujours pas (le tour a été refusé avant de commencer),
+ * l'avis va dans la liste des conversations, par `sinon`. Un échec se lit au journal et n'arrête pas
+ * le passage.
  */
 export function avisHorsDuGroupe(
   quoi: "routine" | "goal",
