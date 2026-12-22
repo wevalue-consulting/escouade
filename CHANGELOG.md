@@ -7429,8 +7429,10 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   en panne à ce moment-là, le groupe lit la cause, sans détail technique de plus.
   Tant qu'une autre carte attend, l'étape d'une lecture Grist dit que son résultat s'affichera, sans le montrer :
   rien ne dit alors si la personne a encore accès au document.
-  Deux limites restent. Dans un groupe, à cette reprise, il ne lit pas ce que les autres ont écrit depuis la carte.
-  Et une connexion faite pendant qu'il répond encore à un autre message n'est pas reprise (#1856).
+  Trois limites restent. Dans un groupe, à cette reprise, il ne lit pas ce que les autres ont écrit depuis la carte.
+  Un message encore en file d'attente au moment d'un refus n'est pas compté : l'action refusée peut alors être
+  redemandée, sur une nouvelle carte. Et une connexion faite pendant qu'il répond encore à un autre message n'est
+  pas reprise (#1856).
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
