@@ -194,7 +194,7 @@ d'écrire. Dans la liste des modèles, sous « Réflexion », choisissez « Éle
 réglage, y compris dans une routine. Un niveau choisi vaut pour le sujet. Si vous passez à un modèle qui ne le
 propose pas, il est retiré.
 
-Avec un autre fournisseur, comme OpenAI ou Anthropic, le sélecteur propose les niveaux que ce fournisseur annonce.
+Avec un autre fournisseur qui annonce ses niveaux dans sa liste, comme Anthropic ou xAI, le sélecteur les propose.
 Une routine sans choix y demande « Élevé », quand le modèle le propose et ne réfléchit pas déjà autant.
 
 La liste de Mistral, relue le 22 décembre 2026, donne des niveaux aux trois modèles. Escouade ne propose que ceux
@@ -216,7 +216,7 @@ Ce qu'il faut savoir :
   GLM-5.4 et Mistral Large 4 ont donné plus de réponses justes que lui.
 - **Les essais sont peu nombreux, et deux décisions sont fragiles.** Le refus de « Faible » sur GLM-5.4 tient à une
   seule note. Pour Mistral Small 4, si on acceptait un pourcentage mal arrondi (91,99 % pour 92 %), l'écart
-  tomberait à trois réponses justes, sous le seuil de quatre : « Élevé » n'aurait pas été retenu. Une mesure plus
+  tomberait à trois ou quatre réponses justes selon la lecture d'une réponse, pour un seuil de quatre. Une mesure plus
   ancienne, sur d'autres demandes, allait dans le même sens que celle-ci
   ([#1045](https://github.com/wevalue-consulting/escouade/issues/1045#issuecomment-7644725074)).
 - **« Élevé » n'a été essayé ni avec une application ni avec une pièce jointe.** Le premier compte rendu d'une
