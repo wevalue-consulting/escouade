@@ -2,6 +2,7 @@
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { APPROVED_IN_PROGRESS } from "@openbot/shared/approval-outcomes";
 import { offersStandingRule } from "@openbot/shared/standing-rule";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { and, eq, inArray } from "drizzle-orm";
@@ -182,7 +183,19 @@ test("une règle d'équipe qui demande ouvre une carte fermée, et le serveur n'
     (await service.decide(owner, card?.id ?? "", "allow_once")).status,
   ).toBe("approved");
 
-  // La suivante redemande, fermée aussi ; « Refuser » reste possible.
+  /*
+   * Escouade (#1845) : tant que l'action autorisée n'est pas faite, la redemander n'ouvre pas de
+   * seconde carte. Ce test en attendait une : deux accords pour une même action, faite deux fois.
+   */
+  await expect(gate(here)).rejects.toThrow(APPROVED_IN_PROGRESS);
+  await service.resume(owner, card?.id ?? "", {
+    validate: async (reprise) => reprise,
+    execute: async () => ({ content: "Étiquette créée." }),
+    continue: async () => {},
+  });
+  expect((await store.get(owner, card?.id ?? "")).status).toBe("completed");
+
+  // Une fois faite, la suivante redemande, fermée aussi ; « Refuser » reste possible.
   const next = await gate(here);
   expect(next?.action.policy).toMatchObject({ closed: true });
   expect((await service.decide(owner, next?.id ?? "", "deny")).status).toBe(

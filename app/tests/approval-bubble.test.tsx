@@ -194,7 +194,7 @@ test.each([
   [
     "hand_off",
     [
-      "I did it myself: You've done it, so the Bot carries on from there.",
+      "I did it myself: You've done it, so the Bot will carry on from there.",
       "Don't do it: The Bot doesn't do it, and is told you said no.",
     ],
     "Don't do it",

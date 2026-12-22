@@ -37,6 +37,7 @@ import {
   nommeUnSecret,
   SECRET_DANS_UN_NOM,
 } from "./repere-secret";
+import type { TourPartage } from "./un-seul-tour";
 
 /**
  * `handled` answers a hand-off: the person did it themselves, so it is never executed for them.
@@ -635,6 +636,12 @@ export type ApprovalStore = {
       exceptId?: string;
     },
   ): Promise<ApprovalRecord[]>;
+  /**
+   * Escouade (#1845) : un tour que plusieurs cartes ont arrêté ne repart qu'une fois
+   * (./un-seul-tour.ts). Absent d'un magasin, chaque réponse relance le tour, comme pour une carte
+   * seule.
+   */
+  tour?: TourPartage;
   policy?: ApprovalPolicyStore;
 };
 /**

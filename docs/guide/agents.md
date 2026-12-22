@@ -2283,7 +2283,18 @@ votre réponse sur la carte suivante.
 Une carte en attente vous attend sans limite de temps. Vous pouvez quitter la conversation,
 travailler ailleurs et y revenir plus tard : la carte est toujours dans le fil et sur la page
 **Validations**, même si vos collègues IA vous ont demandé une centaine d'autres accords entre-temps
-(#1692). Le collègue IA reprend dès que vous répondez.
+(#1692). Le collègue IA reprend dès que vous y avez répondu, à toutes s'il y en a plusieurs.
+
+**Plusieurs cartes de validation à la fois.** Quand le collègue IA demande plusieurs actions d'un coup,
+chaque carte a sa réponse. Une action autorisée est faite tout de suite, sans attendre les autres. Le
+collègue IA, lui, reprend quand vous avez répondu à toutes les cartes : il vous répond une fois, en
+sachant ce qui est fait, refusé ou en échec (#1845). En attendant, l'étape de chaque action dans la
+conversation montre déjà son résultat : inutile de la refaire. S'il reste une carte, vous n'êtes pas
+bloqué : vous pouvez lui écrire, et il sait que cette carte vous attend encore.
+
+**Répondez aux cartes avant d'écrire autre chose, si vous le pouvez.** Quand vous répondez à une carte
+après un autre message, le collègue IA repart de la demande qui a ouvert la carte, sans ce qui a été
+écrit et fait depuis. Il peut alors refaire une action : vérifiez-le (#1848).
 
 Quand un volet recouvre une question, le texte déjà saisi reste dans le champ.
 Au retour, sélectionnez à nouveau votre réponse ou revenez dans le champ pour relire
@@ -3320,7 +3331,12 @@ vérifiez vos droits et la destination avec la personne responsable du tableau.
 Si votre conversation perd l'accès à l'organisation Grist, vous ne pouvez plus
 consulter la carte d'ajout ou son reçu, ni décider depuis un ancien onglet. Une
 ancienne demande d'ajout dont la destination ne peut plus être vérifiée reste
-inaccessible. Signalez une attente persistante à votre administrateur.
+inaccessible. Signalez une attente persistante à votre administrateur. Si d'autres cartes, venues avec
+celle-ci, attendent encore votre réponse, répondez-leur : le collègue IA reprend alors sans attendre la
+carte disparue, et sait que cet ajout n'a pas été fait (#1845). Si l'accès se perd **après** vos
+réponses aux autres cartes, les actions autorisées sont faites, mais le collègue IA ne reprend pas de
+lui-même. Écrivez-lui : il vous répond en sachant ce qui est fait. Si c'était une tâche programmée, ce
+passage garde la mention **Vous attend**.
 
 Sur la carte **Modifier une ligne dans Grist**, vérifiez le document, la table, la ligne et les
 valeurs de chaque colonne. Par exemple, la carte indique **Avant 30** et **Après 35,25** pour
@@ -3354,7 +3370,7 @@ avoir lieu. Vérifiez le résultat dans Grist avant toute autre action.
 
 Si une règle « Vous laisser la main » vise ces écritures, la carte vous les laisse : vous les faites
 vous-même dans Grist, puis vous choisissez **Je l'ai fait moi-même** (#696). Le collègue IA n'écrit
-rien et reprend à partir de là. La conversation indique « Vous l'avez fait vous-même. », et le
+rien et reprendra à partir de là. La conversation indique « Vous l'avez fait vous-même. », et le
 registre garde votre décision, « Fait par l'agent », sans refus, au retour de la carte comme à sa
 relecture, tant que le document reste dans votre espace Grist. Une limite : si vous changez de
 service entre-temps et que le document n'y est plus, le collègue IA reçoit un refus en revenant à

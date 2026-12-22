@@ -122,6 +122,11 @@ export class ThreadLocks {
     return held !== undefined && held.runId !== runId;
   }
 
+  /** Escouade (#1845) : vrai si ce run tient encore le verrou de ce thread. */
+  heldBy(threadId: string, runId: string): boolean {
+    return this.#current(threadId)?.runId === runId;
+  }
+
   /** La personne pour qui le verrou a été pris. */
   ownerOf(threadId: string): string | undefined {
     return this.#current(threadId)?.ownerId;

@@ -62,7 +62,7 @@ describe("OPENBOT_ASK_BEFORE_CHANGES_DEFAULT", () => {
       "utf8",
     );
     expect(source).toMatch(
-      /createApprovalStore\(database, \{\s*servicesEnabled,\s*askBeforeChangesDefault: config\.askBeforeChangesDefault,\s*\}\)/,
+      /createApprovalStore\(database, \{\s*servicesEnabled,\s*askBeforeChangesDefault: config\.askBeforeChangesDefault,\s*gristOrganizationsOf,\s*\}\)/,
     );
   });
 });

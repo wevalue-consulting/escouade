@@ -1,0 +1,2046 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { Message, RunAgentInput, ToolCall } from "@ag-ui/client";
+import { type ChatCompletionRequest, LLMock } from "@copilotkit/aimock";
+import {
+  APPROVED_IN_PROGRESS,
+  CARD_UNAVAILABLE,
+  DECLINED_BY_PERSON,
+  MAYBE_RUN,
+  OUTCOME_UNKNOWN,
+  WAITING_FOR_DECISION,
+} from "@openbot/shared/approval-outcomes";
+import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
+import { createTurnRunner } from "@openbot/toolkit/run-turn";
+import { GRIST_UPDATE, GRIST_UPDATE_TOOL } from "@openbot/shared/grist-update";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { createActorAgentResolver } from "../src/agents/agent-resolver";
+import { createAgentProfileStore } from "../src/agents/profile-store";
+import type { AgentActor } from "../src/agents/profile-types";
+import { serverTurnAdmission } from "../src/agents/turn-admission";
+import {
+  createEtatDesAppels,
+  createResultatsDuFil,
+  filsAvecEtat,
+} from "../src/approvals/etat-des-appels";
+import { createApprovedActionExecutor } from "../src/approvals/execute";
+import {
+  createApprovalResumeTick,
+  RESUME_CUT_OFF_GROUP_LINE,
+  RESUME_CUT_OFF_LINE,
+} from "../src/approvals/resume-sweep";
+import type { GristOrganizationsOf } from "../src/approvals/grist-update";
+import { createApprovalRoutes } from "../src/approvals/routes";
+import { createApprovalService } from "../src/approvals/service";
+import { createApprovalStore } from "../src/approvals/store";
+import { createTourPartage } from "../src/approvals/un-seul-tour";
+import { createAuditStore, PERSON_INITIATOR } from "../src/audit";
+import {
+  createGroupConversations,
+  createGroupStore,
+} from "../src/channels/group";
+import { createChannelStore } from "../src/channels/routes";
+import { createThreadIdentity } from "../src/channels/thread-identity";
+import { loadConfig } from "../src/config";
+import { mountCopilotRuntime, type RegisteredAgent } from "../src/copilot";
+import { createCredentialStore } from "../src/credentials";
+import { createDatabase } from "../src/db/client";
+import {
+  agentProfiles,
+  agents,
+  approvalRequests,
+  auditEvents,
+  channelMemberships,
+  channels,
+  channelThreads,
+  credentials,
+  mcpServers,
+  mcpTools,
+  pluginGrants,
+  responsibilityRuns,
+  routineRuns,
+  routines,
+  users,
+  workItems,
+} from "../src/db/schema";
+import { groupBotThreads, groupMessages } from "../src/db/schema/group";
+import { localThreads } from "../src/db/schema/threads";
+import {
+  COFFRE_MESSAGERIE,
+  installerCoffreMessagerie,
+  poserAccesMessagerie,
+} from "../src/plugins/messagerie-coffre";
+import { gristOrganizationId } from "../src/plugins/grist-config";
+import { groupScopeForThread } from "../src/plugins/group-source";
+import { createPluginStore, PluginRefusedError } from "../src/plugins/store";
+import {
+  grantedTools,
+  REFUSAL_MARKER,
+  vendorAnswer,
+} from "../src/plugins/tools";
+import { PRIVATE_SHARE_TOOL_REF } from "../src/proactive/private-share";
+import { createResponsibilityStore } from "../src/responsibilities/store";
+import type { ResponsibilityStore } from "../src/responsibilities/types";
+import { RECU_GRIST_MASQUE } from "../src/runtime/historique-grist";
+import {
+  createLocalThreadPlatform,
+  serverRunnerView,
+} from "../src/runtime/local-thread-platform";
+import { PostgresAgentRunner } from "../src/runtime/postgres-agent-runner";
+import { createWorkQueue, DEFAULT_MAX_ATTEMPTS } from "../src/work/queue";
+import { TEST_POOL, testDatabaseUrl } from "./support/database";
+import { testEnvironment } from "./support/environment";
+import {
+  DOMAINE,
+  demarrerMessagerieDeTest,
+  IDENTIFIANT,
+  MOT_DE_PASSE,
+} from "./support/messagerie-de-test";
+
+/*
+ * Escouade (#1845) : DEUX CARTES D'UN MÊME MESSAGE, UNE SEULE REPRISE.
+ *
+ * Chaque réponse relançait un tour depuis le même point. Le premier lisait « Maybe run » pour l'action
+ * dont la carte attendait encore, et le second ne savait rien de ce que le premier avait fait : la
+ * personne recevait deux réponses, et une action demandée ensuite était faite deux fois.
+ *
+ * Le banc prend les vraies pièces : la messagerie (SMTP et IMAP de test), la porte et le magasin des
+ * validations sur Postgres, la boucle des reprises, le runner durable, et la boucle d'outils du
+ * collègue IA. Seul le modèle est programmé.
+ */
+const database = createDatabase(testDatabaseUrl(), TEST_POOL);
+const suite = randomUUID().slice(0, 8);
+const KEY = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+const SERVEUR = "messagerie";
+const ENVOI = `mcp__${SERVEUR}__send_mail`;
+const BROUILLON = `mcp__${SERVEUR}__create_draft`;
+const messagerie = await demarrerMessagerieDeTest({});
+const CONFIGURATION = messagerie.environnement();
+
+const auditStore = createAuditStore(database);
+const credentialStore = createCredentialStore(database);
+const profileStore = createAgentProfileStore(
+  database,
+  new URL("https://managed.example.test/ag-ui"),
+);
+const channelStore = createChannelStore(
+  database,
+  profileStore,
+  createThreadIdentity("test-deployment"),
+);
+const queue = createWorkQueue(database);
+const approvalStore = createApprovalStore(database);
+const approvalService = createApprovalService(approvalStore);
+const actorFor = async (id: string): Promise<AgentActor> => ({
+  id,
+  role: "user",
+});
+const plugins = createPluginStore({
+  brokerProvider: "composio",
+  database,
+  auditStore,
+  credentials: credentialStore,
+  encryptionKey: KEY,
+  policy: () => ({ mode: "enforce", deny: [], allow: ["true"] }),
+  approvalGate: async (candidate) => {
+    await avantLaPorte?.(candidate.args);
+    return approvalService.gate(candidate);
+  },
+});
+/** Retient un appel avant sa porte, pour ouvrir sa carte après une autre. */
+let avantLaPorte: ((args: unknown) => Promise<void>) | undefined;
+
+const llm = new LLMock({ host: "127.0.0.1", port: 0 });
+type Pas = {
+  content?: string;
+  toolCalls?: { name: string; arguments: string }[];
+};
+let script: (request: ChatCompletionRequest) => Pas | Promise<Pas> = () => ({
+  content: "Fait.",
+});
+/** Ce que le modèle a reçu, dans l'ordre. */
+const requetes: ChatCompletionRequest[] = [];
+const roster = new Map<string, RegisteredAgent>();
+const resolver = createActorAgentResolver({
+  loadAgents: async () => [...roster.values()],
+  model: { provider: "openai", defaultModel: "gpt-5.5" },
+  resolveModelApiKey: async () => "test-key",
+  loadToolsForActor: (actorId, initiator) => (botId) =>
+    grantedTools({
+      store: plugins,
+      botId,
+      actorId,
+      ...(initiator ? { initiator } : {}),
+    }),
+});
+const runner = await PostgresAgentRunner.create({ database });
+const etat = createEtatDesAppels(database);
+const enregistres = createLocalThreadPlatform(runner);
+const platform = filsAvecEtat(enregistres, etat);
+const tourSur = (fils: typeof platform) =>
+  createTurnRunner({
+    admission: serverTurnAdmission,
+    intelligence: fils,
+    runner: serverRunnerView(runner),
+    buildAgentFor: ({ ownerUserId, agentId, initiator }) =>
+      resolver.resolveAgentForActor(
+        { id: ownerUserId, role: "user" },
+        agentId,
+        {
+          initiator,
+        },
+      ),
+  });
+const runTurn = tourSur(platform);
+const reponses: string[] = [];
+type Boucle = Parameters<typeof createApprovalResumeTick>[0];
+const envoyer = createApprovedActionExecutor({
+  sourceFor: async () => ({}),
+  gate: approvalService.gate,
+  computerTools: async () => [],
+  hostTools: () => [],
+  callTool: (input) => plugins.callTool(input),
+  credentialActorFor: async (actorId) => actorId,
+  spendOneTimeConsent: async () => {},
+  coordinationCall: async () => null,
+  answer: vendorAnswer,
+  privateShareToolRef: PRIVATE_SHARE_TOOL_REF,
+  refusalMarker: REFUSAL_MARKER,
+  personInitiator: PERSON_INITIATOR,
+});
+/** La boucle des reprises d'un serveur. Deux boucles de noms différents sont deux serveurs. */
+const serveur = (nom: string, autrement: Partial<Boucle> = {}) =>
+  createApprovalResumeTick({
+    recordDeadlineLine: async () => {},
+    ecart: async () => null,
+    approvalQueue: queue,
+    approvalOwner: `deux-cartes-${suite}-${nom}`,
+    approvalService,
+    executeApprovedAction: envoyer,
+    database,
+    auditStore,
+    responsibilityStore: {} as ResponsibilityStore,
+    groupConversations: {
+      continueWaiting: (_id, run) => run(),
+      closeWaiting: async () => false,
+    },
+    approvalContinuationRunner: runTurn,
+    channelStore,
+    actorFor,
+    sourceForCoordinationRun: async () => null,
+    notify: async (_scope, { text }) => {
+      reponses.push(text);
+    },
+    runEnCours: (run) => runner.runEnCours(run),
+    busyRetry: { firstMs: 1, maxMs: 1, tries: 40 },
+    ...autrement,
+  });
+const reprendre = serveur("a");
+
+const people: string[] = [];
+const objectifsLances: string[] = [];
+const bots: string[] = [];
+const avant: Record<string, string | undefined> = {};
+
+beforeAll(async () => {
+  llm.on({ predicate: () => true }, async (request) => {
+    requetes.push(request);
+    return script(request);
+  });
+  const model = await llm.start();
+  for (const [cle, valeur] of Object.entries({
+    ...CONFIGURATION,
+    OPENAI_BASE_URL: `${model}/v1`,
+    OPENAI_API_KEY: "test-key",
+    // Le runtime CopilotKit appellerait son éditeur au montage.
+    COPILOTKIT_TELEMETRY_DISABLED: "true",
+  })) {
+    avant[cle] = process.env[cle];
+    process.env[cle] = valeur;
+  }
+  installerCoffreMessagerie({ store: credentialStore, encryptionKey: KEY });
+  await plugins.addServer({ key: SERVEUR, by: "admin@example.test" });
+});
+beforeEach(() => {
+  requetes.length = 0;
+  reponses.length = 0;
+  messagerie.recus.length = 0;
+  avantLaPorte = undefined;
+});
+afterAll(async () => {
+  await llm.stop();
+  runner.dispose();
+  for (const [cle, valeur] of Object.entries(avant)) {
+    if (valeur === undefined) delete process.env[cle];
+    else process.env[cle] = valeur;
+  }
+  installerCoffreMessagerie(null);
+  // Les runs d'objectif aussi : laissés dus, la boucle d'une autre suite les prendrait.
+  await database
+    .delete(workItems)
+    .where(
+      sql`${workItems.payload}->>'ownerUserId' in ${people} or ${workItems.payload}->>'runId' = any(string_to_array(${objectifsLances.join(",")}, ','))`,
+    );
+  await database
+    .delete(localThreads)
+    .where(inArray(localThreads.ownerId, people));
+  const theirs = await database
+    .select({ id: channelMemberships.channelId })
+    .from(channelMemberships)
+    .where(inArray(channelMemberships.userId, people));
+  if (theirs.length)
+    await database.delete(channels).where(
+      inArray(
+        channels.id,
+        theirs.map(({ id }) => id),
+      ),
+    );
+  await database
+    .delete(pluginGrants)
+    .where(inArray(pluginGrants.agentId, bots));
+  await database.delete(mcpTools).where(eq(mcpTools.serverId, SERVEUR));
+  await database.delete(mcpServers).where(eq(mcpServers.id, SERVEUR));
+  await database
+    .delete(credentials)
+    .where(
+      and(
+        eq(credentials.provider, COFFRE_MESSAGERIE.provider),
+        inArray(credentials.keyId, people),
+      ),
+    );
+  await database.delete(users).where(inArray(users.id, people));
+  await database
+    .delete(agentProfiles)
+    .where(inArray(agentProfiles.agentId, bots));
+  await database.delete(agents).where(inArray(agents.id, bots));
+  await database.$client.close();
+  await messagerie.arreter();
+});
+
+async function seed() {
+  const id = `deux-cartes-${suite}-${randomUUID()}`;
+  await database
+    .insert(users)
+    .values({ id, email: `${id}@example.test`, name: "Alice" });
+  people.push(id);
+  const owner = await actorFor(id);
+  const bot = await profileStore.create(owner, {
+    name: "Assistant",
+    title: "Courrier",
+    roleDescription: "Écrit pour la personne.",
+    visibility: "private",
+  });
+  bots.push(bot.id);
+  roster.set(bot.id, {
+    id: bot.id,
+    name: "Assistant",
+    type: "built_in",
+    systemPrompt: "Écris ce que la personne demande.",
+  });
+  await database.insert(pluginGrants).values(
+    ["send_mail", "create_draft"].map((outil) => ({
+      kind: "mcp" as const,
+      ref: `${SERVEUR}/${outil}`,
+      agentId: bot.id,
+    })),
+  );
+  await poserAccesMessagerie(
+    { encryptionKey: KEY, store: credentialStore, auditStore },
+    id,
+    {
+      identifiant: IDENTIFIANT,
+      motDePasse: MOT_DE_PASSE,
+      adresse: IDENTIFIANT,
+    },
+  );
+  const own = await channelStore.direct(owner, bot.id);
+  return { owner, botId: bot.id, own };
+}
+const courriel = (nom: string) => ({
+  name: ENVOI,
+  arguments: JSON.stringify({
+    to: [`${nom}@${DOMAINE}`],
+    subject: `Réunion ${nom}`,
+    body: `Bonjour ${nom}, la réunion est jeudi.`,
+  }),
+});
+const demandes = (owner: string) =>
+  database
+    .select()
+    .from(approvalRequests)
+    .where(eq(approvalRequests.ownerUserId, owner))
+    .orderBy(approvalRequests.createdAt);
+
+/** Un tour qui s'arrête sur ses cartes. Sans `rejects`, qui dans Bun bloque le reste du test. */
+async function demander(
+  { owner, botId, own }: Awaited<ReturnType<typeof seed>>,
+  texte: string,
+) {
+  const arret = await runTurn({
+    ownerUserId: owner.id,
+    routineId: `deux-cartes-${suite}`,
+    agentId: botId,
+    threadId: own.threadId,
+    instruction: texte,
+    userMessage: { id: randomUUID(), role: "user", content: texte },
+    initiator: PERSON_INITIATOR,
+  }).then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+  expect(arret).toBeInstanceOf(HeadlessToolSuspension);
+}
+/** Ce que le modèle lit de chaque envoi, par destinataire. */
+function lu(request: ChatCompletionRequest | undefined) {
+  if (!request) throw new Error("Le modèle n'a pas été rappelé.");
+  type Appel = { id: string; function: { name: string; arguments: string } };
+  const appels = request.messages.flatMap(
+    (message) => (message as { tool_calls?: Appel[] }).tool_calls ?? [],
+  );
+  return Object.fromEntries(
+    appels.map(({ id, function: { arguments: args } }) => {
+      const reponses = request.messages.filter(
+        (message) =>
+          message.role === "tool" &&
+          (message as { tool_call_id?: string }).tool_call_id === id,
+      );
+      expect(reponses).toHaveLength(1);
+      return [
+        String(JSON.parse(args).to[0]).split("@")[0],
+        String(reponses[0]?.content),
+      ];
+    }),
+  );
+}
+const PARTI = expect.stringContaining("The mail server accepted 1 address");
+const envoyes = () => messagerie.recus.flatMap((recu) => recu.a).sort();
+const a = (...noms: string[]) => noms.map((nom) => `${nom}@${DOMAINE}`).sort();
+const carteDe = async (owner: string, nom: string) => {
+  const cartes = (await demandes(owner)).filter(
+    ({ action }) =>
+      (action.args as { to: string[] }).to[0] === `${nom}@${DOMAINE}`,
+  );
+  const [carte] = cartes;
+  if (!carte || cartes.length !== 1)
+    throw new Error(
+      `Une carte attendue pour ${nom}, ${cartes.length} trouvées.`,
+    );
+  return carte;
+};
+const repondre = async (
+  owner: string,
+  nom: string,
+  choix: "allow_once" | "deny",
+) => approvalService.decide(owner, (await carteDe(owner, nom)).id, choix);
+const decisions = async (owner: string) =>
+  (
+    await database
+      .select({ id: auditEvents.targetId })
+      .from(auditEvents)
+      .where(
+        and(
+          eq(auditEvents.actorUserId, owner),
+          eq(auditEvents.eventType, "approval.person_decided"),
+        ),
+      )
+  )
+    .map(({ id }) => id)
+    .sort();
+/** Les brouillons rangés sur le serveur de messagerie, tous tests confondus. */
+const brouillons = async () => {
+  const client = await messagerie.ouvrir();
+  const dossier = await client.status("Drafts", { messages: true });
+  await client.logout();
+  return dossier ? (dossier.messages ?? 0) : 0;
+};
+/** Toutes les reprises dues, et une de plus : rien ne doit rester à faire. */
+const toutReprendre = async (tick = reprendre) => {
+  for (let i = 0; i < 6; i += 1) await tick();
+};
+
+/**
+ * Le modèle programmé : il demande les courriels de `noms` dans un même message, redemande ce qu'il
+ * lit « Maybe run », comme un vrai modèle peut le faire, et répond sinon.
+ */
+function ecrireA(...noms: string[]) {
+  script = (request) => {
+    if (!request.messages.some((message) => message.role === "tool"))
+      return { toolCalls: noms.map(courriel) };
+    const doute = Object.entries(lu(request))
+      .filter(([, texte]) => texte.startsWith("Maybe run"))
+      .map(([nom]) => courriel(nom));
+    return doute.length
+      ? { toolCalls: doute }
+      : { content: `Réponse ${requetes.length}` };
+  };
+}
+
+describe("les cartes d'un même message, répondues l'une après l'autre", () => {
+  test.each([
+    ["bob", "carole"],
+    ["carole", "bob"],
+  ])(
+    "%s d'abord, %s ensuite : une seule reprise, une seule réponse, chaque courriel parti une fois",
+    async (premier, second) => {
+      const s = await seed();
+      ecrireA("bob", "carole");
+      await demander(s, "Écris à Bob et à Carole.");
+      expect(requetes).toHaveLength(1);
+
+      await repondre(s.owner.id, premier, "allow_once");
+      await toutReprendre();
+      // L'action autorisée est faite tout de suite. Le tour, lui, attend l'autre carte.
+      expect(envoyes()).toEqual(a(premier));
+      expect(await carteDe(s.owner.id, premier)).toMatchObject({
+        status: "completed",
+        result: { content: PARTI },
+      });
+      expect((await carteDe(s.owner.id, second)).status).toBe("pending");
+      expect(requetes).toHaveLength(1);
+      expect(reponses).toEqual([]);
+
+      await repondre(s.owner.id, second, "allow_once");
+      await toutReprendre();
+      expect(requetes).toHaveLength(2);
+      expect(lu(requetes[1])).toEqual({ bob: PARTI, carole: PARTI });
+      expect(reponses).toEqual(["Réponse 2"]);
+      expect(envoyes()).toEqual(a("bob", "carole"));
+      const cartes = await demandes(s.owner.id);
+      expect(cartes.map(({ status }) => status)).toEqual([
+        "completed",
+        "completed",
+      ]);
+      expect(await decisions(s.owner.id)).toEqual(
+        cartes.map(({ id }) => id).sort(),
+      );
+    },
+    30_000,
+  );
+
+  test.each([
+    ["bob", "allow_once", "carole", "deny"],
+    ["carole", "deny", "bob", "allow_once"],
+  ] as const)(
+    "une autorisée, l'autre refusée (%s %s, puis %s %s) : le modèle lit les deux réponses",
+    async (premier, choix, second, autre) => {
+      const s = await seed();
+      ecrireA("bob", "carole");
+      await demander(s, "Écris à Bob et à Carole.");
+      await repondre(s.owner.id, premier, choix);
+      await toutReprendre();
+      expect(requetes).toHaveLength(1);
+      await repondre(s.owner.id, second, autre);
+      await toutReprendre();
+      expect(requetes).toHaveLength(2);
+      expect(lu(requetes[1])).toEqual({
+        bob: PARTI,
+        carole: DECLINED_BY_PERSON,
+      });
+      expect(reponses).toEqual(["Réponse 2"]);
+      expect(envoyes()).toEqual(a("bob"));
+      expect(await decisions(s.owner.id)).toHaveLength(2);
+    },
+    30_000,
+  );
+
+  test("trois cartes : le tour repart à la troisième réponse, une fois", async () => {
+    const s = await seed();
+    ecrireA("bob", "carole", "david");
+    await demander(s, "Écris à Bob, à Carole et à David.");
+    for (const nom of ["carole", "david"]) {
+      await repondre(s.owner.id, nom, "allow_once");
+      await toutReprendre();
+      expect(requetes).toHaveLength(1);
+    }
+    await repondre(s.owner.id, "bob", "allow_once");
+    await toutReprendre();
+    expect(requetes).toHaveLength(2);
+    expect(lu(requetes[1])).toEqual({
+      bob: PARTI,
+      carole: PARTI,
+      david: PARTI,
+    });
+    expect(reponses).toEqual(["Réponse 2"]);
+    expect(envoyes()).toEqual(a("bob", "carole", "david"));
+  }, 30_000);
+
+  test("les deux retirées ensemble par une règle : une seule reprise", async () => {
+    const s = await seed();
+    ecrireA("bob", "carole");
+    await demander(s, "Écris à Bob et à Carole.");
+    await approvalStore.policy?.withdrawPending(
+      s.owner.id,
+      "Withdrawn.",
+      () => true,
+    );
+    await toutReprendre();
+    expect(requetes).toHaveLength(2);
+    expect(lu(requetes[1])).toEqual({
+      bob: "Withdrawn.",
+      carole: "Withdrawn.",
+    });
+    expect(reponses).toEqual(["Réponse 2"]);
+    expect(envoyes()).toEqual([]);
+  }, 30_000);
+
+  test("la suite demandée sans carte, un brouillon, n'est faite qu'une fois", async () => {
+    const s = await seed();
+    script = (request) => {
+      const n = request.messages.filter(({ role }) => role === "tool").length;
+      if (n === 0) return { toolCalls: [courriel("bob"), courriel("carole")] };
+      if (n > 2) return { content: `Réponse ${requetes.length}` };
+      return {
+        toolCalls: [
+          {
+            name: BROUILLON,
+            arguments: JSON.stringify({
+              to: [`bob@${DOMAINE}`],
+              subject: "Ordre du jour",
+              body: "À compléter.",
+            }),
+          },
+        ],
+      };
+    };
+    const debut = await brouillons();
+    await demander(s, "Écris à Bob et à Carole, puis prépare l'ordre du jour.");
+    await repondre(s.owner.id, "bob", "allow_once");
+    await toutReprendre();
+    expect(await brouillons()).toBe(debut);
+    await repondre(s.owner.id, "carole", "allow_once");
+    await toutReprendre();
+    expect(await brouillons()).toBe(debut + 1);
+    expect(reponses).toEqual(["Réponse 3"]);
+  }, 30_000);
+});
+
+describe("les réponses qui arrivent ensemble", () => {
+  /**
+   * Deux serveurs ont fait chacun leur action, et arrivent au même instant à « suis-je la dernière ? ».
+   * Une transaction tient d'abord les deux demandes : sans verrou à la lecture, chacune lirait l'autre
+   * encore à traiter, et le tour ne repartirait jamais.
+   */
+  test("deux serveurs au même instant : une seule reprise, jamais zéro", async () => {
+    const s = await seed();
+    ecrireA("bob", "carole");
+    await demander(s, "Écris à Bob et à Carole.");
+    const tour = approvalStore.tour;
+    if (!tour) throw new Error("Le magasin ne sait pas partager un tour.");
+    let arrivees = 0;
+    const ouvrir = Promise.withResolvers<void>();
+    const ensemble = Promise.withResolvers<void>();
+    // Un second serveur a ses propres connexions. Sur le même pool, les deux passeraient l'un après l'autre.
+    const ailleurs = createDatabase(testDatabaseUrl(), TEST_POOL);
+    const services = [tour, createTourPartage(ailleurs)].map((sien) =>
+      createApprovalService({
+        ...approvalStore,
+        tour: {
+          ...sien,
+          suite: async (owner, id) => {
+            arrivees += 1;
+            if (arrivees === 2) ensemble.resolve();
+            await ouvrir.promise;
+            return sien.suite(owner, id);
+          },
+        },
+      }),
+    );
+    await repondre(s.owner.id, "bob", "allow_once");
+    await repondre(s.owner.id, "carole", "allow_once");
+    const passages = services.map((service, rang) =>
+      serveur(`simultane-${rang}`, { approvalService: service })(),
+    );
+    await ensemble.promise;
+    expect(envoyes()).toEqual(a("bob", "carole"));
+    await database.transaction(async (tx) => {
+      await tx
+        .select({ id: approvalRequests.id })
+        .from(approvalRequests)
+        .where(eq(approvalRequests.ownerUserId, s.owner.id))
+        .for("update");
+      ouvrir.resolve();
+      await Bun.sleep(400);
+    });
+    await Promise.all(passages);
+    await ailleurs.$client.close();
+    await toutReprendre();
+    expect(requetes).toHaveLength(2);
+    expect(lu(requetes[1])).toEqual({ bob: PARTI, carole: PARTI });
+    expect(reponses).toEqual(["Réponse 2"]);
+    expect(envoyes()).toEqual(a("bob", "carole"));
+  }, 30_000);
+
+  test("deux onglets répondent à la même carte : une seule décision, un seul envoi", async () => {
+    const s = await seed();
+    ecrireA("bob", "carole");
+    await demander(s, "Écris à Bob et à Carole.");
+    const { id } = await carteDe(s.owner.id, "bob");
+    const essais = await Promise.allSettled([
+      approvalService.decide(s.owner.id, id, "allow_once"),
+      approvalService.decide(s.owner.id, id, "allow_once"),
+    ]);
+    expect(essais.map(({ status }) => status).sort()).toEqual([
+      "fulfilled",
+      "rejected",
+    ]);
+    await Promise.all([serveur("un")(), serveur("deux")()]);
+    await toutReprendre();
+    expect(envoyes()).toEqual(a("bob"));
+    expect(await decisions(s.owner.id)).toEqual([id]);
+    expect(requetes).toHaveLength(1);
+  }, 30_000);
+
+  test("une carte répondue avant que l'autre ne s'ouvre : le tour attend la seconde", async () => {
+    const s = await seed();
+    ecrireA("bob", "carole");
+    const lacher = Promise.withResolvers<void>();
+    // Le premier appel ouvre sa carte, l'autre attend devant la porte : leur ordre varie.
+    let appels = 0;
+    avantLaPorte = async () => {
+      appels += 1;
+      if (appels === 2) await lacher.promise;
+    };
+    const demande = demander(s, "Écris à Bob et à Carole.");
+    try {
+      let ouverte = (await demandes(s.owner.id))[0];
+      while (!ouverte) {
+        await Bun.sleep(20);
+        ouverte = (await demandes(s.owner.id))[0];
+      }
+      while (appels < 2) await Bun.sleep(20);
+      const premier = String((ouverte.action.args as { to: string[] }).to[0]);
+      await approvalService.decide(s.owner.id, ouverte.id, "allow_once");
+      await reprendre();
+      // Le courriel est parti. Le run tourne encore : sa reprise est rendue, sans essai compté.
+      expect(envoyes()).toEqual([premier]);
+      expect((await approvalStore.get(s.owner.id, ouverte.id)).status).toBe(
+        "consumed",
+      );
+      const [reprise] = await database
+        .select()
+        .from(workItems)
+        .where(
+          and(
+            eq(workItems.kind, "approval.resume"),
+            eq(workItems.key, ouverte.id),
+          ),
+        );
+      expect(reprise).toMatchObject({ attempts: 0, finishedAt: null });
+      expect(requetes).toHaveLength(1);
+      lacher.resolve();
+      await demande;
+      await Bun.sleep(20);
+      await toutReprendre();
+      expect(requetes).toHaveLength(1);
+      const seconde = (await demandes(s.owner.id)).find(
+        ({ status }) => status === "pending",
+      );
+      if (!seconde) throw new Error("La seconde carte ne s'est pas ouverte.");
+      await approvalService.decide(s.owner.id, seconde.id, "allow_once");
+      await toutReprendre();
+    } finally {
+      lacher.resolve();
+      await demande.catch(() => undefined);
+    }
+    expect(requetes).toHaveLength(2);
+    expect(lu(requetes[1])).toEqual({ bob: PARTI, carole: PARTI });
+    expect(reponses).toEqual(["Réponse 2"]);
+    expect(envoyes()).toEqual(a("bob", "carole"));
+  }, 30_000);
+
+  /**
+   * La réponse arrive pendant que le run ouvre encore ses cartes, et le run finit juste après « suis-je
+   * la dernière ? ». Le verrou de la conversation ne retient alors plus rien : c'est la fin du run,
+   * lue avant la question, qui compte.
+   */
+  test("une carte ouverte pendant que l'on demande si l'autre est la dernière : le tour l'attend", async () => {
+    const s = await seed();
+    ecrireA("bob", "carole");
+    const lacher = Promise.withResolvers<void>();
+    let appels = 0;
+    avantLaPorte = async () => {
+      appels += 1;
+      if (appels === 2) await lacher.promise;
+    };
+    const tour = approvalStore.tour;
+    if (!tour) throw new Error("Le magasin ne sait pas partager un tour.");
+    const demande = demander(s, "Écris à Bob et à Carole.");
+    const service = createApprovalService({
+      ...approvalStore,
+      tour: {
+        ...tour,
+        suite: async (owner, id) => {
+          const reponse = await tour.suite(owner, id);
+          lacher.resolve();
+          await demande;
+          await Bun.sleep(20);
+          return reponse;
+        },
+      },
+    });
+    try {
+      let ouverte = (await demandes(s.owner.id))[0];
+      while (!ouverte || appels < 2) {
+        await Bun.sleep(20);
+        ouverte = (await demandes(s.owner.id))[0];
+      }
+      await approvalService.decide(s.owner.id, ouverte.id, "allow_once");
+      await serveur("pressé", { approvalService: service })();
+      lacher.resolve();
+      await demande;
+      await Bun.sleep(20);
+      await toutReprendre();
+      expect(requetes).toHaveLength(1);
+      expect(await demandes(s.owner.id)).toHaveLength(2);
+    } finally {
+      lacher.resolve();
+      await demande.catch(() => undefined);
+    }
+  }, 30_000);
+
+  test("une reprise que rien ne reprendra ne retient pas le tour ; prise une dernière fois, si", async () => {
+    const s = await seed();
+    ecrireA("bob", "carole");
+    await demander(s, "Écris à Bob et à Carole.");
+    const bob = await carteDe(s.owner.id, "bob");
+    const carole = await carteDe(s.owner.id, "carole");
+    await repondre(s.owner.id, "bob", "allow_once");
+    const deBob = and(
+      eq(workItems.kind, "approval.resume"),
+      eq(workItems.key, bob.id),
+    );
+    await database
+      .update(workItems)
+      .set({ attempts: DEFAULT_MAX_ATTEMPTS, claimedBy: "un serveur" })
+      .where(deBob);
+    expect(await approvalStore.tour?.retenu(s.owner.id, carole.id)).toBe(true);
+    await database.update(workItems).set({ claimedBy: null }).where(deBob);
+    expect(await approvalStore.tour?.retenu(s.owner.id, carole.id)).toBe(false);
+
+    await repondre(s.owner.id, "carole", "allow_once");
+    await toutReprendre();
+    expect(lu(requetes[1])).toEqual({ bob: OUTCOME_UNKNOWN, carole: PARTI });
+    expect(reponses).toEqual(["Réponse 2"]);
+    expect(envoyes()).toEqual(a("carole"));
+  }, 30_000);
+
+  test("la même action, redemandée pendant qu'elle part : refusée, sans seconde carte", async () => {
+    const s = await seed();
+    ecrireA("bob", "carole");
+    await demander(s, "Écris à Bob et à Carole.");
+    await repondre(s.owner.id, "bob", "allow_once");
+    // Autorisée, et sa reprise n'est pas encore passée : la personne écrit, le modèle insiste.
+    script = (request) =>
+      request.messages.at(-1)?.role === "user"
+        ? { toolCalls: [courriel("bob")] }
+        : { content: "Le courriel est en cours." };
+    await runTurn({
+      ownerUserId: s.owner.id,
+      routineId: `deux-cartes-${suite}`,
+      agentId: s.botId,
+      threadId: s.own.threadId,
+      instruction: "Renvoie à Bob.",
+      userMessage: {
+        id: randomUUID(),
+        role: "user",
+        content: "Renvoie à Bob.",
+      },
+      initiator: PERSON_INITIATOR,
+    });
+    expect(await demandes(s.owner.id)).toHaveLength(2);
+    expect(String(requetes.at(-1)?.messages.at(-1)?.content)).toContain(
+      APPROVED_IN_PROGRESS,
+    );
+    await toutReprendre();
+    expect(envoyes()).toEqual(a("bob"));
+    // « En cours » n'était que provisoire : le tour suivant lit ce qui est arrivé.
+    script = () => ({ content: "C'est fait." });
+    const { messages } = await platform.getThreadMessages({
+      threadId: s.own.threadId,
+      userId: s.owner.id,
+    });
+    const { toolCallId } = await carteDe(s.owner.id, "bob");
+    expect(
+      messages.find((message) => message.toolCallId === toolCallId)?.content,
+    ).toEqual(PARTI);
+  }, 30_000);
+});
+
+/**
+ * Tant qu'une carte attend, le résultat des autres n'est pas dans le fil. L'étape d'une action faite
+ * y dit encore « attend votre réponse » : l'écran lit donc la demande, par cette route.
+ */
+const lire = async (
+  personne: string,
+  fil: string,
+  appels: readonly string[],
+  { role = "user" as "user" | "admin", etats = etat } = {},
+) => {
+  const routes = createApprovalRoutes(
+    createApprovalService(approvalStore, undefined, undefined, {
+      resultatsDuFil: createResultatsDuFil(database, etats),
+    }),
+    async (context, next) => {
+      context.set("actor", {
+        id: personne,
+        email: `${personne}@example.test`,
+        role,
+      });
+      await next();
+    },
+  );
+  const question = new URLSearchParams({ threadId: fil });
+  for (const appel of appels) question.append("toolCallId", appel);
+  const reponse = await routes.request(`/results?${question}`);
+  return {
+    statut: reponse.status,
+    corps: (await reponse.json()) as { results?: Record<string, string> },
+  };
+};
+/** Ce que le fil enregistré dit de chaque appel. */
+const dansLeFil = async (s: Awaited<ReturnType<typeof seed>>) => {
+  const { messages } = await enregistres.getThreadMessages({
+    threadId: s.own.threadId,
+    userId: s.owner.id,
+  });
+  return messages.flatMap(({ role, content }) =>
+    role === "tool" ? [content] : [],
+  );
+};
+
+describe("une carte reste sans réponse", () => {
+  test("la personne écrit : le modèle lit ce qui est fait et ce qui attend, et ne refait rien", async () => {
+    const s = await seed();
+    ecrireA("bob", "carole");
+    await demander(s, "Écris à Bob et à Carole.");
+    await repondre(s.owner.id, "bob", "allow_once");
+    await toutReprendre();
+    const { replyText } = await runTurn({
+      ownerUserId: s.owner.id,
+      routineId: `deux-cartes-${suite}`,
+      agentId: s.botId,
+      threadId: s.own.threadId,
+      instruction: "Où en es-tu ?",
+      userMessage: { id: randomUUID(), role: "user", content: "Où en es-tu ?" },
+      initiator: PERSON_INITIATOR,
+    });
+    expect(replyText).toBe("Réponse 2");
+    expect(requetes).toHaveLength(2);
+    expect(lu(requetes[1])).toEqual({
+      bob: PARTI,
+      carole: WAITING_FOR_DECISION,
+    });
+    expect(envoyes()).toEqual(a("bob"));
+    expect(await demandes(s.owner.id)).toHaveLength(2);
+    // Le fil enregistré garde le vrai résultat.
+    const { messages } = await enregistres.getThreadMessages({
+      threadId: s.own.threadId,
+      userId: s.owner.id,
+    });
+    expect(JSON.stringify(messages)).toContain(
+      "The mail server accepted 1 address",
+    );
+    expect(JSON.stringify(messages)).not.toContain("Maybe run");
+
+    // La seconde carte tient toujours, et son courriel part une fois.
+    await repondre(s.owner.id, "carole", "allow_once");
+    await toutReprendre();
+    expect(envoyes()).toEqual(a("bob", "carole"));
+    expect(lu(requetes[2])).toEqual({ bob: PARTI, carole: PARTI });
+    expect(requetes).toHaveLength(3);
+  }, 30_000);
+
+  /** Le message d'un navigateur, qui répond « Maybe run » à chaque appel sans réponse. */
+  async function ecrireDuNavigateur(
+    s: Awaited<ReturnType<typeof seed>>,
+    etatDesAppels: typeof etat,
+  ) {
+    const { messages } = await enregistres.getThreadMessages({
+      threadId: s.own.threadId,
+      userId: s.owner.id,
+    });
+    const reparee = messages.flatMap(({ toolCalls, ...message }): Message[] => [
+      {
+        ...message,
+        ...(toolCalls
+          ? {
+              toolCalls: toolCalls.map(({ id, name, args }) => ({
+                id,
+                type: "function",
+                function: { name, arguments: args },
+              })),
+            }
+          : {}),
+      } as Message,
+      ...(toolCalls ?? []).map(({ id }) => ({
+        id: randomUUID(),
+        role: "tool" as const,
+        toolCallId: id,
+        content: MAYBE_RUN,
+      })),
+    ]);
+    const runtime = mountCopilotRuntime(
+      loadConfig(testEnvironment()),
+      resolver,
+      async () => ({ id: s.owner.id, name: "Alice" }),
+      async () => s.owner,
+      { runner, etatDesAppels },
+    );
+    return runtime.handler.fetch(
+      new Request(`http://127.0.0.1/api/copilotkit/agent/${s.botId}/run`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "text/event-stream",
+        },
+        body: JSON.stringify({
+          threadId: s.own.threadId,
+          runId: randomUUID(),
+          state: {},
+          messages: [
+            ...reparee,
+            { id: randomUUID(), role: "user", content: "Où en es-tu ?" },
+          ],
+          tools: [],
+          context: [],
+          forwardedProps: {},
+        } satisfies RunAgentInput),
+      }),
+    );
+  }
+
+  test("depuis le navigateur, qui répond « Maybe run » à chaque appel sans réponse", async () => {
+    const s = await seed();
+    ecrireA("bob", "carole");
+    await demander(s, "Écris à Bob et à Carole.");
+    await repondre(s.owner.id, "bob", "allow_once");
+    await toutReprendre();
+    const reponse = await ecrireDuNavigateur(s, etat);
+    expect(reponse.status).toBe(200);
+    await reponse.text();
+    expect(requetes).toHaveLength(2);
+    expect(lu(requetes[1])).toEqual({
+      bob: PARTI,
+      carole: WAITING_FOR_DECISION,
+    });
+    expect(envoyes()).toEqual(a("bob"));
+    expect(await demandes(s.owner.id)).toHaveLength(2);
+  }, 30_000);
+
+  test("depuis le navigateur, base illisible : aucun tour, et la phrase d'une conversation illisible", async () => {
+    const s = await seed();
+    ecrireA("bob", "carole");
+    await demander(s, "Écris à Bob et à Carole.");
+    const reponse = await ecrireDuNavigateur(s, async () => {
+      throw new Error("la base ne répond pas");
+    });
+    expect(reponse.status).toBe(503);
+    expect(await reponse.json()).toMatchObject({ code: "thread_unavailable" });
+    expect(requetes).toHaveLength(1);
+  }, 30_000);
+
+  test("l'écran lit le résultat d'une action faite, alors que le fil dit « attend votre réponse »", async () => {
+    const s = await seed();
+    ecrireA("bob", "carole");
+    await demander(s, "Écris à Bob et à Carole.");
+    await (await ecrireDuNavigateur(s, etat)).text();
+    await repondre(s.owner.id, "bob", "allow_once");
+    await toutReprendre();
+    expect(envoyes()).toEqual(a("bob"));
+    const appels = [
+      (await carteDe(s.owner.id, "bob")).action.toolCallId,
+      (await carteDe(s.owner.id, "carole")).action.toolCallId,
+    ] as const;
+    const fil = await dansLeFil(s);
+    expect(fil).toEqual([WAITING_FOR_DECISION, WAITING_FOR_DECISION]);
+
+    expect(await lire(s.owner.id, s.own.threadId, appels)).toEqual({
+      statut: 200,
+      corps: {
+        results: { [appels[0]]: PARTI, [appels[1]]: WAITING_FOR_DECISION },
+      },
+    });
+    // Rien n'est écrit dans le fil.
+    expect(await dansLeFil(s)).toEqual(fil);
+    expect((await lire(s.owner.id, s.own.threadId, [])).statut).toBe(400);
+  }, 30_000);
+
+  test("un résultat n'est rendu qu'à la personne qui a répondu, tant que la conversation lui est ouverte", async () => {
+    const s = await seed();
+    ecrireA("bob", "carole");
+    await demander(s, "Écris à Bob et à Carole.");
+    await repondre(s.owner.id, "bob", "allow_once");
+    await toutReprendre();
+    const appels = [(await carteDe(s.owner.id, "bob")).action.toolCallId];
+    // La réponse pour une demande qui n'existe pas, à laquelle toutes les autres ressemblent.
+    const rien = await lire(s.owner.id, s.own.threadId, ["inconnu"]);
+    expect(rien).toEqual({ statut: 200, corps: { results: {} } });
+    const lu = async () => lire(s.owner.id, s.own.threadId, appels);
+    expect((await lu()).corps.results).toEqual({ [appels[0] ?? ""]: PARTI });
+
+    const autre = await seed();
+    expect(await lire(autre.owner.id, s.own.threadId, appels)).toEqual(rien);
+    expect(await lire(s.owner.id, autre.own.threadId, appels)).toEqual(rien);
+    // Un administrateur qui n'est pas dans la conversation, puis un autre membre qui y est.
+    expect(
+      await lire(autre.owner.id, s.own.threadId, appels, { role: "admin" }),
+    ).toEqual(rien);
+    await database
+      .insert(channelMemberships)
+      .values({ channelId: s.own.id, userId: autre.owner.id });
+    expect(await lire(autre.owner.id, s.own.threadId, appels)).toEqual(rien);
+
+    // Supprimée, puis rétablie.
+    const supprimee = (deletedAt: Date | null) =>
+      database
+        .update(channels)
+        .set({ deletedAt })
+        .where(eq(channels.id, s.own.id));
+    await supprimee(new Date());
+    expect(await lu()).toEqual(rien);
+    await supprimee(null);
+    expect((await lu()).corps.results).not.toEqual({});
+
+    // Ses autres conversations n'ouvrent pas celle-ci.
+    await database
+      .insert(channelMemberships)
+      .values({ channelId: autre.own.id, userId: s.owner.id });
+    await database.insert(channelThreads).values({
+      channelId: autre.own.id,
+      userId: s.owner.id,
+      threadId: randomUUID(),
+    });
+    await database.insert(groupBotThreads).values({
+      ownerUserId: s.owner.id,
+      channelId: autre.own.id,
+      agentId: autre.botId,
+      threadId: randomUUID(),
+    });
+    // Un groupe : chaque personne y a son fil avec chaque collègue IA, et le garde après son départ.
+    await database
+      .delete(channelThreads)
+      .where(eq(channelThreads.channelId, s.own.id));
+    expect(await lu()).toEqual(rien);
+    await database.insert(groupBotThreads).values({
+      ownerUserId: s.owner.id,
+      channelId: s.own.id,
+      agentId: s.botId,
+      threadId: s.own.threadId,
+    });
+    expect((await lu()).corps.results).toEqual({ [appels[0] ?? ""]: PARTI });
+    await database
+      .delete(channelMemberships)
+      .where(
+        and(
+          eq(channelMemberships.channelId, s.own.id),
+          eq(channelMemberships.userId, s.owner.id),
+        ),
+      );
+    expect(await lu()).toEqual(rien);
+  }, 30_000);
+
+  test("le texte rendu est celui que le fil recevra, mot pour mot", async () => {
+    const s = await seed();
+    ecrireA("bob", "carole", "ines");
+    await demander(s, "Écris aux trois.");
+    await repondre(s.owner.id, "bob", "allow_once");
+    await repondre(s.owner.id, "carole", "deny");
+    await toutReprendre();
+    const appels = [
+      (await carteDe(s.owner.id, "bob")).action.toolCallId,
+      (await carteDe(s.owner.id, "carole")).action.toolCallId,
+    ];
+    const { corps } = await lire(s.owner.id, s.own.threadId, appels);
+    expect(Object.keys(corps.results ?? {}).sort()).toEqual([...appels].sort());
+    await repondre(s.owner.id, "ines", "deny");
+    await toutReprendre();
+    const { messages } = await enregistres.getThreadMessages({
+      threadId: s.own.threadId,
+      userId: s.owner.id,
+    });
+    for (const appel of appels)
+      expect(
+        messages
+          .filter(
+            (message) =>
+              message.role === "tool" &&
+              (message as { toolCallId?: string }).toolCallId === appel,
+          )
+          .map(({ content }) => content),
+      ).toEqual([corps.results?.[appel]]);
+  }, 30_000);
+});
+
+/**
+ * L'instantané d'une reprise date de l'ouverture de sa carte. Ce que les autres cartes y disaient
+ * d'elles-mêmes peut être faux quand il ressert.
+ */
+describe("un tour qui repart d'un instantané", () => {
+  test("deux cartes de deux messages : un courriel parti n'est pas dit « rien n'a été fait »", async () => {
+    const s = await seed();
+    script = (request) => {
+      const demande = request.messages.findLast(({ role }) => role === "user");
+      const lus = request.messages.some(({ role }) => role === "tool")
+        ? Object.keys(lu(request))
+        : [];
+      const nom = String(demande?.content).includes("Carole")
+        ? "carole"
+        : "bob";
+      return lus.includes(nom)
+        ? { content: `Réponse ${requetes.length}` }
+        : { toolCalls: [courriel(nom)] };
+    };
+    await demander(s, "Écris à Bob.");
+    await demander(s, "Écris aussi à Carole.");
+    expect(lu(requetes[1])).toEqual({ bob: WAITING_FOR_DECISION });
+    await repondre(s.owner.id, "bob", "allow_once");
+    await toutReprendre();
+    await repondre(s.owner.id, "carole", "allow_once");
+    await toutReprendre();
+    expect(envoyes()).toEqual(a("bob", "carole"));
+    expect(lu(requetes.at(-1))).toEqual({ bob: PARTI, carole: PARTI });
+  }, 30_000);
+
+  test("une carte à côté d'une autre attente, une connexion : lue « attend », pas « peut-être faite »", async () => {
+    const s = await seed();
+    ecrireA("bob", "carole");
+    await demander(s, "Écris à Bob et à Carole.");
+    // Le second appel tient la place d'une connexion demandée à l'ordinateur : sa reprise ne passe pas
+    // par les validations (`createSignInResumer`), et apporte sa propre réponse.
+    const snapshot = (await carteDe(s.owner.id, "carole")).action.continuation;
+    if (!snapshot) throw new Error("La carte n'a pas d'instantané.");
+    const { replyText } = await runTurn({
+      ownerUserId: s.owner.id,
+      routineId: "sign-in",
+      agentId: s.botId,
+      threadId: s.own.threadId,
+      instruction: "",
+      initiator: PERSON_INITIATOR,
+      continuation: {
+        snapshot,
+        result: { content: "The person signed in." },
+        messageId: randomUUID(),
+      },
+    });
+    expect(replyText).toBe("Réponse 2");
+    expect(lu(requetes[1])).toEqual({
+      bob: WAITING_FOR_DECISION,
+      carole: "The person signed in.",
+    });
+    expect(await demandes(s.owner.id)).toHaveLength(2);
+    expect(envoyes()).toEqual([]);
+  }, 30_000);
+
+  test("une écriture Grist que la dernière carte ne connaissait pas y entre masquée", async () => {
+    const s = await seed();
+    ecrireA("bob", "carole");
+    await demander(s, "Écris à Bob et à Carole.");
+    const grist = await carteDe(s.owner.id, "bob");
+    const derniere = await carteDe(s.owner.id, "carole");
+    const avec = (
+      { action }: typeof grist,
+      change: (appel: ToolCall) => ToolCall[],
+    ) => {
+      if (!action.continuation) throw new Error("La carte n'a pas de suite.");
+      return {
+        ...action.continuation,
+        messages: action.continuation.messages.map((message) =>
+          message.role === "assistant" && message.toolCalls
+            ? { ...message, toolCalls: message.toolCalls.flatMap(change) }
+            : message,
+        ),
+      };
+    };
+    await database
+      .update(approvalRequests)
+      .set({
+        status: "completed",
+        result: { content: "Cellules privées." },
+        action: {
+          ...grist.action,
+          toolRef: GRIST_UPDATE,
+          continuation: {
+            ...avec(grist, (appel) =>
+              appel.id === grist.toolCallId
+                ? [
+                    {
+                      ...appel,
+                      function: {
+                        name: GRIST_UPDATE_TOOL,
+                        arguments: '{"valeur":"Salaire 1234"}',
+                      },
+                    },
+                  ]
+                : [appel],
+            ),
+            toolName: GRIST_UPDATE_TOOL,
+          },
+        },
+      })
+      .where(eq(approvalRequests.id, grist.id));
+    await database
+      .update(approvalRequests)
+      .set({
+        status: "consumed",
+        result: { content: "Envoyé." },
+        action: {
+          ...derniere.action,
+          continuation: avec(derniere, (appel) =>
+            appel.id === grist.toolCallId ? [] : [appel],
+          ),
+        },
+      })
+      .where(eq(approvalRequests.id, derniere.id));
+    const suites: Message[][] = [];
+    await approvalService.resume(s.owner.id, derniere.id, {
+      validate: async (action) => action,
+      execute: async () => {
+        throw new Error("L'action est déjà faite.");
+      },
+      continue: async ({ continuation }) => {
+        suites.push(continuation.messages);
+      },
+    });
+    expect(suites).toHaveLength(1);
+    const ecrit = JSON.stringify(suites[0]);
+    expect(ecrit).toContain(grist.toolCallId);
+    expect(ecrit).not.toContain("1234");
+    expect(ecrit).not.toContain("Cellules privées");
+  }, 30_000);
+});
+
+describe("ce qui attendait la carte répondue en premier", () => {
+  /** Deux cartes ouvertes, la première répondue tenant l'attente de la conversation. */
+  async function deuxCartes() {
+    const s = await seed();
+    ecrireA("bob", "carole");
+    await demander(s, "Écris à Bob et à Carole.");
+    return {
+      ...s,
+      bob: await carteDe(s.owner.id, "bob"),
+      carole: await carteDe(s.owner.id, "carole"),
+    };
+  }
+
+  /** Une routine dont le passage attend cette carte. Rend de quoi relire le passage. */
+  async function routineQuiAttend(
+    s: Awaited<ReturnType<typeof deuxCartes>>,
+    carte: { id: string },
+  ) {
+    const routineId = `deux-cartes-${suite}-${randomUUID()}`;
+    await database.insert(routines).values({
+      id: routineId,
+      ownerUserId: s.owner.id,
+      agentId: s.botId,
+      channelId: s.own.id,
+      instruction: "Écris à Bob et à Carole chaque lundi.",
+      cron: "0 9 * * 1",
+      nextRunAt: new Date(Date.now() + 86_400_000),
+    });
+    const id = randomUUID();
+    await database.insert(routineRuns).values({
+      id,
+      routineId,
+      status: "waiting",
+      waiting: { kind: "approval", approvalId: carte.id, requestId: carte.id },
+    });
+    return async () =>
+      (
+        await database.select().from(routineRuns).where(eq(routineRuns.id, id))
+      )[0];
+  }
+
+  test("une routine : elle attend la seconde carte, puis réussit", async () => {
+    const s = await deuxCartes();
+    const passage = await routineQuiAttend(s, s.bob);
+    await approvalService.decide(s.owner.id, s.bob.id, "allow_once");
+    await toutReprendre();
+    expect(await passage()).toMatchObject({
+      status: "waiting",
+      waiting: { approvalId: s.carole.id, requestId: s.carole.id },
+    });
+    await approvalService.decide(s.owner.id, s.carole.id, "allow_once");
+    await toutReprendre();
+    expect(await passage()).toMatchObject({
+      status: "succeeded",
+      waiting: null,
+    });
+    expect(requetes).toHaveLength(2);
+  }, 30_000);
+
+  const conversationsDeGroupe = () =>
+    createGroupConversations({
+      ecart: async () => null,
+      store: createGroupStore(database, randomUUID),
+      queue,
+      owner: `deux-cartes-${suite}`,
+      roster: async () => [],
+      runTurn,
+      caps: { maxDepth: 1, maxPerRun: 1 },
+      mayAddress: async () => false,
+      auditStore,
+    });
+
+  /**
+   * Un serveur à services : la carte de Carole y est une écriture Grist, dont la conversation garde
+   * ou perd l'organisation. `acces` rend les organisations à chaque lecture.
+   */
+  async function avecUneCarteGrist(
+    acces: GristOrganizationsOf,
+    organisation = "organisation",
+  ) {
+    const s = await deuxCartes();
+    const { continuation } = s.carole.action;
+    if (!continuation) throw new Error("La carte n'a pas de suite.");
+    await database
+      .update(approvalRequests)
+      .set({
+        action: {
+          ...s.carole.action,
+          toolRef: GRIST_UPDATE,
+          gristOrganizationId: organisation,
+          continuation: { ...continuation, toolName: GRIST_UPDATE_TOOL },
+        },
+      })
+      .where(eq(approvalRequests.id, s.carole.id));
+    // Comme sur une instance à services : ailleurs, `decide` refuse toute carte Grist, même visible.
+    const magasin = createApprovalStore(database, {
+      gristOrganizationsOf: acces,
+      servicesEnabled: true,
+    });
+    const etatDuService = createEtatDesAppels(database, acces);
+    const service = createApprovalService(magasin, undefined, undefined, {
+      gristOrganizationsOf: acces,
+      resultatsDuFil: createResultatsDuFil(database, etatDuService),
+    });
+    return {
+      ...s,
+      magasin,
+      service,
+      tick: serveur("services", {
+        approvalService: service,
+        approvalContinuationRunner: tourSur(
+          filsAvecEtat(enregistres, etatDuService),
+        ),
+      }),
+      etat: etatDuService,
+    };
+  }
+
+  test("une carte Grist que la personne ne voit plus ne retient pas le tour, ni la routine qui l'attend", async () => {
+    const s = await avecUneCarteGrist(async () => []);
+    const passage = await routineQuiAttend(s, s.bob);
+    // La boîte ne la montre plus, et aucune réponse n'est reçue.
+    await expect(
+      s.service.decide(s.owner.id, s.carole.id, "deny"),
+    ).rejects.toThrow("no longer available for approval");
+    const lue = await s.etat(
+      { ownerUserId: s.owner.id, threadId: s.own.threadId },
+      s.carole.action.continuation?.messages ?? [],
+    );
+    expect(JSON.stringify(lue)).toContain(CARD_UNAVAILABLE);
+
+    await s.service.decide(s.owner.id, s.bob.id, "allow_once");
+    expect(
+      await s.magasin.tour?.autreCarteEnAttente(s.owner.id, s.bob.id),
+    ).toBe(false);
+    await toutReprendre(s.tick);
+    expect(envoyes()).toEqual(a("bob"));
+    expect(requetes).toHaveLength(2);
+    expect(lu(requetes[1])).toEqual({ bob: PARTI, carole: CARD_UNAVAILABLE });
+    expect(reponses).toEqual(["Réponse 2"]);
+    expect(await passage()).toMatchObject({
+      status: "succeeded",
+      waiting: null,
+    });
+  }, 30_000);
+
+  test("une écriture Grist faite : son résultat reste sur sa carte, que l'accès soit gardé ou perdu", async () => {
+    let acces: string[] = ["organisation"];
+    const s = await avecUneCarteGrist(async () => acces);
+    const SECRET = "Ligne 12 : 35,25";
+    await database
+      .update(approvalRequests)
+      .set({
+        status: "completed",
+        decision: "allow_once",
+        consumedAt: new Date(),
+        result: { content: SECRET },
+      })
+      .where(eq(approvalRequests.id, s.carole.id));
+    const lue = () =>
+      s.service.results(s.owner.id, s.own.threadId, [
+        s.carole.action.toolCallId,
+      ]);
+    // Le masque du fil, dans les deux cas : sans l'accès, rien de plus n'est dit.
+    const masquee = { [s.carole.action.toolCallId]: RECU_GRIST_MASQUE };
+    expect(await lue()).toEqual(masquee);
+    acces = [];
+    expect(await lue()).toEqual(masquee);
+  }, 30_000);
+
+  /**
+   * Le vrai lecteur des accès, et le vrai refus : dans un groupe d'un service que la personne a quitté,
+   * il ne rend pas une liste vide, il refuse.
+   */
+  test("un groupe en lecture seule : la carte Grist ne retient pas le tour, et la ligne du groupe se clôt", async () => {
+    const SERVICE = "Finances";
+    const environnement = {
+      LASUITE_GRIST_URL: "https://grist.example.test",
+      LASUITE_GRIST_ORG: undefined,
+      LASUITE_GRIST_API_KEY: undefined,
+      LASUITE_GRIST_SERVICES: JSON.stringify({
+        services: [
+          {
+            service: SERVICE,
+            organisation: "finances",
+            variableCle: "LASUITE_GRIST_CLE_FINANCES",
+          },
+        ],
+      }),
+      OPENBOT_SERVICES: SERVICE,
+      LASUITE_GRIST_CLE_FINANCES: `cle-${"0".repeat(36)}`,
+    };
+    const precedent = Object.keys(environnement).map(
+      (nom) => [nom, process.env[nom]] as const,
+    );
+    const poser = (
+      valeurs: Iterable<readonly [string, string | undefined]>,
+    ) => {
+      for (const [nom, valeur] of valeurs)
+        if (valeur === undefined) delete process.env[nom];
+        else process.env[nom] = valeur;
+    };
+    poser(Object.entries(environnement));
+    try {
+      const { gristOrganizationsOf } = createPluginStore({
+        brokerProvider: "composio",
+        database,
+        auditStore,
+        credentials: credentialStore,
+        encryptionKey: KEY,
+        policy: () => ({ mode: "enforce", deny: [], allow: ["true"] }),
+        declaredSourceServices: [SERVICE],
+        sourceGroupOfThread: groupScopeForThread(database, [SERVICE]),
+        sourceServicesOf: async () => [],
+      });
+      const s = await avecUneCarteGrist(
+        gristOrganizationsOf,
+        gristOrganizationId({
+          origin: environnement.LASUITE_GRIST_URL,
+          org: "finances",
+        } as Parameters<typeof gristOrganizationId>[0]),
+      );
+      const groupes = (services: string[]) =>
+        database
+          .update(users)
+          .set({ groups: services })
+          .where(eq(users.id, s.owner.id));
+      await database
+        .update(channels)
+        .set({ service: SERVICE })
+        .where(eq(channels.id, s.own.id));
+      await database.insert(groupBotThreads).values({
+        ownerUserId: s.owner.id,
+        channelId: s.own.id,
+        agentId: s.botId,
+        threadId: s.own.threadId,
+      });
+      const ligne = `${randomUUID()}:${s.botId}`;
+      await database.insert(groupMessages).values({
+        id: ligne,
+        channelId: s.own.id,
+        ownerUserId: s.owner.id,
+        agentId: s.botId,
+        threadId: s.own.threadId,
+        text: "",
+        status: "waiting",
+        details: {
+          kind: "approval",
+          approvalId: s.bob.id,
+          requestId: s.bob.id,
+        },
+      });
+      const vues = async () =>
+        (await s.service.inbox(s.owner.id)).requests.map(({ id }) => id);
+
+      await groupes([SERVICE]);
+      expect(await vues()).toContain(s.carole.id);
+      await groupes([]);
+      await expect(
+        gristOrganizationsOf(s.owner.id, s.own.threadId),
+      ).rejects.toBeInstanceOf(PluginRefusedError);
+      expect(await vues()).toEqual([s.bob.id]);
+
+      const tick = serveur("lecture-seule", {
+        approvalService: s.service,
+        approvalContinuationRunner: tourSur(filsAvecEtat(enregistres, s.etat)),
+        groupConversations: conversationsDeGroupe(),
+      });
+      await s.service.decide(s.owner.id, s.bob.id, "allow_once");
+      await tick();
+      expect(envoyes()).toEqual(a("bob"));
+      expect((await approvalStore.get(s.owner.id, s.bob.id)).status).toBe(
+        "completed",
+      );
+      const [close] = await database
+        .select()
+        .from(groupMessages)
+        .where(eq(groupMessages.id, ligne));
+      expect(close?.status).not.toBe("waiting");
+      expect(close?.text).not.toBe("");
+    } finally {
+      poser(precedent);
+    }
+  }, 30_000);
+
+  test("une carte Grist encore visible, ou dont l'accès ne se lit pas, retient le tour", async () => {
+    let panne = false;
+    const s = await avecUneCarteGrist(async () => {
+      if (panne) throw new Error("la base ne répond pas");
+      return ["organisation"];
+    });
+    await s.service.decide(s.owner.id, s.bob.id, "allow_once");
+    panne = true;
+    await s.tick();
+    // L'action est faite, sa suite sera reprise : rien n'est dit perdu sur une lecture en panne.
+    expect(envoyes()).toEqual(a("bob"));
+    expect(requetes).toHaveLength(1);
+    expect((await approvalStore.get(s.owner.id, s.bob.id)).status).toBe(
+      "consumed",
+    );
+    panne = false;
+    await database
+      .update(workItems)
+      .set({ runAt: sql`now()` })
+      .where(eq(workItems.key, s.bob.id));
+    await toutReprendre(s.tick);
+    expect(requetes).toHaveLength(1);
+    expect(envoyes()).toEqual(a("bob"));
+    expect((await approvalStore.get(s.owner.id, s.bob.id)).status).toBe(
+      "completed",
+    );
+    const lue = await s.etat(
+      { ownerUserId: s.owner.id, threadId: s.own.threadId },
+      s.carole.action.continuation?.messages ?? [],
+    );
+    expect(JSON.stringify(lue)).toContain(WAITING_FOR_DECISION);
+    // Le même refus, sur la même carte, est reçu : c'est l'accès perdu qui ferme celle du test d'avant.
+    expect(
+      (await s.service.decide(s.owner.id, s.carole.id, "deny")).status,
+    ).toBe("denied");
+  }, 30_000);
+
+  test("une routine dont l'attente s'écrit après la première réponse finit aussi", async () => {
+    const s = await deuxCartes();
+    await approvalService.decide(s.owner.id, s.bob.id, "allow_once");
+    await toutReprendre();
+    const passage = await routineQuiAttend(s, s.bob);
+    await approvalService.decide(s.owner.id, s.carole.id, "allow_once");
+    await toutReprendre();
+    expect(await passage()).toMatchObject({
+      status: "succeeded",
+      waiting: null,
+    });
+  }, 30_000);
+
+  test("une personne écartée entre les deux : rien ne part, et la routine est sautée", async () => {
+    const s = await deuxCartes();
+    const passage = await routineQuiAttend(s, s.carole);
+    await approvalService.decide(s.owner.id, s.bob.id, "allow_once");
+    await toutReprendre(
+      serveur("ecart", { ecart: async () => "person_removed" }),
+    );
+    expect(envoyes()).toEqual([]);
+    expect(requetes).toHaveLength(1);
+    expect(await passage()).toMatchObject({ status: "skipped", waiting: null });
+  }, 30_000);
+
+  test("refusées par le déploiement : ce qui attendait n'est clos qu'à la seconde", async () => {
+    const s = await deuxCartes();
+    const closes: string[] = [];
+    const refuser = (id: string) =>
+      approvalService.resume(s.owner.id, id, {
+        refusal: async () => "Refus du déploiement.",
+        closeRefusal: async (approvalId) => {
+          closes.push(approvalId);
+        },
+        validate: async (action) => action,
+        execute: async () => {
+          throw new Error("Rien ne devait partir.");
+        },
+        continue: async () => {
+          throw new Error("Aucun tour ne devait partir.");
+        },
+      });
+    await approvalService.decide(s.owner.id, s.bob.id, "allow_once");
+    await refuser(s.bob.id);
+    expect(closes).toEqual([]);
+    await approvalService.decide(s.owner.id, s.carole.id, "allow_once");
+    await refuser(s.carole.id);
+    expect(closes).toEqual([s.carole.id]);
+    expect((await demandes(s.owner.id)).map(({ status }) => status)).toEqual([
+      "completed",
+      "completed",
+    ]);
+  }, 30_000);
+
+  test("la dernière refusée par le déploiement : aucun tour ne repart, et l'écran sait que la première est faite", async () => {
+    const s = await deuxCartes();
+    await approvalService.decide(s.owner.id, s.bob.id, "allow_once");
+    await toutReprendre();
+    await approvalService.decide(s.owner.id, s.carole.id, "allow_once");
+    await approvalService.resume(s.owner.id, s.carole.id, {
+      refusal: async () => "Refus du déploiement.",
+      validate: async (action) => action,
+      execute: async () => {
+        throw new Error("Rien ne devait partir.");
+      },
+      continue: async () => {
+        throw new Error("Aucun tour ne devait partir.");
+      },
+    });
+    expect(envoyes()).toEqual(a("bob"));
+    const { corps } = await lire(s.owner.id, s.own.threadId, [
+      s.bob.action.toolCallId,
+      s.carole.action.toolCallId,
+    ]);
+    expect(corps.results).toEqual({
+      [s.bob.action.toolCallId]: PARTI,
+      [s.carole.action.toolCallId]: "Refus du déploiement.",
+    });
+  }, 30_000);
+
+  test("une conversation de groupe : sa ligne attend la seconde carte, puis porte la réponse", async () => {
+    const s = await deuxCartes();
+    const ligne = `${randomUUID()}:${s.botId}`;
+    await database.insert(groupMessages).values({
+      id: ligne,
+      channelId: s.own.id,
+      ownerUserId: s.owner.id,
+      agentId: s.botId,
+      threadId: s.own.threadId,
+      text: "",
+      status: "waiting",
+      details: { kind: "approval", approvalId: s.bob.id, requestId: s.bob.id },
+    });
+    const lire = async () =>
+      (
+        await database
+          .select()
+          .from(groupMessages)
+          .where(eq(groupMessages.id, ligne))
+      )[0];
+    const tick = serveur("groupe", {
+      groupConversations: conversationsDeGroupe(),
+    });
+    await approvalService.decide(s.owner.id, s.bob.id, "allow_once");
+    await toutReprendre(tick);
+    expect(await lire()).toMatchObject({
+      status: "waiting",
+      details: { approvalId: s.carole.id },
+    });
+    await approvalService.decide(s.owner.id, s.carole.id, "allow_once");
+    await toutReprendre(tick);
+    expect(await lire()).toMatchObject({
+      status: "completed",
+      text: "Réponse 2",
+    });
+  }, 30_000);
+
+  test("un objectif : il reprend une fois, sur l'appel de la dernière carte, avec le résultat de l'autre", async () => {
+    const s = await deuxCartes();
+    const objectifs = createResponsibilityStore(database, {
+      resolveTarget: async () => ({ threadId: s.own.threadId }),
+      ecart: async () => null,
+    });
+    const objectif = await objectifs.create(s.owner.id, {
+      agentId: s.botId,
+      channelId: s.own.id,
+      title: "Prévenir l'équipe",
+      instruction: "Écris à Bob et à Carole.",
+      successCriteria: "Les deux sont prévenus.",
+      subscriptions: [{ source: "github", eventType: "issues.opened" }],
+    });
+    const { runIds } = await objectifs.ingestEvent({
+      ownerUserId: s.owner.id,
+      source: "manual",
+      externalId: randomUUID(),
+      type: "requested",
+      responsibilityId: objectif.id,
+      payload: {},
+    });
+    const [runId] = runIds;
+    if (!runId) throw new Error("L'objectif n'a pas de run.");
+    objectifsLances.push(runId);
+    await objectifs.beginRun(runId);
+    await objectifs.settleRun(runId, {
+      status: "waiting",
+      waiting: {
+        kind: "approval",
+        approvalId: s.bob.id,
+        requestId: s.bob.id,
+        continuation: s.bob.action.continuation,
+      },
+      error: "Waiting for your approval.",
+    });
+    const lire = async () =>
+      (
+        await database
+          .select()
+          .from(responsibilityRuns)
+          .where(eq(responsibilityRuns.id, runId))
+      )[0];
+    const tick = serveur("objectif", { responsibilityStore: objectifs });
+    await approvalService.decide(s.owner.id, s.bob.id, "allow_once");
+    await toutReprendre(tick);
+    expect(await lire()).toMatchObject({
+      status: "waiting",
+      waiting: { approvalId: s.carole.id },
+    });
+    await approvalService.decide(s.owner.id, s.carole.id, "allow_once");
+    await toutReprendre(tick);
+    const run = await lire();
+    expect(run?.status).toBe("queued");
+    const suivante = run?.continuation as unknown as {
+      waiting: { continuation: { toolCallId: string; messages: Message[] } };
+      response: { content: string };
+    };
+    const { continuation } = suivante.waiting;
+    // Le résultat rendu est celui de Carole : l'appel qu'il complète doit être le sien.
+    expect(continuation.toolCallId).toBe(s.carole.toolCallId);
+    expect(suivante.response.content).toEqual(PARTI);
+    expect(continuation.messages.filter(({ role }) => role === "tool")).toEqual(
+      [
+        expect.objectContaining({
+          toolCallId: s.bob.toolCallId,
+          content: PARTI,
+        }),
+      ],
+    );
+    expect(requetes).toHaveLength(1);
+  }, 30_000);
+
+  /** Prise par un serveur qui s'arrête aussitôt : la prise suivante la lit coupée. */
+  async function couper(id: string) {
+    await database
+      .update(approvalRequests)
+      .set({ status: "consumed", consumedAt: sql`now()` })
+      .where(eq(approvalRequests.id, id));
+    await queue.claim({
+      kind: "approval.resume",
+      owner: `deux-cartes-${suite}-arrete`,
+      leaseMs: 60_000,
+      only: sql`"work_items"."key" = ${id}`,
+    });
+    await database
+      .update(workItems)
+      .set({
+        leaseUntil: sql`now() - interval '1 second'`,
+        updatedAt: sql`now() - interval '1 second'`,
+      })
+      .where(and(eq(workItems.kind, "approval.resume"), eq(workItems.key, id)));
+  }
+
+  /** Un serveur qui sait où dire qu'une reprise a été coupée, et l'aperçu qu'il laisse. */
+  function quiPrevient(s: Awaited<ReturnType<typeof deuxCartes>>) {
+    const apercus: string[] = [];
+    const tick = serveur("prévient", {
+      sourceForCoordinationRun: async () =>
+        ({ channelId: s.own.id }) as Awaited<
+          ReturnType<Boucle["sourceForCoordinationRun"]>
+        >,
+      channelStore: {
+        ...channelStore,
+        recordActivity: async (_actor, _channel, { text }) => {
+          apercus.push(text);
+        },
+      },
+    });
+    return { apercus, tick };
+  }
+
+  test("un serveur coupé pendant la première action : la seconde carte tient, et relance le tour avec ce que l'on sait", async () => {
+    const s = await deuxCartes();
+    const passage = await routineQuiAttend(s, s.bob);
+    await approvalService.decide(s.owner.id, s.bob.id, "allow_once");
+    await couper(s.bob.id);
+    const { apercus, tick } = quiPrevient(s);
+    await toutReprendre(tick);
+    // La personne l'apprend. L'aperçu, que lit tout un groupe, ne parle pas de « votre » décision.
+    expect(reponses).toEqual([RESUME_CUT_OFF_LINE]);
+    expect(apercus).toEqual([RESUME_CUT_OFF_GROUP_LINE]);
+    expect(await passage()).toMatchObject({
+      status: "waiting",
+      waiting: { approvalId: s.carole.id },
+    });
+    // Ni refaite, ni suivie d'un tour : la carte de Carole attend toujours.
+    expect(envoyes()).toEqual([]);
+    expect(requetes).toHaveLength(1);
+    expect((await approvalStore.get(s.owner.id, s.carole.id)).status).toBe(
+      "pending",
+    );
+    await approvalService.decide(s.owner.id, s.carole.id, "allow_once");
+    await toutReprendre();
+    expect(requetes).toHaveLength(2);
+    const { bob, carole } = lu(requetes[1]);
+    expect(carole).toEqual(PARTI);
+    expect(bob).not.toStartWith("Maybe run");
+    expect(bob).toContain("cut off");
+    expect(envoyes()).toEqual(a("carole"));
+    expect(await passage()).toMatchObject({
+      status: "succeeded",
+      waiting: null,
+    });
+  }, 30_000);
+
+  test("la seconde coupée à chaque essai, sans avoir agi : l'action de la première n'est pas tue", async () => {
+    const s = await deuxCartes();
+    await approvalService.decide(s.owner.id, s.bob.id, "allow_once");
+    await toutReprendre();
+    await approvalService.decide(s.owner.id, s.carole.id, "allow_once");
+    await database
+      .update(workItems)
+      .set({
+        attempts: 7,
+        claimedBy: "serveur-coupé",
+        leaseUntil: sql`now() - interval '1 second'`,
+      })
+      .where(eq(workItems.key, s.carole.id));
+    const { apercus, tick } = quiPrevient(s);
+    await toutReprendre(tick);
+    expect(envoyes()).toEqual(a("bob"));
+    expect(requetes).toHaveLength(1);
+    expect(reponses).toEqual([RESUME_CUT_OFF_LINE]);
+    expect(apercus).toEqual([RESUME_CUT_OFF_LINE]);
+  }, 30_000);
+
+  test("un serveur coupé après la première action, avant d'avoir clos sa demande : rien n'est refait", async () => {
+    const s = await deuxCartes();
+    await approvalService.decide(s.owner.id, s.bob.id, "allow_once");
+    await couper(s.bob.id);
+    await approvalStore.saveResult(s.owner.id, s.bob.id, {
+      content: "Fait avant la coupure.",
+    });
+    const { apercus, tick } = quiPrevient(s);
+    await toutReprendre(tick);
+    expect(apercus).toEqual([]);
+    // Aucun tour n'était parti : la personne ne lit pas d'avis de coupure.
+    expect(reponses).toEqual([]);
+    expect((await approvalStore.get(s.owner.id, s.bob.id)).status).toBe(
+      "completed",
+    );
+    await approvalService.decide(s.owner.id, s.carole.id, "deny");
+    await toutReprendre();
+    expect(lu(requetes[1])).toEqual({
+      bob: "Fait avant la coupure.",
+      carole: DECLINED_BY_PERSON,
+    });
+    expect(envoyes()).toEqual([]);
+    expect(reponses).toEqual(["Réponse 2"]);
+  }, 30_000);
+});
+
+describe("l'état des appels, à l'entrée d'un tour", () => {
+  const appel = (id: string): Message => ({
+    id: `m-${id}`,
+    role: "assistant",
+    toolCalls: [
+      { id, type: "function", function: { name: ENVOI, arguments: "{}" } },
+    ],
+  });
+  const reponse = (toolCallId: string, content: string): Message => ({
+    id: `r-${toolCallId}`,
+    role: "tool",
+    toolCallId,
+    content,
+  });
+  async function deuxOuvertes() {
+    const s = await seed();
+    ecrireA("bob", "carole");
+    await demander(s, "Écris à Bob et à Carole.");
+    const qui = { ownerUserId: s.owner.id, threadId: s.own.threadId };
+    return { s, qui, bob: await carteDe(s.owner.id, "bob") };
+  }
+  const texte = (messages: Message[]) =>
+    messages.flatMap((message) =>
+      message.role === "tool" ? [message.content] : [],
+    );
+
+  test("une réponse provisoire est remplacée à sa place, sous le même message ; un vrai résultat jamais", async () => {
+    const { s, qui, bob } = await deuxOuvertes();
+    const id = bob.toolCallId;
+    const doute = [appel(id), reponse(id, MAYBE_RUN)];
+    expect(await etat(qui, doute)).toEqual([
+      doute[0],
+      { ...doute[1], content: WAITING_FOR_DECISION },
+    ] as Message[]);
+    const vrai = [appel(id), reponse(id, "Envoyé.")];
+    expect(await etat(qui, vrai)).toEqual(vrai);
+
+    await approvalService.decide(s.owner.id, bob.id, "allow_once");
+    expect(texte(await etat(qui, [appel(id)]))).toEqual([APPROVED_IN_PROGRESS]);
+    // Plus aucune reprise pour elle, et rien d'enregistré : personne ne sait.
+    await approvalStore.consume(s.owner.id, bob.id, bob.actionDigest);
+    await database
+      .update(workItems)
+      .set({ finishedAt: sql`now()` })
+      .where(
+        and(eq(workItems.kind, "approval.resume"), eq(workItems.key, bob.id)),
+      );
+    expect(texte(await etat(qui, [appel(id)]))).toEqual([OUTCOME_UNKNOWN]);
+  }, 30_000);
+
+  test("une écriture Grist : son reçu reste sur la carte", async () => {
+    const { qui, bob } = await deuxOuvertes();
+    const id = randomUUID();
+    await database.insert(approvalRequests).values({
+      ...bob,
+      id: randomUUID(),
+      runId: randomUUID(),
+      toolCallId: id,
+      status: "completed",
+      result: { content: "Cellules privées." },
+      action: {
+        ...bob.action,
+        toolCallId: id,
+        continuation: {
+          ...(bob.action.continuation as NonNullable<
+            typeof bob.action.continuation
+          >),
+          toolCallId: id,
+          toolName: GRIST_UPDATE_TOOL,
+        },
+      },
+    });
+    expect(texte(await etat(qui, [appel(id)]))).toEqual([RECU_GRIST_MASQUE]);
+  }, 30_000);
+
+  test("la demande d'une autre personne, d'un autre fil ou d'un identifiant réemployé ne dit rien", async () => {
+    const { s, qui, bob } = await deuxOuvertes();
+    const doute = [appel(bob.toolCallId), reponse(bob.toolCallId, MAYBE_RUN)];
+    const autre = await seed();
+    expect(await etat({ ...qui, ownerUserId: autre.owner.id }, doute)).toEqual(
+      doute,
+    );
+    expect(await etat({ ...qui, threadId: randomUUID() }, doute)).toEqual(
+      doute,
+    );
+    await database.insert(approvalRequests).values({
+      ...bob,
+      id: randomUUID(),
+      runId: randomUUID(),
+    });
+    expect(await etat(qui, doute)).toEqual(doute);
+    expect(await demandes(s.owner.id)).toHaveLength(3);
+  }, 30_000);
+});

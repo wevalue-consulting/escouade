@@ -37,7 +37,11 @@ import { currentEdition } from "../edition";
 import { inCheckInTask } from "../tasks/check-in-thread";
 import { auMieux, inscription } from "../trace-obligatoire";
 import { verifiedAddScope } from "./grist-add";
-import { gristModeChanged, unverifiedGristHistory } from "./grist-update";
+import {
+  type GristOrganizationsOf,
+  gristModeChanged,
+  unverifiedGristHistory,
+} from "./grist-update";
 import {
   ACTION_KINDS,
   type ActionKindPolicy,
@@ -60,6 +64,7 @@ import {
   SERVED_LIKE_LIMIT,
   targetSubject,
 } from "./types";
+import { createTourPartage } from "./un-seul-tour";
 
 const TEAM = "team";
 /** #1692. Ce que rend la boîte (`list`) : les dernières demandes, et les attentes au-delà. */
@@ -111,6 +116,8 @@ export function createApprovalStore(
     /** « Vigilance renforcée » pour qui n'a pas de ligne (`DeploymentConfig.askBeforeChangesDefault`). */
     askBeforeChangesDefault?: boolean;
     servicesEnabled?: boolean;
+    /** Escouade (#1845) : les organisations Grist de la conversation, lues à l'appel. */
+    gristOrganizationsOf?: GristOrganizationsOf;
   } = {},
 ): ApprovalStore {
   const askBeforeChanges = options.askBeforeChangesDefault === true;
@@ -141,6 +148,8 @@ export function createApprovalStore(
     return row;
   }
   return {
+    // Escouade (#1845) : une seule reprise par message du modèle.
+    tour: createTourPartage(database, options.gristOrganizationsOf),
     async enabled(owner) {
       const [row] = await database
         .select()

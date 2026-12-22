@@ -51,6 +51,7 @@ import {
 } from "../work/queue";
 import type { ApprovalResumeDependencies, ApprovalService } from "./service";
 import { ApprovalNotFoundError, type ApprovalRecord } from "./types";
+import { aPuAgir } from "./un-seul-tour";
 
 /**
  * Escouade (#375) : combien de reprises sans demande un même passage clôt au plus. Une telle reprise
@@ -128,6 +129,14 @@ export const RESUME_CUT_OFF_GROUP_LINE =
 /** Escouade (#457) : la raison d'une reprise coupée, sur la ligne de la file et la demande. */
 const RESUME_CUT_OFF_REASON =
   "The resume was cut off partway through, by a restart or a crash, and is never run again.";
+
+/** Ce qu'une reprise coupée dit, quand l'action a pu avoir lieu. */
+const COUPEE = {
+  line: RESUME_CUT_OFF_LINE,
+  groupLine: RESUME_CUT_OFF_GROUP_LINE,
+  reason: RESUME_CUT_OFF_REASON,
+  id: "cut-off",
+};
 
 /**
  * Escouade (#512) : ce que le collègue IA dit d'une reprise arrêtée à son dernier recours (voir
@@ -320,6 +329,11 @@ export function createApprovalResumeTick(deps: {
   /** Escouade (#512) : sa borne de renouvellement, {@link RESUME_RENEWAL_MAX_MS} sauf dans un test. */
   resumeRenewalMaxMs?: number;
   /**
+   * Escouade (#1845) : si ce run tourne encore. Voir `ApprovalResumeDependencies.runEnCours`
+   * (./service.ts). Absent, la reprise se fie aux demandes déjà ouvertes.
+   */
+  runEnCours?: (run: { threadId: string; runId: string }) => boolean;
+  /**
    * Escouade (#603) : combien de temps une reprise attend une conversation occupée, comme le run
    * d'un objectif. `BUSY_RETRY` sauf en test.
    */
@@ -479,6 +493,10 @@ export function createApprovalResumeTick(deps: {
     // #663 : le refus n'a lancé aucun tour. Il reste seulement à clore les attentes.
     if (request.result?.deploymentRefusal) return false;
     if (!request.result) return request.status === "consumed";
+    // Escouade (#1845) : une autre carte du même message retient encore le tour, donc aucun n'est
+    // parti. Le chemin normal clôt cette demande sans rien relancer.
+    if (await approvalService.store.tour?.retenu(ownerUserId, approvalId))
+      return false;
     return !(await objectifDeLaDemande(item, approvalId));
   };
 
@@ -602,6 +620,12 @@ export function createApprovalResumeTick(deps: {
       }
       await approvalService.store.finish(ownerUserId, approvalId);
     }
+    // Escouade (#1845) : la personne n'a plus accès. Aucune autre carte du même message ne sera
+    // répondue : ce qui attendait l'une d'elles est clos avec celle-ci.
+    await approvalService.store.tour?.ramenerLesAttentes(
+      ownerUserId,
+      approvalId,
+    );
     await fermerCeQuiAttend(approvalId, ecart, etat);
   };
 
@@ -667,12 +691,7 @@ export function createApprovalResumeTick(deps: {
       const acted =
         !lastResort || request.status === "consumed" || Boolean(request.result);
       const words = acted
-        ? {
-            line: RESUME_CUT_OFF_LINE,
-            groupLine: RESUME_CUT_OFF_GROUP_LINE,
-            reason: RESUME_CUT_OFF_REASON,
-            id: "cut-off",
-          }
+        ? COUPEE
         : {
             line: RESUME_GAVE_UP_LINE,
             groupLine: RESUME_GAVE_UP_GROUP_LINE,
@@ -685,6 +704,24 @@ export function createApprovalResumeTick(deps: {
           error: words.reason,
         });
       await approvalService.store.finish(ownerUserId, approvalId);
+      /*
+       * Escouade (#1845) : une autre carte du même message attend encore. La personne apprend la
+       * coupure, mais ce qui attendait le tour attend désormais cette carte, et rien n'est clos
+       * ci-dessous : sa reprise relancera le tour, avec ce que l'on sait de celle-ci.
+       */
+      const tour = await approvalService.store.tour?.suite(
+        ownerUserId,
+        approvalId,
+      );
+      const autreCarte = tour?.suite === "attend";
+      /*
+       * Celle-ci n'a rien pu faire, mais une autre carte du même message a agi, et sa réponse
+       * attendait ce tour : « nothing was done » la tairait. La personne lit la phrase de la coupure.
+       */
+      const dits =
+        tour?.suite === "reprend" && tour.voisines.some(aPuAgir)
+          ? COUPEE
+          : words;
       /*
        * Escouade (#663) : LA REPRISE COUPÉE D'UNE PERSONNE ÉCARTÉE NE COMPTE PAS D'ÉCHEC. Ce qui
        * l'attendait est clos comme pour une décision qu'on ne reprend pas ({@link fermerCeQuiAttend}) :
@@ -710,7 +747,7 @@ export function createApprovalResumeTick(deps: {
           approvalId,
           request.result?.deploymentRefusal
             ? request.result.content
-            : words.reason,
+            : dits.reason,
         );
         await groupConversations.closeWaiting(
           approvalId,
@@ -719,6 +756,10 @@ export function createApprovalResumeTick(deps: {
         return;
       }
       if (ecartee) {
+        await approvalService.store.tour?.ramenerLesAttentes(
+          ownerUserId,
+          approvalId,
+        );
         await fermerCeQuiAttend(approvalId, ecartee, etatDeLAction(request));
         return;
       }
@@ -734,9 +775,9 @@ export function createApprovalResumeTick(deps: {
        */
       const enGroupe = await groupConversations.closeWaiting(
         approvalId,
-        words.groupLine,
+        dits.groupLine,
       );
-      await finirLesRunsEnAttente(approvalId, words.reason);
+      await finirLesRunsEnAttente(approvalId, dits.reason);
       const threadId =
         request.action.continuation?.threadId ?? request.action.threadId;
       const source = await deps.sourceForCoordinationRun({
@@ -748,14 +789,15 @@ export function createApprovalResumeTick(deps: {
       });
       if (!source) return;
       const line = {
-        id: `approval:${approvalId}:${words.id}`,
-        text: words.line,
+        id: `approval:${approvalId}:${dits.id}`,
+        text: dits.line,
       };
       await channelStore.recordActivity(
         await actorFor(ownerUserId),
         source.channelId,
         {
-          text: enGroupe ? words.groupLine : line.text,
+          // Escouade (#1845) : sans « your » aussi quand une autre carte attend, groupe ou non.
+          text: enGroupe || autreCarte ? dits.groupLine : line.text,
           agentId: request.action.botId,
           at: new Date(),
         },
@@ -1047,11 +1089,13 @@ export function createApprovalResumeTick(deps: {
               executeApprovedAction(action),
             ),
           execute: executeApprovedAction,
+          ...(deps.runEnCours ? { runEnCours: deps.runEnCours } : {}),
           continue: async ({
             continuation: snapshot,
             result,
             messageId,
             approvalId,
+            reunie,
           }) => {
             /*
              * Escouade (#645) : relu avant la suite, qui est un tour au nom de la personne. La
@@ -1085,6 +1129,24 @@ export function createApprovalResumeTick(deps: {
             const objectif = await objectifDeLaDemande(item, approvalId);
             if (objectif && "attend" in objectif) {
               await marquerLObjectif(item, objectif.attend);
+              /*
+               * Escouade (#1845) : le run garde l'instantané de la carte qu'il attendait, et reprend
+               * de là avec ce résultat. Plusieurs cartes réunies, c'est l'instantané de la dernière
+               * qu'il faut, avec les résultats des autres : sans lui, ce résultat répondrait à
+               * l'appel d'une autre carte.
+               */
+              if (reunie)
+                await database
+                  .update(responsibilityRuns)
+                  .set({
+                    waiting: sql`${responsibilityRuns.waiting} || ${JSON.stringify({ continuation: snapshot })}::text::jsonb`,
+                  })
+                  .where(
+                    and(
+                      eq(responsibilityRuns.id, objectif.attend),
+                      eq(responsibilityRuns.status, "waiting"),
+                    ),
+                  );
               await responsibilityStore.resumeWaiting(
                 input.ownerUserId,
                 objectif.attend,

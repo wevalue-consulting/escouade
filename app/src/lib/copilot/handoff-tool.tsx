@@ -4,7 +4,11 @@ import { ToolLine } from "@/components/channels/tool-line";
 import { coordinationResultForPerson } from "@/lib/copilot/coordination-result";
 import { HANDED_OVER } from "@/lib/copilot/markers";
 import { t } from "@/lib/i18n";
-import { saidItWentAhead } from "@/lib/plugins/tool-result";
+import {
+  asText,
+  saidItWentAhead,
+  unfinishedOf,
+} from "@/lib/plugins/tool-result";
 
 /**
  * How a Bot handing work to another Bot reads in the transcript.
@@ -34,8 +38,12 @@ const parameters = z.object({
  * a working handoff.
  */
 function refused(result: unknown): boolean {
-  return !saidItWentAhead(result, HANDED_OVER);
+  return !saidItWentAhead(result, HANDED_OVER) && !allowed(result);
 }
+
+/** Escouade (#1845) : le relais est autorisé, et sa suite n'est pas encore connue. */
+const allowed = (result: unknown) =>
+  typeof result === "string" && unfinishedOf(asText(result)) === "allowed";
 
 export function HandoffTool() {
   useRenderTool({
@@ -56,6 +64,7 @@ export function HandoffTool() {
           detail={given?.task}
           running={running}
           refused={!running && refused(result)}
+          {...(allowed(result) ? { unfinished: "allowed" as const } : {})}
         >
           {/*
            * The parts, kept as parts. The asking model was made to name them so the receiving one

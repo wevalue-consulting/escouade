@@ -84,6 +84,11 @@ import {
 } from "./approvals/bascule-grist";
 import { lireChaineDeReprise } from "./approvals/chaine-reprise";
 import { createDecisionWaits } from "./approvals/decision-waits";
+import {
+  createEtatDesAppels,
+  createResultatsDuFil,
+  filsAvecEtat,
+} from "./approvals/etat-des-appels";
 import { createApprovedActionExecutor } from "./approvals/execute";
 import {
   createPersonResponseTick,
@@ -896,10 +901,14 @@ const authoriseQuestion = createQuestionAuthority({
   botAvailable: async (actorId, botId) =>
     Boolean(await agentProfileStore.get(await actorFor(actorId), botId)),
 });
+// Lu à chaque appel : le magasin des applications est créé plus bas.
+const gristOrganizationsOf = (owner: string, thread: string) =>
+  pluginStore.gristOrganizationsOf(owner, thread);
 // Escouade (#132) : « Vigilance renforcée » pour qui n'a rien choisi, réglée par le déploiement.
 const storedApprovals = createApprovalStore(database, {
   servicesEnabled,
   askBeforeChangesDefault: config.askBeforeChangesDefault,
+  gristOrganizationsOf,
 });
 // Before anything reads the model environment: blank base URLs removed, Anthropic given its `/v1`.
 normalizeModelBaseUrls();
@@ -1030,7 +1039,12 @@ const readWhatIfQuestions = createModelCompleter({
  * réseau. Les tours du serveur prennent le même verrou local que les relais, et tournent dans le
  * runner du runtime au nom de la personne. Une seule pour le processus, comme le runner lui-même.
  */
-const threadPlatform: ThreadPlatform = createLocalThreadPlatform(durableRunner);
+const filsEnregistres: ThreadPlatform =
+  createLocalThreadPlatform(durableRunner);
+// Escouade (#1845) : tout tour lit ce que sont devenues ses actions à valider. Le contrôle d'un appel
+// encore sans réponse (`createServerApprovalService`) lit le fil tel qu'il est enregistré.
+const etatDesAppels = createEtatDesAppels(database, gristOrganizationsOf);
+const threadPlatform = filsAvecEtat(filsEnregistres, etatDesAppels);
 const approvalComputerTools = async (
   ownerUserId: string,
   agentId: string,
@@ -1053,8 +1067,8 @@ const approvalComputerTools = async (
 };
 
 const approvalService = createServerApprovalService({
-  gristOrganizationsOf: (owner, thread) =>
-    pluginStore.gristOrganizationsOf(owner, thread),
+  gristOrganizationsOf,
+  resultatsDuFil: createResultatsDuFil(database, etatDesAppels),
   storedApprovals,
   config,
   sourceForCoordinationRun,
@@ -1062,7 +1076,7 @@ const approvalService = createServerApprovalService({
   actorFor,
   database,
   authoriseQuestion,
-  threadPlatform,
+  threadPlatform: filsEnregistres,
   approvalComputerTools,
   review: (prompt, signal) => reviewActions(prompt, signal),
   // Assigned further down, once delivery is wired.
@@ -2620,6 +2634,7 @@ const copilotRuntime = mountCopilotRuntime(
     productTelemetry,
     runner: durableRunner,
     decisionWaits: createDecisionWaits(database),
+    etatDesAppels,
     // Escouade (#427) : sous le nom du run qui tient le verrou, pour que sa fin ne retire que lui.
     onRunBusy: (input) => {
       void channelStore
@@ -2874,10 +2889,12 @@ const approvalSweep = repeatApprovalResumes(
     ecart: ecartDeLaPersonne,
     // Assigned further down, once delivery is wired.
     notify: (scope, input) => deliveryNotifications(scope, input),
+    // Escouade (#1845) : le run qui a ouvert la carte tourne encore, d'autres peuvent s'ouvrir.
+    runEnCours: (run) => durableRunner.runEnCours(run),
     transcriptHolds: waitForReplyInTranscript({
       read: async ({ ownerUserId, threadId }) =>
         (
-          await threadPlatform.getThreadMessages({
+          await filsEnregistres.getThreadMessages({
             threadId,
             userId: ownerUserId,
           })
@@ -3294,7 +3311,7 @@ const channelSummaries = {
   ecart: ecartDeLaPersonne,
   queue: createWorkQueue(database),
   // The runtime's own store, read without network.
-  transcript: threadPlatform,
+  transcript: filsEnregistres,
   title: createChannelTitler({
     provider: runtimeModel.provider,
     model: runtimeModel.defaultModel,
@@ -3668,7 +3685,7 @@ const app = createApp(
         listConversations: async (owner, cursor) =>
           channelStore.list(await actorFor(owner), { cursor, limit: 100 }),
         history: (scope) =>
-          threadPlatform.getThreadMessages({
+          filsEnregistres.getThreadMessages({
             threadId: scope.threadId,
             userId: scope.ownerUserId,
           }),

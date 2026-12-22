@@ -1,6 +1,7 @@
 import type { Message } from "@ag-ui/core";
 import { useCopilotKit } from "@copilotkit/react-core/v2";
 import {
+  APPROVED_IN_PROGRESS,
   DECLINED_BY_PERSON,
   declinedByPerson,
   doneByPerson,
@@ -507,7 +508,9 @@ const FORWARDED_TO_CLIENT = "Forwarded to client";
 export function readOutcome(content: unknown): ToolOutcome | null {
   if (typeof content !== "string") return null;
   const text = content.trim();
-  if (!text || text === FORWARDED_TO_CLIENT) return null;
+  // Escouade (#1845) : autorisée, pas encore finie : ni faite, ni refusée.
+  if (!text || text === FORWARDED_TO_CLIENT || text === APPROVED_IN_PROGRESS)
+    return null;
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);

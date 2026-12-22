@@ -30,6 +30,11 @@ const ruleInput = z.strictObject({
   behaviour: z.enum(RULE_BEHAVIOURS),
 });
 const hostCommands = z.enum(["ask", "allow", "never"]);
+/** Escouade (#1845) : les étapes d'un fil dont l'écran cherche le résultat. */
+const resultsQuery = z.strictObject({
+  threadId: pattern,
+  toolCallId: z.array(pattern).min(1).max(100),
+});
 /** A change to a saved rule: any of its fields, and at least one. */
 const ruleChange = z
   .strictObject({
@@ -134,6 +139,26 @@ export function createApprovalRoutes(
       seulesLesAttentesEntieres(await service.inbox(context.var.actor.id)),
     ),
   );
+  /*
+   * Escouade (#1845) : le résultat d'actions déjà validées, tant qu'une autre carte du même message
+   * retient la reprise qui l'écrira dans le fil. La boîte ci-dessus ne rend jamais ce texte : elle sert
+   * partout, hors de toute conversation. Ici, seul le texte que le fil recevra, à la personne qui a
+   * répondu et tant que la conversation lui est ouverte (`createResultatsDuFil`, ./etat-des-appels.ts).
+   */
+  routes.get("/results", async (context) => {
+    context.header("Cache-Control", "no-store");
+    const { threadId, toolCallId } = resultsQuery.parse({
+      threadId: context.req.query("threadId"),
+      toolCallId: context.req.queries("toolCallId") ?? [],
+    });
+    return context.json({
+      results: await service.results(
+        context.var.actor.id,
+        threadId,
+        toolCallId,
+      ),
+    });
+  });
   /*
    * #1151 : sur la carte d'un brouillon ou d'un envoi qui cite un document Docs de l'instance,
    * l'accès de chaque destinataire, lu à l'ouverture de la carte avec le compte Docs de la
