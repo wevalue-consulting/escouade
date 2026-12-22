@@ -254,8 +254,8 @@ export type GroupStore = {
   ): Promise<void>;
   /** The group's Bots in the order they were chosen. Bots with no thread yet are not listed. */
   order(channelId: string): Promise<string[]>;
-  /** The waiting row a paused approval belongs to, if it is a group turn's. */
-  waitingFor(approvalId: string): Promise<GroupMessage | null>;
+  /** The waiting row a paused approval, or a sign-in (#1856), belongs to, if it is a group turn's. */
+  waitingFor(id: string): Promise<GroupMessage | null>;
   /** Which group thread a thread id is, for relaying an answer into the shared transcript. */
   threadRow(threadId: string): Promise<{
     ownerUserId: string;
@@ -447,14 +447,14 @@ export function createGroupStore(
         );
       return rows.map((row) => row.agentId);
     },
-    async waitingFor(approvalId) {
+    async waitingFor(id) {
       const [row] = await database
         .select()
         .from(groupMessages)
         .where(
           and(
             eq(groupMessages.status, "waiting"),
-            sql`${groupMessages.details}->>'approvalId' = ${approvalId}`,
+            sql`${id} in (${groupMessages.details}->>'approvalId', ${groupMessages.details}->>'signInRequestId')`,
           ),
         )
         .limit(1);

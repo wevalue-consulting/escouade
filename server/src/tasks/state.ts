@@ -12,6 +12,11 @@ import {
   channelThreads,
   workItems,
 } from "../db/schema";
+import { signInRequests } from "../db/schema/passwords";
+import {
+  SIGN_IN_RESUME_ATTEMPTS,
+  SIGN_IN_RESUME_KIND,
+} from "../passwords/resume-queue";
 import type { TaskStatus } from "../proactive/contracts";
 import { DEFAULT_MAX_ATTEMPTS } from "../work/queue";
 
@@ -294,6 +299,8 @@ export type TaskState = {
 const payload = (field: string) => sql<string>`${workItems.payload}->>${field}`;
 /** The conversation an approval was raised in, as text. */
 const approvalThread = sql<string>`${approvalRequests.action}->>'threadId'`;
+/** Escouade (#1856) : la conversation du tour qu'une connexion à un site a arrêté. */
+const signInThread = sql<string>`${signInRequests.continuation}->>'threadId'`;
 /** The conversation the question a person.response answers was asked in, as text. */
 const answeredThread = sql<string>`${workItems.payload}->'question'->>'threadId'`;
 
@@ -530,7 +537,24 @@ export async function readTaskStates(
               sql`(${workItems.attempts} < ${PERSON_RESPONSE_ATTEMPTS} or ${workItems.leaseUntil} > now())`,
             ),
           ),
-      ]).then(([resuming, answering]) => [...resuming, ...answering]),
+        // Escouade (#1856) : la personne s'est connectée à un site, et le tour qui l'attendait est dû.
+        database
+          .select({ threadId: signInThread })
+          .from(workItems)
+          .innerJoin(
+            signInRequests,
+            eq(signInRequests.id, payload("requestId")),
+          )
+          .where(
+            and(
+              eq(workItems.kind, SIGN_IN_RESUME_KIND),
+              isNull(workItems.finishedAt),
+              eq(signInRequests.ownerUserId, owner),
+              inThreads(signInThread),
+              sql`(${workItems.attempts} < ${SIGN_IN_RESUME_ATTEMPTS} or ${workItems.leaseUntil} > now())`,
+            ),
+          ),
+      ]).then((suites) => suites.flat()),
     ],
   );
   for (const row of approvals)

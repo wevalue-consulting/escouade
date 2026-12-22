@@ -2300,8 +2300,8 @@ fait entre-temps (#1848). Si vous la refusez, rien ne part, et il ne la redemand
 avez pas réécrit. Si votre demande commençait par une compétence choisie avec `/`, il la suit encore.
 Dans un groupe, il ne lit pas alors ce que les autres ont écrit depuis la carte : il le lira à votre
 message suivant. S'il y a d'autres personnes dans le groupe, il vous demande d'abord votre accord pour
-partager sa réponse. Une seule limite pour une connexion à un site : si vous la faites pendant qu'il répond
-encore à un autre message, il ne reprend pas. Écrivez-lui alors de continuer (#1856).
+partager sa réponse. Une connexion à un site suit la même règle : si vous la faites pendant qu'il répond
+encore à un autre message, il reprend quand cette réponse est finie (#1856).
 
 Quand un volet recouvre une question, le texte déjà saisi reste dans le champ.
 Au retour, sélectionnez à nouveau votre réponse ou revenez dans le champ pour relire
@@ -2764,6 +2764,12 @@ demande reste ouverte 15 minutes. Passé ce délai sans réponse, Escouade la fe
 que vous ayez à l'ouvrir, et le collègue IA reprend son travail en sachant que personne ne s'est
 connecté. Il ne vous demande pas l'identifiant par un autre moyen. Le lien ouvre alors une demande
 **Fermée**.
+
+**Quand il reprend.** Le formulaire vous dit tout de suite que la connexion est faite. Le collègue IA
+reprend ensuite, une seule fois, avec le résultat. S'il est en train de répondre à un autre message de la
+conversation, il reprend quand cette réponse est finie. S'il ne peut pas reprendre (la conversation
+reste occupée plus de neuf minutes environ, ou le tour échoue), il vous le dit : demandez-lui de
+continuer. Si la conversation a été supprimée entre-temps, il ne reprend pas.
 
 Si c'est un sous-agent qui demandait la connexion, sa demande est fermée dès qu'il rend la main,
 comme ses demandes de validation : le collègue IA vous la redemande dans la conversation s'il en a

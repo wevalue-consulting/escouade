@@ -1675,7 +1675,7 @@ describe("un tour qui repart d'un instantané", () => {
     ecrireA("bob", "carole");
     await demander(s, "Écris à Bob et à Carole.");
     // Le second appel tient la place d'une connexion demandée à l'ordinateur : sa reprise ne passe pas
-    // par les validations (`createSignInResumer`), et apporte sa propre réponse.
+    // par les validations (`passwords/resume-sweep.ts`), et apporte sa propre réponse.
     const snapshot = (await carteDe(s.owner.id, "carole")).action.continuation;
     if (!snapshot) throw new Error("La carte n'a pas d'instantané.");
     const { replyText } = await runTurn({

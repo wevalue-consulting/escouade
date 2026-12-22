@@ -267,11 +267,12 @@ import {
   createGrantBotNames,
   instanceIdentityProviderOrigins,
 } from "./passwords/grants";
+import { createGrantNotice, createSignInNotifier } from "./passwords/resume";
+import { mettreEnFileLaReprise } from "./passwords/resume-queue";
 import {
-  createGrantNotice,
-  createSignInNotifier,
-  createSignInResumer,
-} from "./passwords/resume";
+  createSignInResumeTick,
+  purgeSettledSignInResumes,
+} from "./passwords/resume-sweep";
 import { createSignInService } from "./passwords/service";
 import { createPasswordStore } from "./passwords/store";
 import { createEcartDeLaPersonne, SansRole } from "./people/ecart";
@@ -1265,9 +1266,10 @@ if (wiredProvider === "arcade") {
  * The private sign-in form and the Passwords vault. A Bot asks to be signed in; the person answers
  * in a form outside the conversation; the computer types the login. See passwords/service.ts.
  */
+const passwordStore = createPasswordStore(database);
 const signInService = computerGateway
   ? createSignInService({
-      store: createPasswordStore(database),
+      store: passwordStore,
       gateway: computerGateway,
       // The admin switch, read at call time; installed further down, and absent in scripts.
       passwordManagerEnabled: async (ownerUserId) =>
@@ -1326,36 +1328,8 @@ const signInService = computerGateway
         appUrl: config.appUrl,
         notify: (scope, input) => deliveryNotifications(scope, input),
       }),
-      onResolved: (request) =>
-        createSignInResumer({
-          database,
-          resumeResponsibility: (owner, runId, result) =>
-            responsibilityStore.resumeWaiting(owner, runId, result),
-          continueTurn: ({ ownerUserId, botId, snapshot, result, messageId }) =>
-            approvalContinuationRunner({
-              ownerUserId,
-              routineId: "sign-in",
-              agentId: botId,
-              threadId: snapshot.threadId,
-              instruction: "",
-              initiator: snapshot.initiator ?? PERSON_INITIATOR,
-              continuation: { snapshot, result, messageId },
-            }),
-          recordReply: async ({
-            ownerUserId,
-            channelId,
-            botId,
-            text,
-            messageId,
-          }) => {
-            await channelStore.recordActivity(
-              await actorFor(ownerUserId),
-              channelId,
-              { text, agentId: botId, at: new Date() },
-              { id: messageId },
-            );
-          },
-        })(request),
+      // Escouade (#1856) : le tour qui attendait est repris par la file (`signInResumeSweep`).
+      onResolved: mettreEnFileLaReprise,
     })
   : undefined;
 
@@ -3218,6 +3192,45 @@ const personResponseSweep = repeatAfterEach(
   2_000,
 );
 
+/*
+ * Escouade (#1856) : les tours qui attendaient une connexion à un site. Les mêmes voies que les
+ * validations : une reprise lente n'arrête que la sienne.
+ */
+const signInResumeSweep = repeatApprovalResumes(
+  createSignInResumeTick({
+    queue: approvalQueue,
+    owner: workOwner("sign-in-resume"),
+    database,
+    requests: passwordStore,
+    runTurn: approvalContinuationRunner,
+    responsibilityStore,
+    groupConversations,
+    sourceForCoordinationRun,
+    channelStore,
+    actorFor,
+    recordLine: (line) => durableRunner.recordDeadlineLine(line),
+    // Assigned further down, once delivery is wired.
+    notify: (scope, input) => deliveryNotifications(scope, input),
+    auditStore: bootAuditStore,
+    ecart: ecartDeLaPersonne,
+  }),
+);
+const signInResumeReaper = repeatHousekeeping(async () => {
+  try {
+    const purged = await purgeSettledSignInResumes(approvalQueue);
+    if (purged > 0)
+      console.info(JSON.stringify({ type: "sign-in-resumes-purged", purged }));
+  } catch (error) {
+    console.warn(
+      JSON.stringify({
+        type: "sign-in-resume-purge-error",
+        error: error instanceof Error ? error.message : String(error),
+        timestamp: new Date().toISOString(),
+      }),
+    );
+  }
+});
+
 /**
  * Delivering hops, on every replica.
  *
@@ -3812,6 +3825,8 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     recorderExpirySweep.stop();
     unfinishedRevocationSweep.stop();
     signInExpirySweep.stop();
+    signInResumeSweep.stop();
+    signInResumeReaper.stop();
     for (const sweep of deliverySweeps) sweep.stop();
     void Promise.allSettled([
       // Les conversations terminées sont écrites en base avant de partir (THREAD_STORE=postgres).
