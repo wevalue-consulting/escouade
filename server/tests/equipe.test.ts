@@ -98,7 +98,8 @@ function blocApres(spec: string, repere: string): string {
  * Les consignes de la section `consultation` : les trois premières lignes et la phrase « Quand… » de
  * la spec 16, puis la méthode de la spec 01, que la spec 16 garde.
  */
-const TETE_16 = "Quand une demande touche le domaine de l'un d'eux :";
+const TETE_16 =
+  "Quand il manque à la demande un fait ou un document que l'un d'eux peut trouver :";
 const TETE_01 =
   "Quand une demande touche le domaine d'un collègue de ton équipe :";
 function consignesDeLaSpec(): string {

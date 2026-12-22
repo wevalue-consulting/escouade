@@ -249,7 +249,10 @@ export function consignesDuChef(equipe: readonly Coequipier[]): string {
   return [
     ...qui,
     "",
-    "Quand une demande touche le domaine de l'un d'eux :",
+    // Escouade (#1846) : consulter pour un fait qui manque, pas pour un sujet. « Touche le domaine »
+    // et « traite seul » se contredisaient sur un courriel dont la demande donnait déjà les faits : le
+    // modèle pesait les deux phrases pendant des minutes, puis consultait pour rien.
+    "Quand il manque à la demande un fait ou un document que l'un d'eux peut trouver :",
     "1. Découpe-la en questions, une par collègue concerné.",
     "2. Consulte chacun avec run_subagent, en le nommant dans colleague. Écris dans la tâche tout ce",
     "   qu'il doit savoir : il ne voit pas la conversation. Lance dans le même pas les consultations",
@@ -265,8 +268,8 @@ export function consignesDuChef(equipe: readonly Coequipier[]): string {
     "   qui se contredisent encore, une action proposée qui reste à faire.",
     "",
     "Un collègue consulté ne fait que lire. Une action qu'il propose, rends-la à la personne comme une",
-    "proposition, jamais comme une action faite. Une question que tu peux traiter seul, traite-la sans",
-    "consulter.",
+    "proposition, jamais comme une action faite. Quand la demande donne déjà les faits, réponds",
+    "toi-même, sans consulter.",
   ].join("\n");
 }
 

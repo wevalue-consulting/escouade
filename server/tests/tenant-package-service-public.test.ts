@@ -264,14 +264,29 @@ function sectionDe(agent: Collegue): string {
 }
 
 /**
+ * La phrase où l'Assistant général garde pour lui la demande d'un domaine qu'il peut consulter (#1846).
+ * Entre « vers » et le deux-points, des noms de collègues et rien d'autre : « vers Courrier ; renvoie-la
+ * vers Subventions… » ou « vers Courrier, mais vers Subventions… » reste un renvoi.
+ */
+const GARDE_LA_DEMANDE =
+  /Ne renvoie pas la personne vers \p{Lu}\p{L}+(?:(?:, | ou )\p{Lu}\p{L}+)* :/u;
+
+/** La section sans cette phrase : les « vers » qui restent sont des renvois. */
+function sansLaGarde(section: string): string {
+  return section.replace(GARDE_LA_DEMANDE, "");
+}
+
+/**
  * Les collègues vers qui la section renvoie : ce qui suit chaque « vers », sans l'article élidé.
+ * Ceux vers qui elle dit de NE PAS renvoyer n'en sont pas.
  * Un nom que le paquet n'a pas est rendu tel quel, jusqu'à « pour » ou à la ponctuation, pour que
  * l'échec le montre.
  */
 function destinations(section: string, noms: string[]): string[] {
   const parLongueur = [...noms].sort((a, b) => b.length - a.length);
-  return [...section.matchAll(/(?<!\p{L})vers /gu)].map((trouve) => {
-    const suite = section
+  const renvoie = sansLaGarde(section);
+  return [...renvoie.matchAll(/(?<!\p{L})vers /gu)].map((trouve) => {
+    const suite = renvoie
       .slice((trouve.index ?? 0) + trouve[0].length)
       .replace(/^l'/, "");
     const nom = parLongueur.find(
@@ -311,8 +326,9 @@ function renvois(
   noms: string[],
 ): { vers: string; pour: string }[] {
   return destinations(section, noms).flatMap((vers, rang) => {
-    const debut = [...section.matchAll(/(?<!\p{L})vers (?:l')?/gu)][rang];
-    const suite = section.slice(
+    const renvoie = sansLaGarde(section);
+    const debut = [...renvoie.matchAll(/(?<!\p{L})vers (?:l')?/gu)][rang];
+    const suite = renvoie.slice(
       (debut?.index ?? 0) + (debut?.[0].length ?? 0) + vers.length,
     );
     const pour = /^ pour ([^,.]+)/.exec(suite)?.[1];
@@ -402,9 +418,13 @@ describe("ce que chaque collègue IA du paquet par défaut ne fait pas (#852)", 
         expect(section).not.toMatch(/consult/i);
         continue;
       }
-      expect(section).toContain("tu les consultes");
+      // Escouade (#1846) : le rôle ne dit plus « tu les consultes ». Consulter ou non se lit dans une
+      // seule section, `consultation` ; le rôle entier n'en parle pas, il dit seulement de ne pas
+      // renvoyer la personne vers eux.
+      expect(consignesDe(agent)).not.toMatch(/consult/i);
+      const garde = GARDE_LA_DEMANDE.exec(section)?.[0] ?? "";
       for (const nom of consultables) {
-        expect(section).toContain(String(nom));
+        expect(garde).toContain(String(nom));
         expect(destinations(section, integres)).not.toContain(nom);
       }
     }

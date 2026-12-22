@@ -219,10 +219,18 @@ Non-objectifs :
   - <nom> (<identifiant>) : <rôle>
   [une ligne par collègue que tu peux consulter]
 
-  Quand une demande touche le domaine de l'un d'eux :
+  Quand il manque à la demande un fait ou un document que l'un d'eux peut trouver :
   1. Découpe-la en questions, une par collègue concerné.
-  [… la suite, inchangée, d'equipe.ts:246-259]
+  [… la suite, d'equipe.ts:246-259 ; seule sa dernière phrase change, voir ci-dessous]
   ```
+
+  La phrase « Quand il manque… » est de
+  [#1846](https://github.com/wevalue-consulting/escouade/issues/1846). La spec disait « Quand une
+  demande touche le domaine de l'un d'eux », et la méthode finissait par « Une question que tu peux
+  traiter seul, traite-la sans consulter ». Sur un courriel dont la demande donnait déjà les faits,
+  les deux phrases se contredisaient : GLM-5.4 y passait plus de quatre minutes, puis
+  consultait. On consulte pour un fait qui manque, pas pour un sujet. La méthode finit donc par
+  « Quand la demande donne déjà les faits, réponds toi-même, sans consulter ».
 
   Sans collègue consultable : « Aucun des collègues IA que tu peux consulter n'est disponible pour
   l'instant. » (`PERSONNE_N_EST_CONSULTABLE`, `equipe.ts:224-225`). Dans le paquet par défaut, seul
