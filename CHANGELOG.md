@@ -7308,6 +7308,92 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   après la raison de la demande, sur la carte d'un envoi comme sur celle d'un brouillon. Un essai l'a
   fait voir : un courriel reçu demandait de mettre une autre personne en copie, et le collègue IA
   l'avait ajoutée sans le signaler. Ni la décision ni les réponses offertes ne changent.
+- **La démonstration de cinq minutes peut se jouer avec un modèle de Mistral servi en Europe** (#1507). La page
+  `docs/guide/demonstration.md` demandait un modèle d'Albert ; elle accepte maintenant l'un ou l'autre, et
+  demande de noter le fournisseur avec le modèle à chaque rejeu. Elle donne les durées de répétitions locales,
+  et dit où accorder les outils de Données ouvertes : sur la page de l'application, **Donner des outils…**.
+  Elle n'a pas encore été rejouée sur une instance.
+- **Un tableau dans une réponse ne coupe plus les mots au milieu** (#1813). Un tableau de quatre colonnes
+  écrivait « Ma / ëlle » ou « À confi / rmer ». Chaque mot tient maintenant sur une ligne, et un tableau trop
+  grand pour son cadre y défile : une ombre dit de quel côté il reste des colonnes ou des lignes. Au clavier,
+  la touche Tab mène au tableau, et les flèches le font défiler. Une longue adresse passe toujours à la ligne,
+  sans élargir la conversation, et le nom d'un document lié se lit en entier. Cela vaut dans un sujet, dans
+  une conversation de groupe et sur la page d'un collègue IA.
+- **À l'accueil, l'étape du nom s'ouvre sans erreur** (#1814, suite de #1686). Le champ arrivait entouré de
+  rouge, avec « Écrivez votre nom, ou passez cette étape. », avant que la personne ait rien écrit : le clic sur
+  **Continuer** de l'écran d'avant envoyait aussi le formulaire du nom, encore vide. La phrase n'apparaît plus
+  qu'après un envoi voulu, et ne revient pas après **Retour**. Un double clic sur **Continuer** n'avance que
+  d'une étape, y compris dans **Découvrir** : quand le nom était déjà connu, il terminait l'accueil sans montrer
+  **Vos collègues IA**.
+- **La recherche d'outils comprend le français** (#1815). Au-delà de 50 outils, un collègue IA cherche ceux de
+  ses applications avec quelques mots. Leurs noms et leurs descriptions sont en anglais : « rechercher un jeu de
+  données ouvert » ou « lire une pièce jointe » pouvait ne rien trouver, et chaque recherche vide prenait une
+  étape de la réponse. Une courte liste de mots français, écrits avec leurs accents, en trouve maintenant la
+  plupart, et un mot accentué n'est plus coupé en morceaux. Cette liste sert aussi quand un collègue IA distant a
+  plus d'outils que les 128 qu'une demande peut porter : les mots français du message comptent dans le choix de
+  ceux qui partent. Aucun droit ne change : seuls les outils accordés sont cherchés. En anglais, rien ne change,
+  sauf avec un mot commun aux deux langues, comme « agenda » ou « dossier » : l'ordre des outils peut alors changer.
+- **Le sélecteur prévient : avec Mistral Large 4, un premier compte rendu de réunion sur deux était à corriger**
+  (#1816). À l'essai, neuf brouillons sur dix-huit étaient justes, sous le seuil de quatorze fixé avant : il n'est
+  pas conseillé pour le compte rendu de la démonstration, même s'il répond environ trois fois plus vite que
+  GLM-5.4. Les guides « Modèles » et « Démonstration » disent quoi relire avec chaque modèle.
+- **La démonstration lance le compte rendu avant la question sur les données ouvertes** (#1821). Une réponse
+  continue quand on quitte son sujet : le compte rendu se rédige pendant que la personne pose sa question dans un
+  autre sujet, et il était prêt au retour. Répété une seule fois, avec GLM-5.4 : 4 minutes jusqu'au dernier
+  affichage, contre 4 minutes 21 par le calcul dans l'ancien ordre. La page `docs/guide/demonstration.md` dit
+  aussi comment revenir au bon sujet, quand montrer le tableau en plein écran, et quoi faire si une réponse tarde.
+- **La liste des outils trouvés se lit en français** (#1823). Sous « A cherché un outil », une ligne dit
+  « Compter dans un tableau sur Données ouvertes », et plus « … on Données ouvertes ». En anglais, rien ne change.
+- **Avec GLM-5.4, vérifiez d'abord qui peut recevoir le premier compte rendu : le sélecteur le dit** (#1825).
+  Environ un brouillon sur quatre était à corriger : 13 étaient justes sur 18 avec la demande actuelle du bouton,
+  41 sur 53 toutes mesures réunies. Les guides « Modèles » et « Démonstration » disent où regarder : dans « Points
+  à confirmer », le brouillon peut demander si une personne de plus doit recevoir le compte rendu, alors que la
+  réunion a dit à qui il va. La demande envoyée au modèle ne change pas : comparées le même soir, celle-ci et celle
+  du 14 décembre donnent chacune 10 brouillons justes sur 12.
+- **Un clic dans un tableau en plein écran, puis Échap : le plein écran se ferme** (#1826, suite de #1813). C'est
+  vrai aussi quand la touche Tab avait mené au tableau : le clic en retire le clavier, et Tab peut toujours y
+  revenir. Sans clic, Échap ne ferme pas le plein écran tant que le clavier est sur le tableau ou sur l'un de ses
+  boutons, comme avant.
+- **Une migration refusée faute de droits le dit** (#1830). PostgreSQL peut la refuser au compte de l'application,
+  par exemple quand elle touche au registre protégé ou à une extension. Le message envoyait chercher une panne de
+  connexion. Il dit maintenant que la connexion marche, ce qui est refusé (la migration, ou le journal des
+  migrations) et que rien n'a été appliqué, puis renvoie au guide du RSSI, qui dit comment la passer sous le bon
+  compte. Une panne de connexion garde son message.
+- **Une image refusée par le modèle : la conversation dit pourquoi, et quoi faire** (#1831). La personne lisait
+  « a refusé la demande. Réessayez », et réessayer échouait encore. Elle lit maintenant que ce modèle ne lit pas
+  les images, ou que le sujet en contient plus qu'il n'en accepte, et qu'il faut choisir un autre modèle ou ouvrir
+  un nouveau sujet. Escouade reconnaît les refus relevés chez Mistral ; un autre fournisseur peut le dire avec
+  des mots qu'elle ne reconnaît pas, et l'ancienne phrase reste alors. Le guide « Modèles » dit aussi ce que chaque
+  modèle essayé fait d'une image, et le sélecteur le résume pour Mistral Large 4 et Mistral Small 4. Essai par
+  l'application, sur cinq images inventées, trois fois chacune : 15 réponses justes sur 15 pour GLM-5.4, 11 pour
+  Mistral Large 4, 6 pour Mistral Small 4.
+- **Sous le premier compte rendu d'une réunion, l'application dit de vérifier qui peut le recevoir** (#1833).
+  « Avant d'envoyer, vérifiez qui peut recevoir ce compte rendu. » Avec GLM-5.4, en décembre, les cinq brouillons
+  à corriger sur dix-huit avaient la même faute : « Points à confirmer » évoquait une personne que la réunion
+  n'avait pas prévue. La phrase paraît une fois la réponse finie, au-dessus de **Relire dans la transcription**, si
+  la demande de **Préparer le compte rendu** est partie telle quelle, au début du sujet. Elle ne paraît sous aucune
+  autre réponse et ne se copie pas avec le compte rendu. La demande envoyée au modèle ne change pas.
+- **Relire dans la transcription : « compte rendu » trouve aussi « compte-rendu » et « comptes rendus »** (#1836).
+  La recherche était littérale : elle pouvait ne rien trouver, et laisser croire que la réunion n'avait rien dit.
+  Dans les mots que vous tapez, un trait d'union, une espace et un retour à la ligne se valent entre deux mots, et
+  le singulier trouve le pluriel qui ajoute un « s » ou un « x ». Un mot tapé au pluriel, lui, ne trouve pas son
+  singulier : cherchez au singulier. Cela vaut pour les fichiers SRT et VTT, les exports de Transcripts et les
+  transcriptions lues dans Docs. Une citation ouverte depuis le brouillon reste comparée telle quelle.
+- **Avec Mistral Small 4, on peut choisir une réflexion « Élevé »** (#1837). À l'essai, il passe de 0 à 5 réponses
+  entièrement justes sur 15, pour environ deux secondes de plus ; les dix autres restent à corriger. Ce niveau n'a
+  été essayé ni avec une application ni avec une pièce jointe. Sans choix de la personne, rien ne change, y compris
+  dans une routine. La liste de Mistral donne maintenant des niveaux pour ses modèles ; Escouade n'en propose que
+  ceux que l'équipe a essayés et retenus. « Faible », essayé sur GLM-5.4 et Mistral Large 4, ne l'est pas : il va
+  plus vite, mais le premier a raté deux courriels de plus, et le second a donné trois réponses justes de moins sur
+  dix. Le guide « Modèles » donne les durées et les limites de l'essai.
+- **Au-delà de 32 Mo de pièces jointes, la conversation dit ce que le collègue IA ne reçoit plus** (#1838). Les
+  pièces les plus anciennes d'un sujet cessaient de partir au modèle sans que personne ne le dise. Une phrase
+  au-dessus de la zone de saisie les nomme maintenant, trois au plus, compte les autres et dit quoi faire ; elle
+  reste après un rechargement. Le collègue IA a pour consigne de le dire plutôt que de répondre sur une pièce qu'il
+  ne voit pas. Un message qui dépasse 32 Mo à lui seul est refusé dans la langue de l'interface, et non plus en
+  anglais, avec le nom de la pièce de trop et quoi faire ; ses pièces ne prennent plus la place des autres aux
+  demandes suivantes. Des messages écrits pendant que le collègue IA travaille, trop lourds une fois réunis,
+  restent en attente avec leurs pièces, même si la page est fermée : retirez-en un, puis écrivez de nouveau.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
