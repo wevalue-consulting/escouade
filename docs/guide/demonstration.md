@@ -15,17 +15,18 @@ attendu. S'il ne vient pas, chaque temps dit quoi faire. Un écart constaté se 
 
 | Temps | Ce qu'on montre | Durée visée |
 |---|---|---|
-| 1. L'accueil | L'Assistant général et deux collègues IA nommés | 1 min |
+| 1. L'accueil | L'Assistant général et deux collègues IA nommés | 45 s |
 | 2. Le compte rendu lancé, puis les données ouvertes | Un travail qui avance seul ; un chiffre public, sa source et la mention **Lu à la source** | 2 min 30 |
-| 3. La sortie de réunion | Le compte rendu déjà prêt, le courriel, les échéances | 1 min 30 |
+| 3. La sortie de réunion | Le compte rendu déjà prêt, le courriel, les échéances | 1 min 45 |
 
 **Pourquoi cet ordre.** Le compte rendu peut demander une minute ou plus. Lancé en premier, il se rédige
 pendant la question sur les données ouvertes : le même collègue IA avance sur deux sujets, et une réponse
 continue quand on quitte le sujet. À la répétition du 22 décembre 2026, avec GLM-5.4 sur un poste de
-développement, il était prêt au retour. Du premier clic au dernier affichage, le scénario a pris
-4 minutes, texte compris
+développement, il était prêt au retour. Le dernier affichage est arrivé 4 minutes après le premier clic, et
+la dernière phrase à dire a fini à 4 minutes 17
 ([relevé](https://github.com/wevalue-consulting/escouade/issues/1821#issuecomment-7931438556)). C'est une
-seule mesure, et un script faisait les gestes : à la main, comptez un peu plus.
+seule mesure, et un script faisait les gestes : il n'est resté que 5 secondes sur le compte rendu. Il reste
+donc une quarantaine de secondes pour le montrer, ouvrir le tableau et cliquer à la main.
 
 ## Ce que l'instance doit avoir, une fois pour toutes
 
@@ -73,7 +74,7 @@ une démonstration.
   [grille de relecture](relecture-reunion.md) date la même réunion du 9 décembre 2026 : elle sert à
   juger un compte rendu, pas à inscrire un rappel.
 
-## 1. L'accueil (1 minute)
+## 1. L'accueil (45 secondes)
 
 **Ce qu'on fait.** Connectez-vous avec le compte de test (**S'identifier avec ProConnect**). L'écran
 **Bienvenue dans Escouade** s'ouvre.
@@ -104,18 +105,20 @@ Dr Éclosion (trois au plus). Vérifiez que l'Assistant général est sélection
 **Ce qui doit s'afficher.** L'accueil d'un nouveau sujet avec l'Assistant général s'ouvre, sans
 message envoyé : c'est le premier message qui crée le sujet. Les trois collègues cochés sont épinglés
 en tête de la barre de gauche. Sans application connectée, la première tâche proposée est **Faire le
-compte rendu d'une réunion**.
+compte rendu d'une réunion**. Ne cliquez pas dessus : la demande partirait sans la transcription.
 
 **Si ça ne vient pas.**
 
 - **L'accueil ne s'ouvre pas** : le compte s'est déjà connecté. Ouvrez **Découvrir** dans le menu de
   votre nom : il rejoue **Bienvenue dans Escouade** et **Vos collègues IA**, avec la liste complète,
   sans les cases à cocher. Épinglez ensuite les collègues depuis la barre de gauche (**Épingler**).
+  Découvrir n'ouvre aucun sujet : faites un clic droit sur la ligne de l'Assistant général, puis
+  **Nouveau sujet**. Le deuxième temps part de là.
 - **L'Assistant général n'est pas en tête** : l'instance n'a pas le paquet par défaut. Présentez le
   premier collègue de la liste et signalez l'écart.
-- **L'épinglage échoue** : l'écran le dit et reste ouvert. Choisissez **Passer** : l'accueil demande
-  « sur quoi voulez-vous travailler ? ». Joignez-y la transcription comme au deuxième temps, et
-  choisissez **Assistant général** dans **Destinataire de la pièce** avant d'envoyer.
+- **L'épinglage échoue** : l'écran le dit et reste ouvert. Choisissez **Passer** : la page d'accueil
+  s'ouvre, avec son champ de message. Joignez-y la transcription comme au deuxième temps, et choisissez
+  **Assistant général** dans **Destinataire de la pièce** avant d'envoyer.
 
 ## 2. Le compte rendu lancé, puis les données ouvertes (2 minutes 30)
 
@@ -140,15 +143,14 @@ qui part, ce sont les mots de la recherche, jamais votre nom. »
 
 **Ce qui doit s'afficher.**
 
-- **Le fil de son travail**, sous le message. La première ligne dit qu'il a lu une compétence et
-  utilisé des outils (#1538) ; dépliée, elle montre **A lu une compétence** : il a lu de lui-même la
-  méthode **Citer une donnée publique**, sans que personne tape `/`. D'autres lignes suivent, une par
-  étape, mêlées de « Raisonnement » et parfois de courtes phrases : treize à la répétition du 21 décembre
-  2026, dix-sept à celle du 22. Dépliées, elles montrent ses appels, en français : en général
-  **Rechercher des jeux de données**, **Lire la fiche d'un jeu de données**, **Décrire un tableau**, puis
-  **Lire un tableau** ou **Compter dans un tableau**. Ne dépliez pas « Raisonnement » : c'est le texte
-  brut du modèle, souvent en anglais. Une ligne peut dire « 2 problèmes » : data.gouv.fr a refusé une
-  demande, et il en a essayé une autre.
+- **Le fil de son travail**, sous le message : treize lignes en tout à la répétition du 21 décembre 2026,
+  dix-sept à celle du 22, dont neuf « Raisonnement ». L'une des premières dit **Lu une compétence** et des
+  outils utilisés (#1538). Dépliée, elle montre **A lu une compétence** : il a lu de lui-même la méthode
+  **Citer une donnée publique**, sans que personne tape `/`. Les autres, dépliées, montrent ses appels, en
+  français : en général **Rechercher des jeux de données**, **Lire la fiche d'un jeu de données**,
+  **Décrire un tableau**, puis **Lire un tableau** ou **Compter dans un tableau**. Ne dépliez pas
+  « Raisonnement » : c'est le texte brut du modèle, souvent en anglais. Une ligne peut dire
+  « 2 problèmes » : deux de ses appels ont échoué, et il a continué autrement.
 - **Dans la barre de gauche**, une seule ligne **En cours**, au titre du sujet où vous venez d'écrire : elle
   ne dit pas que deux sujets avancent. Quand le compte rendu est prêt, un point apparaît sur cette ligne
   et sur **Sujets**, en haut de la conversation.
@@ -207,12 +209,14 @@ ses appels.
 - **La page s'est rechargée** : les deux réponses continuent, et se retrouvent par **Sujets**. La barre de
   gauche peut rester sur **En cours** jusqu'à deux minutes de trop.
 
-## 3. La sortie de réunion (1 minute 30)
+## 3. La sortie de réunion (1 minute 45)
 
 **Ce qu'on fait.** Revenez au compte rendu : **Sujets**, en haut de la conversation, puis le sujet marqué
 d'un point. Le modèle lui donne son titre, « Brouillon de compte rendu de réunion » aux deux répétitions.
-Ne passez pas par la ligne de l'Assistant général, dans la barre de gauche : elle rouvre le dernier sujet
-où vous avez écrit, celui des écoles. La réponse s'ouvre sur sa fin : remontez pour montrer les décisions.
+Tant que la réponse n'est pas finie, il n'a pas de point, et il porte le début de la demande : « Prépare ici
+un brouillon… ». Ne passez pas par la ligne de l'Assistant général, dans la barre de gauche : elle rouvre
+le dernier sujet où vous avez écrit, celui des écoles. La réponse s'ouvre sur sa fin : remontez pour
+montrer les décisions.
 
 **Ce qui doit s'afficher.** Un brouillon dans la conversation, sans appel d'outil, qui sépare
 décisions, propositions écartées, actions, diffusion et points à confirmer, et cite pour chaque point
