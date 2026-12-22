@@ -83,7 +83,7 @@ Identifiant : `mistral-small-2603`. Ligne d'usage : « Essayé sur une liste de 
 | Raisonner avant de répondre | Essayée, avec une limite | 12 décembre 2026, `b78c03b8`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1045#issuecomment-7644725074) | Sans niveau de réflexion, il ne raisonne pas, et le sélecteur n'en propose pas pour ce modèle. |
 | Niveau de réflexion réglable | Non disponible |  | La liste de Mistral ne donne pas de niveaux pour ce modèle : le sélecteur n'en propose pas, et le modèle tourne à son réglage par défaut. |
 | Lire une pièce jointe | Essayée, avec une limite | 14 décembre 2026, `3457df0e`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1292#issuecomment-7705865907) | Lit la transcription jointe, mais décale des repères horaires. |
-| Lire une image | Essayée, sans succès | 22 décembre 2026, `a2d4998e`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1831#issuecomment-7934968839) | 6 réponses justes sur 15, sur les mêmes images que GLM-5.4. Lit le texte d'une capture d'écran, et dit qu'un numéro flou ne se lit pas. Mais il se trompe de ligne dans un tableau de chiffres et recopie un passage barré comme s'il était bon, à chaque essai. |
+| Lire une image | Essayée, sans succès | 22 décembre 2026, `a2d4998e`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1831#issuecomment-7934968839) | 6 réponses justes sur 15, sur les mêmes images que GLM-5.4. Lit le texte d'une capture d'écran, et dit qu'un numéro flou ne se lit pas. Mais, à chaque essai, il se trompe de ligne dans un tableau de chiffres, recopie un passage barré comme s'il était bon, et ajoute au schéma des explications qui n'y sont pas. |
 | Premier compte rendu d'une réunion | Essayée, sans succès | 14 décembre 2026, `3457df0e`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1292#issuecomment-7705865907) | Aucun brouillon juste sur six réunions fictives, avec l'une ou l'autre demande. |
 | Choisir le collègue IA qui répond | Vérifiée | 4 décembre 2026, v0.2.2, [preuve](https://github.com/wevalue-consulting/escouade/issues/1063#issuecomment-7711531547) | Six bons choix sur six, de 0,7 à 1,3 seconde. Pas remesuré depuis. |
 
@@ -166,11 +166,11 @@ ligne d'usage du sélecteur dit la même chose.
   - Mistral Large 4 : 11 sur 15. Les chiffres sont justes ; relisez les noms propres, et les liens qu'il décrit
     entre les étapes d'un schéma.
   - Mistral Small 4 : 6 sur 15. Ne lui confiez pas un tableau de chiffres en image : il a donné le chiffre d'une
-    autre ligne trois fois sur trois.
+    autre ligne trois fois sur trois. Sur un schéma, il ajoute des explications qui n'y sont pas.
 
   Les images d'essai étaient nettes et fabriquées pour cela : une vraie photo de tableau blanc, une vraie écriture
-  ou un grand tableau n'ont pas été essayés. Un modèle qui ne lit pas les images le dit : voir
-  [Joindre une image](agents.md#joindre-une-image).
+  ou un grand tableau n'ont pas été essayés. Certains modèles ne prennent pas les images : voir
+  [Joindre une image](agents.md#joindre-une-image) pour ce que la personne lit alors.
 - **Compléter une liste de documents collée dans le message.** Essayé avec Mistral Small 4
   seulement : une liste de 20 pièces juste 9 fois sur 9, sans fichier joint ni appel d'outil.
   Compléter une liste jointe en fichier n'a été essayé avec aucun modèle.

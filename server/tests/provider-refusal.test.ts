@@ -442,6 +442,12 @@ test("#1831 : the other providers' words for an image a model does not take", ()
   expect(kind("No endpoints found that support image input", 404)).toBe(
     "image",
   );
+  // Un refus qui parle aussi du modèle dit l'image : le modèle existe, il ne la lit pas.
+  for (const [message, status] of [
+    ["For this model, image input is not supported", 400],
+    ["No endpoints for this model that support image input", 404],
+  ] as const)
+    expect([message, kind(message, status)]).toEqual([message, "image"]);
   expect(kind("At most 4 image(s) may be provided in one prompt.")).toBe(
     "too_many_images",
   );
@@ -449,6 +455,7 @@ test("#1831 : the other providers' words for an image a model does not take", ()
   for (const message of [
     "You uploaded an unsupported image. Please make sure your image has of one the following formats: ['png', 'jpeg', 'gif', 'webp'].",
     "Invalid base64 image_url.",
+    "GIF images are not supported.",
     "This model does not support image generation.",
   ])
     expect([message, kind(message)]).toEqual([message, "other"]);

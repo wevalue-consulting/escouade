@@ -287,8 +287,8 @@ export const MODELES_VERIFIES: readonly ModeleVerifie[] = [
         version: "a2d4998e",
         preuve: IMAGES_JOINTES,
         detail: {
-          fr: "6 réponses justes sur 15, sur les mêmes images que GLM-5.4. Lit le texte d'une capture d'écran, et dit qu'un numéro flou ne se lit pas. Mais il se trompe de ligne dans un tableau de chiffres et recopie un passage barré comme s'il était bon, à chaque essai.",
-          en: "6 right answers out of 15, on the same images as GLM-5.4. Reads the text of a screenshot, and says that a blurred number cannot be read. But it picks the wrong row in a table of figures and copies a crossed-out passage as if it stood, on every try.",
+          fr: "6 réponses justes sur 15, sur les mêmes images que GLM-5.4. Lit le texte d'une capture d'écran, et dit qu'un numéro flou ne se lit pas. Mais, à chaque essai, il se trompe de ligne dans un tableau de chiffres, recopie un passage barré comme s'il était bon, et ajoute au schéma des explications qui n'y sont pas.",
+          en: "6 right answers out of 15, on the same images as GLM-5.4. Reads the text of a screenshot, and says that a blurred number cannot be read. But on every try it picks the wrong row in a table of figures, copies a crossed-out passage as if it stood, and adds explanations the diagram does not show.",
         },
       },
       {

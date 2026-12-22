@@ -91,7 +91,7 @@ const TOO_LARGE =
  * abîmée ou d'un format refusé n'en est pas une : changer de modèle n'y ferait rien.
  */
 const IMAGE =
-  /\b(?:image(?:_url| inputs?| content)|images) (?:is|are) (?:not (?:enabled|supported)\b|only supported by certain models)|\bdoes(?: not|n't) support (?:images|image inputs?)\b|\bthat support image input\b|\bat most 0 image\b|\bis not a multimodal model\b/i;
+  /\b(?:image(?:_url| inputs?| content)) (?:is|are) (?:not (?:enabled|supported)\b|only supported by certain models)|\bdoes(?: not|n't) support (?:images|image inputs?)\b|\bthat support image input\b|\bat most 0 image\b|\bis not a multimodal model\b/i;
 /** Escouade (#1831) : Mistral, « Total number of images exceeds the maximum allowed of 8. » ; vLLM, « At most 4 image(s)… ». */
 const TOO_MANY_IMAGES =
   /\bnumber of images exceeds\b|\btoo many images\b|\bat most [1-9]\d* image\b/i;

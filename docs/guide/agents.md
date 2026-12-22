@@ -665,18 +665,25 @@ partagées.
 
 **Disponible.** Le bouton **+** du champ de message (**Joindre un fichier**) accepte une capture d'écran, une photo
 ou un schéma, en PNG, JPEG, GIF ou WebP, **8 Mo** au plus. Vous pouvez aussi coller une image dans le champ.
-L'image part au fournisseur du modèle avec votre message, puis de nouveau avec chaque message du même sujet : c'est
-ainsi que le collègue IA s'en souvient.
+L'image part au fournisseur du modèle avec votre message, puis de nouveau avec les messages suivants du même sujet :
+c'est ainsi que le collègue IA s'en souvient.
+
+**32 Mo de pièces jointes au plus partent avec chaque demande**, toutes pièces du sujet comprises. Au-delà, les plus
+anciennes ne partent plus, et rien ne vous le signale : pour reparler d'une image ancienne dans un sujet qui en
+contient beaucoup, joignez-la de nouveau. Un seul message qui dépasse 32 Mo est refusé, avec une phrase encore en
+anglais (« Attachment … could not be included … ») : envoyez moins de fichiers à la fois.
 
 Tous les modèles ne lisent pas une image aussi bien. [Modèles : ce qui est vérifié](modeles.md#choisir-pour-sa-tâche) dit ce
 que l'équipe a essayé, modèle par modèle. Relisez toujours les chiffres et les noms propres sur l'image.
 
-Deux refus peuvent s'afficher à la place de la réponse (#1831) :
+Le fournisseur du modèle peut aussi refuser l'image. Ces deux phrases s'affichent alors à la place de la réponse
+(#1831). Elles ont été vues avec des modèles de Mistral ; un autre fournisseur peut refuser avec des mots
+qu'Escouade ne reconnaît pas, et vous lisez alors « a refusé la demande. Réessayez… » :
 
 | Ce que vous lisez | Quoi faire |
 |---|---|
 | « … ce modèle ne lit pas les images. … » | Choisissez un autre modèle dans le sélecteur de la zone de saisie, puis **Réessayer** : l'image n'est pas à joindre de nouveau. Si vous n'avez qu'un modèle, commencez un nouveau sujet et écrivez ce que montre l'image : dans le sujet de l'image, chaque message serait refusé. |
-| « … ce sujet contient plus d'images que le modèle n'en accepte. … » | Commencez un nouveau sujet avec les seules images utiles, ou choisissez un autre modèle. La limite est celle du modèle et compte toutes les images du sujet : 8 pour GLM-5.4 et Mistral Small 4 chez Mistral, 100 pour Mistral Large 4 (liste de Mistral, 22 décembre 2026). |
+| « … ce sujet contient plus d'images que le modèle n'en accepte. … » | Commencez un nouveau sujet avec les seules images utiles, ou choisissez un autre modèle. La limite est celle du modèle et compte toutes les images envoyées avec la demande, celles des messages précédents comprises : 8 pour GLM-5.4 et Mistral Small 4 chez Mistral, 100 pour Mistral Large 4 (liste de Mistral, 22 décembre 2026). |
 
 ## Joindre un PDF
 
