@@ -1,6 +1,8 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { CopilotKitProvider, useCopilotKit } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { attachmentUrl, VTT_MIME } from "@openbot/shared/attachments";
+import { MINUTES_REQUEST_FR } from "@openbot/shared/meeting-minutes";
 import {
   type InfiniteData,
   onlineManager,
@@ -80,6 +82,7 @@ const channel: AgentChannel = {
   lastMessageAt: "2026-11-08T00:00:01.000Z",
 };
 const TOPIC = `thread:${channel.threadId}`;
+const PIECE = attachmentUrl("11b84cec-bd3b-41fd-a506-994a95d73db1");
 
 /**
  * What the gateway does once the browser has joined the thread: send, wait, and say it is idle.
@@ -134,6 +137,7 @@ let profile: Pick<
   "id" | "visibility" | "canManage" | "canUseComputer"
 > = initialProfile;
 const appelsPoste: string[] = [];
+let collegues: unknown[] = [];
 let attenteProfil: Promise<void> | null = null;
 let core: ReturnType<typeof useCopilotKit>["copilotkit"] | undefined;
 
@@ -220,7 +224,11 @@ beforeAll(() => {
         });
       }
       if (url.pathname === "/api/agents")
-        return NativeResponse.json({ agents: [] });
+        return NativeResponse.json({ agents: collegues });
+      if (init?.method === "HEAD" && url.pathname === PIECE)
+        return new NativeResponse(null, {
+          headers: { "Content-Type": VTT_MIME },
+        });
       if (url.pathname === "/api/plugins/for/join-bot")
         return NativeResponse.json({
           skills: [{ slug: "tally", title: "tally", summary: "Compter" }],
@@ -388,6 +396,7 @@ afterEach(() => {
   attenteProfil = null;
   forgetHandoff("join-bot", "relais-fictif");
   profile = initialProfile;
+  collegues = [];
   joins = 0;
   joinHeld = null;
 });
@@ -1807,3 +1816,40 @@ test("the answers a step was still waiting on reach a conversation opened part w
     LOOKUPS.map((_, index) => answerOf(index)),
   );
 }, 15_000);
+
+test("#1833 : la mention d'un homonyme du catalogue ouvre bien un premier compte rendu", async () => {
+  script = async (send) => {
+    send("replay_complete", { latestEventId: null });
+    send("stream_idle", { latestEventId: null });
+  };
+  // L'écran affiche « Courrier (catalogue) » ; la mention, elle, écrit « Courrier ».
+  collegues = [{ ...initialProfile, name: "Courrier", rangCatalogue: 0 }];
+  history = () =>
+    NativeResponse.json({
+      messages: [
+        {
+          id: "demande",
+          role: "user",
+          content: [
+            { type: "text", text: `@Courrier ${MINUTES_REQUEST_FR}` },
+            {
+              type: "document",
+              source: { type: "url", value: PIECE },
+              metadata: { filename: "littoral.vtt" },
+            },
+          ],
+        },
+        {
+          id: "brouillon",
+          role: "assistant",
+          content: "Diffusion : Idriss et Paul.",
+        },
+      ],
+    });
+  queryClient.setQueryData(channelKeys.detail(channel.id), channel);
+  const { view } = drawConversation();
+  await view.findAllByText("Courrier (catalogue)");
+  expect(
+    await view.findByText(/^Before sending, check who may receive/),
+  ).toBeTruthy();
+});
