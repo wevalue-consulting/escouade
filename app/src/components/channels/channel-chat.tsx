@@ -94,6 +94,10 @@ import { chatLabels } from "@/lib/copilot/chat-labels";
 import { ConversationProvider } from "@/lib/copilot/conversation";
 import { afterMs, joinWithin } from "@/lib/copilot/join-thread";
 import {
+  avisPiecesEcartees,
+  usePiecesEcartees,
+} from "@/lib/copilot/pieces-ecartees";
+import {
   NO_KNOWN_READS,
   repairUnansweredToolCalls,
   unansweredToolCalls,
@@ -777,6 +781,12 @@ export function ChannelChat({
   useEffect(() => {
     if (isReady) openReadyGate.current();
   }, [isReady]);
+
+  /*
+   * Escouade (#1838) : les pièces jointes que le dernier tour n'a pas envoyées au collègue IA. Avant la
+   * jonction ci-dessous, qui rejoue les tours gardés aux abonnés que l'agent a déjà.
+   */
+  const ecartees = usePiecesEcartees(agent);
 
   // Join the gateway socket, restore durable history, then release the first-message gate.
   useEffect(() => {
@@ -2389,6 +2399,18 @@ export function ChannelChat({
                       {historyNotice}
                     </p>
                   ) : null}
+                  {/*
+                   * Escouade (#1838) : la région est là avant son texte, sinon un lecteur d'écran ne
+                   * le lit pas toujours (voir `offline-notice.tsx`). Pas pendant la jonction, qui
+                   * passe par l'avis de chaque tour rejoué.
+                   */}
+                  <div data-slot="pieces-ecartees" role="status">
+                    {ecartees && writable && !restoring ? (
+                      <p className="pb-2 text-sm text-muted-foreground wrap-anywhere">
+                        {avisPiecesEcartees(ecartees, refusalPlace.current)}
+                      </p>
+                    ) : null}
+                  </div>
                   {closedAnswer ? (
                     <p className="pb-2 text-sm text-destructive" role="alert">
                       {closedAnswer}

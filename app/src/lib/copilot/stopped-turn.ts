@@ -68,9 +68,17 @@ export function runErrorReason(
   event: unknown,
   place: RefusalPlace = "conversation",
 ): string {
+  const { message, code, params, metadata } = (event ?? {}) as {
+    message?: unknown;
+    code?: unknown;
+    params?: unknown;
+    metadata?: { params?: unknown };
+  };
+  // Escouade (#1838) : les valeurs d'un code sont dans `metadata`, seul champ libre qu'AG-UI laisse
+  // passer sur un RUN_ERROR.
   return (
-    personMessage(event) ??
-    stoppedReason((event as { message?: unknown } | undefined)?.message, place)
+    personMessage({ code, params: metadata?.params ?? params }) ??
+    stoppedReason(message, place)
   );
 }
 
@@ -212,7 +220,9 @@ export function followLastRun(
       running = false;
     },
     onRunErrorEvent: ({ event }) => {
-      failure = stoppedReason(event?.message, place);
+      // Escouade (#1838) : le code est rejoué aussi, donc la langue de l'interface après un
+      // rechargement.
+      failure = runErrorReason(event, place);
       running = false;
     },
     onRunFailed: () => {

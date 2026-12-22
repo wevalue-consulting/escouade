@@ -772,8 +772,8 @@ describe("les validations", () => {
     const agent = () =>
       new BuiltInAgentWithSaneHistory(config, {
         observe: (run) => run,
-        inline: async (messages) =>
-          messages.map((message): Message => {
+        inline: async (messages) => ({
+          messages: messages.map((message): Message => {
             if (message.id !== demande.id || message.role !== "user")
               return message;
             expect(message).toEqual(demande);
@@ -786,6 +786,7 @@ describe("les validations", () => {
               ],
             };
           }),
+        }),
       });
     const debut = agent();
     debut.threadId = "conversation";

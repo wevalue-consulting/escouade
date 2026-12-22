@@ -14,7 +14,6 @@ import {
 import {
   defer,
   finalize,
-  from,
   fromEvent,
   type Observable,
   of,
@@ -37,6 +36,7 @@ import {
   type RunSteps,
   startRun,
 } from "./last-step";
+import { type HistoriquePret, lanceAvecLesPieces } from "./pieces-ecartees";
 import {
   avecLaReaction,
   commencerLesReactions,
@@ -94,8 +94,11 @@ export type BuiltInAgentHooks = {
   /**
    * Replace a person's attached files with their bytes, given the run's conversation. Absent, the
    * conversation goes up as it is, without deferring the run.
+   *
+   * Escouade (#1838) : rend aussi les pièces que ce tour n'envoie pas, dites à la personne. Voir
+   * `pieces-ecartees.ts`.
    */
-  inline?: (messages: Message[], threadId: string) => Promise<Message[]>;
+  inline?: (messages: Message[], threadId: string) => Promise<HistoriquePret>;
   /** Watch the model connection, for a host that reports when it fails. */
   observe: (run: Observable<BaseEvent>) => Observable<BaseEvent>;
   /**
@@ -445,14 +448,14 @@ export class BuiltInAgentWithSaneHistory extends BuiltInAgent {
     if (!inline) return runWithApproval(history);
     /*
      * Deferred, because `run` has to answer with a stream straight away and reading the bytes is a
-     * database round trip. `defer` puts that read on the subscription, which is where the run
-     * actually begins, so nothing is fetched until somebody is listening.
+     * database round trip. `lanceAvecLesPieces` puts that read on the subscription, which is where
+     * the run actually begins, so nothing is fetched until somebody is listening.
      */
-    return defer(() =>
-      from(
-        // The run's own conversation, not the actor's channels at large.
-        inline(history, input.threadId),
-      ).pipe(switchMap(runWithApproval)),
+    return lanceAvecLesPieces(
+      input,
+      // The run's own conversation, not the actor's channels at large.
+      () => inline(history, input.threadId),
+      ({ messages }) => runWithApproval(messages),
     );
   }
 
