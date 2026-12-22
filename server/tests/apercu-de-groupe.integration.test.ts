@@ -479,13 +479,16 @@ describe("un aperçu déjà enregistré se relit par la même règle", () => {
       expect((await dansLaListe(qui, id))?.lastMessage).toBe(lu);
     const routine = JSON.stringify(await routines.listFor(alice.id));
     expect(routine.includes("Claire")).toBe(lu === TEXTE);
-    // Le choix d'une conversation pour une tâche ne propose jamais un groupe (#1861).
+    // Le refus qui nomme les conversations possibles ne propose jamais un groupe (#1861).
     const seule = await store.create(alice, [bot]);
     conversations.push(seule.id);
-    expect(await routines.conversationFor(alice.id, bot, {})).toEqual({
-      channelId: seule.id,
-      horsDuGroupe: false,
-    });
+    const refus = await routines
+      .conversationFor(alice.id, bot, {})
+      .then(String, (error: unknown) => String(error));
+    expect(refus).toContain(seule.id);
+    expect(refus).not.toContain(id);
+    expect(refus).not.toContain("Claire");
+    expect(refus).not.toContain(APERCU_NON_PARTAGE);
     // Rien n'est réécrit en base.
     expect((await ligne(id))?.apercu).toBe(TEXTE);
   });

@@ -38,6 +38,7 @@ import {
   createGroupConversations,
   createGroupStore,
 } from "../src/channels/group";
+import { createOuvertureHorsDuGroupe } from "../src/channels/hors-du-groupe";
 import { createChannelStore } from "../src/channels/routes";
 import { createRunSources } from "../src/channels/run-source";
 import { createThreadIdentity } from "../src/channels/thread-identity";
@@ -82,6 +83,9 @@ import {
 } from "../src/proactive/private-share";
 import { createResponsibilityStore } from "../src/responsibilities/store";
 import type { ResponsibilityStore } from "../src/responsibilities/types";
+import { createServerResponsibilityEngine } from "../src/responsibilities/wiring";
+import { createRoutineRunner } from "../src/routines/runner";
+import { createRoutineStore } from "../src/routines/store";
 import {
   createLocalThreadPlatform,
   serverRunnerView,
@@ -125,6 +129,8 @@ const actorFor = async (id: string): Promise<AgentActor> => ({
   id,
   role: "user",
 });
+
+const ouvrir = createOuvertureHorsDuGroupe(channelStore, actorFor);
 
 const llm = new LLMock({ host: "127.0.0.1", port: 0 });
 type Pas = {
@@ -932,6 +938,174 @@ describe("ce qui attendait la connexion", () => {
     expect(requetes).toHaveLength(1);
     expect(avis).toEqual([NON_REPRISE]);
   }, 30_000);
+
+  /**
+   * Escouade (#1861) : une tâche programmée ou un objectif qui visait un groupe a maintenant sa
+   * conversation. Chacun lance son passage, et rend où il publie et comment le finir.
+   */
+  const deplaces = {
+    "une tâche programmée": async (s: Tour) => {
+      const magasin = createRoutineStore(database, { ouvrir });
+      const routineId = `connexion-${suite}-${randomUUID()}`;
+      await database.insert(routines).values({
+        id: routineId,
+        ownerUserId: s.owner.id,
+        agentId: s.botId,
+        channelId: s.own.id,
+        title: "La déclaration",
+        instruction: "Va voir ma déclaration chaque lundi.",
+        cron: "0 9 * * 1",
+        nextRunAt: new Date(Date.now() + 86_400_000),
+      });
+      const { runId } = await magasin.insertRun(routineId);
+      await createRoutineRunner({
+        routineStore: magasin,
+        channelStore,
+        runTurn,
+        auditStore,
+        ecart: async () => null,
+        ecrireDansLeFil: (line) => runner.recordDeadlineLine(line),
+      }).run(runId);
+      return {
+        channelId: async () =>
+          (
+            await database
+              .select()
+              .from(routines)
+              .where(eq(routines.id, routineId))
+          )[0]?.channelId,
+        run: async () =>
+          (
+            await database
+              .select()
+              .from(routineRuns)
+              .where(eq(routineRuns.id, runId))
+          )[0],
+        finir: () => toutReprendre(),
+      };
+    },
+    "un objectif": async (s: Tour) => {
+      const objectifs = createResponsibilityStore(database, {
+        resolveTarget: async (_personne, _collegue, channelId) =>
+          (await channelStore.get(s.owner, channelId)) ?? null,
+        ecart: async () => null,
+        ouvrir,
+      });
+      const seule = await channelStore.create(s.owner, [s.botId]);
+      const { id } = await objectifs.create(s.owner.id, {
+        agentId: s.botId,
+        channelId: seule.id,
+        title: "La déclaration",
+        instruction: "Va voir la déclaration.",
+        successCriteria: "Elle est à jour.",
+      });
+      // D'avant la règle : il vise le groupe, ce que sa création refuse maintenant.
+      await database
+        .update(responsibilities)
+        .set({ channelId: s.own.id, threadId: s.own.threadId })
+        .where(eq(responsibilities.id, id));
+      const moteur = createServerResponsibilityEngine({
+        database,
+        responsibilityStore: objectifs,
+        threadPlatform: platform,
+        routineAgentRunner: serverRunnerView(runner),
+        componentCatalog: { names: new Set(), toolsForTurn: async () => [] },
+        buildAgentFor: ({ ownerUserId, agentId, initiator }) =>
+          resolver.resolveAgentForActor(
+            { id: ownerUserId, role: "user" },
+            agentId,
+            { initiator },
+          ),
+        actorFor,
+        computerGateway: ordinateur as ComputerGateway,
+        agentProfileStore: profileStore,
+        bootAuditStore: auditStore,
+        signInService: connexions,
+        channelStore,
+        ecrireDansLeFil: (line) => runner.recordDeadlineLine(line),
+        notify: async () => {},
+      });
+      // Le run qu'un autre test de ce fichier laisse en file serait servi ici.
+      if (objectifsLances.length)
+        await database
+          .delete(workItems)
+          .where(inArray(sql`${workItems.payload}->>'runId'`, objectifsLances));
+      const { runIds } = await objectifs.ingestEvent({
+        ownerUserId: s.owner.id,
+        source: "manual",
+        externalId: randomUUID(),
+        type: "requested",
+        responsibilityId: id,
+        payload: {},
+      });
+      const [runId] = runIds;
+      if (!runId) throw new Error("L'objectif n'a pas de run.");
+      objectifsLances.push(runId);
+      const tourner = () =>
+        moteur.dispatch({ owner: `connexion-${suite}`, limit: 50 });
+      await tourner();
+      return {
+        channelId: async () => (await objectifs.get(s.owner.id, id)).channelId,
+        run: async () =>
+          (
+            await database
+              .select()
+              .from(responsibilityRuns)
+              .where(eq(responsibilityRuns.id, runId))
+          )[0],
+        finir: async () => {
+          await toutReprendre(
+            serveur("objectif-deplace", { responsibilityStore: objectifs })
+              .passer,
+          );
+          await tourner();
+        },
+      };
+    },
+  };
+  test.each(Object.entries(deplaces))(
+    "%s qui vient de quitter un groupe : la connexion faite, sa réponse arrive dans sa conversation neuve",
+    async (_nom, lancer) => {
+      const s = await seed();
+      // Une autre personne est dans sa conversation : c'est un groupe.
+      await database
+        .insert(channelMemberships)
+        .values({ channelId: s.own.id, userId: (await seed()).owner.id });
+      script = () => seConnecterA(SITE);
+      const travail = await lancer(s);
+      const attente = await travail.run();
+      expect(attente).toMatchObject({
+        status: "waiting",
+        waiting: { kind: "computer_sign_in", site: SITE },
+      });
+      const own = await channelStore.get(
+        s.owner,
+        (await travail.channelId()) ?? "",
+      );
+      if (!own) throw new Error("La conversation n'est pas la sienne.");
+      expect(own.id).not.toBe(s.own.id);
+
+      script = () => ({ content: `Réponse ${requetes.length}` });
+      await seConnecter(s, String(attente?.waiting?.signInRequestId));
+      await travail.finir();
+      expect(await travail.run()).toMatchObject({
+        status: "succeeded",
+        waiting: null,
+        error: null,
+      });
+      expect(requetes).toHaveLength(2);
+      const neuve = { ...s, own };
+      expect(await apercu(neuve)).toBe("Réponse 2");
+      expect(await dits(neuve)).toEqual([
+        expect.stringContaining("visait une conversation de groupe"),
+        "Réponse 2",
+      ]);
+      // Rien dans le groupe, ni dans le fil que la personne y a.
+      expect(await apercu(s)).toBeNull();
+      expect(await dits(s)).toEqual([]);
+    },
+    30_000,
+  );
 
   test("une tâche se lit au travail tant que la reprise est due", async () => {
     const s = await seed();

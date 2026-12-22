@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -54,11 +54,13 @@ import { createRoutineRunner } from "../src/routines/runner";
 import { createRoutineStore, RoutineGroupError } from "../src/routines/store";
 import {
   createOuvertureHorsDuGroupe,
+  direDOuIlVient,
   type OuvrirHorsDuGroupe,
 } from "../src/channels/hors-du-groupe";
 import {
   createLocalThreadPlatform,
   serverRunnerView,
+  ThreadNotFoundError,
 } from "../src/runtime/local-thread-platform";
 import { PostgresAgentRunner } from "../src/runtime/postgres-agent-runner";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
@@ -385,6 +387,37 @@ test("le serveur sait ouvrir la conversation d'une tâche et d'un objectif, et y
   ).toHaveLength(3);
 });
 
+test("un avis qui n'a pas pu s'écrire n'arrête rien, et seul un fil absent se tait", async () => {
+  const journal = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const ou = {
+      id: "tache",
+      ownerUserId: "alice",
+      agentId: "collegue",
+      channelId: "channel_routine_tache_1",
+      threadId: "fil",
+    };
+    const refuser = (error: Error) => async () => {
+      throw error;
+    };
+    await direDOuIlVient(
+      "routine",
+      ou,
+      refuser(new ThreadNotFoundError("fil")),
+    );
+    expect(journal).not.toHaveBeenCalled();
+    await direDOuIlVient(
+      "routine",
+      ou,
+      refuser(new Error("la base est tombée")),
+    );
+    expect(journal).toHaveBeenCalledTimes(1);
+    expect(String(journal.mock.calls[0])).toContain("la base est tombée");
+  } finally {
+    journal.mockRestore();
+  }
+});
+
 describe("le passage d'une tâche programmée qui vise un groupe", () => {
   test("trois passages : une conversation neuve à son nom, un seul avis, rien dans les autres", async () => {
     const { alice, bot, groupe } = await groupeDAlice();
@@ -529,6 +562,16 @@ describe("le passage d'une tâche programmée qui vise un groupe", () => {
     expect(run?.error).toContain("Répondez à sa demande");
     expect(await canalDe(id)).toBe(groupe.id);
     expect(await toutes(alice)).toEqual([groupe.id]);
+    // Une autre tâche du même groupe, que rien ne retient, a sa conversation.
+    const libre = await tacheVisant(alice, bot, groupe.id);
+    expect(await passage(lanceur(), libre)).toEqual({
+      status: "succeeded",
+      error: null,
+    });
+    await canaux.softDelete(
+      alice,
+      (await ailleurs(alice, await canalDe(libre), "Point du jour")).id,
+    );
     // La réponse est dans le fil de la personne. L'autre membre ne la lit nulle part.
     expect(await paroles(groupe.threadId)).toEqual([REPONSE]);
     expect(
@@ -724,6 +767,12 @@ describe("une tâche programmée demandée pour un groupe", () => {
 
   test("sans groupe entre eux, rien ne change", async () => {
     const { alice, bot, canal } = await directeDAlice();
+    // Alice a un groupe sans ce collègue IA, et en a supprimé un avec lui.
+    const groupe = async (...agentIds: string[]) =>
+      canaux.create(alice, agentIds);
+    const autres = [await collegue(alice), await collegue(alice)];
+    await groupe(...autres);
+    await canaux.softDelete(alice, (await groupe(bot, ...autres.slice(1))).id);
     expect(await taches.conversationFor(alice.id, bot, {})).toEqual({
       channelId: canal.id,
       horsDuGroupe: false,
@@ -973,6 +1022,12 @@ describe("un objectif", () => {
       ]),
     ).not.toContain(REPONSE);
 
+    // Commencé, puis remis en file : sa conversation était occupée.
+    const remis = await reveil(alice, id);
+    await objectifs.beginRun(remis);
+    expect((await statut(remis))?.error).toContain("répondez à sa demande");
+    await objectifs.requeueRun(remis);
+
     // La réponse est là : la reprise garde le fil de son instantané, puis plus rien n'attend.
     expect(
       await objectifs.resumeWaiting(alice.id, enAttente, { ok: true }),
@@ -992,7 +1047,9 @@ describe("un objectif", () => {
       error: null,
     });
 
-    const ensuite = await objectifs.beginRun(await reveil(alice, id));
+    // Plus rien n'attend : il part, et ne garde pas une raison qui n'est plus vraie.
+    const ensuite = await objectifs.beginRun(remis);
+    expect(await statut(remis)).toEqual({ status: "running", error: null });
     const { threadId } = await ailleurs(
       alice,
       ensuite?.channelId ?? "",
