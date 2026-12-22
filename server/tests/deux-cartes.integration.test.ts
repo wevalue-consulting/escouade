@@ -1453,6 +1453,23 @@ describe("une carte répondue après un autre message", () => {
     );
   }, 30_000);
 
+  test("un fil illisible n'empêche pas de refuser", async () => {
+    const s = await seed();
+    faireCeQuiManque("bob");
+    await demander(s, PREMIER);
+    const carte = await carteDe(s.owner.id, "bob");
+    const service = createApprovalService(approvalStore, undefined, undefined, {
+      parolesDepuis: async () => {
+        throw new Error("fil illisible");
+      },
+    });
+    expect(await service.decide(s.owner.id, carte.id, "deny")).toMatchObject({
+      decision: "deny",
+    });
+    await toutReprendre();
+    expect(envoyes()).toEqual([]);
+  }, 30_000);
+
   test("un objectif ou une connexion, repris par le même tour, lisent aussi la suite du fil", async () => {
     const s = await seed();
     faireCeQuiManque("bob");
@@ -1882,20 +1899,22 @@ describe("ce qui attendait la carte répondue en premier", () => {
     const LUE = "Ligne 12 : 35,25";
     await approvalService.decide(s.owner.id, s.carole.id, "allow_once");
     await toutReprendre();
-    const poser = (ref: string) =>
+    const poser = (ref: string, result: { content: string } | null) =>
       database
         .update(approvalRequests)
-        .set({
-          action: { ...s.carole.action, toolRef: ref },
-          result: { content: LUE },
-        })
+        .set({ action: { ...s.carole.action, toolRef: ref }, result })
         .where(eq(approvalRequests.id, s.carole.id));
     const lue = async () =>
       (await lire(s.owner.id, s.own.threadId, [s.carole.action.toolCallId]))
         .corps.results;
-    await poser(s.carole.action.toolRef);
+    await poser(s.carole.action.toolRef, { content: LUE });
     expect(await lue()).toEqual({ [s.carole.action.toolCallId]: LUE });
-    await poser("grist/query_records");
+    // Sans résultat, rien n'est à cacher : l'écran dit ce que le serveur sait.
+    await poser("grist/query_records", null);
+    expect(await lue()).toEqual({
+      [s.carole.action.toolCallId]: OUTCOME_UNKNOWN,
+    });
+    await poser("grist/query_records", { content: LUE });
     expect(await lue()).toEqual({});
     await approvalService.decide(s.owner.id, s.bob.id, "allow_once");
     await toutReprendre();
