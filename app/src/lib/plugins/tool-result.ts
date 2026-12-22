@@ -7,6 +7,7 @@ import {
   declinedByPerson,
   doneByPerson,
   isMaybeRun,
+  OUTCOME_UNKNOWN,
   notSentAgain,
 } from "@openbot/shared/approval-outcomes";
 import { REPLI_AGENDA } from "@openbot/shared/microsoft-calendar";
@@ -324,6 +325,9 @@ export function unfinishedOf(
   if (answer === undefined) return undefined;
   if (isMaybeRun(answer)) return "maybe-run";
   if (answer === APPROVED_IN_PROGRESS) return "allowed";
+  // Escouade (#1845) : une action autorisée dont l'issue est inconnue, ou qui n'a pas pu se faire.
+  if (answer === OUTCOME_UNKNOWN) return "maybe-run";
+  if (answer.startsWith("Not done:")) return "not-run";
   /*
    * Escouade (#511, point 6) : un partage privé que le contrôle n'a pas refait, parce qu'il est déjà
    * parti, ou peut-être parti, sur l'accord du propriétaire. Rien n'est parti de cette étape : elle

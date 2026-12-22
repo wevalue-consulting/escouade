@@ -1983,6 +1983,11 @@ même point : la suite était faite deux fois, et une action autorisée pouvait 
   pas encore finie, le refus. Le modèle ne lit plus « Maybe run »
   pour une action dont la carte attend, ou dont l'envoi autorisé n'est pas terminé.
 - La même action, redemandée pendant qu'elle s'exécute, est refusée sans seconde carte.
+- Tant qu'une autre carte attend, le fil n'a pas encore le résultat d'une action faite. Son étape le lit
+  sur la demande (`GET /api/approvals/results`, `app/src/lib/resultats-des-demandes.ts`) : le résultat, le
+  refus, l'échec, l'issue inconnue, ou « autorisé » si l'action n'est pas finie. C'est ce que lira le
+  collègue IA à sa reprise. La lecture n'écrit rien, ne rend que les demandes de la personne dans ce fil,
+  et ne remplace jamais un vrai résultat du fil.
 
 Ce qui reste :
 - Une carte répondue après un autre message de la personne relance le tour depuis l'instantané pris à son
@@ -1993,8 +1998,16 @@ Ce qui reste :
   lui-même après avoir lu son résultat : c'est le sens de cette réponse.
 - « Le tour ouvre encore des cartes » se lit dans la mémoire du serveur qui le mène. Une carte répondue
   sur un autre serveur, avant que sa voisine soit ouverte, peut encore relancer le tour seule.
-- Une carte Grist qui devient invisible après la réponse aux autres cartes laisse le tour en attente,
-  comme une carte seule. La personne peut toujours écrire.
+- Une carte Grist qui devient invisible **après** la réponse aux autres cartes laisse le tour en attente,
+  alors que des actions ont été faites. Elles l'ont été une seule fois, et leur étape montre leur résultat
+  (sauf une écriture Grist, qui se lit sur sa carte), mais le collègue IA ne répond pas de lui-même : la
+  dernière réponse attendue ne peut plus venir. La personne peut lui écrire : il répond en sachant ce qui
+  est fait. Un passage de routine, un objectif ou une ligne de groupe qui attendait ce tour reste « en
+  attente », même après ce message, jusqu'à ce que l'accès revienne et que la carte reçoive sa réponse.
+  Accepté comme limite le 22/12 (#1845) : très rare, sans double envoi. #1848 réécrit cette reprise.
+- Un sujet précédent, replié au-dessus de la conversation, montre ses étapes telles que le fil les dit.
+  Rouvert depuis sa séparation, il montre les résultats. De même, une action sortie des cent dernières
+  demandes de la personne garde ce que dit le fil.
 - Une connexion demandée à côté d'une carte relance le tour de son côté : la personne reçoit deux réponses,
   et la seconde connaît le résultat de la première.
 - Le partage privé d'un relais (#409) a sa propre carte, ouverte quand le relais s'exécute. Le tour ne

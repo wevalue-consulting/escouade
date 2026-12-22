@@ -499,6 +499,10 @@ function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
       // Escouade (#722) : refusée, elle le dit (« Bloqué »), et non « Sans succès », avec sa raison.
       refused: browser.refused,
       ...(browser.reason ? { reason: browser.reason } : {}),
+      // Escouade (#1845) : autorisée, et pas encore finie, comme les autres étapes.
+      ...(unfinishedOf(step.result) === "allowed"
+        ? { unfinished: "allowed" as const }
+        : {}),
       pages: browser.visited ? 1 : 0,
       inputs,
     };

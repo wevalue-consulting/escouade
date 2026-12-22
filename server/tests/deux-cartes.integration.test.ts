@@ -37,6 +37,7 @@ import {
   RESUME_CUT_OFF_GROUP_LINE,
   RESUME_CUT_OFF_LINE,
 } from "../src/approvals/resume-sweep";
+import { createApprovalRoutes } from "../src/approvals/routes";
 import { createApprovalService } from "../src/approvals/service";
 import { createApprovalStore } from "../src/approvals/store";
 import { createTourPartage } from "../src/approvals/un-seul-tour";
@@ -999,6 +1000,82 @@ describe("une carte reste sans réponse", () => {
     expect(await reponse.json()).toMatchObject({ code: "thread_unavailable" });
     expect(requetes).toHaveLength(1);
   }, 30_000);
+
+  /**
+   * Tant qu'une carte attend, le résultat des autres n'est pas dans le fil. L'étape d'une action faite
+   * y dit encore « attend votre réponse » : l'écran lit donc la demande, par cette route.
+   */
+  const lire = async (
+    personne: string,
+    fil: string,
+    appels: readonly string[],
+  ) => {
+    const routes = createApprovalRoutes(
+      createApprovalService(approvalStore, undefined, undefined, {
+        etatDesAppels: etat,
+      }),
+      async (context, next) => {
+        context.set("actor", {
+          id: personne,
+          email: `${personne}@example.test`,
+          role: "user",
+        });
+        await next();
+      },
+    );
+    const question = new URLSearchParams({ threadId: fil });
+    for (const appel of appels) question.append("toolCallId", appel);
+    const reponse = await routes.request(`/results?${question}`);
+    return {
+      statut: reponse.status,
+      corps: (await reponse.json()) as { results?: Record<string, string> },
+    };
+  };
+  /** Ce que le fil enregistré dit de chaque appel. */
+  const dansLeFil = async (s: Awaited<ReturnType<typeof seed>>) => {
+    const { messages } = await enregistres.getThreadMessages({
+      threadId: s.own.threadId,
+      userId: s.owner.id,
+    });
+    return messages.flatMap(({ role, content }) =>
+      role === "tool" ? [content] : [],
+    );
+  };
+
+  test("l'écran lit le résultat d'une action faite, alors que le fil dit « attend votre réponse »", async () => {
+    const s = await seed();
+    ecrireA("bob", "carole");
+    await demander(s, "Écris à Bob et à Carole.");
+    await (await ecrireDuNavigateur(s, etat)).text();
+    await repondre(s.owner.id, "bob", "allow_once");
+    await toutReprendre();
+    expect(envoyes()).toEqual(a("bob"));
+    const appels = [
+      (await carteDe(s.owner.id, "bob")).action.toolCallId,
+      (await carteDe(s.owner.id, "carole")).action.toolCallId,
+    ] as const;
+    const fil = await dansLeFil(s);
+    expect(fil).toEqual([WAITING_FOR_DECISION, WAITING_FOR_DECISION]);
+
+    expect(await lire(s.owner.id, s.own.threadId, appels)).toEqual({
+      statut: 200,
+      corps: {
+        results: { [appels[0]]: PARTI, [appels[1]]: WAITING_FOR_DECISION },
+      },
+    });
+    // Rien n'est écrit dans le fil, et rien n'est dit à une autre personne ni pour un autre fil.
+    expect(await dansLeFil(s)).toEqual(fil);
+    const autre = await seed();
+    for (const [personne, conversation] of [
+      [autre.owner.id, s.own.threadId],
+      [s.owner.id, autre.own.threadId],
+    ] as const)
+      expect(await lire(personne, conversation, appels)).toEqual({
+        statut: 200,
+        corps: { results: {} },
+      });
+    expect((await lire(s.owner.id, s.own.threadId, [])).statut).toBe(400);
+  }, 30_000);
 });
 
 /**
@@ -1217,13 +1294,16 @@ describe("ce qui attendait la carte répondue en premier", () => {
         },
       })
       .where(eq(approvalRequests.id, s.carole.id));
+    // Comme sur une instance à services : ailleurs, `decide` refuse toute carte Grist, même visible.
     const magasin = createApprovalStore(database, {
       gristOrganizationsOf: acces,
-    });
-    const service = createApprovalService(magasin, undefined, undefined, {
-      gristOrganizationsOf: acces,
+      servicesEnabled: true,
     });
     const etatDuService = createEtatDesAppels(database, acces);
+    const service = createApprovalService(magasin, undefined, undefined, {
+      gristOrganizationsOf: acces,
+      etatDesAppels: etatDuService,
+    });
     return {
       ...s,
       magasin,
@@ -1297,6 +1377,10 @@ describe("ce qui attendait la carte répondue en premier", () => {
       s.carole.action.continuation?.messages ?? [],
     );
     expect(JSON.stringify(lue)).toContain(WAITING_FOR_DECISION);
+    // Le même refus, sur la même carte, est reçu : c'est l'accès perdu qui ferme celle du test d'avant.
+    expect(
+      (await s.service.decide(s.owner.id, s.carole.id, "deny")).status,
+    ).toBe("denied");
   }, 30_000);
 
   test("une routine dont l'attente s'écrit après la première réponse finit aussi", async () => {
@@ -1351,6 +1435,37 @@ describe("ce qui attendait la carte répondue en premier", () => {
       "completed",
       "completed",
     ]);
+  }, 30_000);
+
+  test("la dernière refusée par le déploiement : aucun tour ne repart, et l'écran sait que la première est faite", async () => {
+    const s = await deuxCartes();
+    await approvalService.decide(s.owner.id, s.bob.id, "allow_once");
+    await toutReprendre();
+    await approvalService.decide(s.owner.id, s.carole.id, "allow_once");
+    await approvalService.resume(s.owner.id, s.carole.id, {
+      refusal: async () => "Refus du déploiement.",
+      validate: async (action) => action,
+      execute: async () => {
+        throw new Error("Rien ne devait partir.");
+      },
+      continue: async () => {
+        throw new Error("Aucun tour ne devait partir.");
+      },
+    });
+    expect(envoyes()).toEqual(a("bob"));
+    const lu = await createApprovalService(
+      approvalStore,
+      undefined,
+      undefined,
+      { etatDesAppels: etat },
+    ).results(s.owner.id, s.own.threadId, [
+      s.bob.action.toolCallId,
+      s.carole.action.toolCallId,
+    ]);
+    expect(lu).toEqual({
+      [s.bob.action.toolCallId]: PARTI,
+      [s.carole.action.toolCallId]: "Refus du déploiement.",
+    });
   }, 30_000);
 
   test("une conversation de groupe : sa ligne attend la seconde carte, puis porte la réponse", async () => {

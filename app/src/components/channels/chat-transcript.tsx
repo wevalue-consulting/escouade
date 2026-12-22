@@ -167,6 +167,7 @@ import {
   unfinishedOf,
   unofferedTool,
 } from "@/lib/plugins/tool-result";
+import { useResultatsDesDemandes } from "@/lib/resultats-des-demandes";
 import { useResultVisibility } from "@/lib/product-telemetry";
 import {
   type Lectures,
@@ -3297,8 +3298,10 @@ export function ChatTranscript({
    */
   /* Which row each tool step was drawn in, so a row keeps its key; see `groupToolSteps`. */
   const rowIdsRef = useRef(new Map<string, string>());
-  const visible = dropRepeatedAppCards(
-    toVisibleChatItems(messages, isComponent),
+  // Escouade (#1845) : une action validée dont le fil n'a pas encore le résultat dit celui de sa demande.
+  const visible = useResultatsDesDemandes(
+    threadId,
+    dropRepeatedAppCards(toVisibleChatItems(messages, isComponent)),
   );
   const items = groupToolSteps(visible, isDrawn, rowIdsRef.current);
   // #1087 : une même clé d'appel dans deux tours du fil ne désigne plus une étape unique.

@@ -4,7 +4,10 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { CopilotKitProvider, useCopilotKit } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { PRIVATE_SHARE_MAYBE_SENT } from "@openbot/shared/approval-outcomes";
+import {
+  APPROVED_IN_PROGRESS,
+  PRIVATE_SHARE_MAYBE_SENT,
+} from "@openbot/shared/approval-outcomes";
 import { HANDOFF_MAYBE_LOST } from "@openbot/shared/handoff-markers";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import type { ComponentType } from "react";
@@ -85,6 +88,13 @@ test("message_bot, un relais que le partage privé ne refait pas : la phrase de 
   expect(texte).toContain("Bloqué");
   expect(texte).toContain(NON_RENVOYE);
   expect(texte).not.toContain("not to be sent again");
+});
+
+test("message_bot, un relais autorisé pas encore parti : « Autorisé », jamais « Bloqué »", async () => {
+  const texte = await etape("message_bot", RELAIS, APPROVED_IN_PROGRESS);
+  expect(texte).toContain("A demandé à Research, autorisé");
+  expect(texte).toContain("Vous l'avez autorisée.");
+  expect(texte).not.toContain("Bloqué");
 });
 
 test("message_bot, un relais peut-être perdu après la prise de l'accord : dit en français", async () => {

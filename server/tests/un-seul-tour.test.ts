@@ -110,6 +110,13 @@ test("le serveur lit l'état des appels à l'entrée de chaque tour, et attend l
   expect(index).toMatch(
     /createApprovalStore\(database, \{[^}]*\sgristOrganizationsOf,/,
   );
+  // L'écran lit le même état que le collègue IA (`GET /api/approvals/results`).
+  expect(index).toMatch(
+    /createServerApprovalService\(\{\s+gristOrganizationsOf,\s+etatDesAppels,/,
+  );
+  expect(
+    readFileSync(join(import.meta.dir, "../src/approvals/wiring.ts"), "utf8"),
+  ).toContain("etatDesAppels: deps.etatDesAppels,");
   // `intelligence` : ce que prend chaque tour du serveur.
   expect(index).not.toMatch(/intelligence: filsEnregistres/);
 });

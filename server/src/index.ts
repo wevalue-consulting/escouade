@@ -1064,6 +1064,7 @@ const approvalComputerTools = async (
 
 const approvalService = createServerApprovalService({
   gristOrganizationsOf,
+  etatDesAppels,
   storedApprovals,
   config,
   sourceForCoordinationRun,
