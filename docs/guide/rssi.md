@@ -5297,8 +5297,9 @@ conservation.
   ou ses fils par une clé en cascade restent, puisque rien n'est effacé) :
   - la conversation : son titre, l'aperçu de son dernier message, ses membres et ses collègues IA
     (`channels`, `channel_memberships`, `channel_agents`). À plusieurs personnes, l'aperçu ne reçoit
-    que ce que tout le groupe peut lire, sinon une phrase fixe. Un aperçu ou un titre du modèle
-    enregistré avant cette règle reste en base et n'est plus montré ;
+    que ce que tout le groupe peut lire, sinon une phrase fixe. Un aperçu enregistré avant cette
+    règle, ou quand la personne était seule dans le groupe, reste en base, et la liste ne le montre à
+    personne. Un titre du modèle reste en base et n'est pas montré à plusieurs ;
   - le fil de chaque membre, et dans un groupe celui de chaque collègue IA pour chaque membre : les
     messages et les événements des tours (`local_threads`, `local_thread_runs`, reliés par
     `channel_threads` et `group_bot_threads`), et les messages du groupe (`group_messages`) ;

@@ -4501,6 +4501,8 @@ un collègue IA devient une consigne que vous rappelez avec `/`.
 **Disponible.** Un collègue IA peut faire une tâche pour vous à heure fixe, puis publier ce qu'il a
 fait dans une conversation. **Tâches programmées** les liste toutes, avec leur collègue IA, la
 conversation où elles publient et leur dernière exécution (**Exécutée**, **Échec**, **Sautée**).
+**Conversation indisponible** veut dire que cette conversation est supprimée, ou que vous n'en faites
+plus partie : la tâche est alors sautée.
 **Nouvelle tâche programmée** en crée une : le collègue IA, **Ce qu'il faut faire**, **Quand** et
 l'**Heure**, la conversation où il publie (**Publie dans**) et un **Nom**. Vous pouvez aussi la
 demander dans une conversation, par exemple « chaque jour ouvré à 9 h, envoie-moi… ».

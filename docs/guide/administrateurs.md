@@ -3439,8 +3439,7 @@ fait (#410).
 
 **Après un refus ou une coupure** (#435), la personne peut lire l'avis aux endroits suivants.
 
-- Dans la liste des conversations, en aperçu de la conversation, sauf dans un groupe où il y a
-  d'autres personnes.
+- Dans la liste des conversations, en aperçu de la conversation, sauf dans un groupe.
 - Dans la liste des tâches, comme prochaine étape, quand la conversation est celle d'une tâche.
 - En notification du navigateur, si l'application est hors de vue et que ce collègue IA la prévient
   de chaque réponse. Dans un groupe où il y a d'autres personnes, la notification dit seulement
@@ -3452,7 +3451,7 @@ Même après rechargement, le fil se termine sur la réponse de la personne.
 
 **Quand la reprise dépasse son délai** (#656), l'avis s'écrit dans le fil de la conversation et
 reste visible après rechargement. Il met aussi à jour l'aperçu de la conversation, sauf dans un
-groupe où il y a d'autres personnes, où cet aperçu reste neutre. Aucun avis de
+groupe. Aucun avis de
 délai n'est envoyé dans Slack ou par téléphone. Si la conversation a été effacée, le serveur
 abandonne l'avis dès la première tentative de remise et le signale au journal.
 

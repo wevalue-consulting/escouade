@@ -156,7 +156,7 @@ export type RoutineSummary = {
    * a Bot names it by: the name is only its Bots' names, the same for every conversation with them.
    */
   channelTitle: string | null;
-  /** Whether the target channel was deleted. A broken routine is shown, not hidden. */
+  /** Whether the owner has no such channel any more: deleted, or they left it. A broken routine is shown, not hidden. */
   channelDeleted: boolean;
   /** The most recent firing, or null when it has never fired. */
   lastRun: { status: RoutineRunOutcome | null; finishedAt: Date | null } | null;
@@ -948,7 +948,15 @@ export function createRoutineStore(database: Database): RoutineStore {
           channelExists: channels.id,
         })
         .from(routines)
-        .leftJoin(channels, eq(channels.id, routines.channelId))
+        // Escouade (#1859) : la conversation d'une personne qui n'en est plus membre ne se lit plus
+        // ici, titre compris, comme le passage qui la saute (`runner.ts`).
+        .leftJoin(
+          channels,
+          and(
+            eq(channels.id, routines.channelId),
+            sql`exists (select 1 from ${channelMemberships} where ${channelMemberships.channelId} = ${channels.id} and ${channelMemberships.userId} = ${ownerUserId})`,
+          ),
+        )
         .where(eq(routines.ownerUserId, ownerUserId))
         .orderBy(desc(routines.createdAt), desc(routines.id));
 

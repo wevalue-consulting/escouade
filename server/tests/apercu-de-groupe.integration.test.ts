@@ -615,6 +615,37 @@ describe("le titre proposé par le modèle", () => {
     );
   });
 
+  test("après son départ, une personne ne lit plus rien de la conversation dans ses tâches programmées", async () => {
+    const { alice, id } = await conversation(2);
+    const bob = await ajouter(id);
+    const [collegue] = (await store.get(alice, id))?.agentIds ?? [];
+    await routines.create({
+      ownerUserId: bob.id,
+      agentId: collegue ?? "",
+      title: "Point du jour",
+      instruction: "Faire le point.",
+      cron: "0 9 * * *",
+      timezone: "Europe/Paris",
+      channelId: id,
+    });
+    await database
+      .update(channels)
+      .set({ summary: "Poste de Claire", opening: "Pour Claire" })
+      .where(eq(channels.id, id));
+    expect((await routines.listFor(bob.id))[0]).toMatchObject({
+      channelTitle: "Pour Claire",
+      channelDeleted: false,
+    });
+    await groupes.removeMember(id, bob.id, alice.id);
+    const [restee] = await routines.listFor(bob.id);
+    expect(restee).toMatchObject({
+      channelId: id,
+      channelTitle: null,
+      channelDeleted: true,
+    });
+    expect(JSON.stringify(restee)).not.toContain("Claire");
+  });
+
   test("un titre déjà enregistré ne se lit ni ne se cherche à plusieurs ; celui d'une personne reste", async () => {
     const { alice, bob, id } = await aPlusieurs();
     await database

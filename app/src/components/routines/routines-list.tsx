@@ -432,7 +432,10 @@ export function RoutinesList({
                       ) : null}
                       {routine.channel.gone ? (
                         <Chip className="border-destructive/40 text-destructive">
-                          {t("Conversation supprimée", "Conversation deleted")}
+                          {t(
+                            "Conversation indisponible",
+                            "Conversation unavailable",
+                          )}
                         </Chip>
                       ) : (
                         // Where it posts is a place, so the chip goes there.
