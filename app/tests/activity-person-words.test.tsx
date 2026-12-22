@@ -15,6 +15,7 @@ import {
 } from "@/components/manage/audit-page";
 import { agentKeys } from "@/lib/agents/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
+import { setLocale } from "@/lib/i18n";
 import { pluginKeys } from "@/lib/plugins/queries";
 import { seedAuditPage } from "./seed-audit-page";
 import { settleReactWork } from "./settle-react-work";
@@ -33,6 +34,7 @@ import { settleReactWork } from "./settle-react-work";
 
 beforeAll(() => GlobalRegistrator.register());
 afterEach(() => cleanup());
+afterEach(() => setLocale("en"));
 afterAll(async () => {
   await settleReactWork();
   await GlobalRegistrator.unregister();
@@ -256,4 +258,29 @@ test("an opened tool search names the tools it found in words, never by their id
   const text = view.container.textContent ?? "";
   for (const id of ["mcp__", "GMAIL_", "composio", "Tools found"])
     expect(text).not.toContain(id);
+});
+
+// Escouade (#1823) : entre l'outil et son application, « on » restait en anglais dans la liste.
+test("en français, la liste des outils trouvés ne contient plus de mot anglais", async () => {
+  setLocale("fr");
+  const view = render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ServerToolLine
+        args={JSON.stringify({ query: "compter les écoles" })}
+        name="search_tools"
+        result={[
+          "Tools found: mcp__donnees-ouvertes__count_table, mcp__donnees-ouvertes__query_table",
+          'You can call them from your next step, for "count schools".',
+        ].join("\n")}
+      />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(await view.findByText("A cherché un outil"));
+  await view.findByText("Compter dans un tableau sur Données ouvertes");
+  expect(
+    [...view.container.querySelectorAll("li")].map((item) => item.textContent),
+  ).toEqual([
+    "Compter dans un tableau sur Données ouvertes",
+    "Lire un tableau sur Données ouvertes",
+  ]);
 });
