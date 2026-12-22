@@ -311,13 +311,40 @@ export function citationsDuBrouillon(texte: string): CitationDuBrouillon[] {
 // #1627. Sans la casse, comme le lecteur de Docs : le collègue IA met souvent
 // une majuscule au début de l'extrait qu'il cite, au milieu d'une phrase.
 // Les accents, eux, restent : « a » et « à » ne disent pas la même chose.
-function mots(texte: string) {
+export function mots(texte: string) {
   return texte
     .normalize("NFC")
     .toLowerCase()
     .replace(/[’‘]/g, "'")
     .replace(/\s+/gu, " ")
     .trim();
+}
+
+// Une espace, un retour à la ligne ou un trait d'union, insécables compris.
+const entreDeuxMots = "[\\s\\-\\u2010\\u2011]+";
+
+/**
+ * Dit si un texte contient l'extrait cherché, déjà passé par {@link mots}. Une
+ * citation du brouillon se compare telle quelle : la retrouver, c'est la vérifier.
+ *
+ * #1836. Des mots tapés par la personne trouvent davantage, pour qu'une recherche
+ * vide ne la rassure pas à tort : « compte rendu » trouve « compte-rendu » et
+ * l'inverse, et chaque mot peut porter un pluriel en « s » ou en « x » dans le texte.
+ * Le pluriel tapé, lui, ne s'enlève pas : « mois » trouverait « moi ».
+ */
+export function chercheur(extrait: string, tape: boolean) {
+  const suite = extrait
+    .split(new RegExp(entreDeuxMots, "u"))
+    .filter(Boolean)
+    .map((mot) => mot.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const motif =
+    tape && suite.length
+      ? new RegExp(suite.join(`[sx]?${entreDeuxMots}`), "u")
+      : undefined;
+  return (texte: string) => {
+    const lu = mots(texte);
+    return lu.includes(extrait) || motif?.test(lu) === true;
+  };
 }
 
 // Lire chaque passage séparément. Ne jamais reporter une étiquette depuis
@@ -451,6 +478,8 @@ export function rechercherPassages(
   passages: Passage[],
   extrait: string,
   debut: string,
+  /** #1836. Des mots tapés par la personne, et non une citation du brouillon. */
+  tape = false,
 ) {
   const citation = mots(extrait)
     .replace(/^(?:«(.+)»|“(.+)”|"(.+)")$/u, "$1$2$3")
@@ -468,10 +497,9 @@ export function rechercherPassages(
   // Un repère erroné ne doit pas faire disparaître la citation réelle.
   // Deux interventions ne forment jamais une seule citation, même au
   // même repère. Une étiquette n'est pas non plus une parole.
+  const contient = chercheur(citation, tape);
   const trouves = citation
-    ? passages.filter((p) =>
-        p.paroles.some((parole) => mots(parole.texte).includes(citation)),
-      )
+    ? passages.filter((p) => p.paroles.some(({ texte }) => contient(texte)))
     : heure
       ? passages.filter(memeDebut)
       : passages;
