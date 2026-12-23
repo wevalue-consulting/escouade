@@ -3,6 +3,7 @@ import { setDefaultAutoSelectFamily } from "node:net";
 import { join } from "node:path";
 import { type ServerWebSocket, serve } from "bun";
 import type { ConsoleMessage, ElementHandle, Page } from "playwright";
+import type { SecretProblem } from "../../shared/computer-control";
 import { downloadHeaders, readBytesAtMost } from "../../shared/file-download";
 import {
   isPersonBrowserId,
@@ -74,7 +75,6 @@ import {
   inputFills,
   keyFills,
   MASKED_VALUE,
-  markElementSecret,
   markPersonFilled,
   maskSensitiveValues,
   PERSON_FILLED_ATTRIBUTE,
@@ -82,6 +82,7 @@ import {
   SECRET_ATTRIBUTE,
   unmarkPersonFilled,
 } from "./secret-masking";
+import { enterSecret, SECRET_NOT_ENTERED } from "./secret-entry";
 import { type BotSession, createSessions } from "./sessions";
 import {
   fillSignIn,
@@ -1379,7 +1380,10 @@ serve<StreamData & TerminalSocketData>({
       if (url.pathname === "/human/secret" && request.method === "POST") {
         const pending = session.control.pendingSecret();
         if (!pending) {
-          return json({ error: NO_SECRET_PENDING }, 409);
+          return json(
+            { error: NO_SECRET_PENDING, secretNotEntered: "not-waiting" },
+            409,
+          );
         }
         const asked = session.control.get().secretRequest?.id;
         const body = (await request.json().catch(() => null)) as {
@@ -1391,10 +1395,14 @@ serve<StreamData & TerminalSocketData>({
         }
         // Escouade (#1868) : qui l'a donné, que le serveur envoie toujours.
         const by = typeof body.by === "string" ? body.by : undefined;
+        // Escouade (#1872) : tout échec, celui de la page comprise, est l'une des phrases fixes de
+        // `secret-entry.ts`. Le message du navigateur n'est ni rendu ni écrit au journal.
+        let problem: SecretProblem | undefined;
+        let address: string | undefined;
         try {
           const target = await currentPage(botId);
-          // Focus the field the Bot named, and let this throw if it cannot be found. A secret must not
-          // be reported as delivered unless a field receives it.
+          // Focus the field the Bot named. A secret must not be reported as delivered unless a field
+          // receives it.
           //
           // No generation check here: a Bot may take another snapshot after asking for a secret, while
           // the ref remains protected by Playwright's `aria-ref` rules.
@@ -1405,36 +1413,30 @@ serve<StreamData & TerminalSocketData>({
           // inherit an old one. If the ref resolves, it is the field the Bot meant. If it does not,
           // nothing is typed, which is the outcome the generation check existed to guarantee.
           const field = locateRef(session, target, pending.ref, undefined);
-          await field.click({ timeout: ACTION_TIMEOUT_MS });
-          await field.fill(body.text, { timeout: ACTION_TIMEOUT_MS });
-          // Marked so the snapshot, screenshots and the live screen never show it back.
-          await field
-            .evaluate(markElementSecret, SECRET_ATTRIBUTE)
-            .catch(() => undefined);
-          const characters = body.text.length;
-          // Cleared only after it actually landed, so a failure leaves the request open and the person
-          // can try again rather than being told to start over.
-          session.control.secretSupplied(by, asked);
-          return json({ supplied: true, characters, url: target.url() });
-        } catch (error) {
-          if (error instanceof StaleSnapshotError) {
-            return json({ error: error.message, stale: true }, 409);
-          }
-          // The field is gone, which is unretryable, so the request is closed rather than left open.
-          // Keeping it open is right for a mistyped value and wrong here: the person would retype their
-          // password into the same dead ref for ever. Clearing it also unblocks the Bot, which can see
-          // on its next turn that nothing is pending and ask again against a fresh snapshot.
-          session.control.secretClosed(asked);
+          problem = await enterSecret(field, body.text, ACTION_TIMEOUT_MS);
+          address = target.url();
+        } catch {
+          problem = "unknown";
+        }
+        if (problem) {
+          // The request is closed rather than left open: the person would retype their password into the
+          // same dead ref for ever. Clearing it also unblocks the Bot, which reads why on the request and
+          // can ask again against a fresh snapshot.
+          session.control.secretFailed(problem, asked);
           return json(
             {
-              error: describe(
-                error,
-                "That value could not be entered: the field is no longer on the page. Ask the assistant to request it again.",
-              ),
+              error: SECRET_NOT_ENTERED[problem],
+              secretNotEntered: problem,
             },
             502,
           );
         }
+        session.control.secretSupplied(by, asked);
+        return json({
+          supplied: true,
+          characters: body.text.length,
+          url: address,
+        });
       }
 
       /**

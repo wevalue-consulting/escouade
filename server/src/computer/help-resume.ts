@@ -49,6 +49,10 @@ export const AIDE_REPRISE_AU_DELAI =
 const MAIN_PERDUE =
   "Le navigateur s'est fermé pendant qu'une personne avait la main, et la page est perdue : je me suis arrêté là. Il faut prendre la main, vérifier la page et la rendre, puis me demander de recommencer.";
 
+/** Une saisie demandée seulement : une demande d'aide ne finit jamais ainsi. */
+const NON_SAISIE =
+  "Le champ que je demandais n'a pas pris la valeur donnée : je me suis arrêté là. Prenez la main pour regarder la page, ou demandez-moi de recommencer.";
+
 /** Ce que lit la personne, et tout un groupe, quand la demande se termine sans que le travail continue. */
 export const SANS_REPRISE: Record<
   "aide" | "secret",
@@ -62,6 +66,7 @@ export const SANS_REPRISE: Record<
     interrompue:
       "Le navigateur s'est fermé pendant la demande d'aide, et la page est perdue : je me suis arrêté là. Demandez-moi de recommencer.",
     mainPerdue: MAIN_PERDUE,
+    nonSaisie: NON_SAISIE,
     autre:
       "C'est une autre personne qui a rendu la main sur le navigateur : je n'ai pas continué sans la personne qui m'a confié ce travail. Demandez-moi de continuer.",
   },
@@ -73,6 +78,7 @@ export const SANS_REPRISE: Record<
     interrompue:
       "La page où je demandais une saisie n'est plus là : je me suis arrêté là. Demandez-moi de recommencer.",
     mainPerdue: MAIN_PERDUE,
+    nonSaisie: NON_SAISIE,
     autre:
       "Une autre personne a rempli le champ que je demandais dans la page : je n'ai pas continué sans la personne qui m'a confié ce travail. Demandez-moi de continuer.",
   },

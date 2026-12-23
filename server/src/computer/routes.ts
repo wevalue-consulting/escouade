@@ -40,6 +40,7 @@ import {
   ElementNotFoundError,
   HandoffRequestError,
   HumanHasControlError,
+  SecretNotEnteredError,
   StaleSnapshotError,
   WorkspaceNotFoundError,
   WorkspaceRefusedError,
@@ -1335,6 +1336,8 @@ function errorBody(error: unknown): Record<string, unknown> {
     ...(error instanceof HandoffRequestError
       ? { controlRequestError: true }
       : {}),
+    // Escouade (#1872) : le code et ses valeurs, pour la phrase dans la langue de la personne.
+    ...(error instanceof SecretNotEnteredError ? error.person : {}),
     // Why the action on an element that is there did not finish, as the computer named it.
     ...(error instanceof ActionUnfinishedError
       ? { unfinished: error.unfinished }
@@ -1377,6 +1380,8 @@ function statusFor(error: unknown): 400 | 403 | 404 | 409 | 413 | 500 | 503 {
   // another snapshot. Not 503, which says the computer is unavailable and sends an operator hunting a
   // container that is running perfectly.
   if (error instanceof ElementNotFoundError) return 409;
+  // Escouade (#1872) : rien n'est en panne, la personne ou le collègue IA fait autre chose d'abord.
+  if (error instanceof SecretNotEnteredError) return 409;
   // The element is there and the action could not finish. Nothing is broken here either: the caller
   // clears what is in the way, or waits for the page, first.
   if (error instanceof ActionUnfinishedError) return 409;

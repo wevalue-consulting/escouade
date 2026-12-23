@@ -2,6 +2,7 @@ import type {
   ComputerControlState,
   HandoffRequest,
   HandoffSource,
+  SecretProblem,
   SecretRequestState,
 } from "../../shared/computer-control";
 import { createActionBarrier } from "./action-barrier";
@@ -609,10 +610,10 @@ export function createControl(
       if (id !== lastSecret?.id) return;
       endSecret({ status: "supplied", ...(by !== undefined ? { by } : {}) });
     },
-    /** Escouade (#1868) : le champ n'est plus là, rien n'a été tapé. */
-    secretClosed(id = lastSecret?.id) {
+    /** Escouade (#1872) : la valeur donnée n'est pas dans le champ, et la demande est finie. */
+    secretFailed(problem: SecretProblem, id = lastSecret?.id) {
       if (id !== lastSecret?.id) return;
-      endSecret({ status: "closed" });
+      endSecret({ status: "failed", problem });
     },
   };
 }

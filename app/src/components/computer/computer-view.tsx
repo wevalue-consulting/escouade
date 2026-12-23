@@ -444,7 +444,11 @@ export function ComputerView({
   } = useComputerControl(computerId, !settled);
   /** Held only until it is sent. Never lifted into a URL, a log, or anything that outlives this form. */
   const [secret, setSecret] = useState("");
-  const [secretProblem, setSecretProblem] = useState<string | null>(null);
+  /** Escouade (#1872) : l'échec d'une saisie, et la demande qui l'a eu. */
+  const [secretProblem, setSecretProblem] = useState<{
+    text: string;
+    requestId: string | undefined;
+  } | null>(null);
   const [sendingSecret, setSendingSecret] = useState(false);
   const pageVisible = usePageVisible();
   const [previewRef, previewIntersecting] = useElementVisible<HTMLElement>();
@@ -979,11 +983,14 @@ export function ComputerView({
               if (!secret || sendingSecret) return;
               setSendingSecret(true);
               watchUntil.current = Date.now() + SECRET_CONFIRM_MS;
+              const requestId = control.secretRequest?.id;
               const result = await supplySecret(computerId, secret);
               setSendingSecret(false);
               // Clear even on failure so plaintext is not left in the DOM.
               setSecret("");
-              setSecretProblem(result.ok ? null : (result.error ?? null));
+              setSecretProblem(
+                result.error ? { text: result.error, requestId } : null,
+              );
               await refreshControl?.();
             }}
           >
@@ -1024,10 +1031,21 @@ export function ComputerView({
                 "This goes straight to the page. It isn't shown in the conversation, and the Bot never sees it.",
               )}
             </p>
-            {secretProblem ? (
-              <p className="mt-1 text-xs text-destructive">{secretProblem}</p>
+            {secretProblem &&
+            secretProblem.requestId === control.secretRequest?.id ? (
+              <p className="mt-1 text-xs text-destructive" role="alert">
+                {secretProblem.text}
+              </p>
             ) : null}
           </form>
+        ) : secretProblem ? (
+          // Escouade (#1872) : un échec ferme la demande, et le formulaire avec elle. Sa raison reste.
+          <p
+            className="border-t bg-muted/40 px-3 py-2 text-sm text-destructive"
+            role="alert"
+          >
+            {secretProblem.text}
+          </p>
         ) : null}
 
         {/*

@@ -32,6 +32,7 @@ export const FINS = [
   "expiree",
   "interrompue",
   "mainPerdue",
+  "nonSaisie",
   "autre",
 ] as const;
 export type Fin = (typeof FINS)[number];
@@ -94,6 +95,9 @@ export function createHelpWatchTick(deps: {
       if (secret.status === "supplied") return rendue(secret.by);
       if (secret.status === "taken" && secret.requestId)
         return { suite: secret.requestId };
+      // Escouade (#1872) : le champ est là et n'a pas pris la valeur. Champ disparu : la page est perdue.
+      if (secret.status === "failed" && secret.problem !== "field-gone")
+        return { fin: "nonSaisie" };
       return { fin: secret.status === "expired" ? "expiree" : "interrompue" };
     }
     const { request, recoveryRequired } = await gateway.control(

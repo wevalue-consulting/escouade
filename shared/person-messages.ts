@@ -1189,6 +1189,39 @@ const CATALOGUE = {
   } satisfies Entry<Record<never, never>>,
 
   /*
+   * Escouade (#1872) : la valeur demandée par un collègue IA, que la personne a donnée et que la page
+   * n'a pas reçue (`SecretNotEnteredError`, `server/src/computer/client.ts`).
+   */
+  "computer.secret_field_gone": {
+    params: {},
+    fr: () =>
+      "Rien n'a été saisi : le champ n'est plus dans la page. Le collègue IA doit le retrouver et vous le demander à nouveau.",
+    en: () =>
+      "Nothing was entered: the field is no longer on the page. The Bot has to find it and ask you again.",
+  } satisfies Entry<Record<never, never>>,
+  "computer.secret_field_refused": {
+    params: {},
+    fr: () =>
+      "Rien n'a été saisi : ce champ n'accepte pas ce que vous avez tapé, ou il est verrouillé. Prenez la main pour regarder la page, ou demandez au collègue IA de choisir un autre champ.",
+    en: () =>
+      "Nothing was entered: this field doesn't accept what you typed, or it is locked. Take control to look at the page, or ask the Bot to choose another field.",
+  } satisfies Entry<Record<never, never>>,
+  "computer.secret_not_waiting": {
+    params: {},
+    fr: () =>
+      "Rien n'a été saisi : le collègue IA n'attend plus cette saisie. S'il en a encore besoin, il vous la demandera à nouveau.",
+    en: () =>
+      "Nothing was entered: the Bot is no longer waiting for this. If it still needs it, it will ask you again.",
+  } satisfies Entry<Record<never, never>>,
+  "computer.secret_not_confirmed": {
+    params: {},
+    fr: () =>
+      "Le navigateur du collègue IA n'a pas confirmé la saisie. Regardez la page : si le champ est vide, demandez au collègue IA de recommencer.",
+    en: () =>
+      "The Bot's browser didn't confirm the entry. Look at the page: if the field is empty, ask the Bot to start again.",
+  } satisfies Entry<Record<never, never>>,
+
+  /*
    * Escouade (#549) : un changement dont le registre d'audit n'a pas pu écrire la trace, et qui n'a
    * donc pas été fait (`server/src/trace-obligatoire.ts`, réponse 503). Un geste d'arrêt n'y passe
    * jamais : il se fait même quand le registre est en panne.

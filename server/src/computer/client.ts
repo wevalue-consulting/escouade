@@ -1,4 +1,11 @@
-import type { HandoffRequest } from "@openbot/shared/computer-control";
+import type {
+  HandoffRequest,
+  SecretProblem,
+} from "@openbot/shared/computer-control";
+import {
+  type PersonMessageCode,
+  personError,
+} from "@openbot/shared/person-messages";
 import { productName } from "@openbot/shared/product-name";
 import { egressDecision } from "../../../agent-computer/src/egress";
 import type { EgressPolicy } from "./policy-network";
@@ -65,6 +72,32 @@ export class ElementNotFoundError extends Error {
   constructor(reason: string) {
     super(reason);
     this.name = "ElementNotFoundError";
+  }
+}
+
+const SECRET_CODES = {
+  "field-gone": "computer.secret_field_gone",
+  "field-refused": "computer.secret_field_refused",
+  "not-waiting": "computer.secret_not_waiting",
+  unknown: "computer.secret_not_confirmed",
+} as const satisfies Record<SecretProblem | "not-waiting", PersonMessageCode>;
+
+/**
+ * Escouade (#1872) : la valeur qu'une personne a donnée n'est pas dans le champ. Sa phrase vient du
+ * catalogue, d'après la raison : jamais de ce que l'ordinateur a écrit.
+ */
+export class SecretNotEnteredError extends Error {
+  readonly person: ReturnType<
+    typeof personError<(typeof SECRET_CODES)[keyof typeof SECRET_CODES]>
+  >;
+  constructor(raison: unknown) {
+    const connue = Object.hasOwn(SECRET_CODES, String(raison))
+      ? (raison as keyof typeof SECRET_CODES)
+      : "unknown";
+    const person = personError(SECRET_CODES[connue]);
+    super(person.error);
+    this.name = "SecretNotEnteredError";
+    this.person = person;
   }
 }
 
@@ -535,6 +568,8 @@ function throwMappedError(
 ): never {
   const detail =
     typeof body?.error === "string" ? body.error : `HTTP ${status}`;
+  if (body?.secretNotEntered !== undefined)
+    throw new SecretNotEnteredError(body.secretNotEntered);
   if (
     body?.controlRequestError === true &&
     (status === 400 || status === 404 || status === 409)
