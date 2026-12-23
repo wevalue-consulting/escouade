@@ -2718,8 +2718,10 @@ main**. Pendant que vous conduisez, il ne peut rien faire.
 
 **Un champ à remplir vous-même (#1872).** Pour un code ou un mot de passe, il peut vous demander de
 remplir un seul champ, sous son écran. Si la page ne prend pas ce que vous tapez (champ verrouillé, page
-qui a changé), l'écran vous dit pourquoi et quoi faire, et le collègue IA apprend que le champ n'est pas
-rempli : il peut vous le demander à nouveau.
+qui a changé, valeur coupée ou effacée (#1876)), l'écran vous dit pourquoi et quoi faire, et le collègue
+IA apprend que le champ n'est pas rempli : il peut vous le demander à nouveau. Une page qui remet votre
+saisie en forme, avec des espaces dans un numéro par exemple, l'a bien prise. Si le champ contient autre
+chose que votre saisie, l'écran vous dit de regarder la page.
 
 **Quand il travaille seul (#1868).** Dans une tâche programmée, un objectif ou un groupe, le collègue IA
 s'arrête sur sa demande d'aide, sur la main que vous avez déjà prise, ou sur un champ qu'il vous demande

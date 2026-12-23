@@ -1413,8 +1413,9 @@ serve<StreamData & TerminalSocketData>({
           // inherit an old one. If the ref resolves, it is the field the Bot meant. If it does not,
           // nothing is typed, which is the outcome the generation check existed to guarantee.
           const field = locateRef(session, target, pending.ref, undefined);
-          problem = await enterSecret(field, body.text, ACTION_TIMEOUT_MS);
+          // L'adresse de la page qui demandait la valeur, pas de celle où la saisie mène.
           address = target.url();
+          problem = await enterSecret(field, body.text, ACTION_TIMEOUT_MS);
         } catch {
           problem = "unknown";
         }
