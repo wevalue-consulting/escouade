@@ -896,7 +896,6 @@ export function createRoutineStore(database: Database): RoutineStore {
         );
         // Escouade (#1861) : elle ne quitte pas un groupe tant qu'une exécution y attend une réponse.
         if (
-          values.channelId !== existing.channelId &&
           !patch.evenIfWaiting &&
           (await estUnGroupe(transaction, ownerUserId, existing.channelId)) &&
           (await attendUneReponse(transaction, id))

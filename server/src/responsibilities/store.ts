@@ -286,25 +286,20 @@ export function createResponsibilityStore(
           );
         if (await estUnGroupe(transaction, ownerUserId, channelId))
           throw new ResponsibilityGroupError();
-        if (channelId !== existing.channelId) {
-          const { attendent, tourne } = await executionsOuvertes(
-            transaction,
-            id,
-          );
-          if (tourne) throw new ResponsibilityRunOpenError();
-          if (attendent.length && !evenIfWaiting)
-            throw new ResponsibilityWaitingError();
-          // Reprise plus tard, elle répondrait dans un fil où rien n'a été demandé.
-          if (attendent.length)
-            await transaction
-              .update(responsibilityRuns)
-              .set({
-                status: "skipped",
-                error: ABANDONNEE,
-                finishedAt: new Date(),
-              })
-              .where(inArray(responsibilityRuns.id, attendent));
-        }
+        const { attendent, tourne } = await executionsOuvertes(transaction, id);
+        if (tourne) throw new ResponsibilityRunOpenError();
+        if (attendent.length && !evenIfWaiting)
+          throw new ResponsibilityWaitingError();
+        // Reprise plus tard, elle répondrait dans un fil où rien n'a été demandé.
+        if (attendent.length)
+          await transaction
+            .update(responsibilityRuns)
+            .set({
+              status: "skipped",
+              error: ABANDONNEE,
+              finishedAt: new Date(),
+            })
+            .where(inArray(responsibilityRuns.id, attendent));
         const [row] = await transaction
           .update(responsibilities)
           .set({

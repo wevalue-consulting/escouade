@@ -977,6 +977,12 @@ describe("un objectif qui vise déjà un groupe", () => {
     ]);
     await evenement(qui);
     expect(await vider()).toEqual([directe.threadId]);
+
+    // Sorti du groupe puis mis en pause par la personne : c'est sa pause, l'événement n'y ajoute rien.
+    await objectifs.transition(qui.id, id, "paused");
+    const avant = (await executions(id)).length;
+    await evenement(qui);
+    expect((await executions(id)).length).toBe(avant);
   });
 
   test("un évènement déjà reçu tourne dans la conversation choisie", async () => {
