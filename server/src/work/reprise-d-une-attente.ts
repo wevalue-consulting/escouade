@@ -265,7 +265,9 @@ export function createRepriseTick(
         finishedAt: sql`now()`,
       })
       .where(objectifEnAttente(id));
-    return deps.groupConversations.closeWaiting(id, ligneDeGroupe);
+    return (
+      (await deps.groupConversations.closeWaiting(id, ligneDeGroupe)) !== false
+    );
   };
 
   /**

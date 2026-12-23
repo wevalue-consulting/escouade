@@ -237,6 +237,11 @@ export type ApprovalResumeDependencies = {
    * sait pas si elle est la dernière.
    */
   runEnCours?(run: { threadId: string; runId: string }): boolean;
+  /**
+   * Escouade (#1873) : le résultat de la demande est enregistré. Appelé avant de savoir si le tour
+   * repart : la conversation peut être occupée, ou une autre carte attendre encore. Rejouable.
+   */
+  traitee?(approvalId: string): Promise<void>;
   /** Persist this deterministic tool result and resume its canonical conversation. */
   continue(input: {
     approvalId: string;
@@ -294,8 +299,9 @@ export function createApprovalService(
     request: ApprovalRecord,
     continuation: ApprovalContinuation,
     result: ApprovalResult,
-    dependencies: Pick<ApprovalResumeDependencies, "runEnCours">,
+    dependencies: Pick<ApprovalResumeDependencies, "runEnCours" | "traitee">,
   ) {
+    await dependencies.traitee?.(request.id);
     // Rendue sans essai compté, comme pour toute conversation occupée. L'action n'est pas refaite.
     if (dependencies.runEnCours?.(continuation))
       throw new ThreadBusyError(continuation.threadId);
@@ -1515,7 +1521,7 @@ export function createApprovalService(
       reason: string,
       dependencies: Pick<
         ApprovalResumeDependencies,
-        "continue" | "closeRefusal" | "runEnCours"
+        "continue" | "closeRefusal" | "runEnCours" | "traitee"
       >,
     ): Promise<void> {
       const request = await store.get(ownerUserId, id);

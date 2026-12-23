@@ -39,6 +39,7 @@ import {
   repriseFermeeParce,
   suiteArreteeParce,
 } from "../people/ecart";
+import { PRIVATE_SHARE_EFFECT } from "../proactive/private-share";
 import { BUSY_RETRY, type BusyRetry } from "../responsibilities/engine";
 import type { ResponsibilityStore } from "../responsibilities/types";
 import { MAX_RUN_ERROR } from "../routines/store";
@@ -50,6 +51,7 @@ import {
   type WorkItem,
   type WorkQueue,
 } from "../work/queue";
+import { CONNECTOR_ERROR_PREFIX } from "./outside-content";
 import type { ApprovalResumeDependencies, ApprovalService } from "./service";
 import { ApprovalNotFoundError, type ApprovalRecord } from "./types";
 import { aPuAgir } from "./un-seul-tour";
@@ -233,6 +235,23 @@ function bilanDeValidation(request: ApprovalRecord): string {
   return "Le résultat de l'action validée a été enregistré.";
 }
 
+/**
+ * Escouade (#1873) : l'action validée est faite, à coup sûr. Le groupe entier le lira : au moindre
+ * doute, faux. Un connecteur rend son erreur comme un texte (`vendorAnswer`), et un reçu peut dire
+ * que l'effet n'est pas vérifié. L'accord de partager une réponse n'est pas une action.
+ */
+function actionFaite(request: ApprovalRecord): boolean {
+  const { result, action } = request;
+  return (
+    etatDeLAction(request) === "faite" &&
+    action.effect !== PRIVATE_SHARE_EFFECT &&
+    !result?.content.startsWith(CONNECTOR_ERROR_PREFIX) &&
+    (result?.mail === undefined || result.mail.outcome === "accepted") &&
+    (result?.gristUpdate === undefined || result.gristUpdate === "confirmed") &&
+    (result?.gristAdd === undefined || result.gristAdd === "confirmed")
+  );
+}
+
 /** What a resume carries: the request to carry on, and whose it is. */
 const resumePayloadSchema = z.object({
   ownerUserId: z.string().min(1),
@@ -293,10 +312,11 @@ export function createApprovalResumeTick(deps: {
   /** Escouade (#375) : où s'écrit la clôture d'une reprise dont la demande n'existe plus. */
   auditStore: AuditStore;
   responsibilityStore: ResponsibilityStore;
-  groupConversations: Pick<
-    GroupConversations,
-    "continueWaiting" | "closeWaiting"
-  >;
+  groupConversations: Pick<GroupConversations, "continueWaiting"> &
+    Partial<Pick<GroupConversations, "noterLaDecision">> & {
+      /** Ce que dit la ligne close, ou faux quand aucun groupe n'attendait. */
+      closeWaiting(approvalId: string, text: string): Promise<string | boolean>;
+    };
   approvalContinuationRunner: TurnRunner;
   channelStore: ChannelStore;
   actorFor: (ownerUserId: string) => Promise<AgentActor>;
@@ -539,6 +559,15 @@ export function createApprovalResumeTick(deps: {
       );
   };
 
+  /** Escouade (#1873) : la ligne d'un groupe apprend que la décision est traitée, et l'action faite. */
+  const noterLaDecision = async (ownerUserId: string, approvalId: string) => {
+    if (!groupConversations.noterLaDecision) return;
+    await groupConversations.noterLaDecision(
+      approvalId,
+      actionFaite(await approvalService.store.get(ownerUserId, approvalId)),
+    );
+  };
+
   /*
    * Escouade (#645) : CE QUI ATTENDAIT LA DÉCISION D'UNE PERSONNE ÉCARTÉE, CLOS SANS SUITE. Le
    * passage d'une routine est sauté, avec sa raison : la règle des dix échecs ne le compte pas, la
@@ -663,22 +692,36 @@ export function createApprovalResumeTick(deps: {
    * elle a pu agir, sinon que rien n'a été fait et qu'on peut redemander. « A pu agir » se lit ici
    * sur la demande seule : consommée, ou un résultat enregistré. Pas par `peutAvoirAgi`, qui dit
    * si refaire est sûr : la suite d'un objectif l'est, et pourtant son action a été faite.
+   *
+   * Escouade (#1873) : `panne`, la raison d'une reprise dont tous les essais ont échoué, l'abandon
+   * compris, et dont la ligne d'un groupe attend encore. Rien n'a été coupé, mais il ne reste, là
+   * aussi, qu'à dire vrai et à clore.
    */
-  const cutOff = async (item: WorkItem, { lastResort = false } = {}) => {
+  const cutOff = async (
+    item: WorkItem,
+    {
+      lastResort = false,
+      panne,
+    }: { lastResort?: boolean; panne?: string } = {},
+  ) => {
     if (
       !(await approvalQueue.finish({
         kind: item.kind,
         key: item.key,
         owner: approvalOwner,
-        reason: lastResort ? RESUME_LAST_RESORT_REASON : RESUME_CUT_OFF_REASON,
+        reason:
+          panne ??
+          (lastResort ? RESUME_LAST_RESORT_REASON : RESUME_CUT_OFF_REASON),
       }))
     )
       return;
     console.warn(
       JSON.stringify({
-        type: lastResort
-          ? "approval-resume-last-resort"
-          : "approval-resume-cut-off",
+        type: panne
+          ? "approval-resume-exhausted"
+          : lastResort
+            ? "approval-resume-last-resort"
+            : "approval-resume-cut-off",
         timestamp: new Date().toISOString(),
       }),
     );
@@ -705,6 +748,8 @@ export function createApprovalResumeTick(deps: {
           error: words.reason,
         });
       await approvalService.store.finish(ownerUserId, approvalId);
+      // Avant `suite`, qui peut faire attendre une autre carte à cette ligne.
+      await noterLaDecision(ownerUserId, approvalId);
       /*
        * Escouade (#1845) : une autre carte du même message attend encore. La personne apprend la
        * coupure, mais ce qui attendait le tour attend désormais cette carte, et rien n'est clos
@@ -719,8 +764,18 @@ export function createApprovalResumeTick(deps: {
        * Celle-ci n'a rien pu faire, mais une autre carte du même message a agi, et sa réponse
        * attendait ce tour : « nothing was done » la tairait. La personne lit la phrase de la coupure.
        */
-      const dits =
-        tour?.suite === "reprend" && tour.voisines.some(aPuAgir)
+      const uneVoisineAPuAgir =
+        tour?.suite === "reprend" && tour.voisines.some(aPuAgir);
+      const dits = panne
+        ? {
+            ...COUPEE,
+            reason: panne,
+            // Escouade (#1873) : aucune action n'a pu partir. La cause suffit, comme avant.
+            ...(uneVoisineAPuAgir || aPuAgir(request)
+              ? {}
+              : { groupLine: panne }),
+          }
+        : uneVoisineAPuAgir
           ? COUPEE
           : words;
       /*
@@ -774,10 +829,13 @@ export function createApprovalResumeTick(deps: {
        * conversation : la phrase sans « your ». Seul l'envoi hors de l'écran (`notify`), qui ne
        * va qu'à la personne qui a décidé, lui parle de sa décision.
        */
-      const enGroupe = await groupConversations.closeWaiting(
+      const ligne = await groupConversations.closeWaiting(
         approvalId,
         dits.groupLine,
       );
+      const enGroupe = Boolean(ligne);
+      // Escouade (#1873) : l'aperçu dit ce que dit la ligne, l'action faite comprise.
+      const pourTous = typeof ligne === "string" ? ligne : dits.groupLine;
       await finirLesRunsEnAttente(approvalId, dits.reason);
       const threadId =
         request.action.continuation?.threadId ?? request.action.threadId;
@@ -798,7 +856,7 @@ export function createApprovalResumeTick(deps: {
         source.channelId,
         {
           // Escouade (#1845) : sans « your » aussi quand une autre carte attend, groupe ou non.
-          text: enGroupe || autreCarte ? dits.groupLine : line.text,
+          text: enGroupe || autreCarte ? pourTous : line.text,
           agentId: request.action.botId,
           at: new Date(),
         },
@@ -1072,6 +1130,8 @@ export function createApprovalResumeTick(deps: {
       // Set once the item is understood, so its last failed try can still tell the Bot.
       let abandon: ((reason: string) => Promise<void>) | undefined;
       let delaiAtteint = false;
+      // Escouade (#1873) : la ligne d'un groupe attend encore la réponse que cet essai n'a pas eue.
+      let ligneGardee = false;
       try {
         const input = resumePayloadSchema.parse(item.payload);
         const resumeDependencies: ApprovalResumeDependencies = {
@@ -1092,6 +1152,8 @@ export function createApprovalResumeTick(deps: {
             ),
           execute: executeApprovedAction,
           ...(deps.runEnCours ? { runEnCours: deps.runEnCours } : {}),
+          traitee: (approvalId) =>
+            noterLaDecision(input.ownerUserId, approvalId),
           continue: async ({
             continuation: snapshot,
             result,
@@ -1200,6 +1262,9 @@ export function createApprovalResumeTick(deps: {
                   }),
                 (id) => {
                   ligneDeGroupe = id;
+                },
+                () => {
+                  ligneGardee = true;
                 },
               );
             } catch (error) {
@@ -1453,6 +1518,15 @@ export function createApprovalResumeTick(deps: {
                 timestamp: new Date().toISOString(),
               }),
             );
+            /*
+             * Escouade (#1873) : dans un groupe, ce qui est fait et ce qui manque se disent
+             * maintenant, pas un quart d'heure plus tard. Si la reprise ne peut pas être finie, elle
+             * reste prise, comme ci-dessous.
+             */
+            if (ligneGardee && !isThreadBusy(failure)) {
+              await cutOff(item, { panne: reasonWithoutStatement(failure) });
+              return "done";
+            }
             /*
              * Escouade (#512) : LAISSÉE PRISE, PAS RENDUE. Rendue à son dernier essai, plus rien ne
              * la prenait (`TO_CARRY_ON`), et personne n'apprenait rien. Prise, son bail tombe, et la

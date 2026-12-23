@@ -71,7 +71,7 @@ import {
   TraceRefuseeError,
 } from "../trace-obligatoire";
 import type { WorkQueue } from "../work/queue";
-import { apercuLu } from "./apercu";
+import { apercuLu, resumeLu } from "./apercu";
 import {
   GroupRefusedError,
   type GroupScope,
@@ -171,6 +171,50 @@ export function groupRelayNotSent(peer: string): string {
   return `${peer} n'a pas reçu ce message : le registre d'audit n'a pas pu l'inscrire. Réessayez dans un instant.`;
 }
 
+/**
+ * Escouade (#1873) : LA LIGNE D'UN GROUPE DONT LA RÉPONSE TARDE. Elle garde, dans ses détails, les
+ * demandes dont l'action est faite (`faites`) et la dernière dont la décision est traitée
+ * (`traitee`). Tous les membres lisent ces phrases : elles ne disent ni quoi, ni à qui.
+ */
+const REPONSE_A_VENIR = "La réponse n'est pas encore arrivée.";
+
+function demandesFaites(details: unknown): string[] {
+  const faites = (details as { faites?: unknown } | null)?.faites;
+  return Array.isArray(faites)
+    ? faites.filter((id): id is string => typeof id === "string")
+    : [];
+}
+
+/** « L'action validée a été faite. », ou rien quand aucune ne l'est à coup sûr. */
+function ditCeQuiEstFait(details: unknown): string {
+  const combien = demandesFaites(details).length;
+  if (!combien) return "";
+  return combien === 1
+    ? "L'action validée a été faite."
+    : `Les ${combien} actions validées ont été faites.`;
+}
+
+/** Ce que la ligne dit quand la réponse ne viendra plus : ce qui est fait, puis ce qui manque. */
+function sansReponse(details: unknown, autrement: string): string {
+  const combien = demandesFaites(details).length;
+  if (!combien) return autrement;
+  return combien === 1
+    ? "L'action validée a été faite : ne la redemandez pas. La réponse n'est pas arrivée, et la suite a pu être faite en partie."
+    : `Les ${combien} actions validées ont été faites : ne les redemandez pas. La réponse n'est pas arrivée, et la suite a pu être faite en partie.`;
+}
+
+/** Ce qui est fait, puis cette phrase. */
+const apresCeQuiEstFait = (details: unknown, phrase: string) =>
+  [ditCeQuiEstFait(details), phrase].filter(Boolean).join(" ");
+
+/** La décision que cette ligne attendait est traitée : elle n'attend plus la personne, mais la réponse. */
+function reponseEnRoute(details: Record<string, unknown>): boolean {
+  return (
+    typeof details.traitee === "string" &&
+    details.traitee === details.approvalId
+  );
+}
+
 export type GroupMessage = typeof groupMessages.$inferSelect;
 export type GroupBot = {
   id: string;
@@ -256,6 +300,12 @@ export type GroupStore = {
   order(channelId: string): Promise<string[]>;
   /** The waiting row a paused approval, or a sign-in (#1856), belongs to, if it is a group turn's. */
   waitingFor(id: string): Promise<GroupMessage | null>;
+  /**
+   * Escouade (#1873) : la décision que cette ligne attendait est traitée ; `faite`, son action l'est
+   * aussi. Une seule écriture : l'attente d'un tour à plusieurs cartes passe de l'une à l'autre dans
+   * les mêmes détails (`approvals/un-seul-tour.ts`).
+   */
+  noterLaDecision(approvalId: string, faite: boolean): Promise<void>;
   /** Which group thread a thread id is, for relaying an answer into the shared transcript. */
   threadRow(threadId: string): Promise<{
     ownerUserId: string;
@@ -460,6 +510,26 @@ export function createGroupStore(
         .limit(1);
       return row ?? null;
     },
+    async noterLaDecision(approvalId, faite) {
+      const { details } = groupMessages;
+      const faites = sql`coalesce(${details}->'faites', '[]'::jsonb)`;
+      const demande = sql`to_jsonb(${approvalId}::text)`;
+      await database
+        .update(groupMessages)
+        .set({
+          details: sql`${details} || jsonb_build_object('traitee', ${demande}, 'faites', ${
+            faite
+              ? sql`case when ${faites} @> ${demande} then ${faites} else ${faites} || ${demande} end`
+              : faites
+          })`,
+        })
+        .where(
+          and(
+            eq(groupMessages.status, "waiting"),
+            sql`${details}->>'approvalId' = ${approvalId}`,
+          ),
+        );
+    },
     async threadRow(threadId) {
       const [row] = await database
         .select({
@@ -518,7 +588,7 @@ export function createGroupStore(
         // Escouade (#1859) : ce que la conversation ne montrait pas à plusieurs reste neutre ensuite.
         await tx
           .update(channels)
-          .set({ lastMessage: apercuLu })
+          .set({ lastMessage: apercuLu, summary: resumeLu })
           .where(eq(channels.id, channelId));
         await tx
           .delete(channelMemberships)
@@ -778,6 +848,23 @@ function chainFrom(
     ...(typeof details.fromAgentId === "string" && details.fromAgentId
       ? { fromAgentId: details.fromAgentId }
       : {}),
+  };
+}
+
+/**
+ * Ce qu'une ligne garde quand elle change d'attente, ou n'attend plus : sa place dans l'échange, de
+ * qui est la réponse, les textes qu'elle cite, et ce qui est fait. Pas ce qu'elle attendait : une
+ * ancienne demande laissée là retrouverait la ligne (`waitingFor`).
+ */
+function gardeDe(details: Record<string, unknown>): Record<string, unknown> {
+  const faites = demandesFaites(details);
+  const { via, answeredBy, textes } = details;
+  return {
+    ...chainFrom(details),
+    ...(via !== undefined ? { via } : {}),
+    ...(answeredBy !== undefined ? { answeredBy } : {}),
+    ...(textes !== undefined ? { textes } : {}),
+    ...(faites.length ? { faites } : {}),
   };
 }
 
@@ -1120,6 +1207,94 @@ export function createGroupConversations(deps: {
       });
   }
 
+  /**
+   * La réponse d'une reprise, gardée sur sa ligne : l'accord de partage, puis la ligne, l'aperçu et
+   * les collègues IA qu'elle nomme. Une erreur avant qu'elle soit montrée laisse la ligne telle
+   * quelle. `continuation` est celle d'un accord déjà demandé pour cette réponse.
+   */
+  async function montrerLaReponse(
+    row: GroupMessage & { agentId: string },
+    text: string,
+    continuation?: ApprovalContinuation,
+  ): Promise<{ replyText: string }> {
+    const { agentId } = row;
+    const garde = gardeDe(row.details);
+    const gate = await shareGate({
+      ownerUserId: row.ownerUserId,
+      channelId: row.channelId,
+      agentId,
+      threadId: row.threadId ?? "",
+      rowId: row.id,
+      runId: runIdFor(row.id),
+      text,
+      ...(continuation ? { continuation } : {}),
+    });
+    if (gate.status === "pending") {
+      // Escouade (#1873) : la ligne attend désormais cet accord-là, sous son identifiant.
+      await deps.store.finish(row.id, "", "waiting", {
+        ...garde,
+        ...gate.details,
+      });
+      return { replyText: "" };
+    }
+    if (gate.status === "denied") {
+      /*
+       * Escouade (#511, point 2) : l'accord de cette réponse a déjà servi, et la ligne attend
+       * encore : la reprise qui l'a pris est tombée avant de la montrer. Les membres lisaient le
+       * « peut-être partagé » du collègue IA, en anglais, suivi d'une consigne qui lui est
+       * destinée. Ils lisent qu'elle n'est pas montrée, et qu'on peut la redemander. Escouade
+       * (#524, point 5) : refusée par le propriétaire, ils le lisent aussi en français.
+       */
+      await deps.store.finish(
+        row.id,
+        apresCeQuiEstFait(row.details, memberLine(gate)),
+        "failed",
+      );
+      return { replyText: "" };
+    }
+    if (!(await deps.store.finish(row.id, text, "completed", garde)))
+      return { replyText: "" };
+    const shown: GroupTurn = {
+      ownerUserId: row.ownerUserId,
+      channelId: row.channelId,
+      messageId: row.id,
+      agentIds: [agentId],
+      text,
+      ...chainFrom(row.details),
+    };
+    /*
+     * Escouade (#1873) : la réponse est montrée. Une panne après elle se note, comme après celle d'un
+     * tour ordinaire (`runBot`) : elle ne la remplace pas, et ne fait pas refaire le tour.
+     */
+    const ensuite = async (etape: string, faire: () => Promise<unknown>) => {
+      try {
+        await faire();
+      } catch (error) {
+        console.error(
+          JSON.stringify({
+            type: "group-turn-after-reply-error",
+            step: etape,
+            error: reasonWithoutStatement(error),
+            context: { channelId: row.channelId, agentId, rowId: row.id },
+            timestamp: new Date().toISOString(),
+          }),
+        );
+      }
+    };
+    await ensuite("activity", async () =>
+      deps.activity?.(shown, agentId, text, `group:${row.id}`),
+    );
+    // The same reply allowed immediately would have been handed to the Bots it names.
+    // Holding it for the owner's permission must not drop that handoff.
+    await ensuite("relay", async () => {
+      const bots = await orderedRoster(row.ownerUserId, row.channelId);
+      const bot = bots?.find((candidate) => candidate.id === agentId);
+      if (bots && bot)
+        await relay(shown, bot, row.id, text, bots, runIdFor(row.id));
+    });
+    return { replyText: text };
+  }
+
   async function runBot(turn: GroupTurn, agentId: string) {
     const id = `${turn.messageId}:${agentId}`;
     if ((await deps.store.scope(turn.channelId, turn.ownerUserId)).readOnly)
@@ -1397,20 +1572,36 @@ export function createGroupConversations(deps: {
      * qui l'attendait est close avec ce que dit le collègue IA, au lieu de rester « en attente » pour
      * toujours. Rien quand cette validation n'est pas celle d'un tour de groupe.
      */
-    async closeWaiting(approvalId: string, text: string): Promise<boolean> {
+    async closeWaiting(
+      approvalId: string,
+      text: string,
+    ): Promise<string | false> {
       const row = await deps.store.waitingFor(approvalId);
       if (!row?.agentId) return false;
-      await deps.store.finish(row.id, text, "failed");
-      return true;
+      const dit = sansReponse(row.details, text);
+      await deps.store.finish(row.id, dit, "failed");
+      return dit;
     },
+    /**
+     * Escouade (#1873) : la décision qu'une ligne attendait est traitée, son résultat enregistré. La
+     * ligne le dit tout de suite, sans attendre la réponse : elle peut tarder, ou ne jamais venir.
+     */
+    noterLaDecision: (approvalId: string, faite: boolean): Promise<void> =>
+      deps.store.noterLaDecision(approvalId, faite),
     /**
      * An approval that paused a group turn was decided: run the continuation, then write what the Bot
      * said into the transcript row that was waiting. Not a group turn's approval: just runs it.
+     *
+     * Escouade (#1873) : `gardee` dit que l'appelant réessaiera. Une panne laisse alors la ligne en
+     * attente, et l'appelle. Avant, elle passait en échec, et l'essai suivant, qui avait la réponse,
+     * ne retrouvait plus où l'écrire. L'appelant qui le passe clôt la ligne après son dernier essai
+     * (`closeWaiting`).
      */
     async continueWaiting(
       approvalId: string,
       run: () => Promise<Pick<TurnReply, "replyText" | "textes">>,
       onDeadline?: (rowId: string) => void,
+      gardee?: () => void,
     ): Promise<{ replyText: string }> {
       const row = await deps.store.waitingFor(approvalId);
       if (!row?.agentId) return run();
@@ -1422,117 +1613,35 @@ export function createGroupConversations(deps: {
         );
         return { replyText: "" };
       }
-      const agentId = row.agentId;
-      const held = row.details.privateShare as
-        | { text?: unknown; continuation?: ApprovalContinuation }
-        | undefined;
-      if (held && typeof held.text === "string") {
-        // A reply held for the owner's permission: nothing to re-run, only whether to show it now.
-        const gate = await shareGate({
-          ownerUserId: row.ownerUserId,
-          channelId: row.channelId,
-          agentId,
-          threadId: row.threadId ?? "",
-          rowId: row.id,
-          runId: runIdFor(row.id),
-          text: held.text,
-          ...(held.continuation ? { continuation: held.continuation } : {}),
-        });
-        if (gate.status === "pending") return { replyText: "" };
-        if (gate.status === "denied") {
-          /*
-           * Escouade (#511, point 2) : l'accord de cette réponse a déjà servi, et la ligne attend
-           * encore : la reprise qui l'a pris est tombée avant de la montrer. Les membres lisaient le
-           * « peut-être partagé » du collègue IA, en anglais, suivi d'une consigne qui lui est
-           * destinée. Ils lisent qu'elle n'est pas montrée, et qu'on peut la redemander. Escouade
-           * (#524, point 5) : refusée par le propriétaire, ils le lisent aussi en français.
-           */
-          await deps.store.finish(row.id, memberLine(gate), "failed");
-          return { replyText: "" };
-        }
-        const { privateShare: _held, ...kept } = row.details;
-        if (!(await deps.store.finish(row.id, held.text, "completed", kept)))
-          return { replyText: "" };
-        const shown: GroupTurn = {
-          ownerUserId: row.ownerUserId,
-          channelId: row.channelId,
-          messageId: row.id,
-          agentIds: [agentId],
-          text: held.text,
-          ...chainFrom(row.details),
-        };
-        await deps.activity?.(shown, agentId, held.text, `group:${row.id}`);
-        // The same reply allowed immediately would have been handed to the Bots it names.
-        // Holding it for the owner's permission must not drop that handoff.
-        const bots = await orderedRoster(row.ownerUserId, row.channelId);
-        const bot = bots?.find((candidate) => candidate.id === agentId);
-        if (bots && bot)
-          await relay(shown, bot, row.id, held.text, bots, runIdFor(row.id));
-        return { replyText: held.text };
-      }
+      const ligne = { ...row, agentId: row.agentId };
       try {
+        const retenue = row.details.privateShare as
+          | { text?: unknown; continuation?: ApprovalContinuation }
+          | undefined;
+        // A reply held for the owner's permission: nothing to re-run, only whether to show it now.
+        if (typeof retenue?.text === "string")
+          return await montrerLaReponse(
+            ligne,
+            retenue.text,
+            retenue.continuation,
+          );
         const outcome = await run();
         /*
          * Escouade (#1848) : la réponse d'une reprise passe par le même accord que celle d'un tour
          * ordinaire. Elle peut s'appuyer sur la mémoire de la personne, et sur ce qu'elle a dit depuis
          * la carte, dont une réponse qu'elle a refusé de partager.
+         *
+         * Escouade (#1873) : gardée AVANT ce contrôle, comme une réponse retenue, donc jamais montrée
+         * ici. S'il tombe en panne, l'essai suivant ne refait que lui, sans rappeler le modèle.
          */
-        const gate = await shareGate({
-          ownerUserId: row.ownerUserId,
-          channelId: row.channelId,
-          agentId,
-          threadId: row.threadId ?? "",
-          rowId: row.id,
-          runId: runIdFor(row.id),
-          text: outcome.replyText,
-        });
-        if (gate.status === "pending") {
-          await deps.store.finish(row.id, "", "waiting", {
-            ...gate.details,
-            ...chainFrom(row.details),
-            ...textesDeLaReponse(outcome),
-          });
-          return { replyText: "" };
-        }
-        if (gate.status === "denied") {
-          await deps.store.finish(row.id, memberLine(gate), "failed");
-          return { replyText: "" };
-        }
-        if (
-          !(await deps.store.finish(
-            row.id,
-            outcome.replyText,
-            "completed",
-            textesDeLaReponse(outcome),
-          ))
-        )
-          return { replyText: "" };
-        const turn: GroupTurn = {
-          ownerUserId: row.ownerUserId,
-          channelId: row.channelId,
-          messageId: row.id.slice(0, row.id.lastIndexOf(":")),
-          agentIds: [row.agentId],
-          text: outcome.replyText,
-          ...chainFrom(row.details),
+        ligne.details = {
+          ...row.details,
+          ...textesDeLaReponse(outcome),
+          privateShare: { text: outcome.replyText },
         };
-        await deps.activity?.(
-          turn,
-          row.agentId,
-          outcome.replyText,
-          `group:${row.id}`,
-        );
-        const bots = await orderedRoster(row.ownerUserId, row.channelId);
-        const bot = bots?.find((candidate) => candidate.id === row.agentId);
-        if (bots && bot)
-          await relay(
-            turn,
-            bot,
-            row.id,
-            outcome.replyText,
-            bots,
-            runIdFor(row.id),
-          );
-        return outcome;
+        if (!(await deps.store.finish(row.id, "", "waiting", ligne.details)))
+          return { replyText: "" };
+        return await montrerLaReponse(ligne, outcome.replyText);
       } catch (error) {
         if (
           isTurnStopped(error) &&
@@ -1547,13 +1656,23 @@ export function createGroupConversations(deps: {
           await deps.store.finish(row.id, "", "waiting", {
             ...error.waiting,
             message: error.message,
-            ...chainFrom(row.details),
+            ...gardeDe(row.details),
           });
+        else if (isTurnStopped(error))
+          // Arrêté par une personne : rien n'est retenté.
+          await deps.store.finish(
+            row.id,
+            demandesFaites(row.details).length
+              ? apresCeQuiEstFait(row.details, "La suite a été arrêtée.")
+              : reasonWithoutStatement(error),
+            "failed",
+          );
+        else if (gardee) gardee();
         else
           await deps.store.finish(
             row.id,
             // Lue par tout le groupe : la cause, sans la requête.
-            reasonWithoutStatement(error),
+            sansReponse(row.details, reasonWithoutStatement(error)),
             "failed",
           );
         throw error;
@@ -1670,10 +1789,16 @@ export function createGroupConversations(deps: {
             : {}),
           ...(message.status === "waiting"
             ? {
-                reason:
-                  typeof details.message === "string"
-                    ? details.message
-                    : "Waiting for your response.",
+                reason: apresCeQuiEstFait(
+                  details,
+                  reponseEnRoute(details)
+                    ? REPONSE_A_VENIR
+                    : typeof details.message === "string"
+                      ? details.message
+                      : "Waiting for your response.",
+                ),
+                // Escouade (#1873) : la personne a répondu, plus rien n'est à valider ici.
+                ...(reponseEnRoute(details) ? { answering: true } : {}),
               }
             : {}),
         })),
