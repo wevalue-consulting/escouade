@@ -1007,12 +1007,9 @@ describe("un objectif qui vise déjà un groupe", () => {
     const [enAttente] = await executions(id);
     expect(enAttente?.status).toBe("waiting");
 
-    const change = (evenIfWaiting?: true) =>
-      appel("PUT", `/objectifs/${id}/conversation`, {
-        channelId: directe.id,
-        evenIfWaiting,
-      });
-    expect((await change()).body.code).toBe("goal.run_waiting");
+    const change = () =>
+      appel("PUT", `/objectifs/${id}/conversation`, { channelId: directe.id });
+    expect((await change()).body.code).toBe("goal.run_open");
 
     // La suivante est sautée avec sa raison. L'objectif reste actif, pour que la première se reprenne.
     await evenement(qui);
@@ -1029,9 +1026,8 @@ describe("un objectif qui vise déjà un groupe", () => {
       "active",
     );
 
-    // Elle repart avec la réponse : personne ne passe outre, elle finit d'abord.
     await objectifs.resumeWaiting(qui.id, enAttente?.id ?? "", { ok: true });
-    expect((await change(true)).body.code).toBe("goal.run_open");
+    expect((await change()).body.code).toBe("goal.run_open");
     expect(await vider()).toEqual([groupe.threadId]);
     expect((await executions(id))[0]).toMatchObject({ status: "succeeded" });
 
@@ -1042,7 +1038,7 @@ describe("un objectif qui vise déjà un groupe", () => {
     expect((await change()).status).toBe(200);
   });
 
-  test("sa demande perdue ne retient pas la personne : elle publie ailleurs quand même", async () => {
+  test("sa demande perdue ne retient pas la personne : elle le termine et en crée un autre", async () => {
     const { qui, bot, directe, groupe } = await alice();
     const id = await objectifVisant(qui, bot, groupe);
     await evenement(qui);
@@ -1051,25 +1047,20 @@ describe("un objectif qui vise déjà un groupe", () => {
       .update(responsibilityRuns)
       .set({ status: "waiting", waiting: { kind: "computer" } })
       .where(eq(responsibilityRuns.id, perdue));
-    await vider();
+    // Le passe-droit d'une tâche ne vaut rien ici : l'exécution reste entière, dans son fil.
     const change = await page(qui)("PUT", `/objectifs/${id}/conversation`, {
       channelId: directe.id,
       evenIfWaiting: true,
     });
-    expect(change.status).toBe(200);
-    expect(await objectif(id)).toMatchObject({
-      status: "active",
-      channelId: directe.id,
-      threadId: directe.threadId,
-    });
-    // Reprise plus tard, elle répondrait dans un fil où rien n'a été demandé : elle s'arrête là.
-    expect((await executions(id))[0]).toMatchObject({
-      status: "skipped",
-      error: expect.stringContaining("s'est arrêtée là"),
-    });
-    expect(await objectifs.resumeWaiting(qui.id, perdue, {})).toBe(false);
+    expect([change.status, change.body.code]).toEqual([409, "goal.run_open"]);
+    expect((await objectif(id)).channelId).toBe(groupe.id);
+    expect((await executions(id))[0]?.status).toBe("waiting");
+
+    await objectifs.transition(qui.id, id, "completed");
+    const autre = await objectifVisant(qui, bot, directe);
     await evenement(qui);
     expect(await vider()).toEqual([directe.threadId]);
+    expect((await executions(autre))[0]?.status).toBe("succeeded");
   });
 
   test("la réponse à une question reprend l'exécution qui l'a posée, même suivie d'une autre sautée", async () => {

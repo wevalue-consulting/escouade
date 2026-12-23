@@ -15,7 +15,6 @@ import {
   ResponsibilityRefusedError,
   ResponsibilityRunOpenError,
   type ResponsibilityStore,
-  ResponsibilityWaitingError,
 } from "./types";
 
 /** User-owned goals. Provider events have separately authenticated ingress. */
@@ -35,8 +34,6 @@ export function createResponsibilityRoutes(
     // Escouade (#1861) : la phrase du magasin parle au modèle ; celles-ci, à la personne.
     if (error instanceof ResponsibilityGroupError)
       return context.json(personError("group.direct_only"), 400);
-    if (error instanceof ResponsibilityWaitingError)
-      return context.json(personError("goal.run_waiting"), 409);
     if (error instanceof ResponsibilityRunOpenError)
       return context.json(personError("goal.run_open"), 409);
     if (error instanceof ResponsibilityRefusedError)
@@ -285,7 +282,6 @@ export function createResponsibilityRoutes(
         context.var.actor.id,
         context.req.param("id"),
         input.channelId.trim(),
-        "evenIfWaiting" in input && input.evenIfWaiting === true,
       ),
     });
   });

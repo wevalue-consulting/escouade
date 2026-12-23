@@ -302,7 +302,7 @@ test("une nouvelle conversation porte son nom, et disparaît si le serveur refus
   ]);
 });
 
-test("si une exécution attend encore, la personne lit pourquoi, et peut publier quand même", async () => {
+test("si une exécution attend encore, la personne lit pourquoi, et peut publier une tâche quand même", async () => {
   const vue = draw(() => <BotNeedsYou agentId="budget" />, {
     taches: [
       tache("t1", "Point du jour", { group: true, needsConversation: true }),
@@ -314,14 +314,7 @@ test("si une exécution attend encore, la personne lit pourquoi, et peut publier
       }),
     ],
   });
-  for (const [nom, code, path] of [
-    ["Point du jour", "routine.run_waiting", "/api/routines/t1/conversation"],
-    [
-      "Clore le mois",
-      "goal.run_waiting",
-      "/api/responsibilities/o1/conversation",
-    ],
-  ] as const) {
+  const refuse = async (nom: string, code: string, issue: string) => {
     refusSuivant = { error: "Still waiting for your answer.", code };
     const dialogue = await choisir(vue, nom);
     await vue.user.click(dialogue.getByRole("combobox", { name: "Posts in" }));
@@ -331,21 +324,38 @@ test("si une exécution attend encore, la personne lit pourquoi, et peut publier
     await vue.user.click(
       dialogue.getByRole("button", { name: "Post here and turn on" }),
     );
-    const quandMeme = await dialogue.findByRole("button", {
-      name: "Post here anyway",
-    });
-    refusSuivant = undefined;
-    await vue.user.click(quandMeme);
-    await waitFor(() => expect(vue.view.queryByRole("dialog")).toBeNull());
-    expect(ecrits.filter((ecrit) => ecrit.path === path)).toEqual([
-      { method: "PUT", path, body: { channelId: "directe" } },
-      {
-        method: "PUT",
-        path,
-        body: { channelId: "directe", evenIfWaiting: true },
-      },
-    ]);
-  }
+    // La phrase de son code, pas celle du faux serveur : elle dit l'issue.
+    expect((await dialogue.findByRole("alert")).textContent).toContain(issue);
+    return dialogue;
+  };
+
+  const tachePrete = await refuse(
+    "Point du jour",
+    "routine.run_waiting",
+    "post here anyway",
+  );
+  refusSuivant = undefined;
+  await vue.user.click(
+    tachePrete.getByRole("button", { name: "Post here anyway" }),
+  );
+  await waitFor(() => expect(vue.view.queryByRole("dialog")).toBeNull());
+  const path = "/api/routines/t1/conversation";
+  expect(ecrits.filter((ecrit) => ecrit.path === path)).toEqual([
+    { method: "PUT", path, body: { channelId: "directe" } },
+    {
+      method: "PUT",
+      path,
+      body: { channelId: "directe", evenIfWaiting: true },
+    },
+  ]);
+
+  // Un objectif se termine et se recrée : passer outre n'est pas proposé.
+  const objectifRefuse = await refuse(
+    "Clore le mois",
+    "goal.run_open",
+    "complete this goal and create another",
+  );
+  expect(objectifRefuse.queryByText("Post here anyway")).toBeNull();
 });
 
 test("un objectif qui vise un groupe le dit sur sa ligne et dans son dialogue", async () => {

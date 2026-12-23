@@ -92,9 +92,7 @@ function ChooseConversationDialog({
   const [channelId, setChannelId] = useState(NEW_CONVERSATION);
   const publier = (evenIfWaiting?: true) =>
     choose.mutate({ work, channelId, evenIfWaiting }, { onSuccess: onClose });
-  const attendUneReponse =
-    failureCode(choose.error) ===
-    (work.kind === "goal" ? "goal.run_waiting" : "routine.run_waiting");
+  const attendUneReponse = failureCode(choose.error) === "routine.run_waiting";
   const items: Record<string, string> = {
     [NEW_CONVERSATION]: t("Une nouvelle conversation", "A new conversation"),
     ...Object.fromEntries(
@@ -157,7 +155,7 @@ function ChooseConversationDialog({
               {choose.error.message}
             </p>
           ) : null}
-          {/* Une demande perdue ne retient pas la personne pour toujours. */}
+          {/* Une demande perdue ne retient pas une tâche pour toujours. Un objectif, lui, se termine. */}
           {attendUneReponse ? (
             <Button
               className="self-start"

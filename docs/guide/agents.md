@@ -4517,7 +4517,8 @@ demander dans une conversation, par exemple « chaque jour ouvré à 9 h, envoie
 
 **Jamais dans un groupe** (#1861). Une tâche programmée publie dans une conversation entre vous et un
 seul collègue IA : un groupe n'affiche pas ses réponses. **Publie dans** ne propose donc pas vos
-groupes. Si vous demandez la tâche à un collègue IA dans un groupe, il ne crée rien : il vous propose
+groupes ; s'il reste une conversation à un collègue IA et plusieurs personnes, elle est refusée quand
+vous enregistrez. Si vous demandez la tâche à un collègue IA dans un groupe, il ne crée rien : il vous propose
 vos conversations directes avec lui, ou vous invite à en ouvrir une. Un objectif suit la même règle.
 
 Une tâche ou un objectif qui visait déjà un groupe s'arrête à l'exécution suivante, sans rien faire. Il
@@ -4528,7 +4529,8 @@ vous avez déjà autorisé pour elle y vaut aussi. Si un événement réveille u
 arrêté, son historique le dit, et rien ne s'exécute.
 
 Si une exécution attend votre réponse, répondez-lui d'abord : sinon, la suivante pourrait vous
-redemander la même action. Si sa demande n'existe plus, **Publier ici quand même** passe outre.
+redemander la même action. Si sa demande n'existe plus : pour une tâche, **Publier ici quand même**
+passe outre ; pour un objectif, **Terminer**, puis créez-en un autre.
 
 L'heure est celle du fuseau horaire de la tâche : celui de votre navigateur quand vous la créez sur
 la page, le vôtre quand vous la demandez dans une conversation. Une tâche « chaque jour à 8 h » à

@@ -56,11 +56,12 @@ La personne choisit donc elle-même où ils publient ; le serveur n'ouvre ni ne 
   son historique, avec la même raison : il est manqué, et cela se voit.
 - **Une exécution qui attend une réponse** (une validation, par exemple) finit dans le fil où elle a
   commencé. Tant qu'elle attend, la routine ou l'objectif ne quitte pas le groupe (`routine.run_waiting`,
-  `goal.run_waiting`) : l'exécution suivante redemanderait la même action ailleurs. Mais une exécution
-  peut rester en attente d'une demande qui n'existe plus. La page propose donc **Publier ici quand même**
-  (`evenIfWaiting`). Pour un objectif, l'exécution qui attendait s'arrête alors, avec sa raison ; celle
-  d'une routine reste où elle est. Une exécution d'objectif en cours, elle, finit d'abord
-  (`goal.run_open`).
+  `goal.run_open`) : l'exécution suivante redemanderait la même action ailleurs. Mais une exécution peut
+  rester en attente d'une demande qui n'existe plus, et la personne garde une issue :
+  - pour une routine, la page propose **Publier ici quand même** (`evenIfWaiting`). L'exécution qui attend
+    reste ouverte, dans son fil : si la personne y répond, elle finit là ;
+  - pour un objectif, elle le termine et en crée un autre. Ses exécutions se reprennent dans son fil du
+    moment : le changer sous l'une d'elles perdrait la réponse. Une exécution en cours compte aussi.
 - **Un groupe réduit à un seul collègue IA** (les autres ont été supprimés) reste un groupe s'il a
   plusieurs personnes. Le formulaire peut encore le proposer ; le serveur le refuse avec sa phrase.
 

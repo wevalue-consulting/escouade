@@ -15,7 +15,9 @@ import { EST_PARTAGEE } from "./apercu";
  *
  * Une exécution qui attend déjà une réponse finit dans son fil. Tant qu'elle attend, il ne quitte pas le
  * groupe : l'exécution suivante redemanderait ailleurs la même action. Mais rien ne dit ici si sa demande
- * existe encore. La personne peut donc passer outre, sur la page, sans quoi elle resterait bloquée.
+ * existe encore, et la personne doit garder une issue. Pour une tâche, elle passe outre sur la page :
+ * l'exécution reste ouverte, dans son fil. Pour un objectif, elle le termine et en crée un autre : ses
+ * exécutions se reprennent dans son fil du moment, donc le changer sous l'une d'elles la perdrait.
  */
 
 /** Pour le modèle, quand il n'y a rien à lui proposer. La page a sa phrase (`group.direct_only`). */
@@ -33,10 +35,6 @@ export const REFUS_SANS_AUTRE_CONVERSATION =
 /** Pour le modèle : aucun de ses outils ne change la conversation d'un objectif. */
 export const OBJECTIF_DE_GROUPE =
   "This goal posts into a group conversation, so it doesn't run. Only the person can change that: they open it on the Bot's Goals page and choose where it posts.";
-
-/** L'historique d'une exécution qui attendait, quand la personne a publié ailleurs quand même. */
-export const ABANDONNEE =
-  "Vous avez choisi une autre conversation avant la réponse. Cette exécution s'est arrêtée là.";
 
 /**
  * L'historique d'un passage arrêté pour cette raison. C'est aussi ce qui distingue une pause posée par
