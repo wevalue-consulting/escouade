@@ -14,6 +14,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type ChatCompletionRequest, LLMock } from "@copilotkit/aimock";
+import type { HandoffSource } from "@openbot/shared/computer-control";
 import {
   HeadlessToolSuspension,
   type HeadlessWaiting,
@@ -195,7 +196,11 @@ const redemarrer = (botId: string) =>
   postes.set(botId, allumer(posteDe(botId).garde));
 
 /** Répond comme `agent-computer/src/index.ts`, avec le vrai état de la main. */
-async function repondre(poste: Poste, url: URL, corps: any): Promise<unknown> {
+async function repondre(
+  poste: Poste,
+  url: URL,
+  corps: Record<string, string>,
+): Promise<unknown> {
   const { control } = poste;
   const page = `https://exemple.fr/connexion?jeton=${JETON}`;
   switch (url.pathname) {
@@ -205,7 +210,7 @@ async function repondre(poste: Poste, url: URL, corps: any): Promise<unknown> {
       return control.requestHelp(
         corps.reason,
         corps.toolCallId,
-        corps.source,
+        corps.source as HandoffSource,
         page,
       );
     case "/control/take":

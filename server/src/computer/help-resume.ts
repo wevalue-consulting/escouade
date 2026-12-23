@@ -58,7 +58,7 @@ export const SANS_REPRISE: Record<
     interrompue:
       "L'ordinateur s'est arrêté pendant la demande d'aide dans le navigateur, et la page est perdue : je me suis arrêté là. Demandez-moi de recommencer.",
     autre:
-      "Une autre personne a répondu à la demande d'aide dans le navigateur : je n'ai pas continué sans la personne qui m'a confié ce travail. Demandez-moi de continuer.",
+      "C'est une autre personne qui a rendu la main sur le navigateur : je n'ai pas continué sans la personne qui m'a confié ce travail. Demandez-moi de continuer.",
   },
   secret: {
     annulee:
