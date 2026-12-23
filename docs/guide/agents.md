@@ -2714,6 +2714,25 @@ déjà donné, par exemple, ou des validations désactivées), elle peut partir 
 vous demande de l'aide. **Prendre la main** vous donne son écran ; faites l'étape, puis **Rendre la
 main**. Pendant que vous conduisez, il ne peut rien faire.
 
+**Quand il travaille seul (#1868).** Dans une tâche programmée, un objectif ou un groupe, le collègue IA
+s'arrête sur sa demande d'aide, sur la main que vous avez déjà prise, ou sur un champ qu'il vous demande
+de remplir vous-même (un code, un mot de passe). Rendez la main, ou remplissez le champ : il reprend
+quelques secondes plus tard, une seule fois, et le passage de la tâche porte son vrai résultat. S'il
+répond à un autre message de la conversation, il reprend quand cette réponse est finie. Ce que vous
+tapez va droit dans la page : il ne le lit pas, et Escouade ne le garde pas.
+
+Il s'arrête là, et vous dit pourquoi dans la conversation et dans l'historique de la tâche :
+
+- si vous annulez la demande ;
+- si personne ne prend la main ou ne remplit le champ dans les dix minutes ;
+- si son ordinateur s'arrête ou redémarre entre-temps, car la page est alors perdue ;
+- si une autre personne que vous rend la main ou remplit le champ, sur l'ordinateur d'un collègue IA que
+  vous partagez : il ne continue pas en votre nom sans vous.
+
+Demandez-lui alors de continuer. Tant que vous gardez la main, il attend, sans limite de temps. Dans une
+conversation ordinaire, si vous fermez la page pendant qu'il attend votre aide, il ne reprend pas de
+lui-même : écrivez-lui de continuer.
+
 ## Mots de passe et connexions
 
 **Disponible.** Quand un collègue IA doit se connecter à un site avec votre compte, il ne vous demande

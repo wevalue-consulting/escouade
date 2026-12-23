@@ -3718,7 +3718,8 @@ routine en reste un pour la règle des dix échecs de suite. Désormais :
 
 Chacun de ces arrêts écrit une ligne au registre (`agent.turn_stopped`) : « Répondre », non abouti,
 « Arrêté avant la fin ». Elle dit le collègue IA, qui a arrêté (la personne, ou le déploiement pour
-le délai), le travail (`task`, `approval_resume`, `question_response`, `sign_in_resume`, `routine`),
+le délai), le travail (`task`, `approval_resume`, `question_response`, `sign_in_resume`,
+`computer_help_resume`, `routine`),
 la conversation, et l'identifiant du travail. Rien de ce que le tour disait ou faisait. Les autres tours sans
 navigateur (le tour d'un collègue IA dans une conversation de groupe, un message reçu par Slack ou
 par téléphone, le run d'un objectif, un point de suivi, une relance programmée) n'étaient pas relancés
@@ -3736,10 +3737,23 @@ quitte la file sept jours plus tard (journal `sign-in-resumes-purged`). Un objec
 file avec le résultat. Un échec se lit au journal du serveur (`sign-in-resume-failed`), et ce qui
 attendait la connexion passe « en échec ». Si le tour repris, après une validation ou une connexion,
 s'arrête sur une autre validation ou une autre connexion, le passage de la tâche programmée attend
-celle-ci, et se termine avec elle (#1866). S'il s'arrête sur une demande d'aide dans le navigateur, une
-main déjà prise ou un secret, le passage reste « en attente » même une fois la demande réglée. Un
-passage déjà resté « en attente » avant cette correction le reste. Une connexion faite avant cette
-version, et dont la reprise avait échoué, n'est pas rejouée.
+celle-ci, et se termine avec elle (#1866). Un passage déjà resté « en attente » avant cette correction le
+reste. Une connexion faite avant cette version, et dont la reprise avait échoué, n'est pas rejouée.
+
+**La reprise après une aide dans le navigateur passe aussi par la file (#1868).** Un passage de tâche
+programmée, un objectif ou une réponse de groupe arrêté sur une demande d'aide, une main déjà prise ou un
+secret met cette demande en veille : le serveur demande à l'ordinateur, toutes les deux à quinze secondes,
+ce qu'elle devient. Il ne réveille pas un ordinateur arrêté. La main rendue, ou le secret donné, par la
+personne du travail met la reprise en file, qui suit les règles ci-dessus. Annulée, sans réponse au bout de
+dix minutes, perdue avec l'ordinateur, ou réglée par une autre personne, la demande ne relance aucun tour :
+ce qui attendait est clos, avec la raison (« sauté » si elle est annulée ou réglée par une autre personne,
+« en échec » sinon). Un ordinateur qui ne répond plus est attendu un jour. Un redémarrage du serveur ne perd
+ni la veille ni la reprise. La file ne porte que des identifiants, jamais le motif, la page ni le secret ;
+l'ordinateur garde avec la demande l'identifiant de la personne qui y a répondu, comme il garde déjà celui
+de qui tient la main. Au journal du serveur : `computer-help-watch-error`, `computer-help-resume-failed`, et
+`computer-help-purged` pour les lignes finies, retirées sept jours plus tard. Un passage resté « en attente »
+d'une aide avant cette version le reste. Un tour qui n'est pas celui d'une tâche programmée, d'un objectif ou
+d'un groupe (une conversation ordinaire reprise après une validation) ne reprend toujours pas après une aide.
 
 Un outil du tour qui ne finit jamais tient la conversation jusqu'au redémarrage du serveur : le tour
 arrêté attend la fin de l'outil en cours avant de la rendre. Une action d'ordinateur ne peut pas le

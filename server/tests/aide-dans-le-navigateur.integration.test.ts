@@ -34,7 +34,6 @@ import { createAgentProfileStore } from "../src/agents/profile-store";
 import type { AgentActor } from "../src/agents/profile-types";
 import { serverTurnAdmission } from "../src/agents/turn-admission";
 import type { LanceurDesReprises } from "../src/approvals/person-response-sweep";
-import { createApprovalService } from "../src/approvals/service";
 import { createApprovalStore } from "../src/approvals/store";
 import { createAuditStore, PERSON_INITIATOR } from "../src/audit";
 import type { AppVariables } from "../src/auth/guards";
@@ -121,7 +120,6 @@ const channelStore = createChannelStore(
 const auditStore = createAuditStore(database);
 const queue = createWorkQueue(database);
 const validations = createApprovalStore(database);
-const approvalService = createApprovalService(validations);
 const actorFor = async (id: string): Promise<AgentActor> => ({
   id,
   role: "user",
@@ -265,7 +263,7 @@ const partages = new Set<string>();
 const passerelle = createComputerGateway({
   provider: fournisseur,
   auditStore,
-  policy: () => undefined,
+  policy: () => ({ mode: "enforce", deny: [], allow: ["true"] }),
   seats: {
     seatFor: async (botId, personId) =>
       partages.has(botId) ? botSeat(botId) : personSeat(personId, botId),
@@ -1379,7 +1377,7 @@ describe("un groupe", () => {
     expect(retenue).toMatchObject({ status: "waiting", text: "" });
     expect((await conversation(channelId))?.lastMessage).not.toBe(PRIVE);
     // Ce qu'elle attend maintenant est l'accord de la personne.
-    const accord = await approvalService.get(
+    const accord = await validations.get(
       s.owner.id,
       String(retenue.details.approvalId),
     );
