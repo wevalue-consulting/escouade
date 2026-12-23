@@ -13,12 +13,9 @@ import {
   workItems,
 } from "../db/schema";
 import { signInRequests } from "../db/schema/passwords";
-import {
-  SIGN_IN_RESUME_ATTEMPTS,
-  SIGN_IN_RESUME_KIND,
-} from "../passwords/resume-queue";
+import { SIGN_IN_RESUME_KIND } from "../passwords/resume-queue";
 import type { TaskStatus } from "../proactive/contracts";
-import { DEFAULT_MAX_ATTEMPTS } from "../work/queue";
+import { DEFAULT_MAX_ATTEMPTS, REPRISE_ATTEMPTS } from "../work/queue";
 
 /*
  * WHAT A TASK IS DOING IS READ, NEVER STORED. The work queue already knows whether the task's turn is
@@ -551,7 +548,7 @@ export async function readTaskStates(
               isNull(workItems.finishedAt),
               eq(signInRequests.ownerUserId, owner),
               inThreads(signInThread),
-              sql`(${workItems.attempts} < ${SIGN_IN_RESUME_ATTEMPTS} or ${workItems.leaseUntil} > now())`,
+              sql`(${workItems.attempts} < ${REPRISE_ATTEMPTS} or ${workItems.leaseUntil} > now())`,
             ),
           ),
       ]).then((suites) => suites.flat()),
