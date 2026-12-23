@@ -240,7 +240,11 @@ function bilanDeValidation(request: ApprovalRecord): string {
  * doute, faux. Un connecteur rend son erreur comme un texte (`vendorAnswer`), et un reçu peut dire
  * que l'effet n'est pas vérifié. L'accord de partager une réponse n'est pas une action.
  */
-function actionFaite(request: ApprovalRecord): boolean {
+export function actionFaite(
+  request: Pick<ApprovalRecord, "consumedAt" | "result"> & {
+    action: Pick<ApprovalRecord["action"], "effect">;
+  },
+): boolean {
   const { result, action } = request;
   return (
     etatDeLAction(request) === "faite" &&
