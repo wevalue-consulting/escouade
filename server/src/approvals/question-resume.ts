@@ -79,16 +79,19 @@ export async function resumePersonQuestion(input: {
     /*
      * Escouade (#1861) : celui qui a posé cette question, même si un événement en a ajouté un depuis (sauté
      * tant que l'objectif vise un groupe). Le plus récent seul était lu : la réponse partait dans un tour à
-     * part, et celui qui attendait attendait toujours.
+     * part, et celui qui attendait attendait toujours. En pause ou terminé, l'objectif refuse de reprendre :
+     * la réponse garde alors son tour à part.
      */
     const asked =
-      runs.find(
-        (run) =>
-          run.status === "waiting" &&
-          run.waiting?.kind === PERSON_QUESTION_WAITING &&
-          (run.waiting.continuation as { runId?: unknown } | undefined)
-            ?.runId === question.runId,
-      ) ?? latest;
+      (responsibility.status === "active"
+        ? runs.find(
+            (run) =>
+              run.status === "waiting" &&
+              run.waiting?.kind === PERSON_QUESTION_WAITING &&
+              (run.waiting.continuation as { runId?: unknown } | undefined)
+                ?.runId === question.runId,
+          )
+        : undefined) ?? latest;
     /*
      * The run that asked is waiting for exactly this: resume it, with the answer as its question's
      * result. It runs again as the responsibility's current run, so it may record progress and

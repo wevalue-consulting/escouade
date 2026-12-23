@@ -687,6 +687,18 @@ describe("une tâche qui vise déjà un groupe", () => {
     ).toBe(200);
   });
 
+  test("sous une attente, la personne peut toujours la mettre en pause et la renommer", async () => {
+    const { qui, bot, groupe } = await alice();
+    const id = await tacheVisant(qui, bot, groupe.id);
+    await attend(id);
+    await taches.update(qui.id, id, { title: "Autre nom" });
+    expect(await taches.update(qui.id, id, { enabled: false })).toMatchObject({
+      title: "Autre nom",
+      enabled: false,
+      channelId: groupe.id,
+    });
+  });
+
   test("sa demande perdue ne retient pas la personne, et l'exécution garde sa place", async () => {
     const { qui, bot, directe, groupe } = await alice();
     const id = await tacheVisant(qui, bot, groupe.id);
@@ -1080,32 +1092,42 @@ describe("un objectif qui vise déjà un groupe", () => {
     }
     await evenement(qui);
     expect(await vider()).toEqual([]);
-    const aucunAutreTour = async () => {
-      throw new Error("Un tour à part est parti.");
+    let toursAPart = 0;
+    const tourAPart = async () => {
+      toursAPart += 1;
+      return { replyText: "Mars, donc." };
     };
-    await resumePersonQuestion({
-      ownerUserId: qui.id,
-      question: {
-        actorId: qui.id,
-        botId: bot,
-        threadId: groupe.threadId,
-        runId: tours[0] ?? "",
-        question: "Quel mois ?",
-        mode: "completed_question",
-        initiator: { kind: "responsibility", id },
-      },
-      response: "Mars.",
-      messageId: "m",
-      runTurn: aucunAutreTour,
-      responsibilities: objectifs,
-      responsibilityTurn: () => aucunAutreTour,
-    });
+    const repondre = (runId = "") =>
+      resumePersonQuestion({
+        ownerUserId: qui.id,
+        question: {
+          actorId: qui.id,
+          botId: bot,
+          threadId: groupe.threadId,
+          runId,
+          question: "Quel mois ?",
+          mode: "completed_question",
+          initiator: { kind: "responsibility", id },
+        },
+        response: "Mars.",
+        messageId: "m",
+        runTurn: tourAPart,
+        responsibilities: objectifs,
+        responsibilityTurn: () => tourAPart,
+      });
+    await repondre(tours[0]);
     expect((await executions(id)).map(({ status }) => status)).toEqual([
       "queued",
       "waiting",
       "skipped",
     ]);
     expect(await vider()).toEqual([groupe.threadId]);
+    expect(toursAPart).toBe(0);
+
+    // En pause, il ne reprend rien : la réponse garde le tour à part qu'elle avait, sans être refusée.
+    await objectifs.transition(qui.id, id, "paused");
+    await repondre(tours[1]);
+    expect(toursAPart).toBe(1);
   });
 
   test("un événement reçu pendant que l'arrêt s'écrit laisse sa trace", async () => {
