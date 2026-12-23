@@ -461,6 +461,18 @@ export function ComputerView({
 
   /** Secret prompts keep the screen live even though the human does not hold the wheel. */
   const secretPending = Boolean(control?.secretWanted);
+  /** Escouade (#1872) : une demande suivante, même finie, retire l'échec de la précédente. */
+  const secretFailure =
+    secretProblem &&
+    (!control?.secretRequest ||
+      control.secretRequest.id === secretProblem.requestId)
+      ? secretProblem.text
+      : null;
+  // La main prise aussi : la personne règle la page elle-même, et l'échec ne revient pas quand elle la rend.
+  const held = control?.holder === "human";
+  useEffect(() => {
+    if (held) setSecretProblem(null);
+  }, [held]);
   const secretPendingRef = useRef(false);
   secretPendingRef.current = secretPending;
   // Held in a ref so a slow response cannot overwrite a newer frame after the component moved on.
@@ -1031,20 +1043,19 @@ export function ComputerView({
                 "This goes straight to the page. It isn't shown in the conversation, and the Bot never sees it.",
               )}
             </p>
-            {secretProblem &&
-            secretProblem.requestId === control.secretRequest?.id ? (
+            {secretFailure ? (
               <p className="mt-1 text-xs text-destructive" role="alert">
-                {secretProblem.text}
+                {secretFailure}
               </p>
             ) : null}
           </form>
-        ) : secretProblem ? (
+        ) : secretFailure ? (
           // Escouade (#1872) : un échec ferme la demande, et le formulaire avec elle. Sa raison reste.
           <p
             className="border-t bg-muted/40 px-3 py-2 text-sm text-destructive"
             role="alert"
           >
-            {secretProblem.text}
+            {secretFailure}
           </p>
         ) : null}
 

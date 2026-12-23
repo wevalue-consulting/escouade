@@ -1041,7 +1041,7 @@ describe("la demande se termine sans que le travail continue", () => {
       finir: ({ botId }: Tour) =>
         posteDe(botId).control.secretFailed("field-gone"),
       status: "failed",
-      texte: SANS_REPRISE.secret.interrompue,
+      texte: SANS_REPRISE.secret.champDisparu,
     },
     {
       cause: "le champ ne prend pas la valeur (#1872)",
@@ -1049,7 +1049,15 @@ describe("la demande se termine sans que le travail continue", () => {
       finir: ({ botId }: Tour) =>
         posteDe(botId).control.secretFailed("field-refused"),
       status: "failed",
-      texte: SANS_REPRISE.secret.nonSaisie,
+      texte: SANS_REPRISE.secret.champRefuse,
+    },
+    {
+      cause: "le navigateur ne confirme pas la saisie (#1872)",
+      pas: DEMANDE_DE_SECRET,
+      finir: ({ botId }: Tour) =>
+        posteDe(botId).control.secretFailed("unknown"),
+      status: "failed",
+      texte: SANS_REPRISE.secret.saisieNonConfirmee,
     },
     {
       cause: "un autre secret est demandé à la place",

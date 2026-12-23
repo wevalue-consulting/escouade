@@ -198,11 +198,13 @@ describe("ce que lit la personne", () => {
     setLocale("fr");
     expect(await supplySecret(BOT, "x")).toEqual({
       ok: false,
-      error: expect.stringContaining("Rien n'a été saisi : ce champ"),
+      error: expect.stringContaining(
+        "Rien n'a été saisi : la page n'a pas pris",
+      ),
     });
     setLocale("en");
     expect((await supplySecret(BOT, "x")).error).toContain(
-      "Nothing was entered: this field",
+      "Nothing was entered: the page didn't take",
     );
     repondre = () =>
       Response.json({ error: "Message technique." }, { status: 409 });
@@ -212,17 +214,19 @@ describe("ce que lit la personne", () => {
     });
   });
 
-  test("la demande se ferme avec l'échec : la raison reste à l'écran, jusqu'à la demande suivante", async () => {
+  const attend = (id: string): Partial<ComputerControlState> => ({
+    secretWanted: "le code",
+    secretRequest: { id, status: "waiting" },
+  });
+  const CHAMP = /Le collègue IA a besoin de/;
+  /** Une première demande dont la saisie échoue, et la raison que la personne lit alors. */
+  async function saisieEchouee() {
     setLocale("fr");
-    const attend = (id: string): Partial<ComputerControlState> => ({
-      secretWanted: "le code",
-      secretRequest: { id, status: "waiting" },
-    });
     etat = attend("demande-1");
     const vue = avecRequetes(
       <ComputerView active computerId={BOT} intervalMs={10} name="Ventes" />,
     );
-    const champ = await vue.findByLabelText(/Le collègue IA a besoin de/);
+    const champ = await vue.findByLabelText(CHAMP);
     repondre = () => {
       etat = {
         secretRequest: {
@@ -237,18 +241,47 @@ describe("ce que lit la personne", () => {
     await userEvent.click(
       vue.getByRole("button", { name: "Envoyer à la page" }),
     );
-    await waitFor(() =>
-      expect(vue.queryByLabelText(/Le collègue IA a besoin de/)).toBeNull(),
-    );
+    await waitFor(() => expect(vue.queryByLabelText(CHAMP)).toBeNull());
     expect(vue.getByRole("alert").textContent).toContain(
       "Rien n'a été saisi : le champ n'est plus dans la page.",
     );
     expect(vue.container.innerHTML).not.toContain("valeur-temoin");
-    // Il redemande : le nouveau champ ne porte pas l'échec du précédent.
-    etat = attend("demande-2");
-    await vue.findByLabelText(/Le collègue IA a besoin de/, undefined, {
-      timeout: 5_000,
-    });
+    return vue;
+  }
+  const relu = { timeout: 5_000 };
+
+  test.each([
+    { id: "demande-2", status: "supplied", by: "p" },
+    { id: "demande-2", status: "expired" },
+    { id: "demande-2", status: "closed" },
+  ] as const)(
+    "la raison reste à l'écran jusqu'à la demande suivante, et ne revient pas quand elle finit ($status)",
+    async (fin) => {
+      const vue = await saisieEchouee();
+      etat = attend("demande-2");
+      await vue.findByLabelText(CHAMP, undefined, relu);
+      expect(vue.queryByRole("alert")).toBeNull();
+      etat = { secretRequest: fin };
+      await waitFor(() => expect(vue.queryByLabelText(CHAMP)).toBeNull(), relu);
+      expect(vue.queryByRole("alert")).toBeNull();
+    },
+    15_000,
+  );
+
+  test("la personne prend la main puis la rend : la raison ne revient pas", async () => {
+    const vue = await saisieEchouee();
+    const echouee = etat;
+    etat = { ...echouee, holder: "human" };
+    await waitFor(
+      () =>
+        expect(
+          vue.queryByRole("button", { name: "Prendre la main" }),
+        ).toBeNull(),
+      relu,
+    );
+    expect(vue.queryByRole("alert")).toBeNull();
+    etat = echouee;
+    await vue.findByRole("button", { name: "Prendre la main" }, relu);
     expect(vue.queryByRole("alert")).toBeNull();
   }, 15_000);
 });

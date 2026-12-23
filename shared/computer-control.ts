@@ -40,7 +40,7 @@ export type HandoffRequest = {
 };
 /**
  * Escouade (#1872) : pourquoi la valeur qu'une personne a donnée n'est pas dans le champ. Le champ n'est
- * plus sur la page ; il y est, mais ne l'a pas prise (lecture seule, désactivé, d'une autre sorte) ; ou le
+ * plus sur la page ; il y est, mais ne l'a pas prise (lecture seule, désactivé, recouvert, d'une autre sorte) ; ou le
  * navigateur n'a pas répondu, et rien ne dit que la valeur y est.
  */
 export type SecretProblem = "field-gone" | "field-refused" | "unknown";

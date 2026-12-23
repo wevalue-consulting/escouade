@@ -11,6 +11,7 @@
  *
  * L'ordinateur n'est jamais réveillé pour ça : arrêté, il a perdu la page, et la demande avec.
  */
+import type { SecretProblem } from "@openbot/shared/computer-control";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Database } from "../db/client";
@@ -32,10 +33,18 @@ export const FINS = [
   "expiree",
   "interrompue",
   "mainPerdue",
-  "nonSaisie",
+  "champDisparu",
+  "champRefuse",
+  "saisieNonConfirmee",
   "autre",
 ] as const;
 export type Fin = (typeof FINS)[number];
+/** Escouade (#1872) : la valeur donnée n'est pas dans le champ, ou rien ne dit qu'elle y est. */
+const SAISIE_ECHOUEE = {
+  "field-gone": "champDisparu",
+  "field-refused": "champRefuse",
+  unknown: "saisieNonConfirmee",
+} as const satisfies Record<SecretProblem, Fin>;
 
 const veilleSchema = z.object({
   ownerUserId: z.string().min(1),
@@ -95,9 +104,8 @@ export function createHelpWatchTick(deps: {
       if (secret.status === "supplied") return rendue(secret.by);
       if (secret.status === "taken" && secret.requestId)
         return { suite: secret.requestId };
-      // Escouade (#1872) : le champ est là et n'a pas pris la valeur. Champ disparu : la page est perdue.
-      if (secret.status === "failed" && secret.problem !== "field-gone")
-        return { fin: "nonSaisie" };
+      if (secret.status === "failed")
+        return { fin: SAISIE_ECHOUEE[secret.problem ?? "unknown"] };
       return { fin: secret.status === "expired" ? "expiree" : "interrompue" };
     }
     const { request, recoveryRequired } = await gateway.control(

@@ -1202,9 +1202,9 @@ const CATALOGUE = {
   "computer.secret_field_refused": {
     params: {},
     fr: () =>
-      "Rien n'a été saisi : ce champ n'accepte pas ce que vous avez tapé, ou il est verrouillé. Prenez la main pour regarder la page, ou demandez au collègue IA de choisir un autre champ.",
+      "Rien n'a été saisi : la page n'a pas pris ce que vous avez tapé. Le champ est peut-être verrouillé, caché par autre chose ou prévu pour une autre valeur. Prenez la main pour regarder la page, ou demandez au collègue IA de choisir un autre champ.",
     en: () =>
-      "Nothing was entered: this field doesn't accept what you typed, or it is locked. Take control to look at the page, or ask the Bot to choose another field.",
+      "Nothing was entered: the page didn't take what you typed. The field may be locked, covered by something else, or made for another kind of value. Take control to look at the page, or ask the Bot to choose another field.",
   } satisfies Entry<Record<never, never>>,
   "computer.secret_not_waiting": {
     params: {},
