@@ -41,9 +41,12 @@ import {
   AVIS_DU_GROUPE,
   estUnGroupe,
   partagentUnGroupe,
+  REFUS_A_PLUSIEURS,
   REFUS_DU_GROUPE,
   REFUS_SANS_AUTRE_CONVERSATION,
   refusEtChoix,
+  SANS_TITRES,
+  seuleALire,
 } from "../channels/hors-du-groupe";
 import {
   conversationCalled,
@@ -578,7 +581,12 @@ export function createRoutineStore(database: Database): RoutineStore {
         .limit(1);
       const found = rows[0];
       if (found?.groupe)
-        throw await refusDuGroupe(ownerUserId, agentId, handle);
+        throw await refusDuGroupe(
+          ownerUserId,
+          agentId,
+          wanted.threadId,
+          handle,
+        );
       if (found) return found.id;
       /*
        * The ones they do share, by the titles the person reads, so a model that guessed an id has
@@ -587,6 +595,8 @@ export function createRoutineStore(database: Database): RoutineStore {
        */
       const shared = await conversationsWith(ownerUserId, agentId, handle);
       if (shared.length === 0) throw new RoutineRefusedError(NO_SHARED_CHANNEL);
+      if (!(await seuleALire(handle, ownerUserId, wanted.threadId)))
+        throw new RoutineRefusedError(`${NO_SHARED_CHANNEL} ${SANS_TITRES}`);
       throw new RoutineRefusedError(
         `${NO_SHARED_CHANNEL} These are the ones we share: ${listThem(
           shared,
@@ -595,7 +605,8 @@ export function createRoutineStore(database: Database): RoutineStore {
       );
     }
 
-    if (here?.groupe) throw await refusDuGroupe(ownerUserId, agentId, handle);
+    if (here?.groupe)
+      throw await refusDuGroupe(ownerUserId, agentId, wanted.threadId, handle);
     if (here) return here.id;
 
     const candidates = await conversationsWith(ownerUserId, agentId, handle);
@@ -609,9 +620,13 @@ export function createRoutineStore(database: Database): RoutineStore {
       candidates.length < 2 &&
       (await partagentUnGroupe(handle, ownerUserId, agentId))
     )
-      throw await refusDuGroupe(ownerUserId, agentId, handle);
+      throw await refusDuGroupe(ownerUserId, agentId, wanted.threadId, handle);
     if (!only) throw new RoutineRefusedError(NO_CHANNEL_AT_ALL);
     if (candidates.length > 1) {
+      if (!(await seuleALire(handle, ownerUserId, wanted.threadId)))
+        throw new RoutineRefusedError(
+          `You have more than one conversation with me. ${SANS_TITRES}`,
+        );
       // Listed, because this refusal goes back to the model: a list of titles is a question it can
       // put to the person, and "be more specific" is not.
       throw new RoutineRefusedError(
@@ -624,13 +639,19 @@ export function createRoutineStore(database: Database): RoutineStore {
     return only.id;
   }
 
-  /** Escouade (#1861) : le refus d'un groupe, avec les conversations que le collègue IA peut proposer. */
+  /**
+   * Escouade (#1861) : le refus d'un groupe, avec les conversations que le collègue IA peut proposer. Qui
+   * lit est vérifié en dernier, au plus près de la réponse.
+   */
   async function refusDuGroupe(
     ownerUserId: string,
     agentId: string,
+    threadId: string | undefined,
     handle: Database | Transaction,
   ): Promise<RoutineGroupError> {
     const directes = await conversationsWith(ownerUserId, agentId, handle);
+    if (!(await seuleALire(handle, ownerUserId, threadId)))
+      return new RoutineGroupError(REFUS_A_PLUSIEURS);
     return new RoutineGroupError(
       directes.length
         ? refusEtChoix(listThem(directes, null))
@@ -905,7 +926,12 @@ export function createRoutineStore(database: Database): RoutineStore {
         patch.enabled &&
         (await estUnGroupe(transaction, ownerUserId, existing.channelId))
       ) {
-        throw await refusDuGroupe(ownerUserId, existing.agentId, transaction);
+        throw await refusDuGroupe(
+          ownerUserId,
+          existing.agentId,
+          undefined,
+          transaction,
+        );
       }
       if (patch.enabled !== undefined) values.enabled = patch.enabled;
 

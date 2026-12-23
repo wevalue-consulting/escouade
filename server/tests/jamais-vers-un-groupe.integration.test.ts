@@ -14,15 +14,19 @@ import type { TurnRunner } from "@openbot/toolkit/run-turn";
 import { createTurnRunner } from "@openbot/toolkit/run-turn";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { Hono, type MiddlewareHandler } from "hono";
-import { type Observable, of } from "rxjs";
+import { from, type Observable, of } from "rxjs";
 import { auditRoutineStore } from "../src/admin/controls";
 import { createAgentProfileStore } from "../src/agents/profile-store";
 import type { AgentActor } from "../src/agents/profile-types";
 import {
+  runInSourceThread,
+  withSourceThread,
+} from "../src/agents/source-thread";
+import {
   PERSON_QUESTION_WAITING,
   resumePersonQuestion,
 } from "../src/approvals/question-resume";
-import type { AuditEventInput } from "../src/audit";
+import { type AuditEventInput, PERSON_INITIATOR } from "../src/audit";
 import type { AppVariables } from "../src/auth/guards";
 import { createChannelStore } from "../src/channels/routes";
 import { createThreadIdentity } from "../src/channels/thread-identity";
@@ -115,6 +119,49 @@ class Collegue extends AbstractAgent {
         { type: EventType.TEXT_MESSAGE_END, messageId },
         { type: EventType.RUN_FINISHED, runId, threadId },
       ] as BaseEvent[]),
+    );
+  }
+}
+/** Un collègue IA qui se sert de l'outil, et répète tout ce qu'il en a reçu. */
+class Bavard extends AbstractAgent {
+  constructor(private readonly outil: () => Promise<string>) {
+    super({ agentId: "collegue" });
+  }
+  run({ runId, threadId }: RunAgentInput): Observable<BaseEvent> {
+    const outil = this.outil;
+    return from(
+      (async function* () {
+        const toolCallId = randomUUID();
+        const messageId = randomUUID();
+        yield { type: EventType.RUN_STARTED, runId, threadId };
+        yield {
+          type: EventType.TOOL_CALL_START,
+          toolCallId,
+          toolCallName: "create_routine",
+        };
+        yield { type: EventType.TOOL_CALL_ARGS, toolCallId, delta: "{}" };
+        yield { type: EventType.TOOL_CALL_END, toolCallId };
+        const content = await outil();
+        yield {
+          type: EventType.TOOL_CALL_RESULT,
+          messageId: randomUUID(),
+          toolCallId,
+          content,
+          role: "tool",
+        };
+        yield {
+          type: EventType.TEXT_MESSAGE_START,
+          messageId,
+          role: "assistant",
+        };
+        yield {
+          type: EventType.TEXT_MESSAGE_CONTENT,
+          messageId,
+          delta: content,
+        };
+        yield { type: EventType.TEXT_MESSAGE_END, messageId };
+        yield { type: EventType.RUN_FINISHED, runId, threadId };
+      })() as AsyncIterable<BaseEvent>,
     );
   }
 }
@@ -380,8 +427,8 @@ describe("choisir la conversation d'une tâche programmée", () => {
       })
       .then(String, String);
     expect(refus).toContain(REFUS);
-    // Il n'en reste aucune à elle seule : le collègue IA lui dit d'en ouvrir une.
-    expect(refus).toContain("Ask them to start one with you");
+    // Bob peut lire : le collègue IA l'invite à redemander dans une conversation à elle, ou à en ouvrir une.
+    expect(refus).toContain("or to start one");
   });
 
   test("la page reçoit une phrase pour la personne, et rien n'est créé", async () => {
@@ -479,6 +526,116 @@ describe("demandé au collègue IA", () => {
     expect(fait.isError).toBe(false);
     expect((await taches.listFor(la.qui.id))[0]?.channelId).toBe(la.directe.id);
     expect((await objectifs.list(la.qui.id))[0]?.channelId).toBe(la.directe.id);
+  });
+
+  test("dès qu'une autre personne peut lire, aucun titre n'est donné au modèle ni écrit dans le fil", async () => {
+    const la = await alice();
+    const seconde = await canaux.create(la.qui, [la.bot]);
+    await database
+      .update(channels)
+      .set({ title: "Litige en cours" })
+      .where(eq(channels.id, seconde.id));
+    const but = await tacheVisant(la.qui, la.bot, la.directe.id);
+    const secrets = [
+      "Clôture du mois",
+      "Litige en cours",
+      la.directe.id,
+      seconde.id,
+    ];
+    const demandes = [
+      ["create_routine", DEMANDE],
+      ["create_routine", { ...DEMANDE, channelId: "inconnue" }],
+      ["create_routine", { ...DEMANDE, channelId: la.groupe.id }],
+      ["create_goal", OBJECTIF],
+      ["create_goal", { ...OBJECTIF, channelId: la.groupe.id }],
+      ["update_routine", { id: but, channelId: la.groupe.id }],
+    ] as const;
+    /** Ce que chaque demande rend au modèle, et le fil où son résultat s'écrit. */
+    const recus = async (fil: string) => {
+      const rendus: string[] = [];
+      for (const [nom, args] of demandes) {
+        const refus = await withSourceThread(fil, () =>
+          outils(fil).appeler(la, nom, args),
+        );
+        expect(refus.isError).toBe(true);
+        rendus.push(texteDe(refus));
+      }
+      return rendus;
+    };
+    const montre = (texte: string) =>
+      secrets.filter((secret) => texte.includes(secret));
+
+    // Seule dans le groupe, elle reçoit les titres.
+    for (const rendu of await recus(la.filDuGroupe))
+      expect(montre(rendu)).toEqual(secrets);
+
+    const bob = await personne();
+    await database
+      .insert(channelMemberships)
+      .values({ channelId: la.groupe.id, userId: bob.id });
+    for (const fil of [la.filDuGroupe, la.groupe.threadId, "fil-inconnu"])
+      for (const rendu of await recus(fil)) {
+        expect(montre(rendu)).toEqual([]);
+        expect(rendu).toContain("in their own conversation with you");
+      }
+
+    // Un vrai tour dans le groupe : ni le résultat de l'outil ni la réponse n'en laissent dans le fil.
+    const parle = runInSourceThread(
+      createTurnRunner({
+        admission: async ({ signal }) => signal ?? new AbortController().signal,
+        intelligence: createLocalThreadPlatform(durable),
+        runner: serverRunnerView(durable),
+        buildAgentFor: async () =>
+          new Bavard(async () =>
+            texteDe(
+              await outils(la.filDuGroupe).appeler(
+                la,
+                "create_routine",
+                DEMANDE,
+              ),
+            ),
+          ),
+      }),
+    );
+    await parle({
+      ownerUserId: la.qui.id,
+      routineId: "demande",
+      agentId: "collegue",
+      threadId: la.filDuGroupe,
+      initiator: PERSON_INITIATOR,
+      instruction: "Fais le point chaque jour.",
+    });
+    await durable.flush();
+    const [ecrit] = await database
+      .select({ messages: localThreads.messages })
+      .from(localThreads)
+      .where(eq(localThreads.id, la.filDuGroupe));
+    const fil = JSON.stringify(ecrit?.messages);
+    expect(fil).toContain("Other people may read this conversation");
+    expect(montre(fil)).toEqual([]);
+
+    // Dans sa propre conversation, où elle est seule à lire, les titres restent donnés.
+    const chezElle = await withSourceThread(la.directe.threadId, () =>
+      outils(la.directe.threadId).appeler(la, "create_routine", {
+        ...DEMANDE,
+        channelId: la.groupe.id,
+      }),
+    );
+    expect(montre(texteDe(chezElle))).toEqual(secrets);
+
+    // Elle a quitté le groupe pendant le tour : sa réponse pourrait encore y arriver.
+    await database
+      .delete(channelMemberships)
+      .where(
+        and(
+          eq(channelMemberships.channelId, la.groupe.id),
+          eq(channelMemberships.userId, la.qui.id),
+        ),
+      );
+    const partie = await withSourceThread(la.filDuGroupe, () =>
+      outils(la.filDuGroupe).appeler(la, "create_routine", DEMANDE),
+    );
+    expect(montre(texteDe(partie))).toEqual([]);
   });
 
   test("par un relais dont le fil n'est à aucune conversation, il demande au lieu de choisir", async () => {

@@ -1,9 +1,16 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull, not, or, type SQL, sql } from "drizzle-orm";
+import { sourceThreadId } from "../agents/source-thread";
 import type { Database } from "../db/client";
-import { channelAgents, channelMemberships, channels } from "../db/schema";
-import { EST_PARTAGEE } from "./apercu";
+import {
+  channelAgents,
+  channelMemberships,
+  channels,
+  channelThreads,
+} from "../db/schema";
+import { groupBotThreads } from "../db/schema/group";
+import { A_PLUSIEURS, EST_PARTAGEE } from "./apercu";
 
 /*
  * Escouade (#1861) : UNE TÂCHE PROGRAMMÉE ET UN OBJECTIF NE PUBLIENT JAMAIS DANS UN GROUPE.
@@ -31,6 +38,13 @@ export const refusEtChoix = (conversations: string) =>
 /** Le même refus, quand la personne n'a aucune conversation à elle avec ce collègue IA. */
 export const REFUS_SANS_AUTRE_CONVERSATION =
   "A routine or a goal never posts into a group conversation, so nothing was done. The person has no conversation with you alone yet. Ask them to start one with you, and to ask again there.";
+
+/** À la place des titres, quand une autre personne peut lire la réponse ({@link seuleALire}). */
+export const SANS_TITRES =
+  "Other people may read this conversation, so the person's own conversations are not listed here. Ask them to ask you again in their own conversation with you, or to start one.";
+
+/** Le même refus d'un groupe, sans nommer aucune conversation. */
+export const REFUS_A_PLUSIEURS = `A routine or a goal never posts into a group conversation, so nothing was done. ${SANS_TITRES}`;
 
 /** Pour le modèle : aucun de ses outils ne change la conversation d'un objectif. */
 export const OBJECTIF_DE_GROUPE =
@@ -91,4 +105,35 @@ export async function partagentUnGroupe(
     )
     .limit(1);
   return Boolean(row);
+}
+
+/**
+ * La personne est-elle seule à lire la conversation d'où vient ce tour ? Les titres de ses autres
+ * conversations ne se donnent au modèle qu'à cette condition : sa réponse pourrait les dire. L'accord donné
+ * pour ses réponses ne vaut pas pour eux. Un relais garde le fil d'origine (`sourceThreadId`).
+ *
+ * Le doute vaut « à plusieurs » : le fil d'une conversation qu'elle a quittée, ou un fil inconnu dès qu'elle
+ * partage une conversation avec quelqu'un.
+ */
+export async function seuleALire(
+  connection: Pick<Database, "select">,
+  ownerUserId: string,
+  threadId: string | undefined,
+): Promise<boolean> {
+  const fil = sourceThreadId() ?? threadId ?? "";
+  const aCeFil = sql<boolean>`(exists (select 1 from ${channelThreads} where ${channelThreads.channelId} = ${channels.id} and ${channelThreads.userId} = ${ownerUserId} and ${channelThreads.threadId} = ${fil}) or exists (select 1 from ${groupBotThreads} where ${groupBotThreads.channelId} = ${channels.id} and ${groupBotThreads.ownerUserId} = ${ownerUserId} and ${groupBotThreads.threadId} = ${fil}))`;
+  const laSienne = and(
+    isNull(channels.deletedAt),
+    dontElleEstMembre(ownerUserId),
+  );
+  const existe = async (condition: SQL | undefined) =>
+    (
+      await connection
+        .select({ id: channels.id })
+        .from(channels)
+        .where(condition)
+        .limit(1)
+    ).length > 0;
+  if (await existe(and(aCeFil, laSienne, not(A_PLUSIEURS)))) return true;
+  return !(await existe(or(aCeFil, and(laSienne, A_PLUSIEURS))));
 }

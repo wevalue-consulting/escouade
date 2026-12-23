@@ -268,9 +268,9 @@ const CATALOGUE = {
   "goal.run_open": {
     params: {},
     fr: () =>
-      "Une exécution de cet objectif n'est pas finie. Si elle attend votre réponse, répondez-lui d'abord. Si sa demande n'existe plus, terminez cet objectif et créez-en un autre.",
+      "Une exécution de cet objectif n'est pas finie. Si elle attend votre réponse, répondez-lui. Si vous venez de le faire, attendez qu'elle finisse. Si sa demande a disparu sans réponse de votre part, terminez cet objectif et créez-en un autre.",
     en: () =>
-      "A run of this goal hasn't finished. If it is waiting for your answer, answer it first. If its request no longer exists, complete this goal and create another.",
+      "A run of this goal hasn't finished. If it is waiting for your answer, answer it. If you just did, wait for it to finish. If its request is gone and you never answered it, complete this goal and create another.",
   } satisfies Entry<Record<never, never>>,
   "group.outside_service": {
     params: { email: "string", service: "string" },
