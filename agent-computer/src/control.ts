@@ -2,6 +2,7 @@ import type {
   ComputerControlState,
   HandoffRequest,
   HandoffSource,
+  SecretRequestState,
 } from "../../shared/computer-control";
 import { createActionBarrier } from "./action-barrier";
 import {
@@ -94,6 +95,24 @@ export function createControl(
   let secret:
     | { label: string; ref: string; snapshotId?: number; requestedAt: string }
     | undefined;
+  // Escouade (#1868) : la dernière demande de secret et sa fin. Ni sa valeur, ni rien qui en vienne.
+  let lastSecret: SecretRequestState | undefined;
+  function endSecret(end: Omit<SecretRequestState, "id">) {
+    secret = undefined;
+    if (lastSecret?.status === "waiting")
+      lastSecret = { id: lastSecret.id, ...end };
+  }
+  /** The user id the server sends with a take, a release, a cancel or a secret. */
+  function personId(by: string | undefined) {
+    if (
+      by !== undefined &&
+      (typeof by !== "string" || !by.trim() || by.length > MAX_HELD_BY)
+    )
+      throw new ControlRequestError(
+        `by must be a nonempty string of at most ${MAX_HELD_BY} characters.`,
+      );
+    return by;
+  }
   let storageError: Error | undefined;
   const current = () =>
     data.requests.find((r) => r.id === data.currentRequestId);
@@ -224,7 +243,7 @@ export function createControl(
       secret &&
       Date.parse(now()) - Date.parse(secret.requestedAt) > SECRET_REQUEST_TTL_MS
     )
-      secret = undefined;
+      endSecret({ status: "expired" });
   }
   function get(requestId?: string): ControlState {
     expire();
@@ -255,6 +274,7 @@ export function createControl(
             secretSnapshotId: secret.snapshotId,
           }
         : {}),
+      ...(lastSecret ? { secretRequest: { ...lastSecret } } : {}),
     };
   }
   function intended(id: string): HandoffRequest {
@@ -299,7 +319,7 @@ export function createControl(
     delete data.heldBy;
     data.since = now();
     data.resumeSnapshotRequired = true;
-    secret = undefined;
+    endSecret({ status: "closed" });
     options.invalidateSnapshot?.();
     persist();
     if (personHadIt) wheelLeft();
@@ -424,13 +444,7 @@ export function createControl(
      * in the Bot's browser or use its bar. Taking a request already taken changes nothing, whoever asks.
      */
     async take(requestId: string, by?: string): Promise<ControlState> {
-      if (
-        by !== undefined &&
-        (typeof by !== "string" || !by.trim() || by.length > MAX_HELD_BY)
-      )
-        throw new ControlRequestError(
-          `by must be a nonempty string of at most ${MAX_HELD_BY} characters.`,
-        );
+      personId(by);
       const request = intended(requestId);
       if (request.status === "taken" && data.holder === "human") return get();
       if (request.status !== "waiting")
@@ -455,11 +469,12 @@ export function createControl(
       if (by !== undefined) data.heldBy = by;
       else delete data.heldBy;
       data.since = now();
-      secret = undefined;
+      endSecret({ status: "taken", requestId });
       persist();
       return get();
     },
-    release(requestId: string): ControlState {
+    release(requestId: string, by?: string): ControlState {
+      personId(by);
       const request = intended(requestId);
       if (request.status === "completed" && data.holder === "bot") return get();
       if (
@@ -470,26 +485,31 @@ export function createControl(
           "That request is no longer held by a person.",
           409,
         );
-      if (request.status === "taken") finish(request, "completed");
+      if (request.status === "taken") {
+        finish(request, "completed");
+        if (by !== undefined) request.finishedBy = by;
+      }
       data.holder = "bot";
       delete data.heldBy;
       data.since = now();
       data.resumeSnapshotRequired = true;
       data.recoveryRequired = false;
-      secret = undefined;
+      endSecret({ status: "closed" });
       options.invalidateSnapshot?.();
       persist();
       wheelLeft();
       syncAdmission();
       return get();
     },
-    cancel(requestId: string): ControlState {
+    cancel(requestId: string, by?: string): ControlState {
+      personId(by);
       const request = intended(requestId);
       if (request.status === "cancelled") return get();
       if (!active(request))
         throw new ControlRequestError("That request is no longer active.", 409);
       const wasTaken = request.status === "taken";
       finish(request, "cancelled");
+      if (by !== undefined) request.finishedBy = by;
       persist();
       // The person keeps the page until they hand it back, but what they took it for is over.
       if (wasTaken) wheelLeft();
@@ -577,14 +597,22 @@ export function createControl(
           typeof input.snapshotId === "number" ? input.snapshotId : undefined,
         requestedAt: now(),
       };
+      lastSecret = { id: crypto.randomUUID(), status: "waiting" };
       return get();
     },
     pendingSecret(): { ref: string; snapshotId?: number } | null {
       expire();
       return secret ? { ref: secret.ref, snapshotId: secret.snapshotId } : null;
     },
-    secretSupplied() {
-      secret = undefined;
+    /** `id` : la demande remplie. Une demande faite entre-temps reste ouverte (Escouade, #1868). */
+    secretSupplied(by?: string, id = lastSecret?.id) {
+      if (id !== lastSecret?.id) return;
+      endSecret({ status: "supplied", ...(by !== undefined ? { by } : {}) });
+    },
+    /** Escouade (#1868) : le champ n'est plus là, rien n'a été tapé. */
+    secretClosed(id = lastSecret?.id) {
+      if (id !== lastSecret?.id) return;
+      endSecret({ status: "closed" });
     },
   };
 }

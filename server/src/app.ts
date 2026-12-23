@@ -111,6 +111,7 @@ import { createComponentRoutes } from "./components/routes";
 import type { SandboxedStore } from "./components/sandboxed";
 import { createSandboxedRoutes } from "./components/sandboxed-routes";
 import type { ComponentStore } from "./components/store";
+import type { createRepriseParLeServeur } from "./computer/help-queue";
 import type { ComputerGateway } from "./computer/gateway";
 import type { PageFrameStore } from "./computer/page-frames";
 import type { PolicyStore } from "./computer/policy-store";
@@ -662,6 +663,8 @@ export function createApp(
      * say a model is needed.
      */
     boundaryWriter?: ModelCompleter;
+    /** Escouade (#1868) : le serveur relance lui-même le tour arrêté sur cet appel (computer/help-queue.ts). */
+    repriseParLeServeur?: ReturnType<typeof createRepriseParLeServeur>;
     /**
      * What a team approval rule can name: this OpenBot's apps, their tools and its Bots
      * (approvals/rule-vocabulary.ts). Absent, `/api/approvals/team/rules/{translate,backtest,batch}`
@@ -2036,6 +2039,7 @@ export function createApp(
           : undefined,
         auditStore,
         Boolean(config.services?.length),
+        coworker?.repriseParLeServeur,
       ),
     );
     // Beside `/policy` and named in DEPLOYMENT_ROUTES with it: the computer router's Bot guard

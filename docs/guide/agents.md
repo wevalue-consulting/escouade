@@ -2238,6 +2238,8 @@ n'avez pas accès au poste de ce collègue IA. Vous pouvez toujours lui écrire.
 permet d'atteindre ce bouton. Un lecteur d'écran annonce aussi le motif. Si une tâche attend
 un passage de relais, le bouton **Reprendre la tâche** apparaît une fois que le profil du collègue
 IA a confirmé votre accès au poste. Si le profil ne se charge pas, rechargez la conversation.
+Il n'apparaît pas quand le collègue IA reprend de lui-même, dans une tâche programmée, un objectif ou un
+groupe (#1868).
 
 Si votre instance n'a pas d'ordinateur, ni le bouton, ni l'écran, ni l'invitation à lui faire ouvrir
 une page n'apparaissent : votre collègue IA travaille sans navigateur, sans fichiers et sans
@@ -2713,6 +2715,30 @@ déjà donné, par exemple, ou des validations désactivées), elle peut partir 
 **Disponible.** Si le collègue IA bute sur une page de connexion ou une double authentification, il
 vous demande de l'aide. **Prendre la main** vous donne son écran ; faites l'étape, puis **Rendre la
 main**. Pendant que vous conduisez, il ne peut rien faire.
+
+**Quand il travaille seul (#1868).** Dans une tâche programmée, un objectif ou un groupe, le collègue IA
+s'arrête sur sa demande d'aide, sur la main que vous avez déjà prise, ou sur un champ qu'il vous demande
+de remplir vous-même (un code, un mot de passe). Rendez la main, ou remplissez le champ : il reprend
+quelques secondes plus tard, une seule fois, et le passage de la tâche porte son vrai résultat. S'il
+répond à un autre message de la conversation, il reprend quand cette réponse est finie. Ce que vous
+tapez dans le champ demandé va droit dans la page : Escouade ne le garde pas, et ne le donne pas au
+collègue IA.
+
+Il s'arrête là, et vous dit pourquoi dans la conversation et dans l'historique de la tâche :
+
+- si vous annulez la demande ;
+- si personne ne prend la main ou ne remplit le champ dans les dix minutes ;
+- si son ordinateur s'arrête ou redémarre entre-temps, car la page est alors perdue. Si vous aviez la
+  main à ce moment-là, reprenez-la, vérifiez la page et rendez-la avant de lui redemander ;
+- si une autre personne que vous rend la main ou remplit le champ, sur l'ordinateur d'un collègue IA que
+  vous partagez : il ne continue pas en votre nom sans vous.
+
+Demandez-lui alors de continuer. Tant que vous gardez la main, il attend. Si vous n'utilisez ni ne
+regardez son écran pendant 30 minutes (réglage par défaut), le navigateur se ferme et la page est perdue.
+
+**Limite.** Dans une tâche que vous lui avez confiée, ou une conversation à deux qu'il a reprise seul
+(après une validation, par exemple), il ne reprend pas de lui-même après une aide : écrivez-lui de
+continuer.
 
 ## Mots de passe et connexions
 

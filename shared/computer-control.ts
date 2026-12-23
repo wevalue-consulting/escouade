@@ -21,6 +21,11 @@ export type HandoffRequest = {
   updatedAt: string;
   expiresAt?: string;
   finishedAt?: string;
+  /**
+   * Escouade (#1868) : la personne qui a rendu la main ou annulé la demande. Le serveur l'envoie
+   * toujours : un travail en attente ne reprend que si c'est la sienne.
+   */
+  finishedBy?: string;
   interruption?: string;
   /**
    * The page the request was raised on, so a browser that comes back blank can be sent there again
@@ -32,6 +37,18 @@ export type HandoffRequest = {
    * request may reopen that page. A stop or reset clears it, and so does the help TTL running out.
    */
   keepsPage?: boolean;
+};
+/**
+ * Escouade (#1868) : ce qu'est devenue la dernière demande de secret. Jamais la valeur, ni sa longueur.
+ * Gardée en mémoire seulement : la page qui l'attendait ne survit pas non plus à un redémarrage.
+ */
+export type SecretRequestState = {
+  id: string;
+  /** `taken` : une personne a pris la main au lieu de remplir le champ ; la suite est `requestId`. */
+  status: "waiting" | "supplied" | "taken" | "expired" | "closed";
+  /** Qui l'a donné. */
+  by?: string;
+  requestId?: string;
 };
 export type ComputerControlState = {
   holder: "bot" | "human";
@@ -46,6 +63,14 @@ export type ComputerControlState = {
   secretWanted?: string;
   secretRef?: string;
   secretSnapshotId?: number;
+  secretRequest?: SecretRequestState;
+  /**
+   * Escouade (#1868) : ajouté par le serveur, jamais par l'ordinateur. L'appel d'outil dont il relance
+   * lui-même le tour (une tâche programmée, un objectif, un groupe) : l'application ne le relance pas en
+   * plus. L'appel, et non la demande : une conversation peut attendre la même demande qu'une tâche, et
+   * elle, le serveur ne la relance pas.
+   */
+  resumedByServer?: string;
   /**
    * The user id of the person holding the wheel, while `holder` is `human` and they took it with `by`. Recording in a
    * Bot's browser and its bar are theirs alone (`shared/bot-browser.ts`).
@@ -65,7 +90,10 @@ export type RequestHelpInput = {
 };
 export type ControlRequestInput = {
   requestId: string;
-  /** On a take: the user id of the person taking the wheel, kept as `heldBy`. The server always sends it. */
+  /**
+   * The user id of the person asking. On a take it is kept as `heldBy`; on a release or a cancel, as the request's
+   * `finishedBy` (Escouade, #1868). The server always sends it.
+   */
   by?: string;
 };
 export type BrowserChallenge = {

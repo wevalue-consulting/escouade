@@ -95,6 +95,12 @@ export type WorkItem = {
  */
 export const DEFAULT_MAX_ATTEMPTS = 5;
 
+/**
+ * Escouade (#1856) : la reprise d'un tour qui attendait une personne ne se tente qu'une fois, car ce
+ * tour a pu agir (`reprise-d-une-attente.ts`).
+ */
+export const REPRISE_ATTEMPTS = 1;
+
 export type WorkQueue = {
   /**
    * Put work on the queue, or leave what is there. Idempotent on (kind, key).

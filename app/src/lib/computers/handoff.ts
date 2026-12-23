@@ -1,5 +1,6 @@
 import type {
   BrowserChallenge,
+  ComputerControlState,
   HandoffRequest,
 } from "@openbot/shared/computer-control";
 import { callComputer, type RunDuCollegue, type ToolOutcome } from "./call";
@@ -128,6 +129,8 @@ export async function awaitHandoff(
   pollMs = 1000,
   /** Escouade (#155) : le run du collègue IA, pour l'instantané repris après la main rendue. */
   runDuCollegue?: RunDuCollegue,
+  /** Escouade (#1868) : chaque état lu, pour ce que la réponse du collègue IA ne porte pas. */
+  onState?: (state: ComputerControlState) => void,
 ): Promise<ToolOutcome> {
   const identity = `${botId}:${requestId}`;
   active.set(identity, (active.get(identity) ?? 0) + 1);
@@ -151,6 +154,7 @@ export async function awaitHandoff(
         continue;
       }
       failures = 0;
+      onState?.(state);
       if (state.request?.id !== requestId)
         return {
           ok: false,
@@ -192,6 +196,7 @@ export async function awaitHandoff(
             signal,
             pollMs,
             runDuCollegue,
+            onState,
           );
           return { ...next, challenge: nextChallenge };
         }

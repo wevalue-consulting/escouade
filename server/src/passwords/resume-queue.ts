@@ -11,9 +11,6 @@ import type { SignInRequestRecord } from "./types";
 
 export const SIGN_IN_RESUME_KIND = "sign-in.resume";
 
-/** Une reprise ne se tente qu'une fois : le tour qu'elle relance a pu agir. */
-export const SIGN_IN_RESUME_ATTEMPTS = 1;
-
 /**
  * Met en file la reprise d'une demande close, sur la transaction qui la clôt. Une demande ouverte
  * par l'écran de conversation n'a pas de suite : c'est l'écran qui lit le résultat. La ligne ne porte

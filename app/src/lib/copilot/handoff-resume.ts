@@ -119,12 +119,17 @@ export async function resumeHandoffTask(
    * du serveur ne garde pas de chaîne : l'instantané s'écrit hors chaîne, ce que dit le guide
    * (« Suivre une demande dans le registre »).
    */
+  let relanceParLeServeur = false;
   const result = await awaitHandoff(
     botId,
     pending.requestId,
     signal,
     undefined,
     runEnCours(agent),
+    (state) => {
+      if (state.resumedByServer === pending.toolCallId)
+        relanceParLeServeur = true;
+    },
   );
   if (signal?.aborted) return;
   /*
@@ -146,6 +151,12 @@ export async function resumeHandoffTask(
     );
   // Another handler/tab may have supplied the result while we waited. Keep accepted work accepted.
   if (!findPendingTool(agent.messages, pending)) return;
+  // Escouade (#1868) : le serveur relance ce tour lui-même, et un second tour referait ce que le premier
+  // a fait. Lu pendant l'attente, car il a pu l'apprendre après le clic.
+  if (relanceParLeServeur) {
+    forgetHandoff(botId, pending.requestId);
+    return;
+  }
   const messages = agent.messages.filter(
     (m) =>
       !(

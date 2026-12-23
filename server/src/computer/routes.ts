@@ -106,6 +106,14 @@ export function createComputerRoutes(
    */
   auditStore?: AuditStore,
   servicesEnabled = false,
+  /**
+   * Escouade (#1868) : le serveur relance-t-il lui-même le tour arrêté sur cet appel d'outil ? Absent,
+   * l'application garde son bouton de reprise partout.
+   */
+  repriseParLeServeur?: (
+    ownerUserId: string,
+    request: { id: string; toolCallId: string },
+  ) => Promise<boolean>,
 ) {
   const routes = new Hono<{ Variables: AppVariables }>();
 
@@ -492,6 +500,28 @@ export function createComputerRoutes(
     }),
   );
 
+  /** Escouade (#1868) : l'état de la main, et l'appel dont le serveur relance lui-même le tour. */
+  const avecLaReprise = async <
+    T extends { request?: { id: string; toolCallId?: string } },
+  >(
+    ownerUserId: string,
+    state: T,
+  ): Promise<T & { resumedByServer?: string }> => {
+    const { id, toolCallId } = state.request ?? {};
+    return id &&
+      toolCallId &&
+      (await repriseParLeServeur?.(ownerUserId, { id, toolCallId }))
+      ? { ...state, resumedByServer: toolCallId }
+      : state;
+  };
+  /** Après un geste déjà fait : une lecture manquée ne le fait pas passer pour un échec. */
+  const apresLeGeste = <
+    T extends { request?: { id: string; toolCallId?: string } },
+  >(
+    ownerUserId: string,
+    state: T,
+  ) => avecLaReprise(ownerUserId, state).catch(() => state);
+
   /**
    * Who has the wheel. Polled by the surface next to the screen, so the person sees the Bot ask for
    * help without reloading anything.
@@ -499,9 +529,12 @@ export function createComputerRoutes(
   routes.get("/:botId/control", async (context) => {
     try {
       return context.json(
-        await gateway.control(
-          await seatOf(context),
-          context.req.query("requestId"),
+        await avecLaReprise(
+          context.var.actor.id,
+          await gateway.control(
+            await seatOf(context),
+            context.req.query("requestId"),
+          ),
         ),
       );
     } catch (error) {
@@ -631,8 +664,11 @@ export function createComputerRoutes(
   );
 
   routes.post("/:botId/control/take", (context) =>
-    act(context, gateway.seatFor, (seat, actor, body) =>
-      gateway.takeControl(seat, actor, handoffId(body)),
+    act(context, gateway.seatFor, async (seat, actor, body) =>
+      apresLeGeste(
+        actor.id,
+        await gateway.takeControl(seat, actor, handoffId(body)),
+      ),
     ),
   );
 
@@ -652,7 +688,7 @@ export function createComputerRoutes(
         throw error;
       }
       await botBrowser?.wheelReturned(seat);
-      return state;
+      return apresLeGeste(actor.id, state);
     }),
   );
 
@@ -666,7 +702,7 @@ export function createComputerRoutes(
         throw error;
       }
       await botBrowser?.wheelReturned(seat);
-      return state;
+      return apresLeGeste(actor.id, state);
     }),
   );
 

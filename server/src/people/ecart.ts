@@ -118,6 +118,13 @@ export function connexionNonRepriseParce(ecart: Ecart): string {
     : "The person asked to sign in has no role on this deployment any more, so the work was not picked up.";
 }
 
+/** Escouade (#1868) : la même chose pour un travail arrêté sur une demande d'aide dans le navigateur. */
+export function aideNonRepriseParce(ecart: Ecart): string {
+  return ecart === "person_removed"
+    ? "The access of the person this work is for was removed, so the work was not picked up."
+    : "The person this work is for has no role on this deployment any more, so the work was not picked up.";
+}
+
 /**
  * Escouade (#663) : la raison d'une réponse que la vérification n'a pas pu lire. Rendue sans essai
  * compté : la boucle la reprend plus tard, et relit.
