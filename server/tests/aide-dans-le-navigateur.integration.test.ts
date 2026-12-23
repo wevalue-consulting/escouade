@@ -1023,16 +1023,21 @@ describe("la réponse d'une autre personne", () => {
     30_000,
   );
 
-  test("sur le même ordinateur, la personne de la tâche rend la main : le tour reprend", async () => {
+  test("sur le même ordinateur, la personne de la tâche rend la main, ou donne le secret : le tour reprend", async () => {
     const s = await seed();
     partages.add(s.botId);
-    const { passage } = await tacheArreteeSur(AIDE, s);
+    const aide = await tacheArreteeSur(AIDE, s);
     const autre = await seed();
     await gestes(autre.owner.id, s.botId).prendre();
     await s.moi.rendre();
     await passer();
     expect(requetes).toHaveLength(2);
-    expect(await passage()).toMatchObject(REUSSI);
+    expect(await aide.passage()).toMatchObject(REUSSI);
+    const secret = await tacheArreteeSur(DEMANDE_DE_SECRET, s);
+    await s.moi.donner("1234");
+    await passer();
+    expect(requetes).toHaveLength(4);
+    expect(await secret.passage()).toMatchObject(REUSSI);
   }, 30_000);
 
   test.each([
