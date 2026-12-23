@@ -57,7 +57,6 @@ import {
   channelMemberships,
   channels,
   channelThreads,
-  groupBotThreads,
   responsibilities,
   routineRuns,
   routineSweeps,
@@ -600,9 +599,9 @@ export function createRoutineStore(database: Database): RoutineStore {
     const candidates = await conversationsWith(ownerUserId, agentId, handle);
     const only = candidates[0];
     /*
-     * Escouade (#1861) : on ne sait pas d'où vient la demande (un collègue IA appelé par un autre a son
-     * propre fil). S'ils sont ensemble dans un groupe, elle a pu y être faite : la seule conversation
-     * qu'ils ont par ailleurs n'est pas prise sans demander, comme avant que les groupes soient écartés.
+     * Escouade (#1861) : ce fil n'est à aucune conversation directe. C'est celui d'un collègue IA dans un
+     * groupe, ou appelé par un autre. S'ils sont ensemble dans un groupe, la demande a pu y être faite : la
+     * seule conversation qu'ils ont par ailleurs n'est pas prise sans demander.
      */
     if (
       candidates.length < 2 &&
@@ -646,9 +645,6 @@ export function createRoutineStore(database: Database): RoutineStore {
    * a hint and never an authority: a thread that is somebody else's, or a channel the owner has left,
    * finds nothing and the store falls back to asking. A scratch thread (a Bot answering another Bot,
    * the direct chat) maps to no channel at all and finds nothing either.
-   *
-   * Escouade (#1861) : dans un groupe, le tour d'un collègue IA a son fil à lui (`group_bot_threads`). Il
-   * se cherche là ensuite, et ce n'est jamais une conversation directe.
    */
   async function conversationOf(
     ownerUserId: string,
@@ -687,19 +683,7 @@ export function createRoutineStore(database: Database): RoutineStore {
         ),
       )
       .limit(1);
-    if (row) return row;
-    const [groupe] = await handle
-      .select({ id: groupBotThreads.channelId })
-      .from(groupBotThreads)
-      .where(
-        and(
-          eq(groupBotThreads.threadId, threadId),
-          eq(groupBotThreads.ownerUserId, ownerUserId),
-          eq(groupBotThreads.agentId, agentId),
-        ),
-      )
-      .limit(1);
-    return groupe ? { id: groupe.id, groupe: true } : null;
+    return row ?? null;
   }
 
   /**

@@ -443,11 +443,15 @@ describe("demandé au collègue IA", () => {
     const la = await alice();
     const avant = await conversations(la.qui);
     const { appeler } = outils(la.filDuGroupe);
-    for (const [nom, args] of [
-      ["create_routine", DEMANDE],
-      ["create_goal", OBJECTIF],
+    // Le fil du groupe, et celui de la personne, où finit une exécution qui y attendait une réponse.
+    const dansLeFil = outils(la.groupe.threadId).appeler;
+    for (const [fil, nom, args] of [
+      [appeler, "create_routine", DEMANDE],
+      [appeler, "create_goal", OBJECTIF],
+      [dansLeFil, "create_routine", DEMANDE],
+      [dansLeFil, "create_goal", OBJECTIF],
     ] as const) {
-      const refus = await appeler(la, nom, args);
+      const refus = await fil(la, nom, args);
       expect(refus.isError).toBe(true);
       expect(texteDe(refus)).toContain(REFUS);
       expect(texteDe(refus)).toContain("Clôture du mois");
@@ -484,8 +488,13 @@ describe("demandé au collègue IA", () => {
     expect(texteDe(refus)).toContain(la.directe.id);
     expect(await taches.listFor(la.qui.id)).toEqual([]);
 
-    // Sans groupe entre eux, leur seule conversation reste le bon choix.
+    // Sans groupe entre eux, leur seule conversation reste le bon choix : un groupe de la personne avec
+    // d'autres collègues IA n'y change rien.
     await database.delete(channels).where(eq(channels.id, la.groupe.id));
+    await canaux.create(la.qui, [
+      await collegue(la.qui),
+      await collegue(la.qui),
+    ]);
     const faite = await outils("fil-d-un-relais").appeler(
       la,
       "create_routine",
@@ -653,6 +662,14 @@ describe("une tâche qui vise déjà un groupe", () => {
       channelId: groupe.id,
     });
 
+    // Une autre tâche change, et celle qui attend garde ce qu'on lui redonne à l'identique.
+    const autre = await tacheVisant(qui, bot, directe.id);
+    const seconde = await canaux.create(qui, [bot]);
+    await taches.update(qui.id, autre, { channelId: seconde.id });
+    await attend(autre);
+    await taches.update(qui.id, autre, { channelId: seconde.id });
+    expect((await tache(autre)).channelId).toBe(seconde.id);
+
     await database
       .update(routineRuns)
       .set({ status: "succeeded" })
@@ -696,7 +713,17 @@ describe("une tâche qui vise déjà un groupe", () => {
     await passage(arretee);
     const enPause = await tacheVisant(qui, bot, groupe.id);
     await taches.setEnabled(qui.id, enPause, false);
+    // Déjà en pause : l'arrêt n'y ajoute rien, ni au registre.
+    registre.length = 0;
+    expect(await taches.pauseForGroup(qui.id, enPause, groupe.id)).toBe(false);
+    expect(registre).toEqual([]);
     const seule = await tacheVisant(qui, bot, directe.id);
+    const supprime = await canaux.create(qui, [bot, await collegue(qui)]);
+    const perdue = await tacheVisant(qui, bot, supprime.id);
+    await database
+      .update(channels)
+      .set({ deletedAt: new Date() })
+      .where(eq(channels.id, supprime.id));
     const { body } = await page(qui)("GET", "/taches");
     const lues = new Map(
       (
@@ -711,6 +738,8 @@ describe("une tâche qui vise déjà un groupe", () => {
     expect(lues.get(arretee)).toEqual([true, true]);
     expect(lues.get(enPause)).toEqual([true, false]);
     expect(lues.get(seule)).toEqual([false, false]);
+    // Conversation indisponible : c'est ce que la page en dit déjà.
+    expect(lues.get(perdue)).toEqual([false, false]);
   });
 });
 
@@ -817,6 +846,36 @@ describe("un objectif qui vise déjà un groupe", () => {
     expect(await objectifs.list(qui.id)).toMatchObject([
       { id, groupConversation: true, needsConversation: false },
     ]);
+  });
+
+  test("un groupe quitté ou supprimé n'en est plus un : l'objectif se reprend comme avant", async () => {
+    const { qui, bot, groupe } = await alice();
+    const id = await objectifVisant(qui, bot, groupe, "paused");
+    await database
+      .update(channels)
+      .set({ deletedAt: new Date() })
+      .where(eq(channels.id, groupe.id));
+    const reprendre = () => page(qui)("POST", `/objectifs/${id}/resume`);
+    expect((await reprendre()).status).toBe(200);
+    await objectifs.transition(qui.id, id, "paused");
+    await database
+      .update(channels)
+      .set({ deletedAt: null })
+      .where(eq(channels.id, groupe.id));
+    expect((await reprendre()).status).toBe(400);
+    await database
+      .delete(channelMemberships)
+      .where(
+        and(
+          eq(channelMemberships.channelId, groupe.id),
+          eq(channelMemberships.userId, qui.id),
+        ),
+      );
+    expect((await reprendre()).status).toBe(200);
+    expect(await objectifs.list(qui.id)).toMatchObject([
+      { groupConversation: false, needsConversation: false },
+    ]);
+    await database.delete(channels).where(eq(channels.id, groupe.id));
   });
 
   test("la personne choisit où il publie : il repart et y tourne", async () => {

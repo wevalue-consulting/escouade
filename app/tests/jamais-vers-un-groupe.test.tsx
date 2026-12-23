@@ -302,7 +302,6 @@ test("un objectif qui vise un groupe le dit sur sa ligne et dans son dialogue", 
   const vue = draw(() => <BotResponsibilities agentId="budget" />, {
     objectifs: [
       objectif("o1", "Clore le mois", {
-        status: "paused",
         groupConversation: true,
         needsConversation: true,
       }),
@@ -362,6 +361,13 @@ test("« Vous attendent » montre ceux qui attendent un choix, pas ceux que la p
       tache("t1", "Point du jour", { group: true, needsConversation: true }),
       tache("t2", "Revue de presse", { enabled: false, group: true }),
       tache("t3", "Relances", {}),
+      {
+        ...tache("t4", "Veille juridique", {
+          group: true,
+          needsConversation: true,
+        }),
+        agentId: "courrier",
+      },
     ],
     objectifs: [
       objectif("o1", "Clore le mois", {
@@ -377,7 +383,12 @@ test("« Vous attendent » montre ceux qui attendent un choix, pas ceux que la p
   await vue.view.findByText("Point du jour");
   expect(vue.view.getByText("Clore le mois")).toBeTruthy();
   expect(vue.view.getByText("2 waiting")).toBeTruthy();
-  for (const absent of ["Revue de presse", "Relances", "Suivre les congés"])
+  for (const absent of [
+    "Revue de presse",
+    "Relances",
+    "Veille juridique",
+    "Suivre les congés",
+  ])
     expect(vue.view.queryByText(absent)).toBeNull();
   await choisir(vue, "Clore le mois");
 });
