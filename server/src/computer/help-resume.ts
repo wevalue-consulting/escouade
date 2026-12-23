@@ -49,6 +49,16 @@ export const AIDE_REPRISE_AU_DELAI =
 const MAIN_PERDUE =
   "Le navigateur s'est fermé pendant qu'une personne avait la main, et la page est perdue : je me suis arrêté là. Il faut prendre la main, vérifier la page et la rendre, puis me demander de recommencer.";
 
+/** Escouade (#1872) : pour une saisie seulement. Une demande d'aide ne finit jamais ainsi. */
+const SAISIE_ECHOUEE = {
+  champDisparu:
+    "Rien n'a été saisi : le champ que je demandais n'est plus dans la page. Je me suis arrêté là. Demandez-moi de recommencer.",
+  champRefuse:
+    "Rien n'a été saisi : la page n'a pas pris la valeur donnée. Je me suis arrêté là. Prenez la main pour regarder la page, ou demandez-moi de recommencer.",
+  saisieNonConfirmee:
+    "Le navigateur n'a pas confirmé la saisie que je demandais : je me suis arrêté là. Regardez la page, puis demandez-moi de continuer ou de recommencer.",
+};
+
 /** Ce que lit la personne, et tout un groupe, quand la demande se termine sans que le travail continue. */
 export const SANS_REPRISE: Record<
   "aide" | "secret",
@@ -62,6 +72,7 @@ export const SANS_REPRISE: Record<
     interrompue:
       "Le navigateur s'est fermé pendant la demande d'aide, et la page est perdue : je me suis arrêté là. Demandez-moi de recommencer.",
     mainPerdue: MAIN_PERDUE,
+    ...SAISIE_ECHOUEE,
     autre:
       "C'est une autre personne qui a rendu la main sur le navigateur : je n'ai pas continué sans la personne qui m'a confié ce travail. Demandez-moi de continuer.",
   },
@@ -73,6 +84,7 @@ export const SANS_REPRISE: Record<
     interrompue:
       "La page où je demandais une saisie n'est plus là : je me suis arrêté là. Demandez-moi de recommencer.",
     mainPerdue: MAIN_PERDUE,
+    ...SAISIE_ECHOUEE,
     autre:
       "Une autre personne a rempli le champ que je demandais dans la page : je n'ai pas continué sans la personne qui m'a confié ce travail. Demandez-moi de continuer.",
   },

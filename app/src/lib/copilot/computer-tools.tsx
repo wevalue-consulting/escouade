@@ -9,12 +9,13 @@ import {
 import { tryClient } from "@/lib/client";
 import { noteBrowsed, outputOf, readOutcome } from "@/lib/computers/activity";
 import { callComputer, type ToolOutcome } from "@/lib/computers/call";
-import { type ControlState, readControl } from "@/lib/computers/control";
+import type { ControlState } from "@/lib/computers/control";
 import {
   runBrowserRead,
   runHelpRequest,
   runNavigation,
 } from "@/lib/computers/handoff";
+import { awaitSecret, secretOutcome } from "@/lib/computers/secret-request";
 import { plural, t } from "@/lib/i18n";
 import { outcomeForPerson } from "@/lib/i18n/server-words";
 import {
@@ -39,32 +40,6 @@ import {
 export type { ToolOutcome } from "@/lib/computers/call";
 /** What every computer call returns to the model: either the result, or a reason it did not happen. */
 export { callComputer } from "@/lib/computers/call";
-
-/**
- * Secret-entry wait window. Browser takeovers use server-authoritative request state instead.
- */
-const WAIT_FOR_SECRET_MS = 10 * 60_000;
-
-/** How often the waiting handler asks whether the person has answered yet. */
-const WAIT_POLL_MS = 1_000;
-
-/** Hold the secret-entry call open until its masked prompt is answered, cancelled, or expires. */
-async function waitForSecret(
-  botId: string,
-  done: (state: ControlState) => boolean,
-  signal: AbortSignal | undefined,
-  giveUpAfterMs = WAIT_FOR_SECRET_MS,
-): Promise<"answered" | "gave up" | "cancelled"> {
-  const deadline = Date.now() + giveUpAfterMs;
-  while (Date.now() < deadline) {
-    // Stop must actually stop, including out of a wait. The SDK aborts this when a person presses it.
-    if (signal?.aborted) return "cancelled";
-    const state = await readControl(botId).catch(() => null);
-    if (state && done(state)) return "answered";
-    await new Promise((resolve) => setTimeout(resolve, WAIT_POLL_MS));
-  }
-  return "gave up";
-}
 
 /** What a computer tool's render can read back out of its own result. */
 type ComputerOutcome = {
@@ -674,21 +649,11 @@ export function ComputerTools() {
       );
       if (!asked.ok) return asked;
 
-      // Completion is `secretWanted` clearing; the value never returns to the model.
-      const outcome = await waitForSecret(
-        botId,
-        (state) => state.secretWanted === undefined,
-        signal,
+      const { secretRequest } = asked as Partial<ControlState>;
+      return secretOutcome(
+        await awaitSecret(botId, secretRequest?.id, signal),
+        input.label,
       );
-      return {
-        ok: true,
-        result:
-          outcome === "answered"
-            ? `The person has entered ${input.label} into the field. It was typed straight into the page and you were not told what it is.`
-            : outcome === "cancelled"
-              ? "The request was cancelled."
-              : `Nobody entered ${input.label}. Do not ask for it another way.`,
-      };
     },
     // Rendered by ComputerView as a masked prompt.
     render: () => null,

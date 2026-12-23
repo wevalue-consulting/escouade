@@ -18,6 +18,7 @@ import type {
   RequestHelpInput,
 } from "@openbot/shared/computer-control";
 import { t } from "@/lib/i18n";
+import { personMessage } from "@/lib/i18n/person-messages";
 
 function callControl(
   computerId: string,
@@ -113,13 +114,11 @@ export async function supplySecret(
       { method: "POST", body: { text } },
     );
     if (response.ok) return { ok: true };
-    const body = (await response.json().catch(() => null)) as {
-      error?: string;
-    } | null;
+    // Escouade (#1872) : la phrase du catalogue, ou celle d'ici ; jamais le message technique reçu.
     return {
       ok: false,
       error:
-        body?.error ??
+        personMessage(await response.json().catch(() => null)) ??
         t(
           "Impossible de saisir cela dans la page. Réessayez.",
           "Couldn't type that into the page. Try again.",

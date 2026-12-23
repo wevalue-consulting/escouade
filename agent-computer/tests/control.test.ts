@@ -230,8 +230,12 @@ describe("Escouade (#1868) : la fin d'une demande dit qui l'a donnée", () => {
     });
 
     demander();
-    control.secretClosed();
-    expect(control.get().secretRequest?.status).toBe("closed");
+    control.secretFailed("field-refused");
+    expect(control.get().secretRequest).toMatchObject({
+      status: "failed",
+      problem: "field-refused",
+    });
+    expect(control.get().secretWanted).toBeUndefined();
 
     demander();
     advance(HELP_REQUEST_TTL_MS + 1);
@@ -257,7 +261,7 @@ describe("Escouade (#1868) : la fin d'une demande dit qui l'a donnée", () => {
     const seconde = control.get().secretRequest?.id;
     expect(seconde).not.toBe(premiere);
     control.secretSupplied("alice", premiere);
-    control.secretClosed(premiere);
+    control.secretFailed("field-gone", premiere);
     expect(control.get().secretRequest).toEqual({
       id: seconde!,
       status: "waiting",

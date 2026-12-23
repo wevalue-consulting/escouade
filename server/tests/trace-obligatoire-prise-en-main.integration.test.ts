@@ -27,8 +27,9 @@
  * À travers les vraies routes des ordinateurs, la vraie passerelle, le vrai registre et le vrai
  * service des connexions, avec un ordinateur de remplacement qui note chaque appel.
  */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { personError } from "@openbot/shared/person-messages";
 import { and, eq, sql } from "drizzle-orm";
 import { Hono, type MiddlewareHandler } from "hono";
 import {
@@ -74,6 +75,9 @@ const BOT = `test909h-bot-${suffixe}`;
 const BOT_REFUSE = `test909h-bot-refuse-${suffixe}`;
 /** Celui dont l'ordinateur ne rend pas son état : la prise se fait quand même, sa ligne sans raison. */
 const BOT_MUET = `test909i-bot-muet-${suffixe}`;
+/** Escouade (#1872) : celui dont la page ne prend pas la valeur, et la raison que donne l'ordinateur. */
+const BOT_NON_SAISI = `test1872-bot-non-saisi-${suffixe}`;
+let nonSaisi: { secretNotEntered?: string } = {};
 /** La raison de la demande que la personne prend : l'ordinateur la garde, la ligne de la prise la porte. */
 const RAISON = "Le portail demande une double authentification.";
 /** La valeur tapée : elle ne doit apparaître nulle part au registre. */
@@ -221,6 +225,12 @@ const ordinateur = (async (url: string, init?: RequestInit) => {
         request: { id: corps.requestId, status: "completed" },
       });
     case "/human/secret":
+      if (bot === BOT_NON_SAISI)
+        return Response.json(
+          // Quoi que l'ordinateur écrive, et même s'il répétait ce qu'il a reçu.
+          { error: `Message libre ${corps.text}`, ...nonSaisi },
+          { status: 502 },
+        );
       if (bot === BOT_REFUSE)
         return Response.json(
           { error: "Nothing is waiting for a secret." },
@@ -576,6 +586,56 @@ describe("changements : la ligne d'abord, sur une transaction validée après l'
       ),
     ).toEqual([]);
   });
+
+  test.each([
+    ["field-gone", "computer.secret_field_gone"],
+    ["field-refused", "computer.secret_field_refused"],
+    ["not-waiting", "computer.secret_not_waiting"],
+    ["unknown", "computer.secret_not_confirmed"],
+    ["une raison d'une autre version", "computer.secret_not_confirmed"],
+    [undefined, "computer.secret_not_confirmed"],
+  ] as const)(
+    "la page ne prend pas le secret (%s) : une phrase d'ici, et la valeur nulle part (#1872)",
+    async (raison, code) => {
+      nonSaisi = raison ? { secretNotEntered: raison } : {};
+      const temoin = `Temoin-${crypto.randomUUID()}`;
+      const consoles = (["log", "info", "warn", "error", "debug"] as const).map(
+        (nom) => spyOn(console, nom),
+      );
+      let texte: string;
+      let ecrit: string;
+      try {
+        const reponse = await ordinateursDe(TEMOIN)(
+          `/${BOT_NON_SAISI}/human/secret`,
+          { text: temoin },
+        );
+        expect(reponse.status).toBe(409);
+        texte = await reponse.text();
+      } finally {
+        ecrit = JSON.stringify(consoles.map(({ mock }) => mock.calls));
+        for (const espion of consoles) espion.mockRestore();
+      }
+      // Rien d'autre que le catalogue : ni « périmé », ni un mot de l'ordinateur.
+      expect(JSON.parse(texte)).toEqual(personError(code));
+      expect(`${texte}${ecrit}`).not.toContain(temoin);
+      expect(
+        (await lignes(TEMOIN, "computer.secret_supplied")).filter(
+          (ligne) => ligne.targetId === BOT_NON_SAISI,
+        ),
+      ).toEqual([]);
+      const tables = await database.execute<{ nom: string }>(
+        sql`select table_name as nom from information_schema.tables
+            where table_schema = 'public' and table_type = 'BASE TABLE'`,
+      );
+      expect(tables.length).toBeGreaterThan(50);
+      for (const { nom } of tables) {
+        const [trouvee] = await database.execute(
+          sql`select 1 from ${sql.identifier(nom)} t where position(${temoin} in t::text) > 0 limit 1`,
+        );
+        expect(trouvee, nom).toBeUndefined();
+      }
+    },
+  );
 
   test("sur un registre sans base, prendre la main écrit sa ligne avant l'appel, et un refus n'appelle pas l'ordinateur", async () => {
     const avant = appelsDe(BOT, "/control/take").length;
