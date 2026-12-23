@@ -482,8 +482,12 @@ describe("un aperçu déjà enregistré se relit par la même règle", () => {
     // Le refus qui nomme les conversations possibles ne propose jamais un groupe (#1861).
     const seule = await store.create(alice, [bot]);
     conversations.push(seule.id);
+    // Demandé depuis la sienne : dans le groupe, que Bob lit, il n'en nommerait aucune.
     const refus = await routines
-      .conversationFor(alice.id, bot, {})
+      .conversationFor(alice.id, bot, {
+        channelId: id,
+        threadId: seule.threadId,
+      })
       .then(String, (error: unknown) => String(error));
     expect(refus).toContain(seule.id);
     expect(refus).not.toContain(id);
