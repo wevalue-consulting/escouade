@@ -245,15 +245,16 @@ export function createRepriseTick(
       sql`${responsibilityRuns.waiting}->>${champ} = ${id}`,
     );
   /**
-   * Rien ne reprendra : ce qui attendait la demande est clos, au lieu d'attendre sans fin. Vrai
-   * quand une ligne de groupe attendait encore, et porte maintenant `ligneDeGroupe`.
+   * Rien ne reprendra : ce qui attendait la demande est clos, au lieu d'attendre sans fin. Rend ce
+   * que dit maintenant la ligne de groupe qui attendait encore : `ligneDeGroupe`, après une action
+   * déjà faite (#1873). Faux quand aucune n'attendait.
    */
   const clore = async (
     id: string,
     status: "failed" | "skipped",
     raison: string,
     ligneDeGroupe: string,
-  ): Promise<boolean> => {
+  ): Promise<string | false> => {
     await finirLePassage(id, status, raison);
     await database
       .update(responsibilityRuns)
@@ -265,7 +266,9 @@ export function createRepriseTick(
         finishedAt: sql`now()`,
       })
       .where(objectifEnAttente(id));
-    return deps.groupConversations.closeWaiting(id, ligneDeGroupe);
+    return deps.groupConversations.closeWaiting(id, ligneDeGroupe, {
+      raison: true,
+    });
   };
 
   /**
@@ -307,7 +310,7 @@ export function createRepriseTick(
     { demande, snapshot, lieu, messageId }: Reprise,
     suffixe: "deadline" | "failed",
     text: string,
-    ligneClose: boolean,
+    ligneClose: string | false,
   ) => {
     if (!lieu) return;
     const { ownerUserId, botId: agentId } = demande;
@@ -322,7 +325,7 @@ export function createRepriseTick(
     await deps.channelStore.recordActivity(
       await deps.actorFor(ownerUserId),
       lieu.channelId,
-      { text, agentId, at: new Date() },
+      { text: ligneClose || text, agentId, at: new Date() },
       { id, ...(ligneClose ? { partage: true as const } : {}) },
     );
     await deps.notify(
