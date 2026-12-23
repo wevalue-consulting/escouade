@@ -3396,12 +3396,16 @@ coupée, et la personne l'apprend.
 **Dans un groupe, tous les essais échoués** (#1873). Tant qu'un essai reste, la ligne du groupe attend, et
 dit si l'action est faite. Une réponse déjà écrite est gardée dans cette ligne, sans être montrée : si
 seul le contrôle de partage est tombé en panne, l'essai suivant ne refait que lui, sans rappeler le
-modèle. Quand le dernier essai échoue, la reprise est finie tout de suite, sans attendre la fin de son
-bail : la ligne et l'aperçu disent ce qui est fait et ce qui manque. Le journal écrit
-`approval-resume-exhausted`, et la cause est dans la ligne de la file (`last_error`). « Faite » n'est
-écrit que si l'application l'a confirmé : une erreur rendue par le connecteur, un envoi partiel ou une
-écriture Grist non vérifiée ne le sont pas. Avant, la première panne fermait la ligne sur la cause, et la
-réponse de l'essai suivant n'était jamais montrée.
+modèle. Quand le dernier essai échoue, la ligne est close, puis la reprise est finie, sans attendre la fin
+de son bail : la ligne et l'aperçu disent ce qui est fait et ce qui manque. Le journal écrit
+`approval-resume-exhausted`, et la cause est dans la ligne de la file (`last_error`). Si la base ne répond
+pas à ce moment-là, ou si la conversation est occupée à chaque essai, cela se fait à la fin du bail.
+
+« Faite » n'est écrit que si l'outil l'a confirmé. Ne le sont pas : une erreur rendue par le connecteur, un
+envoi partiel, une écriture Grist non vérifiée, une commande de l'ordinateur en échec ou arrêtée à son
+délai, un ordinateur qui démarre encore. Quand la ligne attend ensuite une connexion ou une aide qui ne
+vient pas, elle dit ce qui est fait, puis pourquoi rien ne suit. Avant, la première panne fermait la ligne
+sur la cause, et la réponse de l'essai suivant n'était jamais montrée.
 
 Avant, une reprise coupée était refaite à l'essai suivant, même après que le tour avait pu agir ;
 coupée à son cinquième essai, puis de nouveau au sixième, ou laissée prise par une erreur, elle

@@ -1558,6 +1558,27 @@ describe("une connexion demandée dans un groupe", () => {
     });
   }, 30_000);
 
+  test("après une action faite, la ligne et l'aperçu le disent, et gardent la raison (#1873)", async () => {
+    const { s, id, channelId, ligne } = await groupeQuiAttend();
+    const { id: ligneId, details } = await ligne();
+    await database
+      .update(groupMessages)
+      .set({ details: { ...details, faites: ["une-demande"] } })
+      .where(eq(groupMessages.id, ligneId));
+    await seConnecter(s, id);
+    await toutReprendre(
+      serveur("delai-faite", {
+        runTurn: (async () => {
+          throw new TurnStoppedError("délai", "deadline");
+        }) as unknown as LanceurDesReprises,
+      }).passer,
+    );
+    const dit = `L'action validée a été faite. ${REPRISE_AU_DELAI}`;
+    expect(await ligne()).toMatchObject({ status: "failed", text: dit });
+    expect((await conversation(channelId))?.lastMessage).toBe(dit);
+    expect(avis).toEqual([REPRISE_AU_DELAI]);
+  }, 30_000);
+
   test("un échec : la ligne est close, la personne est prévenue, l'aperçu du groupe reste neutre", async () => {
     const { s, autre, id, channelId, ligne } = await groupeQuiAttend();
     await database

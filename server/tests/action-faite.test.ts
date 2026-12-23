@@ -3,6 +3,12 @@
 import { expect, test } from "bun:test";
 import { actionFaite } from "../src/approvals/resume-sweep";
 import type { ApprovalResult } from "../src/approvals/types";
+import { botSeat } from "../src/computer/computer-key";
+import {
+  ComputerStillStartingError,
+  createComputerGateway,
+} from "../src/computer/gateway";
+import { createHeadlessComputerTools } from "../src/computer/headless-tools";
 import { vendorAnswer } from "../src/plugins/tools";
 import { PRIVATE_SHARE_EFFECT } from "../src/proactive/private-share";
 
@@ -46,7 +52,7 @@ test.each<[string, ApprovalResult | null, boolean]>([
   ["aucun résultat enregistré", null, false],
 ])("%s", (_nom, result, faite) => {
   const consumedAt = new Date();
-  const action = { effect: "write" };
+  const action = { effect: "write", toolRef: "messagerie/send_mail" };
   expect(actionFaite({ consumedAt, result, action })).toBe(faite);
   // Jamais partie, ou l'accord de partager une réponse : pas une action faite.
   expect(actionFaite({ consumedAt: null, result, action })).toBe(false);
@@ -54,7 +60,65 @@ test.each<[string, ApprovalResult | null, boolean]>([
     actionFaite({
       consumedAt,
       result,
-      action: { effect: PRIVATE_SHARE_EFFECT },
+      action: { ...action, effect: PRIVATE_SHARE_EFFECT },
     }),
   ).toBe(false);
+});
+
+const parLOrdinateur = (content: string) =>
+  actionFaite({
+    consumedAt: new Date(),
+    result: { content },
+    action: { effect: "write", toolRef: "computer_run_command" },
+  });
+
+test.each<[string, unknown, boolean]>([
+  ["une page ouverte", { ok: true, title: "Accueil" }, true],
+  ["une commande réussie", { ok: true, exitCode: 0, timedOut: false }, true],
+  ["une commande en échec", { ok: true, exitCode: 1, timedOut: false }, false],
+  [
+    "une commande arrêtée au délai",
+    { ok: true, exitCode: 0, timedOut: true },
+    false,
+  ],
+  ["une personne a la main", { ok: false, notPerformed: true }, false],
+  ["un résultat vide", null, false],
+])("l'ordinateur : %s", (_nom, rendu, faite) => {
+  expect(parLOrdinateur(JSON.stringify(rendu))).toBe(faite);
+});
+
+test("l'ordinateur : un résultat illisible n'est pas une action faite", () => {
+  expect(parLOrdinateur("ok: true")).toBe(false);
+});
+
+test("l'ordinateur démarre encore : ce que rend son outil n'est pas une action faite", async () => {
+  const outils = createHeadlessComputerTools({
+    gateway: createComputerGateway({
+      provider: {
+        name: "test",
+        isolation: "per-person",
+        locate: async () => {
+          throw new ComputerStillStartingError();
+        },
+        status: async ({ botId }) => ({ botId, state: "starting" }),
+        list: async () => [],
+        stop: async () => ({ wasRunning: false }),
+        reset: async () => ({ cleared: false }),
+      },
+      auditStore: { insert: async () => {} },
+      policy: () => ({ mode: "enforce", allow: ["true"], deny: [] }),
+    }),
+    seat: botSeat("bot"),
+    actor: { id: "owner", userId: "owner" },
+  });
+  const commande = outils.find(
+    ({ definition }) => definition.name === "computer_run_command",
+  );
+  if (!commande) throw new Error("L'outil manque.");
+  const rendu = await commande.execute(
+    { command: "ls" },
+    { toolCallId: "appel", signal: new AbortController().signal },
+  );
+  expect(rendu).toMatchObject({ notPerformed: true });
+  expect(parLOrdinateur(JSON.stringify(rendu))).toBe(false);
 });

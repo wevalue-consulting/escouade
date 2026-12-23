@@ -109,13 +109,13 @@ export function groupQueryOptions(channelId: string) {
         );
       return (await response.json()) as GroupConversation;
     },
+    // Escouade (#1873) : une ligne en attente apprend du serveur que l'action est faite. Elle est relue
+    // au rythme de la boîte des validations, que ce groupe relit déjà.
     refetchInterval: (query) =>
       groupWorking(query.state.data?.messages ?? []) ||
       awaitingFirstReply(query.state.data)
         ? 1_500
-        : // Escouade (#1873) : une ligne en attente apprend du serveur que l'action est faite. Au rythme
-          // de la boîte des validations, que ce groupe relit déjà.
-          (query.state.data?.messages ?? []).some(
+        : (query.state.data?.messages ?? []).some(
               ({ status }) => status === "waiting",
             )
           ? 10_000

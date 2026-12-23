@@ -1593,14 +1593,21 @@ export function createGroupConversations(deps: {
      * par un redémarrage, et n'est jamais refaite (`approvals/resume-sweep.ts`). La ligne du groupe
      * qui l'attendait est close avec ce que dit le collègue IA, au lieu de rester « en attente » pour
      * toujours. Rien quand cette validation n'est pas celle d'un tour de groupe.
+     *
+     * Escouade (#1873) : rend ce que dit la ligne. Une action faite y remplace la phrase de la coupure,
+     * qui la dirait « peut-être » faite. `raison` : le texte dit pourquoi rien ne suivra (une demande
+     * expirée), et la ligne le garde après ce qui est fait.
      */
     async closeWaiting(
       approvalId: string,
       text: string,
+      { raison = false }: { raison?: boolean } = {},
     ): Promise<string | false> {
       const row = await deps.store.waitingFor(approvalId);
       if (!row?.agentId) return false;
-      const dit = sansReponse(row.details, text);
+      const dit = raison
+        ? apresCeQuiEstFait(row.details, text)
+        : sansReponse(row.details, text);
       await deps.store.finish(row.id, dit, "failed");
       return dit;
     },
