@@ -14,6 +14,10 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment, useId, useState } from "react";
 import { Streamdown } from "streamdown";
+import {
+  ChooseConversationButton,
+  GROUP_NOTICE,
+} from "@/components/routines/choose-conversation";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -52,10 +56,6 @@ import {
   triggersQueryOptions,
   updateResponsibilityMutationOptions,
 } from "@/lib/responsibilities";
-import {
-  ChooseConversationButton,
-  GROUP_NOTICE,
-} from "@/components/routines/choose-conversation";
 import { queryClient } from "@/query-client";
 import { KIND_LABEL, Triggers } from "./triggers";
 
@@ -222,11 +222,9 @@ export function ResponsibilityDialog({
                     <Switch
                       aria-label={t("Actif", "Active")}
                       checked={goal.status === "active"}
-                      // Escouade (#1861) : il ne repart pas vers un groupe. Le bouton du haut le relance.
-                      disabled={
-                        action.isPending ||
-                        (goal.groupConversation && goal.status === "paused")
-                      }
+                      // Escouade (#1861) : vers un groupe, le serveur ne l'accepte que pour finir une
+                      // exécution commencée. Sinon son refus s'affiche en bas.
+                      disabled={action.isPending}
                       onCheckedChange={(active) =>
                         action.mutate({
                           id: goal.id,

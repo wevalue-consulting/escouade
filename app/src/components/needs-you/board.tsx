@@ -39,9 +39,9 @@ export function useNeedsYouBoardSettled(agentId?: string): boolean {
  * Everything waiting on the person, in two halves, each grouped under the Bot it came from.
  *
  * WAITING ON YOU is what a Bot is stopped on: a question, an action to allow or deny, a task to
- * review or answer, a routine or a goal that posts into a group (Escouade, #1861). Each is decided on its row. FROM CHECK-INS is what a Bot found on its own, which
- * the person may act on or not; it is quieter, and the Bots badge does not count it
- * (`waitingOnYou`).
+ * review or answer, a routine or a goal that posts into a group (Escouade, #1861). Each is decided on
+ * its row. FROM CHECK-INS is what a Bot found on its own, which the person may act on or not; it is
+ * quieter, and the Bots badge does not count it (`waitingOnYou`).
  *
  * BOT FIRST. A row used to name its Bot in the faintest line at its foot, and with two Bots nobody
  * could tell who was asking. Each group now opens with the Bot's orb and name, and for finds, what

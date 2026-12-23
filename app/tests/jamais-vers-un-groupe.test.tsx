@@ -124,7 +124,7 @@ function draw(
       });
       if (path === "/api/channels")
         return Response.json({ channel: { id: "neuve" } }, { status: 201 });
-      if (path.endsWith("/conversation") && refus)
+      if (/\/(conversation|resume)$/.test(path) && refus)
         return Response.json({ error: refus }, { status: 409 });
       return Response.json({});
     }
@@ -315,11 +315,6 @@ test("un objectif qui vise un groupe le dit sur sa ligne et dans son dialogue", 
   );
   await vue.view.findByText(/This goal posts into a group/);
   expect(vue.view.queryByText("Run now")).toBeNull();
-  expect(
-    vue.view
-      .getByRole("switch", { name: "Active" })
-      .getAttribute("aria-disabled"),
-  ).toBe("true");
 
   const dialogue = await choisir(vue, "Clore le mois");
   await vue.user.click(dialogue.getByRole("combobox", { name: "Posts in" }));
@@ -338,6 +333,27 @@ test("un objectif qui vise un groupe le dit sur sa ligne et dans son dialogue", 
       },
     ]),
   );
+});
+
+test("en pause, un objectif qui vise un groupe garde son interrupteur, et dit le refus du serveur", async () => {
+  const refus = "A group doesn't show these replies.";
+  const vue = draw(() => <BotResponsibilities agentId="budget" />, {
+    objectifs: [
+      objectif("o1", "Clore le mois", {
+        status: "paused",
+        groupConversation: true,
+      }),
+    ],
+    refus,
+  });
+  await vue.user.click(
+    await vue.view.findByRole("button", { name: /Posts into a group/ }),
+  );
+  await vue.user.click(await vue.view.findByRole("switch", { name: "Active" }));
+  await vue.view.findByText(refus);
+  expect(ecrits.map(({ path }) => path)).toEqual([
+    "/api/responsibilities/o1/resume",
+  ]);
 });
 
 test("« Vous attendent » montre ceux qui attendent un choix, pas ceux que la personne a mis en pause", async () => {
