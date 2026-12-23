@@ -4,7 +4,7 @@ import { and, desc, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import { DECISION_KIND } from "../approvals/decision-waits";
 import { PERSON_RESPONSE_ATTEMPTS } from "../approvals/questions";
 import { apercuLu } from "../channels/apercu";
-import { HELP_RESUME_KIND } from "../computer/help-queue";
+import { demandeAttendue, HELP_RESUME_KIND } from "../computer/help-queue";
 import type { Database } from "../db/client";
 import {
   approvalRequests,
@@ -553,7 +553,8 @@ export async function readTaskStates(
             ),
           ),
         // Escouade (#1868) : la personne a répondu dans le navigateur. Tant qu'elle ne l'a pas fait,
-        // la demande est en veille, sous un autre genre : la tâche attend, elle ne travaille pas.
+        // la demande est en veille, sous un autre genre : la tâche attend, elle ne travaille pas. Une
+        // reprise que rien n'attend ne lancera aucun tour : ce n'est pas du travail non plus.
         database
           .select({ threadId: payload("threadId") })
           .from(workItems)
@@ -563,6 +564,7 @@ export async function readTaskStates(
               isNull(workItems.finishedAt),
               sql`${payload("ownerUserId")} = ${owner}`,
               inThreads(payload("threadId")),
+              demandeAttendue(),
               sql`(${workItems.attempts} < ${REPRISE_ATTEMPTS} or ${workItems.leaseUntil} > now())`,
             ),
           ),

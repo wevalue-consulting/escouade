@@ -484,7 +484,11 @@ export function createRepriseTick(
       await finir(item, raisons.demandePartie);
       return;
     }
-    const ecartee = item.cutOff ? null : await deps.ecart(demande.ownerUserId);
+    // Une reprise coupée le lit elle-même, après avoir fini (`coupee`). Sans tour, elle se refait.
+    const ecartee =
+      item.cutOff && !demande.sansTour
+        ? null
+        : await deps.ecart(demande.ownerUserId);
     if (ecartee) {
       const raison = raisons.ecart(ecartee);
       await clore(demande.id, "skipped", raison, textes.nonReprise);
@@ -510,12 +514,29 @@ export function createRepriseTick(
       lieu: lieu === "partie" ? null : lieu,
       messageId: `${genre.nom}-result:${demande.id}:${snapshot.toolCallId}`,
     };
-    // Aucun tour ne part : une clôture coupée se refait sans rien rejouer, et l'avis a son identifiant.
+    /*
+     * Aucun tour ne part. La phrase est dite avant la clôture : la demande ne se retrouve que par ce
+     * qui l'attend, donc une écriture manquée après elle ne se referait plus. Refaite, la phrase garde
+     * son identifiant. Dans un groupe, la ligne close la porte.
+     */
     if (demande.sansTour) {
       const { status, texte } = demande.sansTour;
+      const enGroupe = reprise.lieu?.enGroupe === true;
+      if (!enGroupe)
+        try {
+          await dire(reprise, "failed", texte, false);
+        } catch (error) {
+          journal("failed", demande.id)(error);
+          // Une reprise coupée reste prise : rendue, elle ne reviendrait plus. Elle est close ici.
+          if (
+            !item.cutOff &&
+            (await attendreEncore(item, reasonWithoutStatement(error)))
+          )
+            return;
+        }
       const ligneClose = await clore(demande.id, status, texte, texte);
-      await dire(reprise, "failed", texte, ligneClose);
       await finir(item, texte);
+      if (enGroupe) await dire(reprise, "failed", texte, ligneClose);
       return;
     }
     try {

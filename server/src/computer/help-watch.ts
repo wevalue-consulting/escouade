@@ -21,14 +21,17 @@ import { type ComputerGateway, HandoffRequestError } from "./gateway";
 import { HELP_RESUME_KIND, HELP_WATCH_KIND } from "./help-queue";
 
 /**
- * Comment la demande s'est terminée. Seule `rendue` relance le tour. `autre` : la main a été rendue, ou
- * le secret donné, par une autre personne que celle du travail, qui n'agit pas en son nom.
+ * Comment la demande s'est terminée. Seule `rendue` relance le tour. `mainPerdue` : l'ordinateur s'est
+ * arrêté pendant qu'une personne avait la main, et refuse tout tant que personne ne l'a reprise puis
+ * rendue. `autre` : la main a été rendue, ou le secret donné, par une autre personne que celle du
+ * travail, qui n'agit pas en son nom.
  */
 export const FINS = [
   "rendue",
   "annulee",
   "expiree",
   "interrompue",
+  "mainPerdue",
   "autre",
 ] as const;
 export type Fin = (typeof FINS)[number];
@@ -39,6 +42,8 @@ const veilleSchema = z.object({
   requestId: z.string().min(1),
   demande: z.enum(["aide", "secret"]),
   depuis: z.number(),
+  /** La première des lectures manquées de suite. */
+  injoignableDepuis: z.number().nullish(),
   threadId: z.string().optional(),
 });
 type Veille = z.infer<typeof veilleSchema>;
@@ -90,7 +95,10 @@ export function createHelpWatchTick(deps: {
         return { suite: secret.requestId };
       return { fin: secret.status === "expired" ? "expiree" : "interrompue" };
     }
-    const { request } = await gateway.control(seat, requestId);
+    const { request, recoveryRequired } = await gateway.control(
+      seat,
+      requestId,
+    );
     switch (request?.status) {
       case "waiting":
       case "taken":
@@ -102,7 +110,7 @@ export function createHelpWatchTick(deps: {
       case "expired":
         return { fin: "expiree" };
       default:
-        return { fin: "interrompue" };
+        return { fin: recoveryRequired ? "mainPerdue" : "interrompue" };
     }
   };
 
@@ -142,7 +150,11 @@ export function createHelpWatchTick(deps: {
         )
         .returning({ key: workItems.key });
       if (!finie) return;
-      const { depuis: _depuis, ...demande } = veille;
+      const {
+        depuis: _depuis,
+        injoignableDepuis: _injoignable,
+        ...demande
+      } = veille;
       await transaction
         .insert(workItems)
         .values({
@@ -157,10 +169,14 @@ export function createHelpWatchTick(deps: {
     const veille = veilleSchema.parse(item.payload);
     const constat = await constater(item, veille);
     if ("fin" in constat) return passerLaMain(item, veille, constat.fin);
+    // Compté depuis la première lecture manquée : une main tenue longtemps n'use pas ce délai.
+    const injoignableDepuis =
+      "encore" in constat && constat.encore === "injoignable"
+        ? (veille.injoignableDepuis ?? Date.now())
+        : null;
     if (
-      "encore" in constat &&
-      constat.encore === "injoignable" &&
-      Date.now() - veille.depuis > INJOIGNABLE_MAX_MS
+      injoignableDepuis !== null &&
+      Date.now() - injoignableDepuis > INJOIGNABLE_MAX_MS
     )
       return passerLaMain(item, veille, "interrompue");
     await queue.release({
@@ -169,9 +185,12 @@ export function createHelpWatchTick(deps: {
       owner: deps.owner,
       delayMs: attenteAvantRelire(veille.depuis),
       uncounted: true,
-      ...("suite" in constat
-        ? { payload: { demande: "aide", requestId: constat.suite } }
-        : {}),
+      payload: {
+        injoignableDepuis,
+        ...("suite" in constat
+          ? { demande: "aide", requestId: constat.suite }
+          : {}),
+      },
     });
   };
 

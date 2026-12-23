@@ -61,6 +61,8 @@ beforeAll(async () => {
       PORT: String(port),
       PROFILES_DIR: join(root, "profiles"),
       WORKSPACE_DIR: join(root, "workspace"),
+      // Aucun serveur ne lui envoie de politique réseau : sans ça, il n'ouvre pas la page de l'essai.
+      EGRESS_POLICY_REQUIRED: "0",
     },
     stdout: "ignore",
     stderr: "inherit",
@@ -144,5 +146,84 @@ describe.skipIf(!asked)(
         (await post("/control/cancel", { requestId: next.request!.id })).status,
       ).toBe(200);
     });
+
+    // Escouade (#1868) : le serveur ne relance un tour que pour la personne qui a répondu.
+    test("la fin d'une demande dit qui l'a donnée, à travers les vraies routes", async () => {
+      const demander = async (toolCallId: string) => {
+        const { request }: ComputerControlState = await (
+          await post("/control/request", { reason: "Une étape", toolCallId })
+        ).json();
+        return request!.id;
+      };
+      const rendue = await demander("rendue");
+      await post("/control/take", { requestId: rendue, by: "alice" });
+      await post("/control/release", { requestId: rendue, by: "bruno" });
+      expect((await control(rendue)).request).toMatchObject({
+        status: "completed",
+        finishedBy: "bruno",
+      });
+      const annulee = await demander("annulee");
+      await post("/control/cancel", { requestId: annulee, by: "alice" });
+      expect((await control(annulee)).request).toMatchObject({
+        status: "cancelled",
+        finishedBy: "alice",
+      });
+    });
+
+    test("un secret donné, ou un champ disparu, à travers les vraies routes", async () => {
+      const site = Bun.serve({
+        port: 0,
+        hostname: "127.0.0.1",
+        fetch: () =>
+          new Response(
+            "<!doctype html><title>Code</title><label>Code <input name=code></label>",
+            {
+              headers: { "content-type": "text/html" },
+            },
+          ),
+      });
+      try {
+        const ouverte = await post("/navigate", { url: String(site.url) });
+        expect(ouverte.status).toBe(200);
+        type Vue = {
+          snapshotId: number;
+          elements: { ref: string; role?: string }[];
+        };
+        let vue: Vue = { snapshotId: 0, elements: [] };
+        await until(async () => {
+          vue = await (await post("/snapshot", {})).json();
+          return vue.elements.length > 0;
+        });
+        const ref = vue.elements.find(({ role }) => role === "textbox")?.ref;
+        if (!ref) throw new Error(JSON.stringify(vue).slice(0, 800));
+        const demander = async (champ: string) => {
+          await post("/control/secret", {
+            label: "le code",
+            ref: champ,
+            snapshotId: vue.snapshotId,
+          });
+          return (await control()).secretRequest;
+        };
+        const attendu = await demander(ref);
+        expect(attendu?.status).toBe("waiting");
+        const donne = await post("/human/secret", {
+          text: "valeur-temoin",
+          by: "alice",
+        });
+        expect(donne.status).toBe(200);
+        expect(await donne.text()).not.toContain("valeur-temoin");
+        expect((await control()).secretRequest).toEqual({
+          id: attendu!.id,
+          status: "supplied",
+          by: "alice",
+        });
+        await demander("e999");
+        const perdu = await post("/human/secret", { text: "x", by: "alice" });
+        expect(perdu.ok).toBe(false);
+        expect((await control()).secretRequest?.status).toBe("closed");
+      } finally {
+        await site.stop(true);
+      }
+    }, 30_000);
   },
 );

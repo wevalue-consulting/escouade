@@ -662,6 +662,14 @@ const file = async (kind: string, id: string) =>
       .from(workItems)
       .where(and(eq(workItems.kind, kind), eq(workItems.key, id)))
   )[0];
+/** Écrit dans la veille, comme si le temps avait passé. */
+const noter = (id: string, champs: Record<string, unknown>) =>
+  database
+    .update(workItems)
+    .set({
+      payload: sql`${workItems.payload} || ${JSON.stringify(champs)}::text::jsonb`,
+    })
+    .where(eq(workItems.key, id));
 /** Ce que la conversation montre du collègue IA, dans l'ordre. */
 const dits = async (s: Tour) =>
   (
@@ -902,6 +910,16 @@ describe("la demande se termine sans que le travail continue", () => {
       texte: SANS_REPRISE.aide.interrompue,
     },
     {
+      cause: "l'ordinateur redémarre pendant que la personne a la main",
+      pas: AIDE,
+      finir: async (s: Tour) => {
+        await s.moi.prendre();
+        redemarrer(s.botId);
+      },
+      status: "failed",
+      texte: SANS_REPRISE.aide.mainPerdue,
+    },
+    {
       cause: "l'ordinateur est arrêté",
       pas: AIDE,
       finir: eteindre,
@@ -963,6 +981,23 @@ describe("la demande se termine sans que le travail continue", () => {
     30_000,
   );
 
+  test("l'avis manque une écriture : il est redit, puis le passage est clos", async () => {
+    const { s, passage } = await tacheArreteeSur(AIDE);
+    await s.moi.annuler();
+    let essais = 0;
+    await serveur("avis", {
+      notify: async (_scope, { text }) => {
+        essais += 1;
+        if (essais === 1) throw new Error("la base coupe");
+        avis.push(text);
+      },
+    }).passer();
+    expect(essais).toBe(2);
+    expect(avis).toEqual([SANS_REPRISE.aide.annulee]);
+    expect(await dits(s)).toEqual([SANS_REPRISE.aide.annulee]);
+    expect(await passage()).toMatchObject({ status: "skipped", waiting: null });
+  }, 30_000);
+
   test("un ordinateur arrêté n'est pas réveillé, un ordinateur muet est attendu un jour au plus", async () => {
     const { s, id, passage } = await tacheArreteeSur(AIDE);
     posteDe(s.botId).etat = "unreachable";
@@ -974,12 +1009,21 @@ describe("la demande se termine sans que le travail continue", () => {
       finishedAt: null,
       claimedBy: null,
     });
-    await database
-      .update(workItems)
-      .set({
-        payload: sql`${workItems.payload} || ${JSON.stringify({ depuis: Date.now() - INJOIGNABLE_MAX_MS - 1_000 })}::text::jsonb`,
-      })
-      .where(eq(workItems.key, id));
+    const ilYAUnJour = Date.now() - INJOIGNABLE_MAX_MS - 1_000;
+    // La demande est vieille d'un jour (une main tenue longtemps) : une lecture manquée ne la perd pas.
+    await noter(id, { depuis: ilYAUnJour, injoignableDepuis: null });
+    await passer();
+    expect(await passage()).toMatchObject({ status: "waiting" });
+    // Une lecture réussie efface les lectures manquées d'avant.
+    await noter(id, { injoignableDepuis: ilYAUnJour });
+    posteDe(s.botId).etat = "ready";
+    await passer();
+    expect((await file(HELP_WATCH_KIND, id))?.payload).toMatchObject({
+      injoignableDepuis: null,
+    });
+    reveils = 0;
+    posteDe(s.botId).etat = "unreachable";
+    await noter(id, { injoignableDepuis: ilYAUnJour });
     await passer();
     expect(reveils).toBe(0);
     expect(await passage()).toMatchObject({
@@ -1135,6 +1179,24 @@ describe("les redémarrages, les départs et les échecs", () => {
     expect(await passage()).toMatchObject({ status: "skipped", waiting: null });
   }, 30_000);
 
+  test("écartée pendant qu'une clôture était coupée : rien ne lui est dit", async () => {
+    const { s, id, passage } = await tacheArreteeSur(AIDE);
+    await s.moi.annuler();
+    await serveur("a").voir();
+    await database
+      .update(workItems)
+      .set({
+        attempts: 1,
+        claimedBy: "serveur-arrete",
+        leaseUntil: new Date(0),
+      })
+      .where(and(eq(workItems.kind, HELP_RESUME_KIND), eq(workItems.key, id)));
+    await serveur("ecartee", { ecart: async () => "person_removed" }).passer();
+    expect(avis).toEqual([]);
+    expect(await dits(s)).toEqual([]);
+    expect(await passage()).toMatchObject({ status: "skipped", waiting: null });
+  }, 30_000);
+
   test("la conversation est supprimée : aucun tour, et rien n'attend plus", async () => {
     const { s, passage } = await tacheArreteeSur(AIDE);
     await channelStore.softDelete(s.owner, s.own.id);
@@ -1196,7 +1258,9 @@ describe("les redémarrages, les départs et les échecs", () => {
   );
 
   test("une tâche attend tant que la personne n'a pas répondu, et travaille dès qu'elle l'a fait", async () => {
-    const { s } = await tacheArreteeSur(AIDE);
+    const s = await seed();
+    // Une tâche confiée ne garde pas son attente : rien ne reprendra, rien ne travaille.
+    await arreterSur(s, AIDE);
     const auTravail = async () =>
       (
         await readTaskStates(
@@ -1213,6 +1277,10 @@ describe("les redémarrages, les départs et les échecs", () => {
           new Date(),
         )
       ).get("tache")?.working;
+    await s.moi.aider();
+    await serveur("a").voir();
+    expect(await auTravail()).toBe(false);
+    await tacheArreteeSur(AIDE, s);
     await serveur("a").voir();
     expect(await auTravail()).toBe(false);
     await s.moi.aider();

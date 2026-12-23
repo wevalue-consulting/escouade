@@ -11,9 +11,12 @@
  * Elles ne portent que des identifiants : ni le motif, ni la page, ni le secret, ni la conversation.
  * La suite du tour est sur ce qui l'attend : le passage, l'objectif ou la ligne de groupe.
  */
+import { type SQL, sql } from "drizzle-orm";
 import { currentApprovalContext } from "../approvals/types";
 import type { Database } from "../db/client";
-import { workItems } from "../db/schema";
+import { routineRuns, workItems } from "../db/schema";
+import { groupMessages } from "../db/schema/group";
+import { responsibilityRuns } from "../db/schema/responsibilities";
 
 export const HELP_WATCH_KIND = "computer-help.watch";
 export const HELP_RESUME_KIND = "computer-help.resume";
@@ -32,6 +35,26 @@ export type DemandeOuverte = {
  * de la demande : deux tours peuvent attendre la même main.
  */
 export type Veiller = (demande: DemandeOuverte) => Promise<string>;
+
+/**
+ * Un passage, un objectif ou une ligne de groupe attend la demande de cette ligne de file. Le tour d'une
+ * tâche confiée, lui, ne garde pas son attente : sa reprise ne trouvera rien à relancer.
+ */
+export const demandeAttendue = (): SQL<boolean> => sql<boolean>`(
+  exists (
+    select 1 from ${routineRuns}
+    where ${routineRuns.status} = 'waiting'
+      and ${routineRuns.waiting} ->> 'computerWaitId' = ${workItems.key}
+  ) or exists (
+    select 1 from ${responsibilityRuns}
+    where ${responsibilityRuns.status} = 'waiting'
+      and ${responsibilityRuns.waiting} ->> 'computerWaitId' = ${workItems.key}
+  ) or exists (
+    select 1 from ${groupMessages}
+    where ${groupMessages.status} = 'waiting'
+      and ${groupMessages.details} ->> 'computerWaitId' = ${workItems.key}
+  )
+)`;
 
 export const createVeiller =
   (database: Database): Veiller =>

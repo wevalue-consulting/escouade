@@ -45,6 +45,10 @@ export const AIDE_REPRISE_COUPEE =
 export const AIDE_REPRISE_AU_DELAI =
   "J'ai repris mon travail dans le navigateur, mais le délai a expiré avant la fin. Certaines actions ont pu aboutir.";
 
+/** L'ordinateur refuse tout tant que personne n'a repris puis rendu la main. */
+const MAIN_PERDUE =
+  "L'ordinateur s'est arrêté pendant qu'une personne avait la main sur le navigateur, et la page est perdue : je me suis arrêté là. Il faut prendre la main, vérifier la page et la rendre, puis me demander de recommencer.";
+
 /** Ce que lit la personne, et tout un groupe, quand la demande se termine sans que le travail continue. */
 export const SANS_REPRISE: Record<
   "aide" | "secret",
@@ -57,6 +61,7 @@ export const SANS_REPRISE: Record<
       "Personne n'a répondu à la demande d'aide dans le navigateur : je me suis arrêté là. Demandez-moi de continuer quand vous serez disponible.",
     interrompue:
       "L'ordinateur s'est arrêté pendant la demande d'aide dans le navigateur, et la page est perdue : je me suis arrêté là. Demandez-moi de recommencer.",
+    mainPerdue: MAIN_PERDUE,
     autre:
       "C'est une autre personne qui a rendu la main sur le navigateur : je n'ai pas continué sans la personne qui m'a confié ce travail. Demandez-moi de continuer.",
   },
@@ -67,6 +72,7 @@ export const SANS_REPRISE: Record<
       "Personne n'a rempli le champ que je demandais dans la page : je me suis arrêté là. Demandez-moi de continuer quand vous serez disponible.",
     interrompue:
       "La page où je demandais une saisie n'est plus là : je me suis arrêté là. Demandez-moi de recommencer.",
+    mainPerdue: MAIN_PERDUE,
     autre:
       "Une autre personne a rempli le champ que je demandais dans la page : je n'ai pas continué sans la personne qui m'a confié ce travail. Demandez-moi de continuer.",
   },
