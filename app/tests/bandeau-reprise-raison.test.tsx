@@ -200,17 +200,17 @@ describe("le bandeau de reprise, interface en anglais", () => {
 });
 
 describe("le tour que le serveur relance lui-même (#1868)", () => {
-  /** L'ordinateur porte une demande finie, celle de l'appel de la conversation. */
-  const etat = (resumedByServer: boolean) => () =>
+  /** Une demande finie, faite par `appel` ; le serveur relance `repris`. */
+  const etat = (appel: string, repris?: string) => () =>
     Response.json({
       holder: "bot",
       requested: false,
-      request: { id: requestId, toolCallId: "tool-1", status: "completed" },
-      ...(resumedByServer ? { resumedByServer } : {}),
+      request: { id: requestId, toolCallId: appel, status: "completed" },
+      ...(repris ? { resumedByServer: repris } : {}),
     });
 
   test("rien n'est proposé, même pour une demande déjà retenue par la page", async () => {
-    servir(etat(true));
+    servir(etat("tool-1", "tool-1"));
     const { agent, run } = conversationEnPause();
     const view = render(
       <HandoffResumeNotice agent={agent} botId={botId} ready run={run} />,
@@ -223,12 +223,24 @@ describe("le tour que le serveur relance lui-même (#1868)", () => {
   });
 
   test("sans ce signe, le bouton reste", async () => {
-    servir(etat(false));
+    servir(etat("tool-1"));
     const { agent, run } = conversationEnPause();
     sessionStorage.clear();
     const view = render(
       <HandoffResumeNotice agent={agent} botId={botId} ready run={run} />,
     );
     await view.findByRole("button", { name: "Resume task" });
+  });
+
+  test("la demande est celle d'une tâche, que le serveur relance : la conversation garde son bouton", async () => {
+    servir(etat("appel-de-la-tache", "appel-de-la-tache"));
+    const { agent, run } = conversationEnPause();
+    const view = render(
+      <HandoffResumeNotice agent={agent} botId={botId} ready run={run} />,
+    );
+    // Relu chaque seconde : le bouton est encore là, et l'appel encore retenu.
+    await Bun.sleep(1_200);
+    view.getByRole("button", { name: "Resume task" });
+    expect(pendingHandoff(botId)?.toolCallId).toBe("tool-1");
   });
 });

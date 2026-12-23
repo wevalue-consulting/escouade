@@ -177,7 +177,9 @@ export function createHelpResumeTick(
         "The turn resumed after a person helped in the browser was cut off partway through, by a restart or a crash, and is never run again.",
       conversationPartie:
         "The conversation is gone, so the work was not picked up after a person helped in the browser.",
-      demandePartie: RIEN_N_ATTEND,
+      demandePartie:
+        "What waited for this help in the browser was already closed when this resume was cut off.",
+      jamaisAttendue: RIEN_N_ATTEND,
       ecart: aideNonRepriseParce,
     },
     lire: async (item) => {

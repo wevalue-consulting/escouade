@@ -1,5 +1,4 @@
 import type { Message, ToolCall } from "@ag-ui/core";
-import { readControl } from "@/lib/computers/control";
 import {
   awaitHandoff,
   forgetHandoff,
@@ -81,15 +80,6 @@ export function findPendingTool(
   return accepted ? null : call;
 }
 
-const injoignable = (raison?: string | null) =>
-  new Error(
-    raison ??
-      t(
-        "L'ordinateur du collègue IA est injoignable. Réessayez pour reprendre.",
-        "The computer could not be reached. Retry to resume.",
-      ),
-  );
-
 /** Resume the restored call on its original channel agent; never add a new user task. */
 export async function resumeHandoffTask(
   botId: string,
@@ -129,12 +119,17 @@ export async function resumeHandoffTask(
    * du serveur ne garde pas de chaîne : l'instantané s'écrit hors chaîne, ce que dit le guide
    * (« Suivre une demande dans le registre »).
    */
+  let relanceParLeServeur = false;
   const result = await awaitHandoff(
     botId,
     pending.requestId,
     signal,
     undefined,
     runEnCours(agent),
+    (state) => {
+      if (state.resumedByServer === pending.toolCallId)
+        relanceParLeServeur = true;
+    },
   );
   if (signal?.aborted) return;
   /*
@@ -144,20 +139,21 @@ export async function resumeHandoffTask(
    * l'interface ne sait pas dire dans sa langue laisse place au repli.
    */
   if (result.reconnecting || result.snapshotRequired)
-    throw injoignable(
+    throw new Error(
       handoffReasonForPerson({
         reason: typeof result.reason === "string" ? result.reason : undefined,
         reasonId: result.reasonId,
-      }),
+      }) ??
+        t(
+          "L'ordinateur du collègue IA est injoignable. Réessayez pour reprendre.",
+          "The computer could not be reached. Retry to resume.",
+        ),
     );
   // Another handler/tab may have supplied the result while we waited. Keep accepted work accepted.
   if (!findPendingTool(agent.messages, pending)) return;
-  // Escouade (#1868) : relu ici, car le serveur a pu l'apprendre après le clic. Il relance ce tour
-  // lui-même : un second tour referait ce que le premier a fait.
-  const control = await readControl(botId, pending.requestId, signal);
-  if (signal?.aborted) return;
-  if (!control) throw injoignable();
-  if (control.resumedByServer) {
+  // Escouade (#1868) : le serveur relance ce tour lui-même, et un second tour referait ce que le premier
+  // a fait. Lu pendant l'attente, car il a pu l'apprendre après le clic.
+  if (relanceParLeServeur) {
     forgetHandoff(botId, pending.requestId);
     return;
   }

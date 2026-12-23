@@ -65,11 +65,12 @@ export type ComputerControlState = {
   secretSnapshotId?: number;
   secretRequest?: SecretRequestState;
   /**
-   * Escouade (#1868) : ajouté par le serveur, jamais par l'ordinateur. Il relance lui-même le tour
-   * arrêté sur `request` (une tâche programmée, un objectif, un groupe) : l'application ne le relance
-   * pas en plus.
+   * Escouade (#1868) : ajouté par le serveur, jamais par l'ordinateur. L'appel d'outil dont il relance
+   * lui-même le tour (une tâche programmée, un objectif, un groupe) : l'application ne le relance pas en
+   * plus. L'appel, et non la demande : une conversation peut attendre la même demande qu'une tâche, et
+   * elle, le serveur ne la relance pas.
    */
-  resumedByServer?: true;
+  resumedByServer?: string;
   /**
    * The user id of the person holding the wheel, while `holder` is `human` and they took it with `by`. Recording in a
    * Bot's browser and its bar are theirs alone (`shared/bot-browser.ts`).

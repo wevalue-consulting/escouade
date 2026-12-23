@@ -34,7 +34,7 @@ const messages: Message[] = [
     ],
   },
 ];
-function resumedAgent(etat: { resumedByServer?: true } = {}) {
+function resumedAgent(etat: { resumedByServer?: string } = {}) {
   const rows = [...messages];
   const order: string[] = [];
   const agent = {
@@ -81,11 +81,17 @@ test("restored missing tool result is completed on the same agent before continu
 });
 
 test("Escouade (#1868) : un tour que le serveur relance lui-même n'est pas relancé par l'application", async () => {
-  const r = resumedAgent({ resumedByServer: true });
+  const r = resumedAgent({ resumedByServer: "tool-1" });
   await resumeHandoffTask("bot-1", pending, r.agent, r.run);
   expect(r.order).not.toContain("run");
   expect(r.order).not.toContain("result");
   expect(r.agent.messages).toEqual(messages);
+});
+
+test("Escouade (#1868) : la même demande, relancée par le serveur pour un autre appel, est reprise ici", async () => {
+  const r = resumedAgent({ resumedByServer: "appel-de-la-tache" });
+  await resumeHandoffTask("bot-1", pending, r.agent, r.run);
+  expect(r.order).toEqual(["snapshot", "result", "run"]);
 });
 
 test("accepted tool results cannot be resumed or duplicated", async () => {

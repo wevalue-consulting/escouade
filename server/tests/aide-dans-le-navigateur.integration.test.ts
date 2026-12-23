@@ -360,7 +360,7 @@ function gestes(qui: string, botId: string) {
       );
       const etat = (await reponse.json()) as ReturnType<Control["get"]>;
       expect(etat.request?.toolCallId).toBeString();
-      return etat.resumedByServer !== true;
+      return etat.resumedByServer !== etat.request?.toolCallId;
     },
     demander: () =>
       envoyer("/control/request", { reason: "Je prends.", source: "manual" }),
@@ -785,11 +785,51 @@ describe("la personne a répondu dans le navigateur", () => {
     }).reprendre();
     expect(await confiee.moi.proposeLaReprise()).toBe(true);
 
+    // Coupée juste après avoir clos le passage : le tour a tourné, le bouton ne revient pas.
+    const coupe = await tacheArreteeSur(AIDE);
+    await coupe.s.moi.aider();
+    await passer();
+    await database
+      .update(workItems)
+      .set({
+        attempts: 1,
+        claimedBy: "serveur-arrete",
+        finishedAt: null,
+        leaseUntil: new Date(0),
+      })
+      .where(
+        and(eq(workItems.kind, HELP_RESUME_KIND), eq(workItems.key, coupe.id)),
+      );
+    await passer();
+    expect((await file(HELP_RESUME_KIND, coupe.id))?.finishedAt).toBeInstanceOf(
+      Date,
+    );
+    expect(await coupe.s.moi.proposeLaReprise()).toBe(false);
+
     // Un passage arrêté par la main d'un autre appel ne dit rien de cet appel-là.
     await arreterSur(confiee, AIDE);
     await confiee.moi.prendre();
     await tacheArreteeSur(appeler("computer_list_files"), confiee);
     expect(await confiee.moi.proposeLaReprise()).toBe(true);
+  }, 30_000);
+
+  test("une conversation et une tâche sur la même demande : seul l'appel de la tâche est dit repris", async () => {
+    const { s, passage } = await tacheArreteeSur(AIDE);
+    const deLaTache = posteDe(s.botId).control.get().request?.toolCallId;
+    // La conversation demande de l'aide à son tour : l'ordinateur rend la demande de la tâche.
+    const { request } = await passerelle.requestHelp(
+      await passerelle.seatFor(s.botId, s.owner.id),
+      { id: s.owner.id, userId: s.owner.id },
+      "Encore une étape.",
+      "appel-de-la-conversation",
+    );
+    expect(request?.toolCallId).toBe(deLaTache as string);
+    // Prendre et rendre la main le disent aussi, sans attendre la lecture suivante.
+    expect((await s.moi.prendre()).resumedByServer).toBe(deLaTache as string);
+    expect((await s.moi.rendre()).resumedByServer).toBe(deLaTache as string);
+    await passer();
+    expect(requetes).toHaveLength(2);
+    expect(await passage()).toMatchObject(REUSSI);
   }, 30_000);
 
   test("deux passages arrêtés par la même main : chacun reprend une fois", async () => {

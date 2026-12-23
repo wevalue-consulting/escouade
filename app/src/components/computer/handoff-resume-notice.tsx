@@ -33,7 +33,7 @@ export function HandoffResumeNotice({
   const controller = useRef<AbortController | null>(null);
   const { control, unavailable } = useComputerControl(botId, ready);
   const request = control?.request;
-  const resumedByServer = control?.resumedByServer === true;
+  const resumedByServer = control?.resumedByServer;
 
   // Seul le départ de cette conversation interrompt une reprise en cours.
   // biome-ignore lint/correctness/useExhaustiveDependencies: la durée de vie de la reprise dépend de la conversation et de son état.
@@ -48,12 +48,12 @@ export function HandoffResumeNotice({
     const check = () => {
       let stored = pendingHandoff(botId);
       // Escouade (#1868) : le serveur relance ce tour lui-même. Rien à proposer.
-      if (stored && resumedByServer && stored.requestId === request?.id) {
+      if (stored && stored.toolCallId === resumedByServer) {
         forgetHandoff(botId, stored.requestId);
         stored = null;
       }
       if (!stored) {
-        if (request?.toolCallId && !resumedByServer) {
+        if (request?.toolCallId && request.toolCallId !== resumedByServer) {
           const candidate = {
             requestId: request.id,
             toolCallId: request.toolCallId,

@@ -100,6 +100,8 @@ export type GenreDeReprise = {
     coupee: string;
     conversationPartie: string;
     demandePartie: string;
+    /** Ce qui devait l'attendre n'a jamais été écrit (`"pas-encore"`, jusqu'au bout). */
+    jamaisAttendue?: string;
     ecart: (ecart: Ecart) => string;
   };
   /**
@@ -477,7 +479,7 @@ export function createRepriseTick(
     const demande = await genre.lire(item);
     if (demande === "pas-encore") {
       if (!(await attendreEncore(item, "What was waiting is not written yet.")))
-        await finir(item, raisons.demandePartie);
+        await finir(item, raisons.jamaisAttendue ?? raisons.demandePartie);
       return;
     }
     if (!demande) {

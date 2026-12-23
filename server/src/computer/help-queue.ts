@@ -84,13 +84,17 @@ export const RIEN_N_ATTEND =
  */
 export const createRepriseParLeServeur =
   (database: Database) =>
-  async (ownerUserId: string, toolCallId: string): Promise<boolean> => {
+  async (
+    ownerUserId: string,
+    { id, toolCallId }: { id: string; toolCallId: string },
+  ): Promise<boolean> => {
     const [ligne] = await database
       .select({ key: workItems.key })
       .from(workItems)
       .where(
         and(
           inArray(workItems.kind, [HELP_WATCH_KIND, HELP_RESUME_KIND]),
+          sql`${workItems.payload} ->> 'requestId' = ${id}`,
           sql`${workItems.payload} ->> 'toolCallId' = ${toolCallId}`,
           sql`${workItems.payload} ->> 'ownerUserId' = ${ownerUserId}`,
           or(
