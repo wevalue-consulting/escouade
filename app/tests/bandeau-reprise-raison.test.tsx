@@ -13,7 +13,11 @@ import type { Message } from "@ag-ui/core";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { HandoffResumeNotice } from "@/components/computer/handoff-resume-notice";
-import { HANDOFF_REASONS, rememberHandoff } from "@/lib/computers/handoff";
+import {
+  HANDOFF_REASONS,
+  pendingHandoff,
+  rememberHandoff,
+} from "@/lib/computers/handoff";
 import { setLocale } from "@/lib/i18n";
 import { settleReactWork } from "./settle-react-work";
 
@@ -192,5 +196,39 @@ describe("le bandeau de reprise, interface en anglais", () => {
       "The assistant's computer could not be reached.",
     );
     expect(texte).not.toContain("injoignable");
+  });
+});
+
+describe("le tour que le serveur relance lui-même (#1868)", () => {
+  /** L'ordinateur porte une demande finie, celle de l'appel de la conversation. */
+  const etat = (resumedByServer: boolean) => () =>
+    Response.json({
+      holder: "bot",
+      requested: false,
+      request: { id: requestId, toolCallId: "tool-1", status: "completed" },
+      ...(resumedByServer ? { resumedByServer } : {}),
+    });
+
+  test("rien n'est proposé, même pour une demande déjà retenue par la page", async () => {
+    servir(etat(true));
+    const { agent, run } = conversationEnPause();
+    const view = render(
+      <HandoffResumeNotice agent={agent} botId={botId} ready run={run} />,
+    );
+    await waitFor(() => expect(view.queryByRole("status")).toBeNull());
+    // Relu chaque seconde : la demande n'est pas retenue de nouveau.
+    await Bun.sleep(1_200);
+    expect(view.queryByRole("status")).toBeNull();
+    expect(pendingHandoff(botId)).toBeNull();
+  });
+
+  test("sans ce signe, le bouton reste", async () => {
+    servir(etat(false));
+    const { agent, run } = conversationEnPause();
+    sessionStorage.clear();
+    const view = render(
+      <HandoffResumeNotice agent={agent} botId={botId} ready run={run} />,
+    );
+    await view.findByRole("button", { name: "Resume task" });
   });
 });
