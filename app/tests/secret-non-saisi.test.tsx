@@ -265,10 +265,11 @@ describe("ce que lit la personne", () => {
   test("une lecture manquée ou un redémarrage, sans autre demande, ne la retire pas", async () => {
     const vue = await saisieEchouee();
     etat = "injoignable";
-    await vue.findByText(/^(Reconnexion|Reconnecting)/, undefined, relu);
+    const coupure = /^(Reconnexion|Reconnecting)/;
+    await vue.findByText(coupure, undefined, relu);
     vue.getByText(ECHEC);
     etat = {};
-    await bouton(vue, "Prendre la main");
+    await waitFor(() => expect(vue.queryByText(coupure)).toBeNull(), relu);
     vue.getByText(ECHEC);
   }, 15_000);
 
