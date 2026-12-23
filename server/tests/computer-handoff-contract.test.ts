@@ -130,9 +130,11 @@ test("request/rejoin and exact polling/take/release/cancel identities reach the 
     requestId: "request-1",
     by: "user-1",
   });
+  // Escouade (#1868) : rendre la main et annuler disent aussi qui le fait (`finishedBy`).
   for (const request of requests.slice(4))
     expect(JSON.parse(String(request.init?.body))).toEqual({
       requestId: "request-1",
+      by: "user-1",
     });
   const count = requests.length;
   expect((await post("/control/take", {})).status).toBe(400);

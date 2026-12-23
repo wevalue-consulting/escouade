@@ -1674,7 +1674,8 @@ export function createComputerGateway(
           post<ControlState>(
             seat,
             "/control/release",
-            { requestId },
+            // Escouade (#1868) : qui la rend. Un travail en attente ne reprend que pour sa personne.
+            { requestId, by: actor.id } satisfies ControlRequestInput,
             undefined,
             undefined,
             address,
@@ -1689,7 +1690,8 @@ export function createComputerGateway(
     ) {
       const state = await post<ControlState>(seat, "/control/cancel", {
         requestId,
-      });
+        by: actor.id,
+      } satisfies ControlRequestInput);
       await writeControlNotice(auditStore, "computer.help_cancelled", {
         seat,
         actor,
@@ -1963,7 +1965,7 @@ export function createComputerGateway(
           post<SecretResult>(
             seat,
             "/human/secret",
-            { text },
+            { text, by: actor.id },
             undefined,
             undefined,
             address,

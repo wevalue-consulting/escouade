@@ -187,6 +187,85 @@ describe("secret entry remains scoped and ephemeral", () => {
   });
 });
 
+describe("Escouade (#1868) : la fin d'une demande dit qui l'a donnée", () => {
+  test("la main rendue et la demande annulée nomment la personne", async () => {
+    const { control, request } = fixture();
+    const rendue = request();
+    await control.take(rendue.id, "alice");
+    control.release(rendue.id, "bruno");
+    expect(control.get(rendue.id).request).toMatchObject({
+      status: "completed",
+      finishedBy: "bruno",
+    });
+    const annulee = request("call-2");
+    await control.take(annulee.id, "alice");
+    control.cancel(annulee.id, "alice");
+    // Rendre la page ensuite ne change pas qui a annulé.
+    control.release(annulee.id, "bruno");
+    expect(control.get(annulee.id).request).toMatchObject({
+      status: "cancelled",
+      finishedBy: "alice",
+    });
+    expect(() => control.cancel(request("call-3").id, " ")).toThrow(
+      ControlRequestError,
+    );
+  });
+
+  test("une demande de secret garde son identifiant et sa fin, jamais la valeur", async () => {
+    const { control, advance, request } = fixture();
+    const demander = () => {
+      control.requestSecret({ label: "code", ref: "e1", snapshotId: 1 });
+      return control.get().secretRequest!.id;
+    };
+    const donne = demander();
+    expect(control.get().secretRequest).toEqual({
+      id: donne,
+      status: "waiting",
+    });
+    control.secretSupplied("alice", donne);
+    expect(control.get().secretRequest).toEqual({
+      id: donne,
+      status: "supplied",
+      by: "alice",
+    });
+
+    demander();
+    control.secretClosed();
+    expect(control.get().secretRequest?.status).toBe("closed");
+
+    demander();
+    advance(HELP_REQUEST_TTL_MS + 1);
+    expect(control.get().secretRequest?.status).toBe("expired");
+
+    // Une personne prend la main au lieu de remplir le champ : la suite est cette main.
+    demander();
+    const main = request();
+    await control.take(main.id, "alice");
+    expect(control.get().secretRequest).toMatchObject({
+      status: "taken",
+      requestId: main.id,
+    });
+    control.release(main.id, "alice");
+    expect(control.get().secretRequest?.status).toBe("taken");
+  });
+
+  test("un secret donné ne remplit pas la demande faite entre-temps", () => {
+    const { control } = fixture();
+    control.requestSecret({ ref: "e1" });
+    const premiere = control.get().secretRequest?.id;
+    control.requestSecret({ ref: "e2" });
+    const seconde = control.get().secretRequest?.id;
+    expect(seconde).not.toBe(premiere);
+    control.secretSupplied("alice", premiere);
+    control.secretClosed(premiere);
+    expect(control.get().secretRequest).toEqual({
+      id: seconde!,
+      status: "waiting",
+    });
+    expect(control.pendingSecret()?.ref).toBe("e2");
+  });
+});
+
 describe("who holds the wheel, for a Bot's browser's bar and Recorder", () => {
   function held() {
     let left = 0;
