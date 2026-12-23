@@ -2737,8 +2737,8 @@ Demandez-lui alors de continuer. Tant que vous gardez la main, il attend. Si vou
 regardez son écran pendant 30 minutes (réglage par défaut), le navigateur se ferme et la page est perdue.
 
 **Limite.** Dans une tâche que vous lui avez confiée, ou une conversation à deux qu'il a reprise seul
-(après une validation, par exemple), il ne reprend pas de lui-même après une aide : écrivez-lui de
-continuer.
+(après une validation, par exemple), il ne reprend pas de lui-même après une aide : choisissez
+**Reprendre la tâche** si le bouton est là, ou écrivez-lui de continuer.
 
 ## Mots de passe et connexions
 
