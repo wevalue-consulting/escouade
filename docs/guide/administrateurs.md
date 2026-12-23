@@ -3747,13 +3747,15 @@ ce qu'elle devient. Il ne réveille pas un ordinateur arrêté. La main rendue, 
 personne du travail met la reprise en file, qui suit les règles ci-dessus. Annulée, sans réponse au bout de
 dix minutes, perdue avec l'ordinateur, ou réglée par une autre personne, la demande ne relance aucun tour :
 ce qui attendait est clos, avec la raison (« sauté » si elle est annulée ou réglée par une autre personne,
-« en échec » sinon). Un ordinateur qui ne répond plus est attendu un jour. Un redémarrage du serveur ne perd
+« en échec » sinon). Cet échec compte dans les dix échecs de suite de la tâche programmée ; la règle qui peut
+la désactiver s'applique au passage suivant qui échoue. Un ordinateur qui ne répond plus est attendu un jour. Un redémarrage du serveur ne perd
 ni la veille ni la reprise. La file ne porte que des identifiants, jamais le motif, la page ni le secret ;
-l'ordinateur garde avec la demande l'identifiant de la personne qui y a répondu, comme il garde déjà celui
-de qui tient la main. Au journal du serveur : `computer-help-watch-error`, `computer-help-resume-failed`, et
+l'ordinateur garde avec la demande l'identifiant de la personne qui y a répondu, trente jours au plus, sauf
+pour la dernière demande, gardée jusqu'à la suivante. Au journal du serveur : `computer-help-watch-error`, `computer-help-resume-failed`, et
 `computer-help-purged` pour les lignes finies, retirées sept jours plus tard. Un passage resté « en attente »
 d'une aide avant cette version le reste. Un tour qui n'est pas celui d'une tâche programmée, d'un objectif ou
-d'un groupe (une conversation ordinaire reprise après une validation) ne reprend toujours pas après une aide.
+d'un groupe (une tâche confiée, une conversation reprise après une validation) ne reprend toujours pas après
+une aide.
 
 Un outil du tour qui ne finit jamais tient la conversation jusqu'au redémarrage du serveur : le tour
 arrêté attend la fin de l'outil en cours avant de la rendre. Une action d'ordinateur ne peut pas le

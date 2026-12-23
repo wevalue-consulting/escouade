@@ -4047,8 +4047,9 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   (`computer.help_requested`, par le collègue IA ou par la personne qui veut prendre la main),
   annuler cette demande (`computer.help_cancelled`) et demander un secret
   (`computer.secret_requested`) sont des constats : ils n'ouvrent rien. Une demande arrête déjà le
-  collègue IA, et l'annuler le laisse reprendre, comme le fait son expiration dix minutes plus
-  tard, sans ligne. Registre en panne, ils se font, leur ligne au mieux
+  collègue IA, et l'annuler la ferme, comme le fait son expiration dix minutes plus tard, sans
+  ligne. Dans la conversation ouverte, il reprend ; sans navigateur, son travail s'arrête là, avec la
+  raison (#1868). Registre en panne, ils se font, leur ligne au mieux
   (`computer-audit-write-failed`), non comptée ; avant, la route répondait `500`, et le collègue IA
   d'un tour sans navigateur lisait une erreur d'outil, pour une demande bel et bien posée.
   « Prendre la main pour terminer » une connexion à un site est une demande d'aide : registre en

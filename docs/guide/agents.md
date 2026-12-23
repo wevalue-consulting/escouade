@@ -2726,14 +2726,16 @@ Il s'arrête là, et vous dit pourquoi dans la conversation et dans l'historique
 
 - si vous annulez la demande ;
 - si personne ne prend la main ou ne remplit le champ dans les dix minutes ;
-- si son ordinateur s'arrête ou redémarre entre-temps, car la page est alors perdue ;
+- si son ordinateur s'arrête ou redémarre entre-temps, car la page est alors perdue. Si vous aviez la
+  main à ce moment-là, reprenez-la, vérifiez la page et rendez-la avant de lui redemander ;
 - si une autre personne que vous rend la main ou remplit le champ, sur l'ordinateur d'un collègue IA que
   vous partagez : il ne continue pas en votre nom sans vous.
 
 Demandez-lui alors de continuer. Tant que vous gardez la main, il attend, sans limite de temps.
 
-**Limite.** Dans une conversation à deux qu'il a reprise seul, après une validation par exemple, il ne
-reprend pas de lui-même après une aide : écrivez-lui de continuer.
+**Limite.** Dans une tâche que vous lui avez confiée, ou une conversation à deux qu'il a reprise seul
+(après une validation, par exemple), il ne reprend pas de lui-même après une aide : écrivez-lui de
+continuer.
 
 ## Mots de passe et connexions
 
