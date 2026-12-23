@@ -71,7 +71,9 @@ import {
   type ComputerTransportOptions,
   ComputerUnavailableError,
   createComputerTransport,
+  ElementNotFoundError,
   NavigationRefusedError,
+  SecretNotEnteredError,
   StaleSnapshotError,
   WorkspaceRefusedError,
 } from "./client";
@@ -94,6 +96,7 @@ export {
   HandoffRequestError,
   HumanHasControlError,
   NavigationRefusedError,
+  SecretNotEnteredError,
   StaleSnapshotError,
   WorkspaceNotFoundError,
   WorkspaceRefusedError,
@@ -1969,7 +1972,14 @@ export function createComputerGateway(
             undefined,
             undefined,
             address,
-          ),
+          ).catch((error: unknown) => {
+            // Escouade (#1872) : une réponse sans raison (un ordinateur d'une autre version, ou qui n'a
+            // pas répondu) ne dit pas si la valeur y est, et ses mots ne sont pas pour la personne.
+            throw error instanceof ElementNotFoundError ||
+              error instanceof ComputerUnavailableError
+              ? new SecretNotEnteredError("unknown")
+              : error;
+          }),
       );
     },
 

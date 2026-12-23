@@ -39,16 +39,24 @@ export type HandoffRequest = {
   keepsPage?: boolean;
 };
 /**
+ * Escouade (#1872) : pourquoi la valeur qu'une personne a donnée n'est pas dans le champ. Le champ n'est
+ * plus sur la page ; il y est, mais ne l'a pas prise (lecture seule, désactivé, recouvert, d'une autre sorte) ; ou le
+ * navigateur n'a pas répondu, et rien ne dit que la valeur y est.
+ */
+export type SecretProblem = "field-gone" | "field-refused" | "unknown";
+/**
  * Escouade (#1868) : ce qu'est devenue la dernière demande de secret. Jamais la valeur, ni sa longueur.
  * Gardée en mémoire seulement : la page qui l'attendait ne survit pas non plus à un redémarrage.
  */
 export type SecretRequestState = {
   id: string;
   /** `taken` : une personne a pris la main au lieu de remplir le champ ; la suite est `requestId`. */
-  status: "waiting" | "supplied" | "taken" | "expired" | "closed";
+  status: "waiting" | "supplied" | "taken" | "expired" | "closed" | "failed";
   /** Qui l'a donné. */
   by?: string;
   requestId?: string;
+  /** Escouade (#1872) : avec `failed`, la valeur donnée n'est pas dans le champ. */
+  problem?: SecretProblem;
 };
 export type ComputerControlState = {
   holder: "bot" | "human";

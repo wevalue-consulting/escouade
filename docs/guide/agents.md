@@ -2716,6 +2716,11 @@ déjà donné, par exemple, ou des validations désactivées), elle peut partir 
 vous demande de l'aide. **Prendre la main** vous donne son écran ; faites l'étape, puis **Rendre la
 main**. Pendant que vous conduisez, il ne peut rien faire.
 
+**Un champ à remplir vous-même (#1872).** Pour un code ou un mot de passe, il peut vous demander de
+remplir un seul champ, sous son écran. Si la page ne prend pas ce que vous tapez (champ verrouillé, page
+qui a changé), l'écran vous dit pourquoi et quoi faire, et le collègue IA apprend que le champ n'est pas
+rempli : il peut vous le demander à nouveau.
+
 **Quand il travaille seul (#1868).** Dans une tâche programmée, un objectif ou un groupe, le collègue IA
 s'arrête sur sa demande d'aide, sur la main que vous avez déjà prise, ou sur un champ qu'il vous demande
 de remplir vous-même (un code, un mot de passe). Rendez la main, ou remplissez le champ : il reprend
@@ -2728,6 +2733,8 @@ Il s'arrête là, et vous dit pourquoi dans la conversation et dans l'historique
 
 - si vous annulez la demande ;
 - si personne ne prend la main ou ne remplit le champ dans les dix minutes ;
+- si le champ demandé n'est plus dans la page, ne prend pas ce que vous tapez, ou si son navigateur ne
+  confirme pas la saisie ;
 - si son ordinateur s'arrête ou redémarre entre-temps, car la page est alors perdue. Si vous aviez la
   main à ce moment-là, reprenez-la, vérifiez la page et rendez-la avant de lui redemander ;
 - si une autre personne que vous rend la main ou remplit le champ, sur l'ordinateur d'un collègue IA que
