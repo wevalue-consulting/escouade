@@ -1621,16 +1621,15 @@ export function createGroupConversations(deps: {
      * An approval that paused a group turn was decided: run the continuation, then write what the Bot
      * said into the transcript row that was waiting. Not a group turn's approval: just runs it.
      *
-     * Escouade (#1873) : `gardee` dit que l'appelant réessaiera. Une panne laisse alors la ligne en
-     * attente, et l'appelle. Avant, elle passait en échec, et l'essai suivant, qui avait la réponse,
-     * ne retrouvait plus où l'écrire. L'appelant qui le passe clôt la ligne après son dernier essai
-     * (`closeWaiting`).
+     * Escouade (#1873) : `reessaie`, l'appelant réessaiera. Une panne laisse alors la ligne en
+     * attente. Avant, elle passait en échec, et l'essai suivant, qui avait la réponse, ne retrouvait
+     * plus où l'écrire. L'appelant clôt la ligne après son dernier essai (`closeWaiting`).
      */
     async continueWaiting(
       approvalId: string,
       run: () => Promise<Pick<TurnReply, "replyText" | "textes">>,
       onDeadline?: (rowId: string) => void,
-      gardee?: () => void,
+      reessaie = false,
     ): Promise<{ replyText: string }> {
       const row = await deps.store.waitingFor(approvalId);
       if (!row?.agentId) return run();
@@ -1696,8 +1695,7 @@ export function createGroupConversations(deps: {
               : reasonWithoutStatement(error),
             "failed",
           );
-        else if (gardee) gardee();
-        else
+        else if (!reessaie)
           await deps.store.finish(
             row.id,
             // Lue par tout le groupe : la cause, sans la requête.

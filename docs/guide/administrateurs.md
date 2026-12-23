@@ -3399,7 +3399,7 @@ seul le contrôle de partage est tombé en panne, l'essai suivant ne refait que 
 modèle. Quand le dernier essai échoue, la ligne est close, puis la reprise est finie, sans attendre la fin
 de son bail : la ligne et l'aperçu disent ce qui est fait et ce qui manque. Le journal écrit
 `approval-resume-exhausted`, et la cause est dans la ligne de la file (`last_error`). Si la base ne répond
-pas à ce moment-là, ou si la conversation est occupée à chaque essai, cela se fait à la fin du bail.
+pas à ce moment-là, cela se fait à la fin du bail.
 
 « Faite » n'est écrit que si l'outil l'a confirmé. Ne le sont pas : une erreur rendue par le connecteur, un
 envoi partiel, une écriture Grist non vérifiée, une commande de l'ordinateur en échec ou arrêtée à son

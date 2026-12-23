@@ -2903,6 +2903,38 @@ describe("ce qui attendait la carte répondue en premier", () => {
     expect(envoyes()).toEqual(a("bob"));
   }, 30_000);
 
+  test("un groupe : la base en panne avant l'action, même à l'abandon, l'accord n'est pas perdu", async () => {
+    const g = await groupeADeux("panne-avant", undefined, { seul: true });
+    const { owner } = g.s;
+    bobPuis("C'est parti.");
+    const message = await g.ecrireAuGroupe(owner.id, "Écris à Bob.");
+    const { id } = await carteDe(owner.id, "bob");
+    await approvalService.decide(owner.id, id, "allow_once");
+    const enPanneAvant = async () => {
+      throw new Error("la base ne répond pas");
+    };
+    await epuiser(
+      g.serveurAvec({
+        approvalService: {
+          ...approvalService,
+          resume: enPanneAvant,
+          abandon: enPanneAvant,
+        },
+      }),
+      id,
+    );
+    expect(envoyes()).toEqual([]);
+    expect(await g.ligne(message)).toMatchObject({ status: "waiting" });
+    // Rien n'était parti : la prise suivante fait l'action, une fois.
+    await bailPasse(id);
+    await toutReprendre(g.tick);
+    expect(envoyes()).toEqual(a("bob"));
+    expect(await g.ligne(message)).toMatchObject({
+      status: "completed",
+      text: "C'est parti.",
+    });
+  }, 30_000);
+
   test("un groupe : la base tombe quand la ligne se clôt, elle n'attend pas pour toujours", async () => {
     const g = await groupeADeux("panne-cloture", undefined, { seul: true });
     const { owner } = g.s;
@@ -2936,34 +2968,38 @@ describe("ce qui attendait la carte répondue en premier", () => {
     expect(envoyes()).toEqual(a("bob"));
   }, 30_000);
 
-  test("un groupe : la conversation occupée au tout dernier appel, la ligne se clôt sans attendre", async () => {
-    const g = await groupeADeux("panne-puis-occupee", undefined, {
-      seul: true,
-    });
-    const { owner } = g.s;
-    bobPuis("Jamais lu.");
-    const message = await g.ecrireAuGroupe(owner.id, "Écris à Bob.");
-    const { id } = await carteDe(owner.id, "bob");
-    await approvalService.decide(owner.id, id, "allow_once");
-    let appels = 0;
-    await epuiser(
-      g.serveurAvec({
-        approvalContinuationRunner: async ({ threadId }) => {
-          appels += 1;
-          if (appels > DEFAULT_MAX_ATTEMPTS)
-            throw new ThreadBusyError(threadId ?? "");
-          throw new Error(PANNE);
-        },
-      }),
-      id,
-    );
-    expect(appels).toBe(DEFAULT_MAX_ATTEMPTS + 1);
-    expect(await g.ligne(message)).toMatchObject({
-      status: "failed",
-      text: PERDUE,
-    });
-    expect((await reprise(id))?.finishedAt).not.toBeNull();
-  }, 30_000);
+  test.each([0, DEFAULT_MAX_ATTEMPTS])(
+    "un groupe : la conversation occupée au dernier essai, après %s pannes, la ligne se clôt sans attendre",
+    async (pannes) => {
+      const g = await groupeADeux(`panne-puis-occupee-${pannes}`, undefined, {
+        seul: true,
+      });
+      const { owner } = g.s;
+      bobPuis("Jamais lu.");
+      const message = await g.ecrireAuGroupe(owner.id, "Écris à Bob.");
+      const { id } = await carteDe(owner.id, "bob");
+      await approvalService.decide(owner.id, id, "allow_once");
+      let appels = 0;
+      await epuiser(
+        g.serveurAvec({
+          approvalContinuationRunner: async ({ threadId }) => {
+            appels += 1;
+            if (appels > pannes) throw new ThreadBusyError(threadId ?? "");
+            throw new Error(PANNE);
+          },
+          busyRetry: { firstMs: 1, maxMs: 1, tries: 0 },
+        }),
+        id,
+      );
+      expect(appels).toBe(DEFAULT_MAX_ATTEMPTS + 1);
+      expect(await g.ligne(message)).toMatchObject({
+        status: "failed",
+        text: PERDUE,
+      });
+      expect((await reprise(id))?.finishedAt).not.toBeNull();
+    },
+    30_000,
+  );
 
   test("un groupe : une action refusée puis la panne, la ligne garde sa cause et ne dit rien de fait", async () => {
     const g = await groupeADeux("panne-refus", undefined, { seul: true });

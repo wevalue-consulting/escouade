@@ -1173,8 +1173,6 @@ export function createApprovalResumeTick(deps: {
       // Set once the item is understood, so its last failed try can still tell the Bot.
       let abandon: ((reason: string) => Promise<void>) | undefined;
       let delaiAtteint = false;
-      // Escouade (#1873) : la ligne d'un groupe attend encore la réponse que cet essai n'a pas eue.
-      let ligneGardee = false;
       try {
         const input = resumePayloadSchema.parse(item.payload);
         const resumeDependencies: ApprovalResumeDependencies = {
@@ -1306,9 +1304,8 @@ export function createApprovalResumeTick(deps: {
                 (id) => {
                   ligneDeGroupe = id;
                 },
-                () => {
-                  ligneGardee = true;
-                },
+                // Escouade (#1873) : la ligne attend l'essai suivant. `cloreLaLigne` la clôt après le dernier.
+                true,
               );
             } catch (error) {
               if (isTurnStopped(error)) {
@@ -1563,19 +1560,20 @@ export function createApprovalResumeTick(deps: {
             );
             /*
              * Escouade (#1873) : dans un groupe, ce qui est fait et ce qui manque se disent
-             * maintenant, pas un quart d'heure plus tard. Si la base tombe ici, la reprise reste
-             * prise, comme ci-dessous.
+             * maintenant, pas un quart d'heure plus tard : la prise suivante la lirait coupée, sans
+             * rien refaire (`peutAvoirAgi`). Si la base tombe ici, la reprise reste prise, comme
+             * ci-dessous.
              */
-            if (ligneGardee) {
-              const panne = reasonWithoutStatement(failure);
-              const ligne = await cloreLaLigne(
+            const panne = reasonWithoutStatement(failure);
+            const ligne =
+              (await peutAvoirAgi(item)) &&
+              (await cloreLaLigne(
                 resumePayloadSchema.parse(item.payload),
                 panne,
-              );
-              if (ligne) {
-                await cutOff(item, { panne, ligne });
-                return "done";
-              }
+              ));
+            if (ligne) {
+              await cutOff(item, { panne, ligne });
+              return "done";
             }
             /*
              * Escouade (#512) : LAISSÉE PRISE, PAS RENDUE. Rendue à son dernier essai, plus rien ne
