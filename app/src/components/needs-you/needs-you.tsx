@@ -98,7 +98,7 @@ export function useNeedsYou(agentId?: string) {
       taskList.isPending ||
       routines.isPending ||
       goals.isPending,
-    error: suggestions.error ?? taskList.error ?? routines.error ?? goals.error,
+    error: suggestions.error ?? taskList.error,
     tasks: listed.filter(({ status }) => status !== "resolved"),
     done: listed.filter(({ status }) => status === "resolved"),
     items: (suggestions.data ?? []).filter(mine),
