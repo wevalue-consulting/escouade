@@ -416,10 +416,13 @@ export function GroupChat({
   );
 }
 
-/** Escouade (#540) : les lignes de collègues IA qui attendent, dans l'ordre de la conversation. */
+/** Escouade (#540) : les lignes de collègues IA qui attendent la personne, dans l'ordre. */
 export function waitingLines(messages: readonly GroupMessage[]): string[] {
   return messages
-    .filter((message) => message.agentId && message.status === "waiting")
+    .filter(
+      (message) =>
+        message.agentId && message.status === "waiting" && !message.answering,
+    )
     .map((message) => message.id);
 }
 
@@ -508,7 +511,7 @@ function GroupLine({
               : undefined
           }
           name={name}
-          status={message.status}
+          status={message.answering ? "running" : message.status}
         />
         {(message.status === "running" || message.status === "queued") &&
         !message.text ? (
@@ -517,6 +520,11 @@ function GroupLine({
             role="status"
           >
             {t("Réflexion", "Thinking")}
+          </p>
+        ) : message.answering ? (
+          // Escouade (#1873) : la décision est prise. Ni bouton ni lien : il n'y a rien à faire.
+          <p className="text-sm text-muted-foreground" role="status">
+            {message.reason}
           </p>
         ) : message.status === "waiting" ? (
           <p className="text-sm text-muted-foreground">

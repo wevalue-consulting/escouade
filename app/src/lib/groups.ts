@@ -29,6 +29,11 @@ export type GroupMessage = {
   createdAt: string;
   /** Why a waiting Bot is waiting, when it is. */
   reason?: string;
+  /**
+   * Escouade (#1873) : la personne a répondu à ce que cette ligne attendait, et la réponse du collègue
+   * IA doit encore arriver. Plus rien n'est à valider ici.
+   */
+  answering?: boolean;
   /** For an answer relayed from another Bot through `message_bot`: which Bot answered. */
   answeredBy?: string;
   /** A Team Bot asking the person whose turn it was to use their own account. */
@@ -108,7 +113,13 @@ export function groupQueryOptions(channelId: string) {
       groupWorking(query.state.data?.messages ?? []) ||
       awaitingFirstReply(query.state.data)
         ? 1_500
-        : false,
+        : // Escouade (#1873) : une ligne en attente apprend du serveur que l'action est faite. Au rythme
+          // de la boîte des validations, que ce groupe relit déjà.
+          (query.state.data?.messages ?? []).some(
+              ({ status }) => status === "waiting",
+            )
+          ? 10_000
+          : false,
   });
 }
 
