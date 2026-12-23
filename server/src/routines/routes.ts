@@ -200,7 +200,10 @@ export function createRoutineRoutes(
    */
   routes.put("/:id/conversation", requireUser, async (context) => {
     const body = await context.req.json().catch(() => null);
-    const channelId = (body as { channelId?: unknown } | null)?.channelId;
+    const { channelId, evenIfWaiting } = (body ?? {}) as {
+      channelId?: unknown;
+      evenIfWaiting?: unknown;
+    };
     if (typeof channelId !== "string" || !channelId.trim())
       return context.json(
         { error: "Choose a conversation for it to post in." },
@@ -210,6 +213,7 @@ export function createRoutineRoutes(
       await routineStore.update(context.var.actor.id, context.req.param("id"), {
         channelId: channelId.trim(),
         enabled: true,
+        ...(evenIfWaiting === true ? { evenIfWaiting } : {}),
       });
       return context.json({ enabled: true });
     } catch (error) {

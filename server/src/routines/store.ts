@@ -186,7 +186,7 @@ export class RoutineGroupError extends RoutineRefusedError {
 export class RoutineWaitingError extends RoutineRefusedError {
   constructor() {
     super(
-      "A run of this routine is still waiting for the person's answer, so its conversation can't change yet. Ask them to answer it first.",
+      "A run of this routine is still waiting for the person's answer, so it can't leave its group conversation yet. Ask them to answer it first, or to choose the conversation themselves on the Routines page.",
     );
     this.name = "RoutineWaitingError";
   }
@@ -267,6 +267,8 @@ export type RoutinePatch = Partial<{
   timezone: string;
   channelId: string;
   enabled: boolean;
+  /** Escouade (#1861) : la personne publie hors du groupe, même si une exécution attend sa réponse. */
+  evenIfWaiting: boolean;
 }>;
 
 export type RoutineStore = {
@@ -892,9 +894,11 @@ export function createRoutineStore(database: Database): RoutineStore {
           { channelId: patch.channelId },
           transaction,
         );
-        // Escouade (#1861) : une exécution qui attend finit là où elle a commencé.
+        // Escouade (#1861) : elle ne quitte pas un groupe tant qu'une exécution y attend une réponse.
         if (
           values.channelId !== existing.channelId &&
+          !patch.evenIfWaiting &&
+          (await estUnGroupe(transaction, ownerUserId, existing.channelId)) &&
           (await attendUneReponse(transaction, id))
         )
           throw new RoutineWaitingError();

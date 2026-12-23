@@ -26,6 +26,8 @@ import { settleReactWork } from "./settle-react-work";
 
 beforeAll(() => GlobalRegistrator.register());
 const originalFetch = global.fetch;
+type Refus = { error: string; code?: string };
+let refusSuivant: Refus | undefined;
 let ecrits: { method: string; path: string; body: unknown }[] = [];
 afterEach(() => {
   cleanup();
@@ -110,9 +112,10 @@ function draw(
   }: {
     taches?: ReturnType<typeof tache>[];
     objectifs?: ReturnType<typeof objectif>[];
-    refus?: string;
+    refus?: Refus;
   } = {},
 ) {
+  refusSuivant = refus;
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input);
     const method = init?.method ?? "GET";
@@ -124,8 +127,8 @@ function draw(
       });
       if (path === "/api/channels")
         return Response.json({ channel: { id: "neuve" } }, { status: 201 });
-      if (/\/(conversation|resume)$/.test(path) && refus)
-        return Response.json({ error: refus }, { status: 409 });
+      if (/\/(conversation|resume)$/.test(path) && refusSuivant)
+        return Response.json(refusSuivant, { status: 409 });
       return Response.json({});
     }
     if (path.startsWith("/api/channels"))
@@ -268,16 +271,17 @@ test("une tâche qui publie dans une conversation directe garde ses boutons", as
 });
 
 test("une nouvelle conversation porte son nom, et disparaît si le serveur refuse", async () => {
-  const refus = "A run of this routine is still waiting for your answer.";
+  const refus = "Couldn't change it.";
   const vue = draw(() => <RoutinesList agentId="budget" />, {
     taches: [tache("t1", "Point du jour", { group: true })],
-    refus,
+    refus: { error: refus },
   });
   const dialogue = await choisir(vue, "Point du jour");
   await vue.user.click(
     dialogue.getByRole("button", { name: "Post here and turn on" }),
   );
   expect((await dialogue.findByRole("alert")).textContent).toBe(refus);
+  expect(dialogue.queryByText("Post here anyway")).toBeNull();
   expect(ecrits).toEqual([
     {
       method: "POST",
@@ -296,6 +300,52 @@ test("une nouvelle conversation porte son nom, et disparaît si le serveur refus
     },
     { method: "DELETE", path: "/api/channels/neuve", body: null },
   ]);
+});
+
+test("si une exécution attend encore, la personne lit pourquoi, et peut publier quand même", async () => {
+  const vue = draw(() => <BotNeedsYou agentId="budget" />, {
+    taches: [
+      tache("t1", "Point du jour", { group: true, needsConversation: true }),
+    ],
+    objectifs: [
+      objectif("o1", "Clore le mois", {
+        groupConversation: true,
+        needsConversation: true,
+      }),
+    ],
+  });
+  for (const [nom, code, path] of [
+    ["Point du jour", "routine.run_waiting", "/api/routines/t1/conversation"],
+    [
+      "Clore le mois",
+      "goal.run_waiting",
+      "/api/responsibilities/o1/conversation",
+    ],
+  ] as const) {
+    refusSuivant = { error: "Still waiting for your answer.", code };
+    const dialogue = await choisir(vue, nom);
+    await vue.user.click(dialogue.getByRole("combobox", { name: "Posts in" }));
+    await vue.user.click(
+      await vue.view.findByRole("option", { name: "Clôture du mois" }),
+    );
+    await vue.user.click(
+      dialogue.getByRole("button", { name: "Post here and turn on" }),
+    );
+    const quandMeme = await dialogue.findByRole("button", {
+      name: "Post here anyway",
+    });
+    refusSuivant = undefined;
+    await vue.user.click(quandMeme);
+    await waitFor(() => expect(vue.view.queryByRole("dialog")).toBeNull());
+    expect(ecrits.filter((ecrit) => ecrit.path === path)).toEqual([
+      { method: "PUT", path, body: { channelId: "directe" } },
+      {
+        method: "PUT",
+        path,
+        body: { channelId: "directe", evenIfWaiting: true },
+      },
+    ]);
+  }
 });
 
 test("un objectif qui vise un groupe le dit sur sa ligne et dans son dialogue", async () => {
@@ -343,7 +393,7 @@ test("en pause, un objectif qui vise un groupe garde son interrupteur, et dit le
         groupConversation: true,
       }),
     ],
-    refus,
+    refus: { error: refus },
   });
   await vue.user.click(
     await vue.view.findByRole("button", { name: /Posts into a group/ }),

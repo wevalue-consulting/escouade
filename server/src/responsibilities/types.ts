@@ -102,12 +102,21 @@ export class ResponsibilityRefusedError extends Error {
 }
 /** Escouade (#1861) : la conversation choisie est un groupe, où un objectif ne publie jamais. */
 export class ResponsibilityGroupError extends ResponsibilityRefusedError {
-  constructor() {
-    super(REFUS_DU_GROUPE);
+  constructor(phrase = REFUS_DU_GROUPE) {
+    super(phrase);
     this.name = "ResponsibilityGroupError";
   }
 }
-/** Escouade (#1861) : une exécution n'est pas finie. Elle se reprend dans le fil où elle a commencé. */
+/** Escouade (#1861) : une exécution attend la personne, qui peut passer outre (`evenIfWaiting`). */
+export class ResponsibilityWaitingError extends ResponsibilityRefusedError {
+  constructor() {
+    super(
+      "A run of this goal is still waiting for the person's answer, so its conversation can't change yet.",
+    );
+    this.name = "ResponsibilityWaitingError";
+  }
+}
+/** Escouade (#1861) : une exécution tourne, ou repart avec sa réponse. Elle finit d'abord, dans son fil. */
 export class ResponsibilityRunOpenError extends ResponsibilityRefusedError {
   constructor() {
     super(
@@ -294,12 +303,13 @@ export type ResponsibilityStore = {
   ): Promise<Responsibility>;
   /**
    * Escouade (#1861) : où l'objectif publie désormais, et il repart. Refuse un groupe, et tant qu'une de
-   * ses exécutions n'est pas finie.
+   * ses exécutions n'est pas finie. `evenIfWaiting` arrête celles qui attendent la personne.
    */
   setConversation(
     ownerUserId: string,
     id: string,
     channelId: string,
+    evenIfWaiting?: boolean,
   ): Promise<Responsibility>;
   recordProgress(
     ownerUserId: string,

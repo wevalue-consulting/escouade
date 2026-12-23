@@ -203,12 +203,13 @@ export function createRoutineRunner(options: {
      * le groupe, que d'autres peuvent lire.
      */
     if (context.groupe) {
-      await routineStore.pauseForGroup(ownerUserId, routineId, channelId);
+      // L'avis d'abord : coupé entre les deux, le passage suivant refait la pause.
       await routineStore.finishRun(
         routineRunId,
         "skipped",
         AVIS_DU_GROUPE.routine,
       );
+      await routineStore.pauseForGroup(ownerUserId, routineId, channelId);
       return;
     }
 

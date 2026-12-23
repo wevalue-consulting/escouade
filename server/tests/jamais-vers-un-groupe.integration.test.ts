@@ -18,6 +18,10 @@ import { type Observable, of } from "rxjs";
 import { auditRoutineStore } from "../src/admin/controls";
 import { createAgentProfileStore } from "../src/agents/profile-store";
 import type { AgentActor } from "../src/agents/profile-types";
+import {
+  PERSON_QUESTION_WAITING,
+  resumePersonQuestion,
+} from "../src/approvals/question-resume";
 import type { AuditEventInput } from "../src/audit";
 import type { AppVariables } from "../src/auth/guards";
 import { createChannelStore } from "../src/channels/routes";
@@ -662,10 +666,10 @@ describe("une tâche qui vise déjà un groupe", () => {
       channelId: groupe.id,
     });
 
-    // Une autre tâche change, et celle qui attend garde ce qu'on lui redonne à l'identique.
-    const autre = await tacheVisant(qui, bot, directe.id);
+    // Une autre tâche du groupe change. Hors d'un groupe, une attente ne retient rien, comme avant.
+    const autre = await tacheVisant(qui, bot, groupe.id);
     const seconde = await canaux.create(qui, [bot]);
-    await taches.update(qui.id, autre, { channelId: seconde.id });
+    await taches.update(qui.id, autre, { channelId: directe.id });
     await attend(autre);
     await taches.update(qui.id, autre, { channelId: seconde.id });
     expect((await tache(autre)).channelId).toBe(seconde.id);
@@ -681,6 +685,54 @@ describe("une tâche qui vise déjà un groupe", () => {
         })
       ).status,
     ).toBe(200);
+  });
+
+  test("sa demande perdue ne retient pas la personne, et l'exécution garde sa place", async () => {
+    const { qui, bot, directe, groupe } = await alice();
+    const id = await tacheVisant(qui, bot, groupe.id);
+    const perdue = await attend(id);
+    await passage(id);
+    const change = await page(qui)("PUT", `/taches/${id}/conversation`, {
+      channelId: directe.id,
+      evenIfWaiting: true,
+    });
+    expect(change.status).toBe(200);
+    expect(await tache(id)).toMatchObject({
+      enabled: true,
+      channelId: directe.id,
+    });
+    // Si sa demande existe encore, elle finit dans son fil.
+    const [run] = await database
+      .select({ status: routineRuns.status })
+      .from(routineRuns)
+      .where(eq(routineRuns.id, perdue));
+    expect(run?.status).toBe("waiting");
+  });
+
+  test("coupée au milieu de l'arrêt, elle attend quand même un choix, et le passage suivant l'arrête", async () => {
+    const { qui, bot, groupe } = await alice();
+    const id = await tacheVisant(qui, bot, groupe.id);
+    let ecritures = 0;
+    const coupe = <T>(ecrire: () => Promise<T>) => {
+      ecritures += 1;
+      return ecritures > 1
+        ? Promise.reject(new Error("Le serveur s'arrête."))
+        : ecrire();
+    };
+    await passage(
+      id,
+      lanceur(tour, {
+        ...taches,
+        finishRun: (...args) => coupe(() => taches.finishRun(...args)),
+        pauseForGroup: (...args) => coupe(() => taches.pauseForGroup(...args)),
+      }),
+    );
+    expect(ecritures).toBe(2);
+    expect(await taches.listFor(qui.id)).toMatchObject([
+      { id, needsConversation: true },
+    ]);
+    await passage(id);
+    expect((await tache(id)).enabled).toBe(false);
   });
 
   test("dans une conversation directe, ou un groupe quitté, rien ne change", async () => {
@@ -949,9 +1001,12 @@ describe("un objectif qui vise déjà un groupe", () => {
     const [enAttente] = await executions(id);
     expect(enAttente?.status).toBe("waiting");
 
-    const change = () =>
-      appel("PUT", `/objectifs/${id}/conversation`, { channelId: directe.id });
-    expect((await change()).body.code).toBe("goal.run_open");
+    const change = (evenIfWaiting?: true) =>
+      appel("PUT", `/objectifs/${id}/conversation`, {
+        channelId: directe.id,
+        evenIfWaiting,
+      });
+    expect((await change()).body.code).toBe("goal.run_waiting");
 
     // La suivante est sautée avec sa raison. L'objectif reste actif, pour que la première se reprenne.
     await evenement(qui);
@@ -968,8 +1023,9 @@ describe("un objectif qui vise déjà un groupe", () => {
       "active",
     );
 
+    // Elle repart avec la réponse : personne ne passe outre, elle finit d'abord.
     await objectifs.resumeWaiting(qui.id, enAttente?.id ?? "", { ok: true });
-    expect((await change()).body.code).toBe("goal.run_open");
+    expect((await change(true)).body.code).toBe("goal.run_open");
     expect(await vider()).toEqual([groupe.threadId]);
     expect((await executions(id))[0]).toMatchObject({ status: "succeeded" });
 
@@ -978,6 +1034,117 @@ describe("un objectif qui vise déjà un groupe", () => {
     expect(await vider()).toEqual([]);
     expect((await objectif(id)).status).toBe("paused");
     expect((await change()).status).toBe(200);
+  });
+
+  test("sa demande perdue ne retient pas la personne : elle publie ailleurs quand même", async () => {
+    const { qui, bot, directe, groupe } = await alice();
+    const id = await objectifVisant(qui, bot, groupe);
+    await evenement(qui);
+    const [{ id: perdue } = { id: "" }] = await executions(id);
+    await database
+      .update(responsibilityRuns)
+      .set({ status: "waiting", waiting: { kind: "computer" } })
+      .where(eq(responsibilityRuns.id, perdue));
+    await vider();
+    const change = await page(qui)("PUT", `/objectifs/${id}/conversation`, {
+      channelId: directe.id,
+      evenIfWaiting: true,
+    });
+    expect(change.status).toBe(200);
+    expect(await objectif(id)).toMatchObject({
+      status: "active",
+      channelId: directe.id,
+      threadId: directe.threadId,
+    });
+    // Reprise plus tard, elle répondrait dans un fil où rien n'a été demandé : elle s'arrête là.
+    expect((await executions(id))[0]).toMatchObject({
+      status: "skipped",
+      error: expect.stringContaining("s'est arrêtée là"),
+    });
+    expect(await objectifs.resumeWaiting(qui.id, perdue, {})).toBe(false);
+    await evenement(qui);
+    expect(await vider()).toEqual([directe.threadId]);
+  });
+
+  test("la réponse à une question reprend l'exécution qui l'a posée, même suivie d'une autre sautée", async () => {
+    const { qui, bot, groupe } = await alice();
+    const id = await objectifVisant(qui, bot, groupe);
+    const tours = [randomUUID(), randomUUID()];
+    // Deux exécutions attendent chacune leur question, puis un événement est sauté.
+    for (const runId of tours) {
+      const { runIds } = await evenement(qui);
+      await database
+        .update(responsibilityRuns)
+        .set({
+          status: "waiting",
+          waiting: { kind: PERSON_QUESTION_WAITING, continuation: { runId } },
+        })
+        .where(eq(responsibilityRuns.id, runIds[0] ?? ""));
+    }
+    await evenement(qui);
+    expect(await vider()).toEqual([]);
+    const aucunAutreTour = async () => {
+      throw new Error("Un tour à part est parti.");
+    };
+    await resumePersonQuestion({
+      ownerUserId: qui.id,
+      question: {
+        actorId: qui.id,
+        botId: bot,
+        threadId: groupe.threadId,
+        runId: tours[0] ?? "",
+        question: "Quel mois ?",
+        mode: "completed_question",
+        initiator: { kind: "responsibility", id },
+      },
+      response: "Mars.",
+      messageId: "m",
+      runTurn: aucunAutreTour,
+      responsibilities: objectifs,
+      responsibilityTurn: () => aucunAutreTour,
+    });
+    expect((await executions(id)).map(({ status }) => status)).toEqual([
+      "queued",
+      "waiting",
+      "skipped",
+    ]);
+    expect(await vider()).toEqual([groupe.threadId]);
+  });
+
+  test("un événement reçu pendant que l'arrêt s'écrit laisse sa trace", async () => {
+    const { qui, bot, groupe } = await alice();
+    const id = await objectifVisant(qui, bot, groupe);
+    await evenement(qui);
+    const arret = Promise.withResolvers<void>();
+    const verrou = Promise.withResolvers<void>();
+    const [{ id: premiere } = { id: "" }] = await executions(id);
+    const ecriture = database.transaction(async (transaction) => {
+      await transaction
+        .select({ id: responsibilities.id })
+        .from(responsibilities)
+        .where(eq(responsibilities.id, id))
+        .for("update");
+      verrou.resolve();
+      await arret.promise;
+      await transaction
+        .update(responsibilityRuns)
+        .set({ status: "skipped", error: AVIS_OBJECTIF })
+        .where(eq(responsibilityRuns.id, premiere));
+      await transaction
+        .update(responsibilities)
+        .set({ status: "paused" })
+        .where(eq(responsibilities.id, id));
+    });
+    await verrou.promise;
+    const recu = evenement(qui);
+    await Bun.sleep(150);
+    arret.resolve();
+    await ecriture;
+    expect((await recu).runIds).toEqual([]);
+    expect(await executions(id)).toMatchObject([
+      { status: "skipped", error: AVIS_OBJECTIF },
+      { status: "skipped", error: AVIS_OBJECTIF },
+    ]);
   });
 
   test("une exécution en cours empêche aussi le changement", async () => {

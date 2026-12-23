@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { GrantedTool } from "@openbot/toolkit/granted-tool";
 import { z } from "zod";
+import { OBJECTIF_DE_GROUPE } from "../channels/hors-du-groupe";
 import type { ResponsibilityEngine } from "./engine";
 import {
   ResponsibilityNotFoundError,
@@ -10,10 +11,6 @@ import {
   responsibilityPatchSchema,
   whyItRepeats,
 } from "./types";
-
-/** Escouade (#1861) : ce que le collègue IA dit d'un objectif qui vise un groupe. */
-const CONVERSATION_DE_GROUPE =
-  "This goal posts into a group conversation, so it doesn't run. Only the person can change that: they open it on the Bot's Goals page and choose where it posts.";
 
 /**
  * A goal's own tools, for the run that works on it. Identities come from the signed run, never model
@@ -109,9 +106,7 @@ export function responsibilityTools(options: {
           .filter((goal) => goal.agentId === agentId)
           // Escouade (#1861) : dit en mots pour le modèle, qui ne peut pas le régler lui-même.
           .map(({ groupConversation, needsConversation: _, ...goal }) =>
-            groupConversation
-              ? { ...goal, note: CONVERSATION_DE_GROUPE }
-              : goal,
+            groupConversation ? { ...goal, note: OBJECTIF_DE_GROUPE } : goal,
           ),
     ),
     tool(

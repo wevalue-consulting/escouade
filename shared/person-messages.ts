@@ -261,16 +261,23 @@ const CATALOGUE = {
   "routine.run_waiting": {
     params: {},
     fr: () =>
-      "Une exécution de cette tâche attend encore votre réponse. Répondez-lui d'abord, puis choisissez où la tâche publie.",
+      "Une exécution de cette tâche attend encore votre réponse. Répondez-lui d'abord. Si sa demande n'existe plus, publiez ici quand même : l'exécution suivante peut vous redemander la même action.",
     en: () =>
-      "A run of this routine is still waiting for your answer. Answer it first, then choose where the routine posts.",
+      "A run of this routine is still waiting for your answer. Answer it first. If its request no longer exists, post here anyway: the next run may ask you for the same action again.",
+  } satisfies Entry<Record<never, never>>,
+  "goal.run_waiting": {
+    params: {},
+    fr: () =>
+      "Une exécution de cet objectif attend encore votre réponse. Répondez-lui d'abord. Si sa demande n'existe plus, publiez ici quand même : cette exécution s'arrête, et la suivante peut vous redemander la même action.",
+    en: () =>
+      "A run of this goal is still waiting for your answer. Answer it first. If its request no longer exists, post here anyway: that run stops, and the next one may ask you for the same action again.",
   } satisfies Entry<Record<never, never>>,
   "goal.run_open": {
     params: {},
     fr: () =>
-      "Une exécution de cet objectif n'est pas finie. Si elle vous attend, répondez-lui d'abord, puis choisissez où l'objectif publie.",
+      "Une exécution de cet objectif est en cours. Attendez qu'elle finisse, puis choisissez où l'objectif publie.",
     en: () =>
-      "A run of this goal hasn't finished. If it is waiting for you, answer it first, then choose where the goal posts.",
+      "A run of this goal is in progress. Wait for it to finish, then choose where the goal posts.",
   } satisfies Entry<Record<never, never>>,
   "group.outside_service": {
     params: { email: "string", service: "string" },

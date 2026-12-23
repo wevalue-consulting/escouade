@@ -4527,8 +4527,8 @@ conversation**, qui porte son nom, ou l'une de vos conversations directes avec c
 vous avez déjà autorisé pour elle y vaut aussi. Si un événement réveille un objectif pendant qu'il est
 arrêté, son historique le dit, et rien ne s'exécute.
 
-Tant qu'une exécution attend votre réponse, la tâche ou l'objectif ne change pas de conversation :
-répondez d'abord à la demande.
+Si une exécution attend votre réponse, répondez-lui d'abord : sinon, la suivante pourrait vous
+redemander la même action. Si sa demande n'existe plus, **Publier ici quand même** passe outre.
 
 L'heure est celle du fuseau horaire de la tâche : celui de votre navigateur quand vous la créez sur
 la page, le vôtre quand vous la demandez dans une conversation. Une tâche « chaque jour à 8 h » à

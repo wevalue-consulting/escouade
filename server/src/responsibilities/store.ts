@@ -10,7 +10,12 @@ import {
   sql,
 } from "drizzle-orm";
 import { EST_PARTAGEE } from "../channels/apercu";
-import { AVIS_DU_GROUPE, estUnGroupe } from "../channels/hors-du-groupe";
+import {
+  ABANDONNEE,
+  AVIS_DU_GROUPE,
+  estUnGroupe,
+  OBJECTIF_DE_GROUPE,
+} from "../channels/hors-du-groupe";
 import { reasonWithoutStatement } from "../db/query-failure";
 import type { Database } from "../db/client";
 import { channelMemberships, channels } from "../db/schema";
@@ -40,6 +45,7 @@ import {
   ResponsibilityRefusedError,
   ResponsibilityRunOpenError,
   type ResponsibilityStore,
+  ResponsibilityWaitingError,
   routineRunsGoal,
   whyItRepeats,
 } from "./types";
@@ -159,15 +165,15 @@ export function createResponsibilityStore(
     return trigger ? "event" : null;
   }
   /**
-   * Escouade (#1861) : une exécution de cet objectif a commencé et n'est pas finie. Elle attend une
-   * réponse, elle tourne, ou elle repart avec la réponse reçue. Celle qui n'a pas commencé ne compte pas.
+   * Escouade (#1861) : les exécutions de cet objectif qui ont commencé et ne sont pas finies. Chacune
+   * attend une réponse, tourne, ou repart avec la réponse reçue. Celle qui n'a pas commencé ne compte pas.
    */
-  async function executionOuverte(
+  async function executionsOuvertes(
     connection: Connection,
     id: string,
-  ): Promise<boolean> {
-    const [row] = await connection
-      .select({ id: responsibilityRuns.id })
+  ): Promise<{ attendent: string[]; tourne: boolean; aucune: boolean }> {
+    const rows = await connection
+      .select({ id: responsibilityRuns.id, status: responsibilityRuns.status })
       .from(responsibilityRuns)
       .where(
         and(
@@ -180,9 +186,15 @@ export function createResponsibilityStore(
             ),
           ),
         ),
-      )
-      .limit(1);
-    return Boolean(row);
+      );
+    const attendent = rows
+      .filter(({ status }) => status === "waiting")
+      .map((row) => row.id);
+    return {
+      attendent,
+      tourne: rows.length > attendent.length,
+      aucune: rows.length === 0,
+    };
   }
   /** Escouade (#1861) : cet objectif a été arrêté parce qu'il visait un groupe, pas par la personne. */
   const ARRETE_POUR_LE_GROUPE = sql<boolean>`exists (select 1 from ${responsibilityRuns} where ${responsibilityRuns.responsibilityId} = ${responsibilities.id} and ${responsibilityRuns.error} = ${AVIS_DU_GROUPE.goal})`;
@@ -254,7 +266,7 @@ export function createResponsibilityStore(
         return row;
       });
     },
-    async setConversation(ownerUserId, id, channelId) {
+    async setConversation(ownerUserId, id, channelId, evenIfWaiting = false) {
       const goal = await owned(database, ownerUserId, id);
       // Lu avant la transaction, comme dans `beginRun` : il prend ses propres connexions.
       const target = await options.resolveTarget(
@@ -274,11 +286,25 @@ export function createResponsibilityStore(
           );
         if (await estUnGroupe(transaction, ownerUserId, channelId))
           throw new ResponsibilityGroupError();
-        if (
-          channelId !== existing.channelId &&
-          (await executionOuverte(transaction, id))
-        )
-          throw new ResponsibilityRunOpenError();
+        if (channelId !== existing.channelId) {
+          const { attendent, tourne } = await executionsOuvertes(
+            transaction,
+            id,
+          );
+          if (tourne) throw new ResponsibilityRunOpenError();
+          if (attendent.length && !evenIfWaiting)
+            throw new ResponsibilityWaitingError();
+          // Reprise plus tard, elle répondrait dans un fil où rien n'a été demandé.
+          if (attendent.length)
+            await transaction
+              .update(responsibilityRuns)
+              .set({
+                status: "skipped",
+                error: ABANDONNEE,
+                finishedAt: new Date(),
+              })
+              .where(inArray(responsibilityRuns.id, attendent));
+        }
         const [row] = await transaction
           .update(responsibilities)
           .set({
@@ -312,9 +338,9 @@ export function createResponsibilityStore(
         if (
           status === "active" &&
           (await estUnGroupe(transaction, ownerUserId, existing.channelId)) &&
-          !(await executionOuverte(transaction, id))
+          (await executionsOuvertes(transaction, id)).aucune
         )
-          throw new ResponsibilityGroupError();
+          throw new ResponsibilityGroupError(OBJECTIF_DE_GROUPE);
         const [row] = await transaction
           .update(responsibilities)
           .set({
@@ -468,14 +494,7 @@ export function createResponsibilityStore(
           .where(
             and(
               eq(responsibilities.ownerUserId, event.ownerUserId),
-              // Escouade (#1861) : arrêté parce qu'il visait un groupe, il dit ce qu'il a manqué.
-              or(
-                eq(responsibilities.status, "active"),
-                and(
-                  eq(responsibilities.status, "paused"),
-                  ARRETE_POUR_LE_GROUPE,
-                ),
-              ),
+              inArray(responsibilities.status, ["active", "paused"]),
               ...(event.responsibilityId
                 ? [eq(responsibilities.id, event.responsibilityId)]
                 : []),
@@ -497,9 +516,20 @@ export function createResponsibilityStore(
         const runIds: string[] = [];
         for (const goal of matching) {
           const runId = randomUUID();
+          /*
+           * Escouade (#1861) : arrêté parce qu'il visait un groupe, il dit ce qu'il a manqué. Lu une fois
+           * son verrou pris : avec lui, l'avis que l'arrêt écrivait à cet instant n'était pas encore là.
+           */
           if (goal.status === "paused") {
+            const [arrete] = await transaction
+              .select({ id: responsibilities.id })
+              .from(responsibilities)
+              .where(
+                and(eq(responsibilities.id, goal.id), ARRETE_POUR_LE_GROUPE),
+              );
             if (
-              await estUnGroupe(transaction, goal.ownerUserId, goal.channelId)
+              arrete &&
+              (await estUnGroupe(transaction, goal.ownerUserId, goal.channelId))
             )
               await transaction.insert(responsibilityRuns).values({
                 id: runId,
@@ -611,7 +641,7 @@ export function createResponsibilityStore(
               finishedAt: new Date(),
             })
             .where(eq(responsibilityRuns.id, runId));
-          if (!(await executionOuverte(transaction, goal.id)))
+          if ((await executionsOuvertes(transaction, goal.id)).aucune)
             await transaction
               .update(responsibilities)
               .set({ status: "paused", updatedAt: new Date() })

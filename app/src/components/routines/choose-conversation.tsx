@@ -23,6 +23,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { channelListQueryOptions } from "@/lib/channels/queries";
+import { failureCode } from "@/lib/client";
 import { t } from "@/lib/i18n";
 import { PRODUCT } from "@/lib/product-name";
 import {
@@ -89,6 +90,11 @@ function ChooseConversationDialog({
   const channels = useInfiniteQuery(channelListQueryOptions());
   const choose = useMutation(chooseConversationMutationOptions(queryClient));
   const [channelId, setChannelId] = useState(NEW_CONVERSATION);
+  const publier = (evenIfWaiting?: true) =>
+    choose.mutate({ work, channelId, evenIfWaiting }, { onSuccess: onClose });
+  const attendUneReponse =
+    failureCode(choose.error) ===
+    (work.kind === "goal" ? "goal.run_waiting" : "routine.run_waiting");
   const items: Record<string, string> = {
     [NEW_CONVERSATION]: t("Une nouvelle conversation", "A new conversation"),
     ...Object.fromEntries(
@@ -147,9 +153,21 @@ function ChooseConversationDialog({
             </Select>
           </Field>
           {choose.error ? (
-            <p className="mt-4 text-destructive text-sm" role="alert">
+            <p className="text-destructive text-sm" role="alert">
               {choose.error.message}
             </p>
+          ) : null}
+          {/* Une demande perdue ne retient pas la personne pour toujours. */}
+          {attendUneReponse ? (
+            <Button
+              className="self-start"
+              onClick={() => publier(true)}
+              size="sm"
+              type="button"
+              variant="outline"
+            >
+              {t("Publier ici quand même", "Post here anyway")}
+            </Button>
           ) : null}
         </DialogBody>
         <DialogFooter className="mt-4">
@@ -158,9 +176,7 @@ function ChooseConversationDialog({
           </Button>
           <Button
             disabled={choose.isPending}
-            onClick={() =>
-              choose.mutate({ work, channelId }, { onSuccess: onClose })
-            }
+            onClick={() => publier()}
             size="sm"
             type="button"
           >

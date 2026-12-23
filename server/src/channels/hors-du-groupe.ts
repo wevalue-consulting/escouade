@@ -13,8 +13,9 @@ import { EST_PARTAGEE } from "./apercu";
  * déjà un s'arrête à son passage suivant, sans tour, et la personne choisit elle-même où il publie : rien
  * n'est ouvert ni déplacé à sa place.
  *
- * Une exécution qui attend déjà une réponse finit dans son fil. Tant qu'elle attend, la conversation ne
- * change pas : la suivante redemanderait ailleurs la même action.
+ * Une exécution qui attend déjà une réponse finit dans son fil. Tant qu'elle attend, il ne quitte pas le
+ * groupe : l'exécution suivante redemanderait ailleurs la même action. Mais rien ne dit ici si sa demande
+ * existe encore. La personne peut donc passer outre, sur la page, sans quoi elle resterait bloquée.
  */
 
 /** Pour le modèle, quand il n'y a rien à lui proposer. La page a sa phrase (`group.direct_only`). */
@@ -28,6 +29,14 @@ export const refusEtChoix = (conversations: string) =>
 /** Le même refus, quand la personne n'a aucune conversation à elle avec ce collègue IA. */
 export const REFUS_SANS_AUTRE_CONVERSATION =
   "A routine or a goal never posts into a group conversation, so nothing was done. The person has no conversation with you alone yet. Ask them to start one with you, and to ask again there.";
+
+/** Pour le modèle : aucun de ses outils ne change la conversation d'un objectif. */
+export const OBJECTIF_DE_GROUPE =
+  "This goal posts into a group conversation, so it doesn't run. Only the person can change that: they open it on the Bot's Goals page and choose where it posts.";
+
+/** L'historique d'une exécution qui attendait, quand la personne a publié ailleurs quand même. */
+export const ABANDONNEE =
+  "Vous avez choisi une autre conversation avant la réponse. Cette exécution s'est arrêtée là.";
 
 /**
  * L'historique d'un passage arrêté pour cette raison. C'est aussi ce qui distingue une pause posée par

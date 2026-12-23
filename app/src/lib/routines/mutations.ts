@@ -124,16 +124,19 @@ export function chooseConversationMutationOptions(queryClient: QueryClient) {
     mutationFn: ({
       work,
       channelId,
+      evenIfWaiting,
     }: {
       work: WorkInGroup;
       channelId: string;
+      /** Même si une exécution attend encore sa réponse : la personne vient de lire ce que cela fait. */
+      evenIfWaiting?: true;
     }) =>
       inConversation({ ...work, channelId }, (chosen) =>
         client(
           `/api/${work.kind === "goal" ? "responsibilities" : "routines"}/${encodeURIComponent(work.id)}/conversation`,
           {
             method: "PUT",
-            body: { channelId: chosen },
+            body: { channelId: chosen, evenIfWaiting },
             fallback: t(
               "La conversation n'a pas pu être changée. Réessayez.",
               "Couldn't change the conversation. Try again.",

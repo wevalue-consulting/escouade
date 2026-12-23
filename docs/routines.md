@@ -55,9 +55,14 @@ La personne choisit donc elle-même où ils publient ; le serveur n'ouvre ni ne 
 - **Un événement qui réveille un objectif arrêté** par cette règle laisse une exécution `skipped` dans
   son historique, avec la même raison : il est manqué, et cela se voit.
 - **Une exécution qui attend une réponse** (une validation, par exemple) finit dans le fil où elle a
-  commencé. Tant qu'elle attend, la conversation ne change pas (`routine.run_waiting`, `goal.run_open`) :
-  l'exécution suivante redemanderait la même action ailleurs. Cela vaut pour toutes les routines et tous
-  les objectifs, groupe ou non. Pour un objectif, une exécution en cours compte aussi.
+  commencé. Tant qu'elle attend, la routine ou l'objectif ne quitte pas le groupe (`routine.run_waiting`,
+  `goal.run_waiting`) : l'exécution suivante redemanderait la même action ailleurs. Mais une exécution
+  peut rester en attente d'une demande qui n'existe plus. La page propose donc **Publier ici quand même**
+  (`evenIfWaiting`). Pour un objectif, l'exécution qui attendait s'arrête alors, avec sa raison ; celle
+  d'une routine reste où elle est. Une exécution d'objectif en cours, elle, finit d'abord
+  (`goal.run_open`).
+- **Un groupe réduit à un seul collègue IA** (les autres ont été supprimés) reste un groupe s'il a
+  plusieurs personnes. Le formulaire peut encore le proposer ; le serveur le refuse avec sa phrase.
 
 Pour les trouver avant une mise à jour, voir le
 [guide des administrateurs](guide/administrateurs.md#tâches-et-objectifs-qui-visent-un-groupe).
