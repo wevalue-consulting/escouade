@@ -4530,8 +4530,8 @@ vous avez déjà autorisé pour elle y vaut aussi. Si un événement réveille u
 arrêté, son historique le dit, et rien ne s'exécute.
 
 Si une exécution attend votre réponse, répondez-lui d'abord : sinon, la suivante pourrait vous
-redemander la même action. Si vous venez de le faire, attendez qu'elle finisse. Si sa demande a disparu
-sans réponse de votre part : pour une tâche, **Publier ici quand même** passe outre ; pour un objectif,
+redemander la même action. Si vous venez de le faire, ou si elle tourne encore, attendez qu'elle
+finisse. Si sa demande a disparu sans réponse de votre part : pour une tâche, **Publier ici quand même** passe outre ; pour un objectif,
 **Terminer**, puis créez-en un autre.
 
 L'heure est celle du fuseau horaire de la tâche : celui de votre navigateur quand vous la créez sur

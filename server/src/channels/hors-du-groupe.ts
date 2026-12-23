@@ -112,8 +112,8 @@ export async function partagentUnGroupe(
  * conversations ne se donnent au modèle qu'à cette condition : sa réponse pourrait les dire. L'accord donné
  * pour ses réponses ne vaut pas pour eux. Un relais garde le fil d'origine (`sourceThreadId`).
  *
- * Le doute vaut « à plusieurs » : le fil d'une conversation qu'elle a quittée, ou un fil inconnu dès qu'elle
- * partage une conversation avec quelqu'un.
+ * Le doute vaut « à plusieurs » : le fil d'un collègue IA dans un groupe qu'elle a quitté, ou un fil inconnu
+ * dès qu'elle partage une conversation avec quelqu'un.
  */
 export async function seuleALire(
   connection: Pick<Database, "select">,

@@ -614,14 +614,27 @@ describe("demandé au collègue IA", () => {
     expect(fil).toContain("Other people may read this conversation");
     expect(montre(fil)).toEqual([]);
 
-    // Dans sa propre conversation, où elle est seule à lire, les titres restent donnés.
-    const chezElle = await withSourceThread(la.directe.threadId, () =>
-      outils(la.directe.threadId).appeler(la, "create_routine", {
-        ...DEMANDE,
-        channelId: la.groupe.id,
-      }),
-    );
-    expect(montre(texteDe(chezElle))).toEqual(secrets);
+    // Dans sa propre conversation, où elle est seule à lire, les titres restent donnés, avec ou sans fil
+    // d'origine : un tour ordinaire n'en a pas.
+    await taches.setEnabled(la.qui.id, but, false);
+    await database
+      .update(routines)
+      .set({ channelId: la.groupe.id })
+      .where(eq(routines.id, but));
+    const { appeler } = outils(la.directe.threadId);
+    for (const [nom, args] of [
+      ["create_routine", { ...DEMANDE, channelId: la.groupe.id }],
+      ["create_goal", { ...OBJECTIF, channelId: la.groupe.id }],
+      ["update_routine", { id: but, channelId: la.groupe.id }],
+      ["update_routine", { id: but, channelId: "inconnue" }],
+      ["update_routine", { id: but, enabled: true }],
+    ] as const) {
+      expect(montre(texteDe(await appeler(la, nom, args)))).toEqual(secrets);
+      const origine = await withSourceThread(la.directe.threadId, () =>
+        appeler(la, nom, args),
+      );
+      expect(montre(texteDe(origine))).toEqual(secrets);
+    }
 
     // Appelé depuis le groupe par un relais, c'est le groupe qui lira, quel que soit le fil de l'appel.
     const relais = await withSourceThread(la.filDuGroupe, () =>
@@ -645,6 +658,23 @@ describe("demandé au collègue IA", () => {
       outils(la.filDuGroupe).appeler(la, "create_routine", DEMANDE),
     );
     expect(montre(texteDe(partie))).toEqual([]);
+
+    // Un groupe supprimé n'est plus lu par personne : un fil inconnu ne fait plus douter.
+    await database.insert(channelMemberships).values({
+      channelId: la.groupe.id,
+      userId: la.qui.id,
+    });
+    await database
+      .update(channels)
+      .set({ deletedAt: new Date() })
+      .where(eq(channels.id, la.groupe.id));
+    expect(
+      montre(
+        texteDe(
+          await outils("fil-inconnu").appeler(la, "create_routine", DEMANDE),
+        ),
+      ),
+    ).toEqual(secrets);
   });
 
   test("par un relais dont le fil n'est à aucune conversation, il demande au lieu de choisir", async () => {

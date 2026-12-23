@@ -1,5 +1,6 @@
 import { runTimeZone } from "@openbot/shared/person-time-zone";
 import { currentApprovalContext } from "@openbot/toolkit/continuation";
+import { withSourceThread } from "../agents/source-thread";
 import { cutAtCodeUnits } from "../channels/text";
 import { reasonWithoutStatement } from "../db/query-failure";
 import { appsPage } from "../edition";
@@ -685,7 +686,10 @@ export async function callTool(
         return failure("Say what to change about that routine.");
       }
 
-      const routine = await tools.update(ownerUserId, id, patch);
+      // Escouade (#1861) : un refus nomme ses conversations selon qui lit celle-ci (`seuleALire`).
+      const routine = await withSourceThread(connection.threadId?.trim(), () =>
+        tools.update(ownerUserId, id, patch),
+      );
       return await describeWritten(
         tools,
         routine,
