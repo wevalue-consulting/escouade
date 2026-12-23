@@ -1621,18 +1621,32 @@ describe("une tâche confiée, ou une conversation à deux (#1871)", () => {
       const s = await seed();
       if (cause === "réglée par une autre personne") partages.add(s.botId);
       await lancer(s, "une tâche confiée");
-      // Une réponse sans rapport ne la fait pas taire.
-      await ecrire(s, "Quelle heure est-il ?");
+      // Un message suivant s'arrête sur la même demande : la raison n'est dite qu'une fois.
+      await lancer(s, "un message de Slack", appeler("computer_read"));
       await finir(s);
       await Promise.all([serveur("b").passer(), serveur("c").passer()]);
       await passer();
       expect(requetes).toHaveLength(2);
-      expect(await dits(s)).toEqual(["Réponse 2", phrase]);
+      expect(await dits(s)).toEqual([phrase]);
       expect(avis).toEqual([phrase]);
       expect((await conversation(s.own.id))?.lastMessage).toBe(phrase);
     },
     30_000,
   );
+
+  test("personne ne remplit le champ : la raison est dite, même si une autre réponse s'est servie de l'ordinateur entre-temps", async () => {
+    const s = await seed();
+    await lancer(s, "une tâche confiée", DEMANDE_DE_SECRET);
+    const normal = script;
+    script = (request) =>
+      requetes.length === 2 ? appeler("computer_list_files") : normal(request);
+    await ecrire(s, "Où en es-tu ?");
+    posteDe(s.botId).decalage = HELP_REQUEST_TTL_MS + 1_000;
+    await passer();
+    await passer();
+    expect(requetes).toHaveLength(3);
+    expect(await dits(s)).toEqual(["Réponse 3", SANS_REPRISE.secret.expiree]);
+  }, 30_000);
 
   test("le champ est redemandé dans la même conversation : la première demande se tait, la seconde reprend", async () => {
     const s = await seed();
@@ -1661,7 +1675,7 @@ describe("une tâche confiée, ou une conversation à deux (#1871)", () => {
     expect(requetes).toHaveLength(5);
     expect(await passage()).toMatchObject(REUSSI);
     expect((await file(HELP_RESUME_KIND, premier))?.lastError).toContain(
-      "had gone on in the browser",
+      "already waiting for a later request",
     );
     expect((await file(HELP_RESUME_KIND, second))?.lastError).toBeNull();
   }, 30_000);

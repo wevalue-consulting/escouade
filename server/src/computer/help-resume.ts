@@ -14,7 +14,7 @@
  * Le secret n'est nulle part ici. L'ordinateur ne le garde pas, et dit seulement que le champ est
  * rempli.
  */
-import { and, eq, gt, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { ApprovalContinuation } from "../approvals/types";
 import type { Database } from "../db/client";
@@ -180,13 +180,13 @@ async function attenteDe(
 async function tourDuFil(
   database: Database,
   id: string,
-  { threadId, runId, requestId, fin }: z.infer<typeof payloadSchema>,
+  lue: z.infer<typeof payloadSchema>,
   coupee: boolean,
 ): Promise<Record<string, unknown> | null | undefined> {
+  const { threadId, runId, fin } = lue;
   if (!threadId || !runId) return undefined;
   const [tour] = await database
     .select({
-      finiLe: localThreadRuns.createdAt,
       waiting: sql<Record<string, unknown> | null>`jsonb_path_query_first(
         ${localThreadRuns.events},
         '$[*] ? (@.type == "CUSTOM" && @.name == "openbot.headless.waiting").value ? (@.computerWaitId == $id)',
@@ -210,46 +210,19 @@ async function tourDuFil(
   if (!tour?.waiting) return undefined;
   // Coupée après son tour, qui est dans la conversation : elle n'a pas été interrompue.
   if (coupee && fin === "rendue" && tour.dejaRepris) return null;
-  return (await depasse(
-    database,
-    id,
-    { threadId, requestId, fin },
-    tour.finiLe,
-  ))
-    ? null
-    : tour.waiting;
+  return (await remplacee(database, id, lue)) ? null : tour.waiting;
 }
 
 /**
- * La conversation est allée plus loin dans le navigateur. La main rendue ne fait reprendre que le dernier
- * tour arrêté sur elle. Et une demande finie autrement ne dit pas « je me suis arrêté là » quand un tour
- * suivant s'est servi du navigateur : un code redemandé remplace la première demande, par exemple.
+ * La conversation à deux s'est arrêtée depuis sur une demande plus récente. La même (deux réponses qui
+ * attendent la même main) : seule la dernière reprend, ou dit pourquoi elle s'arrête. Une autre (un code
+ * redemandé) : elle remplace celle-ci, qui se tait, sauf si la personne y a répondu.
  */
-async function depasse(
+async function remplacee(
   database: Database,
   id: string,
-  {
-    threadId,
-    requestId,
-    fin,
-  }: { threadId: string; requestId?: string; fin: Fin },
-  finiLe: Date,
+  { threadId, requestId, fin }: z.infer<typeof payloadSchema>,
 ): Promise<boolean> {
-  if (fin !== "rendue") {
-    const [suite] = await database
-      .select({ runId: localThreadRuns.runId })
-      .from(localThreadRuns)
-      .where(
-        and(
-          eq(localThreadRuns.threadId, threadId),
-          gt(localThreadRuns.createdAt, finiLe),
-          sql`jsonb_path_exists(${localThreadRuns.events}, '$[*] ? (@.type == "TOOL_CALL_START" && @.toolCallName starts with "computer_")')`,
-        ),
-      )
-      .limit(1);
-    return suite !== undefined;
-  }
-  if (!requestId) return false;
   const [suivante] = await database
     .select({ key: workItems.key })
     .from(workItems)
@@ -257,8 +230,10 @@ async function depasse(
       and(
         eq(workItems.kind, HELP_WATCH_KIND),
         sql`${workItems.payload} ->> 'threadId' = ${threadId}`,
-        sql`${workItems.payload} ->> 'requestId' = ${requestId}`,
         sql`${workItems.payload} ->> 'runId' is not null`,
+        fin === "rendue"
+          ? sql`${workItems.payload} ->> 'requestId' = ${requestId}`
+          : undefined,
         sql`${workItems.createdAt} > (
           select premiere.created_at from ${workItems} premiere
           where premiere.kind = ${HELP_WATCH_KIND} and premiere.key = ${id}
@@ -292,7 +267,7 @@ export function createHelpResumeTick(
       conversationPartie:
         "The conversation is gone, so the work was not picked up after a person helped in the browser.",
       demandePartie:
-        "What waited for this help in the browser was already closed, or the conversation had gone on in the browser since.",
+        "What waited for this help in the browser was already closed, or its conversation was already waiting for a later request.",
       jamaisAttendue: RIEN_N_ATTEND,
       ecart: aideNonRepriseParce,
     },

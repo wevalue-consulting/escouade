@@ -3753,9 +3753,16 @@ ni la veille ni la reprise. La file ne porte que des identifiants, jamais le mot
 l'ordinateur garde avec la demande l'identifiant de la personne qui y a répondu, trente jours au plus, sauf
 pour la dernière demande, gardée jusqu'à la suivante. Au journal du serveur : `computer-help-watch-error`, `computer-help-resume-failed`, et
 `computer-help-purged` pour les lignes finies, retirées sept jours plus tard. Un passage resté « en attente »
-d'une aide avant cette version le reste. Un tour qui n'est pas celui d'une tâche programmée, d'un objectif ou
-d'un groupe (une tâche confiée, une conversation reprise après une validation) ne reprend toujours pas après
-une aide.
+d'une aide avant cette version le reste.
+
+**Une tâche confiée et une conversation à deux reprennent de la même façon (#1871)** : le tour d'une tâche
+confiée, celui d'un message en attente ou venu de Slack ou de Teams, celui qui suit une validation, une
+question ou une connexion, et celui d'un retour prévu par le collègue IA. Rien ne les attend dans une table à
+part : la file nomme le tour arrêté, et la reprise le relit dans la conversation enregistrée. La conversation
+supprimée, il n'y a plus rien à reprendre. Si plusieurs réponses de la conversation attendaient la même
+main, seule la dernière reprend, ou dit pourquoi elle s'arrête. Un champ redemandé remplace la première demande,
+qui se termine sans phrase. La réponse du tour repris, ou la raison de l'arrêt, part aussi là où vont les nouvelles de la
+personne (Slack, téléphone). Un tour arrêté avant cette version ne reprend pas de lui-même.
 
 Un outil du tour qui ne finit jamais tient la conversation jusqu'au redémarrage du serveur : le tour
 arrêté attend la fin de l'outil en cours avant de la rendre. Une action d'ordinateur ne peut pas le
