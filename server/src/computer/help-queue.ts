@@ -10,13 +10,29 @@
  *
  * Elles ne portent que des identifiants : ni le motif, ni la page, ni le secret, ni la conversation.
  * La suite du tour est sur ce qui l'attend : le passage, l'objectif ou la ligne de groupe.
+ *
+ * Escouade (#1871) : une tâche confiée et une conversation à deux n'ont pas de telle ligne. Leur attente
+ * est le tour arrêté lui-même, tel que la conversation le garde (`local_thread_runs`), et disparaît avec
+ * elle. La ligne de file le nomme alors (`runId`).
  */
-import { and, eq, inArray, isNotNull, or, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  inArray,
+  isNotNull,
+  notExists,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
+import { FOLLOW_UP_INITIATOR_PREFIX } from "../agents/follow-up-initiator";
 import { currentApprovalContext } from "../approvals/types";
+import type { AuditInitiator } from "../audit";
 import type { Database } from "../db/client";
-import { routineRuns, workItems } from "../db/schema";
-import { groupMessages } from "../db/schema/group";
+import { channelThreads, routineRuns, workItems } from "../db/schema";
+import { groupBotThreads, groupMessages } from "../db/schema/group";
 import { responsibilityRuns } from "../db/schema/responsibilities";
+import { localThreadRuns } from "../db/schema/threads";
 
 export const HELP_WATCH_KIND = "computer-help.watch";
 export const HELP_RESUME_KIND = "computer-help.resume";
@@ -37,8 +53,8 @@ export type DemandeOuverte = {
 export type Veiller = (demande: DemandeOuverte) => Promise<string>;
 
 /**
- * Un passage, un objectif ou une ligne de groupe attend la demande de cette ligne de file. Le tour d'une
- * tâche confiée, lui, ne garde pas son attente : sa reprise ne trouvera rien à relancer.
+ * Un passage, un objectif, une ligne de groupe ou un tour de la conversation attend la demande de cette
+ * ligne de file. Le tour reste dans la conversation après coup : la ligne, une fois finie, n'attend plus.
  */
 export const demandeAttendue = (): SQL<boolean> => sql<boolean>`(
   exists (
@@ -53,14 +69,68 @@ export const demandeAttendue = (): SQL<boolean> => sql<boolean>`(
     select 1 from ${groupMessages}
     where ${groupMessages.status} = 'waiting'
       and ${groupMessages.details} ->> 'computerWaitId' = ${workItems.key}
+  ) or (
+    ${workItems.finishedAt} is null and exists (
+      select 1 from ${localThreadRuns}
+      where ${localThreadRuns.threadId} = ${workItems.payload} ->> 'threadId'
+        and ${localThreadRuns.runId} = ${workItems.payload} ->> 'runId'
+    )
   )
 )`;
+
+/**
+ * Escouade (#1871) : la conversation est seule à attendre ce tour. Lancé par la personne (une tâche
+ * confiée, un message, la suite d'une validation) ou par un rappel, il n'a pas de ligne à lui. Une tâche
+ * programmée et un objectif ont la leur, parfois écrite un instant plus tard. Le fil d'un groupe ou d'un
+ * sous-agent n'est pas une conversation à deux.
+ */
+async function tenuParLaConversation(
+  database: Database,
+  ownerUserId: string,
+  threadId: string,
+  initiator: AuditInitiator | undefined,
+): Promise<boolean> {
+  if (
+    initiator?.kind !== "person" &&
+    !(
+      initiator?.kind === "routine" &&
+      initiator.id.startsWith(FOLLOW_UP_INITIATOR_PREFIX)
+    )
+  )
+    return false;
+  const [directe] = await database
+    .select({ threadId: channelThreads.threadId })
+    .from(channelThreads)
+    .where(
+      and(
+        eq(channelThreads.userId, ownerUserId),
+        eq(channelThreads.threadId, threadId),
+        notExists(
+          database
+            .select({ threadId: groupBotThreads.threadId })
+            .from(groupBotThreads)
+            .where(eq(groupBotThreads.threadId, threadId)),
+        ),
+      ),
+    )
+    .limit(1);
+  return directe !== undefined;
+}
 
 export const createVeiller =
   (database: Database): Veiller =>
   async (demande) => {
     const id = crypto.randomUUID();
-    const { threadId, toolCallId } = currentApprovalContext() ?? {};
+    const { threadId, toolCallId, runId, initiator } =
+      currentApprovalContext() ?? {};
+    const seule =
+      threadId !== undefined &&
+      (await tenuParLaConversation(
+        database,
+        demande.ownerUserId,
+        threadId,
+        initiator,
+      ));
     await database.insert(workItems).values({
       kind: HELP_WATCH_KIND,
       key: id,
@@ -69,6 +139,7 @@ export const createVeiller =
         depuis: Date.now(),
         ...(threadId ? { threadId } : {}),
         ...(toolCallId ? { toolCallId } : {}),
+        ...(seule ? { runId } : {}),
       },
     });
     return id;

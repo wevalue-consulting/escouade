@@ -14,13 +14,14 @@
  * Le secret n'est nulle part ici. L'ordinateur ne le garde pas, et dit seulement que le champ est
  * rempli.
  */
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, gt, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { ApprovalContinuation } from "../approvals/types";
 import type { Database } from "../db/client";
-import { routineRuns } from "../db/schema";
+import { routineRuns, workItems } from "../db/schema";
 import { groupMessages } from "../db/schema/group";
 import { responsibilityRuns } from "../db/schema/responsibilities";
+import { localThreadRuns, localThreads } from "../db/schema/threads";
 import { aideNonRepriseParce } from "../people/ecart";
 import type { WorkQueue } from "../work/queue";
 import {
@@ -36,7 +37,12 @@ const payloadSchema = z.object({
   botId: z.string().min(1),
   demande: z.enum(["aide", "secret"]),
   fin: z.enum(FINS),
+  requestId: z.string().optional(),
+  threadId: z.string().optional(),
+  runId: z.string().optional(),
 });
+
+const NOM = "computer-help";
 
 export const AIDE_NON_REPRISE =
   "Je n'ai pas pu reprendre mon travail dans le navigateur après votre aide. Demandez-moi de continuer.";
@@ -167,6 +173,102 @@ async function attenteDe(
   return (passages[0] ?? objectifs[0] ?? lignes[0])?.waiting ?? undefined;
 }
 
+/**
+ * Escouade (#1871) : le tour arrêté d'une tâche confiée ou d'une conversation à deux, tel que la
+ * conversation le garde. `undefined` : il n'est pas encore écrit. `null` : il n'y a plus rien à faire.
+ */
+async function tourDuFil(
+  database: Database,
+  id: string,
+  { threadId, runId, requestId, fin }: z.infer<typeof payloadSchema>,
+  coupee: boolean,
+): Promise<Record<string, unknown> | null | undefined> {
+  if (!threadId || !runId) return undefined;
+  const [tour] = await database
+    .select({
+      finiLe: localThreadRuns.createdAt,
+      waiting: sql<Record<string, unknown> | null>`jsonb_path_query_first(
+        ${localThreadRuns.events},
+        '$[*] ? (@.type == "CUSTOM" && @.name == "openbot.headless.waiting").value ? (@.computerWaitId == $id)',
+        jsonb_build_object('id', ${id}::text)
+      )`,
+      dejaRepris: sql<boolean>`jsonb_path_exists(
+        ${localThreads.messages},
+        '$[*] ? (@.id starts with $debut)',
+        jsonb_build_object('debut', ${`${NOM}-result:${id}:`}::text)
+      )`,
+    })
+    .from(localThreadRuns)
+    .innerJoin(localThreads, eq(localThreads.id, localThreadRuns.threadId))
+    .where(
+      and(
+        eq(localThreadRuns.threadId, threadId),
+        eq(localThreadRuns.runId, runId),
+      ),
+    )
+    .limit(1);
+  if (!tour?.waiting) return undefined;
+  // Coupée après son tour, qui est dans la conversation : elle n'a pas été interrompue.
+  if (coupee && fin === "rendue" && tour.dejaRepris) return null;
+  return (await depasse(
+    database,
+    id,
+    { threadId, requestId, fin },
+    tour.finiLe,
+  ))
+    ? null
+    : tour.waiting;
+}
+
+/**
+ * La conversation est allée plus loin dans le navigateur. La main rendue ne fait reprendre que le dernier
+ * tour arrêté sur elle. Et une demande finie autrement ne dit pas « je me suis arrêté là » quand un tour
+ * suivant s'est servi du navigateur : un code redemandé remplace la première demande, par exemple.
+ */
+async function depasse(
+  database: Database,
+  id: string,
+  {
+    threadId,
+    requestId,
+    fin,
+  }: { threadId: string; requestId?: string; fin: Fin },
+  finiLe: Date,
+): Promise<boolean> {
+  if (fin !== "rendue") {
+    const [suite] = await database
+      .select({ runId: localThreadRuns.runId })
+      .from(localThreadRuns)
+      .where(
+        and(
+          eq(localThreadRuns.threadId, threadId),
+          gt(localThreadRuns.createdAt, finiLe),
+          sql`jsonb_path_exists(${localThreadRuns.events}, '$[*] ? (@.type == "TOOL_CALL_START" && @.toolCallName starts with "computer_")')`,
+        ),
+      )
+      .limit(1);
+    return suite !== undefined;
+  }
+  if (!requestId) return false;
+  const [suivante] = await database
+    .select({ key: workItems.key })
+    .from(workItems)
+    .where(
+      and(
+        eq(workItems.kind, HELP_WATCH_KIND),
+        sql`${workItems.payload} ->> 'threadId' = ${threadId}`,
+        sql`${workItems.payload} ->> 'requestId' = ${requestId}`,
+        sql`${workItems.payload} ->> 'runId' is not null`,
+        sql`${workItems.createdAt} > (
+          select premiere.created_at from ${workItems} premiere
+          where premiere.kind = ${HELP_WATCH_KIND} and premiere.key = ${id}
+        )`,
+      ),
+    )
+    .limit(1);
+  return suivante !== undefined;
+}
+
 export const purgeSettledHelp = async (queue: Pick<WorkQueue, "purge">) =>
   (await purgerLesReprises(queue, HELP_WATCH_KIND)) +
   (await purgerLesReprises(queue, HELP_RESUME_KIND));
@@ -177,7 +279,7 @@ export function createHelpResumeTick(
   return createRepriseTick(deps, {
     kind: HELP_RESUME_KIND,
     champ: "computerWaitId",
-    nom: "computer-help",
+    nom: NOM,
     work: "computer_help_resume",
     textes: {
       nonReprise: AIDE_NON_REPRISE,
@@ -190,15 +292,18 @@ export function createHelpResumeTick(
       conversationPartie:
         "The conversation is gone, so the work was not picked up after a person helped in the browser.",
       demandePartie:
-        "What waited for this help in the browser was already closed when this resume was cut off.",
+        "What waited for this help in the browser was already closed, or the conversation had gone on in the browser since.",
       jamaisAttendue: RIEN_N_ATTEND,
       ecart: aideNonRepriseParce,
     },
     lire: async (item) => {
-      const { ownerUserId, botId, demande, fin } = payloadSchema.parse(
-        item.payload,
-      );
-      const waiting = await attenteDe(deps.database, item.key);
+      const lue = payloadSchema.parse(item.payload);
+      const { ownerUserId, botId, demande, fin } = lue;
+      const ligne = await attenteDe(deps.database, item.key);
+      const waiting =
+        ligne ??
+        (await tourDuFil(deps.database, item.key, lue, item.cutOff === true));
+      if (waiting === null) return null;
       // Le tour arrêté se termine à peine. Coupée, la reprise a déjà vu ce qui l'attendait.
       if (!waiting) return item.cutOff ? null : "pas-encore";
       return {
@@ -206,6 +311,7 @@ export function createHelpResumeTick(
         ownerUserId,
         botId,
         continuation: waiting.continuation,
+        ...(ligne ? {} : { prevenir: true as const }),
         resultat: (snapshot) =>
           resultatPour(snapshot, demande, typeof waiting.source === "string"),
         ...(fin === "rendue"

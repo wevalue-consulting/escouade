@@ -77,6 +77,11 @@ export type DemandeClose = {
    * l'attendait est clos, et la personne lit `texte`.
    */
   sansTour?: { status: "failed" | "skipped"; texte: string };
+  /**
+   * Escouade (#1871) : la conversation est seule à attendre. La réponse part aussi là où la personne a
+   * écrit (Slack, téléphone), comme après une validation.
+   */
+  prevenir?: true;
 };
 
 export type GenreDeReprise = {
@@ -603,6 +608,16 @@ export function createRepriseTick(
     await finirLePassage(demande.id, "succeeded");
     await finir(item);
     await annoncer(reprise, messageId, replyText);
+    if (demande.prevenir && reprise.lieu && replyText)
+      await deps.notify(
+        {
+          ownerUserId: demande.ownerUserId,
+          channelId: reprise.lieu.channelId,
+          agentId: demande.botId,
+          threadId: snapshot.threadId,
+        },
+        { id: messageId, text: replyText, kind: "reply" },
+      );
   };
 
   return async () => {

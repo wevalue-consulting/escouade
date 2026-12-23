@@ -38,6 +38,7 @@ import {
   TraceRefuseeError,
 } from "../trace-obligatoire";
 import type { WorkQueue } from "../work/queue";
+import { followUpInitiator } from "./follow-up-initiator";
 import { BotPausedError } from "./lifecycle";
 import type { AgentActor } from "./profile-types";
 
@@ -546,10 +547,7 @@ export function createWakeUpRunner(options: {
             (payload.channelId
               ? await channels.get(actor, payload.channelId)
               : null) ?? (await channels.direct(actor, payload.agentId));
-          const initiator: AuditInitiator = {
-            kind: "routine",
-            id: `follow-up:${item.key}`,
-          };
+          const initiator = followUpInitiator(item.key);
           try {
             const { replyText } = await runTurn({
               ownerUserId: payload.ownerUserId,

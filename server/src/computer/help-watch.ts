@@ -56,6 +56,8 @@ const veilleSchema = z.object({
   injoignableDepuis: z.number().nullish(),
   threadId: z.string().optional(),
   toolCallId: z.string().optional(),
+  /** Escouade (#1871) : le tour arrêté, quand la conversation est seule à l'attendre. */
+  runId: z.string().optional(),
 });
 type Veille = z.infer<typeof veilleSchema>;
 
