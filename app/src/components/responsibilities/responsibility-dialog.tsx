@@ -52,6 +52,10 @@ import {
   triggersQueryOptions,
   updateResponsibilityMutationOptions,
 } from "@/lib/responsibilities";
+import {
+  ChooseConversationButton,
+  GROUP_NOTICE,
+} from "@/components/routines/choose-conversation";
 import { queryClient } from "@/query-client";
 import { KIND_LABEL, Triggers } from "./triggers";
 
@@ -94,6 +98,12 @@ export function summaryFor(
 ): string {
   const status = STATUS[goal.status].label;
   if (goal.status === "completed") return status;
+  // Escouade (#1861) : rien ne le lance tant qu'il vise un groupe.
+  if (goal.groupConversation)
+    return t(
+      `${status} · Vise un groupe : choisissez où il publie`,
+      `${status} · Posts into a group: choose where it posts`,
+    );
   if (goal.status === "paused")
     return t(
       `${status} · Rien ne le lance tant que vous ne le reprenez pas`,
@@ -172,6 +182,21 @@ export function ResponsibilityDialog({
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="mt-4 overflow-y-auto">
+          {goal.groupConversation && goal.status !== "completed" ? (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="min-w-0 flex-1 basis-60 text-sm text-warning">
+                {GROUP_NOTICE.goal}
+              </p>
+              <ChooseConversationButton
+                work={{
+                  kind: "goal",
+                  id: goal.id,
+                  agentId: goal.agentId,
+                  name: goal.title,
+                }}
+              />
+            </div>
+          ) : null}
           <div className="overflow-hidden rounded-lg">
             {goal.status !== "completed" ? (
               <>
@@ -197,7 +222,11 @@ export function ResponsibilityDialog({
                     <Switch
                       aria-label={t("Actif", "Active")}
                       checked={goal.status === "active"}
-                      disabled={action.isPending}
+                      // Escouade (#1861) : il ne repart pas vers un groupe. Le bouton du haut le relance.
+                      disabled={
+                        action.isPending ||
+                        (goal.groupConversation && goal.status === "paused")
+                      }
                       onCheckedChange={(active) =>
                         action.mutate({
                           id: goal.id,
@@ -210,7 +239,7 @@ export function ResponsibilityDialog({
                 <Separator />
               </>
             ) : null}
-            {goal.status === "active" ? (
+            {goal.status === "active" && !goal.groupConversation ? (
               <>
                 <Item
                   render={

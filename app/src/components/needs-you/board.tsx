@@ -4,6 +4,7 @@ import { Fragment, type ReactNode, useState } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { useWaitingByBot } from "@/components/approvals/waiting";
 import { PageSection } from "@/components/layout/page-shell";
+import { WorkInGroupRow } from "@/components/routines/choose-conversation";
 import { SuggestionRow } from "@/components/suggestions/suggestion-row";
 import { TaskBoardRow } from "@/components/tasks/task-row";
 import { Separator } from "@/components/ui/separator";
@@ -38,7 +39,7 @@ export function useNeedsYouBoardSettled(agentId?: string): boolean {
  * Everything waiting on the person, in two halves, each grouped under the Bot it came from.
  *
  * WAITING ON YOU is what a Bot is stopped on: a question, an action to allow or deny, a task to
- * review or answer. Each is decided on its row. FROM CHECK-INS is what a Bot found on its own, which
+ * review or answer, a routine or a goal that posts into a group (Escouade, #1861). Each is decided on its row. FROM CHECK-INS is what a Bot found on its own, which
  * the person may act on or not; it is quieter, and the Bots badge does not count it
  * (`waitingOnYou`).
  *
@@ -60,6 +61,14 @@ export function NeedsYouBoard({ agentId }: { agentId?: string }) {
     );
     group.times.push(listed.task.updatedAt);
     blocked.set(listed.task.agentId, group);
+  }
+  // Escouade (#1861) : sans heure, car rien ne dit depuis quand ils attendent ce choix.
+  for (const work of list.inGroup) {
+    const group = blocked.get(work.agentId) ?? { rows: [], times: [] };
+    group.rows.push(
+      <WorkInGroupRow key={`${work.kind}-${work.id}`} work={work} />,
+    );
+    blocked.set(work.agentId, group);
   }
   const found = new Map<string, typeof list.items>();
   for (const item of list.items)
@@ -115,6 +124,8 @@ export function NeedsYouBoard({ agentId }: { agentId?: string }) {
                 botId={botId}
                 key={botId}
                 note={(() => {
+                  if (group.times.length === 0)
+                    return t("en attente", "waiting");
                   const since = relativeTime(
                     group.times.reduce((first, at) =>
                       Date.parse(at) < Date.parse(first) ? at : first,

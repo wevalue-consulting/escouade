@@ -31,7 +31,11 @@ export type RoutineRecord = {
     name: string | null;
     title: string | null;
     gone: boolean;
+    /** Escouade (#1861) : un groupe, où la tâche ne publie pas. */
+    group?: boolean;
   };
+  /** Escouade (#1861) : elle attend que la personne choisisse où elle publie. */
+  needsConversation?: boolean;
   enabled: boolean;
   nextRunAt: string;
   /**

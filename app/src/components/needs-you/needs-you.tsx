@@ -20,6 +20,9 @@ import {
   type ProactiveSuggestion,
   proactiveSuggestionsQueryOptions,
 } from "@/lib/proactive";
+import { responsibilitiesQueryOptions } from "@/lib/responsibilities";
+import type { WorkInGroup } from "@/lib/routines/mutations";
+import { routinesQueryOptions } from "@/lib/routines/queries";
 import { type ListedTask, orderTasks } from "@/lib/tasks/groups";
 import { taskListQueryOptions } from "@/lib/tasks/queries";
 
@@ -47,6 +50,8 @@ export function useBotName() {
  *   item they just started and it comes back here when it is ready.
  * - `done`: tasks marked done this week, for Reopen.
  * - `items`: open items, newest first.
+ * - `inGroup` (Escouade, #1861) : les tâches programmées et les objectifs qui visent un groupe, et ne
+ *   s'exécutent pas tant que la personne n'a pas choisi où ils publient.
  *
  * A task's conversation that is running a turn reads Working: the busy signal comes from the
  * conversations list the sidebar keeps live over the socket.
@@ -59,17 +64,45 @@ export function useNeedsYou(agentId?: string) {
     channels.data?.find((channel) => channel.id === channelId)?.busy === true;
   const mine = <Row extends { agentId: string }>(row: Row) =>
     agentId === undefined || row.agentId === agentId;
+  const routines = useQuery(routinesQueryOptions());
+  const goals = useQuery({
+    ...responsibilitiesQueryOptions(),
+    refetchInterval: false,
+  });
+  const inGroup: WorkInGroup[] = [
+    ...(routines.data?.routines ?? [])
+      .filter((routine) => routine.needsConversation)
+      .map(({ id, agentId, title, instruction }) => ({
+        kind: "routine" as const,
+        id,
+        agentId,
+        name: title ?? instruction,
+      })),
+    ...(goals.data ?? [])
+      .filter((goal) => goal.needsConversation)
+      .map(({ id, agentId, title }) => ({
+        kind: "goal" as const,
+        id,
+        agentId,
+        name: title,
+      })),
+  ];
   const listed = orderTasks(
     (taskList.data ?? []).filter(mine),
     busy,
     Date.now(),
   );
   return {
-    pending: suggestions.isPending || taskList.isPending,
+    pending:
+      suggestions.isPending ||
+      taskList.isPending ||
+      routines.isPending ||
+      goals.isPending,
     error: suggestions.error ?? taskList.error,
     tasks: listed.filter(({ status }) => status !== "resolved"),
     done: listed.filter(({ status }) => status === "resolved"),
     items: (suggestions.data ?? []).filter(mine),
+    inGroup: inGroup.filter(mine),
   };
 }
 
