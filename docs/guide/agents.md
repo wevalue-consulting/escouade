@@ -3239,6 +3239,13 @@ Les validations sont demandées à la personne qui a écrit le message. Chez ell
 dit « En attente de votre réponse. » Un collègue IA que vous ne pouvez pas utiliser ne répond pas à
 vos messages.
 
+Dès que l'action validée est faite, la ligne le dit à tout le groupe, même si la réponse du collègue IA
+tarde : « L'action validée a été faite. La réponse n'est pas encore arrivée. » (#1873). En cas de panne
+passagère, Escouade réessaie cinq fois, à dix secondes d'écart, sans refaire l'action, et la réponse
+prend sa place dès qu'elle arrive. Après le dernier essai, la ligne dit : « L'action validée a été
+faite : ne la redemandez pas. La réponse n'est pas arrivée, et la suite a pu être faite en partie. »
+Vérifiez alors ce qui devait suivre avant de le demander.
+
 Un collègue IA du groupe peut passer le relais à un autre collègue IA, du groupe ou non. Si ce
 dernier a besoin de vous, sa question arrive dans le groupe, au nom du collègue du groupe qui lui a
 passé le relais, et elle n'est posée qu'à la personne qui a écrit le message. Votre réponse entre
@@ -3267,7 +3274,8 @@ personne est dans le groupe, elles ne montrent que ce que le groupe peut lire. P
 la notification dit « Message non affiché dans l'aperçu. ». La liste garde cette règle quand vous êtes
 seul dans le groupe ; la notification, elle, vous montre le texte. À plusieurs, ce groupe porte le nom
 donné par la personne qui l'a créé, sinon ses premiers mots, sinon « Nouvelle conversation » : le
-modèle ne lui propose pas de titre. Un groupe d'avant la mise à jour garde les premiers mots déjà
+modèle ne lui propose pas de titre, et un titre qu'il avait proposé avant ne revient pas après un
+départ. Un groupe d'avant la mise à jour garde les premiers mots déjà
 enregistrés. Pour les remplacer, la personne qui l'a créé lui donne un nom.
 L'apprentissage ne relit jamais une conversation de groupe. Une tâche programmée ou un objectif n'y
 publie jamais (voir [Tâches programmées](#tâches-programmées)).

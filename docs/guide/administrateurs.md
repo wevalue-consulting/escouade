@@ -3373,7 +3373,9 @@ qu'elle devient dépend de l'état de sa demande :
   - **Dans un groupe**, la ligne du collègue IA qui attendait la validation, et l'aperçu de la
     conversation, que tous les membres lisent, disent **I was cut off partway through carrying on
     after the decision on my request, so some of it may already be done: check before asking me
-    again.** La décision n'était que celle de la personne à qui la demande appartient (#512).
+    again.** La décision n'était que celle de la personne à qui la demande appartient (#512). Si
+    l'action est faite à coup sûr, elles le disent à la place : « L'action validée a été faite : ne la
+    redemandez pas. La réponse n'est pas arrivée, et la suite a pu être faite en partie. » (#1873).
   - **Une routine ou un objectif** dont le run attendait la validation : son run finit en échec,
     avec cette raison, au lieu de rester « en attente » pour toujours. La routine, ou l'objectif,
     repart à son prochain réveil (#512).
@@ -3390,6 +3392,16 @@ journal écrit
 `approval-resume-last-resort`. De même, une reprise dont l'abandon échoue à son dernier essai
 (il prévient le collègue IA) reste prise au lieu d'être rendue : son bail passé, elle est lue
 coupée, et la personne l'apprend.
+
+**Dans un groupe, tous les essais échoués** (#1873). Tant qu'un essai reste, la ligne du groupe attend, et
+dit si l'action est faite. Une réponse déjà écrite est gardée dans cette ligne, sans être montrée : si
+seul le contrôle de partage est tombé en panne, l'essai suivant ne refait que lui, sans rappeler le
+modèle. Quand le dernier essai échoue, la reprise est finie tout de suite, sans attendre la fin de son
+bail : la ligne et l'aperçu disent ce qui est fait et ce qui manque. Le journal écrit
+`approval-resume-exhausted`, et la cause est dans la ligne de la file (`last_error`). « Faite » n'est
+écrit que si l'application l'a confirmé : une erreur rendue par le connecteur, un envoi partiel ou une
+écriture Grist non vérifiée ne le sont pas. Avant, la première panne fermait la ligne sur la cause, et la
+réponse de l'essai suivant n'était jamais montrée.
 
 Avant, une reprise coupée était refaite à l'essai suivant, même après que le tour avait pu agir ;
 coupée à son cinquième essai, puis de nouveau au sixième, ou laissée prise par une erreur, elle
