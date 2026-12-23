@@ -197,7 +197,8 @@ export function ResponsibilityDialog({
               />
             </div>
           ) : null}
-          <div className="overflow-hidden rounded-lg">
+          {/* Escouade (#1861) : `shrink-0`, sans quoi ces lignes se coupent dès que le dialogue défile. */}
+          <div className="shrink-0 overflow-hidden rounded-lg">
             {goal.status !== "completed" ? (
               <>
                 <Item size="sm" variant="muted">
@@ -385,7 +386,7 @@ export function ResponsibilityDialog({
           </form>
 
           {standing.length || goal.subscriptions.length ? (
-            <div className="overflow-hidden rounded-lg">
+            <div className="shrink-0 overflow-hidden rounded-lg">
               {standing.map(({ key, label, icon: Icon, text }, index) => (
                 <Fragment key={key}>
                   {index > 0 ? <Separator /> : null}
