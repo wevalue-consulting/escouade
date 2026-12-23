@@ -28,7 +28,7 @@ import {
   type DependancesDeReprise,
   purgerLesReprises,
 } from "../work/reprise-d-une-attente";
-import { HELP_RESUME_KIND, HELP_WATCH_KIND } from "./help-queue";
+import { HELP_RESUME_KIND, HELP_WATCH_KIND, RIEN_N_ATTEND } from "./help-queue";
 import { FINS, type Fin } from "./help-watch";
 
 const payloadSchema = z.object({
@@ -47,7 +47,7 @@ export const AIDE_REPRISE_AU_DELAI =
 
 /** L'ordinateur refuse tout tant que personne n'a repris puis rendu la main. */
 const MAIN_PERDUE =
-  "L'ordinateur s'est arrêté pendant qu'une personne avait la main sur le navigateur, et la page est perdue : je me suis arrêté là. Il faut prendre la main, vérifier la page et la rendre, puis me demander de recommencer.";
+  "Le navigateur s'est fermé pendant qu'une personne avait la main, et la page est perdue : je me suis arrêté là. Il faut prendre la main, vérifier la page et la rendre, puis me demander de recommencer.";
 
 /** Ce que lit la personne, et tout un groupe, quand la demande se termine sans que le travail continue. */
 export const SANS_REPRISE: Record<
@@ -60,7 +60,7 @@ export const SANS_REPRISE: Record<
     expiree:
       "Personne n'a répondu à la demande d'aide dans le navigateur : je me suis arrêté là. Demandez-moi de continuer quand vous serez disponible.",
     interrompue:
-      "L'ordinateur s'est arrêté pendant la demande d'aide dans le navigateur, et la page est perdue : je me suis arrêté là. Demandez-moi de recommencer.",
+      "Le navigateur s'est fermé pendant la demande d'aide, et la page est perdue : je me suis arrêté là. Demandez-moi de recommencer.",
     mainPerdue: MAIN_PERDUE,
     autre:
       "C'est une autre personne qui a rendu la main sur le navigateur : je n'ai pas continué sans la personne qui m'a confié ce travail. Demandez-moi de continuer.",
@@ -177,8 +177,7 @@ export function createHelpResumeTick(
         "The turn resumed after a person helped in the browser was cut off partway through, by a restart or a crash, and is never run again.",
       conversationPartie:
         "The conversation is gone, so the work was not picked up after a person helped in the browser.",
-      demandePartie:
-        "Nothing waits for this help in the browser, so nothing was picked up.",
+      demandePartie: RIEN_N_ATTEND,
       ecart: aideNonRepriseParce,
     },
     lire: async (item) => {

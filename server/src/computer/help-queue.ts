@@ -11,7 +11,7 @@
  * Elles ne portent que des identifiants : ni le motif, ni la page, ni le secret, ni la conversation.
  * La suite du tour est sur ce qui l'attend : le passage, l'objectif ou la ligne de groupe.
  */
-import { type SQL, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, or, type SQL, sql } from "drizzle-orm";
 import { currentApprovalContext } from "../approvals/types";
 import type { Database } from "../db/client";
 import { routineRuns, workItems } from "../db/schema";
@@ -60,7 +60,7 @@ export const createVeiller =
   (database: Database): Veiller =>
   async (demande) => {
     const id = crypto.randomUUID();
-    const threadId = currentApprovalContext()?.threadId;
+    const { threadId, toolCallId } = currentApprovalContext() ?? {};
     await database.insert(workItems).values({
       kind: HELP_WATCH_KIND,
       key: id,
@@ -68,7 +68,41 @@ export const createVeiller =
         ...demande,
         depuis: Date.now(),
         ...(threadId ? { threadId } : {}),
+        ...(toolCallId ? { toolCallId } : {}),
       },
     });
     return id;
+  };
+
+/** La raison d'une reprise que rien n'attendait : le serveur n'a rien relancé. */
+export const RIEN_N_ATTEND =
+  "Nothing waits for this help in the browser, so nothing was picked up.";
+
+/**
+ * Le serveur relancera lui-même le tour arrêté sur cet appel, ou l'a déjà fait, ou l'a clos. L'application
+ * ne propose alors pas de le reprendre : elle lancerait un second tour pour la même main rendue.
+ */
+export const createRepriseParLeServeur =
+  (database: Database) =>
+  async (ownerUserId: string, toolCallId: string): Promise<boolean> => {
+    const [ligne] = await database
+      .select({ key: workItems.key })
+      .from(workItems)
+      .where(
+        and(
+          inArray(workItems.kind, [HELP_WATCH_KIND, HELP_RESUME_KIND]),
+          sql`${workItems.payload} ->> 'toolCallId' = ${toolCallId}`,
+          sql`${workItems.payload} ->> 'ownerUserId' = ${ownerUserId}`,
+          or(
+            demandeAttendue(),
+            and(
+              eq(workItems.kind, HELP_RESUME_KIND),
+              isNotNull(workItems.finishedAt),
+              sql`${workItems.lastError} is distinct from ${RIEN_N_ATTEND}`,
+            ),
+          ),
+        ),
+      )
+      .limit(1);
+    return ligne !== undefined;
   };

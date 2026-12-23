@@ -1586,8 +1586,8 @@ export function createComputerGateway(
      * (`trace-obligatoire.ts`).
      * - Demander de l'aide, l'annuler, demander un secret sont des constats. Faits même registre en
      *   panne, leur ligne au mieux (`computer-audit-write-failed`), non comptée. Une demande arrête
-     *   déjà le collègue IA ; l'annuler le laisse reprendre, comme l'expiration de la demande dix
-     *   minutes plus tard, qui n'écrit rien.
+     *   déjà le collègue IA ; l'annuler la ferme, comme l'expiration de la demande dix minutes plus
+     *   tard, qui n'écrit rien. Un tour sans écran s'arrête là (#1868).
      * - Rendre la main et donner un secret sont des changements (`controlChange`) : la ligne d'abord,
      *   sur une transaction validée seulement si l'ordinateur l'a fait. Refusée, l'ordinateur n'est
      *   pas appelé, et la route répond 503 `audit.write_failed`.

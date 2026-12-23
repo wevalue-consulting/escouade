@@ -45,6 +45,7 @@ const veilleSchema = z.object({
   /** La première des lectures manquées de suite. */
   injoignableDepuis: z.number().nullish(),
   threadId: z.string().optional(),
+  toolCallId: z.string().optional(),
 });
 type Veille = z.infer<typeof veilleSchema>;
 

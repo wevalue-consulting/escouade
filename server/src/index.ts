@@ -194,7 +194,10 @@ import { createComponentStore } from "./components/store";
 import { computerNavigationOptions } from "./computer/bot-navigation";
 import { createComputerGateway } from "./computer/gateway";
 import { createHeadlessComputerTools } from "./computer/headless-tools";
-import { createVeiller } from "./computer/help-queue";
+import {
+  createRepriseParLeServeur,
+  createVeiller,
+} from "./computer/help-queue";
 import { createHelpResumeTick, purgeSettledHelp } from "./computer/help-resume";
 import { createHelpWatchTick } from "./computer/help-watch";
 import { createPageFrameStore } from "./computer/page-frames";
@@ -3699,6 +3702,7 @@ const app = createApp(
         }
       : {}),
     boundaryWriter: writeBoundaries,
+    repriseParLeServeur: createRepriseParLeServeur(database),
     approvalRules: { vocabulary: () => loadRuleVocabulary(database) },
     registre: { protection: () => lireProtectionDuRegistre(database) },
     auditQuestions: {

@@ -106,6 +106,14 @@ export function createComputerRoutes(
    */
   auditStore?: AuditStore,
   servicesEnabled = false,
+  /**
+   * Escouade (#1868) : le serveur relance-t-il lui-même le tour arrêté sur cet appel d'outil ? Absent,
+   * l'application garde son bouton de reprise partout.
+   */
+  repriseParLeServeur?: (
+    ownerUserId: string,
+    toolCallId: string,
+  ) => Promise<boolean>,
 ) {
   const routes = new Hono<{ Variables: AppVariables }>();
 
@@ -498,11 +506,15 @@ export function createComputerRoutes(
    */
   routes.get("/:botId/control", async (context) => {
     try {
+      const state = await gateway.control(
+        await seatOf(context),
+        context.req.query("requestId"),
+      );
+      const call = state.request?.toolCallId;
       return context.json(
-        await gateway.control(
-          await seatOf(context),
-          context.req.query("requestId"),
-        ),
+        call && (await repriseParLeServeur?.(context.var.actor.id, call))
+          ? { ...state, resumedByServer: true }
+          : state,
       );
     } catch (error) {
       return context.json(errorBody(error), statusFor(error));

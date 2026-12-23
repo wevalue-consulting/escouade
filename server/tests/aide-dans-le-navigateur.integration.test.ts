@@ -50,6 +50,7 @@ import { botSeat, personSeat } from "../src/computer/computer-key";
 import { createComputerGateway } from "../src/computer/gateway";
 import { createHeadlessComputerTools } from "../src/computer/headless-tools";
 import {
+  createRepriseParLeServeur,
   createVeiller,
   HELP_RESUME_KIND,
   HELP_WATCH_KIND,
@@ -329,6 +330,12 @@ function gestes(qui: string, botId: string) {
       { get: () => undefined } as unknown as PolicyStore,
       sous,
       async () => true,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      false,
+      createRepriseParLeServeur(database),
     ),
   );
   const envoyer = async (chemin: string, corps: unknown) => {
@@ -345,6 +352,15 @@ function gestes(qui: string, botId: string) {
   };
   const enCours = () => posteDe(botId).control.get().request?.id;
   return {
+    /** L'application relancerait-elle ce tour elle-même ? Lu comme elle le lit. */
+    async proposeLaReprise() {
+      const reponse = await app.request(
+        `http://escouade.test/api/computers/${botId}/control`,
+      );
+      const etat = (await reponse.json()) as ReturnType<Control["get"]>;
+      expect(etat.request?.toolCallId).toBeString();
+      return etat.resumedByServer !== true;
+    },
     demander: () =>
       envoyer("/control/request", { reason: "Je prends.", source: "manual" }),
     prendre: () => envoyer("/control/take", { requestId: enCours() }),
@@ -745,6 +761,36 @@ describe("la personne a répondu dans le navigateur", () => {
     expect(await passage()).toMatchObject(REUSSI);
   }, 30_000);
 
+  test("l'application ne propose de reprendre que le tour que le serveur ne relance pas", async () => {
+    const { s } = await tacheArreteeSur(AIDE);
+    expect(await s.moi.proposeLaReprise()).toBe(false);
+    await s.moi.aider();
+    await serveur("a").voir();
+    expect(await s.moi.proposeLaReprise()).toBe(false);
+    await passer();
+    // Le tour est repris : le bouton en lancerait un second.
+    expect(await s.moi.proposeLaReprise()).toBe(false);
+    expect(requetes).toHaveLength(2);
+
+    // Une tâche confiée ne garde pas son attente : l'application est seule à pouvoir la reprendre.
+    const confiee = await seed();
+    await arreterSur(confiee, AIDE);
+    expect(await confiee.moi.proposeLaReprise()).toBe(true);
+    await confiee.moi.aider();
+    await serveur("a").voir();
+    expect(await confiee.moi.proposeLaReprise()).toBe(true);
+    await serveur("a", {
+      busyRetry: { firstMs: 0, maxMs: 0, tries: 0 },
+    }).reprendre();
+    expect(await confiee.moi.proposeLaReprise()).toBe(true);
+
+    // Un passage arrêté par la main d'un autre appel ne dit rien de cet appel-là.
+    await arreterSur(confiee, AIDE);
+    await confiee.moi.prendre();
+    await tacheArreteeSur(appeler("computer_list_files"), confiee);
+    expect(await confiee.moi.proposeLaReprise()).toBe(true);
+  }, 30_000);
+
   test("deux passages arrêtés par la même main : chacun reprend une fois", async () => {
     const s = await seed();
     await s.moi.demander();
@@ -862,6 +908,7 @@ describe("un secret", () => {
       requestId: expect.any(String),
       demande: "secret",
       threadId: s.own.threadId,
+      toolCallId: expect.any(String),
       fin: "rendue",
     });
   }, 60_000);
@@ -1488,6 +1535,10 @@ describe("ce que le serveur branche", () => {
     for (const bloc of outils)
       expect(bloc.slice(0, 300)).toContain("veiller: veillerSurLAide,");
     expect(source).toContain("signInService, veiller: veillerSurLAide,");
+    expect(source).toContain(
+      "repriseParLeServeur: createRepriseParLeServeur(database),",
+    );
+    expect(lire("app.ts")).toContain("coworker?.repriseParLeServeur, ), );");
     expect(lire("responsibilities/wiring.ts")).toContain(
       "...(deps.veiller ? { veiller: deps.veiller } : {}),",
     );

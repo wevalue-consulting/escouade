@@ -65,6 +65,12 @@ export type ComputerControlState = {
   secretSnapshotId?: number;
   secretRequest?: SecretRequestState;
   /**
+   * Escouade (#1868) : ajouté par le serveur, jamais par l'ordinateur. Il relance lui-même le tour
+   * arrêté sur `request` (une tâche programmée, un objectif, un groupe) : l'application ne le relance
+   * pas en plus.
+   */
+  resumedByServer?: true;
+  /**
    * The user id of the person holding the wheel, while `holder` is `human` and they took it with `by`. Recording in a
    * Bot's browser and its bar are theirs alone (`shared/bot-browser.ts`).
    */
