@@ -2733,7 +2733,8 @@ Il s'arrête là, et vous dit pourquoi dans la conversation et dans l'historique
 
 - si vous annulez la demande ;
 - si personne ne prend la main ou ne remplit le champ dans les dix minutes ;
-- si le champ demandé ne prend pas ce que vous tapez, ou n'est plus dans la page ;
+- si le champ demandé n'est plus dans la page, ne prend pas ce que vous tapez, ou si son navigateur ne
+  confirme pas la saisie ;
 - si son ordinateur s'arrête ou redémarre entre-temps, car la page est alors perdue. Si vous aviez la
   main à ce moment-là, reprenez-la, vérifiez la page et rendez-la avant de lui redemander ;
 - si une autre personne que vous rend la main ou remplit le champ, sur l'ordinateur d'un collègue IA que

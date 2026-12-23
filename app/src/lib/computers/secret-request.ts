@@ -64,6 +64,23 @@ export async function awaitSecret(
   return "gave up";
 }
 
+/**
+ * L'échec d'une saisie est-il dépassé ? Il ne vaut que pour sa demande, et tant que personne n'a pris la
+ * main, même pendant l'envoi. Un état qui manque, ou un ordinateur qui vient de redémarrer, n'en dit rien.
+ */
+export function secretFailureIsPast(
+  control: ControlState | null,
+  requestId: string | undefined,
+): boolean {
+  if (!control) return false;
+  const { holder, secretRequest } = control;
+  return (
+    holder === "human" ||
+    (secretRequest !== undefined &&
+      (secretRequest.id !== requestId || secretRequest.status === "taken"))
+  );
+}
+
 const PAS_REMPLI =
   "Do not continue as if it were filled in, and do not ask for the value in the conversation.";
 

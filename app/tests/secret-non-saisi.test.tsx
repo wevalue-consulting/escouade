@@ -47,8 +47,9 @@ const BOT = "general-assistant";
 let vraiFetch: typeof fetch;
 let vraiWebSocket: typeof WebSocket;
 /** Ce que l'ordinateur dit de la main, et la réponse à une valeur donnée. */
-let etat: Partial<ComputerControlState> = {};
-let repondre: () => Response = () => new Response(null, { status: 404 });
+let etat: Partial<ComputerControlState> | "injoignable" = {};
+let repondre: () => Response | Promise<Response> = () =>
+  new Response(null, { status: 404 });
 
 beforeAll(() => {
   GlobalRegistrator.register();
@@ -66,6 +67,7 @@ beforeAll(() => {
     if (chemin.endsWith("/human/secret")) return repondre();
     if (chemin.endsWith("/api/approvals"))
       return Response.json({ requests: [] });
+    if (etat === "injoignable") return new Response(null, { status: 503 });
     if (chemin.endsWith("/control") || chemin.endsWith("/control/secret"))
       return Response.json({
         holder: "bot",
@@ -219,69 +221,115 @@ describe("ce que lit la personne", () => {
     secretRequest: { id, status: "waiting" },
   });
   const CHAMP = /Le collègue IA a besoin de/;
-  /** Une première demande dont la saisie échoue, et la raison que la personne lit alors. */
-  async function saisieEchouee() {
+  const ECHEC = /^Rien n'a été saisi : le champ n'est plus dans la page/;
+  const ECHOUEE: Partial<ComputerControlState> = {
+    secretRequest: { id: "demande-1", status: "failed", problem: "field-gone" },
+  };
+  const relu = { timeout: 5_000 };
+  type Vue = ReturnType<typeof avecRequetes>;
+  const bouton = (vue: Vue, name: string) =>
+    vue.findByRole("button", { name }, relu);
+  const sansFormulaire = (vue: Vue) =>
+    waitFor(() => expect(vue.queryByLabelText(CHAMP)).toBeNull(), relu);
+
+  /** Une première demande, et une valeur envoyée. */
+  async function envoyer(reponse: typeof repondre) {
     setLocale("fr");
     etat = attend("demande-1");
+    repondre = reponse;
     const vue = avecRequetes(
       <ComputerView active computerId={BOT} intervalMs={10} name="Ventes" />,
     );
-    const champ = await vue.findByLabelText(CHAMP);
-    repondre = () => {
-      etat = {
-        secretRequest: {
-          id: "demande-1",
-          status: "failed",
-          problem: "field-gone",
-        },
-      };
+    await userEvent.type(await vue.findByLabelText(CHAMP), "valeur-temoin");
+    await userEvent.click(await bouton(vue, "Envoyer à la page"));
+    return vue;
+  }
+  /** La saisie échoue, la demande se ferme, et la personne lit pourquoi. */
+  async function saisieEchouee() {
+    const vue = await envoyer(() => {
+      etat = ECHOUEE;
       return refus("computer.secret_field_gone")();
-    };
-    await userEvent.type(champ, "valeur-temoin");
-    await userEvent.click(
-      vue.getByRole("button", { name: "Envoyer à la page" }),
-    );
-    await waitFor(() => expect(vue.queryByLabelText(CHAMP)).toBeNull());
-    expect(vue.getByRole("alert").textContent).toContain(
-      "Rien n'a été saisi : le champ n'est plus dans la page.",
-    );
+    });
+    await sansFormulaire(vue);
+    vue.getByText(ECHEC);
     expect(vue.container.innerHTML).not.toContain("valeur-temoin");
     return vue;
   }
-  const relu = { timeout: 5_000 };
+
+  test("la raison reste à l'écran, et la personne peut la fermer", async () => {
+    const vue = await saisieEchouee();
+    await userEvent.click(await bouton(vue, "J'ai compris"));
+    expect(vue.queryByText(ECHEC)).toBeNull();
+  }, 15_000);
+
+  test("une lecture manquée ou un redémarrage, sans autre demande, ne la retire pas", async () => {
+    const vue = await saisieEchouee();
+    etat = "injoignable";
+    await vue.findByText(/^(Reconnexion|Reconnecting)/, undefined, relu);
+    vue.getByText(ECHEC);
+    etat = {};
+    await bouton(vue, "Prendre la main");
+    vue.getByText(ECHEC);
+  }, 15_000);
 
   test.each([
-    { id: "demande-2", status: "supplied", by: "p" },
-    { id: "demande-2", status: "expired" },
-    { id: "demande-2", status: "closed" },
+    ["remplie ailleurs", { id: "demande-2", status: "supplied", by: "p" }],
+    ["restée sans réponse", { id: "demande-2", status: "expired" }],
+    ["finie par la main prise", { id: "demande-2", status: "taken" }],
+    ["perdue dans un redémarrage", undefined],
+    ["suivie d'une coupure", "injoignable"],
   ] as const)(
-    "la raison reste à l'écran jusqu'à la demande suivante, et ne revient pas quand elle finit ($status)",
-    async (fin) => {
+    "la demande suivante la retire, et elle ne revient pas quand cette demande est %s",
+    async (_cas, fin) => {
       const vue = await saisieEchouee();
       etat = attend("demande-2");
       await vue.findByLabelText(CHAMP, undefined, relu);
-      expect(vue.queryByRole("alert")).toBeNull();
-      etat = { secretRequest: fin };
-      await waitFor(() => expect(vue.queryByLabelText(CHAMP)).toBeNull(), relu);
-      expect(vue.queryByRole("alert")).toBeNull();
+      expect(vue.queryByText(ECHEC)).toBeNull();
+      etat = fin === "injoignable" ? fin : fin ? { secretRequest: fin } : {};
+      await sansFormulaire(vue);
+      expect(vue.queryByText(ECHEC)).toBeNull();
     },
     15_000,
   );
 
-  test("la personne prend la main puis la rend : la raison ne revient pas", async () => {
+  test("la personne prend la main puis la rend : elle ne revient pas", async () => {
     const vue = await saisieEchouee();
-    const echouee = etat;
-    etat = { ...echouee, holder: "human" };
-    await waitFor(
-      () =>
-        expect(
-          vue.queryByRole("button", { name: "Prendre la main" }),
-        ).toBeNull(),
-      relu,
-    );
-    expect(vue.queryByRole("alert")).toBeNull();
-    etat = echouee;
-    await vue.findByRole("button", { name: "Prendre la main" }, relu);
-    expect(vue.queryByRole("alert")).toBeNull();
+    etat = { ...ECHOUEE, holder: "human" };
+    await bouton(vue, "Rendre la main");
+    expect(vue.queryByText(ECHEC)).toBeNull();
+    etat = ECHOUEE;
+    await bouton(vue, "Prendre la main");
+    expect(vue.queryByText(ECHEC)).toBeNull();
   }, 15_000);
+
+  test.each([
+    ["et la tient encore", true],
+    ["et l'a déjà rendue", false],
+  ])(
+    "la personne prend la main pendant l'envoi %s : l'échec qui arrive après ne s'affiche pas",
+    async (_cas, tenue) => {
+      const reponse = Promise.withResolvers<Response>();
+      const vue = await envoyer(() => reponse.promise);
+      const prise: Partial<ComputerControlState> = {
+        secretRequest: {
+          id: "demande-1",
+          status: "taken",
+          requestId: "main-1",
+        },
+      };
+      etat = { ...prise, holder: "human" };
+      await bouton(vue, "Rendre la main");
+      if (!tenue) {
+        etat = prise;
+        await bouton(vue, "Prendre la main");
+      }
+      reponse.resolve(await refus("computer.secret_field_gone")());
+      await Bun.sleep(100);
+      expect(vue.queryByText(ECHEC)).toBeNull();
+      etat = prise;
+      await bouton(vue, "Prendre la main");
+      expect(vue.queryByText(ECHEC)).toBeNull();
+    },
+    15_000,
+  );
 });

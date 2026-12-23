@@ -19,6 +19,7 @@ import {
   readScreenshot,
   type Screenshot,
 } from "@/lib/computers/screen";
+import { secretFailureIsPast } from "@/lib/computers/secret-request";
 import { useComputerControl } from "@/lib/computers/use-control";
 import { t } from "@/lib/i18n";
 import { recordingHasDestination } from "@/lib/recorder/destination";
@@ -461,18 +462,15 @@ export function ComputerView({
 
   /** Secret prompts keep the screen live even though the human does not hold the wheel. */
   const secretPending = Boolean(control?.secretWanted);
-  /** Escouade (#1872) : une demande suivante, même finie, retire l'échec de la précédente. */
-  const secretFailure =
-    secretProblem &&
-    (!control?.secretRequest ||
-      control.secretRequest.id === secretProblem.requestId)
-      ? secretProblem.text
-      : null;
-  // La main prise aussi : la personne règle la page elle-même, et l'échec ne revient pas quand elle la rend.
-  const held = control?.holder === "human";
+  // Escouade (#1872) : un échec dépassé est oublié, pas seulement masqué. Sinon il revenait avec un
+  // redémarrage, une lecture manquée ou la main rendue.
+  const secretFailurePast =
+    secretProblem !== null &&
+    secretFailureIsPast(control, secretProblem.requestId);
+  const secretFailure = secretFailurePast ? null : secretProblem?.text;
   useEffect(() => {
-    if (held) setSecretProblem(null);
-  }, [held]);
+    if (secretFailurePast) setSecretProblem(null);
+  }, [secretFailurePast]);
   const secretPendingRef = useRef(false);
   secretPendingRef.current = secretPending;
   // Held in a ref so a slow response cannot overwrite a newer frame after the component moved on.
@@ -1049,14 +1047,20 @@ export function ComputerView({
               </p>
             ) : null}
           </form>
-        ) : secretFailure ? (
+        ) : secretFailure && !settled ? (
           // Escouade (#1872) : un échec ferme la demande, et le formulaire avec elle. Sa raison reste.
-          <p
-            className="border-t bg-muted/40 px-3 py-2 text-sm text-destructive"
-            role="alert"
-          >
-            {secretFailure}
-          </p>
+          <div className="flex items-start justify-between gap-2 border-t bg-muted/40 px-3 py-2 text-sm">
+            <p className="text-destructive" role="alert">
+              {secretFailure}
+            </p>
+            <button
+              className="shrink-0 rounded-md border px-2 py-1 text-xs"
+              onClick={() => setSecretProblem(null)}
+              type="button"
+            >
+              {t("J'ai compris", "Got it")}
+            </button>
+          </div>
         ) : null}
 
         {/*

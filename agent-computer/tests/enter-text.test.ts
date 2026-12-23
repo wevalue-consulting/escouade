@@ -274,4 +274,23 @@ describe.skipIf(!asked)("un secret que la page ne prend pas", () => {
     },
     30_000,
   );
+
+  test("plus rien n'attend de saisie : il le dit, et ne tape rien", async () => {
+    const temoin = `Temoin-${crypto.randomUUID()}`;
+    const reponse = await fetch(`${base}/human/secret`, {
+      method: "POST",
+      headers: {
+        "x-openbot-computer-token": TOKEN,
+        "x-openbot-bot-id": "secret-sans-demande",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ text: temoin, by: "a" }),
+    });
+    expect(reponse.status).toBe(409);
+    const texte = await reponse.text();
+    expect(JSON.parse(texte)).toMatchObject({
+      secretNotEntered: "not-waiting",
+    });
+    expect(`${texte}${ecrit}`).not.toContain(temoin);
+  });
 });
