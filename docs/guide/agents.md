@@ -2238,6 +2238,8 @@ n'avez pas accès au poste de ce collègue IA. Vous pouvez toujours lui écrire.
 permet d'atteindre ce bouton. Un lecteur d'écran annonce aussi le motif. Si une tâche attend
 un passage de relais, le bouton **Reprendre la tâche** apparaît une fois que le profil du collègue
 IA a confirmé votre accès au poste. Si le profil ne se charge pas, rechargez la conversation.
+Il n'apparaît pas quand le collègue IA reprend de lui-même, dans une tâche programmée, un objectif ou un
+groupe (#1868).
 
 Si votre instance n'a pas d'ordinateur, ni le bouton, ni l'écran, ni l'invitation à lui faire ouvrir
 une page n'apparaissent : votre collègue IA travaille sans navigateur, sans fichiers et sans
@@ -2731,7 +2733,8 @@ Il s'arrête là, et vous dit pourquoi dans la conversation et dans l'historique
 - si une autre personne que vous rend la main ou remplit le champ, sur l'ordinateur d'un collègue IA que
   vous partagez : il ne continue pas en votre nom sans vous.
 
-Demandez-lui alors de continuer. Tant que vous gardez la main, il attend, sans limite de temps.
+Demandez-lui alors de continuer. Tant que vous gardez la main, il attend. Si vous n'utilisez ni ne
+regardez son écran pendant 30 minutes (réglage par défaut), le navigateur se ferme et la page est perdue.
 
 **Limite.** Dans une tâche que vous lui avez confiée, ou une conversation à deux qu'il a reprise seul
 (après une validation, par exemple), il ne reprend pas de lui-même après une aide : écrivez-lui de

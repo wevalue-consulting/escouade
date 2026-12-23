@@ -251,12 +251,13 @@ async function repondre(
       return { entries: [], path: "." };
   }
 }
-let reveils = 0;
+/** Les réveils de chaque poste : les veilles des autres essais ne comptent pas. */
+const reveils = new Map<string, number>();
 const fournisseur: ComputerProvider = {
   name: "essai",
   isolation: "per-person",
-  locate: async () => {
-    reveils += 1;
+  locate: async ({ botId }) => {
+    reveils.set(botId, (reveils.get(botId) ?? 0) + 1);
     return "http://agent-computer:4100";
   },
   status: async ({ botId }) => ({ botId, state: posteDe(botId).etat }),
@@ -521,7 +522,7 @@ beforeAll(async () => {
 beforeEach(() => {
   requetes.length = 0;
   avis.length = 0;
-  reveils = 0;
+  reveils.clear();
   script = () => ({ content: `Réponse ${requetes.length}` });
 });
 afterEach(() => {
@@ -1048,7 +1049,7 @@ describe("la demande se termine sans que le travail continue", () => {
   test("un ordinateur arrêté n'est pas réveillé, un ordinateur muet est attendu un jour au plus", async () => {
     const { s, id, passage } = await tacheArreteeSur(AIDE);
     posteDe(s.botId).etat = "unreachable";
-    reveils = 0;
+    reveils.clear();
     await passer();
     expect(await passage()).toMatchObject({ status: "waiting" });
     expect(await file(HELP_WATCH_KIND, id)).toMatchObject({
@@ -1068,11 +1069,11 @@ describe("la demande se termine sans que le travail continue", () => {
     expect((await file(HELP_WATCH_KIND, id))?.payload).toMatchObject({
       injoignableDepuis: null,
     });
-    reveils = 0;
+    reveils.clear();
     posteDe(s.botId).etat = "unreachable";
     await noter(id, { injoignableDepuis: ilYAUnJour });
     await passer();
-    expect(reveils).toBe(0);
+    expect(reveils.get(s.botId)).toBeUndefined();
     expect(await passage()).toMatchObject({
       status: "failed",
       error: SANS_REPRISE.aide.interrompue,

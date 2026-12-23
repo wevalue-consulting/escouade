@@ -34,7 +34,7 @@ const messages: Message[] = [
     ],
   },
 ];
-function resumedAgent() {
+function resumedAgent(etat: { resumedByServer?: true } = {}) {
   const rows = [...messages];
   const order: string[] = [];
   const agent = {
@@ -59,6 +59,7 @@ function resumedAgent() {
           holder: "bot",
           requested: false,
           request: { id: "request-1", status: "completed" },
+          ...etat,
         });
       },
       { preconnect: () => undefined },
@@ -77,6 +78,14 @@ test("restored missing tool result is completed on the same agent before continu
     role: "tool",
     toolCallId: "tool-1",
   });
+});
+
+test("Escouade (#1868) : un tour que le serveur relance lui-même n'est pas relancé par l'application", async () => {
+  const r = resumedAgent({ resumedByServer: true });
+  await resumeHandoffTask("bot-1", pending, r.agent, r.run);
+  expect(r.order).not.toContain("run");
+  expect(r.order).not.toContain("result");
+  expect(r.agent.messages).toEqual(messages);
 });
 
 test("accepted tool results cannot be resumed or duplicated", async () => {
