@@ -1,5 +1,6 @@
 import { runTimeZone } from "@openbot/shared/person-time-zone";
 import { currentApprovalContext } from "@openbot/toolkit/continuation";
+import { withSourceThread } from "../agents/source-thread";
 import { cutAtCodeUnits } from "../channels/text";
 import { reasonWithoutStatement } from "../db/query-failure";
 import { appsPage } from "../edition";
@@ -115,7 +116,8 @@ const TOOLS: readonly McpTool[] = Object.freeze([
       "conversation, the one you are being asked in. Pass a `channelId` only when the person asks for a",
       "different conversation. Where there is no conversation here and you share more than one with this",
       "person, you are given them by title and id: ask the person which one, offering each by its title,",
-      "and pass the id they choose.",
+      "and pass the id they choose. A routine never posts into a group: asked for in one, nothing is set up",
+      "until the person says which of their own conversations with you it posts into.",
       "",
       'When the person gives the routine a name ("call it Morning briefing", "a daily routine called Inbox',
       'sweep"), pass that name as `title`, in their words. The Routines page and your own page',
@@ -162,7 +164,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
         channelId: {
           type: "string",
           description:
-            "The id of the conversation the reply is posted into. Omit it to post into this conversation.",
+            "The id of the conversation the reply is posted into, never a group. Omit it to post into this conversation.",
         },
       },
       required: ["instruction", "cron"],
@@ -228,12 +230,12 @@ const TOOLS: readonly McpTool[] = Object.freeze([
         channelId: {
           type: "string",
           description:
-            "The id of a different conversation to post into. Must be one you and this person share.",
+            "The id of a different conversation to post into. Must be one you and this person share, and not a group.",
         },
         enabled: {
           type: "boolean",
           description:
-            "False switches it off without deleting it; true switches it back on.",
+            "False switches it off without deleting it; true switches it back on. One that posts into a group can't be switched back on without a `channelId`.",
         },
       },
       required: ["id"],
@@ -362,6 +364,10 @@ function channelOf(summary: RoutineSummary): string {
     : summary.channelName;
   if (summary.channelDeleted) {
     return `${title ?? "a conversation"} (which is no longer available, so it cannot post)`;
+  }
+  // Escouade (#1861) : elle ne tourne pas tant qu'elle vise un groupe.
+  if (summary.channelGroup) {
+    return `${title ?? "a conversation"} (which is a group, where a routine never posts, so it does not run until the person chooses another conversation)`;
   }
   return title ?? summary.channelId;
 }
@@ -680,7 +686,10 @@ export async function callTool(
         return failure("Say what to change about that routine.");
       }
 
-      const routine = await tools.update(ownerUserId, id, patch);
+      // Escouade (#1861) : un refus nomme ses conversations selon qui lit celle-ci (`seuleALire`).
+      const routine = await withSourceThread(connection.threadId?.trim(), () =>
+        tools.update(ownerUserId, id, patch),
+      );
       return await describeWritten(
         tools,
         routine,

@@ -32,6 +32,44 @@ vigilance renforcée est active, et `delete_routine` demande comme toute suppres
 calendrier propre : il s'exécute sur demande, quand un événement le réveille, ou quand une routine le
 lance. Un objectif récurrent n'est jamais clos par l'une de ses exécutions ; seule la personne y met fin.
 
+## Jamais dans un groupe
+
+Une routine et un objectif publient dans une conversation à une seule personne et un seul collègue IA
+([#1861](https://github.com/wevalue-consulting/escouade/issues/1861)). Leur tour tourne dans le fil
+personnel de leur propriétaire, que l'écran d'un groupe n'affiche pas : personne n'y lisait la réponse.
+La personne choisit donc elle-même où ils publient ; le serveur n'ouvre ni ne déplace rien à sa place.
+
+- **Au choix de la conversation.** Le formulaire ne propose pas les groupes et le serveur les refuse
+  (`group.direct_only`). Demandés à un collègue IA dans un groupe, ils ne sont pas créés : l'outil lui
+  donne les conversations directes de la personne avec lui, titre et identifiant, à lui proposer. Ce
+  n'est vrai que si elle est seule à lire la conversation d'où vient la demande (`seuleALire`) : sinon, ou
+  dans le doute, il n'en reçoit aucune et l'invite à redemander dans la sienne. Si le
+  collègue IA a été appelé par un autre, on ne sait pas d'où vient la demande : s'il partage un groupe
+  avec la personne, il demande où publier.
+- **Ce qui vise déjà un groupe s'arrête à l'exécution suivante.** Aucun tour ne part. La routine ou
+  l'objectif passe en pause, l'exécution est `skipped` avec sa raison, et rien n'est écrit dans le
+  groupe. Le registre porte la pause d'une routine (`routine.enabled_changed`, `cause: "group"`). Il ne
+  se réactive pas tant que sa conversation est un groupe.
+- **La personne choisit** sur la page des routines, sur celle des objectifs ou dans « Vous attendent » :
+  `PUT /api/routines/:id/conversation` et `PUT /api/responsibilities/:id/conversation` changent la
+  conversation et remettent en marche, en une fois. Une routine ou un objectif qu'elle avait mis en pause
+  elle-même porte l'avis sur sa page, mais n'attend rien d'elle.
+- **Un événement qui réveille un objectif arrêté** par cette règle laisse une exécution `skipped` dans
+  son historique, avec la même raison : il est manqué, et cela se voit.
+- **Une exécution qui attend une réponse** (une validation, par exemple) finit dans le fil où elle a
+  commencé. Tant qu'elle attend, la routine ou l'objectif ne quitte pas le groupe (`routine.run_waiting`,
+  `goal.run_open`) : l'exécution suivante redemanderait la même action ailleurs. Mais une exécution peut
+  rester en attente d'une demande qui n'existe plus, et la personne garde une issue :
+  - pour une routine, la page propose **Publier ici quand même** (`evenIfWaiting`). L'exécution qui attend
+    reste ouverte, dans son fil : si la personne y répond, elle finit là ;
+  - pour un objectif, elle le termine et en crée un autre. Ses exécutions se reprennent dans son fil du
+    moment : le changer sous l'une d'elles perdrait la réponse. Une exécution en cours compte aussi.
+- **Un groupe réduit à un seul collègue IA** (les autres ont été supprimés) reste un groupe s'il a
+  plusieurs personnes. Le formulaire peut encore le proposer ; le serveur le refuse avec sa phrase.
+
+Pour les trouver avant une mise à jour, voir le
+[guide des administrateurs](guide/administrateurs.md#tâches-et-objectifs-qui-visent-un-groupe).
+
 ## Plancher de 15 minutes et plafond de 20 routines
 
 Une routine se déclenche au plus toutes les 15 minutes : un modèle peut être convaincu de tout ce

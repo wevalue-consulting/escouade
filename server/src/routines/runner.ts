@@ -30,6 +30,7 @@ import { inscrireLArret, routineArreteeParce } from "../agents/tour-arrete";
 import type { AuditStore } from "../audit";
 import { TourRefuseParLeBudget } from "../consommation/budget";
 import type { AgentActor } from "../agents/profile-types";
+import { AVIS_DU_GROUPE } from "../channels/hors-du-groupe";
 import type { ChannelStore } from "../channels/routes";
 import {
   ECART_ILLISIBLE,
@@ -193,6 +194,22 @@ export function createRoutineRunner(options: {
         "skipped",
         "the channel is gone",
       );
+      return;
+    }
+
+    /*
+     * Escouade (#1861) : elle vise un groupe, qui n'affiche pas sa réponse. Aucun tour ne part : elle
+     * est mise en pause, et la page des tâches demande à la personne où elle publie. Rien n'est dit dans
+     * le groupe, que d'autres peuvent lire.
+     */
+    if (context.groupe) {
+      // L'avis d'abord : coupé entre les deux, le passage suivant refait la pause.
+      await routineStore.finishRun(
+        routineRunId,
+        "skipped",
+        AVIS_DU_GROUPE.routine,
+      );
+      await routineStore.pauseForGroup(ownerUserId, routineId, channelId);
       return;
     }
 

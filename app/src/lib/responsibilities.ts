@@ -33,6 +33,10 @@ export type ResponsibilityRecord = {
     eventType: string;
   }[];
   updatedAt: string;
+  /** Escouade (#1861) : sa conversation est un groupe, où un objectif ne publie pas. */
+  groupConversation?: boolean;
+  /** Escouade (#1861) : il attend que la personne choisisse où il publie. */
+  needsConversation?: boolean;
 };
 export type ResponsibilityRunRecord = {
   id: string;

@@ -38,6 +38,9 @@ export const A_PLUSIEURS = sql<boolean>`((select count(*) from ${channelMembersh
 /** La conversation a plusieurs collègues IA : c'est un groupe, où une personne peut en ajouter d'autres. */
 export const EST_UN_GROUPE = sql<boolean>`((select count(*) from ${channelAgents} where ${channelAgents.channelId} = ${channels.id}) > 1)`;
 
+/** Un groupe : plusieurs collègues IA, ou plusieurs personnes. Le contraire d'une conversation directe. */
+export const EST_PARTAGEE = sql<boolean>`(${A_PLUSIEURS} or ${EST_UN_GROUPE})`;
+
 /**
  * L'aperçu tel qu'un membre le lit, relu par la même règle : un aperçu enregistré avant elle, ou
  * quand la personne était encore seule, ne se montre que s'il vient du groupe. Le nombre de
@@ -45,7 +48,7 @@ export const EST_UN_GROUPE = sql<boolean>`((select count(*) from ${channelAgents
  */
 export const apercuLu = sql<
   string | null
->`case when ${channels.lastMessage} is null or starts_with(coalesce(${channels.lastMessageSourceId}, ''), ${DU_GROUPE}::text) or not (${A_PLUSIEURS} or ${EST_UN_GROUPE}) then ${channels.lastMessage} else ${APERCU_NON_PARTAGE}::text end`;
+>`case when ${channels.lastMessage} is null or starts_with(coalesce(${channels.lastMessageSourceId}, ''), ${DU_GROUPE}::text) or not ${EST_PARTAGEE} then ${channels.lastMessage} else ${APERCU_NON_PARTAGE}::text end`;
 
 /**
  * Le résumé du modèle, qui sert de titre. À plusieurs, il n'est pas montré : le titre est celui qu'une

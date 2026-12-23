@@ -167,8 +167,8 @@ const MUTANTS: Mutant[] = [
     name: "le formulaire d'une tâche programmée dit que la personne écrit dans sa conversation",
     group: "geste de la personne",
     file: ROUTINES,
-    from: "          body: { agentIds: [input.agentId] },",
-    to: "          body: { agentIds: [input.agentId], writing: true },",
+    from: "    body: { agentIds: [work.agentId] },",
+    to: "    body: { agentIds: [work.agentId], writing: true },",
     suites: [APP_SUJET],
   },
   {

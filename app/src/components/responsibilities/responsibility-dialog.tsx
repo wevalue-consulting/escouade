@@ -14,6 +14,10 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment, useId, useState } from "react";
 import { Streamdown } from "streamdown";
+import {
+  ChooseConversationButton,
+  GROUP_NOTICE,
+} from "@/components/routines/choose-conversation";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -94,6 +98,12 @@ export function summaryFor(
 ): string {
   const status = STATUS[goal.status].label;
   if (goal.status === "completed") return status;
+  // Escouade (#1861) : rien ne le lance tant qu'il vise un groupe.
+  if (goal.groupConversation)
+    return t(
+      `${status} · Vise un groupe : choisissez où il publie`,
+      `${status} · Posts into a group: choose where it posts`,
+    );
   if (goal.status === "paused")
     return t(
       `${status} · Rien ne le lance tant que vous ne le reprenez pas`,
@@ -172,7 +182,23 @@ export function ResponsibilityDialog({
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="mt-4 overflow-y-auto">
-          <div className="overflow-hidden rounded-lg">
+          {goal.groupConversation && goal.status !== "completed" ? (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="min-w-0 flex-1 basis-60 text-sm text-warning">
+                {GROUP_NOTICE.goal}
+              </p>
+              <ChooseConversationButton
+                work={{
+                  kind: "goal",
+                  id: goal.id,
+                  agentId: goal.agentId,
+                  name: goal.title,
+                }}
+              />
+            </div>
+          ) : null}
+          {/* Escouade (#1861) : `shrink-0`, sans quoi ces lignes se coupent dès que le dialogue défile. */}
+          <div className="shrink-0 overflow-hidden rounded-lg">
             {goal.status !== "completed" ? (
               <>
                 <Item size="sm" variant="muted">
@@ -197,6 +223,8 @@ export function ResponsibilityDialog({
                     <Switch
                       aria-label={t("Actif", "Active")}
                       checked={goal.status === "active"}
+                      // Escouade (#1861) : vers un groupe, le serveur ne l'accepte que pour finir une
+                      // exécution commencée. Sinon son refus s'affiche en bas.
                       disabled={action.isPending}
                       onCheckedChange={(active) =>
                         action.mutate({
@@ -210,7 +238,7 @@ export function ResponsibilityDialog({
                 <Separator />
               </>
             ) : null}
-            {goal.status === "active" ? (
+            {goal.status === "active" && !goal.groupConversation ? (
               <>
                 <Item
                   render={
@@ -358,7 +386,7 @@ export function ResponsibilityDialog({
           </form>
 
           {standing.length || goal.subscriptions.length ? (
-            <div className="overflow-hidden rounded-lg">
+            <div className="shrink-0 overflow-hidden rounded-lg">
               {standing.map(({ key, label, icon: Icon, text }, index) => (
                 <Fragment key={key}>
                   {index > 0 ? <Separator /> : null}

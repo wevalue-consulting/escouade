@@ -31,6 +31,8 @@ function summary(overrides: Partial<RoutineSummary> = {}): RoutineSummary {
     channelName: "Assistant channel",
     channelTitle: "Standup notes",
     channelDeleted: false,
+    channelGroup: false,
+    needsConversation: false,
     lastRun: {
       status: "succeeded",
       finishedAt: new Date("2026-08-26T09:00:00.000Z"),
@@ -53,6 +55,9 @@ function fakeStore(
       throw new Error("not used by these tests");
     },
     async linkGoal() {
+      throw new Error("not used by these tests");
+    },
+    async pauseForGroup() {
       throw new Error("not used by these tests");
     },
     async startManualRun() {
@@ -155,7 +160,10 @@ describe("GET /", () => {
             name: "Assistant channel",
             title: "Standup notes",
             gone: false,
+            // Escouade (#1861) : un groupe, où une tâche programmée ne publie pas.
+            group: false,
           },
+          needsConversation: false,
           enabled: true,
           nextRunAt: "2026-08-27T09:00:00.000Z",
           lastRun: { status: "succeeded", at: "2026-08-26T09:00:00.000Z" },
@@ -205,6 +213,7 @@ describe("GET /", () => {
       name: null,
       title: null,
       gone: true,
+      group: false,
     });
   });
 

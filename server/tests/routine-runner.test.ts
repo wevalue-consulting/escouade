@@ -100,6 +100,7 @@ function harness(options: {
     create: () => unreachable("create"),
     conversationFor: () => unreachable("conversationFor"),
     linkGoal: () => unreachable("linkGoal"),
+    pauseForGroup: () => unreachable("pauseForGroup"),
     startManualRun: () => unreachable("startManualRun"),
     listRuns: () => unreachable("listRuns"),
     routineForFiring: () => unreachable("routineForFiring"),

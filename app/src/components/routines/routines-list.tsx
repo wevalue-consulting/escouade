@@ -55,6 +55,7 @@ import {
 } from "@/lib/routines/queries";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
+import { ChooseConversationButton, GROUP_NOTICE } from "./choose-conversation";
 import { NewRoutineButton } from "./new-routine-button";
 
 /**
@@ -392,9 +393,11 @@ export function RoutinesList({
                         `Enable the routine scheduled ${routine.schedule}`,
                       )}
                       checked={routine.enabled}
+                      // Escouade (#1861) : elle ne repart pas vers un groupe. Le bouton du bas la relance.
                       disabled={
-                        setEnabled.isPending &&
-                        setEnabled.variables?.id === routine.id
+                        (routine.channel.group && !routine.enabled) ||
+                        (setEnabled.isPending &&
+                          setEnabled.variables?.id === routine.id)
                       }
                       onCheckedChange={(next) =>
                         setEnabled.mutate({ id: routine.id, enabled: next })
@@ -403,6 +406,11 @@ export function RoutinesList({
                   </ItemActions>
                   {/* Two sets — where it stands, and what can be done to it — so they wrap onto a
                       line of their own rather than crowding the title. */}
+                  {routine.channel.group ? (
+                    <p className="basis-full text-sm text-warning">
+                      {GROUP_NOTICE.routine}
+                    </p>
+                  ) : null}
                   <ItemFooter className="flex-wrap">
                     <div
                       className={cn(
@@ -468,8 +476,9 @@ export function RoutinesList({
                         <Chip className="text-muted-foreground">
                           {t("En pause", "Paused")}
                         </Chip>
-                      ) : new Date(routine.nextRunAt).getTime() <=
-                        Date.now() ? (
+                      ) : routine.channel.group ? null : new Date(
+                          routine.nextRunAt,
+                        ).getTime() <= Date.now() ? (
                         /*
                          * A stamp in the past is a firing the sweep has not picked up, and "Next 5
                          * hours ago" is nonsense. Said as what it is: due, and visibly waiting.
@@ -493,38 +502,50 @@ export function RoutinesList({
                        * instruction in the channel right away. Offered only while the routine is
                        * on, because a paused routine never runs.
                        */}
-                      <Button
-                        aria-label={t(
-                          `Lancer maintenant la tâche programmée ${routineSchedule(routine)}`,
-                          `Run the routine scheduled ${routine.schedule} now`,
-                        )}
-                        disabled={
-                          !routine.enabled ||
-                          (runNow.isPending && runNow.variables === routine.id)
-                        }
-                        onClick={() =>
-                          runNow.mutate(routine.id, {
-                            onSuccess: () => setHistoryId(routine.id),
-                          })
-                        }
-                        size="sm"
-                        title={
-                          routine.enabled
-                            ? t(
-                                "La lance maintenant, pour de vrai. Le collègue IA fait le travail et publie dans la conversation.",
-                                "Runs it now, for real. The Bot does the work and posts in the conversation.",
-                              )
-                            : t(
-                                "Cette tâche programmée est en pause. Activez-la d'abord.",
-                                "This routine is paused. Turn it on first.",
-                              )
-                        }
-                        type="button"
-                        variant="outline"
-                      >
-                        <IconPlayerPlay />
-                        {t("Lancer maintenant", "Run now")}
-                      </Button>
+                      {routine.channel.group ? (
+                        <ChooseConversationButton
+                          work={{
+                            kind: "routine",
+                            id: routine.id,
+                            agentId: routine.agentId,
+                            name: routine.title ?? routine.instruction,
+                          }}
+                        />
+                      ) : (
+                        <Button
+                          aria-label={t(
+                            `Lancer maintenant la tâche programmée ${routineSchedule(routine)}`,
+                            `Run the routine scheduled ${routine.schedule} now`,
+                          )}
+                          disabled={
+                            !routine.enabled ||
+                            (runNow.isPending &&
+                              runNow.variables === routine.id)
+                          }
+                          onClick={() =>
+                            runNow.mutate(routine.id, {
+                              onSuccess: () => setHistoryId(routine.id),
+                            })
+                          }
+                          size="sm"
+                          title={
+                            routine.enabled
+                              ? t(
+                                  "La lance maintenant, pour de vrai. Le collègue IA fait le travail et publie dans la conversation.",
+                                  "Runs it now, for real. The Bot does the work and posts in the conversation.",
+                                )
+                              : t(
+                                  "Cette tâche programmée est en pause. Activez-la d'abord.",
+                                  "This routine is paused. Turn it on first.",
+                                )
+                          }
+                          type="button"
+                          variant="outline"
+                        >
+                          <IconPlayerPlay />
+                          {t("Lancer maintenant", "Run now")}
+                        </Button>
+                      )}
                       <Button
                         aria-expanded={historyId === routine.id}
                         aria-label={t(

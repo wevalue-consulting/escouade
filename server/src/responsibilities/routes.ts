@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { personError } from "@openbot/shared/person-messages";
 import { Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { AppVariables } from "../auth/guards";
@@ -9,8 +10,10 @@ import { inboundAddressFor } from "./email";
 import type { ResponsibilityEngine } from "./engine";
 import type { TriggerRecord, TriggerStore } from "./triggers";
 import {
+  ResponsibilityGroupError,
   ResponsibilityNotFoundError,
   ResponsibilityRefusedError,
+  ResponsibilityRunOpenError,
   type ResponsibilityStore,
 } from "./types";
 
@@ -28,6 +31,11 @@ export function createResponsibilityRoutes(
   routes.onError((error, context) => {
     if (error instanceof ResponsibilityNotFoundError)
       return context.json({ error: error.message }, 404);
+    // Escouade (#1861) : la phrase du magasin parle au modèle ; celles-ci, à la personne.
+    if (error instanceof ResponsibilityGroupError)
+      return context.json(personError("group.direct_only"), 400);
+    if (error instanceof ResponsibilityRunOpenError)
+      return context.json(personError("goal.run_open"), 409);
     if (error instanceof ResponsibilityRefusedError)
       return context.json({ error: error.message }, 400);
     console.error(
@@ -253,6 +261,27 @@ export function createResponsibilityRoutes(
         sharedUse,
         context.var.actor,
         responsibility.agentId,
+      ),
+    });
+  });
+  // Escouade (#1861) : où l'objectif publie désormais, et il repart.
+  routes.put("/:id/conversation", async (context) => {
+    const input = await body(context.req.raw);
+    if (
+      !input ||
+      typeof input !== "object" ||
+      !("channelId" in input) ||
+      typeof input.channelId !== "string" ||
+      !input.channelId.trim()
+    )
+      throw new ResponsibilityRefusedError(
+        "Choose an accessible Bot and conversation you belong to.",
+      );
+    return context.json({
+      responsibility: await store.setConversation(
+        context.var.actor.id,
+        context.req.param("id"),
+        input.channelId.trim(),
       ),
     });
   });

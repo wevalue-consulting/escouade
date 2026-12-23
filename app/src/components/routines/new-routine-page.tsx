@@ -22,13 +22,13 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { agentListQueryOptions } from "@/lib/agents/queries";
-import { untitledLine } from "@/lib/channels/label";
-import {
-  type ChannelSummary,
-  channelListQueryOptions,
-} from "@/lib/channels/queries";
+import { channelListQueryOptions } from "@/lib/channels/queries";
 import { t } from "@/lib/i18n";
 import { PRODUCT } from "@/lib/product-name";
+import {
+  conversationName,
+  conversationsWith,
+} from "@/lib/routines/conversations";
 import {
   browserTimeZone,
   cronFrom,
@@ -43,27 +43,7 @@ import {
   WEEKDAY_LABEL,
 } from "@/lib/routines/form";
 import { createRoutineMutationOptions } from "@/lib/routines/mutations";
-import { openingOf } from "@/lib/voice/cut";
 import { queryClient } from "@/query-client";
-
-/** The conversations a routine for this Bot may post in: live ones the Bot is in. */
-function conversationsWith(
-  channels: ChannelSummary[] | undefined,
-  agentId: string,
-): ChannelSummary[] {
-  return (channels ?? []).filter(
-    (channel) =>
-      channel.active && !channel.task && channel.agentIds.includes(agentId),
-  );
-}
-
-function conversationName(channel: ChannelSummary): string {
-  const title = (channel.summary || untitledLine(channel) || "").trim();
-  // What the sidebar calls one nobody has named or written in yet.
-  return title
-    ? openingOf(title, 60)
-    : t("Nouvelle conversation", "New conversation");
-}
 
 const MONTH_DAY_LABEL = Object.fromEntries(
   MONTH_DAYS.map((day) => [day, day]),

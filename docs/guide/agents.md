@@ -3269,7 +3269,8 @@ seul dans le groupe ; la notification, elle, vous montre le texte. À plusieurs,
 donné par la personne qui l'a créé, sinon ses premiers mots, sinon « Nouvelle conversation » : le
 modèle ne lui propose pas de titre. Un groupe d'avant la mise à jour garde les premiers mots déjà
 enregistrés. Pour les remplacer, la personne qui l'a créé lui donne un nom.
-L'apprentissage ne relit jamais une conversation de groupe.
+L'apprentissage ne relit jamais une conversation de groupe. Une tâche programmée ou un objectif n'y
+publie jamais (voir [Tâches programmées](#tâches-programmées)).
 
 Toute personne qui peut écrire dans le groupe peut supprimer la conversation. Elle disparaît pour tous (voir
 [Supprimer une conversation](#supprimer-une-conversation)).
@@ -4539,6 +4540,25 @@ plus partie : la tâche est alors sautée.
 **Nouvelle tâche programmée** en crée une : le collègue IA, **Ce qu'il faut faire**, **Quand** et
 l'**Heure**, la conversation où il publie (**Publie dans**) et un **Nom**. Vous pouvez aussi la
 demander dans une conversation, par exemple « chaque jour ouvré à 9 h, envoie-moi… ».
+
+**Jamais dans un groupe** (#1861). Une tâche programmée publie dans une conversation entre vous et un
+seul collègue IA : un groupe n'affiche pas ses réponses. **Publie dans** ne propose donc pas vos
+groupes ; s'il reste une conversation à un collègue IA et plusieurs personnes, elle est refusée quand
+vous enregistrez. Si vous demandez la tâche à un collègue IA dans un groupe, il ne crée rien : il vous propose
+vos conversations directes avec lui, ou vous invite à en ouvrir une. Si d'autres personnes lisent ce
+groupe, il n'en nomme aucune et vous invite à lui redemander dans la vôtre. Un objectif suit la même règle.
+
+Une tâche ou un objectif qui visait déjà un groupe s'arrête à l'exécution suivante, sans rien faire. Il
+apparaît dans **Vous attendent**, sur l'écran **Collègues IA** et sur la page du collègue IA. **Choisir
+la conversation**, puis **Publier ici et activer**, le remet en marche. Vous choisissez **Une nouvelle
+conversation**, qui porte son nom, ou l'une de vos conversations directes avec ce collègue IA : ce que
+vous avez déjà autorisé pour elle y vaut aussi. Si un événement réveille un objectif pendant qu'il est
+arrêté, son historique le dit, et rien ne s'exécute.
+
+Si une exécution attend votre réponse, répondez-lui d'abord : sinon, la suivante pourrait vous
+redemander la même action. Si vous venez de le faire, ou si elle tourne encore, attendez qu'elle
+finisse. Si sa demande a disparu sans réponse de votre part : pour une tâche, **Publier ici quand même** passe outre ; pour un objectif,
+**Terminer**, puis créez-en un autre.
 
 L'heure est celle du fuseau horaire de la tâche : celui de votre navigateur quand vous la créez sur
 la page, le vôtre quand vous la demandez dans une conversation. Une tâche « chaque jour à 8 h » à

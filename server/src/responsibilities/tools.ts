@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { GrantedTool } from "@openbot/toolkit/granted-tool";
 import { z } from "zod";
+import { OBJECTIF_DE_GROUPE } from "../channels/hors-du-groupe";
 import type { ResponsibilityEngine } from "./engine";
 import {
   ResponsibilityNotFoundError,
@@ -101,9 +102,12 @@ export function responsibilityTools(options: {
       "List this person's goals for this Bot, with their progress.",
       z.object({}).strict(),
       async () =>
-        (await store.list(ownerUserId)).filter(
-          (goal) => goal.agentId === agentId,
-        ),
+        (await store.list(ownerUserId))
+          .filter((goal) => goal.agentId === agentId)
+          // Escouade (#1861) : dit en mots pour le modèle, qui ne peut pas le régler lui-même.
+          .map(({ groupConversation, needsConversation: _, ...goal }) =>
+            groupConversation ? { ...goal, note: OBJECTIF_DE_GROUPE } : goal,
+          ),
     ),
     tool(
       "update_goal",

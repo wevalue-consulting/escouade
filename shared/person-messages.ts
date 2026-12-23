@@ -250,6 +250,28 @@ const CATALOGUE = {
     fr: () => "Ce groupe est en lecture seule.",
     en: () => "This group is read-only.",
   } satisfies Entry<Record<never, never>>,
+  // Escouade (#1861) : le choix de la conversation d'une tâche programmée ou d'un objectif.
+  "group.direct_only": {
+    params: {},
+    fr: () =>
+      "Une tâche programmée ou un objectif ne publie pas dans un groupe. Choisissez une conversation à vous seul avec ce collègue IA, ou une nouvelle.",
+    en: () =>
+      "A routine or a goal doesn't post into a group. Choose a conversation with only you and this Bot, or a new one.",
+  } satisfies Entry<Record<never, never>>,
+  "routine.run_waiting": {
+    params: {},
+    fr: () =>
+      "Une exécution de cette tâche attend encore votre réponse. Répondez-lui d'abord. Si sa demande n'existe plus, publiez ici quand même : l'exécution suivante peut vous redemander la même action.",
+    en: () =>
+      "A run of this routine is still waiting for your answer. Answer it first. If its request no longer exists, post here anyway: the next run may ask you for the same action again.",
+  } satisfies Entry<Record<never, never>>,
+  "goal.run_open": {
+    params: {},
+    fr: () =>
+      "Une exécution de cet objectif n'est pas finie. Si elle attend votre réponse, répondez-lui. Si vous venez de le faire, ou si elle tourne encore, attendez qu'elle finisse. Si sa demande a disparu sans réponse de votre part, terminez cet objectif et créez-en un autre.",
+    en: () =>
+      "A run of this goal hasn't finished. If it is waiting for your answer, answer it. If you just did, or it is still running, wait for it to finish. If its request is gone and you never answered it, complete this goal and create another.",
+  } satisfies Entry<Record<never, never>>,
   "group.outside_service": {
     params: { email: "string", service: "string" },
     fr: ({ email, service }) =>

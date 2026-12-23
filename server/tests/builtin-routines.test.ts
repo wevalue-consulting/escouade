@@ -73,6 +73,8 @@ const SUMMARY: RoutineSummary = {
   channelName: "General Assistant",
   channelTitle: "Standup",
   channelDeleted: false,
+  channelGroup: false,
+  needsConversation: false,
   lastRun: {
     status: "succeeded",
     finishedAt: new Date("2026-01-02T08:00:03.000Z"),
@@ -338,6 +340,17 @@ describe("dispatch", () => {
     const result = await callTool(CONNECTION, "list_routines", {});
     expect(JSON.stringify(result)).toContain(
       "in a conversation (which is no longer available, so it cannot post)",
+    );
+  });
+
+  // Escouade (#1861) : le collègue IA ne la dit pas prête à partir.
+  test("a routine that posts into a group is said not to run", async () => {
+    recordingTools({
+      listFor: async () => [{ ...SUMMARY, channelGroup: true }],
+    });
+    const result = await callTool(CONNECTION, "list_routines", {});
+    expect(JSON.stringify(result)).toContain(
+      "which is a group, where a routine never posts, so it does not run until the person chooses another conversation",
     );
   });
 

@@ -123,8 +123,10 @@ export const GOAL_TOOLS: readonly McpToolShape[] = Object.freeze([
       "never completed by one of its runs. Each run reports its result, and only the person ends it.",
       "",
       "Its runs post into this conversation. Leave `channelId` out, or empty, for this conversation, and",
-      "pass one only when the person asks for a different conversation you share. It takes no owner and",
-      "no Bot: the goal is the person's, and you carry it out.",
+      "pass one only when the person asks for a different conversation you share. A goal never posts into",
+      "a group: asked for in one, nothing is set up until the person says which of their own",
+      "conversations with you it posts into. It takes no owner and no Bot: the goal is the person's, and",
+      "you carry it out.",
     ].join("\n"),
     inputSchema: {
       type: "object",
@@ -133,7 +135,7 @@ export const GOAL_TOOLS: readonly McpToolShape[] = Object.freeze([
         channelId: {
           type: "string",
           description:
-            "The id of another conversation its runs post into. Empty, or left out, is this conversation.",
+            "The id of another conversation its runs post into, never a group. Empty, or left out, is this conversation.",
         },
       },
       required: ["title", "instruction", "successCriteria"],
@@ -175,7 +177,8 @@ export const GOAL_TOOLS: readonly McpToolShape[] = Object.freeze([
   },
   {
     name: "resume_goal",
-    description: "Resume one of the person's paused goals.",
+    description:
+      "Resume one of the person's paused goals. One whose conversation is a group can't be resumed until the person chooses another on the Bot's Goals page.",
     inputSchema: goalId,
   },
   {

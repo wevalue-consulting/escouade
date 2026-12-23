@@ -6302,6 +6302,37 @@ demandes, validations et refus nomment la compétence (cible `skill`). Les analy
 leur issue et leurs jetons, tant que la conversation existe. Le texte et la commande d'une
 proposition décidée sont effacés au bout de 30 jours.
 
+## Tâches et objectifs qui visent un groupe
+
+**Disponible** (#1861). Une tâche programmée ou un objectif ne publie plus dans un groupe, c'est-à-dire
+une conversation à plusieurs personnes ou à plusieurs collègues IA : sa réponse n'y était lue par
+personne. Après la mise à jour, ceux qui en visent un s'arrêtent à l'exécution suivante, et chaque
+personne choisit où les siens publient (guide de l'agent,
+[Tâches programmées](agents.md#tâches-programmées)). Rien n'est supprimé.
+
+Pour prévenir ces personnes avant la mise à jour, lancez cette requête sur la base d'Escouade. Elle ne
+fait que lire, et donne l'adresse de la personne et le nom de la tâche ou de l'objectif :
+
+```sql
+WITH groupes AS (
+  SELECT id FROM channels
+  WHERE deleted_at IS NULL
+    AND ((SELECT count(*) FROM channel_memberships m WHERE m.channel_id = channels.id) > 1
+      OR (SELECT count(*) FROM channel_agents a WHERE a.channel_id = channels.id) > 1)
+)
+SELECT 'tâche' AS genre, u.email, coalesce(r.title, left(r.instruction, 60)) AS nom
+FROM routines r JOIN groupes g ON g.id = r.channel_id JOIN users u ON u.id = r.owner_user_id
+WHERE r.enabled
+UNION ALL
+SELECT 'objectif', u.email, o.title
+FROM responsibilities o JOIN groupes g ON g.id = o.channel_id JOIN users u ON u.id = o.owner_user_id
+WHERE o.status = 'active'
+ORDER BY 2, 1, 3;
+```
+
+Après la mise à jour, la même requête, sans `WHERE r.enabled` et avec `o.status <> 'completed'`, donne
+ceux qui attendent encore un choix, et ceux que les personnes avaient mis en pause elles-mêmes.
+
 ## Points de suivi
 
 **Disponible.** Un point de suivi est la lecture, par un collègue IA, des applications qu'une
