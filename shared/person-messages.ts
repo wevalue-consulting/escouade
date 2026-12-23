@@ -1209,9 +1209,9 @@ const CATALOGUE = {
   "computer.secret_not_waiting": {
     params: {},
     fr: () =>
-      "Rien n'a été saisi : le collègue IA n'attend plus cette saisie. S'il en a encore besoin, il vous la demandera à nouveau.",
+      "Votre saisie n'a pas été faite : le collègue IA ne l'attend plus. S'il en a encore besoin, il vous la demandera à nouveau.",
     en: () =>
-      "Nothing was entered: the Bot is no longer waiting for this. If it still needs it, it will ask you again.",
+      "Your entry wasn't made: the Bot is no longer waiting for it. If it still needs it, it will ask you again.",
   } satisfies Entry<Record<never, never>>,
   "computer.secret_not_confirmed": {
     params: {},
