@@ -86,6 +86,7 @@ import {
 import { createResponsibilityStore } from "../src/responsibilities/store";
 import type { ResponsibilityStore } from "../src/responsibilities/types";
 import { createServerResponsibilityEngine } from "../src/responsibilities/wiring";
+import { MAX_RUN_ERROR } from "../src/routines/store";
 import {
   createLocalThreadPlatform,
   serverRunnerView,
@@ -1173,6 +1174,47 @@ describe("une validation, puis une connexion, et l'inverse", () => {
     expect(await passage()).toMatchObject({
       status: "succeeded",
       waiting: null,
+      error: null,
+    });
+  }, 30_000);
+
+  test("seul le passage de cette demande change, et sa phrase reste courte", async () => {
+    const s = await personne();
+    const long = async (): Promise<never> => {
+      throw new HeadlessToolSuspension("a".repeat(MAX_RUN_ERROR + 1), {
+        kind: "computer_sign_in",
+        signInRequestId: "suivante",
+      });
+    };
+    const attendu = {
+      status: "waiting" as const,
+      waiting: { kind: "computer_sign_in", signInRequestId: "suivante" },
+      error: "a".repeat(MAX_RUN_ERROR),
+    };
+    const autre = { kind: "approval", approvalId: `autre-${randomUUID()}` };
+    const intact = await routineQuiAttend(s, autre);
+    const apresValidation = await arreterSur(s, demanderA("un"));
+    const passage = await routineQuiAttend(s, apresValidation);
+    await approvalService.decide(
+      s.owner.id,
+      String(apresValidation.approvalId),
+      "allow_once",
+    );
+    await toutReprendre(
+      validationsReprises({ approvalContinuationRunner: long }),
+    );
+    expect(await passage()).toMatchObject(attendu);
+    const { id, waiting } = await demander(s, "Va voir ma déclaration.");
+    const second = await routineQuiAttend(s, waiting);
+    await seConnecter(s, id);
+    await toutReprendre(
+      serveur("long", { runTurn: long as unknown as LanceurDesReprises })
+        .passer,
+    );
+    expect(await second()).toMatchObject(attendu);
+    expect(await intact()).toMatchObject({
+      status: "waiting",
+      waiting: autre,
       error: null,
     });
   }, 30_000);

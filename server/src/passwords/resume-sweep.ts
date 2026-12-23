@@ -62,6 +62,7 @@ import {
   ResponsibilityRefusedError,
   type ResponsibilityStore,
 } from "../responsibilities/types";
+import { MAX_RUN_ERROR } from "../routines/store";
 import { ThreadNotFoundError } from "../runtime/local-thread-platform";
 import type { DeadlineLine } from "../runtime/postgres-agent-runner";
 import type { WorkItem, WorkQueue } from "../work/queue";
@@ -366,7 +367,10 @@ export function createSignInResumeTick(deps: {
     if (error instanceof HeadlessToolSuspension) {
       await database
         .update(routineRuns)
-        .set({ waiting: error.waiting, error: error.message })
+        .set({
+          waiting: error.waiting,
+          error: Array.from(error.message).slice(0, MAX_RUN_ERROR).join(""),
+        })
         .where(passageEnAttente(request.id));
       await finir(item);
       await annoncer(reprise, `${messageId}:waiting`, error.message);

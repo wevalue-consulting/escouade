@@ -41,6 +41,7 @@ import {
 } from "../people/ecart";
 import { BUSY_RETRY, type BusyRetry } from "../responsibilities/engine";
 import type { ResponsibilityStore } from "../responsibilities/types";
+import { MAX_RUN_ERROR } from "../routines/store";
 import { ThreadNotFoundError } from "../runtime/local-thread-platform";
 import type { DeadlineLine } from "../runtime/postgres-agent-runner";
 import { type Repeating, repeatAfterEach } from "../work/loop";
@@ -1294,7 +1295,13 @@ export function createApprovalResumeTick(deps: {
             if (waitingOn) {
               await database
                 .update(routineRuns)
-                .set({ waiting: waitingOn.waiting, error: waitingOn.message })
+                .set({
+                  waiting: waitingOn.waiting,
+                  // Coupée comme au premier arrêt (`finishRun`) : une demande peut porter un long texte.
+                  error: Array.from(waitingOn.message)
+                    .slice(0, MAX_RUN_ERROR)
+                    .join(""),
+                })
                 .where(
                   and(
                     eq(routineRuns.status, "waiting"),
