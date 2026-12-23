@@ -2491,10 +2491,12 @@ describe("ce qui attendait la carte répondue en premier", () => {
           .where(eq(groupMessages.id, `${message}:${s.botId}`))
       )[0];
     /** La ligne du collègue IA, telle que cette personne la reçoit. */
-    const vueDe = async (personne: string, message: string) =>
-      (await conversations.list(personne, canal.id)).messages.find(
-        ({ id }) => id === `${message}:${s.botId}`,
-      );
+    const vueDe = async (personne: string, message: string) => {
+      const { messages } = await conversations.list(personne, canal.id);
+      const vue = messages.find(({ id }) => id === `${message}:${s.botId}`);
+      if (!vue) throw new Error("La ligne du collègue IA manque.");
+      return vue;
+    };
     const apercuDe = async (personne: string) =>
       (
         await channelStore.list(await actorFor(personne), { limit: 50 })
@@ -2735,7 +2737,7 @@ describe("ce qui attendait la carte répondue en premier", () => {
         text: "",
         details: { approvalId: partage?.id },
       });
-      expect((await g.vueDe(g.autre, message))?.answering).toBeUndefined();
+      expect((await g.vueDe(g.autre, message)).answering).toBeUndefined();
       expect(await g.vuPar(g.autre, "Claire")).not.toContain("Claire");
       expect(reponses).toEqual([]);
       await approvalService.decide(g.s.owner.id, partage?.id ?? "", choix);
@@ -2797,8 +2799,8 @@ describe("ce qui attendait la carte répondue en premier", () => {
     const message = await g.ecrireAuGroupe(owner.id, "Écris à Bob.");
     const avant = await g.vueDe(owner.id, message);
     expect(avant).toMatchObject({ status: "waiting" });
-    expect(avant?.reason).not.toContain("faite");
-    expect(avant?.answering).toBeUndefined();
+    expect(avant.reason).not.toContain("faite");
+    expect(avant.answering).toBeUndefined();
     const { id } = await carteDe(owner.id, "bob");
     await approvalService.decide(owner.id, id, "allow_once");
     const tick = g.serveurAvec(enPanne(1));
@@ -2923,7 +2925,7 @@ describe("ce qui attendait la carte répondue en premier", () => {
         vendorAnswer({ text: "550 refusé", isError: true }),
     });
     await tick();
-    expect((await g.vueDe(owner.id, message))?.reason).toBe(A_VENIR);
+    expect((await g.vueDe(owner.id, message)).reason).toBe(A_VENIR);
     await epuiser(tick, id);
     expect(await g.ligne(message)).toMatchObject({
       status: "failed",
@@ -2963,9 +2965,9 @@ describe("ce qui attendait la carte répondue en premier", () => {
       await tick();
       const entre = await g.vueDe(owner.id, message);
       // La seconde carte attend toujours la personne.
-      expect(entre?.answering).toBeUndefined();
-      expect(entre?.reason).toStartWith(FAITE);
-      expect(entre?.reason).not.toContain(A_VENIR);
+      expect(entre.answering).toBeUndefined();
+      expect(entre.reason).toStartWith(FAITE);
+      expect(entre.reason).not.toContain(A_VENIR);
       await approvalService.decide(owner.id, derniere.id, seconde);
       await tick();
       expect(await g.vueDe(owner.id, message)).toMatchObject({
@@ -3026,10 +3028,10 @@ describe("ce qui attendait la carte répondue en premier", () => {
     const { id } = await carteDe(owner.id, "bob");
     await approvalService.decide(owner.id, id, "allow_once");
     await g.serveurAvec(enPanne(99))();
-    expect((await g.vueDe(owner.id, seconde))?.reason).toStartWith(FAITE);
+    expect((await g.vueDe(owner.id, seconde)).reason).toStartWith(FAITE);
     const autre = await g.vueDe(owner.id, premiere);
     expect(autre).toMatchObject({ status: "waiting" });
-    expect(autre?.reason).not.toContain("faite");
+    expect(autre.reason).not.toContain("faite");
   }, 30_000);
 
   test("un groupe : la conversation occupée après l'action, la ligne la dit déjà faite", async () => {
@@ -3072,13 +3074,13 @@ describe("ce qui attendait la carte répondue en premier", () => {
     await toutReprendre(g.tick);
     const entre = await g.vueDe(owner.id, message);
     expect(entre).toMatchObject({ status: "waiting" });
-    expect(entre?.reason).toStartWith(FAITE);
-    expect(entre?.answering).toBeUndefined();
+    expect(entre.reason).toStartWith(FAITE);
+    expect(entre.answering).toBeUndefined();
     const carole = await carteDe(owner.id, "carole");
     await approvalService.decide(owner.id, carole.id, "allow_once");
     const tick = g.serveurAvec(enPanne(1));
     await tick();
-    expect((await g.vueDe(owner.id, message))?.reason).toBe(
+    expect((await g.vueDe(owner.id, message)).reason).toBe(
       `Les 2 actions validées ont été faites. ${A_VENIR}`,
     );
     await redue(carole.id);
