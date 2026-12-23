@@ -120,7 +120,7 @@ function draw(
       ecrits.push({
         method,
         path,
-        body: init?.body ? JSON.parse(String(init.body)) : undefined,
+        body: init?.body ? JSON.parse(String(init.body)) : null,
       });
       if (path === "/api/channels")
         return Response.json({ channel: { id: "neuve" } }, { status: 201 });
@@ -294,7 +294,7 @@ test("une nouvelle conversation porte son nom, et disparaît si le serveur refus
       path: "/api/routines/t1/conversation",
       body: { channelId: "neuve" },
     },
-    { method: "DELETE", path: "/api/channels/neuve", body: undefined },
+    { method: "DELETE", path: "/api/channels/neuve", body: null },
   ]);
 });
 

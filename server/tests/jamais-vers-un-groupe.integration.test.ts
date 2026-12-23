@@ -2,6 +2,7 @@
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import {
   AbstractAgent,
   type BaseEvent,
@@ -11,7 +12,7 @@ import {
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import type { TurnRunner } from "@openbot/toolkit/run-turn";
 import { createTurnRunner } from "@openbot/toolkit/run-turn";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { Hono, type MiddlewareHandler } from "hono";
 import { type Observable, of } from "rxjs";
 import { auditRoutineStore } from "../src/admin/controls";
@@ -981,4 +982,36 @@ describe("un objectif qui vise déjà un groupe", () => {
     ).toContain(`Refused. A routine or a goal ${REFUS}`);
     expect(await objectifs.list(qui.id)).toEqual([]);
   });
+});
+
+test("la requête du guide des administrateurs trouve ce qui s'arrêtera, et rien d'autre", async () => {
+  const { qui, bot, directe, groupe } = await alice();
+  await tacheVisant(qui, bot, groupe.id);
+  await tacheVisant(qui, bot, directe.id);
+  await taches.setEnabled(
+    qui.id,
+    await tacheVisant(qui, bot, groupe.id),
+    false,
+  );
+  await objectifVisant(qui, bot, groupe);
+  await objectifVisant(qui, bot, directe);
+  await objectifVisant(qui, bot, groupe, "paused");
+  const [, requete = ""] =
+    readFileSync(
+      new URL("../../docs/guide/administrateurs.md", import.meta.url),
+      "utf8",
+    ).match(/```sql\n(WITH groupes AS[\s\S]*?)```/) ?? [];
+  const lignes = await database.execute<{
+    genre: string;
+    email: string;
+    nom: string;
+  }>(sql.raw(requete));
+  expect(
+    [...lignes]
+      .filter(({ email }) => email === `${qui.id}@example.test`)
+      .map(({ genre, nom }) => [genre, nom]),
+  ).toEqual([
+    ["objectif", "Clore le mois"],
+    ["tâche", "Point du jour"],
+  ]);
 });
