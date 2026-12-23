@@ -41,7 +41,9 @@ La personne choisit donc elle-même où ils publient ; le serveur n'ouvre ni ne 
 
 - **Au choix de la conversation.** Le formulaire ne propose pas les groupes et le serveur les refuse
   (`group.direct_only`). Demandés à un collègue IA dans un groupe, ils ne sont pas créés : l'outil lui
-  donne les conversations directes de la personne avec lui, titre et identifiant, à lui proposer. Si le
+  donne les conversations directes de la personne avec lui, titre et identifiant, à lui proposer. Ce
+  n'est vrai que si elle est seule à lire la conversation d'où vient la demande (`seuleALire`) : sinon, ou
+  dans le doute, il n'en reçoit aucune et l'invite à redemander dans la sienne. Si le
   collègue IA a été appelé par un autre, on ne sait pas d'où vient la demande : s'il partage un groupe
   avec la personne, il demande où publier.
 - **Ce qui vise déjà un groupe s'arrête à l'exécution suivante.** Aucun tour ne part. La routine ou

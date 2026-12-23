@@ -623,6 +623,15 @@ describe("demandé au collègue IA", () => {
     );
     expect(montre(texteDe(chezElle))).toEqual(secrets);
 
+    // Appelé depuis le groupe par un relais, c'est le groupe qui lira, quel que soit le fil de l'appel.
+    const relais = await withSourceThread(la.filDuGroupe, () =>
+      outils(la.directe.threadId).appeler(la, "create_routine", {
+        ...DEMANDE,
+        channelId: la.groupe.id,
+      }),
+    );
+    expect(montre(texteDe(relais))).toEqual([]);
+
     // Elle a quitté le groupe pendant le tour : sa réponse pourrait encore y arriver.
     await database
       .delete(channelMemberships)
