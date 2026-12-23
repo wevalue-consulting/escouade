@@ -13,7 +13,11 @@ import type { Message } from "@ag-ui/core";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { HandoffResumeNotice } from "@/components/computer/handoff-resume-notice";
-import { HANDOFF_REASONS, rememberHandoff } from "@/lib/computers/handoff";
+import {
+  HANDOFF_REASONS,
+  pendingHandoff,
+  rememberHandoff,
+} from "@/lib/computers/handoff";
 import { setLocale } from "@/lib/i18n";
 import { settleReactWork } from "./settle-react-work";
 
@@ -192,5 +196,51 @@ describe("le bandeau de reprise, interface en anglais", () => {
       "The assistant's computer could not be reached.",
     );
     expect(texte).not.toContain("injoignable");
+  });
+});
+
+describe("le tour que le serveur relance lui-même (#1868)", () => {
+  /** Une demande finie, faite par `appel` ; le serveur relance `repris`. */
+  const etat = (appel: string, repris?: string) => () =>
+    Response.json({
+      holder: "bot",
+      requested: false,
+      request: { id: requestId, toolCallId: appel, status: "completed" },
+      ...(repris ? { resumedByServer: repris } : {}),
+    });
+
+  test("rien n'est proposé, même pour une demande déjà retenue par la page", async () => {
+    servir(etat("tool-1", "tool-1"));
+    const { agent, run } = conversationEnPause();
+    const view = render(
+      <HandoffResumeNotice agent={agent} botId={botId} ready run={run} />,
+    );
+    await waitFor(() => expect(view.queryByRole("status")).toBeNull());
+    // Relu chaque seconde : la demande n'est pas retenue de nouveau.
+    await Bun.sleep(1_200);
+    expect(view.queryByRole("status")).toBeNull();
+    expect(pendingHandoff(botId)).toBeNull();
+  });
+
+  test("sans ce signe, le bouton reste", async () => {
+    servir(etat("tool-1"));
+    const { agent, run } = conversationEnPause();
+    sessionStorage.clear();
+    const view = render(
+      <HandoffResumeNotice agent={agent} botId={botId} ready run={run} />,
+    );
+    await view.findByRole("button", { name: "Resume task" });
+  });
+
+  test("la demande est celle d'une tâche, que le serveur relance : la conversation garde son bouton", async () => {
+    servir(etat("appel-de-la-tache", "appel-de-la-tache"));
+    const { agent, run } = conversationEnPause();
+    const view = render(
+      <HandoffResumeNotice agent={agent} botId={botId} ready run={run} />,
+    );
+    // Relu chaque seconde : le bouton est encore là, et l'appel encore retenu.
+    await Bun.sleep(1_200);
+    view.getByRole("button", { name: "Resume task" });
+    expect(pendingHandoff(botId)?.toolCallId).toBe("tool-1");
   });
 });

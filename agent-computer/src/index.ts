@@ -1381,12 +1381,16 @@ serve<StreamData & TerminalSocketData>({
         if (!pending) {
           return json({ error: NO_SECRET_PENDING }, 409);
         }
+        const asked = session.control.get().secretRequest?.id;
         const body = (await request.json().catch(() => null)) as {
           text?: unknown;
+          by?: unknown;
         } | null;
         if (typeof body?.text !== "string" || !body.text) {
           return json({ error: "A value is required." }, 400);
         }
+        // Escouade (#1868) : qui l'a donné, que le serveur envoie toujours.
+        const by = typeof body.by === "string" ? body.by : undefined;
         try {
           const target = await currentPage(botId);
           // Focus the field the Bot named, and let this throw if it cannot be found. A secret must not
@@ -1410,7 +1414,7 @@ serve<StreamData & TerminalSocketData>({
           const characters = body.text.length;
           // Cleared only after it actually landed, so a failure leaves the request open and the person
           // can try again rather than being told to start over.
-          session.control.secretSupplied();
+          session.control.secretSupplied(by, asked);
           return json({ supplied: true, characters, url: target.url() });
         } catch (error) {
           if (error instanceof StaleSnapshotError) {
@@ -1420,7 +1424,7 @@ serve<StreamData & TerminalSocketData>({
           // Keeping it open is right for a mistyped value and wrong here: the person would retype their
           // password into the same dead ref for ever. Clearing it also unblocks the Bot, which can see
           // on its next turn that nothing is pending and ask again against a fresh snapshot.
-          session.control.secretSupplied();
+          session.control.secretClosed(asked);
           return json(
             {
               error: describe(
@@ -1478,10 +1482,10 @@ serve<StreamData & TerminalSocketData>({
         } | null;
         if (typeof body?.requestId !== "string" || !body.requestId.trim())
           return json({ error: "A requestId is required." }, 400);
+        // Who is asking: the signed-in person's user id, which the server always sends. Checked by `control`.
+        if (body.by !== undefined && typeof body.by !== "string")
+          return json({ error: "by must be a string." }, 400);
         if (url.pathname === "/control/take") {
-          // Who is taking it: the signed-in person's user id, which the server always sends. Checked by `take`.
-          if (body.by !== undefined && typeof body.by !== "string")
-            return json({ error: "by must be a string." }, 400);
           const taken = await session.control.take(body.requestId, body.by);
           // The browser may have restarted while the request waited; give the person the page. In the
           // background, so "Take control" answers at once; the live screen shows the page as it loads.
@@ -1490,8 +1494,8 @@ serve<StreamData & TerminalSocketData>({
         }
         const changed =
           url.pathname === "/control/cancel"
-            ? session.control.cancel(body.requestId)
-            : session.control.release(body.requestId);
+            ? session.control.cancel(body.requestId, body.by)
+            : session.control.release(body.requestId, body.by);
         // Answered once a recording the wheel took with it has ended, so what the caller reads next is true.
         await botBrowser.settled(botId);
         return json(changed);

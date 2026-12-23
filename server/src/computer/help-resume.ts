@@ -1,0 +1,211 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+
+/**
+ * Escouade (#1868) : LA REPRISE D'UN TOUR ARRÊTÉ SUR SON ORDINATEUR.
+ *
+ * La main rendue, ou le secret donné, par la personne du travail : le tour reprend une seule fois, par
+ * la boucle commune (`work/reprise-d-une-attente.ts`), et ce qui l'attendait porte son vrai résultat.
+ *
+ * Toute autre fin ne lance aucun tour : ce qui attendait est clos, et la personne lit pourquoi. Un tour
+ * repris pour apprendre que personne n'a répondu pourrait redemander de l'aide, toutes les dix minutes,
+ * toute la nuit.
+ *
+ * Le secret n'est nulle part ici. L'ordinateur ne le garde pas, et dit seulement que le champ est
+ * rempli.
+ */
+import { and, eq, sql } from "drizzle-orm";
+import { z } from "zod";
+import type { ApprovalContinuation } from "../approvals/types";
+import type { Database } from "../db/client";
+import { routineRuns } from "../db/schema";
+import { groupMessages } from "../db/schema/group";
+import { responsibilityRuns } from "../db/schema/responsibilities";
+import { aideNonRepriseParce } from "../people/ecart";
+import type { WorkQueue } from "../work/queue";
+import {
+  createRepriseTick,
+  type DependancesDeReprise,
+  purgerLesReprises,
+} from "../work/reprise-d-une-attente";
+import { HELP_RESUME_KIND, HELP_WATCH_KIND, RIEN_N_ATTEND } from "./help-queue";
+import { FINS, type Fin } from "./help-watch";
+
+const payloadSchema = z.object({
+  ownerUserId: z.string().min(1),
+  botId: z.string().min(1),
+  demande: z.enum(["aide", "secret"]),
+  fin: z.enum(FINS),
+});
+
+export const AIDE_NON_REPRISE =
+  "Je n'ai pas pu reprendre mon travail dans le navigateur après votre aide. Demandez-moi de continuer.";
+export const AIDE_REPRISE_COUPEE =
+  "J'ai été interrompu en reprenant mon travail dans le navigateur. Une partie est peut-être déjà faite : vérifiez avant de me la redemander.";
+export const AIDE_REPRISE_AU_DELAI =
+  "J'ai repris mon travail dans le navigateur, mais le délai a expiré avant la fin. Certaines actions ont pu aboutir.";
+
+/** L'ordinateur refuse tout tant que personne n'a repris puis rendu la main. */
+const MAIN_PERDUE =
+  "Le navigateur s'est fermé pendant qu'une personne avait la main, et la page est perdue : je me suis arrêté là. Il faut prendre la main, vérifier la page et la rendre, puis me demander de recommencer.";
+
+/** Ce que lit la personne, et tout un groupe, quand la demande se termine sans que le travail continue. */
+export const SANS_REPRISE: Record<
+  "aide" | "secret",
+  Record<Exclude<Fin, "rendue">, string>
+> = {
+  aide: {
+    annulee:
+      "La demande d'aide dans le navigateur a été annulée : je me suis arrêté là. Demandez-moi de continuer si besoin.",
+    expiree:
+      "Personne n'a répondu à la demande d'aide dans le navigateur : je me suis arrêté là. Demandez-moi de continuer quand vous serez disponible.",
+    interrompue:
+      "Le navigateur s'est fermé pendant la demande d'aide, et la page est perdue : je me suis arrêté là. Demandez-moi de recommencer.",
+    mainPerdue: MAIN_PERDUE,
+    autre:
+      "C'est une autre personne qui a rendu la main sur le navigateur : je n'ai pas continué sans la personne qui m'a confié ce travail. Demandez-moi de continuer.",
+  },
+  secret: {
+    annulee:
+      "La saisie demandée dans la page a été annulée : je me suis arrêté là. Demandez-moi de continuer si besoin.",
+    expiree:
+      "Personne n'a rempli le champ que je demandais dans la page : je me suis arrêté là. Demandez-moi de continuer quand vous serez disponible.",
+    interrompue:
+      "La page où je demandais une saisie n'est plus là : je me suis arrêté là. Demandez-moi de recommencer.",
+    mainPerdue: MAIN_PERDUE,
+    autre:
+      "Une autre personne a rempli le champ que je demandais dans la page : je n'ai pas continué sans la personne qui m'a confié ce travail. Demandez-moi de continuer.",
+  },
+};
+
+const D_ABORD =
+  "Take a fresh computer_snapshot before you act on the page, then carry on with the task.";
+
+/**
+ * Ce que lit le collègue IA à la place du résultat de son outil. Un appel que la main prise a arrêté
+ * n'a rien fait, et le dit.
+ */
+function resultatPour(
+  { toolName }: ApprovalContinuation,
+  demande: "aide" | "secret",
+  surUnePage: boolean,
+): string {
+  const fait = (result: string) =>
+    JSON.stringify({ ok: true, result: `${result} ${D_ABORD}` });
+  if (demande === "secret")
+    return fait(
+      "The person has entered the value you asked for straight into the field. You were not told what it is, and must never ask for it another way. If the form needs submitting, do that yourself.",
+    );
+  if (toolName === "computer_request_secret")
+    return fait(
+      "The person took control of the browser instead of filling the field, and has handed control back. Check whether the field is filled. You were not told what it is, and must never ask for it another way.",
+    );
+  if (toolName === "computer_request_help")
+    return fait(
+      "The person took control, did what you asked, and has handed control back.",
+    );
+  if (surUnePage)
+    return fait(
+      "The page needed a person. They took control, dealt with it, and have handed control back.",
+    );
+  return JSON.stringify({
+    ok: false,
+    notPerformed: true,
+    reason: `A person had control of the browser, so this call did nothing. They have handed control back. ${D_ABORD} Make this call again only if it is still needed.`,
+  });
+}
+
+/** Ce qui attend cette demande : un passage, un objectif ou une ligne de groupe. */
+async function attenteDe(
+  database: Database,
+  id: string,
+): Promise<Record<string, unknown> | undefined> {
+  const [passages, objectifs, lignes] = await Promise.all([
+    database
+      .select({ waiting: routineRuns.waiting })
+      .from(routineRuns)
+      .where(
+        and(
+          eq(routineRuns.status, "waiting"),
+          sql`${routineRuns.waiting}->>'computerWaitId' = ${id}`,
+        ),
+      )
+      .limit(1),
+    database
+      .select({ waiting: responsibilityRuns.waiting })
+      .from(responsibilityRuns)
+      .where(
+        and(
+          eq(responsibilityRuns.status, "waiting"),
+          sql`${responsibilityRuns.waiting}->>'computerWaitId' = ${id}`,
+        ),
+      )
+      .limit(1),
+    database
+      .select({ waiting: groupMessages.details })
+      .from(groupMessages)
+      .where(
+        and(
+          eq(groupMessages.status, "waiting"),
+          sql`${groupMessages.details}->>'computerWaitId' = ${id}`,
+        ),
+      )
+      .limit(1),
+  ]);
+  return (passages[0] ?? objectifs[0] ?? lignes[0])?.waiting ?? undefined;
+}
+
+export const purgeSettledHelp = async (queue: Pick<WorkQueue, "purge">) =>
+  (await purgerLesReprises(queue, HELP_WATCH_KIND)) +
+  (await purgerLesReprises(queue, HELP_RESUME_KIND));
+
+export function createHelpResumeTick(
+  deps: DependancesDeReprise,
+): () => Promise<void> {
+  return createRepriseTick(deps, {
+    kind: HELP_RESUME_KIND,
+    champ: "computerWaitId",
+    nom: "computer-help",
+    work: "computer_help_resume",
+    textes: {
+      nonReprise: AIDE_NON_REPRISE,
+      coupee: AIDE_REPRISE_COUPEE,
+      auDelai: AIDE_REPRISE_AU_DELAI,
+    },
+    raisons: {
+      coupee:
+        "The turn resumed after a person helped in the browser was cut off partway through, by a restart or a crash, and is never run again.",
+      conversationPartie:
+        "The conversation is gone, so the work was not picked up after a person helped in the browser.",
+      demandePartie:
+        "What waited for this help in the browser was already closed when this resume was cut off.",
+      jamaisAttendue: RIEN_N_ATTEND,
+      ecart: aideNonRepriseParce,
+    },
+    lire: async (item) => {
+      const { ownerUserId, botId, demande, fin } = payloadSchema.parse(
+        item.payload,
+      );
+      const waiting = await attenteDe(deps.database, item.key);
+      // Le tour arrêté se termine à peine. Coupée, la reprise a déjà vu ce qui l'attendait.
+      if (!waiting) return item.cutOff ? null : "pas-encore";
+      return {
+        id: item.key,
+        ownerUserId,
+        botId,
+        continuation: waiting.continuation,
+        resultat: (snapshot) =>
+          resultatPour(snapshot, demande, typeof waiting.source === "string"),
+        ...(fin === "rendue"
+          ? {}
+          : {
+              sansTour: {
+                status:
+                  fin === "annulee" || fin === "autre" ? "skipped" : "failed",
+                texte: SANS_REPRISE[demande][fin],
+              } as const,
+            }),
+      };
+    },
+  });
+}

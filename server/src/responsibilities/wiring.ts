@@ -19,6 +19,7 @@ import type { AuditInitiator, AuditStore } from "../audit";
 import type { ChannelStore } from "../channels/routes";
 import type { ComputerGateway } from "../computer/gateway";
 import { createHeadlessComputerTools } from "../computer/headless-tools";
+import type { Veiller } from "../computer/help-queue";
 import type { Database } from "../db/client";
 import type { DeliveryScope } from "../delivery/types";
 import { markUntrusted } from "../untrusted-content";
@@ -52,6 +53,8 @@ export function createServerResponsibilityEngine(deps: {
   agentProfileStore: AgentProfileStore;
   bootAuditStore: AuditStore;
   signInService: Parameters<typeof createHeadlessComputerTools>[0]["signIn"];
+  /** Escouade (#1868) : le run arrêté sur son ordinateur reprend quand la personne a répondu. */
+  veiller?: Veiller;
   channelStore: ChannelStore;
   notify: (
     scope: DeliveryScope,
@@ -125,6 +128,7 @@ export function createServerResponsibilityEngine(deps: {
                     ),
                     actor: { id: actor.id, userId: actor.id, initiator },
                     auditStore: bootAuditStore,
+                    ...(deps.veiller ? { veiller: deps.veiller } : {}),
                     ...(signInService ? { signIn: signInService } : {}),
                   })
                 : [];

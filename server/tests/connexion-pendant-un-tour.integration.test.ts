@@ -1595,13 +1595,11 @@ describe("ce que le serveur branche", () => {
   test("la clôture met la reprise en file, et la boucle la prend avec le lanceur borné", () => {
     expect(source).toContain("onResolved: mettreEnFileLaReprise,");
     const boucle = source.slice(
-      source.indexOf("const signInResumeSweep = repeatApprovalResumes("),
+      source.indexOf("const reprises: "),
       source.indexOf("const signInResumeReaper = "),
     );
-    expect(boucle).toStartWith(
-      "const signInResumeSweep = repeatApprovalResumes( createSignInResumeTick({",
-    );
     for (const branche of [
+      "const signInResumeSweep = repeatApprovalResumes( createSignInResumeTick({ ...reprises,",
       'owner: workOwner("sign-in-resume"),',
       "runTurn: approvalContinuationRunner,",
       "groupConversations,",

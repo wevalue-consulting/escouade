@@ -4,6 +4,7 @@ import { and, desc, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import { DECISION_KIND } from "../approvals/decision-waits";
 import { PERSON_RESPONSE_ATTEMPTS } from "../approvals/questions";
 import { apercuLu } from "../channels/apercu";
+import { demandeAttendue, HELP_RESUME_KIND } from "../computer/help-queue";
 import type { Database } from "../db/client";
 import {
   approvalRequests,
@@ -13,12 +14,9 @@ import {
   workItems,
 } from "../db/schema";
 import { signInRequests } from "../db/schema/passwords";
-import {
-  SIGN_IN_RESUME_ATTEMPTS,
-  SIGN_IN_RESUME_KIND,
-} from "../passwords/resume-queue";
+import { SIGN_IN_RESUME_KIND } from "../passwords/resume-queue";
 import type { TaskStatus } from "../proactive/contracts";
-import { DEFAULT_MAX_ATTEMPTS } from "../work/queue";
+import { DEFAULT_MAX_ATTEMPTS, REPRISE_ATTEMPTS } from "../work/queue";
 
 /*
  * WHAT A TASK IS DOING IS READ, NEVER STORED. The work queue already knows whether the task's turn is
@@ -551,7 +549,23 @@ export async function readTaskStates(
               isNull(workItems.finishedAt),
               eq(signInRequests.ownerUserId, owner),
               inThreads(signInThread),
-              sql`(${workItems.attempts} < ${SIGN_IN_RESUME_ATTEMPTS} or ${workItems.leaseUntil} > now())`,
+              sql`(${workItems.attempts} < ${REPRISE_ATTEMPTS} or ${workItems.leaseUntil} > now())`,
+            ),
+          ),
+        // Escouade (#1868) : la personne a répondu dans le navigateur. Tant qu'elle ne l'a pas fait,
+        // la demande est en veille, sous un autre genre : la tâche attend, elle ne travaille pas. Une
+        // reprise que rien n'attend ne lancera aucun tour : ce n'est pas du travail non plus.
+        database
+          .select({ threadId: payload("threadId") })
+          .from(workItems)
+          .where(
+            and(
+              eq(workItems.kind, HELP_RESUME_KIND),
+              isNull(workItems.finishedAt),
+              sql`${payload("ownerUserId")} = ${owner}`,
+              inThreads(payload("threadId")),
+              demandeAttendue(),
+              sql`(${workItems.attempts} < ${REPRISE_ATTEMPTS} or ${workItems.leaseUntil} > now())`,
             ),
           ),
       ]).then((suites) => suites.flat()),
