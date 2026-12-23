@@ -45,6 +45,7 @@ import {
 } from "../approvals/types";
 import { type AuditStore, PERSON_INITIATOR } from "../audit";
 import type { GroupConversations } from "../channels/group";
+import { raisonDuPassageRepris } from "../channels/hors-du-groupe";
 import type { ChannelStore } from "../channels/routes";
 import type { Database } from "../db/client";
 import { reasonWithoutStatement } from "../db/query-failure";
@@ -206,7 +207,7 @@ export function createSignInResumeTick(deps: {
   const finirLePassage = (
     id: string,
     status: "succeeded" | "failed" | "skipped",
-    error: string | null = null,
+    error: string | typeof raisonDuPassageRepris = raisonDuPassageRepris,
   ) =>
     database
       .update(routineRuns)

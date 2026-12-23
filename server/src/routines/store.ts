@@ -34,6 +34,7 @@ import {
   isNull,
   lte,
   ne,
+  or,
   sql,
 } from "drizzle-orm";
 import { apercuLu, EST_PARTAGEE } from "../channels/apercu";
@@ -350,8 +351,8 @@ export type RoutineStore = {
    * Escouade (#1861) : la tâche quitte `from`, un groupe, pour une conversation neuve, dans une seule
    * transaction (`channels/hors-du-groupe.ts`).
    *
-   * - `reste` : une de ses exécutions attend une réponse là-bas. Elle ne bouge pas, et l'exécution
-   *   `runId` le dit dans l'historique.
+   * - `reste` : une de ses exécutions attend une réponse là-bas, ou y tourne. Elle ne bouge pas, et
+   *   l'exécution `runId` le dit dans l'historique.
    * - `changee` : elle ne vise plus `from`, est en pause ou n'existe plus. Une autre exécution, ou la
    *   personne, vient de la changer.
    */
@@ -524,6 +525,9 @@ function listThem(candidates: Conversation[], here: string | null): string {
   if (candidates.length > MAX_NAMED_CHANNELS) labels.push("and others");
   return labels.join(", ");
 }
+
+/** Plus vieille, une exécution sans issue est abandonnée : le balai la ferme (`sweep.ts`). */
+const ABANDONNEE = sql`now() - interval '10 minutes'`;
 
 export function createRoutineStore(
   database: Database,
@@ -1163,7 +1167,7 @@ export function createRoutineStore(
               eq(routineRuns.routineId, id),
               isNull(routineRuns.status),
               // Younger than the reaper's cutoff: an older open row is abandoned, not running.
-              sql`${routineRuns.startedAt} > now() - interval '10 minutes'`,
+              sql`${routineRuns.startedAt} > ${ABANDONNEE}`,
             ),
           )
           .limit(1);
@@ -1341,21 +1345,30 @@ export function createRoutineStore(
           )
           .for("update");
         if (!routine) return "changee";
-        const [attend] = await transaction
+        // Celle qui y attend une réponse, ou qui y tourne : restée, elle porte sa raison depuis le départ.
+        const [autre] = await transaction
           .select({ id: routineRuns.id })
           .from(routineRuns)
           .where(
             and(
               eq(routineRuns.routineId, id),
-              eq(routineRuns.status, "waiting"),
+              ne(routineRuns.id, runId),
+              or(
+                eq(routineRuns.status, "waiting"),
+                and(
+                  isNull(routineRuns.status),
+                  eq(routineRuns.error, RESTE_DANS_LE_GROUPE.routine),
+                  sql`${routineRuns.startedAt} > ${ABANDONNEE}`,
+                ),
+              ),
             ),
           )
           .limit(1);
-        if (attend) {
+        if (autre) {
           await transaction
             .update(routineRuns)
             .set({ error: RESTE_DANS_LE_GROUPE.routine })
-            .where(and(eq(routineRuns.id, runId), isNull(routineRuns.status)));
+            .where(eq(routineRuns.id, runId));
           return "reste";
         }
         const neuve = await ouvrir(transaction, {

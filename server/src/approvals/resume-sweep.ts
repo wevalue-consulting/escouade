@@ -19,6 +19,7 @@ import {
   recordAuditEvent,
 } from "../audit";
 import type { GroupConversations } from "../channels/group";
+import { raisonDuPassageRepris } from "../channels/hors-du-groupe";
 import type { ChannelStore } from "../channels/routes";
 import { reasonWithoutStatement } from "../db/query-failure";
 import type { Database } from "../db/client";
@@ -1310,7 +1311,9 @@ export function createApprovalResumeTick(deps: {
               .set({
                 status: arrete ? "skipped" : "succeeded",
                 finishedAt: new Date(),
-                error: arrete ? routineArreteeParce(arrete) : null,
+                error: arrete
+                  ? routineArreteeParce(arrete)
+                  : raisonDuPassageRepris,
                 waiting: null,
               })
               .where(

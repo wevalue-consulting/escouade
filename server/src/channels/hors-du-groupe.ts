@@ -3,7 +3,13 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { AgentActor } from "../agents/profile-types";
 import type { Database } from "../db/client";
-import { channelAgents, channelMemberships, channels } from "../db/schema";
+import {
+  channelAgents,
+  channelMemberships,
+  channels,
+  routineRuns,
+  routines,
+} from "../db/schema";
 import { ThreadNotFoundError } from "../runtime/local-thread-platform";
 import type { DeadlineLine } from "../runtime/postgres-agent-runner";
 import { EST_PARTAGEE } from "./apercu";
@@ -37,7 +43,7 @@ export const REFUS_AU_CHANGEMENT =
 
 /** Ajouté à la réponse de l'outil quand le serveur a ouvert une conversation pour ce travail. */
 export const ditesLeALaPersonne = (quoi: Travail) =>
-  `A ${quoi} never posts into a group: this one posts into a new conversation between the person and you, which carries its name. What they allowed in another conversation does not count there. Tell them so.`;
+  `A ${quoi} never posts into a group: this one posts into a new conversation between the person and you, which carries its name. What they allowed only for another conversation does not count there. Tell them so.`;
 
 /** La conversation est-elle un groupe, maintenant ? Une conversation disparue n'en est pas un. */
 export async function estPartagee(
@@ -133,7 +139,7 @@ export function createOuvertureHorsDuGroupe(
 }
 
 const NEUVE =
-  "Cette conversation est neuve : ce que vous avez autorisé dans une autre conversation n'y vaut pas.";
+  "Cette conversation est neuve : ce que vous avez permis seulement pour une autre conversation n'y vaut pas.";
 const AVIS = {
   routine: `Cette tâche programmée visait une conversation de groupe. Elle publie désormais ici : une tâche programmée ne publie jamais dans un groupe. ${NEUVE}`,
   goal: `Cet objectif visait une conversation de groupe. Ses réponses arrivent désormais ici : un objectif ne publie jamais dans un groupe. ${NEUVE}`,
@@ -178,14 +184,26 @@ export async function direDOuIlVient(
 }
 
 /**
- * Dans l'historique d'un passage resté dans le groupe. Une exécution y attend une réponse : une
- * conversation neuve ne verrait pas sa demande, et la même action serait demandée deux fois.
+ * Dans l'historique d'un passage resté dans le groupe. Une exécution y attend une réponse, ou y tourne :
+ * une conversation neuve ne verrait pas sa demande, et la même action serait demandée deux fois.
  */
 export const RESTE_DANS_LE_GROUPE = {
   routine:
-    "Cette tâche vise encore un groupe, qui n'affiche pas sa réponse, car une exécution précédente vous attend. Répondez à sa demande : la suivante publiera dans une conversation à vous.",
+    "Cette tâche vise encore un groupe, qui n'affiche pas sa réponse, car une exécution précédente n'est pas finie. Si elle vous attend, répondez à sa demande : la suivante publiera dans une conversation à vous.",
   goal: "Cet objectif vise encore un groupe, qui n'affiche pas sa réponse, car une exécution précédente n'est pas finie. Si elle vous attend, répondez à sa demande : la suivante publiera dans une conversation à vous.",
 };
+
+/** Dans l'historique d'un passage qui attendait dans le groupe, et y a fini. */
+export const FINIE_DANS_LE_GROUPE =
+  "Cette exécution a fini dans un groupe, qui n'affiche pas sa réponse. La suivante publiera dans une conversation à vous.";
+
+/**
+ * Ce que l'historique garde d'un passage de tâche repris, puis réussi : rien, ou
+ * {@link FINIE_DANS_LE_GROUPE}. Une expression pour `set`, sur `routine_runs`.
+ */
+export const raisonDuPassageRepris = sql<
+  string | null
+>`case when exists (select 1 from ${routines} inner join ${channels} on ${channels.id} = ${routines.channelId} where ${routines.id} = ${routineRuns.routineId} and ${EST_PARTAGEE}) then ${FINIE_DANS_LE_GROUPE}::text end`;
 
 export const PAS_DE_CONVERSATION = {
   routine:

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { and, desc, eq, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
 import {
   estPartagee,
+  FINIE_DANS_LE_GROUPE,
   type OuvrirHorsDuGroupe,
   PAS_DE_CONVERSATION,
   RESTE_DANS_LE_GROUPE,
@@ -107,7 +108,11 @@ export function createResponsibilityStore(
           ne(responsibilityRuns.id, runId),
           or(
             inArray(responsibilityRuns.status, ["running", "waiting"]),
-            isNotNull(responsibilityRuns.continuation),
+            // Répondu, et pas encore repris. Clos, un run peut garder sa continuation : il ne compte plus.
+            and(
+              eq(responsibilityRuns.status, "queued"),
+              isNotNull(responsibilityRuns.continuation),
+            ),
           ),
         ),
       )
@@ -476,10 +481,9 @@ export function createResponsibilityStore(
        * Escouade (#1861) : JAMAIS DANS UN GROUPE (`channels/hors-du-groupe.ts`). La reprise d'un run
        * déjà commencé reste dans son fil : l'instantané qu'elle porte est celui de ce fil.
        */
-      const viseUnGroupe =
-        Boolean(target) &&
-        !reference.reprise &&
-        (await estPartagee(database, targetGoal.channelId));
+      const dansUnGroupe =
+        Boolean(target) && (await estPartagee(database, targetGoal.channelId));
+      const viseUnGroupe = dansUnGroupe && !reference.reprise;
       let ouvrir: Ouverture | null = null;
       if (viseUnGroupe)
         try {
@@ -587,7 +591,11 @@ export function createResponsibilityStore(
             status: "running",
             startedAt: new Date(),
             finishedAt: null,
-            error: reste ? RESTE_DANS_LE_GROUPE.goal : null,
+            error: reste
+              ? RESTE_DANS_LE_GROUPE.goal
+              : dansUnGroupe && !neuve
+                ? FINIE_DANS_LE_GROUPE
+                : null,
           })
           .where(eq(responsibilityRuns.id, runId));
         return {
