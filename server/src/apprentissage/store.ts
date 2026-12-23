@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+import {
+  type PersonError,
+  type PersonMessageCode,
+  personError,
+} from "@openbot/shared/person-messages";
 import { and, asc, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { type AuditStore, recordAuditEvent } from "../audit";
 import type { Database } from "../db/client";
@@ -15,6 +20,7 @@ import {
 import { agents, channelThreads, users } from "../db/schema/core";
 import { agentProfiles } from "../db/schema/coworker";
 import { pluginGrants, skills, skillTools } from "../db/schema/plugins";
+import { colleguesQuiServent } from "../plugins/competence-service";
 import {
   type ApprentissageConfig,
   MESSAGES_PERSONNE_MIN,
@@ -115,10 +121,23 @@ export class RefusApprentissage extends Error {
   constructor(
     readonly status: 400 | 403 | 404 | 409,
     message: string,
+    /**
+     * Escouade (#630) : le refus du catalogue (`shared/person-messages.ts`), pour une erreur
+     * nouvelle. La route le rend tel quel, et l'application le dit dans la langue de l'interface.
+     */
+    readonly codee?: PersonError<PersonMessageCode>,
   ) {
     super(message);
     this.name = "RefusApprentissage";
   }
+}
+
+/** Escouade (#630) : un refus codé du catalogue. Le message est sa phrase anglaise. */
+function refusCode(
+  status: 400 | 403 | 404 | 409,
+  erreur: PersonError<PersonMessageCode>,
+): RefusApprentissage {
+  return new RefusApprentissage(status, erreur.error, erreur);
 }
 
 const LIMITES = { titre: 80, resume: 200, consignes: 4_000 } as const;
@@ -177,6 +196,12 @@ export function creerMagasin(
   database: Database,
   auditStore: AuditStore,
   config: ApprentissageConfig,
+  /**
+   * Escouade (#630) : les services déclarés (`OPENBOT_SERVICES`). Vide, ou absent, sur une instance
+   * sans services ou avec `OPENBOT_SERVICES=instance` : une compétence se partage commune, comme
+   * avant.
+   */
+  services: readonly string[] = [],
 ) {
   /**
    * Les conversations prêtes à l'analyse, ou celle-ci seulement. Une seule requête dit qui peut être
@@ -361,6 +386,30 @@ export function creerMagasin(
       personnes,
       config.termesSensibles,
     );
+  }
+
+  /**
+   * Escouade (#630) : le service que l'administrateur choisit à la validation, ou null pour
+   * « commune ». Sur une instance à services, le choix est exigé : une compétence ne devient pas
+   * commune par oubli. Ailleurs, il n'y a rien à choisir.
+   */
+  function serviceChoisi(choix: string | null | undefined): string | null {
+    if (services.length === 0) {
+      if (choix === undefined || choix === null) return null;
+      throw refusCode(
+        400,
+        personError("apprentissage.service_unknown", { service: choix }),
+      );
+    }
+    if (choix === undefined)
+      throw refusCode(400, personError("apprentissage.service_required"));
+    if (choix === null) return null;
+    if (!services.includes(choix))
+      throw refusCode(
+        400,
+        personError("apprentissage.service_unknown", { service: choix }),
+      );
+    return choix;
   }
 
   async function auditer(
@@ -829,15 +878,41 @@ export function creerMagasin(
     },
 
     /**
+     * Escouade (#630) : les services qu'un administrateur peut choisir à la validation, et pour
+     * chacun les collègues IA qui le servent (`colleguesQuiServent`), pour que l'écran ne propose
+     * que ceux-là. Vide sur une instance sans services : la compétence se partage commune.
+     */
+    async servicesDuPartage(): Promise<{ nom: string; collegues: string[] }[]> {
+      const reponse: { nom: string; collegues: string[] }[] = [];
+      for (const nom of services)
+        reponse.push({
+          nom,
+          collegues: [...(await colleguesQuiServent(database, nom))].sort(),
+        });
+      return reponse;
+    },
+
+    /**
      * LA SEULE ÉCRITURE QUI REND UNE COMPÉTENCE APPRISE COMMUNE. La compétence passe à l'instance avec
      * le texte figé de la demande (corrigé par l'admin s'il l'a fait), et elle est accordée aux
      * collègues IA choisis. Le demandeur n'en est plus propriétaire : la règle existante lui refuse
      * toute modification, ce qui est partagé est exactement ce que l'admin a validé.
+     *
+     * Escouade (#630) : sur une instance à services, partagée à un service ou commune, au choix de
+     * l'admin (`serviceChoisi`). Une compétence d'un service ne s'accorde qu'aux collègues IA qui le
+     * servent, et son texte ne va qu'aux personnes de ce service (`plugins/competence-service.ts`).
      */
     async validerPartage(
       admin: { id: string; email: string },
       id: string,
-      input: Partial<TexteCompetence> & { collegues: string[] },
+      input: Partial<TexteCompetence> & {
+        collegues: string[];
+        /**
+         * Escouade (#630) : le service de la compétence, ou null pour « commune ». Exigé sur une
+         * instance à services ; ailleurs, absent ou null.
+         */
+        service?: string | null;
+      },
     ): Promise<DemandeVue> {
       const collegues = [
         ...new Set(input.collegues.map((c) => c.trim())),
@@ -847,6 +922,7 @@ export function creerMagasin(
           400,
           "Choisissez au moins un collègue IA qui recevra la compétence.",
         );
+      const service = serviceChoisi(input.service);
       const validee = await database.transaction(async (transaction) => {
         const [demande] = await transaction
           .select()
@@ -867,7 +943,7 @@ export function creerMagasin(
           consignes: input.consignes ?? demande.consignes,
         });
         const existants = await transaction
-          .select({ id: agents.id })
+          .select({ id: agents.id, name: agents.name })
           .from(agents)
           .innerJoin(agentProfiles, eq(agentProfiles.agentId, agents.id))
           .where(
@@ -878,6 +954,26 @@ export function creerMagasin(
             400,
             "Un des collègues IA choisis n'existe pas.",
           );
+        /*
+         * Escouade (#630) : une compétence d'un service ne s'accorde qu'aux collègues IA qu'une
+         * personne de ce service peut utiliser (`colleguesQuiServent`). Rien n'est écrit sinon.
+         */
+        if (service !== null) {
+          const servent = await colleguesQuiServent(
+            transaction,
+            service,
+            collegues,
+          );
+          const horsService = existants.find((bot) => !servent.has(bot.id));
+          if (horsService)
+            throw refusCode(
+              400,
+              personError("skill.service_not_served", {
+                service,
+                bot: horsService.name,
+              }),
+            );
+        }
         const passees = demande.demandeurId
           ? await transaction
               .update(skills)
@@ -886,6 +982,7 @@ export function creerMagasin(
                 title: texte.titre,
                 summary: texte.resume,
                 instructions: texte.consignes,
+                serviceName: service,
                 updatedAt: sql`now()`,
               })
               .where(
@@ -952,6 +1049,8 @@ export function creerMagasin(
         skill: validee.skillSlug,
         demande: validee.id,
         bots: collegues,
+        // Escouade (#630) : sur une instance à services, le service choisi, ou commune (null).
+        ...(services.length > 0 ? { service } : {}),
       });
       return vueDemande(validee);
     },

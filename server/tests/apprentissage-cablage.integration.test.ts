@@ -838,7 +838,7 @@ describe("le menu `/` : les compétences apprises de la personne qui lit", () =>
   });
 });
 
-describe("le partage n'existe pas dans l'édition personnelle, sur aucune de ses sept routes", () => {
+describe("le partage n'existe pas dans l'édition personnelle, sur aucune de ses huit routes", () => {
   test("chaque route répond 404, et rien ne change", async () => {
     const commande = `perso-${suite}`;
     await competenceApprise(commande);
@@ -871,6 +871,8 @@ describe("le partage n'existe pas dans l'édition personnelle, sur aucune de ses
       refuser: (
         await admin.request(`/admin/partages/${demande.id}/refuser`, json({}))
       ).status,
+      // Escouade (#630) : les services à choisir à la validation.
+      services: (await admin.request("/admin/services")).status,
     };
     expect(statuts).toEqual({
       relecture: 404,
@@ -880,6 +882,7 @@ describe("le partage n'existe pas dans l'édition personnelle, sur aucune de ses
       lireAdmin: 404,
       valider: 404,
       refuser: 404,
+      services: 404,
     });
     const [inchangee] = await database
       .select({ statut: apprentissagePartages.statut })

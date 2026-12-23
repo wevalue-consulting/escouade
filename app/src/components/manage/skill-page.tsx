@@ -147,12 +147,17 @@ export function SkillPage({ slug }: { slug: string }) {
               ". Le changement s'applique aussitôt.",
               ". It takes effect at once.",
             )}
-            {skill.instructionsWithheld
+            {skill.service
               ? t(
-                  " Seule la personne qui l'a écrite peut la proposer sur un collègue IA. Vous pouvez la retirer.",
-                  " Only the person who wrote it can offer it on a Bot. You can take it off.",
+                  ` Elle est au service ${skill.service} : elle ne se propose que sur un collègue IA qu'une personne de ce service peut utiliser.`,
+                  ` It belongs to the ${skill.service} service: it can only be offered on a Bot someone in that service can use.`,
                 )
-              : null}
+              : skill.instructionsWithheld
+                ? t(
+                    " Seule la personne qui l'a écrite peut la proposer sur un collègue IA. Vous pouvez la retirer.",
+                    " Only the person who wrote it can offer it on a Bot. You can take it off.",
+                  )
+                : null}
           </>
         }
         title={t("Collègues IA", "Bots")}
@@ -207,8 +212,12 @@ export function SkillPage({ slug }: { slug: string }) {
                           /*
                            * Escouade (#631) : la compétence d'une autre personne, sur une instance
                            * à services, se retire ici mais ne se pose pas (le serveur le refuse).
+                           * Celle d'un service (#630) se pose : le serveur refuse un collègue IA
+                           * qui ne sert pas ce service, et l'erreur le dit.
                            */
-                          (skill.instructionsWithheld === true && !held) ||
+                          (skill.instructionsWithheld === true &&
+                            !skill.service &&
+                            !held) ||
                           (setGrant.isPending &&
                             setGrant.variables?.agentId === bot.id)
                         }
@@ -239,10 +248,17 @@ export function SkillPage({ slug }: { slug: string }) {
          * se lirait comme une compétence sans consignes, et l'enregistrer les effacerait.
          */
         <PageSection
-          description={t(
-            "Une autre personne a écrit cette compétence. Vous voyez son titre, son résumé et ses outils, mais pas ses consignes.",
-            "Another person wrote this skill. You can see its title, summary and tools, but not its instructions.",
-          )}
+          description={
+            skill.service
+              ? t(
+                  `Cette compétence est au service ${skill.service}, dont vous ne faites pas partie. Vous voyez son titre, son résumé et ses outils, mais pas ses consignes.`,
+                  `This skill belongs to the ${skill.service} service, which you're not part of. You can see its title, summary and tools, but not its instructions.`,
+                )
+              : t(
+                  "Une autre personne a écrit cette compétence. Vous voyez son titre, son résumé et ses outils, mais pas ses consignes.",
+                  "Another person wrote this skill. You can see its title, summary and tools, but not its instructions.",
+                )
+          }
           title={t("Consignes", "Instructions")}
         >
           {(skill.tools ?? []).length > 0 ? (

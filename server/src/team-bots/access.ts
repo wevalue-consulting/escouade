@@ -13,8 +13,13 @@ import {
   teamBotPublications,
 } from "../db/schema/team-bots";
 
-/** This person's groups, as the identity provider last said. */
-const groupsOf = (actorId: string) =>
+/**
+ * This person's groups, as the identity provider last said.
+ *
+ * Escouade (#630) : `actorId` may be a column rather than an id, so the same rule answers "may
+ * somebody of this service reach this Bot" in one query (`colleguesQuiServent`).
+ */
+const groupsOf = (actorId: string | AnyPgColumn) =>
   sql`coalesce((select ${users.groups} from ${users} where ${users.id} = ${actorId}), '{}'::text[])`;
 
 /**
@@ -53,7 +58,10 @@ export function hasTeamBotPublication(agentId: AnyPgColumn) {
   return sql<boolean>`exists (select 1 from ${teamBotPublications} where ${teamBotPublications.agentId} = ${agentId})`;
 }
 
-export function teamBotAccess(actorId: string, agentId: AnyPgColumn): SQL {
+export function teamBotAccess(
+  actorId: string | AnyPgColumn,
+  agentId: AnyPgColumn,
+): SQL {
   return sql`exists (
     select 1 from ${teamBotPublications}
     where ${teamBotPublications.agentId} = ${agentId}

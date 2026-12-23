@@ -22,6 +22,10 @@ import {
   vendorNameOf,
 } from "../../db/schema";
 import { currentEdition } from "../../edition";
+import {
+  colleguesQuiServent,
+  servicePartageCouvert,
+} from "../competence-service";
 import type { StoreContext } from "./context";
 import {
   PluginRefusedError,
@@ -99,11 +103,33 @@ export function skillMethods(context: StoreContext) {
               ne(skills.origin, "apprentissage"),
             )
           : or(isNull(skills.ownerUserId), eq(skills.ownerUserId, actor.id));
-      const rows = await database
+      const lues = await database
         .select()
         .from(skills)
         .where(visible)
         .orderBy(asc(skills.title));
+      /*
+       * Escouade (#630) : une compétence partagée à un service. Hors de ce service, une personne ne
+       * la voit pas ; un administrateur en voit la configuration (titre, résumé, outils, à quels
+       * collègues IA elle est accordée), pas les consignes, comme pour la compétence d'une autre
+       * personne (#631, spec 17, question 12). Les services de qui lit sont relus à chaque appel, et
+       * seulement quand une compétence en porte un. Une lecture qui casse ne rend rien.
+       */
+      const servicesDuLecteur =
+        actor && servicesEnabled && lues.some((row) => row.serviceName)
+          ? await (
+              context.options.sourceServicesOf?.(actor.id) ??
+              Promise.resolve([])
+            ).catch(() => [])
+          : [];
+      const horsDuService = (row: { serviceName: string | null }) =>
+        actor !== undefined &&
+        servicesEnabled &&
+        row.serviceName !== null &&
+        !servicePartageCouvert(row.serviceName, servicesDuLecteur);
+      const rows = actor?.isAdmin
+        ? lues
+        : lues.filter((row) => !horsDuService(row));
       const grants = await grantsFor(
         "skill",
         rows.map((row) => row.slug),
@@ -119,13 +145,16 @@ export function skillMethods(context: StoreContext) {
           : new Set<string>();
       return rows.map((row) => {
         // Escouade (#631) : le titre, le résumé et les outils, sans les consignes d'autrui.
+        // Escouade (#630) : ni celles d'une compétence d'un service dont l'administrateur n'est pas.
         const retenues =
           actor !== undefined &&
-          consignesRetenues(row.ownerUserId, actor.id, servicesEnabled);
+          (consignesRetenues(row.ownerUserId, actor.id, servicesEnabled) ||
+            horsDuService(row));
         return {
           id: row.id,
           slug: row.slug,
           ownerUserId: row.ownerUserId,
+          ...(row.serviceName ? { service: row.serviceName } : {}),
           title: row.title,
           summary: row.summary,
           instructions: retenues ? "" : row.instructions,
@@ -163,6 +192,38 @@ export function skillMethods(context: StoreContext) {
           )
           .map((row) => row.slug),
       );
+    },
+
+    /**
+     * Escouade (#630) : le service d'une compétence partagée que ce collègue IA ne sert pas, avec le
+     * nom du collègue IA, pour le refus de l'accord ; null quand elle s'accorde. Une compétence
+     * commune, celle d'une personne, ou une instance sans services ne demandent rien.
+     *
+     * Le service retiré de `OPENBOT_SERVICES` n'a plus personne : la compétence ne s'accorde plus.
+     */
+    async sharedSkillNotServedBy(
+      slug: string,
+      agentId: string,
+    ): Promise<{ service: string; bot: string } | null> {
+      if (!servicesEnabled) return null;
+      const [row] = await database
+        .select({ service: skills.serviceName })
+        .from(skills)
+        .where(and(eq(skills.slug, slug), isNull(skills.ownerUserId)))
+        .limit(1);
+      const service = row?.service;
+      if (!service) return null;
+      if (
+        context.options.declaredSourceServices?.includes(service) &&
+        (await colleguesQuiServent(database, service, [agentId])).has(agentId)
+      )
+        return null;
+      const [bot] = await database
+        .select({ name: agents.name })
+        .from(agents)
+        .where(eq(agents.id, agentId))
+        .limit(1);
+      return { service, bot: bot?.name ?? agentId };
     },
 
     /**

@@ -197,6 +197,23 @@ describe("what already exists here", () => {
     expect(answer).toContain("Instructions:\n(withheld:");
     expect(answer).toContain("do not rewrite it");
   });
+
+  // Escouade (#630) : celles d'une compétence d'un service, retenues hors de ce service.
+  test("reading a service's skill whose instructions are withheld names the service, and not to rewrite it", () => {
+    const answer = describeSkill(
+      skill({
+        ownerUserId: null,
+        instructions: "",
+        instructionsWithheld: true,
+        service: "Finances",
+      }),
+    );
+    expect(answer).toContain(
+      "Instructions:\n(withheld: this skill belongs to the Finances service",
+    );
+    expect(answer).not.toContain("another person wrote");
+    expect(answer).toContain("do not rewrite it");
+  });
 });
 
 describe("the tool refs a skill may declare", () => {
