@@ -33,7 +33,8 @@ import {
   type TurnReply,
   type TurnRunner,
 } from "@openbot/toolkit/run-turn";
-import { and, asc, desc, eq, isNull, min, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, min, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
 import type { HandoffCaps } from "../agents/handoff";
@@ -57,6 +58,7 @@ import {
   channelThreads,
   users,
 } from "../db/schema/core";
+import { approvalRequests } from "../db/schema/approvals";
 import { groupBotThreads, groupMessages } from "../db/schema/group";
 import { workItems } from "../db/schema/work";
 import {
@@ -301,9 +303,10 @@ export type GroupStore = {
   /** The waiting row a paused approval, or a sign-in (#1856), belongs to, if it is a group turn's. */
   waitingFor(id: string): Promise<GroupMessage | null>;
   /**
-   * Escouade (#1873) : la décision que cette ligne attendait est traitée ; `faite`, son action l'est
-   * aussi. Une seule écriture : l'attente d'un tour à plusieurs cartes passe de l'une à l'autre dans
-   * les mêmes détails (`approvals/un-seul-tour.ts`).
+   * Escouade (#1873) : la décision sur cette demande est traitée ; `faite`, son action l'est aussi. La
+   * ligne notée est celle qui attend cette demande, ou une autre carte du même tour. Une seule
+   * écriture : l'attente passe d'une carte à l'autre dans les mêmes détails
+   * (`approvals/un-seul-tour.ts`).
    */
   noterLaDecision(approvalId: string, faite: boolean): Promise<void>;
   /** Which group thread a thread id is, for relaying an answer into the shared transcript. */
@@ -514,6 +517,7 @@ export function createGroupStore(
       const { details } = groupMessages;
       const faites = sql`coalesce(${details}->'faites', '[]'::jsonb)`;
       const demande = sql`to_jsonb(${approvalId}::text)`;
+      const voisine = alias(approvalRequests, "voisine");
       await database
         .update(groupMessages)
         .set({
@@ -526,7 +530,25 @@ export function createGroupStore(
         .where(
           and(
             eq(groupMessages.status, "waiting"),
-            sql`${details}->>'approvalId' = ${approvalId}`,
+            or(
+              sql`${details}->>'approvalId' = ${approvalId}`,
+              // Une autre carte du même tour : la ligne n'en attend qu'une à la fois (`duRun`).
+              inArray(
+                sql`${details}->>'approvalId'`,
+                database
+                  .select({ id: voisine.id })
+                  .from(voisine)
+                  .innerJoin(
+                    approvalRequests,
+                    and(
+                      eq(approvalRequests.ownerUserId, voisine.ownerUserId),
+                      eq(approvalRequests.runId, voisine.runId),
+                      sql`${approvalRequests.action}->>'threadId' = ${voisine.action}->>'threadId'`,
+                    ),
+                  )
+                  .where(eq(approvalRequests.id, approvalId)),
+              ),
+            ),
           ),
         );
     },

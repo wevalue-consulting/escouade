@@ -1455,6 +1455,74 @@ describe("group conversations in PostgreSQL", () => {
       text: GROUP_REPLY_NOT_SHOWN,
     });
   });
+
+  test("Escouade : a relayed answer held for the owner's permission still says whose it is once shown (#1873)", async () => {
+    const owner = await person();
+    const teammate = await person();
+    const ada = await bot(owner, "Ada");
+    const grace = await bot(owner, "Grace");
+    let etat: "libre" | "attend" | "accorde" = "libre";
+    const partage = createPrivateShareCheck({
+      approvals: {
+        open: async () =>
+          ({
+            id: `${prefix}-relay-held`,
+            status: etat === "accorde" ? "approved" : "pending",
+            decision: etat === "accorde" ? "allow_once" : null,
+            result:
+              etat === "accorde" ? { content: PRIVATE_SHARE_SEND_AGAIN } : null,
+            action: {},
+          }) as never,
+        list: async () => [],
+        useOnce: async () => "claimed",
+        rules: async () => [],
+      },
+    });
+    const { conversations, calls } = service({
+      replies: { [ada]: () => "Bonjour.", [grace]: () => "Bonjour." },
+      privateShare: async (input) =>
+        etat === "libre"
+          ? { status: "allowed", reason: "Not yet shared." }
+          : partage(input),
+    });
+    const channel = await conversations.create(owner.id, {
+      agentIds: [ada, grace],
+    });
+    const [row] = await database
+      .select({ email: users.email })
+      .from(users)
+      .where(eq(users.id, teammate.id));
+    await conversations.addMember(owner.id, channel.id, { email: row?.email });
+    await conversations.send(owner.id, channel.id, {
+      id: `${prefix}-relay-held-send`,
+      text: "@Ada status?",
+      agentId: ada,
+    });
+    await drain(conversations);
+    const threadId = calls.find((call) => call.agentId === ada)?.threadId;
+    if (!threadId) throw new Error("Ada did not run");
+    etat = "attend";
+    await conversations.announceHandoff({
+      threadId,
+      actorId: owner.id,
+      agentId: grace,
+      text: "The budget is ready.",
+    });
+    const held = await conversations.list(teammate.id, channel.id);
+    expect(JSON.stringify(held)).not.toContain("budget is ready");
+    etat = "accorde";
+    await conversations.continueWaiting(`${prefix}-relay-held`, async () => {
+      throw new Error("a held reply is shown, not re-run");
+    });
+    expect(
+      (await conversations.list(teammate.id, channel.id)).messages.at(-1),
+    ).toMatchObject({
+      agentId: ada,
+      status: "completed",
+      text: "The budget is ready.",
+      answeredBy: grace,
+    });
+  });
   /*
    * Escouade (#232) : le chemin `shareGate` avec une réponse plus longue que la carte. Avec une autre
    * personne dans le groupe, la réponse est refusée avant toute carte (#217) : personne ne la lit,

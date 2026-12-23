@@ -2932,49 +2932,105 @@ describe("ce qui attendait la carte répondue en premier", () => {
   }, 30_000);
 
   test.each([
-    { seconde: "deny" as const, dit: PERDUE, partis: ["bob"] },
+    { ordre: ["bob", "carole"], seconde: "deny" as const, dit: PERDUE },
+    // La ligne attend l'une des deux cartes : l'autre, répondue d'abord, se dit aussi.
+    { ordre: ["carole", "bob"], seconde: "deny" as const, dit: PERDUE },
     {
+      ordre: ["bob", "carole"],
       seconde: "allow_once" as const,
       dit: "Les 2 actions validées ont été faites : ne les redemandez pas. La réponse n'est pas arrivée, et la suite a pu être faite en partie.",
-      partis: ["bob", "carole"],
     },
   ])(
-    "un groupe, deux cartes : la première faite se dit pendant que la seconde attend ($seconde)",
-    async ({ seconde, dit, partis }) => {
-      const g = await groupeADeux(`panne-deux-${seconde}`, undefined, {
-        seul: true,
-      });
+    "un groupe, deux cartes : la première faite se dit pendant que la seconde attend ($ordre, $seconde)",
+    async ({ ordre: [premier = "", second = ""], seconde, dit }) => {
+      const g = await groupeADeux(
+        `panne-deux-${premier}-${seconde}`,
+        undefined,
+        {
+          seul: true,
+        },
+      );
       const { owner } = g.s;
       script = (request) =>
         request.messages.at(-1)?.role === "tool"
           ? { content: "Jamais lu." }
           : { toolCalls: [courriel("bob"), courriel("carole")] };
       const message = await g.ecrireAuGroupe(owner.id, "Écris aux deux.");
-      const bob = await carteDe(owner.id, "bob");
-      const carole = await carteDe(owner.id, "carole");
+      const faite = await carteDe(owner.id, premier);
+      const derniere = await carteDe(owner.id, second);
       const tick = g.serveurAvec(enPanne(99));
-      await approvalService.decide(owner.id, bob.id, "allow_once");
+      await approvalService.decide(owner.id, faite.id, "allow_once");
       await tick();
       const entre = await g.vueDe(owner.id, message);
       // La seconde carte attend toujours la personne.
       expect(entre?.answering).toBeUndefined();
       expect(entre?.reason).toStartWith(FAITE);
       expect(entre?.reason).not.toContain(A_VENIR);
-      await approvalService.decide(owner.id, carole.id, seconde);
+      await approvalService.decide(owner.id, derniere.id, seconde);
       await tick();
       expect(await g.vueDe(owner.id, message)).toMatchObject({
         status: "waiting",
         answering: true,
       });
-      await epuiser(tick, carole.id);
+      await epuiser(tick, derniere.id);
       expect(await g.ligne(message)).toMatchObject({
         status: "failed",
         text: dit,
       });
-      expect(envoyes()).toEqual(a(...partis));
+      expect(envoyes()).toEqual(
+        a(premier, ...(seconde === "deny" ? [] : [second])),
+      );
     },
     30_000,
   );
+
+  test("un groupe, deux cartes : une erreur du service puis un refus, la ligne ne dit pas que rien n'est parti", async () => {
+    const g = await groupeADeux("panne-doute", undefined, { seul: true });
+    const { owner } = g.s;
+    script = (request) =>
+      request.messages.at(-1)?.role === "tool"
+        ? { content: "Jamais lu." }
+        : { toolCalls: [courriel("bob"), courriel("carole")] };
+    const message = await g.ecrireAuGroupe(owner.id, "Écris aux deux.");
+    const bob = await carteDe(owner.id, "bob");
+    const carole = await carteDe(owner.id, "carole");
+    const tick = g.serveurAvec({
+      ...enPanne(99),
+      executeApprovedAction: async () =>
+        vendorAnswer({ text: "Délai dépassé", isError: true }),
+    });
+    await approvalService.decide(owner.id, bob.id, "allow_once");
+    await tick();
+    await approvalService.decide(owner.id, carole.id, "deny");
+    await epuiser(tick, carole.id);
+    expect(await g.ligne(message)).toMatchObject({
+      status: "failed",
+      text: RESUME_CUT_OFF_GROUP_LINE,
+    });
+  }, 30_000);
+
+  test("un groupe : une action faite ne se dit que sur sa ligne", async () => {
+    const g = await groupeADeux("panne-deux-lignes", undefined, { seul: true });
+    const { owner } = g.s;
+    script = (request) => ({
+      toolCalls: [
+        courriel(
+          JSON.stringify(request.messages.at(-1)).includes("Carole")
+            ? "carole"
+            : "bob",
+        ),
+      ],
+    });
+    const premiere = await g.ecrireAuGroupe(owner.id, "Écris à Carole.");
+    const seconde = await g.ecrireAuGroupe(owner.id, "Écris à Bob.");
+    const { id } = await carteDe(owner.id, "bob");
+    await approvalService.decide(owner.id, id, "allow_once");
+    await g.serveurAvec(enPanne(99))();
+    expect((await g.vueDe(owner.id, seconde))?.reason).toStartWith(FAITE);
+    const autre = await g.vueDe(owner.id, premiere);
+    expect(autre).toMatchObject({ status: "waiting" });
+    expect(autre?.reason).not.toContain("faite");
+  }, 30_000);
 
   test("un groupe : la conversation occupée après l'action, la ligne la dit déjà faite", async () => {
     const g = await groupeADeux("panne-occupee", undefined, { seul: true });
