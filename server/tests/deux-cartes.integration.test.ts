@@ -2412,7 +2412,14 @@ describe("ce qui attendait la carte répondue en premier", () => {
    * Un vrai groupe : deux collègues IA, deux personnes, le vrai contrôle de partage, et un tour
    * arrêté sur la carte de Bob. `vuPar` rend tout ce qu'une personne peut lire de ce groupe.
    */
-  async function groupeADeux(nom: string, approbations = approvalStore) {
+  async function groupeADeux(
+    nom: string,
+    approbations = approvalStore,
+    {
+      seul = false,
+      ...autrement
+    }: Parameters<typeof conversationsDeGroupe>[0] & { seul?: boolean } = {},
+  ) {
     const s = await seed();
     const autre = await seed();
     const second = await profileStore.create(s.owner, {
@@ -2435,10 +2442,12 @@ describe("ce qui attendait la carte répondue en premier", () => {
         { id: second.id, name: "Relecteur" },
       ],
       activity: activiteDuGroupe(channelStore, actorFor),
+      ...autrement,
     });
-    await conversations.addMember(s.owner.id, canal.id, {
-      email: `${autre.owner.id}@example.test`,
-    });
+    if (!seul)
+      await conversations.addMember(s.owner.id, canal.id, {
+        email: `${autre.owner.id}@example.test`,
+      });
     const ecrireAuGroupe = async (personne: string, texte: string) => {
       const { id } = await conversations.send(personne, canal.id, {
         id: randomUUID(),
@@ -2481,24 +2490,36 @@ describe("ce qui attendait la carte répondue en premier", () => {
           .from(groupMessages)
           .where(eq(groupMessages.id, `${message}:${s.botId}`))
       )[0];
+    /** La ligne du collègue IA, telle que cette personne la reçoit. */
+    const vueDe = async (personne: string, message: string) =>
+      (await conversations.list(personne, canal.id)).messages.find(
+        ({ id }) => id === `${message}:${s.botId}`,
+      );
+    const apercuDe = async (personne: string) =>
+      (
+        await channelStore.list(await actorFor(personne), { limit: 50 })
+      ).channels.find(({ id }) => id === canal.id);
+    const serveurAvec = (options: Partial<Boucle> = {}) =>
+      serveur(nom, {
+        groupConversations: conversations,
+        sourceForCoordinationRun:
+          createRunSources(database).sourceForCoordinationRun,
+        ...options,
+      });
     return {
       s,
       autre: autre.owner.id,
       canal,
       ecrireAuGroupe,
       vuPar,
+      vueDe,
+      apercuDe,
       partages,
       ligne,
-      tick: serveur(nom, {
-        groupConversations: conversations,
-        sourceForCoordinationRun:
-          createRunSources(database).sourceForCoordinationRun,
-      }),
+      serveurAvec,
+      tick: serveurAvec(),
       /** Le même serveur, dont le tour repris atteint son délai. */
-      tickAuDelai: serveur(nom, {
-        groupConversations: conversations,
-        sourceForCoordinationRun:
-          createRunSources(database).sourceForCoordinationRun,
+      tickAuDelai: serveurAvec({
         approvalContinuationRunner: async () => {
           throw new TurnStoppedError("The turn was stopped.", "deadline");
         },
@@ -2650,49 +2671,419 @@ describe("ce qui attendait la carte répondue en premier", () => {
       if (quand === "la reprise") bobPuis("Fait.");
       else script = () => ({ content: "Fait." });
       const message = await g.ecrireAuGroupe(g.s.owner.id, "Écris à Bob.");
+      let close = await g.ligne(message);
       if (quand === "la reprise") {
+        // Escouade (#1873) : tous les essais passés, la ligne dit l'action faite. La cause est à
+        // l'exploitant, sur la ligne de la file.
         const { id } = await carteDe(g.s.owner.id, "bob");
         await approvalService.decide(g.s.owner.id, id, "allow_once");
-        await toutReprendre(g.tick);
-      }
-      const close = await g.ligne(message);
+        await epuiser(g.tick, id);
+        close = await g.ligne(message);
+        expect(close?.text).toBe(PERDUE);
+        const cause = (await reprise(id))?.lastError;
+        expect(cause).toContain("null value in column");
+        expect(cause).not.toContain("Failed query");
+      } else expect(close?.text).toContain("null value in column");
       expect(close?.status).toBe("failed");
-      expect(close?.text).toContain("null value in column");
       expect(close?.text).not.toContain("Failed query");
       expect(close?.text).not.toContain(g.s.owner.id);
     },
     30_000,
   );
 
-  test("un groupe à deux personnes : le contrôle de partage en panne une fois, rien n'est montré et l'envoi part une fois", async () => {
-    let pannes = 1;
-    const g = await groupeADeux("a-deux-controle", {
-      ...approvalStore,
-      open: async (...args: Parameters<typeof approvalStore.open>) => {
-        if (pannes-- > 0) throw new Error("la base ne répond pas");
-        return approvalStore.open(...args);
+  test.each([
+    { choix: "allow_once" as const, status: "completed" },
+    { choix: "deny" as const, status: "failed" },
+  ])(
+    "un groupe à deux personnes : le contrôle de partage en panne une fois ne refait que lui ($choix)",
+    async ({ choix, status }) => {
+      const SECRET = "Le poste de Claire est supprimé en mars.";
+      let pannes = 1;
+      const g = await groupeADeux(`a-deux-controle-${choix}`, {
+        ...approvalStore,
+        open: async (...args: Parameters<typeof approvalStore.open>) => {
+          if (pannes-- > 0) throw new Error("la base ne répond pas");
+          return approvalStore.open(...args);
+        },
+      });
+      bobPuis(SECRET);
+      const message = await g.ecrireAuGroupe(g.s.owner.id, "Écris à Bob.");
+      const { id } = await carteDe(g.s.owner.id, "bob");
+      await approvalService.decide(g.s.owner.id, id, "allow_once");
+      await g.tick();
+      // L'action est faite, et la réponse est écrite mais retenue : personne d'autre ne la lit.
+      for (const personne of [g.s.owner.id, g.autre])
+        expect(await g.vueDe(personne, message)).toMatchObject({
+          status: "waiting",
+          text: "",
+          reason: `${FAITE} ${A_VENIR}`,
+          answering: true,
+        });
+      expect(await g.vuPar(g.autre, "Claire")).not.toContain("Claire");
+      const avant = requetes.length;
+      await redue(id);
+      await toutReprendre(g.tick);
+      // Le modèle n'est pas rappelé, et la ligne attend l'accord que ce contrôle a demandé.
+      expect(requetes.length).toBe(avant);
+      expect((await approvalStore.get(g.s.owner.id, id)).status).toBe(
+        "completed",
+      );
+      const [partage, ...autres] = await g.partages();
+      expect(autres).toEqual([]);
+      expect(await g.ligne(message)).toMatchObject({
+        status: "waiting",
+        text: "",
+        details: { approvalId: partage?.id },
+      });
+      expect((await g.vueDe(g.autre, message))?.answering).toBeUndefined();
+      expect(await g.vuPar(g.autre, "Claire")).not.toContain("Claire");
+      expect(reponses).toEqual([]);
+      await approvalService.decide(g.s.owner.id, partage?.id ?? "", choix);
+      await toutReprendre(g.tick);
+      const close = await g.ligne(message);
+      expect(close?.status).toBe(status as never);
+      if (choix === "allow_once") expect(close?.text).toBe(SECRET);
+      else {
+        expect(close?.text).toStartWith(`${FAITE} Cette réponse n'a pas été`);
+        expect(await g.vuPar(g.autre, "Claire")).not.toContain("Claire");
+      }
+      expect(requetes.length).toBe(avant);
+      expect(envoyes()).toEqual(a("bob"));
+    },
+    30_000,
+  );
+
+  /*
+   * Escouade (#1873) : LA RÉPONSE PERDUE APRÈS UNE ACTION FAITE. Une panne pendant la suite fermait la
+   * ligne du groupe sur « réessayez », alors que l'action était faite, et la réponse de l'essai suivant
+   * n'avait plus où s'écrire.
+   */
+  const PANNE =
+    "Your model provider is having problems right now. Wait a few minutes, then try again.";
+  const FAITE = "L'action validée a été faite.";
+  const A_VENIR = "La réponse n'est pas encore arrivée.";
+  const PERDUE =
+    "L'action validée a été faite : ne la redemandez pas. La réponse n'est pas arrivée, et la suite a pu être faite en partie.";
+  /** Le fournisseur tombe pendant les `combien` premières suites. */
+  const enPanne = (combien: number): Partial<Boucle> => {
+    let reste = combien;
+    return {
+      approvalContinuationRunner: async (input) => {
+        if (reste-- > 0) throw new Error(PANNE);
+        return runTurn(input);
       },
-    });
-    bobPuis("Le poste de Claire est supprimé en mars.");
-    const message = await g.ecrireAuGroupe(g.s.owner.id, "Écris à Bob.");
-    const { id } = await carteDe(g.s.owner.id, "bob");
-    await approvalService.decide(g.s.owner.id, id, "allow_once");
-    await g.tick();
-    expect(await g.ligne(message)).toMatchObject({ status: "failed" });
-    // La reprise est rendue pour un nouvel essai : il est dû tout de suite.
-    await database
+    };
+  };
+  /** Une reprise rendue attend dix secondes : elle est due tout de suite. */
+  const redue = (id: string) =>
+    database
       .update(workItems)
       .set({ runAt: new Date("1980-01-01T00:00:00Z") })
       .where(eq(workItems.key, id));
+  /** Tous les essais d'une reprise. */
+  async function epuiser(tick: () => Promise<void>, id: string) {
+    for (let essai = 0; essai < DEFAULT_MAX_ATTEMPTS; essai += 1) {
+      await redue(id);
+      await tick();
+    }
+  }
+  const reprise = async (id: string) =>
+    (await database.select().from(workItems).where(eq(workItems.key, id)))[0];
+
+  test("un groupe : le fournisseur en panne une fois, la ligne dit l'action faite, puis porte la réponse", async () => {
+    const g = await groupeADeux("panne-une-fois", undefined, { seul: true });
+    const { owner } = g.s;
+    bobPuis("C'est parti.");
+    const message = await g.ecrireAuGroupe(owner.id, "Écris à Bob.");
+    const avant = await g.vueDe(owner.id, message);
+    expect(avant).toMatchObject({ status: "waiting" });
+    expect(avant?.reason).not.toContain("faite");
+    expect(avant?.answering).toBeUndefined();
+    const { id } = await carteDe(owner.id, "bob");
+    await approvalService.decide(owner.id, id, "allow_once");
+    const tick = g.serveurAvec(enPanne(1));
+    await tick();
+    expect(envoyes()).toEqual(a("bob"));
+    expect(await g.vueDe(owner.id, message)).toMatchObject({
+      status: "waiting",
+      reason: `${FAITE} ${A_VENIR}`,
+      answering: true,
+    });
+    await redue(id);
+    await toutReprendre(tick);
+    expect(await g.ligne(message)).toMatchObject({
+      status: "completed",
+      text: "C'est parti.",
+    });
+    expect(await g.vueDe(owner.id, message)).not.toHaveProperty("reason");
+    expect((await approvalStore.get(owner.id, id)).status).toBe("completed");
+    expect(envoyes()).toEqual(a("bob"));
+  }, 30_000);
+
+  test.each([true, false])(
+    "un groupe : le fournisseur en panne à chaque essai, la ligne dit ce qui est fait et ce qui manque (seul : %s)",
+    async (seul) => {
+      const g = await groupeADeux(`panne-toujours-${seul}`, undefined, {
+        seul,
+      });
+      const { owner } = g.s;
+      bobPuis("Jamais lu.");
+      const message = await g.ecrireAuGroupe(owner.id, "Écris à Bob.");
+      const { id } = await carteDe(owner.id, "bob");
+      await approvalService.decide(owner.id, id, "allow_once");
+      await epuiser(g.serveurAvec(enPanne(99)), id);
+      expect(await g.ligne(message)).toMatchObject({
+        status: "failed",
+        text: PERDUE,
+        details: {},
+      });
+      // Finie, pas laissée prise un quart d'heure : rien ne la reprend, et l'aperçu dit la même chose.
+      expect((await reprise(id))?.finishedAt).not.toBeNull();
+      expect((await reprise(id))?.lastError).toBe(PANNE);
+      expect((await approvalStore.get(owner.id, id)).status).toBe("completed");
+      for (const personne of seul ? [owner.id] : [owner.id, g.autre])
+        expect((await g.apercuDe(personne))?.lastMessage).toBe(PERDUE);
+      expect(reponses).toEqual([RESUME_CUT_OFF_LINE]);
+      await redue(id);
+      await toutReprendre(g.tick);
+      expect((await g.ligne(message))?.text).toBe(PERDUE);
+      expect(envoyes()).toEqual(a("bob"));
+      expect(reponses).toEqual([RESUME_CUT_OFF_LINE]);
+    },
+    30_000,
+  );
+
+  test("un groupe : la file illisible au dernier essai, la reprise reste prise et se dit plus tard", async () => {
+    const g = await groupeADeux("panne-file", undefined, { seul: true });
+    const { owner } = g.s;
+    bobPuis("Jamais lu.");
+    const message = await g.ecrireAuGroupe(owner.id, "Écris à Bob.");
+    const { id } = await carteDe(owner.id, "bob");
+    await approvalService.decide(owner.id, id, "allow_once");
+    await epuiser(
+      g.serveurAvec({
+        ...enPanne(99),
+        approvalQueue: {
+          ...queue,
+          finish: async () => {
+            throw new Error("la base ne répond pas");
+          },
+        },
+      }),
+      id,
+    );
+    expect(await g.vueDe(owner.id, message)).toMatchObject({
+      status: "waiting",
+      reason: `${FAITE} ${A_VENIR}`,
+    });
+    await database
+      .update(workItems)
+      .set({ leaseUntil: sql`now() - interval '1 second'` })
+      .where(eq(workItems.key, id));
+    await toutReprendre(g.tick);
+    expect(await g.ligne(message)).toMatchObject({
+      status: "failed",
+      text: PERDUE,
+    });
+    expect(envoyes()).toEqual(a("bob"));
+  }, 30_000);
+
+  test("un groupe : une action refusée puis la panne, la ligne garde sa cause et ne dit rien de fait", async () => {
+    const g = await groupeADeux("panne-refus", undefined, { seul: true });
+    const { owner } = g.s;
+    bobPuis("Jamais lu.");
+    const message = await g.ecrireAuGroupe(owner.id, "Écris à Bob.");
+    const { id } = await carteDe(owner.id, "bob");
+    await approvalService.decide(owner.id, id, "deny");
+    const tick = g.serveurAvec(enPanne(99));
+    await tick();
+    expect(await g.vueDe(owner.id, message)).toMatchObject({
+      status: "waiting",
+      reason: A_VENIR,
+      answering: true,
+    });
+    await epuiser(tick, id);
+    expect(await g.ligne(message)).toMatchObject({
+      status: "failed",
+      text: PANNE,
+    });
+    expect(envoyes()).toEqual([]);
+  }, 30_000);
+
+  test("un groupe : le service rend une erreur, la ligne ne dit pas l'action faite", async () => {
+    const g = await groupeADeux("panne-service", undefined, { seul: true });
+    const { owner } = g.s;
+    bobPuis("Jamais lu.");
+    const message = await g.ecrireAuGroupe(owner.id, "Écris à Bob.");
+    const { id } = await carteDe(owner.id, "bob");
+    await approvalService.decide(owner.id, id, "allow_once");
+    const tick = g.serveurAvec({
+      ...enPanne(99),
+      executeApprovedAction: async () =>
+        vendorAnswer({ text: "550 refusé", isError: true }),
+    });
+    await tick();
+    expect((await g.vueDe(owner.id, message))?.reason).toBe(A_VENIR);
+    await epuiser(tick, id);
+    expect(await g.ligne(message)).toMatchObject({
+      status: "failed",
+      text: RESUME_CUT_OFF_GROUP_LINE,
+    });
+  }, 30_000);
+
+  test.each([
+    { seconde: "deny" as const, dit: PERDUE, partis: ["bob"] },
+    {
+      seconde: "allow_once" as const,
+      dit: "Les 2 actions validées ont été faites : ne les redemandez pas. La réponse n'est pas arrivée, et la suite a pu être faite en partie.",
+      partis: ["bob", "carole"],
+    },
+  ])(
+    "un groupe, deux cartes : la première faite se dit pendant que la seconde attend ($seconde)",
+    async ({ seconde, dit, partis }) => {
+      const g = await groupeADeux(`panne-deux-${seconde}`, undefined, {
+        seul: true,
+      });
+      const { owner } = g.s;
+      script = (request) =>
+        request.messages.at(-1)?.role === "tool"
+          ? { content: "Jamais lu." }
+          : { toolCalls: [courriel("bob"), courriel("carole")] };
+      const message = await g.ecrireAuGroupe(owner.id, "Écris aux deux.");
+      const bob = await carteDe(owner.id, "bob");
+      const carole = await carteDe(owner.id, "carole");
+      const tick = g.serveurAvec(enPanne(99));
+      await approvalService.decide(owner.id, bob.id, "allow_once");
+      await tick();
+      const entre = await g.vueDe(owner.id, message);
+      // La seconde carte attend toujours la personne.
+      expect(entre?.answering).toBeUndefined();
+      expect(entre?.reason).toStartWith(FAITE);
+      expect(entre?.reason).not.toContain(A_VENIR);
+      await approvalService.decide(owner.id, carole.id, seconde);
+      await tick();
+      expect(await g.vueDe(owner.id, message)).toMatchObject({
+        status: "waiting",
+        answering: true,
+      });
+      await epuiser(tick, carole.id);
+      expect(await g.ligne(message)).toMatchObject({
+        status: "failed",
+        text: dit,
+      });
+      expect(envoyes()).toEqual(a(...partis));
+    },
+    30_000,
+  );
+
+  test("un groupe : la conversation occupée après l'action, la ligne la dit déjà faite", async () => {
+    const g = await groupeADeux("panne-occupee", undefined, { seul: true });
+    const { owner } = g.s;
+    bobPuis("C'est parti.");
+    const message = await g.ecrireAuGroupe(owner.id, "Écris à Bob.");
+    const { id } = await carteDe(owner.id, "bob");
+    await approvalService.decide(owner.id, id, "allow_once");
+    await g.serveurAvec({ runEnCours: () => true })();
+    expect(envoyes()).toEqual(a("bob"));
+    expect(await g.vueDe(owner.id, message)).toMatchObject({
+      status: "waiting",
+      reason: `${FAITE} ${A_VENIR}`,
+      answering: true,
+    });
+    await redue(id);
+    await toutReprendre(g.tick);
+    expect(await g.ligne(message)).toMatchObject({
+      status: "completed",
+      text: "C'est parti.",
+    });
+    expect(envoyes()).toEqual(a("bob"));
+  }, 30_000);
+
+  test("un groupe : la suite demande une autre action, la ligne garde ce qui est fait", async () => {
+    const g = await groupeADeux("panne-suite", undefined, { seul: true });
+    const { owner } = g.s;
+    script = (request) => {
+      const faits = request.messages.filter(({ role }) => role === "tool");
+      return faits.length === 0
+        ? { toolCalls: [courriel("bob")] }
+        : faits.length === 1
+          ? { toolCalls: [courriel("carole")] }
+          : { content: "Les deux sont partis." };
+    };
+    const message = await g.ecrireAuGroupe(owner.id, "Écris aux deux.");
+    const { id } = await carteDe(owner.id, "bob");
+    await approvalService.decide(owner.id, id, "allow_once");
+    await toutReprendre(g.tick);
+    const entre = await g.vueDe(owner.id, message);
+    expect(entre).toMatchObject({ status: "waiting" });
+    expect(entre?.reason).toStartWith(FAITE);
+    expect(entre?.answering).toBeUndefined();
+    const carole = await carteDe(owner.id, "carole");
+    await approvalService.decide(owner.id, carole.id, "allow_once");
+    const tick = g.serveurAvec(enPanne(1));
+    await tick();
+    expect((await g.vueDe(owner.id, message))?.reason).toBe(
+      `Les 2 actions validées ont été faites. ${A_VENIR}`,
+    );
+    await redue(carole.id);
+    await toutReprendre(tick);
+    expect(await g.ligne(message)).toMatchObject({
+      status: "completed",
+      text: "Les deux sont partis.",
+    });
+    expect(envoyes()).toEqual(a("bob", "carole"));
+  }, 30_000);
+
+  test("un groupe : la suite arrêtée par une personne, la ligne dit l'action faite et l'arrêt", async () => {
+    const g = await groupeADeux("panne-arret", undefined, { seul: true });
+    const { owner } = g.s;
+    bobPuis("Jamais lu.");
+    const message = await g.ecrireAuGroupe(owner.id, "Écris à Bob.");
+    const { id } = await carteDe(owner.id, "bob");
+    await approvalService.decide(owner.id, id, "allow_once");
+    await toutReprendre(
+      g.serveurAvec({
+        approvalContinuationRunner: async () => {
+          throw new TurnStoppedError("The turn was stopped.", "person");
+        },
+      }),
+    );
+    expect(await g.ligne(message)).toMatchObject({
+      status: "failed",
+      text: `${FAITE} La suite a été arrêtée.`,
+    });
+    expect((await reprise(id))?.finishedAt).not.toBeNull();
+  }, 30_000);
+
+  test("un groupe : une panne après la réponse montrée ne la remplace pas, et le collègue nommé la reçoit", async () => {
+    const g = await groupeADeux("panne-apres", undefined, {
+      seul: true,
+      caps: { maxDepth: 2, maxPerRun: 2 },
+      mayAddress: async () => true,
+      activity: async (_tour, collegue) => {
+        if (collegue) throw new Error("l'aperçu ne répond pas");
+      },
+    });
+    const { owner } = g.s;
+    bobPuis("C'est parti, @Relecteur.");
+    const message = await g.ecrireAuGroupe(owner.id, "Écris à Bob.");
+    const { id } = await carteDe(owner.id, "bob");
+    await approvalService.decide(owner.id, id, "allow_once");
+    await g.tick();
+    expect((await reprise(id))?.finishedAt).not.toBeNull();
     const avant = requetes.length;
     await toutReprendre(g.tick);
-    expect(requetes.length).toBe(avant + 1);
-    expect((await approvalStore.get(g.s.owner.id, id)).status).toBe(
-      "completed",
-    );
+    expect(requetes.length).toBe(avant);
+    expect(await g.ligne(message)).toMatchObject({
+      status: "completed",
+      text: "C'est parti, @Relecteur.",
+    });
+    const relais = await database
+      .select({ key: workItems.key })
+      .from(workItems)
+      .where(sql`${workItems.key} like ${`${message}:%>%`}`);
+    expect(relais).toHaveLength(1);
     expect(envoyes()).toEqual(a("bob"));
-    expect(await g.vuPar(g.autre, "Claire")).not.toContain("Claire");
-    expect(reponses).toEqual([]);
   }, 30_000);
 
   test("un objectif : il reprend une fois, sur l'appel de la dernière carte, avec le résultat de l'autre", async () => {
