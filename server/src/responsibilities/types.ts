@@ -1,5 +1,6 @@
 import type { HeadlessWaiting } from "@openbot/toolkit/headless-tools";
 import { z } from "zod";
+import { REFUS_DU_GROUPE } from "../channels/hors-du-groupe";
 import type { Inscription } from "../trace-obligatoire";
 
 export const responsibilitySources = [
@@ -99,6 +100,22 @@ export class ResponsibilityRefusedError extends Error {
     this.name = "ResponsibilityRefusedError";
   }
 }
+/** Escouade (#1861) : la conversation choisie est un groupe, où un objectif ne publie jamais. */
+export class ResponsibilityGroupError extends ResponsibilityRefusedError {
+  constructor() {
+    super(REFUS_DU_GROUPE);
+    this.name = "ResponsibilityGroupError";
+  }
+}
+/** Escouade (#1861) : une exécution n'est pas finie. Elle se reprend dans le fil où elle a commencé. */
+export class ResponsibilityRunOpenError extends ResponsibilityRefusedError {
+  constructor() {
+    super(
+      "A run of this goal hasn't finished, so its conversation can't change yet.",
+    );
+    this.name = "ResponsibilityRunOpenError";
+  }
+}
 export type ResponsibilityInput = z.infer<typeof responsibilityInputSchema>;
 export type ResponsibilityPatch = z.infer<typeof responsibilityPatchSchema>;
 export type ResponsibilityEvent = z.infer<typeof responsibilityEventSchema>;
@@ -137,6 +154,13 @@ export type Responsibility = ResponsibilityInput & {
   createdAt: Date;
   updatedAt: Date;
   completedAt: Date | null;
+};
+/** Escouade (#1861) : un objectif, et ce que son écran dit de sa conversation. */
+export type ListedResponsibility = Responsibility & {
+  /** Sa conversation est un groupe. Il ne s'exécute pas tant qu'il la vise. */
+  groupConversation: boolean;
+  /** Il attend que la personne choisisse où il publie. Faux si elle l'avait mis en pause elle-même. */
+  needsConversation: boolean;
 };
 export type ResponsibilityContinuation = {
   waiting: HeadlessWaiting;
@@ -256,7 +280,7 @@ export type ResponsibilityEventResult = {
 };
 export type ResponsibilityStore = {
   create(ownerUserId: string, input: unknown): Promise<Responsibility>;
-  list(ownerUserId: string): Promise<Responsibility[]>;
+  list(ownerUserId: string): Promise<ListedResponsibility[]>;
   get(ownerUserId: string, id: string): Promise<Responsibility>;
   update(
     ownerUserId: string,
@@ -267,6 +291,15 @@ export type ResponsibilityStore = {
     ownerUserId: string,
     id: string,
     status: ResponsibilityStatus,
+  ): Promise<Responsibility>;
+  /**
+   * Escouade (#1861) : où l'objectif publie désormais, et il repart. Refuse un groupe, et tant qu'une de
+   * ses exécutions n'est pas finie.
+   */
+  setConversation(
+    ownerUserId: string,
+    id: string,
+    channelId: string,
   ): Promise<Responsibility>;
   recordProgress(
     ownerUserId: string,

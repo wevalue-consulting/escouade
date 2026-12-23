@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import { and, eq, isNull, sql } from "drizzle-orm";
+import type { Database } from "../db/client";
+import { channelAgents, channelMemberships, channels } from "../db/schema";
+import { EST_PARTAGEE } from "./apercu";
+
+/*
+ * Escouade (#1861) : UNE TÂCHE PROGRAMMÉE ET UN OBJECTIF NE PUBLIENT JAMAIS DANS UN GROUPE.
+ *
+ * Leur tour va dans le fil personnel de la personne, que l'écran d'un groupe ne montre pas : personne ne
+ * lisait la réponse. Le serveur refuse donc un groupe quand on choisit la conversation. Ce qui en visait
+ * déjà un s'arrête à son passage suivant, sans tour, et la personne choisit elle-même où il publie : rien
+ * n'est ouvert ni déplacé à sa place.
+ *
+ * Une exécution qui attend déjà une réponse finit dans son fil. Tant qu'elle attend, la conversation ne
+ * change pas : la suivante redemanderait ailleurs la même action.
+ */
+
+/** Pour le modèle, quand il n'y a rien à lui proposer. La page a sa phrase (`group.direct_only`). */
+export const REFUS_DU_GROUPE =
+  "A routine or a goal never posts into a group conversation, so nothing was done. Ask the person which of their own conversations with you, outside any group, it should post into.";
+
+/** Le même refus, avec les conversations à proposer. */
+export const refusEtChoix = (conversations: string) =>
+  `A routine or a goal never posts into a group conversation, so nothing was done. It can post into ${conversations}. Ask the person which one, offering each by its title, and pass the id of the one they choose as channelId.`;
+
+/** Le même refus, quand la personne n'a aucune conversation à elle avec ce collègue IA. */
+export const REFUS_SANS_AUTRE_CONVERSATION =
+  "A routine or a goal never posts into a group conversation, so nothing was done. The person has no conversation with you alone yet. Ask them to start one with you, and to ask again there.";
+
+/**
+ * L'historique d'un passage arrêté pour cette raison. C'est aussi ce qui distingue une pause posée par
+ * cette règle d'une pause voulue par la personne : changer ces phrases demande de relire les anciennes.
+ */
+export const AVIS_DU_GROUPE = {
+  routine: "Cette tâche visait un groupe. Choisissez où elle publie.",
+  goal: "Cet objectif visait un groupe. Choisissez où il publie.",
+};
+
+const dontElleEstMembre = (ownerUserId: string) =>
+  sql`exists (select 1 from ${channelMemberships} where ${channelMemberships.channelId} = ${channels.id} and ${channelMemberships.userId} = ${ownerUserId})`;
+
+/**
+ * La conversation est un groupe de cette personne, maintenant. Une conversation supprimée, ou qu'elle a
+ * quittée, n'en est pas un : son passage est sauté pour cette autre raison.
+ */
+export async function estUnGroupe(
+  connection: Pick<Database, "select">,
+  ownerUserId: string,
+  channelId: string,
+): Promise<boolean> {
+  const [row] = await connection
+    .select({ id: channels.id })
+    .from(channels)
+    .where(
+      and(
+        eq(channels.id, channelId),
+        isNull(channels.deletedAt),
+        dontElleEstMembre(ownerUserId),
+        EST_PARTAGEE,
+      ),
+    )
+    .limit(1);
+  return Boolean(row);
+}
+
+/** La personne et ce collègue IA sont-ils ensemble dans un groupe ? */
+export async function partagentUnGroupe(
+  connection: Pick<Database, "select">,
+  ownerUserId: string,
+  agentId: string,
+): Promise<boolean> {
+  const [row] = await connection
+    .select({ id: channels.id })
+    .from(channels)
+    .where(
+      and(
+        isNull(channels.deletedAt),
+        dontElleEstMembre(ownerUserId),
+        sql`exists (select 1 from ${channelAgents} where ${channelAgents.channelId} = ${channels.id} and ${channelAgents.agentId} = ${agentId})`,
+        EST_PARTAGEE,
+      ),
+    )
+    .limit(1);
+  return Boolean(row);
+}

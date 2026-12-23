@@ -1,5 +1,6 @@
 import type { Context, MiddlewareHandler } from "hono";
 import { Hono } from "hono";
+import { personError } from "@openbot/shared/person-messages";
 import type { AuditStore } from "../audit";
 import type { AppVariables } from "../auth/guards";
 import { inscription, refusSansTrace } from "../trace-obligatoire";
@@ -7,11 +8,13 @@ import type { RoutineRunner } from "./runner";
 import { MINIMUM_INTERVAL_MS } from "./schedule";
 import {
   NO_SHARED_CHANNEL,
+  RoutineGroupError,
   RoutineNotFoundError,
   RoutineRefusedError,
   type RoutineRunOutcome,
   type RoutineStore,
   type RoutineSummary,
+  RoutineWaitingError,
 } from "./store";
 
 export type { RoutineStore } from "./store";
@@ -27,7 +30,7 @@ export type { RoutineStore } from "./store";
  * cap, the same audit row, and the same check that the conversation is one the person and the Bot
  * share. The page builds the five cron fields from a picker of common schedules; anything stranger
  * is still a conversation with the Bot. There is no edit endpoint: changing a routine stays
- * conversational.
+ * conversational, except the conversation it posts into (Escouade, #1861).
  *
  * THERE IS ALSO NO GET-BY-ID. A routine id is never a page's own state — nothing links to one, and
  * nothing needs to fetch one in isolation — so the list is the read, the same way the channel
@@ -166,20 +169,6 @@ export function createRoutineRoutes(
         201,
       );
     } catch (error) {
-      // The store lists the shared conversations by id for a model to pick from; a person picks
-      // from the form instead.
-      if (
-        error instanceof RoutineRefusedError &&
-        error.message.startsWith(NO_SHARED_CHANNEL)
-      ) {
-        return context.json(
-          {
-            error:
-              "This Bot isn't in that conversation. Choose another one, or a new conversation.",
-          },
-          400,
-        );
-      }
       return mapStoreError(context, error);
     }
   });
@@ -200,6 +189,29 @@ export function createRoutineRoutes(
     try {
       await routineStore.setEnabled(context.var.actor.id, id, enabled);
       return context.json({ enabled });
+    } catch (error) {
+      return mapStoreError(context, error);
+    }
+  });
+
+  /*
+   * Escouade (#1861) : où la routine publie désormais, et elle repart. C'est le seul réglage changé
+   * depuis la page : une routine qui visait un groupe s'arrête, et seule la personne sait où elle la veut.
+   */
+  routes.put("/:id/conversation", requireUser, async (context) => {
+    const body = await context.req.json().catch(() => null);
+    const channelId = (body as { channelId?: unknown } | null)?.channelId;
+    if (typeof channelId !== "string" || !channelId.trim())
+      return context.json(
+        { error: "Choose a conversation for it to post in." },
+        400,
+      );
+    try {
+      await routineStore.update(context.var.actor.id, context.req.param("id"), {
+        channelId: channelId.trim(),
+        enabled: true,
+      });
+      return context.json({ enabled: true });
     } catch (error) {
       return mapStoreError(context, error);
     }
@@ -251,7 +263,11 @@ type RoutineDto = {
     name: string | null;
     title: string | null;
     gone: boolean;
+    /** Escouade (#1861) : un groupe. La routine n'y publie pas. */
+    group: boolean;
   };
+  /** Escouade (#1861) : elle attend que la personne choisisse où elle publie. */
+  needsConversation: boolean;
   enabled: boolean;
   nextRunAt: string;
   lastRun: { status: RoutineRunOutcome | null; at: string | null } | null;
@@ -286,7 +302,9 @@ function routineDto(routine: RoutineSummary): RoutineDto {
       name: routine.channelName,
       title: routine.channelTitle,
       gone: routine.channelDeleted,
+      group: routine.channelGroup,
     },
+    needsConversation: routine.needsConversation,
     enabled: routine.enabled,
     nextRunAt: routine.nextRunAt.toISOString(),
     lastRun: routine.lastRun
@@ -306,6 +324,25 @@ function mapStoreError(context: Context, error: unknown): Response {
   // or to somebody else, which is what keeps ownership unprobeable from out here.
   if (error instanceof RoutineNotFoundError) {
     return context.json({ error: error.message }, 404);
+  }
+  // Escouade (#1861) : la phrase du magasin parle au modèle ; celles-ci, à la personne.
+  if (error instanceof RoutineGroupError)
+    return context.json(personError("group.direct_only"), 400);
+  if (error instanceof RoutineWaitingError)
+    return context.json(personError("routine.run_waiting"), 409);
+  // The store lists the shared conversations by id for a model to pick from; a person picks from
+  // the form instead.
+  if (
+    error instanceof RoutineRefusedError &&
+    error.message.startsWith(NO_SHARED_CHANNEL)
+  ) {
+    return context.json(
+      {
+        error:
+          "This Bot isn't in that conversation. Choose another one, or a new conversation.",
+      },
+      400,
+    );
   }
   if (error instanceof RoutineRefusedError) {
     return context.json({ error: error.message }, 400);

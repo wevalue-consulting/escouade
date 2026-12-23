@@ -499,8 +499,7 @@ describe("resolving the channel to post into", () => {
 
   test("with no conversation to go on, asks by each conversation's title and id", async () => {
     const { owner, agentId, channel } = await setUp();
-    const secondAgentId = await createAgent(owner, "Second Bot");
-    const other = await createChannel(owner, [agentId, secondAgentId]);
+    const other = await createChannel(owner, [agentId]);
     await titled(channel.id, "Weekly receipts review");
     await titled(other.id, "Quarter close plan");
 
@@ -1015,8 +1014,7 @@ describe("changing a routine", () => {
 
   test("re-resolves the channel when a new one is named", async () => {
     const { owner, agentId, channel } = await setUp();
-    const secondAgentId = await createAgent(owner, "Second Bot");
-    const other = await createChannel(owner, [agentId, secondAgentId]);
+    const other = await createChannel(owner, [agentId]);
     const routine = await store.create({
       ownerUserId: owner.id,
       agentId,
@@ -1520,6 +1518,8 @@ describe("the runner's read of one firing", () => {
       channelId: channel.id,
       // Read at dispatch so a routine paused after it was queued still does not run.
       enabled: true,
+      // #1861 : lu au même moment. Une routine qui vise un groupe ne tourne pas.
+      groupe: false,
       instruction: "Post the standup summary.",
       // #1764 : le fuseau de la routine, que le tour reçoit. UTC quand personne n'en a dit.
       timezone: "UTC",

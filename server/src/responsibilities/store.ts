@@ -1,7 +1,19 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  or,
+  sql,
+} from "drizzle-orm";
+import { EST_PARTAGEE } from "../channels/apercu";
+import { AVIS_DU_GROUPE, estUnGroupe } from "../channels/hors-du-groupe";
 import { reasonWithoutStatement } from "../db/query-failure";
 import type { Database } from "../db/client";
+import { channelMemberships, channels } from "../db/schema";
 import { routines } from "../db/schema/coworker";
 import {
   responsibilities,
@@ -23,8 +35,10 @@ import {
   parseResponsibilityInput,
   parseResponsibilityPatch,
   type Responsibility,
+  ResponsibilityGroupError,
   ResponsibilityNotFoundError,
   ResponsibilityRefusedError,
+  ResponsibilityRunOpenError,
   type ResponsibilityStore,
   routineRunsGoal,
   whyItRepeats,
@@ -144,6 +158,34 @@ export function createResponsibilityStore(
       .limit(1);
     return trigger ? "event" : null;
   }
+  /**
+   * Escouade (#1861) : une exécution de cet objectif a commencé et n'est pas finie. Elle attend une
+   * réponse, elle tourne, ou elle repart avec la réponse reçue. Celle qui n'a pas commencé ne compte pas.
+   */
+  async function executionOuverte(
+    connection: Connection,
+    id: string,
+  ): Promise<boolean> {
+    const [row] = await connection
+      .select({ id: responsibilityRuns.id })
+      .from(responsibilityRuns)
+      .where(
+        and(
+          eq(responsibilityRuns.responsibilityId, id),
+          or(
+            inArray(responsibilityRuns.status, ["waiting", "running"]),
+            and(
+              eq(responsibilityRuns.status, "queued"),
+              isNotNull(responsibilityRuns.continuation),
+            ),
+          ),
+        ),
+      )
+      .limit(1);
+    return Boolean(row);
+  }
+  /** Escouade (#1861) : cet objectif a été arrêté parce qu'il visait un groupe, pas par la personne. */
+  const ARRETE_POUR_LE_GROUPE = sql<boolean>`exists (select 1 from ${responsibilityRuns} where ${responsibilityRuns.responsibilityId} = ${responsibilities.id} and ${responsibilityRuns.error} = ${AVIS_DU_GROUPE.goal})`;
   const store: ResponsibilityStore = {
     async create(ownerUserId, input) {
       const value = parseResponsibilityInput(input);
@@ -156,6 +198,8 @@ export function createResponsibilityStore(
         throw new ResponsibilityRefusedError(
           "Choose an accessible Bot and conversation you belong to.",
         );
+      if (await estUnGroupe(database, ownerUserId, value.channelId))
+        throw new ResponsibilityGroupError();
       const [row] = await database
         .insert(responsibilities)
         .values({
@@ -168,13 +212,34 @@ export function createResponsibilityStore(
       if (!row) throw new Error("Responsibility creation returned no row.");
       return row;
     },
-    list: (ownerUserId) =>
-      database
-        .select()
+    async list(ownerUserId) {
+      const rows = await database
+        .select({
+          goal: responsibilities,
+          groupe: EST_PARTAGEE,
+          arrete: ARRETE_POUR_LE_GROUPE,
+        })
         .from(responsibilities)
+        // Escouade (#1861) : seulement une conversation dont la personne est encore membre.
+        .leftJoin(
+          channels,
+          and(
+            eq(channels.id, responsibilities.channelId),
+            isNull(channels.deletedAt),
+            sql`exists (select 1 from ${channelMemberships} where ${channelMemberships.channelId} = ${channels.id} and ${channelMemberships.userId} = ${ownerUserId})`,
+          ),
+        )
         .where(eq(responsibilities.ownerUserId, ownerUserId))
         .orderBy(desc(responsibilities.updatedAt))
-        .limit(100),
+        .limit(100);
+      return rows.map(({ goal, groupe, arrete }) => ({
+        ...goal,
+        groupConversation: groupe,
+        needsConversation:
+          groupe &&
+          (goal.status === "active" || (goal.status === "paused" && arrete)),
+      }));
+    },
     get: (ownerUserId, id) => owned(database, ownerUserId, id),
     async update(ownerUserId, id, input) {
       const patch = parseResponsibilityPatch(input);
@@ -183,6 +248,45 @@ export function createResponsibilityStore(
         const [row] = await transaction
           .update(responsibilities)
           .set({ ...patch, updatedAt: new Date() })
+          .where(eq(responsibilities.id, id))
+          .returning();
+        if (!row) throw new ResponsibilityNotFoundError();
+        return row;
+      });
+    },
+    async setConversation(ownerUserId, id, channelId) {
+      const goal = await owned(database, ownerUserId, id);
+      // Lu avant la transaction, comme dans `beginRun` : il prend ses propres connexions.
+      const target = await options.resolveTarget(
+        ownerUserId,
+        goal.agentId,
+        channelId,
+      );
+      if (!target)
+        throw new ResponsibilityRefusedError(
+          "Choose an accessible Bot and conversation you belong to.",
+        );
+      return database.transaction(async (transaction) => {
+        const existing = await owned(transaction, ownerUserId, id, true);
+        if (existing.status === "completed")
+          throw new ResponsibilityRefusedError(
+            "A completed goal can't be resumed. Create a new goal.",
+          );
+        if (await estUnGroupe(transaction, ownerUserId, channelId))
+          throw new ResponsibilityGroupError();
+        if (
+          channelId !== existing.channelId &&
+          (await executionOuverte(transaction, id))
+        )
+          throw new ResponsibilityRunOpenError();
+        const [row] = await transaction
+          .update(responsibilities)
+          .set({
+            channelId,
+            threadId: target.threadId,
+            status: "active",
+            updatedAt: new Date(),
+          })
           .where(eq(responsibilities.id, id))
           .returning();
         if (!row) throw new ResponsibilityNotFoundError();
@@ -200,6 +304,17 @@ export function createResponsibilityStore(
           throw new ResponsibilityRefusedError(
             "A completed goal can't be resumed. Create a new goal.",
           );
+        /*
+         * Escouade (#1861) : il ne repart pas vers un groupe. Une exécution qui n'est pas finie, elle,
+         * finit dans son fil, et ne se reprend que si l'objectif est actif : il repart alors pour elle,
+         * et `beginRun` saute les suivantes.
+         */
+        if (
+          status === "active" &&
+          (await estUnGroupe(transaction, ownerUserId, existing.channelId)) &&
+          !(await executionOuverte(transaction, id))
+        )
+          throw new ResponsibilityGroupError();
         const [row] = await transaction
           .update(responsibilities)
           .set({
@@ -353,7 +468,14 @@ export function createResponsibilityStore(
           .where(
             and(
               eq(responsibilities.ownerUserId, event.ownerUserId),
-              eq(responsibilities.status, "active"),
+              // Escouade (#1861) : arrêté parce qu'il visait un groupe, il dit ce qu'il a manqué.
+              or(
+                eq(responsibilities.status, "active"),
+                and(
+                  eq(responsibilities.status, "paused"),
+                  ARRETE_POUR_LE_GROUPE,
+                ),
+              ),
               ...(event.responsibilityId
                 ? [eq(responsibilities.id, event.responsibilityId)]
                 : []),
@@ -375,6 +497,20 @@ export function createResponsibilityStore(
         const runIds: string[] = [];
         for (const goal of matching) {
           const runId = randomUUID();
+          if (goal.status === "paused") {
+            if (
+              await estUnGroupe(transaction, goal.ownerUserId, goal.channelId)
+            )
+              await transaction.insert(responsibilityRuns).values({
+                id: runId,
+                responsibilityId: goal.id,
+                eventId,
+                status: "skipped",
+                error: AVIS_DU_GROUPE.goal,
+                finishedAt: new Date(),
+              });
+            continue;
+          }
           await transaction
             .insert(responsibilityRuns)
             .values({ id: runId, responsibilityId: goal.id, eventId });
@@ -455,6 +591,33 @@ export function createResponsibilityStore(
           return null;
         }
         if (run.status !== "queued") return null;
+        /*
+         * Escouade (#1861) : il vise un groupe, qui n'affiche pas sa réponse. Aucun tour ne part, et il
+         * est mis en pause jusqu'à ce que la personne choisisse où il publie. Une exécution reprise après
+         * une réponse finit dans son fil ; tant qu'une autre n'est pas finie, il reste actif, sans quoi
+         * elle ne se reprendrait plus.
+         */
+        if (
+          goal.status === "active" &&
+          !ecartee &&
+          !run.continuation &&
+          (await estUnGroupe(transaction, goal.ownerUserId, goal.channelId))
+        ) {
+          await transaction
+            .update(responsibilityRuns)
+            .set({
+              status: "skipped",
+              error: AVIS_DU_GROUPE.goal,
+              finishedAt: new Date(),
+            })
+            .where(eq(responsibilityRuns.id, runId));
+          if (!(await executionOuverte(transaction, goal.id)))
+            await transaction
+              .update(responsibilities)
+              .set({ status: "paused", updatedAt: new Date() })
+              .where(eq(responsibilities.id, goal.id));
+          return null;
+        }
         if (
           goal.status !== "active" ||
           ecartee ||

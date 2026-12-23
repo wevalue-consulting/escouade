@@ -36,7 +36,15 @@ import {
   ne,
   sql,
 } from "drizzle-orm";
-import { apercuLu } from "../channels/apercu";
+import { apercuLu, EST_PARTAGEE } from "../channels/apercu";
+import {
+  AVIS_DU_GROUPE,
+  estUnGroupe,
+  partagentUnGroupe,
+  REFUS_DU_GROUPE,
+  REFUS_SANS_AUTRE_CONVERSATION,
+  refusEtChoix,
+} from "../channels/hors-du-groupe";
 import {
   conversationCalled,
   conversationName,
@@ -49,6 +57,7 @@ import {
   channelMemberships,
   channels,
   channelThreads,
+  groupBotThreads,
   responsibilities,
   routineRuns,
   routineSweeps,
@@ -158,9 +167,31 @@ export type RoutineSummary = {
   channelTitle: string | null;
   /** Whether the owner has no such channel any more: deleted, or they left it. A broken routine is shown, not hidden. */
   channelDeleted: boolean;
+  /** Escouade (#1861) : la conversation est un groupe. Cette routine ne publie pas tant qu'elle la vise. */
+  channelGroup: boolean;
+  /** Escouade (#1861) : elle attend que la personne choisisse où elle publie. Faux si la personne l'avait mise en pause. */
+  needsConversation: boolean;
   /** The most recent firing, or null when it has never fired. */
   lastRun: { status: RoutineRunOutcome | null; finishedAt: Date | null } | null;
 };
+
+/** Escouade (#1861) : la conversation choisie est un groupe, où une routine ne publie jamais. */
+export class RoutineGroupError extends RoutineRefusedError {
+  constructor(phrase = REFUS_DU_GROUPE) {
+    super(phrase);
+    this.name = "RoutineGroupError";
+  }
+}
+
+/** Escouade (#1861) : une exécution attend une réponse. Ailleurs, la suivante redemanderait la même action. */
+export class RoutineWaitingError extends RoutineRefusedError {
+  constructor() {
+    super(
+      "A run of this routine is still waiting for the person's answer, so its conversation can't change yet. Ask them to answer it first.",
+    );
+    this.name = "RoutineWaitingError";
+  }
+}
 
 export type RoutineInput = {
   ownerUserId: string;
@@ -208,6 +239,8 @@ export type RoutineRunContext = {
    * Run now that raced a pause) is closed as skipped instead of run. Paused never runs.
    */
   enabled?: boolean;
+  /** Escouade (#1861) : sa conversation est un groupe, lu au moment du passage. */
+  groupe?: boolean;
   /**
    * Escouade (#1764) : le fuseau de la routine, celui de son heure de lancement. Le tour le reçoit,
    * pour que la date du jour et « 9 h » soient ceux de la personne, pas ceux d'UTC.
@@ -280,6 +313,15 @@ export type RoutineStore = {
     enabled: boolean,
     inscrire?: Inscription<Routine>,
   ): Promise<void>;
+  /**
+   * Escouade (#1861) : met en pause une routine qui vise un groupe. Faux, et rien ne change, si elle vise
+   * une autre conversation que `channelId` : la personne vient d'en choisir une.
+   */
+  pauseForGroup(
+    ownerUserId: string,
+    id: string,
+    channelId: string,
+  ): Promise<boolean>;
   /**
    * Run now (the page's Test): opens a run row for the owner's own enabled routine. Refused for a
    * paused routine and while another run of it is still open, so a double click is one run.
@@ -494,6 +536,9 @@ export function createRoutineStore(database: Database): RoutineStore {
    * the owner and the Bot, so the store saw seven candidates, refused, and the model put a picker in
    * front of them labelled "General Assistant, channel 1" to "channel 5". The run always knew which
    * conversation it was in; the store was simply never told.
+   *
+   * Escouade (#1861) : jamais un groupe, qu'il soit nommé ou que la demande y soit faite. Le refus
+   * propose les conversations de la personne avec ce collègue IA, hors des groupes.
    */
   async function resolveChannel(
     ownerUserId: string,
@@ -510,7 +555,7 @@ export function createRoutineStore(database: Database): RoutineStore {
       // member, and this agent is in it. Any miss is the same refusal, because telling them apart
       // would tell a caller which channel ids exist.
       const rows = await handle
-        .select({ id: channels.id })
+        .select({ id: channels.id, groupe: EST_PARTAGEE })
         .from(channels)
         .innerJoin(
           channelMemberships,
@@ -531,6 +576,8 @@ export function createRoutineStore(database: Database): RoutineStore {
         )
         .limit(1);
       const found = rows[0];
+      if (found?.groupe)
+        throw await refusDuGroupe(ownerUserId, agentId, handle);
       if (found) return found.id;
       /*
        * The ones they do share, by the titles the person reads, so a model that guessed an id has
@@ -542,15 +589,26 @@ export function createRoutineStore(database: Database): RoutineStore {
       throw new RoutineRefusedError(
         `${NO_SHARED_CHANNEL} These are the ones we share: ${listThem(
           shared,
-          here,
+          here?.id ?? null,
         )}. Pass one of these ids as channelId.`,
       );
     }
 
-    if (here) return here;
+    if (here?.groupe) throw await refusDuGroupe(ownerUserId, agentId, handle);
+    if (here) return here.id;
 
     const candidates = await conversationsWith(ownerUserId, agentId, handle);
     const only = candidates[0];
+    /*
+     * Escouade (#1861) : on ne sait pas d'où vient la demande (un collègue IA appelé par un autre a son
+     * propre fil). S'ils sont ensemble dans un groupe, elle a pu y être faite : la seule conversation
+     * qu'ils ont par ailleurs n'est pas prise sans demander, comme avant que les groupes soient écartés.
+     */
+    if (
+      candidates.length < 2 &&
+      (await partagentUnGroupe(handle, ownerUserId, agentId))
+    )
+      throw await refusDuGroupe(ownerUserId, agentId, handle);
     if (!only) throw new RoutineRefusedError(NO_CHANNEL_AT_ALL);
     if (candidates.length > 1) {
       // Listed, because this refusal goes back to the model: a list of titles is a question it can
@@ -558,11 +616,25 @@ export function createRoutineStore(database: Database): RoutineStore {
       throw new RoutineRefusedError(
         `You have more than one conversation with me: ${listThem(
           candidates,
-          here,
+          null,
         )}. Ask which one it should post in, offering each by its title, and pass the id of the one they choose as channelId.`,
       );
     }
     return only.id;
+  }
+
+  /** Escouade (#1861) : le refus d'un groupe, avec les conversations que le collègue IA peut proposer. */
+  async function refusDuGroupe(
+    ownerUserId: string,
+    agentId: string,
+    handle: Database | Transaction,
+  ): Promise<RoutineGroupError> {
+    const directes = await conversationsWith(ownerUserId, agentId, handle);
+    return new RoutineGroupError(
+      directes.length
+        ? refusEtChoix(listThem(directes, null))
+        : REFUS_SANS_AUTRE_CONVERSATION,
+    );
   }
 
   /**
@@ -574,15 +646,18 @@ export function createRoutineStore(database: Database): RoutineStore {
    * a hint and never an authority: a thread that is somebody else's, or a channel the owner has left,
    * finds nothing and the store falls back to asking. A scratch thread (a Bot answering another Bot,
    * the direct chat) maps to no channel at all and finds nothing either.
+   *
+   * Escouade (#1861) : dans un groupe, le tour d'un collègue IA a son fil à lui (`group_bot_threads`). Il
+   * se cherche là ensuite, et ce n'est jamais une conversation directe.
    */
   async function conversationOf(
     ownerUserId: string,
     agentId: string,
     threadId: string,
     handle: Database | Transaction,
-  ): Promise<string | null> {
+  ): Promise<{ id: string; groupe: boolean } | null> {
     const [row] = await handle
-      .select({ id: channels.id })
+      .select({ id: channels.id, groupe: EST_PARTAGEE })
       .from(channelThreads)
       .innerJoin(
         channels,
@@ -612,13 +687,26 @@ export function createRoutineStore(database: Database): RoutineStore {
         ),
       )
       .limit(1);
-    return row?.id ?? null;
+    if (row) return row;
+    const [groupe] = await handle
+      .select({ id: groupBotThreads.channelId })
+      .from(groupBotThreads)
+      .where(
+        and(
+          eq(groupBotThreads.threadId, threadId),
+          eq(groupBotThreads.ownerUserId, ownerUserId),
+          eq(groupBotThreads.agentId, agentId),
+        ),
+      )
+      .limit(1);
+    return groupe ? { id: groupe.id, groupe: true } : null;
   }
 
   /**
    * The conversations this owner and this agent share, in the order the sidebar draws them.
    *
    * One more row than a refusal names, so "and others" is said only when there are others.
+   * Escouade (#1861) : sans les groupes, où une routine ne publie pas.
    */
   async function conversationsWith(
     ownerUserId: string,
@@ -647,7 +735,7 @@ export function createRoutineStore(database: Database): RoutineStore {
           eq(channelAgents.agentId, agentId),
         ),
       )
-      .where(isNull(channels.deletedAt))
+      .where(and(isNull(channels.deletedAt), sql`not ${EST_PARTAGEE}`))
       .orderBy(...ROSTER_ORDER)
       .limit(MAX_NAMED_CHANNELS + 1);
   }
@@ -767,6 +855,24 @@ export function createRoutineStore(database: Database): RoutineStore {
     return row;
   }
 
+  /** Escouade (#1861) : une exécution de cette routine attend la réponse de la personne. */
+  async function attendUneReponse(
+    handle: Transaction,
+    routineId: string,
+  ): Promise<boolean> {
+    const [row] = await handle
+      .select({ id: routineRuns.id })
+      .from(routineRuns)
+      .where(
+        and(
+          eq(routineRuns.routineId, routineId),
+          eq(routineRuns.status, "waiting"),
+        ),
+      )
+      .limit(1);
+    return Boolean(row);
+  }
+
   async function update(
     ownerUserId: string,
     id: string,
@@ -802,6 +908,17 @@ export function createRoutineStore(database: Database): RoutineStore {
           { channelId: patch.channelId },
           transaction,
         );
+        // Escouade (#1861) : une exécution qui attend finit là où elle a commencé.
+        if (
+          values.channelId !== existing.channelId &&
+          (await attendUneReponse(transaction, id))
+        )
+          throw new RoutineWaitingError();
+      } else if (
+        patch.enabled &&
+        (await estUnGroupe(transaction, ownerUserId, existing.channelId))
+      ) {
+        throw await refusDuGroupe(ownerUserId, existing.agentId, transaction);
       }
       if (patch.enabled !== undefined) values.enabled = patch.enabled;
 
@@ -946,6 +1063,8 @@ export function createRoutineStore(database: Database): RoutineStore {
           // somewhere else) from "soft-deleted": both mean the target is unusable, and neither is
           // allowed to hide the routine, which is why `channel_id` is not a foreign key.
           channelExists: channels.id,
+          channelGroup: EST_PARTAGEE,
+          arretee: sql<boolean>`exists (select 1 from ${routineRuns} where ${routineRuns.routineId} = ${routines.id} and ${routineRuns.error} = ${AVIS_DU_GROUPE.routine})`,
         })
         .from(routines)
         // Escouade (#1859) : la conversation d'une personne qui n'en est plus membre ne se lit plus
@@ -1000,29 +1119,38 @@ export function createRoutineStore(database: Database): RoutineStore {
           channelLastMessage,
           channelDeletedAt,
           channelExists,
-        }) => ({
-          id: routine.id,
-          agentId: routine.agentId,
-          instruction: routine.instruction,
-          title: routine.title,
-          schedule: describeCron(routine.cron),
-          scheduleFr: describeCron(routine.cron, "fr"),
-          timezone: routine.timezone,
-          enabled: routine.enabled,
-          nextRunAt: routine.nextRunAt,
-          channelId: routine.channelId,
-          channelName,
-          channelTitle:
-            channelExists === null
-              ? null
-              : conversationTitle({
-                  summary: channelSummary,
-                  opening: channelOpening,
-                  lastMessage: channelLastMessage,
-                }),
-          channelDeleted: channelExists === null || channelDeletedAt !== null,
-          lastRun: lastRuns.get(routine.id) ?? null,
-        }),
+          channelGroup: groupe,
+          arretee,
+        }) => {
+          const channelDeleted =
+            channelExists === null || channelDeletedAt !== null;
+          const channelGroup = groupe && !channelDeleted;
+          return {
+            id: routine.id,
+            agentId: routine.agentId,
+            instruction: routine.instruction,
+            title: routine.title,
+            schedule: describeCron(routine.cron),
+            scheduleFr: describeCron(routine.cron, "fr"),
+            timezone: routine.timezone,
+            enabled: routine.enabled,
+            nextRunAt: routine.nextRunAt,
+            channelId: routine.channelId,
+            channelName,
+            channelTitle:
+              channelExists === null
+                ? null
+                : conversationTitle({
+                    summary: channelSummary,
+                    opening: channelOpening,
+                    lastMessage: channelLastMessage,
+                  }),
+            channelDeleted,
+            channelGroup,
+            needsConversation: channelGroup && (routine.enabled || arretee),
+            lastRun: lastRuns.get(routine.id) ?? null,
+          };
+        },
       );
     },
 
@@ -1092,6 +1220,22 @@ export function createRoutineStore(database: Database): RoutineStore {
       // One field through the same path, so enabling re-checks the cap and recomputes the next run
       // rather than having a second, quieter version of those rules.
       await update(ownerUserId, id, { enabled }, inscrire);
+    },
+
+    async pauseForGroup(ownerUserId, id, channelId) {
+      const paused = await database
+        .update(routines)
+        .set({ enabled: false, updatedAt: new Date() })
+        .where(
+          and(
+            eq(routines.id, id),
+            eq(routines.ownerUserId, ownerUserId),
+            eq(routines.channelId, channelId),
+            eq(routines.enabled, true),
+          ),
+        )
+        .returning({ id: routines.id });
+      return paused.length > 0;
     },
 
     /* =========================================================================================
@@ -1205,9 +1349,12 @@ export function createRoutineStore(database: Database): RoutineStore {
           instruction: routines.instruction,
           enabled: routines.enabled,
           timezone: routines.timezone,
+          groupe: EST_PARTAGEE,
         })
         .from(routineRuns)
         .innerJoin(routines, eq(routines.id, routineRuns.routineId))
+        // Une conversation disparue ne compte personne : elle n'est pas un groupe, et le lanceur la relit.
+        .leftJoin(channels, eq(channels.id, routines.channelId))
         .where(eq(routineRuns.id, runId))
         .limit(1);
       return row ?? null;

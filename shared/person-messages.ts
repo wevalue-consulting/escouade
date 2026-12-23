@@ -250,6 +250,28 @@ const CATALOGUE = {
     fr: () => "Ce groupe est en lecture seule.",
     en: () => "This group is read-only.",
   } satisfies Entry<Record<never, never>>,
+  // Escouade (#1861) : le choix de la conversation d'une tâche programmée ou d'un objectif.
+  "group.direct_only": {
+    params: {},
+    fr: () =>
+      "Une tâche programmée ou un objectif ne publie pas dans un groupe. Choisissez une conversation à vous seul avec ce collègue IA, ou une nouvelle.",
+    en: () =>
+      "A routine or a goal doesn't post into a group. Choose a conversation with only you and this Bot, or a new one.",
+  } satisfies Entry<Record<never, never>>,
+  "routine.run_waiting": {
+    params: {},
+    fr: () =>
+      "Une exécution de cette tâche attend encore votre réponse. Répondez-lui d'abord, puis choisissez où la tâche publie.",
+    en: () =>
+      "A run of this routine is still waiting for your answer. Answer it first, then choose where the routine posts.",
+  } satisfies Entry<Record<never, never>>,
+  "goal.run_open": {
+    params: {},
+    fr: () =>
+      "Une exécution de cet objectif n'est pas finie. Si elle vous attend, répondez-lui d'abord, puis choisissez où l'objectif publie.",
+    en: () =>
+      "A run of this goal hasn't finished. If it is waiting for you, answer it first, then choose where the goal posts.",
+  } satisfies Entry<Record<never, never>>,
   "group.outside_service": {
     params: { email: "string", service: "string" },
     fr: ({ email, service }) =>

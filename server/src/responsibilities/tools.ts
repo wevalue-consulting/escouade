@@ -11,6 +11,10 @@ import {
   whyItRepeats,
 } from "./types";
 
+/** Escouade (#1861) : ce que le collègue IA dit d'un objectif qui vise un groupe. */
+const CONVERSATION_DE_GROUPE =
+  "This goal posts into a group conversation, so it doesn't run. Only the person can change that: they open it on the Bot's Goals page and choose where it posts.";
+
 /**
  * A goal's own tools, for the run that works on it. Identities come from the signed run, never model
  * arguments.
@@ -101,9 +105,14 @@ export function responsibilityTools(options: {
       "List this person's goals for this Bot, with their progress.",
       z.object({}).strict(),
       async () =>
-        (await store.list(ownerUserId)).filter(
-          (goal) => goal.agentId === agentId,
-        ),
+        (await store.list(ownerUserId))
+          .filter((goal) => goal.agentId === agentId)
+          // Escouade (#1861) : dit en mots pour le modèle, qui ne peut pas le régler lui-même.
+          .map(({ groupConversation, needsConversation: _, ...goal }) =>
+            groupConversation
+              ? { ...goal, note: CONVERSATION_DE_GROUPE }
+              : goal,
+          ),
     ),
     tool(
       "update_goal",

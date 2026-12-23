@@ -1062,6 +1062,11 @@ type RoutineLike = {
     enabled: boolean,
     inscrire?: Inscription<{ id: string }>,
   ): Promise<void>;
+  pauseForGroup?(
+    ownerUserId: string,
+    id: string,
+    channelId: string,
+  ): Promise<boolean>;
 };
 
 /**
@@ -1181,6 +1186,25 @@ export function auditRoutineStore<T extends RoutineLike>(
     await setEnabled(ownerUserId, id, false);
     await stop(event);
   }) as T["setEnabled"];
+  // Escouade (#1861) : la pause d'une routine qui vise un groupe, un geste d'arrêt elle aussi.
+  const pauseForGroup = store.pauseForGroup?.bind(store);
+  if (pauseForGroup)
+    store.pauseForGroup = (async (
+      ownerUserId: string,
+      id: string,
+      channelId: string,
+    ) => {
+      const paused = await pauseForGroup(ownerUserId, id, channelId);
+      if (paused)
+        await stop({
+          eventType: "routine.enabled_changed",
+          targetType: "routine",
+          targetId: id,
+          actorUserId: ownerUserId,
+          payload: { enabled: false, cause: "group" },
+        });
+      return paused;
+    }) as T["pauseForGroup"];
   return store;
 }
 
