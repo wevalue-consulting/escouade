@@ -32,6 +32,7 @@ import {
 import type { StoredControl } from "../../agent-computer/src/control-store";
 import { createActorAgentResolver } from "../src/agents/agent-resolver";
 import { followUpInitiator } from "../src/agents/follow-up-initiator";
+import { withApprovalContext } from "../src/approvals/types";
 import { createAgentProfileStore } from "../src/agents/profile-store";
 import type { AgentActor } from "../src/agents/profile-types";
 import { serverTurnAdmission } from "../src/agents/turn-admission";
@@ -92,7 +93,7 @@ import {
   workItems,
 } from "../src/db/schema";
 import { groupBotThreads, groupMessages } from "../src/db/schema/group";
-import { localThreads } from "../src/db/schema/threads";
+import { localThreadRuns, localThreads } from "../src/db/schema/threads";
 import { deliveryTurn } from "../src/delivery/turn";
 import { createPrivateShareCheck } from "../src/proactive/private-share";
 import { createResponsibilityStore } from "../src/responsibilities/store";
@@ -1680,6 +1681,91 @@ describe("une tâche confiée, ou une conversation à deux (#1871)", () => {
     expect((await file(HELP_RESUME_KIND, second))?.lastError).toBeNull();
   }, 30_000);
 
+  test("deux actions demandées d'un coup, arrêtées par la même main : le tour reprend, une seule fois", async () => {
+    const s = await seed();
+    await s.moi.demander();
+    await s.moi.prendre();
+    const [liste] = appeler("computer_list_files").toolCalls ?? [];
+    if (!liste) throw new Error("Aucun appel.");
+    await lancer(s, "une tâche confiée", { toolCalls: [liste, liste] });
+    await s.moi.rendre();
+    await passer();
+    await passer();
+    expect(requetes).toHaveLength(2);
+    expect(await dits(s)).toEqual(["Réponse 2"]);
+  }, 30_000);
+
+  test("deux conversations arrêtées par la même main reprennent toutes les deux", async () => {
+    const s = await seed();
+    const autre = { ...s, own: await channelStore.create(s.owner, [s.botId]) };
+    await s.moi.demander();
+    await s.moi.prendre();
+    const liste = appeler("computer_list_files");
+    await lancer(s, "une tâche confiée", liste);
+    await lancer(autre, "une tâche confiée", liste);
+    await s.moi.rendre();
+    await passer();
+    await passer();
+    expect(requetes).toHaveLength(4);
+    expect(await dits(s)).toHaveLength(1);
+    expect(await dits(autre)).toHaveLength(1);
+  }, 30_000);
+
+  test("la main rendue, puis une autre demande dans la même conversation : le premier tour reprend quand même", async () => {
+    const s = await seed();
+    await lancer(s, "une tâche confiée");
+    await s.moi.aider();
+    const seconde = await lancer(s, "un message de Slack");
+    await passer();
+    expect(requetes).toHaveLength(3);
+    expect(await dits(s)).toEqual(["Réponse 3"]);
+    expect((await file(HELP_WATCH_KIND, seconde))?.finishedAt).toBeNull();
+  }, 30_000);
+
+  test("le tour arrêté ne se relit plus : aucun tour, et l'application propose de reprendre", async () => {
+    const s = await seed();
+    const id = await lancer(s, "une tâche confiée");
+    await database
+      .update(localThreadRuns)
+      .set({
+        events: sql`replace(${localThreadRuns.events}::text, ${id}, ${randomUUID()})::jsonb`,
+      })
+      .where(eq(localThreadRuns.threadId, s.own.threadId));
+    await s.moi.aider();
+    await serveur("a", {
+      busyRetry: { firstMs: 0, maxMs: 0, tries: 0 },
+    }).passer();
+    expect(requetes).toHaveLength(1);
+    expect(await s.moi.proposeLaReprise()).toBe(true);
+  }, 30_000);
+
+  test("le fil d'une autre personne ne fait pas une conversation à deux", async () => {
+    const s = await seed();
+    const autre = await seed();
+    await withApprovalContext(
+      {
+        threadId: autre.own.threadId,
+        runId: randomUUID(),
+        toolCallId: randomUUID(),
+        toolName: "computer_request_help",
+        args: {},
+        messages: [],
+        state: {},
+        context: [],
+        forwardedProps: {},
+        initiator: PERSON_INITIATOR,
+      },
+      () =>
+        veiller({
+          ownerUserId: s.owner.id,
+          botId: s.botId,
+          requestId: randomUUID(),
+          demande: "aide",
+        }),
+    );
+    expect((await derniereVeille(s)).payload).not.toHaveProperty("runId");
+  }, 30_000);
+
   test("une tâche programmée arrêtée ensuite par la même main ne prend pas la place du tour de la conversation", async () => {
     const s = await seed();
     await s.moi.demander();
@@ -1888,6 +1974,8 @@ describe("un groupe", () => {
       text: "Réponse 2",
     });
     expect((await conversation(channelId))?.lastMessage).toBe("Réponse 2");
+    // Elle appartient au groupe : rien ne part dans la messagerie de la personne.
+    expect(avis).toEqual([]);
   }, 30_000);
 
   test("à plusieurs, la réponse attend l'accord de partage", async () => {

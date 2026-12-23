@@ -608,7 +608,7 @@ export function createRepriseTick(
     await finirLePassage(demande.id, "succeeded");
     await finir(item);
     await annoncer(reprise, messageId, replyText);
-    if (demande.prevenir && reprise.lieu && replyText)
+    if (demande.prevenir && reprise.lieu)
       await deps.notify(
         {
           ownerUserId: demande.ownerUserId,

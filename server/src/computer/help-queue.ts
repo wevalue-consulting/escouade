@@ -15,22 +15,13 @@
  * est le tour arrêté lui-même, tel que la conversation le garde (`local_thread_runs`), et disparaît avec
  * elle. La ligne de file le nomme alors (`runId`).
  */
-import {
-  and,
-  eq,
-  inArray,
-  isNotNull,
-  notExists,
-  or,
-  type SQL,
-  sql,
-} from "drizzle-orm";
+import { and, eq, inArray, isNotNull, or, type SQL, sql } from "drizzle-orm";
 import { FOLLOW_UP_INITIATOR_PREFIX } from "../agents/follow-up-initiator";
 import { currentApprovalContext } from "../approvals/types";
 import type { AuditInitiator } from "../audit";
 import type { Database } from "../db/client";
 import { channelThreads, routineRuns, workItems } from "../db/schema";
-import { groupBotThreads, groupMessages } from "../db/schema/group";
+import { groupMessages } from "../db/schema/group";
 import { responsibilityRuns } from "../db/schema/responsibilities";
 import { localThreadRuns } from "../db/schema/threads";
 
@@ -81,8 +72,8 @@ export const demandeAttendue = (): SQL<boolean> => sql<boolean>`(
 /**
  * Escouade (#1871) : la conversation est seule à attendre ce tour. Lancé par la personne (une tâche
  * confiée, un message, la suite d'une validation) ou par un rappel, il n'a pas de ligne à lui. Une tâche
- * programmée et un objectif ont la leur, parfois écrite un instant plus tard. Le fil d'un groupe ou d'un
- * sous-agent n'est pas une conversation à deux.
+ * programmée et un objectif ont la leur, parfois écrite un instant plus tard. Le fil où un collègue IA
+ * travaille pour un groupe, ou celui d'un sous-agent, n'est pas dans `channel_threads`.
  */
 async function tenuParLaConversation(
   database: Database,
@@ -105,12 +96,6 @@ async function tenuParLaConversation(
       and(
         eq(channelThreads.userId, ownerUserId),
         eq(channelThreads.threadId, threadId),
-        notExists(
-          database
-            .select({ threadId: groupBotThreads.threadId })
-            .from(groupBotThreads)
-            .where(eq(groupBotThreads.threadId, threadId)),
-        ),
       ),
     )
     .limit(1);
