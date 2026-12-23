@@ -1,3 +1,4 @@
+import type { HandoffRequest } from "@openbot/shared/computer-control";
 import {
   type HeadlessTool,
   HeadlessToolSuspension,
@@ -17,8 +18,8 @@ import {
   signInToolResult,
 } from "../passwords/service";
 import type { SignInRequestRecord } from "../passwords/types";
+import type { DemandeOuverte, Veiller } from "./help-queue";
 import { computerToolsRefusedOutright } from "./policy-withheld";
-import type { ControlState } from "./schema";
 
 /** What the headless sign-in tool needs from the passwords module. See passwords/service.ts. */
 export type HeadlessSignInRequester = {
@@ -55,6 +56,11 @@ export function createHeadlessComputerTools(options: {
   seat: ComputerSeat;
   actor: ActionActor;
   auditStore?: AuditStore;
+  /**
+   * Escouade (#1868) : met en veille la demande qui arrête le tour, pour qu'il reprenne quand elle est
+   * réglée. Absent, l'attente ne finit pas.
+   */
+  veiller?: Veiller;
   /** The private sign-in request. Absent leaves the Bot with help and secret requests only. */
   signIn?: HeadlessSignInRequester;
 }): HeadlessTool[] {
@@ -99,11 +105,16 @@ export function createHeadlessComputerTools(options: {
             };
           }
           if (error instanceof HumanHasControlError) {
-            throw new HeadlessToolSuspension(error.message, {
+            /*
+             * Escouade (#1868) : la main est déjà rendue, et l'enregistrement que la personne faisait
+             * se termine à peine. Rien à attendre d'elle : l'appel est à refaire dans un instant.
+             */
+            if (error.handoff?.status === "completed")
+              return { ok: false, notPerformed: true, reason: error.message };
+            return suspendre(error.message, {
               kind: "computer_handoff",
-              botId,
               ...(error.requestId ? { requestId: error.requestId } : {}),
-              ...(error.handoff ? { handoff: error.handoff } : {}),
+              ...(error.handoff ? { handoff: sansPage(error.handoff) } : {}),
             });
           }
           throw error;
@@ -111,18 +122,29 @@ export function createHeadlessComputerTools(options: {
       },
     };
   }
-  function waiting(
-    state: ControlState,
+  /** Escouade (#1868) : le tour s'arrête, et sa demande est mise en veille avant. */
+  async function suspendre(
     reason: string,
-    kind = "computer_handoff",
-  ): never {
+    waiting: { kind: string; requestId?: string; [key: string]: unknown },
+    demande: DemandeOuverte["demande"] = "aide",
+  ): Promise<never> {
+    const computerWaitId =
+      waiting.requestId &&
+      (await options.veiller?.({
+        ownerUserId: actor.userId ?? actor.id,
+        botId,
+        requestId: waiting.requestId,
+        demande,
+      }));
     throw new HeadlessToolSuspension(reason, {
-      kind,
+      ...waiting,
       botId,
-      ...(state.request
-        ? { requestId: state.request.id, handoff: state.request }
-        : {}),
+      ...(computerWaitId ? { computerWaitId } : {}),
     });
+  }
+  /** L'adresse de la page peut porter un code à usage unique : elle reste chez l'ordinateur. */
+  function sansPage({ url: _url, ...handoff }: HandoffRequest) {
+    return handoff;
   }
   const tools = [
     tool(
@@ -132,9 +154,8 @@ export function createHeadlessComputerTools(options: {
       async ({ url }, { toolCallId }) => {
         const result = await gateway.navigate(seat, actor, url, toolCallId);
         if (result.challenge)
-          throw new HeadlessToolSuspension(result.challenge.reason, {
+          return suspendre(result.challenge.reason, {
             kind: "computer_handoff",
-            botId,
             requestId: result.challenge.requestId,
             source: result.challenge.kind,
           });
@@ -171,9 +192,8 @@ export function createHeadlessComputerTools(options: {
         const result = await gateway.click(seat, actor, input, signal);
         // A followed link is a navigation, so a page that wants a person stops here as one does.
         if (result.challenge)
-          throw new HeadlessToolSuspension(result.challenge.reason, {
+          return suspendre(result.challenge.reason, {
             kind: "computer_handoff",
-            botId,
             requestId: result.challenge.requestId,
             source: result.challenge.kind,
           });
@@ -264,22 +284,40 @@ export function createHeadlessComputerTools(options: {
       "computer_request_help",
       "Create a durable request for the person to take the browser and sign in or clear a challenge. This unattended turn pauses until a person helps; never ask them to send you a password.",
       z.strictObject({ reason: text }),
-      async ({ reason }, { toolCallId }) =>
-        waiting(
-          await gateway.requestHelp(seat, actor, reason, toolCallId),
+      async ({ reason }, { toolCallId }) => {
+        const { request } = await gateway.requestHelp(
+          seat,
+          actor,
           reason,
-        ),
+          toolCallId,
+        );
+        return suspendre(reason, {
+          kind: "computer_handoff",
+          ...(request
+            ? { requestId: request.id, handoff: sansPage(request) }
+            : {}),
+        });
+      },
     ),
     tool(
       "computer_request_secret",
       "Ask the person to enter one secret directly into the focused field. Click the field first. You must never receive the secret; this unattended turn pauses for the person.",
       z.strictObject({ label: text, ref, snapshotId }),
-      async (input) =>
-        waiting(
-          await gateway.requestSecret(seat, actor, input),
+      async (input) => {
+        const { secretRequest } = await gateway.requestSecret(
+          seat,
+          actor,
+          input,
+        );
+        return suspendre(
           `The person must enter ${input.label} directly into the page.`,
-          "computer_secret",
-        ),
+          {
+            kind: "computer_secret",
+            ...(secretRequest ? { requestId: secretRequest.id } : {}),
+          },
+          "secret",
+        );
+      },
     ),
   ];
   if (signIn)

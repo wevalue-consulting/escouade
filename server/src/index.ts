@@ -194,6 +194,9 @@ import { createComponentStore } from "./components/store";
 import { computerNavigationOptions } from "./computer/bot-navigation";
 import { createComputerGateway } from "./computer/gateway";
 import { createHeadlessComputerTools } from "./computer/headless-tools";
+import { createVeiller } from "./computer/help-queue";
+import { createHelpResumeTick, purgeSettledHelp } from "./computer/help-resume";
+import { createHelpWatchTick } from "./computer/help-watch";
 import { createPageFrameStore } from "./computer/page-frames";
 import { startPolicyListener } from "./computer/policy-listener";
 import {
@@ -416,6 +419,7 @@ import { createVoiceSummarizer } from "./voice/summary";
 import { readAuditEvent, readWhatIfVocabulary } from "./what-if";
 import { repeatAfterEach, repeatHousekeeping } from "./work/loop";
 import { createWorkQueue, type WorkOfferedListener } from "./work/queue";
+import type { DependancesDeReprise } from "./work/reprise-d-une-attente";
 
 const config = loadServerConfig();
 const servicesEnabled = Boolean(config.services?.length);
@@ -1048,6 +1052,8 @@ const filsEnregistres: ThreadPlatform =
 // encore sans réponse (`createServerApprovalService`) lit le fil tel qu'il est enregistré.
 const etatDesAppels = createEtatDesAppels(database, gristOrganizationsOf);
 const threadPlatform = filsAvecEtat(filsEnregistres, etatDesAppels);
+// Escouade (#1868) : un tour arrêté sur son ordinateur reprend quand la personne a répondu.
+const veillerSurLAide = createVeiller(database);
 const approvalComputerTools = async (
   ownerUserId: string,
   agentId: string,
@@ -1064,6 +1070,7 @@ const approvalComputerTools = async (
         seat: await computerGateway.seatFor(agentId, actor.id),
         actor: { id: actor.id, userId: actor.id, initiator },
         auditStore: bootAuditStore,
+        veiller: veillerSurLAide,
         ...(signInService ? { signIn: signInService } : {}),
       })
     : [];
@@ -2425,6 +2432,7 @@ const routineRunner = createRoutineRunner({
         seat: await computerGateway.seatFor(agentId, actor.id),
         actor: { id: actor.id, userId: actor.id, initiator },
         auditStore: bootAuditStore,
+        veiller: veillerSurLAide,
         ...(signInService ? { signIn: signInService } : {}),
       });
     },
@@ -2635,6 +2643,7 @@ const responsibilityEngine = createServerResponsibilityEngine({
   agentProfileStore,
   bootAuditStore,
   signInService,
+  veiller: veillerSurLAide,
   channelStore,
   // Assigned further down, once delivery is wired.
   notify: (scope, input) => deliveryNotifications(scope, input),
@@ -2798,6 +2807,7 @@ const groupConversations = createGroupConversations({
         seat: await computerGateway.seatFor(agentId, actor.id),
         actor: { id: actor.id, userId: actor.id, initiator },
         auditStore: bootAuditStore,
+        veiller: veillerSurLAide,
         ...(signInService ? { signIn: signInService } : {}),
       });
     },
@@ -3092,6 +3102,7 @@ const wakeUpRunner = createWakeUpRunner({
         seat: await computerGateway.seatFor(agentId, actor.id),
         actor: { id: actor.id, userId: actor.id, initiator },
         auditStore: bootAuditStore,
+        veiller: veillerSurLAide,
         ...(signInService ? { signIn: signInService } : {}),
       });
     },
@@ -3196,30 +3207,59 @@ const personResponseSweep = repeatAfterEach(
  * Escouade (#1856) : les tours qui attendaient une connexion à un site. Les mêmes voies que les
  * validations : une reprise lente n'arrête que la sienne.
  */
+const reprises: Omit<DependancesDeReprise, "owner"> = {
+  queue: approvalQueue,
+  database,
+  runTurn: approvalContinuationRunner,
+  responsibilityStore,
+  groupConversations,
+  sourceForCoordinationRun,
+  channelStore,
+  actorFor,
+  recordLine: (line) => durableRunner.recordDeadlineLine(line),
+  // Assigned further down, once delivery is wired.
+  notify: (scope, input) => deliveryNotifications(scope, input),
+  auditStore: bootAuditStore,
+  ecart: ecartDeLaPersonne,
+};
 const signInResumeSweep = repeatApprovalResumes(
   createSignInResumeTick({
-    queue: approvalQueue,
+    ...reprises,
     owner: workOwner("sign-in-resume"),
-    database,
     requests: passwordStore,
-    runTurn: approvalContinuationRunner,
-    responsibilityStore,
-    groupConversations,
-    sourceForCoordinationRun,
-    channelStore,
-    actorFor,
-    recordLine: (line) => durableRunner.recordDeadlineLine(line),
-    // Assigned further down, once delivery is wired.
-    notify: (scope, input) => deliveryNotifications(scope, input),
-    auditStore: bootAuditStore,
-    ecart: ecartDeLaPersonne,
   }),
 );
+/*
+ * Escouade (#1868) : les tours arrêtés sur leur ordinateur (aide, main déjà prise, secret). Une veille
+ * lit ce que devient la demande, et les voies des validations font la reprise.
+ */
+const helpResumeSweep = repeatApprovalResumes(
+  createHelpResumeTick({
+    ...reprises,
+    owner: workOwner("computer-help-resume"),
+  }),
+);
+const helpWatchSweep = computerGateway
+  ? repeatAfterEach(
+      createHelpWatchTick({
+        queue: approvalQueue,
+        owner: workOwner("computer-help-watch"),
+        database,
+        gateway: computerGateway,
+      }),
+      2_000,
+    )
+  : undefined;
 const signInResumeReaper = repeatHousekeeping(async () => {
   try {
     const purged = await purgeSettledSignInResumes(approvalQueue);
     if (purged > 0)
       console.info(JSON.stringify({ type: "sign-in-resumes-purged", purged }));
+    const aides = await purgeSettledHelp(approvalQueue);
+    if (aides > 0)
+      console.info(
+        JSON.stringify({ type: "computer-help-purged", purged: aides }),
+      );
   } catch (error) {
     console.warn(
       JSON.stringify({
@@ -3826,6 +3866,8 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     unfinishedRevocationSweep.stop();
     signInExpirySweep.stop();
     signInResumeSweep.stop();
+    helpResumeSweep.stop();
+    helpWatchSweep?.stop();
     signInResumeReaper.stop();
     for (const sweep of deliverySweeps) sweep.stop();
     void Promise.allSettled([

@@ -454,7 +454,7 @@ export function createGroupStore(
         .where(
           and(
             eq(groupMessages.status, "waiting"),
-            sql`${id} in (${groupMessages.details}->>'approvalId', ${groupMessages.details}->>'signInRequestId')`,
+            sql`${id} in (${groupMessages.details}->>'approvalId', ${groupMessages.details}->>'signInRequestId', ${groupMessages.details}->>'computerWaitId')`,
           ),
         )
         .limit(1);
