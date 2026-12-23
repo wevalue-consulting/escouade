@@ -1038,9 +1038,18 @@ describe("la demande se termine sans que le travail continue", () => {
     {
       cause: "le champ n'est plus dans la page",
       pas: DEMANDE_DE_SECRET,
-      finir: ({ botId }: Tour) => posteDe(botId).control.secretClosed(),
+      finir: ({ botId }: Tour) =>
+        posteDe(botId).control.secretFailed("field-gone"),
       status: "failed",
       texte: SANS_REPRISE.secret.interrompue,
+    },
+    {
+      cause: "le champ ne prend pas la valeur (#1872)",
+      pas: DEMANDE_DE_SECRET,
+      finir: ({ botId }: Tour) =>
+        posteDe(botId).control.secretFailed("field-refused"),
+      status: "failed",
+      texte: SANS_REPRISE.secret.nonSaisie,
     },
     {
       cause: "un autre secret est demandé à la place",

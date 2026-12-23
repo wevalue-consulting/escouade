@@ -2,8 +2,8 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { reservePort } from "../../tests/support/reserved-port";
 import type { ComputerControlState } from "../../shared/computer-control";
+import { reservePort } from "../../tests/support/reserved-port";
 
 // A real HTTP dispatcher and shell lease, without launching Chromium. Opt in like live-screen tests
 // because agent-computer's own Playwright dependency is not installed by the root unit-test lane.
@@ -220,7 +220,7 @@ describe.skipIf(!asked)(
         await demander("e999");
         const perdu = await post("/human/secret", { text: "x", by: "alice" });
         expect(perdu.ok).toBe(false);
-        expect((await control()).secretRequest?.status).toBe("closed");
+        expect((await control()).secretRequest?.status).toBe("failed");
       } finally {
         await site.stop(true);
       }

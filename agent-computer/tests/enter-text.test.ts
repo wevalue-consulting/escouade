@@ -1,7 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Browser, Page } from "playwright";
+import type { ComputerControlState } from "../../shared/computer-control";
+import { fermerEnfant } from "../../tests/support/fermer-enfant";
+import { reservePort } from "../../tests/support/reserved-port";
 import { parseAriaSnapshot } from "../src/aria-snapshot";
 import { enterText, FieldValueError } from "../src/enter-text";
+import { SECRET_NOT_ENTERED } from "../src/secret-entry";
 
 /**
  * Typing into a form the way a Bot does: an AI snapshot, then the field by its `aria-ref`.
@@ -134,4 +141,137 @@ describe.skipIf(!asked)("entering text in a form", () => {
     );
     await tab.close();
   });
+});
+
+/**
+ * Escouade (#1872) : un secret qu'une personne donne, et que la page ne prend pas, à travers le vrai
+ * processus de l'ordinateur. Une valeur témoin ne se retrouve ni dans sa réponse, ni dans ce qu'il écrit,
+ * ni dans ce que le collègue IA lit ensuite.
+ */
+describe.skipIf(!asked)("un secret que la page ne prend pas", () => {
+  const TOKEN = "enter-text-secret-token";
+  const CHAMPS: Record<string, string> = {
+    texte: "<input>",
+    lecture: "<input readonly>",
+    nombre: "<input type=number>",
+    desactive: "<input onfocus='this.disabled = true'>",
+    disparait: "<input onfocus='this.remove()'>",
+  };
+  let root = "";
+  let base = "";
+  let ecrit = "";
+  let child: ReturnType<typeof Bun.spawn> | undefined;
+  let site: ReturnType<typeof Bun.serve> | undefined;
+
+  beforeAll(async () => {
+    root = await mkdtemp(join(tmpdir(), "enter-text-secret-"));
+    const port = await reservePort();
+    base = `http://127.0.0.1:${port}`;
+    const ordinateur = Bun.spawn([process.execPath, "src/index.ts"], {
+      cwd: join(import.meta.dir, ".."),
+      env: {
+        ...process.env,
+        COMPUTER_TOKEN: TOKEN,
+        COMPUTER_BROWSER_BACKEND: "managed",
+        COMPUTER_BROWSER_MODE: "headless",
+        PORT: String(port),
+        PROFILES_DIR: join(root, "profiles"),
+        WORKSPACE_DIR: join(root, "workspace"),
+        EGRESS_POLICY_REQUIRED: "0",
+        ACTION_TIMEOUT_MS: "1000",
+      },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    child = ordinateur;
+    for (const flux of [ordinateur.stdout, ordinateur.stderr])
+      void (async () => {
+        const lecteur = new TextDecoder();
+        for await (const bout of flux) ecrit += lecteur.decode(bout);
+      })();
+    site = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: (request) =>
+        new Response(
+          `<!doctype html><title>Code</title><label>Code ${CHAMPS[new URL(request.url).pathname.slice(1)]}</label>`,
+          { headers: { "content-type": "text/html" } },
+        ),
+    });
+    const fin = Date.now() + 20_000;
+    while (
+      !(await fetch(`${base}/health`).then(
+        (r) => r.ok,
+        () => false,
+      ))
+    ) {
+      if (Date.now() > fin) throw new Error("L'ordinateur ne démarre pas.");
+      await Bun.sleep(20);
+    }
+  }, 30_000);
+  afterAll(async () => {
+    if (child) await fermerEnfant(child, "l'ordinateur");
+    await site?.stop(true);
+    if (root) await rm(root, { recursive: true, force: true });
+  }, 30_000);
+
+  test.each([
+    ["texte", undefined],
+    ["lecture", "field-refused"],
+    ["nombre", "field-refused"],
+    ["desactive", "field-refused"],
+    ["disparait", "field-gone"],
+  ] as const)(
+    "champ %s",
+    async (cas, raison) => {
+      // Un collègue IA par champ : chacun a sa page.
+      const entetes = {
+        "x-openbot-computer-token": TOKEN,
+        "x-openbot-bot-id": `secret-${cas}`,
+        "content-type": "application/json",
+      };
+      const appeler = (chemin: string, corps?: unknown) =>
+        fetch(`${base}${chemin}`, {
+          headers: entetes,
+          ...(corps ? { method: "POST", body: JSON.stringify(corps) } : {}),
+        });
+      const temoin = `Temoin-${crypto.randomUUID()}`;
+      expect(
+        (await appeler("/navigate", { url: `${site?.url}${cas}` })).status,
+      ).toBe(200);
+      const vue: {
+        snapshotId: number;
+        elements: { ref: string; name?: string }[];
+      } = await (await appeler("/snapshot", {})).json();
+      const ref = vue.elements.find(({ name }) => name === "Code")?.ref;
+      expect(ref).toBeString();
+      await appeler("/control/secret", {
+        label: "le code",
+        ref,
+        snapshotId: vue.snapshotId,
+      });
+      const reponse = await appeler("/human/secret", { text: temoin, by: "a" });
+      const texte = await reponse.text();
+      expect(texte).not.toContain(temoin);
+      if (raison) {
+        expect(reponse.status).toBe(502);
+        expect(JSON.parse(texte)).toEqual({
+          error: SECRET_NOT_ENTERED[raison],
+          secretNotEntered: raison,
+        });
+      } else expect(reponse.status).toBe(200);
+      const etat: ComputerControlState = await (
+        await appeler("/control")
+      ).json();
+      expect(etat.secretWanted).toBeUndefined();
+      expect(etat.secretRequest).toMatchObject(
+        raison
+          ? { status: "failed", problem: raison }
+          : { status: "supplied", by: "a" },
+      );
+      const lu = await (await appeler("/snapshot", {})).text();
+      expect(`${JSON.stringify(etat)}${lu}${ecrit}`).not.toContain(temoin);
+    },
+    30_000,
+  );
 });

@@ -71,6 +71,7 @@ import {
   type ComputerTransportOptions,
   ComputerUnavailableError,
   createComputerTransport,
+  ElementNotFoundError,
   NavigationRefusedError,
   SecretNotEnteredError,
   StaleSnapshotError,
