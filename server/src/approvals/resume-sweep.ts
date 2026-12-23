@@ -41,6 +41,7 @@ import {
 } from "../people/ecart";
 import { BUSY_RETRY, type BusyRetry } from "../responsibilities/engine";
 import type { ResponsibilityStore } from "../responsibilities/types";
+import { MAX_RUN_ERROR } from "../routines/store";
 import { ThreadNotFoundError } from "../runtime/local-thread-platform";
 import type { DeadlineLine } from "../runtime/postgres-agent-runner";
 import { type Repeating, repeatAfterEach } from "../work/loop";
@@ -1169,7 +1170,7 @@ export function createApprovalResumeTick(deps: {
              * pending where nobody was shown it. Now this decision is finished, the conversation
              * says what it waits on, and the new request carries it on when it is answered.
              */
-            let waitingOn: { message: string; approvalId?: string } | undefined;
+            let waitingOn: HeadlessToolSuspension | undefined;
             /**
              * Escouade (#603) : le tour repris, arrêté par une personne ou par son délai. Pas un
              * échec : levé d'ici, la boucle le retentait toutes les 10 s, jusqu'à cinq fois, et
@@ -1229,12 +1230,7 @@ export function createApprovalResumeTick(deps: {
                 outcome = { replyText: "" };
               } else {
                 if (!(error instanceof HeadlessToolSuspension)) throw error;
-                waitingOn = {
-                  message: error.message,
-                  ...(typeof error.waiting.approvalId === "string"
-                    ? { approvalId: error.waiting.approvalId }
-                    : {}),
-                };
+                waitingOn = error;
                 outcome = { replyText: "" };
               }
             }
@@ -1288,20 +1284,30 @@ export function createApprovalResumeTick(deps: {
                 },
                 { id: messageId, text: outcome.replyText, kind: "reply" },
               );
-            // A routine run waiting on this decision now waits on the request its turn opened.
+            /*
+             * A routine run waiting on this decision now waits on the request its turn opened.
+             *
+             * Escouade (#1866) : quelle qu'elle soit, avec sa phrase. Seule une autre validation était
+             * reportée : arrêté sur une connexion à un site, le passage attendait encore la validation
+             * déjà close, et restait « en attente » dans l'historique. Même règle que la reprise après
+             * une connexion (`passwords/resume-sweep.ts`).
+             */
             if (waitingOn) {
-              if (waitingOn.approvalId)
-                await database
-                  .update(routineRuns)
-                  .set({
-                    waiting: sql`jsonb_set(${routineRuns.waiting}, '{approvalId}', to_jsonb(${waitingOn.approvalId}::text))`,
-                  })
-                  .where(
-                    and(
-                      eq(routineRuns.status, "waiting"),
-                      sql`${routineRuns.waiting}->>'approvalId' = ${approvalId}`,
-                    ),
-                  );
+              await database
+                .update(routineRuns)
+                .set({
+                  waiting: waitingOn.waiting,
+                  // Coupée comme au premier arrêt (`finishRun`) : une demande peut porter un long texte.
+                  error: Array.from(waitingOn.message)
+                    .slice(0, MAX_RUN_ERROR)
+                    .join(""),
+                })
+                .where(
+                  and(
+                    eq(routineRuns.status, "waiting"),
+                    sql`${routineRuns.waiting}->>'approvalId' = ${approvalId}`,
+                  ),
+                );
               return;
             }
             // Le délai a déjà clos la tâche programmée. Un Stop volontaire reste un passage sauté.
