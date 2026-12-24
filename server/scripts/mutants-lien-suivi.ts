@@ -19,14 +19,17 @@
  *
  * Les mutants de la carte de #804 sont dans `mutants-vigilance.ts` (276 et suivants) ; ceux de la
  * garde de Slack et Teams pour une action fermée (#104), dans `mutants-lasuite.ts`. Ce banc-ci ne
- * tient que l'adresse d'un lien suivi, et ne lance aucune suite d'intégration.
+ * tient que l'adresse d'un lien suivi.
+ *
+ * Escouade (#972) : ce que le navigateur reçoit de cette adresse, secret masqué (`publicApproval`),
+ * se vérifie par `GET /api/approvals`, sur une base (`TEST_DATABASE_URL`).
  *
  *   bun server/scripts/mutants-lien-suivi.ts         # depuis la racine
  *   bun server/scripts/mutants-lien-suivi.ts 3 12    # seulement ces numéros
  *
  * Chaque mutant modifie un passage d'un fichier, lance les suites qui doivent le tenir, puis remet
- * le fichier octet pour octet. Un mutant est tué quand au moins un test de ces suites échoue. Aucune
- * de ces suites n'a besoin de base de données. `BANC_A_SEC=1` ne fait que le contrôle des textes
+ * le fichier octet pour octet. Un mutant est tué quand au moins un test de ces suites échoue. Seule
+ * `SECRET_SUITE` a besoin d'une base de données. `BANC_A_SEC=1` ne fait que le contrôle des textes
  * (`server/tests/bancs-mutants-a-sec.test.ts`).
  */
 import { jouerLesMutants, type Mutant } from "./support/mutants";
@@ -35,12 +38,14 @@ import { jouerLesMutants, type Mutant } from "./support/mutants";
 const APP_SUITE = "app/tests/carte-lien-suivi-adresse.test.tsx";
 const UNIT_SUITE = "server/tests/carte-lien-suivi-adresse.test.ts";
 const CHAT_SUITE = "server/tests/delivery-routes.test.ts";
+const SECRET_SUITE = "server/tests/carte-lien-suivi-secret.integration.test.ts";
 
 // Les fichiers mutés.
 const TOOL_NAME = "shared/tool-name.ts";
 const TOOL_WORDS = "app/src/lib/i18n/tool-words.ts";
 const WAITING = "app/src/components/approvals/waiting.tsx";
 const INLINE_CARD = "app/src/components/approvals/inline-approval.tsx";
+const SERVICE = "server/src/approvals/service.ts";
 const CHAT = "server/src/delivery/opentag.ts";
 const CHAT_AGENT = "server/src/delivery/opentag-agent.ts";
 
@@ -184,6 +189,26 @@ const MUTANTS: Mutant[] = [
     to: "      action.toolRef,\n    );\n",
     suites: [CHAT_SUITE],
   },
+  // Ce que le navigateur reçoit (`publicApproval`, #972).
+  {
+    name: "`pageUrl` en clair dans `publicApproval` : le secret d'une adresse suivie arrive au navigateur",
+    group: "navigateur",
+    file: SERVICE,
+    from: "      target: approvalPreview(action.target, 0, cardLimitsOf(action)),\n",
+    to: `      target: {
+        ...(approvalPreview(action.target, 0, cardLimitsOf(action)) as object),
+        pageUrl: (action.target as { pageUrl?: string } | undefined)?.pageUrl,
+      },\n`,
+    suites: [SECRET_SUITE],
+  },
+  {
+    name: "l'adresse d'un lien suivi arrive coupée au navigateur",
+    group: "navigateur",
+    file: SERVICE,
+    from: "      target: approvalPreview(action.target, 0, cardLimitsOf(action)),\n",
+    to: "      target: approvalPreview(action.target),\n",
+    suites: [SECRET_SUITE],
+  },
 ];
 
-await jouerLesMutants(MUTANTS, { needsDatabase: new Set() });
+await jouerLesMutants(MUTANTS, { needsDatabase: new Set([SECRET_SUITE]) });

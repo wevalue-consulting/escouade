@@ -1939,7 +1939,8 @@ adresse peut emporter vers ce site ce qu'il a lu ». Avant, cette carte ne montr
 - **Secret masqué, comme toute adresse sur une carte.** La cible passe par le même aperçu que les
   arguments (`approvalPreview`, puis `maskSecretsInText`) avant de quitter le serveur
   (`publicApproval`). Une navigation dont l'adresse cache un secret, lien suivi compris, est de toute
-  façon refusée avant la carte (#794, `SECRET_HIDDEN_ON_CARD`).
+  façon refusée avant la carte (#794, `SECRET_HIDDEN_ON_CARD`). Le masque reste derrière ce refus, et
+  se vérifie sans lui (#972, `server/tests/carte-lien-suivi-secret.integration.test.ts`).
 - **Slack et Teams.** Leur carte montre la même ligne (`approvalFields`, `delivery/opentag.ts`), la
   cible passée par l'aperçu qui masque. La carte d'un lien suivi, fermée (celle d'un contenu tiers)
   ou, depuis #822, ordinaire, ne s'y autorise que si l'adresse y tient en entier : 300 caractères au
