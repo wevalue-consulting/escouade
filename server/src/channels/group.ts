@@ -224,9 +224,22 @@ export class GroupNotFoundError extends Error {
     this.name = "GroupNotFoundError";
   }
 }
+/** Le nombre de lignes d'un groupe lues en une fois. */
+const GROUP_PAGE = 200;
+
 export type GroupStore = {
   scope(channelId: string, owner: string): Promise<GroupScope>;
+  /** Les dernières lignes : ce que reçoit un collègue IA. Jamais une page plus ancienne (#1927). */
   list(channelId: string): Promise<GroupMessage[]>;
+  /**
+   * Escouade (#1927) : une page de la conversation, dans l'ordre, et s'il reste des lignes avant elle.
+   * Les dernières, ou celles qui précèdent la ligne `before`. `null` si `before` n'est pas une ligne de
+   * ce groupe, qu'elle existe ailleurs ou non.
+   */
+  page(
+    channelId: string,
+    before?: string,
+  ): Promise<{ lines: GroupMessage[]; older: boolean } | null>;
   thread(
     ownerUserId: string,
     channelId: string,
@@ -322,8 +335,37 @@ export function createGroupStore(
         .from(groupMessages)
         .where(eq(groupMessages.channelId, channelId))
         .orderBy(desc(groupMessages.createdAt), desc(groupMessages.id))
-        .limit(200);
+        .limit(GROUP_PAGE);
       return rows.reverse();
+    },
+    async page(channelId, before) {
+      const inGroup = eq(groupMessages.channelId, channelId);
+      if (before !== undefined) {
+        const [mark] = await database
+          .select({ id: groupMessages.id })
+          .from(groupMessages)
+          .where(and(inGroup, eq(groupMessages.id, before)))
+          .limit(1);
+        if (!mark) return null;
+      }
+      const rows = await database
+        .select()
+        .from(groupMessages)
+        .where(
+          and(
+            inGroup,
+            // Comparé en base, contre la ligne repère : en JavaScript, sa date perd ses microsecondes.
+            before === undefined
+              ? undefined
+              : sql`(${groupMessages.createdAt}, ${groupMessages.id}) < (select mark.created_at, mark.id from ${groupMessages} mark where mark.id = ${before})`,
+          ),
+        )
+        .orderBy(desc(groupMessages.createdAt), desc(groupMessages.id))
+        .limit(GROUP_PAGE + 1);
+      return {
+        lines: rows.slice(0, GROUP_PAGE).reverse(),
+        older: rows.length > GROUP_PAGE,
+      };
     },
     async thread(ownerUserId, channelId, agentId) {
       const scope = and(
@@ -1634,13 +1676,17 @@ export function createGroupConversations(deps: {
         );
       return true;
     },
-    async list(owner: string, channel: string) {
+    /** `before` (#1927) : les lignes qui précèdent celle-ci, par la même porte et la même règle. */
+    async list(owner: string, channel: string, before?: string) {
       const bots = await roster(owner, channel);
-      const messages = await deps.store.list(channel);
+      const page = await deps.store.page(channel, before);
+      if (!page) throw new GroupRefusedError(personError("group.line_unknown"));
+      const messages = page.lines;
       const people = await deps.store.people(channel);
       const scope = await deps.store.scope(channel, owner);
       return {
         ...scope,
+        older: page.older,
         // Escouade (#560) : le nom et l'identifiant, comme avant ; à qui il est reste au serveur.
         bots: bots.map(({ id, name }) => ({ id, name })),
         people: people.map((person, index) => ({
@@ -1780,6 +1826,14 @@ export function createGroupConversations(deps: {
 }
 export type GroupConversations = ReturnType<typeof createGroupConversations>;
 
+/** Le repère d'une page. PostgreSQL ne prend pas de caractère nul dans un texte. */
+const groupLineId = z
+  .string()
+  .min(1)
+  .max(500)
+  .refine((id) => !id.includes("\0"))
+  .optional();
+
 export function createGroupRoutes(
   service: GroupConversations,
   requireUser: MiddlewareHandler<{ Variables: AppVariables }>,
@@ -1827,7 +1881,11 @@ export function createGroupRoutes(
   });
   routes.get("/:channelId", async (context) =>
     context.json(
-      await service.list(context.var.actor.id, context.req.param("channelId")),
+      await service.list(
+        context.var.actor.id,
+        context.req.param("channelId"),
+        groupLineId.parse(context.req.query("before")),
+      ),
     ),
   );
   routes.post("/:channelId", async (context) =>

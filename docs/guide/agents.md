@@ -3223,6 +3223,14 @@ d'autres personnes de votre administration.
   ajoutée. Sur une instance à services, elle doit aussi appartenir au service de ce groupe.
   Le motif d'un refus s'affiche sous le champ. La personne ajoutée lit **toute** la conversation, y compris
   ce qui a été écrit avant son arrivée, et la retrouve dans sa liste.
+- **Lire le début d'un long groupe.** Le groupe s'ouvre sur ses 200 dernières lignes, messages et
+  réponses. S'il en a plus, le haut du fil dit « Le début de la conversation n'est pas affiché. »
+  **Charger les messages plus anciens** affiche les 200 lignes d'avant, sans déplacer ce que vous lisiez
+  (#1927). Recommencez jusqu'au début : la phrase et le bouton disparaissent alors. Un lecteur d'écran
+  annonce les messages chargés. Si le chargement échoue, la raison s'affiche avec **Réessayer**. Chaque
+  membre lit le début par la même règle que la fin. Les collègues IA, eux, ne reçoivent pas ces messages
+  de plus : le contexte qu'ils lisent ne change pas. Si vous quittez le groupe, ou si plus de 200 lignes
+  y arrivent sans que votre onglet les ait suivies, il ne montre de nouveau que les 200 dernières.
 - **Retirer une personne.** Seule la personne qui a créé le groupe (« A créé ce groupe ») voit
   **Retirer** en face des autres, tant que le groupe n'est pas en lecture seule pour elle. La
   conversation quitte alors la liste de la personne retirée. Elle peut ainsi retirer une personne

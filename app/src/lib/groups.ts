@@ -57,6 +57,8 @@ export type GroupConversation = {
   readOnly?: boolean;
   /** Seulement en lecture seule. */
   readOnlyReason?: GroupReadOnlyReason;
+  /** Escouade (#1927) : il reste des lignes avant la première de `messages` (`groups-history.ts`). */
+  older?: boolean;
   bots: GroupBot[];
   people: GroupPerson[];
   messages: GroupMessage[];

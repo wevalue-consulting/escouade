@@ -41,6 +41,7 @@ import {
   useOutgoingGroupLines,
   waitingForTurn,
 } from "@/lib/groups";
+import { useGroupHistory } from "@/lib/groups-history";
 import { t } from "@/lib/i18n";
 import {
   markdownPlugins,
@@ -60,6 +61,7 @@ import {
   readOnlyGroupReason,
 } from "./group-read-only";
 import { OfflineNotice, waitingForNetwork } from "./offline-notice";
+import { OlderGroupMessages } from "./older-group-messages";
 import { reperesCollegueIA, SpeakerHeader } from "./speaker";
 import { TeamBotConsentCard } from "./team-bot-consent";
 
@@ -106,13 +108,16 @@ export function GroupChat({
   const readOnly = group.data?.readOnly === true;
   const bots = group.data?.bots ?? [];
   const names = new Map(bots.map((bot) => [bot.id, bot.name]));
-  const messages = group.data?.messages ?? [];
+  // Escouade (#1927) : les dernières lignes, et devant elles celles que leur fenêtre ne rend plus.
+  const { lines: messages, ...history } = useGroupHistory(
+    channelId,
+    group.data,
+  );
   // Escouade (#1787) : ce que les collègues IA de ce groupe ont lu sur Légifrance, pour la mention des
   // liens de toutes ses réponses.
-  const messagesLus = group.data?.messages;
   const lues = useMemo(
-    () => textesDesReponses(messagesLus?.map(({ textes }) => textes) ?? []),
-    [messagesLus],
+    () => textesDesReponses(messages.map(({ textes }) => textes)),
+    [messages],
   );
   const working = groupWorking(messages);
   // Escouade (#425) : les messages qu'aucun tour n'a encore lus, pendant qu'un collègue IA travaille.
@@ -192,12 +197,13 @@ export function GroupChat({
   const newestIsMine =
     outgoing.length > 0 ||
     (newest !== undefined && newest.ownerUserId === me?.id);
-  const lastKey = `${messages.length}:${newest?.status ?? ""}:${outgoing.length}`;
+  // Escouade (#1927) : la dernière ligne, et non leur nombre, qui grandit aussi par le début.
+  const lastKey = `${newest?.id ?? ""}:${newest?.status ?? ""}:${outgoing.length}`;
   useLayoutEffect(() => {
     // Si le fil arrive avant son titre, attendre son affichage pour le positionner.
     if (hidden) return;
     const element = viewportRef.current;
-    if (element === null || lastKey === "0::0") return;
+    if (element === null || lastKey === "::0") return;
     if (
       shouldFollowGroup({
         landed: landed.current,
@@ -294,6 +300,7 @@ export function GroupChat({
             )}
           </p>
         ) : null}
+        <OlderGroupMessages history={history} viewport={viewportRef} />
         {messages.map((message) => (
           <GroupLine
             key={message.id}

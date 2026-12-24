@@ -234,6 +234,12 @@ const CATALOGUE = {
     fr: () => "Cette conversation de groupe est introuvable.",
     en: () => "That group conversation was not found.",
   } satisfies Entry<Record<never, never>>,
+  // Escouade (#1927) : la page de messages plus anciens part d'une ligne qui n'est pas (ou plus) ici.
+  "group.line_unknown": {
+    params: {},
+    fr: () => "Ces messages plus anciens sont introuvables. Réessayez.",
+    en: () => "Those older messages were not found. Try again.",
+  } satisfies Entry<Record<never, never>>,
   "group.person_unknown": {
     params: {},
     fr: () =>
