@@ -20,7 +20,7 @@ import {
   type HeadlessWaiting,
 } from "@openbot/toolkit/headless-tools";
 import { createTurnRunner, TurnStoppedError } from "@openbot/toolkit/run-turn";
-import { and, eq, inArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { Hono, type MiddlewareHandler } from "hono";
 import {
   type Control,
@@ -31,14 +31,21 @@ import {
 } from "../../agent-computer/src/control";
 import type { StoredControl } from "../../agent-computer/src/control-store";
 import { createActorAgentResolver } from "../src/agents/agent-resolver";
+import { followUpInitiator } from "../src/agents/follow-up-initiator";
+import { withApprovalContext } from "../src/approvals/types";
 import { createAgentProfileStore } from "../src/agents/profile-store";
 import type { AgentActor } from "../src/agents/profile-types";
 import { serverTurnAdmission } from "../src/agents/turn-admission";
 import type { LanceurDesReprises } from "../src/approvals/person-response-sweep";
 import { createApprovalStore } from "../src/approvals/store";
-import { createAuditStore, PERSON_INITIATOR } from "../src/audit";
+import {
+  type AuditInitiator,
+  createAuditStore,
+  PERSON_INITIATOR,
+} from "../src/audit";
 import type { AppVariables } from "../src/auth/guards";
 import { activiteDuGroupe } from "../src/channels/apercu";
+import { queueTurn } from "../src/channels/file-d-attente-serveur";
 import {
   createGroupConversations,
   createGroupStore,
@@ -86,7 +93,8 @@ import {
   workItems,
 } from "../src/db/schema";
 import { groupBotThreads, groupMessages } from "../src/db/schema/group";
-import { localThreads } from "../src/db/schema/threads";
+import { localThreadRuns, localThreads } from "../src/db/schema/threads";
+import { deliveryTurn } from "../src/delivery/turn";
 import { createPrivateShareCheck } from "../src/proactive/private-share";
 import { createResponsibilityStore } from "../src/responsibilities/store";
 import {
@@ -95,6 +103,7 @@ import {
 } from "../src/runtime/local-thread-platform";
 import { PostgresAgentRunner } from "../src/runtime/postgres-agent-runner";
 import { readTaskStates } from "../src/tasks/state";
+import { createTaskTurn } from "../src/tasks/turn";
 import { createWorkQueue } from "../src/work/queue";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 
@@ -596,7 +605,12 @@ async function seed() {
   return { owner, botId, own, moi: gestes(id, botId) };
 }
 type Tour = Awaited<ReturnType<typeof seed>>;
-const ecrire = (s: Tour, texte: string, threadId = s.own.threadId) =>
+const ecrire = (
+  s: Tour,
+  texte: string,
+  threadId = s.own.threadId,
+  initiator: AuditInitiator = PERSON_INITIATOR,
+) =>
   runTurn({
     ownerUserId: s.owner.id,
     routineId: `aide-${suite}`,
@@ -604,13 +618,20 @@ const ecrire = (s: Tour, texte: string, threadId = s.own.threadId) =>
     threadId,
     instruction: texte,
     userMessage: { id: randomUUID(), role: "user", content: texte },
-    initiator: PERSON_INITIATOR,
+    initiator,
   });
 /** Un tour qui s'arrête sur `pas`. */
-async function arreterSur(s: Tour, pas: Pas) {
+async function arreterSur(
+  s: Tour,
+  pas: Pas,
+  {
+    initiator,
+    threadId,
+  }: { initiator?: AuditInitiator; threadId?: string } = {},
+) {
   const normal = script;
   script = () => pas;
-  const arret = await ecrire(s, "Fais ma démarche.").then(
+  const arret = await ecrire(s, "Fais ma démarche.", threadId, initiator).then(
     () => undefined,
     (error: unknown) => error,
   );
@@ -623,8 +644,11 @@ async function arreterSur(s: Tour, pas: Pas) {
   };
 }
 /** Une tâche programmée dont le passage attend cette demande. */
-async function passageQuiAttend(s: Tour, waiting: Record<string, unknown>) {
-  const routineId = `aide-${suite}-${randomUUID()}`;
+async function passageQuiAttend(
+  s: Tour,
+  waiting: Record<string, unknown>,
+  routineId = `aide-${suite}-${randomUUID()}`,
+) {
   await database.insert(routines).values({
     id: routineId,
     ownerUserId: s.owner.id,
@@ -646,11 +670,14 @@ async function passageQuiAttend(s: Tour, waiting: Record<string, unknown>) {
 /** Une tâche programmée arrêtée sur `pas`. */
 async function tacheArreteeSur(pas: Pas, s?: Tour) {
   const tour = s ?? (await seed());
-  const arret = await arreterSur(tour, pas);
+  const routineId = `aide-${suite}-${randomUUID()}`;
+  const arret = await arreterSur(tour, pas, {
+    initiator: { kind: "routine", id: routineId },
+  });
   return {
     s: tour,
     ...arret,
-    passage: await passageQuiAttend(tour, arret.waiting),
+    passage: await passageQuiAttend(tour, arret.waiting, routineId),
   };
 }
 /** Un tour qui tient la conversation jusqu'à `finir`. */
@@ -701,6 +728,36 @@ const conversation = async (id: string) =>
   (await database.select().from(channels).where(eq(channels.id, id)))[0];
 
 const REUSSI = { status: "succeeded", waiting: null, error: null } as const;
+/** Les tables de la base où ce texte paraît. */
+async function tablesOuParait(texte: string) {
+  const tables = (await database.execute(
+    sql`select table_name as nom from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE'`,
+  )) as unknown as { nom: string }[];
+  const trouvees: string[] = [];
+  for (const { nom } of tables) {
+    const [lue] = (await database.execute(
+      sql`select exists (select 1 from ${sql.identifier(nom)} t where position(${texte} in t::text) > 0) as la`,
+    )) as unknown as { la: boolean }[];
+    if (lue?.la) trouvees.push(nom);
+  }
+  return trouvees.sort();
+}
+/** La dernière demande mise en veille pour cette personne. */
+const derniereVeille = async ({ owner }: Tour) => {
+  const [ligne] = await database
+    .select()
+    .from(workItems)
+    .where(
+      and(
+        eq(workItems.kind, HELP_WATCH_KIND),
+        sql`${workItems.payload}->>'ownerUserId' = ${owner.id}`,
+      ),
+    )
+    .orderBy(desc(workItems.createdAt))
+    .limit(1);
+  if (!ligne) throw new Error("Aucune demande n'est en veille.");
+  return ligne;
+};
 
 describe("la personne a répondu dans le navigateur", () => {
   test("la main rendue : le collègue IA reprend une seule fois, et le passage porte son vrai résultat", async () => {
@@ -773,17 +830,18 @@ describe("la personne a répondu dans le navigateur", () => {
     expect(await s.moi.proposeLaReprise()).toBe(false);
     expect(requetes).toHaveLength(2);
 
-    // Une tâche confiée ne garde pas son attente : l'application est seule à pouvoir la reprendre.
-    const confiee = await seed();
-    await arreterSur(confiee, AIDE);
-    expect(await confiee.moi.proposeLaReprise()).toBe(true);
-    await confiee.moi.aider();
+    // Le fil d'un sous-agent n'a rien qui l'attend : le serveur ne le relance pas, et ne le dit pas.
+    const seul = await seed();
+    const ailleurs = { threadId: randomUUID() };
+    await arreterSur(seul, AIDE, ailleurs);
+    expect(await seul.moi.proposeLaReprise()).toBe(true);
+    await seul.moi.aider();
     await serveur("a").voir();
-    expect(await confiee.moi.proposeLaReprise()).toBe(true);
+    expect(await seul.moi.proposeLaReprise()).toBe(true);
     await serveur("a", {
       busyRetry: { firstMs: 0, maxMs: 0, tries: 0 },
     }).reprendre();
-    expect(await confiee.moi.proposeLaReprise()).toBe(true);
+    expect(await seul.moi.proposeLaReprise()).toBe(true);
 
     // Coupée juste après avoir clos le passage : le tour a tourné, le bouton ne revient pas.
     const coupe = await tacheArreteeSur(AIDE);
@@ -807,10 +865,10 @@ describe("la personne a répondu dans le navigateur", () => {
     expect(await coupe.s.moi.proposeLaReprise()).toBe(false);
 
     // Un passage arrêté par la main d'un autre appel ne dit rien de cet appel-là.
-    await arreterSur(confiee, AIDE);
-    await confiee.moi.prendre();
-    await tacheArreteeSur(appeler("computer_list_files"), confiee);
-    expect(await confiee.moi.proposeLaReprise()).toBe(true);
+    await arreterSur(seul, AIDE, ailleurs);
+    await seul.moi.prendre();
+    await tacheArreteeSur(appeler("computer_list_files"), seul);
+    expect(await seul.moi.proposeLaReprise()).toBe(true);
   }, 30_000);
 
   test("une conversation et une tâche sur la même demande : seul l'appel de la tâche est dit repris", async () => {
@@ -864,9 +922,12 @@ describe("la personne a répondu dans le navigateur", () => {
 
   test("rendue avant que le passage soit écrit : la reprise l'attend", async () => {
     const s = await seed();
-    const { waiting } = await arreterSur(s, AIDE);
+    const { waiting } = await arreterSur(s, AIDE, {
+      initiator: { kind: "routine", id: "pas-encore-ecrite" },
+    });
     await s.moi.aider();
     await passer();
+    // Une tâche programmée a sa ligne : la conversation ne reprend pas à sa place.
     expect(requetes).toHaveLength(1);
     const passage = await passageQuiAttend(s, waiting);
     await passer();
@@ -895,21 +956,6 @@ describe("la personne a répondu dans le navigateur", () => {
 });
 
 describe("un secret", () => {
-  /** Les tables de la base où ce texte paraît. */
-  async function tablesOuParait(texte: string) {
-    const tables = (await database.execute(
-      sql`select table_name as nom from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE'`,
-    )) as unknown as { nom: string }[];
-    const trouvees: string[] = [];
-    for (const { nom } of tables) {
-      const [lue] = (await database.execute(
-        sql`select exists (select 1 from ${sql.identifier(nom)} t where position(${texte} in t::text) > 0) as la`,
-      )) as unknown as { la: boolean }[];
-      if (lue?.la) trouvees.push(nom);
-    }
-    return trouvees.sort();
-  }
-
   test("donné : le passage se termine, et la valeur n'est nulle part que dans la page", async () => {
     const VALEUR = `valeur-${randomUUID()}`;
     const libelle = `le code ${randomUUID()}`;
@@ -1364,7 +1410,6 @@ describe("les redémarrages, les départs et les échecs", () => {
 
   test("une tâche attend tant que la personne n'a pas répondu, et travaille dès qu'elle l'a fait", async () => {
     const s = await seed();
-    // Une tâche confiée ne garde pas son attente : rien ne reprendra, rien ne travaille.
     await arreterSur(s, AIDE);
     const auTravail = async () =>
       (
@@ -1382,8 +1427,12 @@ describe("les redémarrages, les départs et les échecs", () => {
           new Date(),
         )
       ).get("tache")?.working;
+    await serveur("a").voir();
+    expect(await auTravail()).toBe(false);
     await s.moi.aider();
     await serveur("a").voir();
+    expect(await auTravail()).toBe(true);
+    await passer();
     expect(await auTravail()).toBe(false);
     await tacheArreteeSur(AIDE, s);
     await serveur("a").voir();
@@ -1412,6 +1461,385 @@ describe("les redémarrages, les départs et les échecs", () => {
       .where(eq(workItems.key, id));
     await purgeSettledHelp(queue);
     expect((await lignes()).filter(Boolean)).toHaveLength(0);
+  }, 30_000);
+});
+
+describe("une tâche confiée, ou une conversation à deux (#1871)", () => {
+  const lieu = (s: Tour) => ({
+    ownerUserId: s.owner.id,
+    channelId: s.own.id,
+    agentId: s.botId,
+    threadId: s.own.threadId,
+  });
+  const texte = "Fais ma démarche.";
+  /** Les vrais lanceurs du serveur, sans onglet ouvert. */
+  const LANCEURS: Record<string, (s: Tour) => Promise<unknown>> = {
+    "une tâche confiée": (s) =>
+      createTaskTurn({ channels: channelStore, actorFor, runTurn, auditStore })(
+        lieu(s),
+        {
+          runId: randomUUID(),
+          askId: randomUUID(),
+          text: texte,
+          signal: new AbortController().signal,
+          final: true,
+        },
+      ),
+    "un message de la file d'attente": (s) =>
+      queueTurn({
+        channels: channelStore,
+        forgetTurn: async () => {},
+        actorFor,
+        runner: runTurn as LanceurDesReprises,
+      })({
+        ...lieu(s),
+        messageId: randomUUID(),
+        reserve: async () => {},
+        checkAccess: async () => {},
+        remainingMs: async () => 60 * 60_000,
+        text: texte,
+        content: texte,
+      }),
+    "un message de Slack": (s) =>
+      deliveryTurn({
+        authoriseScope: async () => true,
+        actorFor,
+        channels: channelStore,
+        forgetTurn: async () => {},
+        runner: runTurn,
+      })({
+        ...lieu(s),
+        runId: randomUUID(),
+        text: texte,
+        signal: new AbortController().signal,
+        source: "slack",
+      }),
+    "un rappel": (s) =>
+      ecrire(s, texte, undefined, followUpInitiator(randomUUID())),
+  };
+  /** Ce tour s'arrête sur `pas`, et sa demande est en veille. */
+  async function lancer(s: Tour, lanceur: string, pas: Pas = AIDE) {
+    const normal = script;
+    script = () => pas;
+    await LANCEURS[lanceur]?.(s).catch((error: unknown) => {
+      if (!(error instanceof HeadlessToolSuspension)) throw error;
+    });
+    script = normal;
+    return (await derniereVeille(s)).key;
+  }
+
+  test.each(Object.keys(LANCEURS))(
+    "%s, la main rendue : il reprend une seule fois, sans onglet, et sa réponse arrive",
+    async (lanceur) => {
+      const s = await seed();
+      const id = await lancer(s, lanceur);
+      await passer();
+      expect(requetes).toHaveLength(1);
+      // L'application ne le relance pas en plus.
+      expect(await s.moi.proposeLaReprise()).toBe(false);
+      await s.moi.aider();
+      await Promise.all([serveur("b").passer(), serveur("c").passer()]);
+      await passer();
+      expect(requetes).toHaveLength(2);
+      expect(recit(requetes[1])).toContain("did what you asked");
+      expect(await dits(s)).toEqual(["Réponse 2"]);
+      expect((await conversation(s.own.id))?.lastMessage).toBe("Réponse 2");
+      // Aussi là où la personne a écrit, comme après une validation.
+      expect(avis).toEqual(["Réponse 2"]);
+      expect(await s.moi.proposeLaReprise()).toBe(false);
+      expect((await file(HELP_RESUME_KIND, id))?.lastError).toBeNull();
+    },
+    30_000,
+  );
+
+  test("le tour repris redemande de l'aide : il reprend encore, une fois par main rendue", async () => {
+    const s = await seed();
+    await lancer(s, "une tâche confiée");
+    const normal = script;
+    script = () => AIDE;
+    await s.moi.aider();
+    await passer();
+    script = normal;
+    expect(requetes).toHaveLength(2);
+    expect(avis).toEqual([]);
+    await s.moi.aider();
+    await passer();
+    await passer();
+    expect(requetes).toHaveLength(3);
+    expect(await dits(s)).toEqual(["Réponse 3"]);
+  }, 30_000);
+
+  test("un champ rempli : il reprend, et la valeur n'est nulle part que dans la page", async () => {
+    const VALEUR = `valeur-${randomUUID()}`;
+    const s = await seed();
+    const id = await lancer(s, "une tâche confiée", DEMANDE_DE_SECRET);
+    await s.moi.donner(VALEUR);
+    await serveur("a").voir();
+    expect(await tablesOuParait(VALEUR)).toEqual([]);
+    await passer();
+    expect(recit(requetes[1])).toContain("straight into the field");
+    expect(posteDe(s.botId).champs.get("e12")).toBe(VALEUR);
+    expect(await tablesOuParait(VALEUR)).toEqual([]);
+    expect(JSON.stringify(requetes)).not.toContain(VALEUR);
+    // La file n'en porte que des identifiants, pas la conversation.
+    expect((await file(HELP_RESUME_KIND, id))?.payload).toEqual({
+      ownerUserId: s.owner.id,
+      botId: s.botId,
+      requestId: expect.any(String),
+      demande: "secret",
+      threadId: s.own.threadId,
+      toolCallId: expect.any(String),
+      runId: expect.any(String),
+      fin: "rendue",
+    });
+  }, 60_000);
+
+  test.each([
+    {
+      cause: "annulée",
+      finir: (s: Tour) => s.moi.annuler(),
+      phrase: SANS_REPRISE.aide.annulee,
+    },
+    {
+      cause: "restée sans réponse",
+      finir: async ({ botId }: Tour) => {
+        posteDe(botId).decalage = HELP_REQUEST_TTL_MS + 1_000;
+      },
+      phrase: SANS_REPRISE.aide.expiree,
+    },
+    {
+      cause: "réglée par une autre personne",
+      finir: async ({ botId }: Tour) => {
+        const autre = await seed();
+        partages.add(botId);
+        await gestes(autre.owner.id, botId).aider();
+      },
+      phrase: SANS_REPRISE.aide.autre,
+    },
+  ])(
+    "la demande est $cause : aucun tour, et la conversation dit pourquoi, une fois",
+    async ({ cause, finir, phrase }) => {
+      const s = await seed();
+      if (cause === "réglée par une autre personne") partages.add(s.botId);
+      await lancer(s, "une tâche confiée");
+      // Un message suivant s'arrête sur la même demande : la raison n'est dite qu'une fois.
+      await lancer(s, "un message de Slack", appeler("computer_read"));
+      await finir(s);
+      await Promise.all([serveur("b").passer(), serveur("c").passer()]);
+      await passer();
+      expect(requetes).toHaveLength(2);
+      expect(await dits(s)).toEqual([phrase]);
+      expect(avis).toEqual([phrase]);
+      expect((await conversation(s.own.id))?.lastMessage).toBe(phrase);
+    },
+    30_000,
+  );
+
+  test("personne ne remplit le champ : la raison est dite, même si une autre réponse s'est servie de l'ordinateur entre-temps", async () => {
+    const s = await seed();
+    await lancer(s, "une tâche confiée", DEMANDE_DE_SECRET);
+    const normal = script;
+    script = (request) =>
+      requetes.length === 2 ? appeler("computer_list_files") : normal(request);
+    await ecrire(s, "Où en es-tu ?");
+    posteDe(s.botId).decalage = HELP_REQUEST_TTL_MS + 1_000;
+    await passer();
+    await passer();
+    expect(requetes).toHaveLength(3);
+    expect(await dits(s)).toEqual(["Réponse 3", SANS_REPRISE.secret.expiree]);
+  }, 30_000);
+
+  test("le champ est redemandé dans la même conversation : la première demande se tait, la seconde reprend", async () => {
+    const s = await seed();
+    await lancer(s, "une tâche confiée", DEMANDE_DE_SECRET);
+    await lancer(s, "un message de Slack", DEMANDE_DE_SECRET);
+    await passer();
+    expect(await dits(s)).toEqual([]);
+    expect(avis).toEqual([]);
+    await s.moi.donner("1234");
+    await passer();
+    expect(requetes).toHaveLength(3);
+    expect(await dits(s)).toEqual(["Réponse 3"]);
+  }, 30_000);
+
+  test("deux tours de la conversation arrêtés par la même main : un seul reprend, et la tâche programmée aussi", async () => {
+    const s = await seed();
+    await s.moi.demander();
+    await s.moi.prendre();
+    const liste = appeler("computer_list_files");
+    const premier = await lancer(s, "une tâche confiée", liste);
+    const { passage } = await tacheArreteeSur(liste, s);
+    const second = await lancer(s, "un message de Slack", liste);
+    await s.moi.rendre();
+    await passer();
+    await passer();
+    expect(requetes).toHaveLength(5);
+    expect(await passage()).toMatchObject(REUSSI);
+    expect((await file(HELP_RESUME_KIND, premier))?.lastError).toContain(
+      "already waiting for a later request",
+    );
+    expect((await file(HELP_RESUME_KIND, second))?.lastError).toBeNull();
+  }, 30_000);
+
+  test("deux actions demandées d'un coup, arrêtées par la même main : le tour reprend, une seule fois", async () => {
+    const s = await seed();
+    await s.moi.demander();
+    await s.moi.prendre();
+    const [liste] = appeler("computer_list_files").toolCalls ?? [];
+    if (!liste) throw new Error("Aucun appel.");
+    await lancer(s, "une tâche confiée", { toolCalls: [liste, liste] });
+    await s.moi.rendre();
+    await passer();
+    await passer();
+    expect(requetes).toHaveLength(2);
+    expect(await dits(s)).toEqual(["Réponse 2"]);
+  }, 30_000);
+
+  test("deux conversations arrêtées par la même main reprennent toutes les deux", async () => {
+    const s = await seed();
+    const autre = { ...s, own: await channelStore.create(s.owner, [s.botId]) };
+    await s.moi.demander();
+    await s.moi.prendre();
+    const liste = appeler("computer_list_files");
+    await lancer(s, "une tâche confiée", liste);
+    await lancer(autre, "une tâche confiée", liste);
+    await s.moi.rendre();
+    await passer();
+    await passer();
+    expect(requetes).toHaveLength(4);
+    expect(await dits(s)).toHaveLength(1);
+    expect(await dits(autre)).toHaveLength(1);
+  }, 30_000);
+
+  test("la main rendue, puis une autre demande dans la même conversation : le premier tour reprend quand même", async () => {
+    const s = await seed();
+    await lancer(s, "une tâche confiée");
+    await s.moi.aider();
+    const seconde = await lancer(s, "un message de Slack");
+    await passer();
+    expect(requetes).toHaveLength(3);
+    expect(await dits(s)).toEqual(["Réponse 3"]);
+    expect((await file(HELP_WATCH_KIND, seconde))?.finishedAt).toBeNull();
+  }, 30_000);
+
+  test("le tour arrêté ne se relit plus : aucun tour, et l'application propose de reprendre", async () => {
+    const s = await seed();
+    const id = await lancer(s, "une tâche confiée");
+    await database
+      .update(localThreadRuns)
+      .set({
+        events: sql`replace(${localThreadRuns.events}::text, ${id}, ${randomUUID()})::jsonb`,
+      })
+      .where(eq(localThreadRuns.threadId, s.own.threadId));
+    await s.moi.aider();
+    await serveur("a", {
+      busyRetry: { firstMs: 0, maxMs: 0, tries: 0 },
+    }).passer();
+    expect(requetes).toHaveLength(1);
+    expect(await s.moi.proposeLaReprise()).toBe(true);
+  }, 30_000);
+
+  test("le fil d'une autre personne ne fait pas une conversation à deux", async () => {
+    const s = await seed();
+    const autre = await seed();
+    await withApprovalContext(
+      {
+        threadId: autre.own.threadId,
+        runId: randomUUID(),
+        toolCallId: randomUUID(),
+        toolName: "computer_request_help",
+        args: {},
+        messages: [],
+        state: {},
+        context: [],
+        forwardedProps: {},
+        initiator: PERSON_INITIATOR,
+      },
+      () =>
+        veiller({
+          ownerUserId: s.owner.id,
+          botId: s.botId,
+          requestId: randomUUID(),
+          demande: "aide",
+        }),
+    );
+    expect((await derniereVeille(s)).payload).not.toHaveProperty("runId");
+  }, 30_000);
+
+  test("une tâche programmée arrêtée ensuite par la même main ne prend pas la place du tour de la conversation", async () => {
+    const s = await seed();
+    await s.moi.demander();
+    await s.moi.prendre();
+    const liste = appeler("computer_list_files");
+    await lancer(s, "une tâche confiée", liste);
+    const { passage } = await tacheArreteeSur(liste, s);
+    await s.moi.rendre();
+    await passer();
+    expect(requetes).toHaveLength(4);
+    expect(await passage()).toMatchObject(REUSSI);
+  }, 30_000);
+
+  test("la conversation répond à autre chose : il reprend quand cette réponse est finie", async () => {
+    const s = await seed();
+    await lancer(s, "une tâche confiée");
+    const finir = await occuper(s);
+    await s.moi.aider();
+    await passer();
+    expect(requetes).toHaveLength(2);
+    await finir();
+    await passer();
+    expect(requetes).toHaveLength(3);
+    // Il lit ce qui s'est dit depuis.
+    expect(recit(requetes[2])).toContain("Je réponds à autre chose.");
+  }, 30_000);
+
+  /** Le serveur s'arrête pendant ou juste après le tour repris : la ligne reste prise. */
+  const couper = (id: string) =>
+    database
+      .update(workItems)
+      .set({
+        attempts: 1,
+        claimedBy: "serveur-arrete",
+        finishedAt: null,
+        leaseUntil: new Date(0),
+      })
+      .where(and(eq(workItems.kind, HELP_RESUME_KIND), eq(workItems.key, id)));
+
+  test("le serveur s'arrête pendant le tour repris : jamais refait, et la personne l'apprend une fois", async () => {
+    const s = await seed();
+    const id = await lancer(s, "une tâche confiée");
+    await s.moi.aider();
+    await serveur("a").voir();
+    await couper(id);
+    await passer();
+    await passer();
+    expect(requetes).toHaveLength(1);
+    expect(avis).toEqual([AIDE_REPRISE_COUPEE]);
+  }, 30_000);
+
+  test("le serveur s'arrête juste après le tour repris : rien n'est refait, ni dit interrompu", async () => {
+    const s = await seed();
+    const id = await lancer(s, "une tâche confiée");
+    await s.moi.aider();
+    await passer();
+    await runner.flush();
+    avis.length = 0;
+    await couper(id);
+    await passer();
+    expect(requetes).toHaveLength(2);
+    expect(avis).toEqual([]);
+    expect(await dits(s)).toEqual(["Réponse 2"]);
+    expect((await file(HELP_RESUME_KIND, id))?.finishedAt).toBeInstanceOf(Date);
+  }, 30_000);
+
+  test("la conversation est supprimée : aucun tour, et rien n'est dit", async () => {
+    const s = await seed();
+    await lancer(s, "une tâche confiée");
+    await channelStore.softDelete(s.owner, s.own.id);
+    await s.moi.aider();
+    await passer();
+    expect(requetes).toHaveLength(1);
+    expect(avis).toEqual([]);
   }, 30_000);
 });
 
@@ -1537,6 +1965,8 @@ describe("un groupe", () => {
 
   test("la ligne qui attendait porte la réponse", async () => {
     const { s, channelId, ligne } = await groupeQuiAttend();
+    // Sa ligne l'attend, pas une conversation à deux.
+    expect((await derniereVeille(s)).payload).not.toHaveProperty("runId");
     await s.moi.aider();
     await passer();
     expect(await ligne()).toMatchObject({
@@ -1544,6 +1974,8 @@ describe("un groupe", () => {
       text: "Réponse 2",
     });
     expect((await conversation(channelId))?.lastMessage).toBe("Réponse 2");
+    // Elle appartient au groupe : rien ne part dans la messagerie de la personne.
+    expect(avis).toEqual([]);
   }, 30_000);
 
   test("à plusieurs, la réponse attend l'accord de partage", async () => {

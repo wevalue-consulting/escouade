@@ -74,9 +74,10 @@ export type ComputerControlState = {
   secretRequest?: SecretRequestState;
   /**
    * Escouade (#1868) : ajouté par le serveur, jamais par l'ordinateur. L'appel d'outil dont il relance
-   * lui-même le tour (une tâche programmée, un objectif, un groupe) : l'application ne le relance pas en
-   * plus. L'appel, et non la demande : une conversation peut attendre la même demande qu'une tâche, et
-   * elle, le serveur ne la relance pas.
+   * lui-même le tour (une tâche programmée, un objectif, un groupe, et depuis #1871 une tâche confiée ou
+   * une conversation à deux menée sans onglet) : l'application ne le relance pas en plus. L'appel, et non
+   * la demande : un tour lancé depuis un onglet peut attendre la même demande qu'une tâche, et lui, le
+   * serveur ne le relance pas.
    */
   resumedByServer?: string;
   /**

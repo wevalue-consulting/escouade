@@ -2238,8 +2238,8 @@ n'avez pas accès au poste de ce collègue IA. Vous pouvez toujours lui écrire.
 permet d'atteindre ce bouton. Un lecteur d'écran annonce aussi le motif. Si une tâche attend
 un passage de relais, le bouton **Reprendre la tâche** apparaît une fois que le profil du collègue
 IA a confirmé votre accès au poste. Si le profil ne se charge pas, rechargez la conversation.
-Il n'apparaît pas quand le collègue IA reprend de lui-même, dans une tâche programmée, un objectif ou un
-groupe (#1868).
+Il n'apparaît pas quand le collègue IA reprend de lui-même (#1868, #1871) : voir
+« Quand il travaille seul », sous **Reprendre la main**.
 
 Si votre instance n'a pas d'ordinateur, ni le bouton, ni l'écran, ni l'invitation à lui faire ouvrir
 une page n'apparaissent : votre collègue IA travaille sans navigateur, sans fichiers et sans
@@ -2721,15 +2721,18 @@ remplir un seul champ, sous son écran. Si la page ne prend pas ce que vous tape
 qui a changé), l'écran vous dit pourquoi et quoi faire, et le collègue IA apprend que le champ n'est pas
 rempli : il peut vous le demander à nouveau.
 
-**Quand il travaille seul (#1868).** Dans une tâche programmée, un objectif ou un groupe, le collègue IA
-s'arrête sur sa demande d'aide, sur la main que vous avez déjà prise, ou sur un champ qu'il vous demande
-de remplir vous-même (un code, un mot de passe). Rendez la main, ou remplissez le champ : il reprend
-quelques secondes plus tard, une seule fois, et le passage de la tâche porte son vrai résultat. S'il
-répond à un autre message de la conversation, il reprend quand cette réponse est finie. Ce que vous
+**Quand il travaille seul (#1868, #1871).** Dans une tâche programmée, un objectif, un groupe ou une tâche
+que vous lui avez confiée, le collègue IA s'arrête sur sa demande d'aide, sur la main que vous avez déjà
+prise, ou sur un champ qu'il vous demande de remplir vous-même (un code, un mot de passe). Il fait de même
+dans une conversation à deux qu'il mène sans votre écran : après une validation, pour un message mis en
+attente ou venu de Slack ou de Teams, ou quand il revient de lui-même comme prévu. Rendez la main, ou
+remplissez le champ : il reprend quelques secondes plus tard, une seule fois, même si vous avez fermé
+Escouade. Sa réponse arrive dans la conversation, et le passage d'une tâche programmée porte son vrai
+résultat. S'il répond à un autre message de la conversation, il reprend quand cette réponse est finie. Ce que vous
 tapez dans le champ demandé va droit dans la page : Escouade ne le garde pas, et ne le donne pas au
 collègue IA.
 
-Il s'arrête là, et vous dit pourquoi dans la conversation et dans l'historique de la tâche :
+Il s'arrête là, et vous dit pourquoi dans la conversation, et dans l'historique d'une tâche programmée :
 
 - si vous annulez la demande ;
 - si personne ne prend la main ou ne remplit le champ dans les dix minutes ;
@@ -2743,9 +2746,7 @@ Il s'arrête là, et vous dit pourquoi dans la conversation et dans l'historique
 Demandez-lui alors de continuer. Tant que vous gardez la main, il attend. Si vous n'utilisez ni ne
 regardez son écran pendant 30 minutes (réglage par défaut), le navigateur se ferme et la page est perdue.
 
-**Limite.** Dans une tâche que vous lui avez confiée, ou une conversation à deux qu'il a reprise seul
-(après une validation, par exemple), il ne reprend pas de lui-même après une aide : écrivez-lui de
-continuer.
+Si plusieurs réponses d'une même conversation à deux attendaient la même main, seule la dernière reprend.
 
 ## Mots de passe et connexions
 
