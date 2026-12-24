@@ -86,6 +86,7 @@ export type ActivityItem = {
       reasonId?: ApprovalReasonId;
       reasonMore?: string;
       kind?: ActionKind;
+      dejaRefusee?: true;
     };
   };
 };

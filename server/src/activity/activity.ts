@@ -105,7 +105,7 @@ export type ActivityItem = {
     };
     policy?: Pick<
       ApprovalPolicyOutcome,
-      "reason" | "reasonId" | "reasonMore" | "kind"
+      "reason" | "reasonId" | "reasonMore" | "kind" | "dejaRefusee"
     >;
   };
 };
@@ -540,6 +540,7 @@ export function createActivityStore(database: Database) {
                       ? { reasonMore: action.policy.reasonMore }
                       : {}),
                     ...(action.policy.kind ? { kind: action.policy.kind } : {}),
+                    ...(action.policy.dejaRefusee ? { dejaRefusee: true } : {}),
                   },
                 }
               : {}),

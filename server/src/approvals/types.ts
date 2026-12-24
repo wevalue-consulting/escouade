@@ -166,6 +166,12 @@ export type ApprovalPolicyOutcome = {
    * Escouade, dont la carte la montre (`notDecidedInChat` de delivery/opentag-agent.ts).
    */
   readReasonFirst?: true;
+  /**
+   * Escouade (#2207) : la personne a refusé cette même action, plus tôt dans cette conversation, puis a
+   * écrit autre chose. L'action peut lui être soumise de nouveau, et sa carte le dit. Écrit à
+   * l'ouverture de la demande ; rien n'y décide de la validation.
+   */
+  dejaRefusee?: true;
   review?: {
     verdict: "proceed" | "needs_approval" | "hand_off";
     preApproved: boolean;

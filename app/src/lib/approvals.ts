@@ -129,6 +129,8 @@ export type ApprovalInboxData = {
         /** Escouade (#255) : ce qui suit la raison de l'identifiant, déjà en français. */
         reasonMore?: string;
         kind?: ActionKind;
+        /** Escouade (#2207) : la personne a déjà refusé cette même action dans cette conversation. */
+        dejaRefusee?: true;
         /**
          * Allow once and Deny only: no standing answer would take effect. The admin set this kind to
          * ask every time, or a stricter rule beats the person's own answers (Escouade, #132, #158,
