@@ -544,9 +544,9 @@ describe("les règles, une à une", () => {
     expect(main.hasAttribute("tabindex")).toBe(false);
   });
 
-  test("un écran qui dessine lui-même son `h1` : le focus y va ; pas à un titre écrit dans une conversation (#976)", () => {
+  test("un écran qui dessine lui-même son `h1` : le focus y va ; pas à un titre écrit dans une conversation, ni à celui du panneau de détails (#976)", () => {
     const doc = page(
-      '<main><div role="log"><h1>Said in the chat</h1></div><h1 data-streamdown="heading-1">Written by a Bot</h1><h1 id="own">Good morning</h1></main>',
+      '<main><div data-slot="detail-pane"><h1>In the side pane</h1></div><div role="log"><h1>Said in the chat</h1></div><h1 data-streamdown="heading-1">Written by a Bot</h1><h1 id="own">Good morning</h1></main>',
     );
     const own = doc.querySelector("#own") as HTMLElement;
     expect(goesTo(arrival(change, { tab: null }, doc.body, doc), own)).toBe(

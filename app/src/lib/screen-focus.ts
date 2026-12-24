@@ -13,12 +13,11 @@
  * CE QUI LE CORRIGE. À la fin d'une navigation qui change de chemin (`onRendered` du routeur : le
  * nouvel écran est dans la page), le focus va au titre de l'écran, le `h1` de `PageShell`
  * (`data-slot="page-title"`, focalisable par script seulement : `tabIndex={-1}`). Sans ce titre, il
- * va au `h1` que l'écran dessine lui-même (l'accueil, le navigateur, le profil d'un collègue IA, #976),
- * et sans `h1`, au `<main>` du cadre. L'un et l'autre sont focalisables le temps d'avoir le focus
+ * va au `h1` que l'écran dessine lui-même (l'accueil, le navigateur, #976), et sans `h1`, au `<main>` du cadre. L'un et l'autre sont focalisables le temps d'avoir le focus
  * (`tabindex="-1"`, retiré quand ils le perdent : un clic dans la page ne doit pas le leur rendre).
  * Changer de fenêtre ne compte pas : l'élément reçoit un `blur`, mais reste celui de la page, et le
- * navigateur lui rend le focus au retour. Un titre écrit dans une conversation n'est pas celui de
- * l'écran. C'est la règle de Modern Web Guidance
+ * navigateur lui rend le focus au retour. Un titre écrit dans une conversation, ou celui du
+ * panneau de détails ouvert à côté, n'est pas celui de l'écran. C'est la règle de Modern Web Guidance
  * (« same-document transitions », « Accessibility Routing ») : le focus va au titre ou au conteneur
  * de la vue, dès que la page est à jour. Le passage d'écran (#536) n'y change rien : `onRendered`
  * arrive pendant sa mise à jour, avant que le fondu ne joue, et le clavier agit déjà dans le nouvel
@@ -78,8 +77,12 @@ export type Arrival =
 /** Le titre d'un écran, celui de `PageShell`. */
 export const SCREEN_TITLE = 'h1[data-slot="page-title"]';
 
-/** Où un `h1` est un texte écrit (une réponse, un document), pas le titre de l'écran. */
-export const WRITTEN_CONTENT = '[role="log"], [data-streamdown]';
+/**
+ * Où un `h1` n'est pas le titre de l'écran : un texte écrit (une réponse, un document), ou le panneau de
+ * détails ouvert à côté (`DetailPanel`).
+ */
+export const NOT_SCREEN_TITLE =
+  '[role="log"], [data-streamdown], [data-slot="detail-pane"]';
 
 /**
  * Ce qui garde le focus quand il s'y trouve : un menu, une fenêtre, une liste ouverts. Les fenêtres
@@ -108,7 +111,7 @@ export function screenTarget(doc: Document): HTMLElement | null {
   const title = (screen ?? doc).querySelector<HTMLElement>(SCREEN_TITLE);
   if (title || !screen) return title;
   for (const heading of screen.querySelectorAll<HTMLElement>("h1"))
-    if (!heading.closest(WRITTEN_CONTENT)) return heading;
+    if (!heading.closest(NOT_SCREEN_TITLE)) return heading;
   return screen;
 }
 

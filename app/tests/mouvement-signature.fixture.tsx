@@ -66,8 +66,8 @@ import { screenPassage } from "@/lib/screen-passage";
  *
  * Escouade (#832) : le routeur suit aussi les changements d'écran comme celui de l'application
  * (`followScreenChanges`), pour que le test y suive le focus d'un écran à l'autre. Au bas de la barre, la
- * vraie ligne d'un collègue IA, avec son menu ; et le profil où il mène, dont le `h1` n'est pas celui de
- * `PageShell` (#976).
+ * vraie ligne d'un collègue IA, avec son menu ; et, à l'adresse où il mène, un écran qui dessine son `h1`
+ * lui-même, sans `PageShell`, comme l'accueil (#976). Le vrai profil, lui, a `PageShell`.
  */
 declare global {
   interface Window {
@@ -201,6 +201,18 @@ function Cadre() {
               </SidebarMenuItem>
             ))}
           </SidebarMenu>
+          {/* Un menu qui s'ouvre au-dessus de la page : le passage ne doit pas le cacher. */}
+          <Popover>
+            <PopoverTrigger render={<Button size="sm" variant="ghost" />}>
+              Filters
+            </PopoverTrigger>
+            <PopoverContent side="right">
+              <PopoverTitle>Shown rows</PopoverTitle>
+              <PopoverDescription>
+                Only the rows that changed this week.
+              </PopoverDescription>
+            </PopoverContent>
+          </Popover>
           <ColleagueRow
             emphasis="thread"
             open={false}
@@ -218,18 +230,6 @@ function Cadre() {
               working: false,
             }}
           />
-          {/* Un menu qui s'ouvre au-dessus de la page : le passage ne doit pas le cacher. */}
-          <Popover>
-            <PopoverTrigger render={<Button size="sm" variant="ghost" />}>
-              Filters
-            </PopoverTrigger>
-            <PopoverContent side="right">
-              <PopoverTitle>Shown rows</PopoverTitle>
-              <PopoverDescription>
-                Only the rows that changed this week.
-              </PopoverDescription>
-            </PopoverContent>
-          </Popover>
         </SidebarContent>
       </Sidebar>
       <SidebarInset className="min-h-0 overflow-hidden">
