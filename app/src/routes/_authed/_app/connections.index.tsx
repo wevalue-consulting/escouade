@@ -56,7 +56,7 @@ import {
   personalConnectionRows,
 } from "@/lib/connections/rows";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
-import { plural, t } from "@/lib/i18n";
+import { locale, plural, t } from "@/lib/i18n";
 import {
   identityProvidersQueryOptions,
   linkedAccountsQueryOptions,
@@ -64,6 +64,7 @@ import {
 import { keyedLookup } from "@/lib/lookup";
 import { useManagePaths } from "@/lib/manage-paths";
 import {
+  appsWithoutAccount,
   brokeredAccountsListedOn,
   serversListedFor,
   sharedAccountsListedOn,
@@ -391,6 +392,27 @@ const MARKS: ReadonlyMap<
  * see `app/src/lib/lookup.ts`. A missing key draws the app's initial, in `ConnectionMark`. */
 const markFor = (key: string) => keyedLookup(MARKS, key);
 
+/**
+ * Escouade (#2077) : ce que dit la page des applications activées sans compte à connecter ici. Elle ne
+ * promet pas qu'elles sont prêtes : l'accès de la personne à la messagerie est posé à part, et un collègue
+ * IA n'utilise que celles qu'on lui a données.
+ */
+function withoutAccountNotice(titles: string[]): string | null {
+  if (titles.length === 0) return null;
+  const list = new Intl.ListFormat(locale(), { type: "conjunction" }).format(
+    titles,
+  );
+  return titles.length === 1
+    ? t(
+        `Application activée, sans compte à connecter ici : ${list}. La page de chaque collègue IA dit s'il peut l'utiliser.`,
+        `Turned on, with no account to connect here: ${list}. Each Bot's page says whether it can use it.`,
+      )
+    : t(
+        `Applications activées, sans compte à connecter ici : ${list}. La page de chaque collègue IA dit lesquelles il peut utiliser.`,
+        `Turned on, with no account to connect here: ${list}. Each Bot's page says which ones it can use.`,
+      );
+}
+
 function RouteComponent() {
   const { connected: outcome, authorized, linked } = Route.useSearch();
   // #1046 : un refus arrive sur la liste. Une visite ultérieure de la fiche
@@ -561,6 +583,13 @@ function RouteComponent() {
         links: links.data ?? [],
         providers: providers.data,
       });
+  // Escouade (#2077) : l'édition personnelle liste déjà chaque application, avec ou sans compte.
+  const withoutAccount =
+    personal || !plugins.data
+      ? null
+      : withoutAccountNotice(
+          appsWithoutAccount(plugins.data).map((server) => server.title),
+        );
   const matching = rows.filter((row) =>
     `${row.title} ${row.summary}`.toLocaleLowerCase().includes(query),
   );
@@ -675,6 +704,13 @@ function RouteComponent() {
               "Couldn't load your connections. Reload the page, or ask an admin if it keeps happening.",
             )}
           </p>
+        ) : rows.length === 0 && withoutAccount ? (
+          <PageEmpty
+            icon={IconPlug}
+            title={t("Aucun compte à connecter", "No accounts to connect")}
+          >
+            {withoutAccount}
+          </PageEmpty>
         ) : rows.length === 0 ? (
           <PageEmpty
             icon={IconPlug}
@@ -781,6 +817,11 @@ function RouteComponent() {
                   `Show ${needingSetup === 1 ? "1 app" : `${needingSetup} apps`} that need setup`,
                 )}
               </Button>
+            ) : null}
+            {withoutAccount && query === "" ? (
+              <p className="mt-4 text-muted-foreground text-sm">
+                {withoutAccount}
+              </p>
             ) : null}
           </>
         )}

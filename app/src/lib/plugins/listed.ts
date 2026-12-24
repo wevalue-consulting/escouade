@@ -1,4 +1,4 @@
-import type { PluginServer } from "./queries";
+import type { CatalogueItem, PluginServer } from "./queries";
 
 /*
  * Which apps the Connections page lists, and in which group. Here and not in the route file, so
@@ -56,5 +56,25 @@ export function sharedAccountsListedOn(
 ): PluginServer[] {
   return servers.filter(
     (server) => isBrokered(server) && server.accountMode === "shared",
+  );
+}
+
+/**
+ * Escouade (#2077) : les applications activées où la personne n'a pas de compte à connecter : la
+ * messagerie (son accès est posé par l'exploitant), Grist, la recherche sur le web, un serveur ajouté par
+ * son adresse. Connexions ne les liste pas, mais les nomme : sans elles, la page disait « Aucune
+ * application » alors que l'administrateur en avait activé. Pas les outils du produit (`builtin`), qui ne
+ * sont pas des applications pour la personne, ni celles d'un courtier, qui ont leur propre règle.
+ */
+export function appsWithoutAccount(page: {
+  servers: PluginServer[];
+  catalogue: CatalogueItem[];
+}): PluginServer[] {
+  const auth = new Map(page.catalogue.map((entry) => [entry.key, entry.auth]));
+  return page.servers.filter(
+    (server) =>
+      !isBrokered(server) &&
+      auth.get(server.id) !== "user-oauth" &&
+      auth.get(server.id) !== "builtin",
   );
 }

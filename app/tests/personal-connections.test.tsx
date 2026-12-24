@@ -105,6 +105,8 @@ function server(key: string): PluginServer {
 }
 
 let servers: PluginServer[] = [];
+/** #2077 : des applications sans compte à connecter, pour les tests qui en activent. */
+let sansCompte: CatalogueItem[] = [];
 let connected: string[] = [];
 /** #1462 : celles dont le jeton est révoqué. */
 let revoked: string[] = [];
@@ -113,7 +115,7 @@ const writes: string[] = [];
 
 function page(): PluginsPage {
   return {
-    catalogue: CATALOGUE,
+    catalogue: [...CATALOGUE, ...sansCompte],
     servers,
     skills: [],
     botsMayCallBack: true,
@@ -128,6 +130,7 @@ beforeEach(() => {
   servers = [server("notion")];
   connected = [];
   revoked = [];
+  sansCompte = [];
   composio = false;
   writes.length = 0;
   global.fetch = Object.assign(
@@ -447,3 +450,59 @@ test("élision dans la liste des connexions qui demandent une clé", () =>
     const { view } = draw("personal");
     expect(await view.findByText("Demande une clé d'Anne")).toBeTruthy();
   }));
+
+describe("les applications activées sans compte à connecter (#2077)", () => {
+  const MESSAGERIE = entry("messagerie", "Messagerie", "person-vault", false);
+  const GRIST = entry("grist", "Grist", "deployment-config", false);
+  const activee = ({ key, title }: CatalogueItem) => ({
+    ...server(key),
+    title,
+  });
+  const VIDE = "Aucune application pour l'instant";
+
+  test("la messagerie seule : la page la nomme, au lieu de dire qu'il n'y a aucune application", async () => {
+    await dansLaLangue("fr", async () => {
+      sansCompte = [MESSAGERIE];
+      servers = [server("routines"), activee(MESSAGERIE)];
+      const { view } = draw("team");
+      expect(await view.findByText("Aucun compte à connecter")).toBeTruthy();
+      const texte = view.container.textContent ?? "";
+      expect(texte).toContain(
+        "Application activée, sans compte à connecter ici : Messagerie. La page de chaque collègue IA dit s'il peut l'utiliser.",
+      );
+      expect(texte).not.toContain(VIDE);
+      expect(texte).not.toContain("Routines");
+    });
+  });
+
+  test("à côté d'une application à connecter : la liste, puis les autres", async () => {
+    await dansLaLangue("fr", async () => {
+      sansCompte = [MESSAGERIE, GRIST];
+      servers = [server("notion"), activee(MESSAGERIE), activee(GRIST)];
+      const { view } = draw("team");
+      expect(await view.findByTestId("account-notion")).toBeTruthy();
+      expect(view.queryByTestId("account-messagerie")).toBeNull();
+      expect(view.container.textContent).toContain(
+        "Applications activées, sans compte à connecter ici : Messagerie et Grist.",
+      );
+    });
+  });
+
+  test("aucune application activée : la page le dit comme avant", async () => {
+    await dansLaLangue("fr", async () => {
+      sansCompte = [MESSAGERIE];
+      servers = [server("routines")];
+      const { view } = draw("team");
+      expect(await view.findByText(VIDE)).toBeTruthy();
+      expect(view.container.textContent).not.toContain("sans compte");
+    });
+  });
+
+  test("seulement des applications à connecter : rien de plus", async () => {
+    await dansLaLangue("fr", async () => {
+      const { view } = draw("team");
+      expect(await view.findByTestId("account-notion")).toBeTruthy();
+      expect(view.container.textContent).not.toContain("sans compte");
+    });
+  });
+});
