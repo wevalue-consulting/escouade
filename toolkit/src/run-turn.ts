@@ -74,7 +74,7 @@ import {
   type HeadlessWaiting,
   OPENBOT_WAITING_METADATA,
 } from "./headless-tools";
-import { avecLePassage, ecritDepuis } from "./etape-reprise";
+import { appelsDuPas, avecLePassage, ecritDepuis } from "./etape-reprise";
 import {
   maybeRunAnswerFor,
   maybeRunAnswerId,
@@ -471,12 +471,15 @@ function notRunBeside(
   stored: readonly Message[],
 ): Message[] {
   const { messages, toolCallId } = continuation.snapshot;
-  const asked = messages.find(
-    (message) =>
+  /** Le message de la carte. Le pas peut en avoir d'autres (#2156). */
+  const asked = new Set(
+    messages.flatMap((message) =>
       message.role === "assistant" &&
-      message.toolCalls?.some((call) => call.id === toolCallId),
+      message.toolCalls?.some((call) => call.id === toolCallId)
+        ? message.toolCalls.map((call) => call.id)
+        : [],
+    ),
   );
-  if (asked?.role !== "assistant") return [];
   const answered = new Set(
     messages.flatMap((message) =>
       message.role === "tool" ? [message.toolCallId] : [],
@@ -494,26 +497,37 @@ function notRunBeside(
       )
     )
       kept.set(message.toolCallId, message);
-  return (asked.toolCalls ?? [])
+  // Escouade (#2156) : du pas entier. Une phrase entre deux actions le coupe en plusieurs messages.
+  return appelsDuPas(messages, toolCallId)
     .filter((call) => call.id !== toolCallId && !answered.has(call.id))
-    .map((call): Message => {
+    .flatMap((call): Message[] => {
       const answer = kept.get(call.id);
-      if (answer) return answer;
+      if (answer) return [answer];
       const name = call.function.name;
       if (unansweredCallMayHaveActed(name))
-        return {
-          id: maybeRunAnswerId(call.id),
+        return [
+          {
+            id: maybeRunAnswerId(call.id),
+            role: "tool",
+            toolCallId: call.id,
+            content: maybeRunAnswerFor(name, SERVER_RUNS_COMPUTER),
+          },
+        ];
+      // Une action d'ordinateur d'un autre message a pu partir (#454) : la relecture le dit.
+      if (
+        !asked.has(call.id) &&
+        unansweredCallMayHaveActed(name, SERVER_RUNS_COMPUTER)
+      )
+        return [];
+      return [
+        {
+          id: `${continuation.messageId}:${call.id}`,
           role: "tool",
           toolCallId: call.id,
-          content: maybeRunAnswerFor(name, SERVER_RUNS_COMPUTER),
-        };
-      return {
-        id: `${continuation.messageId}:${call.id}`,
-        role: "tool",
-        toolCallId: call.id,
-        content: NOT_RUN_WHILE_WAITING,
-        error: NOT_RUN_WHILE_WAITING,
-      };
+          content: NOT_RUN_WHILE_WAITING,
+          error: NOT_RUN_WHILE_WAITING,
+        },
+      ];
     });
 }
 

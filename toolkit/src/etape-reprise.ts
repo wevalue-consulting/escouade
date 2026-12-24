@@ -30,6 +30,30 @@ const placeDeLEtape = (
   );
 
 /**
+ * Le premier et le dernier message du pas qui contient cette place. Une phrase écrite entre deux
+ * actions coupe un même pas en plusieurs messages du collègue IA, qui se suivent : la réponse d'un
+ * outil ou une parole de la personne ferme le pas.
+ */
+function bornesDuPas(
+  messages: readonly Message[],
+  place: number,
+): [debut: number, fin: number] {
+  let debut = place;
+  let fin = place;
+  while (messages[debut - 1]?.role === "assistant") debut -= 1;
+  while (messages[fin + 1]?.role === "assistant") fin += 1;
+  return [debut, fin];
+}
+
+/** Tous les appels du pas qui a fait celui-ci, dans leur ordre, d'un message à l'autre. */
+export function appelsDuPas(messages: readonly Message[], toolCallId: string) {
+  const place = placeDeLEtape(messages, new Set([toolCallId]));
+  if (place === -1) return [];
+  const [debut, fin] = bornesDuPas(messages, place);
+  return messages.slice(debut, fin + 1).flatMap(appelsDe);
+}
+
+/**
  * Ce que le fil contient depuis l'étape reprise, et que l'instantané n'a pas. Rien tant que personne
  * n'a parlé ni agi depuis : la reprise est alors celle d'avant. Rien non plus si le fil n'a plus
  * l'étape : rien ne dit ce qui la suit.
@@ -50,7 +74,9 @@ export function ecritDepuis(
   if (place === -1) return [];
   const connus = new Set([reprise.messageId, ...messages.map(({ id }) => id)]);
   const deLEtape = new Set(
-    [...appelsDe(etape), ...appelsDe(fil[place])].map(({ id }) => id),
+    [...appelsDuPas(messages, toolCallId), ...appelsDe(fil[place])].map(
+      ({ id }) => id,
+    ),
   );
   const suite = fil
     .slice(place + 1)
@@ -115,17 +141,23 @@ export function etapeRepriseEnDernier(
   appels: ReadonlySet<string>,
 ): Message[] {
   const place = placeDeLEtape(messages, appels);
-  const suite = messages.slice(place + 1);
+  const [debut, fin] = bornesDuPas(messages, place);
+  const suite = messages.slice(fin + 1);
   if (
     place === -1 ||
     !suite.some(avance) ||
     !suite.some((m) => m.role === "tool" && appels.has(m.toolCallId))
   )
     return messages;
-  const siens = new Set(appelsDe(messages[place]).map(({ id }) => id));
+  const siens = new Set(
+    messages
+      .slice(debut, fin + 1)
+      .flatMap(appelsDe)
+      .map(({ id }) => id),
+  );
   const deLEtape = (message: Message, index: number) =>
-    index === place ||
-    (index > place && message.role === "tool" && siens.has(message.toolCallId));
+    (index >= debut && index <= fin) ||
+    (index > fin && message.role === "tool" && siens.has(message.toolCallId));
   return [
     ...messages.filter((message, index) => !deLEtape(message, index)),
     ...messages.filter(deLEtape),

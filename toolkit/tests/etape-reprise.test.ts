@@ -3,12 +3,14 @@
 import { describe, expect, test } from "bun:test";
 import type { Message } from "@ag-ui/client";
 import {
+  appelsDuPas,
   avecLePassage,
   ecritDepuis,
   etapeRepriseEnDernier,
   jusquAuPassage,
   PASSAGE_PROP,
 } from "../src/etape-reprise";
+import { turnMessages } from "../src/run-turn";
 
 const personne = (id: string): Message => ({ id, role: "user", content: id });
 const dit = (id: string): Message => ({ id, role: "assistant", content: id });
@@ -146,5 +148,128 @@ describe("le passage que la reprise finit", () => {
       { [PASSAGE_PROP]: "m" },
     ])
       expect(jusquAuPassage(suite, props)).toBe(suite);
+  });
+});
+
+/** #2156. Le modèle écrit une phrase entre deux actions : le même pas tient en deux messages. */
+describe("un pas coupé en deux par une phrase", () => {
+  const debut = etape("m", "a", "b");
+  const fin: Message = { ...etape("n", "c", "d"), content: "Je continue." };
+  const avant = [personne("u0"), etape("vieux", "z"), reponse("z")];
+  const instantane = [...avant, personne("u1"), debut, fin];
+
+  /** Les appels, puis leur réponse, tels que le modèle les relit. */
+  const relire = (
+    toolCallId: string,
+    stored: Message[],
+    messages: Message[] = instantane,
+  ) =>
+    turnMessages({
+      seeded: [],
+      historicIds: new Set(),
+      turn: personne("tour"),
+      stored,
+      continuation: {
+        messageId: "resultat",
+        result: { content: "accordé" },
+        snapshot: {
+          runId: "run",
+          threadId: "fil",
+          toolCallId,
+          toolName: "envoyer",
+          args: {},
+          messages,
+          state: {},
+          context: [],
+          forwardedProps: undefined,
+        },
+      },
+    }).messages;
+  const contenus = (messages: Message[]) =>
+    Object.fromEntries(
+      messages.flatMap((message) =>
+        message.role === "tool" ? [[message.toolCallId, message.content]] : [],
+      ),
+    );
+
+  test("les appels du pas entier, et d'aucun autre", () => {
+    for (const appel of ["a", "d"])
+      expect(appelsDuPas(instantane, appel).map(({ id }) => id)).toEqual([
+        "a",
+        "b",
+        "c",
+        "d",
+      ]);
+    expect(appelsDuPas(instantane, "z").map(({ id }) => id)).toEqual(["z"]);
+    expect(appelsDuPas(instantane, "ailleurs")).toEqual([]);
+  });
+
+  for (const carte of ["a", "d"])
+    test(`la carte est sur ${carte} : chaque action faite se relit avec sa réponse, le message dans son ordre`, () => {
+      const autres = ["a", "b", "c", "d"].filter((id) => id !== carte);
+      const relus = relire(carte, [
+        ...instantane,
+        ...autres.map((id) => reponse(id)),
+      ]);
+      expect(contenus(relus)).toEqual({
+        z: "z",
+        a: "a",
+        b: "b",
+        c: "c",
+        d: "d",
+        [carte]: "accordé",
+      });
+      const modele = etapeRepriseEnDernier(relus, new Set([carte]));
+      expect(modele).toBe(relus);
+      expect(ids(modele.filter(({ role }) => role === "assistant"))).toEqual([
+        "vieux",
+        "m",
+        "n",
+      ]);
+    });
+
+  test("sans réponse gardée : « peut-être faite » pour une écriture, dite pour une lecture", () => {
+    const autre = (id: string, name: string): Message => ({
+      id: `m-${id}`,
+      role: "assistant",
+      toolCalls: [
+        { id, type: "function", function: { name, arguments: "{}" } },
+      ],
+    });
+    const ecriture = autre("b", "mcp__messagerie__send");
+    const lecture = autre("c", "search_memory");
+    const lus = contenus(
+      relire("a", [], [personne("u1"), etape("m", "a"), ecriture, lecture]),
+    );
+    expect(lus.b).toStartWith("Maybe run");
+    expect(lus.c).toStartWith("Not run");
+  });
+
+  test("la conversation a continué depuis : le pas entier passe après la suite, avec ses réponses, une fois", () => {
+    const suite = [personne("u2"), dit("m2")];
+    const relus = relire("a", [
+      ...instantane,
+      reponse("a", "attente"),
+      reponse("b"),
+      reponse("c"),
+      reponse("d"),
+      ...suite,
+    ]);
+    const modele = etapeRepriseEnDernier(relus, new Set(["a"]));
+    expect(ids(modele.filter(({ role }) => role !== "tool"))).toEqual([
+      "u0",
+      "vieux",
+      "u1",
+      "u2",
+      "m2",
+      "m",
+      "n",
+    ]);
+    expect(
+      modele
+        .filter(({ role }) => role === "tool")
+        .map((message) => (message as { toolCallId: string }).toolCallId)
+        .toSorted(),
+    ).toEqual(["a", "b", "c", "d", "z"]);
   });
 });
