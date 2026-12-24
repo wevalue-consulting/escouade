@@ -166,7 +166,21 @@ function RouteComponent() {
       dataFunctions={dataFunctions.data ?? []}
       key={component.name}
       onPublish={(published) => setPublished.mutate({ name, published })}
-      onSaveDraft={(description) => saveDraft.mutate({ description, name })}
+      echecs={{
+        publication: setPublished.error,
+        description: saveDraft.error,
+        grants: setGrant.error,
+        functions: setFunction.error,
+      }}
+      enregistre={saveDraft.isPending}
+      onFermer={() => {
+        saveDraft.reset();
+        setGrant.reset();
+        setFunction.reset();
+      }}
+      onSaveDraft={(description, onSuccess) =>
+        saveDraft.mutate({ description, name }, { onSuccess })
+      }
       onSetFunction={(functionName, granted) =>
         setFunction.mutate({ functionName, granted, name })
       }
@@ -245,6 +259,15 @@ function SheetRow({
   );
 }
 
+/** Un réglage que le serveur a refusé, ou qui ne lui est pas arrivé. */
+function Echec({ error }: { error: Error | null }) {
+  return error ? (
+    <p className="mt-3 text-destructive text-sm" role="alert">
+      {error.message}
+    </p>
+  ) : null;
+}
+
 /**
  * One component in full: what it is, what it looks like, what the model is told about it, and who
  * may use it.
@@ -263,6 +286,9 @@ function ComponentDetail({
   onSetFunction,
   onPublish,
   onSaveDraft,
+  onFermer,
+  echecs,
+  enregistre,
 }: {
   component: ComponentRecord;
   bots: { id: string; name: string }[];
@@ -270,10 +296,20 @@ function ComponentDetail({
   onSetGrant: (agentId: string, granted: boolean) => void;
   onSetFunction: (functionName: string, granted: boolean) => void;
   onPublish: (published: boolean) => void;
-  onSaveDraft: (description: string) => void;
+  onSaveDraft: (description: string, onSuccess: () => void) => void;
+  /** Une fenêtre se ferme : son échec ne se relit pas à la prochaine ouverture. */
+  onFermer: () => void;
+  /** Le dernier échec de chaque réglage, dit là où la personne vient d'agir. */
+  echecs: Record<"publication" | Exclude<Sheet, null>, Error | null>;
+  /** La description part au serveur : sa fenêtre attend la réponse. */
+  enregistre: boolean;
 }) {
   const [sheet, setSheet] = useState<Sheet>(null);
   const [draft, setDraft] = useState(component.draftDescription);
+  const fermer = () => {
+    setSheet(null);
+    onFermer();
+  };
   const withheld = new Set(component.withheldFrom);
   const heldFunctions = new Set(component.functions);
   const renderable =
@@ -433,6 +469,7 @@ function ComponentDetail({
             testId={`functions-${component.name}`}
           />
         </PageRows>
+        <Echec error={echecs.publication} />
       </PageSection>
 
       <PageSection title={t("Détails", "Details")}>
@@ -469,8 +506,8 @@ function ComponentDetail({
        */}
       <Dialog
         onOpenChange={(open) => {
-          if (!open) {
-            setSheet(null);
+          if (!open && !enregistre) {
+            fermer();
             setDraft(component.draftDescription);
           }
         }}
@@ -495,11 +532,13 @@ function ComponentDetail({
               rows={6}
               value={draft}
             />
+            <Echec error={echecs.description} />
           </DialogBody>
           <DialogFooter className="mt-4">
             <Button
+              disabled={enregistre}
               onClick={() => {
-                setSheet(null);
+                fermer();
                 setDraft(component.draftDescription);
               }}
               size="sm"
@@ -508,13 +547,13 @@ function ComponentDetail({
               {t("Annuler", "Cancel")}
             </Button>
             <Button
-              onClick={() => {
-                onSaveDraft(draft);
-                setSheet(null);
-              }}
+              disabled={enregistre}
+              onClick={() => onSaveDraft(draft, fermer)}
               size="sm"
             >
-              {t("Enregistrer", "Save")}
+              {enregistre
+                ? t("Enregistrement…", "Saving…")
+                : t("Enregistrer", "Save")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -522,7 +561,7 @@ function ComponentDetail({
 
       {/* Grants take effect as they are switched, so there is nothing here to save or to discard. */}
       <Dialog
-        onOpenChange={(open) => !open && setSheet(null)}
+        onOpenChange={(open) => !open && fermer()}
         open={sheet === "grants"}
       >
         <DialogContent>
@@ -565,9 +604,10 @@ function ComponentDetail({
                 })}
               </div>
             )}
+            <Echec error={echecs.grants} />
           </DialogBody>
           <DialogFooter className="mt-4">
-            <Button onClick={() => setSheet(null)} size="sm">
+            <Button onClick={fermer} size="sm">
               {t("Terminé", "Done")}
             </Button>
           </DialogFooter>
@@ -575,7 +615,7 @@ function ComponentDetail({
       </Dialog>
 
       <Dialog
-        onOpenChange={(open) => !open && setSheet(null)}
+        onOpenChange={(open) => !open && fermer()}
         open={sheet === "functions"}
       >
         <DialogContent>
@@ -624,9 +664,10 @@ function ComponentDetail({
                 })}
               </div>
             )}
+            <Echec error={echecs.functions} />
           </DialogBody>
           <DialogFooter className="mt-4">
-            <Button onClick={() => setSheet(null)} size="sm">
+            <Button onClick={fermer} size="sm">
               {t("Terminé", "Done")}
             </Button>
           </DialogFooter>
