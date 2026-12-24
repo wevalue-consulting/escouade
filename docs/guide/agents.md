@@ -2259,7 +2259,8 @@ registre. Elle ne remplace jamais un fichier qui existe déjà.
 - Un fichier fait **1 000 000 octets** au plus et doit arriver en une minute. Sinon, le collègue IA lit
   qu'il ne l'a pas, et pourquoi.
 - Cinq fichiers au plus attendent d'être enregistrés, les plus récents. Ils disparaissent quand son
-  navigateur se ferme.
+  navigateur se ferme. Le collègue IA le sait, et s'il arrive trop tard, il lit qu'il doit regarder
+  dans son dossier, puis télécharger le fichier de nouveau.
 - Ce que vous téléchargez vous-même pendant que vous avez la main n'est pas annoncé au collègue IA.
 
 **Sa page** (écran **Collègues IA**, puis son nom) s'ouvre sur lui : sa tête, son nom, et dessous sa

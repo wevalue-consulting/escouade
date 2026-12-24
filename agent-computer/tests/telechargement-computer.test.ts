@@ -129,6 +129,10 @@ async function geste(page: string) {
 const dossier = async () =>
   (await gateway.listFiles(SEAT, ACTOR, {})).entries.map(({ path }) => path);
 
+/** Ce que lit le collègue IA quand son identifiant ne désigne plus rien. */
+const EXPIRE =
+  "There is no downloaded file waiting under that id: it was already saved, five newer files took its place, or the browser closed. List your files, and download it again if it is not there.";
+
 function pret(result: Awaited<ReturnType<typeof geste>>) {
   const [fichier] = result.downloads ?? [];
   if (fichier?.state !== "ready")
@@ -176,7 +180,32 @@ describe.skipIf(!asked)("un fichier que la page fait télécharger", () => {
         path: "encore.txt",
         download: fichier.id,
       }),
-    ).rejects.toThrow("Download it again");
+    ).rejects.toThrow(EXPIRE);
+  }, 60_000);
+
+  test("l'identifiant expire au cinquième fichier plus récent : la réponse l'annonce, et le refus dit pourquoi et quoi faire", async () => {
+    const clic = await geste("/export");
+    const premier = pret(clic);
+    expect(clic.downloadNote).toContain(
+      "the file waits only until your browser closes or five newer files arrive",
+    );
+    const suivants: string[] = [];
+    for (let n = 0; n < 5; n += 1)
+      suivants.push(pret(await geste("/export")).id);
+    await expect(
+      gateway.writeFile(SEAT, ACTOR, {
+        path: "expire.txt",
+        download: premier.id,
+      }),
+    ).rejects.toThrow(EXPIRE);
+    // Les cinq plus récents attendent toujours.
+    await gateway.writeFile(SEAT, ACTOR, {
+      path: "recent.txt",
+      download: suivants[0] ?? "",
+    });
+    const fichiers = await dossier();
+    expect(fichiers).toContain("recent.txt");
+    expect(fichiers).not.toContain("expire.txt");
   }, 60_000);
 
   test("un lien vers un fichier : la réponse dit un téléchargement, sans le message de Playwright, et le registre aussi", async () => {

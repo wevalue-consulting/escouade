@@ -70,7 +70,7 @@ function noteFor(
   for (const report of reports) {
     if (report.state === "ready")
       sentences.push(
-        `The file ${report.id} (${report.bytes} bytes) is not in your workspace yet. To keep it, call computer_write_file with download set to "${report.id}" and a path you choose, then read it from there. Do not say you have it before that.`,
+        `The file ${report.id} (${report.bytes} bytes) is not in your workspace yet. To keep it, call computer_write_file with download set to "${report.id}" and a path you choose, then read it from there. Do it now: the file waits only until your browser closes or five newer files arrive. Do not say you have it before that.`,
       );
     else if (report.state === "running")
       sentences.push(

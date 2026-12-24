@@ -2028,7 +2028,7 @@ serve<StreamData & TerminalSocketData>({
             return json(
               {
                 error:
-                  "There is no downloaded file waiting under that id. Download it again.",
+                  "There is no downloaded file waiting under that id: it was already saved, five newer files took its place, or the browser closed. List your files, and download it again if it is not there.",
               },
               404,
             );

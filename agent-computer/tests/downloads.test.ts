@@ -139,6 +139,27 @@ describe("les téléchargements d'un collègue IA", () => {
     ).toBeUndefined();
   });
 
+  test("jusqu'à cinq fichiers attendent ensemble ; le sixième n'efface que le plus ancien", async () => {
+    const { downloads, actes, commence } = banc();
+    const ids: string[] = [];
+    for (let n = 1; n <= 6; n += 1) {
+      commence(`fichier ${n}`, Promise.resolve(await fichier(String(n))));
+      await downloads.settle();
+      const [recu] = downloads.report();
+      if (recu?.state !== "ready") throw new Error("Pas reçu.");
+      ids.push(recu.id);
+      expect(actes).toEqual(n < 6 ? [] : ["effacé fichier 1"]);
+    }
+    expect(ids.map((id) => downloads.held(id) !== undefined)).toEqual([
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+    ]);
+  });
+
   test("ce qu'une personne télécharge pendant qu'elle tient le navigateur n'est pas dit au collègue IA", async () => {
     const { downloads, commence } = banc({}, () => false);
     commence("bulletin-de-paie.pdf", Promise.resolve(await fichier("x")));
