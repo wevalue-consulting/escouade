@@ -163,6 +163,8 @@ Non-objectifs :
   `server/tests/reponse-pendant-un-tour.test.ts` le montre pendant le tour d'un onglet et pendant
   une tâche du serveur. Une conversation encore occupée au bout des attentes : la personne est
   prévenue de renvoyer sa réponse.
+  Depuis #715, la boucle lit aussi l'état « travaille » avant de lancer un tour : entre deux
+  exécutions d'un tour de l'onglet, le verrou est libre, et la réponse le coupait.
 
 ### Les validations
 

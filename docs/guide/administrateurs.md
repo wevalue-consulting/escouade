@@ -3426,7 +3426,7 @@ fait (#410).
   arrêté à son échéance (cinq minutes au plus), mais il peut garder la conversation le temps de
   finir l'outil en cours, et plusieurs tours à la suite peuvent la tenir plus longtemps.
   Une réponse donnée pendant que l'onglet exécute un outil, entre deux étapes du même tour, attend
-  aussi la fin du tour entier. Avant, elle prenait la conversation à ce moment-là, et le tour de
+  aussi la fin du tour entier, dans la même limite d'environ neuf minutes. Avant, elle prenait la conversation à ce moment-là, et le tour de
   l'onglet s'arrêtait (#715).
 - Le tour échoue, ou la conversation reste occupée au-delà : le collègue IA le dit, avec la raison
   en mots simples : **I couldn't pick up your answer (…), so please send it again.** L'erreur

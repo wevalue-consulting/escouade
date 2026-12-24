@@ -294,6 +294,26 @@ export function createPersonResponseTick(deps: {
       );
   };
 
+  /*
+   * Escouade (#715) : ENTRE DEUX EXÉCUTIONS D'UN TOUR DE L'ONGLET, le verrou est libre pendant que le
+   * navigateur exécute un outil. Repris là, le tour de la réponse prendrait la conversation, et
+   * l'exécution suivante de l'onglet serait refusée. La réponse attend donc la fin du tour entier,
+   * comme devant le verrou (`notCarriedOn`). Un état illisible n'est pas une conversation libre.
+   *
+   * Autour du tour seulement : la réponse à l'exécution d'un objectif qui l'attend n'en lance pas
+   * (`resumeWaiting`), et n'a donc rien à attendre.
+   */
+  const onceFree =
+    (run: TurnRunner): TurnRunner =>
+    async (turn) => {
+      const busy = await deps.threadBusy(turn.threadId).catch((error) => {
+        logged("person-response-busy-unchecked")(error);
+        return true;
+      });
+      if (busy) throw new ThreadBusyError(turn.threadId);
+      return run(turn);
+    };
+
   /** The answer, resumed as the same kind of turn that asked. */
   const carryOn = async (item: WorkItem) => {
     const payload = responsePayloadSchema.parse(item.payload);
@@ -302,26 +322,14 @@ export function createPersonResponseTick(deps: {
         "The saved question owner does not match.",
       );
     await authoriseQuestion(payload.question);
-    /*
-     * Escouade (#715) : ENTRE DEUX EXÉCUTIONS D'UN TOUR DE L'ONGLET, le verrou est libre pendant que le
-     * navigateur exécute un outil. Repris là, le tour de la réponse prendrait la conversation, et
-     * l'exécution suivante de l'onglet serait refusée. La réponse attend donc la fin du tour entier,
-     * comme devant le verrou (`notCarriedOn`). Un état illisible n'est pas une conversation libre.
-     */
-    const { threadId } = payload.question;
-    const busy = await deps.threadBusy(threadId).catch((error) => {
-      logged("person-response-busy-unchecked")(error);
-      return true;
-    });
-    if (busy) throw new ThreadBusyError(threadId);
     const outcome = await resumePersonQuestion({
       ownerUserId: payload.ownerUserId,
       question: payload.question,
       response: payload.response,
       messageId: `person-response:${item.key}`,
-      runTurn: approvalContinuationRunner,
+      runTurn: onceFree(approvalContinuationRunner),
       responsibilities: responsibilityStore,
-      responsibilityTurn: responsibilityAnswerTurn,
+      responsibilityTurn: (goal) => onceFree(responsibilityAnswerTurn(goal)),
     });
     return { payload, replyText: outcome.replyText };
   };
