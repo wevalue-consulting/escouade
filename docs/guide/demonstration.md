@@ -40,9 +40,10 @@ une démonstration.
   `.env`, sans accent. Le profil souverain (`.env.souverain.example`) le fait déjà. Si **Données
   ouvertes** n'est pas proposée dans **Administration → Applications**, lisez le journal du
   serveur au démarrage : un nom mal écrit y est dit (`public-sources-unknown`, #1577).
-- **L'application ajoutée et accordée** : **Administration → Applications**, ajout de **Données
-  ouvertes** (sans adresse ni clé), puis, sur la page de l'application, **Donner des outils…** :
-  choisissez l'**Assistant général**, cochez les outils, puis **Donner**
+- **L'application ajoutée et accordée** : **Administration → Applications**, ouvrez **Données
+  ouvertes** et basculez **Activer pour ce déploiement** (sans adresse ni clé), puis, sur la même page,
+  **Donner des outils…** : choisissez l'**Assistant général**, cochez les outils (**Tout sélectionner**),
+  puis **Donner**
   ([Ouvrir les données ouvertes de l'État](administrateurs.md#ouvrir-les-données-ouvertes-de-létat)).
   Le paquet n'accorde aucun outil : sans ce geste, l'Assistant général consulte Veille ou
   Documentation, ou dit quelle application manque, et le deuxième temps ne montre plus ce qu'il doit.
@@ -149,7 +150,9 @@ qui part, ce sont les mots de la recherche, jamais votre nom. »
   **Citer une donnée publique**, sans que personne tape `/`. Les autres, dépliées, montrent ses appels, en
   français : en général **Rechercher des jeux de données**, **Lire la fiche d'un jeu de données**,
   **Décrire un tableau**, puis **Lire un tableau** ou **Compter dans un tableau**. Ne dépliez pas
-  « Raisonnement » : c'est le texte brut du modèle, souvent en anglais. Une ligne peut dire
+  « Raisonnement » : c'est le texte brut du modèle, souvent en anglais. Si le modèle raisonne entre deux
+  appels, rien n'est regroupé : **A lu une compétence** a sa propre ligne, et chaque appel aussi, sous son
+  nom, suivi de « Données ouvertes ». Une ligne peut dire
   « 2 problèmes » : deux de ses appels ont échoué, et il a continué autrement.
 - **Dans la barre de gauche**, une seule ligne **En cours**, au titre du sujet où vous venez d'écrire : elle
   ne dit pas que deux sujets avancent. Quand le compte rendu est prêt, un point apparaît sur cette ligne
@@ -174,8 +177,8 @@ et 1 minute 40 le 22
 ([relevé](https://github.com/wevalue-consulting/escouade/issues/1821#issuecomment-7931438556)) : il avait
 le chiffre au bout de 30 secondes, puis il l'a recoupé. Une demande de même forme avait pris environ
 35 secondes sur la première instance, le 14 décembre (#874). Comptez jusqu'à deux minutes. C'est la plus
-longue attente du scénario : pour l'occuper, dépliez une ligne **Utilisé Données ouvertes** et commentez
-ses appels.
+longue attente du scénario : pour l'occuper, dépliez une ligne **Utilisé Données ouvertes**, ou celle d'un
+appel, et commentez ce qu'il cherche.
 
 **Si ça ne vient pas.**
 
@@ -233,6 +236,10 @@ Sous la réponse, une phrase de l'application, que le modèle n'écrit pas : « 
 peut recevoir ce compte rendu. Si « Points à confirmer » évoque une personne de plus, cherchez « compte
 rendu » dans la transcription : la réunion a peut-être déjà dit non. » Elle s'affiche à chaque premier
 compte rendu, même juste (#1833).
+
+Au-dessus du champ, la proposition **Faire le compte rendu d'une réunion** est toujours là : la première
+conversation garde celles de son collègue ([Votre première tâche](agents.md#votre-première-tâche)). Ne
+cliquez pas dessus : elle enverrait tout de suite une nouvelle demande dans ce sujet.
 
 Puis **Relire dans la transcription** : choisissez le repère `00:51` pour montrer le passage cité à côté du
 brouillon.
@@ -366,5 +373,7 @@ général lit lui-même (`server/tests/citation-assistant-general.test.ts`,
 brouillon sans outil (`server/tests/attachment-mime.test.ts`, `server/tests/first-minutes.test.ts`,
 `server/tests/trous-transcription.test.ts`), et la note qui dit au modèle que les repères de
 `littoral.vtt` sont des temps écoulés, pas des heures (`server/tests/reperes-transcription.test.ts`).
-Ils ne disent rien de ce que répond un modèle réel :
-seul le rejeu sur une instance le dit.
+Le 24 décembre 2026, une session a aussi suivi cette page dans un navigateur, sur ordinateur et à la taille
+d'un téléphone, avec un modèle et des données ouvertes simulés : les libellés et l'ordre des écrans sont ceux
+de la page. Ce n'est pas un rejeu. Rien de cela ne dit ce que répond un modèle réel, ni en combien de
+temps : seul le rejeu sur une instance le dit.
