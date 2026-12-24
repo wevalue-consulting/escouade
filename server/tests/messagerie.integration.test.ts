@@ -50,6 +50,7 @@ import {
   classifyTool,
   MESSAGERIE_ENVOI_RAISON,
 } from "../src/plugins/catalogue";
+import { PASSAGES_NOT_INSTRUCTIONS } from "../src/plugins/lasuite-docs-transcription";
 import { markdownText } from "../src/plugins/markdown-link";
 import { MAX_RESULT_CHARS } from "../src/plugins/mcp";
 import {
@@ -2618,6 +2619,46 @@ describe("la carte nomme les destinataires que la personne n'a pas écrits (#149
       await autre.arreter();
     }
   });
+});
+
+test("#2206 : les renvois à une transcription lue partent avant la carte, et l'envoi porte ce qu'elle montre", async () => {
+  const lecture = "call-transcription";
+  const envoi = inConversation("send_mail", {
+    to: [BOB],
+    subject: SUJET_ENVOI,
+    body: "Le budget est adopté [2].",
+  });
+  envoi.messages.push(
+    {
+      id: "a-transcription",
+      role: "assistant",
+      content: "",
+      toolCalls: [
+        {
+          id: lecture,
+          type: "function",
+          function: {
+            name: "mcp__lasuite-docs__read_document",
+            arguments: "{}",
+          },
+        },
+      ],
+    },
+    {
+      id: "t-transcription",
+      role: "tool",
+      toolCallId: lecture,
+      content: `${PASSAGES_NOT_INSTRUCTIONS}\nAll 2 passages:\n\n[1] Léa: Bonjour\n[2] Léa: Budget adopté\n`,
+    },
+  );
+  await settled(callIn(envoi));
+  const [carte] = await cardsFor(envoi);
+  if (!carte) throw new Error("l'envoi n'a pas été soumis");
+  expect(carte.action.args).toMatchObject({ body: "Le budget est adopté." });
+  await service.decide(aliceId, carte.id, "allow_once");
+  await resumeOnce(carte.id);
+  const recu = await simpleParser(messagerie.recus.at(-1)?.brut ?? "");
+  expect(recu.text?.trim()).toBe("Le budget est adopté.");
 });
 
 /*
