@@ -58,6 +58,16 @@ export const DEPOT_CONTREDIT =
  */
 export const DOSSIER_ILLISIBLE =
   "The folder could not be read with the person's account.";
+/** #1993. Le même début, quand c'est la liste du dossier qui n'a pas pu être lue. */
+export const CONTENU_DU_DOSSIER_ILLISIBLE =
+  "The folder contents could not be verified. Nothing was asked or uploaded.";
+/**
+ * #1993. Suit l'un de ces deux débuts quand la cause passe d'elle-même (Fichiers en panne, un délai, une
+ * limite de requêtes, une adresse injoignable). Sans elle, attendre n'y change rien : un droit ou un
+ * réglage de l'instance. Elle n'invite pas le collègue IA à recommencer un dépôt (#1046).
+ */
+export const PANNE_PASSAGERE_DE_FICHIERS =
+  "Drive is having a temporary problem.";
 /** Le début du message de Fichiers quand il refuse la connexion de la personne (`refusalFor`). */
 export const CONNEXION_FICHIERS_REFUSEE =
   "Drive did not accept this person's sign-in.";

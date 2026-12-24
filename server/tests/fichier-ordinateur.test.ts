@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { expect, test } from "bun:test";
+import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
+import { ApprovalRefusedError } from "../src/approvals/types";
 import type { ComputerSeat } from "../src/computer/computer-key";
 import {
   copieRefusee,
@@ -208,9 +210,38 @@ test("le reçu porte le nom du fichier d'origine, nettoyé et coupé ; le poste 
   expect(noms.at(-1)).toBe(piege);
   // Coupé, sans laisser une moitié d'emoji.
   const long = nomDeCopie(`${"a".repeat(119)}😀${"b".repeat(50)}.pdf`);
-  expect(long).toEndWith("…");
-  expect(long.length).toBeLessThanOrEqual(121);
-  expect(long.isWellFormed()).toBe(true);
+  expect(long).toBe(`${"a".repeat(119)}…`);
+});
+
+test("#1993 : l'ordinateur qui ne prend pas le fichier le dit avec son nom ; une carte ou un arrêt gardent leur erreur", async () => {
+  const copier = (error: Error, signal?: AbortSignal) =>
+    saveDownloadedFile(
+      {
+        saveFileToComputer: async () => {
+          throw error;
+        },
+        ...(signal ? { signal } : {}),
+      },
+      "devis.pdf",
+      new Response("abc"),
+    );
+  expect(
+    await copier(new Error("Le poste n'a pas confirmé les octets du fichier.")),
+  ).toEqual({
+    text: "« devis.pdf » : la copie sur l'ordinateur n'est pas confirmée. Le poste n'a pas confirmé les octets du fichier.",
+    isError: true,
+    truncated: false,
+    definitive: true,
+  });
+  // Une adresse interne du poste ne sort pas.
+  expect(
+    (await copier(new Error("http://poste.interne:4000 is down"))).text,
+  ).not.toContain("poste.interne");
+  for (const error of [
+    new HeadlessToolSuspension("Valider ?", { kind: "approval" }),
+    new ApprovalRefusedError("Refusé."),
+  ])
+    expect(await copier(error).catch((leve: unknown) => leve)).toBe(error);
 });
 
 test("un fichier trop lourd est refusé avec son nom et la limite, annoncé ou non par Content-Length", async () => {

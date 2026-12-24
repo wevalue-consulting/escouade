@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { outcomeForPerson } from "@openbot/shared/approval-outcomes";
 import {
   DOCX_MIME,
   MAX_EXTRACTED_CHARACTERS,
@@ -2118,7 +2120,7 @@ describe("#1046 · Fichiers indisponible", () => {
     );
     expect(refuse).toEqual({
       refusal:
-        "The folder could not be read with the person's account. Drive refused this request (503): Upstream overloaded.",
+        "The folder could not be read with the person's account. Drive is having a temporary problem. Drive refused this request (503): Upstream overloaded.",
     });
     expect(
       await leve(
@@ -2127,8 +2129,54 @@ describe("#1046 · Fichiers indisponible", () => {
       ),
     ).toEqual({
       refusal:
-        "The folder could not be read with the person's account. Drive did not answer in time.",
+        "The folder could not be read with the person's account. Drive is having a temporary problem. Drive did not answer in time.",
     });
+  });
+
+  // Escouade (#1993) : attendre ne se conseille que pour une cause qui passe d'elle-même.
+  test("la liste du dossier refusée : une panne ou une limite s'attend, un droit ou une réponse illisible non", async () => {
+    const lu = async (reponse: () => Response) => {
+      const real = globalThis.fetch;
+      globalThis.fetch = (async (
+        input: string | URL | Request,
+        init?: RequestInit,
+      ) =>
+        new URL(input instanceof Request ? input.url : input).pathname.endsWith(
+          "/children/",
+        )
+          ? reponse()
+          : real(input, init)) as unknown as typeof fetch;
+      try {
+        const avant = await readBeforeApproval(
+          "upload_file",
+          {
+            filename: "note-1993.md",
+            content: "# Note",
+            folderId: ALICE_FOLDER,
+          },
+          async () => alice(),
+          ENVIRONMENT,
+        );
+        return outcomeForPerson(
+          avant && "refusal" in avant ? avant.refusal : "",
+          "fr",
+        );
+      } finally {
+        globalThis.fetch = real;
+      }
+    };
+    for (const status of [429, 503])
+      expect(await lu(() => Response.json({}, { status }))).toContain(
+        "Attendez quelques minutes",
+      );
+    for (const reponse of [
+      () => Response.json({ detail: "Interdit." }, { status: 403 }),
+      () => new Response("<html>"),
+    ]) {
+      const dit = await lu(reponse);
+      expect(dit).toContain("prévenez l'administrateur");
+      expect(dit).not.toContain("Attendez");
+    }
   });
 
   /*
@@ -2257,7 +2305,7 @@ describe("#1046 · Fichiers indisponible", () => {
       );
       expect(avant).toEqual({
         refusal:
-          "The folder could not be read with the person's account. Drive did not answer in time.",
+          "The folder could not be read with the person's account. Drive is having a temporary problem. Drive did not answer in time.",
       });
     } finally {
       globalThis.fetch = real;

@@ -4,15 +4,23 @@ import {
   MAX_COMPUTER_FILE_BYTES,
   readBytesAtMost,
 } from "@openbot/shared/file-download";
+import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import {
   type ComputerAccessProfile,
   canUseComputer,
 } from "../agents/computer-access";
 import type { AgentActor } from "../agents/profile-types";
+import { ApprovalRefusedError } from "../approvals/types";
 import type { AuditInitiator } from "../audit";
+import { cutAtCodeUnits } from "../channels/text";
 import type { ComputerGateway } from "../computer/gateway";
 import { surUneLigne } from "../documents/pdf-text";
-import { commeLu, markdownText, PORTE_UNE_ADRESSE } from "./markdown-link";
+import {
+  commeLu,
+  markdownText,
+  messageDuReseau,
+  PORTE_UNE_ADRESSE,
+} from "./markdown-link";
 import type { McpCallResult } from "./mcp";
 
 export { MAX_COMPUTER_FILE_BYTES };
@@ -87,7 +95,7 @@ const NOM_DE_COPIE = 120;
 export function nomDeCopie(name: string): string {
   const nom = surUneLigne(name).trim();
   return nom.length > NOM_DE_COPIE
-    ? `${nom.slice(0, NOM_DE_COPIE).toWellFormed().trimEnd()}…`
+    ? `${cutAtCodeUnits(nom, NOM_DE_COPIE).toWellFormed().trimEnd()}…`
     : nom;
 }
 
@@ -97,12 +105,14 @@ export function nomDeCopie(name: string): string {
  * Drive (#519).
  */
 export function copieRefusee(name: string, motif: string): string {
+  return `${fichierNomme(name)} n'a pas été copié sur l'ordinateur. ${motif}`;
+}
+
+function fichierNomme(name: string): string {
   const nom = nomDeCopie(name);
-  const fichier =
-    nom === "" || PORTE_UNE_ADRESSE.test(commeLu(nom))
-      ? "Un fichier dont le nom ne peut pas être répété ici"
-      : `« ${markdownText(nom)} »`;
-  return `${fichier} n'a pas été copié sur l'ordinateur. ${motif}`;
+  return nom === "" || PORTE_UNE_ADRESSE.test(commeLu(nom))
+    ? "Un fichier dont le nom ne peut pas être répété ici"
+    : `« ${markdownText(nom)} »`;
 }
 
 /** Le motif d'un fichier trop lourd, avec la limite. */
@@ -155,7 +165,26 @@ export async function saveDownloadedFile(
   )
     return refus(incomplet);
   connection.signal?.throwIfAborted();
-  const receipt = await connection.saveFileToComputer(name, bytes);
+  let receipt: Awaited<ReturnType<SaveFileToComputer>>;
+  try {
+    receipt = await connection.saveFileToComputer(name, bytes);
+  } catch (error) {
+    // Une carte qui attend, un refus de la porte ou un arrêt du tour gardent leur sens pour la suite.
+    if (
+      connection.signal?.aborted ||
+      error instanceof HeadlessToolSuspension ||
+      error instanceof ApprovalRefusedError
+    )
+      throw error;
+    // Escouade (#1993) : l'ordinateur ne l'a pas pris, ou ne l'a pas confirmé : on ne sait pas lequel.
+    const dit = messageDuReseau(error);
+    return {
+      text: `${fichierNomme(name)} : la copie sur l'ordinateur n'est pas confirmée.${dit ? ` ${dit}` : ""}`,
+      isError: true,
+      truncated: false,
+      definitive: true,
+    };
+  }
   // Escouade (#1993) : le nom d'origine, que le chemin (`import-…`) ne dit pas.
   return {
     text: JSON.stringify({ ...receipt, name: nomDeCopie(name) }),

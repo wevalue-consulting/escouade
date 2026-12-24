@@ -13,10 +13,12 @@ import {
 import { de } from "@openbot/shared/elision";
 import {
   CONNEXION_FICHIERS_REFUSEE,
+  CONTENU_DU_DOSSIER_ILLISIBLE,
   DEPOT_A_VERIFIER,
   DEPOT_CONTREDIT,
   DOSSIER_ILLISIBLE,
   MAX_DEPOT_OCTETS,
+  PANNE_PASSAGERE_DE_FICHIERS,
   REFUS_DEPOT,
   REFUS_DEPOT_AVANT_CARTE,
   REFUS_STOCKAGE,
@@ -434,7 +436,16 @@ type DriveAnswer =
       status?: number;
       /** Fichiers a voulu une session du navigateur, que l'API externe n'a pas (#355). */
       browserSessionOnly?: true;
+      /** Escouade (#1993) : la cause passe d'elle-même (panne, délai, limite, adresse injoignable). */
+      passagere?: true;
     };
+
+/** Escouade (#1993) : pourquoi le dossier d'un dépôt n'a pas pu être lu, après `debut`. */
+const dossierNonLu = (
+  debut: string,
+  lu: { message: string; passagere?: true },
+): string =>
+  `${debut} ${lu.passagere ? `${PANNE_PASSAGERE_DE_FICHIERS} ` : ""}${lu.message}`;
 
 /**
  * Une requête à l'API externe de Fichiers, avec le jeton de la personne, sur un chemin écrit ici.
@@ -505,6 +516,7 @@ async function drive(
     // #1046 : un outil de lecture se redemande plus tard ; une écriture et ses lectures, non.
     return {
       ok: false,
+      passagere: true,
       message:
         options.write || connection.pourUneEcriture
           ? said
@@ -535,7 +547,9 @@ async function drive(
       ),
       ...(asksForBrowserSession(said)
         ? { browserSessionOnly: true as const }
-        : {}),
+        : response.status === 429 || response.status >= 500
+          ? { passagere: true as const }
+          : {}),
     };
   }
   const parsed = await jsonWithin(response, MAX_DRIVE_RESPONSE_CHARS);
@@ -547,6 +561,9 @@ async function drive(
         : lectureARedemander(said);
     return {
       ok: false,
+      ...(!parsed.ok && (parsed.reason === "timeout" || parsed.reason === "cut")
+        ? { passagere: true as const }
+        : {}),
       message: !parsed.ok
         ? {
             too_long: `Drive answered with more than ${MAX_DRIVE_RESPONSE_CHARS} characters, which this deployment does not read.`,
@@ -713,6 +730,7 @@ async function readListing(
       if (page === 1) return answer;
       return {
         ok: false,
+        ...(answer.passagere ? { passagere: true as const } : {}),
         message: `Drive could not continue the list. ${answer.message} Do not assume a file is absent.`,
       };
     }
@@ -1227,7 +1245,7 @@ export async function readBeforeApproval(
     )
       return { refusal: REFUS_DEPOT.dossierIndisponible };
     return {
-      refusal: `${DOSSIER_ILLISIBLE} ${read.message}`,
+      refusal: dossierNonLu(DOSSIER_ILLISIBLE, read),
     };
   }
   const folder = (read.body ?? {}) as DriveFolder;
@@ -1268,7 +1286,7 @@ export async function readBeforeApproval(
     return { refusal: phraseAppelArrete("Fichiers") };
   if (!children.ok)
     return {
-      refusal: `The folder contents could not be verified. Nothing was asked or uploaded. ${children.message}`,
+      refusal: dossierNonLu(CONTENU_DU_DOSSIER_ILLISIBLE, children),
     };
   const names = children.items.map((item) => text(listedTarget(item)?.title));
   const propose =
