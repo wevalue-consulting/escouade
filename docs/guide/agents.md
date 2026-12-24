@@ -2749,6 +2749,10 @@ le lui demandez, ou si le texte est de lui. Quand sa demande de validation s'aff
 déjà présent : Effacé et remplacé par ce texte ». Un champ de formulaire ordinaire se remplace, sauf un
 texte de plus de 200 signes, qu'il traite comme un document.
 
+Deux limites. Un éditeur qui dessine son texte au lieu de l'écrire dans la page n'est pas protégé :
+l'ordinateur ne voit pas qu'il est rempli. S'il sélectionne tout au clavier puis appuie sur Suppr (Ctrl+A,
+Suppr), le texte s'efface aussi sans cet avertissement.
+
 **Limite.** Dans une tâche que vous lui avez confiée, ou une conversation à deux qu'il a reprise seul
 (après une validation, par exemple), il ne reprend pas de lui-même après une aide : écrivez-lui de
 continuer.
