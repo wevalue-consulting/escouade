@@ -19,7 +19,10 @@ import { outboxSession } from "@/components/channels/composer/offline-outbox";
 import { ConversationIntro } from "@/components/channels/conversation-intro";
 import { ConversationView } from "@/components/channels/conversation-view";
 import { waitingForNetwork } from "@/components/channels/offline-notice";
-import { seedMessage } from "@/components/channels/transcript-messages";
+import {
+  seedMessage,
+  stashSentFirstMessage,
+} from "@/components/channels/transcript-messages";
 import { EscouadeLogo } from "@/components/layout/escouade-logo";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { AmorcesDuCollegue } from "@/components/starter-tour/amorces";
@@ -43,7 +46,11 @@ import {
 } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useConfirmedSession } from "@/lib/auth/session-watch";
-import { type FirstFile, sendFirstFile } from "@/lib/channels/first-message";
+import {
+  type FirstFile,
+  readNewTopic,
+  sendFirstFile,
+} from "@/lib/channels/first-message";
 import { channelKeys } from "@/lib/channels/queries";
 import { useStartChannel } from "@/lib/channels/start";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
@@ -258,6 +265,7 @@ function NewConversation({
   const [delivered, setDelivered] = useState<{
     channelId: string;
     owner: string;
+    text: string;
   }>();
   // #1176 : attendre que le champ ait levé sa protection après confirmation.
   // Une analyse longue peut se terminer après un changement de page ou de compte.
@@ -270,6 +278,8 @@ function NewConversation({
         delivered.owner
     )
       return;
+    // #2130 : le message reste à l'écran pendant que la conversation relit son fil.
+    stashSentFirstMessage(delivered.channelId, delivered.text);
     void navigate({
       to: "/channel/$channelId",
       params: { channelId: delivered.channelId },
@@ -283,6 +293,8 @@ function NewConversation({
   useEffect(() => {
     if (!changed) return;
     setFirst(undefined);
+    // #2130 : les mots montrés pendant l'envoi sont ceux du compte qui l'a lancé.
+    setSent(null);
     setError(
       t(
         "Le destinataire ou le compte a changé. La pièce a été retirée. Joignez-la de nouveau si nécessaire.",
@@ -334,6 +346,7 @@ function NewConversation({
           first.owner;
       if (!current()) return;
       setError(null);
+      if (draft.text.trim()) setSent(seedMessage(draft.text, newId()));
       setSendingFile(true);
       try {
         if (changed || to || (draft.agentId && draft.agentId !== first.agentId))
@@ -350,8 +363,10 @@ function NewConversation({
           composition,
         );
         if (!current()) return;
+        await readNewTopic(queryClient, channelId);
+        if (!current()) return;
         setFirst(undefined);
-        setDelivered({ channelId, owner: first.owner });
+        setDelivered({ channelId, owner: first.owner, text: draft.text });
         void queryClient.invalidateQueries({ queryKey: channelKeys.all });
         void queryClient.invalidateQueries({
           queryKey: [...settingsKeys.all, "preferences"],
@@ -359,6 +374,7 @@ function NewConversation({
       } catch (caught) {
         // Un rejet remet les mots dans le champ. Jamais sur le compte suivant.
         if (!current()) return;
+        setSent(null);
         setError(
           caught instanceof Error
             ? caught.message

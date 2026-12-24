@@ -3,6 +3,7 @@ import type { Message } from "@ag-ui/core";
 import {
   seedMessage,
   stashFirstMessage,
+  stashSentFirstMessage,
   takeFirstMessage,
   transcriptMessages,
 } from "../src/components/channels/transcript-messages";
@@ -71,6 +72,16 @@ describe("the first-message stash", () => {
 
   test("has nothing for a channel that was opened normally", () => {
     expect(takeFirstMessage("channel_never_stashed")).toBeNull();
+  });
+
+  test("#2130 : dit qu'un message est déjà parti, et n'a rien à montrer pour une pièce sans un mot", () => {
+    stashSentFirstMessage("channel_e", "hello");
+    expect(takeFirstMessage("channel_e")).toEqual({
+      text: "hello",
+      alreadySent: true,
+    });
+    stashSentFirstMessage("channel_f", " ");
+    expect(takeFirstMessage("channel_f")).toBeNull();
   });
 
   test("keeps two channels' messages apart", () => {

@@ -28,6 +28,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as NewBotSheetModule from "@/components/agents/new-bot-sheet";
+import { takeFirstMessage } from "@/components/channels/transcript-messages";
 import * as SidebarToggleModule from "@/components/layout/sidebar-toggle";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
 import { authKeys } from "@/lib/auth/queries";
@@ -863,6 +864,7 @@ function delayFirstFile() {
   const original = globalThis.fetch;
   const pending = Promise.withResolvers<Response>();
   const sends: FormData[] = [];
+  const topicReads: string[] = [];
   globalThis.fetch = (async (input, init) => {
     if (
       String(input) === "/api/channels/first-message" &&
@@ -872,6 +874,9 @@ function delayFirstFile() {
       if (sends.length === 1) return pending.promise;
       return NativeResponse.json({ channelId: "confirmed" });
     }
+    // #2130 : la fiche du nouveau sujet se lit pendant que le message est encore à l'écran.
+    if (String(input).endsWith("/api/channels/confirmed"))
+      topicReads.push(window.location.pathname);
     return NativeResponse.json({}, { status: 404 });
   }) as typeof fetch;
   const query = queryClientWithEdition(SEVERAL_BOTS, "team");
@@ -910,6 +915,7 @@ function delayFirstFile() {
     view,
     pending,
     sends,
+    topicReads,
     start,
     send,
     dispose: () => {
@@ -922,11 +928,16 @@ function delayFirstFile() {
 
 for (const text of ["", "Summarise."]) {
   test(`#1176 : pendant l'envoi de la pièce ${text ? "avec texte" : "seule"}, protéger le départ et reprendre après refus`, async () => {
-    const { view, history, pending, start, send, sends, dispose } =
+    const { view, history, pending, start, send, sends, topicReads, dispose } =
       delayFirstFile();
     const confirm = spyOn(window, "confirm").mockReturnValue(false);
     try {
       await start(text);
+      // #2130 : les mots restent à l'écran pendant l'envoi. Sans un mot, aucune bulle vide.
+      const said = () =>
+        view.container.querySelectorAll('[role="log"] [data-message-id]')
+          .length;
+      expect(said()).toBe(text ? 1 : 0);
       expect(reloadWarns()).toBe(true);
       await act(async () => history.push("/channel/other"));
       expect(confirm).toHaveBeenCalledTimes(1);
@@ -940,6 +951,7 @@ for (const text of ["", "Summarise."]) {
       expect(view.getByRole("textbox", { name: "Message" }).textContent).toBe(
         text,
       );
+      expect(said()).toBe(0);
       expect(view.getByText("meeting.txt")).toBeTruthy();
       expect(reloadWarns()).toBe(true);
       await send();
@@ -947,10 +959,14 @@ for (const text of ["", "Summarise."]) {
       expect(confirm).toHaveBeenCalledTimes(2);
       expect(reloadWarns()).toBe(false);
       expect(history.location.pathname).toBe("/channel/confirmed");
+      expect(topicReads[0]).toBe("/channel/new");
       expect(sends).toHaveLength(2);
       expect(sends[0].get("requestId")).toBeTruthy();
       expect(sends[1].get("requestId")).toBe(sends[0].get("requestId"));
       expect(sends[1].get("text")).toBe(text);
+      expect(takeFirstMessage("confirmed")).toEqual(
+        text ? { text, alreadySent: true } : null,
+      );
     } finally {
       confirm.mockRestore();
       dispose();
@@ -974,6 +990,8 @@ for (const status of [201, 503]) {
       );
       expect(history.location.pathname).toBe("/channel/new");
       expect(view.queryByText("meeting.txt")).toBeNull();
+      expect(view.queryByText("Private.")).toBeNull();
+      expect(takeFirstMessage("old")).toBeNull();
       expect(view.getByRole("textbox", { name: "Message" }).textContent).toBe(
         "",
       );

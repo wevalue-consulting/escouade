@@ -42,12 +42,24 @@ export type FirstMessage = {
    * there and gives the Bot its instructions, for the first message as for every later one.
    */
   text: string;
+  /**
+   * Escouade (#2130) : le serveur l'a déjà reçu, avec sa pièce jointe. La conversation le montre en
+   * attendant de relire le fil, et ne l'envoie jamais.
+   */
+  alreadySent?: true;
 };
 
 const firstMessages = new Map<string, FirstMessage>();
 
 export function stashFirstMessage(channelId: string, text: string): void {
   firstMessages.set(channelId, { text });
+}
+
+/** Escouade (#2130) : un premier message à montrer seulement, voir `alreadySent`. */
+export function stashSentFirstMessage(channelId: string, text: string): void {
+  // Une pièce envoyée sans un mot n'a rien à montrer avant la relecture.
+  if (!text.trim()) return;
+  firstMessages.set(channelId, { text, alreadySent: true });
 }
 
 /** Read the pending first message and forget it. Null for a channel opened any other way. */

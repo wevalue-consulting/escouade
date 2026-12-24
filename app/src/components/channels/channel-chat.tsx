@@ -684,12 +684,20 @@ export function ChannelChat({
   const [session] = useState(outboxSession);
   const [first] = useState(() => {
     const pending = takeFirstMessage(channel.id);
-    return pending ? { seed: seedMessage(pending.text, newId()) } : null;
+    return pending
+      ? {
+          seed: seedMessage(pending.text, newId()),
+          alreadySent: pending.alreadySent === true,
+        }
+      : null;
   });
   const seed = first?.seed ?? null;
 
+  /** Escouade (#2130) : déjà reçu par le serveur. Il se montre, et son fil reste à relire. */
+  const seedAlreadySent = first?.alreadySent === true;
+
   /** Cleared by the send-on-mount effect without restarting it. */
-  const seedRef = useRef(first);
+  const seedRef = useRef(seedAlreadySent ? null : first);
 
   /** Promise gate for ordering the first message after the thread join when possible. */
   const openJoinGate = useRef<() => void>(() => {});
@@ -744,7 +752,7 @@ export function ChannelChat({
    * an empty transcript is also a real answer; false for one started from the compose screen, which
    * already has the message that started it.
    */
-  const [restoring, setRestoring] = useState(seed === null);
+  const [restoring, setRestoring] = useState(seed === null || seedAlreadySent);
   /**
    * Escouade (#86) : la jonction du fil porte un tour que le collègue n'a pas fini, et le suit
    * jusqu'à sa fin (`onAnswering`). La tête de l'en-tête le dit au travail : un tour que ce montage
@@ -1073,13 +1081,14 @@ export function ChannelChat({
     channel.id,
   );
   const historyLoading = historyIsLoading({
-    restoring,
+    // Escouade (#2130) : le message envoyé est déjà à l'écran, le squelette ne le remplace pas.
+    restoring: restoring && !seedAlreadySent,
     seeded: seed !== null,
     voicePending: voiceArchive.pending,
     voiceWaitedOut,
   });
   const historyNotice = channelHistoryNotice({
-    restoring: historyLoading,
+    restoring: restoring || historyLoading,
     messageCount: agent.messages.length,
     lastMessageAt: channel.lastMessageAt,
     historyAvailability,

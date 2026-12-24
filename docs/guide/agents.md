@@ -2965,6 +2965,7 @@ avant l'envoi. Pour retirer la pièce, utilisez la croix. Changer de compte effa
 Dans **Nouveau sujet**, sélectionnez un seul collègue IA avant de joindre la pièce. Sur cette page,
 changer de destinataire ou former un groupe retire la pièce. Le premier message accepte une pièce.
 Une fois le sujet ouvert, vous pouvez en joindre jusqu'à huit par message.
+Votre message s'affiche dès l'envoi et reste à l'écran pendant que le sujet s'ouvre (#2130).
 
 Recharger la page retire la pièce. Si le serveur refuse le fichier
 ou le modèle, le brouillon reste à l'écran pour vous permettre de le corriger. Si la connexion se
