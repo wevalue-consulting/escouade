@@ -3464,6 +3464,9 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   même identifiant de fournisseur, est inscrite (`session.refused`), avec l'adresse, l'identifiant
   du fournisseur, les deux émetteurs, et si la personne que la connexion venait de créer a été
   retirée (`personRemoved`), jamais l'identité elle-même (#459).
+- Une connexion ProConnect refusée parce que le `sub` du UserInfo n'est pas celui de l'id_token est
+  inscrite (`session.refused`), avec le fournisseur et la raison seulement : ni adresse ni identité,
+  puisque les deux réponses se contredisent (#1335).
 - **Les refus d'approbation ne sont pas dans la vue « Refusés » (#364, tranché : c'est voulu).** Un
   refus d'approbation s'inscrit deux fois : la décision (`approval.person_decided` avec
   `decision: deny`, ou `approval.evaluated` quand une règle refuse), dite « Refusé » sur sa ligne,

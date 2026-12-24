@@ -2,7 +2,12 @@
 // Copyright (c) 2026 WeValue Consulting
 import { randomBytes } from "node:crypto";
 import type { GenericOAuthConfig } from "better-auth/plugins";
-import { createRemoteJWKSet, decodeProtectedHeader, jwtVerify } from "jose";
+import {
+  createRemoteJWKSet,
+  decodeJwt,
+  decodeProtectedHeader,
+  jwtVerify,
+} from "jose";
 import type { ProConnectAuthConfig } from "../config";
 
 /**
@@ -27,6 +32,9 @@ import type { ProConnectAuthConfig } from "../config";
  * ensuite dans la ligne `accounts` de l'agent (`id_token`), mise à jour à chaque connexion, et c'est
  * de là que sa route de déconnexion le reprend pour `id_token_hint`. Il ne passe jamais par un
  * journal ni par le registre ; il ne sort que dans l'adresse de déconnexion, que le navigateur ouvre.
+ *
+ * Le `sub` du UserInfo doit être celui de cet id_token (OpenID Connect Core 1.0, § 5.3.2). Better Auth
+ * ne le compare pas : `getUserInfo` le fait ici, avant qu'un champ du UserInfo serve (#1335).
  */
 export const PROCONNECT_PROVIDER_ID = "proconnect";
 
@@ -115,9 +123,28 @@ async function loadDiscovery(
   return discovery;
 }
 
+/**
+ * Le `sub` de l'id_token de cette connexion. Better Auth en a déjà vérifié la signature, l'émetteur,
+ * l'audience et le nonce quand il appelle `getUserInfo` : le lire suffit. Rien si l'id_token manque ou
+ * ne se lit pas.
+ */
+function idTokenSubject(idToken: string | undefined): string | undefined {
+  if (!idToken) return undefined;
+  try {
+    return decodeJwt(idToken).sub;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * `onSubjectMismatch` : appelé quand une connexion est refusée parce que le UserInfo n'est pas celui de
+ * la personne de l'id_token (#1335). Il ne reçoit rien de l'une ni de l'autre.
+ */
 export function proconnectOAuthConfig(
   config: ProConnectAuthConfig,
   fetchImpl: typeof fetch = fetch,
+  onSubjectMismatch: () => Promise<void> = async () => undefined,
 ): GenericOAuthConfig {
   let discovery: Promise<Discovery> | undefined;
   const discover = () => {
@@ -155,7 +182,12 @@ export function proconnectOAuthConfig(
         found,
         config.clientId,
       );
-      if (!claims.sub || !claims.email) return null;
+      if (!claims.sub) return null;
+      if (claims.sub !== idTokenSubject(tokens.idToken)) {
+        await onSubjectMismatch();
+        return null;
+      }
+      if (!claims.email) return null;
       return {
         /*
          * Better Auth 1.7 tient le compte d'un fournisseur OIDC par le `sub` de ce profil : sans lui,

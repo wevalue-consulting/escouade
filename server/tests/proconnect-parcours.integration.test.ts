@@ -108,9 +108,9 @@ class Jar {
 
 /**
  * Le navigateur clique sur le fournisseur (ProConnect sauf mention), la personne passe la mire, le
- * fournisseur la renvoie ici.
+ * fournisseur la renvoie ici. Rend la réponse du retour, que la connexion ait abouti ou non.
  */
-async function signIn(
+async function returnFromProvider(
   who: FakeAgent,
   provider: "proconnect" | "okta" = "proconnect",
   via: ReturnType<typeof createAuth> = auth,
@@ -142,8 +142,22 @@ async function signIn(
     ),
   );
   expect(back.status).toBe(302);
-  expect(back.headers.get("location")).toBe(`${APP}/`);
   jar.take(back);
+  return { fake, jar, authorization, started, back };
+}
+
+/** La même connexion, qui doit aboutir. */
+async function signIn(
+  who: FakeAgent,
+  provider: "proconnect" | "okta" = "proconnect",
+  via: ReturnType<typeof createAuth> = auth,
+) {
+  const { fake, jar, authorization, started, back } = await returnFromProvider(
+    who,
+    provider,
+    via,
+  );
+  expect(back.headers.get("location")).toBe(`${APP}/`);
   const [row] = await database
     .select({ id: users.id })
     .from(users)
@@ -576,6 +590,75 @@ describe("ProConnect, de la connexion à la déconnexion (#4)", () => {
         `${APP}/sign`,
       );
     }
+  });
+
+  test("un UserInfo d'une autre personne que celle de l'id_token ne connecte personne (#1335)", async () => {
+    // La victime a déjà un compte : c'est lui que le UserInfo ouvrirait. L'inconnue n'en a pas.
+    const victime = agent("victime", "11000000000009", "fi-interieur");
+    const inconnue = agent("inconnue", "11000000000009", "fi-interieur");
+    const connectee = agent("connectee", "11000000000009", "fi-interieur");
+    const { userId } = await signIn(victime);
+    const refusals = () =>
+      database
+        .select({
+          id: auditEvents.id,
+          targetId: auditEvents.targetId,
+          payload: auditEvents.payload,
+        })
+        .from(auditEvents)
+        .where(eq(auditEvents.eventType, "session.refused"));
+    const known = new Set((await refusals()).map((row) => row.id));
+    const linesBefore = printed.length;
+
+    for (const autre of [victime, inconnue]) {
+      proconnect.answerUserinfoWith(autre);
+      try {
+        const { back, jar } = await returnFromProvider(connectee);
+        const location = new URL(back.headers.get("location") ?? "");
+        expect(`${location.origin}${location.pathname}`).toBe(`${APP}/sign`);
+        expect(location.searchParams.get("error")).toBe(
+          "unable_to_get_user_info",
+        );
+        expect(jar.header()).not.toContain("session_token");
+      } finally {
+        proconnect.answerUserinfoWith();
+      }
+    }
+
+    // Aucun compte créé, aucune session de plus pour la victime.
+    expect(
+      await database
+        .select({ id: users.id })
+        .from(users)
+        .where(inArray(users.email, [connectee.email, inconnue.email])),
+    ).toEqual([]);
+    expect(
+      await database
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(eq(sessions.userId, userId)),
+    ).toHaveLength(1);
+
+    // Le registre dit le refus, sans rien de l'une ni de l'autre ; le journal non plus.
+    const written = (await refusals()).filter((row) => !known.has(row.id));
+    const line = {
+      targetId: null,
+      payload: {
+        provider: "proconnect",
+        reason: "the UserInfo subject is not the one in the id_token",
+      },
+    };
+    expect(
+      written.map(({ targetId, payload }) => ({ targetId, payload })),
+    ).toEqual([line, line]);
+    const said = printed.slice(linesBefore).join("\n");
+    for (const who of [victime, inconnue, connectee]) {
+      expect(said).not.toContain(who.sub);
+      expect(said).not.toContain(who.email);
+    }
+
+    // La même personne, quand les deux réponses s'accordent, se connecte.
+    await signIn(connectee);
   });
 
   test("l'id_token n'est ni journalisé ni inscrit au registre", async () => {

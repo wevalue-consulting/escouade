@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { describe, expect, test } from "bun:test";
-import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
+import {
+  createLocalJWKSet,
+  exportJWK,
+  generateKeyPair,
+  SignJWT,
+  UnsecuredJWT,
+} from "jose";
 import {
   logoutState,
   noteProConnectSignIn,
@@ -121,6 +127,7 @@ describe("ProConnect", () => {
   });
 
   test("getUserInfo maps a verified agent to an OpenBot user", async () => {
+    let mismatches = 0;
     const fakeFetch = (async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.endsWith("/.well-known/openid-configuration"))
@@ -147,10 +154,16 @@ describe("ProConnect", () => {
         postLogoutRedirectUri: "https://escouade.test/sign",
       },
       fakeFetch,
+      async () => {
+        mismatches += 1;
+      },
     );
+    const idTokenFor = (sub?: string) =>
+      new UnsecuredJWT(sub ? { sub } : {}).encode();
     const user = await config.getUserInfo?.({
       accessToken: "at",
       tokenType: "Bearer",
+      idToken: idTokenFor("agent-2"),
     } as never);
     expect(user?.id).toBe("agent-2");
     // Better Auth 1.7 tient le compte par le `sub` du profil (#4).
@@ -159,6 +172,20 @@ describe("ProConnect", () => {
     expect(user?.email).toBe("camille.martin@finances.exemple.fr");
     expect(user?.name).toBe("Camille Martin");
     expect(user?.emailVerified).toBe(true);
+    expect(mismatches).toBe(0);
+
+    // #1335 : un autre `sub`, un id_token sans `sub`, illisible ou absent ne connecte personne.
+    for (const idToken of [
+      idTokenFor("agent-3"),
+      idTokenFor("AGENT-2"),
+      idTokenFor(),
+      "illisible",
+      undefined,
+    ])
+      expect(
+        await config.getUserInfo?.({ accessToken: "at", idToken } as never),
+      ).toBeNull();
+    expect(mismatches).toBe(5);
   });
 
   test("the post-logout address is the app's sign-in page, as the guide has it declared (#4)", () => {

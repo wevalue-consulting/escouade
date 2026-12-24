@@ -47,6 +47,11 @@ export type FakeProConnect = {
    * sans argument, celui d'origine. Ne vaut que pour une instance de Better Auth créée après.
    */
   publishEndSessionEndpoint: (url?: string) => void;
+  /**
+   * Fait répondre au point UserInfo l'agent donné, quel que soit le jeton d'accès (#1335) : son `sub`
+   * n'est alors plus celui de l'id_token. Sans argument, le UserInfo redevient celui de l'agent connecté.
+   */
+  answerUserinfoWith: (agent?: FakeAgent) => void;
   fetch: (request: Request) => Promise<Response> | null;
 };
 
@@ -70,6 +75,7 @@ export async function startFakeProConnect(input: {
   const accessTokens = new Map<string, FakeAgent>();
   const idTokens: string[] = [];
   let userinfoAnswers = 0;
+  let otherAgent: FakeAgent | undefined;
   const endSessionEndpoint = `${issuer}/session/end`;
 
   const discovery = {
@@ -153,8 +159,9 @@ export async function startFakeProConnect(input: {
     const bearer = request.headers
       .get("authorization")
       ?.replace(/^Bearer /, "");
-    const agent = bearer ? accessTokens.get(bearer) : undefined;
-    if (!agent) return new Response(null, { status: 401 });
+    const connected = bearer ? accessTokens.get(bearer) : undefined;
+    if (!connected) return new Response(null, { status: 401 });
+    const agent = otherAgent ?? connected;
     userinfoAnswers += 1;
     if (input.userinfo === "json")
       return Response.json({
@@ -175,6 +182,9 @@ export async function startFakeProConnect(input: {
     userinfoAnswers: () => userinfoAnswers,
     publishEndSessionEndpoint: (url) => {
       discovery.end_session_endpoint = url ?? endSessionEndpoint;
+    },
+    answerUserinfoWith: (agent) => {
+      otherAgent = agent;
     },
     authorize: (agent, nonce) => {
       const code = `code-${randomUUID()}`;
