@@ -993,14 +993,12 @@ export function summarise(steps: readonly StepDetails[]): string {
 }
 
 /**
- * Escouade (#2015) : ce que dit la phrase repliée quand cet outil est le seul de son genre. Seuls y
- * sont ceux dont la phrase reste vraie quoi que dise leur réponse : une lecture de fichier qui échoue
- * ne se reconnaît pas toujours à son résultat, et « lu un fichier joint » serait alors faux.
+ * Escouade (#2015) : ce que dit la phrase repliée quand cet outil est le seul de son genre. Un seul y
+ * est : chercher un outil reste vrai même sans résultat. L'échec d'un autre ne se reconnaît pas toujours
+ * à sa réponse (un fichier joint non lu, une liste non chargée) : le dire fait serait alors faux.
  */
 const SEUL_OUTIL: Readonly<Record<string, () => string>> = {
   [SEARCH_TOOLS]: () => t("cherché un outil", "looked for a tool"),
-  list_skills: () =>
-    t("consulté les compétences existantes", "checked existing skills"),
 };
 
 const KIND_ICONS = {
