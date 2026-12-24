@@ -23,6 +23,7 @@ import { createApprovedActionExecutor } from "../src/approvals/execute";
 import { createApprovalResumeTick } from "../src/approvals/resume-sweep";
 import { createApprovalService } from "../src/approvals/service";
 import { createApprovalStore } from "../src/approvals/store";
+import { hidesSecret } from "../src/approvals/types";
 import { createAuditStore, PERSON_INITIATOR } from "../src/audit";
 import { createChannelStore } from "../src/channels/routes";
 import { createThreadIdentity } from "../src/channels/thread-identity";
@@ -1632,44 +1633,58 @@ describe("a task works with the apps the person connected", () => {
    * refuse d'emblée (`token` et `password` y sont : ils sont refusés plus tôt, en
    * `sensitive_tool_arguments`), mais la carte masquerait sa valeur, parce que son nom contient
    * `pass`. L'envoi reconnu est refusé avant la carte.
+   *
+   * Escouade (#899) : le second nom a une espace. Depuis #844, le masque d'un texte lit aussi
+   * `"passcode_hint":"…"` dans le JSON des arguments : ce nom-là ne montre plus que le refus lit le
+   * nom des champs. `"passcode hint"`, le masque d'un texte ne le lit pas : seul le nom du champ le
+   * fait refuser (mutant 84 de `mutants-vigilance.ts`).
    */
-  test("Escouade : in a task, a recognised send with a field the card hides by its name is refused before any card", async () => {
-    const { owner, botId, item } = await seed("Reply to Sam with the hint");
-    script = (request) =>
-      answeredSinceAsk(request) === 0
-        ? {
-            toolCalls: [
-              {
-                name: modelName(NOTION, COMMENT),
-                arguments: JSON.stringify({
-                  page_id: "r-1",
-                  text: "Here is the hint.",
-                  passcode_hint: "zz451indice",
-                }),
-              },
-            ],
-          }
-        : { content: "I could not post it." };
-    await start(owner, item.id);
+  test.each([
+    { field: "passcode_hint", readInText: true },
+    { field: "passcode hint", readInText: false },
+  ])(
+    "Escouade : in a task, a recognised send with a field the card hides by its name is refused before any card ($field)",
+    async ({ field, readInText }) => {
+      const args = {
+        page_id: "r-1",
+        text: "Here is the hint.",
+        [field]: "zz451indice",
+      };
+      // Le témoin du mutant : s'il change, le second nom ne distingue plus rien, et en choisir un autre.
+      expect(hidesSecret(JSON.stringify(args))).toBe(readInText);
+      const { owner, botId, item } = await seed("Reply to Sam with the hint");
+      script = (request) =>
+        answeredSinceAsk(request) === 0
+          ? {
+              toolCalls: [
+                {
+                  name: modelName(NOTION, COMMENT),
+                  arguments: JSON.stringify(args),
+                },
+              ],
+            }
+          : { content: "I could not post it." };
+      await start(owner, item.id);
 
-    expect(callsOf(COMMENT)).toEqual([]);
-    expect(await pendingFor(owner.id)).toEqual([]);
-    const rejected = (
-      await database
-        .select()
-        .from(auditEvents)
-        .where(
-          and(
-            eq(auditEvents.eventType, "mcp.call_rejected"),
-            eq(auditEvents.targetId, ref(NOTION, COMMENT)),
-          ),
-        )
-    ).filter((row) => JSON.stringify(row).includes(botId));
-    expect(rejected.map((row) => row.payload.refusal)).toEqual([
-      "secret_hidden_on_card",
-    ]);
-    expect(JSON.stringify(rejected)).not.toContain("zz451indice");
-  });
+      expect(callsOf(COMMENT)).toEqual([]);
+      expect(await pendingFor(owner.id)).toEqual([]);
+      const rejected = (
+        await database
+          .select()
+          .from(auditEvents)
+          .where(
+            and(
+              eq(auditEvents.eventType, "mcp.call_rejected"),
+              eq(auditEvents.targetId, ref(NOTION, COMMENT)),
+            ),
+          )
+      ).filter((row) => JSON.stringify(row).includes(botId));
+      expect(rejected.map((row) => row.payload.refusal)).toEqual([
+        "secret_hidden_on_card",
+      ]);
+      expect(JSON.stringify(rejected)).not.toContain("zz451indice");
+    },
+  );
 
   /*
    * Escouade (#485, suite de #232) : la carte d'un envoi reconnu montre ses textes en entier, mais au
