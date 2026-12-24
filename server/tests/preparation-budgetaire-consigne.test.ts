@@ -16,11 +16,9 @@ async function consigneDuGuide(): Promise<string> {
   return bloc[1];
 }
 
-// La limite lue là où elle est posée : le champ Consignes du dialogue de création. Le navigateur
-// coupe un collage plus long sans prévenir, et la fin de la consigne porte « Ne publie et ne
-// transmets rien ».
+// La limite que le dialogue de création applique au champ Consignes. Il refuse un texte plus long sans le
+// couper (#2106) : une consigne du guide qui dépasse ne se copierait donc pas telle quelle.
 async function limiteDuDialogue(): Promise<number> {
-  // Escouade (#2106) : le dialogue ne coupe plus, il refuse au-delà de la limite du formulaire.
   const champ = (await lire("../../app/src/lib/agents/form.ts")).match(
     /\n {2}instructions: z[\s\S]*?\.max\(\s*(\d+)/,
   );
