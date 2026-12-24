@@ -120,7 +120,8 @@ frontière entre personnes et conserve le jeton du déploiement.
 
 Compose place PostgreSQL sur un réseau distinct. Un collègue IA dispose d'un terminal, qui atteint tout
 ce que son conteneur atteint : la base est donc sur un réseau `data` réservé à elle-même et à
-`migrate`, le reste sur `default`.
+`migrate`, le reste sur `default`. Le superviseur, lui, est sur un réseau `superviseur` partagé avec le
+serveur seul (#1908).
 
 Avec `COMPUTER_SUPERVISOR_URL`, chaque personne reçoit son propre conteneur, avec un dossier et un
 profil de navigateur par collègue IA ; un collègue IA marqué « isolé » reçoit son propre conteneur.
@@ -290,6 +291,7 @@ référencés par identifiant, jamais en clair dans le YAML.
 - La navigation n'autorise que `http` et `https` ; les adresses de métadonnées cloud sont toujours
   refusées.
 - `AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS=true` est réservé au développement local et refusé en production.
-- Les jetons des postes et du superviseur doivent être de longues valeurs aléatoires hors développement
-  local.
+- Les jetons des postes et du superviseur, et le secret du planificateur, n'ont pas de valeur par
+  défaut : `scripts/start.sh` les génère, l'exploitant les écrit ailleurs. Une valeur que ce dépôt a
+  publiée est refusée au démarrage (`shared/published-secrets.ts`, #1908).
 - Escouade : aucune télémétrie n'est émise (`server/src/sovereign-defaults.ts`).

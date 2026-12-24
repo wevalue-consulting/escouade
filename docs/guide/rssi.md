@@ -5386,6 +5386,14 @@ base, puis aussi longtemps que la dernière sauvegarde qui la contient. Un effac
 - `BETTER_AUTH_SECRET` : généré pour ce déploiement (`openssl rand -base64 32`), gardé comme
   `KEY_ENCRYPTION_KEY` ; il signe les sessions et chiffre les jetons du fournisseur d'identité
   (voir [Les jetons de connexion et la déconnexion](#les-jetons-de-connexion-et-la-déconnexion)).
+- `COMPUTER_TOKEN`, `SUPERVISOR_TOKEN` et `WORKER_SHARED_SECRET` : générés pour ce déploiement
+  (`openssl rand -hex 32`), jamais partagés entre deux instances. Du premier se dérive le jeton de
+  chaque ordinateur : qui le connaît ouvre l'ordinateur de chaque personne, sans validation ni trace au
+  registre. Avant #1908, la composition donnait des valeurs publiées à qui ne les posait pas.
+  Aujourd'hui, aucune valeur par défaut, et chaque service refuse de démarrer avec une valeur publiée.
+  **Une instance installée avant #1908 sans ces variables a tourné avec les valeurs publiées** : suivre
+  [Changer les secrets des ordinateurs](../deployment.md#changer-les-secrets-des-ordinateurs), jusqu'au
+  retrait des ordinateurs déjà lancés.
 - La politique réseau des postes des collègues IA (sorties autorisées), décrite dans
   `docs/configuration.md` : par défaut une liste vide, aucun site joint. Dans **Administration →
   Ordinateurs → Réseau**, la ligne Organisation dit « Aucune politique : les ordinateurs des
@@ -5396,8 +5404,8 @@ base, puis aussi longtemps que la dernière sauvegarde qui la contient. Un effac
     adresse ou plage privée écrite l'est plus encore : elle ouvre chacune de ses adresses à tous les
     ordinateurs, à leur terminal compris, qui joint `sortie` sans passer par la liste de l'écran. Une
     plage qui couvre les réseaux de la composition (`172.16.0.0/12`, ou `10.0.0.0/8` sur un démon
-    dont les réseaux sont en 10.x) leur rouvre le superviseur et sa socket Docker, les agents, SPIRE
-    et l'hôte Docker, et « ni accès à l'hôte » ne tient plus. Attendu : des adresses seules, chacune
+    dont les réseaux sont en 10.x) leur rouvre les agents, SPIRE et l'hôte Docker (pas le superviseur, sur
+    un réseau où n'est que le serveur, #1908), et « ni accès à l'hôte » ne tient plus. Attendu : des adresses seules, chacune
     avec son port (`172.20.0.5:8000`) ;
   - `docker network inspect <COMPUTER_NAMESPACE>-ordinateurs` montre `"Internal": true`,
     `"EnableIPv6": false`, les options `com.docker.network.bridge.gateway_mode_ipv4` et

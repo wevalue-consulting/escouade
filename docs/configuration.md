@@ -124,7 +124,7 @@ et poser un budget ».
 | `AGENT_STALL_TIMEOUT_MS` | non défini | Durée maximale sans production d'un collègue IA avant que son tour soit clos (`agent.stream_stalled` au registre). `.env.example` propose `60000`. |
 | `AGENT_TOOL_TOKEN` | généré par `start.sh` | Secret qu'un collègue IA présente pour rappeler un outil accordé. Sans lui, aucun collègue IA ne peut utiliser d'outil. |
 | `OPENBOT_TOOL_URL` | `http://127.0.0.1:3001/api/agent-tools/call` | Adresse où les collègues IA à framework rappellent les outils. |
-| `WORKER_SHARED_SECRET` | valeur locale fixe avec `start.sh` | Secret du planificateur de routines. **À définir en production.** |
+| `WORKER_SHARED_SECRET` | généré par `start.sh` | Secret du planificateur de routines. **À définir en production** (`openssl rand -hex 32`) : aucune valeur par défaut, et la valeur publiée jusqu'à #1908 est refusée au démarrage. |
 | `SERVER_INTERNAL_URL` | | Lue par le planificateur : adresse du serveur vue depuis lui. |
 | `APP_DIST_DIR` | non défini | Emplacement de l'application compilée, dans l'image de conteneur. |
 | `OPENBOT_BROWSER_DICTATION` | `false` (fermé par défaut) | Dictée du navigateur (Web Speech API) quand aucun fournisseur de transcription n'est configuré : `server/src/sovereign-defaults.ts` écrit `false` si la variable est absente ou vide. `true` l'ouvre, sur l'appareil seulement ; toute autre valeur refuse le démarrage. Voir [Dictée du navigateur](#dictée-du-navigateur). |
@@ -994,10 +994,10 @@ base reste la référence. Désactivé tant qu'aucun endpoint n'est défini.
 | Variable | Signification |
 |---|---|
 | `AGENT_COMPUTER_URL` | Adresse du poste partagé. Si `OPENBOT_SERVICES` nomme des services, le serveur refuse ce poste. Retirez cette adresse pour démarrer sans ordinateur, ou configurez le superviseur. |
-| `COMPUTER_TOKEN` | Secret exigé par tout poste. Un poste créé pour une personne ou un collègue IA isolé reçoit un jeton dérivé, qui n'ouvre que lui. |
+| `COMPUTER_TOKEN` | Secret exigé par tout poste. Sans valeur par défaut : le poste ne démarre pas sans lui, ni avec la valeur publiée jusqu'à #1908. Voir [Changer les secrets des ordinateurs](deployment.md#changer-les-secrets-des-ordinateurs). Un poste créé pour une personne ou un collègue IA isolé reçoit un jeton dérivé, qui n'ouvre que lui. |
 | `COMPUTER_SUPERVISOR_URL` | Adresse du superviseur qui fournit un poste par personne. Si les deux adresses sont configurées, le superviseur a la priorité. |
 | `OPENBOT_SHARED_COMPUTER` | Avec `OPENBOT_SERVICES=instance`, la valeur exacte `true` accepte le poste partagé entre plusieurs personnes. Dès qu'un service est nommé dans `OPENBOT_SERVICES`, le poste partagé est refusé même avec cette valeur. Le superviseur et le démarrage sans ordinateur restent possibles. Voir le [guide du RSSI](guide/rssi.md#ce-quun-collègue-ia-peut-faire). |
-| `SUPERVISOR_TOKEN` | Jeton exigé par le superviseur. |
+| `SUPERVISOR_TOKEN` | Jeton exigé par le superviseur. Même règle que `COMPUTER_TOKEN`. |
 | `COMPUTER_RUNTIME` | `runsc` pour exécuter les postes sous gVisor. |
 | `COMPUTER_SANDBOX` | `on` active le bac à sable de Chromium lorsque l'hôte le permet. |
 | `COMPUTER_SANDBOX_NAMESPACE`, `COMPUTER_SANDBOX_IDLE_AFTER`, `COMPUTER_SANDBOX_TEMPLATE_FILE`, `COMPUTER_PROVIDER=sandbox` | Retirées avec les ordinateurs en `Sandbox` Kubernetes (#303) : le serveur refuse de démarrer tant que l'une d'elles est posée (`COMPUTER_PROVIDER=sandbox` quelle que soit la casse, #321), et dit quoi poser à la place (`COMPUTER_SUPERVISOR_URL` ou `AGENT_COMPUTER_URL`). `COMPUTER_SANDBOX`, ci-dessus, n'est pas concernée. |

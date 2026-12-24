@@ -1,3 +1,4 @@
+import { publishedSecretRefusal } from "@openbot/shared/published-secrets";
 import { workOwner } from "@openbot/shared/work-owner";
 
 /**
@@ -33,6 +34,10 @@ export function loadWorkerEnv(
       "WORKER_SHARED_SECRET is not set, so this worker cannot authenticate itself to /internal/routines/run and no routine could be fired.",
     );
   }
+
+  // Escouade (#1908) : ni une valeur publiée avec le dépôt.
+  const published = publishedSecretRefusal(environment);
+  if (published) throw new Error(published);
 
   const rawServerUrl = environment.SERVER_INTERNAL_URL?.trim();
   if (!rawServerUrl) {

@@ -80,7 +80,8 @@ l'image](../deployment.md#contenu-de-limage).
 | Réseau | Interne | Services | Ce qui tient la sortie |
 |---|---|---|---|
 | `data` | Non | `postgres`, `migrate`, `server`, `worker` | Le code : aucun appel voulu hors de la base et du serveur |
-| `default` | Non | `server`, `sortie`, `supervisor`, `spire-*`, harnais | Le code et les variables de l'exploitant (partie 2) |
+| `default` | Non | `server`, `sortie`, `spire-*`, harnais | Le code et les variables de l'exploitant (partie 2) |
+| `superviseur` | Non | `server`, `supervisor` | Le code : aucun appel voulu hors de la socket Docker de l'hôte (#1908) |
 | `<COMPUTER_NAMESPACE>-ordinateurs` | Oui, passerelle isolée, sans IPv6 | `agent-computer`, ordinateurs du superviseur, `sortie`, `server` | Le réseau : rien n'en sort, sauf par `sortie` |
 
 **Ports publiés.** Dans la composition, chaque port publié l'est sur la boucle locale de l'hôte
@@ -96,7 +97,7 @@ ordinateur n'écoute que sur `127.0.0.1:4100` (`docker/s6/s6-rc.d/computer/run:7
 Navigateur de la personne ── HTTPS ──> proxy TLS de l'exploitant ──> server :3001
 server ──> PostgreSQL :5432                                   (réseau data)
 worker ──> PostgreSQL, puis server /internal/routines/run     (réseau data)
-server ──> superviseur :4300 ──> socket Docker de l'hôte       (réseau default)
+server ──> superviseur :4300 ──> socket Docker de l'hôte       (réseau superviseur)
 server ──> ordinateur(s) :4100                                (réseau ordinateurs, interne)
 ordinateur(s) ──> sortie :3128 ──> SORTIE_HOTES, ou EGRESS_PROXY_DEFAULT
 server ──> chaque fournisseur nommé par une variable           (partie 2)
@@ -253,7 +254,7 @@ conteneurs doit les laisser passer.
 |---|---|---|---|---|---|
 | I1 | Base de données | `server`, `worker`, `migrate` → `DATABASE_URL` | PostgreSQL 5432 | Obligatoire | `server/src/config.ts:1953` ; image : `Dockerfile:330` |
 | I2 | Ordinateur des collègues IA | `server` → `AGENT_COMPUTER_URL` | HTTP et WebSocket 4100, jeton du poste | Image : `http://127.0.0.1:4100` (`Dockerfile:296`) ; composition : par nom | [Postes et superviseur](../configuration.md#postes-et-superviseur) |
-| I3 | Superviseur | `server` → `COMPUTER_SUPERVISOR_URL` ; superviseur → socket Docker de l'hôte | HTTP 4300 ; socket Unix | Composition | `docker-compose.yml:537` |
+| I3 | Superviseur | `server` → `COMPUTER_SUPERVISOR_URL` ; superviseur → socket Docker de l'hôte | HTTP 4300, jeton du superviseur ; socket Unix | Composition | `docker-compose.yml:537` |
 | I4 | Ordinateurs vers `sortie` | Ordinateurs → `sortie:3128` (`SORTIE_URL`) | HTTP 3128 | Composition (`--profile openbot`) | `docker-compose.yml:341`, `:487` |
 | I5 | Routines | `worker` → `server` `/internal/routines/run` | HTTP 3001, secret partagé | Composition | `worker/src/index.ts:67-80` |
 | I6 | Harnais | `server` → `MANAGED_AGENT_AG_UI_URL` ; `agent-langgraph` → `OPENBOT_TOOL_URL` | HTTP AG-UI | Fermé : `MANAGED_AGENT_AG_UI_URL` exige `MANAGED_AGENT_TOKEN` | `server/src/config.ts:916-924`, `docker-compose.yml:681` |
@@ -336,7 +337,7 @@ l'exploitant, ou une vérification à faire.
 | **Rapports de plantage de Bun rouverts par une variable** : `BUN_ENABLE_CRASH_REPORTING` (valeur vraie) ou `BUN_CRASH_REPORT_URL`, que Bun lit avant `DO_NOT_TRACK`. Depuis #994, `DO_NOT_TRACK=1` est posé au lancement de chaque processus Bun d'Escouade ; ces deux variables le passent encore, si l'exploitant les écrit dans `.env`, `egress.env` ou l'environnement d'un conteneur | F55 | Ne pas les écrire. **[À remplir]** : vérifié par l'exploitant. |
 | **Collègues IA d'une même personne sans frontière entre eux** sur son ordinateur ; **ordinateur partagé** : une commande lit les fichiers et les sessions de toutes les personnes | [Ce qu'un collègue IA peut faire](../guide/rssi.md#ce-quun-collègue-ia-peut-faire) | Superviseur, un ordinateur par personne. **[À remplir]** : acceptation de l'exploitant si `OPENBOT_SHARED_COMPUTER=true`. |
 | **La politique d'action livrée autorise tout** (`allow: ["true"]`) : ce sont les validations, la Vigilance renforcée et la politique réseau qui retiennent un collègue IA | [Ce qu'il faut vérifier soi-même](../guide/rssi.md#ce-quil-faut-vérifier-soi-même) | Règles de l'exploitant, d'abord en `dry-run`. **[À remplir]** |
-| **Réseaux `data` et `default` non internes** : la base, le planificateur, les harnais et le superviseur joignent l'extérieur au niveau du réseau ; seul leur code les retient | Partie 1, réseaux de la composition | Règle de sortie de l'hôte. **[À remplir]** |
+| **Réseaux `data`, `default` et `superviseur` non internes** : la base, le planificateur, les harnais et le superviseur joignent l'extérieur au niveau du réseau ; seul leur code les retient | Partie 1, réseaux de la composition | Règle de sortie de l'hôte. **[À remplir]** |
 | **Deux conteneurs tiennent la socket Docker de l'hôte**, ce qui vaut les droits de l'hôte : le superviseur (`docker-compose.yml:537`), et `spire-agent` (`:445`), qui partage en plus l'espace des processus de l'hôte (`pid: host`, `:434`). Montée en `:ro`, une socket laisse passer tous les appels à l'API de Docker. | Partie 1, composants | Hôte dédié. **[À remplir]** |
 | **Bibliothèques des harnais et harnais publiés non audités ici** : la seule sortie voulue d'`agent-bot` et d'`agent-langgraph` est le modèle (F16), mais les appels propres de leurs dépendances n'ont pas été relus ; le code d'`agent-harness` n'est pas dans ce dépôt | F16 | Règle de sortie de l'hôte sur le réseau `default`. **[À remplir]** |
 | **Un proxy amont résout lui-même** : il doit refuser aux postes les adresses privées et SearXNG | F46 | Configuration du proxy. **[À remplir]** |

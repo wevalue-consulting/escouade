@@ -69,6 +69,8 @@ test.skipIf(!requis && reglage !== "on")(
     const base = `10.${200 + Math.floor(Math.random() * 50)}.${Math.floor(Math.random() * 256)}`;
     const dehorsIpFixe = `${base}.10`;
     const env = {
+      // Sans valeur par défaut depuis #1908, et sans quoi les services ne démarrent pas.
+      COMPUTER_TOKEN: crypto.randomUUID(),
       COMPUTER_NAMESPACE: projet,
       SORTIE_HOTES: `dehors ${dehorsIpFixe}:8080 ${dehorsIpFixe}:8081 interne nomme.banc.test`,
       BANC_DEPOT: DEPOT,

@@ -115,9 +115,9 @@ function readmeEnvironment(): Environment {
   // ordinateur par personne, par le superviseur qu'il démarre. Sans lui, l'ordinateur partagé de
   // `.env.example` (AGENT_COMPUTER_URL) fait refuser le démarrage à plusieurs.
   environment.COMPUTER_SUPERVISOR_URL = "http://localhost:4500";
-  environment.SUPERVISOR_TOKEN = "openbot-dev-supervisor-token";
-  environment.COMPUTER_TOKEN = "openbot-dev-computer-token";
-  environment.WORKER_SHARED_SECRET = "openbot-dev-worker-secret";
+  environment.SUPERVISOR_TOKEN = randomBytes(32).toString("hex");
+  environment.COMPUTER_TOKEN = randomBytes(32).toString("hex");
+  environment.WORKER_SHARED_SECRET = randomBytes(32).toString("hex");
   return environment;
 }
 

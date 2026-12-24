@@ -791,7 +791,13 @@ test("puts the server beside the database and the Bots, and the worker beside th
   const services = composeServices();
 
   // Escouade (#550) : et le réseau interne des ordinateurs, pour les joindre par leur nom.
-  expect(services.server.networks).toEqual(["data", "default", "ordinateurs"]);
+  // Escouade (#1908) : et celui du superviseur, que lui seul joint.
+  expect(services.server.networks).toEqual([
+    "data",
+    "default",
+    "ordinateurs",
+    "superviseur",
+  ]);
   expect(services.worker.networks).toEqual(["data"]);
   // Escouade (#994) : et `DO_NOT_TRACK`, que Bun lit lui-même (`tests/do-not-track.test.ts`).
   expect(Object.keys(services.worker.environment ?? {}).sort()).toEqual([
