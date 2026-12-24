@@ -258,7 +258,9 @@ test("un collègue IA public : la page Partage ne dit pas qu'il n'y a rien à pu
       view.getByText(`Tout le monde sur ${PRODUCT} peut déjà l'utiliser.`),
     ).toBeTruthy();
     expect(view.getByRole("heading", { name: "Publier" })).toBeTruthy();
-    expect(view.container.textContent).not.toMatch(/Non publié auprès|rien à publier/);
+    expect(view.container.textContent).not.toMatch(
+      /Non publié auprès|rien à publier/,
+    );
   } finally {
     setLocale("en");
   }
