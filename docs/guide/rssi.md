@@ -2177,9 +2177,10 @@ PDF, point par point. Ce qui est propre aux classeurs et aux présentations est 
   `droits-source.test.ts` refuse tout autre module du serveur qui nomme `sourceLue`, même importé
   sous un autre nom (un accès par une clé calculée lui échapperait ; la garde à l'exécution, elle,
   suspend toute source qu'elle n'a pas fabriquée).
-  « Marquer comme final », une propriété et non une protection, et `DocSecurity` de
-  `docProps/app.xml` ne sont pas lus. Les paramètres sont lus après le texte : au-delà de la borne
-  de décompression, le texte reste lu ; le délai et la mémoire, eux, valent pour toute la lecture.
+  « Marquer comme final », une propriété et non une protection, suspend la copie comme une
+  restriction (#1719, plus haut). `DocSecurity` de `docProps/app.xml` n'est pas lu. Les paramètres
+  sont lus après le texte : au-delà de la borne de décompression, le texte reste lu ; le délai et la
+  mémoire, eux, valent pour toute la lecture.
 - **Le texte de recherche d'un document Word** (#1434). L'inventaire d'un traitement par lot y
   cherche la mention avant de dire « à traiter ». Le même processus isolé le lit, dans la même
   lecture des mêmes octets, sous les mêmes limites, et seulement quand l'appel le demande : rien ne

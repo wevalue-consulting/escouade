@@ -907,9 +907,10 @@ Limites :
   dépassent la limite de décompression suspendent la copie, et le texte reste lu ; des paramètres
   qui font dépasser le délai ou la mémoire font refuser le document entier, et la copie est
   suspendue aussi.
-- **« Marquer comme final »** de Word n'est pas une protection, et n'est pas lu : un document marqué
-  final, sans autre restriction, permet sa copie modifiée. Les zones qu'un auteur laisse modifiables
-  dans un document en lecture seule ne changent rien : la copie reste suspendue.
+- **« Marquer comme final »** de Word ne verrouille rien, mais suspend la copie modifiée comme une
+  restriction (#1719, plus haut). Seule la propriété écrite par Word est reconnue. Les zones qu'un
+  auteur laisse modifiables dans un document en lecture seule ne changent rien : la copie reste
+  suspendue.
 - **Vos droits sont lus juste avant la copie**, pas gardés : un droit retiré après la vérification
   n'est pas vu. Escouade ne demande ni n'élargit jamais un droit ; un fichier que vous ne pouvez que
   consulter se copie à la main, ou après que son propriétaire vous a donné le droit de le modifier.
