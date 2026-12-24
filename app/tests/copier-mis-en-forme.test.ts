@@ -102,5 +102,9 @@ test("un refus du navigateur est rejeté, jamais tu", async () => {
       throw new Error("refus");
     },
   });
-  expect(module.copierMisEnForme("texte")).rejects.toThrow("refus");
+  const erreur = await module.copierMisEnForme("texte").then(
+    () => null,
+    (cause: unknown) => cause,
+  );
+  expect(erreur).toEqual(new Error("refus"));
 });
