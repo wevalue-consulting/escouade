@@ -688,6 +688,54 @@ test("SRT, le contexte suit la neuvième citation identique au même repère san
   }
 });
 
+test("#2084, une phrase coupée par l'export : un seul résultat, sa copie entière, et le contexte après son dernier passage", async () => {
+  envoyer = () =>
+    reponse(
+      `WEBVTT
+
+00:00.000 --> 00:03.000
+<v Hugo>Dès sept heures ?</v>
+
+00:03.000 --> 00:06.000
+<v Claire>Seul le samedi</v>
+
+00:06.000 --> 00:09.000
+<v Claire>change d'horaire.</v>
+
+00:09.000 --> 00:12.000
+<v Hugo>C'est noté.</v>
+`,
+      VTT_MIME,
+    );
+  const user = userEvent.setup({ document });
+  const ecrire = spyOn(navigator.clipboard, "writeText").mockResolvedValue(
+    undefined,
+  );
+  try {
+    const vue = render(
+      <RechercheTranscription source={{ id, type: VTT_MIME }} />,
+    );
+    await user.type(
+      await vue.findByLabelText("Citation ou extrait"),
+      "le samedi change{Enter}",
+    );
+    await vue.findByText("Un passage retrouvé");
+    expect(vue.getByText("00:03.000 – 00:09.000")).toBeTruthy();
+    expect(vue.getByText("Seul le samedi change d'horaire.")).toBeTruthy();
+    await user.click(vue.getByRole("button", { name: /^Copier le passage/ }));
+    expect(ecrire.mock.calls).toEqual([
+      ["[00:03.000] Claire : Seul le samedi change d'horaire."],
+    ]);
+    await user.click(vue.getByRole("button", { name: /^Voir le contexte/ }));
+    expect(await vue.findByText("C'est noté.")).toBeTruthy();
+    expect(vue.getByText("Dès sept heures ?")).toBeTruthy();
+    // Le deuxième morceau de la phrase n'est pas donné comme son propre contexte.
+    expect(vue.queryByText("change d'horaire.")).toBeNull();
+  } finally {
+    ecrire.mockRestore();
+  }
+});
+
 test("VTT, aux deux extrémités du fichier le contexte s'ouvre uniquement du côté disponible", async () => {
   envoyer = () => reponse(vtt, VTT_MIME);
   setLocale("en");

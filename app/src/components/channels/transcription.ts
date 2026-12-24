@@ -182,6 +182,8 @@ export type Passage = {
   fin?: string;
   paroles: Parole[];
   original?: string;
+  /** #2084. Le numéro du dernier passage, quand celui-ci en réunit plusieurs qui se suivent. */
+  jusqua?: number;
 };
 
 // N'interpréter ni HTML ni Markdown. Les comparaisons littérales, les
@@ -499,12 +501,156 @@ function passagesDeLExport(texte: string) {
   };
 }
 
+/**
+ * #2084. Ce qui ouvre un tour de parole en tête d'une ligne : « Claire Vasseur: », la forme de Zoom et
+ * de plusieurs outils qui n'ont pas de balise pour la voix, ou un tiret de dialogue. Pour un nom : une
+ * majuscule, peu de mots, deux-points et une espace. Un point n'y est lu que dans « M. » ou « J. ».
+ */
+const ouvreUnTour =
+  /^[\p{Zs}\t]*(?:((?:(?:Dr|Me|MM|Pr|\p{Lu})\.[\p{Zs}\t]*)*\p{Lu}[^:.!?\r\n]{0,59}?)[\p{Zs}\t]*:[\p{Zs}\t]+(?=\S)|([-–—])[\p{Zs}\t]+)/gmu;
+
+type Tour = { nom?: string | symbol; texte: string; entier: string };
+
+/**
+ * Ce que disent, l'une après l'autre, les personnes d'une parole. `texte` est sans le nom, `entier`
+ * avec lui : « Décision : le budget est rejeté » a la forme d'un nom, et doit pouvoir se citer.
+ */
+function tours(texte: string, nommees: boolean): Tour[] {
+  // Des balises ou des étiquettes nomment déjà les voix : deux-points ne sont alors qu'un propos.
+  const debuts = [...texte.matchAll(ouvreUnTour)].filter(
+    ([, , tiret]) => tiret || !nommees,
+  );
+  const avant = texte.slice(0, debuts[0]?.index ?? texte.length);
+  return [
+    ...(avant.trim() || !debuts.length
+      ? [{ texte: avant, entier: avant }]
+      : []),
+    ...debuts.map((debut, i) => {
+      const entier = texte.slice(debut.index, debuts[i + 1]?.index);
+      return {
+        // Un tiret ne dit pas qui parle, seulement que ce n'est plus la même personne.
+        nom: debut[1] ?? Symbol("tiret"),
+        texte: entier.slice(debut[0].length),
+        entier,
+      };
+    }),
+  ];
+}
+
+/** Le plus de passages qu'une citation peut traverser. */
+const PASSAGES_REUNIS = 200;
+
+/**
+ * #2084. Les mots cherchés à cheval sur des passages qui se suivent. Teams, Zoom et les sous-titres de
+ * Transcripts coupent une phrase en plusieurs passages : cherchée passage par passage, une citation
+ * exacte restait « introuvable ».
+ *
+ * JAMAIS D'UNE PERSONNE À UNE AUTRE. Deux passages ne se réunissent que si rien ne dit un changement de
+ * voix : la même balise en VTT, le même nom en tête de ligne, ou aucun nom. En SRT, un passage sans étiquette
+ * continue celui d'avant, puisque Transcripts n'écrit l'étiquette qu'au changement de voix. Un export
+ * Markdown garde une intervention entière par passage : rien n'y est coupé.
+ *
+ * Du premier passage ne comptent que les derniers mots, du dernier que les premiers, un de moins que
+ * les mots cherchés : ce qui tient dans un seul passage est déjà trouvé par ailleurs, et n'est pas
+ * rendu une seconde fois avec son voisin. Un passage qui contient déjà les mots n'ouvre pas de suite :
+ * il est rendu seul, et son contexte montre ce qui le suit.
+ */
+function passagesACheval(
+  passages: Passage[],
+  contient: (texte: string) => boolean,
+  citation: string,
+  tape: boolean,
+  srt: boolean,
+): Passage[] {
+  const n = decouper(citation).length - 1;
+  if (n < 1) return [];
+  // Des mots tapés trouvent leur pluriel : le texte peut être un peu plus long qu'eux.
+  const place = citation.length + (tape ? Math.min(n, 20) : 0);
+  const resultats: Passage[] = [];
+  // Une fois par passage : une longue citation relit chacun d'eux depuis tous les précédents.
+  const nommees = passages.some(({ paroles }) =>
+    paroles.some(({ voix }) => voix !== undefined),
+  );
+  const lectures = passages.map(({ paroles: [parole] }) =>
+    parole
+      ? tours(parole.texte, nommees).map(({ nom, texte }) => ({
+          nom,
+          lu: mots(texte),
+        }))
+      : [],
+  );
+  for (const [i, premier] of passages.entries()) {
+    const debut = premier.paroles.at(-1);
+    const dit = debut && tours(debut.texte, nommees).at(-1);
+    if (!debut || !dit || premier.fin === undefined) continue;
+    if (premier.paroles.some(({ texte }) => contient(texte))) continue;
+    let nom = dit.nom;
+    let dernier = { ...debut };
+    const reunis = [dernier];
+    const milieu: string[] = [];
+    const queue = mots(dit.entier).split(" ").slice(-n).join(" ");
+    let longueur = 0;
+    for (const passage of passages.slice(i + 1, i + PASSAGES_REUNIS)) {
+      const [parole] = passage.paroles;
+      if (!parole || passage.fin === undefined) break;
+      // Une étiquette SRT ouvre une voix. Une balise VTT la répète à chaque passage.
+      if (parole.voix !== debut.voix && (parole.voix || !srt)) break;
+      const [suite, ...autres] = lectures[passage.numero - 1] ?? [];
+      // Un autre nom, ou un tiret, ouvre la réplique d'une autre personne.
+      if (!suite || (suite.nom !== undefined && suite.nom !== nom)) break;
+      nom = suite.nom ?? nom;
+      const { lu } = suite;
+      // La même voix se lit d'un trait. Un nom écrit dans le texte y reste, comme dans le fichier.
+      if (suite.nom === undefined && dernier.voix === parole.voix)
+        dernier.texte += ` ${parole.texte}`;
+      else {
+        dernier = { ...parole };
+        reunis.push(dernier);
+      }
+      const tete = lu.split(" ").slice(0, n).join(" ");
+      // Plus court que les mots cherchés, un texte ne peut pas les contenir.
+      if (
+        queue.length + longueur + tete.length + 2 >= citation.length &&
+        contient([queue, ...milieu, tete].join(" "))
+      ) {
+        // Sans le premier passage, les mots y sont encore : la suite plus courte se trouve plus loin.
+        if (!contient([...milieu, tete].join(" "))) {
+          const suivis = passages.slice(i, passage.numero);
+          resultats.push({
+            numero: premier.numero,
+            jusqua: passage.numero,
+            debut: premier.debut,
+            fin: passage.fin,
+            paroles: reunis,
+            ...(suivis.some(({ original }) => original !== undefined)
+              ? {
+                  original: suivis
+                    .map((p) => p.original ?? p.paroles[0]?.texte ?? "")
+                    .join("\n\n"),
+                }
+              : {}),
+          });
+        }
+        break;
+      }
+      milieu.push(lu);
+      longueur += lu.length + 1;
+      // Une autre personne parle ensuite dans ce passage, ou les mots cherchés n'iraient pas si loin.
+      if (autres.length || passage.paroles.length > 1 || longueur > place)
+        break;
+    }
+  }
+  return resultats;
+}
+
 export function rechercherPassages(
   passages: Passage[],
   extrait: string,
   debut: string,
   /** #1836. Des mots tapés par la personne, et non une citation du brouillon. */
   tape = false,
+  /** #2084. En SRT, un passage sans étiquette continue la voix du précédent. */
+  type?: Source["type"],
 ) {
   const citation = mots(extrait)
     .replace(/^(?:«(.+)»|“(.+)”|"(.+)")$/u, "$1$2$3")
@@ -520,11 +666,23 @@ export function rechercherPassages(
     );
   };
   // Un repère erroné ne doit pas faire disparaître la citation réelle.
-  // Deux interventions ne forment jamais une seule citation, même au
-  // même repère. Une étiquette n'est pas non plus une parole.
+  // Deux personnes ne forment jamais une seule citation, même au même
+  // repère. Une étiquette n'est pas non plus une parole. #2084 : une phrase
+  // que l'export a coupée en passages, elle, se retrouve.
   const contient = chercheur(citation, tape);
   const trouves = citation
-    ? passages.filter((p) => p.paroles.some(({ texte }) => contient(texte)))
+    ? [
+        ...passages.filter((p) =>
+          p.paroles.some(({ texte }) => contient(texte)),
+        ),
+        ...passagesACheval(
+          passages,
+          contient,
+          citation,
+          tape,
+          type === SRT_MIME,
+        ),
+      ].sort((a, b) => a.numero - b.numero)
     : heure
       ? passages.filter(memeDebut)
       : passages;
