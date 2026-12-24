@@ -818,7 +818,7 @@ function RouteComponent() {
                 )}
               </Button>
             ) : null}
-            {withoutAccount && query === "" ? (
+            {withoutAccount ? (
               <p className="mt-4 text-muted-foreground text-sm">
                 {withoutAccount}
               </p>

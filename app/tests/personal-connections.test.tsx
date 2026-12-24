@@ -479,12 +479,70 @@ describe("les applications activées sans compte à connecter (#2077)", () => {
     await dansLaLangue("fr", async () => {
       sansCompte = [MESSAGERIE, GRIST];
       servers = [server("notion"), activee(MESSAGERIE), activee(GRIST)];
-      const { view } = draw("team");
+      const { view, user } = draw("team");
       expect(await view.findByTestId("account-notion")).toBeTruthy();
       expect(view.queryByTestId("account-messagerie")).toBeNull();
       expect(view.container.textContent).toContain(
         "Applications activées, sans compte à connecter ici : Messagerie et Grist.",
       );
+      // Une recherche qui ne trouve rien dans la liste laisse la phrase qui les nomme.
+      await user.type(view.getByRole("textbox"), "messagerie");
+      expect(view.queryByTestId("account-notion")).toBeNull();
+      expect(view.container.textContent).toContain("Messagerie et Grist.");
+    });
+  });
+
+  test("une application fermée depuis par l'exploitant n'est pas nommée ; un serveur ajouté par son adresse, si", async () => {
+    await dansLaLangue("fr", async () => {
+      // Leur ligne reste en base, mais le catalogue du déploiement ne les offre plus.
+      const fermees = [
+        { ...server("google-drive-ferme"), title: "Google Drive" },
+        activee(MESSAGERIE),
+      ];
+      servers = fermees;
+      const { view } = draw("team");
+      expect(await view.findByText(VIDE)).toBeTruthy();
+      cleanup();
+
+      servers = [
+        ...fermees,
+        { ...server("intranet"), title: "Intranet", provenance: "custom" },
+      ];
+      const { view: avec } = draw("team");
+      expect(await avec.findByText("Aucun compte à connecter")).toBeTruthy();
+      expect(avec.container.textContent).toContain("connecter ici : Intranet.");
+    });
+  });
+
+  test("une application de courtier n'est nommée que si elle n'a pas de compte", async () => {
+    await dansLaLangue("fr", async () => {
+      composio = true;
+      const courtier = (id: string, title: string, authScheme: string) =>
+        ({
+          ...server(id),
+          title,
+          provenance: "composio",
+          authScheme,
+        }) as PluginServer;
+      servers = [
+        courtier("composio-actualites", "Actualités", "NO_AUTH"),
+        courtier("composio-taches", "Tâches", "OAUTH2"),
+      ];
+      const { view } = draw("team");
+      expect(await view.findByTestId("account-composio-taches")).toBeTruthy();
+      expect(view.container.textContent).toContain(
+        "connecter ici : Actualités.",
+      );
+    });
+  });
+
+  test("l'édition personnelle liste déjà tout : pas de phrase", async () => {
+    await dansLaLangue("fr", async () => {
+      sansCompte = [MESSAGERIE];
+      servers = [server("notion"), activee(MESSAGERIE)];
+      const { view } = draw("personal");
+      expect(await view.findByTestId("account-notion")).toBeTruthy();
+      expect(view.container.textContent).not.toContain("sans compte");
     });
   });
 

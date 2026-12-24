@@ -62,19 +62,23 @@ export function sharedAccountsListedOn(
 /**
  * Escouade (#2077) : les applications activées où la personne n'a pas de compte à connecter : la
  * messagerie (son accès est posé par l'exploitant), Grist, la recherche sur le web, un serveur ajouté par
- * son adresse. Connexions ne les liste pas, mais les nomme : sans elles, la page disait « Aucune
- * application » alors que l'administrateur en avait activé. Pas les outils du produit (`builtin`), qui ne
- * sont pas des applications pour la personne, ni celles d'un courtier, qui ont leur propre règle.
+ * son adresse, une application de courtier sans compte. Connexions ne les liste pas, mais les nomme :
+ * sans elles, la page disait « Aucune application » alors que l'administrateur en avait activé. Pas les
+ * outils du produit (`builtin`), qui ne sont pas des applications pour la personne.
+ *
+ * Le catalogue reçu ne porte que ce que le déploiement offre : une ligne restée en base d'une application
+ * fermée depuis n'y est plus, et n'est pas nommée.
  */
 export function appsWithoutAccount(page: {
   servers: PluginServer[];
   catalogue: CatalogueItem[];
+  composioConfigured: boolean;
 }): PluginServer[] {
   const auth = new Map(page.catalogue.map((entry) => [entry.key, entry.auth]));
-  return page.servers.filter(
-    (server) =>
-      !isBrokered(server) &&
-      auth.get(server.id) !== "user-oauth" &&
-      auth.get(server.id) !== "builtin",
-  );
+  return serversListedFor(page).filter((server) => {
+    if (isBrokered(server)) return server.authScheme === "NO_AUTH";
+    if (server.provenance === "custom") return true;
+    const kind = auth.get(server.id);
+    return kind !== undefined && kind !== "user-oauth" && kind !== "builtin";
+  });
 }
