@@ -2152,11 +2152,20 @@ describe("aucun bout ne garde un descripteur de sortie (#1020)", () => {
     const tronque = await siteQuiNeFermeJamais((socket) =>
       socket.end("HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\nabc"),
     );
-    const sortie = await sortieEnProcessus({
-      SORTIE_HOTES: `127.0.0.1:${muet} 127.0.0.1:${tronque}`,
+    // Coupé après ses en-têtes, avant le premier octet du corps : par un FIN, ou par une remise à zéro.
+    const vide = await siteQuiNeFermeJamais((socket, recu) => {
+      socket.write("HTTP/1.1 404 Not Found\r\ncontent-length: 100\r\n\r\n");
+      setTimeout(
+        () =>
+          recu.includes(" /remise ") ? socket.resetAndDestroy() : socket.end(),
+        100,
+      );
     });
-    const enClair = (port: number) =>
-      `GET http://127.0.0.1:${port}/ HTTP/1.1\r\nHost: x\r\n\r\n`;
+    const sortie = await sortieEnProcessus({
+      SORTIE_HOTES: `127.0.0.1:${muet} 127.0.0.1:${tronque} 127.0.0.1:${vide}`,
+    });
+    const enClair = (port: number, chemin = "/") =>
+      `GET http://127.0.0.1:${port}${chemin} HTTP/1.1\r\nHost: x\r\n\r\n`;
     try {
       for (const [nom, geste] of partir)
         expect({
@@ -2170,6 +2179,22 @@ describe("aucun bout ne garde un descripteur de sortie (#1020)", () => {
         coupe: coupe !== null,
         debut: etat.recu.split("\r\n")[0],
       }).toEqual({ coupe: true, debut: "HTTP/1.1 200 OK" });
+      // Le client lit le vrai statut et la longueur annoncée : il voit que le corps manque.
+      for (const chemin of ["/fin", "/remise"]) {
+        const reponse = await reponseEntiere(
+          sortie.port,
+          enClair(vide, chemin),
+        );
+        expect({
+          chemin,
+          statut: reponse.split("\r\n")[0],
+          longueur: /^content-length: 100$/im.test(reponse),
+        }).toEqual({
+          chemin,
+          statut: "HTTP/1.1 404 Not Found",
+          longueur: true,
+        });
+      }
       expect(await premiereLigne(sortie.port, SANTE)).toBe("HTTP/1.1 200 OK");
     } finally {
       await sortie.arreter();

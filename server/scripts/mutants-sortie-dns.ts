@@ -164,8 +164,8 @@ const MUTANTS_1000: Mutant[] = [
   {
     name: "filtre : une réponse que writeHead refuse (statut 000) fait tomber le processus",
     file: EGRESS,
-    from: "      try {\n        response.writeHead(answer.statusCode ?? 502, answer.headers);\n      } catch {",
-    to: "      {\n        response.writeHead(answer.statusCode ?? 502, answer.headers);\n      }\n      if (false) {",
+    from: "        answer.destroy();\n        answerOrClose(",
+    to: "        answer.destroy();\n        throw new Error('réponse illisible');\n        answerOrClose(",
   },
   // La vérification du nom, voie par voie.
   {
@@ -322,6 +322,12 @@ const MUTANTS_1020: Mutant[] = [
     name: "en clair : un client parti laisse la requête au site ouverte",
     file: EGRESS,
     from: "    if (!response.writableFinished) outbound.destroy();",
+    to: "",
+  },
+  {
+    name: "en clair : coupée avant son premier octet de corps, la réponse d'un site devient un 200 vide",
+    file: EGRESS,
+    from: "        response.flushHeaders();\n",
     to: "",
   },
   {

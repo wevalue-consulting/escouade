@@ -1323,7 +1323,7 @@ export const UPSTREAM_ANSWER_TIMEOUT_MS = 60_000;
  * Escouade (#1020) : tenir un tunnel, du CONNECT admis à sa fermeture, pour qu'aucun de ses deux
  * descripteurs ne dépende du bon vouloir d'un bout.
  *
- * - Un bout fermé ou remis à zéro : l'autre est fermé aussitôt.
+ * - Une connexion fermée tout à fait, par une remise à zéro par exemple : l'autre l'est aussitôt.
  * - Un bout qui a fini d'envoyer (un FIN) : `closingMs` sans un octet, et tout est fermé.
  * - Sinon, `idleMs` sans un octet, et tout est fermé.
  *
@@ -1854,6 +1854,9 @@ function forwardPlain(
     (answer) => {
       try {
         response.writeHead(answer.statusCode ?? 502, answer.headers);
+        // Escouade (#1020) : envoyés tout de suite. Coupée avant son premier octet de corps, la réponse
+        // partait sinon en « 200 OK » vide, que le client prenait pour entière, quel que soit le statut.
+        response.flushHeaders();
       } catch {
         /*
          * Escouade (#1000) : une réponse que l'analyseur lit et que `writeHead` refuse de réécrire, un
