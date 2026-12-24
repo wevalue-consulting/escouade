@@ -64,7 +64,11 @@ import {
   recordAuditEvent,
 } from "../audit";
 import { auMieux, inscription, TraceRefuseeError } from "../trace-obligatoire";
-import { withPageNotice, withUntrustedNotice } from "../untrusted-content";
+import {
+  WEB_PAGE,
+  withPageNotice,
+  withUntrustedNotice,
+} from "../untrusted-content";
 import {
   ComputerStillStartingError,
   ComputerStoppedError,
@@ -87,6 +91,7 @@ import {
 } from "./computer-key";
 import { computerTokenOf } from "./computer-token";
 import { checkComputerAddress } from "./target";
+import { withDownloads } from "./telechargements";
 
 export {
   ActionUnfinishedError,
@@ -748,7 +753,7 @@ export function createComputerGateway(
     // Escouade (#815) : de même, l'élément qui a le focus (`focused`).
     return withPageNotice(
       {
-        ...result,
+        ...withDownloads(result),
         elements: result.elements.map(
           ({ within: _within, focused: _focused, ...element }) => element,
         ),
@@ -2024,13 +2029,15 @@ export function createComputerGateway(
         actor,
         { targetUrl: url },
         async () =>
-          transport.navigate(
-            at(seat, await locate(seat)),
-            addressOf(seat),
-            url,
-            toolCallId,
+          withDownloads(
+            await transport.navigate(
+              at(seat, await locate(seat)),
+              addressOf(seat),
+              url,
+              toolCallId,
+            ),
           ),
-      ).then((result) => withPageNotice(result, PAGE_FIELDS));
+      ).then((result) => withPageNotice(result, OPENED_PAGE_FIELDS));
     },
 
     async click(
@@ -2071,26 +2078,30 @@ export function createComputerGateway(
           // ref against the live page as `/click` does, so a link from a snapshot the browser has
           // since left is refused as stale rather than opened.
           async (address) =>
-            transport.navigate(
-              at(seat, address ?? (await locate(seat))),
-              addressOf(seat),
-              follow.url,
-              undefined,
-              {
-                ...(signal ? { signal } : {}),
-                citation: { ref: input.ref, snapshotId: input.snapshotId },
-              },
+            withDownloads(
+              await transport.navigate(
+                at(seat, address ?? (await locate(seat))),
+                addressOf(seat),
+                follow.url,
+                undefined,
+                {
+                  ...(signal ? { signal } : {}),
+                  citation: { ref: input.ref, snapshotId: input.snapshotId },
+                },
+              ),
             ),
         );
-        return {
-          action: "click",
+        return markedDownloads({
+          action: "click" as const,
           ref: input.ref,
           element: { role: follow.element.role, name: follow.element.name },
           opened: follow.url,
           url: opened.url,
           elapsedMs: opened.elapsedMs,
+          ...(opened.downloads ? { downloads: opened.downloads } : {}),
+          ...(opened.downloadNote ? { downloadNote: opened.downloadNote } : {}),
           ...(opened.challenge ? { challenge: opened.challenge } : {}),
-        };
+        });
       }
       return govern(
         "computer_click",
@@ -2101,8 +2112,17 @@ export function createComputerGateway(
           snapshotId: input.snapshotId,
           ...(signal ? { signal } : {}),
         },
-        (address) =>
-          post<ActionResult>(seat, "/click", input, signal, undefined, address),
+        async (address) =>
+          gestureResult(
+            await post<ActionResult>(
+              seat,
+              "/click",
+              input,
+              signal,
+              undefined,
+              address,
+            ),
+          ),
       );
     },
 
@@ -2133,8 +2153,17 @@ export function createComputerGateway(
           ...(input.submit ? { submit: true as const } : {}),
           ...(signal ? { signal } : {}),
         },
-        (address) =>
-          post<ActionResult>(seat, "/type", input, signal, undefined, address),
+        async (address) =>
+          gestureResult(
+            await post<ActionResult>(
+              seat,
+              "/type",
+              input,
+              signal,
+              undefined,
+              address,
+            ),
+          ),
       );
     },
 
@@ -2161,23 +2190,25 @@ export function createComputerGateway(
          * élément et son instantané. L'ordinateur la refuse comme périmée s'il n'a plus le focus, au
          * lieu de presser un autre élément que celui que la carte a montré.
          */
-        (address, focus) =>
-          post<ActionResult>(
-            seat,
-            "/key",
-            focus
-              ? { ...input, focused: focus.ref, snapshotId: focus.snapshotId }
-              : input,
-            signal,
-            undefined,
-            address,
+        async (address, focus) =>
+          gestureResult(
+            await post<ActionResult>(
+              seat,
+              "/key",
+              focus
+                ? { ...input, focused: focus.ref, snapshotId: focus.snapshotId }
+                : input,
+              signal,
+              undefined,
+              address,
+            ),
           ),
       );
     },
 
     scroll(seat: ComputerSeat, actor: ActionActor, input: ScrollInput) {
-      return govern("computer_scroll", seat, actor, {}, () =>
-        post<ActionResult>(seat, "/scroll", input),
+      return govern("computer_scroll", seat, actor, {}, async () =>
+        gestureResult(await post<ActionResult>(seat, "/scroll", input)),
       );
     },
 
@@ -2829,7 +2860,21 @@ async function writeStopGesture(
 
 /** The fields of a page read that come from the page itself. */
 const PAGE_FIELDS = ["title", "text"] as const;
-const SNAPSHOT_FIELDS = ["title", "elements"] as const;
+/** Escouade (#1969) : ceux d'une page ouverte, et les fichiers qu'elle fait télécharger, que le site nomme. */
+const OPENED_PAGE_FIELDS = [...PAGE_FIELDS, "downloads"] as const;
+
+/** Escouade (#1969) : le résultat d'un geste, avec l'avis de contenu non fiable quand le site y nomme un fichier. */
+function markedDownloads<T extends object>(result: T): T {
+  return "downloads" in result
+    ? withUntrustedNotice(result, WEB_PAGE, ["downloads"])
+    : result;
+}
+
+/** Escouade (#1969) : la réponse de l'ordinateur à un geste, ses téléchargements revérifiés et marqués. */
+function gestureResult(answer: ActionResult): ActionResult {
+  return markedDownloads(withDownloads(answer));
+}
+const SNAPSHOT_FIELDS = ["title", "elements", "downloads"] as const;
 
 /** A two-step login can take two page loads and a wait for a code field; this outlasts the computer's own waits. */
 const SIGN_IN_BACKSTOP_MS = 75_000;

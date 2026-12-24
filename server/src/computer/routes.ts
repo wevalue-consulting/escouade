@@ -60,6 +60,7 @@ import {
   parsePolicyAuthoring,
   policyChange,
 } from "./policy-store";
+import { DOWNLOAD_ALONE, DOWNLOAD_ID } from "./telechargements";
 
 /**
  * The Bot computer's surface, behind the same session guard as every other API route.
@@ -955,6 +956,20 @@ export function createComputerRoutes(
     act(context, gateway.seatFor, (seat, actor, body) => {
       if (typeof body?.path !== "string" || !body.path.trim()) {
         return { error: "A file path is required." };
+      }
+      // Escouade (#1969) : un fichier que la page a fait télécharger, au lieu d'un texte. Jamais les deux.
+      if (body.download !== undefined) {
+        if (
+          typeof body.download !== "string" ||
+          !DOWNLOAD_ID.test(body.download) ||
+          body.contents !== undefined ||
+          body.append === true
+        )
+          return { error: DOWNLOAD_ALONE };
+        return gateway.writeFile(seat, actor, {
+          path: body.path.trim(),
+          download: body.download,
+        });
       }
       if (typeof body?.contents !== "string") {
         return { error: "The contents to write are required." };

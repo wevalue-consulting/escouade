@@ -20,6 +20,7 @@ import {
 import type { SignInRequestRecord } from "../passwords/types";
 import type { DemandeOuverte, Veiller } from "./help-queue";
 import { computerToolsRefusedOutright } from "./policy-withheld";
+import { DOWNLOAD_ALONE, DOWNLOAD_ID } from "./telechargements";
 
 /** What the headless sign-in tool needs from the passwords module. See passwords/service.ts. */
 export type HeadlessSignInRequester = {
@@ -260,15 +261,34 @@ export function createHeadlessComputerTools(options: {
     ),
     tool(
       "computer_write_file",
-      "Save text in your workspace. Set append to add to the end of an existing file.",
-      z.strictObject({
-        path: text,
-        contents: z.string(),
-        append: z.boolean().optional(),
-      }),
-      async (input) => ({
+      "Save text in your workspace. Set append to add to the end of an existing file. To keep a file the browser downloaded, leave contents out and set download to the id the click or navigation gave you.",
+      z
+        .strictObject({
+          path: text,
+          contents: z.string().optional(),
+          append: z.boolean().optional(),
+          download: z.string().regex(DOWNLOAD_ID).optional(),
+        })
+        // Escouade (#1969) : un texte ou un fichier téléchargé, jamais les deux.
+        .refine(
+          (input) =>
+            (input.contents === undefined) !== (input.download === undefined) &&
+            !(input.download !== undefined && input.append),
+          { message: DOWNLOAD_ALONE },
+        ),
+      async ({ path, contents, append, download }) => ({
         ok: true,
-        ...(await gateway.writeFile(seat, actor, input)),
+        ...(await gateway.writeFile(
+          seat,
+          actor,
+          download !== undefined
+            ? { path, download }
+            : {
+                path,
+                contents: contents ?? "",
+                ...(append === undefined ? {} : { append }),
+              },
+        )),
       }),
     ),
     tool(

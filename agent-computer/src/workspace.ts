@@ -365,6 +365,44 @@ export function createWorkspace(
       };
     },
 
+    /**
+     * Escouade (#1969) : pose un fichier téléchargé à ce chemin, d'un coup, sans jamais remplacer un
+     * fichier : ses octets viennent d'un site. `source` est le fichier en attente chez Playwright.
+     */
+    async keep(
+      requested: string,
+      source: string,
+    ): Promise<{ path: string; bytes: number; appended: false }> {
+      const info = await stat(source).catch(() => null);
+      if (!info)
+        throw new WorkspaceFileNotFoundError(
+          "The downloaded file is no longer there. Download it again.",
+        );
+      if (info.size > limits.writeBytes)
+        throw new WorkspaceFileTooLargeError(
+          `That is ${info.size} bytes and the limit is ${limits.writeBytes}.`,
+        );
+      const full = await resolvePath(requested, true);
+      await makeFolder(dirname(full), requested);
+      const temp = join(dirname(full), `.import-${randomUUID()}`);
+      try {
+        // Lu puis réécrit, plutôt que lié : le navigateur peut ranger ses fichiers sur un autre volume.
+        await writeFile(temp, await readFile(source), {
+          flag: "wx",
+          mode: 0o600,
+        });
+        await link(temp, full).catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== "EEXIST") throw error;
+          throw new WorkspaceFileError(
+            `There is already something at ${requested}. Choose another path.`,
+          );
+        });
+      } finally {
+        await unlink(temp).catch(() => undefined);
+      }
+      return { path: requested, bytes: info.size, appended: false };
+    },
+
     /** Write a text file, creating parent directories inside the workspace as needed. */
     async write(
       requested: string,
@@ -382,7 +420,7 @@ export function createWorkspace(
       }
 
       const full = await resolvePath(requested, true);
-      await mkdir(dirname(full), { recursive: true });
+      await makeFolder(dirname(full), requested);
       await writeFile(full, contents, {
         encoding: "utf8",
         flag: options.append ? "a" : "w",
@@ -446,6 +484,18 @@ async function writeDestination(
   }
   throw new WorkspacePathError(
     `${shown} is a chain of links that does not settle, so where a write would land cannot be established.`,
+  );
+}
+
+/** Escouade (#1969) : le dossier d'un fichier à écrire. `a/x` ne va nulle part quand `a` est un fichier. */
+async function makeFolder(folder: string, shown: string): Promise<void> {
+  await mkdir(folder, { recursive: true }).catch(
+    (error: NodeJS.ErrnoException) => {
+      if (error.code !== "EEXIST" && error.code !== "ENOTDIR") throw error;
+      throw new WorkspaceFileError(
+        `${shown} cannot be written: a folder in that path is already a file. Choose another path.`,
+      );
+    },
   );
 }
 

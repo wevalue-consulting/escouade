@@ -700,6 +700,7 @@ const DETAIL_LABELS_FR: Record<string, string> = {
   content: "Contenu",
   contents: "Contenu",
   append: "Ajouter à la fin",
+  download: "Fichier téléchargé",
   command: "Commande",
   writable: "Peut modifier le dossier",
   // Escouade (#823) : le fichier, dans le dossier partagé que le titre nomme.
