@@ -617,11 +617,11 @@ async function snapshotPage(
 ): Promise<{
   snapshotId: number;
   url: string;
+  unread?: string;
   urlHeld?: true;
   title: string;
   elements: SnapshotElement[];
   truncated: boolean;
-  unread?: string;
 }> {
   const snapshotId = ++session.snapshotId;
   const before = session.control.get();
@@ -1753,9 +1753,9 @@ serve<StreamData & TerminalSocketData>({
           return json({
             ...address,
             title: extract.title,
+            ...extract.unread,
             text: extract.text,
             truncated: extract.truncated,
-            ...extract.unread,
             elapsedMs: Date.now() - startedAt,
             challenge: await detectChallenge(target, session.control, {
               cfMitigated: response
@@ -2003,9 +2003,9 @@ serve<StreamData & TerminalSocketData>({
           return json({
             ...address,
             title: extract.title,
+            ...extract.unread,
             text: extract.text,
             truncated: extract.truncated,
-            ...extract.unread,
             challenge: await detectChallenge(target, session.control),
           });
         } catch (error) {
