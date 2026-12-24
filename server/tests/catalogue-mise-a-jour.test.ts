@@ -118,6 +118,28 @@ describe("le collègue livré, tel que l'origine le garde", () => {
   });
 });
 
+describe("le contenu livré d'une compétence (#901)", () => {
+  test("un contenu incomplet ne compte pas, et une ligne d'avant #901 n'en a pas", () => {
+    const entier = {
+      title: "Synthèse",
+      summary: "Résume.",
+      instructions: "Écris court.",
+      tools: ["searxng/web_search"],
+    };
+    expect(lireLivre({ skills: ["synthese"] }).skillContents).toBeUndefined();
+    expect(
+      lireLivre({
+        skillContents: {
+          entier,
+          sansConsignes: { ...entier, instructions: undefined },
+          sansOutils: { ...entier, tools: "searxng/web_search" },
+          texte: "Écris court.",
+        },
+      }).skillContents,
+    ).toEqual({ entier });
+  });
+});
+
 describe("les routes de la mise à jour", () => {
   const appels: string[] = [];
   const faux = {

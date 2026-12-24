@@ -44,6 +44,14 @@ export function titreDePartie(partie: PartieDuDifferentiel): string {
     }
     case "member":
       return t("Place dans l'équipe", "Place in the team");
+    case "skillTitle":
+      return t("Titre de la compétence", "Skill title");
+    case "skillSummary":
+      return t("Résumé de la compétence", "Skill summary");
+    case "skillInstructions":
+      return t("Consignes de la compétence", "Skill instructions");
+    case "skillTools":
+      return t("Outils déclarés", "Declared tools");
   }
 }
 
@@ -55,6 +63,16 @@ export function estUnTexte(partie: PartieDuDifferentiel): boolean {
     partie.genre === "roleDescription" ||
     partie.genre === "avatarSeed" ||
     partie.genre === "systemPrompt"
+  );
+}
+
+/** Escouade (#901) : une partie du contenu d'une compétence déjà écrite. */
+export function estDUneCompetence(partie: PartieDuDifferentiel): boolean {
+  return (
+    partie.genre === "skillTitle" ||
+    partie.genre === "skillSummary" ||
+    partie.genre === "skillInstructions" ||
+    partie.genre === "skillTools"
   );
 }
 
@@ -98,24 +116,32 @@ function droit(valeur: string | null): string {
 
 /** Une valeur d'une partie, telle que l'écran la montre. */
 function valeur(partie: PartieDuDifferentiel, brute: string | null): string {
-  if (estUnTexte(partie)) return brute ?? "";
+  if (estUnTexte(partie) || estDUneCompetence(partie)) return brute ?? "";
   if (partie.genre === "rule") return comportement(brute);
   return droit(brute);
 }
 
 /**
  * Les valeurs d'une partie à comparer : la version installée et la nouvelle, et celle d'ici quand
- * elle a été changée depuis l'installation.
+ * elle a été changée depuis l'installation. Pour une compétence, celle d'ici est toujours montrée,
+ * et la version installée seulement si on la connaît et qu'elle en diffère.
  */
 export function valeursDePartie(
   partie: PartieDuDifferentiel,
 ): { libelle: string; texte: string }[] {
   if (partie.genre === "member") return [];
+  const sansInstallee =
+    estDUneCompetence(partie) &&
+    (partie.avant === null || partie.avant === partie.local);
   return [
-    {
-      libelle: t("Version installée", "Installed version"),
-      texte: valeur(partie, partie.avant),
-    },
+    ...(sansInstallee
+      ? []
+      : [
+          {
+            libelle: t("Version installée", "Installed version"),
+            texte: valeur(partie, partie.avant),
+          },
+        ]),
     ...(partie.etat === "conflit"
       ? [
           {
@@ -138,6 +164,16 @@ export function phraseDePartie(partie: PartieDuDifferentiel): string {
     case "deja":
       return t("Déjà ainsi : rien ne change.", "Already so: nothing changes.");
     case "conflit":
+      if (estDUneCompetence(partie) && partie.avant === null)
+        return t(
+          "Votre version diffère de la nouvelle. L'installation n'a pas gardé celle qu'elle avait livrée : la vôtre a peut-être été changée ici. Choisissez la version à garder : sans choix, la vôtre reste.",
+          "Different from the new version. The installation didn't keep the one it came with, so yours may have been changed here. Choose the version to keep: without a choice, yours stays.",
+        );
+      if (estDUneCompetence(partie) && partie.avant === partie.local)
+        return t(
+          "Rien n'a changé ici depuis l'installation. Choisissez la version à garder : sans choix, la vôtre reste.",
+          "Not changed here since installing. Choose the version to keep: without a choice, yours stays.",
+        );
       return t(
         "Changé ici depuis l'installation. Choisissez la version à garder : sans choix, la vôtre reste.",
         "Changed here since installing. Choose the version to keep: without a choice, yours stays.",
@@ -197,6 +233,14 @@ export function confirmationDePartie(partie: PartieDuDifferentiel): string {
         "I accept that this Bot asks for fewer approvals",
       )
     : t("J'accorde ce droit", "I grant this");
+}
+
+/** Escouade (#901) : sous le titre d'une compétence que la nouvelle version corrige. */
+export function phraseDeLaCompetence(): string {
+  return t(
+    "La nouvelle version corrige cette compétence. Elle est partagée : la version que vous gardez vaut pour tous les collègues IA qui l'ont.",
+    "The new version corrects this skill. It's shared: the version you keep applies to every Bot that has it.",
+  );
 }
 
 /** Ce qui arrive à un collègue de l'installation, sous son nom. */

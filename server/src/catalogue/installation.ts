@@ -411,6 +411,14 @@ export function collegueLivre(
     avatarSeed: membre.avatarSeed ?? fiche.description.avatarSeed,
     systemPrompt: membre.systemPrompt,
     skills: [...membre.skills],
+    skillContents: Object.fromEntries(
+      fiche.skills
+        .filter(({ slug }) => membre.skills.includes(slug))
+        .map(({ slug, title, summary, instructions, tools }) => [
+          slug,
+          { title, summary, instructions, tools: [...tools] },
+        ]),
+    ),
     tools: membre.applications.flatMap(({ type, tools }) =>
       tools.map((tool) => `${type}/${tool}`),
     ),

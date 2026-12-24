@@ -13,6 +13,15 @@ import {
 import { agents, users } from "./core";
 import { jsonb } from "./json";
 
+/** Escouade (#901) : le contenu d'une compétence tel qu'une fiche le livre. */
+export type CompetenceLivree = {
+  title: string;
+  summary: string;
+  instructions: string;
+  /** Les outils qu'elle déclare, `type/outil`. Une déclaration n'accorde rien. */
+  tools: string[];
+};
+
 /**
  * Escouade (#97, spec 02 §4) : un collègue IA tel qu'une fiche du catalogue le livre, à une
  * version, découpé en parties. La mise à jour (#98) compare ces parties une à une avec la version
@@ -31,6 +40,11 @@ export type CollegueLivre = {
   systemPrompt: string;
   /** Les compétences de la fiche qu'il reçoit, par leur `slug`. */
   skills: string[];
+  /**
+   * Escouade (#901) : le contenu de chacune, tel que la fiche le livre à cette version, par `slug`.
+   * Absent d'une ligne écrite avant #901 : la mise à jour ne sait alors pas ce qui a été livré.
+   */
+  skillContents?: Record<string, CompetenceLivree>;
   /** Les outils demandés, `type/outil`, dans l'ordre de la fiche. */
   tools: string[];
   actionRules: {

@@ -17,6 +17,7 @@ import { Link } from "@tanstack/react-router";
 import { type ComponentType, Fragment, useEffect, useState } from "react";
 import {
   confirmationDePartie,
+  phraseDeLaCompetence,
   phraseDePartie,
   phraseDuMembre,
   titreDePartie,
@@ -69,6 +70,10 @@ const ICONE: Record<
   canAsk: IconUsers,
   rule: IconShieldCheck,
   member: IconUserMinus,
+  skillTitle: IconTag,
+  skillSummary: IconTextCaption,
+  skillInstructions: IconBook,
+  skillTools: IconPlugConnected,
 };
 
 /**
@@ -119,8 +124,8 @@ export function MiseAJourPage({ installId }: { installId: string }) {
       description={
         lu && !faite
           ? t(
-              `Version ${lu.depuis} installée, version ${lu.vers} proposée. Rien ne change avant que vous confirmiez. Une compétence déjà écrite garde son contenu : la mise à jour ne la réécrit pas, même si la nouvelle version la corrige.`,
-              `Version ${lu.depuis} installed, version ${lu.vers} offered. Nothing changes until you confirm. A skill already written keeps its content: the update doesn't rewrite it, even if the new version corrects it.`,
+              `Version ${lu.depuis} installée, version ${lu.vers} proposée. Rien ne change avant que vous confirmiez. Une compétence déjà écrite garde votre version, sauf si vous choisissez celle de la fiche.`,
+              `Version ${lu.depuis} installed, version ${lu.vers} offered. Nothing changes until you confirm. A skill already written keeps your version unless you choose the entry's.`,
             )
           : undefined
       }
@@ -185,7 +190,10 @@ export function confirmationDe(
   choix: ReadonlySet<string>,
   droits: ReadonlySet<string>,
 ) {
-  const parties = differentiel.membres.flatMap(({ parties }) => parties);
+  const parties = [
+    ...differentiel.membres,
+    ...differentiel.competences,
+  ].flatMap(({ parties }) => parties);
   return {
     installId: differentiel.installId,
     version: differentiel.vers,
@@ -223,16 +231,7 @@ function Formulaire({
   enCours: boolean;
   erreur: string | null;
 }) {
-  const basculer = (
-    ensemble: ReadonlySet<string>,
-    valeur: string,
-    present: boolean,
-  ) => {
-    const suivant = new Set(ensemble);
-    if (present) suivant.add(valeur);
-    else suivant.delete(valeur);
-    return suivant;
-  };
+  const partagees = { choix, droits, onChoix, onDroits };
 
   return (
     <form
@@ -251,115 +250,17 @@ function Formulaire({
           title={membre.name}
         >
           {membre.parties.length > 0 ? (
-            <PageRows>
-              {membre.parties.map((partie, index) => {
-                const Icone = ICONE[partie.genre];
-                const valeurs =
-                  partie.etat === "reportee" || partie.etat === "conflit"
-                    ? valeursDePartie(partie)
-                    : [];
-                const aConfirmer =
-                  partie.elargit &&
-                  partie.droit !== null &&
-                  appliquee(partie, choix);
-                const titre = titreDePartie(partie);
-                return (
-                  <Fragment key={partie.id}>
-                    {index > 0 ? <Separator /> : null}
-                    <Item size="sm">
-                      <ItemMedia variant="icon">
-                        <Icone />
-                      </ItemMedia>
-                      <ItemContent>
-                        <ItemTitle>{titre}</ItemTitle>
-                        <ItemDescription className="line-clamp-none">
-                          {phraseDePartie(partie)}
-                        </ItemDescription>
-                      </ItemContent>
-                      {valeurs.length > 0 ||
-                      partie.etat === "conflit" ||
-                      aConfirmer ? (
-                        <ItemFooter className="flex-col items-start gap-3 text-sm">
-                          {valeurs.length > 0 ? (
-                            <dl className="grid w-full gap-2 text-sm">
-                              {valeurs.map(({ libelle, texte }) => (
-                                <div key={libelle}>
-                                  <dt className="text-muted-foreground text-xs">
-                                    {libelle}
-                                  </dt>
-                                  <dd className="whitespace-pre-line break-words">
-                                    {texte || t("(vide)", "(empty)")}
-                                  </dd>
-                                </div>
-                              ))}
-                            </dl>
-                          ) : null}
-                          {partie.etat === "conflit" ? (
-                            <fieldset className="space-y-2 text-sm">
-                              <legend className="font-medium">
-                                {t(
-                                  `${titre} : version à garder`,
-                                  `${titre}: version to keep`,
-                                )}
-                              </legend>
-                              <label className="flex items-center gap-2">
-                                <input
-                                  checked={!choix.has(partie.id)}
-                                  className="accent-primary"
-                                  name={`choix-${partie.id}`}
-                                  onChange={() =>
-                                    onChoix(basculer(choix, partie.id, false))
-                                  }
-                                  type="radio"
-                                  value="ici"
-                                />
-                                {t("La vôtre", "Yours")}
-                              </label>
-                              <label className="flex items-center gap-2">
-                                <input
-                                  checked={choix.has(partie.id)}
-                                  className="accent-primary"
-                                  name={`choix-${partie.id}`}
-                                  onChange={() =>
-                                    onChoix(basculer(choix, partie.id, true))
-                                  }
-                                  type="radio"
-                                  value="fiche"
-                                />
-                                {t("Celle de la fiche", "The entry's")}
-                              </label>
-                            </fieldset>
-                          ) : null}
-                          {aConfirmer && partie.droit !== null ? (
-                            <label className="flex items-center gap-2 font-medium text-sm">
-                              <input
-                                checked={droits.has(partie.droit)}
-                                className="accent-primary"
-                                name="droits"
-                                onChange={(event) =>
-                                  onDroits(
-                                    basculer(
-                                      droits,
-                                      partie.droit as string,
-                                      event.target.checked,
-                                    ),
-                                  )
-                                }
-                                required
-                                type="checkbox"
-                                value={partie.droit}
-                              />
-                              {confirmationDePartie(partie)}
-                            </label>
-                          ) : null}
-                        </ItemFooter>
-                      ) : null}
-                    </Item>
-                  </Fragment>
-                );
-              })}
-            </PageRows>
+            <Parties {...partagees} parties={membre.parties} />
           ) : null}
+        </PageSection>
+      ))}
+      {differentiel.competences.map(({ slug, title, parties }) => (
+        <PageSection
+          description={phraseDeLaCompetence()}
+          key={slug}
+          title={t(`Compétence « ${title} »`, `Skill "${title}"`)}
+        >
+          <Parties {...partagees} parties={parties} />
         </PageSection>
       ))}
       <div className="mt-12 flex flex-col gap-3">
@@ -387,6 +288,139 @@ function Formulaire({
         </div>
       </div>
     </form>
+  );
+}
+
+/** Les parties d'un collègue ou d'une compétence, une rangée chacune, avec ce qu'il reste à trancher. */
+function Parties({
+  parties,
+  choix,
+  droits,
+  onChoix,
+  onDroits,
+}: {
+  parties: PartieDuDifferentiel[];
+  choix: ReadonlySet<string>;
+  droits: ReadonlySet<string>;
+  onChoix: (choix: ReadonlySet<string>) => void;
+  onDroits: (droits: ReadonlySet<string>) => void;
+}) {
+  const basculer = (
+    ensemble: ReadonlySet<string>,
+    valeur: string,
+    present: boolean,
+  ) => {
+    const suivant = new Set(ensemble);
+    if (present) suivant.add(valeur);
+    else suivant.delete(valeur);
+    return suivant;
+  };
+
+  return (
+    <PageRows>
+      {parties.map((partie, index) => {
+        const Icone = ICONE[partie.genre];
+        const valeurs =
+          partie.etat === "reportee" || partie.etat === "conflit"
+            ? valeursDePartie(partie)
+            : [];
+        const aConfirmer =
+          partie.elargit && partie.droit !== null && appliquee(partie, choix);
+        const titre = titreDePartie(partie);
+        return (
+          <Fragment key={partie.id}>
+            {index > 0 ? <Separator /> : null}
+            <Item size="sm">
+              <ItemMedia variant="icon">
+                <Icone />
+              </ItemMedia>
+              <ItemContent>
+                <ItemTitle>{titre}</ItemTitle>
+                <ItemDescription className="line-clamp-none">
+                  {phraseDePartie(partie)}
+                </ItemDescription>
+              </ItemContent>
+              {valeurs.length > 0 || partie.etat === "conflit" || aConfirmer ? (
+                <ItemFooter className="flex-col items-start gap-3 text-sm">
+                  {valeurs.length > 0 ? (
+                    <dl className="grid w-full gap-2 text-sm">
+                      {valeurs.map(({ libelle, texte }) => (
+                        <div key={libelle}>
+                          <dt className="text-muted-foreground text-xs">
+                            {libelle}
+                          </dt>
+                          <dd className="whitespace-pre-line break-words">
+                            {texte || t("(vide)", "(empty)")}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  ) : null}
+                  {partie.etat === "conflit" ? (
+                    <fieldset className="space-y-2 text-sm">
+                      <legend className="font-medium">
+                        {t(
+                          `${titre} : version à garder`,
+                          `${titre}: version to keep`,
+                        )}
+                      </legend>
+                      <label className="flex items-center gap-2">
+                        <input
+                          checked={!choix.has(partie.id)}
+                          className="accent-primary"
+                          name={`choix-${partie.id}`}
+                          onChange={() =>
+                            onChoix(basculer(choix, partie.id, false))
+                          }
+                          type="radio"
+                          value="ici"
+                        />
+                        {t("La vôtre", "Yours")}
+                      </label>
+                      <label className="flex items-center gap-2">
+                        <input
+                          checked={choix.has(partie.id)}
+                          className="accent-primary"
+                          name={`choix-${partie.id}`}
+                          onChange={() =>
+                            onChoix(basculer(choix, partie.id, true))
+                          }
+                          type="radio"
+                          value="fiche"
+                        />
+                        {t("Celle de la fiche", "The entry's")}
+                      </label>
+                    </fieldset>
+                  ) : null}
+                  {aConfirmer && partie.droit !== null ? (
+                    <label className="flex items-center gap-2 font-medium text-sm">
+                      <input
+                        checked={droits.has(partie.droit)}
+                        className="accent-primary"
+                        name="droits"
+                        onChange={(event) =>
+                          onDroits(
+                            basculer(
+                              droits,
+                              partie.droit as string,
+                              event.target.checked,
+                            ),
+                          )
+                        }
+                        required
+                        type="checkbox"
+                        value={partie.droit}
+                      />
+                      {confirmationDePartie(partie)}
+                    </label>
+                  ) : null}
+                </ItemFooter>
+              ) : null}
+            </Item>
+          </Fragment>
+        );
+      })}
+    </PageRows>
   );
 }
 
