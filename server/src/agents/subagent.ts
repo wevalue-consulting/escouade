@@ -625,15 +625,46 @@ export function createSubagents(options: {
             const retrait = collegue
               ? echecs.demandeRetiree(collegue.name)
               : SUBAGENT_HANDED_BACK;
-            await options.withdrawApprovals(parent.actorId, runId, retrait);
+            /*
+             * Escouade (#980) : les deux retraits sont essayés, et chaque échec est noté au journal du
+             * serveur : la demande a pu rester ouverte, et rien d'autre ne le dirait. Le premier échec
+             * part ensuite, comme avant.
+             */
+            const echoues: unknown[] = [];
+            const essayer = async (
+              demande: "approval" | "sign_in",
+              fermer: () => Promise<unknown>,
+            ) => {
+              try {
+                await fermer();
+              } catch (failure) {
+                echoues.push(failure);
+                console.error(
+                  JSON.stringify({
+                    type: "subagent-withdraw-failed",
+                    request: demande,
+                    run: runId,
+                    error: reasonWithoutStatement(failure),
+                    timestamp: new Date().toISOString(),
+                  }),
+                );
+              }
+            };
+            await essayer("approval", () =>
+              options.withdrawApprovals(parent.actorId, runId, retrait),
+            );
             // Escouade (#224) : la demande de connexion déjà notifiée est fermée elle aussi.
             const connexion = suspension?.waiting.signInRequestId;
+            const { withdrawSignIn } = options;
             if (
-              options.withdrawSignIn &&
+              withdrawSignIn &&
               suspension?.waiting.kind === "computer_sign_in" &&
               typeof connexion === "string"
             )
-              await options.withdrawSignIn(parent.actorId, connexion, retrait);
+              await essayer("sign_in", () =>
+                withdrawSignIn(parent.actorId, connexion, retrait),
+              );
+            if (echoues.length > 0) throw echoues[0];
           };
           /*
            * Escouade (#82) : le délai d'une consultation compte depuis son lancement (spec 01, §2).
