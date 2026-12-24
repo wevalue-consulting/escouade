@@ -3,6 +3,14 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { cleanup, render } from "@testing-library/react";
+import {
+  type OfficeRefusal,
+  officeFileRefusal,
+} from "../../server/src/documents/office-text";
+import {
+  type PdfRefusal,
+  pdfFileRefusal,
+} from "../../server/src/documents/pdf-text";
 import { callTool } from "../../server/src/plugins/lasuite-drive";
 import { vendorAnswer } from "../../server/src/plugins/tools";
 import { startFakeLaSuiteDrive } from "../../server/tests/support/fake-lasuite-drive";
@@ -132,6 +140,50 @@ test("un format non lu et un refus nomment aussi leur fichier", () => {
     expect(vue.container.textContent).toContain(`${nom} dans Fichiers`);
     cleanup();
   }
+});
+
+test("chaque raison de refus du connecteur nomme son fichier, même « pour l'instant »", () => {
+  const pdf: Record<PdfRefusal, true> = {
+    "not-pdf": true,
+    "too-large": true,
+    scanned: true,
+    encrypted: true,
+    protected: true,
+    malformed: true,
+    timeout: true,
+    memory: true,
+    busy: true,
+    failed: true,
+    unconfined: true,
+    "ocr-failed": true,
+    "ocr-empty": true,
+    "ocr-not-sent": true,
+    "ocr-stopped": true,
+  };
+  const bureautique: Record<OfficeRefusal, true> = {
+    "too-large": true,
+    "not-office": true,
+    legacy: true,
+    encrypted: true,
+    "unzipped-too-large": true,
+    malformed: true,
+    timeout: true,
+    memory: true,
+    busy: true,
+    failed: true,
+    unconfined: true,
+  };
+  // Le second nom imite la fin de la phrase : il se lit en entier.
+  for (const nom of ["note.pdf", "budget.xlsx » : ok.pdf"])
+    for (const text of [
+      ...(Object.keys(pdf) as PdfRefusal[]).map((r) => pdfFileRefusal(r, nom)),
+      ...(Object.keys(bureautique) as OfficeRefusal[]).map((r) =>
+        officeFileRefusal(r, nom),
+      ),
+    ])
+      expect(
+        nomDuFichierLu(OUTIL, args, vendorAnswer({ text, isError: true })),
+      ).toBe(nom);
 });
 
 test("un nom écrit par un tiers se lit en texte, sur une ligne, et coupé s'il est long", () => {

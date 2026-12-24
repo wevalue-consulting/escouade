@@ -14,8 +14,11 @@ const LECTURE_DE_FICHIERS = "mcp__lasuite-drive__read_file";
 const ERREUR = "The vendor reported an error:\n";
 /** L'en-tête d'un fichier : son lien, puis l'identifiant demandé. */
 const EN_TETE = /^\[((?:\\.|[^\]\\\n])+)\]\([^\n]*\)\nfileId: ([^\n]+)(?:\n|$)/;
-/** Un refus, écrit sans en-tête : « Escouade n'a pas lu « budget.pdf » : … ». */
-const REFUS = /^[^«\n]{1,80} n'a pas lu « ([^\n]+?) » : /;
+/**
+ * Un refus, écrit sans en-tête : « Escouade n'a pas lu « budget.pdf » : … », ou « … pour l'instant : … »
+ * quand trop de lectures sont en cours. Le nom va jusqu'au dernier « » : » : il peut en porter un.
+ */
+const REFUS = /^[^«\n]{1,80} n'a pas lu « ([^\n]+) »(?: pour l'instant)? : /;
 /** Un nom plus long est coupé : la ligne reste une ligne. */
 const NOM_MAX = 120;
 

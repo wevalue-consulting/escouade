@@ -168,8 +168,8 @@ import {
   unfinishedOf,
   unofferedTool,
 } from "@/lib/plugins/tool-result";
-import { useResultVisibility } from "@/lib/product-telemetry";
 import { useResultatsDesDemandes } from "@/lib/resultats-des-demandes";
+import { useResultVisibility } from "@/lib/product-telemetry";
 import {
   type Lectures,
   replyMarkdownComponents,
