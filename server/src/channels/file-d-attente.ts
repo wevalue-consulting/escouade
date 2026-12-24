@@ -283,6 +283,41 @@ export function forgetTurn(
   return recordTurnState(database, threadId, false, turn);
 }
 
+/**
+ * Escouade (#743) : la fin d'un tour du serveur qui n'a pas tenu la conversation, refusé par son verrou
+ * ou mené dans un autre fil, alors qu'un autre tour la tient peut-être.
+ *
+ * - Un autre tour y est inscrit : il dira lui-même « a fini ». Celui-ci se retire en silence, et seule
+ *   la liste de ce que la conversation attend est redite.
+ * - Aucun autre n'y est inscrit : personne d'autre n'éteindrait le point que ce tour a allumé.
+ *
+ * Le retrait et la question sont une seule écriture : de deux tours qui finissent ensemble, le dernier
+ * retiré ne voit plus personne, et l'annonce.
+ */
+export function createRetraitDuTour(deps: {
+  database: Pick<Database, "update">;
+  channels: {
+    signalBusy(threadId: string, busy: boolean, turn: string): Promise<void>;
+    signalWork(threadId: string): Promise<void>;
+  };
+}): RetraitDuTour {
+  const { database, channels } = deps;
+  return async (threadId, turn) => {
+    const [fil] = await database
+      .update(channelThreads)
+      .set({
+        workingTurns: otherTurns(turn),
+        workingUntil: otherTurnsUntil(turn),
+        turnEndedAt: sql`now()`,
+      })
+      .where(eq(channelThreads.threadId, threadId))
+      .returning({ encore: travailleEnBase });
+    if (fil?.encore) await channels.signalWork(threadId);
+    else await channels.signalBusy(threadId, false, turn);
+  };
+}
+export type RetraitDuTour = (threadId: string, turn: string) => Promise<void>;
+
 /** Les autres tours inscrits sur ce fil dont l'échéance n'est pas passée, `turn` mis à part. */
 const otherTurns = (turn: string) =>
   sql`(select coalesce(jsonb_object_agg(tour.key, tour.value), '{}'::jsonb) from jsonb_each_text(${channelThreads.workingTurns}) as tour where tour.key <> ${turn}::text and tour.value::timestamptz > now())`;
