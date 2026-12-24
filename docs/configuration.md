@@ -354,16 +354,18 @@ démarrer. Une adresse privée est admise avec un avertissement.
 ### Autres fournisseurs
 
 Google (`GOOGLE_OAUTH_*`), Microsoft Entra ID (`MICROSOFT_OAUTH_*`) et Okta (`OKTA_OAUTH_*`) restent
-disponibles, et plusieurs fournisseurs peuvent coexister. Un fournisseur SAML ou OpenID Connect
-d'un ministère s'enregistre à chaud dans **Admin → Identity providers**, routé par
-domaine de messagerie ; tous les hôtes de son document de découverte doivent figurer dans
-`TRUSTED_ORIGINS`. Ses secrets sont chiffrés au repos.
+disponibles, et plusieurs fournisseurs peuvent coexister.
 
 Avec Microsoft Entra ID, le serveur doit joindre `login.microsoftonline.com`. La photo de profil, qu'il
 demande à `graph.microsoft.com` à chaque connexion, est facultative (#2028) : si cette adresse est
 fermée ou ne répond pas en 3 secondes, la personne entre sans photo. Le journal du serveur le dit par
 une ligne `microsoft-photo-unavailable`, sans nommer la personne. La photo n'est gardée qu'à la première
 connexion : une personne entrée sans photo ce jour-là reste sans photo.
+
+Un fournisseur SAML ou OpenID Connect
+d'un ministère s'enregistre à chaud dans **Admin → Identity providers**, routé par
+domaine de messagerie ; tous les hôtes de son document de découverte doivent figurer dans
+`TRUSTED_ORIGINS`. Ses secrets sont chiffrés au repos.
 
 ### Provisionnement SCIM
 
