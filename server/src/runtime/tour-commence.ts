@@ -19,10 +19,16 @@ import { localThreadRuns, localThreads } from "../db/schema/threads";
 
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type Tour = { threadId: string; runId: string };
-type Message = { id?: unknown };
+type Message = {
+  id?: unknown;
+  role?: unknown;
+  toolCallId?: unknown;
+};
 
 /** Le début de l'identifiant d'une marque : elle se reconnaît sans lire les événements d'un tour. */
 const PREFIXE = "tour-commence:";
+/** Le début de l'identifiant de l'avis d'un tour coupé. */
+const AVIS = "tour-coupe:";
 
 /** Ce que le collègue IA dit au retour. Une seule phrase : un aperçu ne garde que la dernière. */
 export const TOUR_COUPE_LINE =
@@ -70,8 +76,47 @@ export function quandLeTourCommence(
 }
 
 /**
- * Écrit la demande et la marque du tour. Seulement les messages de la personne que la base n'a pas :
- * ni coupe, ni réécriture. Rend ce qui a été fait, ou rien si la conversation est à quelqu'un d'autre
+ * La conversation enregistrée, avec ce que l'écran a de plus qu'elle : la demande, à la fin, et ce qui
+ * la précède, à sa place. Un onglet resté ouvert pendant une coupure garde le début de la réponse et ses
+ * étapes, que la base n'a pas : écrits après la demande suivante, ils se liraient comme faits pour elle.
+ * L'avis de la coupure, que l'onglet n'a pas, reste entre les deux.
+ *
+ * Une réponse d'outil dont l'appel en a déjà une attend la fin du tour, qui choisit la plus sûre
+ * (`keepHistory`).
+ */
+function avecLaDemande(
+  base: readonly unknown[],
+  envoyes: readonly unknown[],
+): { messages: unknown[]; ajoutes: number } {
+  const messages = [...base];
+  const ids = messages.map((message) => (message as Message).id);
+  const repondus = new Set(
+    base.flatMap((message) => {
+      const { role, toolCallId } = message as Message;
+      return role === "tool" ? [toolCallId] : [];
+    }),
+  );
+  let ajoutes = 0;
+  let precedent: unknown;
+  for (const brut of envoyes) {
+    const message = lisible(brut) as Message;
+    const { id, role, toolCallId } = message;
+    if (!ids.includes(id)) {
+      if (role === "tool" && repondus.has(toolCallId)) continue;
+      const apres = role === "user" ? -1 : ids.indexOf(precedent);
+      const place = apres === -1 ? messages.length : apres + 1;
+      messages.splice(place, 0, message);
+      ids.splice(place, 0, id);
+      ajoutes += 1;
+    }
+    precedent = id;
+  }
+  return { messages, ajoutes };
+}
+
+/**
+ * Écrit la demande et la marque du tour. Seulement ce que la base n'a pas ({@link avecLaDemande}) : ni
+ * coupe, ni réécriture. Rend ce qui a été fait, ou rien si la conversation est à quelqu'un d'autre
  * en base : la fin du tour le dira.
  */
 export async function garderLaDemande(
@@ -96,7 +141,7 @@ export async function garderLaDemande(
     duServeur: boolean;
   },
 ): Promise<{ nouvelle: boolean; ajoutes: number } | undefined> {
-  let demande = messages.filter((message) => message.role === "user");
+  let demande = messages;
   if (duServeur) {
     const pris = await tx
       .select({
@@ -111,7 +156,7 @@ export async function garderLaDemande(
         ),
       );
     const ids = new Set<unknown>(pris.map(({ id }) => id));
-    demande = demande.filter(({ id }) => ids.has(id));
+    demande = messages.filter(({ id, role }) => role === "user" && ids.has(id));
     if (demande.length === 0) return;
   }
   const [existing] = await tx
@@ -120,12 +165,10 @@ export async function garderLaDemande(
     .where(eq(localThreads.id, threadId))
     .for("update");
   if (existing && existing.ownerId !== ownerId) return;
-  const base = existing?.messages ?? [];
-  const connus = new Set(base.map((message) => (message as Message).id));
-  const ajoutes = demande
-    .map((message) => lisible(message) as Message)
-    .filter(({ id }) => !connus.has(id));
-  const ecrits = [...base, ...ajoutes];
+  const { messages: ecrits, ajoutes } = avecLaDemande(
+    existing?.messages ?? [],
+    demande,
+  );
   await tx
     .insert(localThreads)
     .values({
@@ -140,7 +183,7 @@ export async function garderLaDemande(
       target: localThreads.id,
       set: {
         updatedAt: debut,
-        ...(ajoutes.length > 0 ? { messages: ecrits } : {}),
+        ...(ajoutes > 0 ? { messages: ecrits } : {}),
       },
     });
   await tx
@@ -153,7 +196,7 @@ export async function garderLaDemande(
       createdAt: debut,
     })
     .onConflictDoNothing();
-  return { nouvelle: !existing, ajoutes: ajoutes.length };
+  return { nouvelle: !existing, ajoutes };
 }
 
 /** Un tour fini s'écrit : les marques de sa conversation, la sienne et celle d'une coupure, partent. */
@@ -234,14 +277,17 @@ export async function direLesToursCoupes(
             ),
           )
           .orderBy(queuedMessages.arrival);
+        // Coupée de nouveau après « Réessayer » : un seul avis, le dernier.
+        const dernier = thread.messages.at(-1) as Message | undefined;
+        const deja = String(dernier?.id ?? "").startsWith(AVIS);
         await tx
           .update(localThreads)
           .set({
             messages: [
-              ...thread.messages,
+              ...(deja ? thread.messages.slice(0, -1) : thread.messages),
               ...lus.map((message) => ({ ...message, role: "user" })),
               {
-                id: `tour-coupe:${runId.slice(PREFIXE.length)}`,
+                id: `${AVIS}${runId.slice(PREFIXE.length)}`,
                 role: "assistant",
                 content: TOUR_COUPE_LINE,
               },
