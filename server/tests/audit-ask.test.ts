@@ -361,6 +361,17 @@ describe("POST /api/admin/audit-events/ask", () => {
     expect(await response.json()).toEqual(vocabulary);
   });
 
+  // Escouade (#951) : le registre refuserait la question après l'appel au modèle.
+  test("a question holding a null character is refused before the model", async () => {
+    const { app } = appFor({});
+    const response = await ask(app, "who ran\0 commands?");
+    expect(response.status).toBe(400);
+    expect(((await response.json()) as { code: string }).code).toBe(
+      "audit.question_null_character",
+    );
+    expect(mock.getRequests()).toHaveLength(0);
+  });
+
   test.each([
     ["nothing", undefined],
     ["blank", "   "],

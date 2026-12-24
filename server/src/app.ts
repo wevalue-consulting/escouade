@@ -1289,7 +1289,7 @@ export function createApp(
       return context.json(await auditReader.list(auditQueryFromUrl(url)));
     } catch (error) {
       if (error instanceof AuditQueryError) {
-        return context.json({ error: error.message }, 400);
+        return context.json(error.reponse, 400);
       }
       throw error;
     }
