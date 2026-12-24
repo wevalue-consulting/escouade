@@ -1150,6 +1150,16 @@ compromis ne peut pas l'élever.
   sur aucune voie, `/resoudre` compris. Une cible `CONNECT` nomme un nom, une adresse IPv4 ou une
   adresse IPv6 entre crochets, et un port écrit en chiffres, de 1 à 65535. Le filtre de chaque poste,
   le même code, fait de même : un statut `000` arrêtait aussi l'ordinateur.
+- Aucun bout ne lui garde une connexion (#1020). Un tunnel `CONNECT` où rien ne passe, dans un sens ni
+  dans l'autre, est fermé des deux côtés au bout de 15 minutes. Quand un bout remet sa connexion à
+  zéro, l'autre est fermé aussitôt. Quand un bout a seulement fini d'envoyer, l'autre peut encore
+  répondre, mais le tunnel est fermé après 30 secondes sans un octet : un site qui ignorait la
+  fermeture gardait jusque-là un descripteur du mandataire, sans limite. Un client lent à lire la fin
+  d'une réponse garde, lui, les 15 minutes. Un proxy de l'administration qui ne répond pas à un
+  `CONNECT` vaut un 502 au bout de 60 secondes. En HTTP en clair, la connexion au site se
+  ferme avec la réponse, ou dès que le client part : elle n'est plus gardée pour la requête suivante.
+  Un site qui ferme au milieu d'un corps annoncé ferme le client, qui attendait sans fin.
+  Le filtre de chaque poste fait de même. Ces durées ne se règlent pas.
 - Il résout un nom pour les ordinateurs (`GET /resoudre?nom=`), que leur réseau ne résout plus, et
   seulement un nom qu'une entrée nomme (tous sous `*`) : un autre nom ne part pas en requête DNS.
 - Il lit `SEARXNG_URL`, la variable du serveur, et refuse cet hôte par son nom et par ses adresses,

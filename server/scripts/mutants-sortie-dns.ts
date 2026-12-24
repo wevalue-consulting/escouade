@@ -12,7 +12,8 @@
  *   d'un nom admis.
  *
  * Depuis #1000, un second tableau, joué en dernier : aucune requête ne fait tomber `sortie`, et un nom
- * mal écrit n'est ni résolu ni joint (`MUTANTS_1000`, plus bas).
+ * mal écrit n'est ni résolu ni joint (`MUTANTS_1000`, plus bas). Depuis #1020, un troisième : aucun
+ * bout ne garde un descripteur du mandataire (`MUTANTS_1020`).
  *
  *   bun server/scripts/mutants-sortie-dns.ts         # depuis la racine
  *   bun server/scripts/mutants-sortie-dns.ts 3 7     # seulement ces numéros
@@ -163,8 +164,8 @@ const MUTANTS_1000: Mutant[] = [
   {
     name: "filtre : une réponse que writeHead refuse (statut 000) fait tomber le processus",
     file: EGRESS,
-    from: "      try {\n        response.writeHead(answer.statusCode ?? 502, answer.headers);\n      } catch {",
-    to: "      {\n        response.writeHead(answer.statusCode ?? 502, answer.headers);\n      }\n      if (false) {",
+    from: "        answer.destroy();\n        answerOrClose(",
+    to: "        answer.destroy();\n        throw new Error('réponse illisible');\n        answerOrClose(",
   },
   // La vérification du nom, voie par voie.
   {
@@ -259,6 +260,109 @@ const MUTANTS_1000: Mutant[] = [
 ];
 
 /**
+ * Escouade (#1020) : aucun bout ne garde un descripteur du mandataire. Joués en dernier, sous leurs
+ * numéros à la suite. Les tests comptent les sockets de `sortie`, lancé dans un processus à lui avec
+ * des échéances courtes (`ECHEANCES_TUNNEL`), devant un faux site qui ignore le FIN.
+ *
+ * Une réponse que le site rompt au milieu est maintenant coupée par deux gardes de `forwardPlain` :
+ * l'erreur de la requête sortante (#1000) et celle de la réponse du site (#1020). La première seule
+ * retirée, la suite passe donc encore, sans défaut à voir. Les deux retirées, le test du trailer mal
+ * formé échoue : il exige la coupure avant l'échéance du client.
+ */
+const MUTANTS_1020: Mutant[] = [
+  {
+    name: "tunnel : aucune échéance ne ferme plus rien",
+    file: EGRESS,
+    from: "      else closeBoth();\n    }, ms);",
+    to: "    }, ms);",
+  },
+  {
+    name: "tunnel : un FIN ne raccourcit plus l'échéance, et le site qui l'ignore garde le tunnel un quart d'heure",
+    file: EGRESS,
+    from: "        closing = true;\n",
+    to: "",
+  },
+  {
+    name: "tunnel : un FIN ferme tout aussitôt, et le client qui attendait encore la réponse la perd",
+    file: EGRESS,
+    from: "arm(closing ? closingMs : idleMs);",
+    to: "arm(closing ? 1 : idleMs);",
+  },
+  {
+    name: "tunnel : la remise à zéro du client ne ferme plus le site",
+    file: EGRESS,
+    from: '  client.once("close", closeBoth);\n',
+    to: "",
+  },
+  {
+    name: "tunnel : un octet ne repousse plus l'échéance d'inactivité",
+    file: EGRESS,
+    from: '        end.on("data", active);\n',
+    to: "",
+  },
+  {
+    name: "tunnel : la réponse est tronquée pour un client lent à lire, qui a fini d'envoyer",
+    file: EGRESS,
+    from: "      if (ms < idleMs && client.writableLength > 0) arm(idleMs);\n      else closeBoth();",
+    to: "      closeBoth();",
+  },
+  {
+    name: "tunnel : un proxy amont muet n'a plus d'échéance",
+    file: EGRESS,
+    from: '    () => fail(new Error("The upstream proxy did not answer in time.")),',
+    to: "    () => undefined,",
+  },
+  {
+    name: "tunnel : un client parti n'abandonne plus la connexion en cours",
+    file: EGRESS,
+    from: "      else abandon = stop;",
+    to: "",
+  },
+  {
+    name: "en clair : un client parti laisse la requête au site ouverte",
+    file: EGRESS,
+    from: '  response.once("close", () => outbound.destroy());\n',
+    to: "",
+  },
+  {
+    name: "en clair : la connexion au site est gardée pour la requête suivante, sans échéance",
+    file: EGRESS,
+    from: "      agent: false,\n",
+    to: "",
+  },
+  {
+    name: "tunnel : un 502 est écrit au milieu des octets d'un site qui rompt",
+    file: EGRESS,
+    from: "          if (opened) return;\n",
+    to: "",
+  },
+  {
+    name: "en clair : un client parti pendant la résolution du nom laisse une connexion au site",
+    file: EGRESS,
+    from: "    if (response.destroyed || request.destroyed) return;\n",
+    to: "",
+  },
+  {
+    name: "tunnel : un client qui a fini d'envoyer pendant la résolution garde le tunnel un quart d'heure",
+    file: EGRESS,
+    from: "      if (client.readableEnded) {",
+    to: "      if (false) {",
+  },
+  {
+    name: "en clair : coupée avant son premier octet de corps, la réponse d'un site devient un 200 vide",
+    file: EGRESS,
+    from: "        response.flushHeaders();\n",
+    to: "",
+  },
+  {
+    name: "en clair : un site qui ferme au milieu d'un corps annoncé laisse le client pendu",
+    file: EGRESS,
+    from: '      answer.on("error", () => response.destroy());\n      answer.once("aborted", () => response.destroy());\n',
+    to: '      answer.on("error", () => undefined);\n',
+  },
+];
+
+/**
  * Par le banc commun (`support/mutants.ts`) : les textes de tous les mutants vérifiés avant la
  * première suite, une borne par suite, le fichier muté rendu même sur un signal. `BANC_A_SEC=1` ne
  * fait que le contrôle des textes (`server/tests/bancs-mutants-a-sec.test.ts`).
@@ -269,6 +373,10 @@ await jouerLesMutants(
     ...MUTANTS_1000.map((mutant) => ({
       ...mutant,
       group: "requêtes illisibles (#1000)",
+    })),
+    ...MUTANTS_1020.map((mutant) => ({
+      ...mutant,
+      group: "descripteurs (#1020)",
     })),
   ].map((mutant) => ({ ...mutant, suites: [SUITE] })),
   { needsDatabase: new Set() },

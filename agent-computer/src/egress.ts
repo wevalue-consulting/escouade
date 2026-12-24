@@ -1106,17 +1106,21 @@ export const CONNECT_ATTEMPT_TIMEOUT_MS = 3_000;
  * Bun's own regression fixture passes and fails on 1.3.14). Kept anyway: walking the checked list
  * ourselves is what pins the connection to addresses that passed the deny check, so it is the right
  * shape regardless of the runtime bug, and it costs nothing a person would notice.
+ *
+ * Escouade (#1020) : rend de quoi abandonner la connexion tant qu'elle n'a pas abouti. Ni `onReady` ni
+ * `onError` ne sont alors appelés.
  */
 export function connectInTurn(
   target: { host: string; port: number; addresses?: readonly string[] },
   onReady: (socket: Socket) => void,
   onError: (error: Error) => void,
   attemptTimeoutMs = CONNECT_ATTEMPT_TIMEOUT_MS,
-): void {
+): () => void {
   const queue = target.addresses?.length
     ? connectOrder(target.addresses)
     : [target.host];
   let lastError: Error | undefined;
+  let abandon: () => void = () => undefined;
   const attempt = (index: number) => {
     const address = queue[index];
     if (address === undefined) {
@@ -1138,6 +1142,12 @@ export function connectInTurn(
         moveOn(new Error(`${address}:${target.port} did not answer in time.`)),
       attemptTimeoutMs,
     );
+    abandon = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      socket.destroy();
+    };
     socket.once("error", moveOn);
     socket.once("connect", () => {
       if (settled) return;
@@ -1150,6 +1160,7 @@ export function connectInTurn(
     });
   };
   attempt(0);
+  return () => abandon();
 }
 
 /**
@@ -1286,17 +1297,109 @@ const PROXY_CHALLENGE = `HTTP/1.1 407 Proxy Authentication Required\r\nproxy-aut
  */
 export const FILTER_CREDENTIALS_HOST = "openbot-egress-credentials.invalid";
 
-/** Open a tunnel to host:port, through the upstream proxy when there is one. */
+/**
+ * Escouade (#1020) : combien de temps un tunnel peut rester sans un octet, dans un sens ni dans
+ * l'autre, avant que le filtre ferme ses deux bouts. Un quart d'heure, le `read_timeout` de Squid : un
+ * WebSocket s'entretient bien plus souvent.
+ */
+export const TUNNEL_IDLE_TIMEOUT_MS = 15 * 60_000;
+
+/**
+ * Escouade (#1020) : la même attente, une fois qu'un des deux bouts a fini d'envoyer (un FIN). Le
+ * filtre ne sait pas si ce bout est parti ou s'il attend encore une réponse (`nc -N`) : les deux
+ * envoient le même FIN. Il laisse donc l'autre finir, mais pas plus de 30 s sans un octet : un site qui
+ * ignore le FIN gardait sinon le tunnel, et son descripteur, aussi longtemps qu'il le voulait.
+ */
+export const TUNNEL_CLOSING_TIMEOUT_MS = 30_000;
+
+/**
+ * Escouade (#1020) : combien de temps un proxy amont a pour répondre à un CONNECT, avant un 502. Le
+ * filtre ne voit pas un client partir par un FIN tant que le tunnel n'est pas ouvert : sans cette
+ * borne, un proxy amont muet gardait la connexion d'un client parti.
+ */
+export const UPSTREAM_ANSWER_TIMEOUT_MS = 60_000;
+
+/**
+ * Escouade (#1020) : tenir un tunnel, du CONNECT admis à sa fermeture, pour qu'aucun de ses deux
+ * descripteurs ne dépende du bon vouloir d'un bout.
+ *
+ * - Une connexion fermée tout à fait, par une remise à zéro par exemple : l'autre l'est aussitôt.
+ * - Un bout qui a fini d'envoyer (un FIN) : `closingMs` sans un octet, et tout est fermé.
+ * - Sinon, `idleMs` sans un octet, et tout est fermé.
+ *
+ * `abandon` arrête la connexion au site tant qu'elle n'a pas abouti.
+ */
+function holdTunnel(client: Socket, idleMs: number, closingMs: number) {
+  let remote: Socket | null = null;
+  let abandon: () => void = () => undefined;
+  let over = false;
+  let timer: ReturnType<typeof setTimeout>;
+  const closeBoth = () => {
+    over = true;
+    clearTimeout(timer);
+    abandon();
+    remote?.destroy();
+    client.destroy();
+  };
+  const arm = (ms: number) => {
+    if (over) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      // Un envoi du site attend un client lent à le lire : c'est le client qui le retient, et il garde
+      // pour cela son propre socket. Il a l'échéance entière, sans quoi sa réponse serait tronquée.
+      if (ms < idleMs && client.writableLength > 0) arm(idleMs);
+      else closeBoth();
+    }, ms);
+    timer.unref?.();
+  };
+  arm(idleMs);
+  client.once("close", closeBoth);
+  return {
+    /** La connexion au site est lancée : de quoi l'arrêter si le client part avant qu'elle aboutisse. */
+    dialing(stop: () => void) {
+      if (over) stop();
+      else abandon = stop;
+    },
+    /** Le site est joint : les octets passent, et chacun repousse l'échéance. */
+    join(site: Socket) {
+      remote = site;
+      let closing = false;
+      const active = () => arm(closing ? closingMs : idleMs);
+      const ended = () => {
+        closing = true;
+        active();
+      };
+      for (const end of [client, site]) {
+        end.on("data", active);
+        end.once("end", ended);
+      }
+      active();
+      site.on("error", closeBoth);
+      site.pipe(client);
+      client.pipe(site);
+      // Le client avait fini d'envoyer avant que le site soit joint : sa fin est déjà passée, et
+      // `pipe` ne la transmettrait pas.
+      if (client.readableEnded) {
+        site.end();
+        ended();
+      }
+    },
+  };
+}
+
+/**
+ * Open a tunnel to host:port, through the upstream proxy when there is one.
+ *
+ * Escouade (#1020) : rend de quoi abandonner la connexion tant qu'elle n'a pas abouti.
+ */
 function tunnel(
   target: { host: string; port: number; addresses?: readonly string[] },
   upstream: Egress | null,
   onReady: (socket: Socket) => void,
   onError: (error: Error) => void,
-) {
-  if (!upstream) {
-    connectInTurn(target, onReady, onError);
-    return;
-  }
+  answerMs = UPSTREAM_ANSWER_TIMEOUT_MS,
+): () => void {
+  if (!upstream) return connectInTurn(target, onReady, onError);
   const via = upstreamAddress(upstream);
   const socket = connect(via.port, via.host, () => {
     const auth = basic(upstream.username, upstream.password);
@@ -1316,9 +1419,14 @@ function tunnel(
   const fail = (error: Error) => {
     if (settled) return;
     settled = true;
+    clearTimeout(unanswered);
     socket.destroy();
     onError(error);
   };
+  const unanswered = setTimeout(
+    () => fail(new Error("The upstream proxy did not answer in time.")),
+    answerMs,
+  );
   const onData = (chunk: Buffer) => {
     head = Buffer.concat([head, chunk]);
     const end = head.indexOf("\r\n\r\n");
@@ -1329,6 +1437,7 @@ function tunnel(
       return;
     }
     settled = true;
+    clearTimeout(unanswered);
     const rest = head.subarray(end + 4);
     if (rest.length > 0) socket.unshift(rest);
     onReady(socket);
@@ -1338,6 +1447,12 @@ function tunnel(
   socket.once("close", () =>
     fail(new Error("The upstream proxy closed without answering the tunnel.")),
   );
+  return () => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(unanswered);
+    socket.destroy();
+  };
 }
 
 export type EgressFilterOptions = {
@@ -1384,6 +1499,12 @@ export type EgressFilterOptions = {
    * terminal joint le DNS sans lui.
    */
   judgeNamesBeforeResolving?: boolean;
+  /** Escouade (#1020) : l'échéance d'inactivité d'un tunnel, `TUNNEL_IDLE_TIMEOUT_MS` sinon. */
+  tunnelIdleMs?: number;
+  /** Escouade (#1020) : celle d'un tunnel dont un bout a fini, `TUNNEL_CLOSING_TIMEOUT_MS` sinon. */
+  tunnelClosingMs?: number;
+  /** Escouade (#1020) : l'attente d'un proxy amont, `UPSTREAM_ANSWER_TIMEOUT_MS` sinon. */
+  upstreamAnswerMs?: number;
 };
 
 /*
@@ -1572,6 +1693,8 @@ export async function startEgressFilter(
         .end(decision.reason);
       return;
     }
+    // Escouade (#1020) : parti pendant que sa cible était jugée, comme pour un CONNECT.
+    if (response.destroyed || request.destroyed) return;
     forwardPlain(request, response, target, upstream, decision.addresses);
   };
 
@@ -1607,23 +1730,36 @@ export async function startEgressFilter(
       refuse(client, decision.reason);
       return;
     }
-    tunnel(
-      {
-        host,
-        port,
-        ...(upstream ? {} : { addresses: decision.addresses }),
-      },
-      upstream,
-      (remote) => {
-        client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
-        if (head.length > 0) remote.write(head);
-        remote.pipe(client);
-        client.pipe(remote);
-        remote.on("error", () => client.destroy());
-      },
-      () => {
-        client.end("HTTP/1.1 502 Bad Gateway\r\n\r\n");
-      },
+    // Escouade (#1020) : parti pendant que sa cible était jugée. Rien à joindre pour lui.
+    if (client.destroyed) return;
+    let opened = false;
+    const held = holdTunnel(
+      client,
+      options.tunnelIdleMs ?? TUNNEL_IDLE_TIMEOUT_MS,
+      options.tunnelClosingMs ?? TUNNEL_CLOSING_TIMEOUT_MS,
+    );
+    held.dialing(
+      tunnel(
+        {
+          host,
+          port,
+          ...(upstream ? {} : { addresses: decision.addresses }),
+        },
+        upstream,
+        (remote) => {
+          opened = true;
+          client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+          if (head.length > 0) remote.write(head);
+          held.join(remote);
+        },
+        () => {
+          // Escouade (#1020) : le site a rompu un tunnel ouvert. Plus de réponse HTTP à écrire : elle
+          // tomberait au milieu des octets du site. `holdTunnel` ferme les deux bouts.
+          if (opened) return;
+          client.end("HTTP/1.1 502 Bad Gateway\r\n\r\n");
+        },
+        options.upstreamAnswerMs,
+      ),
     );
   };
 
@@ -1724,6 +1860,9 @@ function forwardPlain(
       host: via ? via.host : unbracketed(target.hostname),
       port: via ? via.port : Number(target.port || 80),
       ...(via ? {} : (pinnedTo(addresses) as object)),
+      // Escouade (#1020) : une connexion par requête, jamais gardée pour la suivante. La réserve de Bun
+      // n'a pas d'échéance.
+      agent: false,
       method: request.method,
       path: via ? target.toString() : `${target.pathname}${target.search}`,
       headers: { ...headers, ...(auth ? { "proxy-authorization": auth } : {}) },
@@ -1731,6 +1870,9 @@ function forwardPlain(
     (answer) => {
       try {
         response.writeHead(answer.statusCode ?? 502, answer.headers);
+        // Escouade (#1020) : envoyés tout de suite. Coupée avant son premier octet de corps, la réponse
+        // partait sinon en « 200 OK » vide, que le client prenait pour entière, quel que soit le statut.
+        response.flushHeaders();
       } catch {
         /*
          * Escouade (#1000) : une réponse que l'analyseur lit et que `writeHead` refuse de réécrire, un
@@ -1741,9 +1883,18 @@ function forwardPlain(
         answerOrClose(response, 502, "The site's answer could not be read.");
         return;
       }
+      /*
+       * Escouade (#1020) : un site qui ferme au milieu d'un corps annoncé. `pipe` ne voit pas de fin, et
+       * le client attendait la suite sans terme. Sa réponse est coupée, comme celle du site.
+       */
+      answer.on("error", () => response.destroy());
+      answer.once("aborted", () => response.destroy());
       answer.pipe(response);
     },
   );
+  // Escouade (#1020) : la réponse au client est finie, ou il est parti : la connexion au site se ferme
+  // avec elle, dans tous les cas. Un site qui ne ferme jamais ne garde rien.
+  response.once("close", () => outbound.destroy());
   /*
    * Escouade (#1000) : le site, ou le proxy amont, qui se trompe au milieu de sa réponse. Un trailer
    * mal formé (`0\r\nx t: 1\r\n\r\n`, ou `x-t: \x01`) fait lever le client HTTP avant qu'il rende le
