@@ -715,11 +715,6 @@ Limites :
 - **120 000 caractères** au plus (de 30 à 60 pages pleines). Au-delà, la
   lecture s'arrête et le collègue IA est prévenu de la page où elle s'est arrêtée.
 
-**Vous le voyez aussi** (#2124) : une fois le message envoyé, la tuile du fichier dit « Lecture
-partielle », et où : « Arrêt à la page 42 sur 200 ». Pour faire lire la suite, joignez-la à part, dans un
-PDF plus court. La tuile nomme de même les pages lues sans texte : une page blanche, ou une image,
-souvent un scan. Un fichier envoyé avant cette mise à jour garde sa tuile d'avant.
-
 Un PDF est refusé dès que vous le joignez, avec une phrase qui dit pourquoi, quand :
 
 - il ne contient que des images (un document scanné), et la lecture du texte dans les images n'est
@@ -730,6 +725,11 @@ Un PDF est refusé dès que vous le joignez, avec une phrase qui dit pourquoi, q
 - son auteur en a interdit la copie du texte : Escouade respecte cette restriction ;
 - il est endommagé ;
 - il dépasse 8 Mo, ou sa lecture prend plus de 20 secondes.
+
+**Vous le voyez aussi** (#2124) : une fois le message envoyé, la tuile du fichier dit « Lecture
+partielle », et où : « Arrêt à la page 42 sur 200 ». Pour faire lire la suite, joignez-la à part, dans un
+PDF plus court. La tuile nomme de même les pages lues sans texte : une page blanche, ou une image,
+souvent un scan. Un fichier envoyé avant cette mise à jour garde sa tuile d'avant.
 
 **Un PDF scanné**, sur une instance où votre administrateur a activé la lecture du texte dans les
 images (OCR) : le PDF entier est confié au service d'OCR choisi par votre administration, qui en
@@ -835,10 +835,6 @@ Word ni pour LibreOffice : il est lu, comme le reste.
 
 Limites : **8 Mo** par document, comme un PDF, et **120 000 caractères** lus. Au-delà, la lecture
 s'arrête, et le collègue IA est prévenu de l'endroit (« vers 40 % du document ») et de ce qui manque.
-Vous aussi : la tuile du fichier envoyé dit « Lecture partielle », et vers où la lecture s'est arrêtée,
-pour un document comme pour une présentation (#2124). Quand le corps d'un document tient dans la limite,
-mais pas ce qui l'accompagne (en-têtes et pieds de page, commentaires, modifications suivies, notes), elle
-le dit aussi.
 
 Un document est refusé dès que vous le joignez, avec une phrase qui dit pourquoi, quand :
 
@@ -851,6 +847,11 @@ Un document est refusé dès que vous le joignez, avec une phrase qui dit pourqu
 - il est endommagé, ou ce n'est pas un document Word ni OpenDocument texte ;
 - il dépasse 8 Mo, il est trop volumineux une fois décompressé (plus de 64 Mo), ou sa lecture prend
   plus de 20 secondes.
+
+**Un long document ou une longue présentation lus en partie** le disent sur la tuile du fichier envoyé :
+« Lecture partielle », et vers où la lecture s'est arrêtée (#2124). Quand le corps d'un document tient
+dans la limite, mais pas ce qui l'accompagne (en-têtes et pieds de page, commentaires, modifications
+suivies, notes), la tuile le dit aussi.
 
 Comme pour un PDF, un document est reconnu à son contenu, pas à son nom : un document OpenDocument
 renommé en `.docx` est lu comme un document OpenDocument, et un `.docx` que votre poste n'a pas su
