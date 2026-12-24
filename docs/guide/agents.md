@@ -4434,10 +4434,11 @@ vous lui parlez : une tâche programmée lancée sans vous ne l'ouvre pas.
   dans un contenu reçu » : le collègue IA l'a trouvée dans un courriel, un fichier joint, une
   transcription ou une page, ou un autre collègue IA la lui a transmise. « Adresse proposée par le
   collègue IA » : elle n'apparaît nulle part ailleurs, il l'a écrite lui-même. « Adresse de réponse
-  indiquée par » l'adresse de l'expéditeur, « différente de la sienne » (#2209) : ce courriel demande que les réponses
-  aillent ailleurs qu'à l'adresse qui l'a envoyé (#2167). C'est courant pour un formulaire ou un
+  indiquée par » suivi de l'adresse de l'expéditeur, « différente de la sienne » : ce courriel demande
+  que les réponses aillent ailleurs (#2167, #2209). C'est courant pour un formulaire ou un
   secrétariat, et c'est aussi un procédé d'hameçonnage : vérifiez que cette adresse est bien celle de
-  la personne à qui vous répondez. Un texte reçu peut
+  la personne à qui vous répondez. L'expéditeur nommé est celui que le courriel affiche, et il peut
+  être usurpé. Un texte reçu peut
   glisser une adresse dans une demande, et le collègue IA l'ajouter sans vous le dire : si vous
   n'attendiez pas ce destinataire, choisissez **Refuser** et précisez à qui écrire. Un brouillon
   enregistré sans carte ne porte pas cet avertissement : vérifiez ses destinataires avant de l'envoyer.

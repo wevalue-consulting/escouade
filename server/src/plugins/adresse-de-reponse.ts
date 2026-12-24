@@ -24,7 +24,6 @@ const cle = (brute: string) => {
 };
 
 const LIGNE = "Reply-To: ";
-const SUITE = " (the sender asks for replies there, not at From)";
 
 /**
  * La ligne `Reply-To` d'un courriel lu, ou aucune : les adresses de réponse qui ne sont pas celle de
@@ -46,7 +45,11 @@ export function ligneDeReponse(
     const lue = adresseLue(adresse);
     autres.push(lue ? `<${lue}>` : ADRESSE_ILLISIBLE);
   }
-  return autres.length > 0 ? [`${LIGNE}${autres.join(", ")}${SUITE}`] : [];
+  return autres.length > 0
+    ? [
+        `${LIGNE}${autres.join(", ")} (the sender asks for replies there, not at From)`,
+      ]
+    : [];
 }
 
 /** Le résultat est le texte lui-même, ou ce texte en chaîne JSON, selon le collègue IA. */
@@ -81,12 +84,19 @@ export function adressesDeReponse(
   if (debut === -1) return [];
   const entete = texte.slice(debut).split(/\r?\n[ \t]*\r?\n/, 1)[0] ?? "";
   const lignes = entete.split(/\r?\n/);
-  // Le nom de l'expéditeur vient avant son adresse, et peut en contenir une autre : la dernière compte.
-  const expediteur = adressesEcrites(
-    lignes.findLast((ligne) => /^from: /i.test(ligne)) ?? "",
-  ).at(-1);
-  return lignes
-    .filter((ligne) => ligne.startsWith(LIGNE) && ligne.endsWith(SUITE))
-    .flatMap(adressesEcrites)
-    .map((adresse) => ({ adresse, ...(expediteur ? { expediteur } : {}) }));
+  // Un seul expéditeur, lisible, ou aucun : un courriel peut en écrire plusieurs, et en nommer un autre
+  // que le vrai serait pire que « l'expéditeur ».
+  const de = lignes.findLast((ligne) => /^from: /i.test(ligne)) ?? "";
+  const ecrites = adressesEcrites(de);
+  const expediteur =
+    ecrites.length === 1 && !de.includes(ADRESSE_ILLISIBLE)
+      ? ecrites[0]
+      : undefined;
+  return (
+    lignes
+      // Sans exiger la fin de la ligne : un résultat trop long est coupé.
+      .filter((ligne) => ligne.startsWith(LIGNE))
+      .flatMap(adressesEcrites)
+      .map((adresse) => ({ adresse, ...(expediteur ? { expediteur } : {}) }))
+  );
 }

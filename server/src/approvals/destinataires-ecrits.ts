@@ -276,10 +276,11 @@ export function origineDesDestinataires(input: {
       const nom = outils.get(message.toolCallId);
       for (const texte of textesDe(message)) {
         adressesDe(texte, lues);
+        // Un résultat dont l'appel est inconnu n'est pas pris pour la lecture d'un courriel.
         if (!nom || !LIT_UN_COURRIEL.test(nom)) continue;
         for (const { adresse, expediteur } of adressesDeReponse(texte)) {
           const demandee = reponses.get(key(adresse)) ?? new Set<string>();
-          if (expediteur) demandee.add(expediteur);
+          if (expediteur) demandee.add(key(expediteur));
           reponses.set(key(adresse), demandee);
         }
       }
@@ -311,6 +312,16 @@ export function origineDesDestinataires(input: {
   });
 }
 
+/** Deux expéditeurs nommés au plus : la phrase doit laisser voir l'adresse à vérifier. */
+function nommerExpediteurs(expediteurs: readonly string[]): string {
+  const [premier, second, ...autres] = expediteurs;
+  if (!premier) return "l'expéditeur d'un courriel lu";
+  if (!second) return premier;
+  return autres.length > 0
+    ? `${premier}, ${second} et ${autres.length} autre${autres.length > 1 ? "s" : ""}`
+    : `${premier} et ${second}`;
+}
+
 /**
  * La phrase de la carte : l'adresse de réponse d'un expéditeur, les adresses lues dans un contenu reçu, puis celles que le collègue IA a
  * proposées. `undefined` quand la personne les a toutes écrites.
@@ -325,12 +336,19 @@ export function phraseDesDestinataires(
   const lues = de("lue");
   const proposees = de("proposee");
   const phrases: string[] = [];
-  // Une phrase par adresse : chacune nomme qui la demande, parmi tous les courriels lus.
-  for (const { adresse, origine, expediteurs } of origines)
-    if (origine === "reponse")
-      phrases.push(
-        `Adresse de réponse indiquée par ${expediteurs?.join(" et ") ?? "l'expéditeur d'un courriel lu"}, différente de la sienne, que vous n'avez pas écrite : ${adresse}. Vérifiez-la avant d'autoriser.`,
-      );
+  // Une phrase par demandeur, parmi tous les courriels lus : chacune le nomme avec ses adresses.
+  const demandes = new Map<string, string[]>();
+  for (const { adresse, origine, expediteurs } of origines) {
+    if (origine !== "reponse") continue;
+    const par = nommerExpediteurs(expediteurs ?? []);
+    demandes.set(par, [...(demandes.get(par) ?? []), adresse]);
+  }
+  for (const [par, adresses] of demandes)
+    phrases.push(
+      adresses.length === 1
+        ? `Adresse de réponse indiquée par ${par}, différente de la sienne, que vous n'avez pas écrite : ${adresses[0]}. Vérifiez-la avant d'autoriser.`
+        : `Adresses de réponse indiquées par ${par}, différentes de la sienne, que vous n'avez pas écrites : ${adresses.join(", ")}. Vérifiez-les avant d'autoriser.`,
+    );
   if (lues.length === 1)
     phrases.push(
       `Adresse lue dans un contenu reçu, que vous n'avez pas écrite : ${lues[0]}.`,

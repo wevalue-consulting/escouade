@@ -175,6 +175,29 @@ describe("la carte", () => {
     expect(phrase(courriel(`"\\<${LEA}>" <${BOB}>`, SECRETARIAT))).toContain(
       `indiquée par ${BOB}, différente`,
     );
+    // Plusieurs expéditeurs écrits, ou un illisible : aucun n'est nommé.
+    for (const de of [`<${BOB}>, <${LEA}>`, `(unreadable address), <${LEA}>`])
+      expect(phrase(courriel(de, SECRETARIAT))).toContain(
+        "indiquée par l'expéditeur d'un courriel lu, différente",
+      );
+    expect(
+      phrase(
+        ...[1, 2, 3, 4].map((n) =>
+          courriel(`<a${n}@ministere.test>`, SECRETARIAT),
+        ),
+      ),
+    ).toContain(
+      "indiquée par a1@ministere.test, a2@ministere.test et 2 autres, différente",
+    );
+    // Un résultat trop long, coupé dans la ligne.
+    expect(
+      phrase(
+        courriel(`<${LEA}>`, SECRETARIAT).replace(
+          /> \(the sender[\s\S]*/,
+          ">, <coupe@minis",
+        ),
+      ),
+    ).toContain(`indiquée par ${LEA}, différente`);
     expect(phrase(courriel("(unreadable address)", SECRETARIAT))).toContain(
       "indiquée par l'expéditeur d'un courriel lu, différente",
     );
