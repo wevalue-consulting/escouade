@@ -18,6 +18,11 @@ import {
   type RunAgentInput,
 } from "@ag-ui/client";
 import { answeredBy, answerMessageId } from "@openbot/shared/handoff-markers";
+import {
+  APP_TOOL_PREFIX,
+  computerActionMayHaveRun,
+  mayHaveWritten,
+} from "@openbot/shared/unanswered-calls";
 import { keepLease } from "@openbot/toolkit/lease";
 import {
   admittedTurn,
@@ -33,9 +38,11 @@ import {
 import { from, type Observable } from "rxjs";
 import type { AuditInitiator } from "../audit";
 import type { Ecart, EcartDeLaPersonne } from "../people/ecart";
+import { catalogueEntry, reviewedRead } from "../plugins/catalogue";
 import { LOCAL_THREAD_LOCK_TTL_SECONDS } from "../runtime/local-thread-platform";
 import { CHAINE_PROP } from "./chaine";
 import type { HandoffDelivery, HandoffWork } from "./handoff-runner";
+import { BotPausedError } from "./lifecycle";
 import { textOf } from "./message-text";
 
 /** Whatever runs an agent against a thread and records what it did. */
@@ -50,6 +57,30 @@ export class ThreadBusyError extends Error {
     super(message);
     this.name = "ThreadBusyError";
   }
+}
+
+/**
+ * Escouade (#2078) : le tour a échoué après un outil qui a pu écrire. Chaque essai d'un relais est un
+ * tour neuf, dans un fil neuf, qui ne sait rien du précédent : relancé, il referait l'action.
+ */
+export class EchecApresActionError extends Error {
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause });
+    this.name = "EchecApresActionError";
+  }
+}
+
+/**
+ * Vrai pour un outil qui a pu changer quelque chose. Dans le doute, vrai (`shared/unanswered-calls.ts`) :
+ * une lecture d'application n'est sûre que si le catalogue la nomme (`reviewedRead`).
+ */
+function aPuEcrire(outil: string): boolean {
+  if (!outil.startsWith(APP_TOOL_PREFIX))
+    return mayHaveWritten(outil) || computerActionMayHaveRun(outil);
+  const [, server = "", ...reste] = outil.split("__");
+  return !reviewedRead(catalogueEntry(server), reste.join("__"), {
+    destructive: false,
+  });
 }
 
 // #1264. Le relais et sa réponse en file passent par la même vérification.
@@ -357,6 +388,9 @@ export function createHandoffDelivery(options: {
        */
       const said: string[] = [];
       let saying = "";
+      // Escouade (#2078) : un outil qui a pu écrire a été demandé en entier.
+      const demandes = new Map<unknown, string>();
+      let aAgi = false;
       const runAgent =
         typeof agent.runAgent === "function"
           ? agent.runAgent.bind(agent)
@@ -371,11 +405,25 @@ export function createHandoffDelivery(options: {
             {
               ...(config ?? {}),
               onEvent: (emitted: {
-                event?: { type?: unknown; delta?: unknown };
+                event?: {
+                  type?: unknown;
+                  delta?: unknown;
+                  toolCallId?: unknown;
+                  toolCallName?: unknown;
+                };
               }) => {
                 seen.count += 1;
                 const type = String(emitted?.event?.type ?? "");
                 seen.last = type;
+                const appel = emitted?.event?.toolCallId;
+                if (type === "TOOL_CALL_START")
+                  demandes.set(
+                    appel,
+                    String(emitted?.event?.toolCallName ?? ""),
+                  );
+                // Dès la fin de la demande : au délai, l'outil court peut-être encore, sans résultat.
+                if (type === "TOOL_CALL_END")
+                  aAgi ||= aPuEcrire(demandes.get(appel) ?? "");
                 if (type === "TEXT_MESSAGE_START") saying = "";
                 if (type === "TEXT_MESSAGE_CONTENT")
                   saying += String(emitted?.event?.delta ?? "");
@@ -644,7 +692,11 @@ export function createHandoffDelivery(options: {
                   ? "and never reached its model"
                   : `after ${seen.count} events, the last ${seen.last}`
               }`,
-          );
+          ).catch((error) => {
+            throw aAgi && !work.answerIn && !(error instanceof BotPausedError)
+              ? new EchecApresActionError(error)
+              : error;
+          });
           /*
            * Only once the run is on record, and only when it said something: a conversation lifted to
            * the top of somebody's list for a turn that failed, or said nothing, is a conversation

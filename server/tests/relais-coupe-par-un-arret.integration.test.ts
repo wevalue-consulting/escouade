@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 /**
- * Escouade (#2078) : le serveur s'arrête pendant qu'un collègue IA appelé en relais travaille. Ce qu'il
- * a fait n'est pas refait, et il le dit dans la conversation d'où le relais est parti.
+ * Escouade (#2078) : le serveur s'arrête, ou le modèle tombe en panne, pendant qu'un collègue IA appelé
+ * en relais travaille. Ce qu'il a fait n'est pas refait, et il le dit dans la conversation d'où le
+ * relais est parti.
  *
  * Réels : le serveur complet, relancé sur la même base, sa file des relais et l'outil qui enregistre un
  * souvenir. Joué : le modèle. Le bail d'une minute est vieilli en base au lieu d'être attendu.
@@ -10,7 +11,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import { SQL } from "bun";
-import { relaisCoupe } from "../src/agents/handoff-runner";
+import { relaisCoupe, relaisInacheve } from "../src/agents/handoff-runner";
 import {
   BOT,
   type BootDatabase,
@@ -26,13 +27,14 @@ type Corps = {
 };
 
 const TACHE = "Retiens que le dossier est suivi.";
-const AVIS = relaisCoupe(TACHE);
 let base: BootDatabase;
 let sql: SQL;
 let serveur: RunningServer;
 /** Les étapes du collègue appelé. */
 let appels = 0;
 let finir = false;
+/** Le modèle tombe en panne, avant ou après l'action du collègue appelé. */
+let panne: "avant" | "apres" | undefined;
 
 const modele = Bun.serve({
   hostname: "127.0.0.1",
@@ -89,6 +91,11 @@ const modele = Bun.serve({
         ? repondre({ content: "J'ai demandé." }, "stop")
         : appeler("message_bot", { bot: "Accueil", task: TACHE });
     appels += 1;
+    if (panne === (agi ? "apres" : "avant"))
+      return Response.json(
+        { error: { message: "Panne du modèle." } },
+        { status: 500 },
+      );
     if (!agi)
       return appeler("remember_personal_fact", {
         content: "Le dossier est suivi.",
@@ -125,6 +132,31 @@ const jusqua = async (vrai: () => boolean | Promise<boolean>, quoi: string) => {
 const souvenirs = async () =>
   (await sql`select id from personal_memories`).length;
 
+/** Une conversation où le collègue IA vient de passer le relais. Rend son fil. */
+const passerLeRelais = async () => {
+  await sql`delete from personal_memories`;
+  appels = 0;
+  const { channel } = (await (
+    await poster("/api/channels", { agentIds: [BOT] })
+  ).json()) as { channel: { threadId: string } };
+  void poster(`/api/copilotkit/agent/${BOT}/run`, {
+    threadId: channel.threadId,
+    runId: randomUUID(),
+    state: {},
+    messages: [{ id: randomUUID(), role: "user", content: "Demande-lui." }],
+    tools: [],
+    context: [],
+    forwardedProps: {},
+  })
+    .then((reponse) => reponse.text())
+    .catch(() => undefined);
+  return channel.threadId;
+};
+const lire = async (fil: string) => (await messages(serveur.port, fil)).body;
+/** Le relais qui attend un nouvel essai le fait tout de suite, au lieu d'une minute. */
+const presser = () =>
+  sql`update work_items set lease_until = now() - interval '1 minute', run_at = now() - interval '1 minute' where kind = 'bot.message' and finished_at is null`;
+
 beforeAll(async () => {
   base = await createBootDatabase();
   sql = new SQL(base.url);
@@ -140,40 +172,61 @@ afterAll(async () => {
 test.each(["propre", "brutal"] as const)(
   "arrêt %s après l'action du collègue appelé : elle n'est pas refaite, et il le dit une fois",
   async (arret) => {
-    await sql`delete from personal_memories`;
-    appels = 0;
+    panne = undefined;
     finir = false;
-    const { channel } = (await (
-      await poster("/api/channels", { agentIds: [BOT] })
-    ).json()) as { channel: { threadId: string } };
-    const fil = channel.threadId;
-    void poster(`/api/copilotkit/agent/${BOT}/run`, {
-      threadId: fil,
-      runId: randomUUID(),
-      state: {},
-      messages: [{ id: randomUUID(), role: "user", content: "Demande-lui." }],
-      tools: [],
-      context: [],
-      forwardedProps: {},
-    })
-      .then((reponse) => reponse.text())
-      .catch(() => undefined);
+    const fil = await passerLeRelais();
     await jusqua(() => appels === 2, "l'action du collègue appelé");
     expect(await souvenirs()).toBe(1);
     await (arret === "propre" ? serveur.stop() : serveur.tuer());
     finir = true;
-    await sql`update work_items set lease_until = now() - interval '1 minute', run_at = now() - interval '1 minute' where kind = 'bot.message' and finished_at is null`;
+    await presser();
     await demarrer();
-    const lire = async () => (await messages(serveur.port, fil)).body;
     await jusqua(
-      async () => (await lire()).includes(AVIS),
+      async () => (await lire(fil)).includes(relaisCoupe(TACHE)),
       "l'avis de l'interruption",
     );
     // La file repasse, et ne refait ni le relais ni l'avis.
     await Bun.sleep(6_000);
-    expect((await lire()).split(AVIS)).toHaveLength(2);
+    expect((await lire(fil)).split(relaisCoupe(TACHE))).toHaveLength(2);
     expect(await souvenirs()).toBe(1);
     expect(appels).toBe(2);
   },
   120_000,
 );
+
+test("le modèle tombe en panne après l'action : elle n'est pas refaite, et il le dit une fois", async () => {
+  panne = "apres";
+  const fil = await passerLeRelais();
+  await jusqua(
+    async () => (await lire(fil)).includes(relaisInacheve(TACHE)),
+    "l'avis du travail inachevé",
+  );
+  // Réparé, le modèle n'est pas rappelé : le relais est fini.
+  panne = undefined;
+  finir = true;
+  const avant = appels;
+  await presser();
+  await Bun.sleep(6_000);
+  expect((await lire(fil)).split(relaisInacheve(TACHE))).toHaveLength(2);
+  expect(await souvenirs()).toBe(1);
+  expect(appels).toBe(avant);
+}, 60_000);
+
+test("le modèle tombe en panne avant toute action : le relais est réessayé, et aboutit", async () => {
+  panne = "avant";
+  const fil = await passerLeRelais();
+  await jusqua(async () => {
+    const [relais] =
+      await sql`select last_error, claimed_by from work_items where kind = 'bot.message' and finished_at is null`;
+    return relais?.last_error !== null && relais?.claimed_by === null;
+  }, "le premier échec");
+  expect(await souvenirs()).toBe(0);
+  panne = undefined;
+  finir = true;
+  await presser();
+  await jusqua(
+    async () => (await lire(fil)).includes("C'est retenu."),
+    "la réponse du collègue appelé",
+  );
+  expect(await souvenirs()).toBe(1);
+}, 60_000);

@@ -2473,6 +2473,12 @@ la conversation, sous son nom : « J'ai été interrompu par un arrêt du serveu
 tâche confiée »), et une partie est peut-être déjà faite : vérifiez avant de me le redemander. » Un
 relais qui n'avait pas commencé part après le redémarrage.
 
+**Si le collègue appelé échoue en route** (le modèle tombe en panne, le délai est dépassé), le relais est
+réessayé, jusqu'à cinq fois, tant que rien n'a pu être fait. S'il avait déjà utilisé un outil qui peut
+écrire, il n'est pas réessayé (#2078). Il vous le dit : « Je n'ai pas pu finir ce travail (« la tâche
+confiée »), et une partie est peut-être déjà faite : vérifiez avant de me le redemander. » Dans le doute,
+un outil d'application compte comme une écriture, sauf une lecture que le catalogue reconnaît.
+
 Un envoi par une application connectée qu'Escouade reconnaît comme un envoi (un message posté par
 l'application Slack, un courriel) ne passe pas par cette carte : il suit la carte **Envoyer à
 d'autres personnes**, qui demande à chaque fois par défaut. Si votre administrateur a rouvert les

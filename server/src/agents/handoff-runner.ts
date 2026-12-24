@@ -28,6 +28,7 @@ import { isEndpointRefusal } from "./endpoint";
 import { HANDOFF_KIND } from "./handoff";
 import {
   checkHandoffAccess,
+  EchecApresActionError,
   HandoffAccessError,
   ThreadBusyError,
 } from "./handoff-delivery";
@@ -140,16 +141,21 @@ const BUSY_RETRY_MAX_MS = 60_000;
  */
 const REAP_OLDER_THAN_MS = 24 * 60 * 60 * 1_000;
 
-/**
- * Escouade (#2078) : ce que dit le collègue appelé quand un arrêt du serveur a coupé son travail. La
- * tâche, en une ligne et bornée, dit à la personne quoi vérifier.
- */
-export function relaisCoupe(task: string): string {
+/** La tâche confiée, en une ligne et bornée : elle dit à la personne quoi vérifier. */
+function tacheDite(task: string): string {
   const court = task.replace(/\s+/g, " ").trim();
-  const dite =
-    court.length > 200 ? `${cutAtCodeUnits(court, 200).trimEnd()}…` : court;
-  return `J'ai été interrompu par un arrêt du serveur pendant ce travail (« ${dite} »), et une partie est peut-être déjà faite : vérifiez avant de me le redemander.`;
+  return court.length > 200
+    ? `${cutAtCodeUnits(court, 200).trimEnd()}…`
+    : court;
 }
+
+/** Escouade (#2078) : ce que dit le collègue appelé quand un arrêt du serveur a coupé son travail. */
+export const relaisCoupe = (task: string) =>
+  `J'ai été interrompu par un arrêt du serveur pendant ce travail (« ${tacheDite(task)} »), et une partie est peut-être déjà faite : vérifiez avant de me le redemander.`;
+
+/** Escouade (#2078) : ce qu'il dit quand son tour a échoué après avoir pu agir. */
+export const relaisInacheve = (task: string) =>
+  `Je n'ai pas pu finir ce travail (« ${tacheDite(task)} »), et une partie est peut-être déjà faite : vérifiez avant de me le redemander.`;
 
 export function createHandoffRunner(options: {
   ecart: EcartDeLaPersonne;
@@ -657,6 +663,28 @@ export function createHandoffRunner(options: {
                   reason: released ? error.message : "the lease went elsewhere",
                 });
               }
+              continue;
+            }
+            /*
+             * Escouade (#2078) : le collègue a pu agir avant d'échouer. Un essai de plus referait son
+             * action, sans que rien ne le dise. Il le dit, et la personne décide.
+             */
+            if (error instanceof EchecApresActionError) {
+              ours.delete(item.key);
+              await relay(work, item.key, relaisInacheve(work.task)).catch(
+                (failure) =>
+                  console.warn(
+                    "Could not queue the notice for a hop that failed after acting.",
+                    reasonWithoutStatement(failure),
+                  ),
+              );
+              await notDelivered(
+                report,
+                work,
+                item,
+                `it failed after acting: ${error.message}`,
+                startedAt,
+              );
               continue;
             }
             const reason =
