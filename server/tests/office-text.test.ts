@@ -762,7 +762,7 @@ describe("un document OpenDocument texte", () => {
       '<meta:creator-initials xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0">F1</meta:creator-initials>';
     const text = await textOf(
       odt(
-        `<text:tracked-changes>${region("s1", `<text:p>de 500 ${COMMENTAIRE(initiales)}euros${note("n1", "footnote", "Voté<text:s/>le 3 mars.")}</text:p><text:p>par an${note("n2", "endnote", "Fin.")}</text:p>`)}${region("s2", `<text:p>jamais ${COMMENTAIRE("")}désigné</text:p>`)}</text:tracked-changes><text:p>Le budget${COMMENTAIRE("")} est <text:change text:change-id="s1"/>.</text:p>`,
+        `<text:tracked-changes>${region("s1", `<text:p>de 500 ${COMMENTAIRE(initiales)}euros${note("n1", "footnote", `Voté<text:s/>le ${COMMENTAIRE("")}3 mars.`)}</text:p><text:p>par an${note("n2", "endnote", "Fin.")}</text:p>`)}${region("s2", `<text:p>jamais ${COMMENTAIRE("")}désigné</text:p>`)}</text:tracked-changes><text:p>Le budget${COMMENTAIRE("")} est <text:change text:change-id="s1"/>.</text:p>`,
       ),
     );
     expect(text).toBe(

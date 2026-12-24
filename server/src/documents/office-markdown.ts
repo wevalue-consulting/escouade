@@ -2536,16 +2536,6 @@ const ODF_ANNOTATION_EXTRAS: ReadonlySet<string> = new Set([
   "?:date-string",
 ]);
 
-/**
- * Ce qui n'est pas lu d'un commentaire ou d'une note d'un passage supprimé (#2008) : ce qu'un
- * commentaire porte en plus, le numéro d'une note, et un commentaire posé dans une note.
- */
-const REMOVED_ASIDE_SKIPPED: ReadonlySet<string> = new Set([
-  ...ODF_ANNOTATION_EXTRAS,
-  "text:note-citation",
-  "office:annotation",
-]);
-
 /** Ajoute `text` à la dernière ligne, s'il y en a une. */
 function appendLast(lines: string[], text: string): void {
   if (lines.length > 0) lines[lines.length - 1] += text;
@@ -2998,7 +2988,9 @@ class OdtReader implements XmlHandler {
     const { aside } = state;
     if (aside) {
       aside.depth++;
-      if (aside.skip > 0 || REMOVED_ASIDE_SKIPPED.has(name)) aside.skip++;
+      // Un commentaire posé dans une note n'est pas lu. Le numéro d'une note et les initiales d'un
+      // commentaire précèdent son premier paragraphe : aucune ligne n'est ouverte pour les recevoir.
+      if (aside.skip > 0 || name === "office:annotation") aside.skip++;
       else if (name === "dc:creator") aside.field = "author";
       else if (name === "dc:date") aside.field = "date";
       else if (name === "text:p") aside.read.lines.push("");

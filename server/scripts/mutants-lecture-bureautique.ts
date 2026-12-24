@@ -2467,11 +2467,11 @@ const MUTANTS: Mutant[] = [
     suites: [OFFICE_TEXT_SUITE],
   },
   {
-    name: "le numéro d'une note d'un passage supprimé se lit dans la note (#2008)",
+    name: "un commentaire posé dans une note d'un passage supprimé se mêle à la note (#2008)",
     group: "lecture",
     file: OFFICE_MARKDOWN,
-    from: '  "text:note-citation",\n  "office:annotation",\n',
-    to: '  "office:annotation",\n',
+    from: '      if (aside.skip > 0 || name === "office:annotation") aside.skip++;\n',
+    to: "      if (aside.skip > 0) aside.skip++;\n",
     suites: [OFFICE_TEXT_SUITE],
   },
   {
