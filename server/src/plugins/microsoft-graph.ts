@@ -827,19 +827,53 @@ export const MAX_GRAPH_RESPONSE_CHARS = 2_000_000;
 class ReponseTropLongue extends Error {}
 
 /**
- * Le JSON d'une réponse réussie d'une lecture, ou null quand ce n'en est pas.
+ * Escouade (#1992) : une réponse de lecture annoncée réussie, dont le corps est coupé en route, trop
+ * lent, ou n'est pas du JSON : levée par {@link json}, rendue en erreur par {@link callTool}.
+ */
+class ReponseIllisible extends Error {
+  constructor(readonly raison: "cut" | "timeout" | "not_json") {
+    super(raison);
+  }
+}
+
+/** Ce que lit le collègue IA d'une telle réponse : jamais qu'il n'y a rien. */
+const NE_RIEN_CONCLURE =
+  "Nothing was read, so do not conclude that nothing exists: ask again, or tell the person.";
+const PHRASES_ILLISIBLES = {
+  cut: `The connection to Microsoft 365 was lost while reading its answer. ${NE_RIEN_CONCLURE}`,
+  timeout: `Microsoft 365 did not finish its answer in time. ${NE_RIEN_CONCLURE}`,
+  not_json: `Microsoft 365 answered with something other than JSON. ${NE_RIEN_CONCLURE}`,
+} as const;
+
+/** L'erreur rendue au collègue IA. Une coupure est une panne qui passe ; un délai dépassé, non. */
+const echecIllisible = ({ raison }: ReponseIllisible): McpCallResult => ({
+  ...failure(PHRASES_ILLISIBLES[raison]),
+  ...(raison === "cut" ? { transient: true as const } : {}),
+});
+
+/** Pour l'appelant qui répond lui-même d'un corps illisible. Toute autre erreur remonte. */
+function siIllisible(error: unknown): ReponseIllisible {
+  if (error instanceof ReponseIllisible) return error;
+  throw error;
+}
+
+/**
+ * Le JSON d'une réponse réussie d'une lecture.
  *
  * Escouade (#519, point 2) : lu par morceaux et borné (`jsonWithin`, comme le corps d'un refus
  * depuis #472). `response.json()` gardait tout le corps en mémoire, quelle qu'en soit la taille,
- * dans le processus qui sert tout le monde. Un corps qui n'est pas du JSON, ou coupé en route, donne
- * null comme avant. Un corps trop long lève {@link ReponseTropLongue} au lieu de donner null : une
- * liste lue comme vide dirait « aucun message » quand Graph en a trop dit.
+ * dans le processus qui sert tout le monde. Un corps trop long lève {@link ReponseTropLongue}, et un
+ * corps coupé, trop lent ou qui n'est pas du JSON {@link ReponseIllisible} (#1992) : une liste lue
+ * comme vide dirait « aucun message » quand rien n'a été lu.
  */
-async function json<T>(response: Response): Promise<T | null> {
+async function json<T extends object>(response: Response): Promise<T> {
   const lu = await jsonWithin(response, MAX_GRAPH_RESPONSE_CHARS);
-  if (lu.ok) return lu.value as T | null;
+  if (lu.ok) {
+    if (lu.value !== null && typeof lu.value === "object") return lu.value as T;
+    throw new ReponseIllisible("not_json");
+  }
   if (lu.reason === "too_long") throw new ReponseTropLongue();
-  return null;
+  throw new ReponseIllisible(lu.reason);
 }
 
 /**
@@ -1209,7 +1243,11 @@ async function listMessages(
 
 /** Une lecture partielle (206) peut aussi contenir un JSON bien formé. */
 async function calendarResponse(response: Response) {
-  if (response.status === 200) return json<unknown>(response);
+  // Escouade (#1992) : illisible, l'agenda a sa propre phrase (`OUTLOOK_AGENDA_ILLISIBLE`).
+  if (response.status === 200) {
+    const lu = await json<object>(response).catch(siIllisible);
+    return lu instanceof ReponseIllisible ? null : lu;
+  }
   await response.body?.cancel().catch(() => {});
   return null;
 }
@@ -1502,6 +1540,7 @@ export async function callTool(
           return failure(
             `Microsoft 365 answered with more than ${MAX_GRAPH_RESPONSE_CHARS} characters, which this deployment does not read.`,
           );
+        if (error instanceof ReponseIllisible) return echecIllisible(error);
         throw error;
       }),
   );
@@ -1553,12 +1592,10 @@ async function appeler(
     });
     if (!result.ok) return failure(result.message);
     const message = await json<Message>(result.response);
-    if (!message)
-      return failure(
-        "Microsoft 365 answered with something other than a message.",
-      );
 
     let attachments: string[] = [];
+    /** Escouade (#1992) : le courriel en a, mais leur liste ne s'est pas lue. */
+    let piecesInconnues = false;
     if (message.hasAttachments) {
       const listed = await graph(
         connection,
@@ -1568,13 +1605,16 @@ async function appeler(
           query: { $select: "name,contentType,size" },
         },
       );
-      if (listed.ok) {
-        const body = await json<{
-          value?: { name?: string; contentType?: string; size?: number }[];
-        }>(listed.response);
+      const body = listed.ok
+        ? await json<{
+            value?: { name?: string; contentType?: string; size?: number }[];
+          }>(listed.response).catch(siIllisible)
+        : null;
+      if (!body || body instanceof ReponseIllisible) piecesInconnues = true;
+      else {
         // Le nom et le type d'une pièce jointe, l'expéditeur les a choisis : nettoyés, et leur
         // Markdown échappé (#346).
-        attachments = (body?.value ?? []).map((attachment) => {
+        attachments = (body.value ?? []).map((attachment) => {
           const contentType = markdownText(cleanField(attachment.contentType));
           return `${markdownText(cleanField(attachment.name)) || "(unnamed)"}${contentType ? ` (${contentType}` : ""}${attachment.size ? `, ${attachment.size} bytes)` : contentType ? ")" : ""}`;
         });
@@ -1596,6 +1636,10 @@ async function appeler(
       lines.push(`received: ${message.receivedDateTime}`);
     if (attachments.length > 0)
       lines.push(`attachments: ${attachments.join("; ")}`);
+    if (piecesInconnues)
+      lines.push(
+        "attachments: this message has some, but Microsoft 365 did not list them. Do not say it has none.",
+      );
     lines.push(
       `id: ${message.id ?? args.messageId}`,
       "",
@@ -2076,7 +2120,10 @@ async function appeler(
       webUrl?: string;
       size?: number;
       file?: { mimeType?: string };
-    }>(metadata.response);
+    }>(metadata.response).catch(siIllisible);
+    // Escouade (#1992) : avant, le fichier était dit « a folder or not a file ».
+    if (file instanceof ReponseIllisible)
+      return { ...echecIllisible(file), identifiers };
     /*
      * Le nom vient de qui a déposé le fichier, et le modèle le lit : un champ d'une ligne, par la
      * règle de `cleanText` (#111, #328) et non plus par une règle à part. Les demi-paires isolées
