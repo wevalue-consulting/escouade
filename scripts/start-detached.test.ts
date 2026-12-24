@@ -88,7 +88,7 @@ test("startup closes updater pipes while its background services remain live", a
     printf '{"mode":"test","telemetryDisabled":true,"agents":{"test":{}}}' ;;
   *"http://localhost:3010/"*)
     [ -f "$TEST_ROOT/app.pid" ] || exit 7
-    printf '<title>OpenBot</title>' ;;
+    printf '<meta name="generator" content="Escouade" />' ;;
 esac`,
   );
   await executable(

@@ -192,10 +192,12 @@ identifies_as_openbot() {
       curl -fsS --max-time 3 "http://localhost:$port/api/copilotkit/info" 2>/dev/null \
         | grep -q '"telemetryDisabled"'
       ;;
-    # The app is static HTML with nothing to interrogate, so its title is the identity available.
+    # Escouade (#2055) : la page est statique. Son `generator` la nomme (app/index.html), et non son titre :
+    # le titre est le nom du produit, qu'un déploiement change. Cherché sous « OpenBot » quand la page
+    # disait « Escouade », il faisait finir en erreur chaque lancement réussi.
     app)
       curl -fsS --max-time 3 "http://localhost:$port/" 2>/dev/null \
-        | grep -qi '<title>[^<]*OpenBot'
+        | grep -q '<meta name="generator" content="Escouade"'
       ;;
     # Compose services on dedicated loopback ports, answering a route named for this stack.
     *)
