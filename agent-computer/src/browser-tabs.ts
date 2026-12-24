@@ -68,7 +68,10 @@ const NOT_AN_ADDRESS = "That is not a web address.";
  * https://chromium.googlesource.com/chromium/src/+/main/third_party/blink/renderer/core/loader/document_loader.cc
  */
 const BETWEEN_DOCUMENTS = "Not attached to an active page";
-/** How often a refused back, forward or reload is asked again while the tab finishes committing. */
+/**
+ * How often a refused back, forward or reload is asked again while the tab finishes committing, and the
+ * address of a tab on an error page (Escouade, #1234, `targetsOf`).
+ */
 const BETWEEN_DOCUMENTS_POLL_MS = 10;
 
 /**
@@ -148,20 +151,49 @@ export function createTabBar(options: { navigationTimeoutMs: number }) {
     return undefined;
   };
 
+  /**
+   * Escouade (#1234) : les cibles DevTools, par id. Tant qu'un onglet passe d'un document à l'autre
+   * (`BETWEEN_DOCUMENTS`), la sienne a une adresse vide, alors que Playwright le dit déjà sur la page
+   * d'erreur : la barre montrait `chrome-error://chromewebdata/`, et une phrase d'échec le nommait.
+   * Mesuré sur le Chromium de Playwright, un rechargement en échec après l'autre : une lecture sur cent
+   * environ, et l'adresse demandée revient en quelques dizaines de millisecondes. La cible est donc
+   * relue jusqu'à ce qu'elle ait une adresse, pendant `ERROR_PAGE_MS` au plus. Les onglets dont on
+   * veut l'adresse ont déjà leur id (`tabIdOf`).
+   */
+  const targetsOf = async (browser: TabbedBrowser, pages: Page[]) => {
+    const deadline = Date.now() + ERROR_PAGE_MS;
+    for (;;) {
+      const { targetInfos } = await browser.session.send("Target.getTargets");
+      const targets = new Map(
+        targetInfos.map((target) => [target.targetId, target]),
+      );
+      const between = pages.some(
+        (page) =>
+          !page.isClosed() &&
+          page.url().startsWith(ERROR_PAGE) &&
+          targets.get(tabIds.get(page) ?? "")?.url === "",
+      );
+      if (!between || Date.now() >= deadline) return targets;
+      await new Promise((resolve) =>
+        setTimeout(resolve, BETWEEN_DOCUMENTS_POLL_MS),
+      );
+    }
+  };
+
   /** The address a tab shows: its page's, or on an error page the address that failed. */
   const shownUrl = (page: Page, target: { url: string } | undefined): string =>
     page.url().startsWith(ERROR_PAGE) && target?.url ? target.url : page.url();
 
   /** The tabs as the bar lists them, the one in front marked. */
   const tabsOf = async (browser: TabbedBrowser): Promise<BrowserTab[]> => {
-    const { targetInfos } = await browser.session.send("Target.getTargets");
-    const targets = new Map(
-      targetInfos.map((target) => [target.targetId, target]),
-    );
+    const pages = browser.pages();
+    for (const page of pages)
+      await tabIdOf(browser, page).catch(() => undefined);
+    const targets = await targetsOf(browser, pages);
     const active = browser.active();
     const tabs: BrowserTab[] = [];
-    for (const page of browser.pages()) {
-      const id = await tabIdOf(browser, page).catch(() => undefined);
+    for (const page of pages) {
+      const id = tabIds.get(page);
       if (!id) continue;
       tabs.push({
         id,
@@ -180,13 +212,8 @@ export function createTabBar(options: { navigationTimeoutMs: number }) {
   ): Promise<string> => {
     if (!page.url().startsWith(ERROR_PAGE)) return page.url();
     const id = await tabIdOf(browser, page).catch(() => undefined);
-    const { targetInfos } = await browser.session
-      .send("Target.getTargets")
-      .catch(() => ({ targetInfos: [] }));
-    return shownUrl(
-      page,
-      targetInfos.find((target) => target.targetId === id),
-    );
+    const targets = await targetsOf(browser, [page]).catch(() => undefined);
+    return shownUrl(page, targets?.get(id ?? ""));
   };
 
   /** Bring a tab to the front: in its window, and so on the live screen and for the Recorder. */
