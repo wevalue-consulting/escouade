@@ -13,6 +13,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import {
   environmentManager,
   focusManager,
+  onlineManager,
   QueryClient,
   QueryClientProvider,
 } from "@tanstack/react-query";
@@ -37,11 +38,14 @@ import { settleReactWork } from "./settle-react-work";
 const originalFetch = globalThis.fetch;
 const originalNotification = globalThis.Notification;
 
+/** Où regarde la personne : ailleurs, sauf quand un test dit le contraire. */
+let regard: ReturnType<typeof awayFromOpenBot>;
+
 beforeAll(() => {
   GlobalRegistrator.register();
   // Chargée avant la fausse page, la bibliothèque se croit sur un serveur et ne relit jamais.
   environmentManager.setIsServer(() => false);
-  awayFromOpenBot();
+  regard = awayFromOpenBot();
 });
 afterEach(() => {
   cleanup();
@@ -92,6 +96,8 @@ const veille = (champs: object = {}) => ({
 
 let reponse: { bots: object[]; lastPingId: string | null };
 let lectures = 0;
+/** Les lectures à faire échouer, avant que le serveur ne réponde de nouveau. */
+let pannes = 0;
 
 async function ouvrir() {
   reponse = { bots: [veille()], lastPingId: null };
@@ -100,6 +106,10 @@ async function ouvrir() {
     async (input: RequestInfo | URL) => {
       if (String(input).includes("/api/bots/attention")) {
         lectures += 1;
+        if (pannes > 0) {
+          pannes -= 1;
+          throw new TypeError("Failed to fetch");
+        }
         return Response.json(reponse);
       }
       return Response.json({ suggestions: [] });
@@ -107,7 +117,8 @@ async function ouvrir() {
     { preconnect: originalFetch.preconnect },
   ) as typeof fetch;
   const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
+    // Comme l'application (`query-client.ts`) : une relance par défaut.
+    defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
   });
   const router = createRouter({
     routeTree: createRootRoute({ component: BotsNavBadge }),
@@ -245,6 +256,53 @@ async function uneMinute(devant: boolean): Promise<number> {
 test("un onglet au fond continue de demander ce qui attend, notifications activées", async () => {
   navigateur("granted");
   expect(await uneMinute(false)).toBeGreaterThanOrEqual(3);
+});
+
+test.each(["une lecture ratée", "le réseau coupé un moment"])(
+  "un onglet au fond prévient encore après %s",
+  async (panne) => {
+    navigateur("granted");
+    jest.useFakeTimers();
+    await ouvrir();
+    act(() => focusManager.setFocused(false));
+    const quinzeSecondes = () =>
+      act(async () => {
+        jest.advanceTimersByTime(15_000);
+        for (let tour = 0; tour < 20; tour++) await Promise.resolve();
+      });
+    try {
+      if (panne === "une lecture ratée") pannes = 1;
+      else {
+        pannes = 2;
+        act(() => onlineManager.setOnline(false));
+      }
+      await quinzeSecondes();
+      await quinzeSecondes();
+      act(() => onlineManager.setOnline(true));
+      reponse = { ...reponse, bots: [veille({ approvals: 1 })] };
+      await quinzeSecondes();
+      await quinzeSecondes();
+      expect(pannes).toBe(0);
+      expect(avis).toHaveLength(1);
+    } finally {
+      pannes = 0;
+      onlineManager.setOnline(true);
+    }
+  },
+);
+
+test("ce que la personne a vu dans cet onglet ne la prévient pas depuis un autre", async () => {
+  navigateur("granted");
+  regard.look();
+  try {
+    expect(await avisPour(1)).toBe(0);
+  } finally {
+    regard.away();
+  }
+  // La trace que l'autre onglet lira, et qui le retient.
+  expect(
+    JSON.parse(localStorage.getItem("escouade-avis:veille") ?? "null"),
+  ).toMatchObject({ n: 1 });
 });
 
 test.each(["default", "denied"] as const)(

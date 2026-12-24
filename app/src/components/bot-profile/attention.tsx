@@ -19,7 +19,7 @@ import {
   notificationsAllowed,
   useNotificationPermission,
 } from "@/lib/notifications/permission";
-import { conversationTag, showNotice } from "@/lib/notifications/show";
+import { conversationTag, inSight, showNotice } from "@/lib/notifications/show";
 import {
   type ProactiveSuggestion,
   proactiveSuggestionsQueryOptions,
@@ -258,7 +258,11 @@ function useAttentionNotifications(bots: BotAttention[] | undefined) {
     if (rose.length === 0) return;
     void notificationsAllowed().then((allowed) => {
       // Someone looking at OpenBot sees the badge and the conversation; a notice is for when they are not.
-      if (!allowed || enVueQuelquePart()) return;
+      if (!allowed) return;
+      // Vu ici : un autre onglet n'a plus à en prévenir une fois la personne partie (#2150).
+      if (inSight())
+        for (const bot of rose) prendreLAvis(bot.agentId, asksOf(bot));
+      if (enVueQuelquePart()) return;
       for (const bot of rose) {
         // Un autre onglet vient de prévenir (#2150).
         if (!prendreLAvis(bot.agentId, asksOf(bot))) continue;
