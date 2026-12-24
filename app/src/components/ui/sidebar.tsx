@@ -362,7 +362,7 @@ const SidebarResizeContext = React.createContext<SidebarResize | null>(null);
 const SidebarResizeProvider = SidebarResizeContext.Provider;
 
 /**
- * The narrowest the sidebar can be and still show its footer whole: its widest footer button's own
+ * The narrowest the sidebar can be and still show its footer's labels whole: its widest footer button's own
  * content, plus the paddings around it. Measured from what is drawn, never from a rem constant, and
  * never under `SIDEBAR_MIN_WIDTH`. A sidebar with no footer has only that floor.
  */
@@ -401,21 +401,15 @@ function footerWidth(panel: HTMLElement): number {
 }
 
 /**
- * Escouade (#2193) : la largeur qu'il faut à cet élément pour se montrer entier, un libellé tronqué
- * compris (`scrollWidth`). Un élément qui s'étire, comme le nom du compte, occupe toute sa ligne : sa
- * largeur du moment ne le dit pas, et la barre ne pouvait que s'élargir, jamais revenir. Il est donc
- * mesuré à son contenu, le temps d'un calcul, avant tout dessin.
+ * La largeur qu'il faut à cet élément pour se montrer entier, un libellé tronqué compris. Escouade
+ * (#2193) : un élément qui s'étire, le nom du compte, ne compte pas. Il occupe toute sa ligne, et la
+ * barre ne pouvait que s'élargir, jamais revenir ; il se tronque quand la place manque.
+ * `scrollWidth` arrondit : un pixel de plus évite des points de suspension pour une fraction de pixel.
  */
 function neededWidth(element: HTMLElement): number {
-  if (!Number.parseFloat(getComputedStyle(element).flexGrow))
-    return element.scrollWidth;
-  const { flex, width } = element.style;
-  element.style.flex = "none";
-  element.style.width = "max-content";
-  const needed = element.scrollWidth;
-  element.style.flex = flex;
-  element.style.width = width;
-  return needed;
+  return Number.parseFloat(getComputedStyle(element).flexGrow)
+    ? 0
+    : element.scrollWidth + 1;
 }
 
 /** Le panneau dont ce bord règle la largeur. */
@@ -554,10 +548,14 @@ function SidebarRail({ className, ...props }: React.ComponentProps<"button">) {
         }
         toggleSidebar();
       }}
-      title={t(
-        "Faire glisser ou flèches gauche et droite pour redimensionner, cliquer ou Entrée pour masquer",
-        "Drag or use the left and right arrows to resize, click or press Enter to hide",
-      )}
+      title={
+        adjustable
+          ? t(
+              "Faire glisser ou flèches gauche et droite pour redimensionner, cliquer ou Entrée pour masquer",
+              "Drag or use the left and right arrows to resize, click or press Enter to hide",
+            )
+          : t("Cliquer pour afficher ou masquer", "Click to show or hide")
+      }
       className={cn(
         "absolute inset-y-0 z-20 hidden w-4 transition-all ease-linear group-data-[side=left]:-right-4 group-data-[side=right]:left-0 after:absolute after:inset-y-0 after:start-1/2 after:w-[2px] hover:after:bg-sidebar-border sm:flex ltr:-translate-x-1/2 rtl:-translate-x-1/2",
         "outline-none focus-visible:after:w-1 focus-visible:after:bg-ring",

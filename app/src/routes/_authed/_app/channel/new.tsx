@@ -454,11 +454,18 @@ function NewConversation({
          * Escouade (#2193) : le titre de l'écran, pour qui se déplace de titre en titre. Avec un seul
          * collègue IA choisi, c'est celui de sa présentation, quand elle est dessinée (`useBotLook`), comme
          * dans la conversation qui suit.
+         *
+         * `aria-live="off"` n'annonce rien. Base UI cache aux lecteurs d'écran tout ce qui entoure une
+         * liste ouverte, sauf ce qui porte `aria-live` (`markOthers`). La liste est ouverte dès l'arrivée :
+         * sans lui, l'écran n'avait plus de titre, ni son champ de nom.
          */}
         {solo && presented ? null : (
-          <h1 className="sr-only">{t("Nouveau message", "New message")}</h1>
+          <h1 aria-live="off" className="sr-only">
+            {t("Nouveau message", "New message")}
+          </h1>
         )}
         <label
+          aria-live="off"
           className="mr-1 whitespace-nowrap text-sm text-muted-foreground"
           htmlFor={toField}
         >

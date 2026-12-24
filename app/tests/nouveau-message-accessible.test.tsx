@@ -148,13 +148,16 @@ async function dessiner(adresse = "/channel/new", allure: BotLook = "orb") {
   return { vue, ecran, personne: userEvent.setup({ document }) };
 }
 
+/** Les titres qu'un lecteur d'écran trouve : ceux que rien ne cache. */
 const titres = (ecran: Awaited<ReturnType<typeof dessiner>>["ecran"]) =>
   ecran
-    .getAllByRole("heading", { level: 1, hidden: true })
+    .queryAllByRole("heading", { level: 1 })
     .map((titre) => titre.textContent);
 
 test("l'écran a un seul titre : le sien, puis celui du collègue IA choisi", async () => {
-  const { ecran } = await dessiner();
+  const { vue, ecran } = await dessiner();
+  // La liste ouverte à l'arrivée ne cache pas le titre.
+  await vue.findByRole("listbox");
   expect(titres(ecran)).toEqual(["Nouveau message"]);
   cleanup();
   const choisi = await dessiner("/channel/new?agent=greffe");
@@ -165,18 +168,29 @@ test("l'écran a un seul titre : le sien, puis celui du collègue IA choisi", as
   expect(titres(sansTete.ecran)).toEqual(["Nouveau message"]);
 });
 
-test("« À : » nomme son champ, avant et après un choix, et le champ montre son focus", async () => {
-  const { ecran } = await dessiner();
-  const champ = ecran.getByLabelText("À :");
-  expect(champ.getAttribute("role")).toBe("combobox");
-  // Le contour est celui du cadre, que le champ remplit. Rien ne le retire.
-  const cadre = champ.closest('[data-slot="combobox-chips"]')?.className ?? "";
+test("« À : » nomme son champ, liste ouverte ou non, et le champ montre son focus", async () => {
+  const { vue, ecran, personne } = await dessiner();
+  const nomme = () => {
+    const champ = ecran.getByRole<HTMLInputElement>("combobox", {
+      name: "À :",
+    });
+    const [libelle] = champ.labels ?? [];
+    // Un navigateur ne lit pas un libellé caché, même relié.
+    expect(libelle?.closest('[aria-hidden="true"]')).toBe(null);
+    return champ;
+  };
+  // À l'arrivée, la liste est ouverte et le reste de l'écran caché aux lecteurs d'écran.
+  await vue.findByRole("listbox");
+  expect(nomme().getAttribute("aria-expanded")).toBe("true");
+  const cadre =
+    nomme().closest('[data-slot="combobox-chips"]')?.className ?? "";
   expect(cadre).toMatch(/focus-within:ring-[1-9]/);
   expect(cadre).toContain("focus-within:ring-ring");
-  cleanup();
-  const choisi = await dessiner("/channel/new?agent=greffe");
-  expect(choisi.ecran.getByLabelText("À :").getAttribute("role")).toBe(
-    "combobox",
+  await personne.type(nomme(), "gre");
+  nomme();
+  await personne.keyboard("{Escape}");
+  await waitFor(() =>
+    expect(nomme().getAttribute("aria-expanded")).toBe("false"),
   );
 });
 
@@ -242,8 +256,8 @@ test("la largeur de la barre se règle au clavier, entre ses bornes, et reste au
   expect(window.localStorage.getItem(LARGEUR)).toBe(String(SIDEBAR_MIN_WIDTH));
 });
 
-test("élargie, la barre se rétrécit : sa plus petite largeur suit le nom du compte, pas la place qu'il occupe", async () => {
-  // Sans mise en page ici : le nom remplit la barre de 340 pixels, son contenu en demande 200.
+test("élargie, la barre se rétrécit : le nom du compte, long ou court, ne la retient pas", async () => {
+  // Sans mise en page ici : le nom demande 312 pixels, les libellés de la barre 230.
   const style = document.createElement("style");
   style.textContent = ".flex-1 { flex-grow: 1; }";
   document.head.append(style);
@@ -255,8 +269,7 @@ test("élargie, la barre se rétrécit : sa plus petite largeur suit le nom du c
     configurable: true,
     get(this: HTMLElement) {
       if (!this.closest('[data-sidebar="menu-button"]')) return 0;
-      if (!this.classList.contains("flex-1")) return 28;
-      return this.style.width === "max-content" ? 200 : 312;
+      return this.classList.contains("flex-1") ? 312 : 115;
     },
   });
   try {
@@ -266,13 +279,12 @@ test("élargie, la barre se rétrécit : sa plus petite largeur suit le nom du c
       name: "Largeur de la barre latérale",
     });
     act(() => bord.focus());
+    await personne.keyboard("{ArrowLeft}");
+    expect(bord.getAttribute("aria-valuenow")).toBe("324");
     await personne.keyboard("{Home}");
-    expect(bord.getAttribute("aria-valuenow")).toBe("228");
-    expect(bord.getAttribute("aria-valuemin")).toBe("228");
-    // La mesure ne laisse rien derrière elle.
-    const nom = vue.getByText("Maya Chen").parentElement;
-    expect(nom?.style.width).toBe("");
-    expect(nom?.style.flex).toBe("");
+    // Deux enfants de 115 pixels, et un pixel d'arrondi chacun : l'icône et le libellé d'une ligne de navigation.
+    expect(bord.getAttribute("aria-valuenow")).toBe("232");
+    expect(bord.getAttribute("aria-valuemin")).toBe("232");
   } finally {
     if (avant) Object.defineProperty(Element.prototype, "scrollWidth", avant);
     else Reflect.deleteProperty(Element.prototype, "scrollWidth");
