@@ -42,8 +42,6 @@ let readable = true;
 /** Le refus de la prochaine page plus ancienne. */
 let refusal: { status: number; body: unknown } | undefined;
 let held: Promise<void> = Promise.resolve();
-/** L'ancrage du navigateur, à la dernière mesure d'une ligne. */
-let anchorWhenMeasured: string | undefined;
 let originalFetch: typeof fetch;
 const restore: (() => void)[] = [];
 
@@ -82,7 +80,6 @@ beforeAll(() => {
   stub(HTMLElement.prototype, "getBoundingClientRect", {
     value(this: HTMLElement) {
       const at = drawnElements().indexOf(this);
-      if (at >= 0) anchorWhenMeasured = viewport()?.style.overflowAnchor;
       const top =
         at < 0 ? 0 : heading() + at * LINE - (viewport()?.scrollTop ?? 0);
       return new DOMRect(0, top, 100, LINE);
@@ -203,16 +200,16 @@ test("le début se charge page par page, la lecture ne bouge pas, et rien ne res
   const top = place();
   await user.click(more());
   await waitFor(() => expect(drawn()).toEqual(range(50, 450)));
-  // Suspendu : le navigateur ne corrige pas une seconde fois.
-  expect(anchorWhenMeasured).toBe("none");
   expect(place()).toBe(top as number);
   expect(element.scrollTop).toBe(15 + 200 * LINE);
   await waitFor(() =>
     expect(announcer?.textContent?.trim()).toBe("Older messages loaded: 200."),
   );
-  // Il en reste : le bouton est encore là, avec le focus.
-  expect(document.activeElement === more()).toBe(true);
+  // Le bouton est encore là, mais loin au-dessus : le focus est à la ligne que la personne lisait.
+  expect(document.activeElement?.contains(first)).toBe(true);
+  expect(document.activeElement === document.body).toBe(false);
 
+  more().focus();
   const wasFirst = view.getByText("line 50.");
   await user.keyboard("{Enter}");
   await waitFor(() => expect(drawn()).toEqual(range(0, 450)));
@@ -223,12 +220,10 @@ test("le début se charge page par page, la lecture ne bouge pas, et rien ne res
   expect(announcer?.textContent).toContain(
     "You're at the start of the conversation.",
   );
-  // Le bouton est parti : le focus est resté dans la conversation, à la première ligne d'avant.
+  // Le bouton est parti : le focus est encore dans la conversation, à la première ligne d'avant.
   expect(document.activeElement?.contains(wasFirst)).toBe(true);
   expect(document.activeElement === document.body).toBe(false);
   expect(asked).toEqual(["m-250", "m-50"]);
-  await settleReactWork();
-  await waitFor(() => expect(element.style.overflowAnchor).toBe(""));
 });
 
 test("200 lignes ou moins : rien à dire", async () => {

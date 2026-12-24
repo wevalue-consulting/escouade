@@ -27,12 +27,13 @@ type Place = {
  * qui le charge, page par page. Rien une fois au début.
  *
  * LA PLACE DE LECTURE NE BOUGE PAS. La première ligne d'avant est mesurée juste avant et juste après
- * l'affichage de la page, et le défilement rend l'écart. L'ancrage du navigateur ferait la même
- * correction une seconde fois là où il existe (Safari 17.4 ne l'a pas) : il est suspendu le temps de
- * l'affichage.
+ * l'affichage de la page, et le défilement rend l'écart. L'ancrage du navigateur ne suffit pas : il ne
+ * joue pas tout en haut du fil, et Safari 17.4 ne l'a pas. Là où il joue, la seconde mesure en tient
+ * déjà compte, et l'écart à rendre est nul (`groupe-debut-navigateur.test.tsx`, dans Chromium).
  *
- * LE FOCUS NE SE PERD PAS. Le bouton reste actif pendant le chargement (`aria-disabled`). Quand la
- * dernière page l'emporte, le focus va à la première ligne d'avant, là où la personne lisait.
+ * LE FOCUS SUIT LA LECTURE. Le bouton le garde pendant le chargement (`aria-disabled`). Une fois la page
+ * affichée, il est loin au-dessus de l'écran, ou parti : le focus passe à la première ligne d'avant, là
+ * où la personne lisait. Resté sur le bouton, la touche Tab suivante ramènerait l'écran tout en haut.
  *
  * À placer juste avant la première ligne, dans la colonne du fil.
  */
@@ -57,17 +58,10 @@ export function OlderGroupMessages({
     place.current = null;
     if (before.line?.isConnected)
       element.scrollTop += before.line.getBoundingClientRect().top - before.top;
-    if (
-      before.focused &&
-      !button.current &&
-      before.line instanceof HTMLElement
-    ) {
+    if (before.focused && before.line instanceof HTMLElement) {
       before.line.tabIndex = -1;
       before.line.focus({ preventScroll: true });
     }
-    requestAnimationFrame(() => {
-      element.style.overflowAnchor = "";
-    });
   });
 
   useEffect(() => {
@@ -84,7 +78,6 @@ export function OlderGroupMessages({
         top: line?.getBoundingClientRect().top ?? 0,
         focused: document.activeElement === button.current,
       };
-      if (viewport.current) viewport.current.style.overflowAnchor = "none";
     });
     if (count !== null) setSaid((last) => ({ id: (last?.id ?? 0) + 1, count }));
   };
