@@ -4,11 +4,11 @@ import { Badge, GalleryFrame } from "@/components/gallery/frame";
 import { Button } from "@/components/ui/button";
 import type { AgentFormValues } from "@/lib/agents/form";
 import {
+  type BotCardOutcome,
   botCardAnswer,
+  botCardOutcome,
   checkProposal,
-  createdBotIdIn,
   type ProposedBot,
-  wasCreated,
 } from "@/lib/agents/proposal";
 import { t } from "@/lib/i18n";
 import { PRODUCT } from "@/lib/product-name";
@@ -82,16 +82,7 @@ export function ProposedBotCard({
      * is the server's, so unlike a skill's slug it is not in the arguments either. See
      * `createdBotIdIn`.
      */
-    const madeId = wasCreated(result) ? createdBotIdIn(result) : null;
-    return (
-      <GalleryFrame
-        action={<Badge tone="neutral">{t("Terminé", "Done")}</Badge>}
-        title={titleFor(args.name, clashes)}
-      >
-        <p className="text-sm">{result}</p>
-        {madeId ? <TalkToIt agentId={madeId} name={args.name} /> : null}
-      </GalleryFrame>
-    );
+    return <Finished name={args.name} outcome={botCardOutcome(result)} />;
   }
 
   if (!respond) {
@@ -283,6 +274,86 @@ function TalkToIt({
 }
 
 /**
+ * Escouade (#1965) : la carte terminée, dite à la personne. Jamais la réponse enregistrée : elle est
+ * écrite pour le modèle, en anglais, avec ses consignes. Ni « encore » dans le titre : l'homonyme
+ * qu'on trouve maintenant dans la liste est le collègue IA que cette carte vient de créer.
+ */
+function Finished({
+  name,
+  outcome,
+}: {
+  name: string | undefined;
+  outcome: BotCardOutcome;
+}) {
+  if (outcome.kind === "unwritable") return <NotCreatedAsWritten />;
+  const nom = name?.trim() || t("Le collègue IA", "The Bot");
+  if (outcome.kind === "declined")
+    return (
+      <GalleryFrame
+        action={<Badge tone="neutral">{t("Non créé", "Not created")}</Badge>}
+        title={titleFor(name, undefined)}
+      >
+        <p className="text-sm">
+          {t(
+            "Vous ne l'avez pas créé. Dites ce qu'il faut changer pour en revoir la proposition.",
+            "You didn't create it. Say what to change to see a new proposal.",
+          )}
+        </p>
+      </GalleryFrame>
+    );
+  if (outcome.kind === "inconnue")
+    return (
+      <GalleryFrame
+        action={<Badge tone="neutral">{t("Terminé", "Done")}</Badge>}
+        title={titleFor(name, undefined)}
+      >
+        <p className="text-sm">
+          {t(
+            "Cette proposition n'attend plus de réponse. La page Collègues IA montre s'il a été créé.",
+            "This proposal is no longer waiting for an answer. The Bots page shows whether it was created.",
+          )}
+        </p>
+      </GalleryFrame>
+    );
+  const commandes = (slugs: string[]) =>
+    slugs.map((slug) => `/${slug}`).join(", ");
+  return (
+    <GalleryFrame
+      action={<Badge tone="neutral">{t("Créé", "Created")}</Badge>}
+      title={t(`${nom} est créé`, `${nom} is created`)}
+    >
+      <div className="space-y-1 text-sm">
+        <p>
+          {t(
+            "Vous pouvez lui écrire dès maintenant. Il est privé et n'a pas encore d'application : vous les ajoutez sur sa page.",
+            "You can write to it now. It's private and has no apps yet: you add them on its page.",
+          )}
+        </p>
+        {outcome.granted.length > 0 ? (
+          <p>
+            {t(
+              `Compétences données : ${commandes(outcome.granted)}.`,
+              `Skills added: ${commandes(outcome.granted)}.`,
+            )}
+          </p>
+        ) : null}
+        {outcome.failed.length > 0 ? (
+          <p>
+            {t(
+              `Compétences non données : ${commandes(outcome.failed)}. Seul un administrateur peut donner une compétence qui n'est pas à vous.`,
+              `Skills not added: ${commandes(outcome.failed)}. Only an admin can add a skill that isn't yours.`,
+            )}
+          </p>
+        ) : null}
+      </div>
+      {outcome.agentId ? (
+        <TalkToIt agentId={outcome.agentId} name={name} />
+      ) : null}
+    </GalleryFrame>
+  );
+}
+
+/**
  * A proposal that cannot be created as written.
  *
  * Answered rather than shown as a question, because there is nothing for the person to decide: the
@@ -310,6 +381,11 @@ function Unwritable({
     void answer(respond, botCardAnswer.unwritable(problems));
   }, [problems, respond]);
 
+  return <NotCreatedAsWritten />;
+}
+
+/** Pendant la réécriture, et après un rechargement. */
+function NotCreatedAsWritten() {
   return (
     <GalleryFrame
       action={<Badge tone="neutral">{t("Non créé", "Not created")}</Badge>}
@@ -317,8 +393,8 @@ function Unwritable({
     >
       <p className="text-sm">
         {t(
-          "Ce collègue IA n'a pas pu être créé tel quel. Il est en cours de réécriture.",
-          "This Bot couldn't be created as written. It's being rewritten.",
+          "Ce collègue IA n'a pas pu être créé tel quel. Celui qui l'a rédigé sait quoi corriger.",
+          "This Bot couldn't be created as written. The one that drafted it knows what to fix.",
         )}
       </p>
     </GalleryFrame>

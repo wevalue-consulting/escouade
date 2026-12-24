@@ -1,7 +1,16 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import { ProposedSkillCard } from "@/components/skills/proposed-skill";
 import { skillCardAnswer } from "@/lib/skills/proposal";
 
@@ -181,4 +190,58 @@ test("a draft the fields refuse answers once with the problems, and never asks t
    */
   for (let index = 0; index < 3; index++) rerender(card);
   expect(answers).toHaveLength(1);
+});
+
+/** A real router over a memory history, so the saved card's `Link` resolves without a mock. */
+function routed(node: ReactNode) {
+  const root = createRootRoute({ component: Outlet });
+  const router = createRouter({
+    routeTree: root.addChildren([
+      createRoute({
+        getParentRoute: () => root,
+        path: "/",
+        component: () => node,
+      }),
+      createRoute({
+        getParentRoute: () => root,
+        path: "/capabilities/skills",
+        component: () => null,
+      }),
+    ]),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  return render(<RouterProvider router={router as never} />);
+}
+
+// Escouade (#1965) : aucune phrase écrite pour le modèle sur une carte terminée.
+test("no finished skill card shows a sentence written for the model", async () => {
+  const answers = {
+    saved: skillCardAnswer.saved("weekly-summary"),
+    declined: skillCardAnswer.declined(),
+    unwritable: skillCardAnswer.unwritable(["slug: too long."]),
+    unknown: "Error: the run was stopped while the person was deciding.",
+  };
+  for (const [kind, result] of Object.entries(answers)) {
+    const view = routed(
+      <ProposedSkillCard
+        args={DRAFT}
+        replaces={{ title: "Weekly summary", ownership: "yours" }}
+        result={result}
+        save={async () => {}}
+      />,
+    );
+    // Le routeur rend après coup : une page encore vide ne montrerait rien, et le test ne tiendrait rien.
+    await waitFor(() => expect(view.container.textContent).not.toBe(""));
+    const shown = view.container.textContent ?? "";
+    const leaked = result
+      .split(/(?<=[.;:]) /)
+      .filter((sentence) => sentence.length > 12 && shown.includes(sentence));
+    expect({ kind, leaked }).toEqual({ kind, leaked: [] });
+    // La compétence trouvée sous cette commande est celle que la carte a enregistrée.
+    expect({ kind, replace: shown.includes("Replace") }).toEqual({
+      kind,
+      replace: false,
+    });
+    cleanup();
+  }
 });
