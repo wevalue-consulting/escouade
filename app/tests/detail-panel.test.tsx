@@ -110,3 +110,24 @@ test("closing narrow details invokes the owner and unmounts detail work", async 
   view.rerender(<DetailPanel {...props} open={false} />);
   await waitFor(() => expect(view.queryByText("Browser preview")).toBeNull());
 });
+
+/** Escouade (#2162) : fermé, son bouton restait un arrêt de tabulation à 360 px hors de l'écran. */
+test("a closed panel is inert, and closing it hands the focus back to what opened it", async () => {
+  const panneau = (open: boolean) => (
+    <DetailPanel detail={<p>Détail</p>} onClose={() => {}} open={open}>
+      <button type="button">Ouvrir</button>
+    </DetailPanel>
+  );
+  const view = render(panneau(false));
+  await resize(view.container, 1400);
+  const close = view.getByLabelText("Close details");
+  expect(close.closest("[inert]")).not.toBeNull();
+
+  view.getByText("Ouvrir").focus();
+  view.rerender(panneau(true));
+  expect(close.closest("[inert]")).toBeNull();
+  close.focus();
+  view.rerender(panneau(false));
+  expect(close.closest("[inert]")).not.toBeNull();
+  expect(document.activeElement).toBe(view.getByText("Ouvrir"));
+});

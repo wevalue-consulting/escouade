@@ -51,7 +51,8 @@ function MessageScrollerViewport({
       data-slot="message-scroller-viewport"
       tabIndex={tabIndex ?? (scrollable.start || scrollable.end ? 0 : -1)}
       className={cn(
-        "size-full min-h-0 min-w-0 scroll-fade-b scrollbar-gutter-stable overflow-y-auto overscroll-contain contain-content",
+        // Escouade (#2162) : ce que la tabulation atteint s'arrête au-dessus du fondu du bas (40 px au plus).
+        "size-full min-h-0 min-w-0 scroll-pb-12 scroll-fade-b scrollbar-gutter-stable overflow-y-auto overscroll-contain contain-content",
         className,
       )}
       {...props}

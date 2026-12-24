@@ -1998,7 +1998,8 @@ export function Composer({
              * A column: the attachment strip across the top, the message box under it, and the
              * controls row at the bottom.
              */
-            "flex flex-col rounded-2xl border border-border bg-card px-3 py-3",
+            // Escouade (#2162) : le bord d'un champ (--input), 3:1, et non un filet.
+            "flex flex-col rounded-2xl border border-input bg-card px-3 py-3",
             className,
           )}
           onSubmit={handleFormSubmit}
@@ -2113,7 +2114,7 @@ export function Composer({
       <LiveDictationNotice dictation={dictation} />
       <form
         aria-busy={isBusy}
-        className="overflow-hidden rounded-2xl border border-border bg-card"
+        className="overflow-hidden rounded-2xl border border-input bg-card"
         data-slot="composer"
         onSubmit={handleFormSubmit}
       >

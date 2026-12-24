@@ -576,7 +576,8 @@ function Dot({ on }: { on: boolean }) {
       aria-hidden
       className={cn(
         "mt-0.5 size-3.5 shrink-0 rounded-full border transition-[border-width,border-color] duration-150",
-        on ? "border-[4.5px] border-primary" : "border-foreground/25",
+        // Escouade (#2162) : le rond vide dit qu'il y a un choix : 3:1, comme tout champ.
+        on ? "border-[4.5px] border-primary" : "border-input",
       )}
     />
   );

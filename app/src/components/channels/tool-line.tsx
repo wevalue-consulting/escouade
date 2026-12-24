@@ -123,9 +123,7 @@ export function ToolLine({
                       : label}
       </span>
       {detail ? (
-        <span className="min-w-0 shrink-[100] truncate opacity-70">
-          {detail}
-        </span>
+        <span className="min-w-0 shrink-[100] truncate">{detail}</span>
       ) : null}
     </span>
   );
