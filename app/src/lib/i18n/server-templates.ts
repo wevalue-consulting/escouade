@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import { PRODUCT } from "@/lib/product-name";
 
 /**
  * Escouade (#2069) : les phrases à trous que le serveur écrit en anglais et qu'une personne lit : le
@@ -142,12 +141,12 @@ const ERREURS: readonly Modele[] = [
   [
     "{app} refused this request (403): {detail}. Either the person cannot do this on this {objet}, or the {a2} instance does not open this action to its external API (EXTERNAL_API).",
     ({ app = "", detail }) =>
-      `${nom(app)} a refusé cette action (403). Soit vous n'en avez pas le droit sur cet élément, soit votre instance ne l'ouvre pas à ${PRODUCT}.${precision(detail)}`,
+      `${nom(app)} a refusé cette action (403). Soit vous n'en avez pas le droit sur cet élément, soit votre instance ne l'ouvre pas aux autres applications.${precision(detail)}`,
   ],
   [
     "{app} refused this request (403). Either the person cannot do this on this {objet}, or the {a2} instance does not open this action to its external API (EXTERNAL_API).",
     ({ app = "" }) =>
-      `${nom(app)} a refusé cette action (403). Soit vous n'en avez pas le droit sur cet élément, soit votre instance ne l'ouvre pas à ${PRODUCT}.`,
+      `${nom(app)} a refusé cette action (403). Soit vous n'en avez pas le droit sur cet élément, soit votre instance ne l'ouvre pas aux autres applications.`,
   ],
   [
     "Docs has no document with this id that the person can open.",
@@ -249,7 +248,53 @@ const ERREURS: readonly Modele[] = [
   ["That tool could not be called.", () => "Cet outil n'a pas pu être appelé."],
   [
     "That tool could not be called: {detail}",
-    ({ detail }) => `Cet outil n'a pas pu être appelé.${precision(detail)}`,
+    ({ detail = "" }) => {
+      const dit = modeleDuServeur(detail);
+      return `Cet outil n'a pas pu être appelé.${dit ? ` ${dit}` : precision(detail)}`;
+    },
+  ],
+  [
+    "Drive could not continue the list. {detail} Do not assume a file is absent.",
+    ({ detail = "" }) =>
+      `Fichiers n'a pas pu donner la suite de la liste. ${modeleDuServeur(detail) ?? detail}`,
+  ],
+  [
+    "The connection to Drive was lost while reading the file.",
+    () => "La connexion à Fichiers a été coupée pendant la lecture du fichier.",
+  ],
+  [
+    "Microsoft 365 answered with something other than a message.",
+    () => "La réponse de Microsoft 365 est illisible.",
+  ],
+  [
+    "The vendor's sign-in service did not answer in time, so this access was not renewed.",
+    () =>
+      "Le service de connexion de l'application n'a pas répondu à temps : votre accès n'a pas été renouvelé.",
+  ],
+  [
+    "The vendor's sign-in service could not be reached, so this access was not renewed.",
+    () =>
+      "Le service de connexion de l'application est injoignable : votre accès n'a pas été renouvelé.",
+  ],
+  [
+    "The vendor's sign-in service is limiting requests right now ({statut}), so this access was not renewed.",
+    ({ statut }) =>
+      `Le service de connexion de l'application limite les demandes pour le moment (${statut}) : votre accès n'a pas été renouvelé.`,
+  ],
+  [
+    "The vendor's sign-in service is unavailable right now ({statut}), so this access was not renewed.",
+    ({ statut }) =>
+      `Le service de connexion de l'application est indisponible pour le moment (${statut}) : votre accès n'a pas été renouvelé.`,
+  ],
+  [
+    "The vendor would not renew this access ({statut}).",
+    ({ statut }) =>
+      `L'application a refusé de renouveler votre accès (${statut}).`,
+  ],
+  [
+    "The vendor would not renew this access ({statut}). ({code})",
+    ({ statut, code }) =>
+      `L'application a refusé de renouveler votre accès (${statut}, ${code}).`,
   ],
 ];
 
@@ -298,8 +343,9 @@ const TACHES: readonly Modele[] = [
   ],
   [
     "This needs you: {raison} Do it yourself, then mark it done on the Bot's page in {produit}.",
-    ({ raison, produit }) =>
-      `Cette action vous revient : ${raison} Faites-la vous-même, puis marquez-la comme faite sur la page du collègue IA dans ${produit}.`,
+    // La raison est en anglais. La carte de l'action la dit déjà en français.
+    ({ produit }) =>
+      `Cette action vous revient. Faites-la vous-même, puis marquez-la comme faite sur la page du collègue IA dans ${produit}.`,
   ],
   [
     "Waiting for the person to sign in to {site} in a private form.",
@@ -315,6 +361,8 @@ const TACHES: readonly Modele[] = [
 
 /** Une phrase ajoutée à la fin d'une autre, pour dire la suite. */
 const SUITES: readonly Modele[] = [
+  ["Cause: {detail}", ({ detail }) => precision(detail).trim()],
+  ["Code: {code}.", ({ code }) => `Code : ${code}.`],
   [
     "The connection itself is unchanged: ask again in a few minutes, or ask an admin if it keeps happening. Reconnecting would not help.",
     () =>
@@ -345,7 +393,7 @@ export const ECHEC_DE_TACHE = "This routine failed: ";
 
 /** Ce que peut contenir un trou. Un nom, un statut ou une adresse tiennent sur une ligne. */
 const FORMES: Record<string, string> = {
-  app: "(Docs|Drive|Microsoft 365)",
+  app: "(Docs|Drive|Microsoft 365|Google Drive|Albert|SearXNG)",
   statut: "(\\d{3}(?:, \\w{1,63})?)",
   secondes: "(\\d+)",
   taille: "(\\d+)",

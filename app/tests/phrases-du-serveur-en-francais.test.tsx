@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+// biome-ignore-all lint/suspicious/noTemplateCurlyInString: des extraits du code du serveur, à trouver tels quels.
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -122,7 +123,7 @@ test("une erreur de Docs, Fichiers ou Microsoft 365 se lit en français, le dét
     ],
     [
       "Docs refused this request (403): Compte suspendu. Either the person cannot do this on this document, or the Docs instance does not open this action to its external API (EXTERNAL_API).",
-      "Docs a refusé cette action (403). Soit vous n'en avez pas le droit sur cet élément, soit votre instance ne l'ouvre pas à Escouade. Précision donnée : Compte suspendu",
+      "Docs a refusé cette action (403). Soit vous n'en avez pas le droit sur cet élément, soit votre instance ne l'ouvre pas aux autres applications. Précision donnée : Compte suspendu",
     ],
     [
       "Docs is limiting requests right now (429). Wait 30 s before trying again; nothing was retried.",
@@ -141,6 +142,23 @@ test("une erreur de Docs, Fichiers ou Microsoft 365 se lit en français, le dét
     expect(repliee(enErreur(anglais))).toContain(`${attendu}\n${francais}`);
     expect(seule(enErreur(anglais))).toContain(francais);
   }
+  // Le service de connexion en panne : la phrase d'Escouade n'est pas un détail de l'application.
+  const panne = seule(
+    `That tool could not be called: The vendor's sign-in service is unavailable right now (503), so this access was not renewed. ${CONNEXION} Code: temporarily_unavailable.`,
+  );
+  expect(panne).toContain(
+    "Cet outil n'a pas pu être appelé. Le service de connexion de l'application est indisponible pour le moment (503) : votre accès n'a pas été renouvelé. Redemandez dans quelques minutes, sans reconnecter votre compte. Prévenez un administrateur si cela se reproduit. Code : temporarily_unavailable.",
+  );
+  expect(panne).not.toMatch(ANGLAIS);
+  expect(
+    repliee(
+      enErreur(
+        `Drive could not continue the list. Drive did not answer in time. ${CONNEXION} Do not assume a file is absent.`,
+      ),
+    ),
+  ).toContain(
+    "Fichiers n'a pas pu donner la suite de la liste. Fichiers n'a pas répondu à temps. Redemandez",
+  );
   expect(seule("That tool could not be called: ETIMEDOUT")).toContain(
     "Cet outil n'a pas pu être appelé. Précision donnée : ETIMEDOUT",
   );
@@ -160,6 +178,17 @@ test("une phrase inconnue, ou reconnue à moitié, reste telle quelle", () => {
       `L'application a signalé une erreur :\n${texte}`,
     );
   }
+});
+
+test("une action à faire soi-même : la raison, en anglais, reste sur sa carte", () => {
+  setLocale("fr");
+  expect(
+    serverWords(
+      "This needs you: Payments is yours to do. Your admin set this. Do it yourself, then mark it done on the Bot's page in Escouade.",
+    ),
+  ).toBe(
+    "Cette action vous revient. Faites-la vous-même, puis marquez-la comme faite sur la page du collègue IA dans Escouade.",
+  );
 });
 
 test("en anglais, rien ne change", () => {
@@ -231,26 +260,107 @@ test("la ligne d'une conversation sans titre se traduit, jamais les mots de la p
   ).toBe("Nora: the channel is gone");
 });
 
-test("chaque phrase anglaise est encore écrite par le serveur", () => {
-  const racine = join(import.meta.dir, "../../server/src");
-  const code = (
-    readdirSync(racine, { recursive: true, encoding: "utf8" }) as string[]
-  )
-    .filter((chemin) => chemin.endsWith(".ts"))
-    .map((chemin) => readFileSync(join(racine, chemin), "utf8"))
+/** Les applications qui écrivent elles-mêmes chaque phrase où leur nom est un trou. */
+const LA_SUITE = ["Docs", "Drive"];
+const APPLICATIONS: Readonly<Record<string, readonly string[]>> = {
+  "{app} did not accept this person's sign-in. If they have never opened {a2}, they must sign in to {a3} once; otherwise they reconnect {a4} on Connections.":
+    LA_SUITE,
+  "{app} is limiting requests right now (429).": LA_SUITE,
+  "{app} is not set up on this deployment, so nothing was sent to it.":
+    LA_SUITE,
+  "This connection does not point at this deployment's {app}, so nothing was sent.":
+    LA_SUITE,
+  "{app} did not answer in time.": [
+    ...LA_SUITE,
+    "Microsoft 365",
+    "Google Drive",
+    "Albert",
+    "SearXNG",
+  ],
+  "{app} did not finish its answer in time.": [...LA_SUITE, "Albert"],
+  "The connection to {app} was lost while reading its answer.": LA_SUITE,
+  "{app} answered with a redirect ({statut}), which was not followed.":
+    LA_SUITE,
+  "{app} answered with something other than JSON.": LA_SUITE,
+  "{app} answered with more than {taille} characters, which this deployment does not read.":
+    [...LA_SUITE, "Microsoft 365"],
+};
+
+/**
+ * Le code des phrases que le serveur assemble morceau par morceau, tel quel : l'essai direct ne les
+ * trouve pas entières.
+ */
+const ASSEMBLEES: readonly string[] = [
+  '`Docs refused this request (403)${detail ? `: ${detail}` : ""}. Either the person cannot do this on this document, or the Docs instance does not open this action to its external API (EXTERNAL_API).`',
+  '`Drive refused this request (403)${detail ? `: ${detail}` : ""}. Either the person cannot do this on this item, or the Drive instance does not open this action to its external API (EXTERNAL_API).`',
+  '`${app} is unavailable right now (${status}), so this read did not go through. ${CONNECTION_UNCHANGED}${detail ? ` ${app} said: ${detail}.` : ""}`',
+  '`Docs refused this request (${status})${detail ? `: ${detail}` : ""}.`',
+  '`Drive refused this request (${status})${detail ? `: ${detail}` : ""}.`',
+  "`Microsoft 365 refused this request (${statut}): ${detail}`",
+  "`Microsoft 365 refused this request (${statut}).`",
+  '`This document is in the Docs trash${jour ? ` (deleted on ${jour})` : ""}: Docs lets nobody read it there, not even its owner. Tell the person: they can restore it from the trash in Docs if they want it read. Do not look for another copy and do not recreate it.`',
+  "`Drive could not be reached${reseauDit(error)}`",
+  "`Microsoft 365 could not be reached${reseauDit(error)}`",
+  "`That tool could not be called${reseauDit(error)}`",
+  '`The vendor\'s sign-in service is ${response.status === 429 ? "limiting requests" : "unavailable"} right now (${response.status}), so this access was not renewed. ${CONNECTION_UNCHANGED}${code ? ` Code: ${code}.` : ""}`',
+  '${cause ? ` Cause: ${cause}` : ""}`',
+  '`The vendor would not renew this access (${response.status}).${code ? ` (${code})` : ""}`',
+];
+const ASSEMBLEE =
+  /refused this request|is unavailable right now|in the Docs trash|could not be reached[.:]|^That tool could not be called|limiting requests right now \(\{statut\}|would not renew this access|^Cause: |^Code: /;
+
+/** Le code du serveur, sans ses commentaires : une phrase citée dans l'un d'eux n'est pas écrite. */
+function codeDuServeur(): string {
+  const racine = join(import.meta.dir, "../..");
+  return ["server/src", "shared", "toolkit/src"]
+    .flatMap((dossier) =>
+      (
+        readdirSync(join(racine, dossier), {
+          recursive: true,
+          encoding: "utf8",
+        }) as string[]
+      )
+        .filter(
+          (chemin) =>
+            chemin.endsWith(".ts") &&
+            !chemin.includes("node_modules") &&
+            !chemin.includes(".test."),
+        )
+        .map((chemin) => readFileSync(join(racine, dossier, chemin), "utf8")),
+    )
     .join("\n")
-    .concat(
-      readFileSync(
-        join(import.meta.dir, "../../toolkit/src/run-turn.ts"),
-        "utf8",
-      ),
-    );
-  const absents = PHRASES_ANGLAISES.flatMap((phrase) =>
-    phrase
-      // Le serveur assemble parfois la phrase : chaque morceau, entre deux ponctuations, doit y être.
-      .split(/\{\w+\}|[.:(),]/)
-      .map((morceau) => morceau.trim())
-      .filter((morceau) => morceau.length > 3 && !code.includes(morceau)),
+    .replace(/^\s*(?:\/\*[\s\S]*?\*\/|\/\/.*)$/gm, "");
+}
+
+test("chaque phrase anglaise est encore écrite par le serveur, entière et telle quelle", () => {
+  const code = codeDuServeur();
+  const echapper = (texte: string) =>
+    texte.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  /** La phrase dans une chaîne du code : rien d'autre ne la touche qu'un guillemet ou un trou. */
+  const ecrite = (phrase: string, app = "") =>
+    new RegExp(
+      `(?<=["'\`]|\\} )${phrase
+        .split(/\{(\w+)\}/)
+        .map((morceau, i) =>
+          i % 2 === 0
+            ? echapper(morceau)
+            : app && /^(?:app|a\d)$/.test(morceau)
+              ? app
+              : "\\$\\{[^`]*?\\}",
+        )
+        .join("")}(?=["'\`]| ?\\$\\{)`,
+    ).test(code);
+  const absentes = PHRASES_ANGLAISES.filter(
+    (phrase) => !ASSEMBLEE.test(phrase),
+  ).flatMap((phrase) =>
+    phrase.includes("{app}")
+      ? (APPLICATIONS[phrase] ?? ["aucune application"]).flatMap((app) =>
+          ecrite(phrase, app) ? [] : [`${app} : ${phrase}`],
+        )
+      : ecrite(phrase)
+        ? []
+        : [phrase],
   );
-  expect(absents).toEqual([]);
+  expect(absentes).toEqual([]);
+  expect(ASSEMBLEES.filter((extrait) => !code.includes(extrait))).toEqual([]);
 });

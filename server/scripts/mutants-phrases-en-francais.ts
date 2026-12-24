@@ -7,6 +7,7 @@
  *   bun server/scripts/mutants-phrases-en-francais.ts       # depuis la racine
  *   bun server/scripts/mutants-phrases-en-francais.ts 1 4   # seulement ces numéros
  */
+// biome-ignore-all lint/suspicious/noTemplateCurlyInString: les textes cherchés dans le code.
 import { jouerLesMutants, type Mutant } from "./support/mutants";
 
 const MODELES = "app/src/lib/i18n/server-templates.ts";
@@ -57,9 +58,7 @@ const MUTANTS: Mutant[] = [
   mutant(
     "le début d'une phrase suffit",
     MODELES,
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte cherché dans le code.
     ": `^${motif}$`),",
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte mis à sa place.
     ": `^${motif}`),",
   ),
   mutant(
@@ -71,7 +70,7 @@ const MUTANTS: Mutant[] = [
   mutant(
     "une autre application passe pour Docs",
     MODELES,
-    '  app: "(Docs|Drive|Microsoft 365)",\n',
+    '  app: "(Docs|Drive|Microsoft 365|Google Drive|Albert|SearXNG)",\n',
     '  app: "(.+)",\n',
   ),
   mutant(
@@ -83,7 +82,6 @@ const MUTANTS: Mutant[] = [
   mutant(
     "le détail de l'application est perdu",
     MODELES,
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte cherché dans le code.
     'detail ? ` Précision donnée : ${detail}` : ""',
     '""',
   ),
@@ -98,6 +96,37 @@ const MUTANTS: Mutant[] = [
     TITRE,
     "ligne && !channel.opening?.trim() ?",
     "ligne ?",
+  ),
+  // Le serveur change une phrase sans sa traduction : l'essai de garde doit le voir.
+  mutant(
+    "garde : une phrase de Fichiers change, celle de Docs reste",
+    "server/src/plugins/lasuite-drive.ts",
+    '? "Drive did not answer in time."',
+    '? "Drive did not answer quickly."',
+  ),
+  mutant(
+    "garde : une phrase de Microsoft 365 s'allonge",
+    "server/src/plugins/microsoft-graph.ts",
+    '? "Microsoft 365 did not answer in time."',
+    '? "Microsoft 365 did not answer in time. Sorry."',
+  ),
+  mutant(
+    "garde : une phrase assemblée change",
+    "server/src/plugins/lasuite-docs.ts",
+    "in the Docs trash${jour",
+    "in the Docs bin${jour",
+  ),
+  mutant(
+    "garde : le refus d'un compte change d'ordre",
+    "server/src/plugins/plugin-store/context.ts",
+    "`${title} isn't set up correctly. Ask an admin to set it up again.`",
+    "`Ask an admin to set it up again. ${title} isn't set up correctly.`",
+  ),
+  mutant(
+    "garde : la raison d'une tâche change de ponctuation",
+    "server/src/routines/runner.ts",
+    '"the routine is paused"',
+    '"the routine is paused."',
   ),
 ];
 

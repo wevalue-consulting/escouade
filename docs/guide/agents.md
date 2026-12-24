@@ -4860,8 +4860,8 @@ Restent en anglais pour l'instant, dans l'interface en français :
 - la ligne d'une tâche qui vous attend (« Waiting for your approval: … », « This needs you: … ») ;
 - dans le registre d'audit, deux raisons que le serveur transmet sous une décision (#196) ;
 - dans une étape dépliée, les mots qu'Escouade écrit autour du contenu de Docs, de Fichiers, de Microsoft 365
-  ou de la messagerie : les titres et la suite d'une liste, « from » ou « (no subject) » sur la ligne d'un
-  courriel (#2069) ;
+  ou de la messagerie, sauf une recherche de courriels dans la messagerie : par exemple les titres et la suite
+  d'une liste (#2069) ;
 - les notifications envoyées hors de l'interface (téléphone, SMS, Slack, Teams) ;
 - dans l'administration : dans **Ce qui se passerait**, les titres, résumés, fondements et réserves
   des contrôles, les choix de ce qui lance l'action et du type d'action, l'indication de ce qu'il
@@ -4876,8 +4876,8 @@ Dans une étape dépliée, la phrase qu'Escouade écrit devant l'erreur d'une ap
 signalé une erreur : ») et au-dessus des courriels trouvés est en français (#2041), aussi dans une
 conversation antérieure. Le refus d'une application, une panne de Docs, de Fichiers ou de Microsoft 365, et
 la raison d'une exécution dans l'historique d'une tâche programmée le sont aussi (#2069). Le détail donné par
-l'application suit tel quel, après « Précision donnée : ». Une phrase qu'Escouade ne reconnaît pas en entier
-reste en anglais. Dans l'interface en anglais, rien ne change.
+l'application suit tel quel, après « Précision donnée : ». Une phrase qu'Escouade ne reconnaît pas en entier,
+par exemple certaines erreurs de Google Drive, reste en anglais. Dans l'interface en anglais, rien ne change.
 
 Le nom des actions d'une application reste celui que l'application leur donne, dans les deux
 langues.

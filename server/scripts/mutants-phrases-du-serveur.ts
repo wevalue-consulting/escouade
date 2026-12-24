@@ -56,8 +56,20 @@ const MUTANTS: Mutant[] = [
     "le reste de la liste est perdu",
     PHRASES,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte cherché dans le code.
-    "(lu.dossier)}${contenu.slice(fin)}`",
+    "(lu.dossier)}${lignes}`",
     "(lu.dossier)}`",
+  ),
+  mutant(
+    "la ligne d'un courriel garde ses mots anglais",
+    PHRASES,
+    '.split("\\n").map(courriel).join("\\n")',
+    "",
+  ),
+  mutant(
+    "un objet qui contient les mots anglais est réécrit",
+    PHRASES,
+    'sujet === "(no subject)" ?',
+    'sujet?.includes("(no subject)") ?',
   ),
   mutant(
     "la phrase est cherchée ailleurs qu'à la première ligne",

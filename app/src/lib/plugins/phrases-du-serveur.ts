@@ -27,6 +27,24 @@ const RECHERCHE: Record<IssueDeRecherche, (dossier: string) => string> = {
     `Recherche partielle dans le dossier « ${dossier} ». Des courriels n'ont pas été vérifiés ou ne sont pas montrés. Précisez les dates ou les autres critères.`,
 };
 
+/**
+ * #2069 : la ligne d'un courriel trouvé. Escouade y écrit « from », « (unknown sender) », « (unreadable address) », « (no date) » et
+ * « (no subject) », à une place fixe. Le nom est entre guillemets et l'adresse entre chevrons : ce que
+ * l'expéditeur a écrit ne peut pas prendre cette place. Une ligne d'une autre forme reste telle quelle.
+ */
+const COURRIEL =
+  /^(- uid \d+ — )(\S+|\(no date\)) — from (\(unknown sender\)|(?:"(?:\\.|[^"\\])*" )?(?:<[^>\s]+>|\(unreadable address\))) — (.*)$/;
+const dit = (qui = "") =>
+  qui === "(unknown sender)"
+    ? "(expéditeur inconnu)"
+    : qui.replace(/\(unreadable address\)$/, "(adresse illisible)");
+function courriel(ligne: string): string {
+  const lu = COURRIEL.exec(ligne);
+  if (!lu) return ligne;
+  const [, debut, date, qui, sujet] = lu;
+  return `${debut}${date === "(no date)" ? "(sans date)" : date} — de ${dit(qui)} — ${sujet === "(no subject)" ? "(sans objet)" : sujet}`;
+}
+
 /** En français, le même résultat, ses phrases traduites ; undefined quand il n'y en a pas. */
 export function phrasesDuServeurPourPersonne(
   name: string,
@@ -51,7 +69,7 @@ export function phrasesDuServeurPourPersonne(
   const contenu = answer.slice(debut[0].length);
   const fin = contenu.indexOf("\n");
   const lu = lireEnteteDeRecherche(contenu.slice(0, fin));
-  return lu
-    ? `${debut[0]}${RECHERCHE[lu.issue](lu.dossier)}${contenu.slice(fin)}`
-    : undefined;
+  if (!lu) return;
+  const lignes = contenu.slice(fin).split("\n").map(courriel).join("\n");
+  return `${debut[0]}${RECHERCHE[lu.issue](lu.dossier)}${lignes}`;
 }

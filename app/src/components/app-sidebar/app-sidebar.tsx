@@ -141,9 +141,14 @@ export function matchingChannels(
     return channels;
   }
   return channels.filter((channel) =>
-    [channel.name, channel.summary, channel.opening, channel.lastMessage].some(
-      (field) => field?.toLowerCase().includes(needle),
-    ),
+    [
+      channel.name,
+      channel.summary,
+      channel.opening,
+      channel.lastMessage,
+      // Escouade (#2069) : la ligne telle qu'elle s'affiche, traduite.
+      untitledLine(channel),
+    ].some((field) => field?.toLowerCase().includes(needle)),
   );
 }
 
