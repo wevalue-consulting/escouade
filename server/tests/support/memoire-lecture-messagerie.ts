@@ -15,16 +15,28 @@
  *
  * Lancé (`import.meta.main`) avec une lecture en argument ({@link LECTURES}), il fait une analyse de
  * mise en route (le témoin qui ne garde rien), puis UNE analyse de cette lecture, qu'il mesure, et
- * écrit sur sa sortie une ligne JSON : ce qu'elle tient hors du tas, en octets. Une seule mesure par
+ * écrit sur sa sortie une ligne JSON : ce qu'elle tient, hors du tas et dans le tas JavaScript
+ * ({@link Tenu}), en octets. Une seule mesure par
  * processus : dans un même processus, ce qu'une analyse tenait n'était pas toujours lâché quand la
  * suivante prenait son point de départ (la pièce gardée de 1 Mo, les 20 Mo du témoin qui garde tout,
  * retrouvés ou non d'un essai à l'autre), et l'écart passait à la mesure suivante.
+ *
+ * Escouade (#1009) : trois choses que ces mesures ne voyaient pas.
+ * - {@link OUTILS} : les mêmes lectures par le vrai `callTool`, donc par `messageDe`. Un message
+ *   rassemblé AVANT `lireSource` échappait à une mesure qui appelle `lireSource`.
+ * - Le tas JavaScript (`heapUsed`), à côté de la mémoire hors du tas : une donnée gardée en tableau de
+ *   nombres ne vit que là.
+ * - {@link RESTES} : ce qui reste une fois plusieurs lectures finies. Un cache du module, qui
+ *   garde la pièce lue d'une lecture à l'autre, ne se voit pas pendant une seule analyse.
  */
 
 import { pipeline, Readable } from "node:stream";
+import { ImapFlow } from "imapflow";
 import { MailParser } from "mailparser";
 import MailComposer from "nodemailer/lib/mail-composer";
-import { lireSource } from "../../src/plugins/messagerie";
+import { credentialPlace, encryptSecret } from "../../src/credentials";
+import { callTool, lireSource } from "../../src/plugins/messagerie";
+import { installerCoffreMessagerie } from "../../src/plugins/messagerie-coffre";
 
 /**
  * La taille de `fin.bin`, la dernière pièce de chaque message de ces mesures. mailparser passe la
@@ -132,16 +144,118 @@ export function analyseTemoin(
 
 /** La taille de chaque grosse pièce du message mesuré dans le processus à part. */
 export const TAILLE_MESUREE = 1_000_000;
-/** Le nombre de grosses pièces du message mesuré dans le processus à part. */
-export const PIECES_MESUREES = 10;
+/**
+ * Le nombre de grosses pièces du message mesuré dans le processus à part. Six (#1009) : encodé en
+ * base64, le message passe sous la limite de 10 Mo, au-delà de laquelle les outils ne le lisent pas.
+ */
+export const PIECES_MESUREES = 6;
 /** Les lectures que le processus à part sait mesurer, chacune par son nom en argument. */
 export const LECTURES = [
   "témoin",
   "témoin qui garde tout",
   "liste",
   "pièce lue",
+  "read_mail",
+  "read_attachment",
 ] as const;
 export type Lecture = (typeof LECTURES)[number];
+
+/** Les lectures qui passent par l'outil que le collègue IA appelle (#1009), et ses arguments. */
+const OUTILS: Partial<Record<Lecture, Record<string, unknown>>> = {
+  read_mail: { uid: 1 },
+  read_attachment: { uid: 1, attachment: 1 },
+};
+
+/**
+ * Ce qui reste après plusieurs lectures finies, par son nom en argument (#1009) : celles de
+ * `read_attachment`, et autant d'analyses témoins, qui ne gardent rien. Le code que bun compile à mesure
+ * compte aussi, et il en reste autant des deux côtés : seul l'écart dit ce que le code garde.
+ */
+export const RESTES = ["reste du témoin", "reste de read_attachment"] as const;
+export type Reste = (typeof RESTES)[number];
+
+/** Ce qu'une lecture tient, en octets : hors du tas (`external`) et dans le tas JavaScript. */
+export type Tenu = { horsDuTas: number; dansLeTas: number };
+
+/**
+ * La mémoire du processus une fois le ramasse-miettes passé. Ce qui vient d'être lâché n'est pas
+ * toujours rendu au premier passage, surtout quand la machine est chargée (#1009 : une mesure sur
+ * trente dépassait sa borne d'une pièce) : elle est lue plusieurs fois, et le moins est retenu. Ce que
+ * le code garde, aucun passage ne le rend.
+ */
+async function memoire(): Promise<Tenu> {
+  const vus: Tenu[] = [];
+  for (let passage = 0; passage < 10; passage++) {
+    await Bun.sleep(10);
+    Bun.gc(true);
+    const { external, heapUsed } = process.memoryUsage();
+    vus.push({ horsDuTas: external, dansLeTas: heapUsed });
+  }
+  return {
+    horsDuTas: Math.min(...vus.map((vu) => vu.horsDuTas)),
+    dansLeTas: Math.min(...vus.map((vu) => vu.dansLeTas)),
+  };
+}
+const ecart = (apres: Tenu, avant: Tenu): Tenu => ({
+  horsDuTas: apres.horsDuTas - avant.horsDuTas,
+  dansLeTas: apres.dansLeTas - avant.dansLeTas,
+});
+
+const PERSONNE = "lectures-memoire";
+
+/**
+ * La boîte de cette personne, servie par un client IMAP dont seules les réponses sont fausses : pas de
+ * serveur ici, il tiendrait lui-même le message. `callTool`, sa file, `messageDe` et `lireSource` sont
+ * les vrais.
+ */
+async function boiteFactice(message: () => Buffer): Promise<void> {
+  const cle = Buffer.alloc(32).toString("base64");
+  const scelle = await encryptSecret(
+    cle,
+    JSON.stringify({
+      adresse: "lectures@ministere.test",
+      identifiant: "lectures",
+      motDePasse: "x",
+    }),
+    credentialPlace("boite"),
+  );
+  installerCoffreMessagerie({
+    encryptionKey: cle,
+    store: {
+      findLiveByKey: async () => ({ id: "boite" }) as never,
+      readSecret: async () => ({ encryptedValue: scelle, revokedAt: null }),
+    },
+  });
+  Object.assign(ImapFlow.prototype, {
+    connect: async () => undefined,
+    logout: async () => undefined,
+    close: () => undefined,
+    mailboxOpen: async () => undefined,
+    fetchOne: async () => ({ uid: 1, size: message().length }),
+    download: async () => ({ content: enFlux(message()) }),
+  });
+}
+
+/** Un appel de l'outil, comme le serveur le fait. Un outil qui n'a rien lu fait échouer la mesure. */
+async function parLOutil(
+  nom: string,
+  args: Record<string, unknown>,
+): Promise<string> {
+  const { text } = await callTool(
+    { url: "builtin://messagerie", actorId: PERSONNE },
+    nom,
+    args,
+    {
+      MESSAGERIE_IMAP_URL: "imap://127.0.0.1:1143",
+      MESSAGERIE_SMTP_URL: "smtp://127.0.0.1:1025",
+      MESSAGERIE_DOMAINES: "ministere.test",
+      MCP_ALLOWED_HOSTS: "127.0.0.1",
+    },
+  );
+  if (!/(archive-\d+|fin)\.bin/.test(text))
+    throw new Error(`${nom} n'a pas lu le message : ${text.slice(0, 300)}`);
+  return text;
+}
 
 /** La source donnée en flux, par blocs de 64 Kio : des vues du message, qui n'allouent rien. */
 function enFlux(brut: Buffer): Readable {
@@ -152,19 +266,41 @@ function enFlux(brut: Buffer): Readable {
 }
 
 /**
- * La mesure, dans ce processus seulement : ce que l'analyse du message par `lecture` tient hors du
- * tas à la fin de sa dernière grosse pièce, le ramasse-miettes forcé, au-delà de ce qu'il y avait
- * avant elle. L'analyse est alors encore en cours (`fin.bin` suit) : mailparser garde chaque pièce
- * passée, et ce que le code y a attaché. Une analyse qui ne rend pas toutes ses pièces rend NaN.
+ * Escouade (#1009) : ce qui reste une fois lues, l'une après l'autre par l'outil, chacune des
+ * {@link PIECES_MESUREES} pièces, et chaque lecture finie ; ou autant d'analyses témoins.
  */
-async function mesurer(lecture: Lecture): Promise<number> {
+async function mesurerLeReste(reste: Reste): Promise<Tenu> {
   const brut = await messageAPiecesDe(TAILLE_MESUREE, PIECES_MESUREES);
+  await boiteFactice(() => brut);
+  const lire = async (attachment: number) => {
+    if (reste === "reste du témoin") await analyseTemoin(enFlux(brut), false);
+    else await parLOutil("read_attachment", { uid: 1, attachment });
+  };
+  // La mise en route : ce que le module et mailparser ne construisent qu'une fois. `fin.bin`, la plus
+  // petite pièce.
+  await lire(PIECES_MESUREES + 1);
+  const avant = await memoire();
+  for (let piece = 1; piece <= PIECES_MESUREES; piece++) await lire(piece);
+  return ecart(await memoire(), avant);
+}
+
+/**
+ * La mesure, dans ce processus seulement : ce que l'analyse du message par `lecture` tient, hors du tas
+ * et dedans, à la fin de sa dernière grosse pièce, le ramasse-miettes forcé, au-delà de ce qu'il y avait
+ * avant elle. L'analyse est alors encore en cours (`fin.bin` suit) : mailparser garde chaque pièce
+ * passée, et ce que le code y a attaché. Une analyse qui ne rend pas toutes ses pièces rend `null`.
+ */
+async function mesurer(lecture: Lecture): Promise<Tenu | null> {
+  const brut = await messageAPiecesDe(TAILLE_MESUREE, PIECES_MESUREES);
+  const petit = await messageAPiecesDe(1_000);
+  let servi = petit;
+  await boiteFactice(() => servi);
   const prototype = MailParser.prototype as {
     read: (...a: unknown[]) => unknown;
   };
   const lireReel = prototype.read;
   let finies = 0;
-  let aLaFin = Number.NaN;
+  let aLaFin: Tenu | null = null;
   // Remplacé à la main : ce processus ne fait que ces analyses, et un espion garderait ce qu'il voit.
   prototype.read = function (this: object, ...args: unknown[]) {
     const donnee = lireReel.apply(this, args) as {
@@ -175,43 +311,54 @@ async function mesurer(lecture: Lecture): Promise<number> {
     if (donnee && liberer)
       donnee.release = () => {
         finies += 1;
-        if (finies === PIECES_MESUREES) {
-          Bun.gc(true);
-          aLaFin = process.memoryUsage().external;
+        if (finies !== PIECES_MESUREES) {
+          liberer();
+          return;
         }
-        liberer();
+        // L'analyse attend qu'on lui rende la pièce : rien n'avance pendant la mesure.
+        void memoire().then((lue) => {
+          aLaFin = lue;
+          liberer();
+        });
       };
     return donnee;
   };
   const une = async (lue: Lecture) => {
     finies = 0;
-    aLaFin = Number.NaN;
+    aLaFin = null;
     // Un tour de la boucle d'événements avant le point de départ : l'analyse d'avant n'est lâchée
     // qu'après sa promesse (la fin du `pipeline`).
-    await Bun.sleep(10);
-    Bun.gc(true);
-    const avant = process.memoryUsage().external;
-    const source = enFlux(brut);
-    if (lue === "témoin" || lue === "témoin qui garde tout")
-      await analyseTemoin(source, lue === "témoin qui garde tout");
-    else await lireSource(source, lue === "pièce lue" ? 1 : undefined);
-    return finies === PIECES_MESUREES + 1 ? aLaFin - avant : Number.NaN;
+    const avant = await memoire();
+    const outil = OUTILS[lue];
+    if (outil) await parLOutil(lue, outil);
+    else if (lue === "témoin" || lue === "témoin qui garde tout")
+      await analyseTemoin(enFlux(brut), lue === "témoin qui garde tout");
+    else await lireSource(enFlux(brut), lue === "pièce lue" ? 1 : undefined);
+    return finies === PIECES_MESUREES + 1 && aLaFin
+      ? ecart(aLaFin, avant)
+      : null;
   };
   // La mise en route ne garde rien : elle ne laisse rien à lâcher pendant la mesure.
   await une("témoin");
+  // Un outil construit aussi sa file, son client et son coffre : sur un petit message (#1009).
+  if (OUTILS[lecture]) await parLOutil(lecture, OUTILS[lecture]);
+  servi = brut;
   return une(lecture);
 }
 
 if (import.meta.main) {
-  const lecture = process.argv[2] as Lecture;
-  if (!LECTURES.includes(lecture)) {
+  const lecture = process.argv[2] as Lecture | Reste;
+  const estUnReste = (nom: string): nom is Reste =>
+    (RESTES as readonly string[]).includes(nom);
+  if (!estUnReste(lecture) && !LECTURES.includes(lecture)) {
     console.error(`lecture inconnue : ${process.argv[2]}`);
     process.exit(2);
   }
-  const mesure = await mesurer(lecture);
-  // Une mesure qui n'en est pas une (NaN, que JSON écrirait `null`) fait échouer le processus, pas
-  // passer une borne.
-  if (!Number.isFinite(mesure)) {
+  const mesure = estUnReste(lecture)
+    ? await mesurerLeReste(lecture)
+    : await mesurer(lecture);
+  // Une mesure qui n'en est pas une fait échouer le processus, pas passer une borne.
+  if (!mesure) {
     console.error(
       `« ${lecture} » : l'analyse n'a pas rendu ses ${PIECES_MESUREES + 1} pièces, rien n'est mesuré`,
     );
