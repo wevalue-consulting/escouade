@@ -31,6 +31,7 @@ import {
   LIMITES_LECTURES,
 } from "../src/plugins/messagerie-lectures";
 import { PluginRefusedError } from "../src/plugins/plugin-store/model";
+import { appelArrete } from "../src/plugins/arret-des-appels";
 import type { PluginStore } from "../src/plugins/store";
 import { grantedTools } from "../src/plugins/tools";
 import { transientAnswer } from "../src/plugins/transient";
@@ -464,10 +465,78 @@ describe("Stop, du tour au magasin (#317)", () => {
         { signal: AbortSignal.abort(raison) },
       );
     expect(await arrete()).toContain("Tour arrêté avant l'appel");
-    expect(await arrete(UNE_ETAPE_ATTEND_LA_PERSONNE)).toContain(
-      APPEL_COUPE_PAR_UNE_ATTENTE,
+    expect(await arrete(UNE_ETAPE_ATTEND_LA_PERSONNE)).toBe(
+      `Refused. ${APPEL_COUPE_PAR_UNE_ATTENTE}`,
     );
     expect(recus).toHaveLength(1);
+  });
+});
+
+describe("ce que rend un appel coupé par la carte d'un autre (#1995)", () => {
+  /** La forme que la conversation dessine « Bloqué » et traduit (`interface-en-francais.test.tsx`). */
+  const MARQUEE = `Refused. ${APPEL_COUPE_PAR_UNE_ATTENTE}`;
+  const outilDe = async (callTool: () => Promise<unknown>) => {
+    const [accorde] = await grantedTools({
+      store: {
+        callTool,
+        listForAgent: async () => ({
+          tools: [
+            {
+              toolName: "mcp__lasuite-drive__upload_file",
+              ref: "lasuite-drive/upload_file",
+              description: "Upload one file.",
+              inputSchema: { type: "object" },
+            },
+          ],
+        }),
+      } as unknown as PluginStore,
+      botId: "bot-1995",
+      actorId: "personne-1995",
+    });
+    if (!accorde) throw new Error("outil absent");
+    return accorde;
+  };
+
+  test("une lecture coupée, et un dépôt coupé avant sa carte : la même réponse, marquée", async () => {
+    const carte = new AbortController();
+    const lecture = await outilDe(async () => {
+      carte.abort(UNE_ETAPE_ATTEND_LA_PERSONNE);
+      return appelArrete("Fichiers", carte.signal);
+    });
+    expect(await lecture.execute({}, { signal: carte.signal })).toBe(MARQUEE);
+    // Sans tour coupé, la même phrase vient de l'application : elle reste dans son enveloppe.
+    const application = await outilDe(async () => ({
+      text: APPEL_COUPE_PAR_UNE_ATTENTE,
+      isError: true,
+    }));
+    expect(await application.execute({})).toStartWith("The vendor reported");
+    const depot = await outilDe(async () => {
+      throw new PluginRefusedError(APPEL_COUPE_PAR_UNE_ATTENTE, null);
+    });
+    expect(await depot.execute({})).toBe(MARQUEE);
+  });
+
+  test("vingt dépôts, une carte : tous les appels coupés dans la file ont la même réponse", async () => {
+    const carte = new AbortController();
+    const premiers = Promise.withResolvers<void>();
+    let partis = 0;
+    const depot = await outilDe(async () => {
+      partis++;
+      premiers.resolve();
+      await new Promise((fini) =>
+        carte.signal.addEventListener("abort", fini, { once: true }),
+      );
+      throw new PluginRefusedError(APPEL_COUPE_PAR_UNE_ATTENTE, null);
+    });
+    const appels = Array.from({ length: 19 }, (_, rang) =>
+      depot.execute({ filename: `${rang}.md` }, { signal: carte.signal }),
+    );
+    await premiers.promise;
+    await Bun.sleep(20);
+    carte.abort(UNE_ETAPE_ATTEND_LA_PERSONNE);
+    expect(await Promise.all(appels)).toEqual(Array(19).fill(MARQUEE));
+    // Une partie n'a jamais quitté la file : c'est elle que ce test tient.
+    expect(partis).toBeLessThan(19);
   });
 });
 

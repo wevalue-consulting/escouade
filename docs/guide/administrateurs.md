@@ -5838,9 +5838,11 @@ ne lit ces réponses dans la conversation, puisque le tour est arrêté : c'est 
 vérifie ce qu'a fait un collègue IA arrêté pendant une écriture.
 
 Un appel peut aussi être coupé sans que personne n'arrête rien : une autre étape demandée en même
-temps attend la personne, par exemple une carte de validation. Le motif le dit alors, au registre
-comme dans la conversation : « une autre étape du même tour attend la personne […] Personne n'a
-arrêté le tour » (#1995). Rien n'a été écrit, et l'appel peut être redemandé.
+temps attend la personne, par exemple une carte de validation (#1995). Rien n'a été écrit, et
+l'action peut être redemandée. La conversation le dit sur l'étape, marquée **Bloqué**. Le registre
+dépend du moment où l'appel a été coupé : une lecture en cours y est inscrite en échec, avec « une
+autre étape du même tour attend la personne » ; une création ou un dépôt coupé avant sa carte y est
+inscrit comme refusé avant la carte, sans ce motif ; un appel encore dans la file n'y a aucune ligne.
 
 **Une écriture partie a pu avoir lieu même si la conversation dit « Non terminé ».** L'étape
 arrêtée dit « Non terminé » à l'écran. Au message suivant, le collègue IA lit, à la place de la

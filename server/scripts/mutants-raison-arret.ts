@@ -74,6 +74,30 @@ const MUTANTS: Mutant[] = [
     to: "        text: coupeParUneAttente(undefined)\n",
     suites: [OUTILS],
   },
+  {
+    name: "une lecture coupée se lit de nouveau comme une panne du fournisseur",
+    group,
+    file: "server/src/plugins/tools.ts",
+    from: "              result.text === APPEL_COUPE_PAR_UNE_ATTENTE &&\n",
+    to: "              result.text === undefined &&\n",
+    suites: [OUTILS],
+  },
+  {
+    name: "une application qui écrit cette phrase sort de son enveloppe",
+    group,
+    file: "server/src/plugins/tools.ts",
+    from: "              result.text === APPEL_COUPE_PAR_UNE_ATTENTE &&\n              coupeParUneAttente(execution?.signal)\n",
+    to: "              result.text === APPEL_COUPE_PAR_UNE_ATTENTE\n",
+    suites: [OUTILS],
+  },
+  {
+    name: "un appel coupé perd la marque qui le fait traduire à l'écran",
+    group,
+    file: "server/src/plugins/tools.ts",
+    from: "const COUPE_PAR_UNE_ATTENTE = `",
+    to: "const COUPE_PAR_UNE_ATTENTE = APPEL_COUPE_PAR_UNE_ATTENTE || `",
+    suites: [OUTILS],
+  },
 ];
 
 await jouerLesMutants(MUTANTS, { needsDatabase: new Set() });

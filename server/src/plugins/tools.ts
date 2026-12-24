@@ -688,7 +688,7 @@ export async function grantedTools(
       // Escouade (#1995) : lu quand l'appel s'arrête, seul moment où la raison est connue.
       const arrete = () => ({
         text: coupeParUneAttente(execution?.signal)
-          ? APPEL_COUPE_PAR_UNE_ATTENTE
+          ? COUPE_PAR_UNE_ATTENTE
           : "Tour arrêté avant l'appel à l'application.",
       });
       // Même une lecture déjà obtenue reste soumise au choix du compte et au
@@ -763,7 +763,14 @@ export async function grantedTools(
           if (empreinte) refus.delete(empreinte);
           // Le périmètre d'une source peut changer pendant ce même tour.
           return {
-            text: vendorAnswer(result),
+            // Escouade (#1995) : une lecture coupée n'est pas une panne du fournisseur. Le signal le
+            // dit aussi : une application qui écrirait cette phrase reste dans son enveloppe.
+            text:
+              result.isError &&
+              result.text === APPEL_COUPE_PAR_UNE_ATTENTE &&
+              coupeParUneAttente(execution?.signal)
+                ? COUPE_PAR_UNE_ATTENTE
+                : vendorAnswer(result),
             ...(canReuse && !result.isError && !result.recheckSourceService
               ? { canReuse }
               : {}),
@@ -795,6 +802,14 @@ export async function grantedTools(
     },
   }));
 }
+
+/**
+ * Escouade (#1995) : un appel coupé parce qu'une autre étape attend la personne, avec la marque d'un
+ * refus : la conversation le dessine « Bloqué », et dit la phrase dans les mots de la personne
+ * (`outcomeForPerson`). Le même texte, que l'appel ait été coupé dans la file, avant sa carte ou
+ * pendant une lecture.
+ */
+const COUPE_PAR_UNE_ATTENTE = `${REFUSAL_MARKER} ${APPEL_COUPE_PAR_UNE_ATTENTE}`;
 
 /**
  * What a Bot is told about a call that did not come back with an answer: a refusal, or a failure.

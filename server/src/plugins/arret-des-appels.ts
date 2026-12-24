@@ -19,8 +19,9 @@
  *   écriture en plusieurs requêtes (un dépôt dans Fichiers) va au bout de toutes, une fois la
  *   première partie. Un Stop ne laisse donc jamais une écriture à moitié faite.
  *
- * Personne ne lit la réponse d'un appel arrêté dans la conversation, puisque le tour est arrêté ;
- * le registre la garde, comme pour la messagerie.
+ * Après un Stop, personne ne lit cette réponse dans la conversation, puisque le tour est arrêté ; le
+ * registre la garde, comme pour la messagerie. Coupée par une autre étape qui attend la personne
+ * (#1995), elle entre dans la conversation : la personne et le collègue IA la lisent.
  */
 import { APPEL_COUPE_PAR_UNE_ATTENTE } from "@openbot/shared/approval-outcomes";
 import { coupeParUneAttente } from "@openbot/toolkit/run-stop";
@@ -72,8 +73,8 @@ export function appelArrete(
 }
 
 /**
- * Un appel annulé (Stop) : avant d'avoir sa place, ou pendant une lecture, arrêtée (#317). Personne
- * ne lit cette réponse dans la conversation, le tour est arrêté ; le registre la garde.
+ * Un appel annulé : avant d'avoir sa place, ou pendant une lecture, arrêtée (#317). Après un Stop,
+ * personne ne lit cette réponse dans la conversation ; le registre la garde.
  */
 export function messagerieAnnulee(
   arret: AbortSignal | undefined,
