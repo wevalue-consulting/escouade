@@ -138,11 +138,13 @@ describe("sansMiseEnForme", () => {
       `${"+ ".repeat(9_900)}***a***`,
       `${"- ".repeat(4_000)}**# a**`,
       "1. ".repeat(6_600),
+      `a${"|".repeat(20)}\n${"-|".repeat(20)}\n${"a\n".repeat(9_800)}`,
+      `${"[".repeat(990)}a${"](b)".repeat(990)}`,
       `${"\\- ".repeat(6_600)}**b**`,
     ]) {
       const debut = performance.now();
       expect(sansMiseEnForme(texte).length).toBeLessThanOrEqual(texte.length);
-      expect(performance.now() - debut).toBeLessThan(3_000);
+      expect(performance.now() - debut).toBeLessThan(1_500);
     }
   });
 
@@ -166,6 +168,17 @@ describe("sansMiseEnForme", () => {
     expect(
       sansMiseEnForme("- | a | b |\n  |---|---|\n  | 1 | 2 |\n  | 3 | 4 |"),
     ).toBe("- - a : 1 ; b : 2\n  - a : 3 ; b : 4");
+  });
+
+  test("des titres sans barre, ou plus nombreux que les cellules, ne font rien perdre", () => {
+    expect(
+      sansMiseEnForme(
+        "Décisions\n|---|\nLe budget est adopté.\n\nCordialement",
+      ),
+    ).toBe("Décisions\nLe budget est adopté.\n\nCordialement");
+    expect(sansMiseEnForme("| a | b |\n|---|---|\n| 1 |")).toBe(
+      "- a : 1 ; b : –",
+    );
   });
 
   test("un trait de tirets n'empêche pas de retirer les signes", () => {

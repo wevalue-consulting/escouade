@@ -109,7 +109,9 @@ export function notesEnTexteBrut<Reste extends unknown[], Rendu>(
 }
 
 const MAX_ANALYSE = 20_000;
-const MAX_SIGNES = 2_000;
+const MAX_SIGNES = 1_500;
+/** Un tableau se lit en un temps qui croît plus vite que ses lignes. */
+const MAX_LIGNES = 1_000;
 const MAX_TOURS = 5;
 /** Une ligne qui ouvre dix listes ou citations l'une dans l'autre : l'analyse coûterait des secondes. */
 const IMBRIQUE = /^[ \t]*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+|>[ \t]*){10}/m;
@@ -118,6 +120,7 @@ const IMBRIQUE = /^[ \t]*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+|>[ \t]*){10}/m;
 const horsBornes = (texte: string) =>
   texte.length > MAX_ANALYSE ||
   (texte.match(/[*_`[\]|<>~]/g)?.length ?? 0) > MAX_SIGNES ||
+  (texte.match(/\r\n|\r|\n/g)?.length ?? 0) > MAX_LIGNES ||
   IMBRIQUE.test(texte);
 
 /** `texte.slice(debut, fin)` remplacé par `par`. */
@@ -253,10 +256,13 @@ function tableauEnLignes(
       return texte.slice(...place).trim();
     return ligne.children.map((cellule) => celluleEnTexte(cellule, texte));
   });
-  if (typeof entetes === "string") return entetes;
   // Dans une puce, les lignes suivantes gardent son retrait.
   const saut = `\n${" ".repeat((tableau.position?.start.column ?? 1) - 1)}`;
-  if (!titresRepetes || lignes.every((ligne) => typeof ligne === "string"))
+  if (
+    !titresRepetes ||
+    typeof entetes === "string" ||
+    lignes.every((ligne) => typeof ligne === "string")
+  )
     return [entetes, ...lignes]
       .map((ligne) => (typeof ligne === "string" ? ligne : ligne.join(" ; ")))
       .join(saut);
@@ -267,7 +273,10 @@ function tableauEnLignes(
     .map((ligne) =>
       typeof ligne === "string"
         ? ligne
-        : `- ${ligne
+        : `- ${Array.from(
+            { length: Math.max(ligne.length, entetes.length) },
+            (_, rang) => ligne[rang] ?? "–",
+          )
             .map((valeur, rang) =>
               entetes[rang] ? `${entetes[rang]} : ${valeur}` : valeur,
             )
@@ -288,6 +297,7 @@ function celluleEnTexte(
   if (!place) return "–";
   return (
     appliquer(texte, ...place, coupes)
+      .trim()
       // Les barres qui bordent la cellule, puis celles que son texte échappe.
       .replace(/^\|/, "")
       .replace(/(?<!\\)\|$/, "")
