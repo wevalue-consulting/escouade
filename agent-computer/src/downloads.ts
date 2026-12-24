@@ -123,7 +123,9 @@ export function createDownloads(
       entry.bytes = size;
       entry.state = "ready";
       const ready = entries.filter((each) => each.state === "ready");
-      for (const oldest of ready.slice(0, ready.length - limits.maxHeld)) {
+      // Jamais une fin négative : `slice` compterait depuis la fin, et effacerait bien avant la limite.
+      const excess = Math.max(0, ready.length - limits.maxHeld);
+      for (const oldest of ready.slice(0, excess)) {
         entries.splice(entries.indexOf(oldest), 1);
         drop(oldest);
       }

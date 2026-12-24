@@ -476,6 +476,15 @@ export const REGISTER: MutationEntry[] = [
     why: "#1969 : un fichier téléchargé plus gros que la limite du dossier serait gardé et proposé.",
   },
   {
+    id: "download-dropped-before-limit",
+    kind: "query-scope",
+    path: "agent-computer/src/downloads.ts",
+    find: "Math.max(0, ready.length - limits.maxHeld)",
+    replace: "ready.length - limits.maxHeld",
+    tests: ["agent-computer/tests/downloads.test.ts"],
+    why: "#1969 : dès trois fichiers en attente, une fin de tranche négative effacerait les plus anciens avant la limite de cinq.",
+  },
+  {
     id: "download-too-slow-kept",
     kind: "call-made",
     path: "agent-computer/src/downloads.ts",
