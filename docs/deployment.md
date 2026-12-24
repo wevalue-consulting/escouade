@@ -16,16 +16,39 @@ tard.
 > installait Intelligence, est retiré du dépôt (#105). Voir le
 > [plan de retrait](souverainete/plan-retrait-intelligence.md).
 
+## Démarrer une instance
+
+1. **Construire l'image** : `docker build -t escouade .`
+2. **Écrire `.env`**, comme le dit le [README](../README.md#démarrer-en-local-essai) : `.env.example`, puis
+   le profil souverain et vos valeurs. Sans fournisseur d'identité, ne pas reporter la section
+   « Identité : ProConnect ». Trois lignes changent pour l'image :
+   - `DATABASE_URL` : l'adresse de votre base, vue du conteneur. `localhost` y désigne le conteneur
+     lui-même. Sans effet avec la base intégrée.
+   - `TRUSTED_ORIGINS` : l'adresse où les personnes ouvrent Escouade, `http://localhost:3001` pour un
+     essai. L'image sert l'application et l'API sur ce seul port. `http://localhost:3010`, dans
+     `.env.example`, est l'adresse de l'application lancée par `scripts/start.sh` : gardée ici, elle fait
+     revenir une personne déconnectée, ou refusée à la connexion, sur une page qui n'existe pas.
+   - Avec un fournisseur d'identité, `OPENBOT_SERVICES` et la décision sur l'ordinateur (voir
+     [Configuration requise](#configuration-requise)).
+3. **Démarrer**, avec la base intégrée ou la vôtre :
+
 ```sh
-docker build -t escouade .
-
-# Avec une base existante.
-docker run -p 3001:3001 --env-file .env escouade
-
-# Ou avec la base dans le conteneur.
+# Avec la base dans le conteneur. Les migrations s'appliquent au démarrage.
 docker run -p 3001:3001 --env-file .env \
   -e EMBEDDED_POSTGRES=on -v escouade-data:/var/lib/postgresql escouade
+
+# Ou avec une base existante : les migrations d'abord, à chaque nouvelle version aussi.
+docker run --rm --env-file .env --entrypoint sh escouade \
+  -c "cd /app/server && bun scripts/migrate.ts"
+docker run -p 3001:3001 --env-file .env escouade
 ```
+
+4. **Ouvrir** `http://localhost:3001`, passer les trois écrans de bienvenue, choisir un collègue IA et lui
+   écrire. S'il ne répond pas, chercher `model-unavailable` dans le journal du conteneur : la ligne dit
+   quoi changer (#2091).
+
+Sur une base existante sans les migrations, le serveur s'arrête en écrivant « Contrôle Grist impossible »,
+même sans Grist (#2090) : lancer les migrations, puis redémarrer.
 
 **Accords Grist en cours.** Avant la première mise à jour ou une bascule entre
 `OPENBOT_SERVICES=instance` et des services nommés, suivez la
@@ -190,8 +213,10 @@ remise à zéro d'un collègue IA, qui supprime toutes ses conversations à la s
 |---|---|
 | `DATABASE_URL` | PostgreSQL où ce rôle peut créer l'extension `vector`. Inutile avec `EMBEDDED_POSTGRES=on`. |
 | Fournisseur d'identité | `PROCONNECT_CLIENT_ID`, `PROCONNECT_CLIENT_SECRET`, `PROCONNECT_DOMAIN`, avec `BETTER_AUTH_URL`, `BETTER_AUTH_SECRET` et `INITIAL_ADMIN_EMAILS`. Voir le [guide de l'administrateur](guide/administrateurs.md). |
+| `OPENBOT_SERVICES` | Dès que plusieurs personnes peuvent se connecter : les services de l'instance, séparés par des virgules, ou `instance` si elle forme un seul service. |
+| Ordinateur des collègues IA | Dès que plusieurs personnes peuvent se connecter, l'image refuse de leur faire partager son poste sans le dire. Avec `OPENBOT_SERVICES=instance`, `OPENBOT_SHARED_COMPUTER=true` accepte ce partage. Sinon, un superviseur (`COMPUTER_SUPERVISOR_URL`), ou aucun ordinateur (`-e AGENT_COMPUTER_URL=`). |
 | `KEY_ENCRYPTION_KEY` | 32 octets en base64 (`openssl rand -base64 32`). Absente, ou égale à l'ancienne clé d'exemple de `.env.example`, elle refuse le démarrage, avec ou sans `NODE_ENV` (#179). |
-| Modèles | `OPENAI_BASE_URL=https://albert.api.etalab.gouv.fr/v1`, `OPENAI_API_KEY` (clé Albert), `COPILOTKIT_OPENAI_API=chat`. |
+| Modèles | `OPENAI_BASE_URL=https://albert.api.etalab.gouv.fr/v1`, `OPENAI_API_KEY` (clé Albert), `COPILOTKIT_OPENAI_API=chat`, et `BOT_MODEL` : un modèle que votre clé propose et qui accepte les appels d'outils. |
 
 `COMPUTER_TOKEN` est généré au démarrage s'il n'est pas défini.
 
