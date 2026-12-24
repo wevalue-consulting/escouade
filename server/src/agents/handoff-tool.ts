@@ -51,6 +51,7 @@ import {
   escalationTool,
   PUT_TO,
   partsShared,
+  questionRefusal,
 } from "./escalation";
 import {
   HANDOFF_KIND,
@@ -778,6 +779,9 @@ export function createCoordinationTools(options: {
        * et donc son empreinte, ne change pas.
        */
       execute: async (args: unknown) => {
+        // Escouade (#883) : refusée par l'outil, elle n'ouvre pas de carte et ne demande aucun accord.
+        const refusal = questionRefusal(args);
+        if (refusal) return refusal;
         const reach = await questionAudience(from);
         if (reach) {
           const input = (args ?? {}) as { question?: unknown; why?: unknown };

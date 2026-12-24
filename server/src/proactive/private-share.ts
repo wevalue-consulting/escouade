@@ -172,6 +172,15 @@ export const PRIVATE_SHARE_NOT_SHOWN_REASONS = {
 type NotShownWhy = keyof typeof PRIVATE_SHARE_NOT_SHOWN_REASONS;
 
 /**
+ * Escouade (#883) : la longueur annoncée au modèle pour une question, sous celle que la carte montre
+ * (`APPROVAL_PREVIEW_CHARS`, qui seule fait refuser). Il compte ses textes, pas la mise en forme du
+ * texte contrôlé : une ligne vide entre deux blocs, le « - » devant chaque réponse proposée, 128
+ * caractères au plus (six décisions de six réponses). Sans marge, une question à la limite annoncée
+ * serait encore refusée.
+ */
+export const QUESTION_CHARS_TOLD = APPROVAL_PREVIEW_CHARS - 200;
+
+/**
  * Escouade (#610) : ce que lit le collègue IA d'une question (`ask_person`) plus longue que la carte,
  * dans un groupe comme ailleurs. Elle ne se découpe pas, à la différence d'une réponse (#232) : chaque
  * morceau serait une question à part, et la même question reposée dans le même run avec d'autres
@@ -180,7 +189,7 @@ type NotShownWhy = keyof typeof PRIVATE_SHARE_NOT_SHOWN_REASONS;
  * donne la limite, que la question, son pourquoi et ses décisions partagent, et demande de la reposer
  * plus courte, une fois. La description de l'outil donne la même limite (`escalationTool`).
  */
-export const QUESTION_TOO_LONG = `Do not split it up: ask it again, once and shorter, so that the question, its why and its decisions together come to ${APPROVAL_PREVIEW_CHARS} characters or fewer, without any password, key or token. Keep only what the person needs to decide.`;
+export const QUESTION_TOO_LONG = `Do not split it up: ask it again, once and shorter, so that the question, its why and its decisions together come to ${QUESTION_CHARS_TOLD} characters or fewer, without any password, key or token. Keep only what the person needs to decide.`;
 
 /**
  * Escouade (#217) : ce que le collègue IA apprend du refus, et ce que la personne peut faire.
