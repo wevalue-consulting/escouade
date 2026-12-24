@@ -80,6 +80,7 @@ import {
   forDisplay,
   isEventTool,
   lectureEchoueePourPersonne,
+  reponseDeLEtape,
   REFUSAL_MARKER,
   refusalOf,
   toolResultFailed,
@@ -535,7 +536,8 @@ function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
       ...(output ? { output, verbatim: true } : {}),
     };
   }
-  const answer = step.result === undefined ? undefined : asText(step.result);
+  const answer =
+    step.result === undefined ? undefined : reponseDeLEtape(name, step.result);
   // Behind the marker, or a step the person declined on the conversation's card. See `refusalOf`.
   const reason = refusalOf(answer);
   const refused = reason !== undefined;

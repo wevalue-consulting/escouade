@@ -4808,7 +4808,7 @@ conversation ou d'une tâche programmée (#344). Seule exception : un déploieme
 l'interface générative (`OPENBOT_GENERATIVE_UI=true`) peut encore perdre ce dernier morceau.
 
 Quand une lecture échoue, l'étape le dit : « Lire un fichier joint, sans succès », et non « A lu un
-fichier joint ». Elle s'ouvre sur une phrase, par exemple « Cette pièce jointe n'a pas été lue. », avec
+fichier joint ». Elle s'ouvre sur une phrase, par exemple « Cette lecture de la pièce jointe n'a rien donné. », avec
 le texte exact replié sous **Détail technique**. C'est vrai d'un classeur joint, d'une compétence, d'un
 dossier partagé et des listes qu'il consulte. Dans la ligne repliée, ces lectures se comptent à part :
 « Lu 1 page et essayé de lire 2 pages » (#2037).

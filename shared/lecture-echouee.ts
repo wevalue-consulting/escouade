@@ -47,6 +47,8 @@ const LECTURES: ReadonlySet<string> = new Set([
   "recall_personal_memory",
   "list_follow_ups",
   "list_goals",
+  // Son ancien nom, dans les conversations d'alors.
+  "list_responsibilities",
 ]);
 
 /**

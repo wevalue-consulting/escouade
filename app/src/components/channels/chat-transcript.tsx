@@ -157,11 +157,11 @@ import {
 } from "@/lib/plugins/research-results";
 import {
   agendaForPerson,
-  asText,
   doneByYou,
   forDisplay,
   isEventTool,
   lectureEchoueePourPersonne,
+  reponseDeLEtape,
   refusalOf,
   toolResultFailed,
   UNOFFERED_TOOL_SENTENCE,
@@ -2640,7 +2640,8 @@ export function ServerToolLine({
    * wording is a policy message an administrator can rewrite and the first rephrasing would break
    * any guess made here. See REFUSAL_MARKER in server/src/plugins/tools.ts.
    */
-  const answer = result === undefined ? undefined : asText(result);
+  const answer =
+    result === undefined ? undefined : reponseDeLEtape(name, result);
   // Behind the marker, or a step the person declined on the conversation's card. See `refusalOf`.
   const reason = refusalOf(answer);
   const refused = reason !== undefined;
