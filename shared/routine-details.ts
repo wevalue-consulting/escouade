@@ -29,7 +29,6 @@ const INTITULES: Record<Langue, ReadonlyMap<string, string>> = {
     ["title", "Nom"],
     ["instruction", "Ce qu'il faut faire"],
     ["cron", "Quand"],
-    ["prochains", "Prochains passages"],
     ["timezone", "Fuseau horaire"],
     ["enabled", "Activée"],
     ["goalId", "Objectif (identifiant)"],
@@ -40,7 +39,6 @@ const INTITULES: Record<Langue, ReadonlyMap<string, string>> = {
     ["title", "Name"],
     ["instruction", "What to do"],
     ["cron", "When"],
-    ["prochains", "Next runs"],
     ["timezone", "Time zone"],
     ["enabled", "On"],
     ["goalId", "Goal (id)"],
@@ -48,7 +46,11 @@ const INTITULES: Record<Langue, ReadonlyMap<string, string>> = {
   ]),
 };
 
-const present = (value: unknown) => value !== undefined && value !== null;
+/** Donné, au sens du serveur : `stringArg` (`builtin-routines.ts`) ignore un texte vide. */
+const present = (value: unknown) =>
+  value !== undefined &&
+  value !== null &&
+  !(typeof value === "string" && value.trim() === "");
 
 /**
  * Les arguments d'une tâche programmée, prêts pour la carte : l'intitulé de chacun, et l'horaire en
@@ -69,7 +71,10 @@ export function routineEntries(
   const labels = new Map(INTITULES[language]);
   const fields = new Map(Object.entries(args));
   const cron = fields.get("cron");
-  if (typeof cron === "string") {
+  const timezone = fields.get("timezone");
+  const unchanged = fr ? "Inchangé" : "Unchanged";
+  let runs: string[] = [];
+  if (typeof cron === "string" && present(cron)) {
     const words = describeCron(cron, language);
     fields.set("cron", words);
     if (words === cron) {
@@ -79,34 +84,41 @@ export function routineEntries(
           ? "Quand (expression cron, non traduite en mots)"
           : "When (cron expression, not put into words)",
       );
-      const timezone = fields.get("timezone");
-      const runs = nextRuns(
+      runs = nextRuns(
         cron,
-        typeof timezone === "string" ? timezone : undefined,
+        typeof timezone === "string" && present(timezone)
+          ? timezone
+          : undefined,
         language,
       );
-      // Un argument inventé sous ce nom garde sa propre ligne : la carte n'en remplace aucun.
-      if (runs.length > 0 && !fields.has("prochains"))
-        fields.set("prochains", runs.join(fr ? " ; " : "; "));
     }
+  } else if (toolRef === MODIFIER && cron !== undefined && !present(cron)) {
+    fields.set("cron", unchanged);
   }
-  if (present(cron) && !present(fields.get("timezone")))
+  if (!present(timezone) && (present(cron) || fields.has("timezone")))
     fields.set(
       "timezone",
       toolRef === MODIFIER
-        ? fr
-          ? "Inchangé"
-          : "Unchanged"
+        ? unchanged
         : fr
           ? "Le vôtre s'il est connu, sinon UTC"
           : "Yours when known, otherwise UTC",
     );
+  // La ligne des passages est à Escouade, pas à l'appel : sa clé n'est celle d'aucun argument, pour
+  // qu'un argument inventé ne prenne ni son intitulé ni sa place.
+  let runsKey = "passages";
+  while (fields.has(runsKey)) runsKey += "_";
+  if (runs.length > 0)
+    labels.set(runsKey, fr ? "Prochains passages" : "Next runs");
   // Les champs connus dans l'ordre de la carte, puis tout autre champ de l'appel.
-  const keys = new Set([...labels.keys(), ...fields.keys()]);
+  const keys = new Set([...INTITULES[language].keys(), ...fields.keys()]);
   return {
     labels,
-    entries: [...keys].flatMap((key): [string, unknown][] =>
-      fields.has(key) ? [[key, fields.get(key)]] : [],
-    ),
+    entries: [...keys].flatMap((key): [string, unknown][] => [
+      ...(fields.has(key) ? [[key, fields.get(key)] as [string, unknown]] : []),
+      ...(key === "cron" && runs.length > 0
+        ? [[runsKey, runs.join(fr ? " ; " : "; ")] as [string, unknown]]
+        : []),
+    ]),
   };
 }

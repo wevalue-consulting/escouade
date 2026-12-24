@@ -77,6 +77,41 @@ describe("la carte d'une tâche programmée", () => {
     ]);
   });
 
+  test("un argument inventé ne prend pas la place des prochains passages", () => {
+    setSystemTime(new Date("2026-12-24T10:00:00Z"));
+    const vrais =
+      "Prochains passages : jeudi 24 décembre 2026 à 17:00 ; vendredi 25 décembre 2026 à 09:00 ; vendredi 25 décembre 2026 à 17:00";
+    for (const nom of ["passages", "prochains"])
+      expect(
+        lignes({
+          cron: "0 9,17 24-26 * *",
+          timezone: "Europe/Paris",
+          [nom]: "jamais",
+        }),
+      ).toEqual([
+        "Quand (expression cron, non traduite en mots) : 0 9,17 24-26 * *",
+        vrais,
+        "Fuseau horaire : Europe/Paris",
+        `${nom === "passages" ? "Passages" : "Prochains"} : jamais`,
+      ]);
+  });
+
+  test("un texte vide vaut un argument absent, comme pour le serveur", () => {
+    setSystemTime(new Date("2026-12-24T10:00:00Z"));
+    for (const timezone of ["", "  "]) {
+      expect(lignes({ cron: "0 9 * * 1", timezone })).toEqual([
+        "Quand : Tous les lundis à 09:00",
+        "Fuseau horaire : Le vôtre s'il est connu, sinon UTC",
+      ]);
+      expect(lignes({ cron: "0 9,17 24-26 * *", timezone })).toHaveLength(3);
+      expect(lignes({ id: "r1", cron: timezone, timezone }, MODIFIER)).toEqual([
+        "Tâche programmée (identifiant) : r1",
+        "Quand : Inchangé",
+        "Fuseau horaire : Inchangé",
+      ]);
+    }
+  });
+
   test("un horaire illisible, ou qui ne passe jamais, n'annonce aucun passage", () => {
     for (const cron of ["n'importe quoi", "0 9 31 2 *", "0 0 9 * * 1"])
       expect(lignes({ cron, timezone: "UTC" })).toEqual([
