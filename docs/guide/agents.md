@@ -2329,6 +2329,9 @@ n'ouvre pas de seconde carte. Pour une action de son ordinateur, l'étape est al
 votre réponse. » L'activité de l'ordinateur dit la même phrase, et y marque **Refusé** une action
 que vous aviez déjà refusée (#722).
 
+Une action que vous avez autorisée, une fois faite, n'est pas refaite si le collègue IA repasse par la même
+étape : il relit la réponse enregistrée (#950).
+
 Une demande qui attend apparaît aussi sur l'écran **Collègues IA**, dans **Vous attendent**, avec
 **Refuser** et **Autoriser**. Sur un écran étroit (un téléphone), ces boutons passent sous la
 description de la demande, qui se lit sur toute la largeur (#530).

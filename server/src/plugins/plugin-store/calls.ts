@@ -92,6 +92,7 @@ import { expediteurPourCarte } from "../messagerie";
 import type { EchecAgenda } from "../microsoft-calendar";
 import { notionDestinationReader } from "../notion-destination";
 import { pendantLaSession, refusHorsSession } from "../pendant-la-session";
+import { reponseEnregistree } from "../reponse-enregistree";
 import { shareTargetOf } from "../share-target";
 import { type AccountMode, filedUnderPerson } from "../shared-accounts";
 import { decideSourceService } from "../source-service";
@@ -1877,7 +1878,10 @@ export function callMethods(context: StoreContext) {
                   "connector result",
                 ),
               }
-            : approval.replay
+            : // #950 : toute autre reprise a aussi enregistré un texte, pas l'objet.
+              typeof approval.replay === "string"
+              ? reponseEnregistree(approval.replay)
+              : approval.replay
         ) as {
           text: string;
           isError: boolean;
