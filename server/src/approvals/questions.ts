@@ -8,6 +8,7 @@ import {
   groupSourceForRun,
   submitGroupTurn,
 } from "../channels/group";
+import { pourPostgres } from "../db/caracteres-refuses";
 import type { Database } from "../db/client";
 import { queuedMessages } from "../db/schema/file-d-attente";
 import { groupBotThreads } from "../db/schema/group";
@@ -161,7 +162,10 @@ export function createApprovalQuestions(
     ): Promise<
       { id: string; queued: true } | { id: string; continueHere: true }
     > {
-      const answer = z.string().trim().min(1).max(ANSWER_LIMIT).parse(response);
+      // Escouade (#1928) : nettoyée avant la comparaison avec les messages en file, qui le sont déjà.
+      const answer = pourPostgres(
+        z.string().trim().min(1).max(ANSWER_LIMIT).parse(response),
+      );
       const [current] = await database
         .select()
         .from(workItems)

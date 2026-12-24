@@ -169,19 +169,24 @@ test("waiting response resumes the same run once with stored pending tool contex
       runId: "agui-run-1",
       threadId: `${prefix}-thread`,
       args: { target: "save" },
+      // Escouade (#1928) : la suite porte la conversation, et ce que la personne y a collé.
+      messages: ["Collé\ufffd"],
     },
   };
   await store.settleRun(runId, {
     status: "waiting",
-    waiting,
+    waiting: {
+      ...waiting,
+      continuation: { ...waiting.continuation, messages: ["Collé\u0000"] },
+    },
     error: "Approval required",
   });
   await expect(
     store.resumeWaiting(strangerId, runId, "yes"),
   ).rejects.toBeInstanceOf(ResponsibilityNotFoundError);
   const resumed = await Promise.all([
-    store.resumeWaiting(ownerId, runId, { approved: true }),
-    store.resumeWaiting(ownerId, runId, { approved: true }),
+    store.resumeWaiting(ownerId, runId, { approved: "oui\u0000" }),
+    store.resumeWaiting(ownerId, runId, { approved: "oui\u0000" }),
   ]);
   expect(resumed.filter(Boolean)).toHaveLength(1);
   const queued = await database
@@ -197,13 +202,14 @@ test("waiting response resumes the same run once with stored pending tool contex
   expect(context?.runId).toBe(runId);
   expect(context?.continuation).toEqual({
     waiting,
-    response: { approved: true },
+    response: { approved: "oui\ufffd" },
   });
   await store.settleRun(runId, {
     status: "succeeded",
-    replyText: "Graph rendered.",
+    // Escouade (#1928) : un caractère que Postgres refuse ne perd pas le compte rendu.
+    replyText: "Graph rendered.\u0000",
   });
   expect((await store.get(ownerId, value.id)).lastResult).toBe(
-    "Graph rendered.",
+    "Graph rendered.\ufffd",
   );
 });

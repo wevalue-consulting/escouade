@@ -13,6 +13,7 @@ import { MESSAGE_TROP_LOURD } from "@openbot/shared/pieces-ecartees";
 import { signalRunnerStop } from "@openbot/toolkit/run-stop";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { map, of } from "rxjs";
+import { pourPostgres } from "../db/caracteres-refuses";
 import type { Database } from "../db/client";
 import { localThreadRuns, localThreads } from "../db/schema/threads";
 import { conserverPreuvesGrist, historiqueGrist } from "./historique-grist";
@@ -232,6 +233,21 @@ function hookStore(store: Store) {
     for (const persist of persisters) persist(writer, run);
   }) as Store["appendRun"];
   hookEvictions(store);
+}
+
+type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+type AbandonedRun = { runId: string; error: unknown };
+
+/** Un run tel que la base le tient, sans les caractères qu'elle refuse (`pourPostgres`). */
+function runRow(threadId: string, run: HistoricRun) {
+  return {
+    threadId,
+    runId: pourPostgres(run.runId),
+    agentId: run.agentId,
+    parentRunId: pourPostgres(run.parentRunId),
+    events: pourPostgres(run.events) as unknown[],
+    createdAt: new Date(run.createdAt),
+  };
 }
 
 /** L'identifiant d'un message AG-UI, s'il en a un. */
@@ -626,6 +642,12 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
    * d'un run que le store n'écrit pas.
    */
   readonly #sent = new WeakMap<object, SentMessages & { runId: string }>();
+  /**
+   * Escouade (#1928) : les runs dont l'écriture a échoué, dans leur ordre. La prochaine écriture de
+   * la conversation les écrit aussi : ses messages sont dans l'instantané, pas leurs événements, que
+   * la relecture rejoue. Une `WeakMap` : une conversation retirée de la mémoire les emporte.
+   */
+  readonly #missed = new WeakMap<EventStore, HistoricRun[]>();
   readonly #persist: Persist;
   readonly #uninstallLoader: () => void;
 
@@ -1023,7 +1045,8 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
 
   /** Écrit un avis sans lancer de tour, même si le tour arrêté finit d'écrire plus tard. */
   async recordDeadlineLine(input: DeadlineLine): Promise<void> {
-    const { ownerUserId, threadId, id, text } = input;
+    const { ownerUserId, threadId, id } = input;
+    const text = pourPostgres(input.text);
     const loaded = await this.ensureLoaded(threadId);
     if (loaded === "failed") throw new Error(UNREAD_THREAD);
     if (
@@ -1033,7 +1056,13 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
       throw new ThreadNotFoundError(threadId);
     await this.#chain(threadId, async () => {
       const message = { id, role: "assistant" as const, content: text };
+      // Escouade (#1928) : les tours pas encore écrits, que seule la mémoire a, s'écrivent avant
+      // l'avis : il garde sa place après eux, et la mémoire peut être relue sans rien perdre.
+      const behind = ɵGLOBAL_STORE.peek(threadId);
+      const missed = behind ? this.#missedOf(behind) : [];
+      let abandoned: AbandonedRun[] = [];
       const saved = await this.#database.transaction(async (tx) => {
+        if (behind) abandoned = await this.#writeMissed(tx, behind, missed);
         const [row] = await tx
           .select({ messages: localThreads.messages })
           .from(localThreads)
@@ -1047,17 +1076,22 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
         if (!row || this.#purged.has(threadId))
           throw new ThreadNotFoundError(threadId);
         const existing = row.messages.find((item) => messageId(item) === id);
-        if (existing) {
+        if (existing && missed.length === 0) {
           // Une deuxième remise du même avis garde le texte de la première.
           return existing as DeadlineMessage;
         }
-        const messages = [...row.messages, message];
+        const history =
+          behind && missed.length > 0
+            ? keepHistory(row.messages, pourPostgres(behind.messagesSnapshot))
+            : row.messages;
+        const messages = existing ? history : [...history, message];
         await tx
           .update(localThreads)
           .set({ messages, updatedAt: new Date() })
           .where(eq(localThreads.id, threadId));
-        return message;
+        return (existing as DeadlineMessage | undefined) ?? message;
       });
+      if (behind) this.#caughtUp(behind, abandoned);
       const store = ɵGLOBAL_STORE.peek(threadId);
       if (!store || this.#purged.has(threadId)) return;
       if (store.ownerId !== ownerUserId)
@@ -1131,25 +1165,29 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
       typeof agent === "object" && agent !== null
         ? this.#sent.get(agent)
         : undefined;
-    const sent = captured?.runId === run.runId ? captured : undefined;
+    const received = captured?.runId === run.runId ? captured : undefined;
     const createdAt = new Date(thread.createdAt ?? run.createdAt);
     const now = new Date();
-    const messages = [...thread.messagesSnapshot];
+    const snapshot = [...thread.messagesSnapshot];
     const ownerId = thread.ownerId;
-    const row = {
-      threadId,
-      runId: run.runId,
-      agentId: run.agentId,
-      parentRunId: run.parentRunId,
-      events: [...run.events] as unknown[],
-      createdAt: new Date(run.createdAt),
-    };
     this.#chain(threadId, async () => {
       const fromBase = this.#fromBase.has(thread);
+      const missed = this.#missedOf(thread);
+      let abandoned: AbandonedRun[] = [];
       let partial = false;
       let ownedBy: string | undefined;
       await this.#database
         .transaction(async (tx) => {
+          /*
+           * Escouade (#1928) : la mémoire garde le texte reçu, la base son U+FFFD. Nettoyé avant la
+           * comparaison avec la base, identifiants compris : un message y reste le même message.
+           */
+          const messages: unknown[] = pourPostgres(snapshot);
+          const sent = received && {
+            ...received,
+            ids: pourPostgres(received.ids),
+          };
+          const row = runRow(threadId, run);
           let written: unknown[] = messages;
           /*
            * La ligne de la base, verrouillée jusqu'à l'écriture, même pour une mémoire relue en
@@ -1184,6 +1222,7 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
             );
             partial = !fromBase || written !== messages;
           }
+          abandoned = await this.#writeMissed(tx, thread, missed);
           await tx
             .insert(localThreads)
             .values({
@@ -1208,8 +1247,10 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
            * prochaine lecture la relise pour lui et que l'autre ne la réclame plus.
            */
           if (ownedBy !== undefined) this.#evict(threadId, thread, ownedBy);
+          else this.#missed.set(thread, [...missed, run]);
           throw error;
         });
+      this.#caughtUp(thread, abandoned);
       if (!partial) {
         this.#fromBase.add(thread);
         return;
@@ -1221,6 +1262,66 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
        */
       this.#evict(threadId, thread);
     });
+  }
+
+  /**
+   * Les runs de cette conversation dont l'écriture a échoué. Au plus ce que la mémoire garde encore
+   * (`maxRunsPerThread`) : la relecture n'en rend pas plus.
+   */
+  #missedOf(thread: EventStore): HistoricRun[] {
+    return (this.#missed.get(thread) ?? []).filter((past) =>
+      thread.historicRuns.includes(past),
+    );
+  }
+
+  /**
+   * Écrit ces runs, chacun à son point de reprise : un run que la base refuse toujours n'arrête pas
+   * les autres. Rend ceux qu'elle a refusés.
+   */
+  async #writeMissed(
+    tx: Transaction,
+    thread: EventStore,
+    missed: HistoricRun[],
+  ): Promise<AbandonedRun[]> {
+    const { threadId, ownerId } = thread;
+    const abandoned: AbandonedRun[] = [];
+    for (const run of missed) {
+      // La ligne que les runs référencent : absente si aucun tour n'a encore pu s'écrire.
+      await tx
+        .insert(localThreads)
+        .values({
+          id: threadId,
+          ownerId,
+          agentId: run.agentId,
+          createdAt: new Date(thread.createdAt ?? run.createdAt),
+          updatedAt: new Date(),
+        })
+        .onConflictDoNothing();
+      await tx
+        .transaction(async (point) => {
+          const row = runRow(threadId, run);
+          await point
+            .insert(localThreadRuns)
+            .values({
+              ...row,
+              // Dans leur ordre, même finis dans la même milliseconde (#774).
+              createdAt: sql`greatest(${row.createdAt.toISOString()}::timestamptz, (select max("created_at") + interval '1 microsecond' from "local_thread_runs" where "thread_id" = ${threadId}))`,
+            })
+            .onConflictDoNothing();
+        })
+        .catch((error) => abandoned.push({ runId: run.runId, error }));
+    }
+    return abandoned;
+  }
+
+  /** Les runs manqués sont écrits. Ceux que la base a refusés deux fois sont abandonnés, et dits. */
+  #caughtUp(thread: EventStore, abandoned: AbandonedRun[]) {
+    this.#missed.delete(thread);
+    for (const { runId, error } of abandoned)
+      console.error(
+        `Conversation ${thread.threadId} : la base a refusé deux fois le tour ${runId}. Ses messages sont enregistrés ; son déroulé (étapes, outils) est abandonné.`,
+        error,
+      );
   }
 
   /**
