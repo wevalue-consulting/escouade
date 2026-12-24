@@ -10,7 +10,10 @@ import { agents, users } from "../src/db/schema/core";
 import { agentProfiles } from "../src/db/schema/coworker";
 import { memorySources, personalMemories } from "../src/db/schema/memory";
 import { mcpServers, mcpTools } from "../src/db/schema/plugins";
-import { createMemoryIngestion } from "../src/memory/ingestion";
+import {
+  createMemoryIngestion,
+  IMPORTED_EXTRACT_NOTICE,
+} from "../src/memory/ingestion";
 import { createMemoryStore } from "../src/memory/store";
 import { MemoryNotFoundError, MemoryRefusedError } from "../src/memory/types";
 import { createPluginStore, PluginRefusedError } from "../src/plugins/store";
@@ -27,6 +30,7 @@ const ref = `${server}/read_documents`;
 let vendorText =
   '[{"id":"doc1","text":"Project launch is Tuesday","title":"Roadmap"}]';
 let vendorError = false;
+let vendorTruncated = false;
 /** Thrown by the vendor instead of answering, when set: how a refused call reaches a sync. */
 let vendorThrows: Error | null = null;
 const calls: { actorId?: string; botId?: string }[] = [];
@@ -40,7 +44,11 @@ const plugins = createPluginStore({
   callVendor: async (connection) => {
     calls.push(connection);
     if (vendorThrows) throw vendorThrows;
-    return { text: vendorText, isError: vendorError };
+    return {
+      text: vendorText,
+      isError: vendorError,
+      truncated: vendorTruncated,
+    };
   },
 });
 const store = createMemoryStore(database);
@@ -241,6 +249,29 @@ test("changed connector content updates the same row without duplicates", async 
   expect(rows[0]?.id).toBe(before?.id);
   expect(rows[0]?.content).toContain("Friday");
 });
+test("#1318 : un fichier lu en partie n'est pas importé comme s'il était entier, et une lecture entière le remplace", async () => {
+  const imported = await source();
+  const contents = async () =>
+    (await store.list(owner))
+      .filter((row) => row.sourceId === imported.id)
+      .map((row) => row.content);
+  try {
+    vendorText = "rapport.txt\n\nLigne 1";
+    vendorTruncated = true;
+    await ingestion.sync(owner, imported.id);
+    expect(await contents()).toContain(
+      `${IMPORTED_EXTRACT_NOTICE}\n\nrapport.txt\n\nLigne 1`,
+    );
+    vendorTruncated = false;
+    await ingestion.sync(owner, imported.id);
+    expect(await contents()).toContain("rapport.txt\n\nLigne 1");
+    expect((await contents()).join()).not.toContain(IMPORTED_EXTRACT_NOTICE);
+  } finally {
+    vendorTruncated = false;
+    await store.removeSource(owner, imported.id);
+  }
+});
+
 test("disabled source is absent even while its imported facts remain stored", async () => {
   const value = await source();
   await store.setSourceEnabled(owner, value.id, false);
