@@ -810,6 +810,103 @@ describe("un document OpenDocument texte", () => {
 });
 
 /*
+ * Escouade (#2007) : un texte barré à la main (la mise en forme « Barré ») arrivait comme un texte
+ * ordinaire. Une décision annulée ainsi se lisait comme valable.
+ */
+describe("un texte barré est dit barré, entre ~~ (#2007)", () => {
+  const run = (text: string, properties = "") =>
+    `<w:r>${properties ? `<w:rPr>${properties}</w:rPr>` : ""}<w:t xml:space="preserve">${text}</w:t></w:r>`;
+  const BARRE = "<w:strike/>";
+  const word = (runs: string, styles = "") =>
+    textOf(docx(`<w:p>${runs}</w:p>`, { styles }));
+
+  test("Word : barré, double barré, coupé en plusieurs passages, espaces dehors", async () => {
+    expect(
+      await word(
+        run("Le prestataire est ") +
+          run("Al", BARRE) +
+          run("pha ", '<w:strike w:val="true"/><w:dstrike w:val="0"/>') +
+          run("Beta") +
+          run(", le 3", '<w:strike w:val="0"/><w:dstrike/>') +
+          run(" mars", '<w:strike w:val="false"/>') +
+          run(" ", BARRE) +
+          run("."),
+      ),
+    ).toBe("Le prestataire est ~~Alpha~~ Beta~~, le 3~~ mars .");
+  });
+
+  test("Word : par un style de caractère ou de paragraphe, et son style de base ; le passage l'emporte, l'ancienne mise en forme ne compte pas", async () => {
+    const styles = [
+      '<w:style w:type="character" w:styleId="Annule"><w:rPr><w:strike/></w:rPr></w:style>',
+      '<w:style w:type="character" w:styleId="Fils"><w:basedOn w:val="Annule"/></w:style>',
+      '<w:style w:type="character" w:styleId="Leve"><w:basedOn w:val="Annule"/><w:rPr><w:strike w:val="0"/></w:rPr></w:style>',
+      '<w:style w:type="character" w:styleId="Avant"><w:rPr><w:rPrChange><w:rPr><w:strike/></w:rPr></w:rPrChange></w:rPr></w:style>',
+      '<w:style w:type="paragraph" w:styleId="Barre"><w:rPr><w:dstrike/></w:rPr></w:style>',
+    ].join("");
+    const style = (id: string) => `<w:rStyle w:val="${id}"/>`;
+    expect(
+      await word(
+        `${run("un", style("Fils"))}${run(" deux", style("Leve"))}${run(" trois", `${style("Fils")}<w:strike w:val="0"/>`)}${run(" quatre", style("Avant"))}${run(" cinq", "<w:rPrChange><w:rPr><w:strike/></w:rPr></w:rPrChange>")}`,
+        styles,
+      ),
+    ).toBe("~~un~~ deux trois quatre cinq");
+    expect(
+      await word(
+        `<w:pPr><w:pStyle w:val="Barre"/></w:pPr>${run("tout")}${run(" sauf", style("Leve"))}`,
+        styles,
+      ),
+    ).toBe("~~tout~~ sauf");
+  });
+
+  test("un ~~ écrit dans le document ne passe pas pour du barré", async () => {
+    expect(
+      await word(
+        `${run("~~non~~ environ ~500 ~")}${run("~ et ")}${run("~x~", BARRE)}${run("~")}`,
+      ),
+    ).toBe("~\\~non~\\~ environ ~500 ~\\~ et ~~\\~x\\~~~\\~");
+  });
+
+  test("un texte barré et retiré en suivi des modifications ne sort qu'une fois, dans la liste", async () => {
+    const text = await word(
+      `${run("Fin")}<w:del w:id="1" w:author="A" w:date="2026-12-01T10:00:00Z"><w:r><w:rPr><w:strike/></w:rPr><w:delText>annulé</w:delText></w:r></w:del>`,
+    );
+    expect(text).toStartWith("Fin[modification 1]\n");
+    expect(text).toContain(
+      "[modification 1] suppression (A, 2026-12-01) : « ~~annulé~~ »",
+    );
+    expect(text.split("annulé")).toHaveLength(2);
+  });
+
+  test("OpenDocument : passage, paragraphe, style parent ; le plus proche l'emporte, un commentaire n'en hérite pas", async () => {
+    const style = (
+      family: string,
+      name: string,
+      line: string | null,
+      parent = "",
+    ) =>
+      `<style:style style:name="${name}" style:family="${family}"${parent ? ` style:parent-style-name="${parent}"` : ""}>${line === null ? "" : `<style:text-properties style:text-line-through-style="${line}" style:text-line-through-type="${line === "none" ? "none" : "single"}"/>`}</style:style>`;
+    const text = await textOf(
+      odt(
+        '<text:p>Le prestataire est <text:span text:style-name="Fils">Alpha</text:span> Beta.</text:p><text:p text:style-name="PB">tout <text:span text:style-name="Net">sauf</text:span><text:span text:style-name="Muet"> ceci</text:span><office:annotation><dc:creator>C</dc:creator><text:p>À revoir</text:p></office:annotation></text:p>',
+        {
+          automaticStyles: [
+            style("text", "Fils", null, "Barre"),
+            style("text", "Net", "none"),
+            style("text", "Muet", null),
+            style("paragraph", "PB", "solid"),
+          ].join(""),
+          styles: style("text", "Barre", "solid"),
+        },
+      ),
+    );
+    expect(text).toStartWith(
+      "Le prestataire est ~~Alpha~~ Beta.\n\n~~tout~~ sauf ~~ceci~~[commentaire 1]\n",
+    );
+    expect(text).toContain("[commentaire 1] (C) : À revoir");
+  });
+});
+
+/*
  * Revue de la PR 595 : le masquage qui vient d'un style. Un passage masqué par un style est aussi
  * invisible à l'écran qu'un passage masqué directement, et c'est la forme que prend le plus souvent
  * le texte masqué d'un vrai document. Une phrase écrite pour le modèle s'y cache aussi bien.

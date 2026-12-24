@@ -56,6 +56,22 @@ async function textOf(bytes: Uint8Array): Promise<string> {
 }
 
 describe("une présentation PowerPoint", () => {
+  test("un passage barré, une fois ou deux, est dit entre ~~ ; le suivant ne l'est pas (#2007)", async () => {
+    const r = (text: string, strike = "") =>
+      `<a:r>${strike ? `<a:rPr strike="${strike}"/>` : ""}<a:t>${text}</a:t></a:r>`;
+    expect(
+      await textOf(
+        pptx([
+          {
+            shapes: psp(
+              `<a:p>${r("Alpha", "sngStrike")}${r(" Beta")}${r(" Gamma", "dblStrike")}${r(" Delta", "noStrike")}</a:p>`,
+            ),
+          },
+        ]),
+      ),
+    ).toContain("~~Alpha~~ Beta ~~Gamma~~ Delta");
+  });
+
   test("chaque diapositive dans l'ordre, son titre, ses listes et ses tableaux, puis ses notes et ses commentaires", async () => {
     const deck = pptx(
       [
