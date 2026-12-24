@@ -242,6 +242,8 @@ export function createSessions(options: SessionsOptions) {
         );
       existing.livePage = undefined;
       existing.browserContext = undefined;
+      // Remis à zéro ou effacé : ce qui a été dit de l'ancien navigateur n'est plus vrai (#2125).
+      existing.closedForRoom = undefined;
       existing.run = mintRun();
       return existing.run;
     },

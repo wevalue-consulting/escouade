@@ -382,9 +382,12 @@ const profiles = createProfiles(
   async (botId, forRoom) => {
     // First, while the browser is still there: a recording in it ends, and its Recorder lets the person go.
     await botBrowser.browserClosing(botId);
-    if (sessions.get(botId)) sessions.renewRun(botId);
     const closed = sessions.get(botId);
-    if (closed) closed.closedForRoom = forRoom === true;
+    // Escouade (#2125) : lu avant `renewRun`, qui oublie la page. Une page vide n'est pas une perte.
+    const lostPage =
+      forRoom === true && !isBlankPage(closed?.livePage?.url() ?? "");
+    if (closed) sessions.renewRun(botId);
+    if (closed && lostPage) closed.closedForRoom = true;
     await sessions.get(botId)?.viewer.releaseAll(COMPUTER_STOPPED);
   },
   {

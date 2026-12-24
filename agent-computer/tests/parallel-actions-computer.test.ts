@@ -315,4 +315,30 @@ describe.skipIf(!asked)("actions sent together, on one browser", () => {
     expect(fresh.json.url).toBe("about:blank");
     expect(fresh.json.browserClosed).toBeUndefined();
   }, 60_000);
+
+  test("that reason is dropped once it is no longer true (#2125)", async () => {
+    type Told = { url: string; browserClosed?: string };
+    const told = async (bot = BOT) =>
+      (await call<Told>("/read", undefined, undefined, bot)).json.browserClosed;
+    const open = (bot = BOT) =>
+      call("/navigate", { url: `${origin}/new` }, undefined, bot);
+
+    // A reset wipes the profile: nothing of the old browser is left to tell about.
+    await open();
+    await open("other-bot");
+    expect((await call("/computers/reset", {})).status).toBe(200);
+    expect(await told()).toBeUndefined();
+
+    // A page was opened again, then that browser was stopped for another reason.
+    await open();
+    await open("other-bot");
+    await open();
+    expect((await call("/computers/stop", {})).status).toBe(200);
+    expect(await told()).toBeUndefined();
+
+    // A browser that showed no page lost nothing.
+    await told("blank-bot");
+    await open("other-bot");
+    expect(await told("blank-bot")).toBeUndefined();
+  }, 90_000);
 });
