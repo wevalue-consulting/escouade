@@ -26,6 +26,7 @@ export function reponseEnHtml(markdown: string): string {
   }
   for (const case_ of page.querySelectorAll('input[type="checkbox"]'))
     case_.replaceWith(case_.hasAttribute("checked") ? "☑" : "☐");
+  retoursALaLigne(page);
   // Sans bordure écrite, Writer et Word collent un tableau sans traits.
   for (const tableau of page.querySelectorAll("table")) {
     tableau.setAttribute("border", "1");
@@ -33,6 +34,36 @@ export function reponseEnHtml(markdown: string): string {
     tableau.setAttribute("style", "border-collapse:collapse");
   }
   return page.body.innerHTML;
+}
+
+const BLOC = /^(?:P|UL|OL|PRE|TABLE|BLOCKQUOTE|H[1-6]|HR|SECTION|BR)$/;
+
+/**
+ * Les lignes telles que l'écran les montre : un retour simple va à la ligne, et `<br>`, écrit dans une
+ * cellule de tableau, aussi. Le reste du blanc sépare les balises, et un bloc de code garde le sien.
+ */
+function retoursALaLigne(page: Document): void {
+  const textes: Text[] = [];
+  const parcours = page.createTreeWalker(page.body, NodeFilter.SHOW_TEXT);
+  while (parcours.nextNode()) textes.push(parcours.currentNode as Text);
+  for (const texte of textes) {
+    const parent = texte.parentElement;
+    if (!parent?.closest("p, li, td, th, h1, h2, h3, h4, h5, h6")) continue;
+    if (parent.closest("pre, code") || /^(?:UL|OL|T.*)$/.test(parent.tagName))
+      if (!/^T[DH]$/.test(parent.tagName)) continue;
+    const auBord = (voisin: ChildNode | null) =>
+      BLOC.test(voisin?.nodeName ?? "") ||
+      (!voisin && /^(?:LI|BLOCKQUOTE)$/.test(parent.tagName));
+    let dit = texte.data;
+    if (auBord(texte.previousSibling)) dit = dit.replace(/^\n/, "");
+    if (auBord(texte.nextSibling)) dit = dit.replace(/\n$/, "");
+    const lignes = dit.split(/\n|<br\s*\/?>/i);
+    texte.replaceWith(
+      ...lignes.flatMap((ligne, rang) =>
+        rang ? [page.createElement("br"), ligne] : [ligne],
+      ),
+    );
+  }
 }
 
 /**

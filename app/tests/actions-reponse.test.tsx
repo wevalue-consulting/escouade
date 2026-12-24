@@ -141,6 +141,33 @@ test("every finished answer can be copied, as the Markdown it was written in, an
   expect(first.hasAttribute("data-said")).toBe(false);
 });
 
+test("#2110 : Copier donne aussi la version mise en forme", async () => {
+  const view = render(<ChatTranscript messages={THREAD} restoring={false} />);
+  const formes: Record<string, Blob>[] = [];
+  const dOrigine = globalThis.ClipboardItem;
+  globalThis.ClipboardItem = class {
+    constructor(donnees: Record<string, Blob>) {
+      formes.push(donnees);
+    }
+  } as unknown as typeof ClipboardItem;
+  Object.defineProperty(window.navigator, "clipboard", {
+    configurable: true,
+    value: { write: async () => {} },
+  });
+  try {
+    const last = groups(view).at(-1);
+    if (!last) throw new Error("No actions under the last answer");
+    act(() => within(last).getByRole("button", { name: "Copy" }).click());
+    await waitFor(() =>
+      expect(within(last).getByRole("status").textContent).toBe("Copied"),
+    );
+    expect(await formes[0]?.["text/html"]?.text()).toMatch(/<(p|ul|h\d)>/);
+    expect(formes[0]?.["text/plain"]).toBeDefined();
+  } finally {
+    globalThis.ClipboardItem = dOrigine;
+  }
+});
+
 test("a copy the browser refuses says so, rather than pretending", async () => {
   clipboard();
   clipboardFails = true;

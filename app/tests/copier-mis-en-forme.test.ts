@@ -50,6 +50,31 @@ test("titres, gras, listes, tableau et liens deviennent du HTML", () => {
   expect(html).not.toMatch(/\*\*|##|\|/);
 });
 
+test("un retour à la ligne simple reste une ligne, comme à l'écran", () => {
+  const lu = (markdown: string) =>
+    module.reponseEnHtml(markdown).replace(/>\n+</g, "><").trim();
+  expect(lu("**Date :** lundi\n**Lieu :** mairie\nfin")).toBe(
+    "<p><strong>Date :</strong> lundi<br><strong>Lieu :</strong> mairie<br>fin</p>",
+  );
+  expect(lu("**a**\n**b**")).toBe(
+    "<p><strong>a</strong><br><strong>b</strong></p>",
+  );
+  expect(lu("un  \ndeux")).toBe("<p>un<br>deux</p>");
+  expect(lu("- un\n  suite\n  - sous\n- deux")).toBe(
+    "<ul><li>un<br>suite<ul><li>sous</li></ul></li><li>deux</li></ul>",
+  );
+  expect(lu("- un\n\n- deux")).toBe(
+    "<ul><li><p>un</p></li><li><p>deux</p></li></ul>",
+  );
+  expect(lu("> cité\n> suite")).toBe(
+    "<blockquote><p>cité<br>suite</p></blockquote>",
+  );
+  expect(lu("| a |\n|---|\n| un<br>deux |")).toContain("<td>un<br>deux</td>");
+  expect(lu("```\nx\ny <br>\n```")).toBe(
+    "<pre><code>x\ny &lt;br&gt;\n</code></pre>",
+  );
+});
+
 test("ni image extérieure, ni balise, ni adresse exécutable ne sont copiées", () => {
   const html = module.reponseEnHtml(
     'Voir ![plan](https://tiers.example/p.png?q=1)\n\n<img src="https://tiers.example/x.png"> <script>alert(1)</script>\n\n[ici](javascript:alert(1))',
