@@ -620,3 +620,48 @@ for (const draft of [true, false]) {
     }
   });
 }
+
+test("Escouade (#1917) : dans le volet, le focus reste au volet après une réponse, et un chiffre choisit dans la carte suivante", async () => {
+  const requests = [
+    { ...terminal, createdAt: "2026-11-06T10:01:00Z" },
+    invitation,
+  ];
+  let release = (_: Response) => {};
+  const answered = new Promise<Response>((done) => {
+    release = done;
+  });
+  serving(requests, answered);
+  const view = draw([invitation.id, terminal.id]);
+  await resize(view.container, 560);
+  const sheet = await view.findByRole("dialog", { name: "Computer" });
+  await waitFor(() =>
+    expect(
+      within(sheet).getAllByRole("region", {
+        name: "Waiting for your approval",
+      }),
+    ).toHaveLength(2),
+  );
+  // La plus ancienne d'abord : la carte d'une invitation n'a que deux choix, dont le refus.
+  const [deny] = within(sheet).getAllByRole("radio", { name: "Deny" });
+  if (!deny) throw new Error("Refus absent");
+  deny.focus();
+  fireEvent.keyDown(deny, { key: "2", code: "Digit2" });
+  fireEvent.keyDown(document.activeElement ?? deny, {
+    key: "Enter",
+    code: "Enter",
+  });
+  await waitFor(() => expect(decisions).toHaveLength(1));
+  // Le serveur ne rend plus la demande décidée.
+  requests.pop();
+  release(Response.json({ ok: true }));
+  await settleReactWork();
+  // Par identité : happy-dom écrit tout son document dans un échec.
+  expect(document.activeElement === sheet).toBe(true);
+
+  await userEvent.setup({ document }).keyboard("4{Enter}");
+  await settleReactWork();
+  expect(decisions).toEqual([
+    { url: "/api/approvals/invitation/decision", body: { decision: "deny" } },
+    { url: "/api/approvals/commande/decision", body: { decision: "deny" } },
+  ]);
+});
