@@ -597,7 +597,7 @@ describe("un document OpenDocument texte", () => {
         "# Introduction",
         "## Contexte",
         "Un  paragraphe\tordinaire.",
-        "1. Un\n  - Un point un\n1. Deux\n- Puce",
+        "1. Un\n  - Un point un\n2. Deux\n- Puce",
         `| Fusion | ${FUSION_GAUCHE} | C |\n| --- | --- | --- |\n| a | b |  |`,
       ].join("\n\n"),
     );
@@ -1168,7 +1168,7 @@ describe("des fichiers écrits par un autre logiciel", () => {
         "Rapport d'activité fictif",
         "Contexte",
         "Ce document est inventé pour les tests. Il ne contient aucune donnée réelle.",
-        "- Premier point\n- Second point\n1. Étape une\n1. Étape deux",
+        "- Premier point\n- Second point\n1. Étape une\n2. Étape deux",
         "| Poste | Montant |\n| --- | --- |\n| Voirie | 12 000 |\n| Écoles | 8 500 |",
         "Fin du rapport.",
       ].join("\n\n"),
