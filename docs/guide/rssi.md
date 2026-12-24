@@ -3211,6 +3211,11 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     dans `docs/approvals.md`,
     « Un masque linéaire sur les textes qui le rendaient quadratique ». Vérifié par
     `server/tests/repere-secret-898.test.ts`.
+    Depuis #916, un nom de secret répété tous les cinq signes (`pw:=;`) tient aussi sous 150 ms,
+    masque et refus compris, et aucun mot lu par le masque ne reste en mémoire une fois le texte
+    rendu : jusqu'à 4 096 mots courts, dont un secret (`admin:…`), restaient dans la mémoire du
+    serveur d'une requête à l'autre. Ils n'allaient ni au registre, ni aux journaux. Ce que le masque
+    cache ne change pas. Vérifié par `server/tests/repere-secret-916.test.ts`.
   - **Un secret entre guillemets échappés** (#907). Le corps JSON d'une commande s'écrit souvent
     dans une chaîne shell : `curl -d "{\"password\":\"hunter2\"}" https://a` n'était ni masqué au
     registre ni refusé avant la carte, le `\"` qui suit le nom le cachant au masque. Sont masqués et
