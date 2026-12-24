@@ -51,6 +51,7 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
   globalThis.Notification = originalNotification;
   refreshNotificationPermission();
+  localStorage.clear();
 });
 afterAll(async () => {
   await settleReactWork();
@@ -154,6 +155,77 @@ test("le clic sur l'avis groupé ouvre Collègues IA", async () => {
   await waitFor(() => expect(avis).toHaveLength(1));
   act(() => avis[0]?.onclick?.());
   expect(router.history.location.pathname).toBe("/bots");
+});
+
+/** Ce qu'un autre onglet du même navigateur a écrit, il y a `age` millisecondes. */
+const autreOnglet = (cle: string, n: number, age = 0) =>
+  localStorage.setItem(
+    cle,
+    JSON.stringify({ onglet: "un-autre", a: Date.now() - age, n }),
+  );
+
+/** Une demande arrive : combien d'avis cet onglet montre-t-il ? */
+async function avisPour(questions: number): Promise<number> {
+  const { relire } = await ouvrir();
+  reponse = { ...reponse, bots: [veille({ questions })] };
+  await relire();
+  await act(async () => {
+    await Bun.sleep(20);
+  });
+  return avis.length;
+}
+
+test.each([
+  ["un autre onglet vient de prévenir", 1, 60_000, 1, 0],
+  ["l'autre avis est vieux", 1, 200_000, 1, 1],
+  ["une demande de plus est arrivée depuis", 1, 60_000, 2, 1],
+])("deux onglets : %s", async (_, dejaDit, age, questions, montres) => {
+  navigateur("granted");
+  autreOnglet("escouade-avis:veille", dejaDit, age);
+  expect(await avisPour(questions)).toBe(montres);
+});
+
+test("la personne a Escouade sous les yeux dans un autre onglet : pas d'avis", async () => {
+  navigateur("granted");
+  autreOnglet("escouade-onglet-en-vue", 0, 5_000);
+  expect(await avisPour(1)).toBe(0);
+});
+
+test("un onglet en vue fermé sans le dire ne retient pas l'avis", async () => {
+  navigateur("granted");
+  autreOnglet("escouade-onglet-en-vue", 0, 60_000);
+  expect(await avisPour(1)).toBe(1);
+});
+
+test("une demande réglée libère l'avis de la suivante, même prévenue ailleurs", async () => {
+  navigateur("granted");
+  const { relire } = await ouvrir();
+  const attend = async (questions: number) => {
+    reponse = { ...reponse, bots: [veille({ questions })] };
+    await relire();
+    // L'écran suit la lecture au tour suivant.
+    await act(async () => {
+      await Bun.sleep(20);
+    });
+  };
+  await attend(1);
+  await waitFor(() => expect(avis).toHaveLength(1));
+  autreOnglet("escouade-avis:veille", 1);
+  await attend(0);
+  await attend(1);
+  await waitFor(() => expect(avis).toHaveLength(2));
+});
+
+test("un avis groupé déjà montré par un autre onglet ne revient pas", async () => {
+  navigateur("granted");
+  autreOnglet("escouade-avis:ping-avis-1", 1);
+  const { relire } = await ouvrir();
+  reponse = { ...reponse, lastPingId: "avis-1" };
+  await relire();
+  await act(async () => {
+    await Bun.sleep(20);
+  });
+  expect(avis).toHaveLength(0);
 });
 
 /** Une minute, onglet devant ou au fond : combien de lectures de plus ? */

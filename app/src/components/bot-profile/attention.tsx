@@ -7,13 +7,19 @@ import {
   lastPingQueryOptions,
 } from "@/lib/bot-lifecycle/queries";
 import { plural, t } from "@/lib/i18n";
+import {
+  direSiEnVue,
+  enVueQuelquePart,
+  oublierLAvis,
+  prendreLAvis,
+} from "@/lib/notifications/autres-onglets";
 // Whether this browser, or OpenBot Desktop, lets OpenBot interrupt: the same answer the offer to
 // turn notifications on reads, so the two cannot disagree.
 import {
   notificationsAllowed,
   useNotificationPermission,
 } from "@/lib/notifications/permission";
-import { conversationTag, inSight, showNotice } from "@/lib/notifications/show";
+import { conversationTag, showNotice } from "@/lib/notifications/show";
 import {
   type ProactiveSuggestion,
   proactiveSuggestionsQueryOptions,
@@ -230,6 +236,7 @@ function useOpenPath(): (path: string) => void {
 function useAttentionNotifications(bots: BotAttention[] | undefined) {
   const open = useOpenPath();
   const seen = useRef<Map<string, number> | null>(null);
+  useEffect(() => direSiEnVue(), []);
   // Asks OpenBot Desktop now, while OpenBot is in front, so its answer is in before anything needs
   // the person.
   useEffect(() => {
@@ -241,6 +248,9 @@ function useAttentionNotifications(bots: BotAttention[] | undefined) {
     seen.current = new Map(bots.map((bot) => [bot.agentId, asksOf(bot)]));
     // The first answer is the state on arrival, not news.
     if (!previous) return;
+    // Ce qui est réglé libère son avis : la demande suivante en sera un neuf (#2150).
+    for (const [agentId, count] of previous)
+      if ((seen.current.get(agentId) ?? 0) < count) oublierLAvis(agentId);
     const rose = bots.filter(
       (bot) =>
         bot.notify !== "none" && asksOf(bot) > (previous.get(bot.agentId) ?? 0),
@@ -248,8 +258,10 @@ function useAttentionNotifications(bots: BotAttention[] | undefined) {
     if (rose.length === 0) return;
     void notificationsAllowed().then((allowed) => {
       // Someone looking at OpenBot sees the badge and the conversation; a notice is for when they are not.
-      if (!allowed || inSight()) return;
-      for (const bot of rose)
+      if (!allowed || enVueQuelquePart()) return;
+      for (const bot of rose) {
+        // Un autre onglet vient de prévenir (#2150).
+        if (!prendreLAvis(bot.agentId, asksOf(bot))) continue;
         showNotice({
           title: t(`${bot.name} vous attend`, `${bot.name} needs you`),
           body: attentionSummary(bot),
@@ -260,6 +272,7 @@ function useAttentionNotifications(bots: BotAttention[] | undefined) {
           path: noticePath(bot),
           onClick: () => open(noticePath(bot)),
         });
+      }
     });
   }, [bots, open]);
 }
@@ -293,6 +306,8 @@ function usePingNotifications(
     seen.current = lastPingId;
     if (previous === undefined || lastPingId === null) return;
     if (lastPingId === previous) return;
+    // Une seule trace d'avis groupé dans le navigateur, celle du dernier.
+    if (previous) oublierLAvis(`ping-${previous}`);
     void (async () => {
       if (!(await notificationsAllowed())) return;
       const { data } = await refetch();
@@ -301,6 +316,8 @@ function usePingNotifications(
         (agentId) =>
           names.current?.find((bot) => bot.agentId === agentId)?.name,
       );
+      // Un avis par envoi, quel que soit le nombre d'onglets (#2150).
+      if (!prendreLAvis(`ping-${lastPingId}`, 1)) return;
       // Bots lists what the ping carried first, under Needs you.
       showNotice({
         title: notice.title,
