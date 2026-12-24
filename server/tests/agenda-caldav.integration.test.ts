@@ -19,6 +19,7 @@ import {
   ApprovalRefusedError,
   parseApprovalContinuation,
   withApprovalContext,
+  approvalPreview,
 } from "../src/approvals/types";
 import { createAuditStore } from "../src/audit";
 import { createCredentialStore } from "../src/credentials";
@@ -358,6 +359,38 @@ describe("l'agenda dans le magasin (#1051)", () => {
       identifiers: { calendar: "travail" },
     });
     expect(JSON.stringify(reussis)).not.toContain("rapport d'activité");
+  });
+
+  test("#1904 : un nom d'agenda que l'aperçu masquerait n'arrive pas à la carte, l'identifiant reste", async () => {
+    const id = "7c1e5a90-2b1d-4f7e-8a3c-9d0e4b6f1a25";
+    // Un nom qui ressemble à une clé : l'aperçu des validations le masque.
+    const nom = "Bearer abcdefghijklmnopqrstuvwxyz0123456789";
+    expect(approvalPreview(nom)).not.toBe(nom);
+    caldav.agendas.set(id, {
+      id,
+      nom,
+      ecriture: true,
+      objets: new Map<string, string>(),
+    });
+    try {
+      const args = {
+        ...RAPPEL,
+        calendar: id,
+        start: "2030-12-19T14:00:00+01:00",
+        end: "2030-12-19T14:30:00+01:00",
+      };
+      const continuation = inConversation("create_reminder", args);
+      await settled(callIn(continuation));
+      const [request] = await cardsFor(continuation);
+      const carte = (await service.inbox(aliceId)).requests.find(
+        (r) => r.id === request?.id,
+      )?.action;
+      expect(carte?.args).toEqual(args);
+      expect(carte?.agendaNames).toEqual([]);
+      expect(JSON.stringify(carte)).not.toContain(nom);
+    } finally {
+      caldav.agendas.delete(id);
+    }
   });
 
   test("#1904 : la carte a le nom de l'agenda ; renommé après l'accord, l'inscription se fait dans le même", async () => {

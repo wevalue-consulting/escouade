@@ -204,7 +204,7 @@ describe.skipIf(!live)("l'agenda CalDAV contre Radicale (#1051)", () => {
       start: "2026-12-16T11:00:00+01:00",
       end: "2026-12-16T12:00:00+01:00",
     };
-    expect(await avant("create_reminder", creneau)).toBeNull();
+    expect((await avant("create_reminder", creneau))?.refusal).toBeUndefined();
     const refus = await avant("create_reminder", {
       ...creneau,
       checkCalendars: ["collegue"],
@@ -321,7 +321,7 @@ describe.skipIf(!live)("l'agenda CalDAV contre Radicale (#1051)", () => {
   });
 
   test("un rappel : inscrit, relu, et une reprise ne crée ni doublon ni nouvelle écriture", async () => {
-    expect(await avant("create_reminder", rappel)).toBeNull();
+    expect((await avant("create_reminder", rappel))?.refusal).toBeUndefined();
     const avantN = await compter("travail");
     const r = await appel("create_reminder", rappel);
     expect(r.isError).toBe(false);
@@ -336,7 +336,7 @@ describe.skipIf(!live)("l'agenda CalDAV contre Radicale (#1051)", () => {
     expect(reprise.text).toContain("already in calendar travail");
     expect(await compter("travail")).toBe(avantN + 1);
     // La carte d'une reprise n'est pas refusée pour chevauchement avec elle-même.
-    expect(await avant("create_reminder", rappel)).toBeNull();
+    expect((await avant("create_reminder", rappel))?.refusal).toBeUndefined();
   });
 
   test("une invitation : organisateur et invité écrits, relus", async () => {
@@ -385,8 +385,9 @@ describe.skipIf(!live)("l'agenda CalDAV contre Radicale (#1051)", () => {
     );
     expect(refus?.refusal).not.toContain("Entretien");
     expect(
-      await avant("create_reminder", { ...chevauche, overlapAccepted: true }),
-    ).toBeNull();
+      (await avant("create_reminder", { ...chevauche, overlapAccepted: true }))
+        ?.refusal,
+    ).toBeUndefined();
   });
 
   test("un conflit apparu depuis la proposition refuse l'écriture, l'agenda reste intact", async () => {
@@ -396,7 +397,7 @@ describe.skipIf(!live)("l'agenda CalDAV contre Radicale (#1051)", () => {
       start: "2026-12-23T15:00:00+01:00",
       end: "2026-12-23T16:00:00+01:00",
     };
-    expect(await avant("create_reminder", creneau)).toBeNull();
+    expect((await avant("create_reminder", creneau))?.refusal).toBeUndefined();
     const conflit = crlf(
       readFileSync(join(OBJETS, "comite.ics"), "utf8")
         .replace("essai-comite", "essai-conflit-tardif")

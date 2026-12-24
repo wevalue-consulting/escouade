@@ -2,6 +2,16 @@
 // Copyright (c) 2026 WeValue Consulting
 import { createHash } from "node:crypto";
 import {
+  AGENDA_ENVOI_INCONNU,
+  agendaAImporter,
+  agendaDejaInscrite,
+  agendaEcritureRefusee,
+  agendaInscrite,
+  agendaLectureSeule,
+  agendaLigneEntree,
+  agendaReference,
+} from "@openbot/shared/agenda-event";
+import {
   avecPartieCreneaux,
   CALDAV_AUCUN_AGENDA,
   CALDAV_AUCUN_CRENEAU,
@@ -23,7 +33,6 @@ import {
   type PartieCreneaux,
 } from "@openbot/shared/agenda-creneaux";
 import {
-  avecPartieAgenda,
   CALDAV_AGENDA_ATTENDU,
   CALDAV_AGENDAS_ATTENDUS,
   CALDAV_ANNULE,
@@ -60,18 +69,9 @@ import {
   type DroitsAgenda,
   type EvenementAgenda,
   type ManqueAgenda,
+  avecPartieAgenda,
   SEPARATEUR,
 } from "@openbot/shared/agenda-evenements";
-import {
-  AGENDA_ENVOI_INCONNU,
-  agendaAImporter,
-  agendaDejaInscrite,
-  agendaEcritureRefusee,
-  agendaInscrite,
-  agendaLectureSeule,
-  agendaLigneEntree,
-  agendaReference,
-} from "@openbot/shared/agenda-event";
 import { type AgendaName, APPROVAL_PREVIEW_CHARS } from "../approvals/types";
 import { cleanText, surUneLigne } from "../documents/pdf-text";
 import { type AccesAgenda, accesAgendaDe } from "./agenda-coffre";

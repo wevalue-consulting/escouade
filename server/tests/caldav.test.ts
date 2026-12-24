@@ -10,6 +10,20 @@ import {
   test,
 } from "bun:test";
 import {
+  agendaAImporter,
+  agendaDejaInscrite,
+  agendaInscrite,
+  agendaLectureSeule,
+  agendaLigneEntree,
+  agendaReference,
+} from "@openbot/shared/agenda-event";
+import {
+  accesAgendaLuSurEntree,
+  accesAgendaRefuse,
+  entreeAgendaRefusee,
+  installerLecteurAgenda,
+} from "../src/plugins/agenda-coffre";
+import {
   CALDAV_DUREE_INVALIDE,
   CALDAV_NON_LISIBLE,
   caldavAucunLisible,
@@ -26,20 +40,6 @@ import {
   type PartieAgenda,
   partieAgendaDuResultat,
 } from "@openbot/shared/agenda-evenements";
-import {
-  agendaAImporter,
-  agendaDejaInscrite,
-  agendaInscrite,
-  agendaLectureSeule,
-  agendaLigneEntree,
-  agendaReference,
-} from "@openbot/shared/agenda-event";
-import {
-  accesAgendaLuSurEntree,
-  accesAgendaRefuse,
-  entreeAgendaRefusee,
-  installerLecteurAgenda,
-} from "../src/plugins/agenda-coffre";
 import { configurationAgenda } from "../src/plugins/agenda-config";
 import {
   callTool,
@@ -54,8 +54,8 @@ import {
   catalogueOffered,
   closedEntryRefusal,
 } from "../src/plugins/catalogue";
-import { markdownText } from "../src/plugins/markdown-link";
 import { PluginRefusedError } from "../src/plugins/plugin-store/model";
+import { markdownText } from "../src/plugins/markdown-link";
 import { markUntrusted } from "../src/untrusted-content";
 import {
   type AgendaDeTest,
