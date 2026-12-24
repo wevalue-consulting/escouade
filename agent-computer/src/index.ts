@@ -51,6 +51,7 @@ import {
   type PagePurpose,
 } from "./navigation";
 import { readAtOneAddress } from "./page-address";
+import { pageText } from "./page-text";
 import {
   computerOwner,
   NOT_ITS_OWN_COMPUTER_RECORD,
@@ -69,6 +70,7 @@ import {
   parseScrollDelta,
 } from "./request-validation";
 import { type InputMessage, startScreencast } from "./screencast";
+import { enterSecret, SECRET_NOT_ENTERED } from "./secret-entry";
 import {
   HIDDEN_FIELD_SELECTOR,
   hiddenValues,
@@ -82,7 +84,6 @@ import {
   SECRET_ATTRIBUTE,
   unmarkPersonFilled,
 } from "./secret-masking";
-import { enterSecret, SECRET_NOT_ENTERED } from "./secret-entry";
 import { type BotSession, createSessions } from "./sessions";
 import {
   fillSignIn,
@@ -552,38 +553,29 @@ async function restoreHandoffPage(botId: string): Promise<void> {
 async function readablePageText(
   target: Page,
 ): Promise<{ text: string; truncated: boolean }> {
-  const raw = await target.evaluate(
-    (hidden) => {
-      const clone = document.body?.cloneNode(true) as HTMLElement | undefined;
-      if (!clone) return "";
-      for (const node of clone.querySelectorAll(
-        "script, style, noscript, svg",
-      )) {
-        node.remove();
-      }
-      /*
-       * An editor's words are page text, where a field's value is not, so an editor a secret was typed
-       * into, or a person filled in while they held the wheel, says it holds something and not what
-       * (see secret-masking.ts).
-       */
-      for (const { selector, instead } of hidden)
-        for (const node of clone.querySelectorAll(selector))
-          if (
-            !(node instanceof HTMLInputElement) &&
-            !(node instanceof HTMLTextAreaElement) &&
-            !(node instanceof HTMLSelectElement)
-          )
-            node.textContent = instead;
-      return clone.innerText ?? "";
-    },
-    [
-      { selector: `[${SECRET_ATTRIBUTE}]`, instead: MASKED_VALUE },
-      {
-        selector: `[${PERSON_FILLED_ATTRIBUTE}]:not([${SECRET_ATTRIBUTE}])`,
-        instead: PERSON_FILLED_VALUE,
-      },
-    ],
-  );
+  const read = () =>
+    target.evaluate(pageText, {
+      hidden: [
+        // An editor's words are page text, where a field's value is not, so an editor a secret was
+        // typed into, or a person filled in while they held the wheel, says it holds something and not
+        // what (see secret-masking.ts).
+        { selector: `[${SECRET_ATTRIBUTE}]`, instead: MASKED_VALUE },
+        {
+          selector: `[${PERSON_FILLED_ATTRIBUTE}]:not([${SECRET_ATTRIBUTE}])`,
+          instead: PERSON_FILLED_VALUE,
+        },
+      ],
+      enough: 2 * TEXT_EXTRACT_LIMIT,
+    });
+  let raw = await read();
+  // Escouade (#1968) : bien des pages ne montrent rien le temps de se dessiner. Une page sans aucun texte
+  // n'attend pas.
+  for (let times = 0; !raw && times < 4; times += 1) {
+    if (!(await target.evaluate(() => document.body?.textContent?.trim())))
+      break;
+    await Bun.sleep(250);
+    raw = await read();
+  }
 
   const collapsed = raw.replace(/\n{3,}/g, "\n\n").trim();
   return {
