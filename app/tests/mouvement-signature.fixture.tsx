@@ -15,6 +15,7 @@ import {
 } from "@tanstack/react-router";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
+import { ColleagueRow } from "@/components/app-sidebar/colleague-row";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { useDraftGuard } from "@/components/channels/composer/use-draft-guard";
 import { PageRows } from "@/components/layout/page-parts";
@@ -64,7 +65,9 @@ import { screenPassage } from "@/lib/screen-passage";
  * l'adresse, dans son en-tête.
  *
  * Escouade (#832) : le routeur suit aussi les changements d'écran comme celui de l'application
- * (`followScreenChanges`), pour que le test y suive le focus d'un écran à l'autre.
+ * (`followScreenChanges`), pour que le test y suive le focus d'un écran à l'autre. Au bas de la barre, la
+ * vraie ligne d'un collègue IA, avec son menu ; et le profil où il mène, dont le `h1` n'est pas celui de
+ * `PageShell` (#976).
  */
 declare global {
   interface Window {
@@ -198,6 +201,23 @@ function Cadre() {
               </SidebarMenuItem>
             ))}
           </SidebarMenu>
+          <ColleagueRow
+            emphasis="thread"
+            open={false}
+            row={{
+              agentId: "nora",
+              name: "Nora",
+              active: true,
+              assigned: false,
+              pinned: false,
+              currentChannelId: null,
+              title: null,
+              lastMessageAt: null,
+              unread: [],
+              waiting: false,
+              working: false,
+            }}
+          />
           {/* Un menu qui s'ouvre au-dessus de la page : le passage ne doit pas le cacher. */}
           <Popover>
             <PopoverTrigger render={<Button size="sm" variant="ghost" />}>
@@ -287,6 +307,16 @@ const routeTree = root.addChildren([
       getParentRoute: () => cadre,
       path: "/reglages",
       component: () => <Liste prefix="s" title="Settings" />,
+    }),
+    createRoute({
+      getParentRoute: () => cadre,
+      path: "/bots/$agentId",
+      component: () => (
+        <div>
+          <h1 className="font-semibold text-2xl">Nora's profile</h1>
+          <Button type="button">Write to Nora</Button>
+        </div>
+      ),
     }),
   ]),
   // L'accueil : ses étapes changent dans la page, sans changer d'écran.

@@ -1035,5 +1035,45 @@ describe.skipIf(!asked)(
       },
       LONG,
     );
+
+    test(
+      "« Voir le profil », au menu d'une ligne de la barre de gauche : le focus va au titre du profil, annoncé, sans anneau (#976)",
+      async () => {
+        for (const reduce of [false, true]) {
+          const page = await load("/", reduce);
+          await page.getByText("Bots 12").waitFor({ timeout: 8000 });
+          await page.waitForTimeout(700);
+          await page.locator('a[href="/bots/nora/conversation"]').focus();
+          await page.keyboard.press("Shift+F10");
+          await page.getByRole("menuitem", { name: "View profile" }).waitFor();
+          await page.keyboard.press("End");
+          await page.keyboard.press("Enter");
+          await page.waitForFunction(
+            () => document.activeElement?.tagName === "H1",
+            undefined,
+            { timeout: RELEASE_MS + 1000 },
+          );
+          // Le menu est refermé pour de bon : rien ne reprend le focus au titre.
+          await page.waitForTimeout(500);
+          expect(await page.getByRole("menu").count()).toBe(0);
+          expect(await focused(page)).toBe("H1 Nora's profile");
+          expect(await announced(page)).toEqual([
+            { role: "heading", name: "Nora's profile", level: 1 },
+          ]);
+          expect(
+            await page.evaluate(
+              () =>
+                getComputedStyle(document.activeElement as Element)
+                  .outlineStyle,
+            ),
+          ).toBe("none");
+          await page.keyboard.press("Tab");
+          expect(await focused(page)).toBe("BUTTON Write to Nora");
+          expect(await page.locator("h1[tabindex]").count()).toBe(0);
+          await page.close();
+        }
+      },
+      LONG,
+    );
   },
 );

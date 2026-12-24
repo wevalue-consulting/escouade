@@ -72,6 +72,15 @@
   padding: 0;
 }
 
+/*
+ * Escouade (#976) : le titre d'un écran sans `PageShell` reçoit le focus à l'arrivée
+ * (`lib/screen-focus.ts`), le temps de l'avoir. Pas d'anneau, comme sur celui de `PageShell` : ce n'est
+ * pas un contrôle.
+ */
+main h1[tabindex="-1"]:focus {
+  outline: none;
+}
+
 /* The language over a block, at the frame's own edge now that the card around it is gone. */
 [data-streamdown="code-block-header"] > span {
   margin-inline-start: 0;

@@ -13,8 +13,12 @@
  * CE QUI LE CORRIGE. À la fin d'une navigation qui change de chemin (`onRendered` du routeur : le
  * nouvel écran est dans la page), le focus va au titre de l'écran, le `h1` de `PageShell`
  * (`data-slot="page-title"`, focalisable par script seulement : `tabIndex={-1}`). Sans ce titre, il
- * va au `<main>` du cadre, focalisable le temps d'avoir le focus (`tabindex="-1"`, retiré quand il le
- * perd : un clic dans la page ne doit pas le lui rendre). C'est la règle de Modern Web Guidance
+ * va au `h1` que l'écran dessine lui-même (l'accueil, le navigateur, le profil d'un collègue IA, #976),
+ * et sans `h1`, au `<main>` du cadre. L'un et l'autre sont focalisables le temps d'avoir le focus
+ * (`tabindex="-1"`, retiré quand ils le perdent : un clic dans la page ne doit pas le leur rendre).
+ * Changer de fenêtre ne compte pas : l'élément reçoit un `blur`, mais reste celui de la page, et le
+ * navigateur lui rend le focus au retour. Un titre écrit dans une conversation n'est pas celui de
+ * l'écran. C'est la règle de Modern Web Guidance
  * (« same-document transitions », « Accessibility Routing ») : le focus va au titre ou au conteneur
  * de la vue, dès que la page est à jour. Le passage d'écran (#536) n'y change rien : `onRendered`
  * arrive pendant sa mise à jour, avant que le fondu ne joue, et le clavier agit déjà dans le nouvel
@@ -39,8 +43,10 @@
  *   adresse, dans un `<nav>` aussi, reçoit le focus.
  * - Un menu, une fenêtre ou une liste ouverts gardent le focus. S'ils le perdent en se fermant (la
  *   barre de gauche d'un écran étroit est une feuille, qui rend le focus à un bouton de l'écran
- *   d'avant, parti avec lui), il va alors au titre. S'ils le rendent à un élément de la page, il y
- *   reste.
+ *   d'avant, parti avec lui), il va alors au titre. De même s'ils le rendent hors du nouvel écran (le
+ *   menu d'une ligne de la barre de gauche le rend à cette ligne, #976) : après un clic sur la ligne
+ *   elle-même, il irait au titre. S'ils le rendent à un élément du nouvel écran, ou à une autre fenêtre,
+ *   il y reste.
  *
  * LES NAVIGATEURS. `focus({ preventScroll: true })` (Chrome 64, Firefox 68, Safari 15), `closest` et
  * `requestAnimationFrame` : rien de plus récent que le plancher du dépôt (Chrome et Edge 139,
@@ -72,6 +78,9 @@ export type Arrival =
 /** Le titre d'un écran, celui de `PageShell`. */
 export const SCREEN_TITLE = 'h1[data-slot="page-title"]';
 
+/** Où un `h1` est un texte écrit (une réponse, un document), pas le titre de l'écran. */
+export const WRITTEN_CONTENT = '[role="log"], [data-streamdown]';
+
 /**
  * Ce qui garde le focus quand il s'y trouve : un menu, une fenêtre, une liste ouverts. Les fenêtres
  * de Base UI, ses menus surgissants et la barre de gauche d'un écran étroit (une feuille) en sont.
@@ -90,10 +99,17 @@ export function screenOf(doc: Document): HTMLElement | null {
   return doc.querySelector("main");
 }
 
-/** Le titre de l'écran, ou à défaut son cadre. */
+/**
+ * Le titre de l'écran : celui de `PageShell`, sinon le `h1` que l'écran dessine lui-même, à défaut son
+ * cadre.
+ */
 export function screenTarget(doc: Document): HTMLElement | null {
   const screen = screenOf(doc);
-  return (screen ?? doc).querySelector<HTMLElement>(SCREEN_TITLE) ?? screen;
+  const title = (screen ?? doc).querySelector<HTMLElement>(SCREEN_TITLE);
+  if (title || !screen) return title;
+  for (const heading of screen.querySelectorAll<HTMLElement>("h1"))
+    if (!heading.closest(WRITTEN_CONTENT)) return heading;
+  return screen;
 }
 
 /** Le lien de l'élément qui a le focus, s'il est dans un `<nav>` de l'écran : un onglet. */
@@ -137,24 +153,38 @@ export function arrival(
 
 /**
  * Donne le focus à la cible, sans faire défiler la page. Un élément qui n'est pas focalisable (le
- * `<main>`) l'est le temps d'avoir le focus.
+ * `<main>`, le `h1` d'un écran sans `PageShell`) l'est le temps d'avoir le focus.
  */
 export function focusArrival(target: HTMLElement): void {
   if (target.hasAttribute("tabindex") || target.tabIndex >= 0) {
     target.focus({ preventScroll: true });
     return;
   }
-  const release = () => target.removeAttribute("tabindex");
+  const doc = target.ownerDocument;
+  const release = () => {
+    target.removeEventListener("blur", onBlur);
+    target.removeAttribute("tabindex");
+  };
+  const onBlur = () => {
+    // La personne change de fenêtre : le navigateur rendra le focus à cet élément, s'il est encore
+    // focalisable. Sans quoi il retombe sur le `body` (#976).
+    if (doc.hasFocus()) release();
+    else doc.defaultView?.addEventListener("focus", onReturn, { once: true });
+  };
+  // De retour, si le focus est allé ailleurs entre-temps, aucun `blur` ne le dira plus.
+  const onReturn = () => {
+    if (doc.activeElement !== target) release();
+  };
   target.setAttribute("tabindex", "-1");
   target.focus({ preventScroll: true });
   // Refusé (une fenêtre modale rend le reste de la page inerte) : il ne reste pas focalisable.
-  if (target.ownerDocument.activeElement !== target) release();
-  else target.addEventListener("blur", release, { once: true });
+  if (doc.activeElement !== target) release();
+  else target.addEventListener("blur", onBlur);
 }
 
 /**
  * Attend, une image après l'autre et `RELEASE_MS` au plus, que `holder` rende le focus. S'il l'a
- * perdu, il va au titre de l'écran. Rend de quoi arrêter d'attendre.
+ * perdu, ou rendu hors du nouvel écran, il va au titre de l'écran. Rend de quoi arrêter d'attendre.
  */
 export function afterRelease(holder: Element, doc: Document): () => void {
   const view = doc.defaultView;
@@ -172,7 +202,7 @@ export function afterRelease(holder: Element, doc: Document): () => void {
         frame = view.requestAnimationFrame(check);
       return;
     }
-    if (!focusLost(active, doc)) return;
+    if (screenOf(doc)?.contains(active) || active?.closest(HOLDS_FOCUS)) return;
     const target = screenTarget(doc);
     if (target) focusArrival(target);
   };

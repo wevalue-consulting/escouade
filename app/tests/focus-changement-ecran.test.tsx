@@ -34,6 +34,7 @@ import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { channelKeys } from "@/lib/channels/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import {
+  type Arrival,
   afterRelease,
   arrival,
   departureFrom,
@@ -462,6 +463,13 @@ describe("d'un écran à l'autre, le focus va au titre du nouvel écran (#832)",
 describe("les règles, une à une", () => {
   const change = { fromLocation: { pathname: "/a" }, pathChanged: true };
 
+  /**
+   * Le focus va à cet élément. Par identité : `toEqual` sur un élément de happy-dom écrit, quand il
+   * échoue, tout son document (des gigaoctets, qui arrêtent le banc de mutants).
+   */
+  const goesTo = (next: Arrival, element: Element | null) =>
+    element !== null && "to" in next && next.to === element;
+
   function page(html: string) {
     document.body.innerHTML = html;
     return document;
@@ -483,9 +491,12 @@ describe("les règles, une à une", () => {
         doc,
       ),
     ).toEqual({ stay: true });
-    expect(arrival(change, { tab: null }, link, doc)).toEqual({
-      to: doc.querySelector("h1") as HTMLElement,
-    });
+    expect(
+      goesTo(
+        arrival(change, { tab: null }, link, doc),
+        doc.querySelector("h1"),
+      ),
+    ).toBe(true);
   });
 
   test("un menu ou une fenêtre ouverts gardent le focus", () => {
@@ -517,9 +528,12 @@ describe("les règles, une à une", () => {
     const doc = page(
       '<main><a href="/tab">Not a tab</a><h1 data-slot="page-title" tabindex="-1">B</h1></main>',
     );
-    expect(arrival(change, { tab: "/tab" }, doc.body, doc)).toEqual({
-      to: doc.querySelector("h1") as HTMLElement,
-    });
+    expect(
+      goesTo(
+        arrival(change, { tab: "/tab" }, doc.body, doc),
+        doc.querySelector("h1"),
+      ),
+    ).toBe(true);
   });
 
   test("un cadre qui refuse le focus ne reste pas focalisable", () => {
@@ -530,7 +544,91 @@ describe("les règles, une à une", () => {
     expect(main.hasAttribute("tabindex")).toBe(false);
   });
 
-  test("un menu qui perd le focus en se fermant : il va au titre ; rendu à un élément de la page, il y reste", async () => {
+  test("un écran qui dessine lui-même son `h1` : le focus y va ; pas à un titre écrit dans une conversation (#976)", () => {
+    const doc = page(
+      '<main><div role="log"><h1>Said in the chat</h1></div><h1 data-streamdown="heading-1">Written by a Bot</h1><h1 id="own">Good morning</h1></main>',
+    );
+    const own = doc.querySelector("#own") as HTMLElement;
+    expect(goesTo(arrival(change, { tab: null }, doc.body, doc), own)).toBe(
+      true,
+    );
+    // Focalisable le temps d'avoir le focus, comme le cadre.
+    focusArrival(own);
+    expect(doc.activeElement).toBe(own);
+    expect(own.getAttribute("tabindex")).toBe("-1");
+    own.blur();
+    expect(own.hasAttribute("tabindex")).toBe(false);
+    own.remove();
+    expect(
+      goesTo(
+        arrival(change, { tab: null }, doc.body, doc),
+        doc.querySelector("main"),
+      ),
+    ).toBe(true);
+  });
+
+  test("changer de fenêtre ne fait pas perdre le focus au cadre (#976)", () => {
+    const doc = page("<main><p>B</p></main><button>Out</button>");
+    const main = doc.querySelector("main") as HTMLElement;
+    const hasFocus = doc.hasFocus;
+    try {
+      // Ce que fait le navigateur : un `blur`, puis l'élément reste celui de la page.
+      const leave = () => {
+        doc.hasFocus = () => false;
+        main.dispatchEvent(new FocusEvent("blur"));
+      };
+      const comeBack = () => {
+        doc.hasFocus = () => true;
+        window.dispatchEvent(new FocusEvent("focus"));
+      };
+      focusArrival(main);
+      leave();
+      expect(main.getAttribute("tabindex")).toBe("-1");
+      comeBack();
+      expect(main.getAttribute("tabindex")).toBe("-1");
+      expect(doc.activeElement).toBe(main);
+      // Le focus quitte le cadre dans la page : il ne reste pas focalisable.
+      (doc.querySelector("button") as HTMLElement).focus();
+      expect(main.hasAttribute("tabindex")).toBe(false);
+
+      // Le focus est allé ailleurs pendant l'absence, sans que le cadre l'apprenne.
+      focusArrival(main);
+      leave();
+      Object.defineProperty(doc, "activeElement", {
+        configurable: true,
+        get: () => doc.querySelector("button"),
+      });
+      comeBack();
+      expect(main.hasAttribute("tabindex")).toBe(false);
+    } finally {
+      doc.hasFocus = hasFocus;
+      Reflect.deleteProperty(doc, "activeElement");
+    }
+  });
+
+  test("un paramètre qui change pendant qu'un menu se ferme n'arrête pas l'attente (#976)", async () => {
+    const doc = page(
+      '<div role="menu"><a href="/b" role="menuitem" tabindex="-1">B</a></div><main><h1 data-slot="page-title" tabindex="-1">B</h1></main>',
+    );
+    const listeners = new Map<string, (change: unknown) => void>();
+    const router = {
+      subscribe: (event: string, listener: (change: unknown) => void) => {
+        listeners.set(event, listener);
+        return () => listeners.delete(event);
+      },
+    } as unknown as Parameters<typeof followScreenChanges>[0];
+    stops.push(followScreenChanges(router, doc));
+    (doc.querySelector('[role="menuitem"]') as HTMLElement).focus();
+    listeners.get("onRendered")?.(change);
+    // Le menu a encore le focus : on attend. Un filtre change, sans changer d'écran.
+    listeners.get("onRendered")?.({ ...change, pathChanged: false });
+    (doc.querySelector('[role="menu"]') as HTMLElement).remove();
+    await waitFor(() =>
+      expect(doc.activeElement).toBe(doc.querySelector("h1")),
+    );
+  });
+
+  test("un menu qui perd le focus en se fermant : il va au titre ; rendu à un élément du nouvel écran, il y reste ; rendu hors de l'écran, il va au titre", async () => {
     const doc = page(
       '<button id="trigger">Account</button><div role="menu"><a href="/b" role="menuitem" tabindex="-1">B</a></div><main><h1 data-slot="page-title" tabindex="-1">B</h1></main>',
     );
@@ -546,16 +644,30 @@ describe("les règles, une à une", () => {
       expect(doc.activeElement).toBe(doc.querySelector("h1")),
     );
 
-    const again = page(
-      '<button id="trigger">Account</button><div role="menu"><a href="/b" role="menuitem" tabindex="-1">B</a></div><main><h1 data-slot="page-title" tabindex="-1">B</h1></main>',
-    );
-    const second = again.querySelector('[role="menu"]') as HTMLElement;
-    (again.querySelector('[role="menuitem"]') as HTMLElement).focus();
-    stops.push(afterRelease(second, again));
-    const trigger = again.querySelector("#trigger") as HTMLElement;
-    trigger.focus();
-    second.remove();
-    await new Promise((done) => setTimeout(done, 100));
-    expect(again.activeElement).toBe(trigger);
+    /** Un menu se ferme et rend le focus à ce bouton. Rend l'élément qui a le focus ensuite. */
+    const handBack = async (html: string) => {
+      const again = page(
+        `${html}<div role="menu"><a href="/b" role="menuitem" tabindex="-1">B</a></div>`,
+      );
+      const second = again.querySelector('[role="menu"]') as HTMLElement;
+      (again.querySelector('[role="menuitem"]') as HTMLElement).focus();
+      stops.push(afterRelease(second, again));
+      (again.querySelector("#trigger") as HTMLElement).focus();
+      second.remove();
+      await new Promise((done) => setTimeout(done, 100));
+      return again.activeElement?.id;
+    };
+    const heading =
+      '<h1 id="title" data-slot="page-title" tabindex="-1">B</h1>';
+    const button = '<button id="trigger">More</button>';
+    expect(await handBack(`<main>${heading}${button}</main>`)).toBe("trigger");
+    // Une autre fenêtre, ouverte par-dessus, garde le focus aussi.
+    expect(
+      await handBack(
+        `<main>${heading}</main><div role="dialog">${button}</div>`,
+      ),
+    ).toBe("trigger");
+    // La ligne de la barre de gauche dont on a ouvert le menu : hors du nouvel écran (#976).
+    expect(await handBack(`${button}<main>${heading}</main>`)).toBe("title");
   });
 });
