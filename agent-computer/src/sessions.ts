@@ -59,6 +59,8 @@ export type BotSession = {
    * navigating, so it never moves a page out from under someone who has started driving.
    */
   humanInputs: number;
+  /** Escouade (#2125) : son navigateur a été fermé pour faire de la place, et il n'a rien rouvert. */
+  closedForRoom?: boolean;
   /** This Bot's actions on its browser, one at a time in the order they arrived (browser-turns.ts). */
   turns: BrowserTurns;
 };
@@ -240,6 +242,8 @@ export function createSessions(options: SessionsOptions) {
         );
       existing.livePage = undefined;
       existing.browserContext = undefined;
+      // Remis à zéro ou effacé : ce qui a été dit de l'ancien navigateur n'est plus vrai (#2125).
+      existing.closedForRoom = undefined;
       existing.run = mintRun();
       return existing.run;
     },

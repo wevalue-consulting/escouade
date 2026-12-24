@@ -283,6 +283,38 @@ describe.skipIf(!asked)("closing browsers when memory runs high", () => {
   );
 
   test(
+    "past the cap, a Bot a person is working in goes last, and the cap still holds (#2125)",
+    async () => {
+      const held = new Set(["held"]);
+      const { profiles, told } = await profilesFor("cap-held", {
+        memory: async () => undefined,
+        maxBrowsers: 2,
+        heldByPerson: (botId) => held.has(botId),
+      });
+      try {
+        const page = await profiles.page("held");
+        await page.setContent("<input>");
+        await page.fill("input", "typed by a person");
+        await profiles.page("other");
+
+        // "held" is the least recently used of the two, and somebody is typing in it.
+        await profiles.page("asking");
+        expect(told).toEqual(["other"]);
+        expect(await page.inputValue("input")).toBe("typed by a person");
+
+        // Every browser but the newest is somebody's: the one used longest ago goes.
+        held.add("asking");
+        await profiles.page("last");
+        expect(told).toEqual(["other", "held"]);
+        expect(profiles.liveCount()).toBe(2);
+      } finally {
+        await profiles.closeAll();
+      }
+    },
+    LAUNCH_TIMEOUT_MS,
+  );
+
+  test(
     "a person's own browser is never closed for memory, even the one used longest ago",
     async () => {
       // Their Recorder runs in it, so closing it would end what they were recording without a word.

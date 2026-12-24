@@ -116,7 +116,10 @@ export type ScreenshotResult = {
 };
 
 /** The current page as text, without opening anything. Same shape as a navigation, minus the trip. */
-export type ReadResult = Omit<NavigateResult, "elapsedMs">;
+export type ReadResult = Omit<NavigateResult, "elapsedMs"> & {
+  /** Escouade (#2125) : pourquoi la page est vide, quand le navigateur a été fermé pour faire de la place. */
+  browserClosed?: string;
+};
 
 /**
  * One thing on the page a Bot can act on.
@@ -167,6 +170,8 @@ export type SnapshotElement = {
 export type SnapshotResult = {
   untrusted?: string;
   challenge?: BrowserChallenge;
+  /** Voir `ReadResult.browserClosed`. */
+  browserClosed?: string;
   /**
    * Which snapshot these refs belong to. Must be sent back with every action.
    *

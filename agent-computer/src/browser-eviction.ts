@@ -50,9 +50,12 @@ export function keptOpen(window: BrowserWindow): (botId: string) => boolean {
  * A person's native window (`keptOpen`) counts toward the cap like any other and goes last. It is in
  * use whenever the person is in front of it, which this process cannot see: browsing in a native
  * window sends it nothing, so its last use would read as long ago and it would be the first closed,
- * out from under the person, to make room for a Bot. So every Bot's browser is closed before it, and
- * it goes only when nothing else is left to close. A person's cloud browser is ranked by use like a
+ * out from under the person, to make room for a Bot. So every Bot's browser nobody holds is closed
+ * before it, and it goes only when nothing else is left to close. A person's cloud browser is ranked by use like a
  * Bot's. The browser that just launched stays either way, whoever it belongs to.
+ *
+ * Escouade (#2125) : le navigateur d'un collègue IA dont une personne a la main passe lui aussi en
+ * dernier, au même rang que la fenêtre d'une personne (`goesLast`, donné par profiles.ts).
  */
 export function chooseEvictions(
   running: Iterable<[string, Evictable]>,
