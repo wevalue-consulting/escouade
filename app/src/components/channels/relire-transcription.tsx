@@ -81,13 +81,17 @@ async function relire(
     recherche.citation,
     recherche.debut,
     recherche.tape,
+    source.type,
   );
+  // #2084. Le contexte d'une phrase coupée commence après son dernier passage.
+  const fin =
+    trouves.find((passage) => passage.numero === numero)?.jusqua ?? numero;
   // Les numéros commencent à 1 et suivent le fichier, même à repère égal.
   const contexte =
     numero !== undefined
       ? {
           avant: passages.slice(Math.max(0, numero - 3), numero - 1),
-          apres: passages.slice(numero, numero + 2),
+          apres: passages.slice(fin, (fin ?? numero) + 2),
         }
       : undefined;
   return {
