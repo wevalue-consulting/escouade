@@ -30,6 +30,7 @@ import {
   sessionEndedOn,
   sessionJustEnded,
   signedOutBy,
+  tabUsedBy,
   takeReturnPage,
 } from "@/lib/auth/return-page";
 import { watchSession } from "@/lib/auth/session-watch";
@@ -131,6 +132,9 @@ describe("la page gardée", () => {
     setSystemTime(new Date(start + RETURN_PAGE_LIFETIME_MS / 2));
     keepReturnPage(PAGE);
     setSystemTime(new Date(start + RETURN_PAGE_LIFETIME_MS + 1_000));
+    // Relue trop tard, par la page de connexion par exemple, elle quitte aussi le stockage.
+    expect(sessionJustEnded()).toBe(false);
+    expect(window.sessionStorage.getItem(KEY)).toBeNull();
     expect(takeReturnPage("alice", "/")).toBeUndefined();
   });
 
@@ -140,7 +144,7 @@ describe("la page gardée", () => {
   });
 
   test("la garde et la fin de session se complètent, dans les deux ordres", () => {
-    takeReturnPage("alice", "/");
+    tabUsedBy("alice");
     keepReturnPage(PAGE);
     show("/sign");
     sessionEndedOn("alice");
@@ -207,6 +211,21 @@ describe("la garde de l'application", () => {
     signedOutBy("alice");
     await guard(PAGE, null);
     expect(sessionJustEnded()).toBe(false);
+    expect(await guard("/", BRUNO)).toBeUndefined();
+  });
+
+  test("la page d'une personne ne passe pas à la suivante, dont la session finit pendant l'accueil des nouveaux", async () => {
+    const nouveau = {
+      id: "bruno",
+      onboarding: { completedAt: null, step: 1 },
+    };
+    await guard(PAGE, ALICE);
+    await guard(PAGE, null);
+    await guard("/onboarding", nouveau);
+    show("/onboarding");
+    sessionEndedOn("bruno");
+    await guard("/onboarding", null);
+    expect(sessionJustEnded()).toBe(true);
     expect(await guard("/", BRUNO)).toBeUndefined();
   });
 

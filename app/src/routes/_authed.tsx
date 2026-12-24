@@ -7,7 +7,11 @@ import {
   PendingShell,
 } from "../components/layout/pending-shell";
 import { currentUserQueryOptions, needsOnboarding } from "../lib/auth/queries";
-import { keepReturnPage, takeReturnPage } from "../lib/auth/return-page";
+import {
+  keepReturnPage,
+  tabUsedBy,
+  takeReturnPage,
+} from "../lib/auth/return-page";
 import { CopilotProvider } from "../lib/copilot/provider";
 import { AppHotkeys } from "../lib/hotkeys/app-hotkeys";
 import { SkinAccountSync } from "../skins/account-sync";
@@ -23,6 +27,7 @@ export const Route = createFileRoute("/_authed")({
       if (!preload) keepReturnPage(location.href);
       throw redirect({ to: "/sign" });
     }
+    if (!preload) tabUsedBy(user.id);
     /*
      * Somebody who has not finished onboarding goes there and nowhere else. Here rather than in
      * `_app`, so admin and settings are behind the same gate; checked against the destination so

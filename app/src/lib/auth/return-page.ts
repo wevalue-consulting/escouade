@@ -58,7 +58,10 @@ function read(): ReturnPage | undefined {
     ) as Partial<ReturnPage> | null;
     if (!kept || typeof kept.at !== "number") return;
     const age = Date.now() - kept.at;
-    if (age < 0 || age > RETURN_PAGE_LIFETIME_MS) return;
+    if (age < 0 || age > RETURN_PAGE_LIFETIME_MS) {
+      forgetReturnPage();
+      return;
+    }
     return {
       path: pageInThisApp(kept.path),
       ended: kept.ended === true,
@@ -101,7 +104,12 @@ function rememberTabAccount(account: TabAccount) {
 /** Garder la page demandée par une personne sans session, au nom du dernier compte de l'onglet. */
 export function keepReturnPage(path: string) {
   const account = tabAccount();
-  const before = read();
+  const earlier = read();
+  // La page d'une autre personne ne passe pas au compte d'après.
+  const before =
+    earlier?.person === undefined || earlier.person === account?.person
+      ? earlier
+      : undefined;
   const asked = pageInThisApp(path);
   const page: ReturnPage = {
     path: asked ?? before?.path,
@@ -124,6 +132,16 @@ export function forgetReturnPage() {
   } catch {
     // Rien n'a pu y être gardé.
   }
+}
+
+/**
+ * Cette personne est connectée dans cet onglet, sur n'importe quel écran, accueil des nouveaux compris :
+ * la page d'une autre n'a plus personne à attendre.
+ */
+export function tabUsedBy(person: string) {
+  const kept = read();
+  if (kept?.person !== undefined && kept.person !== person) forgetReturnPage();
+  rememberTabAccount({ person, left: false });
 }
 
 /** La session de cette personne a pris fin sans qu'elle se déconnecte : garder la page ouverte. */
@@ -159,7 +177,6 @@ export function takeReturnPage(
 ): string | undefined {
   const kept = read();
   forgetReturnPage();
-  rememberTabAccount({ person, left: false });
   if (!kept || arrivedAt !== "/") return;
   if (kept.person !== undefined && kept.person !== person) return;
   return kept.path;
