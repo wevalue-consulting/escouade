@@ -49,6 +49,10 @@ en a moins de trois. Sur un téléphone, les textes de l'accueil sont alignés �
 gauche, comme sur un ordinateur, et l'écran Bienvenue n'a pas d'image : ses phrases et la Vigilance
 renforcée remplissent l'écran, et l'image n'y tenait pas entière (#530).
 
+Sous l'image animée de Bienvenue, **Arrêter l'animation** la fige, et **Relancer l'animation** la
+reprend, à la souris comme au clavier (#2192). Si votre système demande moins de mouvement, l'image
+ne bouge pas et le bouton n'apparaît pas.
+
 Si votre nom n'est pas déjà connu (ProConnect le fournit d'ordinaire), un écran vous le demande.
 **Continuer** l'enregistre. Sur un champ vide, le bouton reste actif : il ne passe pas à la suite,
 et la phrase « Écrivez votre nom, ou passez cette étape. » s'affiche sous le champ (#1686).

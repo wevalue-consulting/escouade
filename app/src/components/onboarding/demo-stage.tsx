@@ -1,9 +1,20 @@
 import { useReducedMotion } from "motion/react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import { cn } from "@/lib/utils";
 import { IllustrationFrame } from "./illustration-frame";
 
 /** How long one beat of a demo holds before the next. */
 export const DEMO_BEAT_MS = 2400;
+
+/** Escouade (#2192) : la personne a arrêté l'animation avec le bouton qui l'accompagne (`IntroReel`). */
+export const DemoPaused = createContext(false);
 
 /** What a demo draws each beat with. */
 export type DemoBeat = {
@@ -57,6 +68,9 @@ function useOnScreen() {
  * the demo is on screen in a shown tab. Scrolled away, in a background tab, or with the reader's
  * reduced-motion setting on, it stops, and `playing` tells the faces and loops inside to stop too.
  * With reduced motion it holds `rest`, the beat that says the most as a still.
+ *
+ * Escouade (#2192) : arrêtée par la personne (`DemoPaused`), elle garde son temps en cours, et ce qui
+ * bougeait se fige.
  */
 export function DemoStage({
   kind,
@@ -80,7 +94,8 @@ export function DemoStage({
   const reduced = useReducedMotion() === true;
   const [ref, visible] = useOnScreen();
   const [beat, setBeat] = useState(0);
-  const playing = !reduced && visible;
+  const paused = useContext(DemoPaused);
+  const playing = !reduced && visible && !paused;
   useEffect(() => {
     if (!playing || beats < 2) return;
     const timer = setInterval(
@@ -93,7 +108,11 @@ export function DemoStage({
 
   return (
     <div
-      className="flex w-full min-w-0 justify-center"
+      className={cn(
+        "flex w-full min-w-0 justify-center",
+        // `!` : les animations des têtes (`theme.css`) reposent leur état de lecture.
+        paused && "[&_*]:[animation-play-state:paused]!",
+      )}
       data-demo={kind}
       data-demo-beat={shown}
       data-playing={playing ? "" : undefined}

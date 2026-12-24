@@ -77,10 +77,16 @@ test("the intro reel plays three scenes, starting with the welcome, captioned in
       "Ask in plain words. A Bot does the work and tells you when it's done.",
     ),
   ).toBeTruthy();
-  // A picture and its caption: nothing in the reel to press.
+  // A picture and its caption: nothing in the picture to press.
   expect(
-    view.container.querySelectorAll("button, a, input, textarea, [tabindex]"),
+    view.container.querySelectorAll(
+      '[role="img"] :is(button, a, input, textarea, [tabindex])',
+    ),
   ).toHaveLength(0);
+  // Escouade (#2192) : et un seul bouton dessous, qui arrête l'animation.
+  expect(
+    view.getAllByRole("button").map((button) => button.textContent),
+  ).toEqual(["Pause the animation"]);
 });
 
 test("without a Bot computer, the intro reel plays two scenes", () => {
