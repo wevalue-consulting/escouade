@@ -1,4 +1,5 @@
 import { useFrontendTool, useHumanInTheLoop } from "@copilotkit/react-core/v2";
+import { COMPETENCE_INCONNUE } from "@openbot/shared/lecture-echouee";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { z } from "zod";
 import { ProposedSkillCard } from "@/components/skills/proposed-skill";
@@ -101,7 +102,7 @@ export function SkillTools() {
       const { skills } = await page();
       const skill = skills.find((candidate) => candidate.slug === wanted);
       if (!skill) {
-        return `There is no skill called ${wanted} that this person can see. Call list_skills for the ones there are.`;
+        return `${COMPETENCE_INCONNUE}${wanted} that this person can see. Call list_skills for the ones there are.`;
       }
       return describeSkill(skill);
     },

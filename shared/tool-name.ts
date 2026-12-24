@@ -1034,7 +1034,11 @@ function goalTools(names: {
 }): Record<string, OwnTool> {
   return {
     [names.create]: { running: "Creating a goal", done: "Created a goal" },
-    [names.list]: { running: "Checking goals", done: "Checked goals" },
+    [names.list]: {
+      running: "Checking goals",
+      done: "Checked goals",
+      attempted: "Check goals",
+    },
     [names.update]: { running: "Updating a goal", done: "Updated a goal" },
     [names.report]: {
       running: "Recording progress",
@@ -1078,6 +1082,7 @@ const OWN_TOOLS: Record<string, OwnTool> = {
   [LOAD_SKILL]: {
     running: "Reading a skill",
     done: "Read a skill",
+    attempted: "Read a skill",
     answersTheModel: true,
   },
   // Claude Code's own search over the tools a Claude Agent SDK Bot holds, the same step as the one
@@ -1109,11 +1114,17 @@ const OWN_TOOLS: Record<string, OwnTool> = {
   list_skills: {
     running: "Checking existing skills",
     done: "Checked existing skills",
+    attempted: "Check existing skills",
   },
-  read_skill: { running: "Reading a skill", done: "Read a skill" },
+  read_skill: {
+    running: "Reading a skill",
+    done: "Read a skill",
+    attempted: "Read a skill",
+  },
   list_skill_tools: {
     running: "Checking available tools",
     done: "Checked available tools",
+    attempted: "Check available tools",
   },
   save_skill: { running: "Proposing a skill", done: "Proposed a skill" },
 
@@ -1127,14 +1138,17 @@ const OWN_TOOLS: Record<string, OwnTool> = {
   list_bots: {
     running: "Checking existing Bots",
     done: "Checked existing Bots",
+    attempted: "Check existing Bots",
   },
   read_bot: {
     running: "Reading a Bot's instructions",
     done: "Read a Bot's instructions",
+    attempted: "Read a Bot's instructions",
   },
   list_bot_skills: {
     running: "Checking available skills",
     done: "Checked available skills",
+    attempted: "Check available skills",
   },
   save_bot: { running: "Proposing a new Bot", done: "Proposed a new Bot" },
 
@@ -1155,6 +1169,7 @@ const OWN_TOOLS: Record<string, OwnTool> = {
   recall_personal_memory: {
     running: "Checking its memory of you",
     done: "Checked its memory of you",
+    attempted: "Check its memory of you",
   },
   remember_personal_fact: {
     running: "Saving a memory",
@@ -1181,6 +1196,7 @@ const OWN_TOOLS: Record<string, OwnTool> = {
   list_follow_ups: {
     running: "Checking follow-ups",
     done: "Checked follow-ups",
+    attempted: "Check follow-ups",
   },
   cancel_follow_up: {
     running: "Cancelling a follow-up",

@@ -33,6 +33,7 @@
  * qu'il tient. Ce qu'il peut appeler reste ses autorisations, et chaque appel passe par la porte.
  */
 
+import { COMPETENCE_ABSENTE } from "@openbot/shared/lecture-echouee";
 import { LOAD_SKILL } from "@openbot/shared/methodes";
 import type { GrantedTool } from "@openbot/toolkit/granted-tool";
 import { z } from "zod";
@@ -115,7 +116,7 @@ export function loadSkillTool(
       const skill = parSlug.get(slug);
       const instructions = skill?.instructions?.trim();
       if (!skill || !instructions)
-        return `Aucune compétence « ${slug} » parmi les tiennes. Tes compétences : ${[...parSlug.keys()].join(", ")}.`;
+        return `${COMPETENCE_ABSENTE}${slug} » parmi les tiennes. Tes compétences : ${[...parSlug.keys()].join(", ")}.`;
       return [enTete(skill, tenus), instructions].join("\n\n");
     },
   };

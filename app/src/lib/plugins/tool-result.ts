@@ -7,9 +7,10 @@ import {
   declinedByPerson,
   doneByPerson,
   isMaybeRun,
-  OUTCOME_UNKNOWN,
   notSentAgain,
+  OUTCOME_UNKNOWN,
 } from "@openbot/shared/approval-outcomes";
+import { lectureEchouee } from "@openbot/shared/lecture-echouee";
 import { REPLI_AGENDA } from "@openbot/shared/microsoft-calendar";
 import { t } from "../i18n";
 import { creneauxPourPersonne } from "./agenda-creneaux";
@@ -307,6 +308,34 @@ export function toolResultFailed(result: string | undefined): boolean {
     answer.startsWith("The vendor reported an error:") ||
     answer.startsWith("That tool could not be called")
   );
+}
+
+/**
+ * Escouade (#2037) : une lecture d'un outil propre qui n'a pas eu lieu, que sa réponse ne disait qu'au
+ * collègue IA. Une phrase pour la personne, et le texte exact, écrit pour le modèle, à part pour un
+ * détail replié. Undefined pour toute autre réponse, dont celle d'un outil que le collègue n'a pas
+ * ({@link unofferedTool}). Les outils des applications sont reconnus par {@link toolResultFailed}.
+ */
+export function lectureEchoueePourPersonne(
+  name: string,
+  answer: string,
+): { sentence: string; detail: string } | undefined {
+  const echec = unofferedTool(answer)
+    ? undefined
+    : lectureEchouee(name, answer);
+  if (!echec) return undefined;
+  const sentence = {
+    "piece-jointe": t(
+      "Cette pièce jointe n'a pas été lue.",
+      "This attachment wasn't read.",
+    ),
+    introuvable: t(
+      "Ce collègue IA n'a pas trouvé ce qu'il voulait lire.",
+      "This Bot couldn't find what it wanted to read.",
+    ),
+    etape: t("Cette étape n'a pas abouti.", "This step didn't work."),
+  }[echec];
+  return { sentence, detail: withoutUntrustedEnvelope(answer) };
 }
 
 /**
