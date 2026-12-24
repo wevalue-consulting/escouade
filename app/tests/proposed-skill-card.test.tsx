@@ -237,10 +237,11 @@ test("no finished skill card shows a sentence written for the model", async () =
       .split(/(?<=[.;:]) /)
       .filter((sentence) => sentence.length > 12 && shown.includes(sentence));
     expect({ kind, leaked }).toEqual({ kind, leaked: [] });
-    // La compétence trouvée sous cette commande est celle que la carte a enregistrée.
+    // Enregistrée, la compétence trouvée sous cette commande est celle de la carte. Refusée, rien n'a
+    // été écrit : la proposition reste un remplacement.
     expect({ kind, replace: shown.includes("Replace") }).toEqual({
       kind,
-      replace: false,
+      replace: kind === "declined",
     });
     cleanup();
   }

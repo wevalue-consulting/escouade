@@ -2093,7 +2093,8 @@ deux premières tâches : **Créer un collègue IA** ou **Écrire une compétenc
   ensuite : sur la page du nouveau collègue IA, où vous lui donnez vos propres applications, et où
   un administrateur accorde le reste. La carte le rappelle.
 - **Une compétence** suit la même méthode : il regarde d'abord vos compétences, vous pose ses
-  questions, puis une carte : **La créer** ou **Ne pas enregistrer**.
+  questions, puis une carte : **La créer** ou **Ne pas enregistrer**. Une fois la compétence
+  enregistrée, la carte mène à la page où la confier à un collègue IA.
 - **Il ne fait rien d'autre.** Une demande hors de ce travail, un courrier à rédiger par exemple, il
   la refuse en une phrase et vous dit à qui la confier : le collègue IA qui convient, ou
   l'Assistant général. L'Assistant général, lui, ne crée plus de collègue IA et vous renvoie vers

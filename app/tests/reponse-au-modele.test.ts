@@ -11,13 +11,21 @@ import { Glob } from "bun";
  * ne sont pas pour elle. Chaque carte la lit et dit ce qui s'est passé avec ses propres mots.
  */
 const SRC = join(import.meta.dir, "..", "src");
-const TELLE_QUELLE = />\s*\{\s*(?:props\.)?result\s*\}\s*</g;
+const TELLE_QUELLE =
+  />\s*\{\s*(?:String\()?(?:props\.)?result(?![\w.(])[^{}]*\}\s*</g;
 
 test("aucun composant n'affiche telle quelle la réponse d'un outil", () => {
   // Le motif reconnaît bien le défaut d'origine.
-  expect(
-    '<p className="text-sm">{result}</p>'.match(TELLE_QUELLE),
-  ).toHaveLength(1);
+  for (const defaut of [
+    '<p className="text-sm">{result}</p>',
+    '<p>{props.result ?? ""}</p>',
+    "<p>{String(result)}</p>",
+  ])
+    expect({ defaut, vus: defaut.match(TELLE_QUELLE)?.length }).toEqual({
+      defaut,
+      vus: 1,
+    });
+  expect("<p>{result.title}</p>".match(TELLE_QUELLE)).toBeNull();
   const fautifs: string[] = [];
   let lus = 0;
   for (const fichier of new Glob("**/*.tsx").scanSync(SRC)) {

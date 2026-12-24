@@ -70,6 +70,7 @@ export function ProposedSkillCard({
       <Finished
         outcome={skillCardOutcome(result)}
         personal={personal}
+        replaces={replaces}
         slug={args.slug}
       />
     );
@@ -252,16 +253,19 @@ function PutItOnABot({ slug }: { slug: string }) {
 
 /**
  * Escouade (#1965) : la carte terminée, dite à la personne. Jamais la réponse enregistrée : elle est
- * écrite pour le modèle, en anglais, avec ses consignes. Le titre ne dit plus « Remplacer » : la
- * compétence qu'on trouve maintenant sous cette commande est celle que cette carte a enregistrée.
+ * écrite pour le modèle, en anglais, avec ses consignes. Enregistrée, elle ne dit plus « Remplacer » :
+ * la compétence qu'on trouve maintenant sous cette commande est celle de cette carte. Refusée, rien
+ * n'a été écrit, et le titre reste celui de la proposition.
  */
 function Finished({
   outcome,
   personal,
+  replaces,
   slug,
 }: {
   outcome: ReturnType<typeof skillCardOutcome>;
   personal: boolean;
+  replaces: { title: string } | undefined;
   slug: string | undefined;
 }) {
   if (outcome === "unwritable") return <NotSavedAsWritten />;
@@ -298,7 +302,13 @@ function Finished({
             : t("Terminé", "Done")}
         </Badge>
       }
-      title={titleFor(slug, undefined)}
+      title={
+        outcome === "declined"
+          ? titleFor(slug, replaces)
+          : slug
+            ? t(`Compétence /${slug}`, `Skill /${slug}`)
+            : t("Compétence", "Skill")
+      }
     >
       <p className="text-sm">
         {outcome === "declined"

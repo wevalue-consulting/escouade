@@ -340,8 +340,8 @@ function Finished({
         {outcome.failed.length > 0 ? (
           <p>
             {t(
-              `Compétences non données : ${commandes(outcome.failed)}. Seul un administrateur peut donner une compétence qui n'est pas à vous.`,
-              `Skills not added: ${commandes(outcome.failed)}. Only an admin can add a skill that isn't yours.`,
+              `Compétences non données : ${commandes(outcome.failed)}. Réessayez depuis sa page ; une compétence de l'espace de travail se demande à un administrateur.`,
+              `Skills not added: ${commandes(outcome.failed)}. Try again from its page; ask an admin for one of the workspace's skills.`,
             )}
           </p>
         ) : null}

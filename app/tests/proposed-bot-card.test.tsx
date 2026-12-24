@@ -383,7 +383,7 @@ test("a finished card says which skills the Bot got and which it didn't", async 
   ).toBeTruthy();
   expect(
     view.getByText(
-      "Skills not added: /compte-rendu-reunion. Only an admin can add a skill that isn't yours.",
+      "Skills not added: /compte-rendu-reunion. Try again from its page; ask an admin for one of the workspace's skills.",
     ),
   ).toBeTruthy();
 });
@@ -396,6 +396,27 @@ test("the outcome is read back from every answer the card gives", () => {
     kind: "unwritable",
   });
   expect(botCardOutcome("Something else.")).toEqual({ kind: "inconnue" });
+  // Une commande hors format vient du modèle : elle se relit entière, donnée ou non.
+  for (const [granted, failed] of [
+    [[], ["Compte-Rendu", "compte_rendu"]],
+    [["bon"], ["MAJ"]],
+    [["v1.2", "bon"], []],
+    [["v1.2"], ["v2.0", "Autre"]],
+  ])
+    expect(
+      botCardOutcome(
+        botCardAnswer.created({
+          ...MADE,
+          granted: granted ?? [],
+          failed: failed ?? [],
+        }),
+      ),
+    ).toEqual({
+      kind: "created",
+      agentId: "agent_1",
+      granted: granted ?? [],
+      failed: failed ?? [],
+    });
   // Une réponse d'avant les pages des collègues IA garde son lien.
   expect(
     botCardOutcome("Created. Its profile is at /agents?agent=agent_9."),

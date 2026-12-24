@@ -115,16 +115,26 @@ export function botCardOutcome(result: string): BotCardOutcome {
   if (wasCreated(result)) {
     // Après le nom, qui est un texte libre : lui ne peut pas passer pour une compétence.
     // Une réponse d'avant ce repère n'a que le lien, et se lit en entier.
-    const faits = result.slice(Math.max(0, result.lastIndexOf(EXISTS_MARKER)));
-    const slugs = (partie: string | undefined) =>
-      [...(partie ?? "").matchAll(/\/([a-z0-9-]+)/g)].flatMap(([, slug]) =>
-        slug ? [slug] : [],
-      );
+    const depuis = result.lastIndexOf(EXISTS_MARKER);
+    const faits =
+      depuis < 0 ? result : result.slice(depuis + EXISTS_MARKER.length);
+    /*
+     * Les listes telles que `created` les écrit, `/a, /b`, et non d'après la forme d'une commande :
+     * `skillSlugsIn` laisse passer ce que le modèle a nommé, comme `/Compte-Rendu`, et une compétence
+     * non donnée doit se lire même quand sa commande est fausse.
+     */
+    const liste = (texte: string | undefined) =>
+      (texte ?? "").split(", ").flatMap((commande) => {
+        const slug = commande.trim().replace(/^\//, "");
+        return slug ? [slug] : [];
+      });
+    const donnees = /^ It holds (\/.*?)\.(?= \/| It was granted )/.exec(faits);
+    const reste = donnees ? faits.slice(donnees[0].length) : faits;
     return {
       kind: "created",
       agentId: createdBotIdIn(faits),
-      granted: slugs(/It holds ([^.]*)\./.exec(faits)?.[1]),
-      failed: slugs(/([^.]*) could not be put on it/.exec(faits)?.[1]),
+      granted: liste(donnees?.[1]),
+      failed: liste(/^ (\/.*?) could not be put on it;/.exec(reste)?.[1]),
     };
   }
   if (result === botCardAnswer.declined()) return { kind: "declined" };
