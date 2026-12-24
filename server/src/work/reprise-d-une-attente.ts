@@ -5,9 +5,9 @@
  * Escouade (#1856, #1868) : LA REPRISE D'UN TOUR QUI ATTENDAIT UNE PERSONNE, PAR LA FILE.
  *
  * Un tour sans écran s'arrête sur une demande, et reprend quand elle est close : une connexion à un
- * site (`passwords/resume-sweep.ts`), ou une demande d'aide ou de secret sur l'ordinateur
- * (`computer/help-resume.ts`), ou un compte à connecter (#2021, `plugins/connexion-reprise.ts`). La reprise est un travail de la file (`work_items`), comme celle d'une
- * validation : elle survit à un redémarrage. La boucle suit les règles de celle des réponses
+ * site (`passwords/resume-sweep.ts`), une demande d'aide ou de secret sur l'ordinateur
+ * (`computer/help-resume.ts`), ou un compte à connecter (#2021, `plugins/connexion-reprise.ts`). La
+ * reprise est un travail de la file (`work_items`), comme celle d'une validation : elle survit à un redémarrage. La boucle suit les règles de celle des réponses
  * (`approvals/person-response-sweep.ts`) :
  * - la conversation est occupée : rien n'a tourné, la reprise attend sans compter d'essai ;
  * - le tour repris s'arrête sur une autre demande : la reprise est faite, et ce qui attendait la

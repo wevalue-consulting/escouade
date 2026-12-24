@@ -2117,6 +2117,13 @@ if (editionHasMemory(config.edition)) console.info(rappelParSens.etat());
 // Follow-ups a Bot schedules for itself, on the shared work queue. See agents/wake-up.ts.
 const wakeUpStore = createWakeUpStore(database, { auditStore: bootAuditStore });
 
+/** Escouade (#2021) : une tâche programmée attend le compte à connecter, et reprend avec lui. */
+const attendreLaConnexionPour = (
+  ownerUserId: string,
+  botId: string,
+  initiator: AuditInitiator,
+) => createAttendreLaConnexion(database, { ownerUserId, botId, initiator });
+
 const loadToolsForActor =
   (actorId: string, initiator: AuditInitiator = PERSON_INITIATOR) =>
   async (botId: string) => [
@@ -2140,6 +2147,7 @@ const loadToolsForActor =
       store: pluginStore,
       botId,
       actorId,
+      attendreLaConnexion: attendreLaConnexionPour(actorId, botId, initiator),
       composioConfigured: Boolean(composio),
       ...(composio ? { directory: () => composio.broker.listApps() } : {}),
       sharedAudience: sharedUseStore.admitsPerson,
@@ -2164,12 +2172,7 @@ const loadToolsForActor =
       // d'équipe d'un autre, avec son accord, dépensé quand l'appel part.
       credentialActorFor: teamBots.credentialActorFor(actorId, botId),
       spendOneTimeConsent: teamBots.spendOneTimeConsent(actorId, botId),
-      // Escouade (#2021) : une tâche programmée attend le compte à connecter, et reprend avec lui.
-      attendreLaConnexion: createAttendreLaConnexion(database, {
-        ownerUserId: actorId,
-        botId,
-        initiator,
-      }),
+      attendreLaConnexion: attendreLaConnexionPour(actorId, botId, initiator),
     })),
   ];
 

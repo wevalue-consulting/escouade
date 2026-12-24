@@ -158,8 +158,8 @@ export const auditEventTypes = [
   /*
    * Escouade (#603) : un tour sans navigateur arrêté, par une personne (son Stop) ou par son délai,
    * et que personne ne relance : une tâche, une reprise après validation, la réponse à une question,
-   * une reprise après une connexion à un site (#1856), une aide dans le navigateur (#1868) ou un compte connecté (#2021), ou une
-   * routine. Cible `agent` (le collègue IA), sur la personne du tour ; sans initiateur pour le Stop d'une
+   * une reprise après une connexion à un site (#1856), une aide dans le navigateur (#1868) ou la
+   * connexion d'un compte (#2021), ou une routine. Cible `agent` (le collègue IA), sur la personne du tour ; sans initiateur pour le Stop d'une
    * personne, le déploiement pour le délai. `payload` : `bot`, `stoppedBy` (`person` ou `deadline`), `work` (`task`,
    * `approval_resume`, `question_response`, `sign_in_resume`, `computer_help_resume`,
    * `app_connection_resume`, `routine`),

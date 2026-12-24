@@ -17,6 +17,7 @@ import {
 } from "@openbot/shared/connect-prompt";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { and, eq } from "drizzle-orm";
+import { sourceThreadId } from "../agents/source-thread";
 import { currentApprovalContext } from "../approvals/types";
 import type { AuditInitiator } from "../audit";
 import type { Database } from "../db/client";
@@ -45,10 +46,14 @@ export const enAttenteDuCompte = ({ title, reason }: ConnectPrompt) =>
  *
  * `depuis` est l'heure où l'appel est parti : seule une connexion faite après relance le tour. Un compte
  * qui se lit connecté et que l'application refuse toujours ne le relance donc jamais en boucle.
+ *
+ * `origine` est le fil où les outils ont été préparés (`sourceThreadId`). Celui d'un sous-agent n'est pas
+ * le sien : son attente ne serait celle d'aucun passage.
  */
 export type AttendreLaConnexion = (
   error: unknown,
   depuis: Date,
+  origine?: string,
 ) => Promise<HeadlessToolSuspension | null>;
 
 export function createAttendreLaConnexion(
@@ -60,8 +65,11 @@ export function createAttendreLaConnexion(
   },
 ): AttendreLaConnexion {
   const { ownerUserId, botId, initiator } = tour;
-  return async (error, depuis) => {
-    if (initiator?.kind !== "routine" || !currentApprovalContext()) return null;
+  return async (error, depuis, origine) => {
+    const contexte = currentApprovalContext();
+    if (initiator?.kind !== "routine" || !contexte) return null;
+    const fil = sourceThreadId() ?? origine;
+    if (fil && fil !== contexte.threadId) return null;
     const refus = compteAConnecter(error);
     if (!refus) return null;
     // Une relance ou un point de suivi porte aussi ce genre, sans passage à reprendre.
@@ -94,7 +102,7 @@ export function createAttendreLaConnexion(
       botId,
       serverId,
       appConnectionWaitId,
-      continuation: currentApprovalContext(),
+      continuation: contexte,
     });
   };
 }

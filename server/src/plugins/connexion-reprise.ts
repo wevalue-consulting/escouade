@@ -14,7 +14,7 @@
 import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Database } from "../db/client";
-import { routineRuns, workItems } from "../db/schema";
+import { routineRuns, routines, workItems } from "../db/schema";
 import { compteNonReprisParce } from "../people/ecart";
 import { ThreadNotFoundError } from "../runtime/local-thread-platform";
 import type { WorkItem, WorkQueue } from "../work/queue";
@@ -55,6 +55,9 @@ export const COMPTE_JAMAIS_CONNECTE =
 export const EXECUTION_REMPLACEE =
   "Une exécution plus récente de cette tâche a pris le relais.";
 
+export const TACHE_DESACTIVEE =
+  "La tâche a été désactivée pendant qu'elle attendait votre compte : cette exécution est abandonnée.";
+
 export const COMPTE_NON_REPRIS =
   "Je n'ai pas pu reprendre mon travail après la connexion de votre compte. Demandez-moi de continuer.";
 export const COMPTE_REPRISE_COUPEE =
@@ -89,6 +92,71 @@ const passageQuiAttend = (id: string) =>
     sql`${routineRuns.waiting}->>'appConnectionWaitId' = ${id}`,
   );
 
+/** Le passage est clos sans tour : la page et l'historique disent pourquoi. */
+const clorePassage = (database: Database, id: string, raison: string) =>
+  database
+    .update(routineRuns)
+    .set({
+      status: "skipped",
+      error: raison,
+      waiting: null,
+      finishedAt: sql`now()`,
+    })
+    .where(passageQuiAttend(id));
+
+/**
+ * Pourquoi ce passage ne repartira plus, compte connecté ou non. Lu à chaque veille, puis juste avant la
+ * reprise.
+ *
+ * Chaque nuit sans compte laisse un passage en attente. Un seul repart, le plus récent : sinon la
+ * personne qui reconnecte son compte recevrait d'un coup le travail de toutes ces nuits. Un passage plus
+ * récent qui tourne encore compte aussi : c'est « Lancer maintenant », juste après la connexion.
+ */
+async function neRepartiraPas(
+  database: Database,
+  passage: { id: string; routineId: string; enabled: boolean },
+  serverId: string,
+): Promise<string | null> {
+  if (!passage.enabled) return TACHE_DESACTIVEE;
+  const [suivant] = await database
+    .select({ id: routineRuns.id })
+    .from(routineRuns)
+    .where(
+      and(
+        eq(routineRuns.routineId, passage.routineId),
+        // Comparées par la base : lue ici, l'heure perd ses microsecondes, et un passage se
+        // croirait plus récent que lui-même.
+        sql`${routineRuns.startedAt} > (select r.started_at from ${routineRuns} r where r.id = ${passage.id})`,
+        or(
+          isNull(routineRuns.status),
+          eq(routineRuns.status, "succeeded"),
+          and(
+            eq(routineRuns.status, "waiting"),
+            sql`${routineRuns.waiting}->>'serverId' = ${serverId}`,
+          ),
+        ),
+      ),
+    )
+    .limit(1);
+  return suivant ? EXECUTION_REMPLACEE : null;
+}
+
+async function passageDe(database: Database, id: string) {
+  const [passage] = await database
+    .select({
+      id: routineRuns.id,
+      routineId: routineRuns.routineId,
+      enabled: routines.enabled,
+      waiting: routineRuns.waiting,
+      error: routineRuns.error,
+    })
+    .from(routineRuns)
+    .innerJoin(routines, eq(routines.id, routineRuns.routineId))
+    .where(passageQuiAttend(id))
+    .limit(1);
+  return passage;
+}
+
 export function createConnexionWatchTick(deps: {
   queue: WorkQueue;
   owner: string;
@@ -99,17 +167,8 @@ export function createConnexionWatchTick(deps: {
   const { queue, database, owner } = deps;
   const finir = (item: WorkItem) =>
     queue.finish({ kind: item.kind, key: item.key, owner });
-  /** Le passage est clos sans tour : la page et l'historique disent pourquoi. */
   const abandonner = async (item: WorkItem, raison: string) => {
-    await database
-      .update(routineRuns)
-      .set({
-        status: "skipped",
-        error: raison,
-        waiting: null,
-        finishedAt: sql`now()`,
-      })
-      .where(passageQuiAttend(item.key));
+    await clorePassage(database, item.key, raison);
     await finir(item);
   };
   /** La veille finie et la reprise due, ensemble ou pas du tout. */
@@ -138,36 +197,6 @@ export function createConnexionWatchTick(deps: {
         .values({ kind: APP_RESUME_KIND, key: item.key, payload: demande })
         .onConflictDoNothing();
     });
-  /**
-   * Chaque nuit sans compte laisse un passage en attente. Un seul repart, le plus récent : sinon la
-   * personne qui reconnecte son compte recevrait d'un coup le travail de toutes ces nuits.
-   */
-  const remplace = async (
-    passage: { id: string; routineId: string },
-    serverId: string,
-  ) => {
-    const [suivant] = await database
-      .select({ id: routineRuns.id })
-      .from(routineRuns)
-      .where(
-        and(
-          eq(routineRuns.routineId, passage.routineId),
-          // Comparées par la base : lue ici, l'heure perd ses microsecondes, et un passage se
-          // croirait plus récent que lui-même.
-          sql`${routineRuns.startedAt} > (select r.started_at from ${routineRuns} r where r.id = ${passage.id})`,
-          or(
-            eq(routineRuns.status, "succeeded"),
-            and(
-              eq(routineRuns.status, "waiting"),
-              sql`${routineRuns.waiting}->>'serverId' = ${serverId}`,
-            ),
-          ),
-        ),
-      )
-      .limit(1);
-    return suivant !== undefined;
-  };
-
   /**
    * Le tour s'est arrêté sans un mot : le fil ne montrerait qu'un appel sans réponse. Écrit d'ici, et
    * non par le lanceur, pour le dire aussi quand un tour repris attend un second compte. L'identifiant
@@ -211,23 +240,14 @@ export function createConnexionWatchTick(deps: {
         uncounted: true,
         payload: { dit },
       });
-    const [passage] = await database
-      .select({
-        id: routineRuns.id,
-        routineId: routineRuns.routineId,
-        waiting: routineRuns.waiting,
-        error: routineRuns.error,
-      })
-      .from(routineRuns)
-      .where(passageQuiAttend(item.key))
-      .limit(1);
+    const passage = await passageDe(database, item.key);
     if (!passage) {
       // Le tour arrêté se termine à peine, ou la tâche est supprimée.
       await (age < PASSAGE_ECRIT_MS ? encore() : finir(item));
       return;
     }
-    if (await remplace(passage, demande.serverId))
-      return abandonner(item, EXECUTION_REMPLACEE);
+    const raison = await neRepartiraPas(database, passage, demande.serverId);
+    if (raison) return abandonner(item, raison);
     const connecte = await deps.compteConnecteDepuis(demande);
     if (connecte && Date.parse(connecte) > depuis)
       return passerLaMain(item, demande);
@@ -284,13 +304,19 @@ export function createConnexionResumeTick(
       ecart: compteNonReprisParce,
     },
     lire: async (item) => {
-      const { ownerUserId, botId, title } = demandeSchema.parse(item.payload);
-      const [passage] = await deps.database
-        .select({ waiting: routineRuns.waiting })
-        .from(routineRuns)
-        .where(passageQuiAttend(item.key))
-        .limit(1);
+      const { ownerUserId, botId, serverId, title } = demandeSchema.parse(
+        item.payload,
+      );
+      const passage = await passageDe(deps.database, item.key);
       if (!passage?.waiting) return null;
+      // Coupée, la reprise a pu agir : la personne doit l'apprendre, quoi qu'il soit arrivé depuis.
+      const raison = item.cutOff
+        ? null
+        : await neRepartiraPas(deps.database, passage, serverId);
+      if (raison) {
+        await clorePassage(deps.database, item.key, raison);
+        return null;
+      }
       return {
         id: item.key,
         ownerUserId,

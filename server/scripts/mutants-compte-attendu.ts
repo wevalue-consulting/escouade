@@ -15,6 +15,7 @@ const ECRAN = "app/tests/tache-vous-attend.test.tsx";
 
 const ATTENTE = "server/src/plugins/connexion-attendue.ts";
 const REPRISE = "server/src/plugins/connexion-reprise.ts";
+const CARTE = "server/src/plugins/app-access-tool.ts";
 const OUTILS = "server/src/plugins/tools.ts";
 const PAGE = "app/src/components/routines/routines-list.tsx";
 
@@ -35,9 +36,9 @@ const MUTANTS: Mutant[] = [
   ),
   mutant(
     "un sous-agent arrête son tour sur une attente que rien ne reprend",
-    OUTILS,
-    "source && source !== contexte?.threadId",
-    "source && false",
+    ATTENTE,
+    "fil && fil !== contexte.threadId",
+    "fil && false",
   ),
   mutant(
     "un compte partagé fait attendre une personne qui n'y peut rien",
@@ -78,8 +79,8 @@ const MUTANTS: Mutant[] = [
   mutant(
     "toutes les nuits manquées repartent ensemble",
     REPRISE,
-    "    return suivant !== undefined;\n",
-    "    return suivant !== undefined && false;\n",
+    "  return suivant ? EXECUTION_REMPLACEE : null;\n",
+    "  return suivant && false ? EXECUTION_REMPLACEE : null;\n",
   ),
   mutant(
     "la plus ancienne reprend, et non la plus récente",
@@ -118,6 +119,36 @@ const MUTANTS: Mutant[] = [
     REPRISE,
     "so this call did nothing.",
     "and is now.",
+  ),
+  mutant(
+    "la carte demandée au lieu de l'application laisse le passage « Exécutée »",
+    CARTE,
+    "          if (attente) throw attente;\n",
+    "",
+  ),
+  mutant(
+    "un accès retiré, vu par la carte, ne fait pas attendre",
+    CARTE,
+    ' || access.state === "reconnect") {',
+    ") {",
+  ),
+  mutant(
+    "une tâche désactivée repart à la connexion",
+    REPRISE,
+    "  if (!passage.enabled) return TACHE_DESACTIVEE;\n",
+    "",
+  ),
+  mutant(
+    "un passage plus récent qui tourne encore ne compte pas",
+    REPRISE,
+    "          isNull(routineRuns.status),\n",
+    "",
+  ),
+  mutant(
+    "rien n'est relu juste avant la reprise",
+    REPRISE,
+    "      const raison = item.cutOff\n",
+    "      const raison = item\n",
   ),
   mutant(
     "la page dit « Terminée »",

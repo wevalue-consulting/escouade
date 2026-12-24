@@ -3763,7 +3763,7 @@ attente », et une veille lit en base l'état du compte de la personne, toutes l
 Seule une connexion faite après l'appel refusé met la reprise en file, qui suit les règles ci-dessus : un
 compte que l'application refuse encore ne relance donc pas le tour en boucle. Les passages plus anciens de
 la même tâche qui attendent la même application sont « sautés », comme un passage sans compte au bout de
-sept jours ; ni l'un ni l'autre ne compte dans les dix échecs de suite. La file porte des identifiants, le
+sept jours ou celui d'une tâche désactivée entre-temps ; aucun ne compte dans les dix échecs de suite. La file porte des identifiants, le
 nom de l'application et l'heure de l'appel. Au journal du serveur : `app-connection-watch-error`,
 `app-connection-unsaid` (la conversation n'a pas pu le dire), `app-connection-resume-failed`, et
 `app-connections-purged` pour les lignes finies, retirées sept jours plus tard. Un compte partagé, un

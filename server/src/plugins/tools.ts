@@ -776,12 +776,7 @@ export async function grantedTools(
             else refus.delete(empreinte);
           }
           if (error instanceof HeadlessToolSuspension) throw error;
-          // #2021 : pas dans un sous-agent, dont l'attente ne serait celle d'aucun passage.
-          const source = sourceThreadId() ?? origin;
-          const attente =
-            source && source !== contexte?.threadId
-              ? null
-              : await attendreLaConnexion?.(error, depuis);
+          const attente = await attendreLaConnexion?.(error, depuis, origin);
           if (attente) throw attente;
           return { text: failedCall(error, botId) };
         }

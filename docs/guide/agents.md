@@ -4599,7 +4599,10 @@ d'une minute, et finit avec son vrai résultat. Vous n'avez rien à lui redemand
 
 - La tâche continue de partir à ses heures. Si plusieurs exécutions attendent le même compte, seule la
   plus récente reprend ; les autres passent à **Sautée**.
-- Sans connexion au bout de sept jours, l'exécution est abandonnée (**Sautée**).
+- Sans connexion au bout de sept jours, ou si vous désactivez la tâche entre-temps, l'exécution est
+  abandonnée (**Sautée**).
+- La tâche s'arrête même si l'application n'est utile qu'à une partie du travail. Pour qu'elle s'en passe,
+  retirez cette application de ce qu'il faut faire.
 - Un compte partagé se connecte par un administrateur : la tâche ne l'attend pas, et le collègue IA le
   dit dans sa réponse. Il en va de même si c'est un sous-agent ou un collègue consulté qui en a besoin.
 

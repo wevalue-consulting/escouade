@@ -11,6 +11,7 @@ import {
 } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { type ChatCompletionRequest, LLMock } from "@copilotkit/aimock";
+import { SHOW_APP_ACCESS_TOOL } from "@openbot/shared/connect-prompt";
 import { createTurnRunner } from "@openbot/toolkit/run-turn";
 import { and, eq, inArray, like, sql } from "drizzle-orm";
 import { createActorAgentResolver } from "../src/agents/agent-resolver";
@@ -47,6 +48,8 @@ import {
   workItems,
 } from "../src/db/schema";
 import { localThreads } from "../src/db/schema/threads";
+import type { EcartDeLaPersonne } from "../src/people/ecart";
+import { appAccessTools } from "../src/plugins/app-access-tool";
 import {
   APP_RESUME_KIND,
   APP_WATCH_KIND,
@@ -62,6 +65,7 @@ import {
   EXECUTION_REMPLACEE,
   PASSAGE_ECRIT_MS,
   purgeSettledConnexions,
+  TACHE_DESACTIVEE,
 } from "../src/plugins/connexion-reprise";
 import { exchangeRefreshTokenOverHttp } from "../src/plugins/plugin-store/model";
 import { createServerPluginStore } from "../src/plugins/store";
@@ -142,7 +146,11 @@ const lire = (request: ChatCompletionRequest) => ({
   toolCalls: [{ name: nomDeLOutil(request), arguments: "{}" }],
 });
 /** Lit Docs tant qu'il n'a pas la liste, comme le ferait un modèle qui lit la réponse de son appel. */
-const programme = (request: ChatCompletionRequest) => {
+let programme: (request: ChatCompletionRequest) => {
+  content?: string;
+  toolCalls?: { name: string; arguments: string }[];
+};
+const litDocs: typeof programme = (request: ChatCompletionRequest) => {
   const dernier = JSON.stringify(request.messages.at(-1) ?? "");
   if (dernier.includes(NOTE_TITLE)) return { content: "Un relevé, à relire." };
   if (dernier.includes(REFUSAL_MARKER))
@@ -154,18 +162,18 @@ const programme = (request: ChatCompletionRequest) => {
 
 const roster = new Map<string, RegisteredAgent>();
 const outilsDe =
-  (actorId: string, initiator?: AuditInitiator) => async (botId: string) =>
-    grantedTools({
-      store,
+  (actorId: string, initiator?: AuditInitiator) => async (botId: string) => {
+    const attendreLaConnexion = createAttendreLaConnexion(database, {
+      ownerUserId: actorId,
       botId,
-      actorId,
       initiator,
-      attendreLaConnexion: createAttendreLaConnexion(database, {
-        ownerUserId: actorId,
-        botId,
-        initiator,
-      }),
     });
+    const commun = { store, botId, actorId, attendreLaConnexion };
+    return [
+      ...appAccessTools({ ...commun, composioConfigured: false }),
+      ...(await grantedTools({ ...commun, initiator })),
+    ];
+  };
 const resolver = createActorAgentResolver({
   loadAgents: async () => [...roster.values()],
   model: { provider: "openai", defaultModel: "gpt-5.5" },
@@ -175,6 +183,9 @@ const resolver = createActorAgentResolver({
     choose: async () => null,
   }),
   loadToolsForActor: outilsDe,
+  // La consigne qui dit au modèle quelle application est à connecter, comme en vrai.
+  loadAppsForActor: (userId) => (agentId) =>
+    store.appAccessForBot({ userId, agentId, composioConfigured: false }),
 });
 const agentRunner = await PostgresAgentRunner.create({ database });
 const platform = createLocalThreadPlatform(agentRunner);
@@ -197,6 +208,7 @@ const lanceur = createRoutineRunner({
 const people: string[] = [];
 const bots: string[] = [];
 /** Un serveur : sa veille et ses reprises. Deux noms, deux serveurs. */
+let ecart: EcartDeLaPersonne = async () => null;
 function serveur(nom: string) {
   const owner = `compte-${suite}-${nom}`;
   const regarder = createConnexionWatchTick({
@@ -230,7 +242,7 @@ function serveur(nom: string) {
     recordLine: (line) => agentRunner.recordDeadlineLine(line),
     notify: async () => {},
     auditStore,
-    ecart: async () => null,
+    ecart: (id) => ecart(id),
     busyRetry: { firstMs: 0, maxMs: 0, tries: 40 },
   });
   return async () => {
@@ -304,6 +316,7 @@ beforeAll(async () => {
 });
 beforeEach(() => {
   requetes.length = 0;
+  programme = litDocs;
 });
 afterEach(async () => {
   // Une veille laissée due serait lue par l'essai suivant.
@@ -490,7 +503,9 @@ const appeler = async (
 ) =>
   withSourceThread(source, () =>
     withApprovalContext(contexte(s.own.threadId), async () => {
-      const [outil] = await outilsDe(s.owner.id, initiator)(s.botId);
+      const outil = (await outilsDe(s.owner.id, initiator)(s.botId)).find(
+        ({ ref }) => ref === `${serverId}/${OUTIL}`,
+      );
       return outil?.execute({});
     }),
   );
@@ -576,6 +591,110 @@ describe("une tâche programmée a besoin d'un compte à connecter", () => {
     await passer();
     expect((await passage()).status).toBe("waiting");
     expect(requetes).toHaveLength(1);
+  }, 30_000);
+
+  test("la carte demandée au lieu de l'application, comme la consigne le dit : le passage attend aussi", async () => {
+    const s = await seed();
+    programme = (request) => {
+      const consigne = JSON.stringify(request.messages);
+      const dernier = JSON.stringify(request.messages.at(-1) ?? "");
+      if (consigne.includes("Docs (needs ") && !dernier.includes("since"))
+        return dernier.includes("connect-app")
+          ? { content: "Voici la carte pour connecter Docs." }
+          : {
+              toolCalls: [
+                { name: SHOW_APP_ACCESS_TOOL, arguments: '{"app":"Docs"}' },
+              ],
+            };
+      return litDocs(request);
+    };
+    // Jamais connecté, puis accès retiré : deux nuits de suite.
+    const premier = await executer(s);
+    expect(await premier()).toMatchObject({
+      status: "waiting",
+      waiting: { kind: "app_connection", serverId },
+    });
+    await connecter(s, "jeton-perime");
+    expect(await appeler(s, undefined)).toContain("withdrawn at the vendor");
+    const second = await executer(s);
+    expect(await second()).toMatchObject({
+      status: "waiting",
+      error: expect.stringContaining("dont l'accès a pris fin"),
+    });
+    await connecter(s);
+    await passer();
+    await passer();
+    expect((await premier()).error).toBe(EXECUTION_REMPLACEE);
+    expect((await second()).status).toBe("succeeded");
+    expect(await dernierMessage(s)).toBe("Un relevé, à relire.");
+  }, 30_000);
+
+  /** La reprise est due, mais personne ne l'a encore prise. */
+  const repriseDue = async (s: Cas) => {
+    const [veille] = await files(s, APP_WATCH_KIND);
+    if (!veille) throw new Error("Aucune veille.");
+    await database
+      .update(workItems)
+      .set({ kind: APP_RESUME_KIND, runAt: new Date(0) })
+      .where(eq(workItems.key, veille.key));
+  };
+
+  test("désactivée pendant l'attente : elle ne repart pas, avant comme après la connexion", async () => {
+    for (const due of [false, true]) {
+      const s = await seed();
+      const passage = await executer(s);
+      await connecter(s);
+      if (due) await repriseDue(s);
+      await database
+        .update(routines)
+        .set({ enabled: false })
+        .where(eq(routines.id, s.routineId));
+      requetes.length = 0;
+      await passer();
+      expect(await passage()).toMatchObject({
+        status: "skipped",
+        error: TACHE_DESACTIVEE,
+        waiting: null,
+      });
+      expect(requetes).toHaveLength(0);
+    }
+  }, 30_000);
+
+  test("« Lancer maintenant » juste après la connexion : le travail n'est pas fait deux fois", async () => {
+    for (const due of [false, true]) {
+      const s = await seed();
+      const passage = await executer(s);
+      await connecter(s);
+      if (due) await repriseDue(s);
+      // Le passage demandé tourne encore.
+      await database
+        .insert(routineRuns)
+        .values({ id: randomUUID(), routineId: s.routineId });
+      requetes.length = 0;
+      await passer();
+      expect((await passage()).error).toBe(EXECUTION_REMPLACEE);
+      expect(requetes).toHaveLength(0);
+    }
+  }, 30_000);
+
+  test("la personne retirée pendant l'attente : rien ne repart, et rien n'est dit en son nom", async () => {
+    const s = await seed();
+    const passage = await executer(s);
+    await connecter(s);
+    ecart = async (id) => (id === s.owner.id ? "person_removed" : null);
+    try {
+      const avant = await dits(s);
+      await passer();
+      expect(await passage()).toMatchObject({
+        status: "skipped",
+        error: expect.stringContaining("was removed"),
+        waiting: null,
+      });
+      expect(requetes).toHaveLength(1);
+      expect(await dits(s)).toEqual(avant);
+    } finally {
+      ecart = async () => null;
+    }
   }, 30_000);
 
   test("un compte connecté avant l'appel refusé ne relance rien", async () => {
