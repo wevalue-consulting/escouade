@@ -1719,6 +1719,14 @@ type Margin = {
 
 const MARGINS_TITLE = "En-têtes et pieds de page :";
 const MARGIN_LABEL = { header: "En-tête :", footer: "Pied de page :" } as const;
+/**
+ * Escouade (#2148) : la fin d'un en-tête ou d'un pied de page de plusieurs blocs. Sans elle, le modèle
+ * tenait le premier paragraphe pour tout le pied de page, et citait le suivant « après » lui.
+ */
+const MARGIN_END = {
+  header: "[Fin de l'en-tête.]",
+  footer: "[Fin du pied de page.]",
+} as const;
 
 /**
  * Escouade (#1767) : les en-têtes, puis les pieds de page, sous leur titre, chaque texte distinct une
@@ -1742,10 +1750,8 @@ function writeMargins(
     for (const margin of margins) {
       if (margin.kind !== kind) continue;
       const dry = new Annexes();
-      const text = margin
-        .render(dry, true)
-        .map((block) => block.text)
-        .join("\n\n");
+      const blocks = margin.render(dry, true);
+      const text = blocks.map((block) => block.text).join("\n\n");
       const key = `${kind}\n${text}`;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -1757,6 +1763,8 @@ function writeMargins(
       title();
       writer.add({ text: MARGIN_LABEL[kind], list: false });
       for (const block of margin.render(annexes, false)) writer.add(block);
+      if (blocks.filter((block) => block.text.trim() !== "").length > 1)
+        writer.add({ text: MARGIN_END[kind], list: false });
     }
   }
   if (unread > 0) {

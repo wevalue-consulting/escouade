@@ -2387,6 +2387,14 @@ const MUTANTS: Mutant[] = [
     suites: [OFFICE_TEXT_SUITE],
   },
   {
+    name: "la fin d'un pied de page de plusieurs paragraphes ne se dit plus (#2148)",
+    group: "lecture",
+    file: OFFICE_MARKDOWN,
+    from: "        writer.add({ text: MARGIN_END[kind], list: false });\n",
+    to: "        void 0;\n",
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
     name: "un même en-tête repris d'une section à l'autre s'écrit à chaque fois (#1767)",
     group: "lecture",
     file: OFFICE_MARKDOWN,

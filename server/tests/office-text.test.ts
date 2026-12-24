@@ -1837,6 +1837,52 @@ describe("les en-têtes et pieds de page", () => {
     );
   });
 
+  // Escouade (#2148) : sans sa fin, le second paragraphe d'un pied de page se citait « après » lui.
+  test("un en-tête ou un pied de page de plusieurs paragraphes dit où il finit, dans Word comme dans OpenDocument", async () => {
+    const attendu = [
+      "Objet.",
+      "En-têtes et pieds de page :",
+      "En-tête :",
+      "Service des finances",
+      "Pôle fictif",
+      "[Fin de l'en-tête.]",
+      "Pied de page :",
+      "Page 1",
+      "Mention fictive.",
+      "[Fin du pied de page.]",
+    ].join("\n\n");
+    expect(
+      await textOf(
+        withMargins(wp("Objet."), [
+          {
+            kind: "header",
+            xml: `${wp("Service des finances")}${wp("Pôle fictif")}`,
+          },
+          // Un paragraphe vide ne compte pas : le premier texte est déjà tout ce qu'il y a à dire.
+          {
+            kind: "footer",
+            xml: `${wp("Page 1")}<w:p/>${wp("Mention fictive.")}`,
+          },
+        ]),
+      ),
+    ).toBe(attendu);
+    expect(
+      await textOf(
+        odt("<text:p>Objet.</text:p>", {
+          masterStyles:
+            '<style:master-page style:name="Standard"><style:header><text:p>Service des finances</text:p><text:p>Pôle fictif</text:p></style:header><style:footer><text:p>Page 1</text:p><text:p>Mention fictive.</text:p></style:footer></style:master-page>',
+        }),
+      ),
+    ).toBe(attendu);
+    expect(
+      await textOf(
+        withMargins(wp("Objet."), [
+          { kind: "footer", xml: `${wp("Page 1")}<w:p/>` },
+        ]),
+      ),
+    ).not.toContain("[Fin");
+  });
+
   test("un document Word : une modification suivie d'un en-tête se dit comme dans le corps, une fois pour un en-tête répété", async () => {
     const text = await textOf(
       withMargins(wp("Objet."), [

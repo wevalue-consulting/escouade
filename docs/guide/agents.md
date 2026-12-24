@@ -805,7 +805,8 @@ aucun service extérieur. Le collègue IA le reçoit en Markdown :
   (#1766). Seuls les commentaires et les notes que le texte cite sont lus ;
 - le texte d'une zone de texte, après son paragraphe ;
 - **les en-têtes et pieds de page** (#1767), après le texte, sous le titre « En-têtes et pieds de
-  page », chacun précédé de « En-tête : » ou « Pied de page : ». Un même en-tête repris d'une section
+  page », chacun précédé de « En-tête : » ou « Pied de page : ». S'il a
+  plusieurs paragraphes, sa fin est dite aussi, pour que le collègue IA cite le bon endroit (#2148). Un même en-tête repris d'une section
   à l'autre n'est écrit qu'une fois. Ils portent souvent la référence du dossier, le service émetteur
   ou une mention de financement : le collègue IA les lit maintenant, et ne répond plus « aucune
   référence » quand elle n'est que là. Leurs modifications suivies sont dites comme celles du texte ;
