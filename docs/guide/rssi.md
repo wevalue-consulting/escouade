@@ -3227,6 +3227,14 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     200 000 caractères (#924). Le détail, et ce qui reste lisible comme avant, est dans
     `docs/approvals.md`, « Un secret entre guillemets échappés ». Vérifié par
     `server/tests/repere-secret-907.test.ts`.
+  - **Une valeur qui suit un secret déjà masqué** (#921). Sont masqués désormais : la clé collée après
+    un jeton `Bearer` dans un JSON échappé (`\"Bearer …\",\"access_token\": \"…\"`), la suite d'un
+    en-tête `Authorization` en objet ou en liste, une chaîne Python à triples guillemets échappés.
+    Sont masqués et refusés : un en-tête `Authorization` ou `Cookie` dont la valeur, entre guillemets,
+    commence à la ligne suivante, et un `Cookie` en liste ou en objet qui porte un `nom=valeur`. Un
+    réglage de cookie (`cookie: { secure: true }`) passe. Les lignes déjà écrites au registre sont
+    masquées de même à la lecture, tant que la clé s'y lit encore. Vérifié par
+    `server/tests/repere-secret-921.test.ts`.
   - **Un mot de passe sans séparateur, une clé d'AWS nue et un numéro de carte** (#928). Ces trois
     formes restaient lisibles au registre, sur la carte et dans le texte envoyé au modèle. Sont
     masqués et refusés désormais :

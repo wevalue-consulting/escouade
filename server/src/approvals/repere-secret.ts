@@ -1463,7 +1463,7 @@ export function masquerApresBearer(
   const restePermis = (position: number) =>
     formesPermises && finDuReste(position, false) !== -1;
   // Depuis #844, un espace échappé compte (`Authorization:\ Bearer\ abc`).
-  for (const trouve of texte.matchAll(/Bearer(?:\s|\\(?=[ \t]))+/gi)) {
+  for (const trouve of texte.matchAll(BEARER)) {
     const debut = trouve.index;
     if (debut < copie) continue;
     const debutDeLaValeur = debut + trouve[0].length;
@@ -1534,6 +1534,8 @@ export function masquerApresBearer(
   }
   return rendu + texte.slice(copie);
 }
+/** `Bearer`, puis ce qui le sépare de son jeton : des espaces, échappés ou non (#844). */
+const BEARER = /Bearer(?:\s|\\(?=[ \t]))+/gi;
 /** Le mot qui suit, sur la même ligne, après des espaces. */
 const MOT_SUIVANT = /[ \t]+(?=\S)/y;
 /** Une concaténation, puis l'opérande qui la suit : `+`, `.` de PHP, `..` de Lua. */
@@ -3562,6 +3564,256 @@ function masquerLaSuiteDesGuillemets(texte: string): string {
 }
 
 /**
+ * Escouade (#921) : ce que les masques avalent sans le masquer. `\"Bearer x\",\"access_token\": \"…\"` :
+ * le jeton va jusqu'à l'espace et emporte la clé qui le suit, collée à sa virgule ; sa valeur reste
+ * lisible, et plus rien ne dit que c'en est une. De même la suite d'un en-tête qui est un objet ou une
+ * liste, dont seul le premier mot est masqué, et celle d'une chaîne triple échappée de Python, dont
+ * seuls les guillemets le sont. Arrêter le masque plus tôt changeait ce que lisent les passages
+ * suivants, et rendait lisibles des secrets que `main` masquait (revue de la PR 919).
+ *
+ * Ces valeurs se relèvent donc sur le texte avant qu'un passage le masque ({@link releverLesValeurs}),
+ * et se masquent en dernier, sur le texte que tous les autres masques laissent tel quel
+ * ({@link masquerLesValeursRelevees}), là où elles suivent un `[private value]`. Chaque valeur est
+ * rangée sous son premier mot ({@link premierMot}).
+ */
+type ValeursRelevees = Map<string, Set<string>>;
+/** Au-delà, les valeurs d'un même premier mot ne se comparent plus : la ligne entière est masquée. */
+const VALEURS_PAR_MOT = 8;
+/** Ce qui sépare un masque de la suite de la valeur : des blancs, des guillemets, leur échappement, un `:`, un fermant. */
+const ENTRE_LE_MASQUE_ET_LA_SUITE = /[\s\\"'`:,;)\]}]*/y;
+/** Le premier mot d'une valeur, au plus 64 signes. */
+const PREMIER_MOT = /[^\s\\"'`:,;)\]}]{1,64}/y;
+/**
+ * Une clé entre guillemets échappés, à la fin de ce qu'un `Bearer` prend : `x\",\"access_token\":`,
+ * avec le début de sa valeur quand elle a une espace (`x\",\"password\":\"correct` puis `horse\"`).
+ */
+const CLE_AVALEE =
+  /(?:\\{1,15}|`)["']([\w.$-]{1,100})(?:\\{1,15}|`)["']:?((?:(?:\\{1,15}|`)["'])?)([^\\"'`]{0,200})$/;
+/** Ce qui sépare une clé avalée ({@link CLE_AVALEE}) de sa valeur. */
+const APRES_LA_CLE = /\s*:?\s*(?=\S)/y;
+/** Un en-tête dont la valeur est un objet ou une liste. */
+const EN_TETE_EN_STRUCTURE =
+  /\b(?:proxy-)?(authorization|(?:set-)?cookie)(?:\\{0,15}["']|`["'])?[ \t]*[:=]\s*(?=[[{])/gi;
+/** Des triples guillemets échappés : `\"\"\"`. */
+const TRIPLE_ECHAPPE = /(\\{1,15}["'])\1\1/g;
+/** Le nom qui les précède, à la fin du texte lu : `password = `, `\"password\": `. */
+const NOM_AVANT_UN_TRIPLE =
+  /([\w$-]{1,100})(?:\\{1,15}["'])?[ \t]{0,9}[:=][ \t]{0,9}[fFbBrRuU]{0,2}$/;
+/** La plus longue structure lue ; au-delà, ou jamais fermée, elle est prise jusque-là. */
+const LONGUEUR_D_UNE_STRUCTURE = 2_000;
+/** Un en-tête entre guillemets, dont la valeur, entre guillemets, commence à la ligne suivante. */
+const EN_TETE_PUIS_LIGNE =
+  /\b(?:proxy-)?(authorization|(?:set-)?cookie)((?:\\{0,15}|`)["'])[ \t]*:[ \t\r]*\n\s*((?:\\{0,15}|`)["'])/gi;
+
+function premierMot(texte: string, position: number): string {
+  PREMIER_MOT.lastIndex = position;
+  return PREMIER_MOT.exec(texte)?.[0] ?? "";
+}
+
+/** La fin d'un objet ou d'une liste qui s'ouvre à `debut`, chaînes comprises. */
+function finDeLaStructure(texte: string, debut: number): number {
+  const limite = Math.min(texte.length, debut + LONGUEUR_D_UNE_STRUCTURE);
+  let profondeur = 0;
+  let chaine = "";
+  for (let i = debut; i < limite; i++) {
+    const car = texte.charAt(i);
+    if (car === "\\" || car === "`" || car === '"' || car === "'") {
+      const guillemet = guillemetEchappe(texte, i) || car;
+      if (chaine === "" && /["']$/.test(guillemet)) chaine = guillemet;
+      else if (guillemet === chaine) chaine = "";
+      i += guillemet.length - 1;
+    } else if (car === "\n")
+      // Une apostrophe d'un commentaire (`// durée d'une session`) n'ouvre pas une chaîne au-delà.
+      chaine = "";
+    else if (chaine !== "") continue;
+    else if (car === "{" || car === "[") profondeur++;
+    else if ((car === "}" || car === "]") && --profondeur === 0) return i + 1;
+  }
+  return limite;
+}
+
+/** Relève dans `releve` les valeurs que les masques avaleraient à moitié ({@link ValeursRelevees}). */
+function releverLesValeurs(texte: string, releve: ValeursRelevees): void {
+  const ajouter = (valeur: string) => {
+    // Les guillemets et les blancs du bord restent : le texte garde ses chaînes fermées.
+    ENTRE_LE_MASQUE_ET_LA_SUITE.lastIndex = 0;
+    ENTRE_LE_MASQUE_ET_LA_SUITE.test(valeur);
+    let fin = valeur.length;
+    while (fin > 0 && /[\s\\"'`]/.test(valeur.charAt(fin - 1))) fin--;
+    const nette = valeur.slice(ENTRE_LE_MASQUE_ET_LA_SUITE.lastIndex, fin);
+    const mot = premierMot(nette, 0);
+    if (mot === "" || nette.startsWith(MASQUE)) return;
+    const valeurs = releve.get(mot);
+    if (valeurs === undefined) releve.set(mot, new Set([nette]));
+    else if (valeurs.size <= VALEURS_PAR_MOT) valeurs.add(nette);
+  };
+  if (!/[\\`]["']/.test(texte) && !/[[{]/.test(texte)) return;
+  // La clé avalée par un `Bearer`.
+  let lu = 0;
+  for (const trouve of texte.matchAll(BEARER)) {
+    if (trouve.index < lu) continue;
+    const jeton = trouve.index + trouve[0].length;
+    const fin = finDuMot(texte, jeton);
+    lu = fin;
+    const cle = CLE_AVALEE.exec(texte.slice(Math.max(jeton, fin - 400), fin));
+    if (cle === null || !cleDUnSecret(cle[1] ?? "")) continue;
+    // La valeur commence dans le mot, entre guillemets : sa fin est le même guillemet.
+    if (cle[2]) {
+      const limite = texte.indexOf("\n", fin);
+      const finDeLigne = limite === -1 ? texte.length : limite;
+      const fermant = fermantEchappe(texte, fin, cle[2], finDeLigne);
+      lu = fermant === -1 ? finDeLigne : fermant;
+      ajouter(texte.slice(fin, lu));
+      continue;
+    }
+    if (cle[3]) continue;
+    APRES_LA_CLE.lastIndex = fin;
+    if (!APRES_LA_CLE.test(texte)) continue;
+    const debut = APRES_LA_CLE.lastIndex;
+    lu = finDuJeton(texte, debut, "", false, true);
+    ajouter(texte.slice(debut, lu));
+  }
+  // La suite d'un en-tête qui est un objet ou une liste, après son premier mot.
+  lu = 0;
+  for (const trouve of texte.matchAll(EN_TETE_EN_STRUCTURE)) {
+    if (trouve.index < lu || /cookie$/i.test(trouve[1] ?? "")) continue;
+    const debut = trouve.index + trouve[0].length;
+    lu = finDeLaStructure(texte, debut);
+    const mot = finDuMot(texte, debut, lu);
+    ajouter(texte.slice(mot, lu));
+  }
+  // La suite d'une chaîne triple échappée.
+  lu = 0;
+  for (const trouve of texte.matchAll(TRIPLE_ECHAPPE)) {
+    if (trouve.index < lu) continue;
+    const nom = NOM_AVANT_UN_TRIPLE.exec(
+      texte.slice(Math.max(0, trouve.index - 140), trouve.index),
+    );
+    if (nom === null || !cleDUnSecret(nom[1] ?? "")) continue;
+    const debut = trouve.index + trouve[0].length;
+    const fermant = texte.indexOf(trouve[0], debut);
+    lu = fermant === -1 ? texte.length : fermant;
+    ajouter(texte.slice(debut, lu));
+  }
+}
+
+/** Vrai quand ce nom de clé porte un secret : un nom de secret, ou un en-tête d'identité. */
+function cleDUnSecret(nom: string): boolean {
+  return (
+    /^(?:proxy-)?(?:authorization|(?:set-)?cookie)$/i.test(nom) ||
+    nommeUnSecret(nom, SECRET_DEVANT_UNE_VALEUR, false)
+  );
+}
+
+/**
+ * Escouade (#921) : masque chaque valeur relevée ({@link releverLesValeurs}) qui suit un masque, aux
+ * guillemets et aux blancs près. Il ne lit qu'un texte que tous les autres masques laissent tel quel
+ * ({@link stable}), et n'y ajoute que des `[private value]`.
+ */
+function masquerLesValeursRelevees(
+  texte: string,
+  releve: ValeursRelevees,
+): string {
+  if (releve.size === 0) return texte;
+  let rendu = "";
+  let copie = 0;
+  for (
+    let masque = texte.indexOf(MASQUE);
+    masque !== -1;
+    masque = texte.indexOf(MASQUE, Math.max(copie, masque + MASQUE.length))
+  ) {
+    ENTRE_LE_MASQUE_ET_LA_SUITE.lastIndex = masque + MASQUE.length;
+    ENTRE_LE_MASQUE_ET_LA_SUITE.test(texte);
+    const debut = ENTRE_LE_MASQUE_ET_LA_SUITE.lastIndex;
+    const valeurs = releve.get(premierMot(texte, debut));
+    if (valeurs === undefined) continue;
+    let fin = debut;
+    if (valeurs.size > VALEURS_PAR_MOT) {
+      fin = texte.indexOf("\n", debut);
+      if (fin === -1) fin = texte.length;
+    } else
+      for (const valeur of valeurs)
+        if (texte.startsWith(valeur, debut))
+          fin = Math.max(fin, debut + valeur.length);
+    if (fin === debut) continue;
+    rendu += texte.slice(copie, debut) + MASQUE;
+    copie = fin;
+  }
+  return rendu + texte.slice(copie);
+}
+
+/**
+ * Une chaîne d'un objet ou d'une liste, qui commence par `nom=`, le nom fait des signes permis dans
+ * celui d'un cookie : `">= 0.6"`, la version de Node d'un `package-lock.json`, n'en est pas un.
+ */
+const CHAINE_DE_COOKIE = /["']([\w!#$%&*+.^|~-]{1,200}=[^"'\\\n]*)/g;
+
+/**
+ * Vrai quand une chaîne de cet objet ou de cette liste est un cookie, `nom=valeur`. Pas une empreinte
+ * d'un fichier de verrouillage (`"sha512-…=="`), dont le `=` ne finit que le base64, ni une valeur
+ * faite de variables (`"sid=$SID"`), ni une valeur déjà masquée.
+ */
+function porteUnCookie(structure: string, formesPermises: boolean): boolean {
+  for (const [, cookie = ""] of structure.matchAll(CHAINE_DE_COOKIE)) {
+    const valeur = cookie.slice(cookie.indexOf("=") + 1);
+    if (/^=?$/.test(valeur) || valeur.startsWith(MASQUE)) continue;
+    if (formesPermises && seulementDesVariables(cookie)) continue;
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Escouade (#921) : les en-têtes que les masques d'avant laissent entiers : une valeur entre
+ * guillemets à la ligne suivante (`"Authorization":` puis `"…"`), et un `Cookie` dont la valeur est
+ * une liste ou un objet (`"Cookie": ["sid=…"]`). Comme pour un `Cookie` sur sa ligne, la valeur doit
+ * porter un `=` : `cookie: { secure: true }` est un réglage.
+ */
+function masquerLesEnTetesEntiers(
+  texte: string,
+  formesPermises: boolean,
+): string {
+  if (!/authorization|cookie/i.test(texte)) return texte;
+  const permise = valeursPermises(texte, formesPermises);
+  const aMasquer: { debut: number; fin: number }[] = [];
+  let lu = 0;
+  for (const trouve of texte.matchAll(EN_TETE_EN_STRUCTURE)) {
+    if (!/cookie$/i.test(trouve[1] ?? "")) continue;
+    const debut = trouve.index + trouve[0].length;
+    // Une structure se lit une fois : un en-tête qu'elle contient ne la relit pas.
+    if (debut < lu) continue;
+    const fin = finDeLaStructure(texte, debut);
+    lu = fin;
+    if (porteUnCookie(texte.slice(debut, fin), formesPermises))
+      aMasquer.push({ debut, fin });
+  }
+  for (const trouve of texte.matchAll(EN_TETE_PUIS_LIGNE)) {
+    const debut = trouve.index + trouve[0].length;
+    const ouvrant = trouve[3] ?? "";
+    const finDeLigne = texte.indexOf("\n", debut);
+    const limite = finDeLigne === -1 ? texte.length : finDeLigne;
+    const fermant =
+      ouvrant.length > 1
+        ? fermantEchappe(texte, debut, ouvrant, limite)
+        : texte.slice(debut, limite).search(/(?<!\\)["']/) + debut;
+    const fin = fermant < debut ? limite : fermant;
+    const valeur = texte.slice(debut, fin);
+    if (fin === debut || valeur.includes(MASQUE) || permise(debut, fin))
+      continue;
+    if (/cookie$/i.test(trouve[1] ?? "") && !valeur.includes("=")) continue;
+    aMasquer.push({ debut, fin });
+  }
+  let rendu = "";
+  let copie = 0;
+  for (const { debut, fin } of aMasquer.sort((a, b) => a.debut - b.debut)) {
+    if (debut < copie) continue;
+    rendu += texte.slice(copie, debut) + MASQUE;
+    copie = fin;
+  }
+  return rendu + texte.slice(copie);
+}
+
+/**
  * Repasse le masque, `passages` fois au plus, jusqu'à ce que le texte ne change plus : le texte
  * stable, ou `undefined` s'il change encore au dernier passage.
  *
@@ -3599,11 +3851,13 @@ function stable(
 ): string | undefined {
   let rendu = texte;
   let stableAvant907 = false;
+  const releve: ValeursRelevees = new Map();
   for (
     let passage = 0;
     passage < passages + (stableAvant907 ? passagesDuRepli : 0);
     passage++
   ) {
+    releverLesValeurs(rendu, releve);
     let suivant = unPassage(rendu, formesPermises);
     if (suivant === rendu) {
       stableAvant907 = true;
@@ -3615,6 +3869,11 @@ function stable(
       // Escouade (#1568) : puis la suite d'une valeur entre guillemets espacés, sur le texte que tous
       // les autres masques laissent tel quel.
       if (suivant === rendu) suivant = masquerLaSuiteDesGuillemets(rendu);
+      // Escouade (#921) : enfin ce que les masques ont avalé sans le masquer, et les en-têtes qu'ils
+      // laissent entiers.
+      if (suivant === rendu) suivant = masquerLesValeursRelevees(rendu, releve);
+      if (suivant === rendu)
+        suivant = masquerLesEnTetesEntiers(rendu, formesPermises);
       if (suivant === rendu) return rendu;
     }
     rendu = suivant;
