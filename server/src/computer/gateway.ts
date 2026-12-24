@@ -72,6 +72,7 @@ import {
   ComputerUnavailableError,
   createComputerTransport,
   ElementNotFoundError,
+  FileNotConfirmedError,
   NavigationRefusedError,
   SecretNotEnteredError,
   StaleSnapshotError,
@@ -2311,7 +2312,7 @@ export function createComputerGateway(
             },
           );
           if (receipt?.size !== bytes.byteLength || receipt.sha256 !== expected)
-            throw new Error("Le poste n'a pas confirmé les octets du fichier.");
+            throw new FileNotConfirmedError();
           return { path, size: receipt.size, sha256: expected };
         },
         "déjà vérifiée par le connecteur",

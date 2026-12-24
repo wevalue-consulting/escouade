@@ -21,6 +21,17 @@ export class ComputerUnavailableError extends Error {
 }
 
 /**
+ * Escouade (#1993) : l'ordinateur a répondu, mais n'a pas confirmé les octets du fichier envoyé. On ne
+ * sait pas ce qu'il en a gardé.
+ */
+export class FileNotConfirmedError extends Error {
+  constructor() {
+    super("Le poste n'a pas confirmé les octets du fichier.");
+    this.name = "FileNotConfirmedError";
+  }
+}
+
+/**
  * A person pressed Stop and the action was aborted mid-flight.
  *
  * A subclass of `ComputerUnavailableError` on purpose: everything downstream that catches an

@@ -3,9 +3,16 @@
 import { expect, test } from "bun:test";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { ApprovalRefusedError } from "../src/approvals/types";
+import {
+  ComputerStoppedError,
+  ComputerUnavailableError,
+  FileNotConfirmedError,
+} from "../src/computer/client";
 import type { ComputerSeat } from "../src/computer/computer-key";
+import { ActionRefusedError } from "../src/computer/gateway";
 import {
   copieRefusee,
+  DepotRefuseError,
   nomDeCopie,
   preparerDepotSurOrdinateur,
   saveDownloadedFile,
@@ -213,35 +220,59 @@ test("le reçu porte le nom du fichier d'origine, nettoyé et coupé ; le poste 
   expect(long).toBe(`${"a".repeat(119)}…`);
 });
 
-test("#1993 : l'ordinateur qui ne prend pas le fichier le dit avec son nom ; une carte ou un arrêt gardent leur erreur", async () => {
-  const copier = (error: Error, signal?: AbortSignal) =>
-    saveDownloadedFile(
-      {
-        saveFileToComputer: async () => {
-          throw error;
+test("#1993 : l'ordinateur qui ne prend pas le fichier le dit avec son nom", async () => {
+  const copier = async (error: Error) =>
+    (
+      await saveDownloadedFile(
+        {
+          saveFileToComputer: async () => {
+            throw error;
+          },
         },
-        ...(signal ? { signal } : {}),
-      },
-      "devis.pdf",
-      new Response("abc"),
-    );
-  expect(
-    await copier(new Error("Le poste n'a pas confirmé les octets du fichier.")),
-  ).toEqual({
-    text: "« devis.pdf » : la copie sur l'ordinateur n'est pas confirmée. Le poste n'a pas confirmé les octets du fichier.",
-    isError: true,
-    truncated: false,
-    definitive: true,
-  });
-  // Une adresse interne du poste ne sort pas.
-  expect(
-    (await copier(new Error("http://poste.interne:4000 is down"))).text,
-  ).not.toContain("poste.interne");
+        "devis.pdf",
+        new Response("abc"),
+      )
+    ).text;
+  // Refusé avant l'envoi : rien n'a été copié.
   for (const error of [
+    new DepotRefuseError("Droit retiré."),
+    new ActionRefusedError("Droit retiré.", null),
+  ])
+    expect(await copier(error)).toBe(
+      "« devis.pdf » n'a pas été copié sur l'ordinateur. Droit retiré.",
+    );
+  // Sans confirmation, on ne sait pas ; une adresse interne du poste ne sort pas.
+  expect(await copier(new FileNotConfirmedError())).toBe(
+    "« devis.pdf » : la copie sur l'ordinateur n'est pas confirmée. Le poste n'a pas confirmé les octets du fichier.",
+  );
+  expect(
+    await copier(new ComputerUnavailableError("http://poste.interne:4000")),
+  ).not.toContain("poste.interne");
+});
+
+test("#1993 : une panne de la base, une carte ou un arrêt gardent leur erreur, sans rien en dire", async () => {
+  const requete = Object.assign(
+    new Error("Failed query: select … params: personne-42"),
+    { query: "select …", params: ["personne-42"] },
+  );
+  for (const error of [
+    requete,
+    new Error("imprévue"),
     new HeadlessToolSuspension("Valider ?", { kind: "approval" }),
     new ApprovalRefusedError("Refusé."),
+    new ComputerStoppedError("Arrêté."),
   ])
-    expect(await copier(error).catch((leve: unknown) => leve)).toBe(error);
+    expect(
+      await saveDownloadedFile(
+        {
+          saveFileToComputer: async () => {
+            throw error;
+          },
+        },
+        "devis.pdf",
+        new Response("abc"),
+      ).catch((leve: unknown) => leve),
+    ).toBe(error);
 });
 
 test("un fichier trop lourd est refusé avec son nom et la limite, annoncé ou non par Content-Length", async () => {

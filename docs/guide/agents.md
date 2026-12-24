@@ -3952,8 +3952,9 @@ compte connecté est bien le vôtre.
 - **Copier sur son ordinateur** : pour travailler sur un fichier entier, il le copie sur l'ordinateur
   du collègue IA, 1 Mo au plus. Chaque étape **Copier un fichier sur l'ordinateur du collègue IA**
   porte le nom du fichier : pour un lot de vingt fichiers, vous voyez lesquels sont passés. Un fichier
-  qui n'est pas passé le dit aussi, avec son nom et la raison (#1993). Le nom manque si Fichiers ne
-  l'a pas donné : une panne, ou un fichier que vous ne pouvez pas ouvrir.
+  qui n'est pas passé le dit aussi, avec son nom et la raison (#1993). Le nom manque
+  quand la copie s'arrête avant que Fichiers l'ait donné (une panne, un fichier que vous ne pouvez pas
+  ouvrir, un ordinateur indisponible dès le départ), ou sur une panne d'Escouade.
 - **Déposer** : il écrit un fichier texte (`.md`, `.txt` ou `.csv`) et le dépose dans votre Fichiers,
   à votre nom, au premier niveau ou dans un dossier. Il s'arrête **à chaque fois** sur la carte
   **Déposer un fichier dans Fichiers**. Vérifiez la destination, le nom du fichier et le contenu

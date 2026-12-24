@@ -4,16 +4,19 @@ import {
   MAX_COMPUTER_FILE_BYTES,
   readBytesAtMost,
 } from "@openbot/shared/file-download";
-import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import {
   type ComputerAccessProfile,
   canUseComputer,
 } from "../agents/computer-access";
 import type { AgentActor } from "../agents/profile-types";
-import { ApprovalRefusedError } from "../approvals/types";
 import type { AuditInitiator } from "../audit";
 import { cutAtCodeUnits } from "../channels/text";
-import type { ComputerGateway } from "../computer/gateway";
+import {
+  ComputerStoppedError,
+  ComputerUnavailableError,
+  FileNotConfirmedError,
+} from "../computer/client";
+import { ActionRefusedError, type ComputerGateway } from "../computer/gateway";
 import { surUneLigne } from "../documents/pdf-text";
 import {
   commeLu,
@@ -35,6 +38,9 @@ export type PrepareComputerFile = (
   demande: Demande,
 ) => Promise<SaveFileToComputer>;
 
+/** Escouade (#1993) : le dépôt n'est pas permis ou pas possible. Rien n'est parti vers l'ordinateur. */
+export class DepotRefuseError extends Error {}
+
 export function preparerDepotSurOrdinateur(options: {
   gateway?: Pick<ComputerGateway, "seatFor" | "saveFileToComputer">;
   isolation?: "shared" | "per-person";
@@ -49,16 +55,18 @@ export function preparerDepotSurOrdinateur(options: {
   return async ({ actorId, botId, initiator }) => {
     const { gateway } = options;
     if (!gateway)
-      throw new Error(
+      throw new DepotRefuseError(
         "Aucun ordinateur n'est disponible pour déposer le fichier.",
       );
     if (!options.singleUser && options.isolation !== "per-person")
-      throw new Error("Le dépôt demande un ordinateur réservé à la personne.");
+      throw new DepotRefuseError(
+        "Le dépôt demande un ordinateur réservé à la personne.",
+      );
     const siegePersonnel = async () => {
       const actor = await options.actorFor(actorId);
       const profile = await options.profileFor(actor, botId);
       if (!canUseComputer(profile, actor, options.servicesEnabled))
-        throw new Error(
+        throw new DepotRefuseError(
           "Ce collègue IA ne peut pas utiliser l'ordinateur pour cette personne.",
         );
       const seat = await gateway.seatFor(botId, actor.id);
@@ -66,7 +74,7 @@ export function preparerDepotSurOrdinateur(options: {
         !options.singleUser &&
         (seat.key.kind !== "person" || seat.key.personId !== actor.id)
       )
-        throw new Error(
+        throw new DepotRefuseError(
           "Le dépôt demande un ordinateur réservé à la personne.",
         );
       return seat;
@@ -169,21 +177,27 @@ export async function saveDownloadedFile(
   try {
     receipt = await connection.saveFileToComputer(name, bytes);
   } catch (error) {
-    // Une carte qui attend, un refus de la porte ou un arrêt du tour gardent leur sens pour la suite.
-    if (
-      connection.signal?.aborted ||
-      error instanceof HeadlessToolSuspension ||
-      error instanceof ApprovalRefusedError
-    )
+    // Escouade (#1993) : seules ces erreurs, dont la phrase est écrite pour être lue, nomment le
+    // fichier. Toute autre (une carte qui attend, un arrêt, une panne de la base, dont le message porte
+    // la requête) est levée telle quelle : la suite de l'appel et le registre savent la dire.
+    if (connection.signal?.aborted || error instanceof ComputerStoppedError)
       throw error;
-    // Escouade (#1993) : l'ordinateur ne l'a pas pris, ou ne l'a pas confirmé : on ne sait pas lequel.
-    const dit = messageDuReseau(error);
-    return {
-      text: `${fichierNomme(name)} : la copie sur l'ordinateur n'est pas confirmée.${dit ? ` ${dit}` : ""}`,
-      isError: true,
-      truncated: false,
-      definitive: true,
-    };
+    if (
+      error instanceof DepotRefuseError ||
+      error instanceof ActionRefusedError
+    )
+      return refus(messageDuReseau(error));
+    if (
+      error instanceof ComputerUnavailableError ||
+      error instanceof FileNotConfirmedError
+    )
+      return {
+        text: `${fichierNomme(name)} : la copie sur l'ordinateur n'est pas confirmée. ${messageDuReseau(error)}`,
+        isError: true,
+        truncated: false,
+        definitive: true,
+      };
+    throw error;
   }
   // Escouade (#1993) : le nom d'origine, que le chemin (`import-…`) ne dit pas.
   return {
