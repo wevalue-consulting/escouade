@@ -565,6 +565,9 @@ async function drive(
             not_json: "Drive answered with something other than JSON.",
           }[parsed.reason]
         : "Drive answered with something other than JSON.",
+      ...(!parsed.ok && parsed.reason === "cut" && !options.write
+        ? { transient: true as const }
+        : {}),
     };
   }
   return { ok: true, body: parsed.value };

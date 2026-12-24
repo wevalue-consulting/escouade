@@ -15,6 +15,7 @@
 import { jouerLesMutants, type Mutant } from "./support/mutants";
 
 const SUITE = "server/tests/lectures-relancees.test.ts";
+const MESSAGERIE = "server/tests/messagerie-injoignable.test.ts";
 const CONNECTEURS = "server/src/plugins";
 
 const MUTANTS: Mutant[] = [
@@ -103,6 +104,30 @@ const MUTANTS: Mutant[] = [
     group: "relances",
     file: `${CONNECTEURS}/lasuite-drive.ts`,
     from: "  ...(result.transient ? { transient: true as const } : {}),\n",
+    to: "",
+    suites: [SUITE],
+  },
+  {
+    name: "un 429 de Google Drive est relancé, parce que Google écrit « Rate Limit Exceeded »",
+    group: "relances",
+    file: `${CONNECTEURS}/google-drive-rest.ts`,
+    from: "      ...(response.status === 429 ? { definitive: true as const } : {}),\n",
+    to: "",
+    suites: [SUITE],
+  },
+  {
+    name: "la messagerie relance un serveur qui ne salue pas à temps",
+    group: "relances",
+    file: `${CONNECTEURS}/messagerie.ts`,
+    from: '      ...(CONNEXIONS_PERDUES.has(systeme ?? "")\n',
+    to: "      ...(true\n",
+    suites: [MESSAGERIE],
+  },
+  {
+    name: "une réponse de Grist coupée en route n'est plus relancée",
+    group: "relances",
+    file: `${CONNECTEURS}/grist.ts`,
+    from: '      parsed.reason === "cut" && !options.write ? { transient: true } : {},\n',
     to: "",
     suites: [SUITE],
   },

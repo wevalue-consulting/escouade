@@ -450,6 +450,7 @@ async function chercher(
       error instanceof Error && error.name === "TimeoutError"
         ? "SearXNG did not finish its answer in time."
         : "SearXNG's answer could not be read.",
+      siConnexionPerdue(error, connection.signal),
     );
   }
   if (text === null)

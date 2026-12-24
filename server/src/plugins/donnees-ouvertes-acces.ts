@@ -393,12 +393,13 @@ export async function lireJson(
   let texte: string | null;
   try {
     texte = await corpsBorne(response);
-  } catch {
+  } catch (error) {
     if (arret?.aborted)
       return { ok: false, raison: "Arrêté en route.", arretee: true };
     return {
       ok: false,
       raison: "La réponse de data.gouv.fr n'a pas pu être lue jusqu'au bout.",
+      ...siConnexionPerdue(error, arret),
     };
   }
   if (texte === null)
@@ -449,12 +450,13 @@ export async function lireOctets(
   let octets: Uint8Array | null;
   try {
     octets = await octetsBornes(envoi.response);
-  } catch {
+  } catch (error) {
     if (arret?.aborted)
       return { ok: false, raison: "Arrêté en route.", arretee: true };
     return {
       ok: false,
       raison: "Le fichier n'a pas pu être lu jusqu'au bout.",
+      ...siConnexionPerdue(error, arret),
     };
   }
   if (octets === null)

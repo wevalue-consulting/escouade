@@ -481,6 +481,7 @@ async function grist(
         cut: `La connexion à Grist a été perdue pendant la lecture de sa réponse. ${call.nothing}`,
         not_json: `Grist a répondu par autre chose que du JSON. ${call.nothing}`,
       }[parsed.reason],
+      parsed.reason === "cut" && !options.write ? { transient: true } : {},
     );
   }
   return { status: response.status, body: parsed.value };

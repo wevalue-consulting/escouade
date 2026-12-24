@@ -241,6 +241,23 @@ describe("IMAP injoignable : rien n'est lu ni écrit", () => {
     }
   });
 
+  // Revue de la PR 1985 : un serveur qui ne salue pas faisait attendre trois fois son délai.
+  test.each(["GREETING_TIMEOUT", "GreetingTimeout", "ETIMEDOUT", undefined])(
+    "#1974 : un délai dépassé (%s) n'est pas marqué passager",
+    async (code) => {
+      const connexion = spyOn(ImapFlow.prototype, "connect").mockRejectedValue(
+        Object.assign(new Error("trop long"), code ? { code } : {}),
+      );
+      try {
+        const resultat = await appel("list_folders", {});
+        expect(resultat.text).toContain("n'a pas pu être jointe");
+        expect(transientAnswer(resultat)).toBe(false);
+      } finally {
+        connexion.mockRestore();
+      }
+    },
+  );
+
   test("un échec après la connexion, pendant l'écriture, reste « peut-être eu lieu »", async () => {
     const ajout = spyOn(ImapFlow.prototype, "append").mockRejectedValue(
       Object.assign(new Error("coupure"), { code: "ECONNRESET" }),

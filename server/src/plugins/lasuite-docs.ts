@@ -844,6 +844,9 @@ async function docs(
           : lue(REPONSE_PERDUE.coupee),
         not_json: REPONSE_NON_JSON,
       }[parsed.reason],
+      ...(parsed.reason === "cut" && !options.write
+        ? { transient: true as const }
+        : {}),
     };
   }
   if (parsed.value === null) {

@@ -2835,6 +2835,20 @@ const DELAIS_DE_MISE_EN_PLACE: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Escouade (#1974) : les codes d'une connexion refusée ou coupée, que le magasin relance pour une
+ * lecture. Une liste de ce qui passe, et non de ce qui ne passe pas : imapflow, nodemailer et Node
+ * nomment chacun leurs délais (`ETIMEDOUT`, `GREETING_TIMEOUT`, `GreetingTimeout`…), et un délai
+ * dépassé n'est jamais relancé.
+ */
+const CONNEXIONS_PERDUES: ReadonlySet<string> = new Set([
+  "ECONNREFUSED",
+  "ECONNRESET",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "EPIPE",
+]);
+
+/**
  * #1404. Un échec de la connexion elle-même, donc avant tout envoi et toute écriture : le serveur
  * refuse la connexion ou ne la prend pas (port fermé, hôte injoignable, service qui ne parle ni IMAP
  * ni SMTP : `syscall: "connect"` de Node), ou ne salue pas à temps ; ou, en IMAP, tout échec de
@@ -2956,7 +2970,9 @@ function echec(error: unknown, outil: string): McpCallResult {
       truncated: false,
       // Escouade (#1974) : rien n'a commencé. Le magasin ne relance que les lectures, et pas après
       // un délai dépassé.
-      ...(systeme === "ETIMEDOUT" ? {} : { transient: true as const }),
+      ...(CONNEXIONS_PERDUES.has(systeme ?? "")
+        ? { transient: true as const }
+        : {}),
     };
   }
   return {

@@ -305,6 +305,52 @@ describe("une panne qui passe est relancée (#1974)", () => {
   );
 });
 
+/** Une réponse annoncée réussie, dont la connexion se coupe pendant le corps. */
+const coupee = (status: number) =>
+  new Response(
+    new ReadableStream({
+      start(controleur) {
+        controleur.enqueue(new TextEncoder().encode('{"da'));
+      },
+      pull(controleur) {
+        controleur.error(new TypeError("connexion coupée"));
+      },
+    }),
+    { status },
+  );
+/** Microsoft 365 et Google Drive lisent leur corps ailleurs : ils n'en sont pas. */
+const CORPS_LUS = CONNECTEURS.filter(
+  ([nom]) => nom !== "Microsoft 365" && nom !== "Google Drive",
+);
+test.each(CORPS_LUS)(
+  "%s : une réponse coupée en route est relancée (#1974)",
+  async (nom, cas) => {
+    premierEssaiEchoue(
+      () => coupee(nom === "Agenda CalDAV" ? 207 : 200),
+      cas.service,
+    );
+    const resultat = await relancer(cas);
+    expect(resultat.text).toContain(cas.attendu);
+    expect(essais).toBe(2);
+  },
+);
+
+test("un 429 de Google Drive n'est pas relancé, même quand il dit « Rate Limit Exceeded » (#1974)", async () => {
+  const cas = CONNECTEURS.find(([nom]) => nom === "Google Drive")?.[1];
+  if (!cas) throw new Error("connecteur absent");
+  premierEssaiEchoue(
+    () =>
+      Response.json(
+        { error: { code: 429, message: "Rate Limit Exceeded" } },
+        { status: 429 },
+      ),
+    cas.service,
+  );
+  const resultat = await relancer(cas);
+  expect(resultat.text).toContain("Rate Limit Exceeded");
+  expect(essais).toBe(1);
+});
+
 describe("ce qui n'est pas relancé (#1974)", () => {
   const REFUS: [string, () => Response][] = [
     ["un 429", () => new Response("", { status: 429 })],

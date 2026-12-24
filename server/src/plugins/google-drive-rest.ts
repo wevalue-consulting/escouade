@@ -333,7 +333,7 @@ async function request(
   redirect: RequestRedirect = "follow",
 ): Promise<
   | { ok: true; response: Response }
-  | { ok: false; message: string; transient?: true }
+  | { ok: false; message: string; transient?: true; definitive?: true }
 > {
   if (!connection.token) {
     return { ok: false, message: "No credential was available for this call." };
@@ -408,6 +408,9 @@ async function request(
         ? `Google Drive refused this request (${statut}): ${detail}`
         : `Google Drive refused this request (${statut}).`,
       ...siStatutPassager(response.status),
+      // Escouade (#1974) : Google écrit « Rate Limit Exceeded », que `transientAnswer` lirait comme
+      // une panne. Comme ailleurs, un 429 n'est pas relancé.
+      ...(response.status === 429 ? { definitive: true as const } : {}),
     };
   }
 
@@ -623,9 +626,11 @@ const failure = (message: string): McpCallResult => ({
 const echecDe = (result: {
   message: string;
   transient?: true;
+  definitive?: true;
 }): McpCallResult => ({
   ...failure(result.message),
   ...(result.transient ? { transient: true as const } : {}),
+  ...(result.definitive ? { definitive: true as const } : {}),
 });
 
 /**
