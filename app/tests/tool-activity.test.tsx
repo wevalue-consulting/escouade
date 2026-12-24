@@ -422,15 +422,35 @@ test("la lecture d'une compétence se dit par ses mots sur la ligne repliée, pa
       en.getByText("Read a skill and used Données ouvertes"),
     ).toBeDefined();
     expect(en.queryByText(/tool/)).toBeNull();
-    // Deux compétences se comptent ; un autre outil propre reste compté à part.
-    const deux = [
-      tour[0],
-      call("autre", "load_skill", { name: "relire" }, '"# Relire"'),
-      call("liste", "list_skills", {}, '"[]"'),
-    ].map((step) => stepDetails(step as ToolItem));
-    expect(summarise(deux)).toBe("Read 2 skills and used 1 tool");
+    // Deux compétences se comptent ; un seul autre outil propre se dit par ses mots (#2015).
+    const deux = () =>
+      [
+        tour[0],
+        call("autre", "load_skill", { name: "relire" }, '"# Relire"'),
+        call("liste", "list_skills", {}, '"[]"'),
+      ].map((step) => stepDetails(step as ToolItem));
+    expect(summarise(deux())).toBe("Read 2 skills and checked existing skills");
     setLocale("fr");
-    expect(summarise(deux)).toBe("Lu 2 compétences et utilisé 1 outil");
+    expect(summarise(deux())).toBe(
+      "Lu 2 compétences et consulté les compétences existantes",
+    );
+    // Sans mots à lui, en cours ou en échec, il reste compté : son nom technique ne se montre pas.
+    for (const autre of [
+      call("x", "unknown_thing", {}, '"x"'),
+      call("x", "search_tools", { query: "a" }),
+      call("x", "search_tools", { query: "a" }, "Error: x"),
+    ])
+      expect(
+        summarise([deux()[0], stepDetails(autre)] as Parameters<
+          typeof summarise
+        >[0]),
+      ).toBe("Lu une compétence et utilisé 1 outil");
+    expect(
+      summarise([
+        deux()[0],
+        stepDetails(call("x", "search_tools", { query: "a" }, '"x"')),
+      ] as Parameters<typeof summarise>[0]),
+    ).toBe("Lu une compétence et cherché un outil");
   } finally {
     setLocale(langue);
   }

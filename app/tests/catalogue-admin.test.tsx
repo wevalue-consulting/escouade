@@ -257,10 +257,14 @@ test("an entry's page shows what it reads, its apps, and every grant and rule be
     ),
   ).toBeTruthy();
   expect(
-    view.getByText("Messagerie isn't set up: it won't get create_draft."),
+    view.getByText(
+      /^Veille won't be able to use Messagerie as planned: the Messagerie app isn't set up\./,
+    ),
   ).toBeTruthy();
   expect(
-    view.getByText(/Veille du paquet, from this deployment's package/),
+    view.getByText(
+      /^This deployment already has a Bot with a similar role: Veille du paquet\./,
+    ),
   ).toBeTruthy();
 });
 

@@ -20,7 +20,11 @@ import {
   SUBAGENT_TOOL,
   type SubagentResult,
 } from "@openbot/shared/subagent";
-import { answersTheModel, connectorName } from "@openbot/shared/tool-name";
+import {
+  answersTheModel,
+  connectorName,
+  ownToolPhrases,
+} from "@openbot/shared/tool-name";
 import {
   IconBook,
   IconFileText,
@@ -969,7 +973,10 @@ export function summarise(steps: readonly StepDetails[]): string {
         : t(`lancé ${subtasks} sous-tâches`, `ran ${subtasks} subtasks`),
     );
   const tools = of("tool").length;
-  if (tools)
+  // Escouade (#2015) : un seul outil propre se dit par ce qu'il a fait, pas par « utilisé 1 outil ».
+  const fait = tools === 1 ? cequIlAFait(of("tool")[0]) : undefined;
+  if (fait) phrases.push(fait);
+  else if (tools)
     phrases.push(
       t(
         `utilisé ${counted(tools, "outil", "outils", "tool", "tools")}`,
@@ -978,6 +985,21 @@ export function summarise(steps: readonly StepDetails[]): string {
     );
   const sentence = joinPhrases(phrases);
   return sentence.charAt(0).toUpperCase() + sentence.slice(1);
+}
+
+/**
+ * Escouade (#2015) : les mots d'une étape propre finie, pour la phrase repliée : « A cherché un outil »
+ * y devient « cherché un outil ». Rien pour une étape en cours, refusée ou en échec, ni pour un outil
+ * qui n'a pas de mots à lui : son nom technique ne dirait rien à la personne.
+ */
+function cequIlAFait(step: StepDetails | undefined): string | undefined {
+  if (!step || step.pending || step.failed || step.refused || step.unfinished)
+    return undefined;
+  if (locale() === "fr")
+    return step.label.startsWith("A ") ? step.label.slice(2) : undefined;
+  return ownToolPhrases().words.includes(step.label)
+    ? step.label.charAt(0).toLowerCase() + step.label.slice(1)
+    : undefined;
 }
 
 const KIND_ICONS = {
