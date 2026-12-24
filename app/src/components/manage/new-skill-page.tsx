@@ -60,7 +60,11 @@ export function NewSkillPage() {
         error={saveSkill.error}
         onSubmit={async (values) => {
           // Admin-authored skills are the deployment's; a person's own are made on Capabilities.
-          await saveSkill.mutateAsync({ ...values, global: true });
+          await saveSkill.mutateAsync({
+            ...values,
+            global: true,
+            create: true,
+          });
           await navigate(paths.skill(values.slug.trim()));
         }}
         submitLabel={t("Enregistrer la compétence", "Save skill")}

@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { CopilotKitProvider, useCopilotKit } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import type { ComponentType, ReactNode } from "react";
 import { BOT_CREATOR_SLUG } from "@/lib/agents/proposal";
 import { agentListQueryOptions } from "@/lib/agents/queries";
@@ -240,6 +240,51 @@ test("a proposed skill that would overwrite an existing one says so", async () =
     ).toHaveLength(1),
   );
   await tree.findByText("Replace /weekly-summary");
+});
+
+// Escouade (#1909) : la carte ne remplace une compétence que si elle l'a annoncé.
+test("the card saves a new command as a creation, and only a declared replacement replaces", async () => {
+  const { kept, tree, drawn } = await skillToolsLoaded();
+  const loaded = global.fetch;
+  const saved: Record<string, unknown>[] = [];
+  global.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method !== "POST") return loaded(input, init);
+      saved.push(JSON.parse(String(init.body)));
+      return Response.json({ skills: [] });
+    },
+    { preconnect: loaded.preconnect },
+  );
+  const Kept = kept.renderer("save_skill") as Renderer;
+  for (const [slug, button] of [
+    ["another-one", "Create it"],
+    ["weekly-summary", "Replace it"],
+  ] as const) {
+    tree.rerender(
+      drawn(
+        <Kept
+          key={slug}
+          name="save_skill"
+          args={{
+            slug,
+            title: "Weekly summary",
+            summary: "",
+            instructions: "List what moved this week.",
+            tools: [],
+          }}
+          status="executing"
+          toolCallId={`call-${slug}`}
+          respond={async () => {}}
+        />,
+      ),
+    );
+    fireEvent.click(await tree.findByRole("button", { name: button }));
+    await waitFor(() => expect(saved.at(-1)?.slug).toBe(slug));
+  }
+  expect(saved.map(({ slug, create }) => ({ slug, create }))).toEqual([
+    { slug: "another-one", create: true },
+    { slug: "weekly-summary", create: undefined },
+  ]);
 });
 
 test("the skill reads tell the Bot about skills that loaded after the tools turned on", async () => {

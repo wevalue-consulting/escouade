@@ -579,6 +579,17 @@ export class SkillNotEditableError extends Error {
   }
 }
 
+/**
+ * Escouade (#1909) : une création dont la commande est déjà prise, par qui que ce soit. Rien n'est
+ * écrit, et l'erreur ne dit pas à qui est la compétence qui la porte.
+ */
+export class SkillCommandTakenError extends Error {
+  constructor(readonly slug: string) {
+    super(`The command ${slug} is already taken.`);
+    this.name = "SkillCommandTakenError";
+  }
+}
+
 export class CatalogueEntryUnknownError extends Error {
   /**
    * `closed` : Escouade, la phrase d'une entrée que la configuration du déploiement ferme (Grist :

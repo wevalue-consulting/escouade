@@ -1113,6 +1113,15 @@ const CATALOGUE = {
       "Another person wrote this skill. Only that person can offer it on a Bot.",
   } satisfies Entry<Record<never, never>>,
 
+  // Escouade (#1909) : créer une compétence sous une commande déjà prise. Ne dit pas par qui.
+  "skill.command_taken": {
+    params: {},
+    fr: () =>
+      "Cette commande est déjà prise. Choisissez-en une autre : rien n'a été enregistré.",
+    en: () =>
+      "This command is already taken. Choose another one: nothing was saved.",
+  } satisfies Entry<Record<never, never>>,
+
   // Escouade (#97) : l'installation d'une fiche du catalogue (`server/src/catalogue/routes.ts`).
   "catalogue.entry_unknown": {
     params: {},

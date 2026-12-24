@@ -26,6 +26,7 @@ import type { StoreContext } from "./context";
 import {
   PluginRefusedError,
   type SkillActor,
+  SkillCommandTakenError,
   SkillNotEditableError,
   type SkillRecord,
 } from "./model";
@@ -316,6 +317,12 @@ export function skillMethods(context: StoreContext) {
        * règle.
        */
       editableBy?: SkillActor;
+      /**
+       * Escouade (#1909) : une création. Une commande déjà prise la refuse
+       * ({@link SkillCommandTakenError}) au lieu de réécrire la compétence qui la porte, dont l'ancien
+       * texte n'est gardé nulle part. Absent : enregistrer, qui crée ou réécrit.
+       */
+      create?: boolean;
     }): Promise<void> {
       /*
        * Checked before anything is written, so a save is all-or-nothing from the caller's side: a
@@ -380,14 +387,21 @@ export function skillMethods(context: StoreContext) {
             origin: sql`CASE WHEN ${skills.origin} = 'apprentissage' THEN 'apprentissage' ELSE ${input.origin ?? "yours"} END`,
             updatedAt: new Date(),
           },
-          ...(input.editableBy
-            ? { setWhere: modifiablePar(input.editableBy) }
-            : {}),
+          // Une création ne réécrit rien. Décidé par la requête elle-même : deux créations de la même
+          // commande au même instant ne s'écrasent pas non plus.
+          ...(input.create
+            ? { setWhere: sql`false` }
+            : input.editableBy
+              ? { setWhere: modifiablePar(input.editableBy) }
+              : {}),
         })
         .returning({ slug: skills.slug });
       // Une ligne qui existe et que la condition ci-dessus a gardée : rien n'est écrit, ni les
       // déclarations d'outils ni le registre d'audit.
-      if (written.length === 0) throw new SkillNotEditableError(input.slug);
+      if (written.length === 0)
+        throw input.create
+          ? new SkillCommandTakenError(input.slug)
+          : new SkillNotEditableError(input.slug);
 
       /*
        * Replaced wholesale rather than merged. What a skill needs is a set the author is editing, so

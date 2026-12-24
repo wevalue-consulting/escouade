@@ -391,11 +391,11 @@ const MUTANTS: Mutant[] = [
     edits: [
       {
         file: SKILLS,
-        from: `          ...(input.editableBy
-            ? { setWhere: modifiablePar(input.editableBy) }
-            : {}),
+        from: `            : input.editableBy
+              ? { setWhere: modifiablePar(input.editableBy) }
+              : {}),
 `,
-        to: "",
+        to: "            : {}),\n",
       },
     ],
   },

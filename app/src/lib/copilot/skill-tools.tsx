@@ -169,6 +169,8 @@ function ProposedSkillRender(props: {
           slug: values.slug,
           summary: values.summary,
           title: values.title,
+          // Escouade (#1909) : la carte n'a pas dit « La remplacer », elle ne remplace donc rien.
+          ...(existing ? {} : { create: true }),
           /*
            * Sent on every save, including empty, because the server replaces the declared set
            * rather than merging into it. See `SkillInput`.

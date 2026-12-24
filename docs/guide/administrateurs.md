@@ -3212,6 +3212,11 @@ connexion d'une personne à OpenBot se fait aussi, accès de secours compris : u
 n'enferme personne dehors. La liste complète est dans le
 [guide du RSSI](rssi.md#le-registre-daudit).
 
+**Disponible.** Une commande n'appartient qu'à une compétence, sur tout le déploiement (#1909). Créer
+une compétence, pour tous ou pour soi, sous une commande déjà prise est refusé : « Cette commande est
+déjà prise. Choisissez-en une autre : rien n'a été enregistré. » L'écran ne dit pas à qui est la
+première. Pour changer une compétence qui est à vous, ouvrez-la et modifiez-la.
+
 **Disponible.** Sur une instance à services (#631), le registre ne rend le texte d'aucun relais,
 même entre deux collègues IA de la même personne, quelle que soit la date de la ligne. Il ne rend
 pas non plus le texte d'une question qu'un collègue IA pose à une personne, même quand elle est
