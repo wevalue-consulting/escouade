@@ -1022,6 +1022,10 @@ test("#1306, le refus dans le contexte reste comparable à la décision erronée
 « Je propose sept heures tous les jours. » – Zoé, 00:24 – 00:31
 
 <img src="https://exemple.fr/grille.png">`;
+  // #1906 : les signes de mise en forme partent ; un lien et une balise restent du texte.
+  const lu = brouillon
+    .replace("**Décisions**", "Décisions")
+    .replace("- Départ", "• Départ");
   envoyer = () => reponse(contenu, VTT_MIME);
   const client = new QueryClient();
   const vue = render(
@@ -1039,7 +1043,7 @@ test("#1306, le refus dans le contexte reste comparable à la décision erronée
   const lecteur = within(await vue.findByRole("dialog"));
   const texte = lecteur.getByRole("region", { name: "Réponse du collègue" });
   expect(texte.tabIndex).toBe(0);
-  expect(texte.textContent).toContain(brouillon);
+  expect(texte.textContent).toContain(lu);
   expect(texte.querySelector("a, img")).toBeNull();
   const selection = texte.querySelector("mark");
   expect(selection?.textContent).toBe("00:24");
@@ -1049,7 +1053,7 @@ test("#1306, le refus dans le contexte reste comparable à la décision erronée
   );
   await lecteur.findByText(/Nous refusons/);
   expect(texte.isConnected).toBe(true);
-  expect(texte.textContent).toContain(brouillon);
+  expect(texte.textContent).toContain(lu);
   expect(appels.map((a) => [a.url, a.init?.method])).toEqual([
     [url, "GET"],
     [url, "GET"],
@@ -1091,9 +1095,119 @@ test("#1311, le repère de fin entre parenthèses ouvre les mots de Jeanne et si
   expect(lecteur.getByText(/^00:00:12\.000 –/)).toBeTruthy();
   expect(lecteur.queryByText("Nadir")).toBeNull();
   const texte = lecteur.getByRole("region", { name: "Réponse du collègue" });
-  expect(texte.textContent).toBe(brouillon);
+  // #1906 : la puce et les étoiles ne se lisent plus.
+  expect(texte.textContent).toBe(`• Extrait : « ${citation} » (00:00:23)`);
   expect(texte.querySelector("mark")?.textContent).toBe("00:00:23");
   expect(appels.map((a) => [a.url, a.init?.method])).toEqual([[url, "GET"]]);
+  client.clear();
+});
+
+test("#1906, un repère à droite d'un tableau large s'ouvre dans le cadre", async () => {
+  // happy-dom ne met rien en page : les mesures sont celles de Chromium à 390 pixels.
+  const boite = (left: number, width: number, height: number) => () =>
+    ({ top: 0, left, width, height }) as DOMRect;
+  const taille = (cote: string, valeur: number) => {
+    Object.defineProperty(HTMLElement.prototype, cote, {
+      configurable: true,
+      get: () => valeur,
+    });
+    return () => {
+      Reflect.deleteProperty(HTMLElement.prototype, cote);
+      if (avant[cote])
+        Object.defineProperty(HTMLElement.prototype, cote, avant[cote]);
+    };
+  };
+  const avant = Object.getOwnPropertyDescriptors(HTMLElement.prototype) as {
+    [cote: string]: PropertyDescriptor | undefined;
+  };
+  const remettre = [
+    taille("clientWidth", 292),
+    taille("clientHeight", 135),
+    taille("offsetHeight", 135),
+  ];
+  const rectangle = spyOn(
+    HTMLElement.prototype,
+    "getBoundingClientRect",
+  ).mockImplementation(function (this: HTMLElement) {
+    return this.tagName === "MARK"
+      ? boite(273, 85, 20)()
+      : boite(0, 292, 135)();
+  });
+  const client = new QueryClient();
+  try {
+    envoyer = () =>
+      reponse(
+        "WEBVTT\n\n00:00:23.000 --> 00:00:31.000\n<v Nadir>Je relirai le plan.</v>",
+        VTT_MIME,
+      );
+    const vue = render(
+      <QueryClientProvider client={client}>
+        <RelireTranscription
+          source={{ id, type: VTT_MIME }}
+          nom="Jardins.vtt"
+          reponse={
+            "| Qui | Quoi | Repère |\n|---|---|---|\n| Nadir | Relire | 00:23 |"
+          }
+        />
+      </QueryClientProvider>,
+    );
+    await userEvent
+      .setup({ document })
+      .click(vue.getByRole("button", { name: /^Relire à 00:23/ }));
+    const zone = await vue.findByRole("region", {
+      name: "Réponse du collègue",
+    });
+    expect(zone.scrollLeft).toBe(66);
+  } finally {
+    for (const remet of remettre) remet();
+    rectangle.mockRestore();
+    client.clear();
+  }
+});
+
+test("#1906, le repère d'un tableau reste marqué, et une citation en gras cherche ses mots", async () => {
+  const brouillon = `## Actions
+| Qui | Quoi | Repère |
+|---|---|---|
+| Nadir | « Je **relirai** le plan. » | \`00:23\` |
+
+Fin.`;
+  envoyer = () =>
+    reponse(
+      `WEBVTT
+
+00:00:23.000 --> 00:00:31.000
+<v Nadir>Je relirai le plan.</v>`,
+      VTT_MIME,
+    );
+  const client = new QueryClient();
+  const vue = render(
+    <QueryClientProvider client={client}>
+      <RelireTranscription
+        source={{ id, type: VTT_MIME }}
+        nom="Jardins.vtt"
+        reponse={brouillon}
+      />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup({ document });
+  await user.click(vue.getByRole("button", { name: /^Relire à 00:23/ }));
+  const zone = within(
+    await vue.findByRole("region", { name: "Réponse du collègue" }),
+  );
+  expect(
+    zone.getAllByRole("columnheader").map((cellule) => cellule.textContent),
+  ).toEqual(["Qui", "Quoi", "Repère"]);
+  expect(
+    zone.getAllByRole("cell").map((cellule) => cellule.textContent),
+  ).toEqual(["Nadir", "« Je relirai le plan. »", "00:23"]);
+  expect(zone.getByText("00:23").tagName).toBe("MARK");
+  expect(zone.getByText("Actions").closest("strong")).toBeTruthy();
+  await user.click(
+    zone.getByRole("button", { name: /Rechercher « Je relirai le plan\. »/ }),
+  );
+  expect(vue.getByDisplayValue("Je relirai le plan.")).toBeTruthy();
+  await vue.findByText("Un passage retrouvé");
   client.clear();
 });
 
@@ -1140,7 +1254,7 @@ Luc. Pour la régisseuse je m'en tiens au plan.`;
     vue
       .getByRole("region", { name: "Réponse du collègue" })
       .querySelector("mark")?.previousSibling?.textContent;
-  expect(selection()).toEndWith(`« ${restriction} »* – `);
+  expect(selection()).toEndWith(`« ${restriction} » – `);
   expect(lecteur.getByDisplayValue(restriction)).toBeTruthy();
   expect(lecteur.getByDisplayValue("00:58.00")).toBeTruthy();
   expect(lecteur.getByText(/Basile\. Aucune diffusion/)).toBeTruthy();
@@ -1153,7 +1267,7 @@ Luc. Pour la régisseuse je m'en tiens au plan.`;
   );
   const second = within(await vue.findByRole("dialog"));
   await second.findByText(/Inès\. Je préparerai/);
-  expect(selection()).toEndWith("21 mai 2027. »* – ");
+  expect(selection()).toEndWith("21 mai 2027. » – ");
   expect(second.queryByText(/Le début indiqué ne correspond pas/)).toBeNull();
   expect(appels.map((a) => a.init?.method)).toEqual(["HEAD", "GET", "GET"]);
   client.clear();

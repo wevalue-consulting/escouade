@@ -5,11 +5,13 @@ import { estExportTranscripts } from "@openbot/shared/export-transcripts";
 import { IconFile } from "@tabler/icons-react";
 import {
   createContext,
+  Fragment,
   type Ref,
   useCallback,
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -27,6 +29,13 @@ import {
 import { Input } from "@/components/ui/input";
 import { useSessionView } from "@/lib/auth/session-watch";
 import { t } from "@/lib/i18n";
+import {
+  blocsDuBrouillon,
+  type Plage,
+  placeDansLeCadre,
+  signesCaches,
+  texteVisible,
+} from "./brouillon-lisible";
 import {
   type CitationDuBrouillon,
   citationsDuBrouillon,
@@ -656,7 +665,8 @@ function LignesDeLaCarte({ lignes }: { lignes: Lignes }) {
   );
 }
 
-// #1306. Garder la réponse telle quelle, sans rendre les liens ni le HTML.
+// #1306. Ne rendre ni les liens ni le HTML de la réponse : des nœuds de texte seulement.
+// #1906. Ses signes Markdown sont retirés (`brouillon-lisible.ts`), ses tableaux se lisent en tableaux.
 // Le repère signale un endroit du brouillon, pas une validation du propos.
 function ReponseDuCollegue({
   texte,
@@ -668,31 +678,41 @@ function ReponseDuCollegue({
   rechercher: (citation: string) => void;
 }) {
   const titre = useId();
+  const zone = useRef<HTMLElement>(null);
   const marque = useRef<HTMLElement>(null);
+  const blocs = useMemo(() => blocsDuBrouillon(texte), [texte]);
   useLayoutEffect(() => {
-    const cible = marque.current;
-    const zone = cible?.parentElement;
-    if (!cible || !zone) return;
+    const cible = marque.current?.getBoundingClientRect();
+    const cadre = zone.current;
+    if (!cible || !cadre) return;
     // Garder le début et sa rubrique quand le repère est déjà visible.
     // Sinon, défiler par lignes entières dans la réponse uniquement.
-    if (cible.offsetTop + cible.offsetHeight <= zone.clientHeight) return;
-    const ligne = Number.parseFloat(getComputedStyle(zone).lineHeight);
-    const milieu =
-      cible.offsetTop - (zone.clientHeight - cible.offsetHeight) / 2;
-    zone.scrollTop = ligne > 0 ? Math.floor(milieu / ligne) * ligne : milieu;
+    // Mesuré depuis le cadre : dans un tableau, `offsetTop` partirait de la cellule.
+    const { haut, hauteur, gauche, largeur } = placeDansLeCadre(cible, cadre);
+    // Un tableau plus large que le cadre : son repère est d'habitude dans la dernière colonne.
+    if (gauche + largeur > cadre.clientWidth)
+      cadre.scrollLeft = Math.min(gauche, gauche + largeur - cadre.clientWidth);
+    if (haut + hauteur <= cadre.clientHeight) return;
+    const ligne = Number.parseFloat(getComputedStyle(cadre).lineHeight);
+    const milieu = haut - (cadre.clientHeight - hauteur) / 2;
+    cadre.scrollTop = ligne > 0 ? Math.floor(milieu / ligne) * ligne : milieu;
   }, []);
-  function citations(phrase: string) {
+  function citations(plage: Plage, caches: ReadonlySet<number>) {
     const contenu = [];
-    let suite = 0;
+    let suite = plage.debut;
+    const phrase = texte.slice(plage.debut, plage.fin);
     for (const { 0: mots, index } of phrase.matchAll(
       /«[^«»\r\n]+»|"[^"\r\n]+"/gu,
     )) {
-      const citation = mots.slice(1, -1).trim();
+      const debut = plage.debut + index;
+      const fin = debut + mots.length;
+      const vus = texteVisible(texte, { debut, fin }, caches);
+      const citation = vus.slice(1, -1).trim();
       if (!citation || /https?:\/\//i.test(citation)) continue;
       contenu.push(
-        phrase.slice(suite, index),
+        texteVisible(texte, { debut: suite, fin: debut }, caches),
         <button
-          key={index}
+          key={debut}
           type="button"
           className="max-w-full cursor-pointer select-text whitespace-pre-wrap text-start text-link underline underline-offset-2 [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
           aria-label={t(
@@ -706,16 +726,41 @@ function ReponseDuCollegue({
             rechercher(citation);
           }}
         >
-          {mots}
+          {vus}
         </button>,
       );
-      suite = index + mots.length;
+      suite = fin;
     }
     return (
       <span>
         {contenu}
-        {phrase.slice(suite)}
+        {texteVisible(texte, { debut: suite, fin: plage.fin }, caches)}
       </span>
+    );
+  }
+  /** Le repère choisi, s'il est dans ce morceau. */
+  const marqueDans = ({ debut, fin }: Plage) =>
+    choix &&
+    choix.position >= debut &&
+    choix.position + choix.debut.length <= fin &&
+    texte.startsWith(choix.debut, choix.position)
+      ? { debut: choix.position, fin: choix.position + choix.debut.length }
+      : undefined;
+  function morceau(plage: Plage, brut?: boolean) {
+    const caches = brut ? new Set<number>() : signesCaches(texte, plage);
+    const repere = marqueDans(plage);
+    if (!repere) return citations(plage, caches);
+    return (
+      <>
+        {citations({ debut: plage.debut, fin: repere.debut }, caches)}
+        <mark
+          ref={marque}
+          className="rounded-sm bg-primary text-primary-foreground"
+        >
+          {texteVisible(texte, repere, caches)}
+        </mark>
+        {citations({ debut: repere.fin, fin: plage.fin }, caches)}
+      </>
     );
   }
   return (
@@ -724,26 +769,70 @@ function ReponseDuCollegue({
         {t("Réponse du collègue", "Colleague's reply")}
       </p>
       <section
+        ref={zone}
         aria-labelledby={titre}
         // biome-ignore lint/a11y/noNoninteractiveTabindex: la réponse peut défiler au clavier.
         tabIndex={0}
         dir="auto"
         className="relative max-h-[max(5rem,15svh)] overflow-y-auto whitespace-pre-wrap [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-ring"
       >
-        {choix && texte.startsWith(choix.debut, choix.position) ? (
-          <>
-            {citations(texte.slice(0, choix.position))}
-            <mark
-              ref={marque}
-              className="rounded-sm bg-primary text-primary-foreground"
-            >
-              {choix.debut}
-            </mark>
-            {citations(texte.slice(choix.position + choix.debut.length))}
-          </>
-        ) : (
-          citations(texte)
-        )}
+        {blocs.map((bloc, rang) => {
+          // La fin de ligne d'origine sépare deux blocs, sauf autour d'un tableau, qui se sépare seul.
+          const saut =
+            rang < blocs.length - 1 &&
+            bloc.genre === "ligne" &&
+            blocs[rang + 1]?.genre === "ligne"
+              ? "\n"
+              : null;
+          if (bloc.genre === "tableau") {
+            const [entetes = [], ...lignes] = bloc.lignes;
+            return (
+              // `break-word`, pas `anywhere` : une colonne ne se serre jamais au milieu d'un mot. Un
+              // tableau trop large défile dans le cadre.
+              <table
+                className="my-1 w-full border-collapse text-start [overflow-wrap:break-word]"
+                key={bloc.debut}
+              >
+                <thead>
+                  <tr>
+                    {entetes.map((cellule) => (
+                      <th
+                        className="border-b py-1 pe-3 text-start align-top font-medium"
+                        key={cellule.debut}
+                        scope="col"
+                      >
+                        {morceau(cellule)}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {lignes.map((ligne, numero) => (
+                    <tr key={ligne[0]?.debut ?? numero}>
+                      {ligne.map((cellule) => (
+                        <td className="py-1 pe-3 align-top" key={cellule.debut}>
+                          {morceau(cellule)}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            );
+          }
+          const contenu = morceau(bloc, bloc.brut);
+          return (
+            <Fragment key={bloc.debut}>
+              {bloc.tete}
+              {bloc.titre ? (
+                <strong className="font-medium">{contenu}</strong>
+              ) : (
+                contenu
+              )}
+              {saut}
+            </Fragment>
+          );
+        })}
       </section>
     </div>
   );
