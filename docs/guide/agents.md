@@ -3941,7 +3941,8 @@ compte connecté est bien le vôtre.
   ou OpenDocument se lit de même, diapositive par diapositive (#1407). Une image est décrite, pas
   lue : il
   vous en donne le lien. Si votre administration n'a pas ouvert la lecture du contenu, il vous le dit
-  et vous donne le lien. Quand votre Fichiers ne lui ouvre pas sa recherche, parce que Fichiers
+  et vous donne le lien. Si votre fichier, ou le dossier qui le contenait, est dans votre corbeille de
+  Fichiers, il vous le dit (#2178) : restaurez-le depuis la corbeille de Fichiers pour qu'il le lise. Quand votre Fichiers ne lui ouvre pas sa recherche, parce que Fichiers
   cherche par un index réservé au navigateur par exemple, le collègue IA ne cherche que dans les noms
   du premier niveau et vous le dit. Vous reconnecter n'y change rien : demandez-lui plutôt de
   regarder dans un dossier. Comme Docs, Fichiers trouve les noms qui contiennent la recherche telle
@@ -3975,6 +3976,9 @@ compte connecté est bien le vôtre.
   puis dites au collègue IA que c'est vérifié : il propose alors la carte habituelle.
   Vous pouvez aussi demander un dépôt au premier niveau : le fichier n'est ouvert que par
   vous, et vous le partagez ensuite vous-même dans Fichiers.
+
+  Si votre dossier est dans la corbeille de Fichiers, le dépôt s'arrête avant la carte et la ligne le
+  dit : restaurez le dossier, ou indiquez-en un autre.
 
   Si le chemin est invérifiable ou a changé depuis la demande, le dépôt s'arrête. Ouvrez
   le dossier dans Fichiers, vérifiez son emplacement, puis refaites la demande. Escouade
