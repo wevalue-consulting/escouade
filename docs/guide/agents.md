@@ -627,16 +627,36 @@ messages en attente**. La reprise des messages de cet onglet ne vaut pas confirm
 pour ceux du serveur (#1127).
 
 Dans une conversation de groupe, votre message n'est pas envoyé non plus : il attend en bas de la
-conversation, pâli, marqué « En attente du réseau ». Il part une seule fois au retour du réseau, même
-si vous avez quitté le groupe entre-temps, et prend sa place dans la conversation. Si vous revenez
-dans le groupe avant, il vous y attend. Une réponse à la question d'un collègue IA attend de la même
-façon. Dans un groupe, un message qui attend le réseau ne se retire pas, et un seul attend à la
-fois : tant qu'il n'est pas parti, la zone de saisie garde ce que vous écrivez ensuite, sans
-l'envoyer. Écrit pendant qu'un collègue IA travaille, il attend le réseau, puis son tour : une fois
-parti, il est marqué « En attente » (#425). Fermer ou recharger la page avant le retour du
-réseau le perd. Si l'envoi échoue au retour du réseau, l'erreur s'affiche au-dessus de la zone de
-saisie et vos mots y reviennent. **Limite connue** : si vous avez quitté le groupe entre l'envoi et
-le retour du réseau, un envoi qui échoue n'est pas dit, et le message est perdu (#556).
+conversation, pâli, marqué « En attente du réseau ». Un lecteur d'écran l'annonce une fois (#779). Il
+part une seule fois au retour du réseau, même si vous avez quitté le groupe entre-temps, et prend sa
+place dans la conversation. Si vous revenez dans le groupe avant, il vous y attend. Une réponse à la
+question d'un collègue IA attend de la même façon. Dans un groupe, un message qui attend le réseau ne
+se retire pas, et un seul attend à la fois : tant qu'il n'est pas parti, la zone de saisie garde ce
+que vous écrivez ensuite, sans l'envoyer. Écrit pendant qu'un collègue IA travaille, il attend le
+réseau, puis son tour : une fois parti, il est marqué « En attente » (#425). Fermer ou recharger la
+page avant le retour du réseau le perd.
+
+Si l'envoi au groupe échoue au retour du réseau, il n'est pas retenté tout seul :
+
+- **Vous êtes dans le groupe** : l'erreur s'affiche au-dessus de la zone de saisie et vos mots y
+  reviennent.
+- **Vous avez quitté le groupe** : un avis vous le dit sur l'écran où vous êtes, avec la raison et vos
+  mots, message ou réponse à une question (#779). Il reste jusqu'à ce que vous le fermiez, ou qu'un
+  nouvel envoi à ce groupe aboutisse. **Copier** reprend vos mots, même si le groupe ne vous est plus
+  ouvert. Quand vous rouvrez le groupe et pouvez y écrire, vos mots sont de nouveau dans la zone de
+  saisie. Si un collègue IA y a posé une question depuis, votre message est mis de côté au-dessus, et
+  ne devient pas la réponse.
+
+L'avis et les mots rendus sont perdus si vous fermez ou rechargez la page. Vous déconnecter les
+efface : la personne suivante sur ce poste ne les voit pas.
+
+**Limites connues** dans un groupe :
+
+- si vous y revenez après l'avoir quitté plus de 5 minutes, toujours hors ligne, il s'affiche vide :
+  ni conversation, ni message en attente, ni zone de saisie. Votre message n'est pas perdu : il part
+  au retour du réseau ;
+- si l'onglet d'Escouade est en arrière-plan au retour du réseau, votre message attend que l'onglet
+  revienne au premier plan pour partir.
 
 Si le réseau tombe pendant qu'un collègue IA répond, la conversation le dit sous votre message, et
 **Réessayer** relance la demande une fois le réseau revenu. Le collègue IA a pu continuer sur le

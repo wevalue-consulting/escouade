@@ -271,7 +271,8 @@ test("a message sent offline stays on screen, marked as waiting for the network,
 
   // Not in the box, not lost: drawn as the person's message, faded, and saying what it waits for.
   const waiting = await view.findByText(WAITING);
-  expect(waiting.getAttribute("role")).toBe("status");
+  // Not a region of its own: born with its text, it is not read out. `groupe-echec-dit.test.tsx`.
+  expect(waiting.hasAttribute("role")).toBe(false);
   const bubble = view.getByText(TEXT);
   expect(bubble.closest(".conversation-person-message")).toBeTruthy();
   expect(bubble.closest(".opacity-60")).toBeTruthy();
