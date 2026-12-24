@@ -224,6 +224,15 @@ Consulter l'accueil n'installe rien et n'accorde aucun droit.
   versions livrées. En appliquant, Escouade reporte les changements qui ne touchent pas une partie
   modifiée localement, et montre les autres sur un écran de conflit où l'administrateur choisit,
   partie par partie, entre sa version et la nouvelle. Rien n'est écrasé sans être montré.
+- **Un collègue que la nouvelle version ajoute** ([#900](https://github.com/wevalue-consulting/escouade/issues/900)),
+  ou une place dont le collègue a été supprimé ici, est montré avec chacun de ses droits. Il ne se crée
+  que si l'administrateur le choisit et confirme chaque droit, dans la transaction de la mise à jour ;
+  par défaut, il n'est pas ajouté.
+- **La correction d'une compétence déjà écrite** ([#901](https://github.com/wevalue-consulting/escouade/issues/901)).
+  Une compétence est partagée par tout le déploiement : sa correction (titre, résumé, consignes, outils
+  déclarés) est toujours un conflit à trancher, même si rien n'a été modifié localement, et la version
+  de l'administrateur est gardée par défaut. Le contenu livré est dans `shipped`, sans migration ; une
+  installation plus ancienne ne l'a pas, et l'écran montre alors tout écart avec la fiche.
 
 ### 5. Premières fiches
 

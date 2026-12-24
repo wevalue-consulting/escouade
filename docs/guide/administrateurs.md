@@ -2880,17 +2880,57 @@ appliqué, la version installée reste.
 changé depuis l'affichage, par exemple un réglage modifié dans un autre onglet (« La fiche ou ces
 collègues IA ont changé depuis l'affichage ») : rechargez la page et relisez.
 
+**Un collègue que la nouvelle version ajoute s'ajoute sur votre choix.** Une place de l'équipe que
+personne n'occupe ici (la nouvelle version l'apporte, ou vous avez supprimé ce collègue) a sa section :
+ce qu'il fait, une case **Ajouter ce collègue IA à l'équipe**, puis chaque droit et chaque règle qu'il
+recevrait. La case n'est pas cochée d'avance : sans votre choix, il n'est pas créé. Si vous la cochez :
+
+- chacun de ses droits (outil, compétence, collègue qu'il peut solliciter) et chaque droit donné à un
+  collègue déjà là de le solliciter demande sa propre case, requise. S'il en manque une, toute la mise
+  à jour est refusée ;
+- un outil d'une application pas branchée, ou une compétence dont le nom est pris, n'est pas accordé.
+  Un collègue supprimé puis rajouté retrouve les compétences que la fiche avait écrites, si l'équipe
+  prévoyait qu'il sollicite un collègue ou qu'un collègue le sollicite. Sans ce lien, Escouade ne sait
+  plus d'où vient la compétence : son nom compte comme pris, et vous la redonnez dans
+  **Administration → Compétences** ;
+- si deux collègues manquent et que l'un sollicite l'autre, ce droit ne vaut que si vous ajoutez les
+  deux ;
+- il est créé dans la même transaction que la mise à jour, comme à l'installation : un identifiant neuf,
+  visible de toutes les personnes, sans propriétaire, dans la même installation que l'équipe. Le
+  registre a une ligne `bot.created` avec `change: "joined_team"`.
+
+Un collègue que vous n'ajoutez pas est proposé de nouveau à la version suivante de la fiche, pas avant.
+
+**La correction d'une compétence déjà écrite se choisit.** Quand la nouvelle version corrige une
+compétence que ces collègues ont reçue de la fiche, la page la montre dans une section à part, après
+les collègues : titre, résumé, consignes et outils déclarés, chacun avec votre version, celle de la fiche,
+et sa version précédente quand elle diffère de la vôtre. **La vôtre est toujours cochée d'avance, même si personne n'a modifié la compétence ici** : une
+compétence est partagée, et la version que vous gardez vaut pour tous les collègues IA qui l'ont,
+ceux d'autres fiches compris. Trois précisions :
+
+- une installation faite avant cette fonction n'a pas gardé le texte livré par la fiche. La page
+  montre alors tout écart entre votre version et la nouvelle, sans la version précédente de la fiche ;
+- les outils déclarés disent de quoi la compétence se sert. Les prendre de la fiche n'accorde aucun
+  droit ;
+- une compétence au même nom que vous avez donnée à la main au collègue n'est pas celle de la fiche :
+  elle n'est ni montrée ni touchée.
+
+Une fois la mise à jour faite, une correction que vous n'avez pas prise n'est plus proposée, tant
+qu'une version suivante ne change pas de nouveau ce champ. Pour la reprendre plus tard, modifiez la
+compétence dans **Administration → Compétences**.
+
 La mise à jour écrit, ensemble ou pas du tout :
 
 - les parties reportées et les conflits que vous avez pris de la fiche ;
+- les collègues que vous avez choisi d'ajouter, avec leurs droits, leurs règles et leur origine ;
 - les droits : ceux que la fiche ajoute, marqués `catalogue` ; ceux qu'elle retire, s'ils viennent
   du catalogue. Un droit que vous avez accordé à la main et que la fiche retire est un conflit ;
 - les règles d'action : celles de la fiche sont révoquées et réécrites, avec des lignes
   `approval.rule_changed` au registre qui nomment la fiche et les deux versions (`via: "catalogue"`).
   Une règle que vous avez posée vous-même sur ce collègue n'est pas touchée ;
-- une compétence que la nouvelle version ajoute, si son nom est libre. Le contenu d'une compétence
-  déjà écrite n'est jamais réécrit, même si la nouvelle version le corrige : vous avez pu la modifier
-  dans **Administration → Compétences**. La page de la mise à jour le dit ;
+- une compétence que la nouvelle version ajoute, si son nom est libre ;
+- les champs d'une compétence déjà écrite que vous avez pris de la fiche, et eux seuls, avec une ligne
+  `configuration.changed` au registre qui nomme la compétence, la fiche et les deux versions ;
 - la nouvelle version dans `catalogue_installs` ;
 - une ligne `bot.updated` au registre par collègue, avec `via: "catalogue"`, les deux versions, les
   parties appliquées, celles gardées telles quelles, les droits accordés et retirés, les règles
@@ -2902,11 +2942,9 @@ réglage, ni version.
 **Les collègues d'une équipe se mettent à jour ensemble.** Un collègue que la nouvelle version retire
 de l'équipe reste installé, sans équipe : il ne sollicite plus ses anciens collègues, eux ne le
 sollicitent plus, et il garde le reste. Une place de l'équipe qu'aucun collègue installé n'occupe
-n'est pas remplie par la mise à jour : un collègue que la nouvelle version ajoute n'est pas créé, et un
-collègue de l'équipe que vous avez supprimé n'est pas recréé. La page le dit, et les autres ne
-reçoivent pas le droit de le solliciter (« Pas accordé »). Réinstaller la fiche ne l'ajoute pas non
-plus à cette équipe : l'installation crée une équipe neuve, avec tous les collègues de la fiche.
-Aucun chemin n'ajoute aujourd'hui un collègue à une équipe déjà installée.
+reste vide, sauf si vous choisissez de l'ajouter pendant la mise à jour (plus haut) ; sans cet ajout,
+les autres ne reçoivent pas le droit de solliciter ce collègue. Réinstaller la fiche ne l'ajoute pas à
+cette équipe : l'installation crée une équipe neuve, avec tous les collègues de la fiche.
 
 ### Avec le paquet de l'instance
 

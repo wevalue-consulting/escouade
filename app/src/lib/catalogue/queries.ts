@@ -96,7 +96,8 @@ export type CollegueInstalle = {
 /**
  * Escouade (#98, spec 02 §4) : une partie d'un collègue que la nouvelle version de sa fiche change,
  * telle que le serveur l'a comparée (`server/src/catalogue/mise-a-jour.ts`). `avant` : la version
- * installée ; `apres` : la nouvelle ; `local` : le collègue tel qu'il est.
+ * installée ; `apres` : la nouvelle ; `local` : le collègue tel qu'il est. Pour le contenu d'une
+ * compétence, `avant` est `null` quand l'installation ne l'a pas gardé (avant #901).
  */
 export type PartieDuDifferentiel = {
   id: string;
@@ -110,7 +111,14 @@ export type PartieDuDifferentiel = {
     | "skill"
     | "canAsk"
     | "rule"
-    | "member";
+    | "member"
+    // Escouade (#900) : un collègue déjà là qui pourra solliciter celui qu'on ajoute.
+    | "askedBy"
+    // Escouade (#901) : le contenu d'une compétence déjà écrite.
+    | "skillTitle"
+    | "skillSummary"
+    | "skillInstructions"
+    | "skillTools";
   cle: string | null;
   libelle: string | null;
   regle: { toolRef: string; effect: string; scope: string } | null;
@@ -119,14 +127,17 @@ export type PartieDuDifferentiel = {
   local: string | null;
   /**
    * `reportee` : appliquée ; `deja` : le collègue l'a déjà ; `conflit` : changée ici depuis
-   * l'installation, l'administrateur choisit ; `manquante` : ce déploiement ne peut pas la donner.
+   * l'installation, l'administrateur choisit ; `manquante` : ce déploiement ne peut pas la donner ;
+   * `ajout` (#900) : une partie d'un collègue à ajouter, appliquée si chaque choix de `avec` est fait.
    */
-  etat: "reportee" | "deja" | "conflit" | "manquante";
+  etat: "reportee" | "deja" | "conflit" | "manquante" | "ajout";
   manque: "application" | "competence" | "collegue" | null;
   /** Prendre la version de la fiche accorde ou relâche quelque chose : à confirmer. */
   elargit: boolean;
   /** La chaîne que la confirmation renvoie pour une partie qui élargit. */
   droit: string | null;
+  /** Les choix (`<place>:member`) dont dépend une partie en état `ajout`. */
+  avec: string[];
 };
 
 export type MembreDuDifferentiel = {
@@ -134,8 +145,18 @@ export type MembreDuDifferentiel = {
   agentId: string | null;
   name: string;
   avatarSeed: string;
-  /** `absent` : une place que la mise à jour ne crée pas ; `retire` : il quitte l'équipe. */
+  /** Ce que fait un collègue à ajouter (`absent`) ; sinon `null`. */
+  roleDescription: string | null;
+  /** `absent` : une place à pourvoir, seulement si on le choisit ; `retire` : il quitte l'équipe. */
   statut: "mis_a_jour" | "absent" | "retire";
+  parties: PartieDuDifferentiel[];
+};
+
+/** Escouade (#901) : une compétence déjà écrite, dont la nouvelle version change le contenu. */
+export type CompetenceDuDifferentiel = {
+  slug: string;
+  /** Son titre ici. */
+  title: string;
   parties: PartieDuDifferentiel[];
 };
 
@@ -146,6 +167,7 @@ export type Differentiel = {
   depuis: number;
   vers: number;
   membres: MembreDuDifferentiel[];
+  competences: CompetenceDuDifferentiel[];
   /** Ce que la confirmation renvoie, pour que le serveur refuse un différentiel qui a changé. */
   empreinte: string;
 };

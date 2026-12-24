@@ -35,9 +35,18 @@
  * - les consignes ajoutées par l'administration (`configuration.addedInstructions`) ;
  * - une règle d'équipe que l'administrateur a posée à la main sur ce collègue : seules les règles de
  *   `rule_ids` sont révoquées, et `rule_ids` reçoit celles que la mise à jour écrit ;
- * - un droit accordé à la main : seul un droit marqué du catalogue est retiré sans conflit ;
- * - le contenu d'une compétence déjà écrite : la fiche ne garde pas de version d'une compétence, et
- *   un administrateur a pu la modifier (Administration → Compétences).
+ * - un droit accordé à la main : seul un droit marqué du catalogue est retiré sans conflit.
+ *
+ * LA CORRECTION D'UNE COMPÉTENCE DÉJÀ ÉCRITE NE SE REPORTE JAMAIS SEULE (#901). Une compétence est
+ * partagée : d'autres collègues IA que ceux de la fiche peuvent la tenir, et un administrateur a pu
+ * la modifier (Administration → Compétences). Titre, résumé, consignes et outils déclarés sont donc
+ * chacun un conflit dès que la fiche les change, même quand rien n'a bougé ici : la version d'ici
+ * reste, sauf choix explicite. Une installation d'avant #901 n'a pas gardé le contenu livré
+ * (`shipped.skillContents`) : `avant` y est `null`, et tout écart avec la fiche est montré. `avant` est
+ * ce que la fiche livrait à la version précédente, pas toujours ce qui a été écrit ici : une
+ * correction refusée n'a jamais été écrite. Seule est
+ * comparée une compétence qu'un collègue de l'installation tient du catalogue : une autre, au même
+ * nom, n'est pas celle de la fiche.
  *
  * UNE RÈGLE SE RECONNAÎT À CE QU'ELLE VISE (outil, effet, portée) : sa valeur est son comportement.
  * Une règle de la fiche modifiée ou révoquée à l'écran Validations est une modification locale, que
@@ -46,11 +55,16 @@
  * UN SPÉCIALISTE RETIRÉ DE L'ÉQUIPE reste installé, sans équipe : ses droits `bot` marqués du
  * catalogue vers les autres collègues de l'installation sont retirés, ceux des autres vers lui aussi
  * (parties « collègue à solliciter »), et son origine reçoit un identifiant d'installation à elle.
- * Un collègue que la nouvelle version ajoute à l'équipe n'est pas créé par la mise à jour : l'écran
- * le dit. Créer un collègue est une installation, avec sa propre confirmation.
+ *
+ * UNE PLACE QUE PERSONNE N'OCCUPE (#900), ajoutée par la nouvelle version ou d'un collègue supprimé ici,
+ * est proposée et ne se crée que sur un choix explicite (`<place>:member` dans `choix`). Ses parties
+ * sont en état `ajout` : elles ne valent que si chaque choix de `avec` est fait. Choisi, le collègue
+ * est créé comme à l'installation, dans la transaction de la mise à jour, avec un identifiant neuf et
+ * l'installation de l'équipe ; chacun de ses droits, et chaque droit de le solliciter donné à un
+ * collègue déjà là, porte sa chaîne à confirmer. Une seule manque : rien n'est appliqué.
  */
 import { createHash, randomUUID } from "node:crypto";
-import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import { HANDOFF_GRANT } from "../agents/handoff";
 import { COMPORTEMENTS_DE_FICHE } from "../approvals/regles-de-fiche";
 import { revokeTeamRulesWithin } from "../approvals/store";
@@ -65,12 +79,16 @@ import {
   skills as skillTable,
   skillTools,
 } from "../db/schema";
-import { type CollegueLivre, catalogueInstalls } from "../db/schema/catalogue";
+import {
+  type CollegueLivre,
+  type CompetenceLivree,
+  catalogueInstalls,
+} from "../db/schema/catalogue";
 import { currentEdition } from "../edition";
 import { catalogueEntry } from "../plugins/catalogue";
 import { isAlwaysOn } from "../plugins/personal-defaults";
 import { inscriptions } from "../trace-obligatoire";
-import type { Fiche } from "./fiches";
+import type { Fiche, MembreDeFiche } from "./fiches";
 import {
   CATALOGUE_GRANT,
   type CatalogueDeps,
@@ -78,9 +96,11 @@ import {
   type CatalogueService,
   collegueLivre,
   createCatalogueService,
+  creerCollegueDeFiche,
   ficheDeLaMiseAJour,
   type Installateur,
   planDInstallation,
+  reglesQuiResserrent,
 } from "./installation";
 
 /** Ce qu'une partie décrit. */
@@ -94,18 +114,36 @@ export type GenreDePartie =
   | "skill"
   | "canAsk"
   | "rule"
-  | "member";
+  | "member"
+  // Escouade (#900) : un collègue déjà là qui pourra solliciter celui qu'on ajoute.
+  | "askedBy"
+  // Escouade (#901) : le contenu d'une compétence déjà écrite.
+  | "skillTitle"
+  | "skillSummary"
+  | "skillInstructions"
+  | "skillTools";
 
-export type EtatDePartie = "reportee" | "deja" | "conflit" | "manquante";
+/** `ajout` (#900) : une partie d'un collègue à ajouter, appliquée si chaque choix de `avec` est fait. */
+export type EtatDePartie =
+  | "reportee"
+  | "deja"
+  | "conflit"
+  | "manquante"
+  | "ajout";
 
 /**
  * Une partie que la nouvelle version change. `avant` : la version installée ; `apres` : la nouvelle ;
  * `local` : le collègue tel qu'il est. Pour un texte, le texte. Pour un outil, une compétence ou un
  * collègue à solliciter : `present` ou `null` dans la fiche ; `catalogue` (accordé par le catalogue),
  * `main` (accordé à la main) ou `null` sur le collègue. Pour une règle : `ask`, `hand_off` ou `null`.
+ * Pour le contenu d'une compétence : le texte, ou les outils déclarés, un par ligne ; `avant` y est
+ * `null` quand l'installation n'a pas gardé ce que la fiche livrait (avant #901).
  */
 export type PartieDuDifferentiel = {
-  /** Stable d'un affichage à l'autre : `<place>:<genre>` ou `<place>:<genre>:<clé>`. */
+  /**
+   * Stable d'un affichage à l'autre : `<place>:<genre>` ou `<place>:<genre>:<clé>`, et
+   * `competence:<slug>:<genre>` pour le contenu d'une compétence.
+   */
   id: string;
   genre: GenreDePartie;
   /** L'outil (`type/outil`), la compétence (`slug`), le collègue (sa place), la règle (sa cible). */
@@ -124,6 +162,8 @@ export type PartieDuDifferentiel = {
   elargit: boolean;
   /** La chaîne que la confirmation renvoie pour une partie qui élargit, sinon `null`. */
   droit: string | null;
+  /** Les choix (`<place>:member`) dont dépend une partie en état `ajout` ; vide pour les autres. */
+  avec: string[];
 };
 
 export type MembreDuDifferentiel = {
@@ -133,13 +173,23 @@ export type MembreDuDifferentiel = {
   agentId: string | null;
   name: string;
   avatarSeed: string;
+  /** Ce que fait un collègue à ajouter (`absent`), pour que l'écran le présente ; sinon `null`. */
+  roleDescription: string | null;
   /**
    * `mis_a_jour` : ses parties suivent ; `absent` : la nouvelle version a cette place, mais aucun
    * collègue de l'installation ne l'occupe (ajoutée, ou supprimée par l'administrateur), et la mise à
-   * jour ne le crée pas ; `retire` : la nouvelle version n'a plus sa place, il reste installé sans
+   * jour ne le crée que si l'administrateur le choisit ; `retire` : la nouvelle version n'a plus sa place, il reste installé sans
    * équipe.
    */
   statut: "mis_a_jour" | "absent" | "retire";
+  parties: PartieDuDifferentiel[];
+};
+
+/** Escouade (#901) : une compétence déjà écrite, dont la nouvelle version change le contenu. */
+export type CompetenceDuDifferentiel = {
+  slug: string;
+  /** Son titre ici. */
+  title: string;
   parties: PartieDuDifferentiel[];
 };
 
@@ -152,6 +202,8 @@ export type Differentiel = {
   /** La version que la mise à jour appliquerait. */
   vers: number;
   membres: MembreDuDifferentiel[];
+  /** Les compétences déjà écrites que la fiche corrige ; vide si elle n'en corrige aucune. */
+  competences: CompetenceDuDifferentiel[];
   /** L'empreinte de ce différentiel, que la confirmation renvoie. */
   empreinte: string;
 };
@@ -160,7 +212,10 @@ export type Differentiel = {
 export type ConfirmationDeMiseAJour = {
   version: number;
   empreinte: string;
-  /** Les parties en conflit qu'il tranche pour la version de la fiche ; les autres restent à lui. */
+  /**
+   * Les parties en conflit qu'il tranche pour la version de la fiche, les autres restant à lui, et
+   * chaque collègue qu'il ajoute (`<place>:member`).
+   */
   choix: readonly string[];
   /** Chaque droit montré qu'il accorde, une chaîne par partie qui élargit. */
   droits: readonly string[];
@@ -173,6 +228,8 @@ export type MiseAJourFaite = {
   depuis: number;
   vers: number;
   collegues: { agentId: string; key: string; name: string }[];
+  /** Les collègues ajoutés à l'équipe (#900). */
+  ajoutes: { agentId: string; key: string; name: string }[];
   /** Les parties appliquées. */
   appliquees: string[];
   /** Les parties en conflit gardées telles que l'administrateur les avait. */
@@ -239,6 +296,31 @@ export function lireLivre(value: unknown): CollegueLivre {
           : [],
       )
     : [];
+  // Un contenu incomplet ne compte pas : on ne sait alors pas ce que la fiche avait livré (#901).
+  const contenus = objet(livre.skillContents)
+    ? Object.fromEntries(
+        Object.entries(livre.skillContents).flatMap(
+          ([slug, contenu]): [string, CompetenceLivree][] =>
+            objet(contenu) &&
+            typeof contenu.title === "string" &&
+            typeof contenu.summary === "string" &&
+            typeof contenu.instructions === "string" &&
+            Array.isArray(contenu.tools)
+              ? [
+                  [
+                    slug,
+                    {
+                      title: contenu.title,
+                      summary: contenu.summary,
+                      instructions: contenu.instructions,
+                      tools: liste(contenu.tools),
+                    },
+                  ],
+                ]
+              : [],
+        ),
+      )
+    : null;
   return {
     name: texte(livre.name),
     title: texte(livre.title),
@@ -246,6 +328,7 @@ export function lireLivre(value: unknown): CollegueLivre {
     avatarSeed: texte(livre.avatarSeed),
     systemPrompt: texte(livre.systemPrompt),
     skills: liste(livre.skills),
+    ...(contenus === null ? {} : { skillContents: contenus }),
     tools: liste(livre.tools),
     actionRules: regles,
     canAsk: liste(livre.canAsk),
@@ -338,6 +421,167 @@ async function lireInstallation(
   }));
 }
 
+/**
+ * Escouade (#900) : les compétences que des collègues supprimés de cette équipe tenaient du catalogue.
+ * La suppression est douce et retire l'origine, pas les droits : un collègue supprimé est de cette
+ * équipe si un droit de solliciter marqué du catalogue le lie encore à l'un de ses collègues. Sans ce
+ * lien, rien ne prouve que la compétence est celle de la fiche, et son nom compte comme pris.
+ * Supprimer une compétence retire tous ses droits : une autre, réécrite au même nom, n'y est pas.
+ */
+async function competencesDesSupprimes(
+  lecteur: Lecteur,
+  ids: readonly string[],
+): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const liens = await lecteur
+    .select({ agentId: pluginGrants.agentId, ref: pluginGrants.ref })
+    .from(pluginGrants)
+    .where(
+      and(
+        eq(pluginGrants.kind, HANDOFF_GRANT),
+        eq(pluginGrants.grantedBy, CATALOGUE_GRANT),
+        or(
+          inArray(pluginGrants.agentId, [...ids]),
+          inArray(pluginGrants.ref, [...ids]),
+        ),
+      ),
+    );
+  const lies = liens
+    .flatMap(({ agentId, ref }) => [agentId, ref])
+    .filter((id) => !ids.includes(id));
+  if (lies.length === 0) return new Set();
+  const tenues = await lecteur
+    .select({ ref: pluginGrants.ref })
+    .from(pluginGrants)
+    .innerJoin(agentProfiles, eq(agentProfiles.agentId, pluginGrants.agentId))
+    .where(
+      and(
+        inArray(pluginGrants.agentId, lies),
+        eq(pluginGrants.kind, "skill"),
+        eq(pluginGrants.grantedBy, CATALOGUE_GRANT),
+        isNotNull(agentProfiles.deletedAt),
+      ),
+    );
+  return new Set(tenues.map(({ ref }) => ref));
+}
+
+/**
+ * Escouade (#901) : les compétences déjà écrites que `fiche` corrige, champ par champ. Seulement
+ * celles qu'un collègue de l'installation tient du catalogue et que la nouvelle version donne encore,
+ * à lui ou à un autre.
+ */
+async function competencesCorrigees(
+  lecteur: Lecteur,
+  fiche: Fiche,
+  installes: readonly Installe[],
+  droits: readonly Droit[],
+  desSupprimes: ReadonlySet<string>,
+): Promise<CompetenceDuDifferentiel[]> {
+  const porteurs = (slug: string) =>
+    installes.filter(({ agentId }) =>
+      droits.some(
+        (droit) =>
+          droit.agentId === agentId &&
+          droit.kind === "skill" &&
+          droit.ref === slug &&
+          droit.grantedBy === CATALOGUE_GRANT,
+      ),
+    );
+  const candidates = fiche.skills.filter(
+    ({ slug }) =>
+      fiche.agents.some(({ skills }) => skills.includes(slug)) &&
+      (porteurs(slug).length > 0 || desSupprimes.has(slug)),
+  );
+  if (candidates.length === 0) return [];
+  const ecrites = await lecteur
+    .select({
+      id: skillTable.id,
+      slug: skillTable.slug,
+      title: skillTable.title,
+      summary: skillTable.summary,
+      instructions: skillTable.instructions,
+    })
+    .from(skillTable)
+    .where(
+      inArray(
+        skillTable.slug,
+        candidates.map(({ slug }) => slug),
+      ),
+    );
+  if (ecrites.length === 0) return [];
+  const declares = await lecteur
+    .select({ skillId: skillTools.skillId, ref: skillTools.ref })
+    .from(skillTools)
+    .where(
+      inArray(
+        skillTools.skillId,
+        ecrites.map(({ id }) => id),
+      ),
+    );
+  const outils = (refs: readonly string[]) =>
+    [...new Set(refs)].sort().join("\n");
+
+  return candidates.flatMap((livree) => {
+    const ecrite = ecrites.find(({ slug }) => slug === livree.slug);
+    if (!ecrite) return [];
+    const avant = porteurs(livree.slug)
+      .map(({ shipped }) => shipped.skillContents?.[livree.slug])
+      .find((contenu) => contenu !== undefined);
+    const champs: [GenreDePartie, string | null, string, string][] = [
+      ["skillTitle", avant?.title ?? null, livree.title, ecrite.title],
+      ["skillSummary", avant?.summary ?? null, livree.summary, ecrite.summary],
+      [
+        "skillInstructions",
+        avant?.instructions ?? null,
+        livree.instructions,
+        ecrite.instructions,
+      ],
+      [
+        "skillTools",
+        avant ? outils(avant.tools) : null,
+        outils(livree.tools),
+        outils(
+          declares
+            .filter(({ skillId }) => skillId === ecrite.id)
+            .map(({ ref }) => ref),
+        ),
+      ],
+    ];
+    const parties = champs.flatMap(
+      ([genre, a, n, l]): PartieDuDifferentiel[] => {
+        const [av, ap, lo] = [a === null ? null : a.trim(), n.trim(), l.trim()];
+        // La fiche ne le change pas, ou rien ne dit qu'elle l'ait changé et il est déjà ainsi.
+        if (av === ap || (av === null && lo === ap)) return [];
+        return [
+          {
+            id: `competence:${livree.slug}:${genre}`,
+            genre,
+            cle: livree.slug,
+            libelle: ecrite.title,
+            regle: null,
+            avant: av,
+            apres: ap,
+            local: lo,
+            etat: lo === ap ? "deja" : "conflit",
+            avec: [],
+            manque: null,
+            elargit: false,
+            droit: null,
+          },
+        ];
+      },
+    );
+    return parties.length === 0
+      ? []
+      : [{ slug: livree.slug, title: ecrite.title, parties }];
+  });
+}
+
+/** Toutes les parties d'un différentiel : celles des collègues, puis celles des compétences. */
+function partiesDe({ membres, competences }: Differentiel) {
+  return [...membres, ...competences].flatMap(({ parties }) => parties);
+}
+
 function texteDe(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
@@ -420,12 +664,15 @@ async function calculer(
   };
   /*
    * Une compétence que la fiche ajoute se donne si elle n'existe pas encore (la mise à jour l'écrit),
-   * ou si un collègue de cette installation la tient déjà du catalogue : c'est celle de la fiche.
+   * ou si un collègue de cette installation la tient déjà du catalogue, ou la tenait avant d'être
+   * supprimé (#900) : c'est celle de la fiche.
    * Sinon une compétence au même nom, écrite par quelqu'un d'autre, serait donnée à sa place.
    */
   const competencesAEcrire = new Set(slugs.filter((s) => !existantes.has(s)));
+  const desSupprimes = await competencesDesSupprimes(lecteur, ids);
   const competenceDeLaFiche = (slug: string) =>
     competencesAEcrire.has(slug) ||
+    desSupprimes.has(slug) ||
     droits.some(
       (droit) =>
         droit.kind === "skill" &&
@@ -434,6 +681,123 @@ async function calculer(
     );
   const titreDe = new Map(fiche.skills.map((s) => [s.slug, s.title]));
   const nomDePlace = new Map(fiche.agents.map((m) => [m.key, m.name]));
+
+  /** Les outils de la fiche que ce déploiement accorde à cette place. */
+  const outilsAccordes = (place: string) =>
+    new Set(
+      plan.membres
+        .find(({ key }) => key === place)
+        ?.applications.flatMap(({ accordes }) => accordes) ?? [],
+    );
+
+  /*
+   * Escouade (#900) : ce que l'ajout de ce collègue accorderait et poserait. Un droit vers un autre
+   * collègue absent ne vaut que si les deux sont ajoutés ; il est montré du côté de celui qui sollicite.
+   */
+  const partiesDUnAjout = (membre: MembreDeFiche): PartieDuDifferentiel[] => {
+    const choixDe = (place: string) => `${place}:member`;
+    const base = {
+      regle: null,
+      avant: null,
+      apres: "present",
+      local: null,
+      etat: "ajout",
+      manque: null,
+      elargit: false,
+      droit: null,
+      avec: [choixDe(membre.key)],
+    } as const;
+    const droit = (
+      genre: "tool" | "skill" | "canAsk" | "askedBy",
+      cle: string,
+      libelle: string,
+      chaine: string,
+      manque: PartieDuDifferentiel["manque"],
+      avec: string[] = [choixDe(membre.key)],
+    ): PartieDuDifferentiel => ({
+      ...base,
+      id: `${membre.key}:${genre}:${cle}`,
+      genre,
+      cle,
+      libelle,
+      ...(manque === null
+        ? { elargit: true, droit: chaine, avec }
+        : { etat: "manquante", manque, avec: [] }),
+    });
+    const accordes = outilsAccordes(membre.key);
+    return [
+      {
+        ...base,
+        id: choixDe(membre.key),
+        genre: "member",
+        cle: membre.key,
+        libelle: null,
+        avec: [...base.avec],
+      },
+      ...collegueLivre(fiche, membre)
+        // Les Routines sont données à chaque collègue IA par le serveur lui-même.
+        .tools.filter((ref) => !isAlwaysOn(ref))
+        .map((ref) => {
+          const type = ref.slice(0, ref.indexOf("/"));
+          return droit(
+            "tool",
+            ref,
+            catalogueEntry(type)?.title ?? type,
+            `${membre.key} mcp ${ref}`,
+            accordes.has(ref) ? null : "application",
+          );
+        }),
+      ...membre.skills.map((slug) =>
+        droit(
+          "skill",
+          slug,
+          titreDe.get(slug) ?? slug,
+          `${membre.key} skill ${slug}`,
+          competenceDeLaFiche(slug) ? null : "competence",
+        ),
+      ),
+      ...membre.canAsk.map((place) =>
+        droit(
+          "canAsk",
+          place,
+          parPlace.get(place)?.name ?? nomDePlace.get(place) ?? place,
+          `${membre.key} bot ${place}`,
+          null,
+          parPlace.has(place)
+            ? [choixDe(membre.key)]
+            : [choixDe(membre.key), choixDe(place)],
+        ),
+      ),
+      ...fiche.agents
+        .filter(
+          ({ key, canAsk }) => parPlace.has(key) && canAsk.includes(membre.key),
+        )
+        .map(({ key, name }) =>
+          droit(
+            "askedBy",
+            key,
+            parPlace.get(key)?.name ?? name,
+            `${key} bot ${membre.key}`,
+            null,
+          ),
+        ),
+      ...[...parCible(reglesQuiResserrent(membre))].map(
+        ([
+          cle,
+          { toolRef, effect, scope, behaviour },
+        ]): PartieDuDifferentiel => ({
+          ...base,
+          id: `${membre.key}:rule:${cle}`,
+          genre: "rule",
+          cle,
+          libelle: null,
+          regle: { toolRef, effect, scope },
+          apres: behaviour,
+          avec: [...base.avec],
+        }),
+      ),
+    ];
+  };
 
   const membres: MembreDuDifferentiel[] = [];
   for (const membre of fiche.agents) {
@@ -444,8 +808,9 @@ async function calculer(
         agentId: null,
         name: membre.name,
         avatarSeed: membre.avatarSeed ?? fiche.description.avatarSeed,
+        roleDescription: membre.roleDescription,
         statut: "absent",
-        parties: [],
+        parties: partiesDUnAjout(membre),
       });
       continue;
     }
@@ -479,6 +844,7 @@ async function calculer(
         manque: null,
         elargit: false,
         droit: null,
+        avec: [],
         ...valeurs,
       });
 
@@ -571,11 +937,7 @@ async function calculer(
       });
     };
 
-    const accordes = new Set(
-      plan.membres
-        .find(({ key }) => key === membre.key)
-        ?.applications.flatMap(({ accordes }) => accordes) ?? [],
-    );
+    const accordes = outilsAccordes(membre.key);
     for (const ref of new Set([...avant.tools, ...apres.tools])) {
       const ajoute = apres.tools.includes(ref);
       if (avant.tools.includes(ref) === ajoute) continue;
@@ -668,6 +1030,7 @@ async function calculer(
       agentId,
       name: installe.name,
       avatarSeed: installe.avatarSeed || agentId,
+      roleDescription: null,
       statut: "mis_a_jour",
       parties,
     });
@@ -680,6 +1043,7 @@ async function calculer(
         agentId: installe.agentId,
         name: installe.name,
         avatarSeed: installe.avatarSeed || installe.agentId,
+        roleDescription: null,
         statut: "retire",
         parties: [
           {
@@ -695,6 +1059,7 @@ async function calculer(
             manque: null,
             elargit: false,
             droit: null,
+            avec: [],
           },
         ],
       });
@@ -706,6 +1071,13 @@ async function calculer(
     depuis,
     vers: fiche.version,
     membres,
+    competences: await competencesCorrigees(
+      lecteur,
+      fiche,
+      installes,
+      droits,
+      desSupprimes,
+    ),
   };
   return {
     differentiel: {
@@ -791,6 +1163,33 @@ export function createMiseAJour(
             .where(eq(catalogueInstalls.installId, installId))
             .orderBy(asc(catalogueInstalls.agentId))
             .for("update");
+          /*
+           * Escouade (#901) : les compétences que ces collègues tiennent du catalogue, de même : une
+           * correction faite à côté dans Administration → Compétences attend, ou se voit dans
+           * l'empreinte. Sans ce verrou, un choix pour la fiche écraserait un texte jamais montré.
+           */
+          const tenues = [
+            ...(await competencesDesSupprimes(transaction, ids)),
+            ...(
+              await transaction
+                .select({ ref: pluginGrants.ref })
+                .from(pluginGrants)
+                .where(
+                  and(
+                    inArray(pluginGrants.agentId, ids),
+                    eq(pluginGrants.kind, "skill"),
+                    eq(pluginGrants.grantedBy, CATALOGUE_GRANT),
+                  ),
+                )
+            ).map(({ ref }) => ref),
+          ];
+          if (tenues.length > 0)
+            await transaction
+              .select({ id: skillTable.id })
+              .from(skillTable)
+              .where(inArray(skillTable.slug, tenues))
+              .orderBy(asc(skillTable.id))
+              .for("update");
         }
         const calcul = await calculer(transaction, installId, proposees());
         if (!calcul) throw new CatalogueRefus("catalogue.update_unknown", 404);
@@ -804,9 +1203,11 @@ export function createMiseAJour(
         const choisies = new Set(confirmation.choix);
         const appliquee = (partie: PartieDuDifferentiel) =>
           partie.etat === "reportee" ||
+          (partie.etat === "ajout" &&
+            partie.avec.every((id) => choisies.has(id))) ||
           (partie.etat === "conflit" && choisies.has(partie.id));
         const confirmes = new Set(confirmation.droits);
-        const parties = differentiel.membres.flatMap(({ parties }) => parties);
+        const parties = partiesDe(differentiel);
         if (
           parties.some(
             (partie) =>
@@ -1001,6 +1402,72 @@ export function createMiseAJour(
           .where(eq(agentProfiles.agentId, agentId));
     }
 
+    /*
+     * Escouade (#900) : les collègues que l'administrateur ajoute. Tous créés d'abord : l'un peut
+     * solliciter l'autre. Leurs règles partent avec celles de la mise à jour, en une seule écriture.
+     */
+    const ajouts = differentiel.membres.flatMap((membre) => {
+      const membreDeFiche = fiche.agents.find(({ key }) => key === membre.key);
+      return membre.statut === "absent" &&
+        membreDeFiche &&
+        membre.parties.some(
+          (partie) => partie.genre === "member" && appliquee(partie),
+        )
+        ? [{ membre, membreDeFiche, agentId: `agent_${randomUUID()}` }]
+        : [];
+    });
+    const idDePlace = new Map([
+      ...installes.map(
+        ({ memberKey, agentId }) => [memberKey, agentId] as const,
+      ),
+      ...ajouts.map(({ membre, agentId }) => [membre.key, agentId] as const),
+    ]);
+    for (const { membreDeFiche, agentId } of ajouts)
+      await creerCollegueDeFiche(transaction, fiche, membreDeFiche, agentId);
+    for (const { membre, agentId } of ajouts)
+      for (const partie of membre.parties.filter(appliquee)) {
+        if (partie.genre === "rule" && partie.regle !== null)
+          aEcrire.push({
+            botId: agentId,
+            ...partie.regle,
+            behaviour: partie.apres as "ask" | "hand_off",
+          });
+        if (partie.cle === null) continue;
+        const autre = idDePlace.get(partie.cle);
+        if (partie.genre === "tool") await accorder(agentId, "mcp", partie.cle);
+        if (partie.genre === "skill") {
+          await ecrireCompetence(partie.cle);
+          await accorder(agentId, "skill", partie.cle);
+        }
+        if (partie.genre === "canAsk" && autre)
+          await accorder(agentId, HANDOFF_GRANT, autre);
+        if (partie.genre === "askedBy" && autre)
+          await accorder(autre, HANDOFF_GRANT, agentId);
+      }
+
+    // Les compétences corrigées, sur les champs que l'administrateur a pris de la fiche (#901).
+    const corrigees: { slug: string; appliquees: string[] }[] = [];
+    for (const { slug, parties } of differentiel.competences) {
+      const prises = parties.filter(appliquee);
+      // Au registre de chaque collègue de l'installation qui la tient, comme ses autres parties.
+      for (const { agentId } of installes.filter(({ agentId }) =>
+        lu.droits.some(
+          (droit) =>
+            droit.agentId === agentId &&
+            droit.kind === "skill" &&
+            droit.ref === slug,
+        ),
+      )) {
+        const note = noter(agentId);
+        for (const partie of parties)
+          if (appliquee(partie)) note.appliquees.push(partie.id);
+          else if (partie.etat === "conflit") note.gardees.push(partie.id);
+      }
+      if (prises.length === 0) continue;
+      await corrigerCompetence(slug, prises);
+      corrigees.push({ slug, appliquees: prises.map(({ id }) => id) });
+    }
+
     // Un spécialiste retiré de l'équipe reste installé, sans équipe.
     const idsDeLInstallation = installes.map(({ agentId }) => agentId);
     for (const membre of differentiel.membres) {
@@ -1071,6 +1538,32 @@ export function createMiseAJour(
       collegues.push({ agentId, key: membre.key, name: membre.name });
     }
 
+    const reglesDe = (agentId: string) =>
+      ecrites.filter(({ botId }) => botId === agentId).map(({ id }) => id);
+    if (ajouts.length > 0)
+      await transaction.insert(catalogueInstalls).values(
+        ajouts.map(({ membreDeFiche, agentId }) => ({
+          agentId,
+          installId: differentiel.installId,
+          entryId: fiche.id,
+          memberKey: membreDeFiche.key,
+          version: fiche.version,
+          shipped: collegueLivre(fiche, membreDeFiche),
+          ruleIds: reglesDe(agentId),
+          installedBy: par.id,
+          installedAt: now,
+          updatedAt: now,
+        })),
+      );
+    // Un collègue ajouté a sa ligne `bot.created`, pas une ligne de mise à jour.
+    const accordesA = new Map(
+      ajouts.map(({ agentId }) => {
+        const accordes = journal.get(agentId)?.accordes ?? [];
+        journal.delete(agentId);
+        return [agentId, accordes] as const;
+      }),
+    );
+
     /*
      * Escouade (#909, septième lot) : les lignes en dernier, sur la transaction de la mise à jour,
      * comme avant ; un refus du registre la défait toute, retraits compris. Il se lève maintenant en
@@ -1080,13 +1573,32 @@ export function createMiseAJour(
      */
     await inscriptions(
       createAuditStore(transaction as unknown as Database),
-      () =>
-        [...journal].map(([agentId, note]) => {
+      () => [
+        // Un collègue ajouté : la même ligne qu'à l'installation.
+        ...ajouts.map(({ membre, agentId }) => ({
+          eventType: "bot.created" as const,
+          targetType: "agent",
+          targetId: agentId,
+          actorUserId: par.id,
+          payload: {
+            bot: agentId,
+            actor: par.email,
+            via: "catalogue",
+            entry: fiche.id,
+            version: fiche.version,
+            install: differentiel.installId,
+            member: membre.key,
+            change: "joined_team",
+            grants: accordesA.get(agentId) ?? [],
+            rules: reglesDe(agentId),
+          },
+        })),
+        ...[...journal].map(([agentId, note]) => {
           const membre = differentiel.membres.find(
             (m) => m.agentId === agentId,
           );
           return {
-            eventType: "bot.updated",
+            eventType: "bot.updated" as const,
             targetType: "agent",
             targetId: agentId,
             actorUserId: par.id,
@@ -1110,15 +1622,35 @@ export function createMiseAJour(
             },
           };
         }),
+        // La même ligne qu'une correction faite dans Administration → Compétences, avec sa provenance.
+        ...corrigees.map(({ slug, appliquees }) => ({
+          eventType: "configuration.changed" as const,
+          targetType: "skill",
+          targetId: slug,
+          actorUserId: par.id,
+          payload: {
+            actor: par.email,
+            change: "skill_installed",
+            skill: slug,
+            ...contexte,
+            applied: appliquees,
+          },
+        })),
+      ],
     )(transaction, undefined);
 
-    const toutes = differentiel.membres.flatMap(({ parties }) => parties);
+    const toutes = partiesDe(differentiel);
     return {
       installId: differentiel.installId,
       entryId: fiche.id,
       depuis: differentiel.depuis,
       vers: differentiel.vers,
       collegues,
+      ajoutes: ajouts.map(({ membre, agentId }) => ({
+        agentId,
+        key: membre.key,
+        name: membre.name,
+      })),
       appliquees: toutes.filter(appliquee).map(({ id }) => id),
       gardees: toutes
         .filter((partie) => partie.etat === "conflit" && !appliquee(partie))
@@ -1126,9 +1658,48 @@ export function createMiseAJour(
     };
 
     /**
+     * Escouade (#901) : écrit dans une compétence les champs pris de la fiche, et eux seuls. La ligne
+     * est verrouillée depuis le calcul. Une déclaration d'outils n'accorde rien.
+     */
+    async function corrigerCompetence(
+      slug: string,
+      prises: readonly PartieDuDifferentiel[],
+    ) {
+      const livree = fiche.skills.find((s) => s.slug === slug);
+      if (!livree) return;
+      const prise = (genre: GenreDePartie) =>
+        prises.some((partie) => partie.genre === genre);
+      const [corrigee] = await transaction
+        .update(skillTable)
+        .set({
+          ...(prise("skillTitle") ? { title: livree.title } : {}),
+          ...(prise("skillSummary") ? { summary: livree.summary } : {}),
+          ...(prise("skillInstructions")
+            ? { instructions: livree.instructions }
+            : {}),
+          updatedAt: now,
+        })
+        .where(eq(skillTable.slug, slug))
+        .returning({ id: skillTable.id });
+      if (!corrigee) throw new CatalogueRefus("catalogue.update_changed", 409);
+      if (!prise("skillTools")) return;
+      await transaction
+        .delete(skillTools)
+        .where(eq(skillTools.skillId, corrigee.id));
+      if (livree.tools.length > 0)
+        await transaction.insert(skillTools).values(
+          [...new Set(livree.tools)].map((ref) => ({
+            skillId: corrigee.id,
+            ref,
+            declaredBy: null,
+          })),
+        );
+    }
+
+    /**
      * Une compétence que la fiche ajoute et que ce déploiement n'a pas : écrite comme à
      * l'installation, une compétence du déploiement (`yours`). Une compétence qui existe déjà n'est
-     * jamais réécrite : un administrateur a pu la modifier.
+     * jamais réécrite ici : seul un choix explicite la corrige (`corrigerCompetence`).
      */
     async function ecrireCompetence(slug: string) {
       if (!lu.competencesAEcrire.has(slug)) return;

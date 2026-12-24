@@ -64,7 +64,7 @@ export type ConfirmationDeMiseAJour = {
   installId: string;
   version: number;
   empreinte: string;
-  /** Les parties en conflit qu'il prend de la fiche ; les autres restent telles qu'il les a. */
+  /** Les parties en conflit qu'il prend de la fiche, et les collègues qu'il ajoute (#900). */
   choix: string[];
   /** Chaque droit nouveau ou plus large qu'il accorde. */
   droits: string[];
@@ -77,6 +77,8 @@ export type MiseAJourFaite = {
   depuis: number;
   vers: number;
   collegues: { agentId: string; key: string; name: string }[];
+  /** Les collègues ajoutés à l'équipe (#900). */
+  ajoutes: { agentId: string; key: string; name: string }[];
   appliquees: string[];
   gardees: string[];
 };

@@ -411,6 +411,14 @@ export function collegueLivre(
     avatarSeed: membre.avatarSeed ?? fiche.description.avatarSeed,
     systemPrompt: membre.systemPrompt,
     skills: [...membre.skills],
+    skillContents: Object.fromEntries(
+      fiche.skills
+        .filter(({ slug }) => membre.skills.includes(slug))
+        .map(({ slug, title, summary, instructions, tools }) => [
+          slug,
+          { title, summary, instructions, tools: [...tools] },
+        ]),
+    ),
     tools: membre.applications.flatMap(({ type, tools }) =>
       tools.map((tool) => `${type}/${tool}`),
     ),
@@ -424,6 +432,33 @@ export function collegueLivre(
     ),
     canAsk: [...membre.canAsk],
   };
+}
+
+/**
+ * Écrit le collègue `membre` de la fiche sous l'identifiant neuf `agentId` : visible de toutes les
+ * personnes, sans propriétaire. Le même pour l'installation et pour un collègue que la mise à jour
+ * ajoute (#900).
+ */
+export async function creerCollegueDeFiche(
+  transaction: ApprovalTransaction,
+  fiche: Fiche,
+  membre: MembreDeFiche,
+  agentId: string,
+) {
+  await transaction.insert(agents).values({
+    id: agentId,
+    name: membre.name,
+    type: "built_in",
+    configuration: { systemPrompt: membre.systemPrompt },
+  });
+  await transaction.insert(agentProfiles).values({
+    agentId,
+    ownerUserId: null,
+    title: membre.title,
+    roleDescription: membre.roleDescription,
+    avatarSeed: collegueLivre(fiche, membre).avatarSeed,
+    visibility: "public",
+  });
 }
 
 export type CatalogueDeps = {
@@ -619,23 +654,8 @@ export function createCatalogueService(deps: CatalogueDeps) {
     };
     const now = new Date();
 
-    for (const membre of fiche.agents) {
-      const livre = collegueLivre(fiche, membre);
-      await transaction.insert(agents).values({
-        id: id(membre.key),
-        name: membre.name,
-        type: "built_in",
-        configuration: { systemPrompt: membre.systemPrompt },
-      });
-      await transaction.insert(agentProfiles).values({
-        agentId: id(membre.key),
-        ownerUserId: null,
-        title: membre.title,
-        roleDescription: membre.roleDescription,
-        avatarSeed: livre.avatarSeed,
-        visibility: "public",
-      });
-    }
+    for (const membre of fiche.agents)
+      await creerCollegueDeFiche(transaction, fiche, membre, id(membre.key));
 
     /*
      * Les compétences de la fiche, comme celles du paquet : des compétences du déploiement, qu'un

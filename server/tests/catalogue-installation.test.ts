@@ -139,7 +139,22 @@ describe("le collègue tel que la fiche le livre", () => {
       },
       applications: ["searxng"],
       agents: [],
-      skills: [],
+      skills: [
+        {
+          slug: "synthese",
+          title: "Synthèse",
+          summary: "Résume.",
+          instructions: "Écris court.",
+          tools: ["searxng/web_search"],
+        },
+        {
+          slug: "autre",
+          title: "Autre",
+          summary: "Pour un autre collègue.",
+          instructions: "Écris long.",
+          tools: [],
+        },
+      ],
       propositionsEcartees: [],
     };
     expect(
@@ -167,6 +182,15 @@ describe("le collègue tel que la fiche le livre", () => {
       avatarSeed: "tete-04",
       systemPrompt: "Tu rédiges.",
       skills: ["synthese"],
+      // Escouade (#901) : le contenu de ses compétences seulement, à comparer à la version suivante.
+      skillContents: {
+        synthese: {
+          title: "Synthèse",
+          summary: "Résume.",
+          instructions: "Écris court.",
+          tools: ["searxng/web_search"],
+        },
+      },
       tools: ["searxng/web_search"],
       actionRules: [
         {
