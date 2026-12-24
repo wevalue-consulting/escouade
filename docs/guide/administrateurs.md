@@ -1988,6 +1988,12 @@ Depuis #510 :
   `sso_required`, la personne lit l'alerte, qui dit aussi que ce fournisseur n'est pas admis ; le
   bandeau qui disait la même chose s'efface tant qu'elle est affichée.
 
+**Une connexion qui ne commence pas** (#2027) se dit aussi dans la langue de l'interface, avec quoi
+faire : adresse professionnelle dont l'organisation n'est pas enregistrée, trop de connexions à la
+fois, personne hors ligne, serveur qui ne répond pas, ou toute autre panne. La page n'affiche jamais le
+message de la bibliothèque ni celui du navigateur. Pour un fournisseur qui ne s'ouvre pas, ce message
+est dans la console du navigateur (« sign-in could not start »).
+
 ## Retirer ou réenregistrer un fournisseur d'identité
 
 **Disponible.** **Administration → Fournisseurs d'identité** liste les fournisseurs SAML ou OIDC

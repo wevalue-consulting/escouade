@@ -510,14 +510,6 @@ const ALLOW: Allowed[] = [
   {
     file: "app/tests/auth-client.test.ts",
     shape: "a",
-    context: ['"signInWith"', '"throws what the client said when it refuses"'],
-    expression:
-      'expect(signInWith("okta",refuse)).rejects.toThrow("That provider is not configured.",)',
-    finding: "round 2 — auth-client.test.ts, six sites",
-  },
-  {
-    file: "app/tests/auth-client.test.ts",
-    shape: "a",
     context: [
       '"signInWith"',
       '"names the provider when the client says nothing"',
@@ -535,28 +527,6 @@ const ALLOW: Allowed[] = [
     ],
     expression:
       'expect(signInWith("google",async()=>({error:null})),).resolves.toBeUndefined()',
-    finding: "round 2 — auth-client.test.ts, six sites",
-  },
-  {
-    file: "app/tests/auth-client.test.ts",
-    shape: "a",
-    context: [
-      '"signInWithEmailDomain"',
-      '"throws what the client said when it refuses"',
-    ],
-    expression:
-      'expect(signInWithEmailDomain("someone@company.com",refuse),).rejects.toThrow("That domain is registered to another tenant.")',
-    finding: "round 2 — auth-client.test.ts, six sites",
-  },
-  {
-    file: "app/tests/auth-client.test.ts",
-    shape: "a",
-    context: [
-      '"signInWithEmailDomain"',
-      '"says no provider is registered when the client says nothing"',
-    ],
-    expression:
-      'expect(signInWithEmailDomain("someone@company.com",refuse),).rejects.toThrow("No identity provider is registered for that address.")',
     finding: "round 2 — auth-client.test.ts, six sites",
   },
   {

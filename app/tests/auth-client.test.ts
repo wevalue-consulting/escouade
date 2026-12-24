@@ -1,9 +1,17 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import {
   providerName,
   signInWith,
   signInWithEmailDomain,
 } from "@/lib/auth/client";
+import { setLocale } from "@/lib/i18n";
 
 /*
  * A browser origin, which the sign-in call needs for its callback URL and this environment has no
@@ -25,6 +33,18 @@ afterAll(() => {
     Object.defineProperty(globalThis, "window", originalWindow);
   else Reflect.deleteProperty(globalThis, "window");
 });
+
+afterEach(() => setLocale("en"));
+
+/** L'erreur levée, pour lire sa phrase et sa cause. */
+async function refusal(attempt: Promise<void>): Promise<Error> {
+  try {
+    await attempt;
+  } catch (error) {
+    return error as Error;
+  }
+  throw new Error("La connexion aurait dû être refusée.");
+}
 
 /**
  * Starting sign-in, for each provider a deployment can configure.
@@ -113,13 +133,78 @@ describe("signInWith", () => {
     );
   });
 
-  test("throws what the client said when it refuses", async () => {
-    const refuse = async () => ({
-      error: { message: "That provider is not configured." },
-    });
+  /*
+   * Escouade (#2027) : le message de Better Auth est en anglais et parle au développeur. Il
+   * s'affichait tel quel ; il reste en `cause`, et la personne lit une phrase de l'interface.
+   */
+  test("Escouade (#2027) : le message reçu ne s'affiche jamais, il reste en cause", async () => {
+    setLocale("fr");
+    const error = { status: 500, message: "MARQUEUR-2027 provider exploded" };
+    const thrown = await refusal(signInWith("okta", async () => ({ error })));
+    expect(thrown.message).toBe(
+      "Impossible de commencer la connexion avec Okta. Réessayez ; si cela recommence, adressez-vous à votre administrateur.",
+    );
+    expect(thrown.cause).toBe(error);
+  });
 
-    expect(signInWith("okta", refuse)).rejects.toThrow(
-      "That provider is not configured.",
+  test("Escouade (#2027) : trop de connexions à la fois, la personne lit d'attendre", async () => {
+    setLocale("fr");
+    const thrown = await refusal(
+      signInWith("proconnect", async () => ({
+        error: {
+          status: 429,
+          message: "Too many requests. Please try again later.",
+        },
+      })),
+    );
+    expect(thrown.message).toBe(
+      "Trop de connexions ont été demandées en même temps. Attendez quelques secondes, puis réessayez.",
+    );
+  });
+
+  test("Escouade (#2027) : réseau coupé, la phrase du navigateur ne s'affiche pas", async () => {
+    setLocale("fr");
+    const cut = async () => {
+      throw new TypeError("Failed to fetch");
+    };
+    expect((await refusal(signInWith("google", cut))).message).toBe(
+      "Le serveur n'a pas pu être joint. Vérifiez votre connexion, puis réessayez.",
+    );
+    expect((await refusal(signInWithEmailDomain("a@b.fr", cut))).message).toBe(
+      "Le serveur n'a pas pu être joint. Vérifiez votre connexion, puis réessayez.",
+    );
+  });
+
+  test("Escouade (#2027) : hors ligne, la personne lit qu'elle l'est", async () => {
+    setLocale("fr");
+    const real = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+    Object.defineProperty(globalThis, "navigator", {
+      configurable: true,
+      value: { onLine: false },
+    });
+    try {
+      const thrown = await refusal(
+        signInWith("google", async () => {
+          throw new TypeError("Failed to fetch");
+        }),
+      );
+      expect(thrown.message).toBe(
+        "Vous êtes hors ligne. Réessayez au retour du réseau.",
+      );
+    } finally {
+      if (real) Object.defineProperty(globalThis, "navigator", real);
+      else Reflect.deleteProperty(globalThis, "navigator");
+    }
+  });
+
+  test("Escouade (#2027) : une autre erreur levée donne la phrase de l'interface", async () => {
+    const thrown = await refusal(
+      signInWith("google", async () => {
+        throw new Error("MARQUEUR-2027");
+      }),
+    );
+    expect(thrown.message).toBe(
+      "Could not start Google sign-in. Try again, and ask your admin if it happens again.",
     );
   });
 
@@ -223,23 +308,41 @@ describe("signInWithEmailDomain", () => {
     );
   });
 
-  test("throws what the client said when it refuses", async () => {
+  test("says no provider is registered when none covers the address", async () => {
+    // Ce que Better Auth 1.7.1 répond à `/sign-in/sso` (#2027).
     const refuse = async () => ({
-      error: { message: "That domain is registered to another tenant." },
+      error: { status: 404, message: "No provider found for the issuer" },
     });
-
     expect(
-      signInWithEmailDomain("someone@company.com", refuse),
-    ).rejects.toThrow("That domain is registered to another tenant.");
+      (await refusal(signInWithEmailDomain("someone@company.com", refuse)))
+        .message,
+    ).toBe(
+      "No identity provider is registered for that address. Check it, or ask your admin.",
+    );
+    setLocale("fr");
+    expect(
+      (await refusal(signInWithEmailDomain("someone@company.com", refuse)))
+        .message,
+    ).toBe(
+      "Cette adresse n'est reliée à aucune organisation connue ici. Vérifiez-la, ou adressez-vous à votre administrateur.",
+    );
   });
 
-  test("says no provider is registered when the client says nothing", async () => {
-    const refuse = async () => ({ error: {} });
-
-    expect(
-      signInWithEmailDomain("someone@company.com", refuse),
-    ).rejects.toThrow("No identity provider is registered for that address.");
-  });
+  test.each([
+    ["une panne", { status: 502, message: "MARQUEUR-2027" }],
+    ["un refus sans statut ni message", {}],
+  ])(
+    "Escouade (#2027) : %s ne fait pas croire que l'adresse est inconnue",
+    async (_, error) => {
+      setLocale("fr");
+      const thrown = await refusal(
+        signInWithEmailDomain("someone@company.com", async () => ({ error })),
+      );
+      expect(thrown.message).toBe(
+        "Impossible de commencer la connexion avec votre compte professionnel. Réessayez ; si cela recommence, adressez-vous à votre administrateur.",
+      );
+    },
+  );
 
   test("resolves quietly when the redirect is under way", async () => {
     expect(
