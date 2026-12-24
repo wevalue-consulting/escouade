@@ -1377,6 +1377,54 @@ describe("la correction d'une compétence déjà écrite", () => {
     );
   });
 
+  test("refusée une fois, elle n'est plus proposée tant que la fiche ne change pas de nouveau ce champ", async () => {
+    const { installId } = await installerAvecCompetence();
+    const premier = await lireCorrection(installId);
+    expect(
+      (await appliquerCorrection(installId, premier.empreinte, [])).status,
+    ).toBe(200);
+    const V3 = FICHE_CORRIGEE.replace("version: 2", "version: 3");
+    const sansChangement = service(await catalogueDe("v3-pareille", V3));
+    expect((await sansChangement.differentiel(installId))?.competences).toEqual(
+      [],
+    );
+    const v3 = service(
+      await catalogueDe(
+        "v3-corrigee",
+        V3.replace("cite tes sources", "cite tes sources et leur date"),
+      ),
+    );
+    // Jamais écrite ici : la version précédente de la fiche n'est pas celle d'ici.
+    expect((await v3.differentiel(installId))?.competences[0]?.parties).toEqual(
+      [
+        expect.objectContaining({
+          id: CONSIGNES,
+          etat: "conflit",
+          avant: "Écris court et cite tes sources.",
+          local: "Écris court.",
+          apres: "Écris court et cite tes sources et leur date.",
+        }),
+      ],
+    );
+  });
+
+  test("donnée à un autre collègue dans la même version, sa correction est montrée quand même", async () => {
+    const { installId } = await installerAvecCompetence();
+    const passee = FICHE_CORRIGEE.replace(
+      `    skills: [${COMPETENCE_A}]\n`,
+      "",
+    ).replace(
+      "    can_ask: [synthese, controle]\n",
+      `    can_ask: [synthese, controle]\n    skills: [${COMPETENCE_A}]\n`,
+    );
+    const avec = service(await catalogueDe("passee", passee));
+    expect(
+      (await avec.differentiel(installId))?.competences[0]?.parties.map(
+        ({ id }) => id,
+      ),
+    ).toEqual([CONSIGNES, OUTILS]);
+  });
+
   test("une installation d'avant #901 montre l'écart sans version installée ; sans écart, rien", async () => {
     const { installId, synthese } = await installerAvecCompetence();
     await database

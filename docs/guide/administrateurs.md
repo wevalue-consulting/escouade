@@ -2882,14 +2882,13 @@ collègues IA ont changé depuis l'affichage ») : rechargez la page et relisez.
 
 **La correction d'une compétence déjà écrite se choisit.** Quand la nouvelle version corrige une
 compétence que ces collègues ont reçue de la fiche, la page la montre dans une section à part, après
-les collègues : titre, résumé, consignes et outils déclarés, chacun avec votre version et celle de la
-fiche. **La vôtre est toujours cochée d'avance, même si personne n'a modifié la compétence ici** : une
+les collègues : titre, résumé, consignes et outils déclarés, chacun avec votre version, celle de la fiche,
+et sa version précédente quand elle diffère de la vôtre. **La vôtre est toujours cochée d'avance, même si personne n'a modifié la compétence ici** : une
 compétence est partagée, et la version que vous gardez vaut pour tous les collègues IA qui l'ont,
 ceux d'autres fiches compris. Trois précisions :
 
 - une installation faite avant cette fonction n'a pas gardé le texte livré par la fiche. La page
-  montre alors tout écart entre votre version et la nouvelle, et dit qu'elle ne sait pas si la vôtre
-  a été changée ici ;
+  montre alors tout écart entre votre version et la nouvelle, sans la version précédente de la fiche ;
 - les outils déclarés disent de quoi la compétence se sert. Les prendre de la fiche n'accorde aucun
   droit ;
 - une compétence au même nom que vous avez donnée à la main au collègue n'est pas celle de la fiche :

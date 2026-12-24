@@ -454,8 +454,8 @@ const MUTANTS: Mutant[] = [
     name: "compétence : une compétence donnée à la main, au même nom, passe pour celle de la fiche (#901)",
     group: "compétence",
     file: MISE_A_JOUR,
-    from: "            droit.ref === slug &&\n            droit.grantedBy === CATALOGUE_GRANT,\n",
-    to: "            droit.ref === slug,\n",
+    from: "          droit.ref === slug &&\n          droit.grantedBy === CATALOGUE_GRANT,\n",
+    to: "          droit.ref === slug,\n",
     suites: [MISE_A_JOUR_BASE],
   },
   {

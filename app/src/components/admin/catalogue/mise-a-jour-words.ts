@@ -124,7 +124,7 @@ function valeur(partie: PartieDuDifferentiel, brute: string | null): string {
 /**
  * Les valeurs d'une partie à comparer : la version installée et la nouvelle, et celle d'ici quand
  * elle a été changée depuis l'installation. Pour une compétence, celle d'ici est toujours montrée,
- * et la version installée seulement si on la connaît et qu'elle en diffère.
+ * et la version précédente de la fiche seulement si on la connaît et qu'elle en diffère.
  */
 export function valeursDePartie(
   partie: PartieDuDifferentiel,
@@ -138,7 +138,12 @@ export function valeursDePartie(
       ? []
       : [
           {
-            libelle: t("Version installée", "Installed version"),
+            libelle: estDUneCompetence(partie)
+              ? t(
+                  "Version précédente de la fiche",
+                  "The entry's previous version",
+                )
+              : t("Version installée", "Installed version"),
             texte: valeur(partie, partie.avant),
           },
         ]),
@@ -164,15 +169,14 @@ export function phraseDePartie(partie: PartieDuDifferentiel): string {
     case "deja":
       return t("Déjà ainsi : rien ne change.", "Already so: nothing changes.");
     case "conflit":
-      if (estDUneCompetence(partie) && partie.avant === null)
+      /*
+       * Rien sur ce qui a été changé ici : après une correction refusée, la version précédente de la
+       * fiche n'a jamais été écrite, et votre version en diffère sans que personne y ait touché.
+       */
+      if (estDUneCompetence(partie))
         return t(
-          "Votre version diffère de la nouvelle. L'installation n'a pas gardé celle qu'elle avait livrée : la vôtre a peut-être été changée ici. Choisissez la version à garder : sans choix, la vôtre reste.",
-          "Different from the new version. The installation didn't keep the one it came with, so yours may have been changed here. Choose the version to keep: without a choice, yours stays.",
-        );
-      if (estDUneCompetence(partie) && partie.avant === partie.local)
-        return t(
-          "Rien n'a changé ici depuis l'installation. Choisissez la version à garder : sans choix, la vôtre reste.",
-          "Not changed here since installing. Choose the version to keep: without a choice, yours stays.",
+          "Votre version diffère de celle de la fiche. Choisissez la version à garder : sans choix, la vôtre reste.",
+          "Your version differs from the entry's. Choose the version to keep: without a choice, yours stays.",
         );
       return t(
         "Changé ici depuis l'installation. Choisissez la version à garder : sans choix, la vôtre reste.",
@@ -238,8 +242,8 @@ export function confirmationDePartie(partie: PartieDuDifferentiel): string {
 /** Escouade (#901) : sous le titre d'une compétence que la nouvelle version corrige. */
 export function phraseDeLaCompetence(): string {
   return t(
-    "La nouvelle version corrige cette compétence. Elle est partagée : la version que vous gardez vaut pour tous les collègues IA qui l'ont.",
-    "The new version corrects this skill. It's shared: the version you keep applies to every Bot that has it.",
+    "La nouvelle version de la fiche a un autre contenu pour cette compétence. Elle est partagée : la version que vous gardez vaut pour tous les collègues IA qui l'ont.",
+    "The new version of the entry has different content for this skill. It's shared: the version you keep applies to every Bot that has it.",
   );
 }
 

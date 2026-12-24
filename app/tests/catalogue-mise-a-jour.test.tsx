@@ -303,12 +303,12 @@ test("a corrected skill shows both versions, keeps yours by default, and sends t
   await view.findByRole("heading", { name: 'Skill "Synthèse"' });
   expect(
     view.getByText(
-      "The new version corrects this skill. It's shared: the version you keep applies to every Bot that has it.",
+      "The new version of the entry has different content for this skill. It's shared: the version you keep applies to every Bot that has it.",
     ),
   ).toBeTruthy();
   expect(
     view.getByText(
-      "Not changed here since installing. Choose the version to keep: without a choice, yours stays.",
+      "Your version differs from the entry's. Choose the version to keep: without a choice, yours stays.",
     ),
   ).toBeTruthy();
   // Pareille à la version installée, celle d'ici n'est montrée qu'une fois.
@@ -331,7 +331,7 @@ test("a corrected skill shows both versions, keeps yours by default, and sends t
   );
 });
 
-test("a skill's values name the installed version only when it is known and differs from yours", () => {
+test("a skill's values name the entry's previous version only when it is known and differs from yours, and never claim yours was changed here", () => {
   const valeurs = (avant: string | null, local: string) => {
     const competence = partie({
       id: "competence:synthese:skillInstructions",
@@ -347,14 +347,14 @@ test("a skill's values name the installed version only when it is known and diff
     };
   };
   expect(valeurs("Résume.", "À ma façon.")).toEqual({
-    libelles: ["Installed version", "Yours", "New version"],
+    libelles: ["The entry's previous version", "Yours", "New version"],
     phrase:
-      "Changed here since installing. Choose the version to keep: without a choice, yours stays.",
+      "Your version differs from the entry's. Choose the version to keep: without a choice, yours stays.",
   });
   expect(valeurs(null, "À ma façon.")).toEqual({
     libelles: ["Yours", "New version"],
     phrase:
-      "Different from the new version. The installation didn't keep the one it came with, so yours may have been changed here. Choose the version to keep: without a choice, yours stays.",
+      "Your version differs from the entry's. Choose the version to keep: without a choice, yours stays.",
   });
 });
 

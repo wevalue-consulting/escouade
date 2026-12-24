@@ -42,7 +42,9 @@
  * la modifier (Administration → Compétences). Titre, résumé, consignes et outils déclarés sont donc
  * chacun un conflit dès que la fiche les change, même quand rien n'a bougé ici : la version d'ici
  * reste, sauf choix explicite. Une installation d'avant #901 n'a pas gardé le contenu livré
- * (`shipped.skillContents`) : `avant` y est `null`, et tout écart avec la fiche est montré. Seule est
+ * (`shipped.skillContents`) : `avant` y est `null`, et tout écart avec la fiche est montré. `avant` est
+ * ce que la fiche livrait à la version précédente, pas toujours ce qui a été écrit ici : une
+ * correction refusée n'a jamais été écrite. Seule est
  * comparée une compétence qu'un collègue de l'installation tient du catalogue : une autre, au même
  * nom, n'est pas celle de la fiche.
  *
@@ -397,7 +399,8 @@ async function lireInstallation(
 
 /**
  * Escouade (#901) : les compétences déjà écrites que `fiche` corrige, champ par champ. Seulement
- * celles qu'un collègue de l'installation tient du catalogue et garde dans la nouvelle version.
+ * celles qu'un collègue de l'installation tient du catalogue et que la nouvelle version donne encore,
+ * à lui ou à un autre.
  */
 async function competencesCorrigees(
   lecteur: Lecteur,
@@ -406,21 +409,19 @@ async function competencesCorrigees(
   droits: readonly Droit[],
 ): Promise<CompetenceDuDifferentiel[]> {
   const porteurs = (slug: string) =>
-    installes.filter(
-      ({ agentId, memberKey }) =>
-        fiche.agents.some(
-          ({ key, skills }) => key === memberKey && skills.includes(slug),
-        ) &&
-        droits.some(
-          (droit) =>
-            droit.agentId === agentId &&
-            droit.kind === "skill" &&
-            droit.ref === slug &&
-            droit.grantedBy === CATALOGUE_GRANT,
-        ),
+    installes.filter(({ agentId }) =>
+      droits.some(
+        (droit) =>
+          droit.agentId === agentId &&
+          droit.kind === "skill" &&
+          droit.ref === slug &&
+          droit.grantedBy === CATALOGUE_GRANT,
+      ),
     );
   const candidates = fiche.skills.filter(
-    ({ slug }) => porteurs(slug).length > 0,
+    ({ slug }) =>
+      fiche.agents.some(({ skills }) => skills.includes(slug)) &&
+      porteurs(slug).length > 0,
   );
   if (candidates.length === 0) return [];
   const ecrites = await lecteur
