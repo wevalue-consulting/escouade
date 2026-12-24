@@ -11,7 +11,16 @@
  * Une marque encore ouverte au démarrage suivant est celle d'un tour que l'arrêt a coupé.
  */
 import { type BaseEvent, EventType } from "@ag-ui/client";
-import { and, eq, gt, like, type SQL, type SQLWrapper, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  gt,
+  inArray,
+  like,
+  type SQL,
+  type SQLWrapper,
+  sql,
+} from "drizzle-orm";
 import { first, type Observable } from "rxjs";
 import type { Database } from "../db/client";
 import { queuedMessages } from "../db/schema/file-d-attente";
@@ -207,16 +216,27 @@ export async function garderLaDemande(
   return { nouvelle: !existing, ajoutes };
 }
 
-/** Un tour fini s'écrit : les marques de sa conversation, la sienne et celle d'une coupure, partent. */
-export const effacerLesMarques = (tx: Transaction, threadId: string) =>
-  tx
-    .delete(localThreadRuns)
-    .where(
-      and(
-        eq(localThreadRuns.threadId, threadId),
-        estUneMarque(localThreadRuns.runId),
-      ),
-    );
+/**
+ * Un tour fini s'écrit : les marques de sa conversation, la sienne et celle d'une coupure, partent.
+ * Avec `runIds`, celles de ces tours seulement (#2151) : écrits en retard, pendant qu'un autre tour
+ * court, ils laissent la sienne, qui dira s'il est coupé.
+ */
+export const effacerLesMarques = (
+  tx: Transaction,
+  threadId: string,
+  runIds?: readonly string[],
+) =>
+  tx.delete(localThreadRuns).where(
+    and(
+      eq(localThreadRuns.threadId, threadId),
+      runIds
+        ? inArray(
+            localThreadRuns.runId,
+            runIds.map((runId) => `${PREFIXE}${runId}`),
+          )
+        : estUneMarque(localThreadRuns.runId),
+    ),
+  );
 
 /**
  * Les tours que l'arrêt précédent a coupés. La demande est déjà dans la conversation ; le collègue IA y

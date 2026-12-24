@@ -10,7 +10,7 @@ import {
 } from "@ag-ui/client";
 import { ɵGLOBAL_STORE } from "@copilotkit/runtime/v2";
 import { eq, sql } from "drizzle-orm";
-import { lastValueFrom, of, toArray } from "rxjs";
+import { concat, defer, lastValueFrom, mergeMap, of, toArray } from "rxjs";
 import { createApprovalStore } from "../src/approvals/store";
 import { approvalAction } from "../src/approvals/types";
 import { createAuditStore } from "../src/audit";
@@ -592,3 +592,109 @@ test("Escouade (#2151) : une conversation retirée de la mémoire avant d'être 
     exchange("Avant", "Manqué", "Suivant").messages,
   );
 });
+
+/** Commence un tour qui ne finit que quand on le lâche. */
+function commencer(
+  target: PostgresAgentRunner,
+  threadId: string,
+  content: string,
+) {
+  const lacher = Promise.withResolvers<void>();
+  class Lent extends AbstractAgent {
+    run({ runId }: RunAgentInput) {
+      const messageId = randomUUID();
+      return concat(
+        of({ type: EventType.RUN_STARTED, runId, threadId } as BaseEvent),
+        defer(() => lacher.promise).pipe(
+          mergeMap(() =>
+            of(
+              ...([
+                {
+                  type: EventType.TEXT_MESSAGE_START,
+                  messageId,
+                  role: "assistant",
+                },
+                {
+                  type: EventType.TEXT_MESSAGE_CONTENT,
+                  messageId,
+                  delta: `Réponse à : ${content}`,
+                },
+                { type: EventType.TEXT_MESSAGE_END, messageId },
+                { type: EventType.RUN_FINISHED, runId, threadId },
+              ] as BaseEvent[]),
+            ),
+          ),
+        ),
+      );
+    }
+  }
+  const messages = [
+    ...target.getThreadMessages(threadId, { ownerId: owner }),
+    { id: randomUUID(), role: "user" as const, content },
+  ];
+  const agent = new Lent({ agentId: "echo" });
+  agent.messages = [...messages] as never;
+  const fini = lastValueFrom(
+    target
+      .run({
+        threadId,
+        ownerId: owner,
+        agent,
+        input: {
+          runId: randomUUID(),
+          threadId,
+          messages,
+          context: [],
+          tools: [],
+          state: {},
+          forwardedProps: {},
+        },
+      } as never)
+      .pipe(toArray()),
+  );
+  return async () => {
+    lacher.resolve();
+    await fini;
+  };
+}
+
+for (const arret of [false, true])
+  test(`Escouade (#2151) : une écriture refaite ${arret ? "à l'arrêt" : "à son heure"} pendant le tour suivant garde la demande et la marque de ce tour`, async () => {
+    const { etat, base } = baseEnPanne();
+    const target = await start({ database: base, onWriteError: () => {} });
+    const threadId = `t-${randomUUID()}`;
+    await say(target, threadId, "Avant");
+    etat.panne = true;
+    const alerte = spyOn(console, "warn").mockImplementation(() => {});
+    await say(target, threadId, "Manqué");
+    alerte.mockRestore();
+    etat.panne = false;
+    const finir = commencer(target, threadId, "Suivant");
+    const marques = () =>
+      database
+        .select({ id: localThreadRuns.runId })
+        .from(localThreadRuns)
+        .where(
+          sql`${localThreadRuns.threadId} = ${threadId} and ${localThreadRuns.runId} like 'tour-commence:%'`,
+        );
+    // Le tour a commencé, et sa demande est en base.
+    for (let essai = 0; essai < 200 && !(await marques()).length; essai += 1)
+      await Bun.sleep(5);
+    expect(await marques()).toHaveLength(1);
+    if (arret) await target.viderAvantArret();
+    else await target.retenterLesRetards();
+    const [ligne] = await database
+      .select({ messages: localThreads.messages })
+      .from(localThreads)
+      .where(eq(localThreads.id, threadId));
+    expect(
+      ((ligne?.messages ?? []) as Message[]).map(({ content }) => content),
+    ).toEqual([...exchange("Avant", "Manqué").messages, "Suivant"]);
+    expect(await marques()).toHaveLength(1);
+    await finir();
+    await target.flush();
+    expect(target.enRetard(threadId)).toBe(false);
+    expect(await afterRestart(threadId)).toEqual(
+      exchange("Avant", "Manqué", "Suivant"),
+    );
+  });

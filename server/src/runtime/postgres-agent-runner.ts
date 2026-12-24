@@ -1278,6 +1278,7 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
     const now = new Date();
     const snapshot = [...thread.messagesSnapshot];
     const ownerId = thread.ownerId;
+    let dejaRatee = false;
     const ecrire = async (): Promise<void> => {
       if (this.#purged.has(threadId)) return;
       await this.#retards.dAbord(threadId, thread);
@@ -1285,6 +1286,9 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
       const missed = this.#missedOf(thread);
       /** Escouade (#2151) : une écriture refaite tient son propre run pour manqué, comme les autres. */
       const refaite = missed.includes(run);
+      /** Un autre tour court déjà, sa demande et sa marque en base : cette écriture n'y touche pas. */
+      const pendantUnTour =
+        dejaRatee && ɵGLOBAL_STORE.peek(threadId)?.isRunning === true;
       let abandoned: AbandonedRun[] = [];
       let partial = false;
       let ownedBy: string | undefined;
@@ -1322,7 +1326,13 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
             );
           }
           // Escouade (#2012) : le tour est fini. Avant d'écrire, pour que sa date suive les autres tours.
-          await effacerLesMarques(tx, threadId);
+          await effacerLesMarques(
+            tx,
+            threadId,
+            pendantUnTour
+              ? [...missed, run].map(({ runId }) => runId)
+              : undefined,
+          );
           /*
            * Une mémoire relue : rien de la base ne se perd, sauf la fin qu'un « Régénérer »
            * remplace (#259). Une mémoire non relue ne coupe jamais, et se relit ensuite : ses runs
@@ -1332,7 +1342,8 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
             written = writtenHistory(
               existing.messages,
               messages,
-              fromBase ? sent : undefined,
+              // Écrite pendant un autre tour, elle prendrait sa demande pour une fin à remplacer.
+              fromBase && !pendantUnTour ? sent : undefined,
             );
             partial = !fromBase || written !== messages;
           }
@@ -1379,6 +1390,7 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
             this.#retards.oublier(threadId);
             this.#evict(threadId, thread, ownedBy);
           } else {
+            dejaRatee = true;
             this.#missed.set(thread, refaite ? missed : [...missed, run]);
             this.#retards.noter(threadId, thread, ecrire);
           }
