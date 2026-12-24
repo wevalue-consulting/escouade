@@ -14,6 +14,7 @@ import { NOMS_DU_CATALOGUE } from "./noms-du-catalogue";
 import { notionApprovalDetails, placesNotionPage } from "./notion-approval";
 import { REACT_TO_MESSAGE_TOOL } from "./reactions";
 import { RESEARCH_ROLE_LABELS, researchRoleOfTool } from "./research";
+import { routineEntries } from "./routine-details";
 import { SUBAGENT_TOOL } from "./subagent";
 import {
   MAIL_FIELDS_FR,
@@ -537,6 +538,16 @@ export function approvalDetails(
     language === "fr" && toolRef !== undefined && MAIL_WRITES_FR.has(toolRef);
   let entries = Object.entries(args);
   let labels = suite?.labels;
+  // Escouade (#2001) : une tâche programmée dit son horaire en mots, dans les deux langues.
+  const routine = routineEntries(
+    toolRef,
+    args as Record<string, unknown>,
+    language,
+  );
+  if (routine) {
+    entries = routine.entries;
+    labels = routine.labels;
+  }
   if (mail) {
     const fields = new Map(entries);
     // Dans une réponse Outlook, les destinataires viennent du message d'origine.

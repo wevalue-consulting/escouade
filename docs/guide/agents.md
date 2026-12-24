@@ -4548,6 +4548,12 @@ plus partie : la tâche est alors sautée.
 l'**Heure**, la conversation où il publie (**Publie dans**) et un **Nom**. Vous pouvez aussi la
 demander dans une conversation, par exemple « chaque jour ouvré à 9 h, envoie-moi… ».
 
+Quand vous la demandez dans une conversation, le collègue IA vous montre une carte avant de créer, de
+modifier ou de supprimer la tâche (#2001). Elle dit le nom, **Ce qu'il faut faire**, **Quand** en toutes
+lettres (« Tous les lundis à 09:00 ») et le **Fuseau horaire** ; si le collègue IA n'en a pas donné, elle
+le dit. Relisez l'horaire avant d'accepter. Un horaire qu'Escouade ne sait pas mettre en mots reste
+affiché tel qu'il est. Dans Slack et dans Teams, la carte le dit en anglais.
+
 **Jamais dans un groupe** (#1861). Une tâche programmée publie dans une conversation entre vous et un
 seul collègue IA : un groupe n'affiche pas ses réponses. **Publie dans** ne propose donc pas vos
 groupes ; s'il reste une conversation à un collègue IA et plusieurs personnes, elle est refusée quand
