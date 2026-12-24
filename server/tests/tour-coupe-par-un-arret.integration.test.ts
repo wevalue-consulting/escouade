@@ -10,6 +10,7 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import { SQL } from "bun";
+import { loadActorAttachment } from "../src/channels/attachments";
 import { createDatabase } from "../src/db/client";
 import {
   direLesToursCoupes,
@@ -321,6 +322,90 @@ test("une demande qui porte un caractère que Postgres refuse est gardée aussi"
     "Copié\ufffd d'un PDF \ufffd.",
     TOUR_COUPE_LINE,
   ]);
+}, 90_000);
+
+test("l'onglet resté ouvert garde le début de la réponse : il s'enregistre avant la demande suivante", async () => {
+  const fil = randomUUID();
+  const premiere = demande("Range le dossier.");
+  retenir = true;
+  await envoyer(fil, premiere);
+  await serveur.tuer();
+  await demarrer();
+  retenir = false;
+  // Ce que l'onglet a à l'écran, sans l'avis : le début de la réponse et une étape finie.
+  const appel = {
+    id: `call_${randomUUID().slice(0, 8)}`,
+    type: "function",
+    function: { name: "list_follow_ups", arguments: "{}" },
+  };
+  const etapes = [
+    { id: randomUUID(), role: "assistant", content: "", toolCalls: [appel] },
+    { id: randomUUID(), role: "tool", toolCallId: appel.id, content: "[]" },
+  ];
+  await say(serveur.port, fil, "Et la note ?", [premiere, ...etapes]);
+  await jusqua(async () => (await lire(fil)).length === 6, "la réponse");
+  const ordre = [
+    premiere.id,
+    ...etapes.map(({ id }) => id),
+    expect.stringContaining("tour-coupe:"),
+    expect.stringContaining("m-"),
+    expect.any(String),
+  ];
+  expect((await lire(fil)).map(({ id }) => id)).toEqual(ordre);
+  await serveur.stop();
+  await demarrer();
+  expect((await lire(fil)).map(({ id }) => id)).toEqual(ordre);
+}, 90_000);
+
+test("coupée deux fois sur la même demande : un seul avis", async () => {
+  const fil = randomUUID();
+  const seule = demande("Relis la note.");
+  retenir = true;
+  for (let i = 0; i < 2; i += 1) {
+    await envoyer(fil, seule);
+    await jusqua(async () => (await marques(fil)) === i + 1, "la marque");
+    await serveur.tuer();
+    await demarrer();
+    expect((await lire(fil)).map(({ content }) => content)).toEqual([
+      seule.content,
+      TOUR_COUPE_LINE,
+    ]);
+  }
+}, 90_000);
+
+test("la transcription du premier message se reconnaît pendant son tour, et plus après une réponse", async () => {
+  const { channel } = (await api("/api/channels", { agentIds: [BOT] })) as {
+    channel: { id: string; threadId: string };
+  };
+  const [{ user_id: personne }] =
+    await sql`select user_id from channel_threads where thread_id = ${channel.threadId}`;
+  const [{ id: piece }] =
+    await sql`insert into attachments (channel_id, uploaded_by, name, mime_type, size_bytes, bytes) values (${channel.id}, ${personne}, 'reunion.srt', 'application/x-subrip', 3, ${Buffer.from("abc")}) returning id`;
+  const lecture = createDatabase(base.url, { max: 1 });
+  const premiere = () =>
+    loadActorAttachment(lecture, personne).firstTranscript(
+      channel.threadId,
+      BOT,
+      piece,
+    );
+  try {
+    retenir = true;
+    await envoyer(channel.threadId, demande("Fais le compte rendu."));
+    expect(await premiere()).toEqual({ longue: false });
+    // Coupée, elle n'a rien rendu : « Réessayer » la reconnaît encore.
+    await serveur.tuer();
+    await demarrer();
+    expect(await premiere()).toEqual({ longue: false });
+    retenir = false;
+    await say(serveur.port, channel.threadId, "Encore.");
+    await jusqua(
+      async () => (await marques(channel.threadId)) === 0,
+      "la fin du tour",
+    );
+    expect(await premiere()).toBeNull();
+  } finally {
+    await lecture.$client.end();
+  }
 }, 90_000);
 
 test("un tour fini ne laisse ni marque ni avis", async () => {
