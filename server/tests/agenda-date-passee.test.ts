@@ -65,6 +65,8 @@ describe("l'agenda CalDAV", () => {
       async () => ({ url: "builtin://agenda", actorId: ALICE, ...etat }),
       environnement(),
     );
+  /** #1904 : l'appel passe à la carte, avec le nom de l'agenda « travail ». */
+  const PASSE = { agendaNames: [{ id: "travail", name: "Travail" }] };
   const puts = () => serveur.requetes.filter((q) => q.methode === "PUT").length;
 
   beforeAll(() => {
@@ -109,7 +111,7 @@ describe("l'agenda CalDAV", () => {
     expect(apres?.refusal).not.toContain("ni soumis");
     expect(
       await avant("create_reminder", RAPPEL, { answeredCall: true }),
-    ).toBeNull();
+    ).toMatchObject(PASSE);
   });
 
   test("à la seconde près, l'heure qu'il est porte ses secondes", async () => {
@@ -130,7 +132,7 @@ describe("l'agenda CalDAV", () => {
 
   test("une fin à venir passe, même si le début est déjà passé", async () => {
     setSystemTime(new Date("2026-12-21T09:10:00+01:00"));
-    expect(await avant("create_reminder", RAPPEL)).toBeNull();
+    expect(await avant("create_reminder", RAPPEL)).toMatchObject(PASSE);
   });
 
   test("une entrée déjà inscrite se relit sans refus, même une fois passée", async () => {
@@ -150,7 +152,7 @@ describe("l'agenda CalDAV", () => {
         ...RAPPEL,
         title: "Relire la grille d'analyse",
       }),
-    ).toBeNull();
+    ).toMatchObject(PASSE);
   });
 });
 

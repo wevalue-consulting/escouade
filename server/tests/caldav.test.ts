@@ -10,20 +10,6 @@ import {
   test,
 } from "bun:test";
 import {
-  agendaAImporter,
-  agendaDejaInscrite,
-  agendaInscrite,
-  agendaLectureSeule,
-  agendaLigneEntree,
-  agendaReference,
-} from "@openbot/shared/agenda-event";
-import {
-  accesAgendaLuSurEntree,
-  accesAgendaRefuse,
-  entreeAgendaRefusee,
-  installerLecteurAgenda,
-} from "../src/plugins/agenda-coffre";
-import {
   CALDAV_DUREE_INVALIDE,
   CALDAV_NON_LISIBLE,
   caldavAucunLisible,
@@ -40,6 +26,20 @@ import {
   type PartieAgenda,
   partieAgendaDuResultat,
 } from "@openbot/shared/agenda-evenements";
+import {
+  agendaAImporter,
+  agendaDejaInscrite,
+  agendaInscrite,
+  agendaLectureSeule,
+  agendaLigneEntree,
+  agendaReference,
+} from "@openbot/shared/agenda-event";
+import {
+  accesAgendaLuSurEntree,
+  accesAgendaRefuse,
+  entreeAgendaRefusee,
+  installerLecteurAgenda,
+} from "../src/plugins/agenda-coffre";
 import { configurationAgenda } from "../src/plugins/agenda-config";
 import {
   callTool,
@@ -54,10 +54,11 @@ import {
   catalogueOffered,
   closedEntryRefusal,
 } from "../src/plugins/catalogue";
-import { PluginRefusedError } from "../src/plugins/plugin-store/model";
 import { markdownText } from "../src/plugins/markdown-link";
+import { PluginRefusedError } from "../src/plugins/plugin-store/model";
 import { markUntrusted } from "../src/untrusted-content";
 import {
+  type AgendaDeTest,
   agendasFictifs,
   demarrerCalDavDeTest,
   objetFictif,
@@ -129,6 +130,9 @@ const avantDans =
       async () => ({ url: "builtin://agenda", actorId: ALICE }),
       environnement(serveur),
     );
+
+/** #1904 : l'appel passe à la carte, avec le nom de l'agenda « travail ». */
+const PASSE = { agendaNames: [{ id: "travail", name: "Travail" }] };
 
 const RAPPEL = {
   calendar: "travail",
@@ -463,7 +467,7 @@ describe.each(["radicale", "sabre"] as const)(
     test("un rappel inscrit et relu ; la reprise ne dépose rien de plus", async () => {
       const travail = serveur.agendas.get("travail");
       const avantN = travail?.objets.size ?? 0;
-      expect(await avant("create_reminder", RAPPEL)).toBeNull();
+      expect(await avant("create_reminder", RAPPEL)).toMatchObject(PASSE);
       const r = await appel("create_reminder", RAPPEL);
       expect(r.isError).toBe(false);
       expect(r.text).toContain(
@@ -581,7 +585,7 @@ describe.each(["radicale", "sabre"] as const)(
       expect(comite?.refusal).toContain("list_events");
       expect(
         await avant("create_reminder", { ...chevauche, overlapAccepted: true }),
-      ).toBeNull();
+      ).toMatchObject(PASSE);
     });
 
     test("un conflit apparu depuis la proposition : l'écriture est refusée, l'agenda intact", async () => {
@@ -591,7 +595,7 @@ describe.each(["radicale", "sabre"] as const)(
         start: "2026-12-23T15:00:00+01:00",
         end: "2026-12-23T16:00:00+01:00",
       };
-      expect(await avant("create_reminder", creneau)).toBeNull();
+      expect(await avant("create_reminder", creneau)).toMatchObject(PASSE);
       const service = serveur.agendas.get("service");
       service?.objets.set(
         "tardif.ics",
@@ -1468,8 +1472,14 @@ describe.each(["radicale", "sabre"] as const)(
         const avant = avantDans(serveur);
         const appel = appelDans(serveur);
         // Le collègue est occupé de 9 h à 10 h 30 ; le rappel de la personne n'en est pas gêné.
-        expect(await avant("create_reminder", RAPPEL)).toBeNull();
+        expect(await avant("create_reminder", RAPPEL)).toMatchObject(PASSE);
         const nomme = { ...RAPPEL, checkCalendars: ["collegue"] };
+        const PASSE_NOMME = {
+          agendaNames: [
+            ...PASSE.agendaNames,
+            { id: "collegue", name: "Collègue" },
+          ],
+        };
         const refus = await avant("create_reminder", nomme);
         expect(refus?.refusal).toContain("chevauche");
         expect(refus?.refusal).toContain(
@@ -1478,7 +1488,7 @@ describe.each(["radicale", "sabre"] as const)(
         sansDetail(refus?.refusal ?? "");
         expect(
           await avant("create_reminder", { ...nomme, overlapAccepted: true }),
-        ).toBeNull();
+        ).toMatchObject(PASSE_NOMME);
         // Un autre créneau, libre chez le collègue, passe.
         expect(
           await avant("create_reminder", {
@@ -1486,7 +1496,7 @@ describe.each(["radicale", "sabre"] as const)(
             start: "2026-12-21T11:00:00+01:00",
             end: "2026-12-21T11:30:00+01:00",
           }),
-        ).toBeNull();
+        ).toMatchObject(PASSE_NOMME);
         // Au moment d'écrire aussi : rien n'est déposé.
         const r = await appel("create_reminder", nomme);
         expect(r.isError).toBe(true);
@@ -2099,6 +2109,101 @@ describe("#1771 : une entrée acceptée dont la relecture échoue n'est jamais d
       expect(serveur.requetes.some((q) => q.methode === "PUT")).toBe(false);
     } finally {
       serveur.arreter();
+    }
+  });
+});
+
+/*
+ * #1904 : la carte lit le nom de l'agenda, que le serveur d'agenda donne ; les arguments gardent
+ * l'identifiant. Les identifiants sont opaques, comme ceux que SabreDAV tire au hasard.
+ */
+describe("#1904 : les noms des agendas pour la carte", () => {
+  const UUID = "3f2a9c1e-7b54-4d08-9e6f-5c1d2ab3e471";
+  const AUTRE = "b81d07f2-0c3a-4f6e-8a95-e2476cd9130b";
+  const agenda = (id: string, nom: string): AgendaDeTest => ({
+    id,
+    nom,
+    ecriture: true,
+    objets: new Map(),
+  });
+  const lireNoms = async (
+    agendas: AgendaDeTest[],
+    champs: Record<string, unknown> = {},
+  ) => {
+    const serveur = demarrerCalDavDeTest({ style: "sabre", agendas });
+    lecteur();
+    try {
+      const args = { ...RAPPEL, calendar: UUID, ...champs };
+      const lu = await avantDans(serveur)("create_reminder", args);
+      return { args, lu };
+    } finally {
+      serveur.arreter();
+      installerLecteurAgenda(null);
+    }
+  };
+
+  test("le nom à part, les arguments tels quels ; les agendas aussi consultés sont nommés", async () => {
+    const { args, lu } = await lireNoms(
+      [agenda(UUID, "Travail"), agenda(AUTRE, "Salle Marianne")],
+      { checkCalendars: [AUTRE] },
+    );
+    expect(lu).toEqual({
+      args,
+      agendaNames: [
+        { id: UUID, name: "Travail" },
+        { id: AUTRE, name: "Salle Marianne" },
+      ],
+    });
+  });
+
+  test("un agenda qui se lit pareil, même hors de la carte, le rend ambigu", async () => {
+    for (const nom of [
+      "Travail",
+      " TRAVAIL ",
+      "Tra\u200bvail",
+      "\uff34ravail",
+    ]) {
+      const { lu } = await lireNoms([
+        agenda(UUID, "Travail"),
+        agenda(AUTRE, nom),
+      ]);
+      expect(lu).toMatchObject({
+        agendaNames: [{ id: UUID, name: "Travail", ambiguous: true }],
+      });
+    }
+    // Un nom qui reprend l'identifiant d'un agenda sans nom.
+    const { lu } = await lireNoms([agenda(UUID, AUTRE), agenda(AUTRE, "")]);
+    expect(lu).toMatchObject({
+      agendaNames: [{ id: UUID, name: AUTRE, ambiguous: true }],
+    });
+  });
+
+  test("un nom d'un tiers : sans invisible ni saut de ligne, borné ; vide, l'identifiant reste", async () => {
+    const { lu } = await lireNoms([
+      agenda(UUID, "Ser\u202evice\u200b\nAgenda : *autre*"),
+    ]);
+    expect(lu).toMatchObject({
+      agendaNames: [{ id: UUID, name: "Service Agenda : *autre*" }],
+    });
+    // La coupe tombe au milieu d'un emoji : aucune moitié de caractère, que jsonb refuserait.
+    const long = await lireNoms([
+      agenda(UUID, `${"a".repeat(99)}😀${"b".repeat(50)}`),
+    ]);
+    const name =
+      long.lu && "agendaNames" in long.lu ? long.lu.agendaNames[0]?.name : "";
+    expect(name).toStartWith("a".repeat(99));
+    expect(name?.length).toBeLessThanOrEqual(101);
+    expect(name?.isWellFormed()).toBe(true);
+    for (const nom of ["", "\u200b\u200b"])
+      expect((await lireNoms([agenda(UUID, nom)])).lu).toBeNull();
+  });
+
+  test("le modèle ne fournit pas le nom : un argument de ce nom est refusé", async () => {
+    for (const cle of ["agendaNames", "calendarName"]) {
+      const { lu } = await lireNoms([agenda(UUID, "Travail")], {
+        [cle]: "Un autre agenda",
+      });
+      expect(lu?.refusal).toContain(`has no argument ${cle}`);
     }
   });
 });

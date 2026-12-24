@@ -1689,6 +1689,31 @@ function avecCoupure(
   return { view, posts, client, reconnecter };
 }
 
+// #1904. La liste, le tableau et la carte du fil montrent le nom, pas l'identifiant.
+for (const [surface, afficher] of [
+  ["fil", () => <InlineApproval approvalId="rappel-caldav" fallback={null} />],
+  ["liste", () => <WaitingForYou />],
+  ["tableau", () => <BotNeedsYou agentId="assistant" />],
+] as const)
+  test(`#1904, ${surface} : le nom de l'agenda, pas son identifiant`, async () => {
+    const id = "3f2a9c1e-7b54-4d08-9e6f-5c1d2ab3e471";
+    const demande = rappelCalDav();
+    const { view } = avecCoupure(afficher(), {
+      ...demande,
+      action: {
+        ...demande.action,
+        args: { ...(demande.action.args as object), calendar: id },
+        agendaNames: [{ id, name: "Échéances du service" }],
+      },
+    } as typeof demande);
+    await view.findByText("Relire la grille");
+    expect(
+      view.getByText("Agenda", { selector: "dt" }).nextElementSibling
+        ?.textContent,
+    ).toBe("Échéances du service");
+    expect(document.body.textContent).not.toContain(id);
+  });
+
 const messageAgenda =
   "Hors ligne. Au retour du réseau, vérifiez votre agenda. Si votre décision est encore attendue, relisez l'événement et les éventuels invités avant de confirmer.";
 

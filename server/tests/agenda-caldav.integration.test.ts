@@ -360,6 +360,56 @@ describe("l'agenda dans le magasin (#1051)", () => {
     expect(JSON.stringify(reussis)).not.toContain("rapport d'activité");
   });
 
+  test("#1904 : la carte a le nom de l'agenda ; renommé après l'accord, l'inscription se fait dans le même", async () => {
+    const id = "3f2a9c1e-7b54-4d08-9e6f-5c1d2ab3e471";
+    const agenda = {
+      id,
+      nom: "Échéances du service",
+      ecriture: true,
+      objets: new Map<string, string>(),
+    };
+    caldav.agendas.set(id, agenda);
+    try {
+      const args = {
+        ...RAPPEL,
+        calendar: id,
+        start: "2030-12-18T14:00:00+01:00",
+        end: "2030-12-18T14:30:00+01:00",
+      };
+      const continuation = inConversation("create_reminder", args);
+      expect((await settled(callIn(continuation))).error).toBeInstanceOf(
+        HeadlessToolSuspension,
+      );
+      const [request] = await cardsFor(continuation);
+      if (!request) throw new Error("le rappel n'a pas été soumis");
+      const carte = async () =>
+        (await service.inbox(aliceId)).requests.find((r) => r.id === request.id)
+          ?.action;
+      const montree = {
+        args,
+        agendaNames: [{ id, name: "Échéances du service" }],
+      };
+      expect(await carte()).toMatchObject(montree);
+      expect(request.action.args).toEqual(args);
+
+      await service.decide(aliceId, request.id, "allow_once");
+      agenda.nom = "Archives";
+      await resumeOnce(request.id);
+      expect(agenda.objets.size).toBe(1);
+      const [faite] = await cardsFor(continuation);
+      expect(faite?.status).toBe("completed");
+      expect(faite?.result?.error).toBeUndefined();
+      // Après la décision, la carte garde le nom que la personne a lu.
+      expect(await carte()).toMatchObject(montree);
+      // Le registre garde l'identifiant, jamais le nom.
+      expect(JSON.stringify(await trail())).not.toContain(
+        "Échéances du service",
+      );
+    } finally {
+      caldav.agendas.delete(id);
+    }
+  });
+
   /*
    * #1658 (revue de la PR 1664) : `readBeforeApproval` repasse à chaque appel, avant la porte. Un
    * rappel déjà inscrit, rejoué après sa fin, rend son reçu ; validé avant la fin et repris après, il

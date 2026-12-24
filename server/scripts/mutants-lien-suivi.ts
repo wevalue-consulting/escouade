@@ -115,8 +115,8 @@ const MUTANTS: Mutant[] = [
     name: "le cadre de ce qui partira ne lit plus la cible",
     group: "interface",
     file: WAITING,
-    from: "    approvalDetails(args, toolRef, destination, target),\n",
-    to: "    approvalDetails(args, toolRef, destination),\n",
+    from: "      toolRef,\n      destination,\n      target,\n    ),\n",
+    to: "      toolRef,\n      destination,\n    ),\n",
     suites: [APP_SUITE],
   },
   {

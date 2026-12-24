@@ -2,16 +2,6 @@
 // Copyright (c) 2026 WeValue Consulting
 import { createHash } from "node:crypto";
 import {
-  AGENDA_ENVOI_INCONNU,
-  agendaAImporter,
-  agendaDejaInscrite,
-  agendaEcritureRefusee,
-  agendaInscrite,
-  agendaLectureSeule,
-  agendaLigneEntree,
-  agendaReference,
-} from "@openbot/shared/agenda-event";
-import {
   avecPartieCreneaux,
   CALDAV_AUCUN_AGENDA,
   CALDAV_AUCUN_CRENEAU,
@@ -33,6 +23,7 @@ import {
   type PartieCreneaux,
 } from "@openbot/shared/agenda-creneaux";
 import {
+  avecPartieAgenda,
   CALDAV_AGENDA_ATTENDU,
   CALDAV_AGENDAS_ATTENDUS,
   CALDAV_ANNULE,
@@ -69,10 +60,19 @@ import {
   type DroitsAgenda,
   type EvenementAgenda,
   type ManqueAgenda,
-  avecPartieAgenda,
   SEPARATEUR,
 } from "@openbot/shared/agenda-evenements";
-import { APPROVAL_PREVIEW_CHARS } from "../approvals/types";
+import {
+  AGENDA_ENVOI_INCONNU,
+  agendaAImporter,
+  agendaDejaInscrite,
+  agendaEcritureRefusee,
+  agendaInscrite,
+  agendaLectureSeule,
+  agendaLigneEntree,
+  agendaReference,
+} from "@openbot/shared/agenda-event";
+import { type AgendaName, APPROVAL_PREVIEW_CHARS } from "../approvals/types";
 import { cleanText, surUneLigne } from "../documents/pdf-text";
 import { type AccesAgenda, accesAgendaDe } from "./agenda-coffre";
 import {
@@ -417,12 +417,24 @@ function jourLocal(ms: number, zone: string): string {
 
 /** Un texte écrit par un tiers, sur une ligne, borné, son Markdown échappé. */
 function champ(valeur: string | undefined, max: number): string | undefined {
+  const texte = champBrut(valeur, max);
+  return texte === undefined ? undefined : markdownText(texte);
+}
+
+/**
+ * Le même, sans échappement : la carte l'affiche en texte (#1904). `toWellFormed` : une coupe au
+ * milieu d'un emoji laisserait une moitié de caractère, que `jsonb` refuse.
+ */
+function champBrut(
+  valeur: string | undefined,
+  max: number,
+): string | undefined {
   if (!valeur) return undefined;
   const ligne = surUneLigne(cleanText(valeur)).trim();
   if (!ligne) return undefined;
-  const coupe =
-    ligne.length > max ? `${ligne.slice(0, max).trimEnd()}…` : ligne;
-  return markdownText(coupe);
+  return ligne.length > max
+    ? `${ligne.slice(0, max).toWellFormed().trimEnd()}…`
+    : ligne;
 }
 
 function nomAgenda(agenda: Agenda): string {
@@ -1276,6 +1288,28 @@ function agendasVerifies(session: Session, e: Ecriture): Agenda[] | string {
   return verifies;
 }
 
+/**
+ * #1904 : les noms des agendas de l'entrée, pour la carte : celui où elle s'inscrit et ceux de
+ * `checkCalendars`. Un nom vient du serveur d'agenda, jamais du modèle. Un agenda sans nom n'y est
+ * pas : la carte garde son identifiant. `ambiguous` : un autre agenda de la personne se lit pareil
+ * (casse, espaces et formes de compatibilité mises à part), et la carte ajoute l'identifiant.
+ */
+function nomsPourLaCarte(session: Session, e: Ecriture): AgendaName[] {
+  const lu = (a: Agenda) => champBrut(a.nom, 100) ?? a.id;
+  const cle = (a: Agenda) =>
+    lu(a).normalize("NFKC").toLowerCase().replace(/\s+/g, " ");
+  return session.agendas
+    .filter((a) => a.id === e.calendar || e.checkCalendars.includes(a.id))
+    .filter((a) => lu(a) !== a.id)
+    .map((a) => ({
+      id: a.id,
+      name: lu(a),
+      ...(session.agendas.some((autre) => autre !== a && cle(autre) === cle(a))
+        ? { ambiguous: true as const }
+        : {}),
+    }));
+}
+
 /** Les créneaux occupés qui chevauchent l'entrée, sans elle-même (une reprise). */
 async function chevauchements(
   session: Session,
@@ -1549,7 +1583,8 @@ const ECRITURES: Record<string, Ecriture["genre"]> = {
  * Avant la carte d'une écriture : les arguments, l'agenda (il existe, il s'écrit), et le créneau
  * (libre, ou chevauchement accepté). La personne ne valide jamais ce qui serait refusé ensuite. Un
  * agenda en lecture seule n'arrive pas à la carte : le refus porte le `.ics` à importer. Rejoué à la
- * reprise d'une écriture validée : un chevauchement apparu entre-temps la refuse là.
+ * reprise d'une écriture validée : un chevauchement apparu entre-temps la refuse là. #1904 : rend les
+ * arguments tels quels, avec les noms des agendas à part, pour la carte.
  */
 export async function readBeforeApproval(
   toolName: string,
@@ -1562,7 +1597,15 @@ export async function readBeforeApproval(
     approvedCall?: true;
   }>,
   environment: Environment = process.env,
-): Promise<{ refusal: string } | null> {
+): Promise<
+  | {
+      args: Record<string, unknown>;
+      agendaNames: AgendaName[];
+      refusal?: undefined;
+    }
+  | { refusal: string }
+  | null
+> {
   const genre = ECRITURES[toolName];
   if (!genre) return null;
   const configuration = configurationOuRefus(environment);
@@ -1598,7 +1641,8 @@ export async function readBeforeApproval(
     if (!dejaLa && passee) return { refusal: passee };
     if (!dejaLa && lignes.length && !e.overlapAccepted)
       return { refusal: refusChevauchement(lignes, false) };
-    return null;
+    const agendaNames = nomsPourLaCarte(session, e);
+    return agendaNames.length ? { args, agendaNames } : null;
   } catch (error) {
     if (error instanceof EchecCalDav)
       return { refusal: echecDe(error, true).text };

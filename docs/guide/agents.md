@@ -1471,11 +1471,16 @@ heure écrite avec un autre décalage, par exemple l'heure d'hiver pour une date
 d'été, n'arrive pas à la carte : le collègue IA la réécrit d'abord. Si l'échéance
 est donnée dans un autre fuseau, la carte la montre convertie dans le vôtre.
 
-Si votre service utilise **Agenda** (CalDAV), la comparaison montre aussi l'agenda
-choisi et le lieu. Un rappel personnel indique **Invités : Aucun**. Une invitation
-peut partir chez les personnes indiquées dès que vous autorisez sa création. Si
-l'agenda choisi est en lecture seule, aucune carte n'apparaît : le collègue IA vous
-propose un fichier `.ics` à importer vous-même. Rien n'est inscrit tant que vous
+Si votre service utilise **Agenda** (CalDAV), la carte et la comparaison montrent aussi
+l'agenda choisi, par son nom, et le lieu. Les agendas dont les disponibilités ont aussi
+été consultées y sont nommés de même. Si deux de vos agendas portent le même nom, leur
+identifiant suit le nom. Un agenda sans nom, ou une carte d'avant cette version, ne
+montre que l'identifiant (#1904).
+
+Un rappel personnel indique **Invités : Aucun**. Une invitation peut partir
+chez les personnes indiquées dès que vous autorisez sa création. Si l'agenda choisi
+est en lecture seule, aucune carte n'apparaît : le collègue IA vous propose un
+fichier `.ics` à importer vous-même. Rien n'est inscrit tant que vous
 ne l'avez pas importé, et ce fichier n'est pas une action du bilan. Si le serveur
 d'agenda refuse l'écriture après votre accord, le collègue IA peut aussi vous
 proposer ce fichier : le bilan indique alors **autorisé · À vérifier dans l'agenda**,

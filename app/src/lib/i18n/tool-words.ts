@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 
+import { isAgendaEvent } from "@openbot/shared/agenda-event";
 import { GRIST_ADD } from "@openbot/shared/grist-update";
 import {
   appToolName as appNameIn,
@@ -14,6 +15,7 @@ import {
   ruleTitle as ruleTitleIn,
   type ToolName,
 } from "@openbot/shared/tool-name";
+import type { AgendaName } from "@/lib/approvals";
 import { SEND_MAIL } from "@/lib/plugins/recu-courriel";
 import { gristAddDetails } from "./grist-add";
 import { locale, t } from "./index";
@@ -101,6 +103,44 @@ export function approvalDetails(
     ];
   }
   return approvalDetailsIn(args, locale(), toolRef, destination, target);
+}
+
+/**
+ * #1904 : les arguments d'une écriture d'agenda à afficher, chaque identifiant d'agenda remplacé par
+ * le nom que le serveur a lu. Pour l'affichage seulement : l'écriture se fait sur l'identifiant. Deux
+ * agendas qui se lisent pareil gardent le leur à côté du nom ; sans nom connu (une carte d'avant), il
+ * reste seul.
+ */
+export function withAgendaNames(
+  args: unknown,
+  toolRef: string,
+  agendaNames?: readonly AgendaName[],
+): unknown {
+  if (
+    !isAgendaEvent(toolRef) ||
+    !agendaNames?.length ||
+    !args ||
+    typeof args !== "object" ||
+    Array.isArray(args)
+  )
+    return args;
+  const nommer = (valeur: unknown) => {
+    if (typeof valeur !== "string") return valeur;
+    const agenda = agendaNames.find(({ id }) => id === valeur.trim());
+    if (!agenda) return valeur;
+    const { id, name } = agenda;
+    return agenda.ambiguous
+      ? t(`${name} (identifiant : ${id})`, `${name} (ID: ${id})`)
+      : name;
+  };
+  return Object.fromEntries(
+    Object.entries(args).map(([cle, valeur]) => {
+      if (cle === "calendar") return [cle, nommer(valeur)];
+      if (cle === "checkCalendars" && Array.isArray(valeur))
+        return [cle, valeur.map(nommer)];
+      return [cle, valeur];
+    }),
+  );
 }
 
 // #1286. La carte et la comparaison avec la transcription utilisent la même

@@ -45,8 +45,9 @@ import {
 import { estEcritureGrist, historiqueGrist } from "../runtime/historique-grist";
 import { journaliserLeRefus, TraceRefuseeError } from "../trace-obligatoire";
 import { isMarkedUntrusted } from "../untrusted-content";
+import { destinatairesDe, estUneReponse } from "./destinataires-ecrits";
+import { avecEnvoiIdentique } from "./envoi-identique";
 import type { ResultatsDuFil } from "./etat-des-appels";
-import type { ParolesDepuis } from "./paroles-depuis";
 import { eventContent, eventResult, reviewedEvent } from "./event";
 import { additionResult, reviewedAddition } from "./grist-add";
 import {
@@ -66,9 +67,8 @@ import {
   reviewedMail,
   usesMailSender,
 } from "./mail";
-import { destinatairesDe, estUneReponse } from "./destinataires-ecrits";
-import { avecEnvoiIdentique } from "./envoi-identique";
 import { directLinksInText } from "./outside-content";
+import type { ParolesDepuis } from "./paroles-depuis";
 import {
   decideAction,
   effectiveHostCommandPolicy,
@@ -1892,6 +1892,15 @@ function publicApproval(
         : {}),
       ...(action.notionDestination
         ? { notionDestination: approvalPreview(action.notionDestination) }
+        : {}),
+      // #1904 : un nom ou un identifiant que l'aperçu masquerait n'y va pas ; l'identifiant reste.
+      ...(action.agendaNames
+        ? {
+            agendaNames: action.agendaNames.filter(
+              ({ id, name }) =>
+                approvalPreview(id) === id && approvalPreview(name) === name,
+            ),
+          }
         : {}),
       // The account the card names: "send email from dana@work.example on Gmail".
       ...(action.account ? { account: action.account } : {}),
