@@ -42,6 +42,11 @@ const ENVELOPPE = "server/tests/untrusted-content.test.ts";
 const GRIST = "server/tests/grist-connection.integration.test.ts";
 const NEEDS_DATABASE = new Set([ESSAI, GRIST]);
 
+/** #772 : le branchement, lu dans la source de `index.ts`. */
+const SERVICES_LUS = "server/tests/services-enabled-branchement.test.ts";
+const SERVEUR = "server/src/index.ts";
+const APPLICATION = "server/src/app.ts";
+
 const ESCALATION = "server/src/agents/escalation.ts";
 const REGLE = "server/src/agents/meme-personne.ts";
 const LECTEUR = "server/src/audit-partage-prive.ts";
@@ -222,6 +227,39 @@ const MUTANTS: Mutant[] = [
     file: MAGASIN,
     from: "!answer.gristOrganizations.every((id) => current?.includes(id))",
     to: "!answer.gristOrganizations.some((id) => current?.includes(id))",
+    suites: [ESSAI],
+  },
+  // #772 : le branchement de `servicesEnabled` et de `botsJoignables`.
+  {
+    name: "index.ts ne dit plus au bureau des relais que l'instance a des services",
+    group: "branchement",
+    file: SERVEUR,
+    from: "  servicesEnabled,\n  // The asking conversation, told it is now waiting on the Bot it asked.",
+    to: "  // The asking conversation, told it is now waiting on the Bot it asked.",
+    suites: [SERVICES_LUS],
+  },
+  {
+    name: "index.ts ne dit plus aux conversations de groupe que l'instance a des services",
+    group: "branchement",
+    file: SERVEUR,
+    from: "  servicesEnabled,\n  activity: activiteDuGroupe(",
+    to: "  activity: activiteDuGroupe(",
+    suites: [SERVICES_LUS],
+  },
+  {
+    name: "index.ts ne dit plus au lecteur du registre que l'instance a des services",
+    group: "branchement",
+    file: SERVEUR,
+    from: "createAuditReader(database, { servicesEnabled }),",
+    to: "createAuditReader(database),",
+    suites: [SERVICES_LUS],
+  },
+  {
+    name: "app.ts filtre les fonctions de données aussi sur une instance sans services",
+    group: "branchement",
+    file: APPLICATION,
+    from: "config.services?.length && agentProfileStore\n          ? botsJoignables(",
+    to: "agentProfileStore\n          ? botsJoignables(",
     suites: [ESSAI],
   },
 ];

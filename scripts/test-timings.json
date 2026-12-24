@@ -134,7 +134,7 @@
     "app/tests/anneau-focus.test.ts": 130,
     "app/tests/answer-width.test.tsx": 32,
     "app/tests/app-access-action.test.tsx": 3223,
-    "app/tests/app-access-card-connect-before-tools.test.tsx": 386,
+    "app/tests/app-access-card-connect-before-tools.integration.test.tsx": 386,
     "app/tests/app-access-card-one-press.test.tsx": 30,
     "app/tests/app-access-card.test.tsx": 228,
     "app/tests/app-access-mutations.test.ts": 3,

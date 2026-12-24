@@ -5888,24 +5888,29 @@ describe("#631 : le registre et l'administrateur, sur une instance à services",
       })),
     );
 
-    // Branchée comme dans `app.ts`, sur une configuration qui déclare les deux services.
-    const app = createApp(
-      config(),
-      auth(rhB, ["Lecteurs", "Ressources humaines"]),
-      { rolesForUser: async () => ["user"] },
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      profiles,
-      undefined,
-      undefined,
-      createAuditStore(database),
-      composants.createComponentStore(database),
-    );
-    const appeler = async (fonction: string, args: Record<string, unknown>) => {
+    // Branchée comme dans `app.ts`, sur une configuration qui déclare les deux services, ou aucun.
+    const brancher = (configuration: ReturnType<typeof config>) =>
+      createApp(
+        configuration,
+        auth(rhB, ["Lecteurs", "Ressources humaines"]),
+        { rolesForUser: async () => ["user"] },
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        profiles,
+        undefined,
+        undefined,
+        createAuditStore(database),
+        composants.createComponentStore(database),
+      );
+    const appeler = async (
+      fonction: string,
+      args: Record<string, unknown>,
+      app = brancher(config()),
+    ) => {
       const reponse = await app.request(
         `http://openbot.test/api/components/${COMPOSANT}/call`,
         {
@@ -5940,6 +5945,20 @@ describe("#631 : le registre et l'administrateur, sur une instance à services",
     expect(refuses.bots).not.toContain(publie);
     expect(refuses.texte).not.toContain(MOTIF_FINANCES);
     for (const bot of refuses.bots) expect(siens.has(bot ?? "")).toBe(true);
+
+    /*
+     * #772 : sans services, `app.ts` ne filtre rien. B lit encore les lignes du collègue IA d'une autre
+     * personne, comme avant #631.
+     */
+    const sansServices = await appeler(
+      "recentRefusals",
+      { limit: 50 },
+      brancher(
+        loadServerConfig(testEnvironment({ OPENBOT_SERVICES: "instance" })),
+      ),
+    );
+    expect(sansServices.bots).toContain(publie);
+    expect(sansServices.texte).toContain(MOTIF_FINANCES);
 
     // Une personne qui ne joint aucun collègue IA ne lit aucune ligne, pas celles de toute l'instance.
     const seul = composants.createComponentStore(database);
