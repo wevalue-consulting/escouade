@@ -360,13 +360,16 @@ describe("#457 : une reprise de validation coupée, hors d'une conversation dire
     expect(carriedOn.length).toBe(runs);
     expect(executed.length).toBe(done);
     // La ligne de Grace dans le groupe dit la coupure, au lieu d'attendre pour toujours. Tous les
-    // membres la lisent : elle ne parle pas de « your decision » (#512).
+    // membres la lisent : elle ne parle pas de « your decision » (#512). L'action est faite, son
+    // résultat est enregistré : la ligne le dit, au lieu de « peut-être » (#1873).
+    const dit =
+      "L'action validée a été faite : ne la redemandez pas. La réponse n'est pas arrivée, et la suite a pu être faite en partie.";
     expect(
       (await conversations.list(owner.id, channel.id)).messages.at(-1),
     ).toMatchObject({
       agentId: grace,
       status: "failed",
-      text: RESUME_CUT_OFF_GROUP_LINE,
+      text: dit,
     });
     expect(RESUME_CUT_OFF_GROUP_LINE).not.toContain("your");
     // La personne l'apprend une fois, dans le groupe et là où elle a pu décider.
@@ -381,7 +384,7 @@ describe("#457 : une reprise de validation coupée, hors d'une conversation dire
       .select({ lastMessage: channels.lastMessage })
       .from(channels)
       .where(eq(channels.id, channel.id));
-    expect(said?.lastMessage).toBe(RESUME_CUT_OFF_GROUP_LINE);
+    expect(said?.lastMessage).toBe(dit);
     expect((await approvalStore.get(owner.id, request.id)).status).toBe(
       "completed",
     );

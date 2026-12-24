@@ -2,7 +2,11 @@
 // Copyright (c) 2026 WeValue Consulting
 
 import { expect, test } from "bun:test";
-import { type GroupMessage, waitingForTurn } from "@/lib/groups";
+import {
+  type GroupMessage,
+  groupQueryOptions,
+  waitingForTurn,
+} from "@/lib/groups";
 
 /**
  * Escouade (#425) : quels messages d'un groupe attendent leur tour, lus sur la conversation telle que
@@ -88,3 +92,25 @@ test("an answer to a question waits under the id the server gives it, until its 
     ...waitingForTurn([...lines, bot("person-response:q-1:b", "b", "running")]),
   ]).toEqual([]);
 });
+
+/*
+ * Escouade (#1873) : une ligne en attente apprend du serveur que l'action est faite, sans qu'aucun
+ * tour ne tourne : la conversation est relue, au rythme de la boîte des validations.
+ */
+test.each([
+  ["waiting", 10_000],
+  ["running", 1_500],
+  ["completed", false],
+] as const)(
+  "a group with a %s line is read again every %s",
+  (status, every) => {
+    const { refetchInterval } = groupQueryOptions("group-1");
+    if (typeof refetchInterval !== "function") throw new Error("No interval.");
+    const data = {
+      bots: [],
+      people: [],
+      messages: [person("m-1"), bot("m-1:a", "a", status)],
+    };
+    expect(refetchInterval({ state: { data } } as never)).toBe(every);
+  },
+);

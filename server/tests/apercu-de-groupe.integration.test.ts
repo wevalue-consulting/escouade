@@ -521,11 +521,15 @@ describe("un aperçu déjà enregistré se relit par la même règle", () => {
           lastMessageAt: new Date(),
           lastMessageAgentId: bot,
           lastMessageSourceId: "approval:1",
+          summary: "Poste de Claire",
+          summaryAt: new Date(),
         })
         .where(eq(channels.id, id));
       await groupes.removeMember(id, bob.id, alice.id);
       expect(await groupes.members(id)).toEqual([alice.id]);
       expect((await ligne(id))?.apercu).toBe(APERCU_NON_PARTAGE);
+      // Le titre proposé non plus : à plusieurs, il n'était pas montré.
+      expect((await dansLaListe(alice, id))?.summary).toBeNull();
       expect(await luPar(alice, id)).not.toContain("Claire");
     },
   );

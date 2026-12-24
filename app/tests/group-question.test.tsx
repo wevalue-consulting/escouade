@@ -8,10 +8,16 @@ import {
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { BotsNavBadge } from "@/components/bot-profile/attention";
-import { GroupChat } from "@/components/channels/group-chat";
+import { GroupChat, waitingLines } from "@/components/channels/group-chat";
 import type { GroupMessage } from "@/lib/groups";
 import { locale, setLocale } from "@/lib/i18n";
 import { queryClient } from "@/query-client";
@@ -450,3 +456,49 @@ test("#739 : pendant une question, la puce d'un autre collègue IA envoie au gro
   );
   expect(groupSends).toHaveLength(1);
 });
+
+/*
+ * Escouade (#1873) : la personne a validé, et la réponse du collègue IA n'est pas encore arrivée. La
+ * ligne dit ce que dit le serveur, sans bouton ni lien, et la tête ne demande plus de validation.
+ */
+test.each([true, false])(
+  "a waiting line whose decision is taken has nothing left to approve (answering: %s)",
+  async (answering) => {
+    open = false;
+    const reason = "L'action validée a été faite. La réponse n'arrive pas.";
+    const waiting: GroupMessage = {
+      ...line(`m-1:${BUDGET}`, BUDGET, "", "waiting"),
+      reason,
+      ...(answering ? { answering } : {}),
+    };
+    messages = [line("m-1", null, "Écris à Bob."), waiting];
+    expect(waitingLines(messages)).toEqual(answering ? [] : [waiting.id]);
+    // Le lien « Ouvrir » d'une ligne qui attend demande un routeur.
+    const router = createRouter({
+      routeTree: createRootRoute({
+        component: () => <GroupChat channelId={CHANNEL} />,
+      }),
+      history: createMemoryHistory(),
+    });
+    const view = render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router as never} />
+      </QueryClientProvider>,
+    );
+    const said = await view.findByText(
+      (_text, element) =>
+        element?.tagName === "P" &&
+        element.textContent?.startsWith(reason) === true,
+    );
+    expect(said.getAttribute("role")).toBe(answering ? "status" : null);
+    expect(said.querySelector("a") === null).toBe(answering);
+    const head = said
+      .closest(`[data-speaker="${BUDGET}"]`)
+      ?.querySelector("[data-speaker-state]");
+    await waitFor(() =>
+      expect(head?.getAttribute("data-speaker-state")).toBe(
+        answering ? "thinking" : "waiting",
+      ),
+    );
+  },
+);
