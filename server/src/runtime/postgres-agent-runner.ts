@@ -596,6 +596,9 @@ export async function runtimeThreadId(
 /** Ce que le démarrage a lu en base : des lignes de `local_threads` et de `local_thread_runs`. */
 export type Hydration = { threads: number; runs: number };
 
+/** Escouade (#2151) : tout l'arrêt. Docker tue le serveur 10 secondes après l'avoir prévenu. */
+const ARRET_MS = 8_000;
+
 export type PostgresAgentRunnerOptions = {
   database: Database;
   /** Comment traiter un run sur un thread déjà en cours. Défaut du runtime : refuser. */
@@ -953,6 +956,8 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
     const debut = new Date();
     void this.#chain(threadId, async () => {
       if (this.#purged.has(threadId)) return;
+      // Escouade (#2151) : cette demande se range après les tours encore en retard.
+      await this.#retards.dAbord(threadId, thread);
       const garde = await this.#database
         .transaction((tx) =>
           garderLaDemande(tx, {
@@ -1251,11 +1256,17 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
 
   /**
    * Escouade (#2151) : l'arrêt du serveur. Les écritures en file, puis un dernier essai de celles que
-   * la base avait refusées, dans un temps borné.
+   * la base avait refusées. Borné en tout : un essai en route sur une base muette est dans la file.
    */
-  async viderAvantArret(): Promise<void> {
-    await this.flush();
-    await this.#retards.avantArret();
+  async viderAvantArret(ms: number = ARRET_MS): Promise<void> {
+    let minuteur: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      this.flush().then(() => this.#retards.avantArret()),
+      new Promise<void>((resolve) => {
+        minuteur = setTimeout(resolve, ms);
+      }),
+    ]);
+    clearTimeout(minuteur);
   }
 
   /** Détache ce runner de l'accroche du store. */
@@ -1387,7 +1398,9 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
            * prochaine lecture la relise pour lui et que l'autre ne la réclame plus.
            */
           if (ownedBy !== undefined) {
-            this.#retards.oublier(threadId);
+            // Au premier essai, la file le dit au journal ; ensuite, l'essai tait ses échecs.
+            if (dejaRatee) this.#onWriteError(error, threadId);
+            this.#retards.rattrape(threadId, thread);
             this.#evict(threadId, thread, ownedBy);
           } else {
             dejaRatee = true;

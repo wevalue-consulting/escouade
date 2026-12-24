@@ -698,3 +698,65 @@ for (const arret of [false, true])
       exchange("Avant", "Manqué", "Suivant"),
     );
   });
+
+test("Escouade (#2151) : deux mémoires en retard sur la même conversation : rien de perdu, et chacune refaite une fois par essai", async () => {
+  const { etat, base } = baseEnPanne();
+  let transactions = 0;
+  const comptee = new Proxy(base, {
+    get(cible, nom, recepteur) {
+      if (nom === "transaction") transactions += 1;
+      return Reflect.get(cible, nom, recepteur);
+    },
+  });
+  const target = await start({
+    database: comptee,
+    onWriteError: () => {},
+    onReadError: () => {},
+  });
+  const muets = (["warn", "info"] as const).map((nom) =>
+    spyOn(console, nom).mockImplementation(() => {}),
+  );
+  const threadId = `t-${randomUUID()}`;
+  await say(target, threadId, "Avant");
+  etat.panne = true;
+  await say(target, threadId, "Manqué");
+  ɵGLOBAL_STORE.clear({ ownerId: owner });
+  // Un tour du serveur ne s'arrête pas sur une relecture ratée.
+  await say(target, threadId, "Routine");
+  transactions = 0;
+  await target.retenterLesRetards();
+  expect(transactions).toBeLessThan(5);
+  etat.panne = false;
+  await say(target, threadId, "Suite");
+  for (const muet of muets) muet.mockRestore();
+  expect(target.enRetard(threadId)).toBe(false);
+  expect((await afterRestart(threadId)).messages).toEqual(
+    exchange("Avant", "Manqué", "Routine", "Suite").messages,
+  );
+});
+
+test("Escouade (#2151) : l'arrêt est borné, même pendant un essai que la base ne finit pas", async () => {
+  const { etat, base } = baseEnPanne();
+  let muette = false;
+  const target = await start({
+    database: new Proxy(base, {
+      get(cible, nom, recepteur) {
+        if (nom === "transaction" && muette) return () => new Promise(() => {});
+        return Reflect.get(cible, nom, recepteur);
+      },
+    }),
+    onWriteError: () => {},
+  });
+  const threadId = `t-${randomUUID()}`;
+  await say(target, threadId, "Avant");
+  const alerte = spyOn(console, "warn").mockImplementation(() => {});
+  etat.panne = true;
+  await say(target, threadId, "Manqué");
+  alerte.mockRestore();
+  muette = true;
+  void target.retenterLesRetards();
+  await Bun.sleep(5);
+  const debut = performance.now();
+  await target.viderAvantArret(200);
+  expect(performance.now() - debut).toBeLessThan(1_000);
+});

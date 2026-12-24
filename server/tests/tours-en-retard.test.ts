@@ -27,6 +27,7 @@ const sonner = async () => {
 /** Comme le runner : une écriture ratée se note elle-même, une réussie se dit rattrapée. */
 const ecriture = (fil: string, memoire: object, nom: string) => {
   const ecrire = async (): Promise<void> => {
+    await retards.dAbord(fil, memoire);
     if (panne) {
       retards.noter(fil, memoire, ecrire);
       throw new Error("disque plein");
@@ -83,6 +84,25 @@ test("une mémoire retirée puis relue : les deux tours, dans l'ordre", async ()
   panne = false;
   await retards.retenter();
   expect(ecrits).toEqual(["avant", "après"]);
+  expect(retards.enRetard("f1")).toBe(false);
+  expect(changements).toEqual(["f1", "f1"]);
+});
+
+test("à l'arrêt, un essai en route qui échoue est suivi d'un dernier", async () => {
+  const essais: PromiseWithResolvers<void>[] = [];
+  retards.noter("f1", {}, () => {
+    const essai = Promise.withResolvers<void>();
+    essais.push(essai);
+    return essai.promise;
+  });
+  void retards.retenter();
+  await souffler();
+  const arret = retards.avantArret();
+  essais[0]?.reject(new Error("disque plein"));
+  await souffler();
+  expect(essais).toHaveLength(2);
+  essais[1]?.resolve();
+  await arret;
   expect(retards.enRetard("f1")).toBe(false);
 });
 

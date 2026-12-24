@@ -9,8 +9,8 @@
  * redémarrage la perdait, même une fois la base remise en état. L'écriture est donc refaite à
  * intervalles, et une dernière fois à l'arrêt. Seule l'écriture est refaite : aucun tour n'est relancé.
  *
- * Une entrée par conversation, la dernière écriture ratée : elle porte aussi les tours manqués avant
- * elle (`#missed`, `postgres-agent-runner.ts`).
+ * La dernière écriture ratée d'une conversation porte aussi les tours manqués avant elle (`#missed`,
+ * `postgres-agent-runner.ts`).
  */
 
 import { classeDeLEchec } from "../db/query-failure";
@@ -57,7 +57,12 @@ const plusTard = (run: () => void, ms: number) => {
 };
 
 export class ToursEnRetard {
-  readonly #retards = new Map<string, EnRetard>();
+  /**
+   * Par conversation, la dernière écriture ratée de chaque mémoire, de la plus ancienne à la plus
+   * récente. Presque toujours une seule. Une conversation retirée de la mémoire y reste tenue jusqu'à
+   * son écriture, hors des bornes du store : la perdre serait pire.
+   */
+  readonly #retards = new Map<string, EnRetard[]>();
   readonly #options: ToursEnRetardOptions;
   #attente = ESSAI_MS;
   #arreter: (() => void) | undefined;
@@ -71,41 +76,37 @@ export class ToursEnRetard {
     return this.#retards.has(threadId);
   }
 
-  /** L'écriture a échoué. Elle remplace celle d'avant, qu'elle contient. */
+  /** L'écriture a échoué. Elle remplace celle d'avant de la même mémoire, qu'elle contient. */
   noter(threadId: string, memoire: object, ecrire: Ecriture) {
-    const avant = this.#retards.get(threadId);
-    this.#retards.set(threadId, {
-      memoire,
-      // Une autre mémoire ne contient pas l'écriture d'avant : les deux, dans l'ordre.
-      ecrire:
-        avant && avant.memoire !== memoire
-          ? async () => {
-              await avant.ecrire();
-              await ecrire();
-            }
-          : ecrire,
-    });
-    if (!avant) this.#options.surChangement?.(threadId);
+    const retards = this.#retards.get(threadId);
+    const deja = retards?.find((retard) => retard.memoire === memoire);
+    if (deja) deja.ecrire = ecrire;
+    else if (retards) retards.push({ memoire, ecrire });
+    else {
+      this.#retards.set(threadId, [{ memoire, ecrire }]);
+      this.#options.surChangement?.(threadId);
+    }
     this.#programmer();
   }
 
   /**
-   * Avant d'écrire un tour : celui d'une mémoire d'avant, retirée puis relue, passe d'abord. Raté, il
-   * reste en retard.
+   * Avant d'écrire un tour : ceux des mémoires d'avant, retirées puis relues, passent d'abord, dans
+   * l'ordre. Raté, chacun reste en retard.
    */
   async dAbord(threadId: string, memoire: object): Promise<void> {
-    const avant = this.#retards.get(threadId);
-    if (!avant || avant.memoire === memoire) return;
-    await avant.ecrire().then(
-      () => this.oublier(threadId),
-      () => undefined,
-    );
+    const retards = this.#retards.get(threadId) ?? [];
+    const place = retards.findIndex((retard) => retard.memoire === memoire);
+    for (const avant of place === -1 ? [...retards] : retards.slice(0, place))
+      await this.#refaire(threadId, avant);
   }
 
   /** Cette mémoire est écrite, ses tours manqués compris. */
   rattrape(threadId: string, memoire: object) {
-    if (this.#retards.get(threadId)?.memoire === memoire)
-      this.oublier(threadId);
+    const retards = this.#retards.get(threadId);
+    if (!retards) return;
+    const restent = retards.filter((retard) => retard.memoire !== memoire);
+    if (restent.length > 0) this.#retards.set(threadId, restent);
+    else this.oublier(threadId);
   }
 
   /** La conversation est supprimée, ou à quelqu'un d'autre : plus rien d'elle ne s'écrit. */
@@ -123,36 +124,38 @@ export class ToursEnRetard {
 
   async #passer(): Promise<void> {
     const avant = this.#retards.size;
+    // Relues à leur tour dans la file : un tour écrit entre-temps les a peut-être déjà rattrapées.
     for (const threadId of [...this.#retards.keys()])
-      await this.#options.enFile(threadId, async () => {
-        // Relue à son tour dans la file : un tour écrit entre-temps l'a peut-être déjà rattrapée.
-        const retard = this.#retards.get(threadId);
-        if (!retard) return;
-        // L'échec est déjà au journal, avec son erreur : ce passage n'en dit que le compte.
-        const ecrit = await retard.ecrire().then(
-          () => true,
-          () => false,
-        );
-        if (!ecrit) {
-          // `ecrire` a pu se noter elle-même, sans l'écriture d'avant qu'elle portait.
-          this.#retards.set(threadId, retard);
-        } else if (this.#retards.get(threadId) === retard)
-          this.oublier(threadId);
-      });
-    const restent = this.#retards.size;
+      await this.#options.enFile(threadId, () => this.dAbord(threadId, {}));
     if (avant > 0)
       console.info(
-        JSON.stringify({ type: "tours-en-retard", retentes: avant, restent }),
+        JSON.stringify({
+          type: "tours-en-retard",
+          retentes: avant,
+          restent: this.#retards.size,
+        }),
       );
   }
 
-  /** Le dernier essai, à l'arrêt : borné, pour que l'arrêt ne dépende pas d'une base muette. */
+  /** L'échec est déjà au journal, avec son erreur : le passage n'en dit que le compte. */
+  async #refaire(threadId: string, retard: EnRetard): Promise<void> {
+    if (!this.#retards.get(threadId)?.includes(retard)) return;
+    await retard.ecrire().then(
+      () => this.rattrape(threadId, retard.memoire),
+      () => undefined,
+    );
+  }
+
+  /**
+   * Le dernier essai, à l'arrêt, borné : une base muette ne le fait pas durer. Un passage déjà en route
+   * a pu échouer juste avant que la base revienne : le dernier vient après lui.
+   */
   async avantArret(ms: number = DERNIER_ESSAI_MS): Promise<void> {
     this.arreter();
     if (this.#retards.size === 0) return;
     let annuler = () => {};
     await Promise.race([
-      this.retenter(),
+      Promise.resolve(this.#passage).then(() => this.retenter()),
       new Promise<void>((resolve) => {
         annuler = (this.#options.dans ?? plusTard)(resolve, ms);
       }),
