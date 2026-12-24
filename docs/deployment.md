@@ -23,29 +23,35 @@ tard.
    le profil souverain et vos valeurs. Sans fournisseur d'identité, ne pas reporter la section
    « Identité : ProConnect ». Trois lignes changent pour l'image :
    - `DATABASE_URL` : l'adresse de votre base, vue du conteneur. `localhost` y désigne le conteneur
-     lui-même. Sans effet avec la base intégrée.
+     lui-même : cela vaut aussi pour `OPENAI_BASE_URL` avec un modèle local. `DATABASE_URL` est sans
+     effet avec la base intégrée.
    - `TRUSTED_ORIGINS` : l'adresse où les personnes ouvrent Escouade, `http://localhost:3001` pour un
      essai. L'image sert l'application et l'API sur ce seul port. `http://localhost:3010`, dans
      `.env.example`, est l'adresse de l'application lancée par `scripts/start.sh` : gardée ici, elle fait
      revenir une personne déconnectée, ou refusée à la connexion, sur une page qui n'existe pas.
    - Avec un fournisseur d'identité, `OPENBOT_SERVICES` et la décision sur l'ordinateur (voir
      [Configuration requise](#configuration-requise)).
-3. **Démarrer**, avec la base intégrée ou la vôtre :
+3. **Démarrer**, avec la base intégrée ou la vôtre. `127.0.0.1` réserve l'adresse à cette machine. Sans
+   fournisseur d'identité, le garder : avec `OPENBOT_SINGLE_USER=true`, toute personne qui atteint le port
+   est administratrice. Pour une mise à jour, arrêter l'ancien serveur avant de démarrer
+   le nouveau : une base n'accepte qu'un serveur (voir [Réplicas](#réplicas)).
 
 ```sh
 # Avec la base dans le conteneur. Les migrations s'appliquent au démarrage.
-docker run -p 3001:3001 --env-file .env \
+docker run -p 127.0.0.1:3001:3001 --env-file .env \
   -e EMBEDDED_POSTGRES=on -v escouade-data:/var/lib/postgresql escouade
 
 # Ou avec une base existante : les migrations d'abord, à chaque nouvelle version aussi.
 docker run --rm --env-file .env --entrypoint sh escouade \
   -c "cd /app/server && bun scripts/migrate.ts"
-docker run -p 3001:3001 --env-file .env escouade
+docker run -p 127.0.0.1:3001:3001 --env-file .env escouade
 ```
 
-4. **Ouvrir** `http://localhost:3001`, passer les trois écrans de bienvenue, choisir un collègue IA et lui
-   écrire. S'il ne répond pas, chercher `model-unavailable` dans le journal du conteneur : la ligne dit
-   quoi changer (#2091).
+4. **Ouvrir** `http://localhost:3001`, se connecter s'il y a un fournisseur d'identité, passer les écrans
+   de bienvenue, choisir un collègue IA et lui écrire. S'il ne répond pas, vérifier d'abord que
+   `OPENAI_API_KEY` est remplie : une clé absente n'écrit aucune ligne. Puis chercher dans le journal du
+   conteneur `model-unavailable` (modèle à changer), `model-credential-rejected` (clé refusée) ou
+   `model-check-unreadable` (liste des modèles illisible). Voir la [configuration](configuration.md).
 
 Sur une base existante sans les migrations, le serveur s'arrête en écrivant « Contrôle Grist impossible »,
 même sans Grist (#2090) : lancer les migrations, puis redémarrer.
