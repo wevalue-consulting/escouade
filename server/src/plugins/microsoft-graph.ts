@@ -43,6 +43,7 @@ import {
 } from "@openbot/shared/agenda-evenements";
 import { brouillonOutlookEnregistre } from "@openbot/shared/microsoft-brouillon";
 import { REPLI_AGENDA } from "@openbot/shared/microsoft-calendar";
+import { NO_MOVE_NO_CANCEL } from "@openbot/shared/agenda-event";
 import { eventReceipt, outlookEventUrl } from "@openbot/shared/microsoft-event";
 import { runTimeZone } from "@openbot/shared/person-time-zone";
 import { productName } from "@openbot/shared/product-name";
@@ -313,7 +314,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   },
   {
     name: "create_event",
-    description: `Create an event in the person's Outlook calendar. If attendees are given, Outlook sends them the invitation as soon as the event is created, so the person is always asked to approve this first and must read all of it on the approval card: at most 20 attendees, at most ${APPROVAL_PREVIEW_CHARS} characters of text, and nothing that looks like a password, a key or a token.`,
+    description: `Create an event in the person's Outlook calendar. ${NO_MOVE_NO_CANCEL} If attendees are given, Outlook sends them the invitation as soon as the event is created, so the person is always asked to approve this first and must read all of it on the approval card: at most 20 attendees, at most ${APPROVAL_PREVIEW_CHARS} characters of text, and nothing that looks like a password, a key or a token.`,
     inputSchema: {
       type: "object",
       properties: {

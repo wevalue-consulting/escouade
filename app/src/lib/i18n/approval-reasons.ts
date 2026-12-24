@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 
+import {
+  ANCIENNE_ENTREE_RESTE,
+  OLD_ENTRY_STAYS,
+} from "@openbot/shared/agenda-event";
 import type { ApprovalReasonId } from "@openbot/shared/approval-reasons";
 import {
   GRIST_ADD,
@@ -116,13 +120,18 @@ export function approvalReasonForPerson(
     // Le profil reçoit la raison déjà corrigée, sans les arguments de la carte.
     const reason = eventReason(policy.reason, action.args);
     if (reason?.startsWith(NO_INVITATION_REASON))
-      return reason.replace(
-        NO_INVITATION_REASON,
-        t(
+      return reason
+        .replace(
           NO_INVITATION_REASON,
-          "Creating an event always requires your approval. Outlook won't send any invitations.",
-        ),
-      );
+          t(
+            NO_INVITATION_REASON,
+            "Creating an event always requires your approval. Outlook won't send any invitations.",
+          ),
+        )
+        .replace(
+          ANCIENNE_ENTREE_RESTE,
+          t(ANCIENNE_ENTREE_RESTE, OLD_ENTRY_STAYS),
+        );
   }
   if (locale() !== "fr" || !estUneRaison(policy.reasonId)) return policy.reason;
   const texte = RAISONS_FR[policy.reasonId];

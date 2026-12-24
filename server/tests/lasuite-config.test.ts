@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { afterEach, describe, expect, test } from "bun:test";
+import { ANCIENNE_ENTREE_RESTE } from "@openbot/shared/agenda-event";
 import { PARENT_INVALIDE } from "@openbot/shared/lasuite-docs";
 import {
   ALWAYS_ASK_REASON,
@@ -432,7 +433,7 @@ describe("créer un document est soumis à la personne, à chaque fois", () => {
 
   test("l'invitation Microsoft 365 garde sa propre phrase", () => {
     expect(alwaysAsks({ toolRef: "microsoft-365/create_event" })?.reason).toBe(
-      ALWAYS_ASK_REASON,
+      `${ALWAYS_ASK_REASON} ${ANCIENNE_ENTREE_RESTE}`,
     );
   });
 });

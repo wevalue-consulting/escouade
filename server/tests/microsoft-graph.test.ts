@@ -8,8 +8,8 @@ import {
   FENETRE_A_L_ENVERS,
   FENETRE_ILLISIBLE,
   fenetreTropLongue,
-  OUTLOOK_DUREE_INVALIDE,
   lignePartieCreneaux,
+  OUTLOOK_DUREE_INVALIDE,
   OUTLOOK_DUREE_TROP_LONGUE,
   type PartieCreneaux,
   partieCreneauxDuResultat,
@@ -20,11 +20,11 @@ import {
   outlookJournee,
   outlookJournees,
   outlookPlage,
-  SEPARATEUR,
   partieAgendaDuResultat,
+  SEPARATEUR,
 } from "@openbot/shared/agenda-evenements";
+import { NO_MOVE_NO_CANCEL } from "@openbot/shared/agenda-event";
 import { eventOf } from "../src/approvals/event";
-import { markUntrusted } from "../src/untrusted-content";
 import { catalogueEntry } from "../src/plugins/catalogue";
 import {
   callTool,
@@ -33,6 +33,7 @@ import {
   graphIdSegment,
   listTools,
 } from "../src/plugins/microsoft-graph";
+import { markUntrusted } from "../src/untrusted-content";
 import {
   CONNEXION_COUPEE,
   CONNEXION_COUPEE_LUE,
@@ -729,6 +730,13 @@ describe("l'agenda", () => {
         ],
       },
     });
+  });
+
+  test("#2016 : la description de create_event dit au modèle qu'il ne peut ni déplacer ni retirer", async () => {
+    const tool = (await listTools({ url: fake.graphUrl })).find(
+      (t) => t.name === "create_event",
+    );
+    expect(tool?.description).toContain(NO_MOVE_NO_CANCEL);
   });
 
   test("#1752 : la description de list_events dit qu'une journée entière se donne par ses dates", async () => {

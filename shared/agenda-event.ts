@@ -13,6 +13,19 @@ import { eventTime } from "./microsoft-event";
 export const AGENDA_REMINDER = "agenda/create_reminder";
 export const AGENDA_INVITATION = "agenda/create_invitation";
 
+/**
+ * #2016 : aucun outil ne déplace ni ne retire une entrée. Repousser une échéance en crée donc une
+ * seconde. Sous la raison de la carte, dans l'agenda du service comme dans Outlook.
+ */
+export const ANCIENNE_ENTREE_RESTE =
+  "Si cette entrée en remplace une autre, l'ancienne reste dans votre agenda : retirez-la vous-même.";
+export const OLD_ENTRY_STAYS =
+  "If this entry replaces another one, the old one stays in your calendar. Remove it yourself.";
+
+/** La même limite, pour le modèle, dans la description de chaque outil qui crée une entrée. */
+export const NO_MOVE_NO_CANCEL =
+  "It only creates: no tool here can move, change or cancel an entry that already exists. When the person asks to move or change one, first tell them that the old entry will stay in their calendar and that they must remove it themselves, with its title, date and time; then propose the new one. When they ask to cancel one, say you cannot and name the entry for them to remove: never create an entry for that.";
+
 export function isAgendaEvent(toolRef: string | undefined): boolean {
   return toolRef === AGENDA_REMINDER || toolRef === AGENDA_INVITATION;
 }

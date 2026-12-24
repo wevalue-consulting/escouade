@@ -10,6 +10,7 @@ import {
   agendaLectureSeule,
   agendaLigneEntree,
   agendaReference,
+  NO_MOVE_NO_CANCEL,
 } from "@openbot/shared/agenda-event";
 import {
   avecPartieCreneaux,
@@ -262,7 +263,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   },
   {
     name: "create_reminder",
-    description: `Write an entry in one of the person's own calendars WITHOUT attendees: a personal reminder of a deadline, or a block of time. Nobody else is invited and no invitation is sent. The person approves each entry on a card first. ${ASK_FIRST} If the slot overlaps a busy time, the call is refused before the card: show the overlap to the person, and call again with overlapAccepted only if they accept it. Calling again with the same details never creates a second entry.`,
+    description: `Write an entry in one of the person's own calendars WITHOUT attendees: a personal reminder of a deadline, or a block of time. Nobody else is invited and no invitation is sent. The person approves each entry on a card first. ${NO_MOVE_NO_CANCEL} ${ASK_FIRST} If the slot overlaps a busy time, the call is refused before the card: show the overlap to the person, and call again with overlapAccepted only if they accept it. Calling again with the same details never creates a second entry.`,
     inputSchema: {
       type: "object",
       properties: { ...WRITE_FIELDS },
@@ -272,7 +273,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   },
   {
     name: "create_invitation",
-    description: `Create an event WITH attendees in one of the person's calendars, the person being the organiser. The calendar server may send the invitation to the attendees as soon as the event is created, so the person approves each one on a card first and must read all of it: at most ${MAX_ATTENDEES} attendees and ${APPROVAL_PREVIEW_CHARS} characters of notes. ${ASK_FIRST} Only invite the people the person asked to invite. If the slot overlaps a busy time, the call is refused before the card: show the overlap to the person, and call again with overlapAccepted only if they accept it. Calling again with the same details never sends a second invitation.`,
+    description: `Create an event WITH attendees in one of the person's calendars, the person being the organiser. The calendar server may send the invitation to the attendees as soon as the event is created, so the person approves each one on a card first and must read all of it: at most ${MAX_ATTENDEES} attendees and ${APPROVAL_PREVIEW_CHARS} characters of notes. ${NO_MOVE_NO_CANCEL} ${ASK_FIRST} Only invite the people the person asked to invite. If the slot overlaps a busy time, the call is refused before the card: show the overlap to the person, and call again with overlapAccepted only if they accept it. Calling again with the same details never sends a second invitation.`,
     inputSchema: {
       type: "object",
       properties: {

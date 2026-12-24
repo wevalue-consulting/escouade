@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { describe, expect, test } from "bun:test";
+import { ANCIENNE_ENTREE_RESTE } from "@openbot/shared/agenda-event";
 import { offersStandingRule } from "@openbot/shared/standing-rule";
 import {
   ALWAYS_ASK_REASON,
@@ -131,7 +132,7 @@ const expectAskedEveryTime = (
   expect(outcome.closed).toBe(true);
   expect(outcome.source).toBe("safety");
   expect(outcome.kind).toBe("sending");
-  expect(outcome.reason).toBe(ALWAYS_ASK_REASON);
+  expect(outcome.reason).toBe(`${ALWAYS_ASK_REASON} ${ANCIENNE_ENTREE_RESTE}`);
   // La carte n'offre ni « Toujours autoriser » ni « Pour cette conversation ».
   expect(offersStandingRule({ policy: outcome })).toBe(false);
 };

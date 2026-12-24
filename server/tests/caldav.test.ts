@@ -16,6 +16,8 @@ import {
   agendaLectureSeule,
   agendaLigneEntree,
   agendaReference,
+  ANCIENNE_ENTREE_RESTE,
+  NO_MOVE_NO_CANCEL,
 } from "@openbot/shared/agenda-event";
 import {
   accesAgendaLuSurEntree,
@@ -190,6 +192,14 @@ describe("la configuration et l'accès", () => {
     ).toMatchObject({ ok: true, configuration: { fuseau: "America/Cayenne" } });
   });
 
+  test("#2016 : les deux outils qui créent disent au modèle qu'il ne peut ni déplacer ni retirer", async () => {
+    const outils = await listTools();
+    for (const nom of ["create_reminder", "create_invitation"])
+      expect(outils.find(({ name }) => name === nom)?.description).toContain(
+        NO_MOVE_NO_CANCEL,
+      );
+  });
+
   test("l'entrée du catalogue : fermée sans configuration, deux écritures toujours soumises", () => {
     const entree = catalogueEntry("agenda");
     expect(entree?.auth.kind).toBe("person-vault");
@@ -200,6 +210,9 @@ describe("la configuration et l'accès", () => {
     expect(entree?.alwaysAskReasons?.create_invitation).toContain(
       "peut envoyer l'invitation",
     );
+    // #2016 : repousser une échéance en crée une seconde, la carte le dit avant l'accord.
+    for (const raison of Object.values(entree?.alwaysAskReasons ?? {}))
+      expect(raison).toEndWith(ANCIENNE_ENTREE_RESTE);
     expect(entree?.askerAccountOnly).toBe(true);
     expect(entree?.sessionOnly).toBe(true);
     if (!entree) throw new Error("pas d'entrée agenda");

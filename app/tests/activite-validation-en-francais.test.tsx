@@ -3,6 +3,11 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import {
+  ANCIENNE_ENTREE_RESTE,
+  OLD_ENTRY_STAYS,
+} from "@openbot/shared/agenda-event";
+import {
+  INVITATION_REASON,
   MICROSOFT_EVENT,
   NO_INVITATION_REASON,
 } from "@openbot/shared/microsoft-event";
@@ -22,6 +27,7 @@ import {
 } from "@/lib/bot-lifecycle/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { setLocale } from "@/lib/i18n";
+import { approvalReasonForPerson } from "@/lib/i18n/approval-reasons";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -162,6 +168,26 @@ test("en anglais, le profil conserve l'avertissement du bloc sans invités", asy
     setLocale("fr");
   }
 });
+
+test.each([
+  ["fr", ANCIENNE_ENTREE_RESTE],
+  ["en", OLD_ENTRY_STAYS],
+] as const)(
+  "#2016 en %s, la raison d'un événement rappelle que l'ancienne entrée reste",
+  (langue, phrase) => {
+    setLocale(langue);
+    try {
+      expect(
+        approvalReasonForPerson(
+          { reason: `${INVITATION_REASON} ${ANCIENNE_ENTREE_RESTE}` },
+          { toolRef: MICROSOFT_EVENT, args: { subject: "Point" } },
+        ),
+      ).toEndWith(phrase);
+    } finally {
+      setLocale("fr");
+    }
+  },
+);
 
 test("d'un serveur plus ancien, sans ce qu'il joint, la ligne garde ce qu'elle disait", async () => {
   const { approval: _, ...older } = pending();
