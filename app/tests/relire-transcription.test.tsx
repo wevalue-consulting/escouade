@@ -1390,9 +1390,12 @@ test("#2155, une citation seule n'ouvre rien si le fil porte d'autres transcript
       vue.getAllByRole("button", { name: /^Relire la transcription/ }),
     ).toHaveLength(3),
   );
-  expect(
-    vue.getAllByRole("button", { name: /^Rechercher dans / }),
-  ).toHaveLength(1);
+  // Les pièces sont signalées au fil juste après leur tuile.
+  await waitFor(() =>
+    expect(
+      vue.getAllByRole("button", { name: /^Rechercher dans / }),
+    ).toHaveLength(1),
+  );
   client.clear();
 });
 
