@@ -171,7 +171,7 @@ describe.skipIf(!asked)("Web Bot Auth from a Bot's browser", () => {
     });
     const { createProfiles } = await import("../src/profiles");
     const root = await mkdtemp(join(tmpdir(), "openbot-web-bot-auth-"));
-    const profiles = createProfiles(root);
+    const profiles = createProfiles(root, () => undefined);
     const bot = "web-bot-auth-test";
     // The site and the cross-origin server are allowed; the third server is not.
     setEgressPolicy(bot, {
@@ -254,7 +254,8 @@ describe.skipIf(!asked)("Web Bot Auth from a Bot's browser", () => {
       expect(after?.verified).toBeNull();
     } finally {
       await setWebBotAuth(null);
-      await profiles.stop(bot).catch(() => undefined);
+      // Escouade (#1795) : un échec se dit. Avalé, il laissait ce navigateur ouvert pour toute la suite.
+      await profiles.stop(bot);
       await stopEgressFilter();
       setEgressResolver(null);
       site.stop(true);

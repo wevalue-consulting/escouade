@@ -44,7 +44,7 @@ describe.skipIf(!asked || !lan)("WebRTC from a Bot's browser", () => {
     await startEgressFilter({ env: {} });
     const { createProfiles } = await import("../src/profiles");
     const root = await mkdtemp(join(tmpdir(), "openbot-webrtc-"));
-    const profiles = createProfiles(root);
+    const profiles = createProfiles(root, () => undefined);
     const bot = "webrtc-test";
     try {
       const page = await profiles.page(bot);
@@ -63,7 +63,8 @@ describe.skipIf(!asked || !lan)("WebRTC from a Bot's browser", () => {
       );
       expect(packets).toBe(0);
     } finally {
-      await profiles.stop(bot).catch(() => undefined);
+      // Escouade (#1795) : un échec se dit. Avalé, il laissait ce navigateur ouvert pour toute la suite.
+      await profiles.stop(bot);
       await stopEgressFilter();
       site.stop(true);
       udp.close();

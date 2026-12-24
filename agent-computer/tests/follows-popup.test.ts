@@ -50,7 +50,7 @@ describe.skipIf(!asked)("the page a Bot is on", () => {
     async () => {
       const { createProfiles } = await import("../src/profiles");
       const root = await mkdtemp(join(tmpdir(), "openbot-profiles-"));
-      const profiles = createProfiles(root);
+      const profiles = createProfiles(root, () => undefined);
       const bot = "popup-test";
       const url = async () => (await profiles.page(bot)).url();
 
@@ -75,7 +75,8 @@ describe.skipIf(!asked)("the page a Bot is on", () => {
         // still be there.
         expect(opener.isClosed()).toBeFalse();
       } finally {
-        await profiles.stop(bot).catch(() => undefined);
+        // Escouade (#1795) : un échec se dit. Avalé, il laissait ce navigateur ouvert pour toute la suite.
+        await profiles.stop(bot);
         await rm(root, { recursive: true, force: true }).catch(() => undefined);
       }
     },
