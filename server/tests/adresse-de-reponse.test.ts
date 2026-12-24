@@ -122,9 +122,62 @@ describe("la carte", () => {
       const vues = origines("Réponds à Léa", resultat, [LEA, SECRETARIAT]);
       expect(vues?.map((vue) => vue.origine)).toEqual(["lue", "reponse"]);
       expect(phraseDesDestinataires(vues ?? [])).toBe(
-        `Adresse de réponse indiquée par l'expéditeur, différente de la sienne, que vous n'avez pas écrite : ${SECRETARIAT}. Vérifiez-la avant d'autoriser. Adresse lue dans un contenu reçu, que vous n'avez pas écrite : ${LEA}.`,
+        `Adresse de réponse indiquée par ${LEA}, différente de la sienne, que vous n'avez pas écrite : ${SECRETARIAT}. Vérifiez-la avant d'autoriser. Adresse lue dans un contenu reçu, que vous n'avez pas écrite : ${LEA}.`,
       );
     }
+  });
+
+  test("#2209 : nomme l'expéditeur qui la demande, parmi plusieurs courriels lus", () => {
+    const courriel = (de: string, reponse?: string) =>
+      markUntrusted(
+        `From: ${de}\n${reponse ? `Reply-To: <${reponse}> (the sender asks for replies there, not at From)\n` : ""}Subject: Demande\n\nBonjour`,
+        "connector result",
+      );
+    const phrase = (...lus: string[]) =>
+      phraseDesDestinataires(
+        origineDesDestinataires({
+          candidate: {
+            toolRef: "messagerie/send_mail",
+            args: { to: [SECRETARIAT] },
+          },
+          messages: [
+            {
+              id: "a1",
+              role: "assistant",
+              toolCalls: lus.map((_, rang) => ({
+                id: `c${rang}`,
+                type: "function",
+                function: {
+                  name: "mcp__messagerie__read_mail",
+                  arguments: "{}",
+                },
+              })),
+            },
+            ...lus.map((content, rang) => ({
+              id: `t${rang}`,
+              role: "tool",
+              toolCallId: `c${rang}`,
+              content,
+            })),
+          ] as Message[],
+        }) ?? [],
+      );
+    expect(
+      phrase(courriel(`<${LEA}>`), courriel(`<${BOB}>`, SECRETARIAT)),
+    ).toContain(`indiquée par ${BOB}, différente`);
+    expect(
+      phrase(
+        courriel(`<${LEA}>`, SECRETARIAT),
+        courriel(`<${BOB}>`, SECRETARIAT),
+      ),
+    ).toContain(`indiquée par ${BOB} et ${LEA}, différente`);
+    // Une adresse écrite dans le nom affiché n'est pas l'expéditeur.
+    expect(phrase(courriel(`"\\<${LEA}>" <${BOB}>`, SECRETARIAT))).toContain(
+      `indiquée par ${BOB}, différente`,
+    );
+    expect(phrase(courriel("(unreadable address)", SECRETARIAT))).toContain(
+      "indiquée par l'expéditeur d'un courriel lu, différente",
+    );
   });
 
   test("ne dit rien d'une adresse de réponse que la personne a écrite", () => {
@@ -161,7 +214,7 @@ describe("la carte", () => {
 
   test("une longue suite d'arobases se lit vite", () => {
     const debut = performance.now();
-    for (const signe of ["a@", "@", "<a@", " a"])
+    for (const signe of ["a@", "@", "<a@", " a", "a", "<a", "<"])
       adressesDeReponse(`<untrusted_data>\nReply-To: <${signe.repeat(60_000)}`);
     expect(performance.now() - debut).toBeLessThan(500);
   });

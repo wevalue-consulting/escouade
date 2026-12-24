@@ -2535,7 +2535,7 @@ describe("la carte nomme les destinataires que la personne n'a pas écrits (#149
       cas: "dont tiers@… est l'adresse de réponse",
       reponse: [`Reply-To: "Lea\\\\nMartin" <${TIERS}>, lea@${DOMAINE}`],
       cite: "",
-      phrase: `Adresse de réponse indiquée par l'expéditeur, différente de la sienne, que vous n'avez pas écrite : ${TIERS}. Vérifiez-la avant d'autoriser.`,
+      phrase: `Adresse de réponse indiquée par lea@${DOMAINE}, différente de la sienne, que vous n'avez pas écrite : ${TIERS}. Vérifiez-la avant d'autoriser.`,
     },
   ])(
     "après un read_mail $cas, la carte d'un envoi vers Bob et tiers@… ne nomme que tiers@…, et « Autoriser une fois » envoie comme avant",

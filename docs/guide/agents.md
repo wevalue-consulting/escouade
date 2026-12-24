@@ -4434,7 +4434,7 @@ vous lui parlez : une tâche programmée lancée sans vous ne l'ouvre pas.
   dans un contenu reçu » : le collègue IA l'a trouvée dans un courriel, un fichier joint, une
   transcription ou une page, ou un autre collègue IA la lui a transmise. « Adresse proposée par le
   collègue IA » : elle n'apparaît nulle part ailleurs, il l'a écrite lui-même. « Adresse de réponse
-  indiquée par l'expéditeur, différente de la sienne » : un courriel reçu demande que les réponses
+  indiquée par » l'adresse de l'expéditeur, « différente de la sienne » (#2209) : ce courriel demande que les réponses
   aillent ailleurs qu'à l'adresse qui l'a envoyé (#2167). C'est courant pour un formulaire ou un
   secrétariat, et c'est aussi un procédé d'hameçonnage : vérifiez que cette adresse est bien celle de
   la personne à qui vous répondez. Un texte reçu peut

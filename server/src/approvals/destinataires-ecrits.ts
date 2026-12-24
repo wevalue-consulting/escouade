@@ -240,6 +240,13 @@ function adressesDe(texte: string, dans: Set<string>) {
   }
 }
 
+type Destinataire = {
+  adresse: string;
+  origine: OrigineDestinataire;
+  /** #2209 : pour une adresse de réponse, l'adresse des expéditeurs qui la demandent. */
+  expediteurs?: string[];
+};
+
 /**
  * Chaque destinataire d'un courriel et d'où vient son adresse, dans l'ordre de la carte. `undefined`
  * quand l'outil n'écrit pas de courriel, pour une réponse Outlook, ou sans conversation connue.
@@ -249,7 +256,7 @@ export function origineDesDestinataires(input: {
   messages?: readonly Message[] | undefined;
   /** Qui a lancé le run : sous un transfert (`handoff`), aucun message `user` n'est de la personne. */
   initiator?: AuditInitiator | undefined;
-}): { adresse: string; origine: OrigineDestinataire }[] | undefined {
+}): Destinataire[] | undefined {
   const { candidate, messages } = input;
   const transfert = input.initiator?.kind === "handoff";
   if (!ecritUnCourriel(candidate.toolRef) || estUneReponse(candidate.args))
@@ -257,7 +264,8 @@ export function origineDesDestinataires(input: {
   if (!messages) return undefined;
   const ecrites = new Set<string>();
   const lues = new Set<string>();
-  const reponses = new Set<string>();
+  /** Chaque adresse de réponse, et les expéditeurs qui la demandent (#2209). */
+  const reponses = new Map<string, Set<string>>();
   /** L'outil de chaque appel : une page ou un fichier peut imiter l'en-tête d'un courriel. */
   const outils = new Map<string, string>();
   for (const message of messages) {
@@ -268,9 +276,12 @@ export function origineDesDestinataires(input: {
       const nom = outils.get(message.toolCallId);
       for (const texte of textesDe(message)) {
         adressesDe(texte, lues);
-        if (!nom || LIT_UN_COURRIEL.test(nom))
-          for (const adresse of adressesDeReponse(texte))
-            reponses.add(key(adresse));
+        if (!nom || !LIT_UN_COURRIEL.test(nom)) continue;
+        for (const { adresse, expediteur } of adressesDeReponse(texte)) {
+          const demandee = reponses.get(key(adresse)) ?? new Set<string>();
+          if (expediteur) demandee.add(expediteur);
+          reponses.set(key(adresse), demandee);
+        }
       }
       continue;
     }
@@ -291,7 +302,12 @@ export function origineDesDestinataires(input: {
         : lues.has(cle)
           ? "lue"
           : "proposee";
-    return { adresse, origine };
+    const demandee = origine === "reponse" ? reponses.get(cle) : undefined;
+    return {
+      adresse,
+      origine,
+      ...(demandee?.size ? { expediteurs: [...demandee].sort() } : {}),
+    };
   });
 }
 
@@ -300,7 +316,7 @@ export function origineDesDestinataires(input: {
  * proposées. `undefined` quand la personne les a toutes écrites.
  */
 export function phraseDesDestinataires(
-  origines: readonly { adresse: string; origine: OrigineDestinataire }[],
+  origines: readonly Destinataire[],
 ): string | undefined {
   const de = (origine: OrigineDestinataire) =>
     origines
@@ -309,15 +325,12 @@ export function phraseDesDestinataires(
   const lues = de("lue");
   const proposees = de("proposee");
   const phrases: string[] = [];
-  const reponses = de("reponse");
-  if (reponses.length === 1)
-    phrases.push(
-      `Adresse de réponse indiquée par l'expéditeur, différente de la sienne, que vous n'avez pas écrite : ${reponses[0]}. Vérifiez-la avant d'autoriser.`,
-    );
-  if (reponses.length > 1)
-    phrases.push(
-      `Adresses de réponse indiquées par l'expéditeur, différentes de la sienne, que vous n'avez pas écrites : ${reponses.join(", ")}. Vérifiez-les avant d'autoriser.`,
-    );
+  // Une phrase par adresse : chacune nomme qui la demande, parmi tous les courriels lus.
+  for (const { adresse, origine, expediteurs } of origines)
+    if (origine === "reponse")
+      phrases.push(
+        `Adresse de réponse indiquée par ${expediteurs?.join(" et ") ?? "l'expéditeur d'un courriel lu"}, différente de la sienne, que vous n'avez pas écrite : ${adresse}. Vérifiez-la avant d'autoriser.`,
+      );
   if (lues.length === 1)
     phrases.push(
       `Adresse lue dans un contenu reçu, que vous n'avez pas écrite : ${lues[0]}.`,

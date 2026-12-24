@@ -24,6 +24,7 @@ const cle = (brute: string) => {
 };
 
 const LIGNE = "Reply-To: ";
+const SUITE = " (the sender asks for replies there, not at From)";
 
 /**
  * La ligne `Reply-To` d'un courriel lu, ou aucune : les adresses de réponse qui ne sont pas celle de
@@ -45,11 +46,7 @@ export function ligneDeReponse(
     const lue = adresseLue(adresse);
     autres.push(lue ? `<${lue}>` : ADRESSE_ILLISIBLE);
   }
-  return autres.length > 0
-    ? [
-        `${LIGNE}${autres.join(", ")} (the sender asks for replies there, not at From)`,
-      ]
-    : [];
+  return autres.length > 0 ? [`${LIGNE}${autres.join(", ")}${SUITE}`] : [];
 }
 
 /** Le résultat est le texte lui-même, ou ce texte en chaîne JSON, selon le collègue IA. */
@@ -63,19 +60,33 @@ function texteDuResultat(resultat: string): string {
   }
 }
 
+/** Une adresse entre `<…>` qu'Escouade a écrite : celle d'un nom ou d'un sujet a sa barre d'échappement. */
+const ECRITE = /(?<!\\)<([^<>\s@]{1,64}@[^<>\s@]{1,253})>/g;
+const adressesEcrites = (ligne: string) =>
+  [...ligne.matchAll(ECRITE)].flatMap(([, adresse]) =>
+    adresse ? [adresse] : [],
+  );
+
 /**
- * Les adresses de réponse d'un résultat de `read_mail`. Seulement dans son en-tête : de la première
- * enveloppe à la première ligne vide. Tout ce qui suit est le texte du courriel, qui peut tout imiter,
- * enveloppe comprise. Un résumé de plusieurs courriels n'est donc pas lu : une adresse qui n'y vient
- * que de là reste « lue dans un contenu reçu ».
+ * Les adresses de réponse d'un résultat de `read_mail`, et l'expéditeur qui les demande (#2209), quand
+ * son adresse se lit. Seulement dans l'en-tête : de la première enveloppe à la première ligne vide. Tout
+ * ce qui suit est le texte du courriel, qui peut tout imiter, enveloppe comprise. Un résumé de plusieurs
+ * courriels n'est donc pas lu : une adresse qui n'y vient que de là reste « lue dans un contenu reçu ».
  */
-export function adressesDeReponse(resultat: string): string[] {
+export function adressesDeReponse(
+  resultat: string,
+): { adresse: string; expediteur?: string }[] {
   const texte = texteDuResultat(resultat);
   const debut = texte.indexOf(`<${UNTRUSTED_TAG}`);
   if (debut === -1) return [];
   const entete = texte.slice(debut).split(/\r?\n[ \t]*\r?\n/, 1)[0] ?? "";
-  return entete
-    .split(/\r?\n/)
-    .filter((ligne) => ligne.startsWith(LIGNE))
-    .flatMap((ligne) => ligne.match(/[^<>\s@]+@[^<>\s@]+(?=>)/g) ?? []);
+  const lignes = entete.split(/\r?\n/);
+  // Le nom de l'expéditeur vient avant son adresse, et peut en contenir une autre : la dernière compte.
+  const expediteur = adressesEcrites(
+    lignes.findLast((ligne) => /^from: /i.test(ligne)) ?? "",
+  ).at(-1);
+  return lignes
+    .filter((ligne) => ligne.startsWith(LIGNE) && ligne.endsWith(SUITE))
+    .flatMap(adressesEcrites)
+    .map((adresse) => ({ adresse, ...(expediteur ? { expediteur } : {}) }));
 }
