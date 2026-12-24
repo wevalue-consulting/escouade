@@ -98,6 +98,13 @@ import type { VisibleChatItem } from "./chat-messages";
 import { codingOutcome, lookStep } from "./coding-tool-cards";
 import { ResearchResults } from "./research-results";
 import {
+  ResultatAgenda,
+  refusAgendaEnTexteBrut,
+  sansLignePourEcran,
+  type VueAgenda,
+  vueAgendaDuResultat,
+} from "./resultat-etape";
+import {
   CONSULTED_FACE,
   ConnexionsDesConsultations,
   etatDeLaConsultation,
@@ -374,6 +381,13 @@ export type StepDetails = {
    * session id) and its output was the provider's JSON.
    */
   sources?: ResearchSource[];
+  /**
+   * Escouade (#1905) : une lecture d'agenda ou une recherche de créneaux, dite dans la langue de la
+   * personne. L'étape s'ouvre sur elle seule : ses arguments étaient écrits par le modèle.
+   */
+  agenda?: VueAgenda;
+  /** Escouade (#1905) : `output` est du texte, jamais du Markdown (un refus d'une lecture d'agenda). */
+  texteBrut?: true;
   /** A subtask's own facts, which its row reads to find and draw the steps it took. */
   subtask?: {
     toolCallId: string;
@@ -556,6 +570,9 @@ function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
     (unoffered || invalid !== undefined || toolResultFailed(step.result));
   // Escouade (#454) : « non exécutée » ou « peut-être faite », dite dans la langue de la personne.
   const unfinished = refused || failed ? undefined : unfinishedOf(answer);
+  // #1905 : le résultat se lit comme celui d'une étape seule (`ServerToolLine`).
+  const agenda = vueAgendaDuResultat(name, answer, { refused, failed });
+  const shown = folderStepBody(name, body);
   const outcome = {
     id: step.id,
     pending: step.result === undefined,
@@ -572,13 +589,17 @@ function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
         : // #696 : une étape faite par la personne, dite dans sa langue (`doneByYou`).
           doneByYou(answer)
           ? { output: outcomeForPerson(answer) }
-          : body && !own && folderStepBody(name, body)
+          : body && !own && shown
             ? {
                 output: unoffered
                   ? UNOFFERED_TOOL_SENTENCE
-                  : (folderStepBody(name, body) ?? ""),
+                  : sansLignePourEcran(name, shown),
               }
             : {}),
+    ...(agenda ? { agenda } : {}),
+    ...(refusAgendaEnTexteBrut(name, answer)
+      ? { texteBrut: true as const }
+      : {}),
   };
   // A folder step names its file and folder ("todo.txt in share"), never a grant id.
   const folderSubject = folderStepSubject(name, args, folders);
@@ -1162,7 +1183,8 @@ export function StepRow({
               sources={step.sources}
             />
           ) : null}
-          {step.inputs.length && !step.sources ? (
+          {step.agenda ? <ResultatAgenda vue={step.agenda} /> : null}
+          {step.inputs.length && !step.sources && !step.agenda ? (
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-muted-foreground">
               {step.inputs.map(([key, value]) => (
                 <div className="contents" key={key}>
@@ -1174,9 +1196,13 @@ export function StepRow({
               ))}
             </dl>
           ) : null}
-          {step.output && !step.sources ? (
+          {step.output && !step.sources && !step.agenda ? (
             step.technical ? (
               <InvalidCallBody detail={step.technical} sentence={step.output} />
+            ) : step.texteBrut ? (
+              <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+                {step.output}
+              </p>
             ) : (
               <StepOutput output={step.output} verbatim={step.verbatim} />
             )

@@ -1528,6 +1528,9 @@ et écriture, lecture seule, ou disponibilités seules. Une demande mal formée 
 exemple un agenda que vous n'avez pas, se lit aussi en français (#1614). Le collègue IA lit
 l'objet, le lieu et les notes d'un événement tels que leur auteur les a écrits, crochets et barres
 obliques compris : il ne recopie plus de barres obliques en double dans sa réponse (#1632).
+Quand le collègue IA enchaîne plusieurs étapes, le fil les replie sur une seule ligne. Dépliez-la,
+puis l'étape : elle se lit alors comme une étape seule, pour les événements, les agendas et les
+créneaux libres (#1905).
 Dans l'agenda du service, une série finie par une date garde sa dernière occurrence, une date
 retirée de la série n'est plus lue, et une occurrence déplacée se lit à sa nouvelle heure, même
 quand l'événement ne décrit pas son fuseau horaire et que ces dates sont écrites en heure
@@ -3744,7 +3747,8 @@ Ce qu'il faut savoir :
   jeux de données**, **Lire la fiche d'un jeu de données**, **Décrire un tableau**, **Lire un
   tableau**, **Compter dans un tableau**, **Lire un fichier du jeu**, **Rechercher des producteurs**,
   **Rechercher des API publiques**, **Lire la documentation d'une API** et **Appeler une API
-  publique**. C'est le nom que l'administration lui donne, comme pour
+  publique**. Dépliez un appel pour lire ce qu'il a rendu, sans la ligne de code écrite pour l'écran
+  (#1905). C'est le nom que l'administration lui donne, comme pour
   toute application du catalogue (**Fichiers**, **Collections Albert**…), dans la conversation, le
   registre et les cartes de validation (#1390). En français, la conversation et les cartes de
   validation nomment l'application du produit comme la navigation, **Tâches programmées** ; le
