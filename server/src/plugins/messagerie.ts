@@ -10,6 +10,7 @@ import {
   courrielDeplace,
   NOM_NETTOYE,
 } from "@openbot/shared/messagerie-ecriture";
+import { enteteDeRecherche } from "@openbot/shared/messagerie-recherche";
 import { productName } from "@openbot/shared/product-name";
 import {
   ImapFlow,
@@ -49,7 +50,6 @@ import {
   surUneLigne,
 } from "../documents/pdf-text";
 import { messagerieAnnulee } from "./arret-des-appels";
-import { retirerLeCache } from "./messagerie-html-cache";
 import { messagerieFor, messagerieSetupCause } from "./catalogue";
 import { asResult, isTextual } from "./google-drive-rest";
 import {
@@ -69,6 +69,7 @@ import {
   messagerieFermeePourLeModele,
   type ServeurMessagerie,
 } from "./messagerie-config";
+import { retirerLeCache } from "./messagerie-html-cache";
 import {
   creerBorneDeConnexions,
   creerFileDeLectures,
@@ -1305,11 +1306,10 @@ async function searchMail(
     folder: dossier,
     uids: capped(lignes.map(({ uid }) => String(uid))),
   };
-  const entete = partiel
-    ? `Partial search in ${dossier}. Some messages were not checked or shown. Narrow the date range or other filters.`
-    : lignes.length
-      ? `Messages in ${dossier} matching the search, newest first:`
-      : `No message in ${dossier} matches the search.`;
+  const entete = enteteDeRecherche(
+    partiel ? "partielle" : lignes.length ? "trouves" : "aucun",
+    dossier,
+  );
   const resultat = asResult(
     [entete, ...lignes.map(({ ligne }) => ligne)].join("\n"),
   );

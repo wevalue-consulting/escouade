@@ -10,6 +10,7 @@ import {
 } from "@openbot/shared/provider-refusal";
 import type { MemorySource } from "@/lib/memory";
 import { locale } from "./index";
+import { ECHEC_DE_TACHE, modeleDuServeur } from "./server-templates";
 
 /**
  * Escouade : ce que le serveur écrit en anglais et qu'une personne lit tel quel, redit dans la
@@ -140,7 +141,12 @@ const SERVER_WORDS_FR = new Map<string, string>([
 /** Une phrase du serveur dans la langue de l'interface : traduite si elle est connue. */
 export function serverWords(text: string): string {
   if (locale() !== "fr") return text;
-  return SERVER_WORDS_FR.get(text.trim()) ?? text;
+  const lu = text.trim();
+  if (lu.startsWith(ECHEC_DE_TACHE)) {
+    const raison = lu.slice(ECHEC_DE_TACHE.length);
+    return `Cette tâche programmée a échoué : ${providerRefusalForPerson(raison) ?? serverWords(raison)}`;
+  }
+  return SERVER_WORDS_FR.get(lu) ?? modeleDuServeur(lu) ?? text;
 }
 
 /**

@@ -1,7 +1,17 @@
-import { untitledLine } from "@openbot/shared/conversation-title";
+import { untitledLine as sansTitre } from "@openbot/shared/conversation-title";
+import { serverWords } from "@/lib/i18n/server-words";
 import { openingOf } from "@/lib/voice/cut";
 
-export { untitledLine };
+/**
+ * Escouade (#2069) : la même ligne que `shared`, dans la langue de l'interface quand c'est une phrase
+ * du serveur. Les premiers mots de la personne ne sont jamais traduits.
+ */
+export function untitledLine(
+  channel: Parameters<typeof sansTitre>[0],
+): string | undefined {
+  const ligne = sansTitre(channel);
+  return ligne && !channel.opening?.trim() ? serverWords(ligne) : ligne;
+}
 
 /**
  * How a conversation is named in a picker: its Bot and, once it has one, its title.

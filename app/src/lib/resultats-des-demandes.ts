@@ -8,6 +8,10 @@ import {
   WAITING_FOR_DECISION,
 } from "@openbot/shared/approval-outcomes";
 import {
+  GRIST_ADD_TOOL,
+  GRIST_UPDATE_TOOL,
+} from "@openbot/shared/grist-update";
+import {
   QueryClient,
   QueryClientContext,
   useQuery,
@@ -21,10 +25,6 @@ import {
 } from "@/lib/approvals";
 import { client } from "@/lib/client";
 import { t } from "@/lib/i18n";
-import {
-  GRIST_ADD_TOOL,
-  GRIST_UPDATE_TOOL,
-} from "@openbot/shared/grist-update";
 import { asText } from "@/lib/plugins/tool-result";
 
 /*
