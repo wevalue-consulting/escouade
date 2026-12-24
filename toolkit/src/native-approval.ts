@@ -96,8 +96,8 @@ type NativeRun = {
   stopped?: Error;
   open: ReadonlySet<string>;
   pending: Map<Promise<unknown>, PendingStep>;
-  /** Escouade (#2100) : les appels que le fournisseur a déjà lancés, annoncés dans le fil ou non. */
-  launched: Set<string>;
+  /** Escouade (#2100) : les appels complets chez le fournisseur, annoncés dans le fil ou non. */
+  complete: Set<string>;
   abort(): void;
   waitForCall(id: string): Promise<void>;
   suspend(error: HeadlessToolSuspension): Promise<void>;
@@ -144,26 +144,29 @@ export function withinNativeRun<A extends unknown[], R>(
 }
 
 /**
- * Escouade (#2100) : attend que chaque appel déjà lancé soit dans la conversation.
+ * Escouade (#2100) : attend que chaque appel complet du pas soit dans la conversation.
  *
  * Le fournisseur lance tous les outils d'un pas d'un coup, quand il a fini de répondre ; leurs
  * événements arrivent encore, un par un. Une carte ouverte par le premier s'enregistrait avec les
  * appels annoncés jusque-là : sur vingt, la fin de la liste manquait à la reprise, même faite.
  *
- * Seulement les appels lancés, jamais ceux que le fil annonce : un fournisseur peut attendre un outil
- * pour finir d'en décrire un autre (#1128). Un appel lancé que rien n'annonce échoue de son côté
- * (`waitForCall`), sans retenir les autres au-delà.
+ * Complet : lancé, ou dont la fin est sortie du fournisseur (`NativeStream`). La seconde voie compte un
+ * appel qui ne passe jamais ici : ses arguments sont refusés, ou l'outil est celui de la surface.
+ *
+ * Jamais un appel seulement commencé : un fournisseur peut attendre un outil pour finir d'en décrire un
+ * autre (#1128). Un appel lancé que rien n'annonce échoue de son côté (`waitForCall`) et sort de la
+ * liste : il ne retient les autres qu'une fois.
  */
-async function launchedCallsCaptured(run: NativeRun): Promise<void> {
-  let seen: number;
+async function completeCallsCaptured(run: NativeRun): Promise<void> {
+  const awaited = new Set<string>();
+  let fresh: string[];
   do {
     // Un tour de boucle : le fournisseur lance le reste du même pas.
     await new Promise((resolve) => setTimeout(resolve, 0));
-    seen = run.launched.size;
-    await Promise.allSettled(
-      [...run.launched].map((id) => run.waitForCall(id)),
-    );
-  } while (run.launched.size !== seen && !run.waiting && !run.stopped);
+    fresh = [...run.complete].filter((id) => !awaited.has(id));
+    for (const id of fresh) awaited.add(id);
+    await Promise.allSettled(fresh.map((id) => run.waitForCall(id)));
+  } while (fresh.length && !run.waiting && !run.stopped);
 }
 
 export async function executeNativeApprovalTool<T>(
@@ -178,9 +181,9 @@ export async function executeNativeApprovalTool<T>(
   if (run.stopped) throw run.stopped;
   if (!toolCallId) return execute();
   if (run.waiting) throw run.waiting;
-  run.launched.add(toolCallId);
+  run.complete.add(toolCallId);
   await run.waitForCall(toolCallId);
-  await launchedCallsCaptured(run);
+  await completeCallsCaptured(run);
   if (run.stopped) throw run.stopped;
   if (run.waiting) throw run.waiting;
   const messages = run.messages();
@@ -255,6 +258,8 @@ class NativeStream extends AbstractAgent {
     return this.source().pipe(
       tap({
         next(event) {
+          if (event.type === EventType.TOOL_CALL_END)
+            run.complete.add(String(event.toolCallId));
           if (
             event.type === EventType.RUN_FINISHED ||
             event.type === EventType.RUN_ERROR
@@ -375,7 +380,7 @@ class NativeApprovalMiddleware extends MiddlewareSansPerte {
         state: input.state,
         open,
         pending: new Map(),
-        launched: new Set(),
+        complete: new Set(),
         abort() {
           run.stopped = new Error("The native tool run was stopped.");
           interrupt();
@@ -388,6 +393,7 @@ class NativeApprovalMiddleware extends MiddlewareSansPerte {
           const { promise, resolve, reject } = Promise.withResolvers<void>();
           const timer = setTimeout(() => {
             awaiting.delete(id);
+            run.complete.delete(id);
             reject(
               new Error("The native tool call was not emitted through AG-UI."),
             );

@@ -807,3 +807,33 @@ test("un appel lancé que le fil n'annonce jamais échoue seul, et ne retient pa
   terminer("incomplet");
   await fin;
 });
+
+test("un appel lancé que le fil n'annonce jamais ne retarde que le pas où il est lancé", async () => {
+  const flux = new Subject<BaseEvent>();
+  const scope = nativeRunScope();
+  const fin = lastValueFrom(
+    nativeApprovalRun(input, () => flux, scope).pipe(toArray()),
+  );
+  const emit = (type: string, champs: Record<string, unknown> = {}) =>
+    flux.next({ type, ...champs } as BaseEvent);
+  const bornes = { threadId: input.threadId, runId: input.runId };
+  emit("RUN_STARTED", bornes);
+  const executer = withinNativeRun(scope, (id: string) =>
+    executeNativeApprovalTool(id, {}, id, undefined, async () => "fait"),
+  );
+  const etape = async (toolCallId: string) => {
+    emit("TOOL_CALL_START", { toolCallId, toolCallName: "lire" });
+    emit("TOOL_CALL_END", { toolCallId });
+    const debut = performance.now();
+    expect(await executer(toolCallId)).toBe("fait");
+    return performance.now() - debut;
+  };
+  const perdu = executer("jamais-annonce").catch((error: Error) => error);
+  await etape("premier");
+  expect(await perdu).toBeInstanceOf(Error);
+  // Le délai d'un appel perdu est de deux secondes : aucun pas suivant ne le repaie.
+  expect(await etape("deuxieme")).toBeLessThan(1_000);
+  emit("RUN_FINISHED", bornes);
+  flux.complete();
+  await fin;
+});
