@@ -22,6 +22,7 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { grantRoster } from "@/lib/agents/grant-roster";
+import { nomCollegue } from "@/lib/agents/nom-collegue";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { ALWAYS_ON_APP } from "@/lib/connections/rows";
 import { intlLocale, t } from "@/lib/i18n";
@@ -192,7 +193,7 @@ export function PluginToolPage({
     holders: tool.grantedTo,
   }).map((agent) => ({
     id: agent.id,
-    name: agent.name,
+    name: nomCollegue(agent),
     hidden: agent.hidden,
   }));
 

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
+import { nomCollegue } from "@/lib/agents/nom-collegue";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { t } from "@/lib/i18n";
 import { setPluginGrantMutationOptions } from "@/lib/plugins/mutations";
@@ -64,7 +65,7 @@ export function SkillAgents({
                    */
                   variant={on ? "default" : "outline"}
                 >
-                  {agent.name}
+                  {nomCollegue(agent)}
                 </Button>
               );
             })}

@@ -42,6 +42,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
+import { nomCollegue } from "@/lib/agents/nom-collegue";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { conversationLabel } from "@/lib/channels/label";
 import { channelListQueryOptions } from "@/lib/channels/queries";
@@ -95,9 +96,10 @@ export function SuggestionsInbox({
   );
   const bots = useQuery(agentListQueryOptions());
   const [expanded, setExpanded] = useState(false);
-  const botName = (id: string) =>
-    bots.data?.find((bot) => bot.id === id)?.name ??
-    t("Votre collègue IA", "Your Bot");
+  const botName = (id: string) => {
+    const bot = bots.data?.find((one) => one.id === id);
+    return bot ? nomCollegue(bot) : t("Votre collègue IA", "Your Bot");
+  };
   if (agentId !== undefined && shown.length === 0) return null;
   /*
    * The newest few, the rest a click away. Each suggestion is a paragraph with two buttons, and a
@@ -358,7 +360,7 @@ function TurnOnResearchDialog({
                   <Select
                     items={bots.data?.map((bot) => ({
                       value: bot.id,
-                      label: bot.name,
+                      label: nomCollegue(bot),
                     }))}
                     onValueChange={(value) => {
                       setAgentId(value ?? "");
@@ -378,7 +380,7 @@ function TurnOnResearchDialog({
                     <SelectContent>
                       {bots.data?.map((bot) => (
                         <SelectItem key={bot.id} value={bot.id}>
-                          {bot.name}
+                          {nomCollegue(bot)}
                         </SelectItem>
                       ))}
                     </SelectContent>

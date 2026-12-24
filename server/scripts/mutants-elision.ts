@@ -445,19 +445,19 @@ const MUTANTS: Mutant[] = [
   siteQue(
     "Vos applications n'élide plus « que » devant le nom du collègue IA",
     "app/src/components/bot-profile/access.tsx",
-    `\`Activez une application pour \${elide("que", agent.name)} puisse l'utiliser.`,
+    `\`Activez une application pour \${elide("que", nom)} puisse l'utiliser.`,
     [VOS_APPLICATIONS],
   ),
   siteQue(
     "la réinitialisation, dans l'édition personnelle, n'élide plus « que »",
     "app/src/components/bot-profile/manage.tsx",
-    `\`Cela supprime ce \${elide("que", agent.name)} a en commun avec vous. Cette action`,
+    `\`Cela supprime ce \${elide("que", nom)} a en commun avec vous. Cette action`,
     [GERER],
   ),
   siteQue(
     "la réinitialisation, dans l'édition d'équipe, n'élide plus « que »",
     "app/src/components/bot-profile/manage.tsx",
-    `\`Cela supprime ce \${elide("que", agent.name)} a en commun avec vous. Les conversations`,
+    `\`Cela supprime ce \${elide("que", nom)} a en commun avec vous. Les conversations`,
     [GERER],
   ),
   siteQue(

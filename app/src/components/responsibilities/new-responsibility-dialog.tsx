@@ -26,6 +26,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { nomCollegue } from "@/lib/agents/nom-collegue";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { conversationLabel } from "@/lib/channels/label";
 import { channelListQueryOptions } from "@/lib/channels/queries";
@@ -174,7 +175,7 @@ export function NewResponsibilityDialog({
                     </FieldLabel>
                     <Select
                       items={Object.fromEntries(
-                        availableBots.map((bot) => [bot.id, bot.name]),
+                        availableBots.map((bot) => [bot.id, nomCollegue(bot)]),
                       )}
                       onValueChange={(value) => setAgentId(value ?? "")}
                       required
@@ -191,7 +192,7 @@ export function NewResponsibilityDialog({
                       <SelectContent>
                         {availableBots.map((bot) => (
                           <SelectItem key={bot.id} value={bot.id}>
-                            {bot.name}
+                            {nomCollegue(bot)}
                           </SelectItem>
                         ))}
                       </SelectContent>

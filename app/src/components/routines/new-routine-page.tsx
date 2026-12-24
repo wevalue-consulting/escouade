@@ -21,6 +21,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { nomCollegue } from "@/lib/agents/nom-collegue";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { channelListQueryOptions } from "@/lib/channels/queries";
 import { t } from "@/lib/i18n";
@@ -103,7 +104,7 @@ export function NewRoutinePage({
   });
 
   const botItems = Object.fromEntries(
-    (agents.data ?? []).map((agent) => [agent.id, agent.name]),
+    (agents.data ?? []).map((agent) => [agent.id, nomCollegue(agent)]),
   ) as Record<string, string>;
 
   return (
@@ -204,7 +205,7 @@ export function NewRoutinePage({
                                   size={18}
                                 />
                               </span>
-                              {agent.name}
+                              {nomCollegue(agent)}
                             </SelectItem>
                           ))}
                         </SelectGroup>

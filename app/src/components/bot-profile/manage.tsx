@@ -36,6 +36,7 @@ import {
   setAgentHiddenMutationOptions,
   setAgentPinnedMutationOptions,
 } from "@/lib/agents/mutations";
+import { useNomCollegue } from "@/lib/agents/nom-collegue";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { resetBotMutationOptions } from "@/lib/bot-lifecycle/mutations";
 import {
@@ -141,6 +142,7 @@ function ResetDialog({
     ...botResetPlanQueryOptions(agent.id),
     enabled: open,
   });
+  const nom = useNomCollegue(agent.id, agent.name);
   const reset = useMutation(resetBotMutationOptions(queryClient));
   const memory = useOffersMemory();
   const personal = usePersonal();
@@ -150,17 +152,17 @@ function ResetDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
-            {t(`Réinitialiser ${agent.name} ?`, `Reset ${agent.name}?`)}
+            {t(`Réinitialiser ${nom} ?`, `Reset ${nom}?`)}
           </DialogTitle>
           <DialogDescription>
             {personal
               ? t(
-                  `Cela supprime ce ${elide("que", agent.name)} a en commun avec vous. Cette action est définitive.`,
-                  `This deletes what ${agent.name} has with you. You can't undo this.`,
+                  `Cela supprime ce ${elide("que", nom)} a en commun avec vous. Cette action est définitive.`,
+                  `This deletes what ${nom} has with you. You can't undo this.`,
                 )
               : t(
-                  `Cela supprime ce ${elide("que", agent.name)} a en commun avec vous. Les conversations et les données des autres personnes restent. Cette action est définitive.`,
-                  `This deletes what ${agent.name} has with you. Other people's conversations and data stay. You can't undo this.`,
+                  `Cela supprime ce ${elide("que", nom)} a en commun avec vous. Les conversations et les données des autres personnes restent. Cette action est définitive.`,
+                  `This deletes what ${nom} has with you. Other people's conversations and data stay. You can't undo this.`,
                 )}
           </DialogDescription>
         </DialogHeader>
@@ -175,8 +177,8 @@ function ResetDialog({
           ) : reset.isSuccess ? (
             <p className="text-sm">
               {t(
-                `C'est fait. ${agent.name} repart de zéro avec vous.`,
-                `Done. ${agent.name} starts fresh with you.`,
+                `C'est fait. ${nom} repart de zéro avec vous.`,
+                `Done. ${nom} starts fresh with you.`,
               )}
             </p>
           ) : (
@@ -267,6 +269,7 @@ export function ManageSection({
   onDuplicated: (copyId: string) => void;
   onDeleted: () => void;
 }) {
+  const nom = useNomCollegue(agent.id, agent.name);
   const setPinned = useMutation(setAgentPinnedMutationOptions(queryClient));
   const setHidden = useMutation(setAgentHiddenMutationOptions(queryClient));
   const duplicate = useMutation(duplicateAgentMutationOptions(queryClient));
@@ -453,7 +456,7 @@ export function ManageSection({
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              {t(`Supprimer ${agent.name} ?`, `Delete ${agent.name}?`)}
+              {t(`Supprimer ${nom} ?`, `Delete ${nom}?`)}
             </DialogTitle>
             <DialogDescription>
               {personal
