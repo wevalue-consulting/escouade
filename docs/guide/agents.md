@@ -4232,8 +4232,9 @@ s'appliquent aussi. Si la destination change entre votre accord et l'action, l'a
 
 **Disponible.** **Connexions** liste les applications que votre administrateur a activées et qui
 passent par votre propre compte (Docs, Fichiers, Microsoft 365, Notion, Google Drive) ; tant qu'il
-n'en a activé aucune, l'écran le dit. Une application qui ne demande pas votre compte, comme Grist ou
-la recherche sur le web, n'y figure pas. Chaque ligne dit où vous en êtes :
+n'en a activé aucune, l'écran le dit. Une application activée qui n'a pas de compte à connecter ici, comme
+la messagerie, Grist ou la recherche sur le web, n'a pas de ligne : l'écran la nomme dans une phrase (#2077).
+La page de chaque collègue IA dit s'il peut l'utiliser. Chaque ligne dit où vous en êtes :
 
 - **Connectée** : votre compte est connecté, et vos collègues IA utilisent l'application en votre
   nom ;
