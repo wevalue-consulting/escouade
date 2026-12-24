@@ -5,6 +5,7 @@ import { answeredBy } from "@openbot/shared/handoff-markers";
 import { IconCheck, IconCopy, IconRefresh } from "@tabler/icons-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { copierMisEnForme } from "@/lib/copier-mis-en-forme";
 import { useEntrance } from "@/lib/entrance";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -16,7 +17,7 @@ import type { TranscriptItem } from "./tool-activity";
  * UNE RÉPONSE, C'EST TOUT CE QU'UN COLLÈGUE IA A ÉCRIT ENTRE DEUX DEMANDES. Un tour peut écrire, lancer
  * une recherche, puis écrire encore : deux lignes de texte dans le fil, une seule réponse pour la
  * personne. Les actions vont sous la dernière, et « Copier » prend les deux, jointes par une ligne
- * vide, en Markdown, comme elles ont été écrites. Une réponse d'un autre collègue IA, appelé par
+ * vide, en Markdown, comme elles ont été écrites ; leur version mise en forme s'en déduit (#2110). Une réponse d'un autre collègue IA, appelé par
  * celui-ci et dessiné sous son propre visage (`answeredBy`), est une réponse à part.
  *
  * Rendu : la clé est l'id de la dernière ligne de texte de chaque réponse, la valeur le texte à copier.
@@ -108,8 +109,7 @@ export function AnswerActions({
   async function copy() {
     let copied = true;
     try {
-      // Absent hors d'un contexte sûr (HTTP sur une adresse autre que localhost) : c'est un échec.
-      await navigator.clipboard.writeText(text);
+      await copierMisEnForme(text);
     } catch {
       copied = false;
     }
