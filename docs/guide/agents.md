@@ -2089,6 +2089,9 @@ deux premières tâches : **Créer un collègue IA** ou **Écrire une compétenc
   entier. Rien n'est créé sans **Le créer** ; **Ne pas créer** l'écarte. Le collègue IA démarre en
   privé. Une fois créé, la carte le dit, avec les compétences qu'il a reçues, celles qui n'ont pas pu
   lui être données, et un lien vers sa page.
+- **Il ne propose que les compétences que vous pouvez donner** : les vôtres. Une compétence de l'espace
+  de travail se donne par un administrateur : la carte la nomme alors à part, avant la création, pour
+  que vous la lui demandiez. Un administrateur, lui, peut les donner toutes.
 - **Il ne donne ni application, ni outil, ni adresse.** Il vous le dit, et vous dit où cela se fait
   ensuite : sur la page du nouveau collègue IA, où vous lui donnez vos propres applications, et où
   un administrateur accorde le reste. La carte le rappelle.

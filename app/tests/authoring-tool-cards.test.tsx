@@ -253,3 +253,62 @@ test("the skill reads tell the Bot about skills that loaded after the tools turn
   );
   expect(String(read)).toContain("List what moved this week.");
 });
+
+// Escouade (#1966) : la carte lit elle-même ce que la personne peut donner, et ne promet pas le reste.
+test("the card asks an admin for a workspace skill, and keeps the person's own", async () => {
+  const release = serving(BOT_CREATOR_SLUG);
+  const served = global.fetch;
+  global.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const answer = await served(input, init);
+      const path = new URL(String(input), "http://127.0.0.1").pathname;
+      if (path !== "/api/plugins") return answer;
+      const page = await answer.json();
+      return Response.json({
+        ...page,
+        skills: [
+          ...page.skills,
+          {
+            ...existingSkill,
+            id: "skill-2",
+            slug: "shared",
+            ownerUserId: null,
+          },
+        ],
+      });
+    },
+    { preconnect: served.preconnect },
+  );
+  const kept = new Registry();
+  const drawn = (card?: ReactNode) => (
+    <Providers>
+      <BotTools />
+      <Capture kept={kept} />
+      {card}
+    </Providers>
+  );
+  const tree = render(drawn());
+  await waitFor(() => expect(kept.renderer("save_bot")).toBeDefined());
+  release();
+  const Kept = kept.renderer("save_bot") as Renderer;
+  tree.rerender(
+    drawn(
+      <Kept
+        name="save_bot"
+        args={{
+          name: "Renewal Desk",
+          title: "Renewals",
+          roleDescription: "Chase renewals.",
+          skills: ["shared", "weekly-summary"],
+        }}
+        status="executing"
+        toolCallId="call-save-bot"
+        respond={async () => {}}
+      />,
+    ),
+  );
+  await tree.findByText(
+    "Ask an admin for: /shared. Only an admin adds the workspace's skills.",
+  );
+  expect(tree.getByText("/weekly-summary")).toBeTruthy();
+});

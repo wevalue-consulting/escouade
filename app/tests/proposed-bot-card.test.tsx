@@ -399,5 +399,54 @@ test("the outcome is read back from every answer the card gives", () => {
   // Une réponse d'avant les pages des collègues IA garde son lien.
   expect(
     botCardOutcome("Created. Its profile is at /agents?agent=agent_9."),
-  ).toEqual({ kind: "created", agentId: "agent_9", granted: [], failed: [] });
+  ).toEqual({
+    kind: "created",
+    agentId: "agent_9",
+    granted: [],
+    failed: [],
+    adminOnly: [],
+  });
+});
+
+// Escouade (#1966) : la carte ne promet que ce que la personne peut donner.
+test("a skill only an admin can add is said before creating, and never asked for", async () => {
+  const answers: string[] = [];
+  const asked: string[][] = [];
+  const view = routed(
+    <ProposedBotCard
+      adminOnly={["check-a-claim", "another"]}
+      args={DRAFT}
+      create={async (_values, skills) => {
+        asked.push(skills);
+        return { ...MADE, granted: skills };
+      }}
+      respond={async (result) => {
+        answers.push(String(result));
+      }}
+    />,
+  );
+  const phrase =
+    "Ask an admin for: /check-a-claim. Only an admin adds the workspace's skills.";
+  expect(await view.findByText(phrase)).toBeTruthy();
+  expect(view.getByText("/find-a-document")).toBeTruthy();
+  await userEvent.setup({ document }).click(view.getByText("Create it"));
+  await waitFor(() => expect(answers).toHaveLength(1));
+  expect(asked).toEqual([["find-a-document"]]);
+  expect(botCardOutcome(answers[0] ?? "")).toEqual({
+    kind: "created",
+    agentId: "agent_1",
+    granted: ["find-a-document"],
+    failed: [],
+    adminOnly: ["check-a-claim"],
+  });
+  // La carte terminée, relue dans la réponse, le redit.
+  cleanup();
+  const done = routed(
+    <ProposedBotCard
+      args={DRAFT}
+      create={async () => MADE}
+      result={answers[0]}
+    />,
+  );
+  expect(await done.findByText(phrase)).toBeTruthy();
 });

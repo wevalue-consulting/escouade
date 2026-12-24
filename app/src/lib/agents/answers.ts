@@ -1,4 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
+import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { pluginsPageQueryOptions } from "@/lib/plugins/queries";
 import { describeBot, describeBots, describeGrantableSkills } from "./proposal";
 import { agentListQueryOptions } from "./queries";
@@ -44,6 +45,9 @@ export async function answerReadBot(
 export async function answerListBotSkills(
   client: QueryClient,
 ): Promise<string> {
-  const page = await client.ensureQueryData(pluginsPageQueryOptions());
-  return describeGrantableSkills(page.skills);
+  const [page, person] = await Promise.all([
+    client.ensureQueryData(pluginsPageQueryOptions()),
+    client.ensureQueryData(currentUserQueryOptions()),
+  ]);
+  return describeGrantableSkills(page.skills, person);
 }

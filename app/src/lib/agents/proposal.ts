@@ -33,6 +33,7 @@ import type { AgentProfile } from "./queries";
  */
 const CREATED_MARKER = "Created.";
 const EXISTS_MARKER = " now exists and is private.";
+const ADMIN_ONLY_MARKER = "can only be put on it by an administrator";
 const UNWRITABLE_MARKER = "Not created, and the person was not asked";
 
 export const botCardAnswer = {
@@ -41,6 +42,8 @@ export const botCardAnswer = {
     name: string;
     granted: readonly string[];
     failed: readonly string[];
+    /** Escouade (#1966) : demandées, et laissées à un administrateur : rien n'a été tenté. */
+    adminOnly?: readonly string[];
   }) => {
     const parts = [`${CREATED_MARKER} ${input.name}${EXISTS_MARKER}`];
     if (input.granted.length > 0) {
@@ -55,6 +58,11 @@ export const botCardAnswer = {
     if (input.failed.length > 0) {
       parts.push(
         `${input.failed.map((s) => `/${s}`).join(", ")} could not be put on it; tell the person to add ${input.failed.length === 1 ? "it" : "them"} from the coworker's profile.`,
+      );
+    }
+    if (input.adminOnly?.length) {
+      parts.push(
+        `${input.adminOnly.map((s) => `/${s}`).join(", ")} ${ADMIN_ONLY_MARKER}; tell the person to ask one.`,
       );
     }
     parts.push(
@@ -106,6 +114,7 @@ export type BotCardOutcome =
       agentId: string | null;
       granted: string[];
       failed: string[];
+      adminOnly: string[];
     }
   | { kind: "declined" }
   | { kind: "unwritable" }
@@ -125,6 +134,9 @@ export function botCardOutcome(result: string): BotCardOutcome {
       agentId: createdBotIdIn(faits),
       granted: slugs(/It holds ([^.]*)\./.exec(faits)?.[1]),
       failed: slugs(/([^.]*) could not be put on it/.exec(faits)?.[1]),
+      adminOnly: slugs(
+        new RegExp(`([^.]*) ${ADMIN_ONLY_MARKER}`).exec(faits)?.[1],
+      ),
     };
   }
   if (result === botCardAnswer.declined()) return { kind: "declined" };
@@ -297,23 +309,61 @@ export function describeBot(agent: AgentProfile): string {
 }
 
 /**
+ * Escouade (#1966) : si cette personne peut donner cette compétence à un collègue IA qu'elle crée. La
+ * même règle que le serveur (`plugins/route-groups/grants.ts`), qui reste seul à décider : la sienne,
+ * ou toutes pour un administrateur, sauf une compétence apprise pas encore partagée et celle dont les
+ * consignes lui sont retenues.
+ */
+export function maySkillBeGiven(
+  skill: PluginSkill,
+  person: { id: string; role: "admin" | "user" } | null,
+): boolean {
+  if (!person) return false;
+  if (skill.origin === "apprentissage" && skill.ownerUserId !== null)
+    return false;
+  if (person.role === "admin") return !skill.instructionsWithheld;
+  return skill.ownerUserId === person.id;
+}
+
+/**
  * The skills a new coworker could be given, as the answer to `list_bot_skills`.
  *
- * Every skill the person can see rather than the skills the ASKING Bot holds, and that is deliberate
+ * Every skill the person can give rather than the skills the ASKING Bot holds, and that is deliberate
  * rather than loose: what this Bot was granted says nothing about what the coworker being made
- * should hold. The person's own skills and the deployment's are both offered, because granting one
- * to a coworker is the same act either way.
+ * should hold.
+ *
+ * Escouade (#1966) : seulement ce que la personne peut donner. Proposées toutes, celles de l'espace
+ * de travail étaient refusées à la création, et le collègue IA naissait sans elles. Les autres sont
+ * nommées à part, pour qu'il dise à la personne de les demander à un administrateur.
  *
  * The instructions are left out for the same reason `list_bots` leaves out role descriptions, and
  * because nothing here is being edited: this list exists to pick from.
  */
 export function describeGrantableSkills(
   skills: readonly PluginSkill[],
+  person: { id: string; role: "admin" | "user" } | null,
 ): string {
   if (skills.length === 0) {
     return "No skills exist here yet, so a coworker made now runs on its instructions alone. That is ordinary — most coworkers do.";
   }
-  const lines = skills.map((skill) => {
+  const givable = skills.filter((skill) => maySkillBeGiven(skill, person));
+  // Seulement celles de l'espace de travail : rien sur la compétence d'une autre personne.
+  const adminOnly = skills.filter(
+    (skill) => skill.ownerUserId === null && !givable.includes(skill),
+  );
+  const forAnAdmin =
+    adminOnly.length === 0
+      ? []
+      : [
+          `Only an administrator can put these on a coworker, so never pass them to save_bot: ${adminOnly.map(({ slug }) => `/${slug}`).join(", ")}. If one of them fits, say so, and that the person can ask an administrator to add it.`,
+        ];
+  if (givable.length === 0) {
+    return [
+      "This person has no skill they can put on a new coworker, so one made now runs on its instructions alone. That is ordinary — most coworkers do.",
+      ...forAnAdmin,
+    ].join("\n");
+  }
+  const lines = givable.map((skill) => {
     const parts = [`/${skill.slug} — ${skill.title}`];
     if (skill.summary) parts.push(skill.summary);
     if (skill.tools.length > 0) parts.push(`needs ${skill.tools.join(", ")}`);
@@ -322,5 +372,6 @@ export function describeGrantableSkills(
   return [
     "Skills that can be put on a new coworker. A skill is an instruction, not a capability: one naming a tool the coworker was not granted loads nothing, so putting it on is safe and granting the connector is a separate step somebody takes on the profile.",
     ...lines,
+    ...forAnAdmin,
   ].join("\n");
 }

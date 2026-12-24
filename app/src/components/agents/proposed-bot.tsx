@@ -51,6 +51,11 @@ export type ProposedBotCardProps = {
    * on one roster and no way to tell them apart in a channel list.
    */
   clashes?: { title: string; ownership: string };
+  /**
+   * Escouade (#1966) : parmi les compétences proposées, celles que seul un administrateur peut donner.
+   * La carte le dit avant la création, et ne les compte pas parmi celles du collègue IA.
+   */
+  adminOnly?: readonly string[];
   /** Answering resumes the Bot. Absent while streaming, and once this card has been answered. */
   respond?: (result: unknown) => Promise<void>;
   /** The recorded answer, once there is one. Completed cards show it instead of controls. */
@@ -61,6 +66,7 @@ export type ProposedBotCardProps = {
 export function ProposedBotCard({
   args,
   clashes,
+  adminOnly = [],
   respond,
   result,
   create,
@@ -99,7 +105,9 @@ export function ProposedBotCard({
   if (!checked.ok) {
     return <Unwritable problems={checked.problems} respond={respond} />;
   }
-  const { values, skills } = checked;
+  const { values } = checked;
+  const skills = checked.skills.filter((slug) => !adminOnly.includes(slug));
+  const left = checked.skills.filter((slug) => adminOnly.includes(slug));
 
   const make = async () => {
     setSending("create");
@@ -121,7 +129,10 @@ export function ProposedBotCard({
      * Pressing again is not offered from here on: the coworker exists, and a second press would make
      * a second one. The answer carries its id, which is what the completed card links to.
      */
-    await answer(respond, botCardAnswer.created(outcome));
+    await answer(
+      respond,
+      botCardAnswer.created({ ...outcome, adminOnly: left }),
+    );
   };
 
   const decline = async () => {
@@ -169,6 +180,10 @@ export function ProposedBotCard({
           )}
         </dd>
       </dl>
+
+      {left.length > 0 ? (
+        <p className="mt-2 text-muted-foreground text-xs">{askAnAdmin(left)}</p>
+      ) : null}
 
       <p className="mt-3 text-muted-foreground text-xs">
         {t(
@@ -234,6 +249,15 @@ function titleFor(
   return clashes
     ? t(`Créer ${trimmed}, encore`, `Create ${trimmed}, again`)
     : t(`Créer ${trimmed}`, `Create ${trimmed}`);
+}
+
+/** Escouade (#1966) : avant la création comme après, la même phrase. */
+function askAnAdmin(slugs: readonly string[]): string {
+  const names = slugs.map((slug) => `/${slug}`).join(", ");
+  return t(
+    `À demander à un administrateur : ${names}. Lui seul donne les compétences de l'espace de travail.`,
+    `Ask an admin for: ${names}. Only an admin adds the workspace's skills.`,
+  );
 }
 
 /** Whose the clashing Bot is, in French. `ownership` is English because the model reads it too. */
@@ -344,6 +368,9 @@ function Finished({
               `Skills not added: ${commandes(outcome.failed)}. Only an admin can add a skill that isn't yours.`,
             )}
           </p>
+        ) : null}
+        {outcome.adminOnly.length > 0 ? (
+          <p>{askAnAdmin(outcome.adminOnly)}</p>
         ) : null}
       </div>
       {outcome.agentId ? (

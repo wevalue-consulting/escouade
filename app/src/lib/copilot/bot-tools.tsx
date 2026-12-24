@@ -15,13 +15,16 @@ import { agentInputFrom } from "@/lib/agents/form";
 import { createAgentMutationOptions } from "@/lib/agents/mutations";
 import {
   BOT_CREATOR_SLUG,
+  maySkillBeGiven,
   ownershipOf,
   type ProposedBot,
   proposedBotSchema,
 } from "@/lib/agents/proposal";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { type OfferRule, useOfferedTo } from "@/lib/copilot/bot-offer";
 import { grantPlugin, invalidatePlugins } from "@/lib/plugins/mutations";
+import { pluginsPageQueryOptions } from "@/lib/plugins/queries";
 import { queryClient } from "@/query-client";
 
 /**
@@ -122,6 +125,22 @@ function ProposedBotRender(props: {
   result?: string;
 }) {
   const { data: roster } = useQuery(agentListQueryOptions());
+  const { data: page } = useQuery(pluginsPageQueryOptions());
+  const { data: me } = useQuery(currentUserQueryOptions());
+  /*
+   * Escouade (#1966) : le modèle peut nommer une compétence que `list_bot_skills` réserve à un
+   * administrateur. La carte ne la promet pas. Tant que les deux lectures manquent, rien n'est
+   * écarté : le serveur décide, comme avant.
+   */
+  const adminOnly =
+    page && me
+      ? page.skills
+          .filter(
+            (skill) =>
+              skill.ownerUserId === null && !maySkillBeGiven(skill, me),
+          )
+          .map(({ slug }) => slug)
+      : [];
   const createAgent = useMutation(createAgentMutationOptions(queryClient));
   const proposed = props.args.name?.trim().toLowerCase();
   const existing = proposed
@@ -129,6 +148,7 @@ function ProposedBotRender(props: {
     : undefined;
   return (
     <ProposedBotCard
+      adminOnly={adminOnly}
       args={props.args}
       clashes={
         existing

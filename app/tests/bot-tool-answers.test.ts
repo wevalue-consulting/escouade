@@ -1,4 +1,4 @@
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, test } from "bun:test";
 import { QueryClient } from "@tanstack/react-query";
 import {
   answerListBotSkills,
@@ -72,6 +72,13 @@ const SKILLS = [
   },
 ];
 
+/** Who is asking. An administrator, unless a test says otherwise. */
+const ADMIN = { id: "user_admin", email: "admin@example.test", role: "admin" };
+let person = ADMIN;
+afterEach(() => {
+  person = ADMIN;
+});
+
 const realFetch = globalThis.fetch;
 afterAll(() => {
   globalThis.fetch = realFetch;
@@ -95,6 +102,7 @@ globalThis.fetch = (async (input: RequestInfo | URL) => {
       redirectUri: "",
     });
   }
+  if (path === "/api/me") return Response.json({ user: person });
   return Response.json({ error: "not found" }, { status: 404 });
 }) as typeof fetch;
 
@@ -129,6 +137,45 @@ test("the skills are fetched when asked, so an unloaded list never reads as an e
   expect(answer).toContain("A skill is an instruction, not a capability");
 });
 
+// Escouade (#1966) : seulement ce que la personne peut donner ; le reste se demande à un administrateur.
+test("someone who isn't an admin is offered their own skills, and told which are an admin's to add", async () => {
+  person = { id: "user_1", email: "user@example.test", role: "user" };
+  const own = {
+    ...SKILLS[0],
+    id: "skill_2",
+    slug: "my-triage",
+    ownerUserId: "user_1",
+  };
+  const learned = {
+    ...own,
+    id: "skill_3",
+    slug: "learned",
+    origin: "apprentissage",
+  };
+  const someoneElses = {
+    ...own,
+    id: "skill_4",
+    slug: "not-yours",
+    ownerUserId: "user_2",
+  };
+  SKILLS.push(own as never, learned as never, someoneElses as never);
+  try {
+    const answer = await answerListBotSkills(coldClient());
+    expect(answer).toContain("/my-triage — ");
+    expect(answer).not.toContain("/find-a-document — ");
+    expect(answer).toContain(
+      "Only an administrator can put these on a coworker, so never pass them to save_bot: /find-a-document.",
+    );
+    expect(answer).not.toContain("learned");
+    expect(answer).not.toContain("not-yours");
+  } finally {
+    SKILLS.splice(1);
+  }
+  const without = await answerListBotSkills(coldClient());
+  expect(without).toContain("This person has no skill they can put on");
+  expect(without).toContain("/find-a-document");
+});
+
 test("one coworker comes back in full, including what it runs on", async () => {
   const answer = await answerReadBot(coldClient(), "renewal desk");
 
@@ -157,6 +204,7 @@ test("a genuinely empty deployment is described as empty", async () => {
     const path = typeof input === "string" ? input : input.toString();
     calls.push(path);
     if (path.startsWith("/api/agents")) return Response.json({ agents: [] });
+    if (path === "/api/me") return Response.json({ user: person });
     return Response.json({
       catalogue: [],
       botsMayCallBack: false,
