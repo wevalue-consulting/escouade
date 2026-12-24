@@ -765,7 +765,7 @@ const MUTANTS: Mutant[] = [
     edits: [
       {
         file: RESOLVEUR,
-        from: `      estUnRunDeLaPersonne(context)
+        from: `      agit && estUnRunDeLaPersonne(context)
         ? deps.loadPersonalSkillsForActor?.(actor.id)
         : undefined,`,
         to: "      deps.loadPersonalSkillsForActor?.(actor.id),",

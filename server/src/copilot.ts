@@ -3561,6 +3561,31 @@ export async function markAskedRun(
 }
 
 /**
+ * Escouade (#2195) : le collègue IA que nomme l'adresse d'une requête au runtime, le même que lit son
+ * routeur (`core/fetch-router`) : `/agent/<id>/run`, `/connect`, `/suggest` et `/stop/<fil>`.
+ * Le runtime demande tous les collègues IA de la personne, puis n'en garde qu'un : les autres étaient
+ * construits, avec tous leurs outils, à chaque message et à chaque ouverture d'une conversation.
+ *
+ * Une adresse d'une autre forme rend `undefined`, et ils sont tous construits, comme avant.
+ */
+export function collegueDeLaRequete(request: Request): string | undefined {
+  const id = /\/agent\/([^/]+)\/(?:run|connect|suggest|stop\/[^/]+)\/?$/.exec(
+    new URL(request.url).pathname,
+  )?.[1];
+  if (id === undefined) return undefined;
+  try {
+    return decodeURIComponent(id);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Escouade (#2195) : une requête qui ne demande que la liste, `…/info`, et ne lance rien. */
+function demandeLaListe(request: Request): boolean {
+  return /\/info\/?$/.test(new URL(request.url).pathname);
+}
+
+/**
  * Build the runtime's per-request agent factory.
  *
  * Resolution is per request, not per boot, because who may run a coworker is a property of the
@@ -3577,9 +3602,11 @@ export function createRequestAgents(
   resolver: ActorAgentResolver,
 ) {
   return async ({ request }: { request: Request }) =>
-    resolver.resolveAgentsForActor(await identifyActor(request), {
-      holdsTools: isAskedRun,
-    });
+    resolver.resolveAgentsForActor(
+      await identifyActor(request),
+      { holdsTools: isAskedRun, listeSeulement: demandeLaListe(request) },
+      collegueDeLaRequete(request),
+    );
 }
 
 /**

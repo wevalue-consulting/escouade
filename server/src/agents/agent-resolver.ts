@@ -48,6 +48,12 @@ export type AgentResolutionContext = {
    * runtime's own map, which it also runs for itself (`isAskedRun` in copilot.ts).
    */
   holdsTools?: HoldsTools;
+  /**
+   * Escouade (#2195) : la requête ne demande que la liste des collègues IA (`/api/copilotkit/info`),
+   * et ne lance rien. Ils sont construits sans lire ce qu'ils peuvent faire : outils, applications,
+   * compétences et relais coûtent plusieurs lectures en base par collègue IA.
+   */
+  listeSeulement?: boolean;
 };
 
 export class CoworkerUnavailableError extends Error {}
@@ -56,6 +62,8 @@ export type ActorAgentResolver = {
   resolveAgentsForActor(
     actor: AgentActor,
     context?: AgentResolutionContext,
+    /** Escouade (#2195) : ne construire que ce collègue IA. Invisible pour la personne, il est absent. */
+    seulement?: string,
   ): Promise<Record<string, AbstractAgent>>;
   resolveAgentForActor(
     actor: AgentActor,
@@ -191,6 +199,7 @@ export function createActorAgentResolver(
      * the person connected (`proactive/scope.ts`), so a narrowing could only drop an app.
      */
     const { loadVendors } = deps;
+    const agit = context?.listeSeulement !== true;
     const checkIn = isProactiveInitiator(context?.initiator);
     const runnable = checkIn ? registered.map(onOpenBotRunner) : registered;
     const loadAttachment = deps.loadAttachmentForActor?.(actor.id);
@@ -211,13 +220,13 @@ export function createActorAgentResolver(
       deps.model,
       deps.resolveModelApiKey,
       deps.stallGuard,
-      deps.loadToolsForActor?.(actor.id, context?.initiator),
+      agit ? deps.loadToolsForActor?.(actor.id, context?.initiator) : undefined,
       deps.signRunForActor?.(actor.id, context?.initiator, context?.depth),
       deps.computerGuidance,
-      loadVendors ? () => loadVendors(actor.id) : undefined,
-      checkIn ? undefined : deps.selectionForActor?.(actor.id),
+      loadVendors && agit ? () => loadVendors(actor.id) : undefined,
+      checkIn || !agit ? undefined : deps.selectionForActor?.(actor.id),
       deps.agentFetch,
-      context?.subagent
+      context?.subagent || !agit
         ? undefined
         : deps.handoffForActor?.(
             actor.id,
@@ -227,7 +236,7 @@ export function createActorAgentResolver(
             context?.holdsTools,
           ),
       onlyAgentId,
-      deps.loadInstructionsForActor?.(actor.id),
+      agit ? deps.loadInstructionsForActor?.(actor.id) : undefined,
       context?.initiator,
       reader,
       deps.markAttachmentsSentForActor?.(actor.id),
@@ -235,8 +244,8 @@ export function createActorAgentResolver(
       deps.recordToolLimitRefusalForActor?.(actor.id, context?.initiator),
       context?.holdsTools,
       deps.pickedModelForActor?.(actor.id, context?.initiator),
-      deps.loadAppsForActor?.(actor.id),
-      estUnRunDeLaPersonne(context)
+      agit ? deps.loadAppsForActor?.(actor.id) : undefined,
+      agit && estUnRunDeLaPersonne(context)
         ? deps.loadPersonalSkillsForActor?.(actor.id)
         : undefined,
       recoitLesMessagesDuTour(context)
@@ -271,11 +280,12 @@ export function createActorAgentResolver(
   const resolveAgentsForActor = async (
     actor: AgentActor,
     context?: AgentResolutionContext,
+    seulement?: string,
   ) =>
     resolveRegisteredAgents(
       actor,
       await deps.loadAgents(actor),
-      undefined,
+      seulement,
       context,
     );
 
