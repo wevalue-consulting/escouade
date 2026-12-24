@@ -34,6 +34,11 @@ import { managePaths } from "@/lib/manage-paths";
  * refus d'un PDF ou d'un document Office passent par une aide, `pdf(fr, en, params)`, que l'arbre
  * syntaxique ne lit pas.
  *
+ * #881 : dans `shared/`, un texte français peut aussi être choisi par une variable (`fr ? … : …`,
+ * `if (language === "fr") return …`) ou rendu par une fonction. Ces formes ne se comptent pas : chaque
+ * chaîne de `shared/` est donc lue, quelle que soit sa place, et seuls un identifiant, une phrase
+ * anglaise et la valeur d'une propriété `en` sont excusés.
+ *
  * Chaque règle dit le mot écarté et celui qui le remplace. Une règle ajoutée ici vaut pour toute
  * l'application : un texte nouveau qui l'enfreint fait échouer le test, avec son fichier et sa
  * ligne, ou son code pour le catalogue.
@@ -220,6 +225,51 @@ function textesFrancais(source: string, file: string): Texte[] {
   return trouves;
 }
 
+/** Un nom enregistré, une route ou un code : `plugin.grants_changed`, `/admin/plugins`. */
+const IDENTIFIANT = /^(?=.*[._:/])[\w.:/@-]+$/;
+const MOT_ANGLAIS = /\b(the|your|and|with|of|to|in|that|this|for|is|are)\b/i;
+const MARQUE_FRANCAISE =
+  /[àâçéèêëîïôùûœ«»]|\b(le|la|les|un|une|des|du|de|et|ou|votre|vos|par|pour|dans)\b|\b[ldnsc]['’]/i;
+
+/** Vrai pour un texte qu'aucune règle du français ne concerne. Dans le doute, il est lu. */
+function horsDuFrancais(text: string): boolean {
+  return (
+    IDENTIFIANT.test(text) ||
+    (MOT_ANGLAIS.test(text) && !MARQUE_FRANCAISE.test(text))
+  );
+}
+
+/** #881 : chaque chaîne d'une source, quelle que soit sa place, sauf ce qui n'est pas du français. */
+function chaines(source: string, file: string): Texte[] {
+  const arbre = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+  const trouves: Texte[] = [];
+  const visiter = (node: ts.Node) => {
+    if (
+      ts.isPropertyAssignment(node) &&
+      (ts.isIdentifier(node.name) || ts.isStringLiteral(node.name)) &&
+      node.name.text === "en"
+    )
+      return;
+    if (
+      (ts.isStringLiteralLike(node) ||
+        ts.isTemplateHead(node) ||
+        ts.isTemplateMiddle(node) ||
+        ts.isTemplateTail(node)) &&
+      node.text.trim() &&
+      !horsDuFrancais(node.text)
+    )
+      trouves.push({
+        file,
+        line:
+          arbre.getLineAndCharacterOfPosition(node.getStart(arbre)).line + 1,
+        text: node.text.replace(/\s+/g, " ").trim(),
+      });
+    ts.forEachChild(node, visiter);
+  };
+  visiter(arbre);
+  return trouves;
+}
+
 function* fichiers(dossier: string): Generator<string> {
   for (const name of readdirSync(dossier)) {
     if (name === "node_modules") continue;
@@ -233,6 +283,11 @@ const TEXTES = [...fichiers(APP), ...fichiers(SHARED)].flatMap((path) =>
   textesFrancais(readFileSync(path, "utf8"), relative(REPO, path)),
 );
 
+/** #881 : tout ce que `shared/` écrit et qui n'est ni un identifiant, ni de l'anglais. */
+const CHAINES_PARTAGEES = [...fichiers(SHARED)].flatMap((path) =>
+  chaines(readFileSync(path, "utf8"), relative(REPO, path)),
+);
+
 /** Le français du catalogue des messages, un texte par code, quelle que soit l'écriture de l'entrée. */
 const CATALOGUE = personMessageSamples().map(({ code, fr }) => ({
   lieu: `shared/person-messages.ts, ${code}`,
@@ -242,6 +297,10 @@ const CATALOGUE = personMessageSamples().map(({ code, fr }) => ({
 /** Tout le texte relevé, chacun avec l'endroit où le corriger. */
 const RELEVE = [
   ...TEXTES.map(({ file, line, text }) => ({ lieu: `${file}:${line}`, text })),
+  ...CHAINES_PARTAGEES.map(({ file, line, text }) => ({
+    lieu: `${file}:${line}`,
+    text,
+  })),
   ...CATALOGUE,
 ];
 
@@ -312,6 +371,46 @@ describe("le côté français de t() et des tables de mots suit le glossaire (#1
         lieu === "shared/person-messages.ts, attachment.pdf_too_large",
     );
     expect(pdf?.text).toContain("pour un PDF");
+  });
+
+  test("dans shared/, un mot écarté est relevé quelle que soit la forme du texte (#881)", () => {
+    const fautives = [
+      'const a = fr ? "Ajouter un plugin" : "Add an app";',
+      'const b = language === "fr" ? "Plugins" : "Apps";',
+      'const c = language !== "en" ? "Votre connecteur" : "Your app";',
+      'function d() { if (language === "fr") return "Envoyer l\'e-mail"; return "Send"; }',
+      'function eFr() { return "Un connecteur"; }',
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: du code source à relire, pas un gabarit.
+      "const f = (nom) => `${nom} : connecteur retiré`;",
+      'switch (x) { case 1: g("aujourd’hui"); }',
+      'const h = language === "fr" && "Le plugin";',
+    ];
+    for (const source of fautives) {
+      const lus = chaines(source, "exemple.ts");
+      expect(
+        lus.some(({ text }) => REGLES.some(({ motif }) => motif.test(text))),
+        source,
+      ).toBe(true);
+    }
+    // Un identifiant, une phrase anglaise et une valeur `en` ne sont pas du français.
+    const excusees = [
+      'record("plugin.grants_changed");',
+      'open("/admin/plugins");',
+      'const a = "Nobody with that email has signed in to this deployment yet.";',
+      'const b = { en: "Plugins", fr: "Applications" };',
+    ];
+    for (const source of excusees)
+      expect(
+        chaines(source, "exemple.ts").filter(({ text }) =>
+          REGLES.some(({ motif }) => motif.test(text)),
+        ),
+        source,
+      ).toEqual([]);
+    // Les formes que le relevé par arbre ne voyait pas, dans les vrais fichiers.
+    const lus = new Set(CHAINES_PARTAGEES.map(({ text }) => text));
+    expect(lus.has("Destination non vérifiée")).toBe(true);
+    expect(lus.has("Ajouter des lignes")).toBe(true);
+    expect(lus.has("Peut-être exécuté.")).toBe(true);
   });
 
   for (const regle of REGLES) {
