@@ -361,7 +361,8 @@ for (const premier of [true, false])
     expect(
       target
         .getThreadMessages(threadId, { ownerId: owner })
-        .map((message) => message.content),
+        // La mémoire garde le texte reçu.
+        .map(({ content }) => String(content).replaceAll(NUL, "\ufffd")),
     ).toEqual(attendu);
     expect(await afterRestart(threadId)).toEqual({
       messages: attendu,
