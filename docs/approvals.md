@@ -23,9 +23,10 @@ Une tâche lancée depuis une proposition du collègue IA demande avant chaque m
 soit.
 
 Trois cas demandent à chaque fois, après les catégories fermées et les règles qui confient l'action à
-l'agent, et avant toute règle ou autorisation : une invitation d'agenda Microsoft 365 et la création
-d'un document Docs (`always-ask.ts`), et, après un contenu tiers, une action qui porte une adresse web
-ou une commande qui joint le réseau (voir
+l'agent, et avant toute règle ou autorisation : une action que le catalogue soumet à chaque fois
+(`alwaysAsk` de `plugins/catalogue.ts`, appliqué par `always-ask.ts` : un courriel envoyé par la
+messagerie, une invitation d'agenda ou un document créé dans Docs, par exemple), et, après un contenu
+tiers, une action qui porte une adresse web ou une commande qui joint le réseau (voir
 [Lire le web après un contenu tiers](#lire-le-web-après-un-contenu-tiers)).
 
 Sous un document parent, la création dans Docs rend le contenu visible aux personnes qui ont
@@ -2684,8 +2685,8 @@ Une erreur que le prestataire rapporte compte : l'appel est parti.
 **La carte.** Elle n'offre que **Autoriser une fois** et **Refuser**, et dit pourquoi elle s'affiche.
 Toutes les adresses de l'action sont jugées, et la carte nomme chaque site pas encore ouvert (au-delà
 de cinq, elle compte les autres), puisque l'autoriser les ouvre tous. Une carte qui passe avant cette
-règle (une invitation d'agenda, la création d'un document Docs, une catégorie que l'administrateur a
-fermée en « demander ») nomme aussi, après un contenu tiers, les sites que l'autorisation ouvrira.
+règle (une action que le catalogue soumet à chaque fois, une catégorie que l'administrateur a fermée
+en « demander ») nomme aussi, après un contenu tiers, les sites que l'autorisation ouvrira.
 Ni « Toujours ici », ni une autorisation pour la conversation, ni une règle personnelle ou d'équipe
 qui autorise, ni la relecture automatique ne la laissent passer. Une règle, personnelle ou
 d'équipe, qui laisse l'action à l'agent s'applique toujours : elle est plus stricte. La carte garde

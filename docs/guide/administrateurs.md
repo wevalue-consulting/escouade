@@ -2214,8 +2214,10 @@ OPENBOT_ASK_BEFORE_CHANGES_DEFAULT=true
 La variable vaut pour toute personne qui n'a jamais basculé l'interrupteur ni changé un autre réglage
 des validations, au moment où le serveur lit le réglage. Elle n'écrit rien : une personne qui a fait
 l'un ou l'autre garde son choix, et changer la variable ne la touche plus. Désactivée, les écritures
-qu'une application fait toujours demander (Grist, Docs, invitation Microsoft 365) demandent quand
-même.
+qu'une application fait toujours demander demandent quand même : une écriture dans Grist, un document
+créé dans Docs, un fichier déposé dans Fichiers, un courriel envoyé par la messagerie, un rappel ou
+une invitation dans l'agenda de l'organisation, un événement dans Outlook (Microsoft 365), avec ou
+sans invités. Le chapitre de chaque application le dit.
 
 ### Règles de l'équipe
 

@@ -1463,8 +1463,10 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
     propriétaire. La réponse part dans la conversation de la responsabilité et vers les messageries
     que son propriétaire y a reliées : elle peut reprendre ce qui a été lu, et toute personne qui lit
     cette conversation le voit. Le tiers ne la reçoit pas ; la lui faire lire supposerait un autre
-    outil d'écriture qu'il peut lire (une page Notion partagée, par exemple). Aucun outil d'envoi de
-    courriel n'existe, et une invitation d'agenda est soumise à la personne à chaque fois. Pour réduire
+    outil d'écriture qu'il peut lire (une page Notion partagée, par exemple). Aucun de
+    nos connecteurs n'envoie alors de courriel : celui de Microsoft 365 n'a pas d'outil d'envoi, et la
+    messagerie de l'organisation, comme son agenda, ne s'ouvre qu'en présence de la personne. Une invitation
+    Microsoft 365 est soumise à la personne à chaque fois. Pour réduire
     ce risque, une règle d'action peut couper ces lectures, par exemple
     `deny: initiator.kind == "responsibility" && mcp.server == "microsoft-365"` (en mode `enforce` ;
     en `dry-run`, elle note sans bloquer).
