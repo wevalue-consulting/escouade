@@ -3580,11 +3580,9 @@ export function collegueDeLaRequete(request: Request): string | undefined {
   }
 }
 
-/** Escouade (#2195) : la requête du navigateur qui ne demande que la liste, `GET …/info`. */
+/** Escouade (#2195) : une requête qui ne demande que la liste, `…/info`, et ne lance rien. */
 function demandeLaListe(request: Request): boolean {
-  return (
-    request.method === "GET" && /\/info\/?$/.test(new URL(request.url).pathname)
-  );
+  return /\/info\/?$/.test(new URL(request.url).pathname);
 }
 
 /**

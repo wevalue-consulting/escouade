@@ -224,7 +224,7 @@ export function createActorAgentResolver(
       deps.signRunForActor?.(actor.id, context?.initiator, context?.depth),
       deps.computerGuidance,
       loadVendors && agit ? () => loadVendors(actor.id) : undefined,
-      checkIn ? undefined : deps.selectionForActor?.(actor.id),
+      checkIn || !agit ? undefined : deps.selectionForActor?.(actor.id),
       deps.agentFetch,
       context?.subagent || !agit
         ? undefined

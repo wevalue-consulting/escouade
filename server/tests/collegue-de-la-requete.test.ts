@@ -2,7 +2,11 @@
 // Copyright (c) 2026 WeValue Consulting
 import { describe, expect, test } from "bun:test";
 import { createActorAgentResolver } from "../src/agents/agent-resolver";
-import { collegueDeLaRequete, createRequestAgents } from "../src/copilot";
+import {
+  collegueDeLaRequete,
+  createRequestAgents,
+  standingRoleMessage,
+} from "../src/copilot";
 
 /*
  * Escouade (#2195) : une requête au runtime ne construit que le collègue IA qu'elle nomme, et la liste
@@ -11,19 +15,32 @@ import { collegueDeLaRequete, createRequestAgents } from "../src/copilot";
  */
 const BASE = "http://escouade.test/api/copilotkit";
 
-/** Trois collègues IA visibles, et ce que leur construction a lu. */
+/** Quatre collègues IA visibles, dont un sur un agent externe, et ce que leur construction a lu. */
 function montage() {
   const lus: string[] = [];
   const agents = createRequestAgents(
     async () => ({ id: "u1", role: "user" as const }),
     createActorAgentResolver({
-      loadAgents: async () =>
-        ["risque", "courrier", "équipe achats"].map((id) => ({
+      loadAgents: async () => [
+        ...["risque", "courrier", "équipe achats"].map((id) => ({
           id,
           name: `Nom de ${id}`,
           type: "built_in" as const,
           systemPrompt: "Travaille.",
         })),
+        {
+          id: "externe",
+          name: "Nom de externe",
+          type: "remote_ag_ui" as const,
+          endpoint: "http://agent-externe.test/ag-ui",
+          standingMessage: standingRoleMessage({
+            id: "externe",
+            name: "Nom de externe",
+            title: "Agent externe",
+            roleDescription: "Travaille.",
+          }),
+        },
+      ],
       model: { provider: "openai", defaultModel: "inutile" },
       resolveModelApiKey: async () => "cle-synthetique",
       loadToolsForActor: () => async (id) => {
@@ -34,6 +51,17 @@ function montage() {
         lus.push(`applications ${id}`);
         return [];
       },
+      selectionForActor: () => ({
+        loadSkills: async (id) => {
+          lus.push(`compétences ${id}`);
+          return [];
+        },
+        choose: async () => null,
+      }),
+      handoffForActor: () => {
+        lus.push("relais");
+        return async () => [];
+      },
       loadVendors: async () => {
         lus.push("comptes");
         return [];
@@ -43,7 +71,7 @@ function montage() {
         return "Soyez précis.";
       },
       loadPersonalSkillsForActor: () => async () => {
-        lus.push("compétences");
+        lus.push("compétences apprises");
         return [];
       },
     }),
@@ -65,7 +93,11 @@ describe("le collègue IA d'une requête au runtime", () => {
     test(`${chemin} ne construit que lui`, async () => {
       const { lus, demander } = montage();
       expect(Object.keys(await demander(chemin))).toEqual(["courrier"]);
-      expect(lus.filter((lu) => lu.startsWith("outils"))).toEqual([
+      expect(
+        lus.filter((lu) => / (courrier|risque|équipe|externe)/.test(lu)).sort(),
+      ).toEqual([
+        "applications courrier",
+        "compétences courrier",
         "outils courrier",
       ]);
     });
@@ -87,8 +119,8 @@ describe("le collègue IA d'une requête au runtime", () => {
   test("une adresse d'une autre forme les construit tous, avec leurs outils", async () => {
     for (const chemin of ["", "/agent/courrier", "/agent/%E0%A4%A/run"]) {
       const { lus, demander } = montage();
-      expect(Object.keys(await demander(chemin))).toHaveLength(3);
-      expect(lus.filter((lu) => lu.startsWith("outils"))).toHaveLength(3);
+      expect(Object.keys(await demander(chemin))).toHaveLength(4);
+      expect(lus.filter((lu) => lu.startsWith("outils"))).toHaveLength(4);
     }
     expect(
       collegueDeLaRequete(new Request(`${BASE}/agent/courrier/autre`)),
@@ -97,7 +129,7 @@ describe("le collègue IA d'une requête au runtime", () => {
 });
 
 describe("la liste des collègues IA", () => {
-  test("elle les rend tous, avec leur nom, sans lire ce que chacun peut faire", async () => {
+  test("elle les rend tous, sans lire ce que chacun peut faire", async () => {
     const { lus, demander } = montage();
     const agents = await demander("/info", "GET");
     expect(
@@ -106,6 +138,8 @@ describe("la liste des collègues IA", () => {
       ["risque", "Nom de risque"],
       ["courrier", "Nom de courrier"],
       ["équipe achats", "Nom de équipe achats"],
+      // Un agent externe n'annonce pas de description : son nom vient d'ailleurs.
+      ["externe", ""],
     ]);
     expect(lus).toEqual([]);
   });
