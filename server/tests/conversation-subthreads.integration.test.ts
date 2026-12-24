@@ -487,7 +487,8 @@ describe("supprimer une conversation supprime les fils de ses sous-agents", () =
     createdThreadIds.push(parent, sub);
     const durable = await runner();
 
-    // Le tour du collègue a lancé l'appel et attend son sous-agent ; rien n'est encore écrit.
+    // Le tour du collègue a lancé l'appel et attend son sous-agent ; l'appel n'est encore écrit nulle
+    // part. Du tour, la base ne garde que la demande et sa marque (#2012).
     const parentGate = deferred();
     const parentRun = startRun(
       durable,
@@ -511,7 +512,15 @@ describe("supprimer une conversation supprime les fils de ses sous-agents", () =
       new GatedAgent(subGate.promise),
     );
     expect(ɵGLOBAL_STORE.peek(sub)?.isRunning).toBe(true);
-    expect(await inBase(parent)).toBe(false);
+    // Le début du tour s'écrit après son premier événement, puis passe par la file du fil.
+    for (let i = 0; i < 100 && !(await inBase(parent)); i += 1)
+      await Bun.sleep(10);
+    const [commence] = await database
+      .select({ events: localThreadRuns.events })
+      .from(localThreadRuns)
+      .where(eq(localThreadRuns.threadId, parent));
+    expect(JSON.stringify(commence?.events)).toContain("tour-commence");
+    expect(JSON.stringify(commence?.events)).not.toContain(toolCallId);
 
     const purging = purgingSubthreadsOnDelete(baseStore, {
       database,
