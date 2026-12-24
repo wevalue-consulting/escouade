@@ -114,6 +114,11 @@ export type OfficeReading =
        */
       sheets?: number;
       /**
+       * Escouade (#1030) : les feuilles dont la lecture des valeurs s'est arrêtée à une cellule en
+       * double ou hors d'ordre, quand il y en a. La note le dit : le classeur n'a pas été tout lu.
+       */
+      disordered?: number;
+      /**
        * Escouade (#1077) : la restriction de modification d'un document Word, toujours présente pour
        * un `.docx`, absente pour les autres formats (`restriction-modification.ts`).
        */
@@ -3205,6 +3210,8 @@ type SheetsResult = {
   /** Où reprendre quand la place a manqué hors d'une cellule (#658) : voir `SheetOutput.next`. */
   next: SheetStop | null;
   count: number;
+  /** Les feuilles arrêtées à une cellule en double ou hors d'ordre (#1030). */
+  disordered?: number;
 };
 
 /** Caractères au plus pour une liste de feuilles de l'en-tête ; au-delà, leur nombre (#658). */
@@ -3470,6 +3477,8 @@ class SheetOutput {
   stop: SheetStop | null = null;
   readonly comments: CellComment[] = [];
   index = 0;
+  /** Les feuilles arrêtées à une cellule en double ou hors d'ordre (#1030). */
+  disordered = 0;
   /** Le rang de la dernière feuille dont toutes les valeurs ont été écrites (#658). */
   private valuesThrough = 0;
 
@@ -3550,6 +3559,25 @@ class SheetOutput {
         cell: `${columnName(column)}${row}`,
       };
     }
+  }
+
+  /**
+   * Escouade (#1030) : une cellule écrite deux fois, ou avant la précédente, arrête la lecture des
+   * valeurs de sa feuille. Dit même quand la cellule précède le départ : la suite manque aussi. Si la
+   * place manque pour le dire en entier, la reprise se fait à la dernière cellule lue, et le redit.
+   */
+  disorder(
+    cell: { column: number; row: number },
+    last: { column: number; row: number },
+  ): void {
+    this.disordered++;
+    const at = `${columnName(cell.column)}${cell.row}`;
+    const previous = `${columnName(last.column)}${last.row}`;
+    this.block(
+      `(Suite de la feuille non lue : le fichier écrit une valeur en ${at} après celle de ${previous}, ${at === previous ? "la même cellule, qui a donc deux valeurs" : "en double ou hors de l'ordre des cellules"}. Ne cite pas ${at} et ne conclus rien de ce qui manque. Le classeur est mal formé : il faut l'ouvrir dans Excel ou LibreOffice, vérifier ses valeurs et l'enregistrer à nouveau.)`,
+    );
+    if (this.writer.full)
+      this.stop ??= { index: this.index, count: this.count, cell: previous };
   }
 
   /** Le commentaire d'une cellule, gardé pour la liste s'il ne précède pas le départ. */
@@ -3805,6 +3833,7 @@ function readXlsxComments(
 /** Une cellule Excel en cours de lecture. */
 type XlsxCell = {
   column: number;
+  row: number;
   type: string;
   style: number;
   value: string[] | null;
@@ -3813,9 +3842,18 @@ type XlsxCell = {
   inline: string[] | null;
 };
 
-/** Une feuille Excel, cellule par cellule. */
+/**
+ * Une feuille Excel, cellule par cellule. Escouade (#1030) : l'adresse écrite sur une cellule décide
+ * seule de sa place, ligne comprise ; sans adresse, la cellule suit la précédente. La lecture, la
+ * coupe et la reprise vont dans l'ordre des cellules : une valeur écrite deux fois ou avant la
+ * précédente n'est donc pas lue, ni ce qui la suit dans la feuille, et le texte le dit. Excel n'écrit
+ * pas de tels fichiers : choisir une des deux valeurs serait en inventer une.
+ */
 class XlsxSheetReader implements XmlHandler {
   private row = 0;
+  /** La dernière cellule qui porte une valeur ou une formule. */
+  private last = { row: 0, column: 0 };
+  private disordered = false;
   private column = 0;
   private rowHidden = false;
   private readonly hiddenColumns = new ColumnFlags();
@@ -3856,9 +3894,7 @@ class XlsxSheetReader implements XmlHandler {
       case "x:row": {
         const declared = intAttribute(attributes.r);
         this.row =
-          declared !== undefined &&
-          declared > this.row &&
-          declared <= SHEET_MAX_ROWS
+          declared !== undefined && declared > 0 && declared <= SHEET_MAX_ROWS
             ? declared
             : this.row + 1;
         this.column = 0;
@@ -3870,10 +3906,11 @@ class XlsxSheetReader implements XmlHandler {
       }
       case "x:c": {
         const at = parseCell(attributes.r ?? "");
-        this.column =
-          at && at.column > this.column ? at.column : this.column + 1;
+        this.column = at?.column ?? this.column + 1;
+        this.row = at?.row ?? this.row;
         this.cell = {
           column: this.column,
+          row: this.row,
           type: attributes.t ?? "n",
           style: intAttribute(attributes.s) ?? 0,
           value: null,
@@ -3948,7 +3985,7 @@ class XlsxSheetReader implements XmlHandler {
 
   private formulaOf(cell: XlsxCell): string | null {
     const written = cell.formula === null ? null : cell.formula.join("").trim();
-    const at = `${columnName(cell.column)}${this.row}`;
+    const at = `${columnName(cell.column)}${cell.row}`;
     if (cell.formulaShared) {
       const { si, master } = cell.formulaShared;
       if (master && written) {
@@ -3966,7 +4003,7 @@ class XlsxSheetReader implements XmlHandler {
   }
 
   private emit(cell: XlsxCell): void {
-    if (this.output.full) return;
+    if (this.output.full || this.disordered) return;
     const formula = this.formulaOf(cell);
     const raw = cell.value === null ? null : cell.value.join("");
     const kind = this.styles[cell.style] ?? null;
@@ -4009,11 +4046,21 @@ class XlsxSheetReader implements XmlHandler {
       }
     }
     if (value === null && formula === null) return;
+    const last = this.last;
+    if (
+      cell.row < last.row ||
+      (cell.row === last.row && cell.column <= last.column)
+    ) {
+      this.disordered = true;
+      this.output.disorder(cell, last);
+      return;
+    }
+    this.last = { row: cell.row, column: cell.column };
     this.output.cell(
       cell.column,
-      this.row,
+      cell.row,
       cellLine(
-        `${this.reference}!${columnName(cell.column)}${this.row}`,
+        `${this.reference}!${columnName(cell.column)}${cell.row}`,
         value ?? "valeur non enregistrée",
         formula,
         cellMark(
@@ -4100,6 +4147,7 @@ function readXlsx(
         stop: null,
         next: output.next,
         count,
+        disordered: output.disordered,
       };
     output.sheet(sheet.name, sheet.hidden);
     // Une feuille d'avant le départ (#658) n'est pas même ouverte.
@@ -4126,6 +4174,7 @@ function readXlsx(
         stop: output.stop,
         next: output.next,
         count,
+        disordered: output.disordered,
       };
     }
     output.sheetDone();
@@ -4142,6 +4191,7 @@ function readXlsx(
     stop: output.stop,
     next: null,
     count,
+    disordered: output.disordered,
   };
 }
 
@@ -5671,6 +5721,7 @@ export function readOfficeDocument(
     let stop: SheetStop | null = null;
     let next: SheetStop | null = null;
     let count: number | null = null;
+    let disordered = 0;
     let restriction: WordEditRestriction | null = null;
     let searchText: WordSearchText | null = null;
     if (zip.has("mimetype")) {
@@ -5707,7 +5758,13 @@ export function readOfficeDocument(
           searchText = readWordSearchText(zip, main.name, limits.maxCharacters);
       } else if (format === "pptx") cut = readPptx(zip, main.name, writer);
       else
-        ({ cut, stop, next, count } = readXlsx(zip, main.name, writer, start));
+        ({
+          cut,
+          stop,
+          next,
+          count,
+          disordered = 0,
+        } = readXlsx(zip, main.name, writer, start));
     }
     return {
       ok: true,
@@ -5724,6 +5781,7 @@ export function readOfficeDocument(
                 ? { readPercent: Math.max(0, cut), next }
                 : { readPercent: Math.max(0, cut) },
       ...(start !== null && count !== null ? { sheets: count } : {}),
+      ...(disordered > 0 ? { disordered } : {}),
       ...(restriction !== null ? { restriction } : {}),
       ...(searchText !== null ? { searchText } : {}),
     };

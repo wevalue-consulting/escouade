@@ -1546,6 +1546,10 @@ describe("les plafonds", () => {
       "nextCell",
       "nextIndex",
       "nextAndSheet",
+      "disorderedZero",
+      "disorderedHuge",
+      "disorderedText",
+      "disorderedDocument",
     ]) {
       const read = await extract(
         new TextEncoder().encode(`PK\u0003\u0004lie:${lie}`),

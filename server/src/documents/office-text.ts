@@ -236,6 +236,11 @@ export type OfficeText = {
    */
   start?: SheetStartRequest & { count: number };
   /**
+   * Escouade (#1030) : le nombre de feuilles dont la lecture des valeurs s'est arrêtée à une cellule
+   * en double ou hors d'ordre. Absent s'il n'y en a pas.
+   */
+  disordered?: number;
+  /**
    * Escouade (#1077) : la restriction de modification d'un document Word, revérifiée
    * (`checkedRestriction`). Toujours présente pour un `.docx`, absente pour les autres formats, dont
    * la restriction n'est pas vérifiée.
@@ -453,6 +458,19 @@ function childAnswer(
     )
       return { ok: false, reason: "failed" };
     value.start = { ...start, count: sheets };
+  }
+  // Escouade (#1030) : la note le répète hors de l'enveloppe, donc un entier borné et rien d'autre.
+  if (reply.disordered !== undefined) {
+    const { disordered } = reply;
+    if (
+      !isSpreadsheet(value.format) ||
+      typeof disordered !== "number" ||
+      !Number.isInteger(disordered) ||
+      disordered < 1 ||
+      disordered > MAX_SHEETS
+    )
+      return { ok: false, reason: "failed" };
+    value.disordered = disordered;
   }
   return { ok: true, value };
 }
@@ -740,14 +758,24 @@ function startSentence(
   return `Classeur lu à partir de la feuille ${index} sur ${count}, cellule ${cell}, ligne par ligne. Ce qui précède n'a pas été lu dans cet appel : ${skipped.join(", ")}, ni leurs commentaires.`;
 }
 
+/** Escouade (#1030) : ce que dit la note quand des feuilles mal formées n'ont pas été lues jusqu'au bout. */
+function disorderSentence(count: number): string {
+  const sheets =
+    count === 1
+      ? "Une feuille mal formée n'a pas été lue"
+      : `${count} feuilles mal formées n'ont pas été lues`;
+  return `${sheets} jusqu'au bout : la lecture s'arrête à une cellule en double ou hors d'ordre, que le texte nomme. Aucune reprise ne lira la suite de ${count === 1 ? "cette feuille" : "ces feuilles"}.`;
+}
+
 /** Ce que dit la note d'un classeur coupé, sans ses crochets. */
 function sheetCutSentence(
   truncated: Exclude<OfficeText["truncated"], false>,
   limits: OfficeCutNoteOptions,
+  disordered: boolean,
 ): string {
   const { readPercent, sheet, next } = truncated;
   if (readPercent >= 100) {
-    return `Classeur coupé : limite de ${limits.maxCharacters} caractères atteinte. Toutes les valeurs ont été lues, mais pas tout ce qui les suit : la liste des cellules fusionnées, les commentaires ou la note sur le texte masqué peuvent manquer.`;
+    return `Classeur coupé : limite de ${limits.maxCharacters} caractères atteinte. ${disordered ? "Les autres valeurs" : "Toutes les valeurs"} ont été lues, mais pas tout ce qui les suit : la liste des cellules fusionnées, les commentaires ou la note sur le texte masqué peuvent manquer.`;
   }
   // La place a manqué hors d'une cellule (#658) : entre deux feuilles, ou dans les fusions de la
   // feuille d'avant. Aucune valeur n'est coupée, et la reprise est la feuille suivante.
@@ -814,7 +842,7 @@ export function officeCutNote(
     .join("\n\n");
 }
 
-/** La note de coupe seule, d'un classeur comme d'un document. */
+/** La note de coupe seule, d'un classeur comme d'un document. Une feuille mal formée se dit (#1030). */
 function officeTextCutNote(
   read: OfficeText,
   limits: OfficeCutNoteOptions,
@@ -823,10 +851,15 @@ function officeTextCutNote(
     const from = read.start ? startSentence(read.start) : null;
     // Un départ au-delà de la dernière feuille : rien n'a été lu, et c'est tout ce qu'il y a à dire.
     if (read.start && read.start.index > read.start.count) return `[${from}]`;
-    if (read.truncated === false)
-      return from === null ? "" : `[${from} Tout ce qui suit a été lu.]`;
-    const cut = sheetCutSentence(read.truncated, limits);
-    return `[${from === null ? "" : `${from} `}${cut}]`;
+    const disorder = read.disordered ? disorderSentence(read.disordered) : null;
+    const end =
+      read.truncated !== false
+        ? sheetCutSentence(read.truncated, limits, disorder !== null)
+        : from !== null && disorder === null
+          ? "Tout ce qui suit a été lu."
+          : null;
+    const said = [from, disorder, end].filter((part) => part !== null);
+    return said.length === 0 ? "" : `[${said.join(" ")}]`;
   }
   if (read.truncated === false) return "";
   const { readPercent } = read.truncated;

@@ -12,7 +12,10 @@
  * échouerait (« malformed »). C'est ainsi que les tests prouvent qu'une partie n'est jamais ouverte.
  */
 import { describe, expect, test } from "bun:test";
-import { sheetStartArgument } from "../src/documents/office-result";
+import {
+  officeToolResult,
+  sheetStartArgument,
+} from "../src/documents/office-result";
 import {
   createOfficeExtractor,
   extractOfficeText,
@@ -580,6 +583,196 @@ describe("un classeur Excel", () => {
     expect(await textOf(book)).toBe(
       "Feuilles sans valeurs à lire (graphiques, macros, dialogues), non ouvertes : « Distante ».",
     );
+  });
+});
+
+describe("l'adresse écrite sur une cellule décide de sa place (#1030)", () => {
+  const sheet = (rows: string) =>
+    xlsx([
+      {
+        name: "Budget",
+        rows,
+        comments: [{ ref: "A1", author: "", text: "à relire" }],
+      },
+      { name: "Suite", rows: xrow(1, '<c r="A1"><v>7</v></c>') },
+    ]);
+  const notRead = (at: string, last: string, how: string) =>
+    `(Suite de la feuille non lue : le fichier écrit une valeur en ${at} après celle de ${last}, ${how}. Ne cite pas ${at} et ne conclus rien de ce qui manque. Le classeur est mal formé : il faut l'ouvrir dans Excel ou LibreOffice, vérifier ses valeurs et l'enregistrer à nouveau.)`;
+  const TWICE = "la même cellule, qui a donc deux valeurs";
+  const DISORDER = "en double ou hors de l'ordre des cellules";
+  const AFTER = [
+    "## Feuille 2 sur 2 : « Suite »",
+    "Suite!A1 = 7",
+    "Commentaires du classeur :",
+    "[commentaire 1] Budget!A1 (sans nom) : à relire",
+  ];
+
+  test("des lignes sans numéro, une ligne vide omise : chaque valeur est rendue à son adresse, formule recopiée comprise", async () => {
+    const text = await textOf(
+      sheet(
+        [
+          '<row><c r="A1"><v>1</v></c></row>',
+          '<row><c r="F3"><f t="shared" ref="F3:F6" si="0">A3*2</f><v>3</v></c></row>',
+          '<row><c r="F6"><f t="shared" si="0"/><v>2316758.05</v></c><c><v>8</v></c></row>',
+          // Sans numéro ni adresse : la ligne et la cellule suivent les précédentes.
+          "<row><c><v>9</v></c></row>",
+          // Le numéro de la ligne et l'adresse de la cellule se contredisent : l'adresse l'emporte.
+          '<row r="8"><c r="B12"><v>10</v></c></row>',
+        ].join(""),
+      ),
+    );
+    expect(text.split("\n\n")).toEqual([
+      "## Feuille 1 sur 2 : « Budget »",
+      [
+        "Budget!A1 = 1",
+        "Budget!F3 = 3 (formule : =A3*2)",
+        "Budget!F6 = 2316758.05 (formule : écrite en F3 et recopiée ici, ses références relatives se décalent de F3 à F6 ; en F3 : =A3*2)",
+        "Budget!G6 = 8",
+        "Budget!A7 = 9",
+        "Budget!B12 = 10",
+      ].join("\n"),
+      ...AFTER,
+    ]);
+  });
+
+  test("une cellule en double : la seconde valeur n'est placée nulle part, la suite de la feuille n'est pas lue et le texte le dit ; la feuille suivante est lue", async () => {
+    const text = await textOf(
+      sheet(
+        [
+          xrow(
+            2,
+            '<c r="H2"><v>1</v></c><c r="H2"><v>2316758.05</v></c><c r="I2"><v>4</v></c>',
+          ),
+          xrow(3, '<c r="A3"><v>5</v></c>'),
+        ].join(""),
+      ),
+    );
+    expect(text.split("\n\n")).toEqual([
+      "## Feuille 1 sur 2 : « Budget »",
+      "Budget!H2 = 1",
+      notRead("H2", "H2", TWICE),
+      ...AFTER,
+    ]);
+  });
+
+  test("une cellule avant la précédente, dans sa ligne ou dans une ligne écrite plus haut : la suite n'est pas lue et le texte le dit", async () => {
+    for (const [rows, at, last] of [
+      [xrow(2, '<c r="C2"><v>1</v></c><c r="B2"><v>2</v></c>'), "B2", "C2"],
+      [
+        xrow(5, '<c r="C5"><v>1</v></c>') + xrow(4, '<c r="D4"><v>2</v></c>'),
+        "D4",
+        "C5",
+      ],
+      // Une ligne répétée, ses cellules sans adresse : son numéro fait foi.
+      [xrow(5, "<c><v>1</v></c>") + xrow(4, "<c/><c><v>2</v></c>"), "B4", "A5"],
+    ] as const) {
+      const parts = (await textOf(sheet(rows))).split("\n\n");
+      expect(parts.slice(2)).toEqual([notRead(at, last, DISORDER), ...AFTER]);
+      expect(parts[1]).toBe(`Budget!${last} = 1`);
+    }
+  });
+
+  test("une cellule vide en double ou hors d'ordre ne cache aucune valeur : la feuille est lue en entier", async () => {
+    const text = await textOf(
+      sheet(
+        xrow(
+          2,
+          '<c r="B2"><v>1</v></c><c r="B2" s="0"/><c r="A2"/><c r="C2"><v>3</v></c>',
+        ),
+      ),
+    );
+    expect(text.split("\n\n")).toEqual([
+      "## Feuille 1 sur 2 : « Budget »",
+      "Budget!B2 = 1\nBudget!C2 = 3",
+      ...AFTER,
+    ]);
+  });
+
+  test("dans la suite d'un classeur aussi : le désordre d'avant le départ est dit, et une coupe dans l'avis donne d'où le relire", async () => {
+    const book = sheet(
+      xrow(2, '<c r="B2"><v>1</v></c><c r="B2"><v>2</v></c>') +
+        xrow(9, '<c r="A9"><v>3</v></c>'),
+    );
+    const later = await extractOfficeText(book, {
+      start: { index: 1, cell: "A5" },
+    });
+    if (!later.ok) throw new Error(`refusé : ${later.reason}`);
+    expect(later.value.text.split("\n\n").slice(0, 2)).toEqual([
+      "## Feuille 1 sur 2 : « Budget »",
+      notRead("B2", "B2", TWICE),
+    ]);
+    const cut = await extractOfficeText(book, { maxCharacters: 100 });
+    if (!cut.ok || cut.value.truncated === false) throw new Error("pas coupé");
+    expect(cut.value.truncated.sheet).toEqual({
+      index: 1,
+      count: 2,
+      cell: "B2",
+    });
+  });
+});
+
+describe("la note du serveur ne dit pas « tout lu » d'une feuille mal formée (#1030, revue de la PR 1885)", () => {
+  const ONE =
+    "Une feuille mal formée n'a pas été lue jusqu'au bout : la lecture s'arrête à une cellule en double ou hors d'ordre, que le texte nomme. Aucune reprise ne lira la suite de cette feuille.";
+  const rows =
+    xrow(2, '<c r="B2"><v>1</v></c><c r="B2"><v>2</v></c>') +
+    xrow(9, '<c r="A9"><v>9</v></c>');
+  const read = async (
+    bytes: Uint8Array,
+    options?: Parameters<typeof extractOfficeText>[1],
+  ) => {
+    const answer = await extractOfficeText(bytes, options);
+    if (!answer.ok) throw new Error(`refusé : ${answer.reason}`);
+    return answer.value;
+  };
+
+  test("lu depuis le début, puis à partir d'une cellule : la note le dit, sans « Tout ce qui suit a été lu »", async () => {
+    const book = xlsx([{ name: "Budget", rows }]);
+    const whole = await read(book);
+    expect(whole).toMatchObject({ truncated: false, disordered: 1 });
+    expect(officeCutNote(whole)).toBe(`[${ONE}]`);
+    const later = await read(book, { start: { index: 1, cell: "A5" } });
+    expect(officeCutNote(later)).toBe(
+      `[Classeur lu à partir de la feuille 1 sur 1, cellule A5, ligne par ligne. Ce qui précède n'a pas été lu dans cet appel : les lignes 1 à 4 de la feuille 1, ni leurs commentaires. ${ONE}]`,
+    );
+  });
+
+  test("les commentaires coupés ensuite : « Les autres valeurs », et chaque feuille mal formée est comptée", async () => {
+    const comments = Array.from({ length: 50 }, (_, at) => ({
+      ref: `A${at + 1}`,
+      author: "Léa",
+      text: "à relire avant le vote",
+    }));
+    const cut = await read(
+      xlsx([
+        { name: "Budget", rows },
+        { name: "Suite", rows, comments },
+      ]),
+      { maxCharacters: 1_500 },
+    );
+    expect(cut).toMatchObject({
+      truncated: { readPercent: 100 },
+      disordered: 2,
+    });
+    const note = officeCutNote(cut, { maxCharacters: 1_500 });
+    expect(note).toStartWith(
+      "[2 feuilles mal formées n'ont pas été lues jusqu'au bout : ",
+    );
+    expect(note).toContain("Aucune reprise ne lira la suite de ces feuilles.");
+    expect(note).toContain("Les autres valeurs ont été lues, mais");
+    expect(note).not.toContain("Toutes les valeurs");
+  });
+
+  test("un connecteur dit la lecture incomplète", async () => {
+    const result = await officeToolResult({
+      response: new Response(new Uint8Array(xlsx([{ name: "Budget", rows }]))),
+      head: "budget.xlsx",
+      name: "budget.xlsx",
+      reader: "alice",
+      source: "Fichiers",
+      claimsSpreadsheet: true,
+    });
+    expect(result).toMatchObject({ truncated: true, note: `[${ONE}]` });
   });
 });
 
