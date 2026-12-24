@@ -905,6 +905,7 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
     const { threadId } = request;
     const thread = ɵGLOBAL_STORE.peek(threadId);
     if (!thread) return;
+    const debut = new Date();
     void this.#chain(threadId, async () => {
       if (this.#purged.has(threadId)) return;
       const garde = await this.#database
@@ -915,6 +916,7 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
             ownerId: thread.ownerId,
             agentId: request.agent.agentId ?? "default",
             messages: request.input.messages ?? [],
+            debut,
           }),
         )
         // Le tour continue, et sa fin écrit tout : c'est elle qui signale une base en panne.
@@ -1231,6 +1233,8 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
               `La conversation ${threadId} appartient en base à une autre personne : ce run n'est pas écrit.`,
             );
           }
+          // Escouade (#2012) : le tour est fini. Avant d'écrire, pour que sa date suive les autres tours.
+          await effacerLesMarques(tx, threadId);
           /*
            * Une mémoire relue : rien de la base ne se perd, sauf la fin qu'un « Régénérer »
            * remplace (#259). Une mémoire non relue ne coupe jamais, et se relit ensuite : ses runs
@@ -1259,7 +1263,6 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
               set: { agentId: run.agentId, messages: written, updatedAt: now },
             });
           await tx.insert(localThreadRuns).values(row).onConflictDoNothing();
-          await effacerLesMarques(tx, threadId);
         })
         .catch((error) => {
           /*

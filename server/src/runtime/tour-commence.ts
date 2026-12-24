@@ -81,10 +81,12 @@ export async function garderLaDemande(
     ownerId,
     agentId,
     messages,
+    debut,
   }: Tour & {
     ownerId: string;
     agentId: string;
     messages: readonly { role: string; id?: unknown }[];
+    debut: Date;
   },
 ): Promise<{ nouvelle: boolean; ajoutes: number } | undefined> {
   const [existing] = await tx
@@ -99,7 +101,6 @@ export async function garderLaDemande(
     .filter((message) => message.role === "user")
     .map((message) => lisible(message) as Message)
     .filter(({ id }) => !connus.has(id));
-  const now = new Date();
   const ecrits = [...base, ...ajoutes];
   await tx
     .insert(localThreads)
@@ -108,13 +109,13 @@ export async function garderLaDemande(
       ownerId,
       agentId,
       messages: ecrits,
-      createdAt: now,
-      updatedAt: now,
+      createdAt: debut,
+      updatedAt: debut,
     })
     .onConflictDoUpdate({
       target: localThreads.id,
       set: {
-        updatedAt: now,
+        updatedAt: debut,
         ...(ajoutes.length > 0 ? { messages: ecrits } : {}),
       },
     });
@@ -125,7 +126,7 @@ export async function garderLaDemande(
       runId: `${PREFIXE}${lisible(runId)}`,
       agentId,
       events: evenements({ threadId, runId: lisible(runId) as string }, false),
-      createdAt: now,
+      createdAt: debut,
     })
     .onConflictDoNothing();
   return { nouvelle: !existing, ajoutes: ajoutes.length };
