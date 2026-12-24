@@ -164,7 +164,7 @@ describe("a text claim has to be corroborated by the bytes", () => {
   });
 
   test("a zero-byte file claiming text/plain is not accepted as anything", () => {
-    // `isValidUtf8` is trivially true for no bytes, so an empty file used to
+    // `isUtf8Text` is trivially true for no bytes, so an empty file used to
     // walk straight through the claim branch. Nothing corroborates a claim
     // about a file that has no contents to corroborate it with.
     const sniffed = sniffMimeType(new Uint8Array(0), "text/plain");

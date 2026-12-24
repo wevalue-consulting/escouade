@@ -197,14 +197,18 @@ describe("sniffMimeType : un binaire en UTF-8 valide n'est pas du texte (#957)",
       );
       expect([controle, ...jugements(octets)]).toEqual([
         controle,
-        // Tabulation, saut de ligne, saut de page et retour chariot : un vrai texte.
-        ...([0x09, 0x0a, 0x0c, 0x0d].includes(controle) ? ACCEPTE : REFUSE),
+        // Tabulation, saut de ligne, saut de page, retour chariot, échappement : un vrai texte.
+        ...([0x09, 0x0a, 0x0c, 0x0d, 0x1b].includes(controle)
+          ? ACCEPTE
+          : REFUSE),
       ]);
     }
   });
 
-  test("un texte réencodé deux fois, un saut de ligne U+0085 et une marque d'ordre restent du texte", () => {
+  test("un texte réencodé deux fois, un journal en couleurs, une fin de fichier 0x1A, U+0085 et une marque d'ordre restent du texte", () => {
     for (const texte of [
+      "\u001b[32mRéussi\u001b[0m 12 fichiers\r\n",
+      `${EXPORT}\u001a`,
       "dâ\u0080\u0099accord;1200,00\r\n",
       "Libellé\u0085Montant",
       `\ufeff${EXPORT}`,

@@ -150,14 +150,16 @@ export const NOT_IN_TEXT =
   /[\u0000-\u0008\u000b\u000e-\u001f\u007f-\u009f]/;
 
 /**
- * Escouade (#957) : les mêmes, moins ceux de C1, pour un texte déjà reconnu en UTF-8. Un binaire dont
- * les octets forment de l'UTF-8 (l'en-tête d'un exécutable ELF) porte des caractères de C0. Ceux de
- * C1, eux, y viennent d'un vrai texte réencodé deux fois (« d’accord » devenu « dâ\u0080\u0099accord »),
- * qui se lit encore, ou d'un saut de ligne d'ordinateur central (U+0085).
+ * Escouade (#957) : les mêmes, moins ceux qu'un vrai texte en UTF-8 porte. Un binaire dont les octets
+ * forment de l'UTF-8 (l'en-tête d'un exécutable ELF) en a d'autres, à commencer par l'octet nul.
+ *  - Ceux de C1 : un texte réencodé deux fois (« d’accord » devenu « dâ\u0080\u0099accord »), qui se
+ *    lit encore, ou un saut de ligne d'ordinateur central (U+0085).
+ *  - L'échappement (0x1B) : le journal d'un terminal, avec ses couleurs.
+ *  - 0x1A en dernier caractère seulement : la fin de fichier que d'anciens logiciels écrivent.
  */
 const NOT_IN_UTF8_TEXT =
   // biome-ignore lint/suspicious/noControlCharactersInRegex: ce sont eux qu'on cherche.
-  /[\u0000-\u0008\u000b\u000e-\u001f\u007f]/;
+  /[\u0000-\u0008\u000b\u000e-\u0019\u001c-\u001f\u007f]|\u001a(?!$)/;
 
 /**
  * Escouade (#957) : le début d'un fichier trop gros pour être joint comme un texte, ou le fichier
@@ -382,7 +384,8 @@ function utf16Text(bytes: Uint8Array, cut = false): string | null {
  *
  * Escouade (#957) : un texte en UTF-8 ne porte pas non plus de caractère de contrôle, et au plus
  * `MAX_FILE_BYTES` octets sont décodés. Un type de texte rendu pour un fichier plus gros n'a été
- * vérifié que sur son début : l'appelant doit appliquer cette limite, comme la route.
+ * vérifié que sur son début : l'appelant doit appliquer cette limite, comme la route. Une transcription,
+ * elle, est décodée en entier : la route vérifie sa taille avant.
  *
  * Escouade (#742) : le contrôle des quatre types texte accepte aussi un texte
  * en Windows-1252 sans caractère de contrôle (`isWindows1252Text`).
