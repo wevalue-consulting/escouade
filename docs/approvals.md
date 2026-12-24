@@ -1665,16 +1665,20 @@ Trois règles valent pour la carte d'un envoi reconnu :
     laisse la valeur passer à la ligne, est équivalent : la garde de la citation ne compte que les
     fermants de la ligne du masque, et en refuse un qui vient après.
   - **La marge de temps d'un nom répété, et la mémoire du masque** (#916). `pw:=;` répété, un nom de
-    secret tous les cinq signes, était le texte le plus lent : à 150 000 caractères, la plus grande
-    taille qui a deux passages, le masque puis le refus prenaient 380 ms sur une machine de la
-    taille de celles de la CI. Ils en prennent 65 à 100. Un nom court se juge une fois par texte ; une valeur
-    déjà masquée, finie par un `;` (des blancs avant lui au besoin) hors d'une chaîne, ne se relit pas au passage qui confirme le
-    masque ; et `hidesSecret` demande seulement si le masque changerait le texte (`leMasqueChange`),
-    en s'arrêtant au premier nom dont la valeur change, au lieu de refaire tous les passages. Les
-    mots lus par le masque des options, gardés d'un texte à l'autre (`COMMANDES_LUES`, jusqu'à 4 096
-    mots de 64 signes, dont `admin:…`), ne vivent plus que le temps d'un texte. Le masque et le
-    refus rendent exactement ceux d'avant : 340 000 textes tirés au hasard, sans un écart. Vérifié
-    par `server/tests/repere-secret-916.test.ts` ; banc `server/scripts/mutants-masque-916.ts`.
+    secret tous les cinq signes, prenait 380 à 450 ms pour le masque puis le refus à 150 000
+    caractères, la plus grande taille qui a deux passages, sur une machine de quatre cœurs. Il en
+    prend 65 à 110. Un nom court se juge une fois par texte ; une valeur déjà masquée, finie par un
+    `;` (des blancs avant lui au besoin) hors d'une chaîne, ne se relit pas au passage qui confirme
+    le masque ; et `hidesSecret` demande seulement si le masque changerait le texte
+    (`leMasqueChange`). Il s'arrête au premier nom dont la valeur est prise ; un texte qui porte déjà
+    un `[private value]` passe par un passage entier, car un masque suivant peut y rendre ce que
+    celui d'un nom a changé. D'autres textes d'un nom répété (`pw=a `, `--pw:a `) restent près de
+    150 ms, ou au-dessus sur une machine chargée, plus rapides qu'avant. Les mots lus par le masque
+    des options, gardés d'un texte à l'autre (`COMMANDES_LUES`, jusqu'à 4 096 mots de 64 signes, dont
+    `admin:…`), ne vivent plus que le temps d'un texte. Le masque et le refus rendent ceux d'avant :
+    253 000 textes tirés au hasard, formes déjà masquées et imbriquées comprises, sans un écart.
+    Vérifié par `server/tests/repere-secret-916.test.ts` ; banc
+    `server/scripts/mutants-masque-916.ts`.
   - **Reste ouvert.**
     - Le masque ne prend que ce qui a la forme d'un secret : un nom de secret, `Bearer`, un
       en-tête, une option, une adresse, une phrase ou un jeton d'une forme connue (#844). Une

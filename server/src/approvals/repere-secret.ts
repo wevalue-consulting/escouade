@@ -1350,8 +1350,8 @@ function nomsJuges(): (nom: string, dansUneRequete: boolean) => boolean {
  * est passé, comme l'expression d'avant #907, qui ne le lisait pas : le masque d'avant, signe pour
  * signe.
  *
- * Escouade (#916) : avec `auPremier`, le masque s'arrête après la première valeur qu'il change : le
- * texte rendu dit seulement s'il en change une ({@link leMasqueChange}).
+ * Escouade (#916) : avec `auPremier`, le masque s'arrête après la première valeur qu'il prend : le
+ * texte rendu dit seulement s'il en prend une ({@link leMasqueChange}).
  */
 export function masquerApresUnNom(
   texte: string,
@@ -1489,7 +1489,7 @@ export function masquerApresUnNom(
       lignes,
     );
     copie = finDuMasqueLu > debutDeLaValeur ? finDuMasqueLu : finDeLaValeur;
-    if (auPremier && texte.slice(debutDeLaValeur, copie) !== MASQUE) break;
+    if (auPremier) break;
   }
   morceaux.push(texte.slice(copie));
   return morceaux.join("");
@@ -3717,11 +3717,15 @@ export function masquerLesSecrets(
  * jusqu'au bout. Il rend tel quel un texte que son premier passage laisse tel quel, et lui seul : ce
  * qu'il rend d'autre, un passage le laisse tel quel, ce que ce texte n'est pas. Le refus d'une carte
  * (`hidesSecret`, `types.ts`) ne demande que cela, et relisait tous les passages. Le masque d'un nom,
- * lu en premier, s'arrête à la première valeur qu'il change.
+ * lu en premier, s'arrête à la première valeur qu'il prend : un texte sans `[private value]` en a
+ * alors un, et aucun masque suivant ne le retire. Un texte qui en porte déjà un passe par le passage
+ * entier : un masque suivant peut y rendre ce que celui d'un nom a changé
+ * (`--password:[private [private value]]`).
  */
 export function leMasqueChange(texte: string): boolean {
   return (
-    masquerApresUnNom(texte, true, false, true) !== texte ||
+    (!texte.includes(MASQUE) &&
+      masquerApresUnNom(texte, true, false, true) !== texte) ||
     stable(texte, true, 1) !== texte
   );
 }

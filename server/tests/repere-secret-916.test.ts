@@ -53,6 +53,14 @@ describe("le refus lit un seul passage, et reste d'accord avec le masque (#916)"
     ["4111 1111 1111 1111", true],
     ["Bearer $API_TOKEN", false],
     ["pageToken = None", false],
+    // Un masque suivant rend le texte que celui d'un nom a changé : déjà masqué, il passe.
+    ["--password:[private [private value]]", false],
+    ["--token:[private [private value]] && ls", false],
+    ["--password:[private [private value]] --token=zz916", true],
+    // Le même nom, permis dans la requête d'une adresse, puis pas ailleurs.
+    ["https://a/?pageToken=abc", false],
+    ["https://a/?pageToken=abc pageToken=zz916", true],
+    ["pageToken=zz916 https://a/?pageToken=abc", true],
     ["", false],
   ])("%j", (texte, refuse) => {
     expect(hidesSecret({ command: texte })).toBe(refuse);
