@@ -2323,7 +2323,9 @@ pouvez aussi modifier le texte et appuyer sur **Entrée** dans le champ.
 | **Refuser** | Il ne le fait pas, et sait que vous avez dit non. |
 
 Après **Refuser**, la même action, ou une action équivalente, est refusée dans la conversation tant
-que vous n'avez pas écrit de nouveau au collègue IA. Une action qui attend déjà votre réponse
+que vous n'avez pas écrit de nouveau au collègue IA. Ensuite, il peut vous la redemander, par exemple
+s'il reprend un lot depuis le début après « Continuez. » : la carte dit alors « Vous avez déjà refusé cette
+action dans cette conversation. » (#2207). Une action qui attend déjà votre réponse
 n'ouvre pas de seconde carte. Pour une action de son ordinateur, l'étape est alors marquée
 **Bloqué** dans la conversation, avec « Vous l'avez refusé. » ou « Cette demande attend déjà
 votre réponse. » L'activité de l'ordinateur dit la même phrase, et y marque **Refusé** une action

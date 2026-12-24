@@ -45,8 +45,9 @@ import {
 import { estEcritureGrist, historiqueGrist } from "../runtime/historique-grist";
 import { journaliserLeRefus, TraceRefuseeError } from "../trace-obligatoire";
 import { isMarkedUntrusted } from "../untrusted-content";
+import { destinatairesDe, estUneReponse } from "./destinataires-ecrits";
+import { avecEnvoiIdentique } from "./envoi-identique";
 import type { ResultatsDuFil } from "./etat-des-appels";
-import type { ParolesDepuis } from "./paroles-depuis";
 import { eventContent, eventResult, reviewedEvent } from "./event";
 import { additionResult, reviewedAddition } from "./grist-add";
 import {
@@ -66,9 +67,8 @@ import {
   reviewedMail,
   usesMailSender,
 } from "./mail";
-import { destinatairesDe, estUneReponse } from "./destinataires-ecrits";
-import { avecEnvoiIdentique } from "./envoi-identique";
 import { directLinksInText } from "./outside-content";
+import type { ParolesDepuis } from "./paroles-depuis";
 import {
   decideAction,
   effectiveHostCommandPolicy,
@@ -721,6 +721,7 @@ export function createApprovalService(
           : undefined;
       const userTurns = userTurnsOf(continuation);
       let replacesGristRequestId: string | undefined;
+      let dejaRefusee = false;
       if (policy && equivalence && continuation) {
         const prior = await policy.findEquivalent({
           ownerUserId: candidate.actorId,
@@ -769,6 +770,8 @@ export function createApprovalService(
           });
           throw new ApprovalRefusedError(DECLINED_BY_PERSON);
         }
+        // Escouade (#2207) : refusée avant que la personne réécrive. Elle peut être redemandée.
+        dejaRefusee = prior?.decision === "deny";
       }
       /*
        * A trusted read in a task is judged as the read it is, the way a check-in judges it: the
@@ -850,7 +853,14 @@ export function createApprovalService(
       const action: ApprovalAction = {
         ...approvalAction(asked),
         ...(demandeDuPoste ? { demandeDuPoste: true } : {}),
-        ...(outcome ? { policy: outcome } : {}),
+        ...(outcome
+          ? {
+              policy: {
+                ...outcome,
+                ...(dejaRefusee ? { dejaRefusee: true as const } : {}),
+              },
+            }
+          : {}),
         ...(equivalence ? { equivalence, userTurns } : {}),
       };
       const retrait = retraitDeConsultation(action);
@@ -1913,6 +1923,7 @@ function publicApproval(
                 : {}),
               ...(action.policy.kind ? { kind: action.policy.kind } : {}),
               ...(action.policy.closed ? { closed: true } : {}),
+              ...(action.policy.dejaRefusee ? { dejaRefusee: true } : {}),
             },
           }
         : {}),

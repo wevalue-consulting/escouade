@@ -499,3 +499,46 @@ test("declining one connector call does not decline a different call to the same
   expect(await suspends(service.gate(email("b@example.test")))).toBeTrue();
   await store.setEnabled(owner, false);
 });
+
+test("une action refusée, redemandée après un nouveau message, a une carte qui dit ce refus (#2207)", async () => {
+  await store.setEnabled(owner, true);
+  const thread = `${prefix}-thread-deja-refusee`;
+  /** Le dépôt de ce fichier, demandé après `paroles` messages de la personne. */
+  const depot = async (filename: string, paroles: number) => {
+    const base = candidate();
+    const demande = candidate({
+      toolRef: "mcp/archives/upload_file",
+      scope: "archives",
+      args: { filename },
+      target: { serverId: "archives", toolName: "upload_file" },
+      continuation: {
+        ...(base.continuation as NonNullable<
+          ApprovalCandidate["continuation"]
+        >),
+        threadId: thread,
+        args: { filename },
+        messages: Array.from({ length: paroles }, (_, index) => ({
+          id: `m-${index}`,
+          role: "user" as const,
+          content: "Continuez.",
+        })),
+      },
+    });
+    expect(await suspends(service.gate(demande))).toBeTrue();
+    const carte = (await service.inbox(owner)).requests.find(
+      (row) => row.action.toolCallId === demande.continuation?.toolCallId,
+    );
+    if (!carte) throw new Error("Carte attendue.");
+    return carte;
+  };
+  const premiere = await depot("copie-07.md", 1);
+  expect(premiere.action.policy).not.toHaveProperty("dejaRefusee");
+  await service.decide(owner, premiere.id, "deny");
+  expect((await depot("copie-07.md", 2)).action.policy).toMatchObject({
+    dejaRefusee: true,
+  });
+  expect((await depot("copie-08.md", 2)).action.policy).not.toHaveProperty(
+    "dejaRefusee",
+  );
+  await store.setEnabled(owner, false);
+});

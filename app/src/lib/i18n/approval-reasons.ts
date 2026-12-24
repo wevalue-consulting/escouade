@@ -94,12 +94,27 @@ const estUneCategorie = (kind: unknown): kind is ActionKind =>
  * tel quel, pour ne jamais rien cacher de ce que la personne doit lire avant de valider.
  */
 export function approvalReasonForPerson(
-  policy: {
-    reason: string;
-    reasonId?: unknown;
-    reasonMore?: unknown;
-    kind?: unknown;
+  policy: Raison & {
+    /** Escouade (#2207) : dite en premier, pour qu'une carte identique à la première s'en distingue. */
+    dejaRefusee?: unknown;
   },
+  action?: { toolRef: string; args?: unknown },
+): string {
+  const raison = raisonDeLaCarte(policy, action);
+  return policy.dejaRefusee === true
+    ? `${t("Vous avez déjà refusé cette action dans cette conversation.", "You already denied this action in this conversation.")} ${raison}`
+    : raison;
+}
+
+type Raison = {
+  reason: string;
+  reasonId?: unknown;
+  reasonMore?: unknown;
+  kind?: unknown;
+};
+
+function raisonDeLaCarte(
+  policy: Raison,
   action?: { toolRef: string; args?: unknown },
 ): string {
   if (action?.toolRef === GRIST_ADD && policy.reason === GRIST_WRITE_REASON)
