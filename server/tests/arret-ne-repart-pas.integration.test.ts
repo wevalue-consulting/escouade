@@ -896,7 +896,18 @@ describe("#603 : la routine qui attendait une validation, quand la reprise est a
       })
       .where(reprise);
     // Le sixième passage ne peut toujours pas écrire. Seul l'avis reste en file.
-    await cas.tick();
+    const journal = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await cas.tick();
+      // #684 : un seul diagnostic, qui dit la suite.
+      expect(journal).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(journal.mock.calls[0]![0])).toMatchObject({
+        type: "approval-resume-error",
+        error: expect.stringContaining("Sa remise sera retentée."),
+      });
+    } finally {
+      journal.mockRestore();
+    }
     const [rendue] = await database.select().from(workItems).where(reprise);
     expect(rendue).toMatchObject({
       attempts: 6,

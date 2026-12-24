@@ -3455,6 +3455,12 @@ groupe. Aucun avis de
 délai n'est envoyé dans Slack ou par téléphone. Si la conversation a été effacée, le serveur
 abandonne l'avis dès la première tentative de remise et le signale au journal.
 
+Si la base ne répond pas au moment d'écrire l'avis, le serveur le garde en file et le retente toutes
+les minutes, pendant sept jours à partir du délai, même quand la réponse était plus ancienne (#683).
+Le tour ne repart pas. Chaque essai en échec écrit une seule ligne au journal,
+`person-response-deadline-retry`, qui dit que la remise sera retentée (#684). Après une validation,
+cette ligne est `approval-resume-error`, avec la même phrase.
+
 **Refus du verrou** (#435). Quand un tour est refusé parce qu'un autre tour tient la conversation,
 ou perd le verrou de la conversation en cours de route, la raison dite à la personne est **the
 conversation was busy with another reply** : pour une réponse comme ci-dessus, dans la ligne

@@ -992,7 +992,11 @@ export function createApprovalResumeTick(deps: {
           delayMs: 10_000,
           reason: "The deadline notice could not be recorded.",
         });
-        throw error;
+        // Escouade (#684) : le seul diagnostic de cette panne, `approval-resume-error`.
+        throw new Error(
+          `L'avis de délai n'a pas pu être écrit dans la conversation. Sa remise sera retentée. Raison : ${reasonWithoutStatement(error)}`,
+          { cause: error },
+        );
       }
     }
     if (
