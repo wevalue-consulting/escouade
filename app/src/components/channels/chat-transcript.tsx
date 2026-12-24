@@ -247,13 +247,19 @@ import {
   turnsOf,
 } from "./transcript-turns";
 import {
+  citationsDuBrouillon,
   referenceLocale,
   reponseDitExport,
   type Source,
   sourceDeTranscription,
   typeExport,
+  repere,
 } from "./transcription";
-import { type SourceDocs, useLecturesDocs } from "./transcription-docs";
+import {
+  reperesDocs,
+  type SourceDocs,
+  useLecturesDocs,
+} from "./transcription-docs";
 import { VoiceChatCard } from "./voice-chat-card";
 
 type ChatTranscriptProps = {
@@ -1666,6 +1672,7 @@ function useTranscriptions(
   items: readonly TranscriptItem[],
   premiereLigne: number,
   docs: ReadonlyMap<string, SourceDocs>,
+  textes: ReadonlyMap<string, string>,
 ) {
   const [pieces, changer] = useState(
     () => new Map<string, TranscriptionJointe>(),
@@ -1684,7 +1691,7 @@ function useTranscriptions(
   // les mêmes `Map` tant que leur contenu ne change pas : sinon chaque
   // réponse et chaque carte du fil se redessinent à chaque jeton.
   const precedent = useRef<PiecesDuFil>(undefined);
-  const suite = piecesDuFil(items, premiereLigne, docs, pieces);
+  const suite = piecesDuFil(items, premiereLigne, docs, pieces, textes);
   const stable = {
     reponses: garderPieces(precedent.current?.reponses, suite.reponses),
     avant: garderPieces(precedent.current?.avant, suite.avant),
@@ -1731,12 +1738,69 @@ function garderPieces(
   return identique ? avant : suite;
 }
 
+/** Une demande qui a donné des transcriptions, et les repères que ses réponses en citent. */
+type TranscriptionsCitees = {
+  sources: readonly PieceAComparer[];
+  reperes: Set<string>;
+};
+
+/**
+ * Les repères qu'un texte cite de ces sources, comme `RelireTranscription` les lit : `[5]` dans Docs,
+ * une heure si la source en a. Une heure vaut à la seconde : `00:07` et `00:00:07,100` sont le même.
+ */
+function reperesCites(texte: string, sources: readonly PieceAComparer[]) {
+  const reperes = new Set<string>();
+  let citation = false;
+  for (const { source } of sources)
+    for (const lu of source.type === "docs"
+      ? reperesDocs(texte, source.hasTimestamps)
+      : citationsDuBrouillon(texte)) {
+      const heure = repere(lu.debut);
+      reperes.add(heure ? String(heure.secondes) : lu.debut);
+      if (lu.citation) citation = true;
+    }
+  return { reperes, citation };
+}
+
+/**
+ * Escouade (#2155) : les transcriptions qu'une réponse suivante cite encore. « Non, c'est Zoé qui s'en
+ * charge » ne rejoint pas le fichier, mais le compte rendu corrigé en garde les repères : c'est lui qui
+ * part, et c'est lui qu'on doit pouvoir vérifier.
+ *
+ * Une heure seule ne suffit pas : « Le rappel est inscrit à 10:00 » n'est pas un passage. Il faut un
+ * repère déjà cité d'après cette transcription, ou, si le fil n'en porte aucune autre (`seule`), une
+ * citation entre guillemets suivie de son repère. Entre deux transcriptions, celle qui partage le plus
+ * de repères, puis la plus récente.
+ */
+function transcriptionsCitees(
+  texte: string,
+  connues: readonly TranscriptionsCitees[],
+  seule: boolean,
+): TranscriptionsCitees | undefined {
+  let choisie: TranscriptionsCitees | undefined;
+  let communs = 0;
+  for (const connue of connues) {
+    const { reperes, citation } = reperesCites(texte, connue.sources);
+    let nombre = 0;
+    for (const cite of reperes) if (connue.reperes.has(cite)) nombre++;
+    if (nombre ? nombre >= communs : seule && citation) {
+      choisie = connue;
+      communs = nombre;
+    }
+  }
+  return choisie;
+}
+
 function piecesDuFil(
   items: readonly TranscriptItem[],
   premiereLigne: number,
   docs: ReadonlyMap<string, SourceDocs>,
   pieces: ReadonlyMap<string, TranscriptionJointe>,
+  // Chaque réponse entière, sous l'id de sa dernière ligne (`answersToCopy`).
+  textes: ReadonlyMap<string, string>,
 ) {
+  const connues: TranscriptionsCitees[] = [];
+  let citees: TranscriptionsCitees | undefined;
   const reponses = new Map<string, readonly PieceAComparer[]>();
   let lectures: PieceAComparer[] = [];
   let ordre = 0;
@@ -1754,6 +1818,7 @@ function piecesDuFil(
       demande = turnOf(item);
       lectures = [];
       piece = undefined;
+      citees = undefined;
       for (const fichier of item.attachments) {
         // #1301. Une pièce antérieure à la première ligne dessinée n'a
         // pas de tuile. Proposer son nom aux validations suivantes, sans
@@ -1811,9 +1876,33 @@ function piecesDuFil(
         if (item.id !== demande) {
           piece = undefined;
           lectures = [];
+          citees = undefined;
         }
-      } else if (piece || lectures.length)
-        reponses.set(item.id, piece ? [piece, ...lectures] : lectures);
+        continue;
+      }
+      const texte = textes.get(item.id);
+      if (piece || lectures.length) {
+        const sources = piece ? [piece, ...lectures] : lectures;
+        reponses.set(item.id, sources);
+        if (!citees) {
+          citees = { sources, reperes: new Set() };
+          connues.push(citees);
+        }
+        citees.sources = sources;
+        if (texte)
+          for (const cite of reperesCites(texte, sources).reperes)
+            citees.reperes.add(cite);
+      } else if (texte && connues.length) {
+        const suivie = transcriptionsCitees(
+          texte,
+          connues,
+          presentes.size === 1,
+        );
+        if (!suivie) continue;
+        reponses.set(item.id, suivie.sources);
+        for (const cite of reperesCites(texte, suivie.sources).reperes)
+          suivie.reperes.add(cite);
+      }
     }
   }
   return { reponses, avant };
@@ -3544,7 +3633,7 @@ export function ChatTranscript({
     }
   }
   const docs = useLecturesDocs(restoring ? undefined : threadId, appelsDocs);
-  const transcriptions = useTranscriptions(items, pagesFrom, docs);
+  const transcriptions = useTranscriptions(items, pagesFrom, docs, answers);
   const finPremierCompteRendu = finDuPremierCompteRendu(
     items,
     messages,

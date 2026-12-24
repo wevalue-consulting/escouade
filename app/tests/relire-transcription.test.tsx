@@ -1273,6 +1273,132 @@ test("une seule transcription confirmée sur la demande ouvre des raccourcis en 
   client.clear();
 });
 
+test("#2155, la version corrigée garde ses repères et Rechercher ; une réponse sans passage n'en a pas", async () => {
+  const user = userEvent.setup({ document });
+  const client = new QueryClient();
+  envoyer = () => reponse(srt, SRT_MIME);
+  const dit = (id: string, content: string) => ({
+    id,
+    role: "assistant" as const,
+    content,
+  });
+  const demande = (id: string, content: string) => ({
+    id,
+    role: "user" as const,
+    content,
+  });
+  const vue = render(
+    <QueryClientProvider client={client}>
+      <ChatTranscript
+        busy={false}
+        messages={[
+          { id: "piece", role: "user", content: [piece] },
+          dit("premier", "Paul s'en charge [00:00:07,100]."),
+          demande("corrige", "Non, c'est Claire qui s'en charge."),
+          // Le même passage, écrit sans les heures ni les millisecondes.
+          dit("second", "Claire s'en charge [00:07]."),
+          demande("rappel", "Inscris le rappel."),
+          dit("inscrit", "Le rappel est inscrit à 10:00."),
+          demande("cite", "Quelle phrase le dit ?"),
+          dit("citation", "« Une autre phrase » (00:00:04)."),
+        ]}
+      />
+    </QueryClientProvider>,
+  );
+  await waitFor(() =>
+    expect(
+      vue.getAllByRole("button", { name: /^Relire à (00:00:07,100|00:07) / }),
+    ).toHaveLength(2),
+  );
+  // Une heure qui n'est pas un passage n'ouvre rien ; une citation, si.
+  expect(vue.queryByRole("button", { name: /^Relire à 10:00/ })).toBeNull();
+  const chercher = vue.getAllByRole("button", { name: /^Rechercher dans / });
+  expect(chercher).toHaveLength(3);
+  // La fenêtre montre la version corrigée, pas la première.
+  await user.click(chercher[1] as HTMLElement);
+  const fenetre = await vue.findByRole("dialog");
+  expect(fenetre.textContent).toContain("Claire s'en charge");
+  expect(fenetre.textContent).not.toContain("Paul s'en charge");
+  client.clear();
+});
+
+test("#2155, avec deux transcriptions, la version corrigée rouvre celle dont elle garde les repères", async () => {
+  const client = new QueryClient();
+  envoyer = () => reponse(srt, SRT_MIME);
+  const autre = JSON.parse(
+    JSON.stringify(piece)
+      .replaceAll(id, "22b84cec-bd3b-41fd-a506-994a95d73db3")
+      .replaceAll("Atlas.vtt", "autre.srt"),
+  ) as typeof piece;
+  const vue = render(
+    <QueryClientProvider client={client}>
+      <ChatTranscript
+        busy={false}
+        messages={[
+          { id: "piece-a", role: "user", content: [piece] },
+          { id: "a", role: "assistant", content: "Report [00:00:07,100]." },
+          { id: "piece-b", role: "user", content: [autre] },
+          { id: "b", role: "assistant", content: "Vote [00:00:11]." },
+          { id: "corrige", role: "user", content: "Corrige le premier." },
+          { id: "c", role: "assistant", content: "Avancé [00:00:07,100]." },
+          { id: "autre-sujet", role: "user", content: "Et ailleurs ?" },
+          { id: "d", role: "assistant", content: "« Rien » (00:00:20)." },
+        ]}
+      />
+    </QueryClientProvider>,
+  );
+  await waitFor(() =>
+    expect(
+      vue
+        .getAllByRole("button", { name: /^Rechercher dans / })
+        .map((bouton) => bouton.getAttribute("aria-label")),
+    ).toEqual([
+      "Rechercher dans Atlas.vtt",
+      "Rechercher dans autre.srt",
+      "Rechercher dans Atlas.vtt",
+    ]),
+  );
+  client.clear();
+});
+
+test("#2155, une citation seule n'ouvre rien si le fil porte d'autres transcriptions", async () => {
+  const client = new QueryClient();
+  envoyer = () => reponse(srt, SRT_MIME);
+  const copie = (chiffre: string) =>
+    JSON.parse(
+      JSON.stringify(piece)
+        .replaceAll(id, `${chiffre}${id.slice(1)}`)
+        .replaceAll("Atlas.vtt", `piece-${chiffre}.srt`),
+    ) as typeof piece;
+  const vue = render(
+    <QueryClientProvider client={client}>
+      <ChatTranscript
+        busy={false}
+        messages={[
+          { id: "ensemble", role: "user", content: [copie("2"), copie("3")] },
+          { id: "a", role: "assistant", content: "Deux réunions lues." },
+          { id: "seule", role: "user", content: [piece] },
+          { id: "b", role: "assistant", content: "Vote [00:00:11]." },
+          { id: "question", role: "user", content: "Et la première ?" },
+          { id: "c", role: "assistant", content: "« Rien » (00:00:20)." },
+        ]}
+      />
+    </QueryClientProvider>,
+  );
+  await waitFor(() =>
+    expect(
+      vue.getAllByRole("button", { name: /^Relire la transcription/ }),
+    ).toHaveLength(3),
+  );
+  // Les pièces sont signalées au fil juste après leur tuile.
+  await waitFor(() =>
+    expect(
+      vue.getAllByRole("button", { name: /^Rechercher dans / }),
+    ).toHaveLength(1),
+  );
+  client.clear();
+});
+
 test("#1315, rechercher deux citations sans horaire au clavier puis raccourcir la seconde", async () => {
   const client = new QueryClient();
   const brouillon =
