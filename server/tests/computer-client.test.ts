@@ -259,6 +259,20 @@ describe("acting on an element that is not there", () => {
         }),
     );
 
+  // Escouade (#1971) : l'ordinateur répond 400 et sa phrase, que le collègue IA lit telle quelle.
+  test("une valeur que le champ ne prend pas n'est pas un élément disparu", async () => {
+    const error =
+      "That field is on the page, but it does not take a value written that way: it wants a date written year-month-day, such as 2027-01-12.";
+    const refused = await clientWith(() =>
+      Response.json({ error }, { status: 400 }),
+    )
+      .click({ ref: "e5", snapshotId: 1 })
+      .catch((thrown: unknown) => thrown);
+    expect(refused).toBeInstanceOf(Error);
+    expect(refused).not.toBeInstanceOf(ElementNotFoundError);
+    expect((refused as Error).message).toBe(error);
+  });
+
   test("is its own condition, not an unavailable computer", async () => {
     expect(
       timingOut().click({ ref: "e5", snapshotId: 1 }),

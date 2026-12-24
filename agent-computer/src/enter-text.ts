@@ -4,7 +4,8 @@ import type { Locator } from "playwright";
 type Acting = { timeout: number; signal?: AbortSignal };
 
 /**
- * The text a Bot sent cannot go in this field: a list with no option by that name.
+ * The text a Bot sent cannot go in this field: a list with no option by that name, or, Escouade (#1971), a date, a
+ * time or a number written another way.
  *
  * The caller's to fix, like a stale ref, so the route answers 400 rather than 502. The message names
  * neither the text (a typed value is never echoed) nor the options (they are page content, and page
@@ -15,6 +16,49 @@ export class FieldValueError extends Error {
     super(message);
     this.name = "FieldValueError";
   }
+}
+
+/** Escouade (#1971) : ce qu'attend chaque champ qui n'accepte qu'une forme, exemple compris. */
+const FORMATS: Record<string, string> = {
+  date: "a date written year-month-day, such as 2027-01-12",
+  time: "a time written in 24 hours, such as 14:30",
+  "datetime-local":
+    "a date and time written year-month-dayThour:minute, such as 2027-01-12T14:30",
+  month: "a month written year-month, such as 2027-01",
+  week: "a week written year-W and its number, such as 2027-W02",
+  number:
+    "a number in digits, with a point for decimals and no spaces or unit, such as 1200.50",
+  range: "a number the slider allows, in digits, such as 50",
+  color: "a colour written in lowercase hexadecimal, such as #1a2b3c",
+};
+
+/**
+ * Escouade (#1971) : la valeur ne va pas dans ce champ. Le navigateur le dit dans un message qui cite la
+ * valeur, et que le serveur lisait comme un élément disparu : le collègue IA reprenait un instantané, y
+ * trouvait le même champ, et recommençait. La phrase dit la forme attendue, jamais la valeur.
+ */
+function wrongForField(error: unknown): FieldValueError | undefined {
+  // Le journal qui suit cite la page et la valeur : seule la première ligne décide.
+  const said =
+    error instanceof Error ? (error.message.split("\n")[0] ?? "") : "";
+  if (/Malformed value|Cannot type text into input\[type=number\]/.test(said))
+    return new FieldValueError(
+      "That field is on the page, but it does not take a value written that way.",
+    );
+  const kind = /Input of type "([a-z-]+)" cannot be filled/.exec(said)?.[1];
+  if (kind === "file")
+    return new FieldValueError(
+      "That field takes a file, not text, and a file cannot be attached from here. Ask the person to do it.",
+    );
+  if (kind)
+    return new FieldValueError(
+      "That field takes no text. Click it instead, then take a snapshot to see its state.",
+    );
+  if (/Element is not an <input>/.test(said))
+    return new FieldValueError(
+      "That element takes no text. Take a snapshot and choose a text field.",
+    );
+  return undefined;
 }
 
 /**
@@ -45,7 +89,26 @@ export async function enterText(
     { timeout: acting.timeout },
   );
   if (!options) {
-    await field.fill(text, acting);
+    try {
+      await field.fill(text, acting);
+    } catch (error) {
+      const wrong = wrongForField(error);
+      if (!wrong) throw error;
+      const type = await field
+        .evaluate(
+          (element) =>
+            element instanceof HTMLInputElement ? element.type : "",
+          undefined,
+          { timeout: acting.timeout },
+        )
+        .catch(() => "");
+      const format = FORMATS[type];
+      if (!format) throw wrong;
+      // Le navigateur vide le champ quand il ne comprend pas la valeur.
+      throw new FieldValueError(
+        `That field is on the page, but it does not take a value written that way: it wants ${format}. It may be empty now. Send the value again in that form.`,
+      );
+    }
     return;
   }
   const wanted = text.trim().toLowerCase();

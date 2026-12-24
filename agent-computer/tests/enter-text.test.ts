@@ -129,6 +129,65 @@ describe.skipIf(!asked)("entering text in a form", () => {
     await tab.close();
   });
 
+  // Escouade (#1971) : le serveur lisait ces refus comme un élément disparu, et le collègue IA recommençait.
+  test.each([
+    ["date", "12/01/2027", "2027-01-12", "2027-01-12"],
+    ["time", "14h30", "14:30", "14:30"],
+    ["datetime-local", "12/01 14h", "2027-01-12T14:30", "2027-01-12T14:30"],
+    ["month", "janvier 2027", "2027-01", "2027-01"],
+    ["week", "semaine 2", "2027-W02", "2027-W02"],
+    ["number", "1 200,50 €", "1200.50", "1200.50"],
+    ["range", "moitié", "50", "50"],
+    ["color", "bleu", "#1a2b3c", "#1a2b3c"],
+  ])(
+    "un champ %s refuse « %s » en disant la forme attendue, qui passe ensuite",
+    async (type, wrong, right, kept) => {
+      const tab = await browser.newPage();
+      await tab.setContent(`<input type=${type}>`);
+      const field = tab.locator("input");
+      const refused = await enterText(field, wrong, ACTING).catch(
+        (error: unknown) => error,
+      );
+      expect(refused).toBeInstanceOf(FieldValueError);
+      expect((refused as Error).message).toContain(right);
+      expect((refused as Error).message).not.toContain(wrong);
+      await enterText(field, right, ACTING);
+      expect(await field.inputValue()).toBe(kept);
+      await tab.close();
+    },
+  );
+
+  test.each([
+    ["<input type=file>", "a file cannot be attached"],
+    ["<input type=checkbox>", "Click it instead"],
+    ["<button>Oui</button>", "takes no text"],
+  ])("%s ne prend pas de texte, et le dit", async (html, said) => {
+    const tab = await browser.newPage();
+    await tab.setContent(html);
+    const refused = await enterText(
+      tab.locator("input, button"),
+      "valeur",
+      ACTING,
+    ).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(FieldValueError);
+    expect((refused as Error).message).toContain(said);
+    expect((refused as Error).message).not.toContain("valeur");
+    await tab.close();
+  });
+
+  test("un champ disparu ou verrouillé reste un échec du navigateur", async () => {
+    const tab = await browser.newPage();
+    await tab.setContent("<input readonly>");
+    for (const selector of ["input", "#absent"]) {
+      const failed = await enterText(tab.locator(selector), "x", {
+        timeout: 300,
+      }).catch((error: unknown) => error);
+      expect(failed).not.toBeInstanceOf(FieldValueError);
+      expect((failed as Error).name).toBe("TimeoutError");
+    }
+    await tab.close();
+  });
+
   test("a text box is still filled, replacing what was there", async () => {
     const { tab, refOf } = await openForm();
     await enterText(
