@@ -1228,7 +1228,7 @@ describe("les classeurs Excel au chapitre, avec feuille et cellule (#653)", () =
       message: ILLISIBLE,
     },
     {
-      // Revue de la PR 1022 : un leurre `H2 = 1` avant la vraie, que read_file rend en I2.
+      // Revue de la PR 1022 : un leurre `H2 = 1` avant la vraie, où read_file s'arrête (#1030).
       nom: "une cellule est en double",
       execution: chapitresRetouches(
         FEUILLE,
@@ -1335,6 +1335,12 @@ describe("les classeurs Excel au chapitre, avec feuille et cellule (#653)", () =
           method: 0 as const,
         })),
       ]),
+      message: ILLISIBLE,
+    },
+    {
+      // #1030 : read_file refuse cette archive ; le script y lisait la dernière des deux feuilles.
+      nom: "l'archive a deux fichiers du même nom",
+      execution: zip([...partiesChapitres(), ...partiesChapitres().slice(-1)]),
       message: ILLISIBLE,
     },
     {

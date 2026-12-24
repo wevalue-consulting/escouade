@@ -24,7 +24,9 @@
  *    feuille (revérifiée par le serveur) et qui ne dit jamais « tout lu » à tort ; les suites
  *    `_xHHHH_` d'Excel décodées dans le texte partagé, en ligne, d'une formule et d'un commentaire,
  *    sous leur forme exacte seulement (#1775) ; une durée Excel (`[h]:mm`) ou OpenDocument lue en
- *    heures, au-delà de 24 heures, signe et jours compris (#1774) ;
+ *    heures, au-delà de 24 heures, signe et jours compris (#1774) ; une valeur Excel lue à l'adresse
+ *    de sa cellule, ligne comprise, et une cellule en double ou hors d'ordre qui arrête la lecture de
+ *    sa feuille et le dit (#1030) ;
  *  - la suite d'un classeur (#658) : rien d'avant le départ n'est écrit (valeurs, titres, commentaires,
  *    fusions), une feuille d'avant n'est pas ouverte, une ligne répétée d'avant ne fait pas tourner la
  *    lecture, le départ et le compte des feuilles revérifiés par le serveur, la note qui dit ce qui
@@ -2457,6 +2459,46 @@ const MUTANTS: Mutant[] = [
     from: "        annexes.hidden += dry.hidden;\n",
     to: "",
     suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "la ligne écrite dans l'adresse d'une cellule est ignorée (#1030)",
+    group: "tableur",
+    file: OFFICE_MARKDOWN,
+    from: "        this.row = at?.row ?? this.row;\n",
+    to: "",
+    suites: [SHEETS_SUITE],
+  },
+  {
+    name: "une cellule en double est lue comme une autre valeur de la même cellule (#1030)",
+    group: "tableur",
+    file: OFFICE_MARKDOWN,
+    from: "      (cell.row === last.row && cell.column <= last.column)\n",
+    to: "      (cell.row === last.row && cell.column < last.column)\n",
+    suites: [SHEETS_SUITE],
+  },
+  {
+    name: "une ligne écrite après une ligne plus basse est lue (#1030)",
+    group: "tableur",
+    file: OFFICE_MARKDOWN,
+    from: "      cell.row < last.row ||\n",
+    to: "",
+    suites: [SHEETS_SUITE],
+  },
+  {
+    name: "la suite d'une feuille mal formée est lue après l'avis (#1030)",
+    group: "tableur",
+    file: OFFICE_MARKDOWN,
+    from: "      this.disordered = true;\n",
+    to: "",
+    suites: [SHEETS_SUITE],
+  },
+  {
+    name: "l'avis d'une feuille mal formée coupé par la place renvoie à A1 (#1030)",
+    group: "tableur",
+    file: OFFICE_MARKDOWN,
+    from: "      this.stop ??= { index: this.index, count: this.count, cell: previous };\n",
+    to: "      this.stop ??= null;\n",
+    suites: [SHEETS_SUITE],
   },
 ];
 

@@ -144,7 +144,9 @@ function archive(octets) {
   if (nombre > 1000) throw new Error("trop de fichiers");
   for (let n = 0, p = octets.readUInt32LE(fin + 16); n < nombre; n++) {
     const longueur = octets.readUInt16LE(p + 28);
-    entrees.set(octets.toString("utf8", p + 46, p + 46 + longueur), p);
+    const nom = octets.toString("utf8", p + 46, p + 46 + longueur);
+    if (entrees.has(nom)) throw new Error("fichier en double");
+    entrees.set(nom, p);
     p += 46 + longueur + octets.readUInt16LE(p + 30) + octets.readUInt16LE(p + 32);
   }
   let reste = 10_000_000;
@@ -197,9 +199,8 @@ const texteDe = (xml = "") =>
   Array.from(elements(xml.replace(/<(\w+:)?rPh\b[\s\S]*?(<\/(\w+:)?rPh>|$)/g, ""), "t"), ([, t]) => texteXml(t)).join("");
 
 // Les lignes d'une feuille, 100 000 valeurs au plus. Chaque valeur garde sa colonne (A : 1) et sa
-// cellule, écrite comme Excel l'écrit : Exécution!H12, 'Budget voté'!I3. Les lignes sont numérotées
-// comme la lecture de Microsoft 365 le fait. Chaque cellule est dans sa ligne, après la précédente,
-// au plus en XFD1048576 : sinon, les deux pourraient la citer différemment.
+// cellule, écrite comme Excel l'écrit : Exécution!H12, 'Budget voté'!I3. Chaque cellule est dans sa
+// ligne, après la précédente, au plus en XFD1048576 : sinon, le classeur est mal formé.
 function lignesDeLaFeuille(xml, nom, chaines, dates) {
   const feuille = /^[\p{L}_][\p{L}\p{N}_.]*$/u.test(nom) ? nom : `'${nom.replaceAll("'", "''")}'`;
   const lignes = [];
@@ -376,12 +377,13 @@ taux des cellules dont il vient : `ouverts - voté -15 000,00 (Exécution!F2 - B
 Ces contrôles portent sur les fichiers d'origine. Une ligne de chapitre absente ou un écart
 avec le total du logiciel de finances arrête le calcul.
 
-Un classeur ne se lit pas quand son archive est abîmée ou démesurée : plus de 1 000 fichiers, plus
-de 10 000 000 octets une fois décompressés, une feuille de plus de 100 000 valeurs. Il ne se lit pas
+Un classeur ne se lit pas quand son archive est abîmée ou démesurée : deux fichiers du même nom,
+plus de 1 000 fichiers, plus de 10 000 000 octets une fois décompressés, une feuille de plus de
+100 000 valeurs. Il ne se lit pas
 non plus quand une cellule n'a pas d'adresse, est en double, vient avant la précédente, n'est pas
 dans sa ligne ou dépasse la dernière cellule d'une feuille (XFD1048576). Excel n'écrit pas de tels
-fichiers, et la lecture de Microsoft 365 pourrait y placer une valeur dans une autre cellule que
-celle que le script citerait. Seule la première feuille visible qui a une colonne `Chapitre` est
+fichiers. La lecture de Microsoft 365, elle, s'arrête à la première cellule en double ou hors
+d'ordre, et le dit (#1030). Seule la première feuille visible qui a une colonne `Chapitre` est
 lue : une feuille masquée ne l'est jamais. Le script ne décompresse que ce qu'il lit. Ces bornes
 tiennent son calcul sous deux secondes, même sur un classeur piégé.
 
