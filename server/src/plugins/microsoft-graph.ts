@@ -84,7 +84,7 @@ import {
 } from "../documents/pdf-text";
 import { appsPage } from "../edition";
 import { entreeFinie, refusDatePassee } from "./agenda-date-passee";
-import { avecArret, delaiOuArret } from "./arret-des-appels";
+import { avecArret, delaiOuArret, phraseAppelArrete } from "./arret-des-appels";
 import { decalage, murDe } from "./caldav-ics";
 import { attendreAvantDeReessayer } from "./delai-annonce";
 import {
@@ -1422,36 +1422,50 @@ export async function readBeforeApproval(
   args: Record<string, unknown>,
   // #1658 : pour la date, seul l'état de la demande est lu, sans ouvrir la connexion. #2138 : elle
   // s'ouvre pour chercher un événement identique.
-  connection?: (() => Promise<Connection & { answeredCall?: true }>) & {
+  connection?: (() => Promise<Connection>) & {
     etatDeLAppel?: () => Promise<{ answeredCall?: true; approvedCall?: true }>;
+    peutLire?: (
+      outil: string,
+      args: Record<string, unknown>,
+    ) => Promise<boolean>;
   },
 ): Promise<{ args: Record<string, unknown> } | { refusal: string } | null> {
   if (toolName === "create_event") {
     const span = eventWindow(args);
     if (!span.ok) return { refusal: span.message };
-    // #1658 : pour une fin passée, l'état de la demande de cet appel, lu sans ouvrir la connexion.
-    if (entreeFinie(span.end.getTime(), Date.now())) {
-      const etat = connection?.etatDeLAppel
+    // #1658 : l'état de la demande de cet appel, lu sans ouvrir la connexion.
+    const finie = entreeFinie(span.end.getTime(), Date.now());
+    const etat =
+      (finie || args.duplicateAccepted !== true) && connection?.etatDeLAppel
         ? await connection.etatDeLAppel()
         : {};
+    if (finie) {
       if (!etat.answeredCall)
         return {
           refusal: datePassee(span.end.getTime(), etat.approvedCall === true),
         };
-    } else if (connection && args.duplicateAccepted !== true) {
-      const ouverte = await connection();
-      // Un appel déjà répondu ou commencé : la porte rend ce qui a été fait, son propre événement compris.
-      if (
-        !ouverte.answeredCall &&
-        (await dejaDansLAgenda(
-          ouverte,
-          // L'objet tel qu'il s'écrira, sans les barres obliques que le modèle a recopiées.
-          champsSansEchappement(args, ["subject"])?.subject ?? args.subject,
-          span.start,
-          span.end,
-        ))
-      )
-        return { refusal: EVENEMENT_DEJA_LA };
+    } else if (
+      connection &&
+      args.duplicateAccepted !== true &&
+      // Un appel déjà répondu ou commencé : la porte rend ce qui a été fait, même si le compte a été
+      // retiré depuis, et son propre événement n'est pas un doublon.
+      !etat.answeredCall &&
+      // Cette lecture suit les droits de `list_events` : sans eux, la carte vient sans vérification.
+      (await connection.peutLire?.("list_events", {
+        start: args.start,
+        end: args.end,
+      }))
+    ) {
+      const trouve = await dejaDansLAgenda(
+        connection,
+        // L'objet tel qu'il s'écrira, sans les barres obliques que le modèle a recopiées.
+        champsSansEchappement(args, ["subject"])?.subject ?? args.subject,
+        span.start,
+        span.end,
+      );
+      if (trouve === "arret")
+        return { refusal: phraseAppelArrete("Microsoft 365") };
+      if (trouve) return { refusal: EVENEMENT_DEJA_LA };
     }
   }
   const ecrits =
@@ -1497,23 +1511,28 @@ const MAX_COMPARED = 50;
  * en créait une seconde, et les invités la recevaient deux fois. L'agenda CalDAV l'évite par une
  * référence stable (`uidStable`, `caldav.ts`), que Graph n'offre pas à relire.
  *
- * UNE LECTURE QUI ÉCHOUE NE BLOQUE RIEN : la carte vient, comme avant. La personne la lit, et un
- * agenda illisible un instant n'empêche pas d'inviter.
+ * UNE LECTURE QUI ÉCHOUE NE BLOQUE RIEN, ouverture du compte comprise : la carte vient, comme avant.
+ * La personne la lit, et un agenda illisible un instant n'empêche pas d'inviter. Un compte absent se dit
+ * après l'accord, comme avant. Seul l'arrêt du tour refuse l'appel, sans carte (#379).
  */
 async function dejaDansLAgenda(
-  connection: Connection,
+  connection: () => Promise<Connection>,
   subject: unknown,
   start: Date,
   end: Date,
-): Promise<boolean> {
+): Promise<boolean | "arret"> {
   const objet = objetCompare(subject);
   if (!objet) return false;
-  let lus: Awaited<ReturnType<typeof eventsBetween>>;
+  let ouverte: Connection | undefined;
+  let lus: Awaited<ReturnType<typeof eventsBetween>> | undefined;
   try {
-    lus = await eventsBetween(connection, start, end, MAX_COMPARED);
+    ouverte = await connection();
+    lus = await eventsBetween(ouverte, start, end, MAX_COMPARED);
   } catch {
-    return false;
+    // Dit plus bas : arrêt, ou lecture impossible.
   }
+  if (ouverte?.signal?.aborted) return "arret";
+  if (!lus) return false;
   return (
     lus.ok &&
     lus.events.some((event) => {

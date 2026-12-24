@@ -9,6 +9,7 @@ import {
   test,
 } from "bun:test";
 import { eventDetailsFr } from "@openbot/shared/microsoft-event";
+import { phraseAppelArrete } from "../src/plugins/arret-des-appels";
 import {
   callTool,
   EVENEMENT_DEJA_LA,
@@ -33,9 +34,22 @@ const invitation = {
   attendees: ["hugo@example.test"],
 };
 
+/** La connexion que `calls.ts` passe avant la carte. */
+const connexion = (
+  ouvrir: () => Promise<{ url: string; token?: string; signal?: AbortSignal }>,
+  reste: {
+    peutLire?: () => Promise<boolean>;
+    etatDeLAppel?: () => Promise<{ answeredCall?: true }>;
+  } = {},
+) => Object.assign(ouvrir, { peutLire: async () => true, ...reste });
+
 /** Ce que fait un appel : la lecture avant la carte, l'accord, puis l'écriture, comme `calls.ts`. */
 async function demander(args: Record<string, unknown>) {
-  const avant = await readBeforeApproval("create_event", args, async () => zoe);
+  const avant = await readBeforeApproval(
+    "create_event",
+    args,
+    connexion(async () => zoe),
+  );
   if (avant && "refusal" in avant) return avant.refusal;
   const ecrits = avant?.args ?? args;
   const fait = await callTool(zoe, "create_event", ecrits);
@@ -109,27 +123,65 @@ test("un autre objet, une autre heure ou un événement annulé ne sont pas un d
   expect(fake.createdEvents).toHaveLength(4);
 });
 
-test("un appel déjà commencé n'est pas refusé par son propre événement", async () => {
+test("un appel déjà répondu n'est pas refusé par son propre événement, et n'ouvre pas le compte", async () => {
   await demander(invitation);
+  let ouvertures = 0;
   const reprise = await readBeforeApproval(
     "create_event",
     invitation,
-    async () => ({ ...zoe, answeredCall: true as const }),
+    connexion(
+      async () => {
+        ouvertures++;
+        throw new Error("compte retiré");
+      },
+      { etatDeLAppel: async () => ({ answeredCall: true as const }) },
+    ),
   );
   expect(reprise).toBeNull();
+  expect(ouvertures).toBe(0);
 });
 
-test("un agenda qui ne se lit pas ne bloque pas l'invitation : la carte vient", async () => {
+test("sans le droit de lire l'agenda, rien n'est lu et rien n'est dit : la carte vient", async () => {
   await demander(invitation);
-  for (const connexion of [
-    { ...zoe, token: "inconnu" },
-    { ...zoe, url: "http://127.0.0.1:1" },
+  const avant = fake.requests.length;
+  for (const reste of [
+    { peutLire: async () => false },
+    { peutLire: undefined },
   ])
     expect(
       await readBeforeApproval(
         "create_event",
         invitation,
-        async () => connexion,
+        Object.assign(async () => zoe, reste),
       ),
+    ).toBeNull();
+  expect(fake.requests.length).toBe(avant);
+});
+
+test("Stop pendant la lecture : l'appel est refusé, sans carte", async () => {
+  await demander(invitation);
+  const arret = new AbortController();
+  const rendu = await readBeforeApproval(
+    "create_event",
+    invitation,
+    connexion(async () => {
+      arret.abort();
+      return { ...zoe, signal: arret.signal };
+    }),
+  );
+  expect(rendu).toEqual({ refusal: phraseAppelArrete("Microsoft 365") });
+});
+
+test("un agenda qui ne se lit pas ne bloque pas l'invitation : la carte vient", async () => {
+  await demander(invitation);
+  for (const ouvrir of [
+    async () => ({ ...zoe, token: "inconnu" }),
+    async () => ({ ...zoe, url: "http://127.0.0.1:1" }),
+    async () => {
+      throw new Error("jeton non renouvelé");
+    },
+  ])
+    expect(
+      await readBeforeApproval("create_event", invitation, connexion(ouvrir)),
     ).toBeNull();
 });

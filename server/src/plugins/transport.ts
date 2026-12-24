@@ -242,6 +242,15 @@ export type VendorTransport = {
        * porte les mêmes champs. Voir `agenda-date-passee.ts`.
        */
       etatDeLAppel?: () => Promise<EtatDeLAppel>;
+      /**
+       * Escouade (#2138) : le collègue IA a-t-il le droit d'appeler cet outil de lecture du même
+       * connecteur, sans carte, pour cette personne ? Pour une lecture faite avant la carte d'un
+       * autre outil : elle ne doit rien apprendre au collègue IA que ses droits lui refusent.
+       */
+      peutLire?: (
+        outil: string,
+        args: Record<string, unknown>,
+      ) => Promise<boolean>;
     },
   ): Promise<
     | { args: Record<string, unknown>; driveFolderDigest?: string }

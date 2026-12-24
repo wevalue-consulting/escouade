@@ -173,6 +173,7 @@ const store = createPluginStore({
   encryptionKey: ENCRYPTION_KEY,
   policy: () => ({ mode: "enforce", deny: [], allow: ["true"] }),
   approvalGate: (candidate) => service.gate(candidate),
+  mayReadForApproval: service.mayReadForApproval,
   prepareComputerFile: async (appel) => {
     expect(appel).toMatchObject({
       actorId: aliceId,
@@ -1370,6 +1371,28 @@ describe("l'invitation passe par la personne, à chaque fois", () => {
     );
     expect(await cartes(second.toolCallId)).toHaveLength(1);
     expect(fake.createdEvents).toHaveLength(1);
+
+    // Un collègue IA qui n'a pas le droit de lire l'agenda n'en apprend rien : la carte vient.
+    const lecture = and(
+      eq(pluginGrants.ref, "microsoft-365/list_events"),
+      eq(pluginGrants.agentId, botId),
+    );
+    const retires = await database
+      .delete(pluginGrants)
+      .where(lecture)
+      .returning();
+    expect(retires).toHaveLength(1);
+    try {
+      const avant = fake.requests.length;
+      const sansDroit = inConversation("create_event", dejaLa);
+      expect((await settled(callIn(aliceId, sansDroit))).error).toBeInstanceOf(
+        HeadlessToolSuspension,
+      );
+      expect(await cartes(sansDroit.toolCallId)).toHaveLength(1);
+      expect(fake.requests.length).toBe(avant);
+    } finally {
+      await database.insert(pluginGrants).values(retires);
+    }
   });
 
   // #1270. Les deux chemins d'exécution gardent la preuve sur la seule carte
