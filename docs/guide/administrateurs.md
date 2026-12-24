@@ -3789,11 +3789,13 @@ faire : chaque appel à l'ordinateur a une limite de 45 secondes.
 Ce qui reste : la réponse et les étapes d'un tour ne sont enregistrées qu'à sa fin, d'un seul bloc. Si
 le serveur s'arrête pendant le tour (un redémarrage, une panne), ses appels et leurs réponses sont
 perdus avec lui. La demande de la personne, elle, est enregistrée dès que son tour commence, dans le
-navigateur (#2012) ou depuis la file des messages en attente (#2050). Au démarrage suivant, le
-serveur ajoute à la conversation que la réponse n'a pas été enregistrée avant l'arrêt, et que ce qui était en cours est peut-être déjà fait. Il ne relance rien. Un message de la
+navigateur (#2012) ou depuis la file des messages en attente (#2050). Au démarrage suivant, le serveur
+ajoute à la conversation que la réponse n'a pas été enregistrée avant l'arrêt, et que ce qui était en
+cours est peut-être déjà fait. Il ne relance rien. Un message de la
 file, envoyé par l'onglet ou par le serveur, ou lu par le collègue IA entre deux étapes, reste aussi
 dans la conversation, et la file ne le renvoie pas : avant, elle le renvoyait seule une dizaine de
-minutes plus tard, et une action déjà faite l'était deux fois. Un onglet qui suivait le tour en direct garde
+minutes plus tard, et une action déjà faite l'était deux fois. Une exception : lu pendant une tâche
+programmée ou un autre tour que le serveur lance de lui-même, il revient en attente. Un onglet qui suivait le tour en direct garde
 ces appels dans sa copie et les répare au message suivant, comme les siens : « peut-être exécuté »
 pour une écriture, un relais ou un sous-agent, mais « non exécuté » pour une action d'ordinateur,
 qui a pu partir.

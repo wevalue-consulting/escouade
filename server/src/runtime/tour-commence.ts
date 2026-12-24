@@ -6,7 +6,8 @@
  *
  * Un tour ne s'écrit en base qu'une fois fini. Le serveur arrêté pendant qu'il tourne, par une mise à
  * jour ou une panne, la demande de la personne disparaissait avec lui, ou repartait seule depuis la
- * file des messages (#2050). Dès qu'un tour du navigateur ou de la file commence, sa demande entre donc dans la conversation enregistrée, avec une ligne à part dans
+ * file des messages (#2050). Dès qu'un tour du navigateur ou de la file commence, sa demande entre
+ * donc dans la conversation enregistrée, avec une ligne à part dans
  * `local_thread_runs` : la marque du tour commencé. La fin du tour l'efface en écrivant la sienne.
  * Une marque encore ouverte au démarrage suivant est celle d'un tour que l'arrêt a coupé.
  */
@@ -308,12 +309,19 @@ export async function direLesToursCoupes(
         // Coupée de nouveau après « Réessayer » : un seul avis, le dernier.
         const dernier = thread.messages.at(-1) as Message | undefined;
         const deja = String(dernier?.id ?? "").startsWith(AVIS);
+        // Un message lu garde sa ligne après la fin de son tour (`tidyRead`) : le tour fini qui l'a lu l'a
+        // déjà enregistré, à sa place.
+        const enregistres = new Set(
+          (thread.messages as Message[]).map(({ id }) => id),
+        );
         await tx
           .update(localThreads)
           .set({
             messages: [
               ...(deja ? thread.messages.slice(0, -1) : thread.messages),
-              ...lus.map((message) => ({ ...message, role: "user" })),
+              ...lus
+                .filter(({ id }) => !enregistres.has(id))
+                .map((message) => ({ ...message, role: "user" })),
               {
                 id: `${AVIS}${runId.slice(PREFIXE.length)}`,
                 role: "assistant",

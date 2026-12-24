@@ -129,11 +129,10 @@ const sujet = async () => {
   };
   return channel;
 };
-const mettreEnFile = ({ id, threadId }: { id: string; threadId: string }) =>
-  api(`/api/channels/${id}/queue`, {
-    threadId,
-    text: "Crée le suivi du dossier.",
-  });
+const mettreEnFile = (
+  { id, threadId }: { id: string; threadId: string },
+  text = "Crée le suivi du dossier.",
+) => api(`/api/channels/${id}/queue`, { threadId, text });
 /** Le temps que la file attend, passé d'un coup : son message, sa prise et le tour annoncé en cours. */
 const vieillir = async (fil: string) => {
   await sql`update queued_messages set created_at = now() - interval '1 hour', claimed_at = claimed_at - interval '1 hour' where thread_id = ${fil}`;
@@ -149,6 +148,30 @@ const lire = async (fil: string) =>
       messages: Message[];
     }
   ).messages.map(({ role, content }) => [role, content]);
+/** Un message envoyé par l'onglet, avec la conversation telle qu'il la lit. */
+const envoyer = async (
+  threadId: string,
+  content: string,
+  avant: readonly object[] = [],
+) =>
+  fetch(`http://127.0.0.1:${serveur.port}/api/copilotkit/agent/${BOT}/run`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      accept: "text/event-stream",
+    },
+    body: JSON.stringify({
+      threadId,
+      runId: randomUUID(),
+      state: {},
+      messages: [...avant, { id: randomUUID(), role: "user", content }],
+      tools: [],
+      context: [],
+      forwardedProps: {},
+    }),
+  })
+    .then((reponse) => reponse.text())
+    .catch(() => undefined);
 /** Deux passages du balayage, espacés de dix secondes. */
 const deuxPassages = () => Bun.sleep(22_000);
 
@@ -194,45 +217,77 @@ test.each(["propre", "brutal"] as const)(
   150_000,
 );
 
-test("un message lu entre deux étapes d'un tour coupé reste dans la conversation, et ne repart pas", async () => {
+test.each([
+  ["de l'onglet", "brutal"],
+  ["de la file", "propre"],
+] as const)(
+  "un message lu entre deux étapes d'un tour %s, arrêt %s : il reste dans la conversation, et ne repart pas",
+  async (tour, arret) => {
+    const canal = await sujet();
+    avantLaPremiere = () => mettreEnFile(canal);
+    if (tour === "de l'onglet") void envoyer(canal.threadId, "Commence.");
+    else {
+      await mettreEnFile(canal, "Commence.");
+      await vieillir(canal.threadId);
+    }
+    await jusqua(() => etapes.length === 2, "la seconde étape");
+    expect(JSON.stringify(etapes[1]?.messages)).toContain(
+      "Crée le suivi du dossier.",
+    );
+    await (arret === "propre" ? serveur.stop() : serveur.tuer());
+    avantLaPremiere = async () => undefined;
+    finir = true;
+    await vieillir(canal.threadId);
+    await demarrer();
+    await deuxPassages();
+    expect(etapes).toHaveLength(2);
+    expect(await enFile(canal.threadId)).toHaveLength(0);
+    expect(await lire(canal.threadId)).toEqual([
+      ["user", "Commence."],
+      ["user", "Crée le suivi du dossier."],
+      ["assistant", TOUR_COUPE_LINE],
+    ]);
+  },
+  150_000,
+);
+
+test("un message lu par un tour fini n'est pas redit quand le tour suivant est coupé", async () => {
   const canal = await sujet();
   avantLaPremiere = () => mettreEnFile(canal);
-  void fetch(
-    `http://127.0.0.1:${serveur.port}/api/copilotkit/agent/${BOT}/run`,
-    {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        accept: "text/event-stream",
-      },
-      body: JSON.stringify({
-        threadId: canal.threadId,
-        runId: randomUUID(),
-        state: {},
-        messages: [{ id: randomUUID(), role: "user", content: "Commence." }],
-        tools: [],
-        context: [],
-        forwardedProps: {},
-      }),
-    },
-  )
-    .then((reponse) => reponse.text())
-    .catch(() => undefined);
-  await jusqua(() => etapes.length === 2, "la seconde étape");
-  expect(JSON.stringify(etapes[1]?.messages)).toContain(
-    "Crée le suivi du dossier.",
-  );
+  finir = true;
+  await envoyer(canal.threadId, "Commence.");
+  const { messages: relus } = JSON.parse(
+    (await messages(serveur.port, canal.threadId)).body,
+  ) as {
+    messages: { toolCalls?: { id: string; name: string; args: string }[] }[];
+  };
+  // Comme l'app, qui relit la conversation et la renvoie au format AG-UI.
+  const avant = relus.map(({ toolCalls, ...message }) => ({
+    ...message,
+    ...(toolCalls && {
+      toolCalls: toolCalls.map(({ id, name, args }) => ({
+        id,
+        type: "function",
+        function: { name, arguments: args },
+      })),
+    }),
+  }));
+  finir = false;
+  const etapesAvant = etapes.length;
+  void envoyer(canal.threadId, "Suite.", avant);
+  await jusqua(() => etapes.length > etapesAvant, "le tour suivant");
+  // Le ménage de la file n'est pas encore passé : la ligne lue est toujours là.
+  expect([...(await enFile(canal.threadId))]).toEqual([{ state: "read" }]);
   await serveur.tuer();
   finir = true;
-  await vieillir(canal.threadId);
   await demarrer();
-  await deuxPassages();
-  expect(etapes).toHaveLength(2);
-  expect(await enFile(canal.threadId)).toHaveLength(0);
-  expect(await lire(canal.threadId)).toEqual([
-    ["user", "Commence."],
-    ["user", "Crée le suivi du dossier."],
-    ["assistant", TOUR_COUPE_LINE],
+  const dits = (await lire(canal.threadId))
+    .filter(([role]) => role === "user")
+    .map(([, content]) => content);
+  expect(dits).toEqual(["Commence.", "Crée le suivi du dossier.", "Suite."]);
+  expect((await lire(canal.threadId)).at(-1)).toEqual([
+    "assistant",
+    TOUR_COUPE_LINE,
   ]);
 }, 150_000);
 
