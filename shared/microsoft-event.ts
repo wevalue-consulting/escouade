@@ -64,7 +64,8 @@ export function eventTime(value: string): string {
   const offset =
     zone.length === 1 ? "" : zone.replace(/(\d\d)(\d\d)$/, "$1:$2");
   const clock = time + (seconds && seconds !== ":00" ? seconds : "");
-  return `${day.toLocaleDateString("fr-FR", { dateStyle: "long", timeZone: "UTC" })} à ${clock} (UTC${offset})`;
+  // #2137 : avec le jour de la semaine. Une réunion dit « jeudi », et un dimanche doit se voir.
+  return `${day.toLocaleDateString("fr-FR", { dateStyle: "full", timeZone: "UTC" })} à ${clock} (UTC${offset})`;
 }
 
 function fieldText(key: string, value: unknown): string {

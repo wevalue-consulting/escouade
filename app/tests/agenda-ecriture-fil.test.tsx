@@ -95,8 +95,12 @@ test("un rappel inscrit et relu se lit en français, avec son objet, ses heures 
     );
     // L'objet, sans l'échappement du Markdown, et avec son « · ».
     expect(texte).toContain("Objet : Comité [budget] · suivi");
-    expect(texte).toContain("Début : 16 décembre 2026 à 10:00 (UTC+01:00)");
-    expect(texte).toContain("Fin : 16 décembre 2026 à 10:30 (UTC+01:00)");
+    expect(texte).toContain(
+      "Début : mercredi 16 décembre 2026 à 10:00 (UTC+01:00)",
+    );
+    expect(texte).toContain(
+      "Fin : mercredi 16 décembre 2026 à 10:30 (UTC+01:00)",
+    );
     expect(texte).toContain("Aucun invité");
     expect(texte).toContain("Référence : escouade-0123");
     expect(texte).not.toMatch(ANGLAIS);

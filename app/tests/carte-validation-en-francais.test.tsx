@@ -827,8 +827,8 @@ for (const [key, decision, result] of [
     expect(rows).toEqual([
       ["Objet", args.subject],
       ["Invités", guests.join("\n")],
-      ["Début", "14 décembre 2026 à 23:45 (UTC+01:00)"],
-      ["Fin", "15 décembre 2026 à 00:15 (UTC+01:00)"],
+      ["Début", "lundi 14 décembre 2026 à 23:45 (UTC+01:00)"],
+      ["Fin", "mardi 15 décembre 2026 à 00:15 (UTC+01:00)"],
       ["Lieu", args.location],
       ["Lien Teams", "Oui"],
       ["Description", args.body],

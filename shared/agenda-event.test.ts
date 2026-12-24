@@ -34,8 +34,8 @@ test("la carte d'une invitation : agenda, objet, invités, début, fin, lieu, de
     { label: "Agenda", value: "travail" },
     { label: "Objet", value: "Point sur le marché" },
     { label: "Invités", value: "bruno@essai.example\nclaire@essai.example" },
-    { label: "Début", value: "22 décembre 2026 à 11:00 (UTC+01:00)" },
-    { label: "Fin", value: "22 décembre 2026 à 11:30 (UTC+01:00)" },
+    { label: "Début", value: "mardi 22 décembre 2026 à 11:00 (UTC+01:00)" },
+    { label: "Fin", value: "mardi 22 décembre 2026 à 11:30 (UTC+01:00)" },
     { label: "Lieu", value: "Salle Jean Moulin" },
     { label: "Description", value: "Ordre du jour joint" },
   ]);
@@ -64,7 +64,7 @@ test("la carte d'un rappel n'a pas de ligne d'invités ; un chevauchement accept
     "Chevauchement accepté",
     "Autre champ « inconnu »",
   ]);
-  expect(lignes[2]?.value).toBe("1 juillet 2026 à 09:00 (UTC+02:00)");
+  expect(lignes[2]?.value).toBe("mercredi 1 juillet 2026 à 09:00 (UTC+02:00)");
   // #1330 : les agendas d'un collègue ou d'une salle, un par ligne.
   expect(lignes[4]?.value).toBe("collegue\nsalle-12");
   expect(lignes[5]?.value).toBe("Oui");
