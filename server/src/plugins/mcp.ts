@@ -560,13 +560,25 @@ export type McpCallResult = {
    */
   identifiers?: Readonly<Record<string, string | readonly string[]>>;
   /**
-   * Escouade (#651) : ce que le connecteur dit de sa propre lecture (où elle s'arrête, l'appel qui
-   * lit la suite), posé par `vendorAnswer` (`./tools.ts`) APRÈS l'enveloppe des contenus
-   * extérieurs, et non dedans : il vient de nous, pas du tiers. Il n'y met donc rien que le tiers
-   * écrive (ni nom de fichier, ni texte lu). Microsoft 365, Fichiers et Google Drive le posent pour
-   * la suite d’un fichier texte (`./text-lines.ts`, #651, #694) et pour la note d’un document Word
-   * ou OpenDocument ou d’un classeur (`../documents/office-result.ts`, #658) ; Microsoft 365 aussi
-   * pour le repli sans agenda (#1044).
+   * Escouade (#651, #695) : une indication du connecteur sur sa propre lecture, jamais un morceau de
+   * ce qu'il a lu. `vendorAnswer` (`./tools.ts`) la pose APRÈS l'enveloppe des contenus extérieurs, et
+   * non dedans : le modèle la tient pour vraie, puisqu'elle vient de nous et non du tiers.
+   *
+   * CE QU'ELLE PEUT PORTER : nos phrases, des nombres calculés ici (lignes, caractères, pages, rang
+   * d'une feuille, cellule), l'identifiant que l'appel a lui-même donné, et l'appel qui lit la suite.
+   * CE QU'ELLE NE PORTE JAMAIS : ce que le tiers écrit, ni texte lu, ni nom de fichier ou de feuille.
+   * Cela reste dans `text`, donc dans l'enveloppe.
+   *
+   * QUI LA POSE POUR UN FICHIER LU : les lecteurs de Microsoft 365 (`./microsoft-graph.ts`), de Google
+   * Drive (`./google-drive-rest.ts`) et de Fichiers (`./lasuite-drive.ts`), par les mêmes fonctions :
+   *  - la reprise d'un fichier texte, et son codage (`textLinesNote`, `./text-lines.ts`, #651, #654,
+   *    #694) ;
+   *  - celle d'un document, d'une présentation ou d'un classeur, et la restriction de modification
+   *    d'un document Word (`../documents/office-result.ts`, #658, #1077, #1547) ;
+   *  - celle d'un PDF, pour Microsoft 365 et Fichiers (`../documents/pdf-part.ts`, #1746, #1747) ;
+   *  - les repères d'une transcription SRT ou WebVTT (`noteDesReperesLus`, #1748, #1761).
+   * D'autres lectures la posent aussi, sous la même règle : une liste partielle, un document de Docs,
+   * la messagerie, le repli sans agenda de Microsoft 365 (#1044).
    */
   note?: string;
 };

@@ -696,6 +696,14 @@ const MUTANTS: Mutant[] = [
     to: "",
     suite: DRIVE_SUITE,
   },
+  // #697 : après la fin d'un fichier vide ou d'une ligne, le nombre de lignes reste au singulier.
+  {
+    name: "Fichiers annonce toujours « lignes » au pluriel",
+    file: DRIVE,
+    from: 'lines.lines > 1 ? "s" : ""',
+    to: '"s"',
+    suite: DRIVE_SUITE,
+  },
 ];
 
 /**
