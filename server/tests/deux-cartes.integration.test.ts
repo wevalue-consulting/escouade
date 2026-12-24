@@ -1688,7 +1688,9 @@ describe("l'essai suivant d'une reprise", () => {
       const debut = await brouillons();
       const aFaire = ["carole", "dora"];
       // Le client du modèle réessaie deux fois de lui-même : à la troisième panne, l'essai échoue.
-      const pannes = new Map(pannesApres.map((faits) => [faits, 3]));
+      const pannes = new Map<number, number>(
+        pannesApres.map((faits) => [faits, 3]),
+      );
       /*
        * Le modèle continue de là où il lit : après la carte de Bob, il range les brouillons qu'il ne voit
        * pas rangés plus loin. Un travail relu avant la carte serait refait.
