@@ -1246,7 +1246,10 @@ export function InlineApproval({
               // commande, l'adresse, le texte tapé ou le fichier, en entier, comme le serveur les
               // envoie (`cardLimitsOf`, même prédicat `ownApprovalTool`).
               // Escouade (#819) : l'adresse d'un lien suivi aussi, tirée de sa cible.
+              // Escouade (#751) : de même un envoi reconnu par la porte (`recognizedSend`, côté
+              // serveur), quand l'administrateur a rouvert sa catégorie.
               {...(!offersStandingRule(request.action) ||
+              request.action.recognizedSend ||
               isMailDraft(request.action.toolRef) ||
               placesNotionPage(request.action.toolRef) ||
               ownApprovalTool(request.action.toolRef)

@@ -108,6 +108,8 @@ export type ApprovalInboxData = {
       args: unknown;
       target: unknown;
       notionDestination?: unknown;
+      /** Escouade (#751) : un envoi que la porte reconnaît, tant qu'il attend la décision. */
+      recognizedSend?: true;
       linksToDocs?: boolean;
       /** #1286. Adresse de la boîte vérifiée pour cette validation privée en attente. */
       mailSender?: string;

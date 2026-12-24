@@ -2154,7 +2154,8 @@ Un type réglé sur **Demander à chaque fois** ouvre une carte fermée : **Auto
 l'action, soit dix lignes de 300 caractères au plus. Un courriel plus long, d'un envoi ainsi réglé,
 n'arrive donc pas en carte dans la messagerie : un message renvoie l'agent à Escouade, où il
 décide ; la carte d'un envoi, d'un partage, d'une publication ou d'un changement d'identifiant y
-montre le texte en entier, même au-delà de 2 000 caractères (#232). C'est voulu, et la règle vaut
+montre le texte en entier, même au-delà de 2 000 caractères (#232), y compris dans la conversation
+quand vous avez rouvert la catégorie (#751). C'est voulu, et la règle vaut
 pour toute carte fermée, pas seulement pour Docs ou pour une invitation : sinon l'agent
 autoriserait depuis sa messagerie un courriel coupé, qu'il n'a pas lu. Pour ces mêmes catégories, un
 envoi dont la carte devrait masquer ce qui ressemble à un mot de passe, une clé ou un jeton est

@@ -168,7 +168,7 @@ Elles passaient sans carte ; elles demandent désormais, avec **Autoriser une fo
 seulement. C'est plus strict, et c'est ce que veut la règle des deux catégories. Le guide des
 administrateurs le dit (« Les autorisations déjà données »).
 
-Trois règles valent pour la carte d'un envoi reconnu :
+Cinq règles valent pour la carte d'un envoi reconnu :
 
 - **Un secret n'y est jamais masqué.** Si l'aperçu masquait une partie de l'appel (`hidesSecret`,
   `types.ts` : une valeur `password=…`, `token: …`, `secret=…`, `api_key=…` ou `Bearer …`, ou
@@ -1763,6 +1763,16 @@ Trois règles valent pour la carte d'un envoi reconnu :
   de vingt destinataires, ou une mise en forme riche imbriquée sur plus de quatre niveaux (les
   `blocks` de Slack, le `rich_text` de Notion), ne part plus par cette voie ; le collègue IA peut
   l'aplatir en texte, le découper, ou la personne l'envoie elle-même.
+- **La carte de la conversation le montre aussi sous une catégorie rouverte** (#751). `InlineApproval`
+  ne dessinait ce qui partira que pour une carte sans réponse permanente : quand l'administrateur
+  avait rouvert les envois, « Autoriser une fois » s'y donnait sans avoir vu ni destinataires ni
+  contenu. Le serveur marque l'envoi reconnu qui attend (`recognizedSend`, `publicApproval`), et la
+  carte montre ses arguments. Une action ordinaire d'une application garde sa carte courte.
+- **Un argument `ref`, `snapshotId`, `toolCallId` ou `signal` d'une application y est montré**
+  (#751) : `approvalDetails` (`shared/tool-name.ts`) ne tait ces noms (`INTERNAL_ARGS`) que pour un
+  outil du produit (`ownApprovalTool`), dont ce sont des poignées. Le `ref` d'une branche ou d'un
+  document partait sans paraître sur la carte. De même sur Slack et Teams, où la ligne compte dans
+  les dix.
 
 Avec le défaut de #177 : sous « Demander à chaque fois », la carte n'offre qu'« Autoriser une fois »
 et « Refuser », et un envoi long y est montré en entier ; un envoi qui cache un secret, ou que la

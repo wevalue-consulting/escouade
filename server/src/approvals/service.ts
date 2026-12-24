@@ -1875,6 +1875,13 @@ function publicApproval(
       toolCallId: action.continuation?.toolCallId ?? action.toolCallId,
       args,
       target: approvalPreview(action.target, 0, cardLimitsOf(action)),
+      // Escouade (#751) : la carte de la conversation montre ce qu'un envoi reconnu enverrait, même
+      // quand sa catégorie est rouverte et qu'elle offre une réponse permanente.
+      ...(request.status === "pending" &&
+      request.decision === null &&
+      recognizedSend(action)
+        ? { recognizedSend: true as const }
+        : {}),
       ...(request.status === "pending" &&
       request.decision === null &&
       request.ownerUserId === action.actorId &&
