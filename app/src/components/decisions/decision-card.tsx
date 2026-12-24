@@ -14,6 +14,7 @@ import {
 import { Badge, type Tone } from "@/components/gallery/frame";
 import { Button } from "@/components/ui/button";
 import { isComposing } from "@/lib/composing";
+import { useTouchesSeulesCoupees } from "@/lib/hotkeys/touches-seules";
 import { t } from "@/lib/i18n";
 import { EASE_OUT } from "@/lib/motion";
 import { cn } from "@/lib/utils";
@@ -56,6 +57,8 @@ const COLLAPSE_SECONDS = 0.22;
  * take precedence over the newest waiting card (`useNewestDecision`). Never take a key while the
  * person is typing somewhere (TanStack's single-key hotkeys skip inputs and contenteditable, so
  * the message box keeps every digit). The rows are native radios, so Up and Down move between them.
+ * Escouade (#2191) : la personne peut couper les touches seules dans les réglages ; elles n'agissent
+ * alors que si le focus est dans la carte.
  *
  * ANSWERING FOLDS THE CARD. The rows and the button close up and the answer takes their place as one
  * line, so a conversation that asked ten things does not stay ten cards tall. Shown already folded
@@ -124,6 +127,9 @@ export function DecisionCard({
     createdAt,
   });
   const keyed = waiting && !submitting && newest?.id === id;
+  // Escouade (#2191) : raccourcis d'une seule touche coupés, un chiffre ou Entrée
+  // n'agit que si le focus est dans la carte (RGAA 12.10).
+  const touchesCoupees = useTouchesSeulesCoupees();
   // La première réponse d'une question peut être cochée par défaut. Depuis
   // le document, Entrée ne confirme que le chiffre tapé sur cette carte,
   // sans changement de focus ni de propriétaire des raccourcis entre-temps.
@@ -315,6 +321,7 @@ export function DecisionCard({
               !(focus.hasAttribute("data-decision-submit") && digit === denyKey)
             )
               return;
+            if (touchesCoupees && !card.current?.contains(focus)) return;
             event.preventDefault();
             pickByNumber(digit, focus === document.body);
           },
@@ -329,6 +336,7 @@ export function DecisionCard({
             event.isComposing ||
             event.keyCode === 229 ||
             document.activeElement !== document.body ||
+            touchesCoupees ||
             shortcutChoice.current === undefined ||
             shortcutChoice.current !== picked
           )

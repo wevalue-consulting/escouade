@@ -379,9 +379,11 @@ test("dans les réglages, l'interrupteur coupe les raccourcis d'une seule touche
     document.getElementById(toggle.getAttribute("aria-describedby") ?? "")
       ?.textContent;
   const shift = MOD === "Meta" ? "⇧+N" : "Maj+N";
-  expect(described()).toStartWith(`Activés (${shift})`);
+  expect(described()).toStartWith(
+    `Activés (${shift}, et le numéro d'une réponse`,
+  );
   expect(
-    view.getByText(new RegExp(`^Activés \\(${shift.replace("+", "\\+")}\\)`)),
+    view.getByText(new RegExp(`^Activés \\(${shift.replace("+", "\\+")},`)),
   ).toBeTruthy();
 
   await userEvent.setup({ document }).click(toggle);
@@ -391,7 +393,7 @@ test("dans les réglages, l'interrupteur coupe les raccourcis d'une seule touche
   );
   expect(writes).toEqual([{ characterKeyShortcuts: "off" }]);
   expect(described()).toBe(
-    `Désactivés. Hors d'un champ, appuyer sur ${shift} ne fait plus rien.`,
+    `Désactivés. Hors d'un champ, appuyer sur ${shift} ne fait plus rien. Pour répondre à un collègue IA au clavier, allez d'abord sur sa carte avec Tab.`,
   );
 });
 

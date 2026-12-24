@@ -46,7 +46,8 @@ export function CharacterKeyShortcutsRow() {
           <ItemTitle>
             {t("Raccourcis d'une seule touche", "Single-key shortcuts")}
           </ItemTitle>
-          <ItemDescription id={descriptionId}>
+          {/* Escouade (#2191) : jamais coupé à deux lignes, la suite ne se lirait nulle part. */}
+          <ItemDescription className="line-clamp-none" id={descriptionId}>
             {preferences.error ? (
               <span className="text-destructive" role="alert">
                 {t(
@@ -56,13 +57,13 @@ export function CharacterKeyShortcutsRow() {
               </span>
             ) : on ? (
               t(
-                `Activés (${keys}). Désactivez-les si un logiciel de dictée, ou une frappe faite hors d'un champ, les déclenche sans que vous le vouliez.`,
-                `On (${keys}). Turn them off if dictation software, or typing outside a field, sets them off when you did not mean to.`,
+                `Activés (${keys}, et le numéro d'une réponse puis Entrée quand un collègue IA vous demande quelque chose). Désactivez-les si un logiciel de dictée, ou une frappe faite hors d'un champ, les déclenche sans que vous le vouliez.`,
+                `On (${keys}, and an answer's number then Enter when a Bot asks you something). Turn them off if dictation software, or typing outside a field, sets them off when you did not mean to.`,
               )
             ) : (
               t(
-                `Désactivés. Hors d'un champ, appuyer sur ${keys} ne fait plus rien.`,
-                `Off. Outside a field, pressing ${keys} does nothing.`,
+                `Désactivés. Hors d'un champ, appuyer sur ${keys} ne fait plus rien. Pour répondre à un collègue IA au clavier, allez d'abord sur sa carte avec Tab.`,
+                `Off. Outside a field, pressing ${keys} does nothing. To answer a Bot from the keyboard, first go to its card with Tab.`,
               )
             )}
           </ItemDescription>

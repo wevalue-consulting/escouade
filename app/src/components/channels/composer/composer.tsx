@@ -521,6 +521,11 @@ export function Composer({
   const resumeEditing = useRef(false);
   const editorFrame = useCallback((frame: HTMLDivElement) => {
     if (resumeEditing.current) promptAreaRef.current?.focus();
+    // Escouade (#2191) : le nom du champ se voit encore une fois le texte grisé parti (RGAA 11.1).
+    // PromptArea ne prend pas de `title`.
+    frame
+      .querySelector('[role="textbox"]')
+      ?.setAttribute("title", t("Message", "Message"));
     return () => {
       resumeEditing.current = frame.contains(frame.ownerDocument.activeElement);
     };

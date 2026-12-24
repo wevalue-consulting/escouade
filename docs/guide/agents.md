@@ -3135,8 +3135,10 @@ pour commencer un nouveau sujet, plusieurs pour un groupe.
 champ où vous écrivez, où il fait une majuscule. Comme une majuscule, il compte pour un raccourci
 d'une seule touche (RGAA 12.10) : un logiciel de dictée, ou une frappe faite hors d'un champ, peut
 le déclencher sans que vous le vouliez. **Paramètres → Raccourcis clavier**, ligne **Raccourcis
-d'une seule touche**, le coupe : Maj+N ne fait plus rien. Les raccourcis avec Ctrl ou ⌘, comme
-**Ctrl+K**, marchent toujours. Le choix suit votre compte, sur tous vos appareils (#1467).
+d'une seule touche**, le coupe : Maj+N ne fait plus rien. La même ligne coupe les touches seules
+d'une carte de réponse (#2191). Par défaut, taper hors d'un champ le numéro d'une réponse, puis
+Entrée, répond à la carte la plus récente. Une fois la ligne coupée, il faut d'abord aller sur la
+carte avec Tab. Les raccourcis avec Ctrl ou ⌘, comme **Ctrl+K**, marchent toujours. Le choix suit votre compte, sur tous vos appareils (#1467).
 
 Tant que vous n'avez parlé à aucun collègue IA, la barre le dit et propose **Voir les collègues
 IA**.
