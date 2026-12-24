@@ -3,6 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   blocsDuBrouillon,
+  placeDansLeCadre,
   signesCaches,
   texteVisible,
 } from "@/components/channels/brouillon-lisible";
@@ -61,6 +62,7 @@ describe("#1906 : le brouillon relu sans ses signes Markdown", () => {
       "![x](https://exemple.test/i.png) <img src=x onerror=alert(1)>",
       "variable_en_minuscules_",
       "un ` seul",
+      "https://exemple.test/_a_/b__c__d et compte_rendu_final.md",
     ])
       expect(lu(ligne)).toEqual([ligne]);
   });
@@ -68,6 +70,45 @@ describe("#1906 : le brouillon relu sans ses signes Markdown", () => {
   test("un bloc de code garde ses signes", () => {
     const code = ["```", "# pas un titre", "| a | b |", "|---|---|", "```"];
     expect(lu([...code, "## Fin"].join("\n"))).toEqual([...code, "TITRE Fin"]);
+  });
+
+  test("les autres signes de mise en forme disparaissent aussi", () => {
+    expect(
+      lu(
+        "__Gras__, _italique_ et ~~barré~~ (_« cité »_)\n> ## Titre cité\n## Titre fermé ##\n## C#",
+      ),
+    ).toEqual([
+      "Gras, italique et barré (« cité »)",
+      "TITRE Titre cité",
+      "TITRE Titre fermé",
+      "TITRE C#",
+    ]);
+  });
+
+  test("du code en ligne à trois accents graves n'ouvre pas de bloc, et une clôture ne ferme que la sienne", () => {
+    expect(lu("```00:51``` départ\n## Suite")).toEqual([
+      "00:51 départ",
+      "TITRE Suite",
+    ]);
+    const code = ["~~~", "```", "# brut", "~~~"];
+    expect(lu([...code, "## Fin"].join("\n"))).toEqual([...code, "TITRE Fin"]);
+  });
+
+  test("la place du repère ne dépend pas de l'échelle de la fenêtre qui s'ouvre", () => {
+    const place = (echelle: number) =>
+      placeDansLeCadre(
+        { top: 50 + 9_001 * echelle, height: 20 * echelle },
+        {
+          offsetHeight: 137,
+          clientTop: 1,
+          scrollTop: 0,
+          getBoundingClientRect: () => ({ top: 50, height: 137 * echelle }),
+        },
+      );
+    for (const echelle of [1, 0.98]) {
+      expect(place(echelle).haut).toBeCloseTo(9_000, 5);
+      expect(place(echelle).hauteur).toBeCloseTo(20, 5);
+    }
   });
 
   test("chaque caractère montré garde sa position d'origine", () => {

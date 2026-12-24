@@ -61,14 +61,17 @@ export function blocsDuBrouillon(texte: string): Bloc[] {
   }
   const lu = ({ debut, fin }: Plage) => texte.slice(debut, fin);
   const blocs: Bloc[] = [];
-  let code = false;
+  /** La clôture qui a ouvert le bloc de code en cours : seule la même, au moins aussi longue, le ferme. */
+  let code = "";
   for (let i = 0; i < lignes.length; i++) {
     const plage = lignes[i] as Plage;
     const ligne = lu(plage);
-    const cloture = /^\s*(?:```|~~~)/.test(ligne);
-    if (code || cloture) {
+    // Trois accents graves suivis d'autres accents graves sont du code en ligne, pas une clôture.
+    const ouvre = /^\s*(`{3,}(?=[^`]*$)|~{3,})/.exec(ligne)?.[1] ?? "";
+    if (code || ouvre) {
       blocs.push({ genre: "ligne", ...plage, brut: true });
-      if (cloture) code = !code;
+      if (!code) code = ouvre;
+      else if (ouvre.startsWith(code) && ligne.trim() === ouvre) code = "";
       continue;
     }
     const suivante = lignes[i + 1];
@@ -91,7 +94,9 @@ export function blocsDuBrouillon(texte: string): Bloc[] {
       i = j - 1;
       continue;
     }
-    const titre = /^ {0,3}#{1,6}\s+/.exec(ligne);
+    // Un titre peut être cité (`> ## Titre`), et fermé par les mêmes signes (`## Titre ##`).
+    const titre = /^(?:\s*(?:>\s?)+)? {0,3}#{1,6}\s+/.exec(ligne);
+    const ferme = titre ? (/\s+#+\s*$/.exec(ligne)?.[0].length ?? 0) : 0;
     const puce = /^(\s*)[-*+]\s+/.exec(ligne);
     const citee = /^\s*(?:>\s?)+/.exec(ligne);
     const filet = /^\s*(?:(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})$/.test(
@@ -103,7 +108,7 @@ export function blocsDuBrouillon(texte: string): Bloc[] {
     blocs.push({
       genre: "ligne",
       debut: plage.debut + retire,
-      fin: plage.fin,
+      fin: Math.max(plage.debut + retire, plage.fin - ferme),
       ...(titre && !filet ? { titre: true as const } : {}),
       ...(puce && !titre && !filet ? { tete: `${puce[1]}• ` } : {}),
     });
@@ -111,7 +116,7 @@ export function blocsDuBrouillon(texte: string): Bloc[] {
   return blocs;
 }
 
-/** Les positions à ne pas montrer dans une ligne ou une cellule : accents graves, étoiles, barres d'échappement. */
+/** Les positions à ne pas montrer dans une ligne ou une cellule : accents graves, étoiles, soulignés, tildes, barres d'échappement. */
 export function signesCaches(texte: string, { debut, fin }: Plage) {
   const caches = new Set<number>();
   const cacher = (a: number, longueur: number) => {
@@ -132,18 +137,22 @@ export function signesCaches(texte: string, { debut, fin }: Plage) {
     cacher(a, 1);
     return neutre(tout);
   });
-  for (const etoiles of ["***", "**", "*"]) {
-    const signe = etoiles.replaceAll("*", "\\*");
-    const n = etoiles.length;
-    // Une étoile collée à un mot des deux côtés (« 2*3*4 ») n'est pas une mise en forme.
+  for (const signes of ["***", "**", "*", "___", "__", "_", "~~"]) {
+    const signe = signes.replaceAll("*", "\\*");
+    const n = signes.length;
+    const c = signe.slice(0, signe.length / n);
+    // Une étoile collée à un mot des deux côtés (« 2*3*4 ») n'est pas une mise en forme. Un souligné
+    // ou un tilde ne l'est qu'au bord d'un mot : une adresse ou un nom de fichier en contient.
+    const avant =
+      c === "\\*" ? "(?<![\\p{L}\\p{N}*])" : "(?<![^\\s\\u0000(\\[«\"'’*_~])";
     const forme = new RegExp(
-      `(?<![\\p{L}\\p{N}*])${signe}(?=[^\\s*])(.*?[^\\s*])${signe}(?![\\p{L}\\p{N}*])`,
+      `${avant}${signe}(?=[^\\s${c}])(.*?[^\\s${c}])${signe}(?![\\p{L}\\p{N}${c}])`,
       "gu",
     );
     reste = reste.replace(forme, (tout, dedans: string, a: number) => {
       cacher(a, n);
       cacher(a + tout.length - n, n);
-      return `${neutre(etoiles)}${dedans}${neutre(etoiles)}`;
+      return `${neutre(signes)}${dedans}${neutre(signes)}`;
     });
   }
   return caches;
@@ -159,4 +168,23 @@ export function texteVisible(
   let vu = "";
   for (let i = debut; i < fin; i++) if (!caches.has(i)) vu += texte[i];
   return vu;
+}
+
+/**
+ * La place d'un élément dans son cadre, en pixels de mise en page, défilement compris. Les rectangles
+ * de l'écran sont réduits tant que la fenêtre s'ouvre (`scale-[0.98]`) : l'écart grandirait avec la
+ * longueur du brouillon, et le repère s'ouvrirait hors du cadre.
+ */
+export function placeDansLeCadre(
+  cible: Pick<DOMRect, "top" | "height">,
+  cadre: Pick<HTMLElement, "offsetHeight" | "clientTop" | "scrollTop"> & {
+    getBoundingClientRect(): Pick<DOMRect, "top" | "height">;
+  },
+): { haut: number; hauteur: number } {
+  const bord = cadre.getBoundingClientRect();
+  const echelle = bord.height / cadre.offsetHeight || 1;
+  return {
+    haut: (cible.top - bord.top) / echelle - cadre.clientTop + cadre.scrollTop,
+    hauteur: cible.height / echelle,
+  };
 }

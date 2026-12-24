@@ -32,6 +32,7 @@ import { t } from "@/lib/i18n";
 import {
   blocsDuBrouillon,
   type Plage,
+  placeDansLeCadre,
   signesCaches,
   texteVisible,
 } from "./brouillon-lisible";
@@ -687,11 +688,10 @@ function ReponseDuCollegue({
     // Garder le début et sa rubrique quand le repère est déjà visible.
     // Sinon, défiler par lignes entières dans la réponse uniquement.
     // Mesuré depuis le cadre : dans un tableau, `offsetTop` partirait de la cellule.
-    const haut =
-      cible.top - cadre.getBoundingClientRect().top + cadre.scrollTop;
-    if (haut + cible.height <= cadre.clientHeight) return;
+    const { haut, hauteur } = placeDansLeCadre(cible, cadre);
+    if (haut + hauteur <= cadre.clientHeight) return;
     const ligne = Number.parseFloat(getComputedStyle(cadre).lineHeight);
-    const milieu = haut - (cadre.clientHeight - cible.height) / 2;
+    const milieu = haut - (cadre.clientHeight - hauteur) / 2;
     cadre.scrollTop = ligne > 0 ? Math.floor(milieu / ligne) * ligne : milieu;
   }, []);
   function citations(plage: Plage, caches: ReadonlySet<number>) {
