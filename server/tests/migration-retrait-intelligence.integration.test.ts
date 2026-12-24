@@ -150,9 +150,14 @@ async function expectSchemaAtHead(client: postgres.Sql) {
     where table_schema = 'public' and column_name like 'intelligence%'
   `;
   expect(leftoverColumns.map((row) => row.column)).toEqual([]);
+  /*
+   * Escouade (#756, #861) : sans les `NOT NULL`. Depuis la version 18, Postgres les range aussi dans
+   * `pg_constraint` (`contype` « n »), sous un nom tiré de celui qu'avait la table à sa création.
+   */
   const leftoverConstraints = await client<{ conname: string }[]>`
     select conname from pg_constraint c join pg_namespace n on n.oid = c.connamespace
     where n.nspname = 'public' and (conname like 'intelligence%' or conname like 'learning%')
+      and contype <> 'n'
   `;
   expect(leftoverConstraints.map((row) => row.conname)).toEqual([]);
 
@@ -161,7 +166,8 @@ async function expectSchemaAtHead(client: postgres.Sql) {
   expect(await present(client, "channel_threads_thread_idx")).toBe(true);
   const constraints = await client<{ conname: string; contype: string }[]>`
     select conname, contype::text from pg_constraint
-    where conrelid = 'public.channel_threads'::regclass order by conname
+    where conrelid = 'public.channel_threads'::regclass and contype <> 'n'
+    order by conname
   `;
   expect([...constraints]).toEqual([
     { conname: "channel_threads_channel_id_channels_id_fk", contype: "f" },
