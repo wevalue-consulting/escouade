@@ -1,4 +1,5 @@
 import { IconX } from "@tabler/icons-react";
+import { MAX_ATTACHMENTS_PER_MESSAGE } from "@/lib/channels/attachments";
 import { t } from "@/lib/i18n";
 import { Collapse } from "./collapse";
 
@@ -14,7 +15,24 @@ import { Collapse } from "./collapse";
  * exists so that two refusals produce two lines rather than one collapsing into the other. Minting
  * that identity is the caller's job — whatever builds this list owes it an `id` per entry.
  */
-export type RejectedFile = { id: string; name: string; reason: string };
+export type RejectedFile = {
+  id: string;
+  name: string;
+  reason: string;
+  /**
+   * Escouade (#2104) : le fichier va, mais le message est plein. C'est la même raison pour tous : un
+   * dossier de quarante fichiers en donnait trente fois la phrase, et poussait les vrais refus hors de
+   * l'écran. Ils se disent en une ligne, chacun nommé.
+   */
+  overLimit?: boolean;
+};
+
+/** La raison nomme-t-elle déjà le fichier ? Presque toutes le font : le répéter devant n'ajoute rien. */
+function namesItself({ name, reason }: RejectedFile): boolean {
+  return [`« ${name} »`, `'${name}'`, `"${name}"`].some((said) =>
+    reason.includes(said),
+  );
+}
 
 /**
  * Purely presentational: the composer decides which files to refuse and why (see
@@ -37,6 +55,10 @@ export function RejectedFiles({
   onDismiss: () => void;
   rejected: readonly RejectedFile[];
 }) {
+  const full = rejected.filter((file) => file.overLimit);
+  // Un seul fichier en trop garde sa propre phrase.
+  const grouped = full.length > 1;
+  const lines = grouped ? rejected.filter((file) => !file.overLimit) : rejected;
   return (
     /*
      * Collapsed rather than switched on and off, because this sits directly against the composer:
@@ -69,15 +91,39 @@ export function RejectedFiles({
           className="flex items-start gap-2 rounded-lg border border-destructive border-dashed p-2"
           role="alert"
         >
-          <div className="flex min-w-0 flex-1 flex-col gap-1">
-            {rejected.map((file) => (
-              <p className="text-destructive text-sm" key={file.id}>
-                <span className="font-medium">{file.name}</span>
-                {t(" : ", ": ")}
+          {/*
+           * Escouade (#2104) : une hauteur bornée, qui défile. Un dossier entier déposé d'un coup
+           * poussait le champ de saisie et les fichiers acceptés hors de la page, sans défilement :
+           * les derniers refus ne pouvaient pas se lire. `tabIndex` pour défiler au clavier, que
+           * Safari ne donne pas de lui-même à une zone sans rien à activer.
+           */}
+          <section
+            aria-label={t("Fichiers refusés", "Refused files")}
+            className="-m-1 flex max-h-[30dvh] min-w-0 flex-1 flex-col gap-1 overflow-y-auto overscroll-contain rounded p-1"
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: une zone qui défile doit prendre le focus.
+            tabIndex={0}
+          >
+            {lines.map((file) => (
+              <p className="break-words text-destructive text-sm" key={file.id}>
+                {namesItself(file) ? null : (
+                  <>
+                    <span className="font-medium">{file.name}</span>
+                    {t(" : ", ": ")}
+                  </>
+                )}
                 {file.reason}
               </p>
             ))}
-          </div>
+            {grouped ? (
+              <p className="break-words text-destructive text-sm">
+                {t(
+                  `${full.length} fichiers n'ont pas été ajoutés. Un message peut contenir au plus ${MAX_ATTACHMENTS_PER_MESSAGE} pièces jointes. Envoyez-les en plusieurs messages : `,
+                  `${full.length} files weren't added. A message can take at most ${MAX_ATTACHMENTS_PER_MESSAGE} attachments. Send them in several messages: `,
+                )}
+                {full.map((file) => file.name).join(", ")}
+              </p>
+            ) : null}
+          </section>
           {/*
            * One button for the block, not one per line. These arrive together — a drop of eight
            * files refuses several at once — and are read together, so dismissing them one at a

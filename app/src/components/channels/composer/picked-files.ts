@@ -232,15 +232,16 @@ export function screenPickedFiles(
       options.alreadyStaged + accepted.length >=
       MAX_ATTACHMENTS_PER_MESSAGE
     ) {
-      rejected.push(
-        reject(
+      rejected.push({
+        ...reject(
           file,
           t(
             `« ${file.name} » n'a pas été ajouté. Un message peut contenir au plus ${MAX_ATTACHMENTS_PER_MESSAGE} pièces jointes.`,
             `'${file.name}' wasn't added. A message can take at most ${MAX_ATTACHMENTS_PER_MESSAGE} attachments.`,
           ),
         ),
-      );
+        overLimit: true,
+      });
       continue;
     }
 
