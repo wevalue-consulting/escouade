@@ -2263,6 +2263,16 @@ du collègue IA à qui il l'a passé, ou « Demandé par » suivi de celui qui l
 l'interrompt tant qu'il est en attente ou en cours. « Tâche confiée » désigne autre chose : la tâche
 que vous démarrez depuis un point de suivi (#740, voir [Notifications](#notifications)).
 
+**Un document déjà commencé (#1987).** Dans une zone d'édition qui contient déjà du texte, comme le corps
+d'un document ou d'un compte rendu, il écrit à la suite sans rien effacer. Il ne remplace tout que si vous
+le lui demandez, ou si le texte est de lui. Quand sa demande de validation s'affiche, elle le dit : « Texte
+déjà présent : Effacé et remplacé par ce texte ». Un champ de formulaire ordinaire se remplace, sauf un
+texte de plus de 200 signes, qu'il traite comme un document.
+
+Deux limites. Un éditeur qui dessine son texte au lieu de l'écrire dans la page n'est pas protégé :
+l'ordinateur ne voit pas qu'il est rempli. S'il sélectionne tout au clavier puis appuie sur Suppr (Ctrl+A,
+Suppr), le texte s'efface aussi sans cet avertissement.
+
 ## Valider ou refuser une action
 
 **Disponible.** Avant une action sensible, le collègue IA s'arrête et vous montre une carte. Sont

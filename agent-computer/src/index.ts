@@ -37,6 +37,12 @@ import {
 import { keyForOpenList } from "./dropdown-list";
 import { handleEgressPolicyRequest, startEgressFilter } from "./egress";
 import { enterText, FieldValueError } from "./enter-text";
+import {
+  ALREADY_FILLED,
+  addText,
+  withEditorContents,
+  wouldErase,
+} from "./filled-editor";
 import { FOCUS_MOVED, focusedRefOf, holdsFocus } from "./focused-key";
 import { identity } from "./identity";
 import { createInputQueue, type InputQueue } from "./input-queue";
@@ -643,6 +649,8 @@ async function snapshotPage(
   )
     session.control.snapshotTaken();
   const parsed = parseAriaSnapshot(yaml, baseUrl);
+  // Escouade (#1987) : le début de ce que contient une zone d'édition, masqué comme toute valeur.
+  const elements = await withEditorContents(target, parsed.elements);
   return {
     snapshotId,
     ...address,
@@ -651,8 +659,8 @@ async function snapshotPage(
     // A password field's value is in the aria snapshot in plain text, and so is anything a person
     // typed while they held the wheel. See secret-masking.ts.
     elements: maskSensitiveValues(
-      parsed.elements,
-      await hiddenValues(target, parsed.elements),
+      elements,
+      await hiddenValues(target, elements),
     ),
   };
 }
@@ -2155,6 +2163,10 @@ type ActionBody = {
   key?: unknown;
   deltaY?: unknown;
   submit?: unknown;
+  /** Escouade (#1987) : "replace" quand l'appel accepte d'effacer ce que contient une zone d'édition. */
+  existing?: unknown;
+  /** Escouade (#1987) : le texte à écrire à la suite de ce que contient le champ, à la place de `text`. */
+  append?: unknown;
   /** Escouade (#815) : pour une touche sans ref, l'élément sur lequel le serveur l'a jugée. */
   focused?: unknown;
 };
@@ -2288,18 +2300,32 @@ async function performAction(
 
   if (action === "/type") {
     if (!ref) throw new Error("Typing needs the ref of a field to type into.");
-    if (typeof body.text !== "string") {
+    // Escouade (#1987) : un texte à ajouter arrive sous `append`, jamais `text`. Un ordinateur d'avant,
+    // qui remplacerait tout, refuse alors l'appel (`type`, server/src/computer/gateway.ts).
+    const adding = typeof body.append === "string";
+    const text = adding ? body.append : body.text;
+    if (typeof text !== "string") {
       throw new Error("Typing needs the text to enter.");
     }
     const field = await resolveRef(session, target, ref, expected);
+    if (
+      !adding &&
+      body.existing !== "replace" &&
+      (await wouldErase(field, ACTION_TIMEOUT_MS))
+    )
+      throw new FieldValueError(ALREADY_FILLED);
     // `fill` rather than keystrokes: it clears the field first, which is what "put this value in
     // this box" means. Typing into a field a previous attempt half-filled otherwise appends, and the
     // form ends up with "AlicAlice" in it. A dropdown is chosen from instead (see enterText).
-    await enterText(field, body.text, acting);
-    // The Bot's own value now, whoever filled the field before.
-    await field
-      .evaluate(unmarkPersonFilled, PERSON_FILLED_ATTRIBUTE)
-      .catch(() => undefined);
+    // Added to instead when the call says so (see addText).
+    if (adding) await addText(target, field, text, acting);
+    else {
+      await enterText(field, text, acting);
+      // The Bot's own value now, whoever filled the field before.
+      await field
+        .evaluate(unmarkPersonFilled, PERSON_FILLED_ATTRIBUTE)
+        .catch(() => undefined);
+    }
     if (body.submit === true) {
       // Enter on a dropdown whose list is open would accept the list's stale highlight over the
       // choice just typed, so it closes the list instead (dropdown-list.ts).
@@ -2316,7 +2342,7 @@ async function performAction(
     return {
       action: "type",
       ref,
-      characters: body.text.length,
+      characters: text.length,
       submitted: body.submit === true,
       url: target.url(),
     };

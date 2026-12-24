@@ -468,6 +468,9 @@ export function createComputerRoutes(
           ...ref,
           text: body.text,
           submit: body?.submit === true,
+          ...(body?.existing === "replace" || body?.existing === "append"
+            ? { existing: body.existing }
+            : {}),
         },
         signal,
       );

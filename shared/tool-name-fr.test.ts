@@ -16,6 +16,27 @@ import {
 } from "./tool-name";
 import { OWN_TOOL_ATTEMPTS_FR, OWN_TOOL_WORDS_FR } from "./tool-name-fr";
 
+/** Escouade (#1987) : la carte dit que le texte déjà présent sera effacé, ou gardé. */
+test("la carte d'une frappe dit ce que devient le texte déjà présent", () => {
+  const lines = (existing: string, language: "fr" | "en") =>
+    approvalDetails(
+      { ref: "e1", snapshotId: 4, text: "Report", existing },
+      language,
+      "computer_type",
+    );
+  expect(lines("replace", "fr")).toEqual([
+    { label: "Texte", value: "Report" },
+    { label: "Texte déjà présent", value: "Effacé et remplacé par ce texte" },
+  ]);
+  expect(lines("append", "fr").at(-1)?.value).toBe(
+    "Gardé, ce texte s'ajoute à la fin",
+  );
+  expect(lines("replace", "en").at(-1)).toEqual({
+    label: "Text already there",
+    value: "Erased and replaced with this text",
+  });
+});
+
 /**
  * Escouade (#24) : chaque étape propre d'un collègue IA se lit en français dans l'interface. Une
  * étape ajoutée à `OWN_TOOLS` sans sa traduction resterait en anglais dans le fil, comme « Opened

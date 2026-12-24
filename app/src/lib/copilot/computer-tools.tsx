@@ -449,7 +449,8 @@ export function ComputerTools() {
     name: "computer_type",
     description:
       "Enter text into a field on the page. Give the ref of the field from your most recent " +
-      "snapshot and the snapshotId it came from. This replaces whatever the field already contains. " +
+      "snapshot and the snapshotId it came from. This replaces whatever the field already contains, except in an editor that already contains " +
+      "text: say what to do with that text in existing. " +
       "Set submit to true to press Enter afterwards.",
     parameters: z.object({
       ref: z
@@ -461,6 +462,13 @@ export function ComputerTools() {
         .boolean()
         .optional()
         .describe("Press Enter after typing, to submit a single-field form"),
+      existing: z
+        .enum(["replace", "append"])
+        .optional()
+        .describe(
+          "For a field or an editor that already contains text: append keeps it and adds yours at the end (start with a line break for a new paragraph), " +
+            "replace erases it. Use replace only if the person asked for it, or if you wrote that text",
+        ),
     }),
     handler: async (
       input: {
@@ -468,6 +476,7 @@ export function ComputerTools() {
         snapshotId: number;
         text: string;
         submit?: boolean;
+        existing?: "replace" | "append";
       },
       { signal, agent }: ToolCallContext = {},
     ) =>

@@ -1462,7 +1462,7 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "sans conversation, la porte ne reçoit plus le texte tapé : la route directe tape le secret",
     group: "refus",
     file: GATEWAY,
-    from: "          text: input.text,\n",
+    from: "          text,\n",
     to: "",
     suites: [COMPUTER_SEND_SUITE, NO_CONVERSATION_SUITE],
   },
