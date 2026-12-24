@@ -3,12 +3,14 @@
 import { describe, expect, test } from "bun:test";
 import type { Message } from "@ag-ui/client";
 import {
+  appelsDuPas,
   avecLePassage,
   ecritDepuis,
   etapeRepriseEnDernier,
   jusquAuPassage,
   PASSAGE_PROP,
 } from "../src/etape-reprise";
+import { turnMessages } from "../src/run-turn";
 
 const personne = (id: string): Message => ({ id, role: "user", content: id });
 const dit = (id: string): Message => ({ id, role: "assistant", content: id });
@@ -146,5 +148,236 @@ describe("le passage que la reprise finit", () => {
       { [PASSAGE_PROP]: "m" },
     ])
       expect(jusquAuPassage(suite, props)).toBe(suite);
+  });
+});
+
+/** #2156. Le modèle écrit une phrase entre deux actions : le même pas tient en deux messages. */
+describe("un pas coupé en deux par une phrase", () => {
+  const debut = etape("m", "a", "b");
+  const fin: Message = { ...etape("n", "c", "d"), content: "Je continue." };
+  const avant = [personne("u0"), etape("vieux", "z"), reponse("z")];
+  const instantane = [...avant, personne("u1"), debut, fin];
+
+  /** Les appels, puis leur réponse, tels que le modèle les relit. */
+  const relire = (
+    toolCallId: string,
+    stored: Message[],
+    messages: Message[] = instantane,
+  ) =>
+    turnMessages({
+      seeded: [],
+      historicIds: new Set(),
+      turn: personne("tour"),
+      stored,
+      continuation: {
+        messageId: "resultat",
+        result: { content: "accordé" },
+        snapshot: {
+          runId: "run",
+          threadId: "fil",
+          toolCallId,
+          toolName: "envoyer",
+          args: {},
+          messages,
+          state: {},
+          context: [],
+          forwardedProps: undefined,
+        },
+      },
+    }).messages;
+  /** Les messages par leur identifiant, les réponses par celui de leur appel. */
+  const ordre = (messages: Message[]) =>
+    messages.map((message) =>
+      message.role === "tool" ? message.toolCallId : message.id,
+    );
+  /** La réponse de la carte est écrite la première. */
+  const carteDAbord = (carte: string) => (un: string, autre: string) =>
+    Number(autre === carte) - Number(un === carte);
+  const contenus = (messages: Message[]) =>
+    Object.fromEntries(
+      messages.flatMap((message) =>
+        message.role === "tool" ? [[message.toolCallId, message.content]] : [],
+      ),
+    );
+
+  test("les appels du pas entier, et d'aucun autre", () => {
+    for (const appel of ["a", "d"])
+      expect(appelsDuPas(instantane, appel).map(({ id }) => id)).toEqual([
+        "a",
+        "b",
+        "c",
+        "d",
+      ]);
+    expect(appelsDuPas(instantane, "z").map(({ id }) => id)).toEqual(["z"]);
+    expect(appelsDuPas(instantane, "ailleurs")).toEqual([]);
+  });
+
+  for (const carte of ["a", "d"])
+    test(`la carte est sur ${carte} : chaque action faite se relit avec sa réponse, le message dans son ordre`, () => {
+      const autres = ["a", "b", "c", "d"].filter((id) => id !== carte);
+      const relus = relire(carte, [
+        ...instantane,
+        ...autres.map((id) => reponse(id)),
+      ]);
+      expect(contenus(relus)).toEqual({
+        z: "z",
+        a: "a",
+        b: "b",
+        c: "c",
+        d: "d",
+        [carte]: "accordé",
+      });
+      // L'API Chat Completions veut chaque réponse juste derrière le message de son appel.
+      expect(ordre(etapeRepriseEnDernier(relus, new Set([carte])))).toEqual([
+        "u0",
+        "vieux",
+        "z",
+        "u1",
+        "m",
+        ...["a", "b"].toSorted(carteDAbord(carte)),
+        "n",
+        ...["c", "d"].toSorted(carteDAbord(carte)),
+      ]);
+    });
+
+  test("sans réponse gardée : « peut-être faite » pour une écriture, dite pour une lecture", () => {
+    const autre = (id: string, name: string): Message => ({
+      id: `m-${id}`,
+      role: "assistant",
+      toolCalls: [
+        { id, type: "function", function: { name, arguments: "{}" } },
+      ],
+    });
+    const ecriture = autre("b", "mcp__messagerie__send");
+    const lecture = autre("c", "search_memory");
+    const lus = contenus(
+      relire("a", [], [personne("u1"), etape("m", "a"), ecriture, lecture]),
+    );
+    expect(lus.b).toStartWith("Maybe run");
+    expect(lus.c).toStartWith("Not run");
+  });
+
+  test("la conversation a continué depuis : le pas entier passe après la suite, avec ses réponses, une fois", () => {
+    const suite = [personne("u2"), dit("m2")];
+    const relus = relire("a", [
+      ...instantane,
+      reponse("a", "attente"),
+      reponse("b"),
+      reponse("c"),
+      reponse("d"),
+      ...suite,
+    ]);
+    const modele = etapeRepriseEnDernier(relus, new Set(["a"]));
+    expect(ordre(modele)).toEqual([
+      "u0",
+      "vieux",
+      "z",
+      "u1",
+      "u2",
+      "m2",
+      "m",
+      "a",
+      "b",
+      "n",
+      "c",
+      "d",
+    ]);
+  });
+
+  test("les réponses des deux parties ne sont pas prises pour la suite de la conversation", () => {
+    const fil = [
+      ...instantane,
+      reponse("a", "attente"),
+      reponse("b"),
+      reponse("c"),
+      reponse("d"),
+      personne("u2"),
+    ];
+    expect(ids(ecritDepuis(reprise(instantane, "a"), fil))).toEqual(["u2"]);
+  });
+
+  test("un pas coupé plus ancien se range aussi, sans toucher à la liste reçue", () => {
+    const fil = [
+      debut,
+      fin,
+      ...["d", "a", "c", "b"].map((id) => reponse(id)),
+      personne("u2"),
+    ];
+    const recu = structuredClone(fil);
+    expect(ordre(etapeRepriseEnDernier(fil, new Set()))).toEqual([
+      "m",
+      "a",
+      "b",
+      "n",
+      "d",
+      "c",
+      "u2",
+    ]);
+    expect(fil).toEqual(recu);
+  });
+
+  test("une phrase après la dernière action : le modèle lit quand même une réponse en dernier", () => {
+    const carte = etape("m", "a");
+    for (const [pas, attendu] of [
+      [
+        [carte, dit("p")],
+        ["p", "m", "a"],
+      ],
+      [
+        [etape("l", "b"), carte, dit("p")],
+        ["l", "b", "p", "m", "a"],
+      ],
+      [
+        [dit("p0"), carte, dit("p1"), etape("l", "b"), dit("p2")],
+        ["p0", "m", "a", "p1", "p2", "l", "b"],
+      ],
+    ] as [Message[], string[]][]) {
+      const appels = pas.flatMap((message) =>
+        message.role === "assistant"
+          ? (message.toolCalls?.map(({ id }) => id) ?? [])
+          : [],
+      );
+      // Hors reprise : les réponses arrivent après tout le pas, celle de la carte en dernier.
+      const fil = [
+        personne("u1"),
+        ...pas,
+        ...appels.toReversed().map((id) => reponse(id)),
+      ];
+      expect(ordre(etapeRepriseEnDernier(fil, new Set()))).toEqual([
+        "u1",
+        ...attendu,
+      ]);
+      // À la reprise, puis à une reprise après un autre échange.
+      const autres = appels.filter((id) => id !== "a").map((id) => reponse(id));
+      const debutDuFil = [personne("u1"), ...pas];
+      for (const suite of [[], [personne("u2"), dit("m2")]]) {
+        const relus = relire(
+          "a",
+          [...debutDuFil, reponse("a", "attente"), ...autres, ...suite],
+          debutDuFil,
+        );
+        expect(ordre(etapeRepriseEnDernier(relus, new Set(["a"])))).toEqual([
+          "u1",
+          ...ids(suite),
+          ...attendu,
+        ]);
+      }
+    }
+  });
+
+  test("une phrase dite après les réponses reste la dernière", () => {
+    const fil = [etape("m", "a"), reponse("a"), dit("p")];
+    expect(etapeRepriseEnDernier(fil, new Set())).toBe(fil);
+  });
+
+  test("un identifiant d'appel réemployé : chaque réponse suit son propre appel", () => {
+    const fil = [
+      etape("m", "a"),
+      reponse("a", "premiere"),
+      personne("u2"),
+      etape("n", "a"),
+      reponse("a", "seconde"),
+    ];
+    expect(etapeRepriseEnDernier(fil, new Set())).toBe(fil);
   });
 });
