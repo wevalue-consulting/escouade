@@ -38,6 +38,8 @@ import {
   createApprovalResumeTick,
   purgeSettledResumes,
   RESUME_GAVE_UP_LINE,
+  RESUME_LEASE_MS,
+  RESUME_RENEWAL_MAX_MS,
 } from "../src/approvals/resume-sweep";
 import { createApprovalRoutes } from "../src/approvals/routes";
 import { createApprovalService } from "../src/approvals/service";
@@ -2950,20 +2952,76 @@ describe("#512 : une reprise de validation n'est jamais perdue sans rien dire", 
 
 describe("#512 : le bail d'une reprise tient tant qu'elle tourne, borné", () => {
   /**
-   * Une action validée plus longue que le bail de la reprise. Lente une fois partie seulement : la
-   * revérification qui la précède s'arrête à la porte, avant l'envoi (`validateReentry`).
+   * Escouade (#1763) : le temps d'une reprise, que le test fait passer lui-même. Avant, l'action
+   * durait plus que des baux de 300 ms, et une machine chargée laissait tomber le bail avant son
+   * renouvellement. Ici, l'heure de la reprise et le bail en base avancent ensemble, d'un pas à la
+   * fois : rien ne dépend de la durée réelle d'une requête.
    */
-  const slowSend =
-    (ms: number) =>
+  function tempsDuBail(approvalId: string) {
+    let heure = Date.now();
+    let prevu: { ms: number; suite: () => Promise<void> } | undefined;
+    const passe = async (ms: number) => {
+      heure += ms;
+      const [vieilli] = await database
+        .update(workItems)
+        .set({
+          leaseUntil: sql`${workItems.leaseUntil} - make_interval(secs => ${ms / 1000})`,
+        })
+        .where(
+          and(
+            eq(workItems.kind, "approval.resume"),
+            eq(workItems.key, approvalId),
+          ),
+        )
+        .returning({ key: workItems.key });
+      if (!vieilli) throw new Error("The resume is not on the queue.");
+    };
+    return {
+      horloge: {
+        maintenant: () => heure,
+        dans: (ms: number, suite: () => Promise<void>) => {
+          const pas = { ms, suite };
+          prevu = pas;
+          return () => {
+            if (prevu === pas) prevu = undefined;
+          };
+        },
+      },
+      passe,
+      /**
+       * Le temps passe jusqu'au renouvellement suivant, `avant` tourne à la dernière minute du bail,
+       * puis le renouvellement se fait. Rend le temps passé, ou `null` si aucun n'est prévu.
+       */
+      async renouvellement(avant: () => Promise<void>) {
+        const pas = prevu;
+        if (!pas) return null;
+        prevu = undefined;
+        await passe(pas.ms);
+        await avant();
+        await pas.suite();
+        return pas.ms;
+      },
+    };
+  }
+
+  /** L'action validée, dont l'envoi part puis dure le temps de `pendant`. */
+  const sendDuring =
+    (pendant: () => Promise<void>) =>
     async (action: { args: unknown; actorId: string; botId: string }) => {
       const sentNow = await sendMessage(
         action.args,
         action.actorId,
         action.botId,
       );
-      await Bun.sleep(ms);
+      await pendant();
       return sentNow;
     };
+
+  /** Une autre réplique, qui passe sur la file pendant que la première fait l'action. */
+  const anotherReplica = () =>
+    resumeTelling({
+      approvalOwner: `${prefix}-autre-replica-${randomUUID()}`,
+    });
 
   /**
    * La reprise de cette demande, due avant tout ce que d'autres tests ont laissé dans la même base :
@@ -2981,31 +3039,6 @@ describe("#512 : le bail d'une reprise tient tant qu'elle tourne, borné", () =>
       );
   }
 
-  /**
-   * Une autre réplique, qui passe pendant que la première fait l'action, jusqu'à sa fin. Elle ne
-   * passe qu'une fois la reprise prise par la première.
-   */
-  async function anotherReplicaWhile(
-    approvalId: string,
-    running: Promise<unknown>,
-  ) {
-    let done = false;
-    void running.finally(() => {
-      done = true;
-    });
-    while (!done && (await resumeRow(approvalId)).claimedBy === null)
-      await Bun.sleep(10);
-    const other = resumeTelling({
-      approvalOwner: `${prefix}-autre-replica-${randomUUID()}`,
-      resumeLeaseMs: 300,
-    });
-    while (!done) {
-      await other();
-      await Bun.sleep(50);
-    }
-    await running;
-  }
-
   test("une action plus longue que le bail n'est pas prise pour coupée", async () => {
     const { owner, task, request } = await waitingOnApproval(
       "I sent your reply to Sam.",
@@ -3014,15 +3047,26 @@ describe("#512 : le bail d'une reprise tient tant qu'elle tourne, borné", () =>
     await dueFirst(request.id);
     const before = sent.length;
     const from = toldElsewhere.length;
+    const temps = tempsDuBail(request.id);
+    const other = anotherReplica();
+    let duree = 0;
 
-    await anotherReplicaWhile(
-      request.id,
-      resumeTelling({
-        executeApprovedAction: slowSend(1_200),
-        resumeLeaseMs: 300,
-      })(),
-    );
+    await resumeTelling({
+      resumeHorloge: temps.horloge,
+      executeApprovedAction: sendDuring(async () => {
+        const preneur = (await resumeRow(request.id)).claimedBy;
+        expect(preneur).not.toBeNull();
+        // L'action dure deux baux. L'autre réplique passe juste avant chaque renouvellement.
+        while (duree < 2 * RESUME_LEASE_MS) {
+          const pas = await temps.renouvellement(other);
+          if (pas === null) throw new Error("The lease is no longer renewed.");
+          duree += pas;
+          expect((await resumeRow(request.id)).claimedBy).toBe(preneur);
+        }
+      }),
+    })();
 
+    expect(duree).toBeGreaterThanOrEqual(2 * RESUME_LEASE_MS);
     expect(sent.length).toBe(before + 1);
     expect(toldElsewhere.slice(from).map((told) => told.id)).not.toContain(
       `approval:${request.id}:cut-off`,
@@ -3033,6 +3077,8 @@ describe("#512 : le bail d'une reprise tient tant qu'elle tourne, borné", () =>
     const left = await resumeRow(request.id);
     expect(left.finishedAt).not.toBeNull();
     expect(left.lastError).toBeNull();
+    // Finie, la reprise ne renouvelle plus rien.
+    expect(await temps.renouvellement(async () => {})).toBeNull();
   });
 
   test("passé sa borne, le bail n'est plus renouvelé : la reprise est lue coupée, jamais refaite", async () => {
@@ -3044,16 +3090,28 @@ describe("#512 : le bail d'une reprise tient tant qu'elle tourne, borné", () =>
     const before = sent.length;
     const runs = asked.length;
     const from = toldElsewhere.length;
+    const temps = tempsDuBail(request.id);
+    const other = anotherReplica();
+    let tenu = 0;
 
-    await anotherReplicaWhile(
-      request.id,
-      resumeTelling({
-        executeApprovedAction: slowSend(2_000),
-        resumeLeaseMs: 300,
-        resumeRenewalMaxMs: 400,
-      })(),
-    );
+    await resumeTelling({
+      resumeHorloge: temps.horloge,
+      executeApprovedAction: sendDuring(async () => {
+        for (;;) {
+          const pas = await temps.renouvellement(async () => {});
+          if (pas === null) break;
+          tenu += pas;
+          if (tenu > RESUME_RENEWAL_MAX_MS) break;
+        }
+        // Plus aucun renouvellement : un bail plus tard, la reprise est prise par une autre.
+        await temps.passe(RESUME_LEASE_MS);
+        await other();
+      }),
+    })();
 
+    // Tenu jusqu'à sa borne, à un renouvellement près, et jamais au-delà.
+    expect(tenu).toBeLessThanOrEqual(RESUME_RENEWAL_MAX_MS);
+    expect(tenu).toBeGreaterThan(RESUME_RENEWAL_MAX_MS - RESUME_LEASE_MS);
     // L'action, partie, n'est faite qu'une fois ; l'autre réplique la lit coupée, sans tour.
     expect(sent.length).toBe(before + 1);
     expect(asked.length).toBe(runs);
