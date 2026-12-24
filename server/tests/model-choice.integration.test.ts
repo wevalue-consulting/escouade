@@ -79,6 +79,8 @@ function choices(
     allowed?: string[];
     provider?: "openai" | "anthropic";
     on?: () => boolean;
+    /** The catalogue's clock. Absent: the day the listings were captured. */
+    now?: () => number;
   } = {},
 ) {
   const model = {
@@ -89,7 +91,7 @@ function choices(
     model,
     apiKey: async () => "synthetic-key",
     environment: { ...OPENAI_DIRECT },
-    now: jourDuReleve,
+    now: options.now ?? jourDuReleve,
     fetch: (async (url: string | URL | Request) =>
       Response.json(
         String(url) === "https://models.dev/api.json" ? modelsDev : listing,
@@ -190,6 +192,25 @@ describe("a person's model pick for a conversation", () => {
     expect(refused).toBeInstanceOf(ModelChoiceError);
     expect((refused as ModelChoiceError).status).toBe(400);
     expect(await store.read(userId, channelId)).toEqual(NOTHING);
+  });
+
+  test("un modèle passé sa date de retrait est refusé à l'enregistrement, et rien n'est gardé (#1029)", async () => {
+    const userId = await person();
+    const { channelId } = await conversation(userId);
+    // Le relevé retire `o3` le 2026-12-11. Horloge fixe : le test ne dépend pas de la date du jour.
+    expect(
+      await choices().save(userId, channelId, { model: "o3", effort: null }),
+    ).toEqual({ model: "o3", effort: null });
+    await choices().save(userId, channelId, NOTHING);
+
+    const refused = await choices({
+      now: () => Date.parse("2026-12-12T12:00:00Z"),
+    })
+      .save(userId, channelId, { model: "o3", effort: null })
+      .catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(ModelChoiceError);
+    expect((refused as ModelChoiceError).status).toBe(400);
+    expect(await choices().read(userId, channelId)).toEqual(NOTHING);
   });
 
   test("an effort the model does not take is refused, and nothing is saved", async () => {

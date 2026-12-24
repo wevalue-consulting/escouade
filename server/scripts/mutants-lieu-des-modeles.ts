@@ -18,7 +18,9 @@
  *   `TEST_DATABASE_URL` ;
  * - le contrôle d'administrateur sur les deux routes : `GET /api/models/lieux`
  *   (`server/src/model-catalogue.ts`) et l'enregistrement de la liste (le garde du routeur
- *   d'administration).
+ *   d'administration) ;
+ * - les dates de retrait que donnent les fournisseurs (`retires_at`, `shutdown_date`), lues par le même
+ *   catalogue (#1029).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-lieu-des-modeles.ts        # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-lieu-des-modeles.ts 1 13   # seulement ces numéros
@@ -35,6 +37,7 @@ import { jouerLesMutants, type Mutant } from "./support/mutants";
 
 // Les suites.
 const LIEU_TESTS = "server/tests/lieu-des-modeles.test.ts";
+const CATALOGUE_TESTS = "server/tests/model-catalogue.test.ts";
 const CONTROLES_TESTS = "server/tests/enterprise-controls.integration.test.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
@@ -249,6 +252,24 @@ const MUTANTS: Mutant[] = [
     from: '    if (new URL(context.req.url).pathname.endsWith("/me")) return next();\n    const denied = requireAdmin(context);\n    if (denied) return denied;\n',
     to: '    if (new URL(context.req.url).pathname.endsWith("/me")) return next();\n',
     suites: [CONTROLES_TESTS],
+  },
+
+  // Les dates de retrait que donnent les fournisseurs (#1029).
+  {
+    name: "la date de retrait d'Anthropic (retires_at) n'est plus lue",
+    group: "retrait",
+    file: CATALOGUE,
+    from: "      pastDate(item.retires_at, now) ||\n",
+    to: "",
+    suites: [CATALOGUE_TESTS],
+  },
+  {
+    name: "la date de retrait d'OpenAI (shutdown_date) n'est plus lue",
+    group: "retrait",
+    file: CATALOGUE,
+    from: "pastDate(item.shutdown_date, now) ||",
+    to: "false ||",
+    suites: [CATALOGUE_TESTS],
   },
 ];
 

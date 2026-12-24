@@ -330,6 +330,34 @@ describe("the default and the thinking levels, from the providers' own data", ()
     expect(asked?.headers["anthropic-version"]).toBe("2023-06-01");
   });
 
+  test("Anthropic : un modèle passé sa date de retrait (`retires_at`) sort du catalogue (#1029)", async () => {
+    const lire = async (instant: string) => {
+      const { fetcher } = web({
+        "https://api.anthropic.com/v1/models?limit=1000": await fixture(
+          "anthropic-models.json",
+        ),
+        [MODELS_DEV]: await fixture("models-dev-api.json"),
+      });
+      const catalogue = createModelCatalogue({
+        model: { provider: "anthropic", defaultModel: "claude-sonnet-4-6" },
+        apiKey: async () => KEY,
+        environment: { ANTHROPIC_BASE_URL: "https://api.anthropic.com/v1" },
+        fetch: fetcher,
+        now: () => Date.parse(instant),
+      });
+      return (await catalogue.read()).models.map((model) => model.id);
+    };
+    // Le relevé donne le 2026-11-30T17:00:00Z. Une minute avant, il est encore proposé.
+    const avant = await lire("2026-11-30T16:59:00Z");
+    expect(avant).toContain("claude-sonnet-4-5-20250929");
+    const apres = await lire("2026-12-12T12:00:00Z");
+    expect(apres).not.toContain("claude-sonnet-4-5-20250929");
+    // Lui seul : les autres n'ont pas de date de retrait.
+    expect(apres).toEqual(
+      avant.filter((id) => id !== "claude-sonnet-4-5-20250929"),
+    );
+  });
+
   test("Google, through its OpenAI-compatible API: Flash is the middle, and what cannot chat is left out", async () => {
     const base = "https://generativelanguage.googleapis.com/v1beta/openai/";
     const { fetcher } = web({

@@ -45,6 +45,10 @@ ouvrirGoogleDriveEtNotion();
  * OpenBot Personal wires them. Notion is the one thing faked: its registration endpoint answers in
  * the RFC 7591 shape its hosted server registers a client with, and nothing else of Notion's is
  * reached before the sign-in.
+ *
+ * Escouade (#785) : une suite d'intégration, donc `TEST_DATABASE_URL` et une base migrée (voir le
+ * `CLAUDE.md`). Le vrai serveur est ce qu'elle prouve : un faux magasin rendrait la réponse qu'on
+ * attend. Sans la variable, elle échoue au chargement, et l'erreur la nomme.
  */
 
 const suite = randomUUID().slice(0, 8);
