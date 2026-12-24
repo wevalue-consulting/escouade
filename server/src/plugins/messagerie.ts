@@ -2954,6 +2954,9 @@ function echec(error: unknown, outil: string): McpCallResult {
       text: `La messagerie n'a pas pu être jointe${systeme ? ` (${systeme})` : ""} : la connexion n'a pas abouti, et rien n'a été lu, écrit ni envoyé. Un nouvel essai plus tard peut aboutir. Si cela dure, l'exploitant vérifie que MESSAGERIE_IMAP_URL et MESSAGERIE_SMTP_URL désignent un service IMAP et SMTP joignable.`,
       isError: true,
       truncated: false,
+      // Escouade (#1974) : rien n'a commencé. Le magasin ne relance que les lectures, et pas après
+      // un délai dépassé.
+      ...(systeme === "ETIMEDOUT" ? {} : { transient: true as const }),
     };
   }
   return {

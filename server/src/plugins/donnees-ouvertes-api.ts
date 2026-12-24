@@ -47,6 +47,7 @@ import {
   type Lecture,
   octetsBornes,
 } from "./donnees-ouvertes-acces";
+import { siConnexionPerdue } from "./transient";
 
 type Echec = Extract<Lecture, { ok: false }>;
 
@@ -493,6 +494,7 @@ export async function lireAupresDeLApi(
         error instanceof Error && error.name === "TimeoutError"
           ? `L'API (${nom}) n'a pas répondu à temps.`
           : `L'API (${nom}) n'a pas pu être jointe, ou son certificat ne correspond pas à son nom.`,
+      ...siConnexionPerdue(error, arret),
     };
   }
 

@@ -124,6 +124,7 @@ import {
   textFileUnderExcelType,
   textLinesNote,
 } from "./text-lines";
+import { siConnexionPerdue, siStatutPassager } from "./transient";
 
 /**
  * Microsoft 365 par Microsoft Graph : le serveur d'outils du connecteur, hébergé dans le processus.
@@ -413,6 +414,15 @@ const failure = (message: string): McpCallResult => ({
   truncated: false,
 });
 
+/** Escouade (#1974) : un échec de lecture, avec sa marque quand il est passager (`./transient`). */
+const echecDe = (result: {
+  message: string;
+  transient?: true;
+}): McpCallResult => ({
+  ...failure(result.message),
+  ...(result.transient ? { transient: true as const } : {}),
+});
+
 /**
  * Une réponse d'erreur que les relances ne rejouent jamais (#111, `definitive`, voir
  * `transient.ts`) : tout refus de lire un fichier. La plupart reviendraient tels quels une seconde
@@ -694,6 +704,8 @@ async function graph(
       signal?: AbortSignal;
       /** #1706 : une écriture partie dont la réponse s'est perdue, ou en 5xx. */
       ecriturePeutEtreFaite?: true;
+      /** Escouade (#1974) : une lecture qui échoue pour une raison qui passe. */
+      transient?: true;
     }
 > {
   if (!connection.token) {
@@ -741,7 +753,9 @@ async function graph(
           : options.write
             ? "Microsoft 365 could not be reached, or the connection was lost before its answer."
             : `Microsoft 365 could not be reached${reseauDit(error)}`,
-      ...(options.write ? { ecriturePeutEtreFaite: true as const } : {}),
+      ...(options.write
+        ? { ecriturePeutEtreFaite: true as const }
+        : siConnexionPerdue(error, connection.signal)),
     };
   }
   if (response.status >= 300 && response.status < 400) {
@@ -809,6 +823,7 @@ async function graph(
       signal,
       message,
       ...(peutEtreFaite ? { ecriturePeutEtreFaite: true as const } : {}),
+      ...(options.write ? {} : siStatutPassager(response.status)),
     };
   }
   return { ok: true, response, signal };
@@ -1180,7 +1195,7 @@ async function listMessages(
       ...query,
     },
   });
-  if (!result.ok) return failure(result.message);
+  if (!result.ok) return echecDe(result);
   const body = await json<{ value?: Message[]; "@odata.nextLink"?: unknown }>(
     result.response,
   );
@@ -1222,7 +1237,13 @@ async function eventsBetween(
   top: number,
 ): Promise<
   | { ok: true; events: CalendarEvent[]; more: boolean }
-  | { ok: false; message: string; status?: number; signal?: AbortSignal }
+  | {
+      ok: false;
+      message: string;
+      status?: number;
+      signal?: AbortSignal;
+      transient?: true;
+    }
 > {
   const result = await graph(connection, "GET", "/me/calendarView", {
     query: {
@@ -1551,7 +1572,7 @@ async function appeler(
       // Le corps en texte, pas en HTML : moins de jetons, et pas de balises à interpréter.
       prefer: 'outlook.body-content-type="text"',
     });
-    if (!result.ok) return failure(result.message);
+    if (!result.ok) return echecDe(result);
     const message = await json<Message>(result.response);
     if (!message)
       return failure(
@@ -1726,7 +1747,7 @@ async function appeler(
           calendarTimedOut: true,
           note: REPLI_AGENDA,
         };
-      return failure(listed.message);
+      return echecDe(listed);
     }
     const lines = listed.events.map(eventLine);
     if (listed.more) lines.push(OUTLOOK_PLUS_D_EVENEMENTS);
@@ -1773,7 +1794,7 @@ async function appeler(
     if (end.getTime() - start.getTime() < durationMs)
       return asResult(OUTLOOK_DUREE_TROP_LONGUE);
     const own = await eventsBetween(connection, start, end, BUSY_PAGE_SIZE);
-    if (!own.ok) return failure(own.message);
+    if (!own.ok) return echecDe(own);
     if (own.more) return failure(OUTLOOK_TROP_D_EVENEMENTS);
     const busy: Interval[] = [];
     for (const event of own.events) {
@@ -1800,7 +1821,7 @@ async function appeler(
           prefer: 'outlook.timezone="UTC"',
         },
       );
-      if (!schedule.ok) return failure(schedule.message);
+      if (!schedule.ok) return echecDe(schedule);
       const response = await calendarResponse(schedule.response);
       const calendars = calendarBusy(response, people.list, { start, end });
       if (!calendars) {
@@ -1935,7 +1956,7 @@ async function appeler(
         ],
       },
     });
-    if (!result.ok) return failure(result.message);
+    if (!result.ok) return echecDe(result);
     const body = await json<{
       value?: {
         hitsContainers?: {
@@ -2070,7 +2091,7 @@ async function appeler(
         query: { $select: "id,name,file,size,webUrl" },
       },
     );
-    if (!metadata.ok) return { ...failure(metadata.message), identifiers };
+    if (!metadata.ok) return { ...echecDe(metadata), identifiers };
     const file = await json<{
       name?: string;
       webUrl?: string;
@@ -2207,7 +2228,7 @@ async function appeler(
       "GET",
       `/drives/${drive}/items/${item}/content`,
     );
-    if (!content.ok) return { ...failure(content.message), identifiers };
+    if (!content.ok) return { ...echecDe(content), identifiers };
     let response = content.response;
     if (response.status >= 300 && response.status < 400) {
       /*
@@ -2256,6 +2277,7 @@ async function appeler(
         // borné, échappé, sans adresse (`reseauDit`). L'adresse pré-signée porte son `tempauth`.
         return {
           ...failure(`The file could not be downloaded${reseauDit(error)}`),
+          ...siConnexionPerdue(error, connection.signal),
           identifiers,
         };
       }
@@ -2269,6 +2291,7 @@ async function appeler(
           ...failure(
             `The file could not be downloaded (${response.status}).${attente}`,
           ),
+          ...siStatutPassager(response.status),
           identifiers,
         };
       }

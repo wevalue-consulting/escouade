@@ -627,8 +627,8 @@ const MUTANTS: Mutant[] = [
   {
     name: "un 403 de lecture n'est pas départagé : la corbeille se lit comme un refus à deux causes",
     file: DOCS,
-    from: "        result.status === 403\n          ? await pourquoiLectureRefusee(",
-    to: "        result.status === 0\n          ? await pourquoiLectureRefusee(",
+    from: "      return result.status === 403\n        ? failure(",
+    to: "      return result.status === 0\n        ? failure(",
     suite: TRANSPORT_SUITE,
   },
   {

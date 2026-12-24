@@ -5610,7 +5610,8 @@ Ce qu'il faut savoir :
 - **Les bornes** : 15 secondes et 2 Mo par requête, donc par fichier lu (un fichier plus gros n'est
   pas lu, le collègue IA donne le lien de la page du jeu) ; 10 requêtes par seconde vers data.gouv.fr pour
   tout le serveur, dont 2 pour les calculs, comptées par processus. Si data.gouv.fr limite les appels
-  (429), le collègue IA le dit, avec le délai à attendre, sans réessayer.
+  (429), le collègue IA le dit, avec le délai à attendre, sans réessayer. Une panne passagère de
+  data.gouv.fr (5xx) ou une connexion coupée est réessayée deux fois, en deux secondes (#1974).
 - **Les calculs** de `count_table` sont faits par data.gouv.fr quand il le peut. Sinon, Escouade lit
   jusqu'à 5 000 lignes en 50 secondes, fait le calcul et dit combien de lignes il a lues. Un résultat
   incomplet est marqué « Résultat PARTIEL », avec sa cause (#1602) : les bornes atteintes (y compris

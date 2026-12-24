@@ -13,6 +13,7 @@ import {
   parseXml,
   xmlEscape,
 } from "./caldav-xml";
+import { siStatutPassager } from "./transient";
 
 /**
  * Les échanges CalDAV (#1051) : découverte, agendas, événements, lecture et dépôt d'un objet.
@@ -270,12 +271,15 @@ export async function decouvrir(cx: Connexion): Promise<Decouverte> {
   candidats.push(new URL("/.well-known/caldav", cx.base));
   candidats.push(new URL("/", cx.base));
   let principal: URL | undefined;
+  // Escouade (#1974) : le serveur en panne (5xx) n'accuse pas la configuration, et se relance.
+  let panne: number | undefined;
   for (const candidat of candidats) {
     const reponse = await requete(cx, "PROPFIND", candidat, {
       depth: "0",
       corps: PROPFIND_PRINCIPAL,
     });
     refusSiAcces(reponse);
+    if (siStatutPassager(reponse.status).transient) panne = reponse.status;
     if (reponse.status !== 207) continue;
     const lu = multistatus(reponse.body);
     const href = lu?.flatMap((r) => {
@@ -287,6 +291,12 @@ export async function decouvrir(cx: Connexion): Promise<Decouverte> {
       break;
     }
   }
+  if (!principal && panne !== undefined)
+    throw new EchecCalDav(
+      "reponse",
+      `L'agenda a répondu ${panne} pour le compte de cette personne.`,
+      panne,
+    );
   if (!principal)
     throw new EchecCalDav(
       "reponse",

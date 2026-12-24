@@ -7,6 +7,7 @@ import nodemailer from "nodemailer";
 import { mailOf } from "../src/approvals/mail";
 import { callTool } from "../src/plugins/messagerie";
 import * as coffre from "../src/plugins/messagerie-coffre";
+import { transientAnswer } from "../src/plugins/transient";
 import {
   DOMAINE,
   demarrerMessagerieDeTest,
@@ -219,6 +220,8 @@ describe("IMAP injoignable : rien n'est lu ni écrit", () => {
       );
       expect(resultat.text).toContain("rien n'a été lu, écrit ni envoyé");
       expect(resultat.text).not.toContain("peut-être");
+      // #1974 : rien n'a commencé, donc le magasin peut relancer une lecture.
+      expect(transientAnswer(resultat)).toBe(true);
     });
   }
 

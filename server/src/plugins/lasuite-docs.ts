@@ -56,7 +56,11 @@ import {
   sansEchappementMarkdown,
 } from "./markdown-link";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
-import { CONNECTION_UNCHANGED } from "./transient";
+import {
+  CONNECTION_UNCHANGED,
+  siConnexionPerdue,
+  siStatutPassager,
+} from "./transient";
 import type { AccountOfAnswer } from "./transport";
 
 export { documentIdSegment };
@@ -280,6 +284,15 @@ const failure = (message: string): McpCallResult => ({
   text: message,
   isError: true,
   truncated: false,
+});
+
+/** Escouade (#1974) : un échec de lecture, avec sa marque quand il est passager (`./transient`). */
+const echecDe = (result: {
+  message: string;
+  transient?: true;
+}): McpCallResult => ({
+  ...failure(result.message),
+  ...(result.transient ? { transient: true as const } : {}),
 });
 
 /**
@@ -710,7 +723,14 @@ async function docs(
   } = {},
 ): Promise<
   | { ok: true; body: unknown }
-  | { ok: false; message: string; status?: number; detail?: string }
+  | {
+      ok: false;
+      message: string;
+      status?: number;
+      detail?: string;
+      /** Escouade (#1974) : une lecture qui échoue pour une raison qui passe. */
+      transient?: true;
+    }
 > {
   const configuration = laSuiteFor(environment);
   if (!configuration) {
@@ -772,6 +792,7 @@ async function docs(
         : connection.pourUneEcriture
           ? said
           : lectureARedemander(said),
+      ...(options.write ? {} : siConnexionPerdue(error, connection.signal)),
     };
   }
   if (response.status >= 300 && response.status < 400) {
@@ -802,6 +823,7 @@ async function docs(
             ),
       status: response.status,
       detail,
+      ...(options.write ? {} : siStatutPassager(response.status)),
     };
   }
   const parsed = await jsonWithin(response, MAX_DOCS_RESPONSE_CHARS);
@@ -1158,7 +1180,7 @@ async function listResult(
       return failure(
         `This list has no page ${page}: it ends before. Call ${tool} again without page to read it from the start. Do not assume a document is absent.`,
       );
-    return failure(result.message);
+    return echecDe(result);
   }
   const origin = laSuiteFor(environment)?.docsOrigin ?? "";
   const { lines, ids, meetings, titles } = documentLines(
@@ -1826,16 +1848,16 @@ async function appeler(
       { query: { content_format: "markdown" } },
     );
     if (!result.ok)
-      return failure(
-        result.status === 403
-          ? await pourquoiLectureRefusee(
+      return result.status === 403
+        ? failure(
+            await pourquoiLectureRefusee(
               connection,
               environment,
               id,
               result.message,
-            )
-          : result.message,
-      );
+            ),
+          )
+        : echecDe(result);
     const document = result.body as {
       id?: unknown;
       title?: unknown;

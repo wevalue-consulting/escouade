@@ -106,6 +106,7 @@ import {
 } from "./donnees-ouvertes-cles";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
 import { decodeTextFile } from "./text-lines";
+import { siStatutPassager } from "./transient";
 
 /** Le nom qui figure dans les phrases d'un appel arrêté. */
 const FOURNISSEUR = "data.gouv.fr";
@@ -465,7 +466,8 @@ function echec(
 /**
  * Un échec de lecture, avec sa phrase. Un 429 n'est jamais rejoué par les relances du magasin
  * (`definitive`, `../transient`) : data.gouv.fr a dit d'attendre, et le modèle le lit (§1, « sans
- * réessai automatique »).
+ * réessai automatique »). Escouade (#1974) : une panne (5xx) ou une connexion qui n'aboutit pas est
+ * marquée passagère, et relancée comme toute lecture.
  */
 function echecDeLecture(
   lu: Extract<Lecture, { ok: false }>,
@@ -474,6 +476,8 @@ function echecDeLecture(
   return {
     ...echec(lu.raison, identifiers),
     ...(lu.statut === 429 ? { definitive: true as const } : {}),
+    ...(lu.transient ? { transient: true as const } : {}),
+    ...siStatutPassager(lu.statut),
   };
 }
 
