@@ -458,6 +458,26 @@ export const REGISTER: MutationEntry[] = [
     why: "#40 : un téléchargement de PDF coupé en route (ou abandonné au bout de 30 s) devient un constat en français, pas l'erreur brute du flux.",
   },
   {
+    id: "downloaded-file-error-raw",
+    kind: "call-made",
+    path: "server/src/plugins/fichier-ordinateur.ts",
+    find: "bytes = await readBytesAtMost(response, MAX_COMPUTER_FILE_BYTES);\n  } catch {",
+    replace:
+      "bytes = await readBytesAtMost(response, MAX_COMPUTER_FILE_BYTES);\n  } catch (error) {\n    throw error;",
+    tests: ["server/tests/fichier-ordinateur.test.ts"],
+    why: "#682, #932 : un fichier coupé pendant sa copie vers l'ordinateur est dit incomplet, sans l'erreur brute du flux.",
+  },
+  {
+    id: "google-drive-json-error-raw",
+    kind: "call-made",
+    path: "server/src/plugins/google-drive-rest.ts",
+    find: 'const body: unknown = await response.json();\n    return typeof body === "object" && body !== null ? (body as T) : null;\n  } catch {',
+    replace:
+      'const body: unknown = await response.json();\n    return typeof body === "object" && body !== null ? (body as T) : null;\n  } catch (error) {\n    throw error;',
+    tests: ["server/tests/google-drive-rest.test.ts"],
+    why: "#932 : des métadonnées de Google Drive coupées en route rendent une phrase claire, pas l'erreur brute du flux.",
+  },
+  {
     id: "pdf-turn-rereads-unbounded",
     kind: "call-made",
     path: "server/src/channels/attachment-parts.ts",

@@ -614,6 +614,36 @@ const failure = (message: string): McpCallResult => ({
 });
 
 /**
+ * Escouade (#932) : une réponse de Google Drive coupée en route (connexion tombée, délai), ou qui
+ * n'est pas ce que Drive rend. La phrase remplace l'erreur du runtime (`socket hang up`), que la
+ * personne et le modèle lisaient telle quelle. `transient` : la même demande peut aboutir, et une
+ * lecture se relance comme avant (`withReadRetries`).
+ */
+const REPONSE_INCOMPLETE: McpCallResult = {
+  text: "La réponse de Google Drive est arrivée incomplète. Rien n'a été lu ni copié. Réessayez dans quelques minutes.",
+  isError: true,
+  truncated: false,
+  transient: true,
+};
+
+/**
+ * Escouade (#932) : l'objet JSON d'une réponse, ou `null` quand elle n'a pas pu être lue. Un arrêt du
+ * tour reste un arrêt.
+ */
+async function objetLu<T extends object>(
+  connection: Connection,
+  response: Response,
+): Promise<T | null> {
+  try {
+    const body: unknown = await response.json();
+    return typeof body === "object" && body !== null ? (body as T) : null;
+  } catch {
+    connection.signal?.throwIfAborted();
+    return null;
+  }
+}
+
+/**
  * Call one tool.
  *
  * Whether the call was permitted is decided before this module, exactly as it is for MCP. This
@@ -664,7 +694,11 @@ async function appeler(
     });
     if (!result.ok) return failure(result.message);
 
-    const body = (await result.response.json()) as { files?: DriveFile[] };
+    const body = await objetLu<{ files?: DriveFile[] }>(
+      connection,
+      result.response,
+    );
+    if (!body) return REPONSE_INCOMPLETE;
     const files = body.files ?? [];
     return asResult(files.map(fileLine).join("\n"));
   }
@@ -680,7 +714,8 @@ async function appeler(
     );
     if (!result.ok) return failure(result.message);
 
-    const file = (await result.response.json()) as DriveFile;
+    const file = await objetLu<DriveFile>(connection, result.response);
+    if (!file) return REPONSE_INCOMPLETE;
     const owner = oneLine(file.owners?.[0]?.emailAddress);
     return asResult(
       [
@@ -744,7 +779,8 @@ async function appeler(
       redirect,
     );
     if (!metadata.ok) return failure(metadata.message);
-    let file = (await metadata.response.json()) as DriveFile;
+    let file = await objetLu<DriveFile>(connection, metadata.response);
+    if (!file) return REPONSE_INCOMPLETE;
     let readId = fileId;
 
     /*
@@ -770,7 +806,8 @@ async function appeler(
         redirect,
       );
       if (!target.ok) return failure(target.message);
-      file = (await target.response.json()) as DriveFile;
+      file = await objetLu<DriveFile>(connection, target.response);
+      if (!file) return REPONSE_INCOMPLETE;
       readId = targetId;
     }
 
@@ -920,7 +957,11 @@ async function appeler(
     const read = await readLines(content.response, {
       startLine,
       maxCharacters: MAX_RESULT_CHARS - head.length - 2,
+    }).catch(() => {
+      connection.signal?.throwIfAborted();
+      return null;
     });
+    if (!read) return REPONSE_INCOMPLETE;
     if (read.kind === "beyond")
       return {
         ...failure(
