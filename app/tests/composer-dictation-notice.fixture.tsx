@@ -5,6 +5,14 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { createRoot } from "react-dom/client";
 import { Composer } from "@/components/channels/composer/composer";
 import { StarterSuggestions } from "@/components/starter-tour/starter-suggestions";
+import {
+  Combobox,
+  ComboboxChips,
+  ComboboxChipsInput,
+} from "@/components/ui/combobox";
+import { Input } from "@/components/ui/input";
+import { SidebarInput } from "@/components/ui/sidebar";
+import { Textarea } from "@/components/ui/textarea";
 import { accueilQueryOptions } from "@/lib/accueil/queries";
 import { authKeys } from "@/lib/auth/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
@@ -23,7 +31,8 @@ import { installDesktopShell } from "./desktop-shell.fixture";
  * Bots below it, with the classes of `routes/_authed/_app/index.tsx`; `&chips=1` adds the real
  * starter tasks above the box, as a new account sees them. `?layout=thread` is a conversation's, the
  * compact box in a block of its own under the transcript, with the classes of
- * `conversation-view.tsx`. `?theme=dark` draws it dark.
+ * `conversation-view.tsx`. `?theme=dark` draws it dark. `?layout=champs` montre chaque champ où l'on
+ * écrit (#2053).
  */
 const params = new URLSearchParams(location.search);
 if (params.get("theme") === "dark")
@@ -101,6 +110,24 @@ function Home() {
   );
 }
 
+/** Escouade (#2053) : les autres champs où l'on écrit, avec les deux formes de la zone de message. */
+function Champs() {
+  return (
+    <div className="flex flex-col gap-4 bg-background p-4">
+      <Composer className="w-full" onSubmit={() => {}} />
+      <Composer className="w-full" compact onSubmit={() => {}} />
+      <Input aria-label="champ" />
+      <SidebarInput aria-label="recherche" />
+      <Textarea aria-label="texte" />
+      <Combobox items={["a"]} multiple>
+        <ComboboxChips>
+          <ComboboxChipsInput aria-label="destinataire" />
+        </ComboboxChips>
+      </Combobox>
+    </div>
+  );
+}
+
 function Thread() {
   return (
     <div className="flex h-screen flex-col bg-background">
@@ -123,7 +150,13 @@ if (root) {
   createRoot(root).render(
     <QueryClientProvider client={queryClient}>
       <CopilotKitProvider runtimeUrl="/api/copilotkit">
-        {params.get("layout") === "thread" ? <Thread /> : <Home />}
+        {params.get("layout") === "thread" ? (
+          <Thread />
+        ) : params.get("layout") === "champs" ? (
+          <Champs />
+        ) : (
+          <Home />
+        )}
       </CopilotKitProvider>
     </QueryClientProvider>,
   );

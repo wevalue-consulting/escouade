@@ -164,6 +164,12 @@ function stagedModality(attachment: Attachment) {
   return attachmentModality(attachment.type, corroborated);
 }
 
+/*
+ * Escouade (#2053) : `pointer-coarse:text-base` sur chaque champ où l'on écrit. Safari sur iPhone
+ * agrandit la page quand on touche un champ de moins de 16 px, et la laisse agrandie : le bouton
+ * d'envoi pouvait sortir de l'écran. Par le pointeur, pas par la largeur : un téléphone couché
+ * dépasse 768 px.
+ */
 const MAX_HEIGHT_PX = 220;
 /**
  * Two `text-sm` lines: the compact composer's message box sits on its own row above the controls,
@@ -2026,7 +2032,7 @@ export function Composer({
               <PromptArea
                 aria-label={t("Message", "Message")}
                 className={cn(
-                  "w-full border-0 bg-transparent p-0 text-sm shadow-none",
+                  "w-full border-0 bg-transparent p-0 text-sm shadow-none pointer-coarse:text-base",
                   editorClassName,
                 )}
                 disabled={disabled}
@@ -2137,7 +2143,7 @@ export function Composer({
                 aria-label={t("Message", "Message")}
                 autoGrow
                 className={cn(
-                  "w-full border-0 bg-transparent p-0 text-sm shadow-none",
+                  "w-full border-0 bg-transparent p-0 text-sm shadow-none pointer-coarse:text-base",
                   editorClassName,
                 )}
                 disabled={disabled}
