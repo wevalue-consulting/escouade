@@ -182,7 +182,7 @@ describe("un classeur Excel", () => {
         [
           {
             name: "Suivi",
-            rows: `${xrow(1, '<c r="A1" s="1"><v>12</v></c><c r="B1" s="2"><v>13</v></c><c r="C1" t="s"><v>0</v></c><c r="D1" t="s"><v>1</v></c>')}${xrow(2, '<c r="A2" s="1"><v>14</v></c>', ' hidden="1"')}`,
+            rows: `${xrow(1, '<c r="A1" s="1"><v>12</v></c><c r="B1" s="2"><v>13</v></c><c r="C1" t="s"><v>0</v></c><c r="D1" t="s"><v>1</v></c><c r="E1" s="1" t="s"><v>0</v></c><c r="F1" s="1" t="s"><v>1</v></c><c r="G1" t="s"><v>2</v></c>')}${xrow(2, '<c r="A2" s="1"><v>14</v></c>', ' hidden="1"')}`,
           },
         ],
         {
@@ -193,7 +193,7 @@ describe("un classeur Excel", () => {
           files: [
             {
               name: "xl/sharedStrings.xml",
-              data: `<?xml version="1.0"?><sst xmlns="${X}"><si><r><t xml:space="preserve">Le </t></r><r><rPr><strike/></rPr><t>15</t></r><r><rPr><strike val="0"/></rPr><t xml:space="preserve"> 20 janvier</t></r><r><rPr><strike/></rPr><t> 2027</t></r></si><si><t>ferme</t></si></sst>`,
+              data: `<?xml version="1.0"?><sst xmlns="${X}"><si><r><t xml:space="preserve">Le </t></r><r><rPr><strike/></rPr><t>15</t></r><r><rPr><strike val="0"/></rPr><t xml:space="preserve"> 20 janvier</t></r><r><rPr><strike/></rPr><t> 2027</t></r></si><si><t>ferme</t></si><si><r><rPr><strike/></rPr><t xml:space="preserve">tout </t></r><r><rPr><strike/><b/></rPr><t>barré</t></r></si></sst>`,
             },
           ],
         },
@@ -205,6 +205,11 @@ describe("un classeur Excel", () => {
         "Suivi!B1 = 13",
         "Suivi!C1 = « Le ~~15~~ 20 janvier ~~2027~~ »",
         "Suivi!D1 = « ferme »",
+        // La cellule est barrée, une partie de son texte ne l'est pas : elle n'est pas dite barrée.
+        // Un passage sans propriétés (« Le ») suit la cellule.
+        "Suivi!E1 = « ~~Le 15~~ 20 janvier ~~2027~~ »",
+        "Suivi!F1 (barrée) = « ferme »",
+        "Suivi!G1 (barrée) = « tout barré »",
         "Suivi!A2 (masquée) (barrée) = 14",
       ].join("\n"),
     );
@@ -971,9 +976,9 @@ describe("un classeur OpenDocument", () => {
       `<table:table-cell${name ? ` table:style-name="${name}"` : ""} office:value-type="string"><text:p>${value}</text:p></table:table-cell>`;
     const text = await textOf(
       ods(
-        `<table:table table:name="Suivi"><table:table-column/><table:table-column table:default-cell-style-name="Barree"/><table:table-row>${cell("a", "Fille")}${cell("b")}${cell('c <text:span text:style-name="TB">d</text:span> e')}</table:table-row><table:table-row table:default-cell-style-name="Barree">${cell("f")}${cell("g", "Nette")}</table:table-row></table:table>`,
+        `<table:table table:name="Suivi"><table:table-column/><table:table-column table:default-cell-style-name="Barree"/><table:table-row>${cell("a", "Fille")}${cell("b")}${cell('c <text:span text:style-name="TB">d</text:span> e')}</table:table-row><table:table-row table:default-cell-style-name="Barree">${cell("f")}${cell("g", "Nette")}${cell("h", "Muette")}${cell('<text:span text:style-name="TB">i</text:span></text:p><text:p>j')}</table:table-row><table:table-row table:default-cell-style-name="Muette">${cell("k")}${cell("l")}${cell('<text:span text:style-name="TN">m</text:span> n', "Barree")}</table:table-row></table:table>`,
         {
-          automaticStyles: `${style("Barree", "solid")}${style("Fille", null, "Barree")}${style("Nette", "none")}<style:style style:name="TB" style:family="text"><style:text-properties style:text-line-through-type="double"/></style:style>`,
+          automaticStyles: `${style("Barree", "solid")}${style("Fille", null, "Barree")}${style("Nette", "none")}${style("Muette", null)}<style:style style:name="TN" style:family="text"><style:text-properties style:text-line-through-style="none"/></style:style><style:style style:name="TB" style:family="text"><style:text-properties style:text-line-through-type="double"/></style:style>`,
         },
       ),
     );
@@ -984,6 +989,11 @@ describe("un classeur OpenDocument", () => {
         "Suivi!C1 = « c ~~d~~ e »",
         "Suivi!A2 (barrée) = « f »",
         "Suivi!B2 = « g »",
+        "Suivi!C2 = « h »",
+        "Suivi!D2 (barrée) = « i / j »",
+        "Suivi!A3 = « k »",
+        "Suivi!B3 = « l »",
+        "Suivi!C3 = « m ~~n~~ »",
       ].join("\n"),
     );
   });

@@ -469,7 +469,12 @@ function withStrike(target: string, text: string, struck: boolean): string {
         end--;
       if (target.endsWith("~~", end))
         return `${target.slice(0, end - 2)}${target.slice(end)}${written.slice(0, from)}${inner}~~${after}`;
-      return `${target}${written.slice(0, from)}~~${inner}~~${after}`;
+      // Un `~` juste avant la marque ne doit pas s'y mêler.
+      const before =
+        from === 0 && target.endsWith("~")
+          ? `${target.slice(0, -1)}\\~`
+          : target;
+      return `${before}${written.slice(0, from)}~~${inner}~~${after}`;
     }
   }
   if (written.startsWith("~") && target.endsWith("~")) written = `\\${written}`;
@@ -3970,33 +3975,75 @@ function decodeXstring(text: string): string {
   });
 }
 
+/**
+ * Escouade (#2007) : le texte d'une cellule, passage par passage. `struck` : le passage est barré, ne
+ * l'est pas, ou n'en dit rien (`undefined`) et suit alors sa cellule ; `null` : ce que la lecture
+ * ajoute entre deux paragraphes, qui ne compte pas.
+ */
+type CellPassage = { text: string; struck: boolean | null | undefined };
+
+/**
+ * Ce qui se lit du texte d'une cellule, et si elle est dite « (barrée) » : seulement quand tout son
+ * texte l'est. Sinon, chaque passage barré est entre `~~`. Dans « ~~15 janvier~~ 20 janvier », dire
+ * toute la cellule barrée ferait passer la nouvelle date pour annulée.
+ */
+function cellText(
+  passages: readonly CellPassage[],
+  cellStruck: boolean,
+): { text: string; struck: boolean } {
+  const counted = passages.filter(
+    ({ text, struck }) => struck !== null && text.trim() !== "",
+  );
+  const all =
+    counted.length > 0 && counted.every(({ struck }) => struck ?? cellStruck);
+  let text = "";
+  for (const passage of passages)
+    text = withStrike(
+      text,
+      passage.text,
+      !all && passage.struck !== null && (passage.struck ?? cellStruck),
+    );
+  return { text, struck: all };
+}
+
 /** Le texte des éléments `x:t` d'une partie, hors lecture phonétique (`x:rPh`), par élément `item`. */
-function richTexts(bytes: Uint8Array | null, item: string): string[] {
-  const texts: string[] = [];
+function richTexts(bytes: Uint8Array | null, item: string): CellPassage[][] {
+  const texts: CellPassage[][] = [];
   if (!bytes) return texts;
-  let current: string | null = null;
-  let struck = false;
+  let current: CellPassage[] | null = null;
+  let struck: boolean | undefined;
   let inText = false;
   let phonetic = 0;
   parseXml(bytes, {
     open(name, attributes) {
-      if (name === item) current = "";
-      else if (name === "x:r") struck = false;
+      if (name === item) {
+        current = [];
+        struck = undefined;
+      } else if (name === "x:r") struck = undefined;
+      // Un passage qui a ses propriétés dit toute sa police : sans barré, il n'est pas barré.
+      else if (name === "x:rPr") struck = false;
       else if (name === "x:strike") struck = !ooxmlFalse(attributes.val);
       else if (name === "x:rPh") phonetic++;
       else if (name === "x:t" && phonetic === 0) inText = true;
     },
     close(name) {
       if (name === item && current !== null) {
-        texts.push(decodeXstring(current));
+        texts.push(
+          current.map((passage) => ({
+            text: decodeXstring(passage.text),
+            struck: passage.struck,
+          })),
+        );
         current = null;
-        struck = false;
       } else if (name === "x:rPh") phonetic--;
       else if (name === "x:t") inText = false;
     },
     text(text) {
-      if (inText && current !== null)
-        current = withStrike(current, text, struck);
+      if (!inText || current === null) return;
+      // L'analyseur coupe un texte à chaque entité (`&amp;`) : ses morceaux restent un passage.
+      const last = current.at(-1);
+      if (last && last.struck === struck) last.text += text;
+      else current.push({ text, struck });
     },
   });
   return texts;
@@ -4139,7 +4186,7 @@ class XlsxSheetReader implements XmlHandler {
   constructor(
     private readonly output: SheetOutput,
     private readonly reference: string,
-    private readonly strings: string[],
+    private readonly strings: CellPassage[][],
     private readonly styles: CellFormat[],
     private readonly strikes: boolean[],
     private readonly date1904: boolean,
@@ -4282,10 +4329,14 @@ class XlsxSheetReader implements XmlHandler {
     const raw = cell.value === null ? null : cell.value.join("");
     const kind = this.styles[cell.style] ?? null;
     let value: string | null = null;
+    let struck = this.strikes[cell.style] ?? false;
     switch (cell.type) {
       case "s": {
-        const text = this.strings[intAttribute(raw ?? "") ?? -1];
-        value = text === undefined ? null : `« ${oneLineValue(text)} »`;
+        const passages = this.strings[intAttribute(raw ?? "") ?? -1];
+        if (passages === undefined) break;
+        const shown = cellText(passages, struck);
+        value = `« ${oneLineValue(shown.text)} »`;
+        struck = shown.struck;
         break;
       }
       case "inlineStr":
@@ -4331,7 +4382,7 @@ class XlsxSheetReader implements XmlHandler {
           this.sheetHidden,
           this.hidden(cell.column) || kind === "hidden",
         ),
-        this.strikes[cell.style],
+        struck,
       ),
     );
   }
@@ -4700,7 +4751,7 @@ type OdsCell = {
   empty: boolean;
   /** Son propre style a-t-il un format qui ne montre rien ? `undefined` : elle n'a pas de style. */
   format: boolean | undefined;
-  /** Son propre style la barre-t-il ? `undefined` : il n'en dit rien (#2007). */
+  /** Son propre style la barre-t-il ? `undefined` : elle n'a pas de style (#2007). */
   struck: boolean | undefined;
   line: (reference: string, mark: CellMark, struck: boolean) => string;
 };
@@ -4730,8 +4781,9 @@ class OdsReader implements XmlHandler {
   private columnCursor = 0;
   private cells: OdsCell[] = [];
   private cellAttributes: Attributes | null = null;
-  private paragraphs: string[] = [];
-  private paragraph: string | null = null;
+  /** Le texte de la cellule, passage par passage (#2007), et si un paragraphe y est ouvert. */
+  private passages: CellPassage[] = [];
+  private inParagraph = false;
   /** #2007 : le barré du paragraphe, puis celui des passages ouverts en lui. */
   private strikes: (boolean | undefined)[] = [];
   private skip = 0;
@@ -4770,9 +4822,13 @@ class OdsReader implements XmlHandler {
     return hides;
   }
 
-  /** Le style de cellule `name` barre-t-il la cellule ? `undefined` s'il n'en dit rien (#2007). */
+  /**
+   * Le style de cellule `name` barre-t-il la cellule (#2007) ? Un style muet sur le barré dit une cellule
+   * non barrée. `undefined` : pas de style ; celui de la ligne, puis de la colonne, décide.
+   */
   private cellStrikes(name: string | undefined): boolean | undefined {
-    return styleStrikes(this.formats.cells, name);
+    if (name === undefined) return undefined;
+    return styleStrikes(this.formats.cells, name) ?? false;
   }
 
   open(name: string, attributes: Attributes): void {
@@ -4885,7 +4941,7 @@ class OdsReader implements XmlHandler {
           name === "table:table-cell"
             ? attributes
             : coveredCellAttributes(attributes);
-        this.paragraphs = [];
+        this.passages = [];
         this.pendingComments = [];
         this.recordMerge(attributes);
         return;
@@ -4903,7 +4959,11 @@ class OdsReader implements XmlHandler {
           return;
         }
         this.strikes = [odfStyleStrikes(this.styles, name, attributes)];
-        if (this.cellAttributes) this.paragraph = "";
+        if (this.cellAttributes) {
+          if (this.passages.length > 0)
+            this.passages.push({ text: " / ", struck: null });
+          this.inParagraph = true;
+        }
         return;
       case "text:s":
         this.add(
@@ -4949,8 +5009,7 @@ class OdsReader implements XmlHandler {
     switch (name) {
       case "text:p":
       case "text:h":
-        if (this.paragraph !== null) this.paragraphs.push(this.paragraph);
-        this.paragraph = null;
+        this.inParagraph = false;
         return;
       case "text:span":
       case "text:a":
@@ -4982,9 +5041,11 @@ class OdsReader implements XmlHandler {
   }
 
   /** Ajoute au paragraphe ouvert de la cellule, s'il y en a un. */
-  private add(text: string, struck = false): void {
-    if (this.paragraph !== null)
-      this.paragraph = withStrike(this.paragraph, text, struck);
+  private add(text: string, struck?: boolean): void {
+    if (!this.inParagraph) return;
+    const last = this.passages.at(-1);
+    if (last && last.struck === struck) last.text += text;
+    else this.passages.push({ text, struck });
   }
 
   private recordMerge(attributes: Attributes): void {
@@ -5011,13 +5072,14 @@ class OdsReader implements XmlHandler {
         SHEET_MAX_COLUMNS,
       ),
     );
-    const text = this.paragraphs.join(" / ");
+    const text = this.passages.map((passage) => passage.text).join("");
     const type = attributes["office:value-type"] ?? "";
     const rawFormula = attributes["table:formula"];
     const formula = rawFormula
       ? oneLineValue(rawFormula.replace(/^(?:of|ooow|msoxl):/, ""), 1_000)
       : null;
     let value: string | null;
+    let passages: CellPassage[] | null = null;
     switch (type) {
       case "float":
         value = shownNumber(
@@ -5050,6 +5112,8 @@ class OdsReader implements XmlHandler {
       default: {
         const written = attributes["office:string-value"] ?? text;
         value = written.trim() === "" ? null : `« ${oneLineValue(written)} »`;
+        if (attributes["office:string-value"] === undefined && value !== null)
+          passages = this.passages;
       }
     }
     if (value !== null && value.trim() === "") value = null;
@@ -5074,14 +5138,18 @@ class OdsReader implements XmlHandler {
       empty: value === null && formula === null,
       format: style === undefined ? undefined : this.formatHides(style),
       struck: this.cellStrikes(style),
-      line: (reference, mark, struck) =>
-        cellLine(
+      line: (reference, mark, cellStruck) => {
+        const shown = passages && cellText(passages, cellStruck);
+        return cellLine(
           reference,
-          value ?? "valeur non enregistrée",
+          shown
+            ? `« ${oneLineValue(shown.text)} »`
+            : (value ?? "valeur non enregistrée"),
           formula,
           mark,
-          struck,
-        ),
+          shown ? shown.struck : cellStruck,
+        );
+      },
     });
     this.column += repeat;
   }

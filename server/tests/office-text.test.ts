@@ -861,9 +861,9 @@ describe("un texte barré est dit barré, entre ~~ (#2007)", () => {
   test("un ~~ écrit dans le document ne passe pas pour du barré", async () => {
     expect(
       await word(
-        `${run("~~non~~ environ ~500 ~")}${run("~ et ")}${run("~x~", BARRE)}${run("~")}`,
+        `${run("~~non~~ environ ~500 ~")}${run("~ et ")}${run("~x~", BARRE)}${run("~ ~")}${run("y", BARRE)}`,
       ),
-    ).toBe("~\\~non~\\~ environ ~500 ~\\~ et ~~\\~x\\~~~\\~");
+    ).toBe("~\\~non~\\~ environ ~500 ~\\~ et ~~\\~x\\~~~\\~ \\~~~y~~");
   });
 
   test("un texte barré et retiré en suivi des modifications ne sort qu'une fois, dans la liste", async () => {
