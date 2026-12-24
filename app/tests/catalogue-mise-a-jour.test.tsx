@@ -23,6 +23,10 @@ import {
   MiseAJourPage,
   resultat,
 } from "@/components/admin/catalogue/mise-a-jour-page";
+import {
+  phraseDePartie,
+  valeursDePartie,
+} from "@/components/admin/catalogue/mise-a-jour-words";
 import type {
   CollegueInstalle,
   Differentiel,
@@ -165,6 +169,24 @@ const DIFFERENTIEL: Differentiel = {
       parties: [],
     },
   ],
+  competences: [
+    {
+      slug: "synthese",
+      title: "Synthèse",
+      parties: [
+        partie({
+          id: "competence:synthese:skillInstructions",
+          genre: "skillInstructions",
+          cle: "synthese",
+          libelle: "Synthèse",
+          avant: "Résume.",
+          apres: "Résume et cite.",
+          local: "Résume.",
+          etat: "conflit",
+        }),
+      ],
+    },
+  ],
 };
 
 const FAITE = {
@@ -232,10 +254,10 @@ function bouton(view: Awaited<ReturnType<typeof draw>>) {
 test("the page shows, Bot by Bot, each part the new version changes, with the installed and the new version", async () => {
   const view = await draw();
   await view.findByRole("heading", { name: 'Update "Veille"' });
-  // Une compétence déjà écrite n'est jamais réécrite : la page le dit, avant toute confirmation.
+  // Une compétence déjà écrite ne change que sur un choix : la page le dit, avant toute confirmation.
   expect(
     view.getByText(
-      "Version 1 installed, version 2 offered. Nothing changes until you confirm. A skill already written keeps its content: the update doesn't rewrite it, even if the new version corrects it.",
+      "Version 1 installed, version 2 offered. Nothing changes until you confirm. A skill already written keeps your version unless you choose the entry's.",
     ),
   ).toBeTruthy();
   expect(view.getByText("Veille v1")).toBeTruthy();
@@ -274,6 +296,66 @@ test("a conflict shows the version here beside both, and keeps the administrator
   expect(fiche?.checked).toBe(false);
   expect(view.getByText("Cherche.")).toBeTruthy();
   expect(view.getByText("Cherche et cite.")).toBeTruthy();
+});
+
+test("a corrected skill shows both versions, keeps yours by default, and sends the choice", async () => {
+  const view = await draw();
+  await view.findByRole("heading", { name: 'Skill "Synthèse"' });
+  expect(
+    view.getByText(
+      "The new version of the entry has different content for this skill. It's shared: the version you keep applies to every Bot that has it.",
+    ),
+  ).toBeTruthy();
+  expect(
+    view.getByText(
+      "Your version differs from the entry's. Choose the version to keep: without a choice, yours stays.",
+    ),
+  ).toBeTruthy();
+  // Pareille à la version installée, celle d'ici n'est montrée qu'une fois.
+  expect(view.getAllByText("Résume.")).toHaveLength(1);
+  expect(view.getByText("Résume et cite.")).toBeTruthy();
+  const groupe = view.getByRole("group", {
+    name: "Skill instructions: version to keep",
+  });
+  const [ici, fiche] = [
+    ...groupe.querySelectorAll<HTMLInputElement>('input[type="radio"]'),
+  ];
+  expect(ici?.checked).toBe(true);
+  fireEvent.click(fiche as HTMLInputElement);
+  fireEvent.click(view.getByRole("checkbox", { name: "I grant this" }));
+  fireEvent.click(bouton(view));
+  await waitFor(() =>
+    expect(requests[0]?.body).toMatchObject({
+      choix: ["competence:synthese:skillInstructions"],
+    }),
+  );
+});
+
+test("a skill's values name the entry's previous version only when it is known and differs from yours, and never claim yours was changed here", () => {
+  const valeurs = (avant: string | null, local: string) => {
+    const competence = partie({
+      id: "competence:synthese:skillInstructions",
+      genre: "skillInstructions",
+      avant,
+      local,
+      apres: "Résume et cite.",
+      etat: "conflit",
+    });
+    return {
+      libelles: valeursDePartie(competence).map(({ libelle }) => libelle),
+      phrase: phraseDePartie(competence),
+    };
+  };
+  expect(valeurs("Résume.", "À ma façon.")).toEqual({
+    libelles: ["The entry's previous version", "Yours", "New version"],
+    phrase:
+      "Your version differs from the entry's. Choose the version to keep: without a choice, yours stays.",
+  });
+  expect(valeurs(null, "À ma façon.")).toEqual({
+    libelles: ["Yours", "New version"],
+    phrase:
+      "Your version differs from the entry's. Choose the version to keep: without a choice, yours stays.",
+  });
 });
 
 test("each new or wider grant has its own required box, and the form doesn't leave without it", async () => {

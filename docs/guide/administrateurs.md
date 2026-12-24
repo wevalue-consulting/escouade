@@ -2880,6 +2880,24 @@ appliqué, la version installée reste.
 changé depuis l'affichage, par exemple un réglage modifié dans un autre onglet (« La fiche ou ces
 collègues IA ont changé depuis l'affichage ») : rechargez la page et relisez.
 
+**La correction d'une compétence déjà écrite se choisit.** Quand la nouvelle version corrige une
+compétence que ces collègues ont reçue de la fiche, la page la montre dans une section à part, après
+les collègues : titre, résumé, consignes et outils déclarés, chacun avec votre version, celle de la fiche,
+et sa version précédente quand elle diffère de la vôtre. **La vôtre est toujours cochée d'avance, même si personne n'a modifié la compétence ici** : une
+compétence est partagée, et la version que vous gardez vaut pour tous les collègues IA qui l'ont,
+ceux d'autres fiches compris. Trois précisions :
+
+- une installation faite avant cette fonction n'a pas gardé le texte livré par la fiche. La page
+  montre alors tout écart entre votre version et la nouvelle, sans la version précédente de la fiche ;
+- les outils déclarés disent de quoi la compétence se sert. Les prendre de la fiche n'accorde aucun
+  droit ;
+- une compétence au même nom que vous avez donnée à la main au collègue n'est pas celle de la fiche :
+  elle n'est ni montrée ni touchée.
+
+Une fois la mise à jour faite, une correction que vous n'avez pas prise n'est plus proposée, tant
+qu'une version suivante ne change pas de nouveau ce champ. Pour la reprendre plus tard, modifiez la
+compétence dans **Administration → Compétences**.
+
 La mise à jour écrit, ensemble ou pas du tout :
 
 - les parties reportées et les conflits que vous avez pris de la fiche ;
@@ -2888,9 +2906,9 @@ La mise à jour écrit, ensemble ou pas du tout :
 - les règles d'action : celles de la fiche sont révoquées et réécrites, avec des lignes
   `approval.rule_changed` au registre qui nomment la fiche et les deux versions (`via: "catalogue"`).
   Une règle que vous avez posée vous-même sur ce collègue n'est pas touchée ;
-- une compétence que la nouvelle version ajoute, si son nom est libre. Le contenu d'une compétence
-  déjà écrite n'est jamais réécrit, même si la nouvelle version le corrige : vous avez pu la modifier
-  dans **Administration → Compétences**. La page de la mise à jour le dit ;
+- une compétence que la nouvelle version ajoute, si son nom est libre ;
+- les champs d'une compétence déjà écrite que vous avez pris de la fiche, et eux seuls, avec une ligne
+  `configuration.changed` au registre qui nomme la compétence, la fiche et les deux versions ;
 - la nouvelle version dans `catalogue_installs` ;
 - une ligne `bot.updated` au registre par collègue, avec `via: "catalogue"`, les deux versions, les
   parties appliquées, celles gardées telles quelles, les droits accordés et retirés, les règles

@@ -96,7 +96,8 @@ export type CollegueInstalle = {
 /**
  * Escouade (#98, spec 02 §4) : une partie d'un collègue que la nouvelle version de sa fiche change,
  * telle que le serveur l'a comparée (`server/src/catalogue/mise-a-jour.ts`). `avant` : la version
- * installée ; `apres` : la nouvelle ; `local` : le collègue tel qu'il est.
+ * installée ; `apres` : la nouvelle ; `local` : le collègue tel qu'il est. Pour le contenu d'une
+ * compétence, `avant` est `null` quand l'installation ne l'a pas gardé (avant #901).
  */
 export type PartieDuDifferentiel = {
   id: string;
@@ -110,7 +111,12 @@ export type PartieDuDifferentiel = {
     | "skill"
     | "canAsk"
     | "rule"
-    | "member";
+    | "member"
+    // Escouade (#901) : le contenu d'une compétence déjà écrite.
+    | "skillTitle"
+    | "skillSummary"
+    | "skillInstructions"
+    | "skillTools";
   cle: string | null;
   libelle: string | null;
   regle: { toolRef: string; effect: string; scope: string } | null;
@@ -139,6 +145,14 @@ export type MembreDuDifferentiel = {
   parties: PartieDuDifferentiel[];
 };
 
+/** Escouade (#901) : une compétence déjà écrite, dont la nouvelle version change le contenu. */
+export type CompetenceDuDifferentiel = {
+  slug: string;
+  /** Son titre ici. */
+  title: string;
+  parties: PartieDuDifferentiel[];
+};
+
 export type Differentiel = {
   installId: string;
   entryId: string;
@@ -146,6 +160,7 @@ export type Differentiel = {
   depuis: number;
   vers: number;
   membres: MembreDuDifferentiel[];
+  competences: CompetenceDuDifferentiel[];
   /** Ce que la confirmation renvoie, pour que le serveur refuse un différentiel qui a changé. */
   empreinte: string;
 };

@@ -1804,8 +1804,8 @@ const MUTANTS: Mutant[] = [
     name: "la mise à jour d'une fiche n'écrit pas sa trace",
     group: "catalogue",
     file: MISE_A_JOUR,
-    from: "        [...journal].map(([agentId, note]) => {",
-    to: "        [...journal].slice(0, 0).map(([agentId, note]) => {",
+    from: "        ...[...journal].map(([agentId, note]) => {",
+    to: "        ...[...journal].slice(0, 0).map(([agentId, note]) => {",
     suites: [CAS_NOMMES],
   },
   {

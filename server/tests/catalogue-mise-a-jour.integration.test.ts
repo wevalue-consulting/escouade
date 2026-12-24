@@ -37,6 +37,7 @@ import {
   mcpTools,
   pluginGrants,
   skills,
+  skillTools,
 } from "../src/db/schema";
 import { users } from "../src/db/schema/core";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
@@ -1168,6 +1169,330 @@ describe("appliquer une mise à jour", () => {
     expect(ecrites).toBe(2);
     expect(await etat(ids)).toEqual(avant);
     expect(avant.competence).toBe(0);
+  });
+});
+
+/*
+ * Escouade (#901) : la version 2 corrige la compétence que la version 1 a écrite. Ses consignes et
+ * ses outils déclarés changent ; son titre et son résumé, non.
+ */
+describe("la correction d'une compétence déjà écrite", () => {
+  const FICHE_CORRIGEE = FICHE_V2_SANS_COMPETENCE.replace(
+    `    title: Compétence ${COMPETENCE_A}
+    summary: Une compétence d'essai.
+    instructions: Écris court.
+`,
+    `    title: Compétence ${COMPETENCE_A}
+    summary: Une compétence d'essai.
+    instructions: Écris court et cite tes sources.
+    tools: [searxng/web_search]
+`,
+  );
+  const CONSIGNES = `competence:${COMPETENCE_A}:skillInstructions`;
+  const OUTILS = `competence:${COMPETENCE_A}:skillTools`;
+  const droits = DROITS.filter((d) => !d.includes(COMPETENCE_B));
+  let corrigee: CatalogueAdmin;
+
+  beforeAll(async () => {
+    expect(FICHE_CORRIGEE).toContain("cite tes sources");
+    corrigee = service(await catalogueDe("corrigee", FICHE_CORRIGEE));
+  });
+
+  /** Une installation neuve qui tient la compétence : le nom est libéré d'abord. */
+  async function installerAvecCompetence() {
+    await database
+      .delete(pluginGrants)
+      .where(
+        and(eq(pluginGrants.kind, "skill"), eq(pluginGrants.ref, COMPETENCE_A)),
+      );
+    await database.delete(skills).where(eq(skills.slug, COMPETENCE_A));
+    return installerV1();
+  }
+
+  async function lireCorrection(installId: string) {
+    const lu = await corrigee.differentiel(installId);
+    if (!lu) throw new Error("Pas de mise à jour proposée.");
+    return lu;
+  }
+
+  async function competence() {
+    const [ligne] = await database
+      .select({
+        title: skills.title,
+        summary: skills.summary,
+        instructions: skills.instructions,
+        origin: skills.origin,
+        ownerUserId: skills.ownerUserId,
+      })
+      .from(skills)
+      .where(eq(skills.slug, COMPETENCE_A));
+    const outils = await database
+      .select({ ref: skillTools.ref })
+      .from(skillTools)
+      .where(eq(skillTools.skillId, COMPETENCE_A));
+    return { ...ligne, outils: outils.map(({ ref }) => ref) };
+  }
+
+  const LIVREE = {
+    title: `Compétence ${COMPETENCE_A}`,
+    summary: "Une compétence d'essai.",
+    instructions: "Écris court.",
+    origin: "yours",
+    ownerUserId: null,
+    outils: [] as string[],
+  };
+
+  const appliquerCorrection = (
+    installId: string,
+    empreinte: string,
+    choix: string[],
+  ) =>
+    appliquer(
+      ["admin"],
+      installId,
+      { version: 2, empreinte, choix, droits },
+      corrigee,
+    );
+
+  test("même jamais modifiée ici, elle est montrée comme un conflit, et sans choix elle reste", async () => {
+    const { installId, synthese } = await installerAvecCompetence();
+    const lu = await lireCorrection(installId);
+    // Le titre et le résumé, que la fiche ne change pas, ne sont pas montrés.
+    expect(lu.competences).toEqual([
+      {
+        slug: COMPETENCE_A,
+        title: LIVREE.title,
+        parties: [
+          expect.objectContaining({
+            id: CONSIGNES,
+            etat: "conflit",
+            avant: "Écris court.",
+            local: "Écris court.",
+            apres: "Écris court et cite tes sources.",
+            elargit: false,
+            droit: null,
+          }),
+          expect.objectContaining({
+            id: OUTILS,
+            etat: "conflit",
+            avant: "",
+            local: "",
+            apres: "searxng/web_search",
+          }),
+        ],
+      },
+    ]);
+    const reponse = await appliquerCorrection(installId, lu.empreinte, []);
+    expect(reponse.status).toBe(200);
+    expect(
+      ((await reponse.json()) as { miseAJour: { gardees: string[] } }).miseAJour
+        .gardees,
+    ).toEqual([CONSIGNES, OUTILS]);
+    expect(await competence()).toEqual(LIVREE);
+    // La version 2 devient la base de la mise à jour suivante, avec le contenu qu'elle livre.
+    expect((await origineDe(synthese))?.shipped.skillContents).toEqual({
+      [COMPETENCE_A]: {
+        title: LIVREE.title,
+        summary: LIVREE.summary,
+        instructions: "Écris court et cite tes sources.",
+        tools: ["searxng/web_search"],
+      },
+    });
+  });
+
+  test("seuls les champs choisis prennent la version de la fiche, sans accorder de droit, et le registre le dit", async () => {
+    const { installId, synthese } = await installerAvecCompetence();
+    await database
+      .update(skills)
+      .set({
+        title: "Synthèse de la maison",
+        instructions: "Écris à ma façon.",
+      })
+      .where(eq(skills.slug, COMPETENCE_A));
+    const lu = await lireCorrection(installId);
+    expect(lu.competences[0]?.title).toBe("Synthèse de la maison");
+    expect(lu.competences[0]?.parties[0]).toMatchObject({
+      id: CONSIGNES,
+      etat: "conflit",
+      avant: "Écris court.",
+      local: "Écris à ma façon.",
+    });
+    const reponse = await appliquerCorrection(installId, lu.empreinte, [
+      CONSIGNES,
+    ]);
+    expect(reponse.status).toBe(200);
+    expect(await reponse.json()).toMatchObject({
+      miseAJour: { gardees: [OUTILS] },
+    });
+    expect(await competence()).toEqual({
+      ...LIVREE,
+      title: "Synthèse de la maison",
+      instructions: "Écris court et cite tes sources.",
+    });
+    const lignes = await database
+      .select({
+        eventType: auditEvents.eventType,
+        payload: auditEvents.payload,
+      })
+      .from(auditEvents)
+      .where(
+        and(
+          inArray(auditEvents.targetId, [COMPETENCE_A, synthese]),
+          sql`${auditEvents.payload}->>'install' = ${installId}`,
+          sql`${auditEvents.payload}->>'to' = '2'`,
+        ),
+      );
+    expect(
+      lignes.find(({ eventType }) => eventType === "configuration.changed")
+        ?.payload,
+    ).toMatchObject({
+      actor: ADMIN.email,
+      change: "skill_installed",
+      skill: COMPETENCE_A,
+      via: "catalogue",
+      entry: FICHE,
+      from: 1,
+      to: 2,
+      applied: [CONSIGNES],
+    });
+    const duCollegue = lignes.find(
+      ({ eventType }) => eventType === "bot.updated",
+    )?.payload as { applied: string[]; kept: string[] };
+    expect(duCollegue.applied).toContain(CONSIGNES);
+    expect(duCollegue.kept).toEqual([OUTILS]);
+
+    // Les outils déclarés, choisis à leur tour : une déclaration, jamais un droit.
+    const autre = await installerAvecCompetence();
+    const second = await lireCorrection(autre.installId);
+    expect(
+      (await appliquerCorrection(autre.installId, second.empreinte, [OUTILS]))
+        .status,
+    ).toBe(200);
+    expect(await competence()).toEqual({
+      ...LIVREE,
+      outils: ["searxng/web_search"],
+    });
+    expect(await droitsDe(autre.synthese)).not.toContain(
+      `mcp searxng/web_search ${CATALOGUE_GRANT}`,
+    );
+  });
+
+  test("refusée une fois, elle n'est plus proposée tant que la fiche ne change pas de nouveau ce champ", async () => {
+    const { installId } = await installerAvecCompetence();
+    const premier = await lireCorrection(installId);
+    expect(
+      (await appliquerCorrection(installId, premier.empreinte, [])).status,
+    ).toBe(200);
+    const V3 = FICHE_CORRIGEE.replace("version: 2", "version: 3");
+    const sansChangement = service(await catalogueDe("v3-pareille", V3));
+    expect((await sansChangement.differentiel(installId))?.competences).toEqual(
+      [],
+    );
+    const v3 = service(
+      await catalogueDe(
+        "v3-corrigee",
+        V3.replace("cite tes sources", "cite tes sources et leur date"),
+      ),
+    );
+    // Jamais écrite ici : la version précédente de la fiche n'est pas celle d'ici.
+    expect((await v3.differentiel(installId))?.competences[0]?.parties).toEqual(
+      [
+        expect.objectContaining({
+          id: CONSIGNES,
+          etat: "conflit",
+          avant: "Écris court et cite tes sources.",
+          local: "Écris court.",
+          apres: "Écris court et cite tes sources et leur date.",
+        }),
+      ],
+    );
+  });
+
+  test("donnée à un autre collègue dans la même version, sa correction est montrée quand même", async () => {
+    const { installId } = await installerAvecCompetence();
+    const passee = FICHE_CORRIGEE.replace(
+      `    skills: [${COMPETENCE_A}]\n`,
+      "",
+    ).replace(
+      "    can_ask: [synthese, controle]\n",
+      `    can_ask: [synthese, controle]\n    skills: [${COMPETENCE_A}]\n`,
+    );
+    const avec = service(await catalogueDe("passee", passee));
+    expect(
+      (await avec.differentiel(installId))?.competences[0]?.parties.map(
+        ({ id }) => id,
+      ),
+    ).toEqual([CONSIGNES, OUTILS]);
+  });
+
+  test("une installation d'avant #901 montre l'écart sans version installée ; sans écart, rien", async () => {
+    const { installId, synthese } = await installerAvecCompetence();
+    await database
+      .update(catalogueInstalls)
+      .set({ shipped: sql`${catalogueInstalls.shipped} - 'skillContents'` })
+      .where(eq(catalogueInstalls.agentId, synthese));
+    const lu = await lireCorrection(installId);
+    expect(
+      lu.competences[0]?.parties.map(({ id, avant, etat }) => ({
+        id,
+        avant,
+        etat,
+      })),
+    ).toEqual([
+      { id: CONSIGNES, avant: null, etat: "conflit" },
+      { id: OUTILS, avant: null, etat: "conflit" },
+    ]);
+    await database
+      .update(skills)
+      .set({ instructions: "Écris court et cite tes sources." })
+      .where(eq(skills.slug, COMPETENCE_A));
+    await database
+      .insert(skillTools)
+      .values({ skillId: COMPETENCE_A, ref: "searxng/web_search" });
+    expect((await lireCorrection(installId)).competences).toEqual([]);
+  });
+
+  test("une compétence au même nom qui ne vient pas du catalogue n'est ni montrée ni touchée", async () => {
+    const { installId, synthese } = await installerAvecCompetence();
+    // Supprimée, réécrite sous le même nom, puis donnée à la main.
+    await database
+      .update(pluginGrants)
+      .set({ grantedBy: ADMIN.id })
+      .where(
+        and(
+          eq(pluginGrants.agentId, synthese),
+          eq(pluginGrants.ref, COMPETENCE_A),
+        ),
+      );
+    const lu = await lireCorrection(installId);
+    expect(lu.competences).toEqual([]);
+    expect(
+      (await appliquerCorrection(installId, lu.empreinte, [CONSIGNES])).status,
+    ).toBe(200);
+    expect(await competence()).toEqual(LIVREE);
+  });
+
+  test("corrigée à côté pendant la confirmation, elle n'est pas écrasée : la mise à jour est refusée", async () => {
+    const { installId } = await installerAvecCompetence();
+    const { empreinte } = await lireCorrection(installId);
+    let enCours: Promise<Response> | undefined;
+    await database.transaction(async (transaction) => {
+      await transaction
+        .update(skills)
+        .set({ instructions: "Écrit à côté." })
+        .where(eq(skills.slug, COMPETENCE_A));
+      // Pas encore validée : la mise à jour doit l'attendre, pas lire l'ancien texte.
+      enCours = Promise.resolve(
+        appliquerCorrection(installId, empreinte, [CONSIGNES]),
+      );
+      await Bun.sleep(400);
+    });
+    const reponse = await enCours;
+    expect(reponse?.status).toBe(409);
+    expect(await reponse?.json()).toMatchObject({
+      code: "catalogue.update_changed",
+    });
+    expect((await competence()).instructions).toBe("Écrit à côté.");
   });
 });
 
