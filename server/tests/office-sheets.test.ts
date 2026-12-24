@@ -713,7 +713,7 @@ describe("l'adresse écrite sur une cellule décide de sa place (#1030)", () => 
 
 describe("la note du serveur ne dit pas « tout lu » d'une feuille mal formée (#1030, revue de la PR 1885)", () => {
   const ONE =
-    "Une feuille mal formée n'a pas été lue jusqu'au bout : la lecture s'arrête à une cellule en double ou hors d'ordre, que le texte nomme. Aucune reprise ne lira la suite.";
+    "Une feuille mal formée n'a pas été lue jusqu'au bout : la lecture s'arrête à une cellule en double ou hors d'ordre, que le texte nomme. Aucune reprise ne lira la suite de cette feuille.";
   const rows =
     xrow(2, '<c r="B2"><v>1</v></c><c r="B2"><v>2</v></c>') +
     xrow(9, '<c r="A9"><v>9</v></c>');
@@ -758,13 +758,14 @@ describe("la note du serveur ne dit pas « tout lu » d'une feuille mal formée 
     expect(note).toStartWith(
       "[2 feuilles mal formées n'ont pas été lues jusqu'au bout : ",
     );
+    expect(note).toContain("Aucune reprise ne lira la suite de ces feuilles.");
     expect(note).toContain("Les autres valeurs ont été lues, mais");
     expect(note).not.toContain("Toutes les valeurs");
   });
 
   test("un connecteur dit la lecture incomplète", async () => {
     const result = await officeToolResult({
-      response: new Response(xlsx([{ name: "Budget", rows }])),
+      response: new Response(new Uint8Array(xlsx([{ name: "Budget", rows }]))),
       head: "budget.xlsx",
       name: "budget.xlsx",
       reader: "alice",

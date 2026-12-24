@@ -764,7 +764,7 @@ function disorderSentence(count: number): string {
     count === 1
       ? "Une feuille mal formée n'a pas été lue"
       : `${count} feuilles mal formées n'ont pas été lues`;
-  return `${sheets} jusqu'au bout : la lecture s'arrête à une cellule en double ou hors d'ordre, que le texte nomme. Aucune reprise ne lira la suite.`;
+  return `${sheets} jusqu'au bout : la lecture s'arrête à une cellule en double ou hors d'ordre, que le texte nomme. Aucune reprise ne lira la suite de ${count === 1 ? "cette feuille" : "ces feuilles"}.`;
 }
 
 /** Ce que dit la note d'un classeur coupé, sans ses crochets. */
