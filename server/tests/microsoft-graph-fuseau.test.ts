@@ -73,7 +73,7 @@ describe("l'heure d'une invitation Outlook, dans le fuseau de la personne", () =
       );
       // Ce que la carte aurait montré : 14:00, alors qu'Outlook aurait inscrit 15 h à Paris.
       expect(eventDetailsFr(args).find((l) => l.label === "Début")?.value).toBe(
-        "3 avril 2027 à 14:00 (UTC+01:00)",
+        "samedi 3 avril 2027 à 14:00 (UTC+01:00)",
       );
       const avant = await dansLeTour("Europe/Paris", () =>
         readBeforeApproval("create_event", args),
