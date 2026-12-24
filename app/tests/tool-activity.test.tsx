@@ -436,16 +436,31 @@ test("la lecture d'une compétence se dit par ses mots sur la ligne repliée, pa
     );
     // Sans mots à lui, en cours ou en échec, il reste compté : son nom technique ne se montre pas.
     const outil = stepDetails(call("x", "search_tools", {}, '"x"'));
-    const avec = (autre: ReturnType<typeof stepDetails>) =>
-      summarise([deux()[0] as typeof autre, autre]);
+    const avec = (...autres: ReturnType<typeof stepDetails>[]) =>
+      summarise([deux()[0] as (typeof autres)[number], ...autres]);
+    expect(avec(outil)).toBe("Lu une compétence et cherché un outil");
+    expect(avec(outil, outil)).toBe("Lu une compétence et utilisé 2 outils");
     for (const autre of [
       stepDetails(call("x", "unknown_thing", {}, '"x"')),
       stepDetails(call("x", "search_tools")),
       { ...outil, failed: true },
       { ...outil, refused: true },
+      { ...outil, unfinished: "not_run" as never },
+      // Une lecture qui a échoué, et dont la réponse ne le dit qu'au modèle : jamais « lu un fichier ».
+      stepDetails(
+        call(
+          "x",
+          "read_attached_text",
+          { name: "a.txt" },
+          JSON.stringify("The attached file was not read: it is gone."),
+        ),
+      ),
     ])
       expect(avec(autre)).toBe("Lu une compétence et utilisé 1 outil");
-    expect(avec(outil)).toBe("Lu une compétence et cherché un outil");
+    setLocale("en");
+    expect(avec(stepDetails(call("x", "unknown_thing", {}, '"x"')))).toBe(
+      "Read a skill and used 1 tool",
+    );
   } finally {
     setLocale(langue);
   }

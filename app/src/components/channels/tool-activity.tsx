@@ -20,11 +20,8 @@ import {
   SUBAGENT_TOOL,
   type SubagentResult,
 } from "@openbot/shared/subagent";
-import {
-  answersTheModel,
-  connectorName,
-  ownToolPhrases,
-} from "@openbot/shared/tool-name";
+import { answersTheModel, connectorName } from "@openbot/shared/tool-name";
+import { SEARCH_TOOLS } from "@openbot/shared/tool-search";
 import {
   IconBook,
   IconFileText,
@@ -348,6 +345,8 @@ export type StepDetails = {
   label: string;
   /** What it was done to: a query, a page, a connector. Muted beside the label. */
   detail?: string;
+  /** Escouade (#2015) : ses mots dans la phrase repliée, quand il y est le seul outil propre. */
+  seulOutil?: string;
   href?: string;
   pending: boolean;
   failed: boolean;
@@ -592,6 +591,9 @@ function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
     return {
       ...outcome,
       kind: name === LOAD_SKILL ? "skill" : "tool",
+      ...(Object.hasOwn(SEUL_OUTIL, name)
+        ? { seulOutil: SEUL_OUTIL[name]?.() }
+        : {}),
       // Beside "Blocked", what was tried: "Save a file", not "Saved a file", which did not happen.
       label:
         (refused ? ownToolAttempt(name) : null) ??
@@ -974,7 +976,10 @@ export function summarise(steps: readonly StepDetails[]): string {
     );
   const tools = of("tool").length;
   // Escouade (#2015) : un seul outil propre se dit par ce qu'il a fait, pas par « utilisé 1 outil ».
-  const fait = tools === 1 ? cequIlAFait(of("tool")[0]) : undefined;
+  const seul = tools === 1 ? of("tool")[0] : undefined;
+  const fini =
+    seul && !(seul.pending || seul.failed || seul.refused || seul.unfinished);
+  const fait = fini ? seul.seulOutil : undefined;
   if (fait) phrases.push(fait);
   else if (tools)
     phrases.push(
@@ -988,19 +993,15 @@ export function summarise(steps: readonly StepDetails[]): string {
 }
 
 /**
- * Escouade (#2015) : les mots d'une étape propre finie, pour la phrase repliée : « A cherché un outil »
- * y devient « cherché un outil ». Rien pour une étape en cours, refusée ou en échec, ni pour un outil
- * qui n'a pas de mots à lui : son nom technique ne dirait rien à la personne.
+ * Escouade (#2015) : ce que dit la phrase repliée quand cet outil est le seul de son genre. Seuls y
+ * sont ceux dont la phrase reste vraie quoi que dise leur réponse : une lecture de fichier qui échoue
+ * ne se reconnaît pas toujours à son résultat, et « lu un fichier joint » serait alors faux.
  */
-function cequIlAFait(step: StepDetails | undefined): string | undefined {
-  if (!step || step.pending || step.failed || step.refused || step.unfinished)
-    return undefined;
-  if (locale() === "fr")
-    return step.label.startsWith("A ") ? step.label.slice(2) : undefined;
-  return ownToolPhrases().words.includes(step.label)
-    ? step.label.charAt(0).toLowerCase() + step.label.slice(1)
-    : undefined;
-}
+const SEUL_OUTIL: Readonly<Record<string, () => string>> = {
+  [SEARCH_TOOLS]: () => t("cherché un outil", "looked for a tool"),
+  list_skills: () =>
+    t("consulté les compétences existantes", "checked existing skills"),
+};
 
 const KIND_ICONS = {
   search: IconSearch,

@@ -2788,8 +2788,8 @@ collègue par collègue :
 **Une application absente n'empêche pas l'installation.** Une application est branchée quand elle a
 été ajoutée depuis le catalogue de **Administration → Applications** et que sa configuration l'ouvre
 sur ce déploiement. Un serveur ajouté à la main par son adresse ne compte pas, même sous le même nom.
-Sinon la fiche s'installe sans les outils de cette application, la page dit lesquels
-manquent et renvoie vers Applications. Une fois l'application branchée, accordez ses outils au
+Sinon la fiche s'installe sans les outils de cette application. La page dit ce que le collègue ne
+pourra pas faire, et renvoie vers Applications. Une fois l'application branchée, accordez ses outils au
 collègue dans Applications.
 
 **Installer…** ouvre une confirmation qui redit chaque droit et chaque règle. À la confirmation, le
