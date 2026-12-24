@@ -1778,9 +1778,8 @@ describe("ajouter le collègue que la nouvelle version apporte", () => {
       member: "controle",
       rules: regles.map(({ id }) => id),
     });
-    expect(
-      [...(lignes[0]?.payload as { grants: string[] }).grants].sort(),
-    ).toEqual(
+    const { grants } = (lignes[0]?.payload ?? {}) as { grants?: string[] };
+    expect([...(grants ?? [])].sort()).toEqual(
       [
         "mcp:searxng/web_search",
         `skill:${COMPETENCE_B}`,
@@ -1818,6 +1817,13 @@ describe("ajouter le collègue que la nouvelle version apporte", () => {
   });
 
   test("un collègue supprimé ici se rajoute de même, et retrouve sa place dans l'équipe", async () => {
+    // La compétence A neuve, que la synthèse est seule à tenir.
+    await database
+      .delete(pluginGrants)
+      .where(
+        and(eq(pluginGrants.kind, "skill"), eq(pluginGrants.ref, COMPETENCE_A)),
+      );
+    await database.delete(skills).where(eq(skills.slug, COMPETENCE_A));
     const { installId, veille, synthese } = await installerV1();
     await profils.softDelete({ id: ADMIN.id, role: "admin" }, synthese);
     const lu = await lireAjout(installId);
@@ -1828,6 +1834,7 @@ describe("ajouter le collègue que la nouvelle version apporte", () => {
     );
     // La fiche ne change pas ce droit de la veille : il est montré du côté du collègue ajouté.
     expect(siens).toContain("veille bot synthese");
+    expect(siens).toContain(`synthese skill ${COMPETENCE_A}`);
     const reponse = await appliquer(
       ["admin"],
       installId,
@@ -1847,6 +1854,28 @@ describe("ajouter le collègue que la nouvelle version apporte", () => {
     expect(await droitsDe(veille)).toContain(
       `bot ${nouvelle} ${CATALOGUE_GRANT}`,
     );
+    expect(await droitsDe(nouvelle as string)).toContain(
+      `skill ${COMPETENCE_A} ${CATALOGUE_GRANT}`,
+    );
+  });
+
+  test("la compétence du collègue supprimé, effacée puis réécrite par quelqu'un, ne passe pas pour celle de la fiche", async () => {
+    await database.delete(skills).where(eq(skills.slug, COMPETENCE_A));
+    const { installId, synthese } = await installerV1();
+    await profils.softDelete({ id: ADMIN.id, role: "admin" }, synthese);
+    // Ce que fait la suppression d'une compétence : ses droits partent avec elle.
+    await database
+      .delete(pluginGrants)
+      .where(
+        and(eq(pluginGrants.kind, "skill"), eq(pluginGrants.ref, COMPETENCE_A)),
+      );
+    const lu = await lireAjout(installId);
+    expect(
+      lu.membres
+        .find(({ key }) => key === "synthese")
+        ?.parties.find(({ id }) => id === `synthese:skill:${COMPETENCE_A}`),
+    ).toMatchObject({ etat: "manquante", manque: "competence", droit: null });
+    expect(lu.competences).toEqual([]);
   });
 
   test("tout ou rien : un échec après les règles ne laisse ni collègue, ni droit, ni origine", async () => {

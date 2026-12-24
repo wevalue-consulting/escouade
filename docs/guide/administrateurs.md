@@ -2888,7 +2888,11 @@ recevrait. La case n'est pas cochée d'avance : sans votre choix, il n'est pas c
 - chacun de ses droits (outil, compétence, collègue qu'il peut solliciter) et chaque droit donné à un
   collègue déjà là de le solliciter demande sa propre case, requise. S'il en manque une, toute la mise
   à jour est refusée ;
-- un outil d'une application pas branchée, ou une compétence dont le nom est pris, n'est pas accordé ;
+- un outil d'une application pas branchée, ou une compétence dont le nom est pris, n'est pas accordé.
+  Un collègue supprimé puis rajouté retrouve les compétences que la fiche avait écrites, si l'équipe
+  prévoyait qu'il sollicite un collègue ou qu'un collègue le sollicite. Sans ce lien, Escouade ne sait
+  plus d'où vient la compétence : son nom compte comme pris, et vous la redonnez dans
+  **Administration → Compétences** ;
 - si deux collègues manquent et que l'un sollicite l'autre, ce droit ne vaut que si vous ajoutez les
   deux ;
 - il est créé dans la même transaction que la mise à jour, comme à l'installation : un identifiant neuf,
@@ -2938,11 +2942,9 @@ réglage, ni version.
 **Les collègues d'une équipe se mettent à jour ensemble.** Un collègue que la nouvelle version retire
 de l'équipe reste installé, sans équipe : il ne sollicite plus ses anciens collègues, eux ne le
 sollicitent plus, et il garde le reste. Une place de l'équipe qu'aucun collègue installé n'occupe
-n'est pas remplie par la mise à jour : un collègue que la nouvelle version ajoute n'est pas créé, et un
-collègue de l'équipe que vous avez supprimé n'est pas recréé. La page le dit, et les autres ne
-reçoivent pas le droit de le solliciter (« Pas accordé »). Réinstaller la fiche ne l'ajoute pas non
-plus à cette équipe : l'installation crée une équipe neuve, avec tous les collègues de la fiche.
-Aucun chemin n'ajoute aujourd'hui un collègue à une équipe déjà installée.
+reste vide, sauf si vous choisissez de l'ajouter pendant la mise à jour (plus haut) ; sans cet ajout,
+les autres ne reçoivent pas le droit de solliciter ce collègue. Réinstaller la fiche ne l'ajoute pas à
+cette équipe : l'installation crée une équipe neuve, avec tous les collègues de la fiche.
 
 ### Avec le paquet de l'instance
 

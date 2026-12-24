@@ -64,7 +64,7 @@
  * collègue déjà là, porte sa chaîne à confirmer. Une seule manque : rien n'est appliqué.
  */
 import { createHash, randomUUID } from "node:crypto";
-import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import { HANDOFF_GRANT } from "../agents/handoff";
 import { COMPORTEMENTS_DE_FICHE } from "../approvals/regles-de-fiche";
 import { revokeTeamRulesWithin } from "../approvals/store";
@@ -422,6 +422,50 @@ async function lireInstallation(
 }
 
 /**
+ * Escouade (#900) : les compétences que des collègues supprimés de cette équipe tenaient du catalogue.
+ * La suppression est douce et retire l'origine, pas les droits : un collègue supprimé est de cette
+ * équipe si un droit de solliciter marqué du catalogue le lie encore à l'un de ses collègues. Sans ce
+ * lien, rien ne prouve que la compétence est celle de la fiche, et son nom compte comme pris.
+ * Supprimer une compétence retire tous ses droits : une autre, réécrite au même nom, n'y est pas.
+ */
+async function competencesDesSupprimes(
+  lecteur: Lecteur,
+  ids: readonly string[],
+): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const liens = await lecteur
+    .select({ agentId: pluginGrants.agentId, ref: pluginGrants.ref })
+    .from(pluginGrants)
+    .where(
+      and(
+        eq(pluginGrants.kind, HANDOFF_GRANT),
+        eq(pluginGrants.grantedBy, CATALOGUE_GRANT),
+        or(
+          inArray(pluginGrants.agentId, [...ids]),
+          inArray(pluginGrants.ref, [...ids]),
+        ),
+      ),
+    );
+  const lies = liens
+    .flatMap(({ agentId, ref }) => [agentId, ref])
+    .filter((id) => !ids.includes(id));
+  if (lies.length === 0) return new Set();
+  const tenues = await lecteur
+    .select({ ref: pluginGrants.ref })
+    .from(pluginGrants)
+    .innerJoin(agentProfiles, eq(agentProfiles.agentId, pluginGrants.agentId))
+    .where(
+      and(
+        inArray(pluginGrants.agentId, lies),
+        eq(pluginGrants.kind, "skill"),
+        eq(pluginGrants.grantedBy, CATALOGUE_GRANT),
+        isNotNull(agentProfiles.deletedAt),
+      ),
+    );
+  return new Set(tenues.map(({ ref }) => ref));
+}
+
+/**
  * Escouade (#901) : les compétences déjà écrites que `fiche` corrige, champ par champ. Seulement
  * celles qu'un collègue de l'installation tient du catalogue et que la nouvelle version donne encore,
  * à lui ou à un autre.
@@ -431,6 +475,7 @@ async function competencesCorrigees(
   fiche: Fiche,
   installes: readonly Installe[],
   droits: readonly Droit[],
+  desSupprimes: ReadonlySet<string>,
 ): Promise<CompetenceDuDifferentiel[]> {
   const porteurs = (slug: string) =>
     installes.filter(({ agentId }) =>
@@ -445,7 +490,7 @@ async function competencesCorrigees(
   const candidates = fiche.skills.filter(
     ({ slug }) =>
       fiche.agents.some(({ skills }) => skills.includes(slug)) &&
-      porteurs(slug).length > 0,
+      (porteurs(slug).length > 0 || desSupprimes.has(slug)),
   );
   if (candidates.length === 0) return [];
   const ecrites = await lecteur
@@ -619,12 +664,15 @@ async function calculer(
   };
   /*
    * Une compétence que la fiche ajoute se donne si elle n'existe pas encore (la mise à jour l'écrit),
-   * ou si un collègue de cette installation la tient déjà du catalogue : c'est celle de la fiche.
+   * ou si un collègue de cette installation la tient déjà du catalogue, ou la tenait avant d'être
+   * supprimé (#900) : c'est celle de la fiche.
    * Sinon une compétence au même nom, écrite par quelqu'un d'autre, serait donnée à sa place.
    */
   const competencesAEcrire = new Set(slugs.filter((s) => !existantes.has(s)));
+  const desSupprimes = await competencesDesSupprimes(lecteur, ids);
   const competenceDeLaFiche = (slug: string) =>
     competencesAEcrire.has(slug) ||
+    desSupprimes.has(slug) ||
     droits.some(
       (droit) =>
         droit.kind === "skill" &&
@@ -1023,7 +1071,13 @@ async function calculer(
     depuis,
     vers: fiche.version,
     membres,
-    competences: await competencesCorrigees(lecteur, fiche, installes, droits),
+    competences: await competencesCorrigees(
+      lecteur,
+      fiche,
+      installes,
+      droits,
+      desSupprimes,
+    ),
   };
   return {
     differentiel: {
@@ -1114,18 +1168,21 @@ export function createMiseAJour(
            * correction faite à côté dans Administration → Compétences attend, ou se voit dans
            * l'empreinte. Sans ce verrou, un choix pour la fiche écraserait un texte jamais montré.
            */
-          const tenues = (
-            await transaction
-              .select({ ref: pluginGrants.ref })
-              .from(pluginGrants)
-              .where(
-                and(
-                  inArray(pluginGrants.agentId, ids),
-                  eq(pluginGrants.kind, "skill"),
-                  eq(pluginGrants.grantedBy, CATALOGUE_GRANT),
-                ),
-              )
-          ).map(({ ref }) => ref);
+          const tenues = [
+            ...(await competencesDesSupprimes(transaction, ids)),
+            ...(
+              await transaction
+                .select({ ref: pluginGrants.ref })
+                .from(pluginGrants)
+                .where(
+                  and(
+                    inArray(pluginGrants.agentId, ids),
+                    eq(pluginGrants.kind, "skill"),
+                    eq(pluginGrants.grantedBy, CATALOGUE_GRANT),
+                  ),
+                )
+            ).map(({ ref }) => ref),
+          ];
           if (tenues.length > 0)
             await transaction
               .select({ id: skillTable.id })

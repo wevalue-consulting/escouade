@@ -467,6 +467,14 @@ const MUTANTS: Mutant[] = [
     to: "      await creerCollegueDeFiche(database as never, fiche, membreDeFiche, agentId);\n",
     suites: [MISE_A_JOUR_BASE],
   },
+  {
+    name: "ajout : un collègue supprimé puis rajouté perd la compétence qu'il était seul à tenir (#900)",
+    group: "ajout",
+    file: MISE_A_JOUR,
+    from: "    desSupprimes.has(slug) ||\n",
+    to: "",
+    suites: [MISE_A_JOUR_BASE],
+  },
   // Escouade (#901) : la correction d'une compétence déjà écrite.
   {
     name: "compétence : la correction de la fiche s'écrit sans choix explicite (#901)",

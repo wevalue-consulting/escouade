@@ -202,8 +202,8 @@ export function phraseDePartie(partie: PartieDuDifferentiel): string {
           )
         : partie.manque === "collegue"
           ? t(
-              `Pas accordé : ${libelle} n'est pas installé. Vous pouvez l'ajouter plus bas, sous son nom.`,
-              `Not granted: ${libelle} isn't installed. You can add it below, under its name.`,
+              `${libelle} n'est pas installé. Si vous l'ajoutez, sous son nom sur cette page, ce droit s'y confirme. Sinon, il n'est pas accordé.`,
+              `${libelle} isn't installed. If you add it, under its name on this page, you confirm this grant there. Otherwise it isn't granted.`,
             )
           : t(
               `Pas accordé : ${libelle} n'est pas branchée sur ce déploiement, ou n'annonce pas cet outil.`,
