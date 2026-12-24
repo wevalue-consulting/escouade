@@ -51,7 +51,7 @@ import {
   type PagePurpose,
 } from "./navigation";
 import { readAtOneAddress } from "./page-address";
-import { pageText } from "./page-text";
+import { hasText, pageText } from "./page-text";
 import {
   computerOwner,
   NOT_ITS_OWN_COMPUTER_RECORD,
@@ -571,13 +571,16 @@ async function readablePageText(
   // Escouade (#1968) : bien des pages ne montrent rien le temps de se dessiner. Une page sans aucun texte
   // n'attend pas.
   for (let times = 0; !raw && times < 4; times += 1) {
-    if (!(await target.evaluate(() => document.body?.textContent?.trim())))
-      break;
+    if (!(await target.evaluate(hasText))) break;
     await Bun.sleep(250);
     raw = await read();
   }
 
-  const collapsed = raw.replace(/\n{3,}/g, "\n\n").trim();
+  // Une tabulation en tête dit une première cellule vide : elle reste.
+  const collapsed = raw
+    .replace(/\n{3,}/g, "\n\n")
+    .replace(/^\n+/, "")
+    .trimEnd();
   return {
     /*
      * Cut between characters, not through one. #539 fixed this for a control's name and value in the

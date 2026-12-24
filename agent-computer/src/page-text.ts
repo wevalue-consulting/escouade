@@ -31,105 +31,187 @@ export function pageText({
     "template",
     "textarea",
   ]);
+  /*
+   * Un formulaire répond par son champ « matches » ou « childNodes » s'il en a un de ce nom, et une page peut
+   * avoir son propre `Text` : ces lectures passent donc par le prototype du navigateur, et le genre d'un nœud par
+   * son numéro.
+   */
+  const native = (name: string): PropertyDescriptor => {
+    let from: object | null = document.documentElement;
+    while (from && !Object.hasOwn(from, name))
+      from = Object.getPrototypeOf(from);
+    return (from && Object.getOwnPropertyDescriptor(from, name)) ?? {};
+  };
+  const localName = native("localName").get;
+  const childNodes = native("childNodes").get;
+  const matches = native("matches").value;
+  const checkVisibility = native("checkVisibility").value;
+
   let text = "";
   /** Ce qui sépare du texte précédent, écrit seulement si du texte suit. */
-  let gap = "";
-  /** Le bout du dernier texte, pour voir si la page écarte le suivant. */
+  let lines = 0;
+  let tabs = 0;
+  let space = false;
+  /** Dans une cellule où rien n'est encore écrit : ses blocs n'y ouvrent pas de ligne. */
+  let freshCell = false;
+  /** Les cellules déjà vues dans la ligne du tableau. */
+  let cells = 0;
+  /** Le dernier texte écrit, pour voir si la page écarte le suivant. */
   let last: Text | undefined;
 
-  const wider = (wanted: string) => {
-    const weight = (each: string) =>
-      ["", " ", "\t", "\n", "\n\n"].indexOf(each);
-    if (weight(wanted) > weight(gap)) gap = wanted;
+  const newLine = (count: number) => {
+    if (freshCell || count === 0) return;
+    lines = Math.max(lines, count);
+    tabs = 0;
   };
   const write = (piece: string) => {
-    if (text) text += gap;
+    if (lines > 0 && text) text += "\n".repeat(lines);
+    if (tabs > 0) text += "\t".repeat(tabs);
+    else if (space && lines === 0 && text) text += " ";
     text += piece;
-    gap = "";
+    lines = 0;
+    tabs = 0;
+    space = false;
+    freshCell = false;
   };
   /** La page laisse-t-elle un blanc entre la fin d'un texte et le début du suivant ? */
   const apart = (before: Text, after: Text): boolean => {
     const range = document.createRange();
     range.selectNodeContents(before);
-    const left = [...range.getClientRects()].at(-1);
+    const one = [...range.getClientRects()].at(-1);
     range.selectNodeContents(after);
-    const right = range.getClientRects()[0];
-    if (!left || !right) return false;
-    return right.left - left.right > 1 || right.top >= left.bottom;
+    const two = range.getClientRects()[0];
+    if (!one || !two) return false;
+    // À la ligne : un mot ou une adresse qui se poursuit, ou un bouton suivant.
+    if (two.top >= one.bottom || one.top >= two.bottom)
+      return [before, after].some(
+        ({ parentElement }) =>
+          parentElement && getComputedStyle(parentElement).display !== "inline",
+      );
+    return Math.max(two.left - one.right, one.left - two.right) > 1;
   };
 
   const readText = (node: Text, style: CSSStyleDeclaration) => {
     if (style.visibility !== "visible") return;
+    // Seuls ces blancs se replient : une espace insécable sépare « 12 » de « 450 € ».
     const kept = /^(pre|break-spaces)/.test(style.whiteSpace);
     const raw = kept ? node.data : node.data.replace(/[ \t\n\r\f]+/g, " ");
-    const words = kept ? raw : raw.trim();
+    const words = kept ? raw : raw.replace(/^ | $/g, "");
     if (!words) {
-      if (raw) wider(" ");
+      if (raw) space = true;
       return;
     }
-    if (!kept && raw.startsWith(" ")) wider(" ");
-    if (
-      !gap &&
-      last &&
-      last.parentNode !== node.parentNode &&
-      apart(last, node)
-    )
-      wider(" ");
+    if (!kept && raw.startsWith(" ")) space = true;
+    if (last && last.nextSibling !== node && !space && lines + tabs === 0)
+      space = apart(last, node);
     write(words);
     last = node;
-    if (!kept && raw.endsWith(" ")) wider(" ");
+    if (!kept && raw.endsWith(" ")) space = true;
+  };
+
+  const readChoice = (list: HTMLSelectElement) => {
+    const open = list.multiple || list.size > 1;
+    // Fermée, une liste ne montre que son choix.
+    for (const { label } of open ? list.options : list.selectedOptions) {
+      if (open) newLine(1);
+      else space = true;
+      if (label.trim()) write(label.trim());
+    }
+    if (open) newLine(1);
+    else space = true;
+    last = undefined;
+  };
+
+  const readInside = (
+    element: Element,
+    name: string,
+    style: CSSStyleDeclaration,
+  ) => {
+    const masked = hidden.find(({ selector }) =>
+      matches.call(element, selector),
+    );
+    if (masked) {
+      // Un champ n'a pas de texte à lui : sa valeur se lit dans l'instantané, qui la masque aussi.
+      if (name === "input" || name === "select") return;
+      space = true;
+      write(masked.instead);
+      space = true;
+      last = undefined;
+      return;
+    }
+    if (name === "select") {
+      if (style.visibility === "visible")
+        readChoice(element as HTMLSelectElement);
+      return;
+    }
+    const folded = name === "details" && !element.hasAttribute("open");
+    for (const child of (childNodes?.call(element) ?? []) as ChildNode[])
+      if (child.nodeType === 1) {
+        if (!folded || localName?.call(child) === "summary")
+          read(child as Element);
+      } else if (child.nodeType === 3 && !folded)
+        readText(child as Text, style);
   };
 
   const read = (element: Element) => {
     if (text.length > enough) return;
-    const name = element.localName;
+    const name: string = localName?.call(element);
     if (NEVER.has(name)) return;
     if (name === "br") {
-      wider("\n");
+      newLine(1);
       return;
     }
     const style = getComputedStyle(element);
     const { display } = style;
     // `contents` n'a pas de boîte à lui, et ses enfants en ont une.
-    if (display !== "contents" && !element.checkVisibility()) return;
-    const around = /^(inline|contents|ruby)/.test(display)
-      ? ""
-      : display === "table-cell"
-        ? "\t"
-        : name === "p"
-          ? "\n\n"
-          : "\n";
-    wider(around);
-    const masked = hidden.find(({ selector }) => element.matches(selector));
-    if (masked) {
-      // Un champ n'a pas de texte à lui : sa valeur se lit dans l'instantané, qui la masque aussi.
-      if (!["input", "select"].includes(name)) {
-        wider(" ");
-        write(masked.instead);
-        wider(" ");
-        last = undefined;
+    if (display !== "contents" && !checkVisibility.call(element)) return;
+    if (style.contentVisibility === "hidden") return;
+
+    if (display === "table-cell") {
+      // Une tabulation par cellule, vide ou non : la suivante reste dans sa colonne.
+      if (cells > 0) tabs += 1;
+      const before = { cells, freshCell, length: text.length };
+      cells = 0;
+      freshCell = true;
+      readInside(element, name, style);
+      if (text.length > before.length) {
+        lines = 0;
+        tabs = 0;
+        space = false;
       }
-    } else if (element instanceof HTMLSelectElement) {
-      // Fermée, une liste ne montre que son choix.
-      for (const { label } of element.selectedOptions)
-        if (label.trim()) {
-          wider(" ");
-          write(label.trim());
-          wider(" ");
-        }
-      last = undefined;
-    } else {
-      const slotted =
-        element instanceof HTMLSlotElement ? element.assignedNodes() : [];
-      for (const child of slotted.length
-        ? slotted
-        : (element.shadowRoot ?? element).childNodes)
-        if (child instanceof Text) readText(child, style);
-        else if (child instanceof Element) read(child);
+      freshCell = before.freshCell && text.length === before.length;
+      cells = before.cells + ((element as HTMLTableCellElement).colSpan || 1);
+      tabs += ((element as HTMLTableCellElement).colSpan || 1) - 1;
+      return;
     }
-    wider(around);
+    const around = /^(inline|contents|ruby)/.test(display)
+      ? 0
+      : name === "p"
+        ? 2
+        : 1;
+    newLine(around);
+    const before = cells;
+    if (display === "table-row") cells = 0;
+    readInside(element, name, style);
+    cells = before;
+    newLine(around);
   };
 
   if (document.body) read(document.body);
   return text;
+}
+
+/** La page a-t-elle du texte, affiché ou pas encore ? Sérialisée dans la page, elle aussi. */
+export function hasText(): boolean {
+  if (!document.body) return false;
+  const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (texts.nextNode()) {
+    const { nodeValue, parentNode } = texts.currentNode;
+    if (
+      nodeValue?.trim() &&
+      !/^(script|style|noscript|template)$/i.test(parentNode?.nodeName ?? "")
+    )
+      return true;
+  }
+  return false;
 }

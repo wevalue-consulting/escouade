@@ -7,7 +7,7 @@ import { join } from "node:path";
 import type { Browser, Page } from "playwright";
 import { fermerEnfant } from "../../tests/support/fermer-enfant";
 import { reservePort } from "../../tests/support/reserved-port";
-import { pageText } from "../src/page-text";
+import { hasText, pageText } from "../src/page-text";
 
 /**
  * Escouade (#1968) : le texte d'une page se lit séparé comme la personne le voit, même quand le HTML n'a
@@ -86,9 +86,54 @@ describe.skipIf(!asked)("le texte d'une page", () => {
       "a\n\nloin",
     ],
     [
-      "un composant et ce qu'on y place",
-      "<x-c><b>dedans</b></x-c><script>document.querySelector('x-c').attachShadow({mode:'open'}).innerHTML='<p>avant</p><slot></slot><p>après</p>'</script>",
-      "avant\n\ndedans\n\naprès",
+      "un composant : ce qu'on y place, comme avant, pas son intérieur",
+      "<x-c><b>dedans</b></x-c><script>document.querySelector('x-c').attachShadow({mode:'open'}).innerHTML='<p>avant</p><slot></slot>'</script>",
+      "dedans",
+    ],
+    [
+      "une espace insécable au bord d'un texte",
+      "Quantité : 12&nbsp;<b>450 €</b>",
+      "Quantité : 12\u00a0450 €",
+    ],
+    [
+      "des cellules vides, dont le coin",
+      "<table><tr><td></td><td>Quantité</td><td>Montant</td></tr><tr><td>Lot 1</td><td></td><td>450 €</td></tr><tr><td colspan=2>Total</td><td>450 €</td></tr></table>",
+      "\tQuantité\tMontant\nLot 1\t\t450 €\nTotal\t\t450 €",
+    ],
+    [
+      "des blocs dans une cellule",
+      "<table><tr><td><div>Lot 1</div></td><td><p>12</p><p>13</p></td><td><div>450 €</div></td></tr></table><p>fin</p>",
+      "Lot 1\t12\n\n13\t450 €\n\nfin",
+    ],
+    [
+      "deux textes qu'une image ou une case sépare",
+      "<div>12<img width=20 height=9>450 €</div><div><input type=radio>Oui<input type=radio>Non</div>",
+      "12 450 €\nOui Non",
+    ],
+    [
+      "deux étiquettes de droite à gauche",
+      "<div dir=rtl><span>אב</span><span style=margin-right:9px>גד</span></div>",
+      "אב גד",
+    ],
+    [
+      "un mot coupé à la ligne",
+      "<div style=width:3em;word-break:break-all><span>adresse</span><b>suite</b></div>",
+      "adressesuite",
+    ],
+    [
+      "une page qui a son propre Text, et un champ nommé « matches »",
+      "<script>window.Text = class {}; window.Element = class {}</script><form><input name=matches><input name=childNodes>Nom</form>",
+      "Nom",
+    ],
+    [
+      "une liste ouverte",
+      "<select multiple><option>Un</option><option selected>Deux</option></select>",
+      "Un\nDeux",
+    ],
+    [
+      "un passage replié",
+      "<details>nu<summary>Titre</summary>corps<p>suite</p></details><details open><summary>Ouvert</summary>lu</details>",
+      "Titre\nOuvert\nlu",
     ],
     [
       "sans script, style, dessin ni valeur de champ",
@@ -110,6 +155,13 @@ describe.skipIf(!asked)("le texte d'une page", () => {
         "Code<span contenteditable data-secret><b>123</b>456</span>valide",
       ),
     ).toBe("Code [masqué] valide");
+  });
+
+  test("une page d'images et de scripts n'a pas de texte à attendre", async () => {
+    await page.setContent("<img><script>let a = 1</script>");
+    expect(await page.evaluate(hasText)).toBe(false);
+    await page.setContent("<p hidden>bientôt</p>");
+    expect(await page.evaluate(hasText)).toBe(true);
   });
 
   test("lire ne change pas la page", async () => {
