@@ -2716,6 +2716,10 @@ déjà donné, par exemple, ou des validations désactivées), elle peut partir 
 vous demande de l'aide. **Prendre la main** vous donne son écran ; faites l'étape, puis **Rendre la
 main**. Pendant que vous conduisez, il ne peut rien faire.
 
+**Ce qu'il lit d'une page (#1968).** Le texte de la page tel qu'elle s'affiche : une ligne par
+paragraphe, les cellules d'un tableau séparées, le choix d'une liste. Il en lit les 6 000 premiers signes
+et sait quand il en manque. Un passage replié ne se lit qu'une fois ouvert.
+
 **Un champ à remplir vous-même (#1872).** Pour un code ou un mot de passe, il peut vous demander de
 remplir un seul champ, sous son écran. Si la page ne prend pas ce que vous tapez (champ verrouillé, page
 qui a changé), l'écran vous dit pourquoi et quoi faire, et le collègue IA apprend que le champ n'est pas
