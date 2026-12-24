@@ -192,6 +192,19 @@ d'exemple de .env.example, publiée dans le dépôt… »), avec ou sans `NODE_E
 `.logs/server.log`. Une installation d'essai qui tournait avec cette clé d'exemple en génère une :
 les clés et les connexions déjà enregistrées deviennent illisibles, et sont à enregistrer de nouveau.
 
+**Pour un essai seul sur votre machine, sans ProConnect** (#2056), ne reportez pas la section
+« Identité : ProConnect » du profil souverain. Déjà reportée, corrigez ces lignes dans `.env` :
+
+```bash
+OPENBOT_SINGLE_USER=true
+PROCONNECT_DOMAIN=
+BETTER_AUTH_URL=
+BETTER_AUTH_SECRET=
+```
+
+Vous êtes alors le seul administrateur, sans connexion, et seule cette machine peut ouvrir Escouade.
+Pour ouvrir l'instance à d'autres personnes, il faut un fournisseur d'identité.
+
 **Avec ProConnect**, générez aussi `BETTER_AUTH_SECRET` de la même façon (voir
 [Brancher ProConnect](#brancher-proconnect)). Puis :
 
@@ -199,7 +212,8 @@ les clés et les connexions déjà enregistrées deviennent illisibles, et sont 
 bash scripts/start.sh
 ```
 
-Le script démarre la base, le serveur (port 3001) et l'application (port 3010). Il ne lance plus
+Le script démarre la base, le serveur (port 3001) et l'application (port 3010). Si un réglage empêche
+le serveur de démarrer, le script s'arrête aussitôt et affiche la raison, avec quoi changer (#2056). Il ne lance plus
 la ligne de commande de CopilotKit, téléchargée depuis npm à chaque lancement, qui provisionnait un
 projet Composio quand `COMPOSIO_API_KEY` était vide. Composio et Arcade sont des courtiers hors UE,
 non retenus par Escouade : laissez leurs clés vides.

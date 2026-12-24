@@ -44,7 +44,7 @@ describe("running with no sign-in", () => {
     // The whole point. Not a warning, not a default: a deployment that would admit everybody as an
     // administrator does not come up, and says what to configure.
     expect(() => singleUserEnabled({}, false)).toThrow(
-      /No identity provider is configured/,
+      /Aucun fournisseur d'identité n'est configuré/,
     );
   });
 

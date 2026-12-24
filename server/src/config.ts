@@ -681,6 +681,14 @@ function isTestSuite(environment: Environment): boolean {
   return optional(environment, "NODE_ENV") === "test";
 }
 
+/**
+ * Escouade (#2056) : comment essayer seul, sans fournisseur d'identité. La fin des refus que rencontre une
+ * installation d'essai qui reporte tout le profil souverain. Rien ne s'ouvre pour autant : ce mode n'admet
+ * que cette machine, et refuse une adresse publique (`singleUserAccess`).
+ */
+export const ESSAI_SEUL =
+  "Pour un essai seul sur cette machine, sans connexion : videz PROCONNECT_DOMAIN, BETTER_AUTH_URL et BETTER_AUTH_SECRET, et écrivez OPENBOT_SINGLE_USER=true. Puis redémarrez.";
+
 function keyEncryptionKey(environment: Environment): string {
   const value = optional(environment, "KEY_ENCRYPTION_KEY");
   if (!value) {
@@ -689,7 +697,9 @@ function keyEncryptionKey(environment: Environment): string {
   const decoded = Buffer.from(value, "base64");
 
   if (decoded.byteLength !== 32 || decoded.toString("base64") !== value) {
-    throw new Error("KEY_ENCRYPTION_KEY must be a base64-encoded 32-byte key");
+    throw new Error(
+      "KEY_ENCRYPTION_KEY n'est pas une clé valide : il faut 32 octets en base64. Si un coffre existe déjà, remettez sa clé d'origine : avec une autre, il serait illisible. Sinon, générez-en une avec openssl rand -base64 32 et écrivez-la dans .env.",
+    );
   }
 
   /**
@@ -915,7 +925,9 @@ function url(environment: Environment, name: string): string | undefined {
   try {
     new URL(value);
   } catch {
-    throw new Error(`${name} must be a valid URL`);
+    throw new Error(
+      `${name} n'est pas une adresse valide. Écrivez-la en entier dans .env, avec https:// (http:// pour un essai sur cette machine).`,
+    );
   }
   return value;
 }
@@ -1202,19 +1214,25 @@ function authConfig(
   if (!google && !microsoft && !okta && !proconnect) {
     if (secret || baseUrl) {
       throw new Error(
-        "BETTER_AUTH_SECRET or BETTER_AUTH_URL is set but no identity provider is. Configure PROCONNECT_*, GOOGLE_OAUTH_*, MICROSOFT_OAUTH_* or OKTA_OAUTH_*, or unset both",
+        `BETTER_AUTH_SECRET ou BETTER_AUTH_URL est remplie dans .env, mais aucun fournisseur d'identité ne l'est. Pour ouvrir l'instance à des agents, remplissez PROCONNECT_CLIENT_ID et PROCONNECT_CLIENT_SECRET (ou GOOGLE_OAUTH_*, MICROSOFT_OAUTH_*, OKTA_OAUTH_*). ${ESSAI_SEUL}`,
       );
     }
     return undefined;
   }
   if (!secret) {
-    throw new Error("Sign-in requires BETTER_AUTH_SECRET");
+    throw new Error(
+      "BETTER_AUTH_SECRET manque : c'est le secret qui signe les sessions. Générez-le avec openssl rand -base64 32, écrivez-le dans .env, puis redémarrez.",
+    );
   }
   if (secret.length < 32) {
-    throw new Error("BETTER_AUTH_SECRET must be at least 32 characters");
+    throw new Error(
+      "BETTER_AUTH_SECRET est trop court : il faut 32 caractères au moins. Générez-le avec openssl rand -base64 32, écrivez-le dans .env, puis redémarrez.",
+    );
   }
   if (!baseUrl) {
-    throw new Error("Sign-in requires BETTER_AUTH_URL");
+    throw new Error(
+      "BETTER_AUTH_URL manque : c'est l'adresse du serveur où le fournisseur d'identité renvoie la personne. Écrivez-la dans .env (http://localhost:3001 pour un essai sur cette machine), puis redémarrez.",
+    );
   }
 
   /*
@@ -1231,7 +1249,7 @@ function authConfig(
   );
   if (initialAdminEmails.length === 0) {
     throw new Error(
-      "Sign-in requires INITIAL_ADMIN_EMAILS naming at least one administrator. Nothing else grants the role, and no screen can promote somebody once the deployment is running",
+      "INITIAL_ADMIN_EMAILS manque : écrivez dans .env l'adresse d'au moins un administrateur, celle que rend le fournisseur d'identité, puis redémarrez. Rien d'autre ne donne ce rôle, et aucun écran ne permet de le donner ensuite.",
     );
   }
 
@@ -1446,25 +1464,25 @@ function proconnectAuth(
   if (!clientId && !clientSecret) {
     if (rawDomain) {
       throw new Error(
-        "PROCONNECT_DOMAIN is set but PROCONNECT_CLIENT_ID and PROCONNECT_CLIENT_SECRET are not",
+        `PROCONNECT_DOMAIN est remplie dans .env, mais PROCONNECT_CLIENT_ID et PROCONNECT_CLIENT_SECRET sont vides. Pour ouvrir l'instance à des agents, remplissez-les avec les identifiants de votre application ProConnect. ${ESSAI_SEUL}`,
       );
     }
     return undefined;
   }
   if (!clientId || !clientSecret) {
     throw new Error(
-      "ProConnect sign-in requires both PROCONNECT_CLIENT_ID and PROCONNECT_CLIENT_SECRET",
+      "PROCONNECT_CLIENT_ID et PROCONNECT_CLIENT_SECRET vont ensemble : l'une des deux est vide dans .env. Remplissez-la avec les identifiants de votre application ProConnect, puis redémarrez.",
     );
   }
   if (!rawDomain) {
     throw new Error(
-      "ProConnect sign-in requires PROCONNECT_DOMAIN, such as fca.integ01.dev-agentconnect.fr (integration) or auth.agentconnect.gouv.fr (production)",
+      "PROCONNECT_DOMAIN manque. Écrivez dans .env le domaine de ProConnect, par exemple fca.integ01.dev-agentconnect.fr (intégration) ou auth.agentconnect.gouv.fr (production), puis redémarrez.",
     );
   }
   const domain = rawDomain.replace(/^https?:\/\//, "").replace(/\/+$/, "");
   if (!/^[a-z0-9.-]+$/i.test(domain)) {
     throw new Error(
-      `PROCONNECT_DOMAIN \`${rawDomain}\` is not a host name. Give the domain alone, such as auth.agentconnect.gouv.fr`,
+      `PROCONNECT_DOMAIN n'est pas un nom d'hôte : \`${rawDomain}\`. Écrivez le domaine seul, par exemple auth.agentconnect.gouv.fr.`,
     );
   }
   const named = commaSeparated(environment, "PROCONNECT_SCOPES");

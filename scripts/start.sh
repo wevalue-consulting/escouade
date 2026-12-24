@@ -219,11 +219,31 @@ require_free_or_ours() {
   exit 1
 }
 
+# Escouade (#2056) : la raison d'un arrêt, telle que Bun l'écrit pour une erreur que rien ne rattrape
+# (`error: …`). À défaut, la fin du journal.
+stop_reason() {
+  local log="$1" reason
+  reason="$(grep -E '^error: ' "$log" 2>/dev/null | tail -1 | cut -c8- || true)"
+  if [ -n "$reason" ]; then
+    printf '%s\n' "$reason"
+  else
+    tail -n 5 "$log" 2>/dev/null || true
+  fi
+}
+
 # As wait_for, but satisfied only by OpenBot answering, not by anything answering.
+# Escouade (#2056) : `pid`, quand ce script vient de lancer le processus. S'il s'est arrêté, attendre ne
+# sert à rien : la raison est affichée tout de suite.
 wait_for_openbot() {
-  local port="$1" name="$2" tries="${3:-40}"
+  local port="$1" name="$2" tries="${3:-40}" pid="${4:-}"
   for _ in $(seq 1 "$tries"); do
     identifies_as_openbot "$port" "$name" && { green "  $name ready"; return 0; }
+    if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then
+      red "  $name : arrêté au démarrage. La raison :"
+      red "  $(stop_reason "$LOGS/${name}.log")"
+      red "  Journal : $LOGS/${name}.log"
+      exit 1
+    fi
     sleep 1
   done
   red "  $name never answered as OpenBot on port $port"
@@ -448,6 +468,7 @@ if identifies_as_openbot "$SERVER_PORT" server; then
 fi
 # Redirect the whole background group. Redirecting only Bun inside `(command &)` leaves its
 # waiting Bash wrapper holding the updater's captured stdout/stderr open after this script exits.
+SERVER_PID=""
 if ! identifies_as_openbot "$SERVER_PORT" server; then
   if [ "$ONE_COMPUTER_EACH" = "true" ]; then
     (cd server && PORT="$SERVER_PORT" \
@@ -461,8 +482,9 @@ if ! identifies_as_openbot "$SERVER_PORT" server; then
       WORKER_SHARED_SECRET="$WORKER_SHARED_SECRET" \
       bun --env-file=../.env src/production-entry.ts) >"$LOGS/server.log" 2>&1 &
   fi
+  SERVER_PID=$!
 fi
-wait_for_openbot "$SERVER_PORT" server
+wait_for_openbot "$SERVER_PORT" server 40 "$SERVER_PID"
 
 # The worker: a local stand-in for the routines CronJob, looping the same sweep
 # (`offerDueRoutines`/`dispatchClaimedRoutines`) a cluster would run on a schedule instead. Started

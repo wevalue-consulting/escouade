@@ -81,7 +81,7 @@ export function singleUserEnabled(
   if (asked) return true;
 
   throw new Error(
-    "No identity provider is configured. Set PROCONNECT_*, GOOGLE_OAUTH_*, MICROSOFT_OAUTH_* or OKTA_OAUTH_* with BETTER_AUTH_SECRET and BETTER_AUTH_URL, or set OPENBOT_SINGLE_USER=true to run with one administrator and no sign-in. Refusing to start rather than serving a deployment where every visitor is an administrator.",
+    "Aucun fournisseur d'identité n'est configuré, et OPENBOT_SINGLE_USER ne vaut pas true : le serveur ne démarre pas, pour ne pas faire de chaque visiteur un administrateur. Pour ouvrir l'instance à des agents, remplissez dans .env PROCONNECT_* (ou GOOGLE_OAUTH_*, MICROSOFT_OAUTH_*, OKTA_OAUTH_*), BETTER_AUTH_SECRET, BETTER_AUTH_URL et INITIAL_ADMIN_EMAILS. Pour un essai seul sur cette machine, sans connexion, écrivez OPENBOT_SINGLE_USER=true. Puis redémarrez.",
   );
 }
 
