@@ -334,6 +334,10 @@ test("#1414, les refus de Docs avant la carte se disent à la personne, sans le 
   for (const [phrase, debut] of [
     [docs.PARENT_INVALIDE, "Le document parent n'est pas reconnu"],
     [docs.SOUS_PARENT_INTERDIT, "Vous pouvez ouvrir le document parent"],
+    [
+      docs.PARENT_A_LA_CORBEILLE,
+      "Le document parent est à la corbeille de Docs",
+    ],
     [illisible, "Le document parent n'a pas pu être ouvert avec votre compte"],
   ] as const) {
     const fr = outcomes.outcomeForPerson(phrase, "fr");
@@ -350,6 +354,7 @@ test("#1414, les refus de Docs avant la carte se disent à la personne, sans le 
   // Les phrases fixes restent lisibles au registre ; celle qui porte le message de Docs, non.
   expect(outcomes.isFixedOutcome(docs.PARENT_INVALIDE)).toBe(true);
   expect(outcomes.isFixedOutcome(docs.SOUS_PARENT_INTERDIT)).toBe(true);
+  expect(outcomes.isFixedOutcome(docs.PARENT_A_LA_CORBEILLE)).toBe(true);
   expect(outcomes.isFixedOutcome(illisible)).toBe(false);
   // Le début et la fin seuls, sans message entre les deux, ne sont pas cette phrase.
   const vide = `${docs.PARENT_ILLISIBLE.debut}${docs.PARENT_ILLISIBLE.fin}`;

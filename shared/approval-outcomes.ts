@@ -8,6 +8,7 @@ import {
   CREATION_SANS_IDENTIFIANT,
   encadree,
   encadreeNombre,
+  PARENT_A_LA_CORBEILLE,
   PARENT_ILLISIBLE,
   PARENT_INVALIDE,
   PARTAGE_PARENT_CHANGE,
@@ -538,6 +539,14 @@ const FOR_PERSON = new Map<string, Readonly<Record<OutcomeLanguage, string>>>([
     {
       en: "You can open the parent document but cannot create documents under it: nothing was asked or created. Choose another place, or ask for access in Docs.",
       fr: "Vous pouvez ouvrir le document parent, mais pas créer de document sous lui : rien n'a été demandé ni créé. Choisissez un autre emplacement, ou demandez l'accès dans Docs.",
+    },
+  ],
+  // Escouade (#2183) : le parent est à la corbeille de Docs.
+  [
+    PARENT_A_LA_CORBEILLE,
+    {
+      en: "The parent document is in the Docs trash, itself or with a document above it: nothing was asked or created. Restore the deleted document from the trash in Docs, or choose another place.",
+      fr: "Le document parent est à la corbeille de Docs, lui ou un document au-dessus : rien n'a été demandé ni créé. Restaurez le document supprimé depuis la corbeille de Docs, ou choisissez un autre emplacement.",
     },
   ],
   // Escouade (#1439) : deux échecs de la création Docs que le connecteur écrit lui-même.

@@ -14,6 +14,7 @@ import {
   CREATION_SANS_IDENTIFIANT,
   ERREUR_DE_DOCS,
   NOTE_RENOMMAGE,
+  PARENT_A_LA_CORBEILLE,
   PARENT_ILLISIBLE,
   PARENT_INVALIDE,
   PARENT_NON_RELU,
@@ -2279,6 +2280,11 @@ for (const [cas, refus, mots] of [
     "la sous-page interdite",
     SOUS_PARENT_INTERDIT,
     "Vous pouvez ouvrir le document parent, mais pas créer de document sous lui",
+  ],
+  [
+    "un parent à la corbeille (#2183)",
+    PARENT_A_LA_CORBEILLE,
+    "Le document parent est à la corbeille de Docs",
   ],
   [
     "un parent qui n'est pas un document",
