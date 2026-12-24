@@ -688,7 +688,10 @@ function ReponseDuCollegue({
     // Garder le début et sa rubrique quand le repère est déjà visible.
     // Sinon, défiler par lignes entières dans la réponse uniquement.
     // Mesuré depuis le cadre : dans un tableau, `offsetTop` partirait de la cellule.
-    const { haut, hauteur } = placeDansLeCadre(cible, cadre);
+    const { haut, hauteur, gauche, largeur } = placeDansLeCadre(cible, cadre);
+    // Un tableau plus large que le cadre : son repère est d'habitude dans la dernière colonne.
+    if (gauche + largeur > cadre.clientWidth)
+      cadre.scrollLeft = Math.min(gauche, gauche + largeur - cadre.clientWidth);
     if (haut + hauteur <= cadre.clientHeight) return;
     const ligne = Number.parseFloat(getComputedStyle(cadre).lineHeight);
     const milieu = haut - (cadre.clientHeight - hauteur) / 2;

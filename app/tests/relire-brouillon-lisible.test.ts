@@ -63,6 +63,7 @@ describe("#1906 : le brouillon relu sans ses signes Markdown", () => {
       "variable_en_minuscules_",
       "un ` seul",
       "https://exemple.test/_a_/b__c__d et compte_rendu_final.md",
+      "Voir __init__.py",
     ])
       expect(lu(ligne)).toEqual([ligne]);
   });
@@ -75,11 +76,12 @@ describe("#1906 : le brouillon relu sans ses signes Markdown", () => {
   test("les autres signes de mise en forme disparaissent aussi", () => {
     expect(
       lu(
-        "__Gras__, _italique_ et ~~barré~~ (_« cité »_)\n> ## Titre cité\n## Titre fermé ##\n## C#",
+        "__Gras__, _italique_ et ~~barré~~ (_« cité »_)\n> ## Titre cité\n> - puce citée\n## Titre fermé ##\n## C#",
       ),
     ).toEqual([
       "Gras, italique et barré (« cité »)",
       "TITRE Titre cité",
+      "• puce citée",
       "TITRE Titre fermé",
       "TITRE C#",
     ]);
@@ -97,17 +99,31 @@ describe("#1906 : le brouillon relu sans ses signes Markdown", () => {
   test("la place du repère ne dépend pas de l'échelle de la fenêtre qui s'ouvre", () => {
     const place = (echelle: number) =>
       placeDansLeCadre(
-        { top: 50 + 9_001 * echelle, height: 20 * echelle },
+        {
+          top: 50 + 9_001 * echelle,
+          height: 20 * echelle,
+          left: 30 + 401 * echelle,
+          width: 85 * echelle,
+        },
         {
           offsetHeight: 137,
           clientTop: 1,
+          clientLeft: 1,
           scrollTop: 0,
-          getBoundingClientRect: () => ({ top: 50, height: 137 * echelle }),
+          scrollLeft: 0,
+          getBoundingClientRect: () => ({
+            top: 50,
+            left: 30,
+            width: 294 * echelle,
+            height: 137 * echelle,
+          }),
         },
       );
     for (const echelle of [1, 0.98]) {
       expect(place(echelle).haut).toBeCloseTo(9_000, 5);
       expect(place(echelle).hauteur).toBeCloseTo(20, 5);
+      expect(place(echelle).gauche).toBeCloseTo(400, 5);
+      expect(place(echelle).largeur).toBeCloseTo(85, 5);
     }
   });
 

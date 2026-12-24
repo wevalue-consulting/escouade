@@ -97,7 +97,7 @@ export function blocsDuBrouillon(texte: string): Bloc[] {
     // Un titre peut être cité (`> ## Titre`), et fermé par les mêmes signes (`## Titre ##`).
     const titre = /^(?:\s*(?:>\s?)+)? {0,3}#{1,6}\s+/.exec(ligne);
     const ferme = titre ? (/\s+#+\s*$/.exec(ligne)?.[0].length ?? 0) : 0;
-    const puce = /^(\s*)[-*+]\s+/.exec(ligne);
+    const puce = /^((?:\s*(?:>\s?)+)?\s*)[-*+]\s+/.exec(ligne);
     const citee = /^\s*(?:>\s?)+/.exec(ligne);
     const filet = /^\s*(?:(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})$/.test(
       ligne,
@@ -110,7 +110,9 @@ export function blocsDuBrouillon(texte: string): Bloc[] {
       debut: plage.debut + retire,
       fin: Math.max(plage.debut + retire, plage.fin - ferme),
       ...(titre && !filet ? { titre: true as const } : {}),
-      ...(puce && !titre && !filet ? { tete: `${puce[1]}• ` } : {}),
+      ...(puce && !titre && !filet
+        ? { tete: `${puce[1]?.replace(/>\s?/g, "")}• ` }
+        : {}),
     });
   }
   return blocs;
@@ -145,8 +147,11 @@ export function signesCaches(texte: string, { debut, fin }: Plage) {
     // ou un tilde ne l'est qu'au bord d'un mot : une adresse ou un nom de fichier en contient.
     const avant =
       c === "\\*" ? "(?<![\\p{L}\\p{N}*])" : "(?<![^\\s\\u0000(\\[«\"'’*_~])";
+    // « __init__.py » est un nom de fichier.
+    const apres =
+      c === "\\*" ? "(?![\\p{L}\\p{N}*])" : "(?!\\.?[\\p{L}\\p{N}_~])";
     const forme = new RegExp(
-      `${avant}${signe}(?=[^\\s${c}])(.*?[^\\s${c}])${signe}(?![\\p{L}\\p{N}${c}])`,
+      `${avant}${signe}(?=[^\\s${c}])(.*?[^\\s${c}])${signe}${apres}`,
       "gu",
     );
     reste = reste.replace(forme, (tout, dedans: string, a: number) => {
@@ -176,15 +181,20 @@ export function texteVisible(
  * longueur du brouillon, et le repère s'ouvrirait hors du cadre.
  */
 export function placeDansLeCadre(
-  cible: Pick<DOMRect, "top" | "height">,
-  cadre: Pick<HTMLElement, "offsetHeight" | "clientTop" | "scrollTop"> & {
-    getBoundingClientRect(): Pick<DOMRect, "top" | "height">;
-  },
-): { haut: number; hauteur: number } {
+  cible: Boite,
+  cadre: Pick<
+    HTMLElement,
+    "offsetHeight" | "clientTop" | "clientLeft" | "scrollTop" | "scrollLeft"
+  > & { getBoundingClientRect(): Boite },
+): { haut: number; hauteur: number; gauche: number; largeur: number } {
   const bord = cadre.getBoundingClientRect();
   const echelle = bord.height / cadre.offsetHeight || 1;
   return {
     haut: (cible.top - bord.top) / echelle - cadre.clientTop + cadre.scrollTop,
     hauteur: cible.height / echelle,
+    gauche:
+      (cible.left - bord.left) / echelle - cadre.clientLeft + cadre.scrollLeft,
+    largeur: cible.width / echelle,
   };
 }
+type Boite = Pick<DOMRect, "top" | "left" | "width" | "height">;

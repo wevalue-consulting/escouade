@@ -1102,6 +1102,69 @@ test("#1311, le repère de fin entre parenthèses ouvre les mots de Jeanne et si
   client.clear();
 });
 
+test("#1906, un repère à droite d'un tableau large s'ouvre dans le cadre", async () => {
+  // happy-dom ne met rien en page : les mesures sont celles de Chromium à 390 pixels.
+  const boite = (left: number, width: number, height: number) => () =>
+    ({ top: 0, left, width, height }) as DOMRect;
+  const taille = (cote: string, valeur: number) => {
+    Object.defineProperty(HTMLElement.prototype, cote, {
+      configurable: true,
+      get: () => valeur,
+    });
+    return () => {
+      Reflect.deleteProperty(HTMLElement.prototype, cote);
+      if (avant[cote])
+        Object.defineProperty(HTMLElement.prototype, cote, avant[cote]);
+    };
+  };
+  const avant = Object.getOwnPropertyDescriptors(HTMLElement.prototype) as {
+    [cote: string]: PropertyDescriptor | undefined;
+  };
+  const remettre = [
+    taille("clientWidth", 292),
+    taille("clientHeight", 135),
+    taille("offsetHeight", 135),
+  ];
+  const rectangle = spyOn(
+    HTMLElement.prototype,
+    "getBoundingClientRect",
+  ).mockImplementation(function (this: HTMLElement) {
+    return this.tagName === "MARK"
+      ? boite(273, 85, 20)()
+      : boite(0, 292, 135)();
+  });
+  const client = new QueryClient();
+  try {
+    envoyer = () =>
+      reponse(
+        "WEBVTT\n\n00:00:23.000 --> 00:00:31.000\n<v Nadir>Je relirai le plan.</v>",
+        VTT_MIME,
+      );
+    const vue = render(
+      <QueryClientProvider client={client}>
+        <RelireTranscription
+          source={{ id, type: VTT_MIME }}
+          nom="Jardins.vtt"
+          reponse={
+            "| Qui | Quoi | Repère |\n|---|---|---|\n| Nadir | Relire | 00:23 |"
+          }
+        />
+      </QueryClientProvider>,
+    );
+    await userEvent
+      .setup({ document })
+      .click(vue.getByRole("button", { name: /^Relire à 00:23/ }));
+    const zone = await vue.findByRole("region", {
+      name: "Réponse du collègue",
+    });
+    expect(zone.scrollLeft).toBe(66);
+  } finally {
+    for (const remet of remettre) remet();
+    rectangle.mockRestore();
+    client.clear();
+  }
+});
+
 test("#1906, le repère d'un tableau reste marqué, et une citation en gras cherche ses mots", async () => {
   const brouillon = `## Actions
 | Qui | Quoi | Repère |
