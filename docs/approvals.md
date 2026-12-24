@@ -1734,6 +1734,16 @@ Trois règles valent pour la carte d'un envoi reconnu :
   d'un ordinateur depuis #804 (voir « La carte d'une action d'un ordinateur »). Slack et Teams
   gardent leur limite (`shownWholeInChat`) : une carte fermée qu'ils ne montrent pas en entier ne
   s'y autorise pas, et un message renvoie à Escouade.
+- **La carte de la conversation le montre aussi sous une catégorie rouverte** (#751). `InlineApproval`
+  ne dessinait ce qui partira que pour une carte sans réponse permanente : quand l'administrateur
+  avait rouvert les envois, « Autoriser une fois » s'y donnait sans avoir vu ni destinataires ni
+  contenu. Le serveur marque l'envoi reconnu qui attend (`recognizedSend`, `publicApproval`), et la
+  carte montre ses arguments. Une action ordinaire d'une application garde sa carte courte.
+- **Un argument `ref`, `snapshotId`, `toolCallId` ou `signal` d'une application y est montré**
+  (#751) : `approvalDetails` (`shared/tool-name.ts`) ne tait ces noms (`INTERNAL_ARGS`) que pour un
+  outil du produit (`ownApprovalTool`), dont ce sont des poignées. Le `ref` d'une branche ou d'un
+  document partait sans paraître sur la carte. De même sur Slack et Teams, où la ligne compte dans
+  les dix.
 - **Rien d'autre n'y est coupé** (#485 : refuser d'avance, comme #217).
   L'aperçu de cette carte garde ses deux autres limites : vingt éléments par liste ou champs par
   objet, et quatre niveaux d'imbrication, au-delà desquels il met « … ». Un 21e destinataire n'y

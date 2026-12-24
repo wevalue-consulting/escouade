@@ -668,3 +668,15 @@ describe("la validation d'un courriel (#1050)", () => {
     }
   });
 });
+
+// Escouade (#751) : ces noms sont des poignées dans l'appel d'un outil du produit, de vrais arguments
+// dans celui d'une application, qui les envoie.
+test("ref, snapshotId, toolCallId et signal ne sont tus que pour un outil du produit (#751)", () => {
+  const args = { ref: "main", snapshotId: 4, toolCallId: "a", signal: "b" };
+  for (const outil of ["computer_click", "host/read_file"])
+    expect(approvalDetails(args, "fr", outil)).toEqual([]);
+  for (const outil of ["forge/create_comment", undefined])
+    expect(
+      approvalDetails(args, "fr", outil).map(({ value }) => value),
+    ).toEqual(["main", "4", "a", "b"]);
+});

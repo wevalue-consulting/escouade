@@ -2473,7 +2473,9 @@ d'autres personnes**, qui demande à chaque fois par défaut. Si votre administr
 envois et n'a pas désactivé les règles personnelles, elle offre ses quatre choix, et un **Toujours
 ici** sur cette carte vaut pour tous les envois de cet outil, extraits de mémoire compris.
 
-Dans Escouade, cette carte montre le texte de l'envoi en entier, même au-delà de 2 000 caractères.
+Dans Escouade, cette carte montre les destinataires et le texte de l'envoi en entier, même au-delà
+de 2 000 caractères, dans la conversation comme dans **Vous attendent**, et même quand elle offre
+ses quatre choix (#751).
 Depuis Slack ou Teams, elle garde sa limite : un envoi qu'elle n'y montrerait pas en entier se
 décide dans Escouade. Un envoi dont la carte devrait masquer ce qui ressemble à un mot de passe, une
 clé ou un jeton (`password=…`, `token: …`, `Bearer …`, ou un champ dont le nom contient `pass`,

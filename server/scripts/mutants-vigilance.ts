@@ -232,6 +232,7 @@ const WHOLE_CARD_DB_SUITE =
   "server/tests/ordinateur-carte-entiere.integration.test.ts";
 const WHOLE_CARD_APP_SUITE = "app/tests/ordinateur-carte-conversation.test.tsx";
 const CLOSED_CARD_APP_SUITE = "app/tests/approval-closed-card-details.test.tsx";
+const REOPENED_SEND_SUITE = "server/tests/carte-envoi-rouvert.test.ts";
 const FOCUS_SUITE = "server/tests/touche-bouton-focus.test.ts";
 const FOCUSED_KEY_SUITE = "agent-computer/tests/focused-key.test.ts";
 const FOCUS_POLICY_SUITE = "server/tests/touche-focus-politique.test.ts";
@@ -2877,6 +2878,30 @@ const MUTANTS: MutantDeVigilance[] = [
     from: "              placesNotionPage(request.action.toolRef) ||\n              ownApprovalTool(request.action.toolRef)\n",
     to: "              placesNotionPage(request.action.toolRef)\n",
     suites: [WHOLE_CARD_APP_SUITE, CLOSED_CARD_APP_SUITE],
+  },
+  {
+    name: "sous une catégorie rouverte, la carte de la conversation d'un envoi reconnu ne montre plus ce qui partira (#751)",
+    group: "carte",
+    file: INLINE_CARD,
+    from: "              request.action.recognizedSend ||\n",
+    to: "",
+    suites: [CLOSED_CARD_APP_SUITE],
+  },
+  {
+    name: "la boîte des validations ne dit plus qu'une action est un envoi reconnu (#751)",
+    group: "carte",
+    file: SERVICE,
+    from: "        ? { recognizedSend: true as const }\n",
+    to: "        ? {}\n",
+    suites: [REOPENED_SEND_SUITE],
+  },
+  {
+    name: "le ref d'une application connectée est de nouveau caché sur sa carte (#751)",
+    group: "carte",
+    file: TOOL_NAME,
+    from: "      (own && INTERNAL_ARGS.has(key)) ||\n",
+    to: "      INTERNAL_ARGS.has(key) ||\n",
+    suites: [CLOSED_CARD_APP_SUITE],
   },
   {
     name: "le cadre de ce qui partira ne se fait plus défiler au clavier dans Safari",

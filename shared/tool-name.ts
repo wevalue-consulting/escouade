@@ -473,7 +473,13 @@ export function isMailDraft(toolRef: string) {
   );
 }
 
-/** Handles the model cites and the run carries, which name nothing a person could check. */
+/**
+ * Handles the model cites and the run carries, which name nothing a person could check.
+ *
+ * Escouade (#751) : seulement dans l'appel d'un outil du produit ({@link ownApprovalTool}), qui les
+ * pose. Le `ref` d'une application connectée est un vrai argument, une branche ou un document : elle
+ * l'envoie, donc la carte le montre.
+ */
 const INTERNAL_ARGS = new Set(["ref", "snapshotId", "toolCallId", "signal"]);
 
 /**
@@ -529,8 +535,8 @@ export function approvalDetails(
     );
     if (changes) return changes;
   }
-  const ownLabels =
-    language === "fr" && toolRef !== undefined && ownApprovalTool(toolRef);
+  const own = toolRef !== undefined && ownApprovalTool(toolRef);
+  const ownLabels = language === "fr" && own;
   const suite =
     language === "fr" && toolRef ? SUITE_WRITES_FR.get(toolRef) : undefined;
   const mail =
@@ -594,7 +600,7 @@ export function approvalDetails(
   const folder = toolRef?.startsWith("host/") === true;
   const lines = entries.flatMap(([key, value]) => {
     if (
-      INTERNAL_ARGS.has(key) ||
+      (own && INTERNAL_ARGS.has(key)) ||
       (folder && FOLDER_INTERNAL_ARGS.has(key)) ||
       value === undefined ||
       value === null

@@ -32,6 +32,13 @@ afterEach(() => {
 
 const PARENT = "5b0f7a52-3c1e-4d7a-9f60-2a7e1c9d4b18";
 
+/** Vingt destinataires et plus de 2 000 caractères : le plus qu'un envoi reconnu montre (#485, #232). */
+const DESTINATAIRES = Array.from(
+  { length: 20 },
+  (_, i) => `agent${i + 1}@atlas.test`,
+);
+const CORPS_LONG = `Bonjour, ${"x".repeat(2_500)} fin-du-corps-751`;
+
 /** A pending request as `GET /api/approvals` returns it. */
 const request = (
   id: string,
@@ -214,6 +221,28 @@ function serving(linksToDocs = false) {
               reason: "A rule asks before this kind of action.",
             },
           ),
+          // #751 : les envois rouverts par l'administrateur (« Les membres choisissent »), marqués par
+          // le serveur (`publicApproval`).
+          ...["envoi-rouvert", "envoi-ref"].map((id) => {
+            const row = request(
+              id,
+              id === "envoi-ref" ? "forge/post_comment" : "slack/send_email",
+              id === "envoi-ref"
+                ? { ref: "refs/heads/budget", text: "Relu." }
+                : {
+                    to: DESTINATAIRES,
+                    subject: "Réunion",
+                    body: CORPS_LONG,
+                  },
+              {
+                behaviour: "ask",
+                source: "safety",
+                kind: "sending",
+                reason: "This sends something to other people.",
+              },
+            );
+            return { ...row, action: { ...row.action, recognizedSend: true } };
+          }),
           request(
             "tableur",
             "grist/add_records",
@@ -294,6 +323,28 @@ test("a card with no standing answer shows what it would create; an ordinary app
   ).toContain("Always allow here");
   const fileDetails = within(file.getByLabelText(/^What it would send/));
   expect(fileDetails.getByText("notes.md")).toBeTruthy();
+});
+
+test("#751 : sous une catégorie rouverte, la carte d'un envoi montre ses destinataires et tout son contenu dans la conversation", async () => {
+  serving();
+  const view = draw(
+    <InlineApproval approvalId="envoi-rouvert" fallback={null} />,
+  );
+  const details = within(await view.findByLabelText(/^What it would send/));
+  // La carte offre toujours ses réponses permanentes.
+  expect(
+    view.getAllByRole("radio").map((radio) => radio.getAttribute("aria-label")),
+  ).toContain("Always allow here");
+  expect(details.getByText(DESTINATAIRES.join(", "))).toBeTruthy();
+  expect(details.getByText("Réunion")).toBeTruthy();
+  expect(details.getByText(CORPS_LONG)).toBeTruthy();
+});
+
+test("#751 : l'argument `ref` d'une application apparaît sur la carte", async () => {
+  serving();
+  const view = draw(<InlineApproval approvalId="envoi-ref" fallback={null} />);
+  const details = within(await view.findByLabelText(/^What it would send/));
+  expect(details.getByText("refs/heads/budget")).toBeTruthy();
 });
 
 test("la carte Notion ouverte dit le rangement et le contenu avant l'accord", async () => {
