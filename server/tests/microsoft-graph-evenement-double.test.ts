@@ -9,7 +9,6 @@ import {
   test,
 } from "bun:test";
 import { eventDetailsFr } from "@openbot/shared/microsoft-event";
-import { phraseAppelArrete } from "../src/plugins/arret-des-appels";
 import {
   callTool,
   EVENEMENT_DEJA_LA,
@@ -169,7 +168,9 @@ test("Stop pendant la lecture : l'appel est refusé, sans carte", async () => {
       return { ...zoe, signal: arret.signal };
     }),
   );
-  expect(rendu).toEqual({ refusal: phraseAppelArrete("Microsoft 365") });
+  expect(rendu).toEqual({
+    refusal: expect.stringContaining("L'appel a été arrêté avant d'aboutir"),
+  });
 });
 
 test("un agenda qui ne se lit pas ne bloque pas l'invitation : la carte vient", async () => {

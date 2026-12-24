@@ -84,7 +84,7 @@ import {
 } from "../documents/pdf-text";
 import { appsPage } from "../edition";
 import { entreeFinie, refusDatePassee } from "./agenda-date-passee";
-import { avecArret, delaiOuArret, phraseAppelArrete } from "./arret-des-appels";
+import { avecArret, delaiOuArret } from "./arret-des-appels";
 import { decalage, murDe } from "./caldav-ics";
 import { attendreAvantDeReessayer } from "./delai-annonce";
 import {
@@ -1456,16 +1456,14 @@ export async function readBeforeApproval(
         end: args.end,
       }))
     ) {
-      const trouve = await dejaDansLAgenda(
+      const refusal = await dejaDansLAgenda(
         connection,
         // L'objet tel qu'il s'écrira, sans les barres obliques que le modèle a recopiées.
         champsSansEchappement(args, ["subject"])?.subject ?? args.subject,
         span.start,
         span.end,
       );
-      if (trouve === "arret")
-        return { refusal: phraseAppelArrete("Microsoft 365") };
-      if (trouve) return { refusal: EVENEMENT_DEJA_LA };
+      if (refusal) return { refusal };
     }
   }
   const ecrits =
@@ -1506,7 +1504,7 @@ const objetCompare = (objet: unknown): string =>
 const MAX_COMPARED = 50;
 
 /**
- * Escouade (#2138) : l'agenda Outlook de la personne a-t-il déjà cet événement ? Même objet, même
+ * Escouade (#2138) : le refus si l'agenda Outlook de la personne a déjà cet événement. Même objet, même
  * début, même fin, pas annulé. Redemander une invitation après une coupure, ou depuis un autre sujet,
  * en créait une seconde, et les invités la recevaient deux fois. L'agenda CalDAV l'évite par une
  * référence stable (`uidStable`, `caldav.ts`), que Graph n'offre pas à relire.
@@ -1520,9 +1518,9 @@ async function dejaDansLAgenda(
   subject: unknown,
   start: Date,
   end: Date,
-): Promise<boolean | "arret"> {
+): Promise<string | null> {
   const objet = objetCompare(subject);
-  if (!objet) return false;
+  if (!objet) return null;
   let ouverte: Connection | undefined;
   let lus: Awaited<ReturnType<typeof eventsBetween>> | undefined;
   try {
@@ -1531,20 +1529,25 @@ async function dejaDansLAgenda(
   } catch {
     // Dit plus bas : arrêt, ou lecture impossible.
   }
-  if (ouverte?.signal?.aborted) return "arret";
-  if (!lus) return false;
-  return (
-    lus.ok &&
-    lus.events.some((event) => {
-      const [from, to] = interval(event);
-      return (
-        !event.isCancelled &&
-        from === start.getTime() &&
-        to === end.getTime() &&
-        objetCompare(event.subject) === objet
-      );
-    })
-  );
+  // Le tour arrêté : `avecArret` ne relance rien, et rend sa phrase.
+  if (ouverte?.signal?.aborted)
+    return (
+      await avecArret(ouverte.signal, "Microsoft 365", true, async () =>
+        failure(EVENEMENT_DEJA_LA),
+      )
+    ).text;
+  if (!lus?.ok) return null;
+  return lus.events.some((event) => {
+    const [from, to] = interval(event);
+    return (
+      !event.isCancelled &&
+      from === start.getTime() &&
+      to === end.getTime() &&
+      objetCompare(event.subject) === objet
+    );
+  })
+    ? EVENEMENT_DEJA_LA
+    : null;
 }
 
 /**

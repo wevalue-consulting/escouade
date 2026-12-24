@@ -1496,7 +1496,7 @@ service, le collègue IA retrouve l'entrée déjà inscrite et n'en crée pas d'
 événement de même objet, au même début et à la même fin, est déjà dans votre agenda, la carte n'arrive
 pas : le collègue IA vous le dit, et n'en propose un second que si vous le demandez. La carte montre
 alors **Second événement accepté : Oui** (#2138). Un objet ou une heure écrits autrement ne sont pas
-reconnus dans Outlook. Si votre agenda Outlook ne répond pas, ou si le collègue IA n'a pas le droit de le lire, la carte vient sans cette vérification.
+reconnus dans Outlook. Si votre agenda Outlook ne répond pas, ou si le collègue IA n'a pas le droit de le lire sans vous demander, la carte vient sans cette vérification.
 
 Dans la conversation, ouvrez l'étape **Inscrire un rappel dans votre agenda** ou
 **Créer une invitation** pour lire ce que l'agenda a répondu : « Rappel inscrit dans
