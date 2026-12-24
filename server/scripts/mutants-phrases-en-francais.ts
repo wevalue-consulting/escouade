@@ -117,6 +117,18 @@ const MUTANTS: Mutant[] = [
     "in the Docs bin${jour",
   ),
   mutant(
+    "garde : une phrase de Docs, écrite dans shared, change",
+    "shared/lasuite-docs.ts",
+    'injoignable: "Docs could not be reached"',
+    'injoignable: "Docs is out of reach"',
+  ),
+  mutant(
+    "le détail de l'application est réécrit après « Cause: »",
+    MODELES,
+    "compiler(modele, PANNE_DU_SERVICE)",
+    'compiler(modele, "[^\\\\n]*\\\\S")',
+  ),
+  mutant(
     "garde : le refus d'un compte change d'ordre",
     "server/src/plugins/plugin-store/context.ts",
     "`${title} isn't set up correctly. Ask an admin to set it up again.`",

@@ -130,6 +130,11 @@ test("une erreur de Docs, Fichiers ou Microsoft 365 se lit en français, le dét
       "Docs limite les demandes pour le moment (429). Attendez 30 s avant de redemander.",
     ],
     [
+      // « Cause: » et « Code: » viennent ici de l'application : son détail n'est pas réécrit.
+      "Docs refused this request (400): Title invalid. Cause: missing title. Code: 12.",
+      "Docs a refusé cette demande (400). Précision donnée : Title invalid. Cause: missing title. Code: 12.",
+    ],
+    [
       "Microsoft 365 refused this request (403, ErrorAccessDenied): Access is denied.",
       "Microsoft 365 a refusé cette demande (403, ErrorAccessDenied). Précision donnée : Access is denied.",
     ],
@@ -150,6 +155,11 @@ test("une erreur de Docs, Fichiers ou Microsoft 365 se lit en français, le dét
     "Cet outil n'a pas pu être appelé. Le service de connexion de l'application est indisponible pour le moment (503) : votre accès n'a pas été renouvelé. Redemandez dans quelques minutes, sans reconnecter votre compte. Prévenez un administrateur si cela se reproduit. Code : temporarily_unavailable.",
   );
   expect(panne).not.toMatch(ANGLAIS);
+  expect(
+    serverWords(
+      `The vendor's sign-in service could not be reached, so this access was not renewed. ${CONNEXION} Cause: refused. Cause: again.`,
+    ),
+  ).toEndWith("se reproduit. Précision donnée : refused. Cause: again.");
   expect(
     repliee(
       enErreur(
@@ -277,7 +287,11 @@ const APPLICATIONS: Readonly<Record<string, readonly string[]>> = {
     "Albert",
     "SearXNG",
   ],
-  "{app} did not finish its answer in time.": [...LA_SUITE, "Albert"],
+  "{app} did not finish its answer in time.": [
+    ...LA_SUITE,
+    "Albert",
+    "SearXNG",
+  ],
   "The connection to {app} was lost while reading its answer.": LA_SUITE,
   "{app} answered with a redirect ({statut}), which was not followed.":
     LA_SUITE,
@@ -301,6 +315,13 @@ const ASSEMBLEES: readonly string[] = [
   '`This document is in the Docs trash${jour ? ` (deleted on ${jour})` : ""}: Docs lets nobody read it there, not even its owner. Tell the person: they can restore it from the trash in Docs if they want it read. Do not look for another copy and do not recreate it.`',
   "`Drive could not be reached${reseauDit(error)}`",
   "`Microsoft 365 could not be reached${reseauDit(error)}`",
+  "`Google Drive could not be reached${reseauDit(error)}`",
+  'injoignable: "Docs could not be reached"',
+  "`${REPONSE_PERDUE.injoignable}${reseauDit(error)}`",
+  '"Albert could not be reached."',
+  '"SearXNG could not be reached."',
+  "`Google Drive refused this request (${statut}): ${detail}`",
+  "`Google Drive refused this request (${statut}).`",
   "`That tool could not be called${reseauDit(error)}`",
   '`The vendor\'s sign-in service is ${response.status === 429 ? "limiting requests" : "unavailable"} right now (${response.status}), so this access was not renewed. ${CONNECTION_UNCHANGED}${code ? ` Code: ${code}.` : ""}`',
   '${cause ? ` Cause: ${cause}` : ""}`',

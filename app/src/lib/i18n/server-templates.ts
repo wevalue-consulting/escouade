@@ -254,6 +254,10 @@ const ERREURS: readonly Modele[] = [
     },
   ],
   [
+    "SearXNG's answer could not be read.",
+    () => "La réponse de SearXNG est illisible.",
+  ],
+  [
     "Drive could not continue the list. {detail} Do not assume a file is absent.",
     ({ detail = "" }) =>
       `Fichiers n'a pas pu donner la suite de la liste. ${modeleDuServeur(detail) ?? detail}`,
@@ -359,10 +363,19 @@ const TACHES: readonly Modele[] = [
   ],
 ];
 
-/** Une phrase ajoutée à la fin d'une autre, pour dire la suite. */
-const SUITES: readonly Modele[] = [
+/**
+ * Ce que le serveur ajoute à la panne d'un service de connexion, et à elle seule : après une autre
+ * phrase, « Cause: » ou « Code: » vient de l'application, et se lit tel quel.
+ */
+const SUITES_DU_SERVICE: readonly Modele[] = [
   ["Cause: {detail}", ({ detail }) => precision(detail).trim()],
   ["Code: {code}.", ({ code }) => `Code : ${code}.`],
+];
+const PANNE_DU_SERVICE =
+  "The vendor's sign-in service [^\\n]*?Reconnecting would not help\\.";
+
+/** Une phrase ajoutée à la fin d'une autre, pour dire la suite. */
+const SUITES: readonly Modele[] = [
   [
     "The connection itself is unchanged: ask again in a few minutes, or ask an admin if it keeps happening. Reconnecting would not help.",
     () =>
@@ -404,7 +417,8 @@ const FORMES: Record<string, string> = {
 const echapper = (texte: string) =>
   texte.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-function compiler([anglais, francais]: Modele, fin: boolean) {
+/** `debut` : ce qui peut précéder la phrase. Sans lui, elle est seule. */
+function compiler([anglais, francais]: Modele, debut?: string) {
   const trous: string[] = [];
   const motif = anglais
     .split(/\{(\w+)\}/)
@@ -417,13 +431,16 @@ function compiler([anglais, francais]: Modele, fin: boolean) {
   return {
     trous,
     francais,
-    forme: new RegExp(fin ? `^([^\\n]*\\S) ${motif}$` : `^${motif}$`),
+    forme: new RegExp(debut ? `^(${debut}) ${motif}$` : `^${motif}$`),
   };
 }
 const PHRASES = [...REFUS_DE_COMPTE, ...ERREURS, ...TACHES].map((modele) =>
-  compiler(modele, false),
+  compiler(modele),
 );
-const FINS = SUITES.map((modele) => compiler(modele, true));
+const FINS = [
+  ...SUITES_DU_SERVICE.map((modele) => compiler(modele, PANNE_DU_SERVICE)),
+  ...SUITES.map((modele) => compiler(modele, "[^\\n]*\\S")),
+];
 
 const remplir = (trous: readonly string[], valeurs: readonly string[]) =>
   Object.fromEntries(trous.map((trou, i) => [trou, valeurs[i] ?? ""]));
@@ -447,8 +464,12 @@ export function modeleDuServeur(texte: string): string | undefined {
 
 /** Chaque phrase anglaise, pour l'essai qui la cherche dans le code du serveur. */
 export const PHRASES_ANGLAISES: readonly string[] = [
-  ...[...REFUS_DE_COMPTE, ...ERREURS, ...TACHES, ...SUITES].map(
-    ([anglais]) => anglais,
-  ),
+  ...[
+    ...REFUS_DE_COMPTE,
+    ...ERREURS,
+    ...TACHES,
+    ...SUITES_DU_SERVICE,
+    ...SUITES,
+  ].map(([anglais]) => anglais),
   ECHEC_DE_TACHE,
 ];
