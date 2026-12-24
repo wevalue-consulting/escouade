@@ -9,7 +9,7 @@ import {
   type RunAgentInput,
 } from "@ag-ui/client";
 import { withApprovalContext } from "@openbot/toolkit/continuation";
-import { PASSAGE_PROP } from "@openbot/toolkit/etape-reprise";
+import { ESSAI_PROP, PASSAGE_PROP } from "@openbot/toolkit/etape-reprise";
 import { createTurnRunner } from "@openbot/toolkit/run-turn";
 import { Hono, type MiddlewareHandler } from "hono";
 import { EMPTY, Observable } from "rxjs";
@@ -111,6 +111,9 @@ describe("la fonction commune aux deux portes", () => {
   });
 
   test("un passage de reprise venu du navigateur est retiré (#1848)", () => {
+    expect(sansChaine({ [ESSAI_PROP]: ["message"], fuseau: "Europe" })).toEqual(
+      { fuseau: "Europe" },
+    );
     expect(sansChaine({ [PASSAGE_PROP]: "message", fuseau: "Europe" })).toEqual(
       { fuseau: "Europe" },
     );

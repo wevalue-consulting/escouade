@@ -2956,6 +2956,7 @@ function remoteAgentWithStandingRole(
             ...etapeRepriseEnDernier(
               attributeBotAnswers(messages, botNames),
               answeredByResume,
+              input.forwardedProps,
             ),
           ],
           /*

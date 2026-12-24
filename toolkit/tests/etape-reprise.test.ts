@@ -5,10 +5,14 @@ import type { Message } from "@ag-ui/client";
 import {
   appelsDuPas,
   avecLePassage,
+  avecLesEssais,
+  ESSAI_PROP,
   ecritDepuis,
   etapeRepriseEnDernier,
   jusquAuPassage,
+  messagesDesEssais,
   PASSAGE_PROP,
+  repereDuFil,
 } from "../src/etape-reprise";
 import { turnMessages } from "../src/run-turn";
 
@@ -387,37 +391,82 @@ describe("un essai raté de la reprise", () => {
   const carte = new Set(["a"]);
   const pas = [personne("u1"), etape("m", "a", "b")];
   const reponses = [reponse("a"), reponse("b")];
-  const essai = [etape("e1", "c", "d"), reponse("d"), reponse("c")];
-  const second = [etape("e2", "e"), reponse("e")];
   const parole = [personne("u2"), dit("m2")];
-
-  test("ce qu'il a fait se lit après l'étape de la carte, qui ne bouge pas", () => {
-    for (const fait of [essai, [...essai, ...second]]) {
-      const fil = [...pas, ...reponses, ...fait];
-      expect(etapeRepriseEnDernier(fil, carte)).toEqual(fil);
-    }
-  });
-
-  test("la personne avait écrit avant de répondre : l'échange, l'étape de la carte, puis l'essai", () => {
-    expect(
-      ids(
-        etapeRepriseEnDernier(
-          [...pas, ...reponses, ...parole, ...essai],
-          carte,
-        ),
+  const c = [etape("e1", "c"), reponse("c")];
+  const d = [etape("e2", "d"), reponse("d")];
+  const phrase = dit("p");
+  const lire = (fil: Message[], essais: Message[]) =>
+    ids(
+      etapeRepriseEnDernier(
+        fil,
+        carte,
+        avecLesEssais({ autre: 1 }, ids(essais)),
       ),
-    ).toEqual(
-      ids([personne("u1"), ...parole, ...pas.slice(1), ...reponses, ...essai]),
+    );
+
+  test.each([
+    ["une action", c, c],
+    ["une phrase, puis une action", [phrase, ...c], [phrase, ...c]],
+    // Une parole en dernier serait refusée par des fournisseurs : elle passe avant l'action.
+    ["une action, puis une phrase", [...c, phrase], [phrase, ...c]],
+    [
+      "une phrase entre deux actions",
+      [...c, phrase, ...d],
+      [...c, phrase, ...d],
+    ],
+    [
+      "deux essais de suite",
+      [...c, phrase, ...d, dit("q")],
+      [...c, phrase, dit("q"), ...d],
+    ],
+  ])("%s : lu après l'étape de la carte", (_nom, essai, lu) => {
+    expect(lire([...pas, ...reponses, ...essai], essai)).toEqual(
+      ids([...pas, ...reponses, ...lu]),
+    );
+    // La personne avait écrit avant de répondre : l'échange, l'étape de la carte, puis l'essai.
+    expect(lire([...pas, ...reponses, ...parole, ...essai], essai)).toEqual(
+      ids([personne("u1"), ...parole, ...pas.slice(1), ...reponses, ...lu]),
+    );
+    // Ou entre deux essais.
+    expect(lire([...pas, ...reponses, ...essai, ...parole], essai)).toEqual(
+      ids([personne("u1"), ...parole, ...pas.slice(1), ...reponses, ...lu]),
     );
   });
 
-  test("un tour fini, ou qui attend une autre carte, n'est pas un essai raté : l'étape passe après", () => {
-    for (const autre of [
-      [personne("u2"), ...essai, dit("m2")],
-      [personne("u2"), etape("e1", "c", "d"), reponse("c")],
-    ])
-      expect(
-        ids(etapeRepriseEnDernier([...pas, ...reponses, ...autre], carte)),
-      ).toEqual(ids([personne("u1"), ...autre, ...pas.slice(1), ...reponses]));
+  test("un essai coupé avant sa première action : sa phrase ne finit pas la lecture", () => {
+    expect(lire([...pas, ...reponses, phrase], [phrase])).toEqual([
+      "u1",
+      "p",
+      "m",
+      "r-a",
+      "r-b",
+    ]);
+  });
+
+  test("sans essai raté, l'étape de la carte passe après la suite, même un tour raté de la personne", () => {
+    expect(lire([...pas, ...reponses, personne("u2"), ...c], [])).toEqual(
+      ids([personne("u1"), personne("u2"), ...c, ...pas.slice(1), ...reponses]),
+    );
+  });
+
+  test("dans le fil : après le repère, jusqu'à la parole suivante, sans les réponses rangées là", () => {
+    const avant = [...pas, reponse("b")];
+    const repere = repereDuFil(avant);
+    expect(repere).toBe("m");
+    const fil = [...pas, reponse("b"), reponse("a"), ...c, phrase];
+    expect(messagesDesEssais(fil, repere)).toEqual(ids([...c, phrase]));
+    expect(messagesDesEssais([...fil, ...parole], repere)).toEqual(
+      ids([...c, phrase]),
+    );
+    expect(messagesDesEssais(avant, repere)).toEqual([]);
+    expect(messagesDesEssais(fil, "disparu")).toEqual([]);
+    expect(messagesDesEssais(fil, undefined)).toEqual([]);
+  });
+
+  test("les essais d'une autre reprise ne restent pas dans l'instantané suivant", () => {
+    const props = avecLesEssais({ autre: 1 }, ["e1"]);
+    expect(props).toEqual({ autre: 1, [ESSAI_PROP]: ["e1"] });
+    expect(avecLesEssais(props, [])).toEqual({ autre: 1 });
+    expect(avecLesEssais(undefined, [])).toBeUndefined();
   });
 });

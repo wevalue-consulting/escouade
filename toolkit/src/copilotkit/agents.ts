@@ -55,6 +55,7 @@ import {
   rendLaRemiseInterrompue,
   rendreLaRemise,
 } from "./remise";
+import { signaleLaReponseCoupee } from "./reponse-coupee";
 import {
   associerCompteur,
   type CompteurJetons,
@@ -63,7 +64,6 @@ import {
   nouveauCompteur,
   remettreAZero,
 } from "./run-usage";
-import { signaleLaReponseCoupee } from "./reponse-coupee";
 import { type LimiteSilence, SilenceModele } from "./silence-modele";
 import { oneMessagePerStep } from "./step-messages";
 
@@ -433,6 +433,7 @@ export class BuiltInAgentWithSaneHistory extends BuiltInAgent {
             messages: etapeRepriseEnDernier(
               checklist.toModel(attribute ? attribute(messages) : messages),
               answeredByResume,
+              input.forwardedProps,
             ),
           }),
           this.remise,

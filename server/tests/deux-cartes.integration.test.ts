@@ -1644,6 +1644,61 @@ describe("une carte répondue après un autre message", () => {
   }, 30_000);
 });
 
+/*
+ * Escouade (#2185) : LE MODÈLE ÉCHOUE APRÈS QUE LA REPRISE A AGI. Le serveur réessaie. Le fil garde ce que
+ * l'essai raté a fait, mais l'étape de la carte était relue après : le modèle le refaisait.
+ */
+describe("l'essai suivant d'une reprise", () => {
+  const PANNE_DU_MODELE = "le modèle ne répond plus";
+  test.each([
+    { phrase: undefined, echange: false },
+    { phrase: "Je range le brouillon.", echange: false },
+    { phrase: undefined, echange: true },
+    { phrase: "Je range le brouillon.", echange: true },
+  ])(
+    "relit après la carte ce que l'essai raté a fait, et ne le refait pas (phrase : $phrase, échange avant : $echange)",
+    async ({ phrase, echange }) => {
+      const s = await seed();
+      const debut = await brouillons();
+      // Le client du modèle réessaie deux fois de lui-même : à la troisième panne, l'essai échoue.
+      let pannes = 3;
+      /** Ce que le modèle lit en dernier décide : la carte, il range un brouillon ; sinon, il finit. */
+      script = async (request) => {
+        const texte = JSON.stringify(request.messages);
+        if (!texte.includes(`bob@${DOMAINE}`))
+          return { toolCalls: [courriel("bob")] };
+        const dernier = request.messages.at(-1);
+        expect(dernier?.role).not.toBe("assistant");
+        if (dernier?.role === "user") return { content: "D'accord." };
+        if (String(dernier?.content).includes("accepted 1 address"))
+          return {
+            ...(phrase ? { content: phrase } : {}),
+            toolCalls: [{ ...courriel("carole"), name: BROUILLON }],
+          };
+        if (pannes-- > 0) throw new Error(PANNE_DU_MODELE);
+        return { content: "Tout est fait." };
+      };
+      await demander(s, "Écris à Bob, puis range un brouillon.");
+      if (echange) await ecrire(s, "Merci.");
+      await repondre(s.owner.id, "bob", "allow_once");
+      for (let essai = 0; essai < 3; essai += 1) {
+        await database
+          .update(workItems)
+          .set({ runAt: new Date(0) })
+          .where(
+            sql`${workItems.payload}->>'ownerUserId' = ${s.owner.id} and ${workItems.finishedAt} is null`,
+          );
+        await reprendre();
+      }
+      expect(pannes).toBeLessThan(1);
+      expect(reponses.at(-1)).toEndWith("Tout est fait.");
+      expect(envoyes()).toEqual(a("bob"));
+      expect(await brouillons()).toBe(debut + 1);
+    },
+    60_000,
+  );
+});
+
 describe("un tour qui repart d'un instantané", () => {
   test("deux cartes de deux messages : un courriel parti n'est pas dit « rien n'a été fait »", async () => {
     const s = await seed();

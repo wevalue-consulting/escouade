@@ -68,13 +68,20 @@ import type { TexteLu } from "@openbot/shared/textes-lus";
 import { AppelsEnCoursMiddleware } from "./appels-en-cours";
 import type { ApprovalContinuation } from "./continuation";
 import {
+  appelsDuPas,
+  avecLePassage,
+  avecLesEssais,
+  ecritDepuis,
+  messagesDesEssais,
+  repereDuFil,
+} from "./etape-reprise";
+import {
   type HeadlessTool,
   HeadlessToolSuspension,
   HeadlessToolsMiddleware,
   type HeadlessWaiting,
   OPENBOT_WAITING_METADATA,
 } from "./headless-tools";
-import { appelsDuPas, avecLePassage, ecritDepuis } from "./etape-reprise";
 import {
   maybeRunAnswerFor,
   maybeRunAnswerId,
@@ -110,6 +117,12 @@ export type TurnRunner = (input: {
     snapshot: ApprovalContinuation;
     result: { content: string; error?: string };
     messageId: string;
+    /**
+     * Escouade (#2185) : pour une reprise que l'appelant réessaie. `repere` : où en était le fil au
+     * premier essai, tel que `noter` l'a reçu. Sans lui, l'essai suivant ne distingue pas ce que
+     * l'essai raté a fait de ce qui s'est dit avant la réponse à la carte.
+     */
+    essais?: { repere?: string; noter(repere: string): Promise<void> };
   };
   userMessage?: Message;
   /** Durable inbound delivery id; reused by lock, runner and emitted events. */
@@ -1377,13 +1390,21 @@ export function createTurnRunner(options: {
           agent.setMessages(messages);
           before = new Set(messages.map(({ id }) => id));
         }
+        const fil = relus.map(toAgentMessage);
+        const { essais } = continuation;
+        const repere = essais?.repere ?? repereDuFil(fil);
+        // Avant que rien ne parte : un essai qui agit sans repère serait refait.
+        if (essais && !essais.repere && repere) await essais.noter(repere);
         input = {
           ...input,
           messages,
-          forwardedProps: avecLePassage(
-            input.forwardedProps,
-            continuation.snapshot.messages,
-            messages,
+          forwardedProps: avecLesEssais(
+            avecLePassage(
+              input.forwardedProps,
+              continuation.snapshot.messages,
+              messages,
+            ),
+            essais ? messagesDesEssais(fil, repere) : [],
           ),
         };
       }

@@ -37,11 +37,14 @@ const placeDeLEtape = (
 function bornesDuPas(
   messages: readonly Message[],
   place: number,
+  essais: ReadonlySet<string> = new Set(),
 ): [debut: number, fin: number] {
+  const duPas = (message: Message | undefined) =>
+    message?.role === "assistant" && !essais.has(message.id);
   let debut = place;
   let fin = place;
-  while (messages[debut - 1]?.role === "assistant") debut -= 1;
-  while (messages[fin + 1]?.role === "assistant") fin += 1;
+  while (duPas(messages[debut - 1])) debut -= 1;
+  while (duPas(messages[fin + 1])) fin += 1;
   return [debut, fin];
 }
 
@@ -95,6 +98,60 @@ export function ecritDepuis(
  */
 export const PASSAGE_PROP = "escouadePassage";
 
+/**
+ * Escouade (#2185) : la clé des `forwardedProps` où une reprise nomme les messages que ses essais ratés
+ * ont laissés dans le fil. Seul le serveur l'écrit, comme {@link PASSAGE_PROP}, et chaque reprise la
+ * refait : l'instantané d'une carte ouverte par une reprise garde celle de cette reprise-là.
+ */
+export const ESSAI_PROP = "escouadeEssai";
+
+/** Le repère du premier essai d'une reprise : le dernier message du fil, hors réponses d'outils. */
+export const repereDuFil = (fil: readonly Message[]) =>
+  fil.findLast(({ role }) => role !== "tool")?.id;
+
+/**
+ * Les messages que les essais ratés ont écrits : après le repère, jusqu'à la parole suivante de la
+ * personne. Une réponse d'outil n'en est que si l'appel en est : l'enregistrement peut ranger là celle
+ * d'une carte.
+ */
+export function messagesDesEssais(
+  fil: readonly Message[],
+  repere: string | undefined,
+): string[] {
+  const place = repere ? fil.findIndex(({ id }) => id === repere) : -1;
+  if (place === -1) return [];
+  const suite = fil.slice(place + 1);
+  const parole = suite.findIndex(({ role }) => role === "user");
+  const essais = parole === -1 ? suite : suite.slice(0, parole);
+  const appels = new Set(essais.flatMap(appelsDe).map(({ id }) => id));
+  return essais
+    .filter(
+      (message) => message.role !== "tool" || appels.has(message.toolCallId),
+    )
+    .map(({ id }) => id);
+}
+
+/** Les `forwardedProps` d'une reprise, avec les messages de ses essais ratés, ou sans la clé. */
+export function avecLesEssais(
+  props: unknown,
+  essais: readonly string[],
+): unknown {
+  const connues =
+    props && typeof props === "object" ? (props as object) : undefined;
+  if (essais.length) return { ...connues, [ESSAI_PROP]: essais };
+  if (!connues || !(ESSAI_PROP in connues)) return props;
+  const { [ESSAI_PROP]: _essais, ...reste } = connues;
+  return reste;
+}
+
+function essaisDe(props: unknown): ReadonlySet<string> {
+  const essais =
+    props && typeof props === "object"
+      ? (props as Record<string, unknown>)[ESSAI_PROP]
+      : undefined;
+  return new Set(Array.isArray(essais) ? essais : []);
+}
+
 const dernierDeLaPersonne = (messages: readonly Message[]) =>
   messages.findLast(({ role }) => role === "user")?.id;
 
@@ -135,10 +192,13 @@ export function jusquAuPassage(messages: Message[], props: unknown): Message[] {
  * une phrase se garde « message, message, réponses » ; l'API Chat Completions refuse qu'un autre message
  * vienne entre un appel et ses réponses. La même liste quand rien n'est à déplacer.
  *
- * Une phrase écrite après la dernière action passe avant elle, si la liste finissait sur une réponse :
- * elle finirait sinon sur une parole du collègue IA, que des fournisseurs refusent.
+ * Une phrase écrite après la dernière action passe avant elle, si la liste finissait sur une réponse, ou
+ * sur un essai raté : elle finirait sinon sur une parole du collègue IA, que des fournisseurs refusent.
  */
-function reponsesRapprochees(messages: Message[]): Message[] {
+function reponsesRapprochees(
+  messages: Message[],
+  finitSurUneReponse: boolean,
+): Message[] {
   // Le dernier message qui a fait l'appel : un fournisseur peut réemployer un identifiant.
   const auteur = new Map<string, number>();
   const derriere = new Map<number, Message[]>();
@@ -154,7 +214,7 @@ function reponsesRapprochees(messages: Message[]): Message[] {
     message,
     ...(derriere.get(index) ?? []),
   ]);
-  if (messages.at(-1)?.role === "tool") {
+  if (finitSurUneReponse) {
     const fin = rangees.findLastIndex(
       (message) => message.role !== "assistant" || appelsDe(message).length > 0,
     );
@@ -175,52 +235,36 @@ function reponsesRapprochees(messages: Message[]): Message[] {
  * dirait au modèle ce qui vient d'arriver. Sans réponse encore dans la liste, l'étape ne bouge pas :
  * l'agent l'ajoutera lui-même (`input.resume`).
  *
- * Avant ce que la reprise a déjà fait, pourtant ({@link debutDeLEssaiRate}, #2185) : relu avant l'étape
+ * Ce que ses essais ratés ont fait vient encore après ({@link ESSAI_PROP}, #2185) : relu avant l'étape
  * de la carte, ce travail semblait venir d'avant elle, et le modèle le refaisait. Chaque réponse déjà dans la liste suit son message
  * ({@link reponsesRapprochees}).
  */
 export function etapeRepriseEnDernier(
   messages: Message[],
   appels: ReadonlySet<string>,
+  props?: unknown,
 ): Message[] {
-  return reponsesRapprochees(etapeALaFin(messages, appels));
-}
-
-/**
- * Où commence, dans la suite de l'étape, ce qu'un essai raté de la reprise a fait. Le modèle a échoué
- * après ses outils : la liste finit sur des appels qui ont tous leur réponse, sans parole ensuite. Un
- * tour fini finit par une parole, et un tour qui attend une carte, par un appel sans réponse. Rend la
- * longueur de la suite quand il n'y en a pas.
- */
-function debutDeLEssaiRate(suite: readonly Message[]): number {
-  const debut =
-    suite.findLastIndex(
-      (message) =>
-        message.role === "user" ||
-        (message.role === "assistant" && appelsDe(message).length === 0),
-    ) + 1;
-  const essai = suite.slice(debut);
-  const repondus = new Set(
-    essai.flatMap((message) =>
-      message.role === "tool" ? [message.toolCallId] : [],
-    ),
+  const essais = essaisDe(props);
+  const rangees = etapeALaFin(messages, appels, essais);
+  const dernier = rangees.at(-1);
+  return reponsesRapprochees(
+    rangees,
+    dernier?.role === "tool" ||
+      (dernier !== undefined && essais.has(dernier.id)),
   );
-  const appels = essai.flatMap(appelsDe);
-  return appels.length > 0 && appels.every(({ id }) => repondus.has(id))
-    ? debut
-    : suite.length;
 }
 
 function etapeALaFin(
   messages: Message[],
   appels: ReadonlySet<string>,
+  essais: ReadonlySet<string>,
 ): Message[] {
   const place = placeDeLEtape(messages, appels);
-  const [debut, fin] = bornesDuPas(messages, place);
+  const [debut, fin] = bornesDuPas(messages, place, essais);
   const suite = messages.slice(fin + 1);
   if (
     place === -1 ||
-    !suite.some(avance) ||
+    !suite.some((message) => avance(message) && !essais.has(message.id)) ||
     !suite.some((m) => m.role === "tool" && appels.has(m.toolCallId))
   )
     return messages;
@@ -233,14 +277,12 @@ function etapeALaFin(
   const deLEtape = (message: Message, index: number) =>
     (index >= debut && index <= fin) ||
     (index > fin && message.role === "tool" && siens.has(message.toolCallId));
-  const essai = fin + 1 + debutDeLEssaiRate(suite);
-  const autres = (voulu: (index: number) => boolean) =>
-    messages.filter(
-      (message, index) => voulu(index) && !deLEtape(message, index),
-    );
+  const deLEssai = ({ id }: Message) => essais.has(id);
   return [
-    ...autres((index) => index < essai),
+    ...messages.filter(
+      (message, index) => !deLEtape(message, index) && !deLEssai(message),
+    ),
     ...messages.filter(deLEtape),
-    ...autres((index) => index >= essai),
+    ...messages.filter(deLEssai),
   ];
 }

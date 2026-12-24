@@ -20,8 +20,8 @@ import {
 } from "../audit";
 import type { GroupConversations } from "../channels/group";
 import type { ChannelStore } from "../channels/routes";
-import { reasonWithoutStatement } from "../db/query-failure";
 import type { Database } from "../db/client";
+import { reasonWithoutStatement } from "../db/query-failure";
 import {
   approvalRequests,
   channelThreads,
@@ -253,6 +253,13 @@ const resumePayloadSchema = z.object({
 const RUN_D_OBJECTIF = "objectifRunId";
 
 /**
+ * Escouade (#2185) : où en était le fil au premier essai d'une reprise, écrit dans sa ligne de file avant
+ * que le tour parte. Ce qui suit dans le fil est l'œuvre des essais ratés : l'essai suivant le lit après
+ * l'étape de la carte, et ne le refait pas.
+ */
+const REPERE_DU_FIL = "repereDuFil";
+
+/**
  * Escouade (#603) : combien de fois la reprise a déjà attendu une conversation occupée, écrit dans sa
  * ligne de file à chaque attente (`release` ajoute ses champs à ceux de la ligne).
  */
@@ -432,12 +439,19 @@ export function createApprovalResumeTick(deps: {
    * tant qu'elle est à ce processus. Perdue, la ligne est à un autre, qui remet lui-même le run en
    * file : celui-ci s'arrête là, sans rien remettre, plutôt que de laisser l'autre sans marque.
    */
-  const marquerLObjectif = async (item: WorkItem, runId: string) => {
+  const marquerLObjectif = (item: WorkItem, runId: string) =>
+    noterDansLaFile(item, { [RUN_D_OBJECTIF]: runId });
+
+  /** Ajoute ces champs à la ligne de file d'une reprise que cette boucle tient. */
+  const noterDansLaFile = async (
+    item: WorkItem,
+    champs: Record<string, string>,
+  ) => {
     const [marquee] = await database
       .update(workItems)
       .set({
         // Envoyé en texte et lu ici, comme `release` : un paramètre jsonb serait encodé deux fois.
-        payload: sql`${workItems.payload} || ${JSON.stringify({ [RUN_D_OBJECTIF]: runId })}::text::jsonb`,
+        payload: sql`${workItems.payload} || ${JSON.stringify(champs)}::text::jsonb`,
         updatedAt: sql`now()`,
       })
       .where(
@@ -1192,7 +1206,24 @@ export function createApprovalResumeTick(deps: {
                     threadId: snapshot.threadId,
                     instruction: "",
                     initiator: snapshot.initiator ?? PERSON_INITIATOR,
-                    continuation: { snapshot, result, messageId },
+                    continuation: {
+                      snapshot,
+                      result,
+                      messageId,
+                      essais: {
+                        repere:
+                          typeof item.payload[REPERE_DU_FIL] === "string"
+                            ? item.payload[REPERE_DU_FIL]
+                            : undefined,
+                        // `item` aussi : l'abandon reprend le tour dans le même passage.
+                        noter: async (repere) => {
+                          await noterDansLaFile(item, {
+                            [REPERE_DU_FIL]: repere,
+                          });
+                          item.payload[REPERE_DU_FIL] = repere;
+                        },
+                      },
+                    },
                     // Escouade (#83) : la reprise reprend la chaîne gardée avec la demande.
                     ...(request.action.chaine
                       ? { chain: request.action.chaine }
