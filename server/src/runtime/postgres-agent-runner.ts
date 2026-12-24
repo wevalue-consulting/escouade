@@ -14,6 +14,7 @@ import { signalRunnerStop } from "@openbot/toolkit/run-stop";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { map, of } from "rxjs";
 import type { Database } from "../db/client";
+import { reasonWithoutStatement } from "../db/query-failure";
 import { localThreadRuns, localThreads } from "../db/schema/threads";
 import { conserverPreuvesGrist, historiqueGrist } from "./historique-grist";
 import {
@@ -904,24 +905,32 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
     const { threadId } = request;
     const thread = ɵGLOBAL_STORE.peek(threadId);
     if (!thread) return;
-    this.#chain(threadId, async () => {
+    void this.#chain(threadId, async () => {
       if (this.#purged.has(threadId)) return;
-      const garde = await this.#database.transaction((tx) =>
-        garderLaDemande(tx, {
-          threadId,
-          runId: request.input.runId,
-          ownerId: thread.ownerId,
-          agentId: request.agent.agentId ?? "default",
-          messages: request.input.messages ?? [],
-        }),
-      );
+      const garde = await this.#database
+        .transaction((tx) =>
+          garderLaDemande(tx, {
+            threadId,
+            runId: request.input.runId,
+            ownerId: thread.ownerId,
+            agentId: request.agent.agentId ?? "default",
+            messages: request.input.messages ?? [],
+          }),
+        )
+        // Le tour continue, et sa fin écrit tout : c'est elle qui signale une base en panne.
+        .catch((error) => {
+          console.warn(
+            `Conversation ${threadId} : la demande n'a pas pu être enregistrée au début du tour ; elle le sera à sa fin.`,
+            reasonWithoutStatement(error),
+          );
+          return undefined;
+        });
       // La base a maintenant ce message : à la fin, le tour ne doit pas passer pour un « Régénérer »,
       // qui ne renvoie que des messages connus.
       if (garde?.ajoutes) sent.mayCut = false;
       // Née de ce tour, la conversation en base est bien celle de la mémoire.
       if (garde?.nouvelle) this.#fromBase.add(thread);
-      // `#chain` a signalé l'échec : le tour continue, et sa fin s'écrit comme avant.
-    }).catch(() => undefined);
+    });
   }
 
   /**
