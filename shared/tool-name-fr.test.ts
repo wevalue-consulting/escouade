@@ -393,18 +393,43 @@ describe("l'événement Microsoft 365 (#1087)", () => {
 
   test("le jour, les secondes et le décalage sont ceux reçus, même à la limite du jour UTC", () => {
     for (const [value, expected] of [
-      ["2026-12-14T09:25:00+01:00", "14 décembre 2026 à 09:25 (UTC+01:00)"],
+      [
+        "2026-12-14T09:25:00+01:00",
+        "lundi 14 décembre 2026 à 09:25 (UTC+01:00)",
+      ],
       [
         "2028-02-29T00:05:01.230+0545",
-        "29 février 2028 à 00:05:01.230 (UTC+05:45)",
+        "mardi 29 février 2028 à 00:05:01.230 (UTC+05:45)",
       ],
-      ["2026-12-31T23:59-03:30", "31 décembre 2026 à 23:59 (UTC-03:30)"],
-      ["2027-01-01T00:01:10Z", "1 janvier 2027 à 00:01:10 (UTC)"],
+      ["2026-12-31T23:59-03:30", "jeudi 31 décembre 2026 à 23:59 (UTC-03:30)"],
+      ["2027-01-01T00:01:10Z", "vendredi 1 janvier 2027 à 00:01:10 (UTC)"],
     ]) {
       const args = Object.freeze({ start: value, end: value });
       expect(approvalDetails(args, "fr", tool).slice(-2)).toEqual([
         { label: "Début", value: expected },
         { label: "Fin", value: expected },
+      ]);
+    }
+  });
+
+  test("#2137. un dimanche se voit sur les deux cartes, le jour du passage à l'heure d'été compris", () => {
+    for (const outil of [tool, "agenda/create_reminder"]) {
+      const jours = (start: string, end: string) =>
+        approvalDetails({ start, end }, "fr", outil).flatMap(
+          ({ label, value }) =>
+            label === "Début" || label === "Fin" ? [value] : [],
+        );
+      expect(
+        jours("2027-03-28T10:00:00+02:00", "2027-03-28T10:30:00+02:00"),
+      ).toEqual([
+        "dimanche 28 mars 2027 à 10:00 (UTC+02:00)",
+        "dimanche 28 mars 2027 à 10:30 (UTC+02:00)",
+      ]);
+      expect(
+        jours("2027-03-28T00:00:00+01:00", "2027-03-29T00:00:00+02:00"),
+      ).toEqual([
+        "dimanche 28 mars 2027 à 00:00 (UTC+01:00)",
+        "lundi 29 mars 2027 à 00:00 (UTC+02:00)",
       ]);
     }
   });

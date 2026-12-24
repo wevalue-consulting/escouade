@@ -2831,8 +2831,12 @@ test("#1052, la comparaison Outlook conserve les horaires, le fuseau et tous les
   });
   expect(event.tabIndex).toBe(0);
   expect(event.textContent).toBe(details.textContent);
-  expect(event.textContent).toContain("16 décembre 2026 à 11:30 (UTC+01:00)");
-  expect(event.textContent).toContain("16 décembre 2026 à 11:45 (UTC+01:00)");
+  expect(event.textContent).toContain(
+    "mercredi 16 décembre 2026 à 11:30 (UTC+01:00)",
+  );
+  expect(event.textContent).toContain(
+    "mercredi 16 décembre 2026 à 11:45 (UTC+01:00)",
+  );
   expect(reader.getByText("Invités").nextElementSibling?.textContent).toBe(
     rappel.attendees.join("\n"),
   );
@@ -3703,8 +3707,10 @@ for (const [outil, region] of [
       within(details).getByText(label).nextElementSibling?.textContent;
     expect(valeur("Agenda")).toBe("travail");
     expect(valeur("Objet")).toBe(echeance.title);
-    expect(valeur("Début")).toBe("16 décembre 2026 à 11:30 (UTC+01:00)");
-    expect(valeur("Fin")).toBe("16 décembre 2026 à 11:35 (UTC+01:00)");
+    expect(valeur("Début")).toBe(
+      "mercredi 16 décembre 2026 à 11:30 (UTC+01:00)",
+    );
+    expect(valeur("Fin")).toBe("mercredi 16 décembre 2026 à 11:35 (UTC+01:00)");
     expect(valeur("Lieu")).toBe("Salle Rivage");
     expect(valeur("Invités")).toBe(
       outil === "rappel" ? "Aucun" : invitee.join("\n"),
@@ -3974,7 +3980,9 @@ test("#1331, la comparaison CalDAV vaut aussi pour une transcription lue dans Do
     name: "Rappel personnel à inscrire dans l'agenda",
   });
   expect(details.textContent).toContain("travail");
-  expect(details.textContent).toContain("16 décembre 2026 à 11:30 (UTC+01:00)");
+  expect(details.textContent).toContain(
+    "mercredi 16 décembre 2026 à 11:30 (UTC+01:00)",
+  );
   expect(decisions).toEqual([]);
 });
 

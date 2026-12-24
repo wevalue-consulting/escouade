@@ -1464,6 +1464,10 @@ l'objet, les horaires, le décalage horaire et les invités avec les engagements
 Si la comparaison n'apparaît pas, ouvrez la source de la réunion. Relire la
 transcription ne crée aucun événement.
 
+La carte écrit le jour de la semaine, « jeudi 14 janvier 2027 à 09:00 » : comparez-le à ce que la
+réunion a dit, « jeudi prochain » par exemple, et vérifiez qu'il ne tombe pas un dimanche. Elle ne
+signale pas les jours fériés (#2137).
+
 Pour Outlook, le début et la fin de la carte sont écrits dans votre fuseau horaire,
 celui de votre navigateur, avec son décalage à cette date (`UTC+01:00` en hiver,
 `UTC+02:00` en été pour la métropole) : c'est l'heure qu'Outlook vous montrera. Une
@@ -4149,7 +4153,7 @@ demander votre accord, y compris dans une tâche programmée. Voir le
   et la liste des invités avant de confirmer ou de refuser.
 
   Vérifiez le jour et le décalage par rapport à UTC au début et à la fin, surtout si la réunion
-  passe minuit. Par exemple, **14 décembre 2026 à 09:25 (UTC+01:00)** reste affiché à cette heure
+  passe minuit. Par exemple, **lundi 14 décembre 2026 à 09:25 (UTC+01:00)** reste affiché à cette heure
   même si vous voyagez. Si une date reste en format brut ou sans fuseau, refusez la proposition et
   demandez au collègue de préciser le créneau. Relisez aussi le lieu, le choix du lien Teams et la
   description, quand ils sont indiqués.
