@@ -643,9 +643,9 @@ export function createHandoffRunner(options: {
           } catch (error) {
             /*
              * Escouade (#2078) : le tour a eu lieu, c'est la suite qui a échoué (la base, le plus
-             * souvent). Rendu à la file, le relais referait l'action. Sa réponse part, et la ligne
-             * garde sa marque : son bail passé, elle est lue coupée et close, sans second avis, la
-             * réponse portant la même clé.
+             * souvent). Rendu à la file, le relais referait l'action. Sa réponse part, puis la ligne est
+             * close, si la base l'accepte cette fois. Sinon elle garde sa marque : son bail passé, elle
+             * est lue coupée et close, sans second avis quand la réponse est partie, sous la même clé.
              */
             if (rendu && !work.answerIn) {
               ours.delete(item.key);
@@ -656,6 +656,9 @@ export function createHandoffRunner(options: {
                     reasonWithoutStatement(failure),
                   ),
                 );
+              await queue
+                .finish({ kind: HANDOFF_KIND, key: item.key, owner })
+                .catch(() => false);
               report.skipped.push({
                 key: item.key,
                 reason: "it ran, but could not be recorded as delivered",

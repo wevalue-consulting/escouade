@@ -107,6 +107,9 @@ const NE_FONT_QUE_LIRE: ReadonlySet<string> = new Set([
 function aPuEcrire(outil: string): boolean {
   if (!outil.startsWith(APP_TOOL_PREFIX)) return !NE_FONT_QUE_LIRE.has(outil);
   const [, server = "", ...reste] = outil.split("__");
+  // La recherche dans les collections d'Albert, un outil par collection, absente des listes revues.
+  if (server === "albert" && reste.join("__").startsWith("search_collection_"))
+    return false;
   return !reviewedRead(catalogueEntry(server), reste.join("__"), {
     destructive: false,
   });
@@ -417,8 +420,7 @@ export function createHandoffDelivery(options: {
        */
       const said: string[] = [];
       let saying = "";
-      // Escouade (#2078) : un outil qui a pu écrire a été demandé en entier.
-      const demandes = new Map<unknown, string>();
+      // Escouade (#2078) : un outil qui a pu écrire a été demandé.
       let aAgi = false;
       const runAgent =
         typeof agent.runAgent === "function"
@@ -437,22 +439,18 @@ export function createHandoffDelivery(options: {
                 event?: {
                   type?: unknown;
                   delta?: unknown;
-                  toolCallId?: unknown;
                   toolCallName?: unknown;
                 };
               }) => {
                 seen.count += 1;
                 const type = String(emitted?.event?.type ?? "");
                 seen.last = type;
-                const appel = emitted?.event?.toolCallId;
+                // Dès le début de l'appel : un agent externe peut lancer l'outil avant d'en envoyer la
+                // fin, ou envoyer l'appel par morceaux, sans fin tant que l'outil court.
                 if (type === "TOOL_CALL_START")
-                  demandes.set(
-                    appel,
+                  aAgi ||= aPuEcrire(
                     String(emitted?.event?.toolCallName ?? ""),
                   );
-                // Dès la fin de la demande : au délai, l'outil court peut-être encore, sans résultat.
-                if (type === "TOOL_CALL_END")
-                  aAgi ||= aPuEcrire(demandes.get(appel) ?? "");
                 if (type === "TEXT_MESSAGE_START") saying = "";
                 if (type === "TEXT_MESSAGE_CONTENT")
                   saying += String(emitted?.event?.delta ?? "");

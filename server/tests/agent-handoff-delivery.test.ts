@@ -412,7 +412,8 @@ describe("un tour qui échoue après un outil", () => {
         _input: unknown,
         config?: { onEvent?: (emitted: { event: unknown }) => void },
       ) => {
-        for (const type of ["TOOL_CALL_START", "TOOL_CALL_END"])
+        // Sans `TOOL_CALL_END` : un agent externe ne l'envoie parfois qu'après avoir lancé l'outil.
+        for (const type of ["TOOL_CALL_START", "TOOL_CALL_ARGS"])
           config?.onEvent?.({ event: { type, ...appel } });
       },
     });
@@ -463,6 +464,12 @@ describe("un tour qui échoue après un outil", () => {
     { outil: "envoyer_facture", fin: "panne", lu: "a pu agir" },
     { outil: "mcp__inconnue__liste", fin: "panne", lu: "a pu agir" },
     { outil: "mcp__lasuite-drive__read_file", fin: "panne", lu: "sans effet" },
+    {
+      outil: "mcp__albert__search_collection_12",
+      fin: "panne",
+      lu: "sans effet",
+    },
+    { outil: "envoyer_facture", fin: "silence", lu: "a pu agir" },
     { outil: "computer_snapshot", fin: "panne", lu: "sans effet" },
     { outil: "recall_personal_memory", fin: "silence", lu: "sans effet" },
   ] as const)("$outil, puis $fin : $lu", async ({ outil, fin, lu }) => {

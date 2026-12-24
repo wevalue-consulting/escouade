@@ -386,7 +386,11 @@ describe("delivering a hop", () => {
       offered,
     } = runner({ answer: "C'est fait.", enPanne: "finish" });
     await sweep.sweep();
-    expect(calls.map(({ verb }) => verb)).toEqual(["finish", "offer"]);
+    expect(calls.map(({ verb }) => verb)).toEqual([
+      "finish",
+      "offer",
+      "finish",
+    ]);
     expect(offered).toMatchObject([{ answer: "C'est fait." }]);
   });
 
