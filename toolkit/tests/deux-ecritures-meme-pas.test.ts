@@ -108,14 +108,16 @@ function tour() {
   /** Le dépôt, qui atteint sa carte et suspend le tour ; rend l'instantané de la reprise. */
   const carte = () => {
     let instantane: ApprovalContinuation | undefined;
+    const ouverte = Promise.withResolvers<void>();
     const attente = executer("fichiers", async () => {
       instantane = currentApprovalContext();
+      ouverte.resolve();
       throw new HeadlessToolSuspension("Valider le dépôt ?", {
         kind: "approval",
         requestId: "carte-fichiers",
       });
     });
-    return { attente, instantane: () => instantane };
+    return { attente, ouverte: ouverte.promise, instantane: () => instantane };
   };
   return { fin, vus, arret, appel, executer, lectureCoupee, carte, emit };
 }
@@ -240,6 +242,9 @@ test("#1463 : rien n'est transmis pour l'appel qui attend, un voisin en échec, 
     () => null,
     (error: unknown) => error,
   );
+  // La carte du dépôt s'ouvre la première, ses voisins encore en route : elle attend d'abord que les
+  // appels lancés soient tous annoncés (#2100).
+  await depot.ouverte;
   panneSuite.resolve();
   secondeSuite.resolve();
   expect(await attente).toBeInstanceOf(HeadlessToolSuspension);

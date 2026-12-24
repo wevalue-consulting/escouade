@@ -2295,6 +2295,11 @@ conversation montre déjà son résultat : inutile de la refaire. Pour une lectu
 seulement que vous l'avez autorisée : le résultat s'affiche quand le collègue IA reprend. S'il reste une
 carte, vous n'êtes pas bloqué : vous pouvez lui écrire, et il sait que cette carte vous attend encore.
 
+Même s'il en demande vingt d'un coup, le collègue IA reprend avec toute sa liste : il relit chaque action,
+faite, refusée ou pas encore lancée (#2100). Dans une application connectée, cinq cartes au plus s'ouvrent
+à la fois. Les actions suivantes ne sont pas lancées tant que vous n'avez pas répondu : pour un lot,
+attendez-vous à répondre en plusieurs fois.
+
 **Répondre à une carte après avoir écrit autre chose.** Une carte laissée de côté reste valable. Si vous
 l'autorisez, l'action part une fois, telle que la carte l'écrit, même si vous en avez reparlé depuis. Le
 collègue IA reprend ensuite la conversation où elle en est : il lit ce que vous avez écrit et ce qu'il a

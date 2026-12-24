@@ -637,18 +637,24 @@ describe("à côté d'une action qui demande une validation", () => {
     });
   });
 
+  // Escouade (#2100) : la réaction est déjà lancée quand l'action passe la porte. La carte attend la
+  // fin de son annonce : l'appel reste entier dans la conversation, où la reprise lui répond
+  // (`notRunBeside`), au lieu d'en disparaître. Un appel qui ne finit jamais ses arguments, lui, n'y
+  // entre pas (#1128).
   for (const etape of ["début", "arguments", "entrelacés"] as const)
-    test(`la carte s'ouvre pendant la réaction (${etape})`, async () => {
+    test(`l'action passe la porte pendant l'annonce de la réaction (${etape}) : l'appel reste, entier`, async () => {
       const issue = await aCoteDeLaCarte("après", etape);
       laCarteDecide(issue);
       expect(issue.posees).toEqual([]);
       expect(issue.reactionRepondue).toBe(false);
       expect(
-        issue.events.some(
-          (event) =>
-            event.toolCallId === "appel-2-1" || event.toolCallId === "partiel",
-        ),
-      ).toBe(false);
+        issue.events
+          .filter((event) => event.toolCallId === "appel-2-1")
+          .map((event) => String(event.type)),
+      ).toEqual(["TOOL_CALL_START", "TOOL_CALL_ARGS", "TOOL_CALL_END"]);
+      expect(issue.events.some((event) => event.toolCallId === "partiel")).toBe(
+        false,
+      );
       const ids = issue.messages.flatMap((message) =>
         message.role === "assistant"
           ? (message.toolCalls?.map((call) => call.id) ?? [])
@@ -656,8 +662,8 @@ describe("à côté d'une action qui demande une validation", () => {
       );
       expect(ids).toEqual(
         etape === "entrelacés"
-          ? ["appel-1-0", "appel-2-0", "complet"]
-          : ["appel-1-0", "appel-2-0"],
+          ? ["appel-1-0", "appel-2-0", "appel-2-1", "complet"]
+          : ["appel-1-0", "appel-2-0", "appel-2-1"],
       );
     });
 });
