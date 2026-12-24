@@ -1965,6 +1965,14 @@ adresse déjà inscrite par un autre moyen de connexion (`account_not_linked`), 
 fournisseur. Un autre code donne une phrase générique. La page n'écrit jamais le texte de l'adresse
 (ni `error` ni `error_description`) : n'importe qui peut fabriquer un lien vers `/sign?error=…`.
 
+**Une page d'erreur du navigateur après s'être identifié ?** (#2061) `BETTER_AUTH_URL` ne nomme sans doute
+pas l'adresse publique du serveur : c'est là que le fournisseur d'identité renvoie la personne. Dès
+qu'une connexion est demandée sous un autre nom d'hôte, le journal du serveur le dit
+(`public-address-mismatch`), avec les deux noms et ce qu'il faut corriger. Chaque nom n'est écrit
+qu'une fois par démarrage, cinq au plus. Un port ou un `http` au lieu de `https` ne se voient pas
+ainsi : comparez-les vous-même. Si vous avez deux adresses et un mandataire qui ne transmet pas
+celle d'origine (`X-Forwarded-Host`), la ligne peut paraître à tort.
+
 L'adresse de la page de connexion vient de la configuration (`OPENBOT_APP_URL`, à défaut la première
 adresse de `TRUSTED_ORIGINS`), comme l'adresse de retour de la déconnexion ProConnect : jamais de la
 requête. Avant #469, un refus de domaine ou d'accès retiré répondait 403 en JSON, et les autres
