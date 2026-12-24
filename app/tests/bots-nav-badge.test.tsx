@@ -2,8 +2,15 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
-import { BotsNavBadge, pingNotice } from "@/components/bot-profile/attention";
-import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
+import {
+  asksNotice,
+  BotsNavBadge,
+  pingNotice,
+} from "@/components/bot-profile/attention";
+import {
+  type BotAttention,
+  botLifecycleKeys,
+} from "@/lib/bot-lifecycle/queries";
 import { setLocale } from "@/lib/i18n";
 import { replyNotice } from "@/lib/notifications/reply-notice";
 import { PRODUCT } from "@/lib/product-name";
@@ -403,7 +410,27 @@ test("en français, la notification nomme le produit et dit ce qu'il y a à fair
     expect(notices[0]?.title).toBe(`${PRODUCT} · Expenses vous attend`);
     // Ni les non lus ni la tâche finie : ils n'ont pas levé l'avis.
     expect(notices[0]?.body).toBe(
-      "1 question à laquelle répondre, 2 actions à valider, 1 demande à un autre collègue IA à débloquer, 1 tâche qui attend votre réponse",
+      "1 question à laquelle répondre, 2 actions à valider, 1 demande à un autre collègue IA qui n'a pas abouti, 1 tâche qui attend votre réponse",
+    );
+  } finally {
+    setLocale("en");
+  }
+});
+
+test("en français, les pluriels du corps de l'avis", () => {
+  setLocale("fr");
+  try {
+    expect(
+      asksNotice(
+        attention("expenses", {
+          questions: 2,
+          approvals: 1,
+          handoffs: 3,
+          tasks: { needsInput: 2, ready: 0, failed: 0 },
+        }) as unknown as BotAttention,
+      ),
+    ).toBe(
+      "2 questions auxquelles répondre, 1 action à valider, 3 demandes à d'autres collègues IA qui n'ont pas abouti, 2 tâches qui attendent votre réponse",
     );
   } finally {
     setLocale("en");

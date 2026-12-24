@@ -147,7 +147,7 @@ export function asksNotice(bot: BotAttention): string {
       ? `${bot.approvals} ${plural(bot.approvals, "action à valider", "actions à valider")}`
       : "",
     bot.handoffs
-      ? `${bot.handoffs} ${plural(bot.handoffs, "demande à un autre collègue IA à débloquer", "demandes à d'autres collègues IA à débloquer")}`
+      ? `${bot.handoffs} ${plural(bot.handoffs, "demande à un autre collègue IA qui n'a pas abouti", "demandes à d'autres collègues IA qui n'ont pas abouti")}`
       : "",
     bot.tasks.needsInput
       ? `${bot.tasks.needsInput} ${plural(bot.tasks.needsInput, "tâche qui attend votre réponse", "tâches qui attendent votre réponse")}`
