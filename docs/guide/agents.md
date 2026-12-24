@@ -4664,7 +4664,8 @@ Escouade ne vous écrit nulle part ailleurs tant que votre administration n'a co
 (Slack, Teams, SMS, téléphone) : la section **Où vont les nouvelles** n'apparaît qu'avec un canal.
 
 **Les notifications du navigateur** vous préviennent quand un collègue IA a fini ou attend votre
-validation, tant qu'Escouade est ouvert dans un onglet. Une conversation vous les propose, au-dessus
+validation, tant qu'Escouade est ouvert dans un onglet. Chacune commence par le nom du produit, puis dit
+ce qu'il y a à faire : « 2 actions à valider » (#2141). Une conversation vous les propose, au-dessus
 du champ de message, au moment où elles servent (#530) :
 
 - quand le collègue IA travaille depuis plus de 20 secondes sur votre demande ;

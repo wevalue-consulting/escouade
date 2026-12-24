@@ -49,3 +49,10 @@ test("la page est en français et annonce le manifeste", () => {
   expect(html).toContain("<title>Escouade</title>");
   expect(html).not.toMatch(/https?:\/\//);
 });
+
+test("sans JavaScript, la page dit quoi faire au lieu de rester blanche (#2141)", () => {
+  const page = readFileSync(app("index.html"), "utf8");
+  const message = /<noscript>([\s\S]*?)<\/noscript>/.exec(page)?.[1] ?? "";
+  expect(message).toContain("Activez-le dans les réglages");
+  expect(message).toContain("service informatique");
+});

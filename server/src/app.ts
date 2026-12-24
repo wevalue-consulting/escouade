@@ -1282,7 +1282,7 @@ export function createApp(
         context.header("Content-Type", "text/csv; charset=utf-8");
         context.header(
           "Content-Disposition",
-          `attachment; filename="audit-events-${day}.csv"`,
+          `attachment; filename="registre-audit-${day}.csv"`,
         );
         return context.body(body);
       }

@@ -14,6 +14,7 @@ import {
   type ProactiveSuggestion,
   proactiveSuggestionsQueryOptions,
 } from "@/lib/proactive";
+import { PRODUCT } from "@/lib/product-name";
 
 /**
  * Questions, approvals and stalled hand-offs: the things only the person can move forward, answered
@@ -132,6 +133,29 @@ export function attentionSummary(bot: BotAttention): string {
   return parts.join(", ");
 }
 
+/**
+ * Escouade (#2141) : le corps de « … vous attend », lu sur le bureau, sans l'écran autour. Il dit ce
+ * qu'il y a à faire, et seulement cela : les non lus et les tâches finies n'ont pas levé l'avis.
+ * L'anglais reste le résumé de la pastille.
+ */
+export function asksNotice(bot: BotAttention): string {
+  const parts = [
+    bot.questions
+      ? `${bot.questions} ${plural(bot.questions, "question à laquelle répondre", "questions auxquelles répondre")}`
+      : "",
+    bot.approvals
+      ? `${bot.approvals} ${plural(bot.approvals, "action à valider", "actions à valider")}`
+      : "",
+    bot.handoffs
+      ? `${bot.handoffs} ${plural(bot.handoffs, "demande à un autre collègue IA à débloquer", "demandes à d'autres collègues IA à débloquer")}`
+      : "",
+    bot.tasks.needsInput
+      ? `${bot.tasks.needsInput} ${plural(bot.tasks.needsInput, "tâche qui attend votre réponse", "tâches qui attendent votre réponse")}`
+      : "",
+  ].filter(Boolean);
+  return t(parts.join(", "), attentionSummary(bot));
+}
+
 /** A push body is cut here too, so the browser says what the phone says. */
 const PING_BODY_LIMIT = 200;
 /** How many items a ping's notice lists before it says how many more there are, as the phone does. */
@@ -165,7 +189,7 @@ export function pingNotice(
   });
   if (once.length === 0)
     return {
-      title: t("Quelque chose vous attend", "Something needs you"),
+      title: t(`${PRODUCT} · Quelque chose vous attend`, "Something needs you"),
       body: t(
         "Ouvrez Collègues IA pour voir ce qui attend.",
         "Open Bots to see what's waiting.",
@@ -183,9 +207,9 @@ export function pingNotice(
   return {
     title:
       once.length === 1
-        ? t("Une chose vous attend", "One thing needs you")
+        ? t(`${PRODUCT} · Une chose vous attend`, "One thing needs you")
         : t(
-            `${once.length} choses vous attendent`,
+            `${PRODUCT} · ${once.length} choses vous attendent`,
             `${once.length} things need you`,
           ),
     body:
@@ -237,8 +261,12 @@ function useAttentionNotifications(bots: BotAttention[] | undefined) {
       if (!allowed || inSight()) return;
       for (const bot of rose)
         showNotice({
-          title: t(`${bot.name} vous attend`, `${bot.name} needs you`),
-          body: attentionSummary(bot),
+          // Le produit d'abord : « Accueil vous attend » seul ne dit pas qui parle (#2141).
+          title: t(
+            `${PRODUCT} · ${bot.name} vous attend`,
+            `${bot.name} needs you`,
+          ),
+          body: asksNotice(bot),
           // The conversation's tag when it waits in one: its reply notice, if any, is replaced by this.
           tag: bot.waitingIn
             ? conversationTag(bot.waitingIn)
