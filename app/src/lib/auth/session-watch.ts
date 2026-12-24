@@ -121,7 +121,8 @@ export async function signOutOnce(
  */
 export function watchSession(
   client: QueryClient,
-  leave = () => window.location.replace("/sign"),
+  /** `ended` : la personne dont la session a pris fin sans qu'elle se déconnecte (#2029). */
+  leave: (ended?: string) => void = () => window.location.replace("/sign"),
 ) {
   const key = authKeys.currentUser();
   const hash = hashKey(key);
@@ -148,7 +149,8 @@ export function watchSession(
     }
     if (confirmed.get(client) !== outboxSession()) return;
     forgetSessionMessages(client);
-    if (previous) leave();
+    // Une déconnexion dans un autre onglet est voulue. Un autre compte déjà connecté n'a rien perdu.
+    if (previous) leave(fromPeer || user() ? undefined : previous);
   }
   // #1265. Une lecture neuve, même si le compte est encore en cache ou si
   // une lecture antérieure au refus est en vol. Ne jamais publier son résultat

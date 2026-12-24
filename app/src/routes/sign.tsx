@@ -21,6 +21,7 @@ import {
   signPageUrlFor,
   verifierPathFor,
 } from "@/lib/auth/resume";
+import { sessionJustEnded } from "@/lib/auth/return-page";
 import { appConfig } from "@/lib/generated/application-config";
 import { t } from "@/lib/i18n";
 import {
@@ -136,6 +137,8 @@ function SignScreen() {
    * phrase, et ce code avec elle.
    */
   const [shownRefusal, setShownRefusal] = useState(refusal);
+  // Escouade (#2029) : lu à l'ouverture. Un refus au retour du fournisseur a sa propre phrase.
+  const [sessionEnded] = useState(sessionJustEnded);
   const { data: options } = useQuery(authProvidersQueryOptions());
   const providers = options?.providers ?? [];
   const [email, setEmail] = useState("");
@@ -369,6 +372,17 @@ function SignScreen() {
           transition={{ duration: ENTRANCE_SECONDS, ease: EASE_OUT }}
           variants={{ hidden, shown }}
         >
+          {sessionEnded && !error ? (
+            <p
+              className="mb-3 text-center text-sm text-muted-foreground"
+              role="status"
+            >
+              {t(
+                "Votre session a pris fin. Reconnectez-vous pour revenir à votre page.",
+                "Your session has ended. Sign in again to go back to your page.",
+              )}
+            </p>
+          ) : null}
           {/*
            * Escouade (#510) : revenue du refus `sso_required`, l'alerte dit déjà tout ce que dit ce
            * bandeau, et précise que ce fournisseur-là n'est pas admis : le bandeau s'efface tant

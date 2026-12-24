@@ -4,6 +4,7 @@ import { client } from "@/lib/client";
 import { t } from "@/lib/i18n";
 import { clearSkin } from "@/skins/store";
 import { authKeys } from "./queries";
+import { forgetReturnPage } from "./return-page";
 import { sessionMutationOptions } from "./session-mutation";
 import { signOutOnce } from "./session-watch";
 
@@ -55,6 +56,8 @@ async function signOut(
       ),
     });
     attempt.accept();
+    // Escouade (#2029) : une déconnexion voulue ne ramène personne à la page quittée.
+    forgetReturnPage();
     const providerLogout = providerLogoutUrl(
       await response.json().catch(() => null),
     );
