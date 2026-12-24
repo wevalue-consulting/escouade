@@ -2462,6 +2462,11 @@ ayez autorisé les deux ; le relais part alors de lui-même, sans que le collèg
 Refuser l'une ou l'autre l'arrête. Chaque carte ne vaut que pour ce qu'elle montre : autoriser le
 relais n'autorise pas le partage, et autoriser le partage ne fait partir que ce relais-là.
 
+Un collègue IA appelé en relais peut aussi vous demander d'autoriser une action. Autorisée, elle se fait une
+fois, même si le relais est fini, et sa réponse arrive dans la conversation d'où le relais est parti
+(#1907). Elle ne se fait pas si vous avez quitté cette conversation entre-temps, ou si vous n'avez plus accès
+à ce collègue IA.
+
 Dans la conversation, la ligne d'un relais (« A demandé à … ») ou d'une question (« Vous a
 demandé »), dépliée, vous dit ce qu'il en est quand c'est à vous de le savoir : un envoi qui n'est
 pas reparti parce qu'il l'avait peut-être déjà été, ou un relais peut-être perdu juste après votre

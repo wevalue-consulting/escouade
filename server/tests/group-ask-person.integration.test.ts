@@ -1126,7 +1126,8 @@ describe("#698 : la question d'un collègue IA appelé en relais", () => {
       credentialActorFor: async (actorId) => actorId,
       spendOneTimeConsent: async () => {},
       coordinationCall: (input) => coordination.call(input),
-      poserApresAccord: (input) => coordination.poserApresAccord(input),
+      apresAccord: (input) => coordination.apresAccord(input),
+      relaisPermis: (run) => coordination.relaisPermis(run),
       readRun: (value) => readApprovedRunAssertion(value, KEY),
       answer: (result) => result.text,
       privateShareToolRef: PRIVATE_SHARE_TOOL_REF,
@@ -1376,7 +1377,9 @@ describe("#698 : la question d'un collègue IA appelé en relais", () => {
       const { conversation, hop, args } = await jusquALaCarte();
       const run = readRunAssertion(hop.assertion, KEY);
       if (!run) throw new Error("L'assertion devait se lire.");
-      expect(await coordination.poserApresAccord({ args, run })).toMatchObject({
+      expect(
+        await coordination.apresAccord({ name: "ask_person", args, run }),
+      ).toMatchObject({
         isError: true,
       });
       expect(await waiting(conversation.channelId)).toEqual([]);

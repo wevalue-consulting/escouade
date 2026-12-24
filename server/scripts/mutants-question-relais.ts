@@ -10,7 +10,7 @@
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-question-relais.ts       # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-question-relais.ts 1 3   # seulement ces numéros
  *
- * Le mutant 8 est le défaut de #698 : la route de la question ne reçoit plus le bail du relais, et
+ * Le mutant 14 est le défaut de #698 : la route de la question ne reçoit plus le bail du relais, et
  * la question du collègue appelé est refusée (« That question could not reach its source
  * conversation. »). L'essai à deux collègues distincts le tue.
  *
@@ -21,23 +21,29 @@
  * survit. Sans `TEST_DATABASE_URL`, les mutants que seule une suite d'intégration voit sont annoncés
  * non mesurés, et le script sort en erreur.
  *
- * Escouade (#942) : à plusieurs personnes, la question attend l'accord du partage privé. Les sept
- * premiers mutants tiennent sa remise par cet accord, une fois le relais fini, et ses refus.
+ * Escouade (#942) : à plusieurs personnes, la question attend l'accord du partage privé. Les
+ * mutants 7 à 13 tiennent sa remise par cet accord, une fois le relais fini, et ses refus.
+ *
+ * Escouade (#1907) : les mutants 1 à 6 tiennent toute autre action autorisée d'un collègue appelé.
  *
  * Sur le modèle de `mutants-registre-services.ts`.
  */
 import { jouerLesMutants } from "./support/mutants";
 
 const ESSAI = "server/tests/group-ask-person.integration.test.ts";
+/** Escouade (#1907) : toute action autorisée d'un collègue appelé en relais, et son retour. */
+const ACTION = "server/tests/action-validee-en-relais.integration.test.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
-const NEEDS_DATABASE = new Set([ESSAI]);
+const NEEDS_DATABASE = new Set([ESSAI, ACTION]);
 
 const ESCALATION = "server/src/agents/escalation.ts";
 const BRANCHEMENT = "server/src/agents/coordination-wiring.ts";
 const AUTORISATION = "server/src/agents/handoff-tool.ts";
 const GROUPE = "server/src/channels/group.ts";
 const SOURCES = "server/src/channels/run-source.ts";
+const RETOUR = "server/src/agents/reponse-apres-relais.ts";
+const REPRISES = "server/src/approvals/resume-sweep.ts";
 const EXECUTION = "server/src/approvals/execute.ts";
 const PARTAGE = "server/src/proactive/private-share.ts";
 const REPONSE = "server/src/approvals/questions.ts";
@@ -54,6 +60,55 @@ type Mutant = {
 };
 
 const MUTANTS: Mutant[] = [
+  // Escouade (#1907) : l'action autorisée d'un collègue appelé en relais se fait, et il le dit.
+  {
+    name: "un nouveau relais autorisé cherche le bail du relais fini : il ne part jamais",
+    group: "destination",
+    file: EXECUTION,
+    from: "        relais && deps.apresAccord\n",
+    to: "        false && relais && deps.apresAccord\n",
+    suites: [ACTION],
+  },
+  {
+    name: "les droits du moment ne sont pas relus avant d'agir",
+    group: "autorisation",
+    file: EXECUTION,
+    from: "    if (relais && deps.relaisPermis && !(await deps.relaisPermis(relais)))",
+    to: "    if (false)",
+    suites: [ACTION],
+  },
+  {
+    name: "l'accord du partage redemande un partage au lieu de faire partir le relais",
+    group: "destination",
+    file: AUTORISATION,
+    from: "          ...(options.accordExecute\n            ? { accordExecute: options.accordExecute }\n            : {}),\n",
+    to: "",
+    suites: [ACTION],
+  },
+  {
+    name: "ce que dit le collègue appelé après l'action ne revient pas dans la conversation",
+    group: "réponse",
+    file: REPRISES,
+    from: "            if (!source && outcome.replyText)",
+    to: "            if (false && !source && outcome.replyText)",
+    suites: [ACTION],
+  },
+  {
+    name: "la conversation n'apprend pas qu'une reprise a été coupée",
+    group: "réponse",
+    file: REPRISES,
+    from: '        await deps.rendreAuDemandeur?.(request, dits.groupLine, "coupure");\n',
+    to: "",
+    suites: [ACTION],
+  },
+  {
+    name: "la réponse revient au nom du collègue de la conversation",
+    group: "réponse",
+    file: RETOUR,
+    from: "        fromBotId: action.botId,",
+    to: "        fromBotId: source.botId,",
+    suites: [ACTION],
+  },
   // Escouade (#942) : à plusieurs personnes, l'accord du partage privé pose la question.
   {
     name: "l'accord du partage cherche la conversation sans le relais signé : la question n'arrive pas",
@@ -67,25 +122,25 @@ const MUTANTS: Mutant[] = [
     name: "l'accord demande au collègue appelé de renvoyer, alors que son relais est fini",
     group: "destination",
     file: EXECUTION,
-    from: "      if (relais && deps.poserApresAccord) {",
-    to: "      if (false && relais && deps.poserApresAccord) {",
+    from: "      if (relais && deps.apresAccord && COORDINATION.has(snapshot.toolName))\n        return coordination();",
+    to: "",
     suites: [ESSAI],
   },
   {
     name: "le relais signé d'un autre collègue IA vaut pour celui-ci",
     group: "autorisation",
-    file: EXECUTION,
-    from: "      lu && lu.actorId === action.actorId && lu.botId === action.botId",
-    to: "      lu",
+    file: RETOUR,
+    from: "    signe.botId === action.botId\n",
+    to: "    signe.botId\n",
     suites: [ESSAI],
   },
   {
     name: "un relais fini pose une question sans accord en cours d'exécution",
     group: "autorisation",
     file: AUTORISATION,
-    from: "        !accord ||\n        !input.run.handoff ||",
+    from: "        (!accord && !verification) ||\n        !input.run.handoff ||",
     to: "        !input.run.handoff ||",
-    suites: [ESSAI],
+    suites: [ACTION],
   },
   {
     name: "la question part dans un groupe que la personne ne peut plus que lire",

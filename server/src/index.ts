@@ -53,7 +53,8 @@ import { createAgentFetch } from "./agents/endpoint";
 import { createEquipes, lignesDAgents } from "./agents/equipe";
 import { createHandoffDesk } from "./agents/handoff";
 import { createHandoffRunner } from "./agents/handoff-runner";
-import { startHandoffDelivery } from "./agents/handoff-wiring";
+import { botNamesFrom, startHandoffDelivery } from "./agents/handoff-wiring";
+import { createRendreAuDemandeur } from "./agents/reponse-apres-relais";
 import { deploymentComputerSeats } from "./agents/isolation";
 import {
   configureBotLifecycle,
@@ -2741,7 +2742,8 @@ const executeApprovedAction = createApprovedActionExecutor({
   spendOneTimeConsent: (actorId, botId, ref) =>
     teamBots.spendOneTimeConsent(actorId, botId)(ref),
   coordinationCall: (input) => coordination.call(input),
-  poserApresAccord: (input) => coordination.poserApresAccord(input),
+  apresAccord: (input) => coordination.apresAccord(input),
+  relaisPermis: (run) => coordination.relaisPermis(run),
   readRun: (value) => readApprovedRunAssertion(value, config.keyEncryptionKey),
   answer: vendorAnswer,
   privateShareToolRef: PRIVATE_SHARE_TOOL_REF,
@@ -2870,6 +2872,13 @@ const approvalSweep = repeatApprovalResumes(
     actorFor,
     // Escouade (#457) : où dire qu'une reprise a été coupée, conversation directe ou de groupe.
     sourceForCoordinationRun,
+    // Escouade (#1907) : la réponse d'un collègue IA appelé en relais revient à qui l'a demandée.
+    rendreAuDemandeur: createRendreAuDemandeur({
+      queue: createWorkQueue(database),
+      encryptionKey: config.keyEncryptionKey,
+      sourceForCoordinationRun,
+      botNames: botNamesFrom(database),
+    }),
     // Escouade (#645) : la décision d'une personne écartée n'est pas reprise.
     ecart: ecartDeLaPersonne,
     // Assigned further down, once delivery is wired.
