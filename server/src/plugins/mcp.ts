@@ -380,6 +380,57 @@ export function authorizationHeader(token: string): string {
   return /^(basic|bearer)\s+\S/i.test(trimmed) ? trimmed : `Bearer ${trimmed}`;
 }
 
+/** Escouade (#1929) : le nombre de redirections suivies pour une requête, sur le même serveur. */
+const REDIRECTS_MAX = 3;
+
+/**
+ * Escouade (#1929) : le `fetch` du client MCP, qui ne suit une redirection que sur la même origine
+ * (protocole, hôte et port).
+ *
+ * L'adresse d'un serveur est jugée une fois, quand un administrateur l'ajoute (`customUrlRefusal`),
+ * ou fixée par le catalogue. Le `fetch` ordinaire suit une redirection sans rien rejuger : c'était
+ * alors le serveur qui choisissait où Escouade envoie la demande, avec les arguments de l'outil, et
+ * de qui le modèle lit la réponse. Une redirection vers une autre origine est donc une erreur, et rien
+ * n'y part. Sur la même origine (une barre finale, un autre chemin), elle est suivie, comme `fetch`
+ * le ferait : 303, ou 301 et 302 après un POST, deviennent un GET sans corps ; 307 et 308 renvoient la
+ * demande telle quelle.
+ */
+async function fetchOnSameOrigin(
+  address: string | URL,
+  init?: RequestInit,
+): Promise<Response> {
+  let url = new URL(address);
+  let request: RequestInit = { ...init, redirect: "manual" };
+  for (let followed = 0; ; followed += 1) {
+    const response = await fetch(url, request);
+    const location = response.headers.get("location");
+    if (![301, 302, 303, 307, 308].includes(response.status) || !location)
+      return response;
+    await response.body?.cancel().catch(() => {});
+    const next = URL.canParse(location, url) ? new URL(location, url) : null;
+    if (next?.origin !== url.origin)
+      throw new Error(
+        "The app answered with a redirect to another address, so nothing was sent there. An administrator can check the app's address, and add the app again at its final address.",
+      );
+    if (followed >= REDIRECTS_MAX)
+      throw new Error(
+        "The app kept redirecting the request on its own address, so it was given up.",
+      );
+    const method = request.method?.toUpperCase() ?? "GET";
+    if (
+      (response.status === 303 && method !== "GET") ||
+      ((response.status === 301 || response.status === 302) &&
+        method === "POST")
+    ) {
+      const headers = new Headers(request.headers);
+      headers.delete("content-type");
+      const { body: _body, ...rest } = request;
+      request = { ...rest, method: "GET", headers };
+    }
+    url = next;
+  }
+}
+
 /**
  * Build, use and close a client.
  *
@@ -400,6 +451,7 @@ async function withClient<T>(
   deadline?: AbortSignal,
 ): Promise<T> {
   const transport = new StreamableHTTPClientTransport(new URL(connection.url), {
+    fetch: fetchOnSameOrigin,
     requestInit: connection.token
       ? {
           headers: connection.tokenHeader
@@ -618,8 +670,8 @@ export async function callTool(
  * nouvel hôte, un client ouvert puis fermé, et un seul délai pour toute la lecture, poignée de main
  * comprise ({@link ACCOUNT_TIMEOUT_MS}, #313) : un serveur muet fait refuser la connexion
  * (`account_unknown`) au bout de ce délai, pas plus tard. Comme pour tout appel MCP, une redirection
- * de ce serveur est suivie par le client ; Docs et Google Drive, eux, n'en suivent aucune pour cette
- * lecture.
+ * de ce serveur n'est suivie que sur la même origine ({@link fetchOnSameOrigin}) ; Docs et Google
+ * Drive, eux, n'en suivent aucune pour cette lecture.
  *
  * `deadlineMs` n'existe que pour les tests, qui ne peuvent pas attendre 15 s.
  */

@@ -4152,6 +4152,12 @@ Puis **Administration → Applications**, ajout par adresse, et accordez les out
 du collègue IA. Une pile de test locale est décrite dans
 [`docker/mcp/README.md`](../../docker/mcp/README.md). Docs et Grist ne passent pas par ce chemin.
 
+**Donnez l'adresse finale du serveur.** Escouade ne suit pas une redirection vers une autre adresse
+(un autre nom, comme `www`, un autre port, ou de `http` à `https`) : l'ajout ou l'appel échoue avec
+« The app answered with a redirect to another address ». Demandez l'adresse finale à qui exploite le
+serveur, retirez l'application, puis ajoutez-la à cette adresse. Une redirection sur la même adresse
+(un autre chemin, une barre finale) est suivie.
+
 **Confirmer qu'un outil ne fait que lire.** Escouade ne croit pas un serveur ajouté par adresse sur
 parole : chacun de ses outils compte comme une action, et son premier appel ouvre une carte de
 validation, même quand le serveur le déclare en lecture seule (`readOnlyHint`). Vous pouvez lever

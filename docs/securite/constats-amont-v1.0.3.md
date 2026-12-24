@@ -33,7 +33,7 @@ Les liens de code pointent vers le tag `v1.0.3`, lu le 2026-12-04.
 | 5 | Le jeton du poste reste dans l'environnement du processus, lisible par une commande | Moyenne | 3. Validation | Ouvert |
 | 6 | Réseau du poste ouvert par défaut : réseau interne et services voisins joignables | Moyenne | 2. SSRF | Ouvert |
 | 7 | Un collègue IA partagé change d'instructions sans revue, et tourne avec les accès de chaque utilisateur | Moyenne | 1. Séparation | Ouvert |
-| 8 | Serveur MCP ajouté par adresse : contrôle sur le nom seul, redirections suivies | Basse | 2. SSRF | Ouvert |
+| 8 | Serveur MCP ajouté par adresse : contrôle sur le nom seul, redirections suivies | Basse | 2. SSRF | Corrigé en partie par #1929 |
 | 9 | Vérifications sans constat : conversations, pièces jointes, mémoire, mots de passe, fichiers du poste | — | 1, 4, 5 | — |
 
 ## 1. Collègue IA sur un serveur externe, partagé avec tous — Haute (corrigé dans Escouade)
@@ -219,7 +219,7 @@ nouvelle consigne avec leurs propres comptes.
 nouvelle validation à chaque changement d'instructions, d'outils ou de point d'accès. Garder la
 version validée pour les autres utilisateurs tant que la nouvelle ne l'est pas.
 
-## 8. Serveur MCP ajouté par adresse — Basse
+## 8. Serveur MCP ajouté par adresse — Basse (corrigé en partie dans Escouade)
 
 **Où.** `server/src/plugins/catalogue.ts`, `customUrlRefusal` ligne 825 : refus de `localhost`,
 `.internal`, `.local`, `.svc`, des noms sans point et des adresses IP écrites telles quelles. Le
@@ -240,6 +240,14 @@ s'ouvre aux membres (l'amont l'a fait en v1.1.0 puis l'a refermé en v1.2.1, voi
 
 **Correctif.** Résoudre le nom et refuser les adresses privées, comme le fait déjà le filtre du poste
 (`agent-computer/src/egress.ts`) ; `redirect: "manual"` dans le `fetch` du transport MCP.
+
+**Dans Escouade** (#1929). Le client MCP ne suit plus une redirection que sur la même origine
+(`fetchOnSameOrigin`, `server/src/plugins/mcp.ts`), trois au plus ; vers une autre origine, rien n'est
+envoyé, et l'erreur dit à l'administrateur de vérifier l'adresse. Cela vaut aussi pour les entrées du
+catalogue. La question sur les en-têtes ne se pose donc plus. Garder le test
+`server/tests/mcp-redirections.test.ts`. **Reste ouvert** : un nom public qui se résout vers une adresse
+privée. Le contrôle existe pour les données ouvertes (`adresseVerifiee`,
+`server/src/plugins/donnees-ouvertes-api.ts`), pas pour les serveurs MCP.
 
 ## 9. Ce qui a été vérifié sans constat
 
