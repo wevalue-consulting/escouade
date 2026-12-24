@@ -798,7 +798,8 @@ aucun service extérieur. Le collègue IA le reçoit en Markdown :
   texte porte une marque (`[commentaire 1]`, `[modification 2]`) à l'endroit concerné, et la liste
   suit le texte, avec l'auteur et la date de chacun (« suppression », « ajout »). Le texte lu ne
   contient ni ce qu'une modification ajoute ni ce qu'elle retire : le collègue IA le trouve dans la
-  liste ;
+  liste. Un commentaire ou une note posés sur un passage ajouté ou supprimé y gardent leur marque et leur texte,
+  dans un document OpenDocument aussi (#2008) ;
 - les notes de bas de page et de fin, de la même façon (`[note 1]`, puis leur texte). Une
   modification suivie dans une note ou dans un commentaire y porte aussi sa marque, et rejoint la
   même liste : une note en cours de relecture n'est jamais lue comme si la révision était acceptée

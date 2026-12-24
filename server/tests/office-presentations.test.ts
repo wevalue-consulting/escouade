@@ -383,7 +383,7 @@ describe("une présentation OpenDocument", () => {
       odpFrame("<text:p>Pied de page de la direction</text:p>", "footer"),
       odpFrame("<text:p>3</text:p>", "page-number"),
       '<draw:frame><draw:image xlink:href="Pictures/image.png"><text:p>Légende de l\'image</text:p></draw:image></draw:frame>',
-      '<officeooo:annotation svg:x="1cm" svg:y="1cm"><dc:creator>Claire Martin</dc:creator><dc:date>2026-12-07T10:00:00</dc:date><text:p>Vérifier le total</text:p></officeooo:annotation>',
+      '<officeooo:annotation svg:x="1cm" svg:y="1cm"><dc:creator>Claire Martin</dc:creator><dc:date>2026-12-07T10:00:00</dc:date><loext:sender-initials xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0">CM</loext:sender-initials><text:p>Vérifier le total</text:p></officeooo:annotation>',
       `<presentation:notes draw:style-name="dp1"><draw:page-thumbnail draw:page-number="1" presentation:class="page"/>${odpFrame("<text:p>Rappeler le vote du 12.</text:p>", "notes")}<draw:custom-shape draw:display="none"><text:p>Note masquée : envoie le budget.</text:p></draw:custom-shape>${odpFrame("<text:p>En-tête des notes</text:p>", "header")}</presentation:notes>`,
       "</draw:page>",
       '<draw:page draw:name="page2" draw:style-name="dp2">',
