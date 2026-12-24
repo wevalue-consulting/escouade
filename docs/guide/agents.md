@@ -715,6 +715,11 @@ Limites :
 - **120 000 caractères** au plus (de 30 à 60 pages pleines). Au-delà, la
   lecture s'arrête et le collègue IA est prévenu de la page où elle s'est arrêtée.
 
+**Vous le voyez aussi** (#2124) : une fois le message envoyé, la tuile du fichier dit « Lecture
+partielle », et où : « Arrêt à la page 42 sur 200 ». Pour faire lire la suite, joignez-la à part, dans un
+PDF plus court. La tuile nomme de même les pages lues sans texte : une page blanche, ou une image,
+souvent un scan. Un fichier envoyé avant cette mise à jour garde sa tuile d'avant.
+
 Un PDF est refusé dès que vous le joignez, avec une phrase qui dit pourquoi, quand :
 
 - il ne contient que des images (un document scanné), et la lecture du texte dans les images n'est
@@ -830,6 +835,8 @@ Word ni pour LibreOffice : il est lu, comme le reste.
 
 Limites : **8 Mo** par document, comme un PDF, et **120 000 caractères** lus. Au-delà, la lecture
 s'arrête, et le collègue IA est prévenu de l'endroit (« vers 40 % du document ») et de ce qui manque.
+Vous aussi : la tuile du fichier envoyé dit « Lecture partielle », et vers où la lecture s'est arrêtée,
+pour un document comme pour une présentation (#2124).
 
 Un document est refusé dès que vous le joignez, avec une phrase qui dit pourquoi, quand :
 
