@@ -167,10 +167,20 @@ function stagedModality(attachment: Attachment) {
 const MAX_HEIGHT_PX = 220;
 /**
  * Two `text-sm` lines: the compact composer's message box sits on its own row above the controls,
- * so it opens two lines tall and grows from there.
+ * so it opens two lines tall and grows from there. Au toucher, le texte est en 16 px (#2053) : une ligne
+ * et demie environ.
  */
 const COMPACT_MIN_HEIGHT_PX = 38;
 const COMPACT_MAX_HEIGHT_PX = 160;
+
+/*
+ * Escouade (#2053) : `pointer-coarse:text-base`, ici et sur les autres champs où l'on écrit. Safari sur
+ * iPhone agrandit la page quand on touche un champ de moins de 16 px, et la laisse agrandie : le bouton
+ * d'envoi pouvait sortir de l'écran. Par le pointeur, pas par la largeur : un téléphone couché dépasse
+ * 768 px.
+ */
+const EDITOR_CLASS =
+  "w-full border-0 bg-transparent p-0 text-sm shadow-none pointer-coarse:text-base";
 
 export type ComposerProps = {
   className?: string;
@@ -2025,10 +2035,7 @@ export function Composer({
             >
               <PromptArea
                 aria-label={t("Message", "Message")}
-                className={cn(
-                  "w-full border-0 bg-transparent p-0 text-sm shadow-none",
-                  editorClassName,
-                )}
+                className={cn(EDITOR_CLASS, editorClassName)}
                 disabled={disabled}
                 maxHeight={COMPACT_MAX_HEIGHT_PX}
                 minHeight={COMPACT_MIN_HEIGHT_PX}
@@ -2136,10 +2143,7 @@ export function Composer({
               <PromptArea
                 aria-label={t("Message", "Message")}
                 autoGrow
-                className={cn(
-                  "w-full border-0 bg-transparent p-0 text-sm shadow-none",
-                  editorClassName,
-                )}
+                className={cn(EDITOR_CLASS, editorClassName)}
                 disabled={disabled}
                 maxHeight={MAX_HEIGHT_PX}
                 onChange={handleChange}

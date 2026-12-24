@@ -579,7 +579,7 @@ function NewConversation({
             <label className="flex flex-wrap items-center gap-2">
               {t("Service du groupe (obligatoire)", "Group service (required)")}
               <select
-                className="rounded-md border border-input bg-background px-2 py-1"
+                className="rounded-md border border-input bg-background px-2 py-1 pointer-coarse:text-base"
                 required
                 disabled={destinationLocked}
                 value={service ?? ""}

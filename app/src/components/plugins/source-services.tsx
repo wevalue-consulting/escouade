@@ -157,7 +157,7 @@ function SourceField({
           aria-describedby={
             departed !== null ? `${id}-retire ${id}-aide` : `${id}-aide`
           }
-          className="rounded-md border bg-background px-2 py-1 text-sm"
+          className="rounded-md border bg-background px-2 py-1 text-sm pointer-coarse:text-base"
           disabled={mutation.isPending}
           value={value}
           onChange={(event) => {

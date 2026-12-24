@@ -1023,7 +1023,7 @@ export function ComputerView({
                   "Jamais montré au collègue IA",
                   "Never shown to the Bot",
                 )}
-                className="min-w-0 flex-1 rounded-md border bg-background px-2 py-1 text-sm"
+                className="min-w-0 flex-1 rounded-md border bg-background px-2 py-1 text-sm pointer-coarse:text-base"
               />
               <button
                 type="submit"
