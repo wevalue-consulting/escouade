@@ -17,7 +17,11 @@ import {
   cataloguePourAccueil,
   installationsVisibles,
 } from "./accueil/catalogue";
-import { createAccueil, departPour } from "./accueil/propositions";
+import {
+  accesAuCoffreDans,
+  createAccueil,
+  departPour,
+} from "./accueil/propositions";
 import { createActivityStore } from "./activity/activity";
 import {
   auditRoutineStore,
@@ -3492,6 +3496,7 @@ const accueil = createAccueil({
   collegues: (actor) => agentProfileStore.list(actor),
   serveurs: () => pluginStore.listServers(),
   connexions: (userId) => pluginStore.ownConnections(userId),
+  accesAuCoffre: accesAuCoffreDans(credentialStore),
 });
 
 const app = createApp(

@@ -59,6 +59,7 @@ test("Veille installée avant son homonyme du paquet, chaque sujet garde sa prop
       profil("general-assistant", "Assistant général"),
     ],
     connexions: async () => new Set(),
+    accesAuCoffre: async () => false,
     serveurs: async () => [],
     catalogue: cataloguePourAccueil({
       catalogue: { fiches, ecartees: [] },
@@ -143,6 +144,7 @@ function equipe() {
       },
     ],
     connexions: async () => new Set(),
+    accesAuCoffre: async () => false,
     ouverte: () => true,
     sourceOuverte: async (actorId, serveur) =>
       actorId === personne.id && serveur === "grist" && options.service,

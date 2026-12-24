@@ -964,6 +964,7 @@ describe("l'installation", () => {
       paquet: [],
       collegues: (actor) => profils.list(actor),
       connexions: async () => new Set(),
+      accesAuCoffre: async () => false,
       serveurs: async () => [],
       catalogue: cataloguePourAccueil({
         catalogue,

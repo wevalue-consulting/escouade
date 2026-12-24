@@ -92,10 +92,10 @@ tête et le nom du collègue IA qui s'en charge. Elles ne font que lire : cherch
 faire la synthèse d'un document que vous joignez. Avec le paquet par défaut, l'Assistant général
 propose son travail courant : **Faire le compte rendu d'une réunion**, sans application ; dans votre
 première conversation avec lui, aussi **Trier mes courriels de la semaine** et **Trouver un créneau
-de réunion** quand la messagerie et l'agenda sont ouverts (voir « Le travail courant avec
-l'Assistant général »). Celle de Dr Éclosion, **Créer un collègue IA**,
-commence un entretien : rien n'est créé sans votre bouton (voir « Créer un collègue IA »). Vous ne
-voyez que celles que vous pouvez lancer :
+de réunion** quand la messagerie et l'agenda sont ouverts et que votre accès y est posé par
+l'exploitant (voir « Le travail courant avec l'Assistant général »). Celle de Dr Éclosion,
+**Créer un collègue IA**, commence un entretien : rien n'est créé sans votre bouton (voir « Créer un
+collègue IA »). Vous ne voyez que celles que vous pouvez lancer :
 l'application est ouverte, et connectée à votre compte si elle le demande. Pour un travail
 d'équipe, chaque collègue chargé de lire une source doit déjà y avoir accès. Choisir une tâche
 l'envoie au collègue indiqué, dans une conversation avec lui seul. Si le collègue choisi ne propose
