@@ -1492,7 +1492,8 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
     (`channel_threads.working_turns`), chaque tour avec son échéance, que lui seul efface. Un tour
     refusé par le verrou du fil, ou une page qui finit le sien, ne libère pas la file d'un autre
     tour. Échéance d'un tour du serveur : deux fois le délai d'un tour sans navigateur ; d'une
-    page : 2 minutes, repoussées toutes les 30 secondes par son battement.
+    page : 2 minutes, repoussées toutes les 30 secondes par son battement, et retirée, quand
+    la page est rechargée ou fermée, à la fin de l'exécution qui continue sans elle (#1910).
   - **Un message ne repart pas deux fois** : un tour qui a commencé (son message est dans
     l'historique) n'est pas relancé, qu'il ait fini sur une validation, une question, un arrêt ou
     une erreur. Un envoi raté depuis la page attend la personne ; le serveur ne le renvoie pas.

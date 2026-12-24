@@ -35,6 +35,8 @@ export type ClientOptions = {
    * corps (le run en cours d'une action d'ordinateur, `lib/computers/call.ts`).
    */
   headers?: Record<string, string>;
+  /** Escouade (#1910) : la requête finit même si la page s'en va (`fetch`, `keepalive`). */
+  keepalive?: boolean;
 };
 
 // #1265. Chaque connexion garde le contrôle de la session qui l'a ouverte.
@@ -127,6 +129,7 @@ async function send(path: string, options: ClientOptions): Promise<Response> {
       body:
         options.body === undefined ? undefined : JSON.stringify(options.body),
       ...(options.signal ? { signal: options.signal } : {}),
+      ...(options.keepalive ? { keepalive: true } : {}),
     });
   } catch (error) {
     throw unreachable(error, options);

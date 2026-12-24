@@ -1910,6 +1910,8 @@ const fileDAttente = createFileDAttente({
       ?.messages.some(
         (message) => (message as { id?: unknown }).id === messageId,
       ) === true,
+  // Escouade (#1910) : une page partie en plein tour, quand l'exécution qu'elle a laissée finit.
+  aFini: (threadId, turn) => channelStore.signalBusy(threadId, false, turn),
 });
 
 /**

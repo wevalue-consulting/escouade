@@ -206,8 +206,8 @@ ses appels.
 - **Plus de deux minutes** : si le point est apparu sur **Sujets**, allez montrer le compte rendu, puis
   revenez de la même façon. La réponse sur les écoles continue pendant ce temps. Notez la durée dans le
   rejeu.
-- **La page s'est rechargée** : les deux réponses continuent, et se retrouvent par **Sujets**. La barre de
-  gauche peut rester sur **En cours** jusqu'à deux minutes de trop.
+- **La page s'est rechargée** : les deux réponses continuent, et se retrouvent par **Sujets**. Un message
+  écrit pendant une réponse part à la fin de celle-ci (#1910).
 
 ## 3. La sortie de réunion (1 minute 45)
 

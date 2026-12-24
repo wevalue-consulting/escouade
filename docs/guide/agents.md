@@ -511,10 +511,12 @@ chacune de ses étapes, et en tient compte pour la suite sans attendre la fin du
   échoue, ils reviennent en attente, à leur place ; après trois échecs, le serveur ne réessaie plus,
   et ils partent quand vous rouvrez la conversation. Tant qu'un message attend ainsi, le serveur
   n'envoie rien de plus récent avant lui.
-- **Une page rechargée ou fermée en plein tour** ne retient pas vos messages : la page redit au
-  serveur, toutes les 30 secondes, que son tour continue. Sans nouvelles d'elle pendant 2 minutes,
-  le serveur tient ce tour pour fini, et vos messages partent 30 secondes plus tard si aucune page
-  ouverte ne les a pris.
+- **Une page rechargée ou fermée en plein tour** ne retient pas vos messages : en partant, elle le dit
+  au serveur (#1910). La réponse en cours continue sur le serveur ; ce que vous écrivez pendant part à
+  sa fin, et ce que vous écrivez après part tout de suite. Une page qui disparaît sans pouvoir le dire
+  (navigateur arrêté brutalement, réseau coupé) cesse de redire, toutes les 30 secondes, que son tour
+  continue. Au bout de 2 minutes, le serveur tient ce tour pour fini, et vos messages partent
+  30 secondes plus tard si aucune page ouverte ne les a pris.
 - **Deux tours qui se croisent** retiennent vos messages jusqu'à la fin des deux : votre page qui
   finit son tour pendant une tâche programmée, ou une livraison qui arrive pendant le tour de votre
   page, ne les fait pas partir au milieu de l'autre tour.

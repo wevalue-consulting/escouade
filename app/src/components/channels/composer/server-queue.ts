@@ -84,7 +84,15 @@ export function beatTurn(
 export type TabTurnSend = {
   busy: (channelId: string, busy: boolean, turn: string) => Promise<unknown>;
   alive: (channelId: string, turn: string) => Promise<unknown>;
+  /** Escouade (#1910) : la page s'en va en plein tour (rechargée, fermée, quittée). */
+  leave: (channelId: string, turn: string) => Promise<unknown>;
 };
+
+/** Écoute le départ de la page. Rend l'arrêt de l'écoute. */
+function onPageLeave(run: () => void): () => void {
+  window.addEventListener("pagehide", run);
+  return () => window.removeEventListener("pagehide", run);
+}
 
 /**
  * Les signaux du tour de cet onglet (`channel-chat.tsx`, `takeTurn`) : « travaille » au premier
@@ -98,12 +106,19 @@ export type TabTurnSend = {
  *   le serveur gardait le fil « au travail » jusqu'à la fin de la fenêtre de l'onglet.
  * - **Un battement à la fois.** Un battement qui attend encore son tour dans la file des signaux
  *   (le serveur lent à répondre) n'en appelle pas un second : il redit déjà la même chose.
+ * - **Au départ de la page** (#1910), le tour le dit tout de suite, sans attendre la file des signaux,
+ *   que la page n'aura pas le temps de vider. Le serveur retire l'inscription, ou la garde jusqu'à la
+ *   fin de l'exécution qui continue sans la page (`leave`, `file-d-attente.ts`). Avant, un
+ *   rechargement la laissait deux minutes, et le message suivant attendait derrière une réponse finie.
+ *   L'écoute dure jusqu'à la réponse à « a fini », qu'un départ juste après la fin peut couper. Une
+ *   page que le navigateur garde et rend (« Précédent ») se réinscrit à son battement suivant.
  */
 export function tabTurnSignals(
   send: TabTurnSend,
   options: {
     newTurn?: () => string;
     beat?: (beat: () => void) => () => void;
+    onLeave?: (leave: () => void) => () => void;
   } = {},
 ): { start: (channelId: string) => void; end: () => void } {
   const session = outboxSession();
@@ -111,7 +126,9 @@ export function tabTurnSignals(
   const beat = options.beat ?? ((run: () => void) => beatTurn(run));
   let chain: Promise<unknown> = Promise.resolve();
   let current: { channelId: string; turn: string } | undefined;
+  const onLeave = options.onLeave ?? onPageLeave;
   let stopBeat: (() => void) | undefined;
+  let stopLeave: (() => void) | undefined;
   let beatWaiting = false;
   const next = (signal: () => Promise<unknown>) => {
     // #1101 : un battement ou une fin de tour a pu attendre une réponse
@@ -123,6 +140,7 @@ export function tabTurnSignals(
   return {
     start(channelId) {
       stopBeat?.();
+      stopLeave?.();
       const turn = { channelId, turn: newTurn() };
       current = turn;
       next(() => send.busy(turn.channelId, true, turn.turn));
@@ -134,6 +152,10 @@ export function tabTurnSignals(
           return send.alive(turn.channelId, turn.turn);
         });
       });
+      stopLeave = onLeave(() => {
+        if (session === outboxSession())
+          void send.leave(turn.channelId, turn.turn).catch(() => undefined);
+      });
     },
     end() {
       stopBeat?.();
@@ -141,6 +163,9 @@ export function tabTurnSignals(
       const turn = current;
       current = undefined;
       if (turn) next(() => send.busy(turn.channelId, false, turn.turn));
+      const stop = stopLeave;
+      stopLeave = undefined;
+      if (stop) chain = chain.then(stop);
     },
   };
 }
