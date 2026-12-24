@@ -14,6 +14,7 @@ import {
 } from "./headless-tools";
 import type { AuditInitiator } from "./initiator";
 import { MiddlewareSansPerte } from "./middleware-sans-perte";
+import { avecLaRaisonDeLArret } from "./run-stop";
 
 export { OPENBOT_WAITING_METADATA };
 
@@ -137,8 +138,29 @@ export function withinNativeRun<A extends unknown[], R>(
       throw new Error(
         "This tool call is not part of a conversation, so it was not run.",
       );
-    return nativeRuns.run(run, () => execute(...args));
+    return nativeRuns.run(run, () => execute(...avecLaRaison(run, args)));
   };
+}
+
+/**
+ * Escouade (#1995) : les arguments d'un outil, dont le signal dit pourquoi il tombe. `suspend` pose
+ * `waiting` avant d'arrêter le fournisseur, et c'est ce démontage qui fait tomber le signal.
+ */
+function avecLaRaison<A extends unknown[]>(run: NativeRun, args: A): A {
+  return args.map((arg) =>
+    arg &&
+    typeof arg === "object" &&
+    "abortSignal" in arg &&
+    arg.abortSignal instanceof AbortSignal
+      ? {
+          ...arg,
+          abortSignal: avecLaRaisonDeLArret(
+            arg.abortSignal,
+            () => run.waiting !== undefined,
+          ),
+        }
+      : arg,
+  ) as A;
 }
 
 export async function executeNativeApprovalTool<T>(

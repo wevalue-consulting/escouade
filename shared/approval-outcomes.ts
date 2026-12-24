@@ -302,6 +302,14 @@ export const NOT_RUN_WHILE_WAITING = notRun(
 );
 
 /**
+ * Escouade (#1995) : un appel d'application parti dans le même pas qu'une étape qui attend la personne,
+ * et arrêté avec le tour avant d'avoir rien écrit (`server/src/plugins/arret-des-appels.ts`). Personne
+ * n'a arrêté le tour : la phrase ne le dit pas, et dit que l'appel peut être refait.
+ */
+export const APPEL_COUPE_PAR_UNE_ATTENTE =
+  "L'appel a été arrêté avant d'aboutir : une autre étape du même tour attend la personne, par exemple une validation. Personne n'a arrêté le tour. Rien n'a été écrit ni envoyé. À redemander après la réponse de la personne, si c'est encore utile.";
+
+/**
  * Escouade (#603) : une étape demandée dans le même pas qu'une autre, que le tour n'a pas lancée
  * parce qu'une personne l'a arrêté (son Stop) pendant que l'autre s'exécutait. Un constat : le
  * middleware des outils du tour ne l'a jamais commencée (`HeadlessToolsMiddleware`).
@@ -427,6 +435,13 @@ const FOR_PERSON = new Map<string, Readonly<Record<OutcomeLanguage, string>>>([
     {
       en: "Not done. The Bot stopped to wait for you on another step.",
       fr: "Non fait. Le collègue IA s'est arrêté pour attendre votre réponse sur une autre étape.",
+    },
+  ],
+  [
+    APPEL_COUPE_PAR_UNE_ATTENTE,
+    {
+      en: "Not done: another step asked for at the same time was waiting for your answer. Nothing was written or sent. Answer it, then ask for this again if you still need it.",
+      fr: "Non fait : une autre étape demandée en même temps attendait votre réponse. Rien n'a été écrit ni envoyé. Répondez-y, puis redemandez cette action si elle est encore utile.",
     },
   ],
   [
