@@ -738,3 +738,72 @@ for (const texteInitial of [false, true])
     });
     expect(reprise[2]?.content).toBe(texteInitial ? "Au bon pas." : undefined);
   });
+
+// #2100. Le fournisseur lance les vingt outils d'un pas d'un coup ; leurs événements arrivent ensuite.
+test("une carte sur vingt appels garde les vingt à la reprise, même annoncés après elle", async () => {
+  const flux = new Subject<BaseEvent>();
+  const scope = nativeRunScope();
+  const fin = lastValueFrom(
+    nativeApprovalRun(input, () => flux, scope).pipe(toArray()),
+  );
+  const emit = (type: string, champs: Record<string, unknown>) =>
+    flux.next({ type, ...champs } as BaseEvent);
+  emit("RUN_STARTED", { threadId: input.threadId, runId: input.runId });
+  const ids = Array.from({ length: 20 }, (_, index) => `appel-${index + 1}`);
+  let reprise: Message[] | undefined;
+  const faits: string[] = [];
+  const executer = withinNativeRun(scope, (id: string) =>
+    executeNativeApprovalTool(id, {}, id, undefined, async () => {
+      if (id === ids[0]) {
+        // La carte s'enregistre ici, telle que le magasin la garde.
+        reprise = structuredClone(currentApprovalContext()?.messages);
+        throw new HeadlessToolSuspension("Valider ?", {
+          kind: "approval",
+          requestId: "carte",
+        });
+      }
+      faits.push(id);
+      return "fait";
+    }),
+  );
+  const appels = ids.map((id) => executer(id).catch((error) => error));
+  for (const toolCallId of ids) {
+    emit("TOOL_CALL_START", {
+      toolCallId,
+      toolCallName: toolCallId,
+      parentMessageId: "pas",
+    });
+    emit("TOOL_CALL_ARGS", { toolCallId, delta: "{}" });
+    emit("TOOL_CALL_END", { toolCallId });
+    // Un événement par tour de boucle : la carte ne doit pas partir entre deux.
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  }
+  await Promise.all(appels);
+  const publies = await fin;
+  const relus = reprise?.flatMap((message) =>
+    message.role === "assistant"
+      ? (message.toolCalls ?? []).map((appel) => appel.id)
+      : [],
+  );
+  expect(relus).toEqual(ids);
+  // Rien de fait hors de ce que la reprise relit, et la conversation les porte tous.
+  expect(relus).toEqual(expect.arrayContaining(faits));
+  expect(
+    publies.filter((event) => event.type === "TOOL_CALL_END"),
+  ).toHaveLength(20);
+});
+
+test("un appel lancé que le fil n'annonce jamais échoue seul, et ne retient pas la carte sans fin", async () => {
+  const { executer, terminer, fin } = entrelaces(false);
+  const perdu = executer(async () => {}, "jamais-annonce").catch(
+    (error: Error) => error.message,
+  );
+  let parti = false;
+  await executer(async () => {
+    parti = true;
+  });
+  expect(parti).toBe(true);
+  expect(await perdu).toContain("not emitted");
+  terminer("incomplet");
+  await fin;
+});

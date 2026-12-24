@@ -96,6 +96,8 @@ type NativeRun = {
   stopped?: Error;
   open: ReadonlySet<string>;
   pending: Map<Promise<unknown>, PendingStep>;
+  /** Escouade (#2100) : les appels que le fournisseur a déjà lancés, annoncés dans le fil ou non. */
+  launched: Set<string>;
   abort(): void;
   waitForCall(id: string): Promise<void>;
   suspend(error: HeadlessToolSuspension): Promise<void>;
@@ -141,6 +143,29 @@ export function withinNativeRun<A extends unknown[], R>(
   };
 }
 
+/**
+ * Escouade (#2100) : attend que chaque appel déjà lancé soit dans la conversation.
+ *
+ * Le fournisseur lance tous les outils d'un pas d'un coup, quand il a fini de répondre ; leurs
+ * événements arrivent encore, un par un. Une carte ouverte par le premier s'enregistrait avec les
+ * appels annoncés jusque-là : sur vingt, la fin de la liste manquait à la reprise, même faite.
+ *
+ * Seulement les appels lancés, jamais ceux que le fil annonce : un fournisseur peut attendre un outil
+ * pour finir d'en décrire un autre (#1128). Un appel lancé que rien n'annonce échoue de son côté
+ * (`waitForCall`), sans retenir les autres au-delà.
+ */
+async function launchedCallsCaptured(run: NativeRun): Promise<void> {
+  let seen: number;
+  do {
+    // Un tour de boucle : le fournisseur lance le reste du même pas.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    seen = run.launched.size;
+    await Promise.allSettled(
+      [...run.launched].map((id) => run.waitForCall(id)),
+    );
+  } while (run.launched.size !== seen && !run.waiting && !run.stopped);
+}
+
 export async function executeNativeApprovalTool<T>(
   name: string,
   args: unknown,
@@ -153,7 +178,10 @@ export async function executeNativeApprovalTool<T>(
   if (run.stopped) throw run.stopped;
   if (!toolCallId) return execute();
   if (run.waiting) throw run.waiting;
+  run.launched.add(toolCallId);
   await run.waitForCall(toolCallId);
+  await launchedCallsCaptured(run);
+  if (run.stopped) throw run.stopped;
   if (run.waiting) throw run.waiting;
   const messages = run.messages();
   const callMessage = stepOf(messages, toolCallId);
@@ -319,6 +347,7 @@ class NativeApprovalMiddleware extends MiddlewareSansPerte {
       const awaiting = new Map<
         string,
         {
+          promise: Promise<void>;
           resolve(): void;
           reject(error: Error): void;
           timer: ReturnType<typeof setTimeout>;
@@ -346,6 +375,7 @@ class NativeApprovalMiddleware extends MiddlewareSansPerte {
         state: input.state,
         open,
         pending: new Map(),
+        launched: new Set(),
         abort() {
           run.stopped = new Error("The native tool run was stopped.");
           interrupt();
@@ -353,17 +383,17 @@ class NativeApprovalMiddleware extends MiddlewareSansPerte {
         },
         waitForCall(id) {
           if (captured.has(id)) return Promise.resolve();
-          return new Promise<void>((resolve, reject) => {
-            const timer = setTimeout(() => {
-              awaiting.delete(id);
-              reject(
-                new Error(
-                  "The native tool call was not emitted through AG-UI.",
-                ),
-              );
-            }, 2_000);
-            awaiting.set(id, { resolve, reject, timer });
-          });
+          const already = awaiting.get(id);
+          if (already) return already.promise;
+          const { promise, resolve, reject } = Promise.withResolvers<void>();
+          const timer = setTimeout(() => {
+            awaiting.delete(id);
+            reject(
+              new Error("The native tool call was not emitted through AG-UI."),
+            );
+          }, 2_000);
+          awaiting.set(id, { promise, resolve, reject, timer });
+          return promise;
         },
         async suspend(error) {
           // Stop the provider, then let every call it already started settle before ending the run.
