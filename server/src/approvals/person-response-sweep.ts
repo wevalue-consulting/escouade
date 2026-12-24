@@ -110,6 +110,11 @@ export function lanceurDesReprises(
  * nouveau, et la personne n'est pas prévenue deux fois. Une reprise coupée depuis plus de
  * {@link PERSON_QUESTION_RETENTION_MS} part avec la purge, sans avis, comme une réponse arrêtée de
  * cet âge (#410).
+ *
+ * Ou un avis de délai à remettre (#656), pendant {@link PERSON_QUESTION_RETENTION_MS} à partir du
+ * délai (`deadlineAt`, #683) : comptés depuis la réponse, les sept jours pouvaient être passés quand
+ * le délai tombait, et une première remise en échec perdait l'avis. Un avis mis en file avant #683
+ * n'a pas cette heure : il garde la règle d'avant, une première remise quel que soit son âge.
  */
 const TO_CARRY_ON = sql`(
   "work_items"."attempts" < ${PERSON_RESPONSE_ATTEMPTS}
@@ -120,8 +125,12 @@ const TO_CARRY_ON = sql`(
   )
   or (
     "work_items"."payload"->>'deadlineNotice' = 'true'
-    and ("work_items"."attempts" = ${PERSON_RESPONSE_ATTEMPTS}
-      or "work_items"."created_at" > now() - make_interval(secs => ${PERSON_QUESTION_RETENTION_MS / 1000}))
+    and case when "work_items"."payload" ? 'deadlineAt'
+      then ("work_items"."payload"->>'deadlineAt')::timestamptz
+        > now() - make_interval(secs => ${PERSON_QUESTION_RETENTION_MS / 1000})
+      else "work_items"."attempts" = ${PERSON_RESPONSE_ATTEMPTS}
+        or "work_items"."created_at" > now() - make_interval(secs => ${PERSON_QUESTION_RETENTION_MS / 1000})
+    end
   )
 )`;
 
@@ -280,8 +289,23 @@ export function createPersonResponseTick(deps: {
         }
         return;
       }
-      await approvalQueue.release({ ...ours(item), delayMs: 60_000 });
-      throw error;
+      /*
+       * Escouade (#684) : UN SEUL DIAGNOSTIC, ET IL DIT LA SUITE. L'écriture du fil ne signale pas cette
+       * panne (`recordDeadlineLine`) : elle dirait que l'avis reste en mémoire, alors qu'il reste en
+       * file.
+       */
+      if (await approvalQueue.release({ ...ours(item), delayMs: 60_000 }))
+        console.error(
+          JSON.stringify({
+            type: "person-response-deadline-retry",
+            message:
+              "L'avis de délai n'a pas pu être remis. Sa remise sera retentée.",
+            error: reasonWithoutStatement(error),
+            timestamp: new Date().toISOString(),
+          }),
+        );
+      else throw error;
+      return;
     }
     if (await approvalQueue.finish(ours(item)))
       await say(payload, line, false).catch(
@@ -342,7 +366,10 @@ export function createPersonResponseTick(deps: {
           ? await approvalQueue.release({
               ...ours(item),
               delayMs: 0,
-              payload: { deadlineNotice: true },
+              payload: {
+                deadlineNotice: true,
+                deadlineAt: new Date().toISOString(),
+              },
             })
           : await approvalQueue.finish(ours(item));
       if (!closed)

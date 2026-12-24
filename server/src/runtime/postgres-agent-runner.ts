@@ -1021,7 +1021,13 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
     await Promise.all(unique.map((threadId) => this.#queues.get(threadId)));
   }
 
-  /** Écrit un avis sans lancer de tour, même si le tour arrêté finit d'écrire plus tard. */
+  /**
+   * Écrit un avis sans lancer de tour, même si le tour arrêté finit d'écrire plus tard.
+   *
+   * Escouade (#684) : un échec est rendu à l'appelant, qui le journalise et sait seul si l'avis sera
+   * remis de nouveau. `onWriteError` ne le reçoit pas : rien de l'avis n'est en mémoire avant que la
+   * base l'ait, et « elle reste en mémoire » serait faux.
+   */
   async recordDeadlineLine(input: DeadlineLine): Promise<void> {
     const { ownerUserId, threadId, id, text } = input;
     const loaded = await this.ensureLoaded(threadId);
@@ -1031,7 +1037,7 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
       ɵGLOBAL_STORE.peek(threadId)?.ownerId !== ownerUserId
     )
       throw new ThreadNotFoundError(threadId);
-    await this.#chain(threadId, async () => {
+    const ecrire = async () => {
       const message = { id, role: "assistant" as const, content: text };
       const saved = await this.#database.transaction(async (tx) => {
         const [row] = await tx
@@ -1073,7 +1079,8 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
         noticesDuringRun.get(store) ?? new Map<string, DeadlineMessage>();
       pending.set(id, saved);
       noticesDuringRun.set(store, pending);
-    });
+    };
+    await this.#chain(threadId, ecrire, false);
     await this.ensureLoaded(threadId);
   }
 
@@ -1253,14 +1260,13 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
     store.removeThread.call(ɵGLOBAL_STORE, threadId, thread);
   }
 
-  #chain(threadId: string, write: () => Promise<void>) {
+  /** `signaler` faux : l'appelant attend le résultat et journalise l'échec lui-même (#684). */
+  #chain(threadId: string, write: () => Promise<void>, signaler = true) {
     const previous = this.#queues.get(threadId) ?? Promise.resolve();
     const result = previous.then(write);
     const next = result
       .catch((error) => {
-        // La boucle qui remet l'avis journalise elle-même l'abandon du fil effacé.
-        if (!(error instanceof ThreadNotFoundError))
-          this.#onWriteError(error, threadId);
+        if (signaler) this.#onWriteError(error, threadId);
       })
       .finally(() => {
         if (this.#queues.get(threadId) === next) this.#queues.delete(threadId);

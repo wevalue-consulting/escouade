@@ -2185,6 +2185,130 @@ describe("#410 : la réponse à une question du collègue IA", () => {
     }
   }, 30_000);
 
+  /**
+   * Escouade (#683) : une réponse dont le tour a atteint son délai, et dont l'avis n'a pas encore pu
+   * s'écrire. `panne` rendue fausse rétablit l'écriture.
+   */
+  async function avisEnPanne(ageDeLaReponse: string) {
+    const { task, key } = await answeredQuestion();
+    const laReponse = and(
+      eq(workItems.kind, "person.response"),
+      eq(workItems.key, key),
+    );
+    await database
+      .update(workItems)
+      .set({ createdAt: sql`now() - ${ageDeLaReponse}::interval` })
+      .where(laReponse);
+    const etat = { panne: true, tours: 0, essais: 0, ecrites: [] as string[] };
+    const tick = answerTick({
+      approvalContinuationRunner: (async () => {
+        etat.tours++;
+        throw new TurnTimedOutError("The turn reached its time limit.");
+      }) as unknown as LanceurDesReprises,
+      recordDeadlineLine: async (ligne) => {
+        etat.essais++;
+        if (etat.panne) throw new Error("Écriture indisponible.");
+        etat.ecrites.push(ligne.id);
+      },
+    });
+    /** L'attente passée : l'avis est dû maintenant. */
+    const rendreDu = () =>
+      database.update(workItems).set({ runAt: sql`now()` }).where(laReponse);
+    return { task, key, laReponse, etat, tick, rendreDu };
+  }
+
+  test("#683 : une réponse vieille de sept jours garde ses remises de l'avis, comptées depuis le délai", async () => {
+    const { task, key, etat, tick, rendreDu } = await avisEnPanne("8 days");
+    const id = `person-response:${key}:deadline`;
+    await tick(); // Le tour atteint son délai.
+    await tick(); // Première remise, en panne.
+    expect(etat).toMatchObject({ tours: 1, essais: 1, ecrites: [] });
+
+    etat.panne = false;
+    await rendreDu();
+    await tick();
+    await tick();
+    expect(etat).toEqual({ panne: false, tours: 1, essais: 2, ecrites: [id] });
+    expect((await answerRow(key)).finishedAt).not.toBeNull();
+    expect((await conversation(task.channelId))?.lastMessageSourceId).toBe(id);
+  }, 30_000);
+
+  test("#683 : sept jours après le délai, l'avis n'est plus remis, même si la réponse est plus récente", async () => {
+    const { key, laReponse, etat, tick, rendreDu } =
+      await avisEnPanne("1 minute");
+    await tick();
+    await tick();
+    expect(etat).toMatchObject({ tours: 1, essais: 1 });
+    const delaiVieuxDe = (age: string) =>
+      database
+        .update(workItems)
+        .set({
+          payload: sql`${workItems.payload} || jsonb_build_object('deadlineAt', now() - ${age}::interval)`,
+        })
+        .where(laReponse);
+
+    // Juste avant la fin de la fenêtre : une remise de plus, encore en panne.
+    await delaiVieuxDe("6 days 23 hours");
+    await rendreDu();
+    await tick();
+    expect(etat.essais).toBe(2);
+
+    // Juste après : plus rien, même l'écriture rétablie.
+    etat.panne = false;
+    await delaiVieuxDe("7 days 1 hour");
+    await rendreDu();
+    await tick();
+    expect(etat).toEqual({ panne: false, tours: 1, essais: 2, ecrites: [] });
+    expect((await answerRow(key)).finishedAt).toBeNull();
+  }, 30_000);
+
+  test("#683 : un avis mis en file avant l'heure du délai garde sa première remise, quel que soit son âge", async () => {
+    const { key, laReponse, etat, tick, rendreDu } =
+      await avisEnPanne("8 days");
+    await tick();
+    await database
+      .update(workItems)
+      .set({ payload: sql`${workItems.payload} - 'deadlineAt'` })
+      .where(laReponse);
+    await tick();
+    expect(etat).toMatchObject({ tours: 1, essais: 1 });
+    // Comme avant : après cette remise en échec, l'âge de la réponse compte.
+    etat.panne = false;
+    await rendreDu();
+    await tick();
+    expect(etat).toMatchObject({ tours: 1, essais: 1, ecrites: [] });
+    expect((await answerRow(key)).finishedAt).toBeNull();
+  }, 30_000);
+
+  test("#684 : une panne à la remise de l'avis donne un seul diagnostic, qui dit qu'elle sera retentée", async () => {
+    const { key, etat, tick, rendreDu } = await avisEnPanne("1 minute");
+    await tick();
+    const journal = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await tick();
+      expect(journal).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(journal.mock.calls[0]![0])).toMatchObject({
+        type: "person-response-deadline-retry",
+        message:
+          "L'avis de délai n'a pas pu être remis. Sa remise sera retentée.",
+        error: "Écriture indisponible.",
+      });
+      etat.panne = false;
+      await rendreDu();
+      await tick();
+      await tick();
+      expect(journal).toHaveBeenCalledTimes(1);
+    } finally {
+      journal.mockRestore();
+    }
+    expect(etat).toEqual({
+      panne: false,
+      tours: 1,
+      essais: 2,
+      ecrites: [`person-response:${key}:deadline`],
+    });
+  }, 30_000);
+
   test("#656 : après une panne d'écriture du délai, seule la ligne de la conversation est reprise", async () => {
     const { task, key } = await answeredQuestion();
     const id = `person-response:${key}:deadline`;

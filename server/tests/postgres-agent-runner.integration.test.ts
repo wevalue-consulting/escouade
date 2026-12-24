@@ -202,6 +202,58 @@ describe("PostgresAgentRunner", () => {
     expect(erreurs).toEqual([]);
   });
 
+  test("#684 : une panne à l'écriture d'un avis va à l'appelant, sans dire que l'avis reste en mémoire ; un run garde ce diagnostic", async () => {
+    const erreurs: string[] = [];
+    let panne = false;
+    const target = await PostgresAgentRunner.create({
+      database: new Proxy(database, {
+        get(base, nom, recepteur) {
+          if (nom === "transaction" && panne)
+            return async () => {
+              throw new Error("Écriture indisponible.");
+            };
+          return Reflect.get(base, nom, recepteur);
+        },
+      }),
+      onWriteError: (_error, threadId) => erreurs.push(threadId),
+    });
+    runners.push(target);
+    const threadId = `t-${randomUUID()}`;
+    const owner = `u-${randomUUID()}`;
+    await ask(target, threadId, owner, "Quel jour ?", "Vendredi.");
+    await target.flush();
+    const avis = {
+      ownerUserId: owner,
+      threadId,
+      agentId: "echo",
+      id: `person-response:${randomUUID()}:deadline`,
+      text: "Le délai a expiré.",
+    };
+    const lignes = () =>
+      target
+        .getThreadMessages(threadId, { ownerId: owner })
+        .filter((message) => message.id === avis.id);
+
+    panne = true;
+    await expect(target.recordDeadlineLine(avis)).rejects.toThrow(
+      "Écriture indisponible.",
+    );
+    await target.flush();
+    expect(erreurs).toEqual([]);
+    // Rien de l'avis n'est resté en mémoire : le diagnostic générique aurait dit faux.
+    expect(lignes()).toEqual([]);
+
+    // L'écriture d'un run, elle, signale toujours la même panne.
+    await ask(target, threadId, owner, "Et la salle ?", "La grande.");
+    await target.flush();
+    expect(erreurs).toEqual([threadId]);
+
+    panne = false;
+    await target.recordDeadlineLine(avis);
+    await target.recordDeadlineLine(avis);
+    expect(lignes()).toHaveLength(1);
+  });
+
   test("l'avis de délai s'ajoute une seule fois au fil de sa personne, sans nouveau run", async () => {
     const first = await runner();
     const owner = `u-${randomUUID()}`;
