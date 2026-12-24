@@ -35,6 +35,7 @@ import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/ui/toast";
 import { grantRoster } from "@/lib/agents/grant-roster";
+import { nomCollegue } from "@/lib/agents/nom-collegue";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { t } from "@/lib/i18n";
 import { useManagePaths } from "@/lib/manage-paths";
@@ -175,7 +176,7 @@ export function SkillPage({ slug }: { slug: string }) {
                 <div key={bot.id}>
                   <Item size="sm">
                     <ItemContent>
-                      <ItemTitle>{bot.name}</ItemTitle>
+                      <ItemTitle>{nomCollegue(bot)}</ItemTitle>
                       <ItemDescription>
                         {bot.hidden
                           ? t(
@@ -199,8 +200,8 @@ export function SkillPage({ slug }: { slug: string }) {
                        */}
                       <Switch
                         aria-label={t(
-                          `${bot.name} propose ${skill.title}`,
-                          `${bot.name} offers ${skill.title}`,
+                          `${nomCollegue(bot)} propose ${skill.title}`,
+                          `${nomCollegue(bot)} offers ${skill.title}`,
                         )}
                         checked={held}
                         disabled={

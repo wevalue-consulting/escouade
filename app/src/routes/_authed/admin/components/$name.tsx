@@ -46,6 +46,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { nomCollegue } from "@/lib/agents/nom-collegue";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
   saveComponentDraftMutationOptions,
@@ -161,7 +162,10 @@ function RouteComponent() {
      * the last one opened would be what a save wrote back.
      */
     <ComponentDetail
-      bots={agents.data ?? []}
+      bots={(agents.data ?? []).map((agent) => ({
+        id: agent.id,
+        name: nomCollegue(agent),
+      }))}
       component={component}
       dataFunctions={dataFunctions.data ?? []}
       key={component.name}

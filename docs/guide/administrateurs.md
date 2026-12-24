@@ -3023,7 +3023,8 @@ lectures de Grist (`grist/list_documents`, `grist/list_tables`, `grist/read_reco
 
 **Les collègues installés à l'accueil** (#895). Une installation visible peut apparaître dans
 la sélection courte même si aucune de ses tâches n'est disponible. La mention **(catalogue)**
-distingue les homonymes. Une fiche dont la version installée diffère de la version livrée
+distingue les homonymes. Vous la retrouvez là où vous donnez des outils ou une compétence, et dans
+la question posée avant une suppression (#2010). Une fiche dont la version installée diffère de la version livrée
 ne propose pas de première tâche.
 
 Si une proposition d'équipe manque, vérifiez qui doit effectuer chaque lecture. La fiche doit

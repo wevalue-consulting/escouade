@@ -35,6 +35,7 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
+import { nomCollegue } from "@/lib/agents/nom-collegue";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { t } from "@/lib/i18n";
 import { providerRefusalForPerson } from "@/lib/i18n/server-words";
@@ -434,7 +435,9 @@ export function RoutinesList({
                                 />
                               </span>
                             ) : null}
-                            {bot?.name ?? t("Un collègue IA", "A Bot")}
+                            {bot
+                              ? nomCollegue(bot)
+                              : t("Un collègue IA", "A Bot")}
                           </Chip>
                         </Link>
                       ) : null}

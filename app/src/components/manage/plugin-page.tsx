@@ -59,6 +59,7 @@ import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { grantRoster } from "@/lib/agents/grant-roster";
 import { grantSummary } from "@/lib/agents/grant-summary";
+import { nomCollegue } from "@/lib/agents/nom-collegue";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { stepsNotRecorded } from "@/lib/audit/not-recorded-words";
 import { ALWAYS_ON_APP } from "@/lib/connections/rows";
@@ -473,7 +474,7 @@ export function PluginPage({
     ],
   }).map((agent) => ({
     id: agent.id,
-    name: agent.name,
+    name: nomCollegue(agent),
     hidden: agent.hidden,
   }));
   /*
@@ -485,7 +486,7 @@ export function PluginPage({
   const botNames = Object.fromEntries(
     [...(agents ?? []), ...(hiddenAgents ?? [])].map((agent) => [
       agent.id,
-      agent.name,
+      nomCollegue(agent),
     ]),
   );
 

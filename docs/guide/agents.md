@@ -62,7 +62,10 @@ des collègues du catalogue. Avec le paquet par défaut, l'Assistant général e
 spécialistes. La liste complète présente aussi Dr Éclosion, Courrier, Subventions, Veille, Accueil
 (les nouveaux arrivants) et Documentation (#1346). Le bouton au-dessus de la liste permet de voir
 tous vos collègues.
-Si deux portent le même nom, la mention **(catalogue)** distingue celui qui vient du catalogue.
+Si deux portent le même nom, la mention **(catalogue)** distingue celui qui vient du catalogue. Elle
+reste affichée là où vous choisissez un collègue IA (compétences, routines, responsabilités,
+mémoire), dans les accords à donner, et quand on vous demande de confirmer sa réinitialisation ou sa
+suppression (#2010).
 
 Sélectionnez un collègue en cliquant sur sa ligne ou avec les flèches du clavier. Un lecteur d'écran
 annonce ce choix comme le groupe **Choisir à qui écrire** (#1556). Vérifiez son nom

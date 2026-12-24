@@ -23,6 +23,7 @@ import {
   FieldSet,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { nomCollegue } from "@/lib/agents/nom-collegue";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import type {
   ApprovalBacktest,
@@ -79,7 +80,7 @@ function botLabels(
   const labels: Record<string, string> = {
     "*": t("Tous les collègues IA", "Every Bot"),
   };
-  for (const bot of bots ?? []) labels[bot.id] = bot.name;
+  for (const bot of bots ?? []) labels[bot.id] = nomCollegue(bot);
   if (!(current in labels))
     labels[current] = current || t("Aucun collègue IA", "No Bot");
   return labels;

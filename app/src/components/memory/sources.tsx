@@ -41,6 +41,7 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
+import { nomCollegue } from "@/lib/agents/nom-collegue";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { intlLocale, t } from "@/lib/i18n";
 import { memorySourceStatus } from "@/lib/i18n/server-words";
@@ -321,7 +322,7 @@ export function MemorySources({ agentId: fixedBot }: { agentId?: string }) {
                     <Select
                       items={bots.data?.map((bot) => ({
                         value: bot.id,
-                        label: bot.name,
+                        label: nomCollegue(bot),
                       }))}
                       onValueChange={(value) => {
                         setAgentId(value ?? "");
@@ -341,7 +342,7 @@ export function MemorySources({ agentId: fixedBot }: { agentId?: string }) {
                       <SelectContent>
                         {bots.data?.map((bot) => (
                           <SelectItem key={bot.id} value={bot.id}>
-                            {bot.name}
+                            {nomCollegue(bot)}
                           </SelectItem>
                         ))}
                       </SelectContent>

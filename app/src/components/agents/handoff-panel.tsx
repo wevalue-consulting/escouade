@@ -25,6 +25,7 @@ import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { handoffRoster } from "@/lib/agents/handoff-roster";
 import { setHandoffGrantMutationOptions } from "@/lib/agents/mutations";
+import { nomCollegue } from "@/lib/agents/nom-collegue";
 import {
   agentHandoffQueryOptions,
   agentListQueryOptions,
@@ -168,7 +169,7 @@ export function HandoffPanel({ agentId }: { agentId: string }) {
                   />
                 </ItemMedia>
                 <ItemContent>
-                  <ItemTitle>{candidate.name}</ItemTitle>
+                  <ItemTitle>{nomCollegue(candidate)}</ItemTitle>
                   {/*
                    * Said on the row, because otherwise it is a coworker that is not on your roster
                    * appearing in a list with no explanation. It is here only because this Bot may
@@ -190,8 +191,8 @@ export function HandoffPanel({ agentId }: { agentId: string }) {
                   ) : (
                     <Switch
                       aria-label={t(
-                        `Permettre à ce collègue IA de solliciter ${candidate.name}`,
-                        `Let this Bot ask ${candidate.name}`,
+                        `Permettre à ce collègue IA de solliciter ${nomCollegue(candidate)}`,
+                        `Let this Bot ask ${nomCollegue(candidate)}`,
                       )}
                       checked={reachable.includes(candidate.id)}
                       disabled={!canGrant || setGrant.isPending}

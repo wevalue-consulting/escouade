@@ -31,6 +31,7 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
+import { useNomCollegue } from "@/lib/agents/nom-collegue";
 import type { AgentProfile } from "@/lib/agents/queries";
 import {
   giveBotAppMutationOptions,
@@ -129,6 +130,7 @@ export function AccessSections({ agent }: { agent: AgentProfile }) {
  * the server would refuse it.
  */
 function YourApps({ agent }: { agent: AgentProfile }) {
+  const nom = useNomCollegue(agent.id, agent.name);
   const giveable = useQuery(giveableAppsQueryOptions());
   const held = useQuery(botAppsQueryOptions(agent.id));
   const give = useMutation(giveBotAppMutationOptions(queryClient));
@@ -157,8 +159,8 @@ function YourApps({ agent }: { agent: AgentProfile }) {
   return (
     <PageSection
       description={t(
-        `Activez une application pour ${elide("que", agent.name)} puisse l'utiliser. Il utilise toujours le compte de la personne qui le sollicite.`,
-        `Turn on an app to let ${agent.name} use it. It always uses the account of whoever is asking.`,
+        `Activez une application pour ${elide("que", nom)} puisse l'utiliser. Il utilise toujours le compte de la personne qui le sollicite.`,
+        `Turn on an app to let ${nom} use it. It always uses the account of whoever is asking.`,
       )}
       title={t("Vos applications", "Your apps")}
     >
@@ -226,20 +228,20 @@ function YourApps({ agent }: { agent: AgentProfile }) {
                           )
                         : granted
                           ? t(
-                              `${agent.name} peut utiliser ${yours}.`,
-                              `${agent.name} can use ${yours}.`,
+                              `${nom} peut utiliser ${yours}.`,
+                              `${nom} can use ${yours}.`,
                             )
                           : t(
-                              `${agent.name} ne peut pas utiliser ${yours}.`,
-                              `${agent.name} can't use ${yours}.`,
+                              `${nom} ne peut pas utiliser ${yours}.`,
+                              `${nom} can't use ${yours}.`,
                             )}
                     </ItemDescription>
                   </ItemContent>
                   <ItemActions>
                     <Switch
                       aria-label={t(
-                        `Autoriser ${agent.name} à utiliser ${app.displayName}`,
-                        `Let ${agent.name} use ${app.displayName}`,
+                        `Autoriser ${nom} à utiliser ${app.displayName}`,
+                        `Let ${nom} use ${app.displayName}`,
                       )}
                       checked={granted}
                       disabled={busy || locked}
