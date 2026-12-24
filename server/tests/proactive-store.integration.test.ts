@@ -7,7 +7,10 @@ import { createDatabase } from "../src/db/client";
 import { agents, users } from "../src/db/schema/core";
 import { agentProfiles } from "../src/db/schema/coworker";
 import { mcpServers, mcpTools } from "../src/db/schema/plugins";
-import { proactiveSettings } from "../src/db/schema/proactive";
+import {
+  proactiveSettings,
+  proactiveSuggestions,
+} from "../src/db/schema/proactive";
 import { createMemoryIngestion } from "../src/memory/ingestion";
 import { createMemoryStore } from "../src/memory/store";
 import { MemoryRefusedError } from "../src/memory/types";
@@ -351,6 +354,13 @@ test("items carry their normalized title, are listed to their owner, and are res
       (row) => row.id === suggestion.id,
     ),
   ).toBe(false);
+  /*
+   * Escouade (#923) : l'une ou l'autre décision gagne, et l'élément est lancé ou masqué selon le cas.
+   * Il part d'ici, pour que le test suivant, qui lit ce que la personne a masqué, n'en dépende pas.
+   */
+  await database
+    .delete(proactiveSuggestions)
+    .where(eq(proactiveSuggestions.id, suggestion.id));
 });
 
 test("open items stay open across check-ins until the person starts or hides one, or a check-in clears it", async () => {
@@ -381,6 +391,28 @@ test("open items stay open across check-ins until the person starts or hides one
   expect(
     (await proactive.clearSuggestion(setting.id, cleared.id))?.status,
   ).toBe("superseded");
+  // Escouade (#923) : ceux du premier Bot, l'un masqué et l'autre lancé.
+  const [firstSetting] = (await proactive.list(owner)).filter(
+    (row) => row.agentId === bot,
+  );
+  if (!firstSetting) throw new Error("setting missing");
+  for (const [title, status] of [
+    ["Renew the badge", "dismissed"],
+    ["Call the printer", "started"],
+  ] as const) {
+    const theirs = await proactive.addSuggestion({
+      ownerUserId: owner,
+      agentId: bot,
+      settingId: firstSetting.id,
+      runId: earlier,
+      title,
+      detail: `${title}.`,
+      sourceApp: null,
+      sourceRef: null,
+      sourceLink: null,
+    });
+    await proactive.resolveSuggestion(owner, theirs.id, status);
+  }
   // A later check-in's items sit beside the earlier ones: nothing is replaced wholesale.
   const latest = randomUUID();
   const fresh = await add(latest, "Send the invoice");
@@ -398,12 +430,20 @@ test("open items stay open across check-ins until the person starts or hides one
     [secondBot, "Reply to Sam"],
     [secondBot, "Send the invoice"],
   ]);
-  expect(prior.hidden).toEqual([
+  expect(
+    prior.hidden.toSorted((a, b) => a.title.localeCompare(b.title)),
+  ).toEqual([
     {
       agentId: secondBot,
       title: "Archive old tickets",
       sourceLink: null,
       sourceApp: "Issue tracker",
+    },
+    {
+      agentId: bot,
+      title: "Renew the badge",
+      sourceLink: null,
+      sourceApp: null,
     },
   ]);
   expect(prior.started).toEqual([{ title: "Book the venue" }]);
