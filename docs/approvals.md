@@ -1732,8 +1732,10 @@ Trois règles valent pour la carte d'un envoi reconnu :
 - **Un texte long y est montré en entier** dans Escouade : l'aperçu de cette carte ne coupe pas les
   textes (`WHOLE_TEXT_LIMITS`, `publicApproval` dans `service.ts`), comme celui de toute action
   d'un ordinateur depuis #804 (voir « La carte d'une action d'un ordinateur »). Slack et Teams
-  gardent leur limite (`shownWholeInChat`) : une carte fermée qu'ils ne montrent pas en entier ne
-  s'y autorise pas, et un message renvoie à Escouade.
+  gardent leur limite (`shownWholeInChat`) : un envoi reconnu qu'ils ne montrent pas en entier ne
+  s'y autorise pas, et un message renvoie à Escouade. C'est vrai de toute carte fermée et, depuis
+  #750, de l'envoi reconnu d'une catégorie rouverte, dont la carte ne l'est pas
+  (`notDecidedInChat`, `delivery/opentag-agent.ts`). Refuser y reste possible.
 - **Rien d'autre n'y est coupé** (#485 : refuser d'avance, comme #217).
   L'aperçu de cette carte garde ses deux autres limites : vingt éléments par liste ou champs par
   objet, et quatre niveaux d'imbrication, au-delà desquels il met « … ». Un 21e destinataire n'y
@@ -1839,8 +1841,8 @@ Contrepartie : une carte peut être longue. Ses détails défilent dans leur cad
   la carte la montre en entier. Une carte plus ancienne ne l'autorise pas, « Toujours » compris ;
   la refuser reste possible. Ce n'est pas un refus avant la carte, comme #485 : pour les raisons
   plus haut, l'action reste décidable dans Escouade. Une action ordinaire d'une application
-  connectée garde le choix de #104 : même coupée, elle arrive en carte et s'y autorise (#750, plus
-  étroit, vise les envois d'une catégorie rouverte). Une adresse que l'aperçu masquerait n'y arrive
+  connectée garde le choix de #104 : même coupée, elle arrive en carte et s'y autorise, sauf un envoi
+  reconnu, même d'une catégorie rouverte (#750). Une adresse que l'aperçu masquerait n'y arrive
   pas non plus, mais une telle navigation est de toute façon refusée avant la carte (#794).
 - **Le cadre de ce qui partira** (`ApprovalDetails`) défilait sans rien signaler, et des retours à
   la ligne pouvaient repousser la fin hors de la vue ; une barre de défilement superposée (macOS) ne

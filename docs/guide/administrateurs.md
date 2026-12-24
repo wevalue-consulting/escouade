@@ -612,8 +612,10 @@ Escouade sait donc ce qu'elle coupe, et une action fermée qu'elle ne montrerait
 arrive pas (voir [Décider ce qui demande une validation](#décider-ce-qui-demande-une-validation)).
 Il en va de même, fermée ou non, d'une action de l'ordinateur d'un collègue IA ou d'un dossier de
 l'ordinateur d'un agent (#822) : une longue frappe, une longue commande, le contenu d'un fichier ou
-une adresse longue se décident dans Escouade, dont la carte les montre en entier. Une action
-ordinaire d'une application connectée, elle, arrive coupée et s'y autorise, comme avant.
+une adresse longue se décident dans Escouade, dont la carte les montre en entier. Il en va de même
+d'un envoi, d'un partage, d'une publication ou d'un changement d'identifiant, même si vous avez
+rouvert sa catégorie (#750). Une autre action d'une application connectée, comme la mise à jour
+d'une fiche, arrive coupée et s'y autorise, comme avant.
 Le rendu d'OpenTag, lui, n'est pas dans ce dépôt : rien ne vérifie que Slack ou Teams ne coupent pas
 davantage ni ne réinterprètent le texte. Le mrkdwn de Slack, par exemple, affiche
 `<https://x|texte>` comme « texte » seul, et la carte adaptative de Teams a sa propre mise en page.
@@ -2156,7 +2158,9 @@ n'arrive donc pas en carte dans la messagerie : un message renvoie l'agent à Es
 décide ; la carte d'un envoi, d'un partage, d'une publication ou d'un changement d'identifiant y
 montre le texte en entier, même au-delà de 2 000 caractères (#232). C'est voulu, et la règle vaut
 pour toute carte fermée, pas seulement pour Docs ou pour une invitation : sinon l'agent
-autoriserait depuis sa messagerie un courriel coupé, qu'il n'a pas lu. Pour ces mêmes catégories, un
+autoriserait depuis sa messagerie un courriel coupé, qu'il n'a pas lu. Pour la même raison, elle
+vaut aussi pour ces quatre catégories quand vous les avez rouvertes (**Les membres choisissent**,
+#750) ; l'agent peut toujours refuser depuis sa messagerie. Pour ces mêmes catégories, un
 envoi dont la carte devrait masquer ce qui ressemble à un mot de passe, une clé ou un jeton est
 refusé avant elle, quel que soit le réglage (`mcp.call_rejected`, `refusal: secret_hidden_on_card`) :
 **Autoriser une fois** l'enverrait en clair. Cela vaut aussi pour l'ordinateur des collègues IA, et
