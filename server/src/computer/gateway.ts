@@ -903,6 +903,8 @@ export function createComputerGateway(
        */
       text?: string;
       submit?: true;
+      /** Escouade (#1987) : ce que devient le texte déjà dans le champ, que la carte dit. */
+      existing?: TypeInput["existing"];
       /** The person's Stop, on its way to the browser. See the acting methods below. */
       signal?: AbortSignal;
     },
@@ -2131,10 +2133,24 @@ export function createComputerGateway(
           // Escouade (#721) : pour la porte, quand aucune conversation ne porte l'appel du modèle.
           text: input.text,
           ...(input.submit ? { submit: true as const } : {}),
+          ...(input.existing ? { existing: input.existing } : {}),
           ...(signal ? { signal } : {}),
         },
-        (address) =>
-          post<ActionResult>(seat, "/type", input, signal, undefined, address),
+        (address) => {
+          /*
+           * Escouade (#1987) : un texte à ajouter part sous `append`, sans `text`. Un ordinateur d'avant,
+           * qui ne connaît pas `existing`, remplacerait tout : il refuse cet appel, faute de texte.
+           */
+          const { text, existing, ...rest } = input;
+          return post<ActionResult>(
+            seat,
+            "/type",
+            existing === "append" ? { ...rest, append: text } : input,
+            signal,
+            undefined,
+            address,
+          );
+        },
       );
     },
 

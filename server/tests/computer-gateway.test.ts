@@ -1243,6 +1243,28 @@ describe("the computer gateway", () => {
       expect(calls).toEqual(["type"]);
     });
 
+    // Escouade (#1987) : un ordinateur d'avant ne connaît pas `existing` et remplacerait tout.
+    test("un texte à ajouter part sans `text`, et un remplacement se dit", async () => {
+      const { gateway, requests } = await gatewayWith(PERMISSIVE);
+      const cited = { ref: "e1", snapshotId: 7, text: "Ada" };
+      const sent = async (existing?: "append" | "replace") => {
+        await gateway.type(botSeat("bot-1"), ACTOR, {
+          ...cited,
+          ...(existing ? { existing } : {}),
+        });
+        const last = requests.findLast(({ url }) => url.endsWith("/type"));
+        return JSON.parse(String(last?.init?.body));
+      };
+
+      expect(await sent("append")).toEqual({
+        ref: "e1",
+        snapshotId: 7,
+        append: "Ada",
+      });
+      expect(await sent("replace")).toEqual({ ...cited, existing: "replace" });
+      expect(await sent()).toEqual(cited);
+    });
+
     test("a submit is an activation, so an intent rule catches it too", async () => {
       // `intent` is the other way an operator writes this, and it is the one the preset leads with.
       // Enter pressed in a field presses whatever the form activates, the same as Space or a click.

@@ -294,3 +294,218 @@ describe.skipIf(!asked)("un secret que la page ne prend pas", () => {
     expect(`${texte}${ecrit}`).not.toContain(temoin);
   });
 });
+
+/**
+ * Escouade (#1987) : dans un éditeur de document, « ajoute un paragraphe » effaçait le document. À travers
+ * le vrai processus de l'ordinateur : l'instantané dit que la zone est remplie, une frappe qui l'effacerait
+ * est refusée, et le collègue IA ajoute à la suite, ou remplace quand il le dit.
+ */
+describe.skipIf(!asked)("une zone d'édition qui contient déjà du texte", () => {
+  const TOKEN = "enter-text-editor-token";
+  const LONG = "Article premier. ".repeat(20);
+  const PAGES: Record<string, string> = {
+    document:
+      "<div id=zone contenteditable role=textbox aria-label=Corps><h1>Compte rendu</h1><p>Présents : 12</p></div>",
+    simple:
+      "<div id=zone contenteditable role=textbox aria-label=Corps>Déjà là</div>",
+    image:
+      "<div id=zone contenteditable role=textbox aria-label=Corps><img alt='' width=9 height=9></div>",
+    vide: "<div id=zone contenteditable role=textbox aria-label=Corps><p><br></p></div>",
+    invite:
+      "<div id=zone contenteditable role=textbox aria-label=Corps><p><span data-slate-placeholder=true contenteditable=false>Écrivez ici</span><br></p></div>",
+    cadre: `<iframe srcdoc="<body id=zone contenteditable role=textbox aria-label=Corps><p>Présents : 12</p></body>"></iframe>`,
+    // Un éditeur qui garde son texte à lui et refait ses paragraphes à chaque frappe.
+    refait: `<div id=zone contenteditable role=textbox aria-label=Corps><p>Présents : 12</p></div><script>
+      const zone = document.getElementById("zone");
+      zone.addEventListener("input", () => {
+        const text = zone.innerText;
+        zone.replaceChildren(...text.split("\\n").filter(Boolean).map((line) => {
+          const p = document.createElement("p");
+          p.textContent = line;
+          return p;
+        }));
+      });
+    </script>`,
+    personne:
+      "<div id=zone contenteditable role=textbox aria-label=Corps data-openbot-person-filled=true>06 12 34 56 78</div>",
+    champ: "<label>Corps <input id=zone value=Brouillon></label>",
+    long: `<label>Corps <textarea id=zone>${LONG}</textarea></label>`,
+    court: "<label>Corps <textarea id=zone>Brouillon</textarea></label>",
+    date: "<label>Corps <input id=zone type=date value=2027-01-12></label>",
+  };
+  let root = "";
+  let base = "";
+  let child: ReturnType<typeof Bun.spawn> | undefined;
+  let site: ReturnType<typeof Bun.serve> | undefined;
+
+  beforeAll(async () => {
+    root = await mkdtemp(join(tmpdir(), "enter-text-editor-"));
+    const port = await reservePort();
+    base = `http://127.0.0.1:${port}`;
+    child = Bun.spawn([process.execPath, "src/index.ts"], {
+      cwd: join(import.meta.dir, ".."),
+      env: {
+        ...process.env,
+        COMPUTER_TOKEN: TOKEN,
+        COMPUTER_BROWSER_BACKEND: "managed",
+        COMPUTER_BROWSER_MODE: "headless",
+        PORT: String(port),
+        PROFILES_DIR: join(root, "profiles"),
+        WORKSPACE_DIR: join(root, "workspace"),
+        EGRESS_POLICY_REQUIRED: "0",
+        ACTION_TIMEOUT_MS: "2000",
+      },
+      stdout: "ignore",
+      stderr: "inherit",
+    });
+    site = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: (request) =>
+        new Response(
+          `<!doctype html><meta charset=utf-8><title>Document</title>${PAGES[new URL(request.url).pathname.slice(1)]}`,
+          { headers: { "content-type": "text/html" } },
+        ),
+    });
+    const fin = Date.now() + 20_000;
+    while (
+      !(await fetch(`${base}/health`).then(
+        (r) => r.ok,
+        () => false,
+      ))
+    ) {
+      if (Date.now() > fin) throw new Error("L'ordinateur ne démarre pas.");
+      await Bun.sleep(20);
+    }
+  }, 30_000);
+  afterAll(async () => {
+    if (child) await fermerEnfant(child, "l'ordinateur");
+    await site?.stop(true);
+    if (root) await rm(root, { recursive: true, force: true });
+  }, 30_000);
+
+  const call = async (path: string, body: unknown) => {
+    const response = await fetch(`${base}${path}`, {
+      method: "POST",
+      headers: {
+        "x-openbot-computer-token": TOKEN,
+        "x-openbot-bot-id": "document",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+    return { status: response.status, body: await response.json() };
+  };
+  /** La zone « Corps » de l'instantané, et de quoi la citer. */
+  const zone = async () => {
+    const { body } = await call("/snapshot", {});
+    const found = body.elements.find(
+      ({ name }: { name: string }) => name === "Corps",
+    );
+    return {
+      value: found?.value as string | undefined,
+      cited: { ref: found?.ref as string, snapshotId: body.snapshotId },
+    };
+  };
+  const open = async (page: string) => {
+    expect(
+      (await call("/navigate", { url: `${site?.url}${page}` })).status,
+    ).toBe(200);
+    return zone();
+  };
+
+  test.each([
+    ["document", "Compte rendu Présents : 12"],
+    ["simple", "Déjà là"],
+    ["cadre", "Présents : 12"],
+    ["refait", "Présents : 12"],
+  ])(
+    "%s : refuse de l'effacer, ajoute à la suite, remplace si l'appel le dit",
+    async (page, held) => {
+      const { value, cited } = await open(page);
+      expect(value).toBe(held);
+
+      const refused = await call("/type", { ...cited, text: "Report au 12." });
+      expect(refused.status).toBe(400);
+      expect(refused.body.error).toContain("already contains text");
+      expect(refused.body.error).not.toContain("Présents");
+      expect((await zone()).value).toBe(held);
+
+      const again = await zone();
+      const added = await call("/type", {
+        ...again.cited,
+        append: " Report au 12.",
+      });
+      expect(added).toMatchObject({ status: 200, body: { characters: 14 } });
+      expect((await zone()).value).toBe(`${held} Report au 12.`);
+
+      const last = await zone();
+      await call("/type", {
+        ...last.cited,
+        text: "Tout neuf",
+        existing: "replace",
+      });
+      expect((await zone()).value).toBe("Tout neuf");
+    },
+    30_000,
+  );
+
+  test.each(["vide", "invite"])(
+    "%s : se remplit comme un champ vide",
+    async (page) => {
+      const { value, cited } = await open(page);
+      expect(value).toBeUndefined();
+      expect((await call("/type", { ...cited, text: "Bonjour" })).status).toBe(
+        200,
+      );
+      expect((await zone()).value).toContain("Bonjour");
+    },
+    30_000,
+  );
+
+  test("une image sans un mot est un contenu aussi", async () => {
+    const { value, cited } = await open("image");
+    expect(value).toBe("[contains no text]");
+    expect((await call("/type", { ...cited, text: "x" })).status).toBe(400);
+  }, 30_000);
+
+  test("ce qu'une personne y a tapé reste masqué, même après un ajout", async () => {
+    const { value, cited } = await open("personne");
+    expect(value).toBe("[hidden: filled in by the person]");
+    expect((await call("/type", { ...cited, append: " fin" })).status).toBe(
+      200,
+    );
+    expect((await zone()).value).toBe("[hidden: filled in by the person]");
+  }, 30_000);
+
+  test.each(["champ", "court"])(
+    "%s : un champ ordinaire se remplace comme avant, et s'allonge si l'appel le dit",
+    async (page) => {
+      const { cited } = await open(page);
+      await call("/type", { ...cited, append: " final" });
+      const after = await zone();
+      expect(after.value).toBe("Brouillon final");
+      await call("/type", { ...after.cited, text: "Net" });
+      expect((await zone()).value).toBe("Net");
+    },
+    30_000,
+  );
+
+  test("un grand texte, dont l'instantané ne montre que le début, ne s'efface pas sans le dire", async () => {
+    const { cited } = await open("long");
+    expect((await call("/type", { ...cited, text: "Net" })).status).toBe(400);
+    expect(
+      (await call("/type", { ...cited, text: "Net", existing: "replace" }))
+        .status,
+    ).toBe(200);
+    expect((await zone()).value).toBe("Net");
+  }, 30_000);
+
+  test("on n'ajoute rien à une date", async () => {
+    const { cited } = await open("date");
+    const refused = await call("/type", { ...cited, append: "1" });
+    expect(refused.status).toBe(400);
+    expect(refused.body.error).toContain("nothing was typed");
+    expect((await zone()).value).toBe("2027-01-12");
+  }, 30_000);
+});

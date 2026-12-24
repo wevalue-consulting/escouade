@@ -202,12 +202,13 @@ export function createHeadlessComputerTools(options: {
     ),
     tool(
       "computer_type",
-      "Replace a field's contents using its ref and snapshotId. Set submit to press Enter afterwards.",
+      "Fill a field using its ref and snapshotId, replacing its contents. An editor that already contains text needs existing: append to add yours at the end (start with a line break for a new paragraph), or replace, only when the person asked to replace it or you wrote it. Set submit to press Enter afterwards.",
       z.strictObject({
         ref,
         snapshotId,
         text: z.string(),
         submit: z.boolean().optional(),
+        existing: z.enum(["replace", "append"]).optional(),
       }),
       async (input, { signal }) => ({
         ok: true,

@@ -611,6 +611,13 @@ export function approvalDetails(
                 value.every((entry) => typeof entry === "string")
               ? value.join(", ")
               : JSON.stringify(value, null, 2);
+    // Escouade (#1987) : ce que devient le texte déjà dans le champ, dit en clair et non « replace ».
+    if (toolRef === "computer_type" && key === "existing") {
+      const fate = Object.hasOwn(EXISTING_TEXT[language], text)
+        ? EXISTING_TEXT[language][text]
+        : undefined;
+      if (fate) return [fate];
+    }
     // Un champ ajouté par le modèle, par exemple « destinataires », ne doit
     // pas emprunter le libellé d'une adresse effectivement prise en compte.
     if (
@@ -681,6 +688,33 @@ const ACRONYMS: Record<string, string> = { url: "URL", id: "ID" };
 const YES_NO: Record<ToolLanguage, readonly [string, string]> = {
   en: ["Yes", "No"],
   fr: ["Oui", "Non"],
+};
+
+/** Escouade (#1987) : ce que devient le texte déjà dans le champ que le collègue IA remplit. */
+const EXISTING_TEXT: Record<
+  ToolLanguage,
+  Record<string, { label: string; value: string }>
+> = {
+  en: {
+    replace: {
+      label: "Text already there",
+      value: "Erased and replaced with this text",
+    },
+    append: {
+      label: "Text already there",
+      value: "Kept, with this text added at the end",
+    },
+  },
+  fr: {
+    replace: {
+      label: "Texte déjà présent",
+      value: "Effacé et remplacé par ce texte",
+    },
+    append: {
+      label: "Texte déjà présent",
+      value: "Gardé, ce texte s'ajoute à la fin",
+    },
+  },
 };
 
 /**

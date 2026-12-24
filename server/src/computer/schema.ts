@@ -195,6 +195,11 @@ export type TypeInput = ActionTarget & {
   text: string;
   /** Press Enter afterwards. How a Bot submits a single-field form without hunting for the button. */
   submit?: boolean;
+  /**
+   * Escouade (#1987) : ce que devient le texte déjà dans le champ. Sans lui, l'ordinateur refuse de
+   * remplir une zone d'édition, ou un grand champ de texte, qui en contient déjà.
+   */
+  existing?: "replace" | "append";
 };
 export type KeyInput = Partial<ActionTarget> & { key: string };
 export type ScrollInput = { deltaY?: number };

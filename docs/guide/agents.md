@@ -2743,6 +2743,12 @@ Il s'arrête là, et vous dit pourquoi dans la conversation et dans l'historique
 Demandez-lui alors de continuer. Tant que vous gardez la main, il attend. Si vous n'utilisez ni ne
 regardez son écran pendant 30 minutes (réglage par défaut), le navigateur se ferme et la page est perdue.
 
+**Un document déjà commencé (#1987).** Dans une zone d'édition qui contient déjà du texte, comme le corps
+d'un document ou d'un compte rendu, il écrit à la suite sans rien effacer. Il ne remplace tout que si vous
+le lui demandez, ou si le texte est de lui. Quand sa demande de validation s'affiche, elle le dit : « Texte
+déjà présent : Effacé et remplacé par ce texte ». Un champ de formulaire ordinaire se remplace, sauf un
+texte de plus de 200 signes, qu'il traite comme un document.
+
 **Limite.** Dans une tâche que vous lui avez confiée, ou une conversation à deux qu'il a reprise seul
 (après une validation, par exemple), il ne reprend pas de lui-même après une aide : écrivez-lui de
 continuer.
