@@ -16,9 +16,12 @@ type Gestes = Partial<
 >;
 const erreur = () => Promise.reject(new Error(`Message libre ${TEMOIN}`));
 const silence = () => new Promise(() => {});
+const PAGE = { parentFrame: () => null };
+const CADRE = { parentFrame: () => PAGE };
 /** Un champ qui note l'ordre des gestes, et ce que le navigateur en dit. */
 function champ(gestes: Gestes) {
   const faits: string[] = [];
+  const ecoutes = new Set<(requete: unknown) => void>();
   const geste =
     (nom: keyof Gestes, defaut?: unknown) =>
     async (_: unknown, arg: unknown) => {
@@ -35,9 +38,21 @@ function champ(gestes: Gestes) {
     }),
     fill: geste("fill"),
     count: geste("count", 1),
-    page: () => ({ evaluate: geste("page", true) }),
+    elementHandle: async () => ({
+      ownerFrame: async () => CADRE,
+      dispose: async () => {},
+    }),
+    page: () => ({
+      evaluate: geste("page", true),
+      on: (_: string, f: (requete: unknown) => void) => ecoutes.add(f),
+      off: (_: string, f: (requete: unknown) => void) => ecoutes.delete(f),
+    }),
   } as unknown as Champ;
-  return { field, faits };
+  const requete = (cadre: unknown, navigation = true) => {
+    for (const f of ecoutes)
+      f({ isNavigationRequest: () => navigation, frame: () => cadre });
+  };
+  return { field, faits, ecoutes, requete };
 }
 
 test("le champ est marqué avant de recevoir la valeur, et relu deux fois après", async () => {
@@ -60,6 +75,32 @@ test("une page qui change en recevant la valeur l'a bien reçue, et répond auss
   expect(Date.now() - debut).toBeLessThan(1_000);
   expect(faits.slice(-2)).toEqual(["gardee", "page"]);
 });
+
+test.each([
+  ["la page du champ", CADRE],
+  ["celle qui la contient", PAGE],
+])(
+  "%s part ailleurs et se tait : la valeur est prise, sans attendre",
+  async (_cas, cadre) => {
+    const { field, ecoutes, requete } = champ({ relire: silence });
+    const debut = Date.now();
+    const saisie = enterSecret(field, TEMOIN, 60_000);
+    await Bun.sleep(20);
+    requete(cadre);
+    expect(await saisie).toBeUndefined();
+    expect(Date.now() - debut).toBeLessThan(500);
+    expect(ecoutes.size).toBe(0);
+  },
+);
+
+test("une image, ou une autre page de l'onglet, ne dit pas que la valeur est prise", async () => {
+  const { field, requete } = champ({ relire: silence });
+  const saisie = enterSecret(field, TEMOIN, 60_000);
+  await Bun.sleep(20);
+  requete(CADRE, false);
+  requete({ parentFrame: () => PAGE });
+  expect(await saisie).toBe("unknown");
+}, 10_000);
 
 test("seul un oui compte : ce que la page répond d'autre n'est ni cru, ni rendu", async () => {
   const { field } = champ({ relire: () => TEMOIN });

@@ -112,7 +112,7 @@ export function secretOutcome(end: SecretEnd, label: string): ToolOutcome {
     case "field-refused":
       return {
         ok: false,
-        reason: `Nothing was entered: the field did not take ${label}. It may be read-only, turned off, covered by something else, or made for another kind of value. Take a new snapshot and request it again for the right field, or ask the person to take control. ${PAS_REMPLI}`,
+        reason: `Nothing was entered: the field did not take ${label}. It may be read-only, turned off, covered by something else, or made for another kind of value, or the page cut the value short or erased it. Take a new snapshot and request it again for the right field, or ask the person to take control. ${PAS_REMPLI}`,
       };
     case "lost":
       return {

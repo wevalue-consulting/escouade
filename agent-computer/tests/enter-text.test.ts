@@ -191,6 +191,8 @@ describe.skipIf(!asked)("ce que le champ garde d'un secret", () => {
     ],
     ["tirets retirés", change(chiffres), "123-456", "123456"],
     ["majuscules", change("v.toUpperCase()"), "fr76abcd", "FR76ABCD"],
+    ["point final retiré", change(chiffres), "123456.", "123456"],
+    ["monnaie retirée", change("v.replace(' €', '')"), "12,50 €", "12,50"],
     ["espaces de bord", change("v.trim()"), " 123456 ", "123456"],
     [
       "indicatif ajouté",
@@ -229,6 +231,7 @@ describe.skipIf(!asked)("ce que le champ garde d'un secret", () => {
     ["l'ancien contenu revient", change("'Brouillon'"), "123456"],
     ["des signes perdus au milieu", change(chiffres), "12ab34"],
     ["les zéros du début perdus", change("String(Number(v))"), "007123"],
+    ["un code qui n'est pas un téléphone", change("'12345'"), "0012"],
     [
       "un mot de passe changé",
       change("v.toUpperCase()", "type=password"),
@@ -253,6 +256,48 @@ describe.skipIf(!asked)("ce que le champ garde d'un secret", () => {
     );
     await tab.close();
   });
+
+  test("un champ voisin qui contient les mêmes chiffres n'est pas masqué", async () => {
+    const tab = await browser.newPage();
+    await tab.setContent(
+      "<input id=tel value='06 12 34 57 89'><input id=code>",
+    );
+    expect(
+      await enterSecret(tab.locator("#code"), "000007", 2_000),
+    ).toBeUndefined();
+    expect(await tab.locator("#tel").getAttribute(SECRET_ATTRIBUTE)).toBeNull();
+    await tab.close();
+  });
+
+  // Le champ neuf ne porte pas le même nom : seule la valeur le désigne.
+  test.each([
+    ["tout de suite, coupé", "v.slice(0, 8)", 0, "unknown"],
+    ["plus tard, entier", "v", 600, undefined],
+    ["plus tard, coupé", "v.slice(0, 8)", 600, undefined],
+  ] as const)(
+    "un champ refait sous un autre nom est masqué : %s",
+    async (_cas, garde, delai, attendu) => {
+      const tab = await browser.newPage();
+      await tab.setContent(`<div><input id=code type=password></div><script>
+        const div = document.querySelector("div");
+        const poser = (v) => {
+          div.innerHTML = "<input id=neuf aria-label=Vérification>";
+          div.firstChild.value = v;
+        };
+        div.firstChild.oninput = (e) => {
+          const v = e.target.value;
+          ${delai} ? setTimeout(() => poser(${garde}), ${delai}) : poser(${garde});
+        };
+      </script>`);
+      expect(await enterSecret(tab.locator("#code"), "Secret123!", 2_000)).toBe(
+        attendu,
+      );
+      expect(await tab.locator("#neuf").getAttribute(SECRET_ATTRIBUTE)).toBe(
+        "true",
+      );
+      await tab.close();
+    },
+  );
 
   test("un champ dans un composant, refait par la page, est marqué", async () => {
     const tab = await browser.newPage();
@@ -300,6 +345,12 @@ describe.skipIf(!asked)("un secret, et ce que la page en fait", () => {
     adresse: `<input oninput="location.href = '/suite'">`,
     envoi: `<form method=post action=/suite><input name=code aria-label=Code oninput="this.form.submit()"></form>`,
     "envoi-adresse": `<form action=/suite><input name=code aria-label=Code oninput="this.form.submit()"></form>`,
+    // Le site met plus de temps à répondre que l'ordinateur n'en laisse à la page.
+    "envoi-lent": `<form method=post action=/lent><input name=code aria-label=Code oninput="this.form.submit()"></form>`,
+    "adresse-lente": `<input oninput="location.href = '/lent'">`,
+    "cadre-lent": `<iframe srcdoc="<input aria-label=Code oninput=&quot;location.href = '/lent'&quot;>"></iframe>`,
+    // Une autre page de l'onglet qui change ne dit rien du champ.
+    "autre-cadre": `<input oninput="this.value = ''; document.querySelector('iframe').src = '/lent'"><iframe></iframe>`,
     etape: `<input oninput="document.body.innerHTML = '<h1>Merci</h1><input aria-label=Nom>'">`,
     masquee: `<input oninput="this.value = ''; this.style.display = 'none'">`,
     cadre: `<iframe srcdoc="<input aria-label=Code oninput=&quot;location.href = 'about:blank'&quot;>"></iframe>`,
@@ -348,11 +399,14 @@ describe.skipIf(!asked)("un secret, et ce que la page en fait", () => {
     site = Bun.serve({
       port: 0,
       hostname: "127.0.0.1",
-      fetch: (request) =>
-        new Response(
-          `<!doctype html><title>Code</title><label>Code ${CHAMPS[new URL(request.url).pathname.slice(1)] ?? ""}</label>`,
+      fetch: async (request) => {
+        const { pathname } = new URL(request.url);
+        if (pathname === "/lent") await Bun.sleep(5_000);
+        return new Response(
+          `<!doctype html><title>Code</title><label>Code ${CHAMPS[pathname.slice(1)] ?? ""}</label>`,
           { headers: { "content-type": "text/html" } },
-        ),
+        );
+      },
     });
     const fin = Date.now() + 20_000;
     while (
@@ -383,6 +437,10 @@ describe.skipIf(!asked)("un secret, et ce que la page en fait", () => {
     ["adresse", undefined],
     ["envoi", undefined],
     ["envoi-adresse", undefined],
+    ["envoi-lent", undefined],
+    ["adresse-lente", undefined],
+    ["cadre-lent", undefined],
+    ["autre-cadre", "field-refused"],
     ["etape", undefined],
     ["masquee", undefined],
     ["cadre", undefined],
