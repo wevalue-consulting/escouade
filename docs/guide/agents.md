@@ -1938,8 +1938,8 @@ Pour un document Word ou OpenDocument, remplacez la page par la partie :
     `.json`), ou une transcription VTT ou SRT (#1683), sans caractère de contrôle.
 - **Joint, un fichier texte ne porte pas de caractère de contrôle** (#957), en UTF-8 non plus : un
   programme ou une archive renommés en `.csv` sont refusés. Les tabulations, les fins de ligne et les
-  sauts de page passent. En UTF-8, le journal d'un terminal avec ses couleurs passe aussi, comme le
-  caractère de fin de fichier que d'anciens logiciels écrivent (0x1A, en dernier). Un texte copié d'une
+  sauts de page passent, comme le caractère de fin de fichier que d'anciens logiciels écrivent (0x1A,
+  en dernier). En UTF-8, le journal d'un terminal avec ses couleurs passe aussi. Un texte copié d'une
   présentation, qui garde des tabulations verticales, est refusé : retirez-les en l'enregistrant à
   nouveau en texte brut.
 - **Un fichier texte en UTF-16**, comme le « Unicode » du Bloc-notes de Windows ou le « Texte

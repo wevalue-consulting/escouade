@@ -161,6 +161,10 @@ const NOT_IN_UTF8_TEXT =
   // biome-ignore lint/suspicious/noControlCharactersInRegex: ce sont eux qu'on cherche.
   /[\u0000-\u0008\u000b\u000e-\u0019\u001c-\u001f\u007f]|\u001a(?!$)/;
 
+/** Escouade (#957) : la fin de fichier que d'anciens logiciels écrivent, en dernier caractère. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: c'est lui qu'on cherche.
+const FIN_DE_FICHIER = /\u001a$/;
+
 /**
  * Escouade (#957) : le début d'un fichier trop gros pour être joint comme un texte, ou le fichier
  * entier. `sniffMimeType` ne décode jamais plus que la limite d'un fichier texte : au-delà, le type
@@ -296,7 +300,7 @@ function isWindows1252Text(bytes: Uint8Array): boolean {
   return (
     decoded.kind === "text" &&
     decoded.encoding === "windows-1252" &&
-    !NOT_IN_TEXT.test(decoded.text)
+    !NOT_IN_TEXT.test(decoded.text.replace(FIN_DE_FICHIER, ""))
   );
 }
 

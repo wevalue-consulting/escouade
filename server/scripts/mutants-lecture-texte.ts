@@ -279,8 +279,8 @@ const MUTANTS: Mutant[] = [
     name: "des octets avec des caractères de contrôle passent pour un texte en Windows-1252",
     group: "pièce jointe",
     file: MIME,
-    from: '    decoded.encoding === "windows-1252" &&\n    !NOT_IN_TEXT.test(decoded.text)',
-    to: '    decoded.encoding === "windows-1252"',
+    from: '    !NOT_IN_TEXT.test(decoded.text.replace(FIN_DE_FICHIER, ""))',
+    to: "    true",
     suites: [PIECE_CODAGE_SUITE, MIME_SUITE],
   },
   {
@@ -621,6 +621,22 @@ const MUTANTS: Mutant[] = [
     file: MIME,
     from: "|\\u001a(?!$)/;",
     to: "/;",
+    suites: [PIECE_CODAGE_SUITE],
+  },
+  {
+    name: "#957, un export en Windows-1252 qui finit par la fin de fichier 0x1A est refusé",
+    group: "pièce jointe",
+    file: MIME,
+    from: 'decoded.text.replace(FIN_DE_FICHIER, "")',
+    to: "decoded.text",
+    suites: [PIECE_CODAGE_SUITE],
+  },
+  {
+    name: "#957, 0x1A passe au milieu d'un texte en Windows-1252",
+    group: "pièce jointe",
+    file: MIME,
+    from: "const FIN_DE_FICHIER = /\\u001a$/;",
+    to: "const FIN_DE_FICHIER = /\\u001a/g;",
     suites: [PIECE_CODAGE_SUITE],
   },
 ];

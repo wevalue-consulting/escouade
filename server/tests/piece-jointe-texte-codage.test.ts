@@ -126,6 +126,22 @@ describe("sniffMimeType : un texte annoncé en Windows-1252 (#742)", () => {
     }
   });
 
+  test("la fin de fichier 0x1A d'un ancien logiciel passe en dernier caractère, et là seulement (#957)", () => {
+    const juge = (...fin: number[]) =>
+      sniffMimeType(
+        Uint8Array.from([...enWindows1252(EXPORT), ...fin]),
+        "text/csv",
+      );
+    expect(juge(0x1a)).toBe("text/csv");
+    for (const fin of [
+      [0x1a, 0x1a],
+      [0x1a, 0x0a],
+      [0x1a, 0xe9],
+      [0x01, 0x1a],
+    ])
+      expect(juge(...fin)).toBe("application/octet-stream");
+  });
+
   test("un des cinq octets que Windows-1252 ne définit pas le fait refuser", () => {
     for (const indefini of [0x81, 0x8d, 0x8f, 0x90, 0x9d]) {
       const octets = Uint8Array.from([
