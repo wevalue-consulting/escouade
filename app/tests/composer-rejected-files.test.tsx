@@ -191,3 +191,53 @@ test("a single refusal is dismissed in the singular", () => {
 
   expect(getByLabelText("Dismiss this refusal")).toBeTruthy();
 });
+
+const enTrop = (n: number) =>
+  Array.from({ length: n }, (_, i) => ({
+    id: `trop-${i}`,
+    name: `note-${i + 1}.docx`,
+    reason: `'note-${i + 1}.docx' wasn't added. A message can take at most 8 attachments.`,
+    overLimit: true,
+  }));
+
+test("#2104 : les fichiers en trop se disent en une ligne, chacun nommé, après les refus qui ont leur raison", () => {
+  const { container } = render(
+    <RejectedFiles
+      onDismiss={() => {}}
+      rejected={[
+        ...enTrop(3),
+        // Le serveur refuse après coup : ce refus ne se perd pas sous les autres.
+        {
+          id: "s",
+          name: "scan.pdf",
+          reason: '"scan.pdf" contains only images.',
+        },
+      ]}
+    />,
+  );
+  expect(lines(container)).toEqual([
+    '"scan.pdf" contains only images.',
+    "3 files weren't added. A message can take at most 8 attachments. Send them in several messages: note-1.docx, note-2.docx, note-3.docx",
+  ]);
+});
+
+test("#2104 : un seul fichier en trop garde sa phrase, et une raison qui nomme le fichier ne le répète pas", () => {
+  const { container } = render(
+    <RejectedFiles onDismiss={() => {}} rejected={enTrop(1)} />,
+  );
+  expect(lines(container)).toEqual([
+    "'note-1.docx' wasn't added. A message can take at most 8 attachments.",
+  ]);
+});
+
+test("#2104 : la liste a une hauteur bornée, défile, et prend le focus du clavier", () => {
+  const { getByRole } = render(
+    <RejectedFiles onDismiss={() => {}} rejected={enTrop(40)} />,
+  );
+  const zone = getByRole("region", { name: "Refused files" });
+  expect(zone.className).toContain("max-h-[30dvh]");
+  expect(zone.className).toContain("overflow-y-auto");
+  expect(zone.tabIndex).toBe(0);
+  // Le bouton qui masque reste hors de la zone qui défile : toujours visible.
+  expect(zone.querySelector("button")).toBeNull();
+});

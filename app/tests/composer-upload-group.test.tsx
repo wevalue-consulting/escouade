@@ -114,11 +114,15 @@ test("two batches staged in one tick cannot exceed the per-message cap", async (
   // `MAX_ATTACHMENTS_PER_MESSAGE` is the same number in two spellings: change the cap and this
   // regex quietly stops matching the sentence it is checking, and the failure reads as a
   // rejection-count problem rather than as a stale literal.
-  expect(
-    view.queryAllByText(
-      new RegExp(`at most ${MAX_ATTACHMENTS_PER_MESSAGE} attachments`),
-    ),
-  ).toHaveLength(2);
+  //
+  // Escouade (#2104) : en une ligne pour les deux, qui les nomme.
+  const refusals = view.queryAllByText(
+    new RegExp(`at most ${MAX_ATTACHMENTS_PER_MESSAGE} attachments`),
+  );
+  expect(refusals).toHaveLength(1);
+  expect(refusals[0]?.textContent).toMatch(
+    /^2 files weren't added\..*: \S+\.txt, \S+\.txt$/,
+  );
 });
 
 /**
