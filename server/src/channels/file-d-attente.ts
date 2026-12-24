@@ -8,6 +8,7 @@ import {
   type QueuedAttachmentWire,
   type QueuedMessageWire,
   type QueueWire,
+  TAB_TURN_HEARTBEAT_MS,
   TAB_TURN_WINDOW_MS,
 } from "@openbot/shared/file-d-attente";
 import {
@@ -410,7 +411,17 @@ export type FileDAttenteDeps = {
    * la base seule répond.
    */
   inMemory?: (threadId: string, messageId: string) => boolean;
+  /**
+   * Escouade (#1910) : dit « a fini » dans la conversation de ce fil (`ChannelStore.signalBusy`), quand
+   * une page partie en plein tour n'y laisse plus rien qui tourne. Absent, seule la file est relue.
+   */
+  aFini?: (threadId: string, turn: string) => Promise<void>;
+  /** Escouade (#1910) : le rythme auquel la fin d'une exécution sans page est cherchée. */
+  veilleMs?: number;
 };
+
+/** Escouade (#1910) : lu en mémoire seulement ; assez court pour qu'un message n'attende pas. */
+const VEILLE_MS = 500;
 
 export type FileDAttente = ReturnType<typeof createFileDAttente>;
 
@@ -1088,6 +1099,47 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
     },
 
     /**
+     * Escouade (#1910) : la page de ce tour s'en va (rechargée, fermée, quittée). Elle ne dira pas
+     * « a fini ». Rend la main tout de suite : la page n'attend pas la réponse.
+     *
+     * - **Une exécution tourne encore ici**, sans la page : l'inscription du tour la couvre jusqu'à sa
+     *   vraie fin, et le serveur la redit à la place de la page. Aucun message ne part au milieu.
+     * - **Rien ne tourne** : l'inscription est retirée aussitôt.
+     *
+     * « A fini » n'est dit que si aucun autre tour ne tient le fil. Un serveur arrêté pendant la veille
+     * laisse l'inscription, qui tombe d'elle-même après {@link TAB_TURN_WINDOW_MS}, comme avant.
+     */
+    async leave(
+      actorId: string,
+      channelId: string,
+      turn: string,
+    ): Promise<void> {
+      const thread = await threadOf(actorId, channelId);
+      if (!thread) throw notFound();
+      const { threadId } = thread;
+      const retirer = async () => {
+        await forgetTurn(database, threadId, turn);
+        if (await working(threadId)) return;
+        await (deps.aFini?.(threadId, turn) ?? announce(thread));
+      };
+      if (!running(threadId)) return retirer();
+      const redire = () =>
+        recordTurnState(database, threadId, true, turn, TAB_TURN_WINDOW_MS);
+      await redire();
+      let redit = Date.now();
+      const veille = setInterval(() => {
+        if (!running(threadId)) {
+          clearInterval(veille);
+          void retirer().catch(() => {});
+        } else if (Date.now() - redit >= TAB_TURN_HEARTBEAT_MS) {
+          redit = Date.now();
+          void redire().catch(() => {});
+        }
+      }, deps.veilleMs ?? VEILLE_MS);
+      veille.unref?.();
+    },
+
+    /**
      * Le tour qui portait ces messages a réussi : leur texte est dans l'historique, leurs lignes
      * s'effacent. Le balayage du serveur fait de même pour un onglet fermé avant de le dire.
      */
@@ -1217,6 +1269,16 @@ export function createFileDAttenteRoutes(
 
   routes.post("/:channelId/queue/alive", async (context) => {
     await file.alive(
+      context.var.actor.id,
+      context.req.param("channelId"),
+      tabTurnKey(await turnOf(context)),
+    );
+    return context.body(null, 204);
+  });
+
+  // Escouade (#1910) : la page s'en va en plein tour.
+  routes.post("/:channelId/queue/leave", async (context) => {
+    await file.leave(
       context.var.actor.id,
       context.req.param("channelId"),
       tabTurnKey(await turnOf(context)),

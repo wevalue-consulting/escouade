@@ -404,8 +404,8 @@ const MUTANTS: Mutant[] = [
     name: "le battement ne dit pas le nom du tour",
     group: "tour par tour",
     file: FILE,
-    from: "      tabTurnKey(await turnOf(context)),",
-    to: "      tabTurnKey(undefined),",
+    from: '    await file.alive(\n      context.var.actor.id,\n      context.req.param("channelId"),\n      tabTurnKey(await turnOf(context)),',
+    to: '    await file.alive(\n      context.var.actor.id,\n      context.req.param("channelId"),\n      tabTurnKey(undefined),',
     suites: [ROUTE],
   },
   {
@@ -479,6 +479,31 @@ const MUTANTS: Mutant[] = [
     from: "        if (beatWaiting) return;\n",
     to: "",
     suites: [ECRAN],
+  },
+  // #1910 : une page qui s'en va retire son tour, sans libérer la file au milieu d'une exécution.
+  {
+    name: "une page qui s'en va ne le dit pas",
+    group: "page partie",
+    file: BATTEMENT,
+    from: "          void send.leave(turn.channelId, turn.turn).catch(() => undefined);",
+    to: "          return;",
+    suites: [ECRAN],
+  },
+  {
+    name: "une page qui s'en va libère la file au milieu de l'exécution",
+    group: "page partie",
+    file: FILE,
+    from: "      if (!running(threadId)) return retirer();",
+    to: "      return retirer();",
+    suites: [BASE],
+  },
+  {
+    name: "une page qui s'en va dit « a fini » pendant un autre tour",
+    group: "page partie",
+    file: FILE,
+    from: "        if (await working(threadId)) return;\n        await (deps.aFini",
+    to: "        await (deps.aFini",
+    suites: [BASE],
   },
 
   // Seconde revue, correction : une prise rendue ne fait pas partir plus qu'un message.
