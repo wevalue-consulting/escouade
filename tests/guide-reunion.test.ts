@@ -64,31 +64,57 @@ for (const cas of ["atlas", "littoral", "archives"]) {
   });
 }
 
-// #2102. Le champ Consignes coupe un texte collé trop long sans le dire : la fin de la fiche se perdait.
-test("un texte à copier dans Consignes tient dans le champ", () => {
-  const racine = join(import.meta.dir, "..");
-  const champ = readFileSync(
-    join(racine, "app/src/components/agents/new-bot-sheet.tsx"),
+// #2102. Le champ Consignes n'accepte pas un texte plus long : la fin d'une fiche se perdait.
+const FICHES = [
+  ["agents.md", "Tu es Nora"],
+  ["agents.md", "Tu es Claire"],
+  ["agents.md", "Tu fais de la veille jurisprudentielle"],
+  ["preparation-budgetaire.md", "Rédige un brouillon de note budgétaire"],
+  ["projet-deliberation.md", "Prépare un projet pour le service"],
+  ["suivi-parcs.md", "Tu es Camille"],
+] as const;
+
+/** Les blocs à copier d'une page : entre barrières « text », ou en citation. */
+function blocsACopier(page: string): string[] {
+  const barrieres = [...page.matchAll(/```text\n([\s\S]*?)\n```/g)].map(
+    ([, bloc]) => bloc,
+  );
+  const citations = [...page.matchAll(/(?:^>.*\n?)+/gm)].map(([bloc]) =>
+    bloc.replace(/^> ?/gm, "").trim(),
+  );
+  return [...barrieres, ...citations];
+}
+
+test("une fiche à copier dans Consignes tient dans le champ", () => {
+  const formulaire = readFileSync(
+    join(import.meta.dir, "../app/src/lib/agents/form.ts"),
     "utf8",
   );
   const limite = Number(
-    /id="new-bot-instructions"[\s\S]*?maxLength=\{(\d+)\}/.exec(champ)?.[1],
+    /\n {2}instructions: z[\s\S]*?\.max\(\s*(\d+)/.exec(formulaire)?.[1],
   );
   expect(limite).toBeGreaterThan(0);
 
-  const trouves: string[] = [];
-  for (const fichier of new Glob("*.md").scanSync(join(racine, "docs/guide"))) {
-    const page = lire(fichier);
-    for (const bloc of page.matchAll(/```text\n([\s\S]*?)\n```/g)) {
-      const annonce = page.slice(Math.max(0, bloc.index - 200), bloc.index);
-      if (!/consigne/i.test(annonce)) continue;
-      trouves.push(fichier);
-      expect({ fichier, tropLong: bloc[1].length > limite }).toEqual({
-        fichier,
-        tropLong: false,
-      });
-    }
+  for (const [fichier, debut] of FICHES) {
+    const fiche = blocsACopier(lire(fichier)).filter((bloc) =>
+      bloc.startsWith(debut),
+    );
+    expect(fiche, `${fichier} : ${debut}`).toHaveLength(1);
+    expect(fiche[0].length, `${fichier} : ${debut}`).toBeLessThanOrEqual(
+      limite,
+    );
   }
-  expect(trouves).toContain("agents.md");
-  expect(trouves.length).toBeGreaterThanOrEqual(4);
+});
+
+test("une fiche ajoutée au guide entre dans la liste vérifiée", () => {
+  const racine = join(import.meta.dir, "../docs/guide");
+  for (const fichier of new Glob("*.md").scanSync(racine))
+    for (const bloc of blocsACopier(lire(fichier)))
+      if (/^Tu (?:es|fais) /.test(bloc))
+        expect(
+          FICHES.some(
+            ([page, debut]) => page === fichier && bloc.startsWith(debut),
+          ),
+          `${fichier} : ${bloc.slice(0, 40)}`,
+        ).toBe(true);
 });
