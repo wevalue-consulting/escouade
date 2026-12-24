@@ -706,7 +706,7 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
     title: "Parallel Search",
     vendor: "Parallel",
     summary:
-      "Public-web search and source extraction. Free anonymous access for light use.",
+      "Recherche sur le web public et lecture des pages trouvées. Accès gratuit et anonyme pour un usage léger.",
     host: "https://search.parallel.ai",
     path: "/mcp",
     auth: { kind: "none" },
@@ -718,9 +718,9 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
     title: "Parallel Search (API key)",
     vendor: "Parallel",
     summary:
-      "Public-web search and extraction using this deployment's Parallel API key.",
+      "Recherche sur le web public et lecture des pages trouvées, avec la clé d'API Parallel de ce déploiement.",
     personalSummary:
-      "Public-web search and extraction using your Parallel API key.",
+      "Recherche sur le web public et lecture des pages trouvées, avec votre clé d'API Parallel.",
     host: "https://search.parallel.ai",
     path: "/mcp",
     auth: { kind: "deployment-bearer" },
@@ -732,7 +732,7 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
     title: "Exa Search",
     vendor: "Exa",
     summary:
-      "Public-web search and page reading. Free rate-limited access without a key.",
+      "Recherche sur le web public et lecture de pages. Accès gratuit sans clé, au nombre d'appels limité.",
     host: "https://mcp.exa.ai",
     path: "/mcp",
     auth: { kind: "none" },
@@ -745,9 +745,9 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
     title: "Exa Search (API key)",
     vendor: "Exa",
     summary:
-      "Public-web search and page reading using this deployment's Exa API key.",
+      "Recherche sur le web public et lecture de pages, avec la clé d'API Exa de ce déploiement.",
     personalSummary:
-      "Public-web search and page reading using your Exa API key.",
+      "Recherche sur le web public et lecture de pages, avec votre clé d'API Exa.",
     host: "https://mcp.exa.ai",
     path: "/mcp",
     // Exa reads its key from `x-api-key`, not from `Authorization`.
@@ -761,7 +761,7 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
     title: "Firecrawl",
     vendor: "Firecrawl",
     summary:
-      "Public-web search and page scraping. Free access without a key offers search, scrape and parse.",
+      "Recherche sur le web public et extraction du contenu des pages. Sans clé, l'accès gratuit permet de chercher, d'extraire une page et de lire un document.",
     host: "https://mcp.firecrawl.dev",
     path: "/v2/mcp",
     auth: { kind: "none" },
@@ -774,9 +774,9 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
     title: "Firecrawl (API key)",
     vendor: "Firecrawl",
     summary:
-      "Public-web search and page scraping using this deployment's Firecrawl API key.",
+      "Recherche sur le web public et extraction du contenu des pages, avec la clé d'API Firecrawl de ce déploiement.",
     personalSummary:
-      "Public-web search and page scraping using your Firecrawl API key.",
+      "Recherche sur le web public et extraction du contenu des pages, avec votre clé d'API Firecrawl.",
     host: "https://mcp.firecrawl.dev",
     path: "/v2/mcp",
     auth: { kind: "deployment-bearer" },
@@ -888,8 +888,8 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
     key: "google-drive",
     title: "Google Drive",
     vendor: "Google",
-    summary: "Files in the Drive of whoever is asking.",
-    personalSummary: "Files in your Drive.",
+    summary: "Fichiers Google Drive de la personne qui demande.",
+    personalSummary: "Vos fichiers Google Drive.",
     /*
      * Google publishes one MCP server per Workspace product, each on its own host: Gmail, Docs,
      * Sheets, Slides, Calendar, Chat and People have their own. Drive is here because it is the one
@@ -985,8 +985,8 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
     key: "notion",
     title: "Notion",
     vendor: "Notion",
-    summary: "Pages and databases of whoever is asking.",
-    personalSummary: "Your pages and databases.",
+    summary: "Pages et bases de données Notion de la personne qui demande.",
+    personalSummary: "Vos pages et bases de données Notion.",
     /*
      * The hosted MCP server Notion runs, on the default MCP transport — the first entry to use
      * it. Drive's REST adapter is a workaround for a preview-gated vendor; Notion's server is
@@ -1477,8 +1477,8 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
       return productName();
     },
     summary:
-      "Standing instructions a Bot runs on a schedule, as whoever scheduled them.",
-    personalSummary: "Standing instructions your Bots run on a schedule.",
+      "Consignes qu'un collègue IA exécute à heure fixe, au nom de la personne qui les a programmées.",
+    personalSummary: "Consignes que vos collègues IA exécutent à heure fixe.",
     // First-party and in-process: no host to dial, no credential to hold. Always on, for every Bot.
     host: "builtin://routines",
     path: "/",
