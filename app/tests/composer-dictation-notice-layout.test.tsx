@@ -75,16 +75,13 @@ async function style(page: Page) {
 }
 
 async function open(
-  layout: "home" | "thread" | "champs",
+  layout: "home" | "thread",
   theme: "light" | "dark",
   chips = false,
-  /** Escouade (#2053) : un écran tactile de cette taille, au lieu de la fenêtre d'un ordinateur. */
-  telephone?: { width: number; height: number },
 ) {
   const page = await browser.newPage({
-    viewport: telephone ?? { width: 1000, height: 760 },
+    viewport: { width: 1000, height: 760 },
     userAgent: MAC,
-    ...(telephone ? { hasTouch: true, isMobile: true } : {}),
   });
   page.on("pageerror", (error) => console.error(error));
   await page.route(`${ORIGIN}/**`, (route) => {
@@ -92,7 +89,7 @@ async function open(
     if (path === "/")
       return route.fulfill({
         contentType: "text/html",
-        body: '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="root"></div><script type="module" src="/composer.js"></script></body></html>',
+        body: '<!doctype html><html lang="en"><head><meta charset="utf-8"></head><body><div id="root"></div><script type="module" src="/composer.js"></script></body></html>',
       });
     if (path === "/composer.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
@@ -103,7 +100,6 @@ async function open(
   );
   await page
     .getByRole("button", { name: "Dictate a message" })
-    .first()
     .waitFor({ timeout: 8000 });
   if (chips)
     await page
@@ -164,6 +160,77 @@ async function showNotice(page: Page) {
   await style(page);
 }
 
+describe.skipIf(!asked)("la taille des champs où l'on écrit (#2053)", () => {
+  /** Chaque champ, sur un écran tactile de cette taille, ou dans la fenêtre d'un ordinateur. */
+  async function champs(ecran?: { width: number; height: number }) {
+    const page = await browser.newPage({
+      viewport: ecran ?? { width: 1000, height: 760 },
+      ...(ecran ? { hasTouch: true, isMobile: true } : {}),
+    });
+    page.on("pageerror", (error) => console.error(error));
+    await page.route(`${ORIGIN}/**`, (route) =>
+      new URL(route.request().url()).pathname === "/"
+        ? route.fulfill({
+            contentType: "text/html",
+            body: '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="root"></div><script type="module" src="/composer.js"></script></body></html>',
+          })
+        : route.fulfill({ contentType: "text/javascript", body: script }),
+    );
+    await page.goto(`${ORIGIN}/?layout=champs`);
+    await page.getByLabel("destinataire").waitFor({ timeout: 8000 });
+    await style(page);
+    return page;
+  }
+
+  const tailles = (page: Page) =>
+    page.evaluate(() =>
+      [
+        ...document.querySelectorAll(
+          '[contenteditable="true"], textarea, input:not([type="file"])',
+        ),
+      ]
+        // Le champ caché des formulaires d'une liste ne se touche pas.
+        .filter((champ) => champ.getAttribute("aria-hidden") !== "true")
+        .filter((champ) => champ.getAttribute("type") !== "radio")
+        .map((champ) => [
+          champ.getAttribute("aria-label"),
+          Number.parseFloat(getComputedStyle(champ).fontSize),
+        ]),
+    );
+  const CHAMPS = [
+    "Message",
+    "Message",
+    "champ",
+    "recherche",
+    "texte",
+    "destinataire",
+    "Your answer",
+  ];
+
+  // Couché, un téléphone dépasse 768 px : la largeur ne suffit pas à le reconnaître.
+  for (const [sens, ecran] of [
+    ["debout", { width: 390, height: 844 }],
+    ["couché", { width: 844, height: 390 }],
+  ] as const)
+    test(`au toucher, téléphone ${sens} : 16 px, sinon Safari agrandit la page`, async () => {
+      const page = await champs(ecran);
+      try {
+        expect(await tailles(page)).toEqual(CHAMPS.map((nom) => [nom, 16]));
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+  test("à la souris, 14 px comme avant", async () => {
+    const page = await champs();
+    try {
+      expect(await tailles(page)).toEqual(CHAMPS.map((nom) => [nom, 14]));
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+});
+
 describe.skipIf(!asked)("the microphone's notice", () => {
   for (const chips of [false, true])
     for (const theme of ["light", "dark"] as const) {
@@ -212,56 +279,6 @@ describe.skipIf(!asked)("the microphone's notice", () => {
       const before = await box(page);
       await showNotice(page);
       expect(await box(page)).toEqual(before);
-    } finally {
-      await page.close();
-    }
-  }, 60_000);
-});
-
-describe.skipIf(!asked)("la taille des champs où l'on écrit (#2053)", () => {
-  const tailles = (page: Page) =>
-    page.evaluate(() =>
-      [
-        ...document.querySelectorAll(
-          '[contenteditable="true"], textarea, input:not([type="file"])',
-        ),
-      ]
-        // Le champ caché des formulaires d'une liste ne se touche pas.
-        .filter((champ) => champ.getAttribute("aria-hidden") !== "true")
-        .filter((champ) => champ.getAttribute("type") !== "radio")
-        .map((champ) => [
-          champ.getAttribute("aria-label"),
-          Number.parseFloat(getComputedStyle(champ).fontSize),
-        ]),
-    );
-  const CHAMPS = [
-    "Message",
-    "Message",
-    "champ",
-    "recherche",
-    "texte",
-    "destinataire",
-    "Your answer",
-  ];
-
-  // Couché, un téléphone dépasse 768 px : la largeur ne suffit pas à le reconnaître.
-  for (const [sens, ecran] of [
-    ["debout", { width: 390, height: 844 }],
-    ["couché", { width: 844, height: 390 }],
-  ] as const)
-    test(`au toucher, téléphone ${sens} : 16 px, sinon Safari agrandit la page`, async () => {
-      const page = await open("champs", "light", false, ecran);
-      try {
-        expect(await tailles(page)).toEqual(CHAMPS.map((nom) => [nom, 16]));
-      } finally {
-        await page.close();
-      }
-    }, 60_000);
-
-  test("à la souris, 14 px comme avant", async () => {
-    const page = await open("champs", "light");
-    try {
-      expect(await tailles(page)).toEqual(CHAMPS.map((nom) => [nom, 14]));
     } finally {
       await page.close();
     }
