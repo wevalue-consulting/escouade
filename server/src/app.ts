@@ -62,6 +62,7 @@ import {
   recordAuditEvent,
 } from "./audit";
 import { type AuditVocabulary, createAuditAskRoutes } from "./audit-ask";
+import { surveillerAdressePublique } from "./auth/adresse-publique";
 import { createDevRequireUser } from "./auth/dev-actor";
 import {
   type AppVariables,
@@ -834,6 +835,7 @@ export function createApp(
     "/api/auth/sso/delete-provider": "identity_provider.removed",
   };
 
+  const surveillerAdresse = surveillerAdressePublique(config.auth?.baseUrl);
   app.on(["GET", "POST"], "/api/auth/*", async (context) => {
     if (!auth) {
       /*
@@ -853,6 +855,9 @@ export function createApp(
         503,
       );
     }
+
+    // Escouade (#2061) : une adresse publique mal écrite se voit ici, avant le départ de la personne.
+    surveillerAdresse(context.req.raw);
 
     if (ADMIN_ONLY_AUTH_ROUTES.has(new URL(context.req.url).pathname)) {
       const session = await auth.api.getSession({
