@@ -84,6 +84,7 @@ import {
 } from "@/lib/plugins/recu-courriel";
 import { confirmationSuite, ecritureSuite } from "@/lib/plugins/recu-suite";
 import { agendaRef, MICROSOFT_EVENT_TOOL } from "@/lib/plugins/tool-result";
+import { focusArrival } from "@/lib/screen-focus";
 import { userPreferencesQueryOptions } from "@/lib/settings/message-list";
 
 /**
@@ -193,6 +194,21 @@ export function draftRef(name: string) {
     return "messagerie/create_draft";
   if (name === "mcp__microsoft-365__create_draft")
     return "microsoft-365/create_draft";
+}
+
+/**
+ * Escouade (#1917) : une réponse donnée retire la carte, et avec elle l'élément qui avait le focus. Il
+ * retombait sur la page : une personne au clavier ou avec un lecteur d'écran perdait sa place. Il va à la
+ * ligne du fil qui portait la carte, où l'étape prend sa suite, ou au volet qui la montre. Tab continue de
+ * là, et les chiffres choisissent encore dans la carte suivante (`decision-card.tsx`). Si le focus était
+ * déjà ailleurs, il y reste. Une carte hors du fil et d'un volet n'a pas de ligne : rien ne change.
+ */
+function keepPlaceInThread(card: HTMLElement | null) {
+  if (!card?.contains(document.activeElement)) return;
+  const place = card.closest<HTMLElement>(
+    '[data-slot="message-scroller-item"], [data-slot="sheet-content"]',
+  );
+  if (place) focusArrival(place);
 }
 
 function forCall(
@@ -1039,6 +1055,7 @@ export function InlineApproval({
       onError: (error, { id }) => recheckGristApproval(cache, id, error),
       onSuccess: (action, sent) => {
         if (!action) return;
+        keepPlaceInThread(section.current);
         setAnswer(sent);
         if (notYetExplained) explained.mutate();
         // Answered here, so the step's entry in Activity says when, even on a page opened after it was asked.

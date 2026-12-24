@@ -301,9 +301,12 @@ export function DecisionCard({
             // qui porte cette carte. Un lien ou une bulle garde son clavier.
             // optionKey ne laisse passer du bouton que le refus commun.
             const focus = document.activeElement;
+            // Escouade (#1917) : la ligne du fil qui garde le focus après une réponse est le fond du fil.
             const surface = focus?.matches('[data-slot="sheet-close"]')
               ? focus.closest('[data-slot="sheet-content"]')
-              : focus;
+              : focus?.matches('[data-slot="message-scroller-item"]')
+                ? focus.closest('[data-slot="message-scroller-viewport"]')
+                : focus;
             if (
               focus &&
               focus !== document.body &&
