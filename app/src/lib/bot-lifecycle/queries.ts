@@ -151,6 +151,13 @@ const attentionQuery = {
     ).json(),
   // Questions, approvals and pings arrive from headless work nobody is watching, so this polls.
   refetchInterval: 15_000,
+  /*
+   * Escouade (#2150) : une lecture ratée échoue tout de suite, et la suivante vient 15 s plus tard.
+   * Relancée ou mise en attente du réseau, elle resterait suspendue tant que l'onglet est au fond
+   * (la bibliothèque n'y reprend rien), et l'onglet ne préviendrait plus de rien.
+   */
+  retry: false,
+  networkMode: "always" as const,
 };
 
 export function botAttentionQueryOptions() {

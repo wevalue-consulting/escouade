@@ -4678,6 +4678,11 @@ prévenu quand votre collègue IA termine ? », **Plus tard** et **Activer**. Po
 page d'un collègue IA : la ligne **Notifications du navigateur** de **Pour vous** a un bouton
 **Activer**.
 
+Un clic sur la notification d'un collègue IA qui vous attend ouvre la conversation où il attend, ou à
+défaut sa page (#2150). Elle arrive aussi quand l'onglet d'Escouade est au fond, avec jusqu'à une minute
+de retard : un navigateur ralentit les onglets qu'on ne voit pas. Avec plusieurs onglets ouverts, vous
+n'êtes prévenu qu'une fois, et pas de ce que vous avez déjà sous les yeux.
+
 ## Dicter un message
 
 **Disponible**, quand votre administrateur a ouvert la dictée. Sinon, le champ de message n'a pas de
