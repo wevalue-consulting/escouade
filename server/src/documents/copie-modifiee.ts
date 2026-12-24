@@ -108,6 +108,9 @@ const LECTURE_IMPOSSIBLE: Readonly<Record<OfficeRefusal, string>> = {
   encrypted: "il est protégé par un mot de passe",
   "unzipped-too-large": "une fois décompressé, il est trop volumineux",
   malformed: "il est endommagé ou mal formé",
+  scanned:
+    "il ne contient que des images, sans texte, et le texte d'une image n'est pas lu",
+  empty: "il est vide",
   timeout: `sa lecture a été interrompue au bout de ${Math.round(OFFICE_LIMITS.timeoutMs / 1000)} secondes`,
   memory: "sa lecture a été interrompue : elle demandait trop de mémoire",
   busy: "trop de documents étaient en cours de lecture ; un nouvel essai peut aboutir",

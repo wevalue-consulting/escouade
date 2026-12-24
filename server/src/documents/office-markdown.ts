@@ -326,6 +326,45 @@ class Table {
 // Ce qui suit le corps : commentaires, modifications suivies, notes.
 // ---------------------------------------------------------------------------------------------
 
+/**
+ * Escouade (#2086) : ce que la lecture ne lit pas et que la personne voit : une image, un graphique, un
+ * schéma (SmartArt), un objet incorporé. Tu, un tableau collé en image ou un courrier scanné manquait
+ * sans que personne le sache.
+ */
+type UnreadKind = "image" | "graphique" | "schéma" | "objet";
+
+/** La marque d'un objet non lu, à sa place, avec le texte de remplacement que porte le document. */
+function unreadMark(kind: UnreadKind, alt: string): string {
+  const said = cutAt(alt.replace(/\s+/g, " ").trim(), 200);
+  return `[${kind} non lu${kind === "image" ? "e" : ""}${said === "" ? "" : ` : « ${said} »`}]`;
+}
+
+/**
+ * La même image, avec le même texte de remplacement, a-t-elle déjà été dite ? `image` : sa relation ou
+ * son adresse dans l'archive, vide si le fichier n'en donne pas.
+ */
+function alreadySaid(said: Set<string>, image: string, alt: string): boolean {
+  if (image === "") return false;
+  const key = `${image}\n${alt}`;
+  if (said.has(key)) return true;
+  said.add(key);
+  return false;
+}
+
+/** Ce que porte un `a:graphicData`, d'après son `uri` ; `null` : du texte, lu, ou une forme sans texte. */
+function graphicKind(uri: string | undefined): UnreadKind | null {
+  const last = (uri ?? "").split("/").at(-1);
+  return last === "picture"
+    ? "image"
+    : last === "chart" || last === "chartex"
+      ? "graphique"
+      : last === "diagram"
+        ? "schéma"
+        : last === "ole"
+          ? "objet"
+          : null;
+}
+
 type ChangeKind = "insertion" | "deletion" | "move-from" | "move-to";
 
 type Change = { kind: ChangeKind; author: string; date: string; text: string };
@@ -1086,6 +1125,23 @@ class WordReader implements XmlHandler {
   /** Le style de chaque tableau ouvert, du plus extérieur au plus intérieur. */
   private readonly tableStyles: (string | undefined)[] = [];
   private inText = false;
+  /** #2086 : le dessin ouvert : l'objet non lu qu'il porte, dit à sa fermeture, sauf s'il est masqué. */
+  private drawing: {
+    kind: UnreadKind | null;
+    alt: string;
+    hidden: boolean;
+    image: string;
+  } | null = null;
+  /**
+   * #2086 : le passage et le dessin qui portent la zone de texte ouverte. Ses propres passages les
+   * remplaçaient : une image placée après elle, dans le même groupe, restait tue.
+   */
+  private readonly around: {
+    run: WordReader["run"];
+    drawing: WordReader["drawing"];
+  }[] = [];
+  /** #2086 : les images déjà dites : un filet ou un blason répété à chaque titre se dit une fois. */
+  private readonly said = new Set<string>();
   /** #1651 : l'instruction d'un champ, gardée par `fields`, jamais lue. */
   private inInstruction = false;
   /** Les marques nées hors d'un paragraphe (un commentaire ouvert entre deux), pour le suivant. */
@@ -1153,6 +1209,19 @@ class WordReader implements XmlHandler {
     return change;
   }
 
+  /** Escouade (#2086) : un objet non lu se dit à sa place, sauf dans un passage masqué. */
+  private markUnread(kind: UnreadKind, alt: string): void {
+    if (!this.unmarkable) this.mark(unreadMark(kind, alt));
+  }
+
+  private get unmarkable(): boolean {
+    return !this.inRunText() || this.fields.suppressed;
+  }
+
+  private repeats(drawing: { image: string; alt: string }): boolean {
+    return alreadySaid(this.said, drawing.image, drawing.alt);
+  }
+
   private inRunText(): boolean {
     return this.run !== null && !this.runHidden();
   }
@@ -1188,6 +1257,7 @@ class WordReader implements XmlHandler {
       return;
     }
     if (WORD_SKIPPED.has(name)) {
+      if (name === "w:object") this.markUnread("objet", "");
       this.skip = 1;
       return;
     }
@@ -1307,6 +1377,38 @@ class WordReader implements XmlHandler {
       case "w:t":
       case "w:delText":
         this.inText = true;
+        return;
+      case "w:txbxContent":
+        this.around.push({ run: this.run, drawing: this.drawing });
+        this.run = null;
+        this.drawing = null;
+        return;
+      case "w:drawing":
+        this.drawing = { kind: null, alt: "", hidden: false, image: "" };
+        return;
+      case "?:docPr":
+        if (this.drawing) {
+          this.drawing.alt = attributes.descr || attributes.title || "";
+          this.drawing.hidden = ooxmlTrue(attributes.hidden);
+        }
+        return;
+      case "a:graphicData":
+        if (this.drawing) this.drawing.kind = graphicKind(attributes.uri);
+        return;
+      case "?:pic":
+        // Dans un groupe de formes, que son `a:graphicData` ne dit pas être une image.
+        if (this.drawing) this.drawing.kind ??= "image";
+        return;
+      case "a:blip":
+        // Toutes les images d'un groupe : deux groupes différents se disent chacun.
+        // Une image liée n'a pas de `r:embed` : son adresse est une relation, `r:link`.
+        if (this.drawing) {
+          const image = attributes["r:embed"] || attributes["r:link"];
+          if (image) this.drawing.image += ` ${image}`;
+        }
+        return;
+      case "?:imagedata":
+        this.markUnread("image", "");
         return;
       case "w:tab":
       case "w:ptab":
@@ -1459,6 +1561,22 @@ class WordReader implements XmlHandler {
       case "w:r":
         this.run = null;
         return;
+      case "w:txbxContent": {
+        const around = this.around.pop();
+        this.run = around?.run ?? null;
+        this.drawing = around?.drawing ?? null;
+        return;
+      }
+      case "w:drawing": {
+        const drawing = this.drawing;
+        this.drawing = null;
+        if (!drawing?.kind || drawing.hidden || this.unmarkable) return;
+        // Une cellule, une modification ou une note se lit seule : l'image s'y dit toujours.
+        const apart = this.cells.length + this.changes.length > 0;
+        if (!apart && !this.container && this.repeats(drawing)) return;
+        this.mark(unreadMark(drawing.kind, drawing.alt));
+        return;
+      }
       case "w:t":
       case "w:delText":
         this.inText = false;
@@ -2577,6 +2695,20 @@ class OdtReader implements XmlHandler {
     field: "author" | "date" | null;
   } | null = null;
   private inBody = false;
+  /**
+   * #2086 : les cadres ouverts : l'objet non lu que chacun porte, `null` si son contenu est lu (une zone
+   * de texte, un tableau d'Impress, dont l'image n'est qu'un aperçu), et son texte de remplacement.
+   */
+  private readonly frames: {
+    kind: UnreadKind | null;
+    read: boolean;
+    alt: string;
+    image: string;
+  }[] = [];
+  /** Les images déjà dites, comme dans Word. */
+  private readonly said = new Set<string>();
+  /** Dans `svg:title` ou `svg:desc` : du texte de remplacement, pas du texte du document. */
+  private inAlt = false;
 
   /**
    * `body` : l'élément qui porte le texte, `office:text` pour un document ; `office:presentation`
@@ -2663,7 +2795,20 @@ class OdtReader implements XmlHandler {
       this.openInRegion(name);
       return;
     }
+    if (name === "?:title" || name === "?:desc") {
+      const frame = this.frames.at(-1);
+      // Le titre, puis la description : « Plan : Vue de la ville ».
+      if (frame && frame.alt.trim() !== "") frame.alt += " : ";
+      this.inAlt = true;
+      return;
+    }
     if (ODT_SKIPPED.has(name)) {
+      const frame = this.frames.at(-1);
+      // Un objet précède l'image qui le remplace dans un logiciel qui ne sait pas l'ouvrir.
+      if (frame && name === "draw:image") {
+        frame.kind ??= "image";
+        frame.image = attributes["?:href"] ?? "";
+      } else if (frame && name.startsWith("draw:")) frame.kind = "objet";
       this.skip = 1;
       return;
     }
@@ -2675,6 +2820,18 @@ class OdtReader implements XmlHandler {
       return;
     }
     switch (name) {
+      case "draw:page":
+        // Une diapositive se lit seule : une image s'y dit, même déjà dite sur une autre.
+        this.said.clear();
+        return;
+      case "draw:frame":
+        this.frames.push({ kind: null, read: false, alt: "", image: "" });
+        return;
+      case "draw:text-box": {
+        const frame = this.frames.at(-1);
+        if (frame) frame.read = true;
+        return;
+      }
       case "text:changed-region": {
         const region: Region = {
           change: { kind: "insertion", author: "", date: "", text: "" },
@@ -2838,9 +2995,12 @@ class OdtReader implements XmlHandler {
         if (at >= 0) this.inserting.splice(at, 1);
         return;
       }
-      case "table:table":
+      case "table:table": {
+        const frame = this.frames.at(-1);
+        if (frame) frame.read = true;
         this.tables.push(new Table(this.room));
         return;
+      }
       case "table:table-row": {
         const table = this.tables.at(-1);
         if (table) table.row = [];
@@ -2902,6 +3062,11 @@ class OdtReader implements XmlHandler {
       }
       return;
     }
+    if (this.inAlt) {
+      const frame = this.frames.at(-1);
+      if (frame) frame.alt += text;
+      return;
+    }
     if (this.inBody) this.append(text);
   }
 
@@ -2945,6 +3110,27 @@ class OdtReader implements XmlHandler {
       return;
     }
     switch (name) {
+      case "?:title":
+      case "?:desc": {
+        this.inAlt = false;
+        const frame = this.frames.at(-1);
+        // Une description vide ne laisse pas « Plan : ».
+        if (frame) frame.alt = frame.alt.replace(/ : \s*$/, "");
+        return;
+      }
+      case "draw:frame": {
+        const frame = this.frames.pop();
+        if (!frame?.kind || frame.read) return;
+        // Comme dans Word : une cellule, une modification ou une note se lit seule.
+        const apart =
+          this.cells.length + this.inserting.length + this.notes.length > 0;
+        if (!apart && alreadySaid(this.said, frame.image, frame.alt)) return;
+        const marker = unreadMark(frame.kind, frame.alt);
+        // `append`, pas `mark` : dans un ajout suivi, la marque va à l'ajout, comme dans Word.
+        if (this.paragraphs.length > 0) this.append(marker);
+        else this.sink.add({ text: marker, list: false });
+        return;
+      }
       case "text:h":
       case "text:p": {
         const paragraph = this.paragraphs.pop();
@@ -3567,6 +3753,19 @@ class SheetOutput {
     );
   }
 
+  /**
+   * Escouade (#2086) : ce que la feuille montre et que la lecture ne lit pas. Un graphique dit souvent
+   * ce que ses cellules disent déjà ; une image, elle, peut porter un tableau entier.
+   */
+  unread(counts: ReadonlyMap<string, number>): void {
+    if (counts.size === 0 || this.skipping) return;
+    const said = [...counts].map(
+      ([kind, count]) =>
+        `${count} ${count > 1 ? kind.replace(/^\S+/, "$&s") : kind}`,
+    );
+    this.block(`Sur cette feuille, non lus : ${said.join(", ")}.`);
+  }
+
   /** L'en-tête du classeur : ce qui n'a pas été lu, et pourquoi. */
   preamble(hidden: string[], unread: string[], links: number): void {
     const lines: string[] = [];
@@ -4025,6 +4224,43 @@ class XlsxSheetReader implements XmlHandler {
   }
 }
 
+/**
+ * Escouade (#2086) : ce que porte la partie de dessin d'une feuille Excel, compté et jamais ouvert :
+ * images, graphiques, schémas, objets, et zones de texte qui ont un texte. Une forme masquée se tait.
+ */
+function xlsxUnread(bytes: Uint8Array | null): Map<string, number> {
+  const counts = new Map<string, number>();
+  if (!bytes) return counts;
+  const add = (kind: string) => counts.set(kind, (counts.get(kind) ?? 0) + 1);
+  let skip = 0;
+  let hidden = false;
+  let textBox = false;
+  parseXml(bytes, {
+    open(name, attributes) {
+      if (skip > 0 || name === "mc:Fallback") {
+        skip++;
+        return;
+      }
+      if (name === "?:cNvPr") hidden = ooxmlTrue(attributes.hidden);
+      else if (name === "?:sp") textBox = false;
+      if (hidden) return;
+      if (name === "?:blipFill") add("image");
+      else if (name === "a:graphicData") {
+        const kind = graphicKind(attributes.uri);
+        if (kind) add(kind);
+      } else if (name === "a:t" && !textBox) {
+        textBox = true;
+        add("zone de texte");
+      }
+    },
+    close() {
+      if (skip > 0) skip--;
+    },
+    text() {},
+  });
+  return counts;
+}
+
 function readXlsx(
   zip: ZipArchive,
   bookName: string,
@@ -4129,12 +4365,19 @@ function readXlsx(
       };
     }
     output.sheetDone();
-    const comments = readRelations(
+    const sheetRelations = readRelations(
       zip,
       entryName(zip, sheet.target) ?? sheet.target,
-    ).find((relation) => relation.type === "comments");
+    );
+    const comments = sheetRelations.find(
+      (relation) => relation.type === "comments",
+    );
+    const drawing = sheetRelations.find(
+      (relation) => relation.type === "drawing",
+    );
     readXlsxComments(partOf(comments?.target), reference, output, sheet.hidden);
     output.merges(reader.merges, reader.mergeCount);
+    output.unread(xlsxUnread(partOf(drawing?.target)));
   }
   output.writeComments();
   return {
@@ -4410,6 +4653,14 @@ class OdsReader implements XmlHandler {
   }> = [];
   private merges: string[] = [];
   private mergeCount = 0;
+  /** #2086 : ce que la feuille montre et qui n'est pas lu, et l'objet du cadre sauté, s'il y en a un. */
+  private unread = new Map<string, number>();
+  private frame: UnreadKind | "zone de texte" | null = null;
+  /** L'objet sauté se compte-t-il (il est visible), et y est-on dans un paragraphe ? */
+  private counted = false;
+  private inFrameText = false;
+  /** Dans `table:shapes` : les formes de la feuille, hors de ses cellules, dont le texte n'est pas lu. */
+  private inShapes = false;
   /** Les passages en texte masqué dans les cellules, non lus. */
   hiddenText = 0;
 
@@ -4446,12 +4697,17 @@ class OdsReader implements XmlHandler {
       this.columnCursor = 0;
       this.merges = [];
       this.mergeCount = 0;
+      this.unread = new Map();
       this.output.sheet(sheet, this.sheetHidden);
       return;
     }
     if (this.depth !== 1) return;
     if (this.skip > 0) {
       this.skip++;
+      if (name === "draw:image") this.frame ??= "image";
+      else if (name === "draw:object" || name === "draw:object-ole")
+        this.frame = "objet";
+      else if (name === "text:p") this.inFrameText = true;
       return;
     }
     if (this.annotation) {
@@ -4564,7 +4820,15 @@ class OdsReader implements XmlHandler {
         this.paragraph?.push(" ");
         return;
     }
-    if (ODS_CELL_SKIPPED.has(name)) this.skip = 1;
+    if (name === "table:shapes") this.inShapes = true;
+    if (
+      ODS_CELL_SKIPPED.has(name) ||
+      (this.inShapes && name.startsWith("draw:"))
+    ) {
+      this.skip = 1;
+      this.frame = null;
+      this.counted = name.startsWith("draw:") && !isHiddenOdfShape(attributes);
+    }
   }
 
   close(name: string): void {
@@ -4573,12 +4837,19 @@ class OdsReader implements XmlHandler {
       if (this.depth === 0) {
         this.output.sheetDone();
         this.output.merges(this.merges, this.mergeCount);
+        this.output.unread(this.unread);
       }
       return;
     }
     if (this.depth !== 1) return;
     if (this.skip > 0) {
       this.skip--;
+      if (name === "text:p") this.inFrameText = false;
+      if (this.skip > 0) return;
+      if (this.counted && this.frame)
+        this.unread.set(this.frame, (this.unread.get(this.frame) ?? 0) + 1);
+      this.counted = false;
+      this.frame = null;
       return;
     }
     if (this.annotation) {
@@ -4606,11 +4877,19 @@ class OdsReader implements XmlHandler {
       case "table:table-row":
         this.finishRow();
         return;
+      case "table:shapes":
+        this.inShapes = false;
+        return;
     }
   }
 
   text(text: string): void {
-    if (this.depth !== 1 || this.skip > 0) return;
+    if (this.depth !== 1) return;
+    if (this.skip > 0) {
+      if (this.inFrameText && text.trim() !== "")
+        this.frame ??= "zone de texte";
+      return;
+    }
     if (this.annotation) {
       if (this.annotation.field === "author") this.annotation.author.push(text);
       else if (this.annotation.field === "date")
@@ -4959,7 +5238,12 @@ const SLIDE_SKIPPED: ReadonlySet<string> = new Set([
 class SlideReader implements XmlHandler {
   private skip = 0;
   private inSlide = false;
-  private readonly shapes: { placeholder: string | null }[] = [];
+  private readonly shapes: {
+    placeholder: string | null;
+    /** #2086 : l'objet non lu que porte la forme, et son texte de remplacement. */
+    unread: UnreadKind | null;
+    alt: string;
+  }[] = [];
   /** 1 + le rang, dans la pile, de la forme dont rien n'est lu ; 0 si aucune. */
   private closedAt = 0;
   private paragraph:
@@ -4995,6 +5279,12 @@ class SlideReader implements XmlHandler {
     return this.sinks[this.sinks.length - 1];
   }
 
+  /** Le texte de remplacement de la forme ouverte (`p:cNvPr`). */
+  private describe(attributes: Attributes): void {
+    const shape = this.shapes.at(-1);
+    if (shape) shape.alt = attributes.descr || attributes.title || "";
+  }
+
   open(name: string, attributes: Attributes): void {
     if (this.skip > 0) {
       this.skip++;
@@ -5015,7 +5305,11 @@ class SlideReader implements XmlHandler {
       return;
     }
     if (SLIDE_SHAPES.has(name)) {
-      this.shapes.push({ placeholder: null });
+      this.shapes.push({
+        placeholder: null,
+        unread: name === "p:pic" ? "image" : null,
+        alt: "",
+      });
       return;
     }
     if (this.closedAt > 0) return;
@@ -5026,7 +5320,13 @@ class SlideReader implements XmlHandler {
           this.hidden++;
           this.closedAt = this.shapes.length;
         }
+        this.describe(attributes);
         return;
+      case "a:graphicData": {
+        const shape = this.shapes.at(-1);
+        if (shape) shape.unread = graphicKind(attributes.uri);
+        return;
+      }
       case "p:ph": {
         const shape = this.shapes.at(-1);
         if (!shape) return;
@@ -5110,8 +5410,14 @@ class SlideReader implements XmlHandler {
     }
     if (!this.inSlide) return;
     if (SLIDE_SHAPES.has(name)) {
+      const read = this.closedAt === 0;
       if (this.closedAt === this.shapes.length) this.closedAt = 0;
-      this.shapes.pop();
+      const shape = this.shapes.pop();
+      if (read && shape?.unread)
+        this.sink.add({
+          text: unreadMark(shape.unread, shape.alt),
+          list: false,
+        });
       return;
     }
     if (this.closedAt > 0) return;

@@ -40,6 +40,7 @@ import {
   odt,
   WORD_NUMBERING,
   WORD_STYLES,
+  wordImage,
   wp,
   zip,
 } from "./fixtures/office";
@@ -1176,6 +1177,224 @@ describe("des fichiers écrits par un autre logiciel", () => {
   });
 });
 
+/*
+ * Escouade (#2086) : une image, un graphique ou un scan collé dans un document n'était pas lu, et rien
+ * ne le disait : « Le tableau figure ci-dessous. », puis rien.
+ */
+describe("une image ou un objet non lu se dit à sa place (#2086)", () => {
+  const dessin = (uri: string, docPr = "", inside = "") =>
+    `<w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><wp:docPr id="1" name="x" ${docPr}/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="${uri}">${inside}</a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
+  const A = "http://schemas.openxmlformats.org/drawingml/2006";
+  const PIC = `<pic:pic xmlns:pic="${A}/picture"/>`;
+
+  test("Word : image, graphique, SmartArt, objet incorporé et ancienne image, avec leur texte de remplacement", async () => {
+    expect(
+      await textOf(
+        docx(
+          [
+            wp("Le tableau figure ci-dessous."),
+            wordImage("rIdImg", "Tableau  des\nsubventions"),
+            `<w:p>${dessin(`${A}/chart`)}${dessin("http://schemas.microsoft.com/office/drawing/2014/chartex")}${dessin(`${A}/diagram`)}</w:p>`,
+            '<w:p><w:r><w:object><v:shape xmlns:v="urn:schemas-microsoft-com:vml"><v:imagedata/></v:shape></w:object></w:r><w:r><w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml"><v:imagedata/></v:shape></w:pict></w:r></w:p>',
+          ].join(""),
+        ),
+      ),
+    ).toBe(
+      [
+        "Le tableau figure ci-dessous.",
+        "[image non lue : « Tableau des subventions »]",
+        "[graphique non lu][graphique non lu][schéma non lu]",
+        "[objet non lu][image non lue]",
+      ].join("\n\n"),
+    );
+  });
+
+  test("Word : une image masquée ou dans un passage masqué se tait, un groupe d'images se dit une fois, une zone de texte se lit", async () => {
+    const WPG =
+      "http://schemas.microsoft.com/office/word/2010/wordprocessingGroup";
+    const WPS =
+      "http://schemas.microsoft.com/office/word/2010/wordprocessingShape";
+    expect(
+      await textOf(
+        docx(
+          [
+            `<w:p><w:r><w:t>a</w:t></w:r>${dessin(`${A}/picture`, 'hidden="1"', PIC)}${dessin(`${A}/picture`, "", PIC).replace("<w:r>", "<w:r><w:rPr><w:vanish/></w:rPr>")}</w:p>`,
+            `<w:p><w:r><w:t>b</w:t></w:r>${dessin(WPG, "", PIC + PIC)}</w:p>`,
+            `<w:p><w:r><w:t>c</w:t></w:r>${dessin(WPS, "", `<w:txbxContent>${wp("zone")}</w:txbxContent>`)}</w:p>`,
+          ].join(""),
+        ),
+      ),
+    ).toBe("a\n\nb[image non lue]\n\nc\n\nzone");
+    // Une zone de texte, puis une image, dans le même groupe : l'image se dit encore.
+    expect(
+      await textOf(
+        docx(
+          `<w:p>${dessin(WPG, "", `<w:txbxContent><w:p><w:r><w:t>zone</w:t></w:r>${dessin(`${A}/chart`)}</w:p></w:txbxContent>${PIC}`)}<w:r><w:t>suite</w:t></w:r></w:p>`,
+        ),
+      ),
+    ).toBe("[image non lue]suite\n\nzone[graphique non lu]");
+  });
+
+  test("un document qui n'est qu'un scan est refusé comme le même PDF ; un texte de remplacement ou un mot suffit à le lire", async () => {
+    const scan = wordImage("rIdImg");
+    expect(refusal(await extractOfficeText(docx(scan + scan)))).toBe("scanned");
+    expect(
+      refusal(
+        await extractOfficeText(
+          odt("<text:p><draw:frame><draw:image/></draw:frame></text:p>"),
+        ),
+      ),
+    ).toBe("scanned");
+    expect(await textOf(docx(wordImage("rIdImg", "Plan du site")))).toBe(
+      "[image non lue : « Plan du site »]",
+    );
+    expect(await textOf(docx(scan + wp("Signé")))).toBe(
+      "[image non lue]\n\nSigné",
+    );
+    // Sans image ni texte, il se lit, et se dit sans texte.
+    expect(await textOf(docx("<w:p/>"))).toBe("");
+  });
+
+  test("un fichier de zéro octet est dit vide, pas « pas un document Word »", async () => {
+    expect(refusal(await extractOfficeText(new Uint8Array()))).toBe("empty");
+    expect(officeRefusalMessage("empty", "note.docx")).toContain(
+      "« note.docx » est vide",
+    );
+    expect(officeFileRefusal("scanned", "note.docx")).toContain(
+      "ne contient que des images",
+    );
+  });
+
+  test("un blason répété à chaque titre se dit une fois ; une autre image, ou la même avec un autre texte de remplacement, se dit", async () => {
+    const mark = "[image non lue]";
+    expect(
+      await textOf(
+        docx(
+          `${wp("un")}${wordImage("rId1")}${wp("deux")}${wordImage("rId1")}${wordImage("rId2")}${wordImage("rId1", "Plan")}`,
+        ),
+      ),
+    ).toBe(
+      ["un", mark, "deux", mark, "[image non lue : « Plan »]"].join("\n\n"),
+    );
+    const cadre = (href: string) =>
+      `<draw:frame><draw:image xlink:href="${href}"/></draw:frame>`;
+    expect(
+      await textOf(
+        odt(
+          `<text:p>un${cadre("a.png")}</text:p><text:p>deux${cadre("a.png")}</text:p><text:p>trois${cadre("b.png")}</text:p>`,
+        ),
+      ),
+    ).toBe(`un${mark}\n\ndeux\n\ntrois${mark}`);
+  });
+
+  test("Word : une image répétée se dit encore quand la première ne se lit pas, est liée, ou se lit seule", async () => {
+    const mark = "[image non lue]";
+    const image = (blip: string) =>
+      dessin(`${A}/picture`, "", `<a:blip ${blip}/>`);
+    const embed = image('r:embed="rId1"');
+    // Deux images liées différentes ; la même, liée deux fois ; deux images sans adresse.
+    expect(
+      await textOf(
+        docx(
+          `<w:p>${image('r:link="rId1"')}</w:p><w:p>${image('r:link="rId2"')}</w:p>${wp("a")}<w:p>${image('r:link="rId1"')}</w:p>${wp("b")}<w:p>${image("")}${image("")}</w:p>`,
+        ),
+      ),
+    ).toBe([mark, mark, "a", "b", mark + mark].join("\n\n"));
+    // Masquée d'abord, visible ensuite.
+    expect(
+      await textOf(
+        docx(
+          `<w:p><w:r><w:t>a</w:t></w:r>${embed.replace("<w:r>", "<w:r><w:rPr><w:vanish/></w:rPr>")}</w:p><w:p>${embed}</w:p>`,
+        ),
+      ),
+    ).toBe(`a\n\n${mark}`);
+    // Supprimée, puis restée dans le corps ; déplacée : chaque place le dit.
+    const suivi = (balise: string) =>
+      `<w:p><w:${balise} w:id="1" w:author="A">${embed}</w:${balise}></w:p>`;
+    const text = await textOf(
+      docx(`${suivi("del")}${suivi("moveTo")}<w:p>${embed}</w:p>`),
+    );
+    expect(text.split(mark)).toHaveLength(4);
+    expect(text).not.toContain("« »");
+    // Deux commentaires qui portent la même image : chacun la dit.
+    const commentaire = (id: number) =>
+      `<w:comment w:id="${id}" w:author="A"><w:p>${embed}</w:p></w:comment>`;
+    const REL =
+      "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    const commente = await textOf(
+      docx(
+        '<w:p><w:r><w:t>a</w:t></w:r><w:r><w:commentReference w:id="0"/></w:r><w:r><w:commentReference w:id="1"/></w:r></w:p>',
+        {
+          relationships: `<Relationship Id="rIdC" Type="${REL}/comments" Target="comments.xml"/>`,
+          files: [
+            {
+              name: "word/comments.xml",
+              data: `<?xml version="1.0"?><w:comments xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="${REL}">${commentaire(0)}${commentaire(1)}</w:comments>`,
+            },
+          ],
+        },
+      ),
+    );
+    expect(commente.split(mark)).toHaveLength(3);
+    // Une coche en image dans un tableau : aucune cellule ne se lit vide.
+    const ligne = `<w:tr><w:tc>${wp("lot")}</w:tc><w:tc><w:p>${embed}</w:p></w:tc></w:tr>`;
+    expect(await textOf(docx(`<w:tbl>${ligne}${ligne}</w:tbl>`))).toBe(
+      `| lot | ${mark} |\n| --- | --- |\n| lot | ${mark} |`,
+    );
+  });
+
+  test("OpenDocument : une image répétée se dit dans chaque cellule, chaque ajout et chaque note ; une description vide ne laisse rien", async () => {
+    const mark = "[image non lue]";
+    const cadre = '<draw:frame><draw:image xlink:href="a.png"/></draw:frame>';
+    const ligne = `<table:table-row><table:table-cell><text:p>lot</text:p></table:table-cell><table:table-cell><text:p>${cadre}</text:p></table:table-cell></table:table-row>`;
+    expect(
+      await textOf(
+        odt(
+          `<text:p>${cadre}</text:p><table:table>${ligne}${ligne}</table:table>`,
+        ),
+      ),
+    ).toBe(`${mark}\n\n| lot | ${mark} |\n| --- | --- |\n| lot | ${mark} |`);
+    const text = await textOf(
+      odt(
+        `<text:tracked-changes><text:changed-region text:id="i1"><text:insertion><office:change-info><dc:creator>A</dc:creator></office:change-info></text:insertion></text:changed-region></text:tracked-changes><text:p>${cadre}</text:p><text:p>e<text:change-start text:change-id="i1"/>${cadre}<text:change-end text:change-id="i1"/></text:p><text:p>f<text:note text:note-class="footnote"><text:note-citation>1</text:note-citation><text:note-body><text:p>${cadre}</text:p></text:note-body></text:note></text:p>`,
+      ),
+    );
+    expect(text.split(mark)).toHaveLength(4);
+    expect(
+      await textOf(
+        odt(
+          "<text:p><draw:frame><draw:image/><svg:title>Plan</svg:title><svg:desc/></draw:frame></text:p>",
+        ),
+      ),
+    ).toBe("[image non lue : « Plan »]");
+  });
+
+  test("OpenDocument : image et objet, une fois par cadre ; le texte de remplacement n'est pas du texte du document, une zone de texte se lit", async () => {
+    expect(
+      await textOf(
+        odt(
+          [
+            "<text:p>a<draw:frame><draw:image/><svg:title>Plan</svg:title></draw:frame>b</text:p>",
+            "<text:p>c<draw:frame><draw:object/><draw:image/><svg:desc>Budget &amp; suivi</svg:desc></draw:frame></text:p>",
+            "<text:p>d<draw:frame><draw:text-box><text:p>zone</text:p></draw:text-box><draw:image/><svg:desc>caché</svg:desc></draw:frame></text:p>",
+          ].join(""),
+        ),
+      ),
+    ).toBe(
+      "a[image non lue : « Plan »]b\n\nc[objet non lu : « Budget & suivi »]\n\nd\n\nzone",
+    );
+    // Le titre et la description ne se collent pas ; une image d'un ajout suivi va à l'ajout.
+    const text = await textOf(
+      odt(
+        '<text:tracked-changes><text:changed-region text:id="i1"><text:insertion><office:change-info><dc:creator>A</dc:creator></office:change-info></text:insertion></text:changed-region></text:tracked-changes><text:p>e<text:change-start text:change-id="i1"/>ajout <draw:frame><draw:image/><svg:title>Plan</svg:title><svg:desc>Vue de la ville</svg:desc></draw:frame><text:change-end text:change-id="i1"/></text:p>',
+      ),
+    );
+    expect(text).toContain(
+      "« ajout [image non lue : « Plan : Vue de la ville »] »",
+    );
+  });
+});
+
 describe("rien ne se charge : ni macro, ni ressource externe", () => {
   test("la macro d'un document Word n'est jamais décompressée, même désignée comme ses styles", async () => {
     // `vbaProject.bin` ne se décompresse pas : le lire ferait échouer la lecture. Le document le
@@ -1278,8 +1497,10 @@ describe("rien ne se charge : ni macro, ni ressource externe", () => {
           data: `<?xml version="1.0"?><!DOCTYPE w:document [<!ENTITY ext SYSTEM "${base}/entite"><!ENTITY % remote SYSTEM "${base}/parametre"> %remote;]><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Entité &ext; restée</w:t></w:r></w:p></w:body></w:document>`,
         },
       ]);
-      expect(await textOf(word)).toBe("Texte Word\n\nAvant");
-      expect(await textOf(open)).toBe("Section liée\n\nTexte ODFun lien");
+      expect(await textOf(word)).toBe("Texte Word\n\nAvant\n\n[objet non lu]");
+      expect(await textOf(open)).toBe(
+        "Section liée\n\nTexte ODF[image non lue]un lien",
+      );
       expect(await textOf(entity)).toBe("Entité &ext; restée");
       expect(requests).toEqual([]);
     } finally {

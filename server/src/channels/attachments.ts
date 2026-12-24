@@ -120,6 +120,8 @@ const OFFICE_REFUSAL_STATUS: Record<OfficeRefusal, 413 | 415 | 422 | 503> = {
   encrypted: 422,
   "unzipped-too-large": 422,
   malformed: 422,
+  scanned: 422,
+  empty: 415,
   timeout: 422,
   memory: 422,
   failed: 422,
@@ -1073,6 +1075,10 @@ export function createChannelAttachmentRoutes(
     // Bounded once, here, so the same name is what gets stored AND what every refusal below quotes
     // back: a sentence naming a file by a name the row does not carry would be its own small lie.
     const name = withinFilenameLimit(file.name);
+
+    // Escouade (#2086) : un fichier vide se dit vide, quel que soit son type.
+    if (bytes.byteLength === 0)
+      return context.json(personError("attachment.empty_file", { name }), 415);
 
     // Vérifier la taille avant de chercher un passage horodaté dans une transcription (#1048).
     const transcript = transcriptMimeType(file.type, file.name);

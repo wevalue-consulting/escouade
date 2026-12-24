@@ -159,6 +159,72 @@ describe("un classeur Excel", () => {
     );
   });
 
+  test("les images, graphiques et zones de texte d'une feuille se disent, sans être ouverts (#2086)", async () => {
+    const A = "http://schemas.openxmlformats.org/drawingml/2006";
+    const ancre = (inside: string) =>
+      `<xdr:twoCellAnchor>${inside}</xdr:twoCellAnchor>`;
+    const pic = (hidden = "") =>
+      ancre(
+        `<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="1" name="i"${hidden}/></xdr:nvPicPr><xdr:blipFill/></xdr:pic>`,
+      );
+    const graph = ancre(
+      `<xdr:graphicFrame><xdr:nvGraphicFramePr><xdr:cNvPr id="2" name="g"/></xdr:nvGraphicFramePr><a:graphic><a:graphicData uri="${A}/chart"/></a:graphic></xdr:graphicFrame>`,
+    );
+    const zone = ancre(
+      '<xdr:sp><xdr:nvSpPr><xdr:cNvPr id="3" name="z"/></xdr:nvSpPr><xdr:txBody><a:p><a:r><a:t>un</a:t></a:r><a:r><a:t>deux</a:t></a:r></a:p></xdr:txBody></xdr:sp>',
+    );
+    const repli = `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice/><mc:Fallback>${pic()}</mc:Fallback></mc:AlternateContent>`;
+    const text = await textOf(
+      xlsx([{ name: "Plan", rows: xrow(1, '<c r="A1"><v>1</v></c>') }], {
+        files: [
+          {
+            name: "xl/worksheets/_rels/sheet1.xml.rels",
+            data: `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdD" Type="${REL}/drawing" Target="../drawings/drawing1.xml"/></Relationships>`,
+          },
+          {
+            name: "xl/drawings/drawing1.xml",
+            data: `<?xml version="1.0"?><xdr:wsDr xmlns:xdr="${A}/spreadsheetDrawing" xmlns:a="${A}/main">${pic()}${pic()}${pic(' hidden="1"')}${graph}${zone}${zone}${repli}</xdr:wsDr>`,
+          },
+        ],
+      }),
+    );
+    expect(text).toBe(
+      "## Feuille 1 sur 1 : « Plan »\n\nPlan!A1 = 1\n\nSur cette feuille, non lus : 2 images, 1 graphique, 2 zones de texte.",
+    );
+  });
+
+  test("OpenDocument : les images et objets d'une feuille se disent, feuille par feuille (#2086)", async () => {
+    const cadre = (inside: string) =>
+      `<table:table-cell><draw:frame>${inside}</draw:frame></table:table-cell>`;
+    const text = await textOf(
+      ods(
+        `<table:table table:name="A"><table:shapes><draw:frame><draw:image/></draw:frame></table:shapes><table:table-row>${cadre("<draw:image/>")}${cadre("<draw:object/><draw:image/>")}</table:table-row></table:table><table:table table:name="B"><table:table-row><table:table-cell office:value-type="float" office:value="2"/></table:table-row></table:table>`,
+      ),
+    );
+    expect(text).toBe(
+      [
+        "## Feuille 1 sur 2 : « A »",
+        "Sur cette feuille, non lus : 2 images, 1 objet.",
+        "## Feuille 2 sur 2 : « B »",
+        "B!A1 = 2",
+      ].join("\n\n"),
+    );
+  });
+
+  test("OpenDocument : un objet masqué ne se compte pas, une zone de texte non lue si (#2086)", async () => {
+    const zone = (attributes: string, texte: string) =>
+      `<draw:custom-shape ${attributes}><text:p>${texte}</text:p></draw:custom-shape>`;
+    const text = await textOf(
+      ods(
+        `<table:table table:name="A"><table:shapes>${zone("", "vue")}${zone('draw:display="none"', "masquée")}${zone("", " ")}</table:shapes><table:table-row><table:table-cell office:value-type="float" office:value="1"><draw:frame><draw:image/></draw:frame><draw:frame draw:display="none"><draw:image/></draw:frame>${zone('draw:display="none"', "masquée")}<draw:frame><draw:text-box><text:p>note</text:p></draw:text-box></draw:frame></table:table-cell></table:table-row></table:table>`,
+      ),
+    );
+    expect(text).toContain(
+      "Sur cette feuille, non lus : 2 zones de texte, 1 image.",
+    );
+    expect(text).not.toContain("vue");
+  });
+
   test("la lecture phonétique d'une chaîne partagée (les classeurs japonais) n'est pas mêlée au texte", async () => {
     const X = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
     const text = await textOf(
@@ -808,7 +874,7 @@ describe("un classeur OpenDocument", () => {
   test("une forme ancrée dans une cellule, que Calc masque (`drawooo:display`, l'extension de LibreOffice, ou `draw:display`), n'est pas lue ; une forme montrée l'est avec la cellule (#1454)", async () => {
     // Calc écrit `drawooo:display="printer"` pour une forme rendue invisible (vu sur LibreOffice
     // 26.8). L'espace de noms compte, pas le préfixe. Une forme de la feuille (`table:shapes`)
-    // n'est jamais lue, masquée ou non, ni comptée.
+    // n'est jamais lue ; visible et avec un texte, elle est dite non lue (#2086).
     const NS = 'xmlns:drawooo="http://openoffice.org/2010/draw"';
     const text = await textOf(
       ods(
@@ -831,6 +897,7 @@ describe("un classeur OpenDocument", () => {
       [
         "## Feuille 1 sur 1 : « Formes »",
         "Formes!A1 = « A1 / Forme montrée »",
+        "Sur cette feuille, non lus : 1 zone de texte.",
         "[Ce classeur contient 3 passages en texte masqué, qui n'ont pas été lus.]",
       ].join("\n\n"),
     );

@@ -828,6 +828,14 @@ qu'un document désigne hors de lui-même (un modèle distant, une image ou un o
 inclus). Un texte écrit en blanc ou en très petit n'est pas masqué pour
 Word ni pour LibreOffice : il est lu, comme le reste.
 
+**Une image, un graphique, un schéma ou un objet incorporé n'est pas lu, et le collègue IA le sait**
+(#2086) : à sa place, il lit `[image non lue]`, avec le texte de remplacement que l'auteur lui a donné,
+s'il y en a un (`[image non lue : « Tableau des subventions »]`). Un tableau collé en image est dans
+ce cas : recopiez-le, ou joignez l'image à part. Un objet masqué se tait. Une même image
+répétée au fil du texte (un blason à chaque titre) se dit une fois ; dans une cellule de tableau, une
+note, une modification suivie ou une autre diapositive, elle se dit à chaque fois. Limite : un objet
+incorporé dans un classeur Excel n'entre pas dans le compte de la feuille.
+
 Limites : **8 Mo** par document, comme un PDF, et **120 000 caractères** lus. Au-delà, la lecture
 s'arrête, et le collègue IA est prévenu de l'endroit (« vers 40 % du document ») et de ce qui manque.
 
@@ -840,6 +848,9 @@ Un document est refusé dès que vous le joignez, avec une phrase qui dit pourqu
   sans le confondre avec l'ancien format ; enregistrez-en une copie sans mot de passe. Il en va de
   même pour un document lu depuis Fichiers, Microsoft 365 ou Google Drive ;
 - il est endommagé, ou ce n'est pas un document Word ni OpenDocument texte ;
+- il ne contient que des images, sans texte ni texte de remplacement (un courrier scanné collé dans
+  Word) : joignez la version d'origine, comme pour un PDF scanné (#2086) ;
+- il est vide (zéro octet) : la phrase le dit, pour un document comme pour un fichier texte (#2086) ;
 - il dépasse 8 Mo, il est trop volumineux une fois décompressé (plus de 64 Mo), ou sa lecture prend
   plus de 20 secondes.
 
@@ -1042,6 +1053,8 @@ cette déclaration est prioritaire. Renommer une autre archive en `.xlsx` ne suf
   le résultat d'une formule et un commentaire. Un texte qui contient lui-même `_x0041_` reste lu
   tel quel.
 - Ni les images, ni les graphiques, ni les macros, ni les mises en forme ne sont lus.
+- **Ce qu'une feuille montre hors de ses cellules est compté, feuille par feuille** (#2086) : « Sur cette
+  feuille, non lus : 2 images, 1 graphique. » Un tableau collé en image dans un classeur est dans ce cas.
 
 Limites : celles d'un document, **8 Mo** et **120 000 caractères**, soit quelques milliers de
 cellules. Au-delà, la lecture s'arrête, et le collègue IA sait à quelle feuille et à quelle cellule :
@@ -1106,7 +1119,8 @@ images, les vidéos et les sons ; les graphiques et les
 SmartArt, dont le texte est rangé à part ; les objets incorporés (un classeur collé dans une
 diapositive, par exemple) ; le masque et les dispositions ; les macros ; et tout ce qu'une
 présentation désigne hors d'elle-même. Un graphique ou un tableau collé comme image se lit donc mal :
-joignez plutôt le classeur d'où il vient.
+joignez plutôt le classeur d'où il vient. Le collègue IA sait qu'il y en a un : à sa place, il lit
+`[image non lue]` ou `[graphique non lu]`, avec son texte de remplacement s'il en a un (#2086).
 
 Limites : celles d'un document, **8 Mo** et **120 000 caractères**. Au-delà, la lecture s'arrête, et
 le collègue IA sait à peu près quelle part des diapositives il a lue (« vers 40 % des diapositives ») :
