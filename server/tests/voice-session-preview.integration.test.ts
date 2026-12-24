@@ -179,10 +179,11 @@ test("failed summary retries enrich the durable preview and notify once across r
     durable?.summary,
     durable?.summary,
   ]);
-  expect(await f.row()).toMatchObject({
+  const row = await f.row();
+  expect(row).toMatchObject({
     lastMessage: `Voice chat: ${durable?.summary}`,
-    lastMessageAt: new Date(f.input.endedAt),
   });
+  expect(row?.lastMessageAt).toEqual(new Date(f.input.endedAt));
   await Promise.all([f.post(first), f.post(second)]);
   await flushNotifications();
   expect(f.events().map((event) => event.lastMessage)).toEqual([
@@ -205,11 +206,12 @@ test("a retry preserves and does not announce over newer conversation activity",
   });
   await f.post(f.router(async () => "Discussed launch plans."));
   await flushNotifications();
-  expect(await f.row()).toMatchObject({
+  const row = await f.row();
+  expect(row).toMatchObject({
     lastMessage: "A newer message",
-    lastMessageAt: at,
     lastMessageSourceId: null,
   });
+  expect(row?.lastMessageAt).toEqual(at);
   expect(f.events().map((event) => event.lastMessage)).toEqual([
     "Voice chat",
     "A newer message",

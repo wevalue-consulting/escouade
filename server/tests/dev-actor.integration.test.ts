@@ -111,8 +111,8 @@ describe("development actor persistence", () => {
           id: DEV_ACTOR.id,
           email: DEV_ACTOR.email,
           preferences: { approvalCardExplained: true, profileNameSet: true },
-          onboardingCompletedAt: new Date("2026-01-01"),
         });
+        expect(user?.onboardingCompletedAt).toEqual(new Date("2026-01-01"));
         // Even deliberately choosing the old placeholder counts as completing the prompt.
         await profile.save(DEV_ACTOR.id, DEV_ACTOR.email);
         await initializeDevActorUser(transaction, true);

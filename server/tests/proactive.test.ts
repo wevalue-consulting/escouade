@@ -170,7 +170,8 @@ describe("the window a check-in reads", () => {
   test("after a check-in that read everything it reads only what is new since that one started", () => {
     const last = new Date("2026-10-22T16:30:00.000Z");
     const window = checkInWindow(last, NOW);
-    expect(window).toMatchObject({ firstRun: false, since: last });
+    expect(window.firstRun).toBe(false);
+    expect(window.since).toEqual(last);
     expect(researchInstruction({ focus: "" }, window)).toContain(
       `(Unix time ${Math.floor(last.getTime() / 1000)})`,
     );

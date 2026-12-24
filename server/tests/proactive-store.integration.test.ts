@@ -444,9 +444,9 @@ test("Bot-formed memories carry provenance, await review, and never come back on
     sourceApp: "Issue tracker",
     sourceRef: ref,
     sourceLink: "https://issues.example.test/42",
-    observedAt,
     enabled: true,
   });
+  expect(row?.observedAt).toEqual(observedAt);
   expect(row?.provenance).toContain("2026-09-01T10:00:00.000Z");
   expect(
     await memory.formMemory(owner, {
