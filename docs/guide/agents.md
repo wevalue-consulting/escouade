@@ -26,6 +26,15 @@ bout de dix secondes, Escouade vous ramène sur sa page de connexion : votre ses
 fermée, mais celle de ProConnect peut rester ouverte. Sur un poste partagé, fermez alors le
 navigateur.
 
+**Après la connexion, vous retrouvez votre page** (#2029). Si votre session prend fin pendant que vous
+utilisez Escouade, la page de connexion le dit, et vous ramène ensuite à la conversation ou à l'écran
+que vous aviez. Un lien vers une conversation ouvert sans être connecté s'ouvre aussi après la
+connexion. Cela vaut une heure, dans le même onglet. Si vous vous êtes déconnecté vous-même, ou si une
+autre personne se connecte dans l'onglet que vous utilisiez, c'est l'accueil qui s'ouvre. Sur un poste
+partagé, fermez quand même le navigateur : un onglet passé sur un autre site peut avoir oublié à qui il
+était. Un message écrit et pas encore envoyé est effacé à la fin de la session, pour que personne d'autre
+ne le lise.
+
 Si Escouade confirme que votre session a pris fin, le fil et les aperçus du volet latéral
 disparaissent. Identifiez-vous de nouveau pour continuer. Si une application connectée demande
 seulement de renouveler son accès, vous pouvez rester dans le fil.

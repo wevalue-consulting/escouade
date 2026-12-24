@@ -18,6 +18,12 @@ import { approvalsKey } from "@/lib/approvals";
 import { forgetPendingStarts } from "@/lib/channels/pending-start";
 import { watchRefusals } from "@/lib/client";
 import { type AuthenticatedUser, authKeys, currentUser } from "./queries";
+import {
+  forgetReturnPage,
+  recallTabAccount,
+  sessionEndedOn,
+  signedOutBy,
+} from "./return-page";
 import { checkSession } from "./session-mutation";
 
 let channel: BroadcastChannel | undefined;
@@ -130,6 +136,7 @@ export function watchSession(
   // Une page de connexion sans compte n'a pas à se recharger sur un signal.
   let previous = user();
   confirmed.set(client, outboxSession());
+  recallTabAccount();
   function localSignOut() {
     const attempt = signingOut.get(client);
     return attempt?.session === outboxSession() ? attempt : undefined;
@@ -148,7 +155,14 @@ export function watchSession(
     }
     if (confirmed.get(client) !== outboxSession()) return;
     forgetSessionMessages(client);
-    if (previous) leave();
+    if (!previous) return;
+    // Escouade (#2029) : un autre compte déjà connecté n'a rien perdu. Une déconnexion dans un autre
+    // onglet est voulue : déjà notée à l'arrivée du signal.
+    if (!fromPeer) {
+      if (user()) forgetReturnPage();
+      else sessionEndedOn(previous);
+    }
+    leave();
   }
   // #1265. Une lecture neuve, même si le compte est encore en cache ou si
   // une lecture antérieure au refus est en vol. Ne jamais publier son résultat
@@ -204,7 +218,10 @@ export function watchSession(
   try {
     channel = new BroadcastChannel("escouade-session");
     channel.onmessage = ({ data }) => {
-      if (data === "signed-out") endSession(true);
+      if (data !== "signed-out") return;
+      // Escouade (#2029) : même sur la page de connexion, où personne n'est plus à faire partir.
+      signedOutBy(previous);
+      endSession(true);
     };
   } catch {
     // Certaines politiques de stockage interdisent aussi BroadcastChannel.
