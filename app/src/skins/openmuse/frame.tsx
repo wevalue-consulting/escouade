@@ -164,7 +164,7 @@ export function OpenMuseFrame({ children }: { children: ReactNode }) {
                  * The Bot's own OpenBot avatar, the one its page and the Bots roster draw. With no Bot
                  * yet, the deployment's own mark stands in.
                  */}
-                <span className="mt-1 mb-1 flex size-11 items-center justify-center min-[900px]:size-[52px] [&>[role=img]]:size-full! [&_svg]:size-full">
+                <span className="mt-1 mb-1 flex size-11 items-center justify-center min-[900px]:size-[52px] [&_[role=img]]:size-full! [&_svg]:size-full">
                   {bot ? (
                     <AbstractAvatar
                       name={bot.name}

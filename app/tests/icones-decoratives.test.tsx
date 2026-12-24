@@ -78,3 +78,15 @@ test("la tête à côté du nom ne le redit pas, mais dit un état", () => {
   );
   expect(vue.getByRole("img", { name: "Courrier, working" })).toBeTruthy();
 });
+
+/**
+ * La tête est dans une enveloppe `contents` : un sélecteur d'enfant direct ne l'atteint plus. Celui de
+ * l'habillage OpenMuse la laissait déborder de son cadre de 8 px, sous 900 px (revue de la PR 2149).
+ */
+test("aucun style ne vise la tête comme enfant direct", async () => {
+  const directs: string[] = [];
+  for await (const fichier of new Glob("**/*.{tsx,css}").scan(SRC))
+    if (/>\s*\[role=["']?img/.test(readFileSync(join(SRC, fichier), "utf8")))
+      directs.push(fichier);
+  expect(directs).toEqual([]);
+});

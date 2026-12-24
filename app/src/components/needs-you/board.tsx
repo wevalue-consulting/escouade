@@ -1,7 +1,7 @@
 import { IconChevronDown } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
 import { Fragment, type ReactNode, useState } from "react";
-import { BotOrb } from "@/components/agents/bot-orb";
+import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { useWaitingByBot } from "@/components/approvals/waiting";
 import { PageSection } from "@/components/layout/page-shell";
 import { WorkInGroupRow } from "@/components/routines/choose-conversation";
@@ -205,9 +205,7 @@ function BotGroup({
       data-needs-you-bot={botId}
     >
       <div className="flex items-center gap-2.5 border-border border-b bg-muted px-3.5 py-2.5">
-        <span aria-hidden="true" className="contents">
-          <BotOrb name={name} seed={bot?.avatarSeed || botId} size={22} />
-        </span>
+        <AbstractAvatar name={name} seed={bot?.avatarSeed || botId} size={22} />
         <span className="font-semibold text-[13px]">{name}</span>
         <span className="truncate text-muted-foreground text-xs">· {note}</span>
       </div>
