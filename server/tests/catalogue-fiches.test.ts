@@ -674,6 +674,7 @@ describe("le catalogue livré", () => {
       ],
       serveurs: async () => [],
       connexions: async () => new Set(),
+      accesAuCoffre: async () => false,
     }).pour({ id: "personne", role: "user" });
     expect(accueil.generales).toBe(true);
     expect(accueil.propositions.map(({ title }) => title)).not.toContain(

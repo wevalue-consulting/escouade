@@ -501,7 +501,8 @@ trois propositions, montrées dans la première conversation d'une personne :
   elle demande grist/add_records, qui n'est pas une lecture relue. » (ligne JSON de type
   `starter-suggestion-skipped`). Un outil intégré, sans entrée au catalogue, ne passe pas.
 - **Pour chaque personne**, chaque lecture doit être accordée au collègue qui l'effectue et
-  disponible dans son service. La personne doit avoir connecté son compte si nécessaire.
+  disponible dans son service. La personne doit avoir connecté son compte si nécessaire ; pour la
+  messagerie et l'agenda, son propre accès doit être posé au coffre, et non retiré (#1902).
   L'accueil présente jusqu'à trois tâches, d'abord la première de chacun, puis les suivantes.
   Le destinataire par défaut vient en premier, suivi des installations du catalogue les plus
   récentes, puis du reste du paquet. À défaut, trois tâches sans application sont proposées.

@@ -289,6 +289,7 @@ describe("les propositions des données ouvertes (#875)", () => {
               },
             ],
             connexions: async () => new Set<string>(),
+            accesAuCoffre: async () => false,
             ouverte: () => ouverte,
           }).pour(PERSONNE)
         ).retenues,
@@ -380,6 +381,7 @@ function deps(overrides: Partial<AccueilDeps> = {}) {
     collegues: async () => [profil("chef"), profil("docs"), profil("grist")],
     serveurs: async () => serveurs,
     connexions: async () => new Set<string>(),
+    accesAuCoffre: async () => false,
     ouverte: () => true,
     ...overrides,
   } satisfies AccueilDeps;
@@ -525,6 +527,82 @@ describe("pour chaque personne : ce que le serveur retient", () => {
         else process.env[name] = value;
       }
     }
+  });
+
+  /*
+   * Escouade (#1902) : la messagerie et l'agenda prennent l'accès de chaque personne au coffre
+   * (`person-vault`). `listServers` dit toujours `hasCredential` et `ownCredential` faux pour elles.
+   */
+  test("messagerie et agenda : retenues avec l'accès de cette personne au coffre, et de cette application", async () => {
+    quiet();
+    const loaded = await loadTenantPackage(SERVICE_PUBLIC);
+    const general = (
+      loaded.agents as {
+        id: string;
+        starterSuggestions?: StarterSuggestion[];
+      }[]
+    ).find(({ id }) => id === "general-assistant");
+    if (!general) throw new Error("l'Assistant général manque au paquet");
+    const serveur = (id: string, outils: string[], grantedTo: string[]) => ({
+      id,
+      hasCredential: false,
+      ownCredential: false,
+      tools: outils.map((outil) => ({
+        ref: `${id}/${outil}`,
+        reviewedRead: true,
+        grantedTo,
+      })),
+    });
+    const demandes: string[] = [];
+    const montrees = async (
+      personne: string,
+      acces: string[],
+      { ouverte = true, grantedTo = [general.id] } = {},
+    ) =>
+      (
+        await createAccueil(
+          deps({
+            paquet: [general],
+            collegues: async () => [profil(general.id)],
+            serveurs: async () => [
+              serveur("messagerie", ["search_mail", "read_mail"], grantedTo),
+              serveur("agenda", ["find_free_slots"], grantedTo),
+            ],
+            accesAuCoffre: async (userId, serverId) => {
+              demandes.push(`${userId}/${serverId}`);
+              return acces.includes(`${userId}/${serverId}`);
+            },
+            ouverte: () => ouverte,
+          }),
+        ).pour({ id: personne, role: "user" })
+      ).retenues.map(({ title }) => title);
+
+    const COMPTE_RENDU = "Faire le compte rendu d'une réunion";
+    const COURRIELS = "Trier mes courriels de la semaine";
+    const CRENEAU = "Trouver un créneau de réunion";
+    const deux = ["alice/messagerie", "alice/agenda"];
+    expect(await montrees("alice", deux)).toEqual([
+      COMPTE_RENDU,
+      COURRIELS,
+      CRENEAU,
+    ]);
+    expect(await montrees("alice", [])).toEqual([COMPTE_RENDU]);
+    // Chaque application a son accès : l'un n'ouvre pas l'autre.
+    expect(await montrees("alice", ["alice/agenda"])).toEqual([
+      COMPTE_RENDU,
+      CRENEAU,
+    ]);
+    // L'accès d'Alice n'ouvre rien à Bob.
+    demandes.length = 0;
+    expect(await montrees("bob", deux)).toEqual([COMPTE_RENDU]);
+    expect(demandes).toEqual(["bob/messagerie", "bob/agenda"]);
+    // L'accès ne remplace ni le droit du collègue ni l'ouverture de l'application.
+    expect(await montrees("alice", deux, { grantedTo: [] })).toEqual([
+      COMPTE_RENDU,
+    ]);
+    expect(await montrees("alice", deux, { ouverte: false })).toEqual([
+      COMPTE_RENDU,
+    ]);
   });
 
   test("un outil non accordé au collègue, une application fermée ou sans clé : non retenue", async () => {
@@ -751,6 +829,7 @@ describe("sans application connectée : joindre un document à synthétiser (#57
       collegues: async () => agents.map(({ id }) => profil(id)),
       serveurs: async () => [],
       connexions: async () => new Set<string>(),
+      accesAuCoffre: async () => false,
     }).pour(PERSONNE);
     const jointes = accueil.propositions.filter(({ message }) =>
       /\bjoindre un (?:document|texte publié) /.test(message),

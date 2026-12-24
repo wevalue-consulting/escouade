@@ -13,8 +13,9 @@
  * - POUR CHAQUE PERSONNE (`createAccueil`) : une proposition n'est retenue que si chacun de ses outils
  *   est accordé au collègue qui le lit, annoncé par son application, toujours une lecture relue,
  *   et utilisable par la personne : l'application est ouverte sur ce déploiement, connectée par la
- *   personne quand elle demande son propre compte, et sinon munie de la clé du déploiement (pour
- *   Grist, sa configuration). Une proposition sans outil est toujours retenue.
+ *   personne quand elle demande son propre compte, munie de l'accès de la personne au coffre pour la
+ *   messagerie et l'agenda (#1902), et sinon de la clé du déploiement (pour Grist, sa configuration).
+ *   Une proposition sans outil est toujours retenue.
  *
  * Lu sans rien écrire : ni `listForAgent` ni `grantedTools`, qui sèment des droits dans l'édition
  * personnelle. Les installations du catalogue ne donnent aucun droit en consultant l'accueil.
@@ -207,9 +208,31 @@ export type AccueilDeps = {
   serveurs: () => Promise<readonly ServeurAccueil[]>;
   /** Les applications que la personne a connectées avec son propre compte. */
   connexions: (userId: string) => Promise<ReadonlySet<string>>;
+  /** L'accès de cette personne à cette application est au coffre, non retiré (`person-vault`). */
+  accesAuCoffre: (userId: string, serverId: string) => Promise<boolean>;
   /** L'application est ouverte sur ce déploiement. Par défaut, `closedEntryRefusal` de son entrée. */
   ouverte?: (serverId: string) => boolean;
 };
+
+/**
+ * Escouade (#1902) : l'accès de la personne à une application `person-vault` est-il au coffre ? Il y
+ * est rangé sous la clé de l'application et l'identifiant de la personne (`messagerie-coffre.ts`,
+ * `agenda-coffre.ts`). Seule l'existence d'une ligne non révoquée est lue ; rien n'est déchiffré.
+ */
+export function accesAuCoffreDans(coffre: {
+  findLiveByKey: (cle: {
+    kind: "mcp_user_token";
+    provider: string;
+    keyId: string;
+  }) => Promise<{ id: string } | null>;
+}): AccueilDeps["accesAuCoffre"] {
+  return async (userId, serverId) =>
+    (await coffre.findLiveByKey({
+      kind: "mcp_user_token",
+      provider: serverId,
+      keyId: userId,
+    })) !== null;
+}
 
 export function createAccueil(deps: AccueilDeps) {
   const ouverte =
@@ -287,18 +310,21 @@ export function createAccueil(deps: AccueilDeps) {
          * (`hasCredential`). Une clé dans la configuration du serveur (`deployment-config`, Grist) :
          * jamais en base, et `listServers` la dit absente ; elle est là quand l'application est
          * ouverte, sa configuration posée et valide. Aucune clé à poser (`none`, `builtin`) : rien
-         * à attendre.
+         * à attendre. L'accès de chaque personne au coffre (`person-vault`, la messagerie et
+         * l'agenda, #1902) : ni connecté par elle ni clé du déploiement, donc demandé au coffre pour
+         * cette seule personne.
          */
         const sorte = catalogueEntry(serveur.id)?.auth.kind;
-        const cle =
-          sorte === "deployment-config" ||
-          sorte === "none" ||
-          sorte === "builtin"
-            ? true
-            : serveur.hasCredential;
+        const cle = async () =>
+          sorte === "person-vault"
+            ? deps.accesAuCoffre(actor.id, serveur.id)
+            : sorte === "deployment-config" ||
+              sorte === "none" ||
+              sorte === "builtin" ||
+              serveur.hasCredential;
         const utilisable =
           ouverte(serveur.id) &&
-          (serveur.ownCredential ? connectees.has(serveur.id) : cle);
+          (serveur.ownCredential ? connectees.has(serveur.id) : await cle());
         for (const tool of serveur.tools)
           outils.set(tool.ref, {
             reviewedRead: tool.reviewedRead,

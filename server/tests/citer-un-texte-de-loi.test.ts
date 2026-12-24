@@ -739,6 +739,7 @@ describe("ce qui part au modèle, avec et sans Légifrance", () => {
             },
           ],
           connexions: async () => new Set<string>(),
+          accesAuCoffre: async () => false,
         }).pour({ id: "personne-fictive", role: "user" });
         return retenues.map(({ title }) => title);
       } finally {
