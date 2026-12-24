@@ -287,7 +287,8 @@ exemple) n'a ni numéros de ligne ni étiquette ; un bloc de code dans un langag
 **Un tableau plus large ou plus haut que son cadre** garde ses mots entiers et défile dans ce cadre
 (#1813). Une ombre sur un bord dit qu'il reste des colonnes ou des lignes de ce côté. Au clavier, allez
 au tableau avec la touche **Tab**, puis utilisez les flèches. Une longue adresse passe à la ligne dans
-sa case.
+sa case. En plein écran, **Tab** passe d'un bouton à l'autre puis au tableau, et **Échap** ferme et vous
+ramène au bouton **Afficher en plein écran** (#1828).
 
 **Si le modèle ne répond plus**, le tour s'arrête après une minute de silence par défaut.
 Vous pouvez aussi choisir **Arrêter le collègue IA** plus tôt. Le délai ne court pas pendant

@@ -13,8 +13,9 @@ import { stylesheet } from "./compile-app-styles";
  * - Une adresse ou un identifiant sans espace n'élargit ni la conversation, ni sa colonne au-delà du cadre.
  * - La dernière colonne et la dernière ligne s'atteignent en faisant défiler le tableau, au clavier et à la
  *   molette, et une ombre dit qu'il y a une suite.
- * - Un clic dans une case ne prend pas le focus, et le reprend au tableau atteint avec Tab (#1826) : Échap
- *   ferme encore le plein écran.
+ * - Un clic dans une case ne prend pas le focus, et le reprend au tableau atteint avec Tab (#1826).
+ * - Le plein écran se tient au clavier (#1828) : Échap le ferme d'où que vienne le focus, Tab n'atteint
+ *   rien derrière, et le focus revient au bouton qui l'a ouvert.
  * - La mention d'un lien (#1787) tient dans sa cellule, et le nom d'un document lié s'y lit en entier.
  * - L'export CSV garde le texte du modèle.
  *
@@ -672,6 +673,112 @@ describe.skipIf(!asked)("les tableaux d'une réponse", () => {
     }
   }, 60_000);
 
+  const boutonDuPleinEcran = (page: Page, tableau: number) =>
+    cadreDe(page, tableau)
+      .locator("xpath=..")
+      .getByTitle("Afficher en plein écran");
+  /** Où est le focus : dans la fenêtre, sur la page derrière, ou nulle part (la barre du navigateur). */
+  const lieuDuFocus = (page: Page) =>
+    page.evaluate(() => {
+      const actif = document.activeElement;
+      if (!actif || actif === document.body) return "nulle part";
+      const fenetre = document.querySelector('[role="dialog"]');
+      if (!fenetre?.contains(actif)) return "derrière";
+      return actif === fenetre
+        ? "fenêtre"
+        : (actif.getAttribute("title") ??
+            actif.getAttribute("role") ??
+            actif.tagName);
+    });
+
+  test("en plein écran, au clavier seul, Échap ferme d'où que vienne le focus, qui revient au bouton (#1828)", async () => {
+    for (const vue of VUES) {
+      const page = await ouvrir(vue, "bureau");
+      try {
+        const bouton = boutonDuPleinEcran(page, LONG);
+        const dialogue = page.getByRole("dialog", {
+          name: "Afficher en plein écran",
+        });
+        for (const arretVoulu of [
+          "fenêtre",
+          "Copier le tableau",
+          "Télécharger le tableau",
+          "Quitter le plein écran",
+          "region",
+        ]) {
+          await bouton.focus();
+          await page.keyboard.press("Enter");
+          await dialogue.waitFor({ timeout: 4000 });
+          // La mise en page du plein écran, sans quoi le tableau ne défile pas : pas d'arrêt.
+          await style(page);
+          for (
+            let fois = 0;
+            fois < 10 && (await lieuDuFocus(page)) !== arretVoulu;
+            fois += 1
+          )
+            await page.keyboard.press("Tab");
+          expect(await lieuDuFocus(page)).toBe(arretVoulu);
+          await page.keyboard.press("Escape");
+          await dialogue.waitFor({ state: "detached", timeout: 4000 });
+          expect(await aLeFocus(bouton)).toBe(true);
+          expect(await page.locator("body > [inert]").count()).toBe(0);
+        }
+      } finally {
+        await page.close();
+      }
+    }
+  }, 60_000);
+
+  test("en plein écran, Tab et Maj+Tab n'atteignent rien de la page derrière (#1828)", async () => {
+    const page = await ouvrir("sujet", "bureau");
+    try {
+      await boutonDuPleinEcran(page, LONG).focus();
+      await page.keyboard.press("Enter");
+      await page.getByRole("dialog").waitFor({ timeout: 4000 });
+      await style(page);
+      for (const touche of ["Tab", "Shift+Tab"]) {
+        const lieux: string[] = [];
+        for (let fois = 0; fois < 14; fois += 1) {
+          await page.keyboard.press(touche);
+          lieux.push(await lieuDuFocus(page));
+        }
+        expect(lieux).not.toContain("derrière");
+        // Le tour revient dans la fenêtre : chaque arrêt y est, et plus d'une fois.
+        for (const arretVoulu of ["Quitter le plein écran", "region"])
+          expect(
+            lieux.filter((lieu) => lieu === arretVoulu).length,
+          ).toBeGreaterThan(1);
+      }
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test("Échap ne ferme que le plein écran, pas ce qui l'écoute derrière (#1828)", async () => {
+    const page = await ouvrir("sujet", "bureau");
+    try {
+      await page.evaluate(() => {
+        document.addEventListener("keydown", (event) => {
+          if (event.key === "Escape")
+            document.documentElement.dataset.echap = "entendu";
+        });
+      });
+      const dialogue = page.getByRole("dialog");
+      await boutonDuPleinEcran(page, LONG).click();
+      await dialogue.waitFor({ timeout: 4000 });
+      await page.keyboard.press("Escape");
+      await dialogue.waitFor({ state: "detached", timeout: 4000 });
+      const entendu = () =>
+        page.evaluate(() => document.documentElement.dataset.echap ?? null);
+      expect(await entendu()).toBeNull();
+      // Fermé, il rend la touche à la page.
+      await page.keyboard.press("Escape");
+      expect(await entendu()).toBe("entendu");
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
   test("en plein écran, Échap ferme un tableau atteint avec Tab puis cliqué (#1826)", async () => {
     for (const ecran of ["bureau", "telephone"] as const) {
       const page = await ouvrir("sujet", ecran);
@@ -707,10 +814,8 @@ describe.skipIf(!asked)("les tableaux d'une réponse", () => {
         expect(await arret(cadre)).toEqual(ARRET_DU_LONG);
         await page.keyboard.press("Escape");
         await dialogue.waitFor({ state: "detached", timeout: 4000 });
-        // Le focus revient à la page, comme après un plein écran ouvert et cliqué à la souris.
-        expect(
-          await page.evaluate(() => document.activeElement === document.body),
-        ).toBe(true);
+        // Le focus revient au bouton qui a ouvert le plein écran (#1828).
+        expect(await aLeFocus(boutonDuPleinEcran(page, LONG))).toBe(true);
       } finally {
         await page.close();
       }

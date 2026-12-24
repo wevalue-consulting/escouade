@@ -13,6 +13,7 @@ import {
   type StreamdownTranslations,
 } from "streamdown";
 import { type Locale, locale, t } from "@/lib/i18n";
+import { EnTeteSimple } from "@/lib/tableau-reponse";
 
 /**
  * Shared markdown rendering for Bot prose and tool results.
@@ -78,6 +79,8 @@ export function documentChipKind(href: string | undefined) {
 }
 
 export const markdownComponents = {
+  // Escouade (#1828) : le plein écran d'un tableau se tient au clavier.
+  thead: EnTeteSimple,
   a: ({ href, children, ...rest }: ComponentProps<"a">) => {
     const kind = documentChipKind(href);
 
