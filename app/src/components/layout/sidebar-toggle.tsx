@@ -88,6 +88,7 @@ export function SidebarToggle({ className }: { className?: string }) {
           <Button
             aria-label={label}
             className={cn("text-muted-foreground", className)}
+            data-sidebar-toggle=""
             onClick={toggleSidebar}
             size="icon"
             variant="ghost"

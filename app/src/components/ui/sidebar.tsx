@@ -5,6 +5,7 @@ import { useRender } from "@base-ui/react/use-render";
 import { IconLayoutSidebar } from "@tabler/icons-react";
 import { cva, type VariantProps } from "class-variance-authority";
 import * as React from "react";
+import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
@@ -21,6 +22,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { useCollapsedSidebarFocus } from "@/hooks/use-collapsed-sidebar-focus";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { keyOf } from "@/lib/hotkeys/hotkeys";
 import { t } from "@/lib/i18n";
@@ -40,6 +42,9 @@ type SidebarContextProps = {
   setOpenMobile: (open: boolean) => void;
   isMobile: boolean;
   toggleSidebar: () => void;
+  /** Escouade (#2033) : le cadre de la barre, où se dessine le rail (`SidebarRail`). */
+  frame: HTMLElement | null;
+  setFrame: (frame: HTMLElement | null) => void;
 };
 
 const SidebarContext = React.createContext<SidebarContextProps | null>(null);
@@ -108,6 +113,7 @@ function SidebarProvider({
 }) {
   const isMobile = useIsMobile();
   const [openMobile, setOpenMobile] = React.useState(false);
+  const [frame, setFrame] = React.useState<HTMLElement | null>(null);
 
   // This is the internal state of the sidebar.
   // We use openProp and setOpenProp for control from outside the component.
@@ -161,8 +167,10 @@ function SidebarProvider({
       openMobile,
       setOpenMobile,
       toggleSidebar,
+      frame,
+      setFrame,
     }),
-    [state, open, setOpen, isMobile, openMobile, toggleSidebar],
+    [state, open, setOpen, isMobile, openMobile, toggleSidebar, frame],
   );
 
   return (
@@ -211,6 +219,15 @@ function Sidebar({
   >["initialFocus"];
 }) {
   const { isMobile, state, openMobile, setOpenMobile } = useSidebar();
+
+  /*
+   * Escouade (#2033) : repliée, la barre n'est que poussée hors de l'écran. Inerte, elle sort de
+   * l'ordre de Tab et de l'arbre d'accessibilité (RGAA 10.7 et 12.8), sans rien changer au mouvement.
+   * Repliée en icônes, elle reste à l'écran, et reste parcourable.
+   */
+  const away = state === "collapsed" && collapsible === "offcanvas";
+  const { frame, setFrame } = useSidebar();
+  useCollapsedSidebarFocus(frame, away);
 
   if (collapsible === "none") {
     return (
@@ -292,6 +309,7 @@ function Sidebar({
       />
       <div
         data-slot="sidebar-container"
+        ref={setFrame}
         data-side={side}
         className={cn(
           "fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) transition-[left,right,width] duration-200 ease-linear data-[side=left]:left-0 data-[side=left]:group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width)*-1)] data-[side=right]:right-0 data-[side=right]:group-data-[collapsible=offcanvas]:right-[calc(var(--sidebar-width)*-1)] md:flex",
@@ -306,6 +324,7 @@ function Sidebar({
         <div
           data-sidebar="sidebar"
           data-slot="sidebar-inner"
+          inert={away}
           className="flex size-full flex-col bg-sidebar group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:shadow-sm group-data-[variant=floating]:ring-1 group-data-[variant=floating]:ring-sidebar-border"
         >
           {children}
@@ -403,7 +422,7 @@ function footerWidth(panel: HTMLElement): number {
  * a drag once it has moved 3px, so a click with a slight wobble still toggles.
  */
 function SidebarRail({ className, ...props }: React.ComponentProps<"button">) {
-  const { toggleSidebar, state, isMobile } = useSidebar();
+  const { toggleSidebar, state, isMobile, frame } = useSidebar();
   const resize = React.useContext(SidebarResizeContext);
   const drag = React.useRef<{
     startX: number;
@@ -414,7 +433,7 @@ function SidebarRail({ className, ...props }: React.ComponentProps<"button">) {
   } | null>(null);
   const dragged = React.useRef(false);
 
-  return (
+  const rail = (
     <button
       data-sidebar="rail"
       data-slot="sidebar-rail"
@@ -487,6 +506,13 @@ function SidebarRail({ className, ...props }: React.ComponentProps<"button">) {
       {...props}
     />
   );
+  // Dans le volet d'un petit écran, à sa place.
+  if (isMobile) return rail;
+  /*
+   * Escouade (#2033) : dans le cadre de la barre, à côté d'elle et non dedans. Repliée, elle est
+   * inerte, et c'est le rail qui la déplie.
+   */
+  return frame ? createPortal(rail, frame) : null;
 }
 
 function SidebarInset({ className, ...props }: React.ComponentProps<"main">) {

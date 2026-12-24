@@ -3128,6 +3128,13 @@ façon dont ses accents y sont codés. Le reste des messages n'est pas cherché.
 les 50 conversations les plus récentes qui correspondent, et vous invite à la préciser s'il y en a
 d'autres. Un collègue IA masqué se trouve aussi par son nom ou son rôle.
 
+**Replier la barre** (#2033). **Ctrl+B** (**⌘+B** sur un Mac), ou un clic sur son bord droit, la replie
+et la déplie, dans l'application, les paramètres et l'administration. Repliée, ni la touche Tab ni un
+lecteur d'écran ne passent par ses liens. Si vous y étiez au clavier, vous vous retrouvez sur
+**Afficher la barre latérale**, le bouton qui la rouvre ; dépliée par ce bouton, elle vous prend sur son
+premier lien. Sur un petit écran, le volet prend le clavier
+quand il s'ouvre et vous rend au même bouton quand vous le fermez.
+
 **Le bouton +**, en haut de la barre, s'appelle **Nouveau message** : choisissez un collègue IA
 pour commencer un nouveau sujet, plusieurs pour un groupe.
 
