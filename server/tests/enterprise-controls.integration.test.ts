@@ -2670,6 +2670,45 @@ describe("action recording", () => {
     };
   };
 
+  /** L'ordinateur de la personne, son dossier partagé et le bureau qui répond à chaque commande. */
+  const localComputer = () => {
+    const broker = guardHostAccess(
+      createHostAccessBroker(),
+      (message) => new HostAccessRefusedError(message),
+    );
+    const grantId = `ent-grant-${randomUUID()}`;
+    broker.rememberGrant({
+      id: grantId,
+      botId: bot,
+      actorId: admin.id,
+      displayName: "Project",
+      revoked: false,
+    });
+    broker.nextDesktopOperation();
+    const tool = hostAccessTools({
+      broker,
+      botId: bot,
+      actorId: admin.id,
+      auditStore,
+    }).find((candidate) => candidate.name === "host_run_command");
+    return async (command: string) => {
+      const answer = tool?.execute({ grantId, command });
+      for (let attempt = 0; attempt < 50; attempt++) {
+        const operation = broker.nextDesktopOperation()?.operations[0];
+        if (operation) {
+          broker.resolveDesktopOperation({
+            operationId: operation.operationId,
+            ok: true,
+            result: { stdout: "" },
+          });
+          break;
+        }
+        await Bun.sleep(5);
+      }
+      await answer;
+    };
+  };
+
   test("off records nothing; on records the command scrubbed", async () => {
     const write = (command: string) =>
       recordAuditEvent(auditStore, {
@@ -2712,25 +2751,7 @@ describe("action recording", () => {
     await put(asAdmin, "/api/admin/enterprise/settings/actionRecording", {
       value: true,
     });
-    const broker = guardHostAccess(
-      createHostAccessBroker(),
-      (message) => new HostAccessRefusedError(message),
-    );
-    const grantId = `ent-grant-${suite}`;
-    broker.rememberGrant({
-      id: grantId,
-      botId: bot,
-      actorId: admin.id,
-      displayName: "Project",
-      revoked: false,
-    });
-    broker.nextDesktopOperation();
-    const tool = hostAccessTools({
-      broker,
-      botId: bot,
-      actorId: admin.id,
-      auditStore,
-    }).find((candidate) => candidate.name === "host_run_command");
+    const runLocally = localComputer();
     /*
      * Escouade (#594) : la porte attend la ligne d'Activité avec la réponse du bureau
      * (`Promise.all([queued, dispatched])` dans `callHost`), et la garde enregistre dès que la
@@ -2740,20 +2761,7 @@ describe("action recording", () => {
      */
     const { writes, restore } = keepRecordWrites();
     try {
-      const answer = tool?.execute({ grantId, command: "ls -la" });
-      for (let attempt = 0; attempt < 50; attempt++) {
-        const operation = broker.nextDesktopOperation()?.operations[0];
-        if (operation) {
-          broker.resolveDesktopOperation({
-            operationId: operation.operationId,
-            ok: true,
-            result: { stdout: "" },
-          });
-          break;
-        }
-        await Bun.sleep(5);
-      }
-      await answer;
+      await runLocally("ls -la");
       expect(writes).toHaveLength(1);
       await Promise.all(writes);
     } finally {
@@ -2771,6 +2779,46 @@ describe("action recording", () => {
     expect(rows.map((row) => [row.surface, row.outcome, row.command])).toEqual([
       ["local", "allowed", "ls -la"],
     ]);
+  });
+
+  /*
+   * Escouade (#990) : `guardHostAccess` n'enregistre une commande de l'ordinateur de la personne que
+   * si l'option est active. Elle décide avant de rendre la main : une fois la commande revenue, ce
+   * qu'elle aurait écrit est déjà dans `writes`. La même garde, l'option active, en est le témoin.
+   */
+  test("Escouade (#990) : option coupée, une commande sur l'ordinateur de la personne n'est pas enregistrée", async () => {
+    const setting = "/api/admin/enterprise/settings/actionRecording";
+    const recorded = async () =>
+      (
+        await database
+          .select({ command: actionRecords.command })
+          .from(actionRecords)
+          .where(
+            and(
+              eq(actionRecords.botId, bot),
+              inArray(actionRecords.command, [
+                "echo coupe-990",
+                "echo active-990",
+              ]),
+            ),
+          )
+      ).map((row) => row.command);
+    const runLocally = localComputer();
+    const { writes, restore } = keepRecordWrites();
+    try {
+      await put(asAdmin, setting, { value: false });
+      await runLocally("echo coupe-990");
+      expect(writes).toEqual([]);
+      expect(await recorded()).toEqual([]);
+
+      await put(asAdmin, setting, { value: true });
+      await runLocally("echo active-990");
+      expect(writes).toHaveLength(1);
+      await Promise.all(writes);
+      expect(await recorded()).toEqual(["echo active-990"]);
+    } finally {
+      restore();
+    }
   });
 });
 
