@@ -89,7 +89,48 @@ export type ApprovedActionDependencies = {
   privateShareToolRef: string;
   refusalMarker: string;
   personInitiator: AuditInitiator;
+  /** Escouade (#2064) : la pause entre deux essais. Remplacée dans un test. */
+  attendre?: (ms: number) => Promise<void>;
 };
+
+/** Combien de temps une action validée attend un ordinateur qui n'est pas prêt, et entre deux essais. */
+export const ORDINATEUR_ATTENDU_MS = 2 * 60_000;
+export const ESSAI_SUIVANT_MS = 3_000;
+
+/**
+ * Escouade (#2064) : une action validée, quand l'ordinateur répond qu'il ne l'a PAS faite : il démarre
+ * encore, ou la personne vient de rendre la main. Dans un tour, le collègue IA réessaie ; ici l'accord
+ * est dépensé, et sa réponse était enregistrée comme celle d'une action faite. L'essai est donc refait
+ * jusqu'à {@link ORDINATEUR_ATTENDU_MS}, puis l'action est refusée, avec la raison de l'ordinateur.
+ *
+ * Seul `notPerformed` se refait : l'outil l'affirme, rien n'a commencé. Une erreur, elle, est levée
+ * telle quelle, une fois : l'ordinateur a pu agir.
+ */
+async function surLOrdinateur(
+  essayer: () => Promise<unknown>,
+  attendre: (ms: number) => Promise<void> = (ms) => Bun.sleep(ms),
+): Promise<unknown> {
+  const jusqua = performance.now() + ORDINATEUR_ATTENDU_MS;
+  for (let attendu = 0; ; attendu += ESSAI_SUIVANT_MS) {
+    const resultat = await essayer();
+    const raison = pasFaite(resultat);
+    if (raison === null) return resultat;
+    // Le temps des pauses, et celui des essais : un démarrage en prend déjà la plus grande part.
+    if (attendu >= ORDINATEUR_ATTENDU_MS || performance.now() >= jusqua)
+      throw new ApprovalRefusedError(raison);
+    await attendre(ESSAI_SUIVANT_MS);
+  }
+}
+
+/** Pourquoi l'outil d'ordinateur dit n'avoir rien fait, ou `null`. */
+function pasFaite(resultat: unknown): string | null {
+  if (!resultat || typeof resultat !== "object") return null;
+  const { notPerformed, reason } = resultat as Record<string, unknown>;
+  if (notPerformed !== true) return null;
+  return typeof reason === "string"
+    ? reason
+    : "The computer did not perform this action.";
+}
 
 /**
  * Carry out one approved action as its own tool would have, so the action's own gate sees the
@@ -183,10 +224,14 @@ export function createApprovedActionExecutor(deps: ApprovedActionDependencies) {
         throw new ApprovalRefusedError(
           "That computer tool is no longer available.",
         );
-      return tool.execute(snapshot.args, {
-        toolCallId: snapshot.toolCallId,
-        signal: new AbortController().signal,
-      });
+      return surLOrdinateur(
+        () =>
+          tool.execute(snapshot.args, {
+            toolCallId: snapshot.toolCallId,
+            signal: new AbortController().signal,
+          }),
+        deps.attendre,
+      );
     }
     if (snapshot.toolName.startsWith("host_")) {
       const tool = deps
