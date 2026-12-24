@@ -40,6 +40,8 @@ import {
 } from "@/components/ui/sidebar";
 import { isNarrowNow } from "@/hooks/use-mobile";
 import {
+  askingKeys,
+  asksInSubjects,
   waitingIn,
   waitingKeys,
   workingInRow,
@@ -197,12 +199,15 @@ function ChannelRow({
   animateOrder,
   emphasis,
   waiting,
+  asking,
 }: {
   channel: ChannelSummary;
   animateOrder: boolean;
   emphasis: MessageListEmphasis;
   /** The roster's `waitingKeys`: who a card in the approval inbox is holding up, and where. */
   waiting: readonly string[];
+  /** Escouade (#960) : `askingKeys` de la barre, qui attend une réponse à sa question, et où. */
+  asking: readonly string[];
 }) {
   const shouldReduceMotion = useReducedMotion();
   // Whether this row is unread, as a boolean, for the same reason `Channel` computes `isOpen`
@@ -245,6 +250,7 @@ function ChannelRow({
         // Des valeurs simples, pour que la ligne mémorisée ne se redessine que quand elles changent.
         busyFlag={channel.busy}
         waiting={waitingIn(waiting, channel.threadId, channel.agentIds)}
+        asking={waitingIn(asking, channel.id, channel.agentIds)}
         working={workingInRow(channel)}
       />
     </motion.div>
@@ -285,12 +291,15 @@ function SearchResults({
   text,
   typed,
   emphasis,
+  asks,
 }: {
   /** Le texte cherché, une fois la frappe arrêtée. */
   text: string;
   /** Le texte tapé, à redire tel quel quand rien ne correspond. */
   typed: string;
   emphasis: MessageListEmphasis;
+  /** Escouade (#960) : ce collègue IA attend une réponse dans l'un de ses sujets. */
+  asks: (agentId: string) => boolean;
 }) {
   const found = useQuery({
     ...channelSearchQueryOptions(text),
@@ -346,6 +355,7 @@ function SearchResults({
           </SectionTitle>
           {colleagues.map((row) => (
             <ColleagueRow
+              asking={asks(row.agentId)}
               emphasis={emphasis}
               key={row.agentId}
               open={false}
@@ -444,6 +454,18 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
     select: waitingKeys,
   }).data;
   const waiting = waitingRead ?? NO_WAITING;
+  /*
+   * Escouade (#960) : les questions qui attendent la personne, dans la même boîte. Un tour qui finit
+   * sur l'une d'elles n'a rien fini, dans la barre comme dans la conversation.
+   */
+  const asking =
+    useQuery({
+      ...approvalInboxOptions(),
+      refetchInterval: false,
+      select: askingKeys,
+    }).data ?? NO_WAITING;
+  const groupIds = (groups.data ?? []).map((channel) => channel.id);
+  const asks = (agentId: string) => asksInSubjects(asking, agentId, groupIds);
   /*
    * Escouade (#506) : l'attente d'une ligne vient du serveur, qui ne l'annonce pas : une carte qui
    * arrive ou se règle fait relire la barre. Pas à la première lecture, qui arrive avec elle.
@@ -590,6 +612,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
           <div className="w-full h-2" />
           {searching ? (
             <SearchResults
+              asks={asks}
               emphasis={emphasis}
               text={searchText}
               typed={typed}
@@ -655,6 +678,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                   </SectionTitle>
                   {rows.map((row) => (
                     <ColleagueRow
+                      asking={asks(row.agentId)}
                       emphasis={emphasis}
                       key={row.agentId}
                       open={row.agentId === openColleague}
@@ -676,6 +700,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                         animateOrder={animateOrder}
                         channel={channel}
                         waiting={waiting}
+                        asking={asking}
                       />
                     ))}
                   </AnimatePresence>
