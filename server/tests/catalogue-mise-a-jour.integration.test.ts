@@ -552,7 +552,7 @@ describe("le différentiel d'une mise à jour", () => {
     ).toEqual([
       { key: "veille", agentId: veille, statut: "mis_a_jour" },
       { key: "synthese", agentId: synthese, statut: "mis_a_jour" },
-      // Un collègue que la version 2 ajoute n'est pas créé par la mise à jour.
+      // Un collègue que la version 2 ajoute est proposé, et ne se crée que sur un choix (#900).
       { key: "controle", agentId: null, statut: "absent" },
       // Un collègue qu'elle retire reste installé, sans équipe.
       { key: "archive", agentId: archive, statut: "retire" },
@@ -661,6 +661,21 @@ describe("le différentiel d'une mise à jour", () => {
         manque: null,
         droit: "synthese rule lasuite-docs/create_document * * hand_off>ask",
       },
+      // Le collègue à ajouter : ses droits se confirment s'il est choisi.
+      {
+        id: "controle:member",
+        etat: "ajout",
+        elargit: false,
+        manque: null,
+        droit: null,
+      },
+      {
+        id: "controle:askedBy:veille",
+        etat: "ajout",
+        elargit: true,
+        manque: null,
+        droit: "veille bot controle",
+      },
       {
         id: "archive:member",
         etat: "reportee",
@@ -670,7 +685,9 @@ describe("le différentiel d'une mise à jour", () => {
       },
     ]);
     expect(
-      parties.flatMap(({ droit }) => (droit === null ? [] : [droit])),
+      parties.flatMap(({ droit, etat }) =>
+        droit === null || etat === "ajout" ? [] : [droit],
+      ),
     ).toEqual(DROITS);
     // La valeur de chaque côté, pour l'écran : la version installée, la nouvelle, le collègue.
     const titre = lu.membres[0]?.parties[0];
@@ -1493,6 +1510,375 @@ describe("la correction d'une compétence déjà écrite", () => {
       code: "catalogue.update_changed",
     });
     expect((await competence()).instructions).toBe("Écrit à côté.");
+  });
+});
+
+/*
+ * Escouade (#900) : la version 2 ajoute deux collègues. Le contrôle lit le web, reçoit une compétence
+ * de la fiche, pose une règle, sollicite la synthèse et l'archiviste ; la veille le sollicite.
+ */
+describe("ajouter le collègue que la nouvelle version apporte", () => {
+  const FICHE_AJOUT = FICHE_V2.replace(
+    "    system_prompt: Tu vérifies les synthèses de l'essai.\n",
+    `    system_prompt: Tu vérifies les synthèses de l'essai.
+    skills: [${COMPETENCE_B}]
+    can_ask: [synthese, archiviste]
+    applications:
+      - type: searxng
+        tools: [web_search]
+      - type: messagerie
+        tools: [create_draft]
+    action_rules:
+      - tool_ref: messagerie/create_draft
+        behaviour: ask
+  - id: archiviste
+    name: Archiviste d'essai ${suite}
+    title: Archiviste de l'essai
+    role_description: Classe les synthèses de l'essai.
+    type: built-in
+    system_prompt: Tu classes les synthèses de l'essai.
+`,
+  );
+  const DROITS_DU_CONTROLE = [
+    "controle mcp searxng/web_search",
+    `controle skill ${COMPETENCE_B}`,
+    "controle bot synthese",
+    "veille bot controle",
+  ];
+  let avecAjout: CatalogueAdmin;
+
+  beforeAll(async () => {
+    expect(FICHE_AJOUT).toContain("archiviste");
+    avecAjout = service(await catalogueDe("ajout", FICHE_AJOUT));
+  });
+
+  async function lireAjout(installId: string) {
+    const lu = await avecAjout.differentiel(installId);
+    if (!lu) throw new Error("Pas de mise à jour proposée.");
+    return lu;
+  }
+
+  const placesDe = async (installId: string) =>
+    database
+      .select({
+        agentId: catalogueInstalls.agentId,
+        key: catalogueInstalls.memberKey,
+        version: catalogueInstalls.version,
+        ruleIds: catalogueInstalls.ruleIds,
+        shipped: catalogueInstalls.shipped,
+      })
+      .from(catalogueInstalls)
+      .where(eq(catalogueInstalls.installId, installId))
+      .orderBy(catalogueInstalls.memberKey);
+
+  test("il est montré avec chaque droit, ce que ce déploiement ne peut pas donner, et sa règle", async () => {
+    const { installId } = await installerV1();
+    const lu = await lireAjout(installId);
+    const controle = lu.membres.find(({ key }) => key === "controle");
+    expect(controle).toMatchObject({
+      agentId: null,
+      statut: "absent",
+      roleDescription: "Vérifie les synthèses de l'essai.",
+    });
+    const seul = ["controle:member"];
+    expect(
+      controle?.parties.map(({ id, etat, droit, avec }) => ({
+        id,
+        etat,
+        droit,
+        avec,
+      })),
+    ).toEqual([
+      { id: "controle:member", etat: "ajout", droit: null, avec: seul },
+      {
+        id: "controle:tool:searxng/web_search",
+        etat: "ajout",
+        droit: "controle mcp searxng/web_search",
+        avec: seul,
+      },
+      {
+        id: "controle:tool:messagerie/create_draft",
+        etat: "manquante",
+        droit: null,
+        avec: [],
+      },
+      {
+        id: `controle:skill:${COMPETENCE_B}`,
+        etat: "ajout",
+        droit: `controle skill ${COMPETENCE_B}`,
+        avec: seul,
+      },
+      {
+        id: "controle:canAsk:synthese",
+        etat: "ajout",
+        droit: "controle bot synthese",
+        avec: seul,
+      },
+      // L'archiviste est absent aussi : ce droit ne vaut que si les deux sont ajoutés.
+      {
+        id: "controle:canAsk:archiviste",
+        etat: "ajout",
+        droit: "controle bot archiviste",
+        avec: ["controle:member", "archiviste:member"],
+      },
+      {
+        id: "controle:askedBy:veille",
+        etat: "ajout",
+        droit: "veille bot controle",
+        avec: seul,
+      },
+      {
+        id: "controle:rule:messagerie/create_draft|*|*",
+        etat: "ajout",
+        droit: null,
+        avec: seul,
+      },
+    ]);
+  });
+
+  test("sans choix, il n'est pas créé, même si ses droits sont envoyés", async () => {
+    const { installId, veille } = await installerV1();
+    const { empreinte } = await lireAjout(installId);
+    const reponse = await appliquer(
+      ["admin"],
+      installId,
+      {
+        version: 2,
+        empreinte,
+        choix: [],
+        droits: [...DROITS, ...DROITS_DU_CONTROLE],
+      },
+      avecAjout,
+    );
+    expect(reponse.status).toBe(200);
+    expect(await reponse.json()).toMatchObject({ miseAJour: { ajoutes: [] } });
+    expect((await placesDe(installId)).map(({ key }) => key)).toEqual([
+      "synthese",
+      "veille",
+    ]);
+    expect(
+      (await droitsDe(veille)).filter((d) => d.startsWith("bot ")),
+    ).toHaveLength(1);
+  });
+
+  test("choisi, un seul de ses droits non confirmé fait tout refuser, et rien n'est créé", async () => {
+    const { installId, veille, synthese, archive } = await installerV1();
+    const ids = [veille, synthese, archive];
+    const avant = await etat(ids);
+    const { empreinte } = await lireAjout(installId);
+    for (const manquant of DROITS_DU_CONTROLE) {
+      const reponse = await appliquer(
+        ["admin"],
+        installId,
+        {
+          version: 2,
+          empreinte,
+          choix: ["controle:member"],
+          droits: [...DROITS, ...DROITS_DU_CONTROLE].filter(
+            (d) => d !== manquant,
+          ),
+        },
+        avecAjout,
+      );
+      expect({ manquant, status: reponse.status }).toEqual({
+        manquant,
+        status: 409,
+      });
+      expect(await reponse.json()).toMatchObject({
+        code: "catalogue.update_unconfirmed",
+      });
+    }
+    expect(await etat(ids)).toEqual(avant);
+    expect(await placesDe(installId)).toHaveLength(3);
+  });
+
+  test("choisi et confirmé, il rejoint l'équipe avec ses droits, sa règle et son origine", async () => {
+    const { installId, veille, synthese } = await installerV1();
+    const { empreinte } = await lireAjout(installId);
+    const reponse = await appliquer(
+      ["admin"],
+      installId,
+      {
+        version: 2,
+        empreinte,
+        choix: ["controle:member"],
+        droits: [...DROITS, ...DROITS_DU_CONTROLE],
+      },
+      avecAjout,
+    );
+    expect(reponse.status).toBe(200);
+    const { miseAJour } = (await reponse.json()) as {
+      miseAJour: { ajoutes: { agentId: string; key: string }[] };
+    };
+    expect(miseAJour.ajoutes.map(({ key }) => key)).toEqual(["controle"]);
+    const controle = miseAJour.ajoutes[0]?.agentId as string;
+    expect(controle).toMatch(/^agent_[0-9a-f-]{36}$/);
+
+    const [cree] = await database
+      .select({
+        name: agents.name,
+        configuration: agents.configuration,
+        title: agentProfiles.title,
+        visibility: agentProfiles.visibility,
+        ownerUserId: agentProfiles.ownerUserId,
+      })
+      .from(agents)
+      .innerJoin(agentProfiles, eq(agentProfiles.agentId, agents.id))
+      .where(eq(agents.id, controle));
+    expect(cree).toEqual({
+      name: `Contrôle d'essai ${suite}`,
+      configuration: { systemPrompt: "Tu vérifies les synthèses de l'essai." },
+      title: "Contrôle de l'essai",
+      visibility: "public",
+      ownerUserId: null,
+    });
+    // Ni la messagerie, pas branchée, ni l'archiviste, pas ajouté.
+    expect(await droitsDe(controle)).toEqual(
+      [
+        `mcp searxng/web_search ${CATALOGUE_GRANT}`,
+        `skill ${COMPETENCE_B} ${CATALOGUE_GRANT}`,
+        `bot ${synthese} ${CATALOGUE_GRANT}`,
+      ].sort(),
+    );
+    expect(await droitsDe(veille)).toContain(
+      `bot ${controle} ${CATALOGUE_GRANT}`,
+    );
+    const regles = await reglesEnVigueur(controle);
+    expect(
+      regles.map(({ toolRef, behaviour }) => `${toolRef} ${behaviour}`),
+    ).toEqual(["messagerie/create_draft ask"]);
+
+    const places = await placesDe(installId);
+    expect(places.map(({ key }) => key)).toEqual([
+      "controle",
+      "synthese",
+      "veille",
+    ]);
+    expect(places[0]).toMatchObject({
+      agentId: controle,
+      version: 2,
+      ruleIds: regles.map(({ id }) => id),
+      shipped: { title: "Contrôle de l'essai", skills: [COMPETENCE_B] },
+    });
+
+    const lignes = await database
+      .select({
+        eventType: auditEvents.eventType,
+        payload: auditEvents.payload,
+      })
+      .from(auditEvents)
+      .where(eq(auditEvents.targetId, controle));
+    expect(lignes.map(({ eventType }) => eventType)).toEqual(["bot.created"]);
+    expect(lignes[0]?.payload).toMatchObject({
+      via: "catalogue",
+      change: "joined_team",
+      entry: FICHE,
+      version: 2,
+      install: installId,
+      member: "controle",
+      rules: regles.map(({ id }) => id),
+    });
+    expect(
+      [...(lignes[0]?.payload as { grants: string[] }).grants].sort(),
+    ).toEqual(
+      [
+        "mcp:searxng/web_search",
+        `skill:${COMPETENCE_B}`,
+        `bot:${synthese}`,
+      ].sort(),
+    );
+    expect(await avecAjout.differentiel(installId)).toBeNull();
+  });
+
+  test("ajoutés ensemble, l'un peut solliciter l'autre, une fois ce droit confirmé", async () => {
+    const { installId } = await installerV1();
+    const { empreinte } = await lireAjout(installId);
+    const confirmer = (droits: string[]) =>
+      appliquer(
+        ["admin"],
+        installId,
+        {
+          version: 2,
+          empreinte,
+          choix: ["controle:member", "archiviste:member"],
+          droits,
+        },
+        avecAjout,
+      );
+    const droits = [...DROITS, ...DROITS_DU_CONTROLE];
+    expect((await confirmer(droits)).status).toBe(409);
+    const reponse = await confirmer([...droits, "controle bot archiviste"]);
+    expect(reponse.status).toBe(200);
+    const places = await placesDe(installId);
+    const idDe = (cle: string) =>
+      places.find(({ key }) => key === cle)?.agentId as string;
+    expect(await droitsDe(idDe("controle"))).toContain(
+      `bot ${idDe("archiviste")} ${CATALOGUE_GRANT}`,
+    );
+  });
+
+  test("un collègue supprimé ici se rajoute de même, et retrouve sa place dans l'équipe", async () => {
+    const { installId, veille, synthese } = await installerV1();
+    await profils.softDelete({ id: ADMIN.id, role: "admin" }, synthese);
+    const lu = await lireAjout(installId);
+    const place = lu.membres.find(({ key }) => key === "synthese");
+    expect(place).toMatchObject({ statut: "absent", agentId: null });
+    const siens = (place?.parties ?? []).flatMap(({ droit }) =>
+      droit === null ? [] : [droit],
+    );
+    // La fiche ne change pas ce droit de la veille : il est montré du côté du collègue ajouté.
+    expect(siens).toContain("veille bot synthese");
+    const reponse = await appliquer(
+      ["admin"],
+      installId,
+      {
+        version: 2,
+        empreinte: lu.empreinte,
+        choix: ["synthese:member"],
+        droits: [...DROITS, ...siens],
+      },
+      avecAjout,
+    );
+    expect(reponse.status).toBe(200);
+    const nouvelle = (await placesDe(installId)).find(
+      ({ key }) => key === "synthese",
+    )?.agentId;
+    expect(nouvelle).not.toBe(synthese);
+    expect(await droitsDe(veille)).toContain(
+      `bot ${nouvelle} ${CATALOGUE_GRANT}`,
+    );
+  });
+
+  test("tout ou rien : un échec après les règles ne laisse ni collègue, ni droit, ni origine", async () => {
+    const { installId, veille, synthese, archive } = await installerV1();
+    const ids = [veille, synthese, archive];
+    const avant = await etat(ids);
+    const nombre = async () =>
+      (
+        await database
+          .select({ id: agents.id })
+          .from(agents)
+          .where(eq(agents.name, `Contrôle d'essai ${suite}`))
+      ).length;
+    const collegues = await nombre();
+    const { empreinte } = await lireAjout(installId);
+    const echoue = service(await catalogueDe("ajout-echec", FICHE_AJOUT), {
+      async createTeamRules(...args) {
+        await reglesDEquipe.createTeamRules(...args);
+        throw new Error("échec d'essai, juste après les règles");
+      },
+    });
+    await expect(
+      echoue.mettreAJour(installId, ADMIN, {
+        version: 2,
+        empreinte,
+        choix: ["controle:member"],
+        droits: [...DROITS, ...DROITS_DU_CONTROLE],
+      }),
+    ).rejects.toThrow("échec d'essai, juste après les règles");
+    expect(await etat(ids)).toEqual(avant);
+    expect(await nombre()).toBe(collegues);
+    expect(await placesDe(installId)).toHaveLength(3);
   });
 });
 

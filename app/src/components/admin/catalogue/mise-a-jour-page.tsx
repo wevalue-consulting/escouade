@@ -10,6 +10,7 @@ import {
   IconTextCaption,
   IconUserCircle,
   IconUserMinus,
+  IconUserPlus,
   IconUsers,
 } from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -70,6 +71,7 @@ const ICONE: Record<
   canAsk: IconUsers,
   rule: IconShieldCheck,
   member: IconUserMinus,
+  askedBy: IconUsers,
   skillTitle: IconTag,
   skillSummary: IconTextCaption,
   skillInstructions: IconBook,
@@ -173,17 +175,22 @@ export function MiseAJourPage({ installId }: { installId: string }) {
   );
 }
 
-/** Une partie est appliquée si elle est reportée, ou en conflit et prise de la fiche. */
+/**
+ * Une partie est appliquée si elle est reportée, en conflit et prise de la fiche, ou d'un collègue que
+ * l'administrateur ajoute (#900).
+ */
 function appliquee(partie: PartieDuDifferentiel, choix: ReadonlySet<string>) {
   return (
     partie.etat === "reportee" ||
-    (partie.etat === "conflit" && choix.has(partie.id))
+    (partie.etat === "conflit" && choix.has(partie.id)) ||
+    (partie.etat === "ajout" && partie.avec.every((id) => choix.has(id)))
   );
 }
 
 /**
- * Ce que la confirmation renvoie : les conflits pris de la fiche, et seulement les droits des
- * parties appliquées. Une case cochée puis une partie rendue à l'administrateur n'accorde rien.
+ * Ce que la confirmation renvoie : les conflits pris de la fiche, les collègues ajoutés, et seulement
+ * les droits des parties appliquées. Une case cochée puis une partie rendue à l'administrateur
+ * n'accorde rien.
  */
 export function confirmationDe(
   differentiel: Differentiel,
@@ -199,7 +206,11 @@ export function confirmationDe(
     version: differentiel.vers,
     empreinte: differentiel.empreinte,
     choix: parties
-      .filter(({ etat, id }) => etat === "conflit" && choix.has(id))
+      .filter(
+        ({ etat, genre, id }) =>
+          (etat === "conflit" || (etat === "ajout" && genre === "member")) &&
+          choix.has(id),
+      )
       .map(({ id }) => id),
     droits: parties
       .filter(
@@ -249,6 +260,11 @@ function Formulaire({
           key={membre.key}
           title={membre.name}
         >
+          {membre.roleDescription ? (
+            <p className="mt-3 mb-4 whitespace-pre-line text-sm">
+              {membre.roleDescription}
+            </p>
+          ) : null}
           {membre.parties.length > 0 ? (
             <Parties {...partagees} parties={membre.parties} />
           ) : null}
@@ -319,9 +335,10 @@ function Parties({
   return (
     <PageRows>
       {parties.map((partie, index) => {
-        const Icone = ICONE[partie.genre];
+        const aAjouter = partie.etat === "ajout" && partie.genre === "member";
+        const Icone = aAjouter ? IconUserPlus : ICONE[partie.genre];
         const valeurs =
-          partie.etat === "reportee" || partie.etat === "conflit"
+          partie.etat !== "deja" && partie.etat !== "manquante"
             ? valeursDePartie(partie)
             : [];
         const aConfirmer =
@@ -340,7 +357,10 @@ function Parties({
                   {phraseDePartie(partie)}
                 </ItemDescription>
               </ItemContent>
-              {valeurs.length > 0 || partie.etat === "conflit" || aConfirmer ? (
+              {valeurs.length > 0 ||
+              partie.etat === "conflit" ||
+              aAjouter ||
+              aConfirmer ? (
                 <ItemFooter className="flex-col items-start gap-3 text-sm">
                   {valeurs.length > 0 ? (
                     <dl className="grid w-full gap-2 text-sm">
@@ -392,6 +412,26 @@ function Parties({
                       </label>
                     </fieldset>
                   ) : null}
+                  {aAjouter ? (
+                    <label className="flex items-center gap-2 font-medium text-sm">
+                      <input
+                        checked={choix.has(partie.id)}
+                        className="accent-primary"
+                        name="ajouts"
+                        onChange={(event) =>
+                          onChoix(
+                            basculer(choix, partie.id, event.target.checked),
+                          )
+                        }
+                        type="checkbox"
+                        value={partie.id}
+                      />
+                      {t(
+                        "Ajouter ce collègue IA à l'équipe",
+                        "Add this Bot to the team",
+                      )}
+                    </label>
+                  ) : null}
                   {aConfirmer && partie.droit !== null ? (
                     <label className="flex items-center gap-2 font-medium text-sm">
                       <input
@@ -438,8 +478,16 @@ export function resultat(faite: MiseAJourFaite): string {
           `${noms} ${faite.collegues.length > 1 ? "sont passés" : "est passé"} à la version ${faite.vers}.`,
           `${noms} moved to version ${faite.vers}.`,
         );
-  if (gardees === 0) return base;
-  return `${base} ${
+  const ajoutes = faite.ajoutes.map(({ name }) => name).join(", ");
+  const avecAjouts =
+    faite.ajoutes.length === 0
+      ? base
+      : `${base} ${t(
+          `${ajoutes} ${faite.ajoutes.length > 1 ? "ont rejoint" : "a rejoint"} l'équipe.`,
+          `${ajoutes} joined the team.`,
+        )}`;
+  if (gardees === 0) return avecAjouts;
+  return `${avecAjouts} ${
     gardees === 1
       ? t(
           "Un réglage est resté tel que vous l'aviez.",

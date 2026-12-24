@@ -24,7 +24,8 @@
  * chaque droit nouveau ou plus large confirmé ; un réglage changé à la main, vu comme un conflit et
  * gardé faute de choix ; un droit accordé à la main, jamais retiré sans conflit ; une compétence au
  * nom pris, jamais donnée à sa place ; la correction d'une compétence déjà écrite, montrée et jamais
- * écrite sans choix (#901) ; l'empreinte du différentiel vu ; les consignes ajoutées,
+ * écrite sans choix (#901) ; le collègue que la fiche ajoute, créé seulement sur un choix et chaque
+ * droit confirmé (#900) ; l'empreinte du différentiel vu ; les consignes ajoutées,
  * gardées ; un spécialiste retiré, sans équipe ; tout ou rien, dans une transaction ; et les deux
  * couches des consignes : ce qu'il fait ne touche pas la fiche, la couche ajoutée arrive au modèle et
  * à la copie, la fiche n'est montrée qu'à qui gère le collègue.
@@ -431,6 +432,39 @@ const MUTANTS: Mutant[] = [
     file: MISE_A_JOUR,
     from: "    competencesAEcrire.has(slug) ||\n",
     to: "    true ||\n",
+    suites: [MISE_A_JOUR_BASE],
+  },
+  // Escouade (#900) : le collègue que la nouvelle version ajoute à l'équipe.
+  {
+    name: "ajout : le collègue d'une nouvelle version est créé sans choix explicite (#900)",
+    group: "ajout",
+    file: MISE_A_JOUR,
+    from: "            partie.avec.every((id) => choisies.has(id))) ||\n",
+    to: "            partie.avec.length > 0) ||\n",
+    suites: [MISE_A_JOUR_BASE],
+  },
+  {
+    name: "ajout : ses droits s'accordent sans être confirmés (#900)",
+    group: "ajout",
+    file: MISE_A_JOUR,
+    from: "        ? { elargit: true, droit: chaine, avec }\n",
+    to: "        ? { elargit: false, droit: chaine, avec }\n",
+    suites: [MISE_A_JOUR_BASE],
+  },
+  {
+    name: "ajout : solliciter un collègue absent ne dépend plus de son ajout (#900)",
+    group: "ajout",
+    file: MISE_A_JOUR,
+    from: "            : [choixDe(membre.key), choixDe(place)],\n",
+    to: "            : [choixDe(membre.key)],\n",
+    suites: [MISE_A_JOUR_BASE],
+  },
+  {
+    name: "ajout : le collègue est créé à côté de la transaction de la mise à jour (#900)",
+    group: "ajout",
+    file: MISE_A_JOUR,
+    from: "      await creerCollegueDeFiche(transaction, fiche, membreDeFiche, agentId);\n",
+    to: "      await creerCollegueDeFiche(database as never, fiche, membreDeFiche, agentId);\n",
     suites: [MISE_A_JOUR_BASE],
   },
   // Escouade (#901) : la correction d'une compétence déjà écrite.

@@ -55,8 +55,13 @@
  * UN SPÉCIALISTE RETIRÉ DE L'ÉQUIPE reste installé, sans équipe : ses droits `bot` marqués du
  * catalogue vers les autres collègues de l'installation sont retirés, ceux des autres vers lui aussi
  * (parties « collègue à solliciter »), et son origine reçoit un identifiant d'installation à elle.
- * Un collègue que la nouvelle version ajoute à l'équipe n'est pas créé par la mise à jour : l'écran
- * le dit. Créer un collègue est une installation, avec sa propre confirmation.
+ *
+ * UNE PLACE QUE PERSONNE N'OCCUPE (#900), ajoutée par la nouvelle version ou d'un collègue supprimé ici,
+ * est proposée et ne se crée que sur un choix explicite (`<place>:member` dans `choix`). Ses parties
+ * sont en état `ajout` : elles ne valent que si chaque choix de `avec` est fait. Choisi, le collègue
+ * est créé comme à l'installation, dans la transaction de la mise à jour, avec un identifiant neuf et
+ * l'installation de l'équipe ; chacun de ses droits, et chaque droit de le solliciter donné à un
+ * collègue déjà là, porte sa chaîne à confirmer. Une seule manque : rien n'est appliqué.
  */
 import { createHash, randomUUID } from "node:crypto";
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
@@ -83,7 +88,7 @@ import { currentEdition } from "../edition";
 import { catalogueEntry } from "../plugins/catalogue";
 import { isAlwaysOn } from "../plugins/personal-defaults";
 import { inscriptions } from "../trace-obligatoire";
-import type { Fiche } from "./fiches";
+import type { Fiche, MembreDeFiche } from "./fiches";
 import {
   CATALOGUE_GRANT,
   type CatalogueDeps,
@@ -91,9 +96,11 @@ import {
   type CatalogueService,
   collegueLivre,
   createCatalogueService,
+  creerCollegueDeFiche,
   ficheDeLaMiseAJour,
   type Installateur,
   planDInstallation,
+  reglesQuiResserrent,
 } from "./installation";
 
 /** Ce qu'une partie décrit. */
@@ -108,13 +115,21 @@ export type GenreDePartie =
   | "canAsk"
   | "rule"
   | "member"
+  // Escouade (#900) : un collègue déjà là qui pourra solliciter celui qu'on ajoute.
+  | "askedBy"
   // Escouade (#901) : le contenu d'une compétence déjà écrite.
   | "skillTitle"
   | "skillSummary"
   | "skillInstructions"
   | "skillTools";
 
-export type EtatDePartie = "reportee" | "deja" | "conflit" | "manquante";
+/** `ajout` (#900) : une partie d'un collègue à ajouter, appliquée si chaque choix de `avec` est fait. */
+export type EtatDePartie =
+  | "reportee"
+  | "deja"
+  | "conflit"
+  | "manquante"
+  | "ajout";
 
 /**
  * Une partie que la nouvelle version change. `avant` : la version installée ; `apres` : la nouvelle ;
@@ -147,6 +162,8 @@ export type PartieDuDifferentiel = {
   elargit: boolean;
   /** La chaîne que la confirmation renvoie pour une partie qui élargit, sinon `null`. */
   droit: string | null;
+  /** Les choix (`<place>:member`) dont dépend une partie en état `ajout` ; vide pour les autres. */
+  avec: string[];
 };
 
 export type MembreDuDifferentiel = {
@@ -156,10 +173,12 @@ export type MembreDuDifferentiel = {
   agentId: string | null;
   name: string;
   avatarSeed: string;
+  /** Ce que fait un collègue à ajouter (`absent`), pour que l'écran le présente ; sinon `null`. */
+  roleDescription: string | null;
   /**
    * `mis_a_jour` : ses parties suivent ; `absent` : la nouvelle version a cette place, mais aucun
    * collègue de l'installation ne l'occupe (ajoutée, ou supprimée par l'administrateur), et la mise à
-   * jour ne le crée pas ; `retire` : la nouvelle version n'a plus sa place, il reste installé sans
+   * jour ne le crée que si l'administrateur le choisit ; `retire` : la nouvelle version n'a plus sa place, il reste installé sans
    * équipe.
    */
   statut: "mis_a_jour" | "absent" | "retire";
@@ -193,7 +212,10 @@ export type Differentiel = {
 export type ConfirmationDeMiseAJour = {
   version: number;
   empreinte: string;
-  /** Les parties en conflit qu'il tranche pour la version de la fiche ; les autres restent à lui. */
+  /**
+   * Les parties en conflit qu'il tranche pour la version de la fiche, les autres restant à lui, et
+   * chaque collègue qu'il ajoute (`<place>:member`).
+   */
   choix: readonly string[];
   /** Chaque droit montré qu'il accorde, une chaîne par partie qui élargit. */
   droits: readonly string[];
@@ -206,6 +228,8 @@ export type MiseAJourFaite = {
   depuis: number;
   vers: number;
   collegues: { agentId: string; key: string; name: string }[];
+  /** Les collègues ajoutés à l'équipe (#900). */
+  ajoutes: { agentId: string; key: string; name: string }[];
   /** Les parties appliquées. */
   appliquees: string[];
   /** Les parties en conflit gardées telles que l'administrateur les avait. */
@@ -494,6 +518,7 @@ async function competencesCorrigees(
             apres: ap,
             local: lo,
             etat: lo === ap ? "deja" : "conflit",
+            avec: [],
             manque: null,
             elargit: false,
             droit: null,
@@ -609,6 +634,123 @@ async function calculer(
   const titreDe = new Map(fiche.skills.map((s) => [s.slug, s.title]));
   const nomDePlace = new Map(fiche.agents.map((m) => [m.key, m.name]));
 
+  /** Les outils de la fiche que ce déploiement accorde à cette place. */
+  const outilsAccordes = (place: string) =>
+    new Set(
+      plan.membres
+        .find(({ key }) => key === place)
+        ?.applications.flatMap(({ accordes }) => accordes) ?? [],
+    );
+
+  /*
+   * Escouade (#900) : ce que l'ajout de ce collègue accorderait et poserait. Un droit vers un autre
+   * collègue absent ne vaut que si les deux sont ajoutés ; il est montré du côté de celui qui sollicite.
+   */
+  const partiesDUnAjout = (membre: MembreDeFiche): PartieDuDifferentiel[] => {
+    const choixDe = (place: string) => `${place}:member`;
+    const base = {
+      regle: null,
+      avant: null,
+      apres: "present",
+      local: null,
+      etat: "ajout",
+      manque: null,
+      elargit: false,
+      droit: null,
+      avec: [choixDe(membre.key)],
+    } as const;
+    const droit = (
+      genre: "tool" | "skill" | "canAsk" | "askedBy",
+      cle: string,
+      libelle: string,
+      chaine: string,
+      manque: PartieDuDifferentiel["manque"],
+      avec: string[] = [choixDe(membre.key)],
+    ): PartieDuDifferentiel => ({
+      ...base,
+      id: `${membre.key}:${genre}:${cle}`,
+      genre,
+      cle,
+      libelle,
+      ...(manque === null
+        ? { elargit: true, droit: chaine, avec }
+        : { etat: "manquante", manque, avec: [] }),
+    });
+    const accordes = outilsAccordes(membre.key);
+    return [
+      {
+        ...base,
+        id: choixDe(membre.key),
+        genre: "member",
+        cle: membre.key,
+        libelle: null,
+        avec: [...base.avec],
+      },
+      ...collegueLivre(fiche, membre)
+        // Les Routines sont données à chaque collègue IA par le serveur lui-même.
+        .tools.filter((ref) => !isAlwaysOn(ref))
+        .map((ref) => {
+          const type = ref.slice(0, ref.indexOf("/"));
+          return droit(
+            "tool",
+            ref,
+            catalogueEntry(type)?.title ?? type,
+            `${membre.key} mcp ${ref}`,
+            accordes.has(ref) ? null : "application",
+          );
+        }),
+      ...membre.skills.map((slug) =>
+        droit(
+          "skill",
+          slug,
+          titreDe.get(slug) ?? slug,
+          `${membre.key} skill ${slug}`,
+          competenceDeLaFiche(slug) ? null : "competence",
+        ),
+      ),
+      ...membre.canAsk.map((place) =>
+        droit(
+          "canAsk",
+          place,
+          parPlace.get(place)?.name ?? nomDePlace.get(place) ?? place,
+          `${membre.key} bot ${place}`,
+          null,
+          parPlace.has(place)
+            ? [choixDe(membre.key)]
+            : [choixDe(membre.key), choixDe(place)],
+        ),
+      ),
+      ...fiche.agents
+        .filter(
+          ({ key, canAsk }) => parPlace.has(key) && canAsk.includes(membre.key),
+        )
+        .map(({ key, name }) =>
+          droit(
+            "askedBy",
+            key,
+            parPlace.get(key)?.name ?? name,
+            `${key} bot ${membre.key}`,
+            null,
+          ),
+        ),
+      ...[...parCible(reglesQuiResserrent(membre))].map(
+        ([
+          cle,
+          { toolRef, effect, scope, behaviour },
+        ]): PartieDuDifferentiel => ({
+          ...base,
+          id: `${membre.key}:rule:${cle}`,
+          genre: "rule",
+          cle,
+          libelle: null,
+          regle: { toolRef, effect, scope },
+          apres: behaviour,
+          avec: [...base.avec],
+        }),
+      ),
+    ];
+  };
+
   const membres: MembreDuDifferentiel[] = [];
   for (const membre of fiche.agents) {
     const installe = parPlace.get(membre.key);
@@ -618,8 +760,9 @@ async function calculer(
         agentId: null,
         name: membre.name,
         avatarSeed: membre.avatarSeed ?? fiche.description.avatarSeed,
+        roleDescription: membre.roleDescription,
         statut: "absent",
-        parties: [],
+        parties: partiesDUnAjout(membre),
       });
       continue;
     }
@@ -653,6 +796,7 @@ async function calculer(
         manque: null,
         elargit: false,
         droit: null,
+        avec: [],
         ...valeurs,
       });
 
@@ -745,11 +889,7 @@ async function calculer(
       });
     };
 
-    const accordes = new Set(
-      plan.membres
-        .find(({ key }) => key === membre.key)
-        ?.applications.flatMap(({ accordes }) => accordes) ?? [],
-    );
+    const accordes = outilsAccordes(membre.key);
     for (const ref of new Set([...avant.tools, ...apres.tools])) {
       const ajoute = apres.tools.includes(ref);
       if (avant.tools.includes(ref) === ajoute) continue;
@@ -842,6 +982,7 @@ async function calculer(
       agentId,
       name: installe.name,
       avatarSeed: installe.avatarSeed || agentId,
+      roleDescription: null,
       statut: "mis_a_jour",
       parties,
     });
@@ -854,6 +995,7 @@ async function calculer(
         agentId: installe.agentId,
         name: installe.name,
         avatarSeed: installe.avatarSeed || installe.agentId,
+        roleDescription: null,
         statut: "retire",
         parties: [
           {
@@ -869,6 +1011,7 @@ async function calculer(
             manque: null,
             elargit: false,
             droit: null,
+            avec: [],
           },
         ],
       });
@@ -1003,6 +1146,8 @@ export function createMiseAJour(
         const choisies = new Set(confirmation.choix);
         const appliquee = (partie: PartieDuDifferentiel) =>
           partie.etat === "reportee" ||
+          (partie.etat === "ajout" &&
+            partie.avec.every((id) => choisies.has(id))) ||
           (partie.etat === "conflit" && choisies.has(partie.id));
         const confirmes = new Set(confirmation.droits);
         const parties = partiesDe(differentiel);
@@ -1200,6 +1345,49 @@ export function createMiseAJour(
           .where(eq(agentProfiles.agentId, agentId));
     }
 
+    /*
+     * Escouade (#900) : les collègues que l'administrateur ajoute. Tous créés d'abord : l'un peut
+     * solliciter l'autre. Leurs règles partent avec celles de la mise à jour, en une seule écriture.
+     */
+    const ajouts = differentiel.membres.flatMap((membre) => {
+      const membreDeFiche = fiche.agents.find(({ key }) => key === membre.key);
+      return membre.statut === "absent" &&
+        membreDeFiche &&
+        membre.parties.some(
+          (partie) => partie.genre === "member" && appliquee(partie),
+        )
+        ? [{ membre, membreDeFiche, agentId: `agent_${randomUUID()}` }]
+        : [];
+    });
+    const idDePlace = new Map([
+      ...installes.map(
+        ({ memberKey, agentId }) => [memberKey, agentId] as const,
+      ),
+      ...ajouts.map(({ membre, agentId }) => [membre.key, agentId] as const),
+    ]);
+    for (const { membreDeFiche, agentId } of ajouts)
+      await creerCollegueDeFiche(transaction, fiche, membreDeFiche, agentId);
+    for (const { membre, agentId } of ajouts)
+      for (const partie of membre.parties.filter(appliquee)) {
+        if (partie.genre === "rule" && partie.regle !== null)
+          aEcrire.push({
+            botId: agentId,
+            ...partie.regle,
+            behaviour: partie.apres as "ask" | "hand_off",
+          });
+        if (partie.cle === null) continue;
+        const autre = idDePlace.get(partie.cle);
+        if (partie.genre === "tool") await accorder(agentId, "mcp", partie.cle);
+        if (partie.genre === "skill") {
+          await ecrireCompetence(partie.cle);
+          await accorder(agentId, "skill", partie.cle);
+        }
+        if (partie.genre === "canAsk" && autre)
+          await accorder(agentId, HANDOFF_GRANT, autre);
+        if (partie.genre === "askedBy" && autre)
+          await accorder(autre, HANDOFF_GRANT, agentId);
+      }
+
     // Les compétences corrigées, sur les champs que l'administrateur a pris de la fiche (#901).
     const corrigees: { slug: string; appliquees: string[] }[] = [];
     for (const { slug, parties } of differentiel.competences) {
@@ -1293,6 +1481,32 @@ export function createMiseAJour(
       collegues.push({ agentId, key: membre.key, name: membre.name });
     }
 
+    const reglesDe = (agentId: string) =>
+      ecrites.filter(({ botId }) => botId === agentId).map(({ id }) => id);
+    if (ajouts.length > 0)
+      await transaction.insert(catalogueInstalls).values(
+        ajouts.map(({ membreDeFiche, agentId }) => ({
+          agentId,
+          installId: differentiel.installId,
+          entryId: fiche.id,
+          memberKey: membreDeFiche.key,
+          version: fiche.version,
+          shipped: collegueLivre(fiche, membreDeFiche),
+          ruleIds: reglesDe(agentId),
+          installedBy: par.id,
+          installedAt: now,
+          updatedAt: now,
+        })),
+      );
+    // Un collègue ajouté a sa ligne `bot.created`, pas une ligne de mise à jour.
+    const accordesA = new Map(
+      ajouts.map(({ agentId }) => {
+        const accordes = journal.get(agentId)?.accordes ?? [];
+        journal.delete(agentId);
+        return [agentId, accordes] as const;
+      }),
+    );
+
     /*
      * Escouade (#909, septième lot) : les lignes en dernier, sur la transaction de la mise à jour,
      * comme avant ; un refus du registre la défait toute, retraits compris. Il se lève maintenant en
@@ -1303,6 +1517,25 @@ export function createMiseAJour(
     await inscriptions(
       createAuditStore(transaction as unknown as Database),
       () => [
+        // Un collègue ajouté : la même ligne qu'à l'installation.
+        ...ajouts.map(({ membre, agentId }) => ({
+          eventType: "bot.created" as const,
+          targetType: "agent",
+          targetId: agentId,
+          actorUserId: par.id,
+          payload: {
+            bot: agentId,
+            actor: par.email,
+            via: "catalogue",
+            entry: fiche.id,
+            version: fiche.version,
+            install: differentiel.installId,
+            member: membre.key,
+            change: "joined_team",
+            grants: accordesA.get(agentId) ?? [],
+            rules: reglesDe(agentId),
+          },
+        })),
         ...[...journal].map(([agentId, note]) => {
           const membre = differentiel.membres.find(
             (m) => m.agentId === agentId,
@@ -1356,6 +1589,11 @@ export function createMiseAJour(
       depuis: differentiel.depuis,
       vers: differentiel.vers,
       collegues,
+      ajoutes: ajouts.map(({ membre, agentId }) => ({
+        agentId,
+        key: membre.key,
+        name: membre.name,
+      })),
       appliquees: toutes.filter(appliquee).map(({ id }) => id),
       gardees: toutes
         .filter((partie) => partie.etat === "conflit" && !appliquee(partie))

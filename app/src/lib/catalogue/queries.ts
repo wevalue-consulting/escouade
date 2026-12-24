@@ -112,6 +112,8 @@ export type PartieDuDifferentiel = {
     | "canAsk"
     | "rule"
     | "member"
+    // Escouade (#900) : un collègue déjà là qui pourra solliciter celui qu'on ajoute.
+    | "askedBy"
     // Escouade (#901) : le contenu d'une compétence déjà écrite.
     | "skillTitle"
     | "skillSummary"
@@ -125,14 +127,17 @@ export type PartieDuDifferentiel = {
   local: string | null;
   /**
    * `reportee` : appliquée ; `deja` : le collègue l'a déjà ; `conflit` : changée ici depuis
-   * l'installation, l'administrateur choisit ; `manquante` : ce déploiement ne peut pas la donner.
+   * l'installation, l'administrateur choisit ; `manquante` : ce déploiement ne peut pas la donner ;
+   * `ajout` (#900) : une partie d'un collègue à ajouter, appliquée si chaque choix de `avec` est fait.
    */
-  etat: "reportee" | "deja" | "conflit" | "manquante";
+  etat: "reportee" | "deja" | "conflit" | "manquante" | "ajout";
   manque: "application" | "competence" | "collegue" | null;
   /** Prendre la version de la fiche accorde ou relâche quelque chose : à confirmer. */
   elargit: boolean;
   /** La chaîne que la confirmation renvoie pour une partie qui élargit. */
   droit: string | null;
+  /** Les choix (`<place>:member`) dont dépend une partie en état `ajout`. */
+  avec: string[];
 };
 
 export type MembreDuDifferentiel = {
@@ -140,7 +145,9 @@ export type MembreDuDifferentiel = {
   agentId: string | null;
   name: string;
   avatarSeed: string;
-  /** `absent` : une place que la mise à jour ne crée pas ; `retire` : il quitte l'équipe. */
+  /** Ce que fait un collègue à ajouter (`absent`) ; sinon `null`. */
+  roleDescription: string | null;
+  /** `absent` : une place à pourvoir, seulement si on le choisit ; `retire` : il quitte l'équipe. */
   statut: "mis_a_jour" | "absent" | "retire";
   parties: PartieDuDifferentiel[];
 };

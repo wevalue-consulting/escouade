@@ -2880,6 +2880,23 @@ appliqué, la version installée reste.
 changé depuis l'affichage, par exemple un réglage modifié dans un autre onglet (« La fiche ou ces
 collègues IA ont changé depuis l'affichage ») : rechargez la page et relisez.
 
+**Un collègue que la nouvelle version ajoute s'ajoute sur votre choix.** Une place de l'équipe que
+personne n'occupe ici (la nouvelle version l'apporte, ou vous avez supprimé ce collègue) a sa section :
+ce qu'il fait, une case **Ajouter ce collègue IA à l'équipe**, puis chaque droit et chaque règle qu'il
+recevrait. La case n'est pas cochée d'avance : sans votre choix, il n'est pas créé. Si vous la cochez :
+
+- chacun de ses droits (outil, compétence, collègue qu'il peut solliciter) et chaque droit donné à un
+  collègue déjà là de le solliciter demande sa propre case, requise. S'il en manque une, toute la mise
+  à jour est refusée ;
+- un outil d'une application pas branchée, ou une compétence dont le nom est pris, n'est pas accordé ;
+- si deux collègues manquent et que l'un sollicite l'autre, ce droit ne vaut que si vous ajoutez les
+  deux ;
+- il est créé dans la même transaction que la mise à jour, comme à l'installation : un identifiant neuf,
+  visible de toutes les personnes, sans propriétaire, dans la même installation que l'équipe. Le
+  registre a une ligne `bot.created` avec `change: "joined_team"`.
+
+Un collègue que vous n'ajoutez pas est proposé de nouveau à la version suivante de la fiche, pas avant.
+
 **La correction d'une compétence déjà écrite se choisit.** Quand la nouvelle version corrige une
 compétence que ces collègues ont reçue de la fiche, la page la montre dans une section à part, après
 les collègues : titre, résumé, consignes et outils déclarés, chacun avec votre version, celle de la fiche,
@@ -2901,6 +2918,7 @@ compétence dans **Administration → Compétences**.
 La mise à jour écrit, ensemble ou pas du tout :
 
 - les parties reportées et les conflits que vous avez pris de la fiche ;
+- les collègues que vous avez choisi d'ajouter, avec leurs droits, leurs règles et leur origine ;
 - les droits : ceux que la fiche ajoute, marqués `catalogue` ; ceux qu'elle retire, s'ils viennent
   du catalogue. Un droit que vous avez accordé à la main et que la fiche retire est un conflit ;
 - les règles d'action : celles de la fiche sont révoquées et réécrites, avec des lignes

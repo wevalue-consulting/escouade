@@ -434,6 +434,33 @@ export function collegueLivre(
   };
 }
 
+/**
+ * Écrit le collègue `membre` de la fiche sous l'identifiant neuf `agentId` : visible de toutes les
+ * personnes, sans propriétaire. Le même pour l'installation et pour un collègue que la mise à jour
+ * ajoute (#900).
+ */
+export async function creerCollegueDeFiche(
+  transaction: ApprovalTransaction,
+  fiche: Fiche,
+  membre: MembreDeFiche,
+  agentId: string,
+) {
+  await transaction.insert(agents).values({
+    id: agentId,
+    name: membre.name,
+    type: "built_in",
+    configuration: { systemPrompt: membre.systemPrompt },
+  });
+  await transaction.insert(agentProfiles).values({
+    agentId,
+    ownerUserId: null,
+    title: membre.title,
+    roleDescription: membre.roleDescription,
+    avatarSeed: collegueLivre(fiche, membre).avatarSeed,
+    visibility: "public",
+  });
+}
+
 export type CatalogueDeps = {
   database: Database;
   /** Le catalogue lu au démarrage (`chargerCatalogue`). */
@@ -627,23 +654,8 @@ export function createCatalogueService(deps: CatalogueDeps) {
     };
     const now = new Date();
 
-    for (const membre of fiche.agents) {
-      const livre = collegueLivre(fiche, membre);
-      await transaction.insert(agents).values({
-        id: id(membre.key),
-        name: membre.name,
-        type: "built_in",
-        configuration: { systemPrompt: membre.systemPrompt },
-      });
-      await transaction.insert(agentProfiles).values({
-        agentId: id(membre.key),
-        ownerUserId: null,
-        title: membre.title,
-        roleDescription: membre.roleDescription,
-        avatarSeed: livre.avatarSeed,
-        visibility: "public",
-      });
-    }
+    for (const membre of fiche.agents)
+      await creerCollegueDeFiche(transaction, fiche, membre, id(membre.key));
 
     /*
      * Les compétences de la fiche, comme celles du paquet : des compétences du déploiement, qu'un

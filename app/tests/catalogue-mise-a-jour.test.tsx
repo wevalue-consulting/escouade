@@ -68,12 +68,15 @@ function partie(
     manque: null,
     elargit: false,
     droit: null,
+    avec: [],
     ...valeurs,
   };
 }
 
 const OUTIL = "veille mcp searxng/news_search";
 const REGLE = "veille rule messagerie/create_draft * * hand_off>none";
+
+const SOLLICITER = "veille bot controle";
 
 const DIFFERENTIEL: Differentiel = {
   installId: "install-1",
@@ -88,6 +91,7 @@ const DIFFERENTIEL: Differentiel = {
       agentId: "agent_1",
       name: "Veille",
       avatarSeed: "tete-03",
+      roleDescription: null,
       statut: "mis_a_jour",
       parties: [
         partie({
@@ -148,6 +152,7 @@ const DIFFERENTIEL: Differentiel = {
       agentId: "agent_3",
       name: "Archive",
       avatarSeed: "tete-05",
+      roleDescription: null,
       statut: "retire",
       parties: [
         partie({
@@ -165,8 +170,40 @@ const DIFFERENTIEL: Differentiel = {
       agentId: null,
       name: "Contrôle",
       avatarSeed: "tete-07",
+      roleDescription: "Vérifie les synthèses.",
       statut: "absent",
-      parties: [],
+      parties: [
+        partie({
+          id: "controle:member",
+          genre: "member",
+          cle: "controle",
+          apres: "present",
+          etat: "ajout",
+          avec: ["controle:member"],
+        }),
+        partie({
+          id: "controle:askedBy:veille",
+          genre: "askedBy",
+          cle: "veille",
+          libelle: "Veille",
+          apres: "present",
+          etat: "ajout",
+          elargit: true,
+          droit: SOLLICITER,
+          avec: ["controle:member"],
+        }),
+        partie({
+          id: "controle:canAsk:archiviste",
+          genre: "canAsk",
+          cle: "archiviste",
+          libelle: "Archiviste",
+          apres: "present",
+          etat: "ajout",
+          elargit: true,
+          droit: "controle bot archiviste",
+          avec: ["controle:member", "archiviste:member"],
+        }),
+      ],
     },
   ],
   competences: [
@@ -198,6 +235,7 @@ const FAITE = {
     { agentId: "agent_1", key: "veille", name: "Veille" },
     { agentId: "agent_3", key: "archive", name: "Archive" },
   ],
+  ajoutes: [],
   appliquees: ["veille:title"],
   gardees: ["veille:systemPrompt", "veille:rule:messagerie/create_draft|*|*"],
 };
@@ -274,11 +312,11 @@ test("the page shows, Bot by Bot, each part the new version changes, with the in
   // Un collègue que la nouvelle version retire de l'équipe reste installé : la page le dit.
   expect(view.getByRole("heading", { name: "Archive" })).toBeTruthy();
   expect(view.getByText(/It stays installed, on its own/)).toBeTruthy();
-  // Une place que personne n'occupe, ajoutée par la fiche ou d'un collègue supprimé : pas créée.
+  // Une place que personne n'occupe, ajoutée par la fiche ou d'un collègue supprimé : proposée.
   expect(view.getByRole("heading", { name: "Contrôle" })).toBeTruthy();
   expect(
     view.getByText(
-      "The new version has this Bot in the team, but it isn't installed: the version adds it, or it was deleted. The update doesn't create it.",
+      "The new version has this Bot in the team, but it isn't installed: the version adds it, or it was deleted. You can add it to the team.",
     ),
   ).toBeTruthy();
 });
@@ -356,6 +394,46 @@ test("a skill's values name the entry's previous version only when it is known a
     phrase:
       "Your version differs from the entry's. Choose the version to keep: without a choice, yours stays.",
   });
+});
+
+test("a Bot the new version brings is left out by default; ticked, each of its grants asks for its own box", async () => {
+  const view = await draw();
+  const ajouter = await view.findByRole("checkbox", {
+    name: "Add this Bot to the team",
+  });
+  expect((ajouter as HTMLInputElement).checked).toBe(false);
+  // Facultatif : la page part sans lui.
+  expect(ajouter.hasAttribute("required")).toBe(false);
+  expect(view.getByText("Vérifie les synthèses.")).toBeTruthy();
+  expect(view.getByText("Be asked by Veille")).toBeTruthy();
+  expect(
+    view.getByText("Granted only if you also add Archiviste."),
+  ).toBeTruthy();
+  // Une seule case de droit tant qu'il n'est pas ajouté : celle de la Veille.
+  expect(view.getAllByRole("checkbox", { name: "I grant this" })).toHaveLength(
+    1,
+  );
+  fireEvent.click(ajouter);
+  const cases = view.getAllByRole("checkbox", { name: "I grant this" });
+  // Le droit qui dépend d'un autre collègue absent ne se confirme pas encore.
+  expect(cases).toHaveLength(2);
+  for (const droit of cases) {
+    expect(droit.hasAttribute("required")).toBe(true);
+    fireEvent.click(droit);
+  }
+  fireEvent.click(bouton(view));
+  await waitFor(() =>
+    expect(requests[0]?.body).toMatchObject({
+      choix: ["controle:member"],
+      droits: [OUTIL, SOLLICITER],
+    }),
+  );
+});
+
+test("a grant ticked for a Bot that is no longer added is not sent", () => {
+  expect(
+    confirmationDe(DIFFERENTIEL, new Set(), new Set([OUTIL, SOLLICITER])),
+  ).toMatchObject({ choix: [], droits: [OUTIL] });
 });
 
 test("each new or wider grant has its own required box, and the form doesn't leave without it", async () => {
@@ -477,6 +555,13 @@ test("the sentence after an update counts what was kept", () => {
   expect(resultat({ ...FAITE, gardees: ["veille:title"] })).toBe(
     "Veille, Archive moved to version 2. One setting stayed as you had it.",
   );
+  expect(
+    resultat({
+      ...FAITE,
+      ajoutes: [{ agentId: "agent_9", key: "controle", name: "Contrôle" }],
+      gardees: [],
+    }),
+  ).toBe("Veille, Archive moved to version 2. Contrôle joined the team.");
 });
 
 test("the catalogue lists one update per installation, never one with no newer version", () => {
