@@ -72,6 +72,28 @@ export function DetailPanel({
     return () => observer.disconnect();
   }, [detailWidth]);
 
+  /*
+   * Escouade (#2162) : fermé, le panneau garde son bouton « Fermer » hors de l'écran ; `inert` le sort
+   * du parcours au clavier. Le focus qui y était revient à ce qui avait ouvert le panneau.
+   */
+  const panneau = useRef<HTMLDivElement>(null);
+  const ouvreur = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    if (open) {
+      if (!panneau.current?.contains(document.activeElement))
+        ouvreur.current = document.activeElement;
+      return;
+    }
+    const retour = ouvreur.current;
+    ouvreur.current = null;
+    if (
+      panneau.current?.contains(document.activeElement) &&
+      retour instanceof HTMLElement &&
+      retour.isConnected
+    )
+      retour.focus({ preventScroll: true });
+  }, [open]);
+
   return (
     <div ref={container} className="flex h-full min-h-0">
       <DecisionsCovered value={overlay && open}>
@@ -103,6 +125,8 @@ export function DetailPanel({
         <motion.div
           animate={{ width: open ? detailWidth : 0 }}
           className="shrink-0 overflow-hidden"
+          inert={!open}
+          ref={panneau}
           // No entry animation on first paint: URL-opened panels should appear as initial state.
           initial={false}
           transition={{
