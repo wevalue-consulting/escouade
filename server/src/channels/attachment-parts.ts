@@ -1006,6 +1006,9 @@ const OFFICE_REREAD_FAILURE: Record<OfficeRefusal, string> = {
   encrypted: "il est protégé par un mot de passe",
   "unzipped-too-large": "il est trop volumineux une fois décompressé",
   malformed: "il est endommagé",
+  scanned:
+    "il ne contient que des images, sans texte, et le texte d'une image n'y est pas lu",
+  empty: "il est vide",
   timeout: "sa lecture a pris trop de temps",
   memory: "sa lecture demandait trop de mémoire",
   busy: "trop de documents sont en cours de lecture",

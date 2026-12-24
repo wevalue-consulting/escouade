@@ -47,6 +47,7 @@ import {
   odt,
   pptx,
   psp,
+  wordImage,
   wp,
   xlsx,
   xrow,
@@ -487,6 +488,28 @@ describe("les documents refusés à l'envoi, chacun avec sa phrase, et rien d'é
       status: 415,
       code: "attachment.office_legacy",
       says: "ancien format de Word ou d'Excel",
+    },
+    {
+      // Escouade (#2086) : un courrier scanné collé dans Word, comme le même scan en PDF.
+      name: "scan.docx",
+      bytes: () => docx(wordImage("rIdImg")),
+      status: 422,
+      code: "attachment.office_scanned",
+      says: "ne contient que des images",
+    },
+    {
+      name: "vide.docx",
+      bytes: () => new Uint8Array(),
+      status: 415,
+      code: "attachment.empty_file",
+      says: "« vide.docx » est vide",
+    },
+    {
+      name: "vide.txt",
+      bytes: () => new Uint8Array(),
+      status: 415,
+      code: "attachment.empty_file",
+      says: "« vide.txt » est vide",
     },
     {
       name: "faux.docx",

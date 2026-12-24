@@ -830,9 +830,8 @@ Word ni pour LibreOffice : il est lu, comme le reste.
 
 **Une image, un graphique, un schéma ou un objet incorporé n'est pas lu, et le collègue IA le sait**
 (#2086) : à sa place, il lit `[image non lue]`, avec le texte de remplacement que l'auteur lui a donné,
-s'il y en a un (`[image non lue : « Tableau des subventions »]`). Un tableau collé en image ou un
-courrier scanné collé dans Word est dans ce cas : recopiez-le, ou joignez l'image à part. Un objet
-masqué se tait.
+s'il y en a un (`[image non lue : « Tableau des subventions »]`). Un tableau collé en image est dans
+ce cas : recopiez-le, ou joignez l'image à part. Un objet masqué se tait.
 
 Limites : **8 Mo** par document, comme un PDF, et **120 000 caractères** lus. Au-delà, la lecture
 s'arrête, et le collègue IA est prévenu de l'endroit (« vers 40 % du document ») et de ce qui manque.
@@ -846,6 +845,9 @@ Un document est refusé dès que vous le joignez, avec une phrase qui dit pourqu
   sans le confondre avec l'ancien format ; enregistrez-en une copie sans mot de passe. Il en va de
   même pour un document lu depuis Fichiers, Microsoft 365 ou Google Drive ;
 - il est endommagé, ou ce n'est pas un document Word ni OpenDocument texte ;
+- il ne contient que des images, sans texte ni texte de remplacement (un courrier scanné collé dans
+  Word) : joignez la version d'origine, comme pour un PDF scanné (#2086) ;
+- il est vide (zéro octet) : la phrase le dit, pour un document comme pour un fichier texte (#2086) ;
 - il dépasse 8 Mo, il est trop volumineux une fois décompressé (plus de 64 Mo), ou sa lecture prend
   plus de 20 secondes.
 

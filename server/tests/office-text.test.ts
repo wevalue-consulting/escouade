@@ -1227,8 +1227,34 @@ describe("une image ou un objet non lu se dit à sa place (#2086)", () => {
     ).toBe("a\n\nb[image non lue]\n\nc\n\nzone");
   });
 
-  test("un document qui n'est qu'une image n'est pas vide", async () => {
-    expect(await textOf(docx(wordImage("rIdImg")))).toBe("[image non lue]");
+  test("un document qui n'est qu'un scan est refusé comme le même PDF ; un texte de remplacement ou un mot suffit à le lire", async () => {
+    const scan = wordImage("rIdImg");
+    expect(refusal(await extractOfficeText(docx(scan + scan)))).toBe("scanned");
+    expect(
+      refusal(
+        await extractOfficeText(
+          odt("<text:p><draw:frame><draw:image/></draw:frame></text:p>"),
+        ),
+      ),
+    ).toBe("scanned");
+    expect(await textOf(docx(wordImage("rIdImg", "Plan du site")))).toBe(
+      "[image non lue : « Plan du site »]",
+    );
+    expect(await textOf(docx(scan + wp("Signé")))).toBe(
+      "[image non lue]\n\nSigné",
+    );
+    // Sans image ni texte, il se lit, et se dit sans texte.
+    expect(await textOf(docx("<w:p/>"))).toBe("");
+  });
+
+  test("un fichier de zéro octet est dit vide, pas « pas un document Word »", async () => {
+    expect(refusal(await extractOfficeText(new Uint8Array()))).toBe("empty");
+    expect(officeRefusalMessage("empty", "note.docx")).toContain(
+      "« note.docx » est vide",
+    );
+    expect(officeFileRefusal("scanned", "note.docx")).toContain(
+      "ne contient que des images",
+    );
   });
 
   test("OpenDocument : image et objet, une fois par cadre ; le texte de remplacement n'est pas du texte du document, une zone de texte se lit", async () => {

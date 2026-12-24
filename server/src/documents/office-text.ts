@@ -283,11 +283,21 @@ export type OfficeRefusal =
   | "busy"
   | "failed"
   /** Escouade (#609) : l'enfant n'a pas pu s'isoler, il n'a rien lu (voir `PdfRefusal`). */
-  | "unconfined";
+  | "unconfined"
+  /** Escouade (#2086) : un document texte qui ne porte que des images, sans texte de remplacement. */
+  | "scanned"
+  /** Escouade (#2086) : un fichier de zéro octet. */
+  | "empty";
 
 export type OfficeExtraction =
   | { ok: true; value: OfficeText }
   | { ok: false; reason: OfficeRefusal };
+
+/**
+ * Escouade (#2086) : un texte fait des seules marques d'images sans texte de remplacement : un courrier
+ * scanné collé dans Word. Il est refusé comme le même scan en PDF, au lieu de passer pour lu.
+ */
+const ONLY_IMAGES = /^\s*(?:\[image non lue\]\s*)+$/;
 
 const CHILD_SCRIPT = join(import.meta.dir, "office-text-child.ts");
 
@@ -596,7 +606,10 @@ export function createOfficeExtractor(
     // qui relit un document de l'historique, ni répondre 500 à l'envoi.
     const outcome = await queue.add(async (): Promise<OfficeExtraction> => {
       try {
-        return await runChild(bytes, call, childScript, start, search);
+        const read = await runChild(bytes, call, childScript, start, search);
+        return read.ok && ONLY_IMAGES.test(read.value.text)
+          ? { ok: false, reason: "scanned" }
+          : read;
       } catch {
         return { ok: false, reason: "failed" };
       }
@@ -622,6 +635,7 @@ export function createOfficeExtractor(
     // Avant tout processus, et dans cet ordre : la taille, puis la signature. L'ancien format
     // binaire et l'enveloppe d'un document Office chiffré se reconnaissent à leurs premiers octets :
     // ils sont refusés ici, chacun avec sa raison (#1546), sans rien lancer.
+    if (bytes.byteLength === 0) return { ok: false, reason: "empty" };
     if (bytes.byteLength > limits.maxBytes)
       return { ok: false, reason: "too-large" };
     if (hasCompoundFileSignature(bytes))
@@ -856,6 +870,8 @@ export function officeFileRefusal(reason: OfficeRefusal, name: string): string {
     encrypted: `${unread} : ce document est protégé par un mot de passe.`,
     "unzipped-too-large": `${unread} : une fois décompressé, il est trop volumineux pour être lu.`,
     malformed: `${unread} : ce document est endommagé ou mal formé.`,
+    scanned: `${unread} : ce document ne contient que des images, sans texte (c'est souvent un document scanné), et le texte d'une image n'y est pas lu.`,
+    empty: `${unread} : ce fichier est vide (zéro octet).`,
     timeout: `${unread} : sa lecture a pris plus de ${Math.round(OFFICE_LIMITS.timeoutMs / 1000)} secondes et a été arrêtée.`,
     memory: `${unread} : sa lecture demandait trop de mémoire et a été arrêtée.`,
     busy: `${unread} pour l'instant : trop de documents étaient en cours de lecture. Un nouvel essai dans un instant peut aboutir.`,
@@ -873,6 +889,8 @@ const OFFICE_REFUSAL_CODE = {
   encrypted: "attachment.office_encrypted",
   "unzipped-too-large": "attachment.office_unzipped_too_large",
   malformed: "attachment.office_malformed",
+  scanned: "attachment.office_scanned",
+  empty: "attachment.empty_file",
   timeout: "attachment.office_timeout",
   memory: "attachment.office_memory",
   busy: "attachment.office_busy",

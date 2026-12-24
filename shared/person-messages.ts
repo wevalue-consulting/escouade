@@ -1063,6 +1063,20 @@ const CATALOGUE = {
       `${file} is damaged or malformed and couldn't be read. Open it, save it again, then attach it.`,
     NAME,
   ),
+  "attachment.office_scanned": pdf(
+    (file) =>
+      `${file} ne contient que des images, sans texte à lire. C'est souvent un document scanné. Joignez plutôt la version d'origine : le texte d'une image collée dans un document n'est pas lu.`,
+    (file) =>
+      `${file} contains only images, with no text to read. It is often a scanned document. Attach the original version instead: text in an image pasted into a document isn't read.`,
+    NAME,
+  ),
+  "attachment.empty_file": pdf(
+    (file) =>
+      `${file} est vide : il ne contient rien à lire. Vérifiez le fichier d'origine, puis joignez-le à nouveau.`,
+    (file) =>
+      `${file} is empty: there is nothing to read. Check the original file, then attach it again.`,
+    NAME,
+  ),
   "attachment.office_timeout": pdf<{ name: string; limitSeconds: number }>(
     (file, p) =>
       `${file} : la lecture de ce document a pris trop de temps (plus de ${p.limitSeconds} secondes) et a été arrêtée. Découpez-le en plusieurs fichiers, puis joignez-les.`,
