@@ -223,11 +223,14 @@ function Resultats({
   recherche,
   changerPage,
   region,
+  zone,
   montree,
 }: {
   source: SourceALire;
   recherche: Recherche;
   changerPage: (page: number) => void;
+  /** #2158. Ce qui entoure la région et les passages, et garde sa hauteur d'une lecture à l'autre. */
+  zone: RefObject<HTMLDivElement | null>;
   /** #2158. La dernière recherche dont le premier passage a été amené à l'écran. */
   montree: RefObject<Recherche | undefined>;
   /** #1569. La région polie de la recherche, montée avant ce résultat. */
@@ -284,14 +287,30 @@ function Resultats({
   }, [source, recherche, lire, ouvert]);
 
   /*
+   * #2158. Le retour sur l'onglet relit la pièce, et les passages s'en vont le temps de la lecture. Sans
+   * leur hauteur, le navigateur ramenait la fenêtre à son début : elle est gardée jusqu'au résultat.
+   */
+  useLayoutEffect(
+    () => () => {
+      // Lue au départ : à l'arrivée, l'élément parent n'est pas encore posé.
+      const garde = zone.current;
+      if (garde) garde.style.minHeight = `${garde.offsetHeight}px`;
+    },
+    [zone],
+  );
+  useLayoutEffect(() => {
+    if (lecture && zone.current) zone.current.style.minHeight = "";
+  }, [lecture, zone]);
+
+  /*
    * #2158. Dans une fenêtre basse ou zoomée, les mots du passage trouvé étaient sous le bord. Une fois
-   * par recherche : une relecture au retour sur l'onglet, ou le contexte déplié, ne déplace rien.
+   * par recherche : une relecture, une autre page ou le contexte déplié ne déplacent rien.
    */
   const premier = useRef<HTMLLIElement>(null);
   useLayoutEffect(() => {
     if (!premier.current || montree.current === recherche) return;
     montree.current = recherche;
-    if (recherche.page === 0 && (recherche.citation || recherche.debut))
+    if (recherche.citation || recherche.debut)
       premier.current.scrollIntoView({ block: "nearest" });
   });
 
@@ -512,6 +531,7 @@ export function RechercheTranscription({
   );
   const bouton = useRef<HTMLButtonElement>(null);
   const [region, poserRegion] = useState<HTMLDivElement | null>(null);
+  const zone = useRef<HTMLDivElement>(null);
   const montree = useRef<Recherche | undefined>(undefined);
   const [citation, saisir] = useState(citationInitiale);
   const [debut, placer] = useState(debutInitial);
@@ -521,6 +541,13 @@ export function RechercheTranscription({
     page: 0,
     tape: false,
   });
+  const affichee =
+    recherche.citation === citation.trim() && recherche.debut === debut.trim();
+  // #2158. Une autre recherche, ou un champ modifié, ne garde pas la hauteur des passages partis.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: ce sont eux qui la rendent.
+  useLayoutEffect(() => {
+    if (zone.current) zone.current.style.minHeight = "";
+  }, [recherche, affichee]);
   const [lecture, relancer] = useState(0);
   const [visible, montrer] = useState(() => !document.hidden);
   function actualiser() {
@@ -625,29 +652,33 @@ export function RechercheTranscription({
        * souvent pas lue. Vide, elle ne garde pas l'écart de la colonne (`empty:-mb-4`), sans sortir
        * de l'arbre d'accessibilité comme le ferait `display: none`.
        */}
-      <div
-        ref={poserRegion}
-        aria-atomic="true"
-        aria-live="polite"
-        className="space-y-1 empty:-mb-4"
-        data-slot="resultat-recherche"
-      />
-      {visible &&
-        recherche.citation === citation.trim() &&
-        recherche.debut === debut.trim() && (
+      <div ref={zone} className="flex flex-col gap-4">
+        <div
+          ref={poserRegion}
+          aria-atomic="true"
+          aria-live="polite"
+          className="space-y-1 empty:-mb-4"
+          data-slot="resultat-recherche"
+        />
+        {visible && affichee && (
           <Resultats
             key={`${source.id}:${source.type}:${source.taille}:${lecture}`}
             source={source.type ? source : obtenir}
             recherche={recherche}
             region={region}
+            zone={zone}
             montree={montree}
             changerPage={(page) => {
+              const suite = { ...recherche, page };
+              // #2158. Le focus va à Rechercher : la page atteinte ne le pousse pas hors de l'écran.
+              montree.current = suite;
               bouton.current?.focus();
-              chercher({ ...recherche, page });
+              chercher(suite);
               actualiser();
             }}
           />
         )}
+      </div>
     </>
   );
 }
