@@ -16,8 +16,8 @@ import { testEnvironment } from "./support/environment";
  * contexte de l'instance, comme `NODE_ENV=production` le fait.
  */
 
-const BASE = "http://127.0.0.1:7492";
-const APP = "http://127.0.0.1:7493";
+const BASE = "http://127.0.0.1:7498";
+const APP = "http://127.0.0.1:7499";
 const database = createDatabase(testDatabaseUrl(), TEST_POOL);
 const auth = createAuth(
   loadConfig(testEnvironment({ BETTER_AUTH_URL: BASE, TRUSTED_ORIGINS: APP })),
@@ -29,6 +29,7 @@ afterAll(async () => {
   await database
     .delete(verifications)
     .where(like(verifications.value, `%${APP}%`));
+  await database.$client.end();
 });
 
 let address = "";

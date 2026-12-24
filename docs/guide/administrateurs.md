@@ -1973,10 +1973,11 @@ s'arrêtent pas, la 101e personne est donc refusée, même au bout de plusieurs 
 souvent par une seule adresse, se bloquaient entre eux. Aucun mot de passe ni code à deviner ne passe
 par ces deux chemins ; ceux qui en reçoivent gardent la limite de 3.
 
-Escouade lit l'adresse dans l'en-tête `X-Forwarded-For`, que votre mandataire doit remplir avec
-l'adresse de la personne. Toute l'instance partage les mêmes comptes dans trois cas : l'en-tête est
-absent, il porte plusieurs adresses (deux mandataires qui se suivent), ou votre mandataire y met la
-même adresse pour tout le monde, par exemple celle d'un répartiteur placé devant lui.
+Escouade lit l'adresse dans l'en-tête `X-Forwarded-For` : votre mandataire doit y écrire l'adresse de la
+personne, et elle seule. Toute l'instance partage les mêmes comptes quand l'en-tête est absent, quand il
+porte plusieurs adresses (deux mandataires qui se suivent) ou une adresse suivie d'un port, et quand
+votre mandataire y met la même adresse pour tout le monde, par exemple celle d'un répartiteur placé
+devant lui. En IPv6, un réseau `/64` compte comme une seule adresse.
 
 L'adresse de la page de connexion vient de la configuration (`OPENBOT_APP_URL`, à défaut la première
 adresse de `TRUSTED_ORIGINS`), comme l'adresse de retour de la déconnexion ProConnect : jamais de la
