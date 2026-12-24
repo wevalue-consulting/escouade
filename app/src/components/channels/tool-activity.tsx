@@ -79,6 +79,8 @@ import {
   doneByYou,
   forDisplay,
   isEventTool,
+  lectureEchoueePourPersonne,
+  reponseDeLEtape,
   REFUSAL_MARKER,
   refusalOf,
   toolResultFailed,
@@ -534,7 +536,8 @@ function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
       ...(output ? { output, verbatim: true } : {}),
     };
   }
-  const answer = step.result === undefined ? undefined : asText(step.result);
+  const answer =
+    step.result === undefined ? undefined : reponseDeLEtape(name, step.result);
   // Behind the marker, or a step the person declined on the conversation's card. See `refusalOf`.
   const reason = refusalOf(answer);
   const refused = reason !== undefined;
@@ -550,7 +553,9 @@ function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
   const invalid =
     refused || answer === undefined
       ? undefined
-      : invalidToolCallForPerson(answer, name);
+      : (invalidToolCallForPerson(answer, name) ??
+        // Escouade (#2037) : une lecture qui n'a pas eu lieu, dite de même.
+        lectureEchoueePourPersonne(name, answer));
   const failed =
     !refused &&
     (unoffered || invalid !== undefined || toolResultFailed(step.result));
@@ -590,7 +595,7 @@ function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
       kind: name === LOAD_SKILL ? "skill" : "tool",
       // Beside "Blocked", what was tried: "Save a file", not "Saved a file", which did not happen.
       label:
-        (refused ? ownToolAttempt(name) : null) ??
+        (refused || failed ? ownToolAttempt(name) : null) ??
         readToolName(name, outcome.pending).label,
       ...(folderSubject ? { detail: folderSubject } : {}),
       pages: 0,
@@ -855,20 +860,43 @@ export function summarise(steps: readonly StepDetails[]): string {
    * se lit avant le travail qu'elle guide : « Lu une compétence et utilisé Données ouvertes ». Elle
    * n'entre pas dans « utilisé N outils », qui ne dirait rien à la personne.
    */
-  const skills = of("skill").length;
+  // Escouade (#2037) : une lecture sans succès n'a rien lu. Elle se dit « essayé de lire », à part.
+  const lues = (kind: StepKind) =>
+    of(kind).filter((step) => !step.failed && !step.refused);
+  const nonLues = (kind: StepKind) =>
+    of(kind).filter((step) => step.failed || step.refused);
+  const skills = lues("skill").length;
   if (skills)
     phrases.push(
       skills === 1
         ? t("lu une compétence", "read a skill")
         : t(`lu ${skills} compétences`, `read ${skills} skills`),
     );
+  const skillsNonLues = nonLues("skill").length;
+  if (skillsNonLues)
+    phrases.push(
+      skillsNonLues === 1
+        ? t("essayé de lire une compétence", "tried to read a skill")
+        : t(
+            `essayé de lire ${skillsNonLues} compétences`,
+            `tried to read ${skillsNonLues} skills`,
+          ),
+    );
   // Claude Code's own words for a run of reads and searches.
-  const files = of("file").length;
+  const files = lues("file").length;
   if (files)
     phrases.push(
       t(
         `lu ${counted(files, "fichier", "fichiers", "file", "files")}`,
         `read ${counted(files, "fichier", "fichiers", "file", "files")}`,
+      ),
+    );
+  const filesNonLus = nonLues("file").length;
+  if (filesNonLus)
+    phrases.push(
+      t(
+        `essayé de lire ${counted(filesNonLus, "fichier", "fichiers", "file", "files")}`,
+        `tried to read ${counted(filesNonLus, "fichier", "fichiers", "file", "files")}`,
       ),
     );
   const patterns = of("pattern").length;
@@ -889,12 +917,23 @@ export function summarise(steps: readonly StepDetails[]): string {
     );
   if (of("search").length)
     phrases.push(t("cherché sur le web", "searched the web"));
-  const read = of("fetch").reduce((sum, step) => sum + step.pages, 0);
+  const read = lues("fetch").reduce((sum, step) => sum + step.pages, 0);
   if (read)
     phrases.push(
       t(
         `lu ${counted(read, "page", "pages", "page", "pages")}`,
         `read ${counted(read, "page", "pages", "page", "pages")}`,
+      ),
+    );
+  const pagesNonLues = nonLues("fetch").reduce(
+    (sum, step) => sum + step.pages,
+    0,
+  );
+  if (pagesNonLues)
+    phrases.push(
+      t(
+        `essayé de lire ${counted(pagesNonLues, "page", "pages", "page", "pages")}`,
+        `tried to read ${counted(pagesNonLues, "page", "pages", "page", "pages")}`,
       ),
     );
   const browser = of("browser");

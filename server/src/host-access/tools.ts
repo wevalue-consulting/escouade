@@ -3,6 +3,7 @@ import {
   DECLINED_BY_PERSON,
   SECRET_HIDDEN_ON_CARD,
 } from "@openbot/shared/approval-outcomes";
+import { DOSSIER_NON_ABOUTI } from "@openbot/shared/lecture-echouee";
 import { productName } from "@openbot/shared/product-name";
 import type { GrantedTool } from "@openbot/toolkit/granted-tool";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
@@ -202,7 +203,7 @@ async function answer(
     if (error instanceof HostAccessRefusedError) {
       return `${REFUSAL_MARKER} ${error.message}`;
     }
-    return `That host operation could not be completed: ${reason}`;
+    return `${DOSSIER_NON_ABOUTI} ${reason}`;
   }
 }
 

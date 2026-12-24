@@ -43,6 +43,7 @@
  * contenu) n'est pas `.xlsx` ni `.ods` est refusée sans être lue.
  */
 import { ODS_MIME, XLSX_MIME } from "@openbot/shared/attachments";
+import { CLASSEUR_JOINT_NON_LU } from "@openbot/shared/lecture-echouee";
 import { productName } from "@openbot/shared/product-name";
 import type { GrantedTool } from "@openbot/toolkit/granted-tool";
 import type { AuditInitiator } from "@openbot/toolkit/initiator";
@@ -157,7 +158,7 @@ export async function readAttachedSpreadsheet(input: {
  */
 export function attachedSpreadsheetAnswer(result: McpCallResult): string {
   if (result.isError)
-    return `The attached spreadsheet was not read:\n${markUntrusted(result.text, `${SOURCE} error`)}`;
+    return `${CLASSEUR_JOINT_NON_LU}\n${markUntrusted(result.text, `${SOURCE} error`)}`;
   const answer = markUntrusted(result.text, SOURCE);
   return result.note ? `${answer}\n\n${result.note}` : answer;
 }

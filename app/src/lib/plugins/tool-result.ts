@@ -4,12 +4,17 @@ import {
 } from "@openbot/shared/agenda-event";
 import {
   APPROVED_IN_PROGRESS,
+  refusedByGate,
   declinedByPerson,
   doneByPerson,
   isMaybeRun,
   OUTCOME_UNKNOWN,
   notSentAgain,
 } from "@openbot/shared/approval-outcomes";
+import {
+  DOSSIER_NON_ABOUTI,
+  lectureEchouee,
+} from "@openbot/shared/lecture-echouee";
 import { REPLI_AGENDA } from "@openbot/shared/microsoft-calendar";
 import { t } from "../i18n";
 import { creneauxPourPersonne } from "./agenda-creneaux";
@@ -307,6 +312,52 @@ export function toolResultFailed(result: string | undefined): boolean {
     answer.startsWith("The vendor reported an error:") ||
     answer.startsWith("That tool could not be called")
   );
+}
+
+/**
+ * Escouade (#2037) : la réponse d'une étape, dont celle d'un dossier partagé que la porte des
+ * validations a arrêtée. `host-access/tools.ts` met la même phrase d'échec devant toute erreur, celles
+ * de la porte comprises : une commande autorisée et en cours, peut-être faite, ou faite par la personne
+ * se lirait « sans succès », et la personne la relancerait. Leur réponse est rendue sans cette phrase,
+ * et se lit alors comme celle de toute autre étape. Le reste garde sa phrase, et son échec.
+ */
+export function reponseDeLEtape(name: string, result: string): string {
+  const answer = asText(result);
+  if (!name.startsWith("host_") || !answer.startsWith(DOSSIER_NON_ABOUTI))
+    return answer;
+  const dit = answer.slice(DOSSIER_NON_ABOUTI.length).trim();
+  if (refusedByGate(dit)) return `${REFUSAL_MARKER} ${dit}`;
+  return unfinishedOf(dit) || doneByYou(dit) || refusalOf(dit) !== undefined
+    ? dit
+    : answer;
+}
+
+/**
+ * Escouade (#2037) : une lecture d'un outil propre qui n'a pas eu lieu, que sa réponse ne disait qu'au
+ * collègue IA. Une phrase pour la personne, et le texte exact, écrit pour le modèle, à part pour un
+ * détail replié. Undefined pour toute autre réponse, dont celle d'un outil que le collègue n'a pas
+ * ({@link unofferedTool}). Les outils des applications sont reconnus par {@link toolResultFailed}.
+ */
+export function lectureEchoueePourPersonne(
+  name: string,
+  answer: string,
+): { sentence: string; detail: string } | undefined {
+  const echec = unofferedTool(answer)
+    ? undefined
+    : lectureEchouee(name, answer);
+  if (!echec) return undefined;
+  const sentence = {
+    "piece-jointe": t(
+      "Cette lecture de la pièce jointe n'a rien donné.",
+      "This read of the attachment came back with nothing.",
+    ),
+    introuvable: t(
+      "Ce collègue IA n'a pas trouvé ce qu'il voulait lire.",
+      "This Bot couldn't find what it wanted to read.",
+    ),
+    etape: t("Cette étape n'a pas abouti.", "This step didn't work."),
+  }[echec];
+  return { sentence, detail: withoutUntrustedEnvelope(answer) };
 }
 
 /**

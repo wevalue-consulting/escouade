@@ -935,9 +935,9 @@ const MUTANTS: Mutant[] = [
     group: "classeur joint",
     file: CLASSEUR_JOINT,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "    return `The attached spreadsheet was not read:\\n${markUntrusted(result.text, `${SOURCE} error`)}`;",
+    from: "    return `${CLASSEUR_JOINT_NON_LU}\\n${markUntrusted(result.text, `${SOURCE} error`)}`;",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    to: "    return `The attached spreadsheet was not read:\\n${result.text}`;",
+    to: "    return `${CLASSEUR_JOINT_NON_LU}\\n${result.text}`;",
     suites: [CLASSEUR_JOINT_SUITE],
   },
   {

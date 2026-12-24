@@ -37,6 +37,7 @@ import {
   SRT_MIME,
   VTT_MIME,
 } from "@openbot/shared/attachments";
+import { TEXTE_JOINT_NON_LU } from "@openbot/shared/lecture-echouee";
 import { productName } from "@openbot/shared/product-name";
 import type { GrantedTool } from "@openbot/toolkit/granted-tool";
 import type { AuditInitiator } from "@openbot/toolkit/initiator";
@@ -315,7 +316,7 @@ export async function readAttachedText(input: {
  */
 export function attachedTextAnswer(result: McpCallResult): string {
   if (result.isError)
-    return `The attached file was not read:\n${markUntrusted(result.text, `${SOURCE} error`)}`;
+    return `${TEXTE_JOINT_NON_LU}\n${markUntrusted(result.text, `${SOURCE} error`)}`;
   const answer = markUntrusted(result.text, SOURCE);
   return result.note ? `${answer}\n\n${result.note}` : answer;
 }

@@ -157,10 +157,11 @@ import {
 } from "@/lib/plugins/research-results";
 import {
   agendaForPerson,
-  asText,
   doneByYou,
   forDisplay,
   isEventTool,
+  lectureEchoueePourPersonne,
+  reponseDeLEtape,
   refusalOf,
   toolResultFailed,
   UNOFFERED_TOOL_SENTENCE,
@@ -2639,7 +2640,8 @@ export function ServerToolLine({
    * wording is a policy message an administrator can rewrite and the first rephrasing would break
    * any guess made here. See REFUSAL_MARKER in server/src/plugins/tools.ts.
    */
-  const answer = result === undefined ? undefined : asText(result);
+  const answer =
+    result === undefined ? undefined : reponseDeLEtape(name, result);
   // Behind the marker, or a step the person declined on the conversation's card. See `refusalOf`.
   const reason = refusalOf(answer);
   const refused = reason !== undefined;
@@ -2653,7 +2655,9 @@ export function ServerToolLine({
   const invalid =
     refused || answer === undefined
       ? undefined
-      : invalidToolCallForPerson(answer, name);
+      : (invalidToolCallForPerson(answer, name) ??
+        // Escouade (#2037) : une lecture qui n'a pas eu lieu, dite de même.
+        lectureEchoueePourPersonne(name, answer));
   const failed =
     !refused &&
     (unoffered || invalid !== undefined || toolResultFailed(result));
@@ -2816,7 +2820,8 @@ export function ServerToolLine({
         : {})}
       // A blocked step did not happen: "Blocked: Save a file", never "Blocked: Saved a file".
       {...(refused ? { attempted: ownToolAttempt(name) ?? undefined } : {})}
-      label={label}
+      // Escouade (#2037) : de même une étape sans succès, « Lire un fichier joint, sans succès ».
+      label={failed ? (ownToolAttempt(name) ?? label) : label}
       refused={refused}
       failed={failed}
       {...(unfinished ? { unfinished } : {})}

@@ -1,3 +1,4 @@
+import { COLLEGUE_INCONNU } from "@openbot/shared/lecture-echouee";
 import type { QueryClient } from "@tanstack/react-query";
 import { pluginsPageQueryOptions } from "@/lib/plugins/queries";
 import { describeBot, describeBots, describeGrantableSkills } from "./proposal";
@@ -36,7 +37,7 @@ export async function answerReadBot(
     (candidate) => candidate.name.toLowerCase() === wanted,
   );
   if (!agent) {
-    return `There is no coworker called ${name} that this person can see. Call list_bots for the ones there are.`;
+    return `${COLLEGUE_INCONNU}${name} that this person can see. Call list_bots for the ones there are.`;
   }
   return describeBot(agent);
 }

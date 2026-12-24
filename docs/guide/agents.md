@@ -4807,6 +4807,12 @@ celui que le serveur fait tourner lui-même (#322), ou externe, et que le tour p
 conversation ou d'une tâche programmée (#344). Seule exception : un déploiement qui ouvre
 l'interface générative (`OPENBOT_GENERATIVE_UI=true`) peut encore perdre ce dernier morceau.
 
+Quand une lecture échoue, l'étape le dit : « Lire un fichier joint, sans succès », et non « A lu un
+fichier joint ». Elle s'ouvre sur une phrase, par exemple « Cette lecture de la pièce jointe n'a rien donné. », avec
+le texte exact replié sous **Détail technique**. C'est vrai d'un classeur joint, d'une compétence, d'un
+dossier partagé et des listes qu'il consulte. Dans la ligne repliée, ces lectures se comptent à part :
+« Lu 1 page et essayé de lire 2 pages » (#2037).
+
 Quand le collègue IA appelle un outil avec des arguments mal formés, par exemple une option placée
 au mauvais niveau, l'appel est refusé avant toute exécution : rien n'est fait. L'étape se lit « …,
 sans succès », et s'ouvre sur « L'appel à l'outil était mal formé ; le collègue IA corrige et
