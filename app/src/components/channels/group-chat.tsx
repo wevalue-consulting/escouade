@@ -38,9 +38,11 @@ import {
   groupTookMessage,
   type ReturnedWords,
   returnToGroup,
+  useHasReturnedWords,
 } from "@/lib/channels/returned-to-group";
 import {
   answerGroupQuestionMutationOptions,
+  type GroupConversation,
   type GroupMessage,
   groupKeys,
   groupQueryOptions,
@@ -104,7 +106,7 @@ function asWritten(text: string): ReturnedWords["segments"] {
  *
  * Escouade (#779) : ÉCHOUÉ APRÈS LE DÉPART DE LA PERSONNE, un message ou une réponse le dit où
  * qu'elle soit, et ses mots lui reviennent (`lib/channels/returned-to-group.tsx`). Tant que cette vue
- * est ouverte, elle dit l'erreur elle-même et la zone de saisie rend les mots.
+ * est ouverte et montre le groupe, elle dit l'erreur elle-même et la zone de saisie rend les mots.
  */
 export function GroupChat({
   channelId,
@@ -159,6 +161,7 @@ export function GroupChat({
   );
   // Escouade (#779) : la promesse d'un envoi survit à la vue qui l'a lancé, même en pause hors ligne.
   // Fermée depuis, cette vue ne peut plus ni dire l'échec ni rendre les mots.
+  const returned = useHasReturnedWords(channelId);
   const [session] = useState(outboxSession);
   const viewOpen = useRef(true);
   useLayoutEffect(() => {
@@ -167,8 +170,28 @@ export function GroupChat({
       viewOpen.current = false;
     };
   }, []);
+  /*
+   * Ouverte, elle ne montre plus ni l'erreur ni la zone de saisie si le groupe n'est plus lisible, par
+   * exemple parce que la personne vient d'en être retirée. Lu dans le cache : le groupe est relu avant
+   * que l'échec n'arrive ici (`onSettled`), et ce rendu-ci date de l'envoi. En lecture seule, seule une
+   * zone de saisie qui a des mots reste à l'écran.
+   */
+  const saysFailure = (fromComposer: boolean) => {
+    if (!viewOpen.current) return false;
+    const read = queryClient.getQueryState<GroupConversation | null>(
+      groupKeys.detail(channelId),
+    );
+    return (
+      read?.status === "success" &&
+      !!read.data &&
+      (fromComposer || !read.data.readOnly) &&
+      queryClient.getQueryState(channelKeys.detail(channelId))?.status !==
+        "error"
+    );
+  };
   const orReturn = async (
     words: ReturnedWords,
+    fromComposer: boolean,
     run: () => Promise<unknown>,
   ) => {
     // Lu au départ de l'envoi : après une longue coupure, le canal n'est plus en cache.
@@ -179,8 +202,16 @@ export function GroupChat({
       await run();
       groupTookMessage(channelId);
     } catch (error) {
-      if (!viewOpen.current)
-        returnToGroup({ channelId, groupName, words, error, from: session });
+      if (!saysFailure(fromComposer))
+        returnToGroup({
+          channelId,
+          groupName,
+          words,
+          error,
+          from: session,
+          // Même masquée, la zone de saisie de cette vue a déjà repris les siens.
+          held: !(viewOpen.current && fromComposer),
+        });
       throw error;
     }
   };
@@ -189,10 +220,13 @@ export function GroupChat({
   const answerTo = (
     response: string,
     asked: WaitingQuestion,
-    segments = asWritten(response),
+    /** Absents d'une réponse donnée dans la carte : la zone de saisie ne la reprend pas. */
+    segments?: ReturnedWords["segments"],
   ) =>
-    orReturn({ segments, questionId: asked.id }, () =>
-      answer.mutateAsync({ id: asked.id, response }),
+    orReturn(
+      { segments: segments ?? asWritten(response), questionId: asked.id },
+      segments !== undefined,
+      () => answer.mutateAsync({ id: asked.id, response }),
     );
   /*
    * The inbox is read every 10 s, and a Bot that asks ends its turn on the question. Read again the
@@ -434,6 +468,7 @@ export function GroupChat({
           <Composer
             groupId={channelId}
             questionId={question?.id}
+            returned={returned}
             agents={toAgentOptions(bots)}
             className="relative mt-auto w-full"
             commands={[]}
@@ -453,12 +488,12 @@ export function GroupChat({
             autoFocus
             onSubmit={async (draft) => {
               if (!draft.text) return;
+              const segments = draft.segments ?? asWritten(draft.text);
               if (question && (!draft.agentId || draft.agentId === askerId)) {
-                await answerTo(draft.text, question, draft.segments);
+                await answerTo(draft.text, question, segments);
                 return;
               }
-              const segments = draft.segments ?? asWritten(draft.text);
-              await orReturn({ segments, questionId: question?.id }, () =>
+              await orReturn({ segments, questionId: question?.id }, true, () =>
                 send.mutateAsync({
                   id: newId(),
                   text: draft.text,

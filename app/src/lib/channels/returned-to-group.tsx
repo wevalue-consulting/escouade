@@ -13,7 +13,8 @@ import { t } from "@/lib/i18n";
 import { newId } from "@/lib/new-id";
 
 /**
- * Escouade (#779) : ce qu'une personne a envoyé à un groupe, et qui a échoué après son départ.
+ * Escouade (#779) : ce qu'une personne a envoyé à un groupe, et qui a échoué après son départ, ou
+ * alors que le groupe ne lui est plus ouvert.
  *
  * L'envoi part de TanStack Query, même si l'écran du groupe s'est fermé (`lib/groups.ts`). S'il
  * échoue alors, la zone de saisie qui rendrait les mots n'existe plus, et l'erreur n'a plus d'écran.
@@ -78,22 +79,28 @@ async function copy(id: string, text: string) {
     });
 }
 
-/** L'envoi d'une vue fermée depuis a échoué. `from` est la session de cette vue. */
+/**
+ * L'envoi d'une vue fermée depuis, ou qui ne montre plus le groupe, a échoué. `from` est la session de
+ * cette vue. `held` : personne n'a repris les mots, et la prochaine zone de saisie les attend.
+ */
 export function returnToGroup({
   channelId,
   groupName,
   words,
   error,
   from,
+  held,
 }: {
   channelId: string;
   groupName: string | undefined;
   words: ReturnedWords;
   error: unknown;
   from: number;
+  held: boolean;
 }): void {
   if (from !== outboxSession()) return;
-  waiting.set(channelId, [...(waiting.get(channelId) ?? NONE), words]);
+  if (held)
+    waiting.set(channelId, [...(waiting.get(channelId) ?? NONE), words]);
   const id = `returned-to-group:${newId()}`;
   const { text } = toDraft(words.segments);
   notices.set(id, channelId);

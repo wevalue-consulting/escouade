@@ -43,10 +43,7 @@ import {
   transcriptMimeType,
 } from "@/lib/channels/attachments";
 import { followUpFor, forgetFollowUp } from "@/lib/channels/follow-up";
-import {
-  takeReturnedWords,
-  useHasReturnedWords,
-} from "@/lib/channels/returned-to-group";
+import { takeReturnedWords } from "@/lib/channels/returned-to-group";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { t } from "@/lib/i18n";
 import { newId } from "@/lib/new-id";
@@ -291,6 +288,11 @@ export type ComposerProps = {
   /** Pour la suite du premier message, sans activer les pièces jointes dans un groupe. */
   groupId?: string;
   /**
+   * Escouade (#779) : des mots attendent cette zone (`useHasReturnedWords`). Lu par le groupe, qui se
+   * redessine alors entier : `disabled` dit l'accès du moment, et non celui d'avant l'échec.
+   */
+  returned?: boolean;
+  /**
    * There is a run on the wire for Stop to reach.
    *
    * Not the same question as `pending`, and telling them apart is the whole reason this exists. A
@@ -469,6 +471,7 @@ export function Composer({
   channelId,
   questionId,
   groupId,
+  returned = false,
   firstFile,
   stoppable,
   initialValue,
@@ -504,7 +507,6 @@ export function Composer({
    * seule ou devenu inaccessible) : ils y seraient pris sans être vus. `takeReturnedWords` ne les rend
    * qu'une fois.
    */
-  const returned = useHasReturnedWords(groupId);
   useLayoutEffect(() => {
     if (!returned || disabled || groupId === undefined) return;
     for (const words of [...takeReturnedWords(groupId)].reverse())

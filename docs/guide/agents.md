@@ -639,13 +639,17 @@ page avant le retour du réseau le perd.
 Si l'envoi au groupe échoue au retour du réseau, il n'est pas retenté tout seul :
 
 - **Vous êtes dans le groupe** : l'erreur s'affiche au-dessus de la zone de saisie et vos mots y
-  reviennent.
-- **Vous avez quitté le groupe** : un avis vous le dit sur l'écran où vous êtes, avec la raison et vos
-  mots, message ou réponse à une question (#779). Il reste jusqu'à ce que vous le fermiez, ou qu'un
-  nouvel envoi à ce groupe aboutisse. **Copier** reprend vos mots, même si le groupe ne vous est plus
-  ouvert. Quand vous rouvrez le groupe et pouvez y écrire, vos mots sont de nouveau dans la zone de
-  saisie. Si un collègue IA y a posé une question depuis, votre message est mis de côté au-dessus, et
-  ne devient pas la réponse.
+  reviennent. L'erreur d'une réponse donnée dans la carte de la question s'affiche dans la carte.
+- **Vous avez quitté le groupe, ou il ne s'affiche plus**, par exemple parce que vous venez d'en être
+  retiré : un avis vous le dit sur l'écran où vous êtes, avec la raison et vos mots, message ou réponse
+  à une question (#779). Il reste jusqu'à ce que vous le fermiez, ou qu'un nouvel envoi à ce groupe
+  aboutisse. **Copier** reprend vos mots, même si le groupe ne vous est plus ouvert.
+
+Si vous aviez quitté le groupe, vos mots sont de nouveau dans la zone de saisie quand vous le rouvrez et
+pouvez y écrire. Si un collègue IA y a posé une question depuis, votre message est mis de côté
+au-dessus, et ne devient pas la réponse. Si vous étiez resté sur l'écran d'un groupe qui ne s'affiche
+plus, la zone de saisie garde vos mots tant que vous ne quittez pas cet écran. Ensuite, seul l'avis les
+garde.
 
 L'avis et les mots rendus sont perdus si vous fermez ou rechargez la page. Vous déconnecter les
 efface : la personne suivante sur ce poste ne les voit pas.
