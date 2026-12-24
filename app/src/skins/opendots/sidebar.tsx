@@ -319,6 +319,8 @@ function ThreadRow({
             </span>
             {channel.pinned ? (
               <IconPin
+                aria-hidden={undefined}
+                role="img"
                 aria-label="Pinned"
                 className="size-3! text-(--opendots-faint)"
               />

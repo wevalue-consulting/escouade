@@ -27,6 +27,8 @@ export function VoiceChatCard({ call }: { call: VoiceChatEntry }) {
           </span>
           {saving && (
             <IconLoader2
+              aria-hidden={undefined}
+              role="img"
               aria-label={t(
                 "Enregistrement de la conversation vocale",
                 "Saving voice chat",

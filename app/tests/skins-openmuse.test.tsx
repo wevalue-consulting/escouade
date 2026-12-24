@@ -741,8 +741,10 @@ describe("the frame wears the deployment's brand, not OpenMuse's", () => {
     serve();
     renderAt("/connections");
     const centre = await page().findByRole("button", { name: /Switch Bot$/ });
-    // AbstractAvatar names the drawing after the Bot, as on its OpenBot page.
-    expect(within(centre).getByRole("img", { name: "Muse" })).toBeTruthy();
+    // Escouade (#2128) : la tête est cachée au repos, le nom est écrit à côté.
+    expect(within(centre).queryByRole("img")).toBeNull();
+    expect(centre.querySelector(".colleague-face")).not.toBeNull();
+    expect(centre.textContent).toContain("Muse");
     expect(capybaras()).toEqual([]);
   });
 
