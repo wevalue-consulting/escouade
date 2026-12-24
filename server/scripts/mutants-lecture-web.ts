@@ -513,10 +513,12 @@ const MUTANTS: Mutant[] = [
     to: "const IDNA_IGNORED = /[\\p{Cf}\\p{Mn}\\u1806]/gu;",
   },
   {
+    // Escouade (#542) : la carte de la catégorie se rend ici. Plus bas, `closed` ne vaut que « laisser
+    // la main », que `naming` rend tel quel : le même mutant y serait équivalent.
     name: "une catégorie fermée en « demander » ne nomme pas les sites que l'autorisation ouvre",
     file: POLICY,
-    from: "    if (closed) return naming(closed);",
-    to: "    if (closed) return closed;",
+    from: "      return naming(alwaysAsks(candidate) ?? closed);",
+    to: "      return alwaysAsks(candidate) ?? closed;",
   },
   {
     name: "une carte « toujours » ne nomme pas les sites que l'autorisation ouvre",

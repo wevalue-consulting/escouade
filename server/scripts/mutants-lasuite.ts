@@ -31,7 +31,7 @@ import {
   jugerLeLancement,
   lancerSuite,
   ligneDuJugement,
-  numerosDemandes,
+  mutantsDemandes,
   verifierLesTextes,
 } from "./support/mutants";
 
@@ -719,12 +719,8 @@ verifierLesTextes(
   })),
 );
 
-// Escouade (#517) : les numéros donnés en arguments, tous sinon, comme dans le banc commun.
-const demandes = numerosDemandes(process.argv.slice(2));
-const choisis = MUTANTS.map((mutant, index) => ({
-  ...mutant,
-  n: index + 1,
-})).filter((mutant) => demandes.length === 0 || demandes.includes(mutant.n));
+// Escouade (#517, #542) : les numéros donnés en arguments, tous sinon, comme dans le banc commun.
+const choisis = mutantsDemandes(MUTANTS);
 const database = Boolean(process.env.TEST_DATABASE_URL?.trim());
 const measured = choisis.filter(
   (mutant) =>

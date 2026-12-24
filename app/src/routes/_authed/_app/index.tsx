@@ -389,6 +389,9 @@ function Home({
           ) : null}
           <Composer
             agents={options}
+            // The box reads its words once, when it mounts; a start that fails while this page is
+            // open is a new box with them in it.
+            key={restores}
             commands={skillCommands}
             className="w-full max-w-2xl"
             onDraftChange={setHasDraft}
@@ -425,9 +428,6 @@ function Home({
                   },
                 }
               : {})}
-            // The box reads its words once, when it mounts; a start that fails while this page is
-            // open is a new box with them in it.
-            key={restores}
             {...(restored
               ? { initialValue: restored.text }
               : asked

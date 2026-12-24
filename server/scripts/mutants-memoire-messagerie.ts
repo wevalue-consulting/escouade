@@ -28,7 +28,7 @@ import {
   jugerLeLancement,
   lancerSuite,
   ligneDuJugement,
-  numerosDemandes,
+  mutantsDemandes,
   verifierLesTextes,
 } from "./support/mutants";
 
@@ -179,11 +179,11 @@ async function runSuite(): Promise<Jugement> {
   return jugerLeLancement(run);
 }
 
-const only = numerosDemandes(process.argv.slice(2));
-const chosen = MUTANTS.map((mutant, index) => ({
+// Escouade (#542) : les numéros donnés en arguments, tous sinon, comme dans le banc commun.
+const chosen = mutantsDemandes(MUTANTS).map((mutant) => ({
   ...mutant,
-  name: `${index + 1}. ${mutant.name}`,
-})).filter((_, index) => only.length === 0 || only.includes(index + 1));
+  name: `${mutant.n}. ${mutant.name}`,
+}));
 
 // Chaque texte de chaque mutant choisi, avant la première suite (#354).
 verifierLesTextes(

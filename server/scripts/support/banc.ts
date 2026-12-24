@@ -67,6 +67,10 @@ const transpileurs = new Map<string, Bun.Transpiler>();
  * donc compilé à son tour (`SourceTextModule` de `node:vm`) : JavaScriptCore l'analyse sans le lier ni
  * l'exécuter. Aucune ligne du fichier ne tourne, aucun import n'est suivi, pas même celui d'une
  * macro : une erreur d'import ne se voit qu'au chargement ({@link erreursDeChargement}).
+ *
+ * Escouade (#542) : ce qui est compilé l'est comme un module ES, donc en mode strict. Un fichier
+ * CommonJS (`.cjs`, ou un `.js` sans `import` ni `export`) que seul le mode relâché accepte serait dit
+ * illisible à tort. Aucun banc n'en mute aujourd'hui ; le premier qui le fera devra le traiter ici.
  */
 export function erreurDAnalyse(
   chemin: string,

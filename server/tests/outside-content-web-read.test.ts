@@ -1520,6 +1520,27 @@ describe("une action qui n'est pas une lecture", () => {
     expect(outcome.reason).not.toContain("lire");
   });
 
+  // Fermée par défaut (le cas d'avant), la catégorie rend sa propre carte ; ouverte par
+  // l'administrateur, c'est la règle du contenu tiers qui demande, et elle garde la catégorie (#542).
+  test("une catégorie ouverte par l'administrateur : la carte est celle du contenu tiers, et garde la catégorie", async () => {
+    const outcome = await decide(
+      mcpRead(
+        "gmail",
+        "send_email",
+        {
+          to: "collegue@exemple.fr",
+          body: "Voir https://outil.exemple.net/page",
+        },
+        "write",
+      ),
+      sortingMail(),
+      { actionKinds: { sending: "open" } },
+    );
+    expectAsked(outcome, /^Ce collègue IA a lu un contenu tiers/);
+    expect(outcome.reasonId).toBeUndefined();
+    expect(outcome.kind).toBe("sending");
+  });
+
   test("une carte qui passe avant la règle (invitation, catégorie fermée) nomme aussi le site", async () => {
     const invitation = await decide(
       mcpRead(

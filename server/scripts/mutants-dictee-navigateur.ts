@@ -22,6 +22,7 @@ import {
   jugerLeLancement,
   lancerSuite,
   ligneDuJugement,
+  mutantsDemandes,
   verifierLesTextes,
 } from "./support/mutants";
 
@@ -274,8 +275,11 @@ verifierLesTextes(
   })),
 );
 
+// Escouade (#542) : les seuls numéros donnés en arguments, tous sinon.
+const CHOISIS = mutantsDemandes(MUTANTS);
+
 const runs = new Map<string, Mutant>();
-for (const mutant of MUTANTS)
+for (const mutant of CHOISIS)
   runs.set(`${mutant.where ?? "server"} ${mutant.suite}`, mutant);
 for (const [run, { suite, where }] of runs) {
   if ((await runSuite(suite, where ?? "server")).verdict !== "survit") {
@@ -285,7 +289,7 @@ for (const [run, { suite, where }] of runs) {
 }
 
 const results: { name: string; jugement: Jugement }[] = [];
-for (const mutant of MUTANTS) {
+for (const mutant of CHOISIS) {
   const path = join(ROOT, mutant.file);
   const original = readFileSync(path, "utf8");
   let mutated = original;
@@ -302,7 +306,7 @@ for (const mutant of MUTANTS) {
   const jugement = await avecLeFichierMute(path, original, mutated, () =>
     runSuite(mutant.suite, mutant.where ?? "server"),
   );
-  results.push({ name: mutant.name, jugement });
+  results.push({ name: `${mutant.n}. ${mutant.name}`, jugement });
 }
 
 for (const { name, jugement } of results) {

@@ -327,6 +327,54 @@ export function jugerLeLancement(run: Lancement): Jugement {
   return { verdict: run.ok ? "survit" : "tué" };
 }
 
+/**
+ * Escouade (#542) : plusieurs suites pour un même mutant, lancées dans l'ordre, et leur verdict commun.
+ *
+ * - **invalide** dès qu'une suite le dit, et les suivantes ne sont pas lancées : un fichier qui ne se
+ *   charge plus ne dit rien des tests, même si une suite d'avant a échoué ;
+ * - **tué** si une suite au moins l'a tué et qu'aucune ne le dit invalide. Les suites d'après tournent
+ *   donc encore : s'arrêter au premier échec cachait un fichier qui ne se charge plus dans la suivante ;
+ * - **survit** sinon.
+ */
+export async function jugerLesSuites(
+  suites: readonly (() => Promise<Jugement>)[],
+): Promise<Jugement> {
+  let retenu: Jugement = { verdict: "survit" };
+  for (const juger of suites) {
+    const lu = await juger();
+    if (lu.verdict === "invalide") return lu;
+    if (lu.verdict === "tué") retenu = lu;
+  }
+  return retenu;
+}
+
+/**
+ * Escouade (#542) : les mutants que le passage doit jouer, chacun avec son numéro (sa place dans le
+ * banc, à partir de 1) : ceux dont les numéros sont donnés en arguments, tous sinon.
+ *
+ * Un argument qui n'est pas le numéro d'un mutant arrête le banc avant toute suite. Ignoré, il lançait
+ * tous les mutants à la place du seul demandé ; et un numéro trop grand n'en jouait aucun, et passait.
+ */
+export function mutantsDemandes<M extends object>(
+  mutants: readonly M[],
+  argumentsDuBanc: readonly string[] = process.argv.slice(2),
+): (M & { n: number })[] {
+  const inconnus = argumentsDuBanc.filter((argument) => {
+    const [numero] = numerosDemandes([argument]);
+    return numero === undefined || numero > mutants.length;
+  });
+  if (inconnus.length > 0) {
+    console.error(
+      `${inconnus.join(", ")} : pas un numéro de mutant de ce banc (de 1 à ${mutants.length}). Rien n'est lancé.`,
+    );
+    process.exit(1);
+  }
+  const demandes = numerosDemandes(argumentsDuBanc);
+  return mutants
+    .map((mutant, index) => ({ ...mutant, n: index + 1 }))
+    .filter(({ n }) => demandes.length === 0 || demandes.includes(n));
+}
+
 /** Escouade (#517) : la ligne d'un mutant, avec l'erreur de chargement d'un mutant invalide. */
 export function ligneDuJugement(jugement: Jugement, nom: string): string {
   return `${AFFICHE[jugement.verdict]} ${nom}${jugement.chargement ? ` (${jugement.chargement})` : ""}`;
@@ -335,6 +383,7 @@ export function ligneDuJugement(jugement: Jugement, nom: string): string {
 /**
  * Escouade (#517) : le compte final d'un passage, et son code de sortie. Un mutant invalide n'est
  * compté ni tué ni survivant (#495) ; sans invalide, la ligne est celle d'avant, octet pour octet.
+ * Escouade (#542) : un passage qui n'a joué ni annoncé aucun mutant sort en erreur : il ne prouve rien.
  */
 export function bilanDesMutants(
   verdicts: readonly Verdict[],
@@ -352,6 +401,10 @@ export function bilanDesMutants(
     console.error(
       "Un mutant INVALIDE rend un fichier illisible : il ne dit rien des tests, il est à réécrire.",
     );
+  if (verdicts.length === 0 && nonMesures === 0) {
+    console.error("Aucun mutant joué : ce passage ne prouve rien.");
+    return 1;
+  }
   return survivants === 0 && invalides === 0 && nonMesures === 0 ? 0 : 1;
 }
 
@@ -364,10 +417,7 @@ export async function jouerLesMutants(
   { needsDatabase }: { needsDatabase: Set<string> },
 ): Promise<never> {
   const database = Boolean(process.env.TEST_DATABASE_URL?.trim());
-  const only = numerosDemandes(process.argv.slice(2));
-  const chosen = mutants
-    .map((mutant, index) => ({ ...mutant, n: index + 1 }))
-    .filter((mutant) => only.length === 0 || only.includes(mutant.n));
+  const chosen = mutantsDemandes(mutants);
   /*
    * Sans base, un mutant se mesure sur ses suites sans base, s'il en a ; ceux qui n'ont qu'une suite
    * d'intégration sont annoncés non mesurés.

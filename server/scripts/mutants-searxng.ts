@@ -33,6 +33,7 @@ import {
   jugerLeLancement,
   lancerSuite,
   ligneDuJugement,
+  mutantsDemandes,
   verifierLesTextes,
 } from "./support/mutants";
 
@@ -555,8 +556,11 @@ verifierLesTextes(
   })),
 );
 
+// Escouade (#542) : les seuls numéros donnés en arguments, tous sinon.
+const CHOISIS = mutantsDemandes(MUTANTS);
+
 const database = Boolean(process.env.TEST_DATABASE_URL?.trim());
-const measured = MUTANTS.filter(
+const measured = CHOISIS.filter(
   (mutant) => database || !INTEGRATION_SUITES.has(mutant.suite),
 );
 const runs = new Map<string, Mutant>();
@@ -590,15 +594,17 @@ for (const mutant of measured) {
   const jugement = await avecLeFichierMute(path, original, mutated, () =>
     runSuite(mutant.suite, mutant.where ?? "server", mutant.only),
   );
-  results.push({ name: mutant.name, jugement });
+  results.push({ name: `${mutant.n}. ${mutant.name}`, jugement });
 }
 
 for (const { name, jugement } of results) {
   console.log(ligneDuJugement(jugement, name));
 }
-const unmeasured = MUTANTS.filter((mutant) => !measured.includes(mutant));
+const unmeasured = CHOISIS.filter((mutant) => !measured.includes(mutant));
 for (const mutant of unmeasured) {
-  console.log(`NON MESURÉ ${mutant.name} (TEST_DATABASE_URL absent)`);
+  console.log(
+    `NON MESURÉ ${mutant.n}. ${mutant.name} (TEST_DATABASE_URL absent)`,
+  );
 }
 process.exit(
   bilanDesMutants(

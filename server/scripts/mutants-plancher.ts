@@ -29,6 +29,7 @@ import {
   jugerLeLancement,
   lancerSuite,
   ligneDuJugement,
+  mutantsDemandes,
   verifierLesTextes,
 } from "./support/mutants";
 
@@ -270,13 +271,16 @@ verifierLesTextes(
   })),
 );
 
+// Escouade (#542) : les seuls numéros donnés en arguments, tous sinon.
+const CHOISIS = mutantsDemandes(MUTANTS);
+
 if ((await runSuite()).verdict !== "survit") {
   console.error(`${SUITE} échoue sans mutant : rien à mesurer.`);
   process.exit(1);
 }
 
 const results: { name: string; jugement: Jugement }[] = [];
-for (const mutant of MUTANTS) {
+for (const mutant of CHOISIS) {
   const path = join(ROOT, mutant.file);
   const original = readFileSync(path, "utf8");
   let mutated = original;
@@ -295,7 +299,7 @@ for (const mutant of MUTANTS) {
     process.exit(1);
   }
   const jugement = await avecLeFichierMute(path, original, mutated, runSuite);
-  results.push({ name: mutant.name, jugement });
+  results.push({ name: `${mutant.n}. ${mutant.name}`, jugement });
 }
 
 for (const { name, jugement } of results) {

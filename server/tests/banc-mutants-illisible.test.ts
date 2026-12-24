@@ -388,6 +388,51 @@ describe("un banc qui juge lui-même passe par le juge commun (#517)", () => {
     expect(readFileSync(cible, "utf8")).toBe(CIBLE);
   }, 60_000);
 
+  test("plusieurs suites : un INVALIDE l'emporte sur un échec d'une autre, quel que soit l'ordre (#542)", async () => {
+    const juger = async (...verdicts: string[]) => {
+      const run = Bun.spawnSync([
+        process.execPath,
+        join(
+          import.meta.dir,
+          "fixtures",
+          "banc-mutants",
+          "ordre-des-suites.ts",
+        ),
+        ...verdicts,
+      ]);
+      return JSON.parse(run.stdout.toString());
+    };
+    expect(await juger("tué", "invalide")).toEqual({
+      lues: ["tué", "invalide"],
+      verdict: "invalide",
+    });
+    expect(await juger("invalide", "tué")).toEqual({
+      lues: ["invalide"],
+      verdict: "invalide",
+    });
+    expect(await juger("survit", "tué", "survit")).toEqual({
+      lues: ["survit", "tué", "survit"],
+      verdict: "tué",
+    });
+    expect(await juger("survit", "survit")).toEqual({
+      lues: ["survit", "survit"],
+      verdict: "survit",
+    });
+  });
+
+  test("tout le code de l'app s'analyse : un mutant illisible y serait vu (#542)", () => {
+    // Un fichier d'origine que l'analyseur refuse cache l'erreur de son mutant (`erreurDAnalyse`).
+    const app = join(import.meta.dir, "..", "..", "app", "src");
+    const lus = [...new Bun.Glob("**/*.{ts,tsx}").scanSync(app)];
+    expect(lus.length).toBeGreaterThan(100);
+    const illisibles = lus.flatMap((nom) => {
+      const chemin = join(app, nom);
+      const erreur = erreurDAnalyse(chemin, readFileSync(chemin, "utf8"));
+      return erreur === undefined ? [] : [`${nom} : ${erreur}`];
+    });
+    expect(illisibles).toEqual([]);
+  }, 30_000);
+
   test("les numéros demandés : les entiers strictement positifs, dans leur ordre", () => {
     expect(numerosDemandes([])).toEqual([]);
     expect(numerosDemandes(["3", "7"])).toEqual([3, 7]);
