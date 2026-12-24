@@ -326,10 +326,14 @@ export const MAIL_WRITES_FR: ReadonlyMap<string, string> = new Map([
 
 export const MAIL_FIELDS_FR: ReadonlyMap<string, string> = new Map([
   ["replyToMessageId", "Identifiant du message d'origine"],
+  // #2169 : écrit par le serveur d'après la boîte de la personne.
+  ["replyToMessage", "En réponse à"],
   ["to", "Destinataires"],
   ["cc", "En copie"],
   ["subject", "Objet"],
   ["body", "Message"],
+  ["replyToFolder", "Dossier du courriel d'origine"],
+  ["replyToUid", "Numéro du courriel d'origine"],
 ]);
 
 /** La commande createReply ne transmet que le commentaire sur le message d'origine. */

@@ -865,7 +865,17 @@ function texteAComparer(action: ApprovalRequest["action"]) {
       typeof body !== "string" ||
       !body.trim() ||
       [...champs.keys()].some(
-        (k) => !["to", "cc", "subject", "body"].includes(k),
+        (k) =>
+          ![
+            "to",
+            "cc",
+            "subject",
+            "body",
+            // #2169 : une réponse, dont le serveur a nommé le courriel d'origine.
+            "replyToMessage",
+            "replyToFolder",
+            "replyToUid",
+          ].includes(k),
       ))
   )
     return null;

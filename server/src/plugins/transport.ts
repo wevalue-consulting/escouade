@@ -325,7 +325,11 @@ const TRANSPORTS: Record<TransportKind, VendorTransport> = {
   composio,
   arcade,
   searxng,
-  messagerie,
+  // #2169 : une réponse nomme sur la carte le courriel d'origine, lu dans la boîte.
+  messagerie: {
+    ...messagerie,
+    readBeforeApproval: messagerie.lireAvantLaCarte,
+  },
   "albert-collections": albertCollections,
   caldav,
   "donnees-ouvertes": donneesOuvertes,
