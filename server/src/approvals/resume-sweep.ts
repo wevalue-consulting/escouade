@@ -713,7 +713,7 @@ export function createApprovalResumeTick(deps: {
       const autreCarte = tour?.suite === "attend";
       /*
        * Celle-ci n'a rien pu faire, mais une autre carte du même message a agi, et sa réponse
-       * attendait ce tour : « rien n'a été fait » la tairait. La personne lit la phrase de la coupure.
+       * attendait ce tour : « nothing was done » la tairait. La personne lit la phrase de la coupure.
        */
       const dits =
         tour?.suite === "reprend" && tour.voisines.some(aPuAgir)
@@ -767,7 +767,7 @@ export function createApprovalResumeTick(deps: {
       }
       /*
        * Escouade (#512) : dans un groupe, tous les membres lisent la ligne, et l'aperçu de la
-       * conversation : la phrase sans « votre décision ». Seul l'envoi hors de l'écran (`notify`), qui ne
+       * conversation : la phrase sans « your ». Seul l'envoi hors de l'écran (`notify`), qui ne
        * va qu'à la personne qui a décidé, lui parle de sa décision.
        */
       const enGroupe = await groupConversations.closeWaiting(
@@ -793,7 +793,7 @@ export function createApprovalResumeTick(deps: {
         await actorFor(ownerUserId),
         source.channelId,
         {
-          // Escouade (#1845) : sans « votre décision » aussi quand une autre carte attend, groupe ou non.
+          // Escouade (#1845) : sans « your » aussi quand une autre carte attend, groupe ou non.
           text: enGroupe || autreCarte ? dits.groupLine : line.text,
           agentId: request.action.botId,
           at: new Date(),
