@@ -717,3 +717,86 @@ test("en français, un agent externe connecté sans consignes a pour description
     setLocale("en");
   }
 });
+
+/*
+ * Escouade (#2106) : `maxLength` coupait un collage sans le dire, et la dernière consigne se perdait.
+ */
+/**
+ * Un collage qui remplace le champ. Ici React est chargé avant le DOM, et ne lit la valeur d'un champ
+ * qu'au relâchement d'une touche : `user.paste` seul ne lui dirait rien.
+ */
+function coller(field: HTMLElement, value: string) {
+  fireEvent.focusIn(field);
+  fireEvent.change(field, { target: { value } });
+  fireEvent.keyUp(field);
+}
+
+test("un texte trop long reste entier, son excès est dit, et rien n'est créé", async () => {
+  const { view, user } = await opened();
+  await user.type(view.getByLabelText("Name"), "Nora");
+  const field = view.getByLabelText(/^Instructions/) as HTMLTextAreaElement;
+  const card = `${"a".repeat(1050)} When in doubt, stop.`;
+  coller(field, card);
+
+  expect(field.value).toBe(card);
+  expect(field.getAttribute("aria-invalid")).toBe("true");
+  const described = view.container.ownerDocument.getElementById(
+    field.getAttribute("aria-describedby") ?? "",
+  );
+  expect(described?.textContent).toBe(
+    "Too long by 71 characters. Shorten it: 1,000 at most.",
+  );
+
+  // Le champ a grandi : sa phrase, dessous, doit venir à l'écran.
+  const shown = mock(() => {});
+  if (described) described.scrollIntoView = shown;
+  await user.click(view.getByRole("button", { name: "Create Bot" }));
+  await settle();
+  expect(creates).toEqual([]);
+  expect(view.container.ownerDocument.activeElement).toBe(field);
+  expect(shown).toHaveBeenCalledTimes(1);
+  // Le chemin de l'agent externe s'arrête au même champ.
+  await user.click(
+    view.getByRole("button", { name: /^Connect a custom agent/ }),
+  );
+  expect(view.queryByLabelText("Agent address")).toBeNull();
+
+  // À la limite exacte, tout redevient normal, et le texte part en entier.
+  const fits = card.slice(71);
+  coller(field, fits);
+  expect(field.getAttribute("aria-invalid")).toBe("false");
+  expect(field.hasAttribute("aria-describedby")).toBe(false);
+  await user.click(view.getByRole("button", { name: "Create Bot" }));
+  await waitFor(() => expect(creates).toHaveLength(1));
+  expect(creates[0]?.roleDescription).toBe(fits);
+});
+
+test("un nom trop long reste entier, et Entrée ne crée rien", async () => {
+  const { view } = await opened();
+  const name = view.getByLabelText("Name") as HTMLInputElement;
+  coller(name, "n".repeat(81));
+  expect(name.value).toHaveLength(81);
+  expect(
+    view.getByText("Too long by 1 character. Shorten it: 80 at most.").id,
+  ).toBe(name.getAttribute("aria-describedby") ?? "");
+  await act(async () => {
+    fireEvent.keyDown(name, { key: "Enter", keyCode: 13 });
+  });
+  await settle();
+  expect(creates).toEqual([]);
+});
+
+test("le lecteur d'écran entend l'excès une fois, dans une région déjà là", async () => {
+  const { view, user } = await opened();
+  const field = view.getByLabelText(/^Instructions/);
+  const region = field.parentElement?.querySelector("[aria-live=polite]");
+  expect(region?.textContent).toBe("");
+  coller(field, "a".repeat(1001));
+  expect(region?.textContent).toBe("Text too long.");
+  await user.type(field, "b");
+  // Le même nœud, le même texte : rien de nouveau à lire à chaque frappe.
+  expect(field.parentElement?.querySelector("[aria-live=polite]")).toBe(
+    region ?? null,
+  );
+  expect(region?.textContent).toBe("Text too long.");
+});

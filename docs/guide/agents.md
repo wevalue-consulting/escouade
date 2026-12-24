@@ -2058,6 +2058,10 @@ un nom et décrivez ce qu'il fait. Une fois créé, sa tête vient au centre, so
 verte « a fini », puis sa page s'ouvre. Dans une nouvelle conversation, l'entrée **Nouveau collègue
 IA**, en haut de la liste des destinataires, porte le logo d'Escouade et ouvre la même création.
 
+Le nom fait 80 caractères au plus, et les **Consignes** 1 000. Un texte plus long se colle en entier : une
+phrase sous le champ dit de combien il dépasse, et rien n'est créé tant que vous ne l'avez pas raccourci
+(#2106). Les consignes restent dans le champ pendant ce temps.
+
 **Routines** reste disponible pour chaque collègue IA. Créer un collègue ne programme
 aucune tâche. En équipe, décochez les applications facultatives que vous ne souhaitez
 pas lui donner. Si une application manque, vérifiez [Connexions](#connexions) après la
