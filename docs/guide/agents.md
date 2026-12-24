@@ -1579,7 +1579,9 @@ accepté le courriel, vérifiez sa réception dans la boîte prévue. En cas de 
 sur une opération, consultez directement l'application concernée.
 
 Pour un rappel ou une invitation dans **Agenda**, le bilan indique **en attente
-de validation**, **refusé** ou **autorisé · À vérifier dans l'agenda**. Le connecteur
+de validation**, **refusé** ou **autorisé · À vérifier dans l'agenda**. Si l'agenda était
+injoignable au moment de votre accord, rien n'est parti, et le bilan le dit : **Rappel autorisé ·
+Non inscrit** ou **Invitation autorisée · Non créée** (#1964). Dans les autres cas, le connecteur
 relit l'entrée après l'avoir déposée, mais Escouade n'en garde aucun reçu : ni votre
 accord, ni le texte du collègue IA ne prouvent l'inscription ou l'envoi d'une
 invitation. Après un accord, ouvrez
