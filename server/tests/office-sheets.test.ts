@@ -12,7 +12,10 @@
  * échouerait (« malformed »). C'est ainsi que les tests prouvent qu'une partie n'est jamais ouverte.
  */
 import { describe, expect, test } from "bun:test";
-import { sheetStartArgument } from "../src/documents/office-result";
+import {
+  officeToolResult,
+  sheetStartArgument,
+} from "../src/documents/office-result";
 import {
   createOfficeExtractor,
   extractOfficeText,
@@ -705,6 +708,70 @@ describe("l'adresse écrite sur une cellule décide de sa place (#1030)", () => 
       count: 2,
       cell: "B2",
     });
+  });
+});
+
+describe("la note du serveur ne dit pas « tout lu » d'une feuille mal formée (#1030, revue de la PR 1885)", () => {
+  const ONE =
+    "Une feuille mal formée n'a pas été lue jusqu'au bout : la lecture s'arrête à une cellule en double ou hors d'ordre, que le texte nomme. Aucune reprise ne lira la suite.";
+  const rows =
+    xrow(2, '<c r="B2"><v>1</v></c><c r="B2"><v>2</v></c>') +
+    xrow(9, '<c r="A9"><v>9</v></c>');
+  const read = async (
+    bytes: Uint8Array,
+    options?: Parameters<typeof extractOfficeText>[1],
+  ) => {
+    const answer = await extractOfficeText(bytes, options);
+    if (!answer.ok) throw new Error(`refusé : ${answer.reason}`);
+    return answer.value;
+  };
+
+  test("lu depuis le début, puis à partir d'une cellule : la note le dit, sans « Tout ce qui suit a été lu »", async () => {
+    const book = xlsx([{ name: "Budget", rows }]);
+    const whole = await read(book);
+    expect(whole).toMatchObject({ truncated: false, disordered: 1 });
+    expect(officeCutNote(whole)).toBe(`[${ONE}]`);
+    const later = await read(book, { start: { index: 1, cell: "A5" } });
+    expect(officeCutNote(later)).toBe(
+      `[Classeur lu à partir de la feuille 1 sur 1, cellule A5, ligne par ligne. Ce qui précède n'a pas été lu dans cet appel : les lignes 1 à 4 de la feuille 1, ni leurs commentaires. ${ONE}]`,
+    );
+  });
+
+  test("les commentaires coupés ensuite : « Les autres valeurs », et chaque feuille mal formée est comptée", async () => {
+    const comments = Array.from({ length: 50 }, (_, at) => ({
+      ref: `A${at + 1}`,
+      author: "Léa",
+      text: "à relire avant le vote",
+    }));
+    const cut = await read(
+      xlsx([
+        { name: "Budget", rows },
+        { name: "Suite", rows, comments },
+      ]),
+      { maxCharacters: 1_500 },
+    );
+    expect(cut).toMatchObject({
+      truncated: { readPercent: 100 },
+      disordered: 2,
+    });
+    const note = officeCutNote(cut, { maxCharacters: 1_500 });
+    expect(note).toStartWith(
+      "[2 feuilles mal formées n'ont pas été lues jusqu'au bout : ",
+    );
+    expect(note).toContain("Les autres valeurs ont été lues, mais");
+    expect(note).not.toContain("Toutes les valeurs");
+  });
+
+  test("un connecteur dit la lecture incomplète", async () => {
+    const result = await officeToolResult({
+      response: new Response(xlsx([{ name: "Budget", rows }])),
+      head: "budget.xlsx",
+      name: "budget.xlsx",
+      reader: "alice",
+      source: "Fichiers",
+      claimsSpreadsheet: true,
+    });
+    expect(result).toMatchObject({ truncated: true, note: `[${ONE}]` });
   });
 });
 

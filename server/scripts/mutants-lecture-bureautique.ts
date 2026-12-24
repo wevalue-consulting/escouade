@@ -580,7 +580,7 @@ const MUTANTS: Mutant[] = [
     name: "la place manque entre deux feuilles Excel : la note dit pourtant que toutes les valeurs ont été lues",
     group: "tableur",
     file: OFFICE_MARKDOWN,
-    from: "    if (writer.full)\n      return {\n        cut: sheetPercent(done + 1, output.count, 0),\n        stop: null,\n        next: output.next,\n        count,\n      };",
+    from: "    if (writer.full)\n      return {\n        cut: sheetPercent(done + 1, output.count, 0),\n        stop: null,\n        next: output.next,\n        count,\n        disordered: output.disordered,\n      };",
     to: "    if (writer.full) break;",
     suites: [SHEETS_SUITE],
   },
@@ -640,8 +640,8 @@ const MUTANTS: Mutant[] = [
     name: "toutes les valeurs lues, la note dit que seuls les commentaires manquent, même quand ce sont les fusions",
     group: "tableur",
     file: OFFICE_TEXT,
-    from: "Toutes les valeurs ont été lues, mais pas tout ce qui les suit : la liste des cellules fusionnées, les commentaires ou la note sur le texte masqué peuvent manquer.`;",
-    to: "Toutes les valeurs ont été lues, mais la fin de leurs commentaires manque.`;",
+    from: " ont été lues, mais pas tout ce qui les suit : la liste des cellules fusionnées, les commentaires ou la note sur le texte masqué peuvent manquer.`;",
+    to: " ont été lues, mais la fin de leurs commentaires manque.`;",
     suites: [SHEETS_SUITE],
   },
   {
@@ -820,9 +820,9 @@ const MUTANTS: Mutant[] = [
     group: "suite",
     file: OFFICE_RESULT,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: '    text: [`${head}\\n(${label})`, body]\n      .filter((part) => part !== "")\n      .join("\\n\\n"),\n    isError: false,\n    truncated: read.value.truncated !== false,\n    ...(note === "" ? {} : { note }),',
+    from: '    text: [`${head}\\n(${label})`, body]\n      .filter((part) => part !== "")\n      .join("\\n\\n"),\n    isError: false,\n    truncated:\n      read.value.truncated !== false || read.value.disordered !== undefined,\n    ...(note === "" ? {} : { note }),',
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    to: '    text: [`${head}\\n(${label})`, body, note]\n      .filter((part) => part !== "")\n      .join("\\n\\n"),\n    isError: false,\n    truncated: read.value.truncated !== false,',
+    to: '    text: [`${head}\\n(${label})`, body, note]\n      .filter((part) => part !== "")\n      .join("\\n\\n"),\n    isError: false,\n    truncated:\n      read.value.truncated !== false || read.value.disordered !== undefined,',
     suites: [GRAPH_SUITE],
   },
   {
@@ -2499,6 +2499,46 @@ const MUTANTS: Mutant[] = [
     from: "      this.stop ??= { index: this.index, count: this.count, cell: previous };\n",
     to: "      this.stop ??= null;\n",
     suites: [SHEETS_SUITE],
+  },
+  {
+    name: "la note dit « tout lu » d'un classeur dont une feuille s'est arrêtée (#1030)",
+    group: "tableur",
+    file: OFFICE_TEXT,
+    from: "        : from !== null && disorder === null\n",
+    to: "        : from !== null\n",
+    suites: [SHEETS_SUITE],
+  },
+  {
+    name: "la note dit « Toutes les valeurs » quand une feuille s'est arrêtée (#1030)",
+    group: "tableur",
+    file: OFFICE_TEXT,
+    from: "sheetCutSentence(read.truncated, limits, disorder !== null)",
+    to: "sheetCutSentence(read.truncated, limits, false)",
+    suites: [SHEETS_SUITE],
+  },
+  {
+    name: "l'arrêt d'une feuille mal formée ne remonte pas au serveur (#1030)",
+    group: "tableur",
+    file: OFFICE_MARKDOWN,
+    from: "      ...(disordered > 0 ? { disordered } : {}),\n",
+    to: "",
+    suites: [SHEETS_SUITE],
+  },
+  {
+    name: "un connecteur dit entière la lecture d'une feuille mal formée (#1030)",
+    group: "tableur",
+    file: OFFICE_RESULT,
+    from: "read.value.truncated !== false || read.value.disordered !== undefined,",
+    to: "read.value.truncated !== false,",
+    suites: [SHEETS_SUITE],
+  },
+  {
+    name: "le compte des feuilles mal formées que l'enfant annonce est cru sans borne (#1030)",
+    group: "tableur",
+    file: OFFICE_TEXT,
+    from: "      disordered < 1 ||\n      disordered > MAX_SHEETS\n",
+    to: "      false\n",
+    suites: [OFFICE_TEXT_SUITE],
   },
 ];
 

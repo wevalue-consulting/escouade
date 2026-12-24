@@ -490,7 +490,8 @@ export async function officeToolResult(input: {
       .filter((part) => part !== "")
       .join("\n\n"),
     isError: false,
-    truncated: read.value.truncated !== false,
+    truncated:
+      read.value.truncated !== false || read.value.disordered !== undefined,
     ...(note === "" ? {} : { note }),
   };
 }

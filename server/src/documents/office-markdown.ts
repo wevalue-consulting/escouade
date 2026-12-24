@@ -114,6 +114,11 @@ export type OfficeReading =
        */
       sheets?: number;
       /**
+       * Escouade (#1030) : les feuilles dont la lecture des valeurs s'est arrêtée à une cellule en
+       * double ou hors d'ordre, quand il y en a. La note le dit : le classeur n'a pas été tout lu.
+       */
+      disordered?: number;
+      /**
        * Escouade (#1077) : la restriction de modification d'un document Word, toujours présente pour
        * un `.docx`, absente pour les autres formats (`restriction-modification.ts`).
        */
@@ -3205,6 +3210,8 @@ type SheetsResult = {
   /** Où reprendre quand la place a manqué hors d'une cellule (#658) : voir `SheetOutput.next`. */
   next: SheetStop | null;
   count: number;
+  /** Les feuilles arrêtées à une cellule en double ou hors d'ordre (#1030). */
+  disordered?: number;
 };
 
 /** Caractères au plus pour une liste de feuilles de l'en-tête ; au-delà, leur nombre (#658). */
@@ -3470,6 +3477,8 @@ class SheetOutput {
   stop: SheetStop | null = null;
   readonly comments: CellComment[] = [];
   index = 0;
+  /** Les feuilles arrêtées à une cellule en double ou hors d'ordre (#1030). */
+  disordered = 0;
   /** Le rang de la dernière feuille dont toutes les valeurs ont été écrites (#658). */
   private valuesThrough = 0;
 
@@ -3561,6 +3570,7 @@ class SheetOutput {
     cell: { column: number; row: number },
     last: { column: number; row: number },
   ): void {
+    this.disordered++;
     const at = `${columnName(cell.column)}${cell.row}`;
     const previous = `${columnName(last.column)}${last.row}`;
     this.block(
@@ -4137,6 +4147,7 @@ function readXlsx(
         stop: null,
         next: output.next,
         count,
+        disordered: output.disordered,
       };
     output.sheet(sheet.name, sheet.hidden);
     // Une feuille d'avant le départ (#658) n'est pas même ouverte.
@@ -4163,6 +4174,7 @@ function readXlsx(
         stop: output.stop,
         next: output.next,
         count,
+        disordered: output.disordered,
       };
     }
     output.sheetDone();
@@ -4179,6 +4191,7 @@ function readXlsx(
     stop: output.stop,
     next: null,
     count,
+    disordered: output.disordered,
   };
 }
 
@@ -5708,6 +5721,7 @@ export function readOfficeDocument(
     let stop: SheetStop | null = null;
     let next: SheetStop | null = null;
     let count: number | null = null;
+    let disordered = 0;
     let restriction: WordEditRestriction | null = null;
     let searchText: WordSearchText | null = null;
     if (zip.has("mimetype")) {
@@ -5744,7 +5758,13 @@ export function readOfficeDocument(
           searchText = readWordSearchText(zip, main.name, limits.maxCharacters);
       } else if (format === "pptx") cut = readPptx(zip, main.name, writer);
       else
-        ({ cut, stop, next, count } = readXlsx(zip, main.name, writer, start));
+        ({
+          cut,
+          stop,
+          next,
+          count,
+          disordered = 0,
+        } = readXlsx(zip, main.name, writer, start));
     }
     return {
       ok: true,
@@ -5761,6 +5781,7 @@ export function readOfficeDocument(
                 ? { readPercent: Math.max(0, cut), next }
                 : { readPercent: Math.max(0, cut) },
       ...(start !== null && count !== null ? { sheets: count } : {}),
+      ...(disordered > 0 ? { disordered } : {}),
       ...(restriction !== null ? { restriction } : {}),
       ...(searchText !== null ? { searchText } : {}),
     };
