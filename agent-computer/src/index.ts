@@ -69,6 +69,7 @@ import {
   parseScrollDelta,
 } from "./request-validation";
 import { type InputMessage, startScreencast } from "./screencast";
+import { enterSecret, SECRET_NOT_ENTERED } from "./secret-entry";
 import {
   HIDDEN_FIELD_SELECTOR,
   hiddenValues,
@@ -82,7 +83,6 @@ import {
   SECRET_ATTRIBUTE,
   unmarkPersonFilled,
 } from "./secret-masking";
-import { enterSecret, SECRET_NOT_ENTERED } from "./secret-entry";
 import { type BotSession, createSessions } from "./sessions";
 import {
   fillSignIn,
@@ -95,6 +95,7 @@ import {
   TERMINAL_UNAVAILABLE,
   type TerminalSocketData,
 } from "./terminal-socket";
+import { unreadDocument } from "./unread-document";
 import { startVirtualDisplay } from "./virtual-display";
 import { applyWebBotAuthPush } from "./web-bot-auth";
 import {
@@ -616,6 +617,7 @@ async function snapshotPage(
 ): Promise<{
   snapshotId: number;
   url: string;
+  unread?: string;
   urlHeld?: true;
   title: string;
   elements: SnapshotElement[];
@@ -625,17 +627,23 @@ async function snapshotPage(
   const before = session.control.get();
   // The address is read around the tree, the title and the base, so it names the page they came from.
   const {
-    value: { yaml, title, baseUrl },
+    value: { yaml, title, baseUrl, unread },
     ...address
-  } = await readAtOneAddress(target, async () => ({
-    yaml: await target.ariaSnapshot({ mode: "ai" }),
-    title: await target.title(),
-    // What a relative link resolves against: the base the page declares, else its own address. A
-    // page that will not answer leaves links without an address, and they are clicked as before.
-    baseUrl: await target
-      .evaluate(() => document.baseURI)
-      .catch(() => undefined),
-  }));
+  } = await readAtOneAddress(target, async () => {
+    // Un document sans page (#1972) n'a pas d'élément à rendre, et l'instantané d'un dessin SVG, qui
+    // n'a pas de `body`, attendrait jusqu'à son délai.
+    const unread = await unreadDocument(target);
+    return {
+      unread,
+      yaml: unread.unread ? "" : await target.ariaSnapshot({ mode: "ai" }),
+      title: await target.title(),
+      // What a relative link resolves against: the base the page declares, else its own address. A
+      // page that will not answer leaves links without an address, and they are clicked as before.
+      baseUrl: await target
+        .evaluate(() => document.baseURI)
+        .catch(() => undefined),
+    };
+  });
   if (
     session.snapshotId === snapshotId &&
     before.holder === "bot" &&
@@ -647,6 +655,7 @@ async function snapshotPage(
     snapshotId,
     ...address,
     title,
+    ...unread,
     truncated: parsed.truncated,
     // A password field's value is in the aria snapshot in plain text, and so is anything a person
     // typed while they held the wheel. See secret-masking.ts.
@@ -1738,11 +1747,13 @@ serve<StreamData & TerminalSocketData>({
             async () => ({
               ...(await readablePageText(target)),
               title: await target.title(),
+              unread: await unreadDocument(target),
             }),
           );
           return json({
             ...address,
             title: extract.title,
+            ...extract.unread,
             text: extract.text,
             truncated: extract.truncated,
             elapsedMs: Date.now() - startedAt,
@@ -1986,11 +1997,13 @@ serve<StreamData & TerminalSocketData>({
             async () => ({
               ...(await readablePageText(target)),
               title: await target.title(),
+              unread: await unreadDocument(target),
             }),
           );
           return json({
             ...address,
             title: extract.title,
+            ...extract.unread,
             text: extract.text,
             truncated: extract.truncated,
             challenge: await detectChallenge(target, session.control),

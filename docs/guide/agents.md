@@ -783,6 +783,10 @@ vous voulez voir suivie s'écrit dans votre message, pas dans le fichier.
 
 Pour le service des assemblées, voir [Préparer un projet de délibération](projet-deliberation.md).
 
+**Un PDF ouvert dans son navigateur (#1972).** Le collègue IA ne peut pas le lire ainsi, ni une image, un
+son ou une vidéo. Il le sait et vous le dit, au lieu de croire la page vide : joignez le fichier à votre
+message, ou demandez-lui de l'ouvrir par une application connectée.
+
 ## Joindre un document Word ou OpenDocument
 
 **Disponible** (#571) pour le traitement de texte : un document Word (`.docx`) ou OpenDocument texte
