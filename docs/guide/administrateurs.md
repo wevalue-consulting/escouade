@@ -4834,6 +4834,12 @@ le collègue IA peut la raccourcir. Sans invités, rien ne part chez personne : 
 texte long, comme ailleurs. Le registre inscrit chaque lecture et chaque écriture avec les identifiants touchés
 (message, événement, fichier, destinataires), jamais leur contenu.
 
+Quand la réponse de Microsoft à une lecture se coupe, tarde trop ou ne se lit pas, le collègue IA lit
+une erreur, jamais une liste vide : il ne conclut pas qu'il n'y a aucun courriel ou aucun fichier.
+Escouade relance la lecture d'elle-même après une coupure, pas après un délai dépassé. Si seule la
+liste des pièces jointes d'un courriel manque, il lit le courriel et sait qu'il a des pièces jointes
+(#1992).
+
 Ce qu'un tiers a écrit arrive au modèle dans l'enveloppe des contenus extérieurs, sans les
 caractères invisibles qui peuvent y cacher une consigne, comme le texte d'un PDF et un courriel de la
 messagerie IMAP (#328). Cela vaut pour un courriel (sujet, aperçu, texte, noms et adresses, noms des
