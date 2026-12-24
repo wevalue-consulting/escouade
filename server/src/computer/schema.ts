@@ -185,6 +185,11 @@ export type SnapshotResult = {
   elements: SnapshotElement[];
   /** True when the page had more interactive elements than the snapshot describes. */
   truncated: boolean;
+  /**
+   * Escouade (#849) : une action d'avant courait encore chez l'ordinateur quand il a pris l'instantané. Elle peut
+   * déplacer le focus ensuite : la passerelle le tient pour perdu. Retiré avant que le collègue IA lise la réponse.
+   */
+  earlierActionRunning?: true;
 };
 
 /** Common to every acting call: which element, and which snapshot the ref came from. */

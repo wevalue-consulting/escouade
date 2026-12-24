@@ -2348,8 +2348,8 @@ elle ; un instantané demandé avant, même rendu après, a pu être pris avant 
 pas. Un instantané que la base n'enregistre pas ne compte pas non plus : l'instantané gardé reste
 celui d'avant, avec sa marque (#846). Depuis #845, un instantané lancé avec la frappe attend son
 tour derrière elle, et part chez l'ordinateur après son échec ; il ne compte toujours pas. Le
-serveur renonce au délai de 45 s alors que l'ordinateur peut faire la frappe encore, et, passé son
-propre plafond, il prendrait l'instantané avant le `fill` (« Ce qui n'est pas reconnu »). Les autres
+serveur renonce au délai de 45 s alors que l'ordinateur peut faire la frappe encore, et prendre
+l'instantané avant le `fill` (#849, plus bas). Les autres
 touches sans ref (une lettre, Tab), les touches par ref et les autres sièges ne changent pas, et un
 clic en échec ne perd pas le focus, comme un clic fait ne le note pas. Une frappe dont la note
 échoue rend tout de même son résultat, puisqu'elle a eu lieu : une erreur ferait recommencer au
@@ -2357,6 +2357,17 @@ collègue IA une frappe faite, deux fois un envoi avec Entrée. Le serveur écri
 `computer-focus-note-failed` dans son journal. Cette perte est gardée dans le processus, comme la
 file des tours : les appels d'un même tour arrivent au processus qui le fait tourner, et elle doit
 tenir quand la base ne répond pas (« Ce qui n'est pas reconnu »).
+
+Une action peut courir encore chez l'ordinateur quand il fait la suivante (#849). Il en fait une à la
+fois, mais il rend le tour d'une action qui dépasse `BROWSER_TURN_LIMIT_MS` (50 s par défaut, noté
+`browser-turn-overrun` dans son journal), ou dont l'appelant est parti : le serveur au délai de 45 s,
+ou Arrêter. Une frappe bloquée peut alors remplir son champ, et y mettre le focus, après l'instantané
+qui la suit. L'ordinateur le dit dans sa réponse à l'instantané ou à l'action suivante, tant que
+l'autre court (`earlierActionRunning`, `agent-computer/src/browser-turns.ts`). Le focus du siège est
+alors perdu, même s'il était connu : ni cet instantané, ni une frappe ou une touche par ref faite
+pendant ce temps ne le rendent connu, et Entrée sans ref est refusée jusqu'à un instantané pris une
+fois l'action finie. Le collègue IA ne lit pas cette marque, seulement le refus (`FOCUS_UNKNOWN`). Un
+ordinateur d'une image d'avant #849 ne la donne pas : le cas reste alors ouvert jusqu'à sa mise à jour.
 
 Un refus de l'ordinateur perd aussi le focus, alors que rien n'a atteint la page : un 409 pour une
 ref périmée chez lui, pour une personne aux commandes, ou pour l'instantané qu'il exige après la
@@ -2904,16 +2915,7 @@ relecture automatique, règle, ou commande qui joint le réseau après un conten
   d'avant. Cette perte est gardée dans le processus du serveur, comme la file des tours : un
   redémarrage du serveur l'oublie, et un autre réplica ne la verrait pas (#13) ; la touche se
   jugerait alors sur la marque d'avant.
-  Un instantané pris sur un autre réplica ne prend pas non plus le tour du siège (#845, #13). Reste
-  une action qui dépasse le plafond de l'ordinateur (#845, revue de la PR 843) : l'ordinateur fait une
-  action à la fois, mais passé `BROWSER_TURN_LIMIT_MS` (50 s par défaut), il laisse passer la
-  suivante pendant qu'elle court encore, et l'écrit dans son journal (`browser-turn-overrun`). Le
-  serveur, lui, renonce à 45 s, et le focus est perdu. Si le collègue IA, ayant lu l'échec, demande
-  alors un instantané, l'ordinateur peut le prendre avant le `fill` de la frappe bloquée :
-  l'instantané rend le focus connu, et Entrée sans ref qui suit se juge sur le focus d'avant la
-  frappe. C'est théorique, chaque étape de Playwright étant bornée à 10 s ; seul l'ordinateur sait
-  qu'une action a dépassé son plafond, et le dire au serveur changerait ce qu'il répond à un
-  instantané. Un instantané lancé dans le même tour que la frappe, lui, ne rend pas le focus connu.
+  Un instantané pris sur un autre réplica ne prend pas non plus le tour du siège (#845, #13).
   Une règle d'action sur
   l'élément ne voit, elle aussi, que le focus du dernier instantané : si le collègue IA passe de
   « Gras » à « Supprimer » avec Tab sans reprendre d'instantané, une règle `deny` sur « Supprimer »

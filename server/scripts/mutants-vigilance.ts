@@ -233,6 +233,7 @@ const WHOLE_CARD_DB_SUITE =
 const WHOLE_CARD_APP_SUITE = "app/tests/ordinateur-carte-conversation.test.tsx";
 const CLOSED_CARD_APP_SUITE = "app/tests/approval-closed-card-details.test.tsx";
 const FOCUS_SUITE = "server/tests/touche-bouton-focus.test.ts";
+const BROWSER_TURNS_SUITE = "agent-computer/tests/browser-turns.test.ts";
 const FOCUSED_KEY_SUITE = "agent-computer/tests/focused-key.test.ts";
 const FOCUS_POLICY_SUITE = "server/tests/touche-focus-politique.test.ts";
 const FOCUS_SEND_SUITE = "server/tests/touche-envoi-focus.test.ts";
@@ -318,6 +319,7 @@ const AUDIT_MASQUE = "server/src/audit-secrets-masques.ts";
 const RULE_BACKTEST = "server/src/approvals/rule-backtest.ts";
 const GUIDANCE = "server/src/approvals/reviewer-guidance.ts";
 const DATA_FUNCTIONS = "server/src/components/functions.ts";
+const BROWSER_TURNS = "agent-computer/src/browser-turns.ts";
 const FOCUSED_KEY = "agent-computer/src/focused-key.ts";
 const POLICY_REFUSAL = "shared/policy-refusal.ts";
 const SNAPSHOT_STORE = "server/src/computer/snapshot-store.ts";
@@ -3872,24 +3874,24 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "une touche par ref note le focus quoi que dise l'ordinateur : après Tab par ref, Entrée sans ref se juge sur l'élément quitté",
     group: "défaut",
     file: GATEWAY,
-    from: '    if (focusOn && (toolName === "computer_type" || focusKept))\n',
-    to: "    if (focusOn)\n",
+    from: '    else if (focusOn && (toolName === "computer_type" || focusKept))\n',
+    to: "    else if (focusOn)\n",
     suites: [ONE_AT_A_TIME_SUITE],
   },
   {
     name: "une touche par ref ne note jamais le focus : après `End` dans « Message », Entrée sans ref se juge sur « Objet », et le message part sans carte",
     group: "défaut",
     file: GATEWAY,
-    from: '    if (focusOn && (toolName === "computer_type" || focusKept))\n',
-    to: '    if (focusOn && toolName === "computer_type")\n',
+    from: '    else if (focusOn && (toolName === "computer_type" || focusKept))\n',
+    to: '    else if (focusOn && toolName === "computer_type")\n',
     suites: [ONE_AT_A_TIME_SUITE],
   },
   {
     name: "le collègue IA lit ce que l'ordinateur dit du focus, et le résultat gardé avec la validation aussi",
     group: "défaut",
     file: GATEWAY,
-    from: "  return { result: result as T, focusKept: focusKept === true };\n",
-    to: "  return { result: output, focusKept: focusKept === true };\n",
+    from: "    result: result as T,\n    focusKept: focusKept === true,\n",
+    to: "    result: output,\n    focusKept: focusKept === true,\n",
     suites: [ONE_AT_A_TIME_SUITE],
   },
   {
@@ -4041,15 +4043,15 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "un instantané demandé avant l'échec, et rendu après, rend le focus connu : il a pu être pris avant le `fill`",
     group: "défaut",
     file: GATEWAY,
-    from: "    if ((focusLost.get(seatText(seat)) ?? asked) < asked)\n",
-    to: "    if (focusLost.has(seatText(seat)))\n",
+    from: "    else if ((focusLost.get(seatText(seat)) ?? asked) < asked)\n",
+    to: "    else if (focusLost.has(seatText(seat)))\n",
     suites: [FAILED_ACTION_SUITE],
   },
   {
     name: "un instantané ne rend plus le focus connu : après une frappe en échec, Entrée sans ref reste refusée",
     group: "défaut",
     file: GATEWAY,
-    from: "    if ((focusLost.get(seatText(seat)) ?? asked) < asked)\n      focusLost.delete(seatText(seat));\n",
+    from: "    else if ((focusLost.get(seatText(seat)) ?? asked) < asked)\n      focusLost.delete(seatText(seat));\n",
     to: "",
     suites: [FAILED_ACTION_SUITE, ONE_AT_A_TIME_DB_SUITE],
   },
@@ -7664,6 +7666,62 @@ const MUTANTS_928: MutantDeVigilance[] = [
   },
 ];
 
+/**
+ * Escouade (#849) : une action qui a perdu son tour chez l'ordinateur sans avoir fini. Il le dit dans ses réponses
+ * tant qu'elle court, et le focus du siège est perdu. La boucle de l'ordinateur (`index.ts`) se vérifie avec un vrai
+ * navigateur (`parallel-actions-computer.test.ts`), hors de ce banc.
+ */
+const MUTANTS_849: MutantDeVigilance[] = [
+  {
+    name: "un instantané pris pendant qu'une frappe d'avant court encore rend le focus connu : Entrée sans ref se juge sur le focus d'avant la frappe, sans carte (#849)",
+    group: "défaut",
+    file: GATEWAY,
+    from: "    if (earlierActionRunning) focusLost.set(seatText(seat), ++focusClock);\n    else if ((focusLost",
+    to: "    if ((focusLost",
+    suites: [FAILED_ACTION_SUITE],
+  },
+  {
+    name: "un instantané pris pendant qu'une action d'avant court encore ne perd pas un focus connu (#849)",
+    group: "défaut",
+    file: GATEWAY,
+    from: "    if (earlierActionRunning) focusLost.set(seatText(seat), ++focusClock);\n    else if ((focusLost",
+    to: "    if (earlierActionRunning) void 0;\n    else if ((focusLost",
+    suites: [FAILED_ACTION_SUITE],
+  },
+  {
+    name: "une frappe ou une touche faite pendant qu'une autre court encore note le focus (#849)",
+    group: "défaut",
+    file: GATEWAY,
+    from: "    if (earlierActionRunning) focusLost.set(seatText(seat), ++focusClock);\n    else if (focusOn",
+    to: "    if (focusOn",
+    suites: [FAILED_ACTION_SUITE],
+  },
+  {
+    name: "le collègue IA lit dans l'instantané qu'une action d'avant courait encore (#849)",
+    group: "défaut",
+    file: GATEWAY,
+    from: "    const { earlierActionRunning, ...result } = answer;\n",
+    to: "    const { earlierActionRunning } = answer;\n    const result = answer;\n",
+    suites: [FAILED_ACTION_SUITE],
+  },
+  {
+    name: "l'ordinateur ne compte plus l'action qui a perdu son tour sans finir (#849)",
+    group: "défaut",
+    file: BROWSER_TURNS,
+    from: "    overtaking: () => running > 1,\n",
+    to: "    overtaking: () => false,\n",
+    suites: [BROWSER_TURNS_SUITE],
+  },
+  {
+    name: "l'ordinateur compte encore une action finie : le focus reste perdu pour toujours (#849)",
+    group: "défaut",
+    file: BROWSER_TURNS,
+    from: "                running -= 1;\n",
+    to: "",
+    suites: [BROWSER_TURNS_SUITE],
+  },
+];
+
 await jouerLesMutants(
   [
     ...MUTANTS,
@@ -7675,6 +7733,7 @@ await jouerLesMutants(
     ...MUTANTS_928,
     ...MUTANTS_846,
     ...MUTANTS_1006,
+    ...MUTANTS_849,
   ],
   {
     needsDatabase: NEEDS_DATABASE,

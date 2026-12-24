@@ -2084,7 +2084,9 @@ refuse **Entrée** ou **Espace** sans élément nommé, pour ce collègue IA seu
 partagé, pour la personne pour qui il agit), jusqu'à ce qu'il reprenne un instantané de la page ou
 tape de nouveau (#841, #846). Une frappe que l'ordinateur refuse (ref périmée, une personne aux
 commandes) compte de même, par prudence : le collègue IA reprend alors presque toujours un
-instantané, qui lève le refus. Escouade ne voit pas le focus bouger autrement (Tab, un clic, la page
+instantané, qui lève le refus. Tant qu'une action restée bloquée court encore sur l'ordinateur, un
+nouvel instantané ne suffit pas : le refus se lève avec le premier pris une fois l'action finie
+(#849). Escouade ne voit pas le focus bouger autrement (Tab, un clic, la page
 elle-même) : si l'élément qu'il croit au focus ne demande rien, la touche part comme avant, sans
 vérification.
 Une touche que l'ordinateur ne sait pas presser, comme `Control+NomInconnu`, est refusée sans rien

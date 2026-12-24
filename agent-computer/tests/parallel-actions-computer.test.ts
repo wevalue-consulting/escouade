@@ -27,7 +27,11 @@ const ACTION_TIMEOUT_MS = 2_000;
 let root = "";
 let base = "";
 let origin = "";
-let child: ReturnType<typeof Bun.spawn> | undefined;
+/** Les ordinateurs lancés, chacun avec son journal. */
+const computers: {
+  child: ReturnType<typeof Bun.spawn>;
+  journal: string;
+}[] = [];
 let site: ReturnType<typeof Bun.serve> | undefined;
 
 /*
@@ -59,6 +63,22 @@ const FORM = `<title>New account</title><h1>New account</h1>
   <div style="position:fixed;inset:0;background:transparent"></div>
   </form>`;
 
+/**
+ * Escouade (#849) : une zone de message verrouillée, que la page ouvre quand le test le dit (`unlock`). La frappe l'attend
+ * dans Playwright, et court encore quand son tour est passé.
+ */
+const LOCKED = `<title>Message</title>
+  <input aria-label="Rechercher" autofocus>
+  <textarea aria-label="Message" readonly></textarea>
+  <script>
+    fetch("/unlock").then(() => { document.querySelector("textarea").readOnly = false; });
+  </script>`;
+let unlock = () => {};
+const unlocked = new Promise<void>((resolve) => {
+  unlock = resolve;
+});
+const PAGES: Record<string, string> = { "/new": FORM, "/locked": LOCKED };
+
 async function call<T = Record<string, unknown>>(
   path: string,
   body?: unknown,
@@ -79,7 +99,14 @@ async function call<T = Record<string, unknown>>(
 
 type Snapshot = {
   snapshotId: number;
-  elements: Array<{ ref: string; role: string; name: string; value?: string }>;
+  earlierActionRunning?: boolean;
+  elements: Array<{
+    ref: string;
+    role: string;
+    name: string;
+    value?: string;
+    focused?: boolean;
+  }>;
 };
 
 async function openForm(): Promise<Snapshot> {
@@ -105,21 +132,13 @@ async function values(): Promise<Record<string, string | undefined>> {
   );
 }
 
-beforeAll(async () => {
-  if (!asked) return;
-  root = await mkdtemp(join(tmpdir(), "parallel-actions-"));
-  site = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    fetch: (request) =>
-      new URL(request.url).pathname === "/new"
-        ? new Response(FORM, { headers: { "content-type": "text/html" } })
-        : new Response("Not found", { status: 404 }),
-  });
-  origin = `http://127.0.0.1:${site.port}`;
+/** Escouade (#849) : lance un ordinateur, à qui les appels qui suivent s'adressent. */
+async function startComputer(name: string, extra: Record<string, string> = {}) {
   const port = await reservePort();
   base = `http://127.0.0.1:${port}`;
-  child = Bun.spawn([process.execPath, "src/index.ts"], {
+  // Dans un fichier plutôt que jeté : s'il ne se ferme pas, `fermerEnfant` en cite la fin.
+  const journal = join(root, `${name}.log`);
+  const child = Bun.spawn([process.execPath, "src/index.ts"], {
     cwd: join(import.meta.dir, ".."),
     env: {
       ...process.env,
@@ -130,13 +149,14 @@ beforeAll(async () => {
       ACTION_TIMEOUT_MS: String(ACTION_TIMEOUT_MS),
       // No API server pushes this computer a network policy, so it browses before one arrives.
       EGRESS_POLICY_REQUIRED: "0",
-      PROFILES_DIR: join(root, "profiles"),
-      WORKSPACE_DIR: join(root, "workspace"),
+      PROFILES_DIR: join(root, name, "profiles"),
+      WORKSPACE_DIR: join(root, name, "workspace"),
+      ...extra,
     },
-    // Dans un fichier plutôt que jeté : s'il ne se ferme pas, `fermerEnfant` en cite la fin.
-    stdout: Bun.file(join(root, "ordinateur.log")),
+    stdout: Bun.file(journal),
     stderr: "inherit",
   });
+  computers.push({ child, journal });
   const deadline = Date.now() + 15_000;
   for (;;) {
     if (child.exitCode !== null)
@@ -148,7 +168,29 @@ beforeAll(async () => {
     if (Date.now() > deadline) throw new Error("The computer did not start.");
     await Bun.sleep(50);
   }
-  // Plus que les 15 s de l'attente ci-dessus : sinon les 5 s de Bun la coupent avant son message.
+}
+
+beforeAll(async () => {
+  if (!asked) return;
+  root = await mkdtemp(join(tmpdir(), "parallel-actions-"));
+  site = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: async (request) => {
+      const { pathname } = new URL(request.url);
+      if (pathname === "/unlock") {
+        await unlocked;
+        return new Response();
+      }
+      const page = PAGES[pathname];
+      return page
+        ? new Response(page, { headers: { "content-type": "text/html" } })
+        : new Response("Not found", { status: 404 });
+    },
+  });
+  origin = `http://127.0.0.1:${site.port}`;
+  await startComputer("ordinateur");
+  // Plus que les 15 s de l'attente de `startComputer` : sinon les 5 s de Bun la coupent avant son message.
 }, 30_000);
 
 // Escouade (#1146) : l'ordinateur met 2 s au moins à se fermer (il écrit les profils de ses
@@ -157,11 +199,12 @@ beforeAll(async () => {
 afterAll(async () => {
   if (!asked) return;
   try {
-    if (child)
-      await fermerEnfant(child, {
-        nom: "L'ordinateur",
-        journal: join(root, "ordinateur.log"),
-      });
+    // Ensemble : chacun a sa propre attente bornée.
+    await Promise.all(
+      computers.map(({ child, journal }) =>
+        fermerEnfant(child, { nom: "L'ordinateur", journal }),
+      ),
+    );
   } finally {
     await site?.stop(true);
     await rm(root, { recursive: true, force: true });
@@ -277,4 +320,59 @@ describe.skipIf(!asked)("actions sent together, on one browser", () => {
     expect((await stuck).status).not.toBe(200);
     expect((await values()).Source).toBeUndefined();
   });
+});
+
+/**
+ * Escouade (#849) : une frappe qui dépasse son plafond. L'ordinateur laisse passer la suivante, et dit au serveur que
+ * la frappe court encore : l'instantané pris avant son `fill` ne sait pas où elle mettra le focus.
+ */
+describe.skipIf(!asked)("une action qui dépasse son plafond", () => {
+  beforeAll(async () => {
+    await startComputer("plafond", {
+      BROWSER_TURN_LIMIT_MS: "300",
+      ACTION_TIMEOUT_MS: "10000",
+    });
+  }, 30_000);
+
+  test("les réponses d'après le disent tant qu'elle court, et plus une fois qu'elle a fini", async () => {
+    expect((await call("/navigate", { url: `${origin}/locked` })).status).toBe(
+      200,
+    );
+    const snap = (await call<Snapshot>("/snapshot", {})).json;
+    expect(snap).not.toHaveProperty("earlierActionRunning");
+    let finished = false;
+    const typing = call("/type", {
+      ref: refOf(snap, "Message"),
+      snapshotId: snap.snapshotId,
+      text: "Bonjour",
+    }).finally(() => {
+      finished = true;
+    });
+    await Bun.sleep(20);
+
+    // Le tour de la frappe passe à l'instantané, pris avant le `fill`.
+    const during = (await call<Snapshot>("/snapshot", {})).json;
+    expect(finished).toBe(false);
+    expect(during.earlierActionRunning).toBe(true);
+    const message = (view: Snapshot) =>
+      view.elements.find((each) => each.name === "Message");
+    expect(message(during)?.value).toBeUndefined();
+    expect(message(during)?.focused).toBeUndefined();
+
+    // Une autre action le dit aussi.
+    const key = await call("/key", {
+      ref: refOf(during, "Rechercher"),
+      snapshotId: during.snapshotId,
+      key: "End",
+    });
+    expect(finished).toBe(false);
+    expect(key.json).toMatchObject({ earlierActionRunning: true });
+
+    // La page s'ouvre : la frappe finit après eux, et met le focus dans son champ.
+    unlock();
+    expect((await typing).status).toBe(200);
+    const after = (await call<Snapshot>("/snapshot", {})).json;
+    expect(after).not.toHaveProperty("earlierActionRunning");
+    expect(message(after)).toMatchObject({ value: "Bonjour", focused: true });
+  }, 20_000);
 });

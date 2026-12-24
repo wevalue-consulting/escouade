@@ -1224,6 +1224,8 @@ serve<StreamData & TerminalSocketData>({
      */
     let releaseAction: (() => void) | undefined;
     let releaseTurn: (() => void) | undefined;
+    // Escouade (#849) : une action d'avant court encore. Le serveur ne sait alors plus où est le focus.
+    let earlierRunning: { earlierActionRunning?: true } = {};
     try {
       if (actsOnTheComputer(url.pathname)) {
         releaseAction = session.control.admitBotAction(
@@ -1239,6 +1241,8 @@ serve<StreamData & TerminalSocketData>({
       const turn = HOLDS_THE_BROWSER.has(url.pathname)
         ? session.turns.hold(request.signal).then((release) => {
             releaseTurn = release;
+            if (session.turns.overtaking())
+              earlierRunning = { earlierActionRunning: true };
           })
         : WAITS_FOR_THE_BROWSER.has(url.pathname)
           ? session.turns.after(request.signal)
@@ -2012,6 +2016,7 @@ serve<StreamData & TerminalSocketData>({
           const snapshot = await snapshotPage(session, target);
           return json({
             ...snapshot,
+            ...earlierRunning,
             challenge: await detectChallenge(target, session.control),
           });
         } catch (error) {
@@ -2057,7 +2062,11 @@ serve<StreamData & TerminalSocketData>({
             // aborts the one it made to this computer, and Bun aborts this one in turn.
             request.signal,
           );
-          return json({ ...detail, elapsedMs: Date.now() - startedAt });
+          return json({
+            ...detail,
+            ...earlierRunning,
+            elapsedMs: Date.now() - startedAt,
+          });
         } catch (error) {
           /*
            * Stopped, not failed. The signal is checked rather than the error text: Playwright words an
