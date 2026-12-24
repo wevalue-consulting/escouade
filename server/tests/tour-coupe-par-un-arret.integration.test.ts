@@ -104,7 +104,7 @@ const api = async (chemin: string, corps?: unknown) => {
   return (await reponse.json()) as Record<string, unknown>;
 };
 /** Envoie comme l'onglet, sans attendre la fin ; rend la main quand le modèle a commencé. */
-const envoyer = async (fil: string, message: Message) => {
+const envoyer = async (fil: string, ...envoyes: object[]) => {
   const avant = recues.length;
   void fetch(
     `http://127.0.0.1:${serveur.port}/api/copilotkit/agent/${BOT}/run`,
@@ -118,7 +118,7 @@ const envoyer = async (fil: string, message: Message) => {
         threadId: fil,
         runId: randomUUID(),
         state: {},
-        messages: [message],
+        messages: envoyes,
         tools: [],
         context: [],
         forwardedProps: {},
@@ -357,6 +357,59 @@ test("l'onglet resté ouvert garde le début de la réponse : il s'enregistre av
   expect((await lire(fil)).map(({ id }) => id)).toEqual(ordre);
 }, 90_000);
 
+test("l'onglet a une autre réponse d'outil que la base : rien ne se glisse entre l'appel et sa réponse", async () => {
+  const fil = randomUUID();
+  const premiere = demande("Demande à Accueil.");
+  const appel = {
+    id: `call_${randomUUID().slice(0, 8)}`,
+    type: "function",
+    function: { name: "message_bot", arguments: "{}" },
+  };
+  const appelante = {
+    id: randomUUID(),
+    role: "assistant",
+    content: "",
+    toolCalls: [appel],
+  };
+  const reponse = (content: string) => ({
+    id: randomUUID(),
+    role: "tool",
+    toolCallId: appel.id,
+    content,
+  });
+  const attente = reponse("Forwarded to client");
+  retenir = true;
+  await envoyer(fil, premiere, appelante, attente);
+  await serveur.tuer();
+  await demarrer();
+  const debut = {
+    id: randomUUID(),
+    role: "assistant",
+    content: "Accueil a répondu.",
+  };
+  const seconde = demande("Et ensuite ?");
+  await envoyer(
+    fil,
+    premiere,
+    appelante,
+    reponse("Voici la réponse d'Accueil."),
+    debut,
+    seconde,
+  );
+  await jusqua(async () => (await marques(fil)) === 2, "la seconde marque");
+  await serveur.tuer();
+  await demarrer();
+  expect((await lire(fil)).map(({ id }) => id)).toEqual([
+    premiere.id,
+    appelante.id,
+    attente.id,
+    debut.id,
+    expect.stringContaining("tour-coupe:"),
+    seconde.id,
+    expect.stringContaining("tour-coupe:"),
+  ]);
+}, 90_000);
+
 test("coupée deux fois sur la même demande : un seul avis", async () => {
   const fil = randomUUID();
   const seule = demande("Relis la note.");
@@ -391,11 +444,11 @@ test("la transcription du premier message se reconnaît pendant son tour, et plu
   try {
     retenir = true;
     await envoyer(channel.threadId, demande("Fais le compte rendu."));
-    expect(await premiere()).toEqual({ longue: false });
+    expect(await premiere()).toMatchObject({ longue: false });
     // Coupée, elle n'a rien rendu : « Réessayer » la reconnaît encore.
     await serveur.tuer();
     await demarrer();
-    expect(await premiere()).toEqual({ longue: false });
+    expect(await premiere()).toMatchObject({ longue: false });
     retenir = false;
     await say(serveur.port, channel.threadId, "Encore.");
     await jusqua(

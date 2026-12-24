@@ -50,7 +50,8 @@ const evenements = (tour: Tour, clos: boolean): BaseEvent[] =>
 
 /**
  * Postgres refuse U+0000 et une moitié de paire UTF-16 dans un `jsonb`, et la demande se perdrait
- * avec eux : U+FFFD à leur place, comme dans `cleanText`. La fin du tour réécrit le message.
+ * avec eux : U+FFFD à leur place, comme dans `cleanText`. La fin du tour, elle, échoue encore sur un tel
+ * caractère (#1928).
  */
 const lisible = (value: unknown): unknown => {
   if (typeof value === "string")
@@ -107,7 +108,11 @@ function avecLaDemande(
     if (!ids.includes(id)) {
       if (role === "tool" && repondus.has(toolCallId)) continue;
       const apres = role === "user" ? -1 : ids.indexOf(precedent);
-      const place = apres === -1 ? messages.length : apres + 1;
+      let place = apres === -1 ? messages.length : apres + 1;
+      // Jamais entre un appel et ses réponses, même quand la base garde la sienne : le modèle lirait un
+      // appel resté sans réponse.
+      while ((messages[place] as Message | undefined)?.role === "tool")
+        place += 1;
       messages.splice(place, 0, message);
       ids.splice(place, 0, id);
       ajoutes += 1;
