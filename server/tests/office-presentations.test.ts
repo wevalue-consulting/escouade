@@ -269,6 +269,27 @@ describe("une présentation PowerPoint", () => {
     );
   });
 
+  test("une discussion résolue ou fermée le dit, ses réponses aussi ; une discussion ouverte, non (#2009)", async () => {
+    const texte = (text: string) =>
+      `<p188:txBody><a:bodyPr/><a:p><a:r><a:t>${text}</a:t></a:r></a:p></p188:txBody>`;
+    const text = await textOf(
+      pptx([
+        {
+          shapes: psp(ap("Calendrier")),
+          modernComments: `<p188:cm id="{A}" status="resolved"><p188:replyLst><p188:reply id="{B}">${texte("deux")}</p188:reply></p188:replyLst>${texte("un")}</p188:cm><p188:cm id="{C}" status="active">${texte("trois")}</p188:cm><p188:cm id="{D}" status="closed">${texte("quatre")}</p188:cm>`,
+        },
+      ]),
+    );
+    expect(text).toContain(
+      [
+        "[commentaire 1], résolu : un",
+        "[commentaire 2] réponse, résolu : deux",
+        "[commentaire 3] : trois",
+        "[commentaire 4], résolu : quatre",
+      ].join("\n"),
+    );
+  });
+
   test("image, média, objet incorporé, graphique, SmartArt, masque, disposition et macro ne sont jamais ouverts, et aucune relation externe n'est suivie", async () => {
     const requests: string[] = [];
     const server = Bun.serve({

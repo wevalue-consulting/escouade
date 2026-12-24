@@ -1994,3 +1994,82 @@ describe("les en-têtes et pieds de page", () => {
     );
   });
 });
+
+/*
+ * Escouade (#2009) : un commentaire résolu se lisait comme encore ouvert, et une réponse ne disait pas
+ * à quel commentaire elle répond.
+ */
+describe("un commentaire résolu ou une réponse le dit (#2009)", () => {
+  const lignes = (text: string) =>
+    text.split("\n").filter((line) => /^\[commentaire \d+\] \(/.test(line));
+
+  const word = (extended: string | null) => {
+    const W14 =
+      'xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"';
+    const comment = (id: number, ...paras: string[]) =>
+      `<w:comment w:id="${id}" w:author="A${id}">${paras.map((para) => `<w:p ${W14} w14:paraId="${para}"><w:r><w:t>${para}</w:t></w:r></w:p>`).join("")}</w:comment>`;
+    return docx(
+      `<w:p><w:r><w:t>Corps</w:t></w:r>${[1, 2, 3, 4].map((id) => `<w:r><w:commentReference w:id="${id}"/></w:r>`).join("")}</w:p>`,
+      {
+        comments: `${comment(1, "0A", "0B")}${comment(2, "0C")}${comment(3, "0D")}${comment(4, "0E")}`,
+        ...(extended === null
+          ? {}
+          : {
+              relationships:
+                '<Relationship Id="rIdEx" Type="http://schemas.microsoft.com/office/2011/relationships/commentsExtended" Target="commentsExtended.xml"/>',
+              files: [
+                {
+                  name: "word/commentsExtended.xml",
+                  data: `<?xml version="1.0"?><w15:commentsEx xmlns:w15="http://schemas.microsoft.com/office/word/2012/wordml">${extended}</w15:commentsEx>`,
+                },
+              ],
+            }),
+      },
+    );
+  };
+
+  test("Word : résolu, réponse, et une réponse dont la discussion est résolue ; désignés par leur dernier paragraphe", async () => {
+    expect(
+      lignes(
+        await textOf(
+          word(
+            '<w15:commentEx w15:paraId="0B" w15:done="1"/><w15:commentEx w15:paraId="0C" w15:paraIdParent="0B" w15:done="0"/><w15:commentEx w15:paraId="0D" w15:done="0"/><w15:commentEx w15:paraId="0E" w15:paraIdParent="FF" w15:done="0"/>',
+          ),
+        ),
+      ),
+    ).toEqual([
+      "[commentaire 1] (A1), résolu : 0A / 0B",
+      "[commentaire 2] (A2), réponse au commentaire 1, résolu : 0C",
+      "[commentaire 3] (A3) : 0D",
+      "[commentaire 4] (A4), réponse : 0E",
+    ]);
+  });
+
+  test("Word : sans cette partie, les commentaires se lisent comme avant", async () => {
+    expect(lignes(await textOf(word(null)))).toEqual([
+      "[commentaire 1] (A1) : 0A / 0B",
+      "[commentaire 2] (A2) : 0C",
+      "[commentaire 3] (A3) : 0D",
+      "[commentaire 4] (A4) : 0E",
+    ]);
+  });
+
+  test("OpenDocument : les attributs de LibreOffice, dans le texte comme dans un passage supprimé", async () => {
+    const annotation = (name: string, attributes: string) =>
+      `<office:annotation xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0" office:name="${name}" ${attributes}><dc:creator>${name}</dc:creator><text:p>t</text:p></office:annotation>`;
+    expect(
+      lignes(
+        await textOf(
+          odt(
+            `<text:tracked-changes><text:changed-region text:id="s1"><text:deletion><office:change-info><dc:creator>A</dc:creator></office:change-info><text:p>x${annotation("c3", 'loext:resolved="true"')}</text:p></text:deletion></text:changed-region></text:tracked-changes><text:p>Corps${annotation("c1", 'loext:resolved="true"')}${annotation("c2", 'loext:parent-name="c1" loext:resolved="false"')}<text:change text:change-id="s1"/>${annotation("c4", 'loext:resolved="false"')}</text:p>`,
+          ),
+        ),
+      ),
+    ).toEqual([
+      "[commentaire 1] (c1), résolu : t",
+      "[commentaire 2] (c2), réponse au commentaire 1, résolu : t",
+      "[commentaire 3] (c3), résolu : t",
+      "[commentaire 4] (c4) : t",
+    ]);
+  });
+});

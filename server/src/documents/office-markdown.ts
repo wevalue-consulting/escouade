@@ -350,7 +350,18 @@ function byline(author: string, date: string): string {
   return parts.length > 0 ? ` (${parts.join(", ")})` : "";
 }
 
-type CommentSlot = { id: string; annotation?: Annotation };
+/**
+ * Escouade (#2009) : ce que le fichier dit de la discussion d'un commentaire. `key` : ce par quoi une
+ * réponse le désigne (`w14:paraId` dans Word, `office:name` dans LibreOffice) ; `parent` : le
+ * commentaire auquel il répond ; `resolved` : marqué « résolu ».
+ */
+type CommentThread = { key: string; parent?: string; resolved: boolean };
+
+type CommentSlot = {
+  id: string;
+  annotation?: Annotation;
+  thread?: CommentThread;
+};
 type NoteSlot = { id: string; text?: string };
 
 /** Ce que le corps a rencontré, numéroté dans l'ordre où il le rencontre. */
@@ -389,10 +400,27 @@ class Annexes {
   write(sink: Sink): void {
     if (this.comments.length > 0) {
       sink.add({ text: "Commentaires du document :", list: false });
-      this.comments.forEach(({ annotation }, index) => {
+      const byKey = new Map<string, number>();
+      for (const [index, { thread }] of this.comments.entries())
+        if (thread && thread.key !== "" && !byKey.has(thread.key))
+          byKey.set(thread.key, index);
+      this.comments.forEach(({ annotation, thread }, index) => {
         const by = byline(annotation?.author ?? "", annotation?.date ?? "");
+        // Escouade (#2009) : lu sans le dire, un point réglé passait pour encore ouvert.
+        const parent =
+          thread?.parent === undefined ? undefined : byKey.get(thread.parent);
+        const reply =
+          thread?.parent === undefined
+            ? ""
+            : parent === undefined
+              ? ", réponse"
+              : `, réponse au commentaire ${parent + 1}`;
+        // « Résolu » vaut pour la discussion : une réponse suit le commentaire auquel elle répond.
+        const resolved =
+          thread?.resolved ||
+          (parent !== undefined && this.comments[parent].thread?.resolved);
         sink.add({
-          text: `[commentaire ${index + 1}]${by} : ${annotation?.text || "(vide)"}`,
+          text: `[commentaire ${index + 1}]${by}${reply}${resolved ? ", résolu" : ""} : ${annotation?.text || "(vide)"}`,
           list: true,
         });
       });
@@ -1035,6 +1063,8 @@ function readWordNumbering(
 type WordContainer = {
   element: "w:comment" | "w:footnote" | "w:endnote";
   found: Map<string, Annotation>;
+  /** #2009 : pour chaque commentaire, l'identifiant de son dernier paragraphe (`w14:paraId`). */
+  keys: Map<string, string>;
   /**
    * Escouade (#1766) : les identifiants que le corps cite. Seuls ceux-là sont lus, une fois chacun :
    * une modification suivie d'un commentaire ou d'une note que rien ne rend n'est pas listée.
@@ -1282,6 +1312,9 @@ class WordReader implements XmlHandler {
         return;
       }
       case "w:p": {
+        const key = attributes["?:paraId"];
+        if (this.part && this.container && key !== undefined)
+          this.part.keys.set(this.container.id, key);
         const after = new Collector();
         this.paragraphs.push({
           text: this.pending,
@@ -1721,6 +1754,28 @@ const MARGINS_TITLE = "En-têtes et pieds de page :";
 const MARGIN_LABEL = { header: "En-tête :", footer: "Pied de page :" } as const;
 
 /**
+ * Escouade (#2009) : les discussions des commentaires d'un document Word (`commentsExtended.xml`, écrit
+ * depuis Word 2013) : par paragraphe de commentaire, celui auquel il répond, et s'il est résolu.
+ */
+function readWordThreads(bytes: Uint8Array | null): Map<string, CommentThread> {
+  const threads = new Map<string, CommentThread>();
+  if (!bytes) return threads;
+  parseXml(
+    bytes,
+    visit((name, attributes) => {
+      const key = attributes["?:paraId"];
+      if (name !== "?:commentEx" || key === undefined) return;
+      threads.set(key, {
+        key,
+        parent: attributes["?:paraIdParent"],
+        resolved: ooxmlTrue(attributes["?:done"]),
+      });
+    }),
+  );
+  return threads;
+}
+
+/**
  * Escouade (#1767) : les en-têtes, puis les pieds de page, sous leur titre, chaque texte distinct une
  * fois : un même en-tête répété d'une section à l'autre (première page, pages paires, sections) ne
  * s'écrit qu'une fois. Un en-tête vide n'écrit rien ; s'il est tout masqué, son texte masqué se compte
@@ -1847,10 +1902,11 @@ function readWord(
   const fill = (
     type: string,
     element: WordContainer["element"],
-    slots: { id: string; annotation?: Annotation; text?: string }[],
+    slots: (CommentSlot & { text?: string })[],
   ) => {
     if (slots.length === 0) return;
     const found = new Map<string, Annotation>();
+    const keys = new Map<string, string>();
     const bytes = part(type);
     if (bytes) {
       parseXml(
@@ -1858,14 +1914,21 @@ function readWord(
         new WordReader(new Collector(), styles, ordered, annexes, room, {
           element,
           found,
+          keys,
           cited: new Set(slots.map((slot) => slot.id)),
         }),
       );
     }
+    const threads =
+      element === "w:comment"
+        ? readWordThreads(part("commentsExtended"))
+        : new Map<string, CommentThread>();
     for (const slot of slots) {
       const annotation = found.get(slot.id);
-      if (element === "w:comment") slot.annotation = annotation;
-      else slot.text = annotation?.text;
+      if (element === "w:comment") {
+        slot.annotation = annotation;
+        slot.thread = threads.get(keys.get(slot.id) ?? "");
+      } else slot.text = annotation?.text;
     }
   };
   fill("comments", "w:comment", annexes.comments);
@@ -2546,6 +2609,15 @@ const REMOVED_SPACES: ReadonlySet<string> = new Set([
   "text:line-break",
 ]);
 
+/** La discussion d'un commentaire OpenDocument, dans l'extension de LibreOffice (`loext`, #2009). */
+function odfThread(attributes: Attributes): CommentThread {
+  return {
+    key: attributes["office:name"] ?? "",
+    parent: attributes["?:parent-name"],
+    resolved: attributes["?:resolved"] === "true",
+  };
+}
+
 /** Ajoute `text` à la dernière ligne, s'il y en a une. */
 function appendLast(lines: string[], text: string): void {
   if (lines.length > 0) lines[lines.length - 1] += text;
@@ -2568,6 +2640,7 @@ type Region = {
  */
 type RemovedAside = {
   note: "footnote" | "endnote" | null;
+  thread: CommentThread;
   id: string;
   author: string;
   date: string;
@@ -2721,7 +2794,8 @@ class OdtReader implements XmlHandler {
   }
 
   /** La marque d'un commentaire ou d'une note d'un passage supprimé, dont le texte va à sa liste. */
-  private markAside({ note, id, author, date, lines }: RemovedAside): string {
+  private markAside(aside: RemovedAside): string {
+    const { note, id, author, date, lines, thread } = aside;
     const { annexes } = this;
     const text = lines
       .map((line) => line.trim())
@@ -2730,8 +2804,10 @@ class OdtReader implements XmlHandler {
     if (note === null) {
       const marker = annexes.commentMarker(`odt-${annexes.comments.length}`);
       const slot = annexes.comments.at(-1);
-      if (slot)
+      if (slot) {
         slot.annotation = { author: author.trim(), date: dayOf(date), text };
+        slot.thread = thread;
+      }
       return marker;
     }
     const marker =
@@ -2920,9 +2996,11 @@ class OdtReader implements XmlHandler {
           this.annexes.commentMarker(`odt-${this.annexes.comments.length}`),
         );
         const collector = new Collector();
+        const slot = this.annexes.comments[this.annexes.comments.length - 1];
+        if (slot) slot.thread = odfThread(attributes);
         this.annotation = {
           collector,
-          slot: this.annexes.comments[this.annexes.comments.length - 1],
+          slot,
           author: "",
           date: "",
           field: null,
@@ -3023,6 +3101,7 @@ class OdtReader implements XmlHandler {
               ? "endnote"
               : "footnote",
         id: attributes["text:id"] ?? "",
+        thread: odfThread(attributes),
         author: "",
         date: "",
         lines: [],
@@ -5022,7 +5101,7 @@ function slideHeading(index: number, count: number, hidden: boolean): Block {
 }
 
 /** Un commentaire d'une diapositive : son auteur, sa date, son texte, et s'il répond à un autre. */
-type SlideComment = Annotation & { reply: boolean };
+type SlideComment = Annotation & { reply: boolean; resolved?: boolean };
 
 /**
  * Ce qui suit le texte d'une diapositive : ses notes de l'orateur sur une ligne, puis ses
@@ -5045,7 +5124,7 @@ function writeSlideAnnexes(
   for (const comment of comments) {
     const by = byline(comment.author, comment.date);
     sink.add({
-      text: `[commentaire ${numbered.next++}]${comment.reply ? " réponse" : ""}${by} : ${comment.text || "(vide)"}`,
+      text: `[commentaire ${numbered.next++}]${comment.reply ? " réponse" : ""}${by}${comment.resolved ? ", résolu" : ""} : ${comment.text || "(vide)"}`,
       list: true,
     });
   }
@@ -5373,6 +5452,8 @@ type PendingComment = {
   author: string;
   date: string;
   reply: boolean;
+  /** #2009 : la discussion est résolue ou fermée ; ses réponses la suivent. */
+  resolved: boolean;
   depth: number;
   paragraphs: string[];
 };
@@ -5398,6 +5479,9 @@ function readSlideComments(
     author: authors.get(attributes.authorId ?? "") ?? "",
     date: dayOf(attributes.dt ?? attributes.created),
     reply: isReply,
+    resolved: isReply
+      ? (comment?.resolved ?? false)
+      : attributes.status === "resolved" || attributes.status === "closed",
     depth,
     paragraphs: [],
   });
@@ -5454,6 +5538,7 @@ function readSlideComments(
       date: pending.date,
       text,
       reply: pending.reply,
+      resolved: pending.resolved,
     };
   }
   return comments;
