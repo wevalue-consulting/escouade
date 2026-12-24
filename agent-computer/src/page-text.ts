@@ -41,8 +41,11 @@ export function pageText({
    * avoir son propre `Text` : ces lectures passent donc par le prototype du navigateur, et le genre d'un nœud par
    * son numéro.
    */
-  const native = (name: string): PropertyDescriptor => {
-    let from: object | null = document.documentElement;
+  const native = (
+    name: string,
+    of: object = document.documentElement,
+  ): PropertyDescriptor => {
+    let from: object | null = of;
     while (from && !Object.hasOwn(from, name))
       from = Object.getPrototypeOf(from);
     return (from && Object.getOwnPropertyDescriptor(from, name)) ?? {};
@@ -51,6 +54,16 @@ export function pageText({
   const childNodes = native("childNodes").get;
   const matches = native("matches").value;
   const checkVisibility = native("checkVisibility").value;
+  /** Ce qu'un texte occupe à l'écran, ligne par ligne. */
+  const rectsOf = (node: Text): DOMRect[] => {
+    // Sur le prototype : une image nommée « createRange » passerait devant.
+    const range: Range = native(
+      "createRange",
+      Object.getPrototypeOf(document),
+    ).value.call(document);
+    range.selectNodeContents(node);
+    return Array.from(range.getClientRects());
+  };
 
   let text = "";
   /** Ce qui sépare du texte précédent, écrit seulement si du texte suit. */
@@ -93,16 +106,14 @@ export function pageText({
   };
   /** La page laisse-t-elle un blanc entre la fin d'un texte et le début du suivant ? */
   const apart = (before: Text, after: Text): boolean => {
-    const range = new Range();
-    range.selectNodeContents(before);
-    const one = [...range.getClientRects()].at(-1);
-    range.selectNodeContents(after);
-    const two = range.getClientRects()[0];
+    const one = rectsOf(before).at(-1);
+    const two = rectsOf(after)[0];
     if (!one || !two) return false;
-    // Par leurs milieux : deux lignes serrées se chevauchent, et un exposant monte un peu.
+    // Le milieu du plus petit est dans la hauteur du plus grand : deux lignes serrées se chevauchent
+    // sans aller jusque-là, et un exposant ou une petite unité y est.
     const sameLine =
       Math.abs(one.top + one.bottom - two.top - two.bottom) <
-      Math.min(one.height, two.height);
+      Math.max(one.height, two.height);
     if (sameLine)
       return Math.max(two.left - one.right, one.left - two.right) > 1;
     // À la ligne : un mot ou une adresse qui se poursuit dans sa boîte, ou un autre bouton, une image.
@@ -111,19 +122,11 @@ export function pageText({
 
   const readText = (node: Text, style: CSSStyleDeclaration) => {
     if (style.visibility !== "visible") return;
-    if (!node.data.trim()) {
-      // Entre deux cases d'une grille, des blancs gardés ne s'affichent pas.
-      const range = new Range();
-      range.selectNodeContents(node);
-      if (
-        /^(pre|break-spaces)/.test(style.whiteSpace) &&
-        !range.getClientRects().length
-      )
-        return;
-    }
     // Seuls ces blancs se replient : une espace insécable sépare « 12 » de « 450 € ».
     const kept = /^(pre|break-spaces)/.test(style.whiteSpace);
     const raw = kept ? node.data : node.data.replace(/[ \t\n\r\f]+/g, " ");
+    // Entre deux cases d'une grille, des blancs gardés ne s'affichent pas.
+    if (kept && !raw.trim() && rectsOf(node).length === 0) return;
     const words = kept ? raw : raw.replace(/^ | $/g, "");
     if (!words) {
       if (raw) space = true;

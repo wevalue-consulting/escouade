@@ -162,6 +162,16 @@ describe.skipIf(!asked)("le texte d'une page", () => {
       "Nom",
     ],
     [
+      "une page qui a son propre Range, et une image nommée « createRange »",
+      "<script>window.Range = class {}</script><img name=createRange><i style=margin-right:9px>1</i><b>2</b>",
+      "1 2",
+    ],
+    [
+      "un grand nombre et une petite unité",
+      "<h1 style=font-size:36px>12<small style=font-size:12px;margin-left:8px>450 €</small></h1>",
+      "12 450 €",
+    ],
+    [
       "une liste ouverte",
       "<select multiple><option>Un</option><option selected>Deux</option></select>",
       "Un\nDeux",
