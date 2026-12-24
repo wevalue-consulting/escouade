@@ -1224,8 +1224,9 @@ Vérifiez qui parle et ce qui a été décidé avant de reprendre le passage.
 Un export coupe souvent une phrase en plusieurs passages, comme ceux de Teams, de Zoom et les
 sous-titres SRT. Une citation, ou des mots que vous tapez, se retrouvent aussi à cheval sur des
 passages qui se suivent : le résultat va du début du premier à la fin du dernier (#2084). Deux
-personnes ne forment jamais une seule citation quand le fichier les nomme. S'il ne nomme personne,
-rien ne le dit : ouvrez **Voir le contexte**.
+personnes ne forment pas une seule citation quand le fichier les nomme : par une balise, par
+« Participant 1 », ou par « Nom : » en début de ligne. S'il ne nomme personne, ou autrement, vérifiez
+qui parle avec **Voir le contexte**.
 
 Vous pouvez aussi sélectionner un repère cité, par exemple `00:07`. Pour une plage
 comme `00:58.00 – 00:01:37` ou `00:58 --> 01:37`, le raccourci indique le début.

@@ -173,6 +173,43 @@ describe("une citation coupée entre deux passages (#2084)", () => {
     ).toEqual([[1, 2]]);
   });
 
+  test("« Décision : » ouvre une phrase, pas une personne : la citation entière se retrouve", () => {
+    const decision = ["Décision : le budget est", "rejeté."];
+    const trouver = (texte: string, extrait: string) =>
+      chercher(texte, SRT_MIME, extrait).trouves;
+    const entiere = "Décision : le budget est rejeté";
+    expect(trouver(srt(decision), entiere)).toEqual([[1, 2]]);
+    expect(trouver(srt(["Participant 1: Bon.", ...decision]), entiere)).toEqual(
+      [[2, 3]],
+    );
+    // Les étiquettes nomment les voix de ce fichier : la suite n'en change pas.
+    expect(
+      trouver(
+        srt([
+          "Participant 1: Nous écartons cette idée.",
+          "On fait simple : deux créneaux.",
+        ]),
+        "cette idée. On fait simple : deux créneaux",
+      ),
+    ).toEqual([[1, 2]]);
+  });
+
+  test("« M. Roy » et « J. Martin » sont des noms, et un tiret au milieu d'un passage change de voix", () => {
+    const trouver = (lignes: string[]) =>
+      chercher(srt(lignes), SRT_MIME, "Le budget est rejeté").trouves;
+    expect(
+      trouver(["Zoé: On vote ?\nM. Roy: Le budget est", "Zoé: rejeté."]),
+    ).toEqual([]);
+    expect(trouver(["J. Martin: Le budget est", "J. Martin: rejeté."])).toEqual(
+      [[1, 2]],
+    );
+    expect(trouver(["- Le budget est", "- rejeté."])).toEqual([]);
+    expect(trouver(["- On vote ?\n- Le budget est", "rejeté."])).toEqual([
+      [1, 2],
+    ]);
+    expect(trouver(["Le budget", "est\n- Non.", "rejeté."])).toEqual([]);
+  });
+
   test("un passage qui contient déjà les mots n'est rendu qu'une fois ; la suite du passage d'avant, elle, se trouve", () => {
     const texte = srt([
       "Voici le compte",
