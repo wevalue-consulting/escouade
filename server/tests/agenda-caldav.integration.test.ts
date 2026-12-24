@@ -431,7 +431,8 @@ describe("l'agenda dans le magasin (#1051)", () => {
       expect(agenda.objets.size).toBe(1);
       const [faite] = await cardsFor(continuation);
       expect(faite?.status).toBe("completed");
-      expect(faite?.result?.error).toBeUndefined();
+      if (!faite?.result) throw new Error("le rappel n'a pas de résultat");
+      expect(faite.result.error).toBeUndefined();
       // Après la décision, la carte garde le nom que la personne a lu.
       expect(await carte()).toMatchObject(montree);
       // Le registre garde l'identifiant, jamais le nom.
