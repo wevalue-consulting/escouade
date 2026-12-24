@@ -5332,6 +5332,35 @@ describe("#629 : un fait observé n'est rendu que tant que la personne est de se
     expect(await promptDe(financesA)).not.toContain(MONTANT);
     expect(await passageDeA()).toContain(DICTE);
   });
+
+  /*
+   * #757 : la limite, telle que décidée le 8 décembre 2026. L'historique d'avant un changement de service
+   * n'est pas fermé pour la mémoire : un fait relu dans une ancienne conversation et retenu après le
+   * changement porte les services d'aujourd'hui. Il reste à la personne seule.
+   */
+  test("#757 : un fait de l'ancien service, retenu après le changement, porte le nouveau et reste à A", async () => {
+    const fait = `Report des finances relu : ${suite}-7 310,40 euros.`;
+    await affecter(financesA, [rh.service]);
+    try {
+      const { id, duplicate } = JSON.parse(
+        await outilsDe(financesA).retenir(fait),
+      ) as { id: string; duplicate: boolean };
+      expect(duplicate).toBe(false);
+      expect(await promptDe(financesA)).toContain(fait);
+      expect(
+        (await listeDe(financesA)).find((souvenir) => souvenir.id === id)
+          ?.withheld,
+      ).toBeNull();
+      // B, du même service, avec le même collègue IA, ne le reçoit pas.
+      expect(await promptDe(rhB)).not.toContain(fait);
+      expect(await outilsDe(rhB).rappeler()).not.toContain(fait);
+      // De retour aux finances seules, A ne le reçoit plus : il porte les ressources humaines.
+      await affecter(financesA, [finances.service]);
+      expect(await promptDe(financesA)).not.toContain(fait);
+    } finally {
+      await affecter(financesA, [finances.service]);
+    }
+  });
 });
 
 /**

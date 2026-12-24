@@ -4644,6 +4644,10 @@ d'une tâche programmée.
   si elle est de votre service.
 - **Le même fait, retenu de nouveau** dans votre nouveau service, garde les services de la première
   fois. Mémorisez-le vous-même s'il doit servir.
+- **Une limite : vos anciennes conversations restent ouvertes** (#757). Si, après avoir changé de service, un
+  collègue IA y relit une information de l'ancien service et la retient pour la première fois, ce souvenir
+  porte vos services d'aujourd'hui : il sert dans vos conversations actuelles. Personne d'autre que vous ne
+  le reçoit. S'il ne doit plus servir, **Oubliez**-le dans **Vos souvenirs**.
 
 ## Notifications
 
