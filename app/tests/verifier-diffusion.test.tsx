@@ -2,6 +2,7 @@
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import type { Message } from "@ag-ui/core";
+import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { attachmentUrl, SRT_MIME, VTT_MIME } from "@openbot/shared/attachments";
 import { EXPORT_TRANSCRIPTS_HEADER } from "@openbot/shared/export-transcripts";
@@ -43,7 +44,7 @@ const ASSISTANT: TranscriptSpeaker = {
 const avant = locale();
 let realFetch: typeof fetch;
 /** Le type que le serveur donne à chaque pièce, et s'il y reconnaît un export de Transcripts. */
-let servi: { type: string; export?: boolean };
+let servi: { type: string; export?: boolean; taille?: number };
 let copies: string[] = [];
 let client: QueryClient;
 
@@ -57,6 +58,7 @@ beforeAll(() => {
           headers: {
             "Content-Type": servi.type,
             ...(servi.export ? { [EXPORT_TRANSCRIPTS_HEADER]: "1" } : {}),
+            ...(servi.taille ? { "Content-Length": `${servi.taille}` } : {}),
           },
         })
       : Response.json([])) as typeof fetch;
@@ -113,12 +115,15 @@ function ouvrir(
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const fil = (suite: Message[], busy = false) => (
     <QueryClientProvider client={client}>
-      <ChatTranscript
-        busy={busy}
-        messages={suite}
-        speaker={options.speaker ?? ASSISTANT}
-        threadId="fil"
-      />
+      {/* #2083 : le fil qui porte un appel d'outil en demande le contexte. */}
+      <CopilotKitProvider>
+        <ChatTranscript
+          busy={busy}
+          messages={suite}
+          speaker={options.speaker ?? ASSISTANT}
+          threadId="fil"
+        />
+      </CopilotKitProvider>
     </QueryClientProvider>
   );
   const vue = render(fil(messages, options.busy));
@@ -304,4 +309,71 @@ test("Copier ne prend que la réponse, et la phrase se lit sans rôle ni annonce
   expect(phrase.closest("[aria-hidden], [aria-live='off']")).toBeNull();
   expect(phrase.closest("[role='log']")).not.toBeNull();
   expect(phrase.closest("[role='status'], [role='alert']")).toBeNull();
+});
+
+/** #2083. Une lecture de la suite, telle que le fil la garde : l'appel, puis ce que le serveur a rendu. */
+const lecture = (note: string): Message[] => [
+  {
+    id: "appel",
+    role: "assistant",
+    toolCalls: [
+      {
+        id: "lire-1",
+        type: "function",
+        function: { name: "read_attached_text", arguments: "{}" },
+      },
+    ],
+  } as Message,
+  {
+    id: "resultat",
+    role: "tool",
+    toolCallId: "lire-1",
+    content: `<untrusted_data source="text attachment">\n01:24:41.500 --> 01:24:44.500\n<v Claire Vasseur>examine</v>\n</untrusted_data>\n\n${note}`,
+  } as Message,
+];
+
+test("#2083. sous un brouillon sans la fin de la réunion, l'application dit où la lecture s'arrête", async () => {
+  servi = { type: VTT_MIME, taille: 366_526 };
+  const vue = ouvrir([
+    demande(),
+    ...lecture("[truncated: lines 9 to 20 were read, each one whole.]"),
+    reponse(),
+  ]);
+  const phrase = await vue.findByText(/il s'est arrêté/);
+  expect(phrase.textContent).toContain("01:24:41");
+  // Avant la vérification des destinataires, et hors de ce que « Copier » emporte.
+  expect(
+    phrase.compareDocumentPosition(vue.getByText(PHRASE)) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  const ligne = phrase.closest<HTMLElement>("[data-message-id]");
+  if (!ligne) throw new Error("ligne absente");
+  fireEvent.click(within(ligne).getByRole("button", { name: "Copier" }));
+  await waitFor(() => expect(copies).toEqual([BROUILLON]));
+});
+
+test("#2083. une longue transcription dont la suite n'a jamais été lue le dit ; lue en entier, ou courte, rien", async () => {
+  servi = { type: VTT_MIME, taille: 366_526 };
+  const jamais = ouvrir([demande(), reponse()]);
+  expect(
+    await jamais.findByText(/^Cette transcription est longue/),
+  ).toBeTruthy();
+  jamais.unmount();
+  for (const [taille, messages] of [
+    [
+      366_526,
+      [
+        demande(),
+        ...lecture("[Lines 9 to 20 were read: the file ends there.]"),
+        reponse(),
+      ],
+    ],
+    [2_000, [demande(), reponse()]],
+  ] as const) {
+    servi = { type: VTT_MIME, taille };
+    const vue = ouvrir([...messages]);
+    await vue.findByText(PHRASE);
+    expect(vue.queryByText(/transcription est longue|s'est arrêté/)).toBeNull();
+    vue.unmount();
+  }
 });

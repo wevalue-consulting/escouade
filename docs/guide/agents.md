@@ -1324,8 +1324,10 @@ garantir que rien d'autre ne manque.
 texte nettoyé, soit environ une heure et demie de réunion. Au-delà, il lit la suite en plusieurs
 fois, d'environ 19 000 caractères chacune. Chaque lecture s'arrête à la fin d'un passage entier :
 jamais entre un horaire et ses paroles. Il ne relit rien et ne saute rien. Vous n'avez plus à
-découper le fichier : joignez l'export entier. S'il répond avant d'avoir tout lu, il doit le dire.
-Demandez-lui alors jusqu'à quel passage il est allé, puis de lire la suite. Un nouvel envoi du même
+découper le fichier : joignez l'export entier. Pour un premier brouillon par **Préparer le compte
+rendu**, il peut lire ainsi environ 400 000 caractères ; pour une autre demande, environ 250 000 par
+réponse (#2083). S'il répond avant d'avoir tout lu, il doit le dire. Demandez-lui alors jusqu'à quel
+passage il est allé, puis de lire la suite. Un nouvel envoi du même
 fichier crée une autre copie.
 
 ## Après la réunion, du compte rendu aux échéances
@@ -1355,7 +1357,16 @@ la demande proposée, ils peuvent servir dès le premier message. Pour ajouter u
 Une transcription de plus de 120 000 caractères, soit plus d'une heure et demie de réunion
 environ, ne se lit pas d'un coup. Son premier brouillon reste sans appel à vos applications. Le
 collègue IA y reçoit un seul outil, celui qui lit la suite de la transcription : il la lit en
-plusieurs fois, jusqu'au dernier passage, avant de rédiger (#1403).
+plusieurs fois, jusqu'au dernier passage, avant de rédiger (#1403). Il s'arrête vers 400 000
+caractères. Un export de Teams écrit un identifiant, un horaire et un nom pour chaque bout de phrase :
+dans nos fichiers d'essai, deux heures de réunion y prennent jusqu'à 370 000 caractères, deux fois plus
+que dans un SRT (#2083).
+
+Si la lecture s'arrête avant la fin, une phrase de l'application le dit sous ce premier brouillon :
+« Le collègue IA n'a pas lu la réunion jusqu'au bout : il s'est arrêté à 01:24:41. » Ce qui suit cet
+horaire manque au brouillon. Demandez-lui, dans le même fil, de lire la suite de la transcription,
+puis de compléter. La phrase ne se copie pas avec la réponse. Elle reste sous ce brouillon, même
+quand la suite a été lue ensuite.
 
 Vérifiez d'abord qui peut recevoir le compte rendu, en entier ou en extrait. Un « à confirmer » du
 brouillon ne suffit pas : sous « Points à confirmer », il peut demander si une personne de plus doit le

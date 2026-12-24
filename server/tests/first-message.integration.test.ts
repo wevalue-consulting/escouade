@@ -30,6 +30,7 @@ import { turnContent } from "../src/channels/file-d-attente-serveur";
 import { createModelChoices } from "../src/channels/model-choice";
 import { installPdfOcr } from "../src/channels/pdf-attachments";
 import { createChannelStore } from "../src/channels/routes";
+import { draftSteps } from "../src/channels/texte-joint";
 import { createThreadIdentity } from "../src/channels/thread-identity";
 import { ASKED_RUN, isAskedRun } from "../src/copilot";
 import { createDatabase } from "../src/db/client";
@@ -538,3 +539,138 @@ test("première pièce scannée : la reprise ne renvoie pas le PDF au service OC
     unset();
   }
 });
+
+/**
+ * #2083. Une réunion de deux heures exportée de Teams : un identifiant, un horaire et un nom pour chaque
+ * bout de phrase. Huit étapes n'en lisaient que 253 000 caractères : la fin manquait au brouillon.
+ */
+const exportTeams = (passages: number, fin: string) =>
+  `WEBVTT\n\n${Array.from({ length: passages }, (_, index) => {
+    const s = index * 3;
+    const heure = (t: number) =>
+      [Math.floor(t / 3600), Math.floor(t / 60) % 60, t % 60]
+        .map((n) => String(n).padStart(2, "0"))
+        .join(":");
+    const mots =
+      index === passages - 1
+        ? fin
+        : `le comité examine la mesure ${index + 1} et`;
+    return `4f1c2a90-7b3e-4d52-9c11-0a6f5e2d8b77/${index}-0\n${heure(s)}.140 --> ${heure(s + 2)}.900\n<v Claire Vasseur>${mots}</v>`;
+  }).join("\n\n")}\n`;
+
+/** Un modèle qui suit chaque note de reprise, puis répond : ce qu'il a reçu, étape par étape. */
+function modeleQuiLitLaSuite() {
+  const recus: { texte: string; outils: number }[] = [];
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      const body = (await request.json()) as {
+        messages: { content: unknown }[];
+        tools?: unknown[];
+      };
+      const texte = JSON.stringify(body.messages.at(-1)?.content);
+      recus.push({ texte, outils: body.tools?.length ?? 0 });
+      const suite =
+        /call read_attached_text with attachmentId ([0-9a-f-]{36}) and startLine (\d+)/.exec(
+          texte,
+        );
+      const delta =
+        suite && body.tools?.length
+          ? {
+              tool_calls: [
+                {
+                  index: 0,
+                  id: `call_${recus.length}`,
+                  type: "function",
+                  function: {
+                    name: "read_attached_text",
+                    arguments: JSON.stringify({
+                      attachmentId: suite[1],
+                      startLine: Number(suite[2]),
+                    }),
+                  },
+                },
+              ],
+            }
+          : { content: "Brouillon." };
+      const morceau = (d: object, finish: string | null) =>
+        `data: ${JSON.stringify({ id: "x", object: "chat.completion.chunk", created: 0, model: "m", choices: [{ index: 0, delta: d, finish_reason: finish }] })}\n\n`;
+      return new Response(
+        `${morceau({ role: "assistant", ...delta }, null)}${morceau({}, "tool_calls" in delta ? "tool_calls" : "stop")}data: [DONE]\n\n`,
+        { headers: { "content-type": "text/event-stream" } },
+      );
+    },
+  });
+  return {
+    recus,
+    baseUrl: `http://127.0.0.1:${server.port}/v1`,
+    stop: () => server.stop(true),
+  };
+}
+
+for (const [cas, passages, entiere] of [
+  // Environ 330 000 caractères : au-delà de ce que huit étapes lisent.
+  ["deux heures : lue jusqu'à la dernière phrase", 2600, true],
+  // Environ 510 000 caractères : le plafond arrête la lecture, et la dernière réponse part sans outil.
+  ["au-delà du plafond : la lecture s'arrête", 4000, false],
+] as const) {
+  test(`#2083, un export Teams, ${cas}`, async () => {
+    const { owner, bot, send } = await setup();
+    const fin = "TEMOIN-FIN, le budget du belvédère est rejeté.";
+    const contenu = exportTeams(passages, fin);
+    expect(contenu.length).toBeGreaterThan(253_000);
+    const response = await send(owner, (form) => {
+      form.set("text", MINUTES_REQUEST_FR);
+      form.set("file", new File([contenu], "teams.vtt"));
+    });
+    expect(response.status).toBe(201);
+    const { channelId } = (await response.json()) as { channelId: string };
+    const channel = await store.get(owner, channelId);
+    const [message] = (await queue.list(owner.id, channelId)).messages;
+    if (!channel || !message) throw new Error("Premier message absent.");
+    const endpoint = modeleQuiLitLaSuite();
+    const adresse = process.env.OPENAI_BASE_URL;
+    try {
+      process.env.OPENAI_BASE_URL = endpoint.baseUrl;
+      const agent = (
+        await createActorAgentResolver({
+          model,
+          loadAgents: async () => [
+            {
+              id: bot.id,
+              name: bot.name,
+              type: "built_in",
+              systemPrompt: "Rédige.",
+            },
+          ],
+          resolveModelApiKey: async () => "synthetic-key",
+          loadAttachmentForActor: (id) => loadActorAttachment(database, id),
+        }).resolveAgentForActor(owner, bot.id, { holdsTools: isAskedRun })
+      ).clone();
+      agent.threadId = channel.threadId;
+      agent.addMessage({
+        id: message.id,
+        role: "user",
+        content: turnContent(message.text, message.attachments),
+      });
+      await agent.runAgent({
+        runId: randomUUID(),
+        forwardedProps: { [ASKED_RUN]: true },
+      });
+      const lus = endpoint.recus.map(({ texte }) => texte).join("\n");
+      expect(lus.includes("TEMOIN-FIN")).toBe(entiere);
+      // Chaque lecture sert : la réponse suit la dernière, sans étape de plus.
+      expect(endpoint.recus.length).toBeGreaterThan(8);
+      expect(endpoint.recus.length).toBeLessThanOrEqual(
+        draftSteps(Buffer.byteLength(contenu)),
+      );
+      // Au plafond, le serveur retire les outils et demande de dire ce qui manque.
+      expect(endpoint.recus.at(-1)?.texte.includes("last step")).toBe(!entiere);
+    } finally {
+      if (adresse === undefined) delete process.env.OPENAI_BASE_URL;
+      else process.env.OPENAI_BASE_URL = adresse;
+      await endpoint.stop();
+    }
+  }, 30_000);
+}
