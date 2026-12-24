@@ -166,6 +166,36 @@ const MUTANTS: Mutant[] = [
     file: MESSAGERIE,
     edits: [A_COTE, chaqueMorceauGardeEn("Buffer.concat([morceau])")],
   },
+  // Escouade (#1009) : ce que les mesures de #596 ne voyaient pas.
+  {
+    name: "le message reçu en flux rassemblé par `messageDe`, avant `lireSource` (avant #404)",
+    file: MESSAGERIE,
+    edits: [
+      [
+        "  return { trouve: true, lu: await lireSource(content, numero) };",
+        "  const recue: Buffer[] = [];\n  for await (const bloc of content) recue.push(bloc as Buffer);\n  return { trouve: true, lu: await lireSource(Buffer.concat(recue), numero) };",
+      ],
+    ],
+  },
+  {
+    name: "un cache du module garde la dernière pièce lue, d'une lecture à l'autre",
+    file: MESSAGERIE,
+    edits: [
+      [
+        "async function messageDe(\n",
+        "const derniere: { lue?: unknown } = {};\nasync function messageDe(\n",
+      ],
+      [
+        "  return { trouve: true, lu: await lireSource(content, numero) };",
+        "  const lu = await lireSource(content, numero);\n  derniere.lue = lu.gardee ?? derniere.lue;\n  return { trouve: true, lu };",
+      ],
+    ],
+  },
+  {
+    name: "chaque morceau de chaque pièce gardé en tableau de nombres (`Array.from`) : il ne vit que dans le tas JavaScript",
+    file: MESSAGERIE,
+    edits: [A_COTE, chaqueMorceauGardeEn("Array.from(morceau)")],
+  },
 ];
 
 /**

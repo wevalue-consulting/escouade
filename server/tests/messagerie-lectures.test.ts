@@ -39,6 +39,9 @@ import {
   type Lecture,
   messageAPiecesDe,
   PIECES_MESUREES,
+  RESTES,
+  type Reste,
+  type Tenu,
   TAILLE_DE_LA_FIN,
   TAILLE_MESUREE,
 } from "./support/memoire-lecture-messagerie";
@@ -1034,7 +1037,7 @@ describe("read_mail et summarize_mail listent les pièces jointes sans en garder
       // analyse est donc mesurée seule, dans un processus à part qui ne fait qu'elle
       // (`support/memoire-lecture-messagerie.ts`), avec un environnement vide : rien de celui des
       // tests, ni base ni réglage.
-      const mesurer = async (lecture: Lecture) => {
+      const mesurer = async (lecture: Lecture | Reste) => {
         const fils = Bun.spawn(
           [
             process.execPath,
@@ -1059,31 +1062,61 @@ describe("read_mail et summarize_mail listent les pièces jointes sans en garder
           throw new Error(
             `la mesure « ${lecture} » a échoué (code ${code}, signal ${fils.signalCode}) : ${erreurs}`,
           );
-        const mesure: unknown = JSON.parse(sortie);
-        if (typeof mesure !== "number" || !Number.isFinite(mesure))
+        const mesure = JSON.parse(sortie) as Tenu;
+        if (
+          !Number.isFinite(mesure?.horsDuTas) ||
+          !Number.isFinite(mesure?.dansLeTas)
+        )
           throw new Error(
             `la mesure « ${lecture} » n'est pas un nombre d'octets : ${sortie}`,
           );
         return mesure;
       };
+      // Le moins de trois processus. Une pièce lâchée reste parfois en mémoire jusqu'à la fin du
+      // processus : un témoin qui en rassemble une puis la lâche, sans passer par `messagerie.ts`, l'a
+      // gardée au moins 6 fois sur 900, machine chargée (#1009). Ce qu'un cache garde est là à chaque fois.
+      const mesurerLeMoins = async (reste: Reste): Promise<Tenu> => {
+        const vus = await Promise.all([1, 2, 3].map(() => mesurer(reste)));
+        return {
+          horsDuTas: Math.min(...vus.map((vu) => vu.horsDuTas)),
+          dansLeTas: Math.min(...vus.map((vu) => vu.dansLeTas)),
+        };
+      };
       const mesures = Object.fromEntries(
-        await Promise.all(
-          LECTURES.map(async (lecture) => [lecture, await mesurer(lecture)]),
-        ),
-      ) as Record<Lecture, number>;
-      const auDelaDuTemoin = (lecture: Lecture) =>
-        mesures[lecture] - mesures.témoin;
+        await Promise.all([
+          ...LECTURES.map(async (lecture) => [lecture, await mesurer(lecture)]),
+          ...RESTES.map(async (reste) => [reste, await mesurerLeMoins(reste)]),
+        ]),
+      ) as Record<Lecture | Reste, Tenu>;
       const taille = TAILLE_MESUREE;
-      // Le piège est armé : ce que garde le témoin qui garde tout, chaque morceau et chaque pièce
-      // rassemblée, deux fois le corps du message, se voit.
-      expect(auDelaDuTemoin("témoin qui garde tout")).toBeGreaterThan(
-        PIECES_MESUREES * taille,
-      );
-      // La liste ne tient rien de plus que le témoin : moins d'une demi-pièce, sur dix.
-      expect(auDelaDuTemoin("liste")).toBeLessThan(taille / 2);
-      // La lecture d'une pièce tient cette pièce, et moins d'une demi-pièce de plus.
-      expect(auDelaDuTemoin("pièce lue")).toBeGreaterThan(taille / 2);
-      expect(auDelaDuTemoin("pièce lue")).toBeLessThan(taille + taille / 2);
+      // Hors du tas, et dans le tas JavaScript, où vit seule une donnée gardée en nombres (#1009). Bun
+      // compte aussi dans le tas ce que ses objets tiennent dehors : les mêmes bornes valent.
+      for (const ou of ["horsDuTas", "dansLeTas"] as const) {
+        const auDelaDuTemoin = (lecture: Lecture) =>
+          mesures[lecture][ou] - mesures.témoin[ou];
+        // Le piège est armé : ce que garde le témoin qui garde tout, chaque morceau et chaque pièce
+        // rassemblée, deux fois le corps du message, se voit.
+        expect(auDelaDuTemoin("témoin qui garde tout")).toBeGreaterThan(
+          PIECES_MESUREES * taille,
+        );
+        // La liste ne tient rien de plus que le témoin : moins d'une demi-pièce, sur six.
+        expect(auDelaDuTemoin("liste")).toBeLessThan(taille / 2);
+        // La lecture d'une pièce tient cette pièce, et moins d'une demi-pièce de plus.
+        expect(auDelaDuTemoin("pièce lue")).toBeGreaterThan(taille / 2);
+        expect(auDelaDuTemoin("pièce lue")).toBeLessThan(taille + taille / 2);
+        // Les mêmes par les outils (#1009), donc par `messageDe` : le message n'est pas rassemblé avant
+        // d'être analysé.
+        expect(auDelaDuTemoin("read_mail")).toBeLessThan(taille / 2);
+        expect(auDelaDuTemoin("read_attachment")).toBeGreaterThan(taille / 2);
+        expect(auDelaDuTemoin("read_attachment")).toBeLessThan(
+          taille + taille / 2,
+        );
+        // Et rien d'une lecture à l'autre (#1009) : la suivante ne porte pas la pièce de la précédente.
+        expect(
+          mesures["reste de read_attachment"][ou] -
+            mesures["reste du témoin"][ou],
+        ).toBeLessThan(taille / 2);
+      }
     }, 60_000);
   });
 });
