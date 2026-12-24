@@ -29,9 +29,20 @@ import { agentListQueryOptions } from "@/lib/agents/queries";
 import { type ApprovalInboxData, approvalInboxOptions } from "@/lib/approvals";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useSessionView } from "@/lib/auth/session-watch";
-import { channelReadDenied } from "@/lib/channels/queries";
+import {
+  type AgentChannel,
+  channelKeys,
+  channelReadDenied,
+} from "@/lib/channels/queries";
+import {
+  groupTookMessage,
+  type ReturnedWords,
+  returnToGroup,
+  useHasReturnedWords,
+} from "@/lib/channels/returned-to-group";
 import {
   answerGroupQuestionMutationOptions,
+  type GroupConversation,
   type GroupMessage,
   groupKeys,
   groupQueryOptions,
@@ -54,6 +65,7 @@ import {
   SourcesLuesContext,
 } from "@/lib/sources-lues";
 import { Composer, toAgentOptions } from "./composer";
+import { outboxSession } from "./composer/offline-outbox";
 import {
   groupServiceLabel,
   readOnlyGroupNotice,
@@ -62,6 +74,11 @@ import {
 import { OfflineNotice, waitingForNetwork } from "./offline-notice";
 import { reperesCollegueIA, SpeakerHeader } from "./speaker";
 import { TeamBotConsentCard } from "./team-bot-consent";
+
+/** Un texte sans mention, comme la zone de saisie l'écrit. */
+function asWritten(text: string): ReturnedWords["segments"] {
+  return [{ type: "text", text }];
+}
 
 /**
  * One conversation with several Bots, read from the server's shared transcript.
@@ -86,6 +103,10 @@ import { TeamBotConsentCard } from "./team-bot-consent";
  * tour. Le message part au serveur, qui met son tour en file, et il reste pâli, marqué « En
  * attente », jusqu'à ce que son tour commence (`waitingForTurn`). Écrit hors ligne, il attend
  * d'abord le réseau (« En attente du réseau »), puis son tour.
+ *
+ * Escouade (#779) : ÉCHOUÉ APRÈS LE DÉPART DE LA PERSONNE, un message ou une réponse le dit où
+ * qu'elle soit, et ses mots lui reviennent (`lib/channels/returned-to-group.tsx`). Tant que cette vue
+ * est ouverte et montre le groupe, elle dit l'erreur elle-même et la zone de saisie rend les mots.
  */
 export function GroupChat({
   channelId,
@@ -138,11 +159,75 @@ export function GroupChat({
   const answer = useMutation(
     answerGroupQuestionMutationOptions(queryClient, channelId),
   );
+  // Escouade (#779) : la promesse d'un envoi survit à la vue qui l'a lancé, même en pause hors ligne.
+  // Fermée depuis, cette vue ne peut plus ni dire l'échec ni rendre les mots.
+  const returned = useHasReturnedWords(channelId);
+  const [session] = useState(outboxSession);
+  const viewOpen = useRef(true);
+  useLayoutEffect(() => {
+    viewOpen.current = true;
+    return () => {
+      viewOpen.current = false;
+    };
+  }, []);
+  /*
+   * Ouverte, elle ne montre plus ni l'erreur ni la zone de saisie si le groupe n'est plus lisible, par
+   * exemple parce que la personne vient d'en être retirée. Lu dans le cache : le groupe est relu avant
+   * que l'échec n'arrive ici (`onSettled`), et ce rendu-ci date de l'envoi. En lecture seule, seule une
+   * zone de saisie qui a des mots reste à l'écran.
+   */
+  const saysFailure = (fromComposer: boolean) => {
+    if (!viewOpen.current) return false;
+    const read = queryClient.getQueryState<GroupConversation | null>(
+      groupKeys.detail(channelId),
+    );
+    return (
+      read?.status === "success" &&
+      !!read.data &&
+      (fromComposer || !read.data.readOnly) &&
+      queryClient.getQueryState(channelKeys.detail(channelId))?.status !==
+        "error"
+    );
+  };
+  const orReturn = async (
+    words: ReturnedWords,
+    fromComposer: boolean,
+    run: () => Promise<unknown>,
+  ) => {
+    // Lu au départ de l'envoi : après une longue coupure, le canal n'est plus en cache.
+    const groupName = queryClient.getQueryData<AgentChannel>(
+      channelKeys.detail(channelId),
+    )?.name;
+    try {
+      await run();
+      groupTookMessage(channelId);
+    } catch (error) {
+      if (!saysFailure(fromComposer))
+        returnToGroup({
+          channelId,
+          groupName,
+          words,
+          error,
+          from: session,
+          // Même masquée, la zone de saisie de cette vue a déjà repris les siens.
+          held: !(viewOpen.current && fromComposer),
+        });
+      throw error;
+    }
+  };
   // Settled once the group has been read again: the answer is in the transcript, and the Bot's turn
   // on it is queued.
-  const answerTo = async (text: string, asked: WaitingQuestion) => {
-    await answer.mutateAsync({ id: asked.id, response: text });
-  };
+  const answerTo = (
+    response: string,
+    asked: WaitingQuestion,
+    /** Absents d'une réponse donnée dans la carte : la zone de saisie ne la reprend pas. */
+    segments?: ReturnedWords["segments"],
+  ) =>
+    orReturn(
+      { segments: segments ?? asWritten(response), questionId: asked.id },
+      segments !== undefined,
+      () => answer.mutateAsync({ id: asked.id, response }),
+    );
   /*
    * The inbox is read every 10 s, and a Bot that asks ends its turn on the question. Read again the
    * moment the Bots stop, so the question is above the composer when the reply that asks it is.
@@ -358,6 +443,9 @@ export function GroupChat({
                   queued.has(message.id) && message.ownerUserId === me?.id,
               )
               .map((message) => message.id)}
+            offlineIds={outgoing
+              .filter((line) => line.waitingForNetwork)
+              .map((line) => line.id)}
           />
           {/* The same drawer a conversation with one Bot draws its question in. */}
           {!unavailable && question ? (
@@ -380,6 +468,7 @@ export function GroupChat({
           <Composer
             groupId={channelId}
             questionId={question?.id}
+            returned={returned}
             agents={toAgentOptions(bots)}
             className="relative mt-auto w-full"
             commands={[]}
@@ -399,15 +488,18 @@ export function GroupChat({
             autoFocus
             onSubmit={async (draft) => {
               if (!draft.text) return;
+              const segments = draft.segments ?? asWritten(draft.text);
               if (question && (!draft.agentId || draft.agentId === askerId)) {
-                await answerTo(draft.text, question);
+                await answerTo(draft.text, question, segments);
                 return;
               }
-              await send.mutateAsync({
-                id: newId(),
-                text: draft.text,
-                agentId: draft.agentId,
-              });
+              await orReturn({ segments, questionId: question?.id }, true, () =>
+                send.mutateAsync({
+                  id: newId(),
+                  text: draft.text,
+                  agentId: draft.agentId,
+                }),
+              );
             }}
           />
         </div>
@@ -732,8 +824,8 @@ function OutgoingLine({
         </Bubble>
         {line.waitingForNetwork ? (
           <MessageFooter>
-            {/* `status`, as on a queued message: the banner above the composer has said why. */}
-            <span role="status">{waitingForNetwork()}</span>
+            {/* Pas une région : créée avec son texte, elle ne serait pas lue. `QueuedAnnouncer` l'annonce. */}
+            <span>{waitingForNetwork()}</span>
           </MessageFooter>
         ) : queued ? (
           <MessageFooter>
@@ -757,6 +849,9 @@ function queuedLabel(): string {
 /** Combien de temps la phrase reste dans la région avant qu'elle ne se vide. */
 const QUEUED_ANNOUNCEMENT_MS = 10_000;
 
+/** Ce qui distingue, parmi les attentes vues, celle du réseau de celle d'un tour. */
+const OFFLINE_LINE = "reseau:";
+
 /**
  * Escouade (#425) : l'annonce, pour un lecteur d'écran, qu'un message de la personne attend son tour.
  *
@@ -772,19 +867,32 @@ const QUEUED_ANNOUNCEMENT_MS = 10_000;
  * qui sort de l'attente entre deux tours, puis y revient, n'est pas annoncé de nouveau. La phrase se
  * vide au bout de dix secondes (`clearAfterMs`), comme celle de `ColleagueAnnouncer`.
  *
+ * Escouade (#779) : la même région annonce un message qui attend le réseau (`offlineIds`), avec sa
+ * phrase. Parti ensuite pendant qu'un collègue IA travaille, il est annoncé de nouveau : il attend
+ * alors autre chose.
+ *
  * Exporté pour être vérifié seul, avec un délai court.
  */
 export function QueuedAnnouncer({
   ids,
+  offlineIds = [],
   clearAfterMs = QUEUED_ANNOUNCEMENT_MS,
 }: {
   ids: readonly string[];
+  /** Escouade (#779) : ceux qui ne sont pas partis, faute de réseau. */
+  offlineIds?: readonly string[];
   clearAfterMs?: number;
 }) {
   const seen = useRef<Set<string> | null>(null);
-  const [announcement, setAnnouncement] = useState<number | null>(null);
+  const [announcement, setAnnouncement] = useState<{
+    id: number;
+    offline: boolean;
+  } | null>(null);
   // Une valeur, pour que l'effet ne coure qu'à un changement de la liste, pas à chaque rendu.
-  const key = JSON.stringify(ids);
+  const key = JSON.stringify([
+    ...ids.map((id) => `tour:${id}`),
+    ...offlineIds.map((id) => `${OFFLINE_LINE}${id}`),
+  ]);
   useEffect(() => {
     const now = JSON.parse(key) as string[];
     if (seen.current === null) {
@@ -795,7 +903,11 @@ export function QueuedAnnouncer({
     const fresh = now.filter((id) => !known.has(id));
     for (const id of fresh) known.add(id);
     // Un nouveau numéro, donc un nouveau nœud : la même phrase redite est relue.
-    if (fresh.length > 0) setAnnouncement((last) => (last ?? 0) + 1);
+    if (fresh.length > 0)
+      setAnnouncement((last) => ({
+        id: (last?.id ?? 0) + 1,
+        offline: fresh.some((id) => id.startsWith(OFFLINE_LINE)),
+      }));
   }, [key]);
   useEffect(() => {
     if (announcement === null) return;
@@ -810,11 +922,16 @@ export function QueuedAnnouncer({
       data-slot="queued-announcer"
     >
       {announcement === null ? null : (
-        <p key={announcement}>
-          {t(
-            "Votre message est en attente. Il sera lu à son tour.",
-            "Your message is queued. It will be read in turn.",
-          )}
+        <p key={announcement.id}>
+          {announcement.offline
+            ? t(
+                "Votre message est en attente du réseau. Il partira à son retour.",
+                "Your message is waiting for the network. It will go once you're back online.",
+              )
+            : t(
+                "Votre message est en attente. Il sera lu à son tour.",
+                "Your message is queued. It will be read in turn.",
+              )}
         </p>
       )}
     </div>

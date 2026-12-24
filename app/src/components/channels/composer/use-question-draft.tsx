@@ -23,8 +23,9 @@ export function useQuestionDraft(
     if (value.length) drafts.set(undefined, value);
     return drafts;
   });
-  const setValue = useCallback(
-    (change: SetStateAction<Segment[]>, id = questionId) => {
+  /** Dans le brouillon nommé, `undefined` compris : celui qui ne répond à aucune question. */
+  const setDraftOf = useCallback(
+    (id: string | undefined, change: SetStateAction<Segment[]>) => {
       setDrafts((current) => {
         const previous = current.get(id) ?? empty;
         const value = typeof change === "function" ? change(previous) : change;
@@ -35,7 +36,12 @@ export function useQuestionDraft(
         return next;
       });
     },
-    [questionId],
+    [],
+  );
+  const setValue = useCallback(
+    (change: SetStateAction<Segment[]>, id = questionId) =>
+      setDraftOf(id, change),
+    [questionId, setDraftOf],
   );
   const others = [...drafts].filter(
     ([id, value]) => id !== questionId && !isSegmentsEmpty(value),
@@ -43,6 +49,7 @@ export function useQuestionDraft(
   return {
     value: drafts.get(questionId) ?? empty,
     setValue,
+    setDraftOf,
     aside: others.length ? (
       <details className="pb-2 text-sm">
         <summary className="cursor-pointer">

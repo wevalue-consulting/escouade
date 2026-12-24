@@ -179,7 +179,8 @@ export type GroupMessageInput = {
  * pause un envoi lancé hors ligne (`networkMode` par défaut) et le reprend une seule fois au retour
  * du réseau, même si l'écran du groupe s'est fermé entre-temps : un envoi en pause n'est jamais
  * retiré du cache. Le serveur, lui, ne garde qu'une ligne par `id`. La clé (`groupKeys.send`) est ce
- * qui le laisse voir, en attente, sur l'écran du groupe.
+ * qui le laisse voir, en attente, sur l'écran du groupe. Son échec après la fermeture de cet écran est
+ * dit par la vue qui l'a lancé (`orReturn`, `group-chat.tsx`, #779), qui a les mots tels qu'écrits.
  */
 export function sendGroupMessageMutationOptions(
   queryClient: QueryClient,

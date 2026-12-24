@@ -36,6 +36,11 @@ export type ComposerDraft = {
   isEmpty: boolean;
   attachments: Attachment[];
   /**
+   * Escouade (#779) : le même message tel qu'il est écrit, mentions comprises, pour le rendre si
+   * l'envoi échoue une fois le groupe quitté. Seulement dans un groupe.
+   */
+  segments?: Segment[];
+  /**
    * Escouade (#427) : l'identifiant que le message prend dans l'historique, quand il vient de la
    * file gardée sur le serveur : celui de la prise, pour que le serveur reconnaisse dans le fil
    * enregistré un message parti avant que l'onglet ait pu le dire. Absent d'un message tapé.
@@ -87,6 +92,16 @@ export function canSendDraft(draft: ComposerDraft): boolean {
   }
 
   return draft.attachments.length > 0 || !draft.isEmpty;
+}
+
+/**
+ * Les mots d'un envoi raté reviennent devant ce qui a été écrit depuis, jamais par-dessus : les deux
+ * sont à la personne.
+ */
+export function putBack(returned: Segment[], current: Segment[]): Segment[] {
+  if (isSegmentsEmpty(returned)) return current;
+  if (isSegmentsEmpty(current)) return returned;
+  return mergeAdjacentTextSegments([...returned, text(" "), ...current]);
 }
 
 /** Collapse multiple agent mentions to the most recent one while preserving identity on no-op. */

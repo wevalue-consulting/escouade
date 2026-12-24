@@ -15,12 +15,7 @@ import {
 } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
 import { PromptArea, type PromptAreaHandle } from "prompt-area";
-import {
-  isSegmentsEmpty,
-  mergeAdjacentTextSegments,
-  type Segment,
-  text,
-} from "prompt-area/helpers";
+import { type Segment, text } from "prompt-area/helpers";
 import {
   type ChangeEvent,
   type DragEvent,
@@ -48,6 +43,7 @@ import {
   transcriptMimeType,
 } from "@/lib/channels/attachments";
 import { followUpFor, forgetFollowUp } from "@/lib/channels/follow-up";
+import { takeReturnedWords } from "@/lib/channels/returned-to-group";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { t } from "@/lib/i18n";
 import { newId } from "@/lib/new-id";
@@ -73,6 +69,7 @@ import {
   type ComposerDraft,
   canSendDraft,
   enforceSingleAgent,
+  putBack,
   toDraft,
 } from "./draft";
 import { useExportTranscripts } from "./export-transcripts";
@@ -291,6 +288,11 @@ export type ComposerProps = {
   /** Pour la suite du premier message, sans activer les pièces jointes dans un groupe. */
   groupId?: string;
   /**
+   * Escouade (#779) : des mots attendent cette zone (`useHasReturnedWords`). Lu par le groupe, qui se
+   * redessine alors entier : `disabled` dit l'accès du moment, et non celui d'avant l'échec.
+   */
+  returned?: boolean;
+  /**
    * There is a run on the wire for Stop to reach.
    *
    * Not the same question as `pending`, and telling them apart is the whole reason this exists. A
@@ -469,6 +471,7 @@ export function Composer({
   channelId,
   questionId,
   groupId,
+  returned = false,
   firstFile,
   stoppable,
   initialValue,
@@ -482,7 +485,7 @@ export function Composer({
     : groupId
       ? `/group/${encodeURIComponent(groupId)}`
       : undefined;
-  const { value, setValue, aside } = useQuestionDraft(
+  const { value, setValue, setDraftOf, aside } = useQuestionDraft(
     questionId,
     () =>
       followUpFor(topicPath) ??
@@ -491,19 +494,26 @@ export function Composer({
   useImperativeHandle(
     restoreQuestionnaire,
     () => (words, id) => {
-      setValue(
-        (current) =>
-          isSegmentsEmpty(current)
-            ? [text(words)]
-            : mergeAdjacentTextSegments([text(words), text(" "), ...current]),
-        id,
-      );
+      setValue((current) => putBack([text(words)], current), id);
     },
     [setValue],
   );
   useLayoutEffect(() => {
     if (followUpFor(topicPath)) forgetFollowUp();
   }, [topicPath]);
+  /*
+   * Escouade (#779) : les mots d'un envoi qui a échoué après le départ de la personne reviennent ici,
+   * à l'ouverture du groupe ou dans la vue déjà rouverte. Pas dans un champ fermé (groupe en lecture
+   * seule ou devenu inaccessible) : ils y seraient pris sans être vus. `takeReturnedWords` ne les rend
+   * qu'une fois.
+   */
+  useLayoutEffect(() => {
+    if (!returned || disabled || groupId === undefined) return;
+    for (const words of [...takeReturnedWords(groupId)].reverse())
+      setDraftOf(words.questionId, (current) =>
+        putBack(words.segments, current),
+      );
+  }, [returned, disabled, groupId, setDraftOf]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const submitInFlight = useRef(false);
   /**
@@ -1479,17 +1489,7 @@ export function Composer({
             },
             () => {
               landed();
-              setValue((current) =>
-                isSegmentsEmpty(segments)
-                  ? current
-                  : isSegmentsEmpty(current)
-                    ? segments
-                    : mergeAdjacentTextSegments([
-                        ...segments,
-                        text(" "),
-                        ...current,
-                      ]),
-              );
+              setValue((current) => putBack(segments, current));
             },
           );
           return;
@@ -1540,7 +1540,7 @@ export function Composer({
       const riding = submitted.attachments.map((attachment) => attachment.id);
       setSending(riding);
       try {
-        await send(submitted);
+        await send(groupId ? { ...submitted, segments } : submitted);
         // Only once the send has become a message, and only the ones that rode on it —
         // `consumeAttachments()` would also swallow anything attached while the run was in
         // flight, which belongs to the next message and has never been sent.
@@ -1564,21 +1564,8 @@ export function Composer({
          * restored ones go ahead of the newer ones and the person edits the join.
          */
         retriedDraft.current = { segments, attachments: submitted.attachments };
-        setValue((current) => {
-          // An attachment-only message has no words to restore, and putting an empty segment list
-          // back would clear a box somebody has since typed into.
-          if (isSegmentsEmpty(segments)) {
-            return current;
-          }
-          if (isSegmentsEmpty(current)) {
-            return segments;
-          }
-          return mergeAdjacentTextSegments([
-            ...segments,
-            text(" "),
-            ...current,
-          ]);
-        });
+        // An attachment-only message has no words to restore, and `putBack` then keeps the box as is.
+        setValue((current) => putBack(segments, current));
         /*
          * NOT RETHROWN, AND THE RETHROW THIS REPLACES REACHED NOTHING.
          *
@@ -1613,6 +1600,7 @@ export function Composer({
       dictation.live.session,
       dismissRejections,
       firstFile,
+      groupId,
       isBusy,
       markSent,
       onQueue,

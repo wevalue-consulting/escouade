@@ -482,12 +482,14 @@ test("written offline while a Bot works, a message waits for the network, then f
   await user.click(view.getByRole("button", { name: "Envoyer le message" }));
 
   // First the network, in its own words: nothing has left the browser.
-  const network1 = await view.findByText("En attente du réseau");
-  expect(network1.getAttribute("role")).toBe("status");
+  await view.findByText("En attente du réseau");
   expect(view.queryByText("En attente")).toBeNull();
   await settleReactWork();
   expect(groupSends).toEqual([]);
-  expect(announced(view)).toBe("");
+  // Escouade (#779) : by the region that was already in the page, not by the label under the bubble.
+  expect(announced(view)).toBe(
+    "Votre message est en attente du réseau. Il partira à son retour.",
+  );
 
   // Back online: it goes once, then waits for its turn.
   act(() => network(true));
