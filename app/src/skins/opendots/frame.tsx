@@ -51,6 +51,7 @@ import {
 } from "@/lib/copilot/computer-available";
 import { appConfig } from "@/lib/generated/application-config";
 import { type NavigationItem, useNavigationItems } from "@/lib/navigation";
+import { SCREEN_ID } from "@/lib/screen-focus";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 import { ComputerPane } from "./computer-pane";
@@ -474,6 +475,7 @@ export function OpenDotsFrame({ children }: { children: ReactNode }) {
         <UpdateBanner />
         <div className="relative flex min-h-0 flex-1">
           <main
+            id={SCREEN_ID}
             className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
             data-opendots-main
           >

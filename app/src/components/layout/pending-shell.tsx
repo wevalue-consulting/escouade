@@ -7,6 +7,7 @@ import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { Sidebar, SidebarInset } from "@/components/ui/sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { t } from "@/lib/i18n";
+import { SCREEN_ID } from "@/lib/screen-focus";
 import { cn } from "@/lib/utils";
 import { useActiveSkin } from "@/skins/registry";
 
@@ -185,13 +186,14 @@ export function PendingShell() {
 
   if (!frame) {
     return (
-      <div
+      <main
+        id={SCREEN_ID}
         className="flex min-h-svh w-full flex-col bg-background"
         data-pending-shell=""
       >
         <Loading />
         <PageBars />
-      </div>
+      </main>
     );
   }
 

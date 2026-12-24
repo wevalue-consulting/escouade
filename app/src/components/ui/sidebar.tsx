@@ -24,6 +24,7 @@ import {
 import { useIsMobile } from "@/hooks/use-mobile";
 import { keyOf } from "@/lib/hotkeys/hotkeys";
 import { t } from "@/lib/i18n";
+import { SCREEN_ID } from "@/lib/screen-focus";
 import { clampSidebarWidth, SIDEBAR_MIN_WIDTH } from "@/lib/sidebar";
 import { cn } from "@/lib/utils";
 
@@ -196,6 +197,7 @@ function Sidebar({
   children,
   dir,
   mobileInitialFocus,
+  navigationLabel,
   ...props
 }: React.ComponentProps<"div"> & {
   side?: "left" | "right";
@@ -209,12 +211,19 @@ function Sidebar({
   mobileInitialFocus?: React.ComponentProps<
     typeof SheetContent
   >["initialFocus"];
+  /**
+   * Escouade (#1999) : le nom de la barre, qui en fait une zone de navigation (RGAA 12.6). Sans nom
+   * (la coquille d'attente, sans lien), elle n'en est pas une.
+   */
+  navigationLabel?: string;
 }) {
+  const Zone = navigationLabel ? "nav" : "div";
   const { isMobile, state, openMobile, setOpenMobile } = useSidebar();
 
   if (collapsible === "none") {
     return (
-      <div
+      <Zone
+        aria-label={navigationLabel}
         data-slot="sidebar"
         className={cn(
           "flex h-full w-(--sidebar-width) flex-col bg-sidebar text-sidebar-foreground",
@@ -223,7 +232,7 @@ function Sidebar({
         {...props}
       >
         {children}
-      </div>
+      </Zone>
     );
   }
 
@@ -263,7 +272,12 @@ function Sidebar({
               )}
             </SheetDescription>
           </SheetHeader>
-          <div className="flex h-full w-full flex-col">{children}</div>
+          <Zone
+            aria-label={navigationLabel}
+            className="flex h-full w-full flex-col"
+          >
+            {children}
+          </Zone>
         </SheetContent>
       </Sheet>
     );
@@ -303,13 +317,14 @@ function Sidebar({
         )}
         {...props}
       >
-        <div
+        <Zone
+          aria-label={navigationLabel}
           data-sidebar="sidebar"
           data-slot="sidebar-inner"
           className="flex size-full flex-col bg-sidebar group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:shadow-sm group-data-[variant=floating]:ring-1 group-data-[variant=floating]:ring-sidebar-border"
         >
           {children}
-        </div>
+        </Zone>
       </div>
     </div>
   );
@@ -492,6 +507,7 @@ function SidebarRail({ className, ...props }: React.ComponentProps<"button">) {
 function SidebarInset({ className, ...props }: React.ComponentProps<"main">) {
   return (
     <main
+      id={SCREEN_ID}
       data-slot="sidebar-inset"
       className={cn(
         "relative flex w-full flex-1 flex-col bg-background md:peer-data-[variant=inset]:m-2 md:peer-data-[variant=inset]:ml-0 md:peer-data-[variant=inset]:rounded-xl md:peer-data-[variant=inset]:border md:peer-data-[variant=inset]:border-sidebar-border md:peer-data-[variant=inset]:shadow-xs md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ml-2",
