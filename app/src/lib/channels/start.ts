@@ -5,7 +5,10 @@ import {
 } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useLayoutEffect, useRef, useState } from "react";
-import { outboxSession } from "@/components/channels/composer/offline-outbox";
+import {
+  holdPage,
+  outboxSession,
+} from "@/components/channels/composer/offline-outbox";
 import { stashFirstMessage } from "@/components/channels/transcript-messages";
 import {
   createGroupMutationOptions,
@@ -166,6 +169,11 @@ export function useStartChannel() {
     if (!signedOut()) throw error;
   };
 
+  /*
+   * Escouade (#2116) : `holdPage`, dans `start` et `startGroup`. Hors ligne, la création attend le
+   * réseau, et le premier message n'existe que dans cette page : la recharger le perdrait, elle le
+   * demande donc avant, jusqu'à l'ouverture de la conversation.
+   */
   const start = (
     agentId: string,
     text: string,
@@ -216,7 +224,9 @@ export function useStartChannel() {
           to: "/channel/$channelId",
         });
       },
-    }).catch(reportFailure);
+    })
+      .catch(reportFailure)
+      .finally(holdPage(session));
 
   const startGroup = (
     agentIds: string[],
@@ -260,7 +270,9 @@ export function useStartChannel() {
           to: "/group/$channelId",
         });
       },
-    }).catch(reportFailure);
+    })
+      .catch(reportFailure)
+      .finally(holdPage(session));
 
   return {
     pending: createChannel.isPending || createGroup.isPending,

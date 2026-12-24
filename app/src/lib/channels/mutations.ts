@@ -380,6 +380,34 @@ export function queueMessageMutationOptions(queryClient: QueryClient) {
   });
 }
 
+/** Au-delà, une remise sans réponse est tenue pour perdue, et refaite sous le même identifiant. */
+const HAND_OVER_MS = 10_000;
+
+/**
+ * Escouade (#2116) : remet au serveur un message écrit hors ligne, sous l'identifiant que la page lui
+ * a donné. Redemandé tant que la réponse n'arrive pas : le serveur ne garde qu'une fois un même
+ * identifiant. `null` : il l'avait déjà, et le message est parti ou retiré depuis. Une étape d'un
+ * envoi, comme {@link claimQueue} : pas une mutation, que TanStack Query retiendrait hors ligne.
+ */
+export async function handOverMessage({
+  channelId,
+  ...message
+}: QueueMessageInput & { id: string }): Promise<QueuedMessageWire | null> {
+  const received = await client<QueuedMessageWire | null | undefined>(
+    queuePath(channelId),
+    "message",
+    {
+      method: "POST",
+      body: message,
+      fallback: QUEUE_FALLBACK,
+      signal: AbortSignal.timeout(HAND_OVER_MS),
+    },
+  );
+  // Une page d'un autre serveur (portail Wi-Fi, proxy) n'est pas l'accord du nôtre.
+  if (received === undefined) throw new Error(QUEUE_FALLBACK);
+  return received;
+}
+
 /** **Retirer** : tant qu'il attend. Un message déjà parti au collègue IA ne se retire plus. */
 export function removeQueuedMessageMutationOptions(queryClient: QueryClient) {
   return sessionMutationOptions({

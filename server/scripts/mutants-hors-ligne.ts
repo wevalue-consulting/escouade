@@ -47,7 +47,7 @@ const MUTANTS: Mutant[] = [
     name: "un message garé hors ligne n'est pas retenu comme tel",
     group: "démontage",
     file: VUE,
-    from: "        if (!isOnline()) waitsForNetwork.current = true;\n",
+    from: "        if (!isOnline() || handsOver()) waitsForNetwork.current = true;\n",
     to: "",
     suites: [FILE],
   },

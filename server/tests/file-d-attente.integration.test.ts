@@ -7,7 +7,7 @@ import {
   MAX_QUEUED_PER_THREAD,
   TAB_TURN_WINDOW_MS,
 } from "@openbot/shared/file-d-attente";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, like, sql } from "drizzle-orm";
 import type { MiddlewareHandler } from "hono";
 import { cullStagedAttachments } from "../scripts/cull-staged-attachments";
 import { createApprovalQuestions } from "../src/approvals/questions";
@@ -16,12 +16,16 @@ import { createApprovalService } from "../src/approvals/service";
 import { createApprovalStore } from "../src/approvals/store";
 import type { AppVariables } from "../src/auth/guards";
 import {
+  AlreadyGoneError,
   createFileDAttente,
   createFileDAttenteRoutes,
   MAX_SERVER_ATTEMPTS,
+  QUEUE_RECEIVED_KIND,
   QueueRefusedError,
+  RECEIVED_KEPT_MS,
   recordTurnState,
 } from "../src/channels/file-d-attente";
+import { createFileServeur } from "../src/channels/file-d-attente-serveur";
 import { createDatabase } from "../src/db/client";
 import {
   agents,
@@ -298,6 +302,103 @@ describe("la file des messages, en base", () => {
     // Une fois pris, la place se libère.
     expect(await file.claim(owner, channelId)).not.toBeNull();
     await file.add(owner, channelId, input(threadId, "Après la prise"));
+  });
+
+  // #2116 : la page remet un message écrit hors ligne tant qu'elle n'a pas la réponse du serveur.
+  describe("le même message remis deux fois", () => {
+    afterEach(async () => {
+      await database
+        .delete(workItems)
+        .where(
+          and(
+            eq(workItems.kind, QUEUE_RECEIVED_KIND),
+            like(workItems.key, `${prefix}%`),
+          ),
+        );
+    });
+    const setup = async () => {
+      const owner = await person();
+      const { channelId, threads } = await conversation([owner]);
+      const threadId = threads[owner] as string;
+      const file = createFileDAttente({ database });
+      const id = randomUUID();
+      const add = (text = "Hors ligne", as: string = id) =>
+        file.add(owner, channelId, { ...input(threadId, text), id: as });
+      return { owner, channelId, threadId, file, id, add };
+    };
+
+    test("une seule ligne, sous l'identifiant de la page, même en même temps", async () => {
+      const { threadId, id, add } = await setup();
+      const answers = await Promise.all([add(), add(), add()]);
+      expect(answers.map((message) => message.id)).toEqual([id, id, id]);
+      expect((await rows(threadId)).map((row) => row.id)).toEqual([id]);
+    });
+
+    test("parti au collègue IA, puis sa ligne effacée : il ne revient pas", async () => {
+      const { owner, channelId, threadId, file, add } = await setup();
+      await add();
+      const claimed = await file.claim(owner, channelId);
+      expect((await add()).state).toBe("sent");
+      await file.settle(owner, channelId, claimed?.messageId ?? "");
+      await expect(add()).rejects.toBeInstanceOf(AlreadyGoneError);
+      expect(await rows(threadId)).toHaveLength(0);
+    });
+
+    test("retiré d'un autre appareil : il ne revient pas", async () => {
+      const { owner, channelId, threadId, file, id, add } = await setup();
+      await add();
+      await file.remove(owner, channelId, id);
+      await expect(add()).rejects.toBeInstanceOf(AlreadyGoneError);
+      expect(await rows(threadId)).toHaveLength(0);
+    });
+
+    test("refusé par une file pleine, il peut revenir ; déjà dedans, il n'est pas refusé", async () => {
+      const { owner, channelId, threadId, file, id, add } = await setup();
+      const first = await add("Premier", randomUUID());
+      for (let n = 1; n < MAX_QUEUED_PER_THREAD; n++)
+        await file.add(owner, channelId, input(threadId, `Autre ${n}`));
+      expect((await refusal(add())).code).toBe("queue.full");
+      expect((await add("Premier", first.id)).id).toBe(first.id);
+      await file.remove(owner, channelId, first.id);
+      expect((await add()).id).toBe(id);
+    });
+
+    test("l'identifiant d'un message d'une autre personne est refusé, sans rien en dire", async () => {
+      const { id, add } = await setup();
+      await add();
+      const other = await setup();
+      expect((await refusal(other.add("Autre", id))).status).toBe(400);
+      expect(await rows(other.threadId)).toHaveLength(0);
+    });
+
+    test("l'identifiant est gardé sans les mots, puis oublié", async () => {
+      const { threadId, file, id, add } = await setup();
+      await add();
+      const kept = () =>
+        database
+          .select()
+          .from(workItems)
+          .where(eq(workItems.key, `${threadId}:${id}`));
+      const [row] = await kept();
+      expect(JSON.stringify(row)).not.toContain("Hors ligne");
+      const { tidy } = createFileServeur({
+        database,
+        file,
+      } as unknown as Parameters<typeof createFileServeur>[0]);
+      const age = (ms: number) =>
+        database
+          .update(workItems)
+          .set({
+            finishedAt: sql`now() - make_interval(secs => ${ms / 1000})`,
+          })
+          .where(eq(workItems.key, `${threadId}:${id}`));
+      await age(RECEIVED_KEPT_MS - 60_000);
+      await tidy();
+      expect(await kept()).toHaveLength(1);
+      await age(RECEIVED_KEPT_MS + 60_000);
+      await tidy();
+      expect(await kept()).toHaveLength(0);
+    });
   });
 
   test("une conversation de groupe a sa propre file", async () => {

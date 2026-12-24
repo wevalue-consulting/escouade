@@ -36,7 +36,8 @@ import type { ComposerDraft } from "./draft";
  * qui sera fini au retour de la personne : il attend le réseau, et il a été envoyé de son point de
  * vue. La vue qui se démonte hors ligne confie donc sa file à `offline-outbox.ts`, qui l'envoie dans
  * sa conversation au retour du réseau. Ce qui attend un tour, en ligne, reste perdu au changement de
- * conversation, comme le dit ce paragraphe ; une page rechargée perd les deux.
+ * conversation, comme le dit ce paragraphe ; une page rechargée perd les deux, et le demande avant
+ * (#2116, `offline-outbox.ts`).
  *
  * A DRAIN THAT DOES NOT LAND PUTS EVERYTHING BACK. Settling is keyed on the turn ending, not on the
  * turn succeeding, and the same is true one level down: the send the drain starts can fail, and for
@@ -118,7 +119,9 @@ export type QueueAction =
    */
   | { type: "restore"; messages: readonly QueuedMessage[] }
   /** Second thoughts, before it has run. */
-  | { type: "remove"; id: string };
+  | { type: "remove"; id: string }
+  /** Escouade (#2116) : le serveur l'a. Ses pièces jointes sont à lui désormais : rien n'est rendu. */
+  | { type: "accepted"; id: string };
 
 export type QueueTransition = {
   /** The queue afterwards. The same array when nothing moved, so a render can be skipped. */
@@ -362,6 +365,16 @@ export function reduceQueue(
         restoreIfRunFails: carrying(batch, joined.draft.attachments),
       };
     }
+
+    case "accepted":
+      return {
+        queue: queue.some((message) => message.id === action.id)
+          ? queue.filter((message) => message.id !== action.id)
+          : queue,
+        run: null,
+        droppedAttachments: [],
+        restoreIfRunFails: [],
+      };
 
     case "remove": {
       const removed = queue.filter((message) => message.id === action.id);

@@ -25,11 +25,19 @@ import {
   reduceQueue,
 } from "@/components/channels/composer";
 import {
+  attemptOf,
+  createHandOver,
+  fitsServerQueue,
+  type HandOver,
+} from "@/components/channels/composer/hand-over";
+import {
   attachConversation,
   giveBackFailedSend,
+  holdPage,
   leaveOffline,
   type OutboxSend,
   outboxSession,
+  type ToServer,
   waitingIn,
 } from "@/components/channels/composer/offline-outbox";
 import {
@@ -41,6 +49,7 @@ import type { TranscriptSpeaker } from "@/components/channels/speaker";
 import type { SujetsPrecedents } from "@/components/channels/sujet-separation";
 import { NotifyPromptWhenUseful } from "@/components/notifications/notify-prompt";
 import { attachmentUrl } from "@/lib/channels/attachments";
+import { failureCode } from "@/lib/client";
 import { BotOnScreen } from "@/lib/copilot/active-bot";
 import { t } from "@/lib/i18n";
 import { isOnline, useOnline } from "@/lib/online";
@@ -328,13 +337,13 @@ export function ConversationView({
   /*
    * Escouade (#527) : HORS LIGNE, UN MESSAGE ATTEND DANS LA FILE AU LIEU DE PARTIR. Envoyé, il
    * s'affichait comme parti et ne l'était pas : le run ne peut pas joindre le serveur. Gardé dans la
-   * file, il reste visible, marqué « En attente du réseau », se retire comme tout message en attente,
-   * et part au retour du réseau (l'effet de vidage plus bas attend aussi le réseau). Seulement là où
+   * file, il reste visible, marqué « Pas encore envoyé », se retire comme tout message en attente, et
+   * part au retour du réseau : vers la file du serveur (`handsOver`, #2116), ou par le vidage plus bas
+   * quand cette file ne le porte pas. Seulement là où
    * la file existe (`queueWhileBusy`) : l'écran d'une nouvelle conversation la quitte au premier
    * envoi, et la création de la conversation y attend déjà le réseau d'elle-même.
    */
   const online = useOnline();
-  const parkOffline = queueWhileBusy && !online;
   /** This conversation's own markup, to find its composer for the caret after « Réessayer ». */
   const root = useRef<HTMLDivElement>(null);
   // #1322. Seul le bilan réellement affiché dans cette conversation expose
@@ -445,6 +454,7 @@ export function ConversationView({
           sendThrough(startRef),
           heldBack.current,
           outboxFrom,
+          toServerRef.current(),
         );
         return;
       }
@@ -595,6 +605,29 @@ export function ConversationView({
     [channelId, outboxFrom, restoreFailedRun],
   );
 
+  /*
+   * Escouade (#2116) : CE QUI A ÉTÉ ÉCRIT HORS LIGNE VA À LA FILE DU SERVEUR DÈS LE RETOUR DU RÉSEAU,
+   * que la conversation travaille ou non, un message à la fois et dans l'ordre (`hand-over.ts`). Il
+   * reste à l'écran, « Pas encore envoyé », jusqu'à la réponse du serveur ; la fin du tour le prend
+   * ensuite, comme tout message en attente. Tant qu'une remise est possible ou partie, rien d'autre ne
+   * l'envoie : ni le vidage, ni le message écrit ensuite, qui se met derrière lui.
+   */
+  const serverQueueRef = useRef(serverQueue);
+  serverQueueRef.current = serverQueue;
+  const canHandOver = serverQueue?.handOver !== undefined;
+  const handsOver = useCallback(() => {
+    const [first] = queuedRef.current;
+    return (
+      first !== undefined &&
+      !heldBack.current &&
+      fitsServerQueue(first) &&
+      (serverQueueRef.current?.handOver !== undefined ||
+        attemptOf(first.id) !== undefined)
+    );
+  }, []);
+  const handingOver = queued.length > 0 && handsOver();
+  const parkOffline = queueWhileBusy && (!online || handingOver);
+
   /**
    * Send now, or park it. Which one is the composer's call: it holds the only accurate view of
    * whether a turn is in flight, and `reduceQueue` holds what follows from the answer.
@@ -614,7 +647,7 @@ export function ConversationView({
         type: "submit",
       });
       if (!next.run) {
-        if (!isOnline()) waitsForNetwork.current = true;
+        if (!isOnline() || handsOver()) waitsForNetwork.current = true;
         return undefined;
       }
       // #1113 : la reprise volontaire reste liée à la question fermée,
@@ -622,7 +655,7 @@ export function ConversationView({
       if (origin?.followUpTo) next.run.followUpTo = origin.followUpTo;
       return sendLocal(next.run, next.restoreIfRunFails, writtenOffline, true);
     },
-    [apply, sendLocal],
+    [apply, handsOver, sendLocal],
   );
 
   // #1127 : le clic reprend exactement les lignes affichées, sans emprunter
@@ -639,7 +672,8 @@ export function ConversationView({
         !online ||
         !isOnline() ||
         outboxFrom !== outboxSession() ||
-        (confirmed ? confirmed !== queuedRef.current : heldBack.current)
+        (confirmed ? confirmed !== queuedRef.current : heldBack.current) ||
+        handsOver()
       )
         return;
       const writtenOffline = waitsForNetwork.current;
@@ -658,6 +692,7 @@ export function ConversationView({
       apply,
       claiming,
       disabled,
+      handsOver,
       inFlight,
       online,
       outboxFrom,
@@ -699,11 +734,9 @@ export function ConversationView({
    * s'efface au lieu de revenir. C'est la personne qui relance, en écrivant : son message se met
    * derrière ceux qui attendent (`queueBehindServer`), et tous partent ensemble, dans l'ordre.
    *
-   * Ce qui a été écrit hors ligne, dans la file de l'onglet, part d'abord ; la file du serveur au
-   * tour suivant.
+   * Ce qui a été écrit hors ligne rejoint d'abord la file du serveur (#2116), pour partir avec elle. Ce
+   * que cette file ne porte pas part avant elle, de l'onglet.
    */
-  const serverQueueRef = useRef(serverQueue);
-  serverQueueRef.current = serverQueue;
   const [serverHeldBack, setServerHeldBack] = useState(false);
   // Une prise vide ne se redemande pas en boucle. Une nouvelle ligne, même
   // avec le même texte et le même nombre de messages, change cette liste.
@@ -750,6 +783,10 @@ export function ConversationView({
           let settled = false;
           try {
             const draft = claimedDraft(claimed);
+            // Escouade (#2116) : écrit hors ligne, il reste un message ordinaire (#1125), même si une
+            // question est arrivée pendant la coupure.
+            if (claimed.messages.some(({ id }) => attemptOf(id)))
+              draft.ordinaryLocalMessage = true;
             if (watch) draft.checkConfirmedAnswer = watch.check;
             await startRef.current(draft);
             settled = true;
@@ -771,6 +808,131 @@ export function ConversationView({
     },
     [outboxFrom, watchAnswer],
   );
+  /** Escouade (#2116) : les messages que la personne retire, dont une remise est peut-être arrivée. */
+  const withdrawing = useRef(new Set<string>());
+  /** Escouade (#2116) : ce que tenait la file du serveur quand elle s'est dite pleine. */
+  const [fullAt, setFullAt] = useState<string>();
+  const fullAtRef = useRef(fullAt);
+  fullAtRef.current = fullAt;
+  const serverWaitingRef = useRef(serverWaiting);
+  serverWaitingRef.current = serverWaiting;
+  const handOverRef = useRef<HandOver | null>(null);
+  useEffect(() => {
+    const handOver = createHandOver({
+      next: () => {
+        const [message] = queuedRef.current;
+        const send = serverQueueRef.current?.handOver;
+        if (
+          !message ||
+          !send ||
+          !handsOver() ||
+          !isOnline() ||
+          outboxFrom !== outboxSession() ||
+          withdrawing.current.has(message.id) ||
+          fullAtRef.current === serverWaitingRef.current
+        )
+          return undefined;
+        return { message, send: () => send(message) };
+      },
+      accepted: ({ id }) => {
+        if (outboxFrom !== outboxSession()) return;
+        apply({ id, type: "accepted" });
+        setFullAt(undefined);
+        // La personne a écrit : ce qui attendait après un envoi raté peut repartir avec ses mots.
+        setServerHeldBack(false);
+      },
+      refused: (_message, error) => {
+        if (outboxFrom !== outboxSession()) return;
+        heldBack.current = true;
+        setQueueRefusal(error instanceof Error ? error.message : undefined);
+        // `heldBack` seul ne redessine rien, et l'écran propose maintenant de les envoyer.
+        queuedRef.current = [...queuedRef.current];
+        setQueued(queuedRef.current);
+      },
+      full: () => {
+        fullAtRef.current = serverWaitingRef.current;
+        setFullAt(serverWaitingRef.current);
+        return false;
+      },
+    });
+    handOverRef.current = handOver;
+    const back = () => handOver.wake(true);
+    window.addEventListener("online", back);
+    return () => {
+      window.removeEventListener("online", back);
+      handOver.stop();
+    };
+  }, [apply, handsOver, outboxFrom]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: chacun peut permettre une remise.
+  useEffect(() => {
+    handOverRef.current?.wake();
+  }, [queued, online, canHandOver, serverWaiting, fullAt]);
+  // Vu dans la file du serveur, il est accepté, même si la réponse de sa remise s'est perdue.
+  const onServer = [
+    ...(serverQueue?.messages.map((message) => message.id) ?? []),
+    ...(serverQueue?.read ?? []),
+  ];
+  const landed = queued.find(({ id }) => onServer.includes(id))?.id;
+  useEffect(() => {
+    if (landed) apply({ id: landed, type: "accepted" });
+  }, [apply, landed]);
+  // Recharger perdrait ce que le serveur n'a pas : la page le demande avant (`guardPage`).
+  const holds = queued.length > 0;
+  useEffect(
+    () => (holds ? holdPage(outboxFrom) : undefined),
+    [holds, outboxFrom],
+  );
+  /** Pour `offline-outbox.ts`, quand la personne a quitté la conversation. */
+  const toServerRef = useRef((): ToServer | undefined => undefined);
+  toServerRef.current = () => {
+    const queue = serverQueueRef.current;
+    return queue?.handOver
+      ? { handOver: queue.handOver, done: () => takeQueue(queue) }
+      : undefined;
+  };
+
+  /**
+   * **Retirer** un message de l'onglet. Escouade (#2116) : si une remise est partie, le serveur l'a
+   * peut-être. Il est retiré là-bas d'abord ; retiré d'ici seulement, il partirait quand même.
+   */
+  const removeLocal = async (id: string) => {
+    const attempt = attemptOf(id);
+    if (!attempt || !serverQueue) {
+      apply({ id, type: "remove" });
+      return;
+    }
+    if (withdrawing.current.has(id)) return;
+    withdrawing.current.add(id);
+    if (!isOnline())
+      setQueueRefusal(
+        t(
+          "Ce message est peut-être déjà arrivé. Il sera retiré au retour du réseau, s'il attend encore.",
+          "This message may already have arrived. It will be removed once you're back online, if it's still waiting.",
+        ),
+      );
+    await attempt;
+    try {
+      await serverQueue.remove(id);
+      if (outboxFrom !== outboxSession()) return;
+      setQueueRefusal(undefined);
+      apply({ id, type: "accepted" });
+    } catch (error) {
+      if (outboxFrom !== outboxSession()) return;
+      const code = failureCode(error);
+      // Jamais arrivé : il n'est plus qu'ici, avec ses pièces jointes.
+      if (code === "queue.not_found") {
+        setQueueRefusal(undefined);
+        apply({ id, type: "remove" });
+        return;
+      }
+      if (code === "queue.already_sent") apply({ id, type: "accepted" });
+      setQueueRefusal(error instanceof Error ? error.message : undefined);
+    } finally {
+      withdrawing.current.delete(id);
+      handOverRef.current?.wake();
+    }
+  };
+
   // Le vidage local peut avoir déjà vidé la ref dans ce même commit.
   // Attendre le rendu suivant avant toute prise, y compris après un retrait.
   const localWaiting = queued.length > 0;
@@ -783,13 +945,16 @@ export function ConversationView({
     }
     const queue = serverQueueRef.current;
     if (!queue || serverHeldBack || lastClaim.current === serverWaiting) return;
-    if (localWaiting || queuedRef.current.length > 0) return;
+    // Escouade (#2116) : la file du serveur est pleine, la prendre fait la place qui manque.
+    if ((localWaiting || queuedRef.current.length > 0) && fullAt === undefined)
+      return;
     lastClaim.current = serverWaiting;
     takeQueue(queue);
   }, [
     claiming,
     confirmation,
     localWaiting,
+    fullAt,
     takeQueue,
     disabled,
     inFlight,
@@ -801,7 +966,8 @@ export function ConversationView({
   ]);
 
   /** Ce que le transcript dessine en attente : l'ordre de départ depuis cet onglet. */
-  const onScreen = serverQueue ? [...queued, ...serverQueue.messages] : queued;
+  const mine = queued.filter(({ id }) => !onServer.includes(id));
+  const onScreen = serverQueue ? [...mine, ...serverQueue.messages] : mine;
 
   /*
    * Escouade (#527) : « Réessayer », puis le curseur dans la zone de saisie. Le bouton disparaît au
@@ -858,10 +1024,11 @@ export function ConversationView({
                 });
                 return;
               }
-              apply({ id, type: "remove" });
+              void removeLocal(id);
             }}
             queued={onScreen}
-            localCount={serverWaiting ? queued.length : 0}
+            localCount={serverWaiting ? mine.length : 0}
+            unsentCount={canHandOver || !online ? mine.length : 0}
             restoring={restoring}
             {...(stopped ? { stopped } : {})}
             {...(retry ? { onRetry: retry } : {})}
@@ -965,7 +1132,7 @@ export function ConversationView({
           </p>
         ) : null}
         {/* Escouade (#527) : hors ligne, dit juste au-dessus de la zone de saisie. */}
-        <OfflineNotice />
+        <OfflineNotice unsent={handingOver && canHandOver} />
         {/*
          * Escouade (#530) : notifications are offered when one would serve, a turn that runs long or
          * a Bot that waits on the person here, rather than from the first message (see
@@ -1053,7 +1220,7 @@ export function ConversationView({
                 }
               : undefined
           }
-          {...(queueWhileBusy && serverQueue && online
+          {...(queueWhileBusy && serverQueue && online && !handingOver
             ? {
                 onQueueToServer: queueOnServer,
                 queueBehindServer: claiming || serverWaiting.length > 0,

@@ -131,7 +131,6 @@ import {
   replyRemarkPlugins,
   toolResultRemarkPlugins,
 } from "@/lib/markdown";
-import { useOnline } from "@/lib/online";
 import {
   creneauxPourPersonne,
   creneauxVusPourPersonne,
@@ -195,7 +194,7 @@ import { FollowScroll, RESUME_PX, useFollowIntent } from "./follow-intent";
 import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
 import { LectureAgenda } from "./lecture-agenda";
 import { MessageMarks } from "./message-reactions";
-import { waitingForNetwork } from "./offline-notice";
+import { notSentYet } from "./offline-notice";
 import { usePacedReveal } from "./paced-reveal";
 import {
   type PieceAComparer,
@@ -279,6 +278,8 @@ type ChatTranscriptProps = {
   queued?: readonly QueuedMessage[];
   /** Début de la liste à distinguer quand les deux files sont visibles. */
   localCount?: number;
+  /** Escouade (#2116) : combien des premiers n'ont pas été acceptés par le serveur. */
+  unsentCount?: number;
   /** Take one back before it runs. Without it a queued line is shown but cannot be undone. */
   onRemoveQueued?: (id: string) => void;
   /** History has been asked for and has not arrived. Drawn only when there is nothing else to draw. */
@@ -661,11 +662,14 @@ function describeParked(
  */
 function Queued({
   local,
+  unsent,
   attachments,
   text,
   onRemove,
 }: {
   local: boolean;
+  /** Escouade (#2116) : le serveur ne l'a pas accepté. */
+  unsent: boolean;
   attachments: readonly Attachment[];
   text: string;
   onRemove?: (() => void) | undefined;
@@ -678,8 +682,6 @@ function Queued({
    * pictures above the words — because this IS their message, just not yet run.
    */
   const files = parkedTiles(attachments);
-  // Escouade (#527) : hors ligne, ce qu'il attend est le réseau ; il part à son retour.
-  const online = useOnline();
 
   return (
     <MessageRow align="end">
@@ -706,11 +708,11 @@ function Queued({
            * to queue something is not being interrupted by the news that it is queued.
            */}
           <span role="status">
-            {online
-              ? local
+            {unsent
+              ? notSentYet()
+              : local
                 ? t("En attente dans cet onglet", "Queued in this tab")
-                : t("En attente", "Queued")
-              : waitingForNetwork()}
+                : t("En attente", "Queued")}
           </span>
           {onRemove ? (
             <button
@@ -3269,6 +3271,7 @@ export function ChatTranscript({
   onRemoveQueued,
   queued = EMPTY_QUEUE,
   localCount = 0,
+  unsentCount = 0,
   restoring = false,
   stopped,
   onRetry,
@@ -3805,6 +3808,7 @@ export function ChatTranscript({
           {queued.map((message, index) => (
             <Queued
               local={index < localCount}
+              unsent={index < unsentCount}
               attachments={message.attachments}
               key={message.id}
               onRemove={
@@ -4177,6 +4181,7 @@ export function ChatTranscript({
                     {queued.map((message, index) => (
                       <Queued
                         local={index < localCount}
+                        unsent={index < unsentCount}
                         attachments={message.attachments}
                         key={message.id}
                         onRemove={

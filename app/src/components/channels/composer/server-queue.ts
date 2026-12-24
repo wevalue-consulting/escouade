@@ -14,6 +14,7 @@ import { attachmentUrl, classifyAttachment } from "@/lib/channels/attachments";
 import {
   claimQueue,
   finishQueueClaim,
+  handOverMessage,
   queueMessageMutationOptions,
   removeQueuedMessageMutationOptions,
 } from "@/lib/channels/mutations";
@@ -34,8 +35,8 @@ import type { QueuedMessage } from "./queue";
  * au changement de conversation, et se voit d'un autre onglet ou d'un autre appareil : l'affichage
  * est celui du serveur, relu quand la WebSocket des conversations dit que la file a changé.
  *
- * Hors ligne, la file de l'onglet garde son rôle (#555) : le serveur ne peut rien recevoir, et
- * `offline-outbox.ts` envoie ce qui a été écrit au retour du réseau.
+ * Hors ligne, la file de l'onglet garde son rôle (#555) : le serveur ne peut rien recevoir. Au retour
+ * du réseau, ce qui a été écrit lui est remis (`handOver`, `hand-over.ts`, #2116).
  */
 export type ServerQueue = {
   /** Ce qui attend, dans l'ordre d'arrivée, tel que le transcript le dessine. */
@@ -51,6 +52,11 @@ export type ServerQueue = {
   reconciling?: boolean;
   /** Met un message en attente. Lève sur un refus, que la zone de saisie dit en rendant les mots. */
   add: (draft: ComposerDraft) => Promise<void>;
+  /**
+   * Escouade (#2116) : remet un message écrit hors ligne, sous son identifiant. Se refait sans
+   * risque : le serveur n'en garde qu'un. Lève sur un refus, ou quand la réponse n'est pas venue.
+   */
+  handOver?: (message: QueuedMessage) => Promise<void>;
   /** **Retirer**, tant qu'il attend. Lève s'il est parti entre-temps, refus que l'écran dit. */
   remove: (id: string) => Promise<void>;
   /** Prend ce qui attend pour un seul tour, ou rien. */
@@ -213,6 +219,10 @@ function attachmentIdOf(attachment: Attachment): string | null {
   return typeof id === "string" ? id : null;
 }
 
+export function attachmentIdsOf(attachments: readonly Attachment[]): string[] {
+  return attachments.flatMap((attachment) => attachmentIdOf(attachment) ?? []);
+}
+
 /** La file de cette personne dans cette conversation, ou rien quand elle n'en a pas sur le serveur. */
 export function useServerQueue(
   channelId: string,
@@ -306,11 +316,30 @@ export function useServerQueue(
         threadId,
         text: draft.text,
         commandIds: draft.commandIds,
-        attachmentIds: draft.attachments.flatMap((attachment) => {
-          const id = attachmentIdOf(attachment);
-          return id ? [id] : [];
-        }),
+        attachmentIds: attachmentIdsOf(draft.attachments),
       });
+    },
+    handOver: async (message) => {
+      if (session !== outboxSession()) return;
+      const received = await handOverMessage({
+        channelId,
+        threadId,
+        id: message.id,
+        text: message.text,
+        commandIds: message.commandIds,
+        attachmentIds: attachmentIdsOf(message.attachments),
+      });
+      if (session !== outboxSession()) return;
+      // À l'écran tout de suite : l'onglet lâche le sien dès cette réponse.
+      await queryClient.cancelQueries(filters);
+      if (session !== outboxSession()) return;
+      if (received)
+        queryClient.setQueryData(options.queryKey, (current) =>
+          !current || current.messages.some(({ id }) => id === received.id)
+            ? current
+            : { ...current, messages: [...current.messages, received] },
+        );
+      void queryClient.invalidateQueries(filters);
     },
     remove: async (id) => {
       await remove.mutateAsync({ channelId, id });

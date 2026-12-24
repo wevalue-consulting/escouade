@@ -86,7 +86,8 @@ en dur.
 | Save / Cancel / Delete / Edit / Close / Back / Next / Done / Retry | Enregistrer / Annuler / Supprimer / Modifier / Fermer / Retour / Suivant / Terminé / Réessayer | |
 | Loading… | Chargement… | |
 | Queued (a message written while a Bot works, read on a later turn) | En attente : sous le message, dans un sujet, dans la conversation d'une tâche confiée comme dans un groupe (#427, #425, #1019) | En attente du réseau, pour ce message |
-| Waiting for the network (a message written offline, not sent yet) | En attente du réseau : jamais « En attente » seul, qui dit que le message est parti (#527, #556) | En attente |
+| Not sent yet (a message the server has not accepted, in a subject or a task's conversation) | Pas encore envoyé : hors ligne, puis réseau revenu, jusqu'à la réponse du serveur ; ensuite « En attente » (#2116) | En attente |
+| Waiting for the network (a message written offline in a group, not sent yet) | En attente du réseau : dans un groupe ; jamais « En attente » seul, qui dit que le message est parti (#527, #556) | En attente |
 | Reaction (a Bot's mark under a person's message) | réaction : 👀 « Lu par » suivi du nom, 👍 « D'accord », ✅ « Fait », 🙏 « Merci », ⏳ « Je m'en occupe » ; un lecteur d'écran lit « D'accord, réaction de » suivi du nom (#428, #429) | Terminé, pour ✅ |
 | Catalogue (the Admin screen) | Catalogue : l'écran **Administration → Catalogue**, qui propose des collègues IA préparés pour l'administration (spec 02, #97) | magasin, marketplace, store |
 | catalogue entry | fiche : ce que le catalogue décrit d'un collègue IA ou d'une équipe ; « Fiches », « Fiche « Veille », version 1 » (#96, #97) | modèle, template, recette |

@@ -3,6 +3,13 @@
 
 import { forgetFollowUp } from "@/lib/channels/follow-up";
 import { isOnline } from "@/lib/online";
+import {
+  attemptOf,
+  createHandOver,
+  fitsServerQueue,
+  forgetAttempts,
+  type HandOver,
+} from "./hand-over";
 import type { QueuedMessage } from "./queue";
 
 /**
@@ -25,8 +32,13 @@ import type { QueuedMessage } from "./queue";
  * reviennent à la vue de leur conversation si elle est ouverte, sinon ici, retenus jusqu'à ce que la
  * personne l'ouvre. Un serveur qui refuse tout ne fait donc pas tourner d'envois en boucle.
  *
- * DE LA MÉMOIRE DANS UN ONGLET, comme la file. Fermer ou recharger la page avant le retour du réseau
- * perd ces messages ; rien n'est gardé côté serveur avant l'envoi. Les fichiers joints restent
+ * REMIS À LA FILE DU SERVEUR QUAND LA CONVERSATION EN A UNE (#2116, `hand-over.ts`) : au retour du
+ * réseau, chaque message y va sous son identifiant, même si la conversation travaille, et ne quitte
+ * cette boîte qu'une fois accepté. L'envoi direct reste pour ce que cette file ne porte pas.
+ *
+ * DE LA MÉMOIRE DANS UN ONGLET, comme la file. Fermer ou recharger la page avant que le serveur n'ait
+ * ces messages les perd. Rien n'est copié dans le navigateur, que la personne suivante pourrait lire
+ * sur un poste partagé (#1098) : la page demande donc confirmation avant de partir (`guardPage`). Les fichiers joints restent
  * déposés sur le serveur en attendant, comme dans la file, et le ramassage du lendemain reprend
  * ceux d'une page fermée.
  */
@@ -44,6 +56,15 @@ type Waiting = {
   send: OutboxSend;
   /** Un envoi a échoué : ils attendent que la personne rouvre la conversation. */
   held: boolean;
+  /** Escouade (#2116) : absent quand la conversation n'a pas de file sur le serveur. */
+  toServer?: ToServer | undefined;
+};
+
+/** Escouade (#2116) : la file du serveur d'une conversation que la personne a quittée. */
+export type ToServer = {
+  handOver: (message: QueuedMessage) => Promise<void>;
+  /** Tout est remis : la conversation le prend si elle est libre, sans attendre le balayage. */
+  done: () => void;
 };
 
 const waiting = new Map<string, Waiting>();
@@ -58,6 +79,10 @@ const open = new Map<string, (messages: readonly QueuedMessage[]) => void>();
  * Sans cela, l'un comme l'autre redéposerait ici ce que la déconnexion venait d'oublier.
  */
 let session = 0;
+/** Escouade (#2116) : les remises au serveur en cours d'ici, par conversation. */
+const handOvers = new Map<string, HandOver>();
+/** Escouade (#2116) : les vues ouvertes qui tiennent un message que le serveur n'a pas. */
+const holding = new Set<symbol>();
 const sessionListeners = new Set<() => void>();
 
 /** Les vues relisent la session à la fermeture puis à la reconnexion. */
@@ -81,14 +106,96 @@ function listen() {
   window.addEventListener("online", flush);
 }
 
+function askBeforeLeaving(event: BeforeUnloadEvent) {
+  event.preventDefault();
+  event.returnValue = true;
+}
+
+/**
+ * Escouade (#2116) : recharger ou fermer la page perdrait un message que le serveur n'a pas, alors elle
+ * le demande avant. L'écoute n'est posée que s'il y en a un. Avec celle du brouillon
+ * (`use-draft-guard.ts`), le navigateur ne pose qu'une question. Changer d'écran dans l'application ne
+ * perd rien : rien n'est demandé.
+ */
+function guardPage() {
+  if (typeof window === "undefined") return;
+  if (waiting.size > 0 || holding.size > 0)
+    window.addEventListener("beforeunload", askBeforeLeaving);
+  else window.removeEventListener("beforeunload", askBeforeLeaving);
+}
+
+/** Une vue tient un message que le serveur n'a pas. Rend de quoi dire qu'elle n'en a plus. */
+export function holdPage(from: number): () => void {
+  if (from !== session) return () => {};
+  const view = Symbol();
+  holding.add(view);
+  guardPage();
+  return () => {
+    holding.delete(view);
+    guardPage();
+  };
+}
+
+/** Ce qui attend ici pour cette conversation part à la file du serveur, un message à la fois. */
+function handOverFrom(channelId: string): HandOver {
+  const entry = () => {
+    const current = waiting.get(channelId);
+    return current && !current.held && isOnline() ? current : undefined;
+  };
+  return createHandOver({
+    next: () => {
+      const current = entry();
+      const message = current?.messages[0];
+      const toServer = current?.toServer;
+      return message && toServer && fitsServerQueue(message)
+        ? { message, send: () => toServer.handOver(message) }
+        : undefined;
+    },
+    accepted: ({ id }) => {
+      const current = waiting.get(channelId);
+      if (!current) return;
+      const messages = current.messages.filter((message) => message.id !== id);
+      const [next] = messages;
+      if (next)
+        waiting.set(channelId, {
+          ...current,
+          messages,
+          // La suite ne va pas dans cette file : elle attend la personne, derrière ce qui part.
+          held: current.held || !fitsServerQueue(next),
+        });
+      else waiting.delete(channelId);
+      guardPage();
+      if (!next || !fitsServerQueue(next)) current.toServer?.done();
+    },
+    refused: () => {
+      const current = waiting.get(channelId);
+      if (current) waiting.set(channelId, { ...current, held: true });
+    },
+    full: () => {
+      waiting.get(channelId)?.toServer?.done();
+      return true;
+    },
+  });
+}
+
 /** Le réseau est là : chaque conversation qui n'est pas retenue envoie ce qui l'attend. */
 function flush() {
   if (!isOnline()) return;
   for (const [channelId, entry] of waiting) {
     if (entry.held) continue;
+    const [first] = entry.messages;
+    if (first && entry.toServer && fitsServerQueue(first)) {
+      const handOver = handOvers.get(channelId) ?? handOverFrom(channelId);
+      handOvers.set(channelId, handOver);
+      handOver.wake(true);
+      continue;
+    }
+    // Le serveur l'a peut-être déjà : il ne part pas par un second chemin.
+    if (entry.messages.some(({ id }) => attemptOf(id))) continue;
     // Retiré avant l'envoi : une vue qui s'ouvre pendant ne le reprend pas, et rien ne part deux fois.
     waiting.delete(channelId);
     sending.add(channelId);
+    guardPage();
     const from = session;
     void entry
       .send(entry.messages)
@@ -121,7 +228,9 @@ function giveBack(
     messages: later ? [...back, ...later.messages] : back,
     send: later?.send ?? send,
     held: true,
+    toServer: later?.toServer,
   });
+  guardPage();
 }
 
 /**
@@ -151,6 +260,7 @@ export function leaveOffline(
   send: OutboxSend,
   held: boolean,
   from: number,
+  toServer?: ToServer,
 ): void {
   if (from !== session || messages.length === 0) return;
   const earlier = waiting.get(channelId);
@@ -158,7 +268,9 @@ export function leaveOffline(
     messages: earlier ? [...earlier.messages, ...messages] : messages,
     send,
     held: held || (earlier?.held ?? false),
+    toServer,
   });
+  guardPage();
   listen();
   flush();
 }
@@ -185,6 +297,7 @@ export function attachConversation(
   restore: (messages: readonly QueuedMessage[]) => void,
 ): () => void {
   waiting.delete(channelId);
+  guardPage();
   open.set(channelId, restore);
   return () => {
     if (open.get(channelId) === restore) open.delete(channelId);
@@ -210,5 +323,10 @@ export function forgetOfflineOutbox(): void {
   waiting.clear();
   sending.clear();
   open.clear();
+  for (const handOver of handOvers.values()) handOver.stop();
+  handOvers.clear();
+  forgetAttempts();
+  holding.clear();
+  guardPage();
   notifySession();
 }

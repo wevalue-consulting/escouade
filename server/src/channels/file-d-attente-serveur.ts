@@ -24,12 +24,15 @@ import {
   localThreads,
   queuedMessages,
   userRoles,
+  workItems,
 } from "../db/schema";
 import { type EcartDeLaPersonne, SansRole } from "../people/ecart";
 import {
   type FileDAttente,
   MAX_SERVER_ATTEMPTS,
+  QUEUE_RECEIVED_KIND,
   type QueueThread,
+  RECEIVED_KEPT_MS,
   recordTurnState,
   SERVER_DRAIN_DELAY_MS,
   travailleEnBase,
@@ -495,6 +498,14 @@ export function createFileServeur(deps: FileServeurDeps) {
       await file.afterFailure(thread, messageId, "same", abandoned);
     }
     await tidyRead();
+    await database
+      .delete(workItems)
+      .where(
+        and(
+          eq(workItems.kind, QUEUE_RECEIVED_KIND),
+          sql`${workItems.finishedAt} < now() - make_interval(secs => ${RECEIVED_KEPT_MS / 1000})`,
+        ),
+      );
   };
 
   /**
