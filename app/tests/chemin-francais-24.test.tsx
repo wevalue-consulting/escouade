@@ -42,7 +42,7 @@ test("le sous-titre d'un nouveau collègue IA dit « Fonctionne avec » et le pr
 
 test("le collègue IA qui réfléchit le dit en français, dans le fil comme sous l'orbe", () => {
   const view = render(<Thinking />);
-  expect(view.getByRole("status").textContent).toBe("Réflexion…");
+  expect(view.getByText("Réflexion…")).toBeTruthy();
   expect(doingLine(true, [])).toBe("Réflexion…");
   expect(doingLine(false, [])).toBeNull();
 });

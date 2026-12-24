@@ -97,9 +97,10 @@ test("#1044 : le conseil suit la lecture en cours et la présence du bouton Arr�
     expect(ecran.getByText("Lecture de votre agenda")).toBeTruthy();
     expect(commande()).toBeTruthy();
     expect(conseil()).toBeNull();
-    expect(rappels).toHaveLength(1);
+    // Celui du conseil, et celui qui vide l'annonce « … réfléchit… » (`AnnoncesDuFil`, #2127).
+    expect(rappels).toHaveLength(2);
     act(() => {
-      rappels[0]?.();
+      for (const rappel of rappels) rappel();
     });
     expect(conseil()?.closest('[role="status"]')).toBeTruthy();
     expect(arrets).toBe(0);
@@ -118,7 +119,7 @@ test("#1044 : le conseil suit la lecture en cours et la présence du bouton Arr�
     );
     ecran.rerender(vue(demande(lecture, "mcp__microsoft-365__create_draft")));
     ecran.rerender(vue(demande("mcp__autre__list_events")));
-    expect(rappels).toHaveLength(1);
+    expect(rappels).toHaveLength(2);
   } finally {
     window.setTimeout = minuterie;
   }

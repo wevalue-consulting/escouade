@@ -12,9 +12,8 @@
  * mouvements s'arrêtent d'eux-mêmes au bout de 5 s au plus, comme partout hors de l'en-tête (#539).
  *
  * LA TÊTE EST CACHÉE AUX LECTEURS D'ÉCRAN, LE NOM NON. Le nom écrit à côté dit qui répond ; la tête
- * le redirait. Son état n'est pas lu ici : la conversation est un journal (`role="log"`), qui lit ce
- * qui y change, et un état relu à chaque appel d'outil couvrirait la réponse. « Réflexion… » (une
- * région `status`) et les lignes d'outil le disent déjà en mots.
+ * le redirait. Son état n'est pas lu ici : relu à chaque appel d'outil, il couvrirait la réponse.
+ * Ce qu'un lecteur d'écran entend du fil est dit à part, une fois (`AnnoncesDuFil`, #2127).
  *
  * Ce que la tête montre aussi, qu'il s'agit d'un collègue IA, se dit en mots après le nom (#1456,
  * `ColleagueKind`) : « Jordan, collègue IA ». Pas à chaque réponse, pour la même raison que l'état :

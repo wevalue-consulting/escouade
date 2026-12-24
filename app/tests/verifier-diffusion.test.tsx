@@ -299,9 +299,10 @@ test("Copier ne prend que la réponse, et la phrase se lit sans rôle ni annonce
   if (!ligne) throw new Error("ligne absente");
   fireEvent.click(within(ligne).getByRole("button", { name: "Copier" }));
   await waitFor(() => expect(copies).toEqual([BROUILLON]));
-  // Un simple paragraphe du journal (`role="log"`), jamais caché, sans seconde région vivante.
+  // Un simple paragraphe du journal (`role="log"`), jamais caché, sans seconde région vivante. Le
+  // journal se lit au curseur (#2127) : la phrase y est, à sa place, après la réponse.
   expect(phrase.tagName).toBe("P");
-  expect(phrase.closest("[aria-hidden], [aria-live='off']")).toBeNull();
+  expect(phrase.closest("[aria-hidden]")).toBeNull();
   expect(phrase.closest("[role='log']")).not.toBeNull();
   expect(phrase.closest("[role='status'], [role='alert']")).toBeNull();
 });
