@@ -18,6 +18,7 @@ import * as messagerie from "./messagerie";
 import * as microsoftGraph from "./microsoft-graph";
 import type { SourceServiceScope } from "./plugin-store/source-scopes";
 import * as searxng from "./searxng";
+import { notesEnTexteBrut } from "./texte-brut";
 
 /**
  * Escouade (#1415) : la réponse de {@link VendorTransport.accountOf}. Les adresses du compte, null
@@ -327,7 +328,11 @@ const TRANSPORTS: Record<TransportKind, VendorTransport> = {
   searxng,
   messagerie,
   "albert-collections": albertCollections,
-  caldav,
+  // #2111 : les notes d'une entrée partent en texte brut, sans signes Markdown, carte comprise.
+  caldav: {
+    ...caldav,
+    readBeforeApproval: notesEnTexteBrut(caldav.readBeforeApproval),
+  },
   "donnees-ouvertes": donneesOuvertes,
   legifrance,
 };

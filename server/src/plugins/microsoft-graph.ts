@@ -106,6 +106,11 @@ import {
   messageDuReseau,
   reseauDit,
 } from "./markdown-link";
+import {
+  CORPS_EN_TEXTE_BRUT,
+  champSansMiseEnForme,
+  TEXTE_BRUT,
+} from "./texte-brut";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
 import {
   type CalendarEvent,
@@ -265,7 +270,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
           type: "string",
           description: "The subject (new message only).",
         },
-        body: { type: "string", description: "The text of the message." },
+        body: { type: "string", description: CORPS_EN_TEXTE_BRUT },
         replyToMessageId: {
           type: "string",
           description:
@@ -324,7 +329,10 @@ const TOOLS: readonly McpTool[] = Object.freeze([
           items: { type: "string" },
           description: "Attendees' email addresses.",
         },
-        body: { type: "string", description: "The invitation's text." },
+        body: {
+          type: "string",
+          description: `The invitation's text. ${TEXTE_BRUT}`,
+        },
         location: { type: "string", description: "Where it takes place." },
         teams: {
           type: "boolean",
@@ -1433,12 +1441,17 @@ export async function readBeforeApproval(
         };
     }
   }
-  const ecrits =
+  const sansBarres =
     toolName === "create_draft"
       ? brouillonSansEchappement(args)
       : toolName === "create_event"
         ? champsSansEchappement(args, ["subject", "location", "body"])
         : null;
+  // #2111 : Graph reçoit ce texte en `contentType: "Text"`, sans les signes Markdown du modèle.
+  const ecrits =
+    toolName === "create_draft" || toolName === "create_event"
+      ? (champSansMiseEnForme(sansBarres ?? args, "body") ?? sansBarres)
+      : null;
   // #1710 : chaque invité une fois sur la carte, comme dans la requête à Graph.
   // Seulement une liste valide : une adresse fautive est refusée à sa place dans la liste du modèle.
   const invites =

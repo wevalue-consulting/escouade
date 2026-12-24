@@ -108,6 +108,7 @@ import {
 } from "./caldav-ics";
 import { agendaFor, agendaSetupCause } from "./catalogue";
 import { markdownBlockStart, markdownText } from "./markdown-link";
+import { TEXTE_BRUT } from "./texte-brut";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
 import { estAdresseNue } from "./messagerie-coffre";
 import { freeSlots, timeWindow } from "./microsoft-graph";
@@ -183,7 +184,7 @@ const WRITE_FIELDS = {
   location: { type: "string", description: "Where, one line. Optional." },
   description: {
     type: "string",
-    description: `Notes, at most ${APPROVAL_PREVIEW_CHARS} characters. Optional.`,
+    description: `Notes, at most ${APPROVAL_PREVIEW_CHARS} characters. Optional. ${TEXTE_BRUT}`,
   },
   overlapAccepted: {
     type: "boolean",

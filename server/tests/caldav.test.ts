@@ -56,6 +56,7 @@ import {
 } from "../src/plugins/catalogue";
 import { PluginRefusedError } from "../src/plugins/plugin-store/model";
 import { markdownText } from "../src/plugins/markdown-link";
+import { transportFor } from "../src/plugins/transport";
 import { markUntrusted } from "../src/untrusted-content";
 import {
   agendasFictifs,
@@ -458,6 +459,42 @@ describe.each(["radicale", "sabre"] as const)(
       expect(r.text).toContain("```ics");
       expect(puts()).toBe(avantPuts);
       expect(serveur.agendas.get("service")?.objets.size).toBe(2);
+    });
+
+    test("#2111 : les notes perdent leurs signes Markdown avant la carte, et l'agenda reçoit ce texte", async () => {
+      const args = {
+        ...RAPPEL,
+        start: "2026-12-22T09:00:00+01:00",
+        end: "2026-12-22T09:30:00+01:00",
+        description: "## Ordre du jour\n\n- **Budget**",
+      };
+      // Par le transport, comme le magasin : c'est à cette porte que les notes perdent leurs signes.
+      const avantLaCarte = async (ecrits: Record<string, unknown>) => {
+        const dOrigine = { ...process.env };
+        Object.assign(process.env, environnement(serveur));
+        try {
+          return await transportFor("caldav").readBeforeApproval?.(
+            "create_reminder",
+            ecrits,
+            async () => ({ url: "builtin://agenda", actorId: ALICE }),
+          );
+        } finally {
+          process.env = dOrigine;
+        }
+      };
+      const carte = await avantLaCarte(args);
+      const vus = { ...args, description: "Ordre du jour\n\n- Budget" };
+      // Les arguments seuls : la lecture peut dire autre chose à la carte, à côté.
+      expect(carte && "args" in carte ? carte.args : null).toEqual(vus);
+      // La reprise de l'appel validé ne change plus rien.
+      const reprise = await avantLaCarte(vus);
+      expect(reprise && "refusal" in reprise).toBeFalsy();
+      expect(reprise && "args" in reprise ? reprise.args : vus).toEqual(vus);
+      expect((await appel("create_reminder", vus)).isError).toBe(false);
+      const ecrits = [...(serveur.agendas.get("travail")?.objets ?? [])];
+      const [ressource, ics] = ecrits.at(-1) ?? [];
+      expect(ics).toContain("DESCRIPTION:Ordre du jour\\n\\n- Budget");
+      if (ressource) serveur.agendas.get("travail")?.objets.delete(ressource);
     });
 
     test("un rappel inscrit et relu ; la reprise ne dépose rien de plus", async () => {

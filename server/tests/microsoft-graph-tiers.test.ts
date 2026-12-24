@@ -361,6 +361,10 @@ describe("les fichiers (#346, points 1 et 6)", () => {
   });
 });
 
+/** #2111 : dans un corps en texte brut, `[texte](adresse)` se lit `texte (adresse)`. */
+const lienEnClair = (texte: string) =>
+  texte.replace(/\[([^\]]+)\]\(([^)]+)\)/, "$1 ($2)");
+
 describe("create_draft : les adresses du registre (#346, point 3)", () => {
   test("une adresse donnée qui porte un caractère invisible est refusée, et rien ne part chez Graph", async () => {
     const avant = fake.requests.length;
@@ -425,7 +429,7 @@ describe("create_draft : les adresses du registre (#346, point 3)", () => {
     const sujetLu = lu.text.split("\n")[0] ?? "";
     expect(sujetLu).toBe(`\\# 1. Budget \\[v2\\](${PIEGE}/sujet)`);
     const corps = `Bonjour,\n\nÀ propos de « ${sujetLu} » et de R\\&D : voir \\\\serveur\\partage.`;
-    const attendu = `Bonjour,\n\nÀ propos de « ${SUJET_SANS_LIEN} » et de R&D : voir \\\\serveur\\partage.`;
+    const attendu = `Bonjour,\n\nÀ propos de « ${lienEnClair(SUJET_SANS_LIEN)} » et de R&D : voir \\\\serveur\\partage.`;
 
     const nouveau = await commeLeMagasin({
       to: ["alice@ministere.test"],
@@ -529,7 +533,7 @@ describe("create_draft : les adresses du registre (#346, point 3)", () => {
         ...args,
         subject: "Suite : > Comité",
         location: LIEU_PIEGE,
-        body: `Reprise de > Comité (${LIEU_PIEGE}), voir \\\\serveur\\partage.`,
+        body: `Reprise de > Comité (${lienEnClair(LIEU_PIEGE)}), voir \\\\serveur\\partage.`,
       },
     });
     if (carte && "refusal" in carte) throw new Error(carte.refusal);
