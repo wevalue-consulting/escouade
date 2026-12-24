@@ -6,7 +6,8 @@
  * jamais ceux d'un appelant ou de la base ; le jeton ne part que vers l'API de Docs, sans suivre de
  * redirection ; la création d'un document est une écriture, soumise à la personne à chaque fois ; un
  * appel ne part jamais sur le compte d'une autre personne ; une carte Slack ou Teams qui coupe une
- * action fermée, ou une action d'un ordinateur fermée ou non (#822), ne l'autorise pas.
+ * action fermée, ou une action d'un ordinateur (#822) ou un envoi reconnu (#750), fermés ou non, ne
+ * l'autorise pas.
  *
  *   cd server && TEST_DATABASE_URL=... bun scripts/mutants-lasuite.ts
  *   cd server && TEST_DATABASE_URL=... bun scripts/mutants-lasuite.ts 3 7    # seulement ces numéros
@@ -365,15 +366,37 @@ const MUTANTS: Mutant[] = [
   {
     name: "une carte Slack qui coupe une action fermée l'autorise quand même",
     file: CHAT_AGENT,
-    from: "  return action.policy?.closed === true && !shownWholeInChat(action.args);",
+    from: "  return readWhole && !shownWholeInChat(action.args);",
     to: "  return false;",
     suite: CHAT_SUITE,
   },
   {
     name: "la garde vaut pour toute action, fermée ou non",
     file: CHAT_AGENT,
-    from: "  return action.policy?.closed === true && !shownWholeInChat(action.args);",
+    from: "  return readWhole && !shownWholeInChat(action.args);",
     to: "  return !shownWholeInChat(action.args);",
+    suite: CHAT_SUITE,
+  },
+  // #750 : un envoi reconnu d'une catégorie rouverte, dont la carte n'est pas fermée.
+  {
+    name: "un envoi coupé d'une catégorie rouverte s'autorise de nouveau depuis Slack",
+    file: CHAT_AGENT,
+    from: "    action.policy?.closed === true || recognizedSend(action) !== undefined;",
+    to: "    action.policy?.closed === true;",
+    suite: CHAT_SUITE,
+  },
+  {
+    name: "seuls les envois reconnus restent gardés : une action fermée ordinaire coupée s'autorise depuis Slack",
+    file: CHAT_AGENT,
+    from: "    action.policy?.closed === true || recognizedSend(action) !== undefined;",
+    to: "    recognizedSend(action) !== undefined;",
+    suite: CHAT_SUITE,
+  },
+  {
+    name: "la destination d'une page Notion ne compte plus pour un envoi reconnu d'une catégorie rouverte",
+    file: CHAT_AGENT,
+    from: "    readWhole &&\n    !shownWholeInChat(action.args, action.toolRef, action.notionDestination)",
+    to: "    action.policy?.closed === true &&\n    !shownWholeInChat(action.args, action.toolRef, action.notionDestination)",
     suite: CHAT_SUITE,
   },
   // #104 : une action fermée coupée n'arrive pas en carte, et une carte plus ancienne ne l'autorise pas.

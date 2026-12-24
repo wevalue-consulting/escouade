@@ -61,7 +61,7 @@ function fixture(
       scope: string;
       args: Record<string, unknown>;
       target?: unknown;
-      notionDestination?: unknown;
+      notionDestination?: ApprovalAction["notionDestination"];
       effect?: string;
       mailSender?: string;
       actionDigest?: string;
@@ -184,6 +184,7 @@ function fixture(
           return {
             status: "pending",
             action: {
+              actorId: "owner",
               botId: "bot",
               toolRef: "computer_navigate",
               scope: "example.com",
@@ -1320,6 +1321,92 @@ test("Escouade : une action fermée que la carte Slack couperait n'y arrive pas 
   // Celle d'une action d'un ordinateur, non (#822, plus bas).
   const ordinary = await asked(waitingOn({ action: ORDINARY_LONG }));
   expect(interruptOf(ordinary)).toBeDefined();
+});
+/*
+ * Escouade (#750) : l'administrateur a rouvert les envois (« Les membres choisissent »), leur carte
+ * n'est donc pas fermée. Un envoi, un partage, une publication ou un identifiant que la carte Slack
+ * couperait n'y arrive pas pour autant : « Autoriser une fois » l'enverrait entier, lu à moitié. Une
+ * carte plus ancienne ne l'autorise pas ; la refuser reste possible. Un envoi qui y tient arrive en
+ * carte, avec sa réponse permanente.
+ */
+const ROUVERT: ApprovalPolicyOutcome = {
+  behaviour: "ask",
+  source: "safety",
+  kind: "sending",
+  reason: "This sends something to other people.",
+};
+const ENVOIS_LONGS = [
+  {
+    toolRef: "composio-gmail/GMAIL_SEND_EMAIL",
+    scope: "composio-gmail",
+    args: {
+      to: "maire@example.test",
+      body: `${"Bonjour. ".repeat(40)}fin-du-courriel-750`,
+    },
+  },
+  // Un courriel qui parle de paiement garde la carte du paiement, et reste un envoi reconnu (#808).
+  {
+    toolRef: "composio-gmail/GMAIL_SEND_EMAIL",
+    scope: "composio-gmail",
+    args: {
+      to: "maire@example.test",
+      subject: "Refund",
+      body: `${"Payment refund. ".repeat(30)}fin-du-courriel-750`,
+    },
+  },
+];
+test("Escouade (#750) : un envoi d'une catégorie rouverte que la carte Slack couperait n'y arrive pas en carte", async () => {
+  for (const action of ENVOIS_LONGS) {
+    const result = await asked(waitingOn({ policy: ROUVERT, action }));
+    expect(interruptOf(result)).toBeUndefined();
+    expect(said(result.events)).toContain("décidez dans Escouade");
+    expect(JSON.stringify(result.events)).not.toContain("Bonjour");
+    expect(JSON.stringify(result.events)).not.toContain("fin-du-courriel");
+  }
+  // Un envoi qui tient sur la carte y arrive, « Toujours » compris.
+  const court = await asked(
+    waitingOn({
+      policy: ROUVERT,
+      action: {
+        toolRef: "composio-gmail/GMAIL_SEND_EMAIL",
+        scope: "composio-gmail",
+        args: { to: "maire@example.test", body: "Bonjour." },
+      },
+    }),
+  );
+  expect(
+    interruptOf(court)?.value.__copilotkit_interrupt_value__.args,
+  ).toMatchObject({ allow_always: true });
+});
+test("Escouade (#750) : une carte Slack plus ancienne n'autorise pas un envoi d'une catégorie rouverte qu'elle coupait", async () => {
+  for (const action of ENVOIS_LONGS) {
+    const f = fixture({ policy: ROUVERT, action });
+    const refused = await answer(f, { confirmed: true, by: "slack:T1:U1" });
+    expect(said(refused.events)).toContain("décidez dans Escouade");
+    await answer(f, { confirmed: true, always: true, by: "slack:T1:U1" });
+    expect(f.decisions).toEqual([]);
+    await answer(f, { confirmed: false, by: "slack:T1:U1" });
+    expect(f.decisions).toEqual([["owner", APPROVAL, "deny"]]);
+  }
+});
+/** Une page Notion se juge aussi sur le nom du lieu où elle sera rangée, que sa carte montre. */
+test("Escouade (#750) : une page Notion d'une catégorie rouverte se juge avec sa destination", async () => {
+  const page = (title: string) =>
+    waitingOn({
+      policy: { ...ROUVERT, kind: "credentials" },
+      action: {
+        toolRef: "notion/notion-create-pages",
+        scope: "notion",
+        // Ce titre en fait un envoi reconnu (« identifiant »).
+        args: { pages: [{ properties: { title: "Mot de passe du wifi" } }] },
+        notionDestination: { kind: "page", title },
+      },
+    });
+  expect(interruptOf(await asked(page("Direction")))).toBeDefined();
+  const longue = page("Direction ".repeat(40));
+  expect(interruptOf(await asked(longue))).toBeUndefined();
+  await answer(longue, { confirmed: true, by: "slack:T1:U1" });
+  expect(longue.decisions).toEqual([]);
 });
 /*
  * Escouade (#822) : la carte d'une action d'un ordinateur montre ses textes en entier dans Escouade

@@ -14,7 +14,9 @@ import type { DrawnComponent } from "@openbot/toolkit/run-turn";
 import { z } from "zod";
 import { avecEnvoiIdentique } from "../approvals/envoi-identique";
 import { usesMailSender } from "../approvals/mail";
+import { recognizedSend } from "../approvals/policy";
 import {
+  type ApprovalCandidate,
   type ApprovalDecision,
   type ApprovalPolicyOutcome,
   type ApprovalRecord,
@@ -67,13 +69,14 @@ export type PairedApprovals = {
     ): Promise<{
       status: string;
       action: {
+        actorId: string;
         botId: string;
         toolRef: string;
         effect: string;
         /** Where it acts, and what it is aimed at: the card names the action by both. */
         scope: string;
         target?: unknown;
-        notionDestination?: unknown;
+        notionDestination?: ApprovalCandidate["notionDestination"];
         threadId: string;
         args: unknown;
         /** Why the gate asked; a check-in task's approval offers no "Always allow". */
@@ -658,14 +661,16 @@ async function link(
  * Escouade (#819) : l'adresse qu'ouvrira un lien suivi compte aussi, car la carte la montre
  * (`followedAddress`, que seule une action d'un ordinateur porte) : `shownWholeInChat` la lit dans la
  * cible. Un lien suivi ne s'autorise d'ici que si son adresse y tient en entier.
+ *
+ * Escouade (#750) : c'est aussi tout envoi reconnu (`recognizedSend` : un envoi, un partage, une
+ * publication, un identifiant), même quand l'administrateur a rouvert sa catégorie (« Les membres
+ * choisissent ») et que sa carte n'est donc pas fermée. Le même prédicat fait montrer son texte en
+ * entier dans Escouade (`publicApproval`). Avant, un courriel d'une catégorie rouverte arrivait coupé
+ * à 300 caractères, et « Autoriser une fois » l'envoyait entier.
  */
-function notDecidedInChat(action: {
-  args: unknown;
-  notionDestination?: unknown;
-  toolRef: string;
-  target?: unknown;
-  policy?: ApprovalPolicyOutcome;
-}): boolean {
+function notDecidedInChat(
+  action: ApprovalCandidate & { policy?: ApprovalPolicyOutcome },
+): boolean {
   // #1286. Ni l'adresse d'expédition ni l'autorisation sans elle ne sortent
   // de la carte privée. La garde vaut aussi pour les anciennes cartes.
   if (usesMailSender(action.toolRef)) return true;
@@ -677,13 +682,15 @@ function notDecidedInChat(action: {
       undefined,
       action.target,
     );
+  const readWhole =
+    action.policy?.closed === true || recognizedSend(action) !== undefined;
   if (
     placesNotionPage(action.toolRef) &&
-    action.policy?.closed === true &&
+    readWhole &&
     !shownWholeInChat(action.args, action.toolRef, action.notionDestination)
   )
     return true;
-  return action.policy?.closed === true && !shownWholeInChat(action.args);
+  return readWhole && !shownWholeInChat(action.args);
 }
 
 /**
@@ -834,12 +841,13 @@ async function decideFromCard(
   }
   /*
    * Escouade : toute action fermée, y compris un type que l'administrateur a réglé sur « Demander à
-   * chaque fois », et toute action d'un ordinateur (#822), ne s'autorise ici que si cette carte l'a
-   * montrée en entier, alors qu'elle coupe au-delà de dix lignes et de 300 caractères
-   * ({@link notDecidedInChat}). Sinon la personne autoriserait ce qu'elle n'a pas lu : elle décide
-   * dans Escouade, dont la carte en montre davantage (2 000 caractères par texte, le texte entier pour
-   * une action d'un ordinateur). Une telle action n'arrive plus en carte ; cette garde vaut pour une
-   * carte envoyée avant. Refuser reste possible ici.
+   * chaque fois », toute action d'un ordinateur (#822) et tout envoi reconnu, même d'une catégorie
+   * rouverte (#750), ne s'autorise ici que si cette carte l'a montrée en entier, alors qu'elle coupe
+   * au-delà de dix lignes et de 300 caractères ({@link notDecidedInChat}). Sinon la personne
+   * autoriserait ce qu'elle n'a pas lu : elle décide dans Escouade, dont la carte en montre davantage
+   * (2 000 caractères par texte, le texte entier pour une action d'un ordinateur ou un envoi
+   * reconnu). Une telle action n'arrive plus en carte ; cette garde vaut pour une carte envoyée avant.
+   * Refuser reste possible ici.
    */
   if (resume.confirmed && notDecidedInChat(record.action))
     return {
