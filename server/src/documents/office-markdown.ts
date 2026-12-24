@@ -2536,6 +2536,16 @@ const ODF_ANNOTATION_EXTRAS: ReadonlySet<string> = new Set([
   "?:date-string",
 ]);
 
+/**
+ * Ce qui sépare deux mots d'un passage supprimé, rendu par une espace. Sans le saut de ligne (#2008),
+ * « Lot 12 », puis « 500 euros » à la ligne, se lisait « Lot 12500 euros ».
+ */
+const REMOVED_SPACES: ReadonlySet<string> = new Set([
+  "text:s",
+  "text:tab",
+  "text:line-break",
+]);
+
 /** Ajoute `text` à la dernière ligne, s'il y en a une. */
 function appendLast(lines: string[], text: string): void {
   if (lines.length > 0) lines[lines.length - 1] += text;
@@ -2572,6 +2582,8 @@ type RegionState = {
   field: "author" | "date" | null;
   date: string;
   paragraph: (string | RemovedAside)[] | null;
+  /** Les paragraphes ouverts autour de celui-ci : il est dans un cadre de texte. */
+  nested: number;
   /** Le commentaire ou la note ouverts dans le texte retiré : `skip` compte ce qui n'y est pas lu. */
   aside: {
     read: RemovedAside;
@@ -2794,6 +2806,7 @@ class OdtReader implements XmlHandler {
           field: null,
           date: "",
           paragraph: null,
+          nested: 0,
           aside: null,
         };
         return;
@@ -2993,9 +3006,9 @@ class OdtReader implements XmlHandler {
       if (aside.skip > 0 || name === "office:annotation") aside.skip++;
       else if (name === "dc:creator") aside.field = "author";
       else if (name === "dc:date") aside.field = "date";
-      else if (name === "text:p") aside.read.lines.push("");
-      else if (name === "text:s" || name === "text:tab")
-        appendLast(aside.read.lines, " ");
+      else if (name === "text:p" || name === "text:h")
+        aside.read.lines.push("");
+      else if (REMOVED_SPACES.has(name)) appendLast(aside.read.lines, " ");
       return;
     }
     if (
@@ -3022,9 +3035,14 @@ class OdtReader implements XmlHandler {
     else if (name === "text:deletion") state.region.change.kind = "deletion";
     else if (name === "text:format-change") state.region.format = true;
     else if (name === "office:change-info") state.info = 1;
-    else if (name === "text:p" || name === "text:h") state.paragraph = [];
-    else if (name === "text:s") state.paragraph?.push(" ");
-    else if (name === "text:tab") state.paragraph?.push("\t");
+    else if (name === "text:p" || name === "text:h") {
+      // Un paragraphe dans un autre (un cadre de texte) : ce qui le précède est gardé.
+      if (state.paragraph) {
+        state.region.removed.push(state.paragraph);
+        state.nested++;
+      }
+      state.paragraph = [];
+    } else if (REMOVED_SPACES.has(name)) state.paragraph?.push(" ");
   }
 
   text(text: string): void {
@@ -3079,7 +3097,8 @@ class OdtReader implements XmlHandler {
         state.paragraph !== null
       ) {
         state.region.removed.push(state.paragraph);
-        state.paragraph = null;
+        state.paragraph = state.nested > 0 ? [] : null;
+        if (state.nested > 0) state.nested--;
       }
       if (state.depth === 0) {
         state.region.change.author = state.region.change.author.trim();

@@ -784,6 +784,19 @@ describe("un document OpenDocument texte", () => {
     );
   });
 
+  test("#2008 : dans un passage supprimé, un saut de ligne sépare les mots, un titre et un cadre de texte gardent le leur", async () => {
+    const lot = "Lot 12<text:line-break/>500 euros";
+    const text = await textOf(
+      odt(
+        `<text:tracked-changes><text:changed-region text:id="s1"><text:deletion><office:change-info><dc:creator>A</dc:creator></office:change-info><text:p>${lot}<text:note text:id="n1" text:note-class="footnote"><text:note-citation>1</text:note-citation><text:note-body><text:h>Objet</text:h><text:p>${lot}</text:p></text:note-body></text:note></text:p><text:p>avant<draw:frame><draw:text-box><text:p>cadre 1</text:p><text:p>cadre 2</text:p></draw:text-box></draw:frame>après</text:p></text:deletion></text:changed-region></text:tracked-changes><text:p>Fin<text:change text:change-id="s1"/></text:p>`,
+      ),
+    );
+    expect(text).toContain(
+      "[modification 1] suppression (A) : « Lot 12 500 euros[note 1] / avant / cadre 1 / cadre 2 / après »",
+    );
+    expect(text).toContain("[note 1] Objet / Lot 12 500 euros");
+  });
+
   test("le texte masqué, les tables des matières et les citations de notes ne sont pas lus", async () => {
     const text = await textOf(
       odt(
