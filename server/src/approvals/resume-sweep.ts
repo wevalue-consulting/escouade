@@ -20,8 +20,8 @@ import {
 } from "../audit";
 import type { GroupConversations } from "../channels/group";
 import type { ChannelStore } from "../channels/routes";
-import type { Database } from "../db/client";
 import { reasonWithoutStatement } from "../db/query-failure";
+import type { Database } from "../db/client";
 import {
   approvalRequests,
   channelThreads,
@@ -201,7 +201,7 @@ export type HorlogeDuBail = {
   dans: (ms: number, suite: () => Promise<void>) => () => void;
 };
 
-const HORLOGE_DU_SERVEUR: HorlogeDuBail = {
+export const HORLOGE_DU_SERVEUR: HorlogeDuBail = {
   maintenant: () => Date.now(),
   dans: (ms, suite) => {
     const minuterie = setTimeout(() => void suite(), ms);

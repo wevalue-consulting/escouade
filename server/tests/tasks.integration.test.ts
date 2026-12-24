@@ -36,6 +36,7 @@ import { createApprovalQuestions } from "../src/approvals/questions";
 import { waitForReplyInTranscript } from "../src/approvals/reply-in-transcript";
 import {
   createApprovalResumeTick,
+  HORLOGE_DU_SERVEUR,
   purgeSettledResumes,
   RESUME_GAVE_UP_LINE,
   RESUME_LEASE_MS,
@@ -3038,6 +3039,28 @@ describe("#512 : le bail d'une reprise tient tant qu'elle tourne, borné", () =>
         ),
       );
   }
+
+  // Les deux tests du bail font passer le temps eux-mêmes : celui-ci garde l'horloge du serveur.
+  test("l'horloge du serveur dit l'heure, fait la suite, et n'en fait rien si l'on y renonce", async () => {
+    const avant = Date.now();
+    const lue = HORLOGE_DU_SERVEUR.maintenant();
+    expect(lue).toBeGreaterThanOrEqual(avant);
+    expect(lue).toBeLessThanOrEqual(Date.now());
+
+    const faites: string[] = [];
+    const renoncer = HORLOGE_DU_SERVEUR.dans(1, async () => {
+      faites.push("renoncée");
+    });
+    renoncer();
+    // Prévue après l'autre, pour plus tard : quand elle se fait, l'autre se serait faite.
+    await new Promise<void>((resolve) => {
+      HORLOGE_DU_SERVEUR.dans(20, async () => {
+        faites.push("gardée");
+        resolve();
+      });
+    });
+    expect(faites).toEqual(["gardée"]);
+  });
 
   test("une action plus longue que le bail n'est pas prise pour coupée", async () => {
     const { owner, task, request } = await waitingOnApproval(
