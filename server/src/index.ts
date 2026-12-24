@@ -528,6 +528,8 @@ const durableRunner = await PostgresAgentRunner.create({
   maxThreads: 1_000,
   maxRunsPerThread: 100,
   maxBytes: 512 * 1024 ** 2,
+  // Escouade (#2012) : le verrou d'instance est tenu, aucun autre serveur n'a de tour en cours.
+  direLesToursCoupes: true,
 });
 viderAvantSortie = () => durableRunner.flush();
 const productTelemetry = await createProductTelemetry({
