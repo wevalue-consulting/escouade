@@ -185,6 +185,7 @@ export function callMethods(context: StoreContext) {
     auditStore,
     injectedVendor,
     connectionTokenFor,
+    refusSansCompte,
     requireServer,
     broker,
     brokerProvider,
@@ -1742,12 +1743,44 @@ export function callMethods(context: StoreContext) {
           throw error;
         }
       }
+      /*
+       * #1981. Sans compte connecté, « Connecter » vient avant la carte : l'accord serait dépensé
+       * pour rien. Une demande qui existe déjà pour cet appel, en attente ou répondue, garde sa
+       * carte ou son reçu : rien n'est contrôlé pour elle.
+       */
+      const beforeCard = async () => {
+        const call = currentApprovalContext();
+        if (!call) return;
+        const refus = await refusSansCompte(
+          row,
+          entry,
+          opensAs,
+          access,
+          gatedMode,
+        );
+        if (!refus) return;
+        const [demande] = await database
+          .select({ id: approvalRequests.id })
+          .from(approvalRequests)
+          .where(
+            and(
+              eq(approvalRequests.ownerUserId, input.actorId),
+              eq(approvalRequests.runId, call.runId),
+              eq(approvalRequests.toolCallId, call.toolCallId),
+            ),
+          )
+          .limit(1);
+        if (demande) return;
+        await recordCallFailed(refus);
+        throw refus;
+      };
       const approval = await options
         .approvalGate?.({
           ...gateCandidate,
           ...(mailSender ? { mailSender } : {}),
           ...(existingMailDraft ? { existingMailDraft: true as const } : {}),
           continuation: currentApprovalContext(),
+          beforeCard,
           declined: refusedRow("person_declined", DECLINED_BY_PERSON),
         })
         ?.catch(async (error: unknown) => {

@@ -7,6 +7,7 @@ import {
   DECLINED_BY_PERSON,
   notDoneOnRecheck,
 } from "@openbot/shared/approval-outcomes";
+import { connectAppRefusal } from "@openbot/shared/connect-prompt";
 import {
   CONTENU_NON_MONTRE,
   CREATION_PEUT_ETRE_FAITE,
@@ -952,6 +953,40 @@ const recuOutlook = {
   ...accordAgenda,
   result: { event: { host: "outlook.office365.com", id: "AAMkAA==" } },
 };
+
+// #1981. Le compte n'était pas connecté : l'accord est utilisé, mais rien n'est parti.
+test.each([
+  ["un refus faute de compte", 0],
+  ["une issue inconnue", 1],
+] as const)(
+  "#1981 après %s, l'agenda n'est à vérifier que si l'appel a pu partir",
+  async (_cas, attendu) => {
+    serving([
+      {
+        ...accordAgenda,
+        result: {
+          error:
+            attendu === 0
+              ? connectAppRefusal({
+                  serverId: "microsoft-365",
+                  title: "Microsoft 365",
+                  message: "You have not connected your Microsoft 365 account.",
+                })
+              : "Microsoft 365 n'a pas confirmé la création.",
+        },
+      },
+    ]);
+    const view = draw(
+      <ApprovalScopeContext.Provider value={eventScope}>
+        <InlineApproval toolCallId="agenda-call" fallback={null} />
+      </ApprovalScopeContext.Provider>,
+    );
+    await view.findByText("Relire l'événement proposé");
+    expect(
+      view.queryAllByText("Vérifiez votre agenda avant de réessayer."),
+    ).toHaveLength(attendu);
+  },
+);
 
 for (const groupe of [false, true]) {
   test.each([

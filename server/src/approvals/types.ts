@@ -186,6 +186,12 @@ export type ApprovalCandidate = {
   mailSender?: string;
   /** #1286. Ce même appel de brouillon a déjà une demande, même si la règle a changé. */
   existingMailDraft?: true;
+  /**
+   * #1981. Appelé juste avant d'ouvrir une demande que la personne devra autoriser. Lever ici
+   * empêche la carte de s'ouvrir. Une demande que la personne fait elle-même (`hand_off`) ne
+   * l'appelle pas. Hors de l'action, de son empreinte et de la demande enregistrée.
+   */
+  beforeCard?: () => Promise<void>;
   /** Dépôt depuis un connecteur personnel. La même carte couvre l'écriture à la racine du poste. */
   writesToComputer?: true;
   /** #569 : le nom lu pour la carte reste hors de la cible envoyée au registre et au relecteur. */

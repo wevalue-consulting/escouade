@@ -45,8 +45,9 @@ import {
 import { estEcritureGrist, historiqueGrist } from "../runtime/historique-grist";
 import { journaliserLeRefus, TraceRefuseeError } from "../trace-obligatoire";
 import { isMarkedUntrusted } from "../untrusted-content";
+import { destinatairesDe, estUneReponse } from "./destinataires-ecrits";
+import { avecEnvoiIdentique } from "./envoi-identique";
 import type { ResultatsDuFil } from "./etat-des-appels";
-import type { ParolesDepuis } from "./paroles-depuis";
 import { eventContent, eventResult, reviewedEvent } from "./event";
 import { additionResult, reviewedAddition } from "./grist-add";
 import {
@@ -66,9 +67,8 @@ import {
   reviewedMail,
   usesMailSender,
 } from "./mail";
-import { destinatairesDe, estUneReponse } from "./destinataires-ecrits";
-import { avecEnvoiIdentique } from "./envoi-identique";
 import { directLinksInText } from "./outside-content";
+import type { ParolesDepuis } from "./paroles-depuis";
 import {
   decideAction,
   effectiveHostCommandPolicy,
@@ -833,6 +833,7 @@ export function createApprovalService(
       const {
         ownConnectionRead: _trust,
         existingMailDraft,
+        beforeCard,
         ...asked
       } = candidate;
       if (
@@ -854,6 +855,7 @@ export function createApprovalService(
         ...(equivalence ? { equivalence, userTurns } : {}),
       };
       const retrait = retraitDeConsultation(action);
+      if (!retrait && outcome?.behaviour !== "hand_off") await beforeCard?.();
       const request = await store
         .open(action, replacesGristRequestId, retrait)
         .catch((error: unknown) => {
