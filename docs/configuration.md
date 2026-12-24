@@ -359,6 +359,11 @@ d'un ministère s'enregistre à chaud dans **Admin → Identity providers**, rou
 domaine de messagerie ; tous les hôtes de son document de découverte doivent figurer dans
 `TRUSTED_ORIGINS`. Ses secrets sont chiffrés au repos.
 
+Avec Microsoft Entra ID, le serveur doit joindre `login.microsoftonline.com`. La photo de profil, qu'il
+demande à `graph.microsoft.com` à chaque connexion, est facultative (#2028) : si cette adresse est
+fermée ou ne répond pas en 3 secondes, la personne entre sans photo. Le journal du serveur le dit par
+une ligne `microsoft-photo-unavailable`, sans nommer la personne.
+
 ### Provisionnement SCIM
 
 Un annuaire peut créer, modifier et retirer des personnes en SCIM 2.0 à
