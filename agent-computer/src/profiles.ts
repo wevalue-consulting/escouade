@@ -435,6 +435,8 @@ export type ProfilesOptions = {
   memoryHighPercent?: number;
   /** {@link TAB_IDLE_MS}, for a test that cannot wait ten minutes. */
   tabIdleMs?: number;
+  /** Escouade (#2125) : {@link MAX_LIVE_BROWSERS}, pour un test qui n'en ouvre pas neuf. */
+  maxBrowsers?: number;
   /**
    * The clock every use, idle timeout and memory decision here is measured by. `Date.now` unless a
    * test needs a browser to have gone quiet a minute ago without waiting a minute for it.
@@ -443,7 +445,8 @@ export type ProfilesOptions = {
   /**
    * Whether a person holds this Bot's wheel, or has been asked to take it. Such a browser is never
    * closed for memory, and none of its tabs are closed for being idle: a person may be working across
-   * them. The computer's sessions answer it (`sessions.personHasTheWheel`); without it, nobody does.
+   * them. The cap closes it only when nobody else's is left to close (#2125).
+   * The computer's sessions answer it (`sessions.personHasTheWheel`); without it, nobody does.
    */
   heldByPerson?: (botId: string) => boolean;
 };
@@ -521,6 +524,7 @@ export function createProfiles(
   const readMemory = options.memory ?? (() => readContainerMemory());
   const memoryHighPercent = options.memoryHighPercent ?? MEMORY_HIGH_PERCENT;
   const tabIdleMs = options.tabIdleMs ?? TAB_IDLE_MS;
+  const maxBrowsers = options.maxBrowsers ?? MAX_LIVE_BROWSERS;
   const now = options.now ?? Date.now;
   const heldByPerson = options.heldByPerson ?? (() => false);
   /*
@@ -658,12 +662,16 @@ export function createProfiles(
    *
    * Least recently used first, which is the Bot that has been quiet longest. Called after a launch
    * rather than before, so the Bot that just asked is never the one closed.
+   *
+   * Escouade (#2125) : un navigateur dont une personne a la main, ou qu'on lui demande de prendre, se
+   * ferme après tous les autres : sa page porte ce qu'elle a tapé, et rien ne le lui rendrait. La
+   * limite reste une limite : si une personne tient chacun d'eux, le plus ancien se ferme.
    */
   const enforceCap = async (): Promise<void> => {
     for (const botId of chooseEvictions(
       live.entries(),
-      MAX_LIVE_BROWSERS,
-      stays,
+      maxBrowsers,
+      (botId) => stays(botId) || spared(botId),
     )) {
       await evict(botId, "the cap on running browsers was reached");
     }
