@@ -1965,6 +1965,13 @@ adresse déjà inscrite par un autre moyen de connexion (`account_not_linked`), 
 fournisseur. Un autre code donne une phrase générique. La page n'écrit jamais le texte de l'adresse
 (ni `error` ni `error_description`) : n'importe qui peut fabriquer un lien vers `/sign?error=…`.
 
+**Une ouverture de service ou une formation ne bloque plus personne** (#2026). En production, une même
+adresse IP peut commencer 100 connexions par tranche de 10 secondes, par bouton de fournisseur comme
+par adresse professionnelle. Au-delà, la personne attend quelques secondes et recommence. La limite
+était de 3 : les agents d'un même bâtiment, qui sortent souvent par une seule adresse, se bloquaient
+entre eux. Escouade lit l'adresse dans l'en-tête `X-Forwarded-For` de votre mandataire. S'il est absent
+ou s'il porte plusieurs adresses, toute l'instance partage ce compte de 100.
+
 L'adresse de la page de connexion vient de la configuration (`OPENBOT_APP_URL`, à défaut la première
 adresse de `TRUSTED_ORIGINS`), comme l'adresse de retour de la déconnexion ProConnect : jamais de la
 requête. Avant #469, un refus de domaine ou d'accès retiré répondait 403 en JSON, et les autres
