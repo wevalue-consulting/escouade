@@ -191,7 +191,8 @@ Cette section parle des trois modèles de Mistral ci-dessus. **Disponible** pour
 d'écrire. Dans la liste des modèles, sous « Réflexion », choisissez « Élevé » ou « Par défaut ».
 
 **Si vous ne choisissez rien, rien ne change.** « Par défaut » n'envoie aucun niveau : le modèle garde son propre
-réglage, y compris dans une routine. Un niveau choisi vaut pour le sujet. Si vous passez à un modèle qui ne le
+réglage, y compris dans une routine. Seul un appel dont personne ne lit la réponse, le choix des compétences
+utiles au message, demande de lui-même le niveau le plus bas à GLM-5.4 et à Mistral Large 4 (#1801). Un niveau choisi vaut pour le sujet. Si vous passez à un modèle qui ne le
 propose pas, il est retiré.
 
 Avec un autre fournisseur qui annonce ses niveaux dans sa liste, comme Anthropic ou xAI, le sélecteur les propose.

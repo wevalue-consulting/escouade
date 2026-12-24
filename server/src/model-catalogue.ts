@@ -30,7 +30,10 @@
  *
  * Never throws: a listing that cannot be read leaves the deployment's own model and nothing to pick.
  */
-import { niveauxProposes } from "@openbot/shared/modeles-verifies";
+import {
+  niveauxProposes,
+  raisonneSansReglage,
+} from "@openbot/shared/modeles-verifies";
 import { Hono, type MiddlewareHandler } from "hono";
 import { type AppVariables, requireAdmin } from "./auth/guards";
 import type { RuntimeModel } from "./copilot";
@@ -145,6 +148,11 @@ type Entry = {
    * alors que si la personne en choisit un : voir `choose`.
    */
   effortsAuChoix?: true;
+  /**
+   * Escouade (#1801) : les niveaux de `reasoning_efforts` tels que Mistral les donne, du plus bas au plus
+   * haut, essayés ou non. Jamais proposés à une personne : voir `niveauLePlusBas`.
+   */
+  niveauxAnnonces?: string[];
   /** False when the provider or the catalogue says this model cannot chat with tools. */
   chat?: boolean;
   /** True when the provider says it is past its shutdown date. */
@@ -686,6 +694,9 @@ export function parseListing(body: unknown, now: number): Entry[] {
       ...(price !== undefined ? { price } : {}),
       ...(efforts ? { efforts } : {}),
       ...(auChoix ? { effortsAuChoix: true as const } : {}),
+      ...(Array.isArray(item.reasoning_efforts)
+        ? { niveauxAnnonces: orderEfforts(item.reasoning_efforts) }
+        : {}),
       ...(defaultEffort && efforts?.includes(defaultEffort.toLowerCase())
         ? { defaultEffort: defaultEffort.toLowerCase() }
         : {}),
@@ -1238,6 +1249,18 @@ export function createModelCatalogue(options: {
     async allows(id: string): Promise<boolean> {
       const catalogue = await read();
       return catalogue.models.some((model) => model.id === id);
+    },
+    /**
+     * Escouade (#1801) : le niveau de réflexion le plus bas que la liste du fournisseur donne à ce
+     * modèle, pour un appel court dont personne ne lit la réponse (le choix des compétences). Seulement
+     * pour un modèle que le registre des essais dit raisonner sans réglage : demander `low` à un modèle
+     * qui ne raisonne pas de lui-même le ferait raisonner. Lu en mémoire, sans jamais attendre une
+     * lecture de la liste : `undefined` tant qu'elle n'a pas été lue.
+     */
+    niveauLePlusBas(id: string): string | undefined {
+      if (!raisonneSansReglage(id)) return undefined;
+      return snapshot?.entries.find((entry) => entry.id === id)
+        ?.niveauxAnnonces?.[0];
     },
     /** The efforts one offered model takes, or none. */
     async effortsFor(id: string): Promise<string[]> {

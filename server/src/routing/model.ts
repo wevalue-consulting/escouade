@@ -50,6 +50,12 @@ export type ModelCallOptions = {
    * request body to put it in, so the prompt carries it there too.
    */
   schema?: ModelAnswerSchema;
+  /**
+   * Escouade (#1801) : le niveau de réflexion à demander, sur Chat Completions seulement
+   * (`reasoning_effort`). Un hôte qui le refuse répond 400 : l'appel est refait sans lui, et ce modèle
+   * ne le reçoit plus jusqu'au redémarrage.
+   */
+  effort?: string;
 };
 
 export type ModelCompleter = (
@@ -81,6 +87,8 @@ export function createModelCompleter(deps: {
   fastModel?: string | (() => string | undefined);
 }): ModelCompleter {
   const timeoutMs = deps.timeoutMs ?? 10_000;
+  /** Escouade (#1801) : les modèles dont l'hôte a refusé un niveau de réflexion. */
+  const sansNiveau = new Set<string>();
   return async (prompt, signal, options) => {
     if (deps.model.plan) return askPlan(deps.model.plan, prompt, signal);
     const fast =
@@ -96,7 +104,13 @@ export function createModelCompleter(deps: {
     const anthropic = deps.model.provider === "anthropic";
     let response: Response | undefined;
     for (const model of models) {
-      response = await ask(model, key, options?.schema);
+      const effort = sansNiveau.has(model) ? undefined : options?.effort;
+      response = await ask(model, key, options?.schema, effort);
+      if (response.status === 400 && effort && !anthropic) {
+        response = await ask(model, key, options?.schema);
+        // Le niveau était bien en cause : sans lui, l'hôte répond.
+        if (response.ok) sansNiveau.add(model);
+      }
       // A model or gateway that cannot hold the answer to a schema says so with a 400. Asked once
       // more without it, the prompt still describes the object, so the answer is still checked.
       if (response.status === 400 && options?.schema)
@@ -126,6 +140,7 @@ export function createModelCompleter(deps: {
       model: string,
       key: string,
       schema?: ModelAnswerSchema,
+      effort?: string,
     ): Promise<Response> {
       return fetch(
         anthropic
@@ -170,6 +185,7 @@ export function createModelCompleter(deps: {
                     : {}),
                 }
               : {
+                  ...(effort ? { reasoning_effort: effort } : {}),
                   response_format: schema
                     ? {
                         type: "json_schema",
@@ -193,16 +209,54 @@ export function createModelCompleter(deps: {
 }
 
 /**
+ * Escouade (#1801) : LA PERSONNE ATTEND DEVANT CETTE PASSE, ET ELLE N'EST QU'UN CONFORT. Sans elle, tout
+ * reste offert et la réponse est la même qu'avant le tri. Avec GLM 5.4, elle dépassait ses dix secondes
+ * 8 fois sur 20, et chaque message les payait.
+ *
+ * Cinq secondes en tout, refus et reprise compris. Ce nombre borne l'attente ; il ne vient pas d'une
+ * mesure de la passe sur un vrai modèle, qui reste à faire.
+ */
+export const SKILL_CHOICE_TIMEOUT_MS = 5_000;
+/** Après ce nombre de délais dépassés de suite, la passe n'est plus appelée pendant la pause. */
+export const SKILL_CHOICE_TIMEOUTS_BEFORE_PAUSE = 2;
+/** Dix minutes sans l'appeler, puis un essai : un modèle lent un moment retrouve son tri. */
+export const SKILL_CHOICE_PAUSE_MS = 10 * 60_000;
+
+/** La passe n'a pas été appelée : le modèle vient de dépasser son délai plusieurs fois de suite. */
+export class SkillChoicePausedError extends Error {
+  constructor() {
+    super("skill choice paused after repeated timeouts");
+    this.name = "SkillChoicePausedError";
+  }
+}
+
+/**
  * Pass one of tool selection: which skills a message needs, on the model the built-in Bots run on.
  *
  * ON A CLAUDE OR CHATGPT PLAN THERE IS NO KEY, so it is asked of the plan's own harness, as the Bots
  * are answered. Asked for a key there, it threw on every turn: Activity said "Couldn't choose, so all
  * were offered" for each message, and a Bot with ninety tools was handed all of them every time.
+ *
+ * Escouade (#1801) : avec une clé, la passe a son propre délai, demande le niveau de réflexion que
+ * `effort` rend (relu à chaque appel) et se met en pause après des délais dépassés de suite. La pause vaut
+ * pour tout le serveur, puisque le modèle est le même pour tous. À sa fin, un seul message fait l'essai ;
+ * ceux qui arrivent pendant cet essai ne l'attendent pas. Un message arrêté par la personne ne compte ni
+ * comme un délai dépassé, ni comme une réponse.
  */
 export function createSkillChooser(
   model: RuntimeModel,
   resolveApiKey: () => Promise<string | null>,
+  options: {
+    /** Le niveau de réflexion à demander pour cette passe, s'il y en a un. */
+    effort?: () => string | undefined;
+    timeoutMs?: number;
+    now?: () => number;
+  } = {},
 ): (prompt: string, signal?: AbortSignal) => Promise<string> {
+  const timeoutMs = options.timeoutMs ?? SKILL_CHOICE_TIMEOUT_MS;
+  const now = options.now ?? Date.now;
+  let depasses = 0;
+  let pauseJusqua = 0;
   const complete = createModelCompleter({ model, resolveApiKey });
   /*
    * Why it could not choose, in the log, once for each reason. The run carries on with every tool
@@ -211,10 +265,42 @@ export function createSkillChooser(
    */
   const said = new Set<string>();
   return async (prompt, signal) => {
+    signal?.throwIfAborted();
+    if (now() < pauseJusqua) throw new SkillChoicePausedError();
+    // L'essai d'après la pause : les messages suivants restent en pause tant qu'il n'a pas répondu.
+    if (depasses >= SKILL_CHOICE_TIMEOUTS_BEFORE_PAUSE)
+      pauseJusqua = now() + timeoutMs;
+    const delai = model.plan ? undefined : AbortSignal.timeout(timeoutMs);
     try {
-      return await complete(prompt, signal);
+      const effort = options.effort?.();
+      const answer = await complete(
+        prompt,
+        delai && signal ? AbortSignal.any([signal, delai]) : (delai ?? signal),
+        effort ? { effort } : undefined,
+      );
+      depasses = 0;
+      pauseJusqua = 0;
+      return answer;
     } catch (error) {
       if (!signal?.aborted) {
+        if (delai?.aborted) {
+          depasses += 1;
+          if (depasses >= SKILL_CHOICE_TIMEOUTS_BEFORE_PAUSE) {
+            pauseJusqua = now() + SKILL_CHOICE_PAUSE_MS;
+            console.warn(
+              JSON.stringify({
+                type: "tool-selection-paused",
+                timeouts: depasses,
+                timeoutMs,
+                pauseMs: SKILL_CHOICE_PAUSE_MS,
+              }),
+            );
+          }
+        } else {
+          // Une erreur rendue à temps ne fait pas attendre : elle ne met pas la passe en pause.
+          depasses = 0;
+          pauseJusqua = 0;
+        }
         const reason = (error instanceof Error ? error.message : String(error))
           .replace(/\s+/g, " ")
           .slice(0, 300);

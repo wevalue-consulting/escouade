@@ -541,8 +541,10 @@ registre, « que se passerait-il si », traduire un accès).
 par appel. `surs` : la ligne prouve qu'au moins une requête est partie, parce que le modèle
 a répondu. Pour le routage seulement, il peut y en avoir eu deux : le modèle du déploiement
 après une erreur HTTP du modèle de routage (`ROUTER_MODEL`). Le choix des outils et la
-relecture n'en font qu'une. `incertains` : la ligne ne dit pas si une requête est partie,
-par exemple sans clé, après un délai dépassé ou une réponse illisible. Les lignes qui
+relecture n'en font qu'une, sauf au premier choix des outils d'un serveur dont le fournisseur
+refuse le niveau de réflexion demandé (#1801) : l'appel est alors refait sans lui. `incertains` : la ligne ne dit pas si une requête est partie,
+par exemple sans clé, après un délai dépassé, une réponse illisible, ou pendant la pause du
+choix des outils (#1801), où rien ne part. Les lignes qui
 excluent tout appel ne sont pas comptées : collègue nommé par la personne ou par son nom,
 un seul collègue possible, trop peu d'outils ou aucune compétence qui en déclare, action
 sans relecture. Le routage et le choix des outils ne portent ni fil ni chaîne. Seules la
