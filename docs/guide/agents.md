@@ -260,7 +260,8 @@ l'écran.
 
 **Un lecteur d'écran n'entend que l'essentiel de la conversation** (#2127) : que le collègue IA
 réfléchit, sa réponse entière quand elle est finie, une question qu'il vous pose, ou une validation
-qu'il attend. Une réponse de plus de 1 000 caractères est annoncée, et se lit dans la conversation.
+qu'il attend, par exemple « Créer une tâche programmée. Assistant général attend votre validation. »
+Une réponse de plus de 1 000 caractères est annoncée, et se lit dans la conversation.
 Ses étapes et son raisonnement s'y lisent aussi, au curseur. Rouvrir une conversation n'en lit pas le
 contenu.
 

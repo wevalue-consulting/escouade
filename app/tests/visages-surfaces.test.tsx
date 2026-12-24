@@ -592,14 +592,16 @@ describe("annonce", () => {
     return { region, set };
   }
 
-  test("le passage à « attend votre validation » est annoncé par une région polie", async () => {
+  test("le passage à « attend votre validation » est annoncé par une région polie, l'action d'abord (#2127)", async () => {
     setLocale("fr");
     const { region, set } = announcer(inbox([]));
     expect(region.getAttribute("aria-live")).toBe("polite");
     expect(region.textContent).toBe("");
     set(inbox([{ botId: "veille", threadId: "fil-1" }]));
     await waitFor(() =>
-      expect(region.textContent).toBe("Veille attend votre validation."),
+      expect(region.textContent).toBe(
+        "gmail.send sur external. Veille attend votre validation.",
+      ),
     );
   });
 
@@ -618,7 +620,9 @@ describe("annonce", () => {
     const { region, set } = announcer(inbox([]));
     set(inbox([{ botId: "courrier", threadId: "fil-1" }]));
     await waitFor(() =>
-      expect(region.textContent).toBe("Courrier is waiting for your approval."),
+      expect(region.textContent).toBe(
+        "gmail.send on external. Courrier is waiting for your approval.",
+      ),
     );
     const first = region.firstElementChild;
     set(
@@ -629,14 +633,18 @@ describe("annonce", () => {
     );
     // La même phrase, dans un nouveau nœud : le lecteur d'écran la relit.
     await waitFor(() => expect(region.firstElementChild).not.toBe(first));
-    expect(region.textContent).toBe("Courrier is waiting for your approval.");
+    expect(region.textContent).toBe(
+      "gmail.send on external. Courrier is waiting for your approval.",
+    );
   });
 
   test("seul ce passage est annoncé, chaque fois, et la phrase s'efface ensuite", async () => {
     const { region, set } = announcer(inbox([]), 30);
     set(inbox([{ botId: "courrier", threadId: "fil-1" }]));
     await waitFor(() =>
-      expect(region.textContent).toBe("Courrier is waiting for your approval."),
+      expect(region.textContent).toBe(
+        "gmail.send on external. Courrier is waiting for your approval.",
+      ),
     );
     await waitFor(() => expect(region.textContent).toBe(""));
     // Le même collègue, arrêté dans une autre conversation : annoncé de nouveau.
@@ -647,7 +655,9 @@ describe("annonce", () => {
       ]),
     );
     await waitFor(() =>
-      expect(region.textContent).toBe("Courrier is waiting for your approval."),
+      expect(region.textContent).toBe(
+        "gmail.send on external. Courrier is waiting for your approval.",
+      ),
     );
   });
 });
