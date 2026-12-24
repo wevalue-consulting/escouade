@@ -22,6 +22,7 @@ import {
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import {
+  onlineManager,
   QueryClient,
   QueryClientProvider,
   QueryObserver,
@@ -129,6 +130,8 @@ afterEach(async () => {
   for (const spy of silence) spy.mockRestore();
   globalThis.fetch = originalFetch;
   reseau(true);
+  // La page démontée, TanStack Query n'écoute plus : il resterait hors ligne pour les fichiers suivants.
+  onlineManager.setOnline(true);
   document.body.innerHTML = "";
   setLocale("en");
 });
