@@ -64,20 +64,18 @@ function texteDuResultat(resultat: string): string {
 }
 
 /**
- * Les adresses de réponse d'un résultat de lecture de courriel. Seulement dans un en-tête, du début du
- * résultat (ou d'un `### uid` de `summarize_mail`) à la première ligne vide : le texte du courriel, qui
- * vient après, peut imiter la ligne.
+ * Les adresses de réponse d'un résultat de `read_mail`. Seulement dans son en-tête : de la première
+ * enveloppe à la première ligne vide. Tout ce qui suit est le texte du courriel, qui peut tout imiter,
+ * enveloppe comprise. Un résumé de plusieurs courriels n'est donc pas lu : une adresse qui n'y vient
+ * que de là reste « lue dans un contenu reçu ».
  */
 export function adressesDeReponse(resultat: string): string[] {
-  const adresses: string[] = [];
-  let entete = false;
-  for (const ligne of texteDuResultat(resultat).split(/\r?\n/)) {
-    if (ligne.startsWith(`<${UNTRUSTED_TAG}`) || /^### uid \d+$/.test(ligne))
-      entete = true;
-    else if (!ligne.trim()) entete = false;
-    else if (entete && ligne.startsWith(LIGNE))
-      for (const [, adresse] of ligne.matchAll(/<([^<>\s]+@[^<>\s]+)>/g))
-        if (adresse) adresses.push(adresse);
-  }
-  return adresses;
+  const texte = texteDuResultat(resultat);
+  const debut = texte.indexOf(`<${UNTRUSTED_TAG}`);
+  if (debut === -1) return [];
+  const entete = texte.slice(debut).split(/\r?\n[ \t]*\r?\n/, 1)[0] ?? "";
+  return entete
+    .split(/\r?\n/)
+    .filter((ligne) => ligne.startsWith(LIGNE))
+    .flatMap((ligne) => ligne.match(/[^<>\s@]+@[^<>\s@]+(?=>)/g) ?? []);
 }

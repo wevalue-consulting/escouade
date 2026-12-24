@@ -112,8 +112,8 @@ const APRES = new Set("'`«»‹›“”‘’*.!?");
 /** Au-delà, ce n'est pas une adresse (254 caractères au plus) : elle n'est pas lue, donc nommée. */
 const LONGUEUR_MAX = 320;
 
-/** Les lectures d'un courriel, seules à dire une adresse de réponse. */
-const LIT_UN_COURRIEL = /(?:read|summarize)_mail$/;
+/** La lecture d'un courriel, seule à dire une adresse de réponse. */
+const LIT_UN_COURRIEL = /read_mail$/;
 
 /** L'outil écrit-il un courriel dont la carte montre les destinataires ? */
 function ecritUnCourriel(toolRef: string): boolean {
