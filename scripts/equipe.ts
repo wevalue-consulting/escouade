@@ -67,6 +67,8 @@ export type Pr = {
   comments: { body: string; createdAt: string; authorAssociation: string }[];
   commits: { committedDate: string }[];
   files: { path: string }[];
+  /** Le nombre de fichiers que la PR change, d'après GitHub : `files` doit les tenir tous (#681). */
+  changedFiles: number;
 };
 
 export type Revue = {
@@ -156,6 +158,11 @@ export function decider(pr: Pr, checks: Check[]): Decision {
     raisons.push(
       `la PR touche une zone sensible (${sensibles.join(", ")}) sans le label ${LABEL_SENSIBLE}`,
     );
+  // Un fichier que le script n'a pas lu peut être sensible (#681) : GitHub n'en rend que 3 000.
+  if (pr.changedFiles !== pr.files.length)
+    raisons.push(
+      `la PR change ${pr.changedFiles} fichiers, le script en a lu ${pr.files.length} : une zone sensible peut lui échapper. Relancer ; si l'écart reste, découper la PR`,
+    );
   if (!commentaire) {
     raisons.push("aucune revue « ## Revue d'agent »");
   } else {
@@ -163,7 +170,7 @@ export function decider(pr: Pr, checks: Check[]): Decision {
     const dernierCommit = pr.commits.at(-1)?.committedDate;
     if (revue.verdict !== "OK")
       raisons.push(
-        `la dernière revue ne dit pas « Verdict : OK » (${revue.verdict ?? "aucun verdict"})`,
+        `la dernière revue ne dit pas « Verdict : OK » (${revue.verdict ?? "verdict illisible"})`,
       );
     if (!revue.tete || !tete.startsWith(revue.tete))
       raisons.push(
@@ -174,11 +181,19 @@ export function decider(pr: Pr, checks: Check[]): Decision {
       Date.parse(commentaire.createdAt) <= Date.parse(dernierCommit)
     )
       raisons.push("la dernière revue date d'avant le dernier commit");
-    const veto = revues.slice(0, -1).some((c) => {
-      const r = lireRevue(c.body);
-      return r.verdict !== "OK" && r.tete !== null && tete.startsWith(r.tete);
-    });
-    if (veto)
+    // Les revues d'avant qui visent cette tête sans dire OK. Un verdict illisible bloque aussi : il
+    // peut cacher un « à corriger ». Il se dit pour ce qu'il est (#681).
+    const vetos = revues
+      .slice(0, -1)
+      .map((c) => lireRevue(c.body))
+      .filter(
+        (r) => r.verdict !== "OK" && r.tete !== null && tete.startsWith(r.tete),
+      );
+    if (vetos.some((r) => r.verdict === null))
+      raisons.push(
+        "une revue au verdict illisible vise déjà cette tête : seule une nouvelle tête relue OK la débloque",
+      );
+    if (vetos.some((r) => r.verdict === "à corriger"))
       raisons.push(
         "une revue « à corriger » vise déjà cette tête : seule une nouvelle tête relue OK la débloque",
       );
@@ -187,9 +202,13 @@ export function decider(pr: Pr, checks: Check[]): Decision {
   return { fusion: raisons.length === 0, tete, raisons };
 }
 
-/** Le script ne juge qu'avec la copie de `main` : une PR qui le change n'est pas jugée par son propre code. */
+/**
+ * Le script ne juge qu'avec la copie de `main` : une PR qui le change n'est pas jugée par son propre code.
+ * Les fins de ligne ne comptent pas : un checkout Windows écrit CRLF là où git garde LF (#681).
+ */
 export function memeQueMain(local: string, main: string | null): boolean {
-  return main !== null && local === main;
+  const lf = (texte: string) => texte.replaceAll("\r\n", "\n");
+  return main !== null && lf(local) === lf(main);
 }
 
 export type JobCi = { status: string; created_at: string };
@@ -266,16 +285,39 @@ function gh(args: string[]): string {
   return r.stdout;
 }
 
+/** Les fichiers d'une PR, un objet JSON par ligne, tels que `commandeFichiers` les fait écrire à `gh`. */
+export function lireFichiers(sortie: string): { path: string }[] {
+  return sortie
+    .split("\n")
+    .filter((ligne) => ligne.trim() !== "")
+    .map((ligne) => JSON.parse(ligne) as { path: string });
+}
+
+/** Toutes les pages : `gh pr view --json files` s'arrête aux 100 premiers fichiers (#681). */
+export function commandeFichiers(numero: string): string[] {
+  return [
+    "api",
+    "--paginate",
+    `repos/{owner}/{repo}/pulls/${numero}/files?per_page=100`,
+    "--jq",
+    ".[] | {path: .filename} | tojson",
+  ];
+}
+
 function lirePr(numero: string): Decision {
-  const pr = JSON.parse(
+  const lue = JSON.parse(
     gh([
       "pr",
       "view",
       numero,
       "--json",
-      "number,state,isDraft,baseRefName,headRefName,headRefOid,mergeable,labels,comments,commits,files",
+      "number,state,isDraft,baseRefName,headRefName,headRefOid,mergeable,labels,comments,commits,changedFiles",
     ]),
-  ) as Pr;
+  ) as Omit<Pr, "files">;
+  const pr: Pr = {
+    ...lue,
+    files: lireFichiers(gh(commandeFichiers(numero))),
+  };
   let checks: Check[] = [];
   try {
     checks = JSON.parse(
