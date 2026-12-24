@@ -12,6 +12,7 @@ import { type InfiniteData, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ChannelChat } from "@/components/channels/channel-chat";
+import { setChannelBusy } from "@/lib/channels/mutations";
 import {
   type AgentChannel,
   type ChannelPage,
@@ -81,6 +82,10 @@ let stopRequests: string[] = [];
 let beatsHeard: string[] = [];
 /** Escouade (#427) : les signaux du tour reçus, dans l'ordre, avec le nom du tour qu'ils disent. */
 let turnSignalsHeard: { said: string; turn: unknown }[] = [];
+/** Escouade (#2122) : ce que répond un « a fini », dans l'ordre ; ensuite, il est reçu. */
+let finsPerdues: number[] = [];
+/** Escouade (#2122) : chaque signal porte un délai, pour qu'un réseau muet ne le retienne pas. */
+let delaisPoses: boolean[] = [];
 /** The open stream of a stalled run, for the stop that ends it. */
 let stalled: {
   input: RunAgentInput;
@@ -301,11 +306,14 @@ beforeAll(() => {
           busy: boolean;
           turn?: unknown;
         };
+        delaisPoses.push(init?.signal instanceof AbortSignal);
         turnSignalsHeard.push({
           said: body.busy ? "travaille" : "a fini",
           turn: body.turn,
         });
-        return new NativeResponse(null, { status: 204 });
+        return new NativeResponse(null, {
+          status: body.busy ? 204 : (finsPerdues.shift() ?? 204),
+        });
       }
       if (/\/api\/channels\/[^/]+\/activity$/.test(url.pathname))
         return new NativeResponse(null, { status: 204 });
@@ -343,6 +351,8 @@ afterEach(() => {
   stopRequests = [];
   beatsHeard = [];
   turnSignalsHeard = [];
+  finsPerdues = [];
+  delaisPoses = [];
   replayStallsAfter = null;
   stalled = null;
   stepsRun = 0;
@@ -586,6 +596,37 @@ test("Escouade (#427) : a turn in flight beats every 30 seconds, so the server k
  */
 const TOO_LONG =
   "Albert turned down the request because this conversation is too long for the model. Start a new conversation, then try again.";
+test("Escouade (#2122) : the end of a turn the network lost is said again once it is back, under the same turn", async () => {
+  // Un proxy dont le serveur est arrêté.
+  finsPerdues = [502];
+  plans = [{ kind: "answers", text: "Here is the summary." }];
+  const view = open();
+  await send(view, "Summarise the note");
+  await settled(view, "Here is the summary.");
+  const ends = () => turnSignalsHeard.filter(({ said }) => said === "a fini");
+  await waitFor(() => expect(ends()).toHaveLength(1));
+  window.dispatchEvent(new Event("online"));
+  await waitFor(() => expect(ends()).toHaveLength(2));
+  const turn = turnSignalsHeard[0]?.turn;
+  expect(turn).toBeString();
+  expect(ends().map((end) => end.turn)).toEqual([turn, turn]);
+  // Reçue : le retour du réseau suivant ne redit rien.
+  window.dispatchEvent(new Event("online"));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(ends()).toHaveLength(2);
+});
+
+test("Escouade (#2122) : a refusal is an answer, a server that is down is not", async () => {
+  finsPerdues = [502, 503, 404, 204];
+  const received: boolean[] = [];
+  for (let i = 0; i < 4; i += 1)
+    received.push(
+      await setChannelBusy({ channelId: channel.id, busy: false, turn: "t" }),
+    );
+  expect(received).toEqual([false, false, true, true]);
+  expect(delaisPoses).toEqual([true, true, true, true]);
+});
+
 test.each([
   [
     "a topic",

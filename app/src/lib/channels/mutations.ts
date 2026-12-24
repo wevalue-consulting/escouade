@@ -100,6 +100,9 @@ export function recordChannelActivityMutationOptions() {
   });
 }
 
+/** Escouade (#2122) : au-delà, un signal de tour sans réponse est tenu pour perdu. */
+const SIGNAL_DE_TOUR_MS = 10_000;
+
 /**
  * Tell the roster this channel is (or is no longer) running a turn.
  *
@@ -129,6 +132,8 @@ export async function setChannelBusy(variables: {
         busy: variables.busy,
         ...(variables.turn ? { turn: variables.turn } : {}),
       },
+      // Un réseau qui se tait retiendrait les signaux suivants, et rien ne redirait la fin.
+      signal: AbortSignal.timeout(SIGNAL_DE_TOUR_MS),
     },
   );
   // Escouade (#2122) : un refus est une réponse. Un proxy dont le serveur est arrêté rend un 502 : le

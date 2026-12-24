@@ -116,3 +116,22 @@ test("après une déconnexion, rien ne part pour la personne d'avant", async () 
   expect(envois).toHaveLength(1);
   expect(ecoutes).toEqual([]);
 });
+
+test("le réseau et le minuteur ensemble : un seul passage à la fois", async () => {
+  await signaler("c1", false, "t1");
+  reseau = "revenu";
+  const [pose] = minuteurs;
+  for (const run of [...ecoutes]) run();
+  pose?.run();
+  await souffler();
+  expect(envois).toHaveLength(2);
+});
+
+test("une déconnexion pendant que la fin perdue repart : le « travaille » ne part pas", async () => {
+  await signaler("c1", false, "t1");
+  reseau = "revenu";
+  const depart = signaler("c1", true, "t2");
+  forgetOfflineOutbox();
+  await depart;
+  expect(envois).toEqual(["c1 a fini t1", "c1 a fini t1"]);
+});
