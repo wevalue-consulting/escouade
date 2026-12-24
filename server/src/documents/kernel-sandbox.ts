@@ -257,7 +257,9 @@ const IOCTL_FILE_ATTRIBUTES = [0x40086602, 0x40046602, 0x401c5820] as const;
  * descripteur ouvert en lecture seule : mettre un sous-volume btrfs en lecture seule, ou l'en sortir
  * (`BTRFS_IOC_SUBVOL_SETFLAGS`), et chiffrer un dossier vide (`FS_IOC_SET_ENCRYPTION_POLICY`, sur
  * ext4, f2fs ou ubifs ; ses deux versions ont la même commande). Et de même, changer le numéro de
- * génération d'un fichier (`FS_IOC_SETVERSION`, et sa forme 32 bits). Aucun lecteur n'en a besoin.
+ * génération d'un fichier (`FS_IOC_SETVERSION`, et `EXT4_IOC_SETVERSION`, la commande propre à ext4),
+ * ou marquer un sous-volume btrfs comme reçu (`BTRFS_IOC_SET_RECEIVED_SUBVOL`), avec leurs formes
+ * 32 bits. Aucun lecteur n'en a besoin.
  */
 const IOCTL_FILE_CHANGES = [
   0x40806685, // FS_IOC_ENABLE_VERITY
@@ -271,6 +273,10 @@ const IOCTL_FILE_CHANGES = [
   0x800c6613, // FS_IOC_SET_ENCRYPTION_POLICY
   0x40087602, // FS_IOC_SETVERSION
   0x40047602, // FS_IOC32_SETVERSION
+  0x40086604, // EXT4_IOC_SETVERSION
+  0x40046604, // EXT4_IOC32_SETVERSION
+  0xc0c89425, // BTRFS_IOC_SET_RECEIVED_SUBVOL
+  0xc0c09425, // BTRFS_IOC_SET_RECEIVED_SUBVOL_32
 ] as const;
 /** `socketpair` : la famille locale, et le bit des types en datagramme (x86-64 et arm64). */
 const AF_UNIX = 1;

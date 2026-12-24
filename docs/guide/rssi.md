@@ -1640,12 +1640,13 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
     `node_modules`) : ni `.env`, ni les secrets montés (`/run`, `/openbot`), ni les espaces de
     travail des ordinateurs ;
   - écrire, créer, renommer, tronquer ou supprimer un fichier, où que ce soit, ni en changer les
-    droits, le propriétaire, les dates ou les attributs (étendus, ou ceux de `chattr` par `ioctl` ou
-    `file_setattr`), ni le rendre immuable (`fs-verity`), ni créer, supprimer ou changer un
-    sous-volume btrfs, ni chiffrer un dossier (`fscrypt`, #1033), ce que Landlock ne refuse sur aucune
-    version. Tronquer (par `truncate`, `ftruncate` ou une ouverture avec `O_TRUNC`, même en lecture
-    seule) est refusé par seccomp lui-même : Landlock ne le couvre qu'à partir de sa version 3 (Linux 6.2), et un noyau plus ancien laisserait sinon
-    vider tout fichier que le serveur peut écrire ;
+    droits, le propriétaire, les dates, le numéro de génération ou les attributs (étendus, ou ceux de
+    `chattr` par `ioctl` ou `file_setattr`), ni le rendre immuable (`fs-verity`), ni créer, supprimer
+    ou marquer un sous-volume btrfs, ni en changer les attributs, ni chiffrer un dossier (`fscrypt`,
+    #1033), ce que Landlock ne refuse sur aucune version. Tronquer (par `truncate`, `ftruncate` ou une
+    ouverture avec `O_TRUNC`, même en lecture seule) est refusé par seccomp lui-même : Landlock ne le
+    couvre qu'à partir de sa version 3 (Linux 6.2), et un noyau plus ancien laisserait sinon vider
+    tout fichier que le serveur peut écrire ;
   - envoyer un signal à un autre processus, ni changer ses limites, sa priorité ou ses processeurs.
     Désigner le serveur pour recevoir les signaux d'un descripteur (`fcntl` `F_SETOWN`,
     `F_SETOWN_EX`, `F_SETSIG`, `ioctl` `FIOSETOWN`), qui le ferait tuer par `SIGIO`, est refusé par

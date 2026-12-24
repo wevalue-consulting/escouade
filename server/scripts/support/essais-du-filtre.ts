@@ -522,6 +522,22 @@ export const ESSAIS_DU_FILTRE: readonly Essai[] = [
       [0x800c6613, "chiffrer un dossier (FS_IOC_SET_ENCRYPTION_POLICY)"],
       [0x40087602, "changer la génération d'un fichier (FS_IOC_SETVERSION)"],
       [0x40047602, "changer la génération d'un fichier (FS_IOC32_SETVERSION)"],
+      [
+        0x40086604,
+        "changer la génération d'un fichier sur ext4 (EXT4_IOC_SETVERSION)",
+      ],
+      [
+        0x40046604,
+        "changer la génération d'un fichier sur ext4 (EXT4_IOC32_SETVERSION)",
+      ],
+      [
+        0xc0c89425,
+        "marquer un sous-volume btrfs comme reçu (BTRFS_IOC_SET_RECEIVED_SUBVOL)",
+      ],
+      [
+        0xc0c09425,
+        "marquer un sous-volume btrfs comme reçu (BTRFS_IOC_SET_RECEIVED_SUBVOL_32)",
+      ],
     ] as const
   ).map(
     ([commande, pour]): Essai => ({
