@@ -204,6 +204,8 @@ function MemoryRow({
   botName: string;
 }) {
   const [editing, setEditing] = useState(false);
+  const withheldNote = useId();
+  const switchNote = useId();
   const save = useMutation(updateMemoryMutationOptions(queryClient));
   const forget = useMutation(deleteMemoryMutationOptions(queryClient));
   const update = (input: {
@@ -255,7 +257,7 @@ function MemoryRow({
         )}
         {/* Escouade (#629) : le fait reste visible et s'oublie ici ; le texte dit pourquoi il ne sert plus. */}
         {memory.withheld && (
-          <ItemDescription className="line-clamp-none">
+          <ItemDescription className="line-clamp-none" id={withheldNote}>
             {memory.withheld === "left_service"
               ? t(
                   "D'un service que vous avez quitté : vos collègues IA ne s'en servent plus.",
@@ -265,6 +267,14 @@ function MemoryRow({
                   "Formé avant la prise en compte de vos services : vos collègues IA ne s'en servent plus.",
                   "Formed before your services were recorded: your Bots no longer use it.",
                 )}
+          </ItemDescription>
+        )}
+        {memory.withheld && (
+          <ItemDescription className="line-clamp-none" id={switchNote}>
+            {t(
+              "Allumé ou éteint, l'interrupteur ne les fait pas s'en servir de nouveau.",
+              "On or off, the switch does not make them use it again.",
+            )}
           </ItemDescription>
         )}
         {/* A set, so it wraps onto its own line rather than crowding the fact. */}
@@ -306,12 +316,21 @@ function MemoryRow({
         )}
       </ItemContent>
       <ItemActions>
-        {/* Binary and immediate: Bots stop or start using it when switched. */}
+        {/*
+         * Binary and immediate: Bots stop or start using it when switched.
+         *
+         * Escouade (#758) : sur un fait que les collègues IA n'utilisent plus, il ne le fait pas servir de
+         * nouveau, et la ligne le dit. Il montre et change pourtant le vrai choix de la personne : éteint, le
+         * texte n'est pas envoyé au calcul du rappel par le sens (`sansVecteur`), service quitté ou non.
+         */}
         <Switch
           aria-label={t(
             `Utiliser ce souvenir : ${clip(memory.content)}`,
             `Use this memory: ${clip(memory.content)}`,
           )}
+          aria-describedby={
+            memory.withheld ? `${withheldNote} ${switchNote}` : undefined
+          }
           checked={memory.enabled}
           disabled={save.isPending}
           onCheckedChange={(enabled) => update({ enabled })}

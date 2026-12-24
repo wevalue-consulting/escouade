@@ -140,8 +140,8 @@ const MUTANTS: Mutant[] = [
     name: "l'écran ne montre pas la mention",
     group: "écran",
     file: MEMORIES,
-    from: "        {memory.withheld && (",
-    to: "        {false && (",
+    from: '        {memory.withheld && (\n          <ItemDescription className="line-clamp-none" id={withheldNote}>',
+    to: '        {false && (\n          <ItemDescription className="line-clamp-none" id={withheldNote}>',
     suites: [ECRAN],
   },
   {
@@ -150,6 +150,22 @@ const MUTANTS: Mutant[] = [
     file: MEMORIES,
     from: '            {memory.withheld === "left_service"',
     to: '            {memory.withheld !== "left_service"',
+    suites: [ECRAN],
+  },
+  {
+    name: "l'interrupteur d'un fait qui ne sert plus n'est pas relié à sa raison (#758)",
+    group: "écran",
+    file: MEMORIES,
+    from: "          aria-describedby={\n            memory.withheld ?",
+    to: "          aria-describedby={\n            false ?",
+    suites: [ECRAN],
+  },
+  {
+    name: "la personne ne peut plus éteindre un fait qui ne sert plus (#758)",
+    group: "écran",
+    file: MEMORIES,
+    from: "          disabled={save.isPending}\n          onCheckedChange={(enabled) => update({ enabled })}",
+    to: "          disabled={save.isPending || Boolean(memory.withheld)}\n          onCheckedChange={(enabled) => update({ enabled })}",
     suites: [ECRAN],
   },
   // Le rappel par sens : un fournisseur qui refuse tout ne reçoit qu'une poignée d'appels.
