@@ -9,6 +9,7 @@ import {
 } from "@/lib/bot-lifecycle/queries";
 import type { ChannelActivityEvent } from "@/lib/channels/use-channel-events";
 import { t } from "@/lib/i18n";
+import { serverWords } from "@/lib/i18n/server-words";
 import { notificationsAllowed } from "./permission";
 import { conversationTag, inSight, type Notice, showNotice } from "./show";
 
@@ -62,7 +63,8 @@ export function replyNotice(
     title: name
       ? t(`${name} a répondu`, `${name} replied`)
       : t("Votre collègue IA a répondu", "Your Bot replied"),
-    body,
+    // Escouade (#2069) : une phrase du serveur, dans la langue de l'interface.
+    body: serverWords(body),
     tag: conversationTag(activity.channelId),
     path: `/channel/${encodeURIComponent(activity.channelId)}`,
   };

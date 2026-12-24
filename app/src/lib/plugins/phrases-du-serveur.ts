@@ -5,6 +5,7 @@ import {
   lireEnteteDeRecherche,
 } from "@openbot/shared/messagerie-recherche";
 import { locale } from "../i18n";
+import { modeleDuServeur } from "../i18n/server-templates";
 
 /**
  * Escouade (#2041) : les phrases qu'Escouade écrit autour du résultat d'une application, dites à la
@@ -34,10 +35,16 @@ export function phrasesDuServeurPourPersonne(
   if (!answer || locale() !== "fr") return;
   if (answer.startsWith(ERREUR)) {
     const cause = answer.slice(ERREUR.length);
-    return ENVELOPPE.exec(cause)?.[1] === "error"
-      ? `L'application a signalé une erreur :\n${cause}`
-      : undefined;
+    const debut = ENVELOPPE.exec(cause);
+    if (debut?.[1] !== "error") return;
+    // #2069 : l'erreur que le connecteur a écrite lui-même se lit aussi en français.
+    const fin = cause.lastIndexOf("\n</untrusted_data>");
+    const erreur = cause.slice(debut[0].length, fin);
+    return `L'application a signalé une erreur :\n${debut[0]}${modeleDuServeur(erreur) ?? erreur}${cause.slice(fin)}`;
   }
+  // #2069 : un outil qui n'a pas répondu. Le détail du réseau suit, tel quel.
+  if (answer.startsWith("That tool could not be called"))
+    return modeleDuServeur(answer);
   if (name !== "mcp__messagerie__search_mail") return;
   const debut = ENVELOPPE.exec(answer);
   if (debut?.[1] !== "result") return;

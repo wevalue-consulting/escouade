@@ -43,8 +43,8 @@ const MUTANTS: Mutant[] = [
   mutant(
     "un texte sans l'enveloppe du serveur passe pour son erreur",
     PHRASES,
-    'ENVELOPPE.exec(cause)?.[1] === "error"',
-    "cause",
+    "const debut = ENVELOPPE.exec(cause);",
+    'const debut = ENVELOPPE.exec(cause) ?? ["", "error"];',
   ),
   mutant(
     "un courriel lu qui recopie la phrase est réécrit",

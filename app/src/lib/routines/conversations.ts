@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import type { ChannelSummary } from "@/lib/channels/queries";
+
 import { untitledLine } from "@/lib/channels/label";
+import type { ChannelSummary } from "@/lib/channels/queries";
 import { t } from "@/lib/i18n";
 import { openingOf } from "@/lib/voice/cut";
 

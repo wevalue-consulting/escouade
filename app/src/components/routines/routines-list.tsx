@@ -37,7 +37,7 @@ import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { t } from "@/lib/i18n";
-import { providerRefusalForPerson } from "@/lib/i18n/server-words";
+import { providerRefusalForPerson, serverWords } from "@/lib/i18n/server-words";
 import { PRODUCT } from "@/lib/product-name";
 import { relativeTime } from "@/lib/relative-time";
 import {
@@ -228,8 +228,8 @@ function RoutineRuns({ routine }: { routine: RoutineRecord }) {
             )}
             {run.error ? (
               <span className="basis-full text-muted-foreground">
-                {/* Escouade (#344) : le refus du fournisseur, dans la langue de l'interface. */}
-                {providerRefusalForPerson(run.error) ?? run.error}
+                {/* Escouade (#344, #2069) : le refus du fournisseur, ou la raison du serveur, dans la langue de l'interface. */}
+                {providerRefusalForPerson(run.error) ?? serverWords(run.error)}
               </span>
             ) : null}
           </li>

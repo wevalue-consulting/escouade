@@ -4591,8 +4591,8 @@ Une action qui demande votre validation attend votre réponse, comme dans une co
 connexion à un site passe par un lien vers le formulaire privé (voir
 [Une connexion demandée pendant votre absence](#une-connexion-demandée-pendant-votre-absence)). Si
 le serveur n'exécute pas les tâches programmées, l'écran le dit : « Les tâches programmées ne
-s'exécutent pas. » Prévenez alors votre administrateur. Les messages du collègue IA sur ses échecs
-sont encore en anglais.
+s'exécutent pas. » Prévenez alors votre administrateur. Le collègue IA dit ses échecs
+en français dans l'interface en français ; une raison technique inconnue ou trop longue reste en anglais.
 
 Pour la direction des finances, voir
 [Suivre chaque mois l'exécution du budget](execution-budget.md) : une tâche programmée « le 5 de
@@ -4859,6 +4859,9 @@ Restent en anglais pour l'instant, dans l'interface en français :
 - dans **Mémoire**, l'erreur de la dernière lecture d'une source, telle que le serveur l'écrit ;
 - la ligne d'une tâche qui vous attend (« Waiting for your approval: … », « This needs you: … ») ;
 - dans le registre d'audit, deux raisons que le serveur transmet sous une décision (#196) ;
+- dans une étape dépliée, les mots qu'Escouade écrit autour du contenu de Docs, de Fichiers, de Microsoft 365
+  ou de la messagerie : les titres et la suite d'une liste, « from » ou « (no subject) » sur la ligne d'un
+  courriel (#2069) ;
 - les notifications envoyées hors de l'interface (téléphone, SMS, Slack, Teams) ;
 - dans l'administration : dans **Ce qui se passerait**, les titres, résumés, fondements et réserves
   des contrôles, les choix de ce qui lance l'action et du type d'action, l'indication de ce qu'il
@@ -4871,8 +4874,10 @@ Restent en anglais pour l'instant, dans l'interface en français :
 
 Dans une étape dépliée, la phrase qu'Escouade écrit devant l'erreur d'une application (« L'application a
 signalé une erreur : ») et au-dessus des courriels trouvés est en français (#2041), aussi dans une
-conversation antérieure. Le texte qui vient de l'application, comme son message d'erreur ou la ligne de
-chaque courriel, reste tel qu'elle l'a donné. Dans l'interface en anglais, rien ne change.
+conversation antérieure. Le refus d'une application, une panne de Docs, de Fichiers ou de Microsoft 365, et
+la raison d'une exécution dans l'historique d'une tâche programmée le sont aussi (#2069). Le détail donné par
+l'application suit tel quel, après « Précision donnée : ». Une phrase qu'Escouade ne reconnaît pas en entier
+reste en anglais. Dans l'interface en anglais, rien ne change.
 
 Le nom des actions d'une application reste celui que l'application leur donne, dans les deux
 langues.
