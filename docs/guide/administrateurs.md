@@ -4153,8 +4153,9 @@ du collègue IA. Une pile de test locale est décrite dans
 [`docker/mcp/README.md`](../../docker/mcp/README.md). Docs et Grist ne passent pas par ce chemin.
 
 **Donnez l'adresse finale du serveur.** Escouade ne suit pas une redirection vers une autre adresse
-(un autre nom, comme `www`, un autre port, ou de `http` à `https`) : l'ajout ou l'appel échoue avec
-« The app answered with a redirect to another address ». Demandez l'adresse finale à qui exploite le
+(un autre nom, comme `www`, un autre port, ou de `http` à `https`). L'application est alors ajoutée,
+mais sans aucun outil, et la liste des applications montre l'erreur « The app answered with a redirect
+to another address » ; si la redirection arrive plus tard, c'est l'appel qui échoue avec elle. Demandez l'adresse finale à qui exploite le
 serveur, retirez l'application, puis ajoutez-la à cette adresse. Une redirection sur la même adresse
 (un autre chemin, une barre finale) est suivie.
 
