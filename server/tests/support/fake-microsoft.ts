@@ -18,6 +18,8 @@ export type FakeMessage = {
   subject: string;
   from: string;
   to: string[];
+  /** Escouade (#2167) : les adresses de réponse. Sans elles, l'expéditeur, comme Graph. */
+  replyTo?: string[];
   /** Escouade (#328) : des adresses en copie. */
   cc?: string[];
   /**
@@ -298,6 +300,9 @@ export function startFakeMicrosoft(input: {
     ...(full
       ? {
           toRecipients: message.to.map((to) => recipient(to, message.names)),
+          replyTo: (message.replyTo ?? [message.from]).map((adresse) =>
+            recipient(adresse, message.names),
+          ),
           ccRecipients: (message.cc ?? []).map((cc) =>
             recipient(cc, message.names),
           ),
