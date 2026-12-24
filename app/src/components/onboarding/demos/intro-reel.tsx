@@ -1,7 +1,9 @@
+import { IconPlayerPause, IconPlayerPlay } from "@tabler/icons-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { type ReactNode, useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { t } from "@/lib/i18n";
-import { DEMO_BEAT_MS } from "../demo-stage";
+import { DEMO_BEAT_MS, DemoPaused } from "../demo-stage";
 import { ComputerDemo } from "./computer-demo";
 import { TeamDemo } from "./team-demo";
 import { WelcomeDemo } from "./welcome-demo";
@@ -45,8 +47,11 @@ const TEAM: Scene = {
  * The welcome step's one animation: what OpenBot does, as three scenes that play in turn.
  *
  * A PICTURE, LIKE EVERY DEMO. Each scene is a `DemoStage`, which is inert and labelled, and the
- * caption under it says the same thing in words. The dots only say which scene is showing; there
- * is nothing here to press.
+ * caption under it says the same thing in words. The dots only say which scene is showing.
+ *
+ * Escouade (#2192) : un bouton sous l'image l'arrête et la relance. Elle tourne sans fin, et un
+ * mouvement de plus de cinq secondes doit pouvoir s'arrêter (RGAA 13.8). Sans mouvement à arrêter
+ * (`prefers-reduced-motion`), pas de bouton.
  *
  * `computer` false leaves the Bot computer scene out, for an OpenBot that has none yet, so the
  * picture never promises one. With reduced motion the reel holds its first scene, and it waits
@@ -57,6 +62,7 @@ export function IntroReel({ computer = true }: { computer?: boolean }) {
   const reduced = useReducedMotion() === true;
   const [at, setAt] = useState(0);
   const [hidden, setHidden] = useState(false);
+  const [paused, setPaused] = useState(false);
   useEffect(() => {
     const update = () => setHidden(document.hidden);
     document.addEventListener("visibilitychange", update);
@@ -64,13 +70,13 @@ export function IntroReel({ computer = true }: { computer?: boolean }) {
   }, []);
   const count = scenes.length;
   useEffect(() => {
-    if (reduced || hidden) return;
+    if (reduced || hidden || paused) return;
     const timer = setInterval(
       () => setAt((value) => (value + 1) % count),
       SCENE_MS,
     );
     return () => clearInterval(timer);
-  }, [reduced, hidden, count]);
+  }, [reduced, hidden, paused, count]);
   const scene = scenes[at % count] ?? ASK;
 
   return (
@@ -85,7 +91,7 @@ export function IntroReel({ computer = true }: { computer?: boolean }) {
           key={scene.id}
           transition={{ duration: reduced ? 0 : 0.4 }}
         >
-          {scene.draw()}
+          <DemoPaused value={paused}>{scene.draw()}</DemoPaused>
           <p className="text-sm max-w-sm text-center text-pretty text-muted-foreground">
             {scene.caption}
           </p>
@@ -103,6 +109,19 @@ export function IntroReel({ computer = true }: { computer?: boolean }) {
           />
         ))}
       </div>
+      {reduced ? null : (
+        <Button
+          onClick={() => setPaused((value) => !value)}
+          size="sm"
+          type="button"
+          variant="ghost"
+        >
+          {paused ? <IconPlayerPlay /> : <IconPlayerPause />}
+          {paused
+            ? t("Relancer l'animation", "Play the animation")
+            : t("Arrêter l'animation", "Pause the animation")}
+        </Button>
+      )}
     </div>
   );
 }
