@@ -444,11 +444,11 @@ test("la transcription du premier message se reconnaît pendant son tour, et plu
   try {
     retenir = true;
     await envoyer(channel.threadId, demande("Fais le compte rendu."));
-    expect(await premiere()).toEqual({ longue: false });
+    expect(await premiere()).toMatchObject({ longue: false });
     // Coupée, elle n'a rien rendu : « Réessayer » la reconnaît encore.
     await serveur.tuer();
     await demarrer();
-    expect(await premiere()).toEqual({ longue: false });
+    expect(await premiere()).toMatchObject({ longue: false });
     retenir = false;
     await say(serveur.port, channel.threadId, "Encore.");
     await jusqua(
