@@ -20,7 +20,7 @@ import {
 import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { AuthenticatedUser } from "@/lib/auth/queries";
-import { SCREEN_ID } from "@/lib/screen-focus";
+import { SCREEN_ID, screenTarget } from "@/lib/screen-focus";
 import { queryClient } from "@/query-client";
 import { routeTree } from "@/routeTree.gen";
 import { SKINS } from "@/skins/registry";
@@ -171,8 +171,9 @@ describe("« Aller au contenu », premier arrêt de Tab de chaque écran (#1999)
     const before = { href: router.state.location.href, page: location.href };
     const entries = [router.history.length, window.history.length];
     await person.keyboard("{Enter}");
-    const target =
-      main.querySelector<HTMLElement>('h1[data-slot="page-title"]') ?? main;
+    // Là où va le focus à un changement d'écran : son titre, ou à défaut le `<main>`.
+    const target = screenTarget(document);
+    expect(target !== null && main.contains(target)).toBe(true);
     expect(document.activeElement).toBe(target);
     // Ni navigation, ni entrée d'historique.
     expect({
