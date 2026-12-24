@@ -76,7 +76,7 @@ import {
   type ChannelSummary,
   channelKeys,
 } from "@/lib/channels/queries";
-import { runReply } from "@/lib/channels/run-reply";
+import { memeReponse, runReply } from "@/lib/channels/run-reply";
 import { isSubject } from "@/lib/channels/sujet";
 import {
   onTurnFinishedAway,
@@ -1009,7 +1009,7 @@ export function ChannelChat({
       const activity = authoredActivity();
       if (activity && !sameActivity(activity, lastSeen)) {
         lastSeen = activity;
-        if (sameActivity(selfReportedBotActivity.current, activity)) return;
+        if (isOwnReplyRef.current(activity)) return;
         setBotLinesHeard((heard) => heard + 1);
         pull();
       }
@@ -1025,7 +1025,7 @@ export function ChannelChat({
       if (
         !cancelled &&
         initialActivity &&
-        !sameActivity(selfReportedBotActivity.current, initialActivity)
+        !isOwnReplyRef.current(initialActivity)
       ) {
         pull();
       }
@@ -1247,10 +1247,33 @@ export function ChannelChat({
   }, [turn.working]);
 
   /**
-   * Tell the roster what was just said. Failures here must not block the conversation.
+   * Tell the roster what the person just said. Failures here must not block the conversation.
    */
   const recordActivity = useMutation(recordChannelActivityMutationOptions());
-  const selfReportedBotActivity = useRef<ChannelActivitySignature | null>(null);
+  /**
+   * Escouade (#2202) : les réponses que cette page a reçues elle-même. Le serveur les écrit dans la
+   * barre à la fin du tour, page ouverte ou non : la page ne les envoie plus, et les reconnaît quand
+   * elles reviennent, pour ne pas relire une conversation qu'elle a déjà.
+   *
+   * Chacune une seule fois, à l'heure que le serveur lui a donnée : une autre réponse aux mêmes mots,
+   * venue d'une tâche programmée ou d'un autre onglet, est à relire.
+   */
+  const ownReplies = useRef<
+    { agentId: string; text: string; at: string | null }[]
+  >([]);
+  const isOwnReply = (activity: ChannelActivitySignature) => {
+    const own = ownReplies.current.find(
+      (reply) =>
+        reply.agentId === activity.agentId &&
+        (reply.at === null || reply.at === activity.at) &&
+        memeReponse(reply.text, activity.text),
+    );
+    if (!own) return false;
+    own.at = activity.at;
+    return true;
+  };
+  const isOwnReplyRef = useRef(isOwnReply);
+  isOwnReplyRef.current = isOwnReply;
 
   const report = (text: string, agentId: string | null, queued = false) => {
     // #1101 : un dernier fragment peut rafraîchir la mutation après reconnexion.
@@ -1258,13 +1281,16 @@ export function ChannelChat({
     if (session !== outboxSession()) return;
     const trimmed = text.trim();
     if (!trimmed) return;
-    const at = new Date().toISOString();
     if (agentId !== null) {
-      selfReportedBotActivity.current = { agentId, at, text: trimmed };
+      ownReplies.current = [
+        ...ownReplies.current.slice(-9),
+        { agentId, text: trimmed, at: null },
+      ];
+      return;
     }
     recordActivity.mutate({
       agentId,
-      at,
+      at: new Date().toISOString(),
       channelId: channel.id,
       text: trimmed,
       ...(queued ? { queued } : {}),

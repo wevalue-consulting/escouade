@@ -14,6 +14,7 @@ import { signalRunnerStop } from "@openbot/toolkit/run-stop";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { map, of } from "rxjs";
 import type { Database } from "../db/client";
+import { reasonWithoutStatement } from "../db/query-failure";
 import { localThreadRuns, localThreads } from "../db/schema/threads";
 import { conserverPreuvesGrist, historiqueGrist } from "./historique-grist";
 import {
@@ -58,8 +59,30 @@ type AppendRun = (
   run: HistoricRun,
 ) => void;
 
-/** Ce que l'accroche transmet à chaque runner durable : un run accepté par le store. */
-type Persist = (thread: EventStore, run: HistoricRun) => void;
+/** Escouade (#2202) : un tour lancé par une page, tel qu'il a fini. */
+export type TourDuNavigateur = {
+  threadId: string;
+  /** La personne de la conversation. */
+  ownerId: string;
+  agentId: string;
+  messages: HistoricRun["messages"];
+  /** Les messages que le tour avait reçus : les autres sont les siens. */
+  recus: ReadonlySet<string>;
+  /** La personne a appuyé sur Stop. */
+  arrete: boolean;
+  enEchec: boolean;
+};
+
+/**
+ * Ce que l'accroche transmet à chaque runner durable : un run accepté par le store. `duTour` : ses
+ * messages tels que l'agent les a laissés. Le store vide ceux du run en le rangeant, et l'instantané
+ * du fil porte en plus les avis arrivés entre-temps.
+ */
+type Persist = (
+  thread: EventStore,
+  run: HistoricRun,
+  duTour: HistoricRun["messages"],
+) => void;
 
 type ThreadRow = typeof localThreads.$inferSelect;
 type RunRow = typeof localThreadRuns.$inferSelect;
@@ -213,6 +236,7 @@ function hookStore(store: Store) {
     run: HistoricRun,
   ) => {
     if (refusedBeforeStart(run.events)) return;
+    const duTour = [...run.messages];
     const pending = noticesDuringRun.get(writer);
     if (pending) {
       // Le tour finissant pouvait ignorer les avis arrivés depuis son départ. Ses derniers
@@ -229,7 +253,7 @@ function hookStore(store: Store) {
     const accepted =
       store.peek(threadId) === writer && writer.historicRuns.at(-1) === run;
     if (!accepted) return;
-    for (const persist of persisters) persist(writer, run);
+    for (const persist of persisters) persist(writer, run, duTour);
   }) as Store["appendRun"];
   hookEvictions(store);
 }
@@ -627,6 +651,9 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
    */
   readonly #sent = new WeakMap<object, SentMessages & { runId: string }>();
   readonly #persist: Persist;
+  #auxToursDuNavigateur: Persist | undefined;
+  /** Escouade (#2202) : l'agent d'un tour du navigateur, avec le run de ce tour. */
+  readonly #duNavigateur = new WeakMap<object, string>();
   readonly #uninstallLoader: () => void;
 
   constructor(options: PostgresAgentRunnerOptions) {
@@ -843,6 +870,8 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
     // Une reprise serveur utilise sa continuation contrôlée. Un onglet
     // ancien peut en revanche remettre une copie antérieure à la protection.
     if (isServerRun(request)) return super.run(request);
+    if (typeof agent === "object" && agent !== null)
+      this.#duNavigateur.set(agent, request.input.runId);
     const scope =
       request.ownerId === undefined ? undefined : { ownerId: request.ownerId };
     const filtre = historiqueGrist(
@@ -1117,9 +1146,52 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
     }
   }
 
+  /**
+   * Escouade (#2202) : ce qu'il faut faire d'un tour du navigateur une fois rangé, page ouverte ou
+   * non. Un tour du serveur n'y passe pas : ceux qui le lancent disent eux-mêmes sa fin.
+   *
+   * Après l'écriture du tour, dans la même file : la réponse est relisible avant d'être annoncée, et
+   * l'arrêt propre du serveur attend les deux. Hors de sa transaction, qui tient la ligne du fil :
+   * l'aperçu verrouille la conversation, que les autres écritures prennent avant le fil.
+   */
+  auxToursDuNavigateur(faire: (tour: TourDuNavigateur) => Promise<void>) {
+    if (this.#auxToursDuNavigateur)
+      persisters.delete(this.#auxToursDuNavigateur);
+    this.#auxToursDuNavigateur = (thread, run, duTour) => {
+      // Lus tout de suite : le store retire l'agent et l'arrêt du thread juste après `appendRun`.
+      const { agent, stopRequested } = thread as {
+        agent?: unknown;
+        stopRequested?: boolean;
+      };
+      if (typeof agent !== "object" || agent === null) return;
+      if (this.#duNavigateur.get(agent) !== run.runId) return;
+      const tour: TourDuNavigateur = {
+        threadId: thread.threadId,
+        ownerId: thread.ownerId,
+        agentId: run.agentId,
+        messages: duTour,
+        recus: new Set(this.#sent.get(agent)?.ids ?? []),
+        arrete: stopRequested === true,
+        enEchec: run.events.some((event) => event.type === EventType.RUN_ERROR),
+      };
+      void this.#chain(tour.threadId, async () => {
+        if (this.#purged.has(tour.threadId)) return;
+        await faire(tour).catch((error) =>
+          console.error(
+            `Conversation ${tour.threadId} : la réponse est enregistrée, mais son aperçu n'a pas pu être écrit.`,
+            reasonWithoutStatement(error),
+          ),
+        );
+      }).catch(() => {});
+    };
+    persisters.add(this.#auxToursDuNavigateur);
+  }
+
   /** Détache ce runner de l'accroche du store. */
   dispose() {
     persisters.delete(this.#persist);
+    if (this.#auxToursDuNavigateur)
+      persisters.delete(this.#auxToursDuNavigateur);
     this.#uninstallLoader();
   }
 

@@ -142,6 +142,7 @@ import { personBrowserId, personBrowserInstallId } from "./browser/person";
 import { CATALOGUE_LIVRE, chargerCatalogue } from "./catalogue/fiches";
 import { createCatalogueAdmin } from "./catalogue/mise-a-jour";
 import { activiteDuGroupe } from "./channels/apercu";
+import { createApercuDuTour } from "./channels/apercu-du-tour";
 import {
   loadActorAttachment,
   markAttachmentsSent,
@@ -1900,6 +1901,10 @@ const modelChoices = createModelChoices({
 const runsInThisProcess = (threadId: string) =>
   durableRunner.locks.blocks(threadId, "") ||
   ɵGLOBAL_STORE.peek(threadId)?.isRunning === true;
+// Escouade (#2202) : l'aperçu et le « Non lu » d'un tour lancé par une page, même fermée depuis.
+durableRunner.auxToursDuNavigateur(
+  createApercuDuTour({ database, channels: channelStore, actorFor }),
+);
 const fileDAttente = createFileDAttente({
   database,
   running: runsInThisProcess,

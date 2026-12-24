@@ -27,6 +27,7 @@ import {
   type ChannelSummary,
   channelKeys,
 } from "@/lib/channels/queries";
+import { runReply } from "@/lib/channels/run-reply";
 import { useChannelEvents } from "@/lib/channels/use-channel-events";
 import { OPENBOT_UI } from "@/lib/copilot/a2ui";
 import { GALLERY_COMPONENTS } from "@/lib/copilot/gallery-registry";
@@ -48,8 +49,8 @@ import { settleReactWork } from "./settle-react-work";
  * End to end in the app: the real chat running the turn through the app's own CopilotKit provider,
  * against a runtime that streams what the real one does for a drawn interface (the call and the
  * activity the middleware makes of it), and the real roster socket and notifier, with the server's
- * part played at its boundary: what a conversation reports is announced back on the socket, as
- * `recordActivity` and `signalChannelBusy` announce it.
+ * part played at its boundary: what the person says, and what each run told them, is announced on the
+ * socket, as `recordActivity` and `signalChannelBusy` announce it.
  */
 
 const BOT = "trip-bot";
@@ -144,6 +145,8 @@ let runs: RunAgentInput[] = [];
 /** Holds the Bot's first run until the person has had the chance to switch away. */
 let arrive: Promise<void> = Promise.resolve();
 let stored: Message[] = [];
+/** Every line the server wrote for the Bot at the end of a run. */
+let written: { agentId: string; text: string }[] = [];
 /** Every line the conversation reported to the roster, as `POST /api/channels/:id/activity`. */
 let reported: { agentId: string | null; text: string }[] = [];
 let notify: BotNotify = "all";
@@ -420,7 +423,23 @@ async function serve(url: URL, request: Request): Promise<Response> {
     const body = RunAgentInputSchema.parse(await request.json());
     runs.push(body);
     if (body.messages.at(-1)?.role !== "tool") await arrive;
-    return sse(runEvents(body));
+    const events = runEvents(body);
+    // Escouade (#2202): the server writes the turn's line once it has stored the turn.
+    const said = runReply(stored, new Set(body.messages.map(({ id }) => id)));
+    if (said) {
+      written.push({ agentId: BOT, text: said.text });
+      setTimeout(() =>
+        announce({
+          channelId: channel.id,
+          memberIds: ["user"],
+          lastMessage: said.text,
+          lastMessageAt: new Date().toISOString(),
+          lastMessageAgentId: BOT,
+          firstLine: said.text,
+        }),
+      );
+    }
+    return sse(events);
   }
   if (path === `/api/threads/${channel.threadId}/messages`)
     return NativeResponse.json({ messages: stored });
@@ -470,6 +489,7 @@ beforeEach(() => {
   runs = [];
   stored = [];
   reported = [];
+  written = [];
   closing = null;
   shown.length = 0;
   ServerSocket.opened.length = 0;
@@ -620,9 +640,9 @@ test("no notice for a drawn answer while the person is looking at OpenBot, thoug
   call = { name: "generateSandboxedUi", args: BUDGET };
   await ask(false);
 
-  expect(reported.filter((line) => line.agentId === BOT)).toEqual([
-    { agentId: BOT, text: "Weekend trip budget" },
-  ]);
+  expect(written).toEqual([{ agentId: BOT, text: "Weekend trip budget" }]);
+  // The page reports the person's words only: the Bot's line is the server's to write.
+  expect(reported.map((line) => line.agentId)).toEqual([null]);
   expect(shown).toEqual([]);
 });
 
@@ -631,9 +651,9 @@ test("no notice for a drawn answer from a Bot set to only when it needs the pers
   call = { name: "generateSandboxedUi", args: BUDGET };
   await ask(true);
 
-  expect(reported.filter((line) => line.agentId === BOT)).toEqual([
-    { agentId: BOT, text: "Weekend trip budget" },
-  ]);
+  expect(written).toEqual([{ agentId: BOT, text: "Weekend trip budget" }]);
+  // The page reports the person's words only: the Bot's line is the server's to write.
+  expect(reported.map((line) => line.agentId)).toEqual([null]);
   expect(shown).toEqual([]);
 });
 
