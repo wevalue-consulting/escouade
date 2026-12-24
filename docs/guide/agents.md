@@ -3950,7 +3950,8 @@ compte connecté est bien le vôtre.
   **Rechercher des fichiers**, **Voir vos fichiers**, **Voir le contenu d'un dossier** et **Lire un
   fichier** (#1461).
 - **Déposer** : il écrit un fichier texte (`.md`, `.txt` ou `.csv`) et le dépose dans votre Fichiers,
-  à votre nom, au premier niveau ou dans un dossier. Il s'arrête **à chaque fois** sur la carte
+  à votre nom, au premier niveau ou dans un dossier. Si un élément y porte déjà ce nom, il n'y a pas de
+  carte et rien n'est déposé (#1980 au premier niveau). Sinon, il s'arrête **à chaque fois** sur la carte
   **Déposer un fichier dans Fichiers**. Vérifiez la destination, le nom du fichier et le contenu
   avant de choisir **Autoriser une fois** ou **Refuser**. Si la carte indique **À la racine de
   Fichiers**, relisez le fichier dans Fichiers avant de le partager, car la carte coupe un texte long.

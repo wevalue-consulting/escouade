@@ -44,6 +44,8 @@ const refusEnAnglais = {
     "The folder path could not be verified. No file was uploaded. Check the path in Files and confirm the destination before trying again.",
   [REFUS_DEPOT.doublon]:
     "An item with this name already exists in the folder. No file was uploaded. Check the existing version and choose another name if you want a new copy.",
+  [REFUS_DEPOT.doublonRacine]:
+    "An item with this name already exists at the top level of Files. No file was uploaded. Check the existing version and choose another name if you want a new copy.",
   [REFUS_DEPOT.recuInaccessible]:
     "The destination could not be verified again. Check the previous upload in Files before trying again.",
   [REFUS_DEPOT.diffusionRestreinte]:

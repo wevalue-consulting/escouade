@@ -432,6 +432,19 @@ afterAll(async () => {
 });
 
 describe("chacun ses fichiers, avec son propre jeton", () => {
+  test("#1980 : sans compte connecté, un dépôt à la racine demande la connexion avant toute carte", async () => {
+    // Une personne sans aucun accès à Fichiers.
+    const cartes = (await approvals.list(brunoId)).length;
+    const requetes = fake.requests.length;
+    const { error } = await settled(
+      callIn(brunoId, inConversation("upload_file", REPORT)),
+    );
+    expect(error).not.toBeInstanceOf(HeadlessToolSuspension);
+    expect(String(error)).toContain("[connect-app]");
+    expect((await approvals.list(brunoId)).length).toBe(cartes);
+    expect(fake.requests.length).toBe(requetes);
+  });
+
   test("une personne qui n'a pas connecté son compte est refusée avant le réseau", async () => {
     const before = {
       drive: fake.requests.length,
@@ -546,14 +559,16 @@ describe("déposer un fichier passe par la personne, à chaque fois", () => {
     approvedThreadId = continuation.threadId;
     const before = {
       drive: fake.requests.length,
-      idp: fake.tokenRequests.length,
       storage: fake.storageRequests.length,
     };
     const { error } = await settled(callIn(aliceId, continuation));
     expect(error).toBeInstanceOf(HeadlessToolSuspension);
-    // Rien n'est parti : ni échange de jeton, ni réservation, ni contenu.
-    expect(fake.tokenRequests.length).toBe(before.idp);
-    expect(fake.requests.length).toBe(before.drive);
+    // Rien n'est déposé : ni réservation, ni contenu. #1980 : seuls les noms de la racine sont lus, avec le
+    // compte d'Alice, sans envoyer le nom proposé.
+    const lues = fake.requests.slice(before.drive);
+    expect(lues.map((r) => [r.method, r.owner])).toEqual([["GET", "alice"]]);
+    expect(lues[0]?.path).toEndWith("/items/");
+    expect(JSON.stringify(lues)).not.toContain(REPORT.filename);
     expect(fake.storageRequests.length).toBe(before.storage);
     expect(uploaded()).toEqual([]);
 
@@ -605,9 +620,37 @@ describe("déposer un fichier passe par la personne, à chaque fois", () => {
   test("le dépôt suivant est soumis de nouveau, dans la même conversation", async () => {
     expect(approvedThreadId).toBeDefined();
     const { error } = await settled(
-      callIn(aliceId, inConversation("upload_file", REPORT, approvedThreadId)),
+      callIn(
+        aliceId,
+        inConversation(
+          "upload_file",
+          { ...REPORT, filename: "compte-rendu-pivot-2.md" },
+          approvedThreadId,
+        ),
+      ),
     );
     expect(error).toBeInstanceOf(HeadlessToolSuspension);
+    expect(uploaded()).toHaveLength(1);
+  });
+
+  test("#1980 : le même nom à la racine est refusé avant la carte, et rien ne part", async () => {
+    const avant = {
+      cartes: (await approvals.list(aliceId)).length,
+      stockage: fake.storageRequests.length,
+      requetes: fake.requests.length,
+    };
+    for (const content of [REPORT.content, "Une autre version."]) {
+      const { error } = await settled(
+        callIn(aliceId, inConversation("upload_file", { ...REPORT, content })),
+      );
+      expect(error).toBeInstanceOf(PluginRefusedError);
+      expect(String(error)).toContain(REFUS_DEPOT.doublonRacine);
+    }
+    expect((await approvals.list(aliceId)).length).toBe(avant.cartes);
+    expect(fake.storageRequests.length).toBe(avant.stockage);
+    expect(
+      fake.requests.slice(avant.requetes).every((r) => r.method === "GET"),
+    ).toBe(true);
     expect(uploaded()).toHaveLength(1);
   });
 
@@ -682,12 +725,21 @@ describe("déposer un fichier passe par la personne, à chaque fois", () => {
     ["texte", executeText],
   ] as const) {
     test(`à la racine, l’échec du dépôt reste un échec au rejeu (${mode}, #1085)`, async () => {
-      const continuation = inConversation("upload_file", REPORT);
+      const continuation = inConversation("upload_file", {
+        ...REPORT,
+        filename: `echec-${mode}.md`,
+      });
       const { error } = await settled(callIn(aliceId, continuation));
       expect(error).toBeInstanceOf(HeadlessToolSuspension);
-      const before = fake.requests.length;
+      const ecritures = () =>
+        fake.requests.filter((r) => r.method !== "GET").length;
+      const before = ecritures();
       const storage = fake.storageRequests.length;
-      fake.refuseWith({ status: 403, body: { error: "Dépôt refusé." } });
+      fake.refuseWith({
+        status: 403,
+        body: { error: "Dépôt refusé." },
+        ecrituresSeules: true,
+      });
       try {
         const request = await approveOnce(
           aliceId,
@@ -704,7 +756,7 @@ describe("déposer un fichier passe par la personne, à chaque fois", () => {
           expect(replay.value?.isError).toBe(true);
           expect(replay.value?.text).toContain("403");
         }
-        expect(fake.requests).toHaveLength(before + 1);
+        expect(ecritures()).toBe(before + 1);
         expect(fake.storageRequests).toHaveLength(storage);
       } finally {
         fake.refuseWith(null);

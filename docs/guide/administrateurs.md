@@ -4553,9 +4553,12 @@ Si la limite est atteinte ou si certains noms restent inconnus, la carte le sign
 Vérifiez alors le dossier dans Fichiers avant d’autoriser le dépôt.
 
 Ce contrôle ne porte ni sur les références dans les textes, ni sur les éléments que Fichiers ne liste
-pas. Un autre dépôt peut encore intervenir entre la lecture et la réservation. Au premier niveau,
-il n’y a pas de lecture automatique avant la carte. Si le nom doit être unique, consultez la liste
-jusqu’au bout et suspendez le dépôt au moindre doute.
+pas. Un autre dépôt peut encore intervenir entre la lecture et la réservation.
+
+Au premier niveau, le contrôle est le même (#1980) : Escouade lit les noms de la liste (`GET items`,
+action `list`), partages compris, et s'arrête sur un nom identique. La lecture demande la connexion de la
+personne : sans compte connecté, **Connecter** vient avant la carte. Une demande déjà répondue n'est pas
+relue.
 
 **Un grand dossier ne fait jamais écraser un fichier** (#1081). Dans un dossier de plus de
 100 éléments, un homonyme au-delà de la limite échappe au contrôle : la carte signale le doute, et
@@ -4583,7 +4586,8 @@ fichiers du même nom.
   atteste le dépôt initial. Il ne garantit pas que le fichier est encore accessible.
 
 Dans tous ces cas, vérifiez le fichier et ses accès dans Fichiers avant toute nouvelle demande. Au
-premier niveau, Fichiers accepte deux fichiers du même nom : un second dépôt créerait une copie.
+premier niveau, Fichiers accepte deux fichiers du même nom : Escouade arrête une nouvelle demande au même
+nom (#1980), sauf si le premier fichier est resté en attente, hors de la liste.
 
 **Refus du stockage.** Fichiers a réservé l'élément, puis le stockage objet a refusé
 l'envoi du contenu (#1253). Le fil et le registre indiquent « Dépôt impossible ». Le
