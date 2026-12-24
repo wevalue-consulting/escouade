@@ -1489,7 +1489,8 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
     passe par la passerelle, ses règles et le registre, comme celles d'un tour lancé depuis la
     conversation.
   - **Rien ne part au milieu d'un tour** : l'état « travaille » du fil est tenu tour par tour
-    (`channel_threads.working_turns`), chaque tour avec son échéance, que lui seul efface. Un tour
+    (`channel_threads.working_turns`), chaque tour avec son échéance, que lui seul efface, ou, après
+    un arrêt du serveur en plein tour, le démarrage suivant, verrou d'instance tenu (#2113). Un tour
     refusé par le verrou du fil, ou une page qui finit le sien, ne libère pas la file d'un autre
     tour. Échéance d'un tour du serveur : deux fois le délai d'un tour sans navigateur ; d'une
     page : 2 minutes, repoussées toutes les 30 secondes par son battement.
