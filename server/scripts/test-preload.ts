@@ -24,9 +24,13 @@
  * And `./test-network-guard` closes the process's egress, for the same reason this file exists at
  * all: it has to run before any test file is imported, because a vendor client binds its transport
  * when it is constructed and a stub installed afterwards is one the client never sees.
+ *
+ * Escouade (#1016) : et `sans-rapport-de-plantage`, pour qu'un plantage de Bun pendant les tests
+ * n'envoie aucun rapport.
  */
 
 import { mock } from "bun:test";
+import "../../scripts/sans-rapport-de-plantage";
 import "eventsource";
 import "./test-network-guard";
 

@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: EUPL-1.2
+# Copyright (c) 2026 WeValue Consulting
+#
+# Escouade (#1016) : aucun rapport de plantage de Bun vers bun.report pour ce qui se lance d'ici. Bun ne
+# lit que le bunfig.toml du dossier courant : chaque dossier qui a un package.json a le sien
+# (tests/do-not-track.test.ts).
+telemetry = false

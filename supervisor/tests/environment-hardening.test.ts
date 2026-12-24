@@ -18,6 +18,7 @@ describe("supervisor environment hardening", () => {
     ).toEqual([
       "COMPUTER_BOT_ID=bot-1",
       "COMPUTER_SEPARATE_WORKSPACES=on",
+      "DO_NOT_TRACK=1",
       "COMPUTER_BROWSER_MODE=headless",
     ]);
   });

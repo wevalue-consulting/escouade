@@ -64,6 +64,9 @@ export function environmentFor(
      * computer there is one Bot and one folder, which is the same rule with nothing to separate.
      */
     "COMPUTER_SEPARATE_WORKSPACES=on",
+    // Escouade (#1016) : aucun rapport de plantage de Bun vers bun.report, même depuis une image
+    // construite avant qu'elle le pose elle-même (#994).
+    "DO_NOT_TRACK=1",
     ...(computerToken ? [`COMPUTER_TOKEN=${computerToken}`] : []),
     ...(spireSocketVolume
       ? ["SPIFFE_ENDPOINT_SOCKET=/tmp/spire-agent/public/api.sock"]
