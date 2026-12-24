@@ -4,6 +4,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { Glob } from "bun";
 import { headingsOf } from "./support/guide-section";
 
 function lire(fichier: string) {
@@ -62,3 +63,32 @@ for (const cas of ["atlas", "littoral", "archives"]) {
     }
   });
 }
+
+// #2102. Le champ Consignes coupe un texte collé trop long sans le dire : la fin de la fiche se perdait.
+test("un texte à copier dans Consignes tient dans le champ", () => {
+  const racine = join(import.meta.dir, "..");
+  const champ = readFileSync(
+    join(racine, "app/src/components/agents/new-bot-sheet.tsx"),
+    "utf8",
+  );
+  const limite = Number(
+    /id="new-bot-instructions"[\s\S]*?maxLength=\{(\d+)\}/.exec(champ)?.[1],
+  );
+  expect(limite).toBeGreaterThan(0);
+
+  const trouves: string[] = [];
+  for (const fichier of new Glob("*.md").scanSync(join(racine, "docs/guide"))) {
+    const page = lire(fichier);
+    for (const bloc of page.matchAll(/```text\n([\s\S]*?)\n```/g)) {
+      const annonce = page.slice(Math.max(0, bloc.index - 200), bloc.index);
+      if (!/consigne/i.test(annonce)) continue;
+      trouves.push(fichier);
+      expect({ fichier, tropLong: bloc[1].length > limite }).toEqual({
+        fichier,
+        tropLong: false,
+      });
+    }
+  }
+  expect(trouves).toContain("agents.md");
+  expect(trouves.length).toBeGreaterThanOrEqual(4);
+});
