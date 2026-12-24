@@ -29,7 +29,10 @@ import {
   ContextMenuItem,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
-import { useColleagueState } from "@/lib/agents/colleague-state";
+import {
+  etatDevantSaQuestion,
+  useColleagueState,
+} from "@/lib/agents/colleague-state";
 import { setColleaguePinnedMutationOptions } from "@/lib/channels/mutations";
 import type { ColleagueRow as ColleagueRowData } from "@/lib/channels/queries";
 import { t } from "@/lib/i18n";
@@ -61,11 +64,14 @@ export const ColleagueRow = memo(function ColleagueRow({
   row,
   emphasis,
   open,
+  asking = false,
 }: {
   row: ColleagueRowData;
   emphasis: MessageListEmphasis;
   /** La conversation à l'écran est l'un de ses sujets. */
   open: boolean;
+  /** Escouade (#960) : une question attend la réponse de la personne dans l'un de ses sujets. */
+  asking?: boolean;
 }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -76,10 +82,11 @@ export const ColleagueRow = memo(function ColleagueRow({
       colleagueUnread(row, (params as { channelId?: string }).channelId),
   });
   // Ce que dit le serveur, tous sujets confondus ; « a fini » après la relecture de la boîte.
-  const state = useColleagueState({
-    waiting: row.waiting,
-    working: row.working,
-  });
+  // Devant une question, au repos, comme dans la conversation (#960).
+  const state = etatDevantSaQuestion(
+    useColleagueState({ waiting: row.waiting, working: row.working }),
+    asking,
+  );
   const setPinned = useMutation(setColleaguePinnedMutationOptions(queryClient));
   /** Pourquoi l'épingle n'a pas pris, dit sur la ligne, comme `Channel`. */
   const [pinProblem, setPinProblem] = useState<string | null>(null);

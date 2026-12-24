@@ -458,6 +458,81 @@ describe("ce que dit la ligne", () => {
     );
   });
 
+  /** Une question ouverte de la boîte, posée par Courrier dans cette conversation. */
+  const questionIn = (channelId: string) => ({
+    id: "q-1",
+    botId: "courrier",
+    threadId: `fil-${channelId}`,
+    channelId,
+    question: "Quelle adresse ?",
+    createdAt: "2026-12-08T10:00:00.000Z",
+  });
+  /** La boîte des validations, relue après la fin du travail. */
+  const reread = (client: QueryClient, questions: object[]) =>
+    act(() => {
+      client.setQueryData(
+        approvalInboxOptions().queryKey,
+        { enabled: true, requests: [], questions } as never,
+        { updatedAt: Date.now() + 1000 },
+      );
+    });
+
+  test("un tour qui finit sur une question : la ligne du collègue IA est au repos, pas « a fini » (#960)", async () => {
+    const { client, stateOf } = renderSidebar(
+      [
+        colleague("courrier", { working: true }),
+        colleague("veille", { working: true }),
+      ],
+      [group("g1")],
+    );
+    expect(await stateOf("courrier")).toBe("working");
+    act(() => {
+      client.setQueryData(channelKeys.colleagues(), [
+        colleague("courrier"),
+        colleague("veille"),
+      ]);
+    });
+    reread(client, [questionIn("sujet-courrier")]);
+    await waitFor(async () => expect(await stateOf("veille")).toBe("done"));
+    expect(await stateOf("courrier")).toBe("idle");
+    // La question posée dans un groupe est celle de la ligne du groupe.
+    reread(client, [questionIn("g1")]);
+    await waitFor(async () => expect(await stateOf("courrier")).toBe("done"));
+  });
+
+  test("un tour qui finit sur une question : la ligne du groupe est au repos, pas « a fini » (#960)", async () => {
+    const { client, view } = renderSidebar(
+      [],
+      [group("g1", { busy: true }), group("g2", { busy: true })],
+    );
+    const stateOf = (id: string) =>
+      view
+        .getByText(`Groupe ${id}`)
+        .closest("a")
+        // Le marqueur d'un groupe, posé sur ses visages ; absent au repos.
+        ?.querySelector(".colleague-marker[data-colleague-state]")
+        ?.getAttribute("data-colleague-state") ?? "idle";
+    await view.findByText("Groupe g1");
+    expect(stateOf("g1")).toBe("working");
+    act(() => {
+      client.setQueryData(channelKeys.groups(), {
+        pages: [
+          {
+            channels: [
+              group("g1", { busy: false }),
+              group("g2", { busy: false }),
+            ],
+            nextCursor: null,
+          },
+        ],
+        pageParams: [""],
+      });
+    });
+    reread(client, [questionIn("g1")]);
+    await waitFor(() => expect(stateOf("g2")).toBe("done"));
+    expect(stateOf("g1")).toBe("idle");
+  });
+
   test("le point des non-lus, dit et pas seulement montré, sauf pour le sujet à l'écran", async () => {
     const { row } = renderSidebar(
       [

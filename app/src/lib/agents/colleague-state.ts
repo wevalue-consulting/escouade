@@ -19,7 +19,8 @@
  *
  * Escouade (#787) : une question qui attend la réponse de la personne n'est ni une validation ni une
  * fin. Dans la conversation, en tête-à-tête comme en groupe, la tête de son collègue est alors au
- * repos plutôt que « a fini » (`attendSaReponse`, `etatDevantSaQuestion`).
+ * repos plutôt que « a fini » (`attendSaReponse`, `etatDevantSaQuestion`). De même dans la barre
+ * latérale (#960, `askingKeys`).
  *
  * « Sans carte en attente » se vérifie : la fin du travail arrive par le socket ou par le tour, la
  * carte qui l'a peut-être arrêté par la boîte des validations, qui est relue juste après
@@ -299,6 +300,43 @@ export function attendSaReponse(
       question.channelId === channelId &&
       botIds.includes(question.conversationBotId ?? question.botId),
   );
+}
+
+/**
+ * Escouade (#960) : les questions ouvertes de la boîte, pour toutes les lignes de la barre latérale :
+ * qui attend une réponse, et dans quelle conversation (`waitingKey`, sur le `channelId`). La même
+ * lecture que `attendSaReponse`, en tableau trié pour la même raison que `waitingKeys`. Une ligne de
+ * groupe la lit par `waitingIn`.
+ */
+export function askingKeys(inbox: ApprovalInboxData | undefined): string[] {
+  const keys = new Set<string>();
+  for (const question of inbox?.questions ?? [])
+    if (question.channelId !== undefined)
+      keys.add(
+        waitingKey(
+          question.channelId,
+          question.conversationBotId ?? question.botId,
+        ),
+      );
+  return [...keys].sort();
+}
+
+/**
+ * Escouade (#960) : ce collègue attend une réponse dans l'un de ses sujets, pour sa ligne de la barre
+ * latérale, qui les réunit. Elle ne parle pas des groupes : une question posée dans l'un de ceux-ci
+ * (`groupIds`) compte pour la ligne du groupe.
+ */
+export function asksInSubjects(
+  keys: readonly string[],
+  botId: string,
+  groupIds: readonly string[],
+): boolean {
+  return keys.some((key) => {
+    const cut = key.indexOf(SEPARATOR);
+    return (
+      key.slice(cut + 1) === botId && !groupIds.includes(key.slice(0, cut))
+    );
+  });
 }
 
 /**

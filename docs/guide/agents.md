@@ -333,7 +333,8 @@ l'en-tête. Un tour arrêté avant sa fin, par **Arrêter le collègue IA** ou s
 fini : sa tête revient au repos, dans la conversation comme dans l'en-tête. Un relais ou une tâche
 programmée qui finit ensuite dit de nouveau « a fini ». Une question qu'il vous pose n'est ni une
 validation ni une fin : tant qu'il attend votre réponse, sa tête est au repos dans la conversation,
-en tête-à-tête comme en groupe, en-tête compris. Il en va de même pour la question d'un collègue IA
+en tête-à-tête comme en groupe, en-tête compris, et sur la ligne de cette conversation dans la barre de
+gauche (#960). Il en va de même pour la question d'un collègue IA
 à qui il a passé le relais, qui arrive à son nom, même après sa réponse (#787). Dans un groupe,
 seule une réponse terminée a fini : une réponse en échec n'a rien fini ; l'accès à votre compte
 qu'il vous demande vient sur une ligne à part, au repos (#540). Un marqueur, en bas à droite de sa

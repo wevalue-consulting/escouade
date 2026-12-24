@@ -14,6 +14,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import {
+  askingKeys,
+  asksInSubjects,
   attendSaReponse,
   type ColleagueMemory,
   type ColleagueSignals,
@@ -300,6 +302,37 @@ test("attend votre réponse : une question ouverte de la boîte, posée dans cet
   expect(attendSaReponse(undefined, "conversation-1", ["courrier"])).toBe(
     false,
   );
+});
+
+test("les questions de la barre latérale : la ligne d'un groupe lit les siennes, celle d'un collègue IA celles de ses sujets (#960)", () => {
+  const question = (id: string, more: object) => ({
+    id,
+    botId: "courrier",
+    threadId: `fil-${id}`,
+    question: "Quelle adresse ?",
+    createdAt: "2026-12-10T10:00:00.000Z",
+    ...more,
+  });
+  const keys = askingKeys({
+    ...inbox([]),
+    questions: [
+      question("q-1", { channelId: "sujet-1" }),
+      // Budget demande au nom de Veille, qui lui a passé le relais, dans un groupe.
+      question("q-2", {
+        botId: "budget",
+        conversationBotId: "veille",
+        channelId: "groupe-1",
+      }),
+      // Hors de toute conversation : aucune ligne ne la porte.
+      question("q-3", { botId: "budget" }),
+    ],
+  } as ApprovalInboxData);
+  expect(waitingIn(keys, "groupe-1", ["courrier", "veille"])).toBe(true);
+  expect(waitingIn(keys, "groupe-2", ["courrier", "veille"])).toBe(false);
+  expect(asksInSubjects(keys, "courrier", ["groupe-1"])).toBe(true);
+  expect(asksInSubjects(keys, "veille", ["groupe-1"])).toBe(false);
+  expect(asksInSubjects(keys, "budget", ["groupe-1"])).toBe(false);
+  expect(askingKeys(undefined)).toEqual([]);
 });
 
 test("devant sa question, « a fini » devient « au repos » ; au travail ou devant une validation, il le reste", () => {
