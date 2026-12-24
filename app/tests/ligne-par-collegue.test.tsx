@@ -1502,6 +1502,40 @@ describe("en direct", () => {
     );
   });
 
+  test("la fin d'un travail lue après la dernière lecture de la boîte la fait relire : « a fini » n'attend pas dix secondes (#2085)", async () => {
+    let lectures = 0;
+    answer = (call) => {
+      if (call.url === "/api/approvals")
+        return Response.json({ enabled: true, requests: [], questions: [] });
+      if (call.url !== "/api/channels/colleagues") return undefined;
+      lectures += 1;
+      // Le second évènement annule la lecture du premier ; la sienne seule dit la fin du travail.
+      return later(Response.json({ colleagues: [colleague("courrier")] }), 60);
+    };
+    const { row, stateOf } = renderSidebar([
+      colleague("courrier", { working: true }),
+    ]);
+    await row("courrier");
+    const say = (more: object) =>
+      act(() =>
+        ServerSocket.opened[0]?.say({
+          channelId: "sujet-courrier",
+          lastMessage: "Voici le point.",
+          lastMessageAt: "2026-12-08T10:00:00.000Z",
+          lastMessageAgentId: "courrier",
+          ...more,
+        }),
+      );
+    say({ busy: false });
+    await waitFor(() => expect(lectures).toBeGreaterThan(0));
+    say({});
+    await waitFor(async () => expect(await stateOf("courrier")).toBe("done"));
+    const urls = calls.map((call) => call.url);
+    expect(urls.lastIndexOf("/api/approvals")).toBeGreaterThan(
+      urls.lastIndexOf("/api/channels/colleagues"),
+    );
+  });
+
   test("une conversation que la liste ne tient pas ne fait pas relire la recherche ouverte", async () => {
     answer = (call) =>
       call.url.startsWith("/api/channels/search")

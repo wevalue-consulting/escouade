@@ -585,14 +585,7 @@ export function useChannelEvents() {
           (activity.busy !== true && activity.work?.length === 0)
         ) {
           void queryClient.invalidateQueries({ queryKey: ["approvals"] });
-          /*
-           * Escouade (#506) : et encore une fois après la relecture de la barre, que `followBar` vient
-           * de lancer : la ligne du collègue IA dit « a fini » quand la boîte a été relue après la fin
-           * de son travail, et la première relecture a pu revenir avant la barre.
-           */
-          void rereadColleagues(queryClient).then(() =>
-            queryClient.invalidateQueries({ queryKey: ["approvals"] }),
-          );
+          // Escouade (#2085) : la barre la relit encore quand elle lit cette fin (`app-sidebar.tsx`).
         }
 
         /*
