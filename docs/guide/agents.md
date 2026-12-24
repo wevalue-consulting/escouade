@@ -3950,7 +3950,8 @@ compte connecté est bien le vôtre.
   **Rechercher des fichiers**, **Voir vos fichiers**, **Voir le contenu d'un dossier** et **Lire un
   fichier** (#1461).
 - **Déposer** : il écrit un fichier texte (`.md`, `.txt` ou `.csv`) et le dépose dans votre Fichiers,
-  à votre nom, au premier niveau ou dans un dossier. Il s'arrête **à chaque fois** sur la carte
+  à votre nom, au premier niveau ou dans un dossier. Si un élément y porte déjà ce nom, il n'y a pas de
+  carte et rien n'est déposé (#1980 au premier niveau). Sinon, il s'arrête **à chaque fois** sur la carte
   **Déposer un fichier dans Fichiers**. Vérifiez la destination, le nom du fichier et le contenu
   avant de choisir **Autoriser une fois** ou **Refuser**. Si la carte indique **À la racine de
   Fichiers**, relisez le fichier dans Fichiers avant de le partager, car la carte coupe un texte long.
@@ -3960,6 +3961,11 @@ compte connecté est bien le vôtre.
   Vérifiez aussi **Accès au dossier** et l'identifiant du dossier. Le lien **Ouvrir le dossier
   dans Fichiers**, quand il est proposé, ouvre la destination dans un nouvel onglet.
   Ouvrir le dossier ne donne aucun accord.
+
+  **Dans un dossier de plus de cent éléments**, Escouade ne relit que les cent modifiés en dernier. Un
+  document que le collègue IA vient d'y déposer est donc retrouvé, et n'est pas déposé deux fois si le lot
+  recommence (#2161), tant que moins de cent éléments ont changé depuis. Pour les autres, la carte porte **Vérification du nom** : un élément plus ancien peut
+  avoir ce nom. Fichiers garde alors les deux, le nouveau avec un numéro (`note_01.md`).
 
   **Le compte rendu est réservé à certaines personnes ?** Vérifiez le partage dans Fichiers
   avant de choisir **Autoriser une fois**. Deux accès peuvent désigner une personne et une

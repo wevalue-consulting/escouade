@@ -1396,7 +1396,9 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
   contrôle, de format ni ignorable par défaut d'Unicode (#381) : un remplissage hangul y ferait un
   nom qui s'affiche comme un autre, et une suite de sélecteurs de variante un message qu'aucun
   écran ne montre, sur la carte comme dans Fichiers. Un dossier illisible, ou où la personne ne
-  peut pas déposer, est refusé avant la carte (`refusal: before_approval_read`). Au premier niveau,
+  peut pas déposer, est refusé avant la carte (`refusal: before_approval_read`). De même un nom
+  déjà pris, dans le dossier ou au premier niveau (#1980) : les noms sont lus avec le jeton de la personne
+  et comparés sur place, sans envoyer le nom proposé. Au premier niveau,
   Fichiers crée le fichier en accès restreint. Le contenu part au stockage objet sans le jeton, à une
   adresse pré-signée admise seulement sur `LASUITE_DRIVE_STORAGE_URL`, avec l'ACL `private` quand
   Fichiers la signe ; une adresse ailleurs, ou une redirection, et rien ne part. La lecture du

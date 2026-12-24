@@ -4549,23 +4549,35 @@ ni le contenu. Un nom identique, y compris la casse et l’extension, ou une err
 le dépôt. Les noms sont comparés tels que la personne les lit (#1693) : des accents décomposés,
 fréquents dans un nom déposé depuis un Mac, valent les mêmes accents composés, et des blancs doublés
 valent une seule espace, comme dans le nom déposé. En cas de doublon, choisissez la version à conserver et un autre nom avant de réessayer.
-Si la limite est atteinte ou si certains noms restent inconnus, la carte le signale (« Folder check »).
+Les éléments modifiés en dernier sont lus d'abord (`ordering=-updated_at`, #2161). Si la limite est
+atteinte ou si certains noms restent inconnus, la carte le signale (« Vérification du nom »).
 Vérifiez alors le dossier dans Fichiers avant d’autoriser le dépôt.
 
 Ce contrôle ne porte ni sur les références dans les textes, ni sur les éléments que Fichiers ne liste
-pas. Un autre dépôt peut encore intervenir entre la lecture et la réservation. Au premier niveau,
-il n’y a pas de lecture automatique avant la carte. Si le nom doit être unique, consultez la liste
-jusqu’au bout et suspendez le dépôt au moindre doute.
+pas. Un autre dépôt peut encore intervenir entre la lecture et la réservation.
+
+Au premier niveau, le contrôle est le même (#1980) : Escouade lit les noms de la liste (`GET items`,
+action `list`), partages compris, et s'arrête sur un nom identique. La lecture demande la connexion de la
+personne : sans compte connecté, **Connecter** vient avant la carte. Une demande déjà répondue n'est pas
+relue.
 
 **Un grand dossier ne fait jamais écraser un fichier** (#1081). Dans un dossier de plus de
 100 éléments, un homonyme au-delà de la limite échappe au contrôle : la carte signale le doute, et
-le dépôt reste possible si la personne l’autorise. Fichiers v1.2.0 ne remplace pas alors le fichier
+le dépôt reste possible si la personne l’autorise. Dans ce cas, Fichiers v1.2.0 ne remplace pas le fichier
 existant : il donne à la nouvelle copie le suffixe suivant (`archive_01.txt`), et le reçu porte ce
 nom. Le même renommage s’applique quand un dépôt précédent est resté en attente dans le dossier,
 après un refus du stockage ou une coupure : Fichiers ne liste pas l’élément en attente, le contrôle
 ne le voit donc pas, et chaque nouveau dépôt du même nom devient `_01`, puis `_02`, sans refus
 « doublon ». Ce renommage n’existe que dans un dossier : au premier niveau, Fichiers accepte deux
 fichiers du même nom.
+
+**Un lot recommencé dans un grand dossier** (#2161). Un document que le lot vient de déposer est parmi les
+100 éléments modifiés en dernier : il est refusé avant la carte. Un document plus ancien que ces 100, par
+exemple le premier d'un lot de 150, n'est pas retrouvé. La carte dit ce qui a été vérifié : « Aucun des
+100 éléments modifiés en dernier dans ce dossier ne porte ce nom. » Il faut pour cela que Fichiers suive
+l'ordre demandé ; sinon, elle dit seulement qu'un élément du même nom peut déjà exister. Un dossier qui
+passe 100 éléments entre la carte et l'accord ne fait pas refuser l'accord. Une liste qui change pendant
+la lecture est relue une fois.
 
 **Après une interruption.** Un dépôt validé n'est jamais refait après une interruption.
 
@@ -4583,7 +4595,8 @@ fichiers du même nom.
   atteste le dépôt initial. Il ne garantit pas que le fichier est encore accessible.
 
 Dans tous ces cas, vérifiez le fichier et ses accès dans Fichiers avant toute nouvelle demande. Au
-premier niveau, Fichiers accepte deux fichiers du même nom : un second dépôt créerait une copie.
+premier niveau, Fichiers accepte deux fichiers du même nom : Escouade arrête une nouvelle demande au même
+nom (#1980), sauf si le premier fichier est resté en attente, hors de la liste.
 
 **Refus du stockage.** Fichiers a réservé l'élément, puis le stockage objet a refusé
 l'envoi du contenu (#1253). Le fil et le registre indiquent « Dépôt impossible ». Le

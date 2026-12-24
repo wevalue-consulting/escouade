@@ -1640,20 +1640,43 @@ describe("avant la carte de validation", () => {
     });
   });
 
-  test("à la racine, aucune lecture, et seules les clés de l'outil passent", async () => {
+  test("à la racine, seuls les noms sont lus, et seules les clés de l'outil passent (#1980)", async () => {
     const before = fake.requests.length;
-    let opened = false;
     const read = await readBeforeApproval(
       "upload_file",
       { filename: "cr.md", content: "# CR", folderTitle: "faux" },
-      async () => {
-        opened = true;
-        return alice();
-      },
+      async () => alice(),
       ENVIRONMENT,
     );
     expect(read).toEqual({ args: { filename: "cr.md", content: "# CR" } });
-    expect(opened).toBe(false);
+    const lues = fake.requests.slice(before);
+    expect(lues.every((r) => r.method === "GET")).toBe(true);
+    expect(JSON.stringify(lues)).not.toContain("cr.md");
+  });
+
+  test("à la racine, un appel déjà répondu garde sa carte sans ouvrir la connexion (#1980, #1085)", async () => {
+    const before = fake.requests.length;
+    const jamais = async () => {
+      throw new Error("la connexion ne s'ouvre pas");
+    };
+    const relu = (partielle: boolean) =>
+      readBeforeApproval(
+        "upload_file",
+        { filename: "cr.md", content: "# CR" },
+        Object.assign(jamais, {
+          etatDeLAppel: async () => ({
+            answeredCall: true as const,
+            ...(partielle ? { folderCheck: "La ligne de la carte." } : {}),
+          }),
+        }),
+        ENVIRONMENT,
+      );
+    expect(await relu(false)).toEqual({
+      args: { filename: "cr.md", content: "# CR" },
+    });
+    expect(await relu(true)).toMatchObject({
+      args: { folderCheck: "La ligne de la carte." },
+    });
     expect(fake.requests.length).toBe(before);
   });
 
@@ -2074,7 +2097,7 @@ describe("#1046 · Fichiers indisponible", () => {
   test("la relecture du dossier d'un dépôt peut-être reçu renvoie au dépôt précédent, quelle que soit la panne (#1057)", async () => {
     const recu = (mayHaveUploaded: boolean) => async () => ({
       ...alice(),
-      answeredUpload: { partial: false, mayHaveUploaded },
+      answeredUpload: { folderCheck: null, mayHaveUploaded },
     });
     const args = {
       filename: "note-1046.md",

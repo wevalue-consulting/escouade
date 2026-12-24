@@ -63,6 +63,9 @@ export const REFUS_DEPOT = {
     "Chemin du dossier non vérifiable. Aucun fichier déposé. Vérifiez le chemin dans Fichiers et confirmez la destination avant toute nouvelle demande.",
   doublon:
     "Un élément porte déjà ce nom dans le dossier. Aucun fichier déposé. Vérifiez la version existante et choisissez un autre nom si vous souhaitez une nouvelle copie.",
+  /** #1980. Le même contrôle à la racine de Fichiers. */
+  doublonRacine:
+    "Un élément porte déjà ce nom à la racine de Fichiers. Aucun fichier déposé. Vérifiez la version existante et choisissez un autre nom si vous souhaitez une nouvelle copie.",
   recuInaccessible:
     "Impossible de vérifier à nouveau la destination de cette demande. Vérifiez le dépôt précédent dans Fichiers avant toute nouvelle demande.",
   /** #1080. Un dépôt réservé à des personnes précises, dans un dossier : qui le lira n'est pas vérifiable. */

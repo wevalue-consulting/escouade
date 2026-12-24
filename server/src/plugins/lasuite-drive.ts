@@ -299,7 +299,12 @@ type Connection = {
   token?: string;
   actorId?: string;
   /** Seulement pour restituer un reçu, jamais pour exécuter le dépôt (#1081). */
-  answeredUpload?: { partial: boolean; mayHaveUploaded: boolean };
+  answeredUpload?: { folderCheck: string | null; mayHaveUploaded: boolean };
+  /**
+   * Escouade (#2161) : cet appel de dépôt est validé et pas encore répondu. `folderCheck` est la ligne
+   * que sa carte a montrée, ou null.
+   */
+  approvedUpload?: { folderCheck: string | null };
   saveFileToComputer?: SaveFileToComputer;
   signal?: AbortSignal;
   /**
@@ -1142,6 +1147,34 @@ async function folderPath(
 }
 
 /**
+ * Escouade (#1980, #2161) : la destination n'a pas été lue en entier ; dit sur la carte (`folderCheck`).
+ * Lue du plus récent au plus ancien, la phrase dit ce qui est sûr : un fichier que ce lot vient de
+ * déposer y serait. Sinon, elle ne promet rien.
+ */
+function verificationPartielle(
+  racine: boolean,
+  items: readonly ListedItem[],
+): string {
+  const [ou, a] = racine
+    ? ["la racine de Fichiers", "à la racine de Fichiers"]
+    : ["le dossier dans Fichiers", "dans ce dossier"];
+  return duPlusRecent(items)
+    ? `Vérification partielle. Aucun des ${items.length} éléments modifiés en dernier ${a} ne porte ce nom. Un élément plus ancien peut le porter : vérifiez ${ou} avant d'autoriser le dépôt.`
+    : `Vérification partielle. Un élément du même nom peut déjà exister. Vérifiez ${ou} avant d'autoriser le dépôt.`;
+}
+
+/** Vrai si tous les noms ont été lus et si Fichiers a rendu la liste du plus récent au plus ancien. */
+function duPlusRecent(items: readonly ListedItem[]): boolean {
+  let avant = Number.POSITIVE_INFINITY;
+  for (const item of items) {
+    const date = Date.parse(text(item.updated_at) ?? "");
+    if (!(date <= avant) || !text(listedTarget(item)?.title)) return false;
+    avant = date;
+  }
+  return true;
+}
+
+/**
  * Escouade : les arguments d'un dépôt tels que la carte de validation les montre, lus avant elle,
  * comme pour une création Docs sous un parent (#73).
  *
@@ -1158,7 +1191,13 @@ async function folderPath(
 export async function readBeforeApproval(
   toolName: string,
   args: Record<string, unknown>,
-  connection: () => Promise<Connection>,
+  connection: (() => Promise<Connection>) & {
+    /** Escouade (#1980) : ce que la personne a déjà fait de cet appel, lu sans ouvrir la connexion. */
+    etatDeLAppel?: () => Promise<{
+      answeredCall?: true;
+      folderCheck?: string;
+    }>;
+  },
   environment: Environment = process.env,
 ): Promise<
   | { args: Record<string, unknown>; driveFolderDigest?: string }
@@ -1183,8 +1222,19 @@ export async function readBeforeApproval(
     if (ecrit !== null) shown.filename = ecrit;
   }
   const folderId = folderOf(args);
-  if (folderId === null) return { args: shown };
   if (folderId === false) return { refusal: REFUS_DEPOT.dossierInvalide };
+  /*
+   * Escouade (#1980) : à la racine, un appel déjà répondu garde sa carte telle quelle, sans ouvrir la
+   * connexion : la porte lui rend son reçu, ou son issue inconnue (#1085). Son propre fichier n'est pas un
+   * doublon de lui-même.
+   */
+  if (folderId === null) {
+    const etat = await connection.etatDeLAppel?.();
+    if (etat?.answeredCall) {
+      if (etat.folderCheck) shown.folderCheck = etat.folderCheck;
+      return { args: shown };
+    }
+  }
   // Escouade (#379) : la connexion porte l'arrêt du tour (`plugin-store/calls.ts`), qui coupe la
   // lecture du dossier ; arrêté, l'appel n'est soumis à personne, et rien n'est déposé. #1046 : une
   // lecture faite pour un dépôt, qui ne dit jamais de redemander plus tard.
@@ -1192,6 +1242,21 @@ export async function readBeforeApproval(
     ...(await connection()),
     pourUneEcriture: true,
   };
+  /*
+   * Escouade (#1980) : à la racine, rien à montrer d'un dossier, mais le même contrôle des noms, avec le
+   * compte de la personne. Sans lui, un second dépôt du même nom passait sans un mot, et la carte
+   * s'affichait avant de demander la connexion.
+   */
+  if (folderId === null)
+    return sansHomonyme({
+      card: { args: shown },
+      ouverte,
+      environment,
+      path: "/items/",
+      doublon: REFUS_DEPOT.doublonRacine,
+      illisible: "The top level of Drive",
+      racine: true,
+    });
   const bounded = {
     ...ouverte,
     signal: delaiOuArret(REQUEST_TIMEOUT_MS, ouverte.signal),
@@ -1241,40 +1306,85 @@ export async function readBeforeApproval(
     args: shown,
     ...(path.digest ? { driveFolderDigest: path.digest } : {}),
   };
+  return sansHomonyme({
+    card,
+    ouverte,
+    environment,
+    path: `/items/${folderId}/children/`,
+    doublon: REFUS_DEPOT.doublon,
+    illisible: "The folder contents",
+    racine: false,
+  });
+}
 
-  const warning =
-    "Vérification partielle. Un élément du même nom peut déjà exister. Vérifiez le dossier dans Fichiers avant d’autoriser le dépôt.";
+/**
+ * La carte d'un dépôt, si aucun élément de la destination ne porte déjà son nom : un dossier (#1081) ou la
+ * racine de Fichiers (#1980). Une liste incomplète se dit sur la carte (`folderCheck`).
+ *
+ * Escouade (#2161) : les éléments modifiés en dernier sont lus d'abord. Dans un dossier plus long que la
+ * limite, un lot recommencé retrouve ainsi ce qu'il vient de déposer, qu'une carte l'ait validé ou non.
+ * À la reprise d'un accord, la ligne reste celle de la carte acceptée, comme pour Docs (#1430) : un dossier
+ * qui passe la limite pendant le lot ne fait pas refuser l'accord. Un homonyme trouvé refuse toujours.
+ */
+async function sansHomonyme({
+  card,
+  ouverte,
+  environment,
+  path,
+  doublon,
+  illisible,
+  racine,
+}: {
+  card: { args: Record<string, unknown>; driveFolderDigest?: string };
+  ouverte: Connection;
+  environment: Environment;
+  path: string;
+  doublon: string;
+  illisible: string;
+  racine: boolean;
+}): Promise<typeof card | { refusal: string }> {
+  const shown = card.args;
   // Un reçu déjà enregistré repasse par les droits et l’empreinte de la
   // carte, sans prendre le nouveau fichier pour un doublon de lui-même.
   if (ouverte.answeredUpload) {
-    if (ouverte.answeredUpload.partial) shown.folderCheck = warning;
+    if (ouverte.answeredUpload.folderCheck)
+      shown.folderCheck = ouverte.answeredUpload.folderCheck;
     return card;
   }
 
   // #1081 : même lecture avant la carte et à la reprise. Ne pas envoyer le nom
   // proposé en filtre à Fichiers avant l'accord. L'action children est déjà
   // celle du dépôt, son GET vérifie children_list avec le compte de la personne.
-  const children = await readListing(
-    ouverte,
-    environment,
-    { path: `/items/${folderId}/children/`, query: {} },
-    MAX_LIST_ITEMS,
-  );
+  const lire = () =>
+    readListing(
+      ouverte,
+      environment,
+      { path, query: { ordering: "-updated_at" } },
+      MAX_LIST_ITEMS,
+    );
+  let children = await lire();
+  // #2161 : un élément modifié entre deux pages remonte en tête et décale la suite, ce qu'un lot en cours
+  // provoque de lui-même. Une seconde lecture, entière, suffit d'ordinaire ; sinon, le refus tient.
+  if (!children.ok && children.message === UNKNOWN_LIST)
+    children = await lire();
   if (ouverte.signal?.aborted)
     return { refusal: phraseAppelArrete("Fichiers") };
   if (!children.ok)
     return {
-      refusal: `The folder contents could not be verified. Nothing was asked or uploaded. ${children.message}`,
+      refusal: `${illisible} could not be verified. Nothing was asked or uploaded. ${children.message}`,
     };
   const names = children.items.map((item) => text(listedTarget(item)?.title));
   const propose =
     typeof shown.filename === "string" ? nomCompare(shown.filename) : null;
   if (names.some((name) => name !== null && nomCompare(name) === propose)) {
-    return { refusal: REFUS_DEPOT.doublon };
+    return { refusal: doublon };
   }
-  if (children.limited || names.includes(null)) {
-    shown.folderCheck = warning;
-  }
+  const ligne = ouverte.approvedUpload
+    ? ouverte.approvedUpload.folderCheck
+    : children.limited || names.includes(null)
+      ? verificationPartielle(racine, children.items)
+      : null;
+  if (ligne) shown.folderCheck = ligne;
   return card;
 }
 

@@ -1206,8 +1206,10 @@ export function callMethods(context: StoreContext) {
       const depotFichiers =
         access.transport === "lasuite-drive" && toolName === "upload_file";
       let answeredUpload:
-        | { partial: boolean; mayHaveUploaded: boolean }
+        | { folderCheck: string | null; mayHaveUploaded: boolean }
         | undefined;
+      // #2161 : un dépôt validé, que sa reprise vérifie ou exécute, avec la ligne que sa carte a montrée.
+      let approvedUpload: { folderCheck: string | null } | undefined;
       // #1413 : comme un dépôt, une création Docs déjà répondue ne cherche pas d'homonyme d'elle-même.
       const creationDocs =
         access.transport === "lasuite-docs" && toolName === "create_document";
@@ -1237,17 +1239,29 @@ export function callMethods(context: StoreContext) {
        * (`approved`) pas encore exécuté. Lu une seule fois.
        */
       let etatLu = false;
+      // #1980 : un dépôt à la racine de Fichiers le lit aussi, pour ne contrôler les noms (et n'ouvrir la
+      // connexion) que d'un appel sans réponse. Son accord, lui, garde les règles du dépôt (#1085).
+      let folderCheck: string | null = null;
       const etatDeLAppel = async (): Promise<{
         answeredCall?: true;
         approvedCall?: true;
+        folderCheck?: string;
       }> => {
         const call = currentApprovalContext();
-        if (!etatLu && options.approvalGate && ecritureAgenda && call) {
+        if (
+          !etatLu &&
+          options.approvalGate &&
+          (ecritureAgenda || depotFichiers) &&
+          call
+        ) {
           etatLu = true;
           const [demande] = await database
             .select({
               repondue: sql<boolean>`${approvalRequests.result} IS NOT NULL OR ${approvalRequests.status} IN ('consumed', 'completed', 'denied') OR ${approvalRequests.decision} = 'handled'`,
               validee: sql<boolean>`${approvalRequests.status} = 'approved'`,
+              folderCheck: sql<
+                string | null
+              >`${approvalRequests.action}->'args'->>'folderCheck'`,
             })
             .from(approvalRequests)
             .where(
@@ -1259,11 +1273,14 @@ export function callMethods(context: StoreContext) {
             )
             .limit(1);
           answeredCall = demande?.repondue === true;
-          approvedCall = !answeredCall && demande?.validee === true;
+          approvedCall =
+            ecritureAgenda && !answeredCall && demande?.validee === true;
+          folderCheck = (answeredCall && demande?.folderCheck) || null;
         }
         return {
           ...(answeredCall ? { answeredCall: true as const } : {}),
           ...(approvedCall ? { approvedCall: true as const } : {}),
+          ...(folderCheck ? { folderCheck } : {}),
         };
       };
       try {
@@ -1291,7 +1308,9 @@ export function callMethods(context: StoreContext) {
           if (options.approvalGate && depotFichiers && call) {
             [answeredUpload] = await database
               .select({
-                partial: sql<boolean>`(${approvalRequests.action}->'args'->>'folderCheck') IS NOT NULL`,
+                folderCheck: sql<
+                  string | null
+                >`${approvalRequests.action}->'args'->>'folderCheck'`,
                 mayHaveUploaded: sql<boolean>`${approvalRequests.consumedAt} IS NOT NULL
                   AND COALESCE(${approvalRequests.result}->>'error', '') NOT IN ${REFUS_AVANT_RESERVATION}`,
               })
@@ -1305,6 +1324,24 @@ export function callMethods(context: StoreContext) {
                 ),
               )
               .limit(1);
+            if (!answeredUpload)
+              [approvedUpload] = await database
+                .select({
+                  folderCheck: sql<
+                    string | null
+                  >`${approvalRequests.action}->'args'->>'folderCheck'`,
+                })
+                .from(approvalRequests)
+                .where(
+                  and(
+                    eq(approvalRequests.ownerUserId, input.actorId),
+                    eq(approvalRequests.runId, call.runId),
+                    eq(approvalRequests.toolCallId, call.toolCallId),
+                    inArray(approvalRequests.status, ["approved", "consumed"]),
+                    isNull(approvalRequests.result),
+                  ),
+                )
+                .limit(1);
           }
           if (options.approvalGate && creationDocs && call) {
             const [repondue] = await database
@@ -1369,6 +1406,7 @@ export function callMethods(context: StoreContext) {
           return {
             ...(await etatDeLAppel()),
             ...(answeredUpload ? { answeredUpload } : {}),
+            ...(approvedUpload ? { approvedUpload } : {}),
             ...(answeredCreation ? { answeredCreation } : {}),
             ...(approvedCreation ? { approvedCreation } : {}),
             url: effectiveUrl(row, entry),

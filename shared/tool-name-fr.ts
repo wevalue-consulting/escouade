@@ -243,6 +243,8 @@ export const SUITE_WRITES_FR: ReadonlyMap<
       nameKey: "filename",
       container: "folder",
       labels: new Map([
+        // #2161 : en tête, comme la vérification du titre d'un document.
+        ["folderCheck", "Vérification du nom"],
         ["folderTitle", "Dossier de destination"],
         ["folderAccess", "Accès au dossier"],
         ["folderId", "Identifiant du dossier"],

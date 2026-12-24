@@ -112,6 +112,7 @@ export function startFakeLaSuiteDrive(input: {
    */
   let uploadAnswer: ((summary: Record<string, unknown>) => unknown) | undefined;
   let searchOpen = true;
+  let orderingIgnored = false;
   /** Un indexeur branché chez Fichiers (`SEARCH_INDEXER_*`, `FEATURES_INDEXED_SEARCH` vrai). */
   let indexedSearch = false;
   let contentByToken = true;
@@ -135,6 +136,8 @@ export function startFakeLaSuiteDrive(input: {
     body: unknown;
     /** #1731 : l'en-tête `Retry-After` de la réponse, s'il est posé. */
     retryAfter?: string;
+    /** #1980 : seules les écritures sont refusées ; les lectures répondent comme d'habitude. */
+    ecrituresSeules?: boolean;
   } | null = null;
   const streams = new Map<string, StreamRecord>();
 
@@ -263,7 +266,14 @@ export function startFakeLaSuiteDrive(input: {
   };
   // #1081 : pagination de Drive par numéro, mais l'adresse proposée part
   // exprès « ailleurs ». Le connecteur doit reconstruire sa propre requête.
-  const page = (url: URL, list: FakeItem[]) => {
+  const page = (url: URL, unordered: FakeItem[]) => {
+    // Comme Fichiers, du plus récent au plus ancien quand on le demande ; à date égale, l'ordre donné.
+    const list =
+      !orderingIgnored && url.searchParams.get("ordering") === "-updated_at"
+        ? unordered.toSorted((a, b) =>
+            summary(b).updated_at.localeCompare(summary(a).updated_at),
+          )
+        : unordered;
     const size = input.pageSize ?? 20;
     const number = Number(url.searchParams.get("page") ?? 1);
     const start = (number - 1) * size;
@@ -351,7 +361,10 @@ export function startFakeLaSuiteDrive(input: {
           "Login failed: No user found for the given access token.",
         );
       }
-      if (refusedWith) {
+      if (
+        refusedWith &&
+        !(refusedWith.ecrituresSeules && request.method === "GET")
+      ) {
         const refus = json(refusedWith.status, refusedWith.body);
         if (refusedWith.retryAfter !== undefined)
           refus.headers.set("retry-after", refusedWith.retryAfter);
@@ -709,6 +722,9 @@ export function startFakeLaSuiteDrive(input: {
     ) {
       uploadAnswer = answer;
     },
+    setOrderingIgnored(ignored: boolean) {
+      orderingIgnored = ignored;
+    },
     setSearchOpen(open: boolean) {
       searchOpen = open;
     },
@@ -716,7 +732,12 @@ export function startFakeLaSuiteDrive(input: {
       indexedSearch = indexed;
     },
     refuseWith(
-      answer: { status: number; body: unknown; retryAfter?: string } | null,
+      answer: {
+        status: number;
+        body: unknown;
+        retryAfter?: string;
+        ecrituresSeules?: boolean;
+      } | null,
     ) {
       refusedWith = answer;
     },
