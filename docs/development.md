@@ -16,7 +16,8 @@ bun install --frozen-lockfile
 
 Reporter dans `.env` les lignes de [`.env.souverain.example`](../.env.souverain.example) : Albert pour
 les modèles, ProConnect pour la connexion, appels externes désactivés. `scripts/albert-models.sh`
-liste les modèles Albert disponibles avec la clé configurée.
+liste les modèles Albert disponibles avec la clé configurée. Sans ProConnect, seul sur sa machine, ne pas
+reporter la section « Identité : ProConnect » (#2056).
 
 Démarrer l'ensemble :
 

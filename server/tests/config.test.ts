@@ -425,7 +425,7 @@ describe("deployment configuration", () => {
         ...baseEnvironment,
         KEY_ENCRYPTION_KEY: "local-development-key",
       }),
-    ).toThrow("KEY_ENCRYPTION_KEY must be a base64-encoded 32-byte key");
+    ).toThrow("KEY_ENCRYPTION_KEY n'est pas une clé valide");
   });
 
   /*
@@ -981,7 +981,7 @@ describe("deployment configuration", () => {
     // only thing standing between a bare-VM deployment and serving every visitor as an
     // administrator, which is unset by default on exactly that deployment.
     expect(() => loadConfig(withoutSignIn)).toThrow(
-      "No identity provider is configured",
+      "Aucun fournisseur d'identité n'est configuré",
     );
   });
 
@@ -1088,7 +1088,7 @@ describe("deployment configuration", () => {
 
   test("refuses a session secret with no provider to use it", () => {
     expect(() => loadConfig({ ...withoutSignIn, ...SESSION })).toThrow(
-      "no identity provider",
+      "aucun fournisseur d'identité",
     );
   });
 
@@ -1101,7 +1101,7 @@ describe("deployment configuration", () => {
         BETTER_AUTH_SECRET: "",
         BETTER_AUTH_URL: "http://localhost:3001",
       }),
-    ).toThrow("Sign-in requires BETTER_AUTH_SECRET");
+    ).toThrow("BETTER_AUTH_SECRET manque");
   });
 
   // A turn that is ended is a turn somebody loses, so an unset variable leaves every stream alone
@@ -1428,7 +1428,7 @@ describe("deployment configuration", () => {
         ...baseEnvironment,
         [urlName]: "not a URL",
       }),
-    ).toThrow(`${urlName} must be a valid URL`);
+    ).toThrow(`${urlName} n'est pas une adresse valide`);
   });
 });
 

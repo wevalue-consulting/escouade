@@ -49,7 +49,8 @@ cp .env.example .env
 ```
 
 Reporter dans `.env` les lignes du profil souverain [`.env.souverain.example`](../.env.souverain.example),
-renseigner les valeurs manquantes, puis :
+renseigner les valeurs manquantes. Pour un essai seul sur sa machine, sans ProConnect, ne pas reporter la
+section « Identité : ProConnect » (#2056). Puis :
 
 ```sh
 bash scripts/start.sh

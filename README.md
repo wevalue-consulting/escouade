@@ -137,7 +137,15 @@ cp -n .env.example .env
 
 Reporter dans `.env` les lignes du profil souverain [`.env.souverain.example`](.env.souverain.example)
 (Albert, ProConnect, désactivation des appels externes), et générer la clé du coffre,
-`KEY_ENCRYPTION_KEY`, que `.env.example` livre vide (`openssl rand -base64 32`), puis :
+`KEY_ENCRYPTION_KEY`, que `.env.example` livre vide (`openssl rand -base64 32`).
+
+- **Pour un essai seul sur votre machine, sans ProConnect**, ne reportez pas la section « Identité :
+  ProConnect » du profil. `.env.example` pose déjà `OPENBOT_SINGLE_USER=true` : vous êtes le seul
+  administrateur, sans connexion. Écrivez votre clé dans `OPENAI_API_KEY` et un modèle dans `BOT_MODEL`.
+- **Pour ouvrir l'instance à d'autres personnes**, reportez-la aussi et remplissez-la : sans
+  fournisseur d'identité, Escouade refuse de démarrer à plusieurs.
+
+Puis :
 
 ```sh
 bash scripts/start.sh

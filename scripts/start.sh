@@ -219,11 +219,39 @@ require_free_or_ours() {
   exit 1
 }
 
+# Escouade (#2056) : la raison d'un arrêt, telle que Bun l'écrit pour une erreur que rien ne rattrape :
+# de la première ligne `error: …` à la pile (`      at …`), donc entière si elle a plusieurs lignes, et
+# sans la cause technique, que Bun écrit ensuite. À défaut, la fin du journal.
+stop_reason() {
+  local log="$1" reason
+  reason="$(awk '
+    !found && /^error: / { found = 1; print substr($0, 8); next }
+    found && (/^ +at / || /^error: /) { exit }
+    found && NF { print }
+  ' "$log" 2>/dev/null || true)"
+  if [ -n "$reason" ]; then
+    printf '%s\n' "$reason"
+  else
+    tail -n 5 "$log" 2>/dev/null || true
+  fi
+}
+
+# Le serveur que ce script a lancé, le cas échéant : voir `pid` ci-dessous.
+SERVER_PID=""
+
 # As wait_for, but satisfied only by OpenBot answering, not by anything answering.
+# Escouade (#2056) : `pid`, quand ce script vient de lancer le processus. S'il s'est arrêté, attendre ne
+# sert à rien : la raison est affichée tout de suite.
 wait_for_openbot() {
-  local port="$1" name="$2" tries="${3:-40}"
+  local port="$1" name="$2" tries="${3:-40}" pid="${4:-}"
   for _ in $(seq 1 "$tries"); do
     identifies_as_openbot "$port" "$name" && { green "  $name ready"; return 0; }
+    if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then
+      red "  $name : arrêté au démarrage. La raison :"
+      stop_reason "$LOGS/${name}.log" | while IFS= read -r line || [ -n "$line" ]; do red "  $line"; done
+      red "  Journal : $LOGS/${name}.log"
+      exit 1
+    fi
     sleep 1
   done
   red "  $name never answered as OpenBot on port $port"
@@ -461,8 +489,9 @@ if ! identifies_as_openbot "$SERVER_PORT" server; then
       WORKER_SHARED_SECRET="$WORKER_SHARED_SECRET" \
       bun --env-file=../.env src/production-entry.ts) >"$LOGS/server.log" 2>&1 &
   fi
+  SERVER_PID=$!
 fi
-wait_for_openbot "$SERVER_PORT" server
+wait_for_openbot "$SERVER_PORT" server 40 "$SERVER_PID"
 
 # The worker: a local stand-in for the routines CronJob, looping the same sweep
 # (`offerDueRoutines`/`dispatchClaimedRoutines`) a cluster would run on a schedule instead. Started
