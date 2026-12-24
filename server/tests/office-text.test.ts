@@ -1257,6 +1257,28 @@ describe("une image ou un objet non lu se dit à sa place (#2086)", () => {
     );
   });
 
+  test("un blason répété à chaque titre se dit une fois ; une autre image, ou la même avec un autre texte de remplacement, se dit", async () => {
+    const mark = "[image non lue]";
+    expect(
+      await textOf(
+        docx(
+          `${wp("un")}${wordImage("rId1")}${wp("deux")}${wordImage("rId1")}${wordImage("rId2")}${wordImage("rId1", "Plan")}`,
+        ),
+      ),
+    ).toBe(
+      ["un", mark, "deux", mark, "[image non lue : « Plan »]"].join("\n\n"),
+    );
+    const cadre = (href: string) =>
+      `<draw:frame><draw:image xlink:href="${href}"/></draw:frame>`;
+    expect(
+      await textOf(
+        odt(
+          `<text:p>un${cadre("a.png")}</text:p><text:p>deux${cadre("a.png")}</text:p><text:p>trois${cadre("b.png")}</text:p>`,
+        ),
+      ),
+    ).toBe(`un${mark}\n\ndeux\n\ntrois${mark}`);
+  });
+
   test("OpenDocument : image et objet, une fois par cadre ; le texte de remplacement n'est pas du texte du document, une zone de texte se lit", async () => {
     expect(
       await textOf(

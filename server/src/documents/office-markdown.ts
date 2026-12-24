@@ -339,6 +339,18 @@ function unreadMark(kind: UnreadKind, alt: string): string {
   return `[${kind} non lu${kind === "image" ? "e" : ""}${said === "" ? "" : ` : « ${said} »`}]`;
 }
 
+/**
+ * La même image, avec le même texte de remplacement, a-t-elle déjà été dite ? `image` : sa relation ou
+ * son adresse dans l'archive, vide si le fichier n'en donne pas.
+ */
+function alreadySaid(said: Set<string>, image: string, alt: string): boolean {
+  if (image === "") return false;
+  const key = `${image}\n${alt}`;
+  if (said.has(key)) return true;
+  said.add(key);
+  return false;
+}
+
 /** Ce que porte un `a:graphicData`, d'après son `uri` ; `null` : du texte, lu, ou une forme sans texte. */
 function graphicKind(uri: string | undefined): UnreadKind | null {
   const last = (uri ?? "").split("/").at(-1);
@@ -1113,9 +1125,15 @@ class WordReader implements XmlHandler {
   /** Le style de chaque tableau ouvert, du plus extérieur au plus intérieur. */
   private readonly tableStyles: (string | undefined)[] = [];
   private inText = false;
-  /** #2086 : le dessin ouvert : son texte de remplacement, s'il est masqué, si sa marque est écrite. */
-  private drawing: { alt: string; hidden: boolean; marked: boolean } | null =
-    null;
+  /** #2086 : le dessin ouvert : l'objet non lu qu'il porte, dit à sa fermeture, sauf s'il est masqué. */
+  private drawing: {
+    kind: UnreadKind | null;
+    alt: string;
+    hidden: boolean;
+    image: string;
+  } | null = null;
+  /** #2086 : les images déjà dites : un filet ou un blason répété à chaque titre se dit une fois. */
+  private readonly said = new Set<string>();
   /** #1651 : l'instruction d'un champ, gardée par `fields`, jamais lue. */
   private inInstruction = false;
   /** Les marques nées hors d'un paragraphe (un commentaire ouvert entre deux), pour le suivant. */
@@ -1183,11 +1201,9 @@ class WordReader implements XmlHandler {
     return change;
   }
 
-  /** Escouade (#2086) : un objet non lu se dit à sa place, une fois par dessin, sauf s'il est masqué. */
+  /** Escouade (#2086) : un objet non lu se dit à sa place, sauf dans un passage masqué. */
   private markUnread(kind: UnreadKind, alt: string): void {
     if (!this.inRunText() || this.fields.suppressed) return;
-    if (this.drawing?.hidden || this.drawing?.marked) return;
-    if (this.drawing) this.drawing.marked = true;
     this.mark(unreadMark(kind, alt));
   }
 
@@ -1348,7 +1364,7 @@ class WordReader implements XmlHandler {
         this.inText = true;
         return;
       case "w:drawing":
-        this.drawing = { alt: "", hidden: false, marked: false };
+        this.drawing = { kind: null, alt: "", hidden: false, image: "" };
         return;
       case "?:docPr":
         if (this.drawing) {
@@ -1356,14 +1372,16 @@ class WordReader implements XmlHandler {
           this.drawing.hidden = ooxmlTrue(attributes.hidden);
         }
         return;
-      case "a:graphicData": {
-        const kind = graphicKind(attributes.uri);
-        if (kind && this.drawing) this.markUnread(kind, this.drawing.alt);
+      case "a:graphicData":
+        if (this.drawing) this.drawing.kind = graphicKind(attributes.uri);
         return;
-      }
       case "?:pic":
         // Dans un groupe de formes, que son `a:graphicData` ne dit pas être une image.
-        if (this.drawing) this.markUnread("image", this.drawing.alt);
+        if (this.drawing) this.drawing.kind ??= "image";
+        return;
+      case "a:blip":
+        // Toutes les images d'un groupe : deux groupes différents se disent chacun.
+        if (this.drawing) this.drawing.image += ` ${attributes["r:embed"]}`;
         return;
       case "?:imagedata":
         this.markUnread("image", "");
@@ -1519,9 +1537,14 @@ class WordReader implements XmlHandler {
       case "w:r":
         this.run = null;
         return;
-      case "w:drawing":
+      case "w:drawing": {
+        const drawing = this.drawing;
         this.drawing = null;
+        if (!drawing?.kind || drawing.hidden) return;
+        if (alreadySaid(this.said, drawing.image, drawing.alt)) return;
+        this.markUnread(drawing.kind, drawing.alt);
         return;
+      }
       case "w:t":
       case "w:delText":
         this.inText = false;
@@ -2648,7 +2671,10 @@ class OdtReader implements XmlHandler {
     kind: UnreadKind | null;
     read: boolean;
     alt: string;
+    image: string;
   }[] = [];
+  /** Les images déjà dites, comme dans Word. */
+  private readonly said = new Set<string>();
   /** Dans `svg:title` ou `svg:desc` : du texte de remplacement, pas du texte du document. */
   private inAlt = false;
 
@@ -2744,8 +2770,10 @@ class OdtReader implements XmlHandler {
     if (ODT_SKIPPED.has(name)) {
       const frame = this.frames.at(-1);
       // Un objet précède l'image qui le remplace dans un logiciel qui ne sait pas l'ouvrir.
-      if (frame && name === "draw:image") frame.kind ??= "image";
-      else if (frame && name.startsWith("draw:")) frame.kind = "objet";
+      if (frame && name === "draw:image") {
+        frame.kind ??= "image";
+        frame.image = attributes["?:href"] ?? "";
+      } else if (frame && name.startsWith("draw:")) frame.kind = "objet";
       this.skip = 1;
       return;
     }
@@ -2758,7 +2786,7 @@ class OdtReader implements XmlHandler {
     }
     switch (name) {
       case "draw:frame":
-        this.frames.push({ kind: null, read: false, alt: "" });
+        this.frames.push({ kind: null, read: false, alt: "", image: "" });
         return;
       case "draw:text-box": {
         const frame = this.frames.at(-1);
@@ -3050,6 +3078,7 @@ class OdtReader implements XmlHandler {
       case "draw:frame": {
         const frame = this.frames.pop();
         if (!frame?.kind || frame.read) return;
+        if (alreadySaid(this.said, frame.image, frame.alt)) return;
         const marker = unreadMark(frame.kind, frame.alt);
         if (this.paragraphs.length > 0) this.mark(marker);
         else this.sink.add({ text: marker, list: false });

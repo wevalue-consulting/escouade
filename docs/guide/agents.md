@@ -831,7 +831,8 @@ Word ni pour LibreOffice : il est lu, comme le reste.
 **Une image, un graphique, un schéma ou un objet incorporé n'est pas lu, et le collègue IA le sait**
 (#2086) : à sa place, il lit `[image non lue]`, avec le texte de remplacement que l'auteur lui a donné,
 s'il y en a un (`[image non lue : « Tableau des subventions »]`). Un tableau collé en image est dans
-ce cas : recopiez-le, ou joignez l'image à part. Un objet masqué se tait.
+ce cas : recopiez-le, ou joignez l'image à part. Un objet masqué se tait, et une même image
+répétée (un blason à chaque titre) se dit une fois.
 
 Limites : **8 Mo** par document, comme un PDF, et **120 000 caractères** lus. Au-delà, la lecture
 s'arrête, et le collègue IA est prévenu de l'endroit (« vers 40 % du document ») et de ce qui manque.
