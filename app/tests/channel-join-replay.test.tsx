@@ -21,6 +21,7 @@ import { act, cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useEffect } from "react";
 import { ChannelChat } from "@/components/channels/channel-chat";
+import { stashSentFirstMessage } from "@/components/channels/transcript-messages";
 import {
   forgetOfflineOutbox,
   waitingIn,
@@ -258,6 +259,10 @@ beforeAll(() => {
           ...(queueState === "pending" &&
             releases && { confirmation: originalRow.id }),
         });
+      if (init?.method === "DELETE" && url.pathname.endsWith("/queue/word1")) {
+        queueState = "empty";
+        return new NativeResponse(null, { status: 204 });
+      }
       if (url.pathname.endsWith("/queue/claim")) {
         claims.push(JSON.parse(String(init?.body)));
         if (queueState !== "pending")
@@ -1852,4 +1857,70 @@ test("#1833 : la mention d'un homonyme du catalogue ouvre bien un premier compte
   expect(
     await view.findByText(/^Before sending, check who may receive/),
   ).toBeTruthy();
+});
+
+/**
+ * Escouade (#2130) : le premier message envoyé avec une pièce est dans la file du serveur, et part de
+ * là. Ouvre le sujet comme après cet envoi, fil vide, et relève chaque nombre d'exemplaires affichés.
+ */
+function ouvrirApresEnvoi() {
+  queueState = "pending";
+  history = () => NativeResponse.json({ messages: [] });
+  script = async (send) =>
+    sending(send, [
+      { type: "RUN_STARTED", threadId: channel.threadId, runId: "vide" },
+      { type: "RUN_FINISHED", threadId: channel.threadId, runId: "vide" },
+    ]);
+  stashSentFirstMessage(channel.id, originalRow.text);
+  const view = opened();
+  const releves = new Set([shown(view.container, originalRow.text)]);
+  const observateur = new MutationObserver(() =>
+    releves.add(shown(view.container, originalRow.text)),
+  );
+  observateur.observe(view.container, { childList: true, subtree: true });
+  return { view, releves, observateur };
+}
+
+test("#2130 : le premier message, en file puis pris, n'est jamais ni absent ni en double, et part une fois", async () => {
+  const prise = Promise.withResolvers<void>();
+  const tour = Promise.withResolvers<void>();
+  claimHeld = prise.promise;
+  runHeld = tour.promise;
+  const { view, releves, observateur } = ouvrirApresEnvoi();
+  try {
+    await waitFor(() => expect(claims).toHaveLength(1), { timeout: 4000 });
+    await sleep(50);
+    prise.resolve();
+    await waitFor(() => expect(runs).toBe(1), { timeout: 4000 });
+    await sleep(50);
+    expect(lastWords).toBe(originalRow.text);
+    expect(shown(view.container, originalRow.text)).toBe(1);
+    expect([...releves]).toEqual([1]);
+    expect(claims).toHaveLength(1);
+  } finally {
+    observateur.disconnect();
+    prise.resolve();
+    tour.resolve();
+  }
+});
+
+test("#2130 : retiré de la file, le premier message quitte l'écran et ne part pas", async () => {
+  // Le serveur dit le fil au travail : la ligne attend, et la personne peut la retirer.
+  serverWorking = true;
+  const { view, releves, observateur } = ouvrirApresEnvoi();
+  try {
+    const user = userEvent.setup({ document });
+    const retirer = await view.findByRole("button", { name: /Remove/ });
+    expect([...releves]).toEqual([1]);
+    await user.click(retirer);
+    await waitFor(() =>
+      expect(shown(view.container, originalRow.text)).toBe(0),
+    );
+    await sleep(100);
+    expect(shown(view.container, originalRow.text)).toBe(0);
+    expect(claims).toHaveLength(0);
+    expect(runs).toBe(0);
+  } finally {
+    observateur.disconnect();
+  }
 });

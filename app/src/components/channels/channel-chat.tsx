@@ -46,7 +46,10 @@ import { useMessageReactions } from "@/components/channels/message-reactions";
 import { ProgressRow } from "@/components/channels/progress-row";
 import { useSujetsPrecedents } from "@/components/channels/sujets-precedents";
 import {
+  amorceVisible,
+  type EtatAmorce,
   seedMessage,
+  suivreAmorce,
   takeFirstMessage,
   transcriptMessages,
 } from "@/components/channels/transcript-messages";
@@ -693,7 +696,7 @@ export function ChannelChat({
   });
   const seed = first?.seed ?? null;
 
-  /** Escouade (#2130) : déjà reçu par le serveur. Il se montre, et son fil reste à relire. */
+  /** Escouade (#2130) : déjà dans la file du serveur. Il se montre, et ne part pas d'ici. */
   const seedAlreadySent = first?.alreadySent === true;
 
   /** Cleared by the send-on-mount effect without restarting it. */
@@ -1851,6 +1854,22 @@ export function ChannelChat({
     !unavailable && channel.agentIds.length === 1,
   );
   /*
+   * Escouade (#2130) : l'amorce d'un message déjà en file cède la place à sa ligne « En attente »,
+   * revient quand cette page le prend pour un tour, et disparaît s'il est retiré.
+   */
+  const etatAmorce = useRef<EtatAmorce>("inconnu");
+  if (seedAlreadySent && typeof seed?.content === "string")
+    etatAmorce.current = suivreAmorce(
+      etatAmorce.current,
+      serverQueue,
+      seed.content,
+    );
+  const seedShown =
+    !seedAlreadySent ||
+    amorceVisible(etatAmorce.current, restoring || !serverQueue)
+      ? seed
+      : null;
+  /*
    * Escouade (#429) : les réactions du collègue IA sur les messages de la personne. Seulement avec un
    * collègue IA seul : il n'en pose pas en conversation de groupe.
    */
@@ -2349,7 +2368,7 @@ export function ChannelChat({
               preparingMessage={preparingMessage}
               preparingAnswer={preparingAnswers > 0}
               messages={withVoiceChats(
-                shownAnswers(transcriptMessages(agent.messages, seed)),
+                shownAnswers(transcriptMessages(agent.messages, seedShown)),
                 voiceArchive.entries,
               )}
               questionId={draftQuestion}

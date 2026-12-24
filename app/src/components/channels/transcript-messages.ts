@@ -43,8 +43,9 @@ export type FirstMessage = {
    */
   text: string;
   /**
-   * Escouade (#2130) : le serveur l'a déjà reçu, avec sa pièce jointe. La conversation le montre en
-   * attendant de relire le fil, et ne l'envoie jamais.
+   * Escouade (#2130) : le serveur l'a déjà reçu, avec sa pièce jointe, et l'a mis dans la file de la
+   * conversation. C'est de cette file qu'il part (#1103), jamais d'ici : l'amorce ne fait que le
+   * montrer (`suivreAmorce`).
    */
   alreadySent?: true;
 };
@@ -53,6 +54,36 @@ const firstMessages = new Map<string, FirstMessage>();
 
 export function stashFirstMessage(channelId: string, text: string): void {
   firstMessages.set(channelId, { text });
+}
+
+/**
+ * Escouade (#2130) : où en est, dans la file du serveur, le premier message que l'amorce montre.
+ * `inconnu` : la file n'est pas lue, ou ne le porte pas. `en-file` : sa ligne « En attente » est à
+ * l'écran. `pris` : cette page l'a pris pour un tour, et sa ligne n'est plus dessinée. `parti` : la
+ * ligne a quitté la file sans être prise ici (Retirer, ou un autre onglet).
+ */
+export type EtatAmorce = "inconnu" | "en-file" | "pris" | "parti";
+
+export function suivreAmorce(
+  avant: EtatAmorce,
+  file:
+    | { messages: readonly { text: string }[]; reconciling?: boolean }
+    | undefined,
+  text: string,
+): EtatAmorce {
+  if (!file || avant === "parti") return avant;
+  if (file.messages.some((message) => message.text.trim() === text.trim()))
+    return "en-file";
+  if (file.reconciling) return "pris";
+  return avant === "en-file" ? "parti" : avant;
+}
+
+/**
+ * Un seul exemplaire à l'écran : l'amorce, ou sa ligne en file. Retiré, le message n'y est plus.
+ * `lecture` : le fil ou la file sont encore en lecture, et ne disent pas où il est.
+ */
+export function amorceVisible(etat: EtatAmorce, lecture: boolean): boolean {
+  return etat === "pris" || (etat === "inconnu" && lecture);
 }
 
 /** Escouade (#2130) : un premier message à montrer seulement, voir `alreadySent`. */

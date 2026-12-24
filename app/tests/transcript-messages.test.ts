@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import type { Message } from "@ag-ui/core";
 import {
+  amorceVisible,
   seedMessage,
   stashFirstMessage,
   stashSentFirstMessage,
+  suivreAmorce,
   takeFirstMessage,
   transcriptMessages,
 } from "../src/components/channels/transcript-messages";
@@ -89,5 +91,39 @@ describe("the first-message stash", () => {
     stashFirstMessage("channel_d", "for d");
     expect(takeFirstMessage("channel_d")?.text).toBe("for d");
     expect(takeFirstMessage("channel_c")?.text).toBe("for c");
+  });
+});
+
+describe("#2130 : l'amorce d'un message déjà en file", () => {
+  const ligne = { messages: [{ text: "hello" }] };
+  const vide = { messages: [] };
+  const prise = { messages: [], reconciling: true };
+  const suivre = (...files: Parameters<typeof suivreAmorce>[1][]) =>
+    files.reduce<ReturnType<typeof suivreAmorce>>(
+      (etat, file) => suivreAmorce(etat, file, "hello"),
+      "inconnu",
+    );
+
+  test("cède la place à sa ligne, et revient une fois prise", () => {
+    expect(suivre(undefined)).toBe("inconnu");
+    expect(suivre(ligne)).toBe("en-file");
+    expect(suivre(ligne, prise)).toBe("pris");
+    // La file relue pendant le tour ne porte plus les lignes prises.
+    expect(suivre(ligne, prise, vide)).toBe("pris");
+    // Prise rendue à la file.
+    expect(suivre(ligne, prise, ligne)).toBe("en-file");
+  });
+
+  test("ne revient pas après Retirer, même si un autre message est pris ensuite", () => {
+    expect(suivre(ligne, vide)).toBe("parti");
+    expect(suivre(ligne, vide, prise)).toBe("parti");
+  });
+
+  test("ne se montre sans sa ligne que pendant une lecture, ou prise", () => {
+    expect(amorceVisible("inconnu", true)).toBe(true);
+    expect(amorceVisible("inconnu", false)).toBe(false);
+    expect(amorceVisible("en-file", true)).toBe(false);
+    expect(amorceVisible("pris", false)).toBe(true);
+    expect(amorceVisible("parti", true)).toBe(false);
   });
 });

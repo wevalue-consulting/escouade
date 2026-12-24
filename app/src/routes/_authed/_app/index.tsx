@@ -315,12 +315,12 @@ function Home({
         requestId,
       );
       if (!current()) return;
-      await readNewTopic(queryClient, channelId);
-      if (!current()) return;
       void queryClient.invalidateQueries({ queryKey: channelKeys.all });
       void queryClient.invalidateQueries({
         queryKey: [...settingsKeys.all, "preferences"],
       });
+      await readNewTopic(queryClient, channelId);
+      if (!current()) return;
       // Seul un accusé reçu termine cet envoi. En cas de doute, garder la même clé.
       setFirst(undefined);
       setRequestId(newId());

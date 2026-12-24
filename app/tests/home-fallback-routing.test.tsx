@@ -13,6 +13,7 @@ import {
 } from "@tanstack/react-router";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { takeFirstMessage } from "@/components/channels/transcript-messages";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
 import { authKeys } from "@/lib/auth/queries";
 import { takeFailedStart } from "@/lib/channels/pending-start";
@@ -438,7 +439,10 @@ async function homeWithFile(
 ) {
   const posts: string[] = [];
   const sends: FormData[] = [];
+  const topicReads: string[] = [];
   global.fetch = (async (input, init) => {
+    if (String(input).endsWith("/api/channels/topic"))
+      topicReads.push(view.router.state.location.pathname);
     if (init?.method === "POST") {
       posts.push(String(input));
       if (String(input) === "/api/channels/first-message") {
@@ -477,20 +481,30 @@ async function homeWithFile(
   };
   const send = async () =>
     user.click(await view.findByRole("button", { name: "Send message" }));
-  return { query, view, user, box, attach, send, alpha, posts, sends };
+  return {
+    query,
+    view,
+    user,
+    box,
+    attach,
+    send,
+    alpha,
+    posts,
+    sends,
+    topicReads,
+  };
 }
 
 test("accueil avec pièce : choix obligatoire puis reprise du même envoi direct après une réponse perdue", async () => {
   let lost = true;
-  const { view, user, box, attach, send, posts, sends } = await homeWithFile(
-    async () => {
+  const { view, user, box, attach, send, posts, sends, topicReads } =
+    await homeWithFile(async () => {
       if (lost) {
         lost = false;
         throw new Error("offline");
       }
       return NativeResponse.json({ channelId: "topic" });
-    },
-  );
+    });
   await user.type(box, "Summarise.");
   const recipient = await attach();
   await user.click(box);
@@ -509,6 +523,12 @@ test("accueil avec pièce : choix obligatoire puis reprise du même envoi direct
   await waitFor(() =>
     expect(view.router.state.location.pathname).toBe("/channel/topic"),
   );
+  // #2130 : la fiche est lue depuis l'accueil, et le sujet reçoit le message à montrer.
+  expect(topicReads[0]).toBe("/");
+  expect(takeFirstMessage("topic")).toEqual({
+    text: "Summarise.",
+    alreadySent: true,
+  });
   expect(posts).toEqual([
     "/api/channels/first-message",
     "/api/channels/first-message",
