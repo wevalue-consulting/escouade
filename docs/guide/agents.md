@@ -2462,6 +2462,11 @@ ayez autorisé les deux ; le relais part alors de lui-même, sans que le collèg
 Refuser l'une ou l'autre l'arrête. Chaque carte ne vaut que pour ce qu'elle montre : autoriser le
 relais n'autorise pas le partage, et autoriser le partage ne fait partir que ce relais-là.
 
+Ces cartes s'ouvrent dans la conversation, à la place de la ligne du relais, et dans **Vous
+attendent**. La première s'intitule **Passer le relais à <Nom>** et montre la demande en entier. Tant
+que vous n'avez pas répondu, la conversation ne dit pas que le collègue IA a demandé quelque chose à un
+autre (#2036).
+
 Dans la conversation, la ligne d'un relais (« A demandé à … ») ou d'une question (« Vous a
 demandé »), dépliée, vous dit ce qu'il en est quand c'est à vous de le savoir : un envoi qui n'est
 pas reparti parce qu'il l'avait peut-être déjà été, ou un relais peut-être perdu juste après votre

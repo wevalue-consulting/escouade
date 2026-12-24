@@ -338,6 +338,8 @@ function approvalParts(
   /** Escouade (#196) : l'action dit déjà où elle se fait ; la phrase s'en tient à elle. */
   placeSaid?: true;
 } {
+  const entre = language === "fr" ? relaisOuPartageFr(action) : undefined;
+  if (entre) return entre;
   const slash = action.toolRef.indexOf("/");
   const app = action.toolRef.slice(0, slash);
   if (slash > 0 && app === action.scope) {
@@ -409,6 +411,64 @@ function approvalParts(
   if (path) return { action: words, place: path, joiner: "" };
   return { action: words, place: action.scope, joiner: "on" };
 }
+
+const RELAIS = "bot/message_bot";
+const PARTAGE_PRIVE = "openbot/share_private_information";
+
+/**
+ * #2036 : un relais et un partage privé, que le produit demande lui-même, dits en mots. La carte
+ * s'intitulait « Bot/message bot sur Courrier » et « Openbot/share private information sur
+ * group:channel_… ». L'anglais, celui des messageries, ne change pas.
+ */
+function relaisOuPartageFr(action: {
+  toolRef: string;
+  scope: string;
+  target?: unknown;
+}) {
+  if (action.toolRef === RELAIS)
+    return {
+      action: `passer le relais à ${action.scope}`,
+      place: action.scope,
+      joiner: "" as const,
+      placeSaid: true as const,
+    };
+  if (action.toolRef !== PARTAGE_PRIVE) return undefined;
+  const sorte = (action.target as { kind?: unknown } | null | undefined)?.kind;
+  const place =
+    sorte === "group"
+      ? "la conversation de groupe"
+      : sorte === "handoff"
+        ? "un autre collègue IA"
+        : "d'autres personnes";
+  return {
+    action: `partager une information privée avec ${place}`,
+    place,
+    joiner: "" as const,
+    placeSaid: true as const,
+  };
+}
+
+/** #2036 : les lignes de ces deux cartes. Le texte qui partira d'abord, et tout le reste gardé. */
+const LIGNES_RELAIS_PARTAGE_FR = new Map<string, Map<string, string>>([
+  [
+    RELAIS,
+    new Map([
+      ["bot", "Collègue IA"],
+      ["task", "Demande"],
+      ["constraints", "Contraintes"],
+      ["expecting", "Attendu en retour"],
+    ]),
+  ],
+  [
+    PARTAGE_PRIVE,
+    new Map([
+      ["preview", "Texte à partager"],
+      ["audience", "Destinataire"],
+      ["recipients", "Nombre de personnes qui pourront le lire"],
+      ["contentDigest", "Empreinte du texte"],
+    ]),
+  ],
+]);
 
 /**
  * #1093 : une ligne par colonne, avec le texte entre guillemets (y compris
@@ -537,6 +597,19 @@ export function approvalDetails(
     language === "fr" && toolRef !== undefined && MAIL_WRITES_FR.has(toolRef);
   let entries = Object.entries(args);
   let labels = suite?.labels;
+  const entre =
+    language === "fr" && toolRef
+      ? LIGNES_RELAIS_PARTAGE_FR.get(toolRef)
+      : undefined;
+  if (entre) {
+    labels = entre;
+    const fields = new Map(entries);
+    // Le nom que le serveur donne à un groupe, écrit pour le collègue IA.
+    if (fields.get("audience") === "this group conversation")
+      fields.set("audience", "Cette conversation de groupe");
+    const keys = new Set([...entre.keys(), ...fields.keys()]);
+    entries = Array.from(keys, (key) => [key, fields.get(key)]);
+  }
   if (mail) {
     const fields = new Map(entries);
     // Dans une réponse Outlook, les destinataires viennent du message d'origine.

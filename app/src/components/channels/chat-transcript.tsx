@@ -2306,6 +2306,13 @@ const TranscriptActivity = memo(function TranscriptActivity({
 });
 
 /**
+ * #2036 : les outils du serveur qui ont leur propre ligne dans le fil et peuvent attendre l'accord de
+ * la personne : un relais (`message_bot`), ou une question à partager (`ask_person`). Ceux de
+ * l'ordinateur dessinent déjà leur carte eux-mêmes (`approval-tools.tsx`).
+ */
+const ASKED_WITH_OWN_LINE = new Set(["message_bot", "ask_person"]);
+
+/**
  * One drawn tool call, memoised on the same terms.
  *
  * The `toolCall` object is rebuilt here from its parts rather than passed down, because the one on
@@ -2390,7 +2397,16 @@ const ToolCallBody = memo(function ToolCallBody({
          * answer it but the Bots page. The same card a computer step draws (see `approval-tools`),
          * read from the same inbox, and the line comes back once it is decided.
          */}
-        {drawn ?? (
+        {drawn && ASKED_WITH_OWN_LINE.has(name) ? (
+          // #2036 : la carte d'abord. La ligne dirait « A demandé à » avant que rien soit parti.
+          <InlineApproval
+            toolCallId={toolCallId}
+            toolResult={result}
+            fallback={drawn}
+          />
+        ) : drawn ? (
+          drawn
+        ) : (
           <InlineApproval
             toolCallId={toolCallId}
             toolResult={result}
