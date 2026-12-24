@@ -228,6 +228,8 @@ test("a composer with a channel offers a file picker behind the plus button", ()
   });
   fireEvent.click(attach);
   expect(opened).toBe(true);
+  // Escouade (#1918) : le bouton est le seul accès, au clavier comme pour un lecteur d'écran.
+  expect(input.hidden).toBe(true);
 });
 
 /**

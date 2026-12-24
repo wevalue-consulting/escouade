@@ -1880,7 +1880,10 @@ export function Composer({
     <input
       key={firstFile?.destination}
       accept={FILE_PICKER_ACCEPT}
-      className="sr-only"
+      // Escouade (#1918) : hors de l'écran, de l'ordre de tabulation et de ce que lit un lecteur d'écran.
+      // Masqué à l'œil seulement (`sr-only`), il était un arrêt de Tab que rien ne montrait, en plus du
+      // bouton qui l'ouvre et qui reste le seul accès. `click()` ouvre aussi un champ `hidden`.
+      hidden
       // The input the `+` button clicks, shut along with it: a `click()` on a disabled input opens
       // no dialog, so the door is closed even to a caller that reaches past the button for the ref.
       disabled={disabled}

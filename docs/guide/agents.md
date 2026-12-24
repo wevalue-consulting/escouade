@@ -667,7 +667,7 @@ partagées.
 **Disponible.** Le bouton **+** du champ de message (**Joindre un fichier**) accepte une capture d'écran, une photo
 ou un schéma, en PNG, JPEG, GIF ou WebP, **8 Mo** au plus. Vous pouvez aussi coller une image dans le champ.
 L'image part au fournisseur du modèle avec votre message, puis de nouveau avec les messages suivants du même sujet :
-c'est ainsi que le collègue IA s'en souvient.
+c'est ainsi que le collègue IA s'en souvient. Au clavier, le bouton est un seul arrêt de la touche **Tab** (#1918).
 
 **32 Mo de pièces jointes au plus partent avec chaque demande**, toutes pièces du sujet comprises : images, PDF,
 documents et fichiers texte. Escouade vous dit ce qui ne part pas (#1838) :

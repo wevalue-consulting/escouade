@@ -78,6 +78,7 @@ async function open(
   layout: "home" | "thread",
   theme: "light" | "dark",
   chips = false,
+  channel?: string,
 ) {
   const page = await browser.newPage({
     viewport: { width: 1000, height: 760 },
@@ -96,7 +97,7 @@ async function open(
     return route.fulfill({ status: 404 });
   });
   await page.goto(
-    `${ORIGIN}/?layout=${layout}&theme=${theme}${chips ? "&chips=1" : ""}`,
+    `${ORIGIN}/?layout=${layout}&theme=${theme}${chips ? "&chips=1" : ""}${channel ? `&channel=${channel}` : ""}`,
   );
   await page
     .getByRole("button", { name: "Dictate a message" })
@@ -208,6 +209,49 @@ describe.skipIf(!asked)("the microphone's notice", () => {
       const before = await box(page);
       await showNotice(page);
       expect(await box(page)).toEqual(before);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+});
+
+/**
+ * Escouade (#1918) : le champ de fichier que le bouton « Joindre un fichier » ouvre n'est pas un arrêt de
+ * Tab, ni un élément que lit un lecteur d'écran. Sur la même page que l'avis du micro, avec une
+ * conversation qui accepte des fichiers.
+ */
+describe.skipIf(!asked)("le champ de fichier de la zone de message", () => {
+  test("au clavier, Tab ne rencontre que le bouton, qui ouvre le choix du fichier", async () => {
+    const page = await open("thread", "light", false, "c-1");
+    try {
+      const attach = page.getByRole("button", { name: "Attach a file" });
+      await attach.waitFor({ timeout: 8000 });
+      const stops: string[] = [];
+      for (const key of ["Tab", "Shift+Tab"])
+        for (let times = 0; times < 10; times += 1) {
+          await page.keyboard.press(key);
+          stops.push(
+            await page.evaluate(() => {
+              const active = document.activeElement;
+              return active instanceof HTMLInputElement
+                ? `input ${active.type}`
+                : (active?.getAttribute("aria-label") ?? active?.tagName ?? "");
+            }),
+          );
+        }
+      expect(stops).toContain("Attach a file");
+      expect(stops).not.toContain("input file");
+      // Rien d'autre que le bouton pour un lecteur d'écran.
+      const read = await page.locator("body").ariaSnapshot();
+      expect(read).toContain("Attach a file");
+      expect(read).not.toContain("File to attach");
+
+      await attach.focus();
+      const [chooser] = await Promise.all([
+        page.waitForEvent("filechooser", { timeout: 5000 }),
+        page.keyboard.press("Enter"),
+      ]);
+      expect(chooser.isMultiple()).toBe(true);
     } finally {
       await page.close();
     }
