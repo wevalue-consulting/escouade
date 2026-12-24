@@ -359,6 +359,30 @@ d'un ministère s'enregistre à chaud dans **Admin → Identity providers**, rou
 domaine de messagerie ; tous les hôtes de son document de découverte doivent figurer dans
 `TRUSTED_ORIGINS`. Ses secrets sont chiffrés au repos.
 
+#### Une application qui appelle Escouade avec un jeton Entra
+
+Quand la connexion par Microsoft Entra ID est configurée, une application de l'organisation peut appeler
+l'API d'Escouade au nom d'une personne, avec le jeton Entra de cette personne
+(`Authorization: Bearer <jeton>`). La requête a alors les droits de la personne, comme depuis son
+navigateur. **Fermé par défaut** : sans `MICROSOFT_OAUTH_ALLOWED_CLIENTS`, aucune application n'est admise.
+Avec ProConnect seul, ces variables ne servent pas.
+
+| Variable | Signification |
+|---|---|
+| `MICROSOFT_OAUTH_ALLOWED_CLIENTS` | Applications admises : leurs identifiants d'application (client) Entra, des GUID, séparés par des virgules. Une entrée qui n'est pas un GUID (un nom, une adresse `api://`) empêche le serveur de démarrer. |
+| `MICROSOFT_OAUTH_API_SCOPE` | Périmètre de l'API d'Escouade dans Entra, que l'application demande. `api://<MICROSOFT_OAUTH_CLIENT_ID>/.default` par défaut. |
+
+- `MICROSOFT_OAUTH_TENANT_ID` doit nommer l'annuaire par son GUID : avec `common`, `organizations` ou
+  `consumers`, aucun jeton n'est admis.
+- Dans Entra, l'inscription d'Escouade expose une API, avec un périmètre délégué, et son manifeste porte
+  `requestedAccessTokenVersion` à `2`.
+- N'inscrivez que des applications de confiance. Entra peut délivrer un jeton pour Escouade à toute
+  application à laquelle une personne ou un administrateur consent : cette liste décide lesquelles sont
+  admises.
+- Le jeton d'une application absente de la liste est refusé. Le journal du serveur porte alors une ligne
+  `entra-token-client-not-allowed`, avec l'identifiant de l'application.
+- Pour fermer cet accès, videz la variable et redémarrez le serveur.
+
 ### Provisionnement SCIM
 
 Un annuaire peut créer, modifier et retirer des personnes en SCIM 2.0 à
