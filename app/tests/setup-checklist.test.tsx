@@ -17,6 +17,7 @@ import type {
   SetupRow,
 } from "@/lib/setup/queries";
 import { queryClient } from "@/query-client";
+import { setupRows } from "../../server/src/setup/checklist";
 import { settleReactWork } from "./settle-react-work";
 
 /** Le nom du produit vient du paquet de déploiement (Escouade par défaut). */
@@ -459,3 +460,40 @@ test("a code this version doesn't know shows the server's sentence as it is (#19
     rowOf(view, "model").getByText("A sentence from a newer server."),
   ).not.toBeNull();
 });
+
+/** Les vraies lignes du serveur, pour chaque état de l'ordinateur et les deux lecteurs. */
+for (const audience of ["admin", "member"] as const)
+  for (const computerStatus of ["ready", "needs_setup", "not_checked"] as const)
+    test(`en français, aucune ligne ne reste en anglais : ${audience}, ordinateur ${computerStatus} (#2108)`, async () => {
+      setLocale("fr");
+      try {
+        serving({
+          audience,
+          rows: setupRows(
+            {
+              model: {
+                provider: "openai",
+                source: null,
+                verdict: "not_checked",
+                model: "albert-test",
+              },
+              computer: true,
+              computerStatus,
+              apps: { configured: false, provider: "composio" },
+              chat: false,
+            },
+            { productName: PRODUCT, audience },
+          ),
+        });
+        const view = draw();
+        const liste = await view.findByRole("list", { name: "Configuration" });
+        expect(
+          within(liste).getByText("Ordinateur des collègues IA"),
+        ).toBeTruthy();
+        expect(liste.textContent).not.toMatch(
+          /\b(the|Bots?|Without|Your|computer|Computers|model|Credentials|set up)\b/,
+        );
+      } finally {
+        setLocale("en");
+      }
+    });

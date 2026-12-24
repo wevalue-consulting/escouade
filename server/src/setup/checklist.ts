@@ -110,14 +110,19 @@ export type SetupRow = {
   fix: SetupFix | null;
 };
 
-/** Escouade (#192) : les phrases de la ligne du modèle, par leur code. */
+/** Escouade (#192, #2108) : les phrases d'une ligne, par leur code. */
 export type SetupDetailCode =
   | "setup.model.ready"
   | "setup.model.no_key"
   | "setup.model.refused_key"
   | "setup.model.refused_model"
   | "setup.model.not_checked"
-  | "setup.model.cannot_check";
+  | "setup.model.cannot_check"
+  | "setup.computer.ready"
+  | "setup.computer.missing"
+  | "setup.computer.not_checked"
+  | "setup.member.missing"
+  | "setup.member.not_checked";
 
 export type SetupChecklist = {
   /** `admin` for an admin or a local single-person install; `member` for everybody else. */
@@ -214,7 +219,16 @@ export function setupRows(
     params?: Record<string, string>;
   }): SetupRow => {
     const code =
-      row.status === "ready" ? row.readyCode : admin ? row.gapCode : undefined;
+      row.status === "ready"
+        ? row.readyCode
+        : admin
+          ? row.gapCode
+          : row.status === "not_checked"
+            ? "setup.member.not_checked"
+            : "setup.member.missing";
+    // Un membre ne reçoit jamais les valeurs de la phrase de l'administrateur (hôte, modèle).
+    const params =
+      row.status === "ready" || admin ? (row.params ?? {}) : ({} as const);
     return {
       id: row.id,
       scope: "deployment",
@@ -230,7 +244,7 @@ export function setupRows(
             : row.status === "not_checked"
               ? MEMBER_NOT_CHECKED
               : "Your admin sets this up.",
-      ...(code ? { detailCode: code, detailParams: row.params ?? {} } : {}),
+      ...(code ? { detailCode: code, detailParams: params } : {}),
       fix: row.status === "ready" || !admin ? null : row.fix,
     };
   };
@@ -308,7 +322,9 @@ function computerRow(status: SetupStatus, personal: boolean) {
     return {
       status,
       readyDetail,
+      readyCode: "setup.computer.ready" as const,
       gapDetail: "It's set up. A computer starts when a Bot first needs one.",
+      gapCode: "setup.computer.not_checked" as const,
       fix: personal
         ? {
             kind: "page" as const,
@@ -324,7 +340,9 @@ function computerRow(status: SetupStatus, personal: boolean) {
   return {
     status,
     readyDetail,
+    readyCode: "setup.computer.ready" as const,
     gapDetail: "Without it, Bots can't browse the web or work with files.",
+    gapCode: "setup.computer.missing" as const,
     fix: {
       kind: "env" as const,
       names: ["AGENT_COMPUTER_URL", "COMPUTER_TOKEN"],

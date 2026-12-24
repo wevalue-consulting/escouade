@@ -28,7 +28,7 @@ function MemoryPage() {
     <BotSubpage
       agentId={agentId}
       description={t(
-        "Choisissez les applications dont ce collègue IA apprend et gérez ses points de suivi.",
+        "Choisissez les applications que ce collègue IA relit régulièrement, et gérez ses points de suivi.",
         "Choose which apps this Bot learns from and manage its check-ins.",
       )}
       title={t("Mémoire", "Memory")}

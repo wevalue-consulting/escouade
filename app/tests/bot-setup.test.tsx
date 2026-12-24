@@ -113,6 +113,7 @@ function serve(
     visibility?: AgentProfile["visibility"];
     instructions?: string;
     title?: string;
+    systemOwned?: boolean;
     catalogue?: AgentProfile["catalogue"];
     /** Combien d'écritures le registre d'audit refuse d'abord, comme un registre en panne. */
     refusals?: number;
@@ -127,7 +128,7 @@ function serve(
     ownerUserId,
     visibility:
       options.visibility ?? (ownerUserId === actor.id ? "private" : "public"),
-    systemOwned: false,
+    systemOwned: options.systemOwned ?? false,
     hidden: false,
     pinned: false,
     deletedAt: null,
@@ -559,7 +560,7 @@ const POSITIONS_POUR_L_ADMINISTRATEUR = {
     checked:
       "Le réglage « Isolé » reste coché. Sur cette instance à services, un collègue IA public ou publié travaille sur l'ordinateur de chaque personne. Si vous décochez cette case, les personnes admises à la publication pourront toujours discuter avec ce collègue IA. Seuls son propriétaire et les administrateurs garderont les outils de leur propre ordinateur.",
     unchecked:
-      "S'exécute sur l'ordinateur de la personne qui l'utilise. Les personnes admises à la publication peuvent discuter avec ce collègue IA. Seuls son propriétaire et les administrateurs ont accès aux outils de leur ordinateur. Cochez cette case pour que chaque membre puisse utiliser les outils de son propre ordinateur.",
+      "Ouvre les pages et les fichiers sur l'ordinateur qu'Escouade gère pour la personne qui l'utilise. Les personnes admises à la publication peuvent discuter avec ce collègue IA. Seuls son propriétaire et les administrateurs ont accès aux outils de leur ordinateur. Cochez cette case pour que chaque membre puisse utiliser les outils de son propre ordinateur.",
   },
 };
 
@@ -912,4 +913,26 @@ test("#98 : a Bot that isn't from the catalogue has no instruction layers", asyn
   expect(
     view.queryByRole("button", { name: /^Added instructions/ }),
   ).toBeNull();
+});
+
+test("un collègue IA fourni avec le produit : l'ordinateur est celui du produit, sans réglage « Désactivé » (#2108)", async () => {
+  setLocale("fr");
+  try {
+    serve(MANAGED, "someone-else", { systemOwned: true });
+    const view = draw();
+
+    expect(
+      await view.findByText(
+        "Il ouvre les pages et les fichiers sur un ordinateur géré par Escouade.",
+      ),
+    ).toBeTruthy();
+    expect(view.getByText("Ordinateur utilisé")).toBeTruthy();
+    expect(view.getByText("Fourni avec Escouade")).toBeTruthy();
+    // Rien ne laisse croire à un poste personnel, ni à une protection coupée.
+    expect(view.container.textContent).not.toMatch(
+      /ordinateur de la personne|votre ordinateur|Isolé|Désactivé/,
+    );
+  } finally {
+    setLocale("en");
+  }
 });

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 /**
- * Mutants du chef d'équipe (#81) : l'origine des droits `bot` d'un collègue IA (« Vient du paquet »),
+ * Mutants du chef d'équipe (#81) : l'origine des droits `bot` d'un collègue IA (« Fixé par la configuration »),
  * et l'avertissement de #151. Le banc garde son nom (spec 16, question 15). Escouade (spec 16) : le
  * marqueur a quitté l'écran (#563), puis le serveur et le paquet (#564) ; ses mutants sont partis.
  * Restent ceux de l'origine des droits `bot`, dont la lecture a quitté `team-lead.ts` pour
@@ -120,14 +120,14 @@ const MUTANTS: Mutant[] = [
   },
   /*
    * Ce que la page montre. Escouade (spec 16, #563) : le marqueur n'est plus à l'écran, ses mutants
-   * sont partis ; restent ceux de l'origine des droits `bot` (« Vient du paquet ») et ceux de
+   * sont partis ; restent ceux de l'origine des droits `bot` (« Fixé par la configuration ») et ceux de
    * l'avertissement de #151, qui vaut pour tout collègue qui a une application et un droit `bot`.
    */
   {
-    name: "« Vient du paquet » s'affiche en anglais",
+    name: "« Fixé par la configuration » s'affiche en anglais",
     group: "écran",
     file: PANEL,
-    from: '      {t("Vient du paquet", "From the package")}',
+    from: '      {t("Fixé par la configuration", "From the package")}',
     to: '      {t("From the package", "From the package")}',
     suites: [SCREEN],
   },

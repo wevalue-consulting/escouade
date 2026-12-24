@@ -56,14 +56,19 @@ export type SetupRow = {
   fix: SetupFix | null;
 };
 
-/** Escouade (#192) : les phrases de la ligne du modèle, par leur code (`server/src/setup/checklist.ts`). */
+/** Escouade (#192) : les phrases d'une ligne, par leur code (`server/src/setup/checklist.ts`). */
 export type SetupDetailCode =
   | "setup.model.ready"
   | "setup.model.no_key"
   | "setup.model.refused_key"
   | "setup.model.refused_model"
   | "setup.model.not_checked"
-  | "setup.model.cannot_check";
+  | "setup.model.cannot_check"
+  | "setup.computer.ready"
+  | "setup.computer.missing"
+  | "setup.computer.not_checked"
+  | "setup.member.missing"
+  | "setup.member.not_checked";
 
 export type SetupChecklist = {
   /** Who the server answered as: an admin (or somebody running OpenBot alone) or a member. */

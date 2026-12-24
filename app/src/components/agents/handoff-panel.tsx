@@ -265,7 +265,7 @@ function FromPackage() {
   return (
     <span className="flex items-center gap-1 whitespace-nowrap text-muted-foreground text-xs">
       <IconPackage aria-hidden className="size-3.5" />
-      {t("Vient du paquet", "From the package")}
+      {t("Fixé par la configuration", "From the package")}
     </span>
   );
 }

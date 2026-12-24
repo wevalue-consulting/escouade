@@ -13,7 +13,7 @@ function SetupPage() {
     <BotSubpage
       agentId={agentId}
       description={t(
-        "Modifiez le profil, la visibilité et les paramètres d'exécution de ce collègue IA.",
+        "Le profil de ce collègue IA, qui peut l'utiliser et où il fonctionne.",
         "Edit this Bot’s profile, visibility, and runtime settings.",
       )}
       title={t("Configuration", "Setup")}

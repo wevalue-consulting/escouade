@@ -234,7 +234,9 @@ describe("Paramètres > Configuration, derrière Albert", () => {
       // Ce que lit un membre ne change pas.
       const member = await modelRow("member");
       expect(member.row.detail).toBe("Your admin sets this up.");
-      expect(member.row.detailCode).toBeUndefined();
+      // Sa phrase a un code (#2108), sans l'hôte ni le modèle que lit l'administrateur.
+      expect(member.row.detailCode).toBe("setup.member.missing");
+      expect(member.row.detailParams).toEqual({});
       for (const request of albert.seen)
         expect(new URL(request.url).host).toBe(HOST);
       stop();
