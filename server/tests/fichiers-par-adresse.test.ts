@@ -241,9 +241,9 @@ describe("le deuxième verrou : le téléchargeur des collègues IA intégrés r
       new Set(),
       new Date("2026-12-10T15:44:00Z"),
     );
-    expect(configuration).toMatchObject({
-      urlDownload: aucunTelechargement,
-    });
+    expect((configuration as { urlDownload?: unknown }).urlDownload).toBe(
+      aucunTelechargement,
+    );
   });
 });
 
