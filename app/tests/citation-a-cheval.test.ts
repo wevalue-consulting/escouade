@@ -140,6 +140,86 @@ describe("une citation coupée entre deux passages (#2084)", () => {
     }
   });
 
+  test("plusieurs personnes nommées dans un même passage : la suite part de la dernière qui parle", () => {
+    for (const [type, fichier] of [
+      [VTT_MIME, vtt],
+      [SRT_MIME, srt],
+    ] as const) {
+      const debut = "Zoé: On vote ?\nIdriss: Le budget est";
+      const trouver = (suite: string) =>
+        chercher(fichier([debut, suite]), type, "Le budget est rejeté").trouves;
+      expect(trouver("Zoé: rejeté.")).toEqual([]);
+      expect(trouver("Idriss: rejeté.")).toEqual([[1, 2]]);
+      expect(trouver("rejeté.\nZoé: Bien.")).toEqual([[1, 2]]);
+      // La phrase reprise après une autre personne n'est plus la même phrase.
+      expect(
+        chercher(
+          fichier(["Zoé: Le budget", "est\nIdriss: Non.", "rejeté."]),
+          type,
+          "Le budget est rejeté",
+        ).trouves,
+      ).toEqual([]);
+    }
+  });
+
+  test("quand une balise nomme la voix, deux-points dans la phrase ne sont pas un nom", () => {
+    const texte = vtt([
+      "<v Claire>Nous écartons cette idée.</v>",
+      "<v Claire>On fait simple : deux créneaux.</v>",
+    ]);
+    expect(
+      chercher(texte, VTT_MIME, "cette idée. On fait simple : deux créneaux")
+        .trouves,
+    ).toEqual([[1, 2]]);
+  });
+
+  test("un passage qui contient déjà les mots n'est rendu qu'une fois ; la suite du passage d'avant, elle, se trouve", () => {
+    const texte = srt([
+      "Voici le compte",
+      "rendu final, puis le compte rendu",
+      "d'hier.",
+      "Le compte rendu et le compte",
+      "rendu.",
+    ]);
+    expect(chercher(texte, SRT_MIME, "compte rendu", "", true).trouves).toEqual(
+      [
+        [1, 2],
+        [2, 2],
+        [4, 4],
+      ],
+    );
+  });
+
+  test("le résultat va du premier passage utile au dernier, jamais plus loin", () => {
+    const texte = srt(["Bonjour.", "Le budget", "est rejeté", "ce soir."]);
+    expect(chercher(texte, SRT_MIME, "budget est rejeté").trouves).toEqual([
+      [2, 3],
+    ]);
+  });
+
+  test("un export Markdown garde ses interventions séparées", () => {
+    const { passages } = passagesDuFichier(
+      "# Conseil\n\n**00:05 · Participant 1** Le budget est\n\n**01:27 · Participant 1** rejeté.",
+      "text/markdown",
+    );
+    expect(passages).toHaveLength(2);
+    expect(
+      rechercherPassages(
+        passages,
+        "Le budget est rejeté",
+        "",
+        false,
+        "text/markdown",
+      ).trouves,
+    ).toEqual([]);
+  });
+
+  test("le texte original des passages réunis reste consultable", () => {
+    expect(chercher(teams, VTT_MIME, CITATION).premier?.original).toContain(
+      "<v Claire Vasseur>du samedi est avancée",
+    );
+  });
+
   test("une citation inexacte reste introuvable, et un mot sauté entre deux passages aussi", () => {
     for (const faux of [
       "Seule l'ouverture du dimanche est avancée à huit heures",
@@ -161,7 +241,12 @@ describe("une citation coupée entre deux passages (#2084)", () => {
       fin: "00:00:02.000",
       paroles: [{ voix: "Zoé", texte: `le comité examine la mesure ${i} et` }],
     }));
+    const longue = passages
+      .slice(3000, 3150)
+      .map(({ paroles }) => paroles[0]?.texte)
+      .join(" ");
     const depart = performance.now();
+    expect(rechercherPassages(passages, longue, "").trouves).toHaveLength(1);
     expect(
       rechercherPassages(passages, "mesure 5998 et le comité", "", true)
         .trouves,
