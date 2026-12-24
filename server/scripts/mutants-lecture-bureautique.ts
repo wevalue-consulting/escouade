@@ -93,8 +93,11 @@
  *    corps, les en-têtes d'abord, chaque texte distinct une fois, sans titre pour un en-tête vide ;
  *    un en-tête introuvable signalé ; un en-tête OpenDocument que la page ne montre pas tu ; leurs
  *    modifications suivies dites, la lecture jetable qui reconnaît un doublon ne touchant ni aux
- *    annexes ni aux régions du document ; le texte masqué d'un en-tête tout masqué compté
- *    (mutants 275 à 285).
+ *    annexes ni aux régions du document ; le texte masqué d'un en-tête tout masqué compté ;
+ *  - ce que la lecture ne lit pas (#2086) : une image, un graphique, un schéma ou un objet se dit à sa
+ *    place, sauf masqué, et se compte par feuille dans un classeur ; une image répétée se dit une fois
+ *    au fil du texte, à chaque fois dans une cellule, une modification, une note ou une diapositive ;
+ *    un document qui n'est qu'un scan et un fichier vide sont refusés pour ce qu'ils sont.
  *
  *   cd server && bun scripts/mutants-lecture-bureautique.ts        # tous
  *   cd server && bun scripts/mutants-lecture-bureautique.ts 2 5    # les numéros donnés
@@ -2438,16 +2441,16 @@ const MUTANTS: Mutant[] = [
     name: "Word : une image masquée est dite (#2086)",
     group: "lecture",
     file: OFFICE_MARKDOWN,
-    from: "        if (!drawing?.kind || drawing.hidden) return;\n",
-    to: "        if (!drawing?.kind) return;\n",
+    from: "!drawing?.kind || drawing.hidden || this.unmarkable",
+    to: "!drawing?.kind || this.unmarkable",
     suites: [OFFICE_TEXT_SUITE],
   },
   {
     name: "Word : une image d'un passage masqué est dite (#2086)",
     group: "lecture",
     file: OFFICE_MARKDOWN,
-    from: "    if (!this.inRunText() || this.fields.suppressed) return;\n    this.mark(unreadMark",
-    to: "    this.mark(unreadMark",
+    from: "    return !this.inRunText() || this.fields.suppressed;\n",
+    to: "    return this.fields.suppressed;\n",
     suites: [OFFICE_TEXT_SUITE],
   },
   {
@@ -2465,6 +2468,86 @@ const MUTANTS: Mutant[] = [
     from: "  if (said.has(key)) return true;\n",
     to: "",
     suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "Word : deux images liées passent pour la même (#2086)",
+    group: "lecture",
+    file: OFFICE_MARKDOWN,
+    from: 'attributes["r:embed"] || attributes["r:link"]',
+    to: 'attributes["r:embed"] || "undefined"',
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "Word : une image masquée fait taire la même, visible (#2086)",
+    group: "lecture",
+    file: OFFICE_MARKDOWN,
+    from: "if (!drawing?.kind || drawing.hidden || this.unmarkable) return;",
+    to: "if (!drawing?.kind || drawing.hidden) return;\n        if (this.unmarkable && this.repeats(drawing)) return;\n        if (this.unmarkable) return;",
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "Word : une image répétée se tait dans une cellule (#2086)",
+    group: "lecture",
+    file: OFFICE_MARKDOWN,
+    from: "this.cells.length + this.changes.length > 0",
+    to: "this.changes.length > 0",
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "Word : une image supprimée ou déplacée fait taire la même (#2086)",
+    group: "lecture",
+    file: OFFICE_MARKDOWN,
+    from: "this.cells.length + this.changes.length > 0",
+    to: "this.cells.length > 0",
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "Word : une image répétée se tait d'un commentaire à l'autre (#2086)",
+    group: "lecture",
+    file: OFFICE_MARKDOWN,
+    from: "!apart && !this.container && ",
+    to: "!apart && ",
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "OpenDocument : une image répétée se tait dans une cellule (#2086)",
+    group: "lecture",
+    file: OFFICE_MARKDOWN,
+    from: "this.cells.length + this.inserting.length + this.notes.length > 0",
+    to: "this.inserting.length + this.notes.length > 0",
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "OpenDocument : une image répétée se tait dans un ajout suivi (#2086)",
+    group: "lecture",
+    file: OFFICE_MARKDOWN,
+    from: "this.cells.length + this.inserting.length + this.notes.length > 0",
+    to: "this.cells.length + this.notes.length > 0",
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "OpenDocument : une image répétée se tait dans une note (#2086)",
+    group: "lecture",
+    file: OFFICE_MARKDOWN,
+    from: "this.cells.length + this.inserting.length + this.notes.length > 0",
+    to: "this.cells.length + this.inserting.length > 0",
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "OpenDocument : une description vide laisse « Plan : » (#2086)",
+    group: "lecture",
+    file: OFFICE_MARKDOWN,
+    from: '        if (frame) frame.alt = frame.alt.replace(/ : \\s*$/, "");\n',
+    to: "",
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "Impress : une image dite sur une diapositive se tait sur les suivantes (#2086)",
+    group: "lecture",
+    file: OFFICE_MARKDOWN,
+    from: "        this.said.clear();\n",
+    to: "",
+    suites: [PRESENTATIONS_SUITE],
   },
   {
     name: "une image déjà dite se tait avec un autre texte de remplacement (#2086)",

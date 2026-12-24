@@ -285,6 +285,18 @@ describe("une présentation PowerPoint", () => {
     );
   });
 
+  test("OpenDocument : une image répétée se dit sur chaque diapositive, une fois (#2086)", async () => {
+    const cadre = '<draw:frame><draw:image xlink:href="a.png"/></draw:frame>';
+    const text = await textOf(
+      odp(
+        `<draw:page draw:name="p1">${cadre}${cadre}</draw:page><draw:page draw:name="p2">${cadre}</draw:page>`,
+      ),
+    );
+    expect(text).toBe(
+      "## Diapositive 1 sur 2\n\n[image non lue]\n\n## Diapositive 2 sur 2\n\n[image non lue]",
+    );
+  });
+
   test("image, média, objet incorporé, graphique, SmartArt, masque, disposition et macro ne sont jamais ouverts, et aucune relation externe n'est suivie", async () => {
     const requests: string[] = [];
     const server = Bun.serve({

@@ -1211,8 +1211,15 @@ class WordReader implements XmlHandler {
 
   /** Escouade (#2086) : un objet non lu se dit à sa place, sauf dans un passage masqué. */
   private markUnread(kind: UnreadKind, alt: string): void {
-    if (!this.inRunText() || this.fields.suppressed) return;
-    this.mark(unreadMark(kind, alt));
+    if (!this.unmarkable) this.mark(unreadMark(kind, alt));
+  }
+
+  private get unmarkable(): boolean {
+    return !this.inRunText() || this.fields.suppressed;
+  }
+
+  private repeats(drawing: { image: string; alt: string }): boolean {
+    return alreadySaid(this.said, drawing.image, drawing.alt);
   }
 
   private inRunText(): boolean {
@@ -1394,7 +1401,11 @@ class WordReader implements XmlHandler {
         return;
       case "a:blip":
         // Toutes les images d'un groupe : deux groupes différents se disent chacun.
-        if (this.drawing) this.drawing.image += ` ${attributes["r:embed"]}`;
+        // Une image liée n'a pas de `r:embed` : son adresse est une relation, `r:link`.
+        if (this.drawing) {
+          const image = attributes["r:embed"] || attributes["r:link"];
+          if (image) this.drawing.image += ` ${image}`;
+        }
         return;
       case "?:imagedata":
         this.markUnread("image", "");
@@ -1559,9 +1570,11 @@ class WordReader implements XmlHandler {
       case "w:drawing": {
         const drawing = this.drawing;
         this.drawing = null;
-        if (!drawing?.kind || drawing.hidden) return;
-        if (alreadySaid(this.said, drawing.image, drawing.alt)) return;
-        this.markUnread(drawing.kind, drawing.alt);
+        if (!drawing?.kind || drawing.hidden || this.unmarkable) return;
+        // Une cellule, une modification ou une note se lit seule : l'image s'y dit toujours.
+        const apart = this.cells.length + this.changes.length > 0;
+        if (!apart && !this.container && this.repeats(drawing)) return;
+        this.mark(unreadMark(drawing.kind, drawing.alt));
         return;
       }
       case "w:t":
@@ -2807,6 +2820,10 @@ class OdtReader implements XmlHandler {
       return;
     }
     switch (name) {
+      case "draw:page":
+        // Une diapositive se lit seule : une image s'y dit, même déjà dite sur une autre.
+        this.said.clear();
+        return;
       case "draw:frame":
         this.frames.push({ kind: null, read: false, alt: "", image: "" });
         return;
@@ -3094,13 +3111,20 @@ class OdtReader implements XmlHandler {
     }
     switch (name) {
       case "?:title":
-      case "?:desc":
+      case "?:desc": {
         this.inAlt = false;
+        const frame = this.frames.at(-1);
+        // Une description vide ne laisse pas « Plan : ».
+        if (frame) frame.alt = frame.alt.replace(/ : \s*$/, "");
         return;
+      }
       case "draw:frame": {
         const frame = this.frames.pop();
         if (!frame?.kind || frame.read) return;
-        if (alreadySaid(this.said, frame.image, frame.alt)) return;
+        // Comme dans Word : une cellule, une modification ou une note se lit seule.
+        const apart =
+          this.cells.length + this.inserting.length + this.notes.length > 0;
+        if (!apart && alreadySaid(this.said, frame.image, frame.alt)) return;
         const marker = unreadMark(frame.kind, frame.alt);
         // `append`, pas `mark` : dans un ajout suivi, la marque va à l'ajout, comme dans Word.
         if (this.paragraphs.length > 0) this.append(marker);

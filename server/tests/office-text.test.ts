@@ -1287,6 +1287,88 @@ describe("une image ou un objet non lu se dit à sa place (#2086)", () => {
     ).toBe(`un${mark}\n\ndeux\n\ntrois${mark}`);
   });
 
+  test("Word : une image répétée se dit encore quand la première ne se lit pas, est liée, ou se lit seule", async () => {
+    const mark = "[image non lue]";
+    const image = (blip: string) =>
+      dessin(`${A}/picture`, "", `<a:blip ${blip}/>`);
+    const embed = image('r:embed="rId1"');
+    // Deux images liées différentes ; la même, liée deux fois ; deux images sans adresse.
+    expect(
+      await textOf(
+        docx(
+          `<w:p>${image('r:link="rId1"')}</w:p><w:p>${image('r:link="rId2"')}</w:p>${wp("a")}<w:p>${image('r:link="rId1"')}</w:p>${wp("b")}<w:p>${image("")}${image("")}</w:p>`,
+        ),
+      ),
+    ).toBe([mark, mark, "a", "b", mark + mark].join("\n\n"));
+    // Masquée d'abord, visible ensuite.
+    expect(
+      await textOf(
+        docx(
+          `<w:p><w:r><w:t>a</w:t></w:r>${embed.replace("<w:r>", "<w:r><w:rPr><w:vanish/></w:rPr>")}</w:p><w:p>${embed}</w:p>`,
+        ),
+      ),
+    ).toBe(`a\n\n${mark}`);
+    // Supprimée, puis restée dans le corps ; déplacée : chaque place le dit.
+    const suivi = (balise: string) =>
+      `<w:p><w:${balise} w:id="1" w:author="A">${embed}</w:${balise}></w:p>`;
+    const text = await textOf(
+      docx(`${suivi("del")}${suivi("moveTo")}<w:p>${embed}</w:p>`),
+    );
+    expect(text.split(mark)).toHaveLength(4);
+    expect(text).not.toContain("« »");
+    // Deux commentaires qui portent la même image : chacun la dit.
+    const commentaire = (id: number) =>
+      `<w:comment w:id="${id}" w:author="A"><w:p>${embed}</w:p></w:comment>`;
+    const REL =
+      "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    const commente = await textOf(
+      docx(
+        '<w:p><w:r><w:t>a</w:t></w:r><w:r><w:commentReference w:id="0"/></w:r><w:r><w:commentReference w:id="1"/></w:r></w:p>',
+        {
+          relationships: `<Relationship Id="rIdC" Type="${REL}/comments" Target="comments.xml"/>`,
+          files: [
+            {
+              name: "word/comments.xml",
+              data: `<?xml version="1.0"?><w:comments xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">${commentaire(0)}${commentaire(1)}</w:comments>`,
+            },
+          ],
+        },
+      ),
+    );
+    expect(commente.split(mark)).toHaveLength(3);
+    // Une coche en image dans un tableau : aucune cellule ne se lit vide.
+    const ligne = `<w:tr><w:tc>${wp("lot")}</w:tc><w:tc><w:p>${embed}</w:p></w:tc></w:tr>`;
+    expect(await textOf(docx(`<w:tbl>${ligne}${ligne}</w:tbl>`))).toBe(
+      `| lot | ${mark} |\n| --- | --- |\n| lot | ${mark} |`,
+    );
+  });
+
+  test("OpenDocument : une image répétée se dit dans chaque cellule, chaque ajout et chaque note ; une description vide ne laisse rien", async () => {
+    const mark = "[image non lue]";
+    const cadre = '<draw:frame><draw:image xlink:href="a.png"/></draw:frame>';
+    const ligne = `<table:table-row><table:table-cell><text:p>lot</text:p></table:table-cell><table:table-cell><text:p>${cadre}</text:p></table:table-cell></table:table-row>`;
+    expect(
+      await textOf(
+        odt(
+          `<text:p>${cadre}</text:p><table:table>${ligne}${ligne}</table:table>`,
+        ),
+      ),
+    ).toBe(`${mark}\n\n| lot | ${mark} |\n| --- | --- |\n| lot | ${mark} |`);
+    const text = await textOf(
+      odt(
+        `<text:tracked-changes><text:changed-region text:id="i1"><text:insertion><office:change-info><dc:creator>A</dc:creator></office:change-info></text:insertion></text:changed-region></text:tracked-changes><text:p>${cadre}</text:p><text:p>e<text:change-start text:change-id="i1"/>${cadre}<text:change-end text:change-id="i1"/></text:p><text:p>f<text:note text:note-class="footnote"><text:note-citation>1</text:note-citation><text:note-body><text:p>${cadre}</text:p></text:note-body></text:note></text:p>`,
+      ),
+    );
+    expect(text.split(mark)).toHaveLength(4);
+    expect(
+      await textOf(
+        odt(
+          "<text:p><draw:frame><draw:image/><svg:title>Plan</svg:title><svg:desc/></draw:frame></text:p>",
+        ),
+      ),
+    ).toBe("[image non lue : « Plan »]");
+  });
+
   test("OpenDocument : image et objet, une fois par cadre ; le texte de remplacement n'est pas du texte du document, une zone de texte se lit", async () => {
     expect(
       await textOf(
