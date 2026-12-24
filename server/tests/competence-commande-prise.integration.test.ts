@@ -138,18 +138,30 @@ test("un administrateur, la même personne ou une autre : la création est refus
   expect(await enregistrees()).toBe(avant);
 });
 
-test("deux créations de la même commande au même instant : une seule passe, entière", async () => {
-  await database.delete(skills).where(eq(skills.slug, commande));
-  const reponses = await Promise.all(
-    [personne, autre].map((id) =>
-      envoyer(id, "user", { instructions: `Le texte de ${id}.`, create: true }),
-    ),
-  );
-  expect(reponses.map(({ status }) => status).sort()).toEqual([200, 409]);
-  const gagnante = reponses[0]?.status === 200 ? personne : autre;
-  expect(await gardee()).toEqual([
-    { instructions: `Le texte de ${gagnante}.`, ownerUserId: gagnante },
-  ]);
+// La course est rare : plusieurs manches, et plus de deux créations à la fois. Sans la bonne requête, une
+// sur quinze environ lève l'erreur de la base au lieu du refus.
+test("des créations de la même commande au même instant : une seule passe, entière, les autres sont refusées", async () => {
+  for (let manche = 0; manche < 30; manche += 1) {
+    await database.delete(skills).where(eq(skills.slug, commande));
+    const reponses = await Promise.all(
+      Array.from({ length: 6 }, (_, rang) =>
+        envoyer(rang % 2 === 0 ? personne : autre, "user", {
+          instructions: `Le texte ${rang}.`,
+          create: true,
+        }),
+      ),
+    );
+    expect(reponses.map(({ status }) => status).sort()).toEqual([
+      200, 409, 409, 409, 409, 409,
+    ]);
+    const rang = reponses.findIndex(({ status }) => status === 200);
+    expect(await gardee()).toEqual([
+      {
+        instructions: `Le texte ${rang}.`,
+        ownerUserId: rang % 2 === 0 ? personne : autre,
+      },
+    ]);
+  }
 });
 
 test("sans `create`, enregistrer modifie toujours la compétence, et garde sa propriétaire", async () => {

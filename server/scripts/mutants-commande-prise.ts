@@ -24,8 +24,8 @@ const MUTANTS: Mutant[] = [
     name: "une création réécrit la compétence qui porte déjà la commande",
     group: "serveur",
     file: MAGASIN,
-    from: "            ? { setWhere: sql`false` }\n",
-    to: "            ? {}\n",
+    from: "        ? inserting.onConflictDoNothing()\n",
+    to: "        ? upserting()\n",
     suites: [ESSAI],
   },
   {
