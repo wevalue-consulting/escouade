@@ -216,7 +216,7 @@ describe("les cases d'un tableau et les colonnes (#1592)", () => {
     );
   });
 
-  test("un paragraphe justifié reste du texte courant : ses mots, même écartés de 0,9 fois la taille de la police, sont séparés d'une espace, quelle que soit l'échelle", async () => {
+  describe("un paragraphe justifié reste du texte courant : ses mots, même écartés de 0,9 fois la taille de la police, sont séparés d'une espace, quelle que soit l'échelle", () => {
     const paragraphe = [
       "Le prestataire livre un rapport",
       "d'étape chaque trimestre.",
@@ -226,20 +226,18 @@ describe("les cases d'un tableau et les colonnes (#1592)", () => {
       "Le\tprestataire\tlivre\tun\trapport",
       "d'étape\tchaque\ttrimestre.",
     ].join("\n");
-    for (const scale of ECHELLES) {
+    // Un test par lecture : chacune lance un processus, et les seize à la suite passaient les 5 s d'un
+    // test sur une machine occupée.
+    for (const scale of ECHELLES)
       for (const [gap, attendu] of [
         [300, paragraphe],
         [700, paragraphe],
         [900, paragraphe],
         [1100, enCases],
-      ] as const) {
-        expect({
-          scale,
-          gap,
-          lu: await lu(pdfFixtures.justified(gap, scale)),
-        }).toEqual({ scale, gap, lu: attendu });
-      }
-    }
+      ] as const)
+        test(`échelle ${JSON.stringify(scale) ?? "aucune"}, écart ${gap}`, async () => {
+          expect(await lu(pdfFixtures.justified(gap, scale))).toBe(attendu);
+        });
   });
 });
 
