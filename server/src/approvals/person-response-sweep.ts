@@ -114,7 +114,7 @@ export function lanceurDesReprises(
  * Ou un avis de délai à remettre (#656), pendant {@link PERSON_QUESTION_RETENTION_MS} à partir du
  * délai (`deadlineAt`, #683) : comptés depuis la réponse, les sept jours pouvaient être passés quand
  * le délai tombait, et une première remise en échec perdait l'avis. Un avis mis en file avant #683
- * n'a pas cette heure : il garde le compte d'avant.
+ * n'a pas cette heure : il garde la règle d'avant, une première remise quel que soit son âge.
  */
 const TO_CARRY_ON = sql`(
   "work_items"."attempts" < ${PERSON_RESPONSE_ATTEMPTS}
@@ -125,10 +125,12 @@ const TO_CARRY_ON = sql`(
   )
   or (
     "work_items"."payload"->>'deadlineNotice' = 'true'
-    and coalesce(
-      ("work_items"."payload"->>'deadlineAt')::timestamptz,
-      "work_items"."created_at"
-    ) > now() - make_interval(secs => ${PERSON_QUESTION_RETENTION_MS / 1000})
+    and case when "work_items"."payload" ? 'deadlineAt'
+      then ("work_items"."payload"->>'deadlineAt')::timestamptz
+        > now() - make_interval(secs => ${PERSON_QUESTION_RETENTION_MS / 1000})
+      else "work_items"."attempts" = ${PERSON_RESPONSE_ATTEMPTS}
+        or "work_items"."created_at" > now() - make_interval(secs => ${PERSON_QUESTION_RETENTION_MS / 1000})
+    end
   )
 )`;
 
@@ -297,7 +299,7 @@ export function createPersonResponseTick(deps: {
           JSON.stringify({
             type: "person-response-deadline-retry",
             message:
-              "L'avis de délai n'a pas pu être écrit dans la conversation. Sa remise sera retentée.",
+              "L'avis de délai n'a pas pu être remis. Sa remise sera retentée.",
             error: reasonWithoutStatement(error),
             timestamp: new Date().toISOString(),
           }),

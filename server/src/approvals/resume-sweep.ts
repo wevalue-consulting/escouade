@@ -985,16 +985,19 @@ export function createApprovalResumeTick(deps: {
           "La conversation est introuvable. L'avis de délai est abandonné.";
       } else {
         // La demande est close. La file peut réessayer l'avis avec le même identifiant.
-        await approvalQueue.release({
+        const rendue = await approvalQueue.release({
           kind: item.kind,
           key: item.key,
           owner: approvalOwner,
           delayMs: 10_000,
           reason: "The deadline notice could not be recorded.",
         });
-        // Escouade (#684) : le seul diagnostic de cette panne, `approval-resume-error`.
+        // Bail perdu : un autre réplica tient l'avis, rien n'est promis ici.
+        if (!rendue) throw error;
+        // Escouade (#684) : le seul diagnostic de cette panne, `approval-resume-error`. L'avis a pu
+        // entrer dans le fil avant que l'aperçu échoue : la phrase ne dit donc pas où il manque.
         throw new Error(
-          `L'avis de délai n'a pas pu être écrit dans la conversation. Sa remise sera retentée. Raison : ${reasonWithoutStatement(error)}`,
+          `L'avis de délai n'a pas pu être remis. Sa remise sera retentée. Raison : ${reasonWithoutStatement(error)}`,
           { cause: error },
         );
       }

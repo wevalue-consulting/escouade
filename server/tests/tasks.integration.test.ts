@@ -2262,6 +2262,24 @@ describe("#410 : la réponse à une question du collègue IA", () => {
     expect((await answerRow(key)).finishedAt).toBeNull();
   }, 30_000);
 
+  test("#683 : un avis mis en file avant l'heure du délai garde sa première remise, quel que soit son âge", async () => {
+    const { key, laReponse, etat, tick, rendreDu } =
+      await avisEnPanne("8 days");
+    await tick();
+    await database
+      .update(workItems)
+      .set({ payload: sql`${workItems.payload} - 'deadlineAt'` })
+      .where(laReponse);
+    await tick();
+    expect(etat).toMatchObject({ tours: 1, essais: 1 });
+    // Comme avant : après cette remise en échec, l'âge de la réponse compte.
+    etat.panne = false;
+    await rendreDu();
+    await tick();
+    expect(etat).toMatchObject({ tours: 1, essais: 1, ecrites: [] });
+    expect((await answerRow(key)).finishedAt).toBeNull();
+  }, 30_000);
+
   test("#684 : une panne à la remise de l'avis donne un seul diagnostic, qui dit qu'elle sera retentée", async () => {
     const { key, etat, tick, rendreDu } = await avisEnPanne("1 minute");
     await tick();
@@ -2272,7 +2290,7 @@ describe("#410 : la réponse à une question du collègue IA", () => {
       expect(JSON.parse(journal.mock.calls[0]![0])).toMatchObject({
         type: "person-response-deadline-retry",
         message:
-          "L'avis de délai n'a pas pu être écrit dans la conversation. Sa remise sera retentée.",
+          "L'avis de délai n'a pas pu être remis. Sa remise sera retentée.",
         error: "Écriture indisponible.",
       });
       etat.panne = false;
