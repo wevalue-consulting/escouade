@@ -9,6 +9,7 @@
  */
 
 import type { TokenUsage } from "@ag-ui/client";
+import { isMinutesMessage } from "@openbot/shared/meeting-minutes";
 import { readFiring } from "@openbot/shared/routine-firing";
 import { and, asc, eq, isNotNull, isNull, notExists, sql } from "drizzle-orm";
 import { refusDeTitrage } from "../consommation/budget";
@@ -289,8 +290,11 @@ async function summariseOne(
   // #1269. La lecture puis le départ du modèle peuvent être séparés par
   // une attente. Un refus clôt cette tâche. Une panne remonte à la file.
   if (await options.ecart(owner.userId)) return "title access refused";
-  const excerpt = await openingOf(options.transcript, owner);
-  if (!excerpt) return { readAt: existing.readAt };
+  const opening = await openingOf(options.transcript, owner);
+  if (!opening) return { readAt: existing.readAt };
+  if ("title" in opening)
+    return await ecrireLeTitre(options.database, channelId, opening.title);
+  const { excerpt } = opening;
 
   // Le titre est un nouvel appel, même après une réponse admise. Un refus garde le
   // libellé provisoire et clôt cette tâche sans relance ni relevé de jetons fictif.
@@ -327,8 +331,15 @@ async function summariseOne(
 
   const title = titleFrom(answer);
   if (!title) return "nothing to name it with";
+  return await ecrireLeTitre(options.database, channelId, title);
+}
 
-  return await options.database.transaction<Attempt>(
+async function ecrireLeTitre(
+  database: Database,
+  channelId: string,
+  title: string,
+): Promise<Attempt> {
+  return await database.transaction<Attempt>(
     async (transaction) => {
       // Conditional, not check-then-write: a second replica changes no rows and announces nothing.
       const applied = await transaction
@@ -390,7 +401,7 @@ async function summariseOne(
 async function openingOf(
   transcript: ThreadTranscript,
   owner: { threadId: string; userId: string },
-): Promise<string | null> {
+): Promise<{ excerpt: string } | { title: string } | null> {
   let history: Awaited<ReturnType<ThreadTranscript["getThreadMessages"]>>;
   try {
     history = await transcript.getThreadMessages({
@@ -408,9 +419,11 @@ async function openingOf(
   // Deux demandes de suite après un arrêt : seule la seconde a reçu une réponse.
   // La réponse sert de témoin, son contenu et les résultats d'outils restent ici.
   let question = "";
+  let demande: unknown;
   for (const message of history.messages) {
     if (message.role === "user") {
       question = textOf(message.content);
+      demande = message.content;
     } else if (
       question &&
       message.role === "assistant" &&
@@ -419,11 +432,63 @@ async function openingOf(
       !/^(?:approval|person-response):.+:deadline$/.test(message.id ?? "") &&
       textOf(message.content)
     ) {
+      const title = titreDuCompteRendu(demande, textOf(message.content));
+      if (title) return { title };
       const asked = readFiring(question) ?? question;
-      return oneLine(`Asked: ${asked}`, MAX_EXCERPT_GRAPHEMES);
+      return { excerpt: oneLine(`Asked: ${asked}`, MAX_EXCERPT_GRAPHEMES) };
     }
   }
   return null;
+}
+
+/** Un nom de fichier qui ne dit pas de quelle réunion il vient. */
+const NOM_SANS_REUNION =
+  /^(?:(?:audio|captions?|enregistrement|export|gmt|meeting|recording|reunion|sous titres|subtitles?|teams|transcript|transcription|transcripts|video|visio|webex|zoom)|[\d\s().:-]|t\d|copie)+$/u;
+/** Un titre de compte rendu qui ne nomme pas la réunion. */
+const TITRE_SANS_REUNION =
+  /^(?:brouillon(?: de| du)? )?(?:compte rendu|cr|minutes)(?: de| de la| d une)?(?: reunion| seance)?$/u;
+
+/** Sans accent, casse ni ponctuation, pour comparer aux deux règles ci-dessus. */
+const motsNus = (texte: string) =>
+  texte
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}().:-]+/gu, " ")
+    .trim();
+
+/**
+ * Escouade (#2215) : le titre d'un sujet ouvert par « Préparer le compte rendu ». La demande de ce
+ * bouton est toujours la même : le modèle, qui ne lit qu'elle, nommait toutes les réunions pareil. Le
+ * nom du fichier joint les distingue, et la personne le cherche. S'il ne dit rien, le premier titre du
+ * compte rendu. Lus ici seulement : rien de plus ne part chez le fournisseur, et aucun appel n'est fait.
+ */
+function titreDuCompteRendu(demande: unknown, reponse: string): string | null {
+  if (!isMinutesMessage(demande)) return null;
+  const nom = nomDuFichier((demande as unknown[])[1])
+    .replace(/\.[a-z0-9]{1,5}$/i, "")
+    .replace(/[_\s]+/g, " ")
+    .trim();
+  if (nom && !NOM_SANS_REUNION.test(motsNus(nom)))
+    return oneLine(`Compte rendu : ${nom}`, MAX_TITLE_GRAPHEMES);
+  const titre = plainLine(
+    /^#{1,3}[ \t]+(.+)$/m.exec(reponse)?.[1] ?? "",
+    MAX_TITLE_GRAPHEMES,
+  );
+  // Une rubrique (« Décisions ») n'est pas un titre : il doit dire « compte rendu », et de quoi.
+  const nu = motsNus(titre)
+    .replace(/[().:-]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return /\b(?:compte rendu|minutes)\b/.test(nu) && !TITRE_SANS_REUNION.test(nu)
+    ? titre
+    : null;
+}
+
+function nomDuFichier(piece: unknown): string {
+  const metadata = (piece as { metadata?: { filename?: unknown } } | null)
+    ?.metadata;
+  return typeof metadata?.filename === "string" ? metadata.filename : "";
 }
 
 /* `content` is a string or an array of parts; anything else is no text, not `[object Object]`. */

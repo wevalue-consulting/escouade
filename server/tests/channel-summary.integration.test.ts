@@ -1,4 +1,5 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { MINUTES_REQUEST_FR } from "@openbot/shared/meeting-minutes";
 import { randomUUID } from "node:crypto";
 import { FIRING_FRAME, frameFiring } from "@openbot/shared/routine-firing";
 import { eq, sql } from "drizzle-orm";
@@ -352,6 +353,100 @@ describe("#1269, titres et droits du propriétaire du fil", () => {
     expect(report.written).toEqual([second.id]);
     expect((await summaryOf(first.id))?.summary).toBeNull();
     expect((await summariseClaimedChannels(run)).considered).toBe(0);
+  });
+
+  /** #2215 : la demande du bouton est toujours la même ; le fichier joint nomme la réunion. */
+  for (const [filename, reponse, attendu, appels] of [
+    [
+      "2026-12-10_comite-littoral.vtt",
+      "## Décisions",
+      "Compte rendu : 2026-12-10 comite-littoral",
+      0,
+    ],
+    [
+      "Réunion budget.docx.srt",
+      "Rien.",
+      "Compte rendu : Réunion budget.docx",
+      0,
+    ],
+    [
+      "transcript (2).srt",
+      "# Brouillon de compte rendu : comité Littoral\n\n## Décisions",
+      "Brouillon de compte rendu : comité Littoral",
+      0,
+    ],
+    [
+      "GMT20261210-090000_Recording.vtt",
+      "Voici.\n\n# **Compte rendu** du comité Rivage",
+      "Compte rendu du comité Rivage",
+      0,
+    ],
+    [
+      "transcription.srt",
+      "# Compte rendu de la réunion\n\n## Décisions",
+      "Titre du modèle",
+      1,
+    ],
+    ["export.vtt", "## Décisions\n- Une.", "Titre du modèle", 1],
+  ] as const)
+    test(`le sujet d'un compte rendu, ${filename} : ${attendu}`, async () => {
+      const channel = await createUsedChannel(await createUser());
+      await offer(channel.id);
+      let calls = 0;
+      await summariseClaimedChannels(
+        options({
+          transcript: {
+            getThreadMessages: async () => ({
+              messages: [
+                {
+                  role: "user",
+                  content: [
+                    { type: "text", text: MINUTES_REQUEST_FR },
+                    { type: "document", metadata: { filename } },
+                  ],
+                },
+                { role: "assistant", content: reponse },
+              ],
+            }),
+          },
+          title: async () => {
+            calls++;
+            return "Titre du modèle";
+          },
+        }),
+      );
+      expect((await summaryOf(channel.id))?.summary).toBe(attendu);
+      expect(calls).toBe(appels);
+    });
+
+  test("un fichier joint à une autre demande ne nomme pas le sujet", async () => {
+    const channel = await createUsedChannel(await createUser());
+    await offer(channel.id);
+    const recus: string[] = [];
+    await summariseClaimedChannels(
+      options({
+        transcript: {
+          getThreadMessages: async () => ({
+            messages: [
+              {
+                role: "user",
+                content: [
+                  { type: "text", text: "Résume cette note." },
+                  { type: "document", metadata: { filename: "secret.docx" } },
+                ],
+              },
+              { role: "assistant", content: "C'est fait." },
+            ],
+          }),
+        },
+        title: async (excerpt) => {
+          recus.push(excerpt);
+          return "Résumé de note";
+        },
+      }),
+    );
+    expect((await summaryOf(channel.id))?.summary).toBe("Résumé de note");
+    expect(recus).toEqual(["Asked: Résume cette note."]);
   });
 
   test("un rôle perdu pendant la lecture empêche l’appel au modèle", async () => {
