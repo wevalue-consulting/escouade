@@ -37,8 +37,9 @@ if (root)
             ),
           )}
         </SidebarContent>
-        <SidebarFooter>
-          <div style={{ height: 196 }}>Menu</div>
+        {/* Comme le pied des Paramètres (`SidebarPerson`), qui coupe ce qui dépasse. */}
+        <SidebarFooter className="truncate">
+          <div style={{ height: 163 }}>Menu</div>
         </SidebarFooter>
       </Sidebar>
       <SidebarToggle />

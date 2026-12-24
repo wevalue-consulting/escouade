@@ -594,8 +594,8 @@
  * Escouade (#2054) : la barre de gauche dans un écran bas, un téléphone couché par exemple. Son haut et
  * son menu du bas gardent leur hauteur, et la liste des conversations prenait le reste : 20 px. Ici, la
  * liste garde la place de trois conversations, sous sa recherche et son titre, et c'est la barre entière
- * qui défile. La même
- * règle vaut pour la barre affichée et pour le volet du téléphone.
+ * qui défile. La même règle vaut pour la barre affichée et pour le volet du téléphone. Le pied ne rétrécit
+ * pas : celui des Paramètres (`truncate`) coupait sinon le nom de la personne.
  */
 @media (max-height: 500px) {
   :has(> [data-sidebar="content"]) {
@@ -603,5 +603,8 @@
   }
   [data-sidebar="content"] {
     min-height: 15.5rem;
+  }
+  [data-sidebar="footer"] {
+    flex-shrink: 0;
   }
 }

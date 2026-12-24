@@ -367,6 +367,8 @@ describe.skipIf(!asked)("la barre de gauche dans un écran bas (#2054)", () => {
         const defile = cadre.scrollHeight > cadre.clientHeight;
         cadre.scrollTop = cadre.scrollHeight;
         return {
+          listeDefile: liste.scrollHeight > liste.clientHeight,
+          menuEntier: menu.scrollHeight <= menu.clientHeight,
           entieres,
           defile,
           menuAtteint:
@@ -381,14 +383,26 @@ describe.skipIf(!asked)("la barre de gauche dans un écran bas (#2054)", () => {
   for (const [largeur, hauteur] of [
     [844, 390],
     [740, 360],
+    [844, 320],
   ] as const)
     test(`${largeur} × ${hauteur} : la liste garde trois lignes, le menu s'atteint en défilant`, async () => {
       const vue = await barre(largeur, hauteur);
-      expect(vue).toEqual({ entieres: 3, defile: true, menuAtteint: true });
+      expect(vue).toEqual({
+        entieres: 3,
+        defile: true,
+        listeDefile: true,
+        menuAtteint: true,
+        menuEntier: true,
+      });
     }, 60_000);
 
-  test("1280 × 800 : seule la liste défile, comme avant", async () => {
-    const vue = await barre(1280, 800);
-    expect(vue).toMatchObject({ defile: false, menuAtteint: true });
-  }, 60_000);
+  for (const hauteur of [800, 520])
+    test(`1280 × ${hauteur} : seule la liste défile, comme avant`, async () => {
+      const vue = await barre(1280, hauteur);
+      expect(vue).toMatchObject({
+        defile: false,
+        listeDefile: true,
+        menuAtteint: true,
+      });
+    }, 60_000);
 });
