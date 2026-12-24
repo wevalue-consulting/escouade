@@ -383,7 +383,7 @@ export function createWorkspace(
           `That is ${info.size} bytes and the limit is ${limits.writeBytes}.`,
         );
       const full = await resolvePath(requested, true);
-      await mkdir(dirname(full), { recursive: true });
+      await makeFolder(dirname(full), requested);
       const temp = join(dirname(full), `.import-${randomUUID()}`);
       try {
         // Lu puis réécrit, plutôt que lié : le navigateur peut ranger ses fichiers sur un autre volume.
@@ -420,7 +420,7 @@ export function createWorkspace(
       }
 
       const full = await resolvePath(requested, true);
-      await mkdir(dirname(full), { recursive: true });
+      await makeFolder(dirname(full), requested);
       await writeFile(full, contents, {
         encoding: "utf8",
         flag: options.append ? "a" : "w",
@@ -484,6 +484,18 @@ async function writeDestination(
   }
   throw new WorkspacePathError(
     `${shown} is a chain of links that does not settle, so where a write would land cannot be established.`,
+  );
+}
+
+/** Escouade (#1969) : le dossier d'un fichier à écrire. `a/x` ne va nulle part quand `a` est un fichier. */
+async function makeFolder(folder: string, shown: string): Promise<void> {
+  await mkdir(folder, { recursive: true }).catch(
+    (error: NodeJS.ErrnoException) => {
+      if (error.code !== "EEXIST" && error.code !== "ENOTDIR") throw error;
+      throw new WorkspaceFileError(
+        `${shown} cannot be written: a folder in that path is already a file. Choose another path.`,
+      );
+    },
   );
 }
 

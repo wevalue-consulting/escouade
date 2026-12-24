@@ -8,7 +8,7 @@
  *   OPENBOT_COMPUTER_BROWSER=1 bun test tests/telechargement-computer.test.ts
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createComputerGateway } from "../../server/src/computer/gateway";
@@ -22,6 +22,7 @@ const ACTOR = { id: "alice" };
 const TRANSCRIPTION = "WEBVTT\n\n00:01.000 --> 00:02.000\nBonjour à tous.\n";
 
 let root = "";
+let temporaire = "";
 let base = "";
 let origin = "";
 let child: ReturnType<typeof Bun.spawn> | undefined;
@@ -34,10 +35,42 @@ const rows: { eventType: string; payload?: Record<string, unknown> }[] = [];
 const bouton = (nom: string, octets: string) =>
   `<button onclick="const a=document.createElement('a');a.href=window.URL.createObjectURL(new Blob([${octets}]));a.download='${nom}';a.click()">Exporter</button>`;
 
+/** Un bouton qui exporte huit fichiers, à cet intervalle. */
+const huit = (ms: number) =>
+  `<button onclick="for(let n=1;n<9;n++)setTimeout(()=>{const a=document.createElement('a');a.href=window.URL.createObjectURL(new Blob(['f'+n]));a.download='f'+n+'.txt';a.click()},n*${ms})">Exporter</button>`;
+
+/** Ce que le site a envoyé de chaque fichier. */
+const envoyes: Record<string, number> = {};
+const LONG = 150_000_000;
+function envoie(nom: string, total: number) {
+  envoyes[nom] = 0;
+  return new Response(
+    new ReadableStream({
+      pull(suite) {
+        const deja = envoyes[nom] ?? 0;
+        if (deja >= total) return suite.close();
+        envoyes[nom] = deja + 65_536;
+        suite.enqueue(new Uint8Array(65_536));
+      },
+    }),
+    {
+      headers: {
+        "content-type": "application/octet-stream",
+        "content-disposition": `attachment; filename=${nom}`,
+      },
+    },
+  );
+}
+
 const PAGES: Record<string, string> = {
   "/export": `<title>Réunion</title>${bouton("e.txt", "'Compte rendu'")}`,
   "/gros": `<title>Réunion</title>${bouton("gros.bin", "new Uint8Array(1000001)")}`,
   "/lien": `<title>Réunion</title><a href="/dl">Transcription</a>`,
+  "/huit": `<title>Réunion</title>${huit(0)}`,
+  "/huit-espaces": `<title>Réunion</title>${huit(20)}`,
+  "/long": `<title>Réunion</title><a href="/long.bin">Archive</a>`,
+  "/long-fenetre": `<title>Réunion</title><a target="_blank" href="/long.bin">Archive</a>`,
+  "/personne": `<title>Réunion</title><a style="position:fixed;inset:0" href="/moyen.bin">Archive</a>`,
   "/simple": `<title>Réunion</title><button>Rien</button>`,
 };
 
@@ -56,6 +89,8 @@ beforeAll(async () => {
             "content-disposition": "attachment; filename=t.vtt",
           },
         });
+      if (pathname === "/long.bin") return envoie("long.bin", LONG);
+      if (pathname === "/moyen.bin") return envoie("moyen.bin", 3_000_000);
       const html = PAGES[pathname];
       return html
         ? new Response(`<!doctype html><meta charset=utf-8>${html}`, {
@@ -65,6 +100,8 @@ beforeAll(async () => {
     },
   });
   origin = `http://127.0.0.1:${site.port}`;
+  temporaire = join(root, "tmp");
+  await mkdir(temporaire);
   const port = await reservePort();
   base = `http://127.0.0.1:${port}`;
   child = Bun.spawn([process.execPath, "src/index.ts"], {
@@ -78,6 +115,7 @@ beforeAll(async () => {
       EGRESS_POLICY_REQUIRED: "0",
       PROFILES_DIR: join(root, "profiles"),
       WORKSPACE_DIR: join(root, "workspace"),
+      TMPDIR: temporaire,
     },
     stdout: "ignore",
     stderr: "inherit",
@@ -124,6 +162,41 @@ async function geste(page: string) {
   const snapshot = await gateway.snapshot(SEAT);
   const ref = snapshot.elements[0]?.ref ?? "";
   return gateway.click(SEAT, ACTOR, { ref, snapshotId: snapshot.snapshotId });
+}
+
+/** Les routes de la main, que la passerelle ne porte pas. */
+async function appel(path: string, body: unknown) {
+  const response = await fetch(`${base}${path}`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-openbot-computer-token": TOKEN,
+      "x-openbot-bot-id": "bot-telechargement",
+    },
+    body: JSON.stringify(body),
+  });
+  expect(response.status).toBe(200);
+  return response.json();
+}
+
+/** La taille de chaque fichier que le navigateur a encore en réserve. */
+async function tailles(): Promise<number[]> {
+  const noms = await readdir(temporaire, { recursive: true });
+  const reserves = noms.filter((nom) => nom.startsWith("openbot-downloads-"));
+  return Promise.all(
+    reserves.map(async (nom) => {
+      const info = await stat(join(temporaire, nom)).catch(() => undefined);
+      return info?.isFile() ? info.size : 0;
+    }),
+  );
+}
+
+async function arrive(vrai: () => Promise<boolean>) {
+  const limite = Date.now() + 10_000;
+  while (!(await vrai())) {
+    if (Date.now() > limite) throw new Error("Rien n'est arrivé à temps.");
+    await Bun.sleep(50);
+  }
 }
 
 const dossier = async () =>
@@ -259,6 +332,54 @@ describe.skipIf(!asked)("un fichier que la page fait télécharger", () => {
       { name: "gros.bin", state: "lost", problem: "too_large" },
     ]);
     expect(clic.downloadNote).toContain("larger than the 1,000,000 bytes");
+  }, 60_000);
+
+  test("huit fichiers d'un coup, ou à 20 ms d'écart : chacun est dit, gardé ou perdu", async () => {
+    for (const page of ["/huit", "/huit-espaces"]) {
+      const clic = await geste(page);
+      const dits = [...(clic.downloads ?? [])];
+      const etats = new Map<string, string>();
+      for (let tour = 0; tour < 5; tour += 1) {
+        for (const { name, state } of dits.splice(0)) etats.set(name, state);
+        await Bun.sleep(200);
+        dits.push(...((await gateway.snapshot(SEAT)).downloads ?? []));
+      }
+      expect([...etats.keys()].sort()).toEqual(
+        Array.from({ length: 8 }, (_, n) => `f${n + 1}.txt`),
+      );
+      expect([...etats.values()]).not.toContain("running");
+      // Un fichier dit reçu peut céder sa place ensuite : son identifiant a une échéance, dite aussi.
+      expect(
+        [...etats.values()].filter((etat) => etat === "ready").length,
+      ).toBeGreaterThanOrEqual(5);
+    }
+  }, 60_000);
+
+  test("la limite de taille s'applique pendant le téléchargement, dans une autre fenêtre aussi", async () => {
+    for (const page of ["/long", "/long-fenetre"]) {
+      const clic = await geste(page);
+      expect(clic.downloads).toEqual([
+        { name: "long.bin", state: "lost", problem: "too_large" },
+      ]);
+      expect(envoyes["long.bin"]).toBeLessThan(LONG);
+    }
+    // Le navigateur efface ce qu'il avait reçu, juste après.
+    await arrive(async () =>
+      (await tailles()).every((taille) => taille <= 1_000_000),
+    );
+  }, 60_000);
+
+  test("la personne qui a la main garde sa limite à elle, et le collègue IA n'en lit rien", async () => {
+    await gateway.navigate(SEAT, ACTOR, `${origin}/personne`);
+    const demande = await appel("/control/request", { reason: "Télécharger." });
+    const requestId = demande.request.id;
+    await appel("/control/take", { requestId, by: "alice" });
+    await appel("/human/click", { x: 200, y: 200 });
+    await arrive(async () =>
+      (await tailles()).some((taille) => taille >= 3_000_000),
+    );
+    await appel("/control/release", { requestId, by: "alice" });
+    expect(await gateway.snapshot(SEAT)).not.toHaveProperty("downloads");
   }, 60_000);
 
   test("un clic sans téléchargement ne dit rien de plus ; une adresse sans réponse rend une phrase", async () => {

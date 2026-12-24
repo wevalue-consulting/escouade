@@ -403,6 +403,9 @@ const profiles = createProfiles(
     // it is never closed for memory whoever is at it (`chooseForMemory`), and its tabs are never swept.
     heldByPerson: (botId) =>
       !isPersonBrowserId(botId) && sessions.personHasTheWheel(botId),
+    // Escouade (#1969) : la taille des téléchargements, suivie dès le lancement du navigateur.
+    boundDownloads: (botId, folder, cancel) =>
+      downloadsOf(sessions.for(botId)).bound(folder, cancel),
   },
 );
 
@@ -520,9 +523,12 @@ function personDialogsOf(session: BotSession): PersonDialogs {
 
 /** Ce que la page a fait à côté du geste, fichiers et boîtes de dialogue : rien quand il n'y a rien de nouveau. */
 function pageNews(session: BotSession) {
-  const news = downloadsOf(session).report();
+  const files = downloadsOf(session);
+  const news = files.report();
+  const more = files.unlisted();
   return {
     ...(news.length > 0 ? { downloads: news } : {}),
+    ...(more > 0 ? { moreDownloads: more } : {}),
     ...dialogsOf(session).report(),
   };
 }
@@ -696,6 +702,7 @@ async function snapshotPage(
   elements: SnapshotElement[];
   truncated: boolean;
   downloads?: DownloadReport[];
+  moreDownloads?: number;
   dialogs?: DialogReport[];
 }> {
   const snapshotId = ++session.snapshotId;
