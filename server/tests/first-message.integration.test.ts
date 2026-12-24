@@ -724,3 +724,14 @@ test("#2083, trop long pour le modèle : la phrase dit de couper le fichier, et 
     },
   );
 }, 30_000);
+
+test("#2083, une transcription courte refusée par un modèle à petite mémoire reçoit le même conseil", async () => {
+  const contenu = exportTeams(500, FIN_TEAMS);
+  // Lue d'un coup : ce brouillon n'a aucun outil.
+  expect(contenu.length).toBeLessThan(MAX_EXTRACTED_CHARACTERS);
+  await redigerDepuisTeams(contenu, 20_000, (recus, refus) => {
+    expect(recus).toHaveLength(1);
+    expect(recus[0]?.outils).toBe(0);
+    expect(refus).toContain("Split the file in two");
+  });
+}, 30_000);
