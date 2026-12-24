@@ -811,6 +811,12 @@ describe("admin credential API", () => {
             revokedAt: null,
           };
         },
+        rotate: async () => {
+          throw new Error("unused");
+        },
+        revoke: async () => {
+          throw new Error("unused");
+        },
       },
     );
 
