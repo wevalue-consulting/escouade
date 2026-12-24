@@ -2111,9 +2111,15 @@ export function createComputerGateway(
     type(
       seat: ComputerSeat,
       actor: ActionActor,
-      input: TypeInput,
+      asked: TypeInput,
       signal?: AbortSignal,
     ) {
+      /*
+       * Escouade (#1987) : un texte à ajouter part à l'ordinateur sous `append`, sans `text`. Un
+       * ordinateur d'avant, qui ne connaît pas `existing`, remplacerait tout : il refuse cet appel.
+       */
+      const { text, existing, ...rest } = asked;
+      const input = existing === "append" ? { ...rest, append: text } : asked;
       return govern(
         "computer_type",
         seat,
@@ -2131,26 +2137,13 @@ export function createComputerGateway(
            */
           ...(input.submit ? { key: "Enter" } : {}),
           // Escouade (#721) : pour la porte, quand aucune conversation ne porte l'appel du modèle.
-          text: input.text,
+          text,
           ...(input.submit ? { submit: true as const } : {}),
-          ...(input.existing ? { existing: input.existing } : {}),
+          ...(existing ? { existing } : {}),
           ...(signal ? { signal } : {}),
         },
-        (address) => {
-          /*
-           * Escouade (#1987) : un texte à ajouter part sous `append`, sans `text`. Un ordinateur d'avant,
-           * qui ne connaît pas `existing`, remplacerait tout : il refuse cet appel, faute de texte.
-           */
-          const { text, existing, ...rest } = input;
-          return post<ActionResult>(
-            seat,
-            "/type",
-            existing === "append" ? { ...rest, append: text } : input,
-            signal,
-            undefined,
-            address,
-          );
-        },
+        (address) =>
+          post<ActionResult>(seat, "/type", input, signal, undefined, address),
       );
     },
 
