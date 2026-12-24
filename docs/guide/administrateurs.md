@@ -92,6 +92,12 @@ retirerait une étape déjà faite, un appel d'outil ou son résultat, que le co
 (#599). Parti d'une conversation que le serveur n'avait pas relue en base, il ne coupe rien :
 l'ancienne réponse reste, suivie de la nouvelle.
 
+**L'interface reste dans le navigateur** (#2099). À la première ouverture, le navigateur reçoit
+l'interface compressée, un peu plus de 1 Mo, et la garde. Les fois suivantes, il ne redemande que la
+page, quelques Ko. Après une mise à jour, un rechargement suffit pour avoir la nouvelle interface : la
+page est toujours redemandée. Un proxy devant Escouade n'a rien à compresser de plus. Il doit laisser
+passer les en-têtes `Cache-Control`, `Content-Encoding` et `Vary` tels quels.
+
 **Mise à jour qui supprime des données (lot 3, C, #32).** Deux migrations passent au démarrage de
 cette version. `0092_channel_threads` renomme la table des fils de conversation
 (`intelligence_channel_mappings` devient `channel_threads`) sans toucher à ses lignes.
