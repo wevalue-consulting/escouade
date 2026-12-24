@@ -3445,7 +3445,9 @@ services et dans les collections communes.
 (**Capacités > Compétences**) montre une ligne **Collections Albert** marquée **Indisponible** : « La
 liste des collections Albert n'a pas pu être lue. Prévenez l'administrateur, puis réessayez quand il
 l'aura actualisée. » Seul un administrateur relit cette liste. Une liste lue sans panne, mais sans
-collection pour vous, ne montre aucune ligne.
+collection pour vous, ne montre aucune ligne. Si la compétence demandait déjà des collections, cette ligne
+s'ouvre : les outils y restent cochés, et vous pouvez les retirer (#939). Le collègue IA qui vous aide à
+écrire une compétence sait lui aussi que la liste n'a pas pu être lue, et non qu'Albert ne propose rien.
 
 ## Judilibre
 

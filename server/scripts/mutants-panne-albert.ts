@@ -20,11 +20,13 @@ import { jouerLesMutants, type Mutant } from "./support/mutants";
 const CATALOGUE_PAR_SERVICE =
   "server/tests/source-service-scopes.integration.test.ts";
 const ECRAN = "app/tests/skill-tools-unreadable.test.tsx";
+const COPILOTE = "app/tests/skill-proposal.test.ts";
 
 // Les fichiers mutés.
 const SERVEURS = "server/src/plugins/plugin-store/servers.ts";
 const AVIS = "app/src/lib/plugins/tools-error.ts";
 const CHOIX = "app/src/components/skills/skill-tools.tsx";
+const PROPOSITION = "app/src/lib/skills/proposal.ts";
 
 const MUTANTS: Mutant[] = [
   {
@@ -79,17 +81,33 @@ const MUTANTS: Mutant[] = [
     name: "écran : une application sans outils dont la lecture a échoué disparaît du choix",
     group: "écran",
     file: CHOIX,
-    from: "      server.tools.length === 0 ? unreadableToolsNotice(server) : null;\n",
-    to: "      null;\n",
+    from: "      unreadableToolsNotice(server) ??\n",
+    to: "",
     suites: [ECRAN],
   },
   {
     name: "écran : la ligne de la panne s'ouvre comme une application qui propose des outils",
     group: "écran",
     file: CHOIX,
-    from: "          if (group.unreadable !== undefined) {\n",
+    from: "          if (group.unreadable !== undefined && group.tools.length === 0) {\n",
     to: "          if (group.unreadable === 'jamais') {\n",
     suites: [ECRAN],
+  },
+  {
+    name: "écran : pendant une panne, un outil déjà déclaré passe sous « Non disponible ici » (#939)",
+    group: "écran",
+    file: CHOIX,
+    from: "  const elsewhere = notOffered.filter((ref) => !unread.has(ref));\n",
+    to: "  const elsewhere = notOffered.filter((ref) => !unread.has(ref) || true);\n",
+    suites: [ECRAN],
+  },
+  {
+    name: "copilote : une liste illisible passe pour une liste vide (#939)",
+    group: "copilote",
+    file: PROPOSITION,
+    from: "    .filter(toolsUnread)\n",
+    to: "    .filter(() => false)\n",
+    suites: [COPILOTE],
   },
   {
     name: "écran : la page d'une application montre la phrase de repli anglaise au lieu du code",

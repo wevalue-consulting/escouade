@@ -253,6 +253,32 @@ describe("the tool refs a skill may declare", () => {
     expect(answer).not.toContain("Drive (drive):");
   });
 
+  // Escouade (#939) : une liste qui n'a pas pu être lue n'est pas une liste vide.
+  test("pendant une panne, le modèle lit que la liste est illisible, jamais le diagnostic", () => {
+    const albert = server({
+      id: "albert",
+      title: "Collections Albert",
+      tools: [],
+      lastError: "Albert answered 502 on archives-bleues.",
+    });
+    for (const answer of [
+      describeToolRefs([albert]),
+      describeToolRefs([server(), albert]),
+    ]) {
+      expect(answer).toContain(
+        "Collections Albert (albert): this app is added",
+      );
+      expect(answer).toContain("couldn't be read");
+      expect(answer).not.toContain("No connector here offers any tools");
+      expect(answer).not.toContain("archives-bleues");
+    }
+    expect(describeToolRefs([server(), albert])).toContain("Notion (notion):");
+    // Lue sans panne et vide : la phrase d'avant, et elle seule.
+    expect(describeToolRefs([{ ...albert, lastError: null }])).toContain(
+      "No connector here offers any tools yet",
+    );
+  });
+
   test("every connector is offered, not only the ones this Bot holds", () => {
     // A declaration is not a grant. Narrowing this to the current Bot's grants would quietly produce
     // skills that stop working the moment they are put on a different Bot.
