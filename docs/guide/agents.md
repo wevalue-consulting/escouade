@@ -3248,7 +3248,11 @@ vos messages.
 
 Un collègue IA du groupe peut passer le relais à un autre collègue IA, du groupe ou non. Si ce
 dernier a besoin de vous, sa question arrive dans le groupe, au nom du collègue du groupe qui lui a
-passé le relais, et elle n'est posée qu'à la personne qui a écrit le message. Votre réponse entre
+passé le relais, et elle n'est posée qu'à la personne qui a écrit le message. Sur votre téléphone, l'avis
+nomme le collègue IA qui la pose. Si le groupe a plusieurs personnes, une carte vous montre d'abord la
+question et vous demande de la partager. **Autoriser une fois** la pose dans le groupe, même si le relais
+est fini (#942). Elle n'est pas posée si, entre-temps, vous avez quitté le groupe ou son service, si vous
+n'avez plus accès au collègue IA qui la pose, ou si le nombre de membres a changé. Votre réponse entre
 dans le groupe, et ce collègue du groupe la reprend à son tour suivant, avec les sources du service
 du groupe. Si vous avez quitté entre-temps le service du groupe, ou le groupe lui-même, votre réponse
 est refusée : la question reste dans **Vous attendent**, où vous pouvez l'écarter. Dans une

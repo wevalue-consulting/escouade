@@ -2741,6 +2741,7 @@ const executeApprovedAction = createApprovedActionExecutor({
   spendOneTimeConsent: (actorId, botId, ref) =>
     teamBots.spendOneTimeConsent(actorId, botId)(ref),
   coordinationCall: (input) => coordination.call(input),
+  poserApresAccord: (input) => coordination.poserApresAccord(input),
   readRun: (value) => readApprovedRunAssertion(value, config.keyEncryptionKey),
   answer: vendorAnswer,
   privateShareToolRef: PRIVATE_SHARE_TOOL_REF,

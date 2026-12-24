@@ -10,7 +10,7 @@
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-question-relais.ts       # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-question-relais.ts 1 3   # seulement ces numéros
  *
- * Le mutant 1 est le défaut de l'issue : la route de la question ne reçoit plus le bail du relais, et
+ * Le mutant 8 est le défaut de #698 : la route de la question ne reçoit plus le bail du relais, et
  * la question du collègue appelé est refusée (« That question could not reach its source
  * conversation. »). L'essai à deux collègues distincts le tue.
  *
@@ -20,6 +20,9 @@
  * muter n'apparaît pas une fois exactement, si un fichier n'est pas rendu tel quel, ou si un mutant
  * survit. Sans `TEST_DATABASE_URL`, les mutants que seule une suite d'intégration voit sont annoncés
  * non mesurés, et le script sort en erreur.
+ *
+ * Escouade (#942) : à plusieurs personnes, la question attend l'accord du partage privé. Les sept
+ * premiers mutants tiennent sa remise par cet accord, une fois le relais fini, et ses refus.
  *
  * Sur le modèle de `mutants-registre-services.ts`.
  */
@@ -35,6 +38,8 @@ const BRANCHEMENT = "server/src/agents/coordination-wiring.ts";
 const AUTORISATION = "server/src/agents/handoff-tool.ts";
 const GROUPE = "server/src/channels/group.ts";
 const SOURCES = "server/src/channels/run-source.ts";
+const EXECUTION = "server/src/approvals/execute.ts";
+const PARTAGE = "server/src/proactive/private-share.ts";
 const REPONSE = "server/src/approvals/questions.ts";
 
 type Mutant = {
@@ -49,6 +54,63 @@ type Mutant = {
 };
 
 const MUTANTS: Mutant[] = [
+  // Escouade (#942) : à plusieurs personnes, l'accord du partage privé pose la question.
+  {
+    name: "l'accord du partage cherche la conversation sans le relais signé : la question n'arrive pas",
+    group: "destination",
+    file: EXECUTION,
+    from: "      threadId: relais?.threadId ?? action.threadId,",
+    to: "      threadId: action.threadId,",
+    suites: [ESSAI],
+  },
+  {
+    name: "l'accord demande au collègue appelé de renvoyer, alors que son relais est fini",
+    group: "destination",
+    file: EXECUTION,
+    from: "      if (relais && deps.poserApresAccord) {",
+    to: "      if (false && relais && deps.poserApresAccord) {",
+    suites: [ESSAI],
+  },
+  {
+    name: "le relais signé d'un autre collègue IA vaut pour celui-ci",
+    group: "autorisation",
+    file: EXECUTION,
+    from: "      lu && lu.actorId === action.actorId && lu.botId === action.botId",
+    to: "      lu",
+    suites: [ESSAI],
+  },
+  {
+    name: "un relais fini pose une question sans accord en cours d'exécution",
+    group: "autorisation",
+    file: AUTORISATION,
+    from: "        !accord ||\n        !input.run.handoff ||",
+    to: "        !input.run.handoff ||",
+    suites: [ESSAI],
+  },
+  {
+    name: "la question part dans un groupe que la personne ne peut plus que lire",
+    group: "autorisation",
+    file: AUTORISATION,
+    from: "  return !(await authority.lectureSeule(run.threadId, run.actorId));",
+    to: "  return true;",
+    suites: [ESSAI],
+  },
+  {
+    name: "la question part au nom d'un collègue IA que la personne n'a plus",
+    group: "autorisation",
+    file: AUTORISATION,
+    from: "  if (!run.handoff || !run.threadId || !(await authority.canUseBot(run)))\n    return false;",
+    to: "  if (!run.handoff || !run.threadId) return false;",
+    suites: [ESSAI],
+  },
+  {
+    name: "l'accord en cours d'exécution ne fait pas partir la question",
+    group: "autorisation",
+    file: PARTAGE,
+    from: "      if (input.accordExecute === record.id) return claimedBy(record);",
+    to: "",
+    suites: [ESSAI],
+  },
   // La destination : la question du collègue appelé trouve la conversation du relais.
   {
     name: "l'outil des questions ne passe plus le bail du relais à la route : la question est refusée",

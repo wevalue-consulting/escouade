@@ -2,6 +2,7 @@ import type { GrantedTool } from "@openbot/toolkit/granted-tool";
 import type { HeadlessTool } from "@openbot/toolkit/headless-tools";
 import { z } from "zod";
 import type { RunAssertion } from "../agents/callback-token";
+import { ESCALATE_TOOL } from "../agents/escalation";
 import type { AuditInitiator } from "../audit";
 import {
   GristWriteRefusal,
@@ -31,6 +32,7 @@ export type ApprovedActionDependencies = {
     runId: string;
     depth: number;
     initiator: AuditInitiator;
+    handoff?: RunAssertion["handoff"];
   }): Promise<unknown>;
   gate(candidate: ApprovalCandidate): Promise<unknown>;
   computerTools(
@@ -82,6 +84,14 @@ export type ApprovedActionDependencies = {
     args: Record<string, unknown>;
     run: RunAssertion;
   }): Promise<{ text: string; isError: boolean } | null>;
+  /**
+   * Escouade (#942) : la question d'un collègue IA appelé en relais, posée par l'accord en cours
+   * d'exécution (`poserApresAccord`, agents/handoff-tool.ts).
+   */
+  poserApresAccord?(input: {
+    args: Record<string, unknown>;
+    run: RunAssertion;
+  }): Promise<{ text: string; isError: boolean }>;
   /** The signed run carried in the continuation, so a resumed hand-off keeps its original depth. */
   readRun?(forwardedProps: unknown): RunAssertion | null;
   /** `vendorAnswer` : la note du connecteur (#651) va après l'enveloppe. */
@@ -102,13 +112,36 @@ export function createApprovedActionExecutor(deps: ApprovedActionDependencies) {
       action.continuation,
     );
     const initiator = snapshot.initiator ?? deps.personInitiator;
+    const forwarded = snapshot.forwardedProps;
+    const lu =
+      forwarded && typeof forwarded === "object" && "openbotRun" in forwarded
+        ? (deps.readRun?.(forwarded.openbotRun) ?? null)
+        : null;
+    /** The signed run this action was asked in, when it is this Bot's and this person's. */
+    const signed =
+      lu && lu.actorId === action.actorId && lu.botId === action.botId
+        ? lu
+        : null;
+    /*
+     * Escouade (#942) : le partage d'une question posée en relais. Le collègue appelé travaille dans un
+     * fil à lui, qu'aucune conversation ne porte ; la sienne est celle du relais signé. Cherchée sans
+     * lui, elle ne se trouvait jamais, et la question autorisée n'arrivait pas.
+     */
+    const relais =
+      action.toolRef === deps.privateShareToolRef &&
+      snapshot.toolName === ESCALATE_TOOL &&
+      signed?.handoff &&
+      signed.threadId
+        ? { ...signed, threadId: signed.threadId, handoff: signed.handoff }
+        : null;
     const source = await deps.sourceFor({
       actorId: action.actorId,
       botId: action.botId,
-      threadId: action.threadId,
+      threadId: relais?.threadId ?? action.threadId,
       runId: action.runId,
       depth: 0,
       initiator,
+      ...(relais ? { handoff: relais.handoff } : {}),
     });
     if (!source)
       throw new ApprovalRefusedError(
@@ -116,24 +149,14 @@ export function createApprovedActionExecutor(deps: ApprovedActionDependencies) {
       );
     /** A hand-off or question, run as the coordination tools run it live, with its signed run. */
     const coordination = async () => {
-      const forwarded = snapshot.forwardedProps;
-      const signed =
-        forwarded && typeof forwarded === "object" && "openbotRun" in forwarded
-          ? (deps.readRun?.(forwarded.openbotRun) ?? null)
-          : null;
-      const run: RunAssertion =
-        signed &&
-        signed.actorId === action.actorId &&
-        signed.botId === action.botId
-          ? signed
-          : {
-              actorId: action.actorId,
-              botId: action.botId,
-              runId: action.runId,
-              threadId: action.threadId,
-              depth: 0,
-              initiator,
-            };
+      const run: RunAssertion = signed ?? {
+        actorId: action.actorId,
+        botId: action.botId,
+        runId: action.runId,
+        threadId: action.threadId,
+        depth: 0,
+        initiator,
+      };
       const answered = await deps.coordinationCall({
         name: snapshot.toolName,
         args: z.record(z.string(), z.unknown()).parse(snapshot.args),
@@ -167,6 +190,15 @@ export function createApprovedActionExecutor(deps: ApprovedActionDependencies) {
        * rien ne part. Sans accord vérifié, le collègue IA renvoie, comme pour tout partage.
        */
       if (approvalBeingCarriedOut()?.retenue) return coordination();
+      // Escouade (#942) : le relais est fini, son collègue ne peut plus renvoyer : l'accord la pose.
+      if (relais && deps.poserApresAccord) {
+        const posee = await deps.poserApresAccord({
+          args: z.record(z.string(), z.unknown()).parse(snapshot.args),
+          run: relais,
+        });
+        if (posee.isError) throw new ApprovalRefusedError(posee.text);
+        return posee.text;
+      }
       // Escouade (#458) : cette réponse, telle quelle, rend l'accord utilisable par un seul envoi.
       return PRIVATE_SHARE_SEND_AGAIN;
     }

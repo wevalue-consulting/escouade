@@ -574,6 +574,8 @@ async function sharePermission(
     auditStore?: AuditStore;
     /** Escouade (#409) : l'accord du relais en cours d'exécution, que ce partage retient. */
     actionRetenue?: PrivateShareInput["actionRetenue"];
+    /** Escouade (#942) : l'accord de cette question, en cours d'exécution. */
+    accordExecute?: string;
     /** Escouade (#610) : une question, que le refus d'un texte trop long dit de raccourcir. */
     question?: true;
   },
@@ -587,6 +589,7 @@ async function sharePermission(
     origin: input.origin,
     ...(continuation ? { continuation } : {}),
     ...(input.actionRetenue ? { actionRetenue: input.actionRetenue } : {}),
+    ...(input.accordExecute ? { accordExecute: input.accordExecute } : {}),
     ...(input.question ? { question: true as const } : {}),
     /*
      * Escouade (#399) : refusé par le propriétaire à la carte, le partage est inscrit avec sa
@@ -706,6 +709,27 @@ export async function readCoordinationHandoffClaim(
   return { work: parsed.data, owner: claim.owner, active: true };
 }
 
+/** Escouade (#942) : la question d'un relais, refusée après l'accord : les droits ont changé depuis. */
+const RELAIS_PLUS_AUTORISE =
+  "That question was not put to anybody: its conversation is no longer available to this Bot and person.";
+
+/**
+ * Escouade (#942) : un relais fini, dont une question attendait un accord. Le bail ne compte plus. Tout
+ * le reste est relu : la personne a toujours accès au collègue appelé, elle est toujours membre de la
+ * conversation, et peut encore y écrire. Un collègue sans relais signé n'a rien à faire ici.
+ */
+export async function authoriseApresRelais(
+  run: RunAssertion,
+  authority: Pick<CoordinationRunAuthority, "canUseBot" | "sourceThread"> & {
+    lectureSeule: (threadId: string, actorId: string) => Promise<boolean>;
+  },
+): Promise<boolean> {
+  if (!run.handoff || !run.threadId || !(await authority.canUseBot(run)))
+    return false;
+  if (!(await authority.sourceThread(run))) return false;
+  return !(await authority.lectureSeule(run.threadId, run.actorId));
+}
+
 /** Direct runs own their source; delegated runs prove a currently leased hop into that source. */
 export async function authoriseCoordinationRun(
   run: RunAssertion,
@@ -743,6 +767,11 @@ export function createCoordinationTools(options: {
   route: EscalationRoute;
   auditStore: AuditStore;
   authoriseRun: (run: RunAssertion) => Promise<boolean>;
+  /**
+   * Escouade (#942) : ce collègue IA, appelé en relais, peut-il encore poser une question dans la
+   * conversation du relais, une fois le bail rendu ? Relu sur les droits du moment. Absent : jamais.
+   */
+  authoriseApresRelais?: (run: RunAssertion) => Promise<boolean>;
   approvalGate?: ApprovalGate;
   privateShare?: PrivateShareGate;
   /**
@@ -752,7 +781,7 @@ export function createCoordinationTools(options: {
    */
   servicesEnabled?: boolean;
 }) {
-  const asking = (from: RunAssertion): GrantedTool => {
+  const asking = (from: RunAssertion, accordExecute?: string): GrantedTool => {
     const tool = escalationTool({
       from,
       route: options.route,
@@ -797,6 +826,7 @@ export function createCoordinationTools(options: {
              * qu'une question ne doit pas faire (`QUESTION_TOO_LONG`, proactive/private-share.ts).
              */
             question: true,
+            ...(accordExecute ? { accordExecute } : {}),
             /*
              * Escouade (#409) : retenue par le partage privé, la question est un refus, comme un
              * relais (#399) : `agent.escalation_refused`, dans la vue « Refusés ». La ligne ne garde
@@ -889,6 +919,33 @@ export function createCoordinationTools(options: {
           })
         : null;
       return passing ? [passing, asking(from)] : [asking(from)];
+    },
+    /**
+     * Escouade (#942) : LA QUESTION D'UN RELAIS, POSÉE PAR L'ACCORD LUI-MÊME. Dans un groupe à plusieurs
+     * personnes, la question d'un collègue appelé en relais attend l'accord du propriétaire, et le
+     * relais finit avant sa réponse. Son bail ne se rouvre pas : le collègue appelé ne peut donc pas
+     * la renvoyer, comme le fait un collègue du groupe (`PRIVATE_SHARE_SEND_AGAIN`). La question part
+     * ici, telle que la carte l'a montrée, une seule fois.
+     *
+     * L'autorité est l'accord en cours d'exécution, lu ici et non reçu, avec le relais signé que garde
+     * la demande. Rien d'autre ne s'ouvre : ni un nouveau relais, ni une autre question.
+     */
+    async poserApresAccord(input: {
+      args: Record<string, unknown>;
+      run: RunAssertion;
+    }): Promise<{ text: string; isError: boolean }> {
+      const accord = approvalBeingCarriedOut();
+      if (
+        !accord ||
+        !input.run.handoff ||
+        !options.privateShare?.questionAudience ||
+        !(await options.authoriseApresRelais?.(input.run))
+      )
+        return { text: RELAIS_PLUS_AUTORISE, isError: true };
+      const text = await asking(input.run, accord.approvalId).execute(
+        input.args,
+      );
+      return { text, isError: !text.startsWith(PUT_TO) };
     },
     async call(input: {
       name: string;
