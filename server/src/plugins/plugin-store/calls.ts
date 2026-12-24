@@ -1237,17 +1237,27 @@ export function callMethods(context: StoreContext) {
        * (`approved`) pas encore exécuté. Lu une seule fois.
        */
       let etatLu = false;
+      // #2169 : une réponse de la messagerie, dont la carte nomme le courriel d'origine.
+      let origineMontree: string | undefined;
+      const etatUtile =
+        ecritureAgenda ||
+        (access.transport === "messagerie" &&
+          vendorArgs.replyToUid !== undefined);
       const etatDeLAppel = async (): Promise<{
         answeredCall?: true;
         approvedCall?: true;
+        replyToMessage?: string;
       }> => {
         const call = currentApprovalContext();
-        if (!etatLu && options.approvalGate && ecritureAgenda && call) {
+        if (!etatLu && options.approvalGate && etatUtile && call) {
           etatLu = true;
           const [demande] = await database
             .select({
               repondue: sql<boolean>`${approvalRequests.result} IS NOT NULL OR ${approvalRequests.status} IN ('consumed', 'completed', 'denied') OR ${approvalRequests.decision} = 'handled'`,
               validee: sql<boolean>`${approvalRequests.status} = 'approved'`,
+              origine: sql<
+                string | null
+              >`${approvalRequests.action}->'args'->>'replyToMessage'`,
             })
             .from(approvalRequests)
             .where(
@@ -1260,10 +1270,12 @@ export function callMethods(context: StoreContext) {
             .limit(1);
           answeredCall = demande?.repondue === true;
           approvedCall = !answeredCall && demande?.validee === true;
+          if (answeredCall) origineMontree = demande?.origine ?? undefined;
         }
         return {
           ...(answeredCall ? { answeredCall: true as const } : {}),
           ...(approvedCall ? { approvedCall: true as const } : {}),
+          ...(origineMontree ? { replyToMessage: origineMontree } : {}),
         };
       };
       try {

@@ -62,13 +62,35 @@ export function envoiFait(record: ApprovalRecord): EnvoiFait | undefined {
 
 type DemandeLue = {
   id?: string;
-  action: { toolRef: string; threadId: string; actionDigest?: string };
+  action: {
+    toolRef: string;
+    threadId: string;
+    actionDigest?: string;
+    args?: unknown;
+    botId?: string;
+    mailSender?: string;
+  };
 };
+
+/**
+ * #2169 : le même courriel (expéditeur, destinataires, objet, texte), que l'envoi soit rattaché ou non
+ * au fil d'un courriel reçu. L'empreinte, elle, lit aussi ce rattachement.
+ */
+function memeCourriel(
+  a: DemandeLue["action"],
+  b: DemandeLue["action"],
+): boolean {
+  const de = ({ args, botId, mailSender }: DemandeLue["action"]) => {
+    const { to, cc, subject, body } = (args ?? {}) as Record<string, unknown>;
+    return JSON.stringify([botId, mailSender, to, cc ?? [], subject, body]);
+  };
+  return a.args !== undefined && b.args !== undefined && de(a) === de(b);
+}
 
 /**
  * Parmi `records`, ce qu'il est advenu d'un même courriel autorisé une fois dans la même
  * conversation : une autre demande d'envoi de même empreinte (mêmes arguments, même expéditeur, même
- * collègue IA : `actionDigest`), dans la même conversation, dont l'accord a servi ({@link envoiFait}).
+ * collègue IA : `actionDigest`), ou du même courriel répondu dans un autre fil ({@link memeCourriel}), dans la même conversation, dont l'accord a servi ({@link envoiFait}).
  * « Parti » l'emporte sur « peut-être parti ».
  */
 export function envoiIdentique(
@@ -85,7 +107,8 @@ export function envoiIdentique(
     if (
       record.id === request.id ||
       record.action.toolRef !== ENVOI_DE_LA_MESSAGERIE ||
-      record.action.actionDigest !== request.action.actionDigest ||
+      (record.action.actionDigest !== request.action.actionDigest &&
+        !memeCourriel(record.action, request.action)) ||
       record.action.threadId !== request.action.threadId
     )
       continue;
@@ -151,6 +174,9 @@ export async function avecEnvoiIdentique<
       toolRef: string;
       threadId: string;
       actionDigest?: string;
+      args?: unknown;
+      botId?: string;
+      mailSender?: string;
       policy?: ApprovalPolicyOutcome;
     };
   },

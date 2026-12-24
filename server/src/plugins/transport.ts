@@ -374,7 +374,12 @@ export function refusalBeforeApprovalFor(
  * porte rend ce qui a été fait, ou la réponse de la personne). `approvedCall` : validé sur sa carte,
  * pas encore exécuté.
  */
-export type EtatDeLAppel = { answeredCall?: true; approvedCall?: true };
+export type EtatDeLAppel = {
+  answeredCall?: true;
+  approvedCall?: true;
+  /** #2169 : le courriel d'origine que la carte de cet appel nommait, pour une réponse déjà répondue. */
+  replyToMessage?: string;
+};
 
 export function transportFor(kind: TransportKind): VendorTransport {
   return TRANSPORTS[kind];

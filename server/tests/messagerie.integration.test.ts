@@ -54,6 +54,7 @@ import {
 import { markdownText } from "../src/plugins/markdown-link";
 import { MAX_RESULT_CHARS } from "../src/plugins/mcp";
 import {
+  callTool,
   corpsTropLong,
   MAX_CORPS_ENVOI,
   NOM_NETTOYE,
@@ -2628,7 +2629,7 @@ describe("la carte nomme les destinataires que la personne n'a pas écrits (#149
 describe("une réponse garde le fil du courriel reçu (#2169)", () => {
   const FIL = "Fil";
   const ORIGINE =
-    "« Compte rendu du comité » du 1er décembre 2026, de Zoé Petit (zoe@ministere.test)";
+    "zoe@ministere.test (Zoé Petit), le 1er décembre 2026 à 10:00 : « Compte rendu du comité »";
   const recu = (champs: string[]) =>
     [
       `From: =?UTF-8?Q?Zo=C3=A9_Petit?= <zoe@${DOMAINE}>`,
@@ -2719,6 +2720,61 @@ describe("une réponse garde le fil du courriel reçu (#2169)", () => {
       expect(autre.recus).toHaveLength(1);
       expect(autre.recus[0]?.a).toEqual([BOB]);
       await verifierLeFil(autre.recus[0]?.brut ?? "");
+    });
+  });
+
+  test("envoyée, puis le courriel d'origine rangé ailleurs : l'appel rejoué rend le reçu, et le même courriel hors du fil est dit déjà parti", async () => {
+    await avecLeFil(async (autre) => {
+      const envoi = inConversation("send_mail", reponse);
+      await settled(callIn(envoi));
+      const [carte] = await cardsFor(envoi);
+      if (!carte) throw new Error("l'envoi n'a pas été soumis");
+      await service.decide(aliceId, carte.id, "allow_once");
+      await resumeOnce(carte.id);
+      expect(autre.recus).toHaveLength(1);
+      const client = await autre.ouvrir();
+      try {
+        await client.mailboxOpen(FIL);
+        await client.messageMove("4", "Archives", { uid: true });
+      } finally {
+        await client.logout().catch(() => client.close());
+      }
+      const { value, error } = await settled(callIn(envoi));
+      expect(error).toBeUndefined();
+      expect(JSON.stringify(value)).toContain(
+        "The mail server accepted 1 address(es)",
+      );
+
+      const { replyToFolder: _, replyToUid: __, ...horsDuFil } = reponse;
+      const second = inConversation("send_mail", horsDuFil, envoi.threadId);
+      await settled(callIn(second));
+      const cartes = (await service.inbox(aliceId)).requests;
+      const nouvelle = cartes.find(
+        (demande) => demande.action.toolCallId === second.toolCallId,
+      );
+      expect(nouvelle?.action.policy?.reason).toContain(COURRIEL_DEJA_PARTI);
+      expect(autre.recus).toHaveLength(1);
+    });
+  });
+
+  test("arrêté pendant la relecture du courriel d'origine : rien ne part", async () => {
+    await avecLeFil(async (autre) => {
+      let lu = 0;
+      const signal = new Proxy(new AbortController().signal, {
+        // Pas encore arrêté au premier contrôle, arrêté après la relecture.
+        get: (cible, cle) =>
+          cle === "aborted" ? lu++ > 0 : Reflect.get(cible, cle, cible),
+      });
+      for (const outil of ["send_mail", "create_draft"]) {
+        lu = 0;
+        const rendu = await callTool(
+          { url: "", actorId: aliceId, signal },
+          outil,
+          { ...reponse, replyToMessage: ORIGINE },
+        );
+        expect(rendu.isError).toBe(true);
+      }
+      expect(autre.recus).toEqual([]);
     });
   });
 

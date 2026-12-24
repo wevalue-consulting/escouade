@@ -478,8 +478,8 @@ function dossierDe(args: Record<string, unknown>, nom = "folder"): string {
   return valeur;
 }
 
-function uidDe(args: Record<string, unknown>): number {
-  const valeur = args.uid;
+function uidDe(args: Record<string, unknown>, nom = "uid"): number {
+  const valeur = args[nom];
   const nombre =
     typeof valeur === "string" && /^\d{1,10}$/.test(valeur)
       ? Number(valeur)
@@ -490,7 +490,7 @@ function uidDe(args: Record<string, unknown>): number {
     nombre < 1 ||
     nombre > 4_294_967_295
   )
-    return refuser("uid doit être l'uid d'un message, un entier positif.");
+    return refuser(`${nom} doit être l'uid d'un message, un entier positif.`);
   return nombre;
 }
 
@@ -2407,8 +2407,8 @@ function reponseDemandee(
     return null;
   }
   return {
-    dossier: dossierDe({ folder: args.replyToFolder }),
-    uid: uidDe({ uid: args.replyToUid }),
+    dossier: args.replyToFolder ? dossierDe(args, "replyToFolder") : "INBOX",
+    uid: uidDe(args, "replyToUid"),
   };
 }
 
@@ -2468,10 +2468,11 @@ async function lireOrigine(
   const date = enveloppe.date ? new Date(enveloppe.date) : null;
   const quand =
     date && !Number.isNaN(date.getTime())
-      ? ` du ${date.toLocaleDateString("fr-FR", { dateStyle: "long", timeZone: "Europe/Paris" }).replace(/^1 /, "1er ")}`
+      ? `, le ${date.toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short", timeZone: "Europe/Paris" }).replace(/^1 /, "1er ")}`
       : "";
   return {
-    phrase: `« ${court(enveloppe.subject, 150) || "sans objet"} »${quand}, de ${nom ? `${nom} (${adresse})` : adresse}`,
+    // L'adresse d'abord : le nom et l'objet, écrits par un tiers, pourraient imiter la suite.
+    phrase: `${adresse}${nom ? ` (${nom})` : ""}${quand} : « ${court(enveloppe.subject, 150) || "sans objet"} »`,
     inReplyTo,
     references,
   };
@@ -2480,30 +2481,41 @@ async function lireOrigine(
 /**
  * #2169 : {@link readBeforeApproval}, puis, pour une réponse, le courriel d'origine nommé dans
  * `replyToMessage`. Le texte vient de la boîte, jamais du modèle : la carte, l'empreinte et l'écriture
- * voient le même, et la reprise d'un appel validé le relit. Un courriel déplacé ou supprimé entre-temps
+ * voient le même, et la reprise d'un appel validé le relit. Un appel déjà répondu reprend le texte de
+ * sa carte sans rouvrir la boîte : la porte rend ce qui a été fait, même si le courriel n'y est plus. Un courriel déplacé ou supprimé entre-temps
  * fait refuser la reprise, avant tout envoi.
  */
 export async function lireAvantLaCarte(
   toolName: string,
   args: Record<string, unknown>,
-  connection: () => Promise<{ actorId?: string }>,
+  connection: (() => Promise<{ actorId?: string }>) & {
+    etatDeLAppel?: () => Promise<{
+      answeredCall?: true;
+      replyToMessage?: string;
+    }>;
+  },
   environment: Environment = process.env,
 ): Promise<{ args: Record<string, unknown> } | { refusal: string } | null> {
   const ecrit = await readBeforeApproval(toolName, args);
   if (toolName !== "send_mail" && toolName !== "create_draft") return ecrit;
   try {
     const demande = reponseDemandee(args);
-    const personne = demande && (await connection()).actorId?.trim();
-    if (!demande || !personne) return ecrit;
+    if (!demande) return ecrit;
+    const avec = (replyToMessage: string) => ({
+      args: { ...(ecrit?.args ?? args), replyToMessage },
+    });
+    const etat = await connection.etatDeLAppel?.();
+    if (etat?.answeredCall && etat.replyToMessage)
+      return avec(etat.replyToMessage);
+    const personne = (await connection()).actorId?.trim();
+    if (!personne) return ecrit;
     const origine = await origineRelue(
       configurationOuRefus(environment),
       await accesPourAppel(personne),
       personne,
       demande,
     );
-    return {
-      args: { ...(ecrit?.args ?? args), replyToMessage: origine.phrase },
-    };
+    return avec(origine.phrase);
   } catch (error) {
     if (error instanceof Arret) return { refusal: error.message };
     throw error;
@@ -2523,7 +2535,8 @@ async function origineRelue(
     );
     if ("fait" in faite) return faite.fait;
   } catch (error) {
-    if (error instanceof Arret) throw error;
+    // Seul un refus porte le reçu « rien n'est parti » ; un dossier qui ne s'ouvre pas le devient ici.
+    if (error instanceof Arret && error.refus) throw error;
   }
   return refuser(
     "Le courriel auquel répondre n'a pas pu être lu dans la messagerie. Rien n'a été envoyé ni enregistré. Réessayer plus tard.",
@@ -3254,6 +3267,8 @@ export async function callTool(
       toolName === "send_mail" || toolName === "create_draft"
         ? await origineDeLaCarte(configuration, acces, personne as string, args)
         : null;
+    // Arrêté pendant cette relecture : rien ne part.
+    if (signal?.aborted) return messagerieAnnulee();
     try {
       // Un message lu en entier prend sa place dans la file des lectures (#299) avant d'ouvrir la
       // boîte, et la garde jusqu'à la fin de l'appel ; annulé, il la rend (#317).
