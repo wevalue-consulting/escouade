@@ -75,7 +75,6 @@ Dir::Etc::sourceparts "-";
 Dir::State::lists "$travail/lists";
 Dir::Cache::archives "$travail/archives";
 APT::Update::Error-Mode "any";
-Acquire::Retries "2";
 Acquire::http::Timeout "20";
 CONF
 export APT_CONFIG="$travail/apt.conf"
@@ -109,7 +108,9 @@ nommer() {
 }
 
 essai() {
+  etape=index
   borne apt-get update || return
+  etape=paquets
   nommer "$@" || return
   [ -s "$travail/paquets" ] || return 0
   # Les noms viennent d'une liste sans espace ni joker : le découpage est voulu.
@@ -119,6 +120,9 @@ essai() {
 
 fait=non
 echecs=
+# Le réseau n'est en cause que si chaque essai a échoué sur les index ou sur le délai. Une fois les
+# index lus, une erreur peut venir d'un paquet inconnu ou de Playwright : relancer n'y changerait rien.
+reseau=oui
 for tour in 1 2; do
   for miroir in $miroirs; do
     printf 'deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] %s %s main restricted universe multiverse\n' \
@@ -135,7 +139,10 @@ for tour in 1 2; do
     duree=$(($(date +%s) - debut))
     case $code in
       124 | 137) raison="trop lent, arrêté au bout de $duree s" ;;
-      *) raison="en erreur au bout de $duree s (code $code)" ;;
+      *)
+        raison="en erreur au bout de $duree s (code $code)"
+        [ "$etape" = index ] || reseau=non
+        ;;
     esac
     dire "$miroir : $raison"
     echecs="$echecs $miroir $raison ;"
@@ -143,7 +150,12 @@ for tour in 1 2; do
 done
 
 if [ "$fait" = non ]; then
-  message="aucun miroir Ubuntu n'a servi les paquets :${echecs% ;}. C'est le réseau ou le miroir, pas le code : relancer."
+  if [ "$reseau" = oui ]; then
+    conseil="C'est le réseau ou le miroir, pas le code : relancer."
+  else
+    conseil="Un miroir a répondu : lire l'erreur affichée plus haut (nom de paquet, commande Playwright, téléchargement)."
+  fi
+  message="les paquets n'ont pas pu être préparés :${echecs% ;}. $conseil"
   dire "$message"
   # Dans une étape de la CI, l'échec se lit aussi en tête du passage.
   [ "${GITHUB_ACTIONS:-}" != true ] || printf '::error::apt-miroirs : %s\n' "$message"

@@ -38,9 +38,11 @@ miroir=$(sed -n '1s#.*\\] http://\\([^/]*\\)/.*#\\1#p' "$sources")
 echo "$miroir $*" >> "$JOURNAL"
 cp "$conf" "$JOURNAL.conf"
 cp "$sources" "$JOURNAL.sources"
+stat -c %a "$(dirname "$conf")" > "$JOURNAL.droits"
 case " $* " in
   *" --no-download "*) ls "$archives" >> "$JOURNAL.installes"; exit 0 ;;
 esac
+case " $* " in *" inconnu "*) echo "E: Unable to locate package inconnu" >&2; exit 100 ;; esac
 case "$miroir" in
   lent*) case "$*" in update) exit 0 ;; *) touch "$archives/deja-la.deb"; sleep 30 ;; esac ;;
   panne*) echo "E: Failed to fetch" >&2; exit 100 ;;
@@ -87,6 +89,7 @@ function lance(
     appels: texte(journal).trim().split("\n").filter(Boolean),
     sources: texte(`${journal}.sources`),
     conf: texte(`${journal}.conf`),
+    droits: texte(`${journal}.droits`).trim(),
     installes: texte(`${journal}.installes`),
     restes: Array.from(new Bun.Glob("**/*").scanSync({ cwd: tmp, dot: true })),
   };
@@ -148,6 +151,7 @@ describe.if(process.platform === "linux")("docker/apt-miroirs", () => {
       .find((ligne) => ligne.startsWith("::error::"));
     expect(annonce).toMatch(/http:\/\/lent\/ubuntu trop lent/);
     expect(annonce).toMatch(/http:\/\/panne\/ubuntu en erreur .*code 100/);
+    expect(annonce).toContain("pas le code : relancer");
     expect(r.restes).toEqual([]);
   }, 30_000);
 
@@ -155,6 +159,8 @@ describe.if(process.platform === "linux")("docker/apt-miroirs", () => {
     const r = lance(["install", "curl"], {
       UBUNTU_MIRROR: "http://bon/ubuntu",
     });
+    // `_apt`, sous qui apt télécharge, traverse le dossier de travail.
+    expect(r.droits).toBe("755");
     expect(r.conf).toContain('Dir::Etc::sourceparts "-";');
     expect(r.conf).toContain('APT::Update::Error-Mode "any";');
     const lignes = r.sources.trim().split("\n");
@@ -211,6 +217,18 @@ echo "Missing system dependencies (2):"; echo "  fonts-unifont"; echo "  libasou
     );
     expect(r.code).toBe(1);
     expect(r.stderr).toContain("Unable to locate package fonts-unifont");
+    expect(r.stderr).toContain("lire l'erreur affichée plus haut");
+    expect(r.stderr).not.toContain("relancer");
+  });
+
+  test("un paquet inconnu n'est pas mis sur le compte du réseau", () => {
+    const r = lance(["install", "inconnu"], {
+      UBUNTU_MIRROR: "http://bon/ubuntu",
+      GITHUB_ACTIONS: "true",
+    });
+    expect(r.code).toBe(1);
+    expect(r.stdout).toContain("lire l'erreur affichée plus haut");
+    expect(r.stdout + r.stderr).not.toContain("relancer");
   });
 
   test("un appel mal formé est refusé avant tout apt", () => {
