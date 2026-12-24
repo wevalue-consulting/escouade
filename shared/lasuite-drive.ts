@@ -59,6 +59,12 @@ export const REFUS_DEPOT = {
     "La destination indiquée ne correspond pas à un dossier. Aucun fichier déposé. Indiquez le chemin d'un dossier existant dans Fichiers.",
   lectureSeule:
     "Vous pouvez ouvrir ce dossier, mais vous ne pouvez pas y déposer de fichier. Aucun fichier déposé. Attendez le rétablissement de vos droits ou indiquez un autre dossier.",
+  /** #2178. Le dossier est à la corbeille de Fichiers. */
+  dossierCorbeille:
+    "Ce dossier est à la corbeille de Fichiers. Aucun fichier déposé. Restaurez-le depuis la corbeille de Fichiers ou indiquez un autre dossier.",
+  /** #2178. Un dossier au-dessus a été supprimé : lui seul se restaure. */
+  dossierParentCorbeille:
+    "Un dossier qui contient ce dossier est à la corbeille de Fichiers. Aucun fichier déposé. Restaurez le dossier supprimé depuis la corbeille de Fichiers ou indiquez un autre dossier.",
   cheminInverifiable:
     "Chemin du dossier non vérifiable. Aucun fichier déposé. Vérifiez le chemin dans Fichiers et confirmez la destination avant toute nouvelle demande.",
   doublon:

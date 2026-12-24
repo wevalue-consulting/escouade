@@ -670,6 +670,55 @@ function itemLines(
   return { lines, fileIds, folderIds, consumed };
 }
 
+/**
+ * Escouade (#2178) : l'élément est-il à la corbeille de Fichiers, lui ou un dossier où il était ?
+ * Fichiers v1.2.0 (`core/permissions/backends/role.py`) rend encore un élément supprimé à son
+ * propriétaire par `retrieve`, puis refuse son contenu et sa liste. `deleted_at` ne date que l'élément
+ * supprimé lui-même ; dans un dossier supprimé, il est nul, et seuls les droits le disent : le
+ * propriétaire (`restore`) lit toujours (`media_auth`) un élément qui n'est pas supprimé.
+ */
+function aLaCorbeille(item: {
+  deleted_at?: unknown;
+  abilities?: unknown;
+}): boolean {
+  if (supprimeLuiMeme(item)) return true;
+  const droits = item.abilities as
+    | { media_auth?: unknown; restore?: unknown }
+    | null
+    | undefined;
+  return droits?.media_auth === false && droits.restore === true;
+}
+
+/** L'élément a-t-il été supprimé lui-même ? Sinon, seul le dossier au-dessus se restaure. */
+const supprimeLuiMeme = (item: { deleted_at?: unknown }): boolean =>
+  typeof item.deleted_at === "string" && item.deleted_at !== "";
+
+/**
+ * Escouade (#2178) : ce que le modèle lit d'un élément à la corbeille, comme pour Docs (#1707). Rangé
+ * dans un dossier supprimé, l'élément n'est pas montré dans la corbeille de Fichiers et ne se restaure
+ * pas (400, `item_restore_not_deleted`) : c'est le dossier supprimé qu'il faut restaurer.
+ */
+function elementALaCorbeille(item: {
+  type?: unknown;
+  deleted_at?: unknown;
+}): string {
+  const quoi = item.type === "folder" ? "folder" : "file";
+  const jour =
+    typeof item.deleted_at === "string"
+      ? /^(\d{4}-\d{2}-\d{2})(?:$|T)/.exec(item.deleted_at)?.[1]
+      : undefined;
+  const [ou, geste] = supprimeLuiMeme(item)
+    ? [
+        `is in the Drive trash${jour ? ` (deleted on ${jour})` : ""}`,
+        "they can restore it from the trash in Drive if they want it read",
+      ]
+    : [
+        "was deleted with a folder above it, which is in the Drive trash",
+        `they can restore that folder from the trash in Drive if they want this ${quoi} read; the trash does not show this ${quoi} itself`,
+      ];
+  return `This ${quoi} ${ou}: Drive opens nothing from there, not even for its owner. Tell the person: ${geste}. Do not look for another copy and do not recreate it.`;
+}
+
 type Listing = { path: string; query: Record<string, string> };
 type Batch =
   | { ok: true; items: ListedItem[]; count: number; limited: boolean }
@@ -850,6 +899,18 @@ async function listAnswer(
       "This cursor does not belong to this Drive list. Repeat the original arguments.",
     );
   let batch = await readListing(connection, environment, listing, wanted);
+  // Escouade (#2178) : Fichiers refuse (403) la liste d'un dossier à la corbeille sans le dire ;
+  // l'élément, lui, le dit.
+  if (!batch.ok && tool === "list_folder" && batch.status === 403) {
+    const folder = await drive(
+      connection,
+      environment,
+      "GET",
+      `/items/${documentIdSegment(args.folderId)}/`,
+    );
+    if (folder.ok && aLaCorbeille(folder.body as DriveFolder))
+      return refusal(elementALaCorbeille(folder.body as DriveFolder));
+  }
   if (!batch.ok && tool === "search_files" && !cursor) {
     // #355 : le refus de la session du navigateur ne demande pas de reconnexion.
     scope =
@@ -1083,7 +1144,12 @@ type DriveFolder = {
   deleted_at?: unknown;
   computed_link_reach?: unknown;
   nb_accesses?: unknown;
-  abilities?: { children_create?: unknown; retrieve?: unknown };
+  abilities?: {
+    children_create?: unknown;
+    retrieve?: unknown;
+    media_auth?: unknown;
+    restore?: unknown;
+  };
 };
 
 /**
@@ -1229,6 +1295,13 @@ export async function readBeforeApproval(
   const folder = (read.body ?? {}) as DriveFolder;
   if (folder.type !== "folder")
     return refusDossier(REFUS_DEPOT.dossierInvalide);
+  // Escouade (#2178) : rien à attendre de droits retirés, le dossier est supprimé.
+  if (aLaCorbeille(folder))
+    return refusDossier(
+      supprimeLuiMeme(folder)
+        ? REFUS_DEPOT.dossierCorbeille
+        : REFUS_DEPOT.dossierParentCorbeille,
+    );
   if (folder.abilities?.children_create !== true)
     return refusDossier(REFUS_DEPOT.lectureSeule);
   const path = await folderPath(bounded, environment, folderId, folder);
@@ -1413,6 +1486,8 @@ async function appeler(
       url?: unknown;
       created_at?: unknown;
       updated_at?: unknown;
+      deleted_at?: unknown;
+      abilities?: unknown;
     };
     const origin = laSuiteDriveFor(environment)?.driveOrigin ?? "";
     const name = cleanName(item.title, id);
@@ -1422,6 +1497,14 @@ async function appeler(
      * (`.pdf`, type textuel).
      */
     const inline = markdownText(name);
+    // Escouade (#2178) : dit ici, avant de demander un contenu que Fichiers refuserait comme si
+    // l'instance n'ouvrait pas la lecture ({@link CONTENT_CLOSED}).
+    if (aLaCorbeille(item)) {
+      return {
+        ...refusal(`${markdownLine(name)}\n\n${elementALaCorbeille(item)}`),
+        identifiers,
+      };
+    }
     if (item.type !== "file") {
       return {
         ...refusal(

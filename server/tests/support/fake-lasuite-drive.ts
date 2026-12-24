@@ -53,6 +53,13 @@ export type FakeItem = {
   uploadState?: "pending" | "analyzing" | "ready" | "suspicious";
   linkReach?: "restricted" | "authenticated" | "public";
   /**
+   * #2178 : mis à la corbeille à cette date. Comme Fichiers v1.2.0, ce qu'il contient l'est aussi,
+   * avec `deleted_at` nul. L'élément sort des listes ; son propriétaire le voit encore par `retrieve`,
+   * mais ni son contenu, ni sa liste, ni un dépôt ne lui sont ouverts (403) ; pour toute autre
+   * personne, il n'existe plus (404).
+   */
+  deletedAt?: string;
+  /**
    * Un fichier dont la route sert plus que ce que ses métadonnées annoncent : `size` vaut
    * `declaredSize`, et la route envoie `streamedBytes` octets (un en-tête PDF, puis du remplissage),
    * morceau par morceau, en comptant ce que le client a tiré (`streams`).
@@ -198,8 +205,12 @@ export function startFakeLaSuiteDrive(input: {
     lineage(item).some((ancestor) => ancestor.readers.includes(owner));
   const canEdit = (item: FakeItem, owner: string) =>
     lineage(item).some((ancestor) => ancestor.editors.includes(owner));
+  const trashed = (item: FakeItem) =>
+    lineage(item).some((ancestor) => ancestor.deletedAt !== undefined);
+  const owns = (item: FakeItem, owner: string) =>
+    lineage(item).some((ancestor) => ancestor.readers[0] === owner);
   const listed = (item: FakeItem) =>
-    (item.uploadState ?? "ready") !== "pending";
+    (item.uploadState ?? "ready") !== "pending" && !trashed(item);
   const fileKey = (item: FakeItem) => `item/${item.id}/${item.title}`;
 
   let storageOrigin = "";
@@ -212,7 +223,7 @@ export function startFakeLaSuiteDrive(input: {
   const uniqueTitle = (parentId: string | undefined, title: string) => {
     if (!parentId) return title;
     const siblings = [...items.values()]
-      .filter((item) => item.parentId === parentId)
+      .filter((item) => item.parentId === parentId && !item.deletedAt)
       .map((item) => item.title);
     if (!siblings.includes(title)) return title;
     const dot = title.lastIndexOf(".");
@@ -302,7 +313,13 @@ export function startFakeLaSuiteDrive(input: {
         const key = decodeURI(url.pathname.slice("/media/".length));
         const id = key.split("/")[1] ?? "";
         const item = items.get(id);
-        if (!item || !owner || !contentByToken || !canRead(item, owner))
+        if (
+          !item ||
+          !owner ||
+          !contentByToken ||
+          !canRead(item, owner) ||
+          trashed(item)
+        )
           return error(403, "permission_denied", "Forbidden");
         if (mediaRedirectTo)
           return new Response(null, {
@@ -442,7 +459,13 @@ export function startFakeLaSuiteDrive(input: {
           parent = items.get(segments[1] ?? "");
           if (!parent)
             return error(404, "not_found", "No Item matches the given query.");
-          if (!canRead(parent, owner) || !canEdit(parent, owner))
+          if (trashed(parent) && !owns(parent, owner))
+            return error(404, "not_found", "No Item matches the given query.");
+          if (
+            !canRead(parent, owner) ||
+            !canEdit(parent, owner) ||
+            trashed(parent)
+          )
             return denied();
           if (parent.type !== "folder")
             return error(
@@ -550,6 +573,8 @@ export function startFakeLaSuiteDrive(input: {
         const item = items.get(segments[1] ?? "");
         if (!item)
           return error(404, "not_found", "No Item matches the given query.");
+        if (trashed(item) && !owns(item, owner))
+          return error(404, "not_found", "No Item matches the given query.");
         if (!canRead(item, owner)) return denied();
         if (segments.length === 2) {
           return json(200, {
@@ -559,14 +584,22 @@ export function startFakeLaSuiteDrive(input: {
               .map(({ id }) => id)
               .join("."),
             is_restricted: false,
+            deleted_at: item.deletedAt ?? null,
             abilities: {
               retrieve: true,
-              children_create: item.type === "folder" && canEdit(item, owner),
+              children_create:
+                item.type === "folder" &&
+                canEdit(item, owner) &&
+                !trashed(item),
               // #1381 : `can_update` de Drive 1.2.0, pour un éditeur ou le propriétaire.
-              update: canEdit(item, owner),
+              update: canEdit(item, owner) && !trashed(item),
+              // #2178 : `can_get` et `can_restore` de Drive 1.2.0.
+              media_auth: !trashed(item),
+              restore: owns(item, owner),
             },
           });
         }
+        if (trashed(item)) return denied();
         return page(
           url,
           [...items.values()].filter(
