@@ -3344,8 +3344,8 @@ si le serveur s'arrête pendant l'un d'eux, le bail tombe au plus quinze minutes
 renouvellement écrit, et la reprise est lue coupée, comme s'il s'était arrêté à un autre moment.
 
 **Une reprise coupée** (#457). Le serveur s'arrête pendant une reprise (un redémarrage, une
-panne) : elle reste prise jusqu'à la fin de son bail. Au premier passage de la boucle après, ce
-qu'elle devient dépend de l'état de sa demande :
+panne) : elle reste prise. Au démarrage suivant, le serveur la reprend tout de suite, sans attendre la
+fin de son bail (#2160). Ce qu'elle devient dépend de l'état de sa demande :
 
 - **Rien n'a pu partir** : la demande est encore approuvée ou refusée, sans résultat enregistré.
   L'action ne part qu'une fois, et le tour seulement après l'enregistrement de son résultat. La
@@ -3369,7 +3369,8 @@ qu'elle devient dépend de l'état de sa demande :
   IA le dit, dans la conversation, directe ou de groupe, et là où la personne a pu décider (Slack,
   téléphone) : « J'ai été interrompu en reprenant mon travail après votre décision, et une partie est
   peut-être déjà faite : vérifiez avant de me la redemander. » (#1994). La ligne de l'action, dans la
-  conversation, se lit « peut-être fait », avec le même conseil. Le journal écrit `approval-resume-cut-off`, et
+  conversation, se lit « peut-être fait », avec le même conseil. L'avis est écrit dans le fil, une fois,
+  avec l'action autorisée, et le nom du document pour un dépôt dans Docs ou Fichiers (#2160). Le journal écrit `approval-resume-cut-off`, et
   la ligne de la file garde la raison. Avec plusieurs réplicas, un seul le dit.
   - **Dans un groupe**, la ligne du collègue IA qui attendait la validation, et l'aperçu de la
     conversation, que tous les membres lisent, disent « J'ai été interrompu en reprenant mon travail

@@ -2305,6 +2305,14 @@ message suivant. S'il y a d'autres personnes dans le groupe, il vous demande d'a
 partager sa réponse. Une connexion à un site suit la même règle : si vous la faites pendant qu'il répond
 encore à un autre message, il reprend quand cette réponse est finie (#1856).
 
+**Si le serveur s'arrête pendant l'action que vous venez d'autoriser** (une mise à jour, une panne), il
+ne la refait pas : elle a pu aboutir. À son retour, le collègue IA vous le dit dans la conversation, avec
+l'action à vérifier : « J'ai été interrompu en reprenant mon travail après votre décision, et une partie
+est peut-être déjà faite : vérifiez avant de me la redemander. Action autorisée : déposer un fichier dans
+Fichiers, « compte-rendu.md ». » (#2160). Au milieu d'un lot, vérifiez ce document, puis écrivez
+« Continuez. » Une carte à laquelle vous n'aviez pas répondu vous attend toujours. Si d'autres cartes du
+même message attendent encore, l'avis se lit dans l'aperçu de la conversation, pas dans le fil.
+
 Quand un volet recouvre une question, le texte déjà saisi reste dans le champ.
 Au retour, sélectionnez à nouveau votre réponse ou revenez dans le champ pour relire
 le texte. Utilisez **Envoyer** avec la souris ou avec **Tab** et **Entrée**. Vous

@@ -3,6 +3,8 @@ import {
   RESUME_CUT_OFF_REASON,
   RESUME_GAVE_UP_REASON,
 } from "@openbot/shared/approval-outcomes";
+import { approvalPhrase } from "@openbot/shared/tool-name";
+import { SUITE_WRITES_FR } from "@openbot/shared/tool-name-fr";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { isThreadBusy } from "@openbot/toolkit/lease";
 import {
@@ -24,8 +26,9 @@ import {
 } from "../audit";
 import type { GroupConversations } from "../channels/group";
 import type { ChannelStore } from "../channels/routes";
-import { reasonWithoutStatement } from "../db/query-failure";
+import { cutAtCodeUnits } from "../channels/text";
 import type { Database } from "../db/client";
+import { reasonWithoutStatement } from "../db/query-failure";
 import {
   approvalRequests,
   channelThreads,
@@ -132,6 +135,25 @@ export const RESUME_CUT_OFF_LINE =
  */
 export const RESUME_CUT_OFF_GROUP_LINE =
   "J'ai été interrompu en reprenant mon travail après la décision sur ma demande, et une partie est peut-être déjà faite : vérifiez avant de me la redemander.";
+
+/**
+ * Escouade (#2160) : l'action que la personne avait autorisée, pour l'avis écrit dans sa conversation.
+ * Sans elle, au milieu d'un lot, rien ne dit quoi vérifier. Les mots sont ceux de la carte ; le nom du
+ * document vient des mêmes arguments. Rien après un refus : aucune action n'était autorisée.
+ */
+export function actionAVerifier(
+  request: Pick<ApprovalRecord, "action" | "decision">,
+): string {
+  if (request.decision === "deny") return "";
+  const { action } = request;
+  const cle = SUITE_WRITES_FR.get(action.toolRef)?.nameKey;
+  const nom = cle && (action.args as Record<string, unknown> | null)?.[cle];
+  const document =
+    typeof nom === "string" && nom.trim()
+      ? `, « ${cutAtCodeUnits(nom.replace(/\s+/g, " ").trim(), 120)} »`
+      : "";
+  return ` Action autorisée : ${approvalPhrase(action, "fr")}${document}.`;
+}
 
 /** Ce qu'une reprise coupée dit, quand l'action a pu avoir lieu. */
 const COUPEE = {
@@ -890,6 +912,29 @@ export function createApprovalResumeTick(deps: {
         id: `approval:${approvalId}:${dits.id}`,
         text: dits.line,
       };
+      /*
+       * Escouade (#2160) : l'avis est aussi dans le fil, où la personne revient. Un groupe a déjà sa
+       * ligne. Tant qu'une autre carte du même message attend, le fil attend sa réponse : l'aperçu
+       * seul le dit. Un fil disparu, ou une panne, n'empêche pas de prévenir ailleurs.
+       */
+      if (!enGroupe && !autreCarte)
+        await deps
+          .recordDeadlineLine({
+            ownerUserId,
+            threadId,
+            agentId: request.action.botId,
+            id: line.id,
+            text: `${line.text}${actionAVerifier(request)}`,
+          })
+          .catch((error: unknown) =>
+            console.error(
+              JSON.stringify({
+                type: "approval-resume-cut-off-thread-error",
+                error: reasonWithoutStatement(error),
+                timestamp: new Date().toISOString(),
+              }),
+            ),
+          );
       await channelStore.recordActivity(
         await actorFor(ownerUserId),
         source.channelId,

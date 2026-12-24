@@ -15,7 +15,20 @@
  * Postgres considered expired on arrival, and the next replica to look took the item straight out
  * from under the first. Both then ran it. Every time this file names a moment it names it in SQL.
  */
-import { and, eq, gte, isNull, like, lt, or, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  gt,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  like,
+  lt,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import postgres from "postgres";
 import type { Database } from "../db/client";
 import { workItems } from "../db/schema";
@@ -160,6 +173,13 @@ export type WorkQueue = {
     owner: string;
     leaseMs: number;
   }) => Promise<boolean>;
+  /**
+   * Escouade (#2160) : les prises qu'un serveur arrêté a laissées. Leur bail passe tout de suite, au
+   * lieu d'être attendu : la prochaine prise les lit coupées (`cutOff`). Le propriétaire et le nombre
+   * d'essais restent. À n'appeler qu'au démarrage, le verrou d'instance tenu et avant toute boucle :
+   * aucune prise n'est alors celle d'un serveur qui tourne. Rend combien de prises étaient tenues.
+   */
+  expirerLesPrises: (kinds: readonly string[]) => Promise<number>;
   /**
    * Done. False means the lease had already gone to somebody else, so this was not ours to finish.
    */
@@ -404,6 +424,22 @@ export function createWorkQueue(database: Database): WorkQueue {
         .where(ours(kind, key, owner))
         .returning({ key: workItems.key });
       return Boolean(renewed);
+    },
+
+    async expirerLesPrises(kinds) {
+      const laissees = await database
+        .update(workItems)
+        .set({ leaseUntil: sql`now()` })
+        .where(
+          and(
+            inArray(workItems.kind, [...kinds]),
+            isNotNull(workItems.claimedBy),
+            isNull(workItems.finishedAt),
+            gt(workItems.leaseUntil, sql`now()`),
+          ),
+        )
+        .returning({ key: workItems.key });
+      return laissees.length;
     },
 
     async finish({ kind, key, owner, reason }) {

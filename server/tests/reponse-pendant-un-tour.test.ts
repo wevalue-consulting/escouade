@@ -277,6 +277,7 @@ function fileEnMemoire() {
   const file: WorkQueue = {
     offer: pasIci,
     renew: pasIci,
+    expirerLesPrises: pasIci,
     purge: pasIci,
     async claim({ kind, owner, limit = 1 }) {
       const pris: WorkItem[] = [];
