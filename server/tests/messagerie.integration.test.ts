@@ -2730,8 +2730,9 @@ describe("une réponse garde le fil du courriel reçu (#2169)", () => {
       try {
         await client.mailboxOpen("Drafts", { readOnly: true });
         const message = await client.fetchOne("*", { source: true });
-        if (!message || !message.source) throw new Error("aucun brouillon");
-        await verifierLeFil(message.source);
+        const source = message ? message.source : undefined;
+        if (!source) throw new Error("aucun brouillon");
+        await verifierLeFil(source);
       } finally {
         await client.logout().catch(() => client.close());
       }
