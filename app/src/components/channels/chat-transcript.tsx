@@ -142,6 +142,7 @@ import {
   evenementsPourPersonne,
   lectureAgendaPourPersonne,
 } from "@/lib/plugins/agenda-evenements";
+import { sujetDeLaLecture } from "@/lib/plugins/nom-du-fichier";
 import { mailWords, SEND_MAIL_TOOL } from "@/lib/plugins/recu-courriel";
 import {
   type confirmationSuite,
@@ -167,8 +168,8 @@ import {
   unfinishedOf,
   unofferedTool,
 } from "@/lib/plugins/tool-result";
-import { useResultatsDesDemandes } from "@/lib/resultats-des-demandes";
 import { useResultVisibility } from "@/lib/product-telemetry";
+import { useResultatsDesDemandes } from "@/lib/resultats-des-demandes";
 import {
   type Lectures,
   replyMarkdownComponents,
@@ -2628,8 +2629,14 @@ export function ServerToolLine({
     );
   // The file a file step read or saved, as a computer's own file steps name it; a step on a folder
   // on the person's computer names the folder too ("todo.txt in share").
+  // Escouade (#2131) : une lecture de Fichiers nomme aussi le sien, dit par la réponse.
   const detail =
-    named.detail ??
+    sujetDeLaLecture(
+      name,
+      args,
+      result === undefined ? undefined : asText(result),
+      named.detail,
+    ) ??
     folderStepSubject(name, args, folders) ??
     ownToolSubject(name, args);
   /*

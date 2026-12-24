@@ -66,6 +66,7 @@ import {
   markdownTranslations,
   toolResultRemarkPlugins,
 } from "@/lib/markdown";
+import { sujetDeLaLecture } from "@/lib/plugins/nom-du-fichier";
 import { SEND_MAIL_TOOL } from "@/lib/plugins/recu-courriel";
 import { ecritureSuite } from "@/lib/plugins/recu-suite";
 import {
@@ -598,7 +599,9 @@ function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
 
   const [, server = "", ...rest] = name.split("__");
   const role = researchRoleOfTool(server, rest.join("__"));
-  const { label, detail } = readToolName(name);
+  const { label, detail: application } = readToolName(name);
+  // Escouade (#2131) : une lecture de Fichiers nomme son fichier, réussie ou non.
+  const detail = sujetDeLaLecture(name, args, answer, application);
   const urls = role === "fetch" ? urlsOf(args) : [];
   const sources =
     role && !outcome.failed && !refused && !unfinished && body
