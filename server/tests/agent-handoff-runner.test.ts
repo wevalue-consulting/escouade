@@ -6,12 +6,14 @@ import { Observable } from "rxjs";
 import { readRunAssertion } from "../src/agents/callback-token";
 import {
   createHandoffDelivery,
+  EchecApresActionError,
   ThreadBusyError,
 } from "../src/agents/handoff-delivery";
 import {
   createHandoffRunner,
   type HandoffWork,
   relaisCoupe,
+  relaisInacheve,
 } from "../src/agents/handoff-runner";
 import { signHandoffDeliveryRun } from "../src/agents/handoff-signing";
 import { serverTurnAdmission } from "../src/agents/turn-admission";
@@ -48,6 +50,8 @@ function runner(options?: {
   /** What the delivery says the Bot answered. Null — nothing worth relaying — unless a test cares. */
   answer?: string | null;
   onSettled?: () => Promise<void>;
+  /** La base refuse cette écriture de la file. */
+  enPanne?: "finish" | "offer";
 }) {
   const calls: Array<{ verb: string; key: string; owner?: string }> = [];
   const events: string[] = [];
@@ -71,6 +75,7 @@ function runner(options?: {
     renew: async () => true,
     finish: async ({ key, owner }: { key: string; owner: string }) => {
       calls.push({ verb: "finish", key, owner });
+      if (options?.enPanne === "finish") throw new Error("base coupée");
       return true;
     },
     release: async ({
@@ -99,6 +104,7 @@ function runner(options?: {
       payload?: Record<string, unknown>;
     }) => {
       calls.push({ verb: "offer", key });
+      if (options?.enPanne === "offer") throw new Error("base coupée");
       offered.push(payload as unknown as HandoffWork);
     },
   } as unknown as WorkQueue;
@@ -371,6 +377,32 @@ describe("delivering a hop", () => {
     });
     await sweep.sweep();
     expect(delivered).toHaveLength(1);
+  });
+
+  test("un tour fini que la base n'a pas pu noter n'est pas rendu à la file, et sa réponse part", async () => {
+    const {
+      runner: sweep,
+      calls,
+      offered,
+    } = runner({ answer: "C'est fait.", enPanne: "finish" });
+    await sweep.sweep();
+    expect(calls.map(({ verb }) => verb)).toEqual(["finish", "offer"]);
+    expect(offered).toMatchObject([{ answer: "C'est fait." }]);
+  });
+
+  test("un échec après une action est dit et clos ; si l'avis ne peut pas partir, le relais n'est pas clos", async () => {
+    const deliver = async () => {
+      throw new EchecApresActionError(new Error("Panne du modèle."));
+    };
+    const dit = runner({ deliver });
+    await dit.runner.sweep();
+    expect(dit.calls.map(({ verb }) => verb)).toEqual(["offer", "finish"]);
+    expect(dit.offered).toMatchObject([{ answer: relaisInacheve(WORK.task) }]);
+
+    const muet = runner({ deliver, enPanne: "offer" });
+    await muet.runner.sweep();
+    // Ni clos, ni rendu : son bail passé, il est lu coupé, et l'avis repart.
+    expect(muet.calls.map(({ verb }) => verb)).toEqual(["offer"]);
   });
 
   /*

@@ -4,6 +4,7 @@ import { LockLapsedError, ThreadLockLostError } from "@openbot/toolkit/lease";
 import { Observable } from "rxjs";
 import {
   createHandoffDelivery,
+  EchecApresActionError,
   HandoffAccessError,
 } from "../src/agents/handoff-delivery";
 import type { HandoffWork } from "../src/agents/handoff-runner";
@@ -395,6 +396,77 @@ describe("the conversation that crosses a hop", () => {
     expect(ask).toContain("assistant: I have asked them.");
     expect(ask).not.toContain("Handed to Researcher");
     expect(ask).toEndWith("the ask");
+  });
+});
+
+/**
+ * Escouade (#2078) : chaque essai d'un relais est un tour neuf, qui ne sait rien du précédent. Un tour
+ * qui échoue après un outil qui a pu écrire se distingue donc des autres, pour n'être pas réessayé.
+ */
+describe("un tour qui échoue après un outil", () => {
+  /** Le collègue appelé demande `outil`, puis son modèle échoue, ou ne répond plus. */
+  const echoueApres = (outil: string, fin: "panne" | "silence") => {
+    const appel = { toolCallId: "call-1", toolCallName: outil };
+    const agent = Object.assign(stubAgent(), {
+      runAgent: async (
+        _input: unknown,
+        config?: { onEvent?: (emitted: { event: unknown }) => void },
+      ) => {
+        for (const type of ["TOOL_CALL_START", "TOOL_CALL_END"])
+          config?.onEvent?.({ event: { type, ...appel } });
+      },
+    });
+    return createHandoffDelivery({
+      ecart: async () => null,
+      admission: serverTurnAdmission,
+      deadlineMs: fin === "silence" ? 20 : 5_000,
+      agentFor: async () => agent as unknown as AbstractAgent,
+      history: async () => PRIOR,
+      newRunId: () => "run-2",
+      mintThreadId: () => "scratch-thread",
+      lock: {
+        acquire: async () => ({ runId: "platform-run" }),
+        renew: async () => {},
+        release: async () => {},
+      },
+      runner: {
+        run: (request) =>
+          new Observable<BaseEvent>((subscriber) => {
+            void (request.agent as AbstractAgent)
+              .runAgent(request.input as never)
+              .then(() => {
+                if (fin === "silence") return;
+                subscriber.next({
+                  type: "RUN_ERROR",
+                  message: "Panne du modèle.",
+                } as BaseEvent);
+                subscriber.complete();
+              });
+          }),
+      },
+    })
+      .deliver({ work: WORK, message: "Task: x", assertion: "signed" })
+      .then(
+        () => "abouti",
+        (error: unknown) =>
+          error instanceof EchecApresActionError ? "a pu agir" : "sans effet",
+      );
+  };
+
+  test.each([
+    { outil: "remember_personal_fact", fin: "panne", lu: "a pu agir" },
+    // Le délai dépassé : l'outil court peut-être encore, sans résultat.
+    { outil: "remember_personal_fact", fin: "silence", lu: "a pu agir" },
+    { outil: "computer_click", fin: "panne", lu: "a pu agir" },
+    { outil: "mcp__lasuite-drive__upload_file", fin: "panne", lu: "a pu agir" },
+    // Le collègue IA externe a ses outils à lui, inconnus ici : dans le doute, il a pu agir.
+    { outil: "envoyer_facture", fin: "panne", lu: "a pu agir" },
+    { outil: "mcp__inconnue__liste", fin: "panne", lu: "a pu agir" },
+    { outil: "mcp__lasuite-drive__read_file", fin: "panne", lu: "sans effet" },
+    { outil: "computer_snapshot", fin: "panne", lu: "sans effet" },
+    { outil: "recall_personal_memory", fin: "silence", lu: "sans effet" },
+  ] as const)("$outil, puis $fin : $lu", async ({ outil, fin, lu }) => {
+    expect(await echoueApres(outil, fin)).toBe(lu);
   });
 });
 

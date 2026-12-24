@@ -270,8 +270,8 @@ export function createHandoffRunner(options: {
    * modèle, comme sa réponse.
    *
    * Seulement un relais commencé (`commence`, écrit juste avant de lancer le collègue, et retiré quand
-   * le relais est rendu à la file) : pris avec d'autres et jamais lancé, il part. La réponse qui revient (`answerIn`) n'est pas concernée : la
-   * livrer de nouveau ne refait rien.
+   * le relais est rendu à la file) : pris avec d'autres et jamais lancé, il part. La réponse qui
+   * revient (`answerIn`) n'est pas concernée : la livrer de nouveau ne refait rien.
    */
   const coupe = async (
     report: HandoffRunReport,
@@ -545,6 +545,8 @@ export function createHandoffRunner(options: {
             continue;
           }
 
+          // Escouade (#2078) : ce que le collègue a répondu, une fois son tour fini.
+          let rendu: { answer: string | null } | undefined;
           try {
             // #1264. Chaque élément a sa propre personne, y compris au retour.
             // Vérifier avant de signer, lire le fil ou lancer le collègue.
@@ -562,6 +564,7 @@ export function createHandoffRunner(options: {
                   assertion: sign(work, { key: item.key, owner }),
                 }),
             );
+            rendu = { answer };
             const kept = await queue.finish({
               kind: HANDOFF_KIND,
               key: item.key,
@@ -638,6 +641,27 @@ export function createHandoffRunner(options: {
               },
             });
           } catch (error) {
+            /*
+             * Escouade (#2078) : le tour a eu lieu, c'est la suite qui a échoué (la base, le plus
+             * souvent). Rendu à la file, le relais referait l'action. Sa réponse part, et la ligne
+             * garde sa marque : son bail passé, elle est lue coupée et close, sans second avis, la
+             * réponse portant la même clé.
+             */
+            if (rendu && !work.answerIn) {
+              ours.delete(item.key);
+              if (rendu.answer)
+                await relay(work, item.key, rendu.answer).catch((failure) =>
+                  console.warn(
+                    "Could not queue the relay for a hop that ran.",
+                    reasonWithoutStatement(failure),
+                  ),
+                );
+              report.skipped.push({
+                key: item.key,
+                reason: "it ran, but could not be recorded as delivered",
+              });
+              continue;
+            }
             if (error instanceof BotPausedError) {
               ours.delete(item.key);
               await notDelivered(report, work, item, error.message, startedAt);
@@ -671,13 +695,17 @@ export function createHandoffRunner(options: {
              */
             if (error instanceof EchecApresActionError) {
               ours.delete(item.key);
-              await relay(work, item.key, relaisInacheve(work.task)).catch(
-                (failure) =>
-                  console.warn(
-                    "Could not queue the notice for a hop that failed after acting.",
-                    reasonWithoutStatement(failure),
-                  ),
-              );
+              try {
+                await relay(work, item.key, relaisInacheve(work.task));
+              } catch (failure) {
+                // Pas clos sans l'avoir dit : son bail passé, il est lu coupé, et l'avis repart.
+                console.warn(
+                  "Could not queue the notice for a hop that failed after acting.",
+                  reasonWithoutStatement(failure),
+                );
+                report.skipped.push({ key: item.key, reason: error.message });
+                continue;
+              }
               await notDelivered(
                 report,
                 work,

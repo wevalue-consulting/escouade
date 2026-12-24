@@ -20,8 +20,7 @@ import {
 import { answeredBy, answerMessageId } from "@openbot/shared/handoff-markers";
 import {
   APP_TOOL_PREFIX,
-  computerActionMayHaveRun,
-  mayHaveWritten,
+  COMPUTER_LOOKS,
 } from "@openbot/shared/unanswered-calls";
 import { keepLease } from "@openbot/toolkit/lease";
 import {
@@ -71,12 +70,42 @@ export class EchecApresActionError extends Error {
 }
 
 /**
- * Vrai pour un outil qui a pu changer quelque chose. Dans le doute, vrai (`shared/unanswered-calls.ts`) :
- * une lecture d'application n'est sûre que si le catalogue la nomme (`reviewedRead`).
+ * Les outils hors application qui ne changent rien : ceux que `shared/unanswered-calls.ts` dit sans
+ * effet, et les états que le runtime pose lui-même.
+ */
+const NE_FONT_QUE_LIRE: ReadonlySet<string> = new Set([
+  ...COMPUTER_LOOKS,
+  // Le produit.
+  "host_list_folders",
+  "host_list_files",
+  "host_read_file",
+  "recall_personal_memory",
+  "list_follow_ups",
+  "list_goals",
+  "search_tools",
+  "load_skill",
+  "show_app_access",
+  "offer_check_in",
+  "AGUISendStateSnapshot",
+  "AGUISendStateDelta",
+  // Le harnais de Claude Code.
+  "Read",
+  "Grep",
+  "Glob",
+  "LS",
+  "WebFetch",
+  "WebSearch",
+  "TodoWrite",
+  "TaskUpdate",
+]);
+
+/**
+ * Vrai pour un outil qui a pu changer quelque chose. DANS LE DOUTE, VRAI : l'outil d'un collègue IA
+ * externe a un nom inconnu ici, et une lecture d'application n'est sûre que si le catalogue la nomme
+ * (`reviewedRead`).
  */
 function aPuEcrire(outil: string): boolean {
-  if (!outil.startsWith(APP_TOOL_PREFIX))
-    return mayHaveWritten(outil) || computerActionMayHaveRun(outil);
+  if (!outil.startsWith(APP_TOOL_PREFIX)) return !NE_FONT_QUE_LIRE.has(outil);
   const [, server = "", ...reste] = outil.split("__");
   return !reviewedRead(catalogueEntry(server), reste.join("__"), {
     destructive: false,
