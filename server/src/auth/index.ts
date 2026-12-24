@@ -164,7 +164,10 @@ function domainRefusal(): APIError {
   });
 }
 
-/** Escouade (#2026) : les connexions qu'une même adresse IP peut commencer, en secondes et en nombre. */
+/**
+ * Escouade (#2026) : les connexions qu'une même adresse IP peut commencer, par chemin. La fenêtre
+ * glisse : Better Auth remet le compte à zéro après `window` secondes sans demande acceptée.
+ */
 export const SIGN_IN_START_LIMIT = { window: 10, max: 100 };
 
 /** Escouade (#633) : une adresse hors de `SIGNIN_ALLOWED_EMAILS`, même d'un domaine admis. */
@@ -677,10 +680,10 @@ export function createAuth(
      * Escouade (#2026) : combien de connexions une même adresse IP peut commencer.
      *
      * En production, Better Auth refuse la quatrième demande en dix secondes sous `/sign-in`, une
-     * règle faite pour les mots de passe. Escouade n'en a pas : ces deux chemins ne font qu'envoyer
-     * chez un fournisseur d'identité. Or les agents d'un même bâtiment sortent souvent par une seule
-     * adresse, et toute l'instance partage le même compte quand l'adresse n'est pas lisible.
-     * Le quatrième d'une salle de formation était refusé.
+     * règle faite pour les mots de passe. Aucun mot de passe ni code à deviner ne passe par ces deux
+     * chemins. Or les agents d'un même bâtiment sortent souvent par une seule adresse, et toute
+     * l'instance partage le même compte quand l'adresse n'est pas lisible. Le quatrième d'une salle de
+     * formation était refusé.
      *
      * Une limite demeure, celle des autres routes de Better Auth. Tout autre chemin sous `/sign-in`
      * garde la règle stricte.

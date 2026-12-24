@@ -1965,15 +1965,16 @@ adresse déjà inscrite par un autre moyen de connexion (`account_not_linked`), 
 fournisseur. Un autre code donne une phrase générique. La page n'écrit jamais le texte de l'adresse
 (ni `error` ni `error_description`) : n'importe qui peut fabriquer un lien vers `/sign?error=…`.
 
-**Une ouverture de service ou une formation ne bloque plus personne** (#2026). En production, une même
-adresse IP peut commencer 100 connexions par tranche de 10 secondes, par bouton de fournisseur comme
-par adresse professionnelle. Au-delà, la personne attend quelques secondes et recommence. La limite
-était de 3 : les agents d'un même bâtiment, qui sortent souvent par une seule adresse, se bloquaient
-entre eux. Ces deux chemins ne reçoivent ni mot de passe ni code : ils envoient la personne chez son
-fournisseur d'identité.
+**Une salle entière peut se connecter en même temps** (#2026). En production, une même adresse IP peut
+commencer 100 connexions de suite par les boutons des fournisseurs, et 100 par adresse professionnelle.
+Chaque compte repart de zéro après 10 secondes sans nouvelle connexion acceptée. Si les arrivées ne
+s'arrêtent pas, la 101e personne est donc refusée, même au bout de plusieurs minutes : elle attend
+10 secondes au plus et recommence. La limite était de 3 : les agents d'un même bâtiment, qui sortent
+souvent par une seule adresse, se bloquaient entre eux. Aucun mot de passe ni code à deviner ne passe
+par ces deux chemins ; ceux qui en reçoivent gardent la limite de 3.
 
 Escouade lit l'adresse dans l'en-tête `X-Forwarded-For`, que votre mandataire doit remplir avec
-l'adresse de la personne. Toute l'instance partage un seul compte de 100 dans trois cas : l'en-tête est
+l'adresse de la personne. Toute l'instance partage les mêmes comptes dans trois cas : l'en-tête est
 absent, il porte plusieurs adresses (deux mandataires qui se suivent), ou votre mandataire y met la
 même adresse pour tout le monde, par exemple celle d'un répartiteur placé devant lui.
 

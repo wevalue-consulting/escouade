@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import { beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { like } from "drizzle-orm";
 import { createAuth, SIGN_IN_START_LIMIT } from "../src/auth";
 import { loadConfig } from "../src/config";
 import { createDatabase } from "../src/db/client";
+import { verifications } from "../src/db/schema";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 import { testEnvironment } from "./support/environment";
 
@@ -21,6 +23,13 @@ const auth = createAuth(
   loadConfig(testEnvironment({ BETTER_AUTH_URL: BASE, TRUSTED_ORIGINS: APP })),
   database,
 );
+
+// Chaque connexion commencée écrit une ligne, qui porte l'adresse de retour de ce fichier.
+afterAll(async () => {
+  await database
+    .delete(verifications)
+    .where(like(verifications.value, `%${APP}%`));
+});
 
 let address = "";
 beforeEach(async () => {
