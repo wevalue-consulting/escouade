@@ -36,6 +36,8 @@ accès, et vous rend compte. Son interrupteur **Vigilance renforcée** fait dema
 chaque modification, même si une règle ou une autorisation du sujet la permet déjà. Vous pouvez
 **Autoriser une fois** ou **Refuser**. Si vous désactivez la vigilance, vos autorisations
 enregistrées reprennent effet. La vigilance ne change rien aux lectures.
+Dans une fenêtre basse ou zoomée, les boutons restent en bas de l'écran ; le texte défile au-dessus
+(#2157).
 
 Votre administration choisit si cet interrupteur est activé tant que vous n'avez rien choisi.
 Dès que vous le basculez, ici ou dans **Paramètres → Validations**, votre choix est gardé et c'est lui
