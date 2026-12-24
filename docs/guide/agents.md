@@ -70,6 +70,9 @@ sur le bouton **Écrire à…**. Ce bouton ouvre votre sujet en cours avec lui o
 sans envoyer de message.
 Voir [Un collègue IA, des sujets](#un-collègue-ia-des-sujets).
 
+Sur l'accueil, vous pouvez aussi taper `@` et choisir dans la liste. Les collègues IA du même nom y ont
+leur mention **(catalogue)** ; votre message, lui, garde le nom seul (#2063).
+
 **Garder dans votre barre de gauche** (#1055). Sous la liste, cochez jusqu'à trois collègues IA à
 garder sous la main : rien n'est coché d'avance. Quand vous pressez **Écrire à…**, ils sont
 épinglés en tête de votre barre de gauche, avec leurs sujets, comme avec **Épingler** (voir
