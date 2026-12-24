@@ -469,6 +469,10 @@ afterAll(async () => {
   expect(laissees).toEqual([]);
 });
 
+/** #2111 : dans un corps en texte brut, `[texte](adresse)` se lit `texte (adresse)`. */
+const lienEnClair = (texte: string) =>
+  texte.replace(/!?\[([^\]]+)\]\(([^)]+)\)/, "$1 ($2)");
+
 describe("l'ajout par l'administrateur", () => {
   test("le catalogue écrit la ligne et le registre liste les huit outils, avec leur effet", async () => {
     const [ligne] = await database
@@ -2007,7 +2011,7 @@ describe("ce qu'un tiers écrit hors du corps n'écrit pas de Markdown, et son a
       const brouillon = await simpleParser(brut ?? Buffer.alloc(0));
       expect(brouillon.subject).toBe(`Re: ${SUJET}`);
       expect(brouillon.text?.trim()).toBe(
-        `Bonjour,\n\nÀ propos de « ${SUJET} » : le dossier est sur \\\\serveur\\partage.`,
+        `Bonjour,\n\nÀ propos de « ${lienEnClair(SUJET)} » : le dossier est sur \\\\serveur\\partage.`,
       );
     });
   });

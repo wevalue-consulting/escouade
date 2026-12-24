@@ -1,0 +1,171 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+
+import { describe, expect, test } from "bun:test";
+import {
+  readBeforeApproval as avantMessagerie,
+  listTools as outilsMessagerie,
+} from "../src/plugins/messagerie";
+import {
+  readBeforeApproval as avantGraph,
+  callTool as graph,
+  listTools as outilsGraph,
+} from "../src/plugins/microsoft-graph";
+import { sansMiseEnForme, TEXTE_BRUT } from "../src/plugins/texte-brut";
+
+/** #2111 : ce qui part en texte brut chez un tiers se lit sans signes Markdown. */
+
+const COMPTE_RENDU = `Bonjour,
+
+## Compte rendu du comité ##
+
+**Présents :** Élodie Durand
+
+### Décisions
+
+- Le budget est **adopté** à 45 000 €.
+- L'accès est reporté au *second semestre*.
+
+1. Chiffrer les travaux
+
+| Action | Responsable | Échéance |
+|---|---|---|
+| Chiffrer | **É. Durand** | 20 janvier |
+| Prévenir | | 5 janvier |
+
+Source : [délibération](https://exemple.gouv.fr/d_12)
+
+Alice
+-- 
+Mairie`;
+
+const LISIBLE = `Bonjour,
+
+Compte rendu du comité
+
+Présents : Élodie Durand
+
+Décisions
+
+- Le budget est adopté à 45 000 €.
+- L'accès est reporté au second semestre.
+
+1. Chiffrer les travaux
+
+- Action : Chiffrer ; Responsable : É. Durand ; Échéance : 20 janvier
+- Action : Prévenir ; Échéance : 5 janvier
+
+Source : délibération (https://exemple.gouv.fr/d_12)
+
+Alice
+-- 
+Mairie`;
+
+describe("sansMiseEnForme", () => {
+  test("un compte rendu perd ses signes et rien d'autre", () => {
+    expect(sansMiseEnForme(COMPTE_RENDU)).toBe(LISIBLE);
+  });
+
+  test("un second passage ne change plus rien : la reprise d'un appel validé écrit ce que la carte montrait", () => {
+    for (const texte of [COMPTE_RENDU, "**# Titre**", "***a***", "`**b**`"]) {
+      const ecrit = sansMiseEnForme(texte);
+      expect(sansMiseEnForme(ecrit)).toBe(ecrit);
+    }
+  });
+
+  test.each([
+    "2*3*4 = 24, snake_case, __init__.py",
+    "Prix* hors taxe\n\n* révisable",
+    "~30 à ~40 personnes, ~~annulé~~",
+    "#3 est réglé, N° 5",
+    "> cité\n\nAlice\n---\nMairie",
+    "Titre\n=====",
+    "```\n**code**\n```",
+    "Voir <https://exemple.fr/a_b> ou https://exemple.fr/c_d_e",
+    "Bonjour  \r\nligne\r\n\r\nfin ",
+  ])("ce qui n'est pas une mise en forme reste : %j", (texte) => {
+    expect(sansMiseEnForme(texte)).toBe(texte);
+  });
+
+  test("une adresse n'est jamais cachée par le texte de son lien", () => {
+    expect(sansMiseEnForme("[Portail](https://tiers.example/x)")).toBe(
+      "Portail (https://tiers.example/x)",
+    );
+    expect(sansMiseEnForme("![plan](https://tiers.example/p.png)")).toBe(
+      "plan (https://tiers.example/p.png)",
+    );
+    expect(sansMiseEnForme("[bob@a.fr](mailto:bob@a.fr)")).toBe("bob@a.fr");
+  });
+
+  test("un texte que l'analyseur ne supporte pas reste tel quel", () => {
+    const profond = `${">".repeat(19_000)}**a**`;
+    expect(sansMiseEnForme(profond)).toBe(profond);
+    const long = `**a** ${"b".repeat(20_000)}`;
+    expect(sansMiseEnForme(long)).toBe(long);
+  });
+});
+
+describe("avant la carte", () => {
+  test("messagerie : l'envoi et le brouillon, le corps seulement", async () => {
+    for (const outil of ["send_mail", "create_draft"]) {
+      const args = {
+        to: ["bob@ministere.example"],
+        subject: "Point **2**",
+        body: COMPTE_RENDU,
+      };
+      expect(await avantMessagerie(outil, args)).toEqual({
+        args: { ...args, body: LISIBLE },
+      });
+    }
+  });
+
+  test("Microsoft 365 : le brouillon et l'invitation, et Graph reçoit ce texte", async () => {
+    const futur = {
+      start: "2099-01-05T09:00:00+01:00",
+      end: "2099-01-05T10:00:00+01:00",
+    };
+    const invitation = await avantGraph("create_event", {
+      subject: "Suivi",
+      ...futur,
+      body: COMPTE_RENDU,
+    });
+    expect(invitation).toMatchObject({ args: { body: LISIBLE } });
+    const brouillon = await avantGraph("create_draft", {
+      to: ["bob@ministere.example"],
+      subject: "CR",
+      body: `\\[EXT] ${COMPTE_RENDU}`,
+    });
+    if (!brouillon || !("args" in brouillon)) throw new Error("rien de changé");
+    const recus: string[] = [];
+    const vrai = globalThis.fetch;
+    globalThis.fetch = (async (_: unknown, init?: RequestInit) => {
+      recus.push(String(init?.body));
+      return Response.json({ id: "1" }, { status: 201 });
+    }) as typeof fetch;
+    try {
+      await graph(
+        { url: "https://graph.microsoft.com/v1.0", token: "factice" },
+        "create_draft",
+        brouillon.args,
+      );
+    } finally {
+      globalThis.fetch = vrai;
+    }
+    expect(JSON.parse(recus[0] ?? "{}").body).toEqual({
+      contentType: "Text",
+      content: `[EXT] ${LISIBLE}`,
+    });
+  });
+
+  test("les outils disent au modèle que ce champ part en texte brut", async () => {
+    const outils = [
+      ...(await outilsMessagerie({ url: "" })),
+      ...(await outilsGraph({ url: "" })),
+    ].filter((outil) =>
+      ["send_mail", "create_draft", "create_event"].includes(outil.name),
+    );
+    expect(outils).toHaveLength(4);
+    for (const outil of outils)
+      expect(JSON.stringify(outil.inputSchema)).toContain(TEXTE_BRUT);
+  });
+});

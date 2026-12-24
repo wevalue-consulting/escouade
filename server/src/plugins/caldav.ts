@@ -108,6 +108,7 @@ import {
 } from "./caldav-ics";
 import { agendaFor, agendaSetupCause } from "./catalogue";
 import { markdownBlockStart, markdownText } from "./markdown-link";
+import { champSansMiseEnForme, TEXTE_BRUT } from "./texte-brut";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
 import { estAdresseNue } from "./messagerie-coffre";
 import { freeSlots, timeWindow } from "./microsoft-graph";
@@ -183,7 +184,7 @@ const WRITE_FIELDS = {
   location: { type: "string", description: "Where, one line. Optional." },
   description: {
     type: "string",
-    description: `Notes, at most ${APPROVAL_PREVIEW_CHARS} characters. Optional.`,
+    description: `Notes, at most ${APPROVAL_PREVIEW_CHARS} characters. Optional. ${TEXTE_BRUT}`,
   },
   overlapAccepted: {
     type: "boolean",
@@ -1562,14 +1563,21 @@ export async function readBeforeApproval(
     approvedCall?: true;
   }>,
   environment: Environment = process.env,
-): Promise<{ refusal: string } | null> {
+): Promise<
+  | { refusal: string; args?: undefined }
+  | { args: Record<string, unknown>; refusal?: undefined }
+  | null
+> {
   const genre = ECRITURES[toolName];
   if (!genre) return null;
   const configuration = configurationOuRefus(environment);
-  const e = ecritureDe(genre, args, configuration.fuseau);
+  // #2111 : la description part en texte brut ; la carte la montre déjà sans ses signes Markdown.
+  const ecrits = champSansMiseEnForme(args, "description");
+  const carte = ecrits ? { args: ecrits } : null;
+  const e = ecritureDe(genre, ecrits ?? args, configuration.fuseau);
   if (typeof e === "string") return { refusal: e };
   const { actorId, signal, answeredCall, approvedCall } = await connection();
-  if (!actorId) return null;
+  if (!actorId) return carte;
   try {
     const session = await ouvrir(environment, actorId, signal);
     const agenda = agendaNomme(session, e.calendar);
@@ -1598,7 +1606,7 @@ export async function readBeforeApproval(
     if (!dejaLa && passee) return { refusal: passee };
     if (!dejaLa && lignes.length && !e.overlapAccepted)
       return { refusal: refusChevauchement(lignes, false) };
-    return null;
+    return carte;
   } catch (error) {
     if (error instanceof EchecCalDav)
       return { refusal: echecDe(error, true).text };

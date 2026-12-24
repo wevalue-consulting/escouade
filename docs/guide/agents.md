@@ -2698,6 +2698,18 @@ d'un document Docs ou d'un fichier déposé dans Fichiers (du Markdown, où `\[`
 fichier texte ou CSV, où une barre oblique peut compter), et les valeurs écrites dans Grist (le
 collègue IA les lit en JSON, sans barre ajoutée).
 
+**Un courriel part sans signes Markdown** (#2111). Un courriel, un brouillon, le texte d'une invitation
+Outlook et les notes d'une entrée d'agenda partent en texte brut. Si le collègue IA y a mis des signes
+de mise en forme, ils sont retirés **avant la carte**, qui montre le texte tel qu'il partira :
+
+- « ## Décisions » devient « Décisions », et le gras ou l'italique perd ses étoiles ;
+- un lien garde son adresse : « délibération (https://…) » ;
+- chaque ligne d'un tableau devient une ligne « - Action : Chiffrer ; Échéance : 20 janvier ».
+
+Les puces, les numéros et les citations restent, comme un texte barré, qui se lirait sinon comme
+valable. Un texte de plus de 20 000 caractères n'est pas changé. Pour envoyer un compte rendu mis en
+forme, copiez la réponse et collez-la dans votre messagerie, ou déposez-la dans Docs.
+
 **Un envoi par une application connectée garde ses barres obliques.** Un message posté par
 l'application Slack, une page écrite dans Notion, tout ce qui part par un serveur MCP, Composio ou
 Arcade, part tel que le collègue IA l'a écrit. Escouade ne connaît pas les champs de ces logiciels :

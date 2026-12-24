@@ -58,6 +58,7 @@ import {
   markdownLine,
   markdownText,
 } from "./markdown-link";
+import { CORPS_EN_TEXTE_BRUT, champSansMiseEnForme } from "./texte-brut";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
 import {
   type AccesMessagerie,
@@ -333,7 +334,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
             "Copy recipients' bare email addresses, in the organisation's domains.",
         },
         subject: { type: "string", description: "The subject, one line." },
-        body: { type: "string", description: "The text of the message." },
+        body: { type: "string", description: CORPS_EN_TEXTE_BRUT },
       },
       required: ["to", "subject", "body"],
     },
@@ -377,7 +378,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
             "Copy recipients' bare email addresses, in the organisation's domains.",
         },
         subject: { type: "string", description: "The subject, one line." },
-        body: { type: "string", description: "The text of the message." },
+        body: { type: "string", description: CORPS_EN_TEXTE_BRUT },
       },
       required: ["to", "subject", "body"],
     },
@@ -722,7 +723,9 @@ export async function readBeforeApproval(
   args: Record<string, unknown>,
 ): Promise<{ args: Record<string, unknown> } | null> {
   if (toolName !== "create_draft" && toolName !== "send_mail") return null;
-  const ecrit = brouillonSansEchappement(args);
+  const sansBarres = brouillonSansEchappement(args);
+  // #2111 : le texte part en texte brut, sans les signes Markdown que le modèle y a mis.
+  const ecrit = champSansMiseEnForme(sansBarres ?? args, "body") ?? sansBarres;
   return ecrit ? { args: ecrit } : null;
 }
 

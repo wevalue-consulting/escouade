@@ -460,6 +460,25 @@ describe.each(["radicale", "sabre"] as const)(
       expect(serveur.agendas.get("service")?.objets.size).toBe(2);
     });
 
+    test("#2111 : les notes perdent leurs signes Markdown avant la carte, et l'agenda reçoit ce texte", async () => {
+      const args = {
+        ...RAPPEL,
+        start: "2026-12-22T09:00:00+01:00",
+        end: "2026-12-22T09:30:00+01:00",
+        description: "## Ordre du jour\n\n- **Budget**",
+      };
+      const carte = await avant("create_reminder", args);
+      const vus = { ...args, description: "Ordre du jour\n\n- Budget" };
+      expect(carte).toEqual({ args: vus });
+      // La reprise de l'appel validé ne change plus rien.
+      expect(await avant("create_reminder", vus)).toBeNull();
+      expect((await appel("create_reminder", vus)).isError).toBe(false);
+      const ecrits = [...(serveur.agendas.get("travail")?.objets ?? [])];
+      const [ressource, ics] = ecrits.at(-1) ?? [];
+      expect(ics).toContain("DESCRIPTION:Ordre du jour\\n\\n- Budget");
+      if (ressource) serveur.agendas.get("travail")?.objets.delete(ressource);
+    });
+
     test("un rappel inscrit et relu ; la reprise ne dépose rien de plus", async () => {
       const travail = serveur.agendas.get("travail");
       const avantN = travail?.objets.size ?? 0;
