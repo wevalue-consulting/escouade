@@ -360,11 +360,14 @@ describe.skipIf(!asked)("la barre de gauche dans un écran bas (#2054)", () => {
         const cadre = liste?.parentElement;
         const menu = document.querySelector('[data-sidebar="footer"]');
         if (!liste || !cadre || !menu) throw new Error("barre absente");
-        const hauteur = liste.clientHeight;
+        const bas = liste.getBoundingClientRect().bottom;
+        const entieres = [...liste.querySelectorAll("[data-ligne]")].filter(
+          (ligne) => ligne.getBoundingClientRect().bottom <= bas,
+        ).length;
         const defile = cadre.scrollHeight > cadre.clientHeight;
         cadre.scrollTop = cadre.scrollHeight;
         return {
-          hauteur,
+          entieres,
           defile,
           menuAtteint:
             menu.getBoundingClientRect().bottom <= window.innerHeight + 1,
@@ -381,8 +384,7 @@ describe.skipIf(!asked)("la barre de gauche dans un écran bas (#2054)", () => {
   ] as const)
     test(`${largeur} × ${hauteur} : la liste garde trois lignes, le menu s'atteint en défilant`, async () => {
       const vue = await barre(largeur, hauteur);
-      expect(vue.hauteur).toBeGreaterThanOrEqual(3 * 53);
-      expect(vue).toMatchObject({ defile: true, menuAtteint: true });
+      expect(vue).toEqual({ entieres: 3, defile: true, menuAtteint: true });
     }, 60_000);
 
   test("1280 × 800 : seule la liste défile, comme avant", async () => {

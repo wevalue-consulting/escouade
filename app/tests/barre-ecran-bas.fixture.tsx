@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/sidebar";
 
 /**
- * Escouade (#2054) : la barre de gauche, avec un haut, une liste de vingt lignes et un menu du bas aux
+ * Escouade (#2054) : la barre de gauche, avec un haut, une liste de vingt lignes sous sa recherche et son titre (86 px), et un menu du bas aux
  * hauteurs de l'application, pour `update-banner-layout.test.tsx`.
  */
 const root = document.getElementById("root");
@@ -24,9 +24,14 @@ if (root)
           <div style={{ height: 32 }} />
         </SidebarHeader>
         <SidebarContent>
+          <div style={{ height: 86, flexShrink: 0 }}>Recherche</div>
           {Array.from({ length: 20 }, (_, rang) => `Conversation ${rang}`).map(
             (nom) => (
-              <div key={nom} style={{ height: 53, flexShrink: 0 }}>
+              <div
+                data-ligne=""
+                key={nom}
+                style={{ height: 53, flexShrink: 0 }}
+              >
                 {nom}
               </div>
             ),
