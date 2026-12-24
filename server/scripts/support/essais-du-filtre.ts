@@ -515,6 +515,13 @@ export const ESSAIS_DU_FILTRE: readonly Essai[] = [
         0x5000943f,
         "supprimer un sous-volume btrfs (BTRFS_IOC_SNAP_DESTROY_V2)",
       ],
+      [
+        0x4008941a,
+        "changer les attributs d'un sous-volume btrfs (BTRFS_IOC_SUBVOL_SETFLAGS)",
+      ],
+      [0x800c6613, "chiffrer un dossier (FS_IOC_SET_ENCRYPTION_POLICY)"],
+      [0x40087602, "changer la génération d'un fichier (FS_IOC_SETVERSION)"],
+      [0x40047602, "changer la génération d'un fichier (FS_IOC32_SETVERSION)"],
     ] as const
   ).map(
     ([commande, pour]): Essai => ({

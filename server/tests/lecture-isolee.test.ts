@@ -1060,6 +1060,35 @@ const ATTENDUS: Array<{
     args: [3, 0x5000943f, 0x2000],
     rend: errno(EPERM),
   },
+  // Escouade (#1033) : des changements réservés au propriétaire, par un descripteur en lecture seule.
+  {
+    nom: "ioctl BTRFS_IOC_SUBVOL_SETFLAGS",
+    x64: 16,
+    arm64: 29,
+    args: [3, 0x4008941a, 0x2000],
+    rend: errno(EPERM),
+  },
+  {
+    nom: "ioctl FS_IOC_SET_ENCRYPTION_POLICY",
+    x64: 16,
+    arm64: 29,
+    args: [3, 0x800c6613, 0x2000],
+    rend: errno(EPERM),
+  },
+  {
+    nom: "ioctl FS_IOC_SETVERSION",
+    x64: 16,
+    arm64: 29,
+    args: [3, 0x40087602, 0x2000],
+    rend: errno(EPERM),
+  },
+  {
+    nom: "ioctl FS_IOC32_SETVERSION",
+    x64: 16,
+    arm64: 29,
+    args: [3, 0x40047602, 0x2000],
+    rend: errno(EPERM),
+  },
   {
     nom: "ioctl FS_IOC_GETFLAGS (lire les attributs)",
     x64: 16,
