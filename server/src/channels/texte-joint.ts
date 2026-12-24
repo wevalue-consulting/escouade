@@ -70,6 +70,34 @@ export const READ_ATTACHED_TEXT = "read_attached_text";
  */
 export const ATTACHED_TEXT_READ_CHARACTERS = 19_000;
 
+/**
+ * Escouade (#2083) : jusqu'où le premier brouillon d'une transcription longue peut lire, en
+ * caractères. Au-delà, il s'arrête et l'application le dit sous le brouillon.
+ *
+ * Un tour ordinaire a huit étapes : sept lectures et une réponse, soit environ 253 000 caractères.
+ * Un export Teams de deux heures en compte de 250 000 à 370 000, parce qu'il écrit un identifiant, un
+ * horaire et un nom pour chaque bout de phrase. 400 000 laisse passer cette réunion entière. Pas de
+ * plafond plus haut : chaque lecture renvoie au modèle tout ce qu'il a déjà lu, et sa mémoire est
+ * bornée.
+ */
+export const MAX_DRAFT_CHARACTERS = 400_000;
+
+/** Ce qu'une lecture avance au moins : elle s'arrête à la fin d'un passage, un peu avant sa place. */
+const DRAFT_READ_ADVANCE = 18_000;
+
+/**
+ * Escouade (#2083) : les étapes du premier brouillon d'une transcription, une par lecture de la suite,
+ * une pour rédiger et une de marge : à la dernière étape, le serveur demande au modèle de dire ce qu'il
+ * n'a pas fait, et un brouillon qui a tout lu n'a pas à l'entendre. `sizeBytes` majore le nombre de
+ * caractères. Des passages tous très longs (plusieurs milliers de caractères) peuvent demander
+ * plusieurs lectures de plus : l'application dit alors où la lecture s'arrête.
+ */
+export function draftSteps(sizeBytes: number): number {
+  const suite =
+    Math.min(sizeBytes, MAX_DRAFT_CHARACTERS) - MAX_EXTRACTED_CHARACTERS;
+  return Math.max(0, Math.ceil(suite / DRAFT_READ_ADVANCE)) + 2;
+}
+
 const DESCRIPTION =
   "Read again a text file attached to this conversation, starting from a line: a meeting transcription (SRT or WebVTT), plain text, Markdown, CSV or JSON. Use it when the note after an attached file says it was cut, to read what follows before you answer about the whole file. Give the attachmentId and the startLine that note names. Each call reads about 19,000 characters, whole lines only (whole passages for a transcription), and says where to go on.";
 

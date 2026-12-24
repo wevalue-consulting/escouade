@@ -185,7 +185,7 @@ async function firstTranscript(
   threadId: string,
   agentId: string,
   id: string,
-): Promise<{ longue: boolean } | null> {
+): Promise<{ longue: boolean; octets: number } | null> {
   if (!isUuidShaped(id)) return null;
   const [match] = await database
     .select({
@@ -235,7 +235,10 @@ async function firstTranscript(
     if (!range || !estExportTranscriptsRange(match.mimeType, range.bytes))
       return null;
   }
-  return { longue: match.sizeBytes > MAX_EXTRACTED_CHARACTERS };
+  return {
+    longue: match.sizeBytes > MAX_EXTRACTED_CHARACTERS,
+    octets: match.sizeBytes,
+  };
 }
 
 /**

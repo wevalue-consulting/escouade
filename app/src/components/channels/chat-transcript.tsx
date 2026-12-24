@@ -100,7 +100,11 @@ import {
 } from "@/components/ui/message-scroller";
 import { Skeleton } from "@/components/ui/skeleton";
 import { agentListQueryOptions } from "@/lib/agents/queries";
-import { attachmentUrl, mediaTypeOf } from "@/lib/channels/attachments";
+import {
+  attachmentUrl,
+  mayBeTruncatedForModel,
+  mediaTypeOf,
+} from "@/lib/channels/attachments";
 import { readResponsibilityTurn } from "@/lib/channels/responsibility-turn";
 import { readFiring } from "@/lib/channels/routine-firing";
 import type { CardPlace } from "@/lib/copilot/carry-on";
@@ -197,6 +201,7 @@ import { LectureAgenda } from "./lecture-agenda";
 import { MessageMarks } from "./message-reactions";
 import { waitingForNetwork } from "./offline-notice";
 import { usePacedReveal } from "./paced-reveal";
+import { lectureDeLaSuite } from "./lecture-partielle";
 import {
   type PieceAComparer,
   RelireTranscription,
@@ -1082,6 +1087,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
   copyText,
   transcription,
   premierCompteRendu = false,
+  suiteLue,
   lastAnswer = false,
   onRetry,
   role,
@@ -1104,6 +1110,8 @@ const TranscriptMessage = memo(function TranscriptMessage({
   transcription?: readonly PieceAComparer[] | undefined;
   /** Escouade (#1833) : la réponse au bouton « Préparer le compte rendu », en tête du sujet. */
   premierCompteRendu?: boolean;
+  /** Escouade (#2083) : jusqu'où ce premier compte rendu a lu une longue transcription. */
+  suiteLue?: string | null | undefined;
   /** Escouade (#529) : la dernière réponse du fil, dont les actions restent visibles. */
   lastAnswer?: boolean;
   /** Escouade (#529) : « Réessayer » sous cette réponse. Stable : la ligne reste mémoïsée. */
@@ -1292,6 +1300,12 @@ const TranscriptMessage = memo(function TranscriptMessage({
               />
             ) : null}
           </Bubble>
+          {finished && transcription && premierCompteRendu && (
+            <LecturePartielle
+              suiteLue={suiteLue}
+              taille={tailleDe(transcription[0])}
+            />
+          )}
           {finished && transcription && premierCompteRendu && (
             // #1833. Écrite par l'application, hors de la réponse : ni « Copier » ni une sélection à la
             // souris ne l'emportent. Un lecteur d'écran la lit avec la réponse, dans le journal du fil.
@@ -1817,6 +1831,49 @@ function piecesDuFil(
     }
   }
   return { reponses, avant };
+}
+
+/** La taille que le serveur a dite de la pièce, en octets. Une lecture dans Docs n'en a pas. */
+function tailleDe(piece: PieceAComparer | undefined): number | undefined {
+  return piece && "taille" in piece.source ? piece.source.taille : undefined;
+}
+
+/**
+ * Escouade (#2083) : sous le premier compte rendu d'une longue réunion, ce que le collègue IA n'en a
+ * pas lu. Hors de la réponse, comme la phrase de #1833 : ni « Copier » ni une sélection ne l'emportent.
+ */
+function LecturePartielle({
+  suiteLue,
+  taille,
+}: {
+  suiteLue: string | null | undefined;
+  taille: number | undefined;
+}) {
+  if (suiteLue === undefined) return null;
+  // Aucune lecture de la suite : rien à dire d'une transcription qui tient dans la première.
+  if (
+    suiteLue === null &&
+    (taille === undefined || !mayBeTruncatedForModel(taille))
+  )
+    return null;
+  return (
+    <p className="select-none pt-2 font-medium text-sm">
+      {suiteLue === null
+        ? t(
+            "Cette transcription est longue : le collègue IA a pu n'en lire que le début. Vérifiez que la fin de la réunion figure dans ce brouillon, ou demandez-lui de lire la suite.",
+            "This transcript is long: the Bot may have read only the beginning. Check that the end of the meeting is in this draft, or ask it to read the rest.",
+          )
+        : suiteLue
+          ? t(
+              `Le collègue IA n'a pas lu la réunion jusqu'au bout : il s'est arrêté à ${suiteLue}. La suite manque à ce brouillon. Demandez-lui de la lire.`,
+              `The Bot did not read the whole meeting: it stopped at ${suiteLue}. The rest is missing from this draft. Ask it to read on.`,
+            )
+          : t(
+              "Le collègue IA n'a pas lu la réunion jusqu'au bout. La fin manque à ce brouillon. Demandez-lui de la lire.",
+              "The Bot did not read the whole meeting. The end is missing from this draft. Ask it to read on.",
+            )}
+    </p>
+  );
 }
 
 /**
@@ -3550,6 +3607,9 @@ export function ChatTranscript({
     messages,
     speaker?.mention ?? speaker?.name,
   );
+  const suiteLue = finPremierCompteRendu
+    ? lectureDeLaSuite(messages)
+    : undefined;
 
   /*
    * Escouade (#509, spec 15 §6) : au-dessus du sujet en cours, une fois toutes ses lignes dessinées,
@@ -3923,6 +3983,7 @@ export function ChatTranscript({
           copyText={answers.get(item.id)}
           transcription={transcriptions.reponses.get(item.id)}
           premierCompteRendu={index < finPremierCompteRendu}
+          suiteLue={index < finPremierCompteRendu ? suiteLue : undefined}
           lastAnswer={index === lastBotWords && index >= turnStart}
           onRetry={
             retryUnderAnswer && index === lastBotWords && index >= turnStart

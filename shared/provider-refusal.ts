@@ -27,6 +27,8 @@ export type RefusalKind =
   | "model"
   | "too_many_tools"
   | "too_long"
+  /** Escouade (#2083) : une seule transcription jointe dépasse déjà la mémoire du modèle. */
+  | "too_long_transcript"
   | "too_large"
   /** Escouade (#1831) : le modèle ne lit pas les images. */
   | "image"
@@ -91,6 +93,8 @@ const ENGLISH: Readonly<Record<Variant, (w: EnglishWords) => string>> = {
     `${w.provider} turned down the request because this Bot has more tools than the model accepts. Remove some of this Bot's apps, then try again.`,
   too_long: (w) =>
     `${w.provider} turned down the request because this conversation is too long for the model. Start a new conversation, then try again.`,
+  too_long_transcript: (w) =>
+    `${w.provider} turned down the request because this transcript is too long for the model. Split the file in two, then ask for a draft of each part in a new topic. A model with a longer memory may read it whole.`,
   too_large: (w) =>
     `${w.provider} turned down the request because it was too large. Remove some attachments or start a new conversation, then try again.`,
   image: (w) =>
@@ -121,6 +125,8 @@ const FRENCH: Readonly<Record<Variant, (w: FrenchWords) => string>> = {
     `${w.sujet} a refusé la demande : ce collègue IA a plus d'outils que le modèle n'en accepte. Retirez-lui des applications, puis réessayez.`,
   too_long: (w) =>
     `${w.sujet} a refusé la demande : cette conversation est trop longue pour le modèle. Commencez une nouvelle conversation, puis réessayez.`,
+  too_long_transcript: (w) =>
+    `${w.sujet} a refusé la demande : cette transcription est trop longue pour le modèle. Coupez le fichier en deux, puis demandez un brouillon de chaque partie dans un nouveau sujet. Un modèle à plus grande mémoire peut la lire en entier.`,
   too_large: (w) =>
     `${w.sujet} a refusé la demande : elle était trop volumineuse. Retirez des pièces jointes ou commencez une nouvelle conversation, puis réessayez.`,
   image: (w) =>

@@ -339,8 +339,22 @@ export function sayingProviderRefusals(
   stream: Observable<BaseEvent>,
   bot: { id: string },
   who: RefusingProvider | undefined,
-  { untilError = false }: { untilError?: boolean } = {},
+  {
+    untilError = false,
+    transcription = false,
+  }: {
+    untilError?: boolean;
+    /**
+     * Escouade (#2083) : le premier brouillon d'une transcription. Trop long pour le modèle, ce
+     * n'est pas le sujet qui l'est, mais le fichier : recommencer ailleurs redonnerait le même refus.
+     */
+    transcription?: boolean;
+  } = {},
 ): Observable<BaseEvent> {
+  const duBrouillon = (refusal: Refusal): Refusal =>
+    transcription && refusal.kind === "too_long"
+      ? { ...refusal, kind: "too_long_transcript" }
+      : refusal;
   const providerFor = (raw: string): RefusingProvider =>
     who ?? {
       provider: providerFromText(raw) ?? UNNAMED_PROVIDER,
@@ -358,7 +372,7 @@ export function sayingProviderRefusals(
     logRefusal(bot, provider.provider, refusal, message);
     return {
       ...event,
-      message: refusalSentence(refusal, provider),
+      message: refusalSentence(duBrouillon(refusal), provider),
     } as BaseEvent;
   };
   /** The sentence for a thrown error, or undefined when it is not a provider's refusal. */
@@ -379,9 +393,12 @@ export function sayingProviderRefusals(
     const refusal = readRefusal(error);
     if (!refusal) return undefined;
     logRefusal(bot, provider.provider, refusal, raw);
-    return new ModelRefusedError(refusalSentence(refusal, provider), {
-      cause: error,
-    });
+    return new ModelRefusedError(
+      refusalSentence(duBrouillon(refusal), provider),
+      {
+        cause: error,
+      },
+    );
   };
 
   return new Observable<BaseEvent>((subscriber) => {

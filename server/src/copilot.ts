@@ -141,6 +141,7 @@ import type { AgentFetch, StallGuard } from "./channels/stall-guard";
 import {
   attachedTextCut,
   attachedTextTools,
+  draftSteps,
   READ_ATTACHED_TEXT,
 } from "./channels/texte-joint";
 import { installChatCompletionsNormalizer } from "./chat-completions-content";
@@ -882,6 +883,12 @@ export function builtInAgentConfiguration(
       summary?: string;
       tools?: readonly string[];
     })[];
+    /**
+     * Escouade (#2083) : les étapes dont ce tour a besoin, quand il en faut plus qu'à un tour ordinaire :
+     * le premier brouillon d'une longue transcription, qui la lit jusqu'au bout. Jamais moins que
+     * {@link TOOL_STEPS}.
+     */
+    etapes?: number;
   } = {},
 ): BuiltInAgentConfiguration {
   const unattended = isUnattended(run.mode);
@@ -1108,7 +1115,9 @@ export function builtInAgentConfiguration(
           })),
           // Each search is a step of its own, so a run that searches gets two more.
           maxSteps:
-            (unattended ? UNATTENDED_STEPS.most : TOOL_STEPS) +
+            (unattended
+              ? UNATTENDED_STEPS.most
+              : Math.max(TOOL_STEPS, run.etapes ?? 0)) +
             (searching ? SEARCH_STEPS : 0),
         }
       : {}),
@@ -1393,7 +1402,7 @@ export type LoadAttachment = ((
     threadId: string,
     agentId: string,
     id: string,
-  ) => Promise<{ longue: boolean } | null>;
+  ) => Promise<{ longue: boolean; octets: number } | null>;
 };
 
 /**
@@ -1952,7 +1961,10 @@ async function buildAgent(
      * premier brouillon d'une transcription trop longue pour une seule lecture, avec ces seuls outils,
      * ceux qui lisent la suite de la pièce : toujours aucune application.
      */
-    offered: GrantedTool[] | "minutes" | { readonly minutes: GrantedTool[] },
+    offered:
+      | GrantedTool[]
+      | "minutes"
+      | { readonly minutes: GrantedTool[]; readonly etapes: number },
     request?: RunAgentInput,
     signal?: AbortSignal,
     pinned?: ReadonlySet<string>,
@@ -2022,6 +2034,10 @@ async function buildAgent(
          */
         ...(input ? { usesComputer: input.tools.some(isComputerTool) } : {}),
         ...(equipe ? { equipe } : {}),
+        // Escouade (#2083) : une longue transcription se lit jusqu'au bout avant le brouillon.
+        ...(typeof offered === "object" && "etapes" in offered
+          ? { etapes: offered.etapes }
+          : {}),
         // Escouade (#150) : le tour d'un spécialiste consulté, que l'initiateur dit.
         ...(isConsultationInitiator(initiator) ? { consultation: true } : {}),
         /*
@@ -2068,7 +2084,11 @@ async function buildAgent(
           observeModelConnection(stream),
           agent,
           refusingProvider(runModel),
-          { untilError: true },
+          {
+            untilError: true,
+            // Escouade (#2083) : une transcription trop longue pour le modèle dit de couper le fichier.
+            transcription: minutes,
+          },
         ),
       ...(admit ? { admitTools: admit } : {}),
       ...(held.size > 0 ? { waiting: held } : {}),
@@ -2184,7 +2204,9 @@ async function buildAgent(
                 })
               : [];
           const brouillon = withTools(
-            lire.length > 0 ? { minutes: lire } : "minutes",
+            lire.length > 0
+              ? { minutes: lire, etapes: draftSteps(draft.octets) }
+              : "minutes",
             input,
             signal,
             undefined,
