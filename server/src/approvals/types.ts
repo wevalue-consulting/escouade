@@ -173,6 +173,8 @@ export type ApprovalPolicyOutcome = {
     /** The reviewer's safety classification; any value but `none` hands the action off. */
     safety?: "none" | "credentials" | "security_settings" | "payments";
     failedClosed?: boolean;
+    /** Escouade (#820) : l'action dépasse ce que le relecteur lit ; il n'en a pas vu la fin. */
+    cut?: true;
   };
 };
 export {

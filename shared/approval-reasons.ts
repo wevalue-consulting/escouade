@@ -31,6 +31,8 @@ export const APPROVAL_REASON_IDS = [
   "app_marks_destructive",
   /** La relecture automatique a reconnu la catégorie (identifiants, sécurité, paiement). */
   "reviewer_found_kind",
+  /** Escouade (#820) : l'action est trop longue pour que la relecture automatique l'ait lue en entier. */
+  "reviewer_action_cut",
   /** Une règle laisse ce type d'action à la personne. */
   "rule_hands_off",
   /** Une règle demande avant ce type d'action. */

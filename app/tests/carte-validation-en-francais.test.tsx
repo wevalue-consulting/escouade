@@ -224,6 +224,17 @@ const CAS: { id: string; policy: Policy; fr: string }[] = [
     fr: "La relecture automatique a reconnu que cette action revient à changer des paramètres de sécurité, de partage ou d'accès : elle vous est soumise d'abord.",
   },
   {
+    id: "relecture-coupee",
+    policy: {
+      behaviour: "ask",
+      source: "auto_review",
+      reason:
+        "This action is too long for the reviewer to read to the end, so it needs approval.",
+      reasonId: "reviewer_action_cut",
+    },
+    fr: "Cette action est trop longue pour que la relecture automatique la lise en entier : elle vous est soumise.",
+  },
+  {
     id: "regle-main",
     policy: {
       behaviour: "hand_off",
