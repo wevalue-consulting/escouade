@@ -4897,6 +4897,22 @@ Au clavier, le bouton, le champ ou la ligne où vous êtes est entouré d'un ann
 en clair comme en sombre, y compris sur un champ signalé en erreur. En contraste élevé (couleurs
 forcées de Windows), il devient un contour aux couleurs de votre système.
 
+## Quand une page ne s'affiche pas
+
+**Disponible.** Si une page casse, un écran le dit à sa place : « Cette page n'a pas pu s'afficher »
+(#2038). La barre de gauche reste, et vous pouvez ouvrir un autre écran. Quand c'est votre compte
+qu'Escouade n'a pas pu lire, le message prend toute la fenêtre.
+
+- **Réessayer** relit la page et la rouvre à la même adresse. Pendant l'essai, l'écran indique « Nouvel
+  essai en cours… » ou montre la page qui se charge. Si cela ne suffit pas, il dit que la page n'a
+  toujours pas pu s'afficher : prévenez l'administrateur si cela continue.
+- **Retour à l'accueil** ouvre l'accueil, même quand toute la fenêtre est en panne.
+- Hors ligne, l'écran vous le dit, et **Réessayer** attend le retour du réseau.
+
+L'écran ne montre pas le détail technique. Au clavier et avec un lecteur d'écran, le focus va à son
+titre, puis au titre de la page une fois rouverte. Si votre session est finie, vous arrivez à la page de
+connexion, pas ici.
+
 ## Changer d'écran au clavier
 
 **Disponible.** Quand vous ouvrez un autre écran, par la barre de gauche, un lien ou le bouton

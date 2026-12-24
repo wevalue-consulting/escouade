@@ -1,0 +1,445 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+
+/**
+ * Escouade (#2038) : une lecture ou une page qui casse montre un écran de panne dans la langue de
+ * l'interface, à la place de la page seule. « Réessayer » relit vraiment. Sans session, c'est la
+ * connexion, jamais cet écran (#2029).
+ *
+ * Les routes sont les vraies (`routeTree`), avec l'écran que le routeur de l'application déclare ;
+ * seul le serveur est simulé.
+ */
+
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  spyOn,
+  test,
+} from "bun:test";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import {
+  QueryClient,
+  QueryClientProvider,
+  QueryObserver,
+} from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+} from "@testing-library/react";
+import { setLocale } from "@/lib/i18n";
+import { essaiEchoue, reessayerPage } from "@/lib/reessayer-page";
+import { router as appRouter } from "@/router";
+import { routeTree } from "@/routeTree.gen";
+import { Route as Routines } from "@/routes/_authed/_app/routines";
+import { settleReactWork } from "./settle-react-work";
+
+class OfflineWebSocket extends EventTarget {
+  static readonly CONNECTING = 0;
+  static readonly OPEN = 1;
+  static readonly CLOSING = 2;
+  static readonly CLOSED = 3;
+  readyState = 0;
+  onclose = null;
+  onerror = null;
+  onmessage = null;
+  onopen = null;
+  close() {}
+  send() {}
+}
+
+const SECRET = "secret-de-maya";
+const TITRE = "Cette page n'a pas pu s'afficher";
+const originalFetch = globalThis.fetch;
+const originalWebSocket = globalThis.WebSocket;
+const clients: QueryClient[] = [];
+/** Le défaut du navigateur. Importé sans page, TanStack Query se croit sur un serveur et garde tout. */
+const gcTime = 5 * 60 * 1000;
+let silence: ReturnType<typeof spyOn>[] = [];
+
+/** Ce que répond le serveur, changé en cours de test. */
+let serveur: {
+  me: number;
+  agents: unknown;
+  meLu: number;
+};
+
+beforeAll(() => {
+  GlobalRegistrator.register({ url: "http://localhost/" });
+  globalThis.WebSocket = OfflineWebSocket as unknown as typeof WebSocket;
+});
+beforeEach(() => {
+  setLocale("fr");
+  serveur = { me: 200, agents: [], meLu: 0 };
+  // React écrit dans la console l'erreur qu'une frontière retient : c'est le détail, et c'est voulu.
+  silence = [
+    spyOn(console, "error").mockImplementation(() => {}),
+    spyOn(console, "warn").mockImplementation(() => {}),
+  ];
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL) => {
+      const { pathname } = new URL(String(input), "http://localhost/");
+      if (pathname === "/api/me") {
+        serveur.meLu++;
+        return serveur.me === 200
+          ? Response.json({
+              user: {
+                id: "maya",
+                name: "Maya Chen",
+                email: "maya@example.test",
+                role: "admin",
+                onboarding: { completedAt: "2026-01-01T00:00:00Z" },
+              },
+            })
+          : Response.json({ error: SECRET }, { status: serveur.me });
+      }
+      if (pathname === "/api/capabilities")
+        return Response.json({ edition: "team" });
+      if (pathname === "/api/agents")
+        return Response.json({ agents: serveur.agents });
+      if (pathname === "/api/channels/colleagues")
+        return Response.json({ colleagues: [] });
+      if (pathname === "/api/channels")
+        return Response.json({ channels: [], nextCursor: null });
+      return Response.json({ error: "non servi" }, { status: 404 });
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+});
+afterEach(async () => {
+  cleanup();
+  for (const client of clients) client.clear();
+  clients.length = 0;
+  await settleReactWork();
+  for (const spy of silence) spy.mockRestore();
+  globalThis.fetch = originalFetch;
+  reseau(true);
+  document.body.innerHTML = "";
+  setLocale("en");
+});
+afterAll(async () => {
+  await settleReactWork();
+  globalThis.WebSocket = originalWebSocket;
+  GlobalRegistrator.unregister();
+});
+
+function reseau(online: boolean) {
+  Object.defineProperty(navigator, "onLine", {
+    configurable: true,
+    value: online,
+  });
+  window.dispatchEvent(new Event(online ? "online" : "offline"));
+}
+
+function ouvrir(path: string) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { gcTime, retry: false } },
+  });
+  clients.push(queryClient);
+  const router = createRouter({
+    routeTree,
+    context: { queryClient },
+    history: createMemoryHistory({ initialEntries: [path] }),
+    defaultErrorComponent: appRouter.options.defaultErrorComponent,
+  });
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router as never} />
+    </QueryClientProvider>,
+  );
+  const panne = () => view.findByRole("heading", { level: 1, name: TITRE });
+  return { panne, queryClient, router, view };
+}
+
+const reessayer = () =>
+  [...document.querySelectorAll("button")].find(
+    (button) => button.textContent === "Réessayer",
+  ) as HTMLButtonElement;
+const accueil = () =>
+  [...document.querySelectorAll("a")].find(
+    (link) => link.textContent === "Retour à l'accueil",
+  ) as HTMLAnchorElement;
+const dit = () =>
+  document.querySelector("[data-page-en-panne] [role=status]")?.textContent;
+
+/** Une zone principale et un titre, un seul de chaque, et rien de ce que le serveur a répondu. */
+function bienFormee() {
+  expect(document.querySelectorAll("main").length).toBe(1);
+  expect(document.querySelectorAll("h1").length).toBe(1);
+  expect(document.body.textContent).not.toContain(SECRET);
+  expect(document.body.textContent).not.toContain("Something went wrong!");
+}
+
+describe("une panne du cadre", () => {
+  test("`/api/me` en échec prend toute la page, sans rien du compte ni de l'erreur", async () => {
+    serveur.me = 500;
+    const { panne } = ouvrir("/admin/catalogue");
+    const titre = await panne();
+    bienFormee();
+    expect(document.querySelector('[data-slot="sidebar"]')).toBeNull();
+    expect(document.querySelector("main")?.id).toBe("contenu");
+    expect(document.activeElement).toBe(titre);
+    expect(dit()).toBe("");
+  });
+
+  test("Réessayer rouvre la même page, une fois le serveur revenu", async () => {
+    serveur.me = 500;
+    const { panne, router, view } = ouvrir("/admin/catalogue");
+    await panne();
+    const lu = serveur.meLu;
+    fireEvent.click(reessayer());
+    await waitFor(() =>
+      expect(dit()).toBe("La page n'a toujours pas pu s'afficher."),
+    );
+    expect(serveur.meLu).toBeGreaterThan(lu);
+
+    serveur.me = 200;
+    fireEvent.click(reessayer());
+    const titre = await view.findByRole(
+      "heading",
+      { level: 1, name: "Catalogue" },
+      { timeout: 3000 },
+    );
+    expect(router.state.location.pathname).toBe("/admin/catalogue");
+    // Le bouton est parti avec l'écran de panne : le focus va au titre de la page rouverte.
+    await waitFor(() => expect(document.activeElement).toBe(titre));
+  });
+
+  test("Retour à l'accueil en sort aussi", async () => {
+    serveur.me = 500;
+    const { panne, router } = ouvrir("/admin/catalogue");
+    await panne();
+    serveur.me = 200;
+    fireEvent.click(accueil());
+    await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+    await waitFor(() =>
+      expect(document.querySelector("h1")?.textContent).toContain("Maya"),
+    );
+  });
+
+  test("même quand la page en panne est déjà l'accueil", async () => {
+    serveur.me = 500;
+    const { panne } = ouvrir("/");
+    await panne();
+    serveur.me = 200;
+    fireEvent.click(accueil());
+    await waitFor(
+      () => expect(document.querySelector("h1")?.textContent).toContain("Maya"),
+      { timeout: 3000 },
+    );
+  });
+
+  test("en anglais, il parle anglais", async () => {
+    setLocale("en");
+    serveur.me = 500;
+    const { view } = ouvrir("/bots");
+    await view.findByRole("heading", {
+      level: 1,
+      name: "This page couldn't be displayed",
+    });
+    expect(view.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(view.getByRole("link", { name: "Back to home" })).toBeTruthy();
+  });
+});
+
+describe("une page qui casse seule", () => {
+  test("la barre de gauche reste, et l'écran prend la place du contenu", async () => {
+    serveur.agents = { casse: SECRET };
+    const { panne } = ouvrir("/bots");
+    const titre = await panne();
+    bienFormee();
+    expect(document.querySelector('[data-slot="sidebar"]')).not.toBeNull();
+    expect(titre.closest("main")?.dataset.slot).toBe("sidebar-inset");
+  });
+
+  test("une lecture faite avant d'ouvrir la page casse au même endroit, et se relit", async () => {
+    // Aucune page du cadre ne laisse aujourd'hui casser cette lecture : celle-ci la lui ajoute.
+    let casse = true;
+    const options = Routines.options as { beforeLoad?: () => void };
+    options.beforeLoad = () => {
+      if (casse) throw new Error(SECRET);
+    };
+    try {
+      const { panne, view } = ouvrir("/routines");
+      const titre = await panne();
+      bienFormee();
+      expect(titre.closest("main")?.dataset.slot).toBe("sidebar-inset");
+      casse = false;
+      fireEvent.click(reessayer());
+      await view.findByRole(
+        "heading",
+        { level: 1, name: "Tâches programmées" },
+        { timeout: 3000 },
+      );
+    } finally {
+      delete options.beforeLoad;
+    }
+  });
+
+  test("l'adresse d'un collègue IA garde son propre écran", async () => {
+    const { view } = ouvrir("/bots/d/conversation");
+    await view.findByText(/Impossible de retrouver votre sujet en cours/);
+    expect(document.querySelector("[data-page-en-panne]")).toBeNull();
+  });
+
+  test("Réessayer relit la donnée qui la faisait casser, au lieu de la reprendre du cache", async () => {
+    serveur.agents = { casse: SECRET };
+    const { panne, view } = ouvrir("/bots");
+    await panne();
+    serveur.agents = [];
+    fireEvent.click(reessayer());
+    await view.findByRole(
+      "heading",
+      { level: 1, name: "Collègues IA" },
+      { timeout: 3000 },
+    );
+    expect(document.querySelector("[data-page-en-panne]")).toBeNull();
+  });
+});
+
+describe("sans session", () => {
+  test("un 401 mène à la connexion, jamais à l'écran de panne", async () => {
+    serveur.me = 401;
+    const { router } = ouvrir("/bots");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/sign"));
+    expect(document.querySelector("[data-page-en-panne]")).toBeNull();
+  });
+
+  test("une session finie pendant la panne aussi, au premier essai", async () => {
+    serveur.me = 500;
+    const { panne, router } = ouvrir("/bots");
+    await panne();
+    serveur.me = 401;
+    fireEvent.click(reessayer());
+    await waitFor(() => expect(router.state.location.pathname).toBe("/sign"));
+    await waitFor(() =>
+      expect(document.querySelector("[data-page-en-panne]")).toBeNull(),
+    );
+  });
+});
+
+test("hors ligne, l'écran le dit et aucun essai ne part", async () => {
+  serveur.me = 500;
+  const { panne } = ouvrir("/bots");
+  await panne();
+  act(() => reseau(false));
+  expect(dit()).toBe("Vous êtes hors ligne. Réessayez au retour du réseau.");
+  expect(reessayer().getAttribute("aria-disabled")).toBe("true");
+  const lu = serveur.meLu;
+  fireEvent.click(reessayer());
+  await settleReactWork();
+  expect(serveur.meLu).toBe(lu);
+  act(() => reseau(true));
+  expect(dit()).toBe("");
+  expect(reessayer().getAttribute("aria-disabled")).toBe("false");
+});
+
+describe("un essai", () => {
+  /** Un routeur qui ne rend la main que quand le test le décide. */
+  function routeurLent() {
+    let finir = () => {};
+    const fin = new Promise<void>((resolve) => {
+      finir = resolve;
+    });
+    const compte = { invalidate: 0 };
+    const router = {
+      state: { location: { href: "/bots?x=1", pathname: "/bots" } },
+      invalidate: () => {
+        compte.invalidate++;
+        return fin;
+      },
+    };
+    return { compte, finir, router: router as never };
+  }
+
+  test("un second appui pendant l'essai ne lance rien de plus", async () => {
+    const { compte, finir, router } = routeurLent();
+    const client = new QueryClient();
+    const premier = reessayerPage(router, client, new Error("x"));
+    await reessayerPage(router, client, new Error("x"));
+    await waitFor(() => expect(compte.invalidate).toBe(1));
+    expect(essaiEchoue(router)).toBe(true);
+    finir();
+    await premier;
+    expect(compte.invalidate).toBe(1);
+    await reessayerPage(router, client, new Error("x"));
+    expect(compte.invalidate).toBe(2);
+  });
+
+  test("il garde ce que l'application ne garde que là, et relit le reste", async () => {
+    const { finir, router } = routeurLent();
+    finir();
+    const client = new QueryClient({ defaultOptions: { queries: { gcTime } } });
+    clients.push(client);
+    client.setQueryDefaults(["appel"], { gcTime: Number.POSITIVE_INFINITY });
+    client.setQueryData(["appel"], "pas encore enregistré");
+    client.setQueryData(["page"], "à relire");
+    await reessayerPage(router, client, new Error("x"));
+    expect(client.getQueryData<string>(["appel"])).toBe(
+      "pas encore enregistré",
+    );
+    expect(client.getQueryData(["page"])).toBeUndefined();
+  });
+
+  test("ce que le cadre affiche encore est relu sur place, sans être vidé", async () => {
+    const { compte, finir, router } = routeurLent();
+    finir();
+    const client = new QueryClient({ defaultOptions: { queries: { gcTime } } });
+    clients.push(client);
+    let lectures = 0;
+    const vus: unknown[] = [];
+    const observer = new QueryObserver(client, {
+      queryKey: ["barre"],
+      queryFn: async () => ++lectures,
+      staleTime: Number.POSITIVE_INFINITY,
+      initialData: 0,
+    });
+    const arreter = observer.subscribe(() => {
+      vus.push(client.getQueryData(["barre"]));
+    });
+    await reessayerPage(router, client, new Error("x"));
+    arreter();
+    expect(client.getQueryData<number>(["barre"])).toBe(1);
+    expect(vus).not.toContain(undefined);
+    expect(compte.invalidate).toBe(1);
+  });
+
+  test("il n'a échoué que pour la page qu'il rouvrait", async () => {
+    const { finir, router } = routeurLent();
+    finir();
+    await reessayerPage(router, new QueryClient(), new Error("x"));
+    expect(essaiEchoue(router)).toBe(true);
+    (router as { state: { location: { href: string } } }).state.location.href =
+      "/routines";
+    expect(essaiEchoue(router)).toBe(false);
+  });
+
+  test("un morceau de l'application introuvable recharge la page", async () => {
+    for (const message of [
+      "Failed to fetch dynamically imported module: http://x/a.js",
+      "error loading dynamically imported module: http://x/a.js",
+      "Importing a module script failed.",
+    ]) {
+      const { compte, router } = routeurLent();
+      let recharges = 0;
+      await reessayerPage(router, new QueryClient(), new Error(message), {
+        recharger: () => {
+          recharges++;
+        },
+      });
+      expect(recharges).toBe(1);
+      expect(compte.invalidate).toBe(0);
+    }
+  });
+});
