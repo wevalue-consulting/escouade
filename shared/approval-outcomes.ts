@@ -848,3 +848,9 @@ function firstSentenceEnd(text: string): number {
   }
   return -1;
 }
+
+/**
+ * Escouade (#2181) : la fin de l'identifiant d'un avis de panne dont la suite peut reprendre d'un mot.
+ * Écrit par le serveur (`approvals/resume-sweep.ts`), lu par le fil, qui y met le bouton **Continuer**.
+ */
+export const AVIS_DE_PANNE = ":panne";

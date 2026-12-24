@@ -1,10 +1,12 @@
 import {
+  AVIS_DE_PANNE,
   OUTCOME_UNKNOWN,
   RESUME_CUT_OFF_REASON,
   RESUME_GAVE_UP_REASON,
 } from "@openbot/shared/approval-outcomes";
 import { approvalPhrase } from "@openbot/shared/tool-name";
 import { SUITE_WRITES_FR } from "@openbot/shared/tool-name-fr";
+import { providerRefusalForPerson } from "@openbot/shared/provider-refusal";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { isThreadBusy } from "@openbot/toolkit/lease";
 import {
@@ -162,6 +164,44 @@ const COUPEE = {
   reason: RESUME_CUT_OFF_REASON,
   id: "cut-off",
 };
+
+/** Faux quand le refus dit d'ouvrir une autre conversation : celle-ci refuserait encore. */
+const peutReprendre = (panne: string) =>
+  !providerRefusalForPerson(panne, "fr")?.includes("nouvelle conversation");
+
+/**
+ * Escouade (#2181) : ce que le collègue IA dit quand tous les essais d'une reprise ont échoué, le modèle
+ * en panne le plus souvent. Rien n'a été coupé : la phrase dit la cause, ce qui est fait et le geste qui
+ * reprend. `faites` : les actions autorisées pour cette demande, faites à coup sûr (`actionFaite`).
+ * `aVerifier` : une autre a pu partir sans que rien ne le dise.
+ */
+export function phraseDePanne({
+  panne,
+  faites,
+  aVerifier,
+}: {
+  panne: string;
+  faites: number;
+  aVerifier: boolean;
+}): string {
+  const refus = providerRefusalForPerson(panne, "fr");
+  const reprend = peutReprendre(panne);
+  const bilan = aVerifier
+    ? "Une partie de ce que vous avez autorisé est peut-être déjà faite : vérifiez avant de me la redemander."
+    : faites > 1
+      ? `Les ${faites} actions que vous avez autorisées pour cette demande sont faites : ne les redemandez pas. La suite a pu être faite en partie.`
+      : faites === 1
+        ? "L'action que vous avez autorisée est faite : ne la redemandez pas. La suite a pu être faite en partie."
+        : "";
+  return [
+    "Je n'ai pas pu continuer après votre décision.",
+    refus ?? "Une erreur m'a arrêté à chaque essai.",
+    bilan,
+    reprend ? "Pour que je reprenne, écrivez « Continuez. »" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
 
 /**
  * Escouade (#512) : ce que le collègue IA dit d'une reprise arrêtée à son dernier recours (voir
@@ -606,6 +646,32 @@ export function createApprovalResumeTick(deps: {
     );
   };
 
+  /**
+   * Escouade (#2181) : ce que la personne a autorisé pour cette demande, d'une carte à la suivante. La
+   * chaîne les réunit ; sans elle, le run de la carte.
+   */
+  const bilanDeLaDemande = async ({ ownerUserId, action }: ApprovalRecord) => {
+    const demandes = await database
+      .select()
+      .from(approvalRequests)
+      .where(
+        and(
+          eq(approvalRequests.ownerUserId, ownerUserId),
+          sql`${approvalRequests.action}->>'threadId' = ${action.threadId}`,
+          action.chaine
+            ? sql`${approvalRequests.action}->>'chaine' = ${action.chaine}`
+            : eq(approvalRequests.runId, action.runId),
+        ),
+      );
+    const faites = demandes.filter(actionFaite);
+    return {
+      faites: faites.length,
+      aVerifier: demandes.some(
+        (demande) => aPuAgir(demande) && !faites.includes(demande),
+      ),
+    };
+  };
+
   /*
    * Escouade (#645) : CE QUI ATTENDAIT LA DÉCISION D'UNE PERSONNE ÉCARTÉE, CLOS SANS SUITE. Le
    * passage d'une routine est sauté, avec sa raison : la règle des dix échecs ne le compte pas, la
@@ -908,9 +974,17 @@ export function createApprovalResumeTick(deps: {
         depth: 0,
       });
       if (!source) return;
+      // Escouade (#2181) : une panne n'est pas une coupure. Un groupe garde la phrase de sa ligne.
+      const bilan =
+        panne && !enGroupe ? await bilanDeLaDemande(request) : undefined;
+      const fin = !bilan
+        ? `:${dits.id}`
+        : peutReprendre(panne ?? "")
+          ? AVIS_DE_PANNE
+          : ":panne-close";
       const line = {
-        id: `approval:${approvalId}:${dits.id}`,
-        text: dits.line,
+        id: `approval:${approvalId}${fin}`,
+        text: panne && bilan ? phraseDePanne({ panne, ...bilan }) : dits.line,
       };
       /*
        * Escouade (#2160) : l'avis est aussi dans le fil, où la personne revient. Un groupe a déjà sa
@@ -924,7 +998,8 @@ export function createApprovalResumeTick(deps: {
             threadId,
             agentId: request.action.botId,
             id: line.id,
-            text: `${line.text}${actionAVerifier(request)}`,
+            // Après une panne, l'action est nommée seulement si elle est à vérifier.
+            text: `${line.text}${bilan && !bilan.aVerifier ? "" : actionAVerifier(request)}`,
           })
           .catch((error: unknown) =>
             console.error(
@@ -1600,20 +1675,18 @@ export function createApprovalResumeTick(deps: {
               }),
             );
             /*
-             * Escouade (#1873) : dans un groupe, ce qui est fait et ce qui manque se disent
-             * maintenant, pas un quart d'heure plus tard : la prise suivante la lirait coupée, sans
-             * rien refaire (`peutAvoirAgi`). Si la base tombe ici, la reprise reste prise, comme
-             * ci-dessous.
+             * Escouade (#1873, #2181) : ce qui est fait et ce qui manque se disent maintenant, pas un
+             * quart d'heure plus tard : la prise suivante la lirait coupée, sans rien refaire
+             * (`peutAvoirAgi`). L'abandon le disait par un tour du modèle : en panne, il échoue aussi.
+             * Si la base tombe ici, la reprise reste prise, comme ci-dessous.
              */
-            const panne = reasonWithoutStatement(failure);
-            const ligne =
-              (await peutAvoirAgi(item)) &&
-              (await cloreLaLigne(
+            if (await peutAvoirAgi(item)) {
+              const panne = reasonWithoutStatement(failure);
+              const ligne = await cloreLaLigne(
                 resumePayloadSchema.parse(item.payload),
                 panne,
-              ));
-            if (ligne) {
-              await cutOff(item, { panne, ligne });
+              );
+              await cutOff(item, { panne, ...(ligne ? { ligne } : {}) });
               return "done";
             }
             /*

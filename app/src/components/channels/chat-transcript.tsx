@@ -179,7 +179,9 @@ import {
 import { readTeamBotConsent } from "@/lib/team-bots";
 import { cn } from "@/lib/utils";
 import { VOICE_CHAT_ACTIVITY, type VoiceChatEntry } from "@/lib/voice/archive";
+import { AVIS_DE_PANNE } from "@openbot/shared/approval-outcomes";
 import { AnswerActions, answersToCopy } from "./answer-actions";
+import { ContinuerApresUnePanne } from "./continuer-apres-une-panne";
 import { AppAccessCard } from "./app-access-card";
 import { ArrivalsLiveContext, useArrivedLive } from "./arrivals-live";
 import { isBrowserStep } from "./browser-activity";
@@ -1322,6 +1324,9 @@ const TranscriptMessage = memo(function TranscriptMessage({
               ))}
             </div>
           )}
+          {finished && lastAnswer && messageId.endsWith(AVIS_DE_PANNE) ? (
+            <ContinuerApresUnePanne />
+          ) : null}
           {finished ? (
             <AnswerActions
               justFinished={!finishedOnArrival}

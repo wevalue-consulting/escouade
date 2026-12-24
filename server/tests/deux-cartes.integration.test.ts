@@ -13,6 +13,7 @@ import type { Message, RunAgentInput, ToolCall } from "@ag-ui/client";
 import { type ChatCompletionRequest, LLMock } from "@copilotkit/aimock";
 import {
   APPROVED_IN_PROGRESS,
+  AVIS_DE_PANNE,
   CARD_UNAVAILABLE,
   DECLINED_BY_PERSON,
   MAYBE_RUN,
@@ -37,6 +38,7 @@ import { createApprovedActionExecutor } from "../src/approvals/execute";
 import {
   createApprovalResumeTick,
   RESUME_CUT_OFF_GROUP_LINE,
+  phraseDePanne,
   RESUME_CUT_OFF_LINE,
 } from "../src/approvals/resume-sweep";
 import type { GristOrganizationsOf } from "../src/approvals/grist-update";
@@ -1840,6 +1842,94 @@ describe("ce qui attendait la carte répondue en premier", () => {
     });
     expect(requetes).toHaveLength(2);
   }, 30_000);
+
+  /*
+   * Escouade (#2181) : LE MODÈLE NE RÉPOND PLUS. Tous les essais échouent, et l'abandon aussi, qui
+   * passe par lui. Hors d'un groupe, la reprise restait prise un quart d'heure, sans un mot.
+   */
+  const DIFFICULTES =
+    "Your model provider is having problems right now. Wait a few minutes, then try again.";
+  const TROP_LONGUE =
+    "Your model provider turned down the request because this conversation is too long for the model. Start a new conversation, then try again.";
+  test.each([
+    {
+      cas: "le fournisseur en panne",
+      panne: DIFFICULTES,
+      fin: AVIS_DE_PANNE,
+      dit: "Je n'ai pas pu continuer après votre décision. Le fournisseur du modèle rencontre des difficultés en ce moment. Attendez quelques minutes, puis réessayez. Les 2 actions que vous avez autorisées pour cette demande sont faites : ne les redemandez pas. La suite a pu être faite en partie. Pour que je reprenne, écrivez « Continuez. »",
+    },
+    {
+      cas: "la conversation trop longue, sans geste pour la reprendre",
+      panne: TROP_LONGUE,
+      fin: ":panne-close",
+      dit: "Je n'ai pas pu continuer après votre décision. Le fournisseur du modèle a refusé la demande : cette conversation est trop longue pour le modèle. Commencez une nouvelle conversation, puis réessayez. Les 2 actions que vous avez autorisées pour cette demande sont faites : ne les redemandez pas. La suite a pu être faite en partie.",
+    },
+  ])(
+    "$cas à chaque essai : la conversation le dit tout de suite, la routine finit en échec",
+    async ({ panne, fin, dit }) => {
+      const s = await deuxCartes();
+      const passage = await routineQuiAttend(s, s.bob);
+      const tick = serveur("panne-hors-groupe", {
+        approvalContinuationRunner: async () => {
+          throw new Error(panne);
+        },
+        recordDeadlineLine: (ligne) => runner.recordDeadlineLine(ligne),
+        sourceForCoordinationRun: async () =>
+          ({ channelId: s.own.id }) as never,
+      });
+      await approvalService.decide(s.owner.id, s.bob.id, "allow_once");
+      await toutReprendre(tick);
+      await approvalService.decide(s.owner.id, s.carole.id, "allow_once");
+      for (let essai = 0; essai < DEFAULT_MAX_ATTEMPTS; essai += 1) {
+        await database
+          .update(workItems)
+          .set({ runAt: new Date("1980-01-01T00:00:00Z") })
+          .where(eq(workItems.key, s.carole.id));
+        await tick();
+      }
+      const [reprise] = await database
+        .select()
+        .from(workItems)
+        .where(eq(workItems.key, s.carole.id));
+      expect(reprise?.finishedAt).not.toBeNull();
+      expect(reponses).toEqual([dit]);
+      const [fil] = await database
+        .select()
+        .from(localThreads)
+        .where(eq(localThreads.id, s.own.threadId));
+      expect(fil?.messages.at(-1)).toMatchObject({
+        id: `approval:${s.carole.id}${fin}`,
+        role: "assistant",
+        content: dit,
+      });
+      expect(await passage()).toMatchObject({
+        status: "failed",
+        waiting: null,
+        error: panne,
+      });
+      expect(envoyes()).toEqual(a("bob", "carole"));
+      expect((await carteDe(s.owner.id, "carole")).status).toBe("completed");
+      // Rien ne la reprend : ni action, ni second avis.
+      await toutReprendre();
+      expect(reponses).toEqual([dit]);
+      expect(envoyes()).toEqual(a("bob", "carole"));
+    },
+    30_000,
+  );
+
+  test("la phrase d'une panne : une action, aucune, une à vérifier, une cause inconnue", () => {
+    const phrase = (faites: number, aVerifier = false) =>
+      phraseDePanne({ panne: "boom: select 1", faites, aVerifier });
+    expect(phrase(1)).toBe(
+      "Je n'ai pas pu continuer après votre décision. Une erreur m'a arrêté à chaque essai. L'action que vous avez autorisée est faite : ne la redemandez pas. La suite a pu être faite en partie. Pour que je reprenne, écrivez « Continuez. »",
+    );
+    // Tout refusé : rien à dire de fait.
+    expect(phrase(0)).toBe(
+      "Je n'ai pas pu continuer après votre décision. Une erreur m'a arrêté à chaque essai. Pour que je reprenne, écrivez « Continuez. »",
+    );
+    expect(phrase(3, true)).toContain("vérifiez avant de me la redemander");
+    expect(phrase(3, true)).not.toContain("sont faites");
+  });
 
   const conversationsDeGroupe = (
     options: Partial<Parameters<typeof createGroupConversations>[0]> = {},
