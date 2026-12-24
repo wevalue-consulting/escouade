@@ -1,5 +1,5 @@
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
-import { isThreadBusy } from "@openbot/toolkit/lease";
+import { isThreadBusy, ThreadBusyError } from "@openbot/toolkit/lease";
 import {
   createTurnRunner,
   isTurnStopped,
@@ -194,6 +194,11 @@ export function createPersonResponseTick(deps: {
    * (`people/ecart.ts`). Exigé, pour que le câblage ne puisse pas l'oublier.
    */
   ecart: EcartDeLaPersonne;
+  /**
+   * Escouade (#715) : un tour tourne-t-il dans cette conversation, ou un onglet est-il au milieu du
+   * sien, entre deux exécutions comprises (`FileDAttente.workingInTab`). Exigé, comme `ecart`.
+   */
+  threadBusy: (threadId: string) => Promise<boolean>;
 }): () => Promise<void> {
   const {
     approvalQueue,
@@ -289,6 +294,26 @@ export function createPersonResponseTick(deps: {
       );
   };
 
+  /*
+   * Escouade (#715) : ENTRE DEUX EXÉCUTIONS D'UN TOUR DE L'ONGLET, le verrou est libre pendant que le
+   * navigateur exécute un outil. Repris là, le tour de la réponse prendrait la conversation, et
+   * l'exécution suivante de l'onglet serait refusée. La réponse attend donc la fin du tour entier,
+   * comme devant le verrou (`notCarriedOn`). Un état illisible n'est pas une conversation libre.
+   *
+   * Autour du tour seulement : la réponse à l'exécution d'un objectif qui l'attend n'en lance pas
+   * (`resumeWaiting`), et n'a donc rien à attendre.
+   */
+  const onceFree =
+    (run: TurnRunner): TurnRunner =>
+    async (turn) => {
+      const busy = await deps.threadBusy(turn.threadId).catch((error) => {
+        logged("person-response-busy-unchecked")(error);
+        return true;
+      });
+      if (busy) throw new ThreadBusyError(turn.threadId);
+      return run(turn);
+    };
+
   /** The answer, resumed as the same kind of turn that asked. */
   const carryOn = async (item: WorkItem) => {
     const payload = responsePayloadSchema.parse(item.payload);
@@ -302,9 +327,9 @@ export function createPersonResponseTick(deps: {
       question: payload.question,
       response: payload.response,
       messageId: `person-response:${item.key}`,
-      runTurn: approvalContinuationRunner,
+      runTurn: onceFree(approvalContinuationRunner),
       responsibilities: responsibilityStore,
-      responsibilityTurn: responsibilityAnswerTurn,
+      responsibilityTurn: (goal) => onceFree(responsibilityAnswerTurn(goal)),
     });
     return { payload, replyText: outcome.replyText };
   };

@@ -360,7 +360,22 @@ const question = (threadId: string): PersonQuestion => ({
 });
 
 /** La boucle des réponses, câblée comme `index.ts` la câble, le modèle et la base en moins. */
-function boucle(file: WorkQueue, busyRetry?: BusyRetry) {
+function boucle(
+  file: WorkQueue,
+  busyRetry?: BusyRetry,
+  // Escouade (#715) : l'état « travaille » de la conversation, que la base garde.
+  threadBusy: (threadId: string) => Promise<boolean> = async () => false,
+  // Escouade (#715) : l'objectif dont vient la question, et son tour à lui.
+  objectif: Pick<
+    Parameters<typeof createPersonResponseTick>[0],
+    "responsibilityStore" | "responsibilityAnswerTurn"
+  > = {
+    responsibilityStore: {} as ResponsibilityStore,
+    responsibilityAnswerTurn: () => {
+      throw new Error("Aucune question d'objectif ici.");
+    },
+  },
+) {
   /** Ce que le modèle du tour repris a lu, une entrée par run. */
   const lus: Message[][] = [];
   /** Ce que le collègue IA a écrit dans la conversation. */
@@ -377,16 +392,13 @@ function boucle(file: WorkQueue, busyRetry?: BusyRetry) {
   const personneNEstEcartee = { ecart: async () => null };
   const tick = createPersonResponseTick({
     ...personneNEstEcartee,
+    threadBusy,
     recordDeadlineLine: async () => {},
     approvalQueue: file,
     personResponseOwner: "replique-reponse-pendant-un-tour",
     authoriseQuestion: async () => undefined,
     approvalContinuationRunner: lancer,
-    // Une question de la personne : ni objectif, ni son tour à lui.
-    responsibilityStore: {} as ResponsibilityStore,
-    responsibilityAnswerTurn: () => {
-      throw new Error("Aucune question d'objectif ici.");
-    },
+    ...objectif,
     sourceForCoordinationRun: async () => ({ channelId: CONVERSATION }),
     channelStore: {
       recordActivity: async (
@@ -554,5 +566,146 @@ describe("#426 : une réponse donnée pendant qu'un autre tour tient la conversa
     expect(attente).toBeGreaterThan(
       TURN_LIMITS.turnTimeoutMs + TURN_LIMITS.abortGraceMs,
     );
+  });
+});
+
+/*
+ * Escouade (#715) : entre deux exécutions d'un même tour de l'onglet, pendant que le navigateur
+ * exécute un outil, ni verrou ni run ne tient la conversation. Seul l'état « travaille » que l'onglet
+ * annonce le dit (`channel_threads.working_turns`, `FileDAttente.working`).
+ */
+describe("#715 : une réponse donnée entre deux exécutions d'un tour de l'onglet", () => {
+  test("sans l'état « travaille », la reprise couperait le tour : l'exécution suivante de l'onglet est refusée", async () => {
+    const threadId = `fil-${randomUUID()}`;
+    await (await tourDeLOnglet(threadId)).finir();
+    await until(() => libre(threadId), "the first run to end");
+    // Le tour repris tient la conversation quand l'outil du navigateur a fini.
+    const repris = await tourDuServeur(threadId);
+    await expect(tourDeLOnglet(threadId)).rejects.toThrow();
+    await repris.finir();
+  });
+
+  test("elle attend la fin du tour entier, sans compter d'essai, puis elle est reprise une fois", async () => {
+    const threadId = `fil-${randomUUID()}`;
+    const key = randomUUID();
+    const enMemoire = fileEnMemoire();
+    const travaille = new Set([threadId]);
+    const { tick, lus, ecrit, prevenu } = boucle(
+      enMemoire.file,
+      undefined,
+      async (fil) => travaille.has(fil),
+    );
+    await (await tourDeLOnglet(threadId)).finir();
+    await until(() => libre(threadId), "the first run to end");
+    enMemoire.repondre(key, question(threadId));
+
+    // Le verrou est libre, mais le tour de l'onglet n'a pas fini.
+    await tick();
+    expect(lus).toEqual([]);
+    expect(enMemoire.ligne(key)).toMatchObject({
+      attempts: 0,
+      claimedBy: null,
+      finished: false,
+      payload: { busyRetries: 1 },
+    });
+    expect(ecrit).toEqual([]);
+    expect(prevenu).toEqual([]);
+
+    // L'exécution suivante de l'onglet passe, puis le tour finit.
+    await (await tourDeLOnglet(threadId)).finir();
+    await until(() => libre(threadId), "the second run to end");
+    travaille.delete(threadId);
+    enMemoire.rendreDue(key);
+    await tick();
+    expect(lus).toHaveLength(1);
+    expect(enMemoire.ligne(key)).toMatchObject({ attempts: 1, finished: true });
+  });
+
+  for (const attend of [true, false])
+    test(`la question d'un objectif : ${attend ? "son exécution en attente reçoit la réponse tout de suite" : "un tour à part attend la fin de celui de l'onglet"}`, async () => {
+      const threadId = `fil-${randomUUID()}`;
+      const key = randomUUID();
+      const enMemoire = fileEnMemoire();
+      const posee = {
+        ...question(threadId),
+        initiator: { kind: "responsibility" as const, id: "objectif-1" },
+      };
+      const reprises: unknown[] = [];
+      let tours = 0;
+      const { tick, ecrit } = boucle(
+        enMemoire.file,
+        undefined,
+        async () => true,
+        {
+          responsibilityStore: {
+            get: async () => ({
+              id: "objectif-1",
+              threadId,
+              agentId: AGENT,
+              status: "active",
+            }),
+            listRuns: async () => [
+              {
+                id: "execution-1",
+                status: attend ? "waiting" : "completed",
+                ...(attend
+                  ? {
+                      waiting: {
+                        kind: "person_question",
+                        continuation: { runId: posee.runId },
+                      },
+                    }
+                  : {}),
+              },
+            ],
+            resumeWaiting: async (...args: unknown[]) => {
+              reprises.push(args);
+            },
+          } as unknown as ResponsibilityStore,
+          responsibilityAnswerTurn: () =>
+            (async () => {
+              tours += 1;
+              return { replyText: "" };
+            }) as unknown as ReturnType<typeof lanceurDesReprises>,
+        },
+      );
+      enMemoire.repondre(key, posee);
+      await tick();
+      expect(tours).toBe(0);
+      expect(ecrit).toEqual([]);
+      expect(reprises).toEqual(
+        attend
+          ? [
+              [
+                OWNER,
+                "execution-1",
+                { content: `The person answered: ${REPONSE}` },
+              ],
+            ]
+          : [],
+      );
+      expect(enMemoire.ligne(key)).toMatchObject(
+        attend
+          ? { finished: true }
+          : { finished: false, attempts: 0, payload: { busyRetries: 1 } },
+      );
+    });
+
+  test("un état illisible fait attendre la réponse, sans compter d'essai", async () => {
+    const threadId = `fil-${randomUUID()}`;
+    const key = randomUUID();
+    const enMemoire = fileEnMemoire();
+    const { tick, lus, ecrit } = boucle(enMemoire.file, undefined, async () => {
+      throw new Error("La base ne répond pas.");
+    });
+    enMemoire.repondre(key, question(threadId));
+    await tick();
+    expect(lus).toEqual([]);
+    expect(ecrit).toEqual([]);
+    expect(enMemoire.ligne(key)).toMatchObject({
+      attempts: 0,
+      finished: false,
+      payload: { busyRetries: 1 },
+    });
   });
 });

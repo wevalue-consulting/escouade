@@ -163,6 +163,10 @@ Non-objectifs :
   `server/tests/reponse-pendant-un-tour.test.ts` le montre pendant le tour d'un onglet et pendant
   une tâche du serveur. Une conversation encore occupée au bout des attentes : la personne est
   prévenue de renvoyer sa réponse.
+  Depuis #715, la boucle regarde aussi si un onglet est au milieu d'un tour avant d'en lancer un :
+  entre deux exécutions, le verrou est libre, et la réponse coupait le tour de l'onglet. Pour les
+  tours du serveur, seul le verrou compte : la marque « travaille » d'un serveur arrêté en plein tour
+  reste jusqu'à dix minutes, et la réponse l'attendrait pour rien.
 
 ### Les validations
 

@@ -3202,6 +3202,8 @@ const personResponseSweep = repeatAfterEach(
     auditStore: bootAuditStore,
     // Escouade (#663) : la réponse d'une personne écartée n'est pas reprise.
     ecart: ecartDeLaPersonne,
+    // Escouade (#715) : ni au milieu d'un tour de l'onglet.
+    threadBusy: (threadId) => fileDAttente.workingInTab(threadId),
   }),
   2_000,
 );
