@@ -12,7 +12,8 @@ import {
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { personError } from "@openbot/shared/person-messages";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, within } from "@testing-library/react";
+import { useState } from "react";
 import { SkillTools } from "@/components/skills/skill-tools";
 import { setLocale } from "@/lib/i18n";
 import {
@@ -118,7 +119,13 @@ function pluginsPage(servers: PluginServer[]): PluginsPage {
   };
 }
 
-function draw(servers: PluginServer[]) {
+/** Le formulaire en petit : il garde ce que la compétence déclare. */
+function Formulaire({ declares }: { declares: string[] }) {
+  const [refs, setRefs] = useState(declares);
+  return <SkillTools onChange={setRefs} selected={refs} />;
+}
+
+function draw(servers: PluginServer[], declares: string[] = []) {
   page = pluginsPage(servers);
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -126,7 +133,7 @@ function draw(servers: PluginServer[]) {
   queryClient.setQueryData(pluginKeys.page(), page);
   return render(
     <QueryClientProvider client={queryClient}>
-      <SkillTools onChange={() => {}} selected={[]} />
+      <Formulaire declares={declares} />
     </QueryClientProvider>,
   );
 }
@@ -183,6 +190,64 @@ describe("le choix des outils d'une compétence", () => {
     expect(
       view.getByRole("button", { name: /Collections Albert/ }),
     ).toBeDefined();
+  });
+});
+
+describe("#939 : les outils déjà déclarés d'une application dont la liste est illisible", () => {
+  const REF = "albert/search_collection_12";
+  const indisponible = personError("albert.inventory_unavailable");
+  const membre = {
+    lastError: indisponible.error,
+    lastErrorCode: indisponible.code,
+  };
+
+  test.each([
+    ["le membre", membre, MESSAGE],
+    [
+      "l'administrateur",
+      { lastError: DIAGNOSTIC },
+      "La liste des outils de cette application n'a pas pu être lue.",
+    ],
+  ] as const)(
+    "%s lit la panne, jamais que l'application manque",
+    (_, panne, phrase) => {
+      const view = draw([server({ id: "albert", ...panne }), grist], [REF]);
+      const ligne = view.getByRole("button", { name: /Collections Albert/ });
+      expect(ligne.textContent).toContain(phrase);
+      expect(ligne.textContent).toContain("1 outil");
+      fireEvent.click(ligne);
+      const fenetre = within(view.getByRole("dialog"));
+      expect(fenetre.getByText(new RegExp(phrase))).toBeDefined();
+      const texte = document.body.textContent ?? "";
+      expect(texte).not.toContain("Non disponible ici");
+      expect(texte).not.toContain("ajouté l'application");
+      expect(texte).not.toContain("Aucune application ici");
+      expect(texte).not.toContain("Archives bleues");
+      // L'outil se retire toujours ; il n'y a plus rien à montrer, la fenêtre se ferme.
+      fireEvent.click(
+        fenetre.getByRole("checkbox", { name: `Utiliser ${REF}` }),
+      );
+      expect(view.queryByRole("checkbox")).toBeNull();
+    },
+  );
+
+  test("un outil d'une application qui manque vraiment reste sous « Non disponible ici »", () => {
+    const view = draw(
+      [server({ id: "albert", ...membre }), grist],
+      [REF, "notion/notion-search"],
+    );
+    fireEvent.click(view.getByRole("button", { name: /Non disponible ici/ }));
+    const fenetre = within(view.getByRole("dialog"));
+    expect(fenetre.getByText("notion/notion-search")).toBeDefined();
+    expect(fenetre.queryByText(REF)).toBeNull();
+  });
+
+  test("une liste lue sans panne ne parle pas de panne", () => {
+    const view = draw([server({ id: "albert" }), grist], [REF]);
+    expect(
+      view.getByRole("button", { name: /Non disponible ici/ }),
+    ).toBeDefined();
+    expect(view.container.textContent).not.toContain("n'a pas pu être lue");
   });
 });
 

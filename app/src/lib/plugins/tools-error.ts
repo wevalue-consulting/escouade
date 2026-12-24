@@ -23,6 +23,17 @@ export function unreadableToolsNotice(server: {
 }
 
 /**
+ * Escouade (#939) : une application ajoutée, sans outils, dont la dernière lecture de la liste a échoué.
+ * Ce qu'elle propose est inconnu : ce n'est ni une application qui manque, ni une qui ne propose rien.
+ */
+export function toolsUnread(server: {
+  tools: readonly unknown[];
+  lastError: string | null;
+}): boolean {
+  return server.tools.length === 0 && Boolean(server.lastError);
+}
+
+/**
  * What an app's empty tool list says about the last time its tools were asked for.
  *
  * `lastError` is the server's record of why the last refresh listed nothing, and the refresh runs as

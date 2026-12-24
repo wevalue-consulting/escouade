@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { PluginServer, PluginSkill } from "@/lib/plugins/queries";
+import { toolsUnread } from "@/lib/plugins/tools-error";
 import { type SkillFormValues, skillFormSchema } from "./form";
 
 /**
@@ -241,6 +242,22 @@ export function describeSkill(skill: PluginSkill): string {
  */
 export function describeToolRefs(servers: readonly PluginServer[]): string {
   const connected = servers.filter((server) => server.tools.length > 0);
+  /*
+   * Escouade (#939) : une liste qui n'a pas pu être lue n'est pas une liste vide. Dit au modèle sans le
+   * diagnostic, écrit pour l'administrateur.
+   */
+  const unread = servers
+    .filter(toolsUnread)
+    .map(
+      (server) =>
+        `${server.title} (${server.id}): this app is added here, but its list of tools couldn't be read just now, so what it offers is unknown. Do not say it is missing or offers nothing. Tell the person its list couldn't be read, and that an admin can refresh it.`,
+    );
+  if (connected.length === 0 && unread.length > 0) {
+    return [
+      "No tool can be named right now. A skill written now can only be prose until the lists below are read again.",
+      ...unread,
+    ].join("\n");
+  }
   if (connected.length === 0) {
     return "No connector here offers any tools yet, so a skill written now can only be prose. That is ordinary — most skills are.";
   }
@@ -256,5 +273,6 @@ export function describeToolRefs(servers: readonly PluginServer[]): string {
     // The server resolves these against its catalogue, so a research skill outlives a provider swap.
     "For public-web research, declare `@research/search` and `@research/fetch` instead of one provider's tools: they stand for search and page reading on whichever research connector the Bot holds.",
     ...blocks,
+    ...unread,
   ].join("\n");
 }

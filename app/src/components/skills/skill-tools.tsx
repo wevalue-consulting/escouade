@@ -26,7 +26,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { plural, t } from "@/lib/i18n";
 import { pluginsPageQueryOptions } from "@/lib/plugins/queries";
-import { unreadableToolsNotice } from "@/lib/plugins/tools-error";
+import { toolsUnread, unreadableToolsNotice } from "@/lib/plugins/tools-error";
 import { undeclaredElsewhere } from "@/lib/skills/form";
 
 /**
@@ -69,7 +69,8 @@ type ToolGroup = {
   unavailable?: boolean;
   /**
    * Escouade (#692) : une application dont la liste n'a pas pu être lue, et ce que la personne en
-   * lit. Une ligne qui n'ouvre rien : il n'y a rien à cocher.
+   * lit. Une ligne qui n'ouvre rien quand il n'y a rien à cocher. Escouade (#939) : elle s'ouvre sur les
+   * outils que la compétence en a déjà déclarés, pour qu'ils se retirent.
    */
   unreadable?: string;
 };
@@ -150,7 +151,7 @@ export function SkillTools({
    * skills declaring tools for apps nobody has added yet, and leaving them out would state part of
    * the declaration as if it were all of it.
    */
-  const elsewhere = undeclaredElsewhere(
+  const notOffered = undeclaredElsewhere(
     selected,
     servers.flatMap((server) => server.tools.map((tool) => tool.ref)),
   );
@@ -159,12 +160,28 @@ export function SkillTools({
    * Escouade (#692) : une application sans outils dont la dernière lecture a échoué n'est pas une
    * application qui ne propose rien. Gardée, sur une ligne qui le dit, seulement quand le serveur a
    * écrit cette phrase pour la personne (`unreadableToolsNotice`).
+   *
+   * Escouade (#939) : ou quand la compétence a déjà déclaré des outils de cette application. Ils ne vont
+   * pas sous « Non disponible ici », qui dit que l'application manque. Un administrateur, qui reçoit le
+   * diagnostic brut et non la phrase, lit alors une phrase d'ici, jamais le diagnostic.
    */
   const unreadable = plugins.data.servers.flatMap((server) => {
+    if (!toolsUnread(server)) return [];
+    const declared = notOffered.filter((ref) =>
+      ref.startsWith(`${server.id}/`),
+    );
     const notice =
-      server.tools.length === 0 ? unreadableToolsNotice(server) : null;
-    return notice ? [{ server, notice }] : [];
+      unreadableToolsNotice(server) ??
+      (declared.length > 0
+        ? t(
+            "La liste des outils de cette application n'a pas pu être lue.",
+            "This app's list of tools couldn't be read.",
+          )
+        : null);
+    return notice ? [{ server, notice, declared }] : [];
   });
+  const unread = new Set(unreadable.flatMap(({ declared }) => declared));
+  const elsewhere = notOffered.filter((ref) => !unread.has(ref));
 
   const groups: ToolGroup[] = [
     ...servers.map((server) => ({
@@ -179,11 +196,19 @@ export function SkillTools({
         writes: tool.effect === "write",
       })),
     })),
-    ...unreadable.map(({ server, notice }) => ({
+    ...unreadable.map(({ server, notice, declared }) => ({
       key: server.id,
       title: server.title,
       media: <PluginLogo logo={server.logo} name={server.title} />,
-      tools: [],
+      tools: declared.map((ref) => ({
+        ref,
+        title: ref,
+        description: t(
+          "Déjà demandé par cette compétence.",
+          "Already asked for by this skill.",
+        ),
+        writes: false,
+      })),
       unreadable: notice,
     })),
     {
@@ -220,7 +245,10 @@ export function SkillTools({
         ]
       : []),
   ];
-  const current = groups.find((group) => group.key === open);
+  // Le dernier outil retiré d'une liste non lue ne laisse rien à montrer : la fenêtre se ferme.
+  const current = groups.find(
+    (group) => group.key === open && group.tools.length > 0,
+  );
 
   return (
     <>
@@ -228,7 +256,7 @@ export function SkillTools({
         {groups.map((group, index) => {
           const count = group.tools.filter((tool) => held.has(tool.ref)).length;
           /* Read-only: the state as a value, no chevron, nothing to open. */
-          if (group.unreadable !== undefined) {
+          if (group.unreadable !== undefined && group.tools.length === 0) {
             return (
               <div data-testid={`unreadable-${group.key}`} key={group.key}>
                 <Item size="sm">
@@ -261,28 +289,40 @@ export function SkillTools({
                 <ItemMedia variant="icon">{group.media}</ItemMedia>
                 <ItemContent>
                   <ItemTitle>{group.title}</ItemTitle>
-                  <ItemDescription>
-                    {group.unavailable
-                      ? t(
-                          "Cette compétence les demande, mais aucune application ici ne les propose.",
-                          "This skill asks for these, but no app here offers them.",
-                        )
-                      : count > 0
-                        ? group.tools
-                            .filter((tool) => held.has(tool.ref))
-                            .map((tool) => tool.title)
-                            .join(", ")
-                        : group.tools.length === 1
-                          ? t("1 outil", "1 tool")
-                          : t(
-                              `${group.tools.length} outils`,
-                              `${group.tools.length} tools`,
-                            )}
+                  <ItemDescription
+                    className={
+                      group.unreadable === undefined
+                        ? undefined
+                        : "line-clamp-none"
+                    }
+                  >
+                    {group.unreadable !== undefined
+                      ? group.unreadable
+                      : group.unavailable
+                        ? t(
+                            "Cette compétence les demande, mais aucune application ici ne les propose.",
+                            "This skill asks for these, but no app here offers them.",
+                          )
+                        : count > 0
+                          ? group.tools
+                              .filter((tool) => held.has(tool.ref))
+                              .map((tool) => tool.title)
+                              .join(", ")
+                          : group.tools.length === 1
+                            ? t("1 outil", "1 tool")
+                            : t(
+                                `${group.tools.length} outils`,
+                                `${group.tools.length} tools`,
+                              )}
                   </ItemDescription>
                 </ItemContent>
                 <ItemActions>
                   <span className="text-muted-foreground text-xs">
-                    {summary(count, group.tools.length, group.unavailable)}
+                    {summary(
+                      count,
+                      group.tools.length,
+                      group.unavailable || group.unreadable !== undefined,
+                    )}
                   </span>
                   <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
                 </ItemActions>
@@ -304,15 +344,20 @@ export function SkillTools({
             <DialogHeader>
               <DialogTitle>{current.title}</DialogTitle>
               <DialogDescription>
-                {current.unavailable
+                {current.unreadable !== undefined
                   ? t(
-                      "Ils ne font rien tant qu'un administrateur n'a pas ajouté l'application. Décochez-en un pour le retirer de la compétence.",
-                      "These do nothing until an admin adds the app. Untick one to remove it from the skill.",
+                      `${current.unreadable} Cette compétence garde les outils qu'elle demandait. Décochez-en un pour le retirer.`,
+                      `${current.unreadable} This skill keeps the tools it asked for. Untick one to remove it.`,
                     )
-                  : t(
-                      "Utiliser cette compétence charge les outils cochés pour la réponse.",
-                      "Using this skill loads the tools you tick for that reply.",
-                    )}
+                  : current.unavailable
+                    ? t(
+                        "Ils ne font rien tant qu'un administrateur n'a pas ajouté l'application. Décochez-en un pour le retirer de la compétence.",
+                        "These do nothing until an admin adds the app. Untick one to remove it from the skill.",
+                      )
+                    : t(
+                        "Utiliser cette compétence charge les outils cochés pour la réponse.",
+                        "Using this skill loads the tools you tick for that reply.",
+                      )}
               </DialogDescription>
             </DialogHeader>
             <DialogBody className="mt-4 overflow-y-auto">
@@ -354,7 +399,7 @@ export function SkillTools({
               </div>
             </DialogBody>
             <DialogFooter className="mt-4 justify-between">
-              {current.unavailable ? (
+              {current.unavailable || current.unreadable !== undefined ? (
                 <span />
               ) : (
                 <Button
