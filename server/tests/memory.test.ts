@@ -173,6 +173,10 @@ test("#2186, une correction fait oublier le fait observé, jamais ce que la pers
   expect(description("save_observed_memory")).toContain(
     "delete that one first with forget_personal_memory",
   );
+  // Un fait oublié ne revient pas de lui-même (`formMemory`) : revenir sur sa correction se demande.
+  expect(description("save_observed_memory")).toContain(
+    "If the answer says forgotten",
+  );
   expect(description("forget_personal_memory")).toContain(
     "when they correct a fact you observed yourself",
   );

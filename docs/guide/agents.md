@@ -4606,10 +4606,10 @@ collègues IA. Ce qu'un collègue IA a appris de lui-même reste à ce collègue
 **Modifie** ou s'**Oublie**. Personne d'autre que vous ne voit cette liste.
 
 Quand un collègue IA retient un fait de lui-même, la conversation vous montre lequel, sous l'étape « A
-noté une information à votre sujet », avec un bouton **Oublier** (#2186). Vous seul le voyez, même dans
-un groupe. Si vous corrigez ce fait dans la conversation, le collègue IA a pour consigne d'oublier
-l'ancien avant de retenir le nouveau, et de vous le dire. Vérifiez dans **Vos souvenirs** si vous avez un
-doute : l'ancien sert tant qu'il n'est pas oublié.
+noté une information à votre sujet », avec un bouton **Oublier** (#2186). Si vous corrigez ce fait dans
+la conversation, le collègue IA a pour consigne d'oublier l'ancien avant de retenir le nouveau, et de vous
+le dire. En cas de doute, vérifiez **Vos souvenirs** : l'ancien sert tant qu'il n'est pas oublié. Un fait
+oublié n'est plus retenu de lui-même : si vous revenez sur votre correction, demandez de le mémoriser.
 
 Un collègue IA peut aussi apprendre des applications que vous avez connectées : sur sa page, la
 ligne **Mémoire**, section **Sources des applications**, dit de quelles applications il apprend :

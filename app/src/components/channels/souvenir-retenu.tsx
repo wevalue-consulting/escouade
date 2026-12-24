@@ -8,11 +8,23 @@ import {
   deleteMemoryMutationOptions,
   type MemoryRecord,
   memoriesQueryOptions,
+  memoryKeys,
 } from "@/lib/memory";
 import { queryClient } from "@/query-client";
 
 /** L'outil par lequel un collègue IA retient un fait de lui-même (`server/src/memory/tools.ts`). */
 const RETENIR = "save_observed_memory";
+
+/** L'outil par lequel il en oublie un. */
+export const OUBLIER = "forget_personal_memory";
+
+/** Le collègue IA vient d'oublier un souvenir : relire la liste, pour ne plus l'afficher plus haut. */
+export function RelireSouvenirs() {
+  useEffect(() => {
+    void queryClient.invalidateQueries({ queryKey: memoryKeys.all });
+  }, []);
+  return null;
+}
 
 /** L'identifiant du souvenir que cette étape a retenu ; undefined pour toute autre étape. */
 export function souvenirRetenu(
@@ -33,17 +45,19 @@ export function souvenirRetenu(
  * Escouade (#2186) : ce qu'un collègue IA vient de retenir de lui-même, sous son étape, et de quoi
  * l'oublier. Corriger un fait dans le fil ne l'effaçait pas, et rien ne disait lequel était retenu.
  *
- * LE TEXTE VIENT DES SOUVENIRS DE LA PERSONNE QUI REGARDE, jamais de l'appel. Dans un groupe, les
- * autres n'ont pas ce souvenir dans leur liste : ils ne lisent rien ici, et n'ont rien à oublier. De
- * même une fois oublié, ou sans mémoire dans cette édition.
+ * Le texte vient des souvenirs de la personne qui regarde, jamais de l'appel : sans ce souvenir dans sa
+ * liste, rien ne s'affiche ici. De même une fois oublié, ou sans mémoire dans cette édition.
  */
 export function SouvenirRetenu({ id }: { id: string }) {
   const { data } = useQuery(memoriesQueryOptions());
   const oublier = useMutation(deleteMemoryMutationOptions(queryClient));
   const dit = useRef<HTMLParagraphElement>(null);
-  // Le bouton qui portait le focus disparaît : le focus va à la phrase qui le remplace.
+  // Le bouton qui portait le focus disparaît : le focus va à la phrase qui le remplace, sauf si la
+  // personne l'a déjà posé ailleurs.
   useEffect(() => {
-    if (oublier.isSuccess) dit.current?.focus();
+    const actif = document.activeElement;
+    if (oublier.isSuccess && (!actif || actif === document.body))
+      dit.current?.focus();
   }, [oublier.isSuccess]);
   if (oublier.isSuccess)
     return (

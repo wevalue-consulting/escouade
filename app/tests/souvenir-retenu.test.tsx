@@ -94,20 +94,20 @@ const appel = (nom: string, result: string): Message[] => [
   { id: `r-${nom}`, role: "tool", toolCallId: `call-${nom}`, content: result },
 ];
 const RETENU = '{"id":"s1","duplicate":false,"forgotten":false}';
-const fil = (messages: Message[]) =>
-  render(
-    <QueryClientProvider client={queryClient}>
-      <CopilotKitProvider>
-        <ChatTranscript
-          messages={[
-            { id: "u1", role: "user", content: "Voici le compte rendu." },
-            ...messages,
-            { id: "fin", role: "assistant", content: "C'est noté." },
-          ]}
-        />
-      </CopilotKitProvider>
-    </QueryClientProvider>,
-  );
+const conversation = (messages: Message[]) => (
+  <QueryClientProvider client={queryClient}>
+    <CopilotKitProvider>
+      <ChatTranscript
+        messages={[
+          { id: "u1", role: "user", content: "Voici le compte rendu." },
+          ...messages,
+          { id: "fin", role: "assistant", content: "C'est noté." },
+        ]}
+      />
+    </CopilotKitProvider>
+  </QueryClientProvider>
+);
+const fil = (messages: Message[]) => render(conversation(messages));
 
 test("le fait retenu se lit sans rien déplier, même après une autre étape, et s'oublie", async () => {
   const vue = fil([
@@ -125,7 +125,22 @@ test("le fait retenu se lit sans rien déplier, même après une autre étape, e
   expect(vue.queryByText(FAIT)).toBeNull();
 });
 
-test("une autre personne du groupe ne lit ni le fait ni le bouton", async () => {
+test("oublié par le collègue IA, le fait ne reste pas affiché", async () => {
+  const messages = appel("save_observed_memory", RETENU);
+  const vue = fil(messages);
+  await vue.findByText(FAIT);
+  souvenirs = [];
+  vue.rerender(
+    conversation([
+      ...messages,
+      ...appel("forget_personal_memory", '{"forgotten":true}'),
+    ]),
+  );
+  await waitFor(() => expect(vue.queryByText(FAIT)).toBeNull());
+  expect(vue.queryByRole("button", { name: /^Oublier/ })).toBeNull();
+});
+
+test("sans ce souvenir dans sa liste, la personne n'a ni la ligne ni le bouton", async () => {
   souvenirs = [{ id: "le-sien", content: "Un autre fait." }];
   const vue = fil(appel("save_observed_memory", RETENU));
   await waitFor(() =>

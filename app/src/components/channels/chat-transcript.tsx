@@ -204,7 +204,12 @@ import {
   TranscriptionsDuFil,
 } from "./relire-transcription";
 import { ResearchResults } from "./research-results";
-import { SouvenirRetenu, souvenirRetenu } from "./souvenir-retenu";
+import {
+  OUBLIER,
+  RelireSouvenirs,
+  SouvenirRetenu,
+  souvenirRetenu,
+} from "./souvenir-retenu";
 import {
   LiveSpeaker,
   lignesDuTeteATete,
@@ -2518,6 +2523,10 @@ const ToolRow = memo(function ToolRow({
           )}
           {/* #2186 : hors du repli, pour que la personne lise ce qui est retenu d'elle. */}
           {steps.map(({ id: etape, result, toolCall }) => {
+            if (toolCall.function.name === OUBLIER)
+              return result === undefined ? null : (
+                <RelireSouvenirs key={etape} />
+              );
             const souvenir =
               result === undefined
                 ? undefined
