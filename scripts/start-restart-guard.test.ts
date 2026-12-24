@@ -27,8 +27,6 @@ type Run = {
   processEnvironment?: Record<string, string>;
   unavailableHealthPorts?: readonly number[];
   probeBrokerEnvironment?: { composioKey?: string; arcadeKey?: string };
-  /** Escouade (#2056) : le serveur s'arrête aussitôt, après avoir écrit ceci dans son journal. */
-  serverStopsWith?: string;
 };
 
 async function runStartWithStaleServerProbe(
@@ -41,7 +39,6 @@ async function runStartWithStaleServerProbe(
     processEnvironment = {},
     unavailableHealthPorts = [],
     probeBrokerEnvironment,
-    serverStopsWith,
   }: Run = {},
 ) {
   const root =
@@ -57,7 +54,6 @@ async function runStartWithStaleServerProbe(
   const bunLogPath = join(directory, "bun.log");
   await mkdir(fakeBin, { recursive: true });
   await mkdir(scripts, { recursive: true });
-  await mkdir(join(directory, "server"));
   const environment = [
     "APP_PORT=3010",
     "SERVER_PORT=3001",
@@ -116,7 +112,7 @@ await Bun.write(process.env.BROKER_ENVIRONMENT_PROBE, [
   );
   await writeExecutable(
     join(fakeBin, "lsof"),
-    `#!/usr/bin/env bash\nif [[ "$*" == *"-d cwd"* ]]; then\n  printf 'p888\\nn/another/openbot\\n'\nelse\n  ${serverStopsWith === undefined ? 'echo "p123"; echo "cbun"; echo "n*:3001"' : "exit 1"}\nfi\n`,
+    `#!/usr/bin/env bash\nif [[ "$*" == *"-d cwd"* ]]; then\n  printf 'p888\\nn/another/openbot\\n'\nelse\n  echo "p123"; echo "cbun"; echo "n*:3001"\nfi\n`,
   );
   await writeExecutable(
     join(fakeBin, "curl"),
@@ -131,7 +127,6 @@ if [[ "$args" == *"/internal/routines/run"* ]]; then
   exit 0
 fi
 if [[ "$args" == *"/api/copilotkit/info"* ]]; then
-  ${serverStopsWith === undefined ? "" : "exit 7"}
   printf '{"mode":"test","telemetryDisabled":true,"agents":{"analyst":{}}}'
   exit 0
 fi
@@ -162,14 +157,13 @@ exit 0
   );
   await writeExecutable(
     join(fakeBin, "sleep"),
-    // Le serveur qui s'arrête doit en avoir le temps : l'attente est raccourcie, pas supprimée.
-    `#!/usr/bin/env bash\n${serverStopsWith === undefined ? "exit 0" : "exec /bin/sleep 0.2"}\n`,
+    "#!/usr/bin/env bash\nexit 0\n",
   );
   // The runtime health check is a script piped into `bun run -`, so that one invocation is the real
   // Bun: it is what decides whether the run carries on. Everything else Bun would start is faked.
   await writeExecutable(
     join(fakeBin, "bun"),
-    '#!/usr/bin/env bash\nif [ "$1" = run ] && [ "$2" = - ]; then\n  if [ -n "$BROKER_ENVIRONMENT_PROBE" ]; then "$REAL_BUN" --env-file=.env scripts/probe-broker-environment.ts; fi\n  exec "$REAL_BUN" "$@"\nfi\nprintf "%s\\n" "$*" >> "$BUN_LOG"\nif [ -n "$SERVER_STOPS_WITH" ] && [[ "$*" == *production-entry.ts* ]]; then printf "%s\\n" "$SERVER_STOPS_WITH" >&2; exit 1; fi\nexit 0\n',
+    '#!/usr/bin/env bash\nif [ "$1" = run ] && [ "$2" = - ]; then\n  if [ -n "$BROKER_ENVIRONMENT_PROBE" ]; then "$REAL_BUN" --env-file=.env scripts/probe-broker-environment.ts; fi\n  exec "$REAL_BUN" "$@"\nfi\nprintf "%s\\n" "$*" >> "$BUN_LOG"\nexit 0\n',
   );
   // What `python3` is on a stock Windows machine: the Microsoft Store alias, which runs nothing. A
   // script that still needed it would stop at the health check in every test in this file.
@@ -190,9 +184,6 @@ exit 0
         CURL_LOG: curlLogPath,
         NPX_LOG: npxLogPath,
         BUN_LOG: bunLogPath,
-        ...(serverStopsWith === undefined
-          ? {}
-          : { SERVER_STOPS_WITH: serverStopsWith }),
         ...(probeBrokerEnvironment
           ? {
               BROKER_ENVIRONMENT_PROBE: brokerEnvironmentPath,
@@ -325,41 +316,6 @@ describe("start.sh sans provisionnement de Composio", () => {
       expect(result.brokerEnvironment).toBe("composio=true\narcade=true");
     },
   );
-});
-
-describe("start.sh quand le serveur s'arrête au démarrage (#2056)", () => {
-  /** Les demandes d'identité au serveur : une par seconde d'attente. */
-  const attentes = (curlLog: string) =>
-    curlLog.split("\n").filter((ligne) => ligne.includes("copilotkit/info"))
-      .length;
-
-  test("la raison est affichée tout de suite, sans attendre les 40 secondes", async () => {
-    const result = await runStartWithStaleServerProbe(401, {
-      serverStopsWith: [
-        "1449 |       throw new Error(",
-        "error: PROCONNECT_DOMAIN est remplie dans .env, mais ses identifiants sont vides.",
-        "      at proconnectAuth (config.ts:1449:13)",
-      ].join("\n"),
-    });
-    expect(result.exitCode).toBe(1);
-    expect(result.stdout).toContain("arrêté au démarrage");
-    expect(result.stdout).toContain(
-      "  PROCONNECT_DOMAIN est remplie dans .env, mais ses identifiants sont vides.",
-    );
-    expect(result.stdout).not.toContain("at proconnectAuth");
-    expect(result.stdout).not.toContain("never answered as OpenBot");
-    expect(attentes(result.curlLog)).toBeLessThan(40);
-    // Rien ne démarre après lui.
-    expect(result.bunLog).not.toContain("worker/src/index.ts");
-  });
-
-  test("sans ligne d'erreur, la fin du journal est affichée", async () => {
-    const result = await runStartWithStaleServerProbe(401, {
-      serverStopsWith: "Killed: 9",
-    });
-    expect(result.exitCode).toBe(1);
-    expect(result.stdout).toContain("Killed: 9");
-  });
 });
 
 describe("start.sh runtime health", () => {

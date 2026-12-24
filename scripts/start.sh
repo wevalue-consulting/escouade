@@ -231,6 +231,9 @@ stop_reason() {
   fi
 }
 
+# Le serveur que ce script a lancé, le cas échéant : voir `pid` ci-dessous.
+SERVER_PID=""
+
 # As wait_for, but satisfied only by OpenBot answering, not by anything answering.
 # Escouade (#2056) : `pid`, quand ce script vient de lancer le processus. S'il s'est arrêté, attendre ne
 # sert à rien : la raison est affichée tout de suite.
@@ -468,7 +471,6 @@ if identifies_as_openbot "$SERVER_PORT" server; then
 fi
 # Redirect the whole background group. Redirecting only Bun inside `(command &)` leaves its
 # waiting Bash wrapper holding the updater's captured stdout/stderr open after this script exits.
-SERVER_PID=""
 if ! identifies_as_openbot "$SERVER_PORT" server; then
   if [ "$ONE_COMPUTER_EACH" = "true" ]; then
     (cd server && PORT="$SERVER_PORT" \
