@@ -3,6 +3,7 @@
 
 import { afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import type { Message } from "@ag-ui/client";
+import { PlanModel } from "../src/agents/plan-model";
 import {
   aucunTelechargement,
   NOTE_FICHIER_PAR_ADRESSE,
@@ -25,6 +26,7 @@ import {
   type OpenAICompatibleEndpoint,
   startOpenAICompatibleEndpoint,
 } from "./support/openai-compatible-endpoint";
+import { planDeTest } from "./support/plan";
 
 /**
  * Escouade (#1008) : un fichier désigné par une adresse, dans le message d'une personne, n'est ni
@@ -82,6 +84,27 @@ const PAR_ADRESSE: Record<string, unknown> = {
     mimeType: "application/pdf",
     data: URL_PUBLIQUE,
   },
+  // Escouade (#1018) : l'AI SDK lit comme une adresse tout ce que `URL` accepte, pas seulement
+  // `http(s)://` en tête de la valeur. Pour un collègue IA externe, ce verrou est le seul.
+  ...Object.fromEntries(
+    [
+      "ftp://fichiers.exemple.test/photo.png",
+      "file:///etc/hostname",
+      `  ${URL_PUBLIQUE}  `,
+    ].flatMap((value) => [
+      [
+        `document, source data portant « ${value} »`,
+        {
+          type: "document",
+          source: { type: "data", value, mimeType: "application/pdf" },
+        },
+      ],
+      [
+        `binary, data portant « ${value} »`,
+        { type: "binary", mimeType: "application/pdf", data: value },
+      ],
+    ]),
+  ),
 };
 
 /** Ce qui n'en désigne pas : des octets, un envoi en cours, un fichier chez le fournisseur, du texte. */
@@ -132,6 +155,7 @@ describe("le premier verrou : chaque fichier désigné par une adresse devient u
       ]);
       expect(JSON.stringify(resolu)).not.toContain("exemple.test");
       expect(JSON.stringify(resolu)).not.toContain("169.254");
+      expect(JSON.stringify(resolu)).not.toContain("hostname");
     });
   }
 
@@ -217,6 +241,36 @@ describe("le deuxième verrou : le téléchargeur des collègues IA intégrés r
         },
       ]),
     ).rejects.toThrow(TELECHARGEMENT_REFUSE);
+  });
+
+  test("un collègue IA sur un modèle de plan le porte aussi (#1018)", () => {
+    const model = {
+      provider: "anthropic",
+      defaultModel: "claude-sonnet-4-5",
+    } as const;
+    const plan = new PlanModel(
+      planDeTest("claude", "http://harnais.exemple.test"),
+      "general-assistant",
+      { threadId: "fil-1" },
+    );
+    const configuration = builtInAgentConfiguration(
+      {
+        id: "general-assistant",
+        name: "General Assistant",
+        type: "built_in",
+        systemPrompt: "Be helpful.",
+      },
+      model,
+      null,
+      [],
+      undefined,
+      [],
+      undefined,
+      plan,
+    ) as { model?: unknown; urlDownload?: unknown };
+    // C'est bien le chemin du plan.
+    expect(configuration.model).toBe(plan);
+    expect(configuration.urlDownload).toBe(aucunTelechargement);
   });
 
   test("le refus ne dit pas l'adresse", () => {

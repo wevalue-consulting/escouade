@@ -80,6 +80,23 @@ const MUTANTS: Mutant[] = [
     to: "    false\n",
     suites: [UNITE],
   },
+  // Escouade (#1018) : `ftp:`, `file:` et une adresse entourée d'espaces se lisent aussi comme des adresses.
+  {
+    name: "forme : seule une source data qui commence par http est vue",
+    group: "forme",
+    file: PARTIES,
+    from: '    return type === "data" && typeof value === "string" && URL.canParse(value);\n',
+    to: '    return type === "data" && typeof value === "string" && /^https?:\\/\\//i.test(value);\n',
+    suites: [UNITE],
+  },
+  {
+    name: "forme : seul le data d'une partie binary qui commence par http est vu",
+    group: "forme",
+    file: PARTIES,
+    from: '    (typeof part.data === "string" && URL.canParse(part.data))\n',
+    to: '    (typeof part.data === "string" && /^https?:\\/\\//i.test(part.data))\n',
+    suites: [UNITE],
+  },
   // --- Trop retiré.
   {
     name: "trop : une source data en base64 devient une note",
@@ -104,6 +121,14 @@ const MUTANTS: Mutant[] = [
     file: COPILOT,
     from: "    urlDownload: aucunTelechargement,\n",
     to: "",
+    suites: [UNITE],
+  },
+  {
+    name: "deuxième verrou : il n'est posé que hors d'un modèle de plan",
+    group: "deuxième verrou",
+    file: COPILOT,
+    from: "    urlDownload: aucunTelechargement,\n",
+    to: "    ...(planModel ? {} : { urlDownload: aucunTelechargement }),\n",
     suites: [UNITE],
   },
   {
