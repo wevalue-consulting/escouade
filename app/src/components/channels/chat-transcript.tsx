@@ -198,10 +198,10 @@ import { CreneauxLibres } from "./creneaux-libres";
 import { FollowScroll, RESUME_PX, useFollowIntent } from "./follow-intent";
 import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
 import { LectureAgenda } from "./lecture-agenda";
-import { lectureDeLaSuite } from "./lecture-partielle";
 import { MessageMarks } from "./message-reactions";
 import { waitingForNetwork } from "./offline-notice";
 import { usePacedReveal } from "./paced-reveal";
+import { lectureDeLaSuite } from "./lecture-partielle";
 import {
   type PieceAComparer,
   RelireTranscription,

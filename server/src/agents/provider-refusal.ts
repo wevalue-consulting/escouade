@@ -345,7 +345,7 @@ export function sayingProviderRefusals(
   }: {
     untilError?: boolean;
     /**
-     * Escouade (#2083) : le premier brouillon d'une longue transcription. Trop long pour le modèle, ce
+     * Escouade (#2083) : le premier brouillon d'une transcription. Trop long pour le modèle, ce
      * n'est pas le sujet qui l'est, mais le fichier : recommencer ailleurs redonnerait le même refus.
      */
     transcription?: boolean;

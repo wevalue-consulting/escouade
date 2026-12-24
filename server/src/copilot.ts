@@ -2087,7 +2087,7 @@ async function buildAgent(
           {
             untilError: true,
             // Escouade (#2083) : une transcription trop longue pour le modèle dit de couper le fichier.
-            transcription: minutes && tools.length > 0,
+            transcription: minutes,
           },
         ),
       ...(admit ? { admitTools: admit } : {}),
