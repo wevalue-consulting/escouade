@@ -2060,7 +2060,7 @@ IA**, en haut de la liste des destinataires, porte le logo d'Escouade et ouvre l
 
 Le nom fait 80 caractères au plus, et les **Consignes** 1 000. Un texte plus long se colle en entier : une
 phrase sous le champ dit de combien il dépasse, et rien n'est créé tant que vous ne l'avez pas raccourci
-(#2106). Les consignes restent dans le champ pendant ce temps.
+(#2106).
 
 **Routines** reste disponible pour chaque collègue IA. Créer un collègue ne programme
 aucune tâche. En équipe, décochez les applications facultatives que vous ne souhaitez
