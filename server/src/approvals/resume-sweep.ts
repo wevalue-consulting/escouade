@@ -914,10 +914,10 @@ export function createApprovalResumeTick(deps: {
       };
       /*
        * Escouade (#2160) : l'avis est aussi dans le fil, où la personne revient. Un groupe a déjà sa
-       * ligne. Tant qu'une autre carte du même message attend, le fil attend sa réponse : l'aperçu
-       * seul le dit. Un fil disparu, ou une panne, n'empêche pas de prévenir ailleurs.
+       * ligne. Une autre carte du même message peut attendre encore : sa reprise lit ce que le fil a
+       * gagné depuis (#1848). Un fil disparu, ou une panne, n'empêche pas de prévenir ailleurs.
        */
-      if (!enGroupe && !autreCarte)
+      if (!enGroupe)
         await deps
           .recordDeadlineLine({
             ownerUserId,

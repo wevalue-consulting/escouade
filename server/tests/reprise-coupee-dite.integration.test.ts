@@ -118,31 +118,39 @@ test("coupée pendant l'action autorisée : le fil le dit une fois, avec le docu
   const demande = { id: randomUUID(), role: "user", content: "Dépose tout." };
   await dire(avant.port, fil, [demande]);
 
-  // La personne autorise le dépôt, la reprise le lance, et le serveur meurt pendant l'envoi.
+  // La personne autorise le dépôt, la reprise le lance, et le serveur meurt pendant l'envoi. Une autre
+  // carte du même message attend encore.
   const appel = `call_${randomUUID().slice(0, 8)}`;
   const args = { filename: NOM, content: "Texte" };
   const depots = createApprovalStore(database);
-  const carte = await depots.open(
-    approvalAction({
-      actorId: DEV_ACTOR.id,
-      botId: BOT,
-      toolRef: "lasuite-drive/upload_file",
-      effect: "write",
-      scope: "lasuite-drive",
-      args,
-      continuation: {
-        runId: randomUUID(),
-        threadId: fil,
-        toolCallId: appel,
-        toolName: "mcp__lasuite-drive__upload_file",
+  const runId = randomUUID();
+  const ouvrir = (toolCallId: string, args: object) =>
+    depots.open(
+      approvalAction({
+        actorId: DEV_ACTOR.id,
+        botId: BOT,
+        toolRef: "lasuite-drive/upload_file",
+        effect: "write",
+        scope: "lasuite-drive",
         args,
-        messages: [],
-        state: {},
-        context: [],
-        forwardedProps: {},
-      },
-    }),
-  );
+        continuation: {
+          runId,
+          threadId: fil,
+          toolCallId,
+          toolName: "mcp__lasuite-drive__upload_file",
+          args,
+          messages: [],
+          state: {},
+          context: [],
+          forwardedProps: {},
+        },
+      }),
+    );
+  const carte = await ouvrir(appel, args);
+  const autre = await ouvrir(`call_${randomUUID().slice(0, 8)}`, {
+    filename: "copie-11.md",
+    content: "Texte",
+  });
   await avant.tuer();
   await depots.decide(DEV_ACTOR.id, carte.id, "allow_once");
   const file = createWorkQueue(database);
@@ -173,6 +181,11 @@ test("coupée pendant l'action autorisée : le fil le dit une fois, avec le docu
     attempts: 2,
   });
 
+  // L'autre carte attend toujours, et la reprise coupée ne l'a pas répondue.
+  expect(await depots.get(DEV_ACTOR.id, autre.id)).toMatchObject({
+    status: "pending",
+  });
+
   // « Continuez. », tout de suite : le navigateur renvoie l'appel resté sans réponse.
   lus.length = 0;
   await dire(apres.port, fil, [
@@ -197,6 +210,19 @@ test("coupée pendant l'action autorisée : le fil le dit une fois, avec le docu
   const recu = lus.join("\n");
   expect(recu).toContain(JSON.stringify(RESUME_CUT_OFF_REASON).slice(1, -1));
   expect(recu).not.toContain(JSON.stringify(APPROVED_IN_PROGRESS).slice(1, -1));
+
+  // Refusée, l'autre carte relance le tour : l'avis garde sa place, avant la réponse.
+  await depots.decide(DEV_ACTOR.id, autre.id, "deny");
+  const reponses = async () =>
+    (JSON.parse(await lire()) as { messages: { content?: string }[] }).messages
+      .map(({ content }) => content)
+      .filter((content) => content === AVIS || content === "Vu.");
+  const limite = Date.now() + 20_000;
+  while ((await reponses()).length < 4) {
+    if (Date.now() > limite) throw new Error(`Pas de suite : ${await lire()}`);
+    await Bun.sleep(200);
+  }
+  expect(await reponses()).toEqual(["Vu.", AVIS, "Vu.", "Vu."]);
 
   // La boucle repasse, puis le serveur redémarre encore : l'avis reste seul.
   await apres.stop();
