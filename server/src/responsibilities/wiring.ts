@@ -1,6 +1,7 @@
 import { productHeadlessBoundary } from "../telemetry/product-boundaries";
 import { buildResponsibilityTurn } from "@openbot/shared/responsibility-turn";
 import type { ComponentCatalog } from "@openbot/toolkit/ports";
+import { isThreadBusy } from "@openbot/toolkit/lease";
 import {
   createTurnRunner,
   type ThreadPlatform,
@@ -55,7 +56,12 @@ export function createServerResponsibilityEngine(deps: {
   signInService: Parameters<typeof createHeadlessComputerTools>[0]["signIn"];
   /** Escouade (#1868) : le run arrêté sur son ordinateur reprend quand la personne a répondu. */
   veiller?: Veiller;
-  channelStore: ChannelStore;
+  channelStore: Pick<ChannelStore, "recordActivity" | "signalBusy">;
+  /**
+   * Escouade (#1926) : retire un tour refusé par le verrou de la conversation, sans éteindre le point
+   * « au travail » du tour qui la tient. Exigé, pour que le câblage ne puisse pas l'oublier.
+   */
+  retirerLeTour: (threadId: string, turn: string) => Promise<void>;
   notify: (
     scope: DeliveryScope,
     input: { id: string; kind: "reply"; text: string },
@@ -76,6 +82,7 @@ export function createServerResponsibilityEngine(deps: {
     bootAuditStore,
     signInService,
     channelStore,
+    retirerLeTour,
   } = deps;
   const responsibilityQueue = createWorkQueue(database);
   const responsibilityEngine: ResponsibilityEngine = createResponsibilityEngine(
@@ -152,37 +159,58 @@ export function createServerResponsibilityEngine(deps: {
         const toolResult = saved
           ? parseApprovalResult(saved.response)
           : undefined;
-        return runner({
-          ownerUserId: context.ownerUserId,
-          routineId: context.responsibilityId,
-          agentId: context.agentId,
-          threadId: context.threadId,
-          initiator,
-          signal: context.signal,
-          ...(snapshot && toolResult
-            ? {
-                continuation: {
-                  snapshot,
-                  result: toolResult,
-                  messageId: `responsibility-result:${context.runId}:${snapshot.toolCallId}`,
-                },
-              }
-            : {}),
-          instruction: buildResponsibilityTurn({
-            instruction: context.instruction,
-            successCriteria: context.successCriteria,
-            progress: context.progress,
-            trigger: context.event,
-            eventData: markUntrusted(
-              JSON.stringify(context.event.payload),
-              `${context.event.source} event`,
-            ),
-            responsibilityId: context.responsibilityId,
-            ...(context.repeats
-              ? { repeats: whyItRepeats(context.repeats) }
+        /*
+         * Escouade (#1926) : la conversation se dit « au travail » le temps du tour, sous le nom de ce
+         * passage. Sans ce signal, un message écrit pendant le tour partait aussitôt et le verrou le
+         * refusait, au lieu d'attendre la fin. Un signal perdu ne fait pas échouer l'objectif.
+         */
+        const turn = `objectif:${context.runId}`;
+        await channelStore
+          .signalBusy(context.threadId, true, turn)
+          .catch(() => {});
+        // Refusé par le verrou, le tour n'a rien fait : la conversation est à un autre.
+        let refuse = false;
+        try {
+          return await runner({
+            ownerUserId: context.ownerUserId,
+            routineId: context.responsibilityId,
+            agentId: context.agentId,
+            threadId: context.threadId,
+            initiator,
+            signal: context.signal,
+            ...(snapshot && toolResult
+              ? {
+                  continuation: {
+                    snapshot,
+                    result: toolResult,
+                    messageId: `responsibility-result:${context.runId}:${snapshot.toolCallId}`,
+                  },
+                }
               : {}),
-          }),
-        });
+            instruction: buildResponsibilityTurn({
+              instruction: context.instruction,
+              successCriteria: context.successCriteria,
+              progress: context.progress,
+              trigger: context.event,
+              eventData: markUntrusted(
+                JSON.stringify(context.event.payload),
+                `${context.event.source} event`,
+              ),
+              responsibilityId: context.responsibilityId,
+              ...(context.repeats
+                ? { repeats: whyItRepeats(context.repeats) }
+                : {}),
+            }),
+          });
+        } catch (error) {
+          refuse = isThreadBusy(error);
+          throw error;
+        } finally {
+          await (refuse
+            ? retirerLeTour(context.threadId, turn)
+            : channelStore.signalBusy(context.threadId, false, turn)
+          ).catch(() => {});
+        }
       },
       onReply: async (context, text) => {
         await channelStore.recordActivity(

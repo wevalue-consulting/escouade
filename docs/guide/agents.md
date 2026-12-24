@@ -449,8 +449,8 @@ pouvez les modifier et les renvoyer comme un nouveau message.
 **Disponible.** Vous pouvez écrire à un collègue IA pendant qu'il travaille : votre message est
 gardé par le serveur, marqué « En attente » sous la conversation, dans un sujet comme dans la
 conversation d'une tâche confiée (#427). Cela vaut pour tout tour :
-celui que vous avez lancé, une tâche programmée, un relais, la reprise après une validation ou une
-réponse à une question, y compris entre deux étapes de ce tour.
+celui que vous avez lancé, une tâche programmée, un objectif, un relais, la reprise après une
+validation ou une réponse à une question, y compris entre deux étapes de ce tour.
 
 **Il le lit pendant son tour** (#428). Un collègue IA intégré lit vos messages en attente avant
 chacune de ses étapes, et en tient compte pour la suite sans attendre la fin du tour :

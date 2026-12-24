@@ -64,6 +64,9 @@ let busyFor = 0;
 let refusal: () => Error = busy;
 const acquired: string[] = [];
 const replies: string[] = [];
+/** Escouade (#1926) : ce que l'objectif dit à la conversation, dans l'ordre, avec la prise du verrou. */
+const signaux: string[] = [];
+let signalPerdu = false;
 
 const intelligence = {
   getOrCreateThread: async () => ({}),
@@ -74,6 +77,7 @@ const intelligence = {
       throw refusal();
     }
     acquired.push(input.runId);
+    signaux.push("verrou");
     return { ...input, joinToken: "token" };
   },
   ɵrenewThreadLock: async () => ({ ttlSeconds: 120 }),
@@ -108,7 +112,16 @@ const engine = createServerResponsibilityEngine({
   agentProfileStore: {} as never,
   bootAuditStore: {} as never,
   signInService: undefined,
-  channelStore: { recordActivity: async () => undefined } as never,
+  channelStore: {
+    recordActivity: async () => undefined,
+    signalBusy: async (thread, encours, turn) => {
+      signaux.push(`${encours ? "début" : "fin"} ${thread} ${turn}`);
+      if (signalPerdu) throw new Error("Le signal est perdu.");
+    },
+  },
+  retirerLeTour: async (thread, turn) => {
+    signaux.push(`retrait ${thread} ${turn}`);
+  },
   notify: async (_scope, input) => {
     replies.push(input.text);
   },
@@ -172,6 +185,8 @@ beforeEach(() => {
   refusal = busy;
   acquired.length = 0;
   replies.length = 0;
+  signaux.length = 0;
+  signalPerdu = false;
 });
 
 afterAll(async () => {
@@ -240,4 +255,47 @@ test("a refusal that is not a busy conversation is not waited out", async () => 
   expect(report.busy).not.toContain(runId);
   expect(report.failed.map((failure) => failure.runId)).toContain(runId);
   expect((await runOf(runId)).status).toBe("failed");
+});
+
+/*
+ * Escouade (#1926) : la file des messages en attente ne connaît un tour du serveur que par ces
+ * signaux. Sans eux, un message écrit pendant l'objectif partait et se faisait refuser.
+ */
+test("un objectif dit à sa conversation que son tour commence, puis qu'il finit", async () => {
+  const runId = await runNow();
+  expect((await sweep()).succeeded).toContain(runId);
+  expect(signaux).toEqual([
+    `début ${threadId} objectif:${runId}`,
+    "verrou",
+    `fin ${threadId} objectif:${runId}`,
+  ]);
+});
+
+test("un objectif refusé par le verrou se retire sans dire « a fini »", async () => {
+  busyFor = 1;
+  const runId = await runNow();
+  expect((await sweep()).busy).toContain(runId);
+  expect(signaux).toEqual([
+    `début ${threadId} objectif:${runId}`,
+    `retrait ${threadId} objectif:${runId}`,
+  ]);
+  // Le verrou rendu, le même passage reprend et dit sa fin. Il ne reste pas en file.
+  expect((await sweep()).succeeded).toContain(runId);
+  expect(signaux.at(-1)).toBe(`fin ${threadId} objectif:${runId}`);
+});
+
+test("un objectif qui échoue autrement dit quand même que son tour est fini", async () => {
+  busyFor = 1;
+  refusal = () => new ThreadOwnedElsewhereError(threadId);
+  const runId = await runNow();
+  await sweep();
+  expect((await runOf(runId)).status).toBe("failed");
+  expect(signaux.at(-1)).toBe(`fin ${threadId} objectif:${runId}`);
+});
+
+test("un signal perdu ne fait pas échouer l'objectif", async () => {
+  signalPerdu = true;
+  const runId = await runNow();
+  expect((await sweep()).succeeded).toContain(runId);
+  expect(replies).toEqual(["Checked the releases."]);
 });
