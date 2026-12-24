@@ -600,7 +600,7 @@ describe("annonce", () => {
     set(inbox([{ botId: "veille", threadId: "fil-1" }]));
     await waitFor(() =>
       expect(region.textContent).toBe(
-        "gmail.send sur external. Veille attend votre validation.",
+        "Gmail.send sur external. Veille attend votre validation.",
       ),
     );
   });
@@ -621,7 +621,7 @@ describe("annonce", () => {
     set(inbox([{ botId: "courrier", threadId: "fil-1" }]));
     await waitFor(() =>
       expect(region.textContent).toBe(
-        "gmail.send on external. Courrier is waiting for your approval.",
+        "Gmail.send on external. Courrier is waiting for your approval.",
       ),
     );
     const first = region.firstElementChild;
@@ -634,7 +634,7 @@ describe("annonce", () => {
     // La même phrase, dans un nouveau nœud : le lecteur d'écran la relit.
     await waitFor(() => expect(region.firstElementChild).not.toBe(first));
     expect(region.textContent).toBe(
-      "gmail.send on external. Courrier is waiting for your approval.",
+      "Gmail.send on external. Courrier is waiting for your approval.",
     );
   });
 
@@ -643,7 +643,7 @@ describe("annonce", () => {
     set(inbox([{ botId: "courrier", threadId: "fil-1" }]));
     await waitFor(() =>
       expect(region.textContent).toBe(
-        "gmail.send on external. Courrier is waiting for your approval.",
+        "Gmail.send on external. Courrier is waiting for your approval.",
       ),
     );
     await waitFor(() => expect(region.textContent).toBe(""));
@@ -656,7 +656,7 @@ describe("annonce", () => {
     );
     await waitFor(() =>
       expect(region.textContent).toBe(
-        "gmail.send on external. Courrier is waiting for your approval.",
+        "Gmail.send on external. Courrier is waiting for your approval.",
       ),
     );
   });

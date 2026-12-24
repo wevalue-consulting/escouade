@@ -7,6 +7,7 @@ import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render } from "@testing-library/react";
+import { PUT_TO } from "@openbot/shared/handoff-markers";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { setLocale } from "@/lib/i18n";
 import { queryClient } from "@/query-client";
@@ -296,15 +297,19 @@ test("un texte suivi d'un appel d'outil est dit, et une validation demandée en 
 test("une question d'ask_person, et un tableau lu en mots", async () => {
   await jouer(
     [[demande(1)], { busy: true }],
-    [[demande(1), ...appel("q1", "ask_person", "Posée.")], {}, 100],
+    [[demande(1), ...appel("q1", "ask_person", `${PUT_TO}Camille.`)], {}, 100],
     [
-      [demande(1), ...appel("q1", "ask_person", "Posée."), demande(2)],
+      [
+        demande(1),
+        ...appel("q1", "ask_person", `${PUT_TO}Camille.`),
+        demande(2),
+      ],
       { busy: true },
     ],
     [
       [
         demande(1),
-        ...appel("q1", "ask_person", "Posée."),
+        ...appel("q1", "ask_person", `${PUT_TO}Camille.`),
         demande(2),
         reponse(2, "| Région | Écoles |\n|---|---|\n| Bretagne | 2 391 |"),
       ],
@@ -317,4 +322,18 @@ test("une question d'ask_person, et un tableau lu en mots", async () => {
     "Veille réfléchit…",
     "Veille : Région, Écoles Bretagne, 2 391",
   ]);
+});
+
+test("une question qui n'a atteint personne n'est pas annoncée", async () => {
+  await jouer(
+    [[demande(1)], { busy: true }],
+    [
+      [
+        demande(1),
+        ...appel("q1", "ask_person", "That was not put to anybody."),
+      ],
+      {},
+    ],
+  );
+  expect(entendu).toEqual(["Veille réfléchit…"]);
 });

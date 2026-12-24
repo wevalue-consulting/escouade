@@ -85,7 +85,9 @@ export function ColleagueAnnouncer({
               "Un collègue IA attend votre validation.",
               "A Bot is waiting for your approval.",
             );
-        return action ? `${action}. ${attend}` : attend;
+        if (!action) return attend;
+        const debut = action.charAt(0).toLocaleUpperCase() + action.slice(1);
+        return `${debut}. ${attend}`;
       })
       .join(" ");
     // Une seconde carte du même collègue, moins de 10 secondes après la première, dit la même

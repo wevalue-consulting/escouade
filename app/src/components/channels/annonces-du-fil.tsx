@@ -2,9 +2,11 @@
 // Copyright (c) 2026 WeValue Consulting
 
 import { DECISION_TOOLS, isDecisionTool } from "@openbot/shared/decision-tools";
+import { PUT_TO } from "@openbot/shared/handoff-markers";
 import { useEffect, useRef } from "react";
 import type { ColleagueState } from "@/components/agents/colleague-face";
 import { t } from "@/lib/i18n";
+import { asText } from "@/lib/plugins/tool-result";
 import { RegionPolie, useAnnonce } from "./annonce-polie";
 import type { VisibleChatItem } from "./chat-messages";
 import { plainWords } from "./transcript-turns";
@@ -16,8 +18,8 @@ import { plainWords } from "./transcript-turns";
  * arrivait par morceaux qui recommençaient, chaque étape disait « Réflexion… », et tout le fil était
  * relu à chaque message. Le journal se tait (`aria-live="off"`) et reste lisible au curseur. Cette
  * région dit peu, une fois : que le collègue IA réfléchit, sa réponse quand elle est finie, et qu'il
- * pose une question. Une validation attendue est dite par `ColleagueAnnouncer`, une erreur par sa
- * propre alerte.
+ * pose une question ou demande une validation par une carte du fil (`askApproval`). Une action qui
+ * attend dans la boîte est dite par `ColleagueAnnouncer`, une erreur par sa propre alerte.
  */
 
 /** Au-delà, la réponse se lit au curseur : une annonce ne se met ni en pause ni en arrière. */
@@ -43,9 +45,11 @@ type Fil = {
 function demandeDe(item: VisibleChatItem | undefined, qui: string) {
   if (item?.kind !== "tool") return undefined;
   const outil = item.toolCall.function.name;
-  // `ask_person` rend la main aussitôt : sa question attend au-dessus de la saisie.
+  // `ask_person` rend la main aussitôt : sa question attend au-dessus de la saisie, si elle est partie.
   const pose =
-    outil === ASK_PERSON ||
+    (outil === ASK_PERSON &&
+      item.result !== undefined &&
+      asText(item.result).startsWith(PUT_TO)) ||
     (item.result === undefined && isDecisionTool(outil));
   if (!pose) return undefined;
   return isDecisionTool(outil) && DECISION_TOOLS[outil] === "approval"
