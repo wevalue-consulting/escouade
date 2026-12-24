@@ -22,6 +22,7 @@ import { createArcadeClient } from "../src/plugins/arcade-adapter";
 import { LISTING_REVISION } from "../src/plugins/plugin-store/model";
 import { startBrokeredRelist } from "../src/plugins/relist";
 import { createPluginStore } from "../src/plugins/store";
+import { attendre } from "./support/attendre";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 
 /**
@@ -253,7 +254,9 @@ test("the start keeps trying while an app is behind, and stops once none is", as
     },
     [1],
   );
-  await new Promise((resolve) => setTimeout(resolve, 100));
+  await attendre(() => calls.length >= 3, "le troisième essai");
+  // Une fois tout à jour, plus aucun essai : les précédents se suivaient à une milliseconde.
+  await Bun.sleep(100);
   stop();
   expect(calls).toHaveLength(3);
 });

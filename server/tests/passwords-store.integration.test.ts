@@ -8,6 +8,7 @@ import { users } from "../src/db/schema/core";
 import { savedLogins, signInRequests } from "../src/db/schema/passwords";
 import { createSignInService } from "../src/passwords/service";
 import { createPasswordStore } from "../src/passwords/store";
+import { attendre } from "./support/attendre";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 
 /**
@@ -78,7 +79,7 @@ test("a request and a saved login are their owner's alone, and only the envelope
     save: true,
   });
   // The second submit arrives while the first is still being typed, and is refused.
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await attendre(() => releaseFill !== undefined, "la première saisie");
   await expect(
     service.submit(owner, request.id, actor, {
       username: "alice",

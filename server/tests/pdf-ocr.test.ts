@@ -41,6 +41,7 @@ import {
 import { pdfOcrRequestSeconds } from "../src/http-server";
 import { isMarkedUntrusted } from "../src/untrusted-content";
 import { buildPdf, pdfFixtures } from "./fixtures/pdf";
+import { attendre } from "./support/attendre";
 
 const KEY = "cle-ocr-de-test";
 const servers: Array<{ stop(force?: boolean): unknown }> = [];
@@ -516,8 +517,7 @@ describe("ce qui échoue : une phrase, jamais le corps de la réponse", () => {
         })(scanned(), 1),
       ).toEqual({ ok: false, reason: "ocr-failed" });
       expect(performance.now() - started).toBeLessThan(1_500);
-      await Bun.sleep(100);
-      expect(closedByCaller).toBe(true);
+      await attendre(() => closedByCaller, "la fermeture de la requête");
       expect(warn.mock.calls.map((call) => String(call[0]))).toEqual([
         JSON.stringify({ type: "pdf-ocr-failed", cause: "timeout" }),
       ]);
@@ -674,8 +674,10 @@ describe("la file : maxConcurrent à la fois, maxWaiting en attente, le délai c
     });
     const mine = ocr2(scanned(), 1, "a");
     const theirs = ocr2(scanned(), 1, "b");
-    await Bun.sleep(100);
-    expect(others.service.received).toHaveLength(2);
+    await attendre(
+      () => others.service.received.length === 2,
+      "les deux PDF chez le service",
+    );
     others.release();
     expect((await mine).ok).toBe(true);
     expect((await theirs).ok).toBe(true);
@@ -689,7 +691,10 @@ describe("la file : maxConcurrent à la fois, maxWaiting en attente, le délai c
     const mine = ocr(scanned(), 1, "a");
     expect(await ocr(scanned(), 1, "a")).toEqual({ ok: false, reason: "busy" });
     const theirs = ocr(scanned(), 1, "b");
-    await Bun.sleep(100);
+    await attendre(
+      () => held.service.received.length === 2,
+      "les deux PDF chez le service",
+    );
     held.release();
     expect((await mine).ok).toBe(true);
     expect((await theirs).ok).toBe(true);

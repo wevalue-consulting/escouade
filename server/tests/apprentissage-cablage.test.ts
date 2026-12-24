@@ -13,6 +13,7 @@ import type { CompetenceDuMenu } from "../src/apprentissage/livraison";
 import type { ApprentissageStore } from "../src/apprentissage/store";
 import { loadConfig } from "../src/config";
 import type { Edition } from "../src/edition";
+import { attendre } from "./support/attendre";
 import { testEnvironment } from "./support/environment";
 
 /**
@@ -272,6 +273,7 @@ describe("la boucle", () => {
       { premierMs: 5, toutesLesMs: 60_000 },
     );
     try {
+      await attendre(() => passes > 0, "la première passe");
       await Bun.sleep(100);
       // La première est partie ; la suivante attend sa minute.
       expect(passes).toBe(1);

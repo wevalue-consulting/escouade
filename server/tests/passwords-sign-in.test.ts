@@ -40,6 +40,7 @@ import {
 } from "../src/passwords/service";
 import { createMemoryPasswordStore } from "../src/passwords/store";
 import { originOf, type SignInRequestRecord } from "../src/passwords/types";
+import { attendre } from "./support/attendre";
 import { legacyEnvelope, legacyOpen } from "./support/enveloppe-v1";
 
 /**
@@ -394,8 +395,10 @@ describe("the username, a secret from the model as much as the password", () => 
 
     // And past its expiry even when nobody reads the request or enters a code again.
     const forgotten = await waitingOnCode(50);
-    await Bun.sleep(120);
-    expect(forgotten.held.size).toBe(0);
+    await attendre(
+      () => forgotten.held.size === 0,
+      "l'oubli de l'identifiant échu",
+    );
   });
 
   test("is still hidden at the code step, in its error and in the page it reaches", async () => {

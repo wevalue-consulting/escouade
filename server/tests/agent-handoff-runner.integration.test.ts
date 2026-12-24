@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
 import {
   createHandoffRunner,
   type HandoffWork,
@@ -9,6 +9,7 @@ import type { AuditStore } from "../src/audit";
 import { createDatabase } from "../src/db/client";
 import { workItems } from "../src/db/schema";
 import { createWorkQueue } from "../src/work/queue";
+import { attendre } from "./support/attendre";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 
 /**
@@ -32,6 +33,14 @@ afterAll(async () => {
 beforeEach(async () => {
   await database.delete(workItems).where(eq(workItems.kind, kind));
 });
+
+/** Les baux en cours échus, comme après une pause plus longue qu'eux. */
+async function lapse() {
+  await database
+    .update(workItems)
+    .set({ leaseUntil: sql`now() - interval '1 second'` })
+    .where(and(eq(workItems.kind, kind), isNotNull(workItems.claimedBy)));
+}
 
 function hop(run: string, n: number): HandoffWork {
   return {
@@ -68,15 +77,26 @@ describe("a batch of hops and a lease that can run out", () => {
       queue,
       sign: () => "signed",
       auditStore: silent,
-      // Small enough to drive in milliseconds; the property is one duration outrunning another.
-      leaseMs: 400,
-      renewEveryMs: 100,
+      // Escouade (#986) : un bail que la charge ne fait pas tomber. Le test le fait tomber lui-même.
+      leaseMs: 60_000,
+      renewEveryMs: 20,
       limit: 3,
     };
+    let lapsed = false;
+    const renewedSince = new Set<string>();
 
     const slow = createHandoffRunner({
       ecart: async () => null,
       ...shared,
+      queue: {
+        ...queue,
+        renew: async (input) => {
+          const since = lapsed;
+          const kept = await queue.renew(input);
+          if (since && kept) renewedSince.add(input.key);
+          return kept;
+        },
+      },
       owner: "replica-a",
       delivery: {
         deliver: async ({ work }) => {
@@ -99,8 +119,14 @@ describe("a batch of hops and a lease that can run out", () => {
     });
 
     const sweepA = slow.sweep();
-    // Long enough that an unrenewed lease taken at the same moment would have lapsed twice over.
-    await new Promise((resolve) => setTimeout(resolve, 900));
+    await attendre(() => ran.length === 1, "le premier relais");
+    // Every lease of the batch runs out, and the heartbeat has to bring each one back.
+    await lapse();
+    lapsed = true;
+    await attendre(
+      () => renewedSince.size === 3,
+      "le renouvellement des trois relais",
+    );
     const reportB = await quick.sweep();
     held.resolve();
     const reportA = await sweepA;
@@ -133,7 +159,7 @@ describe("a batch of hops and a lease that can run out", () => {
       owner: "replica-a",
       sign: () => "signed",
       auditStore: silent,
-      leaseMs: 400,
+      leaseMs: 60_000,
       // Never refreshed, which is what a paused process looks like from the database's side.
       renewEveryMs: 60_000,
       limit: 2,
@@ -147,7 +173,8 @@ describe("a batch of hops and a lease that can run out", () => {
     });
 
     const sweep = slow.sweep();
-    await new Promise((resolve) => setTimeout(resolve, 700));
+    await attendre(() => ran.length === 1, "le premier relais");
+    await lapse();
     // Somebody else takes the lapsed hop while the first is still running.
     const taken = await queue.claim({
       kind,

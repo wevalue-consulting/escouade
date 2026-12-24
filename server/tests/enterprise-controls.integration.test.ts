@@ -87,6 +87,7 @@ import {
 import type { ResponsibilityStore } from "../src/responsibilities/types";
 import { createTeamBots } from "../src/team-bots/team-bots";
 import { createWorkQueue, type WorkQueue } from "../src/work/queue";
+import { attendre } from "./support/attendre";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 import { jourDuReleve } from "./support/releves-de-modeles";
 
@@ -2741,18 +2742,16 @@ describe("action recording", () => {
     const { writes, restore } = keepRecordWrites();
     try {
       const answer = tool?.execute({ grantId, command: "ls -la" });
-      for (let attempt = 0; attempt < 50; attempt++) {
+      await attendre(() => {
         const operation = broker.nextDesktopOperation()?.operations[0];
-        if (operation) {
-          broker.resolveDesktopOperation({
-            operationId: operation.operationId,
-            ok: true,
-            result: { stdout: "" },
-          });
-          break;
-        }
-        await Bun.sleep(5);
-      }
+        if (!operation) return false;
+        broker.resolveDesktopOperation({
+          operationId: operation.operationId,
+          ok: true,
+          result: { stdout: "" },
+        });
+        return true;
+      }, "la commande au bureau");
       await answer;
       expect(writes).toHaveLength(1);
       await Promise.all(writes);

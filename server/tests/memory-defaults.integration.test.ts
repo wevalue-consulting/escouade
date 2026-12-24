@@ -23,6 +23,7 @@ import { createMemoryIngestion } from "../src/memory/ingestion";
 import { createMemoryStore } from "../src/memory/store";
 import { createPluginStore } from "../src/plugins/store";
 import { createProactiveStore } from "../src/proactive/store";
+import { attendre } from "./support/attendre";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 
 const database = createDatabase(testDatabaseUrl(), TEST_POOL);
@@ -419,14 +420,12 @@ describe("background research, on by default", () => {
     expect(await researchOf(owner, bot)).toEqual([]);
     expect(await sourcesOf(owner, bot)).toEqual([]);
     defaults().personSpoke(owner, channel);
-    for (let attempt = 0; attempt < 50; attempt++) {
-      if (
-        (await researchOf(owner, bot)).length &&
-        (await sourcesOf(owner, bot)).length
-      )
-        break;
-      await Bun.sleep(50);
-    }
+    await attendre(
+      async () =>
+        (await researchOf(owner, bot)).length > 0 &&
+        (await sourcesOf(owner, bot)).length > 0,
+      "la recherche et la source",
+    );
     expect(await researchOf(owner, bot)).toHaveLength(1);
     expect(await sourcesOf(owner, bot)).toHaveLength(1);
   });
@@ -443,10 +442,10 @@ describe("the personal edition", () => {
     expect(await personal.adoptSources(owner, bot)).toEqual([]);
     personal.botTurn(owner, bot);
     personal.personSpoke(owner, channel);
-    for (let attempt = 0; attempt < 50; attempt++) {
-      if ((await researchOf(owner, bot)).length) break;
-      await Bun.sleep(50);
-    }
+    await attendre(
+      async () => (await researchOf(owner, bot)).length > 0,
+      "la recherche",
+    );
     await Bun.sleep(200);
     expect(await researchOf(owner, bot)).toHaveLength(1);
     expect(await sourcesOf(owner, bot)).toEqual([]);
