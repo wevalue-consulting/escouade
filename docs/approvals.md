@@ -1520,6 +1520,23 @@ Trois règles valent pour la carte d'un envoi reconnu :
 
     Vérifié par `server/tests/repere-secret-928.test.ts` ; banc
     `server/scripts/mutants-vigilance.ts`, mutants 847 à 868.
+  - **Ce que les masques avalaient sans le masquer** (#921). Dans
+    `\"Authorization\": \"Bearer x\",\"access_token\": \"…\"`, le masque de `Bearer` prend le jeton
+    jusqu'à l'espace, clé suivante comprise : sa valeur restait lisible, et rien ne disait plus que
+    c'en était une. De même la suite d'un `Authorization` en objet ou en liste, dont seul le premier
+    mot était masqué, et le corps d'une chaîne Python `\"\"\"`. L'action était refusée, mais le
+    registre montrait la valeur. Arrêter ces masques plus tôt changeait ce que lit le passage suivant
+    et rendait lisibles des secrets masqués (revue de la PR 919). Les valeurs se relèvent donc sur le
+    texte avant chaque passage (`releverLesValeurs`), et se masquent en tout dernier, sur le texte que
+    les autres masques laissent tel quel, là où elles suivent un `[private value]`
+    (`masquerLesValeursRelevees`). Deux formes que rien ne masquait le sont de même, en dernier, et
+    refusées (`masquerLesEnTetesEntiers`) : un en-tête entre guillemets dont la valeur commence à la
+    ligne suivante, et un `Cookie` en liste ou en objet quand une de ses chaînes porte un `=`. Un
+    `Cookie` en objet sans `=` (`cookie: { secure: true }`, `{"Cookie": {"v": "…"}}`) reste lisible :
+    c'est la forme d'un réglage. Au banc de hasard, sur 225 000 textes, aucun secret que `main` masque
+    ne devient lisible et aucun refus n'est perdu ; sur 58 535 extraits des fichiers du dépôt, aucun
+    n'est nouvellement refusé. Vérifié par `server/tests/repere-secret-921.test.ts` ; banc
+    `server/scripts/mutants-masque-921.ts`.
   - **Une valeur entre guillemets espacés** (#1568, relevé par la revue de la PR 1545). Après un
     nom de secret et son séparateur, une valeur entre guillemets français espacés, comme les écrit
     un traitement de texte, restait lisible : le masque d'un nom lit la valeur jusqu'à l'espace, et
@@ -1699,12 +1716,7 @@ Trois règles valent pour la carte d'un envoi reconnu :
       l'argument d'une commande qui ne lit aucune option de secret (`echo "$(cat f)…"`) reste
       lisible, comme sur `main`. À l'inverse, `bash -c "curl -u \"$USER\" https://x"` reste
       refusé, comme avant #869.
-    - Après #907 restent lisibles, comme sur `main` : la clé qui suit un jeton `Bearer` collée à
-      sa virgule (`\"Authorization\": \"Bearer …\",\"access_token\": \"…\"`), que le masque de
-      `Bearer` prend avec le jeton jusqu'à l'espace (l'arrêter au guillemet échappé rendait lisibles
-      au banc de hasard des secrets que `main` masquait) ; la valeur d'un en-tête qui est un objet ou
-      une liste (`\"Cookie\": [\"…\"]`) ; une valeur échappée qui commence à la ligne suivante, ou
-      une chaîne Python triple échappée (`password = \"\"\"` puis le secret à la ligne) ; le mot
+    - Après #907 restent lisibles, comme sur `main` : le mot
       qui suit `\"Basic` dans `Authorization: \"Basic …\"` d'un `node -e "fetch(…)"`, dont le masque
       prend `\"Basic`, et l'opérande échappé de `\"Bearer \" + \"…\"`. Les prendre dans les
       autres masques leur faisait lire un autre texte au passage suivant (revue de la PR 919) ;
