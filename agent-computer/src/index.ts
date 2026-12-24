@@ -34,6 +34,7 @@ import {
   SnapshotRequiredError,
   TAKE_CONTROL_FIRST,
 } from "./control";
+import { type BotDialogs, createDialogs, type DialogReport } from "./dialogs";
 import {
   type BotDownloads,
   createDownloads,
@@ -480,10 +481,26 @@ function downloadsOf(session: BotSession): BotDownloads {
   return own;
 }
 
-/** Ce que la réponse dit des téléchargements : rien quand il n'y en a pas de nouveau. */
-function downloadsNow(session: BotSession) {
+/** Escouade (#1970) : de même, les boîtes de dialogue que ses pages ouvrent. */
+const dialogs = new WeakMap<BotSession, BotDialogs>();
+function dialogsOf(session: BotSession): BotDialogs {
+  let own = dialogs.get(session);
+  if (!own) {
+    own = createDialogs({
+      botIsDriving: () => !session.control.humanMayDrive(),
+    });
+    dialogs.set(session, own);
+  }
+  return own;
+}
+
+/** Ce que la page a fait à côté du geste, fichiers et boîtes de dialogue : rien quand il n'y a rien de nouveau. */
+function pageNews(session: BotSession) {
   const news = downloadsOf(session).report();
-  return news.length > 0 ? { downloads: news } : {};
+  return {
+    ...(news.length > 0 ? { downloads: news } : {}),
+    ...dialogsOf(session).report(),
+  };
 }
 
 async function currentPage(
@@ -493,8 +510,12 @@ async function currentPage(
   const session = sessions.for(botId);
   const page = await profiles.page(botId);
   sessions.observeBrowser(botId, page.context());
-  // Escouade (#1969) : le navigateur d'une personne garde ses téléchargements, sans être écouté.
-  if (!isPersonBrowserId(botId)) downloadsOf(session).watch(page.context());
+  // Escouade (#1969, #1970) : le navigateur d'une personne garde ses téléchargements et ses boîtes de
+  // dialogue, sans être écouté.
+  if (!isPersonBrowserId(botId)) {
+    downloadsOf(session).watch(page.context());
+    dialogsOf(session).watch(page.context());
+  }
   // A Bot's tools read web pages only. A person's browser is theirs, on whatever page they are on.
   if (!isPersonBrowserId(botId))
     assertPageAccess(RUNTIME.backend, page.url(), purpose);
@@ -651,6 +672,7 @@ async function snapshotPage(
   elements: SnapshotElement[];
   truncated: boolean;
   downloads?: DownloadReport[];
+  dialogs?: DialogReport[];
 }> {
   const snapshotId = ++session.snapshotId;
   const before = session.control.get();
@@ -686,7 +708,7 @@ async function snapshotPage(
       await hiddenValues(target, parsed.elements),
     ),
     // Escouade (#1969) : un téléchargement fini depuis le dernier geste se dit ici.
-    ...downloadsNow(session),
+    ...pageNews(session),
   };
 }
 
@@ -1782,7 +1804,7 @@ serve<StreamData & TerminalSocketData>({
             title: extract.title,
             text: extract.text,
             truncated: extract.truncated,
-            ...downloadsNow(session),
+            ...pageNews(session),
             elapsedMs: Date.now() - startedAt,
             challenge: await detectChallenge(target, session.control, {
               cfMitigated: response
@@ -1816,7 +1838,7 @@ serve<StreamData & TerminalSocketData>({
               text: "",
               truncated: false,
               startedDownload: true,
-              ...downloadsNow(session),
+              ...pageNews(session),
               elapsedMs: Date.now() - startedAt,
             });
           }
@@ -2364,9 +2386,9 @@ async function performHumanInput(
  * landing on a live page. Stop must reach the browser before a high-impact click lands.
  */
 /**
- * Escouade (#1969) : un geste, et ce que la page a fait à côté de lui. Playwright dit le geste réussi
- * dès qu'il a eu lieu, sans un mot du fichier que la page a fait télécharger. Une boîte de dialogue
- * ouverte par le geste (#1970) se dirait ici aussi.
+ * Escouade (#1969, #1970) : un geste, et ce que la page a fait à côté de lui. Playwright dit le geste
+ * réussi dès qu'il a eu lieu, sans un mot du fichier que la page a fait télécharger, ni de la boîte de
+ * dialogue qui a arrêté l'envoi.
  */
 async function performAction(
   session: BotSession,
@@ -2383,7 +2405,7 @@ async function performAction(
     (action === "/type" && body.submit === true)
   )
     await downloadsOf(session).settle(signal);
-  return { ...detail, ...downloadsNow(session) };
+  return { ...detail, ...pageNews(session) };
 }
 
 async function performGesture(

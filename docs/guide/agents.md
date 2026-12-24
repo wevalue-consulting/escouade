@@ -2262,6 +2262,17 @@ registre. Elle ne remplace jamais un fichier qui existe déjà.
   navigateur se ferme.
 - Ce que vous téléchargez vous-même pendant que vous avez la main n'est pas annoncé au collègue IA.
 
+**Une page qui demande « Envoyer ? »** (#1970). Certains sites ouvrent une petite fenêtre de confirmation
+avant d'envoyer, de payer ou de supprimer. Dans le navigateur du collègue IA, elle reçoit toujours
+« Annuler » : personne n'y répond « OK » à votre place. Le collègue IA lit ce que la page demandait, et
+que son action n'est sans doute pas partie. Il vous le dit, sans recommencer.
+
+- **Faites cette étape dans votre propre navigateur.** Prendre la main sur celui du collègue IA ne suffit
+  pas : la fenêtre y est annulée pour vous aussi, sans s'afficher.
+- Un simple message de la page est fermé, et le collègue IA en lit le texte.
+- Une page qui demande confirmation avant d'être quittée est quittée : ce qui y était tapé sans être
+  enregistré est perdu, et le collègue IA le lit.
+
 **Sa page** (écran **Collègues IA**, puis son nom) s'ouvre sur lui : sa tête, son nom, et dessous sa
 fonction puis la description de son rôle en entier (#540). Elle dit ensuite ce qu'il attend de vous,
 son état, ce qu'il fait et ses paramètres. Elle s'affiche d'un bloc, une fois tout chargé, pour que

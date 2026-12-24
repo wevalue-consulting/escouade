@@ -96,6 +96,8 @@ const ACTING_LINES = [
   "Never invent a ref or a snapshotId: only ever use ones a snapshot just returned to you.",
   "If an action tells you your refs are stale, the page has changed: call computer_snapshot again",
   "and work from the new refs.",
+  "If an answer says the page opened a dialog box that was cancelled, the action did not go through: do",
+  "what its note says, and never report the form as sent.",
   "After you submit a form, call computer_read to find out what the page now says, and tell the",
   "person what happened rather than only that you clicked something.",
   "",

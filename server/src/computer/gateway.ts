@@ -89,6 +89,7 @@ import {
   personSeat,
   seatText,
 } from "./computer-key";
+import { withDialogs } from "./boites-de-dialogue";
 import { computerTokenOf } from "./computer-token";
 import { checkComputerAddress } from "./target";
 import { withDownloads } from "./telechargements";
@@ -753,7 +754,7 @@ export function createComputerGateway(
     // Escouade (#815) : de même, l'élément qui a le focus (`focused`).
     return withPageNotice(
       {
-        ...withDownloads(result),
+        ...withPageNews(result),
         elements: result.elements.map(
           ({ within: _within, focused: _focused, ...element }) => element,
         ),
@@ -2029,7 +2030,7 @@ export function createComputerGateway(
         actor,
         { targetUrl: url },
         async () =>
-          withDownloads(
+          withPageNews(
             await transport.navigate(
               at(seat, await locate(seat)),
               addressOf(seat),
@@ -2078,7 +2079,7 @@ export function createComputerGateway(
           // ref against the live page as `/click` does, so a link from a snapshot the browser has
           // since left is refused as stale rather than opened.
           async (address) =>
-            withDownloads(
+            withPageNews(
               await transport.navigate(
                 at(seat, address ?? (await locate(seat))),
                 addressOf(seat),
@@ -2091,7 +2092,7 @@ export function createComputerGateway(
               ),
             ),
         );
-        return markedDownloads({
+        return markedPageNews({
           action: "click" as const,
           ref: input.ref,
           element: { role: follow.element.role, name: follow.element.name },
@@ -2100,6 +2101,8 @@ export function createComputerGateway(
           elapsedMs: opened.elapsedMs,
           ...(opened.downloads ? { downloads: opened.downloads } : {}),
           ...(opened.downloadNote ? { downloadNote: opened.downloadNote } : {}),
+          ...(opened.dialogs ? { dialogs: opened.dialogs } : {}),
+          ...(opened.dialogNote ? { dialogNote: opened.dialogNote } : {}),
           ...(opened.challenge ? { challenge: opened.challenge } : {}),
         });
       }
@@ -2860,21 +2863,27 @@ async function writeStopGesture(
 
 /** The fields of a page read that come from the page itself. */
 const PAGE_FIELDS = ["title", "text"] as const;
-/** Escouade (#1969) : ceux d'une page ouverte, et les fichiers qu'elle fait télécharger, que le site nomme. */
-const OPENED_PAGE_FIELDS = [...PAGE_FIELDS, "downloads"] as const;
+/** Escouade (#1969, #1970) : ce qu'une page fait à côté d'un geste : fichiers et boîtes de dialogue, dans ses mots. */
+const PAGE_NEWS_FIELDS = ["downloads", "dialogs"] as const;
+const OPENED_PAGE_FIELDS = [...PAGE_FIELDS, ...PAGE_NEWS_FIELDS] as const;
 
-/** Escouade (#1969) : le résultat d'un geste, avec l'avis de contenu non fiable quand le site y nomme un fichier. */
-function markedDownloads<T extends object>(result: T): T {
-  return "downloads" in result
-    ? withUntrustedNotice(result, WEB_PAGE, ["downloads"])
+/** Escouade (#1969, #1970) : ce que l'ordinateur en dit, revérifié, avec nos phrases. */
+function withPageNews<T extends object>(answer: T) {
+  return withDialogs(withDownloads(answer));
+}
+
+/** Escouade (#1969) : le résultat d'un geste, avec l'avis de contenu non fiable quand il porte des mots du site. */
+function markedPageNews<T extends object>(result: T): T {
+  return PAGE_NEWS_FIELDS.some((field) => field in result)
+    ? withUntrustedNotice(result, WEB_PAGE, PAGE_NEWS_FIELDS)
     : result;
 }
 
-/** Escouade (#1969) : la réponse de l'ordinateur à un geste, ses téléchargements revérifiés et marqués. */
+/** Escouade (#1969) : la réponse de l'ordinateur à un geste, ce que la page a fait à côté revérifié et marqué. */
 function gestureResult(answer: ActionResult): ActionResult {
-  return markedDownloads(withDownloads(answer));
+  return markedPageNews(withPageNews(answer));
 }
-const SNAPSHOT_FIELDS = ["title", "elements", "downloads"] as const;
+const SNAPSHOT_FIELDS = ["title", "elements", ...PAGE_NEWS_FIELDS] as const;
 
 /** A two-step login can take two page loads and a wait for a code field; this outlasts the computer's own waits. */
 const SIGN_IN_BACKSTOP_MS = 75_000;

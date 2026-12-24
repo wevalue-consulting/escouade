@@ -446,6 +446,7 @@ jobs:
           tests/screencast-keys-browser.test.ts tests/screencast-pacing-browser.test.ts tests/browser-memory.test.ts
           tests/touche-focus-computer.test.ts tests/touches-relachees-navigateur.test.ts tests/touches-relachees-computer.test.ts
           tests/telechargement-computer.test.ts
+          tests/boite-de-dialogue-computer.test.ts
         working-directory: agent-computer
         env:
           OPENBOT_COMPUTER_BROWSER: '1'
