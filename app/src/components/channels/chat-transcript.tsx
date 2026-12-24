@@ -103,6 +103,7 @@ import { agentListQueryOptions } from "@/lib/agents/queries";
 import { attachmentUrl, mediaTypeOf } from "@/lib/channels/attachments";
 import { readResponsibilityTurn } from "@/lib/channels/responsibility-turn";
 import { readFiring } from "@/lib/channels/routine-firing";
+import { sujetDeLaLecture } from "@/lib/plugins/nom-du-fichier";
 import type { CardPlace } from "@/lib/copilot/carry-on";
 import { foreignCodingCall } from "@/lib/copilot/coding-calls";
 import { ToolPlaceContext } from "@/lib/copilot/tool-place";
@@ -2628,8 +2629,9 @@ export function ServerToolLine({
     );
   // The file a file step read or saved, as a computer's own file steps name it; a step on a folder
   // on the person's computer names the folder too ("todo.txt in share").
+  // Escouade (#2131) : une lecture de Fichiers nomme aussi le sien, dit par la réponse.
   const detail =
-    named.detail ??
+    sujetDeLaLecture(name, args, result, named.detail) ??
     folderStepSubject(name, args, folders) ??
     ownToolSubject(name, args);
   /*

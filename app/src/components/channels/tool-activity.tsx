@@ -44,6 +44,7 @@ import { ColleagueFace } from "@/components/agents/colleague-face";
 import { PendingApprovals } from "@/components/approvals/inline-approval";
 import { useColleagueState } from "@/lib/agents/colleague-state";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import { sujetDeLaLecture } from "@/lib/plugins/nom-du-fichier";
 import { botOfAgent, useBotOnScreen } from "@/lib/copilot/active-bot";
 import { codingLook, foreignCodingCall } from "@/lib/copilot/coding-calls";
 import {
@@ -598,7 +599,9 @@ function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
 
   const [, server = "", ...rest] = name.split("__");
   const role = researchRoleOfTool(server, rest.join("__"));
-  const { label, detail } = readToolName(name);
+  const { label, detail: application } = readToolName(name);
+  // Escouade (#2131) : une lecture de Fichiers nomme son fichier, réussie ou non.
+  const detail = sujetDeLaLecture(name, args, answer, application);
   const urls = role === "fetch" ? urlsOf(args) : [];
   const sources =
     role && !outcome.failed && !refused && !unfinished && body
