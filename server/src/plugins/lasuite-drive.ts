@@ -681,8 +681,7 @@ function aLaCorbeille(item: {
   deleted_at?: unknown;
   abilities?: unknown;
 }): boolean {
-  if (typeof item.deleted_at === "string" && item.deleted_at !== "")
-    return true;
+  if (supprimeLuiMeme(item)) return true;
   const droits = item.abilities as
     | { media_auth?: unknown; restore?: unknown }
     | null
@@ -690,17 +689,34 @@ function aLaCorbeille(item: {
   return droits?.media_auth === false && droits.restore === true;
 }
 
-/** Escouade (#2178) : ce que le modèle lit d'un élément à la corbeille, comme pour Docs (#1707). */
+/** L'élément a-t-il été supprimé lui-même ? Sinon, seul le dossier au-dessus se restaure. */
+const supprimeLuiMeme = (item: { deleted_at?: unknown }): boolean =>
+  typeof item.deleted_at === "string" && item.deleted_at !== "";
+
+/**
+ * Escouade (#2178) : ce que le modèle lit d'un élément à la corbeille, comme pour Docs (#1707). Rangé
+ * dans un dossier supprimé, l'élément n'est pas montré dans la corbeille de Fichiers et ne se restaure
+ * pas (400, `item_restore_not_deleted`) : c'est le dossier supprimé qu'il faut restaurer.
+ */
 function elementALaCorbeille(item: {
   type?: unknown;
   deleted_at?: unknown;
 }): string {
+  const quoi = item.type === "folder" ? "folder" : "file";
   const jour =
     typeof item.deleted_at === "string"
       ? /^(\d{4}-\d{2}-\d{2})(?:$|T)/.exec(item.deleted_at)?.[1]
       : undefined;
-  const quoi = item.type === "folder" ? "folder" : "file";
-  return `This ${quoi} is in the Drive trash${jour ? ` (deleted on ${jour})` : ", itself or with a folder it was in"}: Drive opens nothing from there, not even for its owner. Tell the person: they can restore it from the trash in Drive if they want it read. Do not look for another copy and do not recreate it.`;
+  const [ou, geste] = supprimeLuiMeme(item)
+    ? [
+        `is in the Drive trash${jour ? ` (deleted on ${jour})` : ""}`,
+        "they can restore it from the trash in Drive if they want it read",
+      ]
+    : [
+        "was deleted with a folder above it, which is in the Drive trash",
+        `they can restore that folder from the trash in Drive if they want this ${quoi} read; the trash does not show this ${quoi} itself`,
+      ];
+  return `This ${quoi} ${ou}: Drive opens nothing from there, not even for its owner. Tell the person: ${geste}. Do not look for another copy and do not recreate it.`;
 }
 
 type Listing = { path: string; query: Record<string, string> };
@@ -1280,7 +1296,12 @@ export async function readBeforeApproval(
   if (folder.type !== "folder")
     return refusDossier(REFUS_DEPOT.dossierInvalide);
   // Escouade (#2178) : rien à attendre de droits retirés, le dossier est supprimé.
-  if (aLaCorbeille(folder)) return refusDossier(REFUS_DEPOT.dossierCorbeille);
+  if (aLaCorbeille(folder))
+    return refusDossier(
+      supprimeLuiMeme(folder)
+        ? REFUS_DEPOT.dossierCorbeille
+        : REFUS_DEPOT.dossierParentCorbeille,
+    );
   if (folder.abilities?.children_create !== true)
     return refusDossier(REFUS_DEPOT.lectureSeule);
   const path = await folderPath(bounded, environment, folderId, folder);

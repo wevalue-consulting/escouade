@@ -97,8 +97,10 @@ test("un fichier d'un dossier supprimé, dont la date manque : la corbeille auss
   const result = await lire(DEDANS);
   expect(result.isError).toBe(true);
   expect(result.text).toContain(
-    "This file is in the Drive trash, itself or with a folder it was in",
+    "This file was deleted with a folder above it, which is in the Drive trash",
   );
+  // Fichiers ne restaure pas un élément qui n'a pas été supprimé lui-même.
+  expect(result.text).toContain("restore that folder");
   expect(result.text).not.toContain("EXTERNAL_API");
   expect(contenusDemandes()).toBe(avant);
 });
@@ -137,7 +139,10 @@ test("lister un dossier à la corbeille : le dire, pas un droit ni un réglage",
 });
 
 test("déposer dans un dossier à la corbeille, ou dans un de ses sous-dossiers : refusé avant la carte", async () => {
-  for (const folderId of [DOSSIER, SOUS_DOSSIER]) {
+  for (const [folderId, refusal] of [
+    [DOSSIER, REFUS_DEPOT.dossierCorbeille],
+    [SOUS_DOSSIER, REFUS_DEPOT.dossierParentCorbeille],
+  ] as const) {
     expect(
       await readBeforeApproval(
         "upload_file",
@@ -145,7 +150,7 @@ test("déposer dans un dossier à la corbeille, ou dans un de ses sous-dossiers 
         async () => compte("alice"),
         ENVIRONMENT,
       ),
-    ).toEqual({ refusal: REFUS_DEPOT.dossierCorbeille });
+    ).toEqual({ refusal });
   }
 });
 
@@ -164,4 +169,61 @@ test("hors de la corbeille, rien ne change : le contenu se lit, et une lecture f
   expect(fermee.text).toContain("EXTERNAL_API");
   expect(fermee.text).not.toContain("trash");
   fake.setContentByToken(true);
+});
+
+/**
+ * Une réponse que l'imitation ne rend pas : l'action `children` fermée (403) sur un dossier dont
+ * `retrieve` donne ces droits.
+ */
+async function listeFermee(element: Record<string, unknown>) {
+  const serveur = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch: (request) =>
+      new URL(request.url).pathname.endsWith("/children/")
+        ? Response.json(
+            { errors: [{ code: "permission_denied", detail: "Fermé." }] },
+            { status: 403 },
+          )
+        : Response.json({ id: DOSSIER, type: "folder", ...element }),
+  });
+  try {
+    const origine = `http://127.0.0.1:${serveur.port}`;
+    return await callTool(
+      {
+        ...compte("alice"),
+        url: fake.driveApiUrl.replace(
+          new URL(fake.driveApiUrl).origin,
+          origine,
+        ),
+      },
+      "list_folder",
+      { folderId: DOSSIER },
+      {
+        ...ENVIRONMENT,
+        LASUITE_DRIVE_URL: origine,
+        MCP_ALLOWED_HOSTS: `${ENVIRONMENT.MCP_ALLOWED_HOSTS},127.0.0.1:${serveur.port}`,
+      },
+    );
+  } finally {
+    serveur.stop(true);
+  }
+}
+
+test("une liste refusée sur un dossier qui n'est pas supprimé garde sa cause", async () => {
+  for (const abilities of [
+    { media_auth: true, restore: true },
+    // Sans être propriétaire, une lecture fermée ne dit pas la corbeille.
+    { media_auth: false, restore: false },
+  ]) {
+    const result = await listeFermee({ deleted_at: null, abilities });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("EXTERNAL_API");
+    expect(result.text).not.toContain("trash");
+  }
+});
+
+test("une date de suppression suffit, même sans les droits", async () => {
+  const result = await listeFermee({ deleted_at: "2026-12-23T08:00:00Z" });
+  expect(result.text).toContain("(deleted on 2026-12-23)");
 });

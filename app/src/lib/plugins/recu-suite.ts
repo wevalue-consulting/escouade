@@ -42,6 +42,8 @@ const refusEnAnglais = {
     "You can open this folder but cannot upload files to it. No file was uploaded. Wait until your access is restored or choose another folder.",
   [REFUS_DEPOT.dossierCorbeille]:
     "This folder is in the Files trash. No file was uploaded. Restore it from the trash in Files or choose another folder.",
+  [REFUS_DEPOT.dossierParentCorbeille]:
+    "A folder that contains this folder is in the Files trash. No file was uploaded. Restore the deleted folder from the trash in Files or choose another folder.",
   [REFUS_DEPOT.cheminInverifiable]:
     "The folder path could not be verified. No file was uploaded. Check the path in Files and confirm the destination before trying again.",
   [REFUS_DEPOT.doublon]:
