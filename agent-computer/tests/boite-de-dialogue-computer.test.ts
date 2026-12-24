@@ -18,8 +18,8 @@ import {
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createComputerGateway } from "../../server/src/computer/gateway";
 import { botSeat } from "../../server/src/computer/computer-key";
+import { createComputerGateway } from "../../server/src/computer/gateway";
 import { reservePort } from "../../tests/support/reserved-port";
 
 const asked = process.env.OPENBOT_COMPUTER_BROWSER === "1";
@@ -46,8 +46,8 @@ const PAGES: Record<string, string> = {
   "/direct": formulaire("return true"),
   "/prompt": `<title>Suivi</title><button onclick="document.title=String(prompt('Votre nom ?','Léa'))">Signer</button>`,
   "/alert": `<title>Suivi</title><button onclick="alert('Enregistré');document.title='après'">Garder</button>`,
-  "/boucle": `<title>Suivi</title><button onclick="for(let i=0;i<30;i++)confirm('Tour '+(i%10));document.title='fini'">Boucler</button>`,
-  "/tard": `<title>Suivi</title><button onclick="setTimeout(()=>confirm('Toujours là ?'),700)">Attendre</button>`,
+  "/boucle": `<title>Suivi</title><button style="position:fixed;inset:0" onclick="for(let i=0;i<30;i++)confirm('Tour '+(i%10));document.title='fini'">Boucler</button>`,
+  "/tard": `<title>Suivi</title><button style="position:fixed;inset:0" onclick="setTimeout(()=>confirm('Toujours là ?'),700)">Attendre</button>`,
   "/quitter": `<title>Suivi</title><input aria-label=Note><script>addEventListener('beforeunload',(e)=>e.preventDefault())</script>`,
   "/ouverture": `<title>Suivi</title><script>alert('Bienvenue')</script>`,
   "/simple": `<title>Suivi</title><button>Rien</button>`,
@@ -144,6 +144,64 @@ async function geste(page: string) {
   return gateway.click(SEAT, ACTOR, { ref, snapshotId: snapshot.snapshotId });
 }
 
+/** La personne prend la main ; rend de quoi la rendre. */
+async function prendLaMain() {
+  const demande = await call("/control/request", { reason: "Confirmer." });
+  const requestId = demande.json.request?.id;
+  const prise = await call("/control/take", { requestId, by: "alice" });
+  expect(prise.status).toBe(200);
+  return async () => {
+    const rendue = await call("/control/release", { requestId, by: "alice" });
+    expect(rendue.status).toBe(200);
+  };
+}
+
+type Message = { type: string; dialogs?: unknown[] };
+
+async function jusqua(vrai: () => boolean) {
+  const limite = Date.now() + 10_000;
+  while (!vrai()) {
+    if (Date.now() > limite) throw new Error("Rien n'est arrivé à temps.");
+    await Bun.sleep(20);
+  }
+}
+
+/** L'écran en direct, comme l'app l'ouvre : la connexion, ses gestes, et les avis reçus. */
+async function ecran(bot = BOT) {
+  const socket = new WebSocket(
+    `${base.replace("http:", "ws:")}/stream?bot=${bot}&token=${TOKEN}`,
+  );
+  const recus: Message[] = [];
+  socket.onmessage = (event) => {
+    recus.push(JSON.parse(String(event.data)));
+  };
+  await jusqua(() => recus.some((message) => message.type === "frame"));
+  const souris = (event: string, bouton: "left" | "none") =>
+    socket.send(
+      JSON.stringify({
+        type: "mouse",
+        event,
+        x: 200,
+        y: 200,
+        button: bouton,
+        buttons: event === "pressed" ? 1 : 0,
+        clickCount: bouton === "left" ? 1 : 0,
+        modifiers: 0,
+      }),
+    );
+  return {
+    avis: () => recus.filter((message) => message.type === "page-dialogs"),
+    refus: () =>
+      recus.filter((message) => /^(input-)?error$/.test(message.type)),
+    bouge: () => souris("moved", "none"),
+    clique: () => {
+      souris("pressed", "left");
+      souris("released", "left");
+    },
+    ferme: () => socket.close(),
+  };
+}
+
 const titre = async () => (await gateway.read(SEAT)).title;
 
 describe.skipIf(!asked)("une page qui ouvre une boîte de dialogue", () => {
@@ -231,7 +289,14 @@ describe.skipIf(!asked)("une page qui ouvre une boîte de dialogue", () => {
       (await call("/control/take", { requestId, by: "alice" })).status,
     ).toBe(200);
     const clic = () => call("/human/click", { x: 200, y: 200 });
-    expect((await clic()).status).toBe(200);
+    // Par ce chemin, la réponse du geste le dit à qui l'a fait.
+    expect(await clic()).toMatchObject({
+      status: 200,
+      json: {
+        action: "human_click",
+        dialogs: [{ kind: "confirm", text: "Envoyer ?", answer: "cancelled" }],
+      },
+    });
     await Bun.sleep(300);
     expect(recu).toEqual([]);
     expect(
@@ -246,12 +311,89 @@ describe.skipIf(!asked)("une page qui ouvre une boîte de dialogue", () => {
       requestId: encore.json.request?.id,
       by: "alice",
     });
-    await clic();
+    expect((await clic()).json).not.toHaveProperty("dialogs");
     await Bun.sleep(300);
     expect(recu).toEqual(["/envoi"]);
     await call("/control/release", {
       requestId: encore.json.request?.id,
       by: "alice",
     });
+  }, 60_000);
+
+  test("la personne qui clique sur son écran reçoit l'avis, et le collègue IA n'en lit rien", async () => {
+    await gateway.navigate(SEAT, ACTOR, `${origin}/confirm`);
+    const rend = await prendLaMain();
+    const vue = await ecran();
+    vue.clique();
+    await jusqua(() => vue.avis().length > 0);
+    expect(vue.avis()).toEqual([
+      {
+        type: "page-dialogs",
+        dialogs: [{ kind: "confirm", text: "Envoyer ?", answer: "cancelled" }],
+      },
+    ]);
+    expect(vue.refus()).toEqual([]);
+    expect(recu).toEqual([]);
+    await rend();
+    vue.ferme();
+    expect(await gateway.snapshot(SEAT)).not.toHaveProperty("dialogs");
+  }, 60_000);
+
+  test("une boîte tardive arrive à l'écran, sans autre geste", async () => {
+    await gateway.navigate(SEAT, ACTOR, `${origin}/tard`);
+    const rend = await prendLaMain();
+    const vue = await ecran();
+    vue.clique();
+    await Bun.sleep(400);
+    expect(vue.avis()).toEqual([]);
+    await jusqua(() => vue.avis().length > 0);
+    expect(vue.avis()).toMatchObject([
+      { dialogs: [{ text: "Toujours là ?", answer: "cancelled" }] },
+    ]);
+    await rend();
+    vue.ferme();
+  }, 60_000);
+
+  test("un écran qui n'a rien fait n'est pas celui de la personne : l'avis attend son premier geste, et s'oublie avec la main", async () => {
+    // Le collègue IA clique, la personne prend la main, puis la boîte s'ouvre.
+    await geste("/tard");
+    let rend = await prendLaMain();
+    const vue = await ecran();
+    await Bun.sleep(1_200);
+    expect(vue.avis()).toEqual([]);
+    vue.bouge();
+    await jusqua(() => vue.avis().length > 0);
+    expect(vue.avis()).toMatchObject([
+      { dialogs: [{ text: "Toujours là ?" }] },
+    ]);
+    await rend();
+    expect(await gateway.snapshot(SEAT)).not.toHaveProperty("dialogs");
+
+    // La boîte s'ouvre sous une prise en main, et n'est pas dite à la suivante.
+    await geste("/tard");
+    rend = await prendLaMain();
+    await Bun.sleep(1_200);
+    await rend();
+    rend = await prendLaMain();
+    vue.bouge();
+    await Bun.sleep(500);
+    expect(vue.avis()).toHaveLength(1);
+    await rend();
+    vue.ferme();
+  }, 60_000);
+
+  test("en boucle sous la main de la personne : la page va au bout, des avis groupés et bornés", async () => {
+    await gateway.navigate(SEAT, ACTOR, `${origin}/boucle`);
+    const rend = await prendLaMain();
+    const vue = await ecran();
+    vue.clique();
+    await jusqua(() => vue.avis().length > 0);
+    await Bun.sleep(500);
+    expect(vue.avis().length).toBeLessThanOrEqual(3);
+    for (const avis of vue.avis())
+      expect(avis.dialogs?.length).toBeLessThanOrEqual(5);
+    await rend();
+    vue.ferme();
+    expect(await titre()).toBe("fini");
   }, 60_000);
 });

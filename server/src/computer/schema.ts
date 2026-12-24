@@ -2,7 +2,7 @@ import type {
   BrowserChallenge,
   ComputerControlState,
 } from "@openbot/shared/computer-control";
-import type { WithDialogs } from "./boites-de-dialogue";
+import type { ComputerDialogReport, WithDialogs } from "./boites-de-dialogue";
 import type { ComputerDownloadReport } from "./telechargements";
 /**
  * The computer-use contract.
@@ -440,6 +440,12 @@ export type HumanInputResult = {
   key?: string;
   deltaY?: number;
   url: string;
+  /**
+   * Escouade (#1970) : les boîtes de dialogue que la page a ouvertes pendant ce geste, et la réponse
+   * qu'elles ont reçue. Pour la personne qui l'a fait ; le collègue IA n'en lit rien.
+   */
+  dialogs?: ComputerDialogReport[];
+  moreDialogs?: true;
 };
 
 /** Lifecycle states a Bot's computer can be in, as the UI must render them. */

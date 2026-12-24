@@ -561,6 +561,10 @@ export function createControl(
     humanMayDrive(): boolean {
       return data.holder === "human" && barrier.pending() === 0;
     },
+    /** Escouade (#1970) : depuis quand la personne aux commandes les a. Change à chaque prise en main. */
+    heldSince(): string | undefined {
+      return this.humanMayDrive() ? data.since : undefined;
+    },
     /**
      * Whether `by` may record in the Bot's browser now: they hold the wheel, for a request that is still theirs (not
      * cancelled), and nothing the Bot was doing is still draining. Only the person is ever recorded, never the Bot,

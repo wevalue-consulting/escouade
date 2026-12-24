@@ -16,6 +16,12 @@ import {
 import { keyOf } from "@/lib/hotkeys/hotkeys";
 import { t } from "@/lib/i18n";
 import { socketUrl } from "@/lib/socket-url";
+import {
+  NO_PAGE_DIALOGS,
+  PageDialogsNotice,
+  readPageDialogs,
+  withPageDialogs,
+} from "./page-dialogs";
 import { currentPageVisible } from "./preview-visibility";
 import { pageCoordinates } from "./take-the-wheel";
 
@@ -192,6 +198,16 @@ export function LiveScreen({
     const timer = setTimeout(() => setInputProblem(null), INPUT_PROBLEM_MS);
     return () => clearTimeout(timer);
   }, [inputProblem]);
+  /**
+   * Escouade (#1970) : les boîtes de dialogue que la page a ouvertes pendant que la personne a la main.
+   * Gardées jusqu'à ce qu'elle ferme l'avis ou rende la main : on ne lit pas cela en quatre secondes.
+   */
+  const [pageDialogs, setPageDialogs] = useState(NO_PAGE_DIALOGS);
+  const drivingNow = useRef(driving);
+  drivingNow.current = driving;
+  useEffect(() => {
+    if (!driving) setPageDialogs(NO_PAGE_DIALOGS);
+  }, [driving]);
   const inputReady = useRef(false);
   const previouslyDriving = useRef(driving);
 
@@ -349,6 +365,13 @@ export function LiveScreen({
               "That input didn't reach the page.",
             ),
         );
+        return;
+      }
+      // Une page a ouvert une boîte de dialogue : dit à la personne qui a la main, et à elle seule.
+      if (message.type === "page-dialogs") {
+        const news = readPageDialogs(message);
+        if (drivingNow.current)
+          setPageDialogs((shown) => withPageDialogs(shown, news));
         return;
       }
       if (message.type !== "frame" || !message.data) return;
@@ -858,14 +881,26 @@ export function LiveScreen({
         }
         data-connected={connected}
       />
-      {inputProblem ? (
-        <span
-          role="status"
-          className="absolute bottom-2 left-2 max-w-[80%] rounded-full bg-black/70 px-2.5 py-1 font-medium text-white text-xs backdrop-blur-sm"
-        >
-          {inputProblem}
-        </span>
-      ) : null}
+      <div className="absolute bottom-2 left-2 flex max-h-[80%] max-w-[80%] flex-col items-start gap-2">
+        {inputProblem ? (
+          <span
+            role="status"
+            className="shrink-0 rounded-full bg-black/70 px-2.5 py-1 font-medium text-white text-xs backdrop-blur-sm"
+          >
+            {inputProblem}
+          </span>
+        ) : null}
+        {driving ? (
+          <PageDialogsNotice
+            shown={pageDialogs}
+            onClose={() => {
+              setPageDialogs(NO_PAGE_DIALOGS);
+              // Le bouton disparaît : le clavier revient à l'écran, là où la personne travaille.
+              canvasRef.current?.focus({ preventScroll: true });
+            }}
+          />
+        ) : null}
+      </div>
     </>
   );
 }

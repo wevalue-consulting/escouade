@@ -2269,7 +2269,9 @@ avant d'envoyer, de payer ou de supprimer. Dans le navigateur du collègue IA, e
 que son action n'est sans doute pas partie. Il vous le dit, sans recommencer.
 
 - **Faites cette étape dans votre propre navigateur.** Prendre la main sur celui du collègue IA ne suffit
-  pas : la fenêtre y est annulée pour vous aussi, sans s'afficher.
+  pas : la fenêtre y est annulée pour vous aussi, sans s'afficher. Un avis en bas de l'écran vous dit alors
+  ce que la page demandait, son texte, et que votre action n'est sans doute pas partie. Il reste jusqu'à ce
+  que vous choisissiez **Fermer l'avis** ou rendiez la main. Le collègue IA n'en apprend rien.
 - Un simple message de la page est fermé, et le collègue IA en lit le texte.
 - Une page qui demande confirmation avant d'être quittée est quittée : ce qui y était tapé sans être
   enregistré est perdu, et le collègue IA le lit.

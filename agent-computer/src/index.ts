@@ -69,6 +69,7 @@ import {
   personMayUse,
   refusedHere,
 } from "./person-access";
+import { createPersonDialogs } from "./person-dialogs";
 import { presserTouche, ToucheInconnueError } from "./pression-touche";
 import { createProfiles, numberFromEnv, VIEWPORT } from "./profiles";
 import { createRealBrowserHost, isRealBrowserPath } from "./real-browser";
@@ -488,8 +489,31 @@ function dialogsOf(session: BotSession): BotDialogs {
   if (!own) {
     own = createDialogs({
       botIsDriving: () => !session.control.humanMayDrive(),
+      forPerson: (kind, message) =>
+        personDialogsOf(session).opened(kind, message),
     });
     dialogs.set(session, own);
+  }
+  return own;
+}
+
+/** Et celles ouvertes pendant qu'une personne a la main, pour son écran. Voir `person-dialogs.ts`. */
+const personDialogs = new WeakMap<BotSession, PersonDialogs>();
+type PersonDialogs = ReturnType<
+  typeof createPersonDialogs<ServerWebSocket<StreamData>>
+>;
+function personDialogsOf(session: BotSession): PersonDialogs {
+  let own = personDialogs.get(session);
+  if (!own) {
+    own = createPersonDialogs<ServerWebSocket<StreamData>>({
+      hold: () => session.control.heldSince(),
+      send: (ws, message) => {
+        if (session.viewer.standingOf(ws).state !== "casting") return false;
+        // 0 : la connexion est fermée.
+        return ws.send(JSON.stringify(message)) !== 0;
+      },
+    });
+    personDialogs.set(session, own);
   }
   return own;
 }
@@ -1044,6 +1068,7 @@ async function applyInput(
     return;
   }
   session.humanInputs += 1;
+  if (!isPersonBrowserId(ws.data.botId)) personDialogsOf(session).acted(ws);
   try {
     await standing.cast.send(message);
     await notePersonFilled(ws.data.botId, inputFills(message));
@@ -1578,6 +1603,7 @@ serve<StreamData & TerminalSocketData>({
         }
         try {
           const target = await currentPage(botId);
+          personDialogsOf(session).gestureStarts();
           const done = await performHumanInput(
             target,
             url.pathname,
@@ -1593,7 +1619,10 @@ serve<StreamData & TerminalSocketData>({
                   ? "chose"
                   : null,
           );
-          return json(done);
+          return json({
+            ...done,
+            ...personDialogsOf(session).gestureReport(),
+          });
         } catch (error) {
           // Escouade (#997, revue de la PR 1007) : une touche que Playwright ne connaît pas est la
           // demande à corriger, pas l'ordinateur en panne. Rien n'a été enfoncé.
