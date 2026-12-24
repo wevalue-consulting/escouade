@@ -107,3 +107,75 @@ describe("la barre pendant qu'un onglet change de document", () => {
     expect(calls.length).toBeGreaterThan(1);
   });
 });
+
+/**
+ * Escouade (#1234) : après un échec, puis un rechargement en échec, Playwright dit l'onglet sur la page
+ * d'erreur de Chromium avant que sa cible DevTools ait retrouvé une adresse. La barre montrait alors
+ * `chrome-error://chromewebdata/` au lieu de l'adresse demandée. Ici, la cible est vide comme mesuré.
+ */
+describe("l'adresse d'un onglet dont la page n'a pas chargé", () => {
+  const FAILED = "http://127.0.0.1:9/dossier";
+
+  /** Un onglet sur la page d'erreur, dont la cible rend ces adresses dans l'ordre (la dernière se répète). */
+  function failedTab(targets: string[]) {
+    let asked = 0;
+    const page = {
+      url: () => "chrome-error://chromewebdata/",
+      on: () => page,
+      isClosed: () => false,
+      reload: async () => {
+        throw new Error("page.reload: Timeout 15000ms exceeded.");
+      },
+    } as unknown as Page;
+    const target = () => ({
+      targetId: "T1",
+      title: "127.0.0.1",
+      url: targets[Math.min(asked++, targets.length - 1)],
+    });
+    const browser = {
+      ...browserOf(page),
+      context: {
+        newCDPSession: async () => ({
+          send: async () => ({ targetInfo: { targetId: "T1" } }),
+          detach: async () => undefined,
+        }),
+      },
+      session: { send: async () => ({ targetInfos: [target()] }) },
+    } as unknown as TabbedBrowser;
+    return { browser, reads: () => asked };
+  }
+
+  test("est l'adresse demandée, même quand la cible n'en a pas encore", async () => {
+    const { browser, reads } = failedTab(["", "", FAILED]);
+    const bar = createTabBar({ navigationTimeoutMs: 15_000 });
+    expect(await bar.tabsOf(browser)).toEqual([
+      { id: "T1", url: FAILED, title: "127.0.0.1", active: true },
+    ]);
+    expect(reads()).toBe(3);
+  });
+
+  test("est celle que nomme la phrase d'un rechargement en échec", async () => {
+    const { browser } = failedTab(["", FAILED]);
+    const bar = createTabBar({ navigationTimeoutMs: 15_000 });
+    const outcome = await bar.navigate(browser, { action: "reload" });
+    expect(outcome).toMatchObject({ ok: false, status: 502 });
+    expect(JSON.stringify(outcome)).toContain("127.0.0.1:9");
+    expect(JSON.stringify(outcome)).not.toContain("chrome-error");
+  });
+
+  test("ne se relit pas quand la cible l'a déjà", async () => {
+    const { browser, reads } = failedTab([FAILED]);
+    await createTabBar({ navigationTimeoutMs: 15_000 }).tabsOf(browser);
+    expect(reads()).toBe(1);
+  });
+
+  test("ne retient pas la barre si la cible reste vide", async () => {
+    const { browser } = failedTab([""]);
+    const started = Date.now();
+    const tabs = await createTabBar({ navigationTimeoutMs: 15_000 }).tabsOf(
+      browser,
+    );
+    expect(tabs).toHaveLength(1);
+    expect(Date.now() - started).toBeLessThan(4_000);
+  });
+});

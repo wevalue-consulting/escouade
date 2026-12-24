@@ -624,6 +624,12 @@ for (const variant of VARIANTS) {
         json: { error: `127.0.0.1:${port} refused the connection.` },
       });
       expect(activeTab(await state())?.url).toBe(failed);
+      // Escouade (#1234) : et la page qui s'ouvre ensuite dans le même onglet montre la sienne.
+      expect(
+        (await api("/browser/navigate", { url: `${ORIGIN}/page/three` }))
+          .status,
+      ).toBe(200);
+      expect(activeTab(await state())?.url).toBe(`${ORIGIN}/page/three`);
       await api("/browser/tabs", { action: "close", tabId: blank.id });
       await api("/browser/tabs", { action: "activate", tabId: before.id });
     }, 60_000);
