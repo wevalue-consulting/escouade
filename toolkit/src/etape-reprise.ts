@@ -173,7 +173,10 @@ function reponsesRapprochees(messages: Message[]): Message[] {
  * Pour le modèle seulement : l'étape reprise et ses réponses en dernier, si la conversation a continué
  * depuis. Elle finirait sinon sur une réponse du collègue IA, que des fournisseurs refusent, et rien ne
  * dirait au modèle ce qui vient d'arriver. Sans réponse encore dans la liste, l'étape ne bouge pas :
- * l'agent l'ajoutera lui-même (`input.resume`). Chaque réponse déjà dans la liste suit son message
+ * l'agent l'ajoutera lui-même (`input.resume`).
+ *
+ * Avant ce que la reprise a déjà fait, pourtant ({@link debutDeLEssaiRate}, #2185) : relu avant l'étape
+ * de la carte, ce travail semblait venir d'avant elle, et le modèle le refaisait. Chaque réponse déjà dans la liste suit son message
  * ({@link reponsesRapprochees}).
  */
 export function etapeRepriseEnDernier(
@@ -181,6 +184,31 @@ export function etapeRepriseEnDernier(
   appels: ReadonlySet<string>,
 ): Message[] {
   return reponsesRapprochees(etapeALaFin(messages, appels));
+}
+
+/**
+ * Où commence, dans la suite de l'étape, ce qu'un essai raté de la reprise a fait. Le modèle a échoué
+ * après ses outils : la liste finit sur des appels qui ont tous leur réponse, sans parole ensuite. Un
+ * tour fini finit par une parole, et un tour qui attend une carte, par un appel sans réponse. Rend la
+ * longueur de la suite quand il n'y en a pas.
+ */
+function debutDeLEssaiRate(suite: readonly Message[]): number {
+  const debut =
+    suite.findLastIndex(
+      (message) =>
+        message.role === "user" ||
+        (message.role === "assistant" && appelsDe(message).length === 0),
+    ) + 1;
+  const essai = suite.slice(debut);
+  const repondus = new Set(
+    essai.flatMap((message) =>
+      message.role === "tool" ? [message.toolCallId] : [],
+    ),
+  );
+  const appels = essai.flatMap(appelsDe);
+  return appels.length > 0 && appels.every(({ id }) => repondus.has(id))
+    ? debut
+    : suite.length;
 }
 
 function etapeALaFin(
@@ -205,8 +233,14 @@ function etapeALaFin(
   const deLEtape = (message: Message, index: number) =>
     (index >= debut && index <= fin) ||
     (index > fin && message.role === "tool" && siens.has(message.toolCallId));
+  const essai = fin + 1 + debutDeLEssaiRate(suite);
+  const autres = (voulu: (index: number) => boolean) =>
+    messages.filter(
+      (message, index) => voulu(index) && !deLEtape(message, index),
+    );
   return [
-    ...messages.filter((message, index) => !deLEtape(message, index)),
+    ...autres((index) => index < essai),
     ...messages.filter(deLEtape),
+    ...autres((index) => index >= essai),
   ];
 }

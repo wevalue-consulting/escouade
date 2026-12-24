@@ -381,3 +381,43 @@ describe("un pas coupé en deux par une phrase", () => {
     expect(etapeRepriseEnDernier(fil, new Set())).toBe(fil);
   });
 });
+
+/** #2185. Le modèle échoue après que la reprise a agi : le serveur réessaie, et le fil garde l'essai. */
+describe("un essai raté de la reprise", () => {
+  const carte = new Set(["a"]);
+  const pas = [personne("u1"), etape("m", "a", "b")];
+  const reponses = [reponse("a"), reponse("b")];
+  const essai = [etape("e1", "c", "d"), reponse("d"), reponse("c")];
+  const second = [etape("e2", "e"), reponse("e")];
+  const parole = [personne("u2"), dit("m2")];
+
+  test("ce qu'il a fait se lit après l'étape de la carte, qui ne bouge pas", () => {
+    for (const fait of [essai, [...essai, ...second]]) {
+      const fil = [...pas, ...reponses, ...fait];
+      expect(etapeRepriseEnDernier(fil, carte)).toEqual(fil);
+    }
+  });
+
+  test("la personne avait écrit avant de répondre : l'échange, l'étape de la carte, puis l'essai", () => {
+    expect(
+      ids(
+        etapeRepriseEnDernier(
+          [...pas, ...reponses, ...parole, ...essai],
+          carte,
+        ),
+      ),
+    ).toEqual(
+      ids([personne("u1"), ...parole, ...pas.slice(1), ...reponses, ...essai]),
+    );
+  });
+
+  test("un tour fini, ou qui attend une autre carte, n'est pas un essai raté : l'étape passe après", () => {
+    for (const autre of [
+      [personne("u2"), ...essai, dit("m2")],
+      [personne("u2"), etape("e1", "c", "d"), reponse("c")],
+    ])
+      expect(
+        ids(etapeRepriseEnDernier([...pas, ...reponses, ...autre], carte)),
+      ).toEqual(ids([personne("u1"), ...autre, ...pas.slice(1), ...reponses]));
+  });
+});
