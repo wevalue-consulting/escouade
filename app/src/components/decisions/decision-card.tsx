@@ -420,7 +420,7 @@ export function DecisionCard({
               {options.map((option, index) => (
                 <label
                   className={cn(
-                    "flex w-full cursor-pointer items-start gap-3 border-border border-b px-4 py-2.5 transition-colors duration-150 has-[:focus-visible]:bg-foreground/5",
+                    "flex w-full cursor-pointer items-start gap-3 border-border border-b px-4 py-2.5 transition-colors duration-150 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-inset",
                     picked === option.value
                       ? "bg-primary/[0.06]"
                       : "hover:bg-foreground/[0.03]",
@@ -468,7 +468,8 @@ export function DecisionCard({
               {other ? (
                 <div
                   className={cn(
-                    "flex w-full items-center gap-3 border-border border-b px-4 py-2.5 transition-colors duration-150",
+                    // Escouade (#1997) : le champ n'a pas de contour ; l'anneau de la ligne montre le focus.
+                    "flex w-full items-center gap-3 border-border border-b px-4 py-2.5 transition-colors duration-150 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-inset",
                     picked === OTHER && "bg-primary/[0.06]",
                   )}
                 >
@@ -493,6 +494,8 @@ export function DecisionCard({
                       setPicked(OTHER);
                       setText(event.target.value);
                     }}
+                    // Escouade (#1997) : le focus seul ne choisit rien. Tab passe par ce
+                    // champ entre la réponse cochée et le bouton qui l'envoie.
                     onClick={() => {
                       editing.current = true;
                       setPicked(OTHER);
@@ -500,7 +503,6 @@ export function DecisionCard({
                     onBlur={() => {
                       editing.current = false;
                     }}
-                    onFocus={() => setPicked(OTHER)}
                     onKeyDown={(event) => {
                       if (event.key === "Enter" && !isComposing(event)) {
                         event.preventDefault();
