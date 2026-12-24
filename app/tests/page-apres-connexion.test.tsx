@@ -24,11 +24,12 @@ import { cleanup, render } from "@testing-library/react";
 import { signOutMutationOptions } from "@/lib/auth/mutations";
 import { authKeys } from "@/lib/auth/queries";
 import {
-  forgetReturnPage,
   keepReturnPage,
   pageInThisApp,
   RETURN_PAGE_LIFETIME_MS,
+  sessionEndedOn,
   sessionJustEnded,
+  signedOutBy,
   takeReturnPage,
 } from "@/lib/auth/return-page";
 import { watchSession } from "@/lib/auth/session-watch";
@@ -60,6 +61,9 @@ afterEach(() => {
   globalThis.fetch = realFetch;
 });
 afterAll(() => GlobalRegistrator.unregister());
+
+/** La page ouverte dans l'onglet. */
+const show = (path: string) => window.history.replaceState(null, "", path);
 
 /** Les adresses qui mèneraient ailleurs, ou qui ne sont pas une page à retrouver. */
 const REFUSED = [
@@ -113,25 +117,37 @@ describe("la page gardée", () => {
   });
 
   test("sur un poste partagé, la personne suivante n'y est pas menée", () => {
-    keepReturnPage(PAGE, { ended: true, person: "alice" });
+    show(PAGE);
+    sessionEndedOn("alice");
     expect(takeReturnPage("bruno", "/")).toBeUndefined();
-    keepReturnPage(PAGE, { ended: true, person: "alice" });
+    show(PAGE);
+    sessionEndedOn("alice");
     expect(takeReturnPage("alice", "/")).toBe(PAGE);
   });
 
-  test("elle s'oublie après une heure", () => {
-    keepReturnPage(PAGE, { ended: true });
-    setSystemTime(new Date(Date.now() + RETURN_PAGE_LIFETIME_MS + 1_000));
-    expect(sessionJustEnded()).toBe(false);
+  test("elle s'oublie après une heure, même redemandée entre-temps", () => {
+    const start = Date.now();
+    keepReturnPage(PAGE);
+    setSystemTime(new Date(start + RETURN_PAGE_LIFETIME_MS / 2));
+    keepReturnPage(PAGE);
+    setSystemTime(new Date(start + RETURN_PAGE_LIFETIME_MS + 1_000));
     expect(takeReturnPage("alice", "/")).toBeUndefined();
   });
 
+  test("une demande portée par l'accueil revient, l'accueil seul non", () => {
+    keepReturnPage("/?ask=Bonjour");
+    expect(takeReturnPage("alice", "/")).toBe("/?ask=Bonjour");
+  });
+
   test("la garde et la fin de session se complètent, dans les deux ordres", () => {
+    takeReturnPage("alice", "/");
     keepReturnPage(PAGE);
-    keepReturnPage("/sign", { ended: true, person: "alice" });
+    show("/sign");
+    sessionEndedOn("alice");
     expect(sessionJustEnded()).toBe(true);
     expect(takeReturnPage("alice", "/")).toBe(PAGE);
-    keepReturnPage(PAGE, { ended: true, person: "alice" });
+    show(PAGE);
+    sessionEndedOn("alice");
     keepReturnPage(PAGE);
     expect(sessionJustEnded()).toBe(true);
     expect(takeReturnPage("bruno", "/")).toBeUndefined();
@@ -163,6 +179,7 @@ async function guard(
   return undefined;
 }
 
+const BRUNO = { id: "bruno", onboarding: null };
 const ALICE = { id: "alice", onboarding: null };
 
 describe("la garde de l'application", () => {
@@ -172,6 +189,25 @@ describe("la garde de l'application", () => {
     expect(sessionJustEnded()).toBe(false);
     expect((await guard("/", ALICE))?.href).toBe(PAGE);
     expect(await guard("/", ALICE)).toBeUndefined();
+  });
+
+  test("page rechargée après la fin de session : elle le dit, et ne revient qu'à la même personne", async () => {
+    // L'onglet a servi à Alice. Rechargé, il n'a plus que son stockage pour le savoir.
+    await guard("/settings", ALICE);
+    await guard(PAGE, null);
+    expect(sessionJustEnded()).toBe(true);
+    expect(await guard("/", BRUNO)).toBeUndefined();
+    await guard("/settings", ALICE);
+    await guard(PAGE, null);
+    expect((await guard("/", ALICE))?.href).toBe(PAGE);
+  });
+
+  test("déconnexion voulue, puis Précédent : la personne suivante arrive à l'accueil", async () => {
+    await guard(PAGE, ALICE);
+    signedOutBy("alice");
+    await guard(PAGE, null);
+    expect(sessionJustEnded()).toBe(false);
+    expect(await guard("/", BRUNO)).toBeUndefined();
   });
 
   test("un préchargement ne garde rien et ne consomme rien", async () => {
@@ -197,47 +233,62 @@ describe("la garde de l'application", () => {
 describe("la fin de session", () => {
   function watched() {
     const client = new QueryClient();
-    client.setQueryData(authKeys.currentUser(), { id: "alice" });
-    const left: (string | undefined)[] = [];
-    const stop = watchSession(client, (ended) => left.push(ended));
-    return { client, left, stop };
+    client.setQueryData(authKeys.currentUser(), ALICE);
+    show(PAGE);
+    let left = 0;
+    const stop = watchSession(client, () => {
+      left += 1;
+    });
+    return { client, left: () => left, stop };
   }
 
-  test("la session qui prend fin dit de qui elle était", () => {
+  test("la session qui prend fin garde la page, pour la même personne", () => {
     const { client, left, stop } = watched();
     client.setQueryData(authKeys.currentUser(), null);
     stop();
-    expect(left).toEqual(["alice"]);
+    expect(left()).toBe(1);
+    expect(sessionJustEnded()).toBe(true);
+    expect(takeReturnPage("alice", "/")).toBe(PAGE);
   });
 
   test("une déconnexion dans un autre onglet est voulue", async () => {
     const { left, stop } = watched();
     const peer = new BroadcastChannel("escouade-session");
     peer.postMessage("signed-out");
-    for (let n = 0; n < 50 && left.length === 0; n++) await Bun.sleep(10);
+    for (let n = 0; n < 50 && left() === 0; n++) await Bun.sleep(10);
     peer.close();
     stop();
-    expect(left).toEqual([undefined]);
+    expect(left()).toBe(1);
+    // Précédent, dans cet onglet, puis une autre personne.
+    await guard(PAGE, null);
+    expect(sessionJustEnded()).toBe(false);
+    expect(await guard("/", BRUNO)).toBeUndefined();
   });
 
   test("un autre compte déjà connecté n'a rien perdu", () => {
     const { client, left, stop } = watched();
-    client.setQueryData(authKeys.currentUser(), { id: "bruno" });
+    client.setQueryData(authKeys.currentUser(), BRUNO);
     stop();
-    expect(left).toEqual([undefined]);
+    expect(left()).toBe(1);
+    expect(sessionJustEnded()).toBe(false);
+    expect(takeReturnPage("bruno", "/")).toBeUndefined();
   });
 
-  test("se déconnecter oublie la page", async () => {
+  test("se déconnecter oublie la page, et retient de qui était l'onglet", async () => {
     keepReturnPage(PAGE);
     globalThis.fetch = Object.assign(async () => Response.json({}), {
       preconnect: realFetch.preconnect,
     });
     const client = new QueryClient();
+    client.setQueryData(authKeys.currentUser(), ALICE);
     await client
       .getMutationCache()
       .build(client, signOutMutationOptions(client))
       .execute();
     expect(window.sessionStorage.getItem(KEY)).toBeNull();
+    await guard(PAGE, null);
+    expect(sessionJustEnded()).toBe(false);
+    expect(await guard("/", BRUNO)).toBeUndefined();
   });
 });
 
@@ -267,12 +318,12 @@ describe("la page de connexion", () => {
       </QueryClientProvider>,
     );
   }
-  const ENDED =
-    "Votre session a pris fin. Reconnectez-vous pour revenir à votre page.";
+  const ENDED = "Votre session a pris fin. Reconnectez-vous pour continuer.";
 
   test("elle dit que la session a pris fin", async () => {
     setLocale("fr");
-    keepReturnPage(PAGE, { ended: true, person: "alice" });
+    show(PAGE);
+    sessionEndedOn("alice");
     expect((await open().findByRole("status")).textContent).toBe(ENDED);
   });
 
@@ -283,8 +334,9 @@ describe("la page de connexion", () => {
     await first.findByRole("heading");
     expect(first.queryByRole("status")).toBeNull();
     cleanup();
-    keepReturnPage(PAGE, { ended: true });
-    forgetReturnPage();
+    show(PAGE);
+    sessionEndedOn("alice");
+    signedOutBy("alice");
     const second = open();
     await second.findByRole("heading");
     expect(second.queryByRole("status")).toBeNull();
@@ -292,7 +344,8 @@ describe("la page de connexion", () => {
 
   test("un refus au retour du fournisseur se lit seul", async () => {
     setLocale("fr");
-    keepReturnPage(PAGE, { ended: true });
+    show(PAGE);
+    sessionEndedOn("alice");
     const view = open("/sign?error=access_denied");
     await view.findByRole("alert");
     expect(view.queryByRole("status")).toBeNull();

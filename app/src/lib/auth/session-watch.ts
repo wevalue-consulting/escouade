@@ -18,6 +18,7 @@ import { approvalsKey } from "@/lib/approvals";
 import { forgetPendingStarts } from "@/lib/channels/pending-start";
 import { watchRefusals } from "@/lib/client";
 import { type AuthenticatedUser, authKeys, currentUser } from "./queries";
+import { forgetReturnPage, sessionEndedOn, signedOutBy } from "./return-page";
 import { checkSession } from "./session-mutation";
 
 let channel: BroadcastChannel | undefined;
@@ -121,8 +122,7 @@ export async function signOutOnce(
  */
 export function watchSession(
   client: QueryClient,
-  /** `ended` : la personne dont la session a pris fin sans qu'elle se déconnecte (#2029). */
-  leave: (ended?: string) => void = () => window.location.replace("/sign"),
+  leave = () => window.location.replace("/sign"),
 ) {
   const key = authKeys.currentUser();
   const hash = hashKey(key);
@@ -149,8 +149,13 @@ export function watchSession(
     }
     if (confirmed.get(client) !== outboxSession()) return;
     forgetSessionMessages(client);
-    // Une déconnexion dans un autre onglet est voulue. Un autre compte déjà connecté n'a rien perdu.
-    if (previous) leave(fromPeer || user() ? undefined : previous);
+    if (!previous) return;
+    // Escouade (#2029) : une déconnexion dans un autre onglet est voulue. Un autre compte déjà
+    // connecté n'a rien perdu.
+    if (fromPeer) signedOutBy(previous);
+    else if (user()) forgetReturnPage();
+    else sessionEndedOn(previous);
+    leave();
   }
   // #1265. Une lecture neuve, même si le compte est encore en cache ou si
   // une lecture antérieure au refus est en vol. Ne jamais publier son résultat

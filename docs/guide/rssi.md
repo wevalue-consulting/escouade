@@ -4992,6 +4992,10 @@ suspendu.
       reconnexion ;
     - un appel vocal pas encore enregistré ;
     - ce que garde l'onglet : une vérification par SMS en attente, une prise de contrôle en cours ;
+    - l'adresse de la page à retrouver après la connexion (#2029). L'onglet retient ensuite
+      l'identifiant interne du compte qui vient de se déconnecter, jusqu'à sa fermeture : c'est ce qui
+      mène la personne suivante à l'accueil, et non à la page de la précédente. Sans déconnexion, quand
+      la session prend fin d'elle-même, l'onglet garde aussi cette adresse, une heure au plus ;
     - des préférences d'affichage, qui reviennent à leur valeur par défaut (thème, langue, barre
       latérale) ;
     - des marques d'interface, dont ce qu'elles marquaient se présente de nouveau : l'invite des

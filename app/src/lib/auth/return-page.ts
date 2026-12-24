@@ -10,11 +10,13 @@
  * connexion ni par le fournisseur d'identité. Elle est contrôlée à l'écriture et à la lecture :
  * seulement un chemin de cette origine, reconstruit ici.
  *
- * Sur un poste partagé, la page ne revient qu'à la personne qui la lisait : son identifiant est gardé
- * avec elle, quand il est connu. Une déconnexion voulue l'oublie (`mutations.ts`).
+ * Sur un poste partagé, la page ne revient qu'au dernier compte connu de l'onglet : une autre personne
+ * arrive à l'accueil, même si la page a été rechargée, ou rouverte par « Précédent », entre les deux.
+ * Une déconnexion voulue oublie la page, et retient de quel compte était l'onglet.
  */
 
 const KEY = "escouade-page-a-retrouver";
+const ACCOUNT_KEY = "escouade-compte-de-l-onglet";
 /** Au-delà, la personne a sans doute oublié ce qu'elle faisait : l'accueil. */
 export const RETURN_PAGE_LIFETIME_MS = 60 * 60 * 1_000;
 const MAX_PATH_LENGTH = 2_048;
@@ -40,7 +42,9 @@ export function pageInThisApp(path: unknown): string | undefined {
     const here = window.location.origin;
     const url = new URL(path, here);
     if (url.origin !== here || url.pathname.startsWith("//")) return;
-    if (url.pathname === "/" || NOT_A_PAGE.test(url.pathname)) return;
+    // L'accueil seul n'est pas à retrouver ; une demande qu'il porte (`/?ask=…`), si.
+    if (url.pathname === "/" && !url.search) return;
+    if (NOT_A_PAGE.test(url.pathname)) return;
     return `${url.pathname}${url.search}${url.hash}`;
   } catch {
     return;
@@ -67,21 +71,44 @@ function read(): ReturnPage | undefined {
   }
 }
 
-/**
- * Garder la page que la personne quitte pour se connecter. La garde de l'application et la fin de
- * session peuvent passer toutes les deux, dans un ordre ou dans l'autre : la seconde complète la
- * première.
- */
-export function keepReturnPage(
-  path: string,
-  { ended = false, person }: { ended?: boolean; person?: string } = {},
-) {
+type TabAccount = {
+  person: string;
+  /** Cette personne s'est déconnectée elle-même. */
+  left: boolean;
+};
+
+function tabAccount(): TabAccount | undefined {
+  try {
+    const kept = JSON.parse(
+      window.sessionStorage.getItem(ACCOUNT_KEY) ?? "null",
+    ) as Partial<TabAccount> | null;
+    return typeof kept?.person === "string"
+      ? { person: kept.person, left: kept.left === true }
+      : undefined;
+  } catch {
+    return;
+  }
+}
+
+function rememberTabAccount(account: TabAccount) {
+  try {
+    window.sessionStorage.setItem(ACCOUNT_KEY, JSON.stringify(account));
+  } catch {
+    // Stockage interdit : rien n'est gardé, la page à retrouver non plus.
+  }
+}
+
+/** Garder la page demandée par une personne sans session, au nom du dernier compte de l'onglet. */
+export function keepReturnPage(path: string) {
+  const account = tabAccount();
   const before = read();
+  const asked = pageInThisApp(path);
   const page: ReturnPage = {
-    path: pageInThisApp(path) ?? before?.path,
-    ended: ended || before?.ended === true,
-    person: person ?? before?.person,
-    at: Date.now(),
+    path: asked ?? before?.path,
+    ended: account?.left === false,
+    person: account?.person,
+    // La même page redemandée ne repart pas pour une heure.
+    at: before && (!asked || asked === before.path) ? before.at : Date.now(),
   };
   if (!page.path && !page.ended) return;
   try {
@@ -99,6 +126,24 @@ export function forgetReturnPage() {
   }
 }
 
+/** La session de cette personne a pris fin sans qu'elle se déconnecte : garder la page ouverte. */
+export function sessionEndedOn(person: string) {
+  rememberTabAccount({ person, left: false });
+  try {
+    const { pathname, search, hash } = window.location;
+    keepReturnPage(`${pathname}${search}${hash}`);
+  } catch {
+    // Une page à retrouver ne retient jamais le départ vers la page de connexion.
+  }
+}
+
+/** Cette personne s'est déconnectée, ici ou dans un autre onglet. */
+export function signedOutBy(person: string | undefined) {
+  forgetReturnPage();
+  const known = person ?? tabAccount()?.person;
+  if (known) rememberTabAccount({ person: known, left: true });
+}
+
 /** La page de connexion dit-elle que la session a pris fin ? */
 export function sessionJustEnded(): boolean {
   return read()?.ended === true;
@@ -114,6 +159,7 @@ export function takeReturnPage(
 ): string | undefined {
   const kept = read();
   forgetReturnPage();
+  rememberTabAccount({ person, left: false });
   if (!kept || arrivedAt !== "/") return;
   if (kept.person !== undefined && kept.person !== person) return;
   return kept.path;

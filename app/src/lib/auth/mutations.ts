@@ -3,8 +3,8 @@ import { outboxSession } from "@/components/channels/composer/offline-outbox";
 import { client } from "@/lib/client";
 import { t } from "@/lib/i18n";
 import { clearSkin } from "@/skins/store";
-import { authKeys } from "./queries";
-import { forgetReturnPage } from "./return-page";
+import { type AuthenticatedUser, authKeys } from "./queries";
+import { signedOutBy } from "./return-page";
 import { sessionMutationOptions } from "./session-mutation";
 import { signOutOnce } from "./session-watch";
 
@@ -57,7 +57,10 @@ async function signOut(
     });
     attempt.accept();
     // Escouade (#2029) : une déconnexion voulue ne ramène personne à la page quittée.
-    forgetReturnPage();
+    signedOutBy(
+      queryClient.getQueryData<AuthenticatedUser | null>(authKeys.currentUser())
+        ?.id,
+    );
     const providerLogout = providerLogoutUrl(
       await response.json().catch(() => null),
     );

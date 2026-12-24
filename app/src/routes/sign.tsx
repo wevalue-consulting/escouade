@@ -378,8 +378,8 @@ function SignScreen() {
               role="status"
             >
               {t(
-                "Votre session a pris fin. Reconnectez-vous pour revenir à votre page.",
-                "Your session has ended. Sign in again to go back to your page.",
+                "Votre session a pris fin. Reconnectez-vous pour continuer.",
+                "Your session has ended. Sign in again to continue.",
               )}
             </p>
           ) : null}
