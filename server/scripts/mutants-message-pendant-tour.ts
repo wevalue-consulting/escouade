@@ -162,22 +162,29 @@ const MUTANTS: Omit<Mutant, "group">[] = [
   {
     name: "#1034 : le passage attend la fin du tour qu'il lance",
     file: ROUTER,
-    from: "        inboundTurns.add(turn);\n",
-    to: "        inboundTurns.add(turn);\n        await turn;\n",
+    from: "        inboundTurns.add(item.key);\n",
+    to: "        inboundTurns.add(item.key);\n        await work(kind, item).catch(failed);\n        continue;\n",
     suites: [INTEGRATION],
   },
   {
     name: "#1034 : les tours ne sont plus comptés, et leur nombre n'a plus de borne",
     file: ROUTER,
-    from: "        inboundTurns.add(turn);\n",
+    from: "        inboundTurns.add(item.key);\n",
     to: "",
     suites: [INTEGRATION],
   },
   {
     name: "#1034 : un tour fini ne rend pas sa place",
     file: ROUTER,
-    from: "          .finally(() => inboundTurns.delete(turn));\n",
+    from: "          .finally(() => inboundTurns.delete(item.key));\n",
     to: "          .finally(() => undefined);\n",
+    suites: [INTEGRATION],
+  },
+  {
+    name: "#1034 : un processus gelé plus longtemps que son bail relance son propre tour en cours",
+    file: ROUTER,
+    from: "        if (inboundTurns.has(item.key)) continue;\n",
+    to: "",
     suites: [INTEGRATION],
   },
   // Après son tour.

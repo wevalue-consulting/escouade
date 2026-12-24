@@ -919,8 +919,8 @@ export function createDeliveryRouter(deps: {
       await heartbeat;
     }
   }
-  /** Escouade (#1034) : les tours de messages reçus que ce processus fait tourner. */
-  const inboundTurns = new Set<Promise<void>>();
+  /** Escouade (#1034) : les messages reçus dont ce processus fait tourner le tour, par leur clé. */
+  const inboundTurns = new Set<string>();
   return {
     receive,
     converse,
@@ -974,10 +974,16 @@ export function createDeliveryRouter(deps: {
         limit: free,
         maxAttempts: DEFAULT_MAX_ATTEMPTS,
       })) {
-        const turn: Promise<void> = work(kind, item)
+        /*
+         * Un processus gelé plus longtemps que son bail retrouve ici un message dont il tient encore le
+         * tour. Relancé, ce message serait lu coupé (« unknown »), et la réponse du tour en cours
+         * perdue. Le reprendre a suffi : le bail est de nouveau le sien, et le tour continue.
+         */
+        if (inboundTurns.has(item.key)) continue;
+        inboundTurns.add(item.key);
+        void work(kind, item)
           .catch(failed)
-          .finally(() => inboundTurns.delete(turn));
-        inboundTurns.add(turn);
+          .finally(() => inboundTurns.delete(item.key));
       }
     },
   };

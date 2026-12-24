@@ -655,6 +655,32 @@ describe("#1034 : plusieurs messages reçus à la fois, sur une même réplica",
     expect(s.ran).toEqual(["un", "deux"]);
   });
 
+  test("un bail passé pendant le tour (processus gelé) ne le relance pas, et sa réponse part", async () => {
+    const c = await conversation();
+    const s = slow();
+    await waiting(s.router, c, "Bonjour");
+    await s.pass();
+    await until(() => s.ran.length === 1);
+    const [row] = await inbox(c);
+    await database
+      .update(workItems)
+      .set({ leaseUntil: sql`now() - interval '1 second'` })
+      .where(eq(workItems.key, row?.id ?? ""));
+    await s.pass();
+    // Le bail est repris, et le message garde son état : rien ne le lit coupé.
+    expect(
+      (await workOf(row?.id ?? ""))?.leaseUntil?.getTime(),
+    ).toBeGreaterThan(Date.now());
+    await Bun.sleep(100);
+    expect(await states(c)).toEqual(["running"]);
+
+    s.finish("Bonjour");
+    await until(async () => (await states(c))[0] === "sent");
+    await s.router.sweep("delivery.outbound");
+    expect(s.ran).toEqual(["Bonjour"]);
+    expect(s.slack.map((sent) => sent.text)).toEqual(["Réponse à : Bonjour"]);
+  });
+
   test("au plus quatre tours à la fois ; une place rendue, même par un échec, sert au suivant", async () => {
     const s = slow();
     const people: Conversation[] = [];
