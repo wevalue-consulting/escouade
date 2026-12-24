@@ -4097,12 +4097,12 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   export (même administrateur, même heure, mêmes filtres) :
 
   ```sh
-  sha256sum audit-events-2026-12-10.csv     # Linux
-  shasum -a 256 audit-events-2026-12-10.csv # macOS
+  sha256sum registre-audit-2026-12-10.csv     # Linux
+  shasum -a 256 registre-audit-2026-12-10.csv # macOS
   ```
 
   ```powershell
-  Get-FileHash audit-events-2026-12-10.csv -Algorithm SHA256   # Windows, en majuscules
+  Get-FileHash registre-audit-2026-12-10.csv -Algorithm SHA256   # Windows, en majuscules
   ```
 
   Le nombre de lignes se compare aussi : `rows` + 1 pour l'en-tête, si aucun champ ne contient de

@@ -404,7 +404,7 @@ describe("GET /api/admin/audit-events?format=csv", () => {
     expect(response.headers.get("content-type")).toContain("text/csv");
     expect(response.headers.get("content-disposition")).toContain("attachment");
     expect(response.headers.get("content-disposition")).toContain(
-      "audit-events-",
+      "registre-audit-",
     );
     expect(await response.text()).toContain("computer.action_allowed");
     expect(seen[0]?.eventType).toBe("computer.action_allowed");
