@@ -22,7 +22,7 @@ export const ALREADY_FILLED =
   'That field already contains text, and filling it would erase all of it, so nothing was typed. To keep that text and add yours at the end, call this again with existing set to "append", starting your text with a line break for a new paragraph. Set existing to "replace" only if the person asked for that text to be replaced, or if you wrote it yourself.';
 
 export const CANNOT_APPEND =
-  'Text can only be added at the end of a text field or an editor, so nothing was typed. Call this again without existing set to "append".';
+  "Text cannot be added at the end of this field, so nothing was typed and what it holds is unchanged. Take a snapshot to see what it holds. Fill it without existing only if that can be replaced.";
 
 /**
  * Ce que contient une zone d'édition, ou undefined pour tout autre élément. Exécutée dans la page.
@@ -58,7 +58,7 @@ function editorContent(
     filled:
       text !== "" ||
       copy.querySelector(
-        "img, video, audio, iframe, object, embed, table, hr",
+        "img, video, audio, canvas, iframe, object, embed, table, hr, input",
       ) !== null,
     hidden:
       element.querySelector(hidden) !== null ||
@@ -91,8 +91,22 @@ export async function wouldErase(
  */
 function caretAtEnd(element: Element): boolean {
   const html = element as HTMLElement;
+  /** La page peut donner le focus à un autre champ, où le texte irait. */
+  const holdsFocus = (): boolean => {
+    const active = (element.getRootNode() as Document | ShadowRoot)
+      .activeElement as HTMLElement | null;
+    return (
+      active === element ||
+      (active?.isContentEditable === true &&
+        (active.contains(element) || element.contains(active)))
+    );
+  };
   if (html.isContentEditable) {
-    html.focus();
+    // Un lien dans la zone ne prend pas le focus : c'est la zone qui le prend.
+    let host = html;
+    while (host.parentElement?.isContentEditable) host = host.parentElement;
+    host.focus();
+    if (!holdsFocus()) return false;
     const range = element.ownerDocument.createRange();
     range.selectNodeContents(element);
     range.collapse(false);
@@ -114,7 +128,7 @@ function caretAtEnd(element: Element): boolean {
   }
   if (element.selectionEnd === null) return false;
   html.focus();
-  return true;
+  return holdsFocus();
 }
 
 /**

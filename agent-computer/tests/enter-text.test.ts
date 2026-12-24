@@ -331,6 +331,8 @@ describe.skipIf(!asked)("une zone d'édition qui contient déjà du texte", () =
     champ: "<label>Corps <input id=zone value=Brouillon></label>",
     long: `<label>Corps <textarea id=zone>${LONG}</textarea></label>`,
     court: "<label>Corps <textarea id=zone>Brouillon</textarea></label>",
+    detourne:
+      "<label>Corps <input value=a onfocus=\"document.getElementById('autre').focus()\"></label><label>Autre <input id=autre></label>",
     date: "<label>Corps <input id=zone type=date value=2027-01-12></label>",
   };
   let root = "";
@@ -499,6 +501,23 @@ describe.skipIf(!asked)("une zone d'édition qui contient déjà du texte", () =
         .status,
     ).toBe(200);
     expect((await zone()).value).toBe("Net");
+  }, 30_000);
+
+  test("un paragraphe ajouté commence par un saut de ligne", async () => {
+    const { cited } = await open("document");
+    await call("/type", { ...cited, append: "\nReport au 12." });
+    const { body } = await call("/snapshot", {});
+    expect(body.elements[0].value).toBe(
+      "Compte rendu Présents : 12 Report au 12.",
+    );
+  }, 30_000);
+
+  test("un champ qui passe le focus à un autre ne reçoit rien, l'autre non plus", async () => {
+    const { cited } = await open("detourne");
+    const refused = await call("/type", { ...cited, append: "secret" });
+    expect(refused.status).toBe(400);
+    const { body } = await call("/snapshot", {});
+    expect(JSON.stringify(body.elements)).not.toContain("secret");
   }, 30_000);
 
   test("on n'ajoute rien à une date", async () => {
