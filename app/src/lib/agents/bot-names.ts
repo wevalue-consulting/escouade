@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useCallback } from "react";
+import { nomCollegue } from "./nom-collegue";
 import { t } from "@/lib/i18n";
 import { type AgentProfile, agentListQueryOptions } from "./queries";
 
@@ -19,7 +20,7 @@ export const GONE_BOT = t(
 
 /** Stable query selector so the id-to-name map only rebuilds when the roster changes. */
 const toNames = (agents: AgentProfile[]): Map<string, string> =>
-  new Map(agents.map((agent) => [agent.id, agent.name]));
+  new Map(agents.map((agent) => [agent.id, nomCollegue(agent)]));
 
 export function useBotNames(): (botId: string) => string {
   const shown = useQuery({ ...agentListQueryOptions(), select: toNames });

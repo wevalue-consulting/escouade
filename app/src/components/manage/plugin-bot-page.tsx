@@ -44,6 +44,7 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
+import { nomCollegue } from "@/lib/agents/nom-collegue";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { ALWAYS_ON_APP } from "@/lib/connections/rows";
 import { plural, t } from "@/lib/i18n";
@@ -302,7 +303,7 @@ export function PluginBotPage({
    * missing from both is answered above), and on this Admin page the id is then the only name there
    * is, so it stands in. Screens a person reads go through `useBotNames`, which never shows an id.
    */
-  const botName = bot?.name ?? agentId;
+  const botName = bot ? nomCollegue(bot) : agentId;
   const held = (tool: PluginTool) => tool.grantedTo.includes(agentId);
 
   /*

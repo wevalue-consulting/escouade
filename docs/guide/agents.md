@@ -64,7 +64,8 @@ spécialistes. La liste complète présente aussi Dr Éclosion, Courrier, Subven
 tous vos collègues.
 Si deux portent le même nom, la mention **(catalogue)** distingue celui qui vient du catalogue. Elle
 reste affichée là où vous choisissez un collègue IA (compétences, routines, responsabilités,
-mémoire), et quand on vous demande de confirmer sa réinitialisation ou sa suppression (#2010).
+mémoire), dans les accords à donner, et quand on vous demande de confirmer sa réinitialisation ou sa
+suppression (#2010).
 
 Sélectionnez un collègue en cliquant sur sa ligne ou avec les flèches du clavier. Un lecteur d'écran
 annonce ce choix comme le groupe **Choisir à qui écrire** (#1556). Vérifiez son nom

@@ -11,10 +11,15 @@ import {
 } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, within } from "@testing-library/react";
 import type { ReactNode } from "react";
+import { SupprimerCollegueDialog } from "@/components/admin/catalogue/supprimer-collegue-dialog";
+import { HandoffPanel } from "@/components/agents/handoff-panel";
 import { ManageSection } from "@/components/bot-profile/manage";
+import { PluginBotPage } from "@/components/manage/plugin-bot-page";
 import { PluginPage } from "@/components/manage/plugin-page";
 import { PluginToolPage } from "@/components/manage/plugin-tool-page";
+import { useBotNames } from "@/lib/agents/bot-names";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
+import type { CollegueInstalle } from "@/lib/catalogue/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import {
   type PluginServer,
@@ -117,6 +122,13 @@ function dessiner(ecran: ReactNode) {
   client.setQueryData(pluginKeys.connections(), { connections: [] });
   client.setQueryData(agentKeys.list(), [DU_PAQUET, INSTALLE]);
   client.setQueryData(agentKeys.list(true), []);
+  client.setQueryData(agentKeys.handoff("autre"), {
+    enabled: true,
+    canGrant: true,
+    grantable: true,
+    reachable: [],
+    fromPackage: [],
+  });
   const router = createRouter({
     history: createMemoryHistory({ initialEntries: ["/"] }),
     routeTree: createRootRoute({ component: () => ecran }),
@@ -167,4 +179,51 @@ test("la suppression nomme celui qu'on supprime", async () => {
   expect(
     await view.findByRole("heading", { name: "Delete Veille (catalogue)?" }),
   ).toBeTruthy();
+});
+
+test("les outils d'un seul collègue : la page dit duquel il s'agit", async () => {
+  const view = dessiner(
+    <PluginBotPage agentId={INSTALLE.id} pluginKey="donnees-ouvertes" />,
+  );
+  expect(
+    await view.findByRole("switch", {
+      name: "Let Veille (catalogue) call search_datasets",
+    }),
+  ).toBeTruthy();
+  expect(
+    view.getByRole("heading", { level: 1, name: /Veille \(catalogue\)/ }),
+  ).toBeTruthy();
+});
+
+test("« Collègues IA qu'il peut solliciter » a un interrupteur par Veille", async () => {
+  const view = dessiner(<HandoffPanel agentId="autre" />);
+  for (const nom of ["Veille", "Veille (catalogue)"])
+    expect(
+      await view.findByRole("switch", { name: `Let this Bot ask ${nom}` }),
+    ).toBeTruthy();
+});
+
+test("la suppression depuis le catalogue nomme celui qu'on supprime", async () => {
+  const view = dessiner(
+    <SupprimerCollegueDialog
+      collegue={
+        { agentId: INSTALLE.id, name: "Veille", regles: 0 } as CollegueInstalle
+      }
+      onOpenChange={() => {}}
+      onSupprime={() => {}}
+      open
+    />,
+  );
+  expect(
+    await view.findByRole("heading", { name: "Delete Veille (catalogue)?" }),
+  ).toBeTruthy();
+});
+
+test("les accords et les règles, qui n'ont que l'identifiant, disent le nom distinct", async () => {
+  function Noms() {
+    const nom = useBotNames();
+    return <p>{[DU_PAQUET.id, INSTALLE.id].map(nom).join(" | ")}</p>;
+  }
+  const view = dessiner(<Noms />);
+  expect(await view.findByText("Veille | Veille (catalogue)")).toBeTruthy();
 });

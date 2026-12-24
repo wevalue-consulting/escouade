@@ -199,6 +199,10 @@ export function ProactiveResearchSettings({
 } = {}) {
   const settings = useQuery(proactiveSettingsQueryOptions());
   const bots = useQuery(agentListQueryOptions());
+  const nomDe = (id: string) => {
+    const bot = bots.data?.find((one) => one.id === id);
+    return bot ? nomCollegue(bot) : id;
+  };
   const blocked = useCheckInsBlocked();
   const [adding, setAdding] = useState(false);
   const shown = (settings.data ?? []).filter(
@@ -273,10 +277,7 @@ export function ProactiveResearchSettings({
               <SettingRow
                 blocked={blocked}
                 setting={setting}
-                botName={
-                  bots.data?.find((bot) => bot.id === setting.agentId)?.name ??
-                  setting.agentId
-                }
+                botName={nomDe(setting.agentId)}
               />
             </Fragment>
           ))}

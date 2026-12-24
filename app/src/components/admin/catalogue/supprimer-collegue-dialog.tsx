@@ -11,6 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { useNomCollegue } from "@/lib/agents/nom-collegue";
 import { supprimerCollegueInstalleMutationOptions } from "@/lib/catalogue/mutations";
 import type { CollegueInstalle } from "@/lib/catalogue/queries";
 import { plural, t } from "@/lib/i18n";
@@ -44,6 +45,7 @@ export function SupprimerCollegueDialog({
   const supprimer = useMutation(
     supprimerCollegueInstalleMutationOptions(queryClient),
   );
+  const nom = useNomCollegue(collegue?.agentId, collegue?.name ?? "");
   const garder = useRef<HTMLButtonElement>(null);
   const fermer = () => {
     supprimer.reset();
@@ -62,12 +64,7 @@ export function SupprimerCollegueDialog({
     >
       <DialogContent initialFocus={garder}>
         <DialogHeader>
-          <DialogTitle>
-            {t(
-              `Supprimer ${collegue?.name ?? ""} ?`,
-              `Delete ${collegue?.name ?? ""}?`,
-            )}
-          </DialogTitle>
+          <DialogTitle>{t(`Supprimer ${nom} ?`, `Delete ${nom}?`)}</DialogTitle>
         </DialogHeader>
         <DialogBody className="mt-4 text-sm">
           <p>
@@ -105,10 +102,7 @@ export function SupprimerCollegueDialog({
               supprimer.mutate(collegue.agentId, {
                 onSuccess: () => {
                   onSupprime(
-                    t(
-                      `${collegue.name} a été supprimé.`,
-                      `${collegue.name} was deleted.`,
-                    ),
+                    t(`${nom} a été supprimé.`, `${nom} was deleted.`),
                   );
                   fermer();
                 },

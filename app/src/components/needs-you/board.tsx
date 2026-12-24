@@ -8,6 +8,7 @@ import { WorkInGroupRow } from "@/components/routines/choose-conversation";
 import { SuggestionRow } from "@/components/suggestions/suggestion-row";
 import { TaskBoardRow } from "@/components/tasks/task-row";
 import { Separator } from "@/components/ui/separator";
+import { nomCollegue } from "@/lib/agents/nom-collegue";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { approvalInboxOptions } from "@/lib/approvals";
 import { plural, t } from "@/lib/i18n";
@@ -183,7 +184,9 @@ function Half({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-type GroupBot = { name: string; avatarSeed: string } | undefined;
+type GroupBot =
+  | { name: string; avatarSeed: string; rangCatalogue?: number }
+  | undefined;
 
 /** One Bot's rows in a bordered card, opened by its orb, its name and a note on what they are. */
 function BotGroup({
@@ -197,7 +200,7 @@ function BotGroup({
   note: string;
   children: ReactNode[];
 }) {
-  const name = bot?.name ?? t("Votre collègue IA", "Your Bot");
+  const name = bot ? nomCollegue(bot) : t("Votre collègue IA", "Your Bot");
   return (
     <div
       // The page's own card: white on the off-white page, borderless in the dark, as PageRows is.
@@ -242,7 +245,7 @@ function FoundGroup({
   const shown = folded ? items.slice(0, FINDS_SHOWN) : items;
   const rows: ReactNode[] = shown.map((item) => (
     <SuggestionRow
-      botName={bot?.name ?? t("Votre collègue IA", "Your Bot")}
+      botName={bot ? nomCollegue(bot) : t("Votre collègue IA", "Your Bot")}
       inGroup
       key={item.id}
       setting={settingOf(item.settingId)}

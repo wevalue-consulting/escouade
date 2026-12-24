@@ -54,6 +54,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { useBotNames } from "@/lib/agents/bot-names";
+import { nomCollegue } from "@/lib/agents/nom-collegue";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
   type ApprovalDecision,
@@ -815,7 +816,7 @@ function AnswerDialog({
   const agents = useQuery(agentListQueryOptions());
   const asker = question.conversationBotId ?? question.botId;
   const bot = agents.data?.find((agent) => agent.id === asker);
-  const name = bot?.name ?? t("Votre collègue IA", "Your Bot");
+  const name = bot ? nomCollegue(bot) : t("Votre collègue IA", "Your Bot");
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogContent className="gap-5 sm:max-w-xl">

@@ -39,6 +39,7 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
+import { nomCollegue } from "@/lib/agents/nom-collegue";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
   refuserPartageMutationOptions,
@@ -251,7 +252,7 @@ function ValidationDialog({
                               )
                             }
                           />
-                          <span>{collegue.name}</span>
+                          <span>{nomCollegue(collegue)}</span>
                         </label>
                       );
                     })}
