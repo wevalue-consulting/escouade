@@ -471,11 +471,19 @@ export const REGISTER: MutationEntry[] = [
     id: "google-drive-json-error-raw",
     kind: "call-made",
     path: "server/src/plugins/google-drive-rest.ts",
-    find: 'const body: unknown = await response.json();\n    return typeof body === "object" && body !== null ? (body as T) : null;\n  } catch {',
-    replace:
-      'const body: unknown = await response.json();\n    return typeof body === "object" && body !== null ? (body as T) : null;\n  } catch (error) {\n    throw error;',
+    find: "return { ok: false, refus: reponseIncomplete(error) };",
+    replace: "throw error;",
     tests: ["server/tests/google-drive-rest.test.ts"],
     why: "#932 : des métadonnées de Google Drive coupées en route rendent une phrase claire, pas l'erreur brute du flux.",
+  },
+  {
+    id: "google-drive-timeout-retried",
+    kind: "call-made",
+    path: "server/src/plugins/google-drive-rest.ts",
+    find: "transientFailure(error) ? { transient: true as const } : {}",
+    replace: "{ transient: true as const }",
+    tests: ["server/tests/google-drive-rest.test.ts"],
+    why: "#932 : un délai de 30 s dépassé pendant une réponse de Google Drive, relancé deux fois, ferait attendre 92 s.",
   },
   {
     id: "pdf-turn-rereads-unbounded",

@@ -4952,8 +4952,9 @@ un document ou un classeur Word, Excel ou OpenDocument est lu par le lecteur iso
 (depuis #571), une présentation PowerPoint ou OpenDocument aussi (depuis #1407). Un PDF ou une image
 déposés tels quels ne sont pas lus : le collègue IA donne
 leur nom, leur type et leur lien. Les drives partagés sont compris. Le registre inscrit chaque appel avec les identifiants
-des fichiers, jamais leur contenu. Quand une réponse de Google est coupée en route, Escouade relance
-la lecture, puis la personne et le collègue IA lisent que la réponse est arrivée incomplète (#932).
+des fichiers, jamais leur contenu. Quand la connexion à Google tombe pendant une réponse, Escouade
+relance la lecture. Si elle échoue encore, ou si Google ne finit pas sa réponse à temps, la personne
+et le collègue IA lisent que la réponse est arrivée incomplète (#932).
 **Ce qu'il ne fait pas** : créer, copier, modifier, partager ou supprimer un fichier.
 
 **Le compte vérifié.** Au retour du consentement, Escouade lit l'adresse du compte Google

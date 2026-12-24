@@ -1726,7 +1726,10 @@ describe("Escouade (#571) : un document Word ou OpenDocument de Drive", () => {
 describe("une réponse de Google Drive coupée en route (#932)", () => {
   const PHRASE =
     "La réponse de Google Drive est arrivée incomplète. Rien n'a été lu ni copié. Réessayez dans quelques minutes.";
-  const coupee = (debut: string, avant?: () => void) =>
+  const COUPURE = Object.assign(new Error("socket hang up"), {
+    code: "ECONNRESET",
+  });
+  const coupee = (debut: string, avant?: () => void, erreur: Error = COUPURE) =>
     new Response(
       new ReadableStream({
         start(controller) {
@@ -1734,7 +1737,7 @@ describe("une réponse de Google Drive coupée en route (#932)", () => {
         },
         pull(controller) {
           avant?.();
-          controller.error(new Error("socket hang up"));
+          controller.error(erreur);
         },
       }),
     );
@@ -1798,11 +1801,25 @@ describe("une réponse de Google Drive coupée en route (#932)", () => {
     },
   );
 
+  test("un délai dépassé pendant la réponse n'est pas relancé : il a déjà fait attendre 30 secondes", async () => {
+    const delai = () =>
+      coupee("{", undefined, new DOMException("timed out", "TimeoutError"));
+    for (const [outil, avant] of [
+      ["search_files", []],
+      ["read_file_content", [texte]],
+    ] as const)
+      expect(await appel(outil, [...avant, delai])).toEqual({
+        text: PHRASE,
+        isError: true,
+        truncated: false,
+      });
+  });
+
   test("un JSON coupé dont la connexion se ferme sans erreur, ou qui n'est pas un objet, rend la même phrase", async () => {
     for (const corps of ['{"name":"bud', "null", ""])
       expect(
-        (await appel("get_file_metadata", [() => new Response(corps)])).text,
-      ).toBe(PHRASE);
+        await appel("get_file_metadata", [() => new Response(corps)]),
+      ).toEqual({ text: PHRASE, isError: true, truncated: false });
   });
 
   test("un arrêt du tour pendant la réponse reste un arrêt", async () => {

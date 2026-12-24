@@ -58,9 +58,11 @@ import {
   readLines,
   START_LINE_SCHEMA,
   startLineOf,
+  type TextLines,
   textFileUnderExcelType,
   textLinesNote,
 } from "./text-lines";
+import { transientFailure } from "./transient";
 
 /**
  * Google Drive, reached over its ordinary REST API instead of its MCP server.
@@ -616,30 +618,35 @@ const failure = (message: string): McpCallResult => ({
 /**
  * Escouade (#932) : une réponse de Google Drive coupée en route (connexion tombée, délai), ou qui
  * n'est pas ce que Drive rend. La phrase remplace l'erreur du runtime (`socket hang up`), que la
- * personne et le modèle lisaient telle quelle. `transient` : la même demande peut aboutir, et une
- * lecture se relance comme avant (`withReadRetries`).
+ * personne et le modèle lisaient telle quelle. `transient` : ce que `withReadRetries` relançait sur
+ * l'erreur l'est encore sur la phrase, et rien d'autre. Un délai dépassé ne l'est donc pas : il a
+ * déjà fait attendre 30 secondes.
  */
-const REPONSE_INCOMPLETE: McpCallResult = {
-  text: "La réponse de Google Drive est arrivée incomplète. Rien n'a été lu ni copié. Réessayez dans quelques minutes.",
-  isError: true,
-  truncated: false,
-  transient: true,
-};
+function reponseIncomplete(error?: unknown): McpCallResult {
+  return {
+    ...failure(
+      "La réponse de Google Drive est arrivée incomplète. Rien n'a été lu ni copié. Réessayez dans quelques minutes.",
+    ),
+    ...(transientFailure(error) ? { transient: true as const } : {}),
+  };
+}
 
 /**
- * Escouade (#932) : l'objet JSON d'une réponse, ou `null` quand elle n'a pas pu être lue. Un arrêt du
- * tour reste un arrêt.
+ * Escouade (#932) : l'objet JSON d'une réponse, ou le refus à rendre quand elle n'a pas pu être lue.
+ * Un arrêt du tour reste un arrêt.
  */
 async function objetLu<T extends object>(
   connection: Connection,
   response: Response,
-): Promise<T | null> {
+): Promise<{ ok: true; objet: T } | { ok: false; refus: McpCallResult }> {
   try {
     const body: unknown = await response.json();
-    return typeof body === "object" && body !== null ? (body as T) : null;
-  } catch {
+    return typeof body === "object" && body !== null
+      ? { ok: true, objet: body as T }
+      : { ok: false, refus: reponseIncomplete() };
+  } catch (error) {
     connection.signal?.throwIfAborted();
-    return null;
+    return { ok: false, refus: reponseIncomplete(error) };
   }
 }
 
@@ -694,12 +701,12 @@ async function appeler(
     });
     if (!result.ok) return failure(result.message);
 
-    const body = await objetLu<{ files?: DriveFile[] }>(
+    const lu = await objetLu<{ files?: DriveFile[] }>(
       connection,
       result.response,
     );
-    if (!body) return REPONSE_INCOMPLETE;
-    const files = body.files ?? [];
+    if (!lu.ok) return lu.refus;
+    const files = lu.objet.files ?? [];
     return asResult(files.map(fileLine).join("\n"));
   }
 
@@ -714,8 +721,9 @@ async function appeler(
     );
     if (!result.ok) return failure(result.message);
 
-    const file = await objetLu<DriveFile>(connection, result.response);
-    if (!file) return REPONSE_INCOMPLETE;
+    const lu = await objetLu<DriveFile>(connection, result.response);
+    if (!lu.ok) return lu.refus;
+    const file = lu.objet;
     const owner = oneLine(file.owners?.[0]?.emailAddress);
     return asResult(
       [
@@ -779,8 +787,9 @@ async function appeler(
       redirect,
     );
     if (!metadata.ok) return failure(metadata.message);
-    let file = await objetLu<DriveFile>(connection, metadata.response);
-    if (!file) return REPONSE_INCOMPLETE;
+    const lu = await objetLu<DriveFile>(connection, metadata.response);
+    if (!lu.ok) return lu.refus;
+    let file = lu.objet;
     let readId = fileId;
 
     /*
@@ -806,8 +815,9 @@ async function appeler(
         redirect,
       );
       if (!target.ok) return failure(target.message);
-      file = await objetLu<DriveFile>(connection, target.response);
-      if (!file) return REPONSE_INCOMPLETE;
+      const cible = await objetLu<DriveFile>(connection, target.response);
+      if (!cible.ok) return cible.refus;
+      file = cible.objet;
       readId = targetId;
     }
 
@@ -954,14 +964,16 @@ async function appeler(
       name.length <= 1024
         ? name
         : markdownLine(requestedId ?? "Fichier Google Drive");
-    const read = await readLines(content.response, {
-      startLine,
-      maxCharacters: MAX_RESULT_CHARS - head.length - 2,
-    }).catch(() => {
+    let read: TextLines;
+    try {
+      read = await readLines(content.response, {
+        startLine,
+        maxCharacters: MAX_RESULT_CHARS - head.length - 2,
+      });
+    } catch (error) {
       connection.signal?.throwIfAborted();
-      return null;
-    });
-    if (!read) return REPONSE_INCOMPLETE;
+      return reponseIncomplete(error);
+    }
     if (read.kind === "beyond")
       return {
         ...failure(
