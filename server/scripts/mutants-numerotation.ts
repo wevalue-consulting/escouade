@@ -58,8 +58,8 @@ const MUTANTS: Mutant[] = [
     "compte",
     "un modèle cite un niveau du dessous",
     NUMEROS,
-    "part > level || !cited",
-    "!cited",
+    "part > level ? undefined : levels.get(part)",
+    "levels.get(part)",
   ),
   mutant(
     "compte",
@@ -114,8 +114,8 @@ const MUTANTS: Mutant[] = [
     "Word",
     "le renvoi à un style de liste n'est pas suivi",
     LECTEUR,
-    "if (candidate.defines === uses) {",
-    "if (candidate.defines === numId) {",
+    'this.byStyle.get(own.uses ?? "")',
+    "this.byStyle.get(numId)",
   ),
   mutant(
     "Word",
@@ -128,7 +128,7 @@ const MUTANTS: Mutant[] = [
     "Word",
     "le niveau d'un style de titre est ignoré",
     LECTEUR,
-    "      this.numbering.levelOf(numId, fromStyle.style) ??\n",
+    "      this.numbering.levelOf(numId, fromStyle.styles) ??\n",
     "",
   ),
   mutant(
@@ -214,6 +214,41 @@ const MUTANTS: Mutant[] = [
     LECTEUR,
     "        this.numbers = [];\n",
     "",
+  ),
+  mutant(
+    "PowerPoint",
+    "l'exposant d'un saut de ligne ou d'un champ déborde sur la suite",
+    LECTEUR,
+    '      case "a:r":\n      case "a:br":\n      case "a:fld":\n',
+    '      case "a:r":\n',
+  ),
+  mutant(
+    "Word",
+    "un style qui ne redéfinit que son niveau le perd",
+    LECTEUR,
+    "    ilvl ??= style.ilvl;\n",
+    "    ilvl = style.ilvl;\n",
+  ),
+  mutant(
+    "OpenDocument",
+    "le texte d'une note hérite de l'exposant de son appel",
+    LECTEUR,
+    "        this.scripts.push(null);\n",
+    "        this.scripts.push(this.scripts.at(-1));\n",
+  ),
+  mutant(
+    "OpenDocument",
+    "la date d'un commentaire hérite de l'exposant qui le porte",
+    LECTEUR,
+    "    const text = this.annotation?.field\n      ? raw\n      : ",
+    "    const text = ",
+  ),
+  mutant(
+    "compte",
+    "un niveau sans numéro laisse son point",
+    NUMEROS,
+    'silent && part.startsWith(".") ? part.slice(1) : part',
+    "part",
   ),
 ];
 

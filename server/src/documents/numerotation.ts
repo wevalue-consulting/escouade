@@ -122,16 +122,24 @@ export class ListCounters {
       if (after === undefined || level < after) this.values[deeper] = undefined;
     }
     if (own.format === "bullet") return null;
+    // Un niveau cité sans numéro n'écrit rien, ni le point qui le suit : « 3.1 », et non « 3..1 ».
+    let silent = false;
     const label = own.parts
       .map((part) => {
-        if (typeof part === "string") return part;
-        const cited = levels.get(part);
-        // Un modèle ne cite que son niveau et ceux du dessus.
-        if (part > level || !cited) return "";
-        return formatNumber(
-          this.values[part] ?? cited.start,
-          own.decimal ? "decimal" : cited.format,
-        );
+        if (typeof part === "string") {
+          const text = silent && part.startsWith(".") ? part.slice(1) : part;
+          silent = false;
+          return text;
+        }
+        const cited = part > level ? undefined : levels.get(part);
+        const number = cited
+          ? formatNumber(
+              this.values[part] ?? cited.start,
+              own.decimal ? "decimal" : cited.format,
+            )
+          : "";
+        silent = number === "";
+        return number;
       })
       .join("")
       .replace(/\s+/g, " ")

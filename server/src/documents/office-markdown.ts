@@ -1011,12 +1011,17 @@ function styleHeading(
 function styleNumbering(
   styles: Map<string, WordStyle>,
   id: string | undefined,
-): { numId?: string; ilvl?: number; style?: string } {
+): { numId?: string; ilvl?: number; styles?: string[] } {
+  // Un style peut ne redéfinir que son niveau, et tenir sa liste de son parent.
+  const chain: string[] = [];
+  let ilvl: number | undefined;
   for (let hops = 0, at = id; at !== undefined && hops < 16; hops++) {
     const style = styles.get(at);
-    if (!style) return {};
+    if (!style) break;
+    chain.push(at);
+    ilvl ??= style.ilvl;
     if (style.numId !== undefined)
-      return { numId: style.numId, ilvl: style.ilvl, style: at };
+      return { numId: style.numId, ilvl, styles: chain };
     at = style.basedOn;
   }
   return {};
@@ -1026,8 +1031,7 @@ type WordAbstractList = {
   levels: Map<number, NumberLevel>;
   /** Le style de paragraphe que chaque niveau numérote (`w:pStyle`). */
   styles: Map<string, number>;
-  /** Un style de liste : celui que cette liste définit, ou celui auquel elle renvoie. */
-  defines?: string;
+  /** Le style de liste auquel elle renvoie. */
   uses?: string;
 };
 
@@ -1052,12 +1056,18 @@ type WordDefinition = {
  */
 class WordNumbering {
   private readonly abstracts = new Map<string, WordAbstractList>();
+  /** La définition que porte chaque style de liste (`w:styleLink`). */
+  private readonly byStyle = new Map<
+    string,
+    { id: string; abstract: WordAbstractList }
+  >();
   private readonly lists = new Map<string, WordList>();
   private readonly definitions = new Map<string, WordDefinition | null>();
 
   constructor(bytes: Uint8Array | null) {
     if (!bytes) return;
     let abstract: WordAbstractList | null = null;
+    let abstractId = "";
     let list: WordList | null = null;
     let level: number | undefined;
     let current: NumberLevel | null = null;
@@ -1067,7 +1077,8 @@ class WordNumbering {
         switch (name) {
           case "w:abstractNum":
             abstract = { levels: new Map(), styles: new Map() };
-            this.abstracts.set(attributes["w:abstractNumId"] ?? "", abstract);
+            abstractId = attributes["w:abstractNumId"] ?? "";
+            this.abstracts.set(abstractId, abstract);
             return;
           case "w:num":
             list = { abstract: "", levels: new Map(), restarts: new Map() };
@@ -1077,7 +1088,8 @@ class WordNumbering {
             if (list) list.abstract = value ?? "";
             return;
           case "w:styleLink":
-            if (abstract) abstract.defines = value;
+            if (abstract && value && !this.byStyle.has(value))
+              this.byStyle.set(value, { id: abstractId, abstract });
             return;
           case "w:numStyleLink":
             if (abstract) abstract.uses = value;
@@ -1096,7 +1108,9 @@ class WordNumbering {
             // Sans modèle (`w:lvlText`), le numéro seul, suivi d'un point.
             current = { format: "decimal", parts: [level ?? 0, "."], start: 0 };
             const levels = list?.levels ?? abstract?.levels;
-            if (level !== undefined) levels?.set(level, current);
+            // Word a neuf niveaux ; un rang au-delà n'est jamais affiché.
+            if (level !== undefined && level >= 0 && level < 9)
+              levels?.set(level, current);
             return;
           }
         }
@@ -1138,17 +1152,12 @@ class WordNumbering {
 
   private resolve(numId: string): WordDefinition | null {
     const list = this.lists.get(numId);
-    let id = list?.abstract ?? "";
-    let abstract = this.abstracts.get(id);
-    if (!list || !abstract) return null;
-    const { uses } = abstract;
-    if (uses !== undefined)
-      for (const [other, candidate] of this.abstracts)
-        if (candidate.defines === uses) {
-          id = other;
-          abstract = candidate;
-          break;
-        }
+    const own = list && this.abstracts.get(list.abstract);
+    if (!own) return null;
+    const { id, abstract } = this.byStyle.get(own.uses ?? "") ?? {
+      id: list.abstract,
+      abstract: own,
+    };
     return {
       id,
       restarts: list.restarts,
@@ -1158,10 +1167,10 @@ class WordNumbering {
   }
 
   /** Le niveau qu'une liste donne à un style de paragraphe. */
-  levelOf(numId: string, style: string | undefined): number | undefined {
-    return style === undefined
-      ? undefined
-      : this.definition(numId)?.styles.get(style);
+  levelOf(numId: string, styles: readonly string[] = []): number | undefined {
+    const levels = this.definition(numId)?.styles;
+    const style = styles.find((name) => levels?.has(name));
+    return style === undefined ? undefined : levels?.get(style);
   }
 
   /** Un compte neuf : le corps, un en-tête, les notes ont chacun le leur. */
@@ -1702,7 +1711,7 @@ class WordReader implements XmlHandler {
     const raw =
       paragraph.ilvl ??
       fromStyle.ilvl ??
-      this.numbering.levelOf(numId, fromStyle.style) ??
+      this.numbering.levelOf(numId, fromStyle.styles) ??
       0;
     const level = raw >= 0 ? Math.min(raw, 8) : 0;
     const label = this.numberOf(numId, level);
@@ -2764,6 +2773,8 @@ function odtStylesHandler(styles: OdtStyles): XmlHandler {
       }
       if (!list) return;
       const level = (intAttribute(attributes["text:level"]) ?? 1) - 1;
+      // OpenDocument a dix niveaux.
+      if (level < 0 || level > 9) return;
       if (
         name === "text:list-level-style-number" ||
         name === "text:outline-level-style"
@@ -2900,12 +2911,13 @@ class OdtReader implements XmlHandler {
     );
     if (listName === "" || attributes["text:is-list-header"] === "true")
       return null;
-    const level = (intAttribute(attributes["text:outline-level"]) ?? 1) - 1;
+    const outline = intAttribute(attributes["text:outline-level"]) ?? 1;
+    const level = Math.min(Math.max(outline, 1), 10) - 1;
     const restart =
       attributes["text:restart-numbering"] === "true"
         ? (intAttribute(attributes["text:start-value"]) ?? 1)
         : undefined;
-    return this.headings.next(Math.max(0, level), this.styles.outline, restart);
+    return this.headings.next(level, this.styles.outline, restart);
   }
 
   /**
@@ -3070,6 +3082,8 @@ class OdtReader implements XmlHandler {
           after,
           sink: this.sink,
         });
+        // Le texte d'une note, d'un commentaire ou d'un cadre ouvert dans un exposant n'en est pas un.
+        this.scripts.push(null);
         this.sinks.push(after);
         return;
       }
@@ -3223,7 +3237,10 @@ class OdtReader implements XmlHandler {
 
   text(raw: string): void {
     if (this.skip > 0 || this.styleSection) return;
-    const text = scripted(raw, this.scripts.at(-1) ?? undefined);
+    // L'auteur et la date d'un commentaire ne sont pas dans le passage qui le porte.
+    const text = this.annotation?.field
+      ? raw
+      : scripted(raw, this.scripts.at(-1) ?? undefined);
     const state = this.region;
     if (state) {
       if (state.info > 0) {
@@ -3279,6 +3296,7 @@ class OdtReader implements XmlHandler {
     switch (name) {
       case "text:h":
       case "text:p": {
+        this.scripts.pop();
         const paragraph = this.paragraphs.pop();
         this.sinks.pop();
         if (!paragraph) return;
@@ -5468,8 +5486,7 @@ class SlideReader implements XmlHandler {
         return;
       case "a:rPr": {
         const baseline = Number.parseFloat(attributes.baseline ?? "0");
-        if (baseline > 0) this.script = "super";
-        else if (baseline < 0) this.script = "sub";
+        this.script = baseline > 0 ? "super" : baseline < 0 ? "sub" : undefined;
         return;
       }
       case "a:t":
@@ -5530,7 +5547,10 @@ class SlideReader implements XmlHandler {
       case "a:t":
         this.inText = false;
         return;
+      // Un saut de ligne et un champ ont aussi leurs propriétés (`a:rPr`).
       case "a:r":
+      case "a:br":
+      case "a:fld":
         this.script = undefined;
         return;
       case "a:p": {

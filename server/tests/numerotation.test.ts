@@ -91,6 +91,15 @@ describe("le compte", () => {
         ]),
       );
     expect(next("%1.%2")).toBe("1.");
+    const counters = new ListCounters();
+    const levels = new Map([
+      [0, level("%1.")],
+      [1, { ...level("Annexe"), format: "none" }],
+      [2, level("%1.%2.%3")],
+    ]);
+    expect(counters.next(0, levels)).toBe("1.");
+    expect(counters.next(1, levels)).toBe("Annexe");
+    expect(counters.next(2, levels)).toBe("1.1");
     expect(next("Art.\n %1 ")).toBe("Art. 1");
     expect(next("x".repeat(500))).toHaveLength(80);
     expect(next(" ")).toBeNull();
@@ -198,6 +207,33 @@ describe("Word", () => {
     );
   });
 
+  test("un style qui ne redéfinit que son niveau tient sa liste de son parent", async () => {
+    const style = (id: string, inner: string) =>
+      `<w:style w:type="paragraph" w:styleId="${id}">${inner}</w:style>`;
+    const p = (text: string, id: string) =>
+      wp(text, `<w:pStyle w:val="${id}"/>`);
+    expect(
+      await textOf(
+        docx(
+          p("Objet", "A") + p("Champ", "B") + p("Durée", "C") + p("Prix", "A"),
+          {
+            styles:
+              style(
+                "A",
+                '<w:pPr><w:numPr><w:numId w:val="1"/></w:numPr></w:pPr>',
+              ) +
+              style(
+                "B",
+                '<w:basedOn w:val="A"/><w:pPr><w:numPr><w:ilvl w:val="1"/></w:numPr></w:pPr>',
+              ) +
+              style("C", '<w:basedOn w:val="B"/>'),
+            numbering: ARTICLES + list(1, 1),
+          },
+        ),
+      ),
+    ).toBe("Article 1 Objet\n  1.1 Champ\n  1.2 Durée\nArticle 2 Prix");
+  });
+
   test("un paragraphe numéroté vide compte ; un niveau redéfini par la liste, une définition par renvoi à un style", async () => {
     expect(
       await textOf(
@@ -296,6 +332,23 @@ describe("OpenDocument", () => {
     );
   });
 
+  test("une note, un commentaire ou un cadre ouvert dans un exposant n'en est pas un ; un niveau démesuré est ignoré", async () => {
+    const text = await textOf(
+      odt(
+        '<text:p>Loi<text:span text:style-name="H">1<text:note text:id="n" text:note-class="footnote"><text:note-citation>1</text:note-citation><text:note-body><text:p>Article 12.</text:p><text:p>12500</text:p></text:note-body></text:note><office:annotation><dc:creator>A 2</dc:creator><dc:date>2026-12-01T00:00:00</dc:date><text:p>Vu 2026</text:p></office:annotation><draw:frame><draw:text-box><text:p>Lot 7</text:p></draw:text-box></draw:frame>2</text:span> 3</text:p><text:h text:outline-level="900000000">Fin</text:h>',
+        {
+          automaticStyles:
+            '<style:style style:name="H" style:family="text"><style:text-properties style:text-position="super 58%"/></style:style><text:list-style style:name="G"><text:list-level-style-number text:level="900000000" style:num-format="1" text:display-levels="900000000"/><text:list-level-style-number text:level="2" style:num-format="1" text:display-levels="900000000"/></text:list-style>',
+        },
+      ),
+    );
+    expect(text).toContain("Loi¹[note 1][commentaire 1]² 3");
+    expect(text).toContain("Lot 7");
+    expect(text).toContain("[commentaire 1] (A 2, 2026-12-01) : Vu 2026");
+    expect(text).toContain("[note 1] Article 12. / 12500");
+    expect(text).toContain("###### Fin");
+  });
+
   test("un exposant et un indice, jusque dans une cellule de classeur", async () => {
     const position = (name: string, value: string) =>
       `<style:style style:name="${name}" style:family="text"><style:text-properties style:text-position="${value}"/></style:style>`;
@@ -387,6 +440,21 @@ describe("Excel et PowerPoint", () => {
     expect(text).toContain(
       "a) un\n  I. dessous\n  II. dessous\nb) deux\n  I. dessous\n\ntexte\n\na) reparti\n(5) cinq\n1. autre zone\n1. encore une\n\n10⁶ CO₂7",
     );
+  });
+
+  test("PowerPoint : l'exposant s'arrête au saut de ligne et au champ, qui ont leurs propres propriétés", async () => {
+    const up = '<a:rPr baseline="30000"/>';
+    expect(
+      await textOf(
+        pptx([
+          {
+            shapes: psp(
+              `<a:p><a:r><a:t>100 m</a:t></a:r><a:r>${up}<a:t>2</a:t></a:r><a:br>${up}</a:br><a:r><a:t>2027, </a:t></a:r><a:fld>${up}<a:t>3</a:t></a:fld><a:r><a:rPr/><a:t>4</a:t></a:r></a:p>`,
+            ),
+          },
+        ]),
+      ),
+    ).toContain("100 m²\n2027, ³4");
   });
 
   test("Impress : les numéros d'une liste", async () => {
