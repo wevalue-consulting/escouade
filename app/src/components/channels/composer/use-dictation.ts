@@ -99,11 +99,19 @@ export function useDictation(
   useEffect(() => {
     if (disabled || mode !== "recording") session.cancel();
     if (disabled || mode !== "live") live.release();
-    return () => {
+  }, [disabled, mode, session, live]);
+  /*
+   * Escouade (#894) : le nettoyage ne vaut que pour la fin de l'écran, pas pour un changement de mode.
+   * React rejoue le nettoyage d'un effet après avoir affiché le nouveau mode : un clic tombé entre les
+   * deux, sur un micro déjà à l'écran, lançait une dictée que ce nettoyage arrêtait sans rien dire.
+   */
+  useEffect(
+    () => () => {
       session.cancel();
       live.release();
-    };
-  }, [disabled, mode, session, live]);
+    },
+    [session, live],
+  );
   return {
     mode,
     session,

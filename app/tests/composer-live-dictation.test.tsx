@@ -226,6 +226,41 @@ test("web: Chrome's Web Speech API streams into the box, and Enter stops it with
   );
 });
 
+/** Clique sur le micro dès qu'il est à l'écran, avant que React ne joue ses effets (#894). */
+function clicDesLAffichage() {
+  return new Promise<void>((resolve) => {
+    const observer = new MutationObserver(() => {
+      const micro = document.querySelector('[data-slot="composer-dictate"]');
+      if (!micro) return;
+      observer.disconnect();
+      micro.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      resolve();
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+  });
+}
+
+test("web: a click on the microphone the moment it appears starts a dictation that nothing stops", async () => {
+  noProvider();
+  installChrome();
+  // Hors de `act`, qui jouerait les effets avec l'affichage : comme dans un navigateur.
+  const scope = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+  const act = scope.IS_REACT_ACT_ENVIRONMENT;
+  const clic = clicDesLAffichage();
+  const { box } = renderComposer(false, []);
+  scope.IS_REACT_ACT_ENVIRONMENT = false;
+  try {
+    await clic;
+  } finally {
+    scope.IS_REACT_ACT_ENVIRONMENT = act;
+  }
+  await waitFor(() =>
+    expect(box().textContent).toBe(
+      "Existing draft I am opening the expenses page",
+    ),
+  );
+});
+
 test("web: a browser without the Web Speech API shows no microphone", async () => {
   noProvider();
   expect(liveDictationSource()).toBeNull();
