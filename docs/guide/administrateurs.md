@@ -3761,9 +3761,13 @@ Un outil du tour qui ne finit jamais tient la conversation jusqu'au redémarrage
 arrêté attend la fin de l'outil en cours avant de la rendre. Une action d'ordinateur ne peut pas le
 faire : chaque appel à l'ordinateur a une limite de 45 secondes.
 
-Ce qui reste : un tour n'est enregistré qu'à sa fin, d'un seul bloc. Si le serveur s'arrête
-pendant le tour (un redémarrage, une panne), ses appels et leurs réponses sont perdus avec lui, et la
-conversation enregistrée est celle d'avant le tour. Un onglet qui suivait le tour en direct garde
+Ce qui reste : la réponse et les étapes d'un tour ne sont enregistrées qu'à sa fin, d'un seul bloc. Si
+le serveur s'arrête pendant le tour (un redémarrage, une panne), ses appels et leurs réponses sont
+perdus avec lui. La demande de la personne, elle, est enregistrée dès que son tour commence dans le
+navigateur (#2012). Au démarrage suivant, le serveur ajoute à la conversation que la réponse a été
+interrompue et que ce qui était en cours est peut-être déjà fait. Il ne relance rien. Un message que
+l'onglet envoyait depuis la file des messages en attente reste aussi dans la conversation, et la file
+ne le renvoie pas. Un onglet qui suivait le tour en direct garde
 ces appels dans sa copie et les répare au message suivant, comme les siens : « peut-être exécuté »
 pour une écriture, un relais ou un sous-agent, mais « non exécuté » pour une action d'ordinateur,
 qui a pu partir.

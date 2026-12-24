@@ -307,6 +307,12 @@ compte rendu, sur une longue transcription, peut s'arrêter ainsi : demandez « 
 vous êtes arrêté », ou un compte rendu par parties, avant de le relire ou de le diffuser.
 **Réessayer** renvoie la même demande, qui risque d'être coupée au même endroit.
 
+**Si le serveur s'arrête pendant une réponse** (une mise à jour, une panne), votre demande reste dans
+la conversation (#2012). À la réouverture, le collègue IA vous dit : « Ma réponse a été interrompue
+par un arrêt du serveur, et ce que j'avais commencé est peut-être déjà fait : vérifiez avant de me le
+redemander. » Le début de sa réponse et ses étapes ne sont pas gardés. Il ne reprend pas de lui-même :
+vérifiez, par exemple dans l'application où il écrivait, puis redemandez-lui si besoin.
+
 Hors du navigateur, une réponse coupée n'est jamais relancée : la même demande serait coupée au
 même endroit, pour un appel complet au modèle à chaque essai. Une tâche confiée, une routine, une
 consultation entre collègues IA et la réponse envoyée par la messagerie (Slack, Teams, courriel

@@ -32,7 +32,7 @@ import { channelThreads } from "./core";
  *
  * `message_id` est l'identifiant du message dans la conversation, sans clé étrangère : les messages
  * sont dans l'instantané du fil (`local_threads.messages`), et le message qui a lancé un premier tour
- * n'y est écrit qu'à la fin de l'exécution. `agent_id` non plus, comme `local_threads.agent_id` :
+ * n'y est écrit qu'une fois l'exécution commencée (#2012). `agent_id` non plus, comme `local_threads.agent_id` :
  * une réaction reste avec la conversation quand son collègue IA est supprimé.
  */
 export const messageReactions = pgTable(
