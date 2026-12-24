@@ -32,6 +32,7 @@ import {
   type ComposerDraft,
   toAgentOptions,
 } from "@/components/channels/composer";
+import { redireLaFin } from "@/components/channels/composer/fin-de-tour";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { outboxSession } from "@/components/channels/composer/offline-outbox";
 import {
@@ -611,6 +612,12 @@ function authoredComponents(): ReadonlySet<string> {
 }
 
 /**
+ * Escouade (#2122) : « a fini » est redit si une coupure l'a perdu. Un seul pour l'onglet : une
+ * conversation quittée puis rouverte dit la fin perdue avant son tour suivant.
+ */
+const signalerLeTour = redireLaFin(setChannelBusy);
+
+/**
  * One channel's conversation with one coworker.
  *
  * The local agent id is channel-scoped so two channels with the same coworker keep separate
@@ -1173,8 +1180,7 @@ export function ChannelChat({
    */
   const [turnSignals] = useState(() =>
     tabTurnSignals({
-      busy: (channelId, busy, turn) =>
-        setChannelBusy({ channelId, busy, turn }),
+      busy: signalerLeTour,
       alive: keepTurnAlive,
     }),
   );
