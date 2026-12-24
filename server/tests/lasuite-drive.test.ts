@@ -738,6 +738,38 @@ describe("lire, avec le jeton de la personne", () => {
     );
   });
 
+  test.each([
+    ["", 0],
+    ["ligne unique", 1],
+    ["ligne unique\n", 1],
+  ] as const)(
+    "#697 : après la fin, %j compte %i ligne, au singulier",
+    async (content, count) => {
+      fake.items.set(ALICE_ODD_TEXT, {
+        id: ALICE_ODD_TEXT,
+        title: "export.csv",
+        type: "file",
+        content,
+        readers: ["alice"],
+        editors: [],
+      });
+      try {
+        const fin = await callTool(
+          alice(),
+          "read_file",
+          { fileId: ALICE_ODD_TEXT, startLine: 3 },
+          ENVIRONMENT,
+        );
+        expect(fin.isError).toBe(true);
+        expect(fin.text).toBe(
+          `Le fichier compte ${count} ligne. Aucune ligne à lire depuis la ligne 3.`,
+        );
+      } finally {
+        fake.items.delete(ALICE_ODD_TEXT);
+      }
+    },
+  );
+
   test("un départ en milieu de PDF est refusé avant le téléchargement", async () => {
     const before = fake.requests.length;
     const resultat = await callTool(
