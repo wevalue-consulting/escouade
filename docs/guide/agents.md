@@ -2452,8 +2452,10 @@ pourquoi, puis chacune de ses décisions : son titre, sa question et une ligne p
 tels que le groupe les lira. Votre accord ne vaut que pour ce que la carte montrait : une réponse
 proposée changée vous est redemandée. Une question dont l'un de ces textes contient un mot de passe,
 une clé ou un jeton est refusée avant la carte, et le collègue IA vous dit pourquoi. Une question qui
-dépasse en tout 2 000 caractères l'est aussi : le collègue IA, qui connaît cette limite, la repose
-plus courte, en une fois, au lieu de la découper comme une réponse trop longue.
+dépasse en tout 2 000 caractères l'est aussi : le collègue IA, à qui l'on en demande 1 800 au plus, la
+repose plus courte, en une fois, au lieu de la découper comme une réponse trop longue. Une question
+mal remplie, avec plus de six décisions par exemple, ne vous est pas soumise : il doit la corriger
+d'abord (#883).
 
 Si vos validations sont activées, un passage de relais au collègue IA de quelqu'un d'autre vous est
 demandé deux fois, sur deux cartes : d'abord le relais lui-même, puis le partage de votre conversation

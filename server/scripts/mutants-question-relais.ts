@@ -5,7 +5,8 @@
  * question que pose le collègue appelé rejoint la conversation du collègue qui lui a passé le relais,
  * dans un groupe comme dans une conversation à un collègue, pour la personne qui a lancé le tour ; sa
  * réponse suit les droits du moment (service du groupe, appartenance au groupe) ; et sans relais
- * signé, avec un bail expiré ou un relais signé pour un autre fil, rien n'est posé.
+ * signé, avec un bail expiré ou un relais signé pour un autre fil, rien n'est posé. Et une question de
+ * groupe que l'outil refuse n'ouvre pas de carte, la limite annoncée au modèle tenant sur elle (#883).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-question-relais.ts       # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-question-relais.ts 1 3   # seulement ces numéros
@@ -26,6 +27,7 @@
 import { jouerLesMutants } from "./support/mutants";
 
 const ESSAI = "server/tests/group-ask-person.integration.test.ts";
+const ESSAI_883 = "server/tests/question-trop-longue.test.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
 const NEEDS_DATABASE = new Set([ESSAI]);
@@ -36,11 +38,12 @@ const AUTORISATION = "server/src/agents/handoff-tool.ts";
 const GROUPE = "server/src/channels/group.ts";
 const SOURCES = "server/src/channels/run-source.ts";
 const REPONSE = "server/src/approvals/questions.ts";
+const PARTAGE = "server/src/proactive/private-share.ts";
 
 type Mutant = {
   /** Ce que le mutant casse, dit comme une règle enfreinte. */
   name: string;
-  group: "destination" | "autorisation" | "réponse";
+  group: "destination" | "autorisation" | "réponse" | "refus";
   file: string;
   from: string;
   to: string;
@@ -147,6 +150,31 @@ const MUTANTS: Mutant[] = [
     from: '  (question.initiator === undefined || question.initiator.kind === "person");\n',
     to: "  question.initiator === undefined;\n",
     suites: [ESSAI],
+  },
+  // Une question de groupe que l'outil refuse (#883).
+  {
+    name: "une question de groupe que l'outil refuse ouvre de nouveau une carte",
+    group: "refus",
+    file: AUTORISATION,
+    from: "        if (refusal) return refusal;\n",
+    to: "",
+    suites: [ESSAI_883],
+  },
+  {
+    name: "une question vide ne se refuse plus avant la carte",
+    group: "refus",
+    file: ESCALATION,
+    from: "  return parsed.success && parsed.data.question.trim()\n",
+    to: "  return parsed.success\n",
+    suites: [ESSAI_883],
+  },
+  {
+    name: "la limite annoncée au modèle ne compte plus la mise en forme de la carte",
+    group: "refus",
+    file: PARTAGE,
+    from: "export const QUESTION_CHARS_TOLD = APPROVAL_PREVIEW_CHARS - 200;\n",
+    to: "export const QUESTION_CHARS_TOLD = APPROVAL_PREVIEW_CHARS;\n",
+    suites: [ESSAI_883],
   },
 ];
 

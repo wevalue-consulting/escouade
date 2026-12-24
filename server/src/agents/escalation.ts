@@ -21,13 +21,13 @@
 import { PUT_TO } from "@openbot/shared/handoff-markers";
 import type { GrantedTool } from "@openbot/toolkit/granted-tool";
 import { z } from "zod";
-import { APPROVAL_PREVIEW_CHARS } from "../approvals/types";
 import {
   type AuditEventInput,
   type AuditInitiator,
   type AuditStore,
   recordAuditEvent,
 } from "../audit";
+import { QUESTION_CHARS_TOLD } from "../proactive/private-share";
 import type { RunAssertion } from "./callback-token";
 import { texteDeLaQuestionAuRegistre } from "./meme-personne";
 import { sourceThreadId } from "./source-thread";
@@ -186,6 +186,23 @@ const parameters = z.object({
     ),
 });
 
+/** Ce que lit le collègue IA d'une question que l'outil refuse : rien n'est demandé à personne. */
+const NOTHING_TO_ANSWER =
+  "That was not put to anybody: say what you need a person to answer.";
+
+/**
+ * Escouade (#883) : le refus de l'outil pour ces arguments, avant toute route, ou rien s'il les
+ * accepte. Une question de groupe le lit avant le partage privé (`asking`, agents/handoff-tool.ts) :
+ * sinon le propriétaire donnait son accord, sur une carte sans les décisions, à une question que
+ * l'outil refusait ensuite.
+ */
+export function questionRefusal(args: unknown): string | undefined {
+  const parsed = parameters.safeParse(args);
+  return parsed.success && parsed.data.question.trim()
+    ? undefined
+    : NOTHING_TO_ANSWER;
+}
+
 /**
  * Escouade (#409) : la ligne d'une question que le partage privé a retenue (`agent.escalation_refused`),
  * le pendant de `handoffRefusedRow` (`handoff.ts`) pour une question. Elle nomme le collègue IA, le
@@ -263,11 +280,9 @@ export function escalationTool(options: {
      * Escouade (#610) : LA LIMITE DE LA CARTE, DITE AU MODÈLE. Lue par d'autres personnes que le
      * propriétaire, dans un groupe, la question passe avec son pourquoi et ses décisions par la carte
      * du partage privé, qui en montre `APPROVAL_PREVIEW_CHARS` ensemble ; au-delà, elle est refusée
-     * avant la carte (#217). Le schéma des `parts` en accepte bien plus (six décisions de 40, 500 et
-     * six fois 120 caractères). La limite est dite ici plutôt que bornée par le schéma : des
-     * arguments que le schéma refuse, le contrôle ne lit plus les décisions (`partsShared`), et il
-     * ouvrirait une carte pour la question seule, que l'outil refuserait ensuite ; et le schéma
-     * bornerait aussi la question posée à la seule personne, qu'aucune carte ne montre.
+     * avant la carte (#217). La limite annoncée garde une marge (`QUESTION_CHARS_TOLD`, #883). Le schéma des `parts` en accepte bien plus (six décisions de 40, 500 et
+     * six fois 120 caractères). La limite est dite ici plutôt que bornée par le schéma,
+     * qui bornerait aussi la question posée à la seule personne, qu'aucune carte ne montre.
      */
     description:
       "Put a question to a person only when you cannot go on without them: a wrong guess would " +
@@ -279,14 +294,14 @@ export function escalationTool(options: {
       "entry each: one decision is a single entry, and several are separate entries rather than " +
       "numbered inside one sentence. `options` is optional: give it when you can name the likely " +
       "answers, and leave it out when the person types the answer, such as a city, a name or a " +
-      `date. Keep the question, its why and its decisions to ${APPROVAL_PREVIEW_CHARS} characters ` +
+      `date. Keep the question, its why and its decisions to ${QUESTION_CHARS_TOLD} characters ` +
       "or fewer in all: where other people read the conversation, a longer question can be " +
       "refused before anybody sees it, because the card it is approved on shows no more.",
     parameters,
     execute: async (args: unknown) => {
       const parsed = parameters.safeParse(args);
       if (!parsed.success) {
-        return "That was not put to anybody: say what you need a person to answer.";
+        return NOTHING_TO_ANSWER;
       }
 
       /*
@@ -305,7 +320,7 @@ export function escalationTool(options: {
        */
       const question = parsed.data.question.trim();
       if (!question) {
-        return "That was not put to anybody: say what you need a person to answer.";
+        return NOTHING_TO_ANSWER;
       }
 
       /*

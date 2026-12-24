@@ -3508,7 +3508,10 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   réponse proposée fait refuser la question avant la carte (`private_share_not_shown_whole`), et
   l'accord du propriétaire ne vaut que pour les décisions que sa carte montrait. Une question plus
   longue que la carte (2 000 caractères pour la question, son pourquoi et ses décisions ensemble)
-  est refusée de même. Depuis #610, la description de l'outil donne cette limite au collègue IA,
+  est refusée de même. Une question que l'outil refuserait (plus de six décisions, un titre trop
+  long, une question vide) l'est depuis #883 avant ce contrôle : ni carte, ni accord demandé pour
+  rien, ni ligne au registre. Depuis #610, la description de l'outil donne une limite au collègue IA
+  (1 800 caractères depuis #883, pour laisser la place à la mise en forme de la carte),
   et le refus lui demande de reposer la question plus courte, en une fois, et non plus de
   l'envoyer en plusieurs messages comme une réponse de groupe : la même question reposée dans le
   même run avec d'autres décisions ne les ferait pas partir. Retenue là, la question écrit

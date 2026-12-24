@@ -43,6 +43,7 @@ import {
 import type { AuditEventInput } from "../src/audit";
 import {
   createPrivateShareCheck,
+  QUESTION_CHARS_TOLD,
   QUESTION_TOO_LONG,
 } from "../src/proactive/private-share";
 
@@ -196,7 +197,7 @@ describe("#610 : une question de groupe trop longue", () => {
     expect(dit).toEndWith(QUESTION_TOO_LONG);
     // La limite, et la reposer plus courte, une fois.
     expect(dit).toContain(
-      `the question, its why and its decisions together come to ${APPROVAL_PREVIEW_CHARS} characters or fewer`,
+      `the question, its why and its decisions together come to ${QUESTION_CHARS_TOLD} characters or fewer`,
     );
     expect(dit).toContain("ask it again, once and shorter");
     // Jamais l'invitation à la découper, écrite pour une réponse de groupe.
@@ -241,10 +242,65 @@ describe("#610 : la limite de la carte, dite au modèle", () => {
 
     expect(APPROVAL_PREVIEW_CHARS).toBe(2000);
     expect(tool.description).toContain(
-      "Keep the question, its why and its decisions to 2000 characters or fewer in all",
+      "Keep the question, its why and its decisions to 1800 characters or fewer in all",
     );
     expect(tool.description).toContain(
       "a longer question can be refused before anybody sees it",
     );
+  });
+});
+
+/*
+ * Escouade (#883) : des arguments que l'outil refuse n'ouvrent pas de carte. Le contrôle du partage ne
+ * lisait alors que la question et son pourquoi ; le propriétaire autorisait une question que l'outil
+ * refusait ensuite, et le collègue IA ne l'apprenait qu'après l'attente.
+ */
+describe("#883 : une question de groupe que l'outil refuse", () => {
+  const decision = { header: "Envoi", question: "Quel moment ?" };
+  test.each<[string, Record<string, unknown>]>([
+    ["sept décisions", { parts: Array(7).fill(decision) }],
+    [
+      "un titre trop long",
+      { parts: [{ ...decision, header: "x".repeat(41) }] },
+    ],
+    ["une décision vide", { parts: [{ ...decision, question: " " }] }],
+    [
+      "une réponse proposée trop longue",
+      { parts: [{ ...decision, options: ["x".repeat(121)] }] },
+    ],
+    ["une question vide, avec un pourquoi", { question: "  " }],
+  ])("%s : refusée tout de suite, sans carte", async (_nom, champs) => {
+    const { coordination, posees, cartes } = outils();
+    const dit = await poser(coordination, nouveauRun(), {
+      question: QUESTION,
+      why: WHY,
+      ...champs,
+    });
+    expect(dit).toBe(
+      "That was not put to anybody: say what you need a person to answer.",
+    );
+    expect(cartes).toEqual([]);
+    expect(posees).toEqual([]);
+  });
+
+  test("la limite annoncée tient sur la carte, mise en forme comprise", async () => {
+    // Le plus de mise en forme possible : six décisions de six réponses.
+    const parts: QuestionPart[] = Array.from({ length: 6 }, (_, i) => ({
+      header: `D${i}`,
+      question: "Quoi ?",
+      options: Array.from({ length: 6 }, (_, j) => `r${j}`),
+    }));
+    const compte = [
+      WHY,
+      ...parts.flatMap((p) => [p.header, p.question, ...(p.options ?? [])]),
+    ].join("").length;
+    const { coordination, cartes } = outils();
+    const dit = await poser(coordination, nouveauRun(), {
+      question: "x".repeat(QUESTION_CHARS_TOLD - compte),
+      why: WHY,
+      parts,
+    });
+    expect(dit).toStartWith("That was not put to anybody yet:");
+    expect(cartes).toHaveLength(1);
   });
 });

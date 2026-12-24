@@ -784,7 +784,7 @@ describe("private information sharing check", () => {
     expect(verdict.message).toContain("longer than the 2000 characters");
     expect(verdict.message).toEndWith(QUESTION_TOO_LONG);
     expect(QUESTION_TOO_LONG).toContain(
-      "the question, its why and its decisions together come to 2000 characters or fewer",
+      "the question, its why and its decisions together come to 1800 characters or fewer",
     );
     expect(verdict.message).not.toContain("several");
     expect(verdict.message).not.toContain("messages");

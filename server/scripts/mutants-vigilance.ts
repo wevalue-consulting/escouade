@@ -5607,7 +5607,7 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "la description de l'outil des questions ne donne plus au modèle la limite de la carte",
     group: "refus",
     file: ESCALATION,
-    from: `      \`date. Keep the question, its why and its decisions to \${APPROVAL_PREVIEW_CHARS} characters \` +\n      "or fewer in all: where other people read the conversation, a longer question can be " +\n      "refused before anybody sees it, because the card it is approved on shows no more.",\n`,
+    from: `      \`date. Keep the question, its why and its decisions to \${QUESTION_CHARS_TOLD} characters \` +\n      "or fewer in all: where other people read the conversation, a longer question can be " +\n      "refused before anybody sees it, because the card it is approved on shows no more.",\n`,
     to: '      "date.",\n',
     suites: [QUESTION_610_SUITE],
   },
