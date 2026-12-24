@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+import { ANCIEN_BROUILLON_RESTE } from "@openbot/shared/ancien-brouillon";
 import { lireBrouillonOutlook } from "@openbot/shared/microsoft-brouillon";
 import { locale } from "../i18n";
 import { texteDuConnecteur } from "./messagerie-ecriture";
@@ -29,5 +30,5 @@ export function brouillonOutlookPourPersonne(
   const brouillon = lireBrouillonOutlook(lu.texte);
   if (!brouillon) return;
   const quoi = brouillon.reponse ? "Brouillon de réponse" : "Brouillon";
-  return `${quoi} enregistré dans vos brouillons Outlook${brouillon.lien ? ` : ${brouillon.lien}` : ""}. Il n'est pas envoyé : relisez-le et envoyez-le depuis Outlook.`;
+  return `${quoi} enregistré dans vos brouillons Outlook${brouillon.lien ? ` : ${brouillon.lien}` : ""}. Il n'est pas envoyé : relisez-le et envoyez-le depuis Outlook. ${ANCIEN_BROUILLON_RESTE}`;
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 
+import { NO_DRAFT_CHANGE } from "@openbot/shared/ancien-brouillon";
 import {
   ACCEPTED_PDF_MIME,
   MAX_EXTRACTED_CHARACTERS,
@@ -246,8 +247,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   },
   {
     name: "create_draft",
-    description:
-      "Save a draft in the person's Outlook Drafts folder: a new message, or a reply to a message when replyToMessageId is given. It is NOT sent: the person reviews and sends it from Outlook. This connector cannot send mail.",
+    description: `Save a draft in the person's Outlook Drafts folder: a new message, or a reply to a message when replyToMessageId is given. It is NOT sent: the person reviews and sends it from Outlook. ${NO_DRAFT_CHANGE} This connector cannot send mail.`,
     inputSchema: {
       type: "object",
       properties: {

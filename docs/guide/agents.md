@@ -1608,6 +1608,9 @@ dans le bilan. **Brouillon enregistré** signifie que cette étape a placé le m
 dans votre dossier **Brouillons** sans l’envoyer. Vérifiez le contenu, les adresses
 et, dans Docs, les droits de lecture des destinataires avant tout envoi. Si vous voyez
 **Brouillon à vérifier**, consultez ce dossier avant de renouveler la demande.
+Si vous faites corriger un compte rendu déjà mis en brouillon, le nouveau brouillon s'ajoute : l'ancien
+reste, avec le même objet. Supprimez-le vous-même dans votre messagerie, pour ne pas envoyer la mauvaise
+version (#2172).
 
 Après la lecture d’une transcription dans Docs ou l’envoi d’un fichier SRT ou VTT,
 le bilan regroupe les créations dans Docs, les copies déposées dans Fichiers (#1653),
