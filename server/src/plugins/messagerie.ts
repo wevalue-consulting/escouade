@@ -194,6 +194,20 @@ const MAX_OCTETS_PIECE_TEXTE = MAX_FILE_BYTES;
 
 const LIMITE_HELP = `How many messages, newest first (1 to ${MAX_RECHERCHE}, default ${RECHERCHE_DEFAUT}).`;
 
+/** #2169 : répondre dans le fil d'un courriel reçu. */
+const CHAMPS_DE_REPONSE = {
+  replyToUid: {
+    type: "integer",
+    description:
+      "Only for a reply: the uid of the message it answers, as search_mail and read_mail give it. The reply then joins that message's thread. The recipients and the subject (Re: …) are still to be given.",
+  },
+  replyToFolder: {
+    type: "string",
+    description:
+      "Only for a reply: the folder of the message it answers. Default INBOX.",
+  },
+} as const;
+
 const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "list_folders",
@@ -320,6 +334,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
     inputSchema: {
       type: "object",
       properties: {
+        ...CHAMPS_DE_REPONSE,
         to: {
           type: "array",
           items: { type: "string" },
@@ -364,6 +379,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
     inputSchema: {
       type: "object",
       properties: {
+        ...CHAMPS_DE_REPONSE,
         to: {
           type: "array",
           items: { type: "string" },
@@ -462,8 +478,8 @@ function dossierDe(args: Record<string, unknown>, nom = "folder"): string {
   return valeur;
 }
 
-function uidDe(args: Record<string, unknown>): number {
-  const valeur = args.uid;
+function uidDe(args: Record<string, unknown>, nom = "uid"): number {
+  const valeur = args[nom];
   const nombre =
     typeof valeur === "string" && /^\d{1,10}$/.test(valeur)
       ? Number(valeur)
@@ -474,7 +490,7 @@ function uidDe(args: Record<string, unknown>): number {
     nombre < 1 ||
     nombre > 4_294_967_295
   )
-    return refuser("uid doit être l'uid d'un message, un entier positif.");
+    return refuser(`${nom} doit être l'uid d'un message, un entier positif.`);
   return nombre;
 }
 
@@ -589,7 +605,7 @@ function seulement(
         `${outil} ne prend aucune pièce jointe : une pièce jointe ne part jamais de ce déploiement. Rien n'a été envoyé.`,
       );
     refuser(
-      `${outil} ne prend pas « ${cle.slice(0, 40)} » : seulement ${permises.join(", ")}.`,
+      `${outil} ne prend pas « ${cle.slice(0, 40)} » : seulement ${permises.filter((nom) => nom !== "replyToMessage").join(", ")}.`,
     );
   }
 }
@@ -625,7 +641,17 @@ function redactionDe(
   args: Record<string, unknown>,
   outil: "create_draft" | "send_mail",
 ): Redaction & { domaines: string[]; destinataires: string[] } {
-  seulement(args, outil, ["to", "cc", "subject", "body"]);
+  // #2169 : `replyToMessage` est écrit par la lecture avant la carte, jamais par le modèle.
+  seulement(args, outil, [
+    "to",
+    "cc",
+    "subject",
+    "body",
+    "replyToFolder",
+    "replyToUid",
+    "replyToMessage",
+  ]);
+  reponseDemandee(args);
   const to = adressesDe(args, "to", true);
   const cc = adressesDe(args, "cc", false);
   const tous = [...to, ...cc];
@@ -2360,8 +2386,187 @@ function dossierDeRole(
   return nomme ? nomme.path : null;
 }
 
-function composer(acces: AccesMessagerie, redaction: Redaction): MailComposer {
+/** #2169 : le courriel auquel on répond, tel que la carte le nomme, et les en-têtes qui gardent le fil. */
+type Origine = { phrase: string; inReplyTo: string; references: string[] };
+
+/** Au-delà, on garde le premier identifiant du fil et les derniers, comme la RFC 5322 le permet. */
+const MAX_REFERENCES_ECRITES = 20;
+
+const ORIGINE_CHANGEE =
+  "Le courriel auquel répondre n'est plus celui que la carte montrait. Rien n'a été envoyé ni enregistré. Relire le courriel, puis proposer une nouvelle réponse.";
+
+/** Le courriel que `replyToFolder` et `replyToUid` désignent, ou null pour un message neuf. */
+function reponseDemandee(
+  args: Record<string, unknown>,
+): { dossier: string; uid: number } | null {
+  if (args.replyToUid === undefined || args.replyToUid === null) {
+    if (args.replyToFolder || args.replyToMessage)
+      refuser(
+        "Pour répondre à un courriel, replyToUid est requis : l'uid que donnent search_mail et read_mail. Sinon, ne donner ni replyToFolder ni replyToMessage.",
+      );
+    return null;
+  }
+  return {
+    dossier: args.replyToFolder ? dossierDe(args, "replyToFolder") : "INBOX",
+    uid: uidDe(args, "replyToUid"),
+  };
+}
+
+/**
+ * #2169 : l'enveloppe du courriel d'origine, sans son contenu, lue dans la boîte de la personne. Le
+ * modèle ne donne qu'un dossier et un uid : les identifiants du fil viennent du serveur, et la carte
+ * nomme le courriel par son objet, son expéditeur et sa date.
+ */
+async function lireOrigine(
+  configuration: ConfigurationMessagerie,
+  acces: AccesMessagerie,
+  demande: { dossier: string; uid: number },
+): Promise<Origine> {
+  const { dossier, uid } = demande;
+  const lu = await avecBoite(configuration.imap, acces, async (client) => {
+    await ouvrir(client, dossier, true);
+    return client.fetchOne(
+      String(uid),
+      { uid: true, envelope: true, headers: ["references", "in-reply-to"] },
+      { uid: true },
+    );
+  });
+  const enveloppe = lu ? lu.envelope : undefined;
+  if (!lu || !enveloppe)
+    return refuser(
+      `Il n'y a pas de courriel d'uid ${uid} dans ${dossier} : la réponse n'a pas été proposée ni envoyée. Le retrouver avec search_mail.`,
+    );
+  const inReplyTo = enveloppe.messageId?.trim() ?? "";
+  if (!MESSAGE_ID_CHERCHABLE.test(inReplyTo))
+    return refuser(
+      "Ce courriel n'a pas d'identifiant utilisable : la réponse ne peut pas rejoindre son fil. Écrire un message neuf, sans replyToUid, ou laisser la personne répondre depuis sa messagerie.",
+    );
+  const entetes = (lu.headers?.toString("latin1") ?? "").replace(
+    /\r?\n[ \t]+/g,
+    " ",
+  );
+  const ids = (nom: string) =>
+    (new RegExp(`^${nom}:(.*)$`, "im").exec(entetes)?.[1] ?? "")
+      .split(/\s+/)
+      .filter((id) => MESSAGE_ID_CHERCHABLE.test(id) && id !== inReplyTo);
+  const avant = ids("references");
+  const fil = [
+    ...new Set(avant.length > 0 ? avant : ids("in-reply-to").slice(0, 1)),
+    inReplyTo,
+  ];
+  const references =
+    fil.length > MAX_REFERENCES_ECRITES
+      ? [...fil.slice(0, 1), ...fil.slice(1 - MAX_REFERENCES_ECRITES)]
+      : fil;
+  const court = (texte: string | undefined, max: number) => {
+    const ligne = surUneLigne(texte ?? "").trim();
+    return ligne.length > max ? `${cutAtCodeUnits(ligne, max - 1)}…` : ligne;
+  };
+  const de = enveloppe.from?.[0];
+  const nom = court(de?.name, 80);
+  const adresse = adresseLue(de?.address) ?? "adresse illisible";
+  const date = enveloppe.date ? new Date(enveloppe.date) : null;
+  const quand =
+    date && !Number.isNaN(date.getTime())
+      ? `, le ${date.toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short", timeZone: "Europe/Paris" }).replace(/^1 /, "1er ")}`
+      : "";
+  return {
+    // L'adresse d'abord : le nom et l'objet, écrits par un tiers, pourraient imiter la suite.
+    phrase: `${adresse}${nom ? ` (${nom})` : ""}${quand} : « ${court(enveloppe.subject, 150) || "sans objet"} »`,
+    inReplyTo,
+    references,
+  };
+}
+
+/**
+ * #2169 : {@link readBeforeApproval}, puis, pour une réponse, le courriel d'origine nommé dans
+ * `replyToMessage`. Le texte vient de la boîte, jamais du modèle : la carte, l'empreinte et l'écriture
+ * voient le même, et la reprise d'un appel validé le relit. Un appel déjà répondu reprend le texte de
+ * sa carte sans rouvrir la boîte : la porte rend ce qui a été fait, même si le courriel n'y est plus. Un courriel déplacé ou supprimé entre-temps
+ * fait refuser la reprise, avant tout envoi.
+ */
+export async function lireAvantLaCarte(
+  toolName: string,
+  args: Record<string, unknown>,
+  connection: (() => Promise<{ actorId?: string }>) & {
+    etatDeLAppel?: () => Promise<{
+      answeredCall?: true;
+      replyToMessage?: string;
+    }>;
+  },
+  environment: Environment = process.env,
+): Promise<{ args: Record<string, unknown> } | { refusal: string } | null> {
+  const ecrit = await readBeforeApproval(toolName, args);
+  if (toolName !== "send_mail" && toolName !== "create_draft") return ecrit;
+  try {
+    const demande = reponseDemandee(args);
+    if (!demande) return ecrit;
+    const avec = (replyToMessage: string) => ({
+      args: { ...(ecrit?.args ?? args), replyToMessage },
+    });
+    const etat = await connection.etatDeLAppel?.();
+    if (etat?.answeredCall && etat.replyToMessage)
+      return avec(etat.replyToMessage);
+    const personne = (await connection()).actorId?.trim();
+    if (!personne) return ecrit;
+    const origine = await origineRelue(
+      configurationOuRefus(environment),
+      await accesPourAppel(personne),
+      personne,
+      demande,
+    );
+    return avec(origine.phrase);
+  } catch (error) {
+    if (error instanceof Arret) return { refusal: error.message };
+    throw error;
+  }
+}
+
+/** {@link lireOrigine} à son tour parmi les connexions de la personne ; un échec dit que rien n'est parti. */
+async function origineRelue(
+  configuration: ConfigurationMessagerie,
+  acces: AccesMessagerie,
+  personne: string,
+  demande: { dossier: string; uid: number },
+): Promise<Origine> {
+  try {
+    const faite = await connexions(personne, () =>
+      lireOrigine(configuration, acces, demande),
+    );
+    if ("fait" in faite) return faite.fait;
+  } catch (error) {
+    // Seul un refus porte le reçu « rien n'est parti » ; un dossier qui ne s'ouvre pas le devient ici.
+    if (error instanceof Arret) refuser(error.message);
+  }
+  return refuser(
+    "Le courriel auquel répondre n'a pas pu être lu dans la messagerie. Rien n'a été envoyé ni enregistré. Réessayer plus tard.",
+  );
+}
+
+/** L'origine d'une écriture, relue juste avant elle : celle de la carte, ou un refus. */
+async function origineDeLaCarte(
+  configuration: ConfigurationMessagerie,
+  acces: AccesMessagerie,
+  personne: string,
+  args: Record<string, unknown>,
+): Promise<Origine | null> {
+  const demande = reponseDemandee(args);
+  if (!demande) return null;
+  const origine = await origineRelue(configuration, acces, personne, demande);
+  return origine.phrase === args.replyToMessage
+    ? origine
+    : refuser(ORIGINE_CHANGEE);
+}
+
+function composer(
+  acces: AccesMessagerie,
+  redaction: Redaction,
+  origine: Origine | null,
+): MailComposer {
   return new MailComposer({
+    ...(origine
+      ? { inReplyTo: origine.inReplyTo, references: origine.references }
+      : {}),
     from: acces.adresse,
     to: redaction.to,
     ...(redaction.cc.length > 0 ? { cc: redaction.cc } : {}),
@@ -2376,6 +2581,7 @@ async function createDraft(
   configuration: ConfigurationMessagerie,
   acces: AccesMessagerie,
   args: Record<string, unknown>,
+  origine: Origine | null,
 ): Promise<McpCallResult> {
   const verifiee = redactionDansLOrganisation(
     args,
@@ -2386,7 +2592,7 @@ async function createDraft(
    * Le sujet et le corps tels que la carte les a montrés : les barres obliques recopiées d'un champ
    * échappé sont retirées avant elle (#367, point 6, {@link readBeforeApproval}), pas ici.
    */
-  const noeud = composer(acces, verifiee).compile();
+  const noeud = composer(acces, verifiee, origine).compile();
   const messageId = noeud.messageId();
   const brut = await noeud.build();
   const pose = await avecBoite(configuration.imap, acces, async (client) => {
@@ -2602,6 +2808,7 @@ async function sendMail(
   acces: AccesMessagerie,
   args: Record<string, unknown>,
   personne: string,
+  origine: Origine | null,
 ): Promise<McpCallResult> {
   // De nouveau ici, avec la configuration de cet instant : ce qui a changé pendant que la carte
   // attendait est refusé maintenant.
@@ -2611,7 +2818,7 @@ async function sendMail(
    * mêmes vont dans le dossier des messages envoyés. Un message brut, nodemailer ne le relit pas :
    * l'enveloppe est celle qu'il tirait lui-même des en-têtes (`getEnvelope`, domaine en punycode).
    */
-  const noeud = composer(acces, envoi).compile();
+  const noeud = composer(acces, envoi, origine).compile();
   const messageId = noeud.messageId();
   const enveloppe = noeud.getEnvelope();
   const brut = await noeud.build();
@@ -3055,6 +3262,17 @@ export async function callTool(
       return refuser(
         "L'adresse d'expédition a changé. Rien n'a été enregistré ni envoyé. Demandez une nouvelle proposition.",
       );
+    // #2169 : une réponse, relue avant tout envoi. Un échec ici est un refus : rien n'est parti.
+    const origine =
+      toolName === "send_mail" || toolName === "create_draft"
+        ? await origineDeLaCarte(configuration, acces, personne as string, args)
+        : null;
+    // Arrêté pendant cette relecture : rien ne part.
+    if (signal?.aborted)
+      return withMail(
+        messagerieAnnulee(),
+        toolName === "send_mail" ? notSentMail() : undefined,
+      );
     try {
       // Un message lu en entier prend sa place dans la file des lectures (#299) avant d'ouvrir la
       // boîte, et la garde jusqu'à la fin de l'appel ; annulé, il la rend (#317).
@@ -3090,7 +3308,7 @@ export async function callTool(
             if (toolName === "search_mail")
               return searchMail(configuration, acces, args);
             if (toolName === "create_draft")
-              return createDraft(configuration, acces, args);
+              return createDraft(configuration, acces, args, origine);
             return moveMail(configuration, acces, args);
           },
           signal,
@@ -3099,7 +3317,13 @@ export async function callTool(
         return "annulee" in faite ? messagerieAnnulee() : lectureOccupee(faite);
       }
       avantSmtp = false;
-      return await sendMail(configuration, acces, args, personne as string);
+      return await sendMail(
+        configuration,
+        acces,
+        args,
+        personne as string,
+        origine,
+      );
     } catch (error) {
       if (error instanceof Arret) throw error;
       // Une lecture arrêtée parce que l'appel est annulé : sa connexion fermée la fait échouer.

@@ -514,6 +514,31 @@ describe("la validation d'un courriel (#1050)", () => {
     to: ["a@atlas.test", "b@atlas.test"],
   };
 
+  test("#2169 : une réponse dit d'abord à quel courriel elle répond", () => {
+    const origine =
+      "a@atlas.test (Léa), le 1er décembre 2026 à 10:00 : « Point »";
+    expect(
+      approvalDetails(
+        {
+          ...args,
+          replyToUid: 4,
+          replyToFolder: "Fil",
+          replyToMessage: origine,
+        },
+        "fr",
+        "messagerie/send_mail",
+      ).map(({ label }) => label),
+    ).toEqual([
+      "En réponse à",
+      "Destinataires",
+      "En copie",
+      "Objet",
+      "Message",
+      "Dossier du courriel d'origine",
+      "Numéro du courriel d'origine",
+    ]);
+  });
+
   test.each([
     ["messagerie", "create_draft", "Enregistrer un brouillon"],
     ["microsoft-365", "create_draft", "Enregistrer un brouillon"],
