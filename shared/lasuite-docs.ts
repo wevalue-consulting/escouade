@@ -16,6 +16,10 @@ export const PARENT_INVALIDE =
 export const SOUS_PARENT_INTERDIT =
   "The person can read the parent document but cannot create documents under it, so nothing was asked or created. Ask the person before changing the destination.";
 
+/** Avant la carte : le parent est à la corbeille de Docs, lui ou un document au-dessus (#2183). */
+export const PARENT_A_LA_CORBEILLE =
+  "The parent document is in the Docs trash, itself or with a document above it, so nothing was asked or created. Tell the person: they can restore the deleted document from the trash in Docs, or choose another place. Ask the person before changing the destination.";
+
 /**
  * Avant la carte : le parent n'a pas pu être lu avec le compte de la personne. Entre les deux, le
  * message de Docs (`docs()` du serveur), qui n'est montré qu'au collègue IA.

@@ -3814,7 +3814,10 @@ connexion est refusée ; déconnectez son compte, puis connectez de nouveau Docs
   Si le contenu ne peut pas être montré en entier, la création est refusée. Vous pouvez alors
   déposer vous-même le texte relu dans Docs sous le parent choisi.
   Un parent que vous ne pouvez pas ouvrir, ou sous lequel vous ne pouvez pas créer, n'est
-  pas proposé. Dans Slack ou Teams, une création que la carte ne montrerait pas en entier n'y arrive
+  pas proposé. S'il est dans votre corbeille de Docs, la ligne le dit, et le collègue IA aussi quand vous
+  lui en demandez les sous-pages : restaurez-le (ou, s'il a été supprimé avec un document
+  au-dessus, restaurez celui-là), ou choisissez un autre emplacement (#2183).
+  Dans Slack ou Teams, une création que la carte ne montrerait pas en entier n'y arrive
   pas : un message vous renvoie à Escouade, où vous décidez. Créé avec un contenu, le document porte
   le titre que vous avez validé (#637). Si votre Docs ne permet pas de le renommer, son titre finit
   par `.md` : le collègue IA vous le dit, et vous pouvez le renommer dans Docs. Un titre qu'il

@@ -10,6 +10,7 @@ import {
   creationAVerifier,
   ERREUR_DE_DOCS,
   NOTE_RENOMMAGE,
+  PARENT_A_LA_CORBEILLE,
   PARENT_ILLISIBLE,
   PARENT_INVALIDE,
   PARENT_NON_RELU,
@@ -455,12 +456,20 @@ function refusalFor(
 /**
  * Escouade (#1707) : le document est à la corbeille de Docs. Sa date n'est recopiée que si c'en est
  * une (`AAAA-MM-JJ` en tête), le jour seul : le reste vient de Docs et n'est pas lu.
+ *
+ * Escouade (#2183) : `restaurable` faux, le document a été supprimé avec un document au-dessus, le seul
+ * que Docs v6.1.1 laisse restaurer (`abilities.restore`, vrai si `deleted_at` est le sien).
  */
-export function documentALaCorbeille(deletedAt: unknown): string {
+export function documentALaCorbeille(
+  deletedAt: unknown,
+  restaurable = true,
+): string {
   const jour =
     typeof deletedAt === "string"
       ? /^(\d{4}-\d{2}-\d{2})(?:$|T)/.exec(deletedAt)?.[1]
       : undefined;
+  if (!restaurable)
+    return `This document was deleted with a document above it, which is in the Docs trash${jour ? ` (deleted on ${jour})` : ""}: Docs lets nobody read it there, not even its owner. Tell the person: they can restore that document from the trash in Docs if they want this one read; this one cannot be restored alone. Do not look for another copy and do not recreate it.`;
   return `This document is in the Docs trash${jour ? ` (deleted on ${jour})` : ""}: Docs lets nobody read it there, not even its owner. Tell the person: they can restore it from the trash in Docs if they want it read. Do not look for another copy and do not recreate it.`;
 }
 
@@ -489,15 +498,50 @@ async function pourquoiLectureRefusee(
 ): Promise<string> {
   const lu = await docs(connection, environment, "GET", `/documents/${id}/`);
   if (!lu.ok || lu.body === null || typeof lu.body !== "object") return said;
-  const { id: rendu, deleted_at: corbeille } = lu.body as {
+  const {
+    id: rendu,
+    deleted_at: corbeille,
+    abilities,
+  } = lu.body as {
     id?: unknown;
     deleted_at?: unknown;
+    abilities?: { restore?: unknown } | null;
   };
   if (rendu !== id) return said;
-  if (corbeille !== null && corbeille !== undefined && corbeille !== "")
-    return documentALaCorbeille(corbeille);
+  if (dateDeCorbeille(corbeille))
+    return documentALaCorbeille(corbeille, abilities?.restore !== false);
   return LECTURE_FERMEE_A_L_API;
 }
+
+/**
+ * Escouade (#2183) : ce que le modèle lit d'un document que Docs dit à la corbeille, ou null s'il n'y
+ * est pas ou si Docs ne le dit pas. `deleted_at` y rend `ancestors_deleted_at` (Docs v6.1.1) : une
+ * page dont le parent est supprimé a une date aussi.
+ */
+async function corbeilleDe(
+  connection: Connection,
+  environment: Environment,
+  id: string,
+): Promise<string | null> {
+  const lu = await docs(connection, environment, "GET", `/documents/${id}/`);
+  if (!lu.ok || lu.body === null || typeof lu.body !== "object") return null;
+  const {
+    id: rendu,
+    deleted_at: date,
+    abilities,
+  } = lu.body as {
+    id?: unknown;
+    deleted_at?: unknown;
+    abilities?: { restore?: unknown } | null;
+  };
+  return rendu === id && dateDeCorbeille(date)
+    ? documentALaCorbeille(date, abilities?.restore !== false)
+    : null;
+}
+
+/** Vrai quand Docs donne une date de mise à la corbeille (`deleted_at`). */
+const dateDeCorbeille = (date: unknown): boolean =>
+  date !== null && date !== undefined && date !== "";
 
 /**
  * Le plus long corps de réponse que le serveur lit de Docs, en caractères. `response.json()` gardait
@@ -1158,6 +1202,12 @@ async function listResult(
       return failure(
         `This list has no page ${page}: it ends before. Call ${tool} again without page to read it from the start. Do not assume a document is absent.`,
       );
+    // Escouade (#2183) : Docs refuse (403) les sous-pages d'un document à la corbeille sans le dire.
+    const parent = /^\/documents\/([0-9a-f-]{36})\/children\/$/.exec(path)?.[1];
+    if (parent && result.status === 403) {
+      const dit = await corbeilleDe(connection, environment, parent);
+      if (dit !== null) return failure(dit);
+    }
     return failure(result.message);
   }
   const origin = laSuiteFor(environment)?.docsOrigin ?? "";
@@ -1622,8 +1672,16 @@ export async function readBeforeApproval(
     title?: unknown;
     computed_link_reach?: unknown;
     nb_accesses_ancestors?: unknown;
+    deleted_at?: unknown;
     abilities?: { children_create?: unknown };
   };
+  // Escouade (#2183) : le parent est à la corbeille. Une création déjà partie garde son renvoi (#1046).
+  if (dateDeCorbeille(parent.deleted_at))
+    return {
+      refusal: ouverte.answeredCreation?.mayHaveCreated
+        ? `${PARENT_NON_RELU} ${siCreation("POST", `/documents/${parentId}/children/`)}`
+        : PARENT_A_LA_CORBEILLE,
+    };
   if (parent.abilities?.children_create === false)
     return { refusal: SOUS_PARENT_INTERDIT };
   /*

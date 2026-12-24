@@ -580,7 +580,10 @@ export function startFakeLaSuite(input: {
           ).size,
           abilities: {
             retrieve: true,
-            children_create: canEdit(document),
+            // #2183 : rien ne se crée sous un document à la corbeille (`can_create_children`).
+            children_create: canEdit(document) && !deletedAtOf(document),
+            // Seul le document supprimé lui-même se restaure, par son propriétaire.
+            restore: ownsTree(document) && document.deletedAt !== undefined,
           },
         });
       }

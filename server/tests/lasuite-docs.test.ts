@@ -2684,7 +2684,9 @@ describe("#1707 · une lecture refusée dit pourquoi", () => {
       const avant = corbeille.requests.length;
       const result = await lire("alice", id);
       expect(result.isError).toBe(true);
-      expect(result.text).toBe(documentALaCorbeille("2026-12-14T16:05:00Z"));
+      expect(result.text).toBe(
+        documentALaCorbeille("2026-12-14T16:05:00Z", id === A_LA_CORBEILLE),
+      );
       expect(result.text).not.toContain("EXTERNAL_API");
       expect(cheminsDepuis(avant)).toEqual([
         `/external_api/v1.0/documents/${id}/formatted-content/`,

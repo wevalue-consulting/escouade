@@ -634,7 +634,7 @@ const MUTANTS: Mutant[] = [
   {
     name: "un document à la corbeille se dit lecture fermée par l'instance",
     file: DOCS,
-    from: "    return documentALaCorbeille(corbeille);",
+    from: "    return documentALaCorbeille(corbeille, abilities?.restore !== false);",
     to: "    return LECTURE_FERMEE_A_L_API;",
     suite: TRANSPORT_SUITE,
   },
