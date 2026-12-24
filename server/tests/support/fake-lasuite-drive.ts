@@ -55,14 +55,20 @@ export type FakeItem = {
   /**
    * Un fichier dont la route sert plus que ce que ses métadonnées annoncent : `size` vaut
    * `declaredSize`, et la route envoie `streamedBytes` octets (un en-tête PDF, puis du remplissage),
-   * morceau par morceau, en comptant ce que le client a tiré (`streams`).
+   * morceau par morceau. Escouade (#1919) : elle ne finit jamais d'elle-même. Tout envoyé, elle garde
+   * la connexion ouverte jusqu'à ce que le client la coupe (`streams`) : un client qui ne s'arrête pas
+   * à sa limite attend sans fin, quoi que tiennent les tampons de la connexion.
    */
   declaredSize?: number;
   streamedBytes?: number;
 };
 
-/** Ce que le client a tiré d'un contenu servi en flux, sur ce que la route pouvait servir. */
-export type StreamRecord = { pulled: number; total: number };
+/** Un contenu servi en flux : ce qui est parti, sur ce que la route sert, et la coupure du client. */
+export type StreamRecord = {
+  pulled: number;
+  total: number;
+  coupe: Promise<void>;
+};
 
 export type DriveRequest = {
   method: string;
@@ -310,7 +316,12 @@ export function startFakeLaSuiteDrive(input: {
             headers: { location: `${mediaRedirectTo}${url.pathname}` },
           });
         if (item.streamedBytes !== undefined) {
-          const record: StreamRecord = { pulled: 0, total: item.streamedBytes };
+          const coupe = Promise.withResolvers<void>();
+          const record: StreamRecord = {
+            pulled: 0,
+            total: item.streamedBytes,
+            coupe: coupe.promise,
+          };
           streams.set(id, record);
           const chunk = new Uint8Array(64 * 1024).fill(0x20);
           chunk.set(new TextEncoder().encode("%PDF-1.4\n"));
@@ -318,12 +329,13 @@ export function startFakeLaSuiteDrive(input: {
             new ReadableStream({
               pull(controller) {
                 const left = record.total - record.pulled;
-                if (left <= 0) return controller.close();
+                if (left <= 0) return coupe.promise;
                 const part =
                   left < chunk.byteLength ? chunk.slice(0, left) : chunk;
                 record.pulled += part.byteLength;
                 controller.enqueue(part);
               },
+              cancel: () => coupe.resolve(),
             }),
             { status: 200, headers: { "content-type": "application/pdf" } },
           );

@@ -492,7 +492,7 @@ describe("le contenu de Fichiers : bornes et adresse", () => {
         type: "file",
         readers: ["alice"],
         editors: ["alice"],
-        streamedBytes: MAX_OFFICE_BYTES * 6,
+        streamedBytes: MAX_OFFICE_BYTES + 1,
       },
       {
         id: PETIT,
@@ -519,11 +519,10 @@ describe("le contenu de Fichiers : bornes et adresse", () => {
   test("au-delà de la limite d'un document, le téléchargement s'arrête et la copie est suspendue", async () => {
     const lue = await lireSourceFichiers(alice(), GROS, environment);
     expect(lue.contenu).toEqual({ ok: false, refus: "too-large" });
-    // Le client s'arrête peu après la limite (plus ce que la connexion tenait déjà), comme pour
-    // `read_file` : il ne tire pas les 48 Mo.
-    expect(fake.streams.get(GROS)?.pulled ?? 0).toBeLessThan(
-      MAX_OFFICE_BYTES * 3,
-    );
+    // Un octet de trop, et le client coupe, comme pour `read_file` : il n'attend pas la suite.
+    const stream = fake.streams.get(GROS);
+    expect(stream?.pulled).toBe(MAX_OFFICE_BYTES + 1);
+    await stream?.coupe;
     expect((await verifierAvantCopieModifiee(lue)).decision.cause).toBe(
       "lecture-impossible",
     );

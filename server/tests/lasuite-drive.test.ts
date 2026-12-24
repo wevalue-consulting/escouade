@@ -943,14 +943,14 @@ describe("lire, avec le jeton de la personne", () => {
   });
 
   test("un PDF plus lourd que ce qu'il annonce : le téléchargement s'arrête à la limite", async () => {
-    // Les métadonnées disent 1 000 octets ; la route en sert six fois la limite des PDF.
+    // Les métadonnées disent 1 000 octets ; la route sert plus que la limite des PDF, sans finir.
     fake.items.set(ALICE_BIG_PDF, {
       id: ALICE_BIG_PDF,
       title: "annexe.pdf",
       type: "file",
       mimetype: "application/pdf",
       declaredSize: 1_000,
-      streamedBytes: MAX_PDF_BYTES * 6,
+      streamedBytes: MAX_PDF_BYTES + 1,
       readers: ["alice"],
       editors: ["alice"],
     });
@@ -963,10 +963,10 @@ describe("lire, avec le jeton de la personne", () => {
       );
       expect(result.isError).toBe(true);
       expect(result.text).toContain("dépasse la limite");
+      // Un octet de trop, et le client coupe : il n'attend pas la suite, qui ne vient jamais.
       const stream = fake.streams.get(ALICE_BIG_PDF);
-      // Le client s'arrête peu après la limite (plus ce que la connexion tenait déjà) : il ne tire
-      // pas les 48 Mo.
-      expect(stream?.pulled ?? 0).toBeLessThan(MAX_PDF_BYTES * 3);
+      expect(stream?.pulled).toBe(MAX_PDF_BYTES + 1);
+      await stream?.coupe;
     } finally {
       fake.items.delete(ALICE_BIG_PDF);
     }
@@ -2666,7 +2666,7 @@ describe("Escouade (#571) : un document Word ou OpenDocument de Fichiers", () =>
       type: "file",
       mimetype: DOCX_MIME,
       declaredSize: 1_000,
-      streamedBytes: MAX_OFFICE_BYTES * 6,
+      streamedBytes: MAX_OFFICE_BYTES + 1,
       readers: ["alice"],
       editors: ["alice"],
     });
@@ -2682,9 +2682,9 @@ describe("Escouade (#571) : un document Word ou OpenDocument de Fichiers", () =>
       expect(result.text).toContain(
         "il dépasse la limite de 8 Mo pour un document",
       );
-      expect(fake.streams.get(HEAVY)?.pulled ?? 0).toBeLessThan(
-        MAX_OFFICE_BYTES * 3,
-      );
+      const stream = fake.streams.get(HEAVY);
+      expect(stream?.pulled).toBe(MAX_OFFICE_BYTES + 1);
+      await stream?.coupe;
     } finally {
       fake.items.delete(HEAVY);
     }
