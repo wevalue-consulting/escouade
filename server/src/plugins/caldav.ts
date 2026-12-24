@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+import { ACCES_AGENDA_ABSENT } from "@openbot/shared/acces-absent";
 import { createHash } from "node:crypto";
 import {
   AGENDA_ENVOI_INCONNU,
@@ -342,10 +343,7 @@ async function accesPour(personne: string | undefined): Promise<AccesAgenda> {
     return refuser(
       `Le coffre de l'agenda n'est pas branché sur ce serveur. ${RIEN}`,
     );
-  if (!acces)
-    return refuser(
-      `Aucun accès à l'agenda n'est enregistré pour cette personne dans le coffre du déploiement : l'exploitant le pose (guide des administrateurs, « Brancher l'agenda (CalDAV) »). ${RIEN}`,
-    );
+  if (!acces) return refuser(ACCES_AGENDA_ABSENT);
   return acces;
 }
 

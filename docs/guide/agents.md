@@ -4490,6 +4490,10 @@ en copie. Ne renvoyez pas le message au groupe. Vérifiez l'adresse de Paul, pui
 un nouvel envoi à Paul seul. Sur la nouvelle carte, contrôlez **Destinataires** et **En copie**
 avant de choisir **Autoriser une fois**.
 
+Si le fil dit que votre accès à la messagerie ou à l'agenda n'est pas ouvert, rien n'a été lu,
+envoyé ni inscrit : demandez cet accès à l'administrateur. Vous ne pouvez pas l'ouvrir vous-même, et la
+page **Connexions** ne le propose pas (#2216).
+
 Si le fil indique **Courriel non envoyé**, vérifiez votre accès à la messagerie.
 C'est aussi ce qu'il indique quand la messagerie n'a pas pu être jointe (serveur arrêté ou
 injoignable, ou service qui ne se connecte pas de cette façon) : la connexion n'a pas abouti,

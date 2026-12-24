@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+import { ACCES_MESSAGERIE_ABSENT } from "@openbot/shared/acces-absent";
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import net from "node:net";
@@ -3100,16 +3101,14 @@ describe("l'accès de chaque personne, dans le coffre, jamais montré", () => {
       callIn(inConversation("search_mail", { query: "budget" }), bertrandId),
     );
     expect(error).toBeInstanceOf(PluginRefusedError);
-    expect((error as Error).message).toBe(
-      "Aucun accès à la messagerie n'est enregistré pour cette personne dans le coffre du déploiement : l'exploitant le pose. Rien n'a été lu ni envoyé.",
-    );
+    expect((error as Error).message).toBe(ACCES_MESSAGERIE_ABSENT);
   });
 
   test("#1286 · un expéditeur absent ou invisible ne produit aucune carte", async () => {
     const before = messagerie.connexionsSmtp();
     const turn = inConversation("send_mail", ENVOI);
     const run = () => callIn(turn, bertrandId);
-    await expect(run()).rejects.toThrow("Aucun accès");
+    await expect(run()).rejects.toThrow(ACCES_MESSAGERIE_ABSENT);
     for (const sender of [
       `secre\u200Btariat@${DOMAINE}`,
       "seance@école。example",
@@ -3515,7 +3514,7 @@ describe("le reçu SMTP après validation (#1241)", () => {
           auth
             ? "La messagerie a refusé l'accès"
             : withdrawn
-              ? "Aucun accès à la messagerie"
+              ? ACCES_MESSAGERIE_ABSENT
               : "domaines de l'organisation",
         );
         expect(messages[0]).not.toContain(password);
@@ -3547,7 +3546,7 @@ describe("le reçu SMTP après validation (#1241)", () => {
           expect(last?.payload).toMatchObject({
             actor: bertrandId,
             failure: expect.stringContaining(
-              withdrawn ? "Aucun accès" : "La messagerie a refusé",
+              withdrawn ? ACCES_MESSAGERIE_ABSENT : "La messagerie a refusé",
             ),
           });
           expect(

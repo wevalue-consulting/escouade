@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+import { ACCES_AGENDA_ABSENT } from "@openbot/shared/acces-absent";
 import {
   afterAll,
   afterEach,
@@ -628,6 +629,9 @@ describe.each(["radicale", "sabre"] as const)(
       await expect(
         appel("list_calendars", {}, "personne-sans-acces"),
       ).rejects.toBeInstanceOf(PluginRefusedError);
+      await expect(
+        appel("list_calendars", {}, "personne-sans-acces"),
+      ).rejects.toThrow(ACCES_AGENDA_ABSENT);
       await expect(appel("list_calendars", {}, "")).rejects.toBeInstanceOf(
         PluginRefusedError,
       );

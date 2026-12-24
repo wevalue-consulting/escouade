@@ -5014,7 +5014,7 @@ d'application, si la messagerie en délivre).
 2. **Administration → Applications → Messagerie** : activer la messagerie, puis donner ses outils aux
    collègues IA voulus (**Donner des outils…**).
 3. **L'accès de chaque agent**, dans le coffre du déploiement, par l'exploitant, sur la machine du
-   serveur. Le script lit deux lignes sur son entrée standard (l'identifiant, puis le mot de passe),
+   serveur. Un agent sans accès lit dans la conversation qu'il doit vous le demander (#2216). Le script lit deux lignes sur son entrée standard (l'identifiant, puis le mot de passe),
    jamais en argument, et refuse une entrée qui est un terminal : le mot de passe s'y afficherait.
    L'agent est désigné par l'adresse avec laquelle il se connecte à Escouade :
 
@@ -5356,7 +5356,7 @@ autres serveurs CalDAV (BlueMind, SOGo, Nextcloud, Zimbra, Radicale).
 2. **Administration → Applications → Agenda** : activer l'agenda, puis donner ses outils aux
    collègues IA voulus (**Donner des outils…**).
 3. **L'accès de chaque agent**, dans le coffre du déploiement, par l'exploitant, sur la machine du
-   serveur. Le script lit deux lignes sur son entrée standard (l'identifiant, puis le secret), jamais
+   serveur. Un agent sans accès lit dans la conversation qu'il doit vous le demander (#2216). Le script lit deux lignes sur son entrée standard (l'identifiant, puis le secret), jamais
    en argument, et refuse une entrée qui est un terminal :
 
    ```bash
