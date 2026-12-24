@@ -159,11 +159,13 @@ function partName(part: string): string {
  * nom est lui-même : une ligne du registre se relit comme elle a été écrite.
  */
 export function canonicalKey(key: string): string {
-  const { held, unreadable } = readKey(key);
+  const press = readKey(key);
   const parts = keyParts(key);
-  if (unreadable) return parts.map(partName).join("+");
+  if (press.unreadable) return parts.map(partName).join("+");
   return [
-    ...HELD_LABELS.filter(([name]) => held.has(name)).map(([, label]) => label),
+    ...HELD_LABELS.filter(([name]) => press.held.has(name)).map(
+      ([, label]) => label,
+    ),
     partName(parts.at(-1) ?? ""),
   ].join("+");
 }

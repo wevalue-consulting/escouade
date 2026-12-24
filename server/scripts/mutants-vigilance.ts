@@ -7741,7 +7741,7 @@ const MUTANTS_998: MutantDeVigilance[] = [
     name: "les touches tenues gardent l'ordre de l'appel (#998)",
     group: "refus",
     file: TOUCHES,
-    from: "    ...HELD_LABELS.filter(([name]) => held.has(name)).map(([, label]) => label),\n",
+    from: "    ...HELD_LABELS.filter(([name]) => press.held.has(name)).map(\n      ([, label]) => label,\n    ),\n",
     to: "    ...parts.slice(0, -1).map(partName),\n",
     suites: [KEYS_998_SUITE],
   },

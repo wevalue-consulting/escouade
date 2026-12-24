@@ -751,15 +751,13 @@ export function factsFromAuditRow(
     payload.element && typeof payload.element === "object"
       ? payload.element
       : undefined;
-  const intent = (WHAT_IF_INTENTS as readonly string[]).includes(
-    context.intent ?? "",
-  )
-    ? (context.intent as WhatIfIntent)
-    : // Escouade (#998) : l'écran n'offre pas de décrire une combinaison illisible ; la ligne d'une
-      // telle touche s'y montre comme une touche, et `context` garde son intention.
-      context.intent === "unreadable_key"
-      ? "type"
-      : "";
+  // Escouade (#998) : l'écran n'offre pas de décrire une combinaison illisible. La ligne d'une telle
+  // touche s'y montre comme une touche ; `context` garde son intention.
+  const shown =
+    context.intent === "unreadable_key" ? "type" : (context.intent ?? "");
+  const intent = (WHAT_IF_INTENTS as readonly string[]).includes(shown)
+    ? (shown as WhatIfIntent)
+    : "";
   return {
     facts: {
       surface: "computer",

@@ -205,7 +205,8 @@ export type PolicyContext = {
 /**
  * Escouade (#998) : ce qu'une action donne à juger. `keyAsCalled` est la touche telle que l'appel l'a
  * écrite, quand elle diffère de `key`. Une règle ne peut pas la nommer : elle ne sert qu'à juger aussi
- * la touche sous ce nom ({@link readingsOf}).
+ * la touche sous ce nom ({@link readingsOf}). Les fonctions qui jugent la reçoivent avec un
+ * {@link PolicyContext}, sans que leur type la réclame.
  */
 export type JudgedContext = PolicyContext & { keyAsCalled?: string };
 
@@ -378,7 +379,7 @@ function enterpriseDecision(context: PolicyContext): PolicyDecision | null {
 
 export function evaluateActionPolicy(
   policy: ActionPolicy | null | undefined,
-  context: JudgedContext,
+  context: PolicyContext,
 ): PolicyDecision {
   return enterpriseDecision(context) ?? evaluateBoundaryRules(policy, context);
 }
@@ -395,7 +396,7 @@ export function evaluateActionPolicy(
  */
 export function evaluateBoundaryRules(
   policy: ActionPolicy | null | undefined,
-  context: JudgedContext,
+  context: PolicyContext,
 ): PolicyDecision {
   const [read, ...others] = readingsOf(context);
   const decision = evaluateOneReading(policy, read);
