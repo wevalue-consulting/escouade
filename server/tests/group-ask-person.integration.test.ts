@@ -1244,7 +1244,8 @@ describe("#698 : la question d'un collègue IA appelé en relais", () => {
       await service.decide(owner, carte.id, "allow_once");
       const [rendu, ...autres] = await reprendre(carte.id);
       expect(autres).toEqual([]);
-      expect(rendu?.error).toBeUndefined();
+      // Une réponse sans erreur, et rien d'autre.
+      expect(Object.keys(rendu ?? {})).toEqual(["content"]);
       expect(rendu?.content).toStartWith(PUT_TO);
 
       const [question, ...deTrop] = await waiting(conversation.channelId);
