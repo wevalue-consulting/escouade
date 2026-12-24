@@ -126,6 +126,7 @@ afterAll(async () => {
   journal.mockRestore();
   await fauxGraph.stop(true);
   await database.delete(users).where(like(users.email, `%-${tag}@photo.test`));
+  await database.$client.end({ timeout: 5 });
 });
 
 const cookies = (response: Response) =>
