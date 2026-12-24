@@ -435,10 +435,6 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun install --frozen-lockfile
         working-directory: agent-computer
-      - name: PROVISOIRE, dépôt Microsoft en erreur (#1339)
-        run: |
-          echo 'deb https://packages.microsoft.com/ubuntu/26.04/absent resolute main' | sudo tee /etc/apt/sources.list.d/provisoire.list
-          if sudo apt-get update -o APT::Update::Error-Mode=any; then exit 1; fi
       - name: Chromium et ses paquets
         run: bash scripts/ci-navigateur.sh
       - run: >-
@@ -468,11 +464,6 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun install --frozen-lockfile
         working-directory: agent-computer
-      - name: PROVISOIRE, sources Ubuntu absentes (#964)
-        run: |
-          sudo rm -rf /etc/apt/sources.list /etc/apt/sources.list.d/* /var/lib/apt/lists/*
-          sudo apt-get update
-          if sudo apt-get install -s fonts-unifont; then exit 1; fi
       - name: Chromium et ses paquets
         run: bash scripts/ci-navigateur.sh
       # Le Google Chrome du runner vient avec son image : rien ne l'a lu sur cette machine avant que
