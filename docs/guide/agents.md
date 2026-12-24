@@ -1215,8 +1215,10 @@ apparaît sous la réponse terminée. Choisissez **Rechercher** pour retrouver u
 mots, même si le brouillon ne cite aucun repère. Pour vérifier les destinataires, comparez par
 exemple les passages qui mentionnent « compte rendu » avec la liste proposée en fin de brouillon.
 
-Dans **Réponse du collègue**, sélectionnez une citation soulignée pour retrouver ses mots
-dans la transcription, même sans horaire. Depuis le champ de recherche, Maj+Tab revient
+**Réponse du collègue** reprend le brouillon sans ses signes de mise en forme : les titres, les
+listes et les tableaux s'y lisent comme dans la conversation. Une adresse ou une image reste du
+texte, sans lien (#1906). Sélectionnez-y une citation soulignée pour retrouver ses mots dans la
+transcription, même sans horaire. Depuis le champ de recherche, Maj+Tab revient
 à la dernière citation. Appuyez sur Entrée ou Espace pour la rechercher. Si vous ne
 trouvez pas la phrase, raccourcissez-la dans **Citation ou extrait** et relancez la recherche.
 Vérifiez qui parle et ce qui a été décidé avant de reprendre le passage.

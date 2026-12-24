@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import { describe, expect, test } from "bun:test";
+import {
+  blocsDuBrouillon,
+  signesCaches,
+  texteVisible,
+} from "@/components/channels/brouillon-lisible";
+
+/** Ce qu'une personne lit, une ligne par bloc, les cellules séparées par « / ». */
+function lu(texte: string): string[] {
+  const voir = (plage: { debut: number; fin: number }) =>
+    texteVisible(texte, plage, signesCaches(texte, plage));
+  return blocsDuBrouillon(texte).flatMap((bloc) => {
+    if (bloc.genre === "tableau")
+      return bloc.lignes.map((ligne) => ligne.map(voir).join(" / "));
+    const mots = bloc.brut ? texte.slice(bloc.debut, bloc.fin) : voir(bloc);
+    return [`${bloc.titre ? "TITRE " : ""}${bloc.tete ?? ""}${mots}`];
+  });
+}
+
+describe("#1906 : le brouillon relu sans ses signes Markdown", () => {
+  test("titres, listes, mots mis en forme et repères", () => {
+    expect(
+      lu(
+        [
+          "## Décisions",
+          "- **Navette** : départ à 8 h (`00:51`)",
+          "  * *Extrait* : *« Nous écartons. »*",
+          "> cité",
+          "---",
+          "1. premier",
+        ].join("\n"),
+      ),
+    ).toEqual([
+      "TITRE Décisions",
+      "• Navette : départ à 8 h (00:51)",
+      "  • Extrait : « Nous écartons. »",
+      "cité",
+      "",
+      "1. premier",
+    ]);
+  });
+
+  test("un tableau devient des cellules, sa ligne de tirets disparaît", () => {
+    expect(
+      lu(
+        "| Qui | Quoi |\n|:---|---:|\n| Zoé | a \\| b |\n| **Paul** | |\nAprès",
+      ),
+    ).toEqual(["Qui / Quoi", "Zoé / a | b", "Paul / ", "Après"]);
+    // Une barre sans ligne de tirets n'est pas un tableau.
+    expect(lu("oui | non\nsuite")).toEqual(["oui | non", "suite"]);
+  });
+
+  test("ce qui n'est pas une mise en forme reste, lettre pour lettre", () => {
+    for (const ligne of [
+      "2*3*4 = 24",
+      "Total : 5 * 3",
+      "#ticket sans espace",
+      "[Titre](https://exemple.test/a?b=1)",
+      "![x](https://exemple.test/i.png) <img src=x onerror=alert(1)>",
+      "variable_en_minuscules_",
+      "un ` seul",
+    ])
+      expect(lu(ligne)).toEqual([ligne]);
+  });
+
+  test("un bloc de code garde ses signes", () => {
+    const code = ["```", "# pas un titre", "| a | b |", "|---|---|", "```"];
+    expect(lu([...code, "## Fin"].join("\n"))).toEqual([...code, "TITRE Fin"]);
+  });
+
+  test("chaque caractère montré garde sa position d'origine", () => {
+    const texte = "- **a** `00:51` b";
+    const [bloc] = blocsDuBrouillon(texte);
+    if (!bloc) throw new Error("aucun bloc");
+    const caches = signesCaches(texte, bloc);
+    const debut = texte.indexOf("00:51");
+    expect(texteVisible(texte, { debut, fin: debut + 5 }, caches)).toBe(
+      "00:51",
+    );
+  });
+});
