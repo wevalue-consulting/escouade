@@ -90,9 +90,11 @@ function states(
   ];
 }
 
-async function bundle(): Promise<string> {
+async function bundle(
+  fixture = "update-banner-layout.fixture.tsx",
+): Promise<string> {
   const built = await Bun.build({
-    entrypoints: [join(import.meta.dir, "update-banner-layout.fixture.tsx")],
+    entrypoints: [join(import.meta.dir, fixture)],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
   });
@@ -318,4 +320,89 @@ describe.skipIf(!asked)("the update banner's height", () => {
     },
     120_000,
   );
+});
+
+/**
+ * Escouade (#2054) : dans un écran bas (un téléphone couché), la liste de la barre de gauche garde de la
+ * place, et la barre entière défile jusqu'à son menu. Joué ici, où la CI ouvre déjà un Chromium.
+ */
+describe.skipIf(!asked)("la barre de gauche dans un écran bas (#2054)", () => {
+  async function barre(width: number, height: number) {
+    const barreScript = await bundle("barre-ecran-bas.fixture.tsx");
+    const page = await browser.newPage({ viewport: { width, height } });
+    try {
+      page.on("pageerror", (error) => console.error(error));
+      await page.route(`${ORIGIN}/**`, (route) =>
+        new URL(route.request().url()).pathname === "/"
+          ? route.fulfill({
+              contentType: "text/html",
+              body: '<!doctype html><html lang="en"><body><div id="root"></div><script type="module" src="/barre.js"></script></body></html>',
+            })
+          : route.fulfill({
+              contentType: "text/javascript",
+              body: barreScript,
+            }),
+      );
+      await page.goto(ORIGIN);
+      // Sous 768 px, la barre est un volet, que son bouton ouvre.
+      if (width < 768) await page.getByRole("button").first().click();
+      await page.getByText("Conversation 0").waitFor({ state: "attached" });
+      const classes = await page.evaluate(() => [
+        ...new Set(
+          [...document.querySelectorAll("[class]")].flatMap((element) => [
+            ...element.classList,
+          ]),
+        ),
+      ]);
+      await page.addStyleTag({ content: await stylesheet(classes) });
+      return await page.evaluate(() => {
+        const liste = document.querySelector('[data-sidebar="content"]');
+        const cadre = liste?.parentElement;
+        const menu = document.querySelector('[data-sidebar="footer"]');
+        if (!liste || !cadre || !menu) throw new Error("barre absente");
+        const bas = liste.getBoundingClientRect().bottom;
+        const entieres = [...liste.querySelectorAll("[data-ligne]")].filter(
+          (ligne) => ligne.getBoundingClientRect().bottom <= bas,
+        ).length;
+        const defile = cadre.scrollHeight > cadre.clientHeight;
+        cadre.scrollTop = cadre.scrollHeight;
+        return {
+          listeDefile: liste.scrollHeight > liste.clientHeight,
+          menuEntier: menu.scrollHeight <= menu.clientHeight,
+          entieres,
+          defile,
+          menuAtteint:
+            menu.getBoundingClientRect().bottom <= window.innerHeight + 1,
+        };
+      });
+    } finally {
+      await page.close();
+    }
+  }
+
+  for (const [largeur, hauteur] of [
+    [844, 390],
+    [740, 360],
+    [844, 320],
+  ] as const)
+    test(`${largeur} × ${hauteur} : la liste garde trois lignes, le menu s'atteint en défilant`, async () => {
+      const vue = await barre(largeur, hauteur);
+      expect(vue).toEqual({
+        entieres: 3,
+        defile: true,
+        listeDefile: true,
+        menuAtteint: true,
+        menuEntier: true,
+      });
+    }, 60_000);
+
+  for (const hauteur of [800, 520])
+    test(`1280 × ${hauteur} : seule la liste défile, comme avant`, async () => {
+      const vue = await barre(1280, hauteur);
+      expect(vue).toMatchObject({
+        defile: false,
+        listeDefile: true,
+        menuAtteint: true,
+      });
+    }, 60_000);
 });
