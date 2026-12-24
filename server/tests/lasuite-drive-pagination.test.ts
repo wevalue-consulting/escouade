@@ -275,6 +275,67 @@ describe("Fichiers, la suite de la liste (#1081)", () => {
     );
   });
 
+  test("un élément modifié pendant la lecture décale la suite : la liste est relue une fois (#2161)", async () => {
+    const { check } = setup(60);
+    const real = globalThis.fetch;
+    /** Combien de lectures un changement vient encore déranger. */
+    const deranger = async (fois: number) => {
+      let jour = 0;
+      globalThis.fetch = (async (input: URL, init: RequestInit) => {
+        const reponse = await real(input, init);
+        if (
+          input.pathname.endsWith("/children/") &&
+          !input.searchParams.has("page") &&
+          fois-- > 0
+        ) {
+          const dernier = [...fake.items.values()].at(-1);
+          if (dernier)
+            dernier.updatedAt = new Date(
+              Date.UTC(2027, 0, ++jour),
+            ).toISOString();
+        }
+        return reponse;
+      }) as unknown as typeof fetch;
+      try {
+        return await check();
+      } finally {
+        globalThis.fetch = real;
+      }
+    };
+    expect(await deranger(1)).toMatchObject({
+      args: { filename: "autre.txt" },
+    });
+  });
+
+  test("à la racine, la carte dit aussi les éléments modifiés en dernier, et ne promet rien d'un nom illisible (#2161)", async () => {
+    setup(120, 20, true);
+    const carte = async () =>
+      await readBeforeApproval(
+        "upload_file",
+        { filename: "autre.txt", content: "Contenu" },
+        async () => ({
+          url: fake.driveApiUrl,
+          actorId: "alice",
+          token: fake.issueAccessToken("alice"),
+        }),
+        fake.environment(),
+      );
+    expect(await carte()).toMatchObject({
+      args: {
+        folderCheck:
+          "Vérification partielle. Aucun des 100 éléments modifiés en dernier à la racine de Fichiers ne porte ce nom. Un élément plus ancien peut le porter : vérifiez la racine de Fichiers avant d'autoriser le dépôt.",
+      },
+    });
+    const premier = [...fake.items.values()][1];
+    if (!premier) throw new Error("Élément attendu.");
+    premier.title = "";
+    expect(await carte()).toMatchObject({
+      args: {
+        folderCheck: expect.stringContaining("peut déjà exister"),
+      },
+    });
+  });
+
   test("aucun repli sur 403 en cours de recherche, ni liste vide en cas de coupure ou de page incohérente", async () => {
     const { list, check } = setup(26);
     const real = globalThis.fetch;

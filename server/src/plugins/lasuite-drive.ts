@@ -1355,12 +1355,18 @@ async function sansHomonyme({
   // #1081 : même lecture avant la carte et à la reprise. Ne pas envoyer le nom
   // proposé en filtre à Fichiers avant l'accord. L'action children est déjà
   // celle du dépôt, son GET vérifie children_list avec le compte de la personne.
-  const children = await readListing(
-    ouverte,
-    environment,
-    { path, query: { ordering: "-updated_at" } },
-    MAX_LIST_ITEMS,
-  );
+  const lire = () =>
+    readListing(
+      ouverte,
+      environment,
+      { path, query: { ordering: "-updated_at" } },
+      MAX_LIST_ITEMS,
+    );
+  let children = await lire();
+  // #2161 : un élément modifié entre deux pages remonte en tête et décale la suite, ce qu'un lot en cours
+  // provoque de lui-même. Une seconde lecture, entière, suffit d'ordinaire ; sinon, le refus tient.
+  if (!children.ok && children.message === UNKNOWN_LIST)
+    children = await lire();
   if (ouverte.signal?.aborted)
     return { refusal: phraseAppelArrete("Fichiers") };
   if (!children.ok)

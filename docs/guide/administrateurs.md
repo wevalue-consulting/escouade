@@ -4563,17 +4563,21 @@ relue.
 
 **Un grand dossier ne fait jamais écraser un fichier** (#1081). Dans un dossier de plus de
 100 éléments, un homonyme au-delà de la limite échappe au contrôle : la carte signale le doute, et
-le dépôt reste possible si la personne l’autorise. Un lot recommencé, lui, est arrêté : ce qu'il vient de
-déposer est parmi les 100 éléments modifiés en dernier, donc refusé avant la carte (#2161). La carte le
-dit alors : « Aucun des 100 éléments modifiés en dernier dans ce dossier ne porte ce nom. » Si Fichiers ne
-suit pas l'ordre demandé, elle dit seulement qu'un élément du même nom peut déjà exister. Un dossier qui
-passe 100 éléments entre la carte et l'accord ne fait pas refuser l'accord. Fichiers v1.2.0 ne remplace pas alors le fichier
+le dépôt reste possible si la personne l’autorise. Dans ce cas, Fichiers v1.2.0 ne remplace pas le fichier
 existant : il donne à la nouvelle copie le suffixe suivant (`archive_01.txt`), et le reçu porte ce
 nom. Le même renommage s’applique quand un dépôt précédent est resté en attente dans le dossier,
 après un refus du stockage ou une coupure : Fichiers ne liste pas l’élément en attente, le contrôle
 ne le voit donc pas, et chaque nouveau dépôt du même nom devient `_01`, puis `_02`, sans refus
 « doublon ». Ce renommage n’existe que dans un dossier : au premier niveau, Fichiers accepte deux
 fichiers du même nom.
+
+**Un lot recommencé dans un grand dossier** (#2161). Un document que le lot vient de déposer est parmi les
+100 éléments modifiés en dernier : il est refusé avant la carte. Un document plus ancien que ces 100, par
+exemple le premier d'un lot de 150, n'est pas retrouvé. La carte dit ce qui a été vérifié : « Aucun des
+100 éléments modifiés en dernier dans ce dossier ne porte ce nom. » Il faut pour cela que Fichiers suive
+l'ordre demandé ; sinon, elle dit seulement qu'un élément du même nom peut déjà exister. Un dossier qui
+passe 100 éléments entre la carte et l'accord ne fait pas refuser l'accord. Une liste qui change pendant
+la lecture est relue une fois.
 
 **Après une interruption.** Un dépôt validé n'est jamais refait après une interruption.
 
