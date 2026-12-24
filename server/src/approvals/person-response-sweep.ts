@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { isThreadBusy } from "@openbot/toolkit/lease";
 import {
@@ -101,6 +102,48 @@ export function lanceurDesReprises(
   >,
 ): LanceurDesReprises {
   return runInSourceThread(createTurnRunner(options)) as LanceurDesReprises;
+}
+
+/** Ce qu'une reprise dit de son travail, comme les autres tours du serveur (`delivery/turn.ts`). */
+export type SignauxDeReprise = {
+  channels: Pick<ChannelStore, "signalBusy">;
+  /** Retire ce tour de l'état « travaille » du fil sans rien annoncer (`forgetTurn`). */
+  forgetTurn: (threadId: string, turn: string) => Promise<void>;
+};
+
+/**
+ * Escouade (#1901) : une reprise (après une validation, une réponse, une connexion ou une aide) dit
+ * « travaille » à son début et « a fini » à sa fin, comme une livraison, une tâche ou une tâche
+ * programmée. Avant, elle n'en disait rien : un message écrit juste avant sa fin restait « En
+ * attente » jusqu'à la relecture périodique de l'onglet, 15 secondes plus tard, et une autre
+ * réplique lisait la conversation libre pendant qu'elle tournait.
+ *
+ * Seulement autour des reprises : une livraison, une tâche et la file des messages passent par le
+ * même lanceur et annoncent déjà leur tour. Un signal perdu ne fait jamais échouer la reprise : la
+ * file retombe sur la relecture périodique.
+ */
+export function repriseAnnoncee(
+  lanceur: LanceurDesReprises,
+  { channels, forgetTurn }: SignauxDeReprise,
+): LanceurDesReprises {
+  const annoncee: TurnRunner = async (input) => {
+    const tour = `reprise:${randomUUID()}`;
+    await channels.signalBusy(input.threadId, true, tour).catch(() => {});
+    let refusee = false;
+    try {
+      return await lanceur(input);
+    } catch (error) {
+      refusee = isThreadBusy(error);
+      throw error;
+    } finally {
+      // Refusée par le verrou, la conversation est à un autre tour : son point reste allumé (#512).
+      await (refusee
+        ? forgetTurn(input.threadId, tour)
+        : channels.signalBusy(input.threadId, false, tour)
+      ).catch(() => {});
+    }
+  };
+  return annoncee as LanceurDesReprises;
 }
 
 /**
