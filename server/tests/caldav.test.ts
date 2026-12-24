@@ -56,6 +56,7 @@ import {
 } from "../src/plugins/catalogue";
 import { PluginRefusedError } from "../src/plugins/plugin-store/model";
 import { markdownText } from "../src/plugins/markdown-link";
+import { transportFor } from "../src/plugins/transport";
 import { markUntrusted } from "../src/untrusted-content";
 import {
   agendasFictifs,
@@ -467,11 +468,25 @@ describe.each(["radicale", "sabre"] as const)(
         end: "2026-12-22T09:30:00+01:00",
         description: "## Ordre du jour\n\n- **Budget**",
       };
-      const carte = await avant("create_reminder", args);
+      // Par le transport, comme le magasin : c'est à cette porte que les notes perdent leurs signes.
+      const avantLaCarte = async (ecrits: Record<string, unknown>) => {
+        const dOrigine = { ...process.env };
+        Object.assign(process.env, environnement(serveur));
+        try {
+          return await transportFor("caldav").readBeforeApproval?.(
+            "create_reminder",
+            ecrits,
+            async () => ({ url: "builtin://agenda", actorId: ALICE }),
+          );
+        } finally {
+          process.env = dOrigine;
+        }
+      };
+      const carte = await avantLaCarte(args);
       const vus = { ...args, description: "Ordre du jour\n\n- Budget" };
       expect(carte).toEqual({ args: vus });
       // La reprise de l'appel validé ne change plus rien.
-      expect(await avant("create_reminder", vus)).toBeNull();
+      expect(await avantLaCarte(vus)).toBeNull();
       expect((await appel("create_reminder", vus)).isError).toBe(false);
       const ecrits = [...(serveur.agendas.get("travail")?.objets ?? [])];
       const [ressource, ics] = ecrits.at(-1) ?? [];

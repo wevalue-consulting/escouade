@@ -53,7 +53,7 @@ Décisions
 1. Chiffrer les travaux
 
 - Action : Chiffrer ; Responsable : É. Durand ; Échéance : 20 janvier
-- Action : Prévenir ; Échéance : 5 janvier
+- Action : Prévenir ; Responsable : – ; Échéance : 5 janvier
 
 Source : délibération (https://exemple.gouv.fr/d_12)
 
@@ -67,7 +67,14 @@ describe("sansMiseEnForme", () => {
   });
 
   test("un second passage ne change plus rien : la reprise d'un appel validé écrit ce que la carte montrait", () => {
-    for (const texte of [COMPTE_RENDU, "**# Titre**", "***a***", "`**b**`"]) {
+    for (const texte of [
+      COMPTE_RENDU,
+      "**# Titre**",
+      "***a***",
+      "`**b**`",
+      "`\\*a\\*`",
+      "**\\# x** y",
+    ]) {
       const ecrit = sansMiseEnForme(texte);
       expect(sansMiseEnForme(ecrit)).toBe(ecrit);
     }
@@ -81,6 +88,10 @@ describe("sansMiseEnForme", () => {
     "> cité\n\nAlice\n---\nMairie",
     "Titre\n=====",
     "```\n**code**\n```",
+    "`**kwargs**` et `SELECT *a*`",
+    "Voir [doc](https://bon.test/&#x202E;fdp.exe) et ![a&#10;b](https://x.test)",
+    "![](https://x.test) ![]()",
+    '[doc](https://x.test "à lire")',
     "Voir <https://exemple.fr/a_b> ou https://exemple.fr/c_d_e",
     "Bonjour  \r\nligne\r\n\r\nfin ",
   ])("ce qui n'est pas une mise en forme reste : %j", (texte) => {
@@ -95,6 +106,45 @@ describe("sansMiseEnForme", () => {
       "plan (https://tiers.example/p.png)",
     );
     expect(sansMiseEnForme("[bob@a.fr](mailto:bob@a.fr)")).toBe("bob@a.fr");
+  });
+
+  test("un tableau ne fait jamais dépasser ce que la carte montre en entier", () => {
+    const lignes = (n: number) =>
+      Array.from({ length: n }, (_, i) => `| A${i} | É. Durand | 5 mai |`);
+    const tableau = (n: number) =>
+      ["| Action | Responsable | Échéance |", "|---|---|---|", ...lignes(n)]
+        .join("\n")
+        .concat("\n\nFin du texte");
+    expect(sansMiseEnForme(tableau(2))).toBe(
+      "- Action : A0 ; Responsable : É. Durand ; Échéance : 5 mai\n- Action : A1 ; Responsable : É. Durand ; Échéance : 5 mai\n\nFin du texte",
+    );
+    // Les titres répétés passeraient 2 000 caractères : ils ne sont écrits qu'une fois.
+    const long = sansMiseEnForme(tableau(55));
+    expect(long).toStartWith(
+      "Action ; Responsable ; Échéance\nA0 ; É. Durand ; 5 mai\nA1",
+    );
+    expect(long).toEndWith("Fin du texte");
+    expect(long.length).toBeLessThan(tableau(55).length);
+  });
+
+  test("un long titre et des milliers de lignes ne gonflent ni le texte ni le temps", () => {
+    for (const texte of [
+      `|${"t".repeat(9_900)}|\n|-|\n${"a\n".repeat(5_000)}`,
+      `|${"t".repeat(9_900)}|\n|-|\n${"|a\n".repeat(1_900)}`,
+      `|${"*a ".repeat(500)}|\n|-|\n${"|a\n".repeat(1_400)}`,
+      "_a*".repeat(6_600),
+      "[".repeat(19_000),
+    ]) {
+      const debut = performance.now();
+      expect(sansMiseEnForme(texte).length).toBeLessThanOrEqual(texte.length);
+      expect(performance.now() - debut).toBeLessThan(5_000);
+    }
+  });
+
+  test("une phrase collée sous un tableau reste une phrase", () => {
+    expect(
+      sansMiseEnForme("| a | b |\n|---|---|\n| 1 | 2 |\nCordialement"),
+    ).toBe("- a : 1 ; b : 2\nCordialement");
   });
 
   test("un texte que l'analyseur ne supporte pas reste tel quel", () => {

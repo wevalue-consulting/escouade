@@ -2704,10 +2704,13 @@ de mise en forme, ils sont retirés **avant la carte**, qui montre le texte tel 
 
 - « ## Décisions » devient « Décisions », et le gras ou l'italique perd ses étoiles ;
 - un lien garde son adresse : « délibération (https://…) » ;
-- chaque ligne d'un tableau devient une ligne « - Action : Chiffrer ; Échéance : 20 janvier ».
+- chaque ligne d'un tableau devient une ligne « - Action : Chiffrer ; Échéance : 20 janvier ». Si le
+  texte dépassait ainsi ce que la carte montre en entier, les titres des colonnes ne sont écrits
+  qu'une fois, au-dessus des lignes.
 
-Les puces, les numéros et les citations restent, comme un texte barré, qui se lirait sinon comme
-valable. Un texte de plus de 20 000 caractères n'est pas changé. Pour envoyer un compte rendu mis en
+Les puces, les numéros, les citations et le code restent, comme un texte barré, qui se lirait sinon
+comme valable. Un texte de plus de 20 000 caractères, ou très chargé en signes, n'est pas changé : la
+carte le montre alors avec ses signes. Pour envoyer un compte rendu mis en
 forme, copiez la réponse et collez-la dans votre messagerie, ou déposez-la dans Docs.
 
 **Un envoi par une application connectée garde ses barres obliques.** Un message posté par

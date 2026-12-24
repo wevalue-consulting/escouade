@@ -3,6 +3,8 @@
 import { type Extension, fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
+import { APPROVAL_PREVIEW_CHARS } from "../approvals/types";
+import { sansEchappementMarkdown } from "./markdown-link";
 
 type Racine = ReturnType<typeof fromMarkdown>;
 type Nodes = Racine | Racine["children"][number];
@@ -17,33 +19,56 @@ type Table = Extract<Nodes, { type: "table" }>;
  *
  * SEULS LES SIGNES PARTENT. Le texte est lu comme l'écran le lit (CommonMark et GFM), puis coupé aux
  * positions trouvées : les lignes, les espaces et tout ce qui n'est pas une mise en forme restent.
- *  - un titre `## X` devient `X`, le gras, l'italique et le code en ligne perdent leurs signes ;
+ *  - un titre `## X` devient `X`, le gras et l'italique perdent leurs signes ;
  *  - `[texte](adresse)` devient `texte (adresse)` : l'adresse n'est jamais cachée ;
- *  - chaque ligne d'un tableau devient `- Action : Chiffrer ; Échéance : 20 janvier`.
+ *  - chaque ligne d'un tableau devient `- Action : Chiffrer ; Échéance : 20 janvier`, ou, dans un long
+ *    texte, `Chiffrer ; 20 janvier` sous une ligne de titres.
+ *
+ * LE TEXTE NE S'ALLONGE PAS AU-DELÀ DE CE QUE LA CARTE MONTRE EN ENTIER. Sinon, un texte montré en
+ * entier serait coupé sur sa carte, ou refusé pour une longueur que le modèle n'a pas écrite.
  *
  * RESTENT, ET C'EST VOULU : les puces, les numéros, `>` et `---`, qu'un courriel en texte brut emploie
- * aussi ; un titre souligné ; un bloc de code ; `~~barré~~`, dont le texte se lirait comme valable
- * sans ses signes ; une étoile entre deux lettres ou deux chiffres (`2*3*4`) ; `__init__`.
+ * aussi ; un titre souligné ; le code, dont chaque signe compte ; `~~barré~~`, dont le texte se lirait
+ * comme valable sans ses signes ; une étoile entre deux lettres ou deux chiffres (`2*3*4`) ;
+ * `__init__` ; un lien ou une image dont l'adresse s'écrit avec une entité ou un échappement, que
+ * l'analyseur décode : `&#x202E;` deviendrait un caractère qui renverse l'affichage de la carte.
  */
 export function sansMiseEnForme(texte: string): string {
-  // Aucun courriel ni brouillon de la messagerie n'est plus long, et l'analyse coûterait trop au-delà.
+  // Bornes de l'analyse, synchrone : un texte que personne n'écrit dans un courriel reste tel quel.
   if (texte.length > MAX_ANALYSE) return texte;
-  // Un signe peut en cacher un autre (`**# Titre**`). La reprise d'un appel validé repasse par ici :
-  // elle ne doit plus rien changer à ce que la carte a montré.
+  if ((texte.match(/[*_`[\]|<>~]/g)?.length ?? 0) > MAX_SIGNES) return texte;
+  const limite = Math.max(texte.length, APPROVAL_PREVIEW_CHARS);
+  return (
+    jusquAuBout(texte, limite, true) ??
+    jusquAuBout(texte, limite, false) ??
+    texte
+  );
+}
+
+/**
+ * Un signe peut en cacher un autre (`**# Titre**`). La reprise d'un appel validé repart du texte de la
+ * carte et repasse par ici, après le retrait des barres obliques : rien ne doit plus y changer, sans
+ * quoi l'accord ne vaudrait plus. Null : pas de forme stable, ou un texte trop long.
+ */
+function jusquAuBout(
+  texte: string,
+  limite: number,
+  titresRepetes: boolean,
+): string | null {
   let ecrit = texte;
   for (let tour = 0; tour < MAX_TOURS; tour++) {
     let suivant: string;
     try {
-      suivant = unTour(ecrit);
+      suivant = unTour(ecrit, titresRepetes);
     } catch {
-      // Des milliers de citations imbriquées débordent l'analyseur : le texte reste celui du modèle.
-      return texte;
+      // Des citations très imbriquées débordent l'analyseur ; un tableau dépasserait la limite.
+      return null;
     }
     if (suivant === ecrit) return ecrit;
-    ecrit = suivant;
+    ecrit = sansEchappementMarkdown(suivant);
+    if (ecrit.length > limite || !ecrit.trim()) return null;
   }
-  // Pas de forme stable : rien n'est changé, et la carte montre le texte du modèle.
-  return texte;
+  return null;
 }
 
 /** Les arguments d'une écriture, `cle` passée par {@link sansMiseEnForme}, ou null si rien ne change. */
@@ -62,7 +87,30 @@ export const TEXTE_BRUT =
   "Sent as plain text: no Markdown (no #, **, tables or [text](link)).";
 export const CORPS_EN_TEXTE_BRUT = `The text of the message. ${TEXTE_BRUT}`;
 
+/**
+ * L'agenda CalDAV, dont les notes (`description`) partent en texte brut. La lecture avant la carte
+ * reçoit déjà le texte sans signes, et ce qu'elle rend le porte : elle n'a rien à en savoir.
+ */
+export function notesEnTexteBrut<Reste extends unknown[], Rendu>(
+  lire: (
+    outil: string,
+    args: Record<string, unknown>,
+    ...reste: Reste
+  ) => Promise<Rendu>,
+) {
+  return async (
+    outil: string,
+    args: Record<string, unknown>,
+    ...reste: Reste
+  ): Promise<Rendu | { args: Record<string, unknown> }> => {
+    const ecrits = champSansMiseEnForme(args, "description");
+    const rendu = await lire(outil, ecrits ?? args, ...reste);
+    return rendu === null && ecrits ? { args: ecrits } : rendu;
+  };
+}
+
 const MAX_ANALYSE = 20_000;
+const MAX_SIGNES = 2_000;
 const MAX_TOURS = 5;
 
 /** `texte.slice(debut, fin)` remplacé par `par`. */
@@ -70,7 +118,7 @@ type Coupe = { debut: number; fin: number; par: string };
 
 const LETTRE = /[\p{L}\p{N}]/u;
 
-function unTour(texte: string): string {
+function unTour(texte: string, titresRepetes: boolean): string {
   const racine = fromMarkdown(texte, {
     // `~30 à ~40` n'est pas barré.
     extensions: [gfm({ singleTilde: false })],
@@ -78,7 +126,7 @@ function unTour(texte: string): string {
     mdastExtensions: [gfmFromMarkdown() as unknown as Extension[]],
   });
   const coupes: Coupe[] = [];
-  relever(racine, texte, coupes, false);
+  relever(racine, texte, coupes, { cite: false, titresRepetes });
   return appliquer(texte, 0, texte.length, coupes);
 }
 
@@ -108,26 +156,24 @@ function relever(
   noeud: Nodes,
   texte: string,
   coupes: Coupe[],
-  cite: boolean,
+  lecture: { cite: boolean; titresRepetes: boolean },
 ): void {
   const place = bornes(noeud);
   if (!place) return;
   const [debut, fin] = place;
   if (noeud.type === "table") {
     // Les lignes d'un tableau cité portent les `>` de la citation : il reste tel quel.
-    if (!cite) coupes.push({ debut, fin, par: tableauEnLignes(noeud, texte) });
-    return;
-  }
-  if (noeud.type === "inlineCode") {
-    const signes = /^`+/.exec(texte.slice(debut, fin))?.[0].length ?? 0;
-    coupes.push(
-      { debut, fin: debut + signes, par: "" },
-      { debut: fin - signes, fin, par: "" },
-    );
+    if (!lecture.cite)
+      coupes.push({
+        debut,
+        fin,
+        par: tableauEnLignes(noeud, texte, lecture.titresRepetes),
+      });
     return;
   }
   if (noeud.type === "image") {
-    coupes.push({ debut, fin, par: avecAdresse(noeud.alt ?? "", noeud.url) });
+    if (noeud.alt && telQuel(texte, debut, fin, noeud.alt, noeud))
+      coupes.push({ debut, fin, par: avecAdresse(noeud.alt, noeud.url) });
     return;
   }
   if (!("children" in noeud)) return;
@@ -152,13 +198,37 @@ function relever(
       // `__init__` est un nom de fichier.
       const nom = /^__\w+__$/.test(texte.slice(debut, fin));
       if (!colle && !nom) garder();
-    } else if (noeud.type === "link" && texte[debut] === "[") {
+    } else if (
+      noeud.type === "link" &&
+      texte[debut] === "[" &&
+      telQuel(texte, dernier, fin, "", noeud)
+    ) {
       const dit = texte.slice(premier, dernier);
       garder(avecAdresse(dit, noeud.url).slice(dit.length));
     }
   }
   for (const enfant of noeud.children)
-    relever(enfant, texte, coupes, cite || noeud.type === "blockquote");
+    relever(enfant, texte, coupes, {
+      ...lecture,
+      cite: lecture.cite || noeud.type === "blockquote",
+    });
+}
+
+/** L'adresse, et le texte d'une image, écrits en toutes lettres dans la source ; sans titre à perdre. */
+function telQuel(
+  texte: string,
+  debut: number,
+  fin: number,
+  alt: string,
+  lien: { url: string; title?: string | null },
+): boolean {
+  const source = texte.slice(debut, fin);
+  return (
+    !!lien.url &&
+    !lien.title &&
+    source.includes(alt) &&
+    source.includes(lien.url)
+  );
 }
 
 /** `texte (adresse)` ; l'adresse seule quand le texte la dit déjà. */
@@ -168,34 +238,56 @@ function avecAdresse(texte: string, adresse: string): string {
   return texte ? `${texte} (${nue})` : nue;
 }
 
-function tableauEnLignes(tableau: Table, texte: string): string {
-  const [entetes = [], ...lignes] = tableau.children.map((ligne) =>
-    ligne.children.map((cellule) => {
-      const coupes: Coupe[] = [];
-      for (const enfant of cellule.children)
-        relever(enfant, texte, coupes, false);
-      const debut = cellule.children[0] && bornes(cellule.children[0])?.[0];
-      const dernier = cellule.children.at(-1);
-      const fin = dernier && bornes(dernier)?.[1];
-      if (debut === undefined || fin === undefined) return "";
-      return appliquer(texte, debut, fin, coupes)
-        .replaceAll("\\|", "|")
-        .replace(/<br\s*\/?>/gi, ", ")
-        .trim();
-    }),
-  );
-  if (lignes.length === 0) return entetes.filter(Boolean).join(" ; ");
+function tableauEnLignes(
+  tableau: Table,
+  texte: string,
+  titresRepetes: boolean,
+): string {
+  const [entetes = [], ...lignes] = tableau.children.map((ligne) => {
+    const place = bornes(ligne);
+    // GFM prend pour une ligne du tableau celle qui le suit sans ligne vide : elle reste une phrase.
+    if (place && !texte.slice(...place).includes("|"))
+      return texte.slice(...place).trim();
+    return ligne.children.map((cellule) => celluleEnTexte(cellule, texte));
+  });
+  if (typeof entetes === "string") return entetes;
+  if (!titresRepetes || lignes.length === 0)
+    return [entetes, ...lignes]
+      .map((ligne) => (typeof ligne === "string" ? ligne : ligne.join(" ; ")))
+      .join("\n");
+  // Mesuré avant d'être écrit : un long titre répété à chaque ligne remplirait la mémoire.
+  if (entetes.join(" :  ; ").length * lignes.length > 2 * MAX_ANALYSE)
+    throw new RangeError("tableau trop long");
   return lignes
     .map((ligne) =>
-      ligne
-        .map((valeur, rang) => {
-          const entete = entetes[rang];
-          return valeur && entete ? `${entete} : ${valeur}` : valeur;
-        })
-        .filter(Boolean)
-        .join(" ; "),
+      typeof ligne === "string"
+        ? ligne
+        : `- ${ligne
+            .map((valeur, rang) =>
+              entetes[rang] ? `${entetes[rang]} : ${valeur}` : valeur,
+            )
+            .join(" ; ")}`,
     )
-    .filter(Boolean)
-    .map((ligne) => `- ${ligne}`)
     .join("\n");
+}
+
+/** Le texte d'une cellule, sur une ligne ; `–` quand elle est vide, pour que les autres se comptent. */
+function celluleEnTexte(
+  cellule: Table["children"][number]["children"][number],
+  texte: string,
+): string {
+  const coupes: Coupe[] = [];
+  for (const enfant of cellule.children)
+    relever(enfant, texte, coupes, { cite: false, titresRepetes: false });
+  const premier = cellule.children[0];
+  const dernier = cellule.children.at(-1);
+  const debut = premier && bornes(premier)?.[0];
+  const fin = dernier && bornes(dernier)?.[1];
+  if (debut === undefined || fin === undefined) return "–";
+  return (
+    appliquer(texte, debut, fin, coupes)
+      .replaceAll("\\|", "|")
+      .replace(/<br\s*\/?>/gi, ", ")
+      .trim() || "–"
+  );
 }
