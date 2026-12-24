@@ -215,10 +215,7 @@ export async function runSuites(suites: string[]): Promise<{
   for (const line of run.sortie.split("\n")) {
     const header = suites.find((name) => line.trim() === `${name}:`);
     if (header) current = header;
-    else if (
-      line.startsWith("(fail) ") &&
-      !line.startsWith("(fail) (unnamed)")
-    ) {
+    else if (estUnTestNommeEnEchec(line)) {
       failedTests++;
       if (current) failedSuites.add(current);
     }
@@ -307,8 +304,16 @@ export const AFFICHE: Record<Verdict, string> = {
   invalide: "INVALIDE",
 };
 
-/** Escouade (#517) : un verdict, et pour un mutant invalide, la première erreur de chargement. */
-export type Jugement = { verdict: Verdict; chargement?: string };
+/**
+ * Escouade (#517) : un verdict, et pour un mutant invalide, la première erreur de chargement. Escouade
+ * (#542) : `horsTest` dit qu'une suite a échoué sans qu'aucun test nommé n'échoue : le mutant survit,
+ * et la même suite sans mutant n'est pas verte ({@link sansEchec}).
+ */
+export type Jugement = {
+  verdict: Verdict;
+  chargement?: string;
+  horsTest?: true;
+};
 
 /**
  * Escouade (#517) : ce qu'un lancement dit du mutant, pour les bancs qui jugent eux-mêmes (ceux qui
@@ -316,25 +321,97 @@ export type Jugement = { verdict: Verdict; chargement?: string };
  *
  * - **invalide** : un fichier ne se charge plus (`erreursDeChargement`), que la suite ait échoué ou
  *   non. Ces bancs le comptaient tué, puisque la suite sortait en erreur.
- * - **tué** : la suite n'a pas réussi (code non nul, ou borne atteinte). Ces bancs comptent ainsi depuis
- *   toujours, une erreur levée hors d'un test comprise ; le banc commun, lui, ne compte qu'un test
- *   nommé en échec. Cet écart est gardé : le changer changerait des verdicts.
- * - **survit** : la suite a réussi.
+ * - **tué** : un test nommé a échoué, ou la borne est atteinte. Escouade (#542) : la règle du banc
+ *   commun. Ces bancs comptaient aussi une erreur levée hors de tout test ; mesuré le 24 décembre
+ *   2026 sur les treize bancs concernés, aucun verdict ne tenait à cet écart.
+ * - **survit** : aucun test nommé n'a échoué. `horsTest` dit que la suite a échoué quand même.
  */
 export function jugerLeLancement(run: Lancement): Jugement {
   const [chargement] = run.erreursDeChargement;
   if (chargement !== undefined) return { verdict: "invalide", chargement };
-  return { verdict: run.ok ? "survit" : "tué" };
+  if (run.borneAtteinte || testsNommesEnEchec(run.sortie).length > 0)
+    return { verdict: "tué" };
+  return run.ok ? { verdict: "survit" } : { verdict: "survit", horsTest: true };
+}
+
+/**
+ * Escouade (#542) : ce qu'un banc exige de chaque suite avant son premier mutant : elle passe, sans
+ * erreur hors d'un test non plus. Un mutant « tué » par une suite déjà rouge ne prouve rien.
+ */
+export function sansEchec(jugement: Jugement): boolean {
+  return jugement.verdict === "survit" && !jugement.horsTest;
+}
+
+/** Les lignes `(fail)` des tests nommés en échec, telles que bun les écrit. */
+function testsNommesEnEchec(sortie: string): string[] {
+  return sortie.split("\n").filter(estUnTestNommeEnEchec);
+}
+
+function estUnTestNommeEnEchec(ligne: string): boolean {
+  return ligne.startsWith("(fail) ") && !ligne.startsWith("(fail) (unnamed)");
+}
+
+/**
+ * Escouade (#542) : plusieurs suites pour un même mutant, lancées dans l'ordre, et leur verdict commun.
+ *
+ * - **invalide** dès qu'une suite le dit, et les suivantes ne sont pas lancées : un fichier qui ne se
+ *   charge plus ne dit rien des tests, même si une suite d'avant a échoué ;
+ * - **tué** si une suite au moins l'a tué et qu'aucune ne le dit invalide. Les suites d'après tournent
+ *   donc encore : s'arrêter au premier échec cachait un fichier qui ne se charge plus dans la suivante ;
+ * - **survit** sinon.
+ */
+export async function jugerLesSuites(
+  suites: readonly (() => Promise<Jugement>)[],
+): Promise<Jugement> {
+  let retenu: Jugement = { verdict: "survit" };
+  for (const juger of suites) {
+    const lu = await juger();
+    if (lu.verdict === "invalide") return lu;
+    if (lu.verdict === "tué" || (lu.horsTest && retenu.verdict !== "tué"))
+      retenu = lu;
+  }
+  return retenu;
+}
+
+/**
+ * Escouade (#542) : les mutants que le passage doit jouer, chacun avec son numéro (sa place dans le
+ * banc, à partir de 1) : ceux dont les numéros sont donnés en arguments, tous sinon.
+ *
+ * Un argument qui n'est pas le numéro d'un mutant arrête le banc avant toute suite. Ignoré, il lançait
+ * tous les mutants à la place du seul demandé ; et un numéro trop grand n'en jouait aucun, et passait.
+ */
+export function mutantsDemandes<M extends object>(
+  mutants: readonly M[],
+  argumentsDuBanc: readonly string[] = process.argv.slice(2),
+): (M & { n: number })[] {
+  const inconnus = argumentsDuBanc.filter((argument) => {
+    const [numero] = numerosDemandes([argument]);
+    return numero === undefined || numero > mutants.length;
+  });
+  if (inconnus.length > 0) {
+    console.error(
+      `${inconnus.join(", ")} : pas un numéro de mutant de ce banc (de 1 à ${mutants.length}). Rien n'est lancé.`,
+    );
+    process.exit(1);
+  }
+  const demandes = numerosDemandes(argumentsDuBanc);
+  return mutants
+    .map((mutant, index) => ({ ...mutant, n: index + 1 }))
+    .filter(({ n }) => demandes.length === 0 || demandes.includes(n));
 }
 
 /** Escouade (#517) : la ligne d'un mutant, avec l'erreur de chargement d'un mutant invalide. */
 export function ligneDuJugement(jugement: Jugement, nom: string): string {
-  return `${AFFICHE[jugement.verdict]} ${nom}${jugement.chargement ? ` (${jugement.chargement})` : ""}`;
+  const precision =
+    jugement.chargement ??
+    (jugement.horsTest ? "la suite échoue, mais aucun test nommé" : undefined);
+  return `${AFFICHE[jugement.verdict]} ${nom}${precision ? ` (${precision})` : ""}`;
 }
 
 /**
  * Escouade (#517) : le compte final d'un passage, et son code de sortie. Un mutant invalide n'est
  * compté ni tué ni survivant (#495) ; sans invalide, la ligne est celle d'avant, octet pour octet.
+ * Escouade (#542) : un passage qui n'a joué ni annoncé aucun mutant sort en erreur : il ne prouve rien.
  */
 export function bilanDesMutants(
   verdicts: readonly Verdict[],
@@ -352,6 +429,10 @@ export function bilanDesMutants(
     console.error(
       "Un mutant INVALIDE rend un fichier illisible : il ne dit rien des tests, il est à réécrire.",
     );
+  if (verdicts.length === 0 && nonMesures === 0) {
+    console.error("Aucun mutant joué : ce passage ne prouve rien.");
+    return 1;
+  }
   return survivants === 0 && invalides === 0 && nonMesures === 0 ? 0 : 1;
 }
 
@@ -364,10 +445,7 @@ export async function jouerLesMutants(
   { needsDatabase }: { needsDatabase: Set<string> },
 ): Promise<never> {
   const database = Boolean(process.env.TEST_DATABASE_URL?.trim());
-  const only = numerosDemandes(process.argv.slice(2));
-  const chosen = mutants
-    .map((mutant, index) => ({ ...mutant, n: index + 1 }))
-    .filter((mutant) => only.length === 0 || only.includes(mutant.n));
+  const chosen = mutantsDemandes(mutants);
   /*
    * Sans base, un mutant se mesure sur ses suites sans base, s'il en a ; ceux qui n'ont qu'une suite
    * d'intégration sont annoncés non mesurés.

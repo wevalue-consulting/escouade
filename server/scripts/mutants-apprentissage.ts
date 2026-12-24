@@ -30,8 +30,11 @@ import {
   bilanDesMutants,
   type Jugement,
   jugerLeLancement,
+  jugerLesSuites,
   lancerSuite,
   ligneDuJugement,
+  mutantsDemandes,
+  sansEchec,
   type Verdict,
   verifierLesTextes,
 } from "./support/mutants";
@@ -1267,6 +1270,9 @@ if (process.argv.includes("--ancres")) {
   process.exit(0);
 }
 
+// Escouade (#542) : les seuls numéros donnés en arguments, tous sinon.
+const CHOISIS = mutantsDemandes(MUTANTS);
+
 if (!process.env.TEST_DATABASE_URL?.trim()) {
   console.error(
     "TEST_DATABASE_URL est requis : la suite d'intégration de l'apprentissage tourne sur une base migrée.",
@@ -1289,28 +1295,28 @@ const SANS_LE_TEST_DES_ANCRES = "^(?!.*--ancres)";
  * suite tourner.
  *
  * Escouade (#517) : jugé par le juge commun (`jugerLeLancement`) : un fichier qui ne se charge plus
- * rend le mutant INVALIDE, ni tué ni survivant. La première suite qui ne passe pas décide, comme
- * avant ; les suivantes ne sont pas lancées.
+ * rend le mutant INVALIDE, ni tué ni survivant. Escouade (#542) : toutes les suites tournent
+ * (`jugerLesSuites`), pour qu'il l'emporte sur un échec dans une autre.
  */
-async function juger(): Promise<Jugement> {
-  for (const { dossier, fichiers } of SUITES) {
-    const run = await lancerSuite(
-      ["test", "-t", SANS_LE_TEST_DES_ANCRES, ...fichiers],
-      { cwd: dossier },
-    );
-    const jugement = jugerLeLancement(run);
-    if (jugement.verdict !== "survit") return jugement;
-  }
-  return { verdict: "survit" };
+function juger(): Promise<Jugement> {
+  return jugerLesSuites(
+    SUITES.map(({ dossier, fichiers }) => async () => {
+      const run = await lancerSuite(
+        ["test", "-t", SANS_LE_TEST_DES_ANCRES, ...fichiers],
+        { cwd: dossier },
+      );
+      return jugerLeLancement(run);
+    }),
+  );
 }
 
-if ((await juger()).verdict !== "survit") {
+if (!sansEchec(await juger())) {
   console.error("Les suites échouent sans mutant : rien à mesurer.");
   process.exit(1);
 }
 
 const verdicts: Verdict[] = [];
-for (const mutant of MUTANTS) {
+for (const mutant of CHOISIS) {
   const mute = muter(mutant) as Map<string, string>;
   // Tous les fichiers du mutant, rendus ensemble, même sur un signal.
   const jugement = await avecLesFichiersMutes(
@@ -1322,6 +1328,6 @@ for (const mutant of MUTANTS) {
     () => juger(),
   );
   verdicts.push(jugement.verdict);
-  console.log(ligneDuJugement(jugement, mutant.name));
+  console.log(ligneDuJugement(jugement, `${mutant.n}. ${mutant.name}`));
 }
 process.exit(bilanDesMutants(verdicts));

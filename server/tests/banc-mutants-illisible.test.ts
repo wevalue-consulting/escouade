@@ -379,14 +379,78 @@ describe("un banc qui juge lui-même passe par le juge commun (#517)", () => {
       /^INVALIDE le module importé n'existe plus \(error: Cannot find module '\.\/voisin-absent\.ts' from '.+cible\.ts'\)$/m,
     );
     expect(banc.sortie).toMatch(/^tué +la valeur lue change$/m);
-    expect(banc.sortie).toContain("\n1/1 mutants tués, 1 invalide.\n");
+    // #542 : un échec hors de tout test nommé ne tue pas, et il est dit.
+    expect(banc.sortie).toMatch(
+      /^SURVIT +le module lève en se chargeant \(la suite échoue, mais aucun test nommé\)$/m,
+    );
+    expect(banc.sortie).toContain("\n1/2 mutants tués, 1 invalide.\n");
     expect(banc.erreurs).toContain(
       "Un mutant INVALIDE rend un fichier illisible",
     );
     // Une fois sans mutant, une fois par mutant.
-    expect(readFileSync(marque, "utf8")).toBe("lancée\n".repeat(3));
+    expect(readFileSync(marque, "utf8")).toBe("lancée\n".repeat(4));
     expect(readFileSync(cible, "utf8")).toBe(CIBLE);
   }, 60_000);
+
+  test("une suite qui échoue hors de tout test, sans mutant, arrête le banc (#542)", async () => {
+    const { cible, marque } = cibleEtMarque();
+    writeFileSync(cible, `${CIBLE}\nthrow new Error("déjà cassé");\n`);
+
+    const banc = await piloter(
+      { BANC_CIBLE: cible, BANC_MARQUE: marque },
+      join(import.meta.dir, "fixtures", "banc-mutants", "juge-lui-meme.ts"),
+    );
+
+    expect(banc.code).toBe(1);
+    expect(banc.sortie).toBe("");
+    expect(banc.erreurs).toContain("échoue sans mutant : rien à mesurer.");
+    expect(readFileSync(marque, "utf8")).toBe("lancée\n");
+  }, 60_000);
+
+  test("plusieurs suites : un INVALIDE l'emporte sur un échec d'une autre, quel que soit l'ordre (#542)", async () => {
+    const juger = async (...verdicts: string[]) => {
+      const run = Bun.spawnSync([
+        process.execPath,
+        join(
+          import.meta.dir,
+          "fixtures",
+          "banc-mutants",
+          "ordre-des-suites.ts",
+        ),
+        ...verdicts,
+      ]);
+      return JSON.parse(run.stdout.toString());
+    };
+    expect(await juger("tué", "invalide")).toEqual({
+      lues: ["tué", "invalide"],
+      verdict: "invalide",
+    });
+    expect(await juger("invalide", "tué")).toEqual({
+      lues: ["invalide"],
+      verdict: "invalide",
+    });
+    expect(await juger("survit", "tué", "survit")).toEqual({
+      lues: ["survit", "tué", "survit"],
+      verdict: "tué",
+    });
+    expect(await juger("survit", "survit")).toEqual({
+      lues: ["survit", "survit"],
+      verdict: "survit",
+    });
+  });
+
+  test("tout le code de l'app s'analyse : un mutant illisible y serait vu (#542)", () => {
+    // Un fichier d'origine que l'analyseur refuse cache l'erreur de son mutant (`erreurDAnalyse`).
+    const app = join(import.meta.dir, "..", "..", "app", "src");
+    const lus = [...new Bun.Glob("**/*.{ts,tsx}").scanSync(app)];
+    expect(lus.length).toBeGreaterThan(100);
+    const illisibles = lus.flatMap((nom) => {
+      const chemin = join(app, nom);
+      const erreur = erreurDAnalyse(chemin, readFileSync(chemin, "utf8"));
+      return erreur === undefined ? [] : [`${nom} : ${erreur}`];
+    });
+    expect(illisibles).toEqual([]);
+  }, 30_000);
 
   test("les numéros demandés : les entiers strictement positifs, dans leur ordre", () => {
     expect(numerosDemandes([])).toEqual([]);

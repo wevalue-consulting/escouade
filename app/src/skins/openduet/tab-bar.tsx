@@ -82,11 +82,11 @@ export function TabBar({ current }: { current: OpenDuetTab }) {
           </Link>
         ) : (
           <Link
+            key={id}
             {...TASKS_LINK}
             aria-current={on ? "page" : undefined}
             aria-label={name}
             className={className}
-            key={id}
           >
             {body}
           </Link>

@@ -28,6 +28,7 @@ import {
   jugerLeLancement,
   lancerSuite,
   ligneDuJugement,
+  sansEchec,
   verifierLesTextes,
 } from "./support/mutants";
 
@@ -513,10 +514,12 @@ const MUTANTS: Mutant[] = [
     to: "const IDNA_IGNORED = /[\\p{Cf}\\p{Mn}\\u1806]/gu;",
   },
   {
+    // Escouade (#542) : la carte de la catégorie se rend ici. Plus bas, `closed` ne vaut que « laisser
+    // la main », que `naming` rend tel quel : le même mutant y serait équivalent.
     name: "une catégorie fermée en « demander » ne nomme pas les sites que l'autorisation ouvre",
     file: POLICY,
-    from: "    if (closed) return naming(closed);",
-    to: "    if (closed) return closed;",
+    from: "      return naming(alwaysAsks(candidate) ?? closed);",
+    to: "      return alwaysAsks(candidate) ?? closed;",
   },
   {
     name: "une carte « toujours » ne nomme pas les sites que l'autorisation ouvre",
@@ -878,7 +881,7 @@ const measured = only.length
   : MUTANTS;
 
 for (const suite of new Set(measured.map((m) => m.suite ?? RULE_SUITE)))
-  if ((await runSuite(suite)).verdict !== "survit") {
+  if (!sansEchec(await runSuite(suite))) {
     console.error(`${suite.file} échoue sans mutant : rien à mesurer.`);
     process.exit(1);
   }

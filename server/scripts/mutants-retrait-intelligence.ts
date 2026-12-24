@@ -27,6 +27,8 @@ import {
   jugerLeLancement,
   lancerSuite,
   ligneDuJugement,
+  mutantsDemandes,
+  sansEchec,
   verifierLesTextes,
 } from "./support/mutants";
 
@@ -319,8 +321,11 @@ verifierLesTextes(
   })),
 );
 
+// Escouade (#542) : les seuls numéros donnés en arguments, tous sinon.
+const CHOISIS = mutantsDemandes(MUTANTS);
+
 const database = Boolean(process.env.TEST_DATABASE_URL?.trim());
-const measured = MUTANTS.filter(
+const measured = CHOISIS.filter(
   (mutant) => database || !INTEGRATION_SUITES.has(mutant.suite),
 );
 const runs = new Map<string, Mutant>();
@@ -328,7 +333,7 @@ for (const mutant of measured)
   runs.set(`${mutant.where ?? "server"} ${mutant.suite}`, mutant);
 for (const [run, { suite, where }] of runs) {
   const reference = await runSuite(suite, where ?? "server");
-  if (reference.jugement.verdict !== "survit") {
+  if (!sansEchec(reference.jugement)) {
     console.error(`${run} échoue sans mutant : rien à mesurer.`);
     console.error(reference.output.slice(-4000));
     process.exit(1);
@@ -355,12 +360,15 @@ for (const mutant of measured) {
     runSuite(mutant.suite, mutant.where ?? "server"),
   );
   results.push({
-    name: mutant.name,
+    name: `${mutant.n}. ${mutant.name}`,
     jugement: run.jugement,
     evidence: evidence(mutant.suite, run.output),
   });
   console.log(
-    ligneDuJugement(run.jugement, `${mutant.name} (${mutant.suite})`),
+    ligneDuJugement(
+      run.jugement,
+      `${mutant.n}. ${mutant.name} (${mutant.suite})`,
+    ),
   );
 }
 
@@ -369,9 +377,11 @@ for (const { name, jugement, evidence: lines } of results) {
   console.log(`\n${ligneDuJugement(jugement, name)}`);
   for (const line of lines) console.log(`    ${line}`);
 }
-const unmeasured = MUTANTS.filter((mutant) => !measured.includes(mutant));
+const unmeasured = CHOISIS.filter((mutant) => !measured.includes(mutant));
 for (const mutant of unmeasured) {
-  console.log(`NON MESURÉ ${mutant.name} (TEST_DATABASE_URL absent)`);
+  console.log(
+    `NON MESURÉ ${mutant.n}. ${mutant.name} (TEST_DATABASE_URL absent)`,
+  );
 }
 process.exit(
   bilanDesMutants(

@@ -31,7 +31,8 @@ import {
   jugerLeLancement,
   lancerSuite,
   ligneDuJugement,
-  numerosDemandes,
+  mutantsDemandes,
+  sansEchec,
   verifierLesTextes,
 } from "./support/mutants";
 
@@ -225,11 +226,14 @@ const MUTANTS: Mutant[] = [
     workspace: "app",
   },
   {
+    // Escouade (#542) : depuis #601, le compte d'une autre personne est refusé pour toute application,
+    // sans lire ce réglage. Il ferme encore l'hôte de Docs aux serveurs ajoutés à la main, et c'est la
+    // suite de la configuration qui le voit.
     name: "Docs n'est plus réservé au compte de la personne",
     file: CATALOGUE,
     from: '    askerAccountOnly: true,\n    docsUrl:\n      "https://github.com/suitenumerique/docs/',
     to: '    docsUrl:\n      "https://github.com/suitenumerique/docs/',
-    suite: INTEGRATION,
+    suite: CONFIG_SUITE,
   },
   {
     name: "le registre donne à Docs le transport de Microsoft 365",
@@ -719,12 +723,8 @@ verifierLesTextes(
   })),
 );
 
-// Escouade (#517) : les numéros donnés en arguments, tous sinon, comme dans le banc commun.
-const demandes = numerosDemandes(process.argv.slice(2));
-const choisis = MUTANTS.map((mutant, index) => ({
-  ...mutant,
-  n: index + 1,
-})).filter((mutant) => demandes.length === 0 || demandes.includes(mutant.n));
+// Escouade (#517, #542) : les numéros donnés en arguments, tous sinon, comme dans le banc commun.
+const choisis = mutantsDemandes(MUTANTS);
 const database = Boolean(process.env.TEST_DATABASE_URL?.trim());
 const measured = choisis.filter(
   (mutant) =>
@@ -738,7 +738,7 @@ const suites = new Map(
   ]),
 );
 for (const { suite, workspace } of suites.values()) {
-  if ((await runSuite(suite, workspace)).verdict !== "survit") {
+  if (!sansEchec(await runSuite(suite, workspace))) {
     console.error(`${suite} échoue sans mutant : rien à mesurer.`);
     process.exit(1);
   }
