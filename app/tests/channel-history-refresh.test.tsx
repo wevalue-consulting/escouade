@@ -8,6 +8,7 @@ import { act, cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { z } from "zod";
 import { ChannelChat } from "@/components/channels/channel-chat";
+import { stashSentFirstMessage } from "@/components/channels/transcript-messages";
 import {
   type AgentChannel,
   type ChannelPage,
@@ -829,6 +830,30 @@ test("a UI send waits for mount history before adding its message", async () => 
     role: "user",
     content: "Send after restore",
   });
+});
+
+test("#2130 : un premier message parti avec sa pièce reste à l'écran pendant la relecture du fil, et ne part pas une seconde fois", async () => {
+  const pending = delayedResponse();
+  const words = "Prepare the minutes from this file.";
+  stashSentFirstMessage(channel.id, words);
+  const view = mounting(() => pending.promise);
+  expect(view.getByText(words)).toBeTruthy();
+  expect(view.queryByText("Loading conversation")).toBeNull();
+  await waitFor(() => expect(historyReads).toHaveLength(1));
+  expect(view.getByText(words)).toBeTruthy();
+  expect(view.queryByText("Loading conversation")).toBeNull();
+  await act(async () =>
+    pending.resolve(
+      stored([{ id: "received", role: "user", content: words }, fresh]),
+    ),
+  );
+  await view.findByText(fresh.content);
+  expect(view.getAllByText(words)).toHaveLength(1);
+  expect(currentAgent().messages.map((message) => message.id)).toEqual([
+    "received",
+    fresh.id,
+  ]);
+  expect(runRequests).toHaveLength(0);
 });
 
 test("an unmounted history read cannot append messages to its former agent", async () => {

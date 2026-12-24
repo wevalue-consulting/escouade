@@ -19,6 +19,7 @@ import {
   toAgentOptions,
 } from "@/components/channels/composer";
 import { outboxSession } from "@/components/channels/composer/offline-outbox";
+import { stashSentFirstMessage } from "@/components/channels/transcript-messages";
 import { WorkingNow } from "@/components/channels/working-now";
 import { SidebarToggleBar } from "@/components/layout/sidebar-toggle";
 import { StarterSuggestions } from "@/components/starter-tour/starter-suggestions";
@@ -34,7 +35,11 @@ import {
   currentUserQueryOptions,
 } from "@/lib/auth/queries";
 import { useConfirmedSession } from "@/lib/auth/session-watch";
-import { type FirstFile, sendFirstFile } from "@/lib/channels/first-message";
+import {
+  type FirstFile,
+  readNewTopic,
+  sendFirstFile,
+} from "@/lib/channels/first-message";
 import {
   beginPendingStart,
   endPendingStart,
@@ -128,6 +133,7 @@ function Home({
   const [sentTopic, setSentTopic] = useState<{
     channelId: string;
     location: typeof router.state.location;
+    text: string;
   }>();
   // Attendre que le champ ait levé la protection du brouillon après confirmation.
   // Une navigation entre-temps laisse la main à la personne, même sur l'accueil.
@@ -140,6 +146,8 @@ function Home({
         user?.id
     )
       return;
+    // #2130 : la conversation montre ce message pendant qu'elle relit son fil.
+    stashSentFirstMessage(sentTopic.channelId, sentTopic.text);
     void router.navigate({
       to: "/channel/$channelId",
       params: { channelId: sentTopic.channelId },
@@ -311,10 +319,12 @@ function Home({
       void queryClient.invalidateQueries({
         queryKey: [...settingsKeys.all, "preferences"],
       });
+      await readNewTopic(queryClient, channelId);
+      if (!current()) return;
       // Seul un accusé reçu termine cet envoi. En cas de doute, garder la même clé.
       setFirst(undefined);
       setRequestId(newId());
-      setSentTopic({ channelId, location });
+      setSentTopic({ channelId, location, text: draft.text });
     } catch (caught) {
       if (current())
         setError(

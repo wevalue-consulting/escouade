@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+import type { QueryClient } from "@tanstack/react-query";
 import { t } from "@/lib/i18n";
 import { personMessage } from "@/lib/i18n/person-messages";
 import type { ConversationModel } from "@/lib/models/queries";
+import { channelQueryOptions } from "./queries";
 
 /** Un File dans l'onglet, jamais dans l'historique du navigateur ni le cache des mutations. */
 export type FirstFile = { owner: string; agentId: string; file: File };
@@ -51,4 +53,22 @@ export async function sendFirstFile(
   }
   if (typeof body?.channelId !== "string" || !body.channelId) throw uncertain;
   return body.channelId;
+}
+
+/** Au-delà, le sujet s'ouvre sans attendre sa fiche : une lecture lente ne retient personne. */
+const FICHE_MAX_MS = 1_000;
+
+/**
+ * Escouade (#2130) : la fiche du sujet que le serveur vient d'ouvrir, lue avant d'y aller. Sans elle,
+ * la page du sujet est blanche le temps de cette lecture, et le message disparaît. Un échec ne dit
+ * rien ici : la page du sujet relit la fiche, et le dit.
+ */
+export async function readNewTopic(
+  queryClient: QueryClient,
+  channelId: string,
+): Promise<void> {
+  await Promise.race([
+    queryClient.prefetchQuery(channelQueryOptions(channelId)),
+    new Promise((resolve) => setTimeout(resolve, FICHE_MAX_MS)),
+  ]);
 }
