@@ -103,6 +103,7 @@ import { agentListQueryOptions } from "@/lib/agents/queries";
 import { attachmentUrl, mediaTypeOf } from "@/lib/channels/attachments";
 import { readResponsibilityTurn } from "@/lib/channels/responsibility-turn";
 import { readFiring } from "@/lib/channels/routine-firing";
+import { sujetDeLaLecture } from "@/lib/plugins/nom-du-fichier";
 import type { CardPlace } from "@/lib/copilot/carry-on";
 import { foreignCodingCall } from "@/lib/copilot/coding-calls";
 import { ToolPlaceContext } from "@/lib/copilot/tool-place";
@@ -142,7 +143,6 @@ import {
   evenementsPourPersonne,
   lectureAgendaPourPersonne,
 } from "@/lib/plugins/agenda-evenements";
-import { sujetDeLaLecture } from "@/lib/plugins/nom-du-fichier";
 import { mailWords, SEND_MAIL_TOOL } from "@/lib/plugins/recu-courriel";
 import {
   type confirmationSuite,

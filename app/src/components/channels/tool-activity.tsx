@@ -44,6 +44,7 @@ import { ColleagueFace } from "@/components/agents/colleague-face";
 import { PendingApprovals } from "@/components/approvals/inline-approval";
 import { useColleagueState } from "@/lib/agents/colleague-state";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import { sujetDeLaLecture } from "@/lib/plugins/nom-du-fichier";
 import { botOfAgent, useBotOnScreen } from "@/lib/copilot/active-bot";
 import { codingLook, foreignCodingCall } from "@/lib/copilot/coding-calls";
 import {
@@ -66,7 +67,6 @@ import {
   markdownTranslations,
   toolResultRemarkPlugins,
 } from "@/lib/markdown";
-import { sujetDeLaLecture } from "@/lib/plugins/nom-du-fichier";
 import { SEND_MAIL_TOOL } from "@/lib/plugins/recu-courriel";
 import { ecritureSuite } from "@/lib/plugins/recu-suite";
 import {
