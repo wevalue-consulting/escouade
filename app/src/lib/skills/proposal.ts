@@ -32,6 +32,7 @@ import { type SkillFormValues, skillFormSchema } from "./form";
  * finished.
  */
 const SAVED_MARKER = "Saved.";
+const UNWRITABLE_MARKER = "Not saved, and the person was not asked";
 
 export const skillCardAnswer = {
   saved: (slug: string) =>
@@ -40,12 +41,24 @@ export const skillCardAnswer = {
     "The person did not save this skill. Ask what to change rather than saving it again unchanged.",
   /** A proposal the fields refuse, answered rather than shown as a question. See the card. */
   unwritable: (problems: readonly string[]) =>
-    `Not saved, and the person was not asked, because the skill is not valid: ${problems.join(" ")} Fix those and propose it again.`,
+    `${UNWRITABLE_MARKER}, because the skill is not valid: ${problems.join(" ")} Fix those and propose it again.`,
 };
 
 /** Whether a completed card's recorded answer is one that wrote a skill. */
 export function wasSaved(result: string): boolean {
   return result.startsWith(SAVED_MARKER);
+}
+
+/**
+ * Escouade (#1965) : ce qui est arrivé, relu dans la réponse enregistrée, pour que la carte le dise à
+ * la personne dans sa langue. La réponse elle-même est écrite pour le modèle et ne s'affiche jamais.
+ */
+export function skillCardOutcome(
+  result: string,
+): "saved" | "declined" | "unwritable" | "inconnue" {
+  if (wasSaved(result)) return "saved";
+  if (result === skillCardAnswer.declined()) return "declined";
+  return result.startsWith(UNWRITABLE_MARKER) ? "unwritable" : "inconnue";
 }
 
 /**

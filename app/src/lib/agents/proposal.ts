@@ -32,6 +32,8 @@ import type { AgentProfile } from "./queries";
  * do next: a tool result that only reports state leaves the Bot guessing whether the turn is over.
  */
 const CREATED_MARKER = "Created.";
+const EXISTS_MARKER = " now exists and is private.";
+const UNWRITABLE_MARKER = "Not created, and the person was not asked";
 
 export const botCardAnswer = {
   created: (input: {
@@ -40,9 +42,7 @@ export const botCardAnswer = {
     granted: readonly string[];
     failed: readonly string[];
   }) => {
-    const parts = [
-      `${CREATED_MARKER} ${input.name} now exists and is private.`,
-    ];
+    const parts = [`${CREATED_MARKER} ${input.name}${EXISTS_MARKER}`];
     if (input.granted.length > 0) {
       parts.push(`It holds ${input.granted.map((s) => `/${s}`).join(", ")}.`);
     }
@@ -67,7 +67,7 @@ export const botCardAnswer = {
     "The person did not create this coworker. Ask what to change rather than proposing the same one again.",
   /** A proposal the fields refuse, answered rather than shown as a question. See the card. */
   unwritable: (problems: readonly string[]) =>
-    `Not created, and the person was not asked, because the coworker is not valid: ${problems.join(" ")} Fix those and propose it again.`,
+    `${UNWRITABLE_MARKER}, because the coworker is not valid: ${problems.join(" ")} Fix those and propose it again.`,
 };
 
 /** Whether a completed card's recorded answer is one that made a coworker. */
@@ -92,6 +92,54 @@ export function wasCreated(result: string): boolean {
 export function createdBotIdIn(result: string): string | null {
   // `/bots/<id>` now; `/agents?agent=<id>` in answers written before Bots had their own pages.
   return /(?:\/bots\/|agent=)([A-Za-z0-9_-]+)/.exec(result)?.[1] ?? null;
+}
+
+/**
+ * Escouade (#1965) : ce qu'une carte terminée peut dire à la personne, relu dans la réponse
+ * enregistrée. Cette réponse est écrite pour le modèle, en anglais, avec ses consignes : la carte ne
+ * l'affiche jamais, elle dit ces faits dans la langue de l'interface. `inconnue` : une réponse que
+ * cette carte n'a pas écrite, comme celle d'un tour arrêté pendant qu'elle attendait.
+ */
+export type BotCardOutcome =
+  | {
+      kind: "created";
+      agentId: string | null;
+      granted: string[];
+      failed: string[];
+    }
+  | { kind: "declined" }
+  | { kind: "unwritable" }
+  | { kind: "inconnue" };
+
+export function botCardOutcome(result: string): BotCardOutcome {
+  if (wasCreated(result)) {
+    // Après le nom, qui est un texte libre : lui ne peut pas passer pour une compétence.
+    // Une réponse d'avant ce repère n'a que le lien, et se lit en entier.
+    const depuis = result.lastIndexOf(EXISTS_MARKER);
+    const faits =
+      depuis < 0 ? result : result.slice(depuis + EXISTS_MARKER.length);
+    /*
+     * Les listes telles que `created` les écrit, `/a, /b`, et non d'après la forme d'une commande :
+     * `skillSlugsIn` laisse passer ce que le modèle a nommé, comme `/Compte-Rendu`, et une compétence
+     * non donnée doit se lire même quand sa commande est fausse.
+     */
+    const liste = (texte: string | undefined) =>
+      (texte ?? "").split(", ").flatMap((commande) => {
+        const slug = commande.trim().replace(/^\//, "");
+        return slug ? [slug] : [];
+      });
+    const donnees = /^ It holds (\/.*?)\.(?= \/| It was granted )/.exec(faits);
+    const reste = donnees ? faits.slice(donnees[0].length) : faits;
+    return {
+      kind: "created",
+      agentId: createdBotIdIn(faits),
+      granted: liste(donnees?.[1]),
+      failed: liste(/^ (\/.*?) could not be put on it;/.exec(reste)?.[1]),
+    };
+  }
+  if (result === botCardAnswer.declined()) return { kind: "declined" };
+  if (result.startsWith(UNWRITABLE_MARKER)) return { kind: "unwritable" };
+  return { kind: "inconnue" };
 }
 
 /**

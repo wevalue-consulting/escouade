@@ -9,7 +9,7 @@ import {
   checkProposal,
   type ProposedSkill,
   skillCardAnswer,
-  wasSaved,
+  skillCardOutcome,
 } from "@/lib/skills/proposal";
 
 /**
@@ -65,19 +65,15 @@ export function ProposedSkillCard({
    */
   const [refusal, setRefusal] = useState<string | null>(null);
 
-  if (result !== undefined) {
+  if (result !== undefined)
     return (
-      <GalleryFrame
-        action={<Badge tone="neutral">{t("Terminé", "Done")}</Badge>}
-        title={titleFor(args.slug, replaces)}
-      >
-        <p className="text-sm">{result}</p>
-        {args.slug && wasSaved(result) && !personal ? (
-          <PutItOnABot slug={args.slug} />
-        ) : null}
-      </GalleryFrame>
+      <Finished
+        outcome={skillCardOutcome(result)}
+        personal={personal}
+        replaces={replaces}
+        slug={args.slug}
+      />
     );
-  }
 
   if (!respond) {
     return (
@@ -256,6 +252,80 @@ function PutItOnABot({ slug }: { slug: string }) {
 }
 
 /**
+ * Escouade (#1965) : la carte terminée, dite à la personne. Jamais la réponse enregistrée : elle est
+ * écrite pour le modèle, en anglais, avec ses consignes. Enregistrée, elle ne dit plus « Remplacer » :
+ * la compétence qu'on trouve maintenant sous cette commande est celle de cette carte. Refusée, rien
+ * n'a été écrit, et le titre reste celui de la proposition.
+ */
+function Finished({
+  outcome,
+  personal,
+  replaces,
+  slug,
+}: {
+  outcome: ReturnType<typeof skillCardOutcome>;
+  personal: boolean;
+  replaces: { title: string } | undefined;
+  slug: string | undefined;
+}) {
+  if (outcome === "unwritable") return <NotSavedAsWritten />;
+  if (outcome === "saved")
+    return (
+      <GalleryFrame
+        action={<Badge tone="neutral">{t("Enregistrée", "Saved")}</Badge>}
+        title={
+          slug
+            ? t(`/${slug} est enregistrée`, `/${slug} is saved`)
+            : t("Compétence enregistrée", "Skill saved")
+        }
+      >
+        <p className="text-sm">
+          {personal
+            ? t(
+                "Tapez / dans une conversation pour la choisir. Vos collègues IA la proposent déjà.",
+                "Type / in a conversation to pick it. Your Bots already offer it.",
+              )
+            : t(
+                "Un collègue IA la propose dans le menu / une fois que vous la lui avez confiée.",
+                "A Bot offers it in the / menu once you've put it on that Bot.",
+              )}
+        </p>
+        {slug && !personal ? <PutItOnABot slug={slug} /> : null}
+      </GalleryFrame>
+    );
+  return (
+    <GalleryFrame
+      action={
+        <Badge tone="neutral">
+          {outcome === "declined"
+            ? t("Non enregistrée", "Not saved")
+            : t("Terminé", "Done")}
+        </Badge>
+      }
+      title={
+        outcome === "declined"
+          ? titleFor(slug, replaces)
+          : slug
+            ? t(`Compétence /${slug}`, `Skill /${slug}`)
+            : t("Compétence", "Skill")
+      }
+    >
+      <p className="text-sm">
+        {outcome === "declined"
+          ? t(
+              "Vous ne l'avez pas enregistrée. Dites ce qu'il faut changer pour en revoir la proposition.",
+              "You didn't save it. Say what to change to see a new proposal.",
+            )
+          : t(
+              "Cette proposition n'attend plus de réponse. La page Compétences montre si elle a été enregistrée.",
+              "This proposal is no longer waiting for an answer. The Skills page shows whether it was saved.",
+            )}
+      </p>
+    </GalleryFrame>
+  );
+}
+
+/**
  * A proposal that cannot be saved as written.
  *
  * Answered rather than shown as a question, because there is nothing for the person to decide: the
@@ -283,6 +353,11 @@ function Unwritable({
     void answer(respond, skillCardAnswer.unwritable(problems));
   }, [problems, respond]);
 
+  return <NotSavedAsWritten />;
+}
+
+/** Pendant la réécriture, et après un rechargement. */
+function NotSavedAsWritten() {
   return (
     <GalleryFrame
       action={

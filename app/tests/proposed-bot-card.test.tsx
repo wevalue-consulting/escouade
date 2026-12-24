@@ -14,6 +14,7 @@ import type { ReactNode } from "react";
 import { ProposedBotCard } from "@/components/agents/proposed-bot";
 import {
   botCardAnswer,
+  botCardOutcome,
   createdBotIdIn,
   wasCreated,
 } from "@/lib/agents/proposal";
@@ -319,4 +320,105 @@ test("an answer written before Bot pages existed still links to the coworker it 
       "Created. Tell the person that its profile is at /agents?agent=agent_9.",
     ),
   ).toBe("agent_9");
+});
+
+/*
+ * Escouade (#1965) : la réponse enregistrée est écrite pour le modèle, avec ses consignes. La carte
+ * terminée n'en montre aucune phrase ; elle dit les faits à la personne, et les redit après un
+ * rechargement, puisqu'elle ne lit que cette réponse.
+ */
+test("no finished card shows a sentence written for the model", async () => {
+  const answers = {
+    created: botCardAnswer.created(MADE),
+    partial: botCardAnswer.created({
+      ...MADE,
+      granted: ["triage"],
+      failed: ["compte-rendu-reunion"],
+    }),
+    declined: botCardAnswer.declined(),
+    unwritable: botCardAnswer.unwritable(["name: too long."]),
+    unknown: "Error: the run was stopped while the person was deciding.",
+  };
+  for (const [kind, result] of Object.entries(answers)) {
+    const view = routed(
+      <ProposedBotCard
+        args={DRAFT}
+        clashes={{ title: DRAFT.name, ownership: "yours" }}
+        create={async () => MADE}
+        result={result}
+      />,
+    );
+    // Le routeur rend après coup : une page encore vide ne montrerait rien, et le test ne tiendrait rien.
+    await waitFor(() => expect(view.container.textContent).not.toBe(""));
+    const shown = view.container.textContent ?? "";
+    const leaked = result
+      .split(/(?<=[.;:]) /)
+      .filter((sentence) => sentence.length > 12 && shown.includes(sentence));
+    expect({ kind, leaked }).toEqual({ kind, leaked: [] });
+    // Le collègue IA que cette carte vient de créer n'est pas un homonyme.
+    expect({ kind, again: shown.includes(", again") }).toEqual({
+      kind,
+      again: false,
+    });
+    cleanup();
+  }
+});
+
+test("a finished card says which skills the Bot got and which it didn't", async () => {
+  const view = routed(
+    <ProposedBotCard
+      args={DRAFT}
+      create={async () => MADE}
+      result={botCardAnswer.created({
+        agentId: "agent_1",
+        // Un nom libre ne passe pas pour une compétence.
+        name: "It holds /faux. Desk",
+        granted: ["triage", "relancer"],
+        failed: ["compte-rendu-reunion"],
+      })}
+    />,
+  );
+  expect(
+    await view.findByText("Skills added: /triage, /relancer."),
+  ).toBeTruthy();
+  expect(
+    view.getByText(
+      "Skills not added: /compte-rendu-reunion. Try again from its page; ask an admin for one of the workspace's skills.",
+    ),
+  ).toBeTruthy();
+});
+
+test("the outcome is read back from every answer the card gives", () => {
+  expect(botCardOutcome(botCardAnswer.declined())).toEqual({
+    kind: "declined",
+  });
+  expect(botCardOutcome(botCardAnswer.unwritable(["name"]))).toEqual({
+    kind: "unwritable",
+  });
+  expect(botCardOutcome("Something else.")).toEqual({ kind: "inconnue" });
+  // Une commande hors format vient du modèle : elle se relit entière, donnée ou non.
+  for (const [granted, failed] of [
+    [[], ["Compte-Rendu", "compte_rendu"]],
+    [["bon"], ["MAJ"]],
+    [["v1.2", "bon"], []],
+    [["v1.2"], ["v2.0", "Autre"]],
+  ])
+    expect(
+      botCardOutcome(
+        botCardAnswer.created({
+          ...MADE,
+          granted: granted ?? [],
+          failed: failed ?? [],
+        }),
+      ),
+    ).toEqual({
+      kind: "created",
+      agentId: "agent_1",
+      granted: granted ?? [],
+      failed: failed ?? [],
+    });
+  // Une réponse d'avant les pages des collègues IA garde son lien.
+  expect(
+    botCardOutcome("Created. Its profile is at /agents?agent=agent_9."),
+  ).toEqual({ kind: "created", agentId: "agent_9", granted: [], failed: [] });
 });
