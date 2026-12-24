@@ -877,6 +877,16 @@ describe("un texte barré est dit barré, entre ~~ (#2007)", () => {
     expect(text.split("annulé")).toHaveLength(2);
   });
 
+  test("OpenDocument : un ~~ écrit dans un passage supprimé est échappé", async () => {
+    expect(
+      await textOf(
+        odt(
+          '<text:tracked-changes><text:changed-region text:id="s1"><text:deletion><office:change-info><dc:creator>A</dc:creator></office:change-info><text:p>~~faux~~</text:p></text:deletion></text:changed-region></text:tracked-changes><text:p>Fin<text:change text:change-id="s1"/></text:p>',
+        ),
+      ),
+    ).toContain("suppression (A) : « ~\\~faux~\\~ »");
+  });
+
   test("OpenDocument : passage, paragraphe, style parent ; le plus proche l'emporte, un commentaire n'en hérite pas", async () => {
     const style = (
       family: string,

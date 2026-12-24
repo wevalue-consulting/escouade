@@ -2826,7 +2826,9 @@ class OdtReader implements XmlHandler {
         .map((paragraph) =>
           paragraph
             .map((piece) =>
-              typeof piece === "string" ? piece : this.markAside(piece),
+              typeof piece === "string"
+                ? withStrike("", piece, false)
+                : this.markAside(piece),
             )
             .join("")
             .trim(),
@@ -3996,14 +3998,21 @@ function cellText(
   );
   const all =
     counted.length > 0 && counted.every(({ struck }) => struck ?? cellStruck);
+  // Seule la fin du texte compte pour y ajouter un passage : le début est mis de côté, sans le relire.
+  const written: string[] = [];
   let text = "";
-  for (const passage of passages)
+  for (const passage of passages) {
     text = withStrike(
       text,
       passage.text,
       !all && passage.struck !== null && (passage.struck ?? cellStruck),
     );
-  return { text, struck: all };
+    if (text.length > 4_000) {
+      written.push(text.slice(0, -1_000));
+      text = text.slice(-1_000);
+    }
+  }
+  return { text: written.join("") + text, struck: all };
 }
 
 /**
@@ -4194,6 +4203,8 @@ class XlsxSheetReader implements XmlHandler {
   /** Dans un `x:t` d'un texte écrit dans la cellule même, et si son passage est barré (#2007). */
   private inInline = false;
   private inlineStruck: boolean | undefined;
+  /** Les textes partagés déjà composés, dans une cellule barrée ou non : beaucoup de cellules citent le même. */
+  private readonly shown = new Map<string, ReturnType<typeof cellText>>();
   private phonetic = 0;
   private readonly shared = new Map<string, { formula: string; at: string }>();
   readonly merges: string[] = [];
@@ -4366,7 +4377,11 @@ class XlsxSheetReader implements XmlHandler {
             ? this.strings[intAttribute(raw ?? "") ?? -1]
             : cell.inline && decodePassages(cell.inline);
         if (!passages) break;
-        const shown = cellText(passages, struck);
+        const key = `${raw} ${struck}`;
+        const shown =
+          (cell.type === "s" ? this.shown.get(key) : undefined) ??
+          cellText(passages, struck);
+        if (cell.type === "s") this.shown.set(key, shown);
         value = `« ${oneLineValue(shown.text)} »`;
         struck = shown.struck;
         break;
@@ -5137,7 +5152,11 @@ class OdsReader implements XmlHandler {
         value = attributes["office:boolean-value"] === "true" ? "VRAI" : "FAUX";
         break;
       default: {
-        const written = attributes["office:string-value"] ?? text;
+        const written = withStrike(
+          "",
+          attributes["office:string-value"] ?? text,
+          false,
+        );
         value = written.trim() === "" ? null : `« ${oneLineValue(written)} »`;
         if (attributes["office:string-value"] === undefined && value !== null)
           passages = this.passages;

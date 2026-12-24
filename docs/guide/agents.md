@@ -1024,10 +1024,10 @@ cette déclaration est prioritaire. Renommer une autre archive en `.xlsx` ne suf
   cellule écrite en blanc, couverte par une fusion, ou au format `;;;` appliqué sous condition (mise
   en forme conditionnelle), est lue sans marque. Le texte masqué d'une cellule OpenDocument, lui,
   n'est pas lu, pas plus qu'une forme masquée ancrée dans la cellule.
-- **Une cellule barrée est dite « (barrée) »**, à côté de sa référence, et sa valeur reste telle quelle :
-  c'est souvent ainsi qu'on annule une ligne d'un tableau de suivi (#2007). Si une partie seulement du
-  texte est barrée, elle est lue entre `~~`, et la cellule n'est pas dite barrée. C'est la seule mise en forme dite ; un barré posé par une mise
-  en forme conditionnelle ne l'est pas.
+- **Une cellule barrée est dite « (barrée) »**, à côté de sa référence, et sa valeur reste telle
+  quelle : c'est souvent ainsi qu'on annule une ligne d'un tableau de suivi (#2007). Si une partie
+  seulement du texte est barrée, elle est lue entre `~~`, et la cellule n'est pas dite barrée. C'est
+  la seule mise en forme dite ; un barré posé par une mise en forme conditionnelle ne l'est pas.
 - **Un lien vers un autre classeur n'est jamais suivi.** Le collègue IA est prévenu qu'il y en a ; la
   valeur qui en vient est celle que le classeur a gardée.
 - Les cellules fusionnées et les commentaires des cellules suivent les valeurs. Les dates sont

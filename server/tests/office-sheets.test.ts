@@ -253,6 +253,40 @@ describe("un classeur Excel", () => {
     expect(text).toContain("[commentaire 1] Suivi!A1 (A) : ~\\~faux~\\~");
   });
 
+  test("un long texte partagé, à moitié barré, que beaucoup de cellules citent, se compose sans être relu (#2007)", async () => {
+    const X = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+    const n = 16_000;
+    const passages = Array.from({ length: n }, (_, i) =>
+      i % 2
+        ? "<r><rPr><b/></rPr><t>b</t></r>"
+        : "<r><rPr><strike/></rPr><t>a</t></r>",
+    ).join("");
+    const started = performance.now();
+    const text = await textOf(
+      xlsx(
+        [
+          {
+            name: "S",
+            rows: Array.from({ length: 2_000 }, (_, i) =>
+              xrow(i + 1, `<c r="A${i + 1}" t="s"><v>0</v></c>`),
+            ).join(""),
+          },
+        ],
+        {
+          relationships: `<Relationship Id="rIdSS" Type="${REL}/sharedStrings" Target="sharedStrings.xml"/>`,
+          files: [
+            {
+              name: "xl/sharedStrings.xml",
+              data: `<?xml version="1.0"?><sst xmlns="${X}"><si>${passages}</si></sst>`,
+            },
+          ],
+        },
+      ),
+    );
+    expect(performance.now() - started).toBeLessThan(5_000);
+    expect(text).toContain("S!A1 = « ~~a~~b~~a~~b");
+  }, 30_000);
+
   test("un caractère qu'Excel écrit `_xHHHH_` est décodé dans le texte partagé, en ligne, d'une formule et d'un commentaire ; une forme inexacte reste telle quelle (#1775)", async () => {
     const text = await textOf(
       xlsx(
@@ -1034,6 +1068,15 @@ describe("un classeur OpenDocument", () => {
         "Suivi!C3 = « m ~~n~~ »",
       ].join("\n"),
     );
+  });
+
+  test("un ~~ écrit dans le résultat d'une formule est échappé (#2007)", async () => {
+    const text = await textOf(
+      ods(
+        '<table:table table:name="S"><table:table-row><table:table-cell table:formula="of:=[.B1]" office:value-type="string" office:string-value="~~faux~~"><text:p>~~faux~~</text:p></table:table-cell></table:table-row></table:table>',
+      ),
+    );
+    expect(text).toContain("S!A1 = « ~\\~faux~\\~ » (formule");
   });
 
   test("les initiales de l'auteur ne sont pas lues avec le commentaire d'une cellule (#2008)", async () => {
