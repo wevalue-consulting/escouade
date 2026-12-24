@@ -27,6 +27,7 @@ import {
   keepReturnPage,
   pageInThisApp,
   RETURN_PAGE_LIFETIME_MS,
+  recallTabAccount,
   sessionEndedOn,
   sessionJustEnded,
   signedOutBy,
@@ -289,6 +290,12 @@ describe("la fin de session", () => {
     show(PAGE);
     sessionEndedOn("alice");
     show("/sign");
+    // La page s'est rechargée : la mémoire du module est vide, seul le stockage de l'onglet reste.
+    const kept = { ...window.sessionStorage };
+    window.sessionStorage.clear();
+    recallTabAccount();
+    for (const [key, value] of Object.entries(kept))
+      window.sessionStorage.setItem(key, value);
     const client = new QueryClient();
     client.setQueryData(authKeys.currentUser(), null);
     let left = 0;
