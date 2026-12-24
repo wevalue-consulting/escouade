@@ -60,14 +60,20 @@ const RUNTIME: BrowserRuntime = {
   allowExec: true,
 };
 
-/** L'adresse privée : elle note chaque requête qui l'atteint. */
+/**
+ * L'adresse privée : elle note chaque requête qui l'atteint, avec sa méthode et son adresse entière.
+ *
+ * Escouade (#1795) : un `CONNECT` qui arrive ici vient d'un client qui prend cette adresse pour son
+ * proxy. Le nom demandé dit lequel : un site du test, ou un navigateur laissé ouvert par un autre
+ * fichier, dont le proxy avait ce port. Toute requête compte, celle-là comprise.
+ */
 const reached: string[] = [];
 const inside = asked
   ? Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
       fetch(request) {
-        reached.push(new URL(request.url).pathname);
+        reached.push(`${request.method} ${request.url}`);
         return new Response("<!doctype html><title>inside</title>inside", {
           headers: { "content-type": "text/html" },
         });
@@ -207,12 +213,12 @@ describe.skipIf(!asked)(
 
     test("sous « tout autoriser » nu, les mêmes requêtes arrivent : le test les voit", async () => {
       expect(await shown(EVERYTHING, `${PAGE}/`)).toContain("the page");
-      expect(reached).toContain("/pixel.png");
-      expect(reached).toContain("/literal.png");
-      expect(reached).toContain("/fetch");
+      expect(reached).toContain(`GET ${INSIDE}/pixel.png`);
+      expect(reached).toContain(`GET ${LITERAL}/literal.png`);
+      expect(reached).toContain(`GET ${INSIDE}/fetch`);
       reached.length = 0;
       expect(await shown(EVERYTHING, `${PAGE}/redirect`)).toContain("inside");
-      expect(reached).toContain("/landed");
+      expect(reached).toContain(`GET ${INSIDE}/landed`);
     }, 60_000);
 
     test("sous une liste de domaines, une redirection vers un domaine absent de la liste est refusée (#768)", async () => {
@@ -228,7 +234,7 @@ describe.skipIf(!asked)(
       expect(await shown(BOTH_DOMAINS, `${OLD_DOMAIN}/demenage`)).toContain(
         "inside",
       );
-      expect(reached).toContain("/arrivee");
+      expect(reached).toContain(`GET ${NEW_DOMAIN}/arrivee`);
     }, 60_000);
 
     /** Escouade (#959) : ouvre l'adresse et rend l'erreur de la navigation, vide si elle a abouti. */
