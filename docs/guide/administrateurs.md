@@ -1852,6 +1852,12 @@ structure de l'agent (`siret`) et son fournisseur d'identité (`idp_id`), tels q
 rend. Les scopes `siret` et `idp_id` sont demandés par défaut ; sans eux dans `PROCONNECT_SCOPES`,
 la ligne ne porte que l'adresse.
 
+Une connexion est refusée quand le UserInfo n'est pas celui de la personne de l'id_token (leurs `sub`
+diffèrent, OpenID Connect Core 1.0, § 5.3.2) : aucun compte n'est créé ni ouvert, et la personne lit
+« La connexion n'a pas abouti » sur la page de connexion. Le registre écrit `session.refused`, avec le
+fournisseur et la raison, sans adresse ni identifiant (#1335). L'écart vient de ProConnect ou du
+fournisseur d'identité de l'agent, pas de votre réglage : signalez-le au support de ProConnect.
+
 **Production : la déclaration DataPass.** L'intégration se crée seule dans l'espace partenaires. La
 production demande deux démarches, faites au nom de l'administration qui déploie Escouade (un
 prestataire peut les déposer pour elle) :

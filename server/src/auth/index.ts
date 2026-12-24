@@ -54,6 +54,7 @@ import { SIGN_OUT_UNFINISHED } from "./organization";
 import {
   logoutState,
   noteProConnectSignIn,
+  PROCONNECT_PROVIDER_ID,
   proconnectOAuthConfig,
   proconnectSignInAudit,
 } from "./proconnect";
@@ -331,7 +332,23 @@ export function createAuth(
           genericOAuth({
             config: [
               ...(authConfig.proconnect
-                ? [proconnectOAuthConfig(authConfig.proconnect)]
+                ? [
+                    proconnectOAuthConfig(authConfig.proconnect, fetch, () =>
+                      /*
+                       * Escouade (#1335) : ni adresse ni `sub`, d'un côté comme de l'autre. Les deux
+                       * réponses de ProConnect se contredisent : aucune ne dit qui se connectait.
+                       */
+                      record(auditStore, {
+                        eventType: "session.refused",
+                        targetType: "person",
+                        payload: {
+                          provider: PROCONNECT_PROVIDER_ID,
+                          reason:
+                            "the UserInfo subject is not the one in the id_token",
+                        },
+                      }),
+                    ),
+                  ]
                 : []),
               ...(authConfig.okta
                 ? [
