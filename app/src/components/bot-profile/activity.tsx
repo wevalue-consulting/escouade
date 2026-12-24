@@ -106,6 +106,8 @@ function ActivityRow({
 }) {
   const stop = useMutation(stopHandoffMutationOptions(queryClient));
   const cancel = useMutation(cancelFollowUpMutationOptions(queryClient));
+  // Escouade (#955) : un arrêt ou une annulation refusés se disent sur la ligne, où est le bouton.
+  const problem = stop.error ?? cancel.error;
   const Icon = ICONS[item.kind];
   const link = linkFor(item, agentId);
   const when = relativeTime(item.at);
@@ -167,6 +169,11 @@ function ActivityRow({
           {when ? ` · ${when}` : ""}
           {detail ? ` · ${detail}` : ""}
         </ItemDescription>
+        {problem ? (
+          <p className="text-destructive text-sm" role="alert">
+            {problem.message}
+          </p>
+        ) : null}
       </ItemContent>
     </>
   );

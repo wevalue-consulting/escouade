@@ -291,6 +291,22 @@ describe("Bot lifecycle routes", () => {
       post({ id: "nope" }),
     );
     expect(missing.status).toBe(404);
+    // Escouade (#955) : la phrase d'avant, et le code que l'interface traduit.
+    expect(await missing.json()).toEqual({
+      error: "That delegated task is not running or queued.",
+      code: "handoff.not_stoppable",
+      params: {},
+    });
+    const unnamed = await hono.request(
+      "http://t/api/bots/bot-1/activity/handoffs/stop",
+      post({}),
+    );
+    expect(unnamed.status).toBe(400);
+    expect(await unnamed.json()).toEqual({
+      error: "Which delegated task?",
+      code: "request.invalid",
+      params: {},
+    });
     const stopped = await hono.request(
       "http://t/api/bots/bot-1/activity/handoffs/stop",
       post({ id: "hop-1" }),
