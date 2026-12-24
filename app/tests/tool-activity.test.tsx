@@ -435,22 +435,17 @@ test("la lecture d'une compétence se dit par ses mots sur la ligne repliée, pa
       "Lu 2 compétences et consulté les compétences existantes",
     );
     // Sans mots à lui, en cours ou en échec, il reste compté : son nom technique ne se montre pas.
+    const outil = stepDetails(call("x", "search_tools", {}, '"x"'));
+    const avec = (autre: ReturnType<typeof stepDetails>) =>
+      summarise([deux()[0] as typeof autre, autre]);
     for (const autre of [
-      call("x", "unknown_thing", {}, '"x"'),
-      call("x", "search_tools", { query: "a" }),
-      call("x", "search_tools", { query: "a" }, "Error: x"),
+      stepDetails(call("x", "unknown_thing", {}, '"x"')),
+      stepDetails(call("x", "search_tools")),
+      { ...outil, failed: true },
+      { ...outil, refused: true },
     ])
-      expect(
-        summarise([deux()[0], stepDetails(autre)] as Parameters<
-          typeof summarise
-        >[0]),
-      ).toBe("Lu une compétence et utilisé 1 outil");
-    expect(
-      summarise([
-        deux()[0],
-        stepDetails(call("x", "search_tools", { query: "a" }, '"x"')),
-      ] as Parameters<typeof summarise>[0]),
-    ).toBe("Lu une compétence et cherché un outil");
+      expect(avec(autre)).toBe("Lu une compétence et utilisé 1 outil");
+    expect(avec(outil)).toBe("Lu une compétence et cherché un outil");
   } finally {
     setLocale(langue);
   }
