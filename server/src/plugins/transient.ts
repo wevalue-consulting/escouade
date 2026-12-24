@@ -52,6 +52,46 @@ function passingStatus(status: unknown): boolean {
   );
 }
 
+/**
+ * Escouade (#1974) : ce qu'un connecteur intégré ajoute à sa réponse en erreur quand une lecture
+ * échoue par un état HTTP qui passe (408, 425, 5xx). Il rend sa propre phrase, où
+ * {@link transientAnswer} ne lit aucun mot connu : sans cette marque, rien n'était relancé. D'après
+ * l'état, jamais d'après la phrase. Pas un 429 : le connecteur dit combien attendre, et réessayer
+ * aussitôt prolongerait la limitation.
+ */
+export function siStatutPassager(status: unknown): { transient?: true } {
+  return status !== 429 && passingStatus(status) ? { transient: true } : {};
+}
+
+/**
+ * Escouade (#1974) : de même pour un `fetch` qui n'aboutit pas (connexion coupée ou refusée). Pas un
+ * délai dépassé : la personne a déjà attendu 15 à 30 secondes, et trois essais feraient plus d'une
+ * minute. Ni un appel arrêté par la personne.
+ */
+export function siConnexionPerdue(
+  error: unknown,
+  arret?: AbortSignal,
+): { transient?: true } {
+  const nom = error instanceof Error ? error.name : "";
+  return arret?.aborted || nom === "TimeoutError" || nom === "AbortError"
+    ? {}
+    : { transient: true };
+}
+
+/**
+ * Escouade (#1974) : le refus d'un téléchargement coupé en route. Il est `definitive` parce que son
+ * texte nomme le fichier ({@link transientAnswer}) ; si la coupure est une panne qui passe, il ne l'est
+ * plus, et la lecture est relancée.
+ */
+export function telechargementCoupe<T extends { definitive?: boolean }>(
+  refus: T,
+  passager: { transient?: true },
+): T {
+  return passager.transient
+    ? { ...refus, definitive: false, transient: true }
+    : refus;
+}
+
 /** MCP's own "the server did not answer in time" (`ErrorCode.RequestTimeout`). */
 const MCP_REQUEST_TIMEOUT = -32001;
 

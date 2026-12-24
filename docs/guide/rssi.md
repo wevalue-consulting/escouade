@@ -200,7 +200,14 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
   `EAI_AGAIN`, `EPIPE`…, ou un `fetch` qui n'atteint pas l'application) ; une réponse en erreur de
   l'application qui dit un délai, une limite de requêtes ou une indisponibilité, en mots ou par l'un
   de ces états ; et une erreur, ou une réponse en erreur, que le connecteur marque lui-même passagère
-  (une panne de Légifrance, #1785). Jamais une erreur de la base du déploiement, ni une réponse que le connecteur marque définitive (un PDF protégé, par
+  (une panne de Légifrance, #1785). Depuis #1974, Données ouvertes, Grist, Docs, Fichiers,
+  Microsoft 365, Google Drive, SearXNG, l'agenda et la messagerie marquent ainsi une panne (5xx),
+  une connexion qui n'aboutit pas ou une réponse coupée en route ; avant, leurs lectures n'étaient jamais relancées, contrairement à
+  ce que disait ce guide. Ces connecteurs ne relancent ni un 429, ni un délai dépassé, que la personne
+  a déjà attendu. Deux limites : une réponse coupée en route de Microsoft 365 ou de Google Drive peut
+  ne pas être relancée, et un serveur de messagerie n'est relancé que si la connexion ne s'ouvre pas ou se ferme
+  aussitôt, sans qu'il dise pourquoi. Une recherche dans les collections Albert n'est
+  jamais relancée. Jamais non plus une erreur de la base du déploiement, ni une réponse que le connecteur marque définitive (un PDF protégé, par
   exemple, même nommé « timeout.pdf »). Quand l'agent arrête le collègue IA (bouton Stop), une
   lecture n'est plus relancée : le signal du tour est lu avant chaque nouvel essai, et il abrège
   l'attente. Le registre garde son échec, y compris pour une vérification de plusieurs références sur

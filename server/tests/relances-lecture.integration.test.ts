@@ -39,7 +39,16 @@ const ECRIRE = "ajouter_note";
 /** Ce que le fournisseur fait pendant l'appel, avant de répondre. */
 let chezLeFournisseur: () => void = () => {};
 let appelsAuFournisseur = 0;
-const magasin = (approvalGate?: ApprovalGate) =>
+const magasin = (
+  approvalGate?: ApprovalGate,
+  callVendor: NonNullable<
+    Parameters<typeof createPluginStore>[0]["callVendor"]
+  > = async () => {
+    appelsAuFournisseur++;
+    chezLeFournisseur();
+    return { text: "The request timed out.", isError: true };
+  },
+) =>
   createPluginStore({
     approvalGate,
     brokerProvider: "composio",
@@ -48,11 +57,7 @@ const magasin = (approvalGate?: ApprovalGate) =>
     credentials: createCredentialStore(database),
     encryptionKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
     policy: () => ({ mode: "enforce", deny: [], allow: ["true"] }),
-    callVendor: async () => {
-      appelsAuFournisseur++;
-      chezLeFournisseur();
-      return { text: "The request timed out.", isError: true };
-    },
+    callVendor,
   });
 
 const plugins = magasin();
@@ -204,4 +209,33 @@ test("#1044 : une écriture déjà faite et relue après arrêt garde sa répons
   });
   expect(resultat).toEqual(dejaFait);
   expect(appelsAuFournisseur).toBe(0);
+});
+
+/*
+ * #1974 : les connecteurs intégrés marquent une panne `transient`. Le magasin ne relance pour autant
+ * que les lectures : une écriture a peut-être eu lieu.
+ */
+test("#1974 : une panne marquée passagère relance une lecture, jamais une écriture", async () => {
+  const enPanne = magasin(undefined, async () => {
+    appelsAuFournisseur++;
+    return {
+      text: "data.gouv.fr a répondu 503.",
+      isError: true,
+      transient: true,
+    };
+  });
+  for (const [outil, essais] of [
+    [TOOL, 3],
+    [ECRIRE, 1],
+  ] as const) {
+    appelsAuFournisseur = 0;
+    const resultat = await enPanne.callTool({
+      ref: `${APP}/${outil}`,
+      args: {},
+      botId: BOT,
+      actorId: ACTOR,
+    });
+    expect(resultat.isError).toBe(true);
+    expect(appelsAuFournisseur).toBe(essais);
+  }
 });

@@ -26,6 +26,7 @@
  */
 import { delaiOuArret } from "./arret-des-appels";
 import { delaiAnnonce } from "./delai-annonce";
+import { siConnexionPerdue } from "./transient";
 
 /** La variable qui choisit les hôtes des essais. Toute autre valeur que `demo` : la production. */
 export const ENVIRONNEMENT_VARIABLE = "DONNEES_OUVERTES_ENVIRONNEMENT";
@@ -161,6 +162,8 @@ export type Lecture =
       agregationRefusee?: true;
       /** La requête n'est pas partie, ou a été coupée, parce que le tour est arrêté. */
       arretee?: true;
+      /** Escouade (#1974) : la connexion n'a pas abouti, ou a été coupée : le magasin relance. */
+      transient?: true;
       /**
        * Escouade (#1602) : la requête n'est pas partie, faute de place sous les plafonds avant la
        * limite donnée. Pour un calcul, c'est sa borne de durée, pas data.gouv.fr.
@@ -295,6 +298,7 @@ async function envoyer(
         error instanceof Error && error.name === "TimeoutError"
           ? "data.gouv.fr n'a pas répondu à temps."
           : "data.gouv.fr n'a pas pu être joint.",
+      ...siConnexionPerdue(error, arret),
     };
   }
 
@@ -389,12 +393,13 @@ export async function lireJson(
   let texte: string | null;
   try {
     texte = await corpsBorne(response);
-  } catch {
+  } catch (error) {
     if (arret?.aborted)
       return { ok: false, raison: "Arrêté en route.", arretee: true };
     return {
       ok: false,
       raison: "La réponse de data.gouv.fr n'a pas pu être lue jusqu'au bout.",
+      ...siConnexionPerdue(error, arret),
     };
   }
   if (texte === null)
@@ -445,12 +450,13 @@ export async function lireOctets(
   let octets: Uint8Array | null;
   try {
     octets = await octetsBornes(envoi.response);
-  } catch {
+  } catch (error) {
     if (arret?.aborted)
       return { ok: false, raison: "Arrêté en route.", arretee: true };
     return {
       ok: false,
       raison: "Le fichier n'a pas pu être lu jusqu'au bout.",
+      ...siConnexionPerdue(error, arret),
     };
   }
   if (octets === null)

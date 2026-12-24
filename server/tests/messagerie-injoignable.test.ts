@@ -7,6 +7,7 @@ import nodemailer from "nodemailer";
 import { mailOf } from "../src/approvals/mail";
 import { callTool } from "../src/plugins/messagerie";
 import * as coffre from "../src/plugins/messagerie-coffre";
+import { transientAnswer } from "../src/plugins/transient";
 import {
   DOMAINE,
   demarrerMessagerieDeTest,
@@ -219,6 +220,8 @@ describe("IMAP injoignable : rien n'est lu ni écrit", () => {
       );
       expect(resultat.text).toContain("rien n'a été lu, écrit ni envoyé");
       expect(resultat.text).not.toContain("peut-être");
+      // #1974 : rien n'a commencé, donc le magasin peut relancer une lecture.
+      expect(transientAnswer(resultat)).toBe(true);
     });
   }
 
@@ -237,6 +240,55 @@ describe("IMAP injoignable : rien n'est lu ni écrit", () => {
       connexion.mockRestore();
     }
   });
+
+  // Revue de la PR 1985 : un serveur qui ne salue pas faisait attendre trois fois son délai.
+  test.each(["GREETING_TIMEOUT", "GreetingTimeout", "ETIMEDOUT", undefined])(
+    "#1974 : un délai dépassé (%s) n'est pas marqué passager",
+    async (code) => {
+      const connexion = spyOn(ImapFlow.prototype, "connect").mockRejectedValue(
+        Object.assign(new Error("trop long"), code ? { code } : {}),
+      );
+      try {
+        const resultat = await appel("list_folders", {});
+        expect(resultat.text).toContain("n'a pas pu être jointe");
+        expect(transientAnswer(resultat)).toBe(false);
+      } finally {
+        connexion.mockRestore();
+      }
+    },
+  );
+
+  // Revue de la PR 1985 : un vrai serveur qui raccroche n'a pas de code système.
+  test.each([
+    ["dès la connexion", "", true],
+    ["juste après son salut", "* OK prêt\r\n", true],
+    ["en disant pourquoi", "* BYE Too many connections\r\n", false],
+  ])(
+    "#1974 : le serveur ferme %s : passager, sauf s'il a dit pourquoi",
+    async (_quand, salut, passager) => {
+      const serveur = net.createServer((prise) => {
+        prise.on("error", () => undefined);
+        // Lue, sinon la prise ne se ferme jamais et `serveur.close()` attend.
+        prise.resume();
+        prise.end(salut);
+      });
+      await new Promise<void>((resolve) =>
+        serveur.listen(0, "127.0.0.1", () => resolve()),
+      );
+      const { port } = serveur.address() as net.AddressInfo;
+      try {
+        const resultat = await appel(
+          "list_folders",
+          {},
+          { MESSAGERIE_IMAP_URL: `imap://127.0.0.1:${port}` },
+        );
+        expect(resultat.text).toContain("n'a pas pu être jointe");
+        expect(transientAnswer(resultat)).toBe(passager);
+      } finally {
+        await new Promise<void>((resolve) => serveur.close(() => resolve()));
+      }
+    },
+  );
 
   test("un échec après la connexion, pendant l'écriture, reste « peut-être eu lieu »", async () => {
     const ajout = spyOn(ImapFlow.prototype, "append").mockRejectedValue(

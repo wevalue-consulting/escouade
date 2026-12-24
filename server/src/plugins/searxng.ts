@@ -43,6 +43,7 @@ import { cleanText } from "../documents/pdf-text";
 import { avecArret, delaiOuArret } from "./arret-des-appels";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
 import { searxngEndpoint } from "./searxng-address";
+import { siConnexionPerdue, siStatutPassager } from "./transient";
 
 /** Le nom de l'outil de recherche, tel qu'il est accordé : `searxng/web_search`. */
 export const SEARXNG_SEARCH_TOOL = "web_search";
@@ -149,8 +150,12 @@ export async function listTools(): Promise<McpTool[]> {
   }));
 }
 
-function failure(message: string): McpCallResult {
-  return { text: message, isError: true, truncated: false };
+function failure(
+  message: string,
+  /** Escouade (#1974) : une panne passagère, que le magasin relance. */
+  passager: { transient?: true } = {},
+): McpCallResult {
+  return { text: message, isError: true, truncated: false, ...passager };
 }
 
 /**
@@ -412,6 +417,7 @@ async function chercher(
       error instanceof Error && error.name === "TimeoutError"
         ? "SearXNG did not answer in time."
         : "SearXNG could not be reached.",
+      siConnexionPerdue(error, connection.signal),
     );
   }
 
@@ -432,6 +438,7 @@ async function chercher(
         : response.status === 429
           ? "SearXNG is limiting requests (429). Wait a minute and search again."
           : `SearXNG answered ${response.status}.`,
+      siStatutPassager(response.status),
     );
   }
 
@@ -443,6 +450,7 @@ async function chercher(
       error instanceof Error && error.name === "TimeoutError"
         ? "SearXNG did not finish its answer in time."
         : "SearXNG's answer could not be read.",
+      siConnexionPerdue(error, connection.signal),
     );
   }
   if (text === null)

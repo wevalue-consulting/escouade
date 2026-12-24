@@ -31,6 +31,7 @@ import {
   requeteLue,
 } from "../src/plugins/donnees-ouvertes-api";
 import { vendorAnswer } from "../src/plugins/tools";
+import { transientAnswer } from "../src/plugins/transient";
 
 const ID_API = "672cf684c3488a0c533f7094";
 const NOM = "recherche-entreprises.api.gouv.fr";
@@ -790,5 +791,47 @@ describe("les briques de la sortie vers les API", () => {
     const lue = adresseLueDansLaFiche("https://Geo.API.gouv.fr./");
     expect(lue.ok && lue.adresse.href).toBe("https://geo.api.gouv.fr/");
     expect(adresseLueDansLaFiche("https://8.8.8.8/").ok).toBe(false);
+  });
+});
+
+// --- Une panne qui passe (#1974) ------------------------------------------------------------------
+
+describe("call_open_api : une panne qui passe est marquée pour les relances (#1974)", () => {
+  const coupee = (erreur: Error) =>
+    new Response(
+      new ReadableStream({
+        pull(controleur) {
+          controleur.error(erreur);
+        },
+      }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
+  const CAS: [string, () => Response, boolean][] = [
+    ["un 503", () => new Response("", { status: 503 }), true],
+    [
+      "une connexion perdue",
+      () => {
+        throw new TypeError("fetch failed");
+      },
+      true,
+    ],
+    ["un corps coupé", () => coupee(new TypeError("coupée")), true],
+    [
+      "un corps trop lent",
+      () => coupee(new DOMException("trop long", "TimeoutError")),
+      false,
+    ],
+    [
+      "une réponse trop grosse",
+      () => new Response("x".repeat(2 * 1024 * 1024 + 1)),
+      false,
+    ],
+    ["un 429", () => new Response("", { status: 429 }), false],
+  ];
+  test.each(CAS)("%s", async (_quoi, reponse, passager) => {
+    reponseApi = reponse;
+    const r = await appelle();
+    expect(r.isError).toBe(true);
+    expect(transientAnswer(r)).toBe(passager);
   });
 });

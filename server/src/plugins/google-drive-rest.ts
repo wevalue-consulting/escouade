@@ -61,6 +61,7 @@ import {
   textFileUnderExcelType,
   textLinesNote,
 } from "./text-lines";
+import { siConnexionPerdue, siStatutPassager } from "./transient";
 
 /**
  * Google Drive, reached over its ordinary REST API instead of its MCP server.
@@ -330,7 +331,10 @@ async function request(
    * le comportement qu'elles avaient.
    */
   redirect: RequestRedirect = "follow",
-): Promise<{ ok: true; response: Response } | { ok: false; message: string }> {
+): Promise<
+  | { ok: true; response: Response }
+  | { ok: false; message: string; transient?: true; definitive?: true }
+> {
   if (!connection.token) {
     return { ok: false, message: "No credential was available for this call." };
   }
@@ -354,6 +358,7 @@ async function request(
         error instanceof Error && error.name === "TimeoutError"
           ? "Google Drive did not answer in time."
           : `Google Drive could not be reached${reseauDit(error)}`,
+      ...siConnexionPerdue(error, connection.signal),
     };
   }
 
@@ -402,6 +407,10 @@ async function request(
       message: detail
         ? `Google Drive refused this request (${statut}): ${detail}`
         : `Google Drive refused this request (${statut}).`,
+      ...siStatutPassager(response.status),
+      // Escouade (#1974) : Google écrit « Rate Limit Exceeded », que `transientAnswer` lirait comme
+      // une panne. Comme ailleurs, un 429 n'est pas relancé.
+      ...(response.status === 429 ? { definitive: true as const } : {}),
     };
   }
 
@@ -613,6 +622,17 @@ const failure = (message: string): McpCallResult => ({
   truncated: false,
 });
 
+/** Escouade (#1974) : un échec de lecture, avec sa marque quand il est passager (`./transient`). */
+const echecDe = (result: {
+  message: string;
+  transient?: true;
+  definitive?: true;
+}): McpCallResult => ({
+  ...failure(result.message),
+  ...(result.transient ? { transient: true as const } : {}),
+  ...(result.definitive ? { definitive: true as const } : {}),
+});
+
 /**
  * Call one tool.
  *
@@ -662,7 +682,7 @@ async function appeler(
         ? { q: driveQuery(query) }
         : { q: NOT_TRASHED, orderBy: "modifiedTime desc" }),
     });
-    if (!result.ok) return failure(result.message);
+    if (!result.ok) return echecDe(result);
 
     const body = (await result.response.json()) as { files?: DriveFile[] };
     const files = body.files ?? [];
@@ -678,7 +698,7 @@ async function appeler(
       `/files/${encodeURIComponent(fileId)}`,
       { ...SHARED_DRIVES, fields: FILE_FIELDS },
     );
-    if (!result.ok) return failure(result.message);
+    if (!result.ok) return echecDe(result);
 
     const file = (await result.response.json()) as DriveFile;
     const owner = oneLine(file.owners?.[0]?.emailAddress);
@@ -743,7 +763,7 @@ async function appeler(
       },
       redirect,
     );
-    if (!metadata.ok) return failure(metadata.message);
+    if (!metadata.ok) return echecDe(metadata);
     let file = (await metadata.response.json()) as DriveFile;
     let readId = fileId;
 
@@ -769,7 +789,7 @@ async function appeler(
         { ...SHARED_DRIVES, fields: "id,name,mimeType,size" },
         redirect,
       );
-      if (!target.ok) return failure(target.message);
+      if (!target.ok) return echecDe(target);
       file = (await target.response.json()) as DriveFile;
       readId = targetId;
     }
@@ -796,7 +816,7 @@ async function appeler(
           definitive: true,
         };
       const content = await download();
-      if (!content.ok) return failure(content.message);
+      if (!content.ok) return echecDe(content);
       return saveDownloadedFile(
         connection,
         file.name || readId,
@@ -892,7 +912,7 @@ async function appeler(
           { mimeType: exportAs },
         )
       : await download();
-    if (!content.ok) return failure(content.message);
+    if (!content.ok) return echecDe(content);
 
     if (office) {
       return officeToolResult({

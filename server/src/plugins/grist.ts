@@ -38,6 +38,7 @@ import {
 } from "./markdown-link";
 import type { McpCallResult, McpTool } from "./mcp";
 import { GristWriteRefusal, PluginRefusedError } from "./plugin-store/model";
+import { siConnexionPerdue, siStatutPassager } from "./transient";
 import type { SecretRefusal } from "./transport";
 
 /**
@@ -296,6 +297,8 @@ class Stop extends Error {
       ToolArgumentInspection,
       { safe: false }
     > | null = null,
+    /** Escouade (#1974) : une lecture qui échoue pour une raison qui passe. */
+    readonly passager: { transient?: true } = {},
   ) {
     super(message);
     this.name = "GristStop";
@@ -305,8 +308,8 @@ class Stop extends Error {
 const refuse = (message: string): never => {
   throw new Stop(message, true);
 };
-const fail = (message: string): never => {
-  throw new Stop(message, false);
+const fail = (message: string, passager: { transient?: true } = {}): never => {
+  throw new Stop(message, false, null, passager);
 };
 
 /** Les textes de refus de la spec 05, à la lettre. */
@@ -453,7 +456,10 @@ async function grist(
       );
     }
     // Pendant une écriture, `call.nothing` dit de relire les enregistrements (`writeRecords`).
-    return fail(`Grist n'a pas pu être joint. ${call.nothing}`);
+    return fail(
+      `Grist n'a pas pu être joint. ${call.nothing}`,
+      options.write ? {} : siConnexionPerdue(error, call.arret),
+    );
   }
   if (response.status >= 300 && response.status < 400) {
     await response.body?.cancel().catch(() => {});
@@ -475,6 +481,7 @@ async function grist(
         cut: `La connexion à Grist a été perdue pendant la lecture de sa réponse. ${call.nothing}`,
         not_json: `Grist a répondu par autre chose que du JSON. ${call.nothing}`,
       }[parsed.reason],
+      parsed.reason === "cut" && !options.write ? { transient: true } : {},
     );
   }
   return { status: response.status, body: parsed.value };
@@ -495,6 +502,7 @@ function vendorRefusal(status: number, detail: string, call: Call): never {
   }
   return fail(
     `Grist a refusé la requête (${status})${detail ? ` : ${detail}` : ""}. ${nothing}`,
+    siStatutPassager(status),
   );
 }
 
@@ -1768,6 +1776,7 @@ async function appeler(
         isError: true,
         truncated: false,
         ...(preparing ? { [blockedBeforeSend]: true } : {}),
+        ...error.passager,
       };
     }
     throw error;

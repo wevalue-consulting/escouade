@@ -112,6 +112,7 @@ import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
 import { estAdresseNue } from "./messagerie-coffre";
 import { freeSlots, timeWindow } from "./microsoft-graph";
 import { PluginRefusedError } from "./plugin-store/model";
+import { siStatutPassager } from "./transient";
 
 /**
  * L'agenda de l'organisation par CalDAV (#1051) : le serveur d'outils de l'application `agenda`,
@@ -379,11 +380,23 @@ function echecDe(error: EchecCalDav, ecriture: boolean): McpCallResult {
       return appelArrete("L'agenda");
     case "reseau":
     case "delai":
-      return erreur(
-        `${error.message} ${ecriture ? "Rien n'a été inscrit." : "Rien n'a été lu."}`,
-        false,
-      );
+      return {
+        ...erreur(
+          `${error.message} ${ecriture ? "Rien n'a été inscrit." : "Rien n'a été lu."}`,
+          false,
+        ),
+        // Escouade (#1974) : une connexion perdue est relancée ; un délai dépassé, non.
+        ...(error.genre === "reseau" && !ecriture
+          ? { transient: true as const }
+          : {}),
+      };
     default:
+      // Escouade (#1974) : un 5xx à une lecture est une panne qui passe, pas un refus.
+      if (!ecriture && siStatutPassager(error.statut).transient)
+        return {
+          ...erreur(`${error.message} Rien n'a été lu.`, false),
+          transient: true,
+        };
       return erreur(
         `${error.message} ${ecriture ? "Rien n'a été inscrit." : "Rien n'a été lu."}`,
       );

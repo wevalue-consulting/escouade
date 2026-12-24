@@ -97,6 +97,11 @@ import {
   textFileUnderExcelType,
   textLinesNote,
 } from "./text-lines";
+import {
+  siConnexionPerdue,
+  siStatutPassager,
+  telechargementCoupe,
+} from "./transient";
 import type { AccountOfAnswer } from "./transport";
 
 /**
@@ -329,6 +334,15 @@ const failure = (message: string): McpCallResult => ({
   truncated: false,
 });
 
+/** Escouade (#1974) : un échec de lecture, avec sa marque quand il est passager (`./transient`). */
+const echecDe = (result: {
+  message: string;
+  transient?: true;
+}): McpCallResult => ({
+  ...failure(result.message),
+  ...(result.transient ? { transient: true as const } : {}),
+});
+
 /**
  * Un refus que les relances ne rejouent jamais (`definitive`, voir `transient.ts`) : un fichier qui
  * ne se lit pas ne se lira pas mieux une seconde plus tard, et chaque essai le retéléchargerait.
@@ -505,6 +519,7 @@ async function drive(
         options.write || connection.pourUneEcriture
           ? said
           : lectureARedemander(said),
+      ...(options.write ? {} : siConnexionPerdue(error, connection.signal)),
     };
   }
   if (response.status >= 300 && response.status < 400) {
@@ -532,6 +547,7 @@ async function drive(
       ...(asksForBrowserSession(said)
         ? { browserSessionOnly: true as const }
         : {}),
+      ...(options.write ? {} : siStatutPassager(response.status)),
     };
   }
   const parsed = await jsonWithin(response, MAX_DRIVE_RESPONSE_CHARS);
@@ -553,6 +569,9 @@ async function drive(
             not_json: "Drive answered with something other than JSON.",
           }[parsed.reason]
         : "Drive answered with something other than JSON.",
+      ...(!parsed.ok && parsed.reason === "cut" && !options.write
+        ? { transient: true as const }
+        : {}),
     };
   }
   return { ok: true, body: parsed.value };
@@ -866,7 +885,7 @@ async function listAnswer(
       batch = await readListing(connection, environment, listing, wanted);
     }
   }
-  if (!batch.ok) return failure(batch.message);
+  if (!batch.ok) return echecDe(batch);
   if (
     cursor &&
     (offset >= batch.items.length ||
@@ -1403,7 +1422,7 @@ async function appeler(
       : textStartArgument(args);
     if (!askedText.ok) return { ...failure(askedText.message), identifiers };
     const read = await drive(connection, environment, "GET", `/items/${id}/`);
-    if (!read.ok) return { ...failure(read.message), identifiers };
+    if (!read.ok) return { ...echecDe(read), identifiers };
     const item = (read.body ?? {}) as {
       title?: unknown;
       type?: unknown;
@@ -1584,6 +1603,7 @@ async function appeler(
         ...failure(
           connection.pourUneEcriture ? said : lectureARedemander(said),
         ),
+        ...siConnexionPerdue(error, connection.signal),
         identifiers,
       };
     }
@@ -1610,6 +1630,7 @@ async function appeler(
             ? lectureIndisponible("Drive", response.status, "")
             : `The file could not be downloaded (${response.status}).`,
         ),
+        ...siStatutPassager(response.status),
         identifiers,
       };
     }
@@ -1624,10 +1645,13 @@ async function appeler(
       let bytes: Uint8Array | null;
       try {
         bytes = await readBytesAtMost(response, MAX_PDF_BYTES);
-      } catch {
+      } catch (error) {
         return {
-          ...refusal(
-            `${productName()} n'a pas lu « ${inline} » : son téléchargement depuis Fichiers n'a pas abouti.`,
+          ...telechargementCoupe(
+            refusal(
+              `${productName()} n'a pas lu « ${inline} » : son téléchargement depuis Fichiers n'a pas abouti.`,
+            ),
+            siConnexionPerdue(error, connection.signal),
           ),
           identifiers,
         };
@@ -1667,6 +1691,7 @@ async function appeler(
           name: inline,
           reader: connection.actorId ?? "",
           source: "Fichiers",
+          siCoupe: (error) => siConnexionPerdue(error, connection.signal),
           start: asked.start,
           startCharacter: askedText.start,
           claimsSpreadsheet: claimsToBeSpreadsheet(mimeType, name),
@@ -1683,9 +1708,10 @@ async function appeler(
         startLine,
         maxCharacters: MAX_RESULT_CHARS - textHeader.length - 2,
       });
-    } catch {
+    } catch (error) {
       return {
         ...failure("The connection to Drive was lost while reading the file."),
+        ...siConnexionPerdue(error, connection.signal),
         identifiers,
       };
     }
