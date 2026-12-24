@@ -192,3 +192,32 @@ export function restrictionNote(restriction: WordEditRestriction): string {
   if (restriction.state !== "active") return "";
   return `[Ce document Word porte une restriction de modification : ${restrictionKindsText(restriction.kinds)}. Il peut être lu et cité. Une version modifiée doit respecter cette restriction : si une demande la dépasse, dites-le, et proposez d'en demander une version modifiable à son auteur. Sa protection n'est jamais retirée.]`;
 }
+
+/**
+ * Escouade (#2136) : ce qu'il faut savoir d'un document Word copié sur l'ordinateur du collègue IA,
+ * avant qu'il le modifie : sa restriction, et son suivi des modifications. Rien du fichier n'y passe.
+ * Une restriction douteuse, ou une lecture qui a échoué (`null`), se dit aussi : le silence ne doit
+ * valoir que pour un document vérifié. Vide pour un document sans restriction ni suivi.
+ */
+export function noteAvantModification(
+  document: {
+    restriction?: WordEditRestriction;
+    tracksChanges?: true;
+  } | null,
+): string {
+  const restriction = document?.restriction;
+  const notes = [
+    !restriction || restriction.state === "unknown"
+      ? "[La protection de ce document Word contre la modification n'a pas pu être vérifiée. Il est peut-être protégé.]"
+      : restrictionNote(restriction),
+    document?.tracksChanges
+      ? "[Le suivi des modifications est activé dans ce document Word. Dans une version modifiée, un ajout ou un retrait doit rester une modification suivie, à accepter ou à refuser.]"
+      : "",
+  ].filter((note) => note !== "");
+  return notes.length === 0
+    ? ""
+    : [
+        ...notes,
+        "[Si la personne vous a demandé de modifier ce document, dites-lui ce qui précède, en nommant le document, avant de lui remettre une version modifiée.]",
+      ].join("\n\n");
+}

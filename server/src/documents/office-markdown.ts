@@ -118,6 +118,8 @@ export type OfficeReading =
        * un `.docx`, absente pour les autres formats (`restriction-modification.ts`).
        */
       restriction?: WordEditRestriction;
+      /** Escouade (#2136) : le suivi des modifications est activé dans ce document Word. */
+      tracksChanges?: true;
       /**
        * Escouade (#1434) : le texte de recherche d'un document Word ({@link WordSearchText}),
        * seulement quand il est demandé. Il ne s'ajoute jamais au texte rendu au modèle.
@@ -2255,6 +2257,35 @@ function readWordRestriction(
     // Les bornes de l'archive (une bombe, le budget déjà pris par le texte), une entrée chiffrée ou
     // abîmée : le texte, lui, a été lu.
     return { state: "unknown", doubt: "settings-unreadable" };
+  }
+}
+
+/**
+ * Escouade (#2136) : `w:trackRevisions` dans les paramètres : Word suit toute modification faite au
+ * document. Ce n'est pas une restriction, et rien n'en dépend que l'avertissement : des paramètres
+ * absents ou illisibles ne disent rien, et leur doute est déjà celui de {@link readWordRestriction}.
+ */
+function readTracksChanges(zip: ZipArchive, mainName: string): boolean {
+  try {
+    const settings = readRelations(zip, mainName).find(
+      (relation) => relation.type === "settings",
+    );
+    const name = settings && entryName(zip, settings.target);
+    const bytes = name && readXml(zip, name);
+    if (!bytes) return false;
+    let tracked = false;
+    parseXml(
+      bytes,
+      visit((element, attributes) => {
+        // Sans valeur, l'élément active le suivi.
+        if (element === "w:trackRevisions")
+          tracked =
+            onOff(attributes["w:val"]) ?? attributes["w:val"] === undefined;
+      }),
+    );
+    return tracked;
+  } catch {
+    return false;
   }
 }
 
@@ -5673,6 +5704,7 @@ export function readOfficeDocument(
     let count: number | null = null;
     let restriction: WordEditRestriction | null = null;
     let searchText: WordSearchText | null = null;
+    let tracksChanges = false;
     if (zip.has("mimetype")) {
       const declared = new TextDecoder()
         .decode(zip.read("mimetype") ?? new Uint8Array())
@@ -5703,6 +5735,7 @@ export function readOfficeDocument(
           readWordRestriction(zip, main.name),
           readMarkedFinal(zip),
         ]);
+        tracksChanges = readTracksChanges(zip, main.name);
         if (search)
           searchText = readWordSearchText(zip, main.name, limits.maxCharacters);
       } else if (format === "pptx") cut = readPptx(zip, main.name, writer);
@@ -5725,6 +5758,7 @@ export function readOfficeDocument(
                 : { readPercent: Math.max(0, cut) },
       ...(start !== null && count !== null ? { sheets: count } : {}),
       ...(restriction !== null ? { restriction } : {}),
+      ...(tracksChanges ? { tracksChanges } : {}),
       ...(searchText !== null ? { searchText } : {}),
     };
   } catch (error) {

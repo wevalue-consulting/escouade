@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import type { ComputerSeat } from "../src/computer/computer-key";
+import type { OfficeExtraction } from "../src/documents/office-text";
 import {
   preparerDepotSurOrdinateur,
   saveDownloadedFile,
 } from "../src/plugins/fichier-ordinateur";
+import { callTool } from "../src/plugins/lasuite-drive";
+import { FICHE_READ_ONLY, fiche, ficheMarqueeFinale } from "./fixtures/office";
+import { startFakeLaSuiteDrive } from "./support/fake-lasuite-drive";
 
 type Options = Parameters<typeof preparerDepotSurOrdinateur>[0];
 const demande = {
@@ -181,4 +185,142 @@ test("un arrêt du tour pendant le téléchargement reste un arrêt, sans dépô
     ),
   ).rejects.toMatchObject({ name: "AbortError" });
   expect(depots).toBe(0);
+});
+
+// Escouade (#2136) : le collègue IA modifie le fichier sur son ordinateur. La copie doit lui dire ce que
+// la lecture lui dit (#1077), sinon un document protégé est modifié sans que personne l'apprenne.
+describe("la copie d'un document Word prévient avant une modification", () => {
+  const copier = (nom: string, bytes: Uint8Array) =>
+    saveDownloadedFile(
+      { actorId: "camille", saveFileToComputer: async () => recu },
+      nom,
+      new Response(new Uint8Array(bytes)),
+    );
+  const PREVENIR = "dites-lui ce qui précède, en nommant le document";
+
+  test.each([
+    ["protégé", fiche({ document: FICHE_READ_ONLY }), "lecture seule imposée"],
+    ["marqué comme final", ficheMarqueeFinale(), "marqué comme final"],
+    [
+      "suivi",
+      fiche({ document: "<w:trackRevisions/>" }),
+      "Le suivi des modifications est activé",
+    ],
+    [
+      "suivi, valeur écrite",
+      fiche({ document: '<w:trackRevisions w:val="1"/>' }),
+      "Le suivi des modifications est activé",
+    ],
+  ])("un document %s", async (_cas, bytes, phrase) => {
+    const copie = await copier("Fiche.DOCX", bytes);
+    expect(copie.isError).toBe(false);
+    // Le reçu reste entier ; la note est à part, hors de l'enveloppe des contenus extérieurs.
+    expect(JSON.parse(copie.text)).toEqual(recu);
+    expect(copie.note).toContain(phrase);
+    expect(copie.note).toContain(PREVENIR);
+  });
+
+  test("par le connecteur Fichiers, la note arrive avec le résultat", async () => {
+    const fake = startFakeLaSuiteDrive({
+      items: [
+        {
+          id: "00000000-2136-4000-8000-000000000001",
+          title: "fiche-17.docx",
+          type: "file",
+          content: fiche({ document: FICHE_READ_ONLY }),
+          mimetype:
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          readers: ["camille"],
+          editors: ["camille"],
+        },
+      ],
+    });
+    try {
+      const copie = await callTool(
+        {
+          url: fake.driveApiUrl,
+          token: fake.issueAccessToken("camille"),
+          actorId: "camille",
+          saveFileToComputer: async () => recu,
+        },
+        "save_file_to_computer",
+        { fileId: "00000000-2136-4000-8000-000000000001" },
+        fake.environment(),
+      );
+      expect(copie.isError).toBe(false);
+      expect(copie.note).toContain("lecture seule imposée");
+    } finally {
+      fake.stop();
+    }
+  });
+
+  test("protégé et suivi : les deux se disent, la consigne une fois", async () => {
+    const { note = "" } = await copier(
+      "fiche.docx",
+      fiche({ document: `<w:trackRevisions/>${FICHE_READ_ONLY}` }),
+    );
+    expect(note).toContain("lecture seule imposée");
+    expect(note).toContain("Le suivi des modifications est activé");
+    expect(note.split(PREVENIR)).toHaveLength(2);
+  });
+
+  test.each([
+    ["ordinaire", fiche()],
+    [
+      "dont le suivi est désactivé",
+      fiche({ document: '<w:trackRevisions w:val="false"/>' }),
+    ],
+    [
+      "dont la valeur du suivi est inconnue",
+      fiche({ document: '<w:trackRevisions w:val="peut-être"/>' }),
+    ],
+  ])("un document %s ne porte aucune note", async (_cas, bytes) => {
+    expect(await copier("fiche.docx", bytes)).toEqual({
+      text: JSON.stringify(recu),
+      isError: false,
+      truncated: false,
+    });
+  });
+});
+
+test("une protection qui n'a pas pu être vérifiée se dit, sans rien changer à la copie", async () => {
+  const lectures: string[] = [];
+  const reussie = {
+    text: JSON.stringify(recu),
+    isError: false,
+    truncated: false,
+  };
+  const copier = (nom: string, lire: () => Promise<OfficeExtraction>) =>
+    saveDownloadedFile(
+      { actorId: "camille", saveFileToComputer: async () => recu },
+      nom,
+      new Response("abc"),
+      async () => {
+        lectures.push(nom);
+        return lire();
+      },
+    );
+  const lus: (() => Promise<OfficeExtraction>)[] = [
+    async () => {
+      throw new Error("lecteur indisponible");
+    },
+    async () => ({ ok: false, reason: "busy" }),
+    async () => ({
+      ok: true,
+      value: {
+        text: "",
+        format: "docx",
+        truncated: false,
+        restriction: { state: "unknown", doubt: "settings-unreadable" },
+      },
+    }),
+  ];
+  for (const lire of lus)
+    expect(await copier("fiche.docx", lire)).toEqual({
+      ...reussie,
+      note: expect.stringContaining("n'a pas pu être vérifiée"),
+    });
+  // Un autre format n'est pas lu, et ne dit rien.
+  expect(await copier("budget.csv", lus[0])).toEqual(reussie);
+  expect(lectures).toEqual(["fiche.docx", "fiche.docx", "fiche.docx"]);
 });
