@@ -14,13 +14,14 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
-import { setLocale } from "@/lib/i18n";
+import { locale, setLocale } from "@/lib/i18n";
 import { queryClient } from "@/query-client";
 import { settleReactWork } from "./settle-react-work";
 
 /** #2186 : ce qu'un collègue IA a retenu de lui-même se lit sous son étape, et s'oublie de là. */
 const FAIT = "Idriss vérifie les horaires de correspondance.";
 const originalFetch = globalThis.fetch;
+const langueAvant = locale();
 let souvenirs: { id: string; content: string }[] = [];
 let suppressions: string[] = [];
 let statutSuppression = 204;
@@ -68,6 +69,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   queryClient.clear();
+  setLocale(langueAvant);
 });
 afterAll(async () => {
   await settleReactWork();
