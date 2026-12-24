@@ -1,4 +1,5 @@
 import { createRouter } from "@tanstack/react-router";
+import { PageEnPanne } from "./components/layout/page-en-panne";
 import { listenBeforeRouter } from "./lib/draft-navigation";
 import { followScreenChanges } from "./lib/screen-focus";
 import { screenPassage } from "./lib/screen-passage";
@@ -21,6 +22,11 @@ export const router = createRouter({
    * système ne demande pas de réduire les animations. Voir `screenPassage`.
    */
   defaultViewTransition: screenPassage(),
+  /*
+   * Escouade (#2038) : la page qui casse, et elle seule, est remplacée par un écran de panne. La
+   * garde globale du routeur reste : elle ne sert plus que si cet écran cassait lui-même.
+   */
+  defaultErrorComponent: PageEnPanne,
 });
 
 /*
