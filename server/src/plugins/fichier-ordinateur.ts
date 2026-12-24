@@ -5,12 +5,17 @@ import {
   readBytesAtMost,
 } from "@openbot/shared/file-download";
 import {
-  canUseComputer,
   type ComputerAccessProfile,
+  canUseComputer,
 } from "../agents/computer-access";
 import type { AgentActor } from "../agents/profile-types";
 import type { AuditInitiator } from "../audit";
 import type { ComputerGateway } from "../computer/gateway";
+import {
+  extractOfficeText,
+  type OfficeExtractor,
+} from "../documents/office-text";
+import { noteAvantModification } from "../documents/restriction-modification";
 import type { McpCallResult } from "./mcp";
 
 export { MAX_COMPUTER_FILE_BYTES };
@@ -75,10 +80,39 @@ export function preparerDepotSurOrdinateur(options: {
   };
 }
 
+/**
+ * Escouade (#2136) : ce que la lecture d'un document Word dit de sa protection (#1077), dit aussi à sa
+ * copie sur l'ordinateur, avec son suivi des modifications. C'est là que le collègue IA le modifie :
+ * sans cette note, il changeait un document protégé sans le savoir, et la personne ne l'apprenait pas.
+ * La copie est déjà faite : une lecture qui échoue ne dit rien et n'y change rien.
+ */
+async function noteDuDocument(
+  name: string,
+  bytes: Uint8Array,
+  reader: string | undefined,
+  extract: OfficeExtractor,
+): Promise<string> {
+  if (!/\.docx$/i.test(name)) return "";
+  try {
+    const read = await extract(bytes, {
+      maxCharacters: 1,
+      ...(reader ? { reader } : {}),
+    });
+    return read.ok ? noteAvantModification(read.value) : "";
+  } catch {
+    return "";
+  }
+}
+
 export async function saveDownloadedFile(
-  connection: { saveFileToComputer?: SaveFileToComputer; signal?: AbortSignal },
+  connection: {
+    actorId?: string;
+    saveFileToComputer?: SaveFileToComputer;
+    signal?: AbortSignal;
+  },
   name: string,
   response: Response,
+  extract: OfficeExtractor = extractOfficeText,
 ): Promise<McpCallResult> {
   const refus = (text: string): McpCallResult => ({
     text,
@@ -123,5 +157,11 @@ export async function saveDownloadedFile(
     return refus(incomplet);
   connection.signal?.throwIfAborted();
   const receipt = await connection.saveFileToComputer(name, bytes);
-  return { text: JSON.stringify(receipt), isError: false, truncated: false };
+  const note = await noteDuDocument(name, bytes, connection.actorId, extract);
+  return {
+    text: JSON.stringify(receipt),
+    isError: false,
+    truncated: false,
+    ...(note ? { note } : {}),
+  };
 }

@@ -241,6 +241,8 @@ export type OfficeText = {
    * la restriction n'est pas vérifiée.
    */
   restriction?: WordEditRestriction;
+  /** Escouade (#2136) : le suivi des modifications est activé dans ce document Word. */
+  tracksChanges?: true;
   /**
    * Escouade (#1434) : le texte de recherche d'un document Word, seulement quand l'appel le demande
    * (`searchText: true`) : partie par partie, le corps, tous les en-têtes et pieds de page, les
@@ -435,6 +437,8 @@ function childAnswer(
   // devient un doute, jamais « aucune » ; le texte, lui, reste lu.
   if (value.format === "docx")
     value.restriction = checkedRestriction(reply.restriction);
+  if (value.format === "docx" && reply.tracksChanges === true)
+    value.tracksChanges = true;
   // Escouade (#1434) : le texte de recherche n'est repris que s'il a été demandé, et seulement
   // d'un document Word. Demandé et absent, ou mal formé, la lecture échoue : rien n'en tient lieu.
   if (search && value.format === "docx") {

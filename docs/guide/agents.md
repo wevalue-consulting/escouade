@@ -861,6 +861,13 @@ ce qu'elle permet (remplir un formulaire protégé, par exemple, reste dans ce q
 le dit et vous propose d'en demander une version modifiable à son auteur. Escouade ne retire jamais
 une protection.
 
+**Quand il copie le document sur son ordinateur** depuis Fichiers, Microsoft 365 ou Google Drive, il reçoit
+la même note (#2136). Elle dit aussi quand le suivi des modifications est activé : un ajout doit alors y
+rester une modification suivie. La note lui demande de vous prévenir, document par document, avant de vous
+remettre une version modifiée. Vous la lisez vous-même en dépliant l'étape de la copie. C'est un
+avertissement, pas un verrou : relisez toute version modifiée avant de vous en servir. Seul un `.docx`
+est vérifié.
+
 **Avant toute copie modifiée** d'un document, deux choses sont vérifiées, juste avant de préparer
 la copie, document par document : d'abord vos droits sur le fichier source, dans le service où il
 est rangé (#1381), puis la restriction que porte le document. C'est la porte que prendra le
