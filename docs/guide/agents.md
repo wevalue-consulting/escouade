@@ -4638,9 +4638,10 @@ d'une tâche programmée.
 - **Un souvenir retenu avant la prise en compte des services** porte la mention « Formé avant la
   prise en compte de vos services » et ne sert plus. Vous pouvez l'oublier, ou le **Mémoriser** de
   nouveau vous-même si l'information vous appartient.
-- **Sur ces deux sortes de souvenirs, l'interrupteur est éteint et ne se change pas** (#758), car il
-  n'aurait aucun effet. Votre choix d'avant est gardé : si le souvenir sert de nouveau, l'interrupteur le
-  retrouve.
+- **Sur ces deux sortes de souvenirs, l'interrupteur ne les fait pas servir de nouveau** (#758), et la ligne
+  le dit : « Allumé ou éteint, l'interrupteur ne les fait pas s'en servir de nouveau. » L'éteindre garde un
+  effet : le texte n'est plus envoyé pour la recherche par le sens, s'il ne l'a pas déjà été. Votre choix
+  vaut aussi pour le jour où vous rejoindriez le service quitté.
 - **Ce que vous mémorisez vous-même** avec **Mémoriser une information** reste, quel que soit votre
   service.
 - **Une autre personne** ne lit jamais vos souvenirs, même avec le même collègue IA publié, et même

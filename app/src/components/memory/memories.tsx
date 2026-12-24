@@ -205,6 +205,7 @@ function MemoryRow({
 }) {
   const [editing, setEditing] = useState(false);
   const withheldNote = useId();
+  const switchNote = useId();
   const save = useMutation(updateMemoryMutationOptions(queryClient));
   const forget = useMutation(deleteMemoryMutationOptions(queryClient));
   const update = (input: {
@@ -268,6 +269,14 @@ function MemoryRow({
                 )}
           </ItemDescription>
         )}
+        {memory.withheld && (
+          <ItemDescription className="line-clamp-none" id={switchNote}>
+            {t(
+              "Allumé ou éteint, l'interrupteur ne les fait pas s'en servir de nouveau.",
+              "On or off, the switch does not make them use it again.",
+            )}
+          </ItemDescription>
+        )}
         {/* A set, so it wraps onto its own line rather than crowding the fact. */}
         <ItemFooter>
           <div className="flex flex-wrap gap-2">
@@ -310,18 +319,20 @@ function MemoryRow({
         {/*
          * Binary and immediate: Bots stop or start using it when switched.
          *
-         * Escouade (#758) : sur un fait que les collègues IA n'utilisent plus, il ne change rien. Éteint et
-         * inactif, avec la mention de la ligne pour raison ; le choix de la personne reste enregistré, et
-         * revient si le fait sert de nouveau.
+         * Escouade (#758) : sur un fait que les collègues IA n'utilisent plus, il ne le fait pas servir de
+         * nouveau, et la ligne le dit. Il montre et change pourtant le vrai choix de la personne : éteint, le
+         * texte n'est pas envoyé au calcul du rappel par le sens (`sansVecteur`), service quitté ou non.
          */}
         <Switch
           aria-label={t(
             `Utiliser ce souvenir : ${clip(memory.content)}`,
             `Use this memory: ${clip(memory.content)}`,
           )}
-          aria-describedby={memory.withheld ? withheldNote : undefined}
-          checked={memory.enabled && !memory.withheld}
-          disabled={save.isPending || Boolean(memory.withheld)}
+          aria-describedby={
+            memory.withheld ? `${withheldNote} ${switchNote}` : undefined
+          }
+          checked={memory.enabled}
+          disabled={save.isPending}
           onCheckedChange={(enabled) => update({ enabled })}
         />
       </ItemActions>
