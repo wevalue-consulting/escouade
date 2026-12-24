@@ -22,6 +22,9 @@
  * un instantané que la base n'enregistre pas ne rend pas le focus connu ; et un refus de
  * l'ordinateur (ref périmée pour lui, personne aux commandes, instantané exigé après la main
  * rendue) perd le focus comme un échec, par choix (point 4, `computer/gateway.ts`).
+ *
+ * Escouade (#849) : une action qui dépasse le plafond de l'ordinateur court encore quand il fait la
+ * suivante. Il le dit dans sa réponse, et le focus du siège est perdu.
  */
 import { describe, expect, test } from "bun:test";
 import { recognizedSend } from "../src/approvals/policy";
@@ -116,6 +119,10 @@ async function setup(
   const rows: AuditEventInput[] = [];
   const retenir: Partial<Record<string, Promise<void>>> = {};
   const echouer: Partial<Record<string, Echec>> = {};
+  /** Escouade (#849) : une action d'avant court encore, dit l'ordinateur dans toutes ses réponses. */
+  const plafond = { depasse: false };
+  const courtEncore = () =>
+    plafond.depasse ? { earlierActionRunning: true as const } : {};
   let pris = 0;
   const provider: ComputerProvider = {
     name: "test",
@@ -147,9 +154,10 @@ async function setup(
         ),
       ]);
     if (path === "snapshot")
-      return Response.json(
-        instantanes[Math.min(pris++, instantanes.length - 1)],
-      );
+      return Response.json({
+        ...instantanes[Math.min(pris++, instantanes.length - 1)],
+        ...courtEncore(),
+      });
     const echec = echouer[path];
     if (echec) {
       delete echouer[path];
@@ -193,9 +201,15 @@ async function setup(
         url: PAGE,
         elapsedMs: 1,
         ...(kept === undefined ? {} : { focusKept: kept }),
+        ...courtEncore(),
       });
     }
-    return Response.json({ action: path, url: PAGE, elapsedMs: 1 });
+    return Response.json({
+      action: path,
+      url: PAGE,
+      elapsedMs: 1,
+      ...courtEncore(),
+    });
   }) as unknown as typeof fetch;
   const approvalGate: ApprovalGate = async (candidate) => {
     asked.push(candidate);
@@ -225,7 +239,17 @@ async function setup(
   });
   await gateway.snapshot(SEAT);
   await gateway.snapshot(AUTRE_SIEGE);
-  return { gateway, calls, asked, rows, store, retenir, echouer, panne };
+  return {
+    gateway,
+    calls,
+    asked,
+    rows,
+    store,
+    retenir,
+    echouer,
+    panne,
+    plafond,
+  };
 }
 
 type Gateway = Awaited<ReturnType<typeof setup>>["gateway"];
@@ -719,5 +743,62 @@ describe("la note du focus qui échoue, la base ne répondant pas (#841)", () =>
       focused: "e1",
       snapshotId: 8,
     });
+  });
+});
+
+describe("une action dépasse le plafond de l'ordinateur, et court encore quand il fait la suivante (#849)", () => {
+  test("le cas de l'issue : la frappe échoue au délai du serveur, l'instantané d'après est pris avant son `fill`, et Entrée sans ref est refusée jusqu'à un instantané pris après elle", async () => {
+    const monte = await setup([
+      instantane("e7"),
+      instantane("e7", 8),
+      instantane("e1", 9),
+    ]);
+    monte.echouer.type = "délai";
+    await erreur(taper(monte.gateway, "e1", "Bonjour"));
+    monte.plafond.depasse = true;
+    await monte.gateway.snapshot(SEAT);
+    refuseeFocusPerdu(await erreur(presser(monte.gateway, "Enter")));
+    expect(monte.calls.map((call) => call.path)).toEqual(["type"]);
+
+    monte.plafond.depasse = false;
+    await monte.gateway.snapshot(SEAT);
+    await presser(monte.gateway, "Enter");
+    expect(elementOf(derniereTouche(monte.asked))?.name).toBe("Message");
+  });
+
+  test("l'instantané le dit seul, sans échec lu par le serveur : le focus connu est perdu, sur ce siège seulement", async () => {
+    const monte = await setup();
+    monte.plafond.depasse = true;
+    await monte.gateway.snapshot(SEAT);
+    refuseeFocusPerdu(await erreur(presser(monte.gateway, "Enter")));
+    monte.plafond.depasse = false;
+    await presser(monte.gateway, "Enter", undefined, { seat: AUTRE_SIEGE });
+    expect(monte.calls.map((call) => call.seat)).toEqual([AUTRE_SIEGE.botId]);
+  });
+
+  test("une frappe faite pendant ce temps dans « Objet » ne rend pas le focus connu : l'autre peut le mettre dans « Message » après elle", async () => {
+    const monte = await setup();
+    monte.plafond.depasse = true;
+    await taper(monte.gateway, "e2", "Compte rendu");
+    refuseeFocusPerdu(await erreur(presser(monte.gateway, "Enter")));
+    expect(marques(await monte.store.load(seatText(SEAT)))).toEqual(["e7"]);
+  });
+
+  test("une touche par ref qui garde le focus non plus", async () => {
+    const monte = await setup([instantane("e7")], { focusKept: { End: true } });
+    monte.plafond.depasse = true;
+    await presser(monte.gateway, "End", "e2");
+    refuseeFocusPerdu(await erreur(presser(monte.gateway, "Enter")));
+  });
+
+  test("le collègue IA ne lit pas ce que l'ordinateur en dit", async () => {
+    const monte = await setup();
+    monte.plafond.depasse = true;
+    expect(await monte.gateway.snapshot(SEAT)).not.toHaveProperty(
+      "earlierActionRunning",
+    );
+    expect(await taper(monte.gateway, "e2", "Bonjour")).not.toHaveProperty(
+      "earlierActionRunning",
+    );
   });
 });

@@ -504,6 +504,11 @@ export function createComputerGateway(
    * une frappe ou une touche par ref notée après elle. Un instantané demandé avant, même rendu
    * après, a pu être pris avant le `fill` : il ne compte pas.
    *
+   * Escouade (#849) : l'ordinateur laisse passer la suivante quand une action dépasse son plafond, ou
+   * que le serveur y renonce, et elle peut encore courir. Il le dit alors dans sa réponse
+   * (`earlierActionRunning`) : ni cet instantané, ni cette frappe ne rendent le focus connu, et le
+   * focus est perdu s'il ne l'était pas.
+   *
    * Dans ce processus, comme la file des tours (seat-turns.ts) : les appels d'un même tour arrivent
    * au processus qui le fait tourner, la perte s'écrit avant que l'action rende son tour, et elle
    * tient quand la base ne répond pas, où elle ne pourrait pas s'écrire. Un redémarrage du serveur
@@ -722,12 +727,13 @@ export function createComputerGateway(
      * allowed to fail in.
      */
     const run = await sessionOf(seat);
-    const result = await transport.call<SnapshotResult>(
+    const answer = await transport.call<SnapshotResult>(
       at(seat, base),
       addressOf(seat),
       "/snapshot",
       { method: "POST" },
     );
+    const { earlierActionRunning, ...result } = answer;
     await snapshots.save(seatText(seat), {
       snapshotId: result.snapshotId,
       url: result.url,
@@ -739,8 +745,10 @@ export function createComputerGateway(
     /*
      * Escouade (#841) : demandé après la perte du focus, il est pris après l'action qui l'a perdu,
      * et il dit où est le focus. Demandé avant, il a pu être pris avant elle : la perte reste.
+     * Escouade (#849) : pris pendant qu'une action d'avant courait encore, il ne le dit pas.
      */
-    if ((focusLost.get(seatText(seat)) ?? asked) < asked)
+    if (earlierActionRunning) focusLost.set(seatText(seat), ++focusClock);
+    else if ((focusLost.get(seatText(seat)) ?? asked) < asked)
       focusLost.delete(seatText(seat));
     // Element names and values are whatever the page says they are, so they are marked too.
     // Escouade (#801) : le dialogue ou le menu d'un élément (`within`) reste avec l'instantané gardé,
@@ -1376,6 +1384,8 @@ export function createComputerGateway(
      * validation ne le lisent.
      */
     let focusKept = false;
+    /** Escouade (#849) : une action d'avant courait encore quand l'ordinateur a fait celle-ci. */
+    let earlierActionRunning = false;
     /*
      * Escouade (#841) : où une frappe ou une touche par ref met le focus si elle atteint
      * l'ordinateur, sur l'instantané d'où vient sa ref (voir la note du focus, plus bas). Une liste
@@ -1394,7 +1404,7 @@ export function createComputerGateway(
           }
         : undefined;
     try {
-      ({ result, focusKept } = withoutFocusKept(
+      ({ result, focusKept, earlierActionRunning } = withoutFocusReport(
         await run(address, judgedOnFocus?.citation),
       ));
       await approval?.complete(result);
@@ -1474,8 +1484,12 @@ export function createComputerGateway(
      * (`holdsFocus`, agent-computer/src/focused-key.ts). Sinon la marque reste où elle était : sur un
      * élément qui fait vérifier le focus, la touche suivante est refusée plutôt que pressée ailleurs.
      * Un ordinateur d'avant #837 ne le dit pas, et la marque reste aussi.
+     *
+     * Escouade (#849) : mais pas quand une action d'avant courait encore. Elle peut remplir son champ
+     * après celle-ci et y mettre le focus : il est perdu, jusqu'à un instantané pris après elle.
      */
-    if (focusOn && (toolName === "computer_type" || focusKept))
+    if (earlierActionRunning) focusLost.set(seatText(seat), ++focusClock);
+    else if (focusOn && (toolName === "computer_type" || focusKept))
       await noteFocus(seatText(seat), focusOn);
     return withElement(result);
   }
@@ -2417,19 +2431,40 @@ type FocusCitation = { ref: string; snapshotId: number };
  * une frappe faite, et envoyer deux fois avec Entrée. Il nomme les deux causes, sans dire laquelle :
  * le collègue IA a lu le résultat de son action. Le texte est celui du modèle, en anglais, que le
  * registre montre tel quel, comme les autres échecs de l'ordinateur.
+ *
+ * Escouade (#849) : ou parce qu'une action d'avant courait encore quand l'ordinateur a pris le dernier
+ * instantané, ou fait la dernière action.
  */
 export const FOCUS_UNKNOWN =
-  "An earlier typing or key press by ref on this computer either failed after it may have reached the page, or was done but where it left the focus could not be recorded. So which element has the focus is not known, and this key was not pressed. Take a fresh snapshot, or press the key with the ref of the element it is meant for.";
+  "An earlier typing or key press by ref on this computer either failed after it may have reached the page, or was done but where it left the focus could not be recorded. Or an earlier action was still running when the last snapshot or action was done. So which element has the focus is not known, and this key was not pressed. Take a fresh snapshot, or press the key with the ref of the element it is meant for.";
 
 /**
  * Escouade (#837) : la réponse de l'ordinateur sans `focusKept`, et ce qu'il disait. Seule une touche
  * par ref le porte : `true` quand l'élément avait encore le focus après l'appui.
+ *
+ * Escouade (#849) : de même `earlierActionRunning`, que toute action peut porter : `true` quand une
+ * action d'avant courait encore.
  */
-function withoutFocusKept<T>(output: T): { result: T; focusKept: boolean } {
-  if (!output || typeof output !== "object" || !("focusKept" in output))
-    return { result: output, focusKept: false };
-  const { focusKept, ...result } = output as T & { focusKept?: unknown };
-  return { result: result as T, focusKept: focusKept === true };
+function withoutFocusReport<T>(output: T): {
+  result: T;
+  focusKept: boolean;
+  earlierActionRunning: boolean;
+} {
+  if (
+    !output ||
+    typeof output !== "object" ||
+    !("focusKept" in output || "earlierActionRunning" in output)
+  )
+    return { result: output, focusKept: false, earlierActionRunning: false };
+  const { focusKept, earlierActionRunning, ...result } = output as T & {
+    focusKept?: unknown;
+    earlierActionRunning?: unknown;
+  };
+  return {
+    result: result as T,
+    focusKept: focusKept === true,
+    earlierActionRunning: earlierActionRunning === true,
+  };
 }
 
 /**

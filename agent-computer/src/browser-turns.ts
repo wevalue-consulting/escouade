@@ -32,6 +32,12 @@ export type BrowserTurns = {
   hold(signal?: AbortSignal): Promise<() => void>;
   /** Wait for every action sent before this one, without holding the browser. */
   after(signal?: AbortSignal): Promise<void>;
+  /**
+   * Escouade (#849) : une action d'avant court-elle encore à côté de celle qui tient le tour ? À demander dès que
+   * `hold` a donné le tour. Vrai après une action qui a dépassé `limitMs`, ou dont l'appelant est parti : son tour est
+   * rendu sans attendre qu'elle s'arrête, et elle peut encore remplir un champ et y mettre le focus.
+   */
+  overtaking(): boolean;
   /** Whether an action is running or waiting. A session with one is not idle, whatever its browser is doing. */
   busy(): boolean;
 };
@@ -43,6 +49,8 @@ export function createBrowserTurns(options: {
   onOverrun?: (limitMs: number) => void;
 }): BrowserTurns {
   const line = new PQueue({ concurrency: 1 });
+  /** Escouade (#849) : les actions qui ont eu leur tour et n'ont pas fini, celles qui l'ont perdu en route comprises. */
+  let running = 0;
   return {
     hold(signal) {
       return new Promise((granted, refused) => {
@@ -53,6 +61,10 @@ export function createBrowserTurns(options: {
         line
           .add(
             () => {
+              running += 1;
+              void held.then(() => {
+                running -= 1;
+              });
               granted(release);
               return held;
             },
@@ -69,6 +81,7 @@ export function createBrowserTurns(options: {
     async after(signal) {
       await line.add(() => undefined, signal ? { signal } : {});
     },
+    overtaking: () => running > 1,
     busy: () => line.pending + line.size > 0,
   };
 }
