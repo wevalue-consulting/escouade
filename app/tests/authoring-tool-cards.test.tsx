@@ -281,10 +281,9 @@ test("the card saves a new command as a creation, and only a declared replacemen
     fireEvent.click(await tree.findByRole("button", { name: button }));
     await waitFor(() => expect(saved.at(-1)?.slug).toBe(slug));
   }
-  expect(saved.map(({ slug, create }) => ({ slug, create }))).toEqual([
-    { slug: "another-one", create: true },
-    { slug: "weekly-summary", create: undefined },
-  ]);
+  expect(saved).toHaveLength(2);
+  expect(saved[0]).toMatchObject({ slug: "another-one", create: true });
+  expect(saved[1]).not.toHaveProperty("create");
 });
 
 test("the skill reads tell the Bot about skills that loaded after the tools turned on", async () => {
