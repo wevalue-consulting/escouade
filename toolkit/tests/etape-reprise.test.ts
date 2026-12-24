@@ -185,6 +185,14 @@ describe("un pas coupé en deux par une phrase", () => {
         },
       },
     }).messages;
+  /** Les messages par leur identifiant, les réponses par celui de leur appel. */
+  const ordre = (messages: Message[]) =>
+    messages.map((message) =>
+      message.role === "tool" ? message.toolCallId : message.id,
+    );
+  /** La réponse de la carte est écrite la première. */
+  const carteDAbord = (carte: string) => (un: string, autre: string) =>
+    Number(autre === carte) - Number(un === carte);
   const contenus = (messages: Message[]) =>
     Object.fromEntries(
       messages.flatMap((message) =>
@@ -219,12 +227,16 @@ describe("un pas coupé en deux par une phrase", () => {
         d: "d",
         [carte]: "accordé",
       });
-      const modele = etapeRepriseEnDernier(relus, new Set([carte]));
-      expect(modele).toBe(relus);
-      expect(ids(modele.filter(({ role }) => role === "assistant"))).toEqual([
+      // L'API Chat Completions veut chaque réponse juste derrière le message de son appel.
+      expect(ordre(etapeRepriseEnDernier(relus, new Set([carte])))).toEqual([
+        "u0",
         "vieux",
+        "z",
+        "u1",
         "m",
+        ...["a", "b"].toSorted(carteDAbord(carte)),
         "n",
+        ...["c", "d"].toSorted(carteDAbord(carte)),
       ]);
     });
 
@@ -256,20 +268,62 @@ describe("un pas coupé en deux par une phrase", () => {
       ...suite,
     ]);
     const modele = etapeRepriseEnDernier(relus, new Set(["a"]));
-    expect(ids(modele.filter(({ role }) => role !== "tool"))).toEqual([
+    expect(ordre(modele)).toEqual([
       "u0",
       "vieux",
+      "z",
       "u1",
       "u2",
       "m2",
       "m",
+      "a",
+      "b",
       "n",
+      "c",
+      "d",
     ]);
-    expect(
-      modele
-        .filter(({ role }) => role === "tool")
-        .map((message) => (message as { toolCallId: string }).toolCallId)
-        .toSorted(),
-    ).toEqual(["a", "b", "c", "d", "z"]);
+  });
+
+  test("les réponses des deux parties ne sont pas prises pour la suite de la conversation", () => {
+    const fil = [
+      ...instantane,
+      reponse("a", "attente"),
+      reponse("b"),
+      reponse("c"),
+      reponse("d"),
+      personne("u2"),
+    ];
+    expect(ids(ecritDepuis(reprise(instantane, "a"), fil))).toEqual(["u2"]);
+  });
+
+  test("un pas coupé plus ancien se range aussi, sans toucher à la liste reçue", () => {
+    const fil = [
+      debut,
+      fin,
+      ...["d", "a", "c", "b"].map((id) => reponse(id)),
+      personne("u2"),
+    ];
+    const recu = structuredClone(fil);
+    expect(ordre(etapeRepriseEnDernier(fil, new Set()))).toEqual([
+      "m",
+      "a",
+      "b",
+      "n",
+      "d",
+      "c",
+      "u2",
+    ]);
+    expect(fil).toEqual(recu);
+  });
+
+  test("un identifiant d'appel réemployé : chaque réponse suit son propre appel", () => {
+    const fil = [
+      etape("m", "a"),
+      reponse("a", "premiere"),
+      personne("u2"),
+      etape("n", "a"),
+      reponse("a", "seconde"),
+    ];
+    expect(etapeRepriseEnDernier(fil, new Set())).toBe(fil);
   });
 });

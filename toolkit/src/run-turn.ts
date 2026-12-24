@@ -463,8 +463,10 @@ export function turnMessages(input: {
  * - sinon « peut-être exécuté », si elle a pu écrire (`unansweredCallMayHaveActed`, sans les actions
  *   d'ordinateur), avec la règle de texte et l'identifiant de la relecture du fil
  *   (`maybeRunAnswerFor`, `maybeRunAnswerId`) ;
- * - sinon « Not run » : une action d'ordinateur que le middleware n'a jamais lancée (le formulaire
- *   d'un seul souffle, ci-dessus), ou un outil qui ne fait que lire.
+ * - sinon « Not run » : une action d'ordinateur du message de la carte, que le middleware n'a jamais
+ *   lancée (le formulaire d'un seul souffle, ci-dessus), ou un outil qui ne fait que lire. Dans un
+ *   autre message du pas (#2156), l'action d'ordinateur n'a rien ici : `sanitizeSeededHistory` la dit
+ *   « peut-être exécutée » (#454).
  */
 function notRunBeside(
   continuation: NonNullable<Parameters<TurnRunner>[0]["continuation"]>,

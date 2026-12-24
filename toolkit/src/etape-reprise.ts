@@ -131,12 +131,46 @@ export function jusquAuPassage(messages: Message[], props: unknown): Message[] {
 }
 
 /**
+ * Chaque réponse d'outil juste derrière le message qui a fait l'appel, dans son ordre. Un pas coupé par
+ * une phrase se garde « message, message, réponses » ; l'API Chat Completions refuse qu'un autre message
+ * vienne entre un appel et ses réponses. La même liste quand rien n'est à déplacer.
+ */
+function reponsesRapprochees(messages: Message[]): Message[] {
+  // Le dernier message qui a fait l'appel : un fournisseur peut réemployer un identifiant.
+  const auteur = new Map<string, number>();
+  const derriere = new Map<number, Message[]>();
+  const libres: [message: Message, index: number][] = [];
+  for (const [index, message] of messages.entries()) {
+    for (const { id } of appelsDe(message)) auteur.set(id, index);
+    const place =
+      message.role === "tool" ? auteur.get(message.toolCallId) : undefined;
+    if (place === undefined) libres.push([message, index]);
+    else derriere.set(place, [...(derriere.get(place) ?? []), message]);
+  }
+  const rangees = libres.flatMap(([message, index]) => [
+    message,
+    ...(derriere.get(index) ?? []),
+  ]);
+  return rangees.every((message, index) => message === messages[index])
+    ? messages
+    : rangees;
+}
+
+/**
  * Pour le modèle seulement : l'étape reprise et ses réponses en dernier, si la conversation a continué
  * depuis. Elle finirait sinon sur une réponse du collègue IA, que des fournisseurs refusent, et rien ne
- * dirait au modèle ce qui vient d'arriver. Sans réponse encore dans la liste, rien ne bouge : l'agent
- * l'ajoutera lui-même (`input.resume`).
+ * dirait au modèle ce qui vient d'arriver. Sans réponse encore dans la liste, l'étape ne bouge pas :
+ * l'agent l'ajoutera lui-même (`input.resume`). Dans tous les cas, chaque réponse suit son message
+ * ({@link reponsesRapprochees}).
  */
 export function etapeRepriseEnDernier(
+  messages: Message[],
+  appels: ReadonlySet<string>,
+): Message[] {
+  return reponsesRapprochees(etapeALaFin(messages, appels));
+}
+
+function etapeALaFin(
   messages: Message[],
   appels: ReadonlySet<string>,
 ): Message[] {
