@@ -42,19 +42,27 @@ ENV DO_NOT_TRACK=1
 # hours ("File has unexpected size ... Mirror sync in progress?"), and then every build here fails.
 # The Azure mirror is public and kept in step, so apt reads from it unless UBUNTU_MIRROR says
 # otherwise (arm64 reads ports.ubuntu.com, which this leaves alone). Retries cover a dropped download.
-ARG UBUNTU_MIRROR=http://azure.archive.ubuntu.com/ubuntu
-RUN sed -i "s#http://archive.ubuntu.com/ubuntu/\?#${UBUNTU_MIRROR}/#; s#http://security.ubuntu.com/ubuntu/\?#${UBUNTU_MIRROR}/#" /etc/apt/sources.list.d/ubuntu.sources \
+#
+# Escouade (#1809) : UBUNTU_MIRROR est une liste, séparée par des espaces. `apt-miroirs` installe les
+# paquets de cette image : passé APT_DELAI secondes, ou sur une erreur, il prend le miroir suivant.
+# Une liste donnée à la construction remplace celle-ci : aucun autre miroir n'est contacté. Le premier
+# miroir reste celui de l'image une fois construite.
+ARG UBUNTU_MIRROR="http://azure.archive.ubuntu.com/ubuntu http://archive.ubuntu.com/ubuntu"
+ARG APT_DELAI=600
+RUN miroir="${UBUNTU_MIRROR%% *}" \
+  && sed -i "s#http://archive.ubuntu.com/ubuntu/\?#${miroir}/#; s#http://security.ubuntu.com/ubuntu/\?#${miroir}/#" /etc/apt/sources.list.d/ubuntu.sources \
   && printf 'Acquire::Retries "5";\n' > /etc/apt/apt.conf.d/80-retries
 COPY --from=node-toolchain /usr/local /usr/local
 COPY --from=bun-toolchain /usr/local/bin/bun /usr/local/bin/bun
+COPY docker/apt-miroirs /usr/local/sbin/apt-miroirs
 # `--no-shell`: every launch names a Chromium channel (`browser-runtime.ts`), and Playwright runs
 # the full build for a named channel even when headless, so the headless shell is never started. It
 # was 340 MB unpacked and about 106 MB of every download. The bunx package cache goes too: Bun
 # writes it under both BUN_INSTALL and the home directory, 35 MB the image never reads.
-RUN apt-get update && apt-get install -y --no-install-recommends \
-      ca-certificates curl unzip xz-utils \
+RUN apt-miroirs install ca-certificates curl unzip xz-utils \
   && ln -s bun /usr/local/bin/bunx \
-  && bunx --bun "playwright@${PLAYWRIGHT_VERSION}" install --with-deps --no-shell chromium \
+  && apt-miroirs navigateur bunx --bun "playwright@${PLAYWRIGHT_VERSION}" \
+  && bunx --bun "playwright@${PLAYWRIGHT_VERSION}" install --no-shell chromium \
   && rm -rf /root/.cache /root/.bun /usr/local/install/cache /tmp/* /var/lib/apt/lists/*
 
 WORKDIR /app

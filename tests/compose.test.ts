@@ -456,8 +456,15 @@ test("builds the deployment image with Playwright's Chromium payload only", () =
       'bunx --bun "playwright@' +
         "$" +
         "{PLAYWRIGHT_VERSION}" +
-        '" install --with-deps --no-shell chromium',
+        '" install --no-shell chromium',
     );
+    // Ses paquets viennent de `apt-miroirs` (#1809), pas de l'`apt-get` de `--with-deps`.
+    expect(dockerfile).toContain(
+      'apt-miroirs navigateur bunx --bun "playwright@' +
+        "$" +
+        '{PLAYWRIGHT_VERSION}"',
+    );
+    expect(dockerfile).not.toContain("--with-deps");
     expect(dockerfile).not.toMatch(/\bnodejs\b|\bnpm\b/);
     expect(dockerfile).not.toMatch(
       /\binstall(?:\s+--with-deps)?\s+(firefox|webkit)\b/,

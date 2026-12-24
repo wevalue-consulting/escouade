@@ -65,7 +65,7 @@ stop_test
 old=$(docker build -q --build-arg "IMAGE=$image" - <<'DOCKER'
 ARG IMAGE
 FROM ${IMAGE}
-RUN apt-get update && apt-get install -y --no-install-recommends postgresql-16-pgvector/noble
+RUN APT_DELAI=60 apt-miroirs install postgresql-16-pgvector/noble
 DOCKER
 )
 volume=$(docker volume create)

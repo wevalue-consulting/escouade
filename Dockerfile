@@ -33,16 +33,24 @@ ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 # hours ("File has unexpected size ... Mirror sync in progress?"), and then every build here fails.
 # The Azure mirror is public and kept in step, so apt reads from it unless UBUNTU_MIRROR says
 # otherwise (arm64 reads ports.ubuntu.com, which this leaves alone). Retries cover a dropped download.
-ARG UBUNTU_MIRROR=http://azure.archive.ubuntu.com/ubuntu
-RUN sed -i "s#http://archive.ubuntu.com/ubuntu/\?#${UBUNTU_MIRROR}/#; s#http://security.ubuntu.com/ubuntu/\?#${UBUNTU_MIRROR}/#" /etc/apt/sources.list.d/ubuntu.sources \
+#
+# Escouade (#1809) : UBUNTU_MIRROR est une liste, séparée par des espaces. `apt-miroirs` installe les
+# paquets de cette image : passé APT_DELAI secondes, ou sur une erreur, il prend le miroir suivant.
+# Une liste donnée à la construction remplace celle-ci : aucun autre miroir n'est contacté. Le premier
+# miroir reste celui de l'image une fois construite.
+ARG UBUNTU_MIRROR="http://azure.archive.ubuntu.com/ubuntu http://archive.ubuntu.com/ubuntu"
+ARG APT_DELAI=600
+RUN miroir="${UBUNTU_MIRROR%% *}" \
+  && sed -i "s#http://archive.ubuntu.com/ubuntu/\?#${miroir}/#; s#http://security.ubuntu.com/ubuntu/\?#${miroir}/#" /etc/apt/sources.list.d/ubuntu.sources \
   && printf 'Acquire::Retries "5";\n' > /etc/apt/apt.conf.d/80-retries
 COPY --from=node-toolchain /usr/local /usr/local
 COPY --from=bun-toolchain /usr/local/bin/bun /usr/local/bin/bun
+COPY docker/apt-miroirs /usr/local/sbin/apt-miroirs
 # `--no-shell` and the bunx cache: see agent-computer/Dockerfile, which installs the same browser.
-RUN apt-get update && apt-get install -y --no-install-recommends \
-      ca-certificates curl unzip xz-utils \
+RUN apt-miroirs install ca-certificates curl unzip xz-utils \
   && ln -s bun /usr/local/bin/bunx \
-  && bunx --bun "playwright@${PLAYWRIGHT_VERSION}" install --with-deps --no-shell chromium \
+  && apt-miroirs navigateur bunx --bun "playwright@${PLAYWRIGHT_VERSION}" \
+  && bunx --bun "playwright@${PLAYWRIGHT_VERSION}" install --no-shell chromium \
   && rm -rf /root/.cache /root/.bun /usr/local/install/cache /tmp/* /var/lib/apt/lists/* \
   # PINNED, BECAUSE A COMPUTER RUN ON ITS OWN STARTS AS 1001. The image job in CI starts one that
   # way, as the Kubernetes chart did until it left the repository (#105), and without `--uid` that
@@ -121,8 +129,7 @@ RUN set -eu; \
     curl -fsSL --retry 5 --retry-all-errors -o /tmp/vector.tar.gz \
       https://apt-archive.postgresql.org/pub/repos/apt/pool/main/p/pgvector/pgvector_0.8.7.orig.tar.gz; \
     echo "b028949dce65a39818cf2bccd64c0a2abc68262a2079f598b161de9c82c9510e  /tmp/vector.tar.gz" | sha256sum -c -; \
-    apt-get update; \
-    apt-get install -y --no-install-recommends build-essential postgresql-server-dev-16; \
+    apt-miroirs install build-essential postgresql-server-dev-16; \
     mkdir /tmp/vector; \
     cd /tmp/vector; \
     tar -xzf /tmp/vector.tar.gz --strip-components=1; \
@@ -250,9 +257,7 @@ COPY docker/s6 /etc/s6-overlay
 # `DATABASE_URL` points wherever you like. The trade is the one you would expect: a database inside
 # a container lives and dies with that container unless /var/lib/postgresql is a mounted volume, and
 # the audit trail is the thing you would be losing.
-RUN apt-get update && apt-get install -y --no-install-recommends \
-      postgresql-16 \
-  && rm -rf /var/lib/apt/lists/* \
+RUN apt-miroirs install postgresql-16 \
   && mkdir -p /var/lib/postgresql/data /var/run/postgresql \
   && chown -R postgres:postgres /var/lib/postgresql /var/run/postgresql
 COPY --from=pgvector /extension/ /
@@ -286,8 +291,7 @@ COPY --from=pgvector /extension/ /
 # image with `--security-opt no-new-privileges` where the platform allows and the Bots need not
 # install anything: it turns setuid off, sudo with it, so installing stops too.
 COPY docker/apt-restreint /usr/local/sbin/apt-restreint
-RUN apt-get update && apt-get install -y --no-install-recommends sudo \
-  && rm -rf /var/lib/apt/lists/* \
+RUN apt-miroirs install sudo \
   && chown root:root /usr/local/sbin /usr/local/sbin/apt-restreint \
   && chmod 0755 /usr/local/sbin /usr/local/sbin/apt-restreint \
   && printf '%s\n' \

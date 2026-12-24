@@ -699,6 +699,16 @@ Le chemin est relatif à `server/`, comme `TENANT_PACKAGE_DIR` au démarrage ; s
 `examples/service-public`. Un paquet monté au démarrage ne change que ce que dit le serveur (refus,
 erreurs, consignes des collègues IA, notifications).
 
+Deux autres arguments règlent d'où viennent les paquets Ubuntu de l'image et de celle de l'ordinateur
+(`agent-computer/Dockerfile`), sur amd64 :
+
+- `UBUNTU_MIRROR` : les miroirs à essayer, dans l'ordre, séparés par des espaces. Par défaut
+  `http://azure.archive.ubuntu.com/ubuntu`, puis `http://archive.ubuntu.com/ubuntu`. Votre liste
+  remplace celle-ci : avec le seul miroir de votre réseau, aucun autre n'est contacté.
+- `APT_DELAI` : les secondes laissées à chaque essai, 600 par défaut. Au-delà, la construction passe
+  au miroir suivant, et relit la liste une seconde fois avant d'échouer en disant quel miroir a
+  failli.
+
 Le logo d'Escouade (`app/src/components/layout/escouade-logo.tsx`) est le seul dessin de la marque :
 sur la page de connexion, dans le bandeau, dans l'accueil, sur l'entrée **Nouveau collègue IA** et
 dans le navigateur d'une personne. Un paquet renommé ne le change pas non plus. L'orbe d'OpenBot ne

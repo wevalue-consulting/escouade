@@ -435,9 +435,8 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun install --frozen-lockfile
         working-directory: agent-computer
-      # `--no-shell` as the image does, so the headless run below proves nothing needs the shell.
-      - run: bunx playwright install --with-deps --no-shell chromium
-        working-directory: agent-computer
+      - name: Chromium et ses paquets
+        run: bash scripts/ci-navigateur.sh
       - run: >-
           bun test tests/sign-in.test.ts tests/session-cookies.test.ts tests/follows-popup.test.ts
           tests/webrtc-proxy.test.ts tests/egress-private-browser.test.ts tests/web-bot-auth-browser.test.ts
@@ -465,9 +464,8 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun install --frozen-lockfile
         working-directory: agent-computer
-      # `--no-shell` as the image does, so the headless run below proves nothing needs the shell.
-      - run: bunx playwright install --with-deps --no-shell chromium
-        working-directory: agent-computer
+      - name: Chromium et ses paquets
+        run: bash scripts/ci-navigateur.sh
       # Le Google Chrome du runner vient avec son image : rien ne l'a lu sur cette machine avant que
       # `person-browser.test.ts` le lance (la fenêtre de Desktop, « headless here »). Ce premier
       # lancement lisait donc ses fichiers à froid, page par page, à mesure que Chrome en avait
@@ -515,8 +513,8 @@ jobs:
       # installation ici.
       - run: bun install --frozen-lockfile
         working-directory: agent-computer
-      - run: bunx playwright install --with-deps --no-shell chromium
-        working-directory: agent-computer
+      - name: Chromium et ses paquets
+        run: bash scripts/ci-navigateur.sh
       # The root playwright-core is the same version as agent-computer's playwright, so it finds the
       # Chromium installed above. The onboarding frame reads the generated app config.
       - run: |
@@ -542,7 +540,7 @@ jobs:
     name: image
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -555,6 +553,8 @@ jobs:
           context: .
           load: true
           tags: openbot:ci
+          # Escouade (#1809) : un miroir apt lent rend la main au bout de ce délai, par essai.
+          build-args: APT_DELAI=60
           cache-from: type=gha
           cache-to: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'type=gha,mode=max,ignore-error=true' || '' }}
       # Building it says the layers resolve. Running it says the supervision tree comes up and stays
@@ -836,18 +836,24 @@ jobs:
   # la suite de `image`, la construction restait sous le navigateur réel, mesuré dans la PR 402).
   # Ce qui tranche, c'est que son échec se lit à son nom, et qu'il ne dépend pas de l'image
   # tout-en-un, qui démarre l'ordinateur autrement.
+  #
+  # Quinze minutes au plus, pour une minute et demie d'ordinaire (#1809) : la limite de 45 minutes
+  # laissait un miroir apt lent retenir la file de fusion tout ce temps. Les paquets de l'image
+  # s'installent par `docker/apt-miroirs`, dont les deux appels rendent la main en quatre minutes
+  # chacun, au pire, en disant quel miroir a failli : cette limite-ci n'est là que pour le reste.
   computer-image:
     name: image de l'ordinateur (construite, non publiée)
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # Le contexte est la racine du dépôt : l'image y prend `shared/`, `extension/` et `app/src`.
+      # Soixante secondes par essai et par miroir (#1809), quand un essai en prend d'ordinaire dix.
       - name: Construire agent-computer/Dockerfile
-        run: docker build --file agent-computer/Dockerfile --tag escouade-ordinateur:ci .
+        run: docker build --build-arg APT_DELAI=60 --file agent-computer/Dockerfile --tag escouade-ordinateur:ci .
       # Créé comme le superviseur crée un ordinateur (supervisor/src/host-config.ts et
       # environment.ts) : toutes les capacités retirées sauf celles des paquets, aucun nouveau
       # privilège, un init, la mémoire partagée de Chromium, la limite de processus, et un jeton

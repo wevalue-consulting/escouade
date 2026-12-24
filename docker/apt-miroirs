@@ -1,0 +1,170 @@
+#!/bin/sh
+# SPDX-License-Identifier: EUPL-1.2
+# Copyright (c) 2026 WeValue Consulting
+#
+# Installe des paquets depuis l'archive Ubuntu, sans rester bloqué sur un miroir lent.
+#
+#   apt-miroirs install <paquet>...
+#   apt-miroirs navigateur <commande playwright>...   (les paquets que demande son Chromium)
+#
+# Pourquoi (#1809, #1339, #964). `apt` attend un miroir lent aussi longtemps qu'il envoie quelque
+# chose : à un paquet toutes les 30 secondes, il ne réessaie pas et n'échoue pas. Et il échoue tout
+# entier quand un dépôt tiers de la machine, dont on n'a pas besoin, répond 403.
+#
+# Chaque essai (index, puis téléchargement) a donc un délai, `APT_DELAI`. Passé ce délai, ou sur une
+# erreur, l'essai suivant prend le miroir suivant de `UBUNTU_MIRROR`, et la liste est lue deux fois.
+# Les paquets complets d'un essai servent au suivant. L'installation elle-même vient après, sans
+# réseau et sans délai : rien n'est coupé pendant que `dpkg` écrit.
+#
+# Seule l'archive Ubuntu est lue, et sa signature est vérifiée : les sources de la machine ne servent
+# pas, qu'il y en ait trop (un dépôt tiers en panne) ou pas assez (l'archive absente). Rien n'est
+# changé dans /etc/apt : les réglages passent par `APT_CONFIG`, et tout est retiré à la fin.
+#
+# Se lance en root. Variables :
+#   UBUNTU_MIRROR  miroirs, dans l'ordre, séparés par des espaces. Une liste donnée remplace celle
+#                  d'ici : aucun autre miroir n'est alors contacté. Sur arm64, l'archive est
+#                  ports.ubuntu.com, et cette variable ne sert pas.
+#   APT_DELAI      secondes par essai (600 par défaut, pour une connexion modeste ; la CI met moins).
+set -eu
+
+dire() {
+  printf 'apt-miroirs : %s\n' "$1" >&2
+}
+
+usage() {
+  dire "$1"
+  printf 'usage : apt-miroirs install <paquet>...\n        apt-miroirs navigateur <commande playwright>...\n' >&2
+  exit 2
+}
+
+[ "$#" -ge 2 ] || usage "dire install ou navigateur, et ce qui suit"
+action=$1
+shift
+case $action in
+  install | navigateur) ;;
+  *) usage "action inconnue : $action" ;;
+esac
+
+delai=${APT_DELAI:-600}
+case $delai in
+  '' | *[!0123456789]* | 0*) usage "APT_DELAI doit être un nombre de secondes : $delai" ;;
+esac
+
+case $(dpkg --print-architecture) in
+  amd64 | i386)
+    miroirs=${UBUNTU_MIRROR:-http://azure.archive.ubuntu.com/ubuntu http://archive.ubuntu.com/ubuntu}
+    ;;
+  *) miroirs=http://ports.ubuntu.com/ubuntu-ports ;;
+esac
+
+version=$(. /etc/os-release && printf '%s' "$VERSION_CODENAME")
+
+travail=$(mktemp -d)
+trap 'rm -rf "$travail"' EXIT
+trap 'exit 130' INT TERM
+# `apt` télécharge sous l'utilisateur `_apt`, qui doit pouvoir traverser le dossier.
+chmod 755 "$travail"
+mkdir -p "$travail/lists/partial" "$travail/archives/partial"
+
+# Les paquets sont gardés hors de /var/cache/apt : les images Ubuntu y effacent tout à chaque
+# `apt-get update`, donc entre deux essais. `Error-Mode "any"` : un index qui manque est une erreur,
+# pas un avertissement qui laisse installer depuis un index incomplet.
+cat >"$travail/apt.conf" <<CONF
+Dir::Etc::sourcelist "$travail/sources.list";
+Dir::Etc::sourceparts "-";
+Dir::State::lists "$travail/lists";
+Dir::Cache::archives "$travail/archives";
+APT::Update::Error-Mode "any";
+Acquire::http::Timeout "20";
+CONF
+export APT_CONFIG="$travail/apt.conf"
+export DEBIAN_FRONTEND=noninteractive
+
+# Lance une commande dans ce qui reste du délai de l'essai. 124 : le délai est passé.
+borne() {
+  reste=$((fin - $(date +%s)))
+  [ "$reste" -gt 0 ] || return 124
+  timeout --kill-after=10 "$reste" "$@"
+}
+
+# Les paquets à installer, un par ligne, dans $travail/paquets. Pour le navigateur, c'est Playwright
+# qui les nomme : `install-deps --dry-run` simule l'installation avec les index qu'on vient de lire,
+# et sort en 1 avec la liste, chaque nom précédé de deux espaces, ou en 0 quand rien ne manque.
+nommer() {
+  if [ "$action" = install ]; then
+    printf '%s\n' "$@" >"$travail/paquets"
+    return 0
+  fi
+  sortie=0
+  borne "$@" install-deps --dry-run chromium >"$travail/playwright" 2>&1 || sortie=$?
+  [ "$sortie" -ne 124 ] || return 124
+  sed -n 's/^  \([a-z0-9][a-z0-9+.:-]*\)$/\1/p' "$travail/playwright" >"$travail/paquets"
+  if [ "$sortie" -eq 0 ]; then
+    : >"$travail/paquets"
+  elif [ ! -s "$travail/paquets" ]; then
+    cat "$travail/playwright" >&2
+    return "$sortie"
+  fi
+}
+
+essai() {
+  etape=index
+  borne apt-get update || return
+  etape=paquets
+  nommer "$@" || return
+  [ -s "$travail/paquets" ] || return 0
+  # Les noms viennent d'une liste sans espace ni joker : le découpage est voulu.
+  # shellcheck disable=SC2046
+  borne apt-get install -y --no-install-recommends --download-only $(cat "$travail/paquets")
+}
+
+fait=non
+echecs=
+# Le réseau n'est en cause que si chaque essai a échoué sur les index ou sur le délai. Une fois les
+# index lus, une erreur peut venir d'un paquet inconnu ou de Playwright : relancer n'y changerait rien.
+reseau=oui
+for tour in 1 2; do
+  for miroir in $miroirs; do
+    printf 'deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] %s %s main restricted universe multiverse\n' \
+      "$miroir" "$version" "$miroir" "$version-updates" "$miroir" "$version-security" >"$travail/sources.list"
+    dire "essai $tour depuis $miroir, $delai s au plus"
+    debut=$(date +%s)
+    fin=$((debut + delai))
+    code=0
+    essai "$@" || code=$?
+    if [ "$code" -eq 0 ]; then
+      fait=oui
+      break 2
+    fi
+    duree=$(($(date +%s) - debut))
+    case $code in
+      124 | 137) raison="trop lent, arrêté au bout de $duree s" ;;
+      *)
+        raison="en erreur au bout de $duree s (code $code)"
+        [ "$etape" = index ] || reseau=non
+        ;;
+    esac
+    dire "$miroir : $raison"
+    echecs="$echecs $miroir $raison ;"
+  done
+done
+
+if [ "$fait" = non ]; then
+  if [ "$reseau" = oui ]; then
+    conseil="C'est le réseau ou le miroir, pas le code : relancer."
+  else
+    conseil="Un miroir a répondu : lire l'erreur affichée plus haut (nom de paquet, commande Playwright, téléchargement)."
+  fi
+  message="les paquets n'ont pas pu être préparés :${echecs% ;}. $conseil"
+  dire "$message"
+  # Dans une étape de la CI, l'échec se lit aussi en tête du passage.
+  [ "${GITHUB_ACTIONS:-}" != true ] || printf '::error::apt-miroirs : %s\n' "$message"
+  exit 1
+fi
+
+if [ ! -s "$travail/paquets" ]; then
+  dire "rien à installer"
+  exit 0
+fi
+# shellcheck disable=SC2046
+apt-get install -y --no-install-recommends --no-download $(cat "$travail/paquets")
