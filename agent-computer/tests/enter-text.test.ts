@@ -8,7 +8,8 @@ import { fermerEnfant } from "../../tests/support/fermer-enfant";
 import { reservePort } from "../../tests/support/reserved-port";
 import { parseAriaSnapshot } from "../src/aria-snapshot";
 import { enterText, FieldValueError } from "../src/enter-text";
-import { SECRET_NOT_ENTERED } from "../src/secret-entry";
+import { enterSecret, SECRET_NOT_ENTERED } from "../src/secret-entry";
+import { MASKED_VALUE, SECRET_ATTRIBUTE } from "../src/secret-masking";
 
 /**
  * Typing into a form the way a Bot does: an AI snapshot, then the field by its `aria-ref`.
@@ -144,18 +145,224 @@ describe.skipIf(!asked)("entering text in a form", () => {
 });
 
 /**
- * Escouade (#1872) : un secret qu'une personne donne, et que la page ne prend pas, à travers le vrai
- * processus de l'ordinateur. Une valeur témoin ne se retrouve ni dans sa réponse, ni dans ce qu'il écrit,
- * ni dans ce que le collègue IA lit ensuite.
+ * Escouade (#1876) : la valeur tapée, et ce que le champ en garde. Une page qui la remet en forme l'a
+ * prise ; une page qui en perd la fin, ou tout, ne l'a pas prise ; pour le reste, rien ne le confirme.
  */
-describe.skipIf(!asked)("un secret que la page ne prend pas", () => {
+describe.skipIf(!asked)("ce que le champ garde d'un secret", () => {
+  /** Un champ dont la page remplace la valeur, à chaque frappe, par cette expression de `v`. */
+  const change = (expression: string, attributs = "") =>
+    `<input ${attributs} oninput="const v = this.value; this.value = ${expression}">`;
+  const chiffres = "v.replace(/\\D/g, '')";
+
+  async function saisir(champ: string, tape: string) {
+    const tab = await browser.newPage();
+    await tab.setContent(`<label>Code ${champ}</label>`);
+    const { elements } = parseAriaSnapshot(
+      await tab.ariaSnapshot({ mode: "ai" }),
+    );
+    const ref = elements.find(({ name }) => name === "Code")?.ref;
+    const field = tab.locator(`aria-ref=${ref}`);
+    const problem = await enterSecret(field, tape, ACTING.timeout);
+    const garde = await tab
+      .locator("input, textarea, [contenteditable]")
+      .first()
+      .evaluate((element) =>
+        "value" in element ? element.value : element.textContent,
+      );
+    await tab.close();
+    return { problem, garde };
+  }
+
+  test.each([
+    ["tel quel", "<input>", "Ab-12 34", "Ab-12 34"],
+    ["mot de passe", "<input type=password>", "S3cret !", "S3cret !"],
+    ["plusieurs lignes", "<textarea></textarea>", "un\ndeux", "un\ndeux"],
+    [
+      "zone d'édition",
+      "<div contenteditable role=textbox aria-label=Code></div>",
+      "Ab 12",
+      "Ab 12",
+    ],
+    [
+      "carte, espaces ajoutés",
+      change(`${chiffres}.replace(/(.{4})(?=.)/g, '$1 ')`),
+      "4111111111111111",
+      "4111 1111 1111 1111",
+    ],
+    ["tirets retirés", change(chiffres), "123-456", "123456"],
+    ["majuscules", change("v.toUpperCase()"), "fr76abcd", "FR76ABCD"],
+    ["point final retiré", change(chiffres), "123456.", "123456"],
+    ["monnaie retirée", change("v.replace(' €', '')"), "12,50 €", "12,50"],
+    ["espaces de bord", change("v.trim()"), " 123456 ", "123456"],
+    [
+      "indicatif ajouté",
+      change(`'+33 ' + ${chiffres}.slice(1)`),
+      "06 12 34 56 78",
+      "+33 612345678",
+    ],
+    [
+      "indicatif retiré",
+      change(`'0' + ${chiffres}.slice(2)`),
+      "+33 6 12 34 56 78",
+      "0612345678",
+    ],
+  ])("%s : la saisie compte", async (_cas, champ, tape, garde) => {
+    expect(await saisir(champ, tape)).toEqual({ problem: undefined, garde });
+  });
+
+  test.each([
+    ["coupé par le champ", "<input maxlength=4>", "123456789"],
+    ["coupé par la page", change("v.slice(0, 4)"), "123456789"],
+    ["coupé et remis en forme", change("v.slice(0, 3) + '-'"), "123456"],
+    [
+      "le dernier signe d'un mot de passe",
+      "<input type=password maxlength=9>",
+      "Secret123!",
+    ],
+    ["effacé", change("''"), "123456"],
+    ["effacé, gabarit remis", change("'__-__'"), "123456"],
+  ])("%s : rien n'est saisi, et rien ne reste", async (_cas, champ, tape) => {
+    const { problem, garde } = await saisir(champ, tape);
+    expect(problem).toBe("field-refused");
+    expect(garde).not.toMatch(/[\p{L}\p{N}]/u);
+  });
+
+  test.each([
+    ["l'ancien contenu revient", change("'Brouillon'"), "123456"],
+    ["des signes perdus au milieu", change(chiffres), "12ab34"],
+    ["les zéros du début perdus", change("String(Number(v))"), "007123"],
+    ["un code qui n'est pas un téléphone", change("'12345'"), "0012"],
+    [
+      "un mot de passe changé",
+      change("v.toUpperCase()", "type=password"),
+      "secret",
+    ],
+    [
+      "reçu, puis effacé",
+      "<input oninput=\"setTimeout(() => this.value = '', 150)\">",
+      "123456",
+    ],
+  ])("%s : rien ne le confirme", async (_cas, champ, tape) => {
+    expect((await saisir(champ, tape)).problem).toBe("unknown");
+  });
+
+  test("une autre case qui porte déjà la valeur ne compte pas pour elle", async () => {
+    const tab = await browser.newPage();
+    await tab.setContent(
+      `<input id=a type=password value=Secret123><label>Code ${change("''", "id=b type=password")}</label>`,
+    );
+    expect(await enterSecret(tab.locator("#b"), "Secret123", 2_000)).toBe(
+      "field-refused",
+    );
+    await tab.close();
+  });
+
+  test("un champ voisin qui contient les mêmes chiffres n'est pas masqué", async () => {
+    const tab = await browser.newPage();
+    await tab.setContent(
+      "<input id=tel value='06 12 34 57 89'><input id=code>",
+    );
+    expect(
+      await enterSecret(tab.locator("#code"), "000007", 2_000),
+    ).toBeUndefined();
+    expect(await tab.locator("#tel").getAttribute(SECRET_ATTRIBUTE)).toBeNull();
+    await tab.close();
+  });
+
+  // Le champ neuf ne porte pas le même nom : seule la valeur le désigne.
+  test.each([
+    ["tout de suite, coupé", "v.slice(0, 8)", 0, "unknown"],
+    ["plus tard, entier", "v", 600, undefined],
+    ["plus tard, coupé", "v.slice(0, 8)", 600, undefined],
+  ] as const)(
+    "un champ refait sous un autre nom est masqué : %s",
+    async (_cas, garde, delai, attendu) => {
+      const tab = await browser.newPage();
+      await tab.setContent(`<div><input id=code type=password></div><script>
+        const div = document.querySelector("div");
+        const poser = (v) => {
+          div.innerHTML = "<input id=neuf aria-label=Vérification>";
+          div.firstChild.value = v;
+        };
+        div.firstChild.oninput = (e) => {
+          const v = e.target.value;
+          ${delai} ? setTimeout(() => poser(${garde}), ${delai}) : poser(${garde});
+        };
+      </script>`);
+      expect(await enterSecret(tab.locator("#code"), "Secret123!", 2_000)).toBe(
+        attendu,
+      );
+      expect(await tab.locator("#neuf").getAttribute(SECRET_ATTRIBUTE)).toBe(
+        "true",
+      );
+      await tab.close();
+    },
+  );
+
+  test("un champ dans un composant, refait par la page, est marqué", async () => {
+    const tab = await browser.newPage();
+    await tab.setContent(`<div id=hote></div><script>
+      const racine = document.getElementById("hote").attachShadow({ mode: "open" });
+      const poser = (valeur) => {
+        racine.innerHTML = "<input>";
+        racine.firstChild.value = valeur;
+        racine.firstChild.oninput = (e) => poser(e.target.value);
+      };
+      poser("");
+    </script>`);
+    expect(
+      await enterSecret(tab.locator("#hote input"), "123456", 2_000),
+    ).toBeUndefined();
+    expect(
+      await tab.locator("#hote input").getAttribute(SECRET_ATTRIBUTE),
+    ).toBe("true");
+    await tab.close();
+  });
+});
+
+/**
+ * Escouade (#1872) : un secret qu'une personne donne, à travers le vrai processus de l'ordinateur, et ce
+ * que la page en fait. Une valeur témoin ne se retrouve ni dans sa réponse, ni dans ce qu'il écrit, ni,
+ * en entier ou par morceaux, dans ce que le collègue IA lit ensuite.
+ */
+describe.skipIf(!asked)("un secret, et ce que la page en fait", () => {
   const TOKEN = "enter-text-secret-token";
+  /** Au-delà des deux secondes que la réponse peut prendre : une attente du champ se verrait. */
+  const DELAI_MS = 3_000;
+  const refaire = (valeur: string) =>
+    `<div><input aria-label=Code oninput="const v = this.value; this.parentNode.innerHTML = '<input aria-label=Code>'; document.querySelector('input').value = ${valeur}"></div>`;
   const CHAMPS: Record<string, string> = {
     texte: "<input>",
     lecture: "<input readonly>",
     nombre: "<input type=number>",
     desactive: "<input onfocus='this.disabled = true'>",
     disparait: "<input onfocus='this.remove()'>",
+    // #1876 : la page coupe la valeur, ou l'efface.
+    coupe: "<input maxlength=4>",
+    efface: `<input oninput="this.value = ''">`,
+    "refait-vide": refaire("''"),
+    // #1877 : la page avance, ou refait le champ, dès qu'il est rempli.
+    adresse: `<input oninput="location.href = '/suite'">`,
+    envoi: `<form method=post action=/suite><input name=code aria-label=Code oninput="this.form.submit()"></form>`,
+    "envoi-adresse": `<form action=/suite><input name=code aria-label=Code oninput="this.form.submit()"></form>`,
+    // Le site met plus de temps à répondre que l'ordinateur n'en laisse à la page.
+    "envoi-lent": `<form method=post action=/lent><input name=code aria-label=Code oninput="this.form.submit()"></form>`,
+    "adresse-lente": `<input oninput="location.href = '/lent'">`,
+    "cadre-lent": `<iframe srcdoc="<input aria-label=Code oninput=&quot;location.href = '/lent'&quot;>"></iframe>`,
+    // Une autre page de l'onglet qui change ne dit rien du champ.
+    "autre-cadre": `<input oninput="this.value = ''; document.querySelector('iframe').src = '/lent'"><iframe></iframe>`,
+    etape: `<input oninput="document.body.innerHTML = '<h1>Merci</h1><input aria-label=Nom>'">`,
+    masquee: `<input oninput="this.value = ''; this.style.display = 'none'">`,
+    cadre: `<iframe srcdoc="<input aria-label=Code oninput=&quot;location.href = 'about:blank'&quot;>"></iframe>`,
+    "cadre-ferme": `<iframe srcdoc="<input aria-label=Code oninput=&quot;frameElement.remove()&quot;>"></iframe>`,
+    refait: refaire("v"),
+    cases: `<div>${"<input aria-label=Code>".repeat(6)}</div><script>
+      const cases = [...document.querySelectorAll("input")];
+      cases[0].oninput = () => {
+        const v = cases[0].value;
+        cases.forEach((c, i) => { c.value = v.slice(8 * i, 8 * i + 8); });
+      };
+    </script>`,
   };
   let root = "";
   let base = "";
@@ -178,7 +385,7 @@ describe.skipIf(!asked)("un secret que la page ne prend pas", () => {
         PROFILES_DIR: join(root, "profiles"),
         WORKSPACE_DIR: join(root, "workspace"),
         EGRESS_POLICY_REQUIRED: "0",
-        ACTION_TIMEOUT_MS: "1000",
+        ACTION_TIMEOUT_MS: String(DELAI_MS),
       },
       stdout: "pipe",
       stderr: "pipe",
@@ -192,11 +399,14 @@ describe.skipIf(!asked)("un secret que la page ne prend pas", () => {
     site = Bun.serve({
       port: 0,
       hostname: "127.0.0.1",
-      fetch: (request) =>
-        new Response(
-          `<!doctype html><title>Code</title><label>Code ${CHAMPS[new URL(request.url).pathname.slice(1)]}</label>`,
+      fetch: async (request) => {
+        const { pathname } = new URL(request.url);
+        if (pathname === "/lent") await Bun.sleep(5_000);
+        return new Response(
+          `<!doctype html><title>Code</title><label>Code ${CHAMPS[pathname.slice(1)] ?? ""}</label>`,
           { headers: { "content-type": "text/html" } },
-        ),
+        );
+      },
     });
     const fin = Date.now() + 20_000;
     while (
@@ -221,6 +431,22 @@ describe.skipIf(!asked)("un secret que la page ne prend pas", () => {
     ["nombre", "field-refused"],
     ["desactive", "field-refused"],
     ["disparait", "field-gone"],
+    ["coupe", "field-refused"],
+    ["efface", "field-refused"],
+    ["refait-vide", "unknown"],
+    ["adresse", undefined],
+    ["envoi", undefined],
+    ["envoi-adresse", undefined],
+    ["envoi-lent", undefined],
+    ["adresse-lente", undefined],
+    ["cadre-lent", undefined],
+    ["autre-cadre", "field-refused"],
+    ["etape", undefined],
+    ["masquee", undefined],
+    ["cadre", undefined],
+    ["cadre-ferme", undefined],
+    ["refait", undefined],
+    ["cases", undefined],
   ] as const)(
     "champ %s",
     async (cas, raison) => {
@@ -250,8 +476,10 @@ describe.skipIf(!asked)("un secret que la page ne prend pas", () => {
         ref,
         snapshotId: vue.snapshotId,
       });
+      const debut = Date.now();
       const reponse = await appeler("/human/secret", { text: temoin, by: "a" });
       const texte = await reponse.text();
+      if (!raison) expect(Date.now() - debut).toBeLessThan(2_000);
       expect(texte).not.toContain(temoin);
       if (raison) {
         expect(reponse.status).toBe(502);
@@ -269,8 +497,14 @@ describe.skipIf(!asked)("un secret que la page ne prend pas", () => {
           ? { status: "failed", problem: raison }
           : { status: "supplied", by: "a" },
       );
-      const lu = await (await appeler("/snapshot", {})).text();
-      expect(`${JSON.stringify(etat)}${lu}${ecrit}`).not.toContain(temoin);
+      const lu: { elements: { value?: string }[] } = await (
+        await appeler("/snapshot", {})
+      ).json();
+      expect(`${JSON.stringify([etat, lu.elements])}${ecrit}`).not.toContain(
+        temoin,
+      );
+      for (const { value } of lu.elements)
+        expect([undefined, MASKED_VALUE]).toContain(value);
     },
     30_000,
   );
