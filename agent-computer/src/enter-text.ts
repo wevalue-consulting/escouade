@@ -60,23 +60,44 @@ function wrongForField(error: unknown): FieldValueError | undefined {
   return undefined;
 }
 
-/** Les champs qui réécrivent la valeur qu'ils comprennent, et se vident quand ils ne la comprennent pas. */
-const REWRITTEN = new Set(["date", "time", "datetime-local", "month", "week"]);
+/**
+ * La même valeur, écrite comme le champ l'attend : « 0.50 » pour un curseur, « 2027-01-12 14:30 » pour une
+ * date et une heure, « #ABC » pour une couleur. Rien quand ce n'est pas qu'une affaire d'écriture.
+ */
+function rewritten(type: string, text: string): string | undefined {
+  const said = text.trim();
+  if (type === "range")
+    return said && Number.isFinite(Number(said))
+      ? String(Number(said))
+      : undefined;
+  if (type === "datetime-local")
+    return said
+      .replace(/^(\d{4}-\d\d-\d\d) (?=\d)/, "$1T")
+      .replace(/(T\d\d:\d\d):00(\.0+)?$/, "$1");
+  if (type === "color")
+    return said
+      .toLowerCase()
+      .replace(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/, "#$1$1$2$2$3$3");
+  return said;
+}
 
-/** Ce que le champ montre après un refus. Exécuté dans la page. Les bornes n'y sont que des nombres. */
-function afterRefusal(element: Element) {
-  if (!(element instanceof HTMLInputElement)) return undefined;
-  const numberOr = (written: string, otherwise: number) =>
-    written.trim() && Number.isFinite(Number(written))
-      ? Number(written)
-      : otherwise;
-  return {
-    type: element.type,
-    value: element.value,
-    min: numberOr(element.min, 0),
-    max: numberOr(element.max, 100),
-    step: element.step === "any" ? undefined : numberOr(element.step, 1),
-  };
+/** Le genre du champ et les bornes d'un curseur, tels que la page les écrit. Exécuté dans la page. */
+function fieldKind(element: Element) {
+  return element instanceof HTMLInputElement
+    ? {
+        type: element.type,
+        min: element.getAttribute("min"),
+        max: element.getAttribute("max"),
+        step: element.getAttribute("step"),
+      }
+    : undefined;
+}
+
+/** Une borne lue dans la page : un nombre, ou celui que le navigateur prend à défaut. */
+function bound(written: unknown, otherwise: number): number {
+  const read =
+    typeof written === "string" && written.trim() ? Number(written) : NaN;
+  return Number.isFinite(read) ? read : otherwise;
 }
 
 /**
@@ -112,25 +133,27 @@ export async function enterText(
     } catch (error) {
       const wrong = wrongForField(error);
       if (!wrong) throw error;
-      const shown = await field
-        .evaluate(afterRefusal, undefined, { timeout: acting.timeout })
+      const kind = await field
+        .evaluate(fieldKind, undefined, { timeout: acting.timeout })
         .catch(() => undefined);
-      // La même valeur, écrite autrement (« 0.50 », « 2027-01-12 14:30 ») : le champ la montre à sa
-      // façon, et la reçoit ainsi, avec les évènements qu'une saisie envoie à la page.
-      if (
-        shown &&
-        (shown.type === "range"
-          ? text.trim() !== "" && Number(shown.value) === Number(text)
-          : REWRITTEN.has(shown.type) && shown.value !== "")
-      ) {
-        await field.fill(shown.value, acting);
-        return;
-      }
-      if (shown?.type === "range")
+      const type = typeof kind?.type === "string" ? kind.type : "";
+      const again = rewritten(type, text);
+      if (again !== undefined && again !== text)
+        try {
+          await field.fill(again, acting);
+          return;
+        } catch (second) {
+          if (!wrongForField(second)) throw second;
+        }
+      if (kind && type === "range") {
+        const step = bound(kind.step, 1);
+        const steps =
+          kind.step === "any" ? "" : `, in steps of ${step > 0 ? step : 1}`;
         throw new FieldValueError(
-          `That field is a slider. It takes a number from ${shown.min} to ${shown.max}${shown.step === undefined ? "" : `, in steps of ${shown.step} from ${shown.min}`}, in digits with a point for decimals. It may have moved. Send one of those numbers.`,
+          `That field is a slider. It takes a number from ${bound(kind.min, 0)} to ${bound(kind.max, 100)}${steps}, in digits with a point for decimals. It may have moved. Send one of those numbers.`,
         );
-      const format = FORMATS[shown?.type ?? ""];
+      }
+      const format = Object.hasOwn(FORMATS, type) ? FORMATS[type] : undefined;
       if (!format) throw wrong;
       // Le navigateur vide le champ quand il ne comprend pas la valeur.
       throw new FieldValueError(

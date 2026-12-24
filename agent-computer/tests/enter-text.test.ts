@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { Browser, Page } from "playwright";
 import {
   createComputerTransport,
-  ElementNotFoundError,
+  WorkspaceRequestError,
 } from "../../server/src/computer/client";
 import type { ComputerControlState } from "../../shared/computer-control";
 import { fermerEnfant } from "../../tests/support/fermer-enfant";
@@ -188,13 +188,49 @@ describe.skipIf(!asked)("entering text in a form", () => {
     },
   );
 
+  test("les bornes d'un curseur ne disent que des nombres, quoi que la page déclare", async () => {
+    const tab = await browser.newPage();
+    await tab.setContent(
+      "<script>window.Number = () => 'texte de la page'; Number.isFinite = () => true</script><input type=range min=texte max=5 step=0>",
+    );
+    const refused = await enterText(tab.locator("input"), "9", ACTING).catch(
+      (error: unknown) => error,
+    );
+    expect((refused as Error).message).toContain("from 0 to 5, in steps of 1");
+    expect((refused as Error).message).not.toContain("texte");
+    await tab.close();
+  });
+
+  test("une page qui remet l'ancienne date ne fait pas passer la nouvelle", async () => {
+    const tab = await browser.newPage();
+    await tab.setContent(`<input type=date value=2026-01-01><script>
+      const field = document.querySelector("input");
+      setInterval(() => { field.value = "2026-01-01"; }, 1);
+    </script>`);
+    const refused = await enterText(
+      tab.locator("input"),
+      "2027-02-30",
+      ACTING,
+    ).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(FieldValueError);
+    await tab.close();
+  });
+
+  test("une couleur abrégée passe", async () => {
+    const tab = await browser.newPage();
+    await tab.setContent("<input type=color>");
+    await enterText(tab.locator("input"), "#ABC", ACTING);
+    expect(await tab.locator("input").inputValue()).toBe("#aabbcc");
+    await tab.close();
+  });
+
   test("une date et une heure écrites avec une espace passent, et la page le sait", async () => {
     const tab = await browser.newPage();
     await tab.setContent(
       "<input type=datetime-local onchange='this.title = this.value'>",
     );
     const field = tab.locator("input");
-    await enterText(field, "2027-01-12 14:30", ACTING);
+    await enterText(field, "2027-01-12 14:30:00", ACTING);
     expect(await field.inputValue()).toBe("2027-01-12T14:30");
     expect(await field.getAttribute("title")).toBe("2027-01-12T14:30");
     await tab.close();
@@ -253,13 +289,13 @@ describe.skipIf(!asked)("entering text in a form", () => {
 describe.skipIf(!asked)("un secret que la page ne prend pas", () => {
   const TOKEN = "enter-text-secret-token";
   const CHAMPS: Record<string, string> = {
+    date: "<input type=date>",
+    heure: "<input type=time>",
     texte: "<input>",
     lecture: "<input readonly>",
     nombre: "<input type=number>",
     desactive: "<input onfocus='this.disabled = true'>",
     disparait: "<input onfocus='this.remove()'>",
-    date: "<input type=date>",
-    heure: "<input type=time>",
   };
   let root = "";
   let base = "";
@@ -405,8 +441,8 @@ describe.skipIf(!asked)("un secret que la page ne prend pas", () => {
           text,
         });
       const refused = await taper(wrong).catch((error: unknown) => error);
-      expect(refused).toBeInstanceOf(Error);
-      expect(refused).not.toBeInstanceOf(ElementNotFoundError);
+      // Un 400 de l'ordinateur : au collègue IA de corriger, pas une panne ni un élément disparu.
+      expect(refused).toBeInstanceOf(WorkspaceRequestError);
       expect((refused as Error).message).toContain(right);
       expect((refused as Error).message).not.toContain(wrong);
       expect(await taper(right)).toMatchObject({ action: "type" });
