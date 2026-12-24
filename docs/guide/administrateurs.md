@@ -5413,6 +5413,10 @@ refus.
   l'organisateur. La carte avertit que le serveur d'agenda peut envoyer l'invitation dès la
   création.
 
+**Il ne déplace ni ne retire aucune entrée** (#2016). Repousser une échéance en crée une seconde : la
+carte rappelle que l'ancienne reste dans l'agenda, à retirer par l'agent, et le collègue IA a pour
+consigne de le dire avant de la proposer. Il en va de même dans Outlook.
+
 La carte montre l'agenda, l'objet, les invités, le début et la fin avec leur décalage, le lieu et la
 description. L'heure doit être écrite avec le décalage du fuseau de l'agenda à cette date : un
 rendez-vous de 10 h le 2 novembre écrit `+02:00` (l'heure d'été) est refusé avant la carte, avec

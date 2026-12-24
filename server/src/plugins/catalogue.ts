@@ -18,8 +18,10 @@
  * forgery primitive pointed at the deployment's own network.
  */
 
+import { ANCIENNE_ENTREE_RESTE } from "@openbot/shared/agenda-event";
 import { GRIST_WRITE_REASON } from "@openbot/shared/grist-update";
 import type { GuideRef } from "@openbot/shared/guide";
+import { INVITATION_REASON } from "@openbot/shared/microsoft-event";
 import { productName } from "@openbot/shared/product-name";
 import {
   type ResearchRole,
@@ -1155,6 +1157,10 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
       "read_file",
     ]),
     alwaysAsk: Object.freeze(["create_event"]),
+    // La phrase de l'invitation en tête : `eventReason` la corrige quand il n'y a pas d'invité.
+    alwaysAskReasons: Object.freeze({
+      create_event: `${INVITATION_REASON} ${ANCIENNE_ENTREE_RESTE}`,
+    }),
     /*
      * Escouade (#104) : Outlook envoie l'invitation, son texte compris, aux invités dès que
      * l'événement existe. Avec des invités, l'appel doit donc tenir en entier sur la carte : vingt
@@ -1417,10 +1423,8 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
     ]),
     alwaysAsk: Object.freeze(["create_reminder", "create_invitation"]),
     alwaysAskReasons: Object.freeze({
-      create_reminder:
-        "Le rappel est inscrit dans votre agenda, sans invité : aucune invitation ne part. Chaque inscription vous est soumise.",
-      create_invitation:
-        "Le serveur d'agenda peut envoyer l'invitation aux invités dès que l'événement est créé. Chaque invitation vous est soumise.",
+      create_reminder: `Le rappel est inscrit dans votre agenda, sans invité : aucune invitation ne part. Chaque inscription vous est soumise. ${ANCIENNE_ENTREE_RESTE}`,
+      create_invitation: `Le serveur d'agenda peut envoyer l'invitation aux invités dès que l'événement est créé. Chaque invitation vous est soumise. ${ANCIENNE_ENTREE_RESTE}`,
     }),
     // `calendar` est toujours donné : une écriture que la carte ne montrerait pas en entier est refusée avant elle.
     shownWholeWhen: Object.freeze({

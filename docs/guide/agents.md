@@ -1549,6 +1549,13 @@ tombe demain, toujours à venir (#1669). Un rappel à 11 h 30 est un choix
 personnel. Maëlle n'a demandé ni rendez-vous ni invitation. À `01:08`, Idriss
 n'a fixé aucune date.
 
+**Repousser ou annuler une échéance** (#2016). Un collègue IA crée des entrées d'agenda, mais ne peut
+ni les déplacer, ni les modifier, ni les retirer, dans l'agenda du service comme dans Outlook. Si vous
+lui demandez de repousser une échéance, il en propose une nouvelle à la bonne heure, et l'ancienne
+reste. La carte le rappelle : « Si cette entrée en remplace une autre, l'ancienne reste dans votre
+agenda : retirez-la vous-même. » Pour annuler une échéance, retirez l'entrée dans votre agenda. Si
+elle a des invités, annulez l'ancienne depuis l'agenda pour les prévenir.
+
 Pour garder un rappel personnel, si la carte indique un invité, fermez la fenêtre,
 choisissez **Refuser** et confirmez. Demandez dans le même fil « Rappelez-moi la
 remise de la grille demain à 11 h 30, heure de Paris, sans invité. »

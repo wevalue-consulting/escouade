@@ -11,6 +11,7 @@ import {
   test,
 } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
+import { ANCIENNE_ENTREE_RESTE } from "@openbot/shared/agenda-event";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { createAgentProfileStore } from "../src/agents/profile-store";
@@ -1187,7 +1188,7 @@ describe("l'invitation passe par la personne, à chaque fois", () => {
       source: "safety",
       kind: "sending",
       closed: true,
-      reason: ALWAYS_ASK_REASON,
+      reason: `${ALWAYS_ASK_REASON} ${ANCIENNE_ENTREE_RESTE}`,
     });
 
     // Ni « Toujours autoriser » ni « Pour cette conversation » : la base les refuse.
