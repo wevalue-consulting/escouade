@@ -224,6 +224,63 @@ describe("la file des messages, en base", () => {
     ]);
   });
 
+  test("#1910 : une page qui s'en va retire son tour, à la fin de l'exécution qui continue sans elle", async () => {
+    const owner = await person();
+    const { channelId, threads } = await conversation([owner]);
+    const threadId = threads[owner] as string;
+    let running = true;
+    const finis: string[] = [];
+    const file = createFileDAttente({
+      database,
+      running: () => running,
+      aFini: async (fil, tour) => {
+        finis.push(`${fil} ${tour}`);
+      },
+      veilleMs: 10,
+    });
+    const jusqua = async (vrai: () => Promise<boolean>) => {
+      const limite = Date.now() + 2_000;
+      while (!(await vrai()) && Date.now() < limite) await Bun.sleep(10);
+    };
+
+    // L'exécution continue : l'inscription reste, et rien ne part au milieu, ici ou ailleurs.
+    await file.alive(owner, channelId, "onglet:t1");
+    await file.leave(owner, channelId, "onglet:t1");
+    await file.add(owner, channelId, input(threadId, "Pendant la réponse"));
+    await Bun.sleep(60);
+    const ailleurs = createFileDAttente({ database });
+    expect((await ailleurs.list(owner, channelId)).working).toBe(true);
+    expect(await ailleurs.claim(owner, channelId)).toBeNull();
+    expect(finis).toEqual([]);
+
+    // Elle finit : la file est libre, et la conversation l'apprend une fois.
+    running = false;
+    await jusqua(async () => finis.length > 0);
+    expect(finis).toEqual([`${threadId} onglet:t1`]);
+    const prise = await file.claim(owner, channelId);
+    expect(prise?.messages.map((message) => message.text)).toEqual([
+      "Pendant la réponse",
+    ]);
+
+    // Rien ne tourne : le tour est retiré tout de suite.
+    await file.alive(owner, channelId, "onglet:t2");
+    await file.leave(owner, channelId, "onglet:t2");
+    expect((await file.list(owner, channelId)).working).toBe(false);
+    expect(finis).toHaveLength(2);
+
+    // Un autre tour tient le fil : il dira lui-même « a fini ».
+    await recordTurnState(database, threadId, true, "routine:r1");
+    await file.alive(owner, channelId, "onglet:t3");
+    await file.leave(owner, channelId, "onglet:t3");
+    expect((await file.list(owner, channelId)).working).toBe(true);
+    expect(finis).toHaveLength(2);
+
+    // Une personne qui n'est pas de la conversation ne libère rien.
+    expect(
+      await refusal(file.leave(await person(), channelId, "routine:r1")),
+    ).toEqual({ status: 404, code: "conversation.not_found" });
+  });
+
   test("un autre membre de la conversation et une autre personne sont refusés", async () => {
     const owner = await person();
     const member = await person();

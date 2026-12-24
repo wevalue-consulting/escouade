@@ -1167,6 +1167,7 @@ test("les signaux du tour de l'onglet partent dans l'ordre, sous le nom du tour,
       busy: (channelId, busy, turn) =>
         held(`${channelId} ${busy ? "travaille" : "a fini"} ${turn}`),
       alive: (channelId, turn) => held(`${channelId} bat ${turn}`),
+      leave: (channelId, turn) => held(`${channelId} s'en va ${turn}`),
     },
     {
       newTurn: () => turns.shift() as string,
@@ -1216,6 +1217,46 @@ test("les signaux du tour de l'onglet partent dans l'ordre, sous le nom du tour,
   forgetOfflineOutbox();
   await answer();
   expect(sent).toHaveLength(5);
+});
+
+test("#1910 : la page qui s'en va en plein tour le dit tout de suite, sans attendre les signaux d'avant", async () => {
+  const sent: string[] = [];
+  const reponses: (() => void)[] = [];
+  const attendre = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const signals = tabTurnSignals(
+    {
+      // Chaque signal attend sa réponse : la file des signaux est bloquée jusque-là.
+      busy: (channelId, busy, turn) => {
+        sent.push(`${channelId} ${busy ? "travaille" : "a fini"} ${turn}`);
+        return new Promise<void>((resolve) => reponses.push(resolve));
+      },
+      alive: async () => undefined,
+      leave: async (channelId, turn) => {
+        sent.push(`${channelId} s'en va ${turn}`);
+        throw new Error("page fermée");
+      },
+    },
+    { newTurn: () => "t1", beat: () => () => {} },
+  );
+  const partir = () => window.dispatchEvent(new Event("pagehide"));
+  // Hors d'un tour, une page qui s'en va n'a rien à dire.
+  partir();
+  expect(sent).toEqual([]);
+  signals.start("c1");
+  await attendre();
+  partir();
+  expect(sent).toEqual(["c1 travaille t1", "c1 s'en va t1"]);
+  // Le tour vient de finir : « a fini » peut encore être coupé par le départ, qui le redit.
+  signals.end();
+  reponses.shift()?.();
+  await attendre();
+  partir();
+  expect(sent.slice(2)).toEqual(["c1 a fini t1", "c1 s'en va t1"]);
+  // « A fini » a sa réponse : l'écoute s'arrête.
+  reponses.shift()?.();
+  await attendre();
+  partir();
+  expect(sent).toHaveLength(4);
 });
 
 test("l'écran relit la file pendant un tour ou une prise à confirmer, et pas au-delà", () => {

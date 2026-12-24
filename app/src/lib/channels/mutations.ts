@@ -130,6 +130,18 @@ export async function setChannelBusy(variables: {
   });
 }
 
+/**
+ * Escouade (#1910) : la page s'en va en plein tour. Le serveur retire son inscription, tout de suite ou
+ * à la fin de l'exécution qui continue sans elle.
+ */
+export async function leaveTurn(channelId: string, turn: string) {
+  await tryClient(`/api/channels/${channelId}/queue/leave`, {
+    method: "POST",
+    body: { turn },
+    keepalive: true,
+  });
+}
+
 /** Pin or unpin a channel for this member. A marker, not a reorder, so no optimistic sort. */
 export function setChannelPinnedMutationOptions(queryClient: QueryClient) {
   return sessionMutationOptions({

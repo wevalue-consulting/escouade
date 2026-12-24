@@ -297,6 +297,7 @@ describe("les routes de la file", () => {
       release: record("release"),
       settle: record("settle"),
       alive: record("alive"),
+      leave: record("leave"),
       ...overrides,
     } as unknown as FileDAttente;
     const app = new Hono<{ Variables: AppVariables }>();
@@ -459,12 +460,17 @@ describe("les routes de la file", () => {
     expect(
       (await app.request("/api/channels/c1/queue/alive", post({}))).status,
     ).toBe(204);
+    expect(
+      (await app.request("/api/channels/c1/queue/leave", post({ turn: "t1" })))
+        .status,
+    ).toBe(204);
     expect(calls).toEqual([
       ["remove", "user-1", "c1", "q1"],
       ["release", "user-1", "c1", "m1"],
       ["settle", "user-1", "c1", "m1"],
       ["alive", "user-1", "c1", "onglet:t1"],
       ["alive", "user-1", "c1", "onglet"],
+      ["leave", "user-1", "c1", "onglet:t1"],
     ]);
   });
 

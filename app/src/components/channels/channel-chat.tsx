@@ -68,6 +68,7 @@ import { useSessionView } from "@/lib/auth/session-watch";
 import { attachmentUrl } from "@/lib/channels/attachments";
 import {
   keepTurnAlive,
+  leaveTurn,
   recordChannelActivityMutationOptions,
   setChannelBusy,
 } from "@/lib/channels/mutations";
@@ -1176,6 +1177,7 @@ export function ChannelChat({
       busy: (channelId, busy, turn) =>
         setChannelBusy({ channelId, busy, turn }),
       alive: keepTurnAlive,
+      leave: leaveTurn,
     }),
   );
   /** Whether this chat is still on screen, for a turn that finishes after it closed. */
