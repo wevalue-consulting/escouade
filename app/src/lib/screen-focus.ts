@@ -69,6 +69,12 @@ export type Arrival =
   /** Un menu ou une fenêtre l'ont : il ira au titre s'ils le perdent en se fermant. */
   | { heldBy: Element };
 
+/**
+ * L'identifiant du `<main>` de chaque écran, un seul par page : l'adresse du lien « Aller au
+ * contenu » (#1999, `components/layout/skip-link.tsx`).
+ */
+export const SCREEN_ID = "contenu";
+
 /** Le titre d'un écran, celui de `PageShell`. */
 export const SCREEN_TITLE = 'h1[data-slot="page-title"]';
 

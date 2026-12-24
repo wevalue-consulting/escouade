@@ -509,6 +509,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
 
   return (
     <Sidebar
+      navigationLabel={t("Navigation principale", "Main navigation")}
       variant="inset"
       mobileInitialFocus={() => {
         if (!searchOnOpen.current) return true;

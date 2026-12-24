@@ -25,6 +25,7 @@ import {
 } from "@/lib/channels/queries";
 import { useChannelEvents } from "@/lib/channels/use-channel-events";
 import { appConfig } from "@/lib/generated/application-config";
+import { SCREEN_ID } from "@/lib/screen-focus";
 import { cn } from "@/lib/utils";
 import { BotsSheet } from "./bots-sheet";
 import { chooseBot, useChosenBotId } from "./chosen-bot";
@@ -212,6 +213,7 @@ export function OpenMuseFrame({ children }: { children: ReactNode }) {
          * with its side panel open, takes OpenBot's own width on a wide screen; the bars stay centred.
          */}
         <main
+          id={SCREEN_ID}
           className={cn(
             "openmuse-stage mx-auto flex min-h-0 w-full max-w-[760px] flex-1 flex-col overflow-hidden",
             !column && "min-[1100px]:max-w-none",

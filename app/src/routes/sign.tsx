@@ -27,6 +27,7 @@ import {
   signInRefusalForPerson,
   signInRefusalIs,
 } from "@/lib/i18n/sign-in-refusals";
+import { SCREEN_ID } from "@/lib/screen-focus";
 import { searchTextEntry } from "@/lib/search-text";
 import {
   type AuthProviderId,
@@ -335,7 +336,10 @@ function SignScreen() {
   };
 
   return (
-    <div className="flex flex-col h-dvh w-full items-center justify-center -mt-12">
+    <main
+      className="flex flex-col h-dvh w-full items-center justify-center -mt-12"
+      id={SCREEN_ID}
+    >
       <motion.div
         animate="shown"
         className="flex-1 flex w-full max-w-82 flex-col items-center justify-center p-4"
@@ -484,6 +488,6 @@ function SignScreen() {
           ) : null}
         </motion.div>
       </motion.div>
-    </div>
+    </main>
   );
 }

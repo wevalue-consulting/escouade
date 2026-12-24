@@ -3,6 +3,7 @@ import { type CSSProperties, type ReactNode, useState } from "react";
 import { BotsNavBadge } from "@/components/bot-profile/attention";
 import { UpdateBanner } from "@/components/layout/update-banner";
 import { useChannelEvents } from "@/lib/channels/use-channel-events";
+import { SCREEN_ID } from "@/lib/screen-focus";
 import { cn } from "@/lib/utils";
 import { PageHeader, TabHeader } from "./header";
 import { MenuSheet } from "./menu-sheet";
@@ -85,6 +86,7 @@ export function OpenDuetFrame({ children }: { children: ReactNode }) {
           <PageHeader main={main} />
         )}
         <main
+          id={SCREEN_ID}
           className={cn(
             "flex min-h-0 flex-1 flex-col overflow-hidden",
             // An OpenBot page ends above the tab bar, so its composer is never under it.

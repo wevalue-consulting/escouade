@@ -186,7 +186,11 @@ export function SettingsSidebar({
       : 0;
   const items = settingsSidebarItems(capabilities?.edition ?? "team");
   return (
-    <Sidebar variant="inset" {...props}>
+    <Sidebar
+      navigationLabel={t("Paramètres", "Settings")}
+      variant="inset"
+      {...props}
+    >
       {/* Matched to the app sidebar's header, as Admin's is. See admin-sidebar.tsx. */}
       <SidebarHeader className="h-12 p-2">
         <SidebarMenu>

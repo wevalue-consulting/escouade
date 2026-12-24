@@ -3095,6 +3095,14 @@ Raccourcis clavier** le liste. Les lecteurs d'écran trouvent la recherche parmi
 page, comme zone de recherche, et lisent son nom : « Rechercher un collègue IA, par son nom ou son
 rôle, un sujet ou un groupe ».
 
+**Au clavier, aller droit au contenu** (#1999). Sur chaque page, la première pression sur Tab montre
+**Aller au contenu**, en haut de l'écran. Entrée mène alors au titre de la page, ou à son contenu
+quand elle n'a pas de titre, sans traverser la barre de gauche ; Tab suivant y continue. Une page qui
+place d'elle-même le curseur, comme un nouveau sujet dans sa zone de message, y est déjà. Un lecteur
+d'écran trouve la barre parmi les zones de navigation de la page : « Navigation principale »,
+« Paramètres » ou « Administration ». Il trouve aussi le contenu principal, un seul par page, à la
+connexion et à la première connexion comprises.
+
 **Rechercher** cherche sur le serveur, dans toutes vos conversations, pas seulement celles que la
 barre a chargées : un collègue IA par son nom, et son clic ouvre son sujet en cours ; un sujet par
 son titre, son résumé ou ses premiers mots, un groupe par son nom ou ses premiers mots, et leur clic

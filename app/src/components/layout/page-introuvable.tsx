@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/empty";
 import { t } from "@/lib/i18n";
 import { deProduit, PRODUCT } from "@/lib/product-name";
+import { SCREEN_ID } from "@/lib/screen-focus";
 
 /**
  * Escouade (#530) : UNE ADRESSE INCONNUE LE DIT. Elle renvoyait à l'accueil sans un mot
@@ -29,6 +30,7 @@ import { deProduit, PRODUCT } from "@/lib/product-name";
 export function PageIntrouvable() {
   return (
     <main
+      id={SCREEN_ID}
       className="flex min-h-dvh flex-col bg-background text-foreground"
       data-page-introuvable=""
     >

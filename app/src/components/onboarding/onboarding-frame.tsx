@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/popover";
 import { appConfig } from "@/lib/generated/application-config";
 import { t } from "@/lib/i18n";
+import { SCREEN_ID } from "@/lib/screen-focus";
 import { cn } from "@/lib/utils";
 
 /**
@@ -98,7 +99,8 @@ export function OnboardingFrame({
   const shape =
     "h-[52px] w-full rounded-full px-5 text-sm font-semibold lg:h-10 lg:w-auto lg:min-w-32 lg:rounded-lg";
   return (
-    <div
+    <main
+      id={SCREEN_ID}
       className="grid min-h-svh w-full min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_auto_1fr_auto] bg-background text-foreground lg:h-svh lg:grid-cols-[minmax(28rem,40rem)_minmax(0,1fr)] lg:grid-rows-[auto_auto_1fr_auto]"
       data-onboarding-frame=""
     >
@@ -262,7 +264,7 @@ export function OnboardingFrame({
           </div>
         </div>
       </footer>
-    </div>
+    </main>
   );
 }
 

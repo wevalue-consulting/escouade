@@ -4,6 +4,7 @@ import { PageIntrouvable } from "@/components/layout/page-introuvable";
 import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { SkipLink } from "@/components/layout/skip-link";
 import { useDesktopOpenRequests } from "@/lib/desktop/open-requests";
 import type { RouterContext } from "../router-context";
 import "@fontsource-variable/inter/wght.css";
@@ -124,6 +125,7 @@ function RootComponent() {
     <div className="min-h-dvh w-full antialiased">
       <ThemeProvider>
         <TooltipProvider>
+          <SkipLink />
           <Outlet />
           <Toaster />
         </TooltipProvider>
