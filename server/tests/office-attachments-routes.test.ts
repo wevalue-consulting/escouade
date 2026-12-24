@@ -401,6 +401,16 @@ describe("joindre un document Word ou OpenDocument", () => {
       [docx(page.repeat(4)), "long.docx", /^document:\d{2}$/],
       [pptx([diapo]), "courte.pptx", null],
       [pptx([diapo, diapo, diapo, diapo]), "longue.pptx", /^slides:\d{2}$/],
+      // Tout est lu, sauf la note de fin sur ce qui est masqué : rien à dire à la personne.
+      [
+        pptx([
+          {
+            shapes: `${psp(ap("a".repeat(119_950)))}${psp(ap("cachée"), { hidden: true })}`,
+          },
+        ]),
+        "note-de-fin.pptx",
+        null,
+      ],
     ] as const) {
       const response = await upload(userId, channelId, bytes, nom);
       expect(response.status).toBe(201);

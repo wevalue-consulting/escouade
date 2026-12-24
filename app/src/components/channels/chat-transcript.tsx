@@ -186,6 +186,7 @@ import { cn } from "@/lib/utils";
 import { VOICE_CHAT_ACTIVITY, type VoiceChatEntry } from "@/lib/voice/archive";
 import { AnswerActions, answersToCopy } from "./answer-actions";
 import { AppAccessCard } from "./app-access-card";
+import { LectureDuDocument } from "./lecture-du-document";
 import { ArrivalsLiveContext, useArrivedLive } from "./arrivals-live";
 import { isBrowserStep } from "./browser-activity";
 import {
@@ -199,7 +200,6 @@ import { CreneauxLibres } from "./creneaux-libres";
 import { FollowScroll, RESUME_PX, useFollowIntent } from "./follow-intent";
 import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
 import { LectureAgenda } from "./lecture-agenda";
-import { LectureDuDocument } from "./lecture-du-document";
 import { MessageMarks } from "./message-reactions";
 import { waitingForNetwork } from "./offline-notice";
 import { usePacedReveal } from "./paced-reveal";

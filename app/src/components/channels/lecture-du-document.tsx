@@ -23,8 +23,8 @@ function arret(
   if (percent === 100)
     return {
       phrase: t(
-        "Tout le texte a été lu, mais la fin des commentaires, des modifications suivies ou des notes manque.",
-        "All the text was read, but the end of the comments, tracked changes or notes is missing.",
+        "Le corps du texte a été lu en entier. La fin de ce qui l'accompagne manque : en-têtes et pieds de page, commentaires, modifications suivies ou notes.",
+        "The body was read in full. The end of what comes with it is missing: headers and footers, comments, tracked changes or notes.",
       ),
     };
   return {

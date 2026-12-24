@@ -508,7 +508,12 @@ test("#2124: a PDF, document or deck that was not read whole says what is missin
         "Arrêt vers 40 % du document. La suite n'a pas été lue.",
         true,
       ],
-      [DOCX_MIME, "document:100", "Tout le texte a été lu, mais", false],
+      [
+        DOCX_MIME,
+        "document:100",
+        "Le corps du texte a été lu en entier.",
+        false,
+      ],
       [
         PPTX_MIME,
         "slides:55",

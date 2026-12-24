@@ -836,7 +836,9 @@ Word ni pour LibreOffice : il est lu, comme le reste.
 Limites : **8 Mo** par document, comme un PDF, et **120 000 caractères** lus. Au-delà, la lecture
 s'arrête, et le collègue IA est prévenu de l'endroit (« vers 40 % du document ») et de ce qui manque.
 Vous aussi : la tuile du fichier envoyé dit « Lecture partielle », et vers où la lecture s'est arrêtée,
-pour un document comme pour une présentation (#2124).
+pour un document comme pour une présentation (#2124). Quand le corps d'un document tient dans la limite,
+mais pas ce qui l'accompagne (en-têtes et pieds de page, commentaires, modifications suivies, notes), elle
+le dit aussi.
 
 Un document est refusé dès que vous le joignez, avec une phrase qui dit pourquoi, quand :
 
