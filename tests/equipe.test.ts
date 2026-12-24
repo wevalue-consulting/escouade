@@ -5,15 +5,17 @@ import { describe, expect, test } from "bun:test";
 import {
   type Check,
   ciLibre,
+  commandeFichiers,
   commandeFusion,
   decider,
   type FileDeFusion,
   type JobCi,
+  lireFichiers,
   lireRevue,
   METTRE_EN_FILE,
   memeQueMain,
-  passageActif,
   type Pr,
+  passageActif,
 } from "../scripts/equipe";
 
 // La session qui écrit une PR la fusionne elle-même (`CLAUDE.md`, « Fusionner ») : le ruleset de `main`
@@ -43,6 +45,7 @@ const revue = (
 });
 
 function pr(modifs: Partial<Pr> = {}): Pr {
+  const files = modifs.files ?? [{ path: "server/src/routes/x.ts" }];
   return {
     number: 1,
     state: "OPEN",
@@ -58,7 +61,8 @@ function pr(modifs: Partial<Pr> = {}): Pr {
       ),
     ],
     commits: [{ committedDate: "2026-12-08T09:00:00Z" }],
-    files: [{ path: "server/src/routes/x.ts" }],
+    files,
+    changedFiles: files.length,
     ...modifs,
   };
 }
@@ -164,6 +168,60 @@ describe("decider", () => {
       vert,
     );
     expect(avecLabel.fusion).toBe(true);
+  });
+
+  test("tous les fichiers ne sont pas lus : pas de fusion, même avec le label (#681)", () => {
+    const files = Array.from({ length: 101 }, (_, i) => ({
+      path: `docs/page-${i}.md`,
+    }));
+    expect(decider(pr({ files }), vert).fusion).toBe(true);
+    for (const labels of [[], [{ name: "zone-sensible" }]]) {
+      const d = decider(pr({ files, changedFiles: 102, labels }), vert);
+      expect(d.fusion).toBe(false);
+      expect(d.raisons).toHaveLength(1);
+      expect(d.raisons[0]).toContain(
+        "la PR change 102 fichiers, le script en a lu 101",
+      );
+    }
+    // Le nombre absent de la réponse ne vaut pas « tout est lu ».
+    expect(
+      decider(pr({ files, changedFiles: undefined as unknown as number }), vert)
+        .fusion,
+    ).toBe(false);
+  });
+
+  test("un fichier sensible au-delà du centième est reconnu (#681)", () => {
+    const sortie = [
+      ...Array.from({ length: 100 }, (_, i) => `docs/page-${i}.md`),
+      "supervisor/src/docker.ts",
+    ]
+      .map((path) => JSON.stringify({ path }))
+      .join("\n");
+    const files = lireFichiers(`${sortie}\n`);
+    expect(files).toHaveLength(101);
+    const d = decider(pr({ files }), vert);
+    expect(d.raisons).toEqual([
+      "la PR touche une zone sensible (supervisor/src/docker.ts) sans le label zone-sensible",
+    ]);
+    expect(lireFichiers("")).toEqual([]);
+    expect(commandeFichiers("12")).toContain("--paginate");
+  });
+
+  test("une revue au verdict illisible bloque la tête, et se dit illisible (#681)", () => {
+    const illisible = revue("Tête : abc1234\nVerdict : OK | à corriger");
+    const ok = revue("Tête : abc1234\nVerdict : OK", "2026-12-08T11:00:00Z");
+    const avant = decider(pr({ comments: [illisible, ok] }), vert);
+    expect(avant.fusion).toBe(false);
+    expect(avant.raisons).toHaveLength(1);
+    expect(avant.raisons[0]).toContain(
+      "verdict illisible vise déjà cette tête",
+    );
+    expect(avant.raisons[0]).not.toContain("à corriger");
+
+    const derniere = decider(pr({ comments: [illisible] }), vert);
+    expect(derniere.raisons).toEqual([
+      "la dernière revue ne dit pas « Verdict : OK » (verdict illisible)",
+    ]);
   });
 
   test("sans revue, pas de fusion", () => {
@@ -286,6 +344,10 @@ test("memeQueMain : seule la copie de main juge", () => {
   expect(memeQueMain("a", "a")).toBe(true);
   expect(memeQueMain("a", "b")).toBe(false);
   expect(memeQueMain("a", null)).toBe(false);
+  // #681 : un checkout Windows (CRLF) est la même copie, un autre texte non.
+  expect(memeQueMain("a\r\nb\r\n", "a\nb\n")).toBe(true);
+  expect(memeQueMain("a\r\nc\r\n", "a\nb\n")).toBe(false);
+  expect(memeQueMain("ab", "a\nb")).toBe(false);
 });
 
 const MAINTENANT = Date.parse("2026-12-14T20:00:00Z");
