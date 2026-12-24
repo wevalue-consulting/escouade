@@ -158,7 +158,7 @@ describe("signInWith", () => {
       })),
     );
     expect(thrown.message).toBe(
-      "Trop de connexions ont été demandées en même temps depuis votre réseau. Attendez quelques secondes, puis réessayez.",
+      "Trop de connexions ont été demandées en même temps. Attendez quelques secondes, puis réessayez.",
     );
   });
 
@@ -173,6 +173,28 @@ describe("signInWith", () => {
     expect((await refusal(signInWithEmailDomain("a@b.fr", cut))).message).toBe(
       "Le serveur n'a pas pu être joint. Vérifiez votre connexion, puis réessayez.",
     );
+  });
+
+  test("Escouade (#2027) : hors ligne, la personne lit qu'elle l'est", async () => {
+    setLocale("fr");
+    const real = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+    Object.defineProperty(globalThis, "navigator", {
+      configurable: true,
+      value: { onLine: false },
+    });
+    try {
+      const thrown = await refusal(
+        signInWith("google", async () => {
+          throw new TypeError("Failed to fetch");
+        }),
+      );
+      expect(thrown.message).toBe(
+        "Vous êtes hors ligne. Réessayez au retour du réseau.",
+      );
+    } finally {
+      if (real) Object.defineProperty(globalThis, "navigator", real);
+      else Reflect.deleteProperty(globalThis, "navigator");
+    }
   });
 
   test("Escouade (#2027) : une autre erreur levée donne la phrase de l'interface", async () => {
@@ -306,18 +328,21 @@ describe("signInWithEmailDomain", () => {
     );
   });
 
-  test("Escouade (#2027) : une autre panne ne fait pas croire que l'adresse est inconnue", async () => {
-    setLocale("fr");
-    const refuse = async () => ({
-      error: { status: 502, message: "MARQUEUR-2027" },
-    });
-    expect(
-      (await refusal(signInWithEmailDomain("someone@company.com", refuse)))
-        .message,
-    ).toBe(
-      "Impossible de commencer la connexion avec votre compte professionnel. Réessayez ; si cela recommence, adressez-vous à votre administrateur.",
-    );
-  });
+  test.each([
+    ["une panne", { status: 502, message: "MARQUEUR-2027" }],
+    ["un refus sans statut ni message", {}],
+  ])(
+    "Escouade (#2027) : %s ne fait pas croire que l'adresse est inconnue",
+    async (_, error) => {
+      setLocale("fr");
+      const thrown = await refusal(
+        signInWithEmailDomain("someone@company.com", async () => ({ error })),
+      );
+      expect(thrown.message).toBe(
+        "Impossible de commencer la connexion avec votre compte professionnel. Réessayez ; si cela recommence, adressez-vous à votre administrateur.",
+      );
+    },
+  );
 
   test("resolves quietly when the redirect is under way", async () => {
     expect(

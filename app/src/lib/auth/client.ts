@@ -26,18 +26,20 @@ type SocialResult = {
 /**
  * Escouade (#2027) : la phrase d'une connexion qui n'a pas pu commencer, choisie d'après le statut de
  * la réponse. Le message reçu (Better Auth, fournisseur, navigateur) est en anglais et parle au
- * développeur : il n'est jamais montré, seulement gardé en `cause`.
+ * développeur : il n'est jamais montré. Il va à la console du navigateur, pour l'administrateur qui
+ * cherche pourquoi un fournisseur ne s'ouvre pas, et reste en `cause`.
  */
 function startFailure(
   cause: unknown,
   status: number | undefined,
   otherwise: string,
 ): Error {
+  console.error("sign-in could not start", cause);
   return new Error(
     status === 429
       ? t(
-          "Trop de connexions ont été demandées en même temps depuis votre réseau. Attendez quelques secondes, puis réessayez.",
-          "Too many sign-ins were started at once from your network. Wait a few seconds, then try again.",
+          "Trop de connexions ont été demandées en même temps. Attendez quelques secondes, puis réessayez.",
+          "Too many sign-ins were started at once. Wait a few seconds, then try again.",
         )
       : otherwise,
     { cause },
