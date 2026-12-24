@@ -291,6 +291,19 @@ export function estEnregistrement(claimed: string, name: string): boolean {
   return namesNoFormat(type) && EXTENSION_ENREGISTREMENT.test(name);
 }
 
+/**
+ * Escouade (#2025) : un courriel enregistré (`.eml`, `.msg` d'Outlook), à son type annoncé ou, quand le
+ * poste n'en annonce aucun, à son nom. Il n'est pas lu : son corps est souvent encodé, et un `.msg` a la
+ * signature d'un ancien document Word. La zone de saisie et la route d'envoi le refusent avec la même
+ * phrase (`attachment.email_refused`).
+ */
+export function estCourriel(claimed: string, name: string): boolean {
+  const type = mediaTypeOf(claimed);
+  if (type === "message/rfc822" || type === "application/vnd.ms-outlook")
+    return true;
+  return namesNoFormat(type) && /\.(?:eml|msg)$/i.test(name);
+}
+
 /** Escouade (#1518) : le type d'un fichier Markdown, sous le nom que le dépôt range et compare. */
 export const MARKDOWN_MIME = "text/markdown";
 

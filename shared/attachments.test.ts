@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   classifyAttachment,
+  estCourriel,
   estEnregistrement,
   MAX_ATTACHMENTS_PER_MESSAGE,
   MAX_EXTRACTED_CHARACTERS,
@@ -426,5 +427,16 @@ describe("estEnregistrement (#1758)", () => {
 
   test("un .ts de code, typé video/mp2t par le poste, n'en est pas un", () => {
     expect(estEnregistrement("video/mp2t", "outil.ts")).toBe(false);
+  });
+});
+
+describe("estCourriel (#2025)", () => {
+  test("à son type, ou à son nom quand le poste n'annonce aucun format", () => {
+    expect(estCourriel("message/rfc822", "transfert")).toBe(true);
+    expect(estCourriel("application/vnd.ms-outlook", "devis.msg")).toBe(true);
+    expect(estCourriel("", "devis.EML")).toBe(true);
+    expect(estCourriel("application/octet-stream", "devis.msg")).toBe(true);
+    expect(estCourriel("application/pdf", "devis.msg")).toBe(false);
+    expect(estCourriel("", "devis.msg.txt")).toBe(false);
   });
 });

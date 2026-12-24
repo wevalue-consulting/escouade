@@ -519,3 +519,32 @@ describe("un enregistrement audio ou vidéo de réunion (#1758)", () => {
     expect(script.rejected[0].reason).not.toContain("recording");
   });
 });
+
+describe("un courriel enregistré (#2025)", () => {
+  test("est refusé en disant quoi joindre à la place, à son type comme à son nom", () => {
+    const files = [
+      file("devis.eml", "message/rfc822"),
+      file("devis.eml", ""),
+      file("devis.msg", "application/vnd.ms-outlook"),
+      file("devis.MSG", "application/octet-stream"),
+    ];
+    const result = screenPickedFiles(files, { alreadyStaged: 0 });
+    expect(result.accepted).toHaveLength(0);
+    expect(result.rejected.map((rejected) => rejected.reason)).toEqual(
+      files.map(
+        ({ name }) =>
+          `'${name}' is a saved email (.eml, .msg), which isn't read. Copy its text into your message, or save it as a text file or a PDF and attach that file. Attach the files it contains separately.`,
+      ),
+    );
+  });
+
+  test("le même texte enregistré en .txt ou en PDF passe", () => {
+    const files = [
+      file("devis.txt", "text/plain"),
+      file("devis.pdf", "application/pdf"),
+    ];
+    expect(screenPickedFiles(files, { alreadyStaged: 0 }).accepted).toEqual(
+      files,
+    );
+  });
+});

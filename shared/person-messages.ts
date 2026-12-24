@@ -852,6 +852,17 @@ const CATALOGUE = {
     en: (p: { name: string }) =>
       `'${p.name}' is an audio or video recording, which can't be transcribed here. Attach its transcript instead: a text file, SRT or WebVTT subtitles, or the Transcripts export.`,
   } satisfies Entry<{ name: string }>,
+  /**
+   * Escouade (#2025) : un courriel enregistré (`estCourriel`, `shared/attachments.ts`) n'est pas lu. La
+   * zone de saisie et la route d'envoi le disent par ce même code.
+   */
+  "attachment.email_refused": {
+    params: NAME,
+    fr: (p: { name: string }) =>
+      `« ${p.name} » est un courriel enregistré (.eml, .msg), qui n'est pas lu. Copiez son texte dans votre message, ou enregistrez-le en fichier texte ou en PDF et joignez ce fichier. Joignez à part les fichiers qu'il contient.`,
+    en: (p: { name: string }) =>
+      `'${p.name}' is a saved email (.eml, .msg), which isn't read. Copy its text into your message, or save it as a text file or a PDF and attach that file. Attach the files it contains separately.`,
+  } satisfies Entry<{ name: string }>,
   "attachment.image_too_large": {
     params: { name: "string", limitBytes: "number" },
     fr: (p: { name: string; limitBytes: number }) =>

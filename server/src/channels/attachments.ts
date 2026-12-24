@@ -1,6 +1,7 @@
 import {
   ACCEPTED_PDF_MIME,
   classifyAttachment,
+  estCourriel,
   estEnregistrement,
   MAX_ATTACHMENTS_PER_MESSAGE,
   MAX_EXTRACTED_CHARACTERS,
@@ -1124,6 +1125,14 @@ export function createChannelAttachmentRoutes(
       // octet) est refusé ici, avec une phrase qui dit pourquoi.
       if (claimsToBePdf(file.type, name)) {
         return context.json(pdfRefusalError("not-pdf", name), 415);
+      }
+      // Escouade (#2025) : un courriel enregistré n'est pas lu. Avant l'ancien format de Word, dont un
+      // `.msg` a la signature.
+      if (estCourriel(file.type, name)) {
+        return context.json(
+          personError("attachment.email_refused", { name }),
+          415,
+        );
       }
       // Escouade (#571) : l'ancien format binaire de Word ou d'Excel (`.doc`, `.xls`), reconnu à son
       // type, à son nom ou à ses octets, et un fichier qui se dit Word ou OpenDocument sans être une
