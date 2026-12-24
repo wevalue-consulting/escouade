@@ -545,6 +545,20 @@ export function agendaDecision({
     return invitation
       ? t("Invitation refusée", "Invitation declined")
       : t("Rappel refusé", "Reminder declined");
+  // #1964. L'accord n'a jamais été utilisé et la demande a fini en erreur (agenda injoignable, date
+  // passée entre-temps) : rien n'est parti. Seul le serveur l'écrit, jamais le texte de l'outil.
+  if (
+    decision === "allow_once" &&
+    status === "completed" &&
+    !consumedAt &&
+    result?.error !== undefined
+  )
+    return invitation
+      ? t(
+          "Invitation autorisée · Non créée",
+          "Invitation approved · Not created",
+        )
+      : t("Rappel autorisé · Non inscrit", "Reminder approved · Not added");
   if (
     decision === "allow_once" &&
     (status === "approved" || status === "consumed" || status === "completed")

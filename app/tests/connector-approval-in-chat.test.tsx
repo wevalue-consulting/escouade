@@ -3868,6 +3868,43 @@ test("#1331, le bilan distingue l'attente, le refus et l'accord CalDAV sans croi
   expect(decisions).toEqual([]);
 });
 
+test("#1964, un accord CalDAV jamais utilisé et fini en erreur se lit non inscrit, un accord utilisé reste à vérifier", async () => {
+  setLocale("fr");
+  const erreur =
+    "Not done: La connexion à l'agenda a échoué. Rien n'a été inscrit.";
+  const echec = { content: erreur, error: erreur };
+  const rappel = calDav("rappel", "agenda/create_reminder", {
+    consumedAt: null,
+    result: echec,
+  });
+  const invitation = calDav("invitation", "agenda/create_invitation", {
+    consumedAt: null,
+    result: echec,
+  });
+  // L'écriture a pu partir : l'erreur ne prouve rien (#1771).
+  const incertain = calDav("incertain", "agenda/create_reminder", {
+    result: echec,
+  });
+  await updateInbox([rappel, invitation, incertain]);
+  const view = draw([
+    piece,
+    ...appel(rappel, erreur),
+    ...appel(invitation, erreur),
+    ...appel(incertain, erreur),
+  ]);
+  const titre = await view.findByText(/Bilan des actions/);
+  fireEvent.click(titre);
+  expect(
+    within(titre.closest("details")!)
+      .getAllByRole("button")
+      .map((b) => b.textContent),
+  ).toEqual([
+    "Agenda · Rappel autorisé · Non inscrit",
+    "Agenda · Invitation autorisée · Non créée",
+    "Agenda · Rappel autorisé · À vérifier dans l'agenda",
+  ]);
+});
+
 const listeCalendriers: Message[] = [
   {
     id: "appel-liste",
