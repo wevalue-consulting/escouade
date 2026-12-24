@@ -21,6 +21,8 @@ async function writeExecutable(path: string, contents: string) {
  */
 type Run = {
   otherWorker?: boolean;
+  /** Le serveur en place s'arrête quand `start.sh` le lui demande, et répond de nouveau relancé. */
+  serverStops?: boolean;
   /** Un planificateur lancé depuis ce dossier : l'identifiant d'un processus que le test tient. */
   ownWorker?: number;
   shell?: "bash" | "sh";
@@ -36,6 +38,7 @@ async function runStartWithStaleServerProbe(
   {
     otherWorker = false,
     ownWorker,
+    serverStops = false,
     shell = "bash",
     omitFromEnv = [],
     settings = {},
@@ -57,6 +60,7 @@ async function runStartWithStaleServerProbe(
   const bunLogPath = join(directory, "bun.log");
   await mkdir(fakeBin, { recursive: true });
   await mkdir(scripts, { recursive: true });
+  await mkdir(join(directory, "server"), { recursive: true });
   const environment = [
     "APP_PORT=3010",
     "SERVER_PORT=3001",
@@ -130,6 +134,8 @@ if [[ "$args" == *"/internal/routines/run"* ]]; then
   exit 0
 fi
 if [[ "$args" == *"/api/copilotkit/info"* ]]; then
+  if ${serverStops} && grep -q production-entry "$PKILL_LOG" 2>/dev/null \\
+    && ! grep -q production-entry "$BUN_LOG" 2>/dev/null; then exit 7; fi
   printf '{"mode":"test","telemetryDisabled":true,"agents":{"analyst":{}}}'
   exit 0
 fi
@@ -561,6 +567,14 @@ describe("start.sh generates the stack's secrets (#1908)", () => {
     ],
     ["the published values", { settings: PUBLISHED }],
     [
+      "the published values, with a comment",
+      {
+        settings: Object.fromEntries(
+          NAMES.map((name) => [name, `${PUBLISHED[name]} # à changer`]),
+        ),
+      },
+    ],
+    [
       "the published values, quoted",
       {
         settings: Object.fromEntries(
@@ -606,18 +620,26 @@ describe("start.sh generates the stack's secrets (#1908)", () => {
     expect(exported.curlLog).toContain("Authorization: Bearer exported-secret");
   });
 
-  test("a published value left in the shell does not replace the real one in .env", async () => {
-    const result = await runStartWithStaleServerProbe(401, {
-      processEnvironment: PUBLISHED,
-    });
-    expect(result.exitCode).toBe(0);
-    expect(valeurDe(result.envFile, "COMPUTER_TOKEN")).toBe("computer-token");
-    expect(result.curlLog).toContain("Authorization: Bearer worker-secret");
-  });
+  test.each([
+    ["published", PUBLISHED],
+    ["blank", Object.fromEntries(NAMES.map((name) => [name, "  "]))],
+  ] as Array<[string, Record<string, string>]>)(
+    "a %s value left in the shell does not replace the real one in .env",
+    async (_, processEnvironment) => {
+      const result = await runStartWithStaleServerProbe(401, {
+        processEnvironment,
+      });
+      expect(result.exitCode).toBe(0);
+      expect(valeurDe(result.envFile, "COMPUTER_TOKEN")).toBe("computer-token");
+      expect(result.curlLog).toContain("Authorization: Bearer worker-secret");
+    },
+  );
 
   test("this checkout's worker is replaced when a secret changes, and left alone otherwise", async () => {
     const runs: Array<[string, Run]> = [
       ["a secret was generated", { settings: { COMPUTER_TOKEN: "" } }],
+      // Un lancement interrompu : le secret est déjà dans .env, mais le serveur en place le refuse.
+      ["the server was restarted", { serverStops: true }],
       ["nothing changed", {}],
     ];
     for (const [name, run] of runs) {

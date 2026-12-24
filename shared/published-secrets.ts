@@ -26,9 +26,11 @@ export const PUBLISHED_SECRETS = {
 export function publishedSecretRefusal(
   environment: Record<string, string | undefined>,
 ): string | null {
-  const published = Object.entries(PUBLISHED_SECRETS)
-    .filter(([name, value]) => environment[name]?.trim() === value)
-    .map(([name]) => name);
+  // Sous n'importe lequel de ces noms : une valeur publiée n'est pas plus secrète sous un autre.
+  const values: readonly string[] = Object.values(PUBLISHED_SECRETS);
+  const published = Object.keys(PUBLISHED_SECRETS).filter((name) =>
+    values.includes(environment[name]?.trim() ?? ""),
+  );
   if (published.length === 0) return null;
   return `${published.join(", ")} : valeur d'exemple, publiée dans le dépôt. Écrivez dans .env une valeur générée pour chaque secret nommé (openssl rand -hex 32), puis relancez. Avec scripts/start.sh, relancez-le : il les génère. Voir « Changer les secrets des ordinateurs » dans docs/deployment.md.`;
 }

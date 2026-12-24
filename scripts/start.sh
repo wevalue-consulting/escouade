@@ -101,7 +101,8 @@ export MANAGED_AGENT_AG_UI_URL COMPUTER_PERSON_ID
 SECRETS_ROTATED=false
 
 is_published_secret() {
-  case "$(printf '%s' "$1" | tr -d '[:space:]')" in
+  # Without a trailing comment, which Compose and Bun both leave out of the value.
+  case "$(printf '%s' "$1" | sed -e 's/[[:space:]]#.*$//' | tr -d '[:space:]')" in
     openbot-dev-computer-token|openbot-dev-supervisor-token|openbot-dev-worker-secret) return 0 ;;
     *) return 1 ;;
   esac
@@ -116,8 +117,11 @@ is_published_secret() {
 # dépôt a publiée (shared/published-secrets.ts) : les services la refusent. La valeur ne s'affiche pas.
 secret_or_generate() {
   local name="$1" value tmp said="Generated"
-  # An exported value wins over .env, but a published one must not hide a real one written there.
-  if is_published_secret "${!name:-}"; then unset "$name"; fi
+  # An exported value wins over .env, but a blank or published one must not hide, and then replace, a
+  # real one written there.
+  if [[ "${!name:-}" != *[![:space:]]* ]] || is_published_secret "${!name:-}"; then
+    unset "$name"
+  fi
   value="$(setting "$name" "")"
   if is_published_secret "$value"; then
     said="Replaced the published example value of"

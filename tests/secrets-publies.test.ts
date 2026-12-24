@@ -152,6 +152,12 @@ describe("une valeur publiée arrête le service qui la reçoit (#1908)", () => 
     expect(publishedSecretRefusal(PUBLISHED_SECRETS)).toStartWith(
       "COMPUTER_TOKEN, SUPERVISOR_TOKEN, WORKER_SHARED_SECRET : ",
     );
+    // Sous un autre de ces noms aussi.
+    expect(
+      publishedSecretRefusal({
+        COMPUTER_TOKEN: PUBLISHED_SECRETS.SUPERVISOR_TOKEN,
+      }),
+    ).toStartWith("COMPUTER_TOKEN : ");
     // La section que le refus nomme existe.
     expect(lire("docs/deployment.md")).toContain(
       "### Changer les secrets des ordinateurs\n",

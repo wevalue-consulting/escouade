@@ -225,13 +225,18 @@ ordinateur est interrompue.
    affichent pas :
 
    ```sh
-   umask 077
-   for nom in COMPUTER_TOKEN SUPERVISOR_TOKEN WORKER_SHARED_SECRET; do
-     grep -v "^$nom=" .env > .env.neuf
-     printf '%s=%s\n' "$nom" "$(openssl rand -hex 32)" >> .env.neuf
-     mv .env.neuf .env
-   done
+   (
+     umask 077
+     for nom in COMPUTER_TOKEN SUPERVISOR_TOKEN WORKER_SHARED_SECRET; do
+       grep -v "^$nom=" .env > .env.neuf
+       printf '%s=%s\n' "$nom" "$(openssl rand -hex 32)" >> .env.neuf
+       mv .env.neuf .env
+     done
+   )
    ```
+
+   Garder les parenthèses : sans elles, `umask 077` vaudrait pour la suite du terminal, et un `git pull`
+   y écrirait des fichiers que le serveur, dans son image, ne pourrait pas lire.
 
    Si ces variables viennent d'ailleurs (gestionnaire de secrets, environnement du shell), les changer
    là : l'environnement de Compose l'emporte sur `.env`.
