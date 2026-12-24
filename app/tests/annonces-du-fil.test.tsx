@@ -139,7 +139,10 @@ const fil = (messages: Message[], { busy = false, stopped, etat }: Etat) => (
 );
 
 /** Le fil dessiné, puis chaque état joué l'un après l'autre, le temps que tout soit dit. */
-async function jouer(depart: [Message[], Etat], ...suite: [Message[], Etat][]) {
+async function jouer(
+  depart: [Message[], Etat],
+  ...suite: [Message[], Etat, number?][]
+) {
   setLocale("fr");
   oreille.observe(document.body, {
     childList: true,
@@ -149,8 +152,8 @@ async function jouer(depart: [Message[], Etat], ...suite: [Message[], Etat][]) {
   const vue = render(fil(...depart));
   await act(() => Bun.sleep(500));
   for (const etape of suite) {
-    vue.rerender(fil(...etape));
-    await act(() => Bun.sleep(30));
+    vue.rerender(fil(etape[0], etape[1]));
+    await act(() => Bun.sleep(etape[2] ?? 30));
   }
   await act(() => Bun.sleep(500));
   return vue;
@@ -226,4 +229,92 @@ test("un tour qui finit sans texte dit qu'il a fini", async () => {
   const fait = [demande(1), ...appel("c1", "list_bots", "Veille")];
   await jouer([[demande(1)], { busy: true }], [fait, { etat: "done" }]);
   expect(entendu).toEqual(["Veille réfléchit…", "Veille a fini."]);
+});
+
+test("une pause au milieu de la réponse n'en dit pas la moitié", async () => {
+  await jouer(
+    [[demande(1)], { busy: true }],
+    [[demande(1), reponse(1, "La Bretagne")], { busy: true }, 700],
+    [[demande(1), reponse(1, "La Bretagne compte 2 391 écoles.")], {}],
+  );
+  expect(entendu).toEqual([
+    "Veille réfléchit…",
+    "Veille : La Bretagne compte 2 391 écoles.",
+  ]);
+});
+
+/** La file repart dès la fin du tour : parfois avant tout rendu au repos. */
+for (const [cas, repos] of [
+  ["après un court repos", true],
+  ["sans aucun rendu au repos", false],
+] as const)
+  test(`un message en file part ${cas} : la réponse d'avant est dite quand même`, async () => {
+    const fini = [demande(1), reponse(1, "Première réponse.")];
+    const suite = [...fini, demande(2)];
+    await jouer(
+      [[demande(1)], { busy: true }],
+      [fini, { busy: true }],
+      ...(repos ? [[fini, {}, 50] as [Message[], Etat, number]] : []),
+      [suite, { busy: true }, 600],
+      [[...suite, reponse(2, "Seconde réponse.")], {}],
+    );
+    expect(entendu).toEqual([
+      "Veille réfléchit…",
+      "Veille : Première réponse. Veille réfléchit…",
+      "Veille : Seconde réponse.",
+    ]);
+  });
+
+test("un texte suivi d'un appel d'outil est dit, et une validation demandée en est une", async () => {
+  const texte = [demande(1), reponse(1, "Voici le tableau.")];
+  await jouer(
+    [[demande(1)], { busy: true }],
+    [[...texte, ...appel("c1", "list_bots", "Veille")], { etat: "done" }, 600],
+    [
+      [...texte, ...appel("c1", "list_bots", "Veille"), demande(2)],
+      { busy: true },
+    ],
+    [
+      [
+        ...texte,
+        ...appel("c1", "list_bots", "Veille"),
+        demande(2),
+        reponse(2, "J'envoie ceci."),
+        ...appel("v1", "askApproval"),
+      ],
+      { busy: true },
+    ],
+  );
+  expect(entendu.filter((mots) => mots.startsWith("Veille "))).toEqual([
+    "Veille réfléchit…",
+    "Veille : Voici le tableau.",
+    "Veille réfléchit…",
+    "Veille : J'envoie ceci. Veille attend votre validation.",
+  ]);
+});
+
+test("une question d'ask_person, et un tableau lu en mots", async () => {
+  await jouer(
+    [[demande(1)], { busy: true }],
+    [[demande(1), ...appel("q1", "ask_person", "Posée.")], {}, 100],
+    [
+      [demande(1), ...appel("q1", "ask_person", "Posée."), demande(2)],
+      { busy: true },
+    ],
+    [
+      [
+        demande(1),
+        ...appel("q1", "ask_person", "Posée."),
+        demande(2),
+        reponse(2, "| Région | Écoles |\n|---|---|\n| Bretagne | 2 391 |"),
+      ],
+      {},
+    ],
+  );
+  expect(entendu).toEqual([
+    "Veille réfléchit…",
+    "Veille vous pose une question.",
+    "Veille réfléchit…",
+    "Veille : Région, Écoles Bretagne, 2 391",
+  ]);
 });
