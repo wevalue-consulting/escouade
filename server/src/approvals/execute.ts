@@ -1,3 +1,4 @@
+import { COMPUTER_NOT_READY } from "@openbot/shared/approval-outcomes";
 import type { GrantedTool } from "@openbot/toolkit/granted-tool";
 import type { HeadlessTool } from "@openbot/toolkit/headless-tools";
 import { z } from "zod";
@@ -95,16 +96,17 @@ export type ApprovedActionDependencies = {
 
 /** Combien de temps une action validée attend un ordinateur qui n'est pas prêt, et entre deux essais. */
 export const ORDINATEUR_ATTENDU_MS = 2 * 60_000;
-export const ESSAI_SUIVANT_MS = 3_000;
+export const ESSAI_SUIVANT_MS = 5_000;
 
 /**
  * Escouade (#2064) : une action validée, quand l'ordinateur répond qu'il ne l'a PAS faite : il démarre
  * encore, ou la personne vient de rendre la main. Dans un tour, le collègue IA réessaie ; ici l'accord
  * est dépensé, et sa réponse était enregistrée comme celle d'une action faite. L'essai est donc refait
- * jusqu'à {@link ORDINATEUR_ATTENDU_MS}, puis l'action est refusée, avec la raison de l'ordinateur.
+ * jusqu'à {@link ORDINATEUR_ATTENDU_MS}, puis l'action est refusée (`COMPUTER_NOT_READY`).
  *
  * Seul `notPerformed` se refait : l'outil l'affirme, rien n'a commencé. Une erreur, elle, est levée
- * telle quelle, une fois : l'ordinateur a pu agir.
+ * telle quelle, une fois : l'ordinateur a pu agir. Une action sur la page (un clic, une frappe) finit
+ * ainsi après la main rendue : la page a pu changer, et l'ordinateur exige un nouvel instantané.
  */
 async function surLOrdinateur(
   essayer: () => Promise<unknown>,
@@ -113,23 +115,21 @@ async function surLOrdinateur(
   const jusqua = performance.now() + ORDINATEUR_ATTENDU_MS;
   for (let attendu = 0; ; attendu += ESSAI_SUIVANT_MS) {
     const resultat = await essayer();
-    const raison = pasFaite(resultat);
-    if (raison === null) return resultat;
+    if (!pasFaite(resultat)) return resultat;
     // Le temps des pauses, et celui des essais : un démarrage en prend déjà la plus grande part.
     if (attendu >= ORDINATEUR_ATTENDU_MS || performance.now() >= jusqua)
-      throw new ApprovalRefusedError(raison);
+      throw new ApprovalRefusedError(COMPUTER_NOT_READY);
     await attendre(ESSAI_SUIVANT_MS);
   }
 }
 
-/** Pourquoi l'outil d'ordinateur dit n'avoir rien fait, ou `null`. */
-function pasFaite(resultat: unknown): string | null {
-  if (!resultat || typeof resultat !== "object") return null;
-  const { notPerformed, reason } = resultat as Record<string, unknown>;
-  if (notPerformed !== true) return null;
-  return typeof reason === "string"
-    ? reason
-    : "The computer did not perform this action.";
+/** L'outil d'ordinateur dit-il n'avoir rien fait ? */
+function pasFaite(resultat: unknown): boolean {
+  return (
+    typeof resultat === "object" &&
+    resultat !== null &&
+    (resultat as { notPerformed?: unknown }).notPerformed === true
+  );
 }
 
 /**

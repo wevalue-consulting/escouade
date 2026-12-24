@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import {
+  COMPUTER_NOT_READY,
+  notDoneOnRecheck,
+  outcomeForPerson,
+} from "@openbot/shared/approval-outcomes";
 import type { HandoffRequest } from "@openbot/shared/computer-control";
 import { and, eq, inArray } from "drizzle-orm";
+import { RECORDING_ENDING } from "../../agent-computer/src/control";
 import {
   type ApprovedActionDependencies,
   createApprovedActionExecutor,
@@ -41,6 +47,7 @@ let ordinateur: Ordinateur = "pret";
 let pretApres = Number.POSITIVE_INFINITY;
 let commandes: string[] = [];
 let pauses: number[] = [];
+let apresUnePause = () => {};
 
 const RENDUE: HandoffRequest = {
   id: "aide",
@@ -71,7 +78,7 @@ const gateway = createComputerGateway({
     if (ordinateur === "main rendue")
       return Response.json(
         {
-          error: "The recording is still ending.",
+          error: RECORDING_ENDING,
           humanHasControl: true,
           handoff: RENDUE,
         },
@@ -119,6 +126,7 @@ const executer = createApprovedActionExecutor({
   personInitiator: { kind: "person" },
   attendre: async (ms: number) => {
     pauses.push(ms);
+    apresUnePause();
     if (pauses.length >= pretApres) ordinateur = "pret";
   },
 } as unknown as ApprovedActionDependencies);
@@ -191,6 +199,7 @@ beforeEach(() => {
   pretApres = Number.POSITIVE_INFINITY;
   commandes = [];
   pauses = [];
+  apresUnePause = () => {};
 });
 afterAll(async () => {
   const ids = (await store.list(personne)).map((demande) => demande.id);
@@ -228,12 +237,10 @@ for (const cas of ["demarre", "main rendue"] as const) {
     const { suite, demande } = await autoriser(`${nom}-jamais`, cas);
     expect(commandes).toEqual([]);
     expect(pauses).toHaveLength(ORDINATEUR_ATTENDU_MS / ESSAI_SUIVANT_MS);
-    const raison =
-      cas === "demarre"
-        ? "The computer is still starting."
-        : "The recording is still ending.";
-    expect(suite.error).toContain(raison);
-    expect(suite.content).toContain(raison);
+    expect(suite).toMatchObject({
+      content: COMPUTER_NOT_READY,
+      error: COMPUTER_NOT_READY,
+    });
     expect(etatDeLAction(demande)).not.toBe("faite");
   });
 }
@@ -244,4 +251,30 @@ test("une réponse perdue : la commande a pu être faite, elle n'est jamais refa
   expect(pauses).toEqual([]);
   expect(suite.error).toBeTruthy();
   expect(etatDeLAction(demande)).toBe("peut-etre");
+});
+
+test("des essais longs comptent aussi : l'attente s'arrête à l'horloge", async () => {
+  let heure = 0;
+  const horloge = spyOn(performance, "now").mockImplementation(() => heure);
+  try {
+    pretApres = 3;
+    // Chaque pause cache un essai d'une minute, comme un démarrage que le superviseur attend.
+    apresUnePause = () => {
+      heure += 60_000;
+    };
+    const { suite } = await autoriser("horloge", "demarre");
+    expect(pauses).toHaveLength(2);
+    expect(commandes).toEqual([]);
+    expect(suite.error).toBe(COMPUTER_NOT_READY);
+  } finally {
+    horloge.mockRestore();
+  }
+});
+
+test("la phrase dit que l'action n'est pas faite, une fois, et la personne la lit dans sa langue", () => {
+  expect(COMPUTER_NOT_READY).toStartWith("Not done: ");
+  expect(notDoneOnRecheck(COMPUTER_NOT_READY)).toBe(COMPUTER_NOT_READY);
+  expect(outcomeForPerson(COMPUTER_NOT_READY, "fr")).toBe(
+    "Non fait : l'ordinateur n'était pas prêt à temps, et rien n'a commencé.",
+  );
 });

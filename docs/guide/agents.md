@@ -2331,8 +2331,10 @@ que vous aviez déjà refusée (#722).
 
 **Si son ordinateur n'est pas prêt quand vous autorisez** (#2064), parce qu'il démarre ou que vous
 venez de rendre la main, Escouade attend et refait l'essai, jusqu'à deux minutes environ, sans vous
-redemander. Au-delà, l'action n'est pas faite : le collègue IA l'apprend avec la raison, et vous
-redemande votre accord s'il réessaie. Une action que l'ordinateur a pu commencer n'est jamais refaite.
+redemander. Cela vaut pour une commande, un fichier ou l'ouverture d'une page. Au-delà, l'action n'est
+pas faite : la conversation le dit, et le collègue IA vous redemande votre accord s'il réessaie. Un
+clic ou un texte à taper demande aussi un nouvel accord après la main rendue, car la page a pu
+changer. Une action que l'ordinateur a pu commencer n'est jamais refaite.
 
 Une demande qui attend apparaît aussi sur l'écran **Collègues IA**, dans **Vous attendent**, avec
 **Refuser** et **Autoriser**. Sur un écran étroit (un téléphone), ces boutons passent sous la

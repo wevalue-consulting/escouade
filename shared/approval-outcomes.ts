@@ -348,10 +348,20 @@ export const COMPUTER_FOCUS_MOVED =
 /**
  * An approved step that the check just before it ran turned away. `why` is one sentence, with its
  * full stop, written for whoever reads it ("The rule that allowed this was removed before it ran.").
+ * A reason that is already such a sentence ({@link COMPUTER_NOT_READY}) is returned as it is.
  */
 export function notDoneOnRecheck(why: string): string {
+  if (why.startsWith("Not done:")) return why;
   return `Not done: ${why} Ask the person again if it is still needed.`;
 }
+
+/**
+ * Escouade (#2064) : l'ordinateur démarrait encore, ou la main venait d'être rendue, pendant tout le
+ * temps où l'action validée l'a attendu. L'ordinateur dit lui-même n'avoir rien commencé.
+ */
+export const COMPUTER_NOT_READY = notDoneOnRecheck(
+  "the computer was not ready in time, and nothing was started.",
+);
 
 /** An approved step whose work ran out of tries, with what stopped it. */
 export function notCarriedOut(reason: string): string {
@@ -659,6 +669,10 @@ const WHY_FR = new Map<string, string>([
   [
     "it is waiting for another decision first.",
     "elle attend d'abord une autre décision.",
+  ],
+  [
+    "the computer was not ready in time, and nothing was started.",
+    "l'ordinateur n'était pas prêt à temps, et rien n'a commencé.",
   ],
   [
     "the saved request no longer has a valid shape.",
