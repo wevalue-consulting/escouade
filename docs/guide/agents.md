@@ -1041,11 +1041,11 @@ cette déclaration est prioritaire. Renommer une autre archive en `.xlsx` ne suf
   la ligne (rendu « / » dans la valeur) et une espace à la place de la tabulation, dans la cellule,
   le résultat d'une formule et un commentaire. Un texte qui contient lui-même `_x0041_` reste lu
   tel quel.
-- **Chaque valeur est lue à l'adresse valide que le fichier écrit sur sa cellule** (#1030), même quand un
-  logiciel ne numérote pas les lignes. Dans un classeur mal formé, une cellule peut être écrite deux
-  fois, ou avant la précédente. La lecture de cette feuille s'arrête alors à cet endroit, et le
-  collègue IA le sait : ouvrez le classeur dans Excel ou LibreOffice, vérifiez ses valeurs,
-  enregistrez-le, puis joignez-le à nouveau. Excel n'écrit pas de tels fichiers.
+- **Chaque valeur est lue à l'adresse valide que le fichier écrit sur sa cellule** (#1030), même
+  quand un logiciel ne numérote pas les lignes. Dans un classeur mal formé, une cellule peut être
+  écrite deux fois, ou avant la précédente. La lecture de cette feuille s'arrête alors à cet
+  endroit, et le collègue IA le sait : ouvrez le classeur dans Excel ou LibreOffice, vérifiez ses
+  valeurs, enregistrez-le, puis joignez-le à nouveau. Excel n'écrit pas de tels fichiers.
 - Ni les images, ni les graphiques, ni les macros, ni les mises en forme ne sont lus.
 
 Limites : celles d'un document, **8 Mo** et **120 000 caractères**, soit quelques milliers de

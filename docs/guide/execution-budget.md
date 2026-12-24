@@ -378,13 +378,13 @@ Ces contrôles portent sur les fichiers d'origine. Une ligne de chapitre absente
 avec le total du logiciel de finances arrête le calcul.
 
 Un classeur ne se lit pas quand son archive est abîmée ou démesurée : deux fichiers du même nom,
-plus de 1 000 fichiers, plus de 10 000 000 octets une fois décompressés, une feuille de plus de
-100 000 valeurs. Il ne se lit pas non plus quand une cellule n'a pas d'adresse, est en double, vient
-avant la précédente, n'est pas dans sa ligne ou dépasse la dernière cellule d'une feuille (XFD1048576). Excel n'écrit pas de tels
-fichiers. La lecture de Microsoft 365, elle, s'arrête à la première cellule en double ou hors
-d'ordre, et le dit (#1030). Seule la première feuille visible qui a une colonne `Chapitre` est
-lue : une feuille masquée ne l'est jamais. Le script ne décompresse que ce qu'il lit. Ces bornes
-tiennent son calcul sous deux secondes, même sur un classeur piégé.
+plus de 1 000 fichiers, plus de 10 000 000 octets une fois décompressés, une feuille de plus de 100
+000 valeurs. Il ne se lit pas non plus quand une cellule n'a pas d'adresse, est en double, vient
+avant la précédente, n'est pas dans sa ligne ou dépasse la dernière cellule d'une feuille
+(XFD1048576). Excel n'écrit pas de tels fichiers. La lecture de Microsoft 365, elle, s'arrête à la
+première cellule en double ou hors d'ordre, et le dit (#1030). Seule la première feuille visible qui
+a une colonne `Chapitre` est lue : une feuille masquée ne l'est jamais. Le script ne décompresse que
+ce qu'il lit. Ces bornes tiennent son calcul sous deux secondes, même sur un classeur piégé.
 
 ### Ce que le script ne voit pas
 
