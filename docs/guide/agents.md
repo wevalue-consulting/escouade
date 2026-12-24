@@ -2281,8 +2281,8 @@ Visez aussi la carte si deux demandes simultanées ont des numéros de refus dif
 Sur une carte, un numéro absent ou ambigu décoche la réponse. Le bouton
 affiche alors **Choisir une réponse**. Quand une carte disparaît, choisissez à nouveau
 votre réponse sur la carte suivante. Après une réponse donnée au clavier dans le fil, le focus reste à
-la ligne de cette action : **Tab** continue de là, et les chiffres choisissent dans la carte suivante
-(#1917).
+la ligne de cette action : **Tab** continue de là, et les chiffres choisissent dans la carte suivante.
+Dans un volet, il reste au volet (#1917).
 
 Une carte en attente vous attend sans limite de temps. Vous pouvez quitter la conversation,
 travailler ailleurs et y revenir plus tard : la carte est toujours dans le fil et sur la page
