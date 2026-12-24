@@ -144,6 +144,40 @@ test("every memory tool can be offered to a remote Bot as JSON Schema", async ()
   ]);
 });
 
+// Escouade (#759) : la porte des sources lève une `PluginRefusedError` dans un groupe en lecture seule.
+test("dans un groupe en lecture seule, retenir et rappeler rendent un refus au modèle", async () => {
+  const phrase =
+    "Ce groupe est en lecture seule. Aucune source n'a été consultée.";
+  const refuse = async () => {
+    throw new PluginRefusedError(phrase, null);
+  };
+  const outil = (nom: string, erreur: () => Promise<never> = refuse) => {
+    const trouve = memoryTools({
+      store: { formMemory: erreur } as never,
+      ingestion: { recall: erreur } as never,
+      ownerUserId: "u1",
+      agentId: "bot",
+    }).find((candidat) => candidat.name === nom);
+    if (!trouve) throw new Error(`${nom} n'est pas un outil de mémoire`);
+    return trouve;
+  };
+  expect(
+    await outil("save_observed_memory").execute({
+      content: "Préfère les réunions du matin",
+      sourceApp: "Agenda",
+    }),
+  ).toBe(`Refused. ${phrase}`);
+  expect(await outil("recall_personal_memory").execute({})).toBe(
+    `Refused. ${phrase}`,
+  );
+  // Une panne n'est pas un refus : elle reste une erreur d'outil.
+  await expect(
+    outil("recall_personal_memory", async () => {
+      throw new Error("panne");
+    }).execute({}),
+  ).rejects.toThrow("panne");
+});
+
 test("a Bot in the personal edition is offered no memory tools, and in the team edition all four", () => {
   // OpenBot Desktop's local Intelligence isn't licensed for memory, and its screens show none.
   const options = {

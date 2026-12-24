@@ -9,7 +9,10 @@ import type { GrantedTool } from "@openbot/toolkit/granted-tool";
 import { defer, from, type Observable, switchMap } from "rxjs";
 import { z } from "zod";
 import { type Edition, editionHasMemory } from "../edition";
-import { MEMORY_TOOLS_SERVER } from "../plugins/plugin-store/model";
+import {
+  MEMORY_TOOLS_SERVER,
+  PluginRefusedError,
+} from "../plugins/plugin-store/model";
 import type { MemoryIngestion } from "./ingestion";
 import type { MemoryStore } from "./store";
 import {
@@ -133,7 +136,9 @@ export function memoryTools(options: MemoryToolOptions): GrantedTool[] {
         } catch (error) {
           if (
             error instanceof MemoryRefusedError ||
-            error instanceof MemoryNotFoundError
+            error instanceof MemoryNotFoundError ||
+            // Escouade (#759) : un groupe en lecture seule refuse par la porte des sources.
+            error instanceof PluginRefusedError
           )
             return `Refused. ${error.message}`;
           throw error;

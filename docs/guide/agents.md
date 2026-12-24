@@ -3312,6 +3312,10 @@ désépingler la conversation.
   pas même la personne qui l'a créé : il reste dans la liste de chacun de ses membres. Si le service
   est de nouveau déclaré, le groupe repasse en écriture pour les membres qui en font partie.
 
+Un collègue IA dont le tour s'y finit encore ne peut ni retenir de lui-même un fait observé, ni chercher
+dans vos souvenirs : il reçoit un refus qui dit que le groupe est en lecture seule (#759). Ce que vous lui
+avez demandé de retenir est enregistré quand même.
+
 ### Écrire pendant qu'un collègue IA travaille
 
 **Disponible.** Vous pouvez écrire dans le groupe pendant qu'un collègue IA y travaille : la zone de
