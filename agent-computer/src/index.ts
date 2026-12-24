@@ -621,22 +621,29 @@ async function snapshotPage(
   title: string;
   elements: SnapshotElement[];
   truncated: boolean;
+  unread?: string;
 }> {
   const snapshotId = ++session.snapshotId;
   const before = session.control.get();
   // The address is read around the tree, the title and the base, so it names the page they came from.
   const {
-    value: { yaml, title, baseUrl },
+    value: { yaml, title, baseUrl, unread },
     ...address
-  } = await readAtOneAddress(target, async () => ({
-    yaml: await target.ariaSnapshot({ mode: "ai" }),
-    title: await target.title(),
-    // What a relative link resolves against: the base the page declares, else its own address. A
-    // page that will not answer leaves links without an address, and they are clicked as before.
-    baseUrl: await target
-      .evaluate(() => document.baseURI)
-      .catch(() => undefined),
-  }));
+  } = await readAtOneAddress(target, async () => {
+    // Un document sans page (#1972) n'a pas d'élément à rendre, et l'instantané d'un dessin SVG, qui
+    // n'a pas de `body`, attendrait jusqu'à son délai.
+    const unread = await unreadDocument(target);
+    return {
+      unread,
+      yaml: unread.unread ? "" : await target.ariaSnapshot({ mode: "ai" }),
+      title: await target.title(),
+      // What a relative link resolves against: the base the page declares, else its own address. A
+      // page that will not answer leaves links without an address, and they are clicked as before.
+      baseUrl: await target
+        .evaluate(() => document.baseURI)
+        .catch(() => undefined),
+    };
+  });
   if (
     session.snapshotId === snapshotId &&
     before.holder === "bot" &&
@@ -648,6 +655,7 @@ async function snapshotPage(
     snapshotId,
     ...address,
     title,
+    ...unread,
     truncated: parsed.truncated,
     // A password field's value is in the aria snapshot in plain text, and so is anything a person
     // typed while they held the wheel. See secret-masking.ts.
@@ -2017,7 +2025,6 @@ serve<StreamData & TerminalSocketData>({
           const snapshot = await snapshotPage(session, target);
           return json({
             ...snapshot,
-            ...(await unreadDocument(target)),
             challenge: await detectChallenge(target, session.control),
           });
         } catch (error) {

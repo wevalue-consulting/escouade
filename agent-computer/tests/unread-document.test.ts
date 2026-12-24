@@ -19,7 +19,9 @@ test.each([
   ["application/pdf", "a PDF document"],
   ["Application/PDF; x=1", "a PDF document"],
   ["image/png", "an image file"],
+  ["image/svg+xml", "an image file"],
   ["audio/mpeg", "an audio file"],
+  ["application/ogg", "an audio file"],
   ["video/mp4", "a video"],
 ])("%s : dit ce que c'est, et que rien n'en a été lu", (type, what) => {
   expect(unreadNotice(type)).toStartWith(`This address is ${what}, `);
@@ -31,7 +33,6 @@ test.each([
   "text/plain",
   "application/json",
   "application/xhtml+xml",
-  "image/svg+xml",
   "",
 ])("%s se lit : rien à dire", (type) => {
   expect(unreadNotice(type)).toBeUndefined();
@@ -70,6 +71,11 @@ describe.skipIf(!asked)("à travers le vrai processus de l'ordinateur", () => {
           return new Response(pixel, {
             headers: { "content-type": "image/png" },
           });
+        if (pathname === "/dessin")
+          return new Response(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="50"><text y="20">Total 42</text></svg>',
+            { headers: { "content-type": "image/svg+xml" } },
+          );
         return new Response("<title>Page</title><p>du texte</p>", {
           headers: { "content-type": "text/html" },
         });
@@ -125,6 +131,7 @@ describe.skipIf(!asked)("à travers le vrai processus de l'ordinateur", () => {
   test.each([
     ["/pdf", "a PDF document"],
     ["/image", "an image file"],
+    ["/dessin", "an image file"],
     ["/page", undefined],
   ])(
     "%s, à l'ouverture, à la lecture et dans l'instantané",

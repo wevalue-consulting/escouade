@@ -16,9 +16,13 @@ export function unreadNotice(contentType: string): string | undefined {
   const type = contentType.toLowerCase().split(";")[0]?.trim() ?? "";
   if (type === "application/pdf")
     return `This address is a PDF document, which this browser shows but cannot read. ${HOW}`;
-  const kind = /^(image|audio|video)\//.exec(type)?.[1];
-  // Un dessin SVG est un document qui se lit.
-  if (kind && type !== "image/svg+xml")
+  // `application/ogg` est un son ou une vidéo : le type ne dit pas lequel, « un son » suffit.
+  const kind =
+    type === "application/ogg"
+      ? "audio"
+      : /^(image|audio|video)\//.exec(type)?.[1];
+  // Un dessin SVG aussi : il n'a pas de page dont lire le texte, même quand il en dessine.
+  if (kind)
     return `This address is ${kind === "video" ? "a video" : `an ${kind} file`}, which this browser shows but cannot read. ${HOW}`;
   return undefined;
 }
@@ -28,7 +32,10 @@ export async function unreadDocument(
   target: Page,
 ): Promise<{ unread?: string }> {
   const type = await target
-    .evaluate(() => document.contentType)
+    .evaluate(() => {
+      const type: unknown = document.contentType;
+      return typeof type === "string" ? type : undefined;
+    })
     .catch(() => undefined);
   const unread = type && unreadNotice(type);
   return unread ? { unread } : {};

@@ -783,6 +783,10 @@ vous voulez voir suivie s'écrit dans votre message, pas dans le fichier.
 
 Pour le service des assemblées, voir [Préparer un projet de délibération](projet-deliberation.md).
 
+**Un PDF ouvert dans son navigateur (#1972).** Le collègue IA ne peut pas le lire ainsi, ni une image, un
+son ou une vidéo. Il le sait et vous le dit, au lieu de croire la page vide : joignez le fichier à votre
+message, ou demandez-lui de l'ouvrir par une application connectée.
+
 ## Joindre un document Word ou OpenDocument
 
 **Disponible** (#571) pour le traitement de texte : un document Word (`.docx`) ou OpenDocument texte
@@ -2715,10 +2719,6 @@ déjà donné, par exemple, ou des validations désactivées), elle peut partir 
 **Disponible.** Si le collègue IA bute sur une page de connexion ou une double authentification, il
 vous demande de l'aide. **Prendre la main** vous donne son écran ; faites l'étape, puis **Rendre la
 main**. Pendant que vous conduisez, il ne peut rien faire.
-
-**Un PDF ouvert dans son navigateur (#1972).** Il ne peut pas le lire ainsi, ni une image, un son ou une
-vidéo. Il le sait et vous le dit, au lieu de croire la page vide : joignez le fichier à votre message, ou
-demandez-lui de l'ouvrir par une application connectée.
 
 **Un champ à remplir vous-même (#1872).** Pour un code ou un mot de passe, il peut vous demander de
 remplir un seul champ, sous son écran. Si la page ne prend pas ce que vous tapez (champ verrouillé, page
