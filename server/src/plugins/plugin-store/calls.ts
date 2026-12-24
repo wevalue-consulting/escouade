@@ -1266,6 +1266,44 @@ export function callMethods(context: StoreContext) {
           ...(approvedCall ? { approvedCall: true as const } : {}),
         };
       };
+      /*
+       * #2138 : une lecture faite avant la carte d'un autre outil suit les droits de l'outil qui la
+       * ferait : accordé au collègue IA, permis par la politique du déploiement, et par les règles de
+       * la personne sans carte (`mayReadForApproval`), comme la relecture d'une ligne Grist plus haut.
+       */
+      const peutLire = async (
+        outil: string,
+        args: Record<string, unknown>,
+      ): Promise<boolean> => {
+        const ref = `${serverId}/${outil}`;
+        const call = currentApprovalContext();
+        if (!call || !(await this.decide("mcp", ref, input.botId)).allowed)
+          return false;
+        if (
+          !evaluateActionPolicy(
+            options.policy(),
+            appCallPolicyContext({ ...input, ref, effect: "read" }),
+          ).forward
+        )
+          return false;
+        return (
+          (await options.mayReadForApproval?.({
+            actorId: input.actorId,
+            botId: input.botId,
+            toolRef: ref,
+            effect: "read",
+            scope: serverId,
+            args,
+            target: {
+              serverId,
+              toolName: outil,
+              url: row.url,
+              effect: "read",
+            },
+            continuation: call,
+          })) === true
+        );
+      };
       try {
         const openConnection = async () => {
           if (access.credential === "brokered")
@@ -1391,7 +1429,7 @@ export function callMethods(context: StoreContext) {
           shownRead = await transportFor(access.transport).readBeforeApproval?.(
             toolName,
             vendorArgs,
-            Object.assign(openConnection, { etatDeLAppel }),
+            Object.assign(openConnection, { etatDeLAppel, peutLire }),
           );
         }
       } catch (error) {

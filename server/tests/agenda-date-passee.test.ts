@@ -241,6 +241,8 @@ describe("l'agenda Outlook", () => {
         ...invitation,
         start: "2027-01-12T09:00:00+01:00",
         end: "2027-01-12T09:30:00+01:00",
+        // #2138 : un second événement accepté ne cherche pas de doublon, qui ouvre la connexion.
+        duplicateAccepted: true,
       },
       connexion(async () => {
         lectures += 1;

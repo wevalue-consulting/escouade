@@ -1491,6 +1491,13 @@ inscrite n'est jamais refusée pour sa date : l'étape redonne ce qui a été fa
 garder trace dans votre agenda d'une réunion déjà tenue, inscrivez-la vous-même : le
 collègue IA ne le fait pas (#1658).
 
+**La même échéance demandée deux fois** ne s'inscrit pas deux fois à votre insu. Dans l'agenda du
+service, le collègue IA retrouve l'entrée déjà inscrite et n'en crée pas d'autre. Dans Outlook, si un
+événement de même objet, au même début et à la même fin, est déjà dans votre agenda, la carte n'arrive
+pas : le collègue IA vous le dit, et n'en propose un second que si vous le demandez. La carte montre
+alors **Second événement accepté : Oui** (#2138). Un objet ou une heure écrits autrement ne sont pas
+reconnus dans Outlook. Si votre agenda Outlook ne répond pas, ou si le collègue IA n'a pas le droit de le lire sans vous demander, la carte vient sans cette vérification.
+
 Dans la conversation, ouvrez l'étape **Inscrire un rappel dans votre agenda** ou
 **Créer une invitation** pour lire ce que l'agenda a répondu : « Rappel inscrit dans
 votre agenda « travail », puis relu. », avec l'objet, le début, la fin, les invités et
