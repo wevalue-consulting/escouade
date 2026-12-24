@@ -7,6 +7,8 @@
  * liste). Les mutants de `server/scripts/mutants-masque-921.ts` font échouer ces tests.
  */
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { hidesSecret, maskSecretsInText } from "../src/approvals/types";
 
 /** Masqué, refusé, idempotent : le masque ne laisse lire ni `zz921a` ni `zz921b`. */
@@ -34,6 +36,14 @@ describe("la clé collée après un jeton Bearer entre guillemets échappés (#9
     String.raw`"{\"Authorization\": \"Bearer x\",\"password\": \"zz921a zz921b\", \"user\": \"bob\"}"`,
     String.raw`"{\"Authorization\": \"Bearer x\",\"Cookie\": \"zz921a\"}"`,
     String.raw`"{\"Authorization\": \"Bearer x\",\"password\": zz921a}"`,
+    // La valeur commence dans le mot du jeton, et sa suite reste après l'espace.
+    String.raw`"{\"Authorization\": \"Bearer x\",\"password\":\"correct zz921a zz921b\"}"`,
+    String.raw`"{\"Authorization\": \"Bearer x\",\"password\":\"correct zz921a`,
+    // Deux valeurs de même début : la plus longue l'emporte.
+    [
+      String.raw`\"Bearer x\",\"access_token\": \"mot zz921a zz921b\"`,
+      String.raw`\"Bearer x\",\"access_token\": \"mot zz921a\"`,
+    ].join("\n"),
     String.raw`"{\\\"Authorization\\\": \\\"Bearer x\\\",\\\"access_token\\\": \\\"zz921a\\\"}"`,
     '"{`"Authorization`": `"Bearer x`",`"access_token`": `"zz921a`"}"',
     // Une ligne déjà masquée au registre par la version d'avant, dont la clé se lit encore.
@@ -64,6 +74,9 @@ describe("un en-tête dont la valeur est un objet ou une liste (#921)", () => {
     String.raw`"{\"Cookie\": [\"sid=zz921a\", \"b=zz921b\"]}"`,
     `{"Cookie": {"v": "sid=zz921a"}}`,
     `{"Set-Cookie": ["sid=zz921a; Path=/", "b=zz921b"]}`,
+    // Un crochet dans une chaîne ne ferme pas la liste, et une longue liste se lit au-delà.
+    `{"Cookie": ["theme]", "sid=zz921a"]}`,
+    `{"Cookie": ["${"a".repeat(400)}", "sid=zz921a"]}`,
   ])("%s", (texte) => {
     sansSecret(texte);
   });
@@ -72,6 +85,12 @@ describe("un en-tête dont la valeur est un objet ou une liste (#921)", () => {
     "cookie: { secure: true, path: '/' }",
     `{"cookie": {"name": "session", "sameSite": "lax"}}`,
     "const cookies = [a, b];",
+    // Un fichier de verrouillage : l'empreinte du paquet `cookie` finit en base64.
+    `"cookie": ["cookie@0.7.2", "", {}, "sha512-yki5XnKuf750l50uGTllt6kKILY4nQ1eNIQatoXEByZ5dWgnKqbnqmTrBE5B4N7lrMJKQ2ytWMiTO2o0v6Ew/w=="],`,
+    `"node_modules/cookie": {\n  "integrity": "sha512-yki5XnKuf750l50uGTllt6kKILY4nQ1eNIQatoXEByZ5="\n}`,
+    // Une apostrophe dans un commentaire n'ouvre pas une chaîne jusqu'au « x=… » d'après.
+    `cookie: {\n  maxAge: 3600, // durée d'une session\n  path: "/",\n};\nconst adresse = "x=1";`,
+    `{"Cookie": ["sid=$SID"]}`,
   ])("un réglage de cookie n'est ni masqué ni refusé : %s", (texte) => {
     expect(maskSecretsInText(texte)).toBe(texte);
     expect(hidesSecret({ command: texte })).toBe(false);
@@ -108,6 +127,45 @@ describe("une chaîne Python à triples guillemets échappés (#921)", () => {
     String.raw`python -c "password = \"\"\"` + "\nzz921a\nzz921b",
   ])("%j", (texte) => {
     sansSecret(texte);
+  });
+});
+
+describe("un fichier de dépendances ordinaire n'est ni masqué ni refusé (#921)", () => {
+  const RACINE = join(import.meta.dir, "..", "..");
+  const VERROU_NPM = JSON.stringify(
+    {
+      name: "exemple",
+      lockfileVersion: 3,
+      packages: {
+        "": { name: "exemple", dependencies: { cookie: "^0.7.2" } },
+        "node_modules/cookie": {
+          version: "0.7.2",
+          resolved: "https://registry.npmjs.org/cookie/-/cookie-0.7.2.tgz",
+          integrity:
+            "sha512-yki5XnKuf750l50uGTllt6kKILY4nQ1eNIQatoXEByZ5dWgnKqbnqmTrBE5B4N7lrMJKQ2ytWMiTO2o0v6Ew/w==",
+          license: "MIT",
+          engines: { node: ">= 0.6" },
+        },
+      },
+    },
+    null,
+    2,
+  );
+  test.each([
+    // Celui-ci contient le paquet `cookie`, que la première version de ce masque refusait.
+    [
+      "docker/judilibre/bun.lock",
+      readFileSync(join(RACINE, "docker/judilibre/bun.lock"), "utf8"),
+    ],
+    [
+      "server/package.json",
+      readFileSync(join(RACINE, "server/package.json"), "utf8"),
+    ],
+    ["un package-lock.json", VERROU_NPM],
+  ])("%s", (_nom, texte) => {
+    expect(texte).toContain('"');
+    expect(maskSecretsInText(texte)).toBe(texte);
+    expect(hidesSecret({ command: texte })).toBe(false);
   });
 });
 

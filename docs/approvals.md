@@ -1531,11 +1531,13 @@ Trois règles valent pour la carte d'un envoi reconnu :
     les autres masques laissent tel quel, là où elles suivent un `[private value]`
     (`masquerLesValeursRelevees`). Deux formes que rien ne masquait le sont de même, en dernier, et
     refusées (`masquerLesEnTetesEntiers`) : un en-tête entre guillemets dont la valeur commence à la
-    ligne suivante, et un `Cookie` en liste ou en objet quand une de ses chaînes porte un `=`. Un
-    `Cookie` en objet sans `=` (`cookie: { secure: true }`, `{"Cookie": {"v": "…"}}`) reste lisible :
-    c'est la forme d'un réglage. Au banc de hasard, sur 225 000 textes, aucun secret que `main` masque
-    ne devient lisible et aucun refus n'est perdu ; sur 58 535 extraits des fichiers du dépôt, aucun
-    n'est nouvellement refusé. Vérifié par `server/tests/repere-secret-921.test.ts` ; banc
+    ligne suivante, et un `Cookie` en liste ou en objet quand une de ses chaînes est un
+    `nom=valeur`. Restent acceptés : un `Cookie` en objet sans `nom=valeur`
+    (`cookie: { secure: true }`, `{"Cookie": {"v": "…"}}`), la forme d'un réglage ; une valeur faite
+    de variables (`["sid=$SID"]`) ; l'empreinte du paquet `cookie` dans un fichier de verrouillage
+    (`"sha512-…=="`). Au banc de hasard, sur 263 000 textes, aucun secret que `main` masque ne
+    devient lisible et aucun refus n'est perdu ; aucun fichier du dépôt, en entier ou en extraits
+    (64 677 textes, `bun.lock` compris), n'est nouvellement refusé. Vérifié par `server/tests/repere-secret-921.test.ts` ; banc
     `server/scripts/mutants-masque-921.ts`.
   - **Une valeur entre guillemets espacés** (#1568, relevé par la revue de la PR 1545). Après un
     nom de secret et son séparateur, une valeur entre guillemets français espacés, comme les écrit

@@ -3583,8 +3583,12 @@ const VALEURS_PAR_MOT = 8;
 const ENTRE_LE_MASQUE_ET_LA_SUITE = /[\s\\"'`:,;)\]}]*/y;
 /** Le premier mot d'une valeur, au plus 64 signes. */
 const PREMIER_MOT = /[^\s\\"'`:,;)\]}]{1,64}/y;
-/** Une clé entre guillemets échappés, à la fin de ce qu'un `Bearer` prend : `x\",\"access_token\":`. */
-const CLE_AVALEE = /(?:\\{1,15}|`)["']([\w.$-]{1,100})(?:\\{1,15}|`)["']:?$/;
+/**
+ * Une clé entre guillemets échappés, à la fin de ce qu'un `Bearer` prend : `x\",\"access_token\":`,
+ * avec le début de sa valeur quand elle a une espace (`x\",\"password\":\"correct` puis `horse\"`).
+ */
+const CLE_AVALEE =
+  /(?:\\{1,15}|`)["']([\w.$-]{1,100})(?:\\{1,15}|`)["']:?((?:(?:\\{1,15}|`)["'])?)([^\\"'`]{0,200})$/;
 /** Ce qui sépare une clé avalée ({@link CLE_AVALEE}) de sa valeur. */
 const APRES_LA_CLE = /\s*:?\s*(?=\S)/y;
 /** Un en-tête dont la valeur est un objet ou une liste. */
@@ -3618,7 +3622,10 @@ function finDeLaStructure(texte: string, debut: number): number {
       if (chaine === "" && /["']$/.test(guillemet)) chaine = guillemet;
       else if (guillemet === chaine) chaine = "";
       i += guillemet.length - 1;
-    } else if (chaine !== "") continue;
+    } else if (car === "\n")
+      // Une apostrophe d'un commentaire (`// durée d'une session`) n'ouvre pas une chaîne au-delà.
+      chaine = "";
+    else if (chaine !== "") continue;
     else if (car === "{" || car === "[") profondeur++;
     else if ((car === "}" || car === "]") && --profondeur === 0) return i + 1;
   }
@@ -3648,8 +3655,18 @@ function releverLesValeurs(texte: string, releve: ValeursRelevees): void {
     const jeton = trouve.index + trouve[0].length;
     const fin = finDuMot(texte, jeton);
     lu = fin;
-    const cle = CLE_AVALEE.exec(texte.slice(Math.max(jeton, fin - 140), fin));
+    const cle = CLE_AVALEE.exec(texte.slice(Math.max(jeton, fin - 400), fin));
     if (cle === null || !cleDUnSecret(cle[1] ?? "")) continue;
+    // La valeur commence dans le mot, entre guillemets : sa fin est le même guillemet.
+    if (cle[2]) {
+      const limite = texte.indexOf("\n", fin);
+      const finDeLigne = limite === -1 ? texte.length : limite;
+      const fermant = fermantEchappe(texte, fin, cle[2], finDeLigne);
+      lu = fermant === -1 ? finDeLigne : fermant;
+      ajouter(texte.slice(fin, lu));
+      continue;
+    }
+    if (cle[3]) continue;
     APRES_LA_CLE.lastIndex = fin;
     if (!APRES_LA_CLE.test(texte)) continue;
     const debut = APRES_LA_CLE.lastIndex;
@@ -3726,6 +3743,27 @@ function masquerLesValeursRelevees(
 }
 
 /**
+ * Une chaîne d'un objet ou d'une liste, qui commence par `nom=`, le nom fait des signes permis dans
+ * celui d'un cookie : `">= 0.6"`, la version de Node d'un `package-lock.json`, n'en est pas un.
+ */
+const CHAINE_DE_COOKIE = /["']([\w!#$%&*+.^|~-]{1,200}=[^"'\\\n]*)/g;
+
+/**
+ * Vrai quand une chaîne de cet objet ou de cette liste est un cookie, `nom=valeur`. Pas une empreinte
+ * d'un fichier de verrouillage (`"sha512-…=="`), dont le `=` ne finit que le base64, ni une valeur
+ * faite de variables (`"sid=$SID"`), ni une valeur déjà masquée.
+ */
+function porteUnCookie(structure: string, formesPermises: boolean): boolean {
+  for (const [, cookie = ""] of structure.matchAll(CHAINE_DE_COOKIE)) {
+    const valeur = cookie.slice(cookie.indexOf("=") + 1);
+    if (/^=?$/.test(valeur) || valeur.startsWith(MASQUE)) continue;
+    if (formesPermises && seulementDesVariables(cookie)) continue;
+    return true;
+  }
+  return false;
+}
+
+/**
  * Escouade (#921) : les en-têtes que les masques d'avant laissent entiers : une valeur entre
  * guillemets à la ligne suivante (`"Authorization":` puis `"…"`), et un `Cookie` dont la valeur est
  * une liste ou un objet (`"Cookie": ["sid=…"]`). Comme pour un `Cookie` sur sa ligne, la valeur doit
@@ -3746,9 +3784,7 @@ function masquerLesEnTetesEntiers(
     if (debut < lu) continue;
     const fin = finDeLaStructure(texte, debut);
     lu = fin;
-    if (
-      /["'][^"'\s=]+=(?!\[private value\])[^"'\s]/.test(texte.slice(debut, fin))
-    )
+    if (porteUnCookie(texte.slice(debut, fin), formesPermises))
       aMasquer.push({ debut, fin });
   }
   for (const trouve of texte.matchAll(EN_TETE_PUIS_LIGNE)) {

@@ -52,8 +52,48 @@ const MUTANTS: Mutant[] = [
   ),
   mutant(
     "un Cookie en objet se masque sans porter de nom=valeur : un réglage de cookie est refusé",
-    "      aMasquer.push({ debut, fin });\n  }\n  for (const trouve of texte.matchAll(EN_TETE_PUIS_LIGNE)) {",
-    "      aMasquer.push({ debut, fin });\n    else aMasquer.push({ debut, fin });\n  }\n  for (const trouve of texte.matchAll(EN_TETE_PUIS_LIGNE)) {",
+    "    if (porteUnCookie(texte.slice(debut, fin), formesPermises))",
+    "    if (true)",
+  ),
+  mutant(
+    "l'empreinte d'un fichier de verrouillage passe pour un cookie",
+    "if (/^=?$/.test(valeur) || valeur.startsWith(MASQUE)) continue;",
+    "if (valeur.startsWith(MASQUE)) continue;",
+  ),
+  mutant(
+    "un nom de cookie prend tout signe : « >= 0.6 » d'un package-lock.json est refusé",
+    "[\\w!#$%&*+.^|~-]{1,200}=",
+    "[^\"'\\s=]{1,200}=",
+  ),
+  mutant(
+    "un cookie fait de variables en liste est refusé : sid=$SID",
+    "    if (formesPermises && seulementDesVariables(cookie)) continue;\n",
+    "",
+  ),
+  mutant(
+    "une apostrophe dans un commentaire ouvre une chaîne qui passe les lignes : le réglage est refusé",
+    '    } else if (car === "\\n")\n',
+    "    } else if (false)\n",
+  ),
+  mutant(
+    "un crochet dans une chaîne ferme la liste : le cookie suivant reste lisible",
+    '    else if (chaine !== "") continue;\n',
+    "",
+  ),
+  mutant(
+    "une structure ne se lit que sur 200 signes : la suite reste lisible",
+    "const LONGUEUR_D_UNE_STRUCTURE = 2_000;",
+    "const LONGUEUR_D_UNE_STRUCTURE = 200;",
+  ),
+  mutant(
+    'une valeur qui commence dans le mot du jeton laisse sa suite lisible : \\"password\\":\\"correct horse\\"',
+    "    if (cle[2]) {",
+    "    if (cle[2]) continue;\n    if (cle[2]) {",
+  ),
+  mutant(
+    "la dernière valeur relevée l'emporte sur la plus longue",
+    "fin = Math.max(fin, debut + valeur.length);",
+    "fin = debut + valeur.length;",
   ),
   mutant(
     "une forme permise à la ligne suivante est refusée",
