@@ -15,6 +15,11 @@ import {
   SHOW_APP_ACCESS_TOOL,
 } from "@openbot/shared/connect-prompt";
 import {
+  DOCUMENT_CUT_HEADER,
+  type DocumentCut,
+  readDocumentCut,
+} from "@openbot/shared/document-cut";
+import {
   GRIST_ADD_TOOL,
   GRIST_UPDATE_TOOL,
 } from "@openbot/shared/grist-update";
@@ -181,6 +186,7 @@ import { cn } from "@/lib/utils";
 import { VOICE_CHAT_ACTIVITY, type VoiceChatEntry } from "@/lib/voice/archive";
 import { AnswerActions, answersToCopy } from "./answer-actions";
 import { AppAccessCard } from "./app-access-card";
+import { LectureDuDocument } from "./lecture-du-document";
 import { ArrivalsLiveContext, useArrivedLive } from "./arrivals-live";
 import { isBrowserStep } from "./browser-activity";
 import {
@@ -1610,6 +1616,8 @@ function useDocumentProbe(url: string, id: string, ask: boolean) {
     source?: Source;
     workbook?: boolean;
     cut?: SpreadsheetCut;
+    /** #2124 : ce qui n'a pas été lu d'un PDF, d'un document ou d'une présentation. */
+    lecture?: DocumentCut;
   }>();
 
   useEffect(() => {
@@ -1638,7 +1646,14 @@ function useDocumentProbe(url: string, id: string, ask: boolean) {
           return;
         }
         if (source) return setProbe({ url, id, gone, source });
-        if (type !== XLSX_MIME && type !== ODS_MIME) return;
+        if (type !== XLSX_MIME && type !== ODS_MIME) {
+          const lecture = readDocumentCut(
+            response.headers.get(DOCUMENT_CUT_HEADER),
+            type,
+          );
+          if (lecture) setProbe({ url, id, gone, lecture });
+          return;
+        }
         const header = response.headers.get(SPREADSHEET_CUT_HEADER);
         const cut = readSpreadsheetCut(header);
         if (header === null || cut)
@@ -2030,6 +2045,8 @@ function SentAttachmentTile({
   if (modality === "document") {
     if (sent && probe?.cut)
       return <SpreadsheetReadNote cut={probe.cut} filename={filename} />;
+    if (sent && probe?.lecture)
+      return <LectureDuDocument lecture={probe.lecture} nom={filename} />;
     if (sent && probe?.source)
       return (
         <RelireTranscription

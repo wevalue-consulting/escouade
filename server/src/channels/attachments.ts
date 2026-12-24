@@ -30,6 +30,11 @@ import {
   SPREADSHEET_CUT_HEADER,
 } from "@openbot/shared/spreadsheet-cut";
 import {
+  DOCUMENT_CUT_HEADER,
+  pdfCut,
+  readDocumentCut,
+} from "@openbot/shared/document-cut";
+import {
   and,
   eq,
   exists,
@@ -57,6 +62,7 @@ import {
   claimsToBeLegacyOffice,
   claimsToBeOffice,
   extractOfficeText,
+  isPresentation,
   isSpreadsheet,
   OFFICE_FORMAT_MIME,
   type OfficeRefusal,
@@ -1389,7 +1395,7 @@ export function createChannelAttachmentRoutes(
             ${storedType}::text,
             ${bytes.byteLength}::integer,
             ${Buffer.from(bytes)}::bytea,
-            ${spreadsheetCut(officeText)}::text
+            ${pdfText ? pdfCut(pdfText) : (spreadsheetCut(officeText) ?? documentCut(officeText))}::text
           from membership, staged, held
           where staged.waiting < ${MAX_ATTACHMENTS_PER_MESSAGE}::integer
             and held.waiting < ${MAX_STAGED_ATTACHMENTS_PER_UPLOADER}::integer
@@ -1696,6 +1702,17 @@ function spreadsheetCut(read: OfficeText | null): string | null {
 }
 
 /**
+ * Escouade (#2124) : l'arrêt d'un document ou d'une présentation, dans la même colonne que celui d'un
+ * classeur. Une présentation lue à 100 % ne manque que d'une note de fin, qui ne se dit pas.
+ */
+function documentCut(read: OfficeText | null): string | null {
+  if (!read || isSpreadsheet(read.format) || !read.truncated) return null;
+  const { readPercent } = read.truncated;
+  if (!isPresentation(read.format)) return `document:${readPercent}`;
+  return readPercent < 100 ? `slides:${readPercent}` : null;
+}
+
+/**
  * Escouade (#1514) : les premiers octets d'une pièce qui peut être un export de Transcripts, ou null.
  *
  * Le `HEAD` n'a pas le droit de lire le fichier entier (voir la branche `HEAD` plus bas) : il ne lit
@@ -1748,6 +1765,9 @@ function attachmentHeaders(
     cut &&
     readSpreadsheetCut(cut)
       ? { [SPREADSHEET_CUT_HEADER]: cut }
+      : {}),
+    ...(cut && readDocumentCut(cut, row.mimeType)
+      ? { [DOCUMENT_CUT_HEADER]: cut }
       : {}),
     // The type this server sniffed from the bytes at upload time, never the client's original
     // claim — that claim is exactly what this header exists to override, so trusting it here

@@ -7,6 +7,7 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { MAX_PDF_BYTES } from "@openbot/shared/attachments";
+import { DOCUMENT_CUT_HEADER } from "@openbot/shared/document-cut";
 import { readPersonMessage } from "@openbot/shared/person-messages";
 import { eq } from "drizzle-orm";
 import type { MiddlewareHandler } from "hono";
@@ -26,7 +27,7 @@ import {
   channels,
   users,
 } from "../src/db/schema";
-import { pdfFixtures } from "./fixtures/pdf";
+import { buildPdf, pdfFixtures } from "./fixtures/pdf";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 import { fillPdfLane } from "./support/pdf-lane";
 
@@ -137,6 +138,38 @@ describe("joindre un PDF", () => {
         Buffer.from(bytes),
       ),
     ).toBe(0);
+  });
+
+  test("ce qui n'a pas été lu d'un PDF se garde et se redit, sur la seule pièce autorisée (#2124)", async () => {
+    const { userId, channelId } = await memberChannel();
+    const autre = await memberChannel();
+    const routes = createAttachmentRoutes(database, signedInAs(userId));
+    const tiers = createAttachmentRoutes(database, signedInAs(autre.userId));
+    const texte = { kind: "text" as const, lines: ["Compte rendu."] };
+    for (const [bytes, attendu] of [
+      [buildPdf({ pages: [texte] }), /^$/],
+      [buildPdf({ pages: [texte, { kind: "image" }] }), /^pdf:2\/2;2$/],
+      [pdfFixtures.long(), /^pdf:\d+\/\d+!$/],
+    ] as const) {
+      const response = await upload(userId, channelId, bytes, "rapport.pdf");
+      expect(response.status).toBe(201);
+      const { id } = (await response.json()) as { id: string };
+      forgetPdfTexts();
+      for (const method of ["HEAD", "GET"]) {
+        const lu = await routes.request(`/${id}`, { method });
+        expect(lu.headers.get(DOCUMENT_CUT_HEADER) ?? "").toMatch(attendu);
+        const refus = await tiers.request(`/${id}`, { method });
+        expect(refus.status).toBe(404);
+        expect(refus.headers.has(DOCUMENT_CUT_HEADER)).toBe(false);
+      }
+      // Une valeur incohérente en base n'est jamais reprise dans l'en-tête.
+      await database
+        .update(attachments)
+        .set({ spreadsheetCut: "pdf:9/2!" })
+        .where(eq(attachments.id, id));
+      const sonde = await routes.request(`/${id}`, { method: "HEAD" });
+      expect(sonde.headers.has(DOCUMENT_CUT_HEADER)).toBe(false);
+    }
   });
 
   test("un PDF annoncé sans type, ou comme texte, est reconnu à ses octets", async () => {

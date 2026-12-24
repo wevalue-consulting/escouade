@@ -2,8 +2,9 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import type { Message, UserMessage } from "@ag-ui/core";
 import type { Attachment } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { XLSX_MIME } from "@openbot/shared/attachments";
+import { DOCX_MIME, PPTX_MIME, XLSX_MIME } from "@openbot/shared/attachments";
 import { frameFiring } from "@openbot/shared/routine-firing";
+import { DOCUMENT_CUT_HEADER } from "@openbot/shared/document-cut";
 import { SPREADSHEET_CUT_HEADER } from "@openbot/shared/spreadsheet-cut";
 import {
   act,
@@ -20,6 +21,7 @@ import {
 } from "@/components/channels/chat-transcript";
 import type { QueuedMessage } from "@/components/channels/composer";
 import { attachmentUrl } from "@/lib/channels/attachments";
+import { setLocale } from "@/lib/i18n";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -467,6 +469,78 @@ test("a partial read with no location marks the sent spreadsheet only", async ()
   expect(view.getByText("Draft.xlsx")).toBeTruthy();
   expect(view.getAllByRole("note")).toHaveLength(1);
   expect(probes).toEqual([{ url, method: "HEAD" }]);
+});
+
+test("#2124: a PDF, document or deck that was not read whole says what is missing", async () => {
+  const sonde = (type: string, cut: string) => {
+    probeAnswer = () =>
+      new Response(null, {
+        headers: { "Content-Type": type, [DOCUMENT_CUT_HEADER]: cut },
+      });
+    return renderTranscript([
+      userMessage([documentPart(attachmentUrl("att-document"), "File")]),
+    ]);
+  };
+  setLocale("fr");
+  try {
+    for (const [type, cut, says, partial] of [
+      [
+        "application/pdf",
+        "pdf:42/200!",
+        "Arrêt à la page 42 sur 200. La suite n'a pas été lue.",
+        true,
+      ],
+      [
+        "application/pdf",
+        "pdf:2/2;2",
+        "Page 2 sans texte : elle est blanche, ou c'est une image (souvent un scan) qui n'a pas été lue.",
+        false,
+      ],
+      [
+        "application/pdf",
+        "pdf:42/200!;2,5-7+12",
+        "Pages 2, 5 à 7 et 12 autres sans texte",
+        true,
+      ],
+      [
+        DOCX_MIME,
+        "document:40",
+        "Arrêt vers 40 % du document. La suite n'a pas été lue.",
+        true,
+      ],
+      [
+        DOCX_MIME,
+        "document:100",
+        "Le corps du texte a été lu en entier.",
+        false,
+      ],
+      [
+        PPTX_MIME,
+        "slides:55",
+        "Arrêt vers 55 % des diapositives. La suite n'a pas été lue.",
+        true,
+      ],
+    ] as const) {
+      const view = sonde(type, cut);
+      const note = await view.findByRole("note", { name: "File" });
+      expect(note.textContent).toContain(says);
+      expect(note.textContent?.includes("Lecture partielle")).toBe(partial);
+      view.unmount();
+    }
+    // Un arrêt d'un autre type, ou illisible : la tuile ordinaire.
+    for (const [type, cut] of [
+      [DOCX_MIME, "pdf:42/200!"],
+      ["application/pdf", "pdf:9/2!"],
+    ]) {
+      const view = sonde(type, cut);
+      await act(settleReactWork);
+      expect(view.queryByRole("note")).toBeNull();
+      expect(view.getByText("File")).toBeTruthy();
+      view.unmount();
+    }
+  } finally {
+    setLocale("en");
+  }
 });
 
 test("a failed, mismatched or malformed spreadsheet probe cannot mark a document", async () => {

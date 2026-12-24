@@ -19,6 +19,7 @@ import {
   XLSX_MIME,
 } from "@openbot/shared/attachments";
 import { readPersonMessage } from "@openbot/shared/person-messages";
+import { DOCUMENT_CUT_HEADER } from "@openbot/shared/document-cut";
 import { SPREADSHEET_CUT_HEADER } from "@openbot/shared/spreadsheet-cut";
 import { eq } from "drizzle-orm";
 import type { MiddlewareHandler } from "hono";
@@ -387,6 +388,39 @@ describe("joindre un document Word ou OpenDocument", () => {
       const sonde = await routes.request(`/${id}`, { method: "HEAD" });
       expect(sonde.status).toBe(200);
       expect(sonde.headers.get(SPREADSHEET_CUT_HEADER)).toBe(attendu);
+    }
+  });
+
+  test("un long document et une longue présentation disent où la lecture s'arrête, un court ne dit rien (#2124)", async () => {
+    const { userId, channelId } = await memberChannel();
+    const routes = createAttachmentRoutes(database, signedInAs(userId));
+    const page = wp("a".repeat(60_000));
+    const diapo = { shapes: psp(ap("a".repeat(50_000))) };
+    for (const [bytes, nom, attendu] of [
+      [docx(wp("court")), "court.docx", null],
+      [docx(page.repeat(4)), "long.docx", /^document:\d{2}$/],
+      [pptx([diapo]), "courte.pptx", null],
+      [pptx([diapo, diapo, diapo, diapo]), "longue.pptx", /^slides:\d{2}$/],
+      // Tout est lu, sauf la note de fin sur ce qui est masqué : rien à dire à la personne.
+      [
+        pptx([
+          {
+            shapes: `${psp(ap("a".repeat(119_950)))}${psp(ap("cachée"), { hidden: true })}`,
+          },
+        ]),
+        "note-de-fin.pptx",
+        null,
+      ],
+    ] as const) {
+      const response = await upload(userId, channelId, bytes, nom);
+      expect(response.status).toBe(201);
+      const { id } = (await response.json()) as { id: string };
+      forgetOfficeTexts();
+      const sonde = await routes.request(`/${id}`, { method: "HEAD" });
+      expect(sonde.headers.has(SPREADSHEET_CUT_HEADER)).toBe(false);
+      const arret = sonde.headers.get(DOCUMENT_CUT_HEADER);
+      if (attendu === null) expect(arret).toBeNull();
+      else expect(arret).toMatch(attendu);
     }
   });
 

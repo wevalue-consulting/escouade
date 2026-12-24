@@ -599,7 +599,10 @@ export const attachments = pgTable(
     mimeType: text("mime_type").notNull(),
     sizeBytes: integer("size_bytes").notNull(),
     bytes: bytea("bytes").notNull(),
-    /** Coupure du classeur constatée à l'envoi. NULL aussi pour les anciennes pièces. */
+    /**
+     * Où la lecture s'est arrêtée à l'envoi : un classeur (`shared/spreadsheet-cut.ts`), ou un PDF, un
+     * document, une présentation (`shared/document-cut.ts`, #2124). NULL aussi pour les anciennes pièces.
+     */
     spreadsheetCut: text("spreadsheet_cut"),
     createdAt: createdAt(),
     /**
