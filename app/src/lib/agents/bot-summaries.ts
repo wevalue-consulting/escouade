@@ -44,7 +44,7 @@ export function sharingSummary(
 ): string {
   if (!published) {
     return visibility === "public"
-      ? t("Tout le monde (public)", "Everyone (public)")
+      ? t(`Tout le monde sur ${PRODUCT}`, "Everyone (public)")
       : t("Non partagé", "Not shared");
   }
   return published.audience === "team"
@@ -65,7 +65,7 @@ export function setupSummary(
   },
   edition: "team" | "personal" = "team",
 ): string {
-  if (agent.builtIn || !agent.endpoint) return t("Intégré", "Built in");
+  if (agent.builtIn || !agent.endpoint) return t(`Dans ${PRODUCT}`, "Built in");
   if (edition === "personal" && agent.framework)
     return t(
       `Fonctionne avec ${agent.framework}`,
@@ -108,5 +108,5 @@ export function memorySummary(sources: number, research: boolean): string {
   ].filter(Boolean);
   return parts.length
     ? parts.join(", ")
-    : t("Rien de connecté", "Nothing connected");
+    : t("Aucune source", "Nothing connected");
 }

@@ -192,6 +192,10 @@ describe("Paramètres > Configuration, derrière Albert", () => {
     const { row } = await modelRow();
     expect(row.status).toBe("ready");
     expect(row.detailCode).toBe("setup.model.ready");
+    // Un membre lit la même phrase, sans l'hôte ni le modèle dans ses valeurs (#2108).
+    const member = await modelRow("member");
+    expect(member.row.detailCode).toBe("setup.model.ready");
+    expect(member.row.detailParams).toEqual({ product: PRODUCT });
     // Le démarrage reprend la lecture que `start()` a lancée : une seule requête.
     expect(albert.seen).toEqual([
       {
@@ -234,7 +238,9 @@ describe("Paramètres > Configuration, derrière Albert", () => {
       // Ce que lit un membre ne change pas.
       const member = await modelRow("member");
       expect(member.row.detail).toBe("Your admin sets this up.");
-      expect(member.row.detailCode).toBeUndefined();
+      // Sa phrase a un code (#2108), sans l'hôte ni le modèle que lit l'administrateur.
+      expect(member.row.detailCode).toBe("setup.member.missing");
+      expect(member.row.detailParams).toEqual({});
       for (const request of albert.seen)
         expect(new URL(request.url).host).toBe(HOST);
       stop();

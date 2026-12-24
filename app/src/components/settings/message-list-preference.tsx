@@ -46,7 +46,7 @@ export function MessageListPreference() {
           </ItemTitle>
           <ItemDescription>
             {t(
-              "Choisissez la ligne qui ressort dans la barre latérale.",
+              "Choisissez ce qui ressort dans chaque ligne de la barre latérale.",
               "Choose which line stands out in the sidebar.",
             )}
           </ItemDescription>

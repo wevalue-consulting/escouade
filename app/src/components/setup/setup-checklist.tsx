@@ -21,7 +21,11 @@ import { Separator } from "@/components/ui/separator";
 import { appConfig } from "@/lib/generated/application-config";
 import { guideSentence } from "@/lib/guide";
 import { t } from "@/lib/i18n";
-import { setupDetail } from "@/lib/i18n/setup-words";
+import {
+  setupDetail,
+  setupPageLabel,
+  setupTitle,
+} from "@/lib/i18n/setup-words";
 import { recheckSetupMutationOptions } from "@/lib/setup/mutations";
 import {
   type SetupFix,
@@ -246,7 +250,7 @@ function SetupItem({
       <ItemContent className="min-w-0">
         {/* `line-clamp-none` makes the title a block, so the tag keeps its own space. */}
         <ItemTitle className="line-clamp-none [overflow-wrap:anywhere]">
-          {row.title}
+          {setupTitle(row)}
           {row.required && !member ? (
             <span className="text-xs ms-2 whitespace-nowrap font-normal text-muted-foreground">
               {t("Obligatoire", "Required")}
@@ -301,7 +305,7 @@ function Fix({
         openPage(target);
       }}
     >
-      {target.label}
+      {setupPageLabel(target)}
     </a>
   );
   if (fix.kind === "page") {

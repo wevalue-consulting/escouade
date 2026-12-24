@@ -9,6 +9,7 @@ import { useNomCollegue } from "@/lib/agents/nom-collegue";
 import { agentQueryOptions } from "@/lib/agents/queries";
 import { shownSubtitle } from "@/lib/agents/subtitle";
 import { t } from "@/lib/i18n";
+import { PRODUCT } from "@/lib/product-name";
 
 function Tag({ children }: { children: ReactNode }) {
   return (
@@ -98,7 +99,7 @@ export function AgentProfile({
               : t("Public", "Public")}
           </Tag>
           {profile.systemOwned ? (
-            <Tag>{t("Géré par le système", "System owned")}</Tag>
+            <Tag>{t(`Fourni avec ${PRODUCT}`, "System owned")}</Tag>
           ) : null}
         </div>
       </header>

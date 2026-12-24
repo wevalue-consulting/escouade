@@ -161,7 +161,7 @@ test("accorder un droit n'envoie que le droit : aucune requête ne vise le marqu
   expect(requested.some(({ url }) => url.includes("team-lead"))).toBe(false);
 });
 
-test("un droit du paquet : « Vient du paquet », sans interrupteur ; un droit posé à l'écran garde le sien", async () => {
+test("un droit du paquet : « Fixé par la configuration », sans interrupteur ; un droit posé à l'écran garde le sien", async () => {
   serving({
     reachable: ["courrier", "veille"],
     fromPackage: ["courrier"],
@@ -179,7 +179,7 @@ test("un droit du paquet : « Vient du paquet », sans interrupteur ; un droit p
     name: "Permettre à ce collègue IA de solliciter Veille",
   });
   expect(veille.getAttribute("aria-checked")).toBe("true");
-  expect(view.getAllByText("Vient du paquet")).toHaveLength(1);
+  expect(view.getAllByText("Fixé par la configuration")).toHaveLength(1);
 });
 
 test("une personne qui n'est pas administratrice lit qui décide, sans parler de chef d'équipe", async () => {

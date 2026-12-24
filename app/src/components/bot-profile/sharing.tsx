@@ -202,16 +202,13 @@ export function SharingSections({ agent }: { agent: AgentProfile }) {
             icon={IconShare}
             title={
               agent.visibility === "public"
-                ? t(
-                    "Non publié auprès de l'équipe",
-                    "Not published to the team",
-                  )
+                ? t("Ouvert à tout le monde", "Not published to the team")
                 : t("Non publié", "Not published")
             }
           >
             {agent.visibility === "public"
               ? t(
-                  `Il est public : tout le monde sur ${PRODUCT} peut déjà l'utiliser.`,
+                  `Tout le monde sur ${PRODUCT} peut déjà l'utiliser.`,
                   `It's public, so everyone on ${PRODUCT} can already use it.`,
                 )
               : agent.mine

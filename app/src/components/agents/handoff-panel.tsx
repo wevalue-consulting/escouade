@@ -49,7 +49,7 @@ import { queryClient } from "@/query-client";
  *
  * Escouade (spec 16) : un seul droit entre collègues IA. Un droit `bot` permet le passage de relais,
  * `@Nom` en groupe et la consultation ; il n'y a plus de marqueur de chef d'équipe. Un droit au nom
- * du paquet n'a pas d'interrupteur mais la mention « Vient du paquet » : le paquet l'emporte sur ce
+ * du paquet n'a pas d'interrupteur mais la mention « Fixé par la configuration » : le paquet l'emporte sur ce
  * qu'il déclare, l'écran ajoute. Ce qu'un administrateur avait posé avant que le paquet le déclare
  * reste à son crédit, et garde son interrupteur.
  */
@@ -265,7 +265,7 @@ function FromPackage() {
   return (
     <span className="flex items-center gap-1 whitespace-nowrap text-muted-foreground text-xs">
       <IconPackage aria-hidden className="size-3.5" />
-      {t("Vient du paquet", "From the package")}
+      {t("Fixé par la configuration", "From the package")}
     </span>
   );
 }

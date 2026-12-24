@@ -69,7 +69,7 @@ import { isComposing } from "@/lib/composing";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { myCapabilitiesQueryOptions } from "@/lib/enterprise/queries";
 import { t } from "@/lib/i18n";
-import { PRODUCT } from "@/lib/product-name";
+import { PRODUCT, queProduit } from "@/lib/product-name";
 import { teamBotsQueryOptions } from "@/lib/team-bots";
 
 type TextField =
@@ -235,11 +235,11 @@ export function SetupSections({ agent }: { agent: AgentProfile }) {
                 </ItemMedia>
                 <ItemContent>
                   <ItemTitle>
-                    {t("Fourni par le système", "System owned")}
+                    {t(`Fourni avec ${PRODUCT}`, "System owned")}
                   </ItemTitle>
                   <ItemDescription>
                     {t(
-                      `Fourni avec ${PRODUCT}. Il n'appartient à personne.`,
+                      "Aucune personne n'en est propriétaire.",
                       `Comes with ${PRODUCT}. It doesn't belong to a person.`,
                     )}
                   </ItemDescription>
@@ -430,7 +430,7 @@ function IsolatedRow({
 
   const summary = agent.systemOwned
     ? t(
-        `Fourni avec ${PRODUCT} : il s'exécute sur l'ordinateur de la personne qui l'utilise.`,
+        `Il ouvre les pages et les fichiers sur un ordinateur géré par ${PRODUCT}.`,
         `Comes with ${PRODUCT}, so it runs on the computer of whoever is using it.`,
       )
     : agent.isolated
@@ -464,7 +464,10 @@ function IsolatedRow({
       </ItemMedia>
       <ItemContent>
         <ItemTitle id={`isolated-${agent.id}`}>
-          {t("Isolé", "Isolated")}
+          {/* Escouade (#2108) : aucun réglage ici pour un collègue IA fourni avec le produit. */}
+          {agent.systemOwned
+            ? t("Ordinateur utilisé", "Isolated")
+            : t("Isolé", "Isolated")}
         </ItemTitle>
         <ItemDescription className="line-clamp-none" id={effectId}>
           {summary}
@@ -477,7 +480,7 @@ function IsolatedRow({
         ) : null}
       </ItemContent>
       <ItemActions>
-        {agent.canManage && !agent.systemOwned ? (
+        {agent.systemOwned ? null : agent.canManage ? (
           <Switch
             aria-labelledby={`isolated-${agent.id}`}
             aria-describedby={error ? `${effectId} ${errorId}` : effectId}
@@ -520,11 +523,11 @@ function IsolatedRow({
 function sharedSummary(ownPrivateBot: boolean): string {
   return ownPrivateBot
     ? t(
-        "S'exécute sur votre ordinateur, avec vos autres collègues IA.",
+        `Ouvre les pages et les fichiers sur un ordinateur géré par ${PRODUCT}, que vos autres collègues IA peuvent aussi utiliser.`,
         "Runs on your computer, alongside your other Bots.",
       )
     : t(
-        "S'exécute sur l'ordinateur de la personne qui l'utilise.",
+        `Ouvre les pages et les fichiers sur l'ordinateur ${queProduit()} gère pour la personne qui l'utilise.`,
         "Runs on the computer of whoever is using it.",
       );
 }
@@ -643,7 +646,7 @@ function EditTextDialog({
 function ConnectionSection({ agent }: { agent: AgentProfile }) {
   const builtIn = !agent.endpoint || agent.builtIn;
   return (
-    <PageSection title={t("Connexion", "Connection")}>
+    <PageSection title={t("Où il fonctionne", "Connection")}>
       <PageRows>
         <Item size="sm">
           <ItemMedia variant="icon">
@@ -652,7 +655,7 @@ function ConnectionSection({ agent }: { agent: AgentProfile }) {
           <ItemContent>
             <ItemTitle>
               {builtIn
-                ? t("Intégré", "Built in")
+                ? t(`Dans ${PRODUCT}`, "Built in")
                 : t("Adresse de l'agent externe", "Agent URL")}
             </ItemTitle>
             <ItemDescription
@@ -662,7 +665,7 @@ function ConnectionSection({ agent }: { agent: AgentProfile }) {
             >
               {builtIn
                 ? t(
-                    `S'exécute dans ${PRODUCT}. Il n'y a rien à connecter.`,
+                    "Il n'y a rien à connecter.",
                     `Runs inside ${PRODUCT}. There's nothing to connect.`,
                   )
                 : agent.endpoint}

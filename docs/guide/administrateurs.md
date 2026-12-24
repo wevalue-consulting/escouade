@@ -576,7 +576,7 @@ qu'il peut solliciter** règle ses droits `bot`, collègue par collègue : il n'
   intégré consulte en plus ceux qu'il peut solliciter, pour reprendre leurs réponses dans la sienne :
   [Une équipe de collègues IA](#une-équipe-de-collègues-ia).
 - **Ce que le paquet déclare.** Les droits de `can_ask` que le paquet pose à son nom s'affichent
-  **Vient du paquet**, sans interrupteur. Ils reviennent à chaque démarrage : pour les retirer,
+  **Fixé par la configuration**, sans interrupteur. Ils reviennent à chaque démarrage : pour les retirer,
   modifiez le paquet. Un droit que vous aviez posé avant que le paquet le déclare reste à votre nom
   et garde son interrupteur ; si vous le retirez alors que le paquet le déclare toujours, le paquet
   le redonne au démarrage suivant, à son nom cette fois.
