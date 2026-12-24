@@ -9,6 +9,9 @@
  * que dit sa ligne de journal « à l'écoute sur le port ». Une erreur que personne ne rattrape l'arrête
  * comme elle arrêterait le vrai : un test y envoie des requêtes, puis regarde s'il est encore debout.
  *
+ * Escouade (#1020) : `ECHEANCES_TUNNEL=<inactivité>,<fermeture>,<proxy amont>`, en millisecondes,
+ * raccourcit les échéances d'un tunnel.
+ *
  *   SORTIE_HOTES=… SORTIE_ECOUTE=127.0.0.1 bun tests/fixtures/sortie-sans-dns.ts
  */
 import { setEgressResolver } from "../../src/egress";
@@ -19,7 +22,18 @@ const noter = async (nom: string): Promise<string[]> => {
   return ["192.0.2.1"];
 };
 setEgressResolver(noter);
-const demarre = await demarrerSortie(process.env, { port: 0, resoudre: noter });
+const [tunnelIdleMs, tunnelClosingMs, upstreamAnswerMs] = (
+  process.env.ECHEANCES_TUNNEL ?? ""
+)
+  .split(",")
+  .map(Number);
+const demarre = await demarrerSortie(process.env, {
+  port: 0,
+  resoudre: noter,
+  ...(tunnelIdleMs && tunnelClosingMs && upstreamAnswerMs
+    ? { echeances: { tunnelIdleMs, tunnelClosingMs, upstreamAnswerMs } }
+    : {}),
+});
 if (!demarre.ok) {
   console.error(`sortie : ${demarre.erreur}`);
   process.exit(1);

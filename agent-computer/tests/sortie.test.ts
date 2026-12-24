@@ -2,7 +2,7 @@
 // Copyright (c) 2026 WeValue Consulting
 
 import { afterEach, describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
 import {
   createServer as createHttpServer,
   type IncomingMessage,
@@ -1168,6 +1168,7 @@ async function sortieEnProcessus(env: Record<string, string>) {
   ]);
   return {
     port,
+    pid: enfant.pid,
     /** Les noms qu'il a demandés au résolveur, au filtre comme à `/resoudre`. */
     resolus: () =>
       [...ecrit.matchAll(/^RESOLUTION (.+)$/gm)].map(
@@ -1571,14 +1572,24 @@ describe("aucune requête ne fait tomber sortie (#1000)", () => {
     ];
     try {
       for (const [nom, sortie, requete, finie] of cas) {
+        const debut = performance.now();
         const reponse = await reponseEntiere(sortie.port, requete);
+        // Escouade (#1020) : coupée par le mandataire, pas par l'échéance de 5 s du client.
+        const coupee = performance.now() - debut < 4_000;
         const sante = await premiereLigne(sortie.port, SANTE);
         expect({
           nom,
           finie: reponse.endsWith("\r\n0\r\n\r\n"),
+          coupee,
           sante,
           sorti: sortie.sorti(),
-        }).toEqual({ nom, finie, sante: "HTTP/1.1 200 OK", sorti: null });
+        }).toEqual({
+          nom,
+          finie,
+          coupee: true,
+          sante: "HTTP/1.1 200 OK",
+          sorti: null,
+        });
       }
     } finally {
       await direct.arreter();
@@ -1823,4 +1834,345 @@ describe("un nom mal écrit n'est ni résolu ni joint (#1000)", () => {
     ).toBe("HTTP/1.1 403 Forbidden");
     expect(demandes).toEqual([]);
   });
+});
+
+/** Escouade (#1020) : les sockets ouverts d'un processus, celui de son écoute compris. */
+function socketsDe(pid: number): number {
+  if (existsSync(`/proc/${pid}/fd`))
+    return readdirSync(`/proc/${pid}/fd`).filter((fd) => {
+      try {
+        return readlinkSync(`/proc/${pid}/fd/${fd}`).startsWith("socket:");
+      } catch {
+        return false; // Fermé entre-temps.
+      }
+    }).length;
+  // macOS n'a pas `/proc`.
+  const lus = Bun.spawnSync(["lsof", "-nP", "-a", "-p", String(pid), "-i"]);
+  return lus.stdout.toString().trim().split("\n").slice(1).length;
+}
+
+/** Attendre que `vrai` le devienne, `borneMs` au plus ; rend le temps passé, ou null. */
+async function attendre(
+  vrai: () => boolean,
+  borneMs: number,
+): Promise<number | null> {
+  const debut = performance.now();
+  while (!vrai()) {
+    if (performance.now() - debut > borneMs) return null;
+    await Bun.sleep(20);
+  }
+  return performance.now() - debut;
+}
+
+/** Escouade (#1020) : les sockets que les faux sites gardent, à fermer après chaque test. */
+const gardes: Socket[] = [];
+
+/**
+ * Escouade (#1020) : un faux site, ou un faux proxy amont, qui ne ferme jamais : il reçoit le FIN et
+ * garde sa moitié ouverte. À chaque envoi reçu, il fait ce que dit `repondre`.
+ */
+async function siteQuiNeFermeJamais(
+  repondre: (socket: Socket, recu: string) => void = () => undefined,
+): Promise<number> {
+  const server = createServer({ allowHalfOpen: true }, (socket) => {
+    gardes.push(socket);
+    socket.on("error", () => undefined);
+    socket.on("data", (chunk) => repondre(socket, chunk.toString("latin1")));
+  });
+  servers.push(server as unknown as Server);
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  return (server.address() as { port: number }).port;
+}
+
+/** Un client brut, qui garde sa moitié ouverte quand l'autre bout ferme. */
+function clientBrut(port: number, requete: string) {
+  const etat = { recu: "", fini: false };
+  const socket = connect({ port, host: "127.0.0.1", allowHalfOpen: true }, () =>
+    socket.write(requete),
+  );
+  socket.on("data", (chunk) => {
+    etat.recu += chunk.toString("latin1");
+  });
+  socket.on("error", () => undefined);
+  for (const fin of ["end", "close"])
+    socket.on(fin, () => {
+      etat.fini = true;
+    });
+  return { socket, etat };
+}
+
+const OUVERT = "HTTP/1.1 200 Connection Established\r\n\r\n";
+
+/**
+ * Escouade (#1020) : un tunnel n'avait pas d'échéance. Un site admis qui ignore la fermeture gardait
+ * son descripteur dans `sortie` après le départ du client, autant de fois que le terminal d'un
+ * ordinateur ouvrait un tunnel. Mesuré sur les sockets du processus.
+ */
+describe("aucun bout ne garde un descripteur de sortie (#1020)", () => {
+  const NOMBRE = 10;
+  /** Un socket que Bun ouvre pour lui-même ne compte pas : une fuite en laisse `NOMBRE` au moins. */
+  const MARGE = 2;
+  afterEach(() => {
+    for (const socket of gardes.splice(0)) socket.destroy();
+  });
+  const partir: [nom: string, geste: (socket: Socket) => void][] = [
+    ["remise à zéro", (socket) => socket.resetAndDestroy()],
+    ["fermeture", (socket) => socket.destroy()],
+    ["FIN seul", (socket) => socket.end()],
+  ];
+
+  /** Ouvrir `NOMBRE` connexions, faire partir les clients, et compter ce qu'il reste à `sortie`. */
+  async function fuite(
+    sortie: Awaited<ReturnType<typeof sortieEnProcessus>>,
+    requete: string,
+    pret: (recu: string) => boolean,
+    geste: (socket: Socket) => void,
+    borneMs: number,
+  ) {
+    const avant = socketsDe(sortie.pid);
+    const clients = Array.from({ length: NOMBRE }, () =>
+      clientBrut(sortie.port, requete),
+    );
+    const ouverts = await attendre(
+      () =>
+        clients.every(({ etat }) => pret(etat.recu)) &&
+        socketsDe(sortie.pid) >= avant + 2 * NOMBRE - MARGE,
+      5_000,
+    );
+    for (const { socket } of clients) geste(socket);
+    const rendus = await attendre(
+      () => socketsDe(sortie.pid) <= avant + MARGE,
+      borneMs,
+    );
+    for (const { socket } of clients) socket.destroy();
+    return { ouverts: ouverts !== null, rendus: rendus !== null };
+  }
+
+  test("un site qui ignore le FIN ne garde pas le tunnel : fermé aussitôt après une remise à zéro, à l'échéance de fermeture après un FIN", async () => {
+    const site = await siteQuiNeFermeJamais();
+    // L'inactivité est hors de portée du test : seules la fermeture et la remise à zéro agissent.
+    const court = await sortieEnProcessus({
+      SORTIE_HOTES: `127.0.0.1:${site}`,
+      ECHEANCES_TUNNEL: "60000,500,60000",
+    });
+    const long = await sortieEnProcessus({
+      SORTIE_HOTES: `127.0.0.1:${site}`,
+      ECHEANCES_TUNNEL: "60000,60000,60000",
+    });
+    const requete = `CONNECT 127.0.0.1:${site} HTTP/1.1\r\n\r\n`;
+    const ouvert = (recu: string) => recu === OUVERT;
+    try {
+      for (const [nom, geste] of partir)
+        expect({
+          nom,
+          ...(await fuite(court, requete, ouvert, geste, 4_000)),
+        }).toEqual({ nom, ouverts: true, rendus: true });
+      // Une remise à zéro n'attend aucune échéance.
+      expect(
+        await fuite(
+          long,
+          requete,
+          ouvert,
+          (socket) => socket.resetAndDestroy(),
+          4_000,
+        ),
+      ).toEqual({ ouverts: true, rendus: true });
+    } finally {
+      await court.arreter();
+      await long.arreter();
+    }
+  }, 60_000);
+
+  test("un tunnel où rien ne passe est fermé des deux côtés à l'échéance d'inactivité ; un octet, dans un sens ou dans l'autre, la repousse", async () => {
+    // Le site bavarde seul sur `parle`, et se tait sinon.
+    const site = await siteQuiNeFermeJamais((socket, recu) => {
+      if (!recu.includes("parle")) return;
+      const minuterie = setInterval(() => socket.write("s"), 200);
+      socket.on("close", () => clearInterval(minuterie));
+    });
+    const sortie = await sortieEnProcessus({
+      SORTIE_HOTES: `127.0.0.1:${site}`,
+      ECHEANCES_TUNNEL: "1000,60000,60000",
+    });
+    const requete = `CONNECT 127.0.0.1:${site} HTTP/1.1\r\n\r\n`;
+    const muet = clientBrut(sortie.port, requete);
+    const ecoute = clientBrut(sortie.port, requete);
+    const parle = clientBrut(sortie.port, requete);
+    let minuterie: ReturnType<typeof setInterval> | undefined;
+    try {
+      await attendre(
+        () => [muet, ecoute, parle].every(({ etat }) => etat.recu === OUVERT),
+        5_000,
+      );
+      ecoute.socket.write("parle");
+      minuterie = setInterval(() => parle.socket.write("c"), 200);
+      expect(await attendre(() => muet.etat.fini, 4_000)).not.toBeNull();
+      // Trois échéances plus tard, les deux tunnels qui servent sont toujours là.
+      await Bun.sleep(3_000);
+      expect({
+        ecoute: ecoute.etat.fini,
+        parle: parle.etat.fini,
+      }).toEqual({ ecoute: false, parle: false });
+    } finally {
+      clearInterval(minuterie);
+      for (const { socket } of [muet, ecoute, parle]) socket.destroy();
+      await sortie.arreter();
+    }
+  }, 30_000);
+
+  test("un client qui reste et un site qui se tait ne gardent rien au-delà de l'échéance d'inactivité", async () => {
+    const site = await siteQuiNeFermeJamais();
+    const sortie = await sortieEnProcessus({
+      SORTIE_HOTES: `127.0.0.1:${site}`,
+      ECHEANCES_TUNNEL: "1500,60000,60000",
+    });
+    try {
+      expect(
+        await fuite(
+          sortie,
+          `CONNECT 127.0.0.1:${site} HTTP/1.1\r\n\r\n`,
+          (recu) => recu === OUVERT,
+          () => undefined,
+          5_000,
+        ),
+      ).toEqual({ ouverts: true, rendus: true });
+    } finally {
+      await sortie.arreter();
+    }
+  }, 30_000);
+
+  test("un client qui a fini d'envoyer reçoit encore la réponse du site", async () => {
+    const site = await siteQuiNeFermeJamais((socket) => {
+      setTimeout(() => socket.write("un"), 300);
+      setTimeout(() => socket.end("deux"), 900);
+    });
+    const sortie = await sortieEnProcessus({
+      SORTIE_HOTES: `127.0.0.1:${site}`,
+      ECHEANCES_TUNNEL: "60000,800,60000",
+    });
+    const { socket, etat } = clientBrut(
+      sortie.port,
+      `CONNECT 127.0.0.1:${site} HTTP/1.1\r\n\r\n`,
+    );
+    try {
+      await attendre(() => etat.recu === OUVERT, 5_000);
+      socket.end("question");
+      expect(await attendre(() => etat.fini, 5_000)).not.toBeNull();
+      expect(etat.recu).toBe(`${OUVERT}undeux`);
+    } finally {
+      socket.destroy();
+      await sortie.arreter();
+    }
+  }, 30_000);
+
+  test("un client qui a fini d'envoyer, et lent à lire, reçoit toute la réponse", async () => {
+    const taille = 24 * 1024 * 1024;
+    const site = await siteQuiNeFermeJamais((socket) =>
+      socket.end(Buffer.alloc(taille, "x")),
+    );
+    const sortie = await sortieEnProcessus({
+      SORTIE_HOTES: `127.0.0.1:${site}`,
+      ECHEANCES_TUNNEL: "20000,300,60000",
+    });
+    let recus = 0;
+    let ferme = false;
+    const socket = connect(
+      { port: sortie.port, host: "127.0.0.1", allowHalfOpen: true },
+      () => socket.write(`CONNECT 127.0.0.1:${site} HTTP/1.1\r\n\r\n`),
+    );
+    socket.on("error", () => undefined);
+    for (const fin of ["end", "close"])
+      socket.on(fin, () => {
+        ferme = true;
+      });
+    try {
+      await new Promise<void>((ouvert) =>
+        socket.once("data", (chunk) => {
+          recus -= OUVERT.length;
+          recus += chunk.length;
+          ouvert();
+        }),
+      );
+      socket.on("data", (chunk) => {
+        recus += chunk.length;
+      });
+      socket.end("envoie");
+      socket.pause();
+      // Le client ne lit rien pendant plusieurs échéances de fermeture.
+      await Bun.sleep(1_500);
+      socket.resume();
+      await attendre(() => ferme, 10_000);
+      expect(recus).toBe(taille);
+    } finally {
+      socket.destroy();
+      await sortie.arreter();
+    }
+  }, 30_000);
+
+  test("un proxy de l'administration qui accepte et ne répond pas : 502 à son échéance, et rien ne reste d'un client parti", async () => {
+    const amont = await siteQuiNeFermeJamais();
+    const env = {
+      SORTIE_HOTES: "admis.exemple.fr",
+      EGRESS_PROXY_DEFAULT: `http://127.0.0.1:${amont}`,
+    };
+    const court = await sortieEnProcessus({
+      ...env,
+      ECHEANCES_TUNNEL: "60000,60000,700",
+    });
+    const long = await sortieEnProcessus({
+      ...env,
+      ECHEANCES_TUNNEL: "60000,60000,60000",
+    });
+    const requete = "CONNECT admis.exemple.fr:443 HTTP/1.1\r\n\r\n";
+    try {
+      expect(await premiereLigne(court.port, requete)).toBe(LU_502);
+      for (const [nom, geste] of partir)
+        expect({
+          nom,
+          ...(await fuite(court, requete, () => true, geste, 4_000)),
+        }).toEqual({ nom, ouverts: true, rendus: true });
+      // Une remise à zéro abandonne la connexion au proxy sans attendre l'échéance.
+      expect(
+        await fuite(
+          long,
+          requete,
+          () => true,
+          (socket) => socket.resetAndDestroy(),
+          4_000,
+        ),
+      ).toEqual({ ouverts: true, rendus: true });
+    } finally {
+      await court.arreter();
+      await long.arreter();
+    }
+  }, 60_000);
+
+  test("en clair : un client qui part ferme la requête au site, et un site qui ferme au milieu d'un corps annoncé ferme le client", async () => {
+    const muet = await siteQuiNeFermeJamais();
+    const tronque = await siteQuiNeFermeJamais((socket) =>
+      socket.end("HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\nabc"),
+    );
+    const sortie = await sortieEnProcessus({
+      SORTIE_HOTES: `127.0.0.1:${muet} 127.0.0.1:${tronque}`,
+    });
+    const enClair = (port: number) =>
+      `GET http://127.0.0.1:${port}/ HTTP/1.1\r\nHost: x\r\n\r\n`;
+    try {
+      for (const [nom, geste] of partir)
+        expect({
+          nom,
+          ...(await fuite(sortie, enClair(muet), () => true, geste, 4_000)),
+        }).toEqual({ nom, ouverts: true, rendus: true });
+      const { socket, etat } = clientBrut(sortie.port, enClair(tronque));
+      const coupe = await attendre(() => etat.fini, 4_000);
+      socket.destroy();
+      expect({
+        coupe: coupe !== null,
+        debut: etat.recu.split("\r\n")[0],
+      }).toEqual({ coupe: true, debut: "HTTP/1.1 200 OK" });
+      expect(await premiereLigne(sortie.port, SANTE)).toBe("HTTP/1.1 200 OK");
+    } finally {
+      await sortie.arreter();
+    }
+  }, 60_000);
 });

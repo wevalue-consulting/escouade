@@ -338,6 +338,12 @@ export async function demarrerSortie(
     resoudre?: Resolveur;
     /** Pour les tests : 0 prend un port libre. */
     port?: number;
+    /** Pour les tests : les échéances d'un tunnel (#1020), celles du filtre sinon. */
+    echeances?: {
+      tunnelIdleMs: number;
+      tunnelClosingMs: number;
+      upstreamAnswerMs: number;
+    };
   } = {},
 ): Promise<{ ok: true; port: number } | { ok: false; erreur: string }> {
   const journal = options.journal ?? ((ligne: string) => console.log(ligne));
@@ -369,6 +375,7 @@ export async function demarrerSortie(
     // port (tout nom sous `*`) est résolu pour être jugé : il part au DNS même s'il est refusé ensuite.
     // C'est la limite de #999.
     judgeNamesBeforeResolving: true,
+    ...options.echeances,
     ownRoutes: routesDeSortie(admis, {
       journal,
       ...(options.resoudre ? { resoudre: options.resoudre } : {}),
