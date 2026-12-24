@@ -415,12 +415,8 @@ class Annexes {
             : parent === undefined
               ? ", réponse"
               : `, réponse au commentaire ${parent + 1}`;
-        // « Résolu » vaut pour la discussion : une réponse suit le commentaire auquel elle répond.
-        const resolved =
-          thread?.resolved ||
-          (parent !== undefined && this.comments[parent].thread?.resolved);
         sink.add({
-          text: `[commentaire ${index + 1}]${by}${reply}${resolved ? ", résolu" : ""} : ${annotation?.text || "(vide)"}`,
+          text: `[commentaire ${index + 1}]${by}${reply}${thread?.resolved ? ", résolu" : ""} : ${annotation?.text || "(vide)"}`,
           list: true,
         });
       });
@@ -1753,6 +1749,9 @@ type Margin = {
 const MARGINS_TITLE = "En-têtes et pieds de page :";
 const MARGIN_LABEL = { header: "En-tête :", footer: "Pied de page :" } as const;
 
+/** Commentaires remontés, d'une réponse à celui qui ouvre sa discussion (Word n'en écrit qu'un). */
+const THREAD_LIMIT = 16;
+
 /**
  * Escouade (#2009) : les discussions des commentaires d'un document Word (`commentsExtended.xml`, écrit
  * depuis Word 2013) : par paragraphe de commentaire, celui auquel il répond, et s'il est résolu.
@@ -1772,6 +1771,17 @@ function readWordThreads(bytes: Uint8Array | null): Map<string, CommentThread> {
       });
     }),
   );
+  // Word résout une discussion entière : une réponse suit le commentaire qui l'ouvre, à quelque niveau
+  // qu'elle soit. LibreOffice, lui, résout chaque commentaire à part, et écrit l'état de chacun.
+  for (const thread of threads.values()) {
+    const seen = new Set<CommentThread>();
+    let at: CommentThread | undefined = thread;
+    while (at && !seen.has(at) && seen.size < THREAD_LIMIT) {
+      if (at.resolved) thread.resolved = true;
+      seen.add(at);
+      at = at.parent === undefined ? undefined : threads.get(at.parent);
+    }
+  }
   return threads;
 }
 
@@ -1919,10 +1929,13 @@ function readWord(
         }),
       );
     }
-    const threads =
-      element === "w:comment"
-        ? readWordThreads(part("commentsExtended"))
-        : new Map<string, CommentThread>();
+    let threads = new Map<string, CommentThread>();
+    try {
+      if (element === "w:comment")
+        threads = readWordThreads(part("commentsExtended"));
+    } catch {
+      // Une partie abîmée ne dit rien des discussions : les commentaires, eux, ont été lus.
+    }
     for (const slot of slots) {
       const annotation = found.get(slot.id);
       if (element === "w:comment") {

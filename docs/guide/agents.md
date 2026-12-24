@@ -799,7 +799,8 @@ aucun service extérieur. Le collègue IA le reçoit en Markdown :
   suit le texte, avec l'auteur et la date de chacun (« suppression », « ajout »). **Un commentaire résolu
   est dit « résolu »**, et une réponse dit à quel commentaire elle répond (« réponse au
   commentaire 1 »), quand le fichier le garde : un document enregistré depuis Word 2013, ou par
-  LibreOffice (#2009). Le texte lu ne
+  LibreOffice (#2009). Dans Word, une réponse suit le commentaire qui ouvre la discussion ; dans LibreOffice,
+  chacun a son propre état. Le texte lu ne
   contient ni ce qu'une modification ajoute ni ce qu'elle retire : le collègue IA le trouve dans la
   liste. Un commentaire ou une note posés sur un passage ajouté ou supprimé y gardent leur marque et leur texte,
   dans un document OpenDocument aussi (#2008) ;

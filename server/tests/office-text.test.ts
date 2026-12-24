@@ -2003,15 +2003,15 @@ describe("un commentaire résolu ou une réponse le dit (#2009)", () => {
   const lignes = (text: string) =>
     text.split("\n").filter((line) => /^\[commentaire \d+\] \(/.test(line));
 
-  const word = (extended: string | null) => {
+  const word = (extended: string | null, raw?: Uint8Array) => {
     const W14 =
       'xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"';
     const comment = (id: number, ...paras: string[]) =>
       `<w:comment w:id="${id}" w:author="A${id}">${paras.map((para) => `<w:p ${W14} w14:paraId="${para}"><w:r><w:t>${para}</w:t></w:r></w:p>`).join("")}</w:comment>`;
     return docx(
-      `<w:p><w:r><w:t>Corps</w:t></w:r>${[1, 2, 3, 4].map((id) => `<w:r><w:commentReference w:id="${id}"/></w:r>`).join("")}</w:p>`,
+      `<w:p><w:r><w:t>Corps</w:t></w:r>${[1, 2, 3, 4, 5].map((id) => `<w:r><w:commentReference w:id="${id}"/></w:r>`).join("")}</w:p>`,
       {
-        comments: `${comment(1, "0A", "0B")}${comment(2, "0C")}${comment(3, "0D")}${comment(4, "0E")}`,
+        comments: `${comment(1, "0A", "0B")}${comment(2, "0C")}${comment(3, "0D")}${comment(4, "0E")}${comment(5, "0F")}`,
         ...(extended === null
           ? {}
           : {
@@ -2021,6 +2021,7 @@ describe("un commentaire résolu ou une réponse le dit (#2009)", () => {
                 {
                   name: "word/commentsExtended.xml",
                   data: `<?xml version="1.0"?><w15:commentsEx xmlns:w15="http://schemas.microsoft.com/office/word/2012/wordml">${extended}</w15:commentsEx>`,
+                  ...(raw ? { raw } : {}),
                 },
               ],
             }),
@@ -2033,7 +2034,7 @@ describe("un commentaire résolu ou une réponse le dit (#2009)", () => {
       lignes(
         await textOf(
           word(
-            '<w15:commentEx w15:paraId="0B" w15:done="1"/><w15:commentEx w15:paraId="0C" w15:paraIdParent="0B" w15:done="0"/><w15:commentEx w15:paraId="0D" w15:done="0"/><w15:commentEx w15:paraId="0E" w15:paraIdParent="FF" w15:done="0"/>',
+            '<w15:commentEx w15:paraId="0B" w15:done="1"/><w15:commentEx w15:paraId="0C" w15:paraIdParent="0B" w15:done="0"/><w15:commentEx w15:paraId="0D" w15:done="0"/><w15:commentEx w15:paraId="0E" w15:paraIdParent="FF" w15:done="0"/><w15:commentEx w15:paraId="0F" w15:paraIdParent="0C"/>',
           ),
         ),
       ),
@@ -2042,6 +2043,7 @@ describe("un commentaire résolu ou une réponse le dit (#2009)", () => {
       "[commentaire 2] (A2), réponse au commentaire 1, résolu : 0C",
       "[commentaire 3] (A3) : 0D",
       "[commentaire 4] (A4), réponse : 0E",
+      "[commentaire 5] (A5), réponse au commentaire 2, résolu : 0F",
     ]);
   });
 
@@ -2051,7 +2053,20 @@ describe("un commentaire résolu ou une réponse le dit (#2009)", () => {
       "[commentaire 2] (A2) : 0C",
       "[commentaire 3] (A3) : 0D",
       "[commentaire 4] (A4) : 0E",
+      "[commentaire 5] (A5) : 0F",
     ]);
+  });
+
+  test("Word : deux commentaires qui se répondent en boucle ne font pas tourner la lecture ; une partie abîmée laisse lire les commentaires", async () => {
+    const boucle =
+      '<w15:commentEx w15:paraId="0B" w15:paraIdParent="0C"/><w15:commentEx w15:paraId="0C" w15:paraIdParent="0B"/>';
+    expect(lignes(await textOf(word(boucle))).slice(0, 2)).toEqual([
+      "[commentaire 1] (A1), réponse au commentaire 2 : 0A / 0B",
+      "[commentaire 2] (A2), réponse au commentaire 1 : 0C",
+    ]);
+    expect(lignes(await textOf(word(boucle, POISON)))[1]).toBe(
+      "[commentaire 2] (A2) : 0C",
+    );
   });
 
   test("OpenDocument : les attributs de LibreOffice, dans le texte comme dans un passage supprimé", async () => {
@@ -2067,7 +2082,8 @@ describe("un commentaire résolu ou une réponse le dit (#2009)", () => {
       ),
     ).toEqual([
       "[commentaire 1] (c1), résolu : t",
-      "[commentaire 2] (c2), réponse au commentaire 1, résolu : t",
+      // LibreOffice garde ouverte une réponse à un commentaire résolu, et l'écrit.
+      "[commentaire 2] (c2), réponse au commentaire 1 : t",
       "[commentaire 3] (c3), résolu : t",
       "[commentaire 4] (c4) : t",
     ]);
