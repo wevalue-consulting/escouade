@@ -195,6 +195,12 @@ import { FollowScroll, RESUME_PX, useFollowIntent } from "./follow-intent";
 import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
 import { LectureAgenda } from "./lecture-agenda";
 import { MessageMarks } from "./message-reactions";
+import {
+  OUBLIER,
+  RelireSouvenirs,
+  SouvenirRetenu,
+  souvenirRetenu,
+} from "./souvenir-retenu";
 import { waitingForNetwork } from "./offline-notice";
 import { usePacedReveal } from "./paced-reveal";
 import {
@@ -204,12 +210,6 @@ import {
   TranscriptionsDuFil,
 } from "./relire-transcription";
 import { ResearchResults } from "./research-results";
-import {
-  OUBLIER,
-  RelireSouvenirs,
-  SouvenirRetenu,
-  souvenirRetenu,
-} from "./souvenir-retenu";
 import {
   LiveSpeaker,
   lignesDuTeteATete,
