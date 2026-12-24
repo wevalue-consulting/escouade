@@ -16,6 +16,7 @@ import {
   HOTE_INTROUVABLE,
 } from "./support/erreurs-reseau";
 import { liensLitteraux } from "./support/liens-markdown";
+import { tempsProcesseur } from "./support/temps-processeur";
 
 /*
  * Escouade (#476, revue de la PR 468) : les formes d'adresse que `PORTE_UNE_ADRESSE` ne reconnaissait
@@ -1824,17 +1825,25 @@ describe("0,4 Mo de blancs, de contrôles, de U+FFFD ou de VT : moins de 50 ms a
     lire();
     let meilleure = Number.POSITIVE_INFINITY;
     for (let fois = 0; fois < 3; fois++) {
-      const debut = performance.now();
-      lire();
-      meilleure = Math.min(meilleure, performance.now() - debut);
+      meilleure = Math.min(meilleure, tempsProcesseur(lire));
     }
     return meilleure;
   }
   const suite = (motif: string) =>
     motif.repeat(Math.ceil(400_000 / motif.length)).slice(0, 400_000);
+  /** Un test par texte, nommé par son début : ensemble, ils passaient les 5 s d'un seul test. */
+  const debuts = (textes: string[]) =>
+    textes.map((texte): [string, string] => [texte.slice(0, 30), texte]);
+  function seLitVite(texte: string) {
+    const erreur = new TypeError(texte);
+    for (const siAdresse of ["taire", "couper"] as const) {
+      const ms = duree(() => messageDuReseau(erreur, siAdresse));
+      expect({ siAdresse, lent: ms >= 50 }).toEqual({ siAdresse, lent: false });
+    }
+  }
 
-  test("sans adresse, ou après un hôte et son ancre que le registre doit trouver", () => {
-    for (const texte of [
+  test.each(
+    debuts([
       `a${suite(" ")}b`,
       `a${suite("\n")}b`,
       `a${suite("\u000B")}b`,
@@ -1861,21 +1870,14 @@ describe("0,4 Mo de blancs, de contrôles, de U+FFFD ou de VT : moins de 50 ms a
       suite(".ａ.test/chemin "),
       suite(" .ａ.ｔｅｓｔ "),
       `.stockage.ｔｅｓｔ\n#jeton ${suite("ｂ.１. ")}`,
-    ]) {
-      const erreur = new TypeError(texte);
-      for (const siAdresse of ["taire", "couper"] as const) {
-        const ms = duree(() => messageDuReseau(erreur, siAdresse));
-        expect({
-          texte: texte.slice(0, 30),
-          siAdresse,
-          lent: ms >= 50,
-        }).toEqual({ texte: texte.slice(0, 30), siAdresse, lent: false });
-      }
-    }
-  });
+    ]),
+  )(
+    "sans adresse, ou après un hôte et son ancre que le registre doit trouver : %j",
+    (_debut, texte) => seLitVite(texte),
+  );
 
-  test("des sosies et des points encodés (#1037), et des noms après un caractère encodé (revue de la PR 1042)", () => {
-    for (const texte of [
+  test.each(
+    debuts([
       // #1037 : des étiquettes suivies d'un sosie ou d'un point encodé, que la règle relirait depuis
       // chacune sans la garde de `DANS_UN_NOM`, des sosies seuls, des `%`, puis les formes d'avant
       // avec un sosie à la place du point.
@@ -1914,18 +1916,11 @@ describe("0,4 Mo de blancs, de contrôles, de U+FFFD ou de VT : moins de 50 ms a
       `a${suite("%E3%81%82a\u3002")}b`,
       `a${suite("%E3%80a%2E")}b`,
       `a${suite("%E3%80%E3%80%82a")}b`,
-    ]) {
-      const erreur = new TypeError(texte);
-      for (const siAdresse of ["taire", "couper"] as const) {
-        const ms = duree(() => messageDuReseau(erreur, siAdresse));
-        expect({
-          texte: texte.slice(0, 30),
-          siAdresse,
-          lent: ms >= 50,
-        }).toEqual({ texte: texte.slice(0, 30), siAdresse, lent: false });
-      }
-    }
-  });
+    ]),
+  )(
+    "des sosies et des points encodés (#1037), et des noms après un caractère encodé (revue de la PR 1042) : %j",
+    (_debut, texte) => seLitVite(texte),
+  );
 });
 
 describe("une valeur longue sans adresse se lit vite (#476, #514)", () => {

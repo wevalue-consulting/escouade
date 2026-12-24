@@ -16,6 +16,7 @@ import {
   REFUSES_LISIBLES_891,
   SANS_SECRET_891,
 } from "./fixtures/corpus-secrets-891";
+import { tempsProcesseur } from "./support/temps-processeur";
 
 describe("chaque forme relevée sur l'issue 891 est masquée et refusée", () => {
   for (const [famille, textes] of Object.entries(CORPUS_SECRETS_891))
@@ -386,10 +387,12 @@ describe("chaque règle de #891 reste linéaire", () => {
     ["Authorization: Basic [private value]$( "],
   ])("%j répété : 200 000 caractères en moins de 150 ms", (morceau) => {
     const texte = repete(morceau);
-    const debut = performance.now();
-    const une = maskSecretsInText(texte);
-    hidesSecret({ command: texte });
-    expect(performance.now() - debut).toBeLessThan(150);
+    let une = "";
+    const ms = tempsProcesseur(() => {
+      une = maskSecretsInText(texte);
+      hidesSecret({ command: texte });
+    });
+    expect(ms).toBeLessThan(150);
     expect(maskSecretsInText(une)).toBe(une);
   });
 });
