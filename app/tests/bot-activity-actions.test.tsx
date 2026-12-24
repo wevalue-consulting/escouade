@@ -90,7 +90,7 @@ test("says what it lists, and does not claim the Bot has done nothing", async ()
   expect(view.queryByText("Nothing has finished yet.")).toBeNull();
   expect(
     view.getByText(
-      "Tasks you give this Bot, its routines and its goals show up here. Message it to give it a first task.",
+      "This Bot's handoffs, routines, goals, follow-ups and approvals show up here. Message it to give it a first piece of work.",
     ),
   ).toBeTruthy();
 });

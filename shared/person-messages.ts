@@ -79,7 +79,7 @@ const CATALOGUE = {
     params: {},
     fr: () =>
       "Ce passage de relais n'est plus en cours ni en attente. Rechargez la page pour voir ce qu'il est devenu.",
-    en: () => "That delegated task is not running or queued.",
+    en: () => "That handoff is not running or queued.",
   } satisfies Entry<Record<never, never>>,
 
   "followup.not_cancellable": {

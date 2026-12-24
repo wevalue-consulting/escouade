@@ -70,7 +70,7 @@ en dur.
 | routine, Routines | tâche programmée, Tâches programmées | routine |
 | check-in | point de suivi | |
 | responsibility | responsabilité | |
-| handoff, bring in a Bot ; Delegated task (in a Bot's Activity) | passage de relais, faire intervenir un collègue IA, passer le relais. Dans l'activité du collègue IA, sa ligne porte « Passage de relais », puis « Confié à <nom> » ou « Demandé par <nom> » ; « Impossible d'arrêter le passage de relais » (#740). L'anglais d'origine de l'activité reste « Delegated task » | tâche confiée, qui est la tâche d'un point de suivi |
+| Handoff, bring in a Bot | passage de relais, faire intervenir un collègue IA, passer le relais. Dans l'activité du collègue IA, sa ligne porte « Passage de relais », puis « Confié à <nom> » ou « Demandé par <nom> » ; « Impossible d'arrêter le passage de relais » (#740). En anglais, l'activité dit « Handoff » depuis #955, au lieu de « Delegated task » d'origine, qui nomme la tâche d'un point de suivi | tâche confiée, qui est la tâche d'un point de suivi ; Delegated task en anglais |
 | Recorder | Enregistreur | |
 | Bot computer, the computers Bots work on | ordinateur du collègue IA | bac à sable, conteneur |
 | browser (of a Bot) | navigateur du collègue IA | |

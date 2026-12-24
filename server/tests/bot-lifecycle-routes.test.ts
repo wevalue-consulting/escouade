@@ -284,7 +284,7 @@ describe("Bot lifecycle routes", () => {
     });
   });
 
-  test("stopping a delegated task is audited; an unknown one is a 404", async () => {
+  test("stopping a handoff is audited; an unknown one is a 404", async () => {
     const { rows, hono } = app();
     const missing = await hono.request(
       "http://t/api/bots/bot-1/activity/handoffs/stop",
@@ -293,7 +293,7 @@ describe("Bot lifecycle routes", () => {
     expect(missing.status).toBe(404);
     // Escouade (#955) : la phrase d'avant, et le code que l'interface traduit.
     expect(await missing.json()).toEqual({
-      error: "That delegated task is not running or queued.",
+      error: "That handoff is not running or queued.",
       code: "handoff.not_stoppable",
       params: {},
     });
@@ -303,7 +303,7 @@ describe("Bot lifecycle routes", () => {
     );
     expect(unnamed.status).toBe(400);
     expect(await unnamed.json()).toEqual({
-      error: "Which delegated task?",
+      error: "Which handoff?",
       code: "request.invalid",
       params: {},
     });

@@ -369,14 +369,14 @@ describe("les erreurs courantes et l'activité d'un collègue IA", () => {
       "succeeded",
     ])
       expect(activityStatus(status)).not.toBe(status);
-    expectFrench(activityTitle("Delegated task"));
+    expectFrench(activityTitle("Handoff"));
     expectFrench(activityTitle("Run of Point du matin"));
-    expectFrench(activityDetail({ detail: "Delegated to Assistant" }));
+    expectFrench(activityDetail({ detail: "Handed to Assistant" }));
     expectFrench(activityDetail({ detail: "Asked by Assistant" }));
     // Escouade (#740) : un relais est un passage de relais, jamais une « Tâche confiée », le mot de
     // la tâche démarrée depuis un point de suivi.
-    expect(activityTitle("Delegated task")).toBe("Passage de relais");
-    expect(activityDetail({ detail: "Delegated to Assistant" })).toBe(
+    expect(activityTitle("Handoff")).toBe("Passage de relais");
+    expect(activityDetail({ detail: "Handed to Assistant" })).toBe(
       "Confié à Assistant",
     );
     expect(activityDetail({ detail: "Asked by Assistant" })).toBe(

@@ -545,7 +545,7 @@ describe("Activity and attention", () => {
     );
   });
 
-  test("stopping a delegated task finishes only that person's hop", async () => {
+  test("stopping a handoff finishes only that person's hop", async () => {
     expect(
       await activity.stopHandoff(other, bot, `${prefix}-hop-queued`),
     ).toBeNull();

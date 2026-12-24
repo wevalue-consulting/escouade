@@ -64,12 +64,13 @@ const ICONS: Record<ActivityKind, typeof IconBell> = {
 
 /*
  * Escouade (#740) : `handoff` est un passage de relais entre collègues IA. « Tâche confiée » est la
- * tâche démarrée depuis un point de suivi (`server/src/tasks/`), que **Sujets** marque ainsi.
+ * tâche démarrée depuis un point de suivi (`server/src/tasks/`), que **Sujets** marque ainsi. #955 : en
+ * anglais, « Handoff » et « Delegated task » les distinguent de même.
  */
 const KIND_LABEL: Record<ActivityKind, string> = {
   routine: t("Tâche programmée", "Routine"),
   responsibility: t("Objectif", "Goal"),
-  handoff: t("Passage de relais", "Delegated task"),
+  handoff: t("Passage de relais", "Handoff"),
   approval: t("Validation", "Approval"),
   question: t("Question", "Question"),
   follow_up: t("Relance", "Follow-up"),
@@ -407,8 +408,8 @@ function NoActivityYet({
       title={t("Aucune activité pour l'instant", "No activity yet")}
     >
       {t(
-        "Les tâches que vous confiez à ce collègue IA, ses tâches programmées et ses objectifs s'affichent ici. Écrivez-lui pour lui confier une première tâche.",
-        "Tasks you give this Bot, its routines and its goals show up here. Message it to give it a first task.",
+        "Les passages de relais, les tâches programmées, les objectifs, les relances et les validations de ce collègue IA s'affichent ici. Écrivez-lui pour lui confier un premier travail.",
+        "This Bot's handoffs, routines, goals, follow-ups and approvals show up here. Message it to give it a first piece of work.",
       )}
     </PageEmpty>
   );

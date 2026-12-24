@@ -108,7 +108,7 @@ export function createBotLifecycleRoutes(
   };
 
   /**
-   * Escouade (#549) : un geste d'arrêt (mettre en pause, arrêter une tâche confiée) se fait même
+   * Escouade (#549) : un geste d'arrêt (mettre en pause, arrêter un passage de relais) se fait même
    * quand le registre est en panne. Sa ligne s'écrit après lui, au mieux, et une ligne manquée part
    * au journal du serveur (`bot-audit-write-failed`). Un registre en panne n'empêche jamais d'arrêter
    * un collègue IA.
@@ -348,7 +348,7 @@ export function createBotLifecycleRoutes(
       if (agent instanceof Response) return agent;
       const { id } = await body(context);
       if (typeof id !== "string" || !id)
-        return context.json(invalidRequest("Which delegated task?"), 400);
+        return context.json(invalidRequest("Which handoff?"), 400);
       const stopped = await activity.stopHandoff(
         context.var.actor.id,
         agent.id,

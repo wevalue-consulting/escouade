@@ -65,7 +65,7 @@ export type ActivityItem = {
   at: string;
   channelId: string | null;
   needsYou: boolean;
-  /** A delegated task the server says can still be stopped. */
+  /** A handoff the server says can still be stopped. */
   stoppable: boolean;
   /** A follow-up the server says can still be cancelled. */
   cancellable: boolean;

@@ -71,8 +71,8 @@ const BOT = "assistant";
 const relais = (overrides: Partial<ActivityItem> = {}): ActivityItem => ({
   id: "hop-1",
   kind: "handoff",
-  title: "Delegated task",
-  detail: "Delegated to Analyste",
+  title: "Handoff",
+  detail: "Handed to Analyste",
   status: "running",
   at: new Date().toISOString(),
   channelId: null,
@@ -82,7 +82,11 @@ const relais = (overrides: Partial<ActivityItem> = {}): ActivityItem => ({
   ...overrides,
 });
 
-async function drawn(inProgress: ActivityItem[], completed: ActivityItem[]) {
+async function drawn(
+  inProgress: ActivityItem[],
+  completed: ActivityItem[],
+  attendu = "En cours",
+) {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
@@ -112,7 +116,7 @@ async function drawn(inProgress: ActivityItem[], completed: ActivityItem[]) {
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
-  await view.findByText("En cours");
+  await view.findByText(attendu);
   return view;
 }
 
@@ -144,6 +148,8 @@ test("un relais se lit « Passage de relais », jamais « Tâche confiée »", a
     "Confiée à",
     "Demandée par",
     "Delegated",
+    "Handoff",
+    "Handed",
     "Asked by",
   ])
     expect(text).not.toContain(ancien);
@@ -222,4 +228,39 @@ test("une relance déjà faite, qu'on annule : sa ligne le dit, en français (#9
       Response.json(personError("followup.not_cancellable"), { status: 404 }),
     ),
   ).toBe("Cette relance a déjà eu lieu ou a été annulée.");
+});
+
+/** Escouade (#955) : en anglais, le relais ne porte plus le nom d'une tâche de point de suivi. */
+test("en anglais, un relais se lit « Handoff », jamais « Delegated task »", async () => {
+  setLocale("en");
+  try {
+    const source = join(
+      import.meta.dir,
+      "../src/components/bot-profile/activity.tsx",
+    );
+    const francais = BotActivitySections;
+    ({ BotActivitySections } = (await import(`${source}?en-955`)) as {
+      BotActivitySections: typeof Sections;
+    });
+    try {
+      const view = await drawn([relais()], [], "In progress");
+      const text = view.container.textContent ?? "";
+      expect(view.getByTitle("Handoff").textContent).toBe("Handoff");
+      expect(text).toContain("Handoff · ");
+      expect(text).toContain("Handed to Analyste");
+      expect(text).not.toContain("elegated");
+    } finally {
+      BotActivitySections = francais;
+    }
+  } finally {
+    setLocale("fr");
+  }
+});
+
+/** Escouade (#955) : l'activité ne montre aucune tâche de point de suivi, et l'état vide ne le dit plus. */
+test("l'état vide dit ce que l'activité montrera, sans parler de tâches confiées", async () => {
+  const view = await drawn([], [], "Aucune activité pour l'instant");
+  const text = view.container.textContent ?? "";
+  expect(text).toContain("Les passages de relais, les tâches programmées");
+  expect(text).not.toContain("tâches que vous confiez");
 });

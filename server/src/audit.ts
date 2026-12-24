@@ -772,7 +772,7 @@ export const auditEventTypes = [
   "bot.external_endpoint_refused",
   /*
    * A Bot's lifecycle as one person runs it: paused, resumed, reset, how loudly it may reach them,
-   * a follow-up it scheduled for itself, and a delegated task somebody stopped. See agents/lifecycle.ts.
+   * a follow-up it scheduled for itself, and a handoff somebody stopped. See agents/lifecycle.ts.
    */
   "bot.paused",
   "bot.resumed",

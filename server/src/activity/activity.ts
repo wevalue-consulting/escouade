@@ -85,7 +85,7 @@ export type ActivityItem = {
   channelId: string | null;
   /** Whether this item needs the person to do something. */
   needsYou: boolean;
-  /** A delegated task that can still be stopped from Activity. */
+  /** A handoff that can still be stopped from Activity. */
   stoppable: boolean;
   /** A follow-up that can still be cancelled. */
   cancellable: boolean;
@@ -433,7 +433,7 @@ export function createActivityStore(database: Database) {
         }
       }
 
-      // Delegated tasks: hops this Bot asked for, or was asked to do, on this person's behalf.
+      // Handoffs: hops this Bot asked for, or was asked to do, on this person's behalf.
       const hops = await database
         .select()
         .from(workItems)
@@ -458,8 +458,8 @@ export function createActivityStore(database: Database) {
         const item: ActivityItem = {
           id: hop.key,
           kind: "handoff",
-          title: clip(work.task, 120) ?? "Delegated task",
-          detail: asked ? `Delegated to ${other}` : `Asked by ${other}`,
+          title: clip(work.task, 120) ?? "Handoff",
+          detail: asked ? `Handed to ${other}` : `Asked by ${other}`,
           status: hop.finishedAt
             ? hop.lastError === "Stopped by the person"
               ? "stopped"
@@ -665,7 +665,7 @@ export function createActivityStore(database: Database) {
     },
 
     /**
-     * Stop a delegated task that has not finished, on this person's behalf.
+     * Stop a handoff that has not finished, on this person's behalf.
      *
      * Marked finished with a reason, which the hop runner reads as "no longer mine": a queued hop is
      * never claimed, and one being delivered has its relay dropped because `finish` answers false.
@@ -792,7 +792,7 @@ export function createActivityStore(database: Database) {
             APPROVAL_CARDS.includes(row.toolName) ? "approvals" : "questions"
           ] += row.total;
 
-      // A delegated task that ran out of attempts: the chain stopped and only the person can pick it up.
+      // A handoff that ran out of attempts: the chain stopped and only the person can pick it up.
       const handoffs = await database
         .select({
           agentId: sql<string>`${workItems.payload}->>'fromBotId'`,

@@ -226,13 +226,13 @@ export function memorySourceStatus(status: string): string {
 /**
  * Le titre d'un élément de l'activité : les titres de repli du serveur, en français.
  *
- * Escouade (#740) : « Delegated task » est le repli d'un relais sans texte de tâche
+ * Escouade (#740) : « Handoff » est le repli d'un relais sans texte de tâche
  * (`server/src/activity/activity.ts`) : un passage de relais, jamais une « Tâche confiée », qui est
  * la tâche démarrée depuis un point de suivi.
  */
 export function activityTitle(title: string): string {
   if (locale() !== "fr") return title;
-  if (title === "Delegated task") return "Passage de relais";
+  if (title === "Handoff") return "Passage de relais";
   if (title === "Follow-up") return "Relance";
   if (title === "Routine") return "Tâche programmée";
   if (title.startsWith("Run of ")) return `Exécution ${de(title.slice(7))}`;
@@ -251,8 +251,8 @@ export function activityDetail(item: {
 }): string | null {
   if (locale() !== "fr" || item.detail === null) return item.detail;
   if (item.detailFr) return item.detailFr;
-  if (item.detail.startsWith("Delegated to "))
-    return `Confié à ${item.detail.slice(13)}`;
+  if (item.detail.startsWith("Handed to "))
+    return `Confié à ${item.detail.slice(10)}`;
   if (item.detail.startsWith("Asked by "))
     return `Demandé par ${item.detail.slice(9)}`;
   return outcomeForPerson(item.detail);

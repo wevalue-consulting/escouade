@@ -88,7 +88,7 @@ test("with nothing at all, one empty state says what will show here and how", as
   expect(view.getByText("No activity yet")).toBeTruthy();
   expect(
     view.getByText(
-      "Tasks you give this Bot, its routines and its goals show up here. Message it to give it a first task.",
+      "This Bot's handoffs, routines, goals, follow-ups and approvals show up here. Message it to give it a first piece of work.",
     ),
   ).toBeTruthy();
   // Not three empty sections.
