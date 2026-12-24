@@ -29,6 +29,7 @@ import {
   lancerSuite,
   ligneDuJugement,
   mutantsDemandes,
+  sansEchec,
   verifierLesTextes,
 } from "./support/mutants";
 
@@ -194,7 +195,7 @@ verifierLesTextes(
   })),
 );
 
-if ((await runSuite()).verdict !== "survit") {
+if (!sansEchec(await runSuite())) {
   console.error(
     `${SUITE} (-t « ${TESTS_DE_LA_MEMOIRE} ») échoue sans mutant : rien à mesurer.`,
   );

@@ -215,10 +215,7 @@ export async function runSuites(suites: string[]): Promise<{
   for (const line of run.sortie.split("\n")) {
     const header = suites.find((name) => line.trim() === `${name}:`);
     if (header) current = header;
-    else if (
-      line.startsWith("(fail) ") &&
-      !line.startsWith("(fail) (unnamed)")
-    ) {
+    else if (estUnTestNommeEnEchec(line)) {
       failedTests++;
       if (current) failedSuites.add(current);
     }
@@ -307,8 +304,16 @@ export const AFFICHE: Record<Verdict, string> = {
   invalide: "INVALIDE",
 };
 
-/** Escouade (#517) : un verdict, et pour un mutant invalide, la première erreur de chargement. */
-export type Jugement = { verdict: Verdict; chargement?: string };
+/**
+ * Escouade (#517) : un verdict, et pour un mutant invalide, la première erreur de chargement. Escouade
+ * (#542) : `horsTest` dit qu'une suite a échoué sans qu'aucun test nommé n'échoue : le mutant survit,
+ * et la même suite sans mutant n'est pas verte ({@link sansEchec}).
+ */
+export type Jugement = {
+  verdict: Verdict;
+  chargement?: string;
+  horsTest?: true;
+};
 
 /**
  * Escouade (#517) : ce qu'un lancement dit du mutant, pour les bancs qui jugent eux-mêmes (ceux qui
@@ -316,15 +321,34 @@ export type Jugement = { verdict: Verdict; chargement?: string };
  *
  * - **invalide** : un fichier ne se charge plus (`erreursDeChargement`), que la suite ait échoué ou
  *   non. Ces bancs le comptaient tué, puisque la suite sortait en erreur.
- * - **tué** : la suite n'a pas réussi (code non nul, ou borne atteinte). Ces bancs comptent ainsi depuis
- *   toujours, une erreur levée hors d'un test comprise ; le banc commun, lui, ne compte qu'un test
- *   nommé en échec. Cet écart est gardé : le changer changerait des verdicts.
- * - **survit** : la suite a réussi.
+ * - **tué** : un test nommé a échoué, ou la borne est atteinte. Escouade (#542) : la règle du banc
+ *   commun. Ces bancs comptaient aussi une erreur levée hors de tout test ; mesuré le 24 décembre
+ *   2026 sur les treize bancs concernés, aucun verdict ne tenait à cet écart.
+ * - **survit** : aucun test nommé n'a échoué. `horsTest` dit que la suite a échoué quand même.
  */
 export function jugerLeLancement(run: Lancement): Jugement {
   const [chargement] = run.erreursDeChargement;
   if (chargement !== undefined) return { verdict: "invalide", chargement };
-  return { verdict: run.ok ? "survit" : "tué" };
+  if (run.borneAtteinte || testsNommesEnEchec(run.sortie).length > 0)
+    return { verdict: "tué" };
+  return run.ok ? { verdict: "survit" } : { verdict: "survit", horsTest: true };
+}
+
+/**
+ * Escouade (#542) : ce qu'un banc exige de chaque suite avant son premier mutant : elle passe, sans
+ * erreur hors d'un test non plus. Un mutant « tué » par une suite déjà rouge ne prouve rien.
+ */
+export function sansEchec(jugement: Jugement): boolean {
+  return jugement.verdict === "survit" && !jugement.horsTest;
+}
+
+/** Les lignes `(fail)` des tests nommés en échec, telles que bun les écrit. */
+function testsNommesEnEchec(sortie: string): string[] {
+  return sortie.split("\n").filter(estUnTestNommeEnEchec);
+}
+
+function estUnTestNommeEnEchec(ligne: string): boolean {
+  return ligne.startsWith("(fail) ") && !ligne.startsWith("(fail) (unnamed)");
 }
 
 /**
@@ -343,7 +367,8 @@ export async function jugerLesSuites(
   for (const juger of suites) {
     const lu = await juger();
     if (lu.verdict === "invalide") return lu;
-    if (lu.verdict === "tué") retenu = lu;
+    if (lu.verdict === "tué" || (lu.horsTest && retenu.verdict !== "tué"))
+      retenu = lu;
   }
   return retenu;
 }
@@ -377,7 +402,10 @@ export function mutantsDemandes<M extends object>(
 
 /** Escouade (#517) : la ligne d'un mutant, avec l'erreur de chargement d'un mutant invalide. */
 export function ligneDuJugement(jugement: Jugement, nom: string): string {
-  return `${AFFICHE[jugement.verdict]} ${nom}${jugement.chargement ? ` (${jugement.chargement})` : ""}`;
+  const precision =
+    jugement.chargement ??
+    (jugement.horsTest ? "la suite échoue, mais aucun test nommé" : undefined);
+  return `${AFFICHE[jugement.verdict]} ${nom}${precision ? ` (${precision})` : ""}`;
 }
 
 /**

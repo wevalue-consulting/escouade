@@ -184,6 +184,9 @@ describe("chaque banc de mutants passe par le banc commun (#354, #364)", () => {
         nom,
         juge: texte.includes("jugerLeLancement("),
         bilan: texte.includes("bilanDesMutants("),
+        // Escouade (#542) : ses suites sans mutant, vertes, erreur hors d'un test comprise.
+        reference: texte.includes("sansEchec("),
+        referenceAuVerdict: texte.includes('verdict !== "survit"'),
         // Ni le seul code de sortie, ni un mot cherché dans la sortie.
         codeDeSortieSeul: /return run\.ok\b|passed: run\.ok\b/.test(texte),
         motDansLaSortie: /\.test\(run\.sortie\)/.test(texte),
@@ -191,6 +194,8 @@ describe("chaque banc de mutants passe par le banc commun (#354, #364)", () => {
         nom,
         juge: true,
         bilan: true,
+        reference: true,
+        referenceAuVerdict: false,
         codeDeSortieSeul: false,
         motDansLaSortie: false,
       });

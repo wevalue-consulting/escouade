@@ -34,6 +34,7 @@ import {
   lancerSuite,
   ligneDuJugement,
   mutantsDemandes,
+  sansEchec,
   type Verdict,
   verifierLesTextes,
 } from "./support/mutants";
@@ -1309,7 +1310,7 @@ function juger(): Promise<Jugement> {
   );
 }
 
-if ((await juger()).verdict !== "survit") {
+if (!sansEchec(await juger())) {
   console.error("Les suites échouent sans mutant : rien à mesurer.");
   process.exit(1);
 }

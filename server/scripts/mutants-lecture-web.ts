@@ -28,6 +28,7 @@ import {
   jugerLeLancement,
   lancerSuite,
   ligneDuJugement,
+  sansEchec,
   verifierLesTextes,
 } from "./support/mutants";
 
@@ -880,7 +881,7 @@ const measured = only.length
   : MUTANTS;
 
 for (const suite of new Set(measured.map((m) => m.suite ?? RULE_SUITE)))
-  if ((await runSuite(suite)).verdict !== "survit") {
+  if (!sansEchec(await runSuite(suite))) {
     console.error(`${suite.file} échoue sans mutant : rien à mesurer.`);
     process.exit(1);
   }

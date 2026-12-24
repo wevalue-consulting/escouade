@@ -379,13 +379,32 @@ describe("un banc qui juge lui-même passe par le juge commun (#517)", () => {
       /^INVALIDE le module importé n'existe plus \(error: Cannot find module '\.\/voisin-absent\.ts' from '.+cible\.ts'\)$/m,
     );
     expect(banc.sortie).toMatch(/^tué +la valeur lue change$/m);
-    expect(banc.sortie).toContain("\n1/1 mutants tués, 1 invalide.\n");
+    // #542 : un échec hors de tout test nommé ne tue pas, et il est dit.
+    expect(banc.sortie).toMatch(
+      /^SURVIT +le module lève en se chargeant \(la suite échoue, mais aucun test nommé\)$/m,
+    );
+    expect(banc.sortie).toContain("\n1/2 mutants tués, 1 invalide.\n");
     expect(banc.erreurs).toContain(
       "Un mutant INVALIDE rend un fichier illisible",
     );
     // Une fois sans mutant, une fois par mutant.
-    expect(readFileSync(marque, "utf8")).toBe("lancée\n".repeat(3));
+    expect(readFileSync(marque, "utf8")).toBe("lancée\n".repeat(4));
     expect(readFileSync(cible, "utf8")).toBe(CIBLE);
+  }, 60_000);
+
+  test("une suite qui échoue hors de tout test, sans mutant, arrête le banc (#542)", async () => {
+    const { cible, marque } = cibleEtMarque();
+    writeFileSync(cible, `${CIBLE}\nthrow new Error("déjà cassé");\n`);
+
+    const banc = await piloter(
+      { BANC_CIBLE: cible, BANC_MARQUE: marque },
+      join(import.meta.dir, "fixtures", "banc-mutants", "juge-lui-meme.ts"),
+    );
+
+    expect(banc.code).toBe(1);
+    expect(banc.sortie).toBe("");
+    expect(banc.erreurs).toContain("échoue sans mutant : rien à mesurer.");
+    expect(readFileSync(marque, "utf8")).toBe("lancée\n");
   }, 60_000);
 
   test("plusieurs suites : un INVALIDE l'emporte sur un échec d'une autre, quel que soit l'ordre (#542)", async () => {

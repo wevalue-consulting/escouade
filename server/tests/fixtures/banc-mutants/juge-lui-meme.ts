@@ -8,7 +8,9 @@
  * Il mute le module BANC_CIBLE que le test écrit (voir `illisible.ts`), et `suite-import.ts` le charge :
  * 1. le module importé n'existe plus : la suite sort en erreur sans qu'aucun test ne se lance. Ces
  *    bancs le comptaient tué, sur le seul code de sortie ; il doit être INVALIDE ;
- * 2. la valeur lue change : un test nommé échoue, il est tué.
+ * 2. la valeur lue change : un test nommé échoue, il est tué ;
+ * 3. le module lève en se chargeant : la suite échoue, mais aucun test nommé. Il survit, comme dans le
+ *    banc commun (#542).
  *
  * Le test lance ce script au lieu d'importer le banc : à l'import, le banc pose ses écouteurs de
  * signaux sur le processus qui l'importe, ici ce serait le lanceur de tests.
@@ -22,6 +24,7 @@ import {
   jugerLeLancement,
   lancerSuite,
   ligneDuJugement,
+  sansEchec,
   type Verdict,
   verifierLesTextes,
 } from "../../../scripts/support/mutants";
@@ -46,6 +49,11 @@ const MUTANTS = [
     from: "export const valeur = un;",
     to: "export const valeur = un + 1;",
   },
+  {
+    name: "le module lève en se chargeant",
+    from: "export const valeur = un;",
+    to: 'export const valeur = un;\nthrow new Error("au chargement");',
+  },
 ];
 
 async function juger(): Promise<Jugement> {
@@ -60,7 +68,7 @@ verifierLesTextes(
   })),
 );
 
-if ((await juger()).verdict !== "survit") {
+if (!sansEchec(await juger())) {
   console.error(`${suite} échoue sans mutant : rien à mesurer.`);
   process.exit(1);
 }

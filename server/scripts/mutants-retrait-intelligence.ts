@@ -28,6 +28,7 @@ import {
   lancerSuite,
   ligneDuJugement,
   mutantsDemandes,
+  sansEchec,
   verifierLesTextes,
 } from "./support/mutants";
 
@@ -332,7 +333,7 @@ for (const mutant of measured)
   runs.set(`${mutant.where ?? "server"} ${mutant.suite}`, mutant);
 for (const [run, { suite, where }] of runs) {
   const reference = await runSuite(suite, where ?? "server");
-  if (reference.jugement.verdict !== "survit") {
+  if (!sansEchec(reference.jugement)) {
     console.error(`${run} échoue sans mutant : rien à mesurer.`);
     console.error(reference.output.slice(-4000));
     process.exit(1);

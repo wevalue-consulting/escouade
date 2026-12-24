@@ -27,6 +27,7 @@ import {
   lancerSuite,
   ligneDuJugement,
   mutantsDemandes,
+  sansEchec,
   verifierLesTextes,
 } from "./support/mutants";
 
@@ -455,7 +456,7 @@ const measured = CHOISIS.filter(
   (mutant) => database || !AVEC_BASE.has(mutant.suite ?? SUITE),
 );
 for (const suite of new Set(measured.map((mutant) => mutant.suite ?? SUITE))) {
-  if ((await runSuite(suite)).verdict !== "survit") {
+  if (!sansEchec(await runSuite(suite))) {
     console.error(`${suite} échoue sans mutant : rien à mesurer.`);
     process.exit(1);
   }

@@ -23,6 +23,7 @@ import {
   lancerSuite,
   ligneDuJugement,
   mutantsDemandes,
+  sansEchec,
   verifierLesTextes,
 } from "./support/mutants";
 
@@ -282,7 +283,7 @@ const runs = new Map<string, Mutant>();
 for (const mutant of CHOISIS)
   runs.set(`${mutant.where ?? "server"} ${mutant.suite}`, mutant);
 for (const [run, { suite, where }] of runs) {
-  if ((await runSuite(suite, where ?? "server")).verdict !== "survit") {
+  if (!sansEchec(await runSuite(suite, where ?? "server"))) {
     console.error(`${run} échoue sans mutant : rien à mesurer.`);
     process.exit(1);
   }

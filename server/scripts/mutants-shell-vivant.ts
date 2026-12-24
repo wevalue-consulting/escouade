@@ -29,6 +29,7 @@ import {
   lancerSuite,
   ligneDuJugement,
   mutantsDemandes,
+  sansEchec,
   verifierLesTextes,
 } from "./support/mutants";
 
@@ -174,7 +175,7 @@ verifierLesTextes(
 // Escouade (#542) : les seuls numéros donnés en arguments, tous sinon.
 const CHOISIS = mutantsDemandes(MUTANTS);
 
-if ((await runSuite()).verdict !== "survit") {
+if (!sansEchec(await runSuite())) {
   console.error(`agent-computer ${SUITE} échoue sans mutant : rien à mesurer.`);
   process.exit(1);
 }

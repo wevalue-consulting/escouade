@@ -29,6 +29,7 @@ import {
   lancerSuite,
   ligneDuJugement,
   mutantsDemandes,
+  sansEchec,
   verifierLesTextes,
 } from "./support/mutants";
 
@@ -676,7 +677,7 @@ const measured = CHOISIS.filter(
   (mutant) => database || !mutant.suite.endsWith(".integration.test.ts"),
 );
 for (const suite of new Set(measured.map((mutant) => mutant.suite))) {
-  if ((await runSuite(suite)).verdict !== "survit") {
+  if (!sansEchec(await runSuite(suite))) {
     console.error(`${suite} échoue sans mutant : rien à mesurer.`);
     process.exit(1);
   }

@@ -37,6 +37,7 @@ import {
   lancerSuite,
   ligneDuJugement,
   mutantsDemandes,
+  sansEchec,
   verifierLesTextes,
 } from "./support/mutants";
 
@@ -317,7 +318,7 @@ const CHOISIS = mutantsDemandes(MUTANTS);
 
 const suites = [FILTER, POLICY, WIRING];
 for (const suite of suites) {
-  if ((await juger(suite)).verdict !== "survit") {
+  if (!sansEchec(await juger(suite))) {
     console.error(
       `${suite.cwd}/${suite.files.join(", ")} échoue sans mutant : rien à mesurer.`,
     );

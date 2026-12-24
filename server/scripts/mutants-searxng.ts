@@ -34,6 +34,7 @@ import {
   lancerSuite,
   ligneDuJugement,
   mutantsDemandes,
+  sansEchec,
   verifierLesTextes,
 } from "./support/mutants";
 
@@ -570,7 +571,7 @@ for (const mutant of measured)
     mutant,
   );
 for (const [run, { suite, where, only }] of runs) {
-  if ((await runSuite(suite, where ?? "server", only)).verdict !== "survit") {
+  if (!sansEchec(await runSuite(suite, where ?? "server", only))) {
     console.error(`${run} échoue sans mutant : rien à mesurer.`);
     process.exit(1);
   }
