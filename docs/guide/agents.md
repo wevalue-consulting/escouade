@@ -4442,6 +4442,11 @@ vous lui parlez : une tâche programmée lancée sans vous ne l'ouvre pas.
   Écrite avec une autre casse avant `@`, elle est nommée. Celle de la consigne d'une routine ou d'un
   objectif est nommée à chaque déclenchement, même si vous l'avez écrite : le collègue IA peut aussi
   écrire une routine.
+- **Répondre dans le fil** (#2169) : quand le collègue IA répond à un courriel de votre boîte, sa réponse,
+  envoyée ou enregistrée en brouillon, rejoint la conversation d'origine chez le destinataire. La carte
+  dit **En réponse à**, avec l'expéditeur, la date et l'objet du courriel, lus dans votre boîte et non
+  écrits par le collègue IA. Vérifiez que c'est bien celui auquel vous vouliez répondre. Si ce courriel
+  a été déplacé ou supprimé avant votre accord, rien ne part, et le collègue IA vous le dit.
 - **Un même courriel, de nouveau** (#1492) : si le collègue IA vous soumet, dans la même
   conversation, un courriel que vous avez déjà autorisé (mêmes destinataires, même objet, même
   texte), la raison de la carte le dit. « Ce même courriel est déjà parti » : la messagerie a accepté

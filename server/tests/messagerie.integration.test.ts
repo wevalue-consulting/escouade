@@ -13,10 +13,16 @@ import {
   COURRIEL_DEJA_PARTI,
   COURRIEL_PEUT_ETRE_PARTI,
 } from "../src/approvals/envoi-identique";
+import { mailOf } from "../src/approvals/mail";
 import { createApprovedActionExecutor } from "../src/approvals/execute";
-import { createApprovalService } from "../src/approvals/service";
+import {
+  ALREADY_WAITING,
+  createApprovalService,
+  DECLINED_BY_PERSON,
+} from "../src/approvals/service";
 import { createApprovalStore } from "../src/approvals/store";
 import {
+  type ApprovalAction,
   type ApprovalContinuation,
   ApprovalRefusedError,
   approvalPreview,
@@ -53,6 +59,7 @@ import {
 import { markdownText } from "../src/plugins/markdown-link";
 import { MAX_RESULT_CHARS } from "../src/plugins/mcp";
 import {
+  callTool,
   corpsTropLong,
   MAX_CORPS_ENVOI,
   NOM_NETTOYE,
@@ -2621,6 +2628,260 @@ describe("la carte nomme les destinataires que la personne n'a pas écrits (#149
 });
 
 /*
+ * #2169 : une réponse rejoint le fil du courriel reçu (`In-Reply-To`, `References`), et la carte nomme
+ * ce courriel par ce que la boîte en dit, jamais par ce que le modèle en écrit.
+ */
+describe("une réponse garde le fil du courriel reçu (#2169)", () => {
+  const FIL = "Fil";
+  const ORIGINE =
+    "zoe@ministere.test (Zoé Petit), le 1er décembre 2026 à 10:00 : « Compte rendu du comité »";
+  const recu = (champs: string[]) =>
+    [
+      `From: =?UTF-8?Q?Zo=C3=A9_Petit?= <zoe@${DOMAINE}>`,
+      `To: ${IDENTIFIANT}`,
+      "Subject: =?UTF-8?Q?Compte_rendu_du_comit=C3=A9?=",
+      "Date: Tue, 1 Dec 2026 10:00:00 +0100",
+      ...champs,
+      "",
+      "Peux-tu m'envoyer le compte rendu ?",
+    ].join("\r\n");
+  const reponse = {
+    to: [BOB],
+    subject: SUJET_ENVOI,
+    body: CORPS_ENVOI,
+    replyToFolder: FIL,
+    replyToUid: 4,
+  };
+
+  async function avecLeFil(
+    faire: (
+      autre: Awaited<ReturnType<typeof demarrerMessagerieDeTest>>,
+    ) => Promise<void>,
+  ) {
+    const autre = await demarrerMessagerieDeTest({
+      dossiers: {
+        [FIL]: {
+          messages: [
+            {
+              uid: 4,
+              raw: recu([
+                `Message-ID: <fil-2@${DOMAINE}>`,
+                `In-Reply-To: <fil-1@${DOMAINE}>`,
+                `References: <fil-0@${DOMAINE}>`,
+                ` <fil-1@${DOMAINE}> "piege`,
+              ]),
+            },
+            { uid: 5, raw: recu([]) },
+          ],
+        },
+      },
+    });
+    const avant = {
+      imap: process.env.MESSAGERIE_IMAP_URL,
+      smtp: process.env.MESSAGERIE_SMTP_URL,
+    };
+    process.env.MESSAGERIE_IMAP_URL = autre.environnement().MESSAGERIE_IMAP_URL;
+    process.env.MESSAGERIE_SMTP_URL = autre.environnement().MESSAGERIE_SMTP_URL;
+    try {
+      await faire(autre);
+    } finally {
+      process.env.MESSAGERIE_IMAP_URL = avant.imap;
+      process.env.MESSAGERIE_SMTP_URL = avant.smtp;
+      await autre.arreter();
+    }
+  }
+
+  async function carteDe(args: Record<string, unknown>) {
+    const envoi = inConversation("send_mail", args);
+    const { error } = await settled(callIn(envoi));
+    const [carte] = await cardsFor(envoi);
+    return { error, carte };
+  }
+
+  const verifierLeFil = async (brut: string | Buffer) => {
+    const lu = await simpleParser(brut);
+    expect(lu.inReplyTo).toBe(`<fil-2@${DOMAINE}>`);
+    expect(lu.references).toEqual([
+      `<fil-0@${DOMAINE}>`,
+      `<fil-1@${DOMAINE}>`,
+      `<fil-2@${DOMAINE}>`,
+    ]);
+    expect(lu.subject).toBe(SUJET_ENVOI);
+  };
+
+  test("la carte nomme le courriel d'origine, et l'envoi porte les deux en-têtes", async () => {
+    await avecLeFil(async (autre) => {
+      const { carte } = await carteDe({
+        ...reponse,
+        replyToMessage: "un autre courriel, dit le modèle",
+      });
+      if (!carte) throw new Error("l'envoi n'a pas été soumis");
+      expect(carte.action.args).toEqual({
+        ...reponse,
+        replyToMessage: ORIGINE,
+      });
+      await service.decide(aliceId, carte.id, "allow_once");
+      await resumeOnce(carte.id);
+      expect(autre.recus).toHaveLength(1);
+      expect(autre.recus[0]?.a).toEqual([BOB]);
+      await verifierLeFil(autre.recus[0]?.brut ?? "");
+    });
+  });
+
+  test("envoyée, puis le courriel d'origine rangé ailleurs : l'appel rejoué rend le reçu, et le même courriel hors du fil est dit déjà parti", async () => {
+    await avecLeFil(async (autre) => {
+      const envoi = inConversation("send_mail", reponse);
+      await settled(callIn(envoi));
+      const [carte] = await cardsFor(envoi);
+      if (!carte) throw new Error("l'envoi n'a pas été soumis");
+      await service.decide(aliceId, carte.id, "allow_once");
+      await resumeOnce(carte.id);
+      expect(autre.recus).toHaveLength(1);
+      const client = await autre.ouvrir();
+      try {
+        await client.mailboxOpen(FIL);
+        await client.messageMove("4", "Archives", { uid: true });
+      } finally {
+        await client.logout().catch(() => client.close());
+      }
+      const { value, error } = await settled(callIn(envoi));
+      expect(error).toBeUndefined();
+      expect(JSON.stringify(value)).toContain(
+        "The mail server accepted 1 address(es)",
+      );
+
+      const { replyToFolder: _, replyToUid: __, ...horsDuFil } = reponse;
+      const second = inConversation("send_mail", horsDuFil, envoi.threadId);
+      await settled(callIn(second));
+      const cartes = (await service.inbox(aliceId)).requests;
+      const nouvelle = cartes.find(
+        (demande) => demande.action.toolCallId === second.toolCallId,
+      );
+      expect(nouvelle?.action.policy?.reason).toContain(COURRIEL_DEJA_PARTI);
+      expect(autre.recus).toHaveLength(1);
+    });
+  });
+
+  test("le même courriel dans le fil puis hors du fil : ni seconde carte en attente, ni nouvelle carte après un refus", async () => {
+    await avecLeFil(async (autre) => {
+      const dansLeFil = inConversation("send_mail", reponse);
+      await settled(callIn(dansLeFil));
+      const [carte] = await cardsFor(dansLeFil);
+      if (!carte) throw new Error("l'envoi n'a pas été soumis");
+      const { replyToFolder: _, replyToUid: __, ...horsDuFil } = reponse;
+      const propose = async () => {
+        const second = inConversation(
+          "send_mail",
+          horsDuFil,
+          dansLeFil.threadId,
+        );
+        const { error } = await settled(callIn(second));
+        expect(error).toBeInstanceOf(ApprovalRefusedError);
+        expect(await cardsFor(second)).toEqual([]);
+        return (error as Error).message;
+      };
+      expect(await propose()).toBe(ALREADY_WAITING);
+      await service.decide(aliceId, carte.id, "deny");
+      expect(await propose()).toBe(DECLINED_BY_PERSON);
+      expect(autre.recus).toEqual([]);
+    });
+  });
+
+  test("arrêté pendant la relecture du courriel d'origine : rien ne part", async () => {
+    await avecLeFil(async (autre) => {
+      let lu = 0;
+      const signal = new Proxy(new AbortController().signal, {
+        // Pas encore arrêté au premier contrôle, arrêté après la relecture.
+        get: (cible, cle) =>
+          cle === "aborted" ? lu++ > 0 : Reflect.get(cible, cle, cible),
+      });
+      for (const outil of ["send_mail", "create_draft"]) {
+        lu = 0;
+        const rendu = await callTool(
+          { url: "", actorId: aliceId, signal },
+          outil,
+          { ...reponse, replyToMessage: ORIGINE },
+        );
+        expect(rendu.isError).toBe(true);
+        expect(mailOf(rendu)?.outcome).toBe(
+          outil === "send_mail" ? "not_sent" : undefined,
+        );
+      }
+      expect(autre.recus).toEqual([]);
+    });
+  });
+
+  test("le brouillon porte les deux en-têtes", async () => {
+    await avecLeFil(async (autre) => {
+      const ecrit = await callIn(inConversation("create_draft", reponse));
+      expect(ecrit.isError).toBe(false);
+      const client = await autre.ouvrir();
+      try {
+        await client.mailboxOpen("Drafts", { readOnly: true });
+        const message = await client.fetchOne("*", { source: true });
+        const source = message ? message.source : undefined;
+        if (!source) throw new Error("aucun brouillon");
+        await verifierLeFil(source);
+      } finally {
+        await client.logout().catch(() => client.close());
+      }
+    });
+  });
+
+  test("le courriel d'origine parti entre la carte et l'accord : rien n'est envoyé", async () => {
+    await avecLeFil(async (autre) => {
+      const { carte } = await carteDe(reponse);
+      if (!carte) throw new Error("l'envoi n'a pas été soumis");
+      const client = await autre.ouvrir();
+      try {
+        await client.mailboxOpen(FIL);
+        await client.messageDelete("4", { uid: true });
+      } finally {
+        await client.logout().catch(() => client.close());
+      }
+      await service.decide(aliceId, carte.id, "allow_once");
+      // Comme l'exécuteur (`approvals/execute.ts`) : un refus du connecteur est une réponse.
+      const rejouer = async (action: ApprovalAction) => {
+        const { value, error } = await settled(
+          callIn(parseApprovalContinuation(action.continuation)),
+        );
+        if (error instanceof PluginRefusedError)
+          throw new ApprovalRefusedError(error.message);
+        if (error) throw error;
+        return value;
+      };
+      await service.resume(aliceId, carte.id, {
+        validate: (action) =>
+          service.validateReentry(action, () => rejouer(action)),
+        execute: rejouer,
+        continue: async () => undefined,
+      });
+      expect(autre.recus).toEqual([]);
+      const [apres] = (await approvals.list(aliceId)).filter(
+        (demande) => demande.id === carte.id,
+      );
+      expect(apres?.result?.mail?.outcome).toBe("not_sent");
+    });
+  });
+
+  test("un courriel absent, sans identifiant, ou à moitié désigné est refusé avant la carte", async () => {
+    await avecLeFil(async (autre) => {
+      for (const [change, dit] of [
+        [{ replyToUid: 99 }, "Il n'y a pas de courriel d'uid 99"],
+        [{ replyToUid: 5 }, "n'a pas d'identifiant utilisable"],
+        [{ replyToUid: undefined }, "replyToUid est requis"],
+        [{ replyToFolder: "Absent" }, "list_folders donne les dossiers"],
+      ] as const) {
+        const { error, carte } = await carteDe({ ...reponse, ...change });
+        expect(String(error)).toContain(dit);
+        expect(carte).toBeUndefined();
+      }
+      expect(autre.recus).toEqual([]);
+    });
+  });
+});
+
+/*
  * Escouade (#1492, case 3 de #1050) : la carte d'un envoi identique, dans la même conversation, dit
  * que le premier est déjà parti, ou peut-être parti, et porte `readReasonFirst`. La phrase se lit par
  * la boîte des validations (`inbox`), comme la carte de la personne ; `readReasonFirst`, que la boîte
@@ -2962,7 +3223,9 @@ describe("hors de l'organisation : refusé avant la carte, rien ne part", () => 
   test("une copie cachée, une pièce jointe ou un expéditeur : ces arguments n'existent pas", async () => {
     expect(
       await refuseAvantLaCarte({ ...ENVOI, bcc: ["externe@ailleurs.example"] }),
-    ).toBe("send_mail ne prend pas « bcc » : seulement to, cc, subject, body.");
+    ).toBe(
+      "send_mail ne prend pas « bcc » : seulement to, cc, subject, body, replyToFolder, replyToUid.",
+    );
     expect(
       await refuseAvantLaCarte({
         ...ENVOI,
@@ -2974,7 +3237,7 @@ describe("hors de l'organisation : refusé avant la carte, rien ne part", () => 
     expect(
       await refuseAvantLaCarte({ ...ENVOI, from: "directeur@ministere.test" }),
     ).toBe(
-      "send_mail ne prend pas « from » : seulement to, cc, subject, body.",
+      "send_mail ne prend pas « from » : seulement to, cc, subject, body, replyToFolder, replyToUid.",
     );
   });
 

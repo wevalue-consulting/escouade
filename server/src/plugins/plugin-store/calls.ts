@@ -1240,16 +1240,22 @@ export function callMethods(context: StoreContext) {
       // #1980 : un dépôt à la racine de Fichiers le lit aussi, pour ne contrôler les noms (et n'ouvrir la
       // connexion) que d'un appel sans réponse. Son accord, lui, garde les règles du dépôt (#1085).
       let verificationPartielle = false;
+      // #2169 : une réponse de la messagerie, dont la carte nomme le courriel d'origine.
+      const reponseCourriel =
+        access.transport === "messagerie" &&
+        vendorArgs.replyToUid !== undefined;
+      let origineMontree: string | undefined;
       const etatDeLAppel = async (): Promise<{
         answeredCall?: true;
         approvedCall?: true;
         verificationPartielle?: true;
+        replyToMessage?: string;
       }> => {
         const call = currentApprovalContext();
         if (
           !etatLu &&
           options.approvalGate &&
-          (ecritureAgenda || depotFichiers) &&
+          (ecritureAgenda || depotFichiers || reponseCourriel) &&
           call
         ) {
           etatLu = true;
@@ -1258,6 +1264,9 @@ export function callMethods(context: StoreContext) {
               repondue: sql<boolean>`${approvalRequests.result} IS NOT NULL OR ${approvalRequests.status} IN ('consumed', 'completed', 'denied') OR ${approvalRequests.decision} = 'handled'`,
               validee: sql<boolean>`${approvalRequests.status} = 'approved'`,
               partielle: sql<boolean>`(${approvalRequests.action}->'args'->>'folderCheck') IS NOT NULL`,
+              origine: sql<
+                string | null
+              >`${approvalRequests.action}->'args'->>'replyToMessage'`,
             })
             .from(approvalRequests)
             .where(
@@ -1270,8 +1279,11 @@ export function callMethods(context: StoreContext) {
             .limit(1);
           answeredCall = demande?.repondue === true;
           approvedCall =
-            ecritureAgenda && !answeredCall && demande?.validee === true;
+            (ecritureAgenda || reponseCourriel) &&
+            !answeredCall &&
+            demande?.validee === true;
           verificationPartielle = answeredCall && demande?.partielle === true;
+          if (answeredCall) origineMontree = demande?.origine ?? undefined;
         }
         return {
           ...(answeredCall ? { answeredCall: true as const } : {}),
@@ -1279,6 +1291,7 @@ export function callMethods(context: StoreContext) {
           ...(verificationPartielle
             ? { verificationPartielle: true as const }
             : {}),
+          ...(origineMontree ? { replyToMessage: origineMontree } : {}),
         };
       };
       try {
