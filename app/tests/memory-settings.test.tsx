@@ -201,6 +201,42 @@ function servingWithheld() {
   }) as unknown as typeof fetch;
 }
 
+test("#758 : sur un fait qui ne sert plus, l'interrupteur est éteint, inactif et dit pourquoi", async () => {
+  servingWithheld();
+  setLocale("fr");
+  try {
+    const view = draw(<MemoryList />);
+    const interrupteur = (contenu: string) =>
+      view.findByRole("switch", { name: `Utiliser ce souvenir : ${contenu}` });
+    for (const [contenu, raison] of [
+      [
+        "Montant engagé : 12 400 euros.",
+        "D'un service que vous avez quitté : vos collègues IA ne s'en servent plus.",
+      ],
+      [
+        "Réunion budgétaire le mardi.",
+        "Formé avant la prise en compte de vos services : vos collègues IA ne s'en servent plus.",
+      ],
+    ] as const) {
+      const eteint = await interrupteur(contenu);
+      expect(eteint.getAttribute("aria-checked")).toBe("false");
+      expect(eteint.getAttribute("aria-disabled")).toBe("true");
+      const mention = eteint.getAttribute("aria-describedby");
+      expect(document.getElementById(mention ?? "")?.textContent).toBe(raison);
+      // Un clic n'y change rien : le choix enregistré reste celui de la personne.
+      const avant = writes.length;
+      fireEvent.click(eteint);
+      expect(writes.length).toBe(avant);
+    }
+    const actif = await interrupteur("Je préfère le matin.");
+    expect(actif.getAttribute("aria-checked")).toBe("true");
+    expect(actif.getAttribute("aria-disabled")).not.toBe("true");
+    expect(actif.getAttribute("aria-describedby")).toBeNull();
+  } finally {
+    setLocale("en");
+  }
+});
+
 test("#629 : un fait d'un service quitté est marqué, et la personne l'oublie", async () => {
   servingWithheld();
   setLocale("fr");

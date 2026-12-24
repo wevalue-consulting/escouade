@@ -204,6 +204,7 @@ function MemoryRow({
   botName: string;
 }) {
   const [editing, setEditing] = useState(false);
+  const withheldNote = useId();
   const save = useMutation(updateMemoryMutationOptions(queryClient));
   const forget = useMutation(deleteMemoryMutationOptions(queryClient));
   const update = (input: {
@@ -255,7 +256,7 @@ function MemoryRow({
         )}
         {/* Escouade (#629) : le fait reste visible et s'oublie ici ; le texte dit pourquoi il ne sert plus. */}
         {memory.withheld && (
-          <ItemDescription className="line-clamp-none">
+          <ItemDescription className="line-clamp-none" id={withheldNote}>
             {memory.withheld === "left_service"
               ? t(
                   "D'un service que vous avez quitté : vos collègues IA ne s'en servent plus.",
@@ -306,14 +307,21 @@ function MemoryRow({
         )}
       </ItemContent>
       <ItemActions>
-        {/* Binary and immediate: Bots stop or start using it when switched. */}
+        {/*
+         * Binary and immediate: Bots stop or start using it when switched.
+         *
+         * Escouade (#758) : sur un fait que les collègues IA n'utilisent plus, il ne change rien. Éteint et
+         * inactif, avec la mention de la ligne pour raison ; le choix de la personne reste enregistré, et
+         * revient si le fait sert de nouveau.
+         */}
         <Switch
           aria-label={t(
             `Utiliser ce souvenir : ${clip(memory.content)}`,
             `Use this memory: ${clip(memory.content)}`,
           )}
-          checked={memory.enabled}
-          disabled={save.isPending}
+          aria-describedby={memory.withheld ? withheldNote : undefined}
+          checked={memory.enabled && !memory.withheld}
+          disabled={save.isPending || Boolean(memory.withheld)}
           onCheckedChange={(enabled) => update({ enabled })}
         />
       </ItemActions>

@@ -152,6 +152,22 @@ const MUTANTS: Mutant[] = [
     to: '            {memory.withheld !== "left_service"',
     suites: [ECRAN],
   },
+  {
+    name: "l'interrupteur d'un fait qui ne sert plus reste allumé (#758)",
+    group: "écran",
+    file: MEMORIES,
+    from: "          checked={memory.enabled && !memory.withheld}",
+    to: "          checked={memory.enabled}",
+    suites: [ECRAN],
+  },
+  {
+    name: "l'interrupteur d'un fait qui ne sert plus se bascule encore (#758)",
+    group: "écran",
+    file: MEMORIES,
+    from: "          disabled={save.isPending || Boolean(memory.withheld)}",
+    to: "          disabled={save.isPending}",
+    suites: [ECRAN],
+  },
   // Le rappel par sens : un fournisseur qui refuse tout ne reçoit qu'une poignée d'appels.
   {
     name: "des textes différents refusés seuls de suite ne font jamais une panne",
