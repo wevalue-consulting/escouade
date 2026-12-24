@@ -481,7 +481,7 @@ for (const mode of ["click", "key", "shift"])
         await resize(view.container, 560);
         const sheet = await view.findByRole("dialog", { name: "Computer" });
         const details = await within(sheet).findByRole("region", {
-          name: /^What it would send/,
+          name: /^Event details/,
         });
         details.focus();
         if (mode === "click")

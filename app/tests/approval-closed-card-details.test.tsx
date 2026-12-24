@@ -765,3 +765,33 @@ test("#1151, la carte dit en mots l'accès de chaque destinataire lu dans Docs, 
     setLocale("en");
   }
 });
+
+// #1342 : un rappel personnel n'envoie rien, donc « What it would send » était faux en anglais.
+test.each([
+  "microsoft-365/create_event",
+  "agenda/create_reminder",
+  "agenda/create_invitation",
+])(
+  "les détails de %s portent un nom juste dans les deux langues",
+  (toolRef) => {
+    try {
+      for (const [langue, nom] of [
+        ["en", /^Event details/],
+        ["fr", /^Détails de l'événement/],
+      ] as const) {
+        setLocale(langue);
+        const view = draw(
+          <ApprovalDetails
+            subject="carte"
+            toolRef={toolRef}
+            args={{ subject: "Point", title: "Point" }}
+          />,
+        );
+        expect(view.getByRole("region", { name: nom })).toBeTruthy();
+        view.unmount();
+      }
+    } finally {
+      setLocale("en");
+    }
+  },
+);

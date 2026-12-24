@@ -529,7 +529,7 @@ export function ApprovalDetails({
           isMailDraft(toolRef)
             ? { fr: "Détails du brouillon", en: "Draft details" }
             : toolRef === MICROSOFT_EVENT || isAgendaEvent(toolRef)
-              ? { fr: "Détails de l'événement", en: "What it would send" }
+              ? { fr: "Détails de l'événement", en: "Event details" }
               : { fr: "Ce qui serait envoyé", en: "What it would send" },
           subject,
           details,
