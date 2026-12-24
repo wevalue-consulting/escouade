@@ -593,4 +593,36 @@ describe("le point « au travail » pendant un autre tour (#743)", () => {
       expect(await tours(threadId)).not.toContain(`relais-aller:${threadId}`);
     },
   );
+
+  /*
+   * Escouade (#1926) : la course d'un objectif refusé. L'autre tour finit entre le refus et le retrait :
+   * il dit « a fini » pendant que l'objectif est encore inscrit, donc la file ne part pas. Seul le
+   * retrait de l'objectif peut alors l'annoncer.
+   */
+  test("un objectif refusé pendant que l'autre tour finit annonce que la conversation est libre", async () => {
+    const { owner, channel } = await setup();
+    const { threadId } = channel;
+    await store.signalBusy(threadId, true, "tache:t1");
+    const heard = await entendus(owner, threadId, async () => {
+      await store.signalBusy(threadId, true, "objectif:o1");
+      await store.signalBusy(threadId, false, "tache:t1");
+      expect(await tours(threadId)).toEqual(["objectif:o1"]);
+      await retirerLeTour(threadId, "objectif:o1");
+    });
+    expect(heard.map((event) => event.busy)).toEqual([true, false, false]);
+    expect(await tours(threadId)).toEqual(["borne"]);
+  });
+
+  /** `index.ts` ne se lance pas dans un test : son branchement se lit. */
+  test("le serveur donne ce retrait au moteur des objectifs", async () => {
+    const source = await Bun.file(
+      new URL("../src/index.ts", import.meta.url),
+    ).text();
+    const moteur = source.slice(
+      source.indexOf("= createServerResponsibilityEngine({"),
+    );
+    expect(moteur.slice(0, moteur.indexOf("\n});"))).toContain(
+      "\n  retirerLeTour,\n",
+    );
+  });
 });
