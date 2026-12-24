@@ -268,6 +268,7 @@ describe("pause", () => {
     const finished: [string, string, string | undefined][] = [];
     let ran = false;
     const runner = createRoutineRunner({
+      retirerLeTour: async () => {},
       routineStore: {
         runContext: async () => ({
           routineId: "r",

@@ -31,7 +31,8 @@ const LANCEUR = "server/tests/file-d-attente-serveur.test.ts";
 const ACTIVITE = "server/tests/channel-activity.integration.test.ts";
 const ECRAN = "app/tests/file-d-attente-serveur.test.tsx";
 const CONVERSATION = "app/tests/channel-failed-run-restore.test.tsx";
-const NEEDS_DATABASE = new Set([BASE, BALAYAGE, ACTIVITE]);
+const TRAVAIL = "server/tests/channel-work.integration.test.ts";
+const NEEDS_DATABASE = new Set([BASE, BALAYAGE, ACTIVITE, TRAVAIL]);
 
 // Les fichiers mutés.
 const FILE = "server/src/channels/file-d-attente.ts";
@@ -44,6 +45,8 @@ const CHAT = "app/src/components/channels/channel-chat.tsx";
 const BATTEMENT = "app/src/components/channels/composer/server-queue.ts";
 const LECTURES = "app/src/lib/channels/queries.ts";
 const ENVOIS = "app/src/lib/channels/mutations.ts";
+const ROUTINE = "server/src/routines/runner.ts";
+const RELAIS = "server/src/agents/handoff-wiring.ts";
 const EVENEMENTS = "app/src/lib/channels/use-channel-events.ts";
 
 const MUTANTS: Mutant[] = [
@@ -420,6 +423,38 @@ const MUTANTS: Mutant[] = [
     from: "      if (refused) await deps.forgetTurn(turn.threadId, busyTurn);\n      else await deps.channels.signalBusy(turn.threadId, false, busyTurn);",
     to: "      if (!refused) await deps.channels.signalBusy(turn.threadId, false, busyTurn);",
     suites: [LANCEUR, BALAYAGE],
+  },
+  {
+    name: "une tâche programmée refusée éteint le point de l'autre tour (#743)",
+    group: "tour par tour",
+    file: ROUTINE,
+    from: "refuse = isThreadBusy(error);",
+    to: "refuse = false;",
+    suites: [TRAVAIL],
+  },
+  {
+    name: "un relais aller qui finit éteint le point de l'autre tour (#743)",
+    group: "tour par tour",
+    file: RELAIS,
+    from: "    return !busy && deps.running(threadId)",
+    to: "    return !busy && false",
+    suites: [TRAVAIL],
+  },
+  {
+    name: "un relais aller se tait devant l'inscription d'un onglet fermé (#743)",
+    group: "tour par tour",
+    file: RELAIS,
+    from: "    return !busy && deps.running(threadId)",
+    to: "    return !busy",
+    suites: [TRAVAIL],
+  },
+  {
+    name: "un tour se retire sans éteindre le point que personne d'autre n'éteindra (#743)",
+    group: "tour par tour",
+    file: FILE,
+    from: "    if (fil?.encore) await channels.signalWork(threadId);",
+    to: "    if (fil) await channels.signalWork(threadId);",
+    suites: [TRAVAIL],
   },
   {
     name: "le dernier tour de l'onglet ne dit pas « a fini »",

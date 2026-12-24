@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { ThreadBusyError } from "@openbot/toolkit/lease";
 import {
   type TurnRunner,
   TurnStoppedError,
@@ -65,6 +66,8 @@ type Recorded = {
   turns: Parameters<TurnRunner>[0][];
   /** Each busy signal, with how many run rows had been closed when it was sent. */
   busy: { threadId: string; busy: boolean; finishedBefore: number }[];
+  /** Escouade (#743) : les tours retirés sans dire « a fini » à la place d'un autre. */
+  retires: { threadId: string; turn: string }[];
   /** Escouade (#603) : les lignes du registre. */
   audit: AuditEventInput[];
 };
@@ -93,6 +96,7 @@ function harness(options: {
     enabled: [],
     turns: [],
     busy: [],
+    retires: [],
     audit: [],
   };
 
@@ -185,6 +189,9 @@ function harness(options: {
   return {
     recorded,
     runner: createRoutineRunner({
+      retirerLeTour: async (threadId, turn) => {
+        recorded.retires.push({ threadId, turn });
+      },
       routineStore,
       channelStore,
       runTurn,
@@ -466,6 +473,7 @@ describe("createRoutineRunner", () => {
       enabled: [],
       turns: [],
       busy: [],
+      retires: [],
       audit: [],
     });
   });
@@ -576,6 +584,23 @@ describe("createRoutineRunner", () => {
     expect(recorded.busy.at(-1)?.finishedBefore).toBe(1);
   });
 
+  test("#743 : refusé par le verrou, le passage ne dit pas « a fini » à la place de l'autre tour", async () => {
+    const { runner, recorded } = harness({
+      runTurn: async () => {
+        throw new ThreadBusyError(CHANNEL.threadId);
+      },
+      failures: 2,
+    });
+
+    await runner.run(RUN_ID);
+
+    expect(recorded.busy.map((signal) => signal.busy)).toEqual([true]);
+    expect(recorded.retires).toEqual([
+      { threadId: CHANNEL.threadId, turn: `routine:${RUN_ID}` },
+    ]);
+    expect(recorded.finished).toMatchObject([{ status: "failed" }]);
+  });
+
   test("still runs and records the firing when the working signal cannot be sent", async () => {
     const { runner, recorded } = harness({
       signalBusy: async () => {
@@ -619,6 +644,7 @@ describe("createRoutineRunner", () => {
       enabled: [],
       turns: [],
       busy: [],
+      retires: [],
       audit: [],
     });
   });

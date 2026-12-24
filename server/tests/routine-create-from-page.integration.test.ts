@@ -119,6 +119,7 @@ function appFor(owner: AgentActor, runTurn: TurnRunner) {
     "/api/routines",
     createRoutineRoutes(store, requireUser, {
       runner: createRoutineRunner({
+        retirerLeTour: async () => {},
         routineStore: store,
         channelStore,
         runTurn,

@@ -534,6 +534,7 @@ describe("#625 : une collection Albert appartient à un service", () => {
       initiator,
     });
   const runner = createRoutineRunner({
+    retirerLeTour: async () => {},
     routineStore: taches,
     channelStore: fils,
     auditStore: registre,
@@ -1892,6 +1893,7 @@ describe("#645 : une personne écartée, ses tâches programmées ne tournent pl
   /** Les tours partis, et pour qui. Aucun modèle n'est appelé. */
   let tours: string[] = [];
   const runner = createRoutineRunner({
+    retirerLeTour: async () => {},
     routineStore,
     channelStore,
     auditStore,
@@ -5145,6 +5147,7 @@ describe("#629 : un fait observé n'est rendu que tant que la personne est de se
   const passages = createRoutineStore(database);
   const promptsDesPassages: string[] = [];
   const executant = createRoutineRunner({
+    retirerLeTour: async () => {},
     routineStore: passages,
     channelStore: createChannelStore(
       database,

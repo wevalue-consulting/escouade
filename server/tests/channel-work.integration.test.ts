@@ -1,7 +1,9 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { eq, like, sql } from "drizzle-orm";
+import { ThreadBusyError } from "@openbot/toolkit/lease";
 import { HANDOFF_KIND } from "../src/agents/handoff";
+import { signalDuRelais } from "../src/agents/handoff-wiring";
 import { createAgentProfileStore } from "../src/agents/profile-store";
 import type { AgentActor } from "../src/agents/profile-types";
 import {
@@ -9,6 +11,10 @@ import {
   createChannelEventHub,
   startChannelActivityListener,
 } from "../src/channels/events";
+import {
+  createRetraitDuTour,
+  recordTurnState,
+} from "../src/channels/file-d-attente";
 import { createChannelStore } from "../src/channels/routes";
 import { createThreadIdentity } from "../src/channels/thread-identity";
 import { createDatabase } from "../src/db/client";
@@ -23,6 +29,8 @@ import {
   users,
   workItems,
 } from "../src/db/schema";
+import { createRoutineRunner } from "../src/routines/runner";
+import { createRoutineStore } from "../src/routines/store";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 
 /**
@@ -457,4 +465,132 @@ describe("announcing it", () => {
       await socket.stop();
     }
   });
+});
+
+/*
+ * Escouade (#743) : deux tours se croisent dans une conversation. Celui qui n'a pas tenu la conversation
+ * ne dit pas « a fini » à la place de l'autre. Entendu par le vrai chemin NOTIFY.
+ */
+describe("le point « au travail » pendant un autre tour (#743)", () => {
+  const retirerLeTour = createRetraitDuTour({ database, channels: store });
+  /** Les signaux que la personne entend pendant `agir`, jusqu'à une borne envoyée après. */
+  async function entendus(
+    owner: AgentActor,
+    threadId: string,
+    agir: () => Promise<unknown>,
+  ) {
+    const socket = await listen([owner]);
+    try {
+      await agir();
+      await store.signalBusy(threadId, true, "borne");
+      await socket.until(
+        (heard) =>
+          heard.get(owner.id)?.at(-1)?.busy === true &&
+          (heard.get(owner.id)?.length ?? 0) >= 3,
+      );
+      return (socket.heard.get(owner.id) ?? []).slice(0, -1);
+    } finally {
+      await socket.stop();
+    }
+  }
+  const tours = async (threadId: string) =>
+    Object.keys(
+      (
+        await database
+          .select({ turns: channelThreads.workingTurns })
+          .from(channelThreads)
+          .where(eq(channelThreads.threadId, threadId))
+      )[0]?.turns ?? {},
+    );
+
+  /** Une tâche programmée dont le tour est refusé : un autre tient la conversation. */
+  async function routineRefusee(
+    owner: AgentActor,
+    asker: string,
+    channelId: string,
+  ) {
+    const routineId = `${testPrefix}-routine-${randomUUID()}`;
+    await database.insert(routines).values({
+      id: routineId,
+      ownerUserId: owner.id,
+      agentId: asker,
+      channelId,
+      instruction: "Post the standup summary.",
+      cron: "0 9 * * *",
+      nextRunAt: new Date(Date.now() + 86_400_000),
+    });
+    createdRoutineIds.push(routineId);
+    const runId = `${testPrefix}-run-${randomUUID()}`;
+    await database.insert(routineRuns).values({ id: runId, routineId });
+    await createRoutineRunner({
+      routineStore: createRoutineStore(database),
+      channelStore: store,
+      retirerLeTour,
+      auditStore: { insert: async () => {} },
+      ecart: async () => null,
+      runTurn: async ({ threadId }) => {
+        throw new ThreadBusyError(threadId);
+      },
+    }).run(runId);
+  }
+
+  test("une tâche programmée refusée laisse le point de l'onglet allumé, et se retire", async () => {
+    const { owner, asker, channel } = await setup();
+    await recordTurnState(database, channel.threadId, true, "onglet:t1");
+    const heard = await entendus(owner, channel.threadId, () =>
+      routineRefusee(owner, asker, channel.id),
+    );
+    expect(heard.some((event) => event.busy === true)).toBe(true);
+    expect(heard.some((event) => event.busy === false)).toBe(false);
+    // La conversation ne dit plus qu'une tâche programmée y tourne.
+    expect(heard.at(-1)?.work).toEqual([]);
+    expect((await tours(channel.threadId)).sort()).toEqual([
+      "borne",
+      "onglet:t1",
+    ]);
+  });
+
+  test("refusée par un tour qui ne dit jamais « a fini », elle éteint le point qu'elle a allumé", async () => {
+    const { owner, asker, channel } = await setup();
+    const heard = await entendus(owner, channel.threadId, () =>
+      routineRefusee(owner, asker, channel.id),
+    );
+    expect(heard.at(-1)?.busy).toBe(false);
+  });
+
+  test.each([
+    { cas: "un onglet y répond", autre: true, enCours: true, eteint: false },
+    { cas: "plus rien n'y tourne", autre: false, enCours: false, eteint: true },
+    {
+      cas: "un onglet fermé y est encore inscrit",
+      autre: true,
+      enCours: false,
+      eteint: true,
+    },
+    {
+      cas: "un tour sans signal y tourne",
+      autre: false,
+      enCours: true,
+      eteint: true,
+    },
+  ])(
+    "un relais aller finit, et $cas : le point éteint = $eteint",
+    async ({ autre, enCours, eteint }) => {
+      const { owner, channel } = await setup();
+      const { threadId } = channel;
+      if (autre) await recordTurnState(database, threadId, true, "onglet:t1");
+      const signaler = signalDuRelais({
+        channelStore: store,
+        retirerLeTour,
+        running: (fil) => enCours && fil === threadId,
+      });
+      const heard = await entendus(owner, threadId, async () => {
+        await signaler({ threadId, busy: true });
+        await signaler({ threadId, busy: false });
+      });
+      expect(heard[0]?.busy).toBe(true);
+      expect(heard.at(-1)?.busy === false).toBe(eteint);
+      expect(await tours(threadId)).not.toContain(`relais-aller:${threadId}`);
+    },
+  );
 });

@@ -1161,6 +1161,7 @@ describe("consuming a claimed firing", () => {
 
     // The server is up. The retry is handed to the real runner, whose turn answers.
     const runner = createRoutineRunner({
+      retirerLeTour: async () => {},
       routineStore: store,
       channelStore,
       runTurn: async () => ({ replyText: "Three receipts are waiting." }),
