@@ -151,6 +151,52 @@ test("the words row needs words before it can be sent", async () => {
   expect((button as HTMLButtonElement).disabled).toBe(true);
 });
 
+/** Escouade (#1997) : Tab passe par le champ libre entre la réponse cochée et le bouton d'envoi. */
+for (const pickFirst of [true, false])
+  test(`au clavier, passer par le champ libre garde la réponse cochée (pickFirst : ${pickFirst})`, async () => {
+    const sent: [string, string][] = [];
+    const view = render(
+      <DecisionCard
+        onSubmit={(value, text) => sent.push([value, text])}
+        options={OPTIONS}
+        other={{ placeholder: "Answer something else…" }}
+        pickFirst={pickFirst}
+        title="Which environment?"
+      />,
+    );
+    const user = userEvent.setup({ document });
+    const production = view.getByRole("radio", { name: "Production" });
+    production.focus();
+    await user.keyboard(" ");
+    await user.tab();
+    expect(document.activeElement).toBe(
+      view.getByRole("textbox", { name: "Your answer" }),
+    );
+    expect((production as HTMLInputElement).checked).toBe(true);
+    // Rien d'écrit : Entrée dans le champ n'envoie rien.
+    await user.keyboard("{Enter}");
+    expect(sent).toEqual([]);
+    await user.tab();
+    expect(document.activeElement).toBe(
+      view.getByRole("button", { name: "Production" }),
+    );
+    await user.keyboard("{Enter}");
+    expect(sent).toEqual([["production", ""]]);
+  });
+
+test("au clavier, écrire dans le champ libre choisit cette réponse", async () => {
+  const sent: [string, string][] = [];
+  const view = render(card(sent, { other: true }));
+  const user = userEvent.setup({ document });
+  view.getByRole("radio", { name: "Production" }).focus();
+  await user.keyboard(" ");
+  await user.tab();
+  await user.keyboard("neither");
+  await user.tab();
+  await user.keyboard("{Enter}");
+  expect(sent).toEqual([[OTHER, "neither"]]);
+});
+
 test("answered, it folds into one line with the answer, and takes no keys", async () => {
   const sent: [string, string][] = [];
   const view = render(

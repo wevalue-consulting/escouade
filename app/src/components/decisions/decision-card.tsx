@@ -493,6 +493,8 @@ export function DecisionCard({
                       setPicked(OTHER);
                       setText(event.target.value);
                     }}
+                    // Escouade (#1997) : le focus seul ne choisit rien. Tab passe par ce
+                    // champ entre la réponse cochée et le bouton qui l'envoie.
                     onClick={() => {
                       editing.current = true;
                       setPicked(OTHER);
@@ -500,7 +502,6 @@ export function DecisionCard({
                     onBlur={() => {
                       editing.current = false;
                     }}
-                    onFocus={() => setPicked(OTHER)}
                     onKeyDown={(event) => {
                       if (event.key === "Enter" && !isComposing(event)) {
                         event.preventDefault();
