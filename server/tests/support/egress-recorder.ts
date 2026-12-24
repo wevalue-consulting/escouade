@@ -52,12 +52,9 @@
  *     `String()`, ou par son `url` quand `String()` ne donne pas une adresse (`fetch({ url })`). La
  *     valeur lue est vérifiée, puis passée telle quelle au code natif : un `href` qui ment, ou une
  *     adresse ou un `proxy` qui change d'une lecture à l'autre, ne détourne rien ;
- *   - le `WebSocket` du module `ws`, en partie seulement. Bun refuse qu'on remplace ce module
- *     intégré, et sa classe crée le `WebSocket` natif sans passer par le global. Elle règle aussitôt
- *     son `binaryType` : c'est là que la connexion est notée, fermée et refusée, donc le test
- *     échoue. Mais elle est déjà partie : vers une adresse IP, l'écouteur a vu la connexion TCP
- *     s'ouvrir puis se fermer, sans recevoir de requête ; vers un nom, le résolveur natif de Bun
- *     (pas `node:dns`) a pu résoudre le nom et ouvrir la connexion avant la fermeture ;
+ *   - le `WebSocket` du module `ws`, que rien n'utilise ici : refusé avant de se connecter, même vers
+ *     la boucle locale (mesuré sous Bun 1.4.3 et 1.4.5, Linux, le 24/12/2026). Un import par défaut
+ *     (`import WebSocket from "ws"`) est refusé sans que sa destination soit lue (voir plus bas) ;
  *   - `net.Socket.prototype.connect`, où passent `node:net`, `node:http(s)`, `node:tls` et
  *     `node:http2`, vers une adresse comme vers un nom : un nom y est refusé avant d'être résolu
  *     (`localhost` passe). Ses options sont copiées, lues une seule fois, et un `lookup`
@@ -96,12 +93,6 @@
  *   s'y exécute. Le test exige qu'il n'y ait aucun des trois.
  *
  * Non couvert, mesuré sous Linux (image `oven/bun:1.4.3`) le 04/12/2026, sauf mention :
- * - le `WebSocket` du module `ws`. Sa connexion part avant d'être fermée (voir plus haut : l'écouteur
- *   la voit s'ouvrir). Une option `proxy`, en deuxième ou en troisième argument, ou un `agent` qui
- *   porte un `proxy`, la fait partir vers ce proxy sans trace : l'écouteur reçoit `CONNECT`, le
- *   relevé ne note que la cible locale. Le préchargement ne voit que l'adresse, au réglage du
- *   `binaryType`, pas les options, et Bun refuse qu'on remplace ce module intégré, même par
- *   `Bun.plugin` (« module() cannot be used to override builtin module "ws" ») ;
  * - un `Bun.fetch` qui reçoit son propre `proxy`, y compris par `node-fetch` ou `undici.request`,
  *   qui passent par lui, et `Bun.fetch.preconnect` : ni `Bun.fetch` ni son `preconnect` ne se
  *   remplacent (propriétés en lecture seule, non configurables) ;
@@ -333,8 +324,6 @@ replace(undici, "fetch", guardedFetch);
 // --- WebSocket -----------------------------------------------------------------------------------
 
 const OriginalWebSocket = globalThis.WebSocket;
-/** Les WebSocket dont l'hôte a déjà été vérifié par `GuardedWebSocket`. */
-const checked = new WeakSet<object>();
 
 /**
  * Le `WebSocket` gardé : la cible, puis l'option `proxy` propre à Bun. Bun prend ses options en
@@ -359,37 +348,70 @@ class GuardedWebSocket extends OriginalWebSocket {
       options = { ...(protocols as object), proxy: proxy.value } as never;
     }
     super(href, options);
-    checked.add(this);
   }
 }
 replace(globalThis, "WebSocket", GuardedWebSocket);
 replace(http, "WebSocket", GuardedWebSocket);
 replace(undici, "WebSocket", GuardedWebSocket);
 
-// La classe du module `ws` crée le WebSocket natif elle-même, puis règle son `binaryType`.
-const binaryType = Object.getOwnPropertyDescriptor(
-  OriginalWebSocket.prototype,
-  "binaryType",
+// --- ws ------------------------------------------------------------------------------------------
+
+/*
+ * Le module `ws` est intégré à Bun : il ne passe ni par le `WebSocket` global ni par un paquet, et sa
+ * réalisation change d'une version à l'autre. Sous Bun 1.4.3, sa classe crée un `WebSocket` natif et
+ * règle son `binaryType` ; sous 1.4.5, elle appelle un client natif à elle, sans créer de `WebSocket`
+ * (#799). La garde ne s'appuie donc sur rien de ce que la classe fait, seulement sur ce qu'elle est :
+ * une classe dérivée, dont le constructeur appelle celui de sa classe mère avant toute connexion.
+ * Cette classe mère est remplacée par une autre, qui refuse. Rien n'utilise `ws` ici : tout y est
+ * refusé, la boucle locale comprise, sans juger les options (`proxy`, `agent`, `followRedirects`) qui
+ * mènent ailleurs qu'à l'adresse. Sous 1.4.5, un `WebSocketServer` crée la même classe pour chaque
+ * connexion reçue : elle est refusée aussi (mesuré).
+ *
+ * Devant elle, un `ws` gardé lit l'adresse pour la nommer au relevé. `require("ws")` et l'export
+ * `WebSocket` le reçoivent ; l'import par défaut reçoit toujours la classe d'origine (mesuré), que
+ * seule la classe mère arrête, sans connaître l'adresse.
+ */
+const originalWs = require("ws") as unknown as new (url: string) => object;
+
+function refuseWs(host: string): never {
+  // Une cible locale ne passe pas pour une connexion locale au relevé : une option `proxy`, qui n'est
+  // pas lue, l'enverrait ailleurs.
+  const named = isLoopback(host) ? `${host} (options non lues)` : host;
+  note({ api: "ws", host: named });
+  throw new EgressRefused("ws", named);
+}
+
+let wsProbed = false;
+Object.setPrototypeOf(
+  originalWs,
+  new Proxy(Object.getPrototypeOf(originalWs) as new () => object, {
+    construct() {
+      if (!wsProbed) throw new EgressRefused("ws", "");
+      return refuseWs("");
+    },
+  }),
 );
-if (!binaryType?.set || !binaryType.configurable) {
+// Une version de Bun où `ws` n'appellerait plus sa classe mère arrête le serveur ici, au lieu de
+// laisser passer la connexion. L'essai vise la boucle locale, et n'est pas noté.
+try {
+  new originalWs("ws://127.0.0.1:9/");
+} catch (error) {
+  wsProbed = error instanceof EgressRefused;
+}
+if (!wsProbed) {
   throw new Error(
-    "egress-recorder : WebSocket.binaryType n'est pas remplaçable.",
+    `egress-recorder : le module ws de Bun ${Bun.version} échappe à sa garde.`,
   );
 }
-Object.defineProperty(OriginalWebSocket.prototype, "binaryType", {
-  ...binaryType,
-  set(this: WebSocket, value: BinaryType) {
-    if (!checked.has(this)) {
-      checked.add(this);
-      const host = hostOf(this.url);
-      if (attempt("ws", host)) {
-        this.close();
-        throw new EgressRefused("ws", host);
-      }
-    }
-    binaryType.set?.call(this, value);
-  },
+
+const guardedWs = new Proxy(originalWs, {
+  construct: (_target, args) => refuseWs(hostOf(args[0])),
 });
+replace(originalWs, "WebSocket", guardedWs);
+require.cache.ws = { exports: guardedWs } as unknown as NodeJS.Module;
+if (require("ws") !== guardedWs) {
+  throw new Error('egress-recorder : require("ws") n\'a pas pu être remplacé.');
+}
 
 // --- DNS, TCP, TLS -------------------------------------------------------------------------------
 

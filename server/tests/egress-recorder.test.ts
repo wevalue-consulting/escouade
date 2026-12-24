@@ -2,7 +2,13 @@
 // Copyright (c) 2026 WeValue Consulting
 
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,6 +32,21 @@ import { proxiedHost, startRefusingProxy } from "./support/proxy-refusant";
  */
 
 const SUPPORT = fileURLToPath(new URL("./support/", import.meta.url));
+
+/**
+ * La ligne ajoutée à un échec quand le Bun qui joue le test n'est pas celui du dépôt
+ * (`packageManager`) : l'échec peut alors venir de Bun, et non du code (#799).
+ */
+function autreBun(version = Bun.version): string[] {
+  const { packageManager } = JSON.parse(
+    readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
+  ) as { packageManager: string };
+  return packageManager === `bun@${version}`
+    ? []
+    : [
+        `Ce test tourne sous Bun ${version}, et le dépôt épingle ${packageManager} : rejouer sous cette version avant de conclure à une régression.`,
+      ];
+}
 
 describe("la boucle locale", () => {
   test.each([
@@ -82,7 +103,8 @@ describe("le préchargement de sortie réseau", () => {
     try {
       const child = Bun.spawn(
         [
-          "bun",
+          // Le Bun qui joue le test, dont `autreBun` donne la version, et non celui du PATH.
+          process.execPath,
           "--preload",
           join(SUPPORT, "egress-recorder.ts"),
           join(SUPPORT, "egress-sonde.ts"),
@@ -103,7 +125,10 @@ describe("le préchargement de sortie réseau", () => {
       const errors = JSON.parse(
         (await new Response(child.stdout).text()).trim() || "{}",
       ) as Record<string, { name: string; form: string; api?: string }>;
-      expect({ exitCode, output: exitCode === 0 ? "" : output }).toEqual({
+      expect({
+        exitCode,
+        output: exitCode === 0 ? "" : [output, ...autreBun()].join("\n"),
+      }).toEqual({
         exitCode: 0,
         output: "",
       });
@@ -177,9 +202,59 @@ describe("le préchargement de sortie réseau", () => {
           if (!found) missing.push(`${plant.voie} : ${launched.api} noté`);
         }
       }
+      if (missing.length > 0) missing.push(...autreBun());
       expect(missing).toEqual([]);
     } finally {
       proxy.stop();
+      rmSync(directory, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  test("un échec sous un autre Bun que celui du dépôt le dit", () => {
+    const { packageManager } = JSON.parse(
+      readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
+    ) as { packageManager: string };
+    expect(autreBun(packageManager.replace("bun@", ""))).toEqual([]);
+    expect(autreBun("0.0.1")).toEqual([
+      expect.stringContaining(
+        `sous Bun 0.0.1, et le dépôt épingle ${packageManager}`,
+      ),
+    ]);
+  });
+
+  // La garde de `ws` s'appuie sur sa classe mère. Un `ws` factice, qui ne l'appelle pas, tient lieu
+  // d'une version de Bun qui le réaliserait autrement : le préchargement doit refuser de tourner.
+  test("un module ws que la garde ne tient pas arrête le processus", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "escouade-ws-"));
+    try {
+      const factice = join(directory, "ws-factice.cjs");
+      writeFileSync(
+        factice,
+        "function Ws() {}\nWs.WebSocket = Ws;\nrequire.cache.ws = { exports: Ws };\n",
+      );
+      const child = Bun.spawn(
+        [
+          process.execPath,
+          "--preload",
+          factice,
+          "--preload",
+          join(SUPPORT, "egress-recorder.ts"),
+          "-e",
+          'console.log("lancé")',
+        ],
+        {
+          env: { PATH: process.env.PATH ?? "", HOME: directory },
+          stdout: "pipe",
+          stderr: "pipe",
+        },
+      );
+      const exitCode = await child.exited;
+      expect(await new Response(child.stdout).text()).toBe("");
+      expect(await new Response(child.stderr).text()).toContain(
+        `le module ws de Bun ${Bun.version} échappe à sa garde`,
+      );
+      expect(exitCode).not.toBe(0);
+    } finally {
       rmSync(directory, { recursive: true, force: true });
     }
   }, 30_000);
