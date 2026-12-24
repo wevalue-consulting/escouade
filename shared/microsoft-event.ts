@@ -39,6 +39,7 @@ const fields = new Map([
   ["location", "Lieu"],
   ["teams", "Lien Teams"],
   ["body", "Description"],
+  ["duplicateAccepted", "Second événement accepté"],
 ]);
 
 /**
@@ -70,7 +71,10 @@ export function eventTime(value: string): string {
 function fieldText(key: string, value: unknown): string {
   if (typeof value === "string")
     return key === "start" || key === "end" ? eventTime(value) : value;
-  if (key === "teams" && typeof value === "boolean")
+  if (
+    (key === "teams" || key === "duplicateAccepted") &&
+    typeof value === "boolean"
+  )
     return value ? "Oui" : "Non";
   if (
     key === "attendees" &&

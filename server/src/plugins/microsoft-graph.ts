@@ -330,6 +330,11 @@ const TOOLS: readonly McpTool[] = Object.freeze([
           type: "boolean",
           description: "Add a Microsoft Teams meeting link.",
         },
+        duplicateAccepted: {
+          type: "boolean",
+          description:
+            "If the calendar already holds an event with the same title at the same times, the call is refused before the card: tell the person, and call again with this set to true only if they ask for a second one.",
+        },
       },
       required: ["subject", "start", "end"],
     },
@@ -1400,7 +1405,8 @@ type DriveHit = {
  * modèle a recopiées d'un champ échappé, AVANT la carte de validation (`brouillonSansEchappement`,
  * `markdown-link.ts`). Les arguments rendus remplacent ceux du modèle pour la carte, la règle et
  * l'écriture (`calls.ts`) : la personne valide le brouillon tel qu'il s'écrira, barres retirées.
- * Aucune lecture chez Graph : la connexion n'est jamais ouverte.
+ * Aucune lecture chez Graph pour un brouillon : la connexion n'est ouverte que pour un événement
+ * (#2138).
  *
  * Escouade (#381, point 8) : de même pour le sujet, le lieu et le texte d'une invitation
  * (`create_event`). Graph les écrit en texte brut (`contentType: "Text"` pour le texte), et Outlook
@@ -1414,8 +1420,9 @@ type DriveHit = {
 export async function readBeforeApproval(
   toolName: string,
   args: Record<string, unknown>,
-  // #1658 : la connexion du magasin n'est jamais ouverte ici ; seul son état est lu.
-  connection?: (() => Promise<unknown>) & {
+  // #1658 : pour la date, seul l'état de la demande est lu, sans ouvrir la connexion. #2138 : elle
+  // s'ouvre pour chercher un événement identique.
+  connection?: (() => Promise<Connection & { answeredCall?: true }>) & {
     etatDeLAppel?: () => Promise<{ answeredCall?: true; approvedCall?: true }>;
   },
 ): Promise<{ args: Record<string, unknown> } | { refusal: string } | null> {
@@ -1431,6 +1438,20 @@ export async function readBeforeApproval(
         return {
           refusal: datePassee(span.end.getTime(), etat.approvedCall === true),
         };
+    } else if (connection && args.duplicateAccepted !== true) {
+      const ouverte = await connection();
+      // Un appel déjà répondu ou commencé : la porte rend ce qui a été fait, son propre événement compris.
+      if (
+        !ouverte.answeredCall &&
+        (await dejaDansLAgenda(
+          ouverte,
+          // L'objet tel qu'il s'écrira, sans les barres obliques que le modèle a recopiées.
+          champsSansEchappement(args, ["subject"])?.subject ?? args.subject,
+          span.start,
+          span.end,
+        ))
+      )
+        return { refusal: EVENEMENT_DEJA_LA };
     }
   }
   const ecrits =
@@ -1450,6 +1471,61 @@ export async function readBeforeApproval(
   if (invites && invites.length !== (args.attendees as unknown[]).length)
     return { args: { ...(ecrits ?? args), attendees: invites } };
   return ecrits ? { args: ecrits } : null;
+}
+
+/**
+ * Escouade (#2138) : le refus d'un événement déjà dans l'agenda, pour le modèle. L'objet n'y est pas
+ * répété : c'est celui qu'il a écrit.
+ */
+export const EVENEMENT_DEJA_LA =
+  "Un événement de même objet, au même début et à la même fin, est déjà dans l'agenda Outlook de la personne. Rien n'a été créé, et aucune invitation n'est partie cette fois. Dites-le-lui. Pour inviter quelqu'un de plus, elle l'ajoute elle-même à cet événement dans Outlook : cet outil ne le modifie pas. Si elle veut quand même un second événement, rappelez l'outil avec duplicateAccepted à true.";
+
+/** Un objet tel qu'on le compare : ni les blancs, ni les majuscules ne comptent. */
+const objetCompare = (objet: unknown): string =>
+  cleanField(typeof objet === "string" ? objet : "")
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+
+/** Le plus d'événements lus sur le créneau demandé : au-delà, le doublon peut échapper. */
+const MAX_COMPARED = 50;
+
+/**
+ * Escouade (#2138) : l'agenda Outlook de la personne a-t-il déjà cet événement ? Même objet, même
+ * début, même fin, pas annulé. Redemander une invitation après une coupure, ou depuis un autre sujet,
+ * en créait une seconde, et les invités la recevaient deux fois. L'agenda CalDAV l'évite par une
+ * référence stable (`uidStable`, `caldav.ts`), que Graph n'offre pas à relire.
+ *
+ * UNE LECTURE QUI ÉCHOUE NE BLOQUE RIEN : la carte vient, comme avant. La personne la lit, et un
+ * agenda illisible un instant n'empêche pas d'inviter.
+ */
+async function dejaDansLAgenda(
+  connection: Connection,
+  subject: unknown,
+  start: Date,
+  end: Date,
+): Promise<boolean> {
+  const objet = objetCompare(subject);
+  if (!objet) return false;
+  let lus: Awaited<ReturnType<typeof eventsBetween>>;
+  try {
+    lus = await eventsBetween(connection, start, end, MAX_COMPARED);
+  } catch {
+    return false;
+  }
+  return (
+    lus.ok &&
+    lus.events.some((event) => {
+      const [from, to] = interval(event);
+      return (
+        !event.isCancelled &&
+        from === start.getTime() &&
+        to === end.getTime() &&
+        objetCompare(event.subject) === objet
+      );
+    })
+  );
 }
 
 /**

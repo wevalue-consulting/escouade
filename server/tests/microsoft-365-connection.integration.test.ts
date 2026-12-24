@@ -117,7 +117,14 @@ const fake = startFakeMicrosoft({
           folderId: "inbox-alice",
         },
       ],
-      events: [],
+      events: [
+        {
+          id: "cal-deja-la",
+          subject: "Comité déjà prévu",
+          start: "2030-12-10T09:00:00Z",
+          end: "2030-12-10T10:00:00Z",
+        },
+      ],
       files: [
         { ...fichier, name: nomBudget, mimeType: "text/csv", content: budget },
       ],
@@ -297,7 +304,23 @@ const INVITATION = {
   attendees: ["directrice@example.test"],
 };
 
+/*
+ * #2138 : la lecture d'avant la carte passe par l'adaptateur lui-même, à l'adresse de Graph. Seule
+ * l'adresse change, comme pour `callVendor` : rien ne sort des tests.
+ */
+const fetchDOrigine = globalThis.fetch;
+const GRAPH = "https://graph.microsoft.com/v1.0";
+
 beforeAll(async () => {
+  globalThis.fetch = Object.assign(
+    (input: string | URL | Request, init?: RequestInit) => {
+      const adresse = input instanceof Request ? input.url : String(input);
+      return adresse.startsWith(GRAPH)
+        ? fetchDOrigine(`${fake.graphUrl}${adresse.slice(GRAPH.length)}`, init)
+        : fetchDOrigine(input, init);
+    },
+    { preconnect: fetchDOrigine.preconnect },
+  );
   tenantBefore = process.env.MICROSOFT_365_TENANT_ID;
   process.env.MICROSOFT_365_TENANT_ID = TENANT;
 
@@ -365,6 +388,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  globalThis.fetch = fetchDOrigine;
   if (tenantBefore === undefined) delete process.env.MICROSOFT_365_TENANT_ID;
   else process.env.MICROSOFT_365_TENANT_ID = tenantBefore;
 
@@ -1173,9 +1197,16 @@ describe("l'invitation passe par la personne, à chaque fois", () => {
     };
     const { error } = await settled(callIn(aliceId, continuation));
     expect(error).toBeInstanceOf(HeadlessToolSuspension);
-    // Rien n'est parti : ni échange de jeton, ni requête Graph, ni événement.
-    expect(fake.tokenRequests.length).toBe(before.entra);
-    expect(fake.requests.length).toBe(before.graph);
+    // Rien n'est écrit. #2138 : une seule requête avant la carte, la lecture de l'agenda de la
+    // personne sur le créneau demandé, pour ne pas inscrire deux fois le même événement.
+    expect(fake.tokenRequests.length).toBeLessThanOrEqual(before.entra + 1);
+    expect(fake.requests.slice(before.graph)).toEqual([
+      expect.objectContaining({
+        method: "GET",
+        path: "/me/calendarView",
+        owner: "alice",
+      }),
+    ]);
     expect(fake.createdEvents).toEqual([]);
 
     const [request] = (await approvals.list(aliceId)).filter(
@@ -1313,6 +1344,34 @@ describe("l'invitation passe par la personne, à chaque fois", () => {
     expect(error).toBeInstanceOf(HeadlessToolSuspension);
     expect(fake.createdEvents).toHaveLength(1);
   });
+  test("#2138, un événement déjà dans l'agenda est refusé avant la carte, sauf un second demandé", async () => {
+    const dejaLa = {
+      subject: "Comité déjà prévu",
+      start: "2030-12-10T09:00:00Z",
+      end: "2030-12-10T10:00:00Z",
+      attendees: ["directrice@example.test"],
+    };
+    const cartes = async (toolCallId: string) =>
+      (await approvals.list(aliceId)).filter(
+        (row) => row.action.toolCallId === toolCallId,
+      );
+    const premier = inConversation("create_event", dejaLa);
+    const refus = await settled(callIn(aliceId, premier));
+    expect(refus.error).toBeInstanceOf(PluginRefusedError);
+    expect(String(refus.error)).toContain("est déjà dans l'agenda Outlook");
+    expect(await cartes(premier.toolCallId)).toEqual([]);
+
+    const second = inConversation("create_event", {
+      ...dejaLa,
+      duplicateAccepted: true,
+    });
+    expect((await settled(callIn(aliceId, second))).error).toBeInstanceOf(
+      HeadlessToolSuspension,
+    );
+    expect(await cartes(second.toolCallId)).toHaveLength(1);
+    expect(fake.createdEvents).toHaveLength(1);
+  });
+
   // #1270. Les deux chemins d'exécution gardent la preuve sur la seule carte
   // de la personne, même si le serveur reprend après l'écriture du résultat.
   for (const mode of ["direct", "reprise"] as const) {
