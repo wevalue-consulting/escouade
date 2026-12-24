@@ -368,8 +368,10 @@ validation.
 ### Copier ou relancer une réponse
 
 **Disponible.** Sous chaque réponse terminée d'un collègue IA, un bouton **Copier** met la réponse
-dans le presse-papiers, en Markdown, telle qu'il l'a écrite : titres, listes, gras et blocs de code
-gardent leur marquage quand vous la collez dans un document (#529). « Copié » s'écrit à côté du
+dans le presse-papiers (#529). Collée dans un traitement de texte ou un courriel mis en forme, elle
+garde ses titres, son gras, ses listes, ses tableaux et ses liens (#2110). Collée dans un champ de
+texte simple, elle arrive en Markdown, telle qu'il l'a écrite : « ## » devant un titre, « ** » autour
+du gras. Une image d'une adresse extérieure n'est pas copiée : il en reste le texte et l'adresse. « Copié » s'écrit à côté du
 bouton pendant deux secondes, et un lecteur d'écran l'annonce. Si le navigateur refuse la copie,
 « Échec de la copie » s'écrit à la place. Une réponse qui a lancé des recherches entre deux phrases
 se copie en entier, sans les étapes.
