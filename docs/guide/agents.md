@@ -3054,7 +3054,8 @@ sujets avec lui : ils restent à lire.
 - son visage et son nom ; un lecteur d'écran entend « collègue IA » après le nom (#1456). La ligne
   d'un groupe porte le nom du groupe, sans ces mots ;
 - « En cours », et son visage au travail, si l'un de ses sujets travaille : une réponse, un relais,
-  une tâche programmée ; son visage qui attend si une validation vous attend dans l'un d'eux ;
+  une tâche programmée ; son visage qui attend si une validation vous attend dans l'un d'eux. Une tâche
+  programmée ou un relais qui finit pendant qu'il vous répond ne l'éteint pas (#743) ;
 - un point si l'un de ses sujets a un message que vous n'avez pas lu, sauf celui qui est à l'écran ;
 - l'heure du dernier message ;
 - en seconde ligne, le titre du sujet en cours, « Sujet sans message » s'il n'a encore ni nom ni

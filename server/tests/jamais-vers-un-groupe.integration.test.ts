@@ -175,6 +175,7 @@ const tour = createTurnRunner({
 
 const lanceur = (runTurn: TurnRunner = tour, magasin = taches) =>
   createRoutineRunner({
+    retirerLeTour: async () => {},
     routineStore: magasin,
     channelStore: canaux,
     runTurn,

@@ -150,7 +150,11 @@ import {
   createChannelEventHub,
   startChannelActivityListener,
 } from "./channels/events";
-import { createFileDAttente, forgetTurn } from "./channels/file-d-attente";
+import {
+  createFileDAttente,
+  createRetraitDuTour,
+  forgetTurn,
+} from "./channels/file-d-attente";
 import {
   answersFromQueue,
   channelBotOf,
@@ -2408,9 +2412,12 @@ const buildAgentFor = constructeurDuTour({
 });
 const routineAgentRunner: RunnerLike = serverRunnerView(durableRunner);
 
+/** Escouade (#743) : la fin d'un tour qui n'a pas tenu la conversation (routine refusée, relais aller). */
+const retirerLeTour = createRetraitDuTour({ database, channels: channelStore });
 const routineRunner = createRoutineRunner({
   routineStore,
   channelStore,
+  retirerLeTour,
   // Escouade (#603) : la ligne d'une routine dont le tour a été arrêté.
   auditStore: bootAuditStore,
   // Escouade (#645) : le passage d'une personne écartée est sauté, sans tour.
@@ -3313,6 +3320,8 @@ if (config.handoff.maxDepth > 0 && config.handoff.maxPerRun > 0) {
     threadIdentity,
     groupConversations,
     channelStore,
+    retirerLeTour,
+    running: runsInThisProcess,
   });
 }
 

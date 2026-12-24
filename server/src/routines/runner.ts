@@ -24,12 +24,14 @@
 
 import { personTimeZone } from "@openbot/shared/person-time-zone";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
+import { isThreadBusy } from "@openbot/toolkit/lease";
 import { isTurnStopped, type TurnRunner } from "@openbot/toolkit/run-turn";
 import { BOT_PAUSED_REASON, isBotPaused } from "../agents/lifecycle";
 import { inscrireLArret, routineArreteeParce } from "../agents/tour-arrete";
 import type { AuditStore } from "../audit";
 import { TourRefuseParLeBudget } from "../consommation/budget";
 import type { AgentActor } from "../agents/profile-types";
+import type { RetraitDuTour } from "../channels/file-d-attente";
 import { AVIS_DU_GROUPE } from "../channels/hors-du-groupe";
 import type { ChannelStore } from "../channels/routes";
 import {
@@ -79,6 +81,11 @@ export function createRoutineRunner(options: {
    * (`people/ecart.ts`). Exigé, pour que le câblage ne puisse pas l'oublier.
    */
   ecart: EcartDeLaPersonne;
+  /**
+   * Escouade (#743) : la fin d'un passage refusé par le verrou, sans éteindre le point « au travail »
+   * du tour qui tient la conversation. Exigé, pour que le câblage ne puisse pas l'oublier.
+   */
+  retirerLeTour: RetraitDuTour;
 }): RoutineRunner {
   const { routineStore, channelStore, runTurn, auditStore, ecart } = options;
 
@@ -227,12 +234,15 @@ export function createRoutineRunner(options: {
     // Escouade (#427) : sous le nom de ce passage, pour que la file des messages sache lequel finit.
     const turn = `routine:${routineRunId}`;
     await channelStore.signalBusy(channel.threadId, true, turn).catch(() => {});
+    // Escouade (#743) : refusé par le verrou, le passage n'a rien fait : la conversation est à un autre.
+    let refuse = false;
     try {
       await fire(channel.threadId);
     } finally {
-      await channelStore
-        .signalBusy(channel.threadId, false, turn)
-        .catch(() => {});
+      await (refuse
+        ? options.retirerLeTour(channel.threadId, turn)
+        : channelStore.signalBusy(channel.threadId, false, turn)
+      ).catch(() => {});
     }
 
     async function fire(threadId: string): Promise<void> {
@@ -252,6 +262,7 @@ export function createRoutineRunner(options: {
           ...(timeZone ? { timeZone } : {}),
         }));
       } catch (error) {
+        refuse = isThreadBusy(error);
         if (error instanceof HeadlessToolSuspension) {
           await routineStore.finishRun(
             routineRunId,

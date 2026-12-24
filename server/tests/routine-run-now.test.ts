@@ -124,6 +124,7 @@ test("the runner fails closed: a paused routine's run is skipped without a turn"
   const finished: unknown[][] = [];
   let turns = 0;
   const runner = createRoutineRunner({
+    retirerLeTour: async () => {},
     routineStore: {
       async runContext() {
         return {

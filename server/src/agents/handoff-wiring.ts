@@ -7,6 +7,7 @@ import {
   type AuditStore,
   handoffInitiator,
 } from "../audit";
+import type { RetraitDuTour } from "../channels/file-d-attente";
 import type { GroupConversations } from "../channels/group";
 import type { ChannelStore } from "../channels/routes";
 import type { ThreadIdentity } from "../channels/thread-identity";
@@ -139,6 +140,24 @@ export function botNamesFrom(database: Database) {
 }
 
 /**
+ * Le point « au travail » de la conversation qui a demandé un relais, le temps de l'aller. Escouade
+ * (#743) : l'aller tourne dans un autre fil et ne tient pas cette conversation. S'il finit, ou s'il est
+ * refusé, pendant qu'un autre tour y tourne, il se retire sans éteindre le point de cet autre tour.
+ */
+export function signalDuRelais(deps: {
+  channelStore: Pick<ChannelStore, "signalBusy">;
+  retirerLeTour: RetraitDuTour;
+  running: (threadId: string) => boolean;
+}) {
+  return ({ threadId, busy }: { threadId: string; busy: boolean }) => {
+    const turn = `relais-aller:${threadId}`;
+    return !busy && deps.running(threadId)
+      ? deps.retirerLeTour(threadId, turn)
+      : deps.channelStore.signalBusy(threadId, busy, turn);
+  };
+}
+
+/**
  * Handing work between Bots, started on this replica: the runner that claims hops, the delivery
  * that runs the addressed Bot, and the loop and queue wake-up that drive them.
  *
@@ -156,6 +175,9 @@ export async function startHandoffDelivery(deps: {
   threadIdentity: ThreadIdentity;
   groupConversations: GroupConversations;
   channelStore: ChannelStore;
+  retirerLeTour: RetraitDuTour;
+  /** Escouade (#743) : un tour tient cette conversation sur ce serveur. */
+  running: (threadId: string) => boolean;
 }): Promise<WorkOfferedListener> {
   const {
     config,
@@ -251,12 +273,7 @@ export async function startHandoffDelivery(deps: {
       // The asking conversation shown as working while a hop runs in it. Keyed by thread, resolved
       // to its channel by the store; a scratch thread maps to none and signals nowhere.
       // Escouade (#427) : un tour par fil qui demande, pour la file des messages de ce fil.
-      setBusy: (input) =>
-        channelStore.signalBusy(
-          input.threadId,
-          input.busy,
-          `relais-aller:${input.threadId}`,
-        ),
+      setBusy: signalDuRelais(deps),
       // Who answered, for another Bot's answer in the conversation a forward hop quotes.
       botNames: botNamesFrom(database),
       newRunId: () => randomUUID(),
