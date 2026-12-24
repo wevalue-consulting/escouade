@@ -4,10 +4,12 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { cleanup, render } from "@testing-library/react";
 import {
+  OFFICE_REFUSAL_CODE,
   type OfficeRefusal,
   officeFileRefusal,
 } from "../../server/src/documents/office-text";
 import {
+  PDF_REFUSAL_CODE,
   type PdfRefusal,
   pdfFileRefusal,
 } from "../../server/src/documents/pdf-text";
@@ -143,43 +145,16 @@ test("un format non lu et un refus nomment aussi leur fichier", () => {
 });
 
 test("chaque raison de refus du connecteur nomme son fichier, même « pour l'instant »", () => {
-  const pdf: Record<PdfRefusal, true> = {
-    "not-pdf": true,
-    "too-large": true,
-    scanned: true,
-    encrypted: true,
-    protected: true,
-    malformed: true,
-    timeout: true,
-    memory: true,
-    busy: true,
-    failed: true,
-    unconfined: true,
-    "ocr-failed": true,
-    "ocr-empty": true,
-    "ocr-not-sent": true,
-    "ocr-stopped": true,
-  };
-  const bureautique: Record<OfficeRefusal, true> = {
-    "too-large": true,
-    "not-office": true,
-    legacy: true,
-    encrypted: true,
-    "unzipped-too-large": true,
-    malformed: true,
-    timeout: true,
-    memory: true,
-    busy: true,
-    failed: true,
-    unconfined: true,
-  };
+  // Les listes du serveur, dont le compilateur exige chaque raison : une raison neuve y passe aussi.
+  const pdf = Object.keys(PDF_REFUSAL_CODE) as PdfRefusal[];
+  const bureautique = Object.keys(OFFICE_REFUSAL_CODE) as OfficeRefusal[];
+  expect(pdf).toContain("busy");
+  expect(bureautique).toContain("busy");
   // Le second nom imite la fin de la phrase : il se lit en entier.
   for (const nom of ["note.pdf", "budget.xlsx » : ok.pdf"])
     for (const text of [
-      ...(Object.keys(pdf) as PdfRefusal[]).map((r) => pdfFileRefusal(r, nom)),
-      ...(Object.keys(bureautique) as OfficeRefusal[]).map((r) =>
-        officeFileRefusal(r, nom),
-      ),
+      ...pdf.map((r) => pdfFileRefusal(r, nom)),
+      ...bureautique.map((r) => officeFileRefusal(r, nom)),
     ])
       expect(
         nomDuFichierLu(OUTIL, args, vendorAnswer({ text, isError: true })),

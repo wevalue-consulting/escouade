@@ -866,7 +866,7 @@ export function officeFileRefusal(reason: OfficeRefusal, name: string): string {
 }
 
 /** Le code du catalogue (`shared/person-messages.ts`) de chaque raison, pour la personne. */
-const OFFICE_REFUSAL_CODE = {
+export const OFFICE_REFUSAL_CODE = {
   "too-large": "attachment.office_too_large",
   "not-office": "attachment.office_not_office",
   legacy: "attachment.office_legacy",

@@ -2,7 +2,7 @@
 // Copyright (c) 2026 WeValue Consulting
 
 import { inFolder } from "@/lib/i18n/tool-words";
-import { withoutUntrustedEnvelope } from "@/lib/plugins/tool-result";
+import { asText, withoutUntrustedEnvelope } from "@/lib/plugins/tool-result";
 
 /**
  * Escouade (#2131) : le fichier qu'une étape de Fichiers a lu, ou n'a pas pu lire. L'appel ne porte
@@ -72,6 +72,7 @@ export function sujetDeLaLecture(
   reponse: string | undefined,
   application: string | undefined,
 ): string | undefined {
-  const nom = nomDuFichierLu(outil, args, reponse);
+  const texte = reponse === undefined ? undefined : asText(reponse);
+  const nom = nomDuFichierLu(outil, args, texte);
   return nom ? inFolder(nom, application) : application;
 }

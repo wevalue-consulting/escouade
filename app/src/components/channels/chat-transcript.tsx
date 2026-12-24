@@ -2631,12 +2631,7 @@ export function ServerToolLine({
   // on the person's computer names the folder too ("todo.txt in share").
   // Escouade (#2131) : une lecture de Fichiers nomme aussi le sien, dit par la réponse.
   const detail =
-    sujetDeLaLecture(
-      name,
-      args,
-      result === undefined ? undefined : asText(result),
-      named.detail,
-    ) ??
+    sujetDeLaLecture(name, args, result, named.detail) ??
     folderStepSubject(name, args, folders) ??
     ownToolSubject(name, args);
   /*
