@@ -3912,8 +3912,8 @@ contenir une proposition qui a été refusée ensuite.
 **Ces numéros ne suivent pas le compte rendu chez ceux qui n'ont pas la transcription** (#2206). Dans un
 courriel, un brouillon ou une invitation, Escouade retire « [5] » avant la carte, qui montre le texte
 tel qu'il partira. Seulement quand il est sûr que ce numéro renvoie à un passage lu dans Docs : un
-numéro que vous avez écrit, qu'une autre source emploie, qui ouvre une ligne de notes ou qui suit
-« passage » ou « voir » reste. Dans Docs et Fichiers, rien n'est retiré : ce document est le vôtre. Si
+numéro que vous avez écrit, qu'une autre source emploie, qui fait partie de la phrase (« selon [3] »)
+ou d'une liste de notes reste. Un envoi par une application connectée (Gmail) n'est pas changé. Dans Docs et Fichiers, rien n'est retiré : ce document est le vôtre. Si
 vous le déposez dans un dossier ou sous un document que d'autres ouvrent, la carte vous dit qu'il
 contient ces renvois.
 

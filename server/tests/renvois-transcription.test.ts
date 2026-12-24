@@ -70,7 +70,13 @@ describe("les renvois sûrs sont retirés", () => {
     ["Le budget est adopté [3].", "Le budget est adopté."],
     ["Budget [1][2], accès [4] reporté", "Budget, accès reporté"],
     ["Adopté ([1], [5]) ce jour", "Adopté ce jour"],
-    ["Adopté [1, 3] puis [2-4].", "Adopté puis."],
+    ["Adopté [1, 3] puis reporté [2].", "Adopté puis reporté."],
+    ["Le budget est adopté. [3]\nFin", "Le budget est adopté.\nFin"],
+    [
+      "Adopté [3].\nSource : comité du 5 mai",
+      "Adopté.\nSource : comité du 5 mai",
+    ],
+    ["**Adopté** [3], à 45 % [4]", "**Adopté**, à 45 %"],
     ["- Chiffrer \\[6\\]\n- Prévenir [2]", "- Chiffrer\n- Prévenir"],
     ["| Chiffrer [1] | 5 mai |", "| Chiffrer | 5 mai |"],
   ])("%j", (texte, attendu) => {
@@ -95,7 +101,20 @@ describe("dans le doute, le renvoi reste", () => {
     ["une définition de lien", "[3]: https://exemple.fr"],
     ["une liste de notes", "Adopté [3].\n\n[3] Délibération du 5 mai"],
     ["un mot qui l'attend", "Voir au passage [3]. Source : [2]"],
-    ["une case", "tableau[3]"],
+    ["une case de tableau informatique", "tableau[3] et x = [1, 2]"],
+    ["un mot de la phrase", "Selon [3], le budget. De [2] à [4]. n° [5]"],
+    ["une énumération", "Voir les passages [3] et [5]."],
+    ["un numéro en gras", "**[1]** Délibération"],
+    [
+      "une ligne citée, un titre, une puce",
+      "> [1] a\n### [2] b\n1. [3] c\n• [4] d",
+    ],
+    ["une case de tableau", "| [1] | Délibération |"],
+    ["une suite de notes", "Sources : [1] Délibération, [2] Arrêté"],
+    ["des notes en liste", "Budget adopté [1].\n\n**Notes**\n1. Délibération"],
+    ["un numéro qui sert aussi à autre chose", "Adopté [3]. Voir [3]."],
+    ["un intervalle", "Adopté [2-4]"],
+    ["une adresse", "https://exemple.fr/?a=[1]"],
     ["une date ou une année", "Le [2026] exercice"],
   ])("%s", (_, texte) => {
     expect(sansRenvois(texte, conversation())).toBe(texte);

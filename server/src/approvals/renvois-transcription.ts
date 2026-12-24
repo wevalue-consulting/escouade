@@ -17,24 +17,46 @@ import { PASSAGES_NOT_INSTRUCTIONS } from "../plugins/lasuite-docs-transcription
  *
  * UN RENVOI SÛR. Son numéro existe dans une transcription que `read_document` a numérotée dans cette
  * conversation, et il n'apparaît entre crochets nulle part ailleurs : ni dans un message de la personne,
- * ni dans un autre résultat d'outil (une décision de justice, une page), ni en tête d'une ligne du texte
- * lui-même, comme une liste de notes. Dans le doute, il reste.
+ * ni dans un autre résultat d'outil (une décision de justice, une page). Dans le texte, il ne fait que
+ * citer, derrière un mot plein ({@link retirable}) ; un texte qui a sa liste de notes ou de sources garde
+ * tous ses numéros. Dans le doute, il reste.
  */
 
-const NUMERO = String.raw`[1-9]\d{0,5}`;
-const UN = String.raw`\\?\[\s*${NUMERO}(?:\s*[,;–-]\s*${NUMERO})*\s*\\?\]`;
-/**
- * Un ou plusieurs renvois de suite, avec l'espace d'avant et les parenthèses qui n'entourent qu'eux. Pas
- * une case de tableau informatique (`a[1]`), ni la fin d'un lien (`[texte][1]`), ni son début (`[1](adresse)`), ni une définition (`[1]: adresse`).
- */
+const UN = String.raw`\\?\[\s?[1-9]\d{0,5}(?:\s?,\s?[1-9]\d{0,5})*\s?\\?\]`;
+const SUITE = `${UN}(?:[ ,;]{0,3}${UN})*`;
+/** Un ou plusieurs renvois de suite, l'espace d'avant et les parenthèses qui n'entourent qu'eux. */
 const RENVOIS = new RegExp(
-  String.raw`(?:(?<=\S)[ \t\u00a0\u202f]{1,3}|(?<![\]\\\w]))(?:\((${UN}(?:[ ,;]{0,3}${UN})*)\)|(${UN}(?:[ ,;]{0,3}${UN})*))(?![(:[\]])`,
+  String.raw`[ \t\u00a0\u202f]{1,3}(?:\(${SUITE}\)|${SUITE})(?![(:[\]\\])`,
   "g",
 );
 const CROCHETS = new RegExp(UN, "g");
-/** « au passage [3] » : sans son numéro, la phrase ne dirait plus rien. */
-const MOT_QUI_L_ATTEND =
-  /(?:passages?|interventions?|rep[èe]res?|num[ée]ros?|notes?|voir|cf\.?|:)$/i;
+/** Le titre d'une liste de notes ou de sources, seul sur sa ligne : ses numéros sont les siens. */
+const LISTE_DE_NOTES =
+  /^[\s#>*_|•-]*(?:notes?|sources?|r[ée]f[ée]rences?|annexes?|bibliographie|pi[èe]ces?)\s*:?[\s*_|]*$/imu;
+/**
+ * Un renvoi ne se retire que derrière un mot plein, qui se lit sans lui. Derrière ceux-ci, il est un mot
+ * de la phrase : « selon [3] », « de [2] à [4] », « les passages [3] et [5] ».
+ */
+const MOTS_QUI_L_ATTENDENT = new Set(
+  "à au aux avec ce ces cet cette chez comme contre d dans de depuis des du elle en entre est et il jusqu la le les leur ligne lignes ni non note notes numéro numéros no nos nos n ou page pages par parole paroles passage passages point points pour qu que qui repère repères renvoi renvois sans sauf selon sont source sources sous sur un une vers voir vu cf intervention interventions après avant dès l see and or to from in per of by".split(
+    " ",
+  ),
+);
+
+/** Ce qui précède un renvoi permet-il de le retirer sans casser la phrase ? */
+function retirable(avant: string, apres: string): boolean {
+  // Le renvoi qui suit une phrase finie, seul en fin de ligne : « Budget adopté. [3] ».
+  const phrase = /[\p{L})»][.!?…]$/u.test(avant);
+  if (phrase) return /^[ \t|]*(?:\n|$)/.test(apres);
+  const mot = /(?:([\p{L}\p{N}]+)|[)%€»"”])(?:\*{1,3}|_{1,3})?$/u.exec(avant);
+  return !!mot && !MOTS_QUI_L_ATTENDENT.has((mot[1] ?? "").toLowerCase());
+}
+
+const retirableDans = (texte: string, renvoi: string, debut: number) =>
+  retirable(
+    texte.slice(Math.max(0, debut - 40), debut),
+    texte.slice(debut + renvoi.length, debut + renvoi.length + 40),
+  );
 
 const numerosDe = (texte: string): number[] =>
   (texte.match(CROCHETS) ?? []).flatMap((un) =>
@@ -103,9 +125,12 @@ function renvoiSur(
     }
   }
   if (total === 0) return () => false;
-  for (const ligne of texte.split("\n"))
-    if (/^\s*(?:[-*+]\s+)?\\?\[\s*\d+\s*\\?\]/.test(ligne))
-      for (const numero of numerosDe(ligne).slice(0, 1)) ailleurs.add(numero);
+  if (LISTE_DE_NOTES.test(texte)) return () => false;
+  // Un numéro qui, une seule fois, sert à autre chose qu'à citer reste partout.
+  const cites = texte.replace(RENVOIS, (tout, debut: number) =>
+    retirableDans(texte, tout, debut) ? "" : tout,
+  );
+  for (const numero of numerosDe(cites)) ailleurs.add(numero);
   return (numero) => numero <= total && !ailleurs.has(numero);
 }
 
@@ -116,13 +141,9 @@ export function sansRenvois(
 ): string {
   if (!/\[\s*\d/.test(texte)) return texte;
   const sur = renvoiSur(texte, messages);
-  return texte.replace(RENVOIS, (tout: string, ...reste: unknown[]) => {
-    const debut = reste.at(-2) as number;
-    const avant = texte.slice(Math.max(0, debut - 20), debut);
-    return numerosDe(tout).every(sur) && !MOT_QUI_L_ATTEND.test(avant)
-      ? ""
-      : tout;
-  });
+  return texte.replace(RENVOIS, (tout, debut: number) =>
+    numerosDe(tout).every(sur) && retirableDans(texte, tout, debut) ? "" : tout,
+  );
 }
 
 /** Le champ de texte qu'un tiers lira hors d'Escouade, pour chaque écriture concernée. */
