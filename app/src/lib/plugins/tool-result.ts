@@ -7,8 +7,8 @@ import {
   declinedByPerson,
   doneByPerson,
   isMaybeRun,
-  OUTCOME_UNKNOWN,
   notSentAgain,
+  OUTCOME_UNKNOWN,
 } from "@openbot/shared/approval-outcomes";
 import { REPLI_AGENDA } from "@openbot/shared/microsoft-calendar";
 import { t } from "../i18n";
@@ -17,6 +17,7 @@ import { agendaEcriturePourPersonne } from "./agenda-ecriture";
 import { evenementsPourPersonne } from "./agenda-evenements";
 import { messagerieEcriturePourPersonne } from "./messagerie-ecriture";
 import { brouillonOutlookPourPersonne } from "./microsoft-brouillon";
+import { phrasesDuServeurPourPersonne } from "./phrases-du-serveur";
 
 // #1270. Les anciens résultats peuvent contenir une adresse non vérifiée.
 // Seul le reçu privé de la validation propose un lien vers l'événement.
@@ -125,7 +126,8 @@ export function agendaForPerson(name: string, answer: string | undefined) {
     name !== "mcp__microsoft-365__list_events" ||
     !answer?.endsWith(REPLI_AGENDA)
   )
-    return undefined;
+    // #2041 : tout autre résultat garde son texte, sauf les phrases d'Escouade autour de lui.
+    return phrasesDuServeurPourPersonne(name, answer);
 
   const verification = "Les créneaux restent à vérifier.";
   const cause = answer.slice(0, -REPLI_AGENDA.length).trimEnd();
