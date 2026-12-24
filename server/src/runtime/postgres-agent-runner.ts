@@ -899,9 +899,9 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
    * Escouade (#2012) : LA DEMANDE EST ENREGISTRÉE DÈS QUE LE TOUR COMMENCE, avec la marque du tour
    * (`tour-commence.ts`). La fin du tour réécrit la conversation et efface la marque.
    *
-   * Un tour du navigateur, ou un tour du serveur qui porte un message de la file (#2050). Les autres
-   * tours du serveur ont leur propre trace, qui les reprend ou les dit coupés : une tâche programmée,
-   * une validation, un groupe, un relais.
+   * Un tour du navigateur, ou un tour du serveur qui porte un message de la file (#2050) ou une tâche
+   * confiée (#2096). Les autres tours du serveur ont leur propre trace, qui les reprend ou les dit
+   * coupés : une tâche programmée, une validation, un groupe, un relais.
    */
   #garderLaDemande(
     request: Parameters<InMemoryAgentRunner["run"]>[0],

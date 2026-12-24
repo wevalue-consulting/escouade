@@ -9,8 +9,19 @@ import type { Database } from "../db/client";
 import { proactiveSuggestions } from "../db/schema";
 import type { TaskService } from "../proactive/contracts";
 import { BUSY_RETRY, type BusyRetry } from "../responsibilities/engine";
+import {
+  suiteDeLaDemande,
+  TACHE_CONFIEE,
+  TOUR_COUPE_LINE,
+} from "../runtime/tour-commence";
 import type { WorkQueue } from "../work/queue";
-import { failureReason, PROACTIVE_TASK_KIND, TASK_RUNS } from "./state";
+import {
+  FAILED_LINE,
+  failureReason,
+  PROACTIVE_TASK_KIND,
+  TACHE_COUPEE,
+  TASK_RUNS,
+} from "./state";
 import { itemAsk, TaskRefusedError, type TaskStore, whyOf } from "./store";
 import type { TaskScope, TaskTurn } from "./turn";
 
@@ -54,8 +65,8 @@ export function taskExecutionId(input: {
 }): string {
   const { taskId, workKey, attempt, again } = input;
   return again || attempt > 1
-    ? `task-${taskId}-${createHash("sha256").update(`${workKey}:${attempt}`).digest("hex").slice(0, 16)}`
-    : `task-${taskId}`;
+    ? `${TACHE_CONFIEE}${taskId}-${createHash("sha256").update(`${workKey}:${attempt}`).digest("hex").slice(0, 16)}`
+    : `${TACHE_CONFIEE}${taskId}`;
 }
 
 /**
@@ -89,7 +100,7 @@ export type TaskRunner = ReturnType<typeof createTaskRunner>;
 export function createTaskRunner(deps: {
   database: Pick<Database, "transaction" | "select">;
   store: TaskStore;
-  channels: Pick<ChannelStore, "create">;
+  channels: Pick<ChannelStore, "create" | "recordActivity">;
   actorFor: (ownerUserId: string) => Promise<AgentActor>;
   queue: WorkQueue;
   /** Who claims, for the queue: `workOwner("tasks")`. */
@@ -207,6 +218,7 @@ export function createTaskRunner(deps: {
     workKey: string,
     mayWait: boolean,
     afterWait: boolean,
+    coupee: boolean,
   ) {
     const work = turnSchema.parse(payload);
     /*
@@ -252,6 +264,38 @@ export function createTaskRunner(deps: {
       throw new TaskRefusedError(
         "This Bot or its conversation is no longer available to you.",
       );
+    // The turn's first run's id: a retry carries on the same ask rather than asking again.
+    const askId = taskExecutionId({
+      taskId: task.id,
+      workKey,
+      attempt: 1,
+      again: work.again,
+    });
+    /*
+     * Escouade (#2096) : UNE TÂCHE COUPÉE PAR UN ARRÊT DU SERVEUR N'EST PAS RELANCÉE. Le collègue IA a
+     * pu agir, et rien dans la conversation ne dit quoi : relancé, il le referait. La conversation dit
+     * déjà l'interruption (`runtime/tour-commence.ts`) ; la tâche se lit échouée, et c'est la personne
+     * qui la relance (Réessayer). Coupée avant que son tour commence, elle part comme avant.
+     */
+    if (coupee) {
+      const suite = await suiteDeLaDemande(
+        deps.database,
+        scope.threadId,
+        askId,
+      );
+      if (suite === "fini") return;
+      if (suite === "coupe") {
+        await deps.channels
+          .recordActivity(
+            await deps.actorFor(scope.ownerUserId),
+            scope.channelId,
+            { text: TOUR_COUPE_LINE, agentId: scope.agentId, at: new Date() },
+            { id: `${askId}${FAILED_LINE}` },
+          )
+          .catch(() => {});
+        throw new TaskRefusedError(TACHE_COUPEE);
+      }
+    }
     await deps.runTask(scope, {
       runId: taskExecutionId({
         taskId: task.id,
@@ -259,13 +303,7 @@ export function createTaskRunner(deps: {
         attempt,
         again: work.again,
       }),
-      // The turn's first run's id: a retry carries on the same ask rather than asking again.
-      askId: taskExecutionId({
-        taskId: task.id,
-        workKey,
-        attempt: 1,
-        again: work.again,
-      }),
+      askId,
       text:
         work.text ??
         itemAsk({
@@ -321,6 +359,7 @@ export function createTaskRunner(deps: {
         item.key,
         mayWait,
         busyTries > 0,
+        item.cutOff === true,
       );
       await deps.queue.finish(held);
     } catch (error) {

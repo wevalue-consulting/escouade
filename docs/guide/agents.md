@@ -313,7 +313,8 @@ par un arrêt du serveur, et ce que j'avais commencé est peut-être déjà fait
 redemander. » Le début de sa réponse et ses étapes ne sont pas gardés. Il ne reprend pas de lui-même :
 vérifiez, par exemple dans l'application où il écrivait, puis redemandez-lui si besoin. Il en va de
 même d'un message en attente que le serveur lui envoyait sans page ouverte, ou qu'il avait lu entre
-deux étapes (#2050).
+deux étapes (#2050), et d'une tâche confiée : elle se lit « Impossible de terminer », et vous décidez
+de la relancer (#2096).
 
 Hors du navigateur, une réponse coupée n'est jamais relancée : la même demande serait coupée au
 même endroit, pour un appel complet au modèle à chaque essai. Une tâche confiée, une routine, une

@@ -64,6 +64,10 @@ export function taskStatus(state: {
 const STARTING_MS = 60_000;
 /** A turn whose last run a crash or restart cut off. */
 const CUT_OFF = "the run was cut off partway through";
+
+/** Escouade (#2096) : la raison, sur la ligne de la file, d'une tâche que l'arrêt du serveur a coupée. */
+export const TACHE_COUPEE =
+  "The run was cut off by a server stop after it began, and is not run again.";
 /** A task whose turn never reached the queue. */
 const NEVER_STARTED = "it never started";
 
@@ -110,6 +114,7 @@ export function plainFailure(error: string | null | undefined): string {
     return `the run took longer than ${minutes} minute${minutes === 1 ? "" : "s"}`;
   }
   const rules: [RegExp, string][] = [
+    [/cut off by a server stop/i, CUT_OFF],
     [/finished without saying anything/i, "the run ended without a reply"],
     [/stopped to ask a question/i, "the run stopped to ask a question"],
     [/no longer available/i, "this conversation is gone"],

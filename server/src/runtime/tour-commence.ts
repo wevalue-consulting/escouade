@@ -140,8 +140,8 @@ export async function garderLaDemande(
     messages: readonly { role: string; id?: unknown }[];
     debut: Date;
     /**
-     * Escouade (#2050) : un tour que le serveur lance. Sa demande n'est gardée que si c'est un message
-     * de la file ; les autres tours du serveur ont leur propre trace.
+     * Escouade (#2050, #2096) : un tour que le serveur lance. Sa demande n'est gardée que si c'est un
+     * message de la file ou une tâche confiée ; les autres tours du serveur ont leur propre trace.
      */
     duServeur: boolean;
   },
@@ -161,6 +161,10 @@ export async function garderLaDemande(
         ),
       );
     const ids = new Set<unknown>(pris.map(({ id }) => id));
+    // Une tâche confiée : sa demande est le dernier message. Plus haut dans l'histoire, le tour est la
+    // reprise d'une validation ou d'une question, qui a sa propre trace.
+    const derniere = messages.at(-1)?.id;
+    if (estUneTacheConfiee(derniere)) ids.add(derniere);
     demande = messages.filter(({ id, role }) => role === "user" && ids.has(id));
     if (demande.length === 0) return;
   }
@@ -202,6 +206,36 @@ export async function garderLaDemande(
     })
     .onConflictDoNothing();
   return { nouvelle: !existing, ajoutes };
+}
+
+/**
+ * Escouade (#2096) : le début de l'identifiant de la demande d'une tâche confiée (`taskExecutionId`,
+ * `tasks/runner.ts`), que le serveur écrit seul.
+ */
+export const TACHE_CONFIEE = "task-";
+const estUneTacheConfiee = (id: unknown) =>
+  typeof id === "string" && id.startsWith(TACHE_CONFIEE);
+
+/**
+ * Escouade (#2096) : où en est resté le tour de cette demande, après un arrêt du serveur.
+ *
+ * - `jamais-commence` : la conversation n'a pas la demande. Rien n'a pu être fait.
+ * - `coupe` : elle finit sur l'avis d'un tour coupé. Une partie a pu être faite.
+ * - `fini` : elle a la demande, et sa suite : seule la file n'avait pas été prévenue.
+ */
+export async function suiteDeLaDemande(
+  database: Pick<Database, "select">,
+  threadId: string,
+  demande: string,
+): Promise<"jamais-commence" | "coupe" | "fini"> {
+  const [thread] = await database
+    .select({ messages: localThreads.messages })
+    .from(localThreads)
+    .where(eq(localThreads.id, threadId))
+    .limit(1);
+  const messages = (thread?.messages ?? []) as Message[];
+  if (!messages.some(({ id }) => id === demande)) return "jamais-commence";
+  return String(messages.at(-1)?.id ?? "").startsWith(AVIS) ? "coupe" : "fini";
 }
 
 /** Un tour fini s'écrit : les marques de sa conversation, la sienne et celle d'une coupure, partent. */
