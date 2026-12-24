@@ -84,7 +84,7 @@ export function preparerDepotSurOrdinateur(options: {
  * Escouade (#2136) : ce que la lecture d'un document Word dit de sa protection (#1077), dit aussi à sa
  * copie sur l'ordinateur, avec son suivi des modifications. C'est là que le collègue IA le modifie :
  * sans cette note, il changeait un document protégé sans le savoir, et la personne ne l'apprenait pas.
- * La copie est déjà faite : une lecture qui échoue ne dit rien et n'y change rien.
+ * La copie est déjà faite : une lecture qui échoue n'y change rien, et se dit.
  */
 async function noteDuDocument(
   name: string,
@@ -98,9 +98,9 @@ async function noteDuDocument(
       maxCharacters: 1,
       ...(reader ? { reader } : {}),
     });
-    return read.ok ? noteAvantModification(read.value) : "";
+    return noteAvantModification(read.ok ? read.value : null);
   } catch {
-    return "";
+    return noteAvantModification(null);
   }
 }
 

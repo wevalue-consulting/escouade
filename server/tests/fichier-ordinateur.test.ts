@@ -2,6 +2,7 @@
 // Copyright (c) 2026 WeValue Consulting
 import { describe, expect, test } from "bun:test";
 import type { ComputerSeat } from "../src/computer/computer-key";
+import type { OfficeExtraction } from "../src/documents/office-text";
 import {
   preparerDepotSurOrdinateur,
   saveDownloadedFile,
@@ -282,26 +283,44 @@ describe("la copie d'un document Word prévient avant une modification", () => {
   });
 });
 
-test("une lecture de la restriction qui échoue ne change rien à la copie, et un autre format n'est pas lu", async () => {
+test("une protection qui n'a pas pu être vérifiée se dit, sans rien changer à la copie", async () => {
   const lectures: string[] = [];
-  const connexion = {
-    actorId: "camille",
-    saveFileToComputer: async () => recu,
-  };
-  const copier = (nom: string, echec: () => never) =>
-    saveDownloadedFile(connexion, nom, new Response("abc"), async () => {
-      lectures.push(nom);
-      return echec();
-    });
   const reussie = {
     text: JSON.stringify(recu),
     isError: false,
     truncated: false,
   };
-  const echec = () => {
-    throw new Error("lecteur indisponible");
-  };
-  expect(await copier("fiche.docx", echec)).toEqual(reussie);
-  expect(await copier("budget.csv", echec)).toEqual(reussie);
-  expect(lectures).toEqual(["fiche.docx"]);
+  const copier = (nom: string, lire: () => Promise<OfficeExtraction>) =>
+    saveDownloadedFile(
+      { actorId: "camille", saveFileToComputer: async () => recu },
+      nom,
+      new Response("abc"),
+      async () => {
+        lectures.push(nom);
+        return lire();
+      },
+    );
+  const lus: (() => Promise<OfficeExtraction>)[] = [
+    async () => {
+      throw new Error("lecteur indisponible");
+    },
+    async () => ({ ok: false, reason: "busy" }),
+    async () => ({
+      ok: true,
+      value: {
+        text: "",
+        format: "docx",
+        truncated: false,
+        restriction: { state: "unknown", doubt: "settings-unreadable" },
+      },
+    }),
+  ];
+  for (const lire of lus)
+    expect(await copier("fiche.docx", lire)).toEqual({
+      ...reussie,
+      note: expect.stringContaining("n'a pas pu être vérifiée"),
+    });
+  // Un autre format n'est pas lu, et ne dit rien.
+  expect(await copier("budget.csv", lus[0])).toEqual(reussie);
+  expect(lectures).toEqual(["fiche.docx", "fiche.docx", "fiche.docx"]);
 });

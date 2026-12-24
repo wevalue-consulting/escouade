@@ -864,9 +864,9 @@ une protection.
 **Quand il copie le document sur son ordinateur** depuis Fichiers, Microsoft 365 ou Google Drive, il reçoit
 la même note (#2136). Elle dit aussi quand le suivi des modifications est activé : un ajout doit alors y
 rester une modification suivie. La note lui demande de vous prévenir, document par document, avant de vous
-remettre une version modifiée. Vous la lisez vous-même en dépliant l'étape de la copie. C'est un
-avertissement, pas un verrou : relisez toute version modifiée avant de vous en servir. Seul un `.docx`
-est vérifié.
+remettre une version modifiée. Si la protection n'a pas pu être vérifiée, elle le dit. Vous la lisez vous-même en dépliant l'étape de la copie. C'est un
+avertissement, pas un verrou : relisez toute version modifiée avant de vous en servir. Seul un fichier
+dont le nom finit par `.docx` est vérifié : pour un autre, l'absence de note ne prouve rien.
 
 **Avant toute copie modifiée** d'un document, deux choses sont vérifiées, juste avant de préparer
 la copie, document par document : d'abord vos droits sur le fichier source, dans le service où il
