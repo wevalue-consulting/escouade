@@ -1965,6 +1965,20 @@ adresse déjà inscrite par un autre moyen de connexion (`account_not_linked`), 
 fournisseur. Un autre code donne une phrase générique. La page n'écrit jamais le texte de l'adresse
 (ni `error` ni `error_description`) : n'importe qui peut fabriquer un lien vers `/sign?error=…`.
 
+**Une salle entière peut se connecter en même temps** (#2026). En production, une même adresse IP peut
+commencer 100 connexions de suite par les boutons des fournisseurs, et 100 par adresse professionnelle.
+Chaque compte repart de zéro après 10 secondes sans nouvelle connexion acceptée. Si les arrivées ne
+s'arrêtent pas, la 101e personne est donc refusée, même au bout de plusieurs minutes : elle attend
+10 secondes au plus et recommence. La limite était de 3 : les agents d'un même bâtiment, qui sortent
+souvent par une seule adresse, se bloquaient entre eux. Aucun mot de passe ni code à deviner ne passe
+par ces deux chemins ; ceux qui en reçoivent gardent la limite de 3.
+
+Escouade lit l'adresse dans l'en-tête `X-Forwarded-For` : votre mandataire doit y écrire l'adresse de la
+personne, et elle seule. Toute l'instance partage les mêmes comptes quand l'en-tête est absent, quand il
+porte plusieurs adresses (deux mandataires qui se suivent) ou une adresse suivie d'un port, et quand
+votre mandataire y met la même adresse pour tout le monde, par exemple celle d'un répartiteur placé
+devant lui. En IPv6, un réseau `/64` compte comme une seule adresse.
+
 L'adresse de la page de connexion vient de la configuration (`OPENBOT_APP_URL`, à défaut la première
 adresse de `TRUSTED_ORIGINS`), comme l'adresse de retour de la déconnexion ProConnect : jamais de la
 requête. Avant #469, un refus de domaine ou d'accès retiré répondait 403 en JSON, et les autres
