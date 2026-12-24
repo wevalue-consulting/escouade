@@ -41,6 +41,7 @@ import {
   createGroupConversations,
   createGroupStore,
 } from "../src/channels/group";
+import { forgetTurn } from "../src/channels/file-d-attente";
 import { createChannelStore } from "../src/channels/routes";
 import { createRunSources } from "../src/channels/run-source";
 import { createThreadIdentity } from "../src/channels/thread-identity";
@@ -1287,6 +1288,7 @@ describe("une validation, puis une connexion, et l'inverse", () => {
         bootAuditStore: auditStore,
         signInService: connexions,
         channelStore,
+        retirerLeTour: (threadId, turn) => forgetTurn(database, threadId, turn),
         notify: async () => {},
       });
       const objectif = await objectifs.create(s.owner.id, {

@@ -237,7 +237,11 @@ const engine = createServerResponsibilityEngine({
   agentProfileStore: {} as never,
   bootAuditStore: {} as never,
   signInService: undefined,
-  channelStore: { recordActivity: async () => undefined } as never,
+  channelStore: {
+    recordActivity: async () => undefined,
+    signalBusy: async () => undefined,
+  },
+  retirerLeTour: async () => undefined,
   notify: async (_scope, input) => {
     replies.push(input.text);
   },
