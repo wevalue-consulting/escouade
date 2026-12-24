@@ -3949,6 +3949,10 @@ compte connecté est bien le vôtre.
   plusieurs mots qui ne trouve rien est reprise par un seul mot. Dans la conversation, ces étapes se lisent en français :
   **Rechercher des fichiers**, **Voir vos fichiers**, **Voir le contenu d'un dossier** et **Lire un
   fichier** (#1461).
+- **Copier sur son ordinateur** : pour travailler sur un fichier entier, il le copie sur l'ordinateur
+  du collègue IA, 1 Mo au plus. Chaque étape **Copier un fichier sur l'ordinateur du collègue IA**
+  porte le nom du fichier : pour un lot de vingt fichiers, vous voyez lesquels sont passés. Un fichier
+  qui n'est pas passé le dit, avec son nom et la raison (#1993).
 - **Déposer** : il écrit un fichier texte (`.md`, `.txt` ou `.csv`) et le dépose dans votre Fichiers,
   à votre nom, au premier niveau ou dans un dossier. Il s'arrête **à chaque fois** sur la carte
   **Déposer un fichier dans Fichiers**. Vérifiez la destination, le nom du fichier et le contenu

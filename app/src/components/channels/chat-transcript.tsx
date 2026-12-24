@@ -150,6 +150,7 @@ import {
   ecritureSuite,
   recuSansAccord,
 } from "@/lib/plugins/recu-suite";
+import { copieRecue } from "@/lib/plugins/copie-ordinateur";
 import {
   RESEARCH_RESULTS_LABELS,
   readResearchSources,
@@ -2712,6 +2713,20 @@ export function ServerToolLine({
       ? readConnectPrompt(answer)
       : null;
   if (card) return <AppAccessCard place={place} prompt={card} />;
+  // #1993 : un fichier copié sur l'ordinateur, nommé. Le nom vient d'un tiers : un nœud de texte.
+  const copie =
+    refused || failed || unfinished ? undefined : copieRecue(name, answer);
+  if (copie)
+    return (
+      <ToolLine
+        label={label}
+        {...((copie.nom ?? detail) ? { detail: copie.nom ?? detail } : {})}
+      >
+        <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+          {copie.texte}
+        </p>
+      </ToolLine>
+    );
   const depot = depotDansFil(name, answer) ?? creationDansFil(name, answer);
   if (depot)
     return (

@@ -422,3 +422,34 @@ test("#1439, les refus de contenu non montré et les échecs de la création Doc
   expect(outcomes.isFixedOutcome(docs.CREATION_SANS_CONTENU)).toBe(true);
   expect(outcomes.isFixedOutcome(docs.CREATION_SANS_IDENTIFIANT)).toBe(true);
 });
+
+// Escouade (#1993) : le dossier d'un dépôt que Fichiers n'a pas laissé lire, dit à la personne.
+test("#1993, un dossier illisible avant un dépôt se dit sans le message de Fichiers", async () => {
+  const { CONNEXION_FICHIERS_REFUSEE, DOSSIER_ILLISIBLE } = await import(
+    "./lasuite-drive"
+  );
+  const message = "Drive refused this request (503): Upstream overloaded.";
+  const contenu =
+    "The folder contents could not be verified. Nothing was asked or uploaded.";
+  for (const phrase of [
+    `${DOSSIER_ILLISIBLE} ${message}`,
+    `${contenu} ${message}`,
+    outcomes.notDoneOnRecheck(`${DOSSIER_ILLISIBLE} ${message}`),
+  ]) {
+    expect(outcomes.outcomeForPerson(phrase, "fr")).toBe(
+      "Fichiers n'a pas permis de vérifier le dossier avec votre compte. Aucun fichier déposé. Attendez quelques minutes, puis redemandez.",
+    );
+    expect(outcomes.outcomeForPerson(phrase, "en")).not.toContain("overloaded");
+    expect(outcomes.isFixedOutcome(phrase)).toBe(false);
+  }
+  // Une connexion refusée ne s'attend pas : elle se répare.
+  expect(
+    outcomes.outcomeForPerson(
+      `${DOSSIER_ILLISIBLE} ${CONNEXION_FICHIERS_REFUSEE} If they have never opened Drive…`,
+      "fr",
+    ),
+  ).toContain("reconnectez-le dans Connexions");
+  // Le début seul compte : la même phrase citée ailleurs reste ce qu'elle est.
+  const citee = `Le modèle a dit : ${DOSSIER_ILLISIBLE}`;
+  expect(outcomes.outcomeForPerson(citee, "fr")).toBe(citee);
+});

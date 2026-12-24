@@ -2182,7 +2182,12 @@ describe("#1046 · Fichiers indisponible", () => {
         () => new Response("Bad gateway", { status }),
         "save_file_to_computer",
       );
-      expect(copie.text).toBe(`The file could not be downloaded (${status}).`);
+      expect(copie.text).toMatch(
+        /^« .+ » n'a pas été copié sur l'ordinateur\. /,
+      );
+      expect(copie.text).toEndWith(
+        `Fichiers n'a pas pu en donner le contenu (${status}).`,
+      );
     }
     // Un refus du contenu garde sa phrase : 404, par exemple.
     expect(
@@ -2199,8 +2204,8 @@ describe("#1046 · Fichiers indisponible", () => {
     expect((await contenu(delai, "read_file")).text).toBe(
       `Drive did not send the file in time. ${CONNECTION_UNCHANGED}`,
     );
-    expect((await contenu(delai, "save_file_to_computer")).text).toBe(
-      "Drive did not send the file in time.",
+    expect((await contenu(delai, "save_file_to_computer")).text).toEndWith(
+      "Fichiers n'a pas envoyé le fichier à temps.",
     );
   });
 
@@ -2836,9 +2841,10 @@ describe("copier un fichier de Fichiers sur l'ordinateur (#652)", () => {
         expect(copies).toEqual([contenu]);
         expect(result.isError).toBe(false);
         expect(result.identifiers).toEqual({ fileId: ALICE_ODD_TEXT });
-        expect(JSON.parse(result.text)).toEqual(
-          await enregistrer(nom, contenu),
-        );
+        expect(JSON.parse(result.text)).toEqual({
+          ...(await enregistrer(nom, contenu)),
+          name: nom,
+        });
         expect(fake.requests.at(-1)?.path).toBe(
           `/media/item/${ALICE_ODD_TEXT}/${nom}`,
         );
@@ -2875,12 +2881,16 @@ describe("copier un fichier de Fichiers sur l'ordinateur (#652)", () => {
       editors: ["alice"],
     });
     try {
-      for (const id of [
-        ALICE_ODD_TEXT,
-        ALICE_PENDING,
-        ALICE_FOLDER,
-        BRUNO_NOTE,
-      ]) {
+      // #1993 : le nom est connu, sauf d'un fichier que la personne ne peut pas ouvrir.
+      for (const [id, dit] of [
+        [
+          ALICE_ODD_TEXT,
+          "« annexe.bin » n'a pas été copié sur l'ordinateur. Le fichier dépasse la taille permise : 1 Mo (1 000 000 octets) au plus.",
+        ],
+        [ALICE_PENDING, "Fichiers ne le rend pas encore disponible"],
+        [ALICE_FOLDER, "C'est un dossier, pas un fichier."],
+        [BRUNO_NOTE, "Drive refused this request (403)"],
+      ] as const) {
         const before = fake.requests.length;
         const result = await callTool(
           { ...alice(), saveFileToComputer: enregistrer },
@@ -2889,6 +2899,7 @@ describe("copier un fichier de Fichiers sur l'ordinateur (#652)", () => {
           ENVIRONMENT,
         );
         expect(result.isError).toBe(true);
+        expect(result.text).toContain(dit);
         expect(fake.requests.slice(before).map((r) => r.path)).toEqual([
           `/external_api/v1.0/items/${id}/`,
         ]);

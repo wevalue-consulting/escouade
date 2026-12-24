@@ -88,6 +88,8 @@ import { avecArret, delaiOuArret } from "./arret-des-appels";
 import { decalage, murDe } from "./caldav-ics";
 import { attendreAvantDeReessayer } from "./delai-annonce";
 import {
+  COPIE_TROP_LOURDE,
+  copieRefusee,
   MAX_COMPUTER_FILE_BYTES,
   type SaveFileToComputer,
   saveDownloadedFile,
@@ -2107,7 +2109,7 @@ async function appeler(
       file.size > MAX_COMPUTER_FILE_BYTES
     )
       return {
-        ...refusal("This file exceeds the computer's file size limit."),
+        ...refusal(copieRefusee(name, COPIE_TROP_LOURDE)),
         identifiers,
       };
     const pdf = looksLikePdf(file.file.mimeType, name);

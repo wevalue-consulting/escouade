@@ -66,6 +66,7 @@ import {
   markdownTranslations,
   toolResultRemarkPlugins,
 } from "@/lib/markdown";
+import { copieRecue } from "@/lib/plugins/copie-ordinateur";
 import { SEND_MAIL_TOOL } from "@/lib/plugins/recu-courriel";
 import { ecritureSuite } from "@/lib/plugins/recu-suite";
 import {
@@ -639,6 +640,19 @@ function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
       pages: Math.max(urls.length, 1),
     };
   }
+  // #1993 : un fichier copié sur l'ordinateur, nommé sur sa ligne, sans l'ouvrir.
+  const copie =
+    refused || failed || unfinished ? undefined : copieRecue(name, answer);
+  if (copie)
+    return {
+      ...base,
+      kind: "connector",
+      output: copie.texte,
+      verbatim: true,
+      ...((copie.nom ?? detail) ? { detail: copie.nom ?? detail } : {}),
+      pages: 0,
+      connector: connectorName(server, locale()),
+    };
   return {
     ...base,
     kind: "connector",

@@ -12,8 +12,10 @@ import {
 } from "@openbot/shared/attachments";
 import { de } from "@openbot/shared/elision";
 import {
+  CONNEXION_FICHIERS_REFUSEE,
   DEPOT_A_VERIFIER,
   DEPOT_CONTREDIT,
+  DOSSIER_ILLISIBLE,
   MAX_DEPOT_OCTETS,
   REFUS_DEPOT,
   REFUS_DEPOT_AVANT_CARTE,
@@ -63,6 +65,8 @@ import { avecArret, delaiOuArret, phraseAppelArrete } from "./arret-des-appels";
 import { laSuiteDriveFor } from "./catalogue";
 import { attendreAvantDeReessayer } from "./delai-annonce";
 import {
+  COPIE_TROP_LOURDE,
+  copieRefusee,
   MAX_COMPUTER_FILE_BYTES,
   type SaveFileToComputer,
   saveDownloadedFile,
@@ -406,7 +410,7 @@ function refusalFor(
   // Le détail de Fichiers finit déjà souvent par un point : la phrase n'en met pas un second.
   const detail = said.replace(/[.\s]+$/, "");
   if (status === 401) {
-    return "Drive did not accept this person's sign-in. If they have never opened Drive, they must sign in to Drive once; otherwise they reconnect Drive on Connections.";
+    return `${CONNEXION_FICHIERS_REFUSEE} If they have never opened Drive, they must sign in to Drive once; otherwise they reconnect Drive on Connections.`;
   }
   if (status === 403) {
     return `Drive refused this request (403)${detail ? `: ${detail}` : ""}. Either the person cannot do this on this item, or the Drive instance does not open this action to its external API (EXTERNAL_API).`;
@@ -1223,7 +1227,7 @@ export async function readBeforeApproval(
     )
       return { refusal: REFUS_DEPOT.dossierIndisponible };
     return {
-      refusal: `The folder could not be read with the person's account. ${read.message}`,
+      refusal: `${DOSSIER_ILLISIBLE} ${read.message}`,
     };
   }
   const folder = (read.body ?? {}) as DriveFolder;
@@ -1422,10 +1426,19 @@ async function appeler(
      * (`.pdf`, type textuel).
      */
     const inline = markdownText(name);
+    /*
+     * Escouade (#1993) : la copie sur l'ordinateur dit, en français, quel fichier n'est pas passé et
+     * pourquoi ; une lecture garde sa phrase, écrite pour le collègue IA.
+     */
+    const dit = (lecture: string, motif: string) =>
+      copier ? copieRefusee(name, motif) : lecture;
     if (item.type !== "file") {
       return {
         ...refusal(
-          `${markdownLine(name)} is a folder, not a file: use list_folder with folderId ${id}.`,
+          dit(
+            `${markdownLine(name)} is a folder, not a file: use list_folder with folderId ${id}.`,
+            "C'est un dossier, pas un fichier.",
+          ),
         ),
         identifiers,
       };
@@ -1450,7 +1463,10 @@ async function appeler(
     if (item.upload_state !== "ready") {
       return {
         ...refusal(
-          `${header}\n\nDrive has not made this file available yet (state: ${String(item.upload_state ?? "unknown")}): it is still being uploaded or checked, or Drive flagged it. It was not read.`,
+          dit(
+            `${header}\n\nDrive has not made this file available yet (state: ${String(item.upload_state ?? "unknown")}): it is still being uploaded or checked, or Drive flagged it. It was not read.`,
+            "Fichiers ne le rend pas encore disponible : son envoi ou sa vérification n'est pas fini, ou Fichiers l'a signalé.",
+          ),
         ),
         identifiers,
       };
@@ -1472,7 +1488,7 @@ async function appeler(
         item.size > MAX_COMPUTER_FILE_BYTES
       ) {
         return {
-          ...refusal("Le fichier dépasse la taille maximale de copie."),
+          ...refusal(copieRefusee(name, COPIE_TROP_LOURDE)),
           identifiers,
         };
       }
@@ -1558,7 +1574,10 @@ async function appeler(
     if (!target) {
       return {
         ...refusal(
-          `${header}\n\nDrive gave an address for this file's content outside its own file route, so it was not followed and nothing was downloaded.`,
+          dit(
+            `${header}\n\nDrive gave an address for this file's content outside its own file route, so it was not followed and nothing was downloaded.`,
+            "Fichiers a donné, pour son contenu, une adresse qui n'est pas la sienne. Elle n'a pas été suivie.",
+          ),
         ),
         identifiers,
       };
@@ -1582,7 +1601,12 @@ async function appeler(
       // #1046 : une lecture se redemande plus tard ; la copie sur l'ordinateur garde sa phrase.
       return {
         ...failure(
-          connection.pourUneEcriture ? said : lectureARedemander(said),
+          dit(
+            lectureARedemander(said),
+            error instanceof Error && error.name === "TimeoutError"
+              ? "Fichiers n'a pas envoyé le fichier à temps."
+              : "Fichiers n'a pas pu être joint pour le télécharger.",
+          ),
         ),
         identifiers,
       };
@@ -1591,14 +1615,25 @@ async function appeler(
       await response.body?.cancel().catch(() => {});
       return {
         ...failure(
-          `Drive answered the file's address with a redirect (${response.status}), which was not followed.`,
+          dit(
+            `Drive answered the file's address with a redirect (${response.status}), which was not followed.`,
+            `Fichiers a renvoyé vers une autre adresse (${response.status}), qui n'a pas été suivie.`,
+          ),
         ),
         identifiers,
       };
     }
     if (response.status === 401 || response.status === 403) {
       await response.body?.cancel().catch(() => {});
-      return { ...refusal(`${header}\n\n${CONTENT_CLOSED}`), identifiers };
+      return {
+        ...refusal(
+          dit(
+            `${header}\n\n${CONTENT_CLOSED}`,
+            `Fichiers a refusé d'en donner le contenu (${response.status}).`,
+          ),
+        ),
+        identifiers,
+      };
     }
     if (!response.ok) {
       await response.body?.cancel().catch(() => {});
@@ -1606,9 +1641,12 @@ async function appeler(
       // plus tard, comme une lecture de l'API en 5xx. La copie sur l'ordinateur garde sa phrase.
       return {
         ...failure(
-          response.status >= 500 && !connection.pourUneEcriture
-            ? lectureIndisponible("Drive", response.status, "")
-            : `The file could not be downloaded (${response.status}).`,
+          dit(
+            response.status >= 500
+              ? lectureIndisponible("Drive", response.status, "")
+              : `The file could not be downloaded (${response.status}).`,
+            `Fichiers n'a pas pu en donner le contenu (${response.status}).`,
+          ),
         ),
         identifiers,
       };

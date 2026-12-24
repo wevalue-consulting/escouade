@@ -1769,9 +1769,10 @@ describe("copier un fichier Google Drive sur l'ordinateur (#652)", () => {
       );
       expect(copies).toEqual([bytes]);
       expect(result.isError).toBe(false);
-      expect(JSON.parse(result.text)).toEqual(
-        await ordinateur.saveFileToComputer(name, bytes),
-      );
+      expect(JSON.parse(result.text)).toEqual({
+        ...(await ordinateur.saveFileToComputer(name, bytes)),
+        name,
+      });
       expect(requetes).toHaveLength(3);
     },
   );
@@ -1800,8 +1801,8 @@ describe("copier un fichier Google Drive sur l'ordinateur (#652)", () => {
     ],
     [
       "un fichier trop gros",
-      { mimeType: "text/plain", size: "1000001" },
-      "taille",
+      { name: "budget.csv", mimeType: "text/plain", size: "1000001" },
+      "« budget.csv » n'a pas été copié sur l'ordinateur. Le fichier dépasse la taille permise : 1 Mo",
     ],
   ] as const)("refuse %s dès les métadonnées", async (_cas, fichier, motif) => {
     const calls = stubFetch(fichier);

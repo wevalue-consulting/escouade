@@ -16,6 +16,8 @@ import { REACT_TO_MESSAGE_TOOL } from "./reactions";
 import { RESEARCH_ROLE_LABELS, researchRoleOfTool } from "./research";
 import { SUBAGENT_TOOL } from "./subagent";
 import {
+  COPIE_SUR_ORDINATEUR_FR,
+  COPIES_SUR_ORDINATEUR,
   MAIL_FIELDS_FR,
   MAIL_WRITES_FR,
   OUTLOOK_REPLY_FIELDS_FR,
@@ -157,6 +159,8 @@ export function appToolName(
   // #1542 : le déplacement d'un courriel de la messagerie, nommé comme ses autres écritures.
   if (language === "fr" && `${server}/${tool}` === "messagerie/move_mail")
     return { label: "Déplacer un courriel", detail: connectorName(server) };
+  if (language === "fr" && COPIES_SUR_ORDINATEUR.has(`${server}/${tool}`))
+    return { label: COPIE_SUR_ORDINATEUR_FR, detail: connectorName(server) };
   const suite = language === "fr" && SUITE_WRITES_FR.get(`${server}/${tool}`);
   if (suite)
     return {
@@ -334,7 +338,7 @@ function approvalParts(
 ): {
   action: string;
   place: string;
-  joiner: "on" | "in" | "";
+  joiner: "on" | "in" | "from" | "";
   /** Escouade (#196) : l'action dit déjà où elle se fait ; la phrase s'en tient à elle. */
   placeSaid?: true;
 } {
@@ -365,9 +369,14 @@ function approvalParts(
         : words,
       place: suite?.place ?? connectorName(app, language),
       joiner:
-        suite || action.toolRef === GRIST_ADD || action.toolRef === GRIST_UPDATE
-          ? "in"
-          : "on",
+        // #1993 : le fichier part de l'application ; il n'y est pas enregistré.
+        language === "fr" && COPIES_SUR_ORDINATEUR.has(action.toolRef)
+          ? "from"
+          : suite ||
+              action.toolRef === GRIST_ADD ||
+              action.toolRef === GRIST_UPDATE
+            ? "in"
+            : "on",
     };
   }
   /*

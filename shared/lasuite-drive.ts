@@ -51,6 +51,17 @@ export const DEPOT_A_VERIFIER =
 export const DEPOT_CONTREDIT =
   "Fichiers a confirmé le dépôt sous un autre identifiant que celui réservé. Vérifiez le dossier dans Fichiers avant de déposer une autre copie.";
 
+/**
+ * #1993. Avant la carte d'un dépôt, le dossier (ou ce qu'il contient) n'a pas pu être lu : Fichiers en
+ * panne, un délai, une connexion refusée. Le serveur ajoute après ce début le message de Fichiers, écrit
+ * pour le collègue IA ; la personne lit une phrase fixe (`outcomeForPerson`), qui ne le recopie pas.
+ */
+export const DOSSIER_ILLISIBLE =
+  "The folder could not be read with the person's account.";
+/** Le début du message de Fichiers quand il refuse la connexion de la personne (`refusalFor`). */
+export const CONNEXION_FICHIERS_REFUSEE =
+  "Drive did not accept this person's sign-in.";
+
 /** #1057. Motifs fixes du contrôle avant réservation, sans texte fourni par Fichiers. */
 export const REFUS_DEPOT = {
   dossierIndisponible:
