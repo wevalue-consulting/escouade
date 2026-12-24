@@ -204,6 +204,7 @@ import {
   TranscriptionsDuFil,
 } from "./relire-transcription";
 import { ResearchResults } from "./research-results";
+import { SouvenirRetenu, souvenirRetenu } from "./souvenir-retenu";
 import {
   LiveSpeaker,
   lignesDuTeteATete,
@@ -2515,6 +2516,16 @@ const ToolRow = memo(function ToolRow({
               group={{ kind: "tools", id, steps }}
             />
           )}
+          {/* #2186 : hors du repli, pour que la personne lise ce qui est retenu d'elle. */}
+          {steps.map(({ id: etape, result, toolCall }) => {
+            const souvenir =
+              result === undefined
+                ? undefined
+                : souvenirRetenu(toolCall.function.name, asText(result));
+            return souvenir ? (
+              <SouvenirRetenu id={souvenir} key={etape} />
+            ) : null;
+          })}
         </Arriving>
       </TurnInFlightContext.Provider>
     </ApprovalScopeContext.Provider>
