@@ -2536,7 +2536,7 @@ async function origineRelue(
     if ("fait" in faite) return faite.fait;
   } catch (error) {
     // Seul un refus porte le reçu « rien n'est parti » ; un dossier qui ne s'ouvre pas le devient ici.
-    if (error instanceof Arret && error.refus) throw error;
+    if (error instanceof Arret) refuser(error.message);
   }
   return refuser(
     "Le courriel auquel répondre n'a pas pu être lu dans la messagerie. Rien n'a été envoyé ni enregistré. Réessayer plus tard.",
@@ -3268,7 +3268,11 @@ export async function callTool(
         ? await origineDeLaCarte(configuration, acces, personne as string, args)
         : null;
     // Arrêté pendant cette relecture : rien ne part.
-    if (signal?.aborted) return messagerieAnnulee();
+    if (signal?.aborted)
+      return withMail(
+        messagerieAnnulee(),
+        toolName === "send_mail" ? notSentMail() : undefined,
+      );
     try {
       // Un message lu en entier prend sa place dans la file des lectures (#299) avant d'ouvrir la
       // boîte, et la garde jusqu'à la fin de l'appel ; annulé, il la rend (#317).

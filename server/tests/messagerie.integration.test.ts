@@ -13,8 +13,13 @@ import {
   COURRIEL_DEJA_PARTI,
   COURRIEL_PEUT_ETRE_PARTI,
 } from "../src/approvals/envoi-identique";
+import { mailOf } from "../src/approvals/mail";
 import { createApprovedActionExecutor } from "../src/approvals/execute";
-import { createApprovalService } from "../src/approvals/service";
+import {
+  ALREADY_WAITING,
+  createApprovalService,
+  DECLINED_BY_PERSON,
+} from "../src/approvals/service";
 import { createApprovalStore } from "../src/approvals/store";
 import {
   type ApprovalAction,
@@ -2757,6 +2762,31 @@ describe("une réponse garde le fil du courriel reçu (#2169)", () => {
     });
   });
 
+  test("le même courriel dans le fil puis hors du fil : ni seconde carte en attente, ni nouvelle carte après un refus", async () => {
+    await avecLeFil(async (autre) => {
+      const dansLeFil = inConversation("send_mail", reponse);
+      await settled(callIn(dansLeFil));
+      const [carte] = await cardsFor(dansLeFil);
+      if (!carte) throw new Error("l'envoi n'a pas été soumis");
+      const { replyToFolder: _, replyToUid: __, ...horsDuFil } = reponse;
+      const propose = async () => {
+        const second = inConversation(
+          "send_mail",
+          horsDuFil,
+          dansLeFil.threadId,
+        );
+        const { error } = await settled(callIn(second));
+        expect(error).toBeInstanceOf(ApprovalRefusedError);
+        expect(await cardsFor(second)).toEqual([]);
+        return (error as Error).message;
+      };
+      expect(await propose()).toBe(ALREADY_WAITING);
+      await service.decide(aliceId, carte.id, "deny");
+      expect(await propose()).toBe(DECLINED_BY_PERSON);
+      expect(autre.recus).toEqual([]);
+    });
+  });
+
   test("arrêté pendant la relecture du courriel d'origine : rien ne part", async () => {
     await avecLeFil(async (autre) => {
       let lu = 0;
@@ -2773,6 +2803,9 @@ describe("une réponse garde le fil du courriel reçu (#2169)", () => {
           { ...reponse, replyToMessage: ORIGINE },
         );
         expect(rendu.isError).toBe(true);
+        expect(mailOf(rendu)?.outcome).toBe(
+          outil === "send_mail" ? "not_sent" : undefined,
+        );
       }
       expect(autre.recus).toEqual([]);
     });
@@ -2837,6 +2870,7 @@ describe("une réponse garde le fil du courriel reçu (#2169)", () => {
         [{ replyToUid: 99 }, "Il n'y a pas de courriel d'uid 99"],
         [{ replyToUid: 5 }, "n'a pas d'identifiant utilisable"],
         [{ replyToUid: undefined }, "replyToUid est requis"],
+        [{ replyToFolder: "Absent" }, "list_folders donne les dossiers"],
       ] as const) {
         const { error, carte } = await carteDe({ ...reponse, ...change });
         expect(String(error)).toContain(dit);

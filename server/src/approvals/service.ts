@@ -137,6 +137,21 @@ function stable(value: unknown, depth = 0): unknown {
       .map(([key, entry]) => [key, stable(entry, depth + 1)]),
   );
 }
+/**
+ * #2169 : le même courriel, proposé dans le fil d'un courriel reçu ou hors de lui, reste le même : il ne
+ * s'ouvre pas deux fois, et un refus vaut pour les deux. L'empreinte de l'accord, elle, lit ces champs.
+ */
+function argsSansLeFil({ toolRef, args }: ApprovalCandidate): unknown {
+  if (!usesMailSender(toolRef) || !args || typeof args !== "object")
+    return args;
+  const {
+    replyToUid: _uid,
+    replyToFolder: _dossier,
+    replyToMessage: _origine,
+    ...courriel
+  } = args as Record<string, unknown>;
+  return courriel;
+}
 export function equivalenceOf(candidate: ApprovalCandidate): string {
   return createHash("sha256")
     .update(
@@ -149,7 +164,7 @@ export function equivalenceOf(candidate: ApprovalCandidate): string {
         // Both: a connector, host or hand-off target names the tool, not the call, so the target
         // alone made every later call to that tool "the same" as one the person declined.
         stable(candidate.target),
-        stable(candidate.args),
+        stable(argsSansLeFil(candidate)),
         // Which mailbox: a denial of a send from one account says nothing about another.
         ...(candidate.account ? [candidate.account] : []),
       ]),
