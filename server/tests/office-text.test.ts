@@ -718,6 +718,41 @@ describe("un document OpenDocument texte", () => {
     expect(rest).toContain("[note 1] Voté le 3 mars.");
   });
 
+  // Ce que LibreOffice écrit dans un commentaire : l'auteur, la date, puis les initiales.
+  const COMMENTAIRE = (initiales: string) =>
+    `<office:annotation><dc:creator>Mme Fictive</dc:creator><dc:date>2026-12-16T09:00:00</dc:date><meta:date-string xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0">16 décembre</meta:date-string>${initiales}<text:p>À confirmer</text:p></office:annotation>`;
+
+  test("#2008 : les initiales d'un commentaire ne se collent pas au texte", async () => {
+    for (const initiales of [
+      '<meta:creator-initials xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0">F1</meta:creator-initials>',
+      '<loext:sender-initials xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0">F1</loext:sender-initials>',
+    ])
+      expect(
+        await textOf(
+          odt(`<text:p>Montant : ${COMMENTAIRE(initiales)}500 euros</text:p>`),
+        ),
+      ).toBe(
+        [
+          "Montant : [commentaire 1]500 euros",
+          "Commentaires du document :",
+          "[commentaire 1] (Mme Fictive, 2026-12-16) : À confirmer",
+        ].join("\n\n"),
+      );
+  });
+
+  test("#2008 : un commentaire et une note posés dans un ajout suivi gardent leur texte, l'ajout garde le sien", async () => {
+    const body = `${TRACKED}<text:p>Le budget est <text:change-start text:change-id="ct2"/>de 500 euros${COMMENTAIRE("")} environ<text:note text:id="n1" text:note-class="footnote"><text:note-citation>1</text:note-citation><text:note-body><text:p>Voté le 3 mars.</text:p></text:note-body></text:note></text:p><text:p>, hors taxes<text:change-end text:change-id="ct2"/>.</text:p>`;
+    const text = await textOf(odt(body));
+    expect(text).toStartWith("Le budget est [modification 1]\n\n.\n\n");
+    expect(text).toContain(
+      "[commentaire 1] (Mme Fictive, 2026-12-16) : À confirmer\n",
+    );
+    expect(text).toContain(
+      "[modification 1] ajout (Agent B, 2026-12-02) : « de 500 euros[commentaire 1] environ[note 1] / , hors taxes »",
+    );
+    expect(text).toContain("[note 1] Voté le 3 mars.");
+  });
+
   test("le texte masqué, les tables des matières et les citations de notes ne sont pas lus", async () => {
     const text = await textOf(
       odt(

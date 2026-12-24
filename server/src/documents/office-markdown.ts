@@ -2523,6 +2523,19 @@ function odtStylesHandler(styles: OdtStyles): XmlHandler {
   };
 }
 
+/**
+ * Escouade (#2008) : ce qu'un commentaire OpenDocument porte en plus de son auteur, de sa date et de
+ * son texte : les initiales de l'auteur (`meta:creator-initials`, ou `loext:sender-initials` d'un
+ * LibreOffice plus ancien) et la date en toutes lettres (`meta:date-string`). Lues comme du texte,
+ * elles se collaient au document : « 500 euros », commenté par « F1 », devenait « F1500 euros ».
+ * `?:` : l'espace de noms n'est pas de ceux que nomme `office-xml.ts`.
+ */
+const ODF_ANNOTATION_EXTRAS: ReadonlySet<string> = new Set([
+  "?:creator-initials",
+  "?:sender-initials",
+  "?:date-string",
+]);
+
 /** Une région de modifications suivies, d'après `text:tracked-changes`. */
 type Region = {
   change: Change;
@@ -2566,8 +2579,11 @@ class OdtReader implements XmlHandler {
     [];
   private styleSection: { handler: XmlHandler; depth: number } | null = null;
   private region: RegionState | null = null;
-  /** Les insertions ouvertes dans le corps : leur texte va à la modification, pas au corps. */
-  private readonly inserting: Region[] = [];
+  /**
+   * Les insertions ouvertes : leur texte va à la modification, pas au corps. `aside` : les notes et
+   * le commentaire déjà ouverts à leur début ({@link asides}).
+   */
+  private readonly inserting: { region: Region; aside: number }[] = [];
   private readonly notes: { collector: Collector; slot: NoteSlot }[] = [];
   private annotation: {
     collector: Collector;
@@ -2609,10 +2625,27 @@ class OdtReader implements XmlHandler {
     return this.sinks[this.sinks.length - 1];
   }
 
-  private append(text: string): void {
+  /** Les notes et le commentaire ouverts : leur texte est à eux, pas au passage qui les porte. */
+  private get asides(): number {
+    return this.notes.length + (this.annotation ? 1 : 0);
+  }
+
+  /**
+   * L'insertion qui reçoit le texte lu ici. Escouade (#2008) : un commentaire ou une note ouverts
+   * DANS une insertion gardent leur texte ; il partait dans l'ajout, avec l'auteur et la date du
+   * commentaire, et le commentaire était dit vide.
+   */
+  private get insertion(): Change | null {
     const inserting = this.inserting.at(-1);
-    if (inserting) {
-      inserting.change.text += text;
+    return inserting && inserting.aside === this.asides
+      ? inserting.region.change
+      : null;
+  }
+
+  private append(text: string): void {
+    const insertion = this.insertion;
+    if (insertion) {
+      insertion.text += text;
       return;
     }
     const annotation = this.annotation;
@@ -2625,9 +2658,7 @@ class OdtReader implements XmlHandler {
   }
 
   private mark(marker: string): void {
-    const paragraph = this.paragraphs.at(-1);
-    if (marker !== "" && paragraph && this.inserting.length === 0)
-      paragraph.text += marker;
+    if (marker !== "" && this.paragraphs.length > 0) this.append(marker);
   }
 
   private markRegion(region: Region): void {
@@ -2664,6 +2695,10 @@ class OdtReader implements XmlHandler {
       return;
     }
     if (ODT_SKIPPED.has(name)) {
+      this.skip = 1;
+      return;
+    }
+    if (this.annotation && ODF_ANNOTATION_EXTRAS.has(name)) {
       this.skip = 1;
       return;
     }
@@ -2829,12 +2864,15 @@ class OdtReader implements XmlHandler {
         const region = this.regions.get(attributes["text:change-id"] ?? "");
         if (!region || region.format) return;
         this.markRegion(region);
-        if (region.change.kind === "insertion") this.inserting.push(region);
+        if (region.change.kind === "insertion")
+          this.inserting.push({ region, aside: this.asides });
         return;
       }
       case "text:change-end": {
         const region = this.regions.get(attributes["text:change-id"] ?? "");
-        const at = region ? this.inserting.lastIndexOf(region) : -1;
+        const at = this.inserting.findLastIndex(
+          (inserting) => inserting.region === region,
+        );
         if (at >= 0) this.inserting.splice(at, 1);
         return;
       }
@@ -2950,9 +2988,8 @@ class OdtReader implements XmlHandler {
         const paragraph = this.paragraphs.pop();
         this.sinks.pop();
         if (!paragraph) return;
-        const inserting = this.inserting.at(-1);
-        if (inserting && inserting.change.text !== "")
-          inserting.change.text += " / ";
+        const insertion = this.insertion;
+        if (insertion && insertion.text !== "") insertion.text += " / ";
         finishParagraph(paragraph);
         return;
       }
@@ -4455,7 +4492,8 @@ class OdsReader implements XmlHandler {
       return;
     }
     if (this.annotation) {
-      if (name === "dc:creator") this.annotation.field = "author";
+      if (ODF_ANNOTATION_EXTRAS.has(name)) this.skip = 1;
+      else if (name === "dc:creator") this.annotation.field = "author";
       else if (name === "dc:date") this.annotation.field = "date";
       else if (name === "text:p" && this.annotation.text.length > 0)
         this.annotation.text.push(" / ");
