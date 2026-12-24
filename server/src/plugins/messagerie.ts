@@ -48,6 +48,7 @@ import {
   pdfFileRefusal,
   surUneLigne,
 } from "../documents/pdf-text";
+import { ligneDeReponse } from "./adresse-de-reponse";
 import { messagerieAnnulee } from "./arret-des-appels";
 import { retirerLeCache } from "./messagerie-html-cache";
 import { messagerieFor, messagerieSetupCause } from "./catalogue";
@@ -251,7 +252,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "read_mail",
     description:
-      "Read one message of the person's mailbox by its folder and uid: sender, recipients, date, subject, Message-ID, In-Reply-To and References for a reply (with the message it answers, when that one is in the same folder), its text, and its attachments, numbered, by name, type and size. read_attachment reads the text of one of them. Reads only: the message is not marked as read.",
+      "Read one message of the person's mailbox by its folder and uid: sender, the address for replies when it is another one (Reply-To), recipients, date, subject, Message-ID, In-Reply-To and References for a reply (with the message it answers, when that one is in the same folder), its text, and its attachments, numbered, by name, type and size. read_attachment reads the text of one of them. Reads only: the message is not marked as read.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1084,6 +1085,19 @@ function adressesLues(
     .join(", ");
 }
 
+/** Les adresses d'un en-tête, groupes compris, telles que mailparser les lit : pour comparer, pas pour montrer. */
+function adressesBrutes(valeur: unknown): (string | undefined)[] {
+  const objets = (Array.isArray(valeur) ? valeur : [valeur]) as (
+    | AddressObject
+    | undefined
+  )[];
+  const aplatir = (liste: readonly EmailAddress[]): (string | undefined)[] =>
+    liste.flatMap((entree) =>
+      entree.group ? aplatir(entree.group) : [entree.address],
+    );
+  return objets.flatMap((objet) => aplatir(objet?.value ?? []));
+}
+
 const CHAMPS_IMAP = { sender: "from", to: "to", cc: "cc" } as const;
 
 function jourDe(valeur: unknown, nom: string): string {
@@ -1827,6 +1841,11 @@ export async function lireSource(
     `From: ${adressesLues(champ("from") as AddressObject | AddressObject[] | undefined)}`,
     `To: ${adressesLues(champ("to") as AddressObject | AddressObject[] | undefined)}`,
     ...(cc ? [`Cc: ${adressesLues(cc)}`] : []),
+    // #2167 : l'expéditeur attend les réponses ailleurs.
+    ...ligneDeReponse(
+      adressesBrutes(champ("from")),
+      adressesBrutes(champ("reply-to")),
+    ),
     `Date: ${dateLue(date, analyse.dateBrute)}`,
     `Subject: ${markdownText(surUneLigne(typeof sujet === "string" ? sujet : "").trim()) || "(no subject)"}`,
     ...(messageId ? [`Message-ID: ${markdownText(messageId)}`] : []),

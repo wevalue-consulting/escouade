@@ -83,6 +83,7 @@ import {
   surUneLigne,
 } from "../documents/pdf-text";
 import { appsPage } from "../edition";
+import { ligneDeReponse } from "./adresse-de-reponse";
 import { entreeFinie, refusDatePassee } from "./agenda-date-passee";
 import { avecArret, delaiOuArret } from "./arret-des-appels";
 import { decalage, murDe } from "./caldav-ics";
@@ -235,7 +236,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "read_mail",
     description:
-      "Read one message from the person's Outlook mailbox by its id: sender, recipients, date, body as text and the names of its attachments. Reads only.",
+      "Read one message from the person's Outlook mailbox by its id: sender, the address for replies when it is another one (Reply-To), recipients, date, body as text and the names of its attachments. Reads only.",
     inputSchema: {
       type: "object",
       properties: {
@@ -891,6 +892,8 @@ type Message = {
   id?: string;
   subject?: string;
   from?: Recipient;
+  /** Où l'expéditeur attend les réponses (#2167) ; Graph y met `from` quand il ne demande rien. */
+  replyTo?: Recipient[];
   toRecipients?: Recipient[];
   ccRecipients?: Recipient[];
   receivedDateTime?: string;
@@ -1546,7 +1549,7 @@ async function appeler(
     const result = await graph(connection, "GET", `/me/messages/${id}`, {
       query: {
         $select:
-          "id,subject,from,toRecipients,ccRecipients,receivedDateTime,body,hasAttachments,webLink,parentFolderId",
+          "id,subject,from,replyTo,toRecipients,ccRecipients,receivedDateTime,body,hasAttachments,webLink,parentFolderId",
       },
       // Le corps en texte, pas en HTML : moins de jetons, et pas de balises à interpréter.
       prefer: 'outlook.body-content-type="text"',
@@ -1592,6 +1595,13 @@ async function appeler(
     if ((message.ccRecipients ?? []).length > 0) {
       lines.push(`cc: ${(message.ccRecipients ?? []).map(who).join(", ")}`);
     }
+    // #2167 : l'expéditeur attend les réponses ailleurs.
+    lines.push(
+      ...ligneDeReponse(
+        [message.from?.emailAddress?.address],
+        (message.replyTo ?? []).map((r) => r.emailAddress?.address),
+      ),
+    );
     if (message.receivedDateTime)
       lines.push(`received: ${message.receivedDateTime}`);
     if (attachments.length > 0)

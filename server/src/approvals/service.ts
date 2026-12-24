@@ -1056,8 +1056,8 @@ export function createApprovalService(
       const documentIds = documentsCites(action, options.docsOrigin);
       if (!documentIds.length) return null;
       /*
-       * Une réponse Outlook ne part qu'à l'expéditeur du message d'origine : `createReply` ne lit
-       * ni `to` ni `cc`, et les arguments ne nomment pas cet expéditeur. Rien à comparer : la carte
+       * Outlook choisit les destinataires d'une réponse d'après le message d'origine : `createReply`
+       * ne lit ni `to` ni `cc`, et les arguments ne les nomment pas. Rien à comparer : la carte
        * dit que les destinataires n'ont pas été vérifiés.
        */
       const reponse = estUneReponse(action.args);
