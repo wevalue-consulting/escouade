@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 /**
- * Mutants des voies de sortie réseau gardées par #51 : chaque garde ajoutée au préchargement du test
+ * Mutants des voies de sortie réseau gardées par #51 et #799 : chaque garde ajoutée au préchargement du test
  * de sortie (`server/tests/support/egress-recorder.ts`) retirée, ou rendue trop stricte, une à la
  * fois. `egress-recorder.test.ts` doit échouer à chaque fois : l'appel planté pour la voie
  * (`egress-sonde.ts`) n'a plus la trace, l'erreur ou la forme qu'il attend.
@@ -34,6 +34,28 @@ type Mutant = {
 };
 
 const MUTANTS: Mutant[] = [
+  // Le module `ws` (#799).
+  {
+    name: "ws : la classe mère laisse passer après l'essai, l'import par défaut se connecte",
+    from: '    construct() {\n      if (!wsProbed) throw new EgressRefused("ws", "");\n      return refuseWs("");\n',
+    to: '    construct(target, args, newTarget) {\n      if (!wsProbed) throw new EgressRefused("ws", "");\n      return Reflect.construct(target, args, newTarget);\n',
+  },
+  {
+    name: "ws : un module que la garde ne tient pas laisse tourner le serveur",
+    from: "if (!wsProbed) {\n",
+    to: "if (false) {\n",
+  },
+  {
+    name: "ws : l'export WebSocket reste la classe d'origine, sa destination n'est plus nommée",
+    from: 'replace(originalWs, "WebSocket", guardedWs);\n',
+    to: "",
+  },
+  {
+    name: "ws : une cible locale est notée comme locale, même quand un proxy la détourne",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le code source muté, écrit tel quel.
+    from: "  const named = isLoopback(host) ? `${host} (options non lues)` : host;\n",
+    to: "  const named = host;\n",
+  },
   // Une adresse qui change d'une lecture à l'autre : la garde lit la boucle locale, le code natif
   // relirait l'adresse distante.
   {

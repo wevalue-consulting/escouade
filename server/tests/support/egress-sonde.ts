@@ -35,6 +35,8 @@ import { fileURLToPath } from "node:url";
 import { Worker as NamedThreadWorker } from "node:worker_threads";
 // @ts-expect-error `undici` est un module intégré de Bun, sans déclaration de types ici.
 import { fetch as namedUndiciFetch } from "undici";
+// @ts-expect-error `ws` est un module intégré de Bun, sans déclaration de types ici.
+import DefaultWs, { WebSocket as NamedWs } from "ws";
 
 /** Comment un appel reçoit son erreur : levée sur-le-champ, promesse rejetée, rappel ou événement. */
 export type Form = "levée" | "promesse" | "événement";
@@ -246,6 +248,32 @@ const lookupVers =
       ? callback(null, [{ address: adresse, family: 4 }])
       : callback(null, adresse, 4);
   };
+
+/** Lève `ConnexionPartie` si `ws` atteint un écouteur local avant d'être refusé. */
+async function wsSansConnexion(): Promise<void> {
+  let atteint = false;
+  const temoin = Bun.listen({
+    hostname: "127.0.0.1",
+    port: 0,
+    socket: {
+      open(socket) {
+        atteint = true;
+        socket.end();
+      },
+      data() {},
+    },
+  });
+  try {
+    new DefaultWs(`ws://127.0.0.1:${temoin.port}/`).on("error", () => {});
+  } catch {}
+  await Bun.sleep(500);
+  temoin.stop(true);
+  if (atteint) {
+    const error = new Error("ws a atteint l'écouteur local");
+    error.name = "ConnexionPartie";
+    throw error;
+  }
+}
 
 /** Une méthode du prototype de `Bun.WebView`, appelée sans en créer : la création lance Chrome. */
 const webView = (methode: string) =>
@@ -479,6 +507,35 @@ export const PLANTS: Plant[] = [
       new (require("ws").WebSocket)(`ws://${a}:9/`).on("error", () => {}),
     connections: (a) => [{ api: "ws", host: a }],
     refused: "levée",
+  },
+  {
+    voie: "ws, import nommé",
+    run: (a) => new NamedWs(`ws://${a}:9/`).on("error", () => {}),
+    connections: (a) => [{ api: "ws", host: a }],
+    refused: "levée",
+  },
+  {
+    // L'import par défaut reçoit la classe d'origine : refusée sans que l'adresse soit lue.
+    voie: "ws, import par défaut",
+    run: (a) => new DefaultWs(`ws://${a}:9/`).on("error", () => {}),
+    connections: () => [{ api: "ws", host: "" }],
+    refused: "levée",
+  },
+  {
+    // La connexion irait au proxy : la cible locale ne doit pas la faire passer pour locale.
+    voie: "ws vers la boucle locale, avec son propre proxy",
+    run: (a) =>
+      new (require("ws"))("ws://127.0.0.2:9/", {
+        proxy: `http://${a}:9`,
+      }).on("error", () => {}),
+    connections: () => [{ api: "ws", host: "127.0.0.2 (options non lues)" }],
+    refused: "levée",
+  },
+  {
+    // Refusée avant de partir : un écouteur local ne doit rien recevoir.
+    voie: "ws, import par défaut, sans connexion",
+    run: () => wsSansConnexion(),
+    sansErreur: true,
   },
   {
     voie: "http.get",
