@@ -458,6 +458,21 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       void rereadColleagues(queryClient);
     waitingSeen.current = waitingRead;
   }, [waitingRead, queryClient]);
+  /*
+   * Escouade (#2085) : et l'inverse. Une ligne dit « a fini » quand la boîte a été relue après la fin de
+   * son travail, et cette fin se lit dans la barre. La boîte est donc relue quand la barre la dit, quelle
+   * que soit la lecture qui l'apporte. Relue d'après l'évènement seul, elle revenait souvent avant : la
+   * ligne restait « au travail » jusqu'à la relecture suivante, dix secondes plus tard.
+   */
+  const workingSeen = useRef<readonly string[]>([]);
+  useEffect(() => {
+    const working = (colleagues.data ?? [])
+      .filter((row) => row.working)
+      .map((row) => row.agentId);
+    if (workingSeen.current.some((agentId) => !working.includes(agentId)))
+      void queryClient.invalidateQueries({ queryKey: ["approvals"] });
+    workingSeen.current = working;
+  }, [colleagues.data, queryClient]);
   const openColleague = useOpenColleague();
   /*
    * Escouade (#1449) : la recherche, que Ctrl/⌘+K atteint depuis toute page (`recherche-barre.ts`).

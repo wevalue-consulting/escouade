@@ -928,9 +928,9 @@ const MUTANTS: Mutant[] = [
   {
     name: "la fin d'un travail ne relit pas la boîte après la barre",
     group: "application, en direct",
-    file: EVENEMENTS,
-    from: '          void rereadColleagues(queryClient).then(() =>\n            queryClient.invalidateQueries({ queryKey: ["approvals"] }),\n          );',
-    to: "          void rereadColleagues(queryClient);",
+    file: BARRE,
+    from: '      void queryClient.invalidateQueries({ queryKey: ["approvals"] });\n    workingSeen.current = working;',
+    to: "      void 0;\n    workingSeen.current = working;",
     suites: [APP_BARRE],
   },
   {

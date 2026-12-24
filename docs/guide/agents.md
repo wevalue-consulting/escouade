@@ -341,7 +341,8 @@ tête, le dit par sa forme :
 
 - trois points sur fond bleu : il travaille, ou il réfléchit ;
 - un rond orange marqué d'un « ! », qui bat trois fois : il attend votre validation ;
-- un rond vert marqué d'une coche : il a fini. Le marqueur reste 30 secondes, puis disparaît ;
+- un rond vert marqué d'une coche : il a fini. Le marqueur vient dès la fin de la réponse, reste
+  30 secondes, puis disparaît ;
 - pas de marqueur : il est au repos.
 
 Son visage suit aussi. Sa tête est une pastille à deux yeux, et ses yeux disent ce qu'il fait :
