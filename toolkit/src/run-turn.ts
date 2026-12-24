@@ -68,6 +68,13 @@ import type { TexteLu } from "@openbot/shared/textes-lus";
 import { AppelsEnCoursMiddleware } from "./appels-en-cours";
 import type { ApprovalContinuation } from "./continuation";
 import {
+  type HeadlessTool,
+  HeadlessToolSuspension,
+  HeadlessToolsMiddleware,
+  type HeadlessWaiting,
+  OPENBOT_WAITING_METADATA,
+} from "./headless-tools";
+import {
   appelsDuPas,
   avecLePassage,
   avecLesEssais,
@@ -75,13 +82,6 @@ import {
   messagesDesEssais,
   repereDuFil,
 } from "./etape-reprise";
-import {
-  type HeadlessTool,
-  HeadlessToolSuspension,
-  HeadlessToolsMiddleware,
-  type HeadlessWaiting,
-  OPENBOT_WAITING_METADATA,
-} from "./headless-tools";
 import {
   maybeRunAnswerFor,
   maybeRunAnswerId,

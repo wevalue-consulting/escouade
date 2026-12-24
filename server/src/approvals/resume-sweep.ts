@@ -20,8 +20,8 @@ import {
 } from "../audit";
 import type { GroupConversations } from "../channels/group";
 import type { ChannelStore } from "../channels/routes";
-import type { Database } from "../db/client";
 import { reasonWithoutStatement } from "../db/query-failure";
+import type { Database } from "../db/client";
 import {
   approvalRequests,
   channelThreads,
