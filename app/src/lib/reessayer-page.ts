@@ -68,11 +68,11 @@ export async function reessayerPage(
         query.getObserversCount() === 0 && query.gcTime !== Infinity,
     });
     const relues = queryClient.invalidateQueries();
-    if (!versAccueil)
-      await Promise.race([
-        relues,
-        new Promise((resolve) => setTimeout(resolve, FRAME_READS_MS)),
-      ]);
+    // Pour l'accueil aussi : il lit parfois la donnée fautive que la barre de gauche affiche encore.
+    await Promise.race([
+      relues,
+      new Promise((resolve) => setTimeout(resolve, FRAME_READS_MS)),
+    ]);
     const href = versAccueil ? "/" : router.state.location.href;
     const { promise: fini, resolve } = Promise.withResolvers<void>();
     const essai: Essai = { href, fini, fin: null };

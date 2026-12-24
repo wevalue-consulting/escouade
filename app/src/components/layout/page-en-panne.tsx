@@ -171,7 +171,7 @@ function Panne({ error }: { error: unknown }) {
       </EmptyHeader>
       <EmptyContent>
         <div className="flex flex-wrap justify-center gap-2">
-          {/* `aria-disabled` et non `disabled` : le bouton garde le focus pendant l'essai. */}
+          {/* `aria-disabled` et non `disabled` : dans le cadre, le bouton garde le focus pendant l'essai. */}
           <Button
             aria-disabled={bloque}
             className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"

@@ -111,8 +111,10 @@ beforeEach(() => {
       }
       if (pathname === "/api/capabilities")
         return Response.json({ edition: "team" });
-      if (pathname === "/api/agents")
+      if (pathname === "/api/agents") {
+        if (serveur.lent) await Bun.sleep(serveur.lent);
         return Response.json({ agents: serveur.agents });
+      }
       if (pathname === "/api/channels/colleagues")
         return Response.json({ colleagues: [] });
       if (pathname === "/api/channels")
@@ -400,6 +402,23 @@ describe("une page qui casse seule", () => {
       "heading",
       { level: 1, name: "Collègues IA" },
       { timeout: 3000 },
+    );
+    expect(document.querySelector("[data-page-en-panne]")).toBeNull();
+  });
+
+  test("Retour à l'accueil attend la donnée fautive que la barre de gauche lit aussi", async () => {
+    serveur.agents = { casse: SECRET };
+    const { panne, router } = ouvrir("/bots");
+    await panne();
+    serveur.agents = [];
+    serveur.lent = 200;
+    fireEvent.click(accueil());
+    await waitFor(
+      () => {
+        expect(router.state.location.pathname).toBe("/");
+        expect(document.querySelector("h1")?.textContent).toContain("Maya");
+      },
+      { timeout: 4000 },
     );
     expect(document.querySelector("[data-page-en-panne]")).toBeNull();
   });
