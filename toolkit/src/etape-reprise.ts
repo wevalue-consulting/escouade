@@ -134,6 +134,9 @@ export function jusquAuPassage(messages: Message[], props: unknown): Message[] {
  * Chaque réponse d'outil juste derrière le message qui a fait l'appel, dans son ordre. Un pas coupé par
  * une phrase se garde « message, message, réponses » ; l'API Chat Completions refuse qu'un autre message
  * vienne entre un appel et ses réponses. La même liste quand rien n'est à déplacer.
+ *
+ * Une phrase écrite après la dernière action passe avant elle, si la liste finissait sur une réponse :
+ * elle finirait sinon sur une parole du collègue IA, que des fournisseurs refusent.
  */
 function reponsesRapprochees(messages: Message[]): Message[] {
   // Le dernier message qui a fait l'appel : un fournisseur peut réemployer un identifiant.
@@ -151,6 +154,16 @@ function reponsesRapprochees(messages: Message[]): Message[] {
     message,
     ...(derriere.get(index) ?? []),
   ]);
+  if (messages.at(-1)?.role === "tool") {
+    const fin = rangees.findLastIndex(
+      (message) => message.role !== "assistant" || appelsDe(message).length > 0,
+    );
+    const phrases = rangees.splice(fin + 1);
+    const dernierAppel = rangees.findLastIndex(
+      (message) => appelsDe(message).length > 0,
+    );
+    rangees.splice(Math.max(dernierAppel, 0), 0, ...phrases);
+  }
   return rangees.every((message, index) => message === messages[index])
     ? messages
     : rangees;
@@ -160,7 +173,7 @@ function reponsesRapprochees(messages: Message[]): Message[] {
  * Pour le modèle seulement : l'étape reprise et ses réponses en dernier, si la conversation a continué
  * depuis. Elle finirait sinon sur une réponse du collègue IA, que des fournisseurs refusent, et rien ne
  * dirait au modèle ce qui vient d'arriver. Sans réponse encore dans la liste, l'étape ne bouge pas :
- * l'agent l'ajoutera lui-même (`input.resume`). Dans tous les cas, chaque réponse suit son message
+ * l'agent l'ajoutera lui-même (`input.resume`). Chaque réponse déjà dans la liste suit son message
  * ({@link reponsesRapprochees}).
  */
 export function etapeRepriseEnDernier(

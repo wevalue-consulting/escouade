@@ -316,6 +316,60 @@ describe("un pas coupé en deux par une phrase", () => {
     expect(fil).toEqual(recu);
   });
 
+  test("une phrase après la dernière action : le modèle lit quand même une réponse en dernier", () => {
+    const carte = etape("m", "a");
+    for (const [pas, attendu] of [
+      [
+        [carte, dit("p")],
+        ["p", "m", "a"],
+      ],
+      [
+        [etape("l", "b"), carte, dit("p")],
+        ["l", "b", "p", "m", "a"],
+      ],
+      [
+        [dit("p0"), carte, dit("p1"), etape("l", "b"), dit("p2")],
+        ["p0", "m", "a", "p1", "p2", "l", "b"],
+      ],
+    ] as [Message[], string[]][]) {
+      const appels = pas.flatMap((message) =>
+        message.role === "assistant"
+          ? (message.toolCalls?.map(({ id }) => id) ?? [])
+          : [],
+      );
+      // Hors reprise : les réponses arrivent après tout le pas, celle de la carte en dernier.
+      const fil = [
+        personne("u1"),
+        ...pas,
+        ...appels.toReversed().map((id) => reponse(id)),
+      ];
+      expect(ordre(etapeRepriseEnDernier(fil, new Set()))).toEqual([
+        "u1",
+        ...attendu,
+      ]);
+      // À la reprise, puis à une reprise après un autre échange.
+      const autres = appels.filter((id) => id !== "a").map((id) => reponse(id));
+      const debutDuFil = [personne("u1"), ...pas];
+      for (const suite of [[], [personne("u2"), dit("m2")]]) {
+        const relus = relire(
+          "a",
+          [...debutDuFil, reponse("a", "attente"), ...autres, ...suite],
+          debutDuFil,
+        );
+        expect(ordre(etapeRepriseEnDernier(relus, new Set(["a"])))).toEqual([
+          "u1",
+          ...ids(suite),
+          ...attendu,
+        ]);
+      }
+    }
+  });
+
+  test("une phrase dite après les réponses reste la dernière", () => {
+    const fil = [etape("m", "a"), reponse("a"), dit("p")];
+    expect(etapeRepriseEnDernier(fil, new Set())).toBe(fil);
+  });
+
   test("un identifiant d'appel réemployé : chaque réponse suit son propre appel", () => {
     const fil = [
       etape("m", "a"),
