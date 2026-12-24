@@ -3077,6 +3077,11 @@ reste en tête : ni la ligne ni le panneau ne proposent de le désépingler. Ép
 s'inscrivent au registre d'audit, comme dans **Collègues IA**, quand ils changent quelque chose :
 épingler un collègue IA déjà épinglé, ou désépingler une ligne qui ne l'est pas, n'y écrit rien.
 
+**La largeur de la barre** se règle en faisant glisser son bord droit, ou au clavier (#2193) : allez au
+bord avec Tab, juste après le bouton de votre compte, puis **flèche gauche** et **flèche droite**.
+**Début** et **Fin** donnent la plus petite et la plus grande largeur, **Entrée** masque la barre. Un
+lecteur d'écran lit « Largeur de la barre latérale » et sa valeur. Elle est gardée sur ce navigateur.
+
 **Le clic droit sur une ligne** propose **Épingler** (ou **Désépingler**), **Nouveau sujet**, qui
 ouvre l'accueil d'un nouveau sujet avec ce collègue IA, et **Voir le profil**. Pour un collègue IA
 supprimé ou que vous ne pouvez plus utiliser, seul **Désépingler** reste, s'il est épinglé.
@@ -3130,6 +3135,8 @@ d'autres. Un collègue IA masqué se trouve aussi par son nom ou son rôle.
 
 **Le bouton +**, en haut de la barre, s'appelle **Nouveau message** : choisissez un collègue IA
 pour commencer un nouveau sujet, plusieurs pour un groupe.
+Un lecteur d'écran y trouve le titre **Nouveau message** et le champ **À :**, qui montre quand il a le
+focus (#2193).
 
 **Maj+N** (**⇧+N** sur un Mac) ouvre aussi **Nouveau message**, depuis toute page, sauf dans un
 champ où vous écrivez, où il fait une majuscule. Comme une majuscule, il compte pour un raccourci

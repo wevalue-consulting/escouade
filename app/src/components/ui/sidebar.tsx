@@ -348,6 +348,10 @@ function SidebarTrigger({
  * is let go. Provided by `SidebarShell`; without it the rail only toggles, as it always did.
  */
 type SidebarResize = {
+  /** Escouade (#2193) : la largeur en cours, en pixels, que le bord annonce au clavier. */
+  width: number;
+  /** Escouade (#2193) : la plus grande largeur, en pixels. */
+  max: number;
   setWidth: (pixels: number) => void;
   commitWidth: (pixels: number) => void;
   setResizing: (resizing: boolean) => void;
@@ -371,8 +375,8 @@ function footerWidth(panel: HTMLElement): number {
     panel.getBoundingClientRect().width - footer.getBoundingClientRect().width;
   const footerStyle = getComputedStyle(footer);
   const footerPadding =
-    Number.parseFloat(footerStyle.paddingLeft) +
-    Number.parseFloat(footerStyle.paddingRight);
+    (Number.parseFloat(footerStyle.paddingLeft) || 0) +
+    (Number.parseFloat(footerStyle.paddingRight) || 0);
   let widest = 0;
   for (const button of footer.querySelectorAll<HTMLElement>(
     '[data-sidebar="menu-button"]',
@@ -380,15 +384,14 @@ function footerWidth(panel: HTMLElement): number {
     const style = getComputedStyle(button);
     const gap = Number.parseFloat(style.columnGap) || 0;
     const children = Array.from(button.children) as HTMLElement[];
-    // `scrollWidth`, not the drawn width: a truncated label still reports what it needs.
     const content =
-      children.reduce((sum, child) => sum + child.scrollWidth, 0) +
+      children.reduce((sum, child) => sum + neededWidth(child), 0) +
       gap * Math.max(0, children.length - 1);
     widest = Math.max(
       widest,
       content +
-        Number.parseFloat(style.paddingLeft) +
-        Number.parseFloat(style.paddingRight),
+        (Number.parseFloat(style.paddingLeft) || 0) +
+        (Number.parseFloat(style.paddingRight) || 0),
     );
   }
   return Math.max(
@@ -398,13 +401,48 @@ function footerWidth(panel: HTMLElement): number {
 }
 
 /**
+ * Escouade (#2193) : la largeur qu'il faut à cet élément pour se montrer entier, un libellé tronqué
+ * compris (`scrollWidth`). Un élément qui s'étire, comme le nom du compte, occupe toute sa ligne : sa
+ * largeur du moment ne le dit pas, et la barre ne pouvait que s'élargir, jamais revenir. Il est donc
+ * mesuré à son contenu, le temps d'un calcul, avant tout dessin.
+ */
+function neededWidth(element: HTMLElement): number {
+  if (!Number.parseFloat(getComputedStyle(element).flexGrow))
+    return element.scrollWidth;
+  const { flex, width } = element.style;
+  element.style.flex = "none";
+  element.style.width = "max-content";
+  const needed = element.scrollWidth;
+  element.style.flex = flex;
+  element.style.width = width;
+  return needed;
+}
+
+/** Le panneau dont ce bord règle la largeur. */
+function panelOf(rail: HTMLElement): HTMLElement | null | undefined {
+  return rail
+    .closest<HTMLElement>('[data-slot="sidebar"]')
+    ?.querySelector<HTMLElement>('[data-slot="sidebar-container"]');
+}
+
+/** Escouade (#2193) : ce qu'une flèche ajoute ou retire à la largeur, en pixels. */
+const KEYBOARD_STEP = 16;
+
+/**
  * The sidebar's edge. Dragged, it resizes the sidebar between what its footer needs and the shell's
  * maximum; clicked without moving, it hides or shows the sidebar as it always did. A press counts as
  * a drag once it has moved 3px, so a click with a slight wobble still toggles.
+ *
+ * Escouade (#2193) : AU CLAVIER AUSSI (RGAA 7.3). Le bord d'une barre dépliée est un séparateur qui prend
+ * le focus et dit sa largeur : flèches gauche et droite par pas de 16 pixels, Début et Fin pour ses deux
+ * bornes, Entrée pour masquer la barre. Replié, ou sans largeur à régler, il n'est qu'un bouton pour la
+ * souris : le bouton de l'en-tête et Ctrl+B font la même chose au clavier.
  */
 function SidebarRail({ className, ...props }: React.ComponentProps<"button">) {
   const { toggleSidebar, state, isMobile } = useSidebar();
   const resize = React.useContext(SidebarResizeContext);
+  const [narrowest, setNarrowest] = React.useState(SIDEBAR_MIN_WIDTH);
+  const adjustable = resize && !isMobile && state === "expanded";
   const drag = React.useRef<{
     startX: number;
     startWidth: number;
@@ -418,14 +456,59 @@ function SidebarRail({ className, ...props }: React.ComponentProps<"button">) {
     <button
       data-sidebar="rail"
       data-slot="sidebar-rail"
-      aria-label={t("Afficher ou masquer la barre latérale", "Toggle Sidebar")}
-      tabIndex={-1}
+      {...(adjustable
+        ? {
+            role: "separator",
+            "aria-label": t("Largeur de la barre latérale", "Sidebar width"),
+            "aria-orientation": "vertical" as const,
+            "aria-valuemax": resize.max,
+            "aria-valuemin": Math.min(narrowest, resize.width),
+            "aria-valuenow": resize.width,
+            "aria-valuetext": t(
+              `${resize.width} pixels`,
+              `${resize.width} pixels`,
+            ),
+            tabIndex: 0,
+          }
+        : {
+            "aria-label": t(
+              "Afficher ou masquer la barre latérale",
+              "Toggle Sidebar",
+            ),
+            tabIndex: -1,
+          })}
+      onFocus={(event) => {
+        const panel = panelOf(event.currentTarget);
+        if (adjustable && panel) setNarrowest(footerWidth(panel));
+      }}
+      onKeyDown={(event) => {
+        const panel = panelOf(event.currentTarget);
+        if (
+          !adjustable ||
+          !panel ||
+          event.altKey ||
+          event.ctrlKey ||
+          event.metaKey
+        )
+          return;
+        const asked = {
+          ArrowLeft: resize.width - KEYBOARD_STEP,
+          ArrowRight: resize.width + KEYBOARD_STEP,
+          Home: 0,
+          End: resize.max,
+        }[event.key];
+        if (asked === undefined) return;
+        event.preventDefault();
+        const min = footerWidth(panel);
+        const width = clampSidebarWidth(asked, min);
+        setNarrowest(min);
+        resize.setWidth(width);
+        resize.commitWidth(width);
+      }}
       onPointerDown={(event) => {
         if (!resize || isMobile || state !== "expanded" || event.button !== 0)
           return;
-        const panel = event.currentTarget
-          .closest<HTMLElement>('[data-slot="sidebar"]')
-          ?.querySelector<HTMLElement>('[data-slot="sidebar-container"]');
+        const panel = panelOf(event.currentTarget);
         if (!panel) return;
         event.preventDefault();
         event.currentTarget.setPointerCapture(event.pointerId);
@@ -472,11 +555,12 @@ function SidebarRail({ className, ...props }: React.ComponentProps<"button">) {
         toggleSidebar();
       }}
       title={t(
-        "Faire glisser pour redimensionner, cliquer pour masquer",
-        "Drag to resize, click to hide",
+        "Faire glisser ou flèches gauche et droite pour redimensionner, cliquer ou Entrée pour masquer",
+        "Drag or use the left and right arrows to resize, click or press Enter to hide",
       )}
       className={cn(
         "absolute inset-y-0 z-20 hidden w-4 transition-all ease-linear group-data-[side=left]:-right-4 group-data-[side=right]:left-0 after:absolute after:inset-y-0 after:start-1/2 after:w-[2px] hover:after:bg-sidebar-border sm:flex ltr:-translate-x-1/2 rtl:-translate-x-1/2",
+        "outline-none focus-visible:after:w-1 focus-visible:after:bg-ring",
         "in-data-[side=left]:cursor-w-resize in-data-[side=right]:cursor-e-resize",
         "[[data-side=left][data-state=collapsed]_&]:cursor-e-resize [[data-side=right][data-state=collapsed]_&]:cursor-w-resize",
         "group-data-[collapsible=offcanvas]:translate-x-0 group-data-[collapsible=offcanvas]:after:left-full hover:group-data-[collapsible=offcanvas]:bg-sidebar",

@@ -521,7 +521,7 @@ for (const mode of ["sujet", "groupe", "groupe lent", "abandon"])
       const destinataires = () =>
         view.getByRole("combobox", {
           hidden: true,
-          name: "",
+          name: "To:",
         }) as HTMLInputElement;
       expect(destinataires().disabled).toBe(true);
       if (service) {

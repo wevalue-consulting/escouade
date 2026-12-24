@@ -12,7 +12,7 @@ import {
 } from "@tanstack/react-router";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import type * as React from "react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { BrandName } from "@/components/edition/brand-name";
 import { SidebarBrand } from "@/components/layout/escouade-band";
 import {
@@ -102,9 +102,10 @@ function UserAvatar() {
       .join("") ?? currentUser?.email.slice(0, 2).toUpperCase();
 
   return (
-    <div className="size-[28px] shrink-0 bg-muted-foreground/10 text-foreground/70 rounded-full flex items-center justify-center text-xs overflow-hidden">
+    // Escouade (#2193) : dans un bouton, un `<span>` ; un `<div>` y est interdit (RGAA 8.2).
+    <span className="size-[28px] shrink-0 bg-muted-foreground/10 text-foreground/70 rounded-full flex items-center justify-center text-xs overflow-hidden">
       {initials}
-    </div>
+    </span>
   );
 }
 
@@ -469,6 +470,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
    */
   const sidebar = useSidebar();
   const searchField = useRef<HTMLInputElement>(null);
+  const searchId = useId();
   const searchOnOpen = useRef(false);
   const [searchAsked, setSearchAsked] = useState(0);
   const { isMobile, openMobile, setOpenMobile, open, setOpen } = sidebar;
@@ -575,13 +577,17 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                     // La borne du serveur (`MAX_SEARCH_CODE_POINTS`) : un texte collé plus long est coupé.
                     maxLength={200}
                     onChange={(event) => setSearch(event.target.value)}
-                    placeholder={t("Rechercher…", "Search…")}
+                    id={searchId}
                     ref={searchField}
                     type="search"
                     value={search}
                   />
                   <InputGroupAddon>
                     <IconSearch />
+                    {/* Escouade (#2193) : écrit devant la saisie, il ne s'efface pas quand on tape. */}
+                    <label className="font-normal" htmlFor={searchId}>
+                      {t("Rechercher", "Search")}
+                    </label>
                   </InputGroupAddon>
                 </InputGroup>
               </search>
