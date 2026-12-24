@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useRouter } from "@tanstack/react-router";
+import { useCallback, useEffect, useRef } from "react";
 import {
   type BotAttention,
   botAttentionQueryOptions,
@@ -8,7 +9,10 @@ import {
 import { plural, t } from "@/lib/i18n";
 // Whether this browser, or OpenBot Desktop, lets OpenBot interrupt: the same answer the offer to
 // turn notifications on reads, so the two cannot disagree.
-import { notificationsAllowed } from "@/lib/notifications/permission";
+import {
+  notificationsAllowed,
+  useNotificationPermission,
+} from "@/lib/notifications/permission";
 import { conversationTag, inSight, showNotice } from "@/lib/notifications/show";
 import {
   type ProactiveSuggestion,
@@ -207,6 +211,15 @@ export function noticePath(bot: BotAttention): string {
 }
 
 /**
+ * Escouade (#2150) : dans un navigateur, le clic sur un avis ouvre la page de ce qui attend. Il ne
+ * faisait que ramener à l'onglet, où qu'il soit. L'application de bureau ouvre `path` elle-même.
+ */
+function useOpenPath(): (path: string) => void {
+  const router = useRouter({ warn: false });
+  return useCallback((path) => router?.history.push(path), [router]);
+}
+
+/**
  * A browser notification when a Bot starts needing this person for a question, an approval, a
  * stalled hand-off or a task waiting on them, if they allowed notifications and did not mute this
  * Bot. Badges show either way; this is the interruption, and it is opt-in.
@@ -215,6 +228,7 @@ export function noticePath(bot: BotAttention): string {
  * the person hears about items at most once an hour, folded across their Bots.
  */
 function useAttentionNotifications(bots: BotAttention[] | undefined) {
+  const open = useOpenPath();
   const seen = useRef<Map<string, number> | null>(null);
   // Asks OpenBot Desktop now, while OpenBot is in front, so its answer is in before anything needs
   // the person.
@@ -244,9 +258,10 @@ function useAttentionNotifications(bots: BotAttention[] | undefined) {
             ? conversationTag(bot.waitingIn)
             : `openbot-attention-${bot.agentId}`,
           path: noticePath(bot),
+          onClick: () => open(noticePath(bot)),
         });
     });
-  }, [bots]);
+  }, [bots, open]);
 }
 
 /**
@@ -271,6 +286,7 @@ function usePingNotifications(
   const names = useRef(bots);
   names.current = bots;
   const refetch = suggestions.refetch;
+  const open = useOpenPath();
   useEffect(() => {
     if (lastPingId === undefined) return;
     const previous = seen.current;
@@ -291,9 +307,10 @@ function usePingNotifications(
         body: notice.body,
         tag: `openbot-ping-${lastPingId}`,
         path: "/bots",
+        onClick: () => open("/bots"),
       });
     })();
-  }, [lastPingId, refetch]);
+  }, [lastPingId, refetch, open]);
 }
 
 /**
@@ -307,7 +324,14 @@ function usePingNotifications(
  * Renders nothing when nothing is waiting, so a quiet day costs the sidebar nothing.
  */
 export function BotsNavBadge() {
-  const attention = useQuery(botAttentionQueryOptions());
+  /*
+   * Escouade (#2150) : un onglet au fond continue de demander ce qui attend, mais seulement si la
+   * personne a activé les notifications. Sans elles, personne ne verrait la réponse.
+   */
+  const attention = useQuery({
+    ...botAttentionQueryOptions(),
+    refetchIntervalInBackground: useNotificationPermission() === "granted",
+  });
   const lastPing = useQuery(lastPingQueryOptions());
   useAttentionNotifications(attention.data);
   usePingNotifications(lastPing.data, attention.data);
