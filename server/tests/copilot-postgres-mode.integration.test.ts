@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { RunAgentInput } from "@ag-ui/client";
 import { ɵGLOBAL_STORE } from "@copilotkit/runtime/v2";
@@ -55,9 +62,21 @@ beforeAll(() => {
   });
 });
 
+/*
+ * Escouade (#903) : un seul runner à la fois, comme un serveur. Le magasin des conversations est
+ * commun au processus, et chaque runner monté y écrit tous les tours : celui d'un test d'avant
+ * écrivait aussi la conversation du suivant. Quand l'une des deux écritures trouvait l'autre déjà en
+ * base, elle retirait la conversation de la mémoire, et `listThreads` rendait une liste vide.
+ */
+afterEach(async () => {
+  for (const runner of runners.splice(0)) {
+    await runner.flush();
+    runner.dispose();
+  }
+});
+
 afterAll(async () => {
   bot.stop(true);
-  for (const runner of runners.splice(0)) runner.dispose();
   await database.$client.close?.();
 });
 
