@@ -62,7 +62,43 @@ export function limite(effect: string, scope: string): string {
       );
 }
 
-/** Ce que l'installation ne donnera pas, et pourquoi. */
+/**
+ * Escouade (#2015) : ce que fait chaque outil que les fiches livrées demandent, dit à la personne qui
+ * installe. Un outil sans mots ici laisse la phrase « utiliser <application> ».
+ */
+const CE_QUE_FAIT: Readonly<Record<string, () => string>> = {
+  "searxng/web_search": () => t("chercher sur le web", "search the web"),
+  "grist/list_documents": () =>
+    t("lire les tableaux Grist", "read Grist tables"),
+  "grist/list_tables": () => t("lire les tableaux Grist", "read Grist tables"),
+  "grist/read_records": () => t("lire les tableaux Grist", "read Grist tables"),
+  "grist/add_records": () =>
+    t("ajouter des lignes dans Grist", "add rows in Grist"),
+  "grist/update_records": () =>
+    t("modifier des lignes dans Grist", "change rows in Grist"),
+};
+
+/** Vrai quand cet outil a ses mots : le test l'exige de chaque outil des fiches livrées. */
+export const aSesMots = (ref: string) => Object.hasOwn(CE_QUE_FAIT, ref);
+
+/** « lire les tableaux Grist et ajouter des lignes dans Grist » : chaque capacité une fois. */
+function capacites(title: string, refs: readonly string[]): string {
+  const dites = [
+    ...new Set(
+      refs.map((ref) =>
+        aSesMots(ref)
+          ? (CE_QUE_FAIT[ref]?.() ?? "")
+          : t(`utiliser ${title} comme prévu`, `use ${title} as planned`),
+      ),
+    ),
+  ];
+  const derniere = dites.pop() ?? "";
+  return dites.length
+    ? `${dites.join(", ")} ${t("et", "and")} ${derniere}`
+    : derniere;
+}
+
+/** Ce que l'installation ne donnera pas, pourquoi, et qui peut y remédier. */
 export function manquesDuMembre(membre: MembreDuPlan): string[] {
   return [
     ...membre.applications
@@ -70,12 +106,12 @@ export function manquesDuMembre(membre: MembreDuPlan): string[] {
       .map(({ title, branchee, manquants }) =>
         branchee
           ? t(
-              `${title} n'annonce pas ${manquants.map(outil).join(", ")} : il ne les reçoit pas.`,
-              `${title} doesn't list ${manquants.map(outil).join(", ")}: it won't get them.`,
+              `${membre.name} ne pourra pas ${capacites(title, manquants)} : l'application ${title} est branchée, mais n'annonce pas ce qu'il faut. Un administrateur peut actualiser ses outils dans Administration → Applications.`,
+              `${membre.name} won't be able to ${capacites(title, manquants)}: the ${title} app is set up, but doesn't list what it needs. An admin can refresh its tools in Admin → Plugins.`,
             )
           : t(
-              `${title} n'est pas branchée : il ne reçoit pas ${manquants.map(outil).join(", ")}.`,
-              `${title} isn't set up: it won't get ${manquants.map(outil).join(", ")}.`,
+              `${membre.name} ne pourra pas ${capacites(title, manquants)} : l'application ${title} n'est pas branchée. Un administrateur peut l'ajouter dans Administration → Applications. Si elle n'y est pas proposée, l'exploitant doit d'abord la configurer.`,
+              `${membre.name} won't be able to ${capacites(title, manquants)}: the ${title} app isn't set up. An admin can add it in Admin → Plugins. If it isn't listed there, the operator has to configure it first.`,
             ),
       ),
     ...membre.competences
@@ -88,8 +124,8 @@ export function manquesDuMembre(membre: MembreDuPlan): string[] {
       ),
     ...membre.proches.map(({ name }) =>
       t(
-        `${name}, du paquet de ce déploiement, a un rôle proche. L'installation crée un autre collègue IA à côté.`,
-        `${name}, from this deployment's package, has a similar role. Installing adds another Bot beside it.`,
+        `Ce déploiement a déjà un collègue IA au rôle proche : ${name}. L'installation en ajoute un second, sans changer le premier.`,
+        `This deployment already has a Bot with a similar role: ${name}. Installing adds a second one and leaves the first unchanged.`,
       ),
     ),
   ];

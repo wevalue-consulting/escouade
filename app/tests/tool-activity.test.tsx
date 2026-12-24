@@ -423,14 +423,43 @@ test("la lecture d'une compétence se dit par ses mots sur la ligne repliée, pa
     ).toBeDefined();
     expect(en.queryByText(/tool/)).toBeNull();
     // Deux compétences se comptent ; un autre outil propre reste compté à part.
-    const deux = [
-      tour[0],
-      call("autre", "load_skill", { name: "relire" }, '"# Relire"'),
-      call("liste", "list_skills", {}, '"[]"'),
-    ].map((step) => stepDetails(step as ToolItem));
-    expect(summarise(deux)).toBe("Read 2 skills and used 1 tool");
+    const deux = () =>
+      [
+        tour[0],
+        call("autre", "load_skill", { name: "relire" }, '"# Relire"'),
+        call("liste", "list_skills", {}, '"[]"'),
+      ].map((step) => stepDetails(step as ToolItem));
+    expect(summarise(deux())).toBe("Read 2 skills and used 1 tool");
     setLocale("fr");
-    expect(summarise(deux)).toBe("Lu 2 compétences et utilisé 1 outil");
+    expect(summarise(deux())).toBe("Lu 2 compétences et utilisé 1 outil");
+    // #2015 : seule la recherche d'un outil, finie, se dit par ses mots. Le reste est compté.
+    const outil = stepDetails(call("x", "search_tools", {}, '"x"'));
+    const avec = (...autres: ReturnType<typeof stepDetails>[]) =>
+      summarise([deux()[0] as (typeof autres)[number], ...autres]);
+    expect(avec(outil)).toBe("Lu une compétence et cherché un outil");
+    expect(avec(outil, outil)).toBe("Lu une compétence et utilisé 2 outils");
+    for (const autre of [
+      stepDetails(call("x", "unknown_thing", {}, '"x"')),
+      stepDetails(call("x", "search_tools")),
+      { ...outil, failed: true },
+      { ...outil, refused: true },
+      { ...outil, unfinished: "not-run" as const },
+      // Une liste non chargée, une lecture qui a échoué : leur réponse ne le dit qu'au modèle.
+      stepDetails(call("x", "list_skills", {}, "Error: Failed to fetch")),
+      stepDetails(
+        call(
+          "x",
+          "read_attached_text",
+          { name: "a.txt" },
+          JSON.stringify("The attached file was not read: it is gone."),
+        ),
+      ),
+    ])
+      expect(avec(autre)).toBe("Lu une compétence et utilisé 1 outil");
+    setLocale("en");
+    expect(avec(stepDetails(call("x", "unknown_thing", {}, '"x"')))).toBe(
+      "Read a skill and used 1 tool",
+    );
   } finally {
     setLocale(langue);
   }

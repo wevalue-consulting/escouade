@@ -2780,14 +2780,16 @@ collègue par collègue :
 - chaque règle d'action, qui vaut pour toutes les personnes : `ask` ouvre une carte fermée
   (« Autoriser une fois » ou « Refuser »), `hand_off` demande à la personne de le faire elle-même.
   Une règle limitée à un effet ou à une portée les nomme, après « seulement » ;
-- ce qu'il ne recevra pas : les outils d'une application qui n'est pas branchée, une compétence dont
-  le nom est déjà pris, et un collègue du paquet de l'instance au rôle proche.
+- ce qu'il ne pourra pas faire, avec l'application qui manque et qui peut y remédier (« Veille ne
+  pourra pas chercher sur le web : l'application SearXNG n'est pas branchée. ») ; une compétence dont le
+  nom est déjà pris ; et un collègue IA au rôle proche que ce déploiement a déjà, à côté duquel
+  l'installation en ajoute un second (#2015).
 
 **Une application absente n'empêche pas l'installation.** Une application est branchée quand elle a
 été ajoutée depuis le catalogue de **Administration → Applications** et que sa configuration l'ouvre
 sur ce déploiement. Un serveur ajouté à la main par son adresse ne compte pas, même sous le même nom.
-Sinon la fiche s'installe sans les outils de cette application, la page dit lesquels
-manquent et renvoie vers Applications. Une fois l'application branchée, accordez ses outils au
+Sinon la fiche s'installe sans les outils de cette application. La page dit ce que le collègue ne
+pourra pas faire, et renvoie vers Applications. Une fois l'application branchée, accordez ses outils au
 collègue dans Applications.
 
 **Installer…** ouvre une confirmation qui redit chaque droit et chaque règle. À la confirmation, le

@@ -21,6 +21,7 @@ import {
   type SubagentResult,
 } from "@openbot/shared/subagent";
 import { answersTheModel, connectorName } from "@openbot/shared/tool-name";
+import { SEARCH_TOOLS } from "@openbot/shared/tool-search";
 import {
   IconBook,
   IconFileText,
@@ -344,6 +345,8 @@ export type StepDetails = {
   label: string;
   /** What it was done to: a query, a page, a connector. Muted beside the label. */
   detail?: string;
+  /** Escouade (#2015) : ses mots dans la phrase repliée, quand il y est le seul outil propre. */
+  seulOutil?: string;
   href?: string;
   pending: boolean;
   failed: boolean;
@@ -588,6 +591,9 @@ function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
     return {
       ...outcome,
       kind: name === LOAD_SKILL ? "skill" : "tool",
+      ...(Object.hasOwn(SEUL_OUTIL, name)
+        ? { seulOutil: SEUL_OUTIL[name]?.() }
+        : {}),
       // Beside "Blocked", what was tried: "Save a file", not "Saved a file", which did not happen.
       label:
         (refused ? ownToolAttempt(name) : null) ??
@@ -969,7 +975,13 @@ export function summarise(steps: readonly StepDetails[]): string {
         : t(`lancé ${subtasks} sous-tâches`, `ran ${subtasks} subtasks`),
     );
   const tools = of("tool").length;
-  if (tools)
+  // Escouade (#2015) : un seul outil propre se dit par ce qu'il a fait, pas par « utilisé 1 outil ».
+  const seul = tools === 1 ? of("tool")[0] : undefined;
+  const fini =
+    seul && !(seul.pending || seul.failed || seul.refused || seul.unfinished);
+  const fait = fini ? seul.seulOutil : undefined;
+  if (fait) phrases.push(fait);
+  else if (tools)
     phrases.push(
       t(
         `utilisé ${counted(tools, "outil", "outils", "tool", "tools")}`,
@@ -979,6 +991,15 @@ export function summarise(steps: readonly StepDetails[]): string {
   const sentence = joinPhrases(phrases);
   return sentence.charAt(0).toUpperCase() + sentence.slice(1);
 }
+
+/**
+ * Escouade (#2015) : ce que dit la phrase repliée quand cet outil est le seul de son genre. Un seul y
+ * est : chercher un outil reste vrai même sans résultat. L'échec d'un autre ne se reconnaît pas toujours
+ * à sa réponse (un fichier joint non lu, une liste non chargée) : le dire fait serait alors faux.
+ */
+const SEUL_OUTIL: Readonly<Record<string, () => string>> = {
+  [SEARCH_TOOLS]: () => t("cherché un outil", "looked for a tool"),
+};
 
 const KIND_ICONS = {
   search: IconSearch,
