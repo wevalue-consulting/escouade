@@ -40,6 +40,7 @@ import {
   odt,
   WORD_NUMBERING,
   WORD_STYLES,
+  wordImage,
   wp,
   zip,
 } from "./fixtures/office";
@@ -1176,6 +1177,77 @@ describe("des fichiers écrits par un autre logiciel", () => {
   });
 });
 
+/*
+ * Escouade (#2086) : une image, un graphique ou un scan collé dans un document n'était pas lu, et rien
+ * ne le disait : « Le tableau figure ci-dessous. », puis rien.
+ */
+describe("une image ou un objet non lu se dit à sa place (#2086)", () => {
+  const dessin = (uri: string, docPr = "", inside = "") =>
+    `<w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><wp:docPr id="1" name="x" ${docPr}/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="${uri}">${inside}</a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
+  const A = "http://schemas.openxmlformats.org/drawingml/2006";
+  const PIC = `<pic:pic xmlns:pic="${A}/picture"/>`;
+
+  test("Word : image, graphique, SmartArt, objet incorporé et ancienne image, avec leur texte de remplacement", async () => {
+    expect(
+      await textOf(
+        docx(
+          [
+            wp("Le tableau figure ci-dessous."),
+            wordImage("rIdImg", "Tableau  des\nsubventions"),
+            `<w:p>${dessin(`${A}/chart`)}${dessin("http://schemas.microsoft.com/office/drawing/2014/chartex")}${dessin(`${A}/diagram`)}</w:p>`,
+            '<w:p><w:r><w:object><v:shape xmlns:v="urn:schemas-microsoft-com:vml"><v:imagedata/></v:shape></w:object></w:r><w:r><w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml"><v:imagedata/></v:shape></w:pict></w:r></w:p>',
+          ].join(""),
+        ),
+      ),
+    ).toBe(
+      [
+        "Le tableau figure ci-dessous.",
+        "[image non lue : « Tableau des subventions »]",
+        "[graphique non lu][graphique non lu][schéma non lu]",
+        "[objet non lu][image non lue]",
+      ].join("\n\n"),
+    );
+  });
+
+  test("Word : une image masquée ou dans un passage masqué se tait, un groupe d'images se dit une fois, une zone de texte se lit", async () => {
+    const WPG =
+      "http://schemas.microsoft.com/office/word/2010/wordprocessingGroup";
+    const WPS =
+      "http://schemas.microsoft.com/office/word/2010/wordprocessingShape";
+    expect(
+      await textOf(
+        docx(
+          [
+            `<w:p><w:r><w:t>a</w:t></w:r>${dessin(`${A}/picture`, 'hidden="1"', PIC)}${dessin(`${A}/picture`, "", PIC).replace("<w:r>", "<w:r><w:rPr><w:vanish/></w:rPr>")}</w:p>`,
+            `<w:p><w:r><w:t>b</w:t></w:r>${dessin(WPG, "", PIC + PIC)}</w:p>`,
+            `<w:p><w:r><w:t>c</w:t></w:r>${dessin(WPS, "", `<w:txbxContent>${wp("zone")}</w:txbxContent>`)}</w:p>`,
+          ].join(""),
+        ),
+      ),
+    ).toBe("a\n\nb[image non lue]\n\nc\n\nzone");
+  });
+
+  test("un document qui n'est qu'une image n'est pas vide", async () => {
+    expect(await textOf(docx(wordImage("rIdImg")))).toBe("[image non lue]");
+  });
+
+  test("OpenDocument : image et objet, une fois par cadre ; le texte de remplacement n'est pas du texte du document, une zone de texte se lit", async () => {
+    expect(
+      await textOf(
+        odt(
+          [
+            "<text:p>a<draw:frame><draw:image/><svg:title>Plan</svg:title></draw:frame>b</text:p>",
+            "<text:p>c<draw:frame><draw:object/><draw:image/><svg:desc>Budget &amp; suivi</svg:desc></draw:frame></text:p>",
+            "<text:p>d<draw:frame><draw:text-box><text:p>zone</text:p></draw:text-box><draw:image/><svg:desc>caché</svg:desc></draw:frame></text:p>",
+          ].join(""),
+        ),
+      ),
+    ).toBe(
+      "a[image non lue : « Plan »]b\n\nc[objet non lu : « Budget & suivi »]\n\nd\n\nzone",
+    );
+  });
+});
+
 describe("rien ne se charge : ni macro, ni ressource externe", () => {
   test("la macro d'un document Word n'est jamais décompressée, même désignée comme ses styles", async () => {
     // `vbaProject.bin` ne se décompresse pas : le lire ferait échouer la lecture. Le document le
@@ -1278,8 +1350,10 @@ describe("rien ne se charge : ni macro, ni ressource externe", () => {
           data: `<?xml version="1.0"?><!DOCTYPE w:document [<!ENTITY ext SYSTEM "${base}/entite"><!ENTITY % remote SYSTEM "${base}/parametre"> %remote;]><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Entité &ext; restée</w:t></w:r></w:p></w:body></w:document>`,
         },
       ]);
-      expect(await textOf(word)).toBe("Texte Word\n\nAvant");
-      expect(await textOf(open)).toBe("Section liée\n\nTexte ODFun lien");
+      expect(await textOf(word)).toBe("Texte Word\n\nAvant\n\n[objet non lu]");
+      expect(await textOf(open)).toBe(
+        "Section liée\n\nTexte ODF[image non lue]un lien",
+      );
       expect(await textOf(entity)).toBe("Entité &ext; restée");
       expect(requests).toEqual([]);
     } finally {

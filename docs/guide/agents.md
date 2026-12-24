@@ -828,6 +828,12 @@ qu'un document désigne hors de lui-même (un modèle distant, une image ou un o
 inclus). Un texte écrit en blanc ou en très petit n'est pas masqué pour
 Word ni pour LibreOffice : il est lu, comme le reste.
 
+**Une image, un graphique, un schéma ou un objet incorporé n'est pas lu, et le collègue IA le sait**
+(#2086) : à sa place, il lit `[image non lue]`, avec le texte de remplacement que l'auteur lui a donné,
+s'il y en a un (`[image non lue : « Tableau des subventions »]`). Un tableau collé en image ou un
+courrier scanné collé dans Word est dans ce cas : recopiez-le, ou joignez l'image à part. Un objet
+masqué se tait.
+
 Limites : **8 Mo** par document, comme un PDF, et **120 000 caractères** lus. Au-delà, la lecture
 s'arrête, et le collègue IA est prévenu de l'endroit (« vers 40 % du document ») et de ce qui manque.
 
@@ -1042,6 +1048,8 @@ cette déclaration est prioritaire. Renommer une autre archive en `.xlsx` ne suf
   le résultat d'une formule et un commentaire. Un texte qui contient lui-même `_x0041_` reste lu
   tel quel.
 - Ni les images, ni les graphiques, ni les macros, ni les mises en forme ne sont lus.
+- **Ce qu'une feuille montre hors de ses cellules est compté, feuille par feuille** (#2086) : « Sur cette
+  feuille, non lus : 2 images, 1 graphique. » Un tableau collé en image dans un classeur est dans ce cas.
 
 Limites : celles d'un document, **8 Mo** et **120 000 caractères**, soit quelques milliers de
 cellules. Au-delà, la lecture s'arrête, et le collègue IA sait à quelle feuille et à quelle cellule :
@@ -1106,7 +1114,8 @@ images, les vidéos et les sons ; les graphiques et les
 SmartArt, dont le texte est rangé à part ; les objets incorporés (un classeur collé dans une
 diapositive, par exemple) ; le masque et les dispositions ; les macros ; et tout ce qu'une
 présentation désigne hors d'elle-même. Un graphique ou un tableau collé comme image se lit donc mal :
-joignez plutôt le classeur d'où il vient.
+joignez plutôt le classeur d'où il vient. Le collègue IA sait qu'il y en a un : à sa place, il lit
+`[image non lue]` ou `[graphique non lu]`, avec son texte de remplacement s'il en a un (#2086).
 
 Limites : celles d'un document, **8 Mo** et **120 000 caractères**. Au-delà, la lecture s'arrête, et
 le collègue IA sait à peu près quelle part des diapositives il a lue (« vers 40 % des diapositives ») :

@@ -269,6 +269,22 @@ describe("une présentation PowerPoint", () => {
     );
   });
 
+  test("une image masquée se tait, celle d'à côté se dit (#2086)", async () => {
+    const pic = (attributes: string) =>
+      `<p:pic><p:nvPicPr><p:cNvPr id="6" name="Image" ${attributes}/></p:nvPicPr></p:pic>`;
+    expect(
+      await textOf(
+        pptx([
+          {
+            shapes: `${psp(ap("Texte"))}${pic('hidden="1" descr="cachée"')}${pic('descr="visible"')}`,
+          },
+        ]),
+      ),
+    ).toStartWith(
+      "## Diapositive 1 sur 1\n\nTexte\n\n[image non lue : « visible »]",
+    );
+  });
+
   test("image, média, objet incorporé, graphique, SmartArt, masque, disposition et macro ne sont jamais ouverts, et aucune relation externe n'est suivie", async () => {
     const requests: string[] = [];
     const server = Bun.serve({
@@ -329,7 +345,17 @@ describe("une présentation PowerPoint", () => {
           ],
         },
       );
-      expect(await textOf(deck)).toBe("## Diapositive 1 sur 1\n\nTexte lu");
+      expect(await textOf(deck)).toBe(
+        [
+          "## Diapositive 1 sur 1",
+          "Texte lu",
+          // Jamais ouverts, mais dits à leur place (#2086).
+          "[image non lue : « Description de l'image »]",
+          "[graphique non lu]",
+          "[objet non lu]",
+          "[schéma non lu]",
+        ].join("\n\n"),
+      );
       expect(requests).toEqual([]);
     } finally {
       server.stop(true);
@@ -402,6 +428,7 @@ describe("une présentation OpenDocument", () => {
           "- Voirie\n- Écoles",
           "| Poste | Montant |\n| --- | --- |\n| Voirie | 12000 |",
           "Forme montrée à l'écran",
+          "[image non lue]",
           "Notes de l'orateur : Rappeler le vote du 12.",
           "Commentaires sur la diapositive 1 :",
           "[commentaire 1] (Claire Martin, 2026-12-07) : Vérifier le total",
@@ -469,7 +496,15 @@ describe("une présentation OpenDocument", () => {
           { name: "Basic/Standard/Module1.xml", data: "x", raw: POISON },
         ],
       });
-      expect(await textOf(deck)).toBe("## Diapositive 1 sur 1\n\nTexte luici");
+      expect(await textOf(deck)).toBe(
+        [
+          "## Diapositive 1 sur 1",
+          "Texte luici",
+          "[image non lue]",
+          "[objet non lu]",
+          "[objet non lu]",
+        ].join("\n\n"),
+      );
       expect(requests).toEqual([]);
     } finally {
       server.stop(true);
