@@ -1401,8 +1401,8 @@ export class AuditQueryError extends Error {
 
 /**
  * Escouade (#951) : l'octet nul, que PostgreSQL refuse dans un texte comme dans un `jsonb`. Lié à la
- * requête, il répondait 500 à la liste et coupait l'export juste après l'en-tête : un fichier qui
- * passe pour un export vide.
+ * requête, il faisait répondre 500 à la liste, et à l'export, dont la ligne `audit.export_started` porte
+ * les filtres.
  */
 export const OCTET_NUL = "\0";
 

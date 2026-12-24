@@ -4,9 +4,8 @@
  * Escouade (#951) : un octet nul dans un paramètre du registre, par la vraie route de `createApp`, sur
  * la vraie base (`TEST_DATABASE_URL`).
  *
- * PostgreSQL refuse l'octet nul dans un texte comme dans un `jsonb`. La liste répondait 500, et
- * l'export s'arrêtait juste après l'en-tête, comme un export vide. Les deux doivent répondre 400, en
- * nommant le paramètre, sans rien écrire au registre.
+ * PostgreSQL refuse l'octet nul dans un texte comme dans un `jsonb`. La liste et l'export répondaient
+ * 500. Les deux doivent répondre 400, en nommant le paramètre, sans rien écrire au registre.
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";

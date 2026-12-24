@@ -1192,9 +1192,9 @@ const CATALOGUE = {
   "audit.filter_null_character": {
     params: { parameter: "string" },
     fr: ({ parameter }) =>
-      `Le filtre « ${parameter} » du registre contient un caractère nul, qu'aucune ligne ne peut contenir. Retirez-le de l'adresse, puis recommencez.`,
+      `Le paramètre « ${parameter} » du registre contient un caractère nul, qu'aucune ligne ne peut contenir. Retirez-le de l'adresse, puis recommencez.`,
     en: ({ parameter }) =>
-      `The audit filter "${parameter}" contains a null character, which no row can hold. Remove it from the address, then try again.`,
+      `The audit parameter "${parameter}" contains a null character, which no row can hold. Remove it from the address, then try again.`,
   } satisfies Entry<{ parameter: string }>,
   "audit.question_null_character": {
     params: {},

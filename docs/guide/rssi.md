@@ -4094,8 +4094,8 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     `audit-export-non-inscrit` avec l'empreinte.
 
   Un filtre qui contient un octet nul (`%00` dans l'adresse) est refusé par une erreur 400 qui nomme
-  le filtre, dans la liste comme dans l'export, avant toute ligne au registre (#951). Avant, la liste
-  répondait 500 et le fichier s'arrêtait à l'en-tête, comme un export vide.
+  le filtre, dans la liste comme dans l'export, avant toute ligne au registre (#951). Avant, les deux
+  répondaient par une erreur 500 qui ne disait pas pourquoi.
 
   Pour vérifier un fichier reçu, comparer son empreinte à celle de la ligne `audit.exported` de cet
   export (même administrateur, même heure, mêmes filtres) :
