@@ -20,6 +20,11 @@ export type SkillInput = {
   instructions: string;
   global?: boolean;
   /**
+   * Escouade (#1909) : une création. Une commande déjà prise est refusée au lieu de remplacer la
+   * compétence qui la porte. Absent pour une modification.
+   */
+  create?: boolean;
+  /**
    * The tools this skill says it needs, as `<serverId>/<toolName>` refs.
    *
    * Sent on every save, including empty, because the server replaces the set rather than merging
@@ -417,8 +422,8 @@ export function removePluginServerMutationOptions(queryClient: QueryClient) {
 /**
  * Write a skill, or rewrite one.
  *
- * One endpoint for both: the slug is the identity, so posting an existing one replaces it. The
- * fallback names saving rather than creating for that reason.
+ * One endpoint for both: the slug is the identity, so posting an existing one replaces it, unless
+ * `create` says this is a new skill (#1909). The fallback names saving rather than creating for that reason.
  */
 export function saveSkillMutationOptions(queryClient: QueryClient) {
   return mutationOptions({

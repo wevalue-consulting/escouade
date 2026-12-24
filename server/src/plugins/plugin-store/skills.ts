@@ -26,6 +26,7 @@ import type { StoreContext } from "./context";
 import {
   PluginRefusedError,
   type SkillActor,
+  SkillCommandTakenError,
   SkillNotEditableError,
   type SkillRecord,
 } from "./model";
@@ -316,6 +317,12 @@ export function skillMethods(context: StoreContext) {
        * règle.
        */
       editableBy?: SkillActor;
+      /**
+       * Escouade (#1909) : une création. Une commande déjà prise la refuse
+       * ({@link SkillCommandTakenError}) au lieu de réécrire la compétence qui la porte, dont l'ancien
+       * texte n'est gardé nulle part. Absent : enregistrer, qui crée ou réécrit.
+       */
+      create?: boolean;
     }): Promise<void> {
       /*
        * Checked before anything is written, so a save is all-or-nothing from the caller's side: a
@@ -339,55 +346,64 @@ export function skillMethods(context: StoreContext) {
         }
       }
 
-      const written = await database
-        .insert(skills)
-        .values({
-          id: input.slug,
-          slug: input.slug,
-          ownerUserId: input.ownerUserId,
-          title: input.title,
-          summary: input.summary,
-          instructions: input.instructions,
-          origin: input.origin ?? "yours",
-          installedBy: input.by,
-        })
-        // Editing keeps the owner it already had. Whose a skill is, is not something a re-save
-        // should quietly change, and the route has already checked this person may edit it.
-        // `installed_by` is left alone too: it records who first installed it, not who last saved.
-        .onConflictDoUpdate({
-          target: skills.slug,
-          set: {
-            title: input.title,
-            summary: input.summary,
-            instructions: input.instructions,
-            /*
-             * WHERE THE TEXT NOW COMES FROM, WRITTEN BESIDE THE TEXT.
-             *
-             * CRITERION. A save through here leaves `origin` saying what it says on an insert.
-             *
-             * REASON. `origin = 'catalogue'` is the condition the package seed (`tenant-package.ts`,
-             * `setWhere`) overwrites a skill on at every boot. Leaving it standing after somebody
-             * edited a shipped skill here kept the row eligible, so the next boot silently replaced
-             * their edit with the package's text — the exact outcome that seed's own comment says
-             * it exists to prevent ("rather than the package silently replacing something somebody
-             * wrote").
-             */
-            /*
-             * Sauf une compétence apprise (`docs/souverainete/apprentissage.md`) : la corriger ne
-             * change ni sa propriétaire ni sa nature. Sans cela, une correction depuis la page
-             * Compétences la sortirait de la livraison par personne et la montrerait aux admins.
-             */
-            origin: sql`CASE WHEN ${skills.origin} = 'apprentissage' THEN 'apprentissage' ELSE ${input.origin ?? "yours"} END`,
-            updatedAt: new Date(),
-          },
-          ...(input.editableBy
-            ? { setWhere: modifiablePar(input.editableBy) }
-            : {}),
-        })
-        .returning({ slug: skills.slug });
+      const inserting = database.insert(skills).values({
+        id: input.slug,
+        slug: input.slug,
+        ownerUserId: input.ownerUserId,
+        title: input.title,
+        summary: input.summary,
+        instructions: input.instructions,
+        origin: input.origin ?? "yours",
+        installedBy: input.by,
+      });
+      const upserting = () =>
+        inserting
+          // Editing keeps the owner it already had. Whose a skill is, is not something a re-save
+          // should quietly change, and the route has already checked this person may edit it.
+          // `installed_by` is left alone too: it records who first installed it, not who last saved.
+          .onConflictDoUpdate({
+            target: skills.slug,
+            set: {
+              title: input.title,
+              summary: input.summary,
+              instructions: input.instructions,
+              /*
+               * WHERE THE TEXT NOW COMES FROM, WRITTEN BESIDE THE TEXT.
+               *
+               * CRITERION. A save through here leaves `origin` saying what it says on an insert.
+               *
+               * REASON. `origin = 'catalogue'` is the condition the package seed (`tenant-package.ts`,
+               * `setWhere`) overwrites a skill on at every boot. Leaving it standing after somebody
+               * edited a shipped skill here kept the row eligible, so the next boot silently replaced
+               * their edit with the package's text — the exact outcome that seed's own comment says
+               * it exists to prevent ("rather than the package silently replacing something somebody
+               * wrote").
+               */
+              /*
+               * Sauf une compétence apprise (`docs/souverainete/apprentissage.md`) : la corriger ne
+               * change ni sa propriétaire ni sa nature. Sans cela, une correction depuis la page
+               * Compétences la sortirait de la livraison par personne et la montrerait aux admins.
+               */
+              origin: sql`CASE WHEN ${skills.origin} = 'apprentissage' THEN 'apprentissage' ELSE ${input.origin ?? "yours"} END`,
+              updatedAt: new Date(),
+            },
+            ...(input.editableBy
+              ? { setWhere: modifiablePar(input.editableBy) }
+              : {}),
+          });
+      // Une création ne réécrit rien. Décidé par la requête elle-même : deux créations de la même
+      // commande au même instant ne s'écrasent pas non plus. Sans cible : la commande est aussi
+      // l'identifiant de la ligne, et la course peut buter sur l'une ou l'autre des deux contraintes.
+      const written = await (input.create
+        ? inserting.onConflictDoNothing()
+        : upserting()
+      ).returning({ slug: skills.slug });
       // Une ligne qui existe et que la condition ci-dessus a gardée : rien n'est écrit, ni les
       // déclarations d'outils ni le registre d'audit.
-      if (written.length === 0) throw new SkillNotEditableError(input.slug);
+      if (written.length === 0)
+        throw input.create
+          ? new SkillCommandTakenError(input.slug)
+          : new SkillNotEditableError(input.slug);
 
       /*
        * Replaced wholesale rather than merged. What a skill needs is a set the author is editing, so

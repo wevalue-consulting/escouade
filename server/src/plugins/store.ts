@@ -48,6 +48,7 @@ export {
   PluginRefusedError,
   PrivateShareSentError,
   refFromToolName,
+  SkillCommandTakenError,
   SkillNotEditableError,
   TokenRefusedError,
   toolNameFor,

@@ -29,6 +29,7 @@ import { NewSkillPage } from "@/components/manage/new-skill-page";
 import { SkillPage } from "@/components/manage/skill-page";
 import { SkillsPage } from "@/components/manage/skills-page";
 import { EditSkill } from "@/components/skills/edit-skill";
+import { NewSkill } from "@/components/skills/new-skill";
 import { type PluginSkill, pluginKeys } from "@/lib/plugins/queries";
 import { settleReactWork } from "./settle-react-work";
 
@@ -189,6 +190,22 @@ function renderEditSkill() {
   );
 }
 
+/** The new-skill panel of `/capabilities/skills`, drawn alone under a root route. */
+function renderNewSkill() {
+  const router = createRouter({
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+    routeTree: createRootRoute({ component: () => <NewSkill /> }),
+  });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={client}>
+      <RouterProvider router={router as never} />
+    </QueryClientProvider>,
+  );
+}
+
 describe("the Skills list", () => {
   test("each row opens the skill's page and says how many Bots offer it", async () => {
     const { view } = renderAt("/admin/skills");
@@ -242,10 +259,25 @@ describe("writing a skill", () => {
           title: "Standup notes",
           instructions: "Summarise yesterday.",
           global: true,
+          // Escouade (#1909) : une commande prise est refusée, jamais remplacée.
+          create: true,
         }),
       },
     ]);
   });
+});
+
+// Escouade (#1909) : l'écran d'une personne dit, lui aussi, qu'il crée.
+test("a person's own new skill is sent as a creation, never as a replacement", async () => {
+  const view = renderNewSkill();
+  const user = userEvent.setup({ document });
+  await user.type(await view.findByLabelText("Command"), "standup");
+  await user.type(view.getByLabelText("Title"), "Standup notes");
+  await user.type(view.getByLabelText("Instructions"), "Summarise yesterday.");
+  await user.click(view.getByRole("button", { name: "Save skill" }));
+  await waitFor(() => expect(writes).toHaveLength(1));
+  expect(writes[0]?.body).toMatchObject({ slug: "standup", create: true });
+  expect(writes[0]?.body).not.toHaveProperty("global");
 });
 
 describe("choosing a skill's tools", () => {

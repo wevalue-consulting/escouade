@@ -1,5 +1,10 @@
+import { personError } from "@openbot/shared/person-messages";
 import { currentEdition } from "../../edition";
-import { PluginRefusedError, SkillNotEditableError } from "../store";
+import {
+  PluginRefusedError,
+  SkillCommandTakenError,
+  SkillNotEditableError,
+} from "../store";
 import type { PluginRouteContext } from "./context";
 
 /** Writing and deleting skills. */
@@ -28,6 +33,7 @@ export function mountSkillRoutes({
       summary?: unknown;
       instructions?: unknown;
       global?: boolean;
+      create?: unknown;
       tools?: unknown;
     } | null;
     /*
@@ -70,9 +76,21 @@ export function mountSkillRoutes({
       );
     }
 
+    /*
+     * Escouade (#1909) : `create`, ce qu'envoie un écran qui crée. Une commande prise y est refusée par
+     * l'insertion elle-même, la même phrase pour tous : ni qui la tient, ni ce qu'elle dit.
+     */
+    if (body.create !== undefined && typeof body.create !== "boolean") {
+      return context.json(
+        { error: "Create must be true or false when it is present." },
+        400,
+      );
+    }
+    const create = body.create === true;
+
     // Editing an existing slug, which is what a repeated save is, needs the right to edit that
     // skill. Without this, saving over somebody else's name would silently take it.
-    const refusal = await skillRefusal(context, body.slug);
+    const refusal = create ? null : await skillRefusal(context, body.slug);
     if (refusal) return context.json({ error: refusal }, 403);
 
     /*
@@ -125,8 +143,12 @@ export function mountSkillRoutes({
         by: actorEmail(context),
         // Escouade : relu par l'écriture elle-même (`modifiablePar`), pas seulement ci-dessus.
         editableBy: actor,
+        create,
       });
     } catch (error) {
+      if (error instanceof SkillCommandTakenError) {
+        return context.json(personError("skill.command_taken"), 409);
+      }
       if (error instanceof SkillNotEditableError) {
         return context.json(
           {
