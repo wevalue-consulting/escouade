@@ -4,6 +4,7 @@ import {
   ACCEPTED_PDF_MIME,
   ACCEPTED_TEXT_MIME,
   MARKDOWN_MIME,
+  MAX_FILE_BYTES,
   markdownUnderOldName,
   mayBeUntypedOffice,
   mediaTypeOf,
@@ -134,18 +135,10 @@ export function hasPdfSignature(bytes: Uint8Array): boolean {
 // TextDecoder in "fatal" mode throws on invalid UTF-8 instead of substituting
 // U+FFFD, which is what lets the checks below tell "genuinely UTF-8 text"
 // apart from "bytes that happen to decode without error but were never text."
-// Both callers depend on that: the guess at the end of `sniffMimeType`, and
-// the corroboration of a text claim before it.
+// Every caller depends on that: `isUtf8Text`, which answers both the guess at
+// the end of `sniffMimeType` and the corroboration of a text claim before it,
+// and the reading of a transcript.
 const strictUtf8Decoder = new TextDecoder("utf-8", { fatal: true });
-
-function isValidUtf8(bytes: Uint8Array): boolean {
-  try {
-    strictUtf8Decoder.decode(bytes);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 /**
  * Escouade (#742) : les caractères de contrôle qu'un texte ne porte pas. Tous ceux de C0, sauf la
@@ -155,6 +148,43 @@ function isValidUtf8(bytes: Uint8Array): boolean {
 export const NOT_IN_TEXT =
   // biome-ignore lint/suspicious/noControlCharactersInRegex: ce sont eux qu'on cherche.
   /[\u0000-\u0008\u000b\u000e-\u001f\u007f-\u009f]/;
+
+/**
+ * Escouade (#957) : les mêmes, moins ceux qu'un vrai texte en UTF-8 porte. Un binaire dont les octets
+ * forment de l'UTF-8 (l'en-tête d'un exécutable ELF) en a d'autres, à commencer par l'octet nul.
+ *  - Ceux de C1 : un texte réencodé deux fois (« d’accord » devenu « dâ\u0080\u0099accord »), qui se
+ *    lit encore, ou un saut de ligne d'ordinateur central (U+0085).
+ *  - L'échappement (0x1B) : le journal d'un terminal, avec ses couleurs.
+ *  - 0x1A en dernier caractère seulement : la fin de fichier que d'anciens logiciels écrivent.
+ */
+const NOT_IN_UTF8_TEXT =
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: ce sont eux qu'on cherche.
+  /[\u0000-\u0008\u000b\u000e-\u0019\u001c-\u001f\u007f]|\u001a(?!$)/;
+
+/** Escouade (#957) : la fin de fichier que d'anciens logiciels écrivent, en dernier caractère. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: c'est lui qu'on cherche.
+const FIN_DE_FICHIER = /\u001a$/;
+
+/**
+ * Escouade (#957) : le début d'un fichier trop gros pour être joint comme un texte, ou le fichier
+ * entier. `sniffMimeType` ne décode jamais plus que la limite d'un fichier texte : au-delà, le type
+ * rendu ne vaut que pour ce début, et la route refuse le fichier sur sa taille.
+ */
+function textToJudge(bytes: Uint8Array): Uint8Array {
+  return bytes.subarray(0, MAX_FILE_BYTES);
+}
+
+/** Du texte en UTF-8, sans caractère de contrôle (#957). `cut` : la fin peut couper un caractère. */
+function isUtf8Text(bytes: Uint8Array, cut: boolean): boolean {
+  try {
+    const decoder = cut
+      ? new TextDecoder("utf-8", { fatal: true })
+      : strictUtf8Decoder;
+    return !NOT_IN_UTF8_TEXT.test(decoder.decode(bytes, { stream: cut }));
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Escouade (#1048) : vérifier qu'il y a de la matière à citer, sans réécrire
@@ -270,7 +300,7 @@ function isWindows1252Text(bytes: Uint8Array): boolean {
   return (
     decoded.kind === "text" &&
     decoded.encoding === "windows-1252" &&
-    !NOT_IN_TEXT.test(decoded.text)
+    !NOT_IN_TEXT.test(decoded.text.replace(FIN_DE_FICHIER, ""))
   );
 }
 
@@ -290,14 +320,16 @@ const NOT_IN_UTF16_TEXT = /[\p{Cn}\p{Co}]/u;
  * substitution : refusé), et le texte décodé ne doit porter ni caractère de contrôle (`NOT_IN_TEXT`),
  * ni caractère non attribué ou d'usage privé (`NOT_IN_UTF16_TEXT`), et doit avoir au moins un blanc
  * (espace, tabulation ou fin de ligne), comme tout texte qu'une personne écrit. Un fichier sans
- * marque d'ordre n'est jamais lu en UTF-16.
+ * marque d'ordre n'est jamais lu en UTF-16. `cut` (#957) : la fin peut couper un caractère.
  */
-function utf16Text(bytes: Uint8Array): string | null {
+function utf16Text(bytes: Uint8Array, cut = false): string | null {
   const encoding = codageUtf16(bytes);
   if (encoding === null) return null;
   let text: string;
   try {
-    text = new TextDecoder(encoding, { fatal: true }).decode(bytes);
+    text = new TextDecoder(encoding, { fatal: true }).decode(bytes, {
+      stream: cut,
+    });
   } catch {
     return null;
   }
@@ -354,6 +386,11 @@ function utf16Text(bytes: Uint8Array): string | null {
  * composer screens against the same one, and `MIME_BY_LOWER_CLAIM`, at the top
  * of this file.
  *
+ * Escouade (#957) : un texte en UTF-8 ne porte pas non plus de caractère de contrôle, et au plus
+ * `MAX_FILE_BYTES` octets sont décodés. Un type de texte rendu pour un fichier plus gros n'a été
+ * vérifié que sur son début : l'appelant doit appliquer cette limite, comme la route. Une transcription,
+ * elle, est décodée en entier : la route vérifie sa taille avant.
+ *
  * Escouade (#742) : le contrôle des quatre types texte accepte aussi un texte
  * en Windows-1252 sans caractère de contrôle (`isWindows1252Text`).
  * Escouade (#1048) : les transcriptions exigent de l'UTF-8 sans caractère
@@ -364,7 +401,7 @@ export function sniffMimeType(bytes: Uint8Array, claimed: string): string {
    * A file with no bytes corroborates nothing, and every accepted answer
    * below is earned from content: an image signature, or bytes that decode
    * as UTF-8. The second of those is trivially true of an empty file —
-   * `isValidUtf8(new Uint8Array(0))` is `true` — so without this line an
+   * an empty string decodes without error — so without this line an
    * empty upload came back `text/plain` and was stored and served as an
    * accepted text attachment, whether it claimed a text type or claimed
    * nothing at all. Refused once here rather than in each branch, so no
@@ -406,6 +443,9 @@ export function sniffMimeType(bytes: Uint8Array, claimed: string): string {
    */
   const normalizedClaim = mediaTypeOf(claimed);
 
+  const judged = textToJudge(bytes);
+  const cut = judged.length < bytes.length;
+
   if (normalizedClaim === VTT_MIME || normalizedClaim === SRT_MIME) {
     return isTranscript(bytes, normalizedClaim)
       ? normalizedClaim
@@ -434,12 +474,13 @@ export function sniffMimeType(bytes: Uint8Array, claimed: string): string {
    * à la condition qu'il ne porte aucun caractère de contrôle
    * (`isWindows1252Text`). Ses octets sont rangés tels quels, et le tour les
    * décode par la même règle, en le disant au modèle (`attachment-parts.ts`).
-   * Un fichier sans annonce de texte, plus bas, reste reconnu à l'UTF-8 seul.
+   * Un fichier sans annonce de texte, plus bas, reste reconnu à l'UTF-8 seul,
+   * sans caractère de contrôle lui non plus (#957).
    */
   if (MIME_BY_LOWER_CLAIM.has(normalizedClaim)) {
-    return isValidUtf8(bytes) ||
-      isWindows1252Text(bytes) ||
-      utf16Text(bytes) !== null
+    return isUtf8Text(judged, cut) ||
+      isWindows1252Text(judged) ||
+      utf16Text(judged, cut) !== null
       ? normalizedClaim
       : "application/octet-stream";
   }
@@ -512,7 +553,7 @@ export function sniffMimeType(bytes: Uint8Array, claimed: string): string {
     return normalizedClaim;
   }
 
-  if (isValidUtf8(bytes)) return "text/plain";
+  if (isUtf8Text(judged, cut)) return "text/plain";
 
   /*
    * Neither an image signature, a trusted claim, nor guessable UTF-8 text.

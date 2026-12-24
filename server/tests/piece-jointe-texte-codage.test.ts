@@ -14,7 +14,10 @@
  *   le dit, hors de l'enveloppe, après la note de coupe.
  */
 import { describe, expect, test } from "bun:test";
-import { MAX_EXTRACTED_CHARACTERS } from "@openbot/shared/attachments";
+import {
+  MAX_EXTRACTED_CHARACTERS,
+  MAX_FILE_BYTES,
+} from "@openbot/shared/attachments";
 import { sniffMimeType, uploadClaim } from "../src/channels/attachment-mime";
 import {
   resolveAttachmentParts,
@@ -110,8 +113,8 @@ describe("sniffMimeType : un texte annoncé en Windows-1252 (#742)", () => {
     expect(sniffMimeType(etat, "text/plain")).toBe("text/plain");
   });
 
-  test("un caractère de contrôle le fait refuser : l'octet nul, un autre de C0, DEL", () => {
-    for (const controle of [0x00, 0x01, 0x1b, 0x7f]) {
+  test("un caractère de contrôle le fait refuser : l'octet nul, la tabulation verticale, un autre de C0, DEL", () => {
+    for (const controle of [0x00, 0x01, 0x0b, 0x1b, 0x7f]) {
       const octets = Uint8Array.from([
         ...enWindows1252("Libellé;"),
         controle,
@@ -121,6 +124,22 @@ describe("sniffMimeType : un texte annoncé en Windows-1252 (#742)", () => {
         "application/octet-stream",
       );
     }
+  });
+
+  test("la fin de fichier 0x1A d'un ancien logiciel passe en dernier caractère, et là seulement (#957)", () => {
+    const juge = (...fin: number[]) =>
+      sniffMimeType(
+        Uint8Array.from([...enWindows1252(EXPORT), ...fin]),
+        "text/csv",
+      );
+    expect(juge(0x1a)).toBe("text/csv");
+    for (const fin of [
+      [0x1a, 0x1a],
+      [0x1a, 0x0a],
+      [0x1a, 0xe9],
+      [0x01, 0x1a],
+    ])
+      expect(juge(...fin)).toBe("application/octet-stream");
   });
 
   test("un des cinq octets que Windows-1252 ne définit pas le fait refuser", () => {
@@ -168,6 +187,75 @@ describe("sniffMimeType : un texte annoncé en Windows-1252 (#742)", () => {
     expect(sniffMimeType(CLASSEUR_BINAIRE, "text/csv")).toBe(
       "application/octet-stream",
     );
+  });
+});
+
+describe("sniffMimeType : un binaire en UTF-8 valide n'est pas du texte (#957)", () => {
+  const REFUS = "application/octet-stream";
+  const jugements = (octets: Uint8Array) =>
+    ["text/csv", "text/plain", "", "application/octet-stream"].map((annonce) =>
+      sniffMimeType(octets, annonce),
+    );
+  const REFUSE = [REFUS, REFUS, REFUS, REFUS];
+  const ACCEPTE = ["text/csv", "text/plain", "text/plain", "text/plain"];
+
+  test("l'en-tête d'un exécutable ELF est refusé, annoncé comme un texte ou non", () => {
+    expect(
+      jugements(Uint8Array.from([0x7f, 0x45, 0x4c, 0x46, 0x02, 0x01])),
+    ).toEqual(REFUSE);
+  });
+
+  test("chaque caractère de C0 qu'un texte ne porte pas, et DEL, le font refuser, accents compris", () => {
+    for (let controle = 0; controle <= 0x7f; controle++) {
+      if (controle >= 0x20 && controle < 0x7f) continue;
+      const octets = utf8(
+        `Libellé;${String.fromCharCode(controle)}Montant\r\n`,
+      );
+      expect([controle, ...jugements(octets)]).toEqual([
+        controle,
+        // Tabulation, saut de ligne, saut de page, retour chariot, échappement : un vrai texte.
+        ...([0x09, 0x0a, 0x0c, 0x0d, 0x1b].includes(controle)
+          ? ACCEPTE
+          : REFUSE),
+      ]);
+    }
+  });
+
+  test("un texte réencodé deux fois, un journal en couleurs, une fin de fichier 0x1A, U+0085 et une marque d'ordre restent du texte", () => {
+    for (const texte of [
+      "\u001b[32mRéussi\u001b[0m 12 fichiers\r\n",
+      `${EXPORT}\u001a`,
+      "dâ\u0080\u0099accord;1200,00\r\n",
+      "Libellé\u0085Montant",
+      `\ufeff${EXPORT}`,
+      "Équipe 👩‍💻 ; 東京\r\n",
+    ])
+      expect(jugements(utf8(texte))).toEqual(ACCEPTE);
+  });
+
+  test("au-delà de la limite d'un fichier texte, seul le début est décodé, même coupé dans un caractère", () => {
+    const suite = Uint8Array.from([0xc3, 0x28, 0x00, 0xff]);
+    // « é » fait deux octets : la limite tombe au milieu d'un caractère quand le début est impair.
+    for (const debut of ["", "a"]) {
+      const octets = Uint8Array.from([
+        ...utf8(debut + "é".repeat(MAX_FILE_BYTES / 2)),
+        ...suite,
+      ]);
+      expect(jugements(octets)).toEqual(ACCEPTE);
+    }
+    // En UTF-16, chaque emoji fait quatre octets, et la marque d'ordre deux : la limite en coupe un.
+    const utf16 = new Uint8Array(MAX_FILE_BYTES + 6);
+    utf16.set([0xff, 0xfe, 0x20, 0x00, 0x20, 0x00]);
+    for (let at = 6; at + 4 <= utf16.length; at += 4)
+      utf16.set([0x3d, 0xd8, 0x00, 0xde], at);
+    expect(sniffMimeType(utf16, "text/csv")).toBe("text/csv");
+    // Un binaire reste refusé pour ce qu'il est, pas pour sa taille.
+    expect(jugements(new Uint8Array(MAX_FILE_BYTES + 1))).toEqual(REFUSE);
+    // Un fichier à la limite exacte est décodé en entier.
+    const exact = new Uint8Array(MAX_FILE_BYTES).fill(0x61);
+    expect(jugements(exact)).toEqual(ACCEPTE);
+    exact[MAX_FILE_BYTES - 1] = 0xc3;
+    expect(sniffMimeType(exact, "")).toBe(REFUS);
   });
 });
 

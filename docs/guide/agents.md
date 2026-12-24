@@ -1936,6 +1936,12 @@ Pour un document Word ou OpenDocument, remplacez la page par la partie :
     le vôtre, tel quel.
   - Pour joindre un fichier en Windows-1252, utilisez un fichier texte (`.txt`, `.md`, `.csv`,
     `.json`), ou une transcription VTT ou SRT (#1683), sans caractère de contrôle.
+- **Joint, un fichier texte ne porte pas de caractère de contrôle** (#957), en UTF-8 non plus : un
+  programme ou une archive renommés en `.csv` sont refusés. Les tabulations, les fins de ligne et les
+  sauts de page passent, comme le caractère de fin de fichier que d'anciens logiciels écrivent (0x1A,
+  en dernier). En UTF-8, le journal d'un terminal avec ses couleurs passe aussi. Un texte copié d'une
+  présentation, qui garde des tabulations verticales, est refusé : retirez-les en l'enregistrant à
+  nouveau en texte brut.
 - **Un fichier texte en UTF-16**, comme le « Unicode » du Bloc-notes de Windows ou le « Texte
   Unicode » d'Excel, se lit comme le même fichier en UTF-8 s'il commence par sa marque d'ordre des
   octets, ce que ces deux logiciels écrivent toujours (#1685). C'est vrai pour un texte ou une
