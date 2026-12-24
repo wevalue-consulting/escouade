@@ -287,7 +287,9 @@ describe("delivering a hop", () => {
     });
     await other.runner.sweep();
     expect(other.delays).toEqual([60_000]);
-    expect(other.released).toEqual([{ uncounted: false }]);
+    expect(other.released).toEqual([
+      { uncounted: false, payload: { commence: false } },
+    ]);
     expect(other.events).toContain("agent.handoff_failed");
   });
 
