@@ -28,14 +28,15 @@ export function essaiEchoue(router: AnyRouter): boolean {
 }
 
 /**
- * Un morceau de l'application qui n'a pas pu se charger, avec les mots de Chrome, de Firefox et de
- * Safari. Le navigateur peut garder cet échec tant que la page vit, et une version plus récente a pu
- * retirer ce fichier : seul un rechargement de la page le relit.
+ * Un morceau de l'interface qui n'a pas pu se charger, avec les mots de Chrome, de Firefox, de Safari
+ * (deux : le fichier manque, ou une page HTML répond à sa place) et de Vite pour une feuille de style.
+ * D'ordinaire, une mise à jour a retiré ce fichier sous une page restée ouverte (#2068). Rouvrir
+ * l'écran n'y ferait rien : seul un rechargement de la page entière prend la nouvelle interface.
  */
-function morceauManquant(error: unknown): boolean {
+export function morceauManquant(error: unknown): boolean {
   return (
     error instanceof Error &&
-    /^(Failed to fetch|error loading) dynamically imported module|^Importing a module script failed/.test(
+    /^(Failed to fetch|error loading) dynamically imported module|^Importing a module script failed|is not a valid JavaScript MIME type|^Unable to preload CSS/.test(
       error.message,
     )
   );
@@ -55,14 +56,9 @@ function morceauManquant(error: unknown): boolean {
 export async function reessayerPage(
   router: AnyRouter,
   queryClient: QueryClient,
-  error: unknown,
-  { versAccueil = false, recharger = () => window.location.reload() } = {},
+  { versAccueil = false } = {},
 ): Promise<void> {
   if (enEssai.has(router) && !versAccueil) return;
-  if (!versAccueil && morceauManquant(error)) {
-    recharger();
-    return;
-  }
   enEssai.add(router);
   try {
     queryClient.removeQueries({
@@ -70,17 +66,14 @@ export async function reessayerPage(
         query.getObserversCount() === 0 && query.gcTime !== Infinity,
     });
     const relues = queryClient.invalidateQueries();
-    if (versAccueil) {
-      await router.navigate({ to: "/" });
-      return;
-    }
-    await Promise.race([
-      relues,
-      new Promise((resolve) => setTimeout(resolve, FRAME_READS_MS)),
-    ]);
-    const { href } = router.state.location;
+    if (!versAccueil)
+      await Promise.race([
+        relues,
+        new Promise((resolve) => setTimeout(resolve, FRAME_READS_MS)),
+      ]);
+    const href = versAccueil ? "/" : router.state.location.href;
     dernierEssai.set(router, { href, fin: Number.POSITIVE_INFINITY });
-    await router.invalidate();
+    await (versAccueil ? router.navigate({ to: "/" }) : router.invalidate());
     dernierEssai.set(router, { href, fin: Date.now() });
   } finally {
     enEssai.delete(router);

@@ -39,7 +39,12 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { setLocale } from "@/lib/i18n";
-import { essaiEchoue, reessayerPage } from "@/lib/reessayer-page";
+import {
+  essaiEchoue,
+  morceauManquant,
+  reessayerPage,
+} from "@/lib/reessayer-page";
+import { screenTarget } from "@/lib/screen-focus";
 import { router as appRouter } from "@/router";
 import { routeTree } from "@/routeTree.gen";
 import { Route as Routines } from "@/routes/_authed/_app/routines";
@@ -71,6 +76,8 @@ let silence: ReturnType<typeof spyOn>[] = [];
 /** Ce que répond le serveur, changé en cours de test. */
 let serveur: {
   me: number;
+  /** L'attente avant de répondre, en millisecondes. */
+  lent: number;
   agents: unknown;
   meLu: number;
 };
@@ -81,7 +88,7 @@ beforeAll(() => {
 });
 beforeEach(() => {
   setLocale("fr");
-  serveur = { me: 200, agents: [], meLu: 0 };
+  serveur = { me: 200, lent: 0, agents: [], meLu: 0 };
   // React écrit dans la console l'erreur qu'une frontière retient : c'est le détail, et c'est voulu.
   silence = [
     spyOn(console, "error").mockImplementation(() => {}),
@@ -92,6 +99,7 @@ beforeEach(() => {
       const { pathname } = new URL(String(input), "http://localhost/");
       if (pathname === "/api/me") {
         serveur.meLu++;
+        if (serveur.lent) await Bun.sleep(serveur.lent);
         return serveur.me === 200
           ? Response.json({
               user: {
@@ -240,6 +248,45 @@ describe("une panne du cadre", () => {
     );
   });
 
+  test("Retour à l'accueil sans succès dit que la page ne s'affiche toujours pas", async () => {
+    serveur.me = 500;
+    const { panne, router } = ouvrir("/bots");
+    await panne();
+    expect(dit()).toBe("");
+    fireEvent.click(accueil());
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/");
+      expect(dit()).toBe("La page n'a toujours pas pu s'afficher.");
+    });
+  });
+
+  test("la page rétablie a le focus, par l'un ou l'autre bouton, même lente à revenir", async () => {
+    for (const bouton of [reessayer, accueil]) {
+      serveur.me = 500;
+      const { panne } = ouvrir("/");
+      const titre = await panne();
+      await waitFor(() => expect(document.activeElement).toBe(titre));
+      serveur.me = 200;
+      serveur.lent = 300;
+      act(() => bouton().focus());
+      fireEvent.click(bouton());
+      await waitFor(
+        () => {
+          expect(document.querySelector("[data-page-en-panne]")).toBeNull();
+          const cible = screenTarget(document);
+          expect(cible).not.toBeNull();
+          expect(
+            document.querySelector('[data-slot="sidebar"]'),
+          ).not.toBeNull();
+          expect(document.activeElement).toBe(cible);
+        },
+        { timeout: 4000 },
+      );
+      serveur.lent = 0;
+      cleanup();
+    }
+  }, 15_000);
+
   test("en anglais, il parle anglais", async () => {
     setLocale("en");
     serveur.me = 500;
@@ -331,7 +378,7 @@ describe("sans session", () => {
 
 test("hors ligne, l'écran le dit et aucun essai ne part", async () => {
   serveur.me = 500;
-  const { panne } = ouvrir("/bots");
+  const { panne, queryClient } = ouvrir("/bots");
   await panne();
   act(() => reseau(false));
   expect(dit()).toBe("Vous êtes hors ligne. Réessayez au retour du réseau.");
@@ -340,6 +387,11 @@ test("hors ligne, l'écran le dit et aucun essai ne part", async () => {
   fireEvent.click(reessayer());
   await settleReactWork();
   expect(serveur.meLu).toBe(lu);
+  // L'accueil s'ouvre comme par un lien ordinaire, sans vider ce qu'il peut encore montrer.
+  queryClient.setQueryData(["garde"], "encore là");
+  fireEvent.click(accueil());
+  await settleReactWork();
+  expect(queryClient.getQueryData<string>(["garde"])).toBe("encore là");
   act(() => reseau(true));
   expect(dit()).toBe("");
   expect(reessayer().getAttribute("aria-disabled")).toBe("false");
@@ -366,14 +418,14 @@ describe("un essai", () => {
   test("un second appui pendant l'essai ne lance rien de plus", async () => {
     const { compte, finir, router } = routeurLent();
     const client = new QueryClient();
-    const premier = reessayerPage(router, client, new Error("x"));
-    await reessayerPage(router, client, new Error("x"));
+    const premier = reessayerPage(router, client);
+    await reessayerPage(router, client);
     await waitFor(() => expect(compte.invalidate).toBe(1));
     expect(essaiEchoue(router)).toBe(true);
     finir();
     await premier;
     expect(compte.invalidate).toBe(1);
-    await reessayerPage(router, client, new Error("x"));
+    await reessayerPage(router, client);
     expect(compte.invalidate).toBe(2);
   });
 
@@ -385,7 +437,7 @@ describe("un essai", () => {
     client.setQueryDefaults(["appel"], { gcTime: Number.POSITIVE_INFINITY });
     client.setQueryData(["appel"], "pas encore enregistré");
     client.setQueryData(["page"], "à relire");
-    await reessayerPage(router, client, new Error("x"));
+    await reessayerPage(router, client);
     expect(client.getQueryData<string>(["appel"])).toBe(
       "pas encore enregistré",
     );
@@ -408,7 +460,7 @@ describe("un essai", () => {
     const arreter = observer.subscribe(() => {
       vus.push(client.getQueryData(["barre"]));
     });
-    await reessayerPage(router, client, new Error("x"));
+    await reessayerPage(router, client);
     arreter();
     expect(client.getQueryData<number>(["barre"])).toBe(1);
     expect(vus).not.toContain(undefined);
@@ -418,28 +470,73 @@ describe("un essai", () => {
   test("il n'a échoué que pour la page qu'il rouvrait", async () => {
     const { finir, router } = routeurLent();
     finir();
-    await reessayerPage(router, new QueryClient(), new Error("x"));
+    await reessayerPage(router, new QueryClient());
     expect(essaiEchoue(router)).toBe(true);
     (router as { state: { location: { href: string } } }).state.location.href =
       "/routines";
     expect(essaiEchoue(router)).toBe(false);
   });
+});
 
-  test("un morceau de l'application introuvable recharge la page", async () => {
+describe("un morceau de l'interface manque, d'ordinaire après une mise à jour (#2068)", () => {
+  const MORCEAU =
+    "Failed to fetch dynamically imported module: http://localhost/assets/a.js";
+
+  test("l'écran dit de recharger, ne recharge jamais seul, et son bouton recharge la page entière", async () => {
+    const options = Routines.options as { beforeLoad?: () => void };
+    let ouvertures = 0;
+    options.beforeLoad = () => {
+      ouvertures++;
+      throw new TypeError(MORCEAU);
+    };
+    const recharge = spyOn(window.location, "reload").mockImplementation(
+      () => {},
+    );
+    try {
+      const { panne, view } = ouvrir("/routines");
+      await panne();
+      bienFormee();
+      view.getByText(/L'interface a sans doute été mise à jour/);
+      expect(document.body.textContent).not.toContain("assets/a.js");
+      expect(reessayer()).toBeUndefined();
+      await settleReactWork();
+      expect(recharge).not.toHaveBeenCalled();
+
+      const avant = ouvertures;
+      const bouton = view.getByRole("button", { name: "Recharger la page" });
+      fireEvent.click(bouton);
+      await settleReactWork();
+      expect(recharge).toHaveBeenCalledTimes(1);
+      // Rouvrir l'écran n'y ferait rien. La personne peut aussi refuser de quitter la page : le
+      // bouton reste prêt.
+      expect(ouvertures).toBe(avant);
+      expect(bouton.getAttribute("aria-disabled")).toBe("false");
+      expect(dit()).toBe("");
+
+      act(() => reseau(false));
+      fireEvent.click(bouton);
+      expect(recharge).toHaveBeenCalledTimes(1);
+    } finally {
+      recharge.mockRestore();
+      delete options.beforeLoad;
+    }
+  });
+
+  test("il se reconnaît aux mots de chaque navigateur, et à eux seuls", () => {
     for (const message of [
-      "Failed to fetch dynamically imported module: http://x/a.js",
+      MORCEAU,
       "error loading dynamically imported module: http://x/a.js",
       "Importing a module script failed.",
-    ]) {
-      const { compte, router } = routeurLent();
-      let recharges = 0;
-      await reessayerPage(router, new QueryClient(), new Error(message), {
-        recharger: () => {
-          recharges++;
-        },
-      });
-      expect(recharges).toBe(1);
-      expect(compte.invalidate).toBe(0);
-    }
+      "'text/html' is not a valid JavaScript MIME type.",
+      "Unable to preload CSS for /assets/a.css",
+    ])
+      expect(morceauManquant(new TypeError(message))).toBe(true);
+    for (const autre of [
+      new TypeError("Failed to fetch"),
+      new Error(SECRET),
+      MORCEAU,
+      undefined,
+    ])
+      expect(morceauManquant(autre)).toBe(false);
   });
 });

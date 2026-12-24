@@ -23,7 +23,11 @@ import { useOptionalSidebar } from "@/components/ui/sidebar";
 import { t } from "@/lib/i18n";
 import { useOnline } from "@/lib/online";
 import { PRODUCT } from "@/lib/product-name";
-import { essaiEchoue, reessayerPage } from "@/lib/reessayer-page";
+import {
+  essaiEchoue,
+  morceauManquant,
+  reessayerPage,
+} from "@/lib/reessayer-page";
 import { focusArrival, focusLost, screenTarget } from "@/lib/screen-focus";
 
 /**
@@ -38,6 +42,10 @@ import { focusArrival, focusLost, screenTarget } from "@/lib/screen-focus";
  *
  * Il ne montre ni l'erreur ni son texte, qui peuvent porter des données. React écrit le détail dans la
  * console, comme avant. Sans session, on n'arrive jamais ici : la garde mène à la connexion.
+ *
+ * Quand il manque un morceau de l'interface, d'ordinaire après une mise à jour, il le dit et son bouton
+ * recharge la page entière. Il ne la recharge jamais seul : elle tournerait en boucle si le morceau
+ * manquait toujours.
  */
 export function PageEnPanne({ error }: ErrorComponentProps) {
   // Dans la coquille de l'application, `SidebarInset` est déjà le `<main>`.
@@ -77,10 +85,12 @@ function Panne({ error }: { error: unknown }) {
   const titre = useRef<HTMLHeadingElement>(null);
   const monte = useRef(false);
   const essaye = useRef(false);
+  const aRecharger = morceauManquant(error);
 
   /*
    * L'écran qui casse emporte le focus : il va au titre, qu'un lecteur d'écran lit, comme à un
-   * changement d'écran (#832). La page rouverte emporte à son tour celui du bouton.
+   * changement d'écran (#832). La page rouverte emporte à son tour celui du bouton. Tant que le
+   * routeur charge, seule la coquille d'attente est là, et elle va partir : le focus attend la page.
    */
   useEffect(() => {
     monte.current = true;
@@ -90,20 +100,29 @@ function Panne({ error }: { error: unknown }) {
     return () => {
       monte.current = false;
       if (!doc || !essaye.current) return;
-      setTimeout(() => {
-        if (!focusLost(doc.activeElement, doc)) return;
-        const cible = screenTarget(doc);
-        if (cible) focusArrival(cible);
+      const rendre = () =>
+        setTimeout(() => {
+          if (!focusLost(doc.activeElement, doc)) return;
+          const cible = screenTarget(doc);
+          if (cible) focusArrival(cible);
+        });
+      if (router.state.status !== "pending") {
+        rendre();
+        return;
+      }
+      const arreter = router.subscribe("onResolved", () => {
+        arreter();
+        rendre();
       });
     };
-  }, []);
+  }, [router]);
 
   const bloque = !online || etat === "essai";
   const rouvrir = async (versAccueil: boolean) => {
     essaye.current = true;
     setEtat("essai");
     try {
-      await reessayerPage(router, queryClient, error, { versAccueil });
+      await reessayerPage(router, queryClient, { versAccueil });
     } finally {
       if (monte.current) setEtat("echec");
     }
@@ -136,10 +155,15 @@ function Panne({ error }: { error: unknown }) {
           )}
         </h1>
         <EmptyDescription>
-          {t(
-            "Un problème est survenu à son ouverture. Réessayez dans un instant. Si cela continue, prévenez l'administrateur.",
-            "Something went wrong while opening it. Try again in a moment. If it keeps happening, tell your administrator.",
-          )}
+          {aRecharger
+            ? t(
+                "L'interface a sans doute été mise à jour depuis que vous avez ouvert cette page. Rechargez la page pour continuer. Si cela continue, prévenez l'administrateur.",
+                "The interface has probably been updated since you opened this page. Reload the page to continue. If it keeps happening, tell your administrator.",
+              )
+            : t(
+                "Un problème est survenu à son ouverture. Réessayez dans un instant. Si cela continue, prévenez l'administrateur.",
+                "Something went wrong while opening it. Try again in a moment. If it keeps happening, tell your administrator.",
+              )}
         </EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
@@ -149,11 +173,15 @@ function Panne({ error }: { error: unknown }) {
             aria-disabled={bloque}
             className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             onClick={() => {
-              if (!bloque) void rouvrir(false);
+              if (bloque) return;
+              if (aRecharger) window.location.reload();
+              else void rouvrir(false);
             }}
             size="lg"
           >
-            {t("Réessayer", "Try again")}
+            {aRecharger
+              ? t("Recharger la page", "Reload the page")
+              : t("Réessayer", "Try again")}
           </Button>
           <Link
             className={buttonVariants({ size: "lg", variant: "outline" })}
