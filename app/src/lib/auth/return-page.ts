@@ -80,6 +80,17 @@ type TabAccount = {
   left: boolean;
 };
 
+/**
+ * Le dernier compte lu ou écrit par cette page. Une déconnexion vide le stockage de tous les onglets
+ * d'Escouade (`Clear-Site-Data`) : un onglet resté sur la page de connexion sait encore à qui il était.
+ */
+let lastPerson: string | undefined;
+
+/** À l'ouverture de la page, avant qu'un autre onglet ne vide le stockage. */
+export function recallTabAccount() {
+  lastPerson = tabAccount()?.person;
+}
+
 function tabAccount(): TabAccount | undefined {
   try {
     const kept = JSON.parse(
@@ -94,6 +105,7 @@ function tabAccount(): TabAccount | undefined {
 }
 
 function rememberTabAccount(account: TabAccount) {
+  lastPerson = account.person;
   try {
     window.sessionStorage.setItem(ACCOUNT_KEY, JSON.stringify(account));
   } catch {
@@ -158,7 +170,7 @@ export function sessionEndedOn(person: string) {
 /** Cette personne s'est déconnectée, ici ou dans un autre onglet. */
 export function signedOutBy(person: string | undefined) {
   forgetReturnPage();
-  const known = person ?? tabAccount()?.person;
+  const known = person ?? tabAccount()?.person ?? lastPerson;
   if (known) rememberTabAccount({ person: known, left: true });
 }
 

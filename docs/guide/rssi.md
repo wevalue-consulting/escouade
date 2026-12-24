@@ -5011,7 +5011,7 @@ suspendu.
     `ministere.gouv.fr`), et fermerait les sessions des autres services de ce domaine. Le cookie de
     session d'Escouade, lui, est déjà effacé par la réponse.
 - **Ce que l'onglet retient pour ramener chacun à sa page** (#2029), dans `sessionStorage`, effacé à la
-  fermeture de l'onglet :
+  fermeture de l'onglet (un navigateur réglé pour rouvrir les onglets fermés peut le rétablir) :
   - l'identifiant interne du dernier compte connecté, et s'il s'est déconnecté lui-même. Il est retenu
     dès la connexion, et le reste après une déconnexion ou une fin de session. C'est ce qui mène la
     personne suivante à l'accueil, et non à la page de la précédente ;

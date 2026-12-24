@@ -284,6 +284,31 @@ describe("la fin de session", () => {
     expect(await guard("/", BRUNO)).toBeUndefined();
   });
 
+  test("un onglet resté sur la page de connexion sait encore à qui il était, stockage vidé compris", async () => {
+    // La session d'Alice a pris fin ici ; la page de connexion est ouverte, sans compte.
+    show(PAGE);
+    sessionEndedOn("alice");
+    show("/sign");
+    const client = new QueryClient();
+    client.setQueryData(authKeys.currentUser(), null);
+    let left = 0;
+    const stop = watchSession(client, () => {
+      left += 1;
+    });
+    // Alice se reconnecte et se déconnecte dans un autre onglet : le navigateur vide le stockage.
+    window.sessionStorage.clear();
+    const peer = new BroadcastChannel("escouade-session");
+    peer.postMessage("signed-out");
+    for (let n = 0; n < 50 && window.sessionStorage.length === 0; n++)
+      await Bun.sleep(10);
+    peer.close();
+    stop();
+    expect(left).toBe(0);
+    await guard(PAGE, null);
+    expect(sessionJustEnded()).toBe(false);
+    expect(await guard("/", BRUNO)).toBeUndefined();
+  });
+
   test("un autre compte déjà connecté n'a rien perdu", () => {
     const { client, left, stop } = watched();
     client.setQueryData(authKeys.currentUser(), BRUNO);
@@ -295,11 +320,18 @@ describe("la fin de session", () => {
 
   test("se déconnecter oublie la page, et retient de qui était l'onglet", async () => {
     keepReturnPage(PAGE);
-    globalThis.fetch = Object.assign(async () => Response.json({}), {
-      preconnect: realFetch.preconnect,
-    });
+    globalThis.fetch = Object.assign(
+      async () => {
+        // Ce que fait le navigateur de `Clear-Site-Data`, à la réponse de la déconnexion.
+        window.sessionStorage.clear();
+        return Response.json({});
+      },
+      { preconnect: realFetch.preconnect },
+    );
     const client = new QueryClient();
-    client.setQueryData(authKeys.currentUser(), ALICE);
+    // Un 401 reçu pendant l'envoi a déjà retiré le compte du cache.
+    tabUsedBy("alice");
+    client.setQueryData(authKeys.currentUser(), null);
     await client
       .getMutationCache()
       .build(client, signOutMutationOptions(client))
