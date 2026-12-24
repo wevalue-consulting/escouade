@@ -1019,9 +1019,37 @@ describe("septième lot (#909)", () => {
       "POST",
     );
     expect(reponse.status).toBe(409);
-    expect(await reponse.json()).toEqual({
+    const refus = {
+      code: "component.publish_needs_description",
       error: `${name} needs a description before it can be published.`,
-    });
+      params: {},
+    };
+    expect(await reponse.json()).toEqual(refus);
+    // Le même refus par l'interrupteur « Publié » de Composants d'interface (#2184).
+    const parLInterrupteur = await appFor(PARTIELLE)(
+      `/api/components/${name}/publication`,
+      "POST",
+      { published: true },
+    );
+    expect(parLInterrupteur.status).toBe(409);
+    expect(await parLInterrupteur.json()).toEqual(refus);
     expect((await source(name))?.published).toBeFalse();
+  });
+
+  test("une description vide ou un composant disparu : le refus porte son code (#2184)", async () => {
+    const name = nom("brouillon_vide");
+    await compile(name);
+    const vide = await appFor(TEMOIN)(`/api/components/${name}/draft`, "PUT", {
+      description: "  ",
+    });
+    expect(vide.status).toBe(400);
+    expect(await vide.json()).toMatchObject({
+      code: "component.description_required",
+    });
+    const absent = await appFor(TEMOIN)("/api/components/absent/draft", "PUT", {
+      description: "Texte",
+    });
+    expect(absent.status).toBe(404);
+    expect(await absent.json()).toMatchObject({ code: "component.not_found" });
   });
 });

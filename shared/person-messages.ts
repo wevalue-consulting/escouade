@@ -1305,6 +1305,39 @@ const CATALOGUE = {
     en: (p: { title: string; variable: string }) =>
       `${p.title} is closed on this deployment: the operator hasn't named it in ${p.variable}. Nothing was sent.`,
   } satisfies Entry<{ title: string; variable: string }>,
+
+  // Escouade (#2184) : Administration › Composants d'interface et Banc d'essai (`server/src/components`).
+  "component.not_found": {
+    params: {},
+    fr: () => "Ce composant n'existe plus. Rechargez la page.",
+    en: () => "This component no longer exists. Reload the page.",
+  } satisfies Entry<Record<never, never>>,
+  "component.description_required": {
+    params: {},
+    fr: () => "Écrivez une description : le collègue IA la lit pour choisir.",
+    en: () => "Write a description. The Bot reads it to choose.",
+  } satisfies Entry<Record<never, never>>,
+  "component.publish_needs_description": {
+    params: {},
+    fr: () =>
+      "Ce composant n'a pas de description : il n'est pas publié. Écrivez-la dans le Banc d'essai.",
+    en: () =>
+      "This component has no description, so it wasn't published. Write one in the Playground.",
+  } satisfies Entry<Record<never, never>>,
+  "component.publish_needs_html": {
+    params: {},
+    fr: () =>
+      "Ce composant n'a pas de HTML : il n'est pas publié. Écrivez-le dans le Banc d'essai.",
+    en: () =>
+      "This component has no HTML, so it wasn't published. Write it in the Playground.",
+  } satisfies Entry<Record<never, never>>,
+  "component.source_missing": {
+    params: {},
+    fr: () =>
+      "Le code de ce composant n'est plus dans le Banc d'essai : il n'est pas publié. Écrivez-le de nouveau.",
+    en: () =>
+      "This component's code is no longer in the Playground, so it wasn't published. Write it again.",
+  } satisfies Entry<Record<never, never>>,
 } as const;
 
 export type PersonMessageCode = keyof typeof CATALOGUE;

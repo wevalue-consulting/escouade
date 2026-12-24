@@ -1916,7 +1916,7 @@ const MUTANTS: Mutant[] = [
     name: "le Banc d'essai répond 500 à une publication que le magasin refuse",
     group: "composants",
     file: ROUTES_DU_BANC_D_ESSAI,
-    from: "      if (error instanceof SandboxedPublicationRefusedError) {\n        return context.json({ error: error.message }, 409);\n      }",
+    from: "      if (error instanceof SandboxedPublicationRefusedError) {\n        return context.json(\n          { ...personError(error.code), error: error.message },\n          409,\n        );\n      }",
     to: "",
     suites: [COMPOSANTS],
   },

@@ -595,7 +595,10 @@ export function createComponentRoutes(
       );
     } catch (error) {
       if (error instanceof ComponentNotFoundError) {
-        return context.json({ error: error.message }, 404);
+        return context.json(
+          { ...personError("component.not_found"), error: error.message },
+          404,
+        );
       }
       // Escouade (#909) : la fonction défaite faute de trace, 503 `audit.write_failed`.
       const refus = refusSansTrace(context, error);
@@ -620,7 +623,10 @@ export function createComponentRoutes(
       await store.revokeFunction(name, functionName);
     } catch (error) {
       if (error instanceof ComponentNotFoundError) {
-        return context.json({ error: error.message }, 404);
+        return context.json(
+          { ...personError("component.not_found"), error: error.message },
+          404,
+        );
       }
       throw error;
     }
@@ -658,7 +664,10 @@ export function createComponentRoutes(
       );
     } catch (error) {
       if (error instanceof ComponentNotFoundError) {
-        return context.json({ error: error.message }, 404);
+        return context.json(
+          { ...personError("component.not_found"), error: error.message },
+          404,
+        );
       }
       // Escouade (#909) : l'accord défait faute de trace, le collègue IA reste retenu.
       const refus = refusSansTrace(context, error);
@@ -682,7 +691,10 @@ export function createComponentRoutes(
       await store.revoke(name, agentId, context.var.actor.email);
     } catch (error) {
       if (error instanceof ComponentNotFoundError) {
-        return context.json({ error: error.message }, 404);
+        return context.json(
+          { ...personError("component.not_found"), error: error.message },
+          404,
+        );
       }
       throw error;
     }
@@ -753,10 +765,19 @@ export function createComponentRoutes(
           recordedBySource = true;
         } catch (sourceError) {
           if (sourceError instanceof SandboxedPublicationRefusedError) {
-            return context.json({ error: sourceError.message }, 409);
+            return context.json(
+              { ...personError(sourceError.code), error: sourceError.message },
+              409,
+            );
           }
           if (sourceError instanceof SandboxedNotFoundError) {
-            return context.json({ error: sourceError.message }, 404);
+            return context.json(
+              {
+                ...personError("component.not_found"),
+                error: sourceError.message,
+              },
+              404,
+            );
           }
           // Escouade (#909) : la publication défaite faute de trace, les deux moitiés comprises.
           const refus = refusSansTrace(context, sourceError);
@@ -764,7 +785,10 @@ export function createComponentRoutes(
           throw sourceError;
         }
       } else if (error instanceof ComponentNotFoundError) {
-        return context.json({ error: error.message }, 404);
+        return context.json(
+          { ...personError("component.not_found"), error: error.message },
+          404,
+        );
       } else {
         // Escouade (#909) : la publication défaite faute de trace, 503 `audit.write_failed`.
         const refus = refusSansTrace(context, error);
@@ -803,7 +827,7 @@ export function createComponentRoutes(
     const description =
       typeof body?.description === "string" ? body.description.trim() : "";
     if (!description) {
-      return context.json({ error: "A description is required." }, 400);
+      return context.json(personError("component.description_required"), 400);
     }
 
     try {
@@ -817,7 +841,10 @@ export function createComponentRoutes(
       );
     } catch (error) {
       if (error instanceof ComponentNotFoundError) {
-        return context.json({ error: error.message }, 404);
+        return context.json(
+          { ...personError("component.not_found"), error: error.message },
+          404,
+        );
       }
       // Escouade (#909) : le brouillon défait faute de trace, 503 `audit.write_failed`.
       const refus = refusSansTrace(context, error);

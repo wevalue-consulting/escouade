@@ -6360,6 +6360,8 @@ conversation au lieu d'un texte.
   publié est proposé par défaut à tous les collègues IA ; sa page dit pour quels collègues IA il est
   disponible (**Disponible pour**) et permet de changer cette liste. Les modifications et les
   demandes bloquées vont au registre.
+  Un réglage que le serveur refuse ne change rien : la raison s'affiche là où vous venez d'agir, et une
+  **Description** refusée reste dans sa fenêtre avec votre texte (#2184).
 - **Administration → Banc d'essai** écrit un composant sans rebâtir l'application : son nom, son
   titre, sa description, son HTML, son CSS, son code et le schéma de ses arguments, avec un
   **Aperçu** sur des arguments d'exemple. **Enregistrer le brouillon** ne le montre à personne ;

@@ -77,7 +77,14 @@ export class SandboxedNameRefusedError extends Error {
 
 /** A playground component cannot be published as a drawable thing until its source is usable. */
 export class SandboxedPublicationRefusedError extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    /** Escouade (#2184) : la raison, dite dans la langue de l'administrateur (`shared/person-messages`). */
+    readonly code:
+      | "component.publish_needs_description"
+      | "component.publish_needs_html"
+      | "component.source_missing" = "component.source_missing",
+  ) {
     super(message);
     this.name = "SandboxedPublicationRefusedError";
   }
@@ -288,11 +295,13 @@ export function createSandboxedStore(
         if (!row.draftDescription.trim()) {
           throw new SandboxedPublicationRefusedError(
             `${name} needs a description before it can be published.`,
+            "component.publish_needs_description",
           );
         }
         if (!row.draftHtml.trim()) {
           throw new SandboxedPublicationRefusedError(
             `${name} needs rendered HTML before it can be published.`,
+            "component.publish_needs_html",
           );
         }
 

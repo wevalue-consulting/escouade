@@ -199,7 +199,13 @@ function FormEntry({
       const value = (values.get(field.id) ?? "").trim();
       if (!value) {
         if (field.required)
-          problems.set(field.id, `${field.label} is required.`);
+          problems.set(
+            field.id,
+            t(
+              `« ${field.label} » est obligatoire.`,
+              `${field.label} is required.`,
+            ),
+          );
         continue;
       }
       if (value.length > 2000)

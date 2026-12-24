@@ -237,7 +237,9 @@ describe("DELETE /:name/functions/:function", () => {
 
     expect(response.status).toBe(404);
     expect(await response.json()).toEqual({
+      code: "component.not_found",
       error: "No component is called nothing.",
+      params: {},
     });
     expect(revoked).toEqual([]);
     expect(audited).toEqual([]);
