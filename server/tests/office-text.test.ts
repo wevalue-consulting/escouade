@@ -2034,7 +2034,8 @@ describe("un commentaire résolu ou une réponse le dit (#2009)", () => {
       lignes(
         await textOf(
           word(
-            '<w15:commentEx w15:paraId="0B" w15:done="1"/><w15:commentEx w15:paraId="0C" w15:paraIdParent="0B" w15:done="0"/><w15:commentEx w15:paraId="0D" w15:done="0"/><w15:commentEx w15:paraId="0E" w15:paraIdParent="FF" w15:done="0"/><w15:commentEx w15:paraId="0F" w15:paraIdParent="0C"/>',
+            // La réponse à la réponse d'abord : son état ne vient pas d'une réponse déjà traitée.
+            '<w15:commentEx w15:paraId="0F" w15:paraIdParent="0C"/><w15:commentEx w15:paraId="0B" w15:done="1"/><w15:commentEx w15:paraId="0C" w15:paraIdParent="0B" w15:done="0"/><w15:commentEx w15:paraId="0D" w15:done="0"/><w15:commentEx w15:paraId="0E" w15:paraIdParent="FF" w15:done="0"/>',
           ),
         ),
       ),
