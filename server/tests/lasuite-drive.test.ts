@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { outcomeForPerson } from "@openbot/shared/approval-outcomes";
 import {
   DOCX_MIME,
   MAX_EXTRACTED_CHARACTERS,
@@ -2118,7 +2120,7 @@ describe("#1046 · Fichiers indisponible", () => {
     );
     expect(refuse).toEqual({
       refusal:
-        "The folder could not be read with the person's account. Drive refused this request (503): Upstream overloaded.",
+        "The folder could not be read with the person's account. Drive is having a temporary problem. Drive refused this request (503): Upstream overloaded.",
     });
     expect(
       await leve(
@@ -2127,8 +2129,54 @@ describe("#1046 · Fichiers indisponible", () => {
       ),
     ).toEqual({
       refusal:
-        "The folder could not be read with the person's account. Drive did not answer in time.",
+        "The folder could not be read with the person's account. Drive is having a temporary problem. Drive did not answer in time.",
     });
+  });
+
+  // Escouade (#1993) : attendre ne se conseille que pour une cause qui passe d'elle-même.
+  test("la liste du dossier refusée : une panne ou une limite s'attend, un droit ou une réponse illisible non", async () => {
+    const lu = async (reponse: () => Response) => {
+      const real = globalThis.fetch;
+      globalThis.fetch = (async (
+        input: string | URL | Request,
+        init?: RequestInit,
+      ) =>
+        new URL(input instanceof Request ? input.url : input).pathname.endsWith(
+          "/children/",
+        )
+          ? reponse()
+          : real(input, init)) as unknown as typeof fetch;
+      try {
+        const avant = await readBeforeApproval(
+          "upload_file",
+          {
+            filename: "note-1993.md",
+            content: "# Note",
+            folderId: ALICE_FOLDER,
+          },
+          async () => alice(),
+          ENVIRONMENT,
+        );
+        return outcomeForPerson(
+          avant && "refusal" in avant ? avant.refusal : "",
+          "fr",
+        );
+      } finally {
+        globalThis.fetch = real;
+      }
+    };
+    for (const status of [429, 503])
+      expect(await lu(() => Response.json({}, { status }))).toContain(
+        "Attendez quelques minutes",
+      );
+    for (const reponse of [
+      () => Response.json({ detail: "Interdit." }, { status: 403 }),
+      () => new Response("<html>"),
+    ]) {
+      const dit = await lu(reponse);
+      expect(dit).toContain("prévenez l'administrateur");
+      expect(dit).not.toContain("Attendez");
+    }
   });
 
   /*
@@ -2182,7 +2230,12 @@ describe("#1046 · Fichiers indisponible", () => {
         () => new Response("Bad gateway", { status }),
         "save_file_to_computer",
       );
-      expect(copie.text).toBe(`The file could not be downloaded (${status}).`);
+      expect(copie.text).toMatch(
+        /^« .+ » n'a pas été copié sur l'ordinateur\. /,
+      );
+      expect(copie.text).toEndWith(
+        `Fichiers n'a pas pu en donner le contenu (${status}).`,
+      );
     }
     // Un refus du contenu garde sa phrase : 404, par exemple.
     expect(
@@ -2199,8 +2252,8 @@ describe("#1046 · Fichiers indisponible", () => {
     expect((await contenu(delai, "read_file")).text).toBe(
       `Drive did not send the file in time. ${CONNECTION_UNCHANGED}`,
     );
-    expect((await contenu(delai, "save_file_to_computer")).text).toBe(
-      "Drive did not send the file in time.",
+    expect((await contenu(delai, "save_file_to_computer")).text).toEndWith(
+      "Fichiers n'a pas envoyé le fichier à temps.",
     );
   });
 
@@ -2252,7 +2305,7 @@ describe("#1046 · Fichiers indisponible", () => {
       );
       expect(avant).toEqual({
         refusal:
-          "The folder could not be read with the person's account. Drive did not answer in time.",
+          "The folder could not be read with the person's account. Drive is having a temporary problem. Drive did not answer in time.",
       });
     } finally {
       globalThis.fetch = real;
@@ -2836,9 +2889,10 @@ describe("copier un fichier de Fichiers sur l'ordinateur (#652)", () => {
         expect(copies).toEqual([contenu]);
         expect(result.isError).toBe(false);
         expect(result.identifiers).toEqual({ fileId: ALICE_ODD_TEXT });
-        expect(JSON.parse(result.text)).toEqual(
-          await enregistrer(nom, contenu),
-        );
+        expect(JSON.parse(result.text)).toEqual({
+          ...(await enregistrer(nom, contenu)),
+          name: nom,
+        });
         expect(fake.requests.at(-1)?.path).toBe(
           `/media/item/${ALICE_ODD_TEXT}/${nom}`,
         );
@@ -2875,12 +2929,16 @@ describe("copier un fichier de Fichiers sur l'ordinateur (#652)", () => {
       editors: ["alice"],
     });
     try {
-      for (const id of [
-        ALICE_ODD_TEXT,
-        ALICE_PENDING,
-        ALICE_FOLDER,
-        BRUNO_NOTE,
-      ]) {
+      // #1993 : le nom est connu, sauf d'un fichier que la personne ne peut pas ouvrir.
+      for (const [id, dit] of [
+        [
+          ALICE_ODD_TEXT,
+          "« annexe.bin » n'a pas été copié sur l'ordinateur. Le fichier dépasse la taille permise : 1 Mo (1 000 000 octets) au plus.",
+        ],
+        [ALICE_PENDING, "Fichiers ne le rend pas encore disponible"],
+        [ALICE_FOLDER, "C'est un dossier, pas un fichier."],
+        [BRUNO_NOTE, "Drive refused this request (403)"],
+      ] as const) {
         const before = fake.requests.length;
         const result = await callTool(
           { ...alice(), saveFileToComputer: enregistrer },
@@ -2889,6 +2947,7 @@ describe("copier un fichier de Fichiers sur l'ordinateur (#652)", () => {
           ENVIRONMENT,
         );
         expect(result.isError).toBe(true);
+        expect(result.text).toContain(dit);
         expect(fake.requests.slice(before).map((r) => r.path)).toEqual([
           `/external_api/v1.0/items/${id}/`,
         ]);

@@ -1101,7 +1101,11 @@ test("une tâche programmée dépose le fichier de sa connexion directe et le re
     outil.execute(fichier),
   );
   expect(resultat).toBe(
-    vendorAnswer({ isError: false, text: JSON.stringify(recu) }),
+    // #1993 : le reçu du poste, plus le nom du fichier d'origine.
+    vendorAnswer({
+      isError: false,
+      text: JSON.stringify({ ...recu, name: "budget-vote-2026.csv" }),
+    }),
   );
   expect(disque.get(recu.path)).toEqual(budget);
   expect(fake.requests.slice(avant).map((r) => r.owner)).toEqual([

@@ -243,6 +243,8 @@ export const SUITE_WRITES_FR: ReadonlyMap<
       nameKey: "filename",
       container: "folder",
       labels: new Map([
+        // #1993 : en tête, comme celle de Docs (#1413).
+        ["folderCheck", "Vérification du dossier"],
         ["folderTitle", "Dossier de destination"],
         ["folderAccess", "Accès au dossier"],
         ["folderId", "Identifiant du dossier"],
@@ -315,6 +317,18 @@ export const READ_STEPS_FR: ReadonlyMap<string, string> = new Map([
   ["mcp__legifrance__get_article", "Lire un article"],
   ["mcp__legifrance__check_references", "Vérifier des références"],
   ["mcp__legifrance__search_texts", "Rechercher des textes"],
+]);
+
+/**
+ * #1993 : la copie d'un fichier vers l'ordinateur du collègue IA, dans le fil comme sur sa carte. Ce sont
+ * les trois applications dont le connecteur est celui du produit.
+ */
+export const COPIE_SUR_ORDINATEUR_FR =
+  "Copier un fichier sur l'ordinateur du collègue IA";
+export const COPIES_SUR_ORDINATEUR: ReadonlySet<string> = new Set([
+  "lasuite-drive/save_file_to_computer",
+  "microsoft-365/save_file_to_computer",
+  "google-drive/save_file_to_computer",
 ]);
 
 /** #1050 : les écritures de courrier dont le produit définit les arguments. */

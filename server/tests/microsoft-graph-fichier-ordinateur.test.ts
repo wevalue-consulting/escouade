@@ -98,7 +98,7 @@ afterAll(() => {
   rmSync(ordinateur, { recursive: true, force: true });
 });
 
-test("les deux CSV de OneDrive arrivent octet pour octet et seuls le chemin, la taille et l'empreinte reviennent", async () => {
+test("les deux CSV de OneDrive arrivent octet pour octet et seuls le nom, le chemin, la taille et l'empreinte reviennent", async () => {
   for (const { itemId, name } of fichiers) {
     const source = readFileSync(join(guide, "exemples/execution-budget", name));
     const result = await callTool(connexion, outil, { driveId, itemId });
@@ -108,6 +108,7 @@ test("les deux CSV de OneDrive arrivent octet pour octet et seuls le chemin, la 
       path,
       size: source.length,
       sha256: createHash("sha256").update(source).digest("hex"),
+      name,
     });
     expect(readFileSync(path)).toEqual(source);
     expect(result.identifiers).toEqual({ file: `${driveId}/${itemId}` });
@@ -149,6 +150,11 @@ test("un dossier et un fichier annoncé au-delà du plafond sont refusés dès l
     const telechargements = graph.downloads.length;
     const resultat = await callTool(connexion, outil, { driveId, itemId });
     expect(resultat.isError).toBe(true);
+    // #1993 : un fichier trop lourd est nommé, avec la limite.
+    if (itemId === "01GRAND")
+      expect(resultat.text).toMatch(
+        /^« .+ » n'a pas été copié sur l'ordinateur\. .+ 1 Mo \(1 000 000 octets\) au plus\.$/,
+      );
     expect(graph.requests.slice(avant).map((r) => r.path)).toEqual([
       `/drives/${encodeURIComponent(driveId)}/items/${itemId}`,
     ]);
@@ -174,7 +180,9 @@ test("un téléchargement coupé en route est dit incomplet, et rien n'arrive su
   // La coupure vient pendant la lecture du corps : le téléchargement est bien parti.
   expect(graph.downloads.length).toBe(telechargements + 1);
   expect(resultat).toEqual({
-    text: "Le téléchargement est incomplet. Aucun fichier n'a été déposé.",
+    text: expect.stringMatching(
+      /^« .+ » n'a pas été copié sur l'ordinateur\. Le téléchargement est incomplet\. Aucun fichier n'a été déposé\.$/,
+    ),
     isError: true,
     truncated: false,
     definitive: true,

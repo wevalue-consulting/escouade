@@ -14,8 +14,12 @@ import {
   SOUS_PARENT_INTERDIT,
 } from "./lasuite-docs";
 import {
+  CONNEXION_FICHIERS_REFUSEE,
+  CONTENU_DU_DOSSIER_ILLISIBLE,
+  DOSSIER_ILLISIBLE,
   DOSSIER_NON_MONTRE,
   MAX_DEPOT_OCTETS,
+  PANNE_PASSAGERE_DE_FICHIERS,
   REFUS_DEPOT_AVANT_CARTE,
 } from "./lasuite-drive";
 import { policyRefusalForPerson } from "./policy-refusal";
@@ -600,6 +604,42 @@ const PARENT_ILLISIBLE_POUR_PERSONNE: Readonly<
 };
 
 /**
+ * Escouade (#1993) : le dossier d'un dépôt, ou ce qu'il contient, n'a pas pu être lu avant la carte ou
+ * juste avant l'exécution. La phrase du serveur finit par le message de Fichiers, que la personne ne lit
+ * pas : seul son début est reconnu. Une connexion refusée se répare, une panne s'attend ; pour tout le
+ * reste (un droit, un réglage de l'instance), attendre ne sert à rien, et la phrase ne le conseille pas.
+ */
+const DOSSIER_ILLISIBLE_POUR_PERSONNE = {
+  panne: {
+    en: "Files did not let the folder be checked with your account. No file was uploaded. Wait a few minutes, then ask again.",
+    fr: "Fichiers n'a pas permis de vérifier le dossier avec votre compte. Aucun fichier déposé. Attendez quelques minutes, puis redemandez.",
+  },
+  refus: {
+    en: "Files did not let the folder be checked with your account. No file was uploaded. Check in Files that you can open this folder; if you can, tell your administrator.",
+    fr: "Fichiers n'a pas permis de vérifier le dossier avec votre compte. Aucun fichier déposé. Vérifiez dans Fichiers que vous pouvez ouvrir ce dossier ; si c'est le cas, prévenez l'administrateur.",
+  },
+  connexion: {
+    en: "Files did not accept your sign-in, so the folder could not be checked. No file was uploaded. Open Files once if you never have; otherwise reconnect it in Connections.",
+    fr: "Fichiers n'a pas accepté votre connexion : le dossier n'a pas pu être vérifié. Aucun fichier déposé. Si vous n'avez jamais ouvert Fichiers, ouvrez-le une fois ; sinon, reconnectez-le dans Connexions.",
+  },
+} as const satisfies Record<string, Readonly<Record<OutcomeLanguage, string>>>;
+
+function dossierIllisible(
+  text: string,
+): keyof typeof DOSSIER_ILLISIBLE_POUR_PERSONNE | undefined {
+  const motif = text.startsWith("Not done: ")
+    ? text.slice("Not done: ".length)
+    : text;
+  const debut = [DOSSIER_ILLISIBLE, CONTENU_DU_DOSSIER_ILLISIBLE].find(
+    (phrase) => motif.startsWith(phrase),
+  );
+  if (debut === undefined) return undefined;
+  const suite = motif.slice(debut.length).trimStart();
+  if (suite.startsWith(CONNEXION_FICHIERS_REFUSEE)) return "connexion";
+  return suite.startsWith(PANNE_PASSAGERE_DE_FICHIERS) ? "panne" : "refus";
+}
+
+/**
  * Escouade (#1439) : les refus d'avant la carte d'une création Docs sous un parent, ou d'un dépôt
  * dans un dossier de Fichiers, que la carte ne montrerait pas en entier. La phrase du serveur porte
  * une limite du produit (un nombre) : seuls son début et sa fin sont reconnus, avec un nombre seul
@@ -742,6 +782,8 @@ export function outcomeForPerson(
   if (known) return known[language];
   if (encadree(text.trim(), PARENT_ILLISIBLE))
     return PARENT_ILLISIBLE_POUR_PERSONNE[language];
+  const dossier = dossierIllisible(text.trim());
+  if (dossier) return DOSSIER_ILLISIBLE_POUR_PERSONNE[dossier][language];
   for (const [forme, dit] of NON_MONTRE_POUR_PERSONNE)
     if (encadreeNombre(text.trim(), forme)) return dit[language];
   // Escouade (#454) : un « peut-être exécuté » que la table ne connaît pas mot pour mot.

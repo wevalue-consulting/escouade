@@ -38,6 +38,8 @@ import { surUneLigne } from "../documents/pdf-text";
 import { appsPage } from "../edition";
 import { avecArret, delaiOuArret } from "./arret-des-appels";
 import {
+  COPIE_TROP_LOURDE,
+  copieRefusee,
   MAX_COMPUTER_FILE_BYTES,
   type SaveFileToComputer,
   saveDownloadedFile,
@@ -792,7 +794,7 @@ async function appeler(
         };
       if (Number(file.size) > MAX_COMPUTER_FILE_BYTES)
         return {
-          ...failure("Le fichier dépasse la taille maximale de copie."),
+          ...failure(copieRefusee(file.name || readId, COPIE_TROP_LOURDE)),
           definitive: true,
         };
       const content = await download();

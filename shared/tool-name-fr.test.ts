@@ -388,6 +388,51 @@ describe("les validations Docs et Fichiers (#1049)", () => {
   });
 });
 
+test("la vérification partielle d'un dossier se lit en tête de la carte (#1993)", () => {
+  expect(
+    approvalDetails(
+      {
+        filename: "note.txt",
+        folderTitle: "Conventions",
+        folderCheck: "Vérification partielle.",
+      },
+      "fr",
+      "lasuite-drive/upload_file",
+    )[0],
+  ).toEqual({
+    label: "Vérification du dossier",
+    value: "Vérification partielle.",
+  });
+});
+
+test("la copie d'un fichier sur l'ordinateur se lit en français, dans le fil et sur sa carte (#1993)", () => {
+  for (const [app, place] of [
+    ["lasuite-drive", "Fichiers"],
+    ["microsoft-365", "Microsoft 365"],
+    ["google-drive", "Google Drive"],
+  ] as const) {
+    expect(
+      readToolName(`mcp__${app}__save_file_to_computer`, false, "fr"),
+    ).toEqual({
+      label: "Copier un fichier sur l'ordinateur du collègue IA",
+      detail: place,
+    });
+    expect(
+      approvalPhrase(
+        { toolRef: `${app}/save_file_to_computer`, scope: app },
+        "fr",
+      ),
+    ).toBe(`copier un fichier sur l'ordinateur du collègue IA depuis ${place}`);
+  }
+  // Un outil du même nom, d'une autre application, garde le sien. L'anglais ne change pas.
+  expect(
+    readToolName("mcp__autre__save_file_to_computer", false, "fr").label,
+  ).toBe("Save file to computer");
+  expect(readToolName("mcp__lasuite-drive__save_file_to_computer").label).toBe(
+    "Save file to computer",
+  );
+});
+
 describe("l'événement Microsoft 365 (#1087)", () => {
   const tool = "microsoft-365/create_event";
 
