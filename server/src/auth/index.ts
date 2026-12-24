@@ -51,6 +51,7 @@ import {
   type TokenContext,
 } from "./id-token";
 import { SIGN_OUT_UNFINISHED } from "./organization";
+import { photoMicrosoftFacultative } from "./photo-microsoft";
 import {
   logoutState,
   noteProConnectSignIn,
@@ -724,7 +725,7 @@ export function createAuth(
       encryptOAuthTokens: true,
     },
     plugins,
-    socialProviders: {
+    socialProviders: photoMicrosoftFacultative({
       ...(authConfig.google ? { google: authConfig.google } : {}),
       ...(authConfig.microsoft
         ? {
@@ -738,7 +739,7 @@ export function createAuth(
             },
           }
         : {}),
-    },
+    }),
     databaseHooks: {
       /*
        * Escouade (#324) : l'id_token chiffré avant d'atteindre la base, à chaque écriture d'un compte
