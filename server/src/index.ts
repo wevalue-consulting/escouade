@@ -3133,21 +3133,26 @@ const wakeUpSweep = repeatAfterEach(async () => {
 const wakeUpReaper = repeatHousekeeping(async () => {
   await wakeUpRunner.reap().catch(() => 0);
 });
-const deliverySweeps = DELIVERY_WORK_KINDS.map((kind) =>
-  repeatAfterEach(async () => {
+const deliverySweeps = DELIVERY_WORK_KINDS.map((kind) => {
+  const failed = (error: unknown) =>
+    console.error(
+      JSON.stringify({
+        type: "delivery-worker-error",
+        kind,
+        errorType: error instanceof Error ? error.name : "UnknownError",
+      }),
+    );
+  return repeatAfterEach(async () => {
     try {
-      await deliveryRouter.sweep(kind);
+      // Escouade (#1034) : le tour d'un message reçu ne retient pas ceux des autres personnes.
+      if (kind === "delivery.inbound")
+        await deliveryRouter.sweepInbound(failed);
+      else await deliveryRouter.sweep(kind);
     } catch (error) {
-      console.error(
-        JSON.stringify({
-          type: "delivery-worker-error",
-          kind,
-          errorType: error instanceof Error ? error.name : "UnknownError",
-        }),
-      );
+      failed(error);
     }
-  }, 2_000),
-);
+  }, 2_000);
+});
 
 const personResponseOwner = workOwner("person-response");
 const groupSweep = repeatAfterEach(async () => {
