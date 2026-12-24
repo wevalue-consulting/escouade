@@ -4,12 +4,12 @@ import {
 } from "@openbot/shared/agenda-event";
 import {
   APPROVED_IN_PROGRESS,
+  refusedByGate,
   declinedByPerson,
   doneByPerson,
   isMaybeRun,
-  refusedByGate,
-  notSentAgain,
   OUTCOME_UNKNOWN,
+  notSentAgain,
 } from "@openbot/shared/approval-outcomes";
 import {
   DOSSIER_NON_ABOUTI,
