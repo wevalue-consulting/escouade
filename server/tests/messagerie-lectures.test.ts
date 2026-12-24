@@ -9,6 +9,8 @@ import {
   spyOn,
   test,
 } from "bun:test";
+import { APPEL_COUPE_PAR_UNE_ATTENTE } from "@openbot/shared/approval-outcomes";
+import { UNE_ETAPE_ATTEND_LA_PERSONNE } from "@openbot/toolkit/run-stop";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { ImapFlow } from "imapflow";
@@ -454,6 +456,18 @@ describe("Stop, du tour au magasin (#317)", () => {
     const stop = new AbortController();
     await outilDeLaMessagerie?.execute({ uid: 1 }, { signal: stop.signal });
     expect(recus).toEqual([stop.signal]);
+
+    // #1995 : déjà arrêté, il ne part pas, et dit la vraie raison : un Stop, ou une carte qui attend.
+    const arrete = async (raison?: unknown) =>
+      outilDeLaMessagerie?.execute(
+        { uid: 2 },
+        { signal: AbortSignal.abort(raison) },
+      );
+    expect(await arrete()).toContain("Tour arrêté avant l'appel");
+    expect(await arrete(UNE_ETAPE_ATTEND_LA_PERSONNE)).toContain(
+      APPEL_COUPE_PAR_UNE_ATTENTE,
+    );
+    expect(recus).toHaveLength(1);
   });
 });
 

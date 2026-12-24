@@ -1,5 +1,8 @@
 import { createHash } from "node:crypto";
-import { HANDLED_BY_PERSON } from "@openbot/shared/approval-outcomes";
+import {
+  APPEL_COUPE_PAR_UNE_ATTENTE,
+  HANDLED_BY_PERSON,
+} from "@openbot/shared/approval-outcomes";
 import { destructiveToolNote } from "@openbot/shared/bot-prompt";
 import {
   addressedTo,
@@ -12,6 +15,7 @@ import {
   type ToolExecution,
 } from "@openbot/toolkit/granted-tool";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
+import { coupeParUneAttente } from "@openbot/toolkit/run-stop";
 import { sourceThreadId, withSourceThread } from "../agents/source-thread";
 import { SEARCH_TOOLS, systemOf } from "../agents/tool-search";
 import {
@@ -681,25 +685,28 @@ export async function grantedTools(
             `${periode.start.toISOString()} ${periode.end.toISOString()}`,
           )
         : null;
-      const arrete = {
-        text: "Tour arrêté avant l'appel à l'application.",
-      };
+      // Escouade (#1995) : lu quand l'appel s'arrête, seul moment où la raison est connue.
+      const arrete = () => ({
+        text: coupeParUneAttente(execution?.signal)
+          ? APPEL_COUPE_PAR_UNE_ATTENTE
+          : "Tour arrêté avant l'appel à l'application.",
+      });
       // Même une lecture déjà obtenue reste soumise au choix du compte et au
       // consentement actuel. Un résultat réutilisé ne déclenche aucun envoi.
       const nonConfirme = `${REFUSAL_MARKER} Droits de lecture non confirmés. Le résultat précédent reste indisponible pour cette demande.`;
       const refusAvantReemploi = async (canReuse: () => Promise<boolean>) => {
-        if (execution?.signal?.aborted) return arrete.text;
+        if (execution?.signal?.aborted) return arrete().text;
         try {
           const compte = credentialActorFor
             ? await withSourceThread(origin, () => credentialActorFor(tool.ref))
             : actorId;
-          if (execution?.signal?.aborted) return arrete.text;
+          if (execution?.signal?.aborted) return arrete().text;
           if (compte !== actorId)
             return `${REFUSAL_MARKER} Impossible de confirmer votre compte.`;
           const autorise = await withSourceThread(origin, canReuse).catch(
             () => false,
           );
-          if (execution?.signal?.aborted) return arrete.text;
+          if (execution?.signal?.aborted) return arrete().text;
           return autorise ? null : nonConfirme;
         } catch (error) {
           if (error instanceof HeadlessToolSuspension) throw error;
@@ -713,7 +720,7 @@ export async function grantedTools(
         try {
           // #1044 : le tour a pu s'arrêter dans la file, ou pendant le choix du
           // compte. Dans ces deux cas, ne pas même ouvrir une carte de validation.
-          if (execution?.signal?.aborted) return arrete;
+          if (execution?.signal?.aborted) return arrete();
           const result = await withSourceThread(origin, async () => {
             const compte = credentialActorFor
               ? { credentialActorId: await credentialActorFor(tool.ref) }
@@ -752,7 +759,7 @@ export async function grantedTools(
               ...(execution?.signal ? { signal: execution.signal } : {}),
             });
           });
-          if (!result) return arrete;
+          if (!result) return arrete();
           if (empreinte) refus.delete(empreinte);
           // Le périmètre d'une source peut changer pendant ce même tour.
           return {

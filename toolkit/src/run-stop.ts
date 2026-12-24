@@ -181,3 +181,37 @@ export function suivreLesArrets(
     };
   };
 }
+
+/**
+ * Escouade (#1995) : la raison du signal d'un appel que le tour coupe parce qu'une autre étape du même
+ * pas attend la personne (une validation, une connexion, une question). Le tour s'est interrompu de
+ * lui-même : ni un Stop, ni un délai, ni une pause. Du nom d'un arrêt ordinaire (`AbortError`), pour
+ * que ce qui le reconnaît à son nom ne le prenne pas pour une panne.
+ */
+export const UNE_ETAPE_ATTEND_LA_PERSONNE = new DOMException(
+  "Another step of the same turn is waiting for the person.",
+  "AbortError",
+);
+
+/** Vrai quand ce signal est tombé parce qu'une autre étape attend la personne. */
+export function coupeParUneAttente(signal: AbortSignal | undefined): boolean {
+  return (
+    signal?.aborted === true && signal.reason === UNE_ETAPE_ATTEND_LA_PERSONNE
+  );
+}
+
+/**
+ * Le même signal, avec sa vraie raison. L'agent intégré coupe ses outils par un `abort()` sans raison,
+ * le même pour un Stop et pour une étape qui attend : `attend` est lu au moment où le signal tombe.
+ */
+export function avecLaRaisonDeLArret(
+  signal: AbortSignal,
+  attend: () => boolean,
+): AbortSignal {
+  const avec = new AbortController();
+  const tomber = () =>
+    avec.abort(attend() ? UNE_ETAPE_ATTEND_LA_PERSONNE : signal.reason);
+  if (signal.aborted) tomber();
+  else signal.addEventListener("abort", tomber, { once: true });
+  return avec.signal;
+}

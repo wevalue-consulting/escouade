@@ -3042,7 +3042,7 @@ export async function callTool(
       );
     // Un appel annulé pendant qu'il attendait son tour dans le tour du collègue IA ne part pas (#317).
     const signal = connection.signal;
-    if (signal?.aborted) return messagerieAnnulee();
+    if (signal?.aborted) return messagerieAnnulee(signal);
     // Les arguments d'une écriture d'abord : un appel refusé ne lit pas le coffre.
     if (toolName === "send_mail" || toolName === "create_draft")
       redactionDansLOrganisation(args, configuration, toolName);
@@ -3078,7 +3078,9 @@ export async function callTool(
           signal,
         );
         if ("lu" in lue) return lue.lu;
-        return "annulee" in lue ? messagerieAnnulee() : lectureOccupee(lue);
+        return "annulee" in lue
+          ? messagerieAnnulee(signal)
+          : lectureOccupee(lue);
       }
       // Les autres outils IMAP : deux connexions à la fois par personne, à part des lectures (#317).
       if (AUTRES_OUTILS_IMAP.has(toolName)) {
@@ -3096,7 +3098,9 @@ export async function callTool(
           signal,
         );
         if ("fait" in faite) return faite.fait;
-        return "annulee" in faite ? messagerieAnnulee() : lectureOccupee(faite);
+        return "annulee" in faite
+          ? messagerieAnnulee(signal)
+          : lectureOccupee(faite);
       }
       avantSmtp = false;
       return await sendMail(configuration, acces, args, personne as string);
@@ -3104,7 +3108,7 @@ export async function callTool(
       if (error instanceof Arret) throw error;
       // Une lecture arrêtée parce que l'appel est annulé : sa connexion fermée la fait échouer.
       if (signal?.aborted && LECTURES_ENTIERES.has(toolName))
-        return messagerieAnnulee();
+        return messagerieAnnulee(signal);
       return echec(error, toolName);
     }
   } catch (error) {

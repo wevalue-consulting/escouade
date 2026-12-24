@@ -5837,6 +5837,11 @@ réussi ou non (une écriture de Grist restée sans réponse dit qu'elle a peut-
 ne lit ces réponses dans la conversation, puisque le tour est arrêté : c'est au registre que l'on
 vérifie ce qu'a fait un collègue IA arrêté pendant une écriture.
 
+Un appel peut aussi être coupé sans que personne n'arrête rien : une autre étape demandée en même
+temps attend la personne, par exemple une carte de validation. Le motif le dit alors, au registre
+comme dans la conversation : « une autre étape du même tour attend la personne […] Personne n'a
+arrêté le tour » (#1995). Rien n'a été écrit, et l'appel peut être redemandé.
+
 **Une écriture partie a pu avoir lieu même si la conversation dit « Non terminé ».** L'étape
 arrêtée dit « Non terminé » à l'écran. Au message suivant, le collègue IA lit, à la place de la
 réponse perdue, que l'action a peut-être eu lieu, avec pour consigne de vérifier avant de la refaire

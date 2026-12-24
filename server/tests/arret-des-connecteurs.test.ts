@@ -17,6 +17,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { type AddressInfo, createServer, type Socket } from "node:net";
 import { DEPOT_A_VERIFIER } from "@openbot/shared/lasuite-drive";
+import { APPEL_COUPE_PAR_UNE_ATTENTE } from "@openbot/shared/approval-outcomes";
+import { UNE_ETAPE_ATTEND_LA_PERSONNE } from "@openbot/toolkit/run-stop";
+import {
+  appelArrete,
+  messagerieAnnulee,
+} from "../src/plugins/arret-des-appels";
 import * as albert from "../src/plugins/albert-collections";
 import { laSuiteDriveFor, laSuiteFor } from "../src/plugins/catalogue";
 import * as googleDrive from "../src/plugins/google-drive-rest";
@@ -139,6 +145,7 @@ const TOUJOURS_EN_ATTENTE = "l'appel n'a pas rendu la main dans les 2 secondes";
 async function stopPendant(
   appel: (signal: AbortSignal) => Promise<unknown>,
   quand: Promise<void>,
+  raison?: unknown,
 ): Promise<unknown> {
   const arret = new AbortController();
   const rendu = appel(arret.signal).then(
@@ -146,7 +153,7 @@ async function stopPendant(
     (erreur: unknown) => erreur,
   );
   await quand;
-  arret.abort();
+  arret.abort(raison);
   return await Promise.race([
     rendu,
     Bun.sleep(2_000).then(() => TOUJOURS_EN_ATTENTE),
@@ -1011,5 +1018,92 @@ describe("SearXNG (#379)", () => {
     expect(serveur.requetes.map((r) => `${r.methode} ${r.chemin}`)).toEqual([
       "POST /search",
     ]);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Une carte attend la personne (#1995).
+// ---------------------------------------------------------------------------------------------
+
+describe("une autre étape attend la personne (#1995)", () => {
+  /** Le même appel, coupé par une carte puis par un Stop : seul le second dit un arrêt du tour. */
+  async function lesDeux(
+    appel: (
+      serveur: Awaited<ReturnType<typeof serveurDeTest>>,
+      signal: AbortSignal,
+    ) => Promise<unknown>,
+  ) {
+    const dits: string[] = [];
+    for (const raison of [UNE_ETAPE_ATTEND_LA_PERSONNE, undefined]) {
+      const vue = atteinte();
+      const serveur = await serveurDeTest(() => {
+        vue.tenir();
+        return "muet";
+      });
+      const rendu = (await stopPendant(
+        (signal) => appel(serveur, signal),
+        vue.promesse,
+        raison,
+      )) as { refusal?: string; text?: string };
+      dits.push(rendu.refusal ?? rendu.text ?? String(rendu));
+      await connexionsFermees(serveur);
+    }
+    expect(dits[0]).toBe(APPEL_COUPE_PAR_UNE_ATTENTE);
+    expect(dits[1]).toContain(ARRETE);
+  }
+
+  test("Fichiers, un dépôt dans un dossier, avant sa carte", async () => {
+    await lesDeux((serveur, signal) => {
+      const environnement = laSuite(serveur);
+      const url = laSuiteDriveFor(environnement)?.driveApiUrl ?? "";
+      return fichiers.readBeforeApproval(
+        "upload_file",
+        { filename: "notes.md", content: "Notes", folderId: DOSSIER },
+        async () => ({ url, token: JETON, signal }),
+        environnement,
+      );
+    });
+  });
+
+  test("Docs, une création sous un document, avant sa carte", async () => {
+    await lesDeux((serveur, signal) => {
+      const environnement = laSuite(serveur);
+      const url = laSuiteFor(environnement)?.docsApiUrl ?? "";
+      return docs.readBeforeApproval(
+        "create_document",
+        { title: "Compte rendu", parentId: DOCUMENT },
+        async () => ({ url, token: JETON, signal }),
+        environnement,
+      );
+    });
+  });
+
+  test("une lecture : une recherche dans Docs", async () => {
+    await lesDeux((serveur, signal) => {
+      const environnement = laSuite(serveur);
+      const url = laSuiteFor(environnement)?.docsApiUrl ?? "";
+      return docs.callTool(
+        { url, token: JETON, signal },
+        "search_documents",
+        { query: "budget" },
+        environnement,
+      );
+    });
+  });
+
+  test("un appel qui n'est pas encore parti, messagerie comprise", () => {
+    const attente = AbortSignal.abort(UNE_ETAPE_ATTEND_LA_PERSONNE);
+    // Le signal d'une requête joint celui du tour à son délai : la raison y reste.
+    const joint = AbortSignal.any([attente, new AbortController().signal]);
+    for (const signal of [attente, joint]) {
+      expect(appelArrete("Grist", signal).text).toBe(
+        APPEL_COUPE_PAR_UNE_ATTENTE,
+      );
+      expect(messagerieAnnulee(signal).text).toBe(APPEL_COUPE_PAR_UNE_ATTENTE);
+    }
+    expect(appelArrete("Grist", AbortSignal.abort()).text).toContain(ARRETE);
+    expect(messagerieAnnulee(AbortSignal.abort()).text).toContain(
+      "L'appel a été annulé avant d'aboutir",
+    );
   });
 });
