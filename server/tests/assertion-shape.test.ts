@@ -85,12 +85,26 @@ export type Offence = {
 function blankLiterals(text: string): string {
   let out = "";
   let i = 0;
+  // From one quote to the next, the code between them copied whole; and inside a literal, from one
+  // character that means something to the next.
+  const quote = /["'`]/g;
+  const meaningful = /[\\"'`\n$]/g;
   while (i < text.length) {
+    quote.lastIndex = i;
+    const from = quote.exec(text)?.index ?? text.length;
+    out += text.slice(i, from);
+    i = from;
+    if (i === text.length) break;
     const c = text[i];
     if (c === '"' || c === "'" || c === "`") {
       out += c;
       let j = i + 1;
       while (j < text.length) {
+        meaningful.lastIndex = j;
+        const stop = meaningful.exec(text)?.index ?? text.length;
+        out += " ".repeat(stop - j);
+        j = stop;
+        if (j === text.length) break;
         if (text[j] === "\\") {
           out += "  ";
           j += 2;
@@ -134,12 +148,14 @@ function blankLiterals(text: string): string {
 const OPEN: Record<string, string> = { "(": ")", "[": "]", "{": "}" };
 function closerOf(code: string, open: number): number {
   const stack: string[] = [];
-  for (let i = open; i < code.length; i++) {
-    const c = code[i];
+  const bracket = /[()[\]{}]/g;
+  bracket.lastIndex = open;
+  for (let m = bracket.exec(code); m; m = bracket.exec(code)) {
+    const c = m[0];
     if (OPEN[c]) stack.push(OPEN[c]);
-    else if (c === ")" || c === "]" || c === "}") {
+    else {
       if (stack.pop() !== c) return -1;
-      if (stack.length === 0) return i;
+      if (stack.length === 0) return m.index;
     }
   }
   return -1;
@@ -221,12 +237,8 @@ function expressionIdentity(source: string): string {
   );
 }
 
-export function offencesIn(file: string, source: string): Offence[] {
-  const stripped = stripComments(source);
-  const code = blankLiterals(stripped);
-  const found: Offence[] = [];
-  // Include the enclosing test/describe names so identical assertions in sibling tests
-  // remain distinct. Neither the name nor the expression depends on its source line.
+/** The test and describe calls of a file, with the name each one is given. */
+function testBlocks(code: string, stripped: string) {
   const contexts: { start: number; end: number; name: string }[] = [];
   for (const match of code.matchAll(
     /(?<![.\w$])(?:describe|test|it)(?:\s*\.\s*\w+)*\s*\(/g,
@@ -255,11 +267,32 @@ export function offencesIn(file: string, source: string): Offence[] {
       ),
     });
   }
+  return contexts;
+}
+
+/** `compute`, run at the first call and never again. */
+function lazily<T>(compute: () => T): () => T {
+  let done: { value: T } | undefined;
+  return () => {
+    done ??= { value: compute() };
+    return done.value;
+  };
+}
+
+export function offencesIn(file: string, source: string): Offence[] {
+  const stripped = stripComments(source);
+  const code = blankLiterals(stripped);
+  const found: Offence[] = [];
+  // Include the enclosing test/describe names so identical assertions in sibling tests
+  // remain distinct. Neither the name nor the expression depends on its source line.
+  // Escouade (#784) : lus au premier besoin. Presque aucun fichier ne porte d'infraction, et ce
+  // découpage, comme celui des lignes plus bas, prenait l'essentiel de l'analyse.
+  const contexts = lazily(() => testBlocks(code, stripped));
   // The logical line an offence sits in, for the message: a wrapped expression reads as one.
-  const joined = logicalLines(stripped);
+  const joined = lazily(() => logicalLines(stripped));
   const quote = (line: number) => {
     let best = "";
-    for (const l of joined) {
+    for (const l of joined()) {
       if (l.line > line) break;
       best = l.text;
     }
@@ -275,7 +308,7 @@ export function offencesIn(file: string, source: string): Offence[] {
       expression: expressionIdentity(
         stripped.slice(expressionStart, statementEnd(code, expressionStart)),
       ),
-      context: contexts
+      context: contexts()
         .filter((c) => c.start <= index && c.end >= index)
         .map((c) => c.name),
     });
@@ -354,6 +387,9 @@ export function offencesIn(file: string, source: string): Offence[] {
   }
 
   // (d) a test whose every assertion sits inside an `if`
+  const everyThrow = lazily(() =>
+    [...code.matchAll(/(?<![.\w$])throw\s/g)].map((t) => t.index as number),
+  );
   for (const m of code.matchAll(
     /(?<![.\w$])(?:test|it)(?:\s*\.\s*\w+)*\s*\(/g,
   )) {
@@ -373,11 +409,8 @@ export function offencesIn(file: string, source: string): Offence[] {
     const unguarded = (i: number) =>
       !guards.some((g) => g.start > open && i > g.start && i < g.end);
     // An explicit `throw` outside every branch is a failure path of its own.
-    const throws = [...code.matchAll(/(?<![.\w$])throw\s/g)].some(
-      (t) =>
-        (t.index as number) > open &&
-        (t.index as number) < close &&
-        unguarded(t.index as number),
+    const throws = everyThrow().some(
+      (index) => index > open && index < close && unguarded(index),
     );
     if (throws) continue;
     if (
@@ -1160,10 +1193,18 @@ const report = (
 
 /* THE GUARD ITSELF. */
 
+/**
+ * Escouade (#784) : chaque arbre est analysé une fois, au premier test qui le demande. La liste des
+ * exceptions relisait et réanalysait tout, et dépassait les cinq secondes d'un test sur une CI chargée.
+ */
+const scans = new Map(
+  ROOTS.map((root) => [root, lazily(() => scanTree(join(REPO, root), REPO))]),
+);
+const scanned = (root: string): Offence[] => scans.get(root)?.() ?? [];
+
 for (const root of ROOTS) {
   test(`${root} grows no assertion shape the fix cycle does not already own`, () => {
-    const scanned = scanTree(join(REPO, root), REPO);
-    expect(report(unmatched(scanned, ALLOW))).toEqual([]);
+    expect(report(unmatched(scanned(root), ALLOW))).toEqual([]);
     // And the walk reached the tree at all: a scan of nothing reports nothing.
     expect(sourceFiles(join(REPO, root), EXTENSIONS).length).toBeGreaterThan(
       root === "scripts/evaluation/tests" ? 5 : 20,
@@ -1172,7 +1213,7 @@ for (const root of ROOTS) {
 }
 
 test("the allow-list holds no offence the fix cycle has already cleared", () => {
-  const found = ROOTS.flatMap((root) => scanTree(join(REPO, root), REPO));
+  const found = ROOTS.flatMap(scanned);
   const stale = unmatched(ALLOW, found);
   // A fixed offence must leave the list with its fix, or the list stops meaning anything.
   expect(stale.map((entry) => `${key(entry)}  ${entry.finding}`)).toEqual([]);

@@ -54,7 +54,15 @@ export function sourceFiles(root: string, exts: string[]): string[] {
 export function stripComments(text: string): string {
   let out = "";
   let i = 0;
+  // Escouade (#784) : d'un guillemet ou d'une barre au suivant, le reste copié d'un bloc. Copier
+  // chaque caractère à part prenait le plus clair du temps des gardes qui lisent tous les tests.
+  const next = /["'`/]/g;
   while (i < text.length) {
+    next.lastIndex = i;
+    const from = next.exec(text)?.index ?? text.length;
+    out += text.slice(i, from);
+    i = from;
+    if (i === text.length) break;
     const c = text[i];
     if (c === '"' || c === "'" || c === "`") {
       let j = i + 1;
@@ -73,14 +81,15 @@ export function stripComments(text: string): string {
       out += text.slice(i, j);
       i = j;
     } else if (c === "/" && text[i + 1] === "/") {
-      while (i < text.length && text[i] !== "\n") {
-        out += " ";
-        i++;
-      }
+      const newline = text.indexOf("\n", i);
+      const stop = newline === -1 ? text.length : newline;
+      out += " ".repeat(stop - i);
+      i = stop;
     } else if (c === "/" && text[i + 1] === "*") {
       const end = text.indexOf("*/", i + 2);
       const stop = end === -1 ? text.length : end + 2;
-      for (; i < stop; i++) out += text[i] === "\n" ? "\n" : " ";
+      out += text.slice(i, stop).replace(/[^\n]/g, " ");
+      i = stop;
     } else {
       out += c;
       i++;

@@ -77,13 +77,7 @@ test("une instance neuve a l'Assistant général en tête, Accueil, et plus de C
 
 test("chaque collègue IA intégré répond en français, et les identifiants hérités sont gardés", async () => {
   const tenantPackage = await loadTenantPackage(DIRECTORY);
-  const agents = tenantPackage.agents as {
-    id: string;
-    type: string;
-    systemPrompt?: string;
-    system_prompt?: string;
-  }[];
-  const ids = agents.map((agent) => agent.id);
+  const ids = tenantPackage.agents.map(({ id }) => id);
   for (const id of [
     "general-assistant",
     "knowledge",
@@ -94,9 +88,26 @@ test("chaque collègue IA intégré répond en français, et les identifiants h�
   ]) {
     expect(ids).toContain(id);
   }
-  for (const agent of agents.filter((agent) => agent.type === "built-in")) {
-    const prompt = agent.systemPrompt ?? agent.system_prompt ?? "";
-    expect(prompt).toContain("toujours en français");
+  // Un paquet chargé écrit `built_in`, là où le YAML écrit `built-in` (#856).
+  const integres = tenantPackage.agents.filter(
+    ({ type }) => type === "built_in",
+  );
+  // Une boucle vide ne prouverait rien : chacun de ces collègues doit y passer.
+  expect(integres.map(({ id }) => id).sort()).toEqual([
+    "accueil",
+    "courrier",
+    "dr-eclosion",
+    "general-assistant",
+    "knowledge",
+    "subventions",
+    "veille",
+  ]);
+  for (const { id, configuration } of integres) {
+    const consigne = String(configuration.systemPrompt);
+    expect(
+      consigne.includes("toujours en français"),
+      `la consigne de « ${id} » demande de répondre en français`,
+    ).toBe(true);
   }
 });
 
