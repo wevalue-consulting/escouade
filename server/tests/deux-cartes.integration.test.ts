@@ -178,6 +178,15 @@ const resolver = createActorAgentResolver({
   loadAgents: async () => [...roster.values()],
   model: { provider: "openai", defaultModel: "gpt-5.5" },
   resolveModelApiKey: async () => "test-key",
+  remiseForActor: () => ({
+    aRemettre: async () => [...aRemettre],
+    prendre: async (_fil, ids) => {
+      aRemettre.length = 0;
+      return ids;
+    },
+    remis: async () => {},
+    rendre: async () => {},
+  }),
   // Deux compétences que la personne choisit avec `/`. Aucune ne déclare d'outil.
   selectionForActor: () => ({
     loadSkills: async () =>
@@ -198,6 +207,8 @@ const resolver = createActorAgentResolver({
       ...(initiator ? { initiator } : {}),
     }),
 });
+/** Ce que la personne écrit pendant un tour, remis entre deux pas (#428). */
+const aRemettre: { id: string; text: string }[] = [];
 const runner = await PostgresAgentRunner.create({ database });
 const etat = createEtatDesAppels(database);
 const enregistres = createLocalThreadPlatform(runner);
@@ -1649,39 +1660,76 @@ describe("une carte répondue après un autre message", () => {
  * l'essai raté a fait, mais l'étape de la carte était relue après : le modèle le refaisait.
  */
 describe("l'essai suivant d'une reprise", () => {
-  const PANNE_DU_MODELE = "le modèle ne répond plus";
   test.each([
-    { phrase: undefined, echange: false },
-    { phrase: "Je range le brouillon.", echange: false },
-    { phrase: undefined, echange: true },
-    { phrase: "Je range le brouillon.", echange: true },
+    { cas: "une panne après la première action", pannesApres: [1] },
+    { cas: "avec une phrase", pannesApres: [1], phrase: true },
+    { cas: "la personne avait écrit avant", pannesApres: [1], avant: true },
+    { cas: "une panne après chaque action", pannesApres: [1, 2], phrase: true },
+    {
+      cas: "la personne écrit entre deux essais",
+      pannesApres: [1, 2],
+      entre: true,
+    },
+    {
+      cas: "la personne écrit entre deux essais, avec des phrases",
+      pannesApres: [1, 2],
+      entre: true,
+      phrase: true,
+    },
+    {
+      cas: "la personne écrit pendant l'essai",
+      pannesApres: [2],
+      pendant: true,
+    },
   ])(
-    "relit après la carte ce que l'essai raté a fait, et ne le refait pas (phrase : $phrase, échange avant : $echange)",
-    async ({ phrase, echange }) => {
+    "$cas : chaque brouillon n'est rangé qu'une fois",
+    async ({ pannesApres, phrase, avant, entre, pendant }) => {
       const s = await seed();
       const debut = await brouillons();
+      const aFaire = ["carole", "dora"];
       // Le client du modèle réessaie deux fois de lui-même : à la troisième panne, l'essai échoue.
-      let pannes = 3;
-      /** Ce que le modèle lit en dernier décide : la carte, il range un brouillon ; sinon, il finit. */
-      script = async (request) => {
-        const texte = JSON.stringify(request.messages);
-        if (!texte.includes(`bob@${DOMAINE}`))
-          return { toolCalls: [courriel("bob")] };
-        const dernier = request.messages.at(-1);
-        expect(dernier?.role).not.toBe("assistant");
-        if (dernier?.role === "user") return { content: "D'accord." };
-        if (String(dernier?.content).includes("accepted 1 address"))
-          return {
-            ...(phrase ? { content: phrase } : {}),
-            toolCalls: [{ ...courriel("carole"), name: BROUILLON }],
-          };
-        if (pannes-- > 0) throw new Error(PANNE_DU_MODELE);
-        return { content: "Tout est fait." };
+      const pannes = new Map(pannesApres.map((faits) => [faits, 3]));
+      /*
+       * Le modèle continue de là où il lit : après la carte de Bob, il range les brouillons qu'il ne voit
+       * pas rangés plus loin. Un travail relu avant la carte serait refait.
+       */
+      script = (request) => {
+        const { messages } = request;
+        expect(messages.at(-1)?.role).not.toBe("assistant");
+        const carte = messages.findIndex(
+          ({ role, content }) =>
+            role === "tool" && String(content).includes("accepted 1 address"),
+        );
+        const derniere = messages.at(-1);
+        if (
+          derniere?.role === "user" &&
+          String(derniere.content).includes("Merci")
+        )
+          return { content: "Je vous en prie." };
+        if (carte === -1) return { toolCalls: [courriel("bob")] };
+        const suite = JSON.stringify(messages.slice(carte + 1));
+        const faits = aFaire.filter((nom) =>
+          suite.includes(`${nom}@${DOMAINE}`),
+        );
+        const reste = pannes.get(faits.length) ?? 0;
+        if (reste > 0) {
+          pannes.set(faits.length, reste - 1);
+          throw new Error("le modèle ne répond plus");
+        }
+        const nom = aFaire[faits.length];
+        return nom
+          ? {
+              ...(phrase ? { content: `Je range celui de ${nom}.` } : {}),
+              toolCalls: [{ ...courriel(nom), name: BROUILLON }],
+            }
+          : { content: "Tout est fait." };
       };
-      await demander(s, "Écris à Bob, puis range un brouillon.");
-      if (echange) await ecrire(s, "Merci.");
+      await demander(s, "Écris à Bob, puis range deux brouillons.");
+      if (avant) await ecrire(s, "Merci d'avance.");
+      if (pendant)
+        aRemettre.push({ id: randomUUID(), text: "Au passage, bonjour." });
       await repondre(s.owner.id, "bob", "allow_once");
-      for (let essai = 0; essai < 3; essai += 1) {
+      for (let essai = 0; essai < 4; essai += 1) {
         await database
           .update(workItems)
           .set({ runAt: new Date(0) })
@@ -1689,11 +1737,13 @@ describe("l'essai suivant d'une reprise", () => {
             sql`${workItems.payload}->>'ownerUserId' = ${s.owner.id} and ${workItems.finishedAt} is null`,
           );
         await reprendre();
+        if (entre && essai === 0) await ecrire(s, "Merci.");
       }
-      expect(pannes).toBeLessThan(1);
+      expect([...pannes.values()]).toEqual(pannesApres.map(() => 0));
+      expect(aRemettre).toEqual([]);
       expect(reponses.at(-1)).toEndWith("Tout est fait.");
       expect(envoyes()).toEqual(a("bob"));
-      expect(await brouillons()).toBe(debut + 1);
+      expect(await brouillons()).toBe(debut + 2);
     },
     60_000,
   );

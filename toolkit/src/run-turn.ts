@@ -79,8 +79,6 @@ import {
   avecLePassage,
   avecLesEssais,
   ecritDepuis,
-  messagesDesEssais,
-  repereDuFil,
 } from "./etape-reprise";
 import {
   maybeRunAnswerFor,
@@ -118,11 +116,11 @@ export type TurnRunner = (input: {
     result: { content: string; error?: string };
     messageId: string;
     /**
-     * Escouade (#2185) : pour une reprise que l'appelant réessaie. `repere` : où en était le fil au
-     * premier essai, tel que `noter` l'a reçu. Sans lui, l'essai suivant ne distingue pas ce que
-     * l'essai raté a fait de ce qui s'est dit avant la réponse à la carte.
+     * Escouade (#2185) : pour une reprise que l'appelant réessaie. `faits` : les messages que ses
+     * essais d'avant ont écrits. `noter` reçoit ceux de cet essai, quelle que soit sa fin : à
+     * l'appelant de les garder. Sans eux, l'essai suivant refait ce que celui-ci a fait.
      */
-    essais?: { repere?: string; noter(repere: string): Promise<void> };
+    essais?: { faits: readonly string[]; noter(ids: string[]): void };
   };
   userMessage?: Message;
   /** Durable inbound delivery id; reused by lock, runner and emitted events. */
@@ -1390,11 +1388,6 @@ export function createTurnRunner(options: {
           agent.setMessages(messages);
           before = new Set(messages.map(({ id }) => id));
         }
-        const fil = relus.map(toAgentMessage);
-        const { essais } = continuation;
-        const repere = essais?.repere ?? repereDuFil(fil);
-        // Avant que rien ne parte : un essai qui agit sans repère serait refait.
-        if (essais && !essais.repere && repere) await essais.noter(repere);
         input = {
           ...input,
           messages,
@@ -1404,7 +1397,7 @@ export function createTurnRunner(options: {
               continuation.snapshot.messages,
               messages,
             ),
-            essais ? messagesDesEssais(fil, repere) : [],
+            continuation.essais?.faits ?? [],
           ),
         };
       }
@@ -1573,6 +1566,9 @@ export function createTurnRunner(options: {
       else await rendre();
     }
 
+    const added = agent.messages.filter((message) => !before.has(message.id));
+    continuation?.essais?.noter(added.map(({ id }) => id));
+
     // Decided and reported only now, after the lock is released, on every path.
     const outcome = settle({
       ...(failed ? { failed } : {}),
@@ -1581,7 +1577,7 @@ export function createTurnRunner(options: {
       stoppedBySomebody,
       ...(waiting ? { waiting } : {}),
       ...(coupee ? { coupee } : {}),
-      added: agent.messages.filter((message) => !before.has(message.id)),
+      added,
       fil: agent.messages,
       chunks,
       pendingInterrupts: agent.pendingInterrupts,

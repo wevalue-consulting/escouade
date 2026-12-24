@@ -105,32 +105,6 @@ export const PASSAGE_PROP = "escouadePassage";
  */
 export const ESSAI_PROP = "escouadeEssai";
 
-/** Le repère du premier essai d'une reprise : le dernier message du fil, hors réponses d'outils. */
-export const repereDuFil = (fil: readonly Message[]) =>
-  fil.findLast(({ role }) => role !== "tool")?.id;
-
-/**
- * Les messages que les essais ratés ont écrits : après le repère, jusqu'à la parole suivante de la
- * personne. Une réponse d'outil n'en est que si l'appel en est : l'enregistrement peut ranger là celle
- * d'une carte.
- */
-export function messagesDesEssais(
-  fil: readonly Message[],
-  repere: string | undefined,
-): string[] {
-  const place = repere ? fil.findIndex(({ id }) => id === repere) : -1;
-  if (place === -1) return [];
-  const suite = fil.slice(place + 1);
-  const parole = suite.findIndex(({ role }) => role === "user");
-  const essais = parole === -1 ? suite : suite.slice(0, parole);
-  const appels = new Set(essais.flatMap(appelsDe).map(({ id }) => id));
-  return essais
-    .filter(
-      (message) => message.role !== "tool" || appels.has(message.toolCallId),
-    )
-    .map(({ id }) => id);
-}
-
 /** Les `forwardedProps` d'une reprise, avec les messages de ses essais ratés, ou sans la clé. */
 export function avecLesEssais(
   props: unknown,
@@ -236,8 +210,9 @@ function reponsesRapprochees(
  * l'agent l'ajoutera lui-même (`input.resume`).
  *
  * Ce que ses essais ratés ont fait vient encore après ({@link ESSAI_PROP}, #2185) : relu avant l'étape
- * de la carte, ce travail semblait venir d'avant elle, et le modèle le refaisait. Chaque réponse déjà dans la liste suit son message
- * ({@link reponsesRapprochees}).
+ * de la carte, ce travail semblait venir d'avant elle, et le modèle le refaisait.
+ *
+ * Chaque réponse déjà dans la liste suit son message ({@link reponsesRapprochees}).
  */
 export function etapeRepriseEnDernier(
   messages: Message[],

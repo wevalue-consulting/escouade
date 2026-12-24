@@ -10,9 +10,7 @@ import {
   ecritDepuis,
   etapeRepriseEnDernier,
   jusquAuPassage,
-  messagesDesEssais,
   PASSAGE_PROP,
-  repereDuFil,
 } from "../src/etape-reprise";
 import { turnMessages } from "../src/run-turn";
 
@@ -449,18 +447,24 @@ describe("un essai raté de la reprise", () => {
     );
   });
 
-  test("dans le fil : après le repère, jusqu'à la parole suivante, sans les réponses rangées là", () => {
-    const avant = [...pas, reponse("b")];
-    const repere = repereDuFil(avant);
-    expect(repere).toBe("m");
-    const fil = [...pas, reponse("b"), reponse("a"), ...c, phrase];
-    expect(messagesDesEssais(fil, repere)).toEqual(ids([...c, phrase]));
-    expect(messagesDesEssais([...fil, ...parole], repere)).toEqual(
-      ids([...c, phrase]),
+  test("la personne écrit pendant un essai, puis entre deux : ce qui est fait reste après la carte", () => {
+    const remis = personne("remis");
+    const essais = [...c, remis, ...d];
+    expect(lire([...pas, ...reponses, ...c, remis, ...d], essais)).toEqual(
+      ids([...pas, ...reponses, ...essais]),
     );
-    expect(messagesDesEssais(avant, repere)).toEqual([]);
-    expect(messagesDesEssais(fil, "disparu")).toEqual([]);
-    expect(messagesDesEssais(fil, undefined)).toEqual([]);
+    expect(
+      lire([...pas, ...reponses, ...c, ...parole, ...d], [...c, ...d]),
+    ).toEqual(
+      ids([
+        personne("u1"),
+        ...parole,
+        ...pas.slice(1),
+        ...reponses,
+        ...c,
+        ...d,
+      ]),
+    );
   });
 
   test("les essais d'une autre reprise ne restent pas dans l'instantané suivant", () => {

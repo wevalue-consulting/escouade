@@ -253,11 +253,15 @@ const resumePayloadSchema = z.object({
 const RUN_D_OBJECTIF = "objectifRunId";
 
 /**
- * Escouade (#2185) : où en était le fil au premier essai d'une reprise, écrit dans sa ligne de file avant
- * que le tour parte. Ce qui suit dans le fil est l'œuvre des essais ratés : l'essai suivant le lit après
- * l'étape de la carte, et ne le refait pas.
+ * Escouade (#2185) : les messages que les essais ratés d'une reprise ont écrits dans le fil, gardés dans sa
+ * ligne de file par l'écriture même qui la rend. L'essai suivant les lit après l'étape de la carte, et ne
+ * refait pas ce qu'ils ont fait.
  */
-const REPERE_DU_FIL = "repereDuFil";
+const FAITS_PAR_LES_ESSAIS = "faitsParLesEssais";
+const faitsParLesEssais = (item: WorkItem): string[] => {
+  const faits = item.payload[FAITS_PAR_LES_ESSAIS];
+  return Array.isArray(faits) ? faits.map(String) : [];
+};
 
 /**
  * Escouade (#603) : combien de fois la reprise a déjà attendu une conversation occupée, écrit dans sa
@@ -439,19 +443,12 @@ export function createApprovalResumeTick(deps: {
    * tant qu'elle est à ce processus. Perdue, la ligne est à un autre, qui remet lui-même le run en
    * file : celui-ci s'arrête là, sans rien remettre, plutôt que de laisser l'autre sans marque.
    */
-  const marquerLObjectif = (item: WorkItem, runId: string) =>
-    noterDansLaFile(item, { [RUN_D_OBJECTIF]: runId });
-
-  /** Ajoute ces champs à la ligne de file d'une reprise que cette boucle tient. */
-  const noterDansLaFile = async (
-    item: WorkItem,
-    champs: Record<string, string>,
-  ) => {
+  const marquerLObjectif = async (item: WorkItem, runId: string) => {
     const [marquee] = await database
       .update(workItems)
       .set({
         // Envoyé en texte et lu ici, comme `release` : un paramètre jsonb serait encodé deux fois.
-        payload: sql`${workItems.payload} || ${JSON.stringify(champs)}::text::jsonb`,
+        payload: sql`${workItems.payload} || ${JSON.stringify({ [RUN_D_OBJECTIF]: runId })}::text::jsonb`,
         updatedAt: sql`now()`,
       })
       .where(
@@ -1211,16 +1208,13 @@ export function createApprovalResumeTick(deps: {
                       result,
                       messageId,
                       essais: {
-                        repere:
-                          typeof item.payload[REPERE_DU_FIL] === "string"
-                            ? item.payload[REPERE_DU_FIL]
-                            : undefined,
-                        // `item` aussi : l'abandon reprend le tour dans le même passage.
-                        noter: async (repere) => {
-                          await noterDansLaFile(item, {
-                            [REPERE_DU_FIL]: repere,
-                          });
-                          item.payload[REPERE_DU_FIL] = repere;
+                        faits: faitsParLesEssais(item),
+                        // `item` : l'abandon reprend le tour dans le même passage, et `release` les garde.
+                        noter: (ids) => {
+                          item.payload[FAITS_PAR_LES_ESSAIS] = [
+                            ...faitsParLesEssais(item),
+                            ...ids,
+                          ];
                         },
                       },
                     },
@@ -1456,7 +1450,10 @@ export function createApprovalResumeTick(deps: {
                 ),
                 reason,
                 uncounted: true,
-                payload: { [BUSY_RETRIES]: tries + 1 },
+                payload: {
+                  [BUSY_RETRIES]: tries + 1,
+                  [FAITS_PAR_LES_ESSAIS]: faitsParLesEssais(item),
+                },
               }))
             )
               throw new Error(
@@ -1499,6 +1496,7 @@ export function createApprovalResumeTick(deps: {
           owner: approvalOwner,
           delayMs: 10_000,
           reason,
+          payload: { [FAITS_PAR_LES_ESSAIS]: faitsParLesEssais(item) },
         });
         throw error;
       }
