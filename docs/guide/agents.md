@@ -1232,11 +1232,13 @@ indique `00:58.00`. Vérifiez le décalage et le sens des propos dans le fichier
 Si la citation reste introuvable, essayez quelques mots dans la même fenêtre.
 
 Si vous demandez une correction dans le même fil (« Non, c'est Claire qui s'en charge »), ces boutons
-reviennent sous la version corrigée, dès qu'elle garde un repère de la transcription, ou cite une phrase
-suivie de son repère. La fenêtre montre alors le texte corrigé. Sous l'ancien brouillon, elle montre
+reviennent sous la version corrigée, dès qu'elle garde un repère de la transcription (`00:07`, ou `[5]`
+pour une transcription lue dans Docs). Si le fil ne porte qu'une transcription, une phrase citée avec son
+heure suffit. La fenêtre montre alors le texte corrigé. Sous l'ancien brouillon, elle montre
 toujours l'ancien : partez de la dernière version pour vérifier, copier ou envoyer. Si le fil porte
 plusieurs transcriptions, Escouade rouvre celle dont la réponse reprend le plus de repères. Une réponse
-sans repère, comme « Le courriel est parti », n'a pas ces boutons (#2155).
+sans repère, comme « Le courriel est parti », n'a pas ces boutons. Une heure de rendez-vous égale à un
+repère déjà cité peut les faire paraître (#2155).
 
 La recherche reste accessible depuis **Relire** sur la pièce envoyée. Au clavier, appuyez sur
 Entrée pour ouvrir la fenêtre, puis sur Échap pour la fermer. Un lecteur d'écran annonce

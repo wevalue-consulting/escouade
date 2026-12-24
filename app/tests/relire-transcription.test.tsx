@@ -1295,7 +1295,8 @@ test("#2155, la version corrigée garde ses repères et Rechercher ; une répons
           { id: "piece", role: "user", content: [piece] },
           dit("premier", "Paul s'en charge [00:00:07,100]."),
           demande("corrige", "Non, c'est Claire qui s'en charge."),
-          dit("second", "Claire s'en charge [00:00:07,100]."),
+          // Le même passage, écrit sans les heures ni les millisecondes.
+          dit("second", "Claire s'en charge [00:07]."),
           demande("rappel", "Inscris le rappel."),
           dit("inscrit", "Le rappel est inscrit à 10:00."),
           demande("cite", "Quelle phrase le dit ?"),
@@ -1306,7 +1307,7 @@ test("#2155, la version corrigée garde ses repères et Rechercher ; une répons
   );
   await waitFor(() =>
     expect(
-      vue.getAllByRole("button", { name: /^Relire à 00:00:07,100/ }),
+      vue.getAllByRole("button", { name: /^Relire à (00:00:07,100|00:07) / }),
     ).toHaveLength(2),
   );
   // Une heure qui n'est pas un passage n'ouvre rien ; une citation, si.
@@ -1357,6 +1358,41 @@ test("#2155, avec deux transcriptions, la version corrigée rouvre celle dont el
       "Rechercher dans Atlas.vtt",
     ]),
   );
+  client.clear();
+});
+
+test("#2155, une citation seule n'ouvre rien si le fil porte d'autres transcriptions", async () => {
+  const client = new QueryClient();
+  envoyer = () => reponse(srt, SRT_MIME);
+  const copie = (chiffre: string) =>
+    JSON.parse(
+      JSON.stringify(piece)
+        .replaceAll(id, `${chiffre}${id.slice(1)}`)
+        .replaceAll("Atlas.vtt", `piece-${chiffre}.srt`),
+    ) as typeof piece;
+  const vue = render(
+    <QueryClientProvider client={client}>
+      <ChatTranscript
+        busy={false}
+        messages={[
+          { id: "ensemble", role: "user", content: [copie("2"), copie("3")] },
+          { id: "a", role: "assistant", content: "Deux réunions lues." },
+          { id: "seule", role: "user", content: [piece] },
+          { id: "b", role: "assistant", content: "Vote [00:00:11]." },
+          { id: "question", role: "user", content: "Et la première ?" },
+          { id: "c", role: "assistant", content: "« Rien » (00:00:20)." },
+        ]}
+      />
+    </QueryClientProvider>,
+  );
+  await waitFor(() =>
+    expect(
+      vue.getAllByRole("button", { name: /^Relire la transcription/ }),
+    ).toHaveLength(3),
+  );
+  expect(
+    vue.getAllByRole("button", { name: /^Rechercher dans / }),
+  ).toHaveLength(1);
   client.clear();
 });
 

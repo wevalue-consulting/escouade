@@ -3452,6 +3452,44 @@ const passagesDocs = [
   { number: 6, speaker: "Zoé", text: "Après la décision", time: null },
 ];
 
+for (const hasTimestamps of [false, true])
+  test(`#2155, un compte rendu corrigé garde les passages lus dans Docs (heures : ${hasTimestamps})`, async () => {
+    setLocale("fr");
+    transcriptionDocs = () =>
+      Response.json({ sources: [{ toolCallId: "source", hasTimestamps }] });
+    const dit = (id: string, content: string): Message => ({
+      role: "assistant",
+      id,
+      content,
+    });
+    const demande = (id: string): Message => ({
+      role: "user",
+      id,
+      content: "Corrige.",
+    });
+    const view = draw([
+      ...luDansDocs,
+      dit("premier", "Paul rend la grille [5]. Prochaine réunion à 10:00."),
+      demande("correction"),
+      dit("second", "Léa rend la grille [5]."),
+      demande("rappel"),
+      dit(
+        "inscrit",
+        `Le rappel est inscrit à ${hasTimestamps ? "11:00" : "10:00"}.`,
+      ),
+    ]);
+    await waitFor(() =>
+      expect(
+        view.getAllByRole("button", {
+          name: "Relire [5] dans Transcription Docs",
+        }),
+      ).toHaveLength(2),
+    );
+    expect(
+      view.getAllByRole("button", { name: /^Rechercher dans / }),
+    ).toHaveLength(2);
+  });
+
 test("#1327, relire Visio à chaque ouverture et chercher dans les passages de cet appel uniquement", async () => {
   setLocale("fr");
   let statut = 200;

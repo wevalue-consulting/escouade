@@ -253,8 +253,13 @@ import {
   type Source,
   sourceDeTranscription,
   typeExport,
+  repere,
 } from "./transcription";
-import { type SourceDocs, useLecturesDocs } from "./transcription-docs";
+import {
+  reperesDocs,
+  type SourceDocs,
+  useLecturesDocs,
+} from "./transcription-docs";
 import { VoiceChatCard } from "./voice-chat-card";
 
 type ChatTranscriptProps = {
@@ -1740,34 +1745,50 @@ type TranscriptionsCitees = {
 };
 
 /**
+ * Les repères qu'un texte cite de ces sources, comme `RelireTranscription` les lit : `[5]` dans Docs,
+ * une heure si la source en a. Une heure vaut à la seconde : `00:07` et `00:00:07,100` sont le même.
+ */
+function reperesCites(texte: string, sources: readonly PieceAComparer[]) {
+  const reperes = new Set<string>();
+  let citation = false;
+  for (const { source } of sources)
+    for (const lu of source.type === "docs"
+      ? reperesDocs(texte, source.hasTimestamps)
+      : citationsDuBrouillon(texte)) {
+      const heure = repere(lu.debut);
+      reperes.add(heure ? String(heure.secondes) : lu.debut);
+      if (lu.citation) citation = true;
+    }
+  return { reperes, citation };
+}
+
+/**
  * Escouade (#2155) : les transcriptions qu'une réponse suivante cite encore. « Non, c'est Zoé qui s'en
  * charge » ne rejoint pas le fichier, mais le compte rendu corrigé en garde les repères : c'est lui qui
  * part, et c'est lui qu'on doit pouvoir vérifier.
  *
  * Une heure seule ne suffit pas : « Le rappel est inscrit à 10:00 » n'est pas un passage. Il faut un
- * repère déjà cité d'après cette transcription, ou, s'il n'y en a qu'une dans le fil, une citation
- * entre guillemets suivie de son repère. Entre deux transcriptions, celle qui partage le plus de
- * repères, puis la plus récente.
+ * repère déjà cité d'après cette transcription, ou, si le fil n'en porte aucune autre (`seule`), une
+ * citation entre guillemets suivie de son repère. Entre deux transcriptions, celle qui partage le plus
+ * de repères, puis la plus récente.
  */
 function transcriptionsCitees(
   texte: string,
   connues: readonly TranscriptionsCitees[],
+  seule: boolean,
 ): TranscriptionsCitees | undefined {
-  const citations = citationsDuBrouillon(texte);
-  if (!citations.length) return;
-  const cites = new Set(citations.map(({ debut }) => debut));
   let choisie: TranscriptionsCitees | undefined;
   let communs = 0;
   for (const connue of connues) {
+    const { reperes, citation } = reperesCites(texte, connue.sources);
     let nombre = 0;
-    for (const debut of cites) if (connue.reperes.has(debut)) nombre++;
-    if (nombre && nombre >= communs) {
+    for (const cite of reperes) if (connue.reperes.has(cite)) nombre++;
+    if (nombre ? nombre >= communs : seule && citation) {
       choisie = connue;
       communs = nombre;
     }
   }
-  if (choisie || connues.length !== 1) return choisie;
-  return citations.some(({ citation }) => citation) ? connues[0] : undefined;
+  return choisie;
 }
 
 function piecesDuFil(
@@ -1869,14 +1890,18 @@ function piecesDuFil(
         }
         citees.sources = sources;
         if (texte)
-          for (const { debut } of citationsDuBrouillon(texte))
-            citees.reperes.add(debut);
+          for (const cite of reperesCites(texte, sources).reperes)
+            citees.reperes.add(cite);
       } else if (texte && connues.length) {
-        const suivie = transcriptionsCitees(texte, connues);
+        const suivie = transcriptionsCitees(
+          texte,
+          connues,
+          presentes.size === 1,
+        );
         if (!suivie) continue;
         reponses.set(item.id, suivie.sources);
-        for (const { debut } of citationsDuBrouillon(texte))
-          suivie.reperes.add(debut);
+        for (const cite of reperesCites(texte, suivie.sources).reperes)
+          suivie.reperes.add(cite);
       }
     }
   }
