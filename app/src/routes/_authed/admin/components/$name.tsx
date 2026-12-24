@@ -172,7 +172,12 @@ function RouteComponent() {
         grants: setGrant.error,
         functions: setFunction.error,
       }}
-      enregistre={saveDraft.isPending}
+      enCours={
+        saveDraft.isPending ||
+        setGrant.isPending ||
+        setFunction.isPending ||
+        setPublished.isPending
+      }
       onFermer={() => {
         saveDraft.reset();
         setGrant.reset();
@@ -288,7 +293,7 @@ function ComponentDetail({
   onSaveDraft,
   onFermer,
   echecs,
-  enregistre,
+  enCours,
 }: {
   component: ComponentRecord;
   bots: { id: string; name: string }[];
@@ -301,8 +306,8 @@ function ComponentDetail({
   onFermer: () => void;
   /** Le dernier échec de chaque réglage, dit là où la personne vient d'agir. */
   echecs: Record<"publication" | Exclude<Sheet, null>, Error | null>;
-  /** La description part au serveur : sa fenêtre attend la réponse. */
-  enregistre: boolean;
+  /** Un réglage part au serveur : sa fenêtre et ses interrupteurs attendent la réponse. */
+  enCours: boolean;
 }) {
   const [sheet, setSheet] = useState<Sheet>(null);
   const [draft, setDraft] = useState(component.draftDescription);
@@ -431,6 +436,7 @@ function ComponentDetail({
                 aria-label={t("Publié", "Published")}
                 checked={component.published}
                 data-testid={`publish-${component.name}`}
+                readOnly={enCours}
                 onCheckedChange={onPublish}
               />
             </ItemActions>
@@ -506,7 +512,7 @@ function ComponentDetail({
        */}
       <Dialog
         onOpenChange={(open) => {
-          if (!open && !enregistre) {
+          if (!open && !enCours) {
             fermer();
             setDraft(component.draftDescription);
           }
@@ -536,7 +542,7 @@ function ComponentDetail({
           </DialogBody>
           <DialogFooter className="mt-4">
             <Button
-              disabled={enregistre}
+              disabled={enCours}
               onClick={() => {
                 fermer();
                 setDraft(component.draftDescription);
@@ -547,11 +553,11 @@ function ComponentDetail({
               {t("Annuler", "Cancel")}
             </Button>
             <Button
-              disabled={enregistre}
+              disabled={enCours}
               onClick={() => onSaveDraft(draft, fermer)}
               size="sm"
             >
-              {enregistre
+              {enCours
                 ? t("Enregistrement…", "Saving…")
                 : t("Enregistrer", "Save")}
             </Button>
@@ -561,7 +567,7 @@ function ComponentDetail({
 
       {/* Grants take effect as they are switched, so there is nothing here to save or to discard. */}
       <Dialog
-        onOpenChange={(open) => !open && fermer()}
+        onOpenChange={(open) => !open && !enCours && fermer()}
         open={sheet === "grants"}
       >
         <DialogContent>
@@ -595,6 +601,7 @@ function ComponentDetail({
                             aria-label={bot.name}
                             checked={has}
                             data-testid={`grant-${component.name}-${bot.id}`}
+                            readOnly={enCours}
                             onCheckedChange={(next) => onSetGrant(bot.id, next)}
                           />
                         </ItemActions>
@@ -607,7 +614,7 @@ function ComponentDetail({
             <Echec error={echecs.grants} />
           </DialogBody>
           <DialogFooter className="mt-4">
-            <Button onClick={fermer} size="sm">
+            <Button disabled={enCours} onClick={fermer} size="sm">
               {t("Terminé", "Done")}
             </Button>
           </DialogFooter>
@@ -615,7 +622,7 @@ function ComponentDetail({
       </Dialog>
 
       <Dialog
-        onOpenChange={(open) => !open && fermer()}
+        onOpenChange={(open) => !open && !enCours && fermer()}
         open={sheet === "functions"}
       >
         <DialogContent>
@@ -653,6 +660,7 @@ function ComponentDetail({
                             aria-label={fn.name}
                             checked={has}
                             data-testid={`function-${component.name}-${fn.name}`}
+                            readOnly={enCours}
                             onCheckedChange={(next) =>
                               onSetFunction(fn.name, next)
                             }
@@ -667,7 +675,7 @@ function ComponentDetail({
             <Echec error={echecs.functions} />
           </DialogBody>
           <DialogFooter className="mt-4">
-            <Button onClick={fermer} size="sm">
+            <Button disabled={enCours} onClick={fermer} size="sm">
               {t("Terminé", "Done")}
             </Button>
           </DialogFooter>

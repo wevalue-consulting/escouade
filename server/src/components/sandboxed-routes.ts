@@ -1,3 +1,4 @@
+import { personError } from "@openbot/shared/person-messages";
 import type { MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import type { AppVariables } from "../auth/guards";
@@ -177,7 +178,10 @@ export function createSandboxedRoutes(
       return context.json({ component });
     } catch (error) {
       if (error instanceof SandboxedNotFoundError) {
-        return context.json({ error: error.message }, 404);
+        return context.json(
+          { ...personError("component.not_found"), error: error.message },
+          404,
+        );
       }
       /*
        * Escouade (#909, septième lot) : un refus du magasin (pas de description, pas de code rendu,
@@ -185,7 +189,10 @@ export function createSandboxedRoutes(
        * commun (`routes.ts`). Avant, il répondait 500.
        */
       if (error instanceof SandboxedPublicationRefusedError) {
-        return context.json({ error: error.message }, 409);
+        return context.json(
+          { ...personError(error.code), error: error.message },
+          409,
+        );
       }
       // Escouade (#909) : la publication défaite faute de trace, les deux moitiés comprises.
       const refus = refusSansTrace(context, error);
@@ -214,7 +221,10 @@ export function createSandboxedRoutes(
       });
     } catch (error) {
       if (error instanceof SandboxedNotFoundError) {
-        return context.json({ error: error.message }, 404);
+        return context.json(
+          { ...personError("component.not_found"), error: error.message },
+          404,
+        );
       }
       throw error;
     }

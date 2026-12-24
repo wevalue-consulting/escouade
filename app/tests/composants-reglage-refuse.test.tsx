@@ -11,6 +11,7 @@ import {
   test,
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { type PersonError, personError } from "@openbot/shared/person-messages";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -35,15 +36,21 @@ import { settleReactWork } from "./settle-react-work";
  * Escouade (#2184) : un champ oublié se dit en français, et un réglage de composant que le serveur
  * refuse se lit là où la personne vient d'agir. La description refusée reste dans sa fenêtre.
  */
-const REFUS = "Le registre ne répond pas.";
+const REFUS = "Ce composant n'existe plus. Rechargez la page.";
 const vraiFetch = global.fetch;
 let refuser: boolean;
+/** Ce que le serveur répond, en anglais avec son code, comme ses vraies routes. */
+let refus: PersonError;
+/** Retient les réponses aux écritures tant qu'elle n'est pas rendue. */
+let retenue: Promise<void> | undefined;
 let ecrites: string[];
 
 beforeAll(() => GlobalRegistrator.register({ url: "http://127.0.0.1/" }));
 beforeEach(() => {
   setLocale("fr");
   refuser = true;
+  refus = personError("component.not_found");
+  retenue = undefined;
   ecrites = [];
   queryClient.clear();
   queryClient.setQueryData(componentKeys.list(), [COMPOSANT]);
@@ -60,8 +67,9 @@ beforeEach(() => {
             : { components: [COMPOSANT], agents: [{ id: "ada", name: "Ada" }] },
         );
       ecrites.push(`${init.method} ${chemin}`);
+      await retenue;
       return refuser
-        ? Response.json({ error: REFUS }, { status: 503 })
+        ? Response.json(refus, { status: 404 })
         : Response.json({});
     },
     vraiFetch,
@@ -178,4 +186,33 @@ test("une description refusée garde sa fenêtre et son texte, puis s'enregistre
   await user.click(fenetre.getByRole("button", { name: "Enregistrer" }));
   await waitFor(() => expect(vue.queryByRole("dialog")).toBeNull());
   expect(ecrites).toEqual(Array(2).fill("PUT /api/components/showQuote/draft"));
+});
+
+test("une description vide est refusée en français", async () => {
+  refus = personError("component.description_required");
+  const { vue, user } = await page();
+  await user.click(vue.getByTestId("description-showQuote"));
+  const fenetre = within(await vue.findByRole("dialog"));
+  await user.clear(fenetre.getByRole("textbox"));
+  await user.click(fenetre.getByRole("button", { name: "Enregistrer" }));
+  expect((await fenetre.findByRole("alert")).textContent).toBe(
+    "Écrivez une description : le collègue IA la lit pour choisir.",
+  );
+});
+
+test("une fenêtre et ses interrupteurs attendent la réponse : aucun refus ne passe inaperçu", async () => {
+  let rendre = () => {};
+  retenue = new Promise((resolve) => {
+    rendre = resolve;
+  });
+  const { vue, user } = await page();
+  await user.click(vue.getByTestId("grants-showQuote"));
+  const fenetre = within(await vue.findByRole("dialog"));
+  const ada = fenetre.getByRole("switch", { name: "Ada" });
+  await user.click(ada);
+  await user.click(ada);
+  await user.click(fenetre.getByRole("button", { name: "Terminé" }));
+  expect(ecrites).toHaveLength(1);
+  rendre();
+  expect((await fenetre.findByRole("alert")).textContent).toBe(REFUS);
 });
