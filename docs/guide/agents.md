@@ -4869,6 +4869,11 @@ Restent en anglais pour l'instant, dans l'interface en français :
   relecture automatique, le détail du contrôle des règles, le refus des consignes affiché après
   **Vérifier les consignes**, et ce que le modèle écrit.
 
+Dans une étape dépliée, la phrase qu'Escouade écrit devant l'erreur d'une application (« L'application a
+signalé une erreur : ») et au-dessus des courriels trouvés est en français (#2041), aussi dans une
+conversation antérieure. Le texte qui vient de l'application, comme son message d'erreur ou la ligne de
+chaque courriel, reste tel qu'elle l'a donné. Dans l'interface en anglais, rien ne change.
+
 Le nom des actions d'une application reste celui que l'application leur donne, dans les deux
 langues.
 
