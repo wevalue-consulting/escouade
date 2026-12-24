@@ -1323,10 +1323,15 @@ garantir que rien d'autre ne manque.
 **Longue réunion** (#1403). Le collègue IA reçoit d'abord les 120 000 premiers caractères du
 texte nettoyé, soit environ une heure et demie de réunion. Au-delà, il lit la suite en plusieurs
 fois, d'environ 19 000 caractères chacune. Chaque lecture s'arrête à la fin d'un passage entier :
-jamais entre un horaire et ses paroles. Il ne relit rien et ne saute rien. Vous n'avez plus à
-découper le fichier : joignez l'export entier. S'il répond avant d'avoir tout lu, il doit le dire.
-Demandez-lui alors jusqu'à quel passage il est allé, puis de lire la suite. Un nouvel envoi du même
-fichier crée une autre copie.
+jamais entre un horaire et ses paroles. Il ne relit rien et ne saute rien. Jusqu'à trois heures de
+réunion environ (250 000 caractères), vous n'avez pas à découper le fichier : joignez l'export entier.
+
+**Au-delà de trois heures environ**, une seule réponse peut ne pas suffire pour tout lire : le nombre
+de lectures d'un tour est limité. Le collègue IA doit alors dire où il s'est arrêté. Demandez-lui
+jusqu'à quel passage il est allé, puis de lire la suite et de compléter le brouillon. Ou découpez le
+fichier avant de le joindre, par exemple à une pause, entre deux passages : préparez un compte rendu par
+partie, chacune dans un sujet, puis réunissez-les vous-même. Une décision de la première partie peut être
+revue dans la seconde : comparez-les. Un nouvel envoi du même fichier crée une autre copie.
 
 ## Après la réunion, du compte rendu aux échéances
 
@@ -1355,7 +1360,8 @@ la demande proposée, ils peuvent servir dès le premier message. Pour ajouter u
 Une transcription de plus de 120 000 caractères, soit plus d'une heure et demie de réunion
 environ, ne se lit pas d'un coup. Son premier brouillon reste sans appel à vos applications. Le
 collègue IA y reçoit un seul outil, celui qui lit la suite de la transcription : il la lit en
-plusieurs fois, jusqu'au dernier passage, avant de rédiger (#1403).
+plusieurs fois avant de rédiger (#1403), jusqu'au dernier passage pour une réunion de trois heures
+environ au plus (voir « Longue réunion », plus haut).
 
 Vérifiez d'abord qui peut recevoir le compte rendu, en entier ou en extrait. Un « à confirmer » du
 brouillon ne suffit pas : sous « Points à confirmer », il peut demander si une personne de plus doit le
