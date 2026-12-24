@@ -2242,28 +2242,24 @@ const MUTANTS: Mutant[] = [
     name: "le texte partagé d'un classeur Excel garde ses suites _xHHHH_ (#1775)",
     group: "tableur",
     file: OFFICE_MARKDOWN,
-    from: "            text: decodeXstring(passage.text),\n",
-    to: "            text: passage.text,\n",
+    from: "        texts.push(decodePassages(current));\n",
+    to: "        texts.push(current);\n",
     suites: [SHEETS_SUITE],
   },
   {
     name: "le texte en ligne d'une cellule Excel garde ses suites _xHHHH_ (#1775)",
     group: "tableur",
     file: OFFICE_MARKDOWN,
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: '            : `« ${oneLineValue(decodeXstring(cell.inline.join("")))} »`;\n',
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    to: '            : `« ${oneLineValue(cell.inline.join(""))} »`;\n',
+    from: " cell.inline && decodePassages(cell.inline);\n",
+    to: " cell.inline;\n",
     suites: [SHEETS_SUITE],
   },
   {
     name: 'le texte calculé d\'une formule Excel (t="str") garde ses suites _xHHHH_ (#1775)',
     group: "tableur",
     file: OFFICE_MARKDOWN,
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "        value = raw === null ? null : `« ${oneLineValue(decodeXstring(raw))} »`;\n",
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    to: "        value = raw === null ? null : `« ${oneLineValue(raw)} »`;\n",
+    from: 'withStrike("", decodeXstring(raw), false)',
+    to: 'withStrike("", raw, false)',
     suites: [SHEETS_SUITE],
   },
   {
@@ -2624,6 +2620,38 @@ const MUTANTS: Mutant[] = [
     file: OFFICE_MARKDOWN,
     from: '      else if (name === "x:rPr") struck = false;\n',
     to: "",
+    suites: [SHEETS_SUITE],
+  },
+  {
+    name: "Excel : dans la cellule même, un passage qui n'est pas barré suit sa cellule barrée (#2007)",
+    group: "tableur",
+    file: OFFICE_MARKDOWN,
+    from: "        this.inlineStruck = false;\n",
+    to: "",
+    suites: [SHEETS_SUITE],
+  },
+  {
+    name: "Excel : dans la cellule même, un passage barré ne le dit pas (#2007)",
+    group: "tableur",
+    file: OFFICE_MARKDOWN,
+    from: "        this.inlineStruck = !ooxmlFalse(attributes.val);\n",
+    to: "",
+    suites: [SHEETS_SUITE],
+  },
+  {
+    name: "un ~~ écrit dans une formule passe pour du barré (#2007)",
+    group: "tableur",
+    file: OFFICE_MARKDOWN,
+    from: 'oneLineValue(withStrike("", decodeXstring(raw), false))',
+    to: "oneLineValue(decodeXstring(raw))",
+    suites: [SHEETS_SUITE],
+  },
+  {
+    name: "un ~~ écrit dans le commentaire d'une cellule passe pour du barré (#2007)",
+    group: "tableur",
+    file: OFFICE_MARKDOWN,
+    from: 'oneLineValue(withStrike("", comment.text, false))',
+    to: "oneLineValue(comment.text)",
     suites: [SHEETS_SUITE],
   },
   {

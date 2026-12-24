@@ -216,6 +216,43 @@ describe("un classeur Excel", () => {
     );
   });
 
+  test("un texte écrit dans la cellule même suit la même règle ; un ~~ écrit dans une cellule, une formule ou un commentaire est échappé (#2007)", async () => {
+    const text = await textOf(
+      xlsx(
+        [
+          {
+            name: "Suivi",
+            rows: xrow(
+              1,
+              [
+                '<c r="A1" s="1" t="inlineStr"><is><r><t xml:space="preserve">15 janv &amp; co </t></r><r><rPr><b/></rPr><t>20 janv</t></r></is></c>',
+                '<c r="B1" s="1" t="inlineStr"><is><t>tout</t></is></c>',
+                '<c r="C1" t="inlineStr"><is><r><rPr><strike/></rPr><t>non</t></r><r><rPr><strike val="0"/></rPr><t xml:space="preserve"> oui</t></r></is></c>',
+                '<c r="D1" t="inlineStr"><is><t>~~faux~~</t></is></c>',
+                '<c r="E1" t="str"><f>D1</f><v>~~faux~~</v></c>',
+              ].join(""),
+            ),
+            comments: [{ ref: "A1", author: "A", text: "~~faux~~" }],
+          },
+        ],
+        {
+          styles:
+            '<fonts count="2"><font/><font><strike/></font></fonts><cellXfs count="2"><xf fontId="0"/><xf fontId="1"/></cellXfs>',
+        },
+      ),
+    );
+    expect(text).toContain(
+      [
+        "Suivi!A1 = « ~~15 janv & co~~ 20 janv »",
+        "Suivi!B1 (barrée) = « tout »",
+        "Suivi!C1 = « ~~non~~ oui »",
+        "Suivi!D1 = « ~\\~faux~\\~ »",
+        "Suivi!E1 = « ~\\~faux~\\~ » (formule : =D1)",
+      ].join("\n"),
+    );
+    expect(text).toContain("[commentaire 1] Suivi!A1 (A) : ~\\~faux~\\~");
+  });
+
   test("un caractère qu'Excel écrit `_xHHHH_` est décodé dans le texte partagé, en ligne, d'une formule et d'un commentaire ; une forme inexacte reste telle quelle (#1775)", async () => {
     const text = await textOf(
       xlsx(

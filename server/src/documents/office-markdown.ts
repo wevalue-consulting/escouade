@@ -3884,7 +3884,7 @@ class SheetOutput {
       position++;
       const by = byline(comment.author, dayOf(comment.date));
       this.writer.add({
-        text: `[commentaire ${position}] ${markedReference(comment.reference, comment.mark)}${by} : ${oneLineValue(comment.text)}`,
+        text: `[commentaire ${position}] ${markedReference(comment.reference, comment.mark)}${by} : ${oneLineValue(withStrike("", comment.text, false))}`,
         list: true,
       });
     }
@@ -4006,6 +4006,28 @@ function cellText(
   return { text, struck: all };
 }
 
+/**
+ * Ajoute un morceau de texte à ses passages. L'analyseur coupe un texte à chaque entité (`&amp;`) :
+ * ses morceaux restent un seul passage.
+ */
+function addPassage(
+  passages: CellPassage[],
+  text: string,
+  struck: boolean | undefined,
+): void {
+  const last = passages.at(-1);
+  if (last && last.struck === struck) last.text += text;
+  else passages.push({ text, struck });
+}
+
+/** Les passages d'un texte Excel, leurs suites `_xHHHH_` décodées (#1775). */
+function decodePassages(passages: readonly CellPassage[]): CellPassage[] {
+  return passages.map((passage) => ({
+    text: decodeXstring(passage.text),
+    struck: passage.struck,
+  }));
+}
+
 /** Le texte des éléments `x:t` d'une partie, hors lecture phonétique (`x:rPh`), par élément `item`. */
 function richTexts(bytes: Uint8Array | null, item: string): CellPassage[][] {
   const texts: CellPassage[][] = [];
@@ -4028,22 +4050,13 @@ function richTexts(bytes: Uint8Array | null, item: string): CellPassage[][] {
     },
     close(name) {
       if (name === item && current !== null) {
-        texts.push(
-          current.map((passage) => ({
-            text: decodeXstring(passage.text),
-            struck: passage.struck,
-          })),
-        );
+        texts.push(decodePassages(current));
         current = null;
       } else if (name === "x:rPh") phonetic--;
       else if (name === "x:t") inText = false;
     },
     text(text) {
-      if (!inText || current === null) return;
-      // L'analyseur coupe un texte à chaque entité (`&amp;`) : ses morceaux restent un passage.
-      const last = current.at(-1);
-      if (last && last.struck === struck) last.text += text;
-      else current.push({ text, struck });
+      if (inText && current !== null) addPassage(current, text, struck);
     },
   });
   return texts;
@@ -4167,7 +4180,7 @@ type XlsxCell = {
   value: string[] | null;
   formula: string[] | null;
   formulaShared: { si: string; master: boolean } | null;
-  inline: string[] | null;
+  inline: CellPassage[] | null;
 };
 
 /** Une feuille Excel, cellule par cellule. */
@@ -4178,6 +4191,9 @@ class XlsxSheetReader implements XmlHandler {
   private readonly hiddenColumns = new ColumnFlags();
   private cell: XlsxCell | null = null;
   private capture: string[] | null = null;
+  /** Dans un `x:t` d'un texte écrit dans la cellule même, et si son passage est barré (#2007). */
+  private inInline = false;
+  private inlineStruck: boolean | undefined;
   private phonetic = 0;
   private readonly shared = new Map<string, { formula: string; at: string }>();
   readonly merges: string[] = [];
@@ -4257,13 +4273,22 @@ class XlsxSheetReader implements XmlHandler {
         return;
       case "x:is":
         if (this.cell) this.cell.inline = [];
+        this.inlineStruck = undefined;
+        return;
+      case "x:r":
+        this.inlineStruck = undefined;
+        return;
+      case "x:rPr":
+        this.inlineStruck = false;
+        return;
+      case "x:strike":
+        this.inlineStruck = !ooxmlFalse(attributes.val);
         return;
       case "x:rPh":
         this.phonetic++;
         return;
       case "x:t":
-        if (this.cell?.inline && this.phonetic === 0)
-          this.capture = this.cell.inline;
+        if (this.cell?.inline && this.phonetic === 0) this.inInline = true;
         return;
       case "x:mergeCell": {
         this.mergeCount++;
@@ -4284,6 +4309,7 @@ class XlsxSheetReader implements XmlHandler {
       case "x:f":
       case "x:t":
         this.capture = null;
+        this.inInline = false;
         return;
       case "x:rPh":
         this.phonetic--;
@@ -4297,7 +4323,9 @@ class XlsxSheetReader implements XmlHandler {
   }
 
   text(text: string): void {
-    this.capture?.push(text);
+    if (this.inInline && this.cell?.inline)
+      addPassage(this.cell.inline, text, this.inlineStruck);
+    else this.capture?.push(text);
   }
 
   private hidden(column: number): boolean {
@@ -4331,22 +4359,23 @@ class XlsxSheetReader implements XmlHandler {
     let value: string | null = null;
     let struck = this.strikes[cell.style] ?? false;
     switch (cell.type) {
-      case "s": {
-        const passages = this.strings[intAttribute(raw ?? "") ?? -1];
-        if (passages === undefined) break;
+      case "s":
+      case "inlineStr": {
+        const passages =
+          cell.type === "s"
+            ? this.strings[intAttribute(raw ?? "") ?? -1]
+            : cell.inline && decodePassages(cell.inline);
+        if (!passages) break;
         const shown = cellText(passages, struck);
         value = `« ${oneLineValue(shown.text)} »`;
         struck = shown.struck;
         break;
       }
-      case "inlineStr":
-        value =
-          cell.inline === null
-            ? null
-            : `« ${oneLineValue(decodeXstring(cell.inline.join("")))} »`;
-        break;
       case "str":
-        value = raw === null ? null : `« ${oneLineValue(decodeXstring(raw))} »`;
+        value =
+          raw === null
+            ? null
+            : `« ${oneLineValue(withStrike("", decodeXstring(raw), false))} »`;
         break;
       case "b":
         value = raw === null ? null : raw.trim() === "1" ? "VRAI" : "FAUX";
@@ -5043,9 +5072,7 @@ class OdsReader implements XmlHandler {
   /** Ajoute au paragraphe ouvert de la cellule, s'il y en a un. */
   private add(text: string, struck?: boolean): void {
     if (!this.inParagraph) return;
-    const last = this.passages.at(-1);
-    if (last && last.struck === struck) last.text += text;
-    else this.passages.push({ text, struck });
+    addPassage(this.passages, text, struck);
   }
 
   private recordMerge(attributes: Attributes): void {
