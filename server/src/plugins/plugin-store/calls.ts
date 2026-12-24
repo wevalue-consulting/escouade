@@ -36,6 +36,7 @@ import {
 } from "../../approvals/grist-update";
 import { mailOf, usesMailSender, withMail } from "../../approvals/mail";
 import { recognizedSend, safetyRequirement } from "../../approvals/policy";
+import { argsSansRenvois } from "../../approvals/renvois-transcription";
 import { approvalBeingCarriedOut } from "../../approvals/service";
 import {
   ApprovalAlreadyAnsweredError,
@@ -746,6 +747,14 @@ export function callMethods(context: StoreContext) {
       let vendorArgs: Record<string, unknown> = advertised[0]?.version
         ? { ...modelArgs, [VERSION_ARG]: advertised[0].version }
         : modelArgs;
+      // Escouade (#2206) : avant tout contrôle, le texte d'un courriel ou d'une invitation perd ses
+      // renvois à une transcription que son destinataire n'a pas.
+      vendorArgs = argsSansRenvois(
+        access.transport,
+        toolName,
+        vendorArgs,
+        currentApprovalContext()?.messages,
+      );
 
       /*
        * THE ACCOUNT THIS CALL RUNS IN, PICKED FROM THE ACCOUNTS OF THE PERSON IN THE SESSION.

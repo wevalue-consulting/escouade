@@ -12,6 +12,7 @@ import {
   OUTSIDE_CONTENT_INHERITED,
   outsideContentAsks,
 } from "./outside-content";
+import { phraseDesRenvois } from "./renvois-transcription";
 import type { AuditInitiator } from "../audit";
 import type { ApprovalCandidate, ApprovalPolicyOutcome } from "./types";
 
@@ -327,7 +328,10 @@ export function nommerDestinataires(
 ): ApprovalPolicyOutcome {
   if (outcome.behaviour !== "ask") return outcome;
   const origines = origineDesDestinataires(input);
-  const phrase = origines && phraseDesDestinataires(origines);
+  const phrase = origines
+    ? phraseDesDestinataires(origines)
+    : // #2206 : un dépôt n'a pas de destinataires, mais ses lecteurs n'ont pas tous la transcription.
+      phraseDesRenvois(input);
   if (!phrase) return outcome;
   const sites = outsideContentAsks(input)?.reason;
   const avec = (texte: string | undefined): string => {
