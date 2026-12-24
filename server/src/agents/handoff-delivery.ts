@@ -116,7 +116,7 @@ function aPuEcrire(outil: string): boolean {
 }
 
 /**
- * Escouade (#2078) : les outils qu'un événement du flux annonce pour la première fois. Un agent externe
+ * Escouade (#2078) : les outils qu'un événement du flux annonce. Un agent externe
  * peut annoncer ses appels par un instantané des messages, sans `TOOL_CALL_START`, et Escouade les
  * exécute aussi (`toolkit/src/headless-tools.ts`). Le relais ne donne au collègue aucun appel d'avant
  * (`conversationOnly`) : ceux de l'instantané sont donc de ce tour. Un résultat dont l'appel n'a jamais
@@ -145,7 +145,8 @@ function outilsAnnonces(event: unknown, connus: Set<string>): string[] {
             )
           : [];
   return appels.flatMap(({ id, nom }) => {
-    if (connus.has(id)) return [];
+    // Un identifiant repris peut cacher un autre outil : seul un résultat s'en remet à l'appel connu.
+    if (type === "TOOL_CALL_RESULT" && connus.has(id)) return [];
     connus.add(id);
     return [nom];
   });

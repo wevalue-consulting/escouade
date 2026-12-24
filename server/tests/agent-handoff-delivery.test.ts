@@ -521,6 +521,22 @@ describe("un tour qui échoue après un outil", () => {
       lu: "sans effet",
     },
     {
+      cas: "lecture, puis écriture sous le même identifiant",
+      outil: LIT,
+      annonce: [
+        { type: "TOOL_CALL_START", toolCallId: "call-1", toolCallName: LIT },
+        resultat,
+        { type: "TOOL_CALL_START", toolCallId: "call-1", toolCallName: ECRIT },
+      ],
+      lu: "a pu agir",
+    },
+    {
+      cas: "les mêmes, par deux instantanés",
+      outil: LIT,
+      annonce: [instantane(LIT), instantane(ECRIT)],
+      lu: "a pu agir",
+    },
+    {
       cas: "résultat d'un appel jamais annoncé",
       outil: LIT,
       annonce: [resultat],
