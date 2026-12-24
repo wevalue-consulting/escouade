@@ -1735,7 +1735,8 @@ Trois règles valent pour la carte d'un envoi reconnu :
   gardent leur limite (`shownWholeInChat`) : un envoi reconnu qu'ils ne montrent pas en entier ne
   s'y autorise pas, et un message renvoie à Escouade. C'est vrai de toute carte fermée et, depuis
   #750, de l'envoi reconnu d'une catégorie rouverte, dont la carte ne l'est pas
-  (`notDecidedInChat`, `delivery/opentag-agent.ts`). Refuser y reste possible.
+  (`notDecidedInChat`, `delivery/opentag-agent.ts`). Une carte plus ancienne ne
+  l'autorise pas ; la refuser reste possible.
 - **Rien d'autre n'y est coupé** (#485 : refuser d'avance, comme #217).
   L'aperçu de cette carte garde ses deux autres limites : vingt éléments par liste ou champs par
   objet, et quatre niveaux d'imbrication, au-delà desquels il met « … ». Un 21e destinataire n'y

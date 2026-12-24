@@ -2160,7 +2160,8 @@ montre le texte en entier, même au-delà de 2 000 caractères (#232). C'est vou
 pour toute carte fermée, pas seulement pour Docs ou pour une invitation : sinon l'agent
 autoriserait depuis sa messagerie un courriel coupé, qu'il n'a pas lu. Pour la même raison, elle
 vaut aussi pour ces quatre catégories quand vous les avez rouvertes (**Les membres choisissent**,
-#750) ; l'agent peut toujours refuser depuis sa messagerie. Pour ces mêmes catégories, un
+#750). Une carte reçue avant ce changement ne l'autorise pas non plus ; **Refuser** y reste
+possible. Pour ces mêmes catégories, un
 envoi dont la carte devrait masquer ce qui ressemble à un mot de passe, une clé ou un jeton est
 refusé avant elle, quel que soit le réglage (`mcp.call_rejected`, `refusal: secret_hidden_on_card`) :
 **Autoriser une fois** l'enverrait en clair. Cela vaut aussi pour l'ordinateur des collègues IA, et

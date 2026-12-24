@@ -845,8 +845,9 @@ async function decideFromCard(
    * rouverte (#750), ne s'autorise ici que si cette carte l'a montrée en entier, alors qu'elle coupe
    * au-delà de dix lignes et de 300 caractères ({@link notDecidedInChat}). Sinon la personne
    * autoriserait ce qu'elle n'a pas lu : elle décide dans Escouade, dont la carte en montre davantage
-   * (2 000 caractères par texte, le texte entier pour une action d'un ordinateur ou un envoi reconnu). Une telle action n'arrive plus en carte ; cette garde vaut pour une
-   * carte envoyée avant. Refuser reste possible ici.
+   * (2 000 caractères par texte, le texte entier pour une action d'un ordinateur ou un envoi
+   * reconnu). Une telle action n'arrive plus en carte ; cette garde vaut pour une carte envoyée avant.
+   * Refuser reste possible ici.
    */
   if (resume.confirmed && notDecidedInChat(record.action))
     return {

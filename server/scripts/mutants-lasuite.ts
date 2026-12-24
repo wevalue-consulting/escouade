@@ -6,7 +6,8 @@
  * jamais ceux d'un appelant ou de la base ; le jeton ne part que vers l'API de Docs, sans suivre de
  * redirection ; la création d'un document est une écriture, soumise à la personne à chaque fois ; un
  * appel ne part jamais sur le compte d'une autre personne ; une carte Slack ou Teams qui coupe une
- * action fermée, ou une action d'un ordinateur fermée ou non (#822), ne l'autorise pas.
+ * action fermée, ou une action d'un ordinateur (#822) ou un envoi reconnu (#750), fermés ou non, ne
+ * l'autorise pas.
  *
  *   cd server && TEST_DATABASE_URL=... bun scripts/mutants-lasuite.ts
  *   cd server && TEST_DATABASE_URL=... bun scripts/mutants-lasuite.ts 3 7    # seulement ces numéros
