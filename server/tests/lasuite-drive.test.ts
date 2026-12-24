@@ -66,6 +66,10 @@ import {
   PIEGE,
   PIEGES_DE_LIEN,
 } from "./support/liens-markdown";
+import {
+  arreteALaLimite,
+  telechargementCompte,
+} from "./support/telechargement-compte";
 
 /**
  * Escouade (#76) : le serveur d'outils Fichiers (Drive), contre un faux Fichiers et un faux stockage
@@ -797,6 +801,8 @@ describe("lire, avec le jeton de la personne", () => {
       return text.slice(at + MARQUE.length);
     };
 
+    // Cinq lectures et une référence, chacune dans son processus : 1,5 s seul, plus de 5 s sur une
+    // machine chargée. Le lecteur garde son propre délai, 20 s par lecture (#2045).
     test("il se lit en entier en plusieurs appels, sans trou ni doublon, et la dernière note dit que tout a été lu", async () => {
       fake.items.set(LONG_PDF, {
         id: LONG_PDF,
@@ -849,7 +855,7 @@ describe("lire, avec le jeton de la personne", () => {
       } finally {
         fake.items.delete(LONG_PDF);
       }
-    });
+    }, 120_000);
 
     test("un départ après la fin d'un PDF court : rien n'est lu, et la note dit sa longueur", async () => {
       const entier = await callTool(
@@ -955,18 +961,13 @@ describe("lire, avec le jeton de la personne", () => {
       editors: ["alice"],
     });
     try {
-      const result = await callTool(
-        alice(),
-        "read_file",
-        { fileId: ALICE_BIG_PDF },
-        ENVIRONMENT,
+      const { rendu: result, telechargement } = await telechargementCompte(() =>
+        callTool(alice(), "read_file", { fileId: ALICE_BIG_PDF }, ENVIRONMENT),
       );
       expect(result.isError).toBe(true);
       expect(result.text).toContain("dépasse la limite");
-      const stream = fake.streams.get(ALICE_BIG_PDF);
-      // Le client s'arrête peu après la limite (plus ce que la connexion tenait déjà) : il ne tire
-      // pas les 48 Mo.
-      expect(stream?.pulled ?? 0).toBeLessThan(MAX_PDF_BYTES * 3);
+      // Le client s'arrête à la limite : il ne demande pas les 48 Mo.
+      arreteALaLimite(telechargement, MAX_PDF_BYTES);
     } finally {
       fake.items.delete(ALICE_BIG_PDF);
     }
@@ -2671,20 +2672,15 @@ describe("Escouade (#571) : un document Word ou OpenDocument de Fichiers", () =>
       editors: ["alice"],
     });
     try {
-      const result = await callTool(
-        alice(),
-        "read_file",
-        { fileId: HEAVY },
-        ENVIRONMENT,
+      const { rendu: result, telechargement } = await telechargementCompte(() =>
+        callTool(alice(), "read_file", { fileId: HEAVY }, ENVIRONMENT),
       );
       expect(result.isError).toBe(true);
       expect(result.definitive).toBe(true);
       expect(result.text).toContain(
         "il dépasse la limite de 8 Mo pour un document",
       );
-      expect(fake.streams.get(HEAVY)?.pulled ?? 0).toBeLessThan(
-        MAX_OFFICE_BYTES * 3,
-      );
+      arreteALaLimite(telechargement, MAX_OFFICE_BYTES);
     } finally {
       fake.items.delete(HEAVY);
     }

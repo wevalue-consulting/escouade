@@ -30,6 +30,10 @@ import { lireSourceGoogleDrive } from "../src/plugins/google-drive-rest";
 import { lireSourceFichiers } from "../src/plugins/lasuite-drive";
 import { FICHE_READ_ONLY, fiche } from "./fixtures/office";
 import { startFakeLaSuiteDrive } from "./support/fake-lasuite-drive";
+import {
+  arreteALaLimite,
+  telechargementCompte,
+} from "./support/telechargement-compte";
 
 /** Une fiche Word lue, sans restriction de modification. */
 const LIBRE: OfficeExtraction = {
@@ -517,13 +521,12 @@ describe("le contenu de Fichiers : bornes et adresse", () => {
   afterAll(() => fake.stop());
 
   test("au-delà de la limite d'un document, le téléchargement s'arrête et la copie est suspendue", async () => {
-    const lue = await lireSourceFichiers(alice(), GROS, environment);
-    expect(lue.contenu).toEqual({ ok: false, refus: "too-large" });
-    // Le client s'arrête peu après la limite (plus ce que la connexion tenait déjà), comme pour
-    // `read_file` : il ne tire pas les 48 Mo.
-    expect(fake.streams.get(GROS)?.pulled ?? 0).toBeLessThan(
-      MAX_OFFICE_BYTES * 3,
+    const { rendu: lue, telechargement } = await telechargementCompte(() =>
+      lireSourceFichiers(alice(), GROS, environment),
     );
+    expect(lue.contenu).toEqual({ ok: false, refus: "too-large" });
+    // Le client s'arrête à la limite, comme pour `read_file` : il ne demande pas les 48 Mo.
+    arreteALaLimite(telechargement, MAX_OFFICE_BYTES);
     expect((await verifierAvantCopieModifiee(lue)).decision.cause).toBe(
       "lecture-impossible",
     );
