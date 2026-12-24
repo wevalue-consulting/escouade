@@ -1969,8 +1969,13 @@ fournisseur. Un autre code donne une phrase générique. La page n'écrit jamais
 adresse IP peut commencer 100 connexions par tranche de 10 secondes, par bouton de fournisseur comme
 par adresse professionnelle. Au-delà, la personne attend quelques secondes et recommence. La limite
 était de 3 : les agents d'un même bâtiment, qui sortent souvent par une seule adresse, se bloquaient
-entre eux. Escouade lit l'adresse dans l'en-tête `X-Forwarded-For` de votre mandataire. S'il est absent
-ou s'il porte plusieurs adresses, toute l'instance partage ce compte de 100.
+entre eux. Ces deux chemins ne reçoivent ni mot de passe ni code : ils envoient la personne chez son
+fournisseur d'identité.
+
+Escouade lit l'adresse dans l'en-tête `X-Forwarded-For`, que votre mandataire doit remplir avec
+l'adresse de la personne. Toute l'instance partage un seul compte de 100 dans trois cas : l'en-tête est
+absent, il porte plusieurs adresses (deux mandataires qui se suivent), ou votre mandataire y met la
+même adresse pour tout le monde, par exemple celle d'un répartiteur placé devant lui.
 
 L'adresse de la page de connexion vient de la configuration (`OPENBOT_APP_URL`, à défaut la première
 adresse de `TRUSTED_ORIGINS`), comme l'adresse de retour de la déconnexion ProConnect : jamais de la

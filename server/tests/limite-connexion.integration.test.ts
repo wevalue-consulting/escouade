@@ -75,11 +75,44 @@ describe("commencer une connexion à plusieurs derrière une même adresse", () 
     expect(seen.at(-1)).toBe(429);
   });
 
-  test("un autre chemin sous /sign-in garde la règle stricte de Better Auth", async () => {
+  /*
+   * Les chemins qui reçoivent un mot de passe, ou envoient un code, gardent la règle de Better Auth :
+   * trois demandes, la quatrième refusée. Escouade n'en ouvre aucun aujourd'hui ; ils répondent une
+   * erreur, et restent comptés.
+   */
+  test.each([
+    "/sign-in/email",
+    "/sign-in/username",
+    "/sign-up/email",
+    "/change-password",
+    "/request-password-reset",
+    "/email-otp/send-verification-otp",
+  ])("%s garde la règle stricte de Better Auth", async (path) => {
     const seen = await statuses(4, () =>
-      start("/sign-in/email", { email: "a@b.test", password: "x" }),
+      start(path, { email: "a@b.test", password: "x" }),
     );
     expect(seen.slice(0, 3)).not.toContain(429);
     expect(seen[3]).toBe(429);
+  });
+
+  /*
+   * Ce que dit le guide de l'administrateur : une seule adresse dans l'en-tête, elle compte ; sans
+   * en-tête, ou avec plusieurs adresses, tout le monde partage un compte.
+   */
+  test("deux adresses ont chacune leur compte ; illisibles, elles en partagent un", async () => {
+    const ask = (headers: Record<string, string>) =>
+      start("/sign-in/social", { provider: "google" }, headers);
+    // Un autre réseau : Better Auth compte un /64 d'IPv6 comme une seule adresse.
+    const other = address.replace("2001:db8:", "2001:db9:");
+    await statuses(SIGN_IN_START_LIMIT.max, () =>
+      ask({ "x-forwarded-for": address }),
+    );
+    expect((await ask({ "x-forwarded-for": address })).status).toBe(429);
+    expect((await ask({ "x-forwarded-for": other })).status).toBe(200);
+
+    const chain = (ip: string) => ({ "x-forwarded-for": `${ip}, 10.0.0.1` });
+    await statuses(SIGN_IN_START_LIMIT.max, () => ask(chain(address)));
+    expect((await ask(chain(other))).status).toBe(429);
+    expect((await ask({})).status).toBe(429);
   });
 });
