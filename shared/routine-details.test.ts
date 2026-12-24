@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { approvalDetails } from "./tool-name";
 
 /*
@@ -13,6 +13,8 @@ const lignes = (args: unknown, toolRef = CREER, language: "fr" | "en" = "fr") =>
   approvalDetails(args, language, toolRef).map(
     ({ label, value }) => `${label} : ${value}`,
   );
+
+afterEach(() => setSystemTime());
 
 describe("la carte d'une tâche programmée", () => {
   test("à la création : le nom, la consigne, l'horaire en mots et le fuseau", () => {
@@ -60,11 +62,27 @@ describe("la carte d'une tâche programmée", () => {
     ]);
   });
 
-  test("un horaire que les mots ne savent pas dire reste entier, et dit ce qu'il est", () => {
-    expect(lignes({ cron: "0 9 1-7 * 1", timezone: "UTC" })).toEqual([
-      "Quand (expression cron) : 0 9 1-7 * 1",
-      "Fuseau horaire : UTC",
+  test("un horaire que les mots ne savent pas dire le dit, et montre ses trois prochains passages", () => {
+    setSystemTime(new Date("2026-12-24T10:00:00Z"));
+    const args = { cron: "0 9,17 24-26 * *", timezone: "Europe/Paris" };
+    expect(lignes(args)).toEqual([
+      "Quand (expression cron, non traduite en mots) : 0 9,17 24-26 * *",
+      "Prochains passages : jeudi 24 décembre 2026 à 17:00 ; vendredi 25 décembre 2026 à 09:00 ; vendredi 25 décembre 2026 à 17:00",
+      "Fuseau horaire : Europe/Paris",
     ]);
+    expect(lignes(args, CREER, "en")).toEqual([
+      "When (cron expression, not put into words) : 0 9,17 24-26 * *",
+      "Next runs : Thursday, December 24, 2026 at 17:00; Friday, December 25, 2026 at 09:00; Friday, December 25, 2026 at 17:00",
+      "Time zone : Europe/Paris",
+    ]);
+  });
+
+  test("un horaire illisible, ou qui ne passe jamais, n'annonce aucun passage", () => {
+    for (const cron of ["n'importe quoi", "0 9 31 2 *", "0 0 9 * * 1"])
+      expect(lignes({ cron, timezone: "UTC" })).toEqual([
+        `Quand (expression cron, non traduite en mots) : ${cron}`,
+        "Fuseau horaire : UTC",
+      ]);
   });
 
   test("rien n'est tu : un champ inconnu, ou d'un type inattendu, garde sa ligne", () => {

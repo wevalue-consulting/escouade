@@ -7,12 +7,13 @@
  * Elle montrait les arguments de l'outil : « Cron 0 9 * * 1 », « Timezone ». La personne validait un
  * horaire qu'elle ne pouvait pas lire. L'horaire se dit maintenant avec les mots de la page Tâches
  * programmées (`describeCron`). Une expression que ces mots ne savent pas dire reste entière, sous un
- * intitulé qui dit ce qu'elle est.
+ * intitulé qui le dit, et la carte montre ses trois prochains passages.
  *
  * RIEN N'EST TU. Un argument que ces tables ne connaissent pas, ou d'un type inattendu, garde la ligne
  * qu'il avait : la personne ne valide pas ce qu'on ne lui a pas montré. Un fuseau absent est dit, parce
  * que l'heure en dépend.
  */
+import { nextRuns } from "./next-runs";
 import { describeCron } from "./schedule-words";
 
 type Langue = "en" | "fr";
@@ -28,6 +29,7 @@ const INTITULES: Record<Langue, ReadonlyMap<string, string>> = {
     ["title", "Nom"],
     ["instruction", "Ce qu'il faut faire"],
     ["cron", "Quand"],
+    ["prochains", "Prochains passages"],
     ["timezone", "Fuseau horaire"],
     ["enabled", "Activée"],
     ["goalId", "Objectif (identifiant)"],
@@ -38,6 +40,7 @@ const INTITULES: Record<Langue, ReadonlyMap<string, string>> = {
     ["title", "Name"],
     ["instruction", "What to do"],
     ["cron", "When"],
+    ["prochains", "Next runs"],
     ["timezone", "Time zone"],
     ["enabled", "On"],
     ["goalId", "Goal (id)"],
@@ -68,9 +71,24 @@ export function routineEntries(
   const cron = fields.get("cron");
   if (typeof cron === "string") {
     const words = describeCron(cron, language);
-    if (words === cron)
-      labels.set("cron", fr ? "Quand (expression cron)" : "When (cron)");
     fields.set("cron", words);
+    if (words === cron) {
+      labels.set(
+        "cron",
+        fr
+          ? "Quand (expression cron, non traduite en mots)"
+          : "When (cron expression, not put into words)",
+      );
+      const timezone = fields.get("timezone");
+      const runs = nextRuns(
+        cron,
+        typeof timezone === "string" ? timezone : undefined,
+        language,
+      );
+      // Un argument inventé sous ce nom garde sa propre ligne : la carte n'en remplace aucun.
+      if (runs.length > 0 && !fields.has("prochains"))
+        fields.set("prochains", runs.join(fr ? " ; " : "; "));
+    }
   }
   if (present(cron) && !present(fields.get("timezone")))
     fields.set(

@@ -185,6 +185,8 @@ describe("the tool list", () => {
     expect(description).toContain("timezone");
     expect(description).toContain("minute hour day-of-month month day-of-week");
     expect(description).toContain("0 9 * * 1-5");
+    // Escouade (#2005) : une date précise revient chaque année, et la personne le sait avant.
+    expect(description).toContain("EVERY YEAR");
   });
 
   test("tells the model how to phrase the instruction itself", async () => {

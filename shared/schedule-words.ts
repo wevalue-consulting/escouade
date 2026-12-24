@@ -57,6 +57,39 @@ const WEEKDAY_NAMES_FR = [
   "samedi",
 ];
 
+const MONTH_NAMES = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+
+const MONTH_NAMES_FR = [
+  "janvier",
+  "février",
+  "mars",
+  "avril",
+  "mai",
+  "juin",
+  "juillet",
+  "août",
+  "septembre",
+  "octobre",
+  "novembre",
+  "décembre",
+];
+
+/** Les jours que chaque mois a CHAQUE année : le 29 février n'en est pas. */
+const DAYS_EVERY_YEAR = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
 /** « A », « A et B », « A, B et C ». */
 function joinWordsFr(words: string[]): string {
   if (words.length === 1) return words[0];
@@ -77,6 +110,9 @@ const SCHEDULE_WORDS: Record<
     weekdaysAt: (time: string) => string;
     daysAt: (days: number[], time: string) => string;
     monthDayAt: (day: number, time: string) => string;
+    lastMonthDayAt: (time: string) => string;
+    everyHoursFrom: (step: number, time: string) => string;
+    yearlyAt: (day: number, month: number, time: string) => string;
   }
 > = {
   en: {
@@ -87,7 +123,14 @@ const SCHEDULE_WORDS: Record<
     weekdaysAt: (time) => `Weekdays at ${time}`,
     daysAt: (days, time) =>
       `${joinWords(days.map((day) => `${WEEKDAY_NAMES[day]}s`))} at ${time}`,
-    monthDayAt: (day, time) => `On the ${ordinal(day)} of the month at ${time}`,
+    monthDayAt: (day, time) =>
+      day > 28
+        ? `On the ${ordinal(day)}, in months that have one, at ${time}`
+        : `On the ${ordinal(day)} of the month at ${time}`,
+    lastMonthDayAt: (time) => `On the last day of the month at ${time}`,
+    everyHoursFrom: (step, time) => `Every ${step} hours from ${time}`,
+    yearlyAt: (day, month, time) =>
+      `On ${MONTH_NAMES[month - 1]} ${day} at ${time}, every year`,
   },
   fr: {
     everyMinutes: (step) => `Toutes les ${step} minutes`,
@@ -98,7 +141,14 @@ const SCHEDULE_WORDS: Record<
     daysAt: (days, time) =>
       `Tous les ${joinWordsFr(days.map((day) => `${WEEKDAY_NAMES_FR[day]}s`))} à ${time}`,
     monthDayAt: (day, time) =>
-      `Le ${day === 1 ? "1er" : day} de chaque mois à ${time}`,
+      day > 28
+        ? `Le ${day}, les mois qui en ont un, à ${time}`
+        : `Le ${day === 1 ? "1er" : day} de chaque mois à ${time}`,
+    lastMonthDayAt: (time) => `Le dernier jour de chaque mois à ${time}`,
+    everyHoursFrom: (step, time) =>
+      `Toutes les ${step} heures à partir de ${time}`,
+    yearlyAt: (day, month, time) =>
+      `Le ${day === 1 ? "1er" : day} ${MONTH_NAMES_FR[month - 1]} à ${time}, chaque année`,
   },
 };
 
@@ -204,6 +254,15 @@ export function describeCron(
       return minute === 0 ? words.everyHour : words.everyHourAt(minute);
     }
 
+    // Escouade (#2001) : « 0 */2 * * * ». Le pas repart de minuit chaque jour : il n'est régulier que
+    // s'il divise 24, comme le pas en minutes doit diviser 60.
+    const hourStep = /^\*\/(\d{1,2})$/.exec(hourField);
+    if (wideOpen && hourStep && minute !== null) {
+      const step = Number.parseInt(hourStep[1] as string, 10);
+      if (step > 1 && step < 24 && 24 % step === 0)
+        return words.everyHoursFrom(step, `00:${pad2(minute)}`);
+    }
+
     if (minute === null || hour === null) return cron;
 
     const time = `${pad2(hour)}:${pad2(minute)}`;
@@ -224,7 +283,16 @@ export function describeCron(
       }
     }
 
+    // Escouade (#2005) : un jour d'un mois précis revient chaque année, et le dit.
+    const month = parsePlainInt(monthField, 1, 12);
+    if (month !== null && dayOfWeekField === "*") {
+      const last = DAYS_EVERY_YEAR[month - 1] as number;
+      const day = parsePlainInt(dayOfMonthField, 1, last);
+      if (day !== null) return words.yearlyAt(day, month, time);
+    }
+
     if (monthField === "*" && dayOfWeekField === "*") {
+      if (dayOfMonthField === "L") return words.lastMonthDayAt(time);
       const day = parsePlainInt(dayOfMonthField, 1, 31);
       if (day !== null) {
         return words.monthDayAt(day, time);

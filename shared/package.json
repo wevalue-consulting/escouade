@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "cron-parser": "^5",
     "zod": "^4.4.3"
   },
   "devDependencies": {
