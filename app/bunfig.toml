@@ -1,3 +1,8 @@
+# Escouade (#1016) : aucun rapport de plantage de Bun vers bun.report pour ce qui se lance d'ici. Bun ne
+# lit que le bunfig.toml du dossier courant : chaque dossier qui a un package.json a le sien
+# (tests/do-not-track.test.ts).
+telemetry = false
+
 [test]
 # The same declaration as the bunfig.toml at the repository root, with the paths written relative to
 # this directory.

@@ -16,6 +16,9 @@
  *   il l'emporte sur un `env_file` (`.env`, `egress.env`) et sur une image publiée avant #994 ;
  * - dans l'image tout-en-un, chaque script s6 qui lance Bun le pose avant de le lancer ;
  * - `scripts/start.sh` l'exporte avant son premier `bun` ;
+ * - Escouade (#1016) : ce qui se lance à la main d'un dossier du dépôt (`bun run dev`, `db:migrate`,
+ *   un script) est coupé par `telemetry = false` dans le `bunfig.toml` de ce dossier, le seul que Bun
+ *   lise ; `bun test`, que ce réglage n'arrête pas, par un script préchargé ;
  * - un chart Helm, s'il en revient un (le dernier a été retiré par #105), le pose aussi.
  *
  * Nulle part `DO_NOT_TRACK` ne vaut autre chose que `1`. Les compositions de `tests/fixtures/` sont
@@ -39,6 +42,9 @@ const SUIVIS = execFileSync("git", ["ls-files", "-z"], {
 }).split("\0");
 
 const lire = (chemin: string) => readFileSync(join(RACINE, chemin), "utf8");
+
+/** Un `bun test` qui dit ce que `getenv(3)` rend, lancé par le test plus bas. */
+const FIXTURE = "tests/fixtures/getenv-do-not-track.test.ts";
 
 /** Les lignes d'un Dockerfile ou d'un script shell, sans les commentaires. */
 const lignesUtiles = (texte: string) =>
@@ -127,10 +133,43 @@ function dockerfileDuService(
   return normalize(join(dirname(composition), contexte, fichier));
 }
 
-function serviceLanceBun(composition: string, service: Service): boolean {
+/**
+ * Les noms d'une image : tel qu'il est écrit, et la valeur par défaut de `${NOM:-défaut}`, si bien que
+ * deux services qui la nomment autrement sont rapprochés.
+ */
+function nomsDImage(image: string | undefined): string[] {
+  if (!image) return [];
+  const defaut = /^\$\{[A-Z0-9_]+:?-(.+)\}$/.exec(image)?.[1];
+  return defaut ? [image, defaut] : [image];
+}
+
+/** Les images que cette composition construit par un Dockerfile qui lance Bun (#1016). */
+function imagesBun(
+  composition: string,
+  services: Record<string, Service>,
+): Set<string> {
+  return new Set(
+    Object.values(services).flatMap((service) => {
+      const dockerfile = dockerfileDuService(composition, service);
+      return dockerfile && lanceBun(lire(dockerfile))
+        ? nomsDImage(service.image)
+        : [];
+    }),
+  );
+}
+
+function serviceLanceBun(
+  composition: string,
+  service: Service,
+  services: Record<string, Service>,
+): boolean {
   const dockerfile = dockerfileDuService(composition, service);
   if (dockerfile && lanceBun(lire(dockerfile))) return true;
   if (service.image?.startsWith("oven/bun")) return true;
+  // Une image construite par un autre service, reprise par son seul nom.
+  const construites = imagesBun(composition, services);
+  if (nomsDImage(service.image).some((nom) => construites.has(nom)))
+    return true;
   return LANCE_BUN.test(
     JSON.stringify([
       service.command,
@@ -167,8 +206,11 @@ describe("les services des compositions qui lancent Bun (#994)", () => {
 
   test("docker-compose.yml : chaque service Bun est vu comme tel", () => {
     // Le repérage lui-même : une règle qui ne verrait aucun service passerait sans rien vérifier.
-    const bun = Object.entries(servicesDe("docker-compose.yml"))
-      .filter(([, service]) => serviceLanceBun("docker-compose.yml", service))
+    const services = servicesDe("docker-compose.yml");
+    const bun = Object.entries(services)
+      .filter(([, service]) =>
+        serviceLanceBun("docker-compose.yml", service, services),
+      )
       .map(([nom]) => nom)
       .sort();
     expect(bun).toEqual([
@@ -183,11 +225,41 @@ describe("les services des compositions qui lancent Bun (#994)", () => {
     ]);
   });
 
+  test("un service qui reprend par son seul nom une image Bun construite ici est vu comme tel (#1016)", () => {
+    const services = servicesDe("docker-compose.yml");
+    const image = services.server?.image;
+    expect(image).toBeDefined();
+    for (const reprise of nomsDImage(image))
+      expect({
+        reprise,
+        bun: serviceLanceBun(
+          "docker-compose.yml",
+          { image: reprise },
+          services,
+        ),
+      }).toEqual({ reprise, bun: true });
+    expect(
+      serviceLanceBun(
+        "docker-compose.yml",
+        { image: "busybox:1.37" },
+        services,
+      ),
+    ).toBe(false);
+  });
+
+  // Une image publiée ailleurs : rien ne dit qu'elle lance Bun, et elle le peut (#1016).
+  test('docker-compose.yml : DO_NOT_TRACK "1" dans le harnais choisi', () => {
+    const harnais = servicesDe("docker-compose.yml")["agent-harness"];
+    expect(valeurDans(harnais?.environment, "DO_NOT_TRACK")).toBe("1");
+  });
+
   for (const composition of COMPOSITIONS) {
     test(`${composition} : DO_NOT_TRACK "1" dans chaque service qui lance Bun`, () => {
       const services = servicesDe(composition);
       const manquants = Object.entries(services)
-        .filter(([, service]) => serviceLanceBun(composition, service))
+        .filter(([, service]) =>
+          serviceLanceBun(composition, service, services),
+        )
         .filter(
           ([, service]) =>
             valeurDans(service.environment, "DO_NOT_TRACK") !== "1",
@@ -227,8 +299,12 @@ describe("l'image tout-en-un (#994)", () => {
   for (const chemin of S6) {
     test(`${chemin} : DO_NOT_TRACK=1 posé avant de lancer Bun`, () => {
       const lignes = lignesUtiles(lire(chemin));
-      const pose = lignes.findIndex((ligne) =>
-        /(^|\s)(export\s+)?DO_NOT_TRACK=1(\s|$)/.test(ligne),
+      // Exporté, ou écrit dans la commande qui lance Bun (`env -i … DO_NOT_TRACK=1 … bun`). Seule sur
+      // sa ligne et sans `export`, l'affectation ne passe pas au processus lancé (#1016).
+      const pose = lignes.findIndex(
+        (ligne) =>
+          /(^|\s)export\s+DO_NOT_TRACK=1(\s|$)/.test(ligne) ||
+          /(^|\s)DO_NOT_TRACK=1\s+\S/.test(ligne),
       );
       const bun = lignes.findLastIndex((ligne) => LANCE_BUN.test(ligne));
       expect({
@@ -249,6 +325,63 @@ test("scripts/start.sh exporte DO_NOT_TRACK=1 avant son premier bun (#994)", () 
   expect(exporte).toBeGreaterThan(-1);
   expect(exporte).toBeLessThan(premierBun);
   expect(autresValeurs(lire("scripts/start.sh"))).toEqual([]);
+});
+
+describe("ce qui se lance d'un dossier du dépôt (#1016)", () => {
+  /** Chaque dossier d'où l'on lance Bun : ceux qui ont un `package.json`, racine comprise. */
+  const DOSSIERS = SUIVIS.filter((chemin) =>
+    /(^|\/)package\.json$/.test(chemin),
+  ).map((chemin) => dirname(chemin));
+
+  test("les dossiers se lisent", () => {
+    expect(DOSSIERS).toContain(".");
+    expect(DOSSIERS).toContain("server");
+    expect(DOSSIERS).toContain("agent-computer");
+  });
+
+  for (const dossier of DOSSIERS) {
+    test(`${dossier}/bunfig.toml : telemetry = false, et le script des tests`, () => {
+      const chemin = normalize(join(dossier, "bunfig.toml"));
+      expect(SUIVIS).toContain(chemin);
+      const lu = Bun.TOML.parse(lire(chemin)) as {
+        telemetry?: unknown;
+        test?: { preload?: string[] };
+      };
+      const precharges = (lu.test?.preload ?? []).map((script) =>
+        normalize(join(dossier, script)),
+      );
+      expect({
+        dossier,
+        telemetry: lu.telemetry,
+        // Les exemples se copient hors du dépôt : ils n'ont pas de test, et rien à précharger.
+        tests:
+          dossier.startsWith("examples/") ||
+          precharges.includes("scripts/sans-rapport-de-plantage.ts") ||
+          precharges.includes("server/scripts/test-preload.ts"),
+      }).toEqual({ dossier, telemetry: false, tests: true });
+    });
+  }
+
+  test("dans bun test, la bibliothèque C lit DO_NOT_TRACK=1, comme Bun au moment d'un plantage", () => {
+    // Lu dans un `bun test` à part, lancé sans la variable : celui-ci peut l'avoir reçue.
+    const environnement = { PATH: process.env.PATH ?? "", HOME: "/nulle-part" };
+    for (const dossier of ["", "server", "worker"]) {
+      const lu = Bun.spawnSync(
+        [process.execPath, "test", join(RACINE, FIXTURE)],
+        {
+          cwd: join(RACINE, dossier),
+          env: environnement,
+          stdout: "pipe",
+          stderr: "pipe",
+        },
+      );
+      const sortie = lu.stdout.toString() + lu.stderr.toString();
+      expect({ dossier, lu: /GETENV (\S+)/.exec(sortie)?.[1] }).toEqual({
+        dossier,
+        lu: "1",
+      });
+    }
+  }, 30_000);
 });
 
 test("un chart Helm, s'il en revient un, pose DO_NOT_TRACK=1 (#994, #105)", () => {

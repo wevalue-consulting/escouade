@@ -19,6 +19,7 @@ describe("what the supervisor tells a computer about its browser", () => {
     ).toEqual([
       "COMPUTER_BOT_ID=invoice-collector",
       "COMPUTER_SEPARATE_WORKSPACES=on",
+      "DO_NOT_TRACK=1",
       `COMPUTER_TOKEN=${INVOICE_COLLECTOR_TOKEN}`,
       "COMPUTER_BROWSER_MODE=headed",
     ]);
@@ -33,6 +34,7 @@ describe("what the supervisor tells a computer about its browser", () => {
     ).toEqual([
       "COMPUTER_BOT_ID=invoice-collector",
       "COMPUTER_SEPARATE_WORKSPACES=on",
+      "DO_NOT_TRACK=1",
       `COMPUTER_TOKEN=${INVOICE_COLLECTOR_TOKEN}`,
     ]);
   });
@@ -48,6 +50,8 @@ describe("what the supervisor tells a computer about its browser", () => {
     expect(
       environment.some((line) => line.startsWith("COMPUTER_BOT_ID=")),
     ).toBe(false);
+    // Escouade (#1016) : même depuis une image qui ne le pose pas elle-même.
+    expect(environment).toContain("DO_NOT_TRACK=1");
     // Told whose it is, so Record runs in its Bots' browsers there.
     expect(environment).toContain("COMPUTER_PERSON_ID=u-ada");
   });

@@ -117,6 +117,10 @@ export function environmentForCommand(
    * COMPUTER_SHELL_ENV, which is copied above.
    */
   if (env.DEBIAN_FRONTEND === undefined) env.DEBIAN_FRONTEND = "noninteractive";
+  // Escouade (#1016) : un `bun` lancé par le Bot n'envoie aucun rapport s'il plante, comme ceux que
+  // lance Escouade (#994), et d'autres outils lisent la même variable. Même règle : COMPUTER_SHELL_ENV
+  // l'emporte.
+  if (env.DO_NOT_TRACK === undefined) env.DO_NOT_TRACK = "1";
   return env;
 }
 

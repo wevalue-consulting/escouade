@@ -73,6 +73,22 @@ describe("what a command inherits", () => {
     expect(JSON.stringify(env)).not.toContain("sk-secret");
   });
 
+  test("DO_NOT_TRACK is set, whatever the process had, unless an operator names it (#1016)", () => {
+    expect(environmentForCommand(source(), workspaceHome).DO_NOT_TRACK).toBe(
+      "1",
+    );
+    expect(
+      environmentForCommand(source({ DO_NOT_TRACK: "0" }), workspaceHome)
+        .DO_NOT_TRACK,
+    ).toBe("1");
+    expect(
+      environmentForCommand(
+        source({ DO_NOT_TRACK: "0", COMPUTER_SHELL_ENV: "DO_NOT_TRACK" }),
+        workspaceHome,
+      ).DO_NOT_TRACK,
+    ).toBe("0");
+  });
+
   test("HOME is the workspace, not the process's home", () => {
     const env = environmentForCommand(source(), workspaceHome);
     expect(env.HOME).toBe(workspaceHome);
