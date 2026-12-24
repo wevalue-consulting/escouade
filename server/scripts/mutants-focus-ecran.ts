@@ -2,7 +2,8 @@
 // Copyright (c) 2026 WeValue Consulting
 /**
  * Mutants du focus à un changement d'écran (#832) : à la fin d'une navigation qui change de chemin,
- * le focus va au titre du nouvel écran (`h1` de `PageShell`), ou à son cadre (`<main>`), sauf pour un
+ * le focus va au titre du nouvel écran (`h1` de `PageShell`, ou celui de l'écran, #976), ou à son cadre
+ * (`<main>`), sauf pour un
  * paramètre de l'adresse, des données relues, le premier affichage, un écran qui a déjà le focus, un
  * onglet de l'écran, et un menu ou une fenêtre ouverts.
  *
@@ -110,8 +111,8 @@ const MUTANTS: Mutant[] = [
     name: "le focus va au cadre même quand l'écran a un titre",
     group: "Où",
     file: SCREEN_FOCUS,
-    from: "return (screen ?? doc).querySelector<HTMLElement>(SCREEN_TITLE) ?? screen;",
-    to: "return screen;",
+    from: "  if (title || !screen) return title;\n",
+    to: "  if (screen) return screen;\n",
     suites: [FOCUS],
   },
   {
@@ -123,10 +124,50 @@ const MUTANTS: Mutant[] = [
     suites: [FOCUS],
   },
   {
+    name: "le `h1` d'un écran sans `PageShell` ne reçoit pas le focus (#976)",
+    group: "Où",
+    file: SCREEN_FOCUS,
+    from: "if (!heading.closest(NOT_SCREEN_TITLE)) return heading;",
+    to: "break;",
+    suites: [FOCUS],
+  },
+  {
+    name: "un titre écrit dans une conversation passe pour celui de l'écran (#976)",
+    group: "Où",
+    file: SCREEN_FOCUS,
+    from: "if (!heading.closest(NOT_SCREEN_TITLE)) return heading;",
+    to: "return heading;",
+    suites: [FOCUS],
+  },
+  {
+    name: "le titre du panneau de détails passe pour celui de l'écran (#976)",
+    group: "Où",
+    file: SCREEN_FOCUS,
+    from: '[data-streamdown], [data-slot="detail-pane"]',
+    to: "[data-streamdown]",
+    suites: [FOCUS],
+  },
+  {
+    name: "changer de fenêtre fait perdre le focus au cadre (#976)",
+    group: "Où",
+    file: SCREEN_FOCUS,
+    from: "    if (doc.hasFocus()) release();\n    else doc",
+    to: "    release();\n    doc",
+    suites: [FOCUS],
+  },
+  {
+    name: "le cadre reste focalisable quand le focus l'a quitté pendant l'absence (#976)",
+    group: "Où",
+    file: SCREEN_FOCUS,
+    from: "    if (doc.activeElement !== target) release();\n  };\n",
+    to: "  };\n",
+    suites: [FOCUS],
+  },
+  {
     name: "le cadre reste focalisable après avoir perdu le focus",
     group: "Où",
     file: SCREEN_FOCUS,
-    from: '  else target.addEventListener("blur", release, { once: true });\n',
+    from: '  else target.addEventListener("blur", onBlur);\n',
     to: "",
     suites: [FOCUS],
   },
@@ -134,7 +175,7 @@ const MUTANTS: Mutant[] = [
     name: "un cadre qui refuse le focus reste focalisable",
     group: "Où",
     file: SCREEN_FOCUS,
-    from: "  if (target.ownerDocument.activeElement !== target) release();\n  else ",
+    from: "  if (doc.activeElement !== target) release();\n  else ",
     to: "  ",
     suites: [FOCUS],
   },
@@ -164,11 +205,35 @@ const MUTANTS: Mutant[] = [
     suites: [FOCUS],
   },
   {
-    name: "un menu qui rend le focus à la page le voit repris par le titre",
+    name: "un menu qui rend le focus au nouvel écran le voit repris par le titre",
     group: "Menus et fenêtres",
     file: SCREEN_FOCUS,
-    from: "    if (!focusLost(active, doc)) return;\n",
-    to: "",
+    from: "if (screenOf(doc)?.contains(active) || active?.closest(HOLDS_FOCUS)) return;",
+    to: "if (active?.closest(HOLDS_FOCUS)) return;",
+    suites: [FOCUS],
+  },
+  {
+    name: "un menu qui rend le focus à une autre fenêtre le voit repris par le titre (#976)",
+    group: "Menus et fenêtres",
+    file: SCREEN_FOCUS,
+    from: "if (screenOf(doc)?.contains(active) || active?.closest(HOLDS_FOCUS)) return;",
+    to: "if (screenOf(doc)?.contains(active)) return;",
+    suites: [FOCUS],
+  },
+  {
+    name: "un menu qui rend le focus à la barre de gauche l'y laisse (#976)",
+    group: "Menus et fenêtres",
+    file: SCREEN_FOCUS,
+    from: "if (screenOf(doc)?.contains(active) || active?.closest(HOLDS_FOCUS)) return;",
+    to: "if (!focusLost(active, doc)) return;",
+    suites: [FOCUS],
+  },
+  {
+    name: "un paramètre qui change pendant qu'un menu se ferme arrête l'attente (#976)",
+    group: "Menus et fenêtres",
+    file: SCREEN_FOCUS,
+    from: '    if ("stay" in next) return;\n',
+    to: '    waiting();\n    waiting = () => {};\n    if ("stay" in next) return;\n',
     suites: [FOCUS],
   },
   {

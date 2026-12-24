@@ -4902,8 +4902,10 @@ forcées de Windows), il devient un contour aux couleurs de votre système.
 **Disponible.** Quand vous ouvrez un autre écran, par la barre de gauche, un lien ou le bouton
 Retour du navigateur, le focus va au titre du nouvel écran (#832). Au clavier, la touche Tab mène
 alors au contenu de cet écran, sans retraverser la barre de gauche. Un lecteur d'écran annonce le
-titre, par exemple « Paramètres, titre de niveau 1 ». Un écran sans titre, comme l'accueil, prend le
-focus sur l'ensemble de son contenu, qu'un lecteur d'écran annonce comme la région principale.
+titre, par exemple « Paramètres, titre de niveau 1 ». C'est aussi le cas à l'accueil, dans le
+navigateur, et après **Voir le profil** dans le menu d'une ligne de la barre de gauche (#976). Un écran
+sans titre prend le focus sur l'ensemble de son contenu, qu'un lecteur d'écran annonce comme la région
+principale. Si vous passez à une autre fenêtre puis revenez, le focus est toujours là.
 
 Le focus reste où il est :
 
