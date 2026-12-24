@@ -195,6 +195,12 @@ import { FollowScroll, RESUME_PX, useFollowIntent } from "./follow-intent";
 import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
 import { LectureAgenda } from "./lecture-agenda";
 import { MessageMarks } from "./message-reactions";
+import {
+  OUBLIER,
+  RelireSouvenirs,
+  SouvenirRetenu,
+  souvenirRetenu,
+} from "./souvenir-retenu";
 import { waitingForNetwork } from "./offline-notice";
 import { usePacedReveal } from "./paced-reveal";
 import {
@@ -2515,6 +2521,17 @@ const ToolRow = memo(function ToolRow({
               group={{ kind: "tools", id, steps }}
             />
           )}
+          {/* #2186 : hors du repli, pour que la personne lise ce qui est retenu d'elle. */}
+          {steps.map(({ id: etape, result, toolCall }) => {
+            if (toolCall.function.name === OUBLIER)
+              return result === undefined ? null : (
+                <RelireSouvenirs key={etape} />
+              );
+            const souvenir = souvenirRetenu(toolCall.function.name, result);
+            return souvenir ? (
+              <SouvenirRetenu id={souvenir} key={etape} />
+            ) : null;
+          })}
         </Arriving>
       </TurnInFlightContext.Provider>
     </ApprovalScopeContext.Provider>

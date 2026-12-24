@@ -161,6 +161,30 @@ test("a Bot in the personal edition is offered no memory tools, and in the team 
   ]);
 });
 
+test("#2186, une correction fait oublier le fait observé, jamais ce que la personne a demandé de retenir", () => {
+  const tools = memoryTools({
+    store: {} as MemoryStore,
+    ingestion: {} as MemoryIngestion,
+    ownerUserId: "u1",
+    agentId: "bot",
+  });
+  const description = (name: string) =>
+    tools.find((tool) => tool.name === name)?.description;
+  expect(description("save_observed_memory")).toContain(
+    "delete that one first with forget_personal_memory",
+  );
+  // Un fait oublié ne revient pas de lui-même (`formMemory`) : revenir sur sa correction se demande.
+  expect(description("save_observed_memory")).toContain(
+    "If the answer says forgotten",
+  );
+  expect(description("forget_personal_memory")).toContain(
+    "when they correct a fact you observed yourself",
+  );
+  expect(description("forget_personal_memory")).toContain(
+    "Never delete a fact the person told you to remember without asking them",
+  );
+});
+
 test("the personal edition puts no memory in a Bot's turn and its sweep reads no source", async () => {
   const calls: string[] = [];
   const parts = {
