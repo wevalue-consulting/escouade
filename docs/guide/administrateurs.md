@@ -4836,7 +4836,9 @@ texte long, comme ailleurs. Le registre inscrit chaque lecture et chaque écritu
 
 Quand la réponse de Microsoft à une lecture se coupe, tarde trop ou ne se lit pas, le collègue IA lit
 une erreur, jamais une liste vide : il ne conclut pas qu'il n'y a aucun courriel ou aucun fichier.
-Escouade relance la lecture d'elle-même après une coupure, pas après un délai dépassé. Si seule la
+Escouade relance d'elle-même la lecture d'un courriel, d'une liste de courriels ou de fichiers, ou de
+la fiche d'un fichier, quand la réponse se coupe. Elle ne relance ni un délai dépassé, ni la lecture de
+l'agenda, ni le contenu d'un fichier coupé pendant son téléchargement. Si seule la
 liste des pièces jointes d'un courriel manque, il lit le courriel et sait qu'il a des pièces jointes
 (#1992).
 

@@ -61,6 +61,12 @@ const MUTANTS: Mutant[] = [
     from: "    if (piecesInconnues)\n",
     to: "    if (false)\n",
   },
+  {
+    ...commun,
+    name: "une réponse trop longue passe pour un corps illisible",
+    from: "  if (error instanceof ReponseIllisible) return error;\n  throw error;\n",
+    to: '  if (error instanceof ReponseIllisible) return error;\n  return new ReponseIllisible("cut");\n',
+  },
 ];
 
 await jouerLesMutants(MUTANTS, { needsDatabase: new Set() });

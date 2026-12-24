@@ -41,7 +41,18 @@ function graphRepond(reponses: [string, () => Response][]) {
   }) as typeof fetch;
 }
 const appeler = (outil: string, args: Record<string, unknown>) =>
-  callTool({ url: "https://graph.example/v1.0", token: "jeton" }, outil, args);
+  callTool(
+    {
+      url: "https://graph.example/v1.0",
+      token: "jeton",
+      actorId: "alice",
+      saveFileToComputer: async () => {
+        throw new Error("rien ne devait être copié");
+      },
+    },
+    outil,
+    args,
+  );
 
 const FICHIER = { driveId: "b!disque", itemId: "01FICHIER" };
 const LECTURES: [string, Record<string, unknown>][] = [
@@ -50,6 +61,7 @@ const LECTURES: [string, Record<string, unknown>][] = [
   ["read_mail", { messageId: "AAMk-1" }],
   ["search_files", { query: "budget" }],
   ["read_file", FICHIER],
+  ["save_file_to_computer", FICHIER],
 ];
 const FIN =
   "Nothing was read, so do not conclude that nothing exists: ask again, or tell the person.";
@@ -101,6 +113,23 @@ describe("un corps illisible est une erreur (#1992)", () => {
 });
 
 describe("ce qui ne change pas (#1992)", () => {
+  test("une liste de pièces jointes ou une fiche trop longue reste dite trop longue (#519)", async () => {
+    const tropLong = () => new Response("x".repeat(2_000_001));
+    graphRepond([
+      ["/attachments", tropLong],
+      ["/items/", tropLong],
+      ["", () => Response.json({ id: "AAMk-1", hasAttachments: true })],
+    ]);
+    for (const [outil, args] of [
+      ["read_mail", { messageId: "AAMk-1" }],
+      ["read_file", FICHIER],
+    ] as const) {
+      const lue = await appeler(outil, args);
+      expect(lue.isError).toBe(true);
+      expect(lue.text).toContain("answered with more than 2000000 characters");
+    }
+  });
+
   test.each([
     ["list_recent_mail", {}],
     ["search_mail", { query: "budget" }],
