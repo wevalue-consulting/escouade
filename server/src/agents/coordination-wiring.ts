@@ -16,6 +16,7 @@ import type { Database } from "../db/client";
 import { channelMemberships, workItems } from "../db/schema";
 import type { DeliveryScope } from "../delivery/types";
 import type { PeopleStore } from "../people/store";
+import { groupScopeForThread } from "../plugins/group-source";
 import type { PluginStore } from "../plugins/store";
 import { REFUSAL_MARKER } from "../plugins/tools";
 import { createPrivateShareCheck } from "../proactive/private-share";
@@ -23,6 +24,7 @@ import { createWorkQueue } from "../work/queue";
 import { type RunAssertion, readRunAssertion } from "./callback-token";
 import { type HandoffDesk, resolveAddressedBot } from "./handoff";
 import {
+  authoriseApresRelais,
   authoriseCoordinationRun,
   createCoordinationTools,
   readCoordinationHandoffClaim,
@@ -151,6 +153,17 @@ export function wireCoordination(deps: {
     channelStore,
   } = deps;
   const personQuestions = createWorkQueue(database);
+  const canUseBot = async (scope: { actorId: string; botId: string }) => {
+    const person = await peopleStore.find(scope.actorId);
+    if (!person || person.revoked) return false;
+    return (
+      (await agentProfileStore.get(
+        await actorFor(scope.actorId),
+        scope.botId,
+      )) !== null
+    );
+  };
+  const porteeDuGroupe = groupScopeForThread(database, config.services ?? []);
   const coordination = createCoordinationTools({
     desk: handoffDesk,
     caps: config.handoff,
@@ -233,18 +246,16 @@ export function wireCoordination(deps: {
     auditStore: bootAuditStore,
     authoriseRun: (run) =>
       authoriseCoordinationRun(run, {
-        canUseBot: async (scope) => {
-          const person = await peopleStore.find(scope.actorId);
-          if (!person || person.revoked) return false;
-          return (
-            (await agentProfileStore.get(
-              await actorFor(scope.actorId),
-              scope.botId,
-            )) !== null
-          );
-        },
+        canUseBot,
         sourceThread: sourceForCoordinationRun,
         delegationFor: (claim) => readCoordinationHandoffClaim(database, claim),
+      }),
+    authoriseApresRelais: (run) =>
+      authoriseApresRelais(run, {
+        canUseBot,
+        sourceThread: sourceForCoordinationRun,
+        lectureSeule: async (threadId, actorId) =>
+          (await porteeDuGroupe(threadId, actorId))?.readOnly === true,
       }),
     route: async (question) => {
       /*
