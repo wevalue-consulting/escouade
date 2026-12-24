@@ -66,7 +66,8 @@ import type { ChannelStore } from "./routes";
  * - **Ce qui reste en base.** Une ligne prise dont le message est déjà dans l'historique (l'onglet a
  *   été fermé avant de le dire) s'efface ici. Une ligne prise depuis {@link STALE_CLAIM_MS} sans
  *   que son message soit dans l'historique ni que le fil travaille (l'onglet a été fermé entre la
- *   prise et le tour) revient en attente ; pas tant qu'un run de ce processus tourne dans ce fil (un
+ *   prise et le tour) revient en attente. Un tour commencé a déjà son message dans l'historique
+ *   (`runtime/tour-commence.ts`, #2050) : coupé par un arrêt du serveur, il ne repart pas. Ni non plus tant qu'un run de ce processus tourne dans ce fil (un
  *   onglet fermé dont le run continue ici), et elle s'efface si ce run a déjà mis son message dans
  *   le fil, en mémoire avant la base.
  * - **Un message lu entre deux pas** (#428, `remiseEntreDeuxPas`) : une fois le tour fini, son texte

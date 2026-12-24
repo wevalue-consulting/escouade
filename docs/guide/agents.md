@@ -311,7 +311,9 @@ vous êtes arrêté », ou un compte rendu par parties, avant de le relire ou de
 la conversation (#2012). À la réouverture, le collègue IA vous dit : « Ma réponse a été interrompue
 par un arrêt du serveur, et ce que j'avais commencé est peut-être déjà fait : vérifiez avant de me le
 redemander. » Le début de sa réponse et ses étapes ne sont pas gardés. Il ne reprend pas de lui-même :
-vérifiez, par exemple dans l'application où il écrivait, puis redemandez-lui si besoin.
+vérifiez, par exemple dans l'application où il écrivait, puis redemandez-lui si besoin. Il en va de
+même d'un message en attente que le serveur lui envoyait sans page ouverte, ou qu'il avait lu entre
+deux étapes (#2050).
 
 Hors du navigateur, une réponse coupée n'est jamais relancée : la même demande serait coupée au
 même endroit, pour un appel complet au modèle à chaque essai. Une tâche confiée, une routine, une
@@ -516,7 +518,9 @@ chacune de ses étapes, et en tient compte pour la suite sans attendre la fin du
   reçoit pas. Rien ne part au nom d'une personne écartée : ses messages l'attendent. Si l'envoi
   échoue, ils reviennent en attente, à leur place ; après trois échecs, le serveur ne réessaie plus,
   et ils partent quand vous rouvrez la conversation. Tant qu'un message attend ainsi, le serveur
-  n'envoie rien de plus récent avant lui.
+  n'envoie rien de plus récent avant lui. Si le serveur s'arrête pendant la réponse à ce message, il ne
+  le renvoie pas : le collègue IA a pu agir. La conversation garde le message et dit l'interruption
+  (#2050).
 - **Une page rechargée ou fermée en plein tour** ne retient pas vos messages : la page redit au
   serveur, toutes les 30 secondes, que son tour continue. Sans nouvelles d'elle pendant 2 minutes,
   le serveur tient ce tour pour fini, et vos messages partent 30 secondes plus tard si aucune page

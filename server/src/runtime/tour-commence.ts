@@ -5,8 +5,8 @@
  * Escouade (#2012) : la trace d'un tour commencé, écrite avant sa fin.
  *
  * Un tour ne s'écrit en base qu'une fois fini. Le serveur arrêté pendant qu'il tourne, par une mise à
- * jour ou une panne, la demande de la personne disparaissait avec lui. Dès qu'un tour du navigateur
- * commence, sa demande entre donc dans la conversation enregistrée, avec une ligne à part dans
+ * jour ou une panne, la demande de la personne disparaissait avec lui, ou repartait seule depuis la
+ * file des messages (#2050). Dès qu'un tour du navigateur ou de la file commence, sa demande entre donc dans la conversation enregistrée, avec une ligne à part dans
  * `local_thread_runs` : la marque du tour commencé. La fin du tour l'efface en écrivant la sienne.
  * Une marque encore ouverte au démarrage suivant est celle d'un tour que l'arrêt a coupé.
  */
@@ -14,6 +14,7 @@ import { type BaseEvent, EventType } from "@ag-ui/client";
 import { and, eq, gt, like, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { first, type Observable } from "rxjs";
 import type { Database } from "../db/client";
+import { queuedMessages } from "../db/schema/file-d-attente";
 import { localThreadRuns, localThreads } from "../db/schema/threads";
 
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
@@ -82,13 +83,37 @@ export async function garderLaDemande(
     agentId,
     messages,
     debut,
+    duServeur,
   }: Tour & {
     ownerId: string;
     agentId: string;
     messages: readonly { role: string; id?: unknown }[];
     debut: Date;
+    /**
+     * Escouade (#2050) : un tour que le serveur lance. Sa demande n'est gardée que si c'est un message
+     * de la file ; les autres tours du serveur ont leur propre trace.
+     */
+    duServeur: boolean;
   },
 ): Promise<{ nouvelle: boolean; ajoutes: number } | undefined> {
+  let demande = messages.filter((message) => message.role === "user");
+  if (duServeur) {
+    const pris = await tx
+      .select({
+        id: sql<string>`coalesce(${queuedMessages.answerMessageId}, ${queuedMessages.messageId})`,
+      })
+      .from(queuedMessages)
+      .where(
+        and(
+          eq(queuedMessages.threadId, threadId),
+          eq(queuedMessages.userId, ownerId),
+          eq(queuedMessages.state, "sent"),
+        ),
+      );
+    const ids = new Set<unknown>(pris.map(({ id }) => id));
+    demande = demande.filter(({ id }) => ids.has(id));
+    if (demande.length === 0) return;
+  }
   const [existing] = await tx
     .select({ ownerId: localThreads.ownerId, messages: localThreads.messages })
     .from(localThreads)
@@ -97,8 +122,7 @@ export async function garderLaDemande(
   if (existing && existing.ownerId !== ownerId) return;
   const base = existing?.messages ?? [];
   const connus = new Set(base.map((message) => (message as Message).id));
-  const ajoutes = messages
-    .filter((message) => message.role === "user")
+  const ajoutes = demande
     .map((message) => lisible(message) as Message)
     .filter(({ id }) => !connus.has(id));
   const ecrits = [...base, ...ajoutes];
@@ -198,11 +222,24 @@ export async function direLesToursCoupes(
           )
           .limit(1);
         if (suivant) return;
+        // Escouade (#2050) : lus par le collègue IA pendant ce tour, ils ont pu le faire agir. Dans la
+        // conversation, la file ne les renvoie pas.
+        const lus = await tx
+          .select({ id: queuedMessages.id, content: queuedMessages.text })
+          .from(queuedMessages)
+          .where(
+            and(
+              eq(queuedMessages.threadId, threadId),
+              eq(queuedMessages.state, "read"),
+            ),
+          )
+          .orderBy(queuedMessages.arrival);
         await tx
           .update(localThreads)
           .set({
             messages: [
               ...thread.messages,
+              ...lus.map((message) => ({ ...message, role: "user" })),
               {
                 id: `tour-coupe:${runId.slice(PREFIXE.length)}`,
                 role: "assistant",

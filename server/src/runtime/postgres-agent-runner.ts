@@ -858,7 +858,11 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
     }
     // Une reprise serveur utilise sa continuation contrôlée. Un onglet
     // ancien peut en revanche remettre une copie antérieure à la protection.
-    if (isServerRun(request)) return super.run(request);
+    if (isServerRun(request)) {
+      const tour = super.run(request);
+      quandLeTourCommence(tour, () => this.#garderLaDemande(request, sent));
+      return tour;
+    }
     const scope =
       request.ownerId === undefined ? undefined : { ownerId: request.ownerId };
     const filtre = historiqueGrist(
@@ -895,8 +899,9 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
    * Escouade (#2012) : LA DEMANDE EST ENREGISTRÉE DÈS QUE LE TOUR COMMENCE, avec la marque du tour
    * (`tour-commence.ts`). La fin du tour réécrit la conversation et efface la marque.
    *
-   * Un tour du navigateur seulement. Un tour du serveur a sa propre trace, qui le reprend ou le dit
-   * coupé : la file des messages, une tâche programmée, une validation, un groupe, un relais.
+   * Un tour du navigateur, ou un tour du serveur qui porte un message de la file (#2050). Les autres
+   * tours du serveur ont leur propre trace, qui les reprend ou les dit coupés : une tâche programmée,
+   * une validation, un groupe, un relais.
    */
   #garderLaDemande(
     request: Parameters<InMemoryAgentRunner["run"]>[0],
@@ -917,6 +922,7 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
             agentId: request.agent.agentId ?? "default",
             messages: request.input.messages ?? [],
             debut,
+            duServeur: isServerRun(request),
           }),
         )
         // Le tour continue, et sa fin écrit tout : c'est elle qui signale une base en panne.
