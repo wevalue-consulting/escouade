@@ -74,6 +74,31 @@ const CLICK_EASE = [
 ] as const;
 
 /**
+ * Où va le pointeur, et comment. Escouade (#2192) : à l'arrêt, une position à atteindre d'un coup, et
+ * non rien du tout. Sans elle, `motion` ramenait le pointeur par la course de dix secondes, qui se
+ * répète sans fin.
+ */
+export function pointerCourse(still: boolean) {
+  if (still)
+    return {
+      animate: { left: "55%", top: "20%", scale: 1 },
+      transition: { duration: 0 },
+    };
+  return {
+    animate: {
+      left: ["55%", "55%", "30%", "30%", "64%", "64%", "82%", "82%", "55%"],
+      top: ["20%", "20%", "48%", "48%", "64%", "64%", "76%", "76%", "20%"],
+      scale: [1, 0.75, 1, 0.75, 1, 0.75, 1, 0.75, 1],
+    },
+    transition: {
+      left: { ...TOUR, ease: [...PATH_EASE] },
+      top: { ...TOUR, ease: [...PATH_EASE] },
+      scale: { ...TOUR, ease: [...CLICK_EASE] },
+    },
+  };
+}
+
+/**
  * The agent's pointer, forever mid-errand: browser button, a card, then the Finder's files.
  *
  * Percentages rather than pixels, so the same journey fits whatever size the illustration is
@@ -84,42 +109,9 @@ function PointerCursor({ still }: { still: boolean }) {
 
   return (
     <motion.div
-      animate={
-        reducedMotion
-          ? undefined
-          : {
-              left: [
-                "55%",
-                "55%",
-                "30%",
-                "30%",
-                "64%",
-                "64%",
-                "82%",
-                "82%",
-                "55%",
-              ],
-              top: [
-                "20%",
-                "20%",
-                "48%",
-                "48%",
-                "64%",
-                "64%",
-                "76%",
-                "76%",
-                "20%",
-              ],
-              scale: [1, 0.75, 1, 0.75, 1, 0.75, 1, 0.75, 1],
-            }
-      }
+      {...pointerCourse(reducedMotion)}
       className="absolute top-[20%] left-[55%]"
       initial={false}
-      transition={{
-        left: { ...TOUR, ease: [...PATH_EASE] },
-        top: { ...TOUR, ease: [...PATH_EASE] },
-        scale: { ...TOUR, ease: [...CLICK_EASE] },
-      }}
     >
       {/* Tabler's pointer-2, inlined: the installed icon package predates it. */}
       <svg

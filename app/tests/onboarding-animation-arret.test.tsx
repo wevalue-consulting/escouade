@@ -12,6 +12,8 @@ import {
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import { hasReducedMotionListener, prefersReducedMotion } from "motion/react";
+import { pointerCourse } from "@/components/computer/desktop-illustration";
 import { DEMO_BEAT_MS } from "@/components/onboarding/demo-stage";
 import { IntroReel, SCENE_MS } from "@/components/onboarding/demos/intro-reel";
 import { agentKeys } from "@/lib/agents/queries";
@@ -91,4 +93,33 @@ test("« Arrêter l'animation » la fige, « Relancer l'animation » la reprend"
   expect(temps()).toBe("2");
   attendre(SCENE_MS);
   expect(scene()).toBe(1);
+});
+
+test("à l'arrêt, le pointeur de la scène de l'ordinateur se pose d'un coup, sans course qui se répète", () => {
+  expect(JSON.stringify(pointerCourse(false).animate)).toContain("82%");
+  expect(pointerCourse(true)).toEqual({
+    animate: { left: "55%", top: "20%", scale: 1 },
+    transition: { duration: 0 },
+  });
+});
+
+test("quand le système demande moins de mouvement, l'animation est fixe et n'a pas de bouton", () => {
+  // Ce que `motion` a lu du système, gardé pour toute la passe : posé ici, puis rendu.
+  const avant = [
+    hasReducedMotionListener.current,
+    prefersReducedMotion.current,
+  ];
+  hasReducedMotionListener.current = true;
+  prefersReducedMotion.current = true;
+  try {
+    const { vue, image, temps, scene, attendre } = dessiner();
+    expect(vue.queryAllByRole("button")).toHaveLength(0);
+    expect(image()?.hasAttribute("data-playing")).toBe(false);
+    const pose = [temps(), scene()];
+    attendre(SCENE_MS * 2);
+    expect([temps(), scene()]).toEqual(pose);
+  } finally {
+    hasReducedMotionListener.current = avant[0] === true;
+    prefersReducedMotion.current = avant[1] as boolean | null;
+  }
 });
