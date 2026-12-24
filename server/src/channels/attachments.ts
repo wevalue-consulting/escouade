@@ -71,7 +71,7 @@ import {
   pdfRefusalError,
 } from "../documents/pdf-text";
 import { hasCompoundFileSignature } from "../documents/zip-archive";
-import { sansSuite } from "../runtime/tour-commence";
+import { estUneMarque } from "../runtime/tour-commence";
 import {
   sniffMimeType,
   untypedOfficeUpload,
@@ -222,7 +222,7 @@ async function firstTranscript(
               and(
                 eq(localThreadRuns.threadId, threadId),
                 // Escouade (#2012) : le tour qui commence, ou qu'un arrêt a coupé, n'a rien rendu.
-                not(sansSuite(localThreadRuns.events)),
+                not(estUneMarque(localThreadRuns.runId)),
               ),
             ),
         ),

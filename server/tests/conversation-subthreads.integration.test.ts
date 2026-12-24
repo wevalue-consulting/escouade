@@ -23,8 +23,8 @@ import {
 } from "../src/audit";
 import { createChannelStore } from "../src/channels/routes";
 import {
-  purgeConversationSubthreads,
   linkedRunsQuery,
+  purgeConversationSubthreads,
   purgingSubthreadsOnDelete,
   subagentGuard,
   subthreadsOfConversation,
@@ -516,10 +516,10 @@ describe("supprimer une conversation supprime les fils de ses sous-agents", () =
     for (let i = 0; i < 100 && !(await inBase(parent)); i += 1)
       await Bun.sleep(10);
     const [commence] = await database
-      .select({ events: localThreadRuns.events })
+      .select({ runId: localThreadRuns.runId, events: localThreadRuns.events })
       .from(localThreadRuns)
       .where(eq(localThreadRuns.threadId, parent));
-    expect(JSON.stringify(commence?.events)).toContain("tour-commence");
+    expect(commence?.runId).toStartWith("tour-commence:");
     expect(JSON.stringify(commence?.events)).not.toContain(toolCallId);
 
     const purging = purgingSubthreadsOnDelete(baseStore, {

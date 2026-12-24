@@ -11,8 +11,8 @@ import { isProvisionalOutcome } from "@openbot/shared/approval-outcomes";
 import { personError } from "@openbot/shared/person-messages";
 import { MESSAGE_TROP_LOURD } from "@openbot/shared/pieces-ecartees";
 import { signalRunnerStop } from "@openbot/toolkit/run-stop";
-import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
-import { first, map, type Observable, of } from "rxjs";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { map, of } from "rxjs";
 import type { Database } from "../db/client";
 import { localThreadRuns, localThreads } from "../db/schema/threads";
 import { conserverPreuvesGrist, historiqueGrist } from "./historique-grist";
@@ -23,12 +23,10 @@ import {
   ThreadNotFoundError,
 } from "./local-thread-platform";
 import {
-  avisDuTourCoupe,
-  resteCommence,
-  sansSuite,
-  TOUR_COUPE_LINE,
-  tourCommence,
-  tourCoupe,
+  direLesToursCoupes,
+  effacerLesMarques,
+  garderLaDemande,
+  quandLeTourCommence,
 } from "./tour-commence";
 
 /**
@@ -686,7 +684,8 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
     options: PostgresAgentRunnerOptions,
   ): Promise<PostgresAgentRunner> {
     const runner = new PostgresAgentRunner(options);
-    if (options.direLesToursCoupes) await runner.#direLesToursCoupes();
+    if (options.direLesToursCoupes)
+      await direLesToursCoupes(options.database, runner.#onWriteError);
     await runner.hydrate();
     return runner;
   }
@@ -887,156 +886,42 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
         input: { ...request.input, messages, state, resume },
       };
     const tour = super.run(request);
-    this.#garderLaDemande(tour, request, sent);
+    quandLeTourCommence(tour, () => this.#garderLaDemande(request, sent));
     return tour.pipe(map(filtre.evenementDuTour));
   }
 
   /**
    * Escouade (#2012) : LA DEMANDE EST ENREGISTRÉE DÈS QUE LE TOUR COMMENCE, avec la marque du tour
-   * (`tour-commence.ts`). La fin du tour réécrit les deux.
+   * (`tour-commence.ts`). La fin du tour réécrit la conversation et efface la marque.
    *
-   * - Au premier `RUN_STARTED`, pas avant : un message refusé avant son tour (`refusedBeforeStart`)
-   *   n'entre pas dans la conversation.
-   * - Un tour du navigateur seulement. Un tour du serveur a sa propre trace, qui le reprend ou le dit
-   *   coupé : la file des messages, une tâche programmée, une validation, un groupe, un relais.
-   * - Rien d'autre que les messages de la personne que la base n'a pas : ni coupe, ni réécriture.
+   * Un tour du navigateur seulement. Un tour du serveur a sa propre trace, qui le reprend ou le dit
+   * coupé : la file des messages, une tâche programmée, une validation, un groupe, un relais.
    */
   #garderLaDemande(
-    tour: Observable<BaseEvent>,
     request: Parameters<InMemoryAgentRunner["run"]>[0],
     sent: SentMessages,
   ) {
     const { threadId } = request;
     const thread = ɵGLOBAL_STORE.peek(threadId);
     if (!thread) return;
-    const { runId } = request.input;
-    const agentId = request.agent.agentId ?? "default";
-    const demande = (request.input.messages ?? []).filter(
-      (message) => message.role === "user",
-    );
-    tour
-      .pipe(first((event) => event.type === EventType.RUN_STARTED))
-      .subscribe({
-        next: () => {
-          const now = new Date();
-          this.#chain(threadId, () =>
-            this.#database.transaction(async (tx) => {
-              const [existing] = await tx
-                .select({
-                  ownerId: localThreads.ownerId,
-                  messages: localThreads.messages,
-                })
-                .from(localThreads)
-                .where(eq(localThreads.id, threadId))
-                .for("update");
-              // Retirée, ou à quelqu'un d'autre en base : la fin du tour le dira (`#enqueue`).
-              if (this.#purged.has(threadId)) return;
-              if (existing && existing.ownerId !== thread.ownerId) return;
-              const base = existing?.messages ?? [];
-              const ids = new Set(base.map(messageId));
-              const ajoutes = demande.filter(
-                (message) => !ids.has(messageId(message)),
-              );
-              const messages = [...base, ...ajoutes];
-              await tx
-                .insert(localThreads)
-                .values({
-                  id: threadId,
-                  ownerId: thread.ownerId,
-                  agentId,
-                  messages,
-                  createdAt: now,
-                  updatedAt: now,
-                })
-                .onConflictDoUpdate({
-                  target: localThreads.id,
-                  set:
-                    ajoutes.length > 0
-                      ? { messages, updatedAt: now }
-                      : { updatedAt: now },
-                });
-              await tx
-                .insert(localThreadRuns)
-                .values({
-                  threadId,
-                  runId,
-                  agentId,
-                  events: tourCommence({ threadId, runId }),
-                  createdAt: now,
-                })
-                .onConflictDoNothing();
-              // La base a maintenant ce message : à la fin, le tour ne doit pas passer pour un
-              // « Régénérer », qui ne renvoie que des messages connus.
-              if (ajoutes.length > 0) sent.mayCut = false;
-              // Née de ce tour, la conversation en base est bien celle de la mémoire.
-              if (!existing) this.#fromBase.add(thread);
-            }),
-          ).catch(() => undefined);
-        },
-        // Aucun `RUN_STARTED`, ou un tour en erreur : la fin du tour s'en charge.
-        error: () => undefined,
-      });
-  }
-
-  /**
-   * Escouade (#2012) : les tours commencés que l'arrêt précédent a coupés. La demande est déjà dans la
-   * conversation ; le collègue IA y ajoute qu'il a été interrompu. Rien n'est relancé. Une panne ici
-   * n'empêche pas de démarrer : la marque reste, et le démarrage suivant le dira.
-   */
-  async #direLesToursCoupes(): Promise<void> {
-    const coupes = await this.#database
-      .select({
-        threadId: localThreadRuns.threadId,
-        runId: localThreadRuns.runId,
-        createdAt: localThreadRuns.createdAt,
-      })
-      .from(localThreadRuns)
-      .where(resteCommence(localThreadRuns.events));
-    for (const { threadId, runId, createdAt } of coupes)
-      await this.#database
-        .transaction(async (tx) => {
-          const [thread] = await tx
-            .select({ messages: localThreads.messages })
-            .from(localThreads)
-            .where(eq(localThreads.id, threadId))
-            .for("update");
-          if (!thread) return;
-          // Un tour plus récent est enregistré : seule l'écriture de celui-ci avait manqué.
-          const [suivant] = await tx
-            .select({ runId: localThreadRuns.runId })
-            .from(localThreadRuns)
-            .where(
-              and(
-                eq(localThreadRuns.threadId, threadId),
-                gt(localThreadRuns.createdAt, createdAt),
-              ),
-            )
-            .limit(1);
-          if (!suivant)
-            await tx
-              .update(localThreads)
-              .set({
-                messages: [
-                  ...thread.messages,
-                  {
-                    id: avisDuTourCoupe(runId),
-                    role: "assistant",
-                    content: TOUR_COUPE_LINE,
-                  },
-                ],
-              })
-              .where(eq(localThreads.id, threadId));
-          await tx
-            .update(localThreadRuns)
-            .set({ events: tourCoupe({ threadId, runId }) })
-            .where(
-              and(
-                eq(localThreadRuns.threadId, threadId),
-                eq(localThreadRuns.runId, runId),
-              ),
-            );
-        })
-        .catch((error) => this.#onWriteError(error, threadId));
+    this.#chain(threadId, async () => {
+      if (this.#purged.has(threadId)) return;
+      const garde = await this.#database.transaction((tx) =>
+        garderLaDemande(tx, {
+          threadId,
+          runId: request.input.runId,
+          ownerId: thread.ownerId,
+          agentId: request.agent.agentId ?? "default",
+          messages: request.input.messages ?? [],
+        }),
+      );
+      // La base a maintenant ce message : à la fin, le tour ne doit pas passer pour un « Régénérer »,
+      // qui ne renvoie que des messages connus.
+      if (garde?.ajoutes) sent.mayCut = false;
+      // Née de ce tour, la conversation en base est bien celle de la mémoire.
+      if (garde?.nouvelle) this.#fromBase.add(thread);
+      // `#chain` a signalé l'échec : le tour continue, et sa fin s'écrit comme avant.
+    }).catch(() => undefined);
   }
 
   /**
@@ -1364,20 +1249,8 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
               target: localThreads.id,
               set: { agentId: run.agentId, messages: written, updatedAt: now },
             });
-          // Escouade (#2012) : la ligne du tour commencé devient celle du tour fini.
-          await tx
-            .insert(localThreadRuns)
-            .values(row)
-            .onConflictDoUpdate({
-              target: [localThreadRuns.threadId, localThreadRuns.runId],
-              set: {
-                agentId: row.agentId,
-                parentRunId: row.parentRunId,
-                events: row.events,
-                createdAt: row.createdAt,
-              },
-              setWhere: sansSuite(localThreadRuns.events),
-            });
+          await tx.insert(localThreadRuns).values(row).onConflictDoNothing();
+          await effacerLesMarques(tx, threadId);
         })
         .catch((error) => {
           /*

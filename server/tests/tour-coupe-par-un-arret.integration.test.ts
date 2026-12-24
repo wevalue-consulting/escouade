@@ -10,7 +10,11 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import { SQL } from "bun";
-import { TOUR_COUPE_LINE } from "../src/runtime/tour-commence";
+import { createDatabase } from "../src/db/client";
+import {
+  direLesToursCoupes,
+  TOUR_COUPE_LINE,
+} from "../src/runtime/tour-commence";
 import {
   BOT,
   type BootDatabase,
@@ -129,6 +133,10 @@ const envoyer = async (fil: string, message: Message) => {
     return lignes.length > 0;
   }, "la trace du tour");
 };
+const marques = async (fil: string) =>
+  (
+    await sql`select 1 from local_thread_runs where thread_id = ${fil} and run_id like 'tour-commence:%'`
+  ).length;
 const demande = (content: string): Message => ({
   id: `m-${randomUUID()}`,
   role: "user",
@@ -254,6 +262,67 @@ test("un message de la file, porté par l'onglet : gardé une fois, et la file n
   expect(recues.length).toBe(appels);
 }, 90_000);
 
+test("Stop dès le début : une seule demande, et aucune interruption annoncée au redémarrage", async () => {
+  const fil = randomUUID();
+  const arretee = demande("Écris une longue note.");
+  retenir = true;
+  await envoyer(fil, arretee);
+  await api(`/api/copilotkit/agent/${BOT}/stop/${fil}`, {});
+  await jusqua(async () => (await marques(fil)) === 0, "la fin du tour");
+  await serveur.tuer();
+  await demarrer();
+  const gardes = await lire(fil);
+  expect(gardes.filter(({ role }) => role === "user")).toMatchObject([
+    { id: arretee.id },
+  ]);
+  expect(gardes.map(({ content }) => content)).not.toContain(TOUR_COUPE_LINE);
+}, 90_000);
+
+test("un second serveur refusé ne dit pas coupé un tour qui tourne, et deux pages rouvertes lisent un seul avis", async () => {
+  const fil = randomUUID();
+  retenir = true;
+  await envoyer(fil, demande("Prépare la réunion."));
+  await expect(
+    startServer({
+      databaseUrl: base.url,
+      modelPort: modele.port as number,
+      extraEnv: { KEY_ENCRYPTION_KEY: CLE },
+    }),
+  ).rejects.toThrow("tourne déjà sur cette base");
+  const enBase = async () =>
+    JSON.stringify(
+      await sql`select messages from local_threads where id = ${fil}`,
+    );
+  expect(await enBase()).not.toContain("tour-coupe:");
+
+  await serveur.tuer();
+  // Deux relectures au même moment, comme deux démarrages qui se croiseraient.
+  const enPanne: unknown[] = [];
+  const a = createDatabase(base.url, { max: 2 });
+  await Promise.all([
+    direLesToursCoupes(a, (error) => enPanne.push(error)),
+    direLesToursCoupes(a, (error) => enPanne.push(error)),
+  ]);
+  await a.$client.end();
+  expect(enPanne).toEqual([]);
+  await demarrer();
+  const [une, autre] = await Promise.all([lire(fil), lire(fil)]);
+  expect(une).toHaveLength(2);
+  expect(autre).toEqual(une);
+}, 90_000);
+
+test("une demande qui porte un caractère que Postgres refuse est gardée aussi", async () => {
+  const fil = randomUUID();
+  retenir = true;
+  await envoyer(fil, demande("Copié\u0000 d'un PDF \ud83d."));
+  await serveur.tuer();
+  await demarrer();
+  expect((await lire(fil)).map(({ content }) => content)).toEqual([
+    "Copié\ufffd d'un PDF \ufffd.",
+    TOUR_COUPE_LINE,
+  ]);
+}, 90_000);
+
 test("un tour fini ne laisse ni marque ni avis", async () => {
   const fil = randomUUID();
   await envoyer(fil, demande("Bonjour."));
@@ -264,7 +333,5 @@ test("un tour fini ne laisse ni marque ni avis", async () => {
     "Bonjour.",
     "Je regarde.",
   ]);
-  const [ligne] =
-    await sql`select events::text as e from local_thread_runs where thread_id = ${fil}`;
-  expect(ligne.e).not.toContain("tour-commence");
+  expect(await marques(fil)).toBe(0);
 }, 90_000);

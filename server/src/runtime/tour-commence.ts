@@ -6,46 +6,210 @@
  *
  * Un tour ne s'écrit en base qu'une fois fini. Le serveur arrêté pendant qu'il tourne, par une mise à
  * jour ou une panne, la demande de la personne disparaissait avec lui. Dès qu'un tour du navigateur
- * commence, sa demande entre donc dans la conversation enregistrée, et sa ligne de
- * `local_thread_runs` porte cette marque à la place de ses événements. La fin du tour la remplace.
- * Une marque encore là au démarrage suivant est celle d'un tour que l'arrêt a coupé.
+ * commence, sa demande entre donc dans la conversation enregistrée, avec une ligne à part dans
+ * `local_thread_runs` : la marque du tour commencé. La fin du tour l'efface en écrivant la sienne.
+ * Une marque encore ouverte au démarrage suivant est celle d'un tour que l'arrêt a coupé.
  */
 import { type BaseEvent, EventType } from "@ag-ui/client";
-import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
+import { and, eq, gt, like, type SQL, type SQLWrapper, sql } from "drizzle-orm";
+import { first, type Observable } from "rxjs";
+import type { Database } from "../db/client";
+import { localThreadRuns, localThreads } from "../db/schema/threads";
 
-const TOUR_COMMENCE = "escouade.tour-commence";
+type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+type Tour = { threadId: string; runId: string };
+type Message = { id?: unknown };
+
+/** Le début de l'identifiant d'une marque : elle se reconnaît sans lire les événements d'un tour. */
+const PREFIXE = "tour-commence:";
 
 /** Ce que le collègue IA dit au retour. Une seule phrase : un aperçu ne garde que la dernière. */
 export const TOUR_COUPE_LINE =
   "Ma réponse a été interrompue par un arrêt du serveur, et ce que j'avais commencé est peut-être déjà fait : vérifiez avant de me le redemander.";
 
-/** L'identifiant de l'avis d'un tour coupé : le même tour ne le dit qu'une fois. */
-export const avisDuTourCoupe = (runId: string) => `tour-coupe:${runId}`;
+/** Vrai pour une marque, ouverte ou close : elle ne dit rien d'un tour fini. */
+export const estUneMarque = (runId: SQLWrapper): SQL =>
+  like(runId as never, `${PREFIXE}%`);
 
-type Tour = { threadId: string; runId: string };
-
-/** Les événements d'un tour commencé. Un écran qui les rejoue y lit un tour, sans rien de plus. */
-export const tourCommence = ({ threadId, runId }: Tour): BaseEvent[] =>
+/** Les événements d'une marque : un écran qui les rejoue y lit un tour, sans rien de plus. */
+const evenements = (tour: Tour, clos: boolean): BaseEvent[] =>
   [
-    { type: EventType.RUN_STARTED, threadId, runId },
-    { type: EventType.CUSTOM, name: TOUR_COMMENCE, value: {} },
+    { type: EventType.RUN_STARTED, ...tour },
+    ...(clos ? [{ type: EventType.RUN_FINISHED, ...tour }] : []),
   ] as BaseEvent[];
-
-/** Les mêmes, une fois l'arrêt constaté : le tour est clos, et n'est plus relu au démarrage. */
-export const tourCoupe = (tour: Tour): BaseEvent[] =>
-  [
-    ...tourCommence(tour),
-    { type: EventType.RUN_FINISHED, ...tour },
-  ] as BaseEvent[];
-
-/** Vrai pour une ligne qui ne porte que la marque : le tour n'a rien enregistré, coupé ou non. */
-export const sansSuite = (events: SQLWrapper): SQL =>
-  sql`${events} @> ${JSON.stringify([{ name: TOUR_COMMENCE }])}::text::jsonb`;
 
 /**
- * Vrai pour un tour resté commencé. Les événements d'un tour fini peuvent peser des mégaoctets : leur
- * taille, lue sans les déplier, écarte presque toutes les lignes avant de regarder dedans. Le `case`
- * impose cet ordre à Postgres.
+ * Postgres refuse U+0000 et une moitié de paire UTF-16 dans un `jsonb`, et la demande se perdrait
+ * avec eux : U+FFFD à leur place, comme dans `cleanText`. La fin du tour réécrit le message.
  */
-export const resteCommence = (events: SQLWrapper): SQL =>
-  sql`case when pg_column_size(${events}) < 2000 then ${sansSuite(events)} and not ${events} @> ${JSON.stringify([{ type: EventType.RUN_FINISHED }])}::text::jsonb else false end`;
+const lisible = (value: unknown): unknown => {
+  if (typeof value === "string")
+    return value.replaceAll("\u0000", "\ufffd").toWellFormed();
+  if (Array.isArray(value)) return value.map(lisible);
+  if (typeof value !== "object" || value === null) return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([cle, contenu]) => [
+      lisible(cle),
+      lisible(contenu),
+    ]),
+  );
+};
+
+/**
+ * Appelle `faire` quand le tour commence vraiment. Pas avant : un message refusé avant son tour, trop
+ * lourd par exemple, n'entre pas dans la conversation (`refusedBeforeStart`).
+ */
+export function quandLeTourCommence(
+  tour: Observable<BaseEvent>,
+  faire: () => void,
+) {
+  tour
+    .pipe(first((event) => event.type === EventType.RUN_STARTED))
+    .subscribe({ next: faire, error: () => undefined });
+}
+
+/**
+ * Écrit la demande et la marque du tour. Seulement les messages de la personne que la base n'a pas :
+ * ni coupe, ni réécriture. Rend ce qui a été fait, ou rien si la conversation est à quelqu'un d'autre
+ * en base : la fin du tour le dira.
+ */
+export async function garderLaDemande(
+  tx: Transaction,
+  {
+    threadId,
+    runId,
+    ownerId,
+    agentId,
+    messages,
+  }: Tour & {
+    ownerId: string;
+    agentId: string;
+    messages: readonly { role: string; id?: unknown }[];
+  },
+): Promise<{ nouvelle: boolean; ajoutes: number } | undefined> {
+  const [existing] = await tx
+    .select({ ownerId: localThreads.ownerId, messages: localThreads.messages })
+    .from(localThreads)
+    .where(eq(localThreads.id, threadId))
+    .for("update");
+  if (existing && existing.ownerId !== ownerId) return;
+  const base = existing?.messages ?? [];
+  const connus = new Set(base.map((message) => (message as Message).id));
+  const ajoutes = messages
+    .filter((message) => message.role === "user")
+    .map((message) => lisible(message) as Message)
+    .filter(({ id }) => !connus.has(id));
+  const now = new Date();
+  const ecrits = [...base, ...ajoutes];
+  await tx
+    .insert(localThreads)
+    .values({
+      id: threadId,
+      ownerId,
+      agentId,
+      messages: ecrits,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .onConflictDoUpdate({
+      target: localThreads.id,
+      set: {
+        updatedAt: now,
+        ...(ajoutes.length > 0 ? { messages: ecrits } : {}),
+      },
+    });
+  await tx
+    .insert(localThreadRuns)
+    .values({
+      threadId,
+      runId: `${PREFIXE}${lisible(runId)}`,
+      agentId,
+      events: evenements({ threadId, runId: lisible(runId) as string }, false),
+      createdAt: now,
+    })
+    .onConflictDoNothing();
+  return { nouvelle: !existing, ajoutes: ajoutes.length };
+}
+
+/** Un tour fini s'écrit : les marques de sa conversation, la sienne et celle d'une coupure, partent. */
+export const effacerLesMarques = (tx: Transaction, threadId: string) =>
+  tx
+    .delete(localThreadRuns)
+    .where(
+      and(
+        eq(localThreadRuns.threadId, threadId),
+        estUneMarque(localThreadRuns.runId),
+      ),
+    );
+
+/**
+ * Les tours que l'arrêt précédent a coupés. La demande est déjà dans la conversation ; le collègue IA y
+ * ajoute, une fois, qu'il a été interrompu. Rien n'est relancé. Une panne ici n'empêche pas de
+ * démarrer : la marque reste ouverte, et le démarrage suivant le dira.
+ */
+export async function direLesToursCoupes(
+  database: Database,
+  enPanne: (error: unknown, threadId: string) => void,
+): Promise<void> {
+  const ouverte = and(
+    estUneMarque(localThreadRuns.runId),
+    sql`not ${localThreadRuns.events} @> ${JSON.stringify([{ type: EventType.RUN_FINISHED }])}::text::jsonb`,
+  );
+  const coupes = await database
+    .select({
+      threadId: localThreadRuns.threadId,
+      runId: localThreadRuns.runId,
+      createdAt: localThreadRuns.createdAt,
+    })
+    .from(localThreadRuns)
+    .where(ouverte);
+  for (const { threadId, runId, createdAt } of coupes)
+    await database
+      .transaction(async (tx) => {
+        const [thread] = await tx
+          .select({ messages: localThreads.messages })
+          .from(localThreads)
+          .where(eq(localThreads.id, threadId))
+          .for("update");
+        if (!thread) return;
+        const [close] = await tx
+          .update(localThreadRuns)
+          .set({ events: evenements({ threadId, runId }, true) })
+          .where(
+            and(
+              eq(localThreadRuns.threadId, threadId),
+              eq(localThreadRuns.runId, runId),
+              ouverte,
+            ),
+          )
+          .returning({ runId: localThreadRuns.runId });
+        // Déjà dit par un autre démarrage.
+        if (!close) return;
+        // Un tour plus récent est enregistré : seule l'écriture de celui-ci avait manqué.
+        const [suivant] = await tx
+          .select({ runId: localThreadRuns.runId })
+          .from(localThreadRuns)
+          .where(
+            and(
+              eq(localThreadRuns.threadId, threadId),
+              gt(localThreadRuns.createdAt, createdAt),
+            ),
+          )
+          .limit(1);
+        if (suivant) return;
+        await tx
+          .update(localThreads)
+          .set({
+            messages: [
+              ...thread.messages,
+              {
+                id: `tour-coupe:${runId.slice(PREFIXE.length)}`,
+                role: "assistant",
+                content: TOUR_COUPE_LINE,
+              },
+            ],
+          })
+          .where(eq(localThreads.id, threadId));
+      })
+      .catch((error) => enPanne(error, threadId));
+}
