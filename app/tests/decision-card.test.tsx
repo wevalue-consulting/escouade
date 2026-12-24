@@ -173,6 +173,12 @@ for (const pickFirst of [true, false])
       view.getByRole("textbox", { name: "Your answer" }),
     );
     expect((production as HTMLInputElement).checked).toBe(true);
+    // Le champ n'a pas de contour : sa ligne, comme celle d'une réponse, montre où est le focus.
+    for (const row of [
+      document.activeElement?.parentElement,
+      production.closest("label"),
+    ])
+      expect(row?.className).toContain("has-[:focus-visible]:ring-ring");
     // Rien d'écrit : Entrée dans le champ n'envoie rien.
     await user.keyboard("{Enter}");
     expect(sent).toEqual([]);
