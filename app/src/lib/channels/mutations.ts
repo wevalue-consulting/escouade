@@ -120,14 +120,20 @@ export async function setChannelBusy(variables: {
    * la sienne.
    */
   turn?: string;
-}) {
-  await tryClient(`/api/channels/${variables.channelId}/busy`, {
-    method: "POST",
-    body: {
-      busy: variables.busy,
-      ...(variables.turn ? { turn: variables.turn } : {}),
+}): Promise<boolean> {
+  const response = await tryClient(
+    `/api/channels/${variables.channelId}/busy`,
+    {
+      method: "POST",
+      body: {
+        busy: variables.busy,
+        ...(variables.turn ? { turn: variables.turn } : {}),
+      },
     },
-  });
+  );
+  // Escouade (#2122) : un refus est une réponse. Un proxy dont le serveur est arrêté rend un 502 : le
+  // signal n'est pas arrivé (`redireLaFin`).
+  return response.status < 500;
 }
 
 /** Pin or unpin a channel for this member. A marker, not a reorder, so no optimistic sort. */

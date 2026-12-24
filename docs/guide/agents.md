@@ -523,6 +523,9 @@ chacune de ses étapes, et en tient compte pour la suite sans attendre la fin du
   met derrière eux, et tous partent ensemble, dans l'ordre. Vous pouvez aussi les retirer.
   Si l'envoi interrompu a fermé une question, la file attend votre clic sur
   **Envoyer les messages en attente**, même dans un autre onglet.
+- **Une coupure du réseau pendant une réponse** ne retient pas non plus vos messages : la page redit au
+  serveur que son tour a fini, dès que le réseau revient (#2122). Votre message part alors dès que plus
+  rien ne tourne.
 - **Un tour qui a eu lieu ne repart pas.** S'il s'est arrêté sur une validation à donner, une
   question, un arrêt, une échéance ou une erreur du modèle, vos messages sont déjà dans la
   conversation : ils n'y sont pas envoyés une seconde fois.
