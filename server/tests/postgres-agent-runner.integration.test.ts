@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
   AbstractAgent,
@@ -9,7 +9,7 @@ import {
   type RunAgentInput,
 } from "@ag-ui/client";
 import { ɵGLOBAL_STORE } from "@copilotkit/runtime/v2";
-import { eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { from, lastValueFrom, mergeMap, of, toArray } from "rxjs";
 import { createDatabase } from "../src/db/client";
 import { localThreadRuns, localThreads } from "../src/db/schema/threads";
@@ -174,6 +174,52 @@ describe("PostgresAgentRunner", () => {
     const store = ɵGLOBAL_STORE.peek(threadId);
     expect(store?.historicRuns.map((run) => run.runId)).toEqual([one, two]);
   });
+
+  /** Escouade (#774, #806) : l'horloge du serveur, à la milliseconde, ne départage pas deux runs. */
+  for (const [cas, heures] of [
+    ["dans la même milliseconde", [0, 0, 0, 0, 0, 0]],
+    ["pendant que l'horloge du serveur recule", [0, -1_000, -2_000, -3_000]],
+  ] as const) {
+    test(`des runs écrits ${cas} reviennent dans leur ordre d'arrivée`, async () => {
+      const first = await runner();
+      const threadId = `t-${randomUUID()}`;
+      const owner = `u-${randomUUID()}`;
+      const base = Date.now();
+      const asked: string[] = [];
+      for (const [index, decalage] of heures.entries()) {
+        const horloge = spyOn(Date, "now").mockReturnValue(base + decalage);
+        try {
+          asked.push(
+            await ask(first, threadId, owner, `Question ${index}`, "Réponse"),
+          );
+        } finally {
+          horloge.mockRestore();
+        }
+      }
+      first.dispose();
+
+      // En base, aucune égalité : l'ordre ne dépend plus du plan de la requête.
+      const rows = await database
+        .select({ runId: localThreadRuns.runId })
+        .from(localThreadRuns)
+        .where(eq(localThreadRuns.threadId, threadId))
+        .orderBy(asc(localThreadRuns.createdAt));
+      expect(rows.map((row) => row.runId)).toEqual(asked);
+
+      // La relecture d'une conversation, puis celle du démarrage.
+      forgetMemory([threadId]);
+      const relu = new PostgresAgentRunner({ database });
+      runners.push(relu);
+      expect(await relu.ensureLoaded(threadId)).toBe("loaded");
+      const enMemoire = () =>
+        ɵGLOBAL_STORE.peek(threadId)?.historicRuns.map((run) => run.runId);
+      expect(enMemoire()).toEqual(asked);
+      relu.dispose();
+      forgetMemory([threadId]);
+      await runner();
+      expect(enMemoire()).toEqual(asked);
+    });
+  }
 
   test("un avis sur un fil effacé en base ne signale pas une panne d'écriture", async () => {
     const erreurs: unknown[] = [];
