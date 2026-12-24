@@ -3,7 +3,9 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
 /**
- * The three bunfig.toml files, held against each other.
+ * The bunfig.toml files of the root, `server` and `app`, held against each other. Every other package
+ * has one too (Escouade, #1016), which preloads only `scripts/sans-rapport-de-plantage.ts`
+ * (tests/do-not-track.test.ts).
  *
  * Bun reads bunfig.toml from the current working directory and nowhere else, so the root one does
  * not cover `bun test` run from inside `server` or `app`, and each of those has its own. Every extra

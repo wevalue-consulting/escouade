@@ -298,18 +298,23 @@ describe("l'image tout-en-un (#994)", () => {
 
   for (const chemin of S6) {
     test(`${chemin} : DO_NOT_TRACK=1 posé avant de lancer Bun`, () => {
-      const lignes = lignesUtiles(lire(chemin));
-      // Exporté, ou écrit dans la commande qui lance Bun (`env -i … DO_NOT_TRACK=1 … bun`). Seule sur
-      // sa ligne et sans `export`, l'affectation ne passe pas au processus lancé (#1016).
-      const pose = lignes.findIndex(
-        (ligne) =>
-          /(^|\s)export\s+DO_NOT_TRACK=1(\s|$)/.test(ligne) ||
-          /(^|\s)DO_NOT_TRACK=1\s+\S/.test(ligne),
-      );
+      // Une commande écrite sur plusieurs lignes (`\\` en fin de ligne) se lit d'un tenant.
+      const lignes = lignesUtiles(lire(chemin))
+        .join("\n")
+        .replace(/\\\n/g, " ")
+        .split("\n");
+      // Exporté, ou écrit dans la commande même qui lance Bun (`env -i … DO_NOT_TRACK=1 … bun`). Sans
+      // `export`, l'affectation ne passe pas aux commandes suivantes (#1016).
       const bun = lignes.findLastIndex((ligne) => LANCE_BUN.test(ligne));
+      const pose = lignes.findIndex((ligne) =>
+        /(^|\s)export\s+DO_NOT_TRACK=1(\s|$)/.test(ligne),
+      );
+      const dansLaCommande = /(^|\s)DO_NOT_TRACK=1\s[^;&|]*\bbun\b/.test(
+        lignes[bun] ?? "",
+      );
       expect({
         chemin,
-        poseAvantBun: pose !== -1 && pose < bun,
+        poseAvantBun: dansLaCommande || (pose !== -1 && pose < bun),
         autresValeurs: autresValeurs(lire(chemin)),
       }).toEqual({ chemin, poseAvantBun: true, autresValeurs: [] });
     });
