@@ -53,6 +53,42 @@ describe.skipIf(!asked)("le texte d'une page", () => {
       "Actions\nDevis\nRelance",
     ],
     [
+      "des cartes empilées, texte dans une balise",
+      "<style>a{display:inline-block;width:100%}</style><a><span>12</span></a><a><span>450 €</span></a>",
+      "12 450 €",
+    ],
+    [
+      "des cartes empilées aux lignes serrées",
+      "<style>a{display:inline-block;width:100%;line-height:1}</style><a><span>12</span></a><a><span>450 €</span></a>",
+      "12 450 €",
+    ],
+    [
+      "deux textes de part et d'autre d'une image sur sa ligne",
+      "<div style=width:60px><span>12</span><img style=width:60px;height:9px><span>450</span></div>",
+      "12 450",
+    ],
+    [
+      "des cases dans une colonne étroite",
+      "<div style=width:45px><input type=checkbox><b>Un</b><input type=checkbox><b>Deux</b></div>",
+      "Un Deux",
+    ],
+    [
+      "un mot coupé à la ligne, et un exposant",
+      "<div style=width:40px;word-break:break-all><b>abcdefgh</b><i>ijklmnop</i></div><div>45 m<sup>2</sup></div>",
+      "abcdefghijklmnop\n45 m2",
+    ],
+    ["deux sauts de ligne", "un<br><br>deux<br>trois", "un\n\ndeux\ntrois"],
+    [
+      "ce qu'une vidéo dit aux vieux navigateurs",
+      "<p>un</p><video>Installez autre chose</video><canvas>graphique</canvas>",
+      "un",
+    ],
+    [
+      "des blancs gardés entre des blocs",
+      "<div style='display:flex;white-space:pre-line'>\n\n<b>1</b>\n\n<b>2</b>\n</div>",
+      "1\n2",
+    ],
+    [
       "un tableau fait de blocs",
       "<div style=display:flex><span>12</span><span>450</span></div><div style=display:grid><b>3</b><b>4</b></div>",
       "12\n450\n3\n4",

@@ -70,7 +70,6 @@ import {
   parseScrollDelta,
 } from "./request-validation";
 import { type InputMessage, startScreencast } from "./screencast";
-import { enterSecret, SECRET_NOT_ENTERED } from "./secret-entry";
 import {
   HIDDEN_FIELD_SELECTOR,
   hiddenValues,
@@ -84,6 +83,7 @@ import {
   SECRET_ATTRIBUTE,
   unmarkPersonFilled,
 } from "./secret-masking";
+import { enterSecret, SECRET_NOT_ENTERED } from "./secret-entry";
 import { type BotSession, createSessions } from "./sessions";
 import {
   fillSignIn,

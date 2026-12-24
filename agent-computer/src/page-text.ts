@@ -30,6 +30,11 @@ export function pageText({
     "svg",
     "template",
     "textarea",
+    // Leur contenu ne s'affiche que si le navigateur ne sait pas les montrer.
+    "audio",
+    "canvas",
+    "iframe",
+    "video",
   ]);
   /*
    * Un formulaire répond par son champ « matches » ou « childNodes » s'il en a un de ce nom, et une page peut
@@ -58,6 +63,8 @@ export function pageText({
   let cells = 0;
   /** Le dernier texte écrit, pour voir si la page écarte le suivant. */
   let last: Text | undefined;
+  /** Une image, une case ou un dessin depuis ce texte. */
+  let pictured = false;
 
   const newLine = (count: number) => {
     if (freshCell || count === 0) return;
@@ -74,25 +81,46 @@ export function pageText({
     space = false;
     freshCell = false;
   };
+  /** La boîte où un texte se met à la ligne : le bloc, la cellule ou le bouton qui le contient. */
+  const boxOf = ({ parentElement }: Text): Element | null => {
+    let box = parentElement;
+    while (
+      box?.parentElement &&
+      /^(inline|contents)$/.test(getComputedStyle(box).display)
+    )
+      box = box.parentElement;
+    return box;
+  };
   /** La page laisse-t-elle un blanc entre la fin d'un texte et le début du suivant ? */
   const apart = (before: Text, after: Text): boolean => {
-    const range = document.createRange();
+    const range = new Range();
     range.selectNodeContents(before);
     const one = [...range.getClientRects()].at(-1);
     range.selectNodeContents(after);
     const two = range.getClientRects()[0];
     if (!one || !two) return false;
-    // À la ligne : un mot ou une adresse qui se poursuit, ou un bouton suivant.
-    if (two.top >= one.bottom || one.top >= two.bottom)
-      return [before, after].some(
-        ({ parentElement }) =>
-          parentElement && getComputedStyle(parentElement).display !== "inline",
-      );
-    return Math.max(two.left - one.right, one.left - two.right) > 1;
+    // Par leurs milieux : deux lignes serrées se chevauchent, et un exposant monte un peu.
+    const sameLine =
+      Math.abs(one.top + one.bottom - two.top - two.bottom) <
+      Math.min(one.height, two.height);
+    if (sameLine)
+      return Math.max(two.left - one.right, one.left - two.right) > 1;
+    // À la ligne : un mot ou une adresse qui se poursuit dans sa boîte, ou un autre bouton, une image.
+    return pictured || boxOf(before) !== boxOf(after);
   };
 
   const readText = (node: Text, style: CSSStyleDeclaration) => {
     if (style.visibility !== "visible") return;
+    if (!node.data.trim()) {
+      // Entre deux cases d'une grille, des blancs gardés ne s'affichent pas.
+      const range = new Range();
+      range.selectNodeContents(node);
+      if (
+        /^(pre|break-spaces)/.test(style.whiteSpace) &&
+        !range.getClientRects().length
+      )
+        return;
+    }
     // Seuls ces blancs se replient : une espace insécable sépare « 12 » de « 450 € ».
     const kept = /^(pre|break-spaces)/.test(style.whiteSpace);
     const raw = kept ? node.data : node.data.replace(/[ \t\n\r\f]+/g, " ");
@@ -106,6 +134,7 @@ export function pageText({
       space = apart(last, node);
     write(words);
     last = node;
+    pictured = false;
     if (!kept && raw.endsWith(" ")) space = true;
   };
 
@@ -156,9 +185,11 @@ export function pageText({
   const read = (element: Element) => {
     if (text.length > enough) return;
     const name: string = localName?.call(element);
+    if (/^(img|input|svg|video|canvas|iframe)$/.test(name)) pictured = true;
     if (NEVER.has(name)) return;
     if (name === "br") {
-      newLine(1);
+      // Deux de suite laissent une ligne vide.
+      newLine(Math.min(lines + 1, 2));
       return;
     }
     const style = getComputedStyle(element);
