@@ -4992,7 +4992,7 @@ suspendu.
       reconnexion ;
     - un appel vocal pas encore enregistré ;
     - ce que garde l'onglet : une vérification par SMS en attente, une prise de contrôle en cours ;
-    - l'adresse de la page à retrouver après la connexion (#2029), voir juste après ;
+    - l'adresse de la page à retrouver après la connexion (#2029), voir plus bas ;
     - des préférences d'affichage, qui reviennent à leur valeur par défaut (thème, langue, barre
       latérale) ;
     - des marques d'interface, dont ce qu'elles marquaient se présente de nouveau : l'invite des
@@ -5010,18 +5010,6 @@ suspendu.
   - Pas `"cookies"` : cette directive efface les cookies de tout le domaine enregistré (par exemple
     `ministere.gouv.fr`), et fermerait les sessions des autres services de ce domaine. Le cookie de
     session d'Escouade, lui, est déjà effacé par la réponse.
-- **Ce que l'onglet retient pour ramener chacun à sa page** (#2029), dans `sessionStorage`, effacé à la
-  fermeture de l'onglet (un navigateur réglé pour rouvrir les onglets fermés peut le rétablir) :
-  - l'identifiant interne du dernier compte connecté, et s'il s'est déconnecté lui-même. Il est retenu
-    dès la connexion, et le reste après une déconnexion ou une fin de session. C'est ce qui mène la
-    personne suivante à l'accueil, et non à la page de la précédente ;
-  - quand la session prend fin d'elle-même, ou qu'un lien s'ouvre sans session, l'adresse de la page. Elle
-    ne sert plus après une heure ; elle s'efface alors à la première relecture par Escouade, à la
-    connexion, ou à la fermeture de l'onglet ;
-  - une limite : une déconnexion vide aussi le stockage des autres onglets d'Escouade. Un onglet parti à
-    ce moment sur un autre site perd l'identifiant. Si l'on y revient par « Précédent », la première
-    personne qui s'y connecte est menée à l'ancienne page, comme par un lien. Le serveur décide si elle
-    peut la lire. Sur un poste partagé, fermez le navigateur.
 - **Les écritures en attente de réseau (#1101).** Dès que le serveur accepte la déconnexion,
   même si le départ vers ProConnect attend, l'onglet écarte les réponses aux questions, les
   décisions de validation, les demandes de compte partagé et les modifications de conversations
@@ -5061,6 +5049,19 @@ suspendu.
     `app/tests/questions-session.test.tsx`, `app/tests/question-answer-streams.test.tsx`,
     `app/tests/groupe-hors-ligne.test.tsx`, `app/tests/session-ecritures.test.ts`
     et, pour deux onglets Chromium, `app/tests/session-ecritures-navigateur.test.ts`.
+- **Ce que l'onglet retient pour ramener chacun à sa page** (#2029), dans `sessionStorage`. La
+  déconnexion l'efface avec le reste, puis l'onglet y réécrit l'identifiant du compte. Effacé à la
+  fermeture de l'onglet (un navigateur réglé pour rouvrir les onglets fermés peut le rétablir) :
+  - l'identifiant interne du dernier compte connecté, et s'il s'est déconnecté lui-même. Il est retenu
+    dès la connexion, et le reste après une déconnexion ou une fin de session. C'est ce qui mène la
+    personne suivante à l'accueil, et non à la page de la précédente ;
+  - quand la session prend fin d'elle-même, ou qu'un lien s'ouvre sans session, l'adresse de la page. Elle
+    ne sert plus après une heure ; elle s'efface alors à la première relecture par Escouade, à la
+    connexion, ou à la fermeture de l'onglet ;
+  - une limite : une déconnexion vide aussi le stockage des autres onglets d'Escouade. Un onglet parti à
+    ce moment sur un autre site perd l'identifiant. Si l'on y revient par « Précédent », la première
+    personne qui s'y connecte est menée à l'ancienne page, comme par un lien. Le serveur décide si elle
+    peut la lire. Sur un poste partagé, fermez le navigateur.
 - **Seul ProConnect envoie le navigateur chez lui à la déconnexion.** Okta a une adresse de
   déconnexion, que la configuration écarte (`disableProviderLogout`) ; Google et Microsoft n'en ont pas
   dans Better Auth 1.7.1. Un test configure les quatre et vérifie que seul ProConnect rend une adresse :
