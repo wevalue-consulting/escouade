@@ -1141,6 +1141,10 @@ async function folderPath(
   };
 }
 
+/** Escouade (#1980) : la racine n'a pas été lue en entier ; dit sur la carte (`folderCheck`). */
+const RACINE_PARTIELLE =
+  "Vérification partielle. Un élément du même nom peut déjà exister. Vérifiez la racine de Fichiers avant d'autoriser le dépôt.";
+
 /**
  * Escouade : les arguments d'un dépôt tels que la carte de validation les montre, lus avant elle,
  * comme pour une création Docs sous un parent (#73).
@@ -1158,7 +1162,13 @@ async function folderPath(
 export async function readBeforeApproval(
   toolName: string,
   args: Record<string, unknown>,
-  connection: () => Promise<Connection>,
+  connection: (() => Promise<Connection>) & {
+    /** Escouade (#1980) : ce que la personne a déjà fait de cet appel, lu sans ouvrir la connexion. */
+    etatDeLAppel?: () => Promise<{
+      answeredCall?: true;
+      verificationPartielle?: true;
+    }>;
+  },
   environment: Environment = process.env,
 ): Promise<
   | { args: Record<string, unknown>; driveFolderDigest?: string }
@@ -1183,8 +1193,19 @@ export async function readBeforeApproval(
     if (ecrit !== null) shown.filename = ecrit;
   }
   const folderId = folderOf(args);
-  if (folderId === null) return { args: shown };
   if (folderId === false) return { refusal: REFUS_DEPOT.dossierInvalide };
+  /*
+   * Escouade (#1980) : à la racine, un appel déjà répondu garde sa carte telle quelle, sans ouvrir la
+   * connexion : la porte lui rend son reçu, ou son issue inconnue (#1085). Son propre fichier n'est pas un
+   * doublon de lui-même.
+   */
+  if (folderId === null) {
+    const etat = await connection.etatDeLAppel?.();
+    if (etat?.answeredCall) {
+      if (etat.verificationPartielle) shown.folderCheck = RACINE_PARTIELLE;
+      return { args: shown };
+    }
+  }
   // Escouade (#379) : la connexion porte l'arrêt du tour (`plugin-store/calls.ts`), qui coupe la
   // lecture du dossier ; arrêté, l'appel n'est soumis à personne, et rien n'est déposé. #1046 : une
   // lecture faite pour un dépôt, qui ne dit jamais de redemander plus tard.
@@ -1192,6 +1213,21 @@ export async function readBeforeApproval(
     ...(await connection()),
     pourUneEcriture: true,
   };
+  /*
+   * Escouade (#1980) : à la racine, rien à montrer d'un dossier, mais le même contrôle des noms, avec le
+   * compte de la personne. Sans lui, un second dépôt du même nom passait sans un mot, et la carte
+   * s'affichait avant de demander la connexion.
+   */
+  if (folderId === null)
+    return sansHomonyme({
+      card: { args: shown },
+      ouverte,
+      environment,
+      path: "/items/",
+      doublon: REFUS_DEPOT.doublonRacine,
+      illisible: "The top level of Drive",
+      avertissement: RACINE_PARTIELLE,
+    });
   const bounded = {
     ...ouverte,
     signal: delaiOuArret(REQUEST_TIMEOUT_MS, ouverte.signal),
@@ -1241,13 +1277,44 @@ export async function readBeforeApproval(
     args: shown,
     ...(path.digest ? { driveFolderDigest: path.digest } : {}),
   };
+  return sansHomonyme({
+    card,
+    ouverte,
+    environment,
+    path: `/items/${folderId}/children/`,
+    doublon: REFUS_DEPOT.doublon,
+    illisible: "The folder contents",
+    avertissement:
+      "Vérification partielle. Un élément du même nom peut déjà exister. Vérifiez le dossier dans Fichiers avant d’autoriser le dépôt.",
+  });
+}
 
-  const warning =
-    "Vérification partielle. Un élément du même nom peut déjà exister. Vérifiez le dossier dans Fichiers avant d’autoriser le dépôt.";
+/**
+ * La carte d'un dépôt, si aucun élément de la destination ne porte déjà son nom : un dossier (#1081) ou la
+ * racine de Fichiers (#1980). Une liste incomplète se dit sur la carte (`folderCheck`).
+ */
+async function sansHomonyme({
+  card,
+  ouverte,
+  environment,
+  path,
+  doublon,
+  illisible,
+  avertissement,
+}: {
+  card: { args: Record<string, unknown>; driveFolderDigest?: string };
+  ouverte: Connection;
+  environment: Environment;
+  path: string;
+  doublon: string;
+  illisible: string;
+  avertissement: string;
+}): Promise<typeof card | { refusal: string }> {
+  const shown = card.args;
   // Un reçu déjà enregistré repasse par les droits et l’empreinte de la
   // carte, sans prendre le nouveau fichier pour un doublon de lui-même.
   if (ouverte.answeredUpload) {
-    if (ouverte.answeredUpload.partial) shown.folderCheck = warning;
+    if (ouverte.answeredUpload.partial) shown.folderCheck = avertissement;
     return card;
   }
 
@@ -1257,23 +1324,23 @@ export async function readBeforeApproval(
   const children = await readListing(
     ouverte,
     environment,
-    { path: `/items/${folderId}/children/`, query: {} },
+    { path, query: {} },
     MAX_LIST_ITEMS,
   );
   if (ouverte.signal?.aborted)
     return { refusal: phraseAppelArrete("Fichiers") };
   if (!children.ok)
     return {
-      refusal: `The folder contents could not be verified. Nothing was asked or uploaded. ${children.message}`,
+      refusal: `${illisible} could not be verified. Nothing was asked or uploaded. ${children.message}`,
     };
   const names = children.items.map((item) => text(listedTarget(item)?.title));
   const propose =
     typeof shown.filename === "string" ? nomCompare(shown.filename) : null;
   if (names.some((name) => name !== null && nomCompare(name) === propose)) {
-    return { refusal: REFUS_DEPOT.doublon };
+    return { refusal: doublon };
   }
   if (children.limited || names.includes(null)) {
-    shown.folderCheck = warning;
+    shown.folderCheck = avertissement;
   }
   return card;
 }

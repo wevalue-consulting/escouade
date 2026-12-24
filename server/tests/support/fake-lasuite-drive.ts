@@ -135,6 +135,8 @@ export function startFakeLaSuiteDrive(input: {
     body: unknown;
     /** #1731 : l'en-tête `Retry-After` de la réponse, s'il est posé. */
     retryAfter?: string;
+    /** #1980 : seules les écritures sont refusées ; les lectures répondent comme d'habitude. */
+    ecrituresSeules?: boolean;
   } | null = null;
   const streams = new Map<string, StreamRecord>();
 
@@ -351,7 +353,10 @@ export function startFakeLaSuiteDrive(input: {
           "Login failed: No user found for the given access token.",
         );
       }
-      if (refusedWith) {
+      if (
+        refusedWith &&
+        !(refusedWith.ecrituresSeules && request.method === "GET")
+      ) {
         const refus = json(refusedWith.status, refusedWith.body);
         if (refusedWith.retryAfter !== undefined)
           refus.headers.set("retry-after", refusedWith.retryAfter);
@@ -716,7 +721,12 @@ export function startFakeLaSuiteDrive(input: {
       indexedSearch = indexed;
     },
     refuseWith(
-      answer: { status: number; body: unknown; retryAfter?: string } | null,
+      answer: {
+        status: number;
+        body: unknown;
+        retryAfter?: string;
+        ecrituresSeules?: boolean;
+      } | null,
     ) {
       refusedWith = answer;
     },

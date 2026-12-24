@@ -1237,17 +1237,27 @@ export function callMethods(context: StoreContext) {
        * (`approved`) pas encore exécuté. Lu une seule fois.
        */
       let etatLu = false;
+      // #1980 : un dépôt à la racine de Fichiers le lit aussi, pour ne contrôler les noms (et n'ouvrir la
+      // connexion) que d'un appel sans réponse. Son accord, lui, garde les règles du dépôt (#1085).
+      let verificationPartielle = false;
       const etatDeLAppel = async (): Promise<{
         answeredCall?: true;
         approvedCall?: true;
+        verificationPartielle?: true;
       }> => {
         const call = currentApprovalContext();
-        if (!etatLu && options.approvalGate && ecritureAgenda && call) {
+        if (
+          !etatLu &&
+          options.approvalGate &&
+          (ecritureAgenda || depotFichiers) &&
+          call
+        ) {
           etatLu = true;
           const [demande] = await database
             .select({
               repondue: sql<boolean>`${approvalRequests.result} IS NOT NULL OR ${approvalRequests.status} IN ('consumed', 'completed', 'denied') OR ${approvalRequests.decision} = 'handled'`,
               validee: sql<boolean>`${approvalRequests.status} = 'approved'`,
+              partielle: sql<boolean>`(${approvalRequests.action}->'args'->>'folderCheck') IS NOT NULL`,
             })
             .from(approvalRequests)
             .where(
@@ -1259,11 +1269,16 @@ export function callMethods(context: StoreContext) {
             )
             .limit(1);
           answeredCall = demande?.repondue === true;
-          approvedCall = !answeredCall && demande?.validee === true;
+          approvedCall =
+            ecritureAgenda && !answeredCall && demande?.validee === true;
+          verificationPartielle = answeredCall && demande?.partielle === true;
         }
         return {
           ...(answeredCall ? { answeredCall: true as const } : {}),
           ...(approvedCall ? { approvedCall: true as const } : {}),
+          ...(verificationPartielle
+            ? { verificationPartielle: true as const }
+            : {}),
         };
       };
       try {
