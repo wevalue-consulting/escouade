@@ -2247,6 +2247,10 @@ terminal (#1481).
 
 Un fichier enregistré apparaît avec son chemin et sa taille, jamais avec son contenu.
 
+**Les formulaires qu'il remplit (#1971).** Il tape dans les champs, choisit dans les listes et coche les
+cases. Si un champ attend une date, une heure ou un nombre écrit d'une autre façon, il lit la forme
+attendue et corrige. Il ne peut pas joindre un fichier à un formulaire : il vous le dit.
+
 Ce poste est fourni par Escouade. Votre collègue IA ne peut pas ouvrir d'application sur votre
 ordinateur personnel.
 
