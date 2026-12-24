@@ -86,9 +86,15 @@ afterAll(async () => {
  * `sent`. `fetch` recalcule toujours `Content-Length` d'après le corps : seul un envoi à la main
  * peut mentir sur la taille. Envoi incomplet (`sent < declared`) : l'envoyeur se tait et ferme sa
  * moitié de la connexion, comme un transfert coupé ; la fonction rend ce que le poste a répondu
- * avant la fermeture, peut-être rien. Envoi complet : elle rend la réponse entière.
+ * avant la fermeture, peut-être rien. Envoi complet : elle rend la réponse entière. `repeated`
+ * (#932) : l'en-tête `content-length` part deux fois, à l'identique.
  */
-function depotALaMain(path: string, declared: number, sent: number) {
+function depotALaMain(
+  path: string,
+  declared: number,
+  sent: number,
+  repeated = false,
+) {
   const port = new URL(base).port;
   return new Promise<string>((resolve, reject) => {
     let answer = "";
@@ -106,6 +112,7 @@ function depotALaMain(path: string, declared: number, sent: number) {
           `x-openbot-computer-token: ${TOKEN}`,
           "content-type: application/octet-stream",
           `content-length: ${declared}`,
+          ...(repeated ? [`content-length: ${declared}`] : []),
           "",
           "",
         ].join("\r\n"),
@@ -205,6 +212,15 @@ describe("the computer file download endpoint", () => {
     expect(await response.json()).toEqual({
       error: "La taille du fichier est requise.",
     });
+    expect((await api(`/files/download?path=${path}`)).status).toBe(404);
+  });
+
+  test("deux en-têtes content-length identiques sont refusés en 411, sans fichier (#932)", async () => {
+    // Bun les laisse passer, et la route lit « 5, 5 » : une taille qui n'en est pas une.
+    const path = `import-${crypto.randomUUID()}.csv`;
+    const answer = await depotALaMain(path, 5, 5, true);
+    expect(answer).toMatch(/^HTTP\/1\.1 411 /);
+    expect(answer).toContain("La taille du fichier est requise.");
     expect((await api(`/files/download?path=${path}`)).status).toBe(404);
   });
 

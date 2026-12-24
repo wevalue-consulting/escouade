@@ -1719,6 +1719,131 @@ describe("Escouade (#571) : un document Word ou OpenDocument de Drive", () => {
   });
 });
 
+/*
+ * Escouade (#932) : un faux Drive dont le corps commence, puis dont la connexion tombe. L'erreur du
+ * runtime remontait telle quelle à la personne et au modèle.
+ */
+describe("une réponse de Google Drive coupée en route (#932)", () => {
+  const PHRASE =
+    "La réponse de Google Drive est arrivée incomplète. Rien n'a été lu ni copié. Réessayez dans quelques minutes.";
+  const COUPURE = Object.assign(new Error("socket hang up"), {
+    code: "ECONNRESET",
+  });
+  const coupee = (debut: string, avant?: () => void, erreur: Error = COUPURE) =>
+    new Response(
+      new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(debut));
+        },
+        pull(controller) {
+          avant?.();
+          controller.error(erreur);
+        },
+      }),
+    );
+  const raccourci = () =>
+    Response.json({
+      mimeType: "application/vnd.google-apps.shortcut",
+      shortcutDetails: { targetId: "cible" },
+    });
+  const texte = () => Response.json({ name: "a.txt", mimeType: "text/plain" });
+  /** Rend chaque réponse à son tour, et compte les octets déposés. */
+  const appel = async (
+    outil: string,
+    reponses: (() => Response)[],
+    signal?: AbortSignal,
+  ) => {
+    let depots = 0;
+    let requetes = 0;
+    globalThis.fetch = (async () => {
+      const reponse = reponses[requetes++];
+      if (!reponse) throw new Error("requête de trop");
+      return reponse();
+    }) as unknown as typeof fetch;
+    const result = await callTool(
+      {
+        ...connection,
+        ...ordinateur,
+        signal,
+        saveFileToComputer: async (nom, contenu) => {
+          depots++;
+          return ordinateur.saveFileToComputer(nom, contenu);
+        },
+      },
+      outil,
+      { fileId: "f", query: "budget" },
+    );
+    expect(requetes).toBe(reponses.length);
+    expect(depots).toBe(0);
+    return result;
+  };
+
+  test.each([
+    ["une recherche", "search_files", []],
+    ["les fichiers récents", "list_recent_files", []],
+    ["les métadonnées", "get_file_metadata", []],
+    ["les métadonnées, avant une lecture", "read_file_content", []],
+    ["la cible d'un raccourci lu", "read_file_content", [raccourci]],
+    ["le contenu d'un texte", "read_file_content", [texte]],
+    ["les métadonnées, avant une copie", "save_file_to_computer", []],
+    ["la cible d'un raccourci copié", "save_file_to_computer", [raccourci]],
+  ] as const)(
+    "%s : une phrase claire, sans l'erreur du runtime, et la lecture peut se relancer",
+    async (_cas, outil, avant) => {
+      expect(
+        await appel(outil, [...avant, () => coupee('{"name":"bud')]),
+      ).toEqual({
+        text: PHRASE,
+        isError: true,
+        truncated: false,
+        transient: true,
+      });
+    },
+  );
+
+  test("un délai dépassé pendant la réponse n'est pas relancé : il a déjà fait attendre 30 secondes", async () => {
+    const delai = () =>
+      coupee("{", undefined, new DOMException("timed out", "TimeoutError"));
+    for (const [outil, avant] of [
+      ["search_files", []],
+      ["read_file_content", [texte]],
+    ] as const)
+      expect(await appel(outil, [...avant, delai])).toEqual({
+        text: PHRASE,
+        isError: true,
+        truncated: false,
+      });
+  });
+
+  test("un JSON coupé dont la connexion se ferme sans erreur, ou qui n'est pas un objet, rend la même phrase", async () => {
+    for (const corps of ['{"name":"bud', "null", ""])
+      expect(
+        await appel("get_file_metadata", [() => new Response(corps)]),
+      ).toEqual({ text: PHRASE, isError: true, truncated: false });
+  });
+
+  test("un arrêt du tour pendant la réponse reste un arrêt", async () => {
+    for (const avant of [[], [texte]]) {
+      const arret = new AbortController();
+      const result = await appel(
+        "read_file_content",
+        [...avant, () => coupee("{", () => arret.abort())],
+        arret.signal,
+      );
+      expect(result.text).toStartWith("L'appel a été arrêté avant d'aboutir");
+      expect(result.definitive).toBe(true);
+    }
+    const arret = new AbortController();
+    await expect(
+      appel(
+        "save_file_to_computer",
+        [() => coupee("{", () => arret.abort())],
+        arret.signal,
+      ),
+    ).rejects.toThrow("aborted");
+  });
+});
+
 describe("copier un fichier Google Drive sur l'ordinateur (#652)", () => {
   test.each([
     [
