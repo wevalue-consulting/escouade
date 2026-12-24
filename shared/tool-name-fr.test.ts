@@ -365,11 +365,16 @@ describe("les validations Docs et Fichiers (#1049)", () => {
     expect(approvalDetails({}, "fr", drive.toolRef)).toEqual([]);
     expect(
       approvalDetails(
-        { folderTitle: "Suivi", filename: "note.txt" },
+        {
+          folderTitle: "Suivi",
+          filename: "note.txt",
+          folderCheck: "Partielle.",
+        },
         "fr",
         drive.toolRef,
       ),
     ).toEqual([
+      { label: "Vérification du nom", value: "Partielle." },
       { label: "Dossier de destination", value: "Suivi" },
       { label: "Nom du fichier", value: "note.txt" },
     ]);

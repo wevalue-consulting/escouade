@@ -253,6 +253,28 @@ describe("Fichiers, la suite de la liste (#1081)", () => {
     });
   });
 
+  test("la carte ne dit « modifiés en dernier » que si Fichiers a suivi l'ordre demandé (#2161)", async () => {
+    const { check } = setup(101);
+    const lire = async () => {
+      const carte = await check();
+      if (!carte || !("args" in carte)) throw new Error("Carte attendue.");
+      return String(carte.args.folderCheck);
+    };
+    expect(await lire()).toContain(
+      "Aucun des 100 éléments modifiés en dernier",
+    );
+    expect(
+      fake.requests.find((r) => r.path.endsWith("/children/"))?.query,
+    ).toEqual({ ordering: "-updated_at" });
+    fake.setOrderingIgnored(true);
+    let jour = 0;
+    for (const item of fake.items.values())
+      item.updatedAt = new Date(Date.UTC(2026, 0, ++jour)).toISOString();
+    expect(await lire()).toBe(
+      "Vérification partielle. Un élément du même nom peut déjà exister. Vérifiez le dossier dans Fichiers avant d'autoriser le dépôt.",
+    );
+  });
+
   test("aucun repli sur 403 en cours de recherche, ni liste vide en cas de coupure ou de page incohérente", async () => {
     const { list, check } = setup(26);
     const real = globalThis.fetch;

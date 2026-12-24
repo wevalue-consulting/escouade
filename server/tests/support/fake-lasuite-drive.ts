@@ -112,6 +112,7 @@ export function startFakeLaSuiteDrive(input: {
    */
   let uploadAnswer: ((summary: Record<string, unknown>) => unknown) | undefined;
   let searchOpen = true;
+  let orderingIgnored = false;
   /** Un indexeur branché chez Fichiers (`SEARCH_INDEXER_*`, `FEATURES_INDEXED_SEARCH` vrai). */
   let indexedSearch = false;
   let contentByToken = true;
@@ -265,7 +266,14 @@ export function startFakeLaSuiteDrive(input: {
   };
   // #1081 : pagination de Drive par numéro, mais l'adresse proposée part
   // exprès « ailleurs ». Le connecteur doit reconstruire sa propre requête.
-  const page = (url: URL, list: FakeItem[]) => {
+  const page = (url: URL, unordered: FakeItem[]) => {
+    // Comme Fichiers, du plus récent au plus ancien quand on le demande ; à date égale, l'ordre donné.
+    const list =
+      !orderingIgnored && url.searchParams.get("ordering") === "-updated_at"
+        ? unordered.toSorted((a, b) =>
+            summary(b).updated_at.localeCompare(summary(a).updated_at),
+          )
+        : unordered;
     const size = input.pageSize ?? 20;
     const number = Number(url.searchParams.get("page") ?? 1);
     const start = (number - 1) * size;
@@ -713,6 +721,9 @@ export function startFakeLaSuiteDrive(input: {
       answer: ((summary: Record<string, unknown>) => unknown) | undefined,
     ) {
       uploadAnswer = answer;
+    },
+    setOrderingIgnored(ignored: boolean) {
+      orderingIgnored = ignored;
     },
     setSearchOpen(open: boolean) {
       searchOpen = open;

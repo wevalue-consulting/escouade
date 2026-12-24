@@ -4549,7 +4549,8 @@ ni le contenu. Un nom identique, y compris la casse et l’extension, ou une err
 le dépôt. Les noms sont comparés tels que la personne les lit (#1693) : des accents décomposés,
 fréquents dans un nom déposé depuis un Mac, valent les mêmes accents composés, et des blancs doublés
 valent une seule espace, comme dans le nom déposé. En cas de doublon, choisissez la version à conserver et un autre nom avant de réessayer.
-Si la limite est atteinte ou si certains noms restent inconnus, la carte le signale (« Folder check »).
+Les éléments modifiés en dernier sont lus d'abord (`ordering=-updated_at`, #2161). Si la limite est
+atteinte ou si certains noms restent inconnus, la carte le signale (« Vérification du nom »).
 Vérifiez alors le dossier dans Fichiers avant d’autoriser le dépôt.
 
 Ce contrôle ne porte ni sur les références dans les textes, ni sur les éléments que Fichiers ne liste
@@ -4562,7 +4563,11 @@ relue.
 
 **Un grand dossier ne fait jamais écraser un fichier** (#1081). Dans un dossier de plus de
 100 éléments, un homonyme au-delà de la limite échappe au contrôle : la carte signale le doute, et
-le dépôt reste possible si la personne l’autorise. Fichiers v1.2.0 ne remplace pas alors le fichier
+le dépôt reste possible si la personne l’autorise. Un lot recommencé, lui, est arrêté : ce qu'il vient de
+déposer est parmi les 100 éléments modifiés en dernier, donc refusé avant la carte (#2161). La carte le
+dit alors : « Aucun des 100 éléments modifiés en dernier dans ce dossier ne porte ce nom. » Si Fichiers ne
+suit pas l'ordre demandé, elle dit seulement qu'un élément du même nom peut déjà exister. Un dossier qui
+passe 100 éléments entre la carte et l'accord ne fait pas refuser l'accord. Fichiers v1.2.0 ne remplace pas alors le fichier
 existant : il donne à la nouvelle copie le suffixe suivant (`archive_01.txt`), et le reçu porte ce
 nom. Le même renommage s’applique quand un dépôt précédent est resté en attente dans le dossier,
 après un refus du stockage ou une coupure : Fichiers ne liste pas l’élément en attente, le contrôle

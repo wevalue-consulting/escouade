@@ -959,8 +959,12 @@ describe("déposer un fichier passe par la personne, à chaque fois", () => {
           .map(({ method, query, owner }) => ({ method, query, owner })),
       ).toEqual([
         { method: "GET", query: {}, owner: "alice" },
-        { method: "GET", query: {}, owner: "alice" },
-        { method: "GET", query: { page: "2" }, owner: "alice" },
+        { method: "GET", query: { ordering: "-updated_at" }, owner: "alice" },
+        {
+          method: "GET",
+          query: { ordering: "-updated_at", page: "2" },
+          owner: "alice",
+        },
       ]);
       expect(fake.items.has(files[25].id)).toBe(true);
       expect(fake.storageRequests).toHaveLength(beforeStorage);
@@ -1463,6 +1467,110 @@ describe("déposer un fichier passe par la personne, à chaque fois", () => {
         if (item.id === folderId || item.parentId === folderId)
           fake.items.delete(item.id);
     }
+  });
+
+  /** Un dossier de `nombre` fichiers anciens, retiré à la fin avec ce que l'essai y dépose. */
+  const dansUnDossierDe = async (
+    nombre: number,
+    essai: (folderId: string) => Promise<void>,
+  ) => {
+    const folderId = randomUUID();
+    const commun = { readers: ["alice"], editors: ["alice"] };
+    fake.items.set(folderId, {
+      ...commun,
+      id: folderId,
+      title: "Copies",
+      type: "folder",
+    });
+    for (let index = 1; index <= nombre; index++) {
+      const id = randomUUID();
+      fake.items.set(id, {
+        ...commun,
+        id,
+        parentId: folderId,
+        title: `ancien-${index}.txt`,
+        type: "file",
+        content: "Ancien.",
+      });
+    }
+    try {
+      await essai(folderId);
+    } finally {
+      for (const item of [...fake.items.values()])
+        if (item.id === folderId || item.parentId === folderId)
+          fake.items.delete(item.id);
+    }
+  };
+  const carteDe = async (toolCallId: string) =>
+    (await approvals.list(aliceId)).find(
+      (row) => row.action.toolCallId === toolCallId,
+    )?.action.args as Record<string, unknown> | undefined;
+
+  test("un lot recommencé dans un grand dossier : le document déjà déposé est refusé sans carte, le neuf a la sienne (#2161)", async () => {
+    await dansUnDossierDe(120, async (folderId) => {
+      const demander = async (filename: string) => {
+        const appel = inConversation("upload_file", {
+          filename,
+          content: "Copie.",
+          folderId,
+        });
+        return { appel, ...(await settled(callIn(aliceId, appel))) };
+      };
+      const premier = await demander("copie-01.txt");
+      expect(premier.error).toBeInstanceOf(HeadlessToolSuspension);
+      expect(await carteDe(premier.appel.toolCallId)).toMatchObject({
+        folderCheck: expect.stringContaining(
+          "Aucun des 100 éléments modifiés en dernier dans ce dossier ne porte ce nom.",
+        ),
+      });
+      await approveOnce(aliceId, premier.appel.toolCallId, executeApproved);
+
+      const encore = await demander("copie-01.txt");
+      expect(encore.error).toMatchObject({ message: REFUS_DEPOT.doublon });
+      expect(await carteDe(encore.appel.toolCallId)).toBeUndefined();
+      const neuf = await demander("copie-02.txt");
+      expect(neuf.error).toBeInstanceOf(HeadlessToolSuspension);
+      expect(
+        uploaded()
+          .filter((item) => item.parentId === folderId)
+          .map((item) => item.title),
+      ).toEqual(["copie-01.txt"]);
+      // Le reçu du premier se restitue encore : son propre fichier n'est pas un doublon.
+      expect((await callIn(aliceId, premier.appel)).text).toContain(
+        "copie-01.txt",
+      );
+    });
+  });
+
+  test("un dossier passe cent éléments entre la carte et l'accord : le dépôt validé part quand même (#2161)", async () => {
+    await dansUnDossierDe(100, async (folderId) => {
+      const demander = async (filename: string) => {
+        const appel = inConversation("upload_file", {
+          filename,
+          content: "Copie.",
+          folderId,
+        });
+        expect((await settled(callIn(aliceId, appel))).error).toBeInstanceOf(
+          HeadlessToolSuspension,
+        );
+        expect(await carteDe(appel.toolCallId)).not.toHaveProperty(
+          "folderCheck",
+        );
+        return appel;
+      };
+      const appels = [
+        await demander("copie-01.txt"),
+        await demander("copie-02.txt"),
+      ];
+      for (const { toolCallId } of appels)
+        await approveOnce(aliceId, toolCallId, executeApproved);
+      expect(
+        uploaded()
+          .filter((item) => item.parentId === folderId)
+          .map((item) => item.title)
+          .sort(),
+      ).toEqual(["copie-01.txt", "copie-02.txt"]);
+    });
   });
 
   test("le droit du collègue IA ou la connexion de la personne retirés pendant que la carte attend : rien ne part, même rendus ensuite (#1081)", async () => {

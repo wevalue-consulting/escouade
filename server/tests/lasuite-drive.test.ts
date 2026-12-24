@@ -1666,7 +1666,7 @@ describe("avant la carte de validation", () => {
         Object.assign(jamais, {
           etatDeLAppel: async () => ({
             answeredCall: true as const,
-            ...(partielle ? { verificationPartielle: true as const } : {}),
+            ...(partielle ? { folderCheck: "La ligne de la carte." } : {}),
           }),
         }),
         ENVIRONMENT,
@@ -1675,7 +1675,7 @@ describe("avant la carte de validation", () => {
       args: { filename: "cr.md", content: "# CR" },
     });
     expect(await relu(true)).toMatchObject({
-      args: { folderCheck: expect.stringContaining("racine de Fichiers") },
+      args: { folderCheck: "La ligne de la carte." },
     });
     expect(fake.requests.length).toBe(before);
   });
@@ -2097,7 +2097,7 @@ describe("#1046 · Fichiers indisponible", () => {
   test("la relecture du dossier d'un dépôt peut-être reçu renvoie au dépôt précédent, quelle que soit la panne (#1057)", async () => {
     const recu = (mayHaveUploaded: boolean) => async () => ({
       ...alice(),
-      answeredUpload: { partial: false, mayHaveUploaded },
+      answeredUpload: { folderCheck: null, mayHaveUploaded },
     });
     const args = {
       filename: "note-1046.md",

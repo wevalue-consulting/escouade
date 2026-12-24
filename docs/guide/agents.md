@@ -3962,6 +3962,11 @@ compte connecté est bien le vôtre.
   dans Fichiers**, quand il est proposé, ouvre la destination dans un nouvel onglet.
   Ouvrir le dossier ne donne aucun accord.
 
+  **Dans un dossier de plus de cent éléments**, Escouade ne relit que les cent modifiés en dernier. Un
+  document que le collègue IA vient d'y déposer est donc retrouvé, et n'est pas déposé deux fois si le lot
+  recommence (#2161). Pour les autres, la carte porte **Vérification du nom** : un élément plus ancien peut
+  avoir ce nom. Fichiers garde alors les deux, le nouveau avec un numéro (`note_01.md`).
+
   **Le compte rendu est réservé à certaines personnes ?** Vérifiez le partage dans Fichiers
   avant de choisir **Autoriser une fois**. Deux accès peuvent désigner une personne et une
   équipe entière. Un dossier parent ou un lien peut aussi donner accès au fichier. Le même
