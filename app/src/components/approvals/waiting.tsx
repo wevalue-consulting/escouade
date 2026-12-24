@@ -56,6 +56,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useBotNames } from "@/lib/agents/bot-names";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
+  type AgendaName,
   type ApprovalDecision,
   type ApprovalInboxData,
   answerPersonQuestionMutationOptions,
@@ -73,6 +74,7 @@ import {
   approvalDetails,
   approvalPhrase,
   approvalWords,
+  withAgendaNames,
   withMailSender,
 } from "@/lib/i18n/tool-words";
 import { relativeTime } from "@/lib/relative-time";
@@ -314,15 +316,22 @@ export function approvalDetailLines({
   destination,
   target,
   mailSender,
+  agendaNames,
 }: {
   args: unknown;
   toolRef: string;
   destination?: unknown;
   target?: unknown;
   mailSender?: string;
+  agendaNames?: readonly AgendaName[];
 }) {
   return withMailSender(
-    approvalDetails(args, toolRef, destination, target),
+    approvalDetails(
+      withAgendaNames(args, toolRef, agendaNames),
+      toolRef,
+      destination,
+      target,
+    ),
     toolRef,
     mailSender,
   );
@@ -427,6 +436,7 @@ export function ApprovalDetails({
   mailSender,
   suiteDestinationUrl,
   target,
+  agendaNames,
   className,
 }: {
   /** #1151 : la demande, pour lire dans Docs l'accès des destinataires d'un lien. */
@@ -442,6 +452,8 @@ export function ApprovalDetails({
   suiteDestinationUrl?: string;
   /** Escouade (#819) : ce que vise l'action (`action.target`), où est l'adresse d'un lien suivi. */
   target?: unknown;
+  /** #1904 : les noms des agendas (`action.agendaNames`), à la place de leurs identifiants. */
+  agendaNames?: readonly AgendaName[];
   className?: string;
 }) {
   const notice = useId();
@@ -452,6 +464,7 @@ export function ApprovalDetails({
     destination,
     target,
     mailSender,
+    agendaNames,
   });
   if (details.length === 0) return null;
   // #1080. Le nombre d'accès ne permet pas de connaître les membres des équipes.
@@ -611,6 +624,7 @@ function RequestRow({
           </p>
         ) : null}
         <ApprovalDetails
+          agendaNames={request.action.agendaNames}
           mailSender={request.action.mailSender}
           suiteDestinationUrl={request.action.suiteDestinationUrl}
           approvalId={request.id}
@@ -1001,6 +1015,7 @@ function RequestBoardRow({ request }: { request: WaitingRequest }) {
       ]}
       more={
         <ApprovalDetails
+          agendaNames={request.action.agendaNames}
           mailSender={request.action.mailSender}
           suiteDestinationUrl={request.action.suiteDestinationUrl}
           approvalId={request.id}

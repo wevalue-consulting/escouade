@@ -3732,6 +3732,65 @@ test("#1330, la comparaison CalDAV montre les disponibilités aussi consultées"
   ).toBe("collegue\nsalle-12");
 });
 
+// #1904. L'identifiant d'un agenda est souvent opaque : la carte et la
+// comparaison montrent le nom que le serveur a lu.
+const agendaOpaque = "3f2a9c1e-7b54-4d08-9e6f-5c1d2ab3e471";
+const salleOpaque = "b81d07f2-0c3a-4f6e-8a95-e2476cd9130b";
+for (const [cas, agendaNames, agenda, salle] of [
+  [
+    "leur nom",
+    [
+      { id: agendaOpaque, name: "Travail" },
+      { id: salleOpaque, name: "Salle Marianne" },
+    ],
+    "Travail",
+    "Salle Marianne",
+  ],
+  [
+    "le nom et l'identifiant de deux homonymes",
+    [
+      { id: agendaOpaque, name: "Travail", ambiguous: true },
+      { id: salleOpaque, name: "Travail", ambiguous: true },
+    ],
+    `Travail (identifiant : ${agendaOpaque})`,
+    `Travail (identifiant : ${salleOpaque})`,
+  ],
+  [
+    "l'identifiant d'une carte d'avant la mise à jour",
+    undefined,
+    agendaOpaque,
+    salleOpaque,
+  ],
+] as const) {
+  test(`#1904, la carte et la comparaison montrent ${cas}`, async () => {
+    const view = await comparerCalDav(
+      "rappel",
+      { calendar: agendaOpaque, checkCalendars: [salleOpaque] },
+      { action: agendaNames ? { agendaNames } : {} },
+    );
+    const compare = await view.findByRole("button", {
+      name: "Comparer avec comité.vtt",
+    });
+    const lignes = (region: HTMLElement) =>
+      ["Agenda", "Disponibilités aussi consultées"].map(
+        (label) =>
+          within(region).getByText(label).nextElementSibling?.textContent,
+      );
+    expect(
+      lignes(view.getByRole("region", { name: /^Détails de l'événement/ })),
+    ).toEqual([agenda, salle]);
+    fireEvent.click(compare);
+    const reader = within(await view.findByRole("dialog"));
+    expect(
+      lignes(
+        reader.getByRole("region", {
+          name: "Rappel personnel à inscrire dans l'agenda",
+        }),
+      ),
+    ).toEqual([agenda, salle]);
+  });
+}
+
 test("#1331, en anglais, la comparaison CalDAV garde le décalage écrit", async () => {
   const view = await comparerCalDav("rappel", {}, { langue: "en" });
   fireEvent.click(
@@ -3866,6 +3925,28 @@ test("#1331, le bilan distingue l'attente, le refus et l'accord CalDAV sans croi
     /créé|inscrit|@|grille|travail/i,
   );
   expect(decisions).toEqual([]);
+});
+
+test("#1904, après la décision, la carte relue garde le nom de l'agenda", async () => {
+  setLocale("fr");
+  const { action, ...reste } = calDav("accord", "agenda/create_reminder");
+  const accord = {
+    ...reste,
+    action: {
+      ...action,
+      args: { ...echeance, calendar: agendaOpaque },
+      agendaNames: [{ id: agendaOpaque, name: "Échéances du service" }],
+    },
+  };
+  await updateInbox([accord]);
+  const view = draw([piece, ...appel(accord, inscrit)]);
+  const relire = await view.findByText(
+    "Rappel autorisé · À vérifier dans l'agenda",
+  );
+  fireEvent.click(relire);
+  const carte = relire.closest("[data-action-card]");
+  expect(carte?.textContent).toContain("Échéances du service");
+  expect(carte?.textContent).not.toContain(agendaOpaque);
 });
 
 const listeCalendriers: Message[] = [

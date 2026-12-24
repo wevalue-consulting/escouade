@@ -181,6 +181,12 @@ export {
   withApprovalContext,
 };
 
+/**
+ * #1904 : le nom d'un agenda, tel que le serveur d'agenda le donne, nettoyé. `ambiguous` : un autre
+ * agenda de la personne se lit pareil, la carte ajoute alors l'identifiant.
+ */
+export type AgendaName = { id: string; name: string; ambiguous?: true };
+
 export type ApprovalCandidate = {
   /** #1286. Adresse de départ de la carte privée, hors arguments, cible et règles de compte. */
   mailSender?: string;
@@ -190,6 +196,12 @@ export type ApprovalCandidate = {
   writesToComputer?: true;
   /** #569 : le nom lu pour la carte reste hors de la cible envoyée au registre et au relecteur. */
   notionDestination?: NotionDestination;
+  /**
+   * #1904 : les noms des agendas d'une écriture CalDAV, lus par le connecteur pour la carte. Hors des
+   * arguments, où le modèle écrit, et hors de l'empreinte : l'accord porte sur l'identifiant, et un
+   * agenda renommé entre l'accord et l'inscription reste le même agenda.
+   */
+  agendaNames?: AgendaName[];
   /** #1182 : le chemin des identifiants Fichiers reste hors des arguments publics. */
   driveFolderDigest?: string;
   /** #1095 : déjà liée à l'empreinte par verification.perimetre. Hors des arguments publics. */

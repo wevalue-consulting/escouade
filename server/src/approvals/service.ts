@@ -1893,6 +1893,15 @@ function publicApproval(
       ...(action.notionDestination
         ? { notionDestination: approvalPreview(action.notionDestination) }
         : {}),
+      // #1904 : un nom ou un identifiant que l'aperçu masquerait n'y va pas ; l'identifiant reste.
+      ...(action.agendaNames
+        ? {
+            agendaNames: action.agendaNames.filter(
+              ({ id, name }) =>
+                approvalPreview(id) === id && approvalPreview(name) === name,
+            ),
+          }
+        : {}),
       // The account the card names: "send email from dana@work.example on Gmail".
       ...(action.account ? { account: action.account } : {}),
       ...(action.policy

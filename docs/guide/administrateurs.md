@@ -5480,7 +5480,9 @@ la CI contre un serveur simulé (`tests/caldav.test.ts`, `tests/agenda-caldav.in
 - Seuls les agendas partagés que le serveur range dans le dossier de l'agent sont lus. La demande
   de disponibilités à la messagerie d'un collègue (boîte d'envoi, RFC 6638) n'est pas faite.
 - Aucun écran ne permet encore à l'agent de poser son accès lui-même.
-- La carte nomme l'agenda par son identifiant (celui de `list_calendars`), pas par son nom affiché.
+- La carte de validation, dans Escouade, nomme l'agenda par son nom affiché (#1904). L'identifiant (celui
+  de `list_calendars`) reste seul pour un agenda sans nom, sur la carte envoyée dans Slack ou Teams, et
+  dans l'étape du fil une fois l'entrée inscrite.
 
 ## Ouvrir la recherche sur le web
 

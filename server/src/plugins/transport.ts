@@ -1,4 +1,4 @@
-import type { ApprovalCandidate } from "../approvals/types";
+import type { AgendaName, ApprovalCandidate } from "../approvals/types";
 import * as albertCollections from "./albert-collections";
 import * as arcade from "./arcade";
 import * as builtinRoutines from "./builtin-routines";
@@ -244,7 +244,13 @@ export type VendorTransport = {
       etatDeLAppel?: () => Promise<EtatDeLAppel>;
     },
   ): Promise<
-    | { args: Record<string, unknown>; driveFolderDigest?: string }
+    | {
+        args: Record<string, unknown>;
+        driveFolderDigest?: string;
+        /** #1904 : les noms des agendas, pour la carte seulement. Jamais dans `args`. */
+        agendaNames?: AgendaName[];
+        refusal?: undefined;
+      }
     | { refusal: string }
     | null
   >;

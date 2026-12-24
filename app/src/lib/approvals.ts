@@ -75,6 +75,8 @@ export const BEHAVIOUR_LABELS: Record<RuleBehaviour, string> = {
   ask: t("Demander avant d'agir", "Ask before taking action"),
   hand_off: t("Vous laisser la main", "Hand off to you"),
 };
+/** #1904 : `ambiguous`, un autre agenda de la personne se lit pareil. */
+export type AgendaName = { id: string; name: string; ambiguous?: true };
 export type ApprovalInboxData = {
   enabled: boolean;
   /** #1175 : nombre de demandes historiques sans provenance vérifiable dans cette page. */
@@ -115,6 +117,8 @@ export type ApprovalInboxData = {
       suiteDestinationUrl?: string;
       /** Instance Docs actuelle vérifiée par le serveur après création. */
       docsOrigin?: string;
+      /** #1904 : les noms des agendas d'une écriture CalDAV, lus par le serveur (`withAgendaNames`). */
+      agendaNames?: AgendaName[];
       /** Which of the person's accounts at the app, where they hold several. */
       account?: string;
       policy?: {

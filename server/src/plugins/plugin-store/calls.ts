@@ -1398,7 +1398,7 @@ export function callMethods(context: StoreContext) {
         await recordCallFailed(error);
         throw error;
       }
-      if (shownRead && "refusal" in shownRead) {
+      if (shownRead?.refusal !== undefined) {
         await recordAuditEvent(auditStore, {
           eventType: "mcp.call_rejected",
           targetType: "mcp_tool",
@@ -1475,6 +1475,9 @@ export function callMethods(context: StoreContext) {
         ...(destination ? { notionDestination: destination } : {}),
         ...(depotFichiers && shownRead?.driveFolderDigest
           ? { driveFolderDigest: shownRead.driveFolderDigest }
+          : {}),
+        ...(shownRead?.agendaNames
+          ? { agendaNames: shownRead.agendaNames }
           : {}),
         ...(gristAddScope ? { gristAddScope } : {}),
         ...(gristUpdate && writeOrganization

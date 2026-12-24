@@ -74,6 +74,7 @@ import { approvalReasonForPerson } from "@/lib/i18n/approval-reasons";
 import {
   approvalDetails,
   approvalPhrase,
+  withAgendaNames,
   withMailSender,
 } from "@/lib/i18n/tool-words";
 import { EASE_OUT } from "@/lib/motion";
@@ -688,6 +689,7 @@ function EventReview({ request }: { request: ApprovalRequest }) {
         </summary>
         <ApprovalDetails
           args={request.action.args}
+          agendaNames={request.action.agendaNames}
           subject={approvalPhrase(request.action)}
           toolRef={request.action.toolRef}
           className="mt-1"
@@ -781,9 +783,13 @@ function texteAComparer(action: ApprovalRequest["action"]) {
             "Personal reminder to add",
           ),
       evenement: approvalDetails(
-        "attendees" in carte.data
-          ? carte.data
-          : { ...carte.data, attendees: t("Aucun", "None") },
+        withAgendaNames(
+          "attendees" in carte.data
+            ? carte.data
+            : { ...carte.data, attendees: t("Aucun", "None") },
+          toolRef,
+          action.agendaNames,
+        ),
         toolRef,
       ),
     };
@@ -1269,6 +1275,7 @@ export function InlineApproval({
                         subject={title}
                         target={request.action.target}
                         toolRef={request.action.toolRef}
+                        agendaNames={request.action.agendaNames}
                       />
                     ) : undefined,
                   }
