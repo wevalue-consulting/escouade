@@ -2659,7 +2659,7 @@ const responsibilityEngine = createServerResponsibilityEngine({
   signInService,
   veiller: veillerSurLAide,
   channelStore,
-  retirerLeTour: (threadId, turn) => forgetTurn(database, threadId, turn),
+  retirerLeTour,
   // Assigned further down, once delivery is wired.
   notify: (scope, input) => deliveryNotifications(scope, input),
 });
