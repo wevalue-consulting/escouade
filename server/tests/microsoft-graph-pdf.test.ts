@@ -231,6 +231,8 @@ describe("read_file et les PDF", () => {
     );
   });
 
+  // Cinq lectures et une référence, chacune dans son processus : 1,6 s seul, plus de 5 s sur une machine
+  // chargée. Le lecteur garde son propre délai, 20 s par lecture (#2051).
   test("un PDF plus long qu'un appel se lit en entier en plusieurs appels, sans trou ni doublon (#1746)", async () => {
     const reference = await extractPdfText(MOYEN, {
       maxCharacters: MAX_EXTRACTED_CHARACTERS,
@@ -258,7 +260,7 @@ describe("read_file et les PDF", () => {
         `^\\[PDF lu à partir du caractère (\\d+) de son texte : les caractères 1 à \\d+ n'ont pas été lus dans cet appel\\. Lu dans cet appel : les caractères \\1 à ${reference.value.text.length}, le dernier de son texte\\. Tout ce qui suit le caractère \\d+ a été lu\\.\\]$`,
       ),
     );
-  });
+  }, 120_000);
 
   test("au plafond d'une pièce jointe, la note dit que rien ne se lira au-delà (#1746)", async () => {
     const reference = await extractPdfText(pdfFixtures.long(), {
