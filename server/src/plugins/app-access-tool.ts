@@ -1,12 +1,13 @@
-import { sourceThreadId, withSourceThread } from "../agents/source-thread";
 import {
   connectAppRefusal,
   SHOW_APP_ACCESS_TOOL,
 } from "@openbot/shared/connect-prompt";
 import type { GrantedTool } from "@openbot/toolkit/granted-tool";
 import { z } from "zod";
+import { sourceThreadId, withSourceThread } from "../agents/source-thread";
 import { currentEdition } from "../edition";
 import type { AppAccess, AppAccessState } from "./app-access";
+import type { AttendreLaConnexion } from "./connexion-attendue";
 import { ownerAppsAllowed } from "./owner-grants";
 import type {
   AppDirectory,
@@ -44,6 +45,11 @@ export function appAccessTools(options: {
   directory?: AppDirectory;
   /** The shared-use gate's answer for this person, so a Shared app it would refuse says so. */
   sharedAudience?: SharedAudienceCheck;
+  /**
+   * Escouade (#2021) : dans une tâche programmée, personne ne voit la carte. Le tour attend le compte,
+   * comme quand l'application refuse l'appel. Rend rien pour tout autre tour.
+   */
+  attendreLaConnexion?: AttendreLaConnexion;
 }): GrantedTool[] {
   const origin = sourceThreadId();
   const parameters = z
@@ -72,6 +78,7 @@ export function appAccessTools(options: {
         const parsed = parameters.safeParse(args);
         if (!parsed.success) return "Name the app to show.";
         const { app } = parsed.data;
+        const depuis = new Date();
         const inspected = await withSourceThread(origin, async () =>
           options.store.inspectApp({
             app,
@@ -94,6 +101,22 @@ export function appAccessTools(options: {
         if (!inspected)
           return `This deployment has no app called ${app}, so there is nothing to show. Say so plainly; do not browse to it instead.`;
         const { access } = inspected;
+        // Seuls ces deux états se règlent par la personne, en connectant son propre compte.
+        if (access.state === "not_connected" || access.state === "reconnect") {
+          const attente = await options.attendreLaConnexion?.(
+            new Error(
+              connectAppRefusal({
+                serverId: access.key,
+                title: access.displayName,
+                message: toldTheModel(access),
+                reason: access.state === "reconnect" ? "reconnect" : "connect",
+              }),
+            ),
+            depuis,
+            origin,
+          );
+          if (attente) throw attente;
+        }
         return connectAppRefusal({
           serverId: access.key,
           title: access.displayName,

@@ -28,6 +28,7 @@ import {
   catalogueEntry,
   researchRoleFor,
 } from "./catalogue";
+import type { AttendreLaConnexion } from "./connexion-attendue";
 import { reseauDit } from "./markdown-link";
 import type { EchecAgenda } from "./microsoft-calendar";
 import { timeWindow } from "./microsoft-graph";
@@ -546,6 +547,11 @@ export async function grantedTools(
     botId: string;
     actorId: string;
     initiator?: AuditInitiator;
+    /**
+     * Escouade (#2021) : arrête une tâche programmée sur le compte qu'il lui manque, au lieu de la
+     * finir. Rend rien pour tout autre tour, qui garde le refus.
+     */
+    attendreLaConnexion?: AttendreLaConnexion;
   } & (
     | { credentialActorFor?: undefined; spendOneTimeConsent?: undefined }
     | {
@@ -570,6 +576,7 @@ export async function grantedTools(
     initiator,
     credentialActorFor,
     spendOneTimeConsent,
+    attendreLaConnexion,
   } = options;
   const origin = sourceThreadId();
   const granted = await store.listForAgent(botId, actorId);
@@ -710,6 +717,7 @@ export async function grantedTools(
       };
       const appeler = async () => {
         let canReuse: (() => Promise<boolean>) | undefined;
+        const depuis = new Date();
         try {
           // #1044 : le tour a pu s'arrêter dans la file, ou pendant le choix du
           // compte. Dans ces deux cas, ne pas même ouvrir une carte de validation.
@@ -768,6 +776,8 @@ export async function grantedTools(
             else refus.delete(empreinte);
           }
           if (error instanceof HeadlessToolSuspension) throw error;
+          const attente = await attendreLaConnexion?.(error, depuis, origin);
+          if (attente) throw attente;
           return { text: failedCall(error, botId) };
         }
       };

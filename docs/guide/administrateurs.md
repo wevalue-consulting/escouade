@@ -3719,7 +3719,7 @@ routine en reste un pour la règle des dix échecs de suite. Désormais :
 Chacun de ces arrêts écrit une ligne au registre (`agent.turn_stopped`) : « Répondre », non abouti,
 « Arrêté avant la fin ». Elle dit le collègue IA, qui a arrêté (la personne, ou le déploiement pour
 le délai), le travail (`task`, `approval_resume`, `question_response`, `sign_in_resume`,
-`computer_help_resume`, `routine`),
+`computer_help_resume`, `app_connection_resume`, `routine`),
 la conversation, et l'identifiant du travail. Rien de ce que le tour disait ou faisait. Les autres tours sans
 navigateur (le tour d'un collègue IA dans une conversation de groupe, un message reçu par Slack ou
 par téléphone, le run d'un objectif, un point de suivi, une relance programmée) n'étaient pas relancés
@@ -3756,6 +3756,18 @@ pour la dernière demande, gardée jusqu'à la suivante. Au journal du serveur :
 d'une aide avant cette version le reste. Un tour qui n'est pas celui d'une tâche programmée, d'un objectif ou
 d'un groupe (une tâche confiée, une conversation reprise après une validation) ne reprend toujours pas après
 une aide.
+
+**La reprise après la connexion d'un compte passe aussi par la file (#2021).** Un passage de tâche
+programmée refusé faute de compte (jamais connecté, ou accès retiré par le fournisseur) s'arrête « en
+attente », et une veille lit en base l'état du compte de la personne, toutes les deux à trente secondes.
+Seule une connexion faite après l'appel refusé met la reprise en file, qui suit les règles ci-dessus : un
+compte que l'application refuse encore ne relance donc pas le tour en boucle. Les passages plus anciens de
+la même tâche qui attendent la même application sont « sautés », comme un passage sans compte au bout de
+sept jours ou celui d'une tâche désactivée entre-temps ; aucun ne compte dans les dix échecs de suite. La file porte des identifiants, le
+nom de l'application et l'heure de l'appel. Au journal du serveur : `app-connection-watch-error`,
+`app-connection-unsaid` (la conversation n'a pas pu le dire), `app-connection-resume-failed`, et
+`app-connections-purged` pour les lignes finies, retirées sept jours plus tard. Un compte partagé, un
+objectif, un relais, un sous-agent et une conversation gardent le refus et sa carte.
 
 Un outil du tour qui ne finit jamais tient la conversation jusqu'au redémarrage du serveur : le tour
 arrêté attend la fin de l'outil en cours avant de la rendre. Une action d'ordinateur ne peut pas le

@@ -305,6 +305,13 @@ import { backfillBrokeredLogos } from "./plugins/logos";
 import { installerCoffreAgenda } from "./plugins/agenda-coffre";
 import { installerCoffreMessagerie } from "./plugins/messagerie-coffre";
 import { redirectUriFor } from "./plugins/oauth";
+import { createAttendreLaConnexion } from "./plugins/connexion-attendue";
+import {
+  createCompteConnecteDepuis,
+  createConnexionResumeTick,
+  createConnexionWatchTick,
+  purgeSettledConnexions,
+} from "./plugins/connexion-reprise";
 import {
   ensureAlwaysOnApp,
   ensurePersonalSkills,
@@ -2110,6 +2117,13 @@ if (editionHasMemory(config.edition)) console.info(rappelParSens.etat());
 // Follow-ups a Bot schedules for itself, on the shared work queue. See agents/wake-up.ts.
 const wakeUpStore = createWakeUpStore(database, { auditStore: bootAuditStore });
 
+/** Escouade (#2021) : une tâche programmée attend le compte à connecter, et reprend avec lui. */
+const attendreLaConnexionPour = (
+  ownerUserId: string,
+  botId: string,
+  initiator: AuditInitiator,
+) => createAttendreLaConnexion(database, { ownerUserId, botId, initiator });
+
 const loadToolsForActor =
   (actorId: string, initiator: AuditInitiator = PERSON_INITIATOR) =>
   async (botId: string) => [
@@ -2133,6 +2147,7 @@ const loadToolsForActor =
       store: pluginStore,
       botId,
       actorId,
+      attendreLaConnexion: attendreLaConnexionPour(actorId, botId, initiator),
       composioConfigured: Boolean(composio),
       ...(composio ? { directory: () => composio.broker.listApps() } : {}),
       sharedAudience: sharedUseStore.admitsPerson,
@@ -2157,6 +2172,7 @@ const loadToolsForActor =
       // d'équipe d'un autre, avec son accord, dépensé quand l'appel part.
       credentialActorFor: teamBots.credentialActorFor(actorId, botId),
       spendOneTimeConsent: teamBots.spendOneTimeConsent(actorId, botId),
+      attendreLaConnexion: attendreLaConnexionPour(actorId, botId, initiator),
     })),
   ];
 
@@ -3253,6 +3269,29 @@ const helpWatchSweep = computerGateway
       2_000,
     )
   : undefined;
+/*
+ * Escouade (#2021) : les tâches programmées arrêtées sur un compte à connecter. Une veille lit si la
+ * personne l'a connecté, et les mêmes voies font la reprise.
+ */
+const connexionResumeSweep = repeatApprovalResumes(
+  createConnexionResumeTick({
+    ...reprises,
+    owner: workOwner("app-connection-resume"),
+  }),
+);
+const connexionWatchSweep = repeatAfterEach(
+  createConnexionWatchTick({
+    queue: approvalQueue,
+    owner: workOwner("app-connection-watch"),
+    database,
+    recordLine: reprises.recordLine,
+    compteConnecteDepuis: createCompteConnecteDepuis(pluginStore, {
+      composioConfigured: Boolean(composio),
+      ...(composio ? { directory: () => composio.broker.listApps() } : {}),
+    }),
+  }),
+  2_000,
+);
 const signInResumeReaper = repeatHousekeeping(async () => {
   try {
     const purged = await purgeSettledSignInResumes(approvalQueue);
@@ -3262,6 +3301,11 @@ const signInResumeReaper = repeatHousekeeping(async () => {
     if (aides > 0)
       console.info(
         JSON.stringify({ type: "computer-help-purged", purged: aides }),
+      );
+    const comptes = await purgeSettledConnexions(approvalQueue);
+    if (comptes > 0)
+      console.info(
+        JSON.stringify({ type: "app-connections-purged", purged: comptes }),
       );
   } catch (error) {
     console.warn(
@@ -3872,6 +3916,8 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     signInResumeSweep.stop();
     helpResumeSweep.stop();
     helpWatchSweep?.stop();
+    connexionResumeSweep.stop();
+    connexionWatchSweep.stop();
     signInResumeReaper.stop();
     for (const sweep of deliverySweeps) sweep.stop();
     void Promise.allSettled([

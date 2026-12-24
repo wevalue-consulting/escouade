@@ -44,7 +44,7 @@ export type RoutineRecord = {
    * dispatch failures. Neither is a failure; only `status: "failed"` is.
    */
   lastRun: {
-    status: "succeeded" | "failed" | "skipped" | null;
+    status: "succeeded" | "failed" | "skipped" | "waiting" | null;
     at: string | null;
   } | null;
 };

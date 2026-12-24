@@ -110,6 +110,14 @@ function lastRunLabel(lastRun: RoutineRecord["lastRun"]): {
       dot: "bg-success",
     };
   }
+  // Escouade (#2021) : elle n'est pas finie, elle attend une réponse, une aide ou un compte.
+  if (lastRun.status === "waiting") {
+    return {
+      text: t("Vous attend", "Waiting for you"),
+      className: "",
+      dot: "bg-decision",
+    };
+  }
   // An outcome this DTO doesn't recognise degrades to a neutral label rather than an invented
   // success — the contract typing (`RoutineRunOutcome | null`) makes a fourth outcome a build-time
   // error, but this is the runtime fallback if that ever slips through.
