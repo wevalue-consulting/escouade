@@ -195,8 +195,8 @@ export function createPersonResponseTick(deps: {
    */
   ecart: EcartDeLaPersonne;
   /**
-   * Escouade (#715) : la conversation travaille-t-elle, entre deux exécutions d'un tour de l'onglet
-   * comprises (`FileDAttente.working`). Exigé, comme `ecart`.
+   * Escouade (#715) : un tour tourne-t-il dans cette conversation, ou un onglet est-il au milieu du
+   * sien, entre deux exécutions comprises (`FileDAttente.workingInTab`). Exigé, comme `ecart`.
    */
   threadBusy: (threadId: string) => Promise<boolean>;
 }): () => Promise<void> {

@@ -448,6 +448,25 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
   };
 
   /**
+   * Escouade (#715) : un tour tourne ici, ou un onglet est au milieu du sien, entre deux exécutions
+   * comprises. Les marques des tours du serveur ne comptent pas : le verrou de ce processus les dit,
+   * et celle d'un serveur arrêté en plein tour reste jusqu'à dix minutes sans que rien ne tourne. La
+   * réponse d'une personne à une question l'attendait pour rien, puis était refusée. Un tour du
+   * serveur sur un autre réplica ne se voit donc pas ici, comme avant #715.
+   */
+  const workingInTab = async (threadId: string): Promise<boolean> => {
+    if (running(threadId)) return true;
+    const [row] = await database
+      .select({
+        working: sql<boolean>`exists (select 1 from jsonb_each_text(${channelThreads.workingTurns}) as tour where (tour.key = 'onglet' or starts_with(tour.key, 'onglet:')) and tour.value::timestamptz > now())`,
+      })
+      .from(channelThreads)
+      .where(eq(channelThreads.threadId, threadId))
+      .limit(1);
+    return row?.working === true;
+  };
+
+  /**
    * Le message d'une prise est entré dans le fil : son tour a eu lieu, quelle qu'en soit l'issue (une
    * réponse, une validation demandée, une question, un arrêt, une échéance, une erreur du modèle). Il
    * ne repart donc pas : ses lignes s'effacent. Lu dans la mémoire de ce processus, puis en base.
@@ -809,6 +828,7 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
   return {
     threadOf,
     working,
+    workingInTab,
     announce,
     take,
     delivered,

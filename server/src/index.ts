@@ -3203,7 +3203,7 @@ const personResponseSweep = repeatAfterEach(
     // Escouade (#663) : la réponse d'une personne écartée n'est pas reprise.
     ecart: ecartDeLaPersonne,
     // Escouade (#715) : ni au milieu d'un tour de l'onglet.
-    threadBusy: (threadId) => fileDAttente.working(threadId),
+    threadBusy: (threadId) => fileDAttente.workingInTab(threadId),
   }),
   2_000,
 );

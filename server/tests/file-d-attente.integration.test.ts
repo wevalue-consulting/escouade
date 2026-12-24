@@ -680,6 +680,44 @@ describe("la file des messages, en base", () => {
     ).toEqual(["Pendant le tour"]);
   });
 
+  test("la réponse à une question attend un onglet au travail ou un tour d'ici, pas la marque laissée par un serveur arrêté (#715)", async () => {
+    const owner = await person();
+    const { threads } = await conversation([owner]);
+    const threadId = threads[owner] as string;
+    let running = false;
+    const file = createFileDAttente({ database, running: () => running });
+    expect(await file.workingInTab(threadId)).toBe(false);
+
+    // Un serveur s'est arrêté en plein tour : sa marque reste, et rien ne tourne ici.
+    for (const abandoned of ["reprise:r1", "objectif:r2", "ongletier:r3"])
+      await recordTurnState(database, threadId, true, abandoned);
+    expect(await file.working(threadId)).toBe(true);
+    expect(await file.workingInTab(threadId)).toBe(false);
+    // Le même tour, vraiment en cours dans ce processus : la réponse attend.
+    running = true;
+    expect(await file.workingInTab(threadId)).toBe(true);
+    running = false;
+
+    // Un onglet entre deux exécutions, qu'il nomme son tour ou non.
+    for (const tab of ["onglet:t1", "onglet"]) {
+      await recordTurnState(database, threadId, true, tab, TAB_TURN_WINDOW_MS);
+      expect(await file.workingInTab(threadId)).toBe(true);
+      await recordTurnState(database, threadId, false, tab);
+      expect(await file.workingInTab(threadId)).toBe(false);
+    }
+
+    // Un onglet fermé sans le dire : sa marque ne compte plus, une fois échue.
+    await recordTurnState(
+      database,
+      threadId,
+      true,
+      "onglet:t2",
+      TAB_TURN_WINDOW_MS,
+    );
+    await deadlinesIn(threadId, -1);
+    expect(await file.workingInTab(threadId)).toBe(false);
+  });
+
   test("« a fini » d'un onglet pendant un tour du serveur ne libère pas la file", async () => {
     const owner = await person();
     const { channelId, threads } = await conversation([owner]);
