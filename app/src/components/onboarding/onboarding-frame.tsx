@@ -147,6 +147,9 @@ export function OnboardingFrame({
       <div
         className={cn(
           "col-start-1 min-w-0 px-4 lg:col-start-1 lg:row-start-2 lg:px-10 lg:pt-24",
+          // Escouade (#2157) : au clavier, un réglage qui prend le focus se montre au-dessus des boutons
+          // et de leur fondu, au lieu de rester caché dessous.
+          "**:scroll-mb-44",
           demoFirst ? "row-start-3" : "row-start-2 pt-1.5",
         )}
         data-onboarding-intro=""
@@ -165,8 +168,10 @@ export function OnboardingFrame({
           className={cn(
             "col-start-1 flex min-w-0 flex-col px-4 lg:sticky lg:top-0 lg:col-start-2 lg:row-span-4 lg:row-start-1 lg:my-0 lg:max-h-svh lg:overflow-y-auto lg:border-l lg:border-border lg:bg-muted/40 lg:px-10 lg:py-10 lg:[@media(max-height:40rem)]:pt-4",
             // Escouade (#2157) : la colonne défile seule. Ce fondu dit qu'elle continue ; au bout, il ne
-            // couvre que sa marge.
-            "lg:after:pointer-events-none lg:after:sticky lg:after:-bottom-10 lg:after:-mx-10 lg:after:-mb-8 lg:after:h-8 lg:after:shrink-0 lg:after:bg-linear-to-t lg:after:from-background lg:after:to-transparent lg:after:content-['']",
+            // couvre que sa marge, de la même couleur que lui : il ne s'y voit pas.
+            "lg:after:pointer-events-none lg:after:sticky lg:after:-bottom-10 lg:after:-mx-10 lg:after:-mb-8 lg:after:h-8 lg:after:shrink-0 lg:after:bg-linear-to-t lg:after:from-[color-mix(in_srgb,var(--muted)_40%,var(--background))] lg:after:to-transparent lg:after:content-['']",
+            // Même règle que pour le texte ; sur un ordinateur, seul le fondu passe devant.
+            "**:scroll-mb-44 lg:**:scroll-mb-8",
             demoFirst ? "row-start-2 mb-6" : "row-start-3 mt-8",
             demoFromLg && "max-lg:hidden",
           )}

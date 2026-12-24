@@ -314,6 +314,35 @@ describe.skipIf(!asked)(
         }
       }, 30_000);
 
+    for (const [largeur, hauteur] of [
+      [1024, 576],
+      [1024, 640],
+      [853, 480],
+    ] as const)
+      test(`${largeur} × ${hauteur} : au clavier, « Vigilance renforcée » se voit quand il prend le focus`, async () => {
+        const { page } = await ouvrir({ nom: "Maya" });
+        try {
+          await page.setViewportSize({ width: largeur, height: hauteur });
+          const interrupteur = page.getByRole("switch");
+          const aLeFocus = () =>
+            interrupteur.evaluate(
+              (element) => element === document.activeElement,
+            );
+          for (let i = 0; i < 10 && !(await aLeFocus()); i += 1)
+            await page.keyboard.press("Tab");
+          expect(await aLeFocus()).toBe(true);
+          await page.waitForTimeout(300);
+          // Au-dessus des boutons et de leur fondu de 32 pixels.
+          const [bas, haut] = await page.evaluate(() => [
+            document.activeElement?.getBoundingClientRect().bottom,
+            document.querySelector("footer")?.getBoundingClientRect().top,
+          ]);
+          expect(bas ?? Number.NaN).toBeLessThanOrEqual((haut ?? 0) - 32);
+        } finally {
+          await page.close();
+        }
+      }, 30_000);
+
     test("fenêtre basse : un fondu dit que la colonne des collègues IA continue, et part quand elle est au bout", async () => {
       const { page } = await ouvrir({ nom: "Maya" });
       try {
