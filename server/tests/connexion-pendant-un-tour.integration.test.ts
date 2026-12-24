@@ -1603,7 +1603,8 @@ describe("ce que le serveur branche", () => {
     for (const branche of [
       "const signInResumeSweep = repeatApprovalResumes( createSignInResumeTick({ ...reprises,",
       'owner: workOwner("sign-in-resume"),',
-      "runTurn: approvalContinuationRunner,",
+      // Escouade (#1901) : le même lanceur borné, qui dit son début et sa fin.
+      "runTurn: lanceurDesReprisesAnnoncees,",
       "groupConversations,",
       "ecart: ecartDeLaPersonne,",
     ])

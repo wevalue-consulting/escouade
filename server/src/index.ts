@@ -94,6 +94,8 @@ import { createApprovedActionExecutor } from "./approvals/execute";
 import {
   createPersonResponseTick,
   lanceurDesReprises,
+  repriseAnnoncee,
+  type SignauxDeReprise,
 } from "./approvals/person-response-sweep";
 import { repeatApprovalPurges } from "./approvals/purge";
 import { createQuestionAuthority } from "./approvals/question-authority";
@@ -2684,30 +2686,33 @@ const responsibilityAnswerTurn = ({
     ...(responsibilityRunId ? { responsibilityRunId } : {}),
   });
   // Escouade (#457) : un tour que la boucle des réponses reprend, sous son bail.
-  return lanceurDesReprises({
-    prepareRunInput: prepareProductRunInput,
-    onKnownStop: productTelemetry.stopKnown,
-    admission: serverTurnAdmission,
-    intelligence: threadPlatform,
-    runner: routineAgentRunner,
-    components: componentCatalog,
-    buildAgentFor: (input) => buildAgentFor({ ...input, initiator }),
-    toolsForTurn: async () => [
-      ...(await approvalComputerTools(
-        responsibility.ownerUserId,
-        responsibility.agentId,
-        initiator,
-      )),
-      ...tools.map((tool) => ({
-        definition: {
-          name: tool.name,
-          description: tool.description,
-          parameters: z.toJSONSchema(tool.parameters),
-        },
-        execute: (args: unknown) => tool.execute(args),
-      })),
-    ],
-  });
+  return repriseAnnoncee(
+    lanceurDesReprises({
+      prepareRunInput: prepareProductRunInput,
+      onKnownStop: productTelemetry.stopKnown,
+      admission: serverTurnAdmission,
+      intelligence: threadPlatform,
+      runner: routineAgentRunner,
+      components: componentCatalog,
+      buildAgentFor: (input) => buildAgentFor({ ...input, initiator }),
+      toolsForTurn: async () => [
+        ...(await approvalComputerTools(
+          responsibility.ownerUserId,
+          responsibility.agentId,
+          initiator,
+        )),
+        ...tools.map((tool) => ({
+          definition: {
+            name: tool.name,
+            description: tool.description,
+            parameters: z.toJSONSchema(tool.parameters),
+          },
+          execute: (args: unknown) => tool.execute(args),
+        })),
+      ],
+    }),
+    signauxDeReprise,
+  );
 };
 const responsibilitySweep = repeatAfterEach(async () => {
   try {
@@ -2767,6 +2772,16 @@ const approvalContinuationRunner = lanceurDesReprises({
   toolsForTurn: async ({ ownerUserId, agentId, initiator }) =>
     approvalComputerTools(ownerUserId, agentId, initiator),
 });
+// Escouade (#1901) : les reprises disent leur début et leur fin ; les livraisons, les tâches et la file
+// des messages, qui prennent le lanceur nu ci-dessus, annoncent déjà les leurs.
+const signauxDeReprise: SignauxDeReprise = {
+  channels: channelStore,
+  forgetTurn: (threadId, turn) => forgetTurn(database, threadId, turn),
+};
+const lanceurDesReprisesAnnoncees = repriseAnnoncee(
+  approvalContinuationRunner,
+  signauxDeReprise,
+);
 /**
  * Conversations with several Bots. Each Bot turn is an ordinary headless AG-UI turn into that Bot's
  * own group thread, built exactly as a routine's is, so governance, learning and the computer tools
@@ -2872,7 +2887,7 @@ const approvalSweep = repeatApprovalResumes(
     auditStore: bootAuditStore,
     responsibilityStore,
     groupConversations,
-    approvalContinuationRunner,
+    approvalContinuationRunner: lanceurDesReprisesAnnoncees,
     channelStore,
     actorFor,
     // Escouade (#457) : où dire qu'une reprise a été coupée, conversation directe ou de groupe.
@@ -3198,7 +3213,7 @@ const personResponseSweep = repeatAfterEach(
     approvalQueue,
     personResponseOwner,
     authoriseQuestion,
-    approvalContinuationRunner,
+    approvalContinuationRunner: lanceurDesReprisesAnnoncees,
     responsibilityStore,
     responsibilityAnswerTurn,
     sourceForCoordinationRun,
@@ -3221,7 +3236,7 @@ const personResponseSweep = repeatAfterEach(
 const reprises: Omit<DependancesDeReprise, "owner"> = {
   queue: approvalQueue,
   database,
-  runTurn: approvalContinuationRunner,
+  runTurn: lanceurDesReprisesAnnoncees,
   responsibilityStore,
   groupConversations,
   sourceForCoordinationRun,
