@@ -125,6 +125,9 @@ export function aideNonRepriseParce(ecart: Ecart): string {
     : "The person this work is for has no role on this deployment any more, so the work was not picked up.";
 }
 
+/** Escouade (#2021) : la même chose pour une tâche programmée arrêtée sur un compte à connecter. */
+export const compteNonReprisParce = aideNonRepriseParce;
+
 /**
  * Escouade (#663) : la raison d'une réponse que la vérification n'a pas pu lire. Rendue sans essai
  * compté : la boucle la reprend plus tard, et relit.

@@ -6,7 +6,7 @@
  *
  * Un tour sans écran s'arrête sur une demande, et reprend quand elle est close : une connexion à un
  * site (`passwords/resume-sweep.ts`), ou une demande d'aide ou de secret sur l'ordinateur
- * (`computer/help-resume.ts`). La reprise est un travail de la file (`work_items`), comme celle d'une
+ * (`computer/help-resume.ts`), ou un compte à connecter (#2021, `plugins/connexion-reprise.ts`). La reprise est un travail de la file (`work_items`), comme celle d'une
  * validation : elle survit à un redémarrage. La boucle suit les règles de celle des réponses
  * (`approvals/person-response-sweep.ts`) :
  * - la conversation est occupée : rien n'a tourné, la reprise attend sans compter d'essai ;
@@ -82,7 +82,7 @@ export type DemandeClose = {
 export type GenreDeReprise = {
   kind: string;
   /** Où l'attente d'un passage, d'un objectif ou d'une ligne de groupe porte l'identifiant. */
-  champ: "signInRequestId" | "computerWaitId";
+  champ: "signInRequestId" | "computerWaitId" | "appConnectionWaitId";
   /** Le début des lignes du journal du serveur et des identifiants de message. */
   nom: string;
   work: TravailArrete;

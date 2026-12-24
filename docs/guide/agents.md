@@ -4541,7 +4541,8 @@ un collègue IA devient une consigne que vous rappelez avec `/`.
 
 **Disponible.** Un collègue IA peut faire une tâche pour vous à heure fixe, puis publier ce qu'il a
 fait dans une conversation. **Tâches programmées** les liste toutes, avec leur collègue IA, la
-conversation où elles publient et leur dernière exécution (**Exécutée**, **Échec**, **Sautée**).
+conversation où elles publient et leur dernière exécution (**Exécutée**, **Échec**, **Sautée**, ou
+**Vous attend** quand elle attend votre réponse ou un compte à connecter).
 **Conversation indisponible** veut dire que cette conversation est supprimée, ou que vous n'en faites
 plus partie : la tâche est alors sautée.
 **Nouvelle tâche programmée** en crée une : le collègue IA, **Ce qu'il faut faire**, **Quand** et
@@ -4589,8 +4590,20 @@ Règles de programmation :
 
 Une action qui demande votre validation attend votre réponse, comme dans une conversation. Une
 connexion à un site passe par un lien vers le formulaire privé (voir
-[Une connexion demandée pendant votre absence](#une-connexion-demandée-pendant-votre-absence)). Si
-le serveur n'exécute pas les tâches programmées, l'écran le dit : « Les tâches programmées ne
+[Une connexion demandée pendant votre absence](#une-connexion-demandée-pendant-votre-absence)).
+
+**Un compte à connecter** (#2021). Si la tâche a besoin d'une application que vous n'avez pas connectée,
+ou dont l'accès a pris fin, elle s'arrête et la page affiche **Vous attend**. Le collègue IA nomme le
+compte dans la conversation. Connectez-le dans **Connexions** : la tâche reprend toute seule, en moins
+d'une minute, et finit avec son vrai résultat. Vous n'avez rien à lui redemander.
+
+- La tâche continue de partir à ses heures. Si plusieurs exécutions attendent le même compte, seule la
+  plus récente reprend ; les autres passent à **Sautée**.
+- Sans connexion au bout de sept jours, l'exécution est abandonnée (**Sautée**).
+- Un compte partagé se connecte par un administrateur : la tâche ne l'attend pas, et le collègue IA le
+  dit dans sa réponse. Il en va de même si c'est un sous-agent ou un collègue consulté qui en a besoin.
+
+Si le serveur n'exécute pas les tâches programmées, l'écran le dit : « Les tâches programmées ne
 s'exécutent pas. » Prévenez alors votre administrateur. Les messages du collègue IA sur ses échecs
 sont encore en anglais.
 
