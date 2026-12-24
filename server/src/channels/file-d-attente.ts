@@ -304,6 +304,8 @@ const otherTurnsUntil = (turn: string) =>
  *   ({@link TAB_TURN_WINDOW_MS}), que son battement repousse ou rétablit (`alive`).
  * - Une échéance passée ne compte plus, et s'efface à l'écriture suivante : un tour qui ne dit
  *   jamais « a fini » (onglet fermé, serveur arrêté) ne retient le fil que jusqu'à elle.
+ * - Un serveur arrêté en plein tour laisse son inscription : le suivant la retire en démarrant
+ *   (`retirerLesToursArretes`, #2113).
  * - Un fil qu'aucune conversation ne montre (le fil de brouillon d'un relais) n'a pas de ligne : rien
  *   n'est écrit.
  */

@@ -150,8 +150,11 @@ test.each(["propre", "brutal"] as const)(
     const retour = await file(canal);
     expect(retour.working).toBe(false);
     expect(retour.messages.map(({ text }) => text)).toEqual(["Et ?"]);
-    // Le serveur ne le prend pas de lui-même : il laisse d'abord ses 30 secondes à la page.
+    // Le serveur laisse d'abord ses 30 secondes à la page : elles comptent depuis le démarrage.
     expect(appels).toBe(avant);
+    const [fini] =
+      await sql`select turn_ended_at > now() - interval '30 seconds' as tout_juste from channel_threads where channel_id = ${canal}`;
+    expect(fini.tout_juste).toBe(true);
     // Deux pages rouvertes en même temps : une seule l'obtient.
     const prises = await Promise.all([prendre(canal), prendre(canal)]);
     expect(
@@ -159,6 +162,31 @@ test.each(["propre", "brutal"] as const)(
         (claimed?.messages ?? []).map(({ text }) => text),
       ),
     ).toEqual(["Et ?"]);
+  },
+  90_000,
+);
+
+test.each(["read", "sent"])(
+  "un message %s que l'arrêt laisse en suspens : le suivant ne passe pas devant, et rien ne repart plus tôt",
+  async (etat) => {
+    const canal = await enPleinTour();
+    // Le tour coupé avait lu ce message entre deux étapes, ou le portait.
+    await sql`update queued_messages set state = ${etat}, claimed_at = now(), message_id = ${randomUUID()} where channel_id = ${canal}`;
+    const inscrit = async () =>
+      (
+        await sql`select working_until, working_turns, turn_ended_at from channel_threads where channel_id = ${canal}`
+      )[0];
+    const avant = await inscrit();
+    await serveur?.tuer();
+    await demarrer();
+    expect(await inscrit()).toEqual(avant);
+    const [fil] =
+      await sql`select thread_id from channel_threads where channel_id = ${canal}`;
+    await lire(`/api/channels/${canal}/queue`, {
+      threadId: fil.thread_id,
+      text: "Et après ?",
+    });
+    expect((await prendre(canal)).claimed).toBeNull();
   },
   90_000,
 );

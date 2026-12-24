@@ -519,8 +519,10 @@ chacune de ses étapes, et en tient compte pour la suite sans attendre la fin du
   finit son tour pendant une tâche programmée, ou une livraison qui arrive pendant le tour de votre
   page, ne les fait pas partir au milieu de l'autre tour.
 - **Un arrêt du serveur en plein tour** (une mise à jour, une panne) ne retient pas non plus vos
-  messages : au retour du serveur, la conversation n'est plus « En cours », et le message suivant part
-  tout de suite (#2113). La réponse coupée ne reprend pas d'elle-même.
+  messages : au retour du serveur, la conversation n'est plus « En cours » (#2113). Le message suivant
+  part tout de suite si une page est ouverte, sinon 30 secondes plus tard. La réponse coupée ne reprend
+  pas d'elle-même. Seule exception : si un de vos messages en attente venait d'être envoyé ou lu par le
+  collègue IA, le suivant attend encore, deux minutes ou davantage, pour ne pas passer devant lui.
 - **Si l'envoi échoue depuis la page**, vos messages restent en attente, et le serveur ne les
   renvoie pas de lui-même. Ils repartent quand vous écrivez de nouveau : votre nouveau message se
   met derrière eux, et tous partent ensemble, dans l'ordre. Vous pouvez aussi les retirer.
