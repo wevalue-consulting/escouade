@@ -1329,7 +1329,7 @@ describe("une image ou un objet non lu se dit à sa place (#2086)", () => {
           files: [
             {
               name: "word/comments.xml",
-              data: `<?xml version="1.0"?><w:comments xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">${commentaire(0)}${commentaire(1)}</w:comments>`,
+              data: `<?xml version="1.0"?><w:comments xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="${REL}">${commentaire(0)}${commentaire(1)}</w:comments>`,
             },
           ],
         },
