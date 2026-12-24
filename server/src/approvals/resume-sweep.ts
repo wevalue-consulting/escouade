@@ -192,6 +192,25 @@ export const RESUME_LEASE_MS = 15 * 60_000;
 export const RESUME_RENEWAL_MAX_MS = 60 * 60_000;
 
 /**
+ * Escouade (#1763) : l'horloge qui compte les renouvellements d'un bail. Celle du serveur, sauf dans
+ * un test, qui la fait avancer lui-même : son résultat ne dépend plus de la charge de la machine.
+ */
+export type HorlogeDuBail = {
+  maintenant: () => number;
+  /** Fait `suite` dans `ms` millisecondes. Rend de quoi y renoncer. */
+  dans: (ms: number, suite: () => Promise<void>) => () => void;
+};
+
+export const HORLOGE_DU_SERVEUR: HorlogeDuBail = {
+  maintenant: () => Date.now(),
+  dans: (ms, suite) => {
+    const minuterie = setTimeout(() => void suite(), ms);
+    minuterie.unref?.();
+    return () => clearTimeout(minuterie);
+  },
+};
+
+/**
  * Escouade (#457) : ce que la boucle prend. Une reprise sous son nombre d'essais ; ou une reprise
  * coupée, quel que soit son essai : prise et jamais rendue (`claimed_by` encore posé), son bail
  * passé. Sans la seconde moitié, une reprise coupée à son cinquième essai n'était plus jamais prise,
@@ -325,10 +344,8 @@ export function createApprovalResumeTick(deps: {
     threadId: string;
     replyText: string;
   }) => Promise<void>;
-  /** Escouade (#512) : le bail d'une reprise, {@link RESUME_LEASE_MS} sauf dans un test. */
-  resumeLeaseMs?: number;
-  /** Escouade (#512) : sa borne de renouvellement, {@link RESUME_RENEWAL_MAX_MS} sauf dans un test. */
-  resumeRenewalMaxMs?: number;
+  /** Escouade (#1763) : l'horloge du bail, celle du serveur sauf dans un test. */
+  resumeHorloge?: HorlogeDuBail;
   /**
    * Escouade (#1845) : si ce run tourne encore. Voir `ApprovalResumeDependencies.runEnCours`
    * (./service.ts). Absent, la reprise se fie aux demandes déjà ouvertes.
@@ -357,8 +374,7 @@ export function createApprovalResumeTick(deps: {
     channelStore,
     actorFor,
   } = deps;
-  const leaseMs = deps.resumeLeaseMs ?? RESUME_LEASE_MS;
-  const renewalMaxMs = deps.resumeRenewalMaxMs ?? RESUME_RENEWAL_MAX_MS;
+  const horloge = deps.resumeHorloge ?? HORLOGE_DU_SERVEUR;
   const busyRetry = deps.busyRetry ?? BUSY_RETRY;
   /*
    * Escouade (#375) : la demande d'une reprise n'existe plus. Une décision met sa reprise en file
@@ -845,14 +861,13 @@ export function createApprovalResumeTick(deps: {
    * le renouvellement suivant est tenté.
    */
   const tenirLeBail = (item: WorkItem) => {
-    const jusqua = Date.now() + renewalMaxMs;
-    const intervalle = Math.max(1, Math.floor(leaseMs / 3));
+    const jusqua = horloge.maintenant() + RESUME_RENEWAL_MAX_MS;
+    const intervalle = Math.floor(RESUME_LEASE_MS / 3);
     let arrete = false;
-    let minuterie: ReturnType<typeof setTimeout> | undefined;
+    let renoncer: (() => void) | undefined;
     const suivant = () => {
-      if (arrete || Date.now() + intervalle > jusqua) return;
-      minuterie = setTimeout(() => void renouveler(), intervalle);
-      minuterie.unref?.();
+      if (arrete || horloge.maintenant() + intervalle > jusqua) return;
+      renoncer = horloge.dans(intervalle, renouveler);
     };
     const renouveler = async () => {
       if (arrete) return;
@@ -861,7 +876,7 @@ export function createApprovalResumeTick(deps: {
           kind: item.kind,
           key: item.key,
           owner: approvalOwner,
-          leaseMs,
+          leaseMs: RESUME_LEASE_MS,
         });
         if (!tenu) return;
       } catch (error) {
@@ -878,7 +893,7 @@ export function createApprovalResumeTick(deps: {
     suivant();
     return () => {
       arrete = true;
-      if (minuterie) clearTimeout(minuterie);
+      renoncer?.();
     };
   };
 
@@ -1028,7 +1043,7 @@ export function createApprovalResumeTick(deps: {
         const [pris] = await approvalQueue.claim({
           kind: "approval.resume",
           owner: approvalOwner,
-          leaseMs,
+          leaseMs: RESUME_LEASE_MS,
           limit: 1,
           // Escouade (#512) : pas d'autre borne que `TO_CARRY_ON`, qui garde les cinq essais d'une
           // reprise rendue et prend toujours une reprise coupée.
