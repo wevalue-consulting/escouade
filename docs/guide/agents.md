@@ -1368,11 +1368,11 @@ horaire manque au brouillon. Demandez-lui, dans le même fil, de lire la suite d
 puis de compléter. La phrase ne se copie pas avec la réponse. Elle reste sous ce brouillon, même
 quand la suite a été lue ensuite.
 
-Un modèle à petite mémoire peut refuser une transcription aussi longue, et l'écran dit alors
-« ce sujet est trop long pour le modèle ». Recommencer dans un nouveau sujet avec le même fichier donnerait le même
-refus : coupez l'export en deux fichiers, et demandez un brouillon pour chacun.
-**Réessayer** sous ce premier brouillon redonne une lecture d'environ 250 000 caractères seulement :
-pour tout relire, joignez le fichier dans un nouveau sujet.
+Un modèle à petite mémoire peut refuser une transcription aussi longue. L'écran le dit : « cette
+transcription est trop longue pour le modèle ». Recommencer avec le même fichier donnerait le même
+refus. Coupez-le en deux entre deux passages, à la ligne vide, et joignez chaque partie dans son propre
+sujet. Pour un `.vtt`, la seconde partie doit commencer elle aussi par une ligne `WEBVTT`, suivie d'une
+ligne vide. Un collègue IA dont le modèle a une plus grande mémoire peut aussi lire le fichier entier.
 
 Vérifiez d'abord qui peut recevoir le compte rendu, en entier ou en extrait. Un « à confirmer » du
 brouillon ne suffit pas : sous « Points à confirmer », il peut demander si une personne de plus doit le

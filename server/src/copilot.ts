@@ -2084,7 +2084,11 @@ async function buildAgent(
           observeModelConnection(stream),
           agent,
           refusingProvider(runModel),
-          { untilError: true },
+          {
+            untilError: true,
+            // Escouade (#2083) : une transcription trop longue pour le modèle dit de couper le fichier.
+            transcription: minutes && tools.length > 0,
+          },
         ),
       ...(admit ? { admitTools: admit } : {}),
       ...(held.size > 0 ? { waiting: held } : {}),

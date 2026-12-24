@@ -23,6 +23,7 @@ const KINDS: RefusalKind[] = [
   "model",
   "too_many_tools",
   "too_long",
+  "too_long_transcript",
   "too_large",
   "image",
   "too_many_images",

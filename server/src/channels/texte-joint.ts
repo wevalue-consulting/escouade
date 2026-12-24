@@ -89,8 +89,8 @@ const DRAFT_READ_ADVANCE = 18_000;
  * Escouade (#2083) : les étapes du premier brouillon d'une transcription, une par lecture de la suite,
  * une pour rédiger et une de marge : à la dernière étape, le serveur demande au modèle de dire ce qu'il
  * n'a pas fait, et un brouillon qui a tout lu n'a pas à l'entendre. `sizeBytes` majore le nombre de
- * caractères. Des passages tous très longs (plusieurs milliers de caractères) peuvent demander une
- * lecture de plus : l'application dit alors où la lecture s'arrête.
+ * caractères. Des passages tous très longs (plusieurs milliers de caractères) peuvent demander
+ * plusieurs lectures de plus : l'application dit alors où la lecture s'arrête.
  */
 export function draftSteps(sizeBytes: number): number {
   const suite =
