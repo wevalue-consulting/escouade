@@ -1300,6 +1300,8 @@ const MUTANTS: Mutant[] = [
      * Escouade (#854) : écrite pendant la demande, la ligne reçoit la chaîne du registre lui-même
      * (`dansLaChaine`). La suite d'intégration voit ce mutant parce qu'un de ses tests fait écrire
      * la ligne pendant une autre demande, où seule la ligne garde la chaîne de la sienne.
+     * Tué en intégration avec bun 1.4.3, la version que la CI épingle (#980) : ce test compte sur
+     * `AsyncLocalStorage.snapshot()`.
      */
     name: "la ligne du registre perd la chaîne",
     group: "registre",
@@ -1506,6 +1508,31 @@ const MUTANTS: Mutant[] = [
     file: SUBAGENT,
     from: "          const fuseau = runTimeZone(parentContext?.forwardedProps);\n",
     to: "          const fuseau = (parentContext?.forwardedProps as Record<string, string> | undefined)?.[PERSON_TIME_ZONE_PROP];\n",
+    suites: [CONSULTATION_TESTS],
+  },
+  // Escouade (#980) : un retrait qui lève. En fin de liste, sans renuméroter.
+  {
+    name: "un retrait qui lève empêche l'autre",
+    group: "retour",
+    file: SUBAGENT,
+    from: "                echoues.push(failure);\n",
+    to: "                throw failure;\n",
+    suites: [CONSULTATION_TESTS],
+  },
+  {
+    name: "un retrait qui lève ne laisse aucune trace au journal",
+    group: "retour",
+    file: SUBAGENT,
+    from: '                    type: "subagent-withdraw-failed",\n',
+    to: "",
+    suites: [CONSULTATION_TESTS],
+  },
+  {
+    name: "un retrait qui lève passe pour fait",
+    group: "retour",
+    file: SUBAGENT,
+    from: "            if (echoues.length > 0) throw echoues[0];\n",
+    to: "",
     suites: [CONSULTATION_TESTS],
   },
 ];

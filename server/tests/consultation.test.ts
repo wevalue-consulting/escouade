@@ -233,6 +233,8 @@ function banc(
     registreEnPanne?: boolean;
     /** Escouade (#854) : un retrait des demandes en cours qui lève. */
     retraitEnPanne?: boolean;
+    /** Escouade (#980) : le retrait de la demande de connexion ouverte. */
+    retraitDeConnexion?: (requestId: string) => Promise<unknown>;
   } = {},
 ) {
   const construits: Construit[] = [];
@@ -280,6 +282,12 @@ function banc(
       raisons.push(reason);
       if (options.retraitEnPanne) throw new Error("retrait impossible");
     },
+    ...(options.retraitDeConnexion
+      ? {
+          withdrawSignIn: async (_owner: string, requestId: string) =>
+            options.retraitDeConnexion?.(requestId),
+        }
+      : {}),
     ...(options.asksEveryStep ? { asksEveryStep: async () => true } : {}),
     ...(options.deleted
       ? {
@@ -1491,6 +1499,72 @@ describe("la consultation au registre", () => {
       ],
     ]);
   });
+
+  /*
+   * Escouade (#980) : l'échec d'un retrait n'empêche pas l'autre, et chacun laisse une ligne au
+   * journal du serveur : la demande a pu rester ouverte.
+   */
+  for (const [nom, validation, connexion] of [
+    ["celui des validations", true, false],
+    ["celui de la connexion", false, true],
+    ["les deux", true, true],
+  ] as const)
+    test(`un retrait qui lève (${nom}) : l'autre est fait, et chaque échec est au journal`, async () => {
+      const connexions: string[] = [];
+      const { subagents, retires } = banc({
+        conduite: () => (agent, observer) => {
+          agent.pendingInterrupts = [
+            {
+              id: "interrupt-1",
+              metadata: {
+                [OPENBOT_WAITING_METADATA]: {
+                  kind: "computer_sign_in",
+                  requestId: "connexion-1",
+                  signInRequestId: "connexion-1",
+                  message: "Waiting for the person.",
+                  continuation: {
+                    toolName: "computer_request_sign_in",
+                    args: { site: "example.com" },
+                  },
+                },
+              },
+              // biome-ignore lint/suspicious/noExplicitAny: seule la métadonnée compte ici.
+            } as any,
+          ];
+          observer.complete();
+        },
+        retraitEnPanne: validation,
+        retraitDeConnexion: async (requestId) => {
+          connexions.push(requestId);
+          if (connexion) throw new Error("connexion non retirée");
+        },
+      });
+      const journal = spyOn(console, "error").mockImplementation(() => {});
+      try {
+        await expect(
+          execute(subagents.toolForRun(PARENT), appel("subventions")),
+        ).rejects.toThrow(
+          validation ? "retrait impossible" : "connexion non retirée",
+        );
+        expect(retires).toHaveLength(1);
+        expect(connexions).toEqual(["connexion-1"]);
+        const notes = journal.mock.calls.map(([ligne]) => JSON.parse(ligne));
+        expect(
+          notes.map(({ type, request, run }) => ({ type, request, run })),
+        ).toEqual(
+          [
+            ...(validation ? ["approval"] : []),
+            ...(connexion ? ["sign_in"] : []),
+          ].map((request) => ({
+            type: "subagent-withdraw-failed",
+            request,
+            run: retires[0],
+          })),
+        );
+      } finally {
+        journal.mockRestore();
+      }
+    });
 
   test("arrêtée avec le tour qui consulte : raison stopped", async () => {
     const { subagents, lignes, entrees } = banc({

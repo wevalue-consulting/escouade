@@ -2710,6 +2710,11 @@ tour qui consulte et dans la même chaîne (#152) :
 | Arrêtée avant une lecture à valider | `agent.consultation_failed` | `approval_needed`, avec `tool` |
 | Arrêtée avec le tour qui consulte | `agent.consultation_failed` | `stopped` |
 
+Quand une consultation ou un sous-agent s'arrête sur une validation ou une connexion à un site, le
+serveur ferme cette demande. S'il n'y arrive pas (une panne de la base), il essaie quand même de
+fermer l'autre, et écrit `subagent-withdraw-failed` à son journal, avec la sorte de demande
+(`approval` ou `sign_in`) et le passage : la demande a pu rester ouverte (#980).
+
 La colonne Action dit « Consulter un autre collègue IA », et une consultation en échec est rangée
 parmi « Non abouti ». Sa cible est le spécialiste ; `payload` porte `bot` et `from` (le collègue
 qui consulte), `to`, `run` (le tour qui consulte), `characters` (la longueur de la tâche et de la
