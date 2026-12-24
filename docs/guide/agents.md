@@ -1368,6 +1368,12 @@ horaire manque au brouillon. Demandez-lui, dans le même fil, de lire la suite d
 puis de compléter. La phrase ne se copie pas avec la réponse. Elle reste sous ce brouillon, même
 quand la suite a été lue ensuite.
 
+Un modèle à petite mémoire peut refuser une transcription aussi longue, et l'écran dit alors
+« ce sujet est trop long pour le modèle ». Recommencer dans un nouveau sujet avec le même fichier donnerait le même
+refus : coupez l'export en deux fichiers, et demandez un brouillon pour chacun.
+**Réessayer** sous ce premier brouillon redonne une lecture d'environ 250 000 caractères seulement :
+pour tout relire, joignez le fichier dans un nouveau sujet.
+
 Vérifiez d'abord qui peut recevoir le compte rendu, en entier ou en extrait. Un « à confirmer » du
 brouillon ne suffit pas : sous « Points à confirmer », il peut demander si une personne de plus doit le
 recevoir, alors que la réunion a déjà dit à qui il va. Avec GLM-5.4, en décembre 2026, c'était la
