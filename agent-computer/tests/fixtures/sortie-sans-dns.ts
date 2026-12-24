@@ -11,15 +11,20 @@
  *
  * Escouade (#1020) : `ECHEANCES_TUNNEL=<inactivité>,<fermeture>,<proxy amont>`, en millisecondes,
  * raccourcit les échéances d'un tunnel.
+ * `RESOLUTION_LENTE=<millisecondes>,<adresse>` fait attendre chaque résolution, et rend cette adresse.
  *
  *   SORTIE_HOTES=… SORTIE_ECOUTE=127.0.0.1 bun tests/fixtures/sortie-sans-dns.ts
  */
 import { setEgressResolver } from "../../src/egress";
 import { demarrerSortie } from "../../src/sortie";
 
+const [attenteMs = "0", adresse = "192.0.2.1"] = (
+  process.env.RESOLUTION_LENTE ?? "0,192.0.2.1"
+).split(",");
 const noter = async (nom: string): Promise<string[]> => {
   console.log(`RESOLUTION ${JSON.stringify(nom)}`);
-  return ["192.0.2.1"];
+  await Bun.sleep(Number(attenteMs));
+  return [adresse];
 };
 setEgressResolver(noter);
 const [tunnelIdleMs, tunnelClosingMs, upstreamAnswerMs] = (

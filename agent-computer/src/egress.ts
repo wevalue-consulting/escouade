@@ -1377,6 +1377,12 @@ function holdTunnel(client: Socket, idleMs: number, closingMs: number) {
       site.on("error", closeBoth);
       site.pipe(client);
       client.pipe(site);
+      // Le client avait fini d'envoyer avant que le site soit joint : sa fin est déjà passée, et
+      // `pipe` ne la transmettrait pas.
+      if (client.readableEnded) {
+        site.end();
+        ended();
+      }
     },
   };
 }
@@ -1687,6 +1693,8 @@ export async function startEgressFilter(
         .end(decision.reason);
       return;
     }
+    // Escouade (#1020) : parti pendant que sa cible était jugée, comme pour un CONNECT.
+    if (response.destroyed || request.destroyed) return;
     forwardPlain(request, response, target, upstream, decision.addresses);
   };
 

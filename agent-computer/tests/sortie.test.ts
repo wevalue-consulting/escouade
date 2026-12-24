@@ -2147,6 +2147,52 @@ describe("aucun bout ne garde un descripteur de sortie (#1020)", () => {
     }
   }, 60_000);
 
+  test("un client parti pendant la résolution du nom ne laisse aucune connexion au site", async () => {
+    const site = await siteQuiNeFermeJamais();
+    const sortie = await sortieEnProcessus({
+      SORTIE_HOTES: `127.0.0.1:${site}`,
+      ECHEANCES_TUNNEL: "60000,500,60000",
+      RESOLUTION_LENTE: "600,127.0.0.1",
+    });
+    const avant = socketsDe(sortie.pid);
+    try {
+      for (const [voie, requete] of [
+        ["CONNECT", `CONNECT lent.exemple.fr:${site} HTTP/1.1\r\n\r\n`],
+        [
+          "en clair",
+          `GET http://lent.exemple.fr:${site}/ HTTP/1.1\r\nHost: x\r\n\r\n`,
+        ],
+      ] as const)
+        for (const [nom, geste] of partir) {
+          const deja = sortie.resolus().length;
+          const clients = Array.from({ length: NOMBRE }, () =>
+            clientBrut(sortie.port, requete),
+          );
+          const demandes = await attendre(
+            () => sortie.resolus().length >= deja + NOMBRE,
+            5_000,
+          );
+          for (const { socket } of clients) geste(socket);
+          // La résolution finit, puis l'échéance de fermeture passe.
+          await Bun.sleep(1_000);
+          const rendus = await attendre(
+            () => socketsDe(sortie.pid) <= avant + MARGE,
+            3_000,
+          );
+          for (const { socket } of clients) socket.destroy();
+          expect({
+            voie,
+            nom,
+            demandes: demandes !== null,
+            rendus: rendus !== null,
+          }).toEqual({ voie, nom, demandes: true, rendus: true });
+        }
+      expect(await premiereLigne(sortie.port, SANTE)).toBe("HTTP/1.1 200 OK");
+    } finally {
+      await sortie.arreter();
+    }
+  }, 60_000);
+
   test("en clair : un client qui part ferme la requête au site, et un site qui ferme au milieu d'un corps annoncé ferme le client", async () => {
     const muet = await siteQuiNeFermeJamais();
     const tronque = await siteQuiNeFermeJamais((socket) =>

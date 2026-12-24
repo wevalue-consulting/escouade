@@ -325,6 +325,18 @@ const MUTANTS_1020: Mutant[] = [
     to: "",
   },
   {
+    name: "en clair : un client parti pendant la résolution du nom laisse une connexion au site",
+    file: EGRESS,
+    from: "    if (response.destroyed || request.destroyed) return;\n",
+    to: "",
+  },
+  {
+    name: "tunnel : un client qui a fini d'envoyer pendant la résolution garde le tunnel un quart d'heure",
+    file: EGRESS,
+    from: "      if (client.readableEnded) {",
+    to: "      if (false) {",
+  },
+  {
     name: "en clair : coupée avant son premier octet de corps, la réponse d'un site devient un 200 vide",
     file: EGRESS,
     from: "        response.flushHeaders();\n",
