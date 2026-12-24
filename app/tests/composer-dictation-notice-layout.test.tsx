@@ -228,6 +228,7 @@ describe.skipIf(!asked)("la taille des champs où l'on écrit (#2053)", () => {
       ]
         // Le champ caché des formulaires d'une liste ne se touche pas.
         .filter((champ) => champ.getAttribute("aria-hidden") !== "true")
+        .filter((champ) => champ.getAttribute("type") !== "radio")
         .map((champ) => [
           champ.getAttribute("aria-label"),
           Number.parseFloat(getComputedStyle(champ).fontSize),
@@ -240,6 +241,7 @@ describe.skipIf(!asked)("la taille des champs où l'on écrit (#2053)", () => {
     "recherche",
     "texte",
     "destinataire",
+    "Your answer",
   ];
 
   // Couché, un téléphone dépasse 768 px : la largeur ne suffit pas à le reconnaître.

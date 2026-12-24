@@ -365,7 +365,7 @@ function Home({
             <label className="mb-2 flex w-full max-w-2xl flex-wrap items-center gap-2 text-sm">
               {t("Destinataire de la pièce", "File recipient")}
               <select
-                className="min-w-0 max-w-full flex-1 basis-60 rounded-md border border-input bg-background px-2 py-2"
+                className="min-w-0 max-w-full flex-1 basis-60 rounded-md border border-input bg-background px-2 py-2 pointer-coarse:text-base"
                 ref={recipient}
                 required
                 disabled={sendingFile}

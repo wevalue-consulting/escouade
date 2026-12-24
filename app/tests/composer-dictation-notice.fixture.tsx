@@ -5,6 +5,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { createRoot } from "react-dom/client";
 import { Composer } from "@/components/channels/composer/composer";
 import { StarterSuggestions } from "@/components/starter-tour/starter-suggestions";
+import { DecisionCard } from "@/components/decisions/decision-card";
 import {
   Combobox,
   ComboboxChips,
@@ -124,6 +125,12 @@ function Champs() {
           <ComboboxChipsInput aria-label="destinataire" />
         </ComboboxChips>
       </Combobox>
+      <DecisionCard
+        onSubmit={() => {}}
+        options={[]}
+        other={{ placeholder: "" }}
+        title="Valider ?"
+      />
     </div>
   );
 }

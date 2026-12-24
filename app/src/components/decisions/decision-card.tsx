@@ -486,7 +486,7 @@ export function DecisionCard({
                   <Dot on={picked === OTHER} />
                   <input
                     aria-label={t("Votre réponse", "Your answer")}
-                    className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+                    className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground pointer-coarse:text-base"
                     disabled={submitting}
                     onChange={(event) => {
                       editing.current = true;
