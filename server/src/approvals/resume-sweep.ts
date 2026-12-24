@@ -1,4 +1,8 @@
-import { OUTCOME_UNKNOWN } from "@openbot/shared/approval-outcomes";
+import {
+  OUTCOME_UNKNOWN,
+  RESUME_CUT_OFF_REASON,
+  RESUME_GAVE_UP_REASON,
+} from "@openbot/shared/approval-outcomes";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { isThreadBusy } from "@openbot/toolkit/lease";
 import {
@@ -117,19 +121,15 @@ export const RESUME_RETENTION_MS = 7 * 24 * 60 * 60_000;
  * (`CUT_OFF_LINE`, `person-response-sweep.ts`).
  */
 export const RESUME_CUT_OFF_LINE =
-  "I was cut off partway through carrying on after your decision, so some of it may already be done: check before you ask me again.";
+  "J'ai été interrompu en reprenant mon travail après votre décision, et une partie est peut-être déjà faite : vérifiez avant de me la redemander.";
 
 /**
  * Escouade (#512) : la même coupure, dite dans une conversation de groupe. La ligne du collègue IA
  * qui attendait la validation est lue par tous les membres, et la décision n'était que celle de la
- * personne à qui la demande appartient : la phrase ne dit donc pas « your decision ».
+ * personne à qui la demande appartient : la phrase ne dit donc pas « votre décision ».
  */
 export const RESUME_CUT_OFF_GROUP_LINE =
-  "I was cut off partway through carrying on after the decision on my request, so some of it may already be done: check before asking me again.";
-
-/** Escouade (#457) : la raison d'une reprise coupée, sur la ligne de la file et la demande. */
-const RESUME_CUT_OFF_REASON =
-  "The resume was cut off partway through, by a restart or a crash, and is never run again.";
+  "J'ai été interrompu en reprenant mon travail après la décision sur ma demande, et une partie est peut-être déjà faite : vérifiez avant de me la redemander.";
 
 /** Ce qu'une reprise coupée dit, quand l'action a pu avoir lieu. */
 const COUPEE = {
@@ -145,22 +145,18 @@ const COUPEE = {
  * phrase le dit, et la personne peut redemander.
  */
 export const RESUME_GAVE_UP_LINE =
-  "I couldn't carry on after your decision: I was stopped every time before doing anything, so nothing was done. Ask me again if you still want it.";
+  "Je n'ai pas pu reprendre mon travail après votre décision : j'ai été arrêté à chaque essai avant d'agir, et rien n'a été fait. Redemandez-le-moi si vous le voulez toujours.";
 
 /** Escouade (#512) : la même, dans une conversation de groupe, pour tous ses membres. */
 export const RESUME_GAVE_UP_GROUP_LINE =
-  "I couldn't carry on after the decision on my request: I was stopped every time before doing anything, so nothing was done. It can be asked again.";
-
-/** Escouade (#512) : la raison d'une reprise arrêtée à son dernier recours, rien n'ayant pu agir. */
-const RESUME_GAVE_UP_REASON =
-  "The resume was stopped every time before anything was done, and is not tried again.";
+  "Je n'ai pas pu reprendre mon travail après la décision sur ma demande : j'ai été arrêté à chaque essai avant d'agir, et rien n'a été fait. Vous pouvez me le redemander.";
 
 /**
  * Escouade (#645) : la ligne d'un groupe qui attendait la décision d'une personne écartée. Lue par
  * tous les membres : elle ne dit pas pourquoi, seulement que la suite ne viendra pas.
  */
 export const RESUME_NOT_CARRIED_ON_GROUP_LINE =
-  "I could not carry on after the decision on my request.";
+  "Je n'ai pas pu reprendre mon travail après la décision sur ma demande.";
 
 /** Escouade (#512) : la raison d'une reprise finie à son dernier recours, sur la ligne de la file. */
 const RESUME_LAST_RESORT_REASON =
@@ -717,7 +713,7 @@ export function createApprovalResumeTick(deps: {
       const autreCarte = tour?.suite === "attend";
       /*
        * Celle-ci n'a rien pu faire, mais une autre carte du même message a agi, et sa réponse
-       * attendait ce tour : « nothing was done » la tairait. La personne lit la phrase de la coupure.
+       * attendait ce tour : « rien n'a été fait » la tairait. La personne lit la phrase de la coupure.
        */
       const dits =
         tour?.suite === "reprend" && tour.voisines.some(aPuAgir)
@@ -771,7 +767,7 @@ export function createApprovalResumeTick(deps: {
       }
       /*
        * Escouade (#512) : dans un groupe, tous les membres lisent la ligne, et l'aperçu de la
-       * conversation : la phrase sans « your ». Seul l'envoi hors de l'écran (`notify`), qui ne
+       * conversation : la phrase sans « votre décision ». Seul l'envoi hors de l'écran (`notify`), qui ne
        * va qu'à la personne qui a décidé, lui parle de sa décision.
        */
       const enGroupe = await groupConversations.closeWaiting(
@@ -797,7 +793,7 @@ export function createApprovalResumeTick(deps: {
         await actorFor(ownerUserId),
         source.channelId,
         {
-          // Escouade (#1845) : sans « your » aussi quand une autre carte attend, groupe ou non.
+          // Escouade (#1845) : sans « votre décision » aussi quand une autre carte attend, groupe ou non.
           text: enGroupe || autreCarte ? dits.groupLine : line.text,
           agentId: request.action.botId,
           at: new Date(),

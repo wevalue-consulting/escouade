@@ -3367,13 +3367,14 @@ qu'elle devient dépend de l'état de sa demande :
   refaire pourrait refaire l'action ou ce tour : elle n'est jamais refaite, à quelque essai qu'elle
   soit. Elle est finie, sa demande close (son résultat gardé s'il était enregistré), et le collègue
   IA le dit, dans la conversation, directe ou de groupe, et là où la personne a pu décider (Slack,
-  téléphone) : **I was cut off partway through carrying on after your decision, so some of it may
-  already be done: check before you ask me again.** Le journal écrit `approval-resume-cut-off`, et
+  téléphone) : « J'ai été interrompu en reprenant mon travail après votre décision, et une partie est
+  peut-être déjà faite : vérifiez avant de me la redemander. » (#1994). La ligne de l'action, dans la
+  conversation, se lit « peut-être fait », avec le même conseil. Le journal écrit `approval-resume-cut-off`, et
   la ligne de la file garde la raison. Avec plusieurs réplicas, un seul le dit.
   - **Dans un groupe**, la ligne du collègue IA qui attendait la validation, et l'aperçu de la
-    conversation, que tous les membres lisent, disent **I was cut off partway through carrying on
-    after the decision on my request, so some of it may already be done: check before asking me
-    again.** La décision n'était que celle de la personne à qui la demande appartient (#512).
+    conversation, que tous les membres lisent, disent « J'ai été interrompu en reprenant mon travail
+    après la décision sur ma demande, et une partie est peut-être déjà faite : vérifiez avant de me la
+    redemander. » La décision n'était que celle de la personne à qui la demande appartient (#512).
   - **Une routine ou un objectif** dont le run attendait la validation : son run finit en échec,
     avec cette raison, au lieu de rester « en attente » pour toujours. La routine, ou l'objectif,
     repart à son prochain réveil (#512).
@@ -3383,9 +3384,10 @@ qu'a une reprise coupée à son cinquième), ou laissée prise par une erreur de
 refaite, même si rien n'avait pu partir : un serveur qui tombe pendant une même reprise tomberait
 de nouveau, tous les quarts d'heure. Elle est finie d'abord, puis le collègue IA le dit : la phrase
 de la coupure si elle a pu agir (l'action partie, ou son résultat enregistré, y compris pour un
-objectif, dont le run finit alors en échec), sinon **I couldn't carry on after your decision: I
-was stopped every time before doing anything, so nothing was done. Ask me again if you still want
-it.** (dans un groupe : **… after the decision on my request … It can be asked again.**). Le
+objectif, dont le run finit alors en échec), sinon « Je n'ai pas pu reprendre mon travail après votre
+décision : j'ai été arrêté à chaque essai avant d'agir, et rien n'a été fait. Redemandez-le-moi si
+vous le voulez toujours. » (dans un groupe : « … après la décision sur ma demande … Vous pouvez me
+le redemander. »). Le
 journal écrit
 `approval-resume-last-resort`. De même, une reprise dont l'abandon échoue à son dernier essai
 (il prévient le collègue IA) reste prise au lieu d'être rendue : son bail passé, elle est lue
@@ -3400,8 +3402,8 @@ le déploiement laisse encore ce collègue IA tourner pour cette personne : capa
 modèle dans la liste autorisée. Sinon, rien n'est fait : le refus est enregistré sur la demande,
 qui est close, et la conversation ne reprend pas. Une tâche programmée ou un objectif dont le run
 attendait la validation finit en échec, avec ce refus pour raison, comme un tour que la même
-vérification refuse au départ. La ligne d'un groupe qui l'attendait dit **I could not carry on
-after the decision on my request.** Avant, ce run et cette ligne restaient « en attente » pour
+vérification refuse au départ. La ligne d'un groupe qui l'attendait dit « Je n'ai pas pu reprendre mon
+travail après la décision sur ma demande. » Avant, ce run et cette ligne restaient « en attente » pour
 toujours.
 
 Une reprise finie, ou arrêtée après ses cinq essais, quitte la file sept jours plus tard (journal

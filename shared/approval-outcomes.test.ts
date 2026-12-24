@@ -422,3 +422,21 @@ test("#1439, les refus de contenu non montré et les échecs de la création Doc
   expect(outcomes.isFixedOutcome(docs.CREATION_SANS_CONTENU)).toBe(true);
   expect(outcomes.isFixedOutcome(docs.CREATION_SANS_IDENTIFIANT)).toBe(true);
 });
+
+// Escouade (#1994) : l'arrêt du serveur pendant une action autorisée, dans les mots de la personne.
+test("#1994, une reprise coupée se dit à la personne, et dit si l'action a pu être faite", () => {
+  const { RESUME_CUT_OFF_REASON, RESUME_GAVE_UP_REASON } = outcomes;
+  expect(outcomeForPerson(RESUME_CUT_OFF_REASON, "fr")).toBe(
+    "Le serveur s'est arrêté pendant cette action. Elle est peut-être déjà faite : vérifiez avant de la redemander.",
+  );
+  expect(outcomeForPerson(RESUME_GAVE_UP_REASON, "fr")).toBe(
+    "Non fait. Le serveur s'est arrêté à chaque essai avant cette action. Vous pouvez la redemander.",
+  );
+  // Les phrases déjà gardées en base : elles ne changent pas, sinon elles se reliraient en anglais.
+  expect(RESUME_CUT_OFF_REASON).toBe(
+    "The resume was cut off partway through, by a restart or a crash, and is never run again.",
+  );
+  expect(RESUME_GAVE_UP_REASON).toBe(
+    "The resume was stopped every time before anything was done, and is not tried again.",
+  );
+});

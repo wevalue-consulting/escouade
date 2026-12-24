@@ -2486,7 +2486,7 @@ describe("#435 : une reprise coupée par un redémarrage", () => {
 
 /** Ce que dit le collègue IA d'une reprise de validation coupée. */
 const RESUME_CUT_OFF =
-  "I was cut off partway through carrying on after your decision, so some of it may already be done: check before you ask me again.";
+  "J'ai été interrompu en reprenant mon travail après votre décision, et une partie est peut-être déjà faite : vérifiez avant de me la redemander.";
 
 /** La reprise d'une demande en file, telle que la boucle l'a laissée. */
 async function resumeRow(approvalId: string) {
