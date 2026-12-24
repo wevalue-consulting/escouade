@@ -16,23 +16,20 @@ async function consigneDuGuide(): Promise<string> {
   return bloc[1];
 }
 
-// La limite lue là où elle est posée : le champ Consignes du dialogue de création. Le navigateur
-// coupe un collage plus long sans prévenir, et la fin de la consigne porte « Ne publie et ne
-// transmets rien ».
+// La limite que le dialogue de création applique au champ Consignes. Il refuse un texte plus long sans le
+// couper (#2106) : une consigne du guide qui dépasse ne se copierait donc pas telle quelle.
 async function limiteDuDialogue(): Promise<number> {
-  const champ = (
-    await lire("../../app/src/components/agents/new-bot-sheet.tsx")
-  ).match(/id="new-bot-instructions"\s+maxLength=\{(\d+)\}/);
+  const champ = (await lire("../../app/src/lib/agents/form.ts")).match(
+    /\n {2}instructions: z[\s\S]*?\.max\(\s*(\d+)/,
+  );
   if (!champ)
-    throw new Error(
-      "maxLength du champ Consignes introuvable dans le dialogue.",
-    );
+    throw new Error("Limite des consignes introuvable dans le formulaire.");
   return Number(champ[1]);
 }
 
 test("la consigne copiée du guide tient dans le champ du collègue IA", async () => {
   const consigne = await consigneDuGuide();
-  // maxLength compte les unités UTF-16, sauts de ligne compris.
+  // Le formulaire compte les unités UTF-16, sauts de ligne compris.
   expect(consigne.length).toBeLessThanOrEqual(await limiteDuDialogue());
   const profil = parseAgentInput({
     name: "Préparation budgétaire",

@@ -77,7 +77,7 @@ import { isComposing } from "@/lib/composing";
 import { ALWAYS_ON_APP } from "@/lib/connections/rows";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { myCapabilitiesQueryOptions } from "@/lib/enterprise/queries";
-import { t } from "@/lib/i18n";
+import { intlLocale, t } from "@/lib/i18n";
 import {
   type PluginsPage,
   pluginKeys,
@@ -313,6 +313,22 @@ function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
       : agentFormSchema.shape.endpoint.safeParse(endpoint).error?.issues[0]
           ?.message;
   const busy = checking || createAgent.isPending;
+  /** Escouade (#2106) : le premier champ trop long prend le focus, sa phrase se voit, et rien ne part. */
+  const focusTooLong = () => {
+    const id =
+      excess(name, NAME_MAX) > 0
+        ? "new-bot-name"
+        : excess(instructions, INSTRUCTIONS_MAX) > 0
+          ? "new-bot-instructions"
+          : undefined;
+    if (!id) return false;
+    document.getElementById(id)?.focus();
+    // Un long texte agrandit son champ : la phrase, dessous, était hors de l'écran.
+    document
+      .getElementById(`${id}-too-long`)
+      ?.scrollIntoView({ block: "nearest" });
+    return true;
+  };
   const canContinue =
     !busy &&
     (step === "about"
@@ -421,7 +437,7 @@ function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
   }
 
   const submit = () => {
-    if (!canContinue) return;
+    if (!canContinue || (step === "about" && focusTooLong())) return;
     // The failure is shown from the mutation's own state; nothing more to do with it here.
     void Promise.resolve(advance()).catch(() => undefined);
   };
@@ -583,6 +599,7 @@ function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
               size="lg"
               disabled={busy}
               onClick={() => {
+                if (focusTooLong()) return;
                 const parsed = agentFormSchema.shape.name.safeParse(name);
                 if (!parsed.success) {
                   setNameError(parsed.error.issues[0]?.message);
@@ -699,6 +716,54 @@ const VISIBILITY_OPTIONS: Array<{
   },
 ];
 
+/** Escouade (#2106) : les limites du formulaire, celles que le serveur applique. */
+const NAME_MAX =
+  agentFormSchema.shape.name.maxLength ?? Number.POSITIVE_INFINITY;
+const INSTRUCTIONS_MAX =
+  agentFormSchema.shape.instructions.unwrap().maxLength ??
+  Number.POSITIVE_INFINITY;
+
+const formatCount = (n: number) => n.toLocaleString(intlLocale());
+
+/** De combien un texte dépasse, compté comme le serveur : sans les espaces du bord. */
+function excess(value: string, max: number): number {
+  return Math.max(0, value.trim().length - max);
+}
+
+/**
+ * Escouade (#2106) : un texte trop long reste entier, et la phrase dit de combien le raccourcir.
+ *
+ * `maxLength` coupait un collage sans le dire : la dernière consigne se perdait. La phrase visible
+ * suit la frappe ; celle du lecteur d'écran ne change pas, pour n'être dite qu'une fois. Sa région
+ * est toujours dans la page : une région qui apparaît avec son texte n'est pas toujours lue.
+ */
+function TooLong({
+  id,
+  value,
+  max,
+}: {
+  id: string;
+  value: string;
+  max: number;
+}) {
+  const over = excess(value, max);
+  return (
+    <>
+      {over > 0 && (
+        <p id={id} className="text-sm text-destructive">
+          {t(
+            `Texte trop long de ${formatCount(over)} caractère${over > 1 ? "s" : ""}. Raccourcissez-le : ${formatCount(max)} au plus.`,
+            `Too long by ${formatCount(over)} character${over > 1 ? "s" : ""}. Shorten it: ${formatCount(max)} at most.`,
+          )}
+        </p>
+      )}
+      <p aria-live="polite" className="sr-only">
+        {over > 0 ? t("Texte trop long.", "Text too long.") : ""}
+      </p>
+    </>
+  );
+}
+
 /**
  * Shared details for both hosting paths. Name is required; instructions are optional.
  * Visibility sits alongside the name because it does not need a separate screen.
@@ -735,6 +800,8 @@ function AboutStep({
   isolation: IsolationChoice;
   personal: boolean;
 }) {
+  const nameTooLong = excess(name, NAME_MAX) > 0;
+  const instructionsTooLong = excess(instructions, INSTRUCTIONS_MAX) > 0;
   return (
     <FieldGroup>
       <Field>
@@ -743,9 +810,14 @@ function AboutStep({
           autoComplete="off"
           autoFocus
           id="new-bot-name"
-          aria-invalid={Boolean(nameError)}
-          aria-describedby={nameError ? "new-bot-name-error" : undefined}
-          maxLength={80}
+          aria-invalid={nameTooLong || Boolean(nameError)}
+          aria-describedby={
+            nameTooLong
+              ? "new-bot-name-too-long"
+              : nameError
+                ? "new-bot-name-error"
+                : undefined
+          }
           onChange={(event) => onName(event.target.value)}
           placeholder={t("Notes de frais", "Expense Review")}
           value={name}
@@ -759,6 +831,7 @@ function AboutStep({
             {nameError}
           </p>
         )}
+        <TooLong id="new-bot-name-too-long" max={NAME_MAX} value={name} />
       </Field>
       <Field>
         <FieldLabel htmlFor="new-bot-instructions">
@@ -770,13 +843,21 @@ function AboutStep({
         <Textarea
           autoComplete="off"
           id="new-bot-instructions"
-          maxLength={1000}
+          aria-invalid={instructionsTooLong}
+          aria-describedby={
+            instructionsTooLong ? "new-bot-instructions-too-long" : undefined
+          }
           onChange={(event) => onInstructions(event.target.value)}
           placeholder={t(
             "Vérifier les justificatifs, classer les dépenses et préparer les états de remboursement.",
             "Review receipts, categorize expenses, and prepare reimbursement reports.",
           )}
           rows={5}
+          value={instructions}
+        />
+        <TooLong
+          id="new-bot-instructions-too-long"
+          max={INSTRUCTIONS_MAX}
           value={instructions}
         />
       </Field>
