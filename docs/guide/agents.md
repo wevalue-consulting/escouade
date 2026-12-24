@@ -267,6 +267,12 @@ Dans un échange avec un collègue IA, un long message envoyé apparaît en aper
 voir le début de la réponse. **Afficher le message entier** permet de le relire et de le copier.
 **Réduire le message** revient à l'aperçu. Le collègue reçoit le même texte dans les deux cas.
 
+**Une lecture dans Fichiers nomme son fichier** (#2131) : « Lire un fichier · budget.xlsx dans
+Fichiers », avec **Sans succès** si le fichier n'a pas pu être lu. Quand le collègue IA lit tout un
+dossier, dépliez **Utilisé Fichiers** : vous voyez d'un coup d'œil quels fichiers manquent à sa réponse.
+Ouvrez une ligne pour lire pourquoi. Pendant la lecture, ou si la réponse ne porte pas de nom, la ligne
+dit seulement **Fichiers**.
+
 **Ce qu'une étape a rapporté** (un courriel lu, une liste de fichiers, une ligne de tableau) peut
 porter ce qu'une autre personne a écrit. Une adresse écrite en clair (`https://…`, `www.…`, un
 courriel) s'y lit en texte, sans s'ouvrir d'un clic : rien ne dit qui l'a écrite (#367). Les liens
