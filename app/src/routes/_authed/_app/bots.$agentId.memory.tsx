@@ -6,6 +6,9 @@ import { deploymentOffersMemory } from "@/lib/deployment/queries";
 import { t } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authed/_app/bots/$agentId/memory")({
+  staticData: {
+    titre: { ecran: () => t("Mémoire", "Memory"), collegue: "agentId" },
+  },
   /*
    * The personal edition has no memory (see `offersMemory`). This Bot's check-ins, the other half of
    * this page, are on What it can do there, so an old link to this page opens that.

@@ -5,6 +5,12 @@ import { botReachable, deliveryQueryOptions } from "@/lib/delivery";
 import { t } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authed/_app/bots/$agentId/reach")({
+  staticData: {
+    titre: {
+      ecran: () => t("Vous joindre", "Reaching you"),
+      collegue: "agentId",
+    },
+  },
   /*
    * Escouade (#182, spec 09) : sans Slack, Teams ni SMS configurés, la page n'a rien à proposer et
    * la fiche du collègue IA ne la montre pas. Une adresse tapée ou un ancien lien ramène à la fiche.

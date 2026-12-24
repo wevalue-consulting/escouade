@@ -9,6 +9,12 @@ import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { t } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authed/_app/bots/$agentId/access")({
+  staticData: {
+    titre: {
+      ecran: () => t("Compétences et accès", "Skills and access"),
+      collegue: "agentId",
+    },
+  },
   component: AccessPage,
 });
 

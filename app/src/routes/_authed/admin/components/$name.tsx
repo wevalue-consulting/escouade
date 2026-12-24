@@ -75,6 +75,7 @@ const BACK = {
 } as const;
 
 export const Route = createFileRoute("/_authed/admin/components/$name")({
+  staticData: { titre: { ecran: () => t("Composants", "Components") } },
   component: RouteComponent,
 });
 

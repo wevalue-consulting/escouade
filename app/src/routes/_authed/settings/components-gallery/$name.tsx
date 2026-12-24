@@ -44,6 +44,9 @@ const BACK = {
 export const Route = createFileRoute(
   "/_authed/settings/components-gallery/$name",
 )({
+  staticData: {
+    titre: { ecran: () => t("Galerie de composants", "Components gallery") },
+  },
   component: RouteComponent,
 });
 

@@ -56,6 +56,7 @@ const skillsSearchSchema = z.object({
 });
 
 export const Route = createFileRoute("/_authed/_app/capabilities/skills")({
+  staticData: { titre: { ecran: () => t("Compétences", "Skills") } },
   validateSearch: skillsSearchSchema,
   component: SkillsPage,
 });

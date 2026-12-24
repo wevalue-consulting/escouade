@@ -37,6 +37,9 @@ import { whatIfVocabularyQueryOptions } from "@/lib/what-if/queries";
  * happen?" hands over, so the admin can change one thing and check again.
  */
 export const Route = createFileRoute("/_authed/admin/what-if")({
+  staticData: {
+    titre: { ecran: () => t("Ce qui se passerait", "What would happen") },
+  },
   validateSearch: z.object({ action: z.string().optional() }),
   component: WhatIfPage,
 });

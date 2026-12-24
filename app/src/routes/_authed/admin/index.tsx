@@ -40,6 +40,7 @@ import { t } from "@/lib/i18n";
 import { deProduit, PRODUCT } from "@/lib/product-name";
 
 export const Route = createFileRoute("/_authed/admin/")({
+  staticData: { titre: { ecran: () => t("Administration", "Admin") } },
   component: RouteComponent,
 });
 

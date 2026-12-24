@@ -5,6 +5,7 @@ import { TeamBotConsents } from "@/components/settings/team-bot-consents";
 import { t } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authed/settings/approvals")({
+  staticData: { titre: { ecran: () => t("Validations", "Approvals") } },
   component: ApprovalsSettingsPage,
 });
 

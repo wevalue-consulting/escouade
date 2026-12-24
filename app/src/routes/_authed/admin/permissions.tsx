@@ -4,6 +4,7 @@ import { PageShell } from "@/components/layout/page-shell";
 import { t } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authed/admin/permissions")({
+  staticData: { titre: { ecran: () => t("Permissions", "Permissions") } },
   component: PermissionsPage,
 });
 

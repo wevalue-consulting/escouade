@@ -65,6 +65,7 @@ import { intlLocale, plural, t } from "@/lib/i18n";
 import { queryClient } from "@/query-client";
 
 export const Route = createFileRoute("/_authed/admin/proactive")({
+  staticData: { titre: { ecran: () => t("Points de suivi", "Check-ins") } },
   component: CheckInsPage,
 });
 

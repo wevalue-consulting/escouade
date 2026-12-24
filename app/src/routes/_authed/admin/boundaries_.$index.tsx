@@ -46,6 +46,7 @@ import { t } from "@/lib/i18n";
 const PREVIEW_DELAY_MS = 400;
 
 export const Route = createFileRoute("/_authed/admin/boundaries_/$index")({
+  staticData: { titre: { ecran: () => t("Règle", "Rule") } },
   component: RulePage,
 });
 

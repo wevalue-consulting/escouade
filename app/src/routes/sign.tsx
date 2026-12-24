@@ -65,6 +65,7 @@ function emailProblemText(problem: EmailProblem): string {
 }
 
 export const Route = createFileRoute("/sign")({
+  staticData: { titre: { ecran: () => t("Se connecter", "Sign in") } },
   /*
    * `?flow_id=` is the handle a brokered authorization arrived with, sent here when its session had
    * lapsed. It is a value to carry back, never a place to go: see `resumeUrlFor`.

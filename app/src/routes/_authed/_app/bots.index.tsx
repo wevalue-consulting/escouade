@@ -26,6 +26,7 @@ const SHEET_CLOSE_MS = 240;
 
 /** Creating a Bot is a search-parameter state, so the roster stays mounted and Back closes it. */
 export const Route = createFileRoute("/_authed/_app/bots/")({
+  staticData: { titre: { ecran: () => t("Collègues IA", "Bots") } },
   validateSearch: z.object({ new: z.boolean().optional() }),
   component: BotsPage,
 });

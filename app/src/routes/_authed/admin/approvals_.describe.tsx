@@ -22,6 +22,11 @@ import { PRODUCT } from "@/lib/product-name";
 import { queryClient } from "@/query-client";
 
 export const Route = createFileRoute("/_authed/admin/approvals_/describe")({
+  staticData: {
+    titre: {
+      ecran: () => t("Décrire les règles de l'équipe", "Describe team rules"),
+    },
+  },
   component: DescribeTeamRulesPage,
 });
 

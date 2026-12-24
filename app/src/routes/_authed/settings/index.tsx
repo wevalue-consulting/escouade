@@ -35,6 +35,7 @@ import { deProduit, PRODUCT } from "@/lib/product-name";
 import { THEME_PREFERENCES, type ThemePreference } from "@/lib/theme";
 
 export const Route = createFileRoute("/_authed/settings/")({
+  staticData: { titre: { ecran: () => t("Paramètres", "Settings") } },
   component: RouteComponent,
 });
 

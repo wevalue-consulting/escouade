@@ -4,6 +4,12 @@ import { BotSubpage } from "@/components/bot-profile/bot-subpage";
 import { t } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authed/_app/bots/$agentId/approvals")({
+  staticData: {
+    titre: {
+      ecran: () => t("Règles de validation", "Approval rules"),
+      collegue: "agentId",
+    },
+  },
   component: ApprovalRulesPage,
 });
 

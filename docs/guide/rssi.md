@@ -5009,6 +5009,21 @@ suspendu.
   - Pas `"cookies"` : cette directive efface les cookies de tout le domaine enregistré (par exemple
     `ministere.gouv.fr`), et fermerait les sessions des autres services de ce domaine. Le cookie de
     session d'Escouade, lui, est déjà effacé par la réponse.
+- **L'historique du navigateur, lui, reste après la déconnexion.** `Clear-Site-Data` ne l'efface pas :
+  il garde l'adresse et le titre de chaque écran ouvert, et le navigateur peut les synchroniser avec un
+  autre poste. Le titre se voit aussi dans la barre des onglets et pendant un partage d'écran (#1998).
+  - Le titre porte le nom de l'écran et celui du produit. Une conversation, et les pages d'un collègue
+    IA, y ajoutent ou y mettent le nom de ce collègue IA. Une personne qui crée un collègue IA choisit
+    ce nom : demandez de n'y mettre ni le nom d'une personne, ni celui d'un dossier.
+  - Il ne porte jamais le nom ou les premiers mots d'un sujet, un message, un résumé, un texte cherché,
+    le nom ou l'adresse d'une personne, ni le nom d'un groupe, d'une tâche, d'une compétence, d'une
+    application ou d'un site. Ces écrans prennent un mot général : « Groupe », « Compétence »,
+    « Application ».
+  - L'adresse d'une conversation porte son identifiant, pas son sujet. L'ouvrir demande une session.
+  - Dès que la déconnexion est acceptée, le titre ne nomme plus le collègue IA. Les titres des écrans
+    déjà visités restent dans l'historique : sur un poste partagé, c'est au navigateur de l'effacer
+    (session invité, ou effacement à la fermeture par stratégie de poste).
+  - Vérifié par `app/tests/titre-ecran.test.tsx`, qui refuse aussi un écran sans titre.
 - **Les écritures en attente de réseau (#1101).** Dès que le serveur accepte la déconnexion,
   même si le départ vers ProConnect attend, l'onglet écarte les réponses aux questions, les
   décisions de validation, les demandes de compte partagé et les modifications de conversations

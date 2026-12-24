@@ -29,6 +29,13 @@ import { t } from "@/lib/i18n";
 export const Route = createFileRoute(
   "/_authed/_app/bots/$agentId/conversation",
 )({
+  staticData: {
+    titre: {
+      ecran: () => t("Conversation", "Channel"),
+      collegue: "agentId",
+      conversation: true,
+    },
+  },
   beforeLoad: async ({ context, params }) => {
     const channelId = await context.queryClient.fetchQuery({
       ...currentSubjectQueryOptions(params.agentId),
