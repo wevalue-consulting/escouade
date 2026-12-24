@@ -1,6 +1,7 @@
 import type { TriggerConfig, TriggerSuggestion } from "prompt-area/helpers";
 import { commandTrigger, mentionTrigger } from "prompt-area/helpers";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
+import { nomCollegue } from "@/lib/agents/nom-collegue";
 import { shownSubtitle } from "@/lib/agents/subtitle";
 import { t } from "@/lib/i18n";
 import { AGENT_TRIGGER, COMMAND_TRIGGER, type CommandOption } from "./draft";
@@ -15,6 +16,8 @@ import { AGENT_TRIGGER, COMMAND_TRIGGER, type CommandOption } from "./draft";
 export type AgentOption = {
   id: string;
   name: string;
+  /** #2063 : ce que montre la liste. La mention garde `name`, le nom que lisent les collègues IA. */
+  nomDistinct?: string;
   description?: string;
   avatarSeed: string;
 };
@@ -32,6 +35,7 @@ export function toAgentOptions(
         name: string;
         title?: string;
         avatarSeed?: string;
+        rangCatalogue?: number;
       }[]
     | undefined,
   permittedIds?: readonly string[],
@@ -45,6 +49,7 @@ export function toAgentOptions(
     .map((profile) => ({
       id: profile.id,
       name: profile.name,
+      nomDistinct: nomCollegue(profile),
       description: shownSubtitle(profile.title),
       // A group's roster carries no seed, and draws each Bot from its id; this matches it.
       avatarSeed: profile.avatarSeed ?? profile.id,
@@ -75,10 +80,12 @@ export function agentTrigger(agents: readonly AgentOption[]): TriggerConfig {
     ),
     onSearch: (query): TriggerSuggestion[] =>
       agents
-        .filter((agent) => matches(query, agent.name, agent.description))
+        .filter((agent) =>
+          matches(query, agent.nomDistinct ?? agent.name, agent.description),
+        )
         .map((agent) => ({
           value: agent.id,
-          label: agent.name,
+          label: agent.nomDistinct ?? agent.name,
           description: agent.description,
           // Hidden: the option is already announced by the Bot's name.
           icon: (
@@ -91,7 +98,9 @@ export function agentTrigger(agents: readonly AgentOption[]): TriggerConfig {
             </span>
           ),
         })),
-    onSelect: (suggestion) => suggestion.label,
+    onSelect: (suggestion) =>
+      agents.find((agent) => agent.id === suggestion.value)?.name ??
+      suggestion.label,
   });
 }
 
