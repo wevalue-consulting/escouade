@@ -2247,6 +2247,10 @@ terminal (#1481).
 
 Un fichier enregistré apparaît avec son chemin et sa taille, jamais avec son contenu.
 
+**Les formulaires qu'il remplit (#1971).** Il tape dans les champs, choisit dans les listes et coche les
+cases. Si un champ attend une date, une heure ou un nombre écrit d'une autre façon, il lit la forme
+attendue et corrige. Il ne peut pas joindre un fichier à un formulaire : il vous le dit.
+
 Ce poste est fourni par Escouade. Votre collègue IA ne peut pas ouvrir d'application sur votre
 ordinateur personnel.
 
@@ -2720,10 +2724,6 @@ main**. Pendant que vous conduisez, il ne peut rien faire.
 remplir un seul champ, sous son écran. Si la page ne prend pas ce que vous tapez (champ verrouillé, page
 qui a changé), l'écran vous dit pourquoi et quoi faire, et le collègue IA apprend que le champ n'est pas
 rempli : il peut vous le demander à nouveau.
-
-**Les formulaires qu'il remplit (#1971).** Il tape dans les champs, choisit dans les listes et coche les
-cases. Si un champ attend une date, une heure ou un nombre écrit d'une autre façon, il lit la forme
-attendue et corrige. Il ne peut pas joindre un fichier à un formulaire : il vous le dit.
 
 **Quand il travaille seul (#1868).** Dans une tâche programmée, un objectif ou un groupe, le collègue IA
 s'arrête sur sa demande d'aide, sur la main que vous avez déjà prise, ou sur un champ qu'il vous demande
