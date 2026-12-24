@@ -794,6 +794,14 @@ aucun service extérieur. Le collègue IA le reçoit en Markdown :
   cellule couverte par une fusion porte « (fusionnée avec la cellule au-dessus) » ou « (fusionnée
   avec la cellule de gauche) » : le collègue IA ne la prend pas pour une cellule vide, et trouve la
   valeur dans la première cellule de la fusion (#1475) ;
+- **les numéros automatiques, tels que le logiciel les affiche** (#2198) : « Article 2 », « 2.1 »,
+  « a) », dans une liste comme dans un titre. Un renvoi du texte (« voir l'article 2.1 a) ») mène donc au
+  bon passage. Un numéro en toutes lettres (« Premier ») ou ordinal (« 1er ») se lit en chiffres ;
+- **un exposant ou un indice, distinct du nombre qu'il suit** (#2198) : « 10⁶ euros », « 100 m² »,
+  « CO₂ », ou « x^(1,5) » quand l'écriture en exposant ne sait pas le rendre. Des lettres seules restent
+  telles quelles (« 1er », « Mme »). Il en va de même d'un classeur, dans un texte mis en forme, et d'une
+  présentation. **Pas dans un PDF** : « 10⁶ » s'y lit encore « 106 ». Pour des montants ou des surfaces,
+  joignez le document d'origine ;
 - **les commentaires et les modifications suivies, dits comme tels et jamais mêlés au texte** : le
   texte porte une marque (`[commentaire 1]`, `[modification 2]`) à l'endroit concerné, et la liste
   suit le texte, avec l'auteur et la date de chacun (« suppression », « ajout »). Le texte lu ne
