@@ -1384,6 +1384,21 @@ d'Escouade ramène ces réponses à la forme d'OpenAI dès leur arrivée, pour l
 comme pour les titres des conversations, le résumé vocal, le routage, la relecture des actions et le
 choix des outils. Les appels d'outil se font comme avec n'importe quel modèle.
 
+**Le choix des compétences n'attend pas longtemps** (#1801). Au-delà de 12 outils accordés à un collègue
+IA, un appel court au modèle choisit d'abord les compétences utiles au message, et la personne attend
+pendant ce temps. Avec une clé de modèle :
+
+- **cinq secondes au plus**, au lieu de dix. Au-delà, le tour part avec tous les outils ;
+- **après deux délais dépassés de suite, l'appel s'arrête dix minutes** pour tout le serveur : les
+  messages partent aussitôt, avec tous les outils. Puis un message fait un essai, et le tri reprend si le
+  modèle répond à temps. Le journal du serveur porte une ligne `tool-selection-paused` à chaque pause ;
+- **la réflexion la plus basse est demandée** (`reasoning_effort`) à `zai-glm-5-4` et
+  `mistral-large-4-0`, qui raisonnent sans réglage, quand la liste du fournisseur donne leurs niveaux. Cela
+  ne vaut que pour cet appel : la réponse du collègue IA garde le réglage du modèle. Un fournisseur qui
+  refuse ce niveau est appelé sans lui.
+
+La durée de cet appel sur un vrai modèle, avec ces réglages, n'est pas encore mesurée.
+
 **Le raisonnement s'affiche** dans les conversations des collègues IA intégrés (#109), replié en une
 ligne, même pendant qu'il arrive (#838) : « Réflexion… », puis « Raisonnement », que la personne
 déroule si elle veut. Le serveur l'envoie dès qu'il arrive : ouvert, il grandit sous ses yeux. En

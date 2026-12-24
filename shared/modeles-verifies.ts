@@ -124,6 +124,11 @@ export type ModeleVerifie = {
    * Un niveau du registre que la liste du fournisseur ne donne plus n'est pas proposé non plus.
    */
   niveaux: readonly string[];
+  /**
+   * Vrai quand le modèle raisonne sans qu'on lui demande un niveau (#1801). Un appel court dont personne
+   * ne lit la réponse lui demande alors le niveau le plus bas de la liste de son fournisseur.
+   */
+  raisonneSansReglage: boolean;
   verifications: readonly Verification[];
 };
 
@@ -149,6 +154,7 @@ export const MODELES_VERIFIES: readonly ModeleVerifie[] = [
       en: "Tried on a first draft of meeting minutes: about one draft in four needed fixing, often about who may receive it. Also tried on an attached spreadsheet and images, and to add an appointment to the calendar after approval. Can take several minutes to answer.",
     },
     niveaux: [],
+    raisonneSansReglage: true,
     verifications: [
       {
         capacite: "reponse",
@@ -242,6 +248,7 @@ export const MODELES_VERIFIES: readonly ModeleVerifie[] = [
       en: "Tried on a list of 20 documents to complete, pasted into the message with no file. Its meeting minutes and meeting preparation need rework, and it misread a table in an image. On everyday questions, no fully right answer out of 15, and 5 out of 15 with High thinking.",
     },
     niveaux: ["high"],
+    raisonneSansReglage: false,
     verifications: [
       {
         capacite: "reponse",
@@ -341,6 +348,7 @@ export const MODELES_VERIFIES: readonly ModeleVerifie[] = [
       en: "Tried on a first draft of meeting minutes: one draft in two needed correcting, often for a detail the meeting does not state. Also tried for reading and creating in Docs and Fichiers, and on attached images: about one answer in four needed correcting.",
     },
     niveaux: [],
+    raisonneSansReglage: true,
     verifications: [
       {
         capacite: "reponse",
@@ -440,4 +448,9 @@ export function modeleVerifie(id: string): ModeleVerifie | undefined {
 /** Les niveaux de réflexion à proposer pour cet identifiant exact (#1837) : aucun s'il n'est pas au registre. */
 export function niveauxProposes(id: string): readonly string[] {
   return modeleVerifie(id)?.niveaux ?? [];
+}
+
+/** Vrai quand cet identifiant exact raisonne sans réglage (#1801) : faux s'il n'est pas au registre. */
+export function raisonneSansReglage(id: string): boolean {
+  return modeleVerifie(id)?.raisonneSansReglage ?? false;
 }

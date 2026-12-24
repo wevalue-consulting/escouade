@@ -89,8 +89,8 @@ import {
   createResultatsDuFil,
   filsAvecEtat,
 } from "./approvals/etat-des-appels";
-import { createParolesDepuis } from "./approvals/paroles-depuis";
 import { createApprovedActionExecutor } from "./approvals/execute";
+import { createParolesDepuis } from "./approvals/paroles-depuis";
 import {
   createPersonResponseTick,
   lanceurDesReprises,
@@ -288,6 +288,7 @@ import { createPeopleStore } from "./people/store";
 import { BROKERED_PROFILE } from "./plugins/access";
 import { UNFINISHED_REVOCATION_AFTER_MS } from "./plugins/account-check";
 import { createAccountModeSwitch } from "./plugins/account-mode";
+import { installerCoffreAgenda } from "./plugins/agenda-coffre";
 import { appAccessTools } from "./plugins/app-access-tool";
 import { useArcadeClient } from "./plugins/arcade";
 import { createArcadeClient } from "./plugins/arcade-adapter";
@@ -302,7 +303,6 @@ import { createComposioClient } from "./plugins/composio-adapter";
 import { preparerDepotSurOrdinateur } from "./plugins/fichier-ordinateur";
 import { groupScopeForThread, sourceThreadId } from "./plugins/group-source";
 import { backfillBrokeredLogos } from "./plugins/logos";
-import { installerCoffreAgenda } from "./plugins/agenda-coffre";
 import { installerCoffreMessagerie } from "./plugins/messagerie-coffre";
 import { redirectUriFor } from "./plugins/oauth";
 import {
@@ -996,6 +996,8 @@ const resolveDeploymentModelKey = () =>
 const chooseSkills = createSkillChooser(
   runtimeModel,
   resolveDeploymentModelKey,
+  // Escouade (#1801) : la réflexion la plus basse du modèle, lue à chaque appel dans la dernière liste.
+  { effort: () => modelCatalogue.niveauLePlusBas(runtimeModel.defaultModel) },
 );
 
 /**
