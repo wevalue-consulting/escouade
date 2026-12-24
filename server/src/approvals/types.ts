@@ -33,6 +33,7 @@ import { cutAtCodeUnits } from "../channels/text";
 import type { Database } from "../db/client";
 import type { MailReceipt } from "./mail";
 import {
+  leMasqueChange,
   masquerLesSecrets,
   nommeUnSecret,
   SECRET_DANS_UN_NOM,
@@ -1045,6 +1046,10 @@ export function approvalPreview(
       ]),
     );
   }
+  // Escouade (#916) : le refus ({@link hidesSecret}) demande seulement si le masque changerait ce
+  // texte ({@link leMasqueChange}), sans le masquer en entier.
+  if (typeof args === "string" && limits === MASK_ONLY)
+    return leMasqueChange(args) ? "[private value]" : args;
   if (typeof args === "string")
     return maskSecretsInText(
       limits.cutText && args.length > APPROVAL_PREVIEW_CHARS

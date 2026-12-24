@@ -544,6 +544,9 @@ function guillemetsOuverts(texte: string): (position: number) => string {
       guillemet = "";
     }
     for (; lu < position; lu++) {
+      // Escouade (#916) : hors d'une chaîne, un signe ordinaire n'ouvre rien.
+      if (guillemet === "" && SIGNES_ORDINAIRES[texte.charCodeAt(lu)] === 1)
+        continue;
       const car = texte.charAt(lu);
       if (car === "\n") guillemet = "";
       else if (guillemet === "") {
@@ -579,6 +582,9 @@ function guillemetsDesSubstitutions(
       toutFermer();
     }
     for (; lu < position; lu++) {
+      // Escouade (#916) : hors d'une chaîne, un signe ordinaire n'ouvre rien.
+      if (guillemet === "" && SIGNES_ORDINAIRES[texte.charCodeAt(lu)] === 1)
+        continue;
       const car = texte.charAt(lu);
       if (car === "\n") toutFermer();
       else if (guillemet === "") {
@@ -1132,6 +1138,8 @@ function finDuMasque(
 
 /** Le masque d'un secret, et sa marque quand il est déjà posé (#818). */
 const MASQUE = "[private value]";
+/** Escouade (#916) : une valeur masquée, puis le `;` qui la finit ({@link masquerApresUnNom}). */
+const MASQUE_FINI = /\[private value\][ \t]*;/y;
 function dejaMasque(texte: string, debut: number, fin: RegExp): boolean {
   return (
     texte.startsWith(MASQUE, debut) &&
@@ -1153,7 +1161,12 @@ function finsDeValeur(texte: string): (debut: number) => number {
     if (debut < depuis || debut > fin) {
       depuis = debut;
       fin = debut;
-      while (fin < texte.length && !/[\s;]/.test(texte.charAt(fin))) fin++;
+      while (
+        fin < texte.length &&
+        (SIGNES_ORDINAIRES[texte.charCodeAt(fin)] === 1 ||
+          !/[\s;]/.test(texte.charAt(fin)))
+      )
+        fin++;
     }
     return fin;
   };
@@ -1200,7 +1213,13 @@ const SUITE_D_UN_NOM = /[\w-]*/y;
 const SUITE_D_UN_NOM_AU_PLUS = 100;
 
 /** Un nom de secret suivi de son séparateur, avec les groupes d'une expression ({@link nomsPuisSeparateurs}). */
-type NomTrouve = [string, string, string, string, string] & { index: number };
+type NomTrouve = {
+  0: string;
+  1: string;
+  2: string;
+  4: string;
+  index: number;
+};
 
 /**
  * Escouade (#898) : les noms de secret suivis d'un séparateur, tels que `texte.matchAll` les donnait
@@ -1231,31 +1250,28 @@ function* nomsPuisSeparateurs(texte: string): Generator<NomTrouve> {
       finDeLaSuite = SUITE_D_UN_NOM.lastIndex;
     }
     const fin = finDeLaSuite;
-    const fins: number[] = [];
-    if (
-      texte.charAt(fin - 1) === "-" &&
-      texte.charAt(fin) === "=" &&
-      fin - 1 >= finDuMot &&
-      fin - 1 - finDuMot <= SUITE_D_UN_NOM_AU_PLUS
-    )
-      fins.push(fin - 1);
-    if (fin - finDuMot <= SUITE_D_UN_NOM_AU_PLUS) fins.push(fin);
+    // Le nom finit d'abord juste avant le `-` d'un `-=`, puis à la fin de la suite.
     let trouve: NomTrouve | undefined;
-    for (const finDuNom of fins) {
+    for (
+      let finDuNom =
+        texte.charAt(fin - 1) === "-" && texte.charAt(fin) === "="
+          ? fin - 1
+          : fin;
+      trouve === undefined && finDuNom <= fin;
+      finDuNom++
+    ) {
+      if (finDuNom < finDuMot || finDuNom - finDuMot > SUITE_D_UN_NOM_AU_PLUS)
+        continue;
       NOM_PUIS_SEPARATEUR.lastIndex = finDuNom;
       const apres = NOM_PUIS_SEPARATEUR.exec(texte);
       if (apres === null) continue;
-      trouve = Object.assign(
-        [
-          texte.slice(debut, finDuNom + apres[0].length),
-          texte.slice(debut, finDuNom),
-          apres[1] ?? "",
-          apres[2] ?? "",
-          apres[3] ?? "",
-        ] as [string, string, string, string, string],
-        { index: debut },
-      );
-      break;
+      trouve = {
+        0: texte.slice(debut, finDuNom + apres[0].length),
+        1: texte.slice(debut, finDuNom),
+        2: apres[1] ?? "",
+        4: apres[3] ?? "",
+        index: debut,
+      };
     }
     if (trouve !== undefined) {
       yield trouve;
@@ -1300,6 +1316,27 @@ function appelAvantUnNomEchappe(texte: string, debutDuMot: number): boolean {
 }
 
 /**
+ * Escouade (#916) : {@link nommeUnSecret} devant une valeur, jugé une fois par nom court
+ * ({@link MOT_COURT}) dans un texte : `pw:=;` répété jugeait le même nom 30 000 fois par passage, un
+ * quart du temps du masque. Les noms jugés ne vivent que le temps d'un texte.
+ */
+function nomsJuges(): (nom: string, dansUneRequete: boolean) => boolean {
+  const horsRequete = new Map<string, boolean>();
+  const enRequete = new Map<string, boolean>();
+  return (nom, dansUneRequete) => {
+    if (nom.length > MOT_COURT)
+      return nommeUnSecret(nom, SECRET_DEVANT_UNE_VALEUR, dansUneRequete);
+    const juges = dansUneRequete ? enRequete : horsRequete;
+    let juge = juges.get(nom);
+    if (juge === undefined) {
+      juge = nommeUnSecret(nom, SECRET_DEVANT_UNE_VALEUR, dansUneRequete);
+      juges.set(nom, juge);
+    }
+    return juge;
+  };
+}
+
+/**
  * `password=…`, `token: …`, `secret=…`, `api_key=…` : la valeur, jusqu'à un espace ou un `;`, devient
  * `[private value]`. Pas quand le nom entier est un nom connu sans secret, ni quand le reste de la
  * ligne ne porte qu'un nom ou du code ({@link restesSansSecret}), ni pour le port d'une adresse
@@ -1312,13 +1349,17 @@ function appelAvantUnNomEchappe(texte: string, debutDuMot: number): boolean {
  * se lit jusqu'au même guillemet, échappé de même ({@link finDuJeton}). Sans `echappes`, un tel nom
  * est passé, comme l'expression d'avant #907, qui ne le lisait pas : le masque d'avant, signe pour
  * signe.
+ *
+ * Escouade (#916) : avec `auPremier`, le masque s'arrête après la première valeur qu'il prend : le
+ * texte rendu dit seulement s'il en prend une ({@link leMasqueChange}).
  */
 export function masquerApresUnNom(
   texte: string,
   formesPermises = true,
   echappes = false,
+  auPremier = false,
 ): string {
-  let rendu = "";
+  const morceaux: string[] = [];
   let copie = 0;
   let permis = 0;
   const finDeValeur = finsDeValeur(texte);
@@ -1345,6 +1386,7 @@ export function masquerApresUnNom(
   };
   const ligneSuivante = lignesQuiSuivent(texte);
   const lignes = lignesDuTexte(texte);
+  const nommeUnSecretDejaLu = nomsJuges();
   let debutDuMasque = -1;
   for (const trouve of nomsPuisSeparateurs(texte)) {
     const debutDuMot = trouve.index;
@@ -1389,6 +1431,11 @@ export function masquerApresUnNom(
     }
     if (debutDuMot < copie || debutDuMot < permis) continue;
     const debutDeLaValeur = debutDuMot + trouve[0].length;
+    // Escouade (#916) : hors d'une chaîne, une valeur déjà masquée qu'un `;` finit se relirait telle
+    // quelle : rien ne la continue. Le passage qui confirme le masque la passe.
+    MASQUE_FINI.lastIndex = debutDeLaValeur;
+    if (MASQUE_FINI.test(texte) && guillemetsDuTexte(debutDeLaValeur) === "")
+      continue;
     const finDeLaValeur = finDeValeur(debutDeLaValeur);
     if (finDeLaValeur === debutDeLaValeur) continue;
     // Une valeur déjà masquée se relit telle quelle : `[private value]` se lit comme un crochet,
@@ -1401,9 +1448,9 @@ export function masquerApresUnNom(
     const valeur = texte.slice(debutDeLaValeur, finDeLaValeur);
     // `pageToken` n'est un nom connu que dans la requête d'une adresse, après `?` ou `&`.
     const dansUneRequete = /[?&]/.test(texte.charAt(debutDuNom - 1));
-    if (!nommeUnSecret(nom, SECRET_DEVANT_UNE_VALEUR, dansUneRequete)) continue;
+    if (!nommeUnSecretDejaLu(nom, dansUneRequete)) continue;
     // `,` ne sépare un nom de sa valeur qu'en premier argument d'un appel qui la lit ou la pose.
-    const separateur = trouve[4] ?? "";
+    const separateur = trouve[4];
     const avantLeNom = texte.slice(Math.max(0, debutDuNom - 40), debutDuNom);
     if (
       separateur === "," &&
@@ -1426,7 +1473,7 @@ export function masquerApresUnNom(
       /^\d{1,5}(?:[/?#]|$)/.test(valeur)
     )
       continue;
-    rendu += `${texte.slice(copie, debutDeLaValeur)}${MASQUE}`;
+    morceaux.push(texte.slice(copie, debutDeLaValeur), MASQUE);
     debutDuMasque = debutDeLaValeur;
     const lecture: Lecture = {
       ...guillemetOuvert(debutDeLaValeur),
@@ -1442,8 +1489,10 @@ export function masquerApresUnNom(
       lignes,
     );
     copie = finDuMasqueLu > debutDeLaValeur ? finDuMasqueLu : finDeLaValeur;
+    if (auPremier) break;
   }
-  return rendu + texte.slice(copie);
+  morceaux.push(texte.slice(copie));
+  return morceaux.join("");
 }
 
 /**
@@ -1855,6 +1904,7 @@ function commandesDesMots(
   // La commande lue, depuis la position qui suit la dernière substitution.
   let depuis = -1;
   let lue: CommandeDuMot = { commande: "", connue: false };
+  const commandeLue = commandesLues();
   return (debut, fin) => {
     if (fin !== finDuMot || debut < debutDuMot) {
       debutDuMot = debut;
@@ -1878,28 +1928,28 @@ function commandesDesMots(
   };
 }
 
-/**
- * Escouade (#898, revue de la PR 910) : les commandes des mots courts déjà lus, gardées d'un texte à
- * l'autre, au plus {@link COMMANDES_GARDEES} : un mot répété (`` -u`") `` répété) ne repasse plus
- * par {@link nomDeCommande} et {@link COMMANDES} à chaque fois. Un mot long n'y entre pas : le
- * retrouver coûterait sa longueur.
- */
-const COMMANDES_LUES = new Map<string, CommandeDuMot>();
-const COMMANDES_GARDEES = 4_096;
+/** Au-delà, un mot ne se garde pas : le retrouver coûterait sa longueur. */
 const MOT_COURT = 64;
 
-/** La commande que nomme ce qui suit la dernière substitution d'un mot. */
-function commandeLue(apresLaSubstitution: string): CommandeDuMot {
-  const court = apresLaSubstitution.length <= MOT_COURT;
-  const gardee = court ? COMMANDES_LUES.get(apresLaSubstitution) : undefined;
-  if (gardee !== undefined) return gardee;
-  const commande = nomDeCommande(apresLaSubstitution);
-  const lue = { commande, connue: COMMANDES.test(commande) };
-  if (court) {
-    if (COMMANDES_LUES.size >= COMMANDES_GARDEES) COMMANDES_LUES.clear();
-    COMMANDES_LUES.set(apresLaSubstitution, lue);
-  }
-  return lue;
+/**
+ * Escouade (#898, revue de la PR 910) : la commande que nomme ce qui suit la dernière substitution
+ * d'un mot. Celle d'un mot court ({@link MOT_COURT}) se lit une fois : un mot répété (`` -u`") ``
+ * répété) ne repasse pas par {@link nomDeCommande} et {@link COMMANDES} à chaque fois.
+ *
+ * Escouade (#916) : les mots lus ne vivent que le temps d'un texte. Gardés d'un texte à l'autre,
+ * jusqu'à 4 096 mots restaient en mémoire entre deux requêtes, dont un secret (`admin:hunter2`).
+ */
+function commandesLues(): (apresLaSubstitution: string) => CommandeDuMot {
+  const lues = new Map<string, CommandeDuMot>();
+  return (apresLaSubstitution) => {
+    const court = apresLaSubstitution.length <= MOT_COURT;
+    const gardee = court ? lues.get(apresLaSubstitution) : undefined;
+    if (gardee !== undefined) return gardee;
+    const commande = nomDeCommande(apresLaSubstitution);
+    const lue = { commande, connue: COMMANDES.test(commande) };
+    if (court) lues.set(apresLaSubstitution, lue);
+    return lue;
+  };
 }
 
 /** Des espaces, puis un mot : ce que le masque des options lit, depuis une position. */
@@ -3659,6 +3709,24 @@ export function masquerLesSecrets(
     stable(texte, true, premiers, duRepli) ??
     stable(texte, false, duRepli) ??
     MASQUE
+  );
+}
+
+/**
+ * Escouade (#916) : vrai quand {@link masquerLesSecrets} changerait ce texte, sans le masquer
+ * jusqu'au bout. Il rend tel quel un texte que son premier passage laisse tel quel, et lui seul : ce
+ * qu'il rend d'autre, un passage le laisse tel quel, ce que ce texte n'est pas. Le refus d'une carte
+ * (`hidesSecret`, `types.ts`) ne demande que cela, et relisait tous les passages. Le masque d'un nom,
+ * lu en premier, s'arrête à la première valeur qu'il prend : un texte sans `[private value]` en a
+ * alors un, et aucun masque suivant ne le retire. Un texte qui en porte déjà un passe par le passage
+ * entier : un masque suivant peut y rendre ce que celui d'un nom a changé
+ * (`--password:[private [private value]]`).
+ */
+export function leMasqueChange(texte: string): boolean {
+  return (
+    (!texte.includes(MASQUE) &&
+      masquerApresUnNom(texte, true, false, true) !== texte) ||
+    stable(texte, true, 1) !== texte
   );
 }
 

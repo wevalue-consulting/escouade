@@ -4133,7 +4133,7 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "$skiptoken et pageToken font de nouveau refuser une adresse : le nom devant = se lit tel quel",
     group: "refus",
     file: REPERE_SECRET,
-    from: "    if (!nommeUnSecret(nom, SECRET_DEVANT_UNE_VALEUR, dansUneRequete)) continue;\n",
+    from: "    if (!nommeUnSecretDejaLu(nom, dansUneRequete)) continue;\n",
     to: "",
     suites: [FAUX_POSITIFS_SUITE, ADDRESS_COMMAND_SUITE],
   },
