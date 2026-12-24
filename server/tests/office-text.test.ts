@@ -1225,6 +1225,14 @@ describe("une image ou un objet non lu se dit à sa place (#2086)", () => {
         ),
       ),
     ).toBe("a\n\nb[image non lue]\n\nc\n\nzone");
+    // Une zone de texte, puis une image, dans le même groupe : l'image se dit encore.
+    expect(
+      await textOf(
+        docx(
+          `<w:p>${dessin(WPG, "", `<w:txbxContent><w:p><w:r><w:t>zone</w:t></w:r>${dessin(`${A}/chart`)}</w:p></w:txbxContent>${PIC}`)}<w:r><w:t>suite</w:t></w:r></w:p>`,
+        ),
+      ),
+    ).toBe("[image non lue]suite\n\nzone[graphique non lu]");
   });
 
   test("un document qui n'est qu'un scan est refusé comme le même PDF ; un texte de remplacement ou un mot suffit à le lire", async () => {
@@ -1292,6 +1300,15 @@ describe("une image ou un objet non lu se dit à sa place (#2086)", () => {
       ),
     ).toBe(
       "a[image non lue : « Plan »]b\n\nc[objet non lu : « Budget & suivi »]\n\nd\n\nzone",
+    );
+    // Le titre et la description ne se collent pas ; une image d'un ajout suivi va à l'ajout.
+    const text = await textOf(
+      odt(
+        '<text:tracked-changes><text:changed-region text:id="i1"><text:insertion><office:change-info><dc:creator>A</dc:creator></office:change-info></text:insertion></text:changed-region></text:tracked-changes><text:p>e<text:change-start text:change-id="i1"/>ajout <draw:frame><draw:image/><svg:title>Plan</svg:title><svg:desc>Vue de la ville</svg:desc></draw:frame><text:change-end text:change-id="i1"/></text:p>',
+      ),
+    );
+    expect(text).toContain(
+      "« ajout [image non lue : « Plan : Vue de la ville »] »",
     );
   });
 });

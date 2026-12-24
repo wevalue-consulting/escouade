@@ -1626,8 +1626,12 @@ describe("transcriptions de réunion jointes (#1048)", () => {
     ]) {
       const response = await upload(app, channelId, file);
       expect(response.status).toBe(415);
-      expect(await response.json()).toMatchObject({
-        code: "attachment.transcript_unreadable",
+      // Un fichier de zéro octet se dit vide, transcription ou non (#2086).
+      expect(await response.json(), file.name).toMatchObject({
+        code:
+          file.name === "vide.srt"
+            ? "attachment.empty_file"
+            : "attachment.transcript_unreadable",
       });
     }
     const large = new File([vtt, "x".repeat(MAX_FILE_BYTES)], "trop-long.vtt");

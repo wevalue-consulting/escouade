@@ -211,6 +211,20 @@ describe("un classeur Excel", () => {
     );
   });
 
+  test("OpenDocument : un objet masqué ne se compte pas, une zone de texte non lue si (#2086)", async () => {
+    const zone = (attributes: string, texte: string) =>
+      `<draw:custom-shape ${attributes}><text:p>${texte}</text:p></draw:custom-shape>`;
+    const text = await textOf(
+      ods(
+        `<table:table table:name="A"><table:shapes>${zone("", "vue")}${zone('draw:display="none"', "masquée")}${zone("", " ")}</table:shapes><table:table-row><table:table-cell office:value-type="float" office:value="1"><draw:frame><draw:image/></draw:frame><draw:frame draw:display="none"><draw:image/></draw:frame>${zone('draw:display="none"', "masquée")}<draw:frame><draw:text-box><text:p>note</text:p></draw:text-box></draw:frame></table:table-cell></table:table-row></table:table>`,
+      ),
+    );
+    expect(text).toContain(
+      "Sur cette feuille, non lus : 2 zones de texte, 1 image.",
+    );
+    expect(text).not.toContain("vue");
+  });
+
   test("la lecture phonétique d'une chaîne partagée (les classeurs japonais) n'est pas mêlée au texte", async () => {
     const X = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
     const text = await textOf(
@@ -860,7 +874,7 @@ describe("un classeur OpenDocument", () => {
   test("une forme ancrée dans une cellule, que Calc masque (`drawooo:display`, l'extension de LibreOffice, ou `draw:display`), n'est pas lue ; une forme montrée l'est avec la cellule (#1454)", async () => {
     // Calc écrit `drawooo:display="printer"` pour une forme rendue invisible (vu sur LibreOffice
     // 26.8). L'espace de noms compte, pas le préfixe. Une forme de la feuille (`table:shapes`)
-    // n'est jamais lue, masquée ou non, ni comptée.
+    // n'est jamais lue ; visible et avec un texte, elle est dite non lue (#2086).
     const NS = 'xmlns:drawooo="http://openoffice.org/2010/draw"';
     const text = await textOf(
       ods(
@@ -883,6 +897,7 @@ describe("un classeur OpenDocument", () => {
       [
         "## Feuille 1 sur 1 : « Formes »",
         "Formes!A1 = « A1 / Forme montrée »",
+        "Sur cette feuille, non lus : 1 zone de texte.",
         "[Ce classeur contient 3 passages en texte masqué, qui n'ont pas été lus.]",
       ].join("\n\n"),
     );
