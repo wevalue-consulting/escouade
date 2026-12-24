@@ -34,12 +34,7 @@ import type {
 import { MAX_COMPUTER_FILE_BYTES } from "@openbot/shared/file-download";
 import { isPersonBrowserId } from "@openbot/shared/openbot-browser";
 import { policyRefusalOnFocus } from "@openbot/shared/policy-refusal";
-import {
-  ENTER_NAMES,
-  keyParts,
-  readKey,
-  SPACE_NAMES,
-} from "@openbot/shared/touches";
+import { activates, canonicalKey, readKey } from "@openbot/shared/touches";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import {
   judgedKinds,
@@ -108,6 +103,7 @@ import type { PageFrameStore } from "./page-frames";
 import {
   type ActionPolicy,
   evaluateActionPolicy,
+  type JudgedContext,
   type PolicyContext,
   type PolicyDecision,
   policyInitiator,
@@ -919,6 +915,8 @@ export function createComputerGateway(
     // likely taken by another replica, and resolving against a local map would find nothing there.
     const stored = await snapshots.load(seatText(seat));
     const intent = intentOf(toolName, subject.key);
+    // Escouade (#998) : la touche sous le nom que lit la porte, et celui de l'appel s'il diffère.
+    const key = keyNames(subject.key);
     /*
      * Escouade (#815) : une touche Entrée ou Espace sans ref presse l'élément qui a le focus. Le seul
      * que le dernier instantané gardé dit l'avoir (`focused`, relevé par l'ordinateur), quand il y en
@@ -998,13 +996,14 @@ export function createComputerGateway(
      * Escouade (#826) : l'élément est un paramètre, pour qu'une touche sans ref se juge aussi sur
      * l'élément qui a le focus (plus bas).
      */
-    const contextOn = (on: SnapshotElement | undefined): PolicyContext => ({
+    const contextOn = (on: SnapshotElement | undefined): JudgedContext => ({
       tool: { name: toolName },
       bot: { id: seat.botId },
       actor: { id: actor.id },
       page: { url: pageUrl, host: hostOf(pageUrl) },
       ...(intent ? { intent } : {}),
-      key: subject.key ?? "",
+      key: "",
+      ...key,
       element: on
         ? {
             ref: on.ref,
@@ -1160,7 +1159,7 @@ export function createComputerGateway(
       },
       ref: ref ?? judgedOnFocus?.citation.ref,
       ...(judgedOnFocus ? { focused: true as const } : {}),
-      ...(subject.key ? { key: subject.key } : {}),
+      ...key,
       ...(subject.command
         ? { command: maskSecretsInText(subject.command) }
         : {}),
@@ -2363,45 +2362,6 @@ export function describeFile(path: string): {
  * something a person typed, so it is safe and it is the part an investigator actually needs.
  */
 /**
- * What an action does, from what the gateway already knows.
- *
- * Derived here rather than passed in by each call site, so a new acting route cannot arrive
- * without an intent and fall outside every rule written in terms of one.
- *
- * Enter and Space are activations. They press whatever has focus, so a rule about activation must
- * cover keypresses as well as clicks.
- *
- * `\n` and `\r` are Enter too. `key` is free text, and Playwright's keyboard layout names both as
- * aliases of Enter, so a press of either submits the form exactly as Enter does.
- *
- * Escouade (#978) : les noms d'Entrée et d'Espace de `shared/touches.ts`, les mêmes que lisent la
- * porte des validations et la liste déroulante ouverte de l'ordinateur. `activatingKey`
- * (audit-filters.ts) les recopie en SQL.
- */
-const ACTIVATING_KEYS: ReadonlySet<string> = new Set([
-  ...ENTER_NAMES,
-  ...SPACE_NAMES,
-]);
-
-/**
- * The key a press ends on, without the modifiers held for it.
- *
- * The computer hands the key straight to Playwright's `press`, which reads `Shift+Enter` as Enter with
- * Shift held, and Chromium submits a form and clicks a focused button on Shift+Enter, Shift+NumpadEnter
- * and Shift+Space exactly as it does on the bare key, and Control+Enter is how most web apps send a
- * message. Matched as written, all of them were `type`, and a rule on `intent == "activate"` let them
- * through. Split the way Playwright splits it: on `+`, except that a `+` with nothing before it is the
- * plus key itself (`Shift++`).
- *
- * Escouade (#978) : coupée par `keyParts` (`shared/touches.ts`), comme la porte des validations la
- * coupe. Une touche qui finit sur « + » (`Shift+`) garde sa partie d'avant, comme avant.
- */
-function mainKey(key: string): string {
-  const parts = keyParts(key);
-  return parts.at(-1) || (parts.at(-2) ?? "");
-}
-
-/**
  * Escouade (#815) : l'élément sur lequel une touche sans ref a été jugée, et l'instantané d'où il
  * vient. L'ordinateur reçoit les deux avec la touche (`focused`, `snapshotId`).
  */
@@ -2462,6 +2422,22 @@ function focusedIn(stored: StoredSnapshot | undefined): string | undefined {
  */
 const HUMAN_GESTURES = new Set(["click", "type", "key", "scroll"]);
 
+/**
+ * What an action does, from what the gateway already knows.
+ *
+ * Derived here rather than passed in by each call site, so a new acting route cannot arrive
+ * without an intent and fall outside every rule written in terms of one.
+ *
+ * Enter and Space are activations. They press whatever has focus, so a rule about activation must
+ * cover keypresses as well as clicks. `\n` and `\r` are Enter too, and Chromium submits a form or
+ * clicks a focused button on Shift+Enter and Shift+Space exactly as it does on the bare key.
+ *
+ * Escouade (#998) : la touche se lit par `readKey` (`shared/touches.ts`), comme la porte des
+ * validations. Une combinaison qu'elle ne sait pas lire (`Enter+a`, `Tab+Enter`) est
+ * `unreadable_key` : elle presse ses touches l'une après l'autre, et ni `type` ni `activate` ne dit
+ * ce qui se passe. Les règles la jugent aussi sous ces deux intentions (`readingsOf`, policy.ts).
+ * `intentSql` (audit-filters.ts) recopie cette lecture en SQL.
+ */
 export function intentOf(
   toolName: string,
   key: string | undefined,
@@ -2472,8 +2448,12 @@ export function intentOf(
     case "computer_key":
     // A type carrying `submit` ends in Enter, and the same reasoning applies to it: what the
     // keypress does is press whatever the form activates, whichever tool asked for it.
-    case "computer_type":
-      return key && ACTIVATING_KEYS.has(mainKey(key)) ? "activate" : "type";
+    case "computer_type": {
+      if (!key) return "type";
+      const press = readKey(key);
+      if (press.unreadable) return "unreadable_key";
+      return activates(press.main) ? "activate" : "type";
+    }
     case "computer_navigate":
       return "navigate";
     case "computer_read":
@@ -2497,15 +2477,33 @@ export function intentOf(
 }
 
 /**
+ * Escouade (#998) : une touche sous le nom que lit la porte (`canonicalKey`), et le nom de l'appel
+ * (`keyAsCalled`) quand il diffère. Rien sans touche.
+ */
+export function keyNames(key: string | undefined): {
+  key?: string;
+  keyAsCalled?: string;
+} {
+  if (!key) return {};
+  const name = canonicalKey(key);
+  return { key: name, ...(name !== key ? { keyAsCalled: key } : {}) };
+}
+
+/**
  * Whether the approval gate is asked about a computer action as a change or a read: pressing, typing,
  * saving a file and running a command change something; everything else reads.
+ * Escouade (#998) : une combinaison de touches illisible aussi change quelque chose.
  */
 export function approvalEffectOf(
   intent: PolicyContext["intent"],
 ): "read" | "write" {
-  return ["activate", "type", "write_file", "run_command"].includes(
-    intent ?? "",
-  )
+  return [
+    "activate",
+    "type",
+    "unreadable_key",
+    "write_file",
+    "run_command",
+  ].includes(intent ?? "")
     ? "write"
     : "read";
 }
@@ -2539,6 +2537,8 @@ type ActionRow = {
   focused?: true;
   /** Which key, for a keypress. Recorded because a keypress can act without naming a button. */
   key?: string | undefined;
+  /** Escouade (#998) : la touche telle que l'appel l'a écrite, quand `key` ne la dit pas mot pour mot. */
+  keyAsCalled?: string | undefined;
   filePath: string | undefined;
   pageUrl: string;
   decision: PolicyDecision;
@@ -2613,8 +2613,12 @@ function auditRow(entry: ActionRow): AuditEventInput {
        * The key, where there is one. A keypress can submit a form from inside a text field, so the
        * element it was aimed at is not always the thing it acted on. Without the key, the trail
        * cannot distinguish a form-submitting Enter from typing a letter.
+       *
+       * Escouade (#998) : sous le nom que lit la porte (`Control+Enter` pour `ControlLeft+Enter`), et
+       * à côté, quand il diffère, celui que le collègue IA a écrit.
        */
       ...(entry.key ? { key: entry.key } : {}),
+      ...(entry.keyAsCalled ? { keyAsCalled: entry.keyAsCalled } : {}),
       // The path, never the contents. A Bot writes down what it was told, so a file body is exactly as
       // sensitive as text typed into a form field, and for the same reason it is not put here.
       ...(entry.filePath ? { file: entry.filePath } : {}),

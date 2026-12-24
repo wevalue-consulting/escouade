@@ -256,6 +256,12 @@ const SECRETS_869_SUITE = "server/tests/repere-secret-869.test.ts";
 const SECRETS_891_SUITE = "server/tests/repere-secret-891.test.ts";
 const SECRETS_898_SUITE = "server/tests/repere-secret-898.test.ts";
 const SECRETS_907_SUITE = "server/tests/repere-secret-907.test.ts";
+const RULES_998_SUITE = "server/tests/touche-lue-par-les-regles.test.ts";
+const KEYS_998_SUITE = "shared/touches.test.ts";
+const FILTERS_998_DB_SUITE =
+  "server/tests/audit-payload-filters.integration.test.ts";
+const COMPUTER_POLICY = "server/src/computer/policy.ts";
+const AUDIT_FILTERS = "server/src/audit-filters.ts";
 const SECRETS_928_SUITE = "server/tests/repere-secret-928.test.ts";
 const OUTCOMES_SUITE = "shared/approval-outcomes.test.ts";
 const GATE_REFUSAL_APP_SUITE = "app/tests/refus-de-la-porte.test.ts";
@@ -269,6 +275,7 @@ const HANDOFF_TOOL = "server/src/agents/handoff-tool.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
 const NEEDS_DATABASE = new Set([
+  FILTERS_998_DB_SUITE,
   KINDS_SUITE,
   DEFAULT_SUITE,
   REFUSAL_SUITE,
@@ -7664,6 +7671,109 @@ const MUTANTS_928: MutantDeVigilance[] = [
   },
 ];
 
+/** La touche et l'intention que voient les règles d'action et le registre (#998). */
+const MUTANTS_998: MutantDeVigilance[] = [
+  {
+    name: "une combinaison illisible reprend l'intention de sa dernière touche (#998)",
+    group: "refus",
+    file: GATEWAY,
+    from: '      if (press.unreadable) return "unreadable_key";\n',
+    to: "",
+    suites: [RULES_998_SUITE, FOCUS_SEND_SUITE],
+  },
+  {
+    name: "la porte lit une combinaison illisible comme une lecture (#998)",
+    group: "refus",
+    file: GATEWAY,
+    from: '    "unreadable_key",\n    "write_file",\n',
+    to: '    "write_file",\n',
+    suites: [RULES_998_SUITE],
+  },
+  {
+    name: "les règles voient la touche telle que l'appel l'a écrite (#998)",
+    group: "refus",
+    file: GATEWAY,
+    from: "  return { key: name, ...(name !== key ? { keyAsCalled: key } : {}) };\n",
+    to: "  return { key: name === key ? name : key };\n",
+    suites: [RULES_998_SUITE, FOCUS_SEND_SUITE],
+  },
+  {
+    name: "la ligne ne garde plus le nom de l'appel (#998)",
+    group: "refus",
+    file: GATEWAY,
+    from: "      ...(entry.keyAsCalled ? { keyAsCalled: entry.keyAsCalled } : {}),\n",
+    to: "",
+    suites: [FOCUS_SEND_SUITE],
+  },
+  {
+    name: "une règle écrite pour le nom de l'appel ne tient plus (#998)",
+    group: "refus",
+    file: COMPUTER_POLICY,
+    from: "  if (keyAsCalled) named.push({ ...context, key: keyAsCalled });\n",
+    to: "",
+    suites: [RULES_998_SUITE],
+  },
+  {
+    name: "une règle qui refuse d'activer laisse passer Tab+Entrée (#998)",
+    group: "refus",
+    file: COMPUTER_POLICY,
+    from: '(["activate", "type"] as const)',
+    to: '(["type"] as const)',
+    suites: [RULES_998_SUITE, FOCUS_SEND_SUITE],
+  },
+  {
+    name: "une règle qui refuse de taper laisse passer Entrée puis « a » (#998)",
+    group: "refus",
+    file: COMPUTER_POLICY,
+    from: '(["activate", "type"] as const)',
+    to: '(["activate"] as const)',
+    suites: [RULES_998_SUITE],
+  },
+  {
+    name: "seule la première lecture d'une touche compte (#998)",
+    group: "refus",
+    file: COMPUTER_POLICY,
+    from: "    if (!strictest.allowed) return strictest;\n",
+    to: "",
+    suites: [RULES_998_SUITE],
+  },
+  {
+    name: "les touches tenues gardent l'ordre de l'appel (#998)",
+    group: "refus",
+    file: TOUCHES,
+    from: "    ...HELD_LABELS.filter(([name]) => press.held.has(name)).map(\n      ([, label]) => label,\n    ),\n",
+    to: "    ...parts.slice(0, -1).map(partName),\n",
+    suites: [KEYS_998_SUITE],
+  },
+  {
+    name: "Entrée du pavé numérique garde son nom (#998)",
+    group: "refus",
+    file: TOUCHES,
+    from: '  if (ENTER_LOWER.has(read)) return "Enter";\n',
+    to: "",
+    suites: [KEYS_998_SUITE],
+  },
+  {
+    name: "le filtre du registre range une combinaison illisible avec les frappes (#998)",
+    group: "refus",
+    file: AUDIT_FILTERS,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "        sql`not ${unreadableKey()}`,\n",
+    to: "",
+    suites: [FILTERS_998_DB_SUITE],
+  },
+  {
+    name: "le filtre du registre lit la touche à la casse près (#998)",
+    group: "refus",
+    file: AUDIT_FILTERS,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: '${payloadText("key")} ~* ${ACTIVATING_KEY}',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: '${payloadText("key")} ~ ${ACTIVATING_KEY}',
+    suites: [FILTERS_998_DB_SUITE],
+  },
+];
+
 await jouerLesMutants(
   [
     ...MUTANTS,
@@ -7675,6 +7785,7 @@ await jouerLesMutants(
     ...MUTANTS_928,
     ...MUTANTS_846,
     ...MUTANTS_1006,
+    ...MUTANTS_998,
   ],
   {
     needsDatabase: NEEDS_DATABASE,

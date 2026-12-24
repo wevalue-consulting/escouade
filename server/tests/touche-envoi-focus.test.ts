@@ -47,6 +47,7 @@ import { botSeat } from "../src/computer/computer-key";
 import {
   ActionRefusedError,
   createComputerGateway,
+  keyNames,
 } from "../src/computer/gateway";
 import type { ActionPolicy } from "../src/computer/policy";
 import type { ComputerProvider } from "../src/computer/provider";
@@ -723,8 +724,9 @@ describe("par l'ordinateur : la politique voit la zone ou le lien jugé au focus
       expect(refused).toBeInstanceOf(ActionRefusedError);
       expect(touche.calls).toEqual([]);
       expect(touche.asked).toEqual([]);
+      // Escouade (#998) : la ligne nomme la touche comme la porte la lit.
       expect(payload(touche.rows.at(-1))).toMatchObject({
-        key,
+        ...keyNames(key),
         ref: "e3",
         focused: true,
         element: { role: "link", name: "Supprimer" },
@@ -756,12 +758,55 @@ describe("par l'ordinateur : la politique voit la zone ou le lien jugé au focus
       expect(refused).toBeInstanceOf(ActionRefusedError);
       expect(calls).toEqual([]);
       expect(payload(rows.at(-1))).toMatchObject({
-        key,
+        ...keyNames(key),
         ref: "e4",
         focused: true,
         element: { role: "button", name: "Supprimer" },
       });
     }
+  });
+
+  /*
+   * Escouade (#998) : la règle voit la touche et l'intention que lit la porte. `Enter+a` presse le
+   * bouton au focus avant de taper « a » : son intention était `type`, et la règle le laissait passer.
+   */
+  test("la même règle arrête une combinaison illisible sans ref sur le bouton « Supprimer » au focus (#998)", async () => {
+    const { gateway, calls, asked, rows } = await setup(instantane("e4"), {
+      policy: refuse("Supprimer"),
+    });
+    const refused = await presser(gateway, { key: "Enter+a" }).catch(
+      (error: unknown) => error,
+    );
+    expect(refused).toBeInstanceOf(ActionRefusedError);
+    expect(calls).toEqual([]);
+    expect(asked).toEqual([]);
+    expect(payload(rows.at(-1))).toMatchObject({
+      key: "Enter+a",
+      element: { role: "button", name: "Supprimer" },
+    });
+  });
+
+  test("une règle sur « Control+Enter » arrête `ControlLeft+Enter`, et la ligne garde les deux noms (#998)", async () => {
+    const policy: ActionPolicy = {
+      mode: "enforce",
+      deny: ['key == "Control+Enter"'],
+      allow: ["true"],
+    };
+    const { gateway, calls, rows } = await setup(instantane("e1"), { policy });
+    const refused = await presser(gateway, {
+      key: "ControlLeft+Enter",
+    }).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(ActionRefusedError);
+    expect(calls).toEqual([]);
+    expect(payload(rows.at(-1))).toMatchObject({
+      key: "Control+Enter",
+      keyAsCalled: "ControlLeft+Enter",
+    });
+
+    // Sans règle qui l'arrête, l'ordinateur reçoit la touche telle que l'appel l'a écrite.
+    const libre = await setup(instantane("e1"));
+    await presser(libre.gateway, { key: "ControlLeft+Enter" });
+    expect(libre.calls[0]?.body).toEqual({ key: "ControlLeft+Enter" });
   });
 
   /*

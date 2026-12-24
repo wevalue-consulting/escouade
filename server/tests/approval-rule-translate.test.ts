@@ -537,10 +537,15 @@ describe("the rows' check", () => {
 describe("the vocabulary the writer is given", () => {
   test("every computer tool reaches the gate with the effect it is listed under", () => {
     // The gateway's own rule (computer/gateway.ts): activating, typing, saving and running write.
+    // Escouade (#998) : et une combinaison de touches illisible.
     const effectOf = (tool: string, key?: string) =>
-      ["activate", "type", "write_file", "run_command"].includes(
-        intentOf(tool, key) ?? "",
-      )
+      [
+        "activate",
+        "type",
+        "unreadable_key",
+        "write_file",
+        "run_command",
+      ].includes(intentOf(tool, key) ?? "")
         ? "write"
         : "read";
     for (const entry of COMPUTER_TOOLS) {

@@ -18,8 +18,9 @@
  *
  * {@link readKey} ramène chaque touche tenue à sa touche simple ({@link HELD_NAMES}), quelle que
  * soit la casse, avant tout jugement. Tout ce qui lit une touche passe par ici : la porte des
- * validations (`server/src/approvals/policy.ts`), l'intention d'une touche
- * (`server/src/computer/gateway.ts`) et la liste déroulante ouverte de l'ordinateur
+ * validations (`server/src/approvals/policy.ts`), l'intention et le nom d'une touche que voient les
+ * règles d'action et le registre (`intentOf`, `server/src/computer/gateway.ts`, et
+ * {@link canonicalKey}, #998) et la liste déroulante ouverte de l'ordinateur
  * (`agent-computer/src/dropdown-list.ts`). La pression de chaque touche sur l'ordinateur
  * (`agent-computer/src/pression-touche.ts`) coupe la touche par {@link keyParts} aussi (#1019).
  *
@@ -70,6 +71,9 @@ const HELD_NAMES: ReadonlyMap<string, HeldKey> = new Map([
   ["option", "alt"],
 ]);
 
+/** Escouade (#998) : ces noms, en minuscules, pour le filtre du registre qui les relit en SQL. */
+export const HELD_KEY_NAMES: readonly string[] = [...HELD_NAMES.keys()];
+
 /**
  * Entrée, sous les noms exacts que Playwright presse comme elle : son nom, celui du pavé numérique,
  * et les caractères `\n` et `\r` (des alias de la touche `Enter` dans playwright-core 1.62.1).
@@ -115,6 +119,55 @@ export function readKey(key: string): KeyPress {
     else held.add(simple);
   }
   return { held, main: parts.at(-1) ?? "", unreadable };
+}
+
+/** Les touches tenues, dans l'ordre et sous le nom où {@link canonicalKey} les écrit. */
+const HELD_LABELS: readonly (readonly [HeldKey, string])[] = [
+  ["control", "Control"],
+  ["meta", "Meta"],
+  ["alt", "Alt"],
+  ["shift", "Shift"],
+];
+
+const lowered = (names: ReadonlySet<string>): ReadonlySet<string> =>
+  new Set([...names].map((name) => name.toLowerCase()));
+const ENTER_LOWER = lowered(ENTER_NAMES);
+const SPACE_LOWER = lowered(SPACE_NAMES);
+
+/** Escouade (#998) : la touche principale, telle que {@link readKey} la rend, active-t-elle ce qui a le focus ? */
+export function activates(main: string): boolean {
+  return ENTER_LOWER.has(main) || SPACE_LOWER.has(main);
+}
+
+/** Le nom d'une partie de touche : celui d'une touche tenue, d'Entrée ou d'Espace, ou le sien. */
+function partName(part: string): string {
+  const read = part.trim().toLowerCase() || part;
+  const held = HELD_NAMES.get(read);
+  if (held) return HELD_LABELS.find(([key]) => key === held)?.[1] ?? part;
+  if (ENTER_LOWER.has(read)) return "Enter";
+  if (SPACE_LOWER.has(read)) return "Space";
+  return part.trim() || part;
+}
+
+/**
+ * Escouade (#998) : le nom d'une touche tel que la porte la lit, pour les règles d'action et le
+ * registre. `ControlLeft+Enter`, `ctrl+Enter` et `Control+\n` y sont tous `Control+Enter`.
+ *
+ * Les touches tenues d'abord, chacune une fois, dans l'ordre Control, Meta, Alt, Shift ; puis la
+ * touche principale, `Enter` et `Space` pour tous leurs noms, telle quelle sinon. Une combinaison
+ * illisible garde ses parties dans leur ordre : elles sont pressées l'une après l'autre. Le nom d'un
+ * nom est lui-même : une ligne du registre se relit comme elle a été écrite.
+ */
+export function canonicalKey(key: string): string {
+  const press = readKey(key);
+  const parts = keyParts(key);
+  if (press.unreadable) return parts.map(partName).join("+");
+  return [
+    ...HELD_LABELS.filter(([name]) => press.held.has(name)).map(
+      ([, label]) => label,
+    ),
+    partName(parts.at(-1) ?? ""),
+  ].join("+");
 }
 
 /**

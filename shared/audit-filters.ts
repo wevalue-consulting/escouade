@@ -11,6 +11,7 @@
 export const AUDIT_INTENTS = [
   "activate",
   "type",
+  "unreadable_key",
   "navigate",
   "read",
   "read_file",
@@ -28,6 +29,7 @@ export type AuditIntent = (typeof AUDIT_INTENTS)[number];
 export const AUDIT_INTENT_WORDS: Record<AuditIntent, string> = {
   activate: "Press a button or link",
   type: "Type or press a key",
+  unreadable_key: "Press an unreadable key combination",
   navigate: "Open a page",
   read: "Scroll or read a page",
   read_file: "Read a file",

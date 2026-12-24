@@ -1029,7 +1029,7 @@ Exemple de règles d'action pour une administration :
 
 Ces règles refusent qu'une routine écrive dans une application, qu'un fichier `.exe` soit manipulé,
 qu'une commande contienne `curl`, et qu'un collègue IA navigue hors des sites en `gouv.fr`. Les
-intentions disponibles sont `activate`, `type`, `navigate`, `read`, `read_file`, `download_file`,
+intentions disponibles sont `activate`, `type`, `unreadable_key`, `navigate`, `read`, `read_file`, `download_file`,
 `write_file`, `list_files`, `read_tool`, `write_tool` et `run_command`. `contains(x, y)` et
 `matches(x, motif)` ignorent la casse. Dans un motif, écrire `[.]` plutôt que `\\.` : la barre oblique
 inverse est interprétée deux fois (JSON puis CEL) et la règle ne fait plus ce qu'elle dit.

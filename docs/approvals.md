@@ -2142,11 +2142,19 @@ désormais en un seul point, avant tout jugement (`readKey`, `shared/touches.ts`
 y devient sa touche simple, sans tenir compte de la casse, avec les alias que le collègue IA peut
 écrire (`Ctrl`, `Cmd`, `Command`, `Option`). `ControlOrMeta` y vaut Control, que la porte juge comme
 Meta. La porte lit par lui (`enterPress`, `pressedLikeAClick`, `followsLink`), et la passerelle
-aussi pour juger au focus une combinaison illisible (`govern`). L'intention que voient les règles
-(`intentOf`) ne lit pas les touches tenues : elle prend la dernière partie de la touche, coupée par
-`keyParts` du même fichier, avec ses noms d'Entrée et d'Espace, si bien que `Enter+a` y garde
-l'intention `type` (#998). L'ordinateur reprend les noms d'Entrée du même fichier pour une liste
+aussi pour juger au focus une combinaison illisible (`govern`). Depuis #998, les
+règles d'action et le registre voient la touche comme la porte la lit : `key` porte un seul nom par
+touche (`canonicalKey` : `Control+Enter` pour `ControlLeft+Enter` ou `ctrl+\n`), et l'intention
+(`intentOf`) d'une combinaison illisible est `unreadable_key`. L'ordinateur reprend les noms d'Entrée du même fichier pour une liste
 déroulante ouverte (`keyForOpenList`).
+
+Les règles ne s'affaiblissent pas : une touche passe seulement si elles la laissent passer sous
+chacune de ses lectures (`readingsOf`, `computer/policy.ts`). Ce sont son nom, puis celui que l'appel
+a écrit s'il diffère ; et, pour une combinaison illisible, `unreadable_key`, `activate` et `type`. Une
+règle qui refuse d'activer arrête donc `Tab+Enter` comme `Enter+a`, qui avait l'intention `type`. La
+ligne du registre garde le nom que lit la porte (`key`) et, s'il diffère, celui de l'appel
+(`keyAsCalled`) ; les lignes d'avant se filtrent et se rejouent de même. L'ordinateur reçoit toujours
+la touche telle que l'appel l'a écrite.
 
 Au doute, la carte. Playwright presse sans la tenir une partie qui n'est pas une touche de
 modification : `Enter+a` presse Entrée, qui clique le bouton qui a le focus, puis tape `a` ;

@@ -50,6 +50,7 @@ export const COMPUTER_TOOLS: { tool: string; intent: Intent; key?: string }[] =
     { tool: "computer_key", intent: "type", key: "a" },
     { tool: "computer_key", intent: "activate", key: "Enter" },
     { tool: "computer_key", intent: "activate", key: "Space" },
+    { tool: "computer_key", intent: "unreadable_key", key: "Tab+Enter" },
     { tool: "computer_scroll", intent: "read" },
     { tool: "computer_read_file", intent: "read_file" },
     { tool: "computer_download_file", intent: "download_file" },
@@ -63,6 +64,8 @@ const INTENTS: Record<Intent, string> = {
   activate:
     "pressing something: computer_click, computer_key with Enter or Space, or computer_type that ends by pressing Enter",
   type: "typing into a field, or any other keypress: computer_type, computer_key",
+  unreadable_key:
+    'a computer_key combination whose held part is not a modifier, such as "Tab+Enter" or "Enter+a": its keys are pressed one after another. A rule on "activate" or on "type" already covers it',
   navigate: "opening a page: computer_navigate",
   read: "scrolling the page: computer_scroll",
   read_file: "reading a file in the Bot's workspace: computer_read_file",
@@ -88,7 +91,7 @@ export const POLICY_SCHEMA = [
   ),
   '- page.url (string), page.host (string): the page the Bot\'s browser is on, such as "https://www.example.com/pricing" and "www.example.com". For computer_navigate, the page being opened. A file or command action carries whatever page the browser shows at the time. Empty on an app tool call. page.host keeps subdomains and a port: "m.example.com", "example.com:8443".',
   '- element.role, element.name, element.type, element.ref (strings): the button, link or field being clicked or typed into, as the page labels it: role "button", "link" or "textbox"; name "Submit order"; type "submit", "password" or "email". Empty when there is none.',
-  '- key (string): the key being pressed by computer_key, such as "Enter", "Shift+Enter" or "a". "Enter" on a computer_type that submits. Empty otherwise.',
+  '- key (string): the key being pressed by computer_key, such as "Enter", "Shift+Enter" or "a". Modifiers come first, as Control, Meta, Alt, Shift in that order, and Space is "Space". "Enter" on a computer_type that submits. Empty otherwise.',
   '- file.path, file.name, file.extension (strings): the workspace file a file action is aimed at, such as "reports/q3.csv", "q3.csv" and "csv". The extension is lower-case without its dot. A dotfile such as ".env" has name ".env" and no extension.',
   '- command (string): the shell command, exactly as the Bot wrote it, such as "rm -rf build".',
   '- mcp.server, mcp.tool, mcp.effect (strings): on an app tool call, the app\'s server, the tool and its effect. The server is "composio-<app>" or "arcade-<app>" for a brokered app (such as "composio-gmail", "arcade-slack"), or the server\'s own name (such as "notion", "google-drive"). mcp.effect is "read" or "write", and anything not known to be a read is "write". All three are empty on a computer action.',
