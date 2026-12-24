@@ -2176,8 +2176,8 @@ for (const [scope, grouped, language] of [
     expect(card?.textContent).toContain(confirmed);
     expect(card?.textContent).toContain(
       language === "fr"
-        ? "Cette étape n'a envoyé aucun courriel."
-        : "No email was sent in this step.",
+        ? "Cette étape n'a envoyé aucun courriel. Si ce brouillon en remplace un autre, l'ancien reste dans vos brouillons : supprimez-le vous-même."
+        : "No email was sent in this step. If this draft replaces another one, the old one stays in your drafts. Delete it yourself.",
     );
     expect(card?.textContent).not.toMatch(
       /prive@|docs\.atlas\.test|draftSaved/,
@@ -3431,7 +3431,7 @@ test("#1309, le bilan Microsoft 365 exige le reçu privé même si le fil annonc
   expect(bilan.getByRole("button").textContent).toBe(
     "Microsoft 365 · Draft saved",
   );
-  expect(bilan.getByText("No email was sent in this step.")).toBeTruthy();
+  expect(bilan.getByText(/^No email was sent in this step\./)).toBeTruthy();
   await updateInbox([]);
   expect(view.queryByText(/Action summary/)).toBeNull();
 });

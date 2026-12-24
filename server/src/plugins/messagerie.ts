@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+import { NO_DRAFT_CHANGE } from "@openbot/shared/ancien-brouillon";
 import { pipeline, type Readable } from "node:stream";
 import { domainToUnicode } from "node:url";
 import { APPROVAL_CARD_ENTRIES } from "@openbot/shared/approval-card-limits";
@@ -315,8 +316,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   },
   {
     name: "create_draft",
-    description:
-      "Save a draft in the person's Drafts folder, from the person's own address, only to addresses of the organisation's own domains. It is NOT sent: the person reviews and sends it from their own mail client. No attachment.",
+    description: `Save a draft in the person's Drafts folder, from the person's own address, only to addresses of the organisation's own domains. It is NOT sent: the person reviews and sends it from their own mail client. ${NO_DRAFT_CHANGE} No attachment.`,
     inputSchema: {
       type: "object",
       properties: {

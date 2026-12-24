@@ -66,7 +66,7 @@ test("un brouillon enregistré se lit en français, sans la consigne donnée au 
     const texte = texteDe(BROUILLON, forme);
     expect(texte).toContain("Enregistrer un brouillon");
     expect(texte).toContain(
-      "Brouillon enregistré dans le dossier « Brouillons », pour 2 destinataires. Il n'est pas envoyé : relisez-le et envoyez-le depuis votre messagerie.",
+      "Brouillon enregistré dans le dossier « Brouillons », pour 2 destinataires. Il n'est pas envoyé : relisez-le et envoyez-le depuis votre messagerie. Si ce brouillon en remplace un autre, l'ancien reste dans vos brouillons : supprimez-le vous-même.",
     );
     expect(texte).not.toMatch(ANGLAIS);
     expect(texte).not.toContain("CRITICAL");

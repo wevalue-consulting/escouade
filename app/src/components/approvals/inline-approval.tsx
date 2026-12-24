@@ -1,3 +1,7 @@
+import {
+  ANCIEN_BROUILLON_RESTE,
+  OLD_DRAFT_STAYS,
+} from "@openbot/shared/ancien-brouillon";
 import { AGENDA_INVITATION, isAgendaEvent } from "@openbot/shared/agenda-event";
 import { APPROVAL_CARD_ENTRIES } from "@openbot/shared/approval-card-limits";
 import {
@@ -361,8 +365,8 @@ export function draftReceipt(request: ApprovalRequest): {
       outcome: "saved",
       label: t("Brouillon enregistré", "Draft saved"),
       detail: t(
-        "Cette étape n'a envoyé aucun courriel.",
-        "No email was sent in this step.",
+        `Cette étape n'a envoyé aucun courriel. ${ANCIEN_BROUILLON_RESTE}`,
+        `No email was sent in this step. ${OLD_DRAFT_STAYS}`,
       ),
       docsWarning,
     };

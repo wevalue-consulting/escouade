@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+import { ANCIEN_BROUILLON_RESTE } from "@openbot/shared/ancien-brouillon";
 import {
   lireBrouillonEnregistre,
   lireCourrielAbsent,
@@ -53,7 +54,7 @@ function brouillon(texte: string): string | undefined {
       ? "pour 1 destinataire"
       : `pour ${lu.destinataires} destinataires`;
   return [
-    `Brouillon enregistré dans le dossier « ${lu.dossier} », ${pour}. Il n'est pas envoyé : relisez-le et envoyez-le depuis votre messagerie.`,
+    `Brouillon enregistré dans le dossier « ${lu.dossier} », ${pour}. Il n'est pas envoyé : relisez-le et envoyez-le depuis votre messagerie. ${ANCIEN_BROUILLON_RESTE}`,
     ...(lu.nettoye
       ? [
           "Le nom de ce dossier est montré nettoyé ou coupé. Ouvrez-le depuis votre messagerie.",

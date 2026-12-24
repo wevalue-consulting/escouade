@@ -65,7 +65,7 @@ test("un brouillon enregistré se lit en français, avec son lien vers Outlook",
     const { texte, liens } = rendu(BROUILLON, forme);
     expect(texte).toContain("Enregistrer un brouillon");
     expect(texte).toContain(
-      `Brouillon enregistré dans vos brouillons Outlook : ${ADRESSE}. Il n'est pas envoyé : relisez-le et envoyez-le depuis Outlook.`,
+      `Brouillon enregistré dans vos brouillons Outlook : ${ADRESSE}. Il n'est pas envoyé : relisez-le et envoyez-le depuis Outlook. Si ce brouillon en remplace un autre, l'ancien reste dans vos brouillons : supprimez-le vous-même.`,
     );
     expect(liens).toContain(ADRESSE);
     expect(texte).not.toMatch(ANGLAIS);
@@ -91,7 +91,7 @@ test("un brouillon de réponse, ou sans lien, se lit aussi en français", () => 
     enveloppe(brouillonOutlookEnregistre(false, null, undefined)),
   );
   expect(sansLien.texte).toContain(
-    "Brouillon enregistré dans vos brouillons Outlook. Il n'est pas envoyé : relisez-le et envoyez-le depuis Outlook.",
+    "Brouillon enregistré dans vos brouillons Outlook. Il n'est pas envoyé : relisez-le et envoyez-le depuis Outlook. Si ce brouillon en remplace un autre, l'ancien reste dans vos brouillons : supprimez-le vous-même.",
   );
   expect(sansLien.liens).toEqual([]);
   expect(sansLien.texte).not.toMatch(ANGLAIS);
