@@ -1,68 +1,171 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 
-import { micromark } from "micromark";
-import { gfm, gfmHtml } from "micromark-extension-gfm";
+import { type Extension, fromMarkdown } from "mdast-util-from-markdown";
+import { gfmFromMarkdown } from "mdast-util-gfm";
+import { gfm } from "micromark-extension-gfm";
+
+type Racine = ReturnType<typeof fromMarkdown>;
+type Noeud = Racine["children"][number];
 
 /**
  * Escouade (#2110) : une réponse en Markdown, copiée sous deux formes. Un traitement de texte ou un
  * courriel prend la version mise en forme (`text/html`) : titres, gras, listes, tableaux, liens. Un
  * champ de texte simple prend le Markdown (`text/plain`), comme avant.
  *
- * LE HTML EST SÛR SANS NETTOYAGE À PART : `micromark` écrit une balise du modèle comme du texte et vide
- * une adresse `javascript:`. Reste ce que l'application collée ferait seule. Une image chargerait une
- * adresse extérieure à l'ouverture du document (#387) : il n'en sort que son texte et son adresse.
+ * RIEN DU MODÈLE N'EST DU HTML. Le Markdown est lu en arbre, par l'analyseur de l'écran, et seul cet
+ * arbre est écrit : une balise devient du texte, sauf `<br>`, qui va à la ligne ; un lien qui n'est ni
+ * web ni courriel perd son adresse. Une image chargerait une adresse extérieure à l'ouverture du
+ * document (#387) : il n'en sort que son texte et son adresse.
  */
 export function reponseEnHtml(markdown: string): string {
-  const html = micromark(markdown, {
+  const racine = fromMarkdown(markdown, {
     extensions: [gfm()],
-    htmlExtensions: [gfmHtml()],
+    // `mdast-util-gfm` a ses propres types, d'une autre version du même analyseur.
+    mdastExtensions: [gfmFromMarkdown() as unknown as Extension[]],
   });
-  // Un document de `DOMParser` ne charge rien et n'exécute rien.
-  const page = new DOMParser().parseFromString(html, "text/html");
-  for (const image of page.querySelectorAll("img")) {
-    const texte = [image.alt, image.getAttribute("src")].filter(Boolean);
-    image.replaceWith(texte.join(" : "));
-  }
-  for (const case_ of page.querySelectorAll('input[type="checkbox"]'))
-    case_.replaceWith(case_.hasAttribute("checked") ? "☑" : "☐");
-  retoursALaLigne(page);
-  // Sans bordure écrite, Writer et Word collent un tableau sans traits.
-  for (const tableau of page.querySelectorAll("table")) {
-    tableau.setAttribute("border", "1");
-    tableau.setAttribute("cellpadding", "4");
-    tableau.setAttribute("style", "border-collapse:collapse");
-  }
+  // Un document à part ne charge rien et n'exécute rien.
+  const page = document.implementation.createHTMLDocument("");
+  const adresses = new Map<string, string>();
+  for (const noeud of racine.children)
+    if (noeud.type === "definition") adresses.set(noeud.identifier, noeud.url);
+  page.body.append(...ecrire(racine.children, { page, adresses }));
   return page.body.innerHTML;
 }
 
-const BLOC = /^(?:P|UL|OL|PRE|TABLE|BLOCKQUOTE|H[1-6]|HR|SECTION|BR)$/;
+type Ecriture = {
+  page: Document;
+  adresses: ReadonlyMap<string, string>;
+  /** Dans une liste serrée, un point n'a pas de paragraphe : son texte suit la puce. */
+  serre?: boolean;
+};
 
-/**
- * Les lignes telles que l'écran les montre : un retour simple va à la ligne, et `<br>`, écrit dans une
- * cellule de tableau, aussi. Le reste du blanc sépare les balises, et un bloc de code garde le sien.
- */
-function retoursALaLigne(page: Document): void {
-  const textes: Text[] = [];
-  const parcours = page.createTreeWalker(page.body, NodeFilter.SHOW_TEXT);
-  while (parcours.nextNode()) textes.push(parcours.currentNode as Text);
-  for (const texte of textes) {
-    const parent = texte.parentElement;
-    if (!parent?.closest("p, li, td, th, h1, h2, h3, h4, h5, h6")) continue;
-    if (parent.closest("pre, code") || /^(?:UL|OL|T.*)$/.test(parent.tagName))
-      if (!/^T[DH]$/.test(parent.tagName)) continue;
-    const auBord = (voisin: ChildNode | null) =>
-      BLOC.test(voisin?.nodeName ?? "") ||
-      (!voisin && /^(?:LI|BLOCKQUOTE)$/.test(parent.tagName));
-    let dit = texte.data;
-    if (auBord(texte.previousSibling)) dit = dit.replace(/^\n/, "");
-    if (auBord(texte.nextSibling)) dit = dit.replace(/\n$/, "");
-    const lignes = dit.split(/\n|<br\s*\/?>/i);
-    texte.replaceWith(
-      ...lignes.flatMap((ligne, rang) =>
-        rang ? [page.createElement("br"), ligne] : [ligne],
-      ),
+function ecrire(noeuds: readonly Noeud[], ecriture: Ecriture): Node[] {
+  return noeuds.flatMap((noeud) => ecrireUn(noeud, ecriture));
+}
+
+function ecrireUn(noeud: Noeud, ecriture: Ecriture): Node[] {
+  const { page, adresses } = ecriture;
+  const element = (
+    nom: string,
+    enfants: readonly (Node | string)[],
+    attributs: Record<string, string> = {},
+  ): Node[] => {
+    const cree = page.createElement(nom);
+    for (const [cle, valeur] of Object.entries(attributs))
+      cree.setAttribute(cle, valeur);
+    cree.append(...enfants);
+    return [cree];
+  };
+  /** L'écran montre un retour à la ligne simple : la copie le garde. */
+  const enLignes = (texte: string): Node[] =>
+    texte
+      .split("\n")
+      .flatMap((ligne, rang) => [
+        ...(rang ? element("br", []) : []),
+        page.createTextNode(ligne),
+      ]);
+  const dedans = (nom: string, attributs?: Record<string, string>) =>
+    element(
+      nom,
+      ecrire("children" in noeud ? (noeud.children as Noeud[]) : [], ecriture),
+      attributs,
     );
+  const lien = (adresse: string | undefined) =>
+    adresse && /^(?:https?:|mailto:)/i.test(adresse)
+      ? dedans("a", { href: adresse })
+      : ecrire(
+          "children" in noeud ? (noeud.children as Noeud[]) : [],
+          ecriture,
+        );
+
+  switch (noeud.type) {
+    case "text":
+      return enLignes(noeud.value);
+    case "html":
+      return /^<br\s*\/?>$/i.test(noeud.value.trim())
+        ? element("br", [])
+        : enLignes(noeud.value);
+    case "break":
+      return element("br", []);
+    case "paragraph":
+      return ecriture.serre ? ecrire(noeud.children, ecriture) : dedans("p");
+    case "heading":
+      return dedans(`h${noeud.depth}`);
+    case "strong":
+      return dedans("strong");
+    case "emphasis":
+      return dedans("em");
+    case "delete":
+      return dedans("del");
+    case "inlineCode":
+      return element("code", [noeud.value]);
+    case "code":
+      return element("pre", element("code", [noeud.value]));
+    case "blockquote":
+      return element(
+        "blockquote",
+        ecrire(noeud.children, { ...ecriture, serre: false }),
+      );
+    case "thematicBreak":
+      return element("hr", []);
+    case "link":
+      return lien(noeud.url);
+    case "linkReference":
+      return lien(adresses.get(noeud.identifier));
+    case "image":
+      return enLignes([noeud.alt, noeud.url].filter(Boolean).join(" : "));
+    case "imageReference":
+      return enLignes(noeud.alt ?? "");
+    case "list": {
+      const serre =
+        !noeud.spread && noeud.children.every((point) => !point.spread);
+      return element(
+        noeud.ordered ? "ol" : "ul",
+        ecrire(noeud.children, { ...ecriture, serre }),
+        noeud.ordered && noeud.start !== 1 ? { start: `${noeud.start}` } : {},
+      );
+    }
+    case "listItem": {
+      const point = ecrire(noeud.children, ecriture);
+      // Une case à cocher est un champ de formulaire : un document garde son signe.
+      const texte = ecriture.serre ? undefined : point[0];
+      if (typeof noeud.checked === "boolean") {
+        const signe = page.createTextNode(noeud.checked ? "☑ " : "☐ ");
+        if (texte?.nodeName === "P")
+          texte.insertBefore(signe, texte.firstChild);
+        else point.unshift(signe);
+      }
+      return element("li", point);
+    }
+    case "table":
+      // Sans bordure écrite, Writer et Word collent un tableau sans traits.
+      return element(
+        "table",
+        noeud.children.flatMap((ligne, rang) =>
+          element(
+            "tr",
+            ligne.children.flatMap((cellule, colonne) => {
+              const cote = noeud.align?.[colonne];
+              return element(
+                rang ? "td" : "th",
+                ecrire(cellule.children, ecriture),
+                cote ? { align: cote } : {},
+              );
+            }),
+          ),
+        ),
+        { border: "1", cellpadding: "4", style: "border-collapse:collapse" },
+      );
+    case "footnoteReference":
+      return element("sup", [`[${noeud.label ?? noeud.identifier}]`]);
+    case "footnoteDefinition":
+      return element("p", [
+        `[${noeud.label ?? noeud.identifier}] `,
+        ...ecrire(noeud.children, { ...ecriture, serre: true }),
+      ]);
+    default:
+      return [];
   }
 }
 

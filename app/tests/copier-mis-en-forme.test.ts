@@ -52,7 +52,11 @@ test("titres, gras, listes, tableau et liens deviennent du HTML", () => {
 
 test("un retour à la ligne simple reste une ligne, comme à l'écran", () => {
   const lu = (markdown: string) =>
-    module.reponseEnHtml(markdown).replace(/>\n+</g, "><").trim();
+    module
+      .reponseEnHtml(markdown)
+      .replace(/>\n+</g, "><")
+      .replace(/<br>\n/g, "<br>")
+      .trim();
   expect(lu("**Date :** lundi\n**Lieu :** mairie\nfin")).toBe(
     "<p><strong>Date :</strong> lundi<br><strong>Lieu :</strong> mairie<br>fin</p>",
   );
@@ -70,14 +74,19 @@ test("un retour à la ligne simple reste une ligne, comme à l'écran", () => {
     "<blockquote><p>cité<br>suite</p></blockquote>",
   );
   expect(lu("| a |\n|---|\n| un<br>deux |")).toContain("<td>un<br>deux</td>");
+  // Un bloc de code sous un point de liste, sans ligne vide avant lui.
+  expect(
+    lu("1. Lancez :\n   ```bash\n   cd app\n\n   bun install\n   ```"),
+  ).toContain(">cd app\n\nbun install</code>");
+  expect(lu("un\n<br>\ndeux")).not.toContain("&lt;br");
   expect(lu("```\nx\ny <br>\n```")).toBe(
-    "<pre><code>x\ny &lt;br&gt;\n</code></pre>",
+    "<pre><code>x\ny &lt;br&gt;</code></pre>",
   );
 });
 
 test("ni image extérieure, ni balise, ni adresse exécutable ne sont copiées", () => {
   const html = module.reponseEnHtml(
-    'Voir ![plan](https://tiers.example/p.png?q=1)\n\n<img src="https://tiers.example/x.png"> <script>alert(1)</script>\n\n[ici](javascript:alert(1))',
+    'Voir ![plan](https://tiers.example/p.png?q=1)\n\n<img src="https://tiers.example/x.png"> <script>alert(1)</script>\n\n[ici](javascript:alert(1)) [là][x] ![z][x]\n\n[x]: javascript:alert(2)',
   );
   expect(html).not.toMatch(/<img|<script|href="javascript:/i);
   expect(html).toContain("plan : https://tiers.example/p.png?q=1");
