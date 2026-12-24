@@ -247,11 +247,14 @@ describe.skipIf(!asked)("le champ de fichier de la zone de message", () => {
       expect(read).not.toContain("File to attach");
 
       await attach.focus();
-      const [chooser] = await Promise.all([
-        page.waitForEvent("filechooser", { timeout: 5000 }),
-        page.keyboard.press("Enter"),
-      ]);
-      expect(chooser.isMultiple()).toBe(true);
+      // L'écoute d'abord : Playwright la pose dans le navigateur par un message, et la touche ne doit pas
+      // le doubler. L'aller-retour d'une image passe derrière lui.
+      const chooser = page.waitForEvent("filechooser", { timeout: 5000 });
+      await page.evaluate(
+        () => new Promise((resolve) => requestAnimationFrame(resolve)),
+      );
+      await page.keyboard.press("Enter");
+      expect((await chooser).isMultiple()).toBe(true);
     } finally {
       await page.close();
     }
