@@ -1917,19 +1917,68 @@ describe("ce qui attendait la carte répondue en premier", () => {
     30_000,
   );
 
-  test("la phrase d'une panne : une action, aucune, une à vérifier, une cause inconnue", () => {
-    const phrase = (faites: number, aVerifier = false) =>
-      phraseDePanne({ panne: "boom: select 1", faites, aVerifier });
+  test("la phrase d'une panne : ce qui est fait, ce qui est à vérifier, et toujours ce que la suite a pu faire", () => {
+    const phrase = (faites: number, ...aVerifier: string[]) =>
+      phraseDePanne({ panne: "boom: select 1", faites, aVerifier })
+        .replace(
+          "Je n'ai pas pu continuer après votre décision. Une erreur m'a arrêté à chaque essai. ",
+          "",
+        )
+        .replace(
+          " La suite a pu être faite en partie. Pour que je reprenne, écrivez « Continuez. »",
+          "",
+        );
     expect(phrase(1)).toBe(
-      "Je n'ai pas pu continuer après votre décision. Une erreur m'a arrêté à chaque essai. L'action que vous avez autorisée est faite : ne la redemandez pas. La suite a pu être faite en partie. Pour que je reprenne, écrivez « Continuez. »",
+      "L'action que vous avez autorisée est faite : ne la redemandez pas.",
     );
-    // Tout refusé : rien à dire de fait.
-    expect(phrase(0)).toBe(
-      "Je n'ai pas pu continuer après votre décision. Une erreur m'a arrêté à chaque essai. Pour que je reprenne, écrivez « Continuez. »",
+    expect(phrase(3, "envoyer un courriel")).toBe(
+      "Les 3 actions que vous avez autorisées pour cette demande sont faites : ne les redemandez pas. Peut-être faite, à vérifier avant de la redemander : envoyer un courriel.",
     );
-    expect(phrase(3, true)).toContain("vérifiez avant de me la redemander");
-    expect(phrase(3, true)).not.toContain("sont faites");
+    expect(phrase(0, "a", "b", "c", "d", "e")).toBe(
+      "Peut-être faite, à vérifier avant de la redemander : a ; b ; c ; et 2 de plus.",
+    );
+    // Tout refusé : le tour repris a pu agir quand même.
+    expect(phraseDePanne({ panne: "boom", faites: 0, aVerifier: [] })).toBe(
+      "Je n'ai pas pu continuer après votre décision. Une erreur m'a arrêté à chaque essai. La suite a pu être faite en partie. Pour que je reprenne, écrivez « Continuez. »",
+    );
   });
+
+  test("le modèle en panne : l'avis nomme l'action au résultat inconnu, pas la dernière carte", async () => {
+    const s = await deuxCartes();
+    const tick = serveur("panne-a-verifier", {
+      approvalContinuationRunner: async () => {
+        throw new Error(DIFFICULTES);
+      },
+      sourceForCoordinationRun: async () => ({ channelId: s.own.id }) as never,
+    });
+    await approvalService.decide(s.owner.id, s.bob.id, "allow_once");
+    await toutReprendre(tick);
+    await database
+      .update(approvalRequests)
+      .set({
+        result: { content: OUTCOME_UNKNOWN, error: OUTCOME_UNKNOWN },
+        // Un dépôt : lui seul porte un nom de document.
+        action: {
+          ...s.bob.action,
+          toolRef: "lasuite-drive/upload_file",
+          scope: "lasuite-drive",
+          args: { filename: "copie-3.md", name: "copie-3.md" },
+        },
+      })
+      .where(eq(approvalRequests.id, s.bob.id));
+    await approvalService.decide(s.owner.id, s.carole.id, "allow_once");
+    for (let essai = 0; essai < DEFAULT_MAX_ATTEMPTS; essai += 1) {
+      await database
+        .update(workItems)
+        .set({ runAt: new Date("1980-01-01T00:00:00Z") })
+        .where(eq(workItems.key, s.carole.id));
+      await tick();
+    }
+    expect(reponses).toHaveLength(1);
+    expect(reponses[0]).toContain(
+      "L'action que vous avez autorisée est faite : ne la redemandez pas. Peut-être faite, à vérifier avant de la redemander : déposer un fichier dans Fichiers, « copie-3.md ». La suite",
+    );
+  }, 30_000);
 
   const conversationsDeGroupe = (
     options: Partial<Parameters<typeof createGroupConversations>[0]> = {},

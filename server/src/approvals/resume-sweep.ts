@@ -147,14 +147,18 @@ export function actionAVerifier(
   request: Pick<ApprovalRecord, "action" | "decision">,
 ): string {
   if (request.decision === "deny") return "";
-  const { action } = request;
+  return ` Action autorisée : ${actionNommee(request)}.`;
+}
+
+/** Une action par les mots de sa carte, avec le nom de son document quand elle en a un. */
+function actionNommee({ action }: Pick<ApprovalRecord, "action">): string {
   const cle = SUITE_WRITES_FR.get(action.toolRef)?.nameKey;
   const nom = cle && (action.args as Record<string, unknown> | null)?.[cle];
   const document =
     typeof nom === "string" && nom.trim()
       ? `, « ${cutAtCodeUnits(nom.replace(/\s+/g, " ").trim(), 120)} »`
       : "";
-  return ` Action autorisée : ${approvalPhrase(action, "fr")}${document}.`;
+  return `${approvalPhrase(action, "fr")}${document}`;
 }
 
 /** Ce qu'une reprise coupée dit, quand l'action a pu avoir lieu. */
@@ -169,11 +173,15 @@ const COUPEE = {
 const peutReprendre = (panne: string) =>
   !providerRefusalForPerson(panne, "fr")?.includes("nouvelle conversation");
 
+/** Combien d'actions à vérifier l'avis nomme, avant de compter les autres. */
+const NOMMEES_AU_PLUS = 3;
+
 /**
  * Escouade (#2181) : ce que le collègue IA dit quand tous les essais d'une reprise ont échoué, le modèle
  * en panne le plus souvent. Rien n'a été coupé : la phrase dit la cause, ce qui est fait et le geste qui
  * reprend. `faites` : les actions autorisées pour cette demande, faites à coup sûr (`actionFaite`).
- * `aVerifier` : une autre a pu partir sans que rien ne le dise.
+ * `aVerifier` : le nom de celles qui ont pu partir sans que rien ne le dise. Le tour repris, lui, a pu agir
+ * avant la panne, même après un refus : la phrase le dit toujours.
  */
 export function phraseDePanne({
   panne,
@@ -182,22 +190,24 @@ export function phraseDePanne({
 }: {
   panne: string;
   faites: number;
-  aVerifier: boolean;
+  aVerifier: readonly string[];
 }): string {
-  const refus = providerRefusalForPerson(panne, "fr");
-  const reprend = peutReprendre(panne);
-  const bilan = aVerifier
-    ? "Une partie de ce que vous avez autorisé est peut-être déjà faite : vérifiez avant de me la redemander."
-    : faites > 1
-      ? `Les ${faites} actions que vous avez autorisées pour cette demande sont faites : ne les redemandez pas. La suite a pu être faite en partie.`
-      : faites === 1
-        ? "L'action que vous avez autorisée est faite : ne la redemandez pas. La suite a pu être faite en partie."
-        : "";
+  const nommees = aVerifier.slice(0, NOMMEES_AU_PLUS).join(" ; ");
+  const autres = aVerifier.length - NOMMEES_AU_PLUS;
   return [
     "Je n'ai pas pu continuer après votre décision.",
-    refus ?? "Une erreur m'a arrêté à chaque essai.",
-    bilan,
-    reprend ? "Pour que je reprenne, écrivez « Continuez. »" : "",
+    providerRefusalForPerson(panne, "fr") ??
+      "Une erreur m'a arrêté à chaque essai.",
+    faites > 1
+      ? `Les ${faites} actions que vous avez autorisées pour cette demande sont faites : ne les redemandez pas.`
+      : faites === 1
+        ? "L'action que vous avez autorisée est faite : ne la redemandez pas."
+        : "",
+    nommees
+      ? `Peut-être faite, à vérifier avant de la redemander : ${nommees}${autres > 0 ? ` ; et ${autres} de plus` : ""}.`
+      : "",
+    "La suite a pu être faite en partie.",
+    peutReprendre(panne) ? "Pour que je reprenne, écrivez « Continuez. »" : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -662,13 +672,13 @@ export function createApprovalResumeTick(deps: {
             ? sql`${approvalRequests.action}->>'chaine' = ${action.chaine}`
             : eq(approvalRequests.runId, action.runId),
         ),
-      );
-    const faites = demandes.filter(actionFaite);
+      )
+      .orderBy(approvalRequests.createdAt);
     return {
-      faites: faites.length,
-      aVerifier: demandes.some(
-        (demande) => aPuAgir(demande) && !faites.includes(demande),
-      ),
+      faites: demandes.filter(actionFaite).length,
+      aVerifier: demandes
+        .filter((demande) => aPuAgir(demande) && !actionFaite(demande))
+        .map(actionNommee),
     };
   };
 
@@ -998,8 +1008,7 @@ export function createApprovalResumeTick(deps: {
             threadId,
             agentId: request.action.botId,
             id: line.id,
-            // Après une panne, l'action est nommée seulement si elle est à vérifier.
-            text: `${line.text}${bilan && !bilan.aVerifier ? "" : actionAVerifier(request)}`,
+            text: `${line.text}${bilan ? "" : actionAVerifier(request)}`,
           })
           .catch((error: unknown) =>
             console.error(

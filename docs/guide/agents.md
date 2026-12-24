@@ -2315,10 +2315,11 @@ même message attendent encore, l'avis se lit dans l'aperçu de la conversation,
 
 **Si le modèle ne répond plus après votre décision** (fournisseur en panne, limite de débit), Escouade
 réessaie seul pendant une à deux minutes. S'il n'y arrive pas, le collègue IA vous le dit dans la
-conversation : la cause, et combien des actions que vous avez autorisées pour cette demande sont faites.
-Choisissez **Continuer** quand le modèle répond de nouveau : il reprend sa liste. Une tâche programmée
-finit alors en échec, avec la cause dans son historique (#2181). Si la conversation est devenue trop
-longue pour le modèle, il n'y a pas de bouton : ouvrez-en une autre et dites-y ce qui reste à faire.
+conversation : la cause, combien des actions que vous avez autorisées pour cette demande sont faites, et
+celles à vérifier. Choisissez **Continuer** quand le modèle répond de nouveau : il reprend sa liste. Une
+tâche programmée finit alors en échec, avec la cause dans son historique (#2181). Il n'y a pas de bouton
+quand le modèle refuserait encore cette conversation, trop longue ou trop volumineuse par exemple :
+ouvrez-en une autre et dites-y ce qui reste à faire.
 
 Quand un volet recouvre une question, le texte déjà saisi reste dans le champ.
 Au retour, sélectionnez à nouveau votre réponse ou revenez dans le champ pour relire
