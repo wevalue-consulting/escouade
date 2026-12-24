@@ -236,7 +236,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "read_mail",
     description:
-      "Read one message from the person's Outlook mailbox by its id: sender, recipients, date, body as text and the names of its attachments. Reads only.",
+      "Read one message from the person's Outlook mailbox by its id: sender, the address for replies when it is another one (Reply-To), recipients, date, body as text and the names of its attachments. Reads only.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1596,12 +1596,10 @@ async function appeler(
       lines.push(`cc: ${(message.ccRecipients ?? []).map(who).join(", ")}`);
     }
     // #2167 : l'expéditeur attend les réponses ailleurs.
-    const reponses = message.replyTo ?? [];
     lines.push(
       ...ligneDeReponse(
         [message.from?.emailAddress?.address],
-        reponses.map((r) => r.emailAddress?.address),
-        reponses.map(who).join(", "),
+        (message.replyTo ?? []).map((r) => r.emailAddress?.address),
       ),
     );
     if (message.receivedDateTime)

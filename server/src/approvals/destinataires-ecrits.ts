@@ -4,7 +4,7 @@ import type { Message } from "@ag-ui/client";
 import { ANSWER_ID_PREFIX } from "@openbot/shared/handoff-markers";
 import { readFiring } from "@openbot/shared/routine-firing";
 import { isMailDraft } from "@openbot/shared/tool-name";
-import { lignesDeReponse } from "../plugins/adresse-de-reponse";
+import { adressesDeReponse } from "../plugins/adresse-de-reponse";
 import { carriesUntrustedNotice, UNTRUSTED_TAG } from "../untrusted-content";
 import { key } from "./mail";
 import {
@@ -35,8 +35,8 @@ import type { ApprovalCandidate, ApprovalPolicyOutcome } from "./types";
  *   transfert vers l'avant toute sa conversation (`agents/handoff-delivery.ts`) ;
  * - **adresse de réponse** (#2167) : lue elle aussi, sur la ligne `Reply-To` d'un courriel dont
  *   l'expéditeur demande les réponses ailleurs qu'à son adresse. La carte le dit à part et demande de
- *   la vérifier : c'est aussi un procédé d'hameçonnage. Un courriel qui imiterait cette ligne dans son
- *   texte n'y gagne rien : la phrase met en garde ;
+ *   la vérifier : c'est aussi un procédé d'hameçonnage. Lue seulement dans l'en-tête que
+ *   rend une lecture de courriel, jamais dans son texte ;
  * - **proposée par le collègue IA** : elle n'est dans aucun des deux. La tâche qu'un modèle confie à
  *   un sous-agent ou à un collègue consulté ({@link CADRE_SOUS_AGENT}, {@link CADRE_CONSULTATION})
  *   n'est pas le texte de la personne : une adresse qui n'est que là est proposée, ou lue quand la
@@ -46,8 +46,8 @@ import type { ApprovalCandidate, ApprovalPolicyOutcome } from "./types";
  *   {@link CADRE_LIGNE_CITEE}).
  *
  * Seulement pour `messagerie/send_mail`, `messagerie/create_draft` et `microsoft-365/create_draft`,
- * et pas pour une réponse Outlook (`replyToMessageId`), qui ne part qu'à l'expéditeur du message
- * d'origine. Les destinataires sont lus comme la carte les montre (`to`, puis `cc`, sans doublon :
+ * et pas pour une réponse Outlook (`replyToMessageId`), dont Outlook choisit les destinataires
+ * d'après le message d'origine. Les destinataires sont lus comme la carte les montre (`to`, puis `cc`, sans doublon :
  * `destinatairesDe` dans ./service.ts), et comparés comme le reçu SMTP les compare (`key` dans
  * ./mail.ts) : le domaine sans casse, la partie locale exacte.
  *
@@ -112,6 +112,9 @@ const APRES = new Set("'`«»‹›“”‘’*.!?");
 /** Au-delà, ce n'est pas une adresse (254 caractères au plus) : elle n'est pas lue, donc nommée. */
 const LONGUEUR_MAX = 320;
 
+/** Les lectures d'un courriel, seules à dire une adresse de réponse. */
+const LIT_UN_COURRIEL = /(?:read|summarize)_mail$/;
+
 /** L'outil écrit-il un courriel dont la carte montre les destinataires ? */
 function ecritUnCourriel(toolRef: string): boolean {
   return toolRef === "messagerie/send_mail" || isMailDraft(toolRef);
@@ -130,8 +133,8 @@ export function estUneReponse(args: unknown): boolean {
 
 /**
  * #1151 : les destinataires d'un courriel tels que la carte les montre (`to`, puis `cc`), sans blancs
- * des bords ni doublon. Pas pour une réponse Outlook, qui ne part qu'à l'expéditeur du message
- * d'origine ({@link estUneReponse}). Lus aussi par la vérification des accès Docs (./service.ts).
+ * des bords ni doublon. Pas pour une réponse Outlook, dont Outlook choisit les destinataires d'après
+ * le message d'origine ({@link estUneReponse}). Lus aussi par la vérification des accès Docs (./service.ts).
  */
 export function destinatairesDe(args: unknown): string[] {
   const { to, cc } = (args ?? {}) as { to?: unknown; cc?: unknown };
@@ -255,11 +258,19 @@ export function origineDesDestinataires(input: {
   const ecrites = new Set<string>();
   const lues = new Set<string>();
   const reponses = new Set<string>();
+  /** L'outil de chaque appel : une page ou un fichier peut imiter l'en-tête d'un courriel. */
+  const outils = new Map<string, string>();
   for (const message of messages) {
+    if (message.role === "assistant")
+      for (const appel of message.toolCalls ?? [])
+        outils.set(appel.id, appel.function.name);
     if (message.role === "tool") {
+      const nom = outils.get(message.toolCallId);
       for (const texte of textesDe(message)) {
         adressesDe(texte, lues);
-        for (const ligne of lignesDeReponse(texte)) adressesDe(ligne, reponses);
+        if (!nom || LIT_UN_COURRIEL.test(nom))
+          for (const adresse of adressesDeReponse(texte))
+            reponses.add(key(adresse));
       }
       continue;
     }

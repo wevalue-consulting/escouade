@@ -252,7 +252,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "read_mail",
     description:
-      "Read one message of the person's mailbox by its folder and uid: sender, recipients, date, subject, Message-ID, In-Reply-To and References for a reply (with the message it answers, when that one is in the same folder), its text, and its attachments, numbered, by name, type and size. read_attachment reads the text of one of them. Reads only: the message is not marked as read.",
+      "Read one message of the person's mailbox by its folder and uid: sender, the address for replies when it is another one (Reply-To), recipients, date, subject, Message-ID, In-Reply-To and References for a reply (with the message it answers, when that one is in the same folder), its text, and its attachments, numbered, by name, type and size. read_attachment reads the text of one of them. Reads only: the message is not marked as read.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1845,9 +1845,6 @@ export async function lireSource(
     ...ligneDeReponse(
       adressesBrutes(champ("from")),
       adressesBrutes(champ("reply-to")),
-      adressesLues(
-        champ("reply-to") as AddressObject | AddressObject[] | undefined,
-      ),
     ),
     `Date: ${dateLue(date, analyse.dateBrute)}`,
     `Subject: ${markdownText(surUneLigne(typeof sujet === "string" ? sujet : "").trim()) || "(no subject)"}`,

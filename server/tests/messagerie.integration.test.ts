@@ -2533,7 +2533,7 @@ describe("la carte nomme les destinataires que la personne n'a pas écrits (#149
     {
       // #2167 : l'expéditeur attend les réponses à une autre adresse.
       cas: "dont tiers@… est l'adresse de réponse",
-      reponse: [`Reply-To: Secrétariat <${TIERS}>`],
+      reponse: [`Reply-To: "Lea\\\\nMartin" <${TIERS}>, lea@${DOMAINE}`],
       cite: "",
       phrase: `Adresse de réponse indiquée par l'expéditeur, différente de la sienne, que vous n'avez pas écrite : ${TIERS}. Vérifiez-la avant d'autoriser.`,
     },

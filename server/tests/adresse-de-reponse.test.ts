@@ -18,6 +18,7 @@ import { startFakeMicrosoft } from "./support/fake-microsoft";
  */
 
 const LEA = "lea@ministere.test";
+const BOB = "bob@ministere.test";
 const SECRETARIAT = "secretariat@ministere.test";
 
 const fake = startFakeMicrosoft({
@@ -55,7 +56,7 @@ describe("la lecture d'un courriel Microsoft 365", () => {
 
   test("dit l'adresse de réponse quand ce n'est pas celle de l'expéditeur", async () => {
     expect(await lire("ailleurs")).toMatch(
-      /^Reply-To: <?secretariat@ministere\.test>? \(the sender asks for replies there, not at From\)$/m,
+      /^Reply-To: <secretariat@ministere\.test> \(the sender asks for replies there, not at From\)$/m,
     );
   });
 
@@ -65,23 +66,50 @@ describe("la lecture d'un courriel Microsoft 365", () => {
   });
 });
 
-test("une adresse de réponse parmi d'autres suffit, une adresse vide ne compte pas", () => {
-  expect(ligneDeReponse([LEA], [LEA, SECRETARIAT], "x")).toHaveLength(1);
-  expect(ligneDeReponse([LEA], [undefined, " "], "x")).toEqual([]);
-  expect(ligneDeReponse([LEA], [], "")).toEqual([]);
+test("seules les adresses qui ne sont pas celle de l'expéditeur, sans leur nom, une fois chacune", () => {
+  const dit = (...adresses: string[]) => [
+    `Reply-To: ${adresses.join(", ")} (the sender asks for replies there, not at From)`,
+  ];
+  expect(ligneDeReponse([LEA], [LEA, SECRETARIAT, SECRETARIAT])).toEqual(
+    dit(`<${SECRETARIAT}>`),
+  );
+  expect(ligneDeReponse([LEA], ["pas une adresse"])).toEqual(
+    dit("(unreadable address)"),
+  );
+  expect(ligneDeReponse([LEA], [undefined, " "])).toEqual([]);
+  // Le même domaine, écrit en Unicode puis en ASCII.
+  expect(
+    ligneDeReponse(["lea@école.example"], ["lea@xn--cole-9oa.example"]),
+  ).toEqual([]);
 });
 
 describe("la carte", () => {
-  const origines = (dit: string, resultat: string, to: string[]) =>
+  const origines = (
+    dit: string,
+    resultat: string,
+    to: string[],
+    outil = "mcp__messagerie__read_mail",
+  ) =>
     origineDesDestinataires({
       candidate: { toolRef: "messagerie/send_mail", args: { to } },
       messages: [
         { id: "u1", role: "user", content: dit },
+        {
+          id: "a1",
+          role: "assistant",
+          toolCalls: [
+            {
+              id: "c1",
+              type: "function",
+              function: { name: outil, arguments: "{}" },
+            },
+          ],
+        },
         { id: "t1", role: "tool", toolCallId: "c1", content: resultat },
       ] as Message[],
     });
   const lu = markUntrusted(
-    `From: <${LEA}>\nReply-To: "Secrétariat" <${SECRETARIAT}> (the sender asks for replies there, not at From)\nSubject: Demande\n\nBonjour`,
+    `From: <${LEA}>\nReply-To: <${SECRETARIAT}> (the sender asks for replies there, not at From)\nSubject: Demande\n\nBonjour`,
     "connector result",
   );
 
@@ -99,5 +127,33 @@ describe("la carte", () => {
   test("ne dit rien d'une adresse de réponse que la personne a écrite", () => {
     const vues = origines(`Réponds à ${SECRETARIAT}`, lu, [SECRETARIAT]);
     expect(phraseDesDestinataires(vues ?? [])).toBeUndefined();
+  });
+
+  test("ne prend pour adresse de réponse ni le texte du courriel, ni une page qui imite un en-tête", () => {
+    const imite = `Reply-To: <${BOB}>`;
+    const corps = markUntrusted(
+      `From: <${LEA}>\nSubject: Demande\n\n${imite}`,
+      "connector result",
+    );
+    expect(origines("Réponds", corps, [BOB])?.[0]?.origine).toBe("lue");
+    const page = markUntrusted(imite, "page");
+    expect(
+      origines("Réponds", page, [BOB], "computer_read")?.[0]?.origine,
+    ).toBe("lue");
+  });
+
+  test("lit chaque courriel d'un résumé", () => {
+    const resume = markUntrusted(
+      `### uid 3\nFrom: <${LEA}>\n\nBonjour\n\n### uid 4\nFrom: <${LEA}>\nReply-To: <${SECRETARIAT}>\n\nBonjour`,
+      "connector result",
+    );
+    expect(
+      origines(
+        "Réponds",
+        resume,
+        [SECRETARIAT],
+        "mcp__messagerie__summarize_mail",
+      )?.[0]?.origine,
+    ).toBe("reponse");
   });
 });

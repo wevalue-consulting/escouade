@@ -365,7 +365,7 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
   sien. Deux limites : une invitation Docs en attente (destinataire jamais connecté à Docs) n'est
   pas un accès, et l'accès qu'ouvre sa première connexion peut rester invisible jusqu'à la fin du
   cache du nombre d'accès de Docs (`DOCUMENT_NB_ACCESSES_CACHE_TIMEOUT`, 600 s par défaut). Une
-  réponse Outlook (`replyToMessageId`) ne part qu'à l'expéditeur du message d'origine : rien n'est
+  réponse Outlook (`replyToMessageId`) part à qui Outlook choisit d'après le message d'origine : rien n'est
   lu chez Docs, et la réponse dit `incomplet`. Rien n'est bloqué : la personne décide sur la carte.
 - **Quand Escouade cesse de détenir le jeton d'une personne (#75, #341, #464)** : la personne se
   déconnecte elle-même, un administrateur révoque son jeton dans **Identifiants**, la retire

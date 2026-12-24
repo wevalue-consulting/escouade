@@ -2767,8 +2767,9 @@ le domaine sans casse, la partie locale exacte. Une adresse qui en contient une 
 (`alice.bob@…`, `bob@….fr`) ne la fait pas écrire.
 
 **Où.** `messagerie/send_mail`, `messagerie/create_draft` et `microsoft-365/create_draft`, lus comme
-la carte les montre (`to`, puis `cc`). Rien pour une réponse Outlook (`replyToMessageId`), qui ne part
-qu'à l'expéditeur du message d'origine. Le module est `server/src/approvals/destinataires-ecrits.ts` ;
+la carte les montre (`to`, puis `cc`). Rien pour une réponse Outlook (`replyToMessageId`), dont
+Outlook choisit les destinataires d'après le message d'origine. L'adresse de réponse (`Reply-To`) que
+demande l'expéditeur d'un courriel lu est dite à part (#2167, `plugins/adresse-de-reponse.ts`). Le module est `server/src/approvals/destinataires-ecrits.ts` ;
 `decideAction` (`policy.ts`) l'applique à toute décision qui demande, quelle que soit la couche :
 l'envoi de la messagerie, toujours soumis, un brouillon qu'une règle ou la vigilance renforcée
 soumet. La phrase s'ajoute à `reason`, et à `reasonMore` quand la raison a son identifiant : la carte
