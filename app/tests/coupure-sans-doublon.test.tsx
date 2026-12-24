@@ -50,6 +50,8 @@ const PART_MISSING = /^Part of this answer didn't come through\./;
 const LONG = { timeout: 10_000 };
 
 type Stored = Record<string, unknown> & { id: string; role: string };
+/** A line of the server's queue: waiting, or taken under the id its message goes out with. */
+type Waiting = { id: string; text: string; taken: string | null };
 type Live = {
   input: RunAgentInput;
   events: unknown[];
@@ -71,9 +73,11 @@ let connects = 0;
 /** The last run the server finished, by the id this browser gave it: the replay names it. */
 let ended = "past";
 /** The error the server answers with, by route, instead of what was asked. */
-let refuses: { connect?: number; messages?: number } = {};
+let refuses: { connect?: number; messages?: number; run?: number } = {};
 /** What `connect` replays of the finished runs, when it is not the whole stored thread. */
 let replayed: Stored[] | null = null;
+/** The server's queue, or null when this deployment has none. */
+let queue: Waiting[] | null = null;
 
 const bytes = (event: unknown) =>
   new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`);
@@ -174,6 +178,50 @@ function restore() {
   linked = true;
 }
 
+/** The server's queue, as `file-d-attente.ts` keeps it: a line given back loses the id it went under. */
+async function queueAnswers(route: string | undefined, request: () => Request) {
+  const lines = queue ?? [];
+  const wire = ({ id, text }: Waiting) => ({
+    id,
+    text,
+    commandIds: [],
+    attachments: [],
+    state: "pending",
+    createdAt: "2026-12-15T00:00:00.000Z",
+  });
+  if (route === "/claim") {
+    const waiting = lines.filter((line) => line.taken === null);
+    if (live || waiting.length === 0)
+      return NativeResponse.json({ claimed: null });
+    const messageId = crypto.randomUUID();
+    for (const line of waiting) line.taken = messageId;
+    return NativeResponse.json({
+      claimed: { messageId, messages: waiting.map(wire) },
+    });
+  }
+  if (route === "/release" || route === "/settle") {
+    const { messageId } = (await request().json()) as { messageId: string };
+    const known = [...stored, ...((live?.input.messages ?? []) as Stored[])];
+    // In the thread, or said gone by the tab: its line goes. Otherwise it waits again, without the id.
+    if (route === "/settle" || known.some(({ id }) => id === messageId))
+      queue = lines.filter((line) => line.taken !== messageId);
+    else
+      for (const line of lines) if (line.taken === messageId) line.taken = null;
+    return new NativeResponse(null, { status: 204 });
+  }
+  if (route) return new NativeResponse(null, { status: 204 });
+  if (request().method === "POST") {
+    const { text } = (await request().json()) as { text: string };
+    const line = { id: crypto.randomUUID(), text, taken: null };
+    lines.push(line);
+    return NativeResponse.json({ message: wire(line) }, { status: 201 });
+  }
+  return NativeResponse.json({
+    messages: lines.filter((line) => line.taken === null).map(wire),
+    working: false,
+  });
+}
+
 /** The network drops or comes back, as the browser says so. */
 function network(online: boolean) {
   Object.defineProperty(window.navigator, "onLine", {
@@ -242,8 +290,15 @@ beforeAll(() => {
           : [];
         return stream([...past, ...(live?.events ?? [])], live);
       }
+      if (url.pathname.endsWith("/run") && refuses.run)
+        return NativeResponse.json(
+          { error: "The conversation couldn't be read." },
+          { status: refuses.run },
+        );
       if (url.pathname.endsWith("/run"))
         return run(RunAgentInputSchema.parse(await request().json()));
+      const queued = /\/queue(\/\w+)?$/.exec(url.pathname);
+      if (queued && queue) return queueAnswers(queued[1], request);
       if (/\/api\/channels\/[^/]+\/(activity|busy)$/.test(url.pathname))
         return new NativeResponse(null, { status: 204 });
       if (url.pathname === "/api/voice/sessions")
@@ -281,6 +336,7 @@ afterEach(async () => {
   ended = "past";
   refuses = {};
   replayed = null;
+  queue = null;
   setLocale("en");
 });
 afterAll(async () => {
@@ -474,6 +530,40 @@ test("a server that stopped and kept nothing says what was started may be done",
   const stopped = await view.findByTestId("transcript-stopped", {}, LONG);
   expect(stopped.textContent).toMatch(NOT_KEPT);
   await waitFor(() => expect(words(view)).toBe("Rédige la note"));
+
+  // Sent again, it takes the place of the one the server lost, and of the start of its answer.
+  answersAtOnce = true;
+  act(() => view.getByRole("button", { name: "Send message" }).click());
+  await view.findByText("Answer 2.", {}, LONG);
+  expect(requests(runs[1])).toEqual(["Rédige la note"]);
+  expect(view.queryByText("Voici le début")).toBeNull();
+}, 20_000);
+
+test("a request the server lost after the Bot acted keeps what it did in front of the Bot", async () => {
+  const view = open();
+  await send(view, "Rédige la note");
+  await waitFor(() => expect(live).not.toBeNull());
+  act(() => {
+    const call = { toolCallId: "call-1", parentMessageId: "step" };
+    emit({
+      type: "TOOL_CALL_START",
+      ...call,
+      toolCallName: "write_row",
+    });
+    emit({ type: "TOOL_CALL_ARGS", toolCallId: "call-1", delta: "{}" });
+    emit({ type: "TOOL_CALL_END", toolCallId: "call-1" });
+    says("C'est écrit.");
+  });
+  await view.findByText("C'est écrit.");
+  act(sever);
+  live = null;
+  act(restore);
+  await view.findByTestId("transcript-stopped", {}, LONG);
+  await waitFor(() => expect(words(view)).toBe("Rédige la note"));
+  answersAtOnce = true;
+  act(() => view.getByRole("button", { name: "Send message" }).click());
+  await waitFor(() => expect(runs).toHaveLength(2), LONG);
+  expect(JSON.stringify(runs[1]?.messages)).toContain("write_row");
 }, 20_000);
 
 test("a server that kept the request and says itself the answer was interrupted is not contradicted", async () => {
@@ -692,6 +782,115 @@ for (const status of [404, 500])
     expect(requests(runs[1])).toEqual(["Rédige la note", "Ajoute le budget"]);
     expect(runs[1]?.messages[0]?.id).toBe(first);
   }, 20_000);
+
+/** A message written during a turn, taken from the server's queue once the turn is over. */
+async function queuedBehindATurn(view: View) {
+  const user = await send(view, "Rédige la note");
+  await waitFor(() => expect(live).not.toBeNull());
+  act(() => says("Voici la note."));
+  await view.findByText("Voici la note.");
+  await user.type(box(view), "Ajoute le budget{Enter}");
+  await waitFor(() => expect(queue).toHaveLength(1));
+  return user;
+}
+const CHECK_GIVEN_UP = /^Couldn't check whether your message arrived/;
+
+test("a queued message that never arrived is in the thread once when it goes again, the check given up", async () => {
+  queue = [];
+  const view = open();
+  const user = await queuedBehindATurn(view);
+  lost = 1;
+  refuses = { connect: 404 };
+  act(() => finish());
+  const stopped = await view.findByTestId("transcript-stopped", {}, LONG);
+  expect(stopped.textContent).toMatch(CHECK_GIVEN_UP);
+  await waitFor(() => expect(queue?.[0]?.taken).toBeNull());
+  expect(runs).toHaveLength(1);
+
+  answersAtOnce = true;
+  await user.type(box(view), "Et le planning{Enter}");
+  await view.findByText("Answer 2.", {}, LONG);
+  expect(requests(runs[1])).toEqual([
+    "Rédige la note",
+    "Ajoute le budget\nEt le planning",
+  ]);
+  expect(bubbles(view, "Ajoute le budget")).toBe(1);
+}, 20_000);
+
+test("a queued message that did arrive is neither lost nor sent again, the check given up", async () => {
+  queue = [];
+  const view = open();
+  const user = await queuedBehindATurn(view);
+  act(() => finish());
+  await waitFor(() => expect(runs).toHaveLength(2), LONG);
+  // The link breaks in the middle of a step: this screen holds half of its arguments.
+  act(() => {
+    emit({
+      type: "TOOL_CALL_START",
+      toolCallId: "call-1",
+      parentMessageId: "step",
+      toolCallName: "write_row",
+    });
+    emit({ type: "TOOL_CALL_ARGS", toolCallId: "call-1", delta: '{"row":' });
+  });
+  await settleReactWork();
+  refuses = { connect: 404 };
+  act(sever);
+  act(restore);
+  const stopped = await view.findByTestId("transcript-stopped", {}, LONG);
+  expect(stopped.textContent).toMatch(CHECK_GIVEN_UP);
+  await waitFor(() => expect(queue).toEqual([]));
+  says("Budget ajouté.");
+  finish();
+  stored.splice(
+    -1,
+    0,
+    {
+      id: "step",
+      role: "assistant",
+      toolCalls: [
+        {
+          id: "call-1",
+          type: "function",
+          function: { name: "write_row", arguments: '{"row":7}' },
+        },
+      ],
+    },
+    { id: "step-result", role: "tool", toolCallId: "call-1", content: "ok" },
+  );
+
+  answersAtOnce = true;
+  await user.type(box(view), "Et le planning{Enter}");
+  await view.findByText("Answer 3.", {}, LONG);
+  // The Bot is given the request and its answer, and the request once.
+  expect(requests(runs[2])).toEqual([
+    "Rédige la note",
+    "Ajoute le budget",
+    "Et le planning",
+  ]);
+  const given = JSON.stringify(runs[2]?.messages);
+  expect(given).toContain("Budget ajouté.");
+  expect(given).toContain(JSON.stringify('{"row":7}'));
+  expect(bubbles(view, "Ajoute le budget")).toBe(1);
+}, 20_000);
+
+test("a queued message the server refused before its turn is in the thread once when it goes again", async () => {
+  queue = [];
+  const view = open();
+  const user = await queuedBehindATurn(view);
+  refuses = { run: 503 };
+  act(() => finish());
+  await view.findByTestId("transcript-stopped", {}, LONG);
+  await waitFor(() => expect(queue?.[0]?.taken).toBeNull());
+  refuses = {};
+  answersAtOnce = true;
+  await user.type(box(view), "Et le planning{Enter}");
+  await view.findByText("Answer 2.", {}, LONG);
+  expect(requests(runs[1])).toEqual([
+    "Rédige la note",
+    "Ajoute le budget\nEt le planning",
+  ]);
+}, 20_000);
 
 test("a whole answer followed on screen needs no reading of the thread, which the server refuses", async () => {
   const view = open();

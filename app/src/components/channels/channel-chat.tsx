@@ -1158,7 +1158,10 @@ export function ChannelChat({
   const [cutShown, setCutShown] = useState<CutNotice | null>(null);
   /** Escouade (#2117) : si ce tour échoue, celui qui l'envoie remet ses mots (champ ou file). */
   const wordsComeBack = useRef(false);
-  /** Escouade (#2117) : la demande encore à l'écran que le serveur n'a pas, ses mots rendus. */
+  /**
+   * Escouade (#2117) : la demande encore à l'écran que le serveur n'a peut-être pas, ses mots rendus au
+   * champ ou à la file. Ils repartiront sous un autre identifiant : `deliver` relit le fil avant.
+   */
   const notOnServer = useRef<string | null>(null);
   /** Escouade (#599) : le serveur a refusé la relance de ce tour, le collègue IA ayant déjà agi. */
   const redoRefused = useRef(false);
@@ -1426,7 +1429,8 @@ export function ChannelChat({
              * Le serveur répond, et ne sait pas dire ce qu'il a. Les mots ne reviennent pas dans le
              * champ, d'où Entrée les enverrait une seconde fois : la demande reste à l'écran, et part
              * sous le même identifiant avec le message suivant, donc jamais en double. Celle prise
-             * dans la file du serveur y retourne, où il la reconnaît au même identifiant.
+             * dans la file du serveur y retourne : il l'efface s'il l'a dans le fil, sous cet
+             * identifiant, et la remet sinon en attente, sans lui (`notOnServer`).
              */
             if (queued) return failed(notChecked(false));
             setRunError({ reason: notChecked(!again), retryable: true });
@@ -1443,11 +1447,7 @@ export function ChannelChat({
             absent = true;
             continue;
           }
-          if (
-            wordsComeBack.current &&
-            target.messages.at(-1)?.id === request.id
-          )
-            notOnServer.current = request.id;
+          if (wordsComeBack.current) notOnServer.current = request.id;
           if (!again) return failed(started ? notKept() : notReceived());
           // La relance avait retiré l'ancienne réponse de l'écran : le fil, lui, l'a toujours.
           const kept = untilLastRequest(target.messages);
@@ -1605,6 +1605,32 @@ export function ChannelChat({
         if (answered !== target.messages) target.setMessages(answered);
       }
     }
+    /*
+     * Escouade (#2117) : les mots d'une demande restée à l'écran ont été rendus, et repartent sous un
+     * autre identifiant : gardée, elle entrerait dans le fil une seconde fois. Le fil enregistré
+     * tranche. Il l'a : elle reste, avec sa réponse entière. Il ne l'a pas : elle quitte l'écran avec
+     * son début de réponse, sauf si le collègue IA a agi, pour qu'il en garde la trace. Il ne se lit
+     * pas : elle part seulement si rien ne la suit. Reçue quand même, elle reste dans le fil enregistré.
+     */
+    const { current: unsent } = notOnServer;
+    const unsentAt = lastRequestIndex(target.messages);
+    if (!again && unsent !== null && target.messages[unsentAt]?.id === unsent) {
+      const stored = await readThreadMessages(channel.threadId, runtimeAgentId);
+      if (stored.messages.some(({ id }) => id === unsent))
+        target.setMessages(
+          mergeStoredMessages(
+            withCurrentA2uiVersions(target.messages),
+            stored.messages,
+            { readBack: true },
+          ),
+        );
+      else if (
+        unsentAt === target.messages.length - 1 ||
+        (stored.availability === "ready" &&
+          !actedSinceLastRequest(target.messages))
+      )
+        target.setMessages(target.messages.slice(0, unsentAt));
+    }
     // #1098 : après la prise du premier message, la jonction et les lectures ci-dessus
     // peuvent encore attendre pendant la déconnexion. Ne plus verser ses mots au fil.
     if (session !== outboxSession()) return "";
@@ -1666,11 +1692,6 @@ export function ChannelChat({
         role: "user" as const,
       };
       added = request.id;
-      // Escouade (#2117) : ses mots sont revenus à la personne, et le serveur ne l'a pas : gardée ici,
-      // la demande entrerait dans le fil une seconde fois, avec ce qui part maintenant.
-      const { current: unsent } = notOnServer;
-      if (unsent !== null && target.messages.at(-1)?.id === unsent)
-        target.setMessages(target.messages.slice(0, -1));
       target.addMessage(request);
       report(trimmed || describeAttachments(attachments), null, queued);
     }
@@ -1819,6 +1840,8 @@ export function ChannelChat({
     if (turnFailure.current !== null) {
       // #1626 : la demande est dans le fil, et c'est elle que « Réessayer » relancera.
       if (added !== undefined) failedRequest.current = added;
+      // Escouade (#2117) : la file du serveur reprend ce message, quelle que soit la raison de l'échec.
+      if (queued && added !== undefined) notOnServer.current = added;
       throw new Error(turnFailure.current);
     }
     // Une file dont la vue a disparu doit apprendre l'échec ci-dessus.

@@ -656,7 +656,7 @@ anglais du navigateur.
 | « Le serveur n'a gardé ni votre message ni la réponse. … » | Il s'est arrêté pendant la réponse. Vérifiez ce que le collègue IA avait commencé, par exemple dans l'application où il écrivait, avant de renvoyer vos mots, revenus dans la zone de saisie. |
 | « Votre nouvelle tentative n'est pas arrivée au serveur : … » | Votre clic sur **Réessayer** s'est perdu. L'ancienne réponse est toujours là, et **Réessayer** aussi. |
 | « Le serveur n'a pas gardé la nouvelle réponse. … » | Il s'est arrêté après votre clic sur **Réessayer**. L'ancienne réponse revient. Vérifiez ce que le collègue IA avait commencé avant de réessayer. |
-| « Impossible de vérifier si votre message est arrivé : … » | Le serveur répond, mais par des erreurs. Copiez votre message dans la conversation, puis rechargez-la pour le voir. Vous pouvez aussi écrire la suite : votre message part avec elle, et n'est jamais compté deux fois. |
+| « Impossible de vérifier si votre message est arrivé : … » | Le serveur répond, mais par des erreurs. Copiez votre message dans la conversation, puis rechargez-la pour le voir. Vous pouvez aussi écrire la suite : votre message part avec elle, une seule fois. Rechargez d'abord si vous le pouvez : sinon, le collègue IA ne reçoit que le début de réponse affiché, et non la réponse entière. |
 | « Une partie de cette réponse n'est pas arrivée. … » | Votre message est arrivé, mais la réponse s'est arrêtée avant la fin, par exemple sur une étape que votre page devait faire. Demandez au collègue IA de continuer. |
 
 La réponse « pas arrivé » vient quelques secondes après le retour du réseau : la page pose la question
