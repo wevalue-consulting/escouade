@@ -1,5 +1,5 @@
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
-import { isThreadBusy } from "@openbot/toolkit/lease";
+import { isThreadBusy, ThreadBusyError } from "@openbot/toolkit/lease";
 import {
   createTurnRunner,
   isTurnStopped,
@@ -194,6 +194,11 @@ export function createPersonResponseTick(deps: {
    * (`people/ecart.ts`). Exigé, pour que le câblage ne puisse pas l'oublier.
    */
   ecart: EcartDeLaPersonne;
+  /**
+   * Escouade (#715) : la conversation travaille-t-elle, entre deux exécutions d'un tour de l'onglet
+   * comprises (`FileDAttente.working`). Exigé, comme `ecart`.
+   */
+  threadBusy: (threadId: string) => Promise<boolean>;
 }): () => Promise<void> {
   const {
     approvalQueue,
@@ -297,6 +302,18 @@ export function createPersonResponseTick(deps: {
         "The saved question owner does not match.",
       );
     await authoriseQuestion(payload.question);
+    /*
+     * Escouade (#715) : ENTRE DEUX EXÉCUTIONS D'UN TOUR DE L'ONGLET, le verrou est libre pendant que le
+     * navigateur exécute un outil. Repris là, le tour de la réponse prendrait la conversation, et
+     * l'exécution suivante de l'onglet serait refusée. La réponse attend donc la fin du tour entier,
+     * comme devant le verrou (`notCarriedOn`). Un état illisible n'est pas une conversation libre.
+     */
+    const { threadId } = payload.question;
+    const busy = await deps.threadBusy(threadId).catch((error) => {
+      logged("person-response-busy-unchecked")(error);
+      return true;
+    });
+    if (busy) throw new ThreadBusyError(threadId);
     const outcome = await resumePersonQuestion({
       ownerUserId: payload.ownerUserId,
       question: payload.question,

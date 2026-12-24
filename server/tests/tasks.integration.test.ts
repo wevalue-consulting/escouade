@@ -1935,6 +1935,7 @@ const answerTick = (
 ) =>
   createPersonResponseTick({
     recordDeadlineLine: async () => {},
+    threadBusy: async () => false,
     approvalQueue: queue,
     personResponseOwner: `${prefix}-person-response`,
     authoriseQuestion: async () => undefined,

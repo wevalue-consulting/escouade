@@ -3093,6 +3093,7 @@ describe("#663 : une personne écartée, ses objectifs, réveils, réponses, tou
     };
     const reponses = createPersonResponseTick({
       recordDeadlineLine,
+      threadBusy: async () => false,
       approvalQueue: queue,
       personResponseOwner: `${prefixe}-reponses`,
       // Comme `index.ts` : la conversation de la question, et le collègue IA relu pour la personne.
@@ -3257,6 +3258,7 @@ describe("#663 : une personne écartée, ses objectifs, réveils, réponses, tou
       const reponseA = await reponseDe(a);
       const enPanne = createPersonResponseTick({
         recordDeadlineLine,
+        threadBusy: async () => false,
         approvalQueue: queue,
         personResponseOwner: `${prefixe}-reponses`,
         authoriseQuestion: async () => undefined,

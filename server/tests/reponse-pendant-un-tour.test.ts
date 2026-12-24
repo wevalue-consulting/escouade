@@ -360,7 +360,12 @@ const question = (threadId: string): PersonQuestion => ({
 });
 
 /** La boucle des réponses, câblée comme `index.ts` la câble, le modèle et la base en moins. */
-function boucle(file: WorkQueue, busyRetry?: BusyRetry) {
+function boucle(
+  file: WorkQueue,
+  busyRetry?: BusyRetry,
+  // Escouade (#715) : l'état « travaille » de la conversation, que la base garde.
+  threadBusy: (threadId: string) => Promise<boolean> = async () => false,
+) {
   /** Ce que le modèle du tour repris a lu, une entrée par run. */
   const lus: Message[][] = [];
   /** Ce que le collègue IA a écrit dans la conversation. */
@@ -377,6 +382,7 @@ function boucle(file: WorkQueue, busyRetry?: BusyRetry) {
   const personneNEstEcartee = { ecart: async () => null };
   const tick = createPersonResponseTick({
     ...personneNEstEcartee,
+    threadBusy,
     recordDeadlineLine: async () => {},
     approvalQueue: file,
     personResponseOwner: "replique-reponse-pendant-un-tour",
@@ -554,5 +560,76 @@ describe("#426 : une réponse donnée pendant qu'un autre tour tient la conversa
     expect(attente).toBeGreaterThan(
       TURN_LIMITS.turnTimeoutMs + TURN_LIMITS.abortGraceMs,
     );
+  });
+});
+
+/*
+ * Escouade (#715) : entre deux exécutions d'un même tour de l'onglet, pendant que le navigateur
+ * exécute un outil, ni verrou ni run ne tient la conversation. Seul l'état « travaille » que l'onglet
+ * annonce le dit (`channel_threads.working_turns`, `FileDAttente.working`).
+ */
+describe("#715 : une réponse donnée entre deux exécutions d'un tour de l'onglet", () => {
+  test("sans l'état « travaille », la reprise couperait le tour : l'exécution suivante de l'onglet est refusée", async () => {
+    const threadId = `fil-${randomUUID()}`;
+    await (await tourDeLOnglet(threadId)).finir();
+    await until(() => libre(threadId), "the first run to end");
+    // Le tour repris tient la conversation quand l'outil du navigateur a fini.
+    const repris = await tourDuServeur(threadId);
+    await expect(tourDeLOnglet(threadId)).rejects.toThrow();
+    await repris.finir();
+  });
+
+  test("elle attend la fin du tour entier, sans compter d'essai, puis elle est reprise une fois", async () => {
+    const threadId = `fil-${randomUUID()}`;
+    const key = randomUUID();
+    const enMemoire = fileEnMemoire();
+    const travaille = new Set([threadId]);
+    const { tick, lus, ecrit, prevenu } = boucle(
+      enMemoire.file,
+      undefined,
+      async (fil) => travaille.has(fil),
+    );
+    await (await tourDeLOnglet(threadId)).finir();
+    await until(() => libre(threadId), "the first run to end");
+    enMemoire.repondre(key, question(threadId));
+
+    // Le verrou est libre, mais le tour de l'onglet n'a pas fini.
+    await tick();
+    expect(lus).toEqual([]);
+    expect(enMemoire.ligne(key)).toMatchObject({
+      attempts: 0,
+      claimedBy: null,
+      finished: false,
+      payload: { busyRetries: 1 },
+    });
+    expect(ecrit).toEqual([]);
+    expect(prevenu).toEqual([]);
+
+    // L'exécution suivante de l'onglet passe, puis le tour finit.
+    await (await tourDeLOnglet(threadId)).finir();
+    await until(() => libre(threadId), "the second run to end");
+    travaille.delete(threadId);
+    enMemoire.rendreDue(key);
+    await tick();
+    expect(lus).toHaveLength(1);
+    expect(enMemoire.ligne(key)).toMatchObject({ attempts: 1, finished: true });
+  });
+
+  test("un état illisible fait attendre la réponse, sans compter d'essai", async () => {
+    const threadId = `fil-${randomUUID()}`;
+    const key = randomUUID();
+    const enMemoire = fileEnMemoire();
+    const { tick, lus, ecrit } = boucle(enMemoire.file, undefined, async () => {
+      throw new Error("La base ne répond pas.");
+    });
+    enMemoire.repondre(key, question(threadId));
+    await tick();
+    expect(lus).toEqual([]);
+    expect(ecrit).toEqual([]);
+    expect(enMemoire.ligne(key)).toMatchObject({
+      attempts: 0,
+      finished: false,
+      payload: { busyRetries: 1 },
+    });
   });
 });
