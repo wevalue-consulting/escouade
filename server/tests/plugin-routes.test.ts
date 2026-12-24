@@ -11,7 +11,11 @@ import {
   BrokerRefusalError,
   schemeKind,
 } from "../src/plugins/broker";
-import { catalogueEntry, summaryFor } from "../src/plugins/catalogue";
+import {
+  CATALOGUE,
+  catalogueEntry,
+  summaryFor,
+} from "../src/plugins/catalogue";
 import { EVERY_BOT_ASKS_REFUSAL } from "../src/plugins/personal-defaults";
 import type { AccountRef } from "../src/plugins/shared-accounts";
 import {
@@ -465,7 +469,7 @@ function grantsApp(
 
 /*
  * The catalogue's summaries are a page's header and a Connections row's line. Written for a team
- * ("Pages and databases of whoever is asking", "this deployment's Exa API key"), they read wrong to
+ * (« de la personne qui demande », « de ce déploiement »), they read wrong to
  * the personal edition's one person, so that edition is served its own.
  */
 describe("Escouade : l'écran des connecteurs sans OPENBOT_WEB_RESEARCH_VENDORS", () => {
@@ -602,30 +606,52 @@ describe("what the Plugins page says each app is", () => {
     setEdition("personal");
     try {
       const said = await summaries();
-      expect(said.notion).toBe("Your pages and databases.");
-      expect(said["google-drive"]).toBe("Files in your Drive.");
+      expect(said.notion).toBe("Vos pages et bases de données Notion.");
+      expect(said["google-drive"]).toBe("Vos fichiers Google Drive.");
       expect(said["exa-authenticated"]).toBe(
-        "Public-web search and page reading using your Exa API key.",
+        "Recherche sur le web public et lecture de pages, avec votre clé d'API Exa.",
       );
       expect(said.routines).toBe(
-        "Standing instructions your Bots run on a schedule.",
+        "Consignes que vos collègues IA exécutent à heure fixe.",
       );
-      expect(JSON.stringify(said)).not.toMatch(/whoever|deployment|admin/i);
+      expect(JSON.stringify(said)).not.toMatch(
+        /personne qui|déploiement|administrateur/i,
+      );
       // An app page's header reads the same words off the added server's row.
-      expect(notionRowSummary()).toBe("Your pages and databases.");
+      expect(notionRowSummary()).toBe("Vos pages et bases de données Notion.");
     } finally {
       setEdition("team");
     }
   });
 
+  test("Escouade (#1967) : chaque description du catalogue est en français, dans les deux éditions", () => {
+    const anglais =
+      /\b(?:the|of|and|using|with|your|whoever|this|an?d? key|search|pages and)\b/i;
+    const lues = CATALOGUE.flatMap(({ key, summary, personalSummary }) =>
+      [summary, personalSummary]
+        .filter((texte) => texte !== undefined)
+        .map((texte) => ({ key, texte })),
+    );
+    // Toutes les entrées, même celles que ce déploiement n'offre pas.
+    expect(lues.length).toBeGreaterThan(CATALOGUE.length);
+    expect(
+      lues.filter(
+        ({ texte }) =>
+          anglais.test(texte) || !/\b(?:de|des|du|la|les|vos)\b/i.test(texte),
+      ),
+    ).toEqual([]);
+  });
+
   test("the team edition keeps its words", async () => {
     const said = await summaries();
-    expect(said.notion).toBe("Pages and databases of whoever is asking.");
+    expect(said.notion).toBe(
+      "Pages et bases de données Notion de la personne qui demande.",
+    );
     expect(said["firecrawl-authenticated"]).toBe(
-      "Public-web search and page scraping using this deployment's Firecrawl API key.",
+      "Recherche sur le web public et extraction du contenu des pages, avec la clé d'API Firecrawl de ce déploiement.",
     );
     expect(notionRowSummary()).toBe(
-      "Pages and databases of whoever is asking.",
+      "Pages et bases de données Notion de la personne qui demande.",
     );
   });
 });
