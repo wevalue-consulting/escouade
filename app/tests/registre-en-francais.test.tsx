@@ -419,6 +419,7 @@ test("une ancienne adresse du registre conserve les codes inconnus dans les deux
 const ACTIONS = {
   activate: "Activer un bouton ou un lien",
   type: "Saisir du texte ou appuyer sur une touche",
+  unreadable_key: "Presser une combinaison de touches illisible",
   navigate: "Ouvrir une page",
   read: "Faire défiler ou lire une page",
   read_file: "Lire un fichier",

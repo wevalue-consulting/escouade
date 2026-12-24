@@ -154,6 +154,24 @@ const KEYS = [
   "++Enter",
   "a++Enter",
   "Shift+++Enter",
+  // Escouade (#998) : les noms et les combinaisons que la porte lit (`readKey`, shared/touches.ts).
+  "ControlLeft+Enter",
+  "ctrl+ enter ",
+  "Shift+\n",
+  "\r",
+  " ",
+  "Alt+ ",
+  "Shift+",
+  "Control",
+  "+",
+  "++",
+  "Shift+a",
+  "Enter+a",
+  "Tab+Enter",
+  "AltGraph+Enter",
+  "Shift+Tab+Space",
+  "Enter+",
+  " +a",
 ];
 
 const ROWS: AuditEventInput[] = [
@@ -362,6 +380,7 @@ describe("intent, on computer actions", () => {
     const intents = [
       "activate",
       "type",
+      "unreadable_key",
       "navigate",
       "read",
       "write_file",

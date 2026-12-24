@@ -76,7 +76,7 @@ import { approvalEffectOf, approvalScopeOf } from "./computer/gateway";
 import {
   type ActionPolicy,
   evaluateBoundaryRules,
-  type PolicyContext,
+  type JudgedContext,
   type PolicyDecision,
 } from "./computer/policy";
 import { notOnDeploymentAllowlist } from "./computer/policy-network";
@@ -132,7 +132,7 @@ export type CheckFacts =
     }
   | {
       surface: "computer";
-      context: PolicyContext;
+      context: JudgedContext;
       group?: string;
       /** What the gateway hands the approval gate as `target` and `args`. */
       target: { pageUrl: string; element?: unknown; filePath?: string };
@@ -264,7 +264,7 @@ function listed(items: string[]): string {
  */
 function enterpriseLayers(
   readers: GovernanceReaders,
-  context: PolicyContext,
+  context: JudgedContext,
   group: string | undefined,
   names: CheckNames,
 ): Partial<Record<WhatIfLayerId, Layer>> {

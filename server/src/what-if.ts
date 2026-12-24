@@ -755,7 +755,11 @@ export function factsFromAuditRow(
     context.intent ?? "",
   )
     ? (context.intent as WhatIfIntent)
-    : "";
+    : // Escouade (#998) : l'écran n'offre pas de décrire une combinaison illisible ; la ligne d'une
+      // telle touche s'y montre comme une touche, et `context` garde son intention.
+      context.intent === "unreadable_key"
+      ? "type"
+      : "";
   return {
     facts: {
       surface: "computer",

@@ -328,6 +328,8 @@ const NOBODY_WATCHING = `"Nobody watching" is ${UNATTENDED_INITIATOR_KINDS.slice
 const INTENT_MEANINGS: Record<AuditIntent, string> = {
   activate: "pressing a button or link, or a key that submits (Enter, Space)",
   type: "typing into a field, or any other keypress",
+  unreadable_key:
+    "a key combination that presses its keys one after another, such as Tab+Enter",
   navigate: "opening a web page",
   read: "scrolling or reading a page",
   read_file: "reading a file",

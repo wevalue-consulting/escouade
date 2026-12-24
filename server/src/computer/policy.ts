@@ -85,6 +85,9 @@ export type PolicyContext = {
    * that presses Enter once the text is in, so it carries the key as well; a rule naming only
    * `computer_key` was refused at the button and at the keypress and let through the third way in.
    * The deny example in `.env.example` and the Boundaries preset both name both tools.
+   *
+   * Escouade (#998) : sous le nom que lit la porte des validations (`canonicalKey`,
+   * `shared/touches.ts`) : `Control+Enter` pour `ControlLeft+Enter`, `Enter` pour `\n`.
    */
   key?: string;
   /**
@@ -96,6 +99,9 @@ export type PolicyContext = {
    *
    * `activate`, a click, or Enter or Space, which are the gestures that press a thing.
    * `type`, text going into a field, including any other keypress.
+   * `unreadable_key` (Escouade, #998), une combinaison dont une partie tenue n'est pas une touche de
+   *   modification (`Enter+a`, `Tab+Enter`) : ses touches sont pressées l'une après l'autre. Une règle
+   *   sur `activate` ou sur `type` l'arrête aussi ({@link readingsOf}).
    * `navigate`, opening a page.
    * `read`, looking at the page or listing what is on it.
    * `write_file` / `read_file` / `download_file` / `list_files`, the workspace.
@@ -110,6 +116,8 @@ export type PolicyContext = {
   intent?:
     | "activate"
     | "type"
+    // Escouade (#998) : une combinaison de touches que la porte ne sait pas lire.
+    | "unreadable_key"
     | "navigate"
     | "read"
     | "read_file"
@@ -193,6 +201,13 @@ export type PolicyContext = {
    */
   initiator: { kind: AuditInitiatorKind; id: string };
 };
+
+/**
+ * Escouade (#998) : ce qu'une action donne à juger. `keyAsCalled` est la touche telle que l'appel l'a
+ * écrite, quand elle diffère de `key`. Une règle ne peut pas la nommer : elle ne sert qu'à juger aussi
+ * la touche sous ce nom ({@link readingsOf}).
+ */
+export type JudgedContext = PolicyContext & { keyAsCalled?: string };
 
 /**
  * The initiator as the policy sees it, defaulting to a person.
@@ -363,7 +378,7 @@ function enterpriseDecision(context: PolicyContext): PolicyDecision | null {
 
 export function evaluateActionPolicy(
   policy: ActionPolicy | null | undefined,
-  context: PolicyContext,
+  context: JudgedContext,
 ): PolicyDecision {
   return enterpriseDecision(context) ?? evaluateBoundaryRules(policy, context);
 }
@@ -374,8 +389,51 @@ export function evaluateActionPolicy(
  * What {@link evaluateActionPolicy} falls through to when the controls have nothing to say, and
  * exported so "What would happen if…" (`what-if-check.ts`) can show the boundary's answer beside the
  * controls' rather than only whichever came first.
+ *
+ * Escouade (#998) : une touche passe seulement si les règles la laissent passer sous chacune de ses
+ * lectures ({@link readingsOf}). Le premier refus décide ; sinon, la première lecture, celle de la porte.
  */
 export function evaluateBoundaryRules(
+  policy: ActionPolicy | null | undefined,
+  context: JudgedContext,
+): PolicyDecision {
+  const [read, ...others] = readingsOf(context);
+  const decision = evaluateOneReading(policy, read);
+  if (!decision.allowed) return decision;
+  for (const other of others) {
+    const strictest = evaluateOneReading(policy, other);
+    if (!strictest.allowed) return strictest;
+  }
+  return decision;
+}
+
+/**
+ * Escouade (#998) : les lectures sous lesquelles les règles jugent une action. Une seule, sauf une
+ * touche.
+ *
+ * - Son nom : celui que lit la porte, puis celui de l'appel s'il diffère. Une règle écrite avant #998
+ *   pour `ControlLeft+Enter` ou `NumpadEnter` tient toujours.
+ * - Son intention : une combinaison illisible est jugée comme `unreadable_key`, puis comme
+ *   `activate` et comme `type`. `Tab+Enter` active l'élément suivant et `Enter+a` celui qui a le
+ *   focus : une règle qui refuse d'activer, ou de taper, les refuse, comme la porte les juge au plus
+ *   strict.
+ */
+function readingsOf({
+  keyAsCalled,
+  ...context
+}: JudgedContext): [PolicyContext, ...PolicyContext[]] {
+  const named: [PolicyContext, ...PolicyContext[]] = [context];
+  if (keyAsCalled) named.push({ ...context, key: keyAsCalled });
+  if (context.intent !== "unreadable_key") return named;
+  return [
+    ...named,
+    ...(["activate", "type"] as const).flatMap((intent) =>
+      named.map((reading) => ({ ...reading, intent })),
+    ),
+  ] as [PolicyContext, ...PolicyContext[]];
+}
+
+function evaluateOneReading(
   policy: ActionPolicy | null | undefined,
   context: PolicyContext,
 ): PolicyDecision {

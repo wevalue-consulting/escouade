@@ -23,6 +23,7 @@ import {
   auditEventVariant,
   RULE_REFUSAL_EVENT_TYPES,
 } from "@openbot/shared/audit-filters";
+import { HELD_KEY_NAMES } from "@openbot/shared/touches";
 import {
   and,
   eq,
@@ -102,19 +103,21 @@ export function effectCondition(value: string | undefined) {
 }
 
 /**
- * The keys that press what a form activates, after `mainKey` in `computer/gateway.ts` drops the
- * modifiers held for them. `Shift+Enter` is Enter; `Shift++` is the plus key itself.
+ * Escouade (#998) : `readKey` (`shared/touches.ts`) recopié en SQL, sans la casse comme lui. Des
+ * touches de modification tenues, chacune sous un de ses noms, puis une touche principale, qui peut
+ * être « + » : la combinaison se lit. Toute autre est illisible (`Enter+a`, `Tab+Enter`, `++Enter`).
  */
-const ACTIVATING = "(Enter|NumpadEnter|Space| |\n|\r)";
-/*
- * `mainKey` splits on a `+` only when it follows a character it has not just split on, so a key
- * activates when it is one of the above alone, after an even run of `+` from the start (each pair a
- * plus key and its separator), or after an odd run of `+` that follows anything else.
- */
-const ACTIVATING_KEY = `^(\\+\\+)*${ACTIVATING}$|[^+](\\+\\+)*\\+${ACTIVATING}$`;
+const HELD = `^(\\s*(${HELD_KEY_NAMES.join("|")})\\s*\\+)*`;
+const READABLE_KEY = `${HELD}\\+?[^+]*$`;
+/** La touche principale est Entrée ou Espace, sous l'un de leurs noms (`activates`). */
+const ACTIVATING_KEY = `${HELD}(\\s*(enter|numpadenter|space)\\s*|[ \n\r])$`;
 
 function activatingKey() {
-  return sql`coalesce(${payloadText("key")} ~ ${ACTIVATING_KEY}, false)`;
+  return sql`coalesce(${payloadText("key")} ~* ${ACTIVATING_KEY}, false)`;
+}
+
+function unreadableKey() {
+  return sql`coalesce(${payloadText("key")} !~* ${READABLE_KEY}, false)`;
 }
 
 function actionIn(actions: string[]) {
@@ -145,6 +148,13 @@ function intentSql(intent: AuditIntent) {
         isComputerAction(),
         actionIn(["computer_key", "computer_type"]),
         sql`not ${activatingKey()}`,
+        sql`not ${unreadableKey()}`,
+      );
+    case "unreadable_key":
+      return and(
+        isComputerAction(),
+        actionIn(["computer_key", "computer_type"]),
+        unreadableKey(),
       );
     case "navigate":
       return and(isComputerAction(), actionIn(["computer_navigate"]));
@@ -177,6 +187,7 @@ function intentSql(intent: AuditIntent) {
 const KNOWN_INTENTS = new Set<string>([
   "activate",
   "type",
+  "unreadable_key",
   "navigate",
   "read",
   "read_file",

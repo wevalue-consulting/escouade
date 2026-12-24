@@ -29,6 +29,7 @@ import type { AuditEffect, AuditIntent } from "./audit-filters";
 export const AUDIT_INTENT_WORDS_FR: Readonly<Record<AuditIntent, string>> = {
   activate: "Activer un bouton ou un lien",
   type: "Saisir du texte ou appuyer sur une touche",
+  unreadable_key: "Presser une combinaison de touches illisible",
   navigate: "Ouvrir une page",
   read: "Faire défiler ou lire une page",
   read_file: "Lire un fichier",

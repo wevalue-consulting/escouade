@@ -23,10 +23,11 @@ import {
   appCallPolicyContext,
   initiatorFromColumns,
 } from "../plugins/plugin-store/call-policy";
-import { describeFile, hostOf, intentOf } from "./gateway";
+import { describeFile, hostOf, intentOf, keyNames } from "./gateway";
 import {
   type ActionPolicy,
   evaluateActionPolicy,
+  type JudgedContext,
   type PolicyContext,
   type PolicyDecision,
   policyInitiator,
@@ -129,7 +130,7 @@ export function contextFromAuditPayload(
    * payload read on its own, the payload's `initiator` is read instead.
    */
   recorded?: AuditInitiator,
-): PolicyContext | null {
+): JudgedContext | null {
   const action = payload.action;
   const bot = payload.bot;
   if (typeof action !== "string" || typeof bot !== "string") return null;
@@ -140,7 +141,10 @@ export function contextFromAuditPayload(
   const text = (value: unknown): string =>
     typeof value === "string" ? value : "";
   const page = text(payload.page);
+  // Escouade (#998) : une ligne d'avant porte la touche de l'appel, une ligne d'après son nom lu par la
+  // porte, et `keyAsCalled` s'il diffère. Les deux se rejugent comme la passerelle a jugé.
   const key = text(payload.key);
+  const keyAsCalled = text(payload.keyAsCalled);
   const file = text(payload.file);
 
   // Stored as an object on element actions, absent on file and command actions, and the literal
@@ -158,7 +162,9 @@ export function contextFromAuditPayload(
     actor: { id: text(payload.actor) },
     page: { url: page, host: hostOf(page) },
     ...(intent ? { intent } : {}),
-    key,
+    key: "",
+    ...keyNames(key),
+    ...(keyAsCalled ? { keyAsCalled } : {}),
     element: {
       // The ref travels beside the element on the row, not inside it.
       ref: text(payload.ref),
@@ -226,7 +232,7 @@ function replayable(
 ): {
   kind: DryRunChange["kind"];
   action: string;
-  context: PolicyContext;
+  context: JudgedContext;
   was: DryRunChange["was"];
 } | null {
   if (event.eventType.startsWith("mcp.call_")) {

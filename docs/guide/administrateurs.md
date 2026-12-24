@@ -2326,7 +2326,8 @@ gèrent dans **Administration → Règles d'action**, ou dans `AGENT_COMPUTER_PO
 - `"mode": "dry-run"` applique les règles sans bloquer et les inscrit au registre : utile pour
   tester une règle sur l'activité réelle avant de l'activer.
 
-Champs utilisables : `tool.name`, `intent` (`read`, `navigate`, `type`, `activate`, `read_file`,
+Champs utilisables : `tool.name`, `intent` (`read`, `navigate`, `type`, `activate`,
+`unreadable_key` (une combinaison de touches illisible, plus bas), `read_file`,
 `write_file`, `download_file`, `list_files`, `read_tool`, `write_tool`, `run_command`), `bot.id`,
 `actor.id`, `page.url`, `page.host`, `element.role`, `element.name`, `element.type`,
 `element.ref` (le bouton, le lien ou le champ que l'action presse ou remplit), `key` (la touche
@@ -2335,6 +2336,19 @@ lancé l'action, par exemple une routine).
 
 Exemple : interdire le terminal aux tâches lancées sans personne devant l'écran :
 `initiator.kind == "routine" && intent == "run_command"`.
+
+**Le nom d'une touche** (#998). `key` porte un seul nom par touche, quel que soit celui que le
+collègue IA a écrit : les touches tenues d'abord, dans l'ordre `Control`, `Meta`, `Alt`, `Shift`, puis
+la touche, avec `Enter` et `Space` pour tous leurs noms. `key == "Control+Enter"` arrête ainsi
+`ControlLeft+Enter`. Une règle `deny` écrite avant pour un autre nom tient toujours. Une règle `allow`,
+elle, doit nommer la touche sous ce nom : `key == "ControlOrMeta+a"` seul n'autorise plus rien,
+écrivez `key in ["Control+a", "ControlOrMeta+a"]`.
+
+**Une combinaison illisible**, comme `Tab+Enter` ou `Enter+a`, presse ses touches l'une après l'autre.
+Son intention est `unreadable_key`. Une règle qui refuse `activate` ou `type` l'arrête aussi ; pour
+n'arrêter qu'elle : `intent == "unreadable_key"`. Elle n'est autorisée que si vos règles `allow`
+laissent passer les trois intentions, ce que fait `true`. Le filtre **Action** du registre la montre à
+part : « Presser une combinaison de touches illisible ».
 
 Une règle sur l'élément vaut aussi pour une touche : **Entrée** ou **Espace** sans élément nommé
 presse celui qui a le focus, et la règle le voit quand Escouade sait lequel l'a et qu'il change sa

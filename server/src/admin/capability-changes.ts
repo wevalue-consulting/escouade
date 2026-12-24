@@ -255,7 +255,7 @@ type ActivityMapping = {
   counts: string;
 };
 
-const CLOUD_BROWSER_INTENTS = "navigate,activate,type,read";
+const CLOUD_BROWSER_INTENTS = "navigate,activate,type,unreadable_key,read";
 const CLOUD_COMPUTER_INTENTS =
   "read_file,download_file,write_file,list_files,run_command";
 
