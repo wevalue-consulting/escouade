@@ -4909,7 +4909,8 @@ qu'Escouade n'a pas pu lire, le message prend toute la fenêtre.
 - **Retour à l'accueil** ouvre l'accueil, même quand toute la fenêtre est en panne.
 - Hors ligne, l'écran vous le dit, et **Réessayer** attend le retour du réseau.
 - Après une mise à jour, il peut manquer un morceau d'interface à une page restée ouverte. L'écran le
-  dit, et son bouton devient **Recharger la page**. Rien ne se recharge sans vous.
+  dit, et son bouton devient **Recharger la page**. À l'ouverture d'un écran, la page se recharge
+  parfois d'elle-même, une seule fois ; l'écran de panne ne vient que si cela n'a pas suffi.
 
 L'écran ne montre pas le détail technique. Au clavier et avec un lecteur d'écran, le focus va à son
 titre, puis au titre de la page une fois rouverte. Si votre session est finie, vous arrivez à la page de

@@ -9,22 +9,24 @@ const FRAME_READS_MS = 1000;
 /** Les routeurs dont une page se rouvre en ce moment : un essai à la fois. */
 const enEssai = new WeakSet<AnyRouter>();
 
-/** Le dernier essai : l'adresse rouverte, et quand. */
-const dernierEssai = new WeakMap<AnyRouter, { href: string; fin: number }>();
+/** Un essai : l'adresse rouverte, ce qui dit qu'il est fini, et quand il l'a été. */
+type Essai = { href: string; fini: Promise<void>; fin: number | null };
+
+const dernierEssai = new WeakMap<AnyRouter, Essai>();
 
 /** Une page rouverte lit d'abord, et peut casser un moment après : c'est encore le même essai. */
 const SAME_TRY_MS = 10_000;
 
 /**
- * Un écran de panne qui se monte à l'adresse que l'on vient de rouvrir : l'essai a échoué. L'écran
- * d'avant est parti avec son état, remplacé par la coquille d'attente ou par la page elle-même.
+ * L'essai dont vient un écran de panne qui se monte : celui de cette adresse, en cours (`fin` à null)
+ * ou à peine fini. L'écran d'avant est parti avec son état, remplacé par la coquille d'attente ou par
+ * la page elle-même. Fini, il a échoué, puisque la page casse encore ; en cours, on ne le sait pas.
  */
-export function essaiEchoue(router: AnyRouter): boolean {
+export function essaiDe(router: AnyRouter): Essai | null {
   const essai = dernierEssai.get(router);
-  return (
-    essai?.href === router.state.location.href &&
-    Date.now() - essai.fin < SAME_TRY_MS
-  );
+  if (essai?.href !== router.state.location.href) return null;
+  if (essai.fin !== null && Date.now() - essai.fin >= SAME_TRY_MS) return null;
+  return essai;
 }
 
 /**
@@ -72,9 +74,15 @@ export async function reessayerPage(
         new Promise((resolve) => setTimeout(resolve, FRAME_READS_MS)),
       ]);
     const href = versAccueil ? "/" : router.state.location.href;
-    dernierEssai.set(router, { href, fin: Number.POSITIVE_INFINITY });
-    await (versAccueil ? router.navigate({ to: "/" }) : router.invalidate());
-    dernierEssai.set(router, { href, fin: Date.now() });
+    const { promise: fini, resolve } = Promise.withResolvers<void>();
+    const essai: Essai = { href, fini, fin: null };
+    dernierEssai.set(router, essai);
+    try {
+      await (versAccueil ? router.navigate({ to: "/" }) : router.invalidate());
+    } finally {
+      essai.fin = Date.now();
+      resolve();
+    }
   } finally {
     enEssai.delete(router);
   }

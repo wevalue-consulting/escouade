@@ -23,11 +23,7 @@ import { useOptionalSidebar } from "@/components/ui/sidebar";
 import { t } from "@/lib/i18n";
 import { useOnline } from "@/lib/online";
 import { PRODUCT } from "@/lib/product-name";
-import {
-  essaiEchoue,
-  morceauManquant,
-  reessayerPage,
-} from "@/lib/reessayer-page";
+import { essaiDe, morceauManquant, reessayerPage } from "@/lib/reessayer-page";
 import { focusArrival, focusLost, screenTarget } from "@/lib/screen-focus";
 
 /**
@@ -79,8 +75,9 @@ function Panne({ error }: { error: unknown }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const online = useOnline();
-  const [etat, setEtat] = useState<"arrivee" | "essai" | "echec">(() =>
-    essaiEchoue(router) ? "echec" : "arrivee",
+  const [venuDe] = useState(() => essaiDe(router));
+  const [etat, setEtat] = useState<"arrivee" | "essai" | "echec">(
+    venuDe === null ? "arrivee" : venuDe.fin === null ? "essai" : "echec",
   );
   const titre = useRef<HTMLHeadingElement>(null);
   const monte = useRef(false);
@@ -116,6 +113,12 @@ function Panne({ error }: { error: unknown }) {
       });
     };
   }, [router]);
+
+  // Monté pendant l'essai, il n'a échoué que si cet écran est encore là quand il finit.
+  useEffect(() => {
+    if (!venuDe || venuDe.fin !== null) return;
+    void venuDe.fini.then(() => setEtat("echec"));
+  }, [venuDe]);
 
   const bloque = !online || etat === "essai";
   const rouvrir = async (versAccueil: boolean) => {

@@ -39,11 +39,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { setLocale } from "@/lib/i18n";
-import {
-  essaiEchoue,
-  morceauManquant,
-  reessayerPage,
-} from "@/lib/reessayer-page";
+import { essaiDe, morceauManquant, reessayerPage } from "@/lib/reessayer-page";
 import { screenTarget } from "@/lib/screen-focus";
 import { router as appRouter } from "@/router";
 import { routeTree } from "@/routeTree.gen";
@@ -260,6 +256,57 @@ describe("une panne du cadre", () => {
     });
   });
 
+  test("l'échec ne se dit qu'une fois l'essai fini, jamais quand il réussit", async () => {
+    for (const { bouton, depuis, me } of [
+      { bouton: accueil, depuis: "/bots", me: 200 },
+      { bouton: accueil, depuis: "/", me: 200 },
+      { bouton: reessayer, depuis: "/bots", me: 200 },
+      { bouton: accueil, depuis: "/bots", me: 500 },
+      { bouton: reessayer, depuis: "/bots", me: 500 },
+    ]) {
+      serveur.me = 500;
+      const { panne } = ouvrir(depuis);
+      await panne();
+      const dits: string[] = [];
+      const noter = () => {
+        const texte = dit();
+        if (texte && texte !== dits.at(-1)) dits.push(texte);
+      };
+      const suivi = new MutationObserver(noter);
+      suivi.observe(document.body, {
+        childList: true,
+        characterData: true,
+        subtree: true,
+      });
+      serveur.me = me;
+      serveur.lent = 300;
+      const lu = serveur.meLu;
+      fireEvent.click(bouton());
+      if (me === 200)
+        await waitFor(
+          () =>
+            expect(
+              document.querySelector('[data-slot="sidebar"]'),
+            ).not.toBeNull(),
+          { timeout: 4000 },
+        );
+      else
+        await waitFor(
+          () => expect(dit()).toBe("La page n'a toujours pas pu s'afficher."),
+          { timeout: 4000 },
+        );
+      noter();
+      suivi.disconnect();
+      expect(serveur.meLu).toBeGreaterThan(lu);
+      expect(dits).toEqual([
+        "Nouvel essai en cours…",
+        ...(me === 200 ? [] : ["La page n'a toujours pas pu s'afficher."]),
+      ]);
+      serveur.lent = 0;
+      cleanup();
+    }
+  }, 25_000);
+
   test("la page rétablie a le focus, par l'un ou l'autre bouton, même lente à revenir", async () => {
     for (const bouton of [reessayer, accueil]) {
       serveur.me = 500;
@@ -421,9 +468,10 @@ describe("un essai", () => {
     const premier = reessayerPage(router, client);
     await reessayerPage(router, client);
     await waitFor(() => expect(compte.invalidate).toBe(1));
-    expect(essaiEchoue(router)).toBe(true);
+    expect(essaiDe(router)?.fin).toBeNull();
     finir();
     await premier;
+    expect(essaiDe(router)?.fin).toBeNumber();
     expect(compte.invalidate).toBe(1);
     await reessayerPage(router, client);
     expect(compte.invalidate).toBe(2);
@@ -471,10 +519,10 @@ describe("un essai", () => {
     const { finir, router } = routeurLent();
     finir();
     await reessayerPage(router, new QueryClient());
-    expect(essaiEchoue(router)).toBe(true);
+    expect(essaiDe(router)?.fin).toBeNumber();
     (router as { state: { location: { href: string } } }).state.location.href =
       "/routines";
-    expect(essaiEchoue(router)).toBe(false);
+    expect(essaiDe(router)).toBeNull();
   });
 });
 
