@@ -298,6 +298,9 @@ function usePingNotifications(
   const suggestions = useQuery({
     ...proactiveSuggestionsQueryOptions(),
     enabled: false,
+    // Onglet au fond, une relance resterait suspendue, et les avis suivants avec elle (#2201).
+    retry: false,
+    networkMode: "always",
   });
   const seen = useRef<string | null | undefined>(undefined);
   const names = useRef(bots);
@@ -335,16 +338,12 @@ function usePingNotifications(
 }
 
 /**
- * The badge on the sidebar's Bots item: how many things wait on this person across all their Bots,
- * or a dot when the only news is something unread. Opening Bots lists what is behind the number
- * first, under Needs you.
+ * Ce qui attend la personne, et les avis du navigateur qui le disent.
  *
- * It also sends the browser notifications, since it is the one piece of the app that is always on
- * screen and always reading this.
- *
- * Renders nothing when nothing is waiting, so a quiet day costs the sidebar nothing.
+ * Escouade (#2201) : à part de la pastille, pour les écrans sans barre latérale de l'application
+ * (Paramètres, Administration), où rien ne prévenait.
  */
-export function BotsNavBadge() {
+function useCeQuiAttend(): BotAttention[] | undefined {
   /*
    * Escouade (#2150) : un onglet au fond continue de demander ce qui attend, mais seulement si la
    * personne a activé les notifications. Sans elles, personne ne verrait la réponse.
@@ -356,7 +355,27 @@ export function BotsNavBadge() {
   const lastPing = useQuery(lastPingQueryOptions());
   useAttentionNotifications(attention.data);
   usePingNotifications(lastPing.data, attention.data);
-  const bots = attention.data ?? [];
+  return attention.data;
+}
+
+/** Les avis sans la pastille, pour un écran qui ne la montre pas. Ne dessine rien. */
+export function AvisDuNavigateur() {
+  useCeQuiAttend();
+  return null;
+}
+
+/**
+ * The badge on the sidebar's Bots item: how many things wait on this person across all their Bots,
+ * or a dot when the only news is something unread. Opening Bots lists what is behind the number
+ * first, under Needs you.
+ *
+ * It also sends the browser notifications, since it is the one piece of the app that is always on
+ * screen and always reading this.
+ *
+ * Renders nothing when nothing is waiting, so a quiet day costs the sidebar nothing.
+ */
+export function BotsNavBadge() {
+  const bots = useCeQuiAttend() ?? [];
   const waiting = bots.reduce((total, bot) => total + waitingOnYou(bot), 0);
   if (waiting > 0) {
     return (

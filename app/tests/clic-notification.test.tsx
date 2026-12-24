@@ -24,7 +24,10 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
-import { BotsNavBadge } from "@/components/bot-profile/attention";
+import {
+  AvisDuNavigateur,
+  BotsNavBadge,
+} from "@/components/bot-profile/attention";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { refreshNotificationPermission } from "@/lib/notifications/permission";
 import { awayFromOpenBot } from "./desktop-notifications.fixture";
@@ -98,8 +101,9 @@ let reponse: { bots: object[]; lastPingId: string | null };
 let lectures = 0;
 /** Les lectures à faire échouer, avant que le serveur ne réponde de nouveau. */
 let pannes = 0;
+let pannesDesSuggestions = 0;
 
-async function ouvrir() {
+async function ouvrir(Ecran: () => React.ReactNode = BotsNavBadge) {
   reponse = { bots: [veille()], lastPingId: null };
   lectures = 0;
   globalThis.fetch = Object.assign(
@@ -112,6 +116,10 @@ async function ouvrir() {
         }
         return Response.json(reponse);
       }
+      if (pannesDesSuggestions > 0) {
+        pannesDesSuggestions -= 1;
+        throw new TypeError("Failed to fetch");
+      }
       return Response.json({ suggestions: [] });
     },
     { preconnect: originalFetch.preconnect },
@@ -121,7 +129,7 @@ async function ouvrir() {
     defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
   });
   const router = createRouter({
-    routeTree: createRootRoute({ component: BotsNavBadge }),
+    routeTree: createRootRoute({ component: () => <Ecran /> }),
     history: createMemoryHistory({ initialEntries: ["/channel/autre"] }),
   });
   render(
@@ -316,3 +324,44 @@ test.each(["default", "denied"] as const)(
     expect(await uneMinute(false)).toBe(0);
   },
 );
+
+test("un écran sans pastille prévient aussi, et le clic ouvre ce qui attend (#2201)", async () => {
+  navigateur("granted");
+  const { router, relire } = await ouvrir(AvisDuNavigateur);
+  reponse = {
+    ...reponse,
+    bots: [veille({ approvals: 1, waitingIn: "c-1" })],
+  };
+  await relire();
+  await waitFor(() => expect(avis).toHaveLength(1));
+  act(() => avis[0]?.onclick?.());
+  expect(router.history.location.pathname).toBe("/channel/c-1");
+});
+
+test("Paramètres et Administration branchent les avis (#2201)", async () => {
+  for (const ecran of ["settings", "admin"])
+    expect(
+      await Bun.file(
+        new URL(`../src/routes/_authed/${ecran}/route.tsx`, import.meta.url),
+      ).text(),
+    ).toContain("<AvisDuNavigateur />");
+});
+
+test("une lecture ratée des points de suivi, onglet au fond, n'arrête pas les avis suivants (#2201)", async () => {
+  navigateur("granted");
+  const { relire } = await ouvrir();
+  act(() => focusManager.setFocused(false));
+  pannesDesSuggestions = 1;
+  try {
+    for (const [ping, montres] of [
+      ["avis-1", 1],
+      ["avis-2", 2],
+    ] as const) {
+      reponse = { ...reponse, lastPingId: ping };
+      await relire();
+      await waitFor(() => expect(avis).toHaveLength(montres));
+    }
+  } finally {
+    pannesDesSuggestions = 0;
+  }
+});
