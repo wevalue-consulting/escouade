@@ -688,6 +688,33 @@ export const REGISTER: MutationEntry[] = [
     ],
     why: "#341 : le jeton Google Drive ou Notion d'une personne retirée, ou d'un connecteur retiré, resterait valable chez le fournisseur.",
   },
+  {
+    id: "memory-import-cut-as-whole",
+    kind: "absent-vs-unreadable",
+    path: "server/src/memory/ingestion.ts",
+    find: "(truncated && !listed) || ",
+    replace: "",
+    tests: ["server/tests/memory.test.ts"],
+    why: "#1318 : un fichier que l'application n'a lu qu'en partie serait importé comme s'il était entier, sans l'avis d'extrait.",
+  },
+  {
+    id: "memory-import-own-cut-unsaid",
+    kind: "absent-vs-unreadable",
+    path: "server/src/memory/ingestion.ts",
+    find: "content.length > MAX_IMPORTED_CHARACTERS",
+    replace: "false",
+    tests: ["server/tests/memory.test.ts"],
+    why: "#1318 : la borne d'un souvenir importé couperait un long texte sans le dire.",
+  },
+  {
+    id: "plugin-call-drops-truncated",
+    kind: "call-made",
+    path: "server/src/plugins/plugin-store/calls.ts",
+    find: "...(result.truncated ? { truncated: true } : {}),",
+    replace: "",
+    tests: ["server/tests/memory-store.integration.test.ts"],
+    why: "#1318 : la coupe dite par le connecteur n'arriverait plus à la synchronisation d'une source de mémoire.",
+  },
 ];
 
 /** Where in `source` the entry's expression starts, or a sentence saying why it cannot be found. */

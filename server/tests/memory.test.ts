@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { AuthenticatedActor } from "../src/auth/guards";
 import type { MemoryIngestion } from "../src/memory/ingestion";
 import {
+  IMPORTED_EXTRACT_NOTICE,
   normalizeConnectorRecords,
   quoteMemoryContext,
 } from "../src/memory/ingestion";
@@ -109,6 +110,40 @@ test("connector ingestion refuses oversized responses and bounds record count", 
       ),
     ).length,
   ).toBe(50);
+});
+
+test("#1318 : un texte lu en partie, ou plus long qu'un souvenir, est importé avec l'avis d'extrait en tête", () => {
+  const notice = `${IMPORTED_EXTRACT_NOTICE}\n\n`;
+  const [whole] = normalizeConnectorRecords("note.txt\n\nTexte entier");
+  expect(whole?.content).toBe("note.txt\n\nTexte entier");
+  // Le fichier lu en partie par l'application, court ou non, et le même en un seul enregistrement.
+  const [cut] = normalizeConnectorRecords("note.txt\n\nTexte entier", true);
+  expect(cut?.content).toBe(`${notice}note.txt\n\nTexte entier`);
+  // L'empreinte change avec l'avis : un souvenir déjà importé sans lui est remplacé.
+  expect(cut?.digest).not.toBe(whole?.digest);
+  expect(
+    normalizeConnectorRecords(JSON.stringify({ text: "Début" }), true)[0]
+      ?.content,
+  ).toBe(`${notice}Début`);
+
+  // La borne d'un souvenir coupe aussi : 6 000 caractères passent entiers, 6 001 portent l'avis.
+  expect(normalizeConnectorRecords("a".repeat(6000))[0]?.content).toBe(
+    "a".repeat(6000),
+  );
+  const [long] = normalizeConnectorRecords("a".repeat(6001));
+  expect(long?.content).toStartWith(`${notice}aaa`);
+  expect(long?.content).toHaveLength(6000);
+  // Jamais au milieu d'un caractère, et l'avis survit à la coupe d'un rappel.
+  const [emoji] = normalizeConnectorRecords("😀".repeat(3001));
+  expect(emoji?.content.isWellFormed()).toBe(true);
+
+  // Une liste incomplète : chaque élément lu est entier, sauf celui qui dépasse la borne.
+  const list = normalizeConnectorRecords(
+    JSON.stringify({ items: [{ text: "un" }, { text: "b".repeat(7000) }] }),
+    true,
+  );
+  expect(list[0]?.content).toBe("un");
+  expect(list[1]?.content).toStartWith(notice);
 });
 
 test("every memory tool can be offered to a remote Bot as JSON Schema", async () => {

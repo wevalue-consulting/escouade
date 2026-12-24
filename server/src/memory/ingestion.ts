@@ -1,6 +1,7 @@
 import { sourceThreadId } from "../agents/source-thread";
 import { createHash } from "node:crypto";
 import { readConnectPrompt } from "@openbot/shared/connect-prompt";
+import { cutAtCodeUnits } from "../channels/text";
 import { accessFor } from "../plugins/access";
 import type { Decides } from "../plugins/broker";
 import { catalogueEntry } from "../plugins/catalogue";
@@ -18,7 +19,25 @@ import {
 const TEXT_FIELDS = ["content", "text", "body", "markdown", "result"] as const;
 const IDENTITY_FIELDS = new Set(["id", "title", "name", "url", "webViewLink"]);
 
-export function normalizeConnectorRecords(text: string): ImportedMemory[] {
+/** Caractères au plus d'un souvenir importé, avis d'extrait compris. */
+const MAX_IMPORTED_CHARACTERS = 6000;
+
+/**
+ * Escouade (#1318) : l'avis d'un souvenir importé qui n'a pas tout le texte de sa source. En tête, et
+ * non à la fin : un rappel peut couper encore le souvenir (`quoteMemoryContext`), et l'avis reste.
+ */
+export const IMPORTED_EXTRACT_NOTICE =
+  "[Extrait : ce souvenir ne contient que le début de ce que la source a donné. La suite n'a pas été importée.]";
+
+/**
+ * `truncated` dit que l'application n'a pas tout lu (`McpCallResult.truncated`), par exemple un long
+ * fichier. L'avis va alors sur le texte lu, quand la réponse est un seul texte : dans une liste,
+ * chaque élément lu est entier.
+ */
+export function normalizeConnectorRecords(
+  text: string,
+  truncated = false,
+): ImportedMemory[] {
   if (Buffer.byteLength(text) > 262_144)
     throw new MemoryRefusedError(
       "The connected app response is too large. Narrow the source search.",
@@ -47,6 +66,7 @@ export function normalizeConnectorRecords(text: string): ImportedMemory[] {
     : Array.isArray(nested)
       ? nested
       : [parsed];
+  const listed = Array.isArray(parsed) || Array.isArray(nested);
   return values.slice(0, 50).flatMap((value, index) => {
     const object = value && typeof value === "object" ? value : null;
     // A record that is one block of text plus identity (DeepWiki's `{ result }`, a note's
@@ -70,6 +90,9 @@ export function normalizeConnectorRecords(text: string): ImportedMemory[] {
             ? JSON.stringify(value)
             : String(value ?? "");
     if (!content.trim()) return [];
+    const extract =
+      (truncated && !listed) || content.length > MAX_IMPORTED_CHARACTERS;
+    const kept = extract ? `${IMPORTED_EXTRACT_NOTICE}\n\n${content}` : content;
     const externalId =
       object && "id" in object
         ? String(object.id)
@@ -93,9 +116,9 @@ export function normalizeConnectorRecords(text: string): ImportedMemory[] {
     return [
       {
         externalId: externalId.slice(0, 500),
-        content: content.slice(0, 6000),
+        content: cutAtCodeUnits(kept, MAX_IMPORTED_CHARACTERS),
         provenance: `${title}${url ? ` (${url})` : ""}`.slice(0, 500),
-        digest: createHash("sha256").update(content).digest("hex"),
+        digest: createHash("sha256").update(kept).digest("hex"),
       },
     ];
   });
@@ -280,7 +303,10 @@ export function createMemoryIngestion(options: {
         throw new MemoryRefusedError(
           "The connected app could not be read. Check its connection and source settings.",
         );
-      const records = normalizeConnectorRecords(result.text);
+      const records = normalizeConnectorRecords(
+        result.text,
+        result.truncated === true,
+      );
       await store.completeSync(
         ownerUserId,
         id,

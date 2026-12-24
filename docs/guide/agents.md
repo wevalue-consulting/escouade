@@ -4614,6 +4614,12 @@ ce défaut.
 Si la source utilise un compte partagé, votre service doit pouvoir la lire. Escouade vérifie ce
 droit à l'ajout, à chaque synchronisation et avant de rappeler un souvenir issu de cette source.
 
+**Un long fichier n'est retenu qu'en partie** (#1318). Un souvenir importé fait 6 000 caractères au
+plus, et l'application peut elle-même s'arrêter avant la fin d'un long fichier. Le souvenir commence
+alors par « [Extrait : ce souvenir ne contient que le début de ce que la source a donné. La suite
+n'a pas été importée.] », que vous et votre collègue IA lisez. Pour travailler sur tout le fichier,
+demandez-lui de le lire dans la conversation.
+
 **Retrouver un souvenir par le sens** (#8). Quand un collègue IA cherche dans votre mémoire, il
 trouve les souvenirs qui contiennent les mots cherchés, et aussi ceux qui en sont proches par le
 sens : « dépenses » retrouve « Le budget de la direction est voté en mars ». Pour cela, le texte de

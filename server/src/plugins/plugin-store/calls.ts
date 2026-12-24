@@ -332,6 +332,7 @@ export function callMethods(context: StoreContext) {
       text: string;
       isError: boolean;
       note?: string;
+      truncated?: boolean;
       recheckSourceService?: true;
       gristOrganizations?: readonly string[];
       /**
@@ -1882,6 +1883,7 @@ export function callMethods(context: StoreContext) {
           text: string;
           isError: boolean;
           note?: string;
+          truncated?: boolean;
           gristOrganizations?: readonly string[];
         };
         if (gristByService) return deliverGrist(answer);
@@ -2213,6 +2215,8 @@ export function callMethods(context: StoreContext) {
             text: result.text,
             isError: result.isError,
             ...(result.note ? { note: result.note } : {}),
+            // Escouade (#1318) : une source de mémoire n'importe pas un texte coupé comme entier.
+            ...(result.truncated ? { truncated: true } : {}),
             ...(gristByService && result.gristOrganizations
               ? { gristOrganizations: result.gristOrganizations }
               : {}),
