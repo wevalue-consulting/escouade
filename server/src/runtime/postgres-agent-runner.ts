@@ -1351,8 +1351,22 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
               target: localThreads.id,
               set: { agentId: run.agentId, messages: written, updatedAt: now },
             });
+          /*
+           * Escouade (#774) : L'ORDRE D'ARRIVÉE, PAS SEULEMENT L'HEURE. L'heure d'un run vient de
+           * l'horloge du serveur, à la milliseconde : deux runs courts d'une conversation peuvent
+           * porter la même, et Postgres les rendait alors dans un ordre quelconque. Chaque run est
+           * donc daté après le dernier déjà écrit, d'une microseconde s'il le faut (la précision de
+           * la colonne). La ligne de la conversation, verrouillée plus haut dans la transaction,
+           * fait passer les écritures une par une, même entre deux serveurs.
+           */
           if (!refaite)
-            await tx.insert(localThreadRuns).values(row).onConflictDoNothing();
+            await tx
+              .insert(localThreadRuns)
+              .values({
+                ...row,
+                createdAt: sql`greatest(${row.createdAt.toISOString()}::timestamptz, (select max("created_at") + interval '1 microsecond' from "local_thread_runs" where "thread_id" = ${threadId}))`,
+              })
+              .onConflictDoNothing();
         })
         .catch((error) => {
           /*

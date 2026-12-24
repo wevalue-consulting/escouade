@@ -370,14 +370,14 @@ export type FileDAttenteDeps = {
    * est en mémoire (spec 12). Absent, la base seule répond.
    */
   running?: (threadId: string) => boolean;
+  /** Escouade (#2151) : vrai quand la base n'a pas encore pu enregistrer le dernier tour de ce fil. */
+  enRetard?: (threadId: string) => boolean;
   /**
    * Vrai quand ce message est déjà dans le fil tel que ce processus le tient en mémoire : un run fini
    * y est avant que son instantané soit écrit en base (`PostgresAgentRunner.peekThread`). Absent,
    * la base seule répond.
    */
   inMemory?: (threadId: string, messageId: string) => boolean;
-  /** Escouade (#2151) : vrai quand la base n'a pas encore pu enregistrer le dernier tour de ce fil. */
-  enRetard?: (threadId: string) => boolean;
 };
 
 export type FileDAttente = ReturnType<typeof createFileDAttente>;
