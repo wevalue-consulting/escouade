@@ -22,16 +22,11 @@ import { answeredBy } from "@openbot/shared/handoff-markers";
 import { isMinutesMessage } from "@openbot/shared/meeting-minutes";
 import type { ReactionDuCollegue } from "@openbot/shared/reactions";
 import {
-  OUTILS_DONNEES_OUVERTES_PREFIXE,
-  sansLigneDesSources,
-} from "@openbot/shared/sources-lues";
-import {
   readSpreadsheetCut,
   SPREADSHEET_CUT_HEADER,
   type SpreadsheetCut,
 } from "@openbot/shared/spreadsheet-cut";
 import { SUBAGENT_TOOL } from "@openbot/shared/subagent";
-import { OUTILS_LEGIFRANCE_PREFIXE } from "@openbot/shared/textes-lus";
 import { answersTheModel, ownToolSubject } from "@openbot/shared/tool-name";
 import { SEARCH_TOOLS, toolsFound } from "@openbot/shared/tool-search";
 import {
@@ -132,16 +127,6 @@ import {
   toolResultRemarkPlugins,
 } from "@/lib/markdown";
 import { useOnline } from "@/lib/online";
-import {
-  creneauxPourPersonne,
-  creneauxVusPourPersonne,
-  estUneRechercheDeCreneaux,
-} from "@/lib/plugins/agenda-creneaux";
-import {
-  estUneLectureAgenda,
-  evenementsPourPersonne,
-  lectureAgendaPourPersonne,
-} from "@/lib/plugins/agenda-evenements";
 import { mailWords, SEND_MAIL_TOOL } from "@/lib/plugins/recu-courriel";
 import {
   type confirmationSuite,
@@ -190,10 +175,8 @@ import {
 } from "./chat-messages";
 import { splitChatOrigin } from "./chat-origin";
 import type { QueuedMessage } from "./composer";
-import { CreneauxLibres } from "./creneaux-libres";
 import { FollowScroll, RESUME_PX, useFollowIntent } from "./follow-intent";
 import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
-import { LectureAgenda } from "./lecture-agenda";
 import { MessageMarks } from "./message-reactions";
 import { waitingForNetwork } from "./offline-notice";
 import { usePacedReveal } from "./paced-reveal";
@@ -204,6 +187,12 @@ import {
   TranscriptionsDuFil,
 } from "./relire-transcription";
 import { ResearchResults } from "./research-results";
+import {
+  ResultatAgenda,
+  refusAgendaEnTexteBrut,
+  sansLignePourEcran,
+  vueAgendaDuResultat,
+} from "./resultat-etape";
 import {
   LiveSpeaker,
   lignesDuTeteATete,
@@ -2670,31 +2659,14 @@ export function ServerToolLine({
    * server's copy is what the model is told and "Refused." in front of a reason is right for it.
    */
   const body = agendaForPerson(name, answer) ?? (refused ? reason : answer);
-  /*
-   * #1614 : une lecture d'agenda réussie, dite par un composant depuis sa partie structurée : chaque
-   * valeur d'un tiers y est un nœud de texte, jamais du Markdown (revues de la PR 1630).
-   */
-  const lectureAgenda =
-    running || refused || failed
-      ? undefined
-      : lectureAgendaPourPersonne(name, answer);
-  if (lectureAgenda)
-    return (
-      <ToolLine label={label} {...(detail ? { detail } : {})}>
-        <LectureAgenda vue={lectureAgenda} />
-      </ToolLine>
-    );
-  /*
-   * #1665 : de même, une recherche de créneaux libres. Des disponibilités incertaines ou un agenda
-   * nommé illisible sont une erreur du connecteur qui porte sa partie structurée : la ligne garde
-   * son statut d'échec, et le corps se lit comme les autres.
-   */
-  const creneauxLibres =
-    running || refused ? undefined : creneauxVusPourPersonne(name, answer);
-  if (creneauxLibres)
+  // #1905 : une lecture d'agenda ou une recherche de créneaux, dite comme dans une étape repliée.
+  const agenda = running
+    ? undefined
+    : vueAgendaDuResultat(name, answer, { refused, failed });
+  if (agenda)
     return (
       <ToolLine label={label} failed={failed} {...(detail ? { detail } : {})}>
-        <CreneauxLibres vue={creneauxLibres} />
+        <ResultatAgenda vue={agenda} />
       </ToolLine>
     );
   // A Team Bot asking to use this person's own account draws its consent card, not the sentence.
@@ -2827,10 +2799,7 @@ export function ServerToolLine({
       ) : shown &&
         (isEventTool(name) ||
           creationDocs ||
-          // #1614 : un refus d'une lecture d'agenda, en français, est du texte brut.
-          evenementsPourPersonne(name, answer) !== undefined ||
-          // #1665 : de même, un refus de texte fixe d'une recherche de créneaux.
-          creneauxPourPersonne(name, answer) !== undefined) ? (
+          refusAgendaEnTexteBrut(name, answer)) ? (
         <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
           {forDisplay(shown)}
         </p>
@@ -2844,13 +2813,7 @@ export function ServerToolLine({
           remarkPlugins={toolResultRemarkPlugins}
           translations={markdownTranslations()}
         >
-          {/* #874 : la partie structurée des données ouvertes est pour l'écran, pas pour la personne. #1614 : de même pour celle d'une lecture d'agenda. #1665 : et d'une recherche de créneaux. #1785 : et de Légifrance. */}
-          {name.startsWith(OUTILS_DONNEES_OUVERTES_PREFIXE) ||
-          name.startsWith(OUTILS_LEGIFRANCE_PREFIXE) ||
-          estUneLectureAgenda(name) ||
-          estUneRechercheDeCreneaux(name)
-            ? sansLigneDesSources(forDisplay(shown))
-            : forDisplay(shown)}
+          {sansLignePourEcran(name, forDisplay(shown))}
         </Streamdown>
       ) : null}
     </ToolLine>
