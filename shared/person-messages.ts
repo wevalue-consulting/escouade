@@ -74,6 +74,20 @@ const CATALOGUE = {
       "The request couldn't be processed. Reload the page, then try again.",
   } satisfies Entry<Record<never, never>>,
 
+  // Escouade (#955) : l'activité d'un collègue IA, dont une ligne peut finir avant qu'on l'arrête.
+  "handoff.not_stoppable": {
+    params: {},
+    fr: () =>
+      "Ce passage de relais n'est plus en cours ni en attente. Rechargez la page pour voir ce qu'il est devenu.",
+    en: () => "That delegated task is not running or queued.",
+  } satisfies Entry<Record<never, never>>,
+
+  "followup.not_cancellable": {
+    params: {},
+    fr: () => "Cette relance a déjà eu lieu ou a été annulée.",
+    en: () => "That follow-up has already run or was cancelled.",
+  } satisfies Entry<Record<never, never>>,
+
   "conversation.not_member": {
     params: {},
     fr: () => "Vous ne participez pas à cette conversation.",

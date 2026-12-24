@@ -7,6 +7,7 @@
  * and resetting it forgets what it knew about you. The Bot must be one the caller can reach, asked
  * of the profile store the way every other Bot route asks; a Bot they cannot see is "not found".
  */
+import { invalidRequest, personError } from "@openbot/shared/person-messages";
 import type { Context, MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import type { ActivityStore } from "../activity/activity";
@@ -347,17 +348,14 @@ export function createBotLifecycleRoutes(
       if (agent instanceof Response) return agent;
       const { id } = await body(context);
       if (typeof id !== "string" || !id)
-        return context.json({ error: "Which delegated task?" }, 400);
+        return context.json(invalidRequest("Which delegated task?"), 400);
       const stopped = await activity.stopHandoff(
         context.var.actor.id,
         agent.id,
         id,
       );
       if (!stopped)
-        return context.json(
-          { error: "That delegated task is not running or queued." },
-          404,
-        );
+        return context.json(personError("handoff.not_stoppable"), 404);
       await record(context, "bot.handoff_stopped", agent.id, {
         hop: stopped.key,
         to: stopped.toBotId,
@@ -371,13 +369,10 @@ export function createBotLifecycleRoutes(
     if (agent instanceof Response) return agent;
     const { id } = await body(context);
     if (typeof id !== "string" || !id)
-      return context.json({ error: "Which follow-up?" }, 400);
+      return context.json(invalidRequest("Which follow-up?"), 400);
     const cancelled = await wakeUps.cancel(context.var.actor.id, agent.id, id);
     if (!cancelled)
-      return context.json(
-        { error: "That follow-up has already run or was cancelled." },
-        404,
-      );
+      return context.json(personError("followup.not_cancellable"), 404);
     return context.json({ cancelled: true });
   });
 

@@ -2260,7 +2260,8 @@ pour lui écrire et lui confier une première tâche (#530).
 
 Dans cette liste, un relais entre collègues IA porte « Passage de relais », puis « Confié à » suivi
 du collègue IA à qui il l'a passé, ou « Demandé par » suivi de celui qui le lui a passé. **Arrêter**
-l'interrompt tant qu'il est en attente ou en cours. « Tâche confiée » désigne autre chose : la tâche
+l'interrompt tant qu'il est en attente ou en cours. Si l'arrêt échoue, ou l'annulation d'une relance,
+la ligne dit pourquoi (#955). « Tâche confiée » désigne autre chose : la tâche
 que vous démarrez depuis un point de suivi (#740, voir [Notifications](#notifications)).
 
 ## Valider ou refuser une action

@@ -3,6 +3,7 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { join } from "node:path";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { personError } from "@openbot/shared/person-messages";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -10,7 +11,8 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, render, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { BotActivitySections as Sections } from "@/components/bot-profile/activity";
 import { authKeys } from "@/lib/auth/queries";
 import { stopHandoffMutationOptions } from "@/lib/bot-lifecycle/mutations";
@@ -161,4 +163,63 @@ test("l'échec de l'arrêt d'un relais le nomme « passage de relais »", async 
       { client: queryClient, meta: undefined },
     ),
   ).rejects.toThrow("Impossible d'arrêter le passage de relais");
+});
+
+/** Le serveur refuse chaque appel ainsi ; la ligne est dessinée, et son bouton pressé. */
+async function refused(item: ActivityItem, name: string, answer: Response) {
+  globalThis.fetch = Object.assign(async () => answer.clone(), {
+    preconnect: () => undefined,
+  });
+  const view = await drawn([item], []);
+  expect(view.queryByRole("alert")).toBeNull();
+  const button = view.getByRole("button", { name });
+  await userEvent.setup({ document }).click(button);
+  const alert = await view.findByRole("alert");
+  // La personne peut réessayer.
+  await waitFor(() =>
+    expect(view.getByRole("button", { name }).hasAttribute("disabled")).toBe(
+      false,
+    ),
+  );
+  return alert.textContent;
+}
+
+test("un relais déjà fini, qu'on arrête : sa ligne le dit, en français (#955)", async () => {
+  expect(
+    await refused(
+      relais(),
+      "Arrêter",
+      Response.json(personError("handoff.not_stoppable"), { status: 404 }),
+    ),
+  ).toBe(
+    "Ce passage de relais n'est plus en cours ni en attente. Rechargez la page pour voir ce qu'il est devenu.",
+  );
+});
+
+test("une panne pendant l'arrêt d'un relais se dit sur sa ligne (#955)", async () => {
+  expect(
+    await refused(
+      relais(),
+      "Arrêter",
+      new Response("indisponible", { status: 502 }),
+    ),
+  ).toBe("Impossible d'arrêter le passage de relais");
+});
+
+test("une relance déjà faite, qu'on annule : sa ligne le dit, en français (#955)", async () => {
+  expect(
+    await refused(
+      relais({
+        id: "relance-1",
+        kind: "follow_up",
+        title: "Vérifier le dossier",
+        detail: null,
+        status: "scheduled",
+        stoppable: false,
+        cancellable: true,
+      }),
+      "Annuler",
+      Response.json(personError("followup.not_cancellable"), { status: 404 }),
+    ),
+  ).toBe("Cette relance a déjà eu lieu ou a été annulée.");
 });
