@@ -17,6 +17,7 @@ import { ServerToolLine } from "@/components/channels/chat-transcript";
 import { stepDetails } from "@/components/channels/tool-activity";
 import { RoutinesList } from "@/components/routines/routines-list";
 import { conversationLabel } from "@/lib/channels/label";
+import { outputOf } from "@/lib/computers/activity";
 import { setLocale } from "@/lib/i18n";
 import { PHRASES_ANGLAISES } from "@/lib/i18n/server-templates";
 import { serverWords } from "@/lib/i18n/server-words";
@@ -384,4 +385,34 @@ test("chaque phrase anglaise est encore écrite par le serveur, entière et tell
   );
   expect(absentes).toEqual([]);
   expect(ASSEMBLEES.filter((extrait) => !code.includes(extrait))).toEqual([]);
+});
+
+test("dans l'activité de l'écran, un refus parce qu'une personne a la main se lit en français (#2069)", () => {
+  setLocale("fr");
+  try {
+    // Les phrases exactes de l'ordinateur : l'une d'elles changée là-bas repasserait en anglais ici.
+    const ordinateur = readFileSync(
+      join(import.meta.dir, "../../agent-computer/src/control.ts"),
+      "utf8",
+    );
+    for (const [phrase, attendu] of [
+      [
+        "A person has control or has been asked to take control. Wait for them to hand it back before acting.",
+        /^Une personne a la main/,
+      ],
+      [
+        "Take a fresh browser snapshot after handback before acting.",
+        /^La main vient d'être rendue/,
+      ],
+      [
+        "A person's recording in this browser is still ending. Wait a moment before acting.",
+        /^Un enregistrement se termine/,
+      ],
+    ] as const) {
+      expect(ordinateur).toContain(`"${phrase}"`);
+      expect(outputOf({ ok: false, reason: phrase })).toMatch(attendu);
+    }
+  } finally {
+    setLocale("en");
+  }
 });

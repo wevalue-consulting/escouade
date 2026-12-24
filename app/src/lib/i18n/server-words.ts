@@ -136,6 +136,20 @@ const SERVER_WORDS_FR = new Map<string, string>([
     "Credential was not found or already revoked",
     "Cet identifiant n'existe plus, ou il est déjà révoqué.",
   ],
+  // Escouade (#2069) : l'ordinateur refuse d'agir, dans l'activité de son écran
+  // (`agent-computer/src/control.ts`). Ces phrases sont écrites pour le collègue IA.
+  [
+    "A person has control or has been asked to take control. Wait for them to hand it back before acting.",
+    "Une personne a la main, ou a été invitée à la prendre. Le collègue IA attend qu'elle la rende.",
+  ],
+  [
+    "Take a fresh browser snapshot after handback before acting.",
+    "La main vient d'être rendue. Le collègue IA doit relire la page avant d'agir.",
+  ],
+  [
+    "A person's recording in this browser is still ending. Wait a moment before acting.",
+    "Un enregistrement se termine dans ce navigateur. Le collègue IA doit attendre un instant.",
+  ],
 ]);
 
 /** Une phrase du serveur dans la langue de l'interface : traduite si elle est connue. */
