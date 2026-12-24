@@ -2188,7 +2188,8 @@ réponse permanente, et seulement son titre sous **Vigilance renforcée** ; les 
 2 000 caractères. **Autoriser une fois** lançait pourtant toute l'action, que l'agent n'avait pas
 lue. Rien n'est refusé pour sa longueur : c'est la règle de la carte d'un envoi (#232), et un refus
 aurait aussi bloqué ces actions là où aucune carte ne s'ouvre. Un lien que le collègue IA suit sur
-une page montre aussi l'adresse qu'il ouvrira, en entier, secret masqué (#819). Slack et Teams
+une page montre aussi l'adresse qu'il ouvrira, en entier (#819). Une adresse qui porte un secret,
+comme un jeton, n'arrive pas jusqu'à la carte : la navigation est refusée avant (#794). Slack et Teams
 gardent leur limite (voir « Limite connue de Slack et Teams ») : depuis #822, une action d'un
 ordinateur, fermée ou non, lien suivi compris, ne s'y autorise que si leur carte la montre en
 entier ; sinon un message renvoie l'agent à Escouade. Le cadre de ce qui partira signale sa suite :
