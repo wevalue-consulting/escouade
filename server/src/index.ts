@@ -89,8 +89,8 @@ import {
   createResultatsDuFil,
   filsAvecEtat,
 } from "./approvals/etat-des-appels";
-import { createParolesDepuis } from "./approvals/paroles-depuis";
 import { createApprovedActionExecutor } from "./approvals/execute";
+import { createParolesDepuis } from "./approvals/paroles-depuis";
 import {
   createPersonResponseTick,
   lanceurDesReprises,
@@ -187,6 +187,7 @@ import {
 } from "./channels/summary";
 import { createThreadIdentity } from "./channels/thread-identity";
 import { createChannelTitler } from "./channels/titler";
+import { retirerLesToursArretes } from "./channels/tours-apres-arret";
 import { installChatCompletionsNormalizer } from "./chat-completions-content";
 import { headlessComponentCatalog } from "./components/headless";
 import { createSandboxedStore } from "./components/sandboxed";
@@ -288,6 +289,7 @@ import { createPeopleStore } from "./people/store";
 import { BROKERED_PROFILE } from "./plugins/access";
 import { UNFINISHED_REVOCATION_AFTER_MS } from "./plugins/account-check";
 import { createAccountModeSwitch } from "./plugins/account-mode";
+import { installerCoffreAgenda } from "./plugins/agenda-coffre";
 import { appAccessTools } from "./plugins/app-access-tool";
 import { useArcadeClient } from "./plugins/arcade";
 import { createArcadeClient } from "./plugins/arcade-adapter";
@@ -302,7 +304,6 @@ import { createComposioClient } from "./plugins/composio-adapter";
 import { preparerDepotSurOrdinateur } from "./plugins/fichier-ordinateur";
 import { groupScopeForThread, sourceThreadId } from "./plugins/group-source";
 import { backfillBrokeredLogos } from "./plugins/logos";
-import { installerCoffreAgenda } from "./plugins/agenda-coffre";
 import { installerCoffreMessagerie } from "./plugins/messagerie-coffre";
 import { redirectUriFor } from "./plugins/oauth";
 import {
@@ -513,6 +514,16 @@ if (refusGrist) {
   );
   process.exit(78); // EX_CONFIG : s6 arrête le conteneur au lieu de relancer les reprises.
 }
+// Escouade (#2113) : le verrou d'instance est tenu et rien n'écoute encore, donc tout tour inscrit est
+// celui d'un serveur arrêté. Un échec ne bloque pas le démarrage : leurs échéances passent d'elles-mêmes.
+await retirerLesToursArretes(database).catch((error) =>
+  console.error(
+    JSON.stringify({
+      type: "tours-arretes-non-retires",
+      error: error instanceof Error ? error.name : "UnknownError",
+    }),
+  ),
+);
 /*
  * Fork souverain : les conversations sont tenues par ce runner, en base, et en mémoire dans les
  * bornes ci-dessous. C'est le seul mode : CopilotKit Intelligence est retiré d'Escouade.

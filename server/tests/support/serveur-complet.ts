@@ -126,6 +126,8 @@ export type RunningServer = {
   port: number;
   output: () => string;
   stop: () => Promise<void>;
+  /** Un arrêt brutal (`kill -9`) : rien n'est écrit en partant. */
+  tuer: () => Promise<void>;
   /** Le code de sortie du processus, quand il sort de lui-même ou après `stop`. */
   exited: Promise<number>;
 };
@@ -195,6 +197,10 @@ export async function startServer(options: {
       const killed = setTimeout(() => child.kill("SIGKILL"), 10_000);
       await child.exited;
       clearTimeout(killed);
+    },
+    tuer: async () => {
+      child.kill("SIGKILL");
+      await child.exited;
     },
   };
 }

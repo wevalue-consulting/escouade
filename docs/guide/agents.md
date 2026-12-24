@@ -518,6 +518,9 @@ chacune de ses étapes, et en tient compte pour la suite sans attendre la fin du
 - **Deux tours qui se croisent** retiennent vos messages jusqu'à la fin des deux : votre page qui
   finit son tour pendant une tâche programmée, ou une livraison qui arrive pendant le tour de votre
   page, ne les fait pas partir au milieu de l'autre tour.
+- **Un arrêt du serveur en plein tour** (une mise à jour, une panne) ne retient pas non plus vos
+  messages : au retour du serveur, la conversation n'est plus « En cours », et le message suivant part
+  tout de suite (#2113). La réponse coupée ne reprend pas d'elle-même.
 - **Si l'envoi échoue depuis la page**, vos messages restent en attente, et le serveur ne les
   renvoie pas de lui-même. Ils repartent quand vous écrivez de nouveau : votre nouveau message se
   met derrière eux, et tous partent ensemble, dans l'ordre. Vous pouvez aussi les retirer.
