@@ -19,6 +19,7 @@ import {
   createAuditStore,
   recordAuditEvent,
 } from "../audit";
+import { pourPostgres } from "../db/caracteres-refuses";
 import type { Database } from "../db/client";
 import {
   approvalConversationGrants,
@@ -549,7 +550,8 @@ export function createApprovalStore(
     async saveResult(owner, id, result, expectedStatus) {
       const rows = await database
         .update(approvalRequests)
-        .set({ result })
+        // Escouade (#1928) : l'action est faite ; son résultat refusé, elle finissait « peut-être faite ».
+        .set({ result: pourPostgres(result) })
         .where(
           and(
             owned(owner, id),

@@ -13,6 +13,7 @@ import {
   or,
   sql,
 } from "drizzle-orm";
+import { pourPostgres } from "../db/caracteres-refuses";
 import type { Database } from "../db/client";
 import { memorySources, personalMemories } from "../db/schema/memory";
 import { lockDefaults, recordOptOut, sourceServerId } from "./defaults";
@@ -545,7 +546,8 @@ export function createMemoryStore(
         const keepContent = sql`${personalMemories.reviewState} = 'edited' OR ${personalMemories.deletedAt} IS NOT NULL`;
         // Le vecteur reste tant que le texte reste ; un texte remplacé part sans lui (#8).
         const sameContent = sql`${keepContent} OR ${personalMemories.content} = excluded.content`;
-        for (const record of records) {
+        // Escouade (#1928) : un caractère que Postgres refuse défaisait toute la lecture de la source.
+        for (const record of pourPostgres(records)) {
           const [row] = await transaction
             .insert(personalMemories)
             .values({

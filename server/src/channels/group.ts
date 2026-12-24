@@ -50,6 +50,7 @@ import {
 } from "../audit";
 import type { AppVariables } from "../auth/guards";
 import { reasonWithoutStatement } from "../db/query-failure";
+import { pourPostgres } from "../db/caracteres-refuses";
 import type { Database } from "../db/client";
 import {
   channelMemberships,
@@ -392,7 +393,7 @@ export function createGroupStore(
           .update(groupMessages)
           .set(
             writable
-              ? { text, status, details }
+              ? { status, ...pourPostgres({ text, details }) }
               : {
                   text: personMessageText("group.read_only", {}, "fr"),
                   status: "failed",
@@ -487,7 +488,7 @@ export function createGroupStore(
           return false;
         const created = await tx
           .insert(groupMessages)
-          .values({ status: "completed", ...row })
+          .values(pourPostgres({ status: "completed" as const, ...row }))
           .onConflictDoNothing()
           .returning({ id: groupMessages.id });
         return created.length > 0;
@@ -591,9 +592,11 @@ type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
  */
 export async function submitGroupTurn(
   tx: Transaction,
-  turn: GroupTurn,
+  received: GroupTurn,
   declaredServices: readonly string[] = [],
 ) {
+  // Escouade (#1928) : avant la comparaison, pour que le même envoi refait reste le même.
+  const turn = pourPostgres(received);
   await requireWritableGroup(
     tx,
     declaredServices,
@@ -898,7 +901,7 @@ export function createGroupConversations(deps: {
         recipientUserIds: recipients,
         label: "this group conversation",
       },
-      content: input.text,
+      content: pourPostgres(input.text),
       origin: { kind: "unknown" },
       continuation,
     });
@@ -1017,7 +1020,7 @@ export function createGroupConversations(deps: {
         channelId: turn.channelId,
         messageId: `${replyId}>${peer.id}`,
         agentIds: [peer.id],
-        text: reply,
+        text: pourPostgres(reply),
         depth: depth + 1,
         fromAgentId: speaker.id,
       };

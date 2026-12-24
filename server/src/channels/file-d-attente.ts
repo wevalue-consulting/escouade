@@ -33,6 +33,7 @@ import {
 import { Hono, type MiddlewareHandler } from "hono";
 import type { AgentActor } from "../agents/profile-types";
 import type { AppVariables } from "../auth/guards";
+import { pourPostgres } from "../db/caracteres-refuses";
 import type { Database } from "../db/client";
 import {
   attachments,
@@ -171,7 +172,7 @@ export function parseQueueInput(
   const input = body as Record<string, unknown>;
   if (typeof input.threadId !== "string" || !input.threadId.trim())
     return invalid("A queued message names the thread it is for.");
-  const text = input.text ?? "";
+  const text = pourPostgres(input.text ?? "");
   if (typeof text !== "string")
     return invalid("A queued message's text must be a string.");
   if (text.length > MAX_QUEUED_TEXT)

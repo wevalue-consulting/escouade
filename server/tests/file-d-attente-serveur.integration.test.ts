@@ -1271,7 +1271,7 @@ describe("après un tour fini sur une question", () => {
       const answerId = `person-response:${key}`;
       const file = createFileDAttente({ database });
       await file.add(c.userId, c.channelId, words(c.threadId, "Le second"));
-      await file.add(c.userId, c.channelId, words(c.threadId, "Merci"));
+      await file.add(c.userId, c.channelId, words(c.threadId, "Merci\ufffd"));
       const claim = await file.claim(c.userId, c.channelId);
       if (!claim) throw new Error("Prise absente");
       const questions = createApprovalQuestions(
@@ -1279,7 +1279,8 @@ describe("après un tour fini sur une question", () => {
         async () => undefined,
       );
       expect(
-        await questions.respond(c.userId, key, "Le second\nMerci", {
+        // Escouade (#1928) : la file garde « � » pour ce que la personne a collé.
+        await questions.respond(c.userId, key, "Le second\nMerci\u0000", {
           inConversation: true,
           queueMessageId: claim.messageId,
         }),

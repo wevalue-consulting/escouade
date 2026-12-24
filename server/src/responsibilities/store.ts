@@ -16,6 +16,7 @@ import {
   OBJECTIF_DE_GROUPE,
 } from "../channels/hors-du-groupe";
 import { reasonWithoutStatement } from "../db/query-failure";
+import { pourPostgres } from "../db/caracteres-refuses";
 import type { Database } from "../db/client";
 import { channelMemberships, channels } from "../db/schema";
 import { routines } from "../db/schema/coworker";
@@ -676,7 +677,9 @@ export function createResponsibilityStore(
         };
       });
     },
-    async settleRun(runId, outcome) {
+    async settleRun(runId, received) {
+      // Escouade (#1928) : le compte rendu, l'erreur, et l'attente, qui porte la conversation.
+      const outcome = pourPostgres(received);
       await database.transaction(async (transaction) => {
         const [reference] = await transaction
           .select({ responsibilityId: responsibilityRuns.responsibilityId })
@@ -764,7 +767,10 @@ export function createResponsibilityStore(
           .update(responsibilityRuns)
           .set({
             status: "queued",
-            continuation: { waiting: run.waiting, response },
+            continuation: {
+              waiting: run.waiting,
+              response: pourPostgres(response),
+            },
             error: null,
           })
           .where(eq(responsibilityRuns.id, runId));

@@ -93,12 +93,14 @@ test("the question's initiator survives being asked and answered", async () => {
   expect(
     (await questions.list(owner)).some((entry) => entry.id === key),
   ).toBeTrue();
-  await questions.respond(owner, key, "Ramen, please.");
+  // Escouade (#1928) : un caractère que Postgres refuse ne perd pas la réponse.
+  await questions.respond(owner, key, "Ramen, please.\u0000");
   const [response] = await database
     .select()
     .from(workItems)
     .where(and(eq(workItems.kind, "person.response"), eq(workItems.key, key)));
   if (!response) throw new Error("the answer was not queued");
+  expect(response.payload).toMatchObject({ response: "Ramen, please.\ufffd" });
   const saved = (response.payload as { question: unknown }).question;
   expect(personQuestionSchema.parse(saved).initiator).toEqual({
     kind: "responsibility",

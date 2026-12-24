@@ -12,6 +12,7 @@ import {
   sql,
 } from "drizzle-orm";
 import type { AuditTransaction } from "../audit";
+import { pourPostgres } from "../db/caracteres-refuses";
 import type { Database } from "../db/client";
 import {
   savedLoginGrants,
@@ -69,7 +70,8 @@ export function createPasswordStore(database: Database): PasswordStore {
           .insert(signInRequests)
           .values({
             ...input,
-            continuation: input.continuation ?? null,
+            // Escouade (#1928) : la suite porte toute la conversation.
+            continuation: pourPostgres(input.continuation ?? null),
             status: "pending",
           })
           .returning();

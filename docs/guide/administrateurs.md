@@ -76,6 +76,23 @@ demande. Les bornes (1 000 conversations, 100 runs par conversation, 512 Mo) son
 déploiement. Pour suivre le nombre de conversations de l'instance :
 `select count(*) from local_threads;`.
 
+Si la base refuse d'enregistrer un tour, le journal dit « Conversation … : l'écriture en base a
+échoué ; elle reste en mémoire », et la personne ne voit rien. Le tour suivant de cette conversation
+enregistre aussi ceux qui manquaient (#1928). Avant ce tour, ils sont perdus si le serveur redémarre, ou
+si la conversation est retirée de la mémoire par ses bornes (plus haut). Si la base refuse encore un tour
+au rattrapage, le journal dit « Conversation … : la base a refusé deux fois le tour … » : ses messages
+sont enregistrés, mais pas le détail de ses étapes. Un caractère que PostgreSQL refuse, collé dans un
+message (le caractère nul, ou une moitié d'emoji), n'arrête plus l'enregistrement : il est enregistré
+comme « � ».
+
+**Avant la mise à jour qui apporte cette correction (#1928)**, cherchez dans le journal du serveur
+« l'écriture en base a échoué ; elle reste en mémoire ». La mise à jour redémarre le serveur, et une
+conversation ainsi bloquée y perd ses derniers messages. La ligne donne l'identifiant de la
+conversation ; cette commande donne l'adresse de la personne à prévenir :
+`select u.email from users u where u.id in (select user_id from channel_threads where thread_id = '<identifiant>' union select owner_id from local_threads where id = '<identifiant>');`.
+Si elle ne rend rien, le fil peut être celui d'un travail lancé par le serveur. Demandez à la personne
+d'ouvrir la conversation et de copier ce qu'elle veut garder, puis faites la mise à jour.
+
 Si la base ne répond pas au moment de relire une conversation, le serveur ne la sert pas vide : la
 route des messages, la reprise du flux et l'envoi d'un message répondent 503, et le journal dit
 « Conversation … : la relecture en base a échoué ». Pendant la panne, une conversation neuve
