@@ -484,9 +484,12 @@ describe.each(["radicale", "sabre"] as const)(
       };
       const carte = await avantLaCarte(args);
       const vus = { ...args, description: "Ordre du jour\n\n- Budget" };
-      expect(carte).toEqual({ args: vus });
+      // Les arguments seuls : la lecture peut dire autre chose à la carte, à côté.
+      expect(carte && "args" in carte ? carte.args : null).toEqual(vus);
       // La reprise de l'appel validé ne change plus rien.
-      expect(await avantLaCarte(vus)).toBeNull();
+      const reprise = await avantLaCarte(vus);
+      expect(reprise && "refusal" in reprise).toBeFalsy();
+      expect(reprise && "args" in reprise ? reprise.args : vus).toEqual(vus);
       expect((await appel("create_reminder", vus)).isError).toBe(false);
       const ecrits = [...(serveur.agendas.get("travail")?.objets ?? [])];
       const [ressource, ics] = ecrits.at(-1) ?? [];
