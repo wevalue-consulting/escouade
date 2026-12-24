@@ -528,6 +528,8 @@ const durableRunner = await PostgresAgentRunner.create({
   maxThreads: 1_000,
   maxRunsPerThread: 100,
   maxBytes: 512 * 1024 ** 2,
+  // Escouade (#2012) : le verrou d'instance est tenu, aucun autre serveur n'a de tour en cours.
+  direLesToursCoupes: true,
 });
 viderAvantSortie = () => durableRunner.flush();
 const productTelemetry = await createProductTelemetry({
@@ -1900,8 +1902,11 @@ const modelChoices = createModelChoices({
 const runsInThisProcess = (threadId: string) =>
   durableRunner.locks.blocks(threadId, "") ||
   ɵGLOBAL_STORE.peek(threadId)?.isRunning === true;
+// L'arrêt du serveur arrête aussi les tours de la file en cours (`pass`).
+const queueStop = new AbortController();
 const fileDAttente = createFileDAttente({
   database,
+  arret: () => queueStop.signal.aborted,
   running: runsInThisProcess,
   // Un run fini est dans la mémoire du runner avant que son instantané soit écrit en base.
   inMemory: (threadId, messageId) =>
@@ -2968,8 +2973,6 @@ const fileServeur = createFileServeur({
   // Escouade (#645) : rien ne part au nom d'une personne écartée.
   ecart: ecartDeLaPersonne,
 });
-// L'arrêt du serveur arrête aussi les tours de la file en cours (`pass`).
-const queueStop = new AbortController();
 const queueSweep = repeatAfterEach(async () => {
   await fileServeur.pass(queueStop.signal).catch((error) =>
     console.error(

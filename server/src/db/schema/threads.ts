@@ -55,7 +55,10 @@ export const localThreads = pgTable(
   ],
 );
 
-/** Un run terminé d'un thread : ses événements AG-UI compactés, dans l'ordre. */
+/**
+ * Un run terminé d'un thread : ses événements AG-UI compactés, dans l'ordre. Escouade (#2012) : ou la
+ * marque d'un tour commencé, que sa fin efface (`runtime/tour-commence.ts`).
+ */
 export const localThreadRuns = pgTable(
   "local_thread_runs",
   {

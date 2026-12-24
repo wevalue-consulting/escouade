@@ -375,6 +375,8 @@ export type FileDAttenteDeps = {
    * la base seule répond.
    */
   inMemory?: (threadId: string, messageId: string) => boolean;
+  /** Escouade (#2050) : vrai quand le serveur s'arrête. */
+  arret?: () => boolean;
 };
 
 export type FileDAttente = ReturnType<typeof createFileDAttente>;
@@ -788,7 +790,9 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
       },
       remis: (fil) => annoncer(fil),
       async rendre(fil, ids) {
-        if (ids.length === 0) return;
+        // Escouade (#2050) : le serveur s'arrête. Le collègue IA a lu ces messages et a pu agir : rendus, ils
+        // repartiraient seuls au retour. « Lus », ils restent dans la conversation, qui dit l'interruption.
+        if (ids.length === 0 || deps.arret?.()) return;
         const rendus = await database
           .update(queuedMessages)
           .set({ state: "pending", messageId: null, claimedAt: null })
