@@ -8,6 +8,7 @@
  * - le routeur (`server/src/delivery/router.ts`) : l'attente en direct, celle d'un message de la
  *   file, l'ordre d'arrivée, l'attente qui ne compte pas d'essai, l'arrêt pour une validation, et
  *   l'avis d'un tour qui échoue ;
+ * - les messages reçus de plusieurs personnes en même temps (#1034) : combien partent à la fois ;
  * - la file des messages reçus, en base (`server/src/delivery/store.ts`) : la mise en attente, et
  *   ce qui retient un message derrière un autre ;
  * - le tour d'un message reçu (`server/src/delivery/turn.ts`) : un tour refusé par le verrou
@@ -132,23 +133,52 @@ const MUTANTS: Omit<Mutant, "group">[] = [
   {
     name: "l'attente compte un essai : cinq tours longs, et le message est abandonné",
     file: ROUTER,
-    from: "              uncounted: true,\n",
+    from: "          uncounted: true,\n",
     to: "",
     suites: [ROUTER_SUITE, INTEGRATION],
   },
   {
     name: "l'attente regarde de nouveau sans délai : le balayage tourne en boucle",
     file: ROUTER,
-    from: "              delayMs: WAIT_FOR_TURN_MS,\n",
-    to: "              delayMs: 0,\n",
+    from: "          delayMs: WAIT_FOR_TURN_MS,\n",
+    to: "          delayMs: 0,\n",
     suites: [ROUTER_SUITE],
   },
   {
     name: "l'attente clôt le travail : le message ne part jamais",
     file: ROUTER,
-    from: '          if (!lost && outcome === "wait")\n',
-    to: '          if (!lost && outcome === "jamais")\n',
+    from: '      if (!lost && outcome === "wait")\n',
+    to: '      if (!lost && outcome === "jamais")\n',
     suites: [ROUTER_SUITE, INTEGRATION],
+  },
+  // #1034 : plusieurs messages reçus à la fois.
+  {
+    name: "#1034 : un seul tour à la fois, les autres personnes attendent sa fin",
+    file: ROUTER,
+    from: "      const free = MAX_INBOUND_TURNS - inboundTurns.size;\n",
+    to: "      const free = 1 - inboundTurns.size;\n",
+    suites: [INTEGRATION],
+  },
+  {
+    name: "#1034 : le passage attend la fin du tour qu'il lance",
+    file: ROUTER,
+    from: "        inboundTurns.add(turn);\n",
+    to: "        inboundTurns.add(turn);\n        await turn;\n",
+    suites: [INTEGRATION],
+  },
+  {
+    name: "#1034 : les tours ne sont plus comptés, et leur nombre n'a plus de borne",
+    file: ROUTER,
+    from: "        inboundTurns.add(turn);\n",
+    to: "",
+    suites: [INTEGRATION],
+  },
+  {
+    name: "#1034 : un tour fini ne rend pas sa place",
+    file: ROUTER,
+    from: "          .finally(() => inboundTurns.delete(turn));\n",
+    to: "          .finally(() => undefined);\n",
+    suites: [INTEGRATION],
   },
   // Après son tour.
   {

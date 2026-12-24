@@ -19,7 +19,10 @@ import {
   workItems,
 } from "../src/db/schema";
 import { deliveryInbox, deliveryOutbox } from "../src/db/schema/delivery";
-import { createDeliveryRouter } from "../src/delivery/router";
+import {
+  createDeliveryRouter,
+  MAX_INBOUND_TURNS,
+} from "../src/delivery/router";
 import { createDeliveryStore } from "../src/delivery/store";
 import type { DeliveryScope } from "../src/delivery/types";
 import { createWorkQueue, DEFAULT_MAX_ATTEMPTS } from "../src/work/queue";
@@ -549,5 +552,135 @@ describe("#430 : la file des messages reçus, en base", () => {
     ];
     // L'un attend l'autre, jamais les deux : aucun ne retient l'autre en boucle.
     expect(retenus.filter(Boolean)).toHaveLength(1);
+  });
+});
+
+/*
+ * Escouade (#1034) : une réplica fait tourner plusieurs messages reçus à la fois, chacun dans sa
+ * conversation. Chaque tour du test attend qu'on le finisse : rien ne dépend d'une durée.
+ */
+describe("#1034 : plusieurs messages reçus à la fois, sur une même réplica", () => {
+  /** Une réplica dont chaque tour attend son `finish`, et le balayage tel que le serveur le lance. */
+  function slow() {
+    const open = new Map<string, () => void>();
+    const failures: unknown[] = [];
+    const a = replica("a", async (text) => {
+      await new Promise<void>((resolve) => open.set(text, resolve));
+      if (text.startsWith("panne")) throw new Error("Panne du modèle");
+      return { replyText: `Réponse à : ${text}` };
+    });
+    return {
+      ...a,
+      failures,
+      pass: () =>
+        a.router.sweepInbound((error) => {
+          failures.push(error);
+        }),
+      finish: (text: string) => open.get(text)?.(),
+    };
+  }
+  async function until(done: () => boolean | Promise<boolean>) {
+    const limit = Date.now() + 5_000;
+    while (!(await done())) {
+      if (Date.now() > limit) throw new Error("Rien n'est arrivé en 5 s.");
+      await Bun.sleep(5);
+    }
+  }
+  /** Écrit pendant un tour de l'onglet, qui vient de finir : le message attend dans la file. */
+  async function waiting(
+    router: ReturnType<typeof createDeliveryRouter>,
+    c: Conversation,
+    ...texts: string[]
+  ) {
+    await tabTurn(c, true);
+    for (const text of texts)
+      expect(await send(router, c, text)).toMatchObject({ kind: "queued" });
+    await tabTurn(c, false);
+    await due(c);
+  }
+  const states = async (c: Conversation) =>
+    (await inbox(c)).map((row) => row.state);
+
+  test("le tour d'une personne ne retient pas le message d'une autre", async () => {
+    const agnes = await conversation();
+    const bruno = await conversation();
+    const s = slow();
+    await waiting(s.router, agnes, "Agnès");
+    await s.pass();
+    await until(() => s.ran.length === 1);
+
+    // Le tour d'Agnès tourne encore : le message de Bruno part, et finit avant elle.
+    await waiting(s.router, bruno, "Bruno");
+    await s.pass();
+    await until(() => s.ran.length === 2);
+    expect(s.ran).toEqual(["Agnès", "Bruno"]);
+    s.finish("Bruno");
+    await until(async () => (await states(bruno))[0] === "sent");
+    expect(await states(agnes)).toEqual(["running"]);
+
+    s.finish("Agnès");
+    await until(async () => (await states(agnes))[0] === "sent");
+    expect(s.failures).toEqual([]);
+  });
+
+  test("dans une conversation, deux messages pris ensemble partent toujours l'un après l'autre", async () => {
+    const c = await conversation();
+    const s = slow();
+    await waiting(s.router, c, "un", "deux");
+    await s.pass();
+    // « deux » a été pris avec « un », et rendu à la file sans compter d'essai.
+    const [, second] = await inbox(c);
+    await until(async () => {
+      const work = await workOf(second?.id ?? "");
+      return s.ran.length === 1 && work?.leaseUntil === null;
+    });
+    expect(await workOf(second?.id ?? "")).toMatchObject({
+      attempts: 0,
+      finishedAt: null,
+    });
+    await due(c);
+    await s.pass();
+    await until(
+      async () => (await workOf(second?.id ?? ""))?.leaseUntil === null,
+    );
+    expect(s.ran).toEqual(["un"]);
+
+    s.finish("un");
+    await until(async () => (await states(c))[0] === "sent");
+    await due(c);
+    await s.pass();
+    await until(() => s.ran.length === 2);
+    s.finish("deux");
+    await until(async () => (await states(c))[1] === "sent");
+    expect(s.ran).toEqual(["un", "deux"]);
+  });
+
+  test("au plus quatre tours à la fois ; une place rendue, même par un échec, sert au suivant", async () => {
+    const s = slow();
+    const people: Conversation[] = [];
+    for (let i = 0; i <= MAX_INBOUND_TURNS; i += 1) {
+      const c = await conversation();
+      people.push(c);
+      await waiting(s.router, c, `panne ${i}`);
+    }
+    await s.pass();
+    await until(() => s.ran.length === MAX_INBOUND_TURNS);
+    await s.pass();
+    // Le cinquième n'a pas été pris : son travail n'a ni bail, ni essai.
+    const last = people.at(-1) as Conversation;
+    const [row] = await inbox(last);
+    expect(await workOf(row?.id ?? "")).toMatchObject({
+      attempts: 0,
+      leaseUntil: null,
+    });
+    expect(s.ran).toHaveLength(MAX_INBOUND_TURNS);
+
+    const [first] = s.ran;
+    s.finish(first ?? "");
+    await until(() => s.failures.length === 1);
+    await s.pass();
+    await until(() => s.ran.length === MAX_INBOUND_TURNS + 1);
+    for (const text of s.ran) s.finish(text);
+    await until(() => s.failures.length === MAX_INBOUND_TURNS + 1);
   });
 });

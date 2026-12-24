@@ -629,6 +629,13 @@ qu'il lit est celui des messages écrits dans le navigateur pendant un tour
 (`channel_threads.working_turns`). Voir
 [Lui écrire pendant qu'il travaille](agents.md#lui-écrire-pendant-quil-travaille).
 
+**Combien de messages reçus à la fois** (#1034). Les messages de cette file, ceux des SMS et de
+l'application sur téléphone compris, partent jusqu'à quatre à la fois par réplica
+(`MAX_INBOUND_TURNS`), chacun dans sa conversation. Au-delà, le suivant attend qu'un des quatre tours
+finisse, ou part sur une autre réplica. Dans une même conversation, ils partent toujours un par un,
+dans l'ordre d'arrivée. Avant, une réplica n'en faisait partir qu'un : chaque personne attendait la
+fin du tour de toutes celles qui la précédaient.
+
 L'application s'installe aussi depuis le navigateur (manifeste et icône servis par le serveur,
 `app/public/`) : rien à distribuer sur les postes.
 

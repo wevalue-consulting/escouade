@@ -73,6 +73,11 @@ export type ConverseResult =
  * plus quelques secondes après la fin du tour qui le retenait.
  */
 export const WAIT_FOR_TURN_MS = 5_000;
+/**
+ * Escouade (#1034) : combien de tours de messages reçus un processus fait tourner à la fois, comme la
+ * file des messages écrits dans le navigateur (`MAX_SERVER_TURNS`, `file-d-attente-serveur.ts`).
+ */
+export const MAX_INBOUND_TURNS = 4;
 /** Twilio error 21610: the recipient has opted out, so Twilio refuses the send. */
 const TWILIO_UNSUBSCRIBED = "21610";
 export type DeliveryWorkKind =
@@ -839,6 +844,83 @@ export function createDeliveryRouter(deps: {
       });
     return rows.length;
   }
+  /** Un travail pris dans la file, tenu par son bail, jusqu'à sa clôture ou son retour en file. */
+  async function work(kind: DeliveryWorkKind, item: WorkItem) {
+    const controller = new AbortController();
+    let lost = false;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let heartbeat: Promise<void> = Promise.resolve();
+    const owns = async () => {
+      if (lost) return false;
+      const held = await deps.queue.renew({
+        kind,
+        key: item.key,
+        owner: deps.owner,
+        leaseMs,
+      });
+      if (!held) {
+        lost = true;
+        controller.abort();
+      }
+      return held;
+    };
+    const schedule = () => {
+      timer = setTimeout(() => {
+        heartbeat = (async () => {
+          try {
+            if ((await owns()) && !stopped) schedule();
+          } catch {
+            console.error(
+              JSON.stringify({
+                type: "delivery-lease-renewal-failed",
+                kind,
+                id: item.key,
+              }),
+            );
+            lost = true;
+            controller.abort();
+          }
+        })();
+      }, leaseMs / 3);
+      timer.unref?.();
+    };
+    schedule();
+    try {
+      const outcome = await deliver(item, controller.signal, owns);
+      // Escouade (#430) : une attente rend le message à la file sans compter d'essai.
+      if (!lost && outcome === "wait")
+        await deps.queue.release({
+          kind,
+          key: item.key,
+          owner: deps.owner,
+          delayMs: WAIT_FOR_TURN_MS,
+          uncounted: true,
+          reason: "Waiting for the conversation's current turn to finish.",
+        });
+      else if (!lost)
+        await deps.queue.finish({ kind, key: item.key, owner: deps.owner });
+    } catch (error) {
+      if (!lost)
+        await deps.queue.release({
+          kind,
+          key: item.key,
+          owner: deps.owner,
+          delayMs: 60_000,
+          reason:
+            error instanceof DeliveryProviderError
+              ? error.message
+              : "Delivery processing failed.",
+        });
+      throw error;
+    } finally {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+      await heartbeat;
+    }
+  }
+  /** Escouade (#1034) : les tours de messages reçus que ce processus fait tourner. */
+  const inboundTurns = new Set<Promise<void>>();
   return {
     receive,
     converse,
@@ -861,6 +943,7 @@ export function createDeliveryRouter(deps: {
         text,
       });
     },
+    /** Un travail de cette file, pris et mené à son terme. */
     async sweep(kind: DeliveryWorkKind) {
       for (const item of await deps.queue.claim({
         kind,
@@ -869,79 +952,32 @@ export function createDeliveryRouter(deps: {
         limit: 1,
         // Escouade (#430) : le même plafond que lit `earlierWaiting`.
         maxAttempts: DEFAULT_MAX_ATTEMPTS,
+      }))
+        await work(kind, item);
+    },
+    /**
+     * Escouade (#1034) : lance les messages reçus qui sont dus, sans attendre la fin de leurs tours,
+     * au plus {@link MAX_INBOUND_TURNS} à la fois dans ce processus : le tour d'une personne ne
+     * retient plus les messages des autres. L'ordre dans une conversation ne vient pas d'ici : deux
+     * messages du même fil pris ensemble se départagent dans `deliver` (`waitsItsTurn`), comme entre
+     * deux réplicas. `failed` reçoit l'échec de chaque tour, que personne n'attend. Les passages ne
+     * se chevauchent pas (`repeatAfterEach`).
+     */
+    async sweepInbound(failed: (error: unknown) => void) {
+      const kind = "delivery.inbound";
+      const free = MAX_INBOUND_TURNS - inboundTurns.size;
+      if (free <= 0) return;
+      for (const item of await deps.queue.claim({
+        kind,
+        owner: deps.owner,
+        leaseMs,
+        limit: free,
+        maxAttempts: DEFAULT_MAX_ATTEMPTS,
       })) {
-        const controller = new AbortController();
-        let lost = false;
-        let stopped = false;
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        let heartbeat: Promise<void> = Promise.resolve();
-        const owns = async () => {
-          if (lost) return false;
-          const held = await deps.queue.renew({
-            kind,
-            key: item.key,
-            owner: deps.owner,
-            leaseMs,
-          });
-          if (!held) {
-            lost = true;
-            controller.abort();
-          }
-          return held;
-        };
-        const schedule = () => {
-          timer = setTimeout(() => {
-            heartbeat = (async () => {
-              try {
-                if ((await owns()) && !stopped) schedule();
-              } catch {
-                console.error(
-                  JSON.stringify({
-                    type: "delivery-lease-renewal-failed",
-                    kind,
-                    id: item.key,
-                  }),
-                );
-                lost = true;
-                controller.abort();
-              }
-            })();
-          }, leaseMs / 3);
-          timer.unref?.();
-        };
-        schedule();
-        try {
-          const outcome = await deliver(item, controller.signal, owns);
-          // Escouade (#430) : une attente rend le message à la file sans compter d'essai.
-          if (!lost && outcome === "wait")
-            await deps.queue.release({
-              kind,
-              key: item.key,
-              owner: deps.owner,
-              delayMs: WAIT_FOR_TURN_MS,
-              uncounted: true,
-              reason: "Waiting for the conversation's current turn to finish.",
-            });
-          else if (!lost)
-            await deps.queue.finish({ kind, key: item.key, owner: deps.owner });
-        } catch (error) {
-          if (!lost)
-            await deps.queue.release({
-              kind,
-              key: item.key,
-              owner: deps.owner,
-              delayMs: 60_000,
-              reason:
-                error instanceof DeliveryProviderError
-                  ? error.message
-                  : "Delivery processing failed.",
-            });
-          throw error;
-        } finally {
-          stopped = true;
-          if (timer) clearTimeout(timer);
-          await heartbeat;
-        }
+        const turn: Promise<void> = work(kind, item)
+          .catch(failed)
+          .finally(() => inboundTurns.delete(turn));
+        inboundTurns.add(turn);
       }
     },
   };

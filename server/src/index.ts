@@ -89,8 +89,8 @@ import {
   createResultatsDuFil,
   filsAvecEtat,
 } from "./approvals/etat-des-appels";
-import { createParolesDepuis } from "./approvals/paroles-depuis";
 import { createApprovedActionExecutor } from "./approvals/execute";
+import { createParolesDepuis } from "./approvals/paroles-depuis";
 import {
   createPersonResponseTick,
   lanceurDesReprises,
@@ -288,6 +288,7 @@ import { createPeopleStore } from "./people/store";
 import { BROKERED_PROFILE } from "./plugins/access";
 import { UNFINISHED_REVOCATION_AFTER_MS } from "./plugins/account-check";
 import { createAccountModeSwitch } from "./plugins/account-mode";
+import { installerCoffreAgenda } from "./plugins/agenda-coffre";
 import { appAccessTools } from "./plugins/app-access-tool";
 import { useArcadeClient } from "./plugins/arcade";
 import { createArcadeClient } from "./plugins/arcade-adapter";
@@ -302,7 +303,6 @@ import { createComposioClient } from "./plugins/composio-adapter";
 import { preparerDepotSurOrdinateur } from "./plugins/fichier-ordinateur";
 import { groupScopeForThread, sourceThreadId } from "./plugins/group-source";
 import { backfillBrokeredLogos } from "./plugins/logos";
-import { installerCoffreAgenda } from "./plugins/agenda-coffre";
 import { installerCoffreMessagerie } from "./plugins/messagerie-coffre";
 import { redirectUriFor } from "./plugins/oauth";
 import {
@@ -3133,21 +3133,26 @@ const wakeUpSweep = repeatAfterEach(async () => {
 const wakeUpReaper = repeatHousekeeping(async () => {
   await wakeUpRunner.reap().catch(() => 0);
 });
-const deliverySweeps = DELIVERY_WORK_KINDS.map((kind) =>
-  repeatAfterEach(async () => {
+const deliverySweeps = DELIVERY_WORK_KINDS.map((kind) => {
+  const failed = (error: unknown) =>
+    console.error(
+      JSON.stringify({
+        type: "delivery-worker-error",
+        kind,
+        errorType: error instanceof Error ? error.name : "UnknownError",
+      }),
+    );
+  return repeatAfterEach(async () => {
     try {
-      await deliveryRouter.sweep(kind);
+      // Escouade (#1034) : le tour d'un message reçu ne retient pas ceux des autres personnes.
+      if (kind === "delivery.inbound")
+        await deliveryRouter.sweepInbound(failed);
+      else await deliveryRouter.sweep(kind);
     } catch (error) {
-      console.error(
-        JSON.stringify({
-          type: "delivery-worker-error",
-          kind,
-          errorType: error instanceof Error ? error.name : "UnknownError",
-        }),
-      );
+      failed(error);
     }
-  }, 2_000),
-);
+  }, 2_000);
+});
 
 const personResponseOwner = workOwner("person-response");
 const groupSweep = repeatAfterEach(async () => {

@@ -568,6 +568,9 @@ même la fin de ce tour, puis part dans un tour à lui, dans l'ordre d'arrivée,
 arrive comme d'habitude. Avant, il échouait sans rien vous dire. Il n'a pas d'accusé, et si son
 tour à lui échoue, aucun avis ne vous arrive.
 
+Le tour d'une autre personne ne retient pas votre message : plusieurs messages reçus par Slack,
+Teams, SMS ou téléphone sont traités en même temps, chacun dans sa conversation (#1034).
+
 Un message en attente est effacé du serveur dès qu'il est dans la conversation, ou quand vous le
 retirez. Sinon, il reste avec la conversation, et reste en base quand elle est supprimée (voir
 [Supprimer une conversation](#supprimer-une-conversation)). Dans une
