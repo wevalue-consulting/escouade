@@ -179,6 +179,7 @@ import {
 import { readTeamBotConsent } from "@/lib/team-bots";
 import { cn } from "@/lib/utils";
 import { VOICE_CHAT_ACTIVITY, type VoiceChatEntry } from "@/lib/voice/archive";
+import { AnnoncesDuFil } from "./annonces-du-fil";
 import { AnswerActions, answersToCopy } from "./answer-actions";
 import { AppAccessCard } from "./app-access-card";
 import { ArrivalsLiveContext, useArrivedLive } from "./arrivals-live";
@@ -449,9 +450,7 @@ export function Thinking({ speaker }: { speaker?: React.ReactNode }) {
   const line = (
     <p
       className="tool-line-running text-muted-foreground text-sm"
-      // `status` rather than `alert`: this is progress, not something that interrupts what somebody
-      // is doing. The text says it, so a screen reader is told the same thing the shimmer implies.
-      role="status"
+      // Escouade (#2127) : sans rôle. Il revient à chaque étape ; `AnnoncesDuFil` le dit une fois par tour.
     >
       {/* Escouade (#24) : le même mot que le libellé de réflexion (`chat-labels.ts`). */}
       {t("Réflexion…", "Thinking")}
@@ -4054,6 +4053,8 @@ export function ChatTranscript({
               >
                 <MessageScrollerContent
                   aria-busy={busy}
+                  // Escouade (#2127) : lisible au curseur, jamais lu de lui-même (`AnnoncesDuFil`).
+                  aria-live="off"
                   className={cn("py-6", column)}
                   data-transcript-column
                   spacerClassName="order-2"
@@ -4212,6 +4213,13 @@ export function ChatTranscript({
               {earlier ? (
                 <SubjectAnnouncer announcement={earlier.announcement} />
               ) : null}
+              <AnnoncesDuFil
+                arrete={stopped !== undefined}
+                busy={busy}
+                etat={speaker?.state}
+                items={visible}
+                nom={speaker?.name}
+              />
             </MessageScroller>
           </MessageScrollerProvider>
         </LateRenderersContext.Provider>

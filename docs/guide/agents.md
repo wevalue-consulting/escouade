@@ -258,6 +258,13 @@ il l'entend sur la première affichée, puis chaque fois que celui qui répond c
 Le nom d'un groupe et la ligne d'une personne d'un groupe ne le disent jamais. Rien ne change à
 l'écran.
 
+**Un lecteur d'écran n'entend que l'essentiel de la conversation** (#2127) : que le collègue IA
+réfléchit, sa réponse entière quand elle est finie, une question qu'il vous pose, ou une validation
+qu'il attend, par exemple « Créer une tâche programmée. Assistant général attend votre validation. »
+Une réponse de plus de 1 000 caractères est annoncée, et se lit dans la conversation.
+Ses étapes et son raisonnement s'y lisent aussi, au curseur. Rouvrir une conversation n'en lit pas le
+contenu.
+
 **Votre message monte en haut de la conversation** dès son envoi, et la réponse s'écrit dessous, dans
 la place libre : vous lisez la question et la réponse ensemble, sans faire défiler. Ce qui précède,
 la présentation du collègue IA ou sa réponse d'avant, passe au-dessus en entier ; faites défiler

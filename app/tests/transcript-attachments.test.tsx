@@ -218,12 +218,12 @@ test("a message that is only an attachment still appears", () => {
 test("a turn that is only an attachment is still waited on", () => {
   // Somebody who pastes a screenshot and sends it is watching the same spot under it as somebody
   // who typed a question, and without this they watched it stay empty.
-  const { getByRole } = renderTranscript(
+  const { getByText } = renderTranscript(
     [userMessage([imagePart(attachmentUrl("att-image"), "shot.png")])],
     { busy: true },
   );
 
-  expect(getByRole("status").textContent).toBe("Thinking");
+  expect(getByText("Thinking")).toBeTruthy();
 });
 
 test("a turn that is only an attachment anchors the scroller on itself", () => {

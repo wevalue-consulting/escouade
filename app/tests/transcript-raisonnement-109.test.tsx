@@ -142,7 +142,7 @@ describe("le raisonnement, dessiné", () => {
     const question = [user("u1", "Quel devis ?")];
     const view = render(<Fil busy messages={question} />);
     // Rien n'est encore arrivé : la ligne d'attente.
-    expect(view.getByRole("status").textContent).toBe("Réflexion…");
+    expect(view.getByText("Réflexion…")).toBeTruthy();
 
     view.rerender(
       <Fil
@@ -159,7 +159,7 @@ describe("le raisonnement, dessiné", () => {
         ?.classList.contains(SHIMMER),
     ).toBe(true);
     // Une seule chose dit qu'il travaille : le raisonnement, plus la ligne d'attente.
-    expect(view.queryByRole("status")).toBeNull();
+    expect(view.getAllByText("Réflexion…")).toHaveLength(1);
 
     view.rerender(
       <Fil busy messages={[...question, reasoning("r1", REASONING)]} />,

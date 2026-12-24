@@ -147,7 +147,8 @@ test("once every step has its answer and the model is still going, the transcrip
 
   expect(await view.findByText("Used Gmail")).toBeTruthy();
   const thinking = view.getByText("Thinking");
-  expect(thinking.getAttribute("role")).toBe("status");
+  // Escouade (#2127) : sans rôle, dit une fois par `AnnoncesDuFil`.
+  expect(thinking.getAttribute("role")).toBeNull();
   expect(thinking.classList.contains(SHIMMER)).toBe(true);
 
   // The turn ends: nothing says it is still working.
