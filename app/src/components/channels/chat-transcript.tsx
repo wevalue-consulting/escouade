@@ -2527,10 +2527,7 @@ const ToolRow = memo(function ToolRow({
               return result === undefined ? null : (
                 <RelireSouvenirs key={etape} />
               );
-            const souvenir =
-              result === undefined
-                ? undefined
-                : souvenirRetenu(toolCall.function.name, asText(result));
+            const souvenir = souvenirRetenu(toolCall.function.name, result);
             return souvenir ? (
               <SouvenirRetenu id={souvenir} key={etape} />
             ) : null;

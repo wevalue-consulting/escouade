@@ -10,6 +10,7 @@ import {
   memoriesQueryOptions,
   memoryKeys,
 } from "@/lib/memory";
+import { asText } from "@/lib/plugins/tool-result";
 import { queryClient } from "@/query-client";
 
 /** L'outil par lequel un collègue IA retient un fait de lui-même (`server/src/memory/tools.ts`). */
@@ -33,7 +34,7 @@ export function souvenirRetenu(
 ): string | undefined {
   if (name !== RETENIR || !result) return;
   try {
-    const lu: unknown = JSON.parse(result);
+    const lu: unknown = JSON.parse(asText(result));
     if (lu && typeof lu === "object" && "id" in lu && typeof lu.id === "string")
       return lu.id;
   } catch {
