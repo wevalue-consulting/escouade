@@ -2716,6 +2716,10 @@ déjà donné, par exemple, ou des validations désactivées), elle peut partir 
 vous demande de l'aide. **Prendre la main** vous donne son écran ; faites l'étape, puis **Rendre la
 main**. Pendant que vous conduisez, il ne peut rien faire.
 
+**Un PDF ouvert dans son navigateur (#1972).** Il ne peut pas le lire ainsi, ni une image, un son ou une
+vidéo. Il le sait et vous le dit, au lieu de croire la page vide : joignez le fichier à votre message, ou
+demandez-lui de l'ouvrir par une application connectée.
+
 **Un champ à remplir vous-même (#1872).** Pour un code ou un mot de passe, il peut vous demander de
 remplir un seul champ, sous son écran. Si la page ne prend pas ce que vous tapez (champ verrouillé, page
 qui a changé), l'écran vous dit pourquoi et quoi faire, et le collègue IA apprend que le champ n'est pas

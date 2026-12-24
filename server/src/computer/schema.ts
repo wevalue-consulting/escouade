@@ -95,6 +95,11 @@ export type NavigateResult = {
   text: string;
   /** True when the page was longer than the extract, so the Bot can say so rather than guess. */
   truncated: boolean;
+  /**
+   * Escouade (#1972) : l'adresse est un PDF, une image, un son ou une vidéo, que le navigateur montre sans pouvoir le
+   * lire. Une phrase de l'ordinateur, qui ne cite rien du document : son texte vide ne dit pas qu'il est vide.
+   */
+  unread?: string;
   /** Wall-clock ms the navigation took, for the progress line in the transcript. */
   elapsedMs: number;
 };
@@ -185,6 +190,8 @@ export type SnapshotResult = {
   elements: SnapshotElement[];
   /** True when the page had more interactive elements than the snapshot describes. */
   truncated: boolean;
+  /** Escouade (#1972) : comme dans {@link NavigateResult}. */
+  unread?: string;
 };
 
 /** Common to every acting call: which element, and which snapshot the ref came from. */

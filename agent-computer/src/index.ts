@@ -69,6 +69,7 @@ import {
   parseScrollDelta,
 } from "./request-validation";
 import { type InputMessage, startScreencast } from "./screencast";
+import { enterSecret, SECRET_NOT_ENTERED } from "./secret-entry";
 import {
   HIDDEN_FIELD_SELECTOR,
   hiddenValues,
@@ -82,7 +83,6 @@ import {
   SECRET_ATTRIBUTE,
   unmarkPersonFilled,
 } from "./secret-masking";
-import { enterSecret, SECRET_NOT_ENTERED } from "./secret-entry";
 import { type BotSession, createSessions } from "./sessions";
 import {
   fillSignIn,
@@ -95,6 +95,7 @@ import {
   TERMINAL_UNAVAILABLE,
   type TerminalSocketData,
 } from "./terminal-socket";
+import { unreadDocument } from "./unread-document";
 import { startVirtualDisplay } from "./virtual-display";
 import { applyWebBotAuthPush } from "./web-bot-auth";
 import {
@@ -1738,6 +1739,7 @@ serve<StreamData & TerminalSocketData>({
             async () => ({
               ...(await readablePageText(target)),
               title: await target.title(),
+              unread: await unreadDocument(target),
             }),
           );
           return json({
@@ -1745,6 +1747,7 @@ serve<StreamData & TerminalSocketData>({
             title: extract.title,
             text: extract.text,
             truncated: extract.truncated,
+            ...extract.unread,
             elapsedMs: Date.now() - startedAt,
             challenge: await detectChallenge(target, session.control, {
               cfMitigated: response
@@ -1986,6 +1989,7 @@ serve<StreamData & TerminalSocketData>({
             async () => ({
               ...(await readablePageText(target)),
               title: await target.title(),
+              unread: await unreadDocument(target),
             }),
           );
           return json({
@@ -1993,6 +1997,7 @@ serve<StreamData & TerminalSocketData>({
             title: extract.title,
             text: extract.text,
             truncated: extract.truncated,
+            ...extract.unread,
             challenge: await detectChallenge(target, session.control),
           });
         } catch (error) {
@@ -2012,6 +2017,7 @@ serve<StreamData & TerminalSocketData>({
           const snapshot = await snapshotPage(session, target);
           return json({
             ...snapshot,
+            ...(await unreadDocument(target)),
             challenge: await detectChallenge(target, session.control),
           });
         } catch (error) {

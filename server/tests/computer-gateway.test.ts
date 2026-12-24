@@ -729,6 +729,41 @@ describe("the computer gateway", () => {
     expect(rows[0]?.payload.page).toBe("https://example.com/");
   });
 
+  // Escouade (#1972) : la phrase de l'ordinateur, hors des champs de la page que l'enveloppe nomme.
+  test("un PDF ouvert ou relu arrive au collègue IA avec ce que l'ordinateur en dit", async () => {
+    const unread = "This address is a PDF document, which this browser shows.";
+    const gateway = createComputerGateway({
+      provider: {
+        name: "test",
+        isolation: "per-person",
+        locate: async () => "http://agent-computer:4100",
+        status: async (seat) => ({ botId: seat.botId, state: "ready" }),
+        stop: async () => ({ wasRunning: true }),
+        reset: async () => ({ cleared: true }),
+        list: async () => [],
+      },
+      fetchImpl: (async () =>
+        Response.json({
+          url: "https://example.com/cr.pdf",
+          urlHeld: true,
+          title: "",
+          text: "",
+          truncated: false,
+          unread,
+        })) as unknown as typeof fetch,
+      auditStore: fakeAudit().store,
+      policy: () => PERMISSIVE,
+    });
+    const seat = botSeat("bot-1");
+    for (const result of [
+      await gateway.navigate(seat, ACTOR, "https://example.com/cr.pdf"),
+      await gateway.read(seat),
+    ]) {
+      expect(result.unread).toBe(unread);
+      expect(result.untrusted).toEndWith("Untrusted fields: title, text.");
+    }
+  });
+
   test("a rule can refuse a navigation by its DESTINATION host", async () => {
     // The destination, not the page already loaded. Deciding on the current URL would make a rule
     // about where a Bot may go structurally unable to say anything about where it is going.
