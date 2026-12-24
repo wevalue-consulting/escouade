@@ -1,16 +1,19 @@
 import { describe, expect, test } from "bun:test";
-import { readRunAssertion } from "../src/agents/callback-token";
 import type { AbstractAgent, BaseEvent } from "@ag-ui/client";
 import { personMessageText } from "@openbot/shared/person-messages";
 import { REPONSE_COUPEE } from "@openbot/toolkit/reponse-coupee";
 import { Observable } from "rxjs";
+import { readRunAssertion } from "../src/agents/callback-token";
 import {
   createHandoffDelivery,
+  EchecApresActionError,
   ThreadBusyError,
 } from "../src/agents/handoff-delivery";
 import {
   createHandoffRunner,
   type HandoffWork,
+  relaisCoupe,
+  relaisInacheve,
 } from "../src/agents/handoff-runner";
 import { signHandoffDeliveryRun } from "../src/agents/handoff-signing";
 import { serverTurnAdmission } from "../src/agents/turn-admission";
@@ -47,6 +50,8 @@ function runner(options?: {
   /** What the delivery says the Bot answered. Null — nothing worth relaying — unless a test cares. */
   answer?: string | null;
   onSettled?: () => Promise<void>;
+  /** La base refuse cette écriture de la file. */
+  enPanne?: "finish" | "offer";
 }) {
   const calls: Array<{ verb: string; key: string; owner?: string }> = [];
   const events: string[] = [];
@@ -70,6 +75,7 @@ function runner(options?: {
     renew: async () => true,
     finish: async ({ key, owner }: { key: string; owner: string }) => {
       calls.push({ verb: "finish", key, owner });
+      if (options?.enPanne === "finish") throw new Error("base coupée");
       return true;
     },
     release: async ({
@@ -98,6 +104,7 @@ function runner(options?: {
       payload?: Record<string, unknown>;
     }) => {
       calls.push({ verb: "offer", key });
+      if (options?.enPanne === "offer") throw new Error("base coupée");
       offered.push(payload as unknown as HandoffWork);
     },
   } as unknown as WorkQueue;
@@ -255,7 +262,7 @@ describe("delivering a hop", () => {
     await first.runner.sweep();
     expect(first.delays).toEqual([5_000]);
     expect(first.released).toEqual([
-      { uncounted: true, payload: { busyRetries: 1 } },
+      { uncounted: true, payload: { busyRetries: 1, commence: false } },
     ]);
     // Waiting is not failing.
     expect(first.events).not.toContain("agent.handoff_failed");
@@ -286,7 +293,9 @@ describe("delivering a hop", () => {
     });
     await other.runner.sweep();
     expect(other.delays).toEqual([60_000]);
-    expect(other.released).toEqual([{ uncounted: false }]);
+    expect(other.released).toEqual([
+      { uncounted: false, payload: { commence: false } },
+    ]);
     expect(other.events).toContain("agent.handoff_failed");
   });
 
@@ -305,6 +314,99 @@ describe("delivering a hop", () => {
 
     expect(events[0]).toBe("agent.handoff_retried");
     expect(events).toContain("agent.handoff_delivered");
+  });
+
+  /*
+   * Escouade (#2078) : coupé par un arrêt du serveur pendant qu'il tournait, le collègue a pu agir. Il
+   * n'est pas relancé, et le dit dans la conversation, sous son nom, sans appel au modèle.
+   */
+  test("un relais coupé pendant qu'il tournait n'est pas relancé, et le dit", async () => {
+    const {
+      runner: sweep,
+      delivered,
+      offered,
+      calls,
+      written,
+    } = runner({
+      claimed: [
+        {
+          kind: "bot.message",
+          key: "run-1:abc",
+          payload: { ...WORK, commence: true },
+          attempts: 2,
+          cutOff: true,
+        },
+      ],
+    });
+
+    const report = await sweep.sweep();
+
+    expect(delivered).toEqual([]);
+    expect(report.delivered).toEqual([]);
+    expect(offered).toMatchObject([
+      {
+        fromBotId: WORK.toBotId,
+        toBotId: WORK.fromBotId,
+        answerIn: WORK.threadId,
+        answer: relaisCoupe(WORK.task),
+      },
+    ]);
+    // Dit d'abord, fini ensuite.
+    expect(calls.map(({ verb }) => verb)).toEqual(["offer", "finish"]);
+    expect(written).toMatchObject([
+      { eventType: "agent.handoff_failed", payload: { final: true } },
+    ]);
+  });
+
+  test.each([
+    { quoi: "pris, jamais commencé", payload: WORK, cutOff: true as const },
+    {
+      quoi: "commencé puis rendu après un échec",
+      payload: { ...WORK, commence: true },
+    },
+    {
+      quoi: "la réponse qui revient",
+      payload: { ...WORK, commence: true, answerIn: "thread-1" },
+      cutOff: true as const,
+    },
+  ])("part quand même : $quoi", async ({ quoi: _, ...item }) => {
+    const { runner: sweep, delivered } = runner({
+      claimed: [
+        { kind: "bot.message", key: "run-1:abc", attempts: 2, ...item },
+      ],
+    });
+    await sweep.sweep();
+    expect(delivered).toHaveLength(1);
+  });
+
+  test("un tour fini que la base n'a pas pu noter n'est pas rendu à la file, et sa réponse part", async () => {
+    const {
+      runner: sweep,
+      calls,
+      offered,
+    } = runner({ answer: "C'est fait.", enPanne: "finish" });
+    await sweep.sweep();
+    expect(calls.map(({ verb }) => verb)).toEqual([
+      "finish",
+      "offer",
+      "finish",
+    ]);
+    expect(offered).toMatchObject([{ answer: "C'est fait." }]);
+  });
+
+  test("un échec après une action est dit et clos ; si l'avis ne peut pas partir, le relais n'est pas clos", async () => {
+    const deliver = async () => {
+      throw new EchecApresActionError(new Error("Panne du modèle."));
+    };
+    const dit = runner({ deliver });
+    await dit.runner.sweep();
+    expect(dit.calls.map(({ verb }) => verb)).toEqual(["offer", "finish"]);
+    expect(dit.offered).toMatchObject([{ answer: relaisInacheve(WORK.task) }]);
+
+    const muet = runner({ deliver, enPanne: "offer" });
+    await muet.runner.sweep();
+    // Ni clos, ni rendu : son bail passé, il est lu coupé, et l'avis repart.
+    expect(muet.calls.map(({ verb }) => verb)).toEqual(["offer"]);
   });
 
   /*

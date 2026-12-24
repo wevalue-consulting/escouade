@@ -18,12 +18,17 @@ import {
 } from "../audit";
 import { cutAtCodeUnits } from "../channels/text";
 import type { EcartDeLaPersonne } from "../people/ecart";
-import { DEFAULT_MAX_ATTEMPTS, type WorkQueue } from "../work/queue";
+import {
+  DEFAULT_MAX_ATTEMPTS,
+  type WorkItem,
+  type WorkQueue,
+} from "../work/queue";
 import { estUneChaine, ouvrirChaine } from "./chaine";
 import { isEndpointRefusal } from "./endpoint";
 import { HANDOFF_KIND } from "./handoff";
 import {
   checkHandoffAccess,
+  EchecApresActionError,
   HandoffAccessError,
   ThreadBusyError,
 } from "./handoff-delivery";
@@ -136,6 +141,22 @@ const BUSY_RETRY_MAX_MS = 60_000;
  */
 const REAP_OLDER_THAN_MS = 24 * 60 * 60 * 1_000;
 
+/** La tâche confiée, en une ligne et bornée : elle dit à la personne quoi vérifier. */
+function tacheDite(task: string): string {
+  const court = task.replace(/\s+/g, " ").trim();
+  return court.length > 200
+    ? `${cutAtCodeUnits(court, 200).trimEnd()}…`
+    : court;
+}
+
+/** Escouade (#2078) : ce que dit le collègue appelé quand un arrêt du serveur a coupé son travail. */
+export const relaisCoupe = (task: string) =>
+  `J'ai été interrompu par un arrêt du serveur pendant ce travail (« ${tacheDite(task)} »), et une partie est peut-être déjà faite : vérifiez avant de me le redemander.`;
+
+/** Escouade (#2078) : ce qu'il dit quand son tour a échoué après avoir pu agir. */
+export const relaisInacheve = (task: string) =>
+  `Je n'ai pas pu finir ce travail (« ${tacheDite(task)} »), et une partie est peut-être déjà faite : vérifiez avant de me le redemander.`;
+
 export function createHandoffRunner(options: {
   ecart: EcartDeLaPersonne;
   queue: WorkQueue;
@@ -240,6 +261,29 @@ export function createHandoffRunner(options: {
         ...(startedAt === undefined ? {} : { ms: Date.now() - startedAt }),
       },
     });
+  };
+
+  /**
+   * Escouade (#2078) : UN RELAIS COUPÉ PENDANT QU'IL TOURNAIT N'EST PAS RELANCÉ. Le serveur s'est
+   * arrêté (une mise à jour, une panne) alors que le collègue appelé travaillait : il a pu agir, et le
+   * relancer referait ce qu'il a fait. Il le dit dans la conversation, sous son nom et sans appel au
+   * modèle, comme sa réponse.
+   *
+   * Seulement un relais commencé (`commence`, écrit juste avant de lancer le collègue, et retiré quand
+   * le relais est rendu à la file) : pris avec d'autres et jamais lancé, il part. La réponse qui
+   * revient (`answerIn`) n'est pas concernée : la livrer de nouveau ne refait rien.
+   */
+  const coupe = async (
+    report: HandoffRunReport,
+    work: HandoffWork,
+    item: WorkItem,
+  ): Promise<boolean> => {
+    if (!item.cutOff || work.answerIn || item.payload.commence !== true)
+      return false;
+    // D'abord : si le serveur s'arrête encore ici, la même clé ne le dira qu'une fois.
+    await relay(work, item.key, relaisCoupe(work.task));
+    await notDelivered(report, work, item, "cut off while it was running");
+    return true;
   };
 
   const settled = async (work: HandoffWork) => {
@@ -433,6 +477,11 @@ export function createHandoffRunner(options: {
             continue;
           }
 
+          if (await coupe(report, work, item)) {
+            ours.delete(item.key);
+            continue;
+          }
+
           /*
            * A hop that has already been tried is not a fresh one, and the difference matters here more
            * than anywhere else this queue is used: a first attempt has certainly not run the other
@@ -484,6 +533,8 @@ export function createHandoffRunner(options: {
             key: item.key,
             owner,
             leaseMs,
+            // Escouade (#2078) : à partir d'ici, le collègue a pu agir ({@link coupe}).
+            payload: { commence: true },
           });
           if (!stillOurs) {
             ours.delete(item.key);
@@ -494,6 +545,8 @@ export function createHandoffRunner(options: {
             continue;
           }
 
+          // Escouade (#2078) : ce que le collègue a répondu, une fois son tour fini.
+          let rendu: { answer: string | null } | undefined;
           try {
             // #1264. Chaque élément a sa propre personne, y compris au retour.
             // Vérifier avant de signer, lire le fil ou lancer le collègue.
@@ -511,6 +564,7 @@ export function createHandoffRunner(options: {
                   assertion: sign(work, { key: item.key, owner }),
                 }),
             );
+            rendu = { answer };
             const kept = await queue.finish({
               kind: HANDOFF_KIND,
               key: item.key,
@@ -587,6 +641,30 @@ export function createHandoffRunner(options: {
               },
             });
           } catch (error) {
+            /*
+             * Escouade (#2078) : le tour a eu lieu, c'est la suite qui a échoué (la base, le plus
+             * souvent). Rendu à la file, le relais referait l'action. Sa réponse part, puis la ligne est
+             * close, si la base l'accepte cette fois. Sinon elle garde sa marque : son bail passé, elle
+             * est lue coupée et close, sans second avis quand la réponse est partie, sous la même clé.
+             */
+            if (rendu && !work.answerIn) {
+              ours.delete(item.key);
+              if (rendu.answer)
+                await relay(work, item.key, rendu.answer).catch((failure) =>
+                  console.warn(
+                    "Could not queue the relay for a hop that ran.",
+                    reasonWithoutStatement(failure),
+                  ),
+                );
+              await queue
+                .finish({ kind: HANDOFF_KIND, key: item.key, owner })
+                .catch(() => false);
+              report.skipped.push({
+                key: item.key,
+                reason: "it ran, but could not be recorded as delivered",
+              });
+              continue;
+            }
             if (error instanceof BotPausedError) {
               ours.delete(item.key);
               await notDelivered(report, work, item, error.message, startedAt);
@@ -605,12 +683,39 @@ export function createHandoffRunner(options: {
                   delayMs: 60_000,
                   reason: error.message,
                   uncounted: true,
+                  payload: { commence: false },
                 });
                 report.skipped.push({
                   key: item.key,
                   reason: released ? error.message : "the lease went elsewhere",
                 });
               }
+              continue;
+            }
+            /*
+             * Escouade (#2078) : le collègue a pu agir avant d'échouer. Un essai de plus referait son
+             * action, sans que rien ne le dise. Il le dit, et la personne décide.
+             */
+            if (error instanceof EchecApresActionError) {
+              ours.delete(item.key);
+              try {
+                await relay(work, item.key, relaisInacheve(work.task));
+              } catch (failure) {
+                // Pas clos sans l'avoir dit : son bail passé, il est lu coupé, et l'avis repart.
+                console.warn(
+                  "Could not queue the notice for a hop that failed after acting.",
+                  reasonWithoutStatement(failure),
+                );
+                report.skipped.push({ key: item.key, reason: error.message });
+                continue;
+              }
+              await notDelivered(
+                report,
+                work,
+                item,
+                `it failed after acting: ${error.message}`,
+                startedAt,
+              );
               continue;
             }
             const reason =
@@ -644,7 +749,7 @@ export function createHandoffRunner(options: {
                 ),
                 reason,
                 uncounted: true,
-                payload: { busyRetries: busyRetries + 1 },
+                payload: { busyRetries: busyRetries + 1, commence: false },
               });
               report.skipped.push({ key: item.key, reason });
               await settled(work);
@@ -690,6 +795,7 @@ export function createHandoffRunner(options: {
                 owner,
                 delayMs: 60_000,
                 reason,
+                payload: { commence: false },
               });
             ours.delete(item.key);
             report.skipped.push({ key: item.key, reason });

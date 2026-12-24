@@ -159,6 +159,8 @@ export type WorkQueue = {
     key: string;
     owner: string;
     leaseMs: number;
+    /** Escouade (#2078) : ajouté à la ligne avec le bail, si elle est encore à nous. */
+    payload?: Record<string, unknown>;
   }) => Promise<boolean>;
   /**
    * Done. False means the lease had already gone to somebody else, so this was not ours to finish.
@@ -230,6 +232,14 @@ function escapeLike(value: string): string {
 /** A moment `ms` from now, named in SQL so it is the database's clock and not the caller's. */
 function fromNow(ms: number) {
   return sql`now() + make_interval(secs => ${ms / 1000})`;
+}
+
+/**
+ * Ces champs, ajoutés à ceux de la ligne. Sent as text and parsed here: a parameter typed jsonb is
+ * encoded again by the driver, and `||` with a JSON string makes the payload an array.
+ */
+function ajoute(payload: Record<string, unknown>) {
+  return sql`${workItems.payload} || ${JSON.stringify(payload)}::text::jsonb`;
 }
 
 export function createWorkQueue(database: Database): WorkQueue {
@@ -392,10 +402,14 @@ export function createWorkQueue(database: Database): WorkQueue {
       });
     },
 
-    async renew({ kind, key, owner, leaseMs }) {
+    async renew({ kind, key, owner, leaseMs, payload }) {
       const [renewed] = await database
         .update(workItems)
-        .set({ leaseUntil: fromNow(leaseMs), updatedAt: sql`now()` })
+        .set({
+          leaseUntil: fromNow(leaseMs),
+          updatedAt: sql`now()`,
+          ...(payload === undefined ? {} : { payload: ajoute(payload) }),
+        })
         /*
          * Only while still ours. A lease that expired and was taken by somebody else must not be
          * renewed back out from under them, which would put two replicas on one item believing they
@@ -441,13 +455,7 @@ export function createWorkQueue(database: Database): WorkQueue {
           ...(uncounted
             ? { attempts: sql`greatest(${workItems.attempts} - 1, 0)` }
             : {}),
-          ...(payload === undefined
-            ? {}
-            : {
-                // Sent as text and parsed here: a parameter typed jsonb is encoded again by the
-                // driver, and `||` with a JSON string makes the payload an array.
-                payload: sql`${workItems.payload} || ${JSON.stringify(payload)}::text::jsonb`,
-              }),
+          ...(payload === undefined ? {} : { payload: ajoute(payload) }),
         })
         .where(ours(kind, key, owner))
         .returning({ key: workItems.key });

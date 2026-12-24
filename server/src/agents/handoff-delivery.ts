@@ -18,6 +18,10 @@ import {
   type RunAgentInput,
 } from "@ag-ui/client";
 import { answeredBy, answerMessageId } from "@openbot/shared/handoff-markers";
+import {
+  APP_TOOL_PREFIX,
+  COMPUTER_LOOKS,
+} from "@openbot/shared/unanswered-calls";
 import { keepLease } from "@openbot/toolkit/lease";
 import {
   admittedTurn,
@@ -33,9 +37,11 @@ import {
 import { from, type Observable } from "rxjs";
 import type { AuditInitiator } from "../audit";
 import type { Ecart, EcartDeLaPersonne } from "../people/ecart";
+import { catalogueEntry, reviewedRead } from "../plugins/catalogue";
 import { LOCAL_THREAD_LOCK_TTL_SECONDS } from "../runtime/local-thread-platform";
 import { CHAINE_PROP } from "./chaine";
 import type { HandoffDelivery, HandoffWork } from "./handoff-runner";
+import { BotPausedError } from "./lifecycle";
 import { textOf } from "./message-text";
 
 /** Whatever runs an agent against a thread and records what it did. */
@@ -50,6 +56,100 @@ export class ThreadBusyError extends Error {
     super(message);
     this.name = "ThreadBusyError";
   }
+}
+
+/**
+ * Escouade (#2078) : le tour a échoué après un outil qui a pu écrire. Chaque essai d'un relais est un
+ * tour neuf, dans un fil neuf, qui ne sait rien du précédent : relancé, il referait l'action.
+ */
+export class EchecApresActionError extends Error {
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause });
+    this.name = "EchecApresActionError";
+  }
+}
+
+/**
+ * Les outils hors application qui ne changent rien : ceux que `shared/unanswered-calls.ts` dit sans
+ * effet, et les états que le runtime pose lui-même.
+ */
+const NE_FONT_QUE_LIRE: ReadonlySet<string> = new Set([
+  ...COMPUTER_LOOKS,
+  // Le produit.
+  "host_list_folders",
+  "host_list_files",
+  "host_read_file",
+  "recall_personal_memory",
+  "list_follow_ups",
+  "list_goals",
+  "search_tools",
+  "load_skill",
+  "show_app_access",
+  "offer_check_in",
+  "AGUISendStateSnapshot",
+  "AGUISendStateDelta",
+  // Le harnais de Claude Code.
+  "Read",
+  "Grep",
+  "Glob",
+  "LS",
+  "WebFetch",
+  "WebSearch",
+  "TodoWrite",
+  "TaskUpdate",
+]);
+
+/**
+ * Vrai pour un outil qui a pu changer quelque chose. DANS LE DOUTE, VRAI : l'outil d'un collègue IA
+ * externe a un nom inconnu ici, et une lecture d'application n'est sûre que si le catalogue la nomme
+ * (`reviewedRead`).
+ */
+function aPuEcrire(outil: string): boolean {
+  if (!outil.startsWith(APP_TOOL_PREFIX)) return !NE_FONT_QUE_LIRE.has(outil);
+  const [, server = "", ...reste] = outil.split("__");
+  // La recherche dans les collections d'Albert, un outil par collection, absente des listes revues.
+  if (server === "albert" && reste.join("__").startsWith("search_collection_"))
+    return false;
+  return !reviewedRead(catalogueEntry(server), reste.join("__"), {
+    destructive: false,
+  });
+}
+
+/**
+ * Escouade (#2078) : les outils qu'un événement du flux annonce. Un agent externe
+ * peut annoncer ses appels par un instantané des messages, sans `TOOL_CALL_START`, et Escouade les
+ * exécute aussi (`toolkit/src/headless-tools.ts`). Le relais ne donne au collègue aucun appel d'avant
+ * (`conversationOnly`) : ceux de l'instantané sont donc de ce tour. Un résultat dont l'appel n'a jamais
+ * été annoncé vient d'un outil sans nom, qui a pu écrire.
+ */
+function outilsAnnonces(event: unknown, connus: Set<string>): string[] {
+  const { type, toolCallId, toolCallName, messages } = (event ?? {}) as {
+    type?: unknown;
+    toolCallId?: unknown;
+    toolCallName?: unknown;
+    messages?: readonly {
+      toolCalls?: readonly { id: string; function?: { name?: string } }[];
+    }[];
+  };
+  const appels: { id: string; nom: string }[] =
+    type === "TOOL_CALL_START"
+      ? [{ id: String(toolCallId), nom: String(toolCallName ?? "") }]
+      : type === "TOOL_CALL_RESULT"
+        ? [{ id: String(toolCallId), nom: "" }]
+        : type === "MESSAGES_SNAPSHOT"
+          ? (messages ?? []).flatMap((message) =>
+              (message.toolCalls ?? []).map((appel) => ({
+                id: appel.id,
+                nom: appel.function?.name ?? "",
+              })),
+            )
+          : [];
+  return appels.flatMap(({ id, nom }) => {
+    // Un identifiant repris peut cacher un autre outil : seul un résultat s'en remet à l'appel connu.
+    if (type === "TOOL_CALL_RESULT" && connus.has(id)) return [];
+    connus.add(id);
+    return [nom];
+  });
 }
 
 // #1264. Le relais et sa réponse en file passent par la même vérification.
@@ -357,6 +457,9 @@ export function createHandoffDelivery(options: {
        */
       const said: string[] = [];
       let saying = "";
+      // Escouade (#2078) : un outil qui a pu écrire a été demandé.
+      let aAgi = false;
+      const appelsConnus = new Set<string>();
       const runAgent =
         typeof agent.runAgent === "function"
           ? agent.runAgent.bind(agent)
@@ -371,11 +474,20 @@ export function createHandoffDelivery(options: {
             {
               ...(config ?? {}),
               onEvent: (emitted: {
-                event?: { type?: unknown; delta?: unknown };
+                event?: {
+                  type?: unknown;
+                  delta?: unknown;
+                };
               }) => {
                 seen.count += 1;
                 const type = String(emitted?.event?.type ?? "");
                 seen.last = type;
+                // Dès le début de l'appel : un agent externe peut lancer l'outil avant d'en envoyer la
+                // fin, ou envoyer l'appel par morceaux, sans fin tant que l'outil court.
+                if (
+                  outilsAnnonces(emitted?.event, appelsConnus).some(aPuEcrire)
+                )
+                  aAgi = true;
                 if (type === "TEXT_MESSAGE_START") saying = "";
                 if (type === "TEXT_MESSAGE_CONTENT")
                   saying += String(emitted?.event?.delta ?? "");
@@ -644,7 +756,11 @@ export function createHandoffDelivery(options: {
                   ? "and never reached its model"
                   : `after ${seen.count} events, the last ${seen.last}`
               }`,
-          );
+          ).catch((error) => {
+            throw aAgi && !work.answerIn && !(error instanceof BotPausedError)
+              ? new EchecApresActionError(error)
+              : error;
+          });
           /*
            * Only once the run is on record, and only when it said something: a conversation lifted to
            * the top of somebody's list for a turn that failed, or said nothing, is a conversation
