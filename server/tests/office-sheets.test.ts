@@ -182,7 +182,7 @@ describe("un classeur Excel", () => {
         [
           {
             name: "Suivi",
-            rows: `${xrow(1, '<c r="A1" s="1"><v>12</v></c><c r="B1" s="2"><v>13</v></c><c r="C1" t="s"><v>0</v></c><c r="D1" t="s"><v>1</v></c><c r="E1" s="1" t="s"><v>0</v></c><c r="F1" s="1" t="s"><v>1</v></c><c r="G1" t="s"><v>2</v></c>')}${xrow(2, '<c r="A2" s="1"><v>14</v></c>', ' hidden="1"')}`,
+            rows: `${xrow(1, '<c r="A1" s="1"><v>12</v></c><c r="B1" s="2"><v>13</v></c><c r="C1" t="s"><v>0</v></c><c r="D1" t="s"><v>1</v></c><c r="E1" s="1" t="s"><v>0</v></c><c r="F1" s="1" t="s"><v>1</v></c><c r="G1" t="s"><v>2</v></c><c r="H1" s="1" t="s"><v>3</v></c>')}${xrow(2, '<c r="A2" s="1"><v>14</v></c>', ' hidden="1"')}`,
           },
         ],
         {
@@ -193,7 +193,7 @@ describe("un classeur Excel", () => {
           files: [
             {
               name: "xl/sharedStrings.xml",
-              data: `<?xml version="1.0"?><sst xmlns="${X}"><si><r><t xml:space="preserve">Le </t></r><r><rPr><strike/></rPr><t>15</t></r><r><rPr><strike val="0"/></rPr><t xml:space="preserve"> 20 janvier</t></r><r><rPr><strike/></rPr><t> 2027</t></r></si><si><t>ferme</t></si><si><r><rPr><strike/></rPr><t xml:space="preserve">tout </t></r><r><rPr><strike/><b/></rPr><t>barré</t></r></si></sst>`,
+              data: `<?xml version="1.0"?><sst xmlns="${X}"><si><r><t xml:space="preserve">Le </t></r><r><rPr><strike/></rPr><t>15</t></r><r><rPr><strike val="0"/></rPr><t xml:space="preserve"> 20 janvier</t></r><r><rPr><strike/></rPr><t> 2027</t></r></si><si><t>ferme</t></si><si><r><rPr><strike/></rPr><t xml:space="preserve">tout </t></r><r><rPr><strike/><b/></rPr><t>barré</t></r></si><si><r><t xml:space="preserve">15 janvier </t></r><r><rPr><b/></rPr><t>20 janvier</t></r></si></sst>`,
             },
           ],
         },
@@ -210,6 +210,7 @@ describe("un classeur Excel", () => {
         "Suivi!E1 = « ~~Le 15~~ 20 janvier ~~2027~~ »",
         "Suivi!F1 (barrée) = « ferme »",
         "Suivi!G1 (barrée) = « tout barré »",
+        "Suivi!H1 = « ~~15 janvier~~ 20 janvier »",
         "Suivi!A2 (masquée) (barrée) = 14",
       ].join("\n"),
     );
