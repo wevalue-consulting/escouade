@@ -106,6 +106,12 @@ export const RULE_BEHAVIOURS = [
 ] as const satisfies readonly RuleBehaviour[];
 /** Commands on the person's own computer. */
 export type HostCommandPolicy = "ask" | "allow" | "never";
+/**
+ * Escouade (#820) : la raison d'une action que le relecteur automatique aurait laissée passer sans
+ * l'avoir lue en entier. Une phrase fixe de la porte : le registre la garde.
+ */
+export const ACTION_CUT_REASON =
+  "This action is too long for the reviewer to read to the end, so it needs approval.";
 /** Why the gate settled an action the way it did; stored on the request and in the audit row. */
 export type ApprovalPolicyOutcome = {
   behaviour: "allow" | "ask" | "hand_off" | "deny";

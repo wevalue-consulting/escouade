@@ -2270,7 +2270,9 @@ sans rien enregistrer.
 d'une action. Au-delà, un long courriel par exemple, il ne peut pas la laisser passer, même sous une
 règle « Agir si c'est déjà autorisé » ou une autorisation enregistrée : la personne reçoit une carte,
 qui dit que l'action est trop longue pour être relue en entier et n'offre que « Autoriser une fois »
-et « Refuser ». S'il juge, sur ce qu'il a lu, que l'action revient à la personne, elle lui revient.
+et « Refuser ». Avec la relecture automatique, s'il juge sur ce qu'il a lu que l'action revient à la
+personne, elle lui revient. Cette carte ne s'autorise pas depuis Slack ou Teams, qui renvoient vers
+Escouade.
 
 **Sur les décisions récentes** rejoue le relecteur avec ces consignes sur **vos propres demandes**,
 celles que vous avez tranchées le plus récemment : 25 par défaut, 50 au plus, un appel au modèle par

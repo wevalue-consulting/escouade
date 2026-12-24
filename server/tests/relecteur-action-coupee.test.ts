@@ -2,12 +2,16 @@
 // Copyright (c) 2026 WeValue Consulting
 import { describe, expect, test } from "bun:test";
 import {
-  ACTION_CUT_REASON,
   decideAction,
   REVIEWED_ACTION_CHARS,
   reviewPrompt,
 } from "../src/approvals/policy";
 import {
+  outcomePourLeRegistre,
+  RAISON_ACTION_NON_GARDEE,
+} from "../src/approvals/raison-au-registre";
+import {
+  ACTION_CUT_REASON,
   type ApprovalCandidate,
   type ApprovalRule,
   type ApprovalTeamRule,
@@ -88,6 +92,17 @@ describe("ce que lit le relecteur", () => {
     const entiere = reviewPrompt({ candidate: courte, request: "" });
     expect(entiere).toContain(FIN);
     expect(entiere).not.toContain("is cut");
+  });
+
+  test("à la limite, la consigne porte l'action entière, jusqu'à sa dernière accolade", () => {
+    const action = deTaille(REVIEWED_ACTION_CHARS);
+    const consigne = reviewPrompt({ candidate: action, request: "" });
+    const lue = consigne.slice(
+      consigne.indexOf("<action>\n") + "<action>\n".length,
+      consigne.indexOf("\n</action>"),
+    );
+    expect(lue).toHaveLength(REVIEWED_ACTION_CHARS);
+    expect(JSON.parse(lue).arguments).toEqual(action.args);
   });
 
   test("la limite : lue en entier au caractère près, coupée au suivant", async () => {
@@ -210,6 +225,33 @@ describe("ce que le relecteur répond de plus strict reste", () => {
     expect(outcome.reasonId).toBeUndefined();
   });
 
+  test("sous une règle « Agir si c'est déjà autorisé » seule, l'action demande, courte ou coupée", async () => {
+    for (const action of [courte, longue])
+      expect(
+        (
+          await decideAction({
+            ...base,
+            candidate: action,
+            personal: [rule("pre_approved")],
+            model: reviewer({ verdict: "hand_off", preApproved: false }),
+          })
+        ).behaviour,
+      ).toBe("ask");
+  });
+
+  test("un relecteur en panne : la carte est fermée, et sous une règle elle garde la phrase de la règle", async () => {
+    expect(
+      await decideAction({ ...base, candidate: longue, autoReview: true }),
+    ).toMatchObject({ closed: true, review: { cut: true } });
+    expect(
+      await decideAction({
+        ...base,
+        candidate: longue,
+        personal: [rule("pre_approved")],
+      }),
+    ).toMatchObject({ behaviour: "ask", reasonId: "rule_needs_request" });
+  });
+
   test("un relecteur en panne : la carte dit la panne", async () => {
     expect(
       await decideAction({ ...base, candidate: longue, autoReview: true }),
@@ -217,6 +259,33 @@ describe("ce que le relecteur répond de plus strict reste", () => {
       behaviour: "ask",
       reason: "No reviewer model is configured, so this needs approval.",
       review: { failedClosed: true },
+    });
+  });
+});
+
+describe("la décision au registre", () => {
+  test("la raison fixe reste, et `cut` dit l'action coupée ; la phrase du relecteur n'y est jamais", async () => {
+    const decide = (answer: object) =>
+      decideAction({
+        ...base,
+        candidate: longue,
+        autoReview: true,
+        model: reviewer(answer),
+      });
+    const accord = await decide({ verdict: "proceed", preApproved: true });
+    expect(outcomePourLeRegistre(accord, {})).toMatchObject({
+      reason: ACTION_CUT_REASON,
+      reasonId: "reviewer_action_cut",
+      review: { cut: true, reason: RAISON_ACTION_NON_GARDEE },
+    });
+    const demande = await decide({
+      verdict: "needs_approval",
+      preApproved: false,
+      reason: "Cite l'action.",
+    });
+    expect(outcomePourLeRegistre(demande, {})).toMatchObject({
+      reason: RAISON_ACTION_NON_GARDEE,
+      review: { cut: true, reason: RAISON_ACTION_NON_GARDEE },
     });
   });
 });

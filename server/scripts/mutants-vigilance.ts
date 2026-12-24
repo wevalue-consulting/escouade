@@ -256,6 +256,7 @@ const SECRETS_869_SUITE = "server/tests/repere-secret-869.test.ts";
 const SECRETS_891_SUITE = "server/tests/repere-secret-891.test.ts";
 const SECRETS_898_SUITE = "server/tests/repere-secret-898.test.ts";
 const SECRETS_907_SUITE = "server/tests/repere-secret-907.test.ts";
+const AU_REGISTRE_820 = "server/src/approvals/raison-au-registre.ts";
 const CUT_820_SUITE = "server/tests/relecteur-action-coupee.test.ts";
 const SECRETS_928_SUITE = "server/tests/repere-secret-928.test.ts";
 const OUTCOMES_SUITE = "shared/approval-outcomes.test.ts";
@@ -7721,6 +7722,46 @@ const MUTANTS_820: MutantDeVigilance[] = [
     file: POLICY,
     from: "    ...(action.length > REVIEWED_ACTION_CHARS\n",
     to: "    ...(action.length < 0\n",
+    suites: [CUT_820_SUITE],
+  },
+  {
+    name: "la consigne porte moins que ce que la limite compte (#820)",
+    group: "carte",
+    file: POLICY,
+    from: "    action.slice(0, REVIEWED_ACTION_CHARS),\n",
+    to: "    action.slice(0, REVIEWED_ACTION_CHARS - 500),\n",
+    suites: [CUT_820_SUITE],
+  },
+  {
+    name: "un relecteur en panne oublie que l'action est coupée (#820)",
+    group: "carte",
+    file: POLICY,
+    from: "    failedClosed: true,\n    ...cut,\n",
+    to: "    failedClosed: true,\n",
+    suites: [CUT_820_SUITE],
+  },
+  {
+    name: "sous une règle, une panne se dit comme une action coupée (#820)",
+    group: "carte",
+    file: POLICY,
+    from: "...(review?.cut && !review.failedClosed\n",
+    to: "...(review?.cut\n",
+    suites: [CUT_820_SUITE],
+  },
+  {
+    name: "le registre retire la raison fixe d'une action coupée (#820)",
+    group: "carte",
+    file: AU_REGISTRE_820,
+    from: "  if (outcome.reason === ACTION_CUT_REASON) return false;\n",
+    to: "",
+    suites: [CUT_820_SUITE],
+  },
+  {
+    name: "le registre ne dit plus que l'action est coupée (#820)",
+    group: "carte",
+    file: AU_REGISTRE_820,
+    from: "            ...(review.cut ? { cut: true as const } : {}),\n",
+    to: "",
     suites: [CUT_820_SUITE],
   },
 ];

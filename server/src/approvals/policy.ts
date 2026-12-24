@@ -8,6 +8,7 @@ import { alwaysAsks } from "./always-ask";
 import { nommerDestinataires } from "./destinataires-ecrits";
 import { outsideContentAsks } from "./outside-content";
 import {
+  ACTION_CUT_REASON,
   ACTION_KINDS,
   type ActionKind,
   type ActionKindPolicy,
@@ -1803,10 +1804,6 @@ export function guidanceForPrompt(guidance: string): string {
 
 /** Escouade (#820) : ce que le relecteur lit d'une action, en caractères de son JSON. */
 export const REVIEWED_ACTION_CHARS = 6000;
-
-/** Escouade (#820) : la raison d'une action que le relecteur aurait laissée passer sans l'avoir lue en entier. */
-export const ACTION_CUT_REASON =
-  "This action is too long for the reviewer to read to the end, so it needs approval.";
 
 /** L'action telle que le relecteur la lit, entière. */
 function actionForReview(candidate: ApprovalCandidate): string {

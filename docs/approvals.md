@@ -15,8 +15,9 @@ défini dans `server/src/approvals/policy.ts`. Une autorisation reste soumise à
 3. **Relecture automatique**, si l'agent ou l'administrateur l'active. Le relecteur lit les 6 000
    premiers caractères d'une action (`REVIEWED_ACTION_CHARS`). Une action plus longue demande à chaque
    fois (#820) : il ne peut ni la laisser passer, ni la dire déjà demandée sous une règle « Agir si
-   c'est déjà autorisé », et la carte n'offre que « Autoriser une fois » et « Refuser ». Ce qu'il
-   répond de plus strict, comme laisser l'action à l'agent, reste.
+   c'est déjà autorisé », et la carte n'offre que « Autoriser une fois » et « Refuser ». Avec
+   la relecture automatique, ce qu'il répond de plus strict, comme laisser l'action à l'agent, reste ;
+   sous cette règle seule, comme pour une action courte, l'action demande.
 4. **Vigilance renforcée**, réglage personnel dans **Paramètres → Validations**. Quand elle est
    active, chaque modification exige un accord ponctuel, même après une autorisation des étapes
    précédentes. Les refus, reprises en main et lectures restent inchangés. Pour qui ne l'a pas

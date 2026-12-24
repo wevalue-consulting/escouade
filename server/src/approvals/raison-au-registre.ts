@@ -10,11 +10,11 @@
  * registre, que lisent les administrateurs, l'export CSV et l'API. La ligne n'en garde donc rien.
  * Le motif d'une règle ou d'une catégorie, une phrase fixe de la porte, reste lisible.
  *
- * Un module sans dépendance : la porte (./service.ts) l'applique à l'écriture, le lecteur du registre
+ * Un module qui ne dépend que de `types.ts` : la porte (./service.ts) l'applique à l'écriture, le lecteur du registre
  * (../audit-partage-prive.ts) aux lignes écrites avant, sans importer la porte, qui importe le
  * registre.
  */
-import type { ApprovalPolicyOutcome } from "./types";
+import { ACTION_CUT_REASON, type ApprovalPolicyOutcome } from "./types";
 
 /**
  * Escouade (#586) : la seule raison que garde la ligne `approval.evaluated` d'une action dont les
@@ -45,7 +45,7 @@ export const RAISON_ACTION_NON_GARDEE =
  *
  * La ligne est rebâtie sur une liste fermée de champs codés : la décision, la couche qui l'a prise,
  * l'identifiant de sa raison fixe, la règle, la catégorie, la carte fermée ; du relecteur, son
- * verdict, sa pré-autorisation, sa catégorie de sécurité et son échec. La phrase est fixe. Un champ
+ * verdict, sa pré-autorisation, sa catégorie de sécurité, son échec et l'action coupée (`cut`, #820). La phrase est fixe. Un champ
  * ajouté plus tard à la décision n'entre au registre de ces lignes que s'il est ajouté ici.
  */
 export function outcomeAuRegistre(
@@ -69,6 +69,7 @@ export function outcomeAuRegistre(
             reason: phrase,
             ...(review.safety ? { safety: review.safety } : {}),
             ...(review.failedClosed ? { failedClosed: true } : {}),
+            ...(review.cut ? { cut: true as const } : {}),
           },
         }
       : {}),
@@ -83,8 +84,12 @@ export function outcomeAuRegistre(
  * d'avant qui l'aurait recopiée ailleurs ne la garde pas. Sinon, le motif est une phrase fixe de la
  * porte, que le relecteur ait parlé ou non : une règle qui demande ou qui autorise, « Agir si c'est
  * déjà autorisé », une catégorie, le réglage par défaut.
+ *
+ * Escouade (#820) : non pour une action trop longue pour lui (`ACTION_CUT_REASON`) : la porte écrit
+ * cette phrase à la place de la sienne, sans rien lire de l'action.
  */
 export function motifDuRelecteur(outcome: ApprovalPolicyOutcome): boolean {
+  if (outcome.reason === ACTION_CUT_REASON) return false;
   return (
     outcome.source === "auto_review" ||
     (outcome.review !== undefined && outcome.reason === outcome.review.reason)
