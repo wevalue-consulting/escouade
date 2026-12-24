@@ -27,16 +27,27 @@ export function unreadNotice(contentType: string): string | undefined {
   return undefined;
 }
 
+/** Le type se lit en quelques millisecondes : au-delà, la page ne répond pas. */
+const TYPE_TIMEOUT_MS = 2_000;
+
 /** À étaler dans ce que l'ordinateur rend de la page : rien pour une page qui se lit. */
 export async function unreadDocument(
   target: Page,
 ): Promise<{ unread?: string }> {
-  const type = await target
-    .evaluate(() => {
-      const type: unknown = document.contentType;
-      return typeof type === "string" ? type : undefined;
-    })
-    .catch(() => undefined);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const type = await Promise.race([
+    target
+      .evaluate(() => {
+        const type: unknown = document.contentType;
+        return typeof type === "string" ? type : undefined;
+      })
+      .catch(() => undefined),
+    // Une page figée ne répond jamais à `evaluate`, qui n'a pas de délai : ce qui suit dira qu'elle l'est.
+    new Promise<undefined>((resolve) => {
+      timer = setTimeout(resolve, TYPE_TIMEOUT_MS, undefined);
+    }),
+  ]);
+  clearTimeout(timer);
   const unread = type && unreadNotice(type);
   return unread ? { unread } : {};
 }

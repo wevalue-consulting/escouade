@@ -4,9 +4,10 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Page } from "playwright";
 import { fermerEnfant } from "../../tests/support/fermer-enfant";
 import { reservePort } from "../../tests/support/reserved-port";
-import { unreadNotice } from "../src/unread-document";
+import { unreadDocument, unreadNotice } from "../src/unread-document";
 
 /**
  * Escouade (#1972) : un PDF ouvert dans le navigateur se lisait comme une page vide, sans rien le dire.
@@ -36,6 +37,11 @@ test.each([
   "",
 ])("%s se lit : rien à dire", (type) => {
   expect(unreadNotice(type)).toBeUndefined();
+});
+
+test("une page figée ne retient pas l'instantané : son type reste inconnu", async () => {
+  const frozen = { evaluate: () => new Promise(() => {}) };
+  expect(await unreadDocument(frozen as unknown as Page)).toEqual({});
 });
 
 describe.skipIf(!asked)("à travers le vrai processus de l'ordinateur", () => {
