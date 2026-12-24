@@ -21,6 +21,7 @@ import {
   channelKeys,
 } from "@/lib/channels/queries";
 import { setLocale } from "@/lib/i18n";
+import { MAX_AWAY, MAX_REFUSED, refusals } from "@/lib/copilot/cut-turn";
 import { queryClient } from "@/query-client";
 import { settleReactWork } from "./settle-react-work";
 
@@ -67,6 +68,10 @@ let runs: RunAgentInput[] = [];
 let stored: Stored[] = [];
 let live: Live | null = null;
 let connects = 0;
+/** The last run the server finished, by the id this browser gave it: the replay names it. */
+let ended = "past";
+/** The error the server answers with, by route, instead of what was asked. */
+let refuses: { connect?: number; messages?: number } = {};
 /** What `connect` replays of the finished runs, when it is not the whole stored thread. */
 let replayed: Stored[] | null = null;
 
@@ -114,6 +119,7 @@ function finish({ message, last }: { message?: Stored; last?: unknown } = {}) {
     })
     .join("");
   emit({ type: "TEXT_MESSAGE_END", messageId });
+  ended = run.input.runId;
   stored = [
     ...(run.input.messages as Stored[]),
     message ?? { id: messageId, role: "assistant", content },
@@ -216,19 +222,21 @@ beforeAll(() => {
         });
       if (url.pathname.endsWith("/connect")) {
         connects++;
+        if (refuses.connect)
+          return NativeResponse.json({}, { status: refuses.connect });
         const past = stored.length
           ? [
               {
                 type: "RUN_STARTED",
                 threadId: channel.threadId,
-                runId: "past",
+                runId: ended,
                 input: { messages: [] },
               },
               { type: "MESSAGES_SNAPSHOT", messages: replayed ?? stored },
               {
                 type: "RUN_FINISHED",
                 threadId: channel.threadId,
-                runId: "past",
+                runId: ended,
               },
             ]
           : [];
@@ -241,7 +249,9 @@ beforeAll(() => {
       if (url.pathname === "/api/voice/sessions")
         return NativeResponse.json({ sessions: [], nextCursor: null });
       if (/\/threads\/[^/]+\/messages$/.test(url.pathname))
-        return NativeResponse.json({ messages: stored });
+        return refuses.messages
+          ? NativeResponse.json({}, { status: refuses.messages })
+          : NativeResponse.json({ messages: stored });
       return NativeResponse.json({}, { status: 404 });
     },
     {
@@ -268,6 +278,8 @@ afterEach(async () => {
   runs = [];
   stored = [];
   connects = 0;
+  ended = "past";
+  refuses = {};
   replayed = null;
   setLocale("en");
 });
@@ -592,6 +604,132 @@ test("Retry cut part way does not bring back the answer it replaces while the ne
   expect(view.queryByText("Ancienne note.")).toBeNull();
   expect(runs).toHaveLength(1);
 }, 20_000);
+
+/** A finished answer on screen, its request asked again. */
+async function retryAnswered(view: View) {
+  await view.findByText("Ancienne note.");
+  const again = await view.findByRole("button", { name: "Retry" });
+  act(() => again.click());
+}
+const ANSWERED: Stored[] = [
+  { id: "asked", role: "user", content: "Rédige la note" },
+  { id: "old-reply", role: "assistant", content: "Ancienne note." },
+];
+
+test("a Retry lost on its way says so, brings the old answer back, and can be tried again", async () => {
+  stored = [...ANSWERED];
+  const view = open();
+  await view.findByText("Ancienne note.");
+  lost = 1;
+  await retryAnswered(view);
+  const stopped = await view.findByTestId("transcript-stopped", {}, LONG);
+  expect(stopped.textContent).toMatch(/^Your retry didn't reach the server/);
+  await view.findByText("Ancienne note.");
+  expect(words(view)).toBe("");
+  expect(runs).toHaveLength(0);
+
+  answersAtOnce = true;
+  act(() => view.getByRole("button", { name: "Retry" }).click());
+  await view.findByText("Answer 1.", {}, LONG);
+  expect(view.queryByText("Ancienne note.")).toBeNull();
+  expect(requests(runs[0])).toEqual(["Rédige la note"]);
+}, 20_000);
+
+test("a Retry whose answer finished during the cut shows the new answer alone", async () => {
+  stored = [...ANSWERED];
+  const view = open();
+  await retryAnswered(view);
+  await waitFor(() => expect(live).not.toBeNull());
+  act(sever);
+  says("Nouvelle note.");
+  finish();
+  act(restore);
+  await view.findByText("Nouvelle note.", {}, LONG);
+  await waitFor(() => expect(view.queryByText(NOT_KNOWN_YET)).toBeNull(), LONG);
+  expect(view.queryByText("Ancienne note.")).toBeNull();
+  expect(view.queryByTestId("transcript-stopped")).toBeNull();
+  expect(runs).toHaveLength(1);
+}, 20_000);
+
+test("a Retry the server lost by stopping says what was started may be done", async () => {
+  stored = [...ANSWERED];
+  const view = open();
+  await retryAnswered(view);
+  await waitFor(() => expect(live).not.toBeNull());
+  act(() => says("Nouvelle"));
+  await view.findByText("Nouvelle");
+  act(sever);
+  live = null;
+  act(restore);
+  const stopped = await view.findByTestId("transcript-stopped", {}, LONG);
+  expect(stopped.textContent).toMatch(/^The server didn't keep the new answer/);
+  await view.findByText("Ancienne note.");
+  expect(view.queryByText("Nouvelle")).toBeNull();
+  expect(words(view)).toBe("");
+}, 20_000);
+
+for (const status of [404, 500])
+  test(`a server that keeps answering ${status} ends the check, and frees the conversation`, async () => {
+    const view = open();
+    const user = await cutPartWay(view);
+    refuses = { connect: status };
+    act(restore);
+    const stopped = await view.findByTestId("transcript-stopped", {}, LONG);
+    expect(stopped.textContent).toMatch(
+      /^Couldn't check whether your message arrived\. It may have\. Copy it/,
+    );
+    // Its words are on screen, and not in the box, from where Enter would send them a second time.
+    expect(words(view)).toBe("");
+    expect(bubbles(view, "Rédige la note")).toBe(1);
+
+    // The next message goes, and carries the request under its own id: never twice in the thread.
+    const first = sentId(view, "Rédige la note");
+    live = null;
+    answersAtOnce = true;
+    await user.type(box(view), "Ajoute le budget");
+    await user.click(view.getByRole("button", { name: "Send message" }));
+    await view.findByText("Answer 2.", {}, LONG);
+    expect(requests(runs[1])).toEqual(["Rédige la note", "Ajoute le budget"]);
+    expect(runs[1]?.messages[0]?.id).toBe(first);
+  }, 20_000);
+
+test("a whole answer followed on screen needs no reading of the thread, which the server refuses", async () => {
+  const view = open();
+  await cutPartWay(view);
+  refuses = { messages: 500 };
+  act(restore);
+  await view.findByText(FOLLOWING, {}, LONG);
+  act(() => {
+    says(" et la fin.");
+    finish();
+  });
+  await waitFor(
+    () =>
+      expect(
+        view.queryByText(/^(The connection was|Your message did)/),
+      ).toBeNull(),
+    LONG,
+  );
+  expect(view.getByText("Voici le début et la fin.")).toBeTruthy();
+  expect(view.queryByTestId("transcript-stopped")).toBeNull();
+}, 20_000);
+
+test("a restart has about three minutes, a lasting error a few answers", () => {
+  const restart = refusals();
+  // Asked every 3 seconds, an ordinary update of two minutes answers 502 or 503 forty times.
+  for (let asked = 0; asked < 40; asked++) restart.add(asked % 2 ? 502 : 503);
+  expect(restart.tooMany()).toBe(false);
+  for (let asked = 40; asked < MAX_AWAY; asked++) restart.add(503);
+  expect(restart.tooMany()).toBe(true);
+  restart.clear();
+  expect(restart.tooMany()).toBe(false);
+
+  const gone = refusals();
+  for (let asked = 1; asked < MAX_REFUSED; asked++) gone.add(404);
+  expect(gone.tooMany()).toBe(false);
+  gone.add(500);
+  expect(gone.tooMany()).toBe(true);
+});
 
 test("offline, nothing is asked or claimed until the network is back", async () => {
   const view = open();

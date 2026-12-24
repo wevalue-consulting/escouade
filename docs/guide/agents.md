@@ -654,10 +654,16 @@ anglais du navigateur.
 | Rien de plus, la réponse entière | Elle a fini pendant la coupure. |
 | « Votre message n'est pas arrivé au serveur. … » | Rien n'a été fait. Vos mots et vos pièces jointes reviennent dans la zone de saisie, devant ce que vous aviez écrit depuis : relisez, puis envoyez, ou utilisez **Réessayer**. |
 | « Le serveur n'a gardé ni votre message ni la réponse. … » | Il s'est arrêté pendant la réponse. Vérifiez ce que le collègue IA avait commencé, par exemple dans l'application où il écrivait, avant de renvoyer vos mots, revenus dans la zone de saisie. |
+| « Votre nouvelle tentative n'est pas arrivée au serveur : … » | Votre clic sur **Réessayer** s'est perdu. L'ancienne réponse est toujours là, et **Réessayer** aussi. |
+| « Le serveur n'a pas gardé la nouvelle réponse. … » | Il s'est arrêté après votre clic sur **Réessayer**. L'ancienne réponse revient. Vérifiez ce que le collègue IA avait commencé avant de réessayer. |
+| « Impossible de vérifier si votre message est arrivé : … » | Le serveur répond, mais par des erreurs. Copiez votre message dans la conversation, puis rechargez-la pour le voir. Vous pouvez aussi écrire la suite : votre message part avec elle, et n'est jamais compté deux fois. |
 | « Une partie de cette réponse n'est pas arrivée. … » | Votre message est arrivé, mais la réponse s'est arrêtée avant la fin, par exemple sur une étape que votre page devait faire. Demandez au collègue IA de continuer. |
 
 La réponse « pas arrivé » vient quelques secondes après le retour du réseau : la page pose la question
 deux fois, à trois secondes d'écart, pour ne pas dire perdu un message que le serveur vient de recevoir.
+Sans réseau, elle attend aussi longtemps qu'il le faut. Un serveur qui redémarre a environ trois minutes
+pour revenir ; après cinq réponses d'une autre erreur, une dizaine de secondes, la page renonce à vérifier
+et vous rend la main.
 Si vous rechargez ou quittez la conversation avant de savoir, la page vous demande de confirmer : un
 message qui n'est pas arrivé serait perdu. Dans un groupe, la page ne fait pas encore cette vérification.
 

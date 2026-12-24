@@ -98,8 +98,12 @@ import {
   beforeAskingAgain,
   type CutNotice,
   cutNotice,
+  notChecked,
   notKept,
   notReceived,
+  refusals,
+  retryNotKept,
+  retryNotReceived,
 } from "@/lib/copilot/cut-turn";
 import { afterMs, joinWithin } from "@/lib/copilot/join-thread";
 import {
@@ -1149,6 +1153,8 @@ export function ChannelChat({
    * `deliver` demande alors au serveur ce qu'il a reçu, avant de dire l'envoi raté.
    */
   const cut = useRef<{ started: boolean } | null>(null);
+  /** Escouade (#2117) : le premier run de ce tour. Une relance ne se reconnaît qu'à lui. */
+  const turnRun = useRef<string | null>(null);
   const [cutShown, setCutShown] = useState<CutNotice | null>(null);
   /** Escouade (#2117) : si ce tour échoue, celui qui l'envoie remet ses mots (champ ou file). */
   const wordsComeBack = useRef(false);
@@ -1348,6 +1354,7 @@ export function ChannelChat({
     target: typeof agent,
     started: boolean,
     again: boolean,
+    queued: boolean,
   ) => {
     const request = target.messages[lastRequestIndex(target.messages)];
     if (request === undefined) return;
@@ -1370,6 +1377,7 @@ export function ChannelChat({
     setPreparingMessage(true);
     try {
       let absent = false;
+      const refused = refusals();
       for (let asked = 0; ; asked++) {
         if (absent) await afterMs(ABSENT_AGAIN_MS);
         else if (asked > 0) await beforeAskingAgain(asked);
@@ -1385,30 +1393,52 @@ export function ChannelChat({
         const turn = await askWhatServerHas({
           agent: target,
           requestId: request.id,
+          runId: turnRun.current,
+          again,
+          onRefused: refused.add,
           place: refusalPlace.current,
           abandoned: left,
           onFollowing: (messages) => {
             following = true;
             setCutShown("following");
             setPreparingMessage(false);
-            // Une relance remplace l'ancienne réponse, que la reprise rejoue aussi : elle attend la fin.
-            if (!again && !left()) show(messages);
+            if (!left()) show(messages);
           },
         });
         // Le serveur a la demande, et l'écran est parti : la conversation rouverte la reprend.
         if (left() && following) return;
-        const stored = turn
+        let stored = turn
           ? await readThreadMessages(channel.threadId, runtimeAgentId, {
               deadlineMs: 10_000,
+              onRefused: refused.add,
             })
           : null;
+        // Le fil ne se lit pas, mais la reprise a rendu le tour entier : elle suffit.
+        if (turn?.received && refused.tooMany())
+          stored = {
+            messages: turn.messages,
+            unreadable: 0,
+            availability: "ready",
+          };
         if (!turn || stored?.availability !== "ready") {
+          if (refused.tooMany()) {
+            /*
+             * Le serveur répond, et ne sait pas dire ce qu'il a. Les mots ne reviennent pas dans le
+             * champ, d'où Entrée les enverrait une seconde fois : la demande reste à l'écran, et part
+             * sous le même identifiant avec le message suivant, donc jamais en double. Celle prise
+             * dans la file du serveur y retourne, où il la reconnaît au même identifiant.
+             */
+            if (queued) return failed(notChecked(false));
+            setRunError({ reason: notChecked(!again), retryable: true });
+            return;
+          }
           absent = false;
           setCutShown("asking");
           continue;
         }
+        refused.clear();
         const at = stored.messages.findIndex(({ id }) => id === request.id);
-        if (at === -1 && !turn.received) {
+        if (!turn.received && (again || at === -1)) {
           if (!absent) {
             absent = true;
             continue;
@@ -1418,7 +1448,13 @@ export function ChannelChat({
             target.messages.at(-1)?.id === request.id
           )
             notOnServer.current = request.id;
-          return failed(started ? notKept() : notReceived());
+          if (!again) return failed(started ? notKept() : notReceived());
+          // La relance avait retiré l'ancienne réponse de l'écran : le fil, lui, l'a toujours.
+          const kept = untilLastRequest(target.messages);
+          if (kept !== null && kept !== target.messages)
+            target.setMessages([...kept] as typeof target.messages);
+          show(stored.messages);
+          return failed(started ? retryNotKept() : retryNotReceived());
         }
         show(stored.messages);
         reportReadBack(target);
@@ -1680,6 +1716,7 @@ export function ChannelChat({
     });
     streamBroke.current = false;
     cut.current = null;
+    turnRun.current = null;
     redoRefused.current = false;
     setRunsInFlight((count) => count + 1);
     try {
@@ -1699,7 +1736,7 @@ export function ChannelChat({
         const lost = cut.current as { started: boolean } | null;
         if (lost !== null) {
           cut.current = null;
-          await findOutAfterCut(target, lost.started, again);
+          await findOutAfterCut(target, lost.started, again, queued);
           if (session !== outboxSession()) return "";
           break;
         }
@@ -1893,8 +1930,9 @@ export function ChannelChat({
     };
     let runStarted = false;
     const subscription = agent.subscribe?.({
-      onRunInitialized: () => {
+      onRunInitialized: ({ input }) => {
         runStarted = false;
+        turnRun.current ??= input.runId;
       },
       onRunStartedEvent: () => {
         runStarted = true;

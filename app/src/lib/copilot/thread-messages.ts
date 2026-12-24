@@ -62,6 +62,8 @@ const THREAD_MESSAGES_DEADLINE_MS = 1500;
 type ReadThreadMessagesOptions = {
   /** Shorter only in tests; production uses the mount/send ordering deadline. */
   deadlineMs?: number;
+  /** Escouade (#2117) : le serveur a répondu, mais pas par un fil, et sous quel statut. */
+  onRefused?: (status: number) => void;
 };
 
 /**
@@ -259,8 +261,15 @@ export async function readThreadMessages(
         `/api/copilotkit/threads/${encodeURIComponent(threadId)}/messages?agentId=${encodeURIComponent(agentId)}`,
         { signal: controller.signal },
       );
-      if (!response.ok) return UNAVAILABLE_THREAD;
-      const body: unknown = await response.json();
+      if (!response.ok) {
+        options.onRefused?.(response.status);
+        return UNAVAILABLE_THREAD;
+      }
+      const body: unknown = await response.json().catch((error: unknown) => {
+        // Une page à la place du fil, et non une liaison coupée pendant la lecture.
+        if (error instanceof SyntaxError) options.onRefused?.(response.status);
+        throw error;
+      });
       const stored =
         typeof body === "object" && body !== null && "messages" in body
           ? body.messages
