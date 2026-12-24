@@ -63,13 +63,14 @@ async function call<T = Record<string, unknown>>(
   path: string,
   body?: unknown,
   signal?: AbortSignal,
+  bot = BOT,
 ): Promise<{ status: number; json: T }> {
   const response = await fetch(`${base}${path}`, {
     method: body === undefined ? "GET" : "POST",
     headers: {
       "content-type": "application/json",
       "x-openbot-computer-token": TOKEN,
-      "x-openbot-bot-id": BOT,
+      "x-openbot-bot-id": bot,
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     ...(signal ? { signal } : {}),
@@ -130,6 +131,8 @@ beforeAll(async () => {
       ACTION_TIMEOUT_MS: String(ACTION_TIMEOUT_MS),
       // No API server pushes this computer a network policy, so it browses before one arrives.
       EGRESS_POLICY_REQUIRED: "0",
+      // Escouade (#2125) : un seul navigateur à la fois, pour que celui d'un autre ferme le premier.
+      COMPUTER_MAX_BROWSERS: "1",
       PROFILES_DIR: join(root, "profiles"),
       WORKSPACE_DIR: join(root, "workspace"),
     },
@@ -277,4 +280,39 @@ describe.skipIf(!asked)("actions sent together, on one browser", () => {
     expect((await stuck).status).not.toBe(200);
     expect((await values()).Source).toBeUndefined();
   });
+
+  test("a Bot whose browser was closed to make room is told why its page is blank (#2125)", async () => {
+    type Told = { url: string; browserClosed?: string };
+    expect((await openForm()).elements).not.toEqual([]);
+    const other = await call(
+      "/navigate",
+      { url: `${origin}/new` },
+      undefined,
+      "other-bot",
+    );
+    expect(other.status).toBe(200);
+
+    const snap = await call<Told>("/snapshot", {});
+    expect(snap.json.url).toBe("about:blank");
+    expect(snap.json.browserClosed).toContain("closed to make room");
+    expect((await call<Told>("/read")).json.browserClosed).toContain(
+      "closed to make room",
+    );
+
+    // Said until it opens a page again, and to nobody whose browser was not closed for that.
+    expect((await call("/navigate", { url: `${origin}/new` })).status).toBe(
+      200,
+    );
+    expect(
+      (await call<Told>("/snapshot", {})).json.browserClosed,
+    ).toBeUndefined();
+    const fresh = await call<Told>(
+      "/read",
+      undefined,
+      undefined,
+      "never-opened",
+    );
+    expect(fresh.json.url).toBe("about:blank");
+    expect(fresh.json.browserClosed).toBeUndefined();
+  }, 60_000);
 });

@@ -2742,8 +2742,8 @@ Il s'arrête là, et vous dit pourquoi dans la conversation et dans l'historique
 
 Demandez-lui alors de continuer. Tant que vous gardez la main, il attend. Si vous n'utilisez ni ne
 regardez son écran pendant 30 minutes (réglage par défaut), le navigateur se ferme et la page est perdue.
-Quand trop de navigateurs sont ouverts sur l'ordinateur, celui dont vous avez la main se ferme en dernier
-(#2125).
+Quand trop de navigateurs sont ouverts sur l'ordinateur, celui dont vous avez la main se ferme en dernier.
+Un collègue IA dont le navigateur a été fermé ainsi l'apprend quand il relit sa page, et la rouvre (#2125).
 
 **Limite.** Dans une tâche que vous lui avez confiée, ou une conversation à deux qu'il a reprise seul
 (après une validation, par exemple), il ne reprend pas de lui-même après une aide : écrivez-lui de

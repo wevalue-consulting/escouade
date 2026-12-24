@@ -406,7 +406,11 @@ const TAB_IDLE_MS = numberFromEnv("COMPUTER_TAB_IDLE_MS", 10 * 60_000, {
  *
  * Awaited before the context closes, so a follow loop cannot squeeze a relaunch into the gap.
  */
-export type BrowserClosed = (botId: string) => void | Promise<void>;
+export type BrowserClosed = (
+  botId: string,
+  /** Escouade (#2125) : fermé pour faire de la place aux autres (la limite, ou la mémoire). */
+  forRoom?: boolean,
+) => void | Promise<void>;
 
 export type ProfilesOptions = {
   /**
@@ -636,7 +640,11 @@ export function createProfiles(
    * Gracefully, so Chromium flushes the profile: the whole point of closing one is that the Bot's
    * logins survive and its next request starts where it left off.
    */
-  const evict = async (botId: string, reason: string): Promise<boolean> => {
+  const evict = async (
+    botId: string,
+    reason: string,
+    forRoom = false,
+  ): Promise<boolean> => {
     const running = live.get(botId);
     if (!running) return false;
     live.delete(botId);
@@ -650,7 +658,10 @@ export function createProfiles(
     // Bot's launch, so a teardown that never answers would pin that launch and every caller waiting
     // on it. The close is the thing that must happen; being told about it is best effort.
     await whileClosing(botId, async () => {
-      await settleWithin(Promise.resolve(onClosed(botId)), ANNOUNCE_BUDGET_MS);
+      await settleWithin(
+        Promise.resolve(onClosed(botId, forRoom)),
+        ANNOUNCE_BUDGET_MS,
+      );
       await keepSessionCookies(running);
       await closeAndWait(running.context).catch(() => undefined);
     });
@@ -673,7 +684,7 @@ export function createProfiles(
       maxBrowsers,
       (botId) => stays(botId) || spared(botId),
     )) {
-      await evict(botId, "the cap on running browsers was reached");
+      await evict(botId, "the cap on running browsers was reached", true);
     }
   };
 
@@ -708,7 +719,7 @@ export function createProfiles(
           limitBytes: reading.limit,
         }),
       );
-      await evict(next, "the computer's memory ran high");
+      await evict(next, "the computer's memory ran high", true);
       reading = await read();
     }
   };

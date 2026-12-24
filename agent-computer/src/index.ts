@@ -379,10 +379,12 @@ if (import.meta.main)
   );
 const profiles = createProfiles(
   process.env.PROFILES_DIR?.trim() || "/profiles",
-  async (botId) => {
+  async (botId, forRoom) => {
     // First, while the browser is still there: a recording in it ends, and its Recorder lets the person go.
     await botBrowser.browserClosing(botId);
     if (sessions.get(botId)) sessions.renewRun(botId);
+    const closed = sessions.get(botId);
+    if (closed) closed.closedForRoom = forRoom === true;
     await sessions.get(botId)?.viewer.releaseAll(COMPUTER_STOPPED);
   },
   {
@@ -483,6 +485,19 @@ function isBlankPage(url: string): boolean {
     url.startsWith("chrome://newtab") ||
     url.startsWith("chrome://new-tab-page")
   );
+}
+
+/** Lu par le modèle : pourquoi la page qu'il avait ouverte n'est plus là. */
+const CLOSED_FOR_ROOM =
+  "Your browser was closed to make room for others on this computer, so the page you had open is gone, with anything typed in it. Open it again with computer_navigate and redo what was not submitted. Your sign-ins are kept.";
+
+/**
+ * Escouade (#2125) : un navigateur fermé pour faire de la place revient sur une page vide, que le
+ * collègue IA lisait sans savoir pourquoi. Dit tant que rien n'est rouvert.
+ */
+function closedForRoom(session: BotSession, target: Page) {
+  if (!isBlankPage(target.url())) session.closedForRoom = false;
+  return session.closedForRoom ? { browserClosed: CLOSED_FOR_ROOM } : {};
 }
 
 /**
@@ -1993,6 +2008,7 @@ serve<StreamData & TerminalSocketData>({
             title: extract.title,
             text: extract.text,
             truncated: extract.truncated,
+            ...closedForRoom(session, target),
             challenge: await detectChallenge(target, session.control),
           });
         } catch (error) {
@@ -2012,6 +2028,7 @@ serve<StreamData & TerminalSocketData>({
           const snapshot = await snapshotPage(session, target);
           return json({
             ...snapshot,
+            ...closedForRoom(session, target),
             challenge: await detectChallenge(target, session.control),
           });
         } catch (error) {

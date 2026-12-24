@@ -53,6 +53,9 @@ export function keptOpen(window: BrowserWindow): (botId: string) => boolean {
  * out from under the person, to make room for a Bot. So every Bot's browser is closed before it, and
  * it goes only when nothing else is left to close. A person's cloud browser is ranked by use like a
  * Bot's. The browser that just launched stays either way, whoever it belongs to.
+ *
+ * Escouade (#2125) : le navigateur d'un collègue IA dont une personne a la main passe lui aussi en
+ * dernier, au même rang que la fenêtre d'une personne (`goesLast`, donné par profiles.ts).
  */
 export function chooseEvictions(
   running: Iterable<[string, Evictable]>,
