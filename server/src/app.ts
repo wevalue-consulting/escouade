@@ -8,7 +8,6 @@ import type { WhatIfVocabulary } from "@openbot/shared/what-if";
 import type { Hono as HonoApp, MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { serveStatic } from "hono/bun";
 import type { AccueilService } from "./accueil/propositions";
 import { accueilRoutes } from "./accueil/routes";
 import { createCapabilityChangeRoutes } from "./admin/capability-translate";
@@ -134,6 +133,11 @@ import { mountDesktopConnectionFailure } from "./desktop-connection-failure";
 import { createTranscriptionProvider } from "./dictation/provider";
 import { createDictationRoutes } from "./dictation/routes";
 import { createEditionGate } from "./edition-routes";
+import {
+  CACHE_REVALIDE,
+  fichierAbsent,
+  fichiersDeLInterface,
+} from "./fichiers-de-l-interface";
 import type { HostAccessBroker } from "./host-access/broker";
 import { createHostAccessRoutes } from "./host-access/routes";
 import { RetirementNotRecordedError } from "./identity/retire";
@@ -2843,7 +2847,9 @@ export function createApp(
       if (context.res.headers.get("content-type")?.startsWith("text/html"))
         context.res.headers.set(CSP_RAPPORT_SEUL_EN_TETE, CSP_RAPPORT_SEUL);
     });
-    app.use("/*", serveStatic({ root }));
+    // Escouade (#2099) : cache et compression des fichiers, et 404 pour un morceau qui n'existe plus.
+    app.use("/*", fichiersDeLInterface(root));
+    app.all("/assets/*", fichierAbsent);
     /*
      * A single-page app owns its routing, so a path with no file behind it is not missing: it is a
      * route the browser resolves once index.html has loaded. Without this, every deep link and every
@@ -2860,7 +2866,10 @@ export function createApp(
       const index = Bun.file(`${root}/index.html`);
       if (!(await index.exists())) return context.notFound();
       return new Response(index, {
-        headers: { "content-type": "text/html; charset=utf-8" },
+        headers: {
+          "content-type": "text/html; charset=utf-8",
+          "cache-control": CACHE_REVALIDE,
+        },
       });
     });
   }

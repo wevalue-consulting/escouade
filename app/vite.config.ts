@@ -11,6 +11,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, loadEnv, type Plugin } from "vite";
+import { fichiersCompresses } from "./fichiers-compresses";
 
 /*
  * Announce the server's port to the two runtimes that serve the app through Vite, and to no other.
@@ -355,6 +356,7 @@ export default defineConfig({
     react(),
     tailwindcss(),
     refuseFontCdn(),
+    fichiersCompresses(),
   ],
   resolve: {
     alias: {
