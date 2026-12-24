@@ -385,7 +385,9 @@ function QuestionDrawer({
       )}
       className="flex gap-2.5 px-3 pt-2.5 pb-2"
     >
-      <BotOrb name={botName} seed={avatarSeed} size={20} />
+      <span aria-hidden="true" className="contents">
+        <BotOrb name={botName} seed={avatarSeed} size={20} />
+      </span>
       <div className="flex max-h-80 min-w-0 flex-1 flex-col gap-1 overflow-y-auto">
         <p className="text-muted-foreground text-xs">
           <span className="font-medium text-foreground">{botName}</span>

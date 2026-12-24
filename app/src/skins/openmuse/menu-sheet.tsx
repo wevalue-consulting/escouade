@@ -268,6 +268,8 @@ function ConversationRow({
         ) : null}
         {channel.pinned ? (
           <IconPinFilled
+            aria-hidden={undefined}
+            role="img"
             aria-label="Pinned"
             className="mt-1 size-3.5 shrink-0 text-muted-foreground"
           />

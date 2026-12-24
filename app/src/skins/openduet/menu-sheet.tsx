@@ -387,6 +387,8 @@ function ConversationRow({
             <RowText line={line} name={name} strong={unread} />
             {channel.pinned ? (
               <IconPinFilled
+                aria-hidden={undefined}
+                role="img"
                 aria-label="Pinned"
                 className="shrink-0 text-openduet-ink-3"
                 size={14}
