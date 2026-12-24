@@ -109,6 +109,8 @@ function Thread() {
       </div>
       <div className="mx-auto w-full max-w-[calc(var(--container-3xl)+2rem)] shrink-0 px-4 pb-4">
         <Composer
+          // Escouade (#1918) : `&channel=…`, une conversation qui accepte des fichiers.
+          channelId={params.get("channel") ?? undefined}
           className="relative w-full mt-auto"
           compact
           onSubmit={() => {}}
