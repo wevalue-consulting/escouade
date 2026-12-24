@@ -926,24 +926,33 @@ export function ComputerTools() {
     description:
       "Save a file in your own workspace so you still have it later. Paths are relative to your " +
       "workspace and folders are created as needed. Set append to true to add to the end of an " +
-      "existing file rather than replacing it. Text only.",
+      "existing file rather than replacing it. Text only, or a file the browser downloaded: then " +
+      "leave contents out and set download to the id the click or navigation gave you.",
     parameters: z.object({
       path: z
         .string()
         .describe(
           "Path relative to your workspace, such as reports/august.csv",
         ),
-      contents: z.string().describe("The text to save"),
+      contents: z
+        .string()
+        .optional()
+        .describe("The text to save. Leave out when download is set"),
       append: z
         .boolean()
         .optional()
         .describe("Add to the end of the file instead of replacing it"),
+      download: z
+        .string()
+        .optional()
+        .describe("Id of a downloaded file to keep, such as download-1a2b3c4d"),
     }),
     handler: async (
       input: {
         path: string;
-        contents: string;
+        contents?: string;
         append?: boolean;
+        download?: string;
       },
       { agent }: ToolCallContext = {},
     ) =>

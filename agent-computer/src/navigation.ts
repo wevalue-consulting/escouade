@@ -5,6 +5,9 @@ import { parseNavigateUrl } from "./request-validation";
 type Backend = BrowserRuntime["backend"];
 export type PagePurpose = "read" | "navigate";
 
+/** A page this backend's tools may not touch. Said in our own words, which the caller may repeat. */
+export class PageAccessError extends Error {}
+
 /** Navigation can leave an unreadable Chrome error/local page, but cannot inspect it. */
 export function assertPageAccess(
   backend: Backend,
@@ -17,7 +20,7 @@ export function assertPageAccess(
     url !== "about:blank" &&
     !/^https?:\/\//i.test(url)
   ) {
-    throw new Error(
+    throw new PageAccessError(
       "Local Chrome computer tools can access only web pages. Use the approved host-access tools for local files.",
     );
   }
@@ -50,6 +53,11 @@ const REFUSED = new Set([
   "ERR_UNSAFE_PORT",
 ]);
 
+/** Escouade (#1969) : Playwright's error for an address that is a file, which the browser downloads. */
+export function startsADownload(error: unknown): boolean {
+  return error instanceof Error && /Download is starting/.test(error.message);
+}
+
 /** How an address is named to a person: the site (with its port, when it has one), else as given. */
 function addressForPerson(address: string): string {
   try {
@@ -75,11 +83,24 @@ export function navigationFailure(address: string, error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
   if (error instanceof Error && error.name === "TimeoutError")
     return `${where} did not load in time.`;
-  if (/Download is starting/.test(message))
+  if (startsADownload(error))
     return `${where} started a download rather than opening a page.`;
   const code = /net::(ERR_[A-Z0-9_]+)/.exec(message)?.[1];
   if (code === "ERR_CONNECTION_REFUSED")
     return `${where} refused the connection.`;
   if (code && REFUSED.has(code)) return `${where} was refused.`;
   return `${where} did not load.`;
+}
+
+/** Escouade (#1969) : la cause pour qui exploite l'ordinateur, sans adresse : le code du navigateur, sinon l'erreur. */
+export function navigationReason(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  return (
+    /net::(ERR_[A-Z0-9_]+)/.exec(message)?.[1] ??
+    (error instanceof Error && error.name !== "Error"
+      ? error.name
+      : (message.split("\n")[0] ?? "")
+          .replace(/[a-z]+:\/\/\S+/gi, "(address)")
+          .slice(0, 200))
+  );
 }

@@ -2,6 +2,7 @@ import type {
   BrowserChallenge,
   ComputerControlState,
 } from "@openbot/shared/computer-control";
+import type { ComputerDownloadReport } from "./telechargements";
 /**
  * The computer-use contract.
  *
@@ -72,7 +73,7 @@ export function isActingTool(name: string): name is ComputerActingToolName {
 export type ComputerToolName = (typeof COMPUTER_TOOLS)[number];
 
 export type NavigateInput = { url: string; toolCallId?: string };
-export type NavigateResult = {
+export type NavigateResult = WithDownloads & {
   /** The untrusted-content notice for the page's own fields. See untrusted-content.ts. */
   untrusted?: string;
   challenge?: BrowserChallenge;
@@ -164,7 +165,7 @@ export type SnapshotElement = {
   focused?: true;
 };
 
-export type SnapshotResult = {
+export type SnapshotResult = WithDownloads & {
   untrusted?: string;
   challenge?: BrowserChallenge;
   /**
@@ -207,7 +208,9 @@ export type ScrollInput = { deltaY?: number };
  * one-time code lives. The caller already knows what it sent, so echoing it buys nothing and puts a
  * secret into two places that keep it. `characters` is enough to confirm the field was filled.
  */
-export type ActionResult = {
+export type ActionResult = WithDownloads & {
+  /** L'avis de contenu non fiable, présent quand la réponse nomme un fichier téléchargé (#1969). */
+  untrusted?: string;
   action: "click" | "type" | "key" | "scroll";
   ref?: string;
   /**
@@ -295,11 +298,20 @@ export type RunCommandResult = {
   elapsedMs: number;
 };
 
-export type WriteFileInput = {
-  path: string;
-  contents: string;
-  /** Add to the end instead of replacing, for a Bot keeping a running log. */
-  append?: boolean;
+export type WriteFileInput =
+  | {
+      path: string;
+      contents: string;
+      /** Add to the end instead of replacing, for a Bot keeping a running log. */
+      append?: boolean;
+    }
+  /** Escouade (#1969) : un fichier que la page a fait télécharger, par l'identifiant que la réponse au geste a donné. */
+  | { path: string; download: string };
+
+/** Escouade (#1969) : ce qu'une réponse dit des fichiers téléchargés (./telechargements.ts). */
+export type WithDownloads = {
+  downloads?: ComputerDownloadReport[];
+  downloadNote?: string;
 };
 
 /**

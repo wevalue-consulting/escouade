@@ -34,6 +34,11 @@ import {
   SnapshotRequiredError,
   TAKE_CONTROL_FIRST,
 } from "./control";
+import {
+  type BotDownloads,
+  createDownloads,
+  type DownloadReport,
+} from "./downloads";
 import { keyForOpenList } from "./dropdown-list";
 import { handleEgressPolicyRequest, startEgressFilter } from "./egress";
 import { enterText, FieldValueError } from "./enter-text";
@@ -48,7 +53,11 @@ import {
 import {
   assertPageAccess,
   navigateWebPage,
+  navigationFailure,
+  navigationReason,
+  PageAccessError,
   type PagePurpose,
+  startsADownload,
 } from "./navigation";
 import { readAtOneAddress } from "./page-address";
 import {
@@ -458,6 +467,25 @@ const DEFAULT_BOT_ID = (() => {
   return configured;
 })();
 
+/** Escouade (#1969) : les téléchargements du navigateur de chaque collègue IA, le temps de sa session. */
+const downloads = new WeakMap<BotSession, BotDownloads>();
+function downloadsOf(session: BotSession): BotDownloads {
+  let own = downloads.get(session);
+  if (!own) {
+    own = createDownloads({
+      botIsDriving: () => !session.control.humanMayDrive(),
+    });
+    downloads.set(session, own);
+  }
+  return own;
+}
+
+/** Ce que la réponse dit des téléchargements : rien quand il n'y en a pas de nouveau. */
+function downloadsNow(session: BotSession) {
+  const news = downloadsOf(session).report();
+  return news.length > 0 ? { downloads: news } : {};
+}
+
 async function currentPage(
   botId: string,
   purpose: PagePurpose = "read",
@@ -465,6 +493,8 @@ async function currentPage(
   const session = sessions.for(botId);
   const page = await profiles.page(botId);
   sessions.observeBrowser(botId, page.context());
+  // Escouade (#1969) : le navigateur d'une personne garde ses téléchargements, sans être écouté.
+  if (!isPersonBrowserId(botId)) downloadsOf(session).watch(page.context());
   // A Bot's tools read web pages only. A person's browser is theirs, on whatever page they are on.
   if (!isPersonBrowserId(botId))
     assertPageAccess(RUNTIME.backend, page.url(), purpose);
@@ -620,6 +650,7 @@ async function snapshotPage(
   title: string;
   elements: SnapshotElement[];
   truncated: boolean;
+  downloads?: DownloadReport[];
 }> {
   const snapshotId = ++session.snapshotId;
   const before = session.control.get();
@@ -654,6 +685,8 @@ async function snapshotPage(
       parsed.elements,
       await hiddenValues(target, parsed.elements),
     ),
+    // Escouade (#1969) : un téléchargement fini depuis le dernier geste se dit ici.
+    ...downloadsNow(session),
   };
 }
 
@@ -1689,6 +1722,8 @@ serve<StreamData & TerminalSocketData>({
         }
 
         const startedAt = Date.now();
+        // Escouade (#1969) : vrai pendant que l'adresse s'ouvre. Un navigateur qui ne démarre pas le dit autrement.
+        let opening = false;
         try {
           const target = await currentPage(botId, "navigate");
           // Opening an address needs no fresh look after a handback (`mutatesBrowser`). Following a
@@ -1720,12 +1755,14 @@ serve<StreamData & TerminalSocketData>({
           // The person's Stop, landing after the request arrived: nothing has been opened yet.
           if (request.signal.aborted)
             return json({ error: "Stopped.", stopped: true }, 499);
+          opening = true;
           const response = await navigateWebPage(
             target,
             parsed.url,
             RUNTIME.backend,
             NAVIGATION_TIMEOUT_MS,
           );
+          opening = false;
           // A new document wipes every stamp, so every ref handed out before now is meaningless.
           // Bumping the generation makes an action carrying one fail with "take a new snapshot" rather
           // than fall through to a selector that matches nothing and read as a missing element.
@@ -1745,6 +1782,7 @@ serve<StreamData & TerminalSocketData>({
             title: extract.title,
             text: extract.text,
             truncated: extract.truncated,
+            ...downloadsNow(session),
             elapsedMs: Date.now() - startedAt,
             challenge: await detectChallenge(target, session.control, {
               cfMitigated: response
@@ -1765,12 +1803,40 @@ serve<StreamData & TerminalSocketData>({
           // A followed link from a superseded snapshot: the caller's to fix, as on `/click`.
           if (error instanceof StaleSnapshotError)
             return json({ error: error.message, stale: true }, 409);
+          /*
+           * Escouade (#1969) : l'adresse est celle d'un fichier. Le navigateur le télécharge et reste
+           * sur sa page : ce n'est pas un échec, et la réponse dit ce qu'est devenu le fichier.
+           */
+          if (startsADownload(error) && !isPersonBrowserId(botId)) {
+            await downloadsOf(session).settle(request.signal);
+            const target = await currentPage(botId);
+            return json({
+              url: target.url(),
+              title: await target.title().catch(() => ""),
+              text: "",
+              truncated: false,
+              startedDownload: true,
+              ...downloadsNow(session),
+              elapsedMs: Date.now() - startedAt,
+            });
+          }
           // The page is the Bot's working surface, so a failed navigation is reported rather than
           // thrown: the transcript needs to say what happened, and the browser stays usable.
+          // Escouade (#1969) : en une phrase, jamais le message de Playwright ni son journal, que
+          // seul le journal de l'ordinateur garde, sans l'adresse.
+          console.info(
+            JSON.stringify({
+              type: "navigation-failed",
+              botId,
+              reason: navigationReason(error),
+            }),
+          );
           return json(
             {
               error:
-                error instanceof Error ? error.message : "Navigation failed.",
+                opening && !(error instanceof PageAccessError)
+                  ? navigationFailure(parsed.url, error)
+                  : describe(error, "Navigation failed."),
             },
             502,
           );
@@ -1953,7 +2019,37 @@ serve<StreamData & TerminalSocketData>({
           path?: unknown;
           contents?: unknown;
           append?: unknown;
+          download?: unknown;
         } | null;
+        // Escouade (#1969) : un fichier téléchargé, posé au chemin que le serveur a jugé.
+        if (typeof body?.download === "string") {
+          const held = downloadsOf(session).held(body.download);
+          if (!held)
+            return json(
+              {
+                error:
+                  "There is no downloaded file waiting under that id. Download it again.",
+              },
+              404,
+            );
+          try {
+            const { files } = await workspaces.for(botId);
+            const kept = await files.keep(String(body.path ?? ""), held);
+            downloadsOf(session).release(body.download);
+            return json(kept);
+          } catch (error) {
+            return json(
+              {
+                error:
+                  error instanceof WorkspaceFileError ||
+                  error instanceof WorkspacePathError
+                    ? error.message
+                    : "The file could not be written.",
+              },
+              fileStatus(error),
+            );
+          }
+        }
         if (typeof body?.contents !== "string") {
           return json({ error: "The contents to write are required." }, 400);
         }
@@ -2267,7 +2363,30 @@ async function performHumanInput(
  * pressing Stop ended the run in the transcript while the click it was meant to prevent carried on
  * landing on a live page. Stop must reach the browser before a high-impact click lands.
  */
+/**
+ * Escouade (#1969) : un geste, et ce que la page a fait à côté de lui. Playwright dit le geste réussi
+ * dès qu'il a eu lieu, sans un mot du fichier que la page a fait télécharger. Une boîte de dialogue
+ * ouverte par le geste (#1970) se dirait ici aussi.
+ */
 async function performAction(
+  session: BotSession,
+  target: Page,
+  action: string,
+  body: ActionBody,
+  signal?: AbortSignal,
+): Promise<Record<string, unknown>> {
+  const detail = await performGesture(session, target, action, body, signal);
+  // Un défilement ou une frappe sans Entrée ne télécharge rien : pas d'attente pour eux.
+  if (
+    action === "/click" ||
+    action === "/key" ||
+    (action === "/type" && body.submit === true)
+  )
+    await downloadsOf(session).settle(signal);
+  return { ...detail, ...downloadsNow(session) };
+}
+
+async function performGesture(
   session: BotSession,
   target: Page,
   action: string,

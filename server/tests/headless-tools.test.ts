@@ -512,6 +512,12 @@ test("the headless computer adapter executes shipped browser, command, and file 
       initiator: { kind: "routine", id: "routine" },
       targetId: "bot",
     });
+  // Escouade (#1969) : un fichier téléchargé par son identifiant, ou un texte, jamais les deux.
+  await invoke("computer_write_file", {
+    path: "a.vtt",
+    download: "download-1a2b3c4d",
+  });
+  expect(received.at(-1)?.path).toBe("/files/write");
   const count = received.length;
   await expect(
     invoke("computer_click", { ref: "e1", snapshotId: "7" }),
@@ -519,6 +525,13 @@ test("the headless computer adapter executes shipped browser, command, and file 
   await expect(
     invoke("computer_run_command", { command: "pwd", botId: "victim" }),
   ).rejects.toThrow();
+  for (const mauvais of [
+    { path: "a" },
+    { path: "a", contents: "x", download: "download-1a2b3c4d" },
+    { path: "a", append: true, download: "download-1a2b3c4d" },
+    { path: "a", download: "../etc/passwd" },
+  ])
+    await expect(invoke("computer_write_file", mauvais)).rejects.toThrow();
   expect(received).toHaveLength(count);
 });
 

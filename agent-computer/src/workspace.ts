@@ -365,6 +365,44 @@ export function createWorkspace(
       };
     },
 
+    /**
+     * Escouade (#1969) : pose un fichier téléchargé à ce chemin, d'un coup, sans jamais remplacer un
+     * fichier : ses octets viennent d'un site. `source` est le fichier en attente chez Playwright.
+     */
+    async keep(
+      requested: string,
+      source: string,
+    ): Promise<{ path: string; bytes: number; appended: false }> {
+      const info = await stat(source).catch(() => null);
+      if (!info)
+        throw new WorkspaceFileNotFoundError(
+          "The downloaded file is no longer there. Download it again.",
+        );
+      if (info.size > limits.writeBytes)
+        throw new WorkspaceFileTooLargeError(
+          `That is ${info.size} bytes and the limit is ${limits.writeBytes}.`,
+        );
+      const full = await resolvePath(requested, true);
+      await mkdir(dirname(full), { recursive: true });
+      const temp = join(dirname(full), `.import-${randomUUID()}`);
+      try {
+        // Lu puis réécrit, plutôt que lié : le navigateur peut ranger ses fichiers sur un autre volume.
+        await writeFile(temp, await readFile(source), {
+          flag: "wx",
+          mode: 0o600,
+        });
+        await link(temp, full).catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== "EEXIST") throw error;
+          throw new WorkspaceFileError(
+            `There is already something at ${requested}. Choose another path.`,
+          );
+        });
+      } finally {
+        await unlink(temp).catch(() => undefined);
+      }
+      return { path: requested, bytes: info.size, appended: false };
+    },
+
     /** Write a text file, creating parent directories inside the workspace as needed. */
     async write(
       requested: string,

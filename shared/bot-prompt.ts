@@ -104,6 +104,8 @@ const ACTING_LINES = [
   "to read them back. Paths are relative to your workspace, such as notes.md, and you cannot reach",
   "anything outside it.",
   "When you are asked what files you have, or you are unsure of a name, call computer_list_files.",
+  "A file a page downloads is not in your workspace: the answer says so. To keep it, call",
+  "computer_write_file with download set to the id it gave you, before you read it or say you have it.",
   "List before you guess a filename: a guess that misses tells you nothing about what is actually",
   "there, and reporting an empty workspace on the strength of one missed guess is wrong.",
   "'There is no file at X' means that file does not exist. It is not a policy restriction, so do not",

@@ -2250,6 +2250,18 @@ Un fichier enregistré apparaît avec son chemin et sa taille, jamais avec son c
 Ce poste est fourni par Escouade. Votre collègue IA ne peut pas ouvrir d'application sur votre
 ordinateur personnel.
 
+**Un fichier téléchargé par son navigateur** (#1969). Quand un bouton « Exporter » ou un lien fait
+télécharger un fichier, le collègue IA l'apprend dans la réponse au clic, avec son nom et sa taille. Le
+fichier n'est pas encore dans son dossier : il l'y enregistre lui-même, sous le nom qu'il choisit. C'est
+une écriture comme une autre, avec les mêmes règles, la même validation s'il en faut une, et sa ligne au
+registre. Elle ne remplace jamais un fichier qui existe déjà.
+
+- Un fichier fait **1 000 000 octets** au plus et doit arriver en une minute. Sinon, le collègue IA lit
+  qu'il ne l'a pas, et pourquoi.
+- Cinq fichiers au plus attendent d'être enregistrés, les plus récents. Ils disparaissent quand son
+  navigateur se ferme.
+- Ce que vous téléchargez vous-même pendant que vous avez la main n'est pas annoncé au collègue IA.
+
 **Sa page** (écran **Collègues IA**, puis son nom) s'ouvre sur lui : sa tête, son nom, et dessous sa
 fonction puis la description de son rôle en entier (#540). Elle dit ensuite ce qu'il attend de vous,
 son état, ce qu'il fait et ses paramètres. Elle s'affiche d'un bloc, une fois tout chargé, pour que
