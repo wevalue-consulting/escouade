@@ -1,4 +1,5 @@
 import { createFileRoute, Outlet } from "@tanstack/react-router";
+import { AvisDuNavigateur } from "@/components/bot-profile/attention";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { SettingsSidebar } from "@/components/settings/settings-sidebar";
 import { SidebarInset } from "@/components/ui/sidebar";
@@ -16,6 +17,7 @@ function RouteComponent() {
       width="300px"
     >
       <SettingsSidebar />
+      <AvisDuNavigateur />
       <SidebarInset className="min-h-0 min-w-0 overflow-hidden">
         <Outlet />
       </SidebarInset>

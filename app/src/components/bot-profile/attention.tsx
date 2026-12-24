@@ -1,14 +1,24 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useRouter } from "@tanstack/react-router";
+import { useCallback, useEffect, useRef } from "react";
 import {
   type BotAttention,
   botAttentionQueryOptions,
   lastPingQueryOptions,
 } from "@/lib/bot-lifecycle/queries";
 import { plural, t } from "@/lib/i18n";
+import {
+  direSiEnVue,
+  enVueQuelquePart,
+  oublierLAvis,
+  prendreLAvis,
+} from "@/lib/notifications/autres-onglets";
 // Whether this browser, or OpenBot Desktop, lets OpenBot interrupt: the same answer the offer to
 // turn notifications on reads, so the two cannot disagree.
-import { notificationsAllowed } from "@/lib/notifications/permission";
+import {
+  notificationsAllowed,
+  useNotificationPermission,
+} from "@/lib/notifications/permission";
 import { conversationTag, inSight, showNotice } from "@/lib/notifications/show";
 import {
   type ProactiveSuggestion,
@@ -207,6 +217,15 @@ export function noticePath(bot: BotAttention): string {
 }
 
 /**
+ * Escouade (#2150) : dans un navigateur, le clic sur un avis ouvre la page de ce qui attend. Il ne
+ * faisait que ramener à l'onglet, où qu'il soit. L'application de bureau ouvre `path` elle-même.
+ */
+function useOpenPath(): (path: string) => void {
+  const router = useRouter({ warn: false });
+  return useCallback((path) => router?.history.push(path), [router]);
+}
+
+/**
  * A browser notification when a Bot starts needing this person for a question, an approval, a
  * stalled hand-off or a task waiting on them, if they allowed notifications and did not mute this
  * Bot. Badges show either way; this is the interruption, and it is opt-in.
@@ -215,7 +234,9 @@ export function noticePath(bot: BotAttention): string {
  * the person hears about items at most once an hour, folded across their Bots.
  */
 function useAttentionNotifications(bots: BotAttention[] | undefined) {
+  const open = useOpenPath();
   const seen = useRef<Map<string, number> | null>(null);
+  useEffect(() => direSiEnVue(), []);
   // Asks OpenBot Desktop now, while OpenBot is in front, so its answer is in before anything needs
   // the person.
   useEffect(() => {
@@ -227,6 +248,9 @@ function useAttentionNotifications(bots: BotAttention[] | undefined) {
     seen.current = new Map(bots.map((bot) => [bot.agentId, asksOf(bot)]));
     // The first answer is the state on arrival, not news.
     if (!previous) return;
+    // Ce qui est réglé libère son avis : la demande suivante en sera un neuf (#2150).
+    for (const [agentId, count] of previous)
+      if ((seen.current.get(agentId) ?? 0) < count) oublierLAvis(agentId);
     const rose = bots.filter(
       (bot) =>
         bot.notify !== "none" && asksOf(bot) > (previous.get(bot.agentId) ?? 0),
@@ -234,8 +258,14 @@ function useAttentionNotifications(bots: BotAttention[] | undefined) {
     if (rose.length === 0) return;
     void notificationsAllowed().then((allowed) => {
       // Someone looking at OpenBot sees the badge and the conversation; a notice is for when they are not.
-      if (!allowed || inSight()) return;
-      for (const bot of rose)
+      if (!allowed) return;
+      // Vu ici : un autre onglet n'a plus à en prévenir une fois la personne partie (#2150).
+      if (inSight())
+        for (const bot of rose) prendreLAvis(bot.agentId, asksOf(bot));
+      if (enVueQuelquePart()) return;
+      for (const bot of rose) {
+        // Un autre onglet vient de prévenir (#2150).
+        if (!prendreLAvis(bot.agentId, asksOf(bot))) continue;
         showNotice({
           title: t(`${bot.name} vous attend`, `${bot.name} needs you`),
           body: attentionSummary(bot),
@@ -244,9 +274,11 @@ function useAttentionNotifications(bots: BotAttention[] | undefined) {
             ? conversationTag(bot.waitingIn)
             : `openbot-attention-${bot.agentId}`,
           path: noticePath(bot),
+          onClick: () => open(noticePath(bot)),
         });
+      }
     });
-  }, [bots]);
+  }, [bots, open]);
 }
 
 /**
@@ -266,17 +298,23 @@ function usePingNotifications(
   const suggestions = useQuery({
     ...proactiveSuggestionsQueryOptions(),
     enabled: false,
+    // Onglet au fond, une relance resterait suspendue, et les avis suivants avec elle (#2201).
+    retry: false,
+    networkMode: "always",
   });
   const seen = useRef<string | null | undefined>(undefined);
   const names = useRef(bots);
   names.current = bots;
   const refetch = suggestions.refetch;
+  const open = useOpenPath();
   useEffect(() => {
     if (lastPingId === undefined) return;
     const previous = seen.current;
     seen.current = lastPingId;
     if (previous === undefined || lastPingId === null) return;
     if (lastPingId === previous) return;
+    // Une seule trace d'avis groupé dans le navigateur, celle du dernier.
+    if (previous) oublierLAvis(`ping-${previous}`);
     void (async () => {
       if (!(await notificationsAllowed())) return;
       const { data } = await refetch();
@@ -285,15 +323,45 @@ function usePingNotifications(
         (agentId) =>
           names.current?.find((bot) => bot.agentId === agentId)?.name,
       );
+      // Un avis par envoi, quel que soit le nombre d'onglets (#2150).
+      if (!prendreLAvis(`ping-${lastPingId}`, 1)) return;
       // Bots lists what the ping carried first, under Needs you.
       showNotice({
         title: notice.title,
         body: notice.body,
         tag: `openbot-ping-${lastPingId}`,
         path: "/bots",
+        onClick: () => open("/bots"),
       });
     })();
-  }, [lastPingId, refetch]);
+  }, [lastPingId, refetch, open]);
+}
+
+/**
+ * Ce qui attend la personne, et les avis du navigateur qui le disent.
+ *
+ * Escouade (#2201) : à part de la pastille, pour les écrans sans barre latérale de l'application
+ * (Paramètres, Administration), où rien ne prévenait.
+ */
+function useCeQuiAttend(): BotAttention[] | undefined {
+  /*
+   * Escouade (#2150) : un onglet au fond continue de demander ce qui attend, mais seulement si la
+   * personne a activé les notifications. Sans elles, personne ne verrait la réponse.
+   */
+  const attention = useQuery({
+    ...botAttentionQueryOptions(),
+    refetchIntervalInBackground: useNotificationPermission() === "granted",
+  });
+  const lastPing = useQuery(lastPingQueryOptions());
+  useAttentionNotifications(attention.data);
+  usePingNotifications(lastPing.data, attention.data);
+  return attention.data;
+}
+
+/** Les avis sans la pastille, pour un écran qui ne la montre pas. Ne dessine rien. */
+export function AvisDuNavigateur() {
+  useCeQuiAttend();
+  return null;
 }
 
 /**
@@ -307,11 +375,7 @@ function usePingNotifications(
  * Renders nothing when nothing is waiting, so a quiet day costs the sidebar nothing.
  */
 export function BotsNavBadge() {
-  const attention = useQuery(botAttentionQueryOptions());
-  const lastPing = useQuery(lastPingQueryOptions());
-  useAttentionNotifications(attention.data);
-  usePingNotifications(lastPing.data, attention.data);
-  const bots = attention.data ?? [];
+  const bots = useCeQuiAttend() ?? [];
   const waiting = bots.reduce((total, bot) => total + waitingOnYou(bot), 0);
   if (waiting > 0) {
     return (
