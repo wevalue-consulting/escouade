@@ -1398,6 +1398,36 @@ describe("POST /:channelId/attachments", () => {
     );
   });
 
+  // Escouade (#2025) : un courriel enregistré n'est pas lu. Un .msg a la signature d'un vieux .doc, et
+  // un .eml est du texte : le refus dit ce qu'ils sont, quel que soit le type annoncé.
+  test("a saved email is refused with the sentence that asks for its text", async () => {
+    const { app, channelId } = await harness();
+    const composite = new Uint8Array(1024);
+    composite.set([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+    const eml = (codage: string, corps: string) =>
+      `From: a@exemple.fr\r\nSubject: Devis\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: ${codage}\r\n\r\n${corps}\r\n`;
+    for (const [name, type, contenu] of [
+      ["devis.msg", "", composite],
+      ["devis.msg", "application/octet-stream", composite],
+      ["devis.MSG", "application/vnd.ms-outlook", composite],
+      ["devis.eml", "", eml("base64", btoa("Bonjour, voici le devis."))],
+      ["devis.eml", "application/octet-stream", eml("7bit", "Bonjour.")],
+      ["devis.eml", "message/rfc822", eml("7bit", "Bonjour.")],
+    ] as const) {
+      const response = await upload(
+        app,
+        channelId,
+        new File([contenu], name, { type }),
+      );
+      expect(response.status).toBe(415);
+      expect(await response.json()).toEqual({
+        error: `'${name}' is a saved email (.eml, .msg), which isn't read. Copy its text into your message, or save it as a text file or a PDF and attach that file. Attach the files it contains separately.`,
+        code: "attachment.email_refused",
+        params: { name },
+      });
+    }
+  });
+
   // Escouade (#187) : le refus porte son code et ses valeurs, que l'interface dit dans sa langue.
   test("a refusal carries its catalogue code and the values of its sentence", async () => {
     const { app, channelId } = await harness();

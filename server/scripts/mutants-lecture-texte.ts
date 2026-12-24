@@ -34,6 +34,8 @@
  * Escouade (#1758) : un enregistrement audio ou vidéo refusé en disant de joindre sa transcription,
  * dans la zone de saisie et à la route, à partir du n° 54.
  *
+ * Escouade (#2025) : un courriel enregistré (`.eml`, `.msg`) refusé comme tel, à la suite.
+ *
  *   cd server && bun scripts/mutants-lecture-texte.ts        # tous
  *   cd server && bun scripts/mutants-lecture-texte.ts 2 5    # les numéros donnés
  *
@@ -546,6 +548,31 @@ const MUTANTS: Mutant[] = [
     file: SHARED,
     from: "  return namesNoFormat(type) && EXTENSION_ENREGISTREMENT.test(name);",
     to: "  return EXTENSION_ENREGISTREMENT.test(name);",
+    suites: [SHARED_SUITE],
+  },
+  // Escouade (#2025) : un courriel enregistré, refusé en disant quoi joindre à la place.
+  {
+    name: "#2025, la zone de saisie refuse un courriel comme un type quelconque, ou le laisse partir",
+    group: "courriel",
+    file: PICKED,
+    from: '    if (kind === "unsupported" && estCourriel(mediaType, file.name)) {',
+    to: "    if (false) {",
+    suites: [PICKED_SUITE],
+  },
+  {
+    name: "#2025, la route prend un .msg pour un ancien document Word",
+    group: "courriel",
+    file: ROUTE,
+    from: "      if (estCourriel(file.type, name)) {",
+    to: "      if (false) {",
+    suites: [ROUTE_SUITE],
+  },
+  {
+    name: "#2025, le nom d'un courriel l'emporte sur un autre format annoncé",
+    group: "courriel",
+    file: SHARED,
+    from: "  return namesNoFormat(type) && /\\.(?:eml|msg)$/i.test(name);",
+    to: "  return /\\.(?:eml|msg)$/i.test(name);",
     suites: [SHARED_SUITE],
   },
 ];

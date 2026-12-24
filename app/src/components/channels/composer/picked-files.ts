@@ -1,6 +1,7 @@
 import {
   type AttachmentKind,
   classifyAttachment,
+  estCourriel,
   estEnregistrement,
   MARKDOWN_MIME,
   MAX_ATTACHMENTS_PER_MESSAGE,
@@ -117,6 +118,25 @@ export function screenPickedFiles(
             t(
               `« ${file.name} » est un enregistrement audio ou vidéo, qui ne peut pas être transcrit ici.`,
               `'${file.name}' is an audio or video recording, which can't be transcribed here.`,
+            ),
+        ),
+      );
+      continue;
+    }
+
+    // Escouade (#2025) : un courriel enregistré n'est pas lu, et un `.msg` n'est pas un ancien document
+    // Word. La phrase est celle du catalogue, que la route d'envoi dit aussi.
+    if (kind === "unsupported" && estCourriel(mediaType, file.name)) {
+      rejected.push(
+        reject(
+          file,
+          personMessage({
+            code: "attachment.email_refused",
+            params: { name: file.name },
+          }) ??
+            t(
+              `« ${file.name} » est un courriel enregistré, qui n'est pas lu.`,
+              `'${file.name}' is a saved email, which isn't read.`,
             ),
         ),
       );

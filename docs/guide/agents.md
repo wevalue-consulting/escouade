@@ -1816,6 +1816,9 @@ tâche »).
   dans le même message. Un PDF, un document Word ou OpenDocument texte (`.docx`, `.odt`) ou un
   fichier texte (`.txt`, `.md`, `.csv`, `.json`, `.vtt`, `.srt`), huit fichiers au plus par message.
   Joint, un document est lu plus loin que dans vos fichiers (voir les limites, plus bas).
+  Un courriel enregistré (`.eml`, `.msg`) n'est pas lu : il est refusé, et la phrase le dit (#2025).
+  Copiez son texte dans votre message, ou enregistrez-le en fichier texte ou en PDF. Joignez à part
+  les fichiers qu'il contient.
 - **Le désigner dans vos fichiers**, si votre administration a branché l'application et que le
   collègue IA y a accès : « le rapport d'activité, dans mon OneDrive », « la note de cadrage, dans
   Fichiers », « le compte rendu du comité, dans Docs ». Il le cherche par son nom, avec votre compte,
