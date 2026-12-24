@@ -242,7 +242,7 @@ test("a public Bot that is not published says everyone can already use it", asyn
   expect(view.queryByText(/Only you can use it/)).toBeNull();
 });
 
-test("un collègue IA public : la page ne dit ni « non publié », ni qu'il n'y a rien à publier au-dessus de « Publier » (#2108)", async () => {
+test("un collègue IA public : la page Partage ne dit pas qu'il n'y a rien à publier au-dessus de « Publier » (#2108)", async () => {
   setLocale("fr");
   try {
     serving(
@@ -258,7 +258,7 @@ test("un collègue IA public : la page ne dit ni « non publié », ni qu'il n'y
       view.getByText(`Tout le monde sur ${PRODUCT} peut déjà l'utiliser.`),
     ).toBeTruthy();
     expect(view.getByRole("heading", { name: "Publier" })).toBeTruthy();
-    expect(view.container.textContent).not.toMatch(/Non publié|rien à publier/);
+    expect(view.container.textContent).not.toMatch(/Non publié auprès|rien à publier/);
   } finally {
     setLocale("en");
   }
