@@ -1159,6 +1159,49 @@ Luc. Pour la régisseuse je m'en tiens au plan.`;
   client.clear();
 });
 
+test("#2158 : le premier passage trouvé vient à l'écran, une fois par recherche", async () => {
+  envoyer = () => reponse();
+  const amener = spyOn(
+    HTMLElement.prototype,
+    "scrollIntoView",
+  ).mockImplementation(() => {});
+  try {
+    const vue = render(
+      <RechercheTranscription source={source} debutInitial="00:07" />,
+    );
+    await vue.findByText("Un passage retrouvé");
+    expect(amener).toHaveBeenCalledTimes(1);
+    expect(amener.mock.calls[0]).toEqual([{ block: "nearest" }]);
+    const amene = amener.mock.contexts[0] as HTMLElement;
+    expect(amene.tagName).toBe("LI");
+    expect(amene.textContent).toContain("La proposition de report");
+
+    // Retour sur l'onglet, réseau revenu : la pièce est relue, l'écran ne bouge pas.
+    for (const evenement of ["focus", "online"]) {
+      const lus = appels.length;
+      fireEvent(window, new Event(evenement));
+      await waitFor(() => expect(appels.length).toBeGreaterThan(lus));
+      await vue.findByText("Un passage retrouvé");
+    }
+    // Déplier le contexte non plus.
+    fireEvent.click(vue.getByRole("button", { name: /^Voir le contexte/ }));
+    await vue.findByText("Après ce passage");
+    expect(amener).toHaveBeenCalledTimes(1);
+
+    // Une nouvelle recherche amène le sien.
+    fireEvent.click(vue.getByRole("button", { name: "Rechercher" }));
+    await waitFor(() => expect(amener).toHaveBeenCalledTimes(2));
+
+    // Sans repère ni citation, la liste entière reste à son début.
+    vue.unmount();
+    const entiere = render(<RechercheTranscription source={source} />);
+    await entiere.findByText("5 passages");
+    expect(amener).toHaveBeenCalledTimes(2);
+  } finally {
+    amener.mockRestore();
+  }
+});
+
 test("depuis la réponse, Entrée affiche directement le passage. Chaque clic relit la bonne pièce", async () => {
   const contenu = `WEBVTT
 

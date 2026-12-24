@@ -13,6 +13,9 @@ import { stylesheet } from "./compile-app-styles";
  * - Une sélection de toute la page, celle d'une copie à la main, prend le brouillon et pas elle.
  * - Elle tient dans l'écran, sur un bureau et sur un téléphone, en clair et en sombre.
  *
+ * Et le passage qu'ouvre un repère (#2158), dans une fenêtre zoomée : sa place se mesure, elle ne se
+ * devine pas sans mise en page.
+ *
  * Où elle paraît et où elle ne paraît pas : `verifier-diffusion.test.tsx`. Dans le job « navigateur réel
  * (app) » de la CI, et ici :
  *
@@ -170,4 +173,137 @@ describe.skipIf(!asked)("la phrase sous le premier compte rendu", () => {
         }
         await page.close();
       }, 60_000);
+});
+
+/**
+ * Escouade (#2158) : le repère du brouillon ouvre son passage dans une fenêtre de 1280 × 720, zoomée à
+ * 125 et 150 %. La pièce met 200 ms à venir, comme sur un réseau : c'est pendant cette lecture que la
+ * fenêtre perdait sa place.
+ */
+const MOTS = "Le texte intégral reste réservé à Idriss et à Paul.";
+// Le premier passage est long : l'amener à l'écran pousserait Rechercher dehors.
+const PIECE = `WEBVTT
+
+${Array.from({ length: 12 }, (_, i) => {
+  const minute = (n: number) =>
+    `00:${String(n).padStart(2, "0")}:36.000 --> 00:${String(n).padStart(2, "0")}:50.000`;
+  return `${minute(i)}\n<v Maëlle>${i === 1 ? MOTS : `Point ${i} de la réunion, dit autrement et sans décision.${i ? "" : " La suite est longue.".repeat(30)}`}</v>`;
+}).join("\n\n")}
+`;
+
+describe.skipIf(!asked)("le passage qu'ouvre un repère (#2158)", () => {
+  async function relire(width: number, height: number) {
+    const page = await ouvrir("bureau");
+    // Les classes de la fenêtre, qui n'est pas encore dessinée, sont lues dans le script.
+    await page.addStyleTag({
+      content: await stylesheet([
+        ...new Set(
+          script.split(/[\s"'`\\]+/).filter((mot) => mot.length < 120),
+        ),
+      ]),
+    });
+    let lectures = 0;
+    await page.route(`${ORIGIN}/api/attachments/**`, async (route) => {
+      if (route.request().method() === "GET") {
+        lectures += 1;
+        await Bun.sleep(200);
+      }
+      await route.fulfill({
+        contentType: "text/vtt; charset=utf-8",
+        body: PIECE,
+      });
+    });
+    await page.setViewportSize({ width, height });
+    return { page, lectures: () => lectures };
+  }
+  const corps = (page: Page) => page.locator("[data-slot=dialog-body]");
+  /** L'élément est-il entier dans la partie visible de la fenêtre qui défile ? */
+  const entier = (page: Page, texte: string) =>
+    page
+      .getByRole("dialog")
+      .getByText(texte, { exact: true })
+      .last()
+      .evaluate((element) => {
+        const { top, bottom } = element.getBoundingClientRect();
+        let haut = 0;
+        let bas = innerHeight;
+        for (let p = element.parentElement; p; p = p.parentElement) {
+          if (getComputedStyle(p).overflowY === "visible") continue;
+          const boite = p.getBoundingClientRect();
+          haut = Math.max(haut, boite.top);
+          bas = Math.min(bas, boite.bottom);
+        }
+        return top >= haut - 1 && bottom <= bas + 1;
+      });
+  /** Le défilement de tout ce qui entoure les passages. */
+  const place = (page: Page) =>
+    corps(page).evaluate((element) => {
+      const places: number[] = [];
+      for (let p: Element | null = element; p; p = p.parentElement)
+        places.push(Math.round(p.scrollTop));
+      return places;
+    });
+
+  for (const [zoom, width, height] of [
+    [125, 1024, 576],
+    [150, 853, 480],
+  ] as const)
+    test(`${zoom} % : ses mots se lisent dès l'ouverture, et encore après un retour sur l'onglet`, async () => {
+      const { page, lectures } = await relire(width, height);
+      try {
+        await page.getByRole("button", { name: /01:36/ }).first().click();
+        const mots = page.getByRole("dialog").getByText(MOTS, { exact: true });
+        await mots.last().waitFor({ timeout: 5_000 });
+        expect(await entier(page, MOTS)).toBe(true);
+        const avant = await place(page);
+        // Témoin : sans défilement, il n'y aurait rien à garder.
+        expect(Math.max(...avant)).toBeGreaterThan(0);
+
+        const lues = lectures();
+        await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+        await mots.last().waitFor({ state: "detached", timeout: 5_000 });
+        await mots.last().waitFor({ timeout: 5_000 });
+        expect(lectures()).toBeGreaterThan(lues);
+        expect(await place(page)).toEqual(avant);
+        expect(await entier(page, MOTS)).toBe(true);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+  test("changer de page laisse Rechercher à l'écran, et un champ modifié rend la hauteur gardée", async () => {
+    const { page } = await relire(853, 480);
+    try {
+      await page.getByRole("button", { name: /01:36/ }).first().click();
+      const fenetre = page.getByRole("dialog");
+      await fenetre
+        .getByText(MOTS, { exact: true })
+        .last()
+        .waitFor({ timeout: 5_000 });
+      await fenetre.getByLabel("Début du passage").fill("");
+      await fenetre.getByLabel("Citation ou extrait").fill("Point");
+      const garde = () =>
+        page
+          .locator("[data-slot=resultat-recherche]")
+          .evaluate((region) => region.parentElement?.style.minHeight);
+      expect(await garde()).toBe("");
+      await fenetre.getByRole("button", { name: "Rechercher" }).click();
+      await fenetre.getByText("1 / 2").waitFor({ timeout: 5_000 });
+      // Le focus rendu à Rechercher fixe la place ; la page atteinte ne la change pas.
+      let ailleurs: number[] | undefined;
+      for (const [bouton, atteinte] of [
+        ["Suivant", "2 / 2"],
+        ["Précédent", "1 / 2"],
+      ] as const) {
+        await fenetre.getByRole("button", { name: bouton }).click();
+        await fenetre.getByText(atteinte).waitFor({ timeout: 5_000 });
+        expect(await entier(page, "Rechercher")).toBe(true);
+        ailleurs ??= await place(page);
+        expect(await place(page)).toEqual(ailleurs);
+        expect(await garde()).toBe("");
+      }
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
 });

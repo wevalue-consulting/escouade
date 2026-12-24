@@ -1230,6 +1230,7 @@ choisissez celle à vérifier.
 Par exemple, « Aucune diffusion » peut se trouver à `01:26` alors que le brouillon
 indique `00:58.00`. Vérifiez le décalage et le sens des propos dans le fichier.
 Si la citation reste introuvable, essayez quelques mots dans la même fenêtre.
+Dans une fenêtre basse ou zoomée, le premier passage trouvé vient de lui-même à l'écran (#2158).
 
 La recherche reste accessible depuis **Relire** sur la pièce envoyée. Au clavier, appuyez sur
 Entrée pour ouvrir la fenêtre, puis sur Échap pour la fermer. Un lecteur d'écran annonce
