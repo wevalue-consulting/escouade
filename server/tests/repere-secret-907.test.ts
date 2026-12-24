@@ -13,6 +13,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { hidesSecret, maskSecretsInText } from "../src/approvals/types";
+import { tempsProcesseur } from "./support/temps-processeur";
 
 const r = String.raw;
 
@@ -275,12 +276,15 @@ const imbrique = (ouvre: string, ferme: string, taille: number) => {
 /** Une queue que chaque passage du masque ne referme qu'en partie : le texte ne se stabilise pas. */
 const QUEUE_INSTABLE = `\ncurl ${'-u`") '.repeat(20)}`;
 
-/** Le temps du masque puis du refus, en ms. */
+/** Le temps processeur du masque puis du refus, en ms. */
 const masqueEtRefus = (texte: string) => {
-  const debut = performance.now();
-  const une = maskSecretsInText(texte);
-  const refus = hidesSecret({ command: texte });
-  return { une, refus, ms: performance.now() - debut };
+  let une = "";
+  let refus = false;
+  const ms = tempsProcesseur(() => {
+    une = maskSecretsInText(texte);
+    refus = hidesSecret({ command: texte });
+  });
+  return { une, refus, ms };
 };
 
 /**

@@ -17,6 +17,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { hidesSecret, maskSecretsInText } from "../src/approvals/types";
+import { tempsProcesseur } from "./support/temps-processeur";
 
 /** Masqué comme attendu, refusé, et le masque est idempotent. */
 const masqueEtRefuse = (texte: string, masque: string) => {
@@ -377,11 +378,13 @@ describe("#1568 : le dernier masque ne fait rien perdre aux masques d'avant", ()
 const repete = (morceau: string, taille: number) =>
   morceau.repeat(Math.ceil(taille / morceau.length));
 
-/** Le texte masqué, et le temps du masque, en ms. */
+/** Le texte masqué, et le temps processeur du masque, en ms. */
 const masqueChronometre = (texte: string) => {
-  const debut = performance.now();
-  const une = maskSecretsInText(texte);
-  return { une, ms: performance.now() - debut };
+  let une = "";
+  const ms = tempsProcesseur(() => {
+    une = maskSecretsInText(texte);
+  });
+  return { une, ms };
 };
 
 /**

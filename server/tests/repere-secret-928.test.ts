@@ -14,6 +14,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { hidesSecret, maskSecretsInText } from "../src/approvals/types";
+import { tempsProcesseur } from "./support/temps-processeur";
 
 /** Masqué comme attendu, refusé, et le masque est idempotent. */
 const masqueEtRefuse = (texte: string, masque: string) => {
@@ -271,12 +272,15 @@ describe("#928 : les nouveaux masques ne font rien perdre aux masques d'avant (b
 const repete = (morceau: string, taille: number) =>
   morceau.repeat(Math.ceil(taille / morceau.length));
 
-/** Le temps du masque puis du refus, en ms. */
+/** Le temps processeur du masque puis du refus, en ms. */
 const masqueEtRefus = (texte: string) => {
-  const debut = performance.now();
-  const une = maskSecretsInText(texte);
-  const refus = hidesSecret({ command: texte });
-  return { une, refus, ms: performance.now() - debut };
+  let une = "";
+  let refus = false;
+  const ms = tempsProcesseur(() => {
+    une = maskSecretsInText(texte);
+    refus = hidesSecret({ command: texte });
+  });
+  return { une, refus, ms };
 };
 
 /**
