@@ -135,15 +135,15 @@ const MUTANTS: Mutant[] = [
     "OpenDocument",
     "le style de la colonne est ignoré",
     LECTEUR,
-    "style ?? this.rowStyle ?? this.columnStyles[column]",
+    "style ?? this.rowStyle ?? this.columnStyle(column)",
     "style ?? this.rowStyle",
   ),
   mutant(
     "OpenDocument",
     "le style de la ligne est ignoré",
     LECTEUR,
-    "style ?? this.rowStyle ?? this.columnStyles[column]",
-    "style ?? this.columnStyles[column]",
+    "style ?? this.rowStyle ?? this.columnStyle(column)",
+    "style ?? this.columnStyle(column)",
   ),
   mutant(
     "OpenDocument",
@@ -177,8 +177,8 @@ const MUTANTS: Mutant[] = [
     "OpenDocument",
     "l'en-tête d'une autre page se dit",
     LECTEUR,
-    "pages.get(name) ??",
-    "[...pages.values()].at(-1) ??",
+    "const mention = mentions.get(name);",
+    "const mention = [...mentions.values()].at(-1);",
   ),
   mutant(
     "OpenDocument",
@@ -186,6 +186,27 @@ const MUTANTS: Mutant[] = [
     LECTEUR,
     'if ((attributes["style:display"] ?? "").trim() === "false") skip = 1;\n        else into',
     "into",
+  ),
+  mutant(
+    "Excel",
+    "un en-tête gardé sans être imprimé se dit",
+    LECTEUR,
+    "        if (!printed) into = null;\n        else if",
+    "        if",
+  ),
+  mutant(
+    "Excel",
+    "l'en-tête d'une vue personnalisée se dit",
+    LECTEUR,
+    '  if (start < buffer.lastIndexOf("customSheetViews>")) return ["", ""];\n',
+    "",
+  ),
+  mutant(
+    "format",
+    "des chiffres du format se collent au nombre",
+    UNITES,
+    "return /^\\d/.test(after) || /\\d$/.test(before)",
+    "return after === null",
   ),
 ];
 

@@ -36,6 +36,12 @@ describe("un format de nombre d'Excel", () => {
       ['0" kWh/m²"', 7, "7 kWh/m²"],
       ['General" j"', 3.5, "3.5 j"],
       ["$#,##0", 1000, "$ 1000"],
+      ['0"%"', 15, "15 %"],
+      ["0\\%", 15, "15 %"],
+      ['"< "0" ans"', 5, "< 5 ans"],
+      ['0" / 20"', 12, "12 / 20"],
+      ['0" 000 €"', 5, "5 (affiché « 5 000 € »)"],
+      ['# ?/8" po"', 0.5, "0.5 po"],
       ["#,##0.00\\ [$€-40C]", 3, "3 €"],
       [
         '_-* #,##0.00\\ "€"_-;\\-* #,##0.00\\ "€"_-;_-* "-"??\\ "€"_-;_-@_-',
@@ -52,6 +58,7 @@ describe("un format de nombre d'Excel", () => {
       ["#,##0.00;(#,##0.00)", -3],
       ['00" "00" "00', 123456],
       ["# ?/?", 0.5],
+      ["# ?/8", 0.5],
       ['0" h "00', 130],
       ["0.00E+00", 1500],
       ['0;-0;"néant"', 0],
@@ -63,7 +70,7 @@ describe("un format de nombre d'Excel", () => {
     expect(unitText("·")).toBe("");
     expect(unitText(" k€)")).toBe("k€");
     expect(unitText(" €\n(HT) ")).toBe("€ (HT)");
-    expect(unitText("m".repeat(100))).toHaveLength(40);
+    expect(unitText("m".repeat(100))).toBe(`${"m".repeat(40)}…`);
   });
 
   test("un format qui divise le dit, sans coller l'unité au nombre enregistré", () => {
@@ -123,11 +130,12 @@ test("un en-tête d'Excel : ses trois parties, sans ses codes ; un numéro de pa
     "Achats & ventes",
     "",
   ]);
-  expect(
-    pageMention(["", " En  milliers ", "Page 1 sur 3", "En milliers"]),
-  ).toBe("En milliers");
+  expect(pageMention(["", " En  milliers ", "Page  sur ", "En milliers"])).toBe(
+    "En milliers",
+  );
   expect(pageMention(["Page  / "])).toBe("");
   expect(pageMention(["a", "b"])).toBe("a | b");
+  expect(pageMention(["2024-2025"])).toBe("2024-2025");
 });
 
 describe("un classeur", () => {
@@ -147,7 +155,7 @@ describe("un classeur", () => {
               1,
               '<c r="A1" s="1"><v>1234.5</v></c><c r="B1" s="2"><v>46000</v></c><c r="C1" s="3"><v>0.2</v></c><c r="D1" s="4"><f>A1*1000</f><v>1234500</v></c><c r="E1" s="1" t="inlineStr"><is><t>texte</t></is></c><c r="F1"><v>7</v></c>',
             ),
-            end: "<headerFooter differentFirst=\"1\"><oddHeader>&amp;CMontants en milliers d'euros</oddHeader><oddFooter>&amp;LService &amp;&amp; finances&amp;RPage &amp;P</oddFooter><firstHeader>&amp;CMontants en milliers d'euros</firstHeader></headerFooter>",
+            end: '<headerFooter differentFirst="1"><oddHeader>&amp;CMontants en milliers d\'euros</oddHeader><oddFooter>&amp;LService &amp;&amp; finances&amp;RPage &amp;P</oddFooter><evenHeader>&amp;CPaire, non imprimée</evenHeader><firstHeader>&amp;CPremière page</firstHeader></headerFooter>',
           },
           {
             name: "Sans",
@@ -163,7 +171,7 @@ describe("un classeur", () => {
     expect(text).toBe(
       [
         "## Feuille 1 sur 2 : « Budget »",
-        "En-tête de page de la feuille : Montants en milliers d'euros",
+        "En-tête de page de la feuille : Montants en milliers d'euros | Première page",
         "Pied de page de la feuille : Service & finances",
         "Budget!A1 = 1234.5 k€\nBudget!B1 = 2025-12-09\nBudget!C1 = 0.2 (20 %) du total\nBudget!D1 = 1234500 (affiché en milliers : « k€ ») (formule : =A1*1000)\nBudget!E1 = « texte »\nBudget!F1 = 7",
         "## Feuille 2 sur 2 : « Sans »",
@@ -186,6 +194,27 @@ describe("un classeur", () => {
       ]),
     );
     expect(text).toContain("En-tête de page de la feuille : En milliers");
+    expect(text.length).toBeLessThan(121_000);
+    expect(text.match(/F!A1 =/g)?.length).toBeLessThan(80);
+  });
+
+  test("Excel : l'en-tête d'une vue personnalisée n'est pas celui de la feuille ; un en-tête gardé sans être imprimé non plus", async () => {
+    const view = (header: string) =>
+      `<customSheetViews><customSheetView guid="{A}"><headerFooter><oddHeader>${header}</oddHeader></headerFooter></customSheetView></customSheetViews>`;
+    const rows = xrow(1, '<c r="A1"><v>1</v></c>');
+    const text = await textOf(
+      xlsx([
+        { name: "Vue", rows, end: view("En M€") },
+        {
+          name: "Deux",
+          rows,
+          end: `${view("En M€")}<headerFooter differentOddEven="1"><oddHeader>Impaire</oddHeader><evenHeader>Paire</evenHeader><firstHeader>Ancienne</firstHeader></headerFooter>`,
+        },
+      ]),
+    );
+    expect(text).toBe(
+      "## Feuille 1 sur 2 : « Vue »\n\nVue!A1 = 1\n\n## Feuille 2 sur 2 : « Deux »\n\nEn-tête de page de la feuille : Impaire | Paire\n\nDeux!A1 = 1",
+    );
   });
 
   test("OpenDocument : unité du style de la cellule, de sa ligne ou de sa colonne, condition, monnaie dite une fois ; en-tête de la page de la feuille", async () => {

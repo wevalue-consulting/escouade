@@ -3742,6 +3742,7 @@ function readXlsxStyles(
   const kinds: CellFormat[] = [];
   if (!bytes) return kinds;
   const custom = new Map<number, string>();
+  const formats = new Map<number, NumberFormat | null>();
   let inCellXfs = false;
   parseXml(bytes, {
     open(name, attributes) {
@@ -3752,7 +3753,13 @@ function readXlsxStyles(
       else if (name === "x:xf" && inCellXfs) {
         const id = intAttribute(attributes.numFmtId) ?? 0;
         const code = custom.get(id);
-        units.push(code === undefined ? null : excelNumberFormat(code));
+        // Un même format sert à des milliers de styles : il se lit une fois.
+        let unit = formats.get(id);
+        if (unit === undefined) {
+          unit = code === undefined ? null : excelNumberFormat(code);
+          formats.set(id, unit);
+        }
+        units.push(unit);
         kinds.push(
           code !== undefined
             ? formatKind(code)
@@ -3784,9 +3791,13 @@ function xlsxPageMentions(bytes: Uint8Array): [string, string] {
   const end = buffer.lastIndexOf("headerFooter>");
   const start = buffer.lastIndexOf("headerFooter", end - 1);
   if (end < 0 || start < 0 || end - start > 100_000) return ["", ""];
+  // Une vue personnalisée a son propre en-tête : la feuille imprime le sien, écrit après elles.
+  if (start < buffer.lastIndexOf("customSheetViews>")) return ["", ""];
   const header: string[] = [];
   const footer: string[] = [];
   let into: string[] | null = null;
+  let first = false;
+  let even = false;
   let code = "";
   const xml = `<a><${buffer.toString("utf8", start, end)}headerFooter></a>`;
   parseXml(
@@ -3795,13 +3806,21 @@ function xlsxPageMentions(bytes: Uint8Array): [string, string] {
       xml.replace(/<\/(?:[\w.-]+:)?headerFooter>/, "</headerFooter>"),
     ),
     {
-      open(name) {
-        into = name.endsWith("Header")
-          ? header
-          : name.endsWith("Footer") && !name.endsWith("headerFooter")
-            ? footer
-            : null;
+      open(name, attributes) {
         code = "";
+        if (name.endsWith("headerFooter")) {
+          // Sans ces attributs, Excel garde les en-têtes de première page et de page paire, sans les
+          // imprimer.
+          first = ooxmlTrue(attributes.differentFirst);
+          even = ooxmlTrue(attributes.differentOddEven);
+          return;
+        }
+        const printed = /first(?:Header|Footer)$/.test(name)
+          ? first
+          : !/even(?:Header|Footer)$/.test(name) || even;
+        if (!printed) into = null;
+        else if (name.endsWith("Header")) into = header;
+        else into = name.endsWith("Footer") ? footer : null;
       },
       text(text) {
         code += text;
@@ -4319,6 +4338,7 @@ function odsFormatsHandler(formats: OdsFormats): XmlHandler {
       if (name === "number:currency-symbol") inSymbol = true;
       else if (
         name === "number:number" ||
+        name === "number:fraction" ||
         name === "number:scientific-number"
       ) {
         data.number = true;
@@ -4335,10 +4355,8 @@ function odsFormatsHandler(formats: OdsFormats): XmlHandler {
       if (data && inText && text.trim() !== "") data.shows = true;
       if (!data || (!inText && !inSymbol)) return;
       if (inText && unitText(text) !== "") data.words = true;
-      const said = data.number ? data.after : data.before;
-      if (said.length > 200) return;
-      if (data.number) data.after += text;
-      else data.before += text;
+      if (data.number) data.after = `${data.after}${text}`.slice(0, 200);
+      else data.before = `${data.before}${text}`.slice(0, 200);
     },
   };
 }
@@ -4555,7 +4573,7 @@ class OdsReader implements XmlHandler {
   /** Le style par défaut des cellules de la ligne ne montre rien. */
   private rowFormat = false;
   /** #2200 : le style par défaut de chaque colonne et de la ligne, que LibreOffice n'écrit pas aux cellules. */
-  private columnStyles: (string | undefined)[] = [];
+  private columnStyles: { last: number; style: string | undefined }[] = [];
   private rowStyle: string | undefined;
   private readonly formatMemo = new Map<string, boolean>();
   private columnCursor = 0;
@@ -4589,6 +4607,18 @@ class OdsReader implements XmlHandler {
     /** #2200 : l'en-tête et le pied de page de chaque style de feuille. */
     private readonly mentions: ReadonlyMap<string, [string, string]>,
   ) {}
+
+  /** #2200 : le style par défaut d'une colonne ; les plages se suivent, de gauche à droite. */
+  private columnStyle(column: number): string | undefined {
+    let from = 0;
+    let to = this.columnStyles.length;
+    while (from < to) {
+      const middle = (from + to) >> 1;
+      if ((this.columnStyles[middle]?.last ?? 0) < column) from = middle + 1;
+      else to = middle;
+    }
+    return this.columnStyles[from]?.style;
+  }
 
   /** Le style de cellule `name` ne montre rien (`;;;`) ? Une fois par style. */
   private formatHides(name: string | undefined): boolean {
@@ -4680,13 +4710,10 @@ class OdsReader implements XmlHandler {
           this.hiddenColumns.add(first, this.columnCursor);
         if (this.formatHides(attributes["table:default-cell-style-name"]))
           this.formatColumns.add(first, this.columnCursor);
-        if (attributes["table:default-cell-style-name"] !== undefined)
-          for (
-            let at = first;
-            at <= Math.min(this.columnCursor, SHEET_MAX_COLUMNS);
-            at++
-          )
-            this.columnStyles[at] = attributes["table:default-cell-style-name"];
+        this.columnStyles.push({
+          last: this.columnCursor,
+          style: attributes["table:default-cell-style-name"],
+        });
         return;
       }
       case "table:table-row":
@@ -4897,7 +4924,7 @@ class OdsReader implements XmlHandler {
         const written = unitFor(
           odsUnits(
             this.formats,
-            style ?? this.rowStyle ?? this.columnStyles[column],
+            style ?? this.rowStyle ?? this.columnStyle(column),
           ),
           raw,
         );
@@ -5002,7 +5029,11 @@ function odsPageMentions(
         else into = page[kind];
       } else if (into && ODS_PAGE_FIELDS.has(name)) skip = 1;
       else if (into && name === "text:p") into.push("");
-      else if (into && name === "text:s") extendLast(into, " ");
+      else if (
+        into &&
+        (name === "text:s" || name === "text:tab" || name === "text:line-break")
+      )
+        extendLast(into, " ");
     },
     close(name) {
       if (skip > 0) skip--;
@@ -5013,9 +5044,12 @@ function odsPageMentions(
       if (skip === 0 && into) extendLast(into, text);
     },
   });
+  const mentions = new Map<string, [string, string]>();
+  for (const [name, { header, footer }] of pages)
+    mentions.set(name, [pageMention(header), pageMention(footer)]);
   for (const [style, name] of masterPages) {
-    const { header, footer } = pages.get(name) ?? { header: [], footer: [] };
-    found.set(style, [pageMention(header), pageMention(footer)]);
+    const mention = mentions.get(name);
+    if (mention) found.set(style, mention);
   }
   return found;
 }

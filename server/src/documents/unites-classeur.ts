@@ -33,18 +33,20 @@ const MAX_UNIT = 40;
 /** Un format plus long n'est pas lu : il est relu pour chaque style. */
 const MAX_CODE = 1_000;
 
-/** Un mot, un symbole de monnaie ou une unité ; ni un signe, ni une parenthèse, ni un tiret seuls. */
-const SAYS_SOMETHING = /[\p{L}\p{Sc}°‰№]/u;
+/** Un mot, un chiffre, une monnaie, une unité ou une comparaison ; ni un tiret, ni une parenthèse seuls. */
+const SAYS_SOMETHING = /[\p{L}\p{Sc}\d%‰°№<>≈≤≥±]/u;
 
 /** Le texte d'un format, sur une ligne, sans les signes et parenthèses des nombres négatifs. */
-export function unitText(text: string): string {
+export function unitText(written: string): string {
+  // Borné d'abord : les remplacements qui suivent relisent le texte à chaque espace.
+  const text = written.slice(0, 5 * MAX_UNIT);
   if (!SAYS_SOMETHING.test(text)) return "";
-  return text
+  const said = text
     .replace(/[\p{Cc}\p{Cf}\s\u00a0\u202f]+/gu, " ")
     .replace(/^[\s()+-]+|[\s(+-]+$/g, "")
     .replace(/^([^(]*)\)$/, "$1")
-    .trim()
-    .slice(0, MAX_UNIT);
+    .trim();
+  return said.length > MAX_UNIT ? `${said.slice(0, MAX_UNIT)}…` : said;
 }
 
 const COMPARISONS: Readonly<
@@ -101,10 +103,11 @@ function readSection(code: string): Section {
   };
   const tokens =
     code.match(
-      /"[^"]*"|\\.|_.|\*.|\[[^\]]*\]|General|Standard|E[+-]|[0#?]|[\s\S]/gi,
+      /"[^"]*"|\\.|_.|\*.|\[[^\]]*\]|General|Standard|E[+-]|\/\d+|[0#?]|[\s\S]/gi,
     ) ?? [];
   for (const token of tokens) {
-    if (/^(?:[0#?]|General|Standard)$/i.test(token)) {
+    // `/8` : le dénominateur imposé d'une fraction.
+    if (/^(?:[0#?]|\/\d+|General|Standard)$/i.test(token)) {
       // Un nouveau chiffre : ce qui était écrit entre deux chiffres n'est pas une unité.
       shown = true;
       after = "";
@@ -205,11 +208,15 @@ export function withUnit(
     const said = [before, after].filter((text) => text !== "").join(" … ");
     return `${number} (affiché ${scale}${said === "" ? "" : ` : « ${said} »`})`;
   }
-  return [before, number, after].filter((text) => text !== "").join(" ");
+  const said = [before, number, after].filter((text) => text !== "").join(" ");
+  // Des chiffres écrits par le format (`0" 000 €"`) se liraient comme ceux du nombre.
+  return /^\d/.test(after) || /\d$/.test(before)
+    ? `${number} (affiché « ${said} »)`
+    : said;
 }
 
-/** Une mention qui ne dit que la page : « Page 1 sur 3 ». */
-const ONLY_PAGE = /^(?:[\s\d/|.,:–—-]|pages?|sur|de|of|p\.)*$/i;
+/** Ce qui reste d'une mention de page, une fois ses numéros ôtés : « Page  sur  ». */
+const ONLY_PAGE = /^(?:[\s/|.,:–—-]|pages?|sur|de|of|p\.)*$/i;
 
 /** Un en-tête ou un pied de page, sur une ligne ; vide s'il ne dit que le numéro de page. */
 export function pageMention(parts: readonly string[]): string {
