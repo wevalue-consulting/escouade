@@ -1732,6 +1732,7 @@ export async function startEgressFilter(
     }
     // Escouade (#1020) : parti pendant que sa cible était jugée. Rien à joindre pour lui.
     if (client.destroyed) return;
+    let opened = false;
     const held = holdTunnel(
       client,
       options.tunnelIdleMs ?? TUNNEL_IDLE_TIMEOUT_MS,
@@ -1746,11 +1747,15 @@ export async function startEgressFilter(
         },
         upstream,
         (remote) => {
+          opened = true;
           client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
           if (head.length > 0) remote.write(head);
           held.join(remote);
         },
         () => {
+          // Escouade (#1020) : le site a rompu un tunnel ouvert. Plus de réponse HTTP à écrire : elle
+          // tomberait au milieu des octets du site. `holdTunnel` ferme les deux bouts.
+          if (opened) return;
           client.end("HTTP/1.1 502 Bad Gateway\r\n\r\n");
         },
         options.upstreamAnswerMs,
@@ -1855,6 +1860,9 @@ function forwardPlain(
       host: via ? via.host : unbracketed(target.hostname),
       port: via ? via.port : Number(target.port || 80),
       ...(via ? {} : (pinnedTo(addresses) as object)),
+      // Escouade (#1020) : une connexion par requête, jamais gardée pour la suivante. La réserve de Bun
+      // n'a pas d'échéance.
+      agent: false,
       method: request.method,
       path: via ? target.toString() : `${target.pathname}${target.search}`,
       headers: { ...headers, ...(auth ? { "proxy-authorization": auth } : {}) },
@@ -1884,11 +1892,9 @@ function forwardPlain(
       answer.pipe(response);
     },
   );
-  // Escouade (#1020) : le client est parti avant la fin. La requête au site, qui peut ne jamais
-  // répondre, garderait sinon son descripteur sans que personne l'attende.
-  response.once("close", () => {
-    if (!response.writableFinished) outbound.destroy();
-  });
+  // Escouade (#1020) : la réponse au client est finie, ou il est parti : la connexion au site se ferme
+  // avec elle, dans tous les cas. Un site qui ne ferme jamais ne garde rien.
+  response.once("close", () => outbound.destroy());
   /*
    * Escouade (#1000) : le site, ou le proxy amont, qui se trompe au milieu de sa réponse. Un trailer
    * mal formé (`0\r\nx t: 1\r\n\r\n`, ou `x-t: \x01`) fait lever le client HTTP avant qu'il rende le

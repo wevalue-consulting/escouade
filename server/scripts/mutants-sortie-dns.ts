@@ -321,7 +321,19 @@ const MUTANTS_1020: Mutant[] = [
   {
     name: "en clair : un client parti laisse la requête au site ouverte",
     file: EGRESS,
-    from: "    if (!response.writableFinished) outbound.destroy();",
+    from: '  response.once("close", () => outbound.destroy());\n',
+    to: "",
+  },
+  {
+    name: "en clair : la connexion au site est gardée pour la requête suivante, sans échéance",
+    file: EGRESS,
+    from: "      agent: false,\n",
+    to: "",
+  },
+  {
+    name: "tunnel : un 502 est écrit au milieu des octets d'un site qui rompt",
+    file: EGRESS,
+    from: "          if (opened) return;\n",
     to: "",
   },
   {

@@ -2147,6 +2147,73 @@ describe("aucun bout ne garde un descripteur de sortie (#1020)", () => {
     }
   }, 60_000);
 
+  test("en clair : une réponse finie ne laisse aucune connexion au site, que la demande ait été envoyée en entier ou non", async () => {
+    // Des sites qui répondent en entier, puis gardent la connexion ouverte : un par port.
+    const sites = await Promise.all(
+      Array.from({ length: NOMBRE }, () =>
+        siteQuiNeFermeJamais((socket) =>
+          socket.write("HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok"),
+        ),
+      ),
+    );
+    const sortie = await sortieEnProcessus({
+      SORTIE_HOTES: sites.map((port) => `127.0.0.1:${port}`).join(" "),
+    });
+    const avant = socketsDe(sortie.pid);
+    try {
+      for (const [nom, methode, corps] of [
+        ["entière", "GET", ""],
+        ["interrompue", "POST", "Content-Length: 1000\r\n\r\nabc"],
+      ] as const) {
+        const clients = sites.map((port) =>
+          clientBrut(
+            sortie.port,
+            `${methode} http://127.0.0.1:${port}/ HTTP/1.1\r\nHost: x\r\n${corps || "\r\n"}`,
+          ),
+        );
+        const servis = await attendre(
+          () => clients.every(({ etat }) => etat.recu.endsWith("ok")),
+          5_000,
+        );
+        for (const { socket } of clients) socket.destroy();
+        const rendus = await attendre(
+          () => socketsDe(sortie.pid) <= avant + MARGE,
+          4_000,
+        );
+        expect({
+          nom,
+          servis: servis !== null,
+          rendus: rendus !== null,
+        }).toEqual({ nom, servis: true, rendus: true });
+      }
+    } finally {
+      await sortie.arreter();
+    }
+  }, 30_000);
+
+  test("un site qui remet un tunnel ouvert à zéro n'y fait pas écrire de réponse HTTP", async () => {
+    const site = await siteQuiNeFermeJamais((socket) => {
+      socket.write("octets du site");
+      setTimeout(() => socket.resetAndDestroy(), 100);
+    });
+    const sortie = await sortieEnProcessus({
+      SORTIE_HOTES: `127.0.0.1:${site}`,
+    });
+    const { socket, etat } = clientBrut(
+      sortie.port,
+      `CONNECT 127.0.0.1:${site} HTTP/1.1\r\n\r\n`,
+    );
+    try {
+      await attendre(() => etat.recu === OUVERT, 5_000);
+      socket.write("bonjour");
+      expect(await attendre(() => etat.fini, 5_000)).not.toBeNull();
+      expect(etat.recu).toBe(`${OUVERT}octets du site`);
+    } finally {
+      socket.destroy();
+      await sortie.arreter();
+    }
+  }, 30_000);
+
   test("un client parti pendant la résolution du nom ne laisse aucune connexion au site", async () => {
     const site = await siteQuiNeFermeJamais();
     const sortie = await sortieEnProcessus({
