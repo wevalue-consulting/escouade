@@ -2420,6 +2420,17 @@ export function ChannelChat({
                       </p>
                     ) : null}
                   </div>
+                  {/* Escouade (#2151) : la région est là avant son texte, comme ci-dessus. */}
+                  <div data-slot="non-enregistre" role="status">
+                    {serverQueue?.nonEnregistre ? (
+                      <p className="pb-2 text-sm text-destructive">
+                        {t(
+                          "Vos derniers échanges ne sont pas encore enregistrés. Nouvel essai en cours. Copiez ce que vous voulez garder, et prévenez un administrateur si cet avis reste.",
+                          "Your latest messages aren't saved yet. Trying again. Copy anything you want to keep, and tell an administrator if this notice stays.",
+                        )}
+                      </p>
+                    ) : null}
+                  </div>
                   {closedAnswer ? (
                     <p className="pb-2 text-sm text-destructive" role="alert">
                       {closedAnswer}

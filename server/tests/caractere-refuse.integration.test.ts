@@ -548,3 +548,47 @@ test("une demande de connexion garde la conversation qu'elle reprendra", async (
     messages: [{ content: "Collé\ufffd" }],
   });
 });
+
+test("Escouade (#2151) : un tour qui ne peut pas s'écrire est abandonné par le nouvel essai, sans attendre un autre tour", async () => {
+  const journal = spyOn(console, "error").mockImplementation(() => {});
+  const passage = spyOn(console, "info").mockImplementation(() => {});
+  const target = await start({ onWriteError: () => {} });
+  const threadId = `t-${randomUUID()}`;
+  await say(target, threadId, "Avant");
+  await say(target, threadId, "Illisible", {
+    extra: [{ type: EventType.CUSTOM, name: "essai", value: 1n }],
+  });
+  expect(target.enRetard(threadId)).toBe(true);
+  await target.retenterLesRetards();
+  expect(target.enRetard(threadId)).toBe(false);
+  expect(journal).toHaveBeenCalledTimes(1);
+  journal.mockRestore();
+  passage.mockRestore();
+  expect((await afterRestart(threadId)).messages).toEqual(
+    exchange("Avant", "Illisible").messages,
+  );
+});
+
+test("Escouade (#2151) : une conversation retirée de la mémoire avant d'être enregistrée garde ses tours, dans l'ordre", async () => {
+  const { etat, base } = baseEnPanne();
+  const target = await start({
+    database: base,
+    onWriteError: () => {},
+    onReadError: () => {},
+  });
+  const threadId = `t-${randomUUID()}`;
+  await say(target, threadId, "Avant");
+  etat.panne = true;
+  await say(target, threadId, "Manqué");
+  // Les bornes de la mémoire : la conversation la moins récente en sort.
+  ɵGLOBAL_STORE.clear({ ownerId: owner });
+  // Jamais servie sans sa fin.
+  expect(await target.ensureLoaded(threadId)).toBe("failed");
+  etat.panne = false;
+  expect(await target.ensureLoaded(threadId)).toBe("loaded");
+  await say(target, threadId, "Suivant");
+  expect(target.enRetard(threadId)).toBe(false);
+  expect((await afterRestart(threadId)).messages).toEqual(
+    exchange("Avant", "Manqué", "Suivant").messages,
+  );
+});

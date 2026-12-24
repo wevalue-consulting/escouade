@@ -368,13 +368,15 @@ type CachedQueue = QueueWire & {
  * Escouade (#427) : la file de la personne dans cette conversation, et si le serveur la sait au
  * travail. Relue quand la WebSocket des conversations dit que la file a changé, qu'un tour a
  * commencé ou fini, ou qu'elle s'est reconnectée (`use-channel-events.ts`), et régulièrement tant
- * qu'un tour est en cours ou qu'une prise n'a pas pu être confirmée (#1103).
+ * qu'un tour est en cours, qu'une prise n'a pas pu être confirmée (#1103) ou que le dernier tour n'est
+ * pas enregistré (#2151).
  */
 export function channelQueueQueryOptions(channelId: string) {
   return queryOptions<CachedQueue>({
     queryKey: channelKeys.queue(channelId),
     refetchInterval: (query) =>
       query.state.data?.working ||
+      query.state.data?.nonEnregistre ||
       query.state.data?.messages?.some((m) => m.state === "sent")
         ? QUEUE_REREAD_WHILE_WORKING_MS
         : false,

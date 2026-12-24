@@ -76,12 +76,19 @@ demande. Les bornes (1 000 conversations, 100 runs par conversation, 512 Mo) son
 déploiement. Pour suivre le nombre de conversations de l'instance :
 `select count(*) from local_threads;`.
 
-Si la base refuse d'enregistrer un tour, le journal dit « Conversation … : l'écriture en base a
-échoué ; elle reste en mémoire », et la personne ne voit rien. Le tour suivant de cette conversation
-enregistre aussi ceux qui manquaient (#1928). Avant ce tour, ils sont perdus si le serveur redémarre, ou
-si la conversation est retirée de la mémoire par ses bornes (plus haut). Si la base refuse encore un tour
-au rattrapage, le journal dit « Conversation … : la base a refusé deux fois le tour … » : ses messages
-sont enregistrés, mais pas le détail de ses étapes. Un caractère que PostgreSQL refuse, collé dans un
+Si la base ne peut pas enregistrer un tour (disque plein, base arrêtée), le journal dit « Conversation … :
+l'écriture en base a échoué ; elle reste en mémoire ». La personne lit sa réponse, et la conversation dit
+que ses derniers échanges ne sont pas encore enregistrés (#2151). Le serveur réessaie seul, au bout de
+5 secondes, puis de plus en plus rarement, au plus toutes les 60 secondes. Le tour suivant de cette
+conversation enregistre aussi ceux qui manquaient (#1928). La ligne `tours-en-retard` du journal donne,
+à chaque essai, le nombre de conversations qui restent (`restent`).
+
+**Disque plein : libérez de la place, puis attendez `"restent":0` avant de redémarrer.** À l'arrêt, le
+serveur fait un dernier essai, en 4 secondes au plus. Ce qui n'est pas enregistré à ce moment est perdu,
+comme lors d'un arrêt brutal. `/health` ne regarde ni la base ni le disque : surveillez l'espace libre à part.
+
+Si c'est le tour lui-même qui ne peut pas s'écrire, le journal dit au deuxième essai « Conversation … :
+la base a refusé deux fois le tour … » : ses messages sont enregistrés, mais pas le détail de ses étapes. Un caractère que PostgreSQL refuse, collé dans un
 message (le caractère nul, ou une moitié d'emoji), n'arrête plus l'enregistrement : il est enregistré
 comme « � ».
 

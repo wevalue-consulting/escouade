@@ -30,6 +30,7 @@ import {
   garderLaDemande,
   quandLeTourCommence,
 } from "./tour-commence";
+import { baseEnPanne, ToursEnRetard } from "./tours-en-retard";
 
 /**
  * Le runner des conversations du fork souverain (lot 2) : celui du runtime CopilotKit en mode
@@ -662,6 +663,10 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
    * la relecture rejoue. Une `WeakMap` : une conversation retirée de la mémoire les emporte.
    */
   readonly #missed = new WeakMap<EventStore, HistoricRun[]>();
+  /** Escouade (#2151) : les conversations à réécrire quand la base répondra de nouveau. */
+  readonly #retards: ToursEnRetard;
+  /** Appelé quand une conversation cesse d'être enregistrée, ou l'est de nouveau. */
+  surRetard: ((threadId: string) => void) | undefined;
   readonly #persist: Persist;
   readonly #uninstallLoader: () => void;
 
@@ -695,6 +700,10 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
           error,
         ));
     hookStore(ɵGLOBAL_STORE);
+    this.#retards = new ToursEnRetard({
+      enFile: (threadId, ecrire) => this.#chain(threadId, ecrire),
+      surChangement: (threadId) => this.surRetard?.(threadId),
+    });
     this.#persist = (thread, run) => this.#enqueue(thread, run);
     persisters.add(this.#persist);
     this.#uninstallLoader = installThreadLoader((threadId) =>
@@ -779,6 +788,15 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
     if (this.#purged.has(threadId)) return false;
     // Un run évincé dont l'écriture est encore en file : la base l'aura avant qu'on la lise.
     await this.#queues.get(threadId);
+    // Escouade (#2151) : son dernier tour n'a pas pu s'écrire. D'abord lui ; sinon la conversation se
+    // lirait sans sa fin, et le tour suivant s'écrirait avant elle.
+    if (this.#retards.enRetard(threadId)) {
+      await this.#chain(threadId, () => this.#retards.dAbord(threadId, {}));
+      if (this.#retards.enRetard(threadId))
+        throw new Error(
+          `La conversation ${threadId} a un tour que la base n'a pas encore pu enregistrer.`,
+        );
+    }
     const [thread] = await this.#database
       .select()
       .from(localThreads)
@@ -1051,6 +1069,7 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
     if (removed.length === 0) return;
     for (const id of removed) {
       this.#purged.add(id);
+      this.#retards.oublier(id);
       this.#chain(id, () =>
         this.#database
           .delete(localThreads)
@@ -1105,6 +1124,7 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
     const unique = [...new Set(threadIds)];
     for (const threadId of unique) {
       this.#purged.add(threadId);
+      this.#retards.oublier(threadId);
       const thread = ɵGLOBAL_STORE.peek(threadId);
       if (thread) this.#remove(threadId, thread);
     }
@@ -1219,8 +1239,28 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
     }
   }
 
+  /** Escouade (#2151) : vrai quand le dernier tour de cette conversation n'est pas en base. */
+  enRetard(threadId: string): boolean {
+    return this.#retards.enRetard(threadId);
+  }
+
+  /** Escouade (#2151) : refait tout de suite les écritures ratées, sans attendre leur intervalle. */
+  retenterLesRetards(): Promise<void> {
+    return this.#retards.retenter();
+  }
+
+  /**
+   * Escouade (#2151) : l'arrêt du serveur. Les écritures en file, puis un dernier essai de celles que
+   * la base avait refusées, dans un temps borné.
+   */
+  async viderAvantArret(): Promise<void> {
+    await this.flush();
+    await this.#retards.avantArret();
+  }
+
   /** Détache ce runner de l'accroche du store. */
   dispose() {
+    this.#retards.arreter();
     persisters.delete(this.#persist);
     this.#uninstallLoader();
   }
@@ -1238,9 +1278,13 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
     const now = new Date();
     const snapshot = [...thread.messagesSnapshot];
     const ownerId = thread.ownerId;
-    this.#chain(threadId, async () => {
+    const ecrire = async (): Promise<void> => {
+      if (this.#purged.has(threadId)) return;
+      await this.#retards.dAbord(threadId, thread);
       const fromBase = this.#fromBase.has(thread);
       const missed = this.#missedOf(thread);
+      /** Escouade (#2151) : une écriture refaite tient son propre run pour manqué, comme les autres. */
+      const refaite = missed.includes(run);
       let abandoned: AbandonedRun[] = [];
       let partial = false;
       let ownedBy: string | undefined;
@@ -1307,7 +1351,8 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
               target: localThreads.id,
               set: { agentId: run.agentId, messages: written, updatedAt: now },
             });
-          await tx.insert(localThreadRuns).values(row).onConflictDoNothing();
+          if (!refaite)
+            await tx.insert(localThreadRuns).values(row).onConflictDoNothing();
         })
         .catch((error) => {
           /*
@@ -1316,8 +1361,13 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
            * mauvaise personne. On la retire, et on y inscrit le propriétaire de la base, pour que sa
            * prochaine lecture la relise pour lui et que l'autre ne la réclame plus.
            */
-          if (ownedBy !== undefined) this.#evict(threadId, thread, ownedBy);
-          else this.#missed.set(thread, [...missed, run]);
+          if (ownedBy !== undefined) {
+            this.#retards.oublier(threadId);
+            this.#evict(threadId, thread, ownedBy);
+          } else {
+            this.#missed.set(thread, refaite ? missed : [...missed, run]);
+            this.#retards.noter(threadId, thread, ecrire);
+          }
           throw error;
         });
       this.#caughtUp(thread, abandoned);
@@ -1331,7 +1381,8 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
        * la prochaine lecture relise l'historique entier.
        */
       this.#evict(threadId, thread);
-    });
+    };
+    this.#chain(threadId, ecrire);
   }
 
   /**
@@ -1379,7 +1430,11 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
             })
             .onConflictDoNothing();
         })
-        .catch((error) => abandoned.push({ runId: run.runId, error }));
+        .catch((error) => {
+          // Escouade (#2151) : un disque plein n'est pas un refus de ce tour. Il reste en retard.
+          if (baseEnPanne(error)) throw error;
+          abandoned.push({ runId: run.runId, error });
+        });
     }
     return abandoned;
   }
@@ -1387,6 +1442,7 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
   /** Les runs manqués sont écrits. Ceux que la base a refusés deux fois sont abandonnés, et dits. */
   #caughtUp(thread: EventStore, abandoned: AbandonedRun[]) {
     this.#missed.delete(thread);
+    this.#retards.rattrape(thread.threadId, thread);
     for (const { runId, error } of abandoned)
       console.error(
         `Conversation ${thread.threadId} : la base a refusé deux fois le tour ${runId}. Ses messages sont enregistrés ; son déroulé (étapes, outils) est abandonné.`,

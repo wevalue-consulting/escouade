@@ -30,9 +30,12 @@ const PREFIXE = "tour-commence:";
 /** Le début de l'identifiant de l'avis d'un tour coupé. */
 const AVIS = "tour-coupe:";
 
-/** Ce que le collègue IA dit au retour. Une seule phrase : un aperçu ne garde que la dernière. */
+/**
+ * Ce que le collègue IA dit au retour. Une seule phrase : un aperçu ne garde que la dernière. Vraie aussi
+ * d'une réponse finie et lue, que la base n'a pas pu enregistrer avant l'arrêt (#2151).
+ */
 export const TOUR_COUPE_LINE =
-  "Ma réponse a été interrompue par un arrêt du serveur, et ce que j'avais commencé est peut-être déjà fait : vérifiez avant de me le redemander.";
+  "Ma réponse n'a pas été enregistrée avant l'arrêt du serveur, et ce que j'avais commencé est peut-être déjà fait : vérifiez avant de me le redemander.";
 
 /** Vrai pour une marque, ouverte ou close : elle ne dit rien d'un tour fini. */
 export const estUneMarque = (runId: SQLWrapper): SQL =>

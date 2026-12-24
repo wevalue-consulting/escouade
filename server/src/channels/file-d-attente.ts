@@ -376,6 +376,8 @@ export type FileDAttenteDeps = {
    * la base seule répond.
    */
   inMemory?: (threadId: string, messageId: string) => boolean;
+  /** Escouade (#2151) : vrai quand la base n'a pas encore pu enregistrer le dernier tour de ce fil. */
+  enRetard?: (threadId: string) => boolean;
 };
 
 export type FileDAttente = ReturnType<typeof createFileDAttente>;
@@ -811,6 +813,20 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
     threadOf,
     working,
     announce,
+
+    /** Escouade (#2151) : fait relire la file de ce fil aux pages de sa personne. */
+    async announceThread(threadId: string): Promise<void> {
+      const [thread] = await database
+        .select({
+          threadId: channelThreads.threadId,
+          channelId: channelThreads.channelId,
+          userId: channelThreads.userId,
+        })
+        .from(channelThreads)
+        .where(eq(channelThreads.threadId, threadId))
+        .limit(1);
+      if (thread) await announce(thread);
+    },
     take,
     delivered,
     afterFailure,
@@ -839,6 +855,7 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
         ...(confirmation && { confirmation }),
         messages: rows.map((row) => wire(row, files)),
         working: await working(thread.threadId),
+        ...(deps.enRetard?.(thread.threadId) && { nonEnregistre: true }),
       };
     },
 

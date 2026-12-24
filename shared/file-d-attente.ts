@@ -82,6 +82,11 @@ export type QueueWire = {
    * cesse de l'être sans évènement.
    */
   working: boolean;
+  /**
+   * Escouade (#2151) : la base n'a pas pu enregistrer le dernier tour. Le serveur réessaie, et un
+   * redémarrage avant qu'il y arrive le perdrait. Absent quand tout est enregistré.
+   */
+  nonEnregistre?: true;
 };
 
 /** Ce que rend la prise des messages en attente : le message du tour qui les porte, et eux. */

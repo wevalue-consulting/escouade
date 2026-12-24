@@ -531,7 +531,7 @@ const durableRunner = await PostgresAgentRunner.create({
   // Escouade (#2012) : le verrou d'instance est tenu, aucun autre serveur n'a de tour en cours.
   direLesToursCoupes: true,
 });
-viderAvantSortie = () => durableRunner.flush();
+viderAvantSortie = () => durableRunner.viderAvantArret();
 const productTelemetry = await createProductTelemetry({
   privacyKey: config.keyEncryptionKey,
   deploymentId: config.deploymentId,
@@ -1904,6 +1904,8 @@ const runsInThisProcess = (threadId: string) =>
   ɵGLOBAL_STORE.peek(threadId)?.isRunning === true;
 const fileDAttente = createFileDAttente({
   database,
+  // Escouade (#2151) : le dernier tour n'est pas encore en base, et la conversation le dit.
+  enRetard: (threadId) => durableRunner.enRetard(threadId),
   running: runsInThisProcess,
   // Un run fini est dans la mémoire du runner avant que son instantané soit écrit en base.
   inMemory: (threadId, messageId) =>
@@ -1913,6 +1915,9 @@ const fileDAttente = createFileDAttente({
         (message) => (message as { id?: unknown }).id === messageId,
       ) === true,
 });
+durableRunner.surRetard = (threadId) => {
+  void fileDAttente.announceThread(threadId).catch(() => undefined);
+};
 
 /**
  * Escouade (#429) : les réactions des collègues IA sur les messages de la personne, servies par
@@ -3878,7 +3883,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     for (const sweep of deliverySweeps) sweep.stop();
     void Promise.allSettled([
       // Les conversations terminées sont écrites en base avant de partir (THREAD_STORE=postgres).
-      durableRunner?.flush() ?? Promise.resolve(),
+      durableRunner?.viderAvantArret() ?? Promise.resolve(),
       productTelemetry.flush(),
       channelActivityListener.stop(),
       policyListener.stop(),
