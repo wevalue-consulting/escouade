@@ -72,8 +72,14 @@ describe("parseQueueInput", () => {
     if (refused.ok) return;
     expect(refused.error.status).toBe(400);
     expect(refused.error.body).toEqual(
-      personError("queue.too_long", { limit: MAX_QUEUED_TEXT }),
+      personError("queue.waiting_too_long", { limit: MAX_QUEUED_TEXT }),
     );
+    // #2112. Le même texte part dès que le collègue IA a fini : ne pas dire de le raccourcir.
+    const { error } = personError("queue.waiting_too_long", {
+      limit: MAX_QUEUED_TEXT,
+    });
+    expect(error).toContain("when the Bot has finished");
+    expect(error).not.toContain("Shorten");
   });
 
   test("pas plus de pièces jointes qu'un message n'en porte", () => {
