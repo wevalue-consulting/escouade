@@ -20,15 +20,14 @@ export class FieldValueError extends Error {
 
 /** Escouade (#1971) : ce qu'attend chaque champ qui n'accepte qu'une forme, exemple compris. */
 const FORMATS: Record<string, string> = {
-  date: "a date written year-month-day, such as 2027-01-12",
-  time: "a time written in 24 hours, such as 14:30",
+  date: "a date that exists, written year-month-day, such as 2027-01-12",
+  time: "a time from 00:00 to 23:59, such as 14:30",
   "datetime-local":
-    "a date and time written year-month-dayThour:minute, such as 2027-01-12T14:30",
+    "a date and time that exist, written year-month-dayThour:minute, such as 2027-01-12T14:30",
   month: "a month written year-month, such as 2027-01",
   week: "a week written year-W and its number, such as 2027-W02",
   number:
     "a number in digits, with a point for decimals and no spaces or unit, such as 1200.50",
-  range: "a number the slider allows, in digits, such as 50",
   color: "a colour written in lowercase hexadecimal, such as #1a2b3c",
 };
 
@@ -48,7 +47,7 @@ function wrongForField(error: unknown): FieldValueError | undefined {
   const kind = /Input of type "([a-z-]+)" cannot be filled/.exec(said)?.[1];
   if (kind === "file")
     return new FieldValueError(
-      "That field takes a file, not text, and a file cannot be attached from here. Ask the person to do it.",
+      "That field takes a file, not text, and a file cannot be attached from here. Say so to the person.",
     );
   if (kind)
     return new FieldValueError(
@@ -59,6 +58,25 @@ function wrongForField(error: unknown): FieldValueError | undefined {
       "That element takes no text. Take a snapshot and choose a text field.",
     );
   return undefined;
+}
+
+/** Les champs qui réécrivent la valeur qu'ils comprennent, et se vident quand ils ne la comprennent pas. */
+const REWRITTEN = new Set(["date", "time", "datetime-local", "month", "week"]);
+
+/** Ce que le champ montre après un refus. Exécuté dans la page. Les bornes n'y sont que des nombres. */
+function afterRefusal(element: Element) {
+  if (!(element instanceof HTMLInputElement)) return undefined;
+  const numberOr = (written: string, otherwise: number) =>
+    written.trim() && Number.isFinite(Number(written))
+      ? Number(written)
+      : otherwise;
+  return {
+    type: element.type,
+    value: element.value,
+    min: numberOr(element.min, 0),
+    max: numberOr(element.max, 100),
+    step: element.step === "any" ? undefined : numberOr(element.step, 1),
+  };
 }
 
 /**
@@ -94,15 +112,25 @@ export async function enterText(
     } catch (error) {
       const wrong = wrongForField(error);
       if (!wrong) throw error;
-      const type = await field
-        .evaluate(
-          (element) =>
-            element instanceof HTMLInputElement ? element.type : "",
-          undefined,
-          { timeout: acting.timeout },
-        )
-        .catch(() => "");
-      const format = FORMATS[type];
+      const shown = await field
+        .evaluate(afterRefusal, undefined, { timeout: acting.timeout })
+        .catch(() => undefined);
+      // La même valeur, écrite autrement (« 0.50 », « 2027-01-12 14:30 ») : le champ la montre à sa
+      // façon, et la reçoit ainsi, avec les évènements qu'une saisie envoie à la page.
+      if (
+        shown &&
+        (shown.type === "range"
+          ? text.trim() !== "" && Number(shown.value) === Number(text)
+          : REWRITTEN.has(shown.type) && shown.value !== "")
+      ) {
+        await field.fill(shown.value, acting);
+        return;
+      }
+      if (shown?.type === "range")
+        throw new FieldValueError(
+          `That field is a slider. It takes a number from ${shown.min} to ${shown.max}${shown.step === undefined ? "" : `, in steps of ${shown.step} from ${shown.min}`}, in digits with a point for decimals. It may have moved. Send one of those numbers.`,
+        );
+      const format = FORMATS[shown?.type ?? ""];
       if (!format) throw wrong;
       // Le navigateur vide le champ quand il ne comprend pas la valeur.
       throw new FieldValueError(

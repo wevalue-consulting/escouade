@@ -2716,14 +2716,14 @@ déjà donné, par exemple, ou des validations désactivées), elle peut partir 
 vous demande de l'aide. **Prendre la main** vous donne son écran ; faites l'étape, puis **Rendre la
 main**. Pendant que vous conduisez, il ne peut rien faire.
 
-**Les formulaires qu'il remplit (#1971).** Il tape dans les champs, choisit dans les listes et coche les
-cases. Si un champ attend une date, une heure ou un nombre écrit d'une autre façon, il lit la forme
-attendue et corrige. Il ne peut pas joindre un fichier à un formulaire : il vous demande de le faire.
-
 **Un champ à remplir vous-même (#1872).** Pour un code ou un mot de passe, il peut vous demander de
 remplir un seul champ, sous son écran. Si la page ne prend pas ce que vous tapez (champ verrouillé, page
 qui a changé), l'écran vous dit pourquoi et quoi faire, et le collègue IA apprend que le champ n'est pas
 rempli : il peut vous le demander à nouveau.
+
+**Les formulaires qu'il remplit (#1971).** Il tape dans les champs, choisit dans les listes et coche les
+cases. Si un champ attend une date, une heure ou un nombre écrit d'une autre façon, il lit la forme
+attendue et corrige. Il ne peut pas joindre un fichier à un formulaire : il vous le dit.
 
 **Quand il travaille seul (#1868).** Dans une tâche programmée, un objectif ou un groupe, le collègue IA
 s'arrête sur sa demande d'aide, sur la main que vous avez déjà prise, ou sur un champ qu'il vous demande

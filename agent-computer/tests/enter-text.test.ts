@@ -3,6 +3,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright";
+import {
+  createComputerTransport,
+  ElementNotFoundError,
+} from "../../server/src/computer/client";
 import type { ComputerControlState } from "../../shared/computer-control";
 import { fermerEnfant } from "../../tests/support/fermer-enfant";
 import { reservePort } from "../../tests/support/reserved-port";
@@ -137,7 +141,7 @@ describe.skipIf(!asked)("entering text in a form", () => {
     ["month", "janvier 2027", "2027-01", "2027-01"],
     ["week", "semaine 2", "2027-W02", "2027-W02"],
     ["number", "1 200,50 €", "1200.50", "1200.50"],
-    ["range", "moitié", "50", "50"],
+    ["date", "2027-02-30", "2027-01-12", "2027-01-12"],
     ["color", "bleu", "#1a2b3c", "#1a2b3c"],
   ])(
     "un champ %s refuse « %s » en disant la forme attendue, qui passe ensuite",
@@ -156,6 +160,45 @@ describe.skipIf(!asked)("entering text in a form", () => {
       await tab.close();
     },
   );
+
+  test.each([
+    ["<input type=range min=1 max=5>", "50", "from 1 to 5, in steps of 1", "4"],
+    [
+      "<input type=range min=0 max=1 step=0.1>",
+      "moitié",
+      "from 0 to 1, in steps of 0.1",
+      "0.50",
+    ],
+    ["<input type=range step=10>", "55", "from 0 to 100, in steps of 10", "60"],
+    ["<input type=range step=any>", "200", "from 0 to 100, in digits", "2.5"],
+  ])(
+    "%s refuse « %s » en disant ses bornes, et prend une valeur qu'elles permettent",
+    async (html, wrong, said, right) => {
+      const tab = await browser.newPage();
+      await tab.setContent(html);
+      const field = tab.locator("input");
+      const refused = await enterText(field, wrong, ACTING).catch(
+        (error: unknown) => error,
+      );
+      expect(refused).toBeInstanceOf(FieldValueError);
+      expect((refused as Error).message).toContain(said);
+      await enterText(field, right, ACTING);
+      expect(Number(await field.inputValue())).toBe(Number(right));
+      await tab.close();
+    },
+  );
+
+  test("une date et une heure écrites avec une espace passent, et la page le sait", async () => {
+    const tab = await browser.newPage();
+    await tab.setContent(
+      "<input type=datetime-local onchange='this.title = this.value'>",
+    );
+    const field = tab.locator("input");
+    await enterText(field, "2027-01-12 14:30", ACTING);
+    expect(await field.inputValue()).toBe("2027-01-12T14:30");
+    expect(await field.getAttribute("title")).toBe("2027-01-12T14:30");
+    await tab.close();
+  });
 
   test.each([
     ["<input type=file>", "a file cannot be attached"],
@@ -215,6 +258,8 @@ describe.skipIf(!asked)("un secret que la page ne prend pas", () => {
     nombre: "<input type=number>",
     desactive: "<input onfocus='this.disabled = true'>",
     disparait: "<input onfocus='this.remove()'>",
+    date: "<input type=date>",
+    heure: "<input type=time>",
   };
   let root = "";
   let base = "";
@@ -330,6 +375,41 @@ describe.skipIf(!asked)("un secret que la page ne prend pas", () => {
       );
       const lu = await (await appeler("/snapshot", {})).text();
       expect(`${JSON.stringify(etat)}${lu}${ecrit}`).not.toContain(temoin);
+    },
+    30_000,
+  );
+
+  // Escouade (#1971) : la frappe d'un collègue IA, du vrai processus jusqu'au client du serveur, qui
+  // lisait ce refus comme un élément disparu.
+  test.each([
+    ["date", "12/01/2027", "2027-01-12"],
+    ["heure", "14h30", "14:30"],
+    ["nombre", "1 200,50", "1200.50"],
+  ])(
+    "champ %s : la forme attendue arrive au collègue IA, qui corrige",
+    async (cas, wrong, right) => {
+      const transport = createComputerTransport({
+        allowPrivateHosts: true,
+        token: TOKEN,
+      });
+      const bot = `forme-${cas}`;
+      await transport.navigate(base, bot, `${site?.url}${cas}`);
+      const vue = await transport.post<{
+        snapshotId: number;
+        elements: { ref: string; name?: string }[];
+      }>(base, bot, "/snapshot", {});
+      const taper = (text: string) =>
+        transport.post(base, bot, "/type", {
+          ref: vue.elements.find(({ name }) => name === "Code")?.ref,
+          snapshotId: vue.snapshotId,
+          text,
+        });
+      const refused = await taper(wrong).catch((error: unknown) => error);
+      expect(refused).toBeInstanceOf(Error);
+      expect(refused).not.toBeInstanceOf(ElementNotFoundError);
+      expect((refused as Error).message).toContain(right);
+      expect((refused as Error).message).not.toContain(wrong);
+      expect(await taper(right)).toMatchObject({ action: "type" });
     },
     30_000,
   );
