@@ -29,7 +29,7 @@ Les liens de code pointent vers le tag `v1.0.3`, lu le 2026-12-04.
 | 1 | Un membre partage avec tous un collègue IA dont l'agent est sur son propre serveur | Haute | 1. Séparation | Corrigé par #57 (issue #42) |
 | 2 | Le retour de connexion OAuth (Notion, Google Drive) n'est pas lié au navigateur qui l'a commencé | Haute | 2. OAuth | Corrigé par #27 |
 | 3 | Une injection dans un mail ou une page peut faire sortir des données par une lecture web, sans carte | Haute | 3. Validation | Corrigé en partie, issue #48 |
-| 4 | Jetons du poste et du superviseur publiés par défaut dans `docker-compose.yml` et `start.sh` | Moyenne | 5. Déploiement | Ouvert |
+| 4 | Jetons du poste et du superviseur publiés par défaut dans `docker-compose.yml` et `start.sh` | Moyenne | 5. Déploiement | Corrigé par #1908 |
 | 5 | Le jeton du poste reste dans l'environnement du processus, lisible par une commande | Moyenne | 3. Validation | Ouvert |
 | 6 | Réseau du poste ouvert par défaut : réseau interne et services voisins joignables | Moyenne | 2. SSRF | Ouvert |
 | 7 | Un collègue IA partagé change d'instructions sans revue, et tourne avec les accès de chaque utilisateur | Moyenne | 1. Séparation | Ouvert |
@@ -137,7 +137,7 @@ saisie dans un formulaire de page ; la mémoire personnelle et les lectures sur 
 comptées comme contenu tiers (un fichier joint à un message, lui, compte) ; un appel d'outil sans sa
 conversation ; le banc d'essais d'injection.
 
-## 4. Jetons publiés par défaut — Moyenne
+## 4. Jetons publiés par défaut — Moyenne (corrigé dans Escouade)
 
 **Où.** `docker-compose.yml` lignes 164, 167, 297, 420 et 424 :
 `COMPUTER_TOKEN: ${COMPUTER_TOKEN:-openbot-dev-computer-token}` et
@@ -157,10 +157,13 @@ comprises) sans validation ni audit, depuis tout point qui atteint le port du po
 supervisor off the computers' network »).
 https://github.com/CopilotKit/OpenBot/commit/2917f71737b2ccaaa4186a4c1ea3278f002f4d6d (lu le 2026-12-04).
 
-**Correctif.** Reprendre ce commit (il touche le dépôt public, il est donc récupérable) : pas de
-valeur par défaut, `start.sh` génère les jetons dans `.env`, superviseur sur un réseau partagé avec
-le serveur seul. Ajouter un refus au démarrage du serveur et du poste si la valeur vaut l'une des
-valeurs publiées.
+**Dans Escouade** (#1908). La composition n'a plus de valeur par défaut, `WORKER_SHARED_SECRET`, écrit de
+la même façon, compris. `scripts/start.sh` génère les trois secrets dans `.env`, une fois, et y remplace
+une valeur publiée. Le serveur, l'ordinateur, le superviseur et le planificateur refusent de démarrer
+avec une valeur publiée (`shared/published-secrets.ts`). Le superviseur est sur un réseau partagé avec le
+serveur seul (`superviseur`) ; il était déjà hors du réseau des ordinateurs depuis #550. Garder le test
+`tests/secrets-publies.test.ts`. Une instance installée avant suit
+[Changer les secrets des ordinateurs](../deployment.md#changer-les-secrets-des-ordinateurs).
 
 ## 5. Jeton du poste lisible par une commande — Moyenne
 

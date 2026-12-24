@@ -27,6 +27,8 @@ COPY supervisor/src ./src
 # that the server uses too, so it goes where that path resolves from /app/src. It imports only
 # node:crypto, so it needs no dependency tree of its own.
 COPY shared/computer-token.ts /shared/computer-token.ts
+# Escouade (#1908) : les secrets publiés que le superviseur refuse. Sans dépendance.
+COPY shared/published-secrets.ts /shared/published-secrets.ts
 
 EXPOSE 4300
 CMD ["bun", "src/index.ts"]

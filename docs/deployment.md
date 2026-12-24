@@ -193,7 +193,15 @@ remise à zéro d'un collègue IA, qui supprime toutes ses conversations à la s
 | `KEY_ENCRYPTION_KEY` | 32 octets en base64 (`openssl rand -base64 32`). Absente, ou égale à l'ancienne clé d'exemple de `.env.example`, elle refuse le démarrage, avec ou sans `NODE_ENV` (#179). |
 | Modèles | `OPENAI_BASE_URL=https://albert.api.etalab.gouv.fr/v1`, `OPENAI_API_KEY` (clé Albert), `COPILOTKIT_OPENAI_API=chat`. |
 
-`COMPUTER_TOKEN` est généré au démarrage s'il n'est pas défini.
+**Les secrets des ordinateurs** : `COMPUTER_TOKEN` (ordinateurs des collègues IA), `SUPERVISOR_TOKEN`
+(superviseur) et `WORKER_SHARED_SECRET` (planificateur de routines). Aucun n'a de valeur par défaut
+(#1908), et chaque service refuse de démarrer avec une valeur que ce dépôt a publiée.
+
+- **Composition avec le serveur dedans** (`docker compose --profile openbot`) : écrivez les trois dans
+  `.env` avant le premier lancement (section suivante). Sans eux, l'ordinateur partagé, le superviseur
+  et le planificateur s'arrêtent, et leur journal nomme celui qui manque.
+- **Image tout-en-un** : `COMPUTER_TOKEN` est généré à chaque démarrage s'il n'est pas défini.
+- **Installation d'essai** (`scripts/start.sh`) : les trois sont générés une fois et gardés dans `.env`.
 
 **L'authentification est obligatoire.** Sans fournisseur d'identité, le déploiement refuse de démarrer.
 `OPENBOT_SINGLE_USER=true` permet un déploiement ouvert sur un réseau privé, avec un avertissement ; il
@@ -205,6 +213,50 @@ est refusé si une adresse publique est configurée.
 **Réseau de l'État.** Pour un déploiement sur le RIE, utiliser les domaines ProConnect RIE
 (`fca.integ02.agentconnect.rie.gouv.fr` en intégration, `auth.agentconnect.rie.gouv.fr` en
 production) et vérifier l'accès à Albert depuis ce réseau.
+
+### Changer les secrets des ordinateurs
+
+À suivre au premier lancement de la composition, pour une instance qui tournait avec les valeurs
+publiées (avant #1908), ou si l'un de ces secrets a pu être lu. Les fichiers des personnes et les
+sessions de leurs navigateurs sont gardés : ils sont dans des volumes. Une action en cours sur un
+ordinateur est interrompue.
+
+1. Dans le dossier de `docker-compose.yml`, écrire des valeurs neuves dans `.env`. Ces commandes ne les
+   affichent pas :
+
+   ```sh
+   (
+     umask 077
+     for nom in COMPUTER_TOKEN SUPERVISOR_TOKEN WORKER_SHARED_SECRET; do
+       grep -v "^$nom=" .env > .env.neuf
+       printf '%s=%s\n' "$nom" "$(openssl rand -hex 32)" >> .env.neuf
+       mv .env.neuf .env
+     done
+   )
+   ```
+
+   Garder les parenthèses : sans elles, `umask 077` vaudrait pour la suite du terminal, et un `git pull`
+   y écrirait des fichiers que le serveur, dans son image, ne pourrait pas lire.
+
+   Si ces variables viennent d'ailleurs (gestionnaire de secrets, environnement du shell), les changer
+   là : l'environnement de Compose l'emporte sur `.env`.
+2. Recréer les services : `docker compose --profile openbot up -d`. Compose recrée ceux dont un secret a
+   changé.
+3. Retirer les ordinateurs déjà lancés, que Compose ne gère pas. Le superviseur remplace de lui-même
+   un ordinateur à l'ancien jeton, mais seulement quand sa personne s'en sert de nouveau : d'ici là,
+   l'ancien jeton l'ouvre encore. Avec la valeur de `COMPUTER_NAMESPACE` si elle n'est pas `openbot` :
+
+   ```sh
+   docker ps -aq --filter label=openbot.supervisor=true \
+     --filter label=openbot.namespace=openbot | xargs -r docker rm -f
+   ```
+
+   Ne pas supprimer les volumes : ce sont eux qui gardent les fichiers.
+4. Vérifier : `docker compose --profile openbot ps` montre chaque service en marche, et un collègue IA
+   retrouve un fichier de son dossier.
+
+Dans l'installation d'essai, relancer `bash scripts/start.sh` suffit pour les étapes 1 et 2 : il
+remplace les valeurs publiées. `bash scripts/stop.sh` retire les ordinateurs.
 
 ## Sauvegarder et restaurer la base
 

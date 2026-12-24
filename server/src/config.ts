@@ -11,6 +11,7 @@ import { elide } from "@openbot/shared/elision";
 import { listenPort } from "@openbot/shared/listen-port";
 import { BROWSER_URL_ENV } from "@openbot/shared/openbot-browser";
 import { DEFAULT_PRODUCT_NAME } from "@openbot/shared/product-name";
+import { publishedSecretRefusal } from "@openbot/shared/published-secrets";
 import {
   addressesBeyondThisMachine,
   deploymentAddresses,
@@ -2088,6 +2089,9 @@ export function loadConfig(
   // démarrage, clé ou pas clé : les harnais la reçoivent telle quelle.
   const malformedAddress = malformedModelAddress(environment);
   if (malformedAddress) throw new Error(malformedAddress);
+  // Escouade (#1908) : un secret resté à la valeur que le dépôt a publiée refuse le démarrage.
+  const publishedSecrets = publishedSecretRefusal(environment);
+  if (publishedSecrets) throw new Error(publishedSecrets);
   const workerSharedSecret = optional(environment, "WORKER_SHARED_SECRET");
   const deploymentKey = keyEncryptionKey(environment);
   const webBotAuth = webBotAuthFromEnv(environment, {

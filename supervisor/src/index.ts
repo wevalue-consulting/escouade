@@ -1,5 +1,6 @@
 import { serve } from "bun";
 import { Hono } from "hono";
+import { publishedSecretRefusal } from "../../shared/published-secrets";
 import { authorised } from "./authorisation";
 import { computerMemoryBytes } from "./computer-memory-bytes";
 import {
@@ -61,6 +62,12 @@ if (!token) {
   console.error(
     "SUPERVISOR_TOKEN is not set. This process holds the Docker socket and will not start without the secret its caller must present.",
   );
+  process.exit(1);
+}
+// Escouade (#1908) : ni avec une valeur publiée avec le dépôt.
+const publishedSecrets = publishedSecretRefusal(process.env);
+if (publishedSecrets) {
+  console.error(publishedSecrets);
   process.exit(1);
 }
 const image =

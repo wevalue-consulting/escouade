@@ -76,27 +76,6 @@ SUPERVISOR_PORT="$(setting SUPERVISOR_PORT 4500)"
 # was ignored: the supervisor was still started and the server still told to use it.
 ONE_COMPUTER_EACH="$(setting OPENBOT_ONE_COMPUTER_EACH true)"
 export APP_PORT SERVER_PORT
-SUPERVISOR_TOKEN="$(setting SUPERVISOR_TOKEN openbot-dev-supervisor-token)"
-COMPUTER_TOKEN="$(setting COMPUTER_TOKEN openbot-dev-computer-token)"
-# A fixed default is fine here, unlike `AGENT_TOOL_TOKEN` below, but not because of where the server
-# listens — it binds no hostname, so this port is reachable from the network like any other. It is
-# fine because this is a dev-only default on a machine's own dev stack, and the endpoint it guards
-# accepts nothing but an unguessable `routine_run_<uuid>` id: the server re-reads the routine, the
-# owner and the channel from its own tables rather than trusting anything else the caller says, so
-# the fixed default gates nothing sensitive here. That is also why it is generated fresh and
-# persisted for AGENT_TOOL_TOKEN (see the SECRETS_ROTATED block) but not for this one — production
-# must set a real WORKER_SHARED_SECRET.
-WORKER_SHARED_SECRET="$(setting WORKER_SHARED_SECRET openbot-dev-worker-secret)"
-
-# The secret the server sends to a managed Bot, generated and written back on first run.
-#
-# Not a fixed default like the two above. Those reach services bound to loopback; a Bot publishes a
-# port, so a well-known token from a public repository would be no boundary at all. Generated once
-# per machine and persisted, because the server and the Bot are separate processes that have to
-# agree on it across restarts.
-#
-# Written into .env rather than exported for this run alone, so `docker compose up` by hand later
-# sees the same value the script used.
 # The laptop stack runs agent-langgraph on LANGGRAPH_PORT. The one-container image does not, so
 # this default stays in the script rather than in .env: a `docker run --env-file .env` must not
 # inherit a URL that points at a process the image does not contain.
@@ -121,22 +100,60 @@ export MANAGED_AGENT_AG_UI_URL COMPUTER_PERSON_ID
 # skips work because a service "is already up" has to consult this first.
 SECRETS_ROTATED=false
 
-MANAGED_AGENT_TOKEN="$(setting MANAGED_AGENT_TOKEN "")"
-if [ -z "$MANAGED_AGENT_TOKEN" ]; then
-  SECRETS_ROTATED=true
-  MANAGED_AGENT_TOKEN="$(openssl rand -base64 32)"
-  if grep -qE '^MANAGED_AGENT_TOKEN=' "$ROOT/.env"; then
-    # A present but empty line, which is what .env.example ships.
-    tmp="$(mktemp)"
-    grep -vE '^MANAGED_AGENT_TOKEN=' "$ROOT/.env" > "$tmp"
-    printf 'MANAGED_AGENT_TOKEN=%s\n' "$MANAGED_AGENT_TOKEN" >> "$tmp"
-    mv "$tmp" "$ROOT/.env"
-  else
-    printf '\nMANAGED_AGENT_TOKEN=%s\n' "$MANAGED_AGENT_TOKEN" >> "$ROOT/.env"
+is_published_secret() {
+  # Without a trailing comment, which Compose and Bun both leave out of the value.
+  case "$(printf '%s' "$1" | sed -e 's/[[:space:]]#.*$//' | tr -d '[:space:]')" in
+    openbot-dev-computer-token|openbot-dev-supervisor-token|openbot-dev-worker-secret) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# Escouade (#1908) : lire un secret, ou le générer et l'écrire dans .env au premier lancement.
+#
+# Aucun secret n'a de valeur par défaut : une valeur écrite ici serait publiée avec le dépôt. Généré une
+# fois par machine et gardé, parce que le serveur, le planificateur et les conteneurs sont des
+# processus séparés qui doivent le partager d'un lancement à l'autre, et parce qu'un `docker compose
+# up` lancé à la main lit le même .env. Une valeur déjà posée n'est jamais remplacée, sauf celle que ce
+# dépôt a publiée (shared/published-secrets.ts) : les services la refusent. La valeur ne s'affiche pas.
+secret_or_generate() {
+  local name="$1" value tmp said="Generated"
+  # An exported value wins over .env, but a blank or published one must not hide, and then replace, a
+  # real one written there.
+  if [[ "${!name:-}" != *[![:space:]]* ]] || is_published_secret "${!name:-}"; then
+    unset "$name"
   fi
-  printf '\033[2m%s\033[0m\n' "Generated MANAGED_AGENT_TOKEN and wrote it to .env."
-fi
-export MANAGED_AGENT_TOKEN
+  value="$(setting "$name" "")"
+  if is_published_secret "$value"; then
+    said="Replaced the published example value of"
+    value=""
+  fi
+  # Blank counts as absent, as it does for the services that read it.
+  if [[ "$value" != *[![:space:]]* ]]; then
+    SECRETS_ROTATED=true
+    value="$(openssl rand -hex 32)"
+    if grep -qE "^$name=" "$ROOT/.env"; then
+      # A present but empty line, which is what .env.example ships. Written beside .env, then moved
+      # over it in one step: an interrupted run cannot leave a truncated .env.
+      tmp="$(mktemp "$ROOT/.env.XXXXXX")"
+      grep -vE "^$name=" "$ROOT/.env" > "$tmp" || true
+      printf '%s=%s\n' "$name" "$value" >> "$tmp"
+      mv "$tmp" "$ROOT/.env"
+    else
+      printf '\n%s=%s\n' "$name" "$value" >> "$ROOT/.env"
+    fi
+    printf '\033[2m%s\033[0m\n' "$said $name and wrote it to .env."
+  fi
+  export "$name=$value"
+}
+
+# What the server, the computers, the supervisor and the routine worker present to one another.
+secret_or_generate COMPUTER_TOKEN
+secret_or_generate SUPERVISOR_TOKEN
+secret_or_generate WORKER_SHARED_SECRET
+
+# The secret the server sends to a managed Bot. The server and the Bot are separate processes that
+# have to agree on it across restarts.
+secret_or_generate MANAGED_AGENT_TOKEN
 
 # The secret a framework Bot presents when it calls a tool back through this server. The other
 # direction of the pair above: that one is the server proving itself to the Bot, this one is the Bot
@@ -149,22 +166,7 @@ export MANAGED_AGENT_TOKEN
 # on the grant screen, and get "This Bot has no credential for calling tools back through its
 # deployment" on every single call, with no audit row, because the call never reached the server to
 # be recorded.
-AGENT_TOOL_TOKEN="$(setting AGENT_TOOL_TOKEN "")"
-if [ -z "$AGENT_TOOL_TOKEN" ]; then
-  SECRETS_ROTATED=true
-  AGENT_TOOL_TOKEN="$(openssl rand -base64 32)"
-  if grep -qE '^AGENT_TOOL_TOKEN=' "$ROOT/.env"; then
-    # A present but empty line, which is what .env.example ships.
-    tmp="$(mktemp)"
-    grep -vE '^AGENT_TOOL_TOKEN=' "$ROOT/.env" > "$tmp"
-    printf 'AGENT_TOOL_TOKEN=%s\n' "$AGENT_TOOL_TOKEN" >> "$tmp"
-    mv "$tmp" "$ROOT/.env"
-  else
-    printf '\nAGENT_TOOL_TOKEN=%s\n' "$AGENT_TOOL_TOKEN" >> "$ROOT/.env"
-  fi
-  printf '\033[2m%s\033[0m\n' "Generated AGENT_TOOL_TOKEN and wrote it to .env."
-fi
-export AGENT_TOOL_TOKEN
+secret_or_generate AGENT_TOOL_TOKEN
 
 green() { printf '\033[32m%s\033[0m\n' "$1"; }
 red()   { printf '\033[31m%s\033[0m\n' "$1"; }
@@ -306,7 +308,6 @@ else
   SERVICES+=(agent-bot agent-langgraph)
 fi
 
-export SUPERVISOR_TOKEN COMPUTER_TOKEN WORKER_SHARED_SECRET
 export COMPUTER_PORT BOT_PORT LANGGRAPH_PORT SUPERVISOR_PORT
 # Quiet progress, because stdout is /dev/null while stderr is still the terminal. Seeing that
 # terminal, newer Compose (v5 and later) picks its interactive build display and tries to draw it on
@@ -363,6 +364,12 @@ if [ "$EDITION" = "personal" ]; then
     info "  building the Recorder for your browser"
     (cd extension && bun install --frozen-lockfile && bun scripts/build.ts) >"$LOGS/recorder-build.log" 2>&1 \
       || red "  Recorder: the build failed. Log: $LOGS/recorder-build.log"
+  fi
+  # It holds the COMPUTER_TOKEN it was started with, like the server below.
+  if [ "$SECRETS_ROTATED" = "true" ] && identifies_as_openbot "$BROWSER_PORT" browser; then
+    info "  your browser: restarted to pick up the secret generated this run"
+    stop_matching "bun scripts/start-local-chrome-computer.ts"
+    sleep 1
   fi
   if [ ! -f extension/dist/manifest.json ]; then
     :
@@ -448,7 +455,9 @@ if identifies_as_openbot "$SERVER_PORT" server; then
 fi
 # Redirect the whole background group. Redirecting only Bun inside `(command &)` leaves its
 # waiting Bash wrapper holding the updater's captured stdout/stderr open after this script exits.
+SERVER_STARTED=false
 if ! identifies_as_openbot "$SERVER_PORT" server; then
+  SERVER_STARTED=true
   if [ "$ONE_COMPUTER_EACH" = "true" ]; then
     (cd server && PORT="$SERVER_PORT" \
       COMPUTER_SUPERVISOR_URL="http://localhost:$SUPERVISOR_PORT" \
@@ -476,6 +485,19 @@ wait_for_openbot "$SERVER_PORT" server
 # Launched from `$ROOT` with `bun worker/src/index.ts`, not `cd worker && bun src/index.ts`: on a
 # Linux host, container processes are visible too and several services run `bun src/index.ts`.
 # Relative imports resolve from the importing file, so running the worker from `$ROOT` is safe.
+#
+# Escouade (#1908) : un planificateur garde le secret reçu à son lancement. Si ce lancement a généré un
+# secret, ou relancé le serveur (parce qu'il refusait le secret, après un lancement interrompu), il est
+# relancé aussi : sinon chacune de ses remises serait refusée, et aucune routine ne partirait.
+if [ "$SECRETS_ROTATED" = "true" ] || [ "$SERVER_STARTED" = "true" ]; then
+  if running_here "bun worker/src/index.ts" "$ROOT" stop; then
+    info "  worker: restarted along with the server"
+    sleep 1
+  else
+    ownership_status=$?
+    if [ "$ownership_status" -ne 1 ]; then exit "$ownership_status"; fi
+  fi
+fi
 worker_running=false
 if running_here "bun worker/src/index.ts" "$ROOT"; then
   worker_running=true
