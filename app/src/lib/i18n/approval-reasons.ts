@@ -62,6 +62,8 @@ const RAISONS_FR: Readonly<
     "L'application indique que cette action supprime ou remplace quelque chose : elle vous est soumise d'abord.",
   reviewer_found_kind: (categorie) =>
     `La relecture automatique a reconnu que cette action revient à ${minuscule(categorie)} : elle vous est soumise d'abord.`,
+  reviewer_action_cut:
+    "Cette action est trop longue pour que la relecture automatique la lise en entier : elle vous est soumise.",
   rule_hands_off: "Une règle vous laisse la main pour ce type d'action.",
   rule_asks: "Une règle demande votre validation avant ce type d'action.",
   rule_needs_request:

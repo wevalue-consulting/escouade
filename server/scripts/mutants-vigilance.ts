@@ -256,6 +256,8 @@ const SECRETS_869_SUITE = "server/tests/repere-secret-869.test.ts";
 const SECRETS_891_SUITE = "server/tests/repere-secret-891.test.ts";
 const SECRETS_898_SUITE = "server/tests/repere-secret-898.test.ts";
 const SECRETS_907_SUITE = "server/tests/repere-secret-907.test.ts";
+const AU_REGISTRE_820 = "server/src/approvals/raison-au-registre.ts";
+const CUT_820_SUITE = "server/tests/relecteur-action-coupee.test.ts";
 const SECRETS_928_SUITE = "server/tests/repere-secret-928.test.ts";
 const OUTCOMES_SUITE = "shared/approval-outcomes.test.ts";
 const GATE_REFUSAL_APP_SUITE = "app/tests/refus-de-la-porte.test.ts";
@@ -7664,6 +7666,106 @@ const MUTANTS_928: MutantDeVigilance[] = [
   },
 ];
 
+/** Une action trop longue pour le relecteur automatique (#820). */
+const MUTANTS_820: MutantDeVigilance[] = [
+  {
+    name: "une action coupée garde le « déjà autorisé » du relecteur (#820)",
+    group: "carte",
+    file: POLICY,
+    from: "      ...cut,\n      preApproved: false,\n",
+    to: "      ...cut,\n",
+    suites: [CUT_820_SUITE],
+  },
+  {
+    name: "une action coupée garde le « proceed » du relecteur (#820)",
+    group: "carte",
+    file: POLICY,
+    from: '      ...(parsed.data.verdict === "proceed"\n',
+    to: '      ...(parsed.data.reason === ""\n',
+    suites: [CUT_820_SUITE],
+  },
+  {
+    name: "une action coupée n'est plus reconnue (#820)",
+    group: "carte",
+    file: POLICY,
+    from: "    actionForReview(input.candidate).length > REVIEWED_ACTION_CHARS\n",
+    to: "    actionForReview(input.candidate).length === -1\n",
+    suites: [CUT_820_SUITE],
+  },
+  {
+    name: "une action d'un caractère de trop se lit comme entière (#820)",
+    group: "carte",
+    file: POLICY,
+    from: "    actionForReview(input.candidate).length > REVIEWED_ACTION_CHARS\n",
+    to: "    actionForReview(input.candidate).length > REVIEWED_ACTION_CHARS + 1\n",
+    suites: [CUT_820_SUITE],
+  },
+  {
+    name: "une autorisation de la catégorie laisse passer une action coupée (#820)",
+    group: "carte",
+    file: POLICY,
+    from: 'allowed?.rule.behaviour === "allow" && !review.cut)',
+    to: 'allowed?.rule.behaviour === "allow")',
+    suites: [CUT_820_SUITE],
+  },
+  {
+    name: "la carte d'une action coupée offre une réponse durable sans effet (#820)",
+    group: "carte",
+    file: POLICY,
+    from: "  if (outcome.review?.cut) return { ...outcome, closed: true };\n",
+    to: "",
+    suites: [CUT_820_SUITE],
+  },
+  {
+    name: "la consigne ne dit plus que l'action est coupée (#820)",
+    group: "carte",
+    file: POLICY,
+    from: "    ...(action.length > REVIEWED_ACTION_CHARS\n",
+    to: "    ...(action.length < 0\n",
+    suites: [CUT_820_SUITE],
+  },
+  {
+    name: "la consigne porte moins que ce que la limite compte (#820)",
+    group: "carte",
+    file: POLICY,
+    from: "    action.slice(0, REVIEWED_ACTION_CHARS),\n",
+    to: "    action.slice(0, REVIEWED_ACTION_CHARS - 500),\n",
+    suites: [CUT_820_SUITE],
+  },
+  {
+    name: "un relecteur en panne oublie que l'action est coupée (#820)",
+    group: "carte",
+    file: POLICY,
+    from: "    failedClosed: true,\n    ...cut,\n",
+    to: "    failedClosed: true,\n",
+    suites: [CUT_820_SUITE],
+  },
+  {
+    name: "sous une règle, une panne se dit comme une action coupée (#820)",
+    group: "carte",
+    file: POLICY,
+    from: "...(review?.cut && !review.failedClosed\n",
+    to: "...(review?.cut\n",
+    suites: [CUT_820_SUITE],
+  },
+  {
+    name: "le registre retire la raison fixe d'une action coupée (#820)",
+    group: "carte",
+    file: AU_REGISTRE_820,
+    from: "  if (outcome.reason === ACTION_CUT_REASON) return false;\n",
+    to: "",
+    suites: [CUT_820_SUITE],
+  },
+  {
+    name: "le registre ne dit plus que l'action est coupée (#820)",
+    group: "carte",
+    file: AU_REGISTRE_820,
+    from: "            ...(review.cut ? { cut: true as const } : {}),\n",
+    to: "",
+    suites: [CUT_820_SUITE],
+  },
+];
+
 await jouerLesMutants(
   [
     ...MUTANTS,
@@ -7675,6 +7777,7 @@ await jouerLesMutants(
     ...MUTANTS_928,
     ...MUTANTS_846,
     ...MUTANTS_1006,
+    ...MUTANTS_820,
   ],
   {
     needsDatabase: NEEDS_DATABASE,

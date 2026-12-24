@@ -2266,6 +2266,14 @@ phrases, à vous, que le relecteur automatique lit avec chaque action qu'il reli
 sécurité intégrées. **Vérifier les consignes** en fait relire le sens par le modèle du déploiement,
 sans rien enregistrer.
 
+**Une action trop longue demande toujours** (#820). Le relecteur lit les 6 000 premiers caractères
+d'une action. Au-delà, un long courriel par exemple, il ne peut pas la laisser passer, même sous une
+règle « Agir si c'est déjà autorisé » ou une autorisation enregistrée : la personne reçoit une carte,
+qui dit que l'action est trop longue pour être relue en entier et n'offre que « Autoriser une fois »
+et « Refuser ». Avec la relecture automatique, s'il juge sur ce qu'il a lu que l'action revient à la
+personne, elle lui revient. Cette carte ne s'autorise pas depuis Slack ou Teams, qui renvoient vers
+Escouade.
+
 **Sur les décisions récentes** rejoue le relecteur avec ces consignes sur **vos propres demandes**,
 celles que vous avez tranchées le plus récemment : 25 par défaut, 50 au plus, un appel au modèle par
 demande. Le bouton dit combien avant de lancer quoi que ce soit, et rien n'est enregistré. Le banc

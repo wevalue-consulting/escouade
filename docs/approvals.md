@@ -12,7 +12,12 @@ défini dans `server/src/approvals/policy.ts`. Une autorisation reste soumise à
 2. **Règles.** Celles de l'agent, celles de l'équipe et ce qui a été autorisé pour la
    conversation. La plus stricte l'emporte : une règle d'équipe qui demande prime sur toute
    autorisation personnelle.
-3. **Relecture automatique**, si l'agent ou l'administrateur l'active.
+3. **Relecture automatique**, si l'agent ou l'administrateur l'active. Le relecteur lit les 6 000
+   premiers caractères d'une action (`REVIEWED_ACTION_CHARS`). Une action plus longue demande à chaque
+   fois (#820) : il ne peut ni la laisser passer, ni la dire déjà demandée sous une règle « Agir si
+   c'est déjà autorisé », et la carte n'offre que « Autoriser une fois » et « Refuser ». Avec
+   la relecture automatique, ce qu'il répond de plus strict, comme laisser l'action à l'agent, reste ;
+   sous cette règle seule, comme pour une action courte, l'action demande.
 4. **Vigilance renforcée**, réglage personnel dans **Paramètres → Validations**. Quand elle est
    active, chaque modification exige un accord ponctuel, même après une autorisation des étapes
    précédentes. Les refus, reprises en main et lectures restent inchangés. Pour qui ne l'a pas
@@ -1905,10 +1910,6 @@ Tests : `app/tests/carte-ordinateur-suites-821.test.tsx`,
 `app/tests/cadre-validation-navigateur.test.tsx` (`OPENBOT_APP_BROWSER=1`, hors du job de la CI) :
 l'anneau sans côté coupé, l'ordre de tabulation, les noms, l'écart entre le titre et les choix d'un
 clic (12 px avant, 0 après).
-
-**Reste ouvert.**
-- Le relecteur automatique ne lit que les 6 000 premiers caractères d'une action (`reviewPrompt`,
-  `approvals/policy.ts`, #820).
 
 ### L'adresse d'un lien suivi
 

@@ -2981,7 +2981,9 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   raison en était la seule copie au registre. La décision de la porte (`approval.evaluated`) ne
   garde donc que ses champs codés :
   - `behaviour`, `source`, `reasonId`, `ruleId`, `kind` et `closed` ;
-  - du relecteur, `verdict`, `preApproved`, `safety` et `failedClosed`.
+  - du relecteur, `verdict`, `preApproved`, `safety`, `failedClosed` et `cut`. `cut` dit que
+    l'action dépassait les 6 000 caractères qu'il lit (#820) : son accord ne compte alors pas, et
+    `verdict` y vaut `needs_approval` même s'il avait répondu de laisser passer.
 
   La phrase du relecteur est remplacée par une phrase fixe : « Raison non gardée au registre : elle
   pourrait reprendre le contenu de l'action. ».
@@ -2990,7 +2992,8 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     (`source: "auto_review"`), ou quand ce motif est mot pour mot sa phrase.
   - **Le motif d'une décision que le relecteur n'a pas prise** reste lisible, à l'écran comme à
     l'API et à l'export CSV. C'est une phrase fixe de la porte : une règle qui demande ou qui
-    autorise, « Agir si c'est déjà autorisé », une catégorie, le réglage par défaut. L'écran du
+    autorise, « Agir si c'est déjà autorisé », une catégorie, une action trop longue pour le
+    relecteur (#820), le réglage par défaut. L'écran du
     registre n'affiche qu'elle.
 
   La carte de la personne garde la raison entière. Une action que personne n'a relue garde sa
