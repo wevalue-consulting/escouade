@@ -3,6 +3,7 @@
 import { type ComponentProps, useLayoutEffect, useRef } from "react";
 import type { ExtraProps } from "streamdown";
 import { t } from "@/lib/i18n";
+import { usePleinEcranAuClavier } from "@/lib/plein-ecran-tableau";
 import { cn } from "@/lib/utils";
 
 /** Ce que le nom d'un tableau reprend de ses en-têtes, au plus (comme `EXTRAIT_DU_NOM`, #823). */
@@ -49,9 +50,10 @@ function nomDuTableau(tableau: HTMLTableElement): string {
  * n'est ajouté : « Copier le tableau » et « Télécharger le tableau » relèvent le texte des cellules.
  *
  * UN CLIC N'Y MET PAS LE FOCUS, pas plus que dans un cadre que Chrome rend focalisable lui-même. Sinon,
- * après un clic dans une case, Échap ne fermait plus le plein écran (Streamdown arrête les frappes parties
- * de l'intérieur) et les chiffres ne choisissaient plus dans une carte de décision (`decision-card.tsx`). De
- * même quand Tab l'y avait mis (#1826) : le clic le lui reprend.
+ * après un clic dans une case, les chiffres ne choisissaient plus dans une carte de décision
+ * (`decision-card.tsx`). De même quand Tab l'y avait mis (#1826) : le clic le lui reprend.
+ *
+ * EN PLEIN ÉCRAN, le même en-tête tient la fenêtre au clavier (`usePleinEcranAuClavier`, #1828).
  */
 export function EnTeteDeTableau({
   node: _node,
@@ -59,6 +61,7 @@ export function EnTeteDeTableau({
   ...reste
 }: ComponentProps<"thead"> & ExtraProps) {
   const entete = useRef<HTMLTableSectionElement>(null);
+  usePleinEcranAuClavier(entete);
   useLayoutEffect(() => {
     const tableau = entete.current?.closest("table");
     const cadre = tableau?.parentElement;
@@ -96,6 +99,27 @@ export function EnTeteDeTableau({
       observateur?.disconnect();
     };
   }, []);
+  return (
+    <thead
+      {...reste}
+      className={cn("bg-muted/80", className)}
+      data-streamdown="table-header"
+      ref={entete}
+    />
+  );
+}
+
+/**
+ * L'en-tête d'un tableau partout ailleurs (une surface dessinée par un collègue IA, le résultat d'un outil) :
+ * celui de Streamdown, dont le plein écran se tient au clavier (#1828).
+ */
+export function EnTeteSimple({
+  node: _node,
+  className,
+  ...reste
+}: ComponentProps<"thead"> & ExtraProps) {
+  const entete = useRef<HTMLTableSectionElement>(null);
+  usePleinEcranAuClavier(entete);
   return (
     <thead
       {...reste}
