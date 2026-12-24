@@ -12,9 +12,13 @@
  * redémarrage, attend une conversation occupée, passe par l'accord de partage dans un groupe à plusieurs,
  * et arrive au nom du collègue qui l'a dite.
  */
-import type { ApprovalAction } from "../approvals/types";
+import type { ApprovalAction, ApprovalContinuation } from "../approvals/types";
 import type { WorkQueue } from "../work/queue";
-import { type RunAssertion, readApprovedRunAssertion } from "./callback-token";
+import {
+  mintRunAssertion,
+  type RunAssertion,
+  readApprovedRunAssertion,
+} from "./callback-token";
 import { HANDOFF_KIND } from "./handoff";
 import { clip } from "./handoff-runner";
 
@@ -41,6 +45,50 @@ export function relaisDeLAction(
     : null;
 }
 
+/** Le relais signé que garde cette demande, quel que soit le temps passé depuis. */
+const relaisGarde = (
+  action: Pick<ApprovalAction, "actorId" | "botId">,
+  continuation: ApprovalContinuation | undefined,
+  encryptionKey: string,
+) =>
+  relaisDeLAction(
+    action,
+    readApprovedRunAssertion(
+      (
+        continuation?.forwardedProps as
+          | { openbotRun?: unknown }
+          | null
+          | undefined
+      )?.openbotRun,
+      encryptionKey,
+    ),
+  );
+
+export type RenouvelerLeRelais = (
+  action: ApprovalAction,
+  suite: ApprovalContinuation,
+) => ApprovalContinuation;
+
+/**
+ * Le tour repris reste celui du relais. Une signature vaut dix minutes, et la personne répond quand
+ * elle peut : périmée, elle était remplacée par celle d'un tour ordinaire, et une seconde action du même
+ * collègue ne retrouvait plus sa conversation. Seule la reprise d'une demande enregistrée la renouvelle,
+ * après l'avoir vérifiée. Le bail du relais, lui, reste fini : rien ne se coordonne en direct.
+ */
+export const createRenouvelerLeRelais =
+  (encryptionKey: string): RenouvelerLeRelais =>
+  (action, suite) => {
+    const relais = relaisGarde(action, suite, encryptionKey);
+    if (!relais) return suite;
+    return {
+      ...suite,
+      forwardedProps: {
+        ...(suite.forwardedProps as Record<string, unknown>),
+        openbotRun: mintRunAssertion(relais, encryptionKey),
+      },
+    };
+  };
+
 export type RendreAuDemandeur = (
   demande: { id: string; action: ApprovalAction },
   texte: string,
@@ -57,14 +105,7 @@ export function createRendreAuDemandeur(deps: {
   botNames: (botIds: readonly string[]) => Promise<ReadonlyMap<string, string>>;
 }): RendreAuDemandeur {
   return async ({ id, action }, texte, sorte) => {
-    const props = action.continuation?.forwardedProps as
-      | { openbotRun?: unknown }
-      | null
-      | undefined;
-    const relais = relaisDeLAction(
-      action,
-      readApprovedRunAssertion(props?.openbotRun, deps.encryptionKey),
-    );
+    const relais = relaisGarde(action, action.continuation, deps.encryptionKey);
     if (!relais || !texte.trim()) return;
     // La conversation partie, ou quittée : il n'y a plus où le dire.
     const source = await deps.sourceForCoordinationRun(relais);

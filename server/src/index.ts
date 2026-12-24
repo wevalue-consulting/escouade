@@ -36,11 +36,7 @@ import {
   constructeurDuTour,
   coordinationDuTour,
 } from "./agents/cablage-du-tour";
-import {
-  mintRunAssertion,
-  readApprovedRunAssertion,
-  readRunAssertion,
-} from "./agents/callback-token";
+import { readApprovedRunAssertion } from "./agents/callback-token";
 import {
   installerChainesDesRuns,
   installerLecteurDeReprise,
@@ -54,7 +50,11 @@ import { createEquipes, lignesDAgents } from "./agents/equipe";
 import { createHandoffDesk } from "./agents/handoff";
 import { createHandoffRunner } from "./agents/handoff-runner";
 import { botNamesFrom, startHandoffDelivery } from "./agents/handoff-wiring";
-import { createRendreAuDemandeur } from "./agents/reponse-apres-relais";
+import {
+  createRendreAuDemandeur,
+  createRenouvelerLeRelais,
+} from "./agents/reponse-apres-relais";
+import { createSignRunForActor } from "./agents/signature-du-tour";
 import { deploymentComputerSeats } from "./agents/isolation";
 import {
   configureBotLifecycle,
@@ -301,7 +301,7 @@ import {
 import { useComposioClient } from "./plugins/composio";
 import { createComposioClient } from "./plugins/composio-adapter";
 import { preparerDepotSurOrdinateur } from "./plugins/fichier-ordinateur";
-import { groupScopeForThread, sourceThreadId } from "./plugins/group-source";
+import { groupScopeForThread } from "./plugins/group-source";
 import { backfillBrokeredLogos } from "./plugins/logos";
 import { installerCoffreAgenda } from "./plugins/agenda-coffre";
 import { installerCoffreMessagerie } from "./plugins/messagerie-coffre";
@@ -2230,54 +2230,8 @@ const markAttachmentsSentForActor =
   (actorId: string) => (ids: readonly string[], threadId: string) =>
     markAttachmentsSent(database, { actorId, threadId }, ids);
 
-/*
- * What the deployment tells a remote Bot about the run it is starting.
- *
- * Signed here, where the encryption key lives, so the runtime module never holds a secret. The Bot
- * hands this back when it calls a tool, and it is where the Bot id and the person's name come
- * from: its own token proves which agent is calling, this proves who it is calling for, and
- * neither is read out of the request body any more.
- */
-const signRunForActor =
-  (
-    actorId: string,
-    initiator: AuditInitiator = PERSON_INITIATOR,
-    // How deep in a Bot-to-Bot chain a headless turn already is; see createGroupConversations.
-    depth?: number,
-  ) =>
-  (
-    botId: string,
-    runId: string,
-    threadId?: string,
-    previousAssertion?: unknown,
-    chaine?: string,
-  ) => {
-    const previous = readRunAssertion(
-      previousAssertion,
-      config.keyEncryptionKey,
-    );
-    if (previous?.handoff) {
-      if (previous.botId !== botId || previous.actorId !== actorId)
-        throw new Error(
-          "The delegated run identity does not match this Bot and owner.",
-        );
-      return previousAssertion as string;
-    }
-    const source = sourceThreadId();
-    return mintRunAssertion(
-      {
-        botId,
-        actorId,
-        runId,
-        threadId,
-        ...(source ? { sourceThreadId: source } : {}),
-        initiator,
-        ...(depth ? { depth } : {}),
-        ...(chaine ? { chaine } : {}),
-      },
-      config.keyEncryptionKey,
-    );
-  };
+/** Ce que le déploiement signe d'un tour, pour le collègue IA qui l'exécute. */
+const signRunForActor = createSignRunForActor(config.keyEncryptionKey);
 
 /*
  * Which vendors this deployment connects to, held by a Bot or not.
@@ -2872,6 +2826,8 @@ const approvalSweep = repeatApprovalResumes(
     actorFor,
     // Escouade (#457) : où dire qu'une reprise a été coupée, conversation directe ou de groupe.
     sourceForCoordinationRun,
+    // Escouade (#1907) : le tour repris reste celui du relais, même après une réponse tardive.
+    renouvelerLeRelais: createRenouvelerLeRelais(config.keyEncryptionKey),
     // Escouade (#1907) : la réponse d'un collègue IA appelé en relais revient à qui l'a demandée.
     rendreAuDemandeur: createRendreAuDemandeur({
       queue: createWorkQueue(database),

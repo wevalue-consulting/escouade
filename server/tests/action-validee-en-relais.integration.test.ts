@@ -32,7 +32,10 @@ import { HeadlessToolsMiddleware } from "@openbot/toolkit/headless-tools";
 import { and, eq, inArray, like, or, sql } from "drizzle-orm";
 import { Observable } from "rxjs";
 import { z } from "zod";
-import { readApprovedRunAssertion } from "../src/agents/callback-token";
+import {
+  mintRunAssertion,
+  readApprovedRunAssertion,
+} from "../src/agents/callback-token";
 import { wireCoordination } from "../src/agents/coordination-wiring";
 import { HANDOFF_KIND, type HandoffDesk } from "../src/agents/handoff";
 import { createHandoffDelivery } from "../src/agents/handoff-delivery";
@@ -41,12 +44,20 @@ import { signHandoffDeliveryRun } from "../src/agents/handoff-signing";
 import { botNamesFrom } from "../src/agents/handoff-wiring";
 import { createAgentProfileStore } from "../src/agents/profile-store";
 import type { AgentActor } from "../src/agents/profile-types";
-import { createRendreAuDemandeur } from "../src/agents/reponse-apres-relais";
+import {
+  createRendreAuDemandeur,
+  createRenouvelerLeRelais,
+} from "../src/agents/reponse-apres-relais";
+import { createSignRunForActor } from "../src/agents/signature-du-tour";
 import { serverTurnAdmission } from "../src/agents/turn-admission";
 import { createApprovedActionExecutor } from "../src/approvals/execute";
 import { createApprovalResumeTick } from "../src/approvals/resume-sweep";
 import { createApprovalService } from "../src/approvals/service";
 import { createApprovalStore } from "../src/approvals/store";
+import {
+  type ApprovalContinuation,
+  withApprovalContext,
+} from "../src/approvals/types";
 import {
   createAuditStore,
   handoffInitiator,
@@ -106,6 +117,12 @@ const faits: string[] = [];
 const arrives: { threadId: string; de?: string; text: string }[] = [];
 /** Les suites données au collègue IA appelé. */
 const suites: string[] = [];
+/** Ce que le collègue appelé fait en plus dans son tour repris : une seconde action. */
+const secondes: ((
+  owner: string,
+  botId: string,
+  suite: ApprovalContinuation,
+) => Promise<unknown>)[] = [];
 beforeEach(() => {
   faits.length = 0;
   arrives.length = 0;
@@ -328,8 +345,16 @@ const reprendre = createApprovalResumeTick({
     continueWaiting: (_id, run) => run(),
     closeWaiting: async () => false,
   },
-  approvalContinuationRunner: async ({ continuation }) => {
+  renouvelerLeRelais: createRenouvelerLeRelais(KEY),
+  approvalContinuationRunner: async ({
+    continuation,
+    ownerUserId,
+    agentId,
+  }) => {
     suites.push(String(continuation?.result.content));
+    const encore = secondes.shift();
+    if (encore && continuation)
+      await encore(ownerUserId, agentId, continuation.snapshot);
     return { replyText: `Voici : ${continuation?.result.content}` };
   },
   channelStore,
@@ -492,6 +517,62 @@ describe("#1907 : l'action autorisée d'un collègue IA appelé en relais", () =
           text: expect.stringContaining(dit),
         },
       ]);
+    },
+    30_000,
+  );
+
+  test.each([1, 11])(
+    "une seconde action, demandée après une première réponse venue au bout de %i min, se fait aussi",
+    async (minutes) => {
+      const arret = await jusquALaCarte("create_page", { titre: "Une" });
+      const lire = (suite: ApprovalContinuation | undefined) =>
+        (suite?.forwardedProps as { openbotRun?: unknown } | undefined)
+          ?.openbotRun;
+      const relaisSigne = readApprovedRunAssertion(
+        lire(arret.carte.action.continuation),
+        KEY,
+      );
+      if (!relaisSigne) throw new Error("Le relais signé devait se lire.");
+      // La signature telle qu'elle est quand la personne répond.
+      const vieille = mintRunAssertion(
+        relaisSigne,
+        KEY,
+        Date.now() - minutes * 60_000,
+      );
+      await database.execute(
+        sql`update approval_requests set action = jsonb_set(action, '{continuation,forwardedProps,openbotRun}', to_jsonb(${vieille}::text)) where id = ${arret.carte.id}`,
+      );
+      secondes.push((owner, botId, suite) => {
+        const runId = randomUUID();
+        // Le serveur signe le tour repris d'un collègue IA distant, comme tout tour.
+        const openbotRun = createSignRunForActor(KEY)(owner)(
+          botId,
+          runId,
+          suite.threadId,
+          lire(suite),
+        );
+        return withApprovalContext(
+          {
+            ...suite,
+            runId,
+            toolCallId: randomUUID(),
+            toolName: "create_page",
+            args: { titre: "Deux" },
+            forwardedProps: { openbotRun },
+          },
+          () => application(owner, botId, { titre: "Deux" }),
+        ).catch(() => undefined);
+      });
+      await repondre(arret, arret.carte.id, "allow_once");
+      const seconde = (await store.list(arret.owner)).find(
+        ({ status }) => status === "pending",
+      );
+      await repondre(arret, seconde?.id ?? "", "allow_once");
+      expect(faits).toEqual(["page : Une", "page : Deux"]);
+      expect(arrives.at(-1)).toMatchObject({
+        threadId: arret.conversation.threadId,
+        de: arret.appele,
+      });
     },
     30_000,
   );

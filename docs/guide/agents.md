@@ -3257,7 +3257,7 @@ passé le relais, et elle n'est posée qu'à la personne qui a écrit le message
 nomme le collègue IA qui la pose. Si le groupe a plusieurs personnes, une carte vous montre d'abord la
 question et vous demande de la partager. **Autoriser une fois** la pose dans le groupe, même si le relais
 est fini (#942). Elle n'est pas posée si, entre-temps, vous avez quitté le groupe ou son service, si vous
-n'avez plus accès au collègue IA qui la pose, ou si le nombre de membres a changé. Votre réponse entre
+n'avez plus accès au collègue IA qui la pose, ou si les membres du groupe ont changé. Votre réponse entre
 dans le groupe, et ce collègue du groupe la reprend à son tour suivant, avec les sources du service
 du groupe. Si vous avez quitté entre-temps le service du groupe, ou le groupe lui-même, votre réponse
 est refusée : la question reste dans **Vous attendent**, où vous pouvez l'écarter. Dans une

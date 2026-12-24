@@ -10,7 +10,7 @@
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-question-relais.ts       # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-question-relais.ts 1 3   # seulement ces numéros
  *
- * Le mutant 14 est le défaut de #698 : la route de la question ne reçoit plus le bail du relais, et
+ * Le mutant 15 est le défaut de #698 : la route de la question ne reçoit plus le bail du relais, et
  * la question du collègue appelé est refusée (« That question could not reach its source
  * conversation. »). L'essai à deux collègues distincts le tue.
  *
@@ -22,9 +22,9 @@
  * non mesurés, et le script sort en erreur.
  *
  * Escouade (#942) : à plusieurs personnes, la question attend l'accord du partage privé. Les
- * mutants 7 à 13 tiennent sa remise par cet accord, une fois le relais fini, et ses refus.
+ * mutants 8 à 14 tiennent sa remise par cet accord, une fois le relais fini, et ses refus.
  *
- * Escouade (#1907) : les mutants 1 à 6 tiennent toute autre action autorisée d'un collègue appelé.
+ * Escouade (#1907) : les mutants 1 à 7 tiennent toute autre action autorisée d'un collègue appelé.
  *
  * Sur le modèle de `mutants-registre-services.ts`.
  */
@@ -98,6 +98,14 @@ const MUTANTS: Mutant[] = [
     group: "réponse",
     file: REPRISES,
     from: '        await deps.rendreAuDemandeur?.(request, dits.groupLine, "coupure");\n',
+    to: "",
+    suites: [ACTION],
+  },
+  {
+    name: "le tour repris perd son relais quand la personne a tardé à répondre",
+    group: "destination",
+    file: REPRISES,
+    from: "                        deps.renouvelerLeRelais?.(request.action, snapshot) ??\n",
     to: "",
     suites: [ACTION],
   },

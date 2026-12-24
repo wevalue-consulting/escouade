@@ -1323,6 +1323,18 @@ describe("#698 : la question d'un collègue IA appelé en relais", () => {
         },
       ],
       [
+        "un membre en a remplacé un autre",
+        async ({ conversation }) => {
+          const id = `${prefix}-tiers-${randomUUID()}`;
+          tiers.push(id);
+          await database
+            .insert(users)
+            .values({ id, email: `${id}@example.test`, name: "Tiers" });
+          await retirer(conversation.channelId, stranger);
+          await ajouter(conversation.channelId, id);
+        },
+      ],
+      [
         "la conversation a été supprimée",
         ({ conversation }) =>
           database

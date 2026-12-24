@@ -276,8 +276,8 @@ export type PrivateShareInput = {
   actionRetenue?: { approvalId: string; actionDigest: string };
   /**
    * Escouade (#942) : l'accord de ce partage même, en cours d'exécution : c'est lui qui fait partir
-   * l'envoi, sans renvoi. Seule la question d'un collègue IA appelé en relais le passe
-   * (`poserApresAccord`, agents/handoff-tool.ts). Il ne vaut que pour la demande de ce même appel, à la
+   * l'envoi, sans renvoi. Seuls la question et le relais d'un collègue IA appelé en relais le passent
+   * (`apresAccord`, agents/handoff-tool.ts). Il ne vaut que pour la demande de ce même appel, à la
    * même empreinte : un public ou un contenu changé depuis est redemandé, donc refusé.
    */
   accordExecute?: string;

@@ -3,7 +3,10 @@ import { productName } from "@openbot/shared/product-name";
 import { approvalPhrase } from "@openbot/shared/tool-name";
 import type { HeadlessTool } from "@openbot/toolkit/headless-tools";
 import type { ThreadPlatform } from "@openbot/toolkit/run-turn";
-import { type RunAssertion, readRunAssertion } from "../agents/callback-token";
+import {
+  type RunAssertion,
+  readApprovedRunAssertion,
+} from "../agents/callback-token";
 import type { AgentProfileStore } from "../agents/profile-store";
 import type { AgentActor } from "../agents/profile-types";
 import { type AuditInitiator, PERSON_INITIATOR } from "../audit";
@@ -126,7 +129,11 @@ export function createServerApprovalService(deps: {
             forwarded &&
             typeof forwarded === "object" &&
             "openbotRun" in forwarded
-              ? readRunAssertion(forwarded.openbotRun, config.keyEncryptionKey)
+              ? // Escouade (#1907) : pour l'avis à la personne, un tour long ne perd pas son relais.
+                readApprovedRunAssertion(
+                  forwarded.openbotRun,
+                  config.keyEncryptionKey,
+                )
               : null;
           const run =
             signed &&
