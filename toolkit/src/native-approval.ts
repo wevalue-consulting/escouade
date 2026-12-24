@@ -143,32 +143,6 @@ export function withinNativeRun<A extends unknown[], R>(
   };
 }
 
-/**
- * Escouade (#2100) : attend que chaque appel complet du pas soit dans la conversation.
- *
- * Le fournisseur lance tous les outils d'un pas d'un coup, quand il a fini de répondre ; leurs
- * événements arrivent encore, un par un. Une carte ouverte par le premier s'enregistrait avec les
- * appels annoncés jusque-là : sur vingt, la fin de la liste manquait à la reprise, même faite.
- *
- * Complet : lancé, ou dont la fin est sortie du fournisseur (`NativeStream`). La seconde voie compte un
- * appel qui ne passe jamais ici : ses arguments sont refusés, ou l'outil est celui de la surface.
- *
- * Jamais un appel seulement commencé : un fournisseur peut attendre un outil pour finir d'en décrire un
- * autre (#1128). Un appel lancé que rien n'annonce échoue de son côté (`waitForCall`) et sort de la
- * liste : il ne retient les autres qu'une fois.
- */
-async function completeCallsCaptured(run: NativeRun): Promise<void> {
-  const awaited = new Set<string>();
-  let fresh: string[];
-  do {
-    // Un tour de boucle : le fournisseur lance le reste du même pas.
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    fresh = [...run.complete].filter((id) => !awaited.has(id));
-    for (const id of fresh) awaited.add(id);
-    await Promise.allSettled(fresh.map((id) => run.waitForCall(id)));
-  } while (fresh.length && !run.waiting && !run.stopped);
-}
-
 export async function executeNativeApprovalTool<T>(
   name: string,
   args: unknown,
@@ -272,6 +246,33 @@ class NativeStream extends AbstractAgent {
     );
   }
 }
+
+/**
+ * Escouade (#2100) : attend que chaque appel complet du pas soit dans la conversation.
+ *
+ * Le fournisseur lance tous les outils d'un pas d'un coup, quand il a fini de répondre ; leurs
+ * événements arrivent encore, un par un. Une carte ouverte par le premier s'enregistrait avec les
+ * appels annoncés jusque-là : sur vingt, la fin de la liste manquait à la reprise, même faite.
+ *
+ * Complet : lancé, ou dont la fin est sortie du fournisseur (`NativeStream`). La seconde voie compte un
+ * appel qui ne passe jamais ici : ses arguments sont refusés, ou l'outil est celui de la surface.
+ *
+ * Jamais un appel seulement commencé : un fournisseur peut attendre un outil pour finir d'en décrire un
+ * autre (#1128). Un appel lancé que rien n'annonce échoue de son côté (`waitForCall`) et sort de la
+ * liste : il ne retient les autres qu'une fois.
+ */
+async function completeCallsCaptured(run: NativeRun): Promise<void> {
+  const awaited = new Set<string>();
+  let fresh: string[];
+  do {
+    // Un tour de boucle : le fournisseur lance le reste du même pas.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fresh = [...run.complete].filter((id) => !awaited.has(id));
+    for (const id of fresh) awaited.add(id);
+    await Promise.allSettled(fresh.map((id) => run.waitForCall(id)));
+  } while (fresh.length && !run.waiting && !run.stopped);
+}
+
 /**
  * Sans perte (#322) : un tour en erreur rend tous ses événements avant l'erreur, le dernier morceau
  * de texte ou de raisonnement et le RUN_ERROR du runtime compris. Voir {@link MiddlewareSansPerte}.

@@ -2283,9 +2283,9 @@ affiche alors **Choisir une réponse**. Quand une carte disparaît, choisissez �
 votre réponse sur la carte suivante.
 
 Une carte en attente vous attend sans limite de temps. Vous pouvez quitter la conversation,
-travailler ailleurs et y revenir plus tard : la carte est toujours dans le fil et dans
-**Vous attendent**, sur l'écran **Collègues IA**, même si vos collègues IA vous ont demandé une
-centaine d'autres accords entre-temps (#1692). Le collègue IA reprend dès que vous y avez répondu, à toutes s'il y en a plusieurs.
+travailler ailleurs et y revenir plus tard : la carte est toujours dans le fil et sur la page
+**Validations**, même si vos collègues IA vous ont demandé une centaine d'autres accords entre-temps
+(#1692). Le collègue IA reprend dès que vous y avez répondu, à toutes s'il y en a plusieurs.
 
 **Plusieurs cartes de validation à la fois.** Quand le collègue IA demande plusieurs actions d'un coup,
 chaque carte a sa réponse. Une action autorisée est faite tout de suite, sans attendre les autres. Le
