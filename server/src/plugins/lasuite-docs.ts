@@ -1197,17 +1197,17 @@ async function listResult(
     query: { ...query, page_size: String(PAGE_SIZE), page: String(page) },
   });
   if (!result.ok) {
-    // Docs répond 404 (« Invalid page. ») à une page au-delà de la fin de la liste.
-    if (page > 1 && result.status === 404)
-      return failure(
-        `This list has no page ${page}: it ends before. Call ${tool} again without page to read it from the start. Do not assume a document is absent.`,
-      );
     // Escouade (#2183) : Docs refuse (403) les sous-pages d'un document à la corbeille sans le dire.
     const parent = /^\/documents\/([0-9a-f-]{36})\/children\/$/.exec(path)?.[1];
     if (parent && result.status === 403) {
       const dit = await corbeilleDe(connection, environment, parent);
       if (dit !== null) return failure(dit);
     }
+    // Docs répond 404 (« Invalid page. ») à une page au-delà de la fin de la liste.
+    if (page > 1 && result.status === 404)
+      return failure(
+        `This list has no page ${page}: it ends before. Call ${tool} again without page to read it from the start. Do not assume a document is absent.`,
+      );
     return failure(result.message);
   }
   const origin = laSuiteFor(environment)?.docsOrigin ?? "";
