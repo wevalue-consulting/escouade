@@ -972,7 +972,7 @@ test.each([
                   title: "Microsoft 365",
                   message: "You have not connected your Microsoft 365 account.",
                 })
-              : "Microsoft 365 n’a pas confirmé la création.",
+              : "Microsoft 365 n'a pas confirmé la création.",
         },
       },
     ]);
