@@ -198,13 +198,23 @@ const runTurn = createTurnRunner({
       initiator,
     }),
 });
-const lanceur = createRoutineRunner({
+/** Les passages refusés parce que la conversation était prise (#743). */
+const retraits: string[] = [];
+/*
+ * Nommé avant l'appel, et non écrit dedans : `retirerLeTour` arrive avec #743, et ce fichier se lit
+ * avec elle comme sans elle.
+ */
+const cablage = {
   routineStore,
   channelStore,
   auditStore,
   ecart: async () => null,
   runTurn,
-});
+  retirerLeTour: async (_threadId: string, tour: string) => {
+    retraits.push(tour);
+  },
+};
+const lanceur = createRoutineRunner(cablage);
 const people: string[] = [];
 const bots: string[] = [];
 /** Un serveur : sa veille et ses reprises. Deux noms, deux serveurs. */
@@ -522,6 +532,8 @@ describe("une tâche programmée a besoin d'un compte à connecter", () => {
     expect(await dernierMessage(s)).toContain("votre compte Docs");
     // Le modèle n'a pas été relancé pour dire son refus.
     expect(requetes).toHaveLength(1);
+    // Attendre la personne n'est pas être refusé par une conversation prise.
+    expect(retraits).toEqual([]);
     await passer();
     await passer();
     expect((await passage()).status).toBe("waiting");
