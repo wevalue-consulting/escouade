@@ -1188,6 +1188,22 @@ const CATALOGUE = {
       "Couldn't read whether the audit trail is protected. Reload the page, or check the server log.",
   } satisfies Entry<Record<never, never>>,
 
+  // Escouade (#951) : un octet nul dans un filtre du registre, ou dans une question qu'on lui pose.
+  "audit.filter_null_character": {
+    params: { parameter: "string" },
+    fr: ({ parameter }) =>
+      `Le paramètre « ${parameter} » du registre contient un caractère nul, qu'aucune ligne ne peut contenir. Retirez-le de l'adresse, puis recommencez.`,
+    en: ({ parameter }) =>
+      `The audit parameter "${parameter}" contains a null character, which no row can hold. Remove it from the address, then try again.`,
+  } satisfies Entry<{ parameter: string }>,
+  "audit.question_null_character": {
+    params: {},
+    fr: () =>
+      "La question contient un caractère nul, invisible à l'écran. Retapez-la, puis recommencez.",
+    en: () =>
+      "The question contains a null character, which doesn't show on screen. Type it again, then retry.",
+  } satisfies Entry<Record<never, never>>,
+
   /*
    * Escouade (#1872) : la valeur demandée par un collègue IA, que la personne a donnée et que la page
    * n'a pas reçue (`SecretNotEnteredError`, `server/src/computer/client.ts`).

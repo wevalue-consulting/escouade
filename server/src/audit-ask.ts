@@ -20,6 +20,7 @@
  *
  * Every question is recorded on the trail with the filters it became.
  */
+import { personError } from "@openbot/shared/person-messages";
 import { productName } from "@openbot/shared/product-name";
 import {
   APP_CALL_EVENT_TYPES,
@@ -42,6 +43,7 @@ import {
   auditEventTypes,
   auditInitiatorKinds,
   recordAuditEvent,
+  OCTET_NUL,
 } from "./audit";
 import type { AppVariables } from "./auth/guards";
 import { requireAdmin } from "./auth/guards";
@@ -1157,6 +1159,10 @@ export function createAuditAskRoutes(options: {
     const question =
       typeof body?.question === "string" ? body.question.trim() : "";
     if (!question) return context.json({ error: "Ask a question first." }, 400);
+    // Escouade (#951) : la question s'écrit au registre, qui refuserait l'octet nul après l'appel au
+    // modèle.
+    if (question.includes(OCTET_NUL))
+      return context.json(personError("audit.question_null_character"), 400);
     if (question.length > QUESTION_LIMIT)
       return context.json(
         {

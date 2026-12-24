@@ -19,7 +19,8 @@
  * - ce que le serveur dit de la protection (`server/src/registre-protection.ts`, la route
  *   d'administration) ;
  * - l'export d'une période entière : sans plafond, tiré par le client, l'empreinte SHA-256 des
- *   octets envoyés, les deux lignes au registre (`server/src/audit.ts`, `server/src/app.ts`).
+ *   octets envoyés, les deux lignes au registre (`server/src/audit.ts`, `server/src/app.ts`) ;
+ * - l'octet nul refusé dans un filtre, un curseur ou une question posée au registre (#951).
  *
  * La procédure se juge sous un vrai compte d'application : il faut `TEST_DATABASE_URL`, avec un
  * compte qui crée des rôles.
@@ -42,10 +43,12 @@ import { jouerLesMutants, type Mutant } from "./support/mutants";
 const INTEGRATION = "server/tests/registre-protege.integration.test.ts";
 const UNITAIRE = "server/tests/registre-protege.test.ts";
 const EXPORT = "server/tests/audit-export.test.ts";
+const OCTET = "server/tests/registre-octet-nul.integration.test.ts";
+const QUESTION = "server/tests/audit-ask.test.ts";
 const RETENTION = "server/tests/audit-retention.integration.test.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
-const NEEDS_DATABASE = new Set([INTEGRATION, RETENTION]);
+const NEEDS_DATABASE = new Set([INTEGRATION, OCTET, RETENTION]);
 
 // Les fichiers mutés.
 const PROTEGER = "server/sql/registre/proteger.sql";
@@ -56,6 +59,7 @@ const PURGE = "server/src/audit-retention.ts";
 const PROTECTION = "server/src/registre-protection.ts";
 const AUDIT = "server/src/audit.ts";
 const APP = "server/src/app.ts";
+const ASK = "server/src/audit-ask.ts";
 
 const MUTANTS: Mutant[] = [
   // La procédure.
@@ -546,6 +550,40 @@ const MUTANTS: Mutant[] = [
     from: '            eventType: "audit.export_started",',
     to: '            eventType: "audit.exported",',
     suites: [EXPORT],
+  },
+
+  // L'octet nul (#951).
+  {
+    name: "un filtre qui contient un octet nul part vers la base",
+    group: "octet nul",
+    file: AUDIT,
+    from: "    if (value?.includes(OCTET_NUL))",
+    to: "    if (false)",
+    suites: [OCTET],
+  },
+  {
+    name: "un curseur dont la date contient un octet nul part vers la base",
+    group: "octet nul",
+    file: AUDIT,
+    from: "      parsed.createdAt.includes(OCTET_NUL) ||\n",
+    to: "",
+    suites: [OCTET],
+  },
+  {
+    name: "le refus d'un filtre ne porte plus son code",
+    group: "octet nul",
+    file: APP,
+    from: "        return context.json(error.reponse, 400);",
+    to: "        return context.json({ error: error.message }, 400);",
+    suites: [OCTET],
+  },
+  {
+    name: "une question qui contient un octet nul part vers le modèle",
+    group: "octet nul",
+    file: ASK,
+    from: "    if (question.includes(OCTET_NUL))",
+    to: "    if (false)",
+    suites: [QUESTION],
   },
 ];
 

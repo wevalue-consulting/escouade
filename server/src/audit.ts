@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { type PersonError, personError } from "@openbot/shared/person-messages";
 import { currentApprovalContext } from "@openbot/toolkit/continuation";
 import type { AuditInitiator } from "@openbot/toolkit/initiator";
 import {
@@ -1388,11 +1389,22 @@ function encodeCursor(cursor: AuditCursor) {
 }
 
 export class AuditQueryError extends Error {
-  constructor(message: string) {
-    super(message);
+  /** Ce que la route répond : la phrase seule, ou avec le code dont l'interface lit les mots. */
+  readonly reponse: { error: string } | PersonError;
+
+  constructor(reponse: string | PersonError) {
+    super(typeof reponse === "string" ? reponse : reponse.error);
     this.name = "AuditQueryError";
+    this.reponse = typeof reponse === "string" ? { error: reponse } : reponse;
   }
 }
+
+/**
+ * Escouade (#951) : l'octet nul, que PostgreSQL refuse dans un texte comme dans un `jsonb`. Lié à la
+ * requête, il faisait répondre 500 à la liste, et à l'export, dont la ligne `audit.export_started` porte
+ * les filtres.
+ */
+export const OCTET_NUL = "\0";
 
 /**
  * The shape `audit_events.id` is, because that is what a cursor's id is compared against.
@@ -1443,6 +1455,8 @@ function decodeCursor(cursor: string): AuditCursor {
       typeof parsed?.id !== "string" ||
       !UUID.test(parsed.id) ||
       typeof parsed.createdAt !== "string" ||
+      // Escouade (#951) : `Date.parse` lit une date suivie d'un octet nul, PostgreSQL non.
+      parsed.createdAt.includes(OCTET_NUL) ||
       Number.isNaN(Date.parse(parsed.createdAt))
     ) {
       throw new AuditQueryError("cursor must be a valid audit page cursor");
@@ -1653,7 +1667,16 @@ export function auditQueryFromUrl(url: URL): AuditEventQuery {
     throw new AuditQueryError(parsedLimit.error);
   }
   const limit = parsedLimit.limit ?? 50;
-  const optional = (name: string) => url.searchParams.get(name) ?? undefined;
+  // Escouade (#951) : chaque paramètre passe ici, dates comprises (`Date.parse` admet l'octet nul, et
+  // l'export écrit ses filtres au registre).
+  const optional = (name: string) => {
+    const value = url.searchParams.get(name) ?? undefined;
+    if (value?.includes(OCTET_NUL))
+      throw new AuditQueryError(
+        personError("audit.filter_null_character", { parameter: name }),
+      );
+    return value;
+  };
 
   const from = optional("from");
   if (from !== undefined && Number.isNaN(Date.parse(from))) {
