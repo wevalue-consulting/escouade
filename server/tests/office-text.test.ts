@@ -753,6 +753,37 @@ describe("un document OpenDocument texte", () => {
     expect(text).toContain("[note 1] Voté le 3 mars.");
   });
 
+  test("#2008 : un commentaire et des notes posés dans un passage supprimé ne remplacent pas le texte supprimé", async () => {
+    const note = (id: string, classe: string, texte: string) =>
+      `<text:note text:id="${id}" text:note-class="${classe}"><text:note-citation>9</text:note-citation><text:note-body><text:p>${texte}</text:p></text:note-body></text:note>`;
+    const region = (id: string, texte: string) =>
+      `<text:changed-region text:id="${id}"><text:deletion><office:change-info><dc:creator>Agent A</dc:creator><dc:date>2026-12-01T10:00:00</dc:date></office:change-info>${texte}</text:deletion></text:changed-region>`;
+    const initiales =
+      '<meta:creator-initials xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0">F1</meta:creator-initials>';
+    const text = await textOf(
+      odt(
+        `<text:tracked-changes>${region("s1", `<text:p>de 500 ${COMMENTAIRE(initiales)}euros${note("n1", "footnote", "Voté<text:s/>le 3 mars.")}</text:p><text:p>par an${note("n2", "endnote", "Fin.")}</text:p>`)}${region("s2", `<text:p>jamais ${COMMENTAIRE("")}désigné</text:p>`)}</text:tracked-changes><text:p>Le budget${COMMENTAIRE("")} est <text:change text:change-id="s1"/>.</text:p>`,
+      ),
+    );
+    expect(text).toBe(
+      [
+        "Le budget[commentaire 1] est [modification 1].",
+        "Commentaires du document :",
+        [1, 2, 3]
+          .map(
+            (n) => `[commentaire ${n}] (Mme Fictive, 2026-12-16) : À confirmer`,
+          )
+          .join("\n"),
+        "Modifications suivies, ni acceptées ni refusées (ni le texte, ni les commentaires, ni les notes ne contiennent ce qu'elles ajoutent ou retirent : chaque marque en tient la place) :",
+        "[modification 1] suppression (Agent A, 2026-12-01) : « de 500 [commentaire 2]euros[note 1] / par an[note de fin 1] »\n[modification 2] suppression (Agent A, 2026-12-01) : « jamais [commentaire 3]désigné »",
+        "Notes de bas de page :",
+        "[note 1] Voté le 3 mars.",
+        "Notes de fin :",
+        "[note de fin 1] Fin.",
+      ].join("\n\n"),
+    );
+  });
+
   test("le texte masqué, les tables des matières et les citations de notes ne sont pas lus", async () => {
     const text = await textOf(
       odt(
