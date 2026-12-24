@@ -41,6 +41,7 @@ import {
   channelThreads,
   users,
 } from "../src/db/schema";
+import { attendreUnVerrou } from "./support/attendre";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 import { testEnvironment } from "./support/environment";
 
@@ -2456,8 +2457,7 @@ describe("channel store concurrency", () => {
 
     await deletionApplied;
     const creation = persistentStore.create(owner, [agentId]);
-    // Long enough for a correct implementation to reach the row lock and block on it.
-    await Bun.sleep(250);
+    await attendreUnVerrou();
     releaseDeletion();
     await deletion;
 

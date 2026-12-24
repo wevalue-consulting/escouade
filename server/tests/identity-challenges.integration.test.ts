@@ -12,6 +12,7 @@ import {
   IdentityLinkError,
   type IdentityProvider,
 } from "../src/identity/types";
+import { attendreUnVerrou } from "./support/attendre";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 
 const database = createDatabase(testDatabaseUrl(), TEST_POOL);
@@ -315,7 +316,7 @@ test("issuing a code waits for the person's identity lock, which removal holds",
     issued = true;
     return result;
   });
-  await Bun.sleep(200);
+  await attendreUnVerrou();
   expect(issued).toBe(false);
   release();
   await holder;

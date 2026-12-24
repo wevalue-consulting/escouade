@@ -20,6 +20,7 @@ import {
 } from "../src/identity/retire";
 import { createIdentityStore, identityUserLock } from "../src/identity/store";
 import { IdentityLinkError } from "../src/identity/types";
+import { attendreUnVerrou } from "./support/attendre";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 
 const database = createDatabase(testDatabaseUrl(), TEST_POOL);
@@ -409,7 +410,7 @@ test("retirement waits on the per-person identity lock that issuing a code takes
     finished = true;
     return count;
   });
-  await Bun.sleep(200);
+  await attendreUnVerrou();
   expect(finished).toBe(false);
   release();
   await holder;

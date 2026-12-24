@@ -63,6 +63,7 @@ import {
 } from "../src/runtime/local-thread-platform";
 import { PostgresAgentRunner } from "../src/runtime/postgres-agent-runner";
 import { createWorkQueue } from "../src/work/queue";
+import { attendreUnVerrou } from "./support/attendre";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 
 /*
@@ -1352,7 +1353,7 @@ describe("un objectif qui vise déjà un groupe", () => {
     });
     await verrou.promise;
     const recu = evenement(qui);
-    await Bun.sleep(150);
+    await attendreUnVerrou();
     arret.resolve();
     await ecriture;
     expect((await recu).runIds).toEqual([]);
