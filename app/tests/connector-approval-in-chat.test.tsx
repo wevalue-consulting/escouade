@@ -43,7 +43,10 @@ import { chatLabels } from "@/lib/copilot/chat-labels";
 import { ComputerTools } from "@/lib/copilot/computer-tools";
 import { setLocale } from "@/lib/i18n";
 import { queryClient } from "@/query-client";
+import { horlogePressee } from "./horloge-pressee";
 import { settleReactWork } from "./settle-react-work";
+
+horlogePressee();
 
 /**
  * An app's tool that OpenBot asks about is decided in the conversation, where the person is.

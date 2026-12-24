@@ -45,6 +45,12 @@ export const OTHER = "__other__";
 const COLLAPSE_SECONDS = 0.22;
 
 /**
+ * Escouade (#2191) : le calme qu'attend une demande de validation avant d'écouter les touches tapées
+ * hors d'elle, en millisecondes. La seconde que laissent les navigateurs avant leurs propres demandes.
+ */
+export const CALME_AVANT_TOUCHES_MS = 1000;
+
+/**
  * A card that waits on a person's answer: a Bot's question, a Bot asking for approval, or OpenBot
  * asking before a Bot uses an app.
  *
@@ -58,7 +64,7 @@ const COLLAPSE_SECONDS = 0.22;
  * person is typing somewhere (TanStack's single-key hotkeys skip inputs and contenteditable, so
  * the message box keeps every digit). The rows are native radios, so Up and Down move between them.
  * Escouade (#2191) : la personne peut couper les touches seules dans les réglages ; elles n'agissent
- * alors que si le focus est dans la carte.
+ * alors que si le focus est dans la carte. Une validation attend aussi une seconde de calme.
  *
  * ANSWERING FOLDS THE CARD. The rows and the button close up and the answer takes their place as one
  * line, so a conversation that asked ten things does not stay ten cards tall. Shown already folded
@@ -130,6 +136,24 @@ export function DecisionCard({
   // Escouade (#2191) : raccourcis d'une seule touche coupés, un chiffre ou Entrée
   // n'agit que si le focus est dans la carte (RGAA 12.10).
   const touchesCoupees = useTouchesSeulesCoupees();
+  // Escouade (#2191) : une demande de validation arrive pendant que la personne tape pour autre
+  // chose. Les touches de la page ne la concernent qu'après une seconde sans frappe, comptée depuis
+  // qu'elle les prend, et chaque frappe la fait repartir. Depuis la carte, rien n'attend.
+  const calme = useRef(false);
+  useEffect(() => {
+    calme.current = pickFirst;
+    if (!keyed || pickFirst) return;
+    let depuis = Date.now();
+    const frappe = () => {
+      const maintenant = Date.now();
+      // La valeur absolue : une horloge reculée ne bloque pas les touches.
+      if (Math.abs(maintenant - depuis) >= CALME_AVANT_TOUCHES_MS)
+        calme.current = true;
+      depuis = maintenant;
+    };
+    window.addEventListener("keydown", frappe, true);
+    return () => window.removeEventListener("keydown", frappe, true);
+  }, [keyed, pickFirst]);
   // La première réponse d'une question peut être cochée par défaut. Depuis
   // le document, Entrée ne confirme que le chiffre tapé sur cette carte,
   // sans changement de focus ni de propriétaire des raccourcis entre-temps.
@@ -261,6 +285,8 @@ export function DecisionCard({
     if (
       button &&
       !keyed &&
+      // Escouade (#2191) : raccourcis coupés, la plus récente n'écoute pas d'ici. La touche reste à cette carte.
+      !touchesCoupees &&
       event.key === denyKey &&
       event.key === newest?.denyKey
     ) {
@@ -321,7 +347,14 @@ export function DecisionCard({
               !(focus.hasAttribute("data-decision-submit") && digit === denyKey)
             )
               return;
-            if (touchesCoupees && !card.current?.contains(focus)) return;
+            if (
+              !card.current?.contains(focus) &&
+              (touchesCoupees ||
+                // Le refus commun, tapé depuis le bouton d'une autre carte, est un geste voulu.
+                (!calme.current &&
+                  !focus?.hasAttribute("data-decision-submit")))
+            )
+              return;
             event.preventDefault();
             pickByNumber(digit, focus === document.body);
           },

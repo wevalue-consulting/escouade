@@ -11,7 +11,10 @@ import {
   MessageScrollerProvider,
   MessageScrollerViewport,
 } from "@/components/ui/message-scroller";
+import { horlogePressee } from "./horloge-pressee";
 import { settleReactWork } from "./settle-react-work";
+
+horlogePressee();
 
 beforeAll(() => GlobalRegistrator.register({ url: "http://localhost/" }));
 afterEach(cleanup);

@@ -17,7 +17,10 @@ import {
 import { ApprovalCard, ChoiceCard } from "@/components/gallery/decisions";
 import { DetailPanel } from "@/components/layout/detail-panel";
 import { setLocale } from "@/lib/i18n";
+import { horlogePressee } from "./horloge-pressee";
 import { settleReactWork } from "./settle-react-work";
+
+horlogePressee();
 
 /*
  * A Bot's screen opens itself while the Bot works. On a narrow window it opens as a sheet over the

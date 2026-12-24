@@ -9,7 +9,10 @@ import userEvent from "@testing-library/user-event";
 import { InlineApproval } from "@/components/approvals/inline-approval";
 import { client, tryClient } from "@/lib/client";
 import { setLocale } from "@/lib/i18n";
+import { horlogePressee } from "./horloge-pressee";
 import { settleReactWork } from "./settle-react-work";
+
+horlogePressee();
 
 /**
  * Escouade (#1612) : quand le réseau coupe, `fetch` lève une `TypeError` dont le texte est celui du
