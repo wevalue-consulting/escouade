@@ -34,9 +34,6 @@ type Table = Extract<Nodes, { type: "table" }>;
  * l'analyseur décode : `&#x202E;` deviendrait un caractère qui renverse l'affichage de la carte.
  */
 export function sansMiseEnForme(texte: string): string {
-  // Bornes de l'analyse, synchrone : un texte que personne n'écrit dans un courriel reste tel quel.
-  if (texte.length > MAX_ANALYSE) return texte;
-  if ((texte.match(/[*_`[\]|<>~]/g)?.length ?? 0) > MAX_SIGNES) return texte;
   const limite = Math.max(texte.length, APPROVAL_PREVIEW_CHARS);
   return (
     jusquAuBout(texte, limite, true) ??
@@ -57,6 +54,8 @@ function jusquAuBout(
 ): string | null {
   let ecrit = texte;
   for (let tour = 0; tour < MAX_TOURS; tour++) {
+    // À chaque tour : retirer un signe ou une barre oblique peut découvrir ce que l'analyse craint.
+    if (horsBornes(ecrit)) return null;
     let suivant: string;
     try {
       suivant = unTour(ecrit, titresRepetes);
@@ -112,6 +111,14 @@ export function notesEnTexteBrut<Reste extends unknown[], Rendu>(
 const MAX_ANALYSE = 20_000;
 const MAX_SIGNES = 2_000;
 const MAX_TOURS = 5;
+/** Une ligne qui ouvre dix listes ou citations l'une dans l'autre : l'analyse coûterait des secondes. */
+const IMBRIQUE = /^[ \t]*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+|>[ \t]*){10}/m;
+
+/** L'analyse est synchrone : un texte que personne n'écrit dans un courriel reste tel quel. */
+const horsBornes = (texte: string) =>
+  texte.length > MAX_ANALYSE ||
+  (texte.match(/[*_`[\]|<>~]/g)?.length ?? 0) > MAX_SIGNES ||
+  IMBRIQUE.test(texte);
 
 /** `texte.slice(debut, fin)` remplacé par `par`. */
 type Coupe = { debut: number; fin: number; par: string };
@@ -177,34 +184,30 @@ function relever(
     return;
   }
   if (!("children" in noeud)) return;
-  const dedans = [
-    noeud.children[0] && bornes(noeud.children[0]),
-    noeud.children.at(-1) && bornes(noeud.children.at(-1) as Nodes),
-  ];
-  const premier = dedans[0]?.[0];
-  const dernier = dedans[1]?.[1];
-  if (premier !== undefined && dernier !== undefined) {
-    const garder = (suite = "") =>
-      coupes.push(
-        { debut, fin: premier, par: "" },
-        { debut: dernier, fin, par: suite },
-      );
-    if (noeud.type === "heading") {
-      // Un titre souligné (`Titre` puis `-----`) se lit bien en texte brut.
-      if (texte[debut] === "#") garder();
-    } else if (noeud.type === "strong" || noeud.type === "emphasis") {
-      const colle =
-        LETTRE.test(texte[debut - 1] ?? "") || LETTRE.test(texte[fin] ?? "");
-      // `__init__` est un nom de fichier.
-      const nom = /^__\w+__$/.test(texte.slice(debut, fin));
-      if (!colle && !nom) garder();
-    } else if (
-      noeud.type === "link" &&
-      texte[debut] === "[" &&
-      telQuel(texte, dernier, fin, "", noeud)
-    ) {
-      const dit = texte.slice(premier, dernier);
-      garder(avecAdresse(dit, noeud.url).slice(dit.length));
+  // Les signes se lisent dans la source, pas aux bornes des enfants : une adresse nue n'en a pas.
+  const source = texte.slice(debut, fin);
+  const retirer = (tete: number, queue: number, suite = "") =>
+    coupes.push(
+      { debut, fin: debut + tete, par: "" },
+      { debut: fin - queue, fin, par: suite },
+    );
+  if (noeud.type === "heading") {
+    // Un titre souligné (`Titre` puis `-----`) se lit bien en texte brut.
+    const tete = /^#{1,6}[ \t]+(?=\S)/.exec(source)?.[0].length;
+    const queue = /[ \t]+#+[ \t]*$/.exec(source)?.[0].length ?? 0;
+    if (tete && tete + queue < source.length) retirer(tete, queue);
+  } else if (noeud.type === "strong" || noeud.type === "emphasis") {
+    const colle =
+      LETTRE.test(texte[debut - 1] ?? "") || LETTRE.test(texte[fin] ?? "");
+    // `__init__` est un nom de fichier.
+    const signes = noeud.type === "strong" ? 2 : 1;
+    if (!colle && !/^__\w+__$/.test(source)) retirer(signes, signes);
+  } else if (noeud.type === "link" && source.startsWith("[")) {
+    const dernier = noeud.children.at(-1);
+    const bord = dernier && bornes(dernier)?.[1];
+    if (bord !== undefined && telQuel(texte, bord, fin, "", noeud)) {
+      const dit = texte.slice(debut + 1, bord);
+      retirer(1, fin - bord, avecAdresse(dit, noeud.url).slice(dit.length));
     }
   }
   for (const enfant of noeud.children)
@@ -251,10 +254,12 @@ function tableauEnLignes(
     return ligne.children.map((cellule) => celluleEnTexte(cellule, texte));
   });
   if (typeof entetes === "string") return entetes;
-  if (!titresRepetes || lignes.length === 0)
+  // Dans une puce, les lignes suivantes gardent son retrait.
+  const saut = `\n${" ".repeat((tableau.position?.start.column ?? 1) - 1)}`;
+  if (!titresRepetes || lignes.every((ligne) => typeof ligne === "string"))
     return [entetes, ...lignes]
       .map((ligne) => (typeof ligne === "string" ? ligne : ligne.join(" ; ")))
-      .join("\n");
+      .join(saut);
   // Mesuré avant d'être écrit : un long titre répété à chaque ligne remplirait la mémoire.
   if (entetes.join(" :  ; ").length * lignes.length > 2 * MAX_ANALYSE)
     throw new RangeError("tableau trop long");
@@ -268,7 +273,7 @@ function tableauEnLignes(
             )
             .join(" ; ")}`,
     )
-    .join("\n");
+    .join(saut);
 }
 
 /** Le texte d'une cellule, sur une ligne ; `–` quand elle est vide, pour que les autres se comptent. */
@@ -279,13 +284,13 @@ function celluleEnTexte(
   const coupes: Coupe[] = [];
   for (const enfant of cellule.children)
     relever(enfant, texte, coupes, { cite: false, titresRepetes: false });
-  const premier = cellule.children[0];
-  const dernier = cellule.children.at(-1);
-  const debut = premier && bornes(premier)?.[0];
-  const fin = dernier && bornes(dernier)?.[1];
-  if (debut === undefined || fin === undefined) return "–";
+  const place = bornes(cellule);
+  if (!place) return "–";
   return (
-    appliquer(texte, debut, fin, coupes)
+    appliquer(texte, ...place, coupes)
+      // Les barres qui bordent la cellule, puis celles que son texte échappe.
+      .replace(/^\|/, "")
+      .replace(/(?<!\\)\|$/, "")
       .replaceAll("\\|", "|")
       .replace(/<br\s*\/?>/gi, ", ")
       .trim() || "–"

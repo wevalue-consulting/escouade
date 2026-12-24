@@ -134,11 +134,44 @@ describe("sansMiseEnForme", () => {
       `|${"*a ".repeat(500)}|\n|-|\n${"|a\n".repeat(1_400)}`,
       "_a*".repeat(6_600),
       "[".repeat(19_000),
+      `${"- ".repeat(9_900)}a`,
+      `${"+ ".repeat(9_900)}***a***`,
+      `${"- ".repeat(4_000)}**# a**`,
+      "1. ".repeat(6_600),
+      `${"\\- ".repeat(6_600)}**b**`,
     ]) {
       const debut = performance.now();
       expect(sansMiseEnForme(texte).length).toBeLessThanOrEqual(texte.length);
-      expect(performance.now() - debut).toBeLessThan(5_000);
+      expect(performance.now() - debut).toBeLessThan(3_000);
     }
+  });
+
+  test("une adresse nue ne fait perdre ni le texte de sa cellule, ni les signes à retirer", () => {
+    expect(
+      sansMiseEnForme(
+        "| Service | Site |\n|---|---|\n| État civil | Rendez-vous :www.mairie.fr avant le 5 mai |",
+      ),
+    ).toBe(
+      "- Service : État civil ; Site : Rendez-vous :www.mairie.fr avant le 5 mai",
+    );
+    expect(sansMiseEnForme("## Voir «www.x.fr»\n\n**Site:www.x.fr**")).toBe(
+      "Voir «www.x.fr»\n\nSite:www.x.fr",
+    );
+  });
+
+  test("un tableau sans ligne garde ses titres ; dans une puce, son retrait", () => {
+    expect(
+      sansMiseEnForme("| Action | Date |\n|---|---|\nAucune action à ce jour."),
+    ).toBe("Action ; Date\nAucune action à ce jour.");
+    expect(
+      sansMiseEnForme("- | a | b |\n  |---|---|\n  | 1 | 2 |\n  | 3 | 4 |"),
+    ).toBe("- - a : 1 ; b : 2\n  - a : 3 ; b : 4");
+  });
+
+  test("un trait de tirets n'empêche pas de retirer les signes", () => {
+    expect(sansMiseEnForme("**a**\n\n--------------------\n\n**b**")).toBe(
+      "a\n\n--------------------\n\nb",
+    );
   });
 
   test("une phrase collée sous un tableau reste une phrase", () => {
