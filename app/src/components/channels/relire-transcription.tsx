@@ -6,6 +6,7 @@ import { IconFile } from "@tabler/icons-react";
 import {
   createContext,
   type Ref,
+  type RefObject,
   useCallback,
   useEffect,
   useId,
@@ -222,10 +223,13 @@ function Resultats({
   recherche,
   changerPage,
   region,
+  montree,
 }: {
   source: SourceALire;
   recherche: Recherche;
   changerPage: (page: number) => void;
+  /** #2158. La dernière recherche dont le premier passage a été amené à l'écran. */
+  montree: RefObject<Recherche | undefined>;
   /** #1569. La région polie de la recherche, montée avant ce résultat. */
   region: HTMLElement | null;
 }) {
@@ -278,6 +282,18 @@ function Resultats({
       window.clearTimeout(delai);
     };
   }, [source, recherche, lire, ouvert]);
+
+  /*
+   * #2158. Dans une fenêtre basse ou zoomée, les mots du passage trouvé étaient sous le bord. Une fois
+   * par recherche : une relecture au retour sur l'onglet, ou le contexte déplié, ne déplace rien.
+   */
+  const premier = useRef<HTMLLIElement>(null);
+  useLayoutEffect(() => {
+    if (!premier.current || montree.current === recherche) return;
+    montree.current = recherche;
+    if (recherche.page === 0 && (recherche.citation || recherche.debut))
+      premier.current.scrollIntoView({ block: "nearest" });
+  });
 
   // #1569. L'attente reste visible, sans être annoncée (Modern Web Guidance : pas de région
   // vivante pour un état d'attente). Le résultat, lui, s'écrit dans la région polie déjà montée.
@@ -363,8 +379,12 @@ function Resultats({
       )}
       {page.length > 0 && (
         <ol className="divide-y rounded-lg border px-3">
-          {page.map((p) => (
-            <li key={p.numero} className="space-y-1 py-3">
+          {page.map((p, rang) => (
+            <li
+              key={p.numero}
+              ref={rang === 0 ? premier : undefined}
+              className="space-y-1 py-3"
+            >
               <Intervention passage={p} />
               {p.paroles.length > 0 && (
                 <div className="flex flex-wrap items-center gap-x-2 text-xs">
@@ -492,6 +512,7 @@ export function RechercheTranscription({
   );
   const bouton = useRef<HTMLButtonElement>(null);
   const [region, poserRegion] = useState<HTMLDivElement | null>(null);
+  const montree = useRef<Recherche | undefined>(undefined);
   const [citation, saisir] = useState(citationInitiale);
   const [debut, placer] = useState(debutInitial);
   const [recherche, chercher] = useState<Recherche>({
@@ -619,6 +640,7 @@ export function RechercheTranscription({
             source={source.type ? source : obtenir}
             recherche={recherche}
             region={region}
+            montree={montree}
             changerPage={(page) => {
               bouton.current?.focus();
               chercher({ ...recherche, page });
