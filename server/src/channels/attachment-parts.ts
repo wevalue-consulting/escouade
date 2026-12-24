@@ -210,7 +210,7 @@ export async function aucunTelechargement(
  * other half sits AT `MAX_EXTRACTED_CHARACTERS`, past the limit, and a
  * truncation that goes one code unit over the stated bound to stay whole is a
  * stranger rule than one that stops one short of it. The orphan also cannot be
- * a lone surrogate that was already in the file: `toString("utf8")` turns every
+ * a lone surrogate that was already in the file: `decodeTextFile` turns every
  * malformed sequence into U+FFFD, so the only thing that can leave a high
  * surrogate last here is a pair this slice just split.
  *

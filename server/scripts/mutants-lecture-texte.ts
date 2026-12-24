@@ -34,6 +34,9 @@
  * Escouade (#1758) : un enregistrement audio ou vidéo refusé en disant de joindre sa transcription,
  * dans la zone de saisie et à la route, à partir du n° 54.
  *
+ * Escouade (#957) : un binaire en UTF-8 valide refusé sur ses caractères de contrôle, la tabulation
+ * verticale, et un fichier trop gros jugé sur son début, à la fin du banc.
+ *
  *   cd server && bun scripts/mutants-lecture-texte.ts        # tous
  *   cd server && bun scripts/mutants-lecture-texte.ts 2 5    # les numéros donnés
  *
@@ -268,8 +271,8 @@ const MUTANTS: Mutant[] = [
     name: "un texte joint en Windows-1252 est refusé : seul l'UTF-8 passe pour du texte",
     group: "pièce jointe",
     file: MIME,
-    from: "    return isValidUtf8(bytes) ||\n      isWindows1252Text(bytes) ||",
-    to: "    return isValidUtf8(bytes) ||",
+    from: "    return isUtf8Text(judged, cut) ||\n      isWindows1252Text(judged) ||",
+    to: "    return isUtf8Text(judged, cut) ||",
     suites: [PIECE_CODAGE_SUITE, PIECE_ROUTE_SUITE],
   },
   {
@@ -366,7 +369,7 @@ const MUTANTS: Mutant[] = [
     name: "#1685, un texte joint en UTF-16 avec marque d'ordre est refusé",
     group: "utf-16",
     file: MIME,
-    from: "      utf16Text(bytes) !== null",
+    from: "      utf16Text(judged, cut) !== null",
     to: "      false",
     suites: [MIME_SUITE],
   },
@@ -382,8 +385,8 @@ const MUTANTS: Mutant[] = [
     name: "#1685, un UTF-16 avec un octet de trop passe pour un texte",
     group: "utf-16",
     file: MIME,
-    from: "    text = new TextDecoder(encoding, { fatal: true }).decode(bytes);",
-    to: "    text = new TextDecoder(encoding).decode(bytes);",
+    from: "    text = new TextDecoder(encoding, { fatal: true }).decode(bytes, {",
+    to: "    text = new TextDecoder(encoding).decode(bytes, {",
     suites: [MIME_SUITE],
   },
   {
@@ -547,6 +550,54 @@ const MUTANTS: Mutant[] = [
     from: "  return namesNoFormat(type) && EXTENSION_ENREGISTREMENT.test(name);",
     to: "  return EXTENSION_ENREGISTREMENT.test(name);",
     suites: [SHARED_SUITE],
+  },
+  {
+    name: "#957, un binaire en UTF-8 valide passe pour du texte malgré ses caractères de contrôle",
+    group: "pièce jointe",
+    file: MIME,
+    from: "    return !NOT_IN_UTF8_TEXT.test(decoder.decode(bytes, { stream: cut }));",
+    to: "    decoder.decode(bytes, { stream: cut });\n    return true;",
+    suites: [PIECE_CODAGE_SUITE],
+  },
+  {
+    name: "#957, la tabulation verticale passe dans un texte en Windows-1252",
+    group: "pièce jointe",
+    file: MIME,
+    from: "  /[\\u0000-\\u0008\\u000b\\u000e-\\u001f\\u007f-\\u009f]/;",
+    to: "  /[\\u0000-\\u0008\\u000e-\\u001f\\u007f-\\u009f]/;",
+    suites: [PIECE_CODAGE_SUITE],
+  },
+  {
+    name: "#957, la tabulation verticale passe dans un texte en UTF-8",
+    group: "pièce jointe",
+    file: MIME,
+    from: "  /[\\u0000-\\u0008\\u000b\\u000e-\\u001f\\u007f]/;",
+    to: "  /[\\u0000-\\u0008\\u000e-\\u001f\\u007f]/;",
+    suites: [PIECE_CODAGE_SUITE],
+  },
+  {
+    name: "#957, un texte en UTF-8 réencodé deux fois est refusé",
+    group: "pièce jointe",
+    file: MIME,
+    from: "  /[\\u0000-\\u0008\\u000b\\u000e-\\u001f\\u007f]/;",
+    to: "  /[\\u0000-\\u0008\\u000b\\u000e-\\u001f\\u007f-\\u009f]/;",
+    suites: [PIECE_CODAGE_SUITE],
+  },
+  {
+    name: "#957, un fichier plus gros que la limite d'un texte est décodé en entier",
+    group: "pièce jointe",
+    file: MIME,
+    from: "  return bytes.subarray(0, MAX_FILE_BYTES);",
+    to: "  return bytes;",
+    suites: [PIECE_CODAGE_SUITE],
+  },
+  {
+    name: "#957, un texte trop gros coupé au milieu d'un caractère passe pour un binaire",
+    group: "pièce jointe",
+    file: MIME,
+    from: "  const cut = judged.length < bytes.length;",
+    to: "  const cut = false;",
+    suites: [PIECE_CODAGE_SUITE],
   },
 ];
 
