@@ -113,6 +113,13 @@ describe("dans le doute, le renvoi reste", () => {
     ["une suite de notes", "Sources : [1] Délibération, [2] Arrêté"],
     ["des notes en liste", "Budget adopté [1].\n\n**Notes**\n1. Délibération"],
     ["un numéro qui sert aussi à autre chose", "Adopté [3]. Voir [3]."],
+    ["une énumération, dont un seul se retirerait", "Adopté [3] et [5]."],
+    ["une suite", "Adopté [3], puis [5]. Reporté ([1], puis [2])"],
+    ["une abréviation", "Budget adopté, cf. [3]\nVu, p. [4]"],
+    ["un mot numéroté", "Retenir l'option [2], comme le montre [4]"],
+    ["des notes de bas de page", "Adopté [1].\n\nNotes de bas de page\n1. a"],
+    ["des sources sur la ligne", "Adopté [1].\nSources : 1. Délibération"],
+    ["un bloc de code", "```\nligne [1]\n```"],
     ["un intervalle", "Adopté [2-4]"],
     ["une adresse", "https://exemple.fr/?a=[1]"],
     ["une date ou une année", "Le [2026] exercice"],
@@ -198,7 +205,23 @@ test("la phrase s'ajoute à une carte qui demande, et n'en ouvre aucune", () => 
 
 test("un long texte de crochets ou d'espaces se lit vite", () => {
   const debut = performance.now();
-  for (const signe of ["[", "[1", "[1]", " ", "([1]", "[1,", "\\["])
-    sansRenvois(`[1] ${signe.repeat(20_000 / signe.length)}`, conversation());
-  expect(performance.now() - debut).toBeLessThan(1_000);
+  for (const signe of [
+    "[",
+    "[1",
+    "[1]",
+    " ",
+    "([1]",
+    "[1,",
+    "\\[",
+    "\n",
+    "-\n",
+    "|\n",
+    "- ",
+    "mot [1] ",
+  ])
+    sansRenvois(
+      `a [1] ${signe.repeat(200_000 / signe.length)}`,
+      conversation(),
+    );
+  expect(performance.now() - debut).toBeLessThan(2_000);
 });
