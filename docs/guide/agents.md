@@ -4272,6 +4272,10 @@ l'accès est confirmé. Si vous rouvrez le sujet après la reconnexion, choisiss
 sur la dernière demande pour la reprendre sans la retaper. Une reconnexion ne remplace
 aucune des validations requises avant un envoi ou une modification.
 
+Quand l'action demandée passe par votre compte et attend une validation, par exemple un événement
+Outlook, **Connecter** vient avant la carte de validation (#1981). Vous n'avez donc rien à autoriser
+tant que votre compte n'est pas connecté.
+
 Si l'accès expire après votre validation, par exemple quand votre session Docs ou Fichiers a pris
 fin, rien n'est créé ni déposé et la carte **Reconnecter** s'affiche aussi dans la conversation.
 Après la reconnexion, l'action demande une nouvelle validation.

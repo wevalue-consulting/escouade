@@ -1,4 +1,7 @@
-import { connectAppRefusal } from "@openbot/shared/connect-prompt";
+import {
+  connectAppRefusal,
+  readConnectPrompt,
+} from "@openbot/shared/connect-prompt";
 import { productName } from "@openbot/shared/product-name";
 import { researchRoleOf } from "@openbot/shared/research";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
@@ -95,6 +98,30 @@ type VendorRevocationPlan = {
   tokenOnly: boolean;
   client: OAuthClient | null;
 };
+
+/** La personne n'a pas connecté son compte : la carte « Connecter ». */
+const compteAbsent = (serverId: string, title: string) =>
+  new PluginRefusedError(
+    connectAppRefusal({
+      serverId,
+      title,
+      message: `You have not connected your ${title} account. Connect it and ask again.`,
+    }),
+    null,
+    "absente",
+  );
+
+/** Le compte a été retiré ici : la même carte. */
+const compteRetire = (serverId: string, title: string) =>
+  new PluginRefusedError(
+    connectAppRefusal({
+      serverId,
+      title,
+      message: `Your ${title} access was withdrawn. Connect it again.`,
+    }),
+    null,
+    "revoquee",
+  );
 
 /** What a person is told when Entra will not issue a token for them, in words they can act on. */
 function entraRefusal(reason: EntraRefusal, title: string): string {
@@ -551,6 +578,50 @@ export function createStoreContext(options: PluginStoreOptions) {
   };
 
   /**
+   * #1981. Le refus « Connecter » d'un appel, sans jeton ni réseau, pour le donner avant la carte de
+   * validation. Il ne dit que ce que la base sait : aucun compte, ou un compte retiré. Un accès
+   * retiré chez le fournisseur ne se voit toujours qu'à l'appel. Les autres accès (clé du
+   * déploiement, connexion Microsoft de la personne) n'ont pas de compte à connecter ici.
+   */
+  async function refusSansCompte(
+    row: Parameters<typeof connectionTokenFor>[0],
+    entry: CatalogueEntry | null,
+    actorId: string,
+    access: ServerAccess,
+    gatedMode: AccountMode | null,
+  ): Promise<PluginRefusedError | null> {
+    if (access.credential === "brokered") {
+      // Pour un courtier, tout se lit en base : la même fonction que l'appel, donc le même refus.
+      // Un autre refus (mode du compte inconnu) garde sa place, après la carte.
+      try {
+        await connectionTokenFor(row, entry, actorId, access, gatedMode);
+        return null;
+      } catch (error) {
+        if (error instanceof PluginRefusedError)
+          return readConnectPrompt(error.message) ? error : null;
+        throw error;
+      }
+    }
+    if (access.credential !== "person-oauth" || !entry || !actorId) return null;
+    const [held] = await database
+      .select({ retrait: credentialRows.revokedAt })
+      .from(mcpUserCredentials)
+      .innerJoin(
+        credentialRows,
+        eq(credentialRows.id, mcpUserCredentials.credentialId),
+      )
+      .where(
+        and(
+          eq(mcpUserCredentials.serverId, row.id),
+          eq(mcpUserCredentials.userId, actorId),
+        ),
+      )
+      .limit(1);
+    if (!held) return compteAbsent(row.id, entry.title);
+    return held.retrait ? compteRetire(row.id, entry.title) : null;
+  }
+
+  /**
    * The token one call goes out with, and whose it is — decided from `access.credential`, so that
    * this function and the audit row cannot disagree about whose account a call ran in.
    *
@@ -942,15 +1013,7 @@ export function createStoreContext(options: PluginStoreOptions) {
       .limit(1);
 
     if (!held) {
-      throw new PluginRefusedError(
-        connectAppRefusal({
-          serverId: row.id,
-          title: entry.title,
-          message: `You have not connected your ${entry.title} account. Connect it and ask again.`,
-        }),
-        null,
-        "absente",
-      );
+      throw compteAbsent(row.id, entry.title);
     }
 
     // Held before the critical section, because narrowing does not survive into a closure and this
@@ -1184,15 +1247,7 @@ export function createStoreContext(options: PluginStoreOptions) {
            * while somebody disconnected, as well as by one that was told after the fact.
            */
           if (!locked || locked.revokedAt) {
-            throw new PluginRefusedError(
-              connectAppRefusal({
-                serverId: row.id,
-                title,
-                message: `Your ${title} access was withdrawn. Connect it again.`,
-              }),
-              null,
-              "revoquee",
-            );
+            throw compteRetire(row.id, title);
           }
           const refreshToken = await decryptSecret(
             encryptionKey,
@@ -2562,6 +2617,7 @@ export function createStoreContext(options: PluginStoreOptions) {
     accountRefFor,
     accountRow,
     connectionTokenFor,
+    refusSansCompte,
     refuseAndReplaceEvictedClient,
     swapUserCredential,
     liveUserRefreshTokens,

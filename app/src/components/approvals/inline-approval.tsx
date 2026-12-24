@@ -1,5 +1,6 @@
 import { AGENDA_INVITATION, isAgendaEvent } from "@openbot/shared/agenda-event";
 import { APPROVAL_CARD_ENTRIES } from "@openbot/shared/approval-card-limits";
+import { readConnectPrompt } from "@openbot/shared/connect-prompt";
 import {
   GRIST_ADD,
   GRIST_ADD_TOOL,
@@ -629,6 +630,8 @@ function EventReview({ request }: { request: ApprovalRequest }) {
   const decision = agenda ? agendaDecision(request) : eventDecision(request);
   // #1331. CalDAV n'a pas de reçu privé : après un accord, seul l'agenda dit
   // si l'entrée existe. Le rappeler avant tout nouvel essai.
+  // #1981. Le refus « Connecter » vient d'avant l'envoi : rien n'est parti, rien à vérifier.
+  const sansCompte = Boolean(readConnectPrompt(request.result?.error));
   const { attempted, href, created } = agenda
     ? {
         attempted:
@@ -667,7 +670,7 @@ function EventReview({ request }: { request: ApprovalRequest }) {
             </>
           ) : null}
         </p>
-      ) : attempted ? (
+      ) : attempted && !sansCompte ? (
         <p>
           {t(
             "Vérifiez votre agenda avant de réessayer.",
