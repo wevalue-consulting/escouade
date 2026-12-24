@@ -178,7 +178,7 @@ export function parseQueueInput(
     return {
       ok: false,
       error: new QueueRefusedError(
-        personError("queue.too_long", { limit: MAX_QUEUED_TEXT }),
+        personError("queue.waiting_too_long", { limit: MAX_QUEUED_TEXT }),
         400,
       ),
     };

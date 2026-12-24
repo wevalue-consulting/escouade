@@ -199,6 +199,17 @@ const CATALOGUE = {
     en: (p: { limit: number }) =>
       `A message can be at most ${p.limit} characters. Shorten it.`,
   } satisfies Entry<{ limit: number }>,
+  /**
+   * #2112. La limite est celle de l'attente, pas celle d'un message : le même texte part dès que le
+   * collègue IA a fini. « Raccourcissez-le » faisait couper une transcription pour rien.
+   */
+  "queue.waiting_too_long": {
+    params: { limit: "number" },
+    fr: (p: { limit: number }) =>
+      `Un message en attente compte au plus ${milliers(p.limit)} caractères. Envoyez celui-ci quand le collègue IA aura fini, ou joignez ce texte en fichier.`,
+    en: (p: { limit: number }) =>
+      `A waiting message can be at most ${p.limit} characters. Send this one when the Bot has finished, or attach the text as a file.`,
+  } satisfies Entry<{ limit: number }>,
   "queue.attachment_limit": {
     params: { limit: "number" },
     fr: (p: { limit: number }) =>

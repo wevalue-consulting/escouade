@@ -534,7 +534,9 @@ chacune de ses étapes, et en tient compte pour la suite sans attendre la fin du
 - Un collègue IA externe les reçoit de la même façon, après son tour.
 - **Limites** : 10 messages en attente au plus par conversation, 16 000 caractères par message, et
   8 pièces jointes pour tous les messages en attente, puisqu'ils partent en un seul. Au-delà, le
-  message est refusé et vos mots restent dans la zone de saisie. Si un envoi raté en laisse
+  message est refusé et vos mots restent dans la zone de saisie. Un texte plus long, comme une
+  transcription collée, part normalement quand le collègue IA a fini de répondre : attendez la fin de
+  sa réponse, ou joignez ce texte en fichier (#2112). Si un envoi raté en laisse
   davantage en attente, ils partent en plusieurs tours, dans l'ordre, chacun dans ces limites.
 
 **Depuis Slack ou Teams** (#430). Un message que vous écrivez à un collègue IA sur Slack ou sur
