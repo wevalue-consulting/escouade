@@ -18,7 +18,11 @@ import {
 } from "../audit";
 import { cutAtCodeUnits } from "../channels/text";
 import type { EcartDeLaPersonne } from "../people/ecart";
-import { DEFAULT_MAX_ATTEMPTS, type WorkQueue } from "../work/queue";
+import {
+  DEFAULT_MAX_ATTEMPTS,
+  type WorkItem,
+  type WorkQueue,
+} from "../work/queue";
 import { estUneChaine, ouvrirChaine } from "./chaine";
 import { isEndpointRefusal } from "./endpoint";
 import { HANDOFF_KIND } from "./handoff";
@@ -136,6 +140,17 @@ const BUSY_RETRY_MAX_MS = 60_000;
  */
 const REAP_OLDER_THAN_MS = 24 * 60 * 60 * 1_000;
 
+/**
+ * Escouade (#2078) : ce que dit le collègue appelé quand un arrêt du serveur a coupé son travail. La
+ * tâche, en une ligne et bornée, dit à la personne quoi vérifier.
+ */
+export function relaisCoupe(task: string): string {
+  const court = task.replace(/\s+/g, " ").trim();
+  const dite =
+    court.length > 200 ? `${cutAtCodeUnits(court, 200).trimEnd()}…` : court;
+  return `J'ai été interrompu par un arrêt du serveur pendant ce travail (« ${dite} »), et une partie est peut-être déjà faite : vérifiez avant de me le redemander.`;
+}
+
 export function createHandoffRunner(options: {
   ecart: EcartDeLaPersonne;
   queue: WorkQueue;
@@ -240,6 +255,29 @@ export function createHandoffRunner(options: {
         ...(startedAt === undefined ? {} : { ms: Date.now() - startedAt }),
       },
     });
+  };
+
+  /**
+   * Escouade (#2078) : UN RELAIS COUPÉ PENDANT QU'IL TOURNAIT N'EST PAS RELANCÉ. Le serveur s'est
+   * arrêté (une mise à jour, une panne) alors que le collègue appelé travaillait : il a pu agir, et le
+   * relancer referait ce qu'il a fait. Il le dit dans la conversation, sous son nom et sans appel au
+   * modèle, comme sa réponse.
+   *
+   * Seulement un relais commencé (`commence`, écrit juste avant de lancer le collègue, et retiré quand
+   * le relais est rendu à la file) : pris avec d'autres et jamais lancé, il part. La réponse qui revient (`answerIn`) n'est pas concernée : la
+   * livrer de nouveau ne refait rien.
+   */
+  const coupe = async (
+    report: HandoffRunReport,
+    work: HandoffWork,
+    item: WorkItem,
+  ): Promise<boolean> => {
+    if (!item.cutOff || work.answerIn || item.payload.commence !== true)
+      return false;
+    // D'abord : si le serveur s'arrête encore ici, la même clé ne le dira qu'une fois.
+    await relay(work, item.key, relaisCoupe(work.task));
+    await notDelivered(report, work, item, "cut off while it was running");
+    return true;
   };
 
   const settled = async (work: HandoffWork) => {
@@ -433,6 +471,11 @@ export function createHandoffRunner(options: {
             continue;
           }
 
+          if (await coupe(report, work, item)) {
+            ours.delete(item.key);
+            continue;
+          }
+
           /*
            * A hop that has already been tried is not a fresh one, and the difference matters here more
            * than anywhere else this queue is used: a first attempt has certainly not run the other
@@ -484,6 +527,8 @@ export function createHandoffRunner(options: {
             key: item.key,
             owner,
             leaseMs,
+            // Escouade (#2078) : à partir d'ici, le collègue a pu agir ({@link coupe}).
+            payload: { commence: true },
           });
           if (!stillOurs) {
             ours.delete(item.key);
@@ -605,6 +650,7 @@ export function createHandoffRunner(options: {
                   delayMs: 60_000,
                   reason: error.message,
                   uncounted: true,
+                  payload: { commence: false },
                 });
                 report.skipped.push({
                   key: item.key,
@@ -644,7 +690,7 @@ export function createHandoffRunner(options: {
                 ),
                 reason,
                 uncounted: true,
-                payload: { busyRetries: busyRetries + 1 },
+                payload: { busyRetries: busyRetries + 1, commence: false },
               });
               report.skipped.push({ key: item.key, reason });
               await settled(work);
@@ -690,6 +736,7 @@ export function createHandoffRunner(options: {
                 owner,
                 delayMs: 60_000,
                 reason,
+                payload: { commence: false },
               });
             ours.delete(item.key);
             report.skipped.push({ key: item.key, reason });

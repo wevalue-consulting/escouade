@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { readRunAssertion } from "../src/agents/callback-token";
 import type { AbstractAgent, BaseEvent } from "@ag-ui/client";
 import { personMessageText } from "@openbot/shared/person-messages";
 import { REPONSE_COUPEE } from "@openbot/toolkit/reponse-coupee";
 import { Observable } from "rxjs";
+import { readRunAssertion } from "../src/agents/callback-token";
 import {
   createHandoffDelivery,
   ThreadBusyError,
@@ -11,6 +11,7 @@ import {
 import {
   createHandoffRunner,
   type HandoffWork,
+  relaisCoupe,
 } from "../src/agents/handoff-runner";
 import { signHandoffDeliveryRun } from "../src/agents/handoff-signing";
 import { serverTurnAdmission } from "../src/agents/turn-admission";
@@ -255,7 +256,7 @@ describe("delivering a hop", () => {
     await first.runner.sweep();
     expect(first.delays).toEqual([5_000]);
     expect(first.released).toEqual([
-      { uncounted: true, payload: { busyRetries: 1 } },
+      { uncounted: true, payload: { busyRetries: 1, commence: false } },
     ]);
     // Waiting is not failing.
     expect(first.events).not.toContain("agent.handoff_failed");
@@ -305,6 +306,69 @@ describe("delivering a hop", () => {
 
     expect(events[0]).toBe("agent.handoff_retried");
     expect(events).toContain("agent.handoff_delivered");
+  });
+
+  /*
+   * Escouade (#2078) : coupé par un arrêt du serveur pendant qu'il tournait, le collègue a pu agir. Il
+   * n'est pas relancé, et le dit dans la conversation, sous son nom, sans appel au modèle.
+   */
+  test("un relais coupé pendant qu'il tournait n'est pas relancé, et le dit", async () => {
+    const {
+      runner: sweep,
+      delivered,
+      offered,
+      calls,
+      written,
+    } = runner({
+      claimed: [
+        {
+          kind: "bot.message",
+          key: "run-1:abc",
+          payload: { ...WORK, commence: true },
+          attempts: 2,
+          cutOff: true,
+        },
+      ],
+    });
+
+    const report = await sweep.sweep();
+
+    expect(delivered).toEqual([]);
+    expect(report.delivered).toEqual([]);
+    expect(offered).toMatchObject([
+      {
+        fromBotId: WORK.toBotId,
+        toBotId: WORK.fromBotId,
+        answerIn: WORK.threadId,
+        answer: relaisCoupe(WORK.task),
+      },
+    ]);
+    // Dit d'abord, fini ensuite.
+    expect(calls.map(({ verb }) => verb)).toEqual(["offer", "finish"]);
+    expect(written).toMatchObject([
+      { eventType: "agent.handoff_failed", payload: { final: true } },
+    ]);
+  });
+
+  test.each([
+    { quoi: "pris, jamais commencé", payload: WORK, cutOff: true as const },
+    {
+      quoi: "commencé puis rendu après un échec",
+      payload: { ...WORK, commence: true },
+    },
+    {
+      quoi: "la réponse qui revient",
+      payload: { ...WORK, commence: true, answerIn: "thread-1" },
+      cutOff: true as const,
+    },
+  ])("part quand même : $quoi", async ({ quoi: _, ...item }) => {
+    const { runner: sweep, delivered } = runner({
+      claimed: [
+        { kind: "bot.message", key: "run-1:abc", attempts: 2, ...item },
+      ],
+    });
+    await sweep.sweep();
+    expect(delivered).toHaveLength(1);
   });
 
   /*

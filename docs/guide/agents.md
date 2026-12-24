@@ -2462,6 +2462,12 @@ ayez autorisé les deux ; le relais part alors de lui-même, sans que le collèg
 Refuser l'une ou l'autre l'arrête. Chaque carte ne vaut que pour ce qu'elle montre : autoriser le
 relais n'autorise pas le partage, et autoriser le partage ne fait partir que ce relais-là.
 
+**Si le serveur s'arrête pendant que le collègue appelé travaille** (une mise à jour, une panne), il
+n'est pas relancé : il a pu agir, et le refaire ferait l'action deux fois (#2078). Il vous le dit dans
+la conversation, sous son nom : « J'ai été interrompu par un arrêt du serveur pendant ce travail (« la
+tâche confiée »), et une partie est peut-être déjà faite : vérifiez avant de me le redemander. » Un
+relais qui n'avait pas commencé part après le redémarrage.
+
 Dans la conversation, la ligne d'un relais (« A demandé à … ») ou d'une question (« Vous a
 demandé »), dépliée, vous dit ce qu'il en est quand c'est à vous de le savoir : un envoi qui n'est
 pas reparti parce qu'il l'avait peut-être déjà été, ou un relais peut-être perdu juste après votre
