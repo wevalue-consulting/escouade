@@ -219,11 +219,16 @@ require_free_or_ours() {
   exit 1
 }
 
-# Escouade (#2056) : la raison d'un arrêt, telle que Bun l'écrit pour une erreur que rien ne rattrape
-# (`error: …`). À défaut, la fin du journal.
+# Escouade (#2056) : la raison d'un arrêt, telle que Bun l'écrit pour une erreur que rien ne rattrape :
+# de la première ligne `error: …` à la pile (`      at …`), donc entière si elle a plusieurs lignes, et
+# sans la cause technique, que Bun écrit ensuite. À défaut, la fin du journal.
 stop_reason() {
   local log="$1" reason
-  reason="$(grep -E '^error: ' "$log" 2>/dev/null | tail -1 | cut -c8- || true)"
+  reason="$(awk '
+    !found && /^error: / { found = 1; print substr($0, 8); next }
+    found && (/^ +at / || /^error: /) { exit }
+    found && NF { print }
+  ' "$log" 2>/dev/null || true)"
   if [ -n "$reason" ]; then
     printf '%s\n' "$reason"
   else
@@ -243,7 +248,7 @@ wait_for_openbot() {
     identifies_as_openbot "$port" "$name" && { green "  $name ready"; return 0; }
     if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then
       red "  $name : arrêté au démarrage. La raison :"
-      red "  $(stop_reason "$LOGS/${name}.log")"
+      stop_reason "$LOGS/${name}.log" | while IFS= read -r line || [ -n "$line" ]; do red "  $line"; done
       red "  Journal : $LOGS/${name}.log"
       exit 1
     fi

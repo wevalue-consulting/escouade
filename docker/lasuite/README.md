@@ -90,8 +90,8 @@ OPENBOT_SERVICES=instance
 ```
 
 - **`PROCONNECT_DOMAIN` en commentaire.** La pile ne passe pas par ProConnect. Avec le domaine seul,
-  ProConnect est à moitié réglé, et le serveur refuse de démarrer : « PROCONNECT_DOMAIN is set but
-  PROCONNECT_CLIENT_ID and PROCONNECT_CLIENT_SECRET are not » (`server/src/config.ts`).
+  ProConnect est à moitié réglé, et le serveur refuse de démarrer : « PROCONNECT_DOMAIN est remplie
+  dans .env, mais PROCONNECT_CLIENT_ID et PROCONNECT_CLIENT_SECRET sont vides » (`server/src/config.ts`).
 - **`OPENBOT_SERVICES=instance`.** Dès qu'un fournisseur d'identité est réglé, plusieurs personnes
   peuvent se connecter, et le serveur refuse de démarrer tant que leurs services ne sont pas
   déclarés : « Plusieurs personnes peuvent se connecter. Déclarez leurs services dans
@@ -115,8 +115,8 @@ INITIAL_ADMIN_EMAILS=alice@escouade.test
 ```
 
 - **`BETTER_AUTH_SECRET`**, que le profil laisse vide : le remplir, comme `KEY_ENCRYPTION_KEY`, avec
-  `openssl rand -base64 32`. Sans lui, le serveur refuse de démarrer (« Sign-in requires
-  BETTER_AUTH_SECRET »).
+  `openssl rand -base64 32`. Sans lui, le serveur refuse de démarrer (« BETTER_AUTH_SECRET
+  manque »).
 - **`BETTER_AUTH_URL`** reste celui du profil, `http://localhost:3001`. Le client
   `escouade-connexion` accepte les retours vers `http://localhost:3001` et `http://localhost:3010`,
   au chemin `/api/auth/callback/okta`.
@@ -153,8 +153,8 @@ personne dans le même navigateur, se déconnecter aussi sur
 http://localhost:8083/realms/escouade-connexion/account, ou prendre un autre profil de navigateur.
 
 Sans fournisseur d'identité, retirer `PROCONNECT_DOMAIN` ne suffit pas : le `BETTER_AUTH_URL` du
-profil fait refuser le démarrage (« BETTER_AUTH_SECRET or BETTER_AUTH_URL is set but no identity
-provider is »). Le mode à une personne (`OPENBOT_SINGLE_USER=true`, sans `BETTER_AUTH_URL`) démarre,
+profil fait refuser le démarrage (« BETTER_AUTH_SECRET ou BETTER_AUTH_URL est remplie dans .env, mais
+aucun fournisseur d'identité ne l'est »). Le mode à une personne (`OPENBOT_SINGLE_USER=true`, sans `BETTER_AUTH_URL`) démarre,
 mais sa personne, `dev@openbot.local`, n'est pas celle d'un compte Keycloak : la connexion à Docs et
 à Fichiers est refusée.
 

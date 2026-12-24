@@ -118,6 +118,38 @@ describe("start.sh quand le serveur s'arrête au démarrage (#2056)", () => {
     expect(lances).not.toContain("worker/src/index.ts");
   }, 30_000);
 
+  test("un refus de plusieurs lignes est affiché en entier, avec quoi changer", async () => {
+    const { sortie } = await lancer(
+      [
+        "error: MODELES_EN_UE=exige : Escouade n'envoie rien hors de l'Union européenne.",
+        "- OPENAI_BASE_URL nomme api.openai.com : écrivez-y une adresse servie dans l'Union.",
+        "Puis redémarrez Escouade.",
+        "      at loadConfig (config.ts:2088:9)",
+      ].join("\n"),
+    );
+    for (const ligne of [
+      "  MODELES_EN_UE=exige",
+      "  - OPENAI_BASE_URL nomme api.openai.com",
+      "  Puis redémarrez Escouade.",
+    ])
+      expect(sortie).toContain(ligne);
+    expect(sortie).not.toContain("at loadConfig");
+  }, 30_000);
+
+  test("le refus est affiché, pas la cause technique que Bun écrit après lui", async () => {
+    const { sortie } = await lancer(
+      [
+        "error: Le verrou d'instance n'a pas pu être pris : la base ne répond pas.",
+        "      at prendre (verrou.ts:12:3)",
+        "",
+        "error: connect ECONNREFUSED 127.0.0.1:1",
+        "      at connect (node:net:1:1)",
+      ].join("\n"),
+    );
+    expect(sortie).toContain("la base ne répond pas");
+    expect(sortie).not.toContain("ECONNREFUSED");
+  }, 30_000);
+
   test("sans ligne d'erreur, la fin du journal est affichée", async () => {
     const { code, sortie } = await lancer("Killed: 9");
     expect(code).toBe(1);

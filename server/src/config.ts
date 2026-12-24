@@ -1214,7 +1214,7 @@ function authConfig(
   if (!google && !microsoft && !okta && !proconnect) {
     if (secret || baseUrl) {
       throw new Error(
-        `BETTER_AUTH_SECRET ou BETTER_AUTH_URL est remplie dans .env, mais aucun fournisseur d'identité ne l'est. Pour ouvrir l'instance à des agents, remplissez PROCONNECT_CLIENT_ID et PROCONNECT_CLIENT_SECRET (ou GOOGLE_OAUTH_*, MICROSOFT_OAUTH_*, OKTA_OAUTH_*). ${ESSAI_SEUL}`,
+        `BETTER_AUTH_SECRET ou BETTER_AUTH_URL est remplie dans .env, mais aucun fournisseur d'identité ne l'est. Pour ouvrir l'instance à des agents, remplissez PROCONNECT_CLIENT_ID, PROCONNECT_CLIENT_SECRET et PROCONNECT_DOMAIN (ou GOOGLE_OAUTH_*, MICROSOFT_OAUTH_*, OKTA_OAUTH_*). ${ESSAI_SEUL}`,
       );
     }
     return undefined;
