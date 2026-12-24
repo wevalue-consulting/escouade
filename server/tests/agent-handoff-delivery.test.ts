@@ -405,16 +405,21 @@ describe("the conversation that crosses a hop", () => {
  */
 describe("un tour qui échoue après un outil", () => {
   /** Le collègue appelé demande `outil`, puis son modèle échoue, ou ne répond plus. */
-  const echoueApres = (outil: string, fin: "panne" | "silence") => {
-    const appel = { toolCallId: "call-1", toolCallName: outil };
+  const echoueApres = (
+    outil: string,
+    fin: "panne" | "silence",
+    // Sans `TOOL_CALL_END` : un agent externe ne l'envoie parfois qu'après avoir lancé l'outil.
+    annonce: readonly Record<string, unknown>[] = [
+      { type: "TOOL_CALL_START", toolCallId: "call-1", toolCallName: outil },
+      { type: "TOOL_CALL_ARGS", toolCallId: "call-1", delta: "{}" },
+    ],
+  ) => {
     const agent = Object.assign(stubAgent(), {
       runAgent: async (
         _input: unknown,
         config?: { onEvent?: (emitted: { event: unknown }) => void },
       ) => {
-        // Sans `TOOL_CALL_END` : un agent externe ne l'envoie parfois qu'après avoir lancé l'outil.
-        for (const type of ["TOOL_CALL_START", "TOOL_CALL_ARGS"])
-          config?.onEvent?.({ event: { type, ...appel } });
+        for (const event of annonce) config?.onEvent?.({ event });
       },
     });
     return createHandoffDelivery({
@@ -474,6 +479,55 @@ describe("un tour qui échoue après un outil", () => {
     { outil: "recall_personal_memory", fin: "silence", lu: "sans effet" },
   ] as const)("$outil, puis $fin : $lu", async ({ outil, fin, lu }) => {
     expect(await echoueApres(outil, fin)).toBe(lu);
+  });
+
+  // Un agent externe annonce parfois ses appels sans `TOOL_CALL_START`, et Escouade les exécute.
+  const instantane = (outil: string) => ({
+    type: "MESSAGES_SNAPSHOT",
+    messages: [
+      { id: "m-1", role: "user", content: "Dépose la note." },
+      {
+        id: "m-2",
+        role: "assistant",
+        toolCalls: [
+          {
+            id: "call-1",
+            type: "function",
+            function: { name: outil, arguments: "{}" },
+          },
+        ],
+      },
+    ],
+  });
+  const resultat = {
+    type: "TOOL_CALL_RESULT",
+    toolCallId: "call-1",
+    messageId: "m-3",
+    content: "Fait.",
+  };
+  const ECRIT = "mcp__lasuite-drive__upload_file";
+  const LIT = "mcp__lasuite-drive__read_file";
+  test.each([
+    {
+      cas: "écriture par instantané",
+      outil: ECRIT,
+      annonce: [instantane(ECRIT)],
+      lu: "a pu agir",
+    },
+    {
+      cas: "lecture par instantané, puis son résultat",
+      outil: LIT,
+      annonce: [instantane(LIT), resultat],
+      lu: "sans effet",
+    },
+    {
+      cas: "résultat d'un appel jamais annoncé",
+      outil: LIT,
+      annonce: [resultat],
+      lu: "a pu agir",
+    },
+  ])("$cas : $lu", async ({ outil, annonce, lu }) => {
+    expect(await echoueApres(outil, "panne", annonce)).toBe(lu);
   });
 });
 

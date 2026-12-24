@@ -115,6 +115,42 @@ function aPuEcrire(outil: string): boolean {
   });
 }
 
+/**
+ * Escouade (#2078) : les outils qu'un événement du flux annonce pour la première fois. Un agent externe
+ * peut annoncer ses appels par un instantané des messages, sans `TOOL_CALL_START`, et Escouade les
+ * exécute aussi (`toolkit/src/headless-tools.ts`). Le relais ne donne au collègue aucun appel d'avant
+ * (`conversationOnly`) : ceux de l'instantané sont donc de ce tour. Un résultat dont l'appel n'a jamais
+ * été annoncé vient d'un outil sans nom, qui a pu écrire.
+ */
+function outilsAnnonces(event: unknown, connus: Set<string>): string[] {
+  const { type, toolCallId, toolCallName, messages } = (event ?? {}) as {
+    type?: unknown;
+    toolCallId?: unknown;
+    toolCallName?: unknown;
+    messages?: readonly {
+      toolCalls?: readonly { id: string; function?: { name?: string } }[];
+    }[];
+  };
+  const appels: { id: string; nom: string }[] =
+    type === "TOOL_CALL_START"
+      ? [{ id: String(toolCallId), nom: String(toolCallName ?? "") }]
+      : type === "TOOL_CALL_RESULT"
+        ? [{ id: String(toolCallId), nom: "" }]
+        : type === "MESSAGES_SNAPSHOT"
+          ? (messages ?? []).flatMap((message) =>
+              (message.toolCalls ?? []).map((appel) => ({
+                id: appel.id,
+                nom: appel.function?.name ?? "",
+              })),
+            )
+          : [];
+  return appels.flatMap(({ id, nom }) => {
+    if (connus.has(id)) return [];
+    connus.add(id);
+    return [nom];
+  });
+}
+
 // #1264. Le relais et sa réponse en file passent par la même vérification.
 // Le refus ne doit jamais provoquer un autre relais pour annoncer son échec.
 export class HandoffAccessError extends Error {
@@ -422,6 +458,7 @@ export function createHandoffDelivery(options: {
       let saying = "";
       // Escouade (#2078) : un outil qui a pu écrire a été demandé.
       let aAgi = false;
+      const appelsConnus = new Set<string>();
       const runAgent =
         typeof agent.runAgent === "function"
           ? agent.runAgent.bind(agent)
@@ -439,7 +476,6 @@ export function createHandoffDelivery(options: {
                 event?: {
                   type?: unknown;
                   delta?: unknown;
-                  toolCallName?: unknown;
                 };
               }) => {
                 seen.count += 1;
@@ -447,10 +483,10 @@ export function createHandoffDelivery(options: {
                 seen.last = type;
                 // Dès le début de l'appel : un agent externe peut lancer l'outil avant d'en envoyer la
                 // fin, ou envoyer l'appel par morceaux, sans fin tant que l'outil court.
-                if (type === "TOOL_CALL_START")
-                  aAgi ||= aPuEcrire(
-                    String(emitted?.event?.toolCallName ?? ""),
-                  );
+                if (
+                  outilsAnnonces(emitted?.event, appelsConnus).some(aPuEcrire)
+                )
+                  aAgi = true;
                 if (type === "TEXT_MESSAGE_START") saying = "";
                 if (type === "TEXT_MESSAGE_CONTENT")
                   saying += String(emitted?.event?.delta ?? "");
