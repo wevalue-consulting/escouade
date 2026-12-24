@@ -208,7 +208,7 @@ export function SharingSections({ agent }: { agent: AgentProfile }) {
           >
             {agent.visibility === "public"
               ? t(
-                  `Tout le monde sur ${PRODUCT} peut déjà l'utiliser. Il n'y a rien à publier.`,
+                  `Tout le monde sur ${PRODUCT} peut déjà l'utiliser.`,
                   `It's public, so everyone on ${PRODUCT} can already use it.`,
                 )
               : agent.mine

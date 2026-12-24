@@ -108,5 +108,5 @@ export function memorySummary(sources: number, research: boolean): string {
   ].filter(Boolean);
   return parts.length
     ? parts.join(", ")
-    : t("Aucune application lue", "Nothing connected");
+    : t("Aucune source", "Nothing connected");
 }

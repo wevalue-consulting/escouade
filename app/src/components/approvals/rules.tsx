@@ -310,7 +310,7 @@ export function RuleForm({
           <ItemTitle>{label}</ItemTitle>
           <ItemDescription>
             {t(
-              "Choisissez un outil ou une application, puis si le collègue IA doit vous demander avant de s'en servir.",
+              "Choisissez un outil ou une application, puis ce que le collègue IA doit faire avant de s'en servir.",
               "A tool or app, and what a Bot does before using it.",
             )}
           </ItemDescription>

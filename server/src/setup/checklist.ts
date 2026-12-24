@@ -226,9 +226,12 @@ export function setupRows(
           : row.status === "not_checked"
             ? "setup.member.not_checked"
             : "setup.member.missing";
-    // Un membre ne reçoit jamais les valeurs de la phrase de l'administrateur (hôte, modèle).
-    const params =
-      row.status === "ready" || admin ? (row.params ?? {}) : ({} as const);
+    // Un membre ne reçoit que le nom du produit : ni l'hôte, ni le modèle.
+    const params: Record<string, string> = admin
+      ? (row.params ?? {})
+      : row.status === "ready"
+        ? { product }
+        : {};
     return {
       id: row.id,
       scope: "deployment",

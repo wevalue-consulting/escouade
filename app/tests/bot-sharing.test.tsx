@@ -11,6 +11,7 @@ import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SharingSections } from "@/components/bot-profile/sharing";
 import type { AgentProfile } from "@/lib/agents/queries";
+import { setLocale } from "@/lib/i18n";
 import { PRODUCT } from "@/lib/product-name";
 import type { TeamBot, TeamBotsData } from "@/lib/team-bots";
 import { settleReactWork } from "./settle-react-work";
@@ -239,6 +240,28 @@ test("a public Bot that is not published says everyone can already use it", asyn
     }),
   ).toBeTruthy();
   expect(view.queryByText(/Only you can use it/)).toBeNull();
+});
+
+test("un collègue IA public : la page ne dit ni « non publié », ni qu'il n'y a rien à publier au-dessus de « Publier » (#2108)", async () => {
+  setLocale("fr");
+  try {
+    serving(
+      {
+        teamBots: [],
+        publishable: [{ id: "expenses", name: "Expenses", title: "Finance" }],
+      },
+      "user",
+    );
+    const view = draw({ ...BOT, visibility: "public" });
+    expect(await view.findByText("Ouvert à tout le monde")).toBeTruthy();
+    expect(
+      view.getByText(`Tout le monde sur ${PRODUCT} peut déjà l'utiliser.`),
+    ).toBeTruthy();
+    expect(view.getByRole("heading", { name: "Publier" })).toBeTruthy();
+    expect(view.container.textContent).not.toMatch(/Non publié|rien à publier/);
+  } finally {
+    setLocale("en");
+  }
 });
 
 test("someone else's unpublished private Bot is not described as yours alone", async () => {

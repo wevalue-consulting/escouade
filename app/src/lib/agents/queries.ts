@@ -187,7 +187,7 @@ export type HandoffGrants = {
    * once instead of letting each switch bounce with the same message.
    */
   grantable: boolean;
-  /** Les droits de ce collègue au nom du paquet : « Vient du paquet », sans interrupteur. */
+  /** Les droits de ce collègue au nom du paquet : « Fixé par la configuration », sans interrupteur. */
   fromPackage?: string[];
 };
 

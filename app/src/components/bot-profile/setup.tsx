@@ -523,7 +523,7 @@ function IsolatedRow({
 function sharedSummary(ownPrivateBot: boolean): string {
   return ownPrivateBot
     ? t(
-        `Ouvre les pages et les fichiers sur un ordinateur géré par ${PRODUCT}, le même que vos autres collègues IA.`,
+        `Ouvre les pages et les fichiers sur un ordinateur géré par ${PRODUCT}, que vos autres collègues IA peuvent aussi utiliser.`,
         "Runs on your computer, alongside your other Bots.",
       )
     : t(

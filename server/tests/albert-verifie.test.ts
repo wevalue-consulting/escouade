@@ -192,6 +192,10 @@ describe("Paramètres > Configuration, derrière Albert", () => {
     const { row } = await modelRow();
     expect(row.status).toBe("ready");
     expect(row.detailCode).toBe("setup.model.ready");
+    // Un membre lit la même phrase, sans l'hôte ni le modèle dans ses valeurs (#2108).
+    const member = await modelRow("member");
+    expect(member.row.detailCode).toBe("setup.model.ready");
+    expect(member.row.detailParams).toEqual({ product: PRODUCT });
     // Le démarrage reprend la lecture que `start()` a lancée : une seule requête.
     expect(albert.seen).toEqual([
       {
