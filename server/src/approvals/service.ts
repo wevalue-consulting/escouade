@@ -175,6 +175,8 @@ const userTurnsOf = (continuation: ApprovalContinuation | undefined) =>
 
 const executionAuthority = new AsyncLocalStorage<{
   approvalId: string;
+  /** Escouade (#1907) : ce que la personne a autorisé, le partage ou l'action elle-même. */
+  toolRef: string;
   digest: string;
   owner: string;
   /**
@@ -193,6 +195,7 @@ const executionAuthority = new AsyncLocalStorage<{
 export function approvalBeingCarriedOut():
   | {
       approvalId: string;
+      toolRef: string;
       digest: string;
       retenue?: { approvalId: string; digest: string };
     }
@@ -201,6 +204,7 @@ export function approvalBeingCarriedOut():
   return authority
     ? {
         approvalId: authority.approvalId,
+        toolRef: authority.toolRef,
         digest: authority.digest,
         ...(authority.retenue ? { retenue: { ...authority.retenue } } : {}),
       }
@@ -1429,6 +1433,7 @@ export function createApprovalService(
                 executionAuthority.run(
                   {
                     approvalId: id,
+                    toolRef: approved.toolRef,
                     digest: approved.actionDigest,
                     owner: ownerUserId,
                     ...(retenue ? { retenue } : {}),

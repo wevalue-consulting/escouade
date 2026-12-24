@@ -11,6 +11,10 @@ import { z } from "zod";
 import { headlessTurnRefusal } from "../admin/controls";
 import type { RunAssertion } from "../agents/callback-token";
 import type { AgentActor } from "../agents/profile-types";
+import type {
+  RendreAuDemandeur,
+  RenouvelerLeRelais,
+} from "../agents/reponse-apres-relais";
 import { inscrireLArret, routineArreteeParce } from "../agents/tour-arrete";
 import {
   type AuditStore,
@@ -311,6 +315,13 @@ export function createApprovalResumeTick(deps: {
     scope: DeliveryScope,
     input: { id: string; text: string; kind: "reply" },
   ) => Promise<void>;
+  /**
+   * Escouade (#1907) : ce que dit un collègue IA appelé en relais, rendu à la conversation qui l'a
+   * demandé (`agents/reponse-apres-relais.ts`). Rien pour une demande qui ne vient pas d'un relais.
+   */
+  rendreAuDemandeur?: RendreAuDemandeur;
+  /** Escouade (#1907) : garde au tour repris l'identité de son relais, dont la signature a pu périmer. */
+  renouvelerLeRelais?: RenouvelerLeRelais;
   /**
    * Resolves once the thread's stored history holds a carried-on turn's reply, or gives up.
    *
@@ -788,7 +799,10 @@ export function createApprovalResumeTick(deps: {
         threadId,
         depth: 0,
       });
-      if (!source) return;
+      if (!source) {
+        await deps.rendreAuDemandeur?.(request, dits.groupLine, "coupure");
+        return;
+      }
       const line = {
         id: `approval:${approvalId}:${dits.id}`,
         text: dits.line,
@@ -978,6 +992,12 @@ export function createApprovalResumeTick(deps: {
           source.channelId,
           { text, agentId, at: new Date(avis.at) },
           { id, ...(enGroupe ? { partage: true } : {}) },
+        );
+      else
+        await deps.rendreAuDemandeur?.(
+          await approvalService.store.get(ownerUserId, item.key),
+          text,
+          "delai",
         );
     } catch (error) {
       if (error instanceof ThreadNotFoundError) {
@@ -1192,7 +1212,13 @@ export function createApprovalResumeTick(deps: {
                     threadId: snapshot.threadId,
                     instruction: "",
                     initiator: snapshot.initiator ?? PERSON_INITIATOR,
-                    continuation: { snapshot, result, messageId },
+                    continuation: {
+                      snapshot:
+                        deps.renouvelerLeRelais?.(request.action, snapshot) ??
+                        snapshot,
+                      result,
+                      messageId,
+                    },
                     // Escouade (#83) : la reprise reprend la chaîne gardée avec la demande.
                     ...(request.action.chaine
                       ? { chain: request.action.chaine }
@@ -1250,6 +1276,12 @@ export function createApprovalResumeTick(deps: {
                 ),
               )
               .limit(1);
+            if (!source && outcome.replyText)
+              await deps.rendreAuDemandeur?.(
+                request,
+                outcome.replyText,
+                "reponse",
+              );
             if (source && outcome.replyText)
               await channelStore.recordActivity(
                 await actorFor(input.ownerUserId),

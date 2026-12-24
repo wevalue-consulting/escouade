@@ -275,6 +275,13 @@ export type PrivateShareInput = {
    */
   actionRetenue?: { approvalId: string; actionDigest: string };
   /**
+   * Escouade (#942) : l'accord de ce partage même, en cours d'exécution : c'est lui qui fait partir
+   * l'envoi, sans renvoi. Seuls la question et le relais d'un collègue IA appelé en relais le passent
+   * (`apresAccord`, agents/handoff-tool.ts). Il ne vaut que pour la demande de ce même appel, à la
+   * même empreinte : un public ou un contenu changé depuis est redemandé, donc refusé.
+   */
+  accordExecute?: string;
+  /**
    * Escouade (#610) : ce qui part est une question (`ask_person`, agents/handoff-tool.ts), pas une
    * réponse. Plus longue que la carte, elle est refusée comme tout partage, et le refus lui demande
    * de se reposer plus courte, sans l'inviter à se découper ({@link QUESTION_TOO_LONG}). Ni le
@@ -831,6 +838,8 @@ export function createPrivateShareCheck(deps: {
       if (record.decision !== "allow_once") return allowed;
       // Pendant la reprise de cette demande même (#409, un relais validé) : c'est elle qui l'envoie.
       if (input.actionRetenue?.approvalId === record.id) return allowed;
+      // Escouade (#942) : de même pour la question d'un relais. La demande, consommée, ne sert qu'une fois.
+      if (input.accordExecute === record.id) return claimedBy(record);
       if (!record.result) {
         // Autorisée, pas encore reprise : l'envoi attend sa reprise, et ne part pas d'ici.
         const message = `The person allowed sharing this with ${input.audience.label ?? scope}; it goes out once that permission is carried out, not from this call. Nothing was sent from here.`;

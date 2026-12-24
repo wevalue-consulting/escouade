@@ -11,7 +11,10 @@ import { randomUUID } from "node:crypto";
 import type { TurnRunner } from "@openbot/toolkit/run-turn";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { Hono } from "hono";
-import { readRunAssertion } from "../src/agents/callback-token";
+import {
+  readApprovedRunAssertion,
+  readRunAssertion,
+} from "../src/agents/callback-token";
 import { wireCoordination } from "../src/agents/coordination-wiring";
 import { PUT_TO } from "../src/agents/escalation";
 import { HANDOFF_KIND } from "../src/agents/handoff";
@@ -19,6 +22,7 @@ import { signHandoffDeliveryRun } from "../src/agents/handoff-signing";
 import { createAgentProfileStore } from "../src/agents/profile-store";
 import type { AgentActor } from "../src/agents/profile-types";
 import { sourceThreadId, withSourceThread } from "../src/agents/source-thread";
+import { createApprovedActionExecutor } from "../src/approvals/execute";
 import { createQuestionAuthority } from "../src/approvals/question-authority";
 import { resumePersonQuestion } from "../src/approvals/question-resume";
 import {
@@ -28,8 +32,12 @@ import {
 import { createApprovalRoutes } from "../src/approvals/routes";
 import { createApprovalService } from "../src/approvals/service";
 import { createApprovalStore } from "../src/approvals/store";
-import { ApprovalRefusedError } from "../src/approvals/types";
-import type { AuditEventInput } from "../src/audit";
+import {
+  type ApprovalContinuation,
+  ApprovalRefusedError,
+  withApprovalContext,
+} from "../src/approvals/types";
+import { type AuditEventInput, PERSON_INITIATOR } from "../src/audit";
 import type { AppVariables } from "../src/auth/guards";
 import {
   createGroupConversations,
@@ -61,6 +69,8 @@ import {
   groupScopeForThread,
   sourceMemberships,
 } from "../src/plugins/group-source";
+import { REFUSAL_MARKER } from "../src/plugins/tools";
+import { PRIVATE_SHARE_TOOL_REF } from "../src/proactive/private-share";
 import { createWorkQueue } from "../src/work/queue";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 import { testEnvironment } from "./support/environment";
@@ -292,7 +302,7 @@ async function group() {
 }
 
 /** The coordination tools wired as the server wires them, and the audit rows they write. */
-function wired() {
+function wired(approvalService: unknown = { store: {} }) {
   const audit: AuditEventInput[] = [];
   const sources = createRunSources(database);
   const { coordination, coordinationForActor } = wireCoordination({
@@ -303,7 +313,7 @@ function wired() {
       ...testEnvironment(),
       OPENBOT_SERVICES: "Finances,Archives",
     }),
-    approvalService: { store: {} } as never,
+    approvalService: approvalService as never,
     agentProfileStore: profileStore,
     actorFor,
     channelSourceForRun: sources.channelSourceForRun,
@@ -1094,5 +1104,297 @@ describe("#698 : la question d'un collègue IA appelé en relais", () => {
         { agentId: errands, threadId: solo.threadId, services: declared },
       ]);
     }
+  });
+
+  /**
+   * Escouade (#942) : le groupe a deux personnes. La question du collègue appelé passe donc par la carte
+   * du partage privé, et le relais finit avant que la personne réponde. L'accord pose alors la question.
+   * Réels en plus : le magasin des validations, la carte, sa reprise et l'exécuteur du serveur.
+   */
+  describe("#942 : dans un groupe à plusieurs personnes, l'accord du partage pose la question", () => {
+    const store = createApprovalStore(database);
+    const service = createApprovalService(store);
+    const { coordination, coordinationForActor, audit } = wired(service);
+    const execute = createApprovedActionExecutor({
+      sourceFor: createRunSources(database).sourceForCoordinationRun,
+      gate: service.gate,
+      computerTools: async () => [],
+      hostTools: () => [],
+      callTool: async () => {
+        throw new Error("une question n'est pas un appel d'application");
+      },
+      credentialActorFor: async (actorId) => actorId,
+      spendOneTimeConsent: async () => {},
+      coordinationCall: (input) => coordination.call(input),
+      apresAccord: (input) => coordination.apresAccord(input),
+      relaisPermis: (run) => coordination.relaisPermis(run),
+      readRun: (value) => readApprovedRunAssertion(value, KEY),
+      answer: (result) => result.text,
+      privateShareToolRef: PRIVATE_SHARE_TOOL_REF,
+      refusalMarker: REFUSAL_MARKER,
+      personInitiator: PERSON_INITIATOR,
+    });
+
+    beforeEach(() => {
+      audit.length = 0;
+    });
+    afterAll(async () => {
+      const ids = (await store.list(owner)).map((request) => request.id);
+      if (ids.length)
+        await database.delete(workItems).where(inArray(workItems.key, ids));
+    });
+
+    const ajouter = (channelId: string, userId: string) =>
+      database.insert(channelMemberships).values({ channelId, userId });
+    const retirer = (channelId: string, userId: string) =>
+      database
+        .delete(channelMemberships)
+        .where(
+          and(
+            eq(channelMemberships.channelId, channelId),
+            eq(channelMemberships.userId, userId),
+          ),
+        );
+
+    /** La question posée dans le fil du relais, jusqu'à sa carte ; puis le relais finit. */
+    async function jusquALaCarte(over: { forwardedProps?: unknown } = {}) {
+      const conversation = await financeGroup();
+      await ajouter(conversation.channelId, stranger);
+      const hop = await relay({
+        from: conversation.errands,
+        to: conversation.archivist,
+        threadId: conversation.errandsThread,
+        sourceThreadId: conversation.errandsThread,
+      });
+      const args = { question: `${QUESTION} ${randomUUID()}` };
+      const toolCallId = randomUUID();
+      const snapshot: ApprovalContinuation = {
+        runId: randomUUID(),
+        // Le fil de travail du collègue appelé, qu'aucune conversation ne porte.
+        threadId: randomUUID(),
+        toolCallId,
+        toolName: "ask_person",
+        args,
+        messages: [
+          {
+            id: "a1",
+            role: "assistant",
+            content: "",
+            toolCalls: [
+              {
+                id: toolCallId,
+                type: "function",
+                function: {
+                  name: "ask_person",
+                  arguments: JSON.stringify(args),
+                },
+              },
+            ],
+          },
+        ],
+        state: {},
+        context: [],
+        forwardedProps: { openbotRun: hop.assertion },
+      };
+      const tools = await coordinationForActor(owner)(conversation.archivist, {
+        ...snapshot,
+        tools: [],
+      });
+      const tool = tools.find(({ name }) => name === "ask_person");
+      if (!tool) throw new Error("La question devait être offerte au relais.");
+      const said = await withSourceThread(conversation.errandsThread, () =>
+        withApprovalContext(
+          "forwardedProps" in over
+            ? { ...snapshot, forwardedProps: over.forwardedProps }
+            : snapshot,
+          () => tool.execute(args),
+        ),
+      );
+      expect(String(said)).toContain("That was not put to anybody yet");
+      expect(await waiting(conversation.channelId)).toEqual([]);
+      const carte = (await store.list(owner)).find(
+        (request) => request.action.toolCallId === toolCallId,
+      );
+      if (!carte) throw new Error("La carte devait s'ouvrir.");
+      // Le relais finit : son bail est rendu avant la réponse de la personne.
+      expect(
+        await relays.finish({
+          kind: HANDOFF_KIND,
+          key: hop.key,
+          owner: REPLICA,
+        }),
+      ).toBe(true);
+      return { conversation, hop, args, carte, snapshot };
+    }
+
+    async function reprendre(id: string) {
+      const rendus: { content: string; error?: string }[] = [];
+      await service.resume(owner, id, {
+        validate: (action) =>
+          service.validateReentry(action, () => execute(action)),
+        execute,
+        continue: async ({ result }) => {
+          rendus.push(result);
+        },
+      });
+      return rendus;
+    }
+
+    test("autorisée une fois, elle arrive dans le groupe, une seule fois, pour la personne qui a écrit ; le bail reste fermé", async () => {
+      const { conversation, hop, args, carte } = await jusquALaCarte();
+      await service.decide(owner, carte.id, "allow_once");
+      const [rendu, ...autres] = await reprendre(carte.id);
+      expect(autres).toEqual([]);
+      // Une réponse sans erreur, et rien d'autre.
+      expect(Object.keys(rendu ?? {})).toEqual(["content"]);
+      expect(rendu?.content).toStartWith(PUT_TO);
+
+      const [question, ...deTrop] = await waiting(conversation.channelId);
+      expect(deTrop).toEqual([]);
+      if (!question) throw new Error("La question devait arriver.");
+      answeredIds.push(question.id);
+      expect(question).toMatchObject({
+        question: args.question,
+        botId: conversation.archivist,
+        conversationBotId: conversation.errands,
+        threadId: conversation.errandsThread,
+        channelId: conversation.channelId,
+      });
+      expect(await questions.list(stranger)).toEqual([]);
+      expect(await savedPayload(question.id)).not.toHaveProperty("handoff");
+      // Le registre ne garde pas le texte, que d'autres liraient (#560).
+      expect(audit.map((event) => event.eventType)).toEqual([
+        "agent.escalated",
+      ]);
+      expect(JSON.stringify(audit)).not.toContain(args.question);
+      // Rejouée, elle ne repart pas, et le relais fini ne coordonne plus rien.
+      expect(await reprendre(carte.id)).toEqual([]);
+      expect(await waiting(conversation.channelId)).toHaveLength(1);
+      const run = readRunAssertion(hop.assertion, KEY);
+      if (!run) throw new Error("L'assertion devait se lire.");
+      expect(
+        await coordination.call({ name: "ask_person", args, run }),
+      ).toMatchObject({ isError: true });
+
+      // Sa réponse entre dans le groupe, comme à une seule personne (#698).
+      expect(
+        await answers.respond(owner, question.id, ANSWER, {
+          inConversation: true,
+        }),
+      ).toEqual({ id: question.id, queued: true });
+      expect(
+        (await conversations.list(owner, conversation.channelId)).messages.at(
+          -1,
+        ),
+      ).toMatchObject({ ownerUserId: owner, text: ANSWER });
+    }, 30_000);
+
+    type Arrivee = Awaited<ReturnType<typeof jusquALaCarte>>;
+    test.each<[string, (arrivee: Arrivee) => Promise<unknown>]>([
+      [
+        "la personne a quitté le groupe",
+        ({ conversation }) => retirer(conversation.channelId, owner),
+      ],
+      [
+        "la personne a quitté le service du groupe",
+        () =>
+          database
+            .update(users)
+            .set({ groups: ["Archives"] })
+            .where(eq(users.id, owner)),
+      ],
+      [
+        "le collègue appelé n'est plus disponible",
+        ({ conversation }) =>
+          database
+            .update(agentProfiles)
+            .set({ deletedAt: new Date() })
+            .where(eq(agentProfiles.agentId, conversation.archivist)),
+      ],
+      [
+        "une personne de plus lirait la question",
+        async ({ conversation }) => {
+          const id = `${prefix}-tiers-${randomUUID()}`;
+          tiers.push(id);
+          await database
+            .insert(users)
+            .values({ id, email: `${id}@example.test`, name: "Tiers" });
+          await ajouter(conversation.channelId, id);
+        },
+      ],
+      [
+        "un membre en a remplacé un autre",
+        async ({ conversation }) => {
+          const id = `${prefix}-tiers-${randomUUID()}`;
+          tiers.push(id);
+          await database
+            .insert(users)
+            .values({ id, email: `${id}@example.test`, name: "Tiers" });
+          await retirer(conversation.channelId, stranger);
+          await ajouter(conversation.channelId, id);
+        },
+      ],
+      [
+        "la conversation a été supprimée",
+        ({ conversation }) =>
+          database
+            .update(channels)
+            .set({ deletedAt: new Date() })
+            .where(eq(channels.id, conversation.channelId)),
+      ],
+    ])("%s depuis la carte : rien n'est posé", async (_cas, changer) => {
+      const arrivee = await jusquALaCarte();
+      await changer(arrivee);
+      await service.decide(owner, arrivee.carte.id, "allow_once");
+      const [rendu] = await reprendre(arrivee.carte.id);
+      expect(rendu?.error).toBeDefined();
+      expect(await waiting(arrivee.conversation.channelId)).toEqual([]);
+    });
+    const tiers: string[] = [];
+    afterAll(async () => {
+      if (tiers.length)
+        await database.delete(users).where(inArray(users.id, tiers));
+    });
+
+    test("refusée à la carte : rien n'est posé", async () => {
+      const { conversation, carte } = await jusquALaCarte();
+      await service.decide(owner, carte.id, "deny");
+      const [rendu] = await reprendre(carte.id);
+      expect(rendu?.error).toBeDefined();
+      expect(await waiting(conversation.channelId)).toEqual([]);
+    });
+
+    test("sans relais signé pour ce collègue et cette personne : l'accord ne pose rien", async () => {
+      const conversation = await financeGroup();
+      const autre = await relay({
+        from: conversation.errands,
+        to: conversation.budget,
+        threadId: conversation.errandsThread,
+      });
+      for (const forwardedProps of [
+        {},
+        { openbotRun: "faux.relais" },
+        // Signé, mais pour un autre collègue IA.
+        { openbotRun: autre.assertion },
+      ]) {
+        const arrivee = await jusquALaCarte({ forwardedProps });
+        await service.decide(owner, arrivee.carte.id, "allow_once");
+        const [rendu] = await reprendre(arrivee.carte.id);
+        expect(rendu?.error).toBeDefined();
+        expect(await waiting(arrivee.conversation.channelId)).toEqual([]);
+      }
+    }, 30_000);
+
+    test("hors d'un accord en cours d'exécution, un relais fini ne pose rien", async () => {
+      const { conversation, hop, args } = await jusquALaCarte();
+      const run = readRunAssertion(hop.assertion, KEY);
+      if (!run) throw new Error("L'assertion devait se lire.");
+      expect(
+        await coordination.apresAccord({ name: "ask_person", args, run }),
+      ).toMatchObject({
+        isError: true,
+      });
+      expect(await waiting(conversation.channelId)).toEqual([]);
+    });
   });
 });

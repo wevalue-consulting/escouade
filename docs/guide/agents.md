@@ -2462,6 +2462,11 @@ ayez autorisé les deux ; le relais part alors de lui-même, sans que le collèg
 Refuser l'une ou l'autre l'arrête. Chaque carte ne vaut que pour ce qu'elle montre : autoriser le
 relais n'autorise pas le partage, et autoriser le partage ne fait partir que ce relais-là.
 
+Un collègue IA appelé en relais peut aussi vous demander d'autoriser une action. Autorisée, elle se fait une
+fois, même si le relais est fini, et sa réponse arrive dans la conversation d'où le relais est parti
+(#1907). Elle ne se fait pas si vous avez quitté cette conversation entre-temps, ou si vous n'avez plus accès
+à ce collègue IA.
+
 Dans la conversation, la ligne d'un relais (« A demandé à … ») ou d'une question (« Vous a
 demandé »), dépliée, vous dit ce qu'il en est quand c'est à vous de le savoir : un envoi qui n'est
 pas reparti parce qu'il l'avait peut-être déjà été, ou un relais peut-être perdu juste après votre
@@ -3248,7 +3253,11 @@ vos messages.
 
 Un collègue IA du groupe peut passer le relais à un autre collègue IA, du groupe ou non. Si ce
 dernier a besoin de vous, sa question arrive dans le groupe, au nom du collègue du groupe qui lui a
-passé le relais, et elle n'est posée qu'à la personne qui a écrit le message. Votre réponse entre
+passé le relais, et elle n'est posée qu'à la personne qui a écrit le message. Sur votre téléphone, l'avis
+nomme le collègue IA qui la pose. Si le groupe a plusieurs personnes, une carte vous montre d'abord la
+question et vous demande de la partager. **Autoriser une fois** la pose dans le groupe, même si le relais
+est fini (#942). Elle n'est pas posée si, entre-temps, vous avez quitté le groupe ou son service, si vous
+n'avez plus accès au collègue IA qui la pose, ou si les membres du groupe ont changé. Votre réponse entre
 dans le groupe, et ce collègue du groupe la reprend à son tour suivant, avec les sources du service
 du groupe. Si vous avez quitté entre-temps le service du groupe, ou le groupe lui-même, votre réponse
 est refusée : la question reste dans **Vous attendent**, où vous pouvez l'écarter. Dans une

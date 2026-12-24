@@ -2,6 +2,9 @@ import type { GrantedTool } from "@openbot/toolkit/granted-tool";
 import type { HeadlessTool } from "@openbot/toolkit/headless-tools";
 import { z } from "zod";
 import type { RunAssertion } from "../agents/callback-token";
+import { ESCALATE_TOOL } from "../agents/escalation";
+import { HANDOFF_TOOL } from "../agents/handoff-tool";
+import { relaisDeLAction } from "../agents/reponse-apres-relais";
 import type { AuditInitiator } from "../audit";
 import {
   GristWriteRefusal,
@@ -21,6 +24,12 @@ import {
   parseApprovalContinuation,
 } from "./types";
 
+/** Les outils qui passent par la coordination, et non par un connecteur. */
+const COORDINATION: ReadonlySet<string> = new Set([
+  ESCALATE_TOOL,
+  HANDOFF_TOOL,
+]);
+
 /** What carrying out an approved action needs from the deployment. Injected so it can be tested. */
 export type ApprovedActionDependencies = {
   /** The conversation the action came from, if this Bot and person can still reach it. */
@@ -31,6 +40,7 @@ export type ApprovedActionDependencies = {
     runId: string;
     depth: number;
     initiator: AuditInitiator;
+    handoff?: RunAssertion["handoff"];
   }): Promise<unknown>;
   gate(candidate: ApprovalCandidate): Promise<unknown>;
   computerTools(
@@ -82,6 +92,20 @@ export type ApprovedActionDependencies = {
     args: Record<string, unknown>;
     run: RunAssertion;
   }): Promise<{ text: string; isError: boolean } | null>;
+  /**
+   * Escouade (#942, #1907) : la question ou le relais d'un collègue IA appelé en relais, partis sur
+   * l'accord en cours d'exécution (`apresAccord`, agents/handoff-tool.ts).
+   */
+  apresAccord?(input: {
+    name: string;
+    args: Record<string, unknown>;
+    run: RunAssertion;
+  }): Promise<{ text: string; isError: boolean } | null>;
+  /**
+   * Escouade (#1907) : la personne et le collègue IA appelé ont-ils encore droit à la conversation du
+   * relais (`authoriseApresRelais`, agents/handoff-tool.ts) ?
+   */
+  relaisPermis?(run: RunAssertion): Promise<boolean>;
   /** The signed run carried in the continuation, so a resumed hand-off keeps its original depth. */
   readRun?(forwardedProps: unknown): RunAssertion | null;
   /** `vendorAnswer` : la note du connecteur (#651) va après l'enveloppe. */
@@ -102,43 +126,66 @@ export function createApprovedActionExecutor(deps: ApprovedActionDependencies) {
       action.continuation,
     );
     const initiator = snapshot.initiator ?? deps.personInitiator;
+    const forwarded = snapshot.forwardedProps;
+    const lu =
+      forwarded && typeof forwarded === "object" && "openbotRun" in forwarded
+        ? (deps.readRun?.(forwarded.openbotRun) ?? null)
+        : null;
+    /** The signed run this action was asked in, when it is this Bot's and this person's. */
+    const signed =
+      lu && lu.actorId === action.actorId && lu.botId === action.botId
+        ? lu
+        : null;
+    /*
+     * Escouade (#942, #1907) : une action demandée par un collègue IA appelé en relais. Il travaille
+     * dans un fil à lui, qu'aucune conversation ne porte ; la sienne est celle du relais signé. Cherchée
+     * sans lui, elle ne se trouvait jamais, et rien de ce que la personne autorisait n'était fait.
+     */
+    const relais = relaisDeLAction(action, lu);
     const source = await deps.sourceFor({
       actorId: action.actorId,
       botId: action.botId,
-      threadId: action.threadId,
+      threadId: relais?.threadId ?? action.threadId,
       runId: action.runId,
       depth: 0,
       initiator,
+      ...(relais ? { handoff: relais.handoff } : {}),
     });
     if (!source)
       throw new ApprovalRefusedError(
         "That conversation is no longer available to this Bot and person.",
       );
+    /*
+     * Escouade (#1907) : le bail du relais ne compte plus, les droits du moment, si. Relus à la
+     * vérification comme à l'exécution, avant que l'accord serve.
+     */
+    if (relais && deps.relaisPermis && !(await deps.relaisPermis(relais)))
+      throw new ApprovalRefusedError(
+        "That conversation is no longer available to this Bot and person.",
+      );
     /** A hand-off or question, run as the coordination tools run it live, with its signed run. */
     const coordination = async () => {
-      const forwarded = snapshot.forwardedProps;
-      const signed =
-        forwarded && typeof forwarded === "object" && "openbotRun" in forwarded
-          ? (deps.readRun?.(forwarded.openbotRun) ?? null)
-          : null;
-      const run: RunAssertion =
-        signed &&
-        signed.actorId === action.actorId &&
-        signed.botId === action.botId
-          ? signed
-          : {
-              actorId: action.actorId,
-              botId: action.botId,
-              runId: action.runId,
-              threadId: action.threadId,
-              depth: 0,
-              initiator,
-            };
-      const answered = await deps.coordinationCall({
-        name: snapshot.toolName,
-        args: z.record(z.string(), z.unknown()).parse(snapshot.args),
-        run,
-      });
+      const run: RunAssertion = signed ?? {
+        actorId: action.actorId,
+        botId: action.botId,
+        runId: action.runId,
+        threadId: action.threadId,
+        depth: 0,
+        initiator,
+      };
+      const args = z.record(z.string(), z.unknown()).parse(snapshot.args);
+      const answered =
+        relais && deps.apresAccord
+          ? await deps.apresAccord({
+              name: snapshot.toolName,
+              args,
+              run: relais,
+            })
+          : await deps.coordinationCall({
+              name: snapshot.toolName,
+              args,
+              run,
+            });
       if (!answered)
         throw new ApprovalRefusedError(
           "That coordination tool is no longer available.",
@@ -167,6 +214,10 @@ export function createApprovedActionExecutor(deps: ApprovedActionDependencies) {
        * rien ne part. Sans accord vérifié, le collègue IA renvoie, comme pour tout partage.
        */
       if (approvalBeingCarriedOut()?.retenue) return coordination();
+      // Escouade (#942, #1907) : le relais est fini, son collègue ne peut plus renvoyer : l'accord envoie
+      // la question, ou le nouveau relais. Un autre partage (un envoi par application) se renvoie.
+      if (relais && deps.apresAccord && COORDINATION.has(snapshot.toolName))
+        return coordination();
       // Escouade (#458) : cette réponse, telle quelle, rend l'accord utilisable par un seul envoi.
       return PRIVATE_SHARE_SEND_AGAIN;
     }

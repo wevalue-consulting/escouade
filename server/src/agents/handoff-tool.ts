@@ -20,7 +20,10 @@ import { productName } from "@openbot/shared/product-name";
 import type { GrantedTool } from "@openbot/toolkit/granted-tool";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
-import { approvalBeingCarriedOut } from "../approvals/service";
+import {
+  approvalBeingCarriedOut,
+  isApprovalRecheck,
+} from "../approvals/service";
 import {
   ApprovalAlreadyAnsweredError,
   type ApprovalGate,
@@ -38,10 +41,11 @@ import type { Database } from "../db/client";
 import { workItems } from "../db/schema";
 import { REFUSAL_MARKER } from "../plugins/tools";
 import { journaliserLeRefus, TraceRefuseeError } from "../trace-obligatoire";
-import type {
-  CheckPrivateShare,
-  PrivateShareInput,
-  ShareAudience,
+import {
+  type CheckPrivateShare,
+  PRIVATE_SHARE_TOOL_REF,
+  type PrivateShareInput,
+  type ShareAudience,
 } from "../proactive/private-share";
 import type { RunAssertion } from "./callback-token";
 import {
@@ -152,6 +156,8 @@ export function handoffTool(options: {
    */
   auditStore?: AuditStore;
   privateShare?: PrivateShareGate;
+  /** Escouade (#1907) : l'accord de ce partage même, en cours d'exécution (`apresAccord`). */
+  accordExecute?: string;
 }): GrantedTool | null {
   const {
     desk,
@@ -292,7 +298,10 @@ export function handoffTool(options: {
           from,
           audience,
           origin: { kind: "private_conversation" },
-          ...(accord
+          ...(options.accordExecute
+            ? { accordExecute: options.accordExecute }
+            : {}),
+          ...(accord && !options.accordExecute
             ? {
                 actionRetenue: {
                   approvalId: accord.approvalId,
@@ -574,6 +583,8 @@ async function sharePermission(
     auditStore?: AuditStore;
     /** Escouade (#409) : l'accord du relais en cours d'exécution, que ce partage retient. */
     actionRetenue?: PrivateShareInput["actionRetenue"];
+    /** Escouade (#942) : l'accord de cette question, en cours d'exécution. */
+    accordExecute?: string;
     /** Escouade (#610) : une question, que le refus d'un texte trop long dit de raccourcir. */
     question?: true;
   },
@@ -587,6 +598,7 @@ async function sharePermission(
     origin: input.origin,
     ...(continuation ? { continuation } : {}),
     ...(input.actionRetenue ? { actionRetenue: input.actionRetenue } : {}),
+    ...(input.accordExecute ? { accordExecute: input.accordExecute } : {}),
     ...(input.question ? { question: true as const } : {}),
     /*
      * Escouade (#399) : refusé par le propriétaire à la carte, le partage est inscrit avec sa
@@ -706,6 +718,27 @@ export async function readCoordinationHandoffClaim(
   return { work: parsed.data, owner: claim.owner, active: true };
 }
 
+/** Escouade (#942, #1907) : refusé après l'accord, parce que les droits ont changé depuis. */
+const RELAIS_PLUS_AUTORISE =
+  "That was not sent: its conversation is no longer available to this Bot and person.";
+
+/**
+ * Escouade (#942) : un relais fini, dont une question attendait un accord. Le bail ne compte plus. Tout
+ * le reste est relu : la personne a toujours accès au collègue appelé, elle est toujours membre de la
+ * conversation, et peut encore y écrire. Un collègue sans relais signé n'a rien à faire ici.
+ */
+export async function authoriseApresRelais(
+  run: RunAssertion,
+  authority: Pick<CoordinationRunAuthority, "canUseBot" | "sourceThread"> & {
+    lectureSeule: (threadId: string, actorId: string) => Promise<boolean>;
+  },
+): Promise<boolean> {
+  if (!run.handoff || !run.threadId || !(await authority.canUseBot(run)))
+    return false;
+  if (!(await authority.sourceThread(run))) return false;
+  return !(await authority.lectureSeule(run.threadId, run.actorId));
+}
+
 /** Direct runs own their source; delegated runs prove a currently leased hop into that source. */
 export async function authoriseCoordinationRun(
   run: RunAssertion,
@@ -743,6 +776,11 @@ export function createCoordinationTools(options: {
   route: EscalationRoute;
   auditStore: AuditStore;
   authoriseRun: (run: RunAssertion) => Promise<boolean>;
+  /**
+   * Escouade (#942) : ce collègue IA, appelé en relais, peut-il encore poser une question dans la
+   * conversation du relais, une fois le bail rendu ? Relu sur les droits du moment. Absent : jamais.
+   */
+  authoriseApresRelais?: (run: RunAssertion) => Promise<boolean>;
   approvalGate?: ApprovalGate;
   privateShare?: PrivateShareGate;
   /**
@@ -752,7 +790,7 @@ export function createCoordinationTools(options: {
    */
   servicesEnabled?: boolean;
 }) {
-  const asking = (from: RunAssertion): GrantedTool => {
+  const asking = (from: RunAssertion, accordExecute?: string): GrantedTool => {
     const tool = escalationTool({
       from,
       route: options.route,
@@ -797,6 +835,7 @@ export function createCoordinationTools(options: {
              * qu'une question ne doit pas faire (`QUESTION_TOO_LONG`, proactive/private-share.ts).
              */
             question: true,
+            ...(accordExecute ? { accordExecute } : {}),
             /*
              * Escouade (#409) : retenue par le partage privé, la question est un refus, comme un
              * relais (#399) : `agent.escalation_refused`, dans la vue « Refusés ». La ligne ne garde
@@ -857,7 +896,23 @@ export function createCoordinationTools(options: {
       },
     };
   };
+  /** Le relais tel que l'appelle un schéma déjà offert : le bureau vérifie droits et plafonds. */
+  const relaisDirect = (from: RunAssertion, accordExecute?: string) =>
+    handoffTool({
+      desk: options.desk,
+      from,
+      hasSomebodyToAsk: true,
+      maxDepth: Number.POSITIVE_INFINITY,
+      maxPerRun: Number.POSITIVE_INFINITY,
+      ...(options.approvalGate ? { approvalGate: options.approvalGate } : {}),
+      auditStore: options.auditStore,
+      ...(options.privateShare ? { privateShare: options.privateShare } : {}),
+      ...(accordExecute ? { accordExecute } : {}),
+    });
   return {
+    /** Escouade (#1907) : un relais fini a-t-il encore droit à sa conversation ? */
+    relaisPermis: async (run: RunAssertion) =>
+      (await options.authoriseApresRelais?.(run)) === true,
     async toolsForRun(from: RunAssertion): Promise<GrantedTool[]> {
       // Offered only when `call` would accept it: a group peer turn at depth 1 holds no handoff
       // claim, so every call from it was refused and audited. `call` still checks, for stale schemas.
@@ -890,6 +945,52 @@ export function createCoordinationTools(options: {
         : null;
       return passing ? [passing, asking(from)] : [asking(from)];
     },
+    /**
+     * Escouade (#942, #1907) : LA QUESTION, OU LE RELAIS, D'UN COLLÈGUE APPELÉ EN RELAIS, PARTIS SUR
+     * L'ACCORD LUI-MÊME. Le relais finit avant la réponse de la personne, et son bail ne se rouvre pas :
+     * le collègue appelé ne peut donc ni refaire l'appel, ni le renvoyer comme le fait un collègue de la
+     * conversation (`PRIVATE_SHARE_SEND_AGAIN`). L'appel part ici, tel que la carte l'a montré, une fois.
+     *
+     * L'autorité est l'accord en cours d'exécution, lu ici et non reçu, avec le relais signé que garde
+     * la demande. Rien d'autre ne s'ouvre : la porte des validations et le contrôle du partage ne
+     * laissent passer que l'action de cet accord, et le bureau des relais applique ses plafonds.
+     */
+    async apresAccord(input: {
+      name: string;
+      args: Record<string, unknown>;
+      run: RunAssertion;
+    }): Promise<{ text: string; isError: boolean } | null> {
+      const name = input.name.replace(/^bot\//, "");
+      if (name !== HANDOFF_TOOL && name !== ESCALATE_TOOL) return null;
+      const accord = approvalBeingCarriedOut();
+      // La vérification d'avant l'accord s'arrête à la porte, que seul un relais traverse.
+      const verification =
+        isApprovalRecheck() &&
+        name === HANDOFF_TOOL &&
+        options.approvalGate !== undefined;
+      if (
+        (!accord && !verification) ||
+        !input.run.handoff ||
+        !(await options.authoriseApresRelais?.(input.run))
+      )
+        return { text: RELAIS_PLUS_AUTORISE, isError: true };
+      // L'accord est celui du partage, sans accord du relais à côté : c'est lui qui fait partir l'envoi.
+      const duPartage =
+        accord?.toolRef === PRIVATE_SHARE_TOOL_REF && !accord.retenue
+          ? accord.approvalId
+          : undefined;
+      const tool =
+        name === ESCALATE_TOOL
+          ? asking(input.run, duPartage)
+          : relaisDirect(input.run, duPartage);
+      if (!tool)
+        throw new Error("The coordination tool could not be constructed.");
+      const text = await tool.execute(input.args);
+      return {
+        text,
+        isError: !text.startsWith(name === HANDOFF_TOOL ? HANDED_OVER : PUT_TO),
+      };
+    },
     async call(input: {
       name: string;
       args: Record<string, unknown>;
@@ -917,22 +1018,7 @@ export function createCoordinationTools(options: {
       // Availability only controls offered schemas. A stale remote schema still reaches the desk,
       // which performs and audits the live grant and cap checks with the original signed depth.
       const tool =
-        name === HANDOFF_TOOL
-          ? handoffTool({
-              desk: options.desk,
-              from: input.run,
-              hasSomebodyToAsk: true,
-              maxDepth: Number.POSITIVE_INFINITY,
-              maxPerRun: Number.POSITIVE_INFINITY,
-              ...(options.approvalGate
-                ? { approvalGate: options.approvalGate }
-                : {}),
-              auditStore: options.auditStore,
-              ...(options.privateShare
-                ? { privateShare: options.privateShare }
-                : {}),
-            })
-          : asking(input.run);
+        name === HANDOFF_TOOL ? relaisDirect(input.run) : asking(input.run);
       if (!tool)
         throw new Error("The coordination tool could not be constructed.");
       const text = await tool.execute(input.args);

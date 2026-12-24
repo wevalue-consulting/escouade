@@ -735,7 +735,7 @@ export function createHandoffRunner(options: {
  */
 const RELAY_ANSWER_LIMIT = 12_000;
 
-function clip(answer: string): string {
+export function clip(answer: string): string {
   if (answer.length <= RELAY_ANSWER_LIMIT) return answer;
   return `${cutAtCodeUnits(answer, RELAY_ANSWER_LIMIT)}\n\n[…the answer was cut here for length]`;
 }
