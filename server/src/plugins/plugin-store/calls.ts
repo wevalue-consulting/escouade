@@ -1912,8 +1912,8 @@ export function callMethods(context: StoreContext) {
       // un nouvel appel arrêté, garder l'accord et clore la validation en échec.
       const arretAvantEnvoi = () =>
         access.transport === "messagerie"
-          ? messagerieAnnulee()
-          : appelArrete("l'application");
+          ? messagerieAnnulee(input.signal)
+          : appelArrete("l'application", input.signal);
       // #1044 : les droits, la règle et la validation viennent d'être relus.
       // Aucun accord à terminer ici. Un échec identique ne doit ni consommer
       // un accord à usage unique ni ouvrir le coffre. Le compte a pu changer,

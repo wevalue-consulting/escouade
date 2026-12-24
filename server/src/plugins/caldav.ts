@@ -369,14 +369,18 @@ export function installerFetchAgenda(remplacant: typeof fetch | undefined) {
 }
 
 /** Ce que dit un échec, sans rien recopier du serveur. */
-function echecDe(error: EchecCalDav, ecriture: boolean): McpCallResult {
+function echecDe(
+  error: EchecCalDav,
+  ecriture: boolean,
+  arret: AbortSignal | undefined,
+): McpCallResult {
   switch (error.genre) {
     case "acces":
       return erreur(
         `${error.message} L'exploitant remplace l'accès dans le coffre. ${ecriture ? "Rien n'a été inscrit." : "Rien n'a été lu."}`,
       );
     case "annule":
-      return appelArrete("L'agenda");
+      return appelArrete("L'agenda", arret);
     case "reseau":
     case "delai":
       return erreur(
@@ -1601,7 +1605,7 @@ export async function readBeforeApproval(
     return null;
   } catch (error) {
     if (error instanceof EchecCalDav)
-      return { refusal: echecDe(error, true).text };
+      return { refusal: echecDe(error, true, signal).text };
     throw error;
   }
 }
@@ -1616,7 +1620,8 @@ export async function callTool(
   if (!TOOLS.some((tool) => tool.name === toolName))
     return erreur(`The calendar has no tool called ${toolName}.`);
   const personne = connection.actorId?.trim();
-  if (connection.signal?.aborted) return appelArrete("L'agenda");
+  if (connection.signal?.aborted)
+    return appelArrete("L'agenda", connection.signal);
   const genre = ECRITURES[toolName];
   try {
     const session = await ouvrir(environment, personne, connection.signal);
@@ -1625,7 +1630,8 @@ export async function callTool(
     if (toolName === "list_events") return await listEvents(session, args);
     return await findFreeSlots(session, args);
   } catch (error) {
-    if (error instanceof EchecCalDav) return echecDe(error, !!genre);
+    if (error instanceof EchecCalDav)
+      return echecDe(error, !!genre, connection.signal);
     throw error;
   }
 }

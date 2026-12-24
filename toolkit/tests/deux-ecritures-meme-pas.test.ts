@@ -7,7 +7,10 @@ import {
   type RunAgentInput,
   verifyEvents,
 } from "@ag-ui/client";
-import { isMaybeRun } from "@openbot/shared/approval-outcomes";
+import {
+  APPEL_COUPE_PAR_UNE_ATTENTE,
+  isMaybeRun,
+} from "@openbot/shared/approval-outcomes";
 import { lastValueFrom, Observable, of, Subject, tap, toArray } from "rxjs";
 import {
   type ApprovalContinuation,
@@ -54,8 +57,7 @@ const input: RunAgentInput = {
 const DEPOT = "mcp__lasuite-drive__upload_file";
 const CREATION = "mcp__lasuite-docs__create_document";
 /** Ce que rend un appel d'application refusé avant sa carte : une phrase, pas une exception. */
-const REFUS =
-  "Refused. L'appel a été arrêté avant d'aboutir, avec le tour du collègue IA (bouton Stop, pause ou délai du tour) : Docs n'a rien rendu, et rien n'y a été écrit.";
+const REFUS = `Refused. ${APPEL_COUPE_PAR_UNE_ATTENTE}`;
 
 function tour() {
   const scope = nativeRunScope();

@@ -19,9 +19,12 @@
  *   écriture en plusieurs requêtes (un dépôt dans Fichiers) va au bout de toutes, une fois la
  *   première partie. Un Stop ne laisse donc jamais une écriture à moitié faite.
  *
- * Personne ne lit la réponse d'un appel arrêté dans la conversation, puisque le tour est arrêté ;
- * le registre la garde, comme pour la messagerie.
+ * Après un Stop, personne ne lit cette réponse dans la conversation, puisque le tour est arrêté ; le
+ * registre la garde, comme pour la messagerie. Coupée par une autre étape qui attend la personne
+ * (#1995), elle entre dans la conversation : la personne et le collègue IA la lisent.
  */
+import { APPEL_COUPE_PAR_UNE_ATTENTE } from "@openbot/shared/approval-outcomes";
+import { coupeParUneAttente } from "@openbot/toolkit/run-stop";
 import type { McpCallResult } from "./mcp";
 
 /**
@@ -40,9 +43,14 @@ export function delaiOuArret(
 /**
  * Ce que dit un appel arrêté avec son tour, avant d'avoir abouti. Vrai pour une lecture coupée comme
  * pour une écriture qui n'est pas partie : une écriture partie n'est jamais coupée, donc jamais dite
- * ainsi.
+ * ainsi. Escouade (#1995) : `arret` dit si le tour attend la personne sur une autre étape ; ce n'est
+ * alors ni un Stop, ni une pause, ni un délai.
  */
-export function phraseAppelArrete(fournisseur: string): string {
+export function phraseAppelArrete(
+  fournisseur: string,
+  arret: AbortSignal | undefined,
+): string {
+  if (coupeParUneAttente(arret)) return APPEL_COUPE_PAR_UNE_ATTENTE;
   return `L'appel a été arrêté avant d'aboutir, avec le tour du collègue IA (bouton Stop, pause ou délai du tour) : ${fournisseur} n'a rien rendu, et rien n'y a été écrit.`;
 }
 
@@ -52,10 +60,11 @@ export function phraseAppelArrete(fournisseur: string): string {
  */
 export function appelArrete(
   fournisseur: string,
+  arret: AbortSignal | undefined,
   identifiers?: McpCallResult["identifiers"],
 ): McpCallResult {
   return {
-    text: phraseAppelArrete(fournisseur),
+    text: phraseAppelArrete(fournisseur, arret),
     isError: true,
     truncated: false,
     definitive: true,
@@ -64,12 +73,16 @@ export function appelArrete(
 }
 
 /**
- * Un appel annulé (Stop) : avant d'avoir sa place, ou pendant une lecture, arrêtée (#317). Personne
- * ne lit cette réponse dans la conversation, le tour est arrêté ; le registre la garde.
+ * Un appel annulé : avant d'avoir sa place, ou pendant une lecture, arrêtée (#317). Après un Stop,
+ * personne ne lit cette réponse dans la conversation ; le registre la garde.
  */
-export function messagerieAnnulee(): McpCallResult {
+export function messagerieAnnulee(
+  arret: AbortSignal | undefined,
+): McpCallResult {
   return {
-    text: "L'appel a été annulé avant d'aboutir : la messagerie n'a rien rendu, et rien n'a été écrit ni envoyé.",
+    text: coupeParUneAttente(arret)
+      ? APPEL_COUPE_PAR_UNE_ATTENTE
+      : "L'appel a été annulé avant d'aboutir : la messagerie n'a rien rendu, et rien n'a été écrit ni envoyé.",
     isError: true,
     truncated: false,
   };
@@ -98,16 +111,17 @@ export async function avecArret(
   appel: () => Promise<McpCallResult>,
   estUnRefus: (error: unknown) => boolean = () => false,
 ): Promise<McpCallResult> {
-  if (arret?.aborted) return appelArrete(fournisseur);
+  if (arret?.aborted) return appelArrete(fournisseur, arret);
   if (!lecture) return await appel();
   let rendu: McpCallResult;
   try {
     rendu = await appel();
   } catch (error) {
-    if (arret?.aborted && !estUnRefus(error)) return appelArrete(fournisseur);
+    if (arret?.aborted && !estUnRefus(error))
+      return appelArrete(fournisseur, arret);
     throw error;
   }
   return arret?.aborted && rendu.isError
-    ? appelArrete(fournisseur, rendu.identifiers)
+    ? appelArrete(fournisseur, arret, rendu.identifiers)
     : rendu;
 }

@@ -188,6 +188,28 @@ describe("ce que la conversation montre", () => {
     expectFrench(declined.container.textContent);
   });
 
+  test("#1995 : un appel coupé par la carte d'un autre ne dit pas que le tour a été arrêté", () => {
+    for (const name of [
+      "mcp__lasuite-drive__upload_file",
+      "mcp__lasuite-docs__create_document",
+      "mcp__grist__list_tables",
+    ]) {
+      const coupe = line(
+        name,
+        JSON.stringify({ filename: "note.md", title: "Note", content: "x" }),
+        `${REFUSAL_MARKER} ${outcomes.APPEL_COUPE_PAR_UNE_ATTENTE}`,
+      );
+      const texte = coupe.container.textContent ?? "";
+      expect(texte).toContain(
+        "une autre étape demandée en même temps attendait votre réponse",
+      );
+      expect(texte).toContain("redemandez cette action");
+      expect(texte).not.toContain("Stop");
+      expectFrench(texte);
+      coupe.unmount();
+    }
+  });
+
   test("une étape refusée dans une suite d'étapes repliée", () => {
     const item: Extract<VisibleChatItem, { kind: "tool" }> = {
       kind: "tool",

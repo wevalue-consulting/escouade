@@ -24,6 +24,7 @@ import { Observable, type Subscription } from "rxjs";
 import { withApprovalContext } from "./continuation";
 import type { AuditInitiator } from "./initiator";
 import { MiddlewareSansPerte } from "./middleware-sans-perte";
+import { UNE_ETAPE_ATTEND_LA_PERSONNE } from "./run-stop";
 
 /**
  * What a person reads when a Bot's stream ends with neither an answer nor an error.
@@ -137,6 +138,8 @@ export class HeadlessToolsMiddleware extends MiddlewareSansPerte {
       const executed = new Set<string>();
       let subscription: Subscription | undefined;
       let started = false;
+      /** Escouade (#1995) : une étape attend la personne : ses voisines coupées ne disent pas un Stop. */
+      let attendLaPersonne = false;
       const work = async () => {
         let request: RunAgentInput = {
           ...originalInput,
@@ -338,6 +341,7 @@ export class HeadlessToolsMiddleware extends MiddlewareSansPerte {
               }
             } catch (failure) {
               if (failure instanceof HeadlessToolSuspension) {
+                attendLaPersonne = true;
                 failure.waiting.continuation ??= {
                   runId: request.runId,
                   threadId: request.threadId,
@@ -448,7 +452,9 @@ export class HeadlessToolsMiddleware extends MiddlewareSansPerte {
         },
       );
       return () => {
-        controller.abort();
+        controller.abort(
+          attendLaPersonne ? UNE_ETAPE_ATTEND_LA_PERSONNE : undefined,
+        );
         subscription?.unsubscribe();
       };
     });

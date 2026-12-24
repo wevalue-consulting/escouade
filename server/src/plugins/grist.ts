@@ -444,7 +444,7 @@ async function grist(
     });
   } catch (error) {
     if (!options.write && call.arret?.aborted)
-      return fail(phraseAppelArrete("Grist"));
+      return fail(phraseAppelArrete("Grist", call.arret));
     if (error instanceof Error && error.name === "TimeoutError") {
       return refuse(
         options.write
@@ -466,7 +466,7 @@ async function grist(
   }
   const parsed = await jsonWithin(response, MAX_GRIST_RESPONSE_CHARS);
   if (!parsed.ok && !options.write && call.arret?.aborted)
-    return fail(phraseAppelArrete("Grist"));
+    return fail(phraseAppelArrete("Grist", call.arret));
   if (!parsed.ok) {
     return fail(
       {
@@ -1524,7 +1524,7 @@ async function writeRecords(
   // et le départ du POST ou PUT. Une écriture partie va à son terme (#379).
   const services = scoped ? await currentServices(connection, timeoutMs) : null;
   if (arret?.aborted)
-    throw new GristWriteRefusal(phraseAppelArrete("Grist"), "blocked");
+    throw new GristWriteRefusal(phraseAppelArrete("Grist", arret), "blocked");
   const current = gristDeploymentFor(environment);
   const permitted = scoped
     ? current?.mode === "services" &&
@@ -1562,7 +1562,7 @@ async function writeRecords(
     const body = { records: [{ require, fields: records[0].fields }] };
     const inspection = inspectToolArguments(body);
     if (!inspection.safe) return refuse(GRIST_SECRET_REFUSAL);
-    if (arret?.aborted) return fail(phraseAppelArrete("Grist"));
+    if (arret?.aborted) return fail(phraseAppelArrete("Grist", arret));
     const uncertain =
       "La mise à jour dans Grist reste à vérifier. Ne la relance pas. Demande à la personne de contrôler la ligne dans Grist.";
     onSend();
