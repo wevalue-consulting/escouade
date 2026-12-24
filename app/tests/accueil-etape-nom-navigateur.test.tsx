@@ -266,6 +266,125 @@ async function doubleClic(page: Page, name: string, apres: string) {
   expect((await notes(page)).clics).toEqual([1, 2]);
 }
 
+/**
+ * Escouade (#2157) : ce que montre l'écran sans défiler. Une fenêtre de 1280 × 720 zoomée à 125 %, comme
+ * à une démonstration, garde la mise en page large, sur 576 pixels de haut.
+ */
+async function aLEcran(page: Page, name: string) {
+  return bouton(page, name).evaluate((element) => {
+    const { top, bottom, left, width } = element.getBoundingClientRect();
+    const dessus = document.elementFromPoint(
+      left + width / 2,
+      (top + bottom) / 2,
+    );
+    return top >= 0 && bottom <= innerHeight && element.contains(dessus);
+  });
+}
+
+describe.skipIf(!asked)(
+  "les boutons de l'accueil restent à l'écran, dans Chromium (#2157)",
+  () => {
+    for (const [largeur, hauteur] of [
+      [1024, 576],
+      [853, 480],
+      [1280, 800],
+    ] as const)
+      test(`${largeur} × ${hauteur} : Continuer et Passer se voient sans défiler, et rien n'est perdu dessous`, async () => {
+        const { page } = await ouvrir({ nom: "Maya" });
+        try {
+          await page.setViewportSize({ width: largeur, height: hauteur });
+          expect(await aLEcran(page, "Continuer")).toBe(true);
+          expect(await aLEcran(page, "Passer")).toBe(true);
+          // Le bas du texte se lit au-dessus des boutons, une fois la page défilée.
+          await page.mouse.move(200, 200);
+          await page.mouse.wheel(0, 2_000);
+          await page.waitForTimeout(300);
+          const [bas, haut] = await page.evaluate(() =>
+            ["[data-onboarding-intro]", "footer"].map((selecteur) => {
+              const boite = document
+                .querySelector(selecteur)
+                ?.getBoundingClientRect();
+              return selecteur === "footer" ? boite?.top : boite?.bottom;
+            }),
+          );
+          expect(bas ?? Number.NaN).toBeLessThanOrEqual((haut ?? 0) + 1);
+          expect(await aLEcran(page, "Continuer")).toBe(true);
+        } finally {
+          await page.close();
+        }
+      }, 30_000);
+
+    for (const [largeur, hauteur] of [
+      [1024, 576],
+      [1024, 640],
+      [853, 480],
+    ] as const)
+      test(`${largeur} × ${hauteur} : au clavier, « Vigilance renforcée » se voit quand il prend le focus`, async () => {
+        const { page } = await ouvrir({ nom: "Maya" });
+        try {
+          await page.setViewportSize({ width: largeur, height: hauteur });
+          const interrupteur = page.getByRole("switch");
+          const aLeFocus = () =>
+            interrupteur.evaluate(
+              (element) => element === document.activeElement,
+            );
+          for (let i = 0; i < 10 && !(await aLeFocus()); i += 1)
+            await page.keyboard.press("Tab");
+          expect(await aLeFocus()).toBe(true);
+          await page.waitForTimeout(300);
+          // Au-dessus des boutons et de leur fondu de 32 pixels.
+          const [bas, haut] = await page.evaluate(() => [
+            document.activeElement?.getBoundingClientRect().bottom,
+            document.querySelector("footer")?.getBoundingClientRect().top,
+          ]);
+          expect(bas ?? Number.NaN).toBeLessThanOrEqual((haut ?? 0) - 32);
+        } finally {
+          await page.close();
+        }
+      }, 30_000);
+
+    test("fenêtre basse : un fondu dit que la colonne des collègues IA continue, et part quand elle est au bout", async () => {
+      const { page } = await ouvrir({ nom: "Maya" });
+      try {
+        await page.setViewportSize({ width: 1024, height: 320 });
+        await bouton(page, "Continuer").click();
+        await arrivee(page, COLLEGUES);
+        const colonne = page.locator("[data-onboarding-demo]");
+        const etat = () =>
+          colonne.evaluate((element) => {
+            const fondu = getComputedStyle(element, "::after");
+            const contenu = element.firstElementChild?.getBoundingClientRect();
+            const bas = element.getBoundingClientRect().bottom;
+            return {
+              fondu: `${fondu.position} ${fondu.height}`,
+              continue:
+                element.scrollHeight - element.scrollTop >
+                element.clientHeight + 1,
+              // Le fondu, collé au bas de la colonne, couvre-t-il encore le contenu ?
+              couvre:
+                (contenu?.bottom ?? 0) > bas - Number.parseFloat(fondu.height),
+            };
+          });
+        expect(await etat()).toEqual({
+          fondu: "sticky 32px",
+          continue: true,
+          couvre: true,
+        });
+        await colonne.evaluate((element) => {
+          element.scrollTop = element.scrollHeight;
+        });
+        expect(await etat()).toEqual({
+          fondu: "sticky 32px",
+          continue: false,
+          couvre: false,
+        });
+      } finally {
+        await page.close();
+      }
+    }, 30_000);
+  },
+);
+
 describe.skipIf(!asked)(
   "l'étape du nom de l'accueil, dans Chromium (#1814)",
   () => {

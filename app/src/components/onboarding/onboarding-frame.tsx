@@ -147,6 +147,9 @@ export function OnboardingFrame({
       <div
         className={cn(
           "col-start-1 min-w-0 px-4 lg:col-start-1 lg:row-start-2 lg:px-10 lg:pt-24",
+          // Escouade (#2157) : au clavier, un réglage qui prend le focus se montre au-dessus des boutons
+          // et de leur fondu, au lieu de rester caché dessous.
+          "**:scroll-mb-44",
           demoFirst ? "row-start-3" : "row-start-2 pt-1.5",
         )}
         data-onboarding-intro=""
@@ -163,7 +166,12 @@ export function OnboardingFrame({
       {demo ? (
         <div
           className={cn(
-            "col-start-1 flex min-w-0 flex-col px-4 lg:sticky lg:top-0 lg:col-start-2 lg:row-span-4 lg:row-start-1 lg:my-0 lg:max-h-svh lg:overflow-y-auto lg:border-l lg:border-border lg:bg-muted/40 lg:px-10 lg:py-10",
+            "col-start-1 flex min-w-0 flex-col px-4 lg:sticky lg:top-0 lg:col-start-2 lg:row-span-4 lg:row-start-1 lg:my-0 lg:max-h-svh lg:overflow-y-auto lg:border-l lg:border-border lg:bg-muted/40 lg:px-10 lg:py-10 lg:[@media(max-height:40rem)]:pt-4",
+            // Escouade (#2157) : la colonne défile seule. Ce fondu dit qu'elle continue ; au bout, il ne
+            // couvre que sa marge, de la même couleur que lui : il ne s'y voit pas.
+            "lg:after:pointer-events-none lg:after:sticky lg:after:-bottom-10 lg:after:-mx-10 lg:after:-mb-8 lg:after:h-8 lg:after:shrink-0 lg:after:bg-linear-to-t lg:after:from-[color-mix(in_srgb,var(--muted)_40%,var(--background))] lg:after:to-transparent lg:after:content-['']",
+            // Même règle que pour le texte ; sur un ordinateur, seul le fondu passe devant.
+            "**:scroll-mb-44 lg:**:scroll-mb-8",
             demoFirst ? "row-start-2 mb-6" : "row-start-3 mt-8",
             demoFromLg && "max-lg:hidden",
           )}
@@ -176,9 +184,10 @@ export function OnboardingFrame({
       {/*
        * On a phone, a step taller than the screen scrolls under the buttons rather than being cut
        * at them: the fade above says there is more. On a desktop they sit at the bottom of the
-       * pane, under the row that takes up the space between them and the sentence.
+       * pane, under the row that takes up the space between them and the sentence. Escouade (#2157) : dans
+       * une fenêtre basse ou zoomée, elles y restent aussi, au lieu de passer sous le bord.
        */}
-      <footer className="sticky bottom-0 col-start-1 row-start-5 bg-background px-4 pt-3 pb-[max(env(safe-area-inset-bottom),20px)] before:pointer-events-none before:absolute before:inset-x-0 before:-top-8 before:h-8 before:bg-linear-to-t before:from-background before:to-transparent lg:static lg:col-start-1 lg:row-start-4 lg:bg-transparent lg:px-10 lg:pt-8 lg:pb-10 lg:before:hidden">
+      <footer className="sticky bottom-0 col-start-1 row-start-5 bg-background px-4 pt-3 pb-[max(env(safe-area-inset-bottom),20px)] before:pointer-events-none before:absolute before:inset-x-0 before:-top-8 before:h-8 before:bg-linear-to-t before:from-background before:to-transparent lg:col-start-1 lg:row-start-4 lg:px-10 lg:pt-8 lg:pb-10">
         <div className="mx-auto flex w-full max-w-md flex-col gap-3 lg:mx-0 lg:max-w-none">
           {notice}
           <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-end lg:gap-3">

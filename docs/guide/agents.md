@@ -37,6 +37,9 @@ chaque modification, même si une règle ou une autorisation du sujet la permet 
 **Autoriser une fois** ou **Refuser**. Si vous désactivez la vigilance, vos autorisations
 enregistrées reprennent effet. La vigilance ne change rien aux lectures.
 
+Dans une fenêtre basse ou zoomée, **Continuer** et **Passer** restent en bas de l'écran ; le texte
+défile au-dessus (#2157).
+
 Votre administration choisit si cet interrupteur est activé tant que vous n'avez rien choisi.
 Dès que vous le basculez, ici ou dans **Paramètres → Validations**, votre choix est gardé et c'est lui
 qui compte. Changer un autre réglage des validations le fige aussi : la valeur du moment devient
