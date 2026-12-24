@@ -257,8 +257,29 @@ describe("describeCron en français", () => {
     ["0 8 1 * *", "Le 1er de chaque mois à 08:00"],
     ["0 8 15 * *", "Le 15 de chaque mois à 08:00"],
     ["0 9 * 1 1", "0 9 * 1 1"],
+    ["0 8 31 * *", "Le 31, les mois qui en ont un, à 08:00"],
+    ["0 8 L * *", "Le dernier jour de chaque mois à 08:00"],
+    ["0 */2 * * *", "Toutes les 2 heures à partir de 00:00"],
+    ["30 */6 * * *", "Toutes les 6 heures à partir de 00:30"],
+    // 5 ne divise pas 24 : après 20 h vient minuit, quatre heures plus tard.
+    ["0 */5 * * *", "0 */5 * * *"],
+    ["0 9 31 12 *", "Le 31 décembre à 09:00, chaque année"],
+    ["0 9 1 5 *", "Le 1er mai à 09:00, chaque année"],
+    // Pas chaque année, jamais, ou aussi tous les lundis : rien de cela ne se dit « chaque année ».
+    ["0 9 29 2 *", "0 9 29 2 *"],
+    ["0 9 31 4 *", "0 9 31 4 *"],
+    ["0 9 31 12 1", "0 9 31 12 1"],
   ])("%s", (cron, french) => {
     expect(describeCron(cron, "fr")).toBe(french);
+  });
+
+  test.each([
+    ["0 9 31 12 *", "On December 31 at 09:00, every year"],
+    ["0 8 L * *", "On the last day of the month at 08:00"],
+    ["0 8 31 * *", "On the 31st, in months that have one, at 08:00"],
+    ["0 */2 * * *", "Every 2 hours from 00:00"],
+  ])("en anglais, %s", (cron, english) => {
+    expect(describeCron(cron)).toBe(english);
   });
 
   test("l'anglais reste celui d'origine", () => {
