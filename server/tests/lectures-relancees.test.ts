@@ -33,7 +33,7 @@ import { callTool as docs } from "../src/plugins/lasuite-docs";
 import { callTool as fichiers } from "../src/plugins/lasuite-drive";
 import type { McpCallResult } from "../src/plugins/mcp";
 import { callTool as microsoft } from "../src/plugins/microsoft-graph";
-import { callTool as searxng } from "../src/plugins/searxng";
+import { resetSearchBudget, callTool as searxng } from "../src/plugins/searxng";
 import { withReadRetries } from "../src/plugins/transient";
 import { agendasFictifs, demarrerCalDavDeTest } from "./support/caldav-de-test";
 import { startFakeGrist } from "./support/fake-grist";
@@ -89,6 +89,7 @@ const vraiFetch = globalThis.fetch;
 const avant = process.env.SEARXNG_URL;
 beforeEach(() => {
   oublierLesFiches();
+  resetSearchBudget();
   process.env.SEARXNG_URL = "https://recherche.example";
   installerLecteurAgenda(async () => ({
     identifiant: "alice",
@@ -306,19 +307,25 @@ describe("une panne qui passe est relancée (#1974)", () => {
 });
 
 /** Une réponse annoncée réussie, dont la connexion se coupe pendant le corps. */
-const coupee = (status: number) =>
+const coupee = (
+  status: number,
+  erreur: Error = new TypeError("connexion coupée"),
+) =>
   new Response(
     new ReadableStream({
       start(controleur) {
         controleur.enqueue(new TextEncoder().encode('{"da'));
       },
       pull(controleur) {
-        controleur.error(new TypeError("connexion coupée"));
+        controleur.error(erreur);
       },
     }),
     { status },
   );
-/** Microsoft 365 et Google Drive lisent leur corps ailleurs : ils n'en sont pas. */
+/**
+ * Une réponse de Microsoft 365 ou de Google Drive coupée en route n'est pas relancée ici : le guide du
+ * RSSI le dit. Le contenu d'un fichier de Fichiers a ses tests plus bas.
+ */
 const CORPS_LUS = CONNECTEURS.filter(
   ([nom]) => nom !== "Microsoft 365" && nom !== "Google Drive",
 );
@@ -334,6 +341,69 @@ test.each(CORPS_LUS)(
     expect(essais).toBe(2);
   },
 );
+
+describe("le contenu d'un fichier de Fichiers, coupé en route (#1974)", () => {
+  const TYPES: [string, string, string][] = [
+    ["un texte", "notes.md", "text/markdown"],
+    ["un PDF", "timeout.pdf", "application/pdf"],
+    [
+      "un document",
+      "note.docx",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ],
+  ];
+  /** La fiche se lit ; seul le contenu échoue, à chaque essai. */
+  async function lireCoupe(title: string, mimetype: string, erreur: Error) {
+    const id = "aaaaaaaa-9999-4999-8999-aaaaaaaaaaaa";
+    fauxFichiers.items.set(id, {
+      id,
+      title,
+      type: "file",
+      mimetype,
+      content: "x",
+      readers: ["alice"],
+      editors: ["alice"],
+    });
+    let telechargements = 0;
+    globalThis.fetch = (async (adresse: URL | string, init?: RequestInit) => {
+      if (!new URL(adresse).pathname.startsWith("/media/"))
+        return await vraiFetch(adresse, init);
+      telechargements++;
+      return coupee(200, erreur);
+    }) as typeof fetch;
+    try {
+      const resultat = await withReadRetries(
+        () =>
+          fichiers(
+            {
+              url: fauxFichiers.driveApiUrl,
+              token: fauxFichiers.issueAccessToken("alice"),
+              actorId: PERSONNE,
+            },
+            "read_file",
+            { fileId: id },
+            fauxFichiers.environment(),
+          ),
+        sansAttendre,
+      );
+      expect(resultat.isError).toBe(true);
+      return telechargements;
+    } finally {
+      fauxFichiers.items.delete(id);
+    }
+  }
+
+  test.each(TYPES)("%s : relancé deux fois", async (_quoi, titre, type) => {
+    expect(await lireCoupe(titre, type, new TypeError("coupée"))).toBe(3);
+  });
+  test.each(TYPES)(
+    "%s : un délai dépassé n'est pas relancé",
+    async (_quoi, titre, type) => {
+      const echu = new DOMException("trop long", "TimeoutError");
+      expect(await lireCoupe(titre, type, echu)).toBe(1);
+    },
+  );
+});
 
 test("un 429 de Google Drive n'est pas relancé, même quand il dit « Rate Limit Exceeded » (#1974)", async () => {
   const cas = CONNECTEURS.find(([nom]) => nom === "Google Drive")?.[1];

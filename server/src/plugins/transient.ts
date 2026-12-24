@@ -78,6 +78,20 @@ export function siConnexionPerdue(
     : { transient: true };
 }
 
+/**
+ * Escouade (#1974) : le refus d'un téléchargement coupé en route. Il est `definitive` parce que son
+ * texte nomme le fichier ({@link transientAnswer}) ; si la coupure est une panne qui passe, il ne l'est
+ * plus, et la lecture est relancée.
+ */
+export function telechargementCoupe<T extends { definitive?: boolean }>(
+  refus: T,
+  passager: { transient?: true },
+): T {
+  return passager.transient
+    ? { ...refus, definitive: false, transient: true }
+    : refus;
+}
+
 /** MCP's own "the server did not answer in time" (`ErrorCode.RequestTimeout`). */
 const MCP_REQUEST_TIMEOUT = -32001;
 

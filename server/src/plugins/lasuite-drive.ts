@@ -97,7 +97,11 @@ import {
   textFileUnderExcelType,
   textLinesNote,
 } from "./text-lines";
-import { siConnexionPerdue, siStatutPassager } from "./transient";
+import {
+  siConnexionPerdue,
+  siStatutPassager,
+  telechargementCoupe,
+} from "./transient";
 import type { AccountOfAnswer } from "./transport";
 
 /**
@@ -1641,10 +1645,13 @@ async function appeler(
       let bytes: Uint8Array | null;
       try {
         bytes = await readBytesAtMost(response, MAX_PDF_BYTES);
-      } catch {
+      } catch (error) {
         return {
-          ...refusal(
-            `${productName()} n'a pas lu « ${inline} » : son téléchargement depuis Fichiers n'a pas abouti.`,
+          ...telechargementCoupe(
+            refusal(
+              `${productName()} n'a pas lu « ${inline} » : son téléchargement depuis Fichiers n'a pas abouti.`,
+            ),
+            siConnexionPerdue(error, connection.signal),
           ),
           identifiers,
         };
@@ -1684,6 +1691,7 @@ async function appeler(
           name: inline,
           reader: connection.actorId ?? "",
           source: "Fichiers",
+          siCoupe: (error) => siConnexionPerdue(error, connection.signal),
           start: asked.start,
           startCharacter: askedText.start,
           claimsSpreadsheet: claimsToBeSpreadsheet(mimeType, name),
@@ -1700,9 +1708,10 @@ async function appeler(
         startLine,
         maxCharacters: MAX_RESULT_CHARS - textHeader.length - 2,
       });
-    } catch {
+    } catch (error) {
       return {
         ...failure("The connection to Drive was lost while reading the file."),
+        ...siConnexionPerdue(error, connection.signal),
         identifiers,
       };
     }

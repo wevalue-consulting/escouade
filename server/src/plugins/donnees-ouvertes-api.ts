@@ -537,12 +537,23 @@ export async function lireAupresDeLApi(
       raison: `L'API (${nom}) a répondu par une erreur de son côté (${statut}). Réessayer plus tard.`,
     };
   }
-  const octets = await octetsBornes(response).catch(() => null);
+  let octets: Uint8Array | null;
+  try {
+    octets = await octetsBornes(response);
+  } catch (error) {
+    if (arret?.aborted)
+      return { ok: false, raison: "Arrêté en route.", arretee: true };
+    return {
+      ok: false,
+      raison: `La réponse de l'API (${nom}) n'a pas pu être lue jusqu'au bout.`,
+      ...siConnexionPerdue(error, arret),
+    };
+  }
   if (octets === null)
     return {
       ok: false,
       statut,
-      raison: `La réponse de l'API (${nom}) dépasse 2 Mo, ou n'a pas pu être lue en entier : elle a été laissée de côté. Demander moins (des paramètres de pagination ou de filtre, voir get_api_doc).`,
+      raison: `La réponse de l'API (${nom}) dépasse 2 Mo : elle a été laissée de côté. Demander moins (des paramètres de pagination ou de filtre, voir get_api_doc).`,
     };
   return {
     ok: true,

@@ -2849,6 +2849,20 @@ const CONNEXIONS_PERDUES: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Escouade (#1974) : le serveur IMAP a fermé la connexion avant la fin de l'ouverture, sans dire
+ * pourquoi (`ClosedAfterConnectText`, `ClosedAfterConnectTLS` d'imapflow, que {@link codeDe} n'écrit
+ * pas). S'il a donné sa raison (`BYE`, « Too many connections »), réessayer aussitôt n'aide pas.
+ */
+function fermeeALOuverture(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const { code, reason } = error as { code?: unknown; reason?: unknown };
+  return (
+    !reason &&
+    (code === "ClosedAfterConnectText" || code === "ClosedAfterConnectTLS")
+  );
+}
+
+/**
  * #1404. Un échec de la connexion elle-même, donc avant tout envoi et toute écriture : le serveur
  * refuse la connexion ou ne la prend pas (port fermé, hôte injoignable, service qui ne parle ni IMAP
  * ni SMTP : `syscall: "connect"` de Node), ou ne salue pas à temps ; ou, en IMAP, tout échec de
@@ -2970,7 +2984,7 @@ function echec(error: unknown, outil: string): McpCallResult {
       truncated: false,
       // Escouade (#1974) : rien n'a commencé. Le magasin ne relance que les lectures, et pas après
       // un délai dépassé.
-      ...(CONNEXIONS_PERDUES.has(systeme ?? "")
+      ...(CONNEXIONS_PERDUES.has(systeme ?? "") || fermeeALOuverture(error)
         ? { transient: true as const }
         : {}),
     };

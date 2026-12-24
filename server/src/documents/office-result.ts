@@ -56,6 +56,7 @@ import {
 import { readBytesAtMost } from "@openbot/shared/file-download";
 import { productName } from "@openbot/shared/product-name";
 import { MAX_RESULT_CHARS, type McpCallResult } from "../plugins/mcp";
+import { telechargementCoupe } from "../plugins/transient";
 import {
   claimsToBeOffice,
   claimsToBeSpreadsheet,
@@ -426,6 +427,11 @@ export async function officeToolResult(input: {
    * l'oublierait ferait lire chaque classeur deux fois (revue de la PR 1563).
    */
   claimsSpreadsheet: boolean;
+  /**
+   * Escouade (#1974) : dit si l'erreur d'un téléchargement coupé est une panne qui passe. Sans elle,
+   * c'est un refus définitif, comme avant.
+   */
+  siCoupe?: (error: unknown) => { transient?: true };
   extract?: OfficeExtractor;
 }): Promise<McpCallResult> {
   const { response, head, name, reader, source, start } = input;
@@ -433,9 +439,12 @@ export async function officeToolResult(input: {
   let bytes: Uint8Array | null;
   try {
     bytes = await readBytesAtMost(response, MAX_OFFICE_BYTES);
-  } catch {
-    return refusal(
-      `${productName()} n'a pas lu « ${name} » : son téléchargement depuis ${source} n'a pas abouti.`,
+  } catch (error) {
+    return telechargementCoupe(
+      refusal(
+        `${productName()} n'a pas lu « ${name} » : son téléchargement depuis ${source} n'a pas abouti.`,
+      ),
+      input.siCoupe?.(error) ?? {},
     );
   }
   if (bytes === null) return refusal(officeFileRefusal("too-large", name));
