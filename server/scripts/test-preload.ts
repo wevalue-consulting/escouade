@@ -24,11 +24,15 @@
  * And `./test-network-guard` closes the process's egress, for the same reason this file exists at
  * all: it has to run before any test file is imported, because a vendor client binds its transport
  * when it is constructed and a stub installed afterwards is one the client never sees.
+ *
+ * Escouade (#784) : `./test-to-match-object` fait refuser à `toMatchObject` les valeurs que bun ne
+ * compare pas, une date par exemple. Il doit lui aussi passer avant le premier test.
  */
 
 import { mock } from "bun:test";
 import "eventsource";
 import "./test-network-guard";
+import "./test-to-match-object";
 
 mock.module("@ai-sdk/google-vertex", () => ({
   createVertex: () => () => {

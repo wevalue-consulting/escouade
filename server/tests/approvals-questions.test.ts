@@ -48,8 +48,8 @@ test("a listed question names the Bot whose conversation it belongs to, not only
     botId: "delegate",
     conversationBotId: "source",
     question: "Which date should I use?",
-    createdAt,
   });
+  expect(listed?.createdAt).toEqual(createdAt);
   expect(
     listedQuestion({ key: "q2", createdAt, payload: { nonsense: true } }),
   ).toBeNull();
