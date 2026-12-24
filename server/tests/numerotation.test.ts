@@ -359,8 +359,8 @@ describe("OpenDocument", () => {
       position("N", "0% 100%");
     const span = (name: string, text: string) =>
       `<text:span text:style-name="${name}">${text}</text:span>`;
-    const inner = `10${span("H", "6")}, m${span("P", "2")}, CO${span("B", "2")}, ${span("N", "7")}, ${span("H", `4${span("Inconnu", "5")}`)}, 8`;
-    const expected = "10⁶, m², CO₂, 7, ⁴⁵, 8";
+    const inner = `10${span("H", "6")}, m${span("P", "2")}, CO${span("B", "2")}, ${span("N", "7")}, ${span("H", `4${span("Inconnu", "5")}`)}, 10${span("H", `6${span("N", `2027${span("B", "8")}`)}`)}, 8`;
+    const expected = "10⁶, m², CO₂, 7, ⁴⁵, 10⁶2027₈, 8";
     expect(await textOf(odt(p(inner), { automaticStyles }))).toBe(expected);
     expect(
       await textOf(

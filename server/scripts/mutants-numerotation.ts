@@ -244,10 +244,17 @@ const MUTANTS: Mutant[] = [
     "    const text = ",
   ),
   mutant(
+    "OpenDocument",
+    "un passage remis à la ligne de base hérite de l'exposant qui le porte",
+    LECTEUR,
+    "  return own === undefined ? outer : own;\n",
+    "  return own ?? outer;\n",
+  ),
+  mutant(
     "compte",
     "un niveau sans numéro laisse son point",
     NUMEROS,
-    'silent && part.startsWith(".") ? part.slice(1) : part',
+    'silent ? part.replace(/^[./-]/, "") : part',
     "part",
   ),
 ];

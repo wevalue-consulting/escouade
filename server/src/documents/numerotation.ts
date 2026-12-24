@@ -122,12 +122,12 @@ export class ListCounters {
       if (after === undefined || level < after) this.values[deeper] = undefined;
     }
     if (own.format === "bullet") return null;
-    // Un niveau cité sans numéro n'écrit rien, ni le point qui le suit : « 3.1 », et non « 3..1 ».
+    // Un niveau cité sans numéro n'écrit rien, ni le séparateur qui le suit : « 3.1 », et non « 3..1 ».
     let silent = false;
     const label = own.parts
       .map((part) => {
         if (typeof part === "string") {
-          const text = silent && part.startsWith(".") ? part.slice(1) : part;
+          const text = silent ? part.replace(/^[./-]/, "") : part;
           silent = false;
           return text;
         }

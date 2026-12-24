@@ -2681,6 +2681,23 @@ type OdtStyles = {
   hiddenDefaults: Set<string>;
 };
 
+/**
+ * #2198 : l'exposant d'un passage : celui de son style, sinon celui du passage qui le porte. `null`
+ * (« 0% 100% ») remet à la ligne de base, et ne s'hérite donc pas comme une absence.
+ */
+function odfSpanScript(
+  styles: OdtStyles,
+  attributes: Attributes,
+  outer: Script | null | undefined,
+): Script | null | undefined {
+  const own = odfStyleValue(
+    styles.text,
+    attributes["text:style-name"],
+    (style) => style.script,
+  );
+  return own === undefined ? outer : own;
+}
+
 function newOdtStyles(): OdtStyles {
   return {
     list: new Map(),
@@ -3037,11 +3054,7 @@ class OdtReader implements XmlHandler {
           return;
         }
         this.scripts.push(
-          odfStyleValue(
-            this.styles.text,
-            attributes["text:style-name"],
-            (style) => style.script,
-          ) ?? this.scripts.at(-1),
+          odfSpanScript(this.styles, attributes, this.scripts.at(-1)),
         );
         return;
       case "text:h":
@@ -4865,11 +4878,7 @@ class OdsReader implements XmlHandler {
           this.skip = 1;
         } else
           this.scripts.push(
-            odfStyleValue(
-              this.styles.text,
-              attributes["text:style-name"],
-              (style) => style.script,
-            ) ?? this.scripts.at(-1),
+            odfSpanScript(this.styles, attributes, this.scripts.at(-1)),
           );
         return;
       case "table:table-column": {
